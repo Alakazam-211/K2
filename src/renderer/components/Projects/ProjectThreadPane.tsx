@@ -22,6 +22,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { PrimaryRoom } from '@/components/Room/PrimaryRoom'
 import { PageLiveContext } from '@/contexts/TabVisibilityContext'
+import { useKeptPageHidden } from '@/contexts/KeptPageContext'
 import { useRoom, useRoomProjects } from '@/components/Room/RoomContext'
 import { PinnedSessionBody } from '@/components/SessionView/AgentSessionChrome'
 import { ThreadComposeExtrasContext, type ThreadComposeExtras } from '@/components/SessionView/threadComposeExtras'
@@ -77,9 +78,11 @@ export function ProjectChatSurface({ show, width, threadOn }: { show: ProjectGro
 
 export function ProjectThreadPane(props: ProjectThreadPaneProps): React.JSX.Element {
   // On screen whenever it is drawn (the Projects page's chat, open): the
-  // Thread follows the person's scroll and marks what they read.
+  // Thread follows the person's scroll and marks what they read. Not while
+  // the kept page is hidden (another page or Settings over it).
+  const pageHidden = useKeptPageHidden()
   return (
-    <PageLiveContext.Provider value={true}>
+    <PageLiveContext.Provider value={!pageHidden}>
       <PrimaryRoom>
         <ProjectThreadBody key={props.show.id} {...props} />
       </PrimaryRoom>

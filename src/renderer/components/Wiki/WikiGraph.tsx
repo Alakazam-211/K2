@@ -7,6 +7,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef } from 'react'
 import ForceGraph2D, { type ForceGraphMethods, type NodeObject } from 'react-force-graph-2d'
+import { useKeptPageHidden } from '@/contexts/KeptPageContext'
 import type { WikiIndex } from './wiki-api'
 import {
   isWikiFocusGroupNode,
@@ -99,6 +100,9 @@ export default function WikiGraph({
     const ro = new ResizeObserver((entries) => {
       const cr = entries[0]?.contentRect
       if (!cr) return
+      // 0 × 0: the kept page is hidden (display:none). Keep the last size so
+      // the graph comes back exactly as it was.
+      if (cr.width === 0 && cr.height === 0) return
       setSize({ w: Math.max(1, Math.floor(cr.width)), h: Math.max(1, Math.floor(cr.height)) })
     })
     ro.observe(el)
@@ -108,6 +112,21 @@ export default function WikiGraph({
     })
     return () => ro.disconnect()
   }, [])
+
+  // The kept Wiki page hidden: stop the canvas loop; resume on return.
+  const pageHidden = useKeptPageHidden()
+  const pausedForHideRef = useRef(false)
+  useEffect(() => {
+    const fg = fgRef.current
+    if (!fg) return
+    if (pageHidden) {
+      fg.pauseAnimation()
+      pausedForHideRef.current = true
+    } else if (pausedForHideRef.current) {
+      pausedForHideRef.current = false
+      fg.resumeAnimation()
+    }
+  }, [pageHidden])
 
   // Wheel / two-finger trackpad → pan. Pinch (browsers synthesize ctrl+wheel) → zoom.
   useEffect(() => {

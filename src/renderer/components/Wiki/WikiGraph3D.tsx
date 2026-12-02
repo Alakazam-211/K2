@@ -10,6 +10,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import ForceGraph3D, { type ForceGraphMethods, type NodeObject } from 'react-force-graph-3d'
+import { useKeptPageHidden } from '@/contexts/KeptPageContext'
 import type { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { WebGLRenderer, Scene } from 'three'
 import type { WikiIndex } from './wiki-api'
@@ -140,6 +141,10 @@ export default function WikiGraph3D({
   const holdUntilRef = useRef(0)
   const idleTimerRef = useRef<number | null>(null)
   const disposedRef = useRef(false)
+  // The kept Wiki page is hidden: nothing wakes the render loop until it's back.
+  const pageHidden = useKeptPageHidden()
+  const pageHiddenRef = useRef(pageHidden)
+  pageHiddenRef.current = pageHidden
 
   // Camera bookkeeping.
   const pendingFitRef = useRef<'all' | 'search' | null>('all')
@@ -194,7 +199,7 @@ export default function WikiGraph3D({
   /** Resume the render loop (input, data, selection, camera) for at least `holdMs`. */
   const wake = useCallback(
     (holdMs = 0): void => {
-      if (disposedRef.current) return
+      if (disposedRef.current || pageHiddenRef.current) return
       if (holdMs > 0) holdUntilRef.current = Math.max(holdUntilRef.current, Date.now() + holdMs + 100)
       if (pausedRef.current) {
         pausedRef.current = false
@@ -463,6 +468,21 @@ export default function WikiGraph3D({
     }
   }, [focusRequest, flyTo, wake])
 
+  // Pause while the kept page is hidden; wake on return.
+  const pausedForHideRef = useRef(false)
+  useEffect(() => {
+    if (pageHidden) {
+      if (idleTimerRef.current !== null) window.clearTimeout(idleTimerRef.current)
+      idleTimerRef.current = null
+      fgRef.current?.pauseAnimation()
+      pausedRef.current = true
+      pausedForHideRef.current = true
+    } else if (pausedForHideRef.current) {
+      pausedForHideRef.current = false
+      wake()
+    }
+  }, [pageHidden, wake])
+
   // Size follows the pane.
   useEffect(() => {
     const el = containerRef.current
@@ -472,6 +492,8 @@ export default function WikiGraph3D({
     measure()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => {
+      // 0 × 0: the kept page is hidden (display:none). Keep the last size.
+      if (el.clientWidth === 0 && el.clientHeight === 0) return
       measure()
       wake()
     })

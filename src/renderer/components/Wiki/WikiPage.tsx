@@ -15,6 +15,7 @@
 // every filter are WikiPage state, so they carry across all three.
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { KeptPageScope, useKeptPage } from '@/contexts/KeptPageContext'
 import remarkGfm from 'remark-gfm'
 import { titleBarDragOnMouseDown, titleBarOnContextMenu, titleBarOnDoubleClick } from '@/lib/titlebar-drag'
 import { usePageViewStore } from '@/stores/page-view'
@@ -127,15 +128,25 @@ export default function WikiPage(): React.JSX.Element | null {
   /** Bumped on every 3D pick: re-probe and give the 3D view a fresh error boundary. */
   const [try3d, setTry3d] = useState(0)
   const isOpen = page === 'wiki'
+  // Kept after the first visit (KeptPageContext): hidden, not unmounted, so
+  // the graph, the note and the search are as you left them. `live` is
+  // false while another page, Settings or Zen is up: no polls then.
+  const kept = useKeptPage(isOpen)
+  const live = kept.live
   const projects = useProjectsStore((s) => s.projects)
 
-  const projectPath = wikiProjectPath
+  // The workspace on screen. Leaving the page clears the store's path; the
+  // kept page holds the last one so nothing under it changes while hidden.
+  const [heldPath, setHeldPath] = useState<string | null>(wikiProjectPath)
+  const projectPath = isOpen ? wikiProjectPath : heldPath
 
   // The scope an open starts on: All of K2 from the top bar's Wiki tab,
   // the workspace for deep links. Set during render on the closed → open
-  // transition so the first fetch already uses it. The view (Wiki/2D/3D)
-  // is never touched by an open or a workspace change.
+  // transition so the first fetch already uses it. An open onto what the
+  // kept page already shows keeps it all; anything else starts fresh. The
+  // view (Wiki/2D/3D) is never touched by an open or a workspace change.
   const [openSeen, setOpenSeen] = useState(false)
+  const [visited, setVisited] = useState(false)
 
   const [index, setIndex] = useState<WikiIndex | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -147,12 +158,6 @@ export default function WikiPage(): React.JSX.Element | null {
   const [search, setSearch] = useState('')
   /** k2 = fleet map (all workspace brains); global/local = this workspace only. */
   const [mode, setMode] = useState<'k2' | 'local' | 'global'>('global')
-  if (isOpen && !openSeen) {
-    setOpenSeen(true)
-    if (wikiOpenAll) setMode('k2')
-  } else if (!isOpen && openSeen) {
-    setOpenSeen(false)
-  }
   /** K2 sub-tab: Projects (V1) vs Focus Groups map. */
   const [k2Lens, setK2Lens] = useState<'projects' | 'groups'>('projects')
   /** K2 Groups lens: `all` | `ungrouped` | focus group id. */
@@ -165,6 +170,28 @@ export default function WikiPage(): React.JSX.Element | null {
   const [seedBusy, setSeedBusy] = useState(false)
   /** Collapse the right-hand note reader so the graph can use full width. */
   const [readerCollapsed, setReaderCollapsed] = useState(false)
+  if (isOpen && !openSeen) {
+    setOpenSeen(true)
+    setVisited(true)
+    const sameTarget = visited && (wikiOpenAll ? mode === 'k2' : mode !== 'k2' && heldPath === wikiProjectPath)
+    if (!sameTarget) {
+      setIndex(null)
+      setLoadError(null)
+      setSelectedId(null)
+      setNote(null)
+      setNoteError(null)
+      setSearch('')
+      setMode(wikiOpenAll ? 'k2' : 'global')
+      setK2Lens('projects')
+      setFocusGroupFilter('all')
+      setProjectFilter('all')
+      setServe(null)
+      setReaderCollapsed(false)
+    }
+  } else if (!isOpen && openSeen) {
+    setOpenSeen(false)
+  }
+  if (isOpen && heldPath !== wikiProjectPath) setHeldPath(wikiProjectPath)
   /** Last applied graph structure — skip setState when poll finds no change. */
   const indexFpRef = React.useRef<string>('')
   /**
@@ -172,6 +199,8 @@ export default function WikiPage(): React.JSX.Element | null {
    * empty selection after a mode/workspace reload).
    */
   const preferHomeRef = React.useRef(true)
+  /** The scope (mode + workspace) the shown index belongs to. */
+  const loadedScopeRef = React.useRef<string | null>(null)
 
   const loadIndex = useCallback(async (quiet = false): Promise<void> => {
     // Fleet (k2) map does not require a project; workspace maps do.
@@ -226,27 +255,38 @@ export default function WikiPage(): React.JSX.Element | null {
     }
   }, [projectPath])
 
-  // Fetch index + serve status while open. Mode changes reload (workspace vs fleet).
+  // Fetch index + serve status while live. A new scope (mode or workspace)
+  // starts over; coming back to the same scope only re-reads it quietly
+  // (the fingerprint keeps the graph still when nothing changed). The poll
+  // runs only while the page is live.
   useEffect(() => {
-    if (!isOpen) return
+    if (!live) return
     if (mode !== 'k2' && !projectPath) return
-    // Clear fingerprint so mode switch always applies the new graph.
-    indexFpRef.current = ''
-    // Global always resurfaces Home; other modes only auto-pick when empty.
-    preferHomeRef.current = mode === 'global' || mode === 'k2'
-    setSelectedId(null)
-    setNote(null)
-    void loadIndex()
+    const scope = mode === 'k2' ? 'k2' : `${mode}|${projectPath}`
+    if (loadedScopeRef.current !== scope || index === null) {
+      loadedScopeRef.current = scope
+      // Clear fingerprint so mode switch always applies the new graph.
+      indexFpRef.current = ''
+      // Global always resurfaces Home; other modes only auto-pick when empty.
+      preferHomeRef.current = mode === 'global' || mode === 'k2'
+      setSelectedId(null)
+      setNote(null)
+      void loadIndex()
+    } else {
+      void loadIndex(true)
+    }
     if (projectPath) void loadServe()
     const id = window.setInterval(() => {
       void loadIndex(true)
     }, POLL_MS)
     return () => window.clearInterval(id)
-  }, [isOpen, projectPath, mode, loadIndex, loadServe])
+  }, [live, projectPath, mode, loadIndex, loadServe]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Load selected note body — only when selection changes (not on index poll).
+  // Load selected note body — only when selection changes (not on index
+  // poll, and not on coming back to the kept page: the soft refresh below
+  // re-reads it quietly then).
   useEffect(() => {
-    if (!isOpen || !selectedId) {
+    if (!kept.mounted || !selectedId) {
       return
     }
     const node = index?.nodes.find((n) => n.id === selectedId)
@@ -278,11 +318,11 @@ export default function WikiPage(): React.JSX.Element | null {
     return () => {
       cancelled = true
     }
-  }, [isOpen, projectPath, selectedId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [kept.mounted, projectPath, selectedId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Soft-refresh open note body when its file appears/changes (no full-page thrash).
   useEffect(() => {
-    if (!isOpen || !selectedId || !index) return
+    if (!live || !selectedId || !index) return
     const node = index.nodes.find((n) => n.id === selectedId)
     if (!node?.exists) return
     const noteProject = node.workspacePath || projectPath
@@ -303,11 +343,11 @@ export default function WikiPage(): React.JSX.Element | null {
     return () => {
       cancelled = true
     }
-  }, [isOpen, projectPath, selectedId, index])
+  }, [live, projectPath, selectedId, index])
 
   // Auto-select Home (Global always; otherwise when nothing / stale selection).
   useEffect(() => {
-    if (!isOpen || !index || index.nodes.length === 0) return
+    if (!live || !index || index.nodes.length === 0) return
 
     // Wait for index that matches mode — avoid pinning fleet Home while
     // switching K2 → Global before the workspace index arrives.
@@ -325,13 +365,13 @@ export default function WikiPage(): React.JSX.Element | null {
       preferHomeRef.current = false
       if (selectedId !== home.id) setSelectedId(home.id)
     }
-  }, [isOpen, index, selectedId, mode])
+  }, [live, index, selectedId, mode])
 
   // Esc → back to Home; on Home (or nothing selected) → close (W6). Clearing
   // the selection used to be step one, but the auto-select above re-picks
   // Home at once, so Esc never closed a wiki that had notes.
   useEffect(() => {
-    if (!isOpen) return
+    if (!live) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
       e.preventDefault()
@@ -344,27 +384,7 @@ export default function WikiPage(): React.JSX.Element | null {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [isOpen, selectedId, closeWiki, index])
-
-  // Reset transient state when closed.
-  useEffect(() => {
-    if (!isOpen) {
-      setIndex(null)
-      indexFpRef.current = ''
-      setLoadError(null)
-      setSelectedId(null)
-      setNote(null)
-      setNoteError(null)
-      setSearch('')
-      setMode('global')
-      setK2Lens('projects')
-      setFocusGroupFilter('all')
-      setProjectFilter('all')
-      setServe(null)
-      setReaderCollapsed(false)
-      preferHomeRef.current = true
-    }
-  }, [isOpen])
+  }, [live, selectedId, closeWiki, index])
 
   const selectByTarget = useCallback(
     (target: string): void => {
@@ -520,9 +540,9 @@ export default function WikiPage(): React.JSX.Element | null {
   )
 
   // ── 3D guard (§3.8): no WebGL 2 / software GL / too many nodes → 2D. ──
-  // Probed while open (no three import; a throwaway context, released), and
-  // again on every 3D pick.
-  const probe = useMemo(() => (isOpen ? probeWiki3d() : null), [isOpen, try3d])
+  // Probed on the first open (no three import; a throwaway context,
+  // released), and again on every 3D pick.
+  const probe = useMemo(() => (kept.mounted ? probeWiki3d() : null), [kept.mounted, try3d])
   const nodeCount = useMemo(
     () => (index && view === '3d' ? countWikiGraphNodes(index, graphOpts) : 0),
     [index, view, graphOpts],
@@ -608,10 +628,15 @@ export default function WikiPage(): React.JSX.Element | null {
   /** Wiki view with nothing to list gives the whole body to the empty state. */
   const hideReader = view === 'wiki' ? !showList : readerCollapsed
 
-  if (!isOpen) return null
+  if (!kept.mounted) return null
 
   return (
-    <div className="fixed inset-[var(--inset-window)] z-50 flex flex-col bg-[var(--color-bg)]">
+    <KeptPageScope live={live}>
+    <div
+      className="fixed inset-[var(--inset-window)] z-50 flex flex-col bg-[var(--color-bg)]"
+      style={kept.visible ? undefined : { display: 'none' }}
+      aria-hidden={!kept.visible}
+    >
       <Surface
         role2="surface" data-chrome="bar"
         bordered={false}
@@ -1108,5 +1133,6 @@ export default function WikiPage(): React.JSX.Element | null {
         style={{ position: 'absolute', top: TOPBAR_HEIGHT, right: 0, bottom: 0, left: 0, zIndex: 40 }}
       />
     </div>
+    </KeptPageScope>
   )
 }

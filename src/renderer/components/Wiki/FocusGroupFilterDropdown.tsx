@@ -5,6 +5,7 @@
 // dark K2 tokens, capture-phase Esc so page Esc doesn't also close Wiki.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { useCloseWhenPageHidden } from '@/contexts/KeptPageContext'
 import { floatMaterial } from '@/components/ui/float-material'
 import type { WikiFocusGroup } from './wiki-api'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -30,6 +31,7 @@ export function FocusGroupFilterDropdown({
   onChange,
 }: FocusGroupFilterDropdownProps): React.JSX.Element {
   const [open, setOpen] = useState(false)
+  useCloseWhenPageHidden(open, () => setOpen(false))
   const [query, setQuery] = useState('')
   const [keyboardIndex, setKeyboardIndex] = useState(-1)
   const rootRef = useRef<HTMLDivElement>(null)

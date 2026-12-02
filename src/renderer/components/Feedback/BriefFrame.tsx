@@ -23,6 +23,7 @@
 
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
+import { useCloseWhenPageHidden } from '@/contexts/KeptPageContext'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { HtmlFrame } from '@/components/HtmlFrame/HtmlFrame'
 import { DialogCloseButton, useDialogCancel } from '@/components/ui'
@@ -194,6 +195,8 @@ export function BriefFrame({
   }
 
   const close = useCallback(() => setExpanded(false), [setExpanded])
+  // The overlay covers the window from <body>: leaving the page closes it.
+  useCloseWhenPageHidden(expanded, close)
 
   return (
     <div data-testid="brief" className={fill ? 'mb-3 flex flex-1 flex-col min-h-0' : 'mb-3'}>

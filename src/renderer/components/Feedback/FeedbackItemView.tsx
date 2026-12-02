@@ -25,6 +25,7 @@
 // no reassign, no chat — only Resolve and Dismiss.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useKeptPageHidden } from '@/contexts/KeptPageContext'
 import { MENU_LIST, MENU_ROW } from '@/components/ui/float-material'
 import { invoke } from '@tauri-apps/api/core'
 import { daemonCliGet } from '@/lib/daemon-cli'
@@ -363,8 +364,10 @@ export function FeedbackItemView({
   }
 
   // Esc closes the drawer first (the board's Esc then closes the ticket).
+  // Not while the kept page is hidden: the drawer stays as it was.
+  const pageHidden = useKeptPageHidden()
   useEffect(() => {
-    if (!(asDrawer && drawerOpen)) return
+    if (pageHidden || !(asDrawer && drawerOpen)) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
       if ((e.target as HTMLElement | null)?.tagName === 'TEXTAREA') return
@@ -374,7 +377,7 @@ export function FeedbackItemView({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [asDrawer, drawerOpen])
+  }, [asDrawer, drawerOpen, pageHidden])
 
   const onChanged = useCallback(() => {
     void load()

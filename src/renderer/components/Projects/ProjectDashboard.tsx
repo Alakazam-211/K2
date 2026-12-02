@@ -140,6 +140,7 @@ import {
 import { primaryScope } from '@/kessel/server-scope'
 import { fitToTile } from './doc-tile-fit'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useKeptPageHidden } from '@/contexts/KeptPageContext'
 
 // Sidebar's drag threshold (handleProjectMouseDown): 3px x / 5px y.
 const DRAG_THRESHOLD_X = 3
@@ -468,7 +469,10 @@ export default function ProjectDashboard({
     tryFocusPreferredInputInDashboardPane(workspaceId)
   }, [])
 
+  // Esc belongs to whatever is on screen: not while the page is hidden.
+  const pageHidden = useKeptPageHidden()
   useEffect(() => {
+    if (pageHidden) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
       // Inputs keep Esc local via stopPropagation (composer, renames,
@@ -497,7 +501,7 @@ export default function ProjectDashboard({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [dashboard.id, flashFocus, notePaneFocus, focusPaneInput])
+  }, [dashboard.id, flashFocus, notePaneFocus, focusPaneInput, pageHidden])
 
   // ── Member-click pane requests (nav drawer → open/focus — §6.1) ────────
   // Already present → focus. Fresh → the §6.8 sensible default: append

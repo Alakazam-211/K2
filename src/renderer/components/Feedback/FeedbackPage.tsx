@@ -7,6 +7,9 @@
 // only clears an open ticket). Leave it with another tab. The list reads
 // `/cli/feedback/list-all?all=1` (feedback-api) and stays live via the
 // store's `revision` (bumped by the feedback:* listeners) — no polling.
+// After its first visit the page stays mounted, hidden while another page
+// or Settings is up (KeptPageContext): the board, its search and the open
+// ticket are where you left them, and the list refreshes on return.
 //
 // The board itself (narrow list + brief-first detail + chat rail) is the
 // shared TicketBoard; this page adds the workspace/project filter (§6.6)
@@ -36,6 +39,7 @@ import { fetchProjectGroupShow } from '@/components/Projects/projects-api'
 import { useProjectGroupsStore } from '@/stores/project-groups'
 import { primaryScope } from '@/kessel/server-scope'
 import { TicketBoard } from './TicketBoard'
+import { KeptPageScope, useKeptPage } from '@/contexts/KeptPageContext'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 
 // The card + its pieces moved to TicketCard.tsx; re-exported for callers.
@@ -45,8 +49,9 @@ const TOPBAR_HEIGHT = TOPBAR_HEIGHT_CSS
 
 /** The Tickets page's board data: the list (live on the store's
  *  `revision`) and the workspace/project filter. Reads while `active`;
- *  the filter survives `active` going false while the caller stays
- *  mounted (the page closing and reopening). */
+ *  the list and the filter survive `active` going false while the caller
+ *  stays mounted (the page hidden and shown again), and the list is read
+ *  again when it comes back. */
 export interface TicketsPageData {
   rows: FeedbackListRow[] | null
   scoped: FeedbackListRow[] | null
@@ -97,10 +102,12 @@ export function useTicketsPageData(active: boolean): TicketsPageData {
   const pgRevision = useProjectGroupsStore((s) => s.revision)
   const projectFilterId = parseProjectFilter(workspaceFilter)
   useEffect(() => {
-    if (!isOpen || projectFilterId === null) {
+    if (projectFilterId === null) {
       setProjectMemberIds(null)
       return
     }
+    // Hidden: keep the last set, so the filtered list stays as it was.
+    if (!isOpen) return
     let cancelled = false
     fetchProjectGroupShow(primaryScope(), projectFilterId)
       .then((show) => {
@@ -116,14 +123,6 @@ export function useTicketsPageData(active: boolean): TicketsPageData {
       cancelled = true
     }
   }, [isOpen, projectFilterId, pgRevision])
-
-  // Reset transient view state when the page closes.
-  useEffect(() => {
-    if (!isOpen) {
-      setRows(null)
-      setError(null)
-    }
-  }, [isOpen])
 
   const scoped = useMemo(
     () => (rows ? rowsForWorkspaceFilter(rows, workspaceFilter, projectMemberIds) : null),
@@ -176,11 +175,17 @@ export function TicketsPageBoard(): React.JSX.Element {
 
 export default function FeedbackPage(): React.JSX.Element | null {
   const isOpen = useFeedbackStore((s) => s.isOpen)
-  const data = useTicketsPageData(isOpen)
-  if (!isOpen) return null
+  const kept = useKeptPage(isOpen)
+  const data = useTicketsPageData(kept.live)
+  if (!kept.mounted) return null
 
   return (
-    <div className="fixed inset-[var(--inset-window)] z-50 flex flex-col bg-[var(--color-bg)]">
+    <KeptPageScope live={kept.live}>
+    <div
+      className="fixed inset-[var(--inset-window)] z-50 flex flex-col bg-[var(--color-bg)]"
+      style={kept.visible ? undefined : { display: 'none' }}
+      aria-hidden={!kept.visible}
+    >
       {/* Top bar — traffic-light spacer + wordmark, draggable. */}
       <Surface
         role2="surface" data-chrome="bar"
@@ -213,5 +218,6 @@ export default function FeedbackPage(): React.JSX.Element | null {
         style={{ position: 'absolute', top: TOPBAR_HEIGHT, right: 0, bottom: 0, left: 0, zIndex: 40 }}
       />
     </div>
+    </KeptPageScope>
   )
 }

@@ -1176,9 +1176,12 @@ function AppRoot(): React.JSX.Element {
       <CommandPalette />
       {!settingsOpen && <RunningAgentsPanel />}
       {!settingsOpen && page === 'home' && <HomeShellEffects />}
-      {!settingsOpen && <FeedbackPage />}
-      {!settingsOpen && <ProjectsPage />}
-      {!settingsOpen && <WikiPage />}
+      {/* Kept pages: mounted from their first visit and never unmounted by
+          Settings (it sits above them). Hidden and quiet while Settings is
+          open, they come back as they were (KeptPageContext). */}
+      <FeedbackPage />
+      <ProjectsPage />
+      <WikiPage />
       {!settingsOpen && <OrgChartPage />}
       {/* OA5 (prd-ocmail-admin-in-k2-v1): the mail reader page. */}
       {!settingsOpen && <MailPage />}

@@ -26,8 +26,8 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { usePageViewStore } from '@/stores/page-view'
-import { useZenShown, zenShownNow } from '@/lib/zen/zen-view'
-import { PageLiveContext } from '@/contexts/TabVisibilityContext'
+import { zenShownNow } from '@/lib/zen/zen-view'
+import { KeptPageScope, useKeptPage } from '@/contexts/KeptPageContext'
 import { titleBarDragOnMouseDown, titleBarOnContextMenu, titleBarOnDoubleClick } from '@/lib/titlebar-drag'
 import { useProjectGroupsStore } from '@/stores/project-groups'
 import ServerSwitcher from '@/components/TopBar/ServerSwitcher'
@@ -197,8 +197,9 @@ function SelectedProjectView({
 
 export default function ProjectsPage(): React.JSX.Element | null {
   const isOpen = usePageViewStore((s) => s.page === 'projects')
-  // prd-zen-gardens-v1 G4/G49: under Zen the page's terminals park.
-  const zenShown = useZenShown()
+  // Kept after the first visit; quiet (terminals parked) while another
+  // page, Settings or Zen (prd-zen-gardens-v1 G4/G49) covers it.
+  const kept = useKeptPage(isOpen)
   const groups = useProjectGroupsStore((s) => s.groups)
   const selectedGroupId = useProjectGroupsStore((s) => s.selectedGroupId)
   const revision = useProjectGroupsStore((s) => s.revision)
@@ -216,9 +217,6 @@ export default function ProjectsPage(): React.JSX.Element | null {
   // Bumped when one of the project's agents starts or ends a session: the
   // nav's awake/asleep comes from `show` (a snapshot), so read it again.
   const [sessionsNonce, setSessionsNonce] = useState(0)
-  // Stay mounted after the first visit so a remote dashboard does not
-  // re-pay spawn + grid handshake on every Agents ↔ Projects switch.
-  const [everOpened, setEverOpened] = useState(false)
 
   // Fetch the group list while open: on open and on every project-group
   // event (revision) — the store also coalesce-refetches on events, so
@@ -239,10 +237,6 @@ export default function ProjectsPage(): React.JSX.Element | null {
     const first = pinned[0] ?? unpinned[0]
     if (first) useProjectGroupsStore.getState().selectGroup(first.id)
   }, [isOpen, groups, selectedGroupId])
-
-  useEffect(() => {
-    if (isOpen) setEverOpened(true)
-  }, [isOpen])
 
   // Fetch the selected group's show view (members + dashboards) on
   // selection change and on events. Do not clear `show` when the page
@@ -309,11 +303,11 @@ export default function ProjectsPage(): React.JSX.Element | null {
   // switch (useTerminalShortcuts, mounted by the TerminalArea that
   // stays alive UNDER this overlay) is a window BUBBLE listener with no
   // page gate — swallowing the combo here is what keeps the two from
-  // both firing. Attached only while the page is open, and swallowed
+  // both firing. Attached only while the page is on screen, and swallowed
   // even on the Feedback tab / with no dashboard mounted (a hidden
   // workspace switch underneath would be worse than a no-op).
   useEffect(() => {
-    if (!isOpen) return
+    if (!kept.visible) return
     const onKey = (e: KeyboardEvent): void => {
       // prd-zen-gardens-v1 G26: under Zen, ⌘1–9 belongs to the Garden.
       if (zenShownNow()) return
@@ -325,7 +319,7 @@ export default function ProjectsPage(): React.JSX.Element | null {
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [isOpen])
+  }, [kept.visible])
 
   // The selected project's show, never the PREVIOUS project's while a
   // switch's fetch is in flight.
@@ -349,14 +343,17 @@ export default function ProjectsPage(): React.JSX.Element | null {
     [groups, selectedGroupId],
   )
 
-  if (!everOpened) return null
+  // Stay mounted after the first visit so a remote dashboard does not
+  // re-pay spawn + grid handshake on every Agents ↔ Projects switch, and
+  // Settings opening over the page keeps it as it was.
+  if (!kept.mounted) return null
 
   return (
-    <PageLiveContext.Provider value={isOpen && !zenShown}>
+    <KeptPageScope live={kept.live}>
     <div
       className="fixed inset-[var(--inset-window)] z-50 flex flex-col bg-[var(--color-bg)]"
-      style={isOpen ? undefined : { display: 'none' }}
-      aria-hidden={!isOpen}
+      style={kept.visible ? undefined : { display: 'none' }}
+      aria-hidden={!kept.visible}
     >
       {/* Top bar — mirrors the workspace TopBar's left cluster: traffic-
           light spacer + wordmark + the page switcher + SERVER DROPDOWN
@@ -451,6 +448,6 @@ export default function ProjectsPage(): React.JSX.Element | null {
       {/* A project's settings over the page (right-click → Project settings). */}
       <ProjectSettingsSheet />
     </div>
-    </PageLiveContext.Provider>
+    </KeptPageScope>
   )
 }

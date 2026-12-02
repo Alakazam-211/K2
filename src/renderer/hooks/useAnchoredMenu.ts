@@ -38,6 +38,7 @@ import { createPortal } from 'react-dom'
 import { menuLayerForTrigger } from '@/components/Settings/controls/SettingControls'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { clientRectToCss, cssViewport } from '@/lib/app-zoom'
+import { useCloseWhenPageHidden } from '@/contexts/KeptPageContext'
 
 /** Above every Zen layer (cluster 3, content 1, Add agent picker 30). */
 export const ZEN_ANCHORED_MENU_LAYER = 40
@@ -150,6 +151,9 @@ export function useAnchoredMenu<A extends HTMLElement = HTMLElement>({
   const [box, setBox] = useState<(AnchoredMenuBox & { zIndex: number; fontSize?: string }) | null>(null)
   const onCloseRef = useRef(onClose)
   onCloseRef.current = onClose
+  // The menu floats at the end of <body>, outside its page: a kept page
+  // (Projects, Tickets, Wiki) going out of sight closes it.
+  useCloseWhenPageHidden(open, onClose)
 
   const place = useCallback(() => {
     const anchor = anchorRef.current

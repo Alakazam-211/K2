@@ -63,6 +63,7 @@ import { FeedbackItemView } from './FeedbackItemView'
 import { useTicketMe } from './useTicketMe'
 import { initialTicketScope, writeLastTicketTab } from '@/lib/ticket-open-pref'
 import { DrawerToggleButton } from '@/components/Layout/DrawerTabBarToggle'
+import { useKeptPageHidden } from '@/contexts/KeptPageContext'
 
 export interface TicketBoardProps {
   /** Rows to show (the caller's own scoping — workspace filter, project
@@ -149,17 +150,22 @@ export function TicketBoard({
   const boardWidth = useElementWidth(boardEl)
   const gap = useMemo(() => (boardWidth > 0 ? paneGap(boardEl) : 0), [boardEl, boardWidth])
 
-  // Relative-time ticker — labels only, no refetch.
+  // Relative-time ticker — labels only, no refetch. Stopped while the kept
+  // page is hidden; showing it again brings the labels up to date at once.
+  const pageHidden = useKeptPageHidden()
   useEffect(() => {
+    if (pageHidden) return
+    setNowSec(Math.floor(Date.now() / 1000))
     const id = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 30_000)
     return () => clearInterval(id)
-  }, [])
+  }, [pageHidden])
 
   // Capture-phase Esc clears the selection BEFORE the page's own Esc
   // (close the Tickets page / leave Projects) sees it. An open brief
   // overlay, discussion drawer, list overlay or status menu handles its own
   // Esc first.
   useEffect(() => {
+    if (pageHidden) return
     if (selectedId === null && !listOverlay) return
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
@@ -180,7 +186,7 @@ export function TicketBoard({
     }
     window.addEventListener('keydown', onKey, true)
     return () => window.removeEventListener('keydown', onKey, true)
-  }, [selectedId, listOverlay])
+  }, [selectedId, listOverlay, pageHidden])
 
   const searched = useMemo(() => (rows ? filterBySearch(rows, search) : null), [rows, search])
   const scopeCounts = useMemo(() => {

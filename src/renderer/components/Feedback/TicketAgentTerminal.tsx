@@ -12,6 +12,7 @@ import { PrimaryRoom } from '@/components/Room/PrimaryRoom'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { TerminalPane } from '@/kessel-term/TerminalPane'
 import { PageLiveContext } from '@/contexts/TabVisibilityContext'
+import { useKeptPageHidden } from '@/contexts/KeptPageContext'
 import { activateProject } from '@/stores/projects'
 import {
   activateOnLiveSessionAttach,
@@ -173,6 +174,7 @@ export function AgentTab({
   // Pinned-chat tickets (canonical / D6) attach to the workspace agent even
   // without a stamped session id; anything else needs the asking session.
   const effectiveSessionId = sessionId ?? canonicalSessionId ?? null
+  const pageHidden = useKeptPageHidden()
   const { phase, wake, retry } = useAskingSession({
     sessionId: effectiveSessionId,
     sessionKind: sessionId ? sessionKind : 'canonical',
@@ -222,9 +224,10 @@ export function AgentTab({
 
   // Live — attach in place. attachAgentName keys the idempotent v2/spawn
   // to the EXISTING daemon session (reused:true), so this never mints a
-  // duplicate PTY.
+  // duplicate PTY. While the kept page is hidden the pane parks (no grid,
+  // no drawing; the PTY stays on the daemon) and reattaches on return.
   return (
-    <PageLiveContext.Provider value={true}>
+    <PageLiveContext.Provider value={!pageHidden}>
       <div className={`flex-1 min-h-0 ${TILE_FOOT_CLIP}`} data-testid="ticket-agent-terminal">
         <PrimaryRoom>
           <TerminalPane

@@ -8,6 +8,11 @@
 // bar (Layout's `p-[var(--inset-window)]`, 8px in Glass, 0 in Terminal)
 // and the page tabs' room, held by a hidden footprint of the tabs the
 // bar last showed.
+//
+// With the Home | Server bar on, a server swap (`swap`: the window was on
+// another server first) draws the pending bar instead (PendingNavBar): the
+// toggle, picker, dimmed tabs, title and right-side tools, where the
+// connected bar will put them.
 
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 import { titleBarDragOnMouseDown, titleBarOnContextMenu, titleBarOnDoubleClick } from '@/lib/titlebar-drag'
@@ -23,12 +28,14 @@ import { useHomeServerNav } from '@/stores/nav-mode'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { openableHosts } from '@/lib/voice-chat-only'
 import { NavModeToggleFootprint } from './NavModeToggle'
+import { PendingNavLeft, PendingNavTitle, PendingNavTools } from './PendingNavBar'
 
-export default function GateChrome(): React.JSX.Element {
+export default function GateChrome({ swap = false }: { swap?: boolean } = {}): React.JSX.Element {
   // The Home | Server bar (switch off by default): the toggle's room, then
   // the picker, as Server mode lays them out.
   const homeServerNav = useHomeServerNav()
   const servers = useConnectHostStore((s) => openableHosts(s.hosts).length)
+  const pending = homeServerNav && swap
   return (
     <Surface
       role2="surface" data-chrome="bar"
@@ -47,15 +54,23 @@ export default function GateChrome(): React.JSX.Element {
       }}
     >
       <div
-        className="flex items-center [&>*]:shrink-0"
+        // Pending, the cluster keeps its width as TopBar's does.
+        className={`flex items-center [&>*]:shrink-0${pending ? ' shrink-0' : ''}`}
         style={{ minWidth: topBarLeftClusterMinWidth(), gap: TRAFFIC_LIGHT_CLUSTER_GAP_PX }}
       >
         <DesktopChromeLeft />
         <K2MarkButton />
-        {homeServerNav ? <NavModeToggleFootprint shown={servers > 0} /> : <PageTabsFootprint shape={lastPageTabsShape()} />}
-        <ServerSwitcher standalone />
+        {pending ? (
+          <PendingNavLeft />
+        ) : (
+          <>
+            {homeServerNav ? <NavModeToggleFootprint shown={servers > 0} /> : <PageTabsFootprint shape={lastPageTabsShape()} />}
+            <ServerSwitcher standalone />
+          </>
+        )}
       </div>
-      <DesktopChromeRight />
+      {pending && <PendingNavTitle />}
+      <DesktopChromeRight>{pending ? <PendingNavTools /> : null}</DesktopChromeRight>
     </Surface>
   )
 }

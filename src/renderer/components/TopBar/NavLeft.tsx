@@ -44,6 +44,7 @@ import NavModeToggle from './NavModeToggle'
 import NavTitle from './NavTitle'
 import { useTopBarScope } from './top-bar-scope'
 import { currentSpot, goToSpot, playNavArrival, setNavAvailability, swapNavMode } from './nav-swap'
+import { fadeInAfterPending } from './pending-bar'
 import './nav-home-server.css'
 
 export type NavTab = NavSpot | 'gardens'
@@ -68,7 +69,7 @@ export function navTabWords(tab: NavTab): { name: string; title: string } {
   }
 }
 
-const NAV_TAB_ICONS: Record<NavTab, (props: K2IconProps) => React.JSX.Element> = {
+export const NAV_TAB_ICONS: Record<NavTab, (props: K2IconProps) => React.JSX.Element> = {
   home: FEATURE_ICONS.chats,
   agents: FEATURE_ICONS.agents,
   projects: FEATURE_ICONS.projects,
@@ -209,8 +210,10 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
   // A swap: this bar's cards swing and its new group (and picker) slide in,
   // before it paints. A bar that appears mid-swap (the page's own) joins in.
   const shownMode = useRef(mode)
+  // After a server swap, the tabs come up from the pending bar's dimmed look.
   useLayoutEffect(() => {
     playNavArrival(group.current, { joining: true })
+    fadeInAfterPending(group.current)
   }, [])
   useLayoutEffect(() => {
     if (shownMode.current === mode) return

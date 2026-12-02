@@ -565,11 +565,12 @@ pub(crate) fn spawn(app: &tauri::App) {
                         use tauri_plugin_dialog::DialogExt;
                         handle
                             .dialog()
-                            .message(
-                                "K2 stopped responding. Please quit and relaunch the app.\n\n\
+                            .message(format!(
+                                "{} stopped responding. Please quit and relaunch the app.\n\n\
                                  If this keeps happening, reinstalling the latest version usually fixes it.",
-                            )
-                            .title("K2 couldn't load")
+                                k2_client::brand::PRODUCT_NAME
+                            ))
+                            .title(format!("{} couldn't load", k2_client::brand::PRODUCT_NAME))
                             .show(|_| {});
                     }
                 }

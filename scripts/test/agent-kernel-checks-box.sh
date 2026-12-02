@@ -1487,6 +1487,16 @@ check7() {
         logq "$(cat "$OUT/gate-pack-$mode.log")"
         if [ "$rc" = 0 ] && grep -qx 'isolation-kernel: ok.' "$OUT/gate-pack-$mode.log"; then ok "pack $mode: isolation-kernel: ok. (gate-pack-$mode.log)"
         else bad "pack $mode: the gate exited $rc: $(tail -1 "$OUT/gate-pack-$mode.log")"; fi
+        # The runner's own line says what the kernel had loaded during the run.
+        local before
+        before="$(grep -m1 '^kernel checks (before the run):' "$OUT/gate-pack-$mode.log")"
+        case "$mode:$before" in
+            "off:"*"pins: none "*|"on:"*"programs in the kernel: k2b_"*) ok "pack $mode as the run saw it: ${before#kernel checks }" ;;
+            *) bad "pack $mode, but the run saw: ${before:-no kernel checks line}" ;;
+        esac
+        # The gate's M1b bite moves the root helper aside for a moment; the
+        # daemon answers from its last look until it looks again.
+        wait_helper head || bad "the daemon hasn't seen the head root helper again within $HELPER_WAIT s after the gate"
     done
     kstatus 7-after
     check_end "the gate passed with the checks off and on (gate-pack-off.log, gate-pack-on.log)"

@@ -335,7 +335,7 @@ grep -q '^k2_release_preview_commit() {$' "$RS" && pass "the preview commit help
 grep -q 'source "$PROJECT_DIR/scripts/lib/linux-sums-step.sh"' "$RS" && pass "release.sh sources the step" || fail "source step" "missing"
 grep -q 'k2_linux_sums_step "${VERSION}" "${K2_LINUX_SUMS_WAIT_MIN:-120}"' "$RS" && pass "Step 10.6 runs the step" || fail "step call" "missing"
 grep -q '\[ -n "\$ARCH_PKG_FAILED" \] && echo "  ⚠  ARCH PACKAGE NOT PUBLISHED' "$RS" && pass "the final banner names a failed Arch build" || fail "banner" "missing"
-grep -q '\[ -z "\$ARCH_PKG_FAILED" \] || exit 1$' "$RS" && pass "a failed Arch build still ends with exit 1" || fail "exit 1" "missing"
+grep -qE '\[ -z "\$ARCH_PKG_FAILED" \]( && \[ -z "\$[A-Z0-9_]+" \])* \|\| exit 1$' "$RS" && pass "a failed Arch build still ends with exit 1" || fail "exit 1" "missing"
 
 echo "== the package still publishes after the tag =="
 python3 - "$WF" <<'PY' && pass "arch-package.yml still runs on v* tags and uploads" || fail "arch-package.yml trigger" "see above"

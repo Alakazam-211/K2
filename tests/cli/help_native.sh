@@ -201,14 +201,30 @@ for rel in entry:
 # The functions the script defines: a call of one is a step of its own.
 functions = set(re.findall(r"^([A-Za-z_][A-Za-z0-9_]*)\(\) *\{", open(script).read(), re.M))
 
+# The help lines a k5 family answers itself (crates/k5-cli/src/text.rs,
+# FAMILY_FORMS: the family's own code, after its gates). Neither list may
+# hold one: a row there would shadow the family (text.rs's
+# the_family_forms_are_native_families_lines), even where bash's help is a
+# plain print.
+TEXT_RS = os.path.join(root, "crates/k5-cli/src/text.rs")
+fm = re.search(r"^pub static FAMILY_FORMS: &\[HelpForm\] = &\[\n(.*?)^\];",
+               open(TEXT_RS, encoding="utf-8").read(), re.M | re.S)
+if not fm:
+    sys.exit("FAIL: %s: no FAMILY_FORMS list" % TEXT_RS)
+FAMILY_FORMS = {tuple(re.findall(r'"([^"]*)"', m.group(1)))
+                for m in re.finditer(r'^\s*family!\(((?:\s*"[^"]*")+)\s*\),', fm.group(1), re.M)}
+if len(FAMILY_FORMS) < 50 or ("done", "--help") not in FAMILY_FORMS:
+    sys.exit("FAIL: %s: read %d FAMILY_FORMS rows, not the list this test knows" % (TEXT_RS, len(FAMILY_FORMS)))
+
 HELP_FIRST = ("help", "--help", "-h")
 cands = []
 for rel in sorted(files):
     if "/_" in "/" + rel or rel in entry:
         continue
     words = rel.split("/")
-    cands.append(words + ["--help"])
-    cands.append(words + ["-h"])
+    for t in (words + ["--help"], words + ["-h"]):
+        if tuple(t) not in FAMILY_FORMS:
+            cands.append(t)
 tier_words = ["--advanced", "advanced", "-a", "--internal", "internal", "deprecated", "--deprecated",
               "source", "jobs", "tickets", "cal", "study", "chat"]
 for w in sorted({r for r in files if "/" not in r and not r.startswith("_")} | set(tier_words)):
@@ -918,8 +934,9 @@ if os.environ.get("HELP_NATIVE_WHY"):
 # label the router lists beside another (`sessions archives`, after
 # `sessions list`) may have its own help arm. Leaving out the forms above (a file's
 # print), the pages the binary puts together (pages.rs, Composed: chat's
-# usage, help/--help/-h with a word), the top level help words, and `cli`
-# and `study`, whose pages the front words itself.
+# usage, help/--help/-h with a word), the top level help words, `cli`
+# and `study`, whose pages the front words itself, and the lines a k5
+# family answers (FAMILY_FORMS, above).
 #
 # A form is captured when, run as bash in A, B, C and Con:
 #   1. stdout, stderr and the exit code are the same in all four, the
@@ -1012,8 +1029,8 @@ for l in form_lines[1:]:
         tries = [argv + ["--help"], argv + ["-h"]]
     for t in tries:
         key = tuple(t)
-        if key in cseen or key in file_forms or composed_form(t) or t[0] in HELP_FIRST or t[0].startswith("help-") \
-                or t[0] in FRONT_OWN:
+        if key in cseen or key in file_forms or key in FAMILY_FORMS or composed_form(t) or t[0] in HELP_FIRST \
+                or t[0].startswith("help-") or t[0] in FRONT_OWN:
             continue
         cseen.add(key)
         ccands.append(t)

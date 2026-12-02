@@ -401,6 +401,7 @@ fn reply_and_the_news_answer_as_the_shell_does() {
     let v = vec![
         // covers: send-feedback reply
         run("reply", &["reply", "pf_1", "It happens on 0.46.20 too é"], vec![ok(REPLY_OK)], 0),
+        // covers: send-feedback reply --json
         run("reply --json", &["reply", "--json", "pf_1", "more"], vec![ok(REPLY_OK)], 0),
         Case { stdin: Some(&b"from stdin\nsecond line\n"[..]), ..run("reply: the text from stdin", &["reply", "pf_1", "-"], vec![ok(REPLY_OK)], 0) },
         run(

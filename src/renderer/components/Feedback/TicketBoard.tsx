@@ -26,6 +26,9 @@
 //   - List width, the collapsed state and the discussion's open state are
 //     remembered PER WINDOW in localStorage (`ticket-board-chrome.ts`);
 //     never daemon state.
+//   - Resolved and Dismissed are folded under their headers (with their
+//     counts) until opened, so a long history isn't drawn card by card; the
+//     open ticket's card stays in view under a folded header.
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { useProjectsStore } from '@/stores/projects'
@@ -64,6 +67,7 @@ import { useTicketMe } from './useTicketMe'
 import { initialTicketScope, writeLastTicketTab } from '@/lib/ticket-open-pref'
 import { DrawerToggleButton } from '@/components/Layout/DrawerTabBarToggle'
 import { useKeptPageHidden } from '@/contexts/KeptPageContext'
+import { TicketClockContext, TicketNow, useTicketClock } from './ticket-clock'
 
 export interface TicketBoardProps {
   /** Rows to show (the caller's own scoping — workspace filter, project
@@ -140,7 +144,6 @@ export function TicketBoard({
   }, [])
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId)
-  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000))
   const [chrome, setChrome] = useState<TicketBoardChrome>(() => readTicketBoardChrome())
   const [liveWidth, setLiveWidth] = useState<number | null>(null)
   const [retrying, setRetrying] = useState(false)
@@ -150,15 +153,11 @@ export function TicketBoard({
   const boardWidth = useElementWidth(boardEl)
   const gap = useMemo(() => (boardWidth > 0 ? paneGap(boardEl) : 0), [boardEl, boardWidth])
 
-  // Relative-time ticker — labels only, no refetch. Stopped while the kept
-  // page is hidden; showing it again brings the labels up to date at once.
+  // Relative-time clock — the age labels only (ticket-clock): its 30 s
+  // tick redraws no card. Stopped while the kept page is hidden; showing
+  // it again brings the labels up to date at once.
   const pageHidden = useKeptPageHidden()
-  useEffect(() => {
-    if (pageHidden) return
-    setNowSec(Math.floor(Date.now() / 1000))
-    const id = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 30_000)
-    return () => clearInterval(id)
-  }, [pageHidden])
+  const clock = useTicketClock(pageHidden)
 
   // Capture-phase Esc clears the selection BEFORE the page's own Esc
   // (close the Tickets page / leave Projects) sees it. An open brief
@@ -222,20 +221,42 @@ export function TicketBoard({
     null,
   )
 
+  // Resolved and Dismissed start folded: their cards are drawn only once
+  // opened (the open ticket's always is).
+  const [openFolds, setOpenFolds] = useState<ReadonlySet<string>>(() => new Set())
+  const toggleFold = useCallback((label: string): void => {
+    setOpenFolds((prev) => {
+      const next = new Set(prev)
+      if (!next.delete(label)) next.add(label)
+      return next
+    })
+  }, [])
+
   // The sections are the statuses, named as the status menus name them
   // (TICKET_STATUSES), so a card's status and its section always agree.
-  const sections: TicketSection[] = grouped
-    ? [
-        { label: statusLabel('waiting'), rows: grouped.waiting },
-        { label: statusLabel('needs_discussion'), rows: grouped.needs_discussion },
-        { label: statusLabel('answered'), rows: grouped.answered },
-        { label: statusLabel('planned'), rows: grouped.planned },
-        { label: UNLINKED_WORKSPACE_LABEL, rows: grouped.unlinked },
-        { label: statusLabel('resolved'), rows: grouped.closed.filter((r) => r.status === 'resolved') },
-        { label: statusLabel('dismissed'), rows: grouped.closed.filter((r) => r.status !== 'resolved') },
-      ]
-    : []
-  const ordered = sections.flatMap((s) => s.rows)
+  const sections: TicketSection[] = useMemo(() => {
+    if (!grouped) return []
+    const folded = (label: string, all: FeedbackListRow[]): TicketSection => {
+      const expanded = openFolds.has(label)
+      return {
+        label,
+        rows: expanded ? all : all.filter((r) => r.id === selectedId),
+        count: all.length,
+        fold: { expanded, toggle: () => toggleFold(label) },
+      }
+    }
+    return [
+      { label: statusLabel('waiting'), rows: grouped.waiting },
+      { label: statusLabel('needs_discussion'), rows: grouped.needs_discussion },
+      { label: statusLabel('answered'), rows: grouped.answered },
+      { label: statusLabel('planned'), rows: grouped.planned },
+      { label: UNLINKED_WORKSPACE_LABEL, rows: grouped.unlinked },
+      folded(statusLabel('resolved'), grouped.closed.filter((r) => r.status === 'resolved')),
+      folded(statusLabel('dismissed'), grouped.closed.filter((r) => r.status !== 'resolved')),
+    ]
+  }, [grouped, openFolds, selectedId, toggleFold])
+  // The drawn cards, in order: the keyboard, the tab stop and the rail.
+  const ordered = useMemo(() => sections.flatMap((s) => s.rows), [sections])
 
   const setCollapsed = useCallback((collapsed: boolean): void => {
     setChrome(writeTicketBoardChrome({ collapsed }))
@@ -398,7 +419,6 @@ export function TicketBoard({
           ordered={ordered}
           selectedId={selectedId}
           onSelect={select}
-          nowSec={nowSec}
           onMutated={onMutated}
           onRetry={retry}
           retrying={retrying}
@@ -416,6 +436,7 @@ export function TicketBoard({
   )
 
   return (
+    <TicketClockContext.Provider value={clock}>
     <div
       ref={setBoardEl}
       className="relative flex-1 min-h-0 min-w-0 flex gap-[var(--gap-pane)]"
@@ -505,24 +526,29 @@ export function TicketBoard({
 
       <div className="flex-1 min-w-0 min-h-0 flex flex-col">
         {selectedRow ? (
-          <FeedbackItemView
-            key={selectedRow.id}
-            id={selectedRow.id}
-            listRow={selectedRow}
-            nowSec={nowSec}
-            revision={revision}
-            onMutated={onMutated}
-            chatOpen={chrome.chatOpen}
-            onChatOpenChange={setChatOpen}
-            nextWaiting={nextWaitingRow ? { title: nextWaitingRow.title, open: () => select(nextWaitingRow.id) } : null}
-            me={me}
-            discussion={{
-              mode: layout.discussion,
-              width: layout.discussionWidth,
-              reportWidth: layout.reportWidth,
-              onWidthChange: setDiscussionWidth,
-            }}
-          />
+          // The open ticket's times follow the clock (only this view redraws).
+          <TicketNow>
+            {(nowSec) => (
+              <FeedbackItemView
+                key={selectedRow.id}
+                id={selectedRow.id}
+                listRow={selectedRow}
+                nowSec={nowSec}
+                revision={revision}
+                onMutated={onMutated}
+                chatOpen={chrome.chatOpen}
+                onChatOpenChange={setChatOpen}
+                nextWaiting={nextWaitingRow ? { title: nextWaitingRow.title, open: () => select(nextWaitingRow.id) } : null}
+                me={me}
+                discussion={{
+                  mode: layout.discussion,
+                  width: layout.discussionWidth,
+                  reportWidth: layout.reportWidth,
+                  onWidthChange: setDiscussionWidth,
+                }}
+              />
+            )}
+          </TicketNow>
         ) : (
           // Nothing open yet: what the middle is for and where to start,
           // following the list (loading, failed, empty, no match).
@@ -559,5 +585,6 @@ export function TicketBoard({
         )}
       </div>
     </div>
+    </TicketClockContext.Provider>
   )
 }

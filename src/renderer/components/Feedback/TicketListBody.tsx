@@ -19,7 +19,12 @@ import { ProjectStateCard, StateRetry } from '@/components/Projects/StateCard'
 
 export interface TicketSection {
   label: string
+  /** The cards drawn (a folded section draws none, or only the open one). */
   rows: FeedbackListRow[]
+  /** How many tickets the section holds (default: `rows.length`). */
+  count?: number
+  /** A section that folds (Resolved, Dismissed), folded by default. */
+  fold?: { expanded: boolean; toggle: () => void }
 }
 
 /** The default no-tickets hint: what the page is for, and where an
@@ -55,7 +60,6 @@ export function TicketListBody({
   ordered,
   selectedId,
   onSelect,
-  nowSec,
   onMutated,
   onRetry,
   retrying,
@@ -72,11 +76,10 @@ export function TicketListBody({
   rows: FeedbackListRow[] | null
   error: string | null
   sections: TicketSection[]
-  /** Every card in list order (the sections joined). */
+  /** Every drawn card in list order (the sections' `rows` joined). */
   ordered: FeedbackListRow[]
   selectedId: string | null
   onSelect: (id: string) => void
-  nowSec: number
   onMutated: () => void
   onRetry: () => void
   retrying: boolean
@@ -230,7 +233,7 @@ export function TicketListBody({
           )}
         </div>
       )}
-      {ordered.length > 0 && (
+      {sections.some((s) => (s.count ?? s.rows.length) > 0) && (
         <div
           ref={listRef}
           role="listbox"
@@ -239,19 +242,27 @@ export function TicketListBody({
           onKeyDown={onKeyDown}
         >
           {sections.map((section, i) =>
-            section.rows.length > 0 ? (
+            (section.count ?? section.rows.length) > 0 ? (
               <div key={section.label} role="group" aria-labelledby={`${idBase}-s${i}`}>
-                <SectionHeader id={`${idBase}-s${i}`} label={section.label} count={section.rows.length} />
-                <div className="flex flex-col gap-1.5">
+                <SectionHeader
+                  id={`${idBase}-s${i}`}
+                  label={section.label}
+                  count={section.count ?? section.rows.length}
+                  expanded={section.fold?.expanded}
+                  onToggle={section.fold?.toggle}
+                  controls={section.fold ? `${idBase}-c${i}` : undefined}
+                />
+                {/* A folded section's cards aren't drawn at all (only the
+                    open ticket's, so it stays in view). */}
+                <div id={`${idBase}-c${i}`} className="flex flex-col gap-1.5">
                   {section.rows.map((row) => (
                     <FeedbackCard
                       key={row.id}
                       row={row}
-                      nowSec={nowSec}
                       selected={selectedId === row.id}
                       tabStop={tabStop === row.id}
                       me={me}
-                      onSelect={() => onSelect(row.id)}
+                      onSelect={onSelect}
                       onMutated={onMutated}
                     />
                   ))}

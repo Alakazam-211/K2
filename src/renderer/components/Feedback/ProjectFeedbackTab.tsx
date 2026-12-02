@@ -13,6 +13,7 @@ import { useFeedbackStore } from '@/stores/feedback'
 import type { ProjectGroupMemberInfo } from '@/components/Projects/projects-api'
 import { fetchAllFeedback, type FeedbackListRow, type FeedbackProjectRef } from './feedback-api'
 import { TicketBoard } from './TicketBoard'
+import { keepUnchangedRows } from './ticket-row-reuse'
 import { ProjectStateCard, StateCanvas, StateRetry } from '@/components/Projects/StateCard'
 import { PRODUCT_NAME } from '@/lib/brand'
 
@@ -73,7 +74,7 @@ export function ProjectFeedbackTab({
   const loadList = useCallback(async (): Promise<void> => {
     try {
       const data = await fetchAllFeedback(refsRef.current)
-      setRows(rowsForMembers(data, refsRef.current))
+      setRows((prev) => keepUnchangedRows(prev, rowsForMembers(data, refsRef.current)))
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))

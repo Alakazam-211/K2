@@ -6,7 +6,8 @@
 // Projects: no close button, and Esc never navigates away (the board's Esc
 // only clears an open ticket). Leave it with another tab. The list reads
 // `/cli/feedback/list-all?all=1` (feedback-api) and stays live via the
-// store's `revision` (bumped by the feedback:* listeners) — no polling.
+// store's `revision` (bumped by the feedback:* listeners), read once per
+// burst of events — no polling.
 // After its first visit the page stays mounted, hidden while another page
 // or Settings is up (KeptPageContext): the board, its search and the open
 // ticket are where you left them, and the list refreshes on return.
@@ -16,7 +17,7 @@
 // beside the board's search. `TicketsPageBoard` is that board with its data
 // and filter, without the page's top bar: Zen's Tickets view draws it too.
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useProjectsStore } from '@/stores/projects'
 import { titleBarDragOnMouseDown, titleBarOnContextMenu, titleBarOnDoubleClick } from '@/lib/titlebar-drag'
 import { useFeedbackStore } from '@/stores/feedback'
@@ -39,6 +40,8 @@ import { fetchProjectGroupShow } from '@/components/Projects/projects-api'
 import { useProjectGroupsStore } from '@/stores/project-groups'
 import { primaryScope } from '@/kessel/server-scope'
 import { TicketBoard } from './TicketBoard'
+import { useCoalescedRefetch } from './useCoalescedRefetch'
+import { keepUnchangedRows } from './ticket-row-reuse'
 import { KeptPageScope, useKeptPage } from '@/contexts/KeptPageContext'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 
@@ -82,7 +85,7 @@ export function useTicketsPageData(active: boolean): TicketsPageData {
       const data = await fetchAllFeedback(
         useProjectsStore.getState().projects.map((p) => ({ id: p.id, name: p.name, path: p.path })),
       )
-      setRows(data)
+      setRows((prev) => keepUnchangedRows(prev, data))
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -90,12 +93,22 @@ export function useTicketsPageData(active: boolean): TicketsPageData {
     }
   }, [])
 
-  // Fetch while open: on open, on every feedback event (revision), and
-  // when the registered-projects set changes.
+  // Fetch while open: on open, and once per burst of feedback events
+  // (revision). A projects change doesn't read the list again: rows carry
+  // their workspace, and the board looks up the rest locally. Only an older
+  // server, whose list is one read per workspace, reads again when the set
+  // of workspaces changes.
+  useCoalescedRefetch(isOpen, revision, () => void loadList())
+  const fanOutKey = useProjectsStore((s) =>
+    primaryScope().serverSupports('tickets-list-all') ? '' : s.projects.map((p) => `${p.id} ${p.path}`).join('\n'),
+  )
+  const lastFanOutKey = useRef(fanOutKey)
   useEffect(() => {
-    if (!isOpen) return
-    void loadList()
-  }, [isOpen, revision, projects, loadList])
+    if (fanOutKey === lastFanOutKey.current) return
+    lastFanOutKey.current = fanOutKey
+    // Hidden: showing the page reads the list anyway.
+    if (isOpen) void loadList()
+  }, [isOpen, fanOutKey, loadList])
 
   // Resolve the selected project filter's membership (§6.6), refreshed on
   // project-group events. A failed resolve logs and leaves the set null.

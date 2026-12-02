@@ -8,17 +8,17 @@
 // keeps its identifying line (Appa A1) — agent, filing date, short id —
 // because it has nothing else to tell it apart.
 
-import React, { useCallback, useState } from 'react'
+import React, { memo, useCallback, useMemo, useState } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import { Surface } from '@/components/ui'
 import { ChevronDownIcon } from '@/components/icons/K2Icons'
 import { TicketStatusMenu } from './TicketStatusMenu'
 import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'
-import { formatRelativeTime } from '@/lib/format-relative-time'
 import ProjectAvatar from '@/components/Sidebar/ProjectAvatar'
 import { presenceDisplayName } from '@/components/Presence/PresenceAvatar'
 import { PresenceChip } from '@/components/Presence/PresenceChip'
 import { usePresenceStore } from '@/stores/presence'
-import { realName } from '@/lib/person-name'
+import { realName, type PersonNames } from '@/lib/person-name'
 import { SETTING_LIST_ROW_HOVER } from '@/components/Settings/controls/SettingControls'
 import {
   assigneeInitials,
@@ -31,6 +31,8 @@ import {
 } from './feedback-api'
 import { FileCountBadge, HtmlBriefBadge, StatusMark, statusDotColor } from './badges'
 import type { FilterableWorkspace } from './WorkspaceFilterDropdown'
+import { TicketAge } from './ticket-clock'
+import { NavSectionChevron } from '@/components/Sidebar/NavSection'
 
 // The status colours live with the badges; re-exported for callers.
 export { statusDotColor, statusTextClass } from './badges'
@@ -158,6 +160,38 @@ function CardAssigneeInitials({
   return <AssigneeChips names={names} shown={shown} me={me} />
 }
 
+const keyOf = (n: string): string => (n === 'Owner' ? 'owner' : n)
+
+/** Each name's colour and name parts from the presence store, flat (four
+ *  plain values a person), so a shallow compare sees only their changes. */
+function presenceValuesFor(
+  s: { colors: Record<string, string>; names: Record<string, PersonNames> },
+  names: readonly string[],
+): (string | null | undefined)[] {
+  return names.flatMap((n) => {
+    const k = keyOf(n)
+    const p = s.names[k]
+    return [s.colors[k], p?.firstName, p?.lastName, p?.displayName]
+  })
+}
+
+/** The flat values back as the colour and name maps the chips read. */
+function presenceMapsFrom(
+  names: readonly string[],
+  flat: readonly (string | null | undefined)[],
+): { colors: Record<string, string | undefined>; nameMap: Record<string, PersonNames | undefined> } {
+  const colors: Record<string, string | undefined> = {}
+  const nameMap: Record<string, PersonNames | undefined> = {}
+  names.forEach((n, i) => {
+    const [color, firstName, lastName, displayName] = flat.slice(i * 4, i * 4 + 4)
+    const k = keyOf(n)
+    colors[k] = color ?? undefined
+    nameMap[k] =
+      firstName == null && lastName == null && displayName == null ? undefined : { firstName, lastName, displayName }
+  })
+  return { colors, nameMap }
+}
+
 /** The assignee chips, in the daemon's person colours (the roster's
  *  `colors` map; a name it doesn't know hashes). */
 function AssigneeChips({
@@ -169,11 +203,12 @@ function AssigneeChips({
   shown: string[]
   me?: readonly string[] | null
 }): React.JSX.Element {
-  const colors = usePresenceStore((s) => s.colors)
-  // 0.46.0: real names ride the tooltip and the initials; the assignee is
-  // still the username.
-  const nameMap = usePresenceStore((s) => s.names)
-  const keyOf = (n: string): string => (n === 'Owner' ? 'owner' : n)
+  // Only these people's colours and names, as plain values: a roster
+  // update about anyone else (it replaces the whole map) leaves the chips
+  // alone. 0.46.0: real names ride the tooltip and the initials; the
+  // assignee is still the username.
+  const people = usePresenceStore(useShallow((s) => presenceValuesFor(s, names)))
+  const { colors, nameMap } = useMemo(() => presenceMapsFrom(names, people), [names, people])
   const label = (n: string): string => {
     if (isViewer(n, me)) return 'You'
     const real = realName(nameMap[keyOf(n)])
@@ -221,8 +256,9 @@ function clickWasTextSelection(): boolean {
  *  the keyboard between cards (one card is in the tab order at a time; the
  *  arrow keys move and open, Enter or Space opens). Closed and planned cards
  *  are not dimmed: their section and status colour say it, and dimmed text
- *  fell under 4.5:1. */
-export function FeedbackCard({
+ *  fell under 4.5:1. Memoised: it redraws when its row, its selection or
+ *  its tab stop changes, not on the clock's tick or another card's pick. */
+export const FeedbackCard = memo(function FeedbackCard({
   row,
   nowSec,
   selected,
@@ -234,9 +270,12 @@ export function FeedbackCard({
   row: FeedbackListRow
   /** Kept for callers; the compact card no longer shows the workspace. */
   workspace?: FilterableWorkspace | undefined
-  nowSec: number
+  /** A fixed time for the age, for a card drawn on its own. In a board,
+   *  leave it out: the age follows the board's clock. */
+  nowSec?: number
   selected: boolean
-  onSelect: () => void
+  /** One handler for the whole list: the card passes its own id. */
+  onSelect: (id: string) => void
   onMutated: () => void
   /** This card is the list's one stop in the tab order. */
   tabStop?: boolean
@@ -264,7 +303,7 @@ export function FeedbackCard({
       data-selected={selected ? '' : undefined}
       onClick={() => {
         if (clickWasTextSelection()) return
-        onSelect()
+        onSelect(row.id)
       }}
       className={`group relative isolate px-3 py-2.5 cursor-pointer outline-none transition-colors before:absolute before:inset-0 before:-z-10 before:rounded-[var(--radius-box)] before:pointer-events-none before:transition-colors ${
         selected ? 'before:bg-[var(--color-accent)]/15' : 'hover:before:bg-[var(--color-wash-1)]'
@@ -314,14 +353,13 @@ export function FeedbackCard({
         <span className="ml-auto flex items-center gap-1.5 flex-shrink-0">
           <FileCountBadge count={row.fileCount} />
           {row.hasBrief === true && <HtmlBriefBadge />}
-          <span data-testid="card-age" className="tabular-nums flex-shrink-0">
-            {formatRelativeTime(row.createdAt, nowSec)}
-          </span>
+          {/* The age ticks on the board's clock; the card doesn't redraw. */}
+          <TicketAge createdAt={row.createdAt} nowSec={nowSec} />
         </span>
       </div>
     </Surface>
   )
-}
+})
 
 /** A rail avatar: the nav rails' 24 px picture (w-6), in a 36 px row. */
 const RAIL_AVATAR_PX = 24
@@ -382,7 +420,45 @@ export function TicketRailItem({
   )
 }
 
-export function SectionHeader({ label, count, id }: { label: string; count: number; id?: string }): React.JSX.Element {
+export function SectionHeader({
+  label,
+  count,
+  id,
+  expanded,
+  onToggle,
+  controls,
+}: {
+  label: string
+  count: number
+  id?: string
+  /** A section that folds (Resolved, Dismissed): open or not. */
+  expanded?: boolean
+  /** Given, the header is the section's disclosure button. */
+  onToggle?: () => void
+  /** The id of the cards it shows and hides. */
+  controls?: string
+}): React.JSX.Element {
+  if (onToggle) {
+    // The left nav's disclosure: the same label and count, then the
+    // chevron that points right when folded and down when open.
+    return (
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded === true}
+        aria-controls={controls}
+        data-testid="ticket-section-toggle"
+        data-section={label}
+        className="k2-focus flex w-full items-center gap-2 px-1 pt-3 pb-1 text-left cursor-pointer"
+      >
+        <span id={id} className="type-section uppercase tracking-wider text-[var(--color-text-secondary)]">
+          {label}
+        </span>
+        <span className="type-badge text-[var(--color-text-muted)] tabular-nums">{count}</span>
+        <NavSectionChevron collapsed={expanded !== true} />
+      </button>
+    )
+  }
   return (
     <div className="flex items-center gap-2 px-1 pt-3 pb-1">
       <span id={id} className="type-section uppercase tracking-wider text-[var(--color-text-secondary)]">

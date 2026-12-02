@@ -4,6 +4,7 @@
 // "Open the Tickets page on" preference (this computer, per server+login).
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSectionCache } from '../section-cache'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const cli = vi.hoisted(() => ({
@@ -87,6 +88,9 @@ async function pick(name: string, option: string): Promise<void> {
 async function loaded(): Promise<void> {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Require an HTML brief' })).toBeTruthy())
 }
+
+// Each test starts with no section remembered from the one before.
+afterEach(() => clearSectionCache())
 
 describe('Settings → Tickets: where it lives', () => {
   it('sits directly beneath Projects in the sidebar and is searchable', () => {

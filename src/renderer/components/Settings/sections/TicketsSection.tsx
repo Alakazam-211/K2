@@ -15,6 +15,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react'
 import type { SettingEntry } from '../searchManifest'
+import { hasSectionCache, readSectionCache, writeSectionCache } from '../section-cache'
 import {
   SETTING_ROW_HINT,
   SETTING_SERVER_REASON,
@@ -195,15 +196,23 @@ function ServerRuleRow({
 
 type Load = 'loading' | 'ready' | { error: string }
 
+/** This page's entry in the Settings section cache. */
+const CACHE = 'tickets'
+
 export function TicketsSection(): React.JSX.Element {
-  const [settings, setSettings] = useState<TicketSettings | null>(null)
-  const [load, setLoad] = useState<Load>('loading')
+  // A revisit paints the last rules read at once and refreshes behind them.
+  const [settings, setSettings] = useState<TicketSettings | null>(() => readSectionCache<TicketSettings>(CACHE) ?? null)
+  const [load, setLoad] = useState<Load>(() => (hasSectionCache(CACHE) ? 'ready' : 'loading'))
   const [busy, setBusy] = useState(false)
   const [openOn, setOpenOn] = useState<TicketOpenOn>(() => readTicketOpenOn())
   const openOnSave = useSaveStatus()
+  useEffect(() => {
+    if (settings) writeSectionCache(CACHE, settings)
+  }, [settings])
 
   const fetchRules = useCallback((isCancelled: () => boolean = () => false): void => {
-    setLoad('loading')
+    // Rules on screen stay while they refresh; a first read or a retry says it's loading.
+    setLoad((prev) => (prev === 'ready' ? prev : 'loading'))
     fetchTicketSettings().then(
       (s) => {
         if (isCancelled()) return

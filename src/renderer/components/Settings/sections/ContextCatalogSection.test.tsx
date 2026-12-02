@@ -5,6 +5,7 @@
 // says what's next, and Delete asks first and says what happened.
 import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSectionCache } from '../section-cache'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
@@ -57,6 +58,9 @@ beforeEach(() => {
   api.fetchContextCatalog.mockResolvedValue([HYGIENE, WEEKLY])
 })
 afterEach(cleanup)
+
+// Each test starts with no section remembered from the one before.
+afterEach(() => clearSectionCache())
 
 describe('ContextCatalogSection', () => {
   it('says the read failed, with the server’s reason, and Try again reads again', async () => {

@@ -5,6 +5,7 @@
 // columns without remounting the rows, and agent rows carry the same status
 // chips as server rows.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSectionCache } from '../section-cache'
 import { act, cleanup, render, waitFor } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
@@ -97,6 +98,9 @@ afterEach(() => {
   vi.unstubAllGlobals()
   if (realClientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', realClientWidth)
 })
+
+// Each test starts with no section remembered from the one before.
+afterEach(() => clearSectionCache())
 
 describe('Connected Servers layout', () => {
   it('wide: servers on the left, agents on other servers on the right, each scrolling on its own', async () => {

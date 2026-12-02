@@ -7,6 +7,7 @@
 // HALVES_MIN_WIDTH CSS px of body the sides stack, the left one first, in
 // one scroll. Every control the page had stays, with its words.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSectionCache } from '../section-cache'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -28,6 +29,8 @@ vi.mock('@/kessel/server-scope', () => ({
   primaryScope: () => ({ serverSupports: () => true }),
 }))
 vi.mock('@/stores/connect-host', () => ({
+  // The Settings section cache keys its entries by server.
+  activeHostKey: (a: unknown) => (a === 'local' ? 'local' : JSON.stringify(a)),
   useConnectHostStore: { getState: () => ({ activeHost: 'local' }) },
 }))
 vi.mock('@/stores/tabs', () => ({ useTabsStore: {} }))
@@ -178,6 +181,9 @@ const TODAY: string[] = (() => {
   out.push('button:run problem', 'button:run ok')
   return out
 })()
+
+// Each test starts with no section remembered from the one before.
+afterEach(() => clearSectionCache())
 
 describe('Heartbeats: two sides', () => {
   it('wide: Your heartbeats on the left, How heartbeats run then Recent runs on the right; each side scrolls on its own', async () => {

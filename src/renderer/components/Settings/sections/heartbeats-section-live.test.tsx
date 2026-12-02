@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { clearSectionCache } from '../section-cache'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 
 const gets = vi.hoisted(() => ({
@@ -127,6 +128,9 @@ afterEach(() => {
   gets.bodies = {}
   tabSubs.calls = []
 })
+
+// Each test starts with no section remembered from the one before.
+afterEach(() => clearSectionCache())
 
 // research-spread-not-iterable-crash-v1: an older or odd server answered a
 // list route with an object, and `[...rows]` in render took the window down.

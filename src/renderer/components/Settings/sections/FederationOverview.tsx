@@ -21,6 +21,10 @@ import { Button, Callout } from '@/components/ui'
 import { SettingsGroup, SettingsLoadState } from '../controls/SettingControls'
 import { ConnectionRow, Facts, ProblemNote, ServerAddress, StatusDot, StatusFact } from './ConnectionsParts'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { hasSectionCache, readSectionCache, writeSectionCache } from '../section-cache'
+
+/** This list's entry in the Settings section cache. */
+const CACHE = 'connections.agents'
 
 /** Why a gone agent stopped working, in plain words. */
 function goneLine(host: string): string {
@@ -38,8 +42,9 @@ export function FederationOverview({
   const hostKey = isLocal ? 'local' : activeHost.id
   const hostLabel = isLocal ? 'this computer' : activeHost.label || activeHost.hostname
 
-  const [loading, setLoading] = useState(true)
-  const [conns, setConns] = useState<AggregatedRemoteConnection[]>([])
+  // A revisit paints the last list read at once and refreshes behind it.
+  const [loading, setLoading] = useState(() => !hasSectionCache(CACHE))
+  const [conns, setConns] = useState<AggregatedRemoteConnection[]>(() => readSectionCache<AggregatedRemoteConnection[]>(CACHE) ?? [])
   const confirm = useConfirmDialogStore((s) => s.confirm)
   const projects = useProjectsStore((s) => s.projects)
   /** A workspace's Connections tab, where a gone agent is added again. */
@@ -56,15 +61,18 @@ export function FederationOverview({
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const load = useCallback(async (isCancelled: () => boolean = () => false): Promise<void> => {
-    setLoading(true)
+    // The list on screen stays while it refreshes; only a first read says it's loading.
+    if (!hasSectionCache(CACHE)) setLoading(true)
     setLoadError(null)
     try {
       const list = await listAllRemoteConnections()
       if (isCancelled()) return
       setConns(list)
+      writeSectionCache(CACHE, list)
     } catch (e) {
       if (isCancelled()) return
-      setConns([])
+      // The remembered list stays for the next try; Try again shows it while it reads.
+      if (!hasSectionCache(CACHE)) setConns([])
       setLoadError(e instanceof Error ? e.message : String(e))
     } finally {
       if (!isCancelled()) setLoading(false)

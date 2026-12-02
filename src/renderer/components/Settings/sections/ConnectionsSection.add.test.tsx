@@ -3,6 +3,7 @@
 // whether it answers), then sign in, then a done step that says it's
 // connected. Each failure says what failed in plain words and what to do.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSectionCache } from '../section-cache'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
@@ -75,6 +76,9 @@ beforeEach(() => {
   useConnectHostStore.setState({ hosts: [] })
 })
 afterEach(cleanup)
+
+// Each test starts with no section remembered from the one before.
+afterEach(() => clearSectionCache())
 
 describe('Add a server', () => {
   it('starts with the address, and says it signs in next', () => {

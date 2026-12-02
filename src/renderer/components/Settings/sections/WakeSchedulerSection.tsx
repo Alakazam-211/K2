@@ -7,6 +7,7 @@ import { daemonCliGet, daemonCliPost, daemonCliPostQuery } from '@/lib/daemon-cl
 import { useConnectHostStore } from '@/stores/connect-host'
 import { heartbeatHistoryActorLine } from '@/lib/heartbeat-actor'
 import type { SettingEntry } from '../searchManifest'
+import { readSectionCache, writeSectionCache } from '../section-cache'
 import { WakeupEditor, type HeartbeatRow } from './HeartbeatsSection'
 import { scheduleZoneLabel } from '@/lib/heartbeat-zone'
 import { HeartbeatSessionPicker, openHeartbeatTarget } from '@/components/common/HeartbeatSessionPicker'
@@ -418,21 +419,23 @@ function FireRow({
 
 export function WakeSchedulerSection(): React.JSX.Element {
   // Every heartbeat on this server, across workspaces. null = not read yet.
-  const [heartbeats, setHeartbeats] = useState<SystemHeartbeatRow[] | null>(null)
+  // A revisit paints the last list, runs and status read at once and
+  // refreshes behind them (section-cache).
+  const [heartbeats, setHeartbeats] = useState<SystemHeartbeatRow[] | null>(() => readSectionCache<SystemHeartbeatRow[]>('wake-scheduler.list') ?? null)
   const [heartbeatsLoading, setHeartbeatsLoading] = useState(true)
   const [heartbeatsError, setHeartbeatsError] = useState<{ detail: string; oldHost: boolean } | null>(null)
   // When non-null, render the `WakeupEditor` overlay (AIFileEditor +
   // live preview, scoped to this heartbeat's WAKEUP.md). null = list view.
   const [editingHeartbeat, setEditingHeartbeat] = useState<SystemHeartbeatRow | null>(null)
   // The newest 100 runs across all workspaces, polled every 5 s.
-  const [fires, setFires] = useState<SystemFireRow[] | null>(null)
+  const [fires, setFires] = useState<SystemFireRow[] | null>(() => readSectionCache<SystemFireRow[]>('wake-scheduler.fires') ?? null)
   const [firesError, setFiresError] = useState<string | null>(null)
   const [firesAttempt, setFiresAttempt] = useState(0)
   const [firesView, setFiresView] = useState<'all' | 'problems'>('all')
   const [openFire, setOpenFire] = useState<number | null>(null)
   // Scheduler + wake status from the daemon (S2: ticker, wake, awake),
   // polled every 15 s and right after the wake switch moves.
-  const [schedulerStatus, setSchedulerStatus] = useState<SchedulerStatus | null>(null)
+  const [schedulerStatus, setSchedulerStatus] = useState<SchedulerStatus | null>(() => readSectionCache<SchedulerStatus>('wake-scheduler.status') ?? null)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [statusAttempt, setStatusAttempt] = useState(0)
   // The wake switch is daemon truth (`wakeForHeartbeats`); this only
@@ -453,6 +456,11 @@ export function WakeSchedulerSection(): React.JSX.Element {
   }, [noteFor])
 
   useEffect(() => () => Object.values(noteTimers.current).forEach(clearTimeout), [])
+  useEffect(() => {
+    if (heartbeats) writeSectionCache('wake-scheduler.list', heartbeats)
+    if (fires) writeSectionCache('wake-scheduler.fires', fires)
+    if (schedulerStatus) writeSectionCache('wake-scheduler.status', schedulerStatus)
+  }, [heartbeats, fires, schedulerStatus])
 
   // Search over the list (heartbeat-search): kept while the page is open.
   const scheduleText = useCallback((r: SystemHeartbeatRow) => rowScheduleText(r), [])

@@ -126,6 +126,10 @@ import {
   type HealthTone,
 } from './ConnectionsParts'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { hasSectionCache, readSectionCache, writeSectionCache } from '../section-cache'
+
+/** The paired-servers list's entry in the Settings section cache. */
+const PEERS_CACHE = 'connections.peers'
 
 export const CONNECTIONS_MANIFEST: SettingEntry[] = [
   { id: 'connections.add', section: 'connections', label: 'Add a server', description: `Save another ${PRODUCT_NAME} server to connect to`, keywords: ['server', 'remote', 'connect', 'host', 'add', `${CLI_NAME} connect`, 'address book'] },
@@ -1075,14 +1079,15 @@ function ActiveHostPeersPanel({
   onPeersChanged: () => void
   onConnectLocal: () => void
 }): React.JSX.Element {
-  const [loading, setLoading] = useState(true)
+  // A revisit paints the last answer at once and refreshes behind it.
+  const [loading, setLoading] = useState(() => !hasSectionCache(PEERS_CACHE))
   const [available, setAvailable] = useState(true)
-  const [peers, setPeers] = useState<FederationPeer[]>([])
+  const [peers, setPeers] = useState<FederationPeer[]>(() => readSectionCache<FederationPeer[]>(PEERS_CACHE) ?? [])
   const [pairBusyHost, setPairBusyHost] = useState<string | null>(null)
   const [pairMsg, setPairMsg] = useState<{ ok: boolean; text: string } | null>(null)
 
   const reload = useCallback(async () => {
-    setLoading(true)
+    if (!hasSectionCache(PEERS_CACHE)) setLoading(true)
     const res = await listFederationPeers()
     if (!res.available) {
       setAvailable(false)
@@ -1091,7 +1096,9 @@ function ActiveHostPeersPanel({
       setAvailable(true)
       // The daemon sends them A to Z (0.46.1); the same keys here keep an
       // older server's pairing order from leaking through.
-      setPeers(sortPeersForPicker(res.data))
+      const sorted = sortPeersForPicker(res.data)
+      setPeers(sorted)
+      writeSectionCache(PEERS_CACHE, sorted)
     }
     setLoading(false)
   }, [])

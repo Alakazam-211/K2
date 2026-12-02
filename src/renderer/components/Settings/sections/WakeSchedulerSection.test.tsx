@@ -3,6 +3,7 @@
 // card instead of crashing; pausing confirms or says why it didn't take;
 // Recent runs filters to problems and opens a run to say why.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSectionCache } from '../section-cache'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const h = vi.hoisted(() => ({
@@ -29,6 +30,8 @@ vi.mock('@/kessel/server-scope', () => ({
   scopeMayWrite: () => true,
 }))
 vi.mock('@/stores/connect-host', () => ({
+  // The Settings section cache keys its entries by server.
+  activeHostKey: (a: unknown) => (a === 'local' ? 'local' : JSON.stringify(a)),
   useConnectHostStore: { getState: () => ({ activeHost: 'local' }) },
 }))
 vi.mock('@/stores/tabs', () => ({ useTabsStore: {} }))
@@ -92,6 +95,9 @@ beforeEach(() => {
   h.enableFails = null
 })
 afterEach(() => cleanup())
+
+// Each test starts with no section remembered from the one before.
+afterEach(() => clearSectionCache())
 
 describe('listReply / describeDecision', () => {
   it('passes a list through and refuses anything else', () => {
@@ -324,5 +330,34 @@ describe('a wake-when heartbeat in Settings', () => {
     await waitFor(() => expect(within(sheet).getByText('Not checked yet.')).toBeTruthy())
     expect(within(sheet).queryByTestId('heartbeat-try-check')).toBeNull()
     expect(within(sheet).getByText('Last result')).toBeTruthy()
+  })
+})
+
+describe('a revisit', () => {
+  it('paints the last list, runs and status at once, then reads each once more', async () => {
+    const { invoke } = await import('@tauri-apps/api/core')
+    const { daemonCliGet } = await import('@/lib/daemon-cli')
+    h.invokes.k2_heartbeat_list_all = [ROW]
+    h.invokes.k2_heartbeat_fires_list_all = [fire(1, 'fired')]
+    h.routes['heartbeat/scheduler-status'] = STATUS
+    const first = render(<WakeSchedulerSection />)
+    expect(screen.getByTestId('heartbeats-list-loading')).toBeTruthy()
+    await waitFor(() => expect(screen.getByTestId('heartbeat-row-hb1')).toBeTruthy())
+    await waitFor(() => expect(screen.getByText('Checking every minute')).toBeTruthy())
+    await waitFor(() => expect(screen.queryByTestId('heartbeats-runs-loading')).toBeNull())
+    first.unmount()
+
+    const listReads = (): number => vi.mocked(invoke).mock.calls.filter(([c]) => c === 'k2_heartbeat_list_all').length
+    const statusReads = (): number =>
+      vi.mocked(daemonCliGet).mock.calls.filter(([, r]) => r === 'heartbeat/scheduler-status').length
+    const before = { list: listReads(), status: statusReads() }
+    render(<WakeSchedulerSection />)
+    for (const id of ['heartbeats-list-loading', 'heartbeats-status-loading', 'heartbeats-runs-loading']) {
+      expect(screen.queryByTestId(id)).toBeNull()
+    }
+    expect(screen.getByTestId('heartbeat-row-hb1')).toBeTruthy()
+    expect(screen.getByText('Checking every minute')).toBeTruthy()
+    await waitFor(() => expect(listReads()).toBe(before.list + 1))
+    await waitFor(() => expect(statusReads()).toBe(before.status + 1))
   })
 })

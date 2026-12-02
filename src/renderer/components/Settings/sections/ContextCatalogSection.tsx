@@ -16,6 +16,7 @@ import {
 import { Button, OverflowMenu, SearchField, Tag } from '@/components/ui'
 import { useSettingsStore } from '@/stores/settings'
 import type { SettingEntry } from '../searchManifest'
+import { readSectionCache, writeSectionCache } from '../section-cache'
 import { ContextCatalogCreator } from '../ContextCatalogCreator'
 import { SETTING_ROW_HINT, SettingsGroup, SettingsLoadState, SETTING_LIST_ROW_HOVER } from '../controls/SettingControls'
 import { DeletePackDialog, NewPackDialog } from './ContextCatalogDialogs'
@@ -50,7 +51,14 @@ const byName = (a: ContextCatalogEntry, b: ContextCatalogEntry): number =>
   a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })
 
 export function ContextCatalogSection(): React.JSX.Element {
-  const [load, setLoad] = useState<Load>({ kind: 'loading' })
+  // A revisit paints the last list read at once and refreshes behind it.
+  const [load, setLoad] = useState<Load>(() => {
+    const list = readSectionCache<ContextCatalogEntry[]>('context-catalog')
+    return list ? { kind: 'ready', list } : { kind: 'loading' }
+  })
+  useEffect(() => {
+    if (load.kind === 'ready') writeSectionCache('context-catalog', load.list)
+  }, [load])
   const [query, setQuery] = useState('')
   const [dialog, setDialog] = useState<Dialog>(null)
   const [notice, setNotice] = useState<string | null>(null)

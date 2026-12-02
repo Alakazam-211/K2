@@ -3,6 +3,7 @@
 // the old tile had is still reachable from that button or the row's menu,
 // with the same disabled rules. Remove asks first.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSectionCache } from '../section-cache'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
@@ -69,6 +70,9 @@ beforeEach(() => {
   net.online = true
 })
 afterEach(cleanup)
+
+// Each test starts with no section remembered from the one before.
+afterEach(() => clearSectionCache())
 
 describe('Connected Servers row actions', () => {
   it('signed in, not paired: Pair is the button and the rest are in the menu', async () => {

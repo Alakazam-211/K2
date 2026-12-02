@@ -2,6 +2,7 @@
 // "Couldn't read the list" is not the same as "no agents", and Try again
 // reads it again. Removing a connection asks first.
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { clearSectionCache } from '../section-cache'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
@@ -46,6 +47,9 @@ afterEach(() => {
   remove.mockClear()
   useConfirmDialogStore.setState({ isOpen: false, onResolve: null })
 })
+
+// Each test starts with no section remembered from the one before.
+afterEach(() => clearSectionCache())
 
 describe('FederationOverview', () => {
   it('says the list could not be read, and Try again recovers', async () => {

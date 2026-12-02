@@ -6,6 +6,7 @@
 // its instructions shows the line it was found in. Chips narrow to On /
 // Paused / Needs attention with counts that follow the search.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { clearSectionCache } from '../section-cache'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 
 const h = vi.hoisted(() => ({
@@ -35,6 +36,8 @@ vi.mock('@/lib/daemon-cli', () => ({
 }))
 vi.mock('@/kessel/server-scope', () => ({ primaryScope: () => h.scope }))
 vi.mock('@/stores/connect-host', () => ({
+  // The Settings section cache keys its entries by server.
+  activeHostKey: (a: unknown) => (a === 'local' ? 'local' : JSON.stringify(a)),
   useConnectHostStore: { getState: () => ({ activeHost: h.host }) },
 }))
 vi.mock('@/stores/tabs', () => ({ useTabsStore: {} }))
@@ -114,6 +117,9 @@ const reads = (): string[] => h.gets.filter((g) => g.route === 'fs/read-file').m
 function type(field: HTMLInputElement, value: string): void {
   fireEvent.change(field, { target: { value } })
 }
+
+// Each test starts with no section remembered from the one before.
+afterEach(() => clearSectionCache())
 
 describe('Heartbeats search', () => {
   it('sits at the top of Your heartbeats, with the shared search field', async () => {

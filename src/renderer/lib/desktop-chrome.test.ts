@@ -305,7 +305,7 @@ describe('top bars share the Agents bar, not Focus', () => {
     }
     expect(read('src/renderer/components/Layout/Layout.tsx')).toContain('p-[var(--inset-window)]')
     expect(gate.indexOf('<K2MarkButton />')).toBeLessThan(gate.indexOf('<PageTabsFootprint'))
-    expect(gate.indexOf('<PageTabsFootprint')).toBeLessThan(gate.indexOf('<ServerSwitcher />'))
+    expect(gate.indexOf('<PageTabsFootprint')).toBeLessThan(gate.indexOf('<ServerSwitcher standalone />'))
     expect(gate).not.toContain('TopBarUtilities')
     expect(gate).not.toContain('PresenceRoster')
     expect(gate).not.toContain('UsageButton')

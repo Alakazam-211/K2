@@ -459,7 +459,7 @@ pub fn run_install(kind: PackageKind, version: &str) -> Result<LinuxInstallOutco
             let daemon = crate::linux_daemon::reconcile(&version);
             Ok(LinuxInstallOutcome {
                 status: "installed",
-                message: format!("K2 v{version} is installed."),
+                message: format!("{} v{version} is installed.", k2_client::brand::PRODUCT_NAME),
                 manual_command: None,
                 daemon: Some(daemon),
             })

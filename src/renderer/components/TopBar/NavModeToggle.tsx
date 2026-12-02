@@ -39,6 +39,7 @@ export default function NavModeToggle({
   hostKey,
   serverLabel,
   local,
+  pending = false,
 }: {
   mode: NavMode
   /** The window's server (the Server mode's server). */
@@ -46,8 +47,11 @@ export default function NavModeToggle({
   serverLabel: string
   /** This computer: the monitor icon. */
   local: boolean
+  /** The pending bar (a server swap connecting): shown, but a click and the
+   *  swap key do nothing until the server is up. */
+  pending?: boolean
 }): React.JSX.Element {
-  useEffect(() => retainNavSwapKey(), [])
+  useEffect(() => (pending ? undefined : retainNavSwapKey()), [pending])
   const isMac = isMacPlatform()
   const words = navToggleWords(mode, serverLabel, isMac)
   const card = (kind: NavMode, tint: string, icon: React.ReactNode): React.JSX.Element => (
@@ -67,9 +71,10 @@ export default function NavModeToggle({
       data-nav-toggle={mode}
       data-k2-focus=""
       aria-label={words.label}
-      title={words.title}
-      aria-keyshortcuts={isMac ? NAV_SWAP_ARIA.mac : NAV_SWAP_ARIA.other}
-      onClick={() => swapNavMode()}
+      title={pending ? undefined : words.title}
+      aria-keyshortcuts={pending ? undefined : isMac ? NAV_SWAP_ARIA.mac : NAV_SWAP_ARIA.other}
+      aria-disabled={pending || undefined}
+      onClick={pending ? undefined : () => swapNavMode()}
       className="no-drag"
       style={{
         // @ts-expect-error -- Electron-specific CSS property

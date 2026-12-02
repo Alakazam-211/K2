@@ -29,6 +29,8 @@
   border: 0;
 }
 [data-nav-toggle] { cursor: pointer; }
+/* The pending bar's toggle (a server swap connecting): shown, not live. */
+[data-nav-toggle][aria-disabled] { cursor: default; }
 html[data-style="glass"] :is([data-nav-toggle], [data-nav-toggle-footprint]) {
   width: 36px;
   height: 32px;
@@ -69,8 +71,8 @@ html[data-style="terminal"] [data-nav-card] {
   border: 1px solid var(--nav-card-tint);
 }
 html[data-style="terminal"][data-scheme="light"] [data-nav-card] { --nav-card-pct: 12%; --nav-card-base: var(--color-bg); }
-html[data-style="terminal"] [data-nav-toggle]:hover [data-nav-card][data-front] { --nav-card-pct: 30%; }
-html[data-style="terminal"][data-scheme="light"] [data-nav-toggle]:hover [data-nav-card][data-front] { --nav-card-pct: 18%; }
+html[data-style="terminal"] [data-nav-toggle]:not([aria-disabled]):hover [data-nav-card][data-front] { --nav-card-pct: 30%; }
+html[data-style="terminal"][data-scheme="light"] [data-nav-toggle]:not([aria-disabled]):hover [data-nav-card][data-front] { --nav-card-pct: 18%; }
 
 /* Glass: a frost card, the colour mixed inside the frost fill, the bar's
    frost edge and sheen with a soft drop. Only Veil carries the strong edge,
@@ -98,8 +100,8 @@ html[data-style="glass"][data-scheme="light"] [data-nav-card] {
   border: 1px solid var(--nav-card-tint);
   box-shadow: var(--material-sheen);
 }
-html[data-style="glass"] [data-nav-toggle]:hover [data-nav-card][data-front] { --nav-card-pct: 37%; }
-html[data-style="glass"][data-scheme="light"] [data-nav-toggle]:hover [data-nav-card][data-front] { --nav-card-pct: 22%; }
+html[data-style="glass"] [data-nav-toggle]:not([aria-disabled]):hover [data-nav-card][data-front] { --nav-card-pct: 37%; }
+html[data-style="glass"][data-scheme="light"] [data-nav-toggle]:not([aria-disabled]):hover [data-nav-card][data-front] { --nav-card-pct: 22%; }
 
 /* Mid-swap (nav-swap-motion.ts): the card on top follows the swing, not the
    mode, and changes once, where the cards cross. Never a keyframe. */

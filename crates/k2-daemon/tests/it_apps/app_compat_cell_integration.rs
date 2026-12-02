@@ -19,7 +19,8 @@
 //! reach the App's data on its public host (`compat::routes::
 //! PERSON_ONLY_SETTINGS`) are an Owner's or Admin's to turn on; the App's
 //! own agent, at switch 1 or 2, and a K2 shell tab get `owner_only`, and
-//! turning them back stays open to the agent. The layer's row is written
+//! turning them back stays open to the agent. `identity issuer add` is
+//! held the same way; `issuer rm` stays the agent's. The layer's row is written
 //! straight in the table (no Postgres), so a person's `set` answers with
 //! the warning that the standard roles couldn't be counted.
 //!
@@ -264,6 +265,79 @@ async fn only_a_person_turns_on_a_setting_that_widens_the_public_host() {
         let (s, v) = set_as(login, &app1, "service-key-public", "off");
         assert_eq!((s, &v["ok"]), (200, &json!(true)), "{role:?} login, off: {v}");
         assert!(!stored(&app1).service_key_public, "{role:?} login: off again");
+    }
+    drop(env);
+}
+
+/// A POST straight through the App routes as `who` (a login or a shell
+/// tab).
+fn post_as(who: k2_daemon::apps::routes::Who, path: &str, body: &Value) -> (u16, Value) {
+    let r = k2_daemon::apps::routes::handle(path, who, body.to_string().as_bytes(), &std::collections::HashMap::new());
+    let status: u16 = r.status.split_whitespace().next().and_then(|s| s.parse().ok()).unwrap_or_else(|| panic!("status: {}", r.status));
+    (status, serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{path}: not JSON ({e}): {}", r.body)))
+}
+
+/// `identity issuer add` is a person's: whoever controls an issuer the App
+/// trusts can sign a token with any App user's email. The App's own agent
+/// (switch 1 or 2) and a K2 shell tab get `owner_only` with nothing
+/// written; an Owner login and an Admin login add one; the agent removes
+/// it (that narrows).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn only_a_person_adds_an_identity_issuer_and_the_agent_removes_one() {
+    let env = setup(&[]);
+    let _ = k2_core::db::init_for_tests();
+    let tag = &uuid::Uuid::new_v4().simple().to_string()[..6];
+    let s1 = seed_ws(&env, &format!("isone{tag}"));
+    let s2 = seed_ws(&env, &format!("istwo{tag}"));
+    allow_build_only(&s1, true);
+    allow_build_only(&s2, true);
+    k2_core::workspace::settings::set_agents_can_manage_apps_full(&s2.id, true).expect("switch 2");
+    assert_eq!(k2_core::workspace::settings::agents_app_switches(&s1.id), (true, false), "switch 1 only");
+    assert_eq!(k2_core::workspace::settings::agents_app_switches(&s2.id), (true, true), "switch 2 on");
+    let (app1, app2) = (format!("issone{tag}"), format!("isstwo{tag}"));
+    seed_app(&s1, &app1);
+    seed_app(&s2, &app2);
+    seed_compat(&app1);
+    seed_compat(&app2);
+    let (c1, c2) = (cell(&s1).await, cell(&s2).await);
+    let add = |app: &str, key: &str, iss: &str| {
+        json!({ "app": app, "key": key, "issuer": iss, "audience": "aud-1", "jwks": "https://issuer.example/.well-known/jwks.json" })
+    };
+    let issuers_of = |c: &Cell, app: &str| {
+        let (sock, token, q) = (c.sock.clone(), c.token.clone(), format!("/cli/app/identity/issuers?app={app}"));
+        async move {
+            let (s, v) = uds(&sock, "GET", &q, &token, None).await;
+            assert_eq!((s, &v["ok"]), (200, &json!(true)), "issuers: {v}");
+            v["issuers"].as_array().expect("issuers").iter().map(|i| i["issuer"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+        }
+    };
+
+    // ── the App's own agent, at switch 1 and at switch 2: refused ──
+    for (label, c, app) in [("switch 1", &c1, &app1), ("switch 2", &c2, &app2)] {
+        let (s, v) = uds(&c.sock, "POST", "/cli/app/identity/issuer/add", &c.token, Some(&add(app, "mine", "https://mine.example"))).await;
+        assert_eq!((s, code(&v)), (403, "owner_only"), "{label}: issuer add: {v}");
+        let hint = v["error"]["hint"].as_str().unwrap();
+        assert!(hint.contains("only an Owner or Admin trusts a new issuer"), "{label}: {v}");
+        assert!(hint.contains("issuer rm"), "{label}: says removing stays open: {v}");
+        assert!(issuers_of(c, app).await.is_empty(), "{label}: nothing written");
+    }
+
+    // ── a K2 shell tab in the App's workspace: the same ──
+    let shell = k2_daemon::apps::routes::Who::Shell { project_id: s2.id.clone(), session_id: format!("shell-{tag}") };
+    let (s, v) = post_as(shell, "/cli/app/identity/issuer/add", &add(&app2, "shell", "https://shell.example"));
+    assert_eq!((s, code(&v)), (403, "owner_only"), "shell tab: {v}");
+    assert!(issuers_of(&c2, &app2).await.is_empty(), "shell tab: nothing written");
+
+    // ── an Owner login and an Admin login add one; the agent removes it ──
+    use k2_core::connect_users::Role;
+    for (role, c, app, iss) in [(Role::Owner, &c1, &app1, "https://owner.example"), (Role::Admin, &c2, &app2, "https://admin.example")] {
+        let login = k2_daemon::apps::routes::Who::Login { username: format!("{role:?}{tag}").to_lowercase(), role };
+        let (s, v) = post_as(login, "/cli/app/identity/issuer/add", &add(app, "trusted", iss));
+        assert_eq!((s, &v["ok"]), (200, &json!(true)), "{role:?} login: {v}");
+        assert_eq!(issuers_of(c, app).await, vec![iss.to_string()], "{role:?} login: added");
+        let (s, v) = uds(&c.sock, "POST", "/cli/app/identity/issuer/rm", &c.token, Some(&json!({ "app": app, "issuer": iss }))).await;
+        assert_eq!((s, &v["removed"]), (200, &json!(iss)), "the agent removes it ({role:?}'s): {v}");
+        assert!(issuers_of(c, app).await.is_empty(), "{role:?}: removed");
     }
     drop(env);
 }

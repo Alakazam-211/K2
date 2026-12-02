@@ -4,10 +4,10 @@
 //! People (the owner, an Admin) and the App's own workspace agent with
 //! "Build and run Apps" change the settings; Members read the status. K2 is
 //! a service (R6): risky settings answer with a warning, not a wall. The
-//! exception is [`PERSON_ONLY_SETTINGS`]: a setting that lets more callers
-//! reach the App's data on its public host is an Owner's or an Admin's to
-//! turn on, never an agent passport's or a K2 shell tab's; the agent may
-//! turn it back.
+//! exception is [`PERSON_ONLY_SETTINGS`] and `identity issuer add`: what
+//! lets more callers reach the App's data on its public host is an Owner's
+//! or an Admin's to turn on, never an agent passport's or a K2 shell tab's;
+//! the agent may turn it back (or remove the issuer).
 
 use std::collections::HashMap;
 
@@ -407,10 +407,34 @@ fn sync_users(who: &Who, body: &[u8]) -> R<J> {
     Ok(json!({ "ok": true, "database": st.config.database, "users": w }))
 }
 
+/// `identity issuer add` is a person's, like [`PERSON_ONLY_SETTINGS`]:
+/// whoever controls an issuer the App trusts can sign a token with any App
+/// user's email and act as them on the public host. An agent's passport
+/// or a K2 shell tab gets `owner_only`, whatever its switches; `issuer rm`
+/// stays open to it (it narrows).
+fn issuer_add_person_only(who: &Who) -> R<()> {
+    if agent_ws(who).is_none() {
+        return Ok(());
+    }
+    Err(no(
+        k2_core::deploy::codes::OWNER_ONLY,
+        403,
+        for_caller(
+            who,
+            format!(
+                "adding an issuer: only an Owner or Admin trusts a new issuer, from their own login ({PRODUCT_NAME} as that person, or \
+                 {CLI_NAME} from a terminal outside {PRODUCT_NAME}): ask your person. Removing one ({CLI_NAME} app identity issuer rm) \
+                 stays open to you"
+            ),
+        ),
+    ))
+}
+
 fn issuer_add(who: &Who, body: &[u8]) -> R<J> {
     need_build(who)?;
     let v = json_body(body)?;
     let app = app_for(who, s(&v, "app"))?;
+    issuer_add_person_only(who)?;
     loaded(&app.app_id)?;
     let i = super::issuers::Issuer {
         app_id: app.app_id.clone(),

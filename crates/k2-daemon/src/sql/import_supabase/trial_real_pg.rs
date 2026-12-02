@@ -849,6 +849,9 @@ async fn real_pg_reference_app_trial_end_to_end() {
         "CREATE FUNCTION public.k2_trial_set() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN EXECUTE 'ALTER ROLE ' || quote_ident(current_user) || ' SET work_mem = ''64kB'''; END $f$;\nSELECT public.k2_trial_set();",
     );
     c.check("T5: and through a function", !via_fn.status.starts_with("200") && via_fn.body.contains("can't change database- or role-wide settings"), &via_fn.body);
+    // The two trigger bodies build the setting's name at run time, so the
+    // up-front text rule (checked below on its own) doesn't refuse them and
+    // these rows reach the deferred-trigger refusals they are about.
     // A constraint trigger made DEFERRABLE INITIALLY DEFERRED would run at
     // COMMIT, after the check: K2 fires every deferred trigger first, so
     // its settings change is seen and rolled back.
@@ -857,7 +860,7 @@ async fn real_pg_reference_app_trial_end_to_end() {
         "deferred_trigger",
         "CREATE TABLE public.late_t (x int);\n\
          CREATE FUNCTION public.k2_trial_late() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN \
-           EXECUTE format('ALTER DATABASE %I SET standard_conforming_strings = off', current_database()); RETURN NULL; END $f$;\n\
+           EXECUTE format('ALTER DATABASE %I SET %s = off', current_database(), 'standard_' || 'conforming_strings'); RETURN NULL; END $f$;\n\
          CREATE CONSTRAINT TRIGGER k2_trial_late AFTER INSERT ON public.late_t DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.k2_trial_late();\n\
          INSERT INTO public.late_t VALUES (1);\n",
     );
@@ -876,7 +879,7 @@ async fn real_pg_reference_app_trial_end_to_end() {
         "CREATE TABLE public.redefer_t (x int);\n\
          CREATE FUNCTION public.k2_trial_redefer() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN \
            IF NEW.x < 2 THEN SET CONSTRAINTS ALL DEFERRED; INSERT INTO public.redefer_t VALUES (NEW.x + 1); \
-           ELSE EXECUTE format('ALTER DATABASE %I SET standard_conforming_strings = off', current_database()); END IF; RETURN NULL; END $f$;\n\
+           ELSE EXECUTE format('ALTER DATABASE %I SET %s = off', current_database(), 'standard_' || 'conforming_strings'); END IF; RETURN NULL; END $f$;\n\
          CREATE CONSTRAINT TRIGGER k2_trial_redefer AFTER INSERT ON public.redefer_t DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION public.k2_trial_redefer();\n\
          INSERT INTO public.redefer_t VALUES (1);\n",
     );
@@ -892,6 +895,18 @@ async fn real_pg_reference_app_trial_end_to_end() {
          AND NOT EXISTS (SELECT 1 FROM _k2_migrations WHERE version LIKE '20261124120430%');",
     );
     c.check("T5: and nothing of the re-deferring pair stays", left == "t", &left);
+    // The text rule on its own: the setting spelled out in a migration is
+    // refused before anything runs (usage, the setting named).
+    let plain = migrate(
+        "20261124120432",
+        "scs_spelled_out",
+        "CREATE TABLE public.plain_t (x int);\nDO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET standard_conforming_strings = off', current_database()); END $$;",
+    );
+    c.check(
+        "T5: a migration that spells out standard_conforming_strings is refused up front (400, usage)",
+        plain.status.starts_with("400") && plain.body.contains("\"code\":\"usage\"") && plain.body.contains("migrations can't set standard_conforming_strings"),
+        &plain.body,
+    );
     let scs = b.su(DST_PORT, DB, "SHOW standard_conforming_strings;");
     c.check("T5: standard_conforming_strings is still on after it", scs == "on", &scs);
     // A foreign key DEFERRABLE INITIALLY DEFERRED is Postgres's own check

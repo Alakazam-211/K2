@@ -102,6 +102,7 @@ features:
   transfers-v1
   product-feedback-v1
   product-feedback-screenshot-v1
+  product-feedback-replies-v1
   post-idempotency-v1
   send-once
   postal-label

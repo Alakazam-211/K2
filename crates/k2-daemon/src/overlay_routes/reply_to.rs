@@ -98,10 +98,22 @@ pub(crate) fn param(params: &HashMap<String, String>) -> Result<Option<i64>, Cli
     }
 }
 
+/// What a reply to the email approval card quotes (its draft never goes
+/// into a plain post, which every reader of the Thread sees).
+pub(crate) const EMAIL_CARD_QUOTE: &str = "[email approval card]";
+/// What a reply to any other card K2 presents (a permission card, a
+/// settings card) quotes: those are drawn per viewer, a plain post isn't.
+pub(crate) const ACTION_CARD_QUOTE: &str = "[card]";
+
 /// What a reply quotes from its target: a message's own words (a reply's
 /// words without its header and quote, as the desktop quotes it), a card's
-/// question, a file-only post's `[file]`.
+/// question, a file-only post's `[file]`. A card K2 presents (an action
+/// card) quotes only a fixed placeholder (the Steward's M2).
 pub(crate) fn quote_of(doc: &overlay::OverlayDoc) -> String {
+    if doc.is_action_card() {
+        let ours = doc.choice.as_ref().is_some_and(crate::mail::send_card::is_ours);
+        return if ours { EMAIL_CARD_QUOTE } else { ACTION_CARD_QUOTE }.to_string();
+    }
     let body = doc.body.clone().unwrap_or_default();
     let text = match doc.kind.as_str() {
         "choice" => doc.choice.as_ref().map(|c| c.prompt.clone()).filter(|p| !p.trim().is_empty()).unwrap_or(body),
@@ -162,6 +174,15 @@ pub(crate) fn build(conversation_id: &str, seq: i64, words: &str, part: Option<&
     };
     if item.doc.deleted {
         return Err(error_json("404 Not Found", "reply_deleted", format!("message #{seq} was deleted; there is nothing to reply to")));
+    }
+    // A part of a card K2 presents can't be quoted: a selection checked
+    // against it would tell whether words are on the card (the Steward's M2).
+    if part.is_some() && item.doc.is_action_card() {
+        return Err(error_json(
+            "400 Bad Request",
+            "reply_part_not_allowed",
+            format!("#{seq} is a card {} shows only to the people who answer it: reply to it whole, without a part", k2_core::brand::PRODUCT_NAME),
+        ));
     }
     let quotable = quote_of(&item.doc);
     let mut reply_to = reply_to_of(&item);

@@ -185,6 +185,8 @@ import {
 import { shouldApplyOsc52Frame } from './oscClipboard'
 import { pickSeamColor } from './seamColor'
 import { computeScaleLayout } from './scaleLayout'
+import { createLiveBoxSize } from './liveBoxSize'
+import { sameBox } from '../lib/raf-coalesce'
 import {
   contentBoxSize,
   FALLBACK_SPAWN_COLS,
@@ -2620,9 +2622,9 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
   // the claim state is unknown (fresh socket): an unclaimed pane is
   // treated as passive until its claim goes out.
   const [isActiveViewer, setIsActiveViewer] = useState(false)
-  // Container content size in px, updated by the ResizeObserver on
-  // EVERY fire (no debounce — the scale must track the box live even
-  // though PTY resizes are debounced). 0×0 until first measure.
+  // Container content size in px from the ResizeObserver: live (once
+  // per frame, when the layout would change) and exact once the resize
+  // settles. 0×0 until first measure.
   const [containerSize, setContainerSize] = useState({ width: 0, height: 0 })
 
   // ── Device pixel ratio ─────────────────────────────────────────
@@ -3773,37 +3775,36 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
   // letterboxes against the daemon-clamped grid, floored at 0.25).
   const snapCols = snapshot?.cols ?? 0
   const snapRows = snapshot?.rows ?? 0
+  // Everything but the box, so the live resize can test a size first.
+  const scaleInputs = useMemo(
+    () => ({
+      snapCols,
+      snapRows,
+      cellWidth: cellMetrics.width,
+      cellHeight: cellMetrics.height,
+      isActiveViewer,
+      pinned: pinnedSize !== null,
+      pendingResize,
+    }),
+    [snapCols, snapRows, cellMetrics.width, cellMetrics.height, isActiveViewer, pinnedSize, pendingResize],
+  )
   const scaleLayout = useMemo(
     () =>
       computeScaleLayout({
-        snapCols,
-        snapRows,
-        cellWidth: cellMetrics.width,
-        cellHeight: cellMetrics.height,
+        ...scaleInputs,
         containerWidth: containerSize.width,
         containerHeight: containerSize.height,
-        isActiveViewer,
-        pinned: pinnedSize !== null,
-        pendingResize,
       }),
-    [
-      snapCols,
-      snapRows,
-      cellMetrics.width,
-      cellMetrics.height,
-      containerSize.width,
-      containerSize.height,
-      isActiveViewer,
-      pinnedSize,
-      pendingResize,
-    ],
+    [scaleInputs, containerSize.width, containerSize.height],
   )
-  // Ref mirror for handlers that bind once (wheel listener) — same
-  // pattern as `snapshotRef`.
+  // Ref mirrors for handlers that bind once (wheel listener, resize
+  // observer) — same pattern as `snapshotRef`.
   const scaleLayoutRef = useRef(scaleLayout)
+  const scaleInputsRef = useRef(scaleInputs)
   useEffect(() => {
     scaleLayoutRef.current = scaleLayout
-  }, [scaleLayout])
+    scaleInputsRef.current = scaleInputs
+  }, [scaleLayout, scaleInputs])
 
   // Portal-move settle guard (pinned-chat retention): the scale
   // wrapper's 120ms transform transition exists for GENUINE runtime
@@ -4645,32 +4646,28 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
     let lastCols = lastResizeRef.current?.cols ?? 0
     let lastRows = lastResizeRef.current?.rows ?? 0
     let timer: ReturnType<typeof setTimeout> | null = null
+    // Live box for the scale-to-fit layout, ahead of the PTY debounce:
+    // at most one re-render per frame, none while the layout would draw
+    // the same; the exact box commits when it settles (`./liveBoxSize`).
+    const live = createLiveBoxSize({
+      setSize: (size) => setContainerSize((prev) => (sameBox(prev, size) ? prev : size)),
+      inputs: () => scaleInputsRef.current,
+      currentLayout: () => scaleLayoutRef.current,
+    })
     const observer = new ResizeObserver((entries) => {
-      // Live box measurement for the scale-to-fit layout — updated on
-      // EVERY fire, ahead of the debounce below: the hold-and-scale
-      // rendering must track the box each frame of a drag while the
-      // PTY resize itself stays debounced.
       const liveRect = entries[0]?.contentRect
       if (liveRect && liveRect.width > 0 && liveRect.height > 0) {
-        const width = Math.round(liveRect.width)
-        const height = Math.round(liveRect.height)
-        setContainerSize((prev) =>
-          prev.width === width && prev.height === height
-            ? prev
-            : { width, height },
-        )
+        live.measure({ width: Math.round(liveRect.width), height: Math.round(liveRect.height) })
       }
       if (timer) clearTimeout(timer)
       timer = setTimeout(() => {
         timer = null
         const rect = entries[0]?.contentRect
         if (!rect || rect.width === 0 || rect.height === 0) return
+        const size = { width: Math.round(rect.width), height: Math.round(rect.height) }
+        live.settle(size)
         // Same math as measurePaneFit (spawn body) — keep in lockstep.
-        const fit = measurePaneFit(
-          { width: Math.round(rect.width), height: Math.round(rect.height) },
-          cellMetrics.width,
-          cellMetrics.height,
-        )
+        const fit = measurePaneFit(size, cellMetrics.width, cellMetrics.height)
         if (!fit) return
         const { cols: newCols, rows: newRows } = fit
         if (newCols === lastCols && newRows === lastRows) return
@@ -4682,6 +4679,7 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
     observer.observe(el)
     return () => {
       if (timer) clearTimeout(timer)
+      live.dispose()
       observer.disconnect()
     }
   }, [phase.kind, cellMetrics.width, cellMetrics.height, sendResize])

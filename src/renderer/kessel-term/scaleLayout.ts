@@ -142,3 +142,14 @@ export function computeScaleLayout(input: ScaleLayoutInput): ScaleLayoutResult {
   }
   return centered
 }
+
+/** True when two layouts draw the same: lets a live resize skip a
+ *  re-render that would change nothing on screen. */
+export function sameScaleLayout(a: ScaleLayoutResult, b: ScaleLayoutResult): boolean {
+  return (
+    a.scale === b.scale &&
+    a.offsetX === b.offsetX &&
+    a.offsetY === b.offsetY &&
+    a.passive === b.passive
+  )
+}

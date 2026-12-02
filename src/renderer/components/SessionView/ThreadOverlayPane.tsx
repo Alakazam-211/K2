@@ -73,6 +73,7 @@ import { scopeMayWrite } from '@/kessel/server-scope'
 import { CloneProposalsBanner } from '@/components/CloneToDialog/CloneProposalsBanner'
 import { useThreadComposeExtras } from './threadComposeExtras'
 import { markSwitchStageOnPaint, switchInFlight } from '@/lib/switch-timing'
+import { perfCount } from '@/lib/perf/perf-count'
 export { ChoiceCard, choiceLetter } from './ChoiceCard'
 
 // Sender pictures read the projects, presence and Home avatar stores: loaded
@@ -365,6 +366,8 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
   )
   const listBottom = Math.max(bottomInset, tileInset - 8)
   const savedScrollTopRef = useRef<number | null>(null)
+  /** The list's scroll height when it last stuck to the bottom (-1: not yet). */
+  const stuckHeightRef = useRef(-1)
   const lastClientHeightRef = useRef(0)
   const itemsLenRef = useRef(items.length)
   itemsLenRef.current = items.length
@@ -393,6 +396,7 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
     didInitialScroll.current = false
     pinBottomRef.current = true
     savedScrollTopRef.current = null
+    stuckHeightRef.current = -1
     lastClientHeightRef.current = 0
     noteBottom(true)
   }, [addr, noteBottom])
@@ -428,27 +432,38 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
     if (el.clientHeight === 0) return
     lastClientHeightRef.current = el.clientHeight
     if (!didInitialScroll.current && itemsLenRef.current > 0) {
-      el.scrollTop = el.scrollHeight
+      stuckHeightRef.current = el.scrollHeight
+      el.scrollTop = stuckHeightRef.current
+      perfCount('thread.stick')
       didInitialScroll.current = true
       pinBottomRef.current = true
       savedScrollTopRef.current = el.scrollTop
       return
     }
     if (pinBottomRef.current) {
-      el.scrollTop = el.scrollHeight
+      // The height it last stuck at, and still at the bottom: no write.
+      const height = el.scrollHeight
+      if (height !== stuckHeightRef.current || !atListBottom(el)) {
+        el.scrollTop = height
+        perfCount('thread.stick')
+      }
+      stuckHeightRef.current = height
       savedScrollTopRef.current = el.scrollTop
       return
     }
-    if (savedScrollTopRef.current != null) {
+    if (savedScrollTopRef.current != null && el.scrollTop !== savedScrollTopRef.current) {
       el.scrollTop = savedScrollTopRef.current
     }
   }
 
+  // Not on `turn`: a turn that changes the list's height (the receipt, a
+  // drawer in the pane) reaches the ResizeObservers below, after layout,
+  // so an activity frame never forces one.
   useLayoutEffect(() => {
     const el = listRef.current
     if (!el) return
     syncListScrollRef.current(el)
-  }, [items, outbox, turn, isTabVisible, listBottom])
+  }, [items, outbox, isTabVisible, listBottom])
 
   useEffect(() => {
     if (!isTabVisible) return
@@ -791,6 +806,11 @@ export const ThreadOverlayPane = memo(function ThreadOverlayPane({
     </div>
   )
 })
+
+/** The list shows its last pixel: sticking would write nothing new. */
+function atListBottom(el: HTMLElement): boolean {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 1
+}
 
 /** A person's post (the compose bar, a Garden widget, `k2 thread` with a
  *  person's token, an app guest): the daemon stamped a person. Older docs

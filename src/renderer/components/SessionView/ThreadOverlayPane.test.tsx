@@ -1309,6 +1309,70 @@ describe('Thread activity drawer keeps the scroll pin (S7)', () => {
     expect(box.scrollTop).toBe(860)
   })
 
+  /** The list box, counting scroll writes and layout reads. */
+  function countingBox(el: HTMLElement, box: ListBox): { writes: number; reads: number } {
+    const n = { writes: 0, reads: 0 }
+    const read = (v: number): number => {
+      n.reads += 1
+      return v
+    }
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => read(box.scrollHeight) })
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => read(box.clientHeight) })
+    Object.defineProperty(el, 'scrollTop', {
+      configurable: true,
+      get: () => read(box.scrollTop),
+      set: (v: number) => {
+        n.writes += 1
+        box.scrollTop = v
+      },
+    })
+    return n
+  }
+
+  // Smoothness: every activity frame read the list's layout right after
+  // React wrote, and wrote scrollTop even when nothing had moved.
+  it('turn changes read no layout; an unchanged height writes no scroll; growth while pinned writes one', () => {
+    const view = renderOverlay()
+    const list = overlayList()
+    const box: ListBox = { scrollHeight: 800, clientHeight: 200, scrollTop: 0 }
+    const n = countingBox(list, box)
+    act(() => observerOf(list).fire())
+    expect(box.scrollTop).toBe(800)
+    n.writes = 0
+    n.reads = 0
+    for (let rev = 1; rev <= 5; rev++) {
+      threadHook.turn = turnAt(rev, { line: `Running step ${rev}`, phase: 'tool' })
+      rerenderPane(view)
+    }
+    expect(n.reads).toBe(0)
+    expect(n.writes).toBe(0)
+    // A resize that left the height alone: still at the bottom, no write.
+    act(() => observerOf(list).fire())
+    expect(n.writes).toBe(0)
+    // The receipt or a drawer grew the list: one write, to the new bottom.
+    box.scrollHeight = 860
+    act(() => observerOf(list).fire())
+    expect(n.writes).toBe(1)
+    expect(box.scrollTop).toBe(860)
+  })
+
+  it('a scrolled-up list gets no scroll write as the turn and the height change', () => {
+    const view = renderOverlay()
+    const list = overlayList()
+    const box: ListBox = { scrollHeight: 800, clientHeight: 200, scrollTop: 0 }
+    const n = countingBox(list, box)
+    act(() => observerOf(list).fire())
+    box.scrollTop = 120
+    fireEvent.scroll(list)
+    n.writes = 0
+    threadHook.turn = turnAt(1)
+    rerenderPane(view)
+    box.scrollHeight = 860
+    act(() => observerOf(list).fire())
+    expect(n.writes).toBe(0)
+    expect(box.scrollTop).toBe(120)
+  })
+
   it('a list the user scrolled up stays put when the drawer changes', () => {
     const view = renderOverlay()
     const list = overlayList()

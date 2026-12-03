@@ -1,4 +1,4 @@
-K5_9.8.7_aarch64.dmg
+K5_0.46.98_aarch64.dmg
 K5.app.tar.gz
 K5.app.tar.gz.sig
 latest.json
@@ -12,7 +12,7 @@ k2-root-helper-linux-x86_64
 k2-root-helper-linux-x86_64.sha256
 k2-app-engine-linux-x86_64
 k2-app-engine-linux-x86_64.sha256
-K2_9.8.7_amd64.deb
+K2_0.46.98_amd64.deb
 SHA256SUMS-linux-x86_64.txt
 k2-node-macos-aarch64
 k2-node-macos-aarch64.sha256

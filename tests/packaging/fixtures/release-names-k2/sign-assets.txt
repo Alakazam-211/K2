@@ -6,4 +6,4 @@ k5-cli-linux-x86_64
 k5-cli-linux-aarch64
 --windows
 setup.exe
-K2_9.8.7_x64-setup.exe
+K2_0.46.98_x64-setup.exe

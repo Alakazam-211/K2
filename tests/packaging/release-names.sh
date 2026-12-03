@@ -89,10 +89,10 @@ for n in 'K2RN_APP=K2.app' 'K2RN_APP_TARBALL=K2.app.tar.gz' 'K2RN_DMG=K2_1.2.3_a
     if grep -qx "$n" "$work/got"; then pass "brand k2: $n"; else fail "brand k2: $n" "$(cat "$work/got")"; fi
 done
 
-echo "A K5 brand with its own id, and brand xy:"
-mkdir -p "$work/k5"
-sed 's/^bundle_id = "dev.k2.app"$/bundle_id = "dev.k5.app"/' "$ROOT/brand/k5/brand.toml" > "$work/k5/brand.toml"
-names "$work/k5.names" K2_BRAND_DIR="$work/k5" || fail "the K5 test brand loads" "$(cat "$work/k5.names.err")"
+echo "Brand k5 (its own id, dev.k5.app, as committed), and brand xy:"
+# brand/k5 itself: a copy in another folder is not ours (crates/k2-brand
+# ours.rs), and the brand reader holds it to a partner's rules.
+names "$work/k5.names" K2_BRAND_DIR=brand/k5 || fail "brand k5 loads" "$(cat "$work/k5.names.err")"
 for n in 'K2RN_BRAND_ID=k5' 'K2RN_APP=K5.app' 'K2RN_APP_TARBALL=K5.app.tar.gz' 'K2RN_DMG=K5_1.2.3_aarch64.dmg' \
     'K2RN_SETUP_EXE=K5_1.2.3_x64-setup.exe' 'K2RN_NOTARY_ZIP=K5_1.2.3.zip' 'K2RN_BUNDLE_ID=dev.k5.app' \
     'K2RN_DAEMON_APP=K5 Daemon.app' 'K2RN_SCREEN_APP=K5 Screen.app' 'K2RN_ID_DAEMON=dev.k5.app.daemon' \
@@ -109,7 +109,7 @@ echo "Every brand folder: brand-values' shell names, and k2rn_load:"
 # k2rn_load refuses a value name with anything but capitals and _ in it, so
 # brand-values must never print one (lane L1 named BRAND_HELPER_ID_CLI so).
 # Every folder under brand/, whatever lanes add (brand/k5-preview).
-for bdir in "$ROOT"/brand/*/ "$work/k5/"; do
+for bdir in "$ROOT"/brand/*/; do
     bdir="${bdir%/}"
     b="$(basename "$bdir")"
     if (cd "$ROOT" && K2_BRAND_DIR="$bdir" bun scripts/brand-values.mjs shell) > "$work/shell.$b" 2> "$work/shell.$b.err"; then
@@ -183,19 +183,23 @@ else
 fi
 
 echo "What is refused:"
-bad() { # <name> <sed expr>: brand/k5 with dev.k5.app, changed by the expr
+# A copy of a partner brand (brand/xy: a copy of one of ours would be
+# refused as not ours before the check under test), changed by the expr.
+bad() { # <name> <sed expr> [source brand, default xy]
     mkdir -p "$work/$1"
-    sed -e 's/^bundle_id = "dev.k2.app"$/bundle_id = "dev.k5.app"/' -e "$2" "$ROOT/brand/k5/brand.toml" > "$work/$1/brand.toml"
+    sed -e "$2" "$ROOT/brand/${3:-xy}/brand.toml" > "$work/$1/brand.toml"
+    if cmp -s "$ROOT/brand/${3:-xy}/brand.toml" "$work/$1/brand.toml"; then fail "bad $1: the expr changed nothing" "$2"; fi
 }
-bad slash 's|^product = "K5"$|product = "K5/x"|'
+bad slash 's|^product = "Globex Desk"$|product = "Globex/Desk"|'
 refused "a product name with a / can't name a release file" "can't name a release file" K2_BRAND_DIR="$work/slash"
-bad caps 's|^bundle_id = "dev.k5.app"$|bundle_id = "Dev.K5.App"|'
+bad caps 's|^bundle_id = "example.globex.desk"$|bundle_id = "Example.Globex.Desk"|'
 refused "a bundle id not in lower case (the brand reader refuses it)" "must be a reverse-DNS id" K2_BRAND_DIR="$work/caps"
-bad feed 's|^update_feed = .*$|update_feed = "https://dl.k5.dev/releases/latest"|'
+bad feed 's|^update_feed = .*$|update_feed = "https://updates.example.invalid/latest"|'
 refused "an update feed that is not a .json file" "does not end in a .json file name" K2_BRAND_DIR="$work/feed"
 refused "a brand folder that isn't there" "can't be read" K2_BRAND_DIR="$work/none"
-bad keyed 's|^id = "k5"$|id = "k9"|'
+bad keyed 's|^id = "k5"$|id = "k9"|' k5
 refused "a brand other than k2/k5 that carries our update keys (the brand reader's own check)" "can't be read" K2_BRAND_DIR="$work/keyed"
+bad k2id 's|^bundle_id = "example.globex.desk"$|bundle_id = "dev.k2.app"|' 
 
 echo "k2rn_release_check:"
 check_rc() { # <label> <want rc> <text or ''> [env...]
@@ -205,12 +209,12 @@ check_rc() { # <label> <want rc> <text or ''> [env...]
     if [ "$rc" = "$want" ] && { [ -z "$text" ] || grep -qF -- "$text" "$work/rc.out"; }; then pass "$label"; else fail "$label" "rc=$rc: $(cat "$work/rc.out")"; fi
 }
 check_rc "brand k2: always fine (no switch, Windows on)" 0 ""
-check_rc "brand/k5 as committed (dev.k2.app): refused, even rehearsed" 1 "has K2's bundle id dev.k2.app" K2_BRAND_DIR=brand/k5 K2_RELEASE_DRY=1 K2_SKIP_WINDOWS_NSIS=1
-check_rc "K5: a rehearsal with Windows left out is fine" 0 "" K2_BRAND_DIR="$work/k5" K2_RELEASE_DRY=1 K2_SKIP_WINDOWS_NSIS=1
-check_rc "K5: a real run without the switch is refused" 1 "is dark until the K5 debut lanes land" K2_BRAND_DIR="$work/k5" K2_SKIP_WINDOWS_NSIS=1
-check_rc "K5: the switch must name the brand" 1 "K2_RELEASE_ALLOW_BRAND=k5" K2_BRAND_DIR="$work/k5" K2_SKIP_WINDOWS_NSIS=1 K2_RELEASE_ALLOW_BRAND=k2
-check_rc "K5: Windows on is refused" 1 "the Windows build still names" K2_BRAND_DIR="$work/k5" K2_RELEASE_ALLOW_BRAND=k5
-check_rc "K5: the switch and Windows off" 0 "" K2_BRAND_DIR="$work/k5" K2_RELEASE_ALLOW_BRAND=k5 K2_SKIP_WINDOWS_NSIS=1
+check_rc "a brand carrying K2's bundle id dev.k2.app: refused, even rehearsed" 1 "has K2's bundle id dev.k2.app" K2_BRAND_DIR="$work/k2id" K2_RELEASE_DRY=1 K2_SKIP_WINDOWS_NSIS=1
+check_rc "K5: a rehearsal with Windows left out is fine" 0 "" K2_BRAND_DIR=brand/k5 K2_RELEASE_DRY=1 K2_SKIP_WINDOWS_NSIS=1
+check_rc "K5: a real run without the switch is refused" 1 "is dark until the K5 debut lanes land" K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1
+check_rc "K5: the switch must name the brand" 1 "K2_RELEASE_ALLOW_BRAND=k5" K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 K2_RELEASE_ALLOW_BRAND=k2
+check_rc "K5: Windows on is refused" 1 "the Windows build still names" K2_BRAND_DIR=brand/k5 K2_RELEASE_ALLOW_BRAND=k5
+check_rc "K5: the switch and Windows off" 0 "" K2_BRAND_DIR=brand/k5 K2_RELEASE_ALLOW_BRAND=k5 K2_SKIP_WINDOWS_NSIS=1
 
 echo "k2rn_check_app:"
 mkapp() { # <dir> <id>
@@ -229,8 +233,8 @@ app_rc() { # <label> <want rc> <text> <app> [env...]
 }
 app_rc "K2.app as dev.k2.app passes" 0 "K2.app is dev.k2.app (brand k2); notarizing it as K2_1.2.3.zip." "$work/a/K2.app"
 app_rc "K2.app as dev.k5.app is refused under k2" 1 "is dev.k5.app, but brand k2 (brand/k2) is dev.k2.app" "$work/c/K2.app"
-app_rc "K5.app carrying dev.k2.app is refused under K5" 1 "is dev.k2.app, but brand k5" "$work/b/K5.app" K2_BRAND_DIR="$work/k5"
-app_rc "a K2.app folder offered under K5 is refused" 1 "is not K5.app" "$work/a/K2.app" K2_BRAND_DIR="$work/k5"
+app_rc "K5.app carrying dev.k2.app is refused under K5" 1 "is dev.k2.app, but brand k5" "$work/b/K5.app" K2_BRAND_DIR=brand/k5
+app_rc "a K2.app folder offered under K5 is refused" 1 "is not K5.app" "$work/a/K2.app" K2_BRAND_DIR=brand/k5
 app_rc "an app without an Info.plist is refused" 1 "has no readable Contents/Info.plist" "$work/d/K2.app"
 
 echo ""

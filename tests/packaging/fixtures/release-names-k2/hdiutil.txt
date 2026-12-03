@@ -1,1 +1,1 @@
-hdiutil create -volname K2 -srcfolder <stage> -ov -format UDZO target/release/bundle/dmg/K2_9.8.7_aarch64.dmg
+hdiutil create -volname K2 -srcfolder <stage> -ov -format UDZO target/release/bundle/dmg/K2_0.46.98_aarch64.dmg

@@ -135,8 +135,8 @@ def note(**ch):
         else:
             b[key] = v
     return b
-def probs(b):
-    return k.successor_note_problems(b, NOW, kid, apps)
+def probs(b, apps=apps, succ="dev.k5.app"):
+    return k.successor_note_problems(b, NOW, kid, apps, succ)
 assert probs(note()) == [], probs(note())
 assert probs(note(minReceiver=None)) == [], "minReceiver absent is fine"
 gh = "https://github.com/Alakazam-211/K2/releases/download/v0.47.0/K5_0.47.0_aarch64.dmg"
@@ -147,9 +147,9 @@ cases = [
     ("no notBefore", note(notBefore=None), "no notBefore"),
     ("notBefore under 24 h", note(notBefore=NOW + 23 * 3600), "less than 24 h"),
     ("notBefore not an integer", note(notBefore=True), "no notBefore"),
-    ("bundleId not K5's", note(bundleId="dev.k2.app"), "bundleId"),
-    ("the product itself", note(name="K2", bundleId="dev.k2.app"), "none of the policy's other Mac apps"),
-    ("an unknown app", note(name="K9"), "none of the policy's other Mac apps"),
+    ("bundleId not K5's", note(bundleId="dev.k2.app"), "is not the policy's successor_app dev.k5.app"),
+    ("the product itself", note(name="K2", bundleId="dev.k2.app"), "is not the policy's successor_app dev.k5.app"),
+    ("an unknown app", note(name="K9"), "name 'K9' is not K5"),
     ("dl.k5.dev", note(p_url="https://dl.k5.dev/k5/releases/download/v0.47.0/K5_0.47.0_aarch64.dmg"), "not https on"),
     ("the new repo path", note(p_url="https://github.com/AlakazamLabs/K5/releases/download/v0.47.0/K5_0.47.0_aarch64.dmg"), "not https on"),
     ("another key", note(p_signature=sig("other-key.sig")), "not this signer's U2 key"),
@@ -164,6 +164,17 @@ for why, b, want in cases:
     p = probs(b)
     if not any(want in x for x in p):
         bad.append("%s: %r" % (why, p))
+# The policy's order doesn't change anything: K5 first, every verdict the same.
+rev = dict(reversed(list(apps.items())))
+assert list(rev)[0] == "K5.app.tar.gz"
+assert probs(note(), rev) == [], probs(note(), rev)
+for why, b, want in cases:
+    if probs(b, rev) != probs(b):
+        bad.append("%s: reordering mac_apps changed the verdict: %r vs %r" % (why, probs(b, rev), probs(b)))
+# No successor_app (or one none of the apps has): no note at all.
+for succ in ("", "dev.k9.app"):
+    if not any("names no successor_app" in x for x in probs(note(), apps, succ)):
+        bad.append("successor_app %r: a note was accepted" % succ)
 if bad:
     sys.exit("accepted or wrong reason:\n  " + "\n  ".join(bad))
 print("  note checks: %d refusals, each for its reason" % len(cases))

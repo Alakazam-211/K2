@@ -96,6 +96,7 @@ POLICY_KEYS = {
     "compute_argv_aarch64", "compute_needs_aarch64", "compute_dual_names_aarch64",
     "compute_aarch64_zig_sha256", "compute_aarch64_zigbuild_sha256", "require", "require_attest",
     "mac_apps", "k5_assets.u1", "k5_assets.u2", "k5_windows_assets", "mac_apps_x64", "mac_apps_handover",
+    "successor_app",
 }
 # Policy keys a policy file older than them may leave out: the strictest value.
 # require: the check and view a release approval needs (prd-signed-approvals-v1
@@ -108,7 +109,7 @@ POLICY_KEYS = {
 # receiver, <name> Handover.app; a policy from before it lets no app carry one.
 POLICY_DEFAULTS = {"require": "biometric device", "require_attest": "production",
                    "mac_apps": "K2:dev.k2.app", "k5_assets.u1": "", "k5_assets.u2": "", "k5_windows_assets": "",
-                   "mac_apps_x64": "", "mac_apps_handover": ""}
+                   "mac_apps_x64": "", "mac_apps_handover": "", "successor_app": ""}
 LINUX_DAEMONS = {"k2-daemon-linux-x86_64": "x86_64", "k2-daemon-linux-aarch64": "aarch64"}
 # The k5 command's program (crates/k5-cli), installed beside the Linux daemon
 # in /usr/bin by install-daemon.sh as root: signed with the same U2 key, from
@@ -660,6 +661,16 @@ def load_policy(ctx):
               "compute_assets"):
         if MAC_DAEMON_X64 in pol[k].split() and not pol["mac_apps_x64"].split():
             raise Refused("policy: %s lists %s, but mac_apps_x64 names no app with an Intel build" % (k, MAC_DAEMON_X64))
+    # successor_app: the bundle id of the app a successor note may name (by
+    # id, never by its place in mac_apps). Only that app carries the
+    # handover receiver.
+    succ = [a for a in mac_apps(pol).values() if a["id"] == pol["successor_app"]]
+    if pol["successor_app"] and not succ:
+        raise Refused("policy: successor_app %s is none of mac_apps' bundle ids" % pol["successor_app"])
+    for n in pol["mac_apps_handover"].split():
+        if not succ or n != succ[0]["name"]:
+            raise Refused("policy: mac_apps_handover names %s, which is not successor_app's app (%s)"
+                          % (n, succ[0]["name"] if succ else "successor_app is unset"))
     for k in ("k5_assets.u1", "k5_assets.u2", "k5_windows_assets"):
         for a in pol[k].split():
             if not ASSET_RE.match(a.replace("{version}", "0.0.0")):
@@ -1784,19 +1795,20 @@ def successor_evidence(ctx, pol, slot, path):
     against this signer's U2 key and the policy's Mac apps. Signed only under
     a note approval naming its sha256 (check_new_session, verb_sign)."""
     b = successor_shape(slot, path)
-    problems = successor_note_problems(b, ctx.now(), b64_key_id(pinned_pubkey(ctx, "u2")), mac_apps(pol))
+    problems = successor_note_problems(b, ctx.now(), b64_key_id(pinned_pubkey(ctx, "u2")), mac_apps(pol),
+                                       pol["successor_app"])
     if problems:
         raise Refused("%s: %s" % (SUCCESSOR_ASSET, "; ".join(problems)))
 
 
-def successor_note_problems(b, now, u2_key_id, apps):
+def successor_note_problems(b, now, u2_key_id, apps, successor_id):
     """What a note may say, beyond its shape (a list of problems, empty when
     none). A K2 that verifies a note keeps its minReceiver as the handover
     floor for good, before notBefore, so nothing here may be left to trust:
       - notBefore present, at least SUCCESSOR_MIN_LEAD after now;
       - minReceiver absent, or exactly the note's version;
-      - name and bundleId one of the policy's Mac apps, never the first
-        (the product the note is read by);
+      - bundleId exactly the policy's successor_app, and name that app's
+        (named by id: the order of mac_apps doesn't matter);
       - every platform: a URL on the allow-list naming a file, and a
         signature by this signer's U2 key whose trusted comment is exactly
         timestamp, file:<the URL's last segment>, version:<the note's>."""
@@ -1810,12 +1822,14 @@ def successor_note_problems(b, now, u2_key_id, apps):
     if "minReceiver" in b and b["minReceiver"] != v:
         out.append("minReceiver %r is not the note's version %r (it becomes every K2's handover floor for good)"
                    % (b["minReceiver"], v))
-    names = list(apps.values())
-    want = [a for a in names[1:] if a["name"] == b.get("name")]
-    if not want:
-        out.append("name %r is none of the policy's other Mac apps (%s)" % (b.get("name"), ", ".join(a["name"] for a in names[1:]) or "none"))
-    elif b.get("bundleId") != want[0]["id"]:
-        out.append("bundleId %r is not %s's %s" % (b.get("bundleId"), want[0]["name"], want[0]["id"]))
+    succ = [a for a in apps.values() if successor_id and a["id"] == successor_id]
+    if not succ:
+        out.append("the policy names no successor_app among its Mac apps (%r)" % (successor_id,))
+    else:
+        if b.get("bundleId") != successor_id:
+            out.append("bundleId %r is not the policy's successor_app %s" % (b.get("bundleId"), successor_id))
+        if b.get("name") != succ[0]["name"]:
+            out.append("name %r is not %s (the successor_app's)" % (b.get("name"), succ[0]["name"]))
     plats = b.get("platforms")
     if not isinstance(plats, dict) or not plats:
         out.append("no platforms")

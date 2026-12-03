@@ -79,9 +79,9 @@ refuses_note "no notBefore" "$tmp/n2.json" "no notBefore"
 note "$tmp/n3.json" notBefore="$((NOW + 3600))"
 refuses_note "notBefore under 24 h out" "$tmp/n3.json" "is less than 24 h from now"
 note "$tmp/n4.json" bundleId='"dev.k2.app"'
-refuses_note "a bundleId that isn't K5's" "$tmp/n4.json" "bundleId 'dev.k2.app' is not K5's dev.k5.app"
+refuses_note "a bundleId that isn't K5's" "$tmp/n4.json" "bundleId 'dev.k2.app' is not the policy's successor_app dev.k5.app"
 note "$tmp/n5.json" name='"K2"' bundleId='"dev.k2.app"'
-refuses_note "the product itself (K2) as the successor" "$tmp/n5.json" "name 'K2' is none of the policy's other Mac apps"
+refuses_note "the product itself (K2) as the successor" "$tmp/n5.json" "name 'K2' is not K5 (the successor_app's)"
 note "$tmp/n6.json" platform.signature="\"$(base64 < "$tmp/u1.sig" | tr -d '\n')\""
 refuses_note "a platform signature by another key (U1)" "$tmp/n6.json" "not this signer's U2 key"
 note "$tmp/n7.json" platform.url="\"https://k5.dev/download/v$KV/K5.app.tar.gz\""
@@ -111,6 +111,19 @@ check_in "a different note for the same version is refused for good (one note pe
 [ "$(cat "$TROOT/var/k2sign/state/last_version")" = "$KV" ] && pass "note approvals leave last_version alone" || fail "last_version" "$(cat "$TROOT/var/k2sign/state/last_version")"
 [ -f "$TROOT/var/k2sign/state/sessions/$BR.json" ] && grep -q "K2.app.tar.gz" "$TROOT/var/k2sign/state/sessions/$BR.json" \
     && pass "the release's own session is untouched" || fail "the release session changed" ""
+echo "== the policy's order doesn't change what a note may name (successor_app, by id) =="
+POL="$TREE/scripts/k2sign/policy"
+cp "$POL" "$tmp/policy.reviewed"
+sed 's/^mac_apps = .*/mac_apps = K5:dev.k5.app:dev.k5.app.cli K2:dev.k2.app/' "$tmp/policy.reviewed" > "$POL"
+install_signer || fail "install the reordered policy" "$(tail -5 "$tmp/install.out")"
+# At K5's version: released (last_version), no note signed for it yet.
+BR="$KV"
+note "$tmp/r1.json" name='"K2"' bundleId='"dev.k2.app"'
+refuses_note "K5 first in mac_apps: a note naming K2 is still refused" "$tmp/r1.json" "bundleId 'dev.k2.app' is not the policy's successor_app dev.k5.app"
+note "$tmp/r2.json" minReceiver='"999999999.0.0"'
+refuses_note "…and the other checks still hold" "$tmp/r2.json" "minReceiver '999999999.0.0' is not the note's version"
+cp "$tmp/policy.reviewed" "$POL"
+install_signer || fail "re-install the reviewed policy" "$(tail -5 "$tmp/install.out")"
 unset K2SIGN_TEST_NOW NOW
 
 finish

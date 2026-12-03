@@ -185,12 +185,18 @@ impl<T: KeeperTransport> KeyStore for KeeperKeyStore<T> {
         Ok(())
     }
 
-    /// Only when this process staged nothing (the open, after a restart).
+    /// The open's settle, only once vault.db no longer opens with the
+    /// current key (the switch committed). The helper's staged key is the
+    /// one this process staged last, if it staged any (every stage goes
+    /// through `stage_next`, which records it; the helper serves only this
+    /// user's daemon), or one from before a restart. The settle's header
+    /// check decides after the commit. Holds the staged lock so no stage
+    /// lands in between.
     fn commit_staged_at_open(&self) -> Result<()> {
-        if self.staged.lock().is_some() {
-            return Err(super::next_changed());
-        }
-        self.t.call(&["keep", "kek", "commit"]).map(|_| ())
+        let mut g = self.staged.lock();
+        self.t.call(&["keep", "kek", "commit"])?;
+        *g = None;
+        Ok(())
     }
 
     /// `kek abort` with nothing staged drops `kek.prev` (helper 0.46.20;

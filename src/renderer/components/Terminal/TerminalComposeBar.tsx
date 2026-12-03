@@ -138,6 +138,7 @@ import {
   stashPrefersReducedMotion,
 } from '@/components/PromptStash/PromptStash'
 import { clientToCssPx, useContextMenuStore } from '@/stores/context-menu'
+import { useTip } from '@/lib/tip'
 
 /** A Thread send waits this long for the Thread's address, then stops
  *  waiting and says why (the draft stays; Try again asks again). */
@@ -252,6 +253,7 @@ export function TerminalComposeBar({
   sendDestination,
   draftId,
 }: TerminalComposeBarProps): React.JSX.Element | null {
+  const tip = useTip()
   // 1c (D4) renderer-hide: the owner and every login (Admin or Member) get
   // the composer whatever the "Let agents on other servers message this
   // agent" switch says — that switch covers federated agents only (Rosson
@@ -1667,7 +1669,7 @@ export function TerminalComposeBar({
         <button
           type="button"
           aria-label="Dismiss"
-          title="Dismiss"
+          title={tip('Dismiss')}
           className="flex-shrink-0 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
           onClick={() => setStashNotes([])}
         >
@@ -1847,7 +1849,7 @@ export function TerminalComposeBar({
       rows={1}
       spellCheck={false}
       placeholder={messagePlaceholder}
-      title={`Enter to send, Shift+Enter for newline. ${stashChord} stashes the draft. Drop files for paths.`}
+      title={tip(`Enter to send, Shift+Enter for newline. ${stashChord} stashes the draft. Drop files for paths.`)}
       data-zen-compose-input={zenLook ? '' : undefined}
       // The placeholder never wraps (`fitPlaceholder` cuts it to fit, and
       // nowrap holds it to one line while a resize is measured).
@@ -2068,7 +2070,7 @@ export function TerminalComposeBar({
         ref={plusBtnRef}
         type="button"
         aria-label="Attach or save"
-        title="Attach a file, or save to stash"
+        title={tip('Attach a file, or save to stash')}
         aria-haspopup="menu"
         aria-expanded={plusMenuOpen}
         data-testid="compose-plus"
@@ -2090,7 +2092,7 @@ export function TerminalComposeBar({
           ref={slashBtnRef}
           type="button"
           aria-label="Slash command"
-          title={slashCommand ? `${slashCommand} selected` : 'Slash command'}
+          title={tip(slashCommand ? `${slashCommand} selected` : 'Slash command')}
           aria-haspopup="menu"
           aria-expanded={slashMenuOpen}
           aria-pressed={slashCommand != null}
@@ -2137,7 +2139,7 @@ export function TerminalComposeBar({
       <button
         type="button"
         aria-label={queued ? waitingLabel : 'Send message'}
-        title={queued ? waitingLabel : 'Send'}
+        title={tip(queued ? waitingLabel : 'Send')}
         aria-busy={queued || undefined}
         disabled={!canSend || queued}
         onClick={() => void send()}

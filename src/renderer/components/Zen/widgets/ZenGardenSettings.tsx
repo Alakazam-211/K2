@@ -28,6 +28,7 @@ import { ZenOverlay, zenButtonStyle } from './ZenOverlay'
 import { SettingDropdown } from '@/components/Settings/controls/SettingControls'
 import { ZEN_GLASS_PILL_PROPS, ZEN_TILE_PROPS } from '@/lib/zen/zen-materials'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const ZEN_RECENT_FIRST_LABEL = 'Recent agents first'
 export const ZEN_RECENT_FIRST_NOTE =
@@ -265,13 +266,14 @@ export function ZenGardenSettings({
 
 /** The cog that opens the Garden's settings (the Agents header). */
 export function ZenGardenSettingsButton(props: ZenGardenSettingsProps): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   return (
     <>
       <button
         type="button"
         aria-label="Garden settings"
-        title="Garden settings"
+        title={tip('Garden settings')}
         aria-haspopup="dialog"
         data-zen-agents-settings=""
         data-zen-soft-button=""

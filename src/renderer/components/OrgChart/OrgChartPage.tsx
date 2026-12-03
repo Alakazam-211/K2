@@ -23,8 +23,10 @@ import { Surface } from '@/components/ui'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 import { orgApiFor, type OrgApi } from './org-api'
 import { OrgChartBoard } from './OrgChartBoard'
+import { useTip } from '@/lib/tip'
 
 export default function OrgChartPage({ api }: { api?: OrgApi } = {}): React.JSX.Element | null {
+  const tip = useTip()
   const page = usePageViewStore((s) => s.page)
   const setPage = usePageViewStore((s) => s.setPage)
   const on = useSettingsStore((s) => s.orgChart) === true
@@ -67,7 +69,7 @@ export default function OrgChartPage({ api }: { api?: OrgApi } = {}): React.JSX.
               type="button"
               onClick={() => setPage('agents')}
               className="no-drag flex h-6 w-6 cursor-pointer items-center justify-center text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
-              title="Close"
+              title={tip('Close')}
               aria-label="Close the Org Chart"
             >
               <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">

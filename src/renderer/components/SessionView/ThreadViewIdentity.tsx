@@ -1,6 +1,7 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react'
 import { useOptionalRoom, useRoom } from '@/components/Room/RoomContext'
 import { THREAD_FLOATS_GRID_ATTR, floatProps, threadFloatsHostOf } from './threadFloats'
+import { useTip } from '@/lib/tip'
 
 // As ThreadOverlayPane: the avatar pulls in the projects and Home avatar stores.
 const AgentAvatar = lazy(() =>
@@ -168,6 +169,7 @@ export function ThreadViewIdentity({
   server?: string | null
   heading?: boolean
 }): JSX.Element {
+  const tip = useTip()
   const room = useOptionalRoom()
   const rootRef = useRef<HTMLDivElement>(null)
   const plateRef = useRef<HTMLDivElement>(null)
@@ -300,7 +302,7 @@ export function ThreadViewIdentity({
       data-testid="thread-view-name"
       className="min-w-0 max-w-full truncate font-semibold text-[var(--color-text-primary)]"
       style={{ fontSize: 'var(--type-lg)', lineHeight: 1.2 }}
-      title={name}
+      title={tip(name)}
     >
       {name}
     </span>
@@ -314,7 +316,7 @@ export function ThreadViewIdentity({
       data-testid="thread-view-identity"
       data-thread-view-identity=""
       data-compact={compact ? '' : undefined}
-      title={compact && server ? server : undefined}
+      title={tip(compact && server ? server : undefined)}
       className={`min-w-0 max-w-full flex items-center justify-center text-center ${compact ? 'flex-row' : 'flex-col'}`}
     >
       {compact ? null : pictureEl}

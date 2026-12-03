@@ -5,6 +5,7 @@
 // (styles/glass/overrides.css).
 
 import type { ButtonHTMLAttributes, ReactNode, Ref } from 'react'
+import { useTip } from '@/lib/tip'
 
 /** What a tab badge shows: nothing, a number, or `?` (unknown). */
 export function badgeText(badge: number | '?' | undefined): string | null {
@@ -44,6 +45,7 @@ export function PageTab({
   ariaLabel?: string
   children: ReactNode
 }): React.JSX.Element {
+  const tip = useTip()
   const text = badgeText(badge)
   return (
     <button
@@ -61,7 +63,7 @@ export function PageTab({
         // @ts-expect-error -- Electron-specific CSS property
         WebkitAppRegion: 'no-drag'
       }}
-      title={title}
+      title={tip(title)}
       aria-label={ariaLabel}
       role={role}
       // A radio (a view switch, ThreadDrawerSelector's `switch` mode) says
@@ -73,7 +75,7 @@ export function PageTab({
         <span
           data-testid="page-tab-badge"
           data-stale={badgeStale ? 'true' : 'false'}
-          title={badgeTitle}
+          title={tip(badgeTitle)}
           className={`absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] flex items-center justify-center text-[8px] font-bold text-[var(--color-on-accent)] rounded-[var(--radius-badge)] px-0.5 ${badgeClass ?? 'bg-[var(--color-accent)]'}${badgeStale ? ' opacity-50' : ''}`}
         >
           {text}

@@ -20,6 +20,7 @@ import {
   type UnreadKind,
 } from '@/stores/unread'
 import type { ServerScope } from '@/kessel/server-scope'
+import { useTip } from '@/lib/tip'
 
 const PILL =
   'min-w-[14px] h-[14px] inline-flex items-center justify-center text-[8px] font-bold text-[var(--color-on-accent)] rounded-[var(--radius-badge)] px-0.5'
@@ -49,6 +50,7 @@ export function UnreadBadge({
   /** What is unread, for the tooltip ("project messages"). */
   label?: string
 }): React.JSX.Element | null {
+  const tip = useTip()
   const unreadText = unreadCountText(unread)
   const waitingText = unreadCountText(waiting)
   if (unreadText === null && waitingText === null) return null
@@ -61,7 +63,7 @@ export function UnreadBadge({
       {waitingText !== null && (
         <span
           data-unread-waiting={waitingText}
-          title={`${waiting} waiting on you`}
+          title={tip(`${waiting} waiting on you`)}
           className={`${variant === 'dot' ? DOT : PILL} ${WAITING_BG}`}
         >
           {variant === 'dot' ? null : waitingText}
@@ -71,7 +73,7 @@ export function UnreadBadge({
         <span
           data-unread-count={unreadText}
           data-muted={muted ? 'true' : 'false'}
-          title={muted ? `${unreadText} unread ${what} (muted)` : `${unreadText} unread ${what}`}
+          title={tip(muted ? `${unreadText} unread ${what} (muted)` : `${unreadText} unread ${what}`)}
           className={`${variant === 'dot' ? DOT : PILL} ${muted ? MUTED_BG : UNREAD_BG}`}
         >
           {variant === 'dot' ? null : unreadText}
@@ -146,6 +148,7 @@ export function TicketCountBadge({
   mine?: number
   className?: string
 }): React.JSX.Element | null {
+  const tip = useTip()
   const text = unreadCountText(count)
   if (text === null) return null
   const noun = count === 1 ? 'ticket' : 'tickets'
@@ -154,7 +157,7 @@ export function TicketCountBadge({
     <span
       data-ticket-count={text}
       data-ticket-mine={String(mine)}
-      title={title}
+      title={tip(title)}
       className={`${TICKET_PILL} ${className}`}
     >
       {text}
@@ -201,6 +204,7 @@ export function MuteToggleButton({
   noun: string
   scope?: ServerScope
 }): React.JSX.Element | null {
+  const tip = useTip()
   const entry = useUnreadEntry(kind, id, scope)
   const [busy, setBusy] = useState(false)
   if (!id || !unreadSupported() || (scope !== undefined && !scope.isWindowHost())) return null
@@ -212,7 +216,7 @@ export function MuteToggleButton({
       role="switch"
       aria-checked={!muted}
       aria-label={label}
-      title={muted ? `${noun[0].toUpperCase()}${noun.slice(1)} muted — click to unmute` : label}
+      title={tip(muted ? `${noun[0].toUpperCase()}${noun.slice(1)} muted — click to unmute` : label)}
       data-unread-mute={muted ? 'muted' : 'on'}
       disabled={busy}
       onClick={() => {

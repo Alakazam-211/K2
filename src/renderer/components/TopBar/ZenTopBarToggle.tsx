@@ -22,6 +22,7 @@ import { ZEN_CHORD_LABEL } from '@/lib/zen/zen-shortcut'
 import { ZEN_ICON_CHOICE } from '@/lib/zen/zen-icon'
 import { ZenHoverIcon } from '@/components/Zen/ZenHoverIcon'
 import { K2_ICON_PX } from '@/components/icons/K2Icons'
+import { useTip } from '@/lib/tip'
 
 export function zenTopBarToggleTitle(): string {
   const chord = currentDesktopOs() === 'mac' ? ZEN_CHORD_LABEL.mac : ZEN_CHORD_LABEL.other
@@ -29,12 +30,13 @@ export function zenTopBarToggleTitle(): string {
 }
 
 function ZenEnterButton({ title }: { title: string }): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       aria-pressed={false}
       aria-label="Zen Mode"
-      title={title}
+      title={tip(title)}
       data-zen-enter=""
       onClick={(e) => enterZen({ safe: e.shiftKey })}
       className="no-drag flex h-6 w-6 items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"

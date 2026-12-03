@@ -27,6 +27,7 @@ import { primaryScope } from '@/kessel/server-scope'
 import { revealInFileManagerLabel } from '@/lib/reveal-label'
 import { installedEditorsDefaultFirst } from '@/lib/installed-editors'
 import { TAB_STRIP_HEIGHT } from '@/lib/tab-strip'
+import { useTip } from '@/lib/tip'
 
 const RAIL_WIDTH = 48
 
@@ -54,6 +55,7 @@ export function ProjectIcon({
    *  keyboard step can scroll it into view. */
   homeRailRow?: string
 }): React.JSX.Element {
+  const tip = useTip()
   const roster = usePresenceStore((s) => s.roster)
   const presenceSupported = usePresenceStore((s) => s.supported)
 
@@ -94,7 +96,7 @@ export function ProjectIcon({
       }
       onClick={onClick}
       onContextMenu={onContextMenu}
-      title={tooltip}
+      title={tip(tooltip)}
       aria-current={isActive ? 'true' : undefined}
       data-home-rail-row={homeRailRow}
     >
@@ -116,6 +118,7 @@ export function ProjectIcon({
 }
 
 export default function IconRail(): React.JSX.Element {
+  const tip = useTip()
   const projects = useProjectsStore((s) => s.projects)
   const activeProjectId = useProjectsStore((s) => s.activeProjectId)
   const setActiveProject = useProjectsStore((s) => s.setActiveProject)
@@ -292,7 +295,7 @@ export default function IconRail(): React.JSX.Element {
         data-nav-control=""
         className={`no-drag flex items-center justify-center w-8 h-8 flex-shrink-0 text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-white/[0.06] transition-colors mb-1${topSection.length > 0 ? '' : ' mt-2'}`}
         onClick={() => useCommandPaletteStore.getState().toggle()}
-        title="Search Workspaces (⌘K)"
+        title={tip('Search Workspaces (⌘K)')}
       >
         <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
           <circle cx="11" cy="11" r="8" />

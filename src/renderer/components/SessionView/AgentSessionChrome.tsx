@@ -40,6 +40,7 @@ import { SessionTokenPicker } from '@/components/Settings/shared/LlmLoginPicker'
 import { roomProjectForCwd } from '@/stores/room'
 import type { ServerScope } from '@/kessel/server-scope'
 import ModeToggle, { ModeToggleSessionContext, type ModeToggleSession } from '@/components/Presence/ModeToggle'
+import { useTip } from '@/lib/tip'
 
 interface AgentSessionChromeProps {
   /** Sidecar handle (`sales/reviewer`) or pinned workspace handle. */
@@ -370,6 +371,7 @@ export function SidecarSessionHeader({
   threadPanel?: ThreadPanelKind | null
   onThreadPanel?: (next: ThreadPanelKind | null) => void
 }): JSX.Element {
+  const tip = useTip()
   const floating = sessionFloatsPlace(viewTab) !== null
   const splitBar = viewTab === 'split'
   // A bar draws its own controls; floats draw what their place shows.
@@ -462,7 +464,7 @@ export function SidecarSessionHeader({
             {...floatProps(floating, 'round')}
             onClick={onRefresh}
             disabled={refreshing}
-            title="Restart this session — respawns this PTY, does not switch Chat."
+            title={tip('Restart this session — respawns this PTY, does not switch Chat.')}
             aria-label="Refresh session"
             className="self-center inline-flex items-center justify-center h-5 w-5 rounded-[var(--radius-field)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex-shrink-0"
           >

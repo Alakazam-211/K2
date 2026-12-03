@@ -17,6 +17,7 @@ import { usePresenceStore, type RosterUser } from '@/stores/presence'
 import PresenceAvatar, { presenceDisplayName, useSelfPresenceUser } from './PresenceAvatar'
 import PresenceKickButton from './PresenceKickButton'
 import { personDisplayName, realName } from '@/lib/person-name'
+import { useTip } from '@/lib/tip'
 
 interface PresenceModalProps {
   onClose: () => void
@@ -100,6 +101,7 @@ export default function PresenceModal({ onClose, roster: otherRoster, serverLabe
 }
 
 function PresenceRow({ user, readOnly }: { user: RosterUser; readOnly: boolean }): React.JSX.Element {
+  const tip = useTip()
   const displayName = personDisplayName(user.user, user)
   const real = realName(user)
   // The modal lists another server's roster read-only: "you" is only known
@@ -142,7 +144,7 @@ function PresenceRow({ user, readOnly }: { user: RosterUser; readOnly: boolean }
               <span className="flex-shrink-0">·</span>
               <span className="truncate">
                 {user.workspaces.map((path, i) => (
-                  <span key={path} title={path}>
+                  <span key={path} title={tip(path)}>
                     {i > 0 && ', '}
                     {basename(path)}
                   </span>

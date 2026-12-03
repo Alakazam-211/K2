@@ -22,6 +22,7 @@ import { sinkZoom, viewTransform, zoomResetKey } from '@/lib/voice/share-zoom'
 import type { VideoController } from '@/stores/video-core'
 import { isOwnCameraTile, useNativeSelfView } from '@/lib/voice/native-self-view'
 import { useTileZoom, ZoomControls } from './TileZoom'
+import { useTip } from '@/lib/tip'
 
 function placeholderLine(t: Tile): string | null {
   switch (t.state) {
@@ -66,6 +67,7 @@ export interface VideoTileProps {
 }
 
 export default function VideoTile({ tile, ctl, corner, fill = false, zoomable = false, compact = false }: VideoTileProps): React.JSX.Element {
+  const tip = useTip()
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const frameRef = useRef<HTMLDivElement>(null)
   // Your camera in its own native window (lib/voice/native-self-view.ts):
@@ -115,7 +117,7 @@ export default function VideoTile({ tile, ctl, corner, fill = false, zoomable = 
       }
     >
       {tile.audioMuted ? (
-        <span data-testid="video-tile-muted" title="Microphone off" className="flex shrink-0">
+        <span data-testid="video-tile-muted" title={tip('Microphone off')} className="flex shrink-0">
           <MicOffIcon size={12} />
         </span>
       ) : null}

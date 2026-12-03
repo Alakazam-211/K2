@@ -41,6 +41,7 @@ import {
 import { scopeMayWrite, scopedKey } from '@/kessel/server-scope'
 import { appServiceIds } from './workspace-apps'
 import { DRAWER_SECTION_HEADER } from './drawer-section'
+import { useTip } from '@/lib/tip'
 
 const DETAILS_BTN =
   'px-2 py-0.5 text-[9px] font-medium text-[var(--color-on-accent)] bg-[var(--color-accent)] hover:opacity-90 transition-opacity no-drag cursor-pointer flex-shrink-0'
@@ -66,6 +67,7 @@ function statusDotClass(status: string): string {
 }
 
 export function UrlsPortsSection({ projectId }: { projectId: string }): React.JSX.Element {
+  const tip = useTip()
   // Home M4: the drawer's room's server — its tunnel, its published
   // services, its version.
   const room = useRoom()
@@ -279,7 +281,7 @@ export function UrlsPortsSection({ projectId }: { projectId: string }): React.JS
       <button
         onClick={toggle}
         className={DRAWER_SECTION_HEADER}
-        title={open ? 'Collapse Published' : 'Expand Published'}
+        title={tip(open ? 'Collapse Published' : 'Expand Published')}
       >
         <span className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)]">
           <svg
@@ -362,7 +364,7 @@ export function UrlsPortsSection({ projectId }: { projectId: string }): React.JS
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span
                         className={`w-1.5 h-1.5 rounded-[var(--radius-badge)] flex-shrink-0 ${statusDotClass(svc.status)}`}
-                        title={svc.status || 'unknown'}
+                        title={tip(svc.status || 'unknown')}
                       />
                       <span className="text-[11px] text-[var(--color-text-primary)] truncate flex-1">
                         {svc.name}
@@ -424,12 +426,12 @@ export function UrlsPortsSection({ projectId }: { projectId: string }): React.JS
                       </a>
                     ) : null}
                     {svc.bindWarning ? (
-                      <span data-testid="published-bind-warning" className="block text-[10px] text-[var(--color-status-warn-text)]" title={svc.bindWarning}>
+                      <span data-testid="published-bind-warning" className="block text-[10px] text-[var(--color-status-warn-text)]" title={tip(svc.bindWarning)}>
                         {svc.bindWarning}
                       </span>
                     ) : null}
                     {svc.error ? (
-                      <span className="block text-[10px] text-[var(--color-status-error-text)] truncate" title={svc.error}>
+                      <span className="block text-[10px] text-[var(--color-status-error-text)] truncate" title={tip(svc.error)}>
                         {svc.error}
                       </span>
                     ) : null}
@@ -437,7 +439,7 @@ export function UrlsPortsSection({ projectId }: { projectId: string }): React.JS
                       <span
                         data-env-deprecation
                         className="block text-[10px] text-[var(--color-status-warn-text)] truncate"
-                        title={svc.envDeprecation}
+                        title={tip(svc.envDeprecation)}
                       >
                         Inherits the daemon environment — ends in 0.46.0
                       </span>

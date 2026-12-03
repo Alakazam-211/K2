@@ -28,6 +28,7 @@ import type { OrgAgent, OrgChart, OrgLineKind, OrgRef } from './org-api'
 import { checkLine, wireKind } from './org-rules'
 import { orgOfAgent } from './org-ops'
 import { isEditableTarget } from '@/lib/editable-target'
+import { useTip } from '@/lib/tip'
 
 export type OrgGesture =
   | { type: 'join'; org: string; agent: string; from: string | null }
@@ -123,6 +124,7 @@ function initials(name: string): string {
 }
 
 export function OrgChartCanvas(props: Props): React.JSX.Element {
+  const tip = useTip()
   const { chart, layout, canManage, canArrange, dotted, cam, onCamera, onGesture, onRefuse, onOpenOrg, selectedLine, onSelectLine, onViewport } = props
   const viewportRef = useRef<HTMLDivElement>(null)
   const [drag, setDrag] = useState<Drag | null>(null)
@@ -394,7 +396,7 @@ export function OrgChartCanvas(props: Props): React.JSX.Element {
           <span className="flex items-center gap-1.5">
             <span className="truncate type-name text-[var(--color-text-primary)]">{a.name}</span>
             {head ? (
-              <span data-org-head-badge="" className="type-badge flex-shrink-0 px-1 text-[var(--color-accent)]" title={`Head of ${org!.name}`}>
+              <span data-org-head-badge="" className="type-badge flex-shrink-0 px-1 text-[var(--color-accent)]" title={tip(`Head of ${org!.name}`)}>
                 Head
               </span>
             ) : null}

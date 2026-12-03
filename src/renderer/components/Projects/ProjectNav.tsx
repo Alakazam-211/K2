@@ -45,6 +45,7 @@ import {
 import { primaryScope } from '@/kessel/server-scope'
 import { ConversationUnreadBadge, muteMenuState, toggleMute } from '@/components/common/UnreadBadge'
 import { unreadKey, unreadSupported, useUnreadStore } from '@/stores/unread'
+import { useTip } from '@/lib/tip'
 
 export const PROJECT_NAV_WIDTH = 296
 /** Collapsed-rail width (IconRail's RAIL_WIDTH). */
@@ -253,6 +254,7 @@ const PLUS_ICON = (
  *  drawers' header button in its glyph shape, as Home's « is) and » at the
  *  top of the rail ('rail'), reachable whether or not a project is open. */
 export function ProjectNavCollapseButton({ placement = 'rail' }: { placement?: 'header' | 'rail' }): React.JSX.Element {
+  const tip = useTip()
   const collapsed = useProjectGroupsStore((s) => s.navCollapsed)
   const label = collapsed ? 'Open projects nav' : 'Collapse projects nav'
   const toggle = (): void => useProjectGroupsStore.getState().setNavCollapsed(!collapsed)
@@ -269,7 +271,7 @@ export function ProjectNavCollapseButton({ placement = 'rail' }: { placement?: '
       className={`k2-focus no-drag flex items-center justify-center ${NAV_TOGGLE_BOX} flex-shrink-0 rounded-[var(--radius-field)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-row-hover)] transition-colors`}
       data-k2-chamfer="control"
       onClick={toggle}
-      title={label}
+      title={tip(label)}
       aria-label={label}
       aria-expanded={!collapsed}
       data-projects-nav-toggle=""

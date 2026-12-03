@@ -63,6 +63,7 @@ import { isMacPlatform } from '@/lib/desktop-chrome'
 import DrawerTabBarToggle from '@/components/Layout/DrawerTabBarToggle'
 import { TAB_STRIP_HEIGHT } from '@/lib/tab-strip'
 import { useRoomTabBarDrawerToggle } from '@/components/Layout/drawer-toggles'
+import { useTip } from '@/lib/tip'
 
 interface TabBarProps {
   cwd: string
@@ -233,6 +234,7 @@ function defaultPresetIdForCwd(room: Room, cwd: string, presets: AgentPreset[]):
 }
 
 export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element {
+  const tip = useTip()
   perfCount('tabbar.render')
   const room = useRoom()
   const tabs = useRoomTabs((s) => groupIndex === 0 ? s.tabs : s.extraGroups[groupIndex - 1]?.tabs) ?? NO_TABS
@@ -1147,7 +1149,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
                 }}
                 onClick={() => setActiveTabInGroup(groupIndex, tab.id)}
                 onContextMenu={(e) => void handlePinnedFeatureContextMenu(e, kind)}
-                title={kind === 'design' ? 'Design' : 'Mobile'}
+                title={tip(kind === 'design' ? 'Design' : 'Mobile')}
               >
                 {kind === 'design' ? <FEATURE_ICONS.design /> : <FEATURE_ICONS.mobile />}
               </div>
@@ -1240,7 +1242,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
                     ? (e) => void handleSystemTabContextMenu(e, pinSessionId)
                     : undefined
                 }
-                title={tab.title}
+                title={tip(tab.title)}
               >
                 {/* Chat: the working grid takes the icon's place, the status
                     (else live / reaped) is a corner badge; no underline. */}
@@ -1463,7 +1465,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
           tabsOverflow ? 'border-[var(--color-border)]' : 'border-transparent'
         }`}
         onClick={(e) => { void openPlusMenu(e) }}
-        title="New tab"
+        title={tip('New tab')}
       >
         <svg
           width="12"
@@ -1504,7 +1506,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
               // column's selected tab is the one that moves.
               onMouseDown={(e) => e.stopPropagation()}
               onClick={() => splitTerminalArea(cwd)}
-              title="Split into columns"
+              title={tip('Split into columns')}
             >
               <svg
                 width="12"
@@ -1525,7 +1527,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
             <button
               className="flex h-full w-9 flex-shrink-0 items-center justify-center text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-secondary)]"
               onClick={unsplitTerminalArea}
-              title="Remove column"
+              title={tip('Remove column')}
             >
               <svg
                 width="12"

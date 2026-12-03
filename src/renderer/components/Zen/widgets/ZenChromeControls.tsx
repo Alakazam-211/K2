@@ -31,6 +31,7 @@ import { ZEN_GLASS_PILL_PROPS, ZEN_TILE_RAISED_PROPS } from '@/lib/zen/zen-mater
 import { ZEN_SWITCHER_COMPACT_MAX } from '@/lib/zen/zen-overflow'
 import { useZenBind, useZenK2Overlay, ZenChromePlaceContext, ZenRowCompactContext } from '../ZenTemplateControls'
 import { ZenNewGarden } from './ZenNewGarden'
+import { useTip } from '@/lib/tip'
 
 /** One Garden in a list (the switcher's menu, or a `menu`'s Gardens
  *  section): bound as `garden-option` with its Garden id and ⌥⌘N hint. */
@@ -91,6 +92,7 @@ export const ZEN_DROPDOWN_STYLE: React.CSSProperties = {
 
 /** The Garden switcher (G25): a pill naming this window's Garden. */
 export function ZenGardenSwitcher({ bridge }: { bridge: ZenWidgetBridge }): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const place = useContext(ZenChromePlaceContext)
   const compact = useContext(ZenRowCompactContext)
@@ -124,7 +126,7 @@ export function ZenGardenSwitcher({ bridge }: { bridge: ZenWidgetBridge }): Reac
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Switch Garden"
+        title={tip('Switch Garden')}
         onClick={() => (open ? close() : setOpen(true))}
         data-zen-garden-pill=""
         data-zen-soft-button=""
@@ -183,6 +185,7 @@ export function ZenGardenSwitcher({ bridge }: { bridge: ZenWidgetBridge }): Reac
 
 /** The Zen toggle: the way out, a switch that is on. */
 export function ZenToggle({ bridge }: { bridge: ZenWidgetBridge }): React.JSX.Element {
+  const tip = useTip()
   const ref = useZenBind(bridge, 'zen-toggle')
   return (
     <button
@@ -191,7 +194,7 @@ export function ZenToggle({ bridge }: { bridge: ZenWidgetBridge }): React.JSX.El
       role="switch"
       aria-checked
       aria-label="Exit Zen Mode"
-      title="Exit Zen Mode"
+      title={tip('Exit Zen Mode')}
       data-zen-switch=""
       data-zen-soft-button=""
       {...ZEN_GLASS_PILL_PROPS}

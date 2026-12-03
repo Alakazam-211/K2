@@ -19,6 +19,7 @@ import {
   type ThreadInputTone,
   type ThreadPanelKind,
 } from './threadPanels'
+import { useTip } from '@/lib/tip'
 
 /** Seconds now, ticking every 30 s while `active` (the rows' "5m ago"). */
 function useNowSec(active: boolean): number {
@@ -37,6 +38,7 @@ function useNowSec(active: boolean): number {
  *  2026-11-09: "until we can think of a better way to display it").
  *  `active`: open (not sliding shut), so it reads and listens. */
 export function ThreadDrawerPanel({ kind, active }: { kind: ThreadPanelKind; active: boolean }): JSX.Element {
+  const tip = useTip()
   const chrome = useSessionViewChrome()
   const ref = useRef<HTMLElement>(null)
   const label = THREAD_PANEL_LABEL[kind]
@@ -72,7 +74,7 @@ export function ThreadDrawerPanel({ kind, active }: { kind: ThreadPanelKind; act
             type="button"
             data-testid="thread-drawer-close"
             aria-label={`Close ${label}`}
-            title={`Close ${label} (Esc)`}
+            title={tip(`Close ${label} (Esc)`)}
             onClick={() => close(null)}
             className="no-drag flex-shrink-0 inline-flex items-center justify-center h-6 w-6 rounded-[var(--radius-field)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)] cursor-pointer"
           >
@@ -234,6 +236,7 @@ function ChatterRow({
   open: boolean
   onToggle: (id: string) => void
 }): JSX.Element {
+  const tip = useTip()
   const { from, to } = chatterRoute(item.doc)
   const at = item.doc.created_at
   const body = (item.doc.body ?? '').trim()
@@ -259,7 +262,7 @@ function ChatterRow({
         <time
           className="flex-shrink-0 type-hint text-[var(--color-text-muted)] tabular-nums"
           dateTime={at ? new Date(at * 1000).toISOString() : undefined}
-          title={at ? fullLocalTime(at) : undefined}
+          title={tip(at ? fullLocalTime(at) : undefined)}
         >
           {formatRelativeTime(at, nowSec)}
         </time>
@@ -377,12 +380,13 @@ export function InputsList({
 }
 
 function InputRow({ row, nowSec }: { row: ThreadInputRow; nowSec: number }): JSX.Element {
+  const tip = useTip()
   return (
     <li
       data-testid="thread-drawer-row"
       data-kind={row.kind}
       className="flex flex-col gap-0.5 px-3 py-2 border-b border-[var(--color-border)] last:border-b-0"
-      title={row.detail ?? undefined}
+      title={tip(row.detail ?? undefined)}
     >
       <span className="flex items-baseline gap-2 min-w-0">
         <span className="flex-shrink-0 type-badge uppercase tracking-wider text-[var(--color-text-muted)]">
@@ -392,7 +396,7 @@ function InputRow({ row, nowSec }: { row: ThreadInputRow; nowSec: number }): JSX
         <time
           className="flex-shrink-0 type-hint text-[var(--color-text-muted)] tabular-nums"
           dateTime={new Date(row.at * 1000).toISOString()}
-          title={fullLocalTime(row.at)}
+          title={tip(fullLocalTime(row.at))}
         >
           {formatRelativeTime(row.at, nowSec)}
         </time>

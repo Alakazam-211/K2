@@ -26,6 +26,7 @@ import { scopedKey } from '@/kessel/server-scope'
 import { InboxIcon, WikiIcon } from '@/components/icons/K2Icons'
 import { DRAWER_HEADER_GLYPH_PX } from './drawer-glyph'
 import { DRAWER_SECTION_HEADER } from './drawer-section'
+import { useTip } from '@/lib/tip'
 
 // Phase 2.1c Item 2 — `WorkItem` interface removed. The badge fetch
 // now uses `invoke<number>('k2_inbox_count', ...)` so the only
@@ -36,6 +37,7 @@ import { DRAWER_SECTION_HEADER } from './drawer-section'
 // ── Component ────────────────────────────────────────────────────────────
 
 export default function WorkspacePanel(): React.JSX.Element {
+  const tip = useTip()
   // Home M3 — the drawer's room: its server, its tabs, its collapse keys.
   const room = useRoom()
   const [wsInboxCount, setWsInboxCount] = useState(0)
@@ -156,9 +158,9 @@ export default function WorkspacePanel(): React.JSX.Element {
                 if (room.isPrimary) usePageViewStore.getState().openWiki(activeProject.path)
                 else openWikiOnRoomServer(room.scope.hostKey, activeProject)
               }}
-              title={room.isPrimary
+              title={tip(room.isPrimary
                 ? 'Open the workspace knowledge base graph'
-                : `Switch this window to ${room.scope.label} and open the workspace knowledge base graph`}
+                : `Switch this window to ${room.scope.label} and open the workspace knowledge base graph`)}
             >
               <WikiIcon size={DRAWER_HEADER_GLYPH_PX} className="text-[var(--color-accent)] flex-shrink-0" />
               <span className="text-[11px] text-[var(--color-text-primary)]">View Wiki</span>
@@ -225,7 +227,7 @@ export default function WorkspacePanel(): React.JSX.Element {
       <button
         onClick={toggleWorktrees}
         className={DRAWER_SECTION_HEADER}
-        title={worktreesOpen ? 'Collapse Worktrees' : 'Expand Worktrees'}
+        title={tip(worktreesOpen ? 'Collapse Worktrees' : 'Expand Worktrees')}
       >
         <span className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)]">
           <svg
@@ -270,7 +272,7 @@ export default function WorkspacePanel(): React.JSX.Element {
             setShowWorktreeDialog(true)
           }}
           className="w-5 h-5 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-wash-2)] transition-colors no-drag cursor-pointer"
-          title="New worktree"
+          title={tip('New worktree')}
         >
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5">
             <line x1="5" y1="1" x2="5" y2="9" />

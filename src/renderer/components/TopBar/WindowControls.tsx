@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type CSSProperties } from 'react'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { getDesktopChrome } from '@/lib/desktop-chrome'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
+import { useTip } from '@/lib/tip'
 
 /**
  * Custom window controls for frameless Win/Linux chrome.
@@ -9,6 +10,7 @@ import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
  * Hover via normal Tailwind classes (globals @custom-variant hover fixes WebView2).
  */
 export default function WindowControls(): React.JSX.Element | null {
+  const tip = useTip()
   const chrome = getDesktopChrome()
   const [maximized, setMaximized] = useState(false)
 
@@ -85,7 +87,7 @@ export default function WindowControls(): React.JSX.Element | null {
         style={btnStyle}
         onClick={minimize}
         aria-label="Minimize"
-        title="Minimize"
+        title={tip('Minimize')}
       >
         <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2">
           <line x1="1" y1="5" x2="9" y2="5" />
@@ -97,7 +99,7 @@ export default function WindowControls(): React.JSX.Element | null {
         style={btnStyle}
         onClick={toggleMax}
         aria-label={maximized ? 'Restore' : 'Maximize'}
-        title={maximized ? 'Restore' : 'Maximize'}
+        title={tip(maximized ? 'Restore' : 'Maximize')}
       >
         {maximized ? (
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2">
@@ -116,7 +118,7 @@ export default function WindowControls(): React.JSX.Element | null {
         style={btnStyle}
         onClick={close}
         aria-label="Close"
-        title="Close"
+        title={tip('Close')}
       >
         <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.2">
           <line x1="1.5" y1="1.5" x2="8.5" y2="8.5" />

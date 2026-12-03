@@ -153,6 +153,7 @@ import { clientToCssPx } from '@/lib/app-zoom'
 import { SPLIT_PAGE_MIN_PX } from '@/components/Settings/controls/split-page'
 import { HALVES_MIN_WIDTH, ScrollEdge, halves, useCssWidth } from '@/components/Settings/controls/halves'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export { HALVES_MIN_WIDTH }
 
@@ -483,6 +484,7 @@ function DashboardsSection({
   /** Where the bar sits in its scroller (useDashboardBar). */
   bar?: { stickBottom: boolean; stuck: 'top' | 'bottom' | null }
 }): React.JSX.Element {
+  const tip = useTip()
   const readOnly = !caps.canEditDashboards
   const dashboards = useMemo(() => orderedDashboards(detail.dashboards), [detail.dashboards])
   const orderedIds = useMemo(() => dashboards.map((d) => d.id), [dashboards])
@@ -784,7 +786,7 @@ function DashboardsSection({
                     }
                     hint={
                       html ? (
-                        <span className="block truncate" title={doc.filePath}>
+                        <span className="block truncate" title={tip(doc.filePath)}>
                           {owner ? `From ${owner}` : doc.filePath}
                         </span>
                       ) : (
@@ -826,8 +828,9 @@ export function shortFolder(path: string): string {
 /** An agent's folder on its row's second line: short, cut at the end if it
  *  must be, the full path on hover. */
 function FolderLine({ path }: { path: string }): React.JSX.Element {
+  const tip = useTip()
   return (
-    <span className="block truncate" title={path}>
+    <span className="block truncate" title={tip(path)}>
       {shortFolder(path)}
     </span>
   )
@@ -872,6 +875,7 @@ export function AddAgentPicker({
   /** The search field (Settings' Agents heading jumps to it). */
   searchRef?: React.Ref<HTMLInputElement>
 }): React.JSX.Element {
+  const tip = useTip()
   const registered = useProjectsStore((s) => s.projects)
   const [query, setQuery] = useState('')
   // -1 = no row picked yet: a row lights up once you type or use the arrows.
@@ -968,7 +972,7 @@ export function AddAgentPicker({
               type="button"
               data-k2-focus=""
               aria-label={`Add ${labelOf(w)}`}
-              title={w.path}
+              title={tip(w.path)}
               disabled={adding === w.id}
               onClick={() => void addMember(w.id, labelOf(w))}
               className={cx(
@@ -1528,12 +1532,13 @@ function Swatch({
   onClick: () => void
   children?: React.ReactNode
 }): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       aria-label={label}
       aria-pressed={selected}
-      title={title ?? label}
+      title={tip(title ?? label)}
       onClick={onClick}
       data-k2-chamfer="chip"
       className="k2-focus no-drag cursor-pointer w-7 h-7 p-0.5 flex-shrink-0 rounded-[var(--radius-pill)] bg-transparent border-transparent"

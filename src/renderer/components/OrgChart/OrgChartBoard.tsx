@@ -23,6 +23,7 @@ import { fitTo, zoomCentre, type Camera } from './org-camera'
 import { OrgChartCanvas, type OrgGesture } from './OrgChartCanvas'
 import { OrgMinimap } from './OrgMinimap'
 import { OrgPanel } from './OrgPanel'
+import { useTip } from '@/lib/tip'
 
 export const LS_ORG_CHART_DOTTED = 'k2.orgChart.dotted'
 export const LS_ORG_CHART_MINIMAP = 'k2.orgChart.minimap'
@@ -55,6 +56,7 @@ export function OrgChartBoard({
   /** Calls `fn` on each `org_chart_changed {revision}`; returns the unsubscribe. */
   subscribe: (fn: (revision: number) => void) => () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [chart, setChart] = useState<OrgChart | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -315,7 +317,7 @@ export function OrgChartBoard({
           <span
             data-testid="org-chart-view-only"
             className="border border-[var(--color-border)] px-2 py-0.5 type-badge uppercase tracking-wider text-[var(--color-text-muted)] rounded-[var(--radius-pill)]"
-            title="Only an Owner or Admin arranges the Org Chart."
+            title={tip('Only an Owner or Admin arranges the Org Chart.')}
           >
             View only
           </span>

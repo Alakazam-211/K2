@@ -10,6 +10,7 @@ import { markZenNewsSeen } from '@/lib/zen/zen-sync'
 import { ZenGardenNewsCard } from './ZenGardenNewsCard'
 import { isEditableTarget } from '@/lib/editable-target'
 import { PRODUCT_NAME, RELEASE_REPO, RELEASE_REPO_URL, OFFERS_RELEASE_REPO } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 const GITHUB_REPO_URL = RELEASE_REPO_URL
 
@@ -60,6 +61,7 @@ interface WhatsNewModalProps {
 export default function WhatsNewModal({
   mode = 'auto'
 }: WhatsNewModalProps = {}): React.JSX.Element | null {
+  const tip = useTip()
   const [payload, setPayload] = useState<WhatsNewPayload | null>(null)
   const [visible, setVisible] = useState(false)
   const [dismissing, setDismissing] = useState(false)
@@ -460,7 +462,7 @@ export default function WhatsNewModal({
                   goPrev()
                 }}
                 disabled={isFirst}
-                title="Previous version (←)"
+                title={tip('Previous version (←)')}
               >
                 ←
               </button>
@@ -471,7 +473,7 @@ export default function WhatsNewModal({
                   goNext()
                 }}
                 disabled={isLast}
-                title="Next version (→)"
+                title={tip('Next version (→)')}
               >
                 →
               </button>

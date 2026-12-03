@@ -32,6 +32,7 @@ import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { onActiveHostChange } from '@/stores/connect-host'
 import type { RosterUser } from '@/stores/presence'
 import { primaryScope } from '@/kessel/server-scope'
+import { useTip } from '@/lib/tip'
 
 /** Login roles the kick matrix reasons about. There is no `viewer`
  *  (prd-remove-viewer-role-v1.md). */
@@ -93,6 +94,7 @@ interface PresenceKickButtonProps {
 }
 
 export default function PresenceKickButton({ user }: PresenceKickButtonProps): React.JSX.Element | null {
+  const tip = useTip()
   const [viewerRole, setViewerRole] = useState<WireRole | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -131,7 +133,7 @@ export default function PresenceKickButton({ user }: PresenceKickButtonProps): R
   if (error) {
     return (
       <span className="flex items-center gap-1.5">
-        <span className="max-w-[140px] truncate text-[10px] text-[var(--color-status-error-soft)]" title={error}>
+        <span className="max-w-[140px] truncate text-[10px] text-[var(--color-status-error-soft)]" title={tip(error)}>
           {error}
         </span>
         <button
@@ -169,7 +171,7 @@ export default function PresenceKickButton({ user }: PresenceKickButtonProps): R
   return (
     <button
       onClick={() => setConfirming(true)}
-      title={`Disconnect ${user.user} and revoke their sessions`}
+      title={tip(`Disconnect ${user.user} and revoke their sessions`)}
       className="px-1.5 py-px text-[10px] text-[var(--color-text-muted)] border border-[var(--color-border)] hover:border-[#c53030] hover:text-[#c53030] transition-colors no-drag cursor-pointer"
     >
       Kick

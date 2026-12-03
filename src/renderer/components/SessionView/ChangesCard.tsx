@@ -9,6 +9,7 @@
 
 import type { JSX } from 'react'
 import type { ThreadChangesDoc } from './overlayThread'
+import { useTip } from '@/lib/tip'
 
 /** A file's status as one letter (git's own letters). */
 export function changeLetter(status: string): string {
@@ -43,6 +44,7 @@ const STATUS_COLOR: Record<string, string> = {
 }
 
 export function ChangesCard({ changes }: { changes: ThreadChangesDoc }): JSX.Element {
+  const tip = useTip()
   const muted = 'var(--thread-card-muted, var(--color-text-muted))'
   const more = changes.total - changes.files.length
   return (
@@ -66,10 +68,10 @@ export function ChangesCard({ changes }: { changes: ThreadChangesDoc }): JSX.Ele
                 data-changes-file={f.file}
                 style={{ display: 'flex', gap: 8, alignItems: 'baseline', minWidth: 0, fontFamily: 'var(--font-mono, ui-monospace, monospace)', fontSize: '0.86em' }}
               >
-                <span title={f.status} style={{ color: STATUS_COLOR[letter], fontWeight: 700, width: '1ch', flex: 'none' }}>
+                <span title={tip(f.status)} style={{ color: STATUS_COLOR[letter], fontWeight: 700, width: '1ch', flex: 'none' }}>
                   {letter}
                 </span>
-                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={f.file}>
+                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={tip(f.file)}>
                   {f.file}
                 </span>
                 {(f.additions !== null || f.deletions !== null) && (

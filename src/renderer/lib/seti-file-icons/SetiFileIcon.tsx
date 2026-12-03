@@ -8,6 +8,7 @@ import { useStyleStore } from '@/stores/style'
 import { FEATURE_ICONS } from '@/components/icons/feature-icons'
 import { resolveSetiIcon, type SetiScheme } from './resolve'
 import { createSetiFontLoader, type SetiFontEnv, type SetiFontLoader } from './seti-font'
+import { useTip } from '@/lib/tip'
 
 let loader: SetiFontLoader | null = null
 
@@ -50,6 +51,7 @@ export function SetiFileIcon({
   scheme: schemeProp,
   size = 16,
 }: SetiFileIconProps): JSX.Element {
+  const tip = useTip()
   ensureSetiFont()
   const storeScheme = useStyleStore((s) => s.resolvedScheme)
   const scheme: SetiScheme = schemeProp ?? (storeScheme === 'light' ? 'light' : 'dark')
@@ -63,7 +65,7 @@ export function SetiFileIcon({
         data-board-file-icon=""
         className={`inline-flex items-center justify-center flex-shrink-0 leading-none select-none ${className}`}
         style={{ color: def.color, width: px, height: px }}
-        title={title}
+        title={tip(title)}
         aria-hidden
       >
         <FEATURE_ICONS.board size={Math.round(size * 0.875)} />
@@ -81,7 +83,7 @@ export function SetiFileIcon({
         width: px,
         height: px,
       }}
-      title={title}
+      title={tip(title)}
       aria-hidden
     >
       {glyph}

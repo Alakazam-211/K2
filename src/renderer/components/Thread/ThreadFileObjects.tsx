@@ -120,6 +120,7 @@ import {
   type ThreadAttachmentSource,
   type ThreadViewerImage,
 } from './ThreadImageObjects'
+import { useTip } from '@/lib/tip'
 
 /** Three or more files draw as a list card. */
 export const FILE_LIST_CARD_AT = 3
@@ -240,11 +241,12 @@ function FindButton({ file, onFind }: { file: ThreadFileObject; onFind: (f: Thre
 /** The Download button on a file tile's right (0.46.3). Shown only when
  *  the daemon said this viewer may save the file. */
 export function ThreadFileDownloadButton({ file, onDownload }: { file: ThreadFileObject; onDownload: () => void }): JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       data-thread-file-download=""
-      title={`Download ${file.name ?? 'file'}`}
+      title={tip(`Download ${file.name ?? 'file'}`)}
       aria-label={`Download ${file.name ?? 'file'}`}
       onMouseDown={(e) => e.stopPropagation()}
       onClick={(e) => {
@@ -303,6 +305,7 @@ function openHandlers(open: (opts?: FileOpenOptions) => void): {
  *  save action, drawn as a button on the chip's right when the daemon said
  *  this viewer may download the file. */
 export function ThreadFileChip({ file, onDownload }: { file: ThreadFileObject; onDownload?: () => void }): JSX.Element {
+  const tip = useTip()
   const actions = useContext(ThreadFileActionsContext)
   const hidden = isHidden(file)
   const gone = file.state === 'gone'
@@ -350,7 +353,7 @@ export function ThreadFileChip({ file, onDownload }: { file: ThreadFileObject; o
       <span
         {...common}
         data-thread-file-tile=""
-        title={canOpen ? undefined : where}
+        title={tip(canOpen ? undefined : where)}
         className="inline-flex items-center gap-2"
         style={{ ...style, cursor: 'default', paddingRight: 4 }}
       >
@@ -358,7 +361,7 @@ export function ThreadFileChip({ file, onDownload }: { file: ThreadFileObject; o
           <button
             type="button"
             data-thread-file-open=""
-            title={fileOpenTooltip(where, isMac)}
+            title={tip(fileOpenTooltip(where, isMac))}
             aria-label={`Open ${file.name}${file.state === 'changed' ? ' (changed since sent)' : ''}. ${fileOpenAriaHint(isMac)}`}
             {...openHandlers((opts) => actions!.open(file, opts))}
             style={bare}
@@ -380,7 +383,7 @@ export function ThreadFileChip({ file, onDownload }: { file: ThreadFileObject; o
       <button
         type="button"
         {...common}
-        title={fileOpenTooltip(where, isMac)}
+        title={tip(fileOpenTooltip(where, isMac))}
         aria-label={`Open ${file.name}${file.state === 'changed' ? ' (changed since sent)' : ''}. ${fileOpenAriaHint(isMac)}`}
         {...openHandlers((opts) => actions!.open(file, opts))}
         className="inline-flex items-center gap-2"
@@ -391,7 +394,7 @@ export function ThreadFileChip({ file, onDownload }: { file: ThreadFileObject; o
     )
   }
   return (
-    <span {...common} title={hidden ? undefined : where} className="inline-flex items-center gap-2" style={style}>
+    <span {...common} title={tip(hidden ? undefined : where)} className="inline-flex items-center gap-2" style={style}>
       <FileRowContent file={file} />
       {gone && actions?.find && <FindButton file={file} onFind={actions.find} />}
     </span>
@@ -407,6 +410,7 @@ export function ThreadFileListCard({
   files: ThreadFileObject[]
   onDownload?: (index: number) => void
 }): JSX.Element {
+  const tip = useTip()
   const actions = useContext(ThreadFileActionsContext)
   const [all, setAll] = useState(false)
   const shown = all ? files : files.slice(0, FILE_LIST_CARD_ROWS)
@@ -456,7 +460,7 @@ export function ThreadFileListCard({
                 <button
                   type="button"
                   data-thread-file-open=""
-                  title={fileOpenTooltip(`${f.path}${fileLineLabel(f)}`)}
+                  title={tip(fileOpenTooltip(`${f.path}${fileLineLabel(f)}`))}
                   aria-label={`Open ${f.name}${f.state === 'changed' ? ' (changed since sent)' : ''}. ${fileOpenAriaHint()}`}
                   {...openHandlers((opts) => actions!.open(f, opts))}
                   style={{ ...rowStyle, padding: 0, borderTop: 'none', flex: 1 }}
@@ -477,7 +481,7 @@ export function ThreadFileListCard({
             key={key}
             type="button"
             {...attrs}
-            title={fileOpenTooltip(`${f.path}${fileLineLabel(f)}`)}
+            title={tip(fileOpenTooltip(`${f.path}${fileLineLabel(f)}`))}
             aria-label={`Open ${f.name}${f.state === 'changed' ? ' (changed since sent)' : ''}. ${fileOpenAriaHint()}`}
             {...openHandlers((opts) => actions!.open(f, opts))}
             style={rowStyle}
@@ -569,6 +573,7 @@ export function ThreadImageCard({
    *  where focus goes back when the viewer closes. */
   onView?: (from: HTMLElement) => void
 }): JSX.Element {
+  const tip = useTip()
   const actions = useContext(ThreadFileActionsContext)
   const imageRef = useMemo<ThreadImageRef>(
     () => mediaRef(source, docId, n, file),
@@ -645,7 +650,7 @@ export function ThreadImageCard({
       <button
         type="button"
         data-thread-image-open=""
-        title={hint ? `${where}\n${hint}` : name}
+        title={tip(hint ? `${where}\n${hint}` : name)}
         aria-label={`View ${name}${changed ? ' (changed since sent)' : ''}${canOpenTab ? `. ${fileOpenAriaHint(isMac)}` : ''}`}
         {...open}
         style={{

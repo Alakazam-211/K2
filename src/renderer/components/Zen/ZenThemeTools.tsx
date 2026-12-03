@@ -34,6 +34,7 @@ import {
   useZenOverlayStore,
   zenShortcutGroups,
 } from '@/lib/zen/zen-theme-switch'
+import { useTip } from '@/lib/tip'
 
 function useK2Overlay(): (el: HTMLElement | null) => void {
   const off = useRef<(() => void) | null>(null)
@@ -73,6 +74,7 @@ export function ZenThemePicker({
    *  opens toward the page and lines up with the control's side. */
   place?: ZenChromePlace
 }): React.JSX.Element | null {
+  const tip = useTip()
   const open = useZenOverlayStore((s) => s.picker)
   const overlayRef = useK2Overlay()
   const listOverlay = useK2Overlay()
@@ -183,7 +185,7 @@ export function ZenThemePicker({
         aria-label={active ? `Theme: ${active}` : 'Themes'}
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={active ? `Theme: ${active}` : 'Themes'}
+        title={tip(active ? `Theme: ${active}` : 'Themes')}
         data-zen-theme-button=""
         data-zen-soft-button=""
         {...ZEN_GLASS_PROPS}

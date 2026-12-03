@@ -74,6 +74,7 @@ import { CloneProposalsBanner } from '@/components/CloneToDialog/CloneProposalsB
 import { useThreadComposeExtras } from './threadComposeExtras'
 import { markSwitchStageOnPaint, switchInFlight } from '@/lib/switch-timing'
 import { perfCount } from '@/lib/perf/perf-count'
+import { useTip } from '@/lib/tip'
 export { ChoiceCard, choiceLetter } from './ChoiceCard'
 
 // Sender pictures read the projects, presence and Home avatar stores: loaded
@@ -989,6 +990,7 @@ export function pendingTimeLabel(state: 'sending' | 'waiting' | 'failed'): strin
 /** Under a waiting or "Not sent" bubble: Retry (now; the same post, the
  *  same id) and Delete. The reason is the hover text. */
 function PendingSendActions({ clientMsgId, error, waiting }: { clientMsgId: string; error?: string; waiting?: boolean }): JSX.Element {
+  const tip = useTip()
   const link: CSSProperties = {
     background: 'none',
     border: 'none',
@@ -999,7 +1001,7 @@ function PendingSendActions({ clientMsgId, error, waiting }: { clientMsgId: stri
     cursor: 'pointer',
   }
   return (
-    <span data-thread-pending-actions="" title={error}>
+    <span data-thread-pending-actions="" title={tip(error)}>
       <button
         type="button"
         style={link}

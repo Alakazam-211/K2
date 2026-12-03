@@ -14,6 +14,7 @@ import { useState, type JSX, type ReactNode } from 'react'
 import { daemonErrorText } from '@/lib/daemon-error'
 import { CARD_DANGER_TEXT, CARD_MUTED, CardButton, CardField } from './cardControls'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** The daemon's limit on a dismiss reason (`CLOSE_REASON_MAX_CHARS`). */
 export const CARD_DISMISS_REASON_MAX = 200
@@ -32,6 +33,7 @@ export function CardDismiss({
   /** The card's own footer line (its time frame), kept beside Dismiss. */
   aside?: ReactNode
 }): JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
@@ -64,7 +66,7 @@ export function CardDismiss({
           data-testid="thread-card-dismiss"
           onClick={() => setOpen(true)}
           className="-mr-1 flex-shrink-0 cursor-pointer bg-transparent px-1 py-0.5 text-[10px] font-medium text-[var(--thread-card-muted,var(--color-text-muted))] underline-offset-2 transition-colors hover:text-[var(--thread-card-text,var(--color-text-primary))] hover:underline"
-          title="Close this card without answering it"
+          title={tip('Close this card without answering it')}
         >
           Dismiss
         </button>

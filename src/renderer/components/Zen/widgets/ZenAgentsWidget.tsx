@@ -130,6 +130,7 @@ import {
   zenRowPinned,
   type ZenAgentsMoveTarget,
 } from '@/lib/zen/zen-agents-order'
+import { useTip } from '@/lib/tip'
 
 export const ZEN_EMPTY_HOME = 'This group has no agents yet. Use Add agent to add some.'
 export const ZEN_EMPTY_SERVER = 'No agents on this server yet.'
@@ -435,6 +436,7 @@ function zenCountText(n: number): string | null {
 /** thread-read-v1: the row's unread count (accent; grey when muted) and
  *  cards waiting on you (the needs-you colour). Zen variables only (Z20). */
 export function ZenUnreadPills({ unread }: { unread: NonNullable<ZenAgentRow['unread']> }): React.JSX.Element | null {
+  const tip = useTip()
   const count = zenCountText(unread.unread)
   const waiting = zenCountText(unread.waiting)
   if (count === null && waiting === null) return null
@@ -452,7 +454,7 @@ export function ZenUnreadPills({ unread }: { unread: NonNullable<ZenAgentRow['un
       {waiting !== null && (
         <span
           data-zen-unread-waiting={waiting}
-          title={`${unread.waiting} waiting on you`}
+          title={tip(`${unread.waiting} waiting on you`)}
           style={{ ...pill, background: 'var(--zen-needs-you)', color: 'var(--zen-accent-text)' }}
         >
           {waiting}
@@ -462,7 +464,7 @@ export function ZenUnreadPills({ unread }: { unread: NonNullable<ZenAgentRow['un
         <span
           data-zen-unread-count={count}
           data-muted={unread.muted ? 'true' : 'false'}
-          title={unread.muted ? `${count} unread (muted)` : `${count} unread`}
+          title={tip(unread.muted ? `${count} unread (muted)` : `${count} unread`)}
           style={{
             ...pill,
             background: unread.muted ? 'var(--zen-text-muted)' : 'var(--zen-accent)',
@@ -512,6 +514,7 @@ function AgentRow({
   onOpen(address: string): void
   gestures?: ZenRowGestures
 }): React.JSX.Element {
+  const tip = useTip()
   const second = row.state !== 'ok'
     ? row.stateLabel
     : row.preview
@@ -529,7 +532,7 @@ function AgentRow({
         role="option"
         aria-selected={row.selected}
         aria-keyshortcuts={gestures?.keyshortcuts}
-        title={row.detail ?? (row.server ? `${row.label} on ${row.server}` : row.label)}
+        title={tip(row.detail ?? (row.server ? `${row.label} on ${row.server}` : row.label))}
         data-zen-agent-row={row.address}
         data-selected={row.selected ? '' : undefined}
         data-activity={row.activity ?? 'unknown'}
@@ -647,6 +650,7 @@ function PinCell({
   onOpen(address: string): void
   gestures?: ZenRowGestures
 }): React.JSX.Element {
+  const tip = useTip()
   const busy = row.state === 'ok' && (row.activity === 'working' || row.activity === 'monitoring' || row.activity === 'needs-you')
   const tone =
     row.activity === 'working' ? 'var(--zen-working)' : row.activity === 'needs-you' ? 'var(--zen-needs-you)' : 'var(--zen-accent)'
@@ -672,7 +676,7 @@ function PinCell({
         aria-selected={row.selected}
         aria-label={spoken}
         aria-keyshortcuts={gestures?.keyshortcuts}
-        title={row.detail ?? (row.server ? `${row.label} on ${row.server}` : row.label)}
+        title={tip(row.detail ?? (row.server ? `${row.label} on ${row.server}` : row.label))}
         data-zen-pin={row.address}
         data-selected={row.selected ? '' : undefined}
         data-activity={row.activity ?? 'unknown'}
@@ -804,6 +808,7 @@ function ZenRowMenu({
   items: ZenRowMenuItem[]
   onClose(refocus: boolean): void
 }): React.ReactPortal | null {
+  const tip = useTip()
   const menu = useAnchoredMenu<HTMLElement>({ open: true, onClose: () => onClose(false), gap: 4, width: 'min', minWidth: 200 })
   menu.anchorRef.current = anchor
   const listRef = useRef<HTMLDivElement | null>(null)
@@ -862,7 +867,7 @@ function ZenRowMenu({
           role="menuitem"
           data-zen-agent-menu-item={it.id}
           disabled={Boolean(it.disabled)}
-          title={it.disabled ?? undefined}
+          title={tip(it.disabled ?? undefined)}
           onClick={() => {
             onClose(true)
             it.run()

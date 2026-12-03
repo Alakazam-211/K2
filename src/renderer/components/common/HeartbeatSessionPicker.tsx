@@ -17,6 +17,7 @@ import {
   type HeartbeatSessionCandidate,
 } from '@/lib/heartbeat-delivery'
 import { primaryScope } from '@/kessel/server-scope'
+import { useTip } from '@/lib/tip'
 
 /**
  * Per-heartbeat delivery drop-down — answers "where does this
@@ -71,6 +72,7 @@ export function HeartbeatSessionPicker({
   ariaLabel = 'Heartbeat wakeup destination',
   prefix,
 }: HeartbeatSessionPickerProps): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   // null = not fetched yet (distinct from an empty workspace).
   const [sessions, setSessions] = useState<HeartbeatSessionCandidate[] | null>(null)
@@ -222,7 +224,7 @@ export function HeartbeatSessionPicker({
           ref={menu.anchorRef}
           type="button"
           onClick={() => setOpen((v) => !v)}
-          title={TRIGGER_TITLE}
+          title={tip(TRIGGER_TITLE)}
           aria-label={ariaLabel}
           aria-haspopup="listbox"
           aria-expanded={open}

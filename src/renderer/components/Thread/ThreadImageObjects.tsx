@@ -39,6 +39,7 @@ import {
 } from '@/lib/thread-image-thumbs'
 import { isEditableTarget } from '@/lib/editable-target'
 import { ZoomableImage } from '@/components/FileViewerPane/ZoomableImage'
+import { useTip } from '@/lib/tip'
 
 /** Where a chat's attachments are read from: the server they live on and
  *  the door. A Thread names its address (`addr`, the Thread door); a
@@ -362,6 +363,7 @@ function ViewerThumb({
   current: boolean
   onPick: () => void
 }): JSX.Element {
+  const tip = useTip()
   const kind = viewerKind(image)
   const name = viewerName(image)
   return (
@@ -371,7 +373,7 @@ function ViewerThumb({
       data-k2-chamfer="control"
       aria-label={`${kind === 'image' ? 'Image' : kind === 'video' ? 'Video' : 'Sound'} ${threadViewerCount(index, total)}: ${name}`}
       aria-current={current ? 'true' : undefined}
-      title={name}
+      title={tip(name)}
       onClick={onPick}
       className={cx(
         'k2-focus relative h-12 w-12 flex-shrink-0 cursor-pointer overflow-hidden p-0 transition-opacity',
@@ -419,6 +421,7 @@ export function ThreadImageViewer({
   onClose: (why: 'cancel' | 'tab') => void
   onOpenInTab?: (file: ThreadFileObject) => void
 }): JSX.Element | null {
+  const tip = useTip()
   const total = images.length
   const clamp = useCallback((i: number) => Math.min(Math.max(i, 0), Math.max(total - 1, 0)), [total])
   const [at, setAt] = useState(() => clamp(start))
@@ -624,7 +627,7 @@ export function ThreadImageViewer({
             <span
               id={titleId}
               data-thread-image-viewer-caption=""
-              title={current.file.path ?? name}
+              title={tip(current.file.path ?? name)}
               className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--color-text-primary)]"
             >
               {name}

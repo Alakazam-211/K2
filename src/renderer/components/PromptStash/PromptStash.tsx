@@ -23,6 +23,7 @@ import { ZEN_DRAWER_EAR_FILL } from '@/components/Zen/widgets/ZenActivityDrawer'
 import { CHAMFER_CUT, CHAMFER_SCOPE, chamferPolygon, chamferVars } from '@/components/Thread/chamfer'
 import { Checkbox } from '@/components/ui/Checkbox'
 import { ZEN_EAR_RADIUS } from '@/lib/zen/zen-tokens'
+import { useTip } from '@/lib/tip'
 
 /** Open: slide + fade in (ms). */
 export const STASH_DRAWER_MS = 200
@@ -231,6 +232,7 @@ export function StashSquareButton({
   size: number
   marginBottom: number
 }): JSX.Element {
+  const tip = useTip()
   const pop = useCountPop(count)
   return (
     <button
@@ -239,7 +241,7 @@ export function StashSquareButton({
       aria-label={stashButtonLabel(count)}
       aria-expanded={open}
       aria-haspopup="listbox"
-      title={`Stash: ${chord} saves what you're writing; ${chord} on an empty box opens this`}
+      title={tip(`Stash: ${chord} saves what you're writing; ${chord} on an empty box opens this`)}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onToggle}
       className={`inline-flex flex-shrink-0 items-center justify-center transition-colors ${
@@ -290,6 +292,7 @@ export function StashDrawer({
   closing = false,
   now,
 }: StashDrawerProps): JSX.Element {
+  const tip = useTip()
   const listRef = useRef<HTMLDivElement>(null)
   const [active, setActive] = useState(0)
   const at = Math.min(active, Math.max(0, items.length - 1))
@@ -385,7 +388,7 @@ export function StashDrawer({
         <button
           type="button"
           aria-label="Close stash"
-          title="Close (Esc)"
+          title={tip('Close (Esc)')}
           onMouseDown={(e) => e.preventDefault()}
           onClick={onClose}
           className="cursor-pointer"
@@ -443,7 +446,7 @@ export function StashDrawer({
                     {source ? <span data-stash-source="" className="min-w-0 truncate">{source}</span> : null}
                     <span data-stash-age="" className="flex-none tabular-nums">{stashAge(rec.created_at, clock)}</span>
                     {files > 0 ? (
-                      <span data-stash-files={files} className="flex-none" title={rec.attachments.map((a) => a.name).join(', ')}>
+                      <span data-stash-files={files} className="flex-none" title={tip(rec.attachments.map((a) => a.name).join(', '))}>
                         <PaperclipGlyph /> {files}
                       </span>
                     ) : null}
@@ -453,7 +456,7 @@ export function StashDrawer({
                   type="button"
                   data-stash-remove=""
                   aria-label={`Remove “${stashPreview(rec, 40)}” from the stash`}
-                  title="Remove from the stash"
+                  title={tip('Remove from the stash')}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => {
                     e.stopPropagation()

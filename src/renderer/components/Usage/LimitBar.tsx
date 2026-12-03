@@ -15,6 +15,7 @@ import {
   type UsageWindow,
 } from '@/lib/subscription-usage'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** The text line above the bar: "Session 42% · 3h", "Weekly · reset — re-checking". */
 export function limitBarLabel(w: UsageWindow, nowMs: number): string {
@@ -62,6 +63,7 @@ export function LimitBar({
    *  matched to a bar. */
   drivesChip?: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   const reset = windowReset(w, nowMs)
   const pct = windowPercent(w, nowMs)
   const tone = limitTone(pct)
@@ -73,11 +75,11 @@ export function LimitBar({
       <div
         className={`${dense ? 'text-[9px]' : 'text-[11px]'} text-[var(--color-text-secondary)] truncate`}
         data-testid={labelTestId}
-        title={title}
+        title={tip(title)}
       >
         {label}
         {drivesChip ? (
-          <span className="text-[var(--color-text-muted)]" title="This window sets the top-bar number" data-testid="limit-bar-chip-mark">
+          <span className="text-[var(--color-text-muted)]" title={tip('This window sets the top-bar number')} data-testid="limit-bar-chip-mark">
             {' '}
             · top bar
           </span>
@@ -110,7 +112,7 @@ export function LimitBar({
             aria-hidden="true"
             className="absolute -top-0.5 -bottom-0.5 w-0.5 bg-[var(--color-text-primary)]"
             style={{ left: `calc(${pace.elapsedPct}% - 1px)` }}
-            title={`Even pace: ${Math.round(pace.elapsedPct)}%`}
+            title={tip(`Even pace: ${Math.round(pace.elapsedPct)}%`)}
           />
         ) : null}
       </div>

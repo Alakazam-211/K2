@@ -46,6 +46,7 @@ import { openableHosts } from '@/lib/voice-chat-only'
 import { TRAFFIC_LIGHT_CLUSTER_GAP_PX } from '@/lib/desktop-chrome'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { useHomeServerNav } from '@/stores/nav-mode'
+import { useTip } from '@/lib/tip'
 
 /** Address shown under a saved host in the dropdown. Omit default
  *  https port 443 (`rosson.k2.dev`, not `rosson.k2.dev:443`). LAN /
@@ -134,10 +135,11 @@ export function hostIndicator(
  *  `--radius-status`, like every status mark: a square in Terminal, a
  *  round dot in Glass. */
 function StatusDot({ status }: { status: ConnectionStatus }): React.JSX.Element {
+  const tip = useTip()
   return (
     <span
       aria-label={`connection ${status}`}
-      title={`Connection: ${status}`}
+      title={tip(`Connection: ${status}`)}
       data-server-status={status}
       style={{
         width: 7,
@@ -260,6 +262,7 @@ function ServerSwitcherBody({
   followRoom?: boolean
   triggerHidden?: boolean
 }): React.JSX.Element | null {
+  const tip = useTip()
   const followed = useTopBarScope(followRoom)
   const activeHost = useConnectHostStore((s) => s.activeHost)
   const hosts = useConnectHostStore((s) => s.hosts)
@@ -456,7 +459,7 @@ function ServerSwitcherBody({
         <div
           data-server-switcher=""
           className={`${SERVER_SWITCHER_WIDTH_CLASS} ${SERVER_CHIP_BASE_CLASS} ${SERVER_CHIP_REST_CLASS} flex items-center gap-1.5 h-6 px-1.5 text-[11px]`}
-          title={`${activeLabel} — ${ind.title}`}
+          title={tip(`${activeLabel} — ${ind.title}`)}
           aria-label={`Connected host: ${activeLabel} — ${ind.title}`}
         >
           <ServerIcon ledColor={ind.color} size={SERVER_ICON_PX} label={ind.title} />
@@ -498,7 +501,7 @@ function ServerSwitcherBody({
           aria-expanded={open}
           data-server-switcher=""
           className={`${SERVER_SWITCHER_WIDTH_CLASS} ${serverChipClass({ open })} ${triggerHidden ? 'absolute left-0 top-1/2 -translate-y-1/2 ' : ''}flex items-center justify-start gap-1.5 h-6 px-1.5 text-[11px] no-drag`}
-          title={`${activeLabel} — ${ind.title} (⌘L)`}
+          title={tip(`${activeLabel} — ${ind.title} (⌘L)`)}
           aria-label={`${shownServer} — ${ind.title}`}
           aria-keyshortcuts="Meta+L"
         >

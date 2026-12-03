@@ -23,6 +23,7 @@ import { floatCall } from '@/stores/call-place'
 import { popOutCall, useCallPopout } from '@/stores/call-popout'
 import { CALL_PANEL_ICON, CallPanelButton } from './CallControls'
 import CallBarWord from './CallBarWord'
+import { useTip } from '@/lib/tip'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const noDrag = { WebkitAppRegion: 'no-drag' } as any
@@ -51,12 +52,13 @@ export function PictureButton({
   wide?: boolean
   children: React.ReactNode
 }): React.JSX.Element {
+  const tip = useTip()
   const cls = wide ? ON_PICTURE.replace('w-6', 'w-auto px-1.5 text-[11px] leading-[14px]') : ON_PICTURE
   return (
     <button
       type="button"
       aria-label={label}
-      title={label}
+      title={tip(label)}
       data-testid={testId}
       disabled={disabled}
       data-k2-chamfer="chip"

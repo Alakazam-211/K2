@@ -71,6 +71,7 @@ import {
   type WikiServeStatus,
 } from './wiki-api'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
+import { useTip } from '@/lib/tip'
 
 /** The 3D chunk failed to load (F5), as opposed to the 3D view crashing (F6). */
 class Wiki3dLoadError extends Error {}
@@ -115,6 +116,7 @@ const TOPBAR_HEIGHT = TOPBAR_HEIGHT_CSS
 const POLL_MS = 3_000
 
 export default function WikiPage(): React.JSX.Element | null {
+  const tip = useTip()
   const page = usePageViewStore((s) => s.page)
   const wikiProjectPath = usePageViewStore((s) => s.wikiProjectPath)
   const closeWiki = usePageViewStore((s) => s.closeWiki)
@@ -672,7 +674,7 @@ export default function WikiPage(): React.JSX.Element | null {
               type="button"
               onClick={closeWiki}
               className="no-drag flex h-6 w-6 items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.06] transition-colors cursor-pointer"
-              title="Close (Esc)"
+              title={tip('Close (Esc)')}
             >
               <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">
                 <line x1="2" y1="2" x2="10" y2="10" />
@@ -711,7 +713,7 @@ export default function WikiPage(): React.JSX.Element | null {
         {articleCount !== null && (
           <div
             className="flex items-center gap-1.5 text-[10px] text-[var(--color-text-muted)] select-none"
-            title="Notes matching the current scope and search"
+            title={tip('Notes matching the current scope and search')}
           >
             <span>Articles</span>
             <span className="inline-flex items-center justify-center min-w-[1.25rem] px-1.5 py-0.5 text-[10px] font-medium tabular-nums border border-[var(--color-border)] bg-white/[0.06] text-[var(--color-text-secondary)]">
@@ -730,7 +732,7 @@ export default function WikiPage(): React.JSX.Element | null {
                   ? 'bg-[var(--color-accent)]/15 text-[var(--color-text-primary)]'
                   : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
               }`}
-              title="Full knowledge graph for this workspace"
+              title={tip('Full knowledge graph for this workspace')}
             >
               Global
             </button>
@@ -742,7 +744,7 @@ export default function WikiPage(): React.JSX.Element | null {
                   ? 'bg-[var(--color-accent)]/15 text-[var(--color-text-primary)]'
                   : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
               }`}
-              title="Neighborhood of the selected note"
+              title={tip('Neighborhood of the selected note')}
             >
               Local
             </button>
@@ -759,7 +761,7 @@ export default function WikiPage(): React.JSX.Element | null {
                 key={tab.id}
                 type="button"
                 onClick={() => setK2Lens(tab.id)}
-                title={tab.title}
+                title={tip(tab.title)}
                 className={`px-2 py-1 text-[10px] font-medium transition-colors cursor-pointer ${
                   k2Lens === tab.id
                     ? 'bg-[var(--color-accent)]/15 text-[var(--color-text-primary)]'
@@ -802,7 +804,7 @@ export default function WikiPage(): React.JSX.Element | null {
           disabled={seedBusy || !projectPath || allWorkspaces}
           onClick={() => void onSeed()}
           className="px-2 py-1 text-[10px] font-medium border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-text-muted)] transition-colors cursor-pointer disabled:opacity-50"
-          title="Create Home.md and _Index.md under .k2/wiki/"
+          title={tip('Create Home.md and _Index.md under .k2/wiki/')}
         >
           {seedBusy ? 'Seeding…' : 'Seed wiki'}
         </button>
@@ -819,7 +821,7 @@ export default function WikiPage(): React.JSX.Element | null {
               ? 'border-[var(--color-status-ok-soft)] text-[var(--color-status-ok-soft)] bg-[color-mix(in_srgb,var(--color-status-ok-soft)_10%,transparent)]'
               : 'border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
           }`}
-          title={serve?.enabled ? `Stop local server (${serve.url ?? 'on'})` : 'Serve read-only site on localhost'}
+          title={tip(serve?.enabled ? `Stop local server (${serve.url ?? 'on'})` : 'Serve read-only site on localhost')}
         >
           {serveBusy ? '…' : serve?.enabled ? 'Serve: ON' : 'Serve: OFF'}
         </button>
@@ -836,11 +838,11 @@ export default function WikiPage(): React.JSX.Element | null {
               : 'border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
           }`}
           title={
-            serve?.publicChatEnabled
+            tip(serve?.publicChatEnabled
               ? serve.publicChatReady
                 ? 'Public chat on — visitors with the wiki URL can ask this workspace agent. Click to disable.'
                 : `Public chat enabled but not ready: ${serve.publicChatError ?? 'check API is on'}`
-              : 'Allow public chat: visitors with the served/published wiki URL can ask this workspace agent (default off)'
+              : 'Allow public chat: visitors with the served/published wiki URL can ask this workspace agent (default off)')
           }
         >
           {chatBusy
@@ -858,7 +860,7 @@ export default function WikiPage(): React.JSX.Element | null {
             target="_blank"
             rel="noreferrer"
             className="text-[10px] text-[var(--color-accent)] hover:underline truncate max-w-[180px]"
-            title={serve.url}
+            title={tip(serve.url)}
           >
             {serve.url}
           </a>
@@ -875,7 +877,7 @@ export default function WikiPage(): React.JSX.Element | null {
               ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/15 text-[var(--color-text-primary)]'
               : 'border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-text-muted)]'
           }`}
-          title={readerCollapsed ? 'Show article viewer' : 'Collapse article viewer'}
+          title={tip(readerCollapsed ? 'Show article viewer' : 'Collapse article viewer')}
         >
           <svg
             width="10"
@@ -1047,7 +1049,7 @@ export default function WikiPage(): React.JSX.Element | null {
                   onClick={onOpenInEditor}
                   disabled={!note || !absoluteWikiNotePath(note, projectPath)}
                   className="flex-shrink-0 px-2 py-1 text-[10px] font-medium border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-text-muted)] transition-colors cursor-pointer disabled:opacity-40"
-                  title="Open note file in the editor"
+                  title={tip('Open note file in the editor')}
                 >
                   Open in editor
                 </button>

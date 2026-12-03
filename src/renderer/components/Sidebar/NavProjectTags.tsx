@@ -7,6 +7,7 @@ import {
   packNavTags,
   type ProjectNavTag,
 } from '@/lib/nav-project-tags'
+import { useTip } from '@/lib/tip'
 
 // Corners read `--radius-pill`: a pill in Glass, square in Terminal (which
 // chamfers the chip in globals.css).
@@ -20,6 +21,7 @@ function TagChip({
   tag: ProjectNavTag
   onOpen: (id: string) => void
 }): JSX.Element {
+  const tip = useTip()
   // Span, not button: the chip sits inside the workspace row <button>.
   // Hovering it hovers the row, which turns its chips black (globals.css).
   return (
@@ -28,7 +30,7 @@ function TagChip({
       tabIndex={0}
       data-nav-chip="tag"
       className={`${tagBox} no-drag cursor-pointer`}
-      title={tag.name}
+      title={tip(tag.name)}
       onClick={(e) => {
         e.stopPropagation()
         onOpen(tag.id)
@@ -49,6 +51,7 @@ function TagChip({
  *  Always occupies flex-1 so shortcut numbers stay on the far right
  *  even when the agent has no memberships. */
 export function NavProjectTags({ workspaceId }: { workspaceId: string }): JSX.Element {
+  const tip = useTip()
   const tags = useProjectGroupsStore((s) => s.tagsByWorkspaceId[workspaceId] ?? EMPTY_NAV_TAGS)
   if (tags.length === 0) {
     return <div className="min-w-0 flex-1" />
@@ -63,7 +66,7 @@ export function NavProjectTags({ workspaceId }: { workspaceId: string }): JSX.El
   return (
     <div
       className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden"
-      title={navTagsTooltip(tags)}
+      title={tip(navTagsTooltip(tags))}
     >
       {visible.map((tag) => (
         <TagChip key={tag.id} tag={tag} onOpen={openGroup} />
@@ -72,7 +75,7 @@ export function NavProjectTags({ workspaceId }: { workspaceId: string }): JSX.El
         <span
           data-nav-chip="tag"
           className={`flex-shrink-0 ${tagBox}`}
-          title={navTagsTooltip(overflow)}
+          title={tip(navTagsTooltip(overflow))}
         >
           +{overflow.length}
         </span>

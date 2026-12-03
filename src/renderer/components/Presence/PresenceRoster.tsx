@@ -28,6 +28,7 @@ import PresenceAvatar, { useSelfPresenceUser } from './PresenceAvatar'
 import { PresenceMoreChip } from './PresenceChip'
 import PresenceModal from './PresenceModal'
 import { PictureScopeContext } from '@/contexts/PictureScopeContext'
+import { useTip } from '@/lib/tip'
 
 /** Read when no room is followed (a hook can't be skipped). */
 const NO_ROOM_PRESENCE: PresenceViewStore = createStore<PresenceView>(() => ({ roster: [], supported: false }))
@@ -40,6 +41,7 @@ export default function PresenceRoster({
 }: {
   trailing?: (opts: { withPipe: boolean }) => React.ReactNode
 } = {}): React.JSX.Element | null {
+  const tip = useTip()
   const target = useTopBarScope()
   const windowRoster = usePresenceStore((s) => s.roster)
   const windowSupported = usePresenceStore((s) => s.supported)
@@ -67,9 +69,9 @@ export default function PresenceRoster({
           WebkitAppRegion: 'no-drag',
         }}
         title={
-          following
+          tip(following
             ? `${roster.length} connected on ${target.label} — click for details`
-            : `${roster.length} connected — click for details`
+            : `${roster.length} connected — click for details`)
         }
       >
         {/* plan-agent-status-unify-v1 §3.5: chamfered chips, 3px apart (no

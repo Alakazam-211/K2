@@ -8,6 +8,7 @@ import type { WikiIndex } from './wiki-api'
 import { isWikiHomeNode } from './wiki-api'
 import type { WikiGraphOpts } from './wiki-graph-data'
 import { groupWikiNotes, wikiListNotes } from './wiki-standard'
+import { useTip } from '@/lib/tip'
 
 export default function WikiNoteList({
   index,
@@ -20,6 +21,7 @@ export default function WikiNoteList({
   selectedId: string | null
   onSelect: (id: string) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const groups = useMemo(() => {
     const notes = wikiListNotes(index, opts)
     return groupWikiNotes(notes, opts.mode === 'k2')
@@ -68,7 +70,7 @@ export default function WikiNoteList({
                       data-wiki-note-id={n.id}
                       aria-current={on ? 'true' : undefined}
                       onClick={() => onSelect(n.id)}
-                      title={n.title || n.id}
+                      title={tip(n.title || n.id)}
                       className={`w-full text-left px-3 py-1 text-[11px] truncate transition-colors cursor-pointer ${
                         on
                           ? 'bg-[var(--color-accent)]/15 text-[var(--color-text-primary)]'

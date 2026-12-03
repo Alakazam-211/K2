@@ -6,6 +6,7 @@
 
 import { ZEN_SAFE_TITLE, zenSafeCauseText, type ZenSafeCause } from '@/lib/zen/zen-view'
 import { zenErrorBannerText, type ZenIssue } from '@/lib/zen/zen-page'
+import { useTip } from '@/lib/tip'
 
 const bannerStyle: React.CSSProperties = {
   background: 'var(--zen-surface-raised)',
@@ -56,13 +57,14 @@ export function ZenSafeBanner({
 }
 
 export function ZenConfigErrorBanner({ issue }: { issue: ZenIssue }): React.JSX.Element {
+  const tip = useTip()
   return (
     <div
       role="status"
       data-zen-config-error=""
       className="flex-shrink-0 truncate px-4 py-1"
       style={{ ...bannerStyle, color: 'var(--zen-danger)' }}
-      title={issue.message}
+      title={tip(issue.message)}
     >
       {zenErrorBannerText(issue)}
     </div>

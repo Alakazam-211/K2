@@ -83,6 +83,7 @@ import { ZenProgressiveBlur } from './ZenProgressiveBlur'
 import { ZenMuteButton, ZenWaitingChip, useZenThreadAutoRead, useZenThreadEntry, zenCardWaiting } from './ZenThreadReadControls'
 import { ZenAgentAvatar, ZenWidgetStyles, initials, useNowSec, useZenRows, useZenThread } from './zen-widget-kit'
 import { threadReplyKey } from '@/lib/thread-reply'
+import { useTip } from '@/lib/tip'
 
 // The bubbles, cards, dots and "Earlier messages" are the shared Thread
 // pieces (`components/Thread/ThreadZenKit`), which the desktop Thread draws
@@ -571,6 +572,7 @@ export function ZenConversation({
   /** `pick`: the header is the drop-down that switches agents. */
   picker?: ZenConversationPicker
 }): React.JSX.Element {
+  const tip = useTip()
   const view = useZenThread(bridge, row.address)
   const nowSec = useNowSec()
   const rootRef = useRef<HTMLDivElement | null>(null)
@@ -722,7 +724,7 @@ export function ZenConversation({
             aria-haspopup="listbox"
             aria-expanded={menuOpen}
             aria-controls={menuOpen ? menuId : undefined}
-            title="Switch agent"
+            title={tip('Switch agent')}
             className="flex min-w-0 items-center gap-3"
             style={PICK_BUTTON_STYLE}
             onClick={() => setMenuOpen((o) => !o)}
@@ -736,7 +738,7 @@ export function ZenConversation({
             <ZenConversationHead row={row} />
             <Chevron open={menuOpen} />
             {badge && (badge.unread > 0 || badge.waiting > 0) && (
-              <span data-zen-pick-badge="" title="Unread and waiting with your other agents here">
+              <span data-zen-pick-badge="" title={tip('Unread and waiting with your other agents here')}>
                 <ZenUnreadPills unread={badge} />
               </span>
             )}
@@ -752,7 +754,7 @@ export function ZenConversation({
             {row.people.slice(0, 4).map((p) => (
               <span
                 key={p.user}
-                title={`${p.name} is here`}
+                title={tip(`${p.name} is here`)}
                 className="flex items-center justify-center"
                 style={{
                   width: 24,
@@ -902,6 +904,7 @@ export function ZenConversation({
 /** `pick = "all"` with no one shown yet: the header is the drop-down
  *  ("Pick an agent"), the same menu as a shown agent's header. */
 function ZenConversationPickNone({ picker }: { picker: ZenConversationPicker }): React.JSX.Element {
+  const tip = useTip()
   const menuId = useId()
   const buttonRef = useRef<HTMLButtonElement | null>(null)
   const [open, setOpen] = useState(false)
@@ -919,7 +922,7 @@ function ZenConversationPickNone({ picker }: { picker: ZenConversationPicker }):
           aria-haspopup="listbox"
           aria-expanded={open}
           aria-controls={open ? menuId : undefined}
-          title="Pick an agent"
+          title={tip('Pick an agent')}
           className="flex min-w-0 items-center gap-3"
           style={PICK_BUTTON_STYLE}
           onClick={() => setOpen((o) => !o)}

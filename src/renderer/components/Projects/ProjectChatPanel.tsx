@@ -108,6 +108,7 @@ import { clientToCssPx } from '@/lib/app-zoom'
 import { PROJECT_BAR_ROW_HEIGHT } from './project-bar-height'
 import { TILE_FOOT_CLIP } from '@/components/ui'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 // Resize-handle hit-area thickness (px), centered on the panel's left
 // border (the dashboard's DIVIDER_HIT_PX idiom).
@@ -125,6 +126,7 @@ interface LastPost {
 }
 
 export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): React.JSX.Element {
+  const tip = useTip()
   // Chat lines only (0.46.1): structural project changes no longer bump
   // this, and chat lines no longer bump the structural `revision`.
   const revision = useProjectGroupsStore((s) => s.messageRevision)
@@ -469,7 +471,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
         className="absolute top-0 bottom-0 z-10 cursor-col-resize hover:bg-[var(--color-accent)]/40 transition-colors"
         style={{ left: -(RESIZE_HIT_PX / 2) - 1, width: RESIZE_HIT_PX }}
         onMouseDown={startResize}
-        title="Drag to resize"
+        title={tip('Drag to resize')}
       />
       {resizing && <div className="fixed inset-0 z-50" style={{ cursor: 'col-resize' }} />}
       {/* Two lines (the owner's mockup): "Project chat" over who gets each

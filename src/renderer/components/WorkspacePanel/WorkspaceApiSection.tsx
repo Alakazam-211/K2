@@ -14,6 +14,7 @@ import { useRoom } from '@/components/Room/RoomContext'
 import { ApiIcon } from '@/components/icons/K2Icons'
 import { DRAWER_HEADER_GLYPH_PX } from './drawer-glyph'
 import { DRAWER_SECTION_HEADER } from './drawer-section'
+import { useTip } from '@/lib/tip'
 
 type ListResponse = { keys?: ApiKeyRow[] }
 
@@ -23,6 +24,7 @@ export function WorkspaceApiSection({
 }: {
   project: { id: string; name: string; path: string; hideApiSessions?: number }
 }): React.JSX.Element {
+  const tip = useTip()
   // Home M4: the room's server's API keys.
   const room = useRoom()
   const slug = workspaceGrantSlug(project)
@@ -83,7 +85,7 @@ export function WorkspaceApiSection({
       <button
         onClick={toggle}
         className={DRAWER_SECTION_HEADER}
-        title={open ? 'Collapse API' : 'Expand API'}
+        title={tip(open ? 'Collapse API' : 'Expand API')}
       >
         <span className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)]">
           <svg

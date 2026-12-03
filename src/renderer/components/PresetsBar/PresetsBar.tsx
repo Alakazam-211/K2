@@ -6,6 +6,7 @@ import { showContextMenu } from '@/lib/context-menu'
 import AgentIcon from '@/components/AgentIcon/AgentIcon'
 import { useRoom } from '@/components/Room/RoomContext'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
+import { useTip } from '@/lib/tip'
 
 interface PresetsBarProps {
   cwd: string
@@ -20,6 +21,7 @@ interface InlineFormState {
 }
 
 export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
+  const tip = useTip()
   // Launches open in THIS room (its tab strip, its server).
   const room = useRoom()
   const {
@@ -284,7 +286,7 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
             onMouseEnter={() => setHoveredId(preset.id)}
             onMouseLeave={() => setHoveredId(null)}
             onMouseDown={(e) => handleReorderMouseDown(e, idx)}
-            title={preset.command}
+            title={tip(preset.command)}
             style={{
               position: 'relative',
               display: 'flex',
@@ -335,7 +337,7 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
           ;(e.currentTarget as HTMLButtonElement).style.color = '#505050'
           ;(e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent'
         }}
-        title="Add agent preset"
+        title={tip('Add agent preset')}
         style={{
           display: 'flex',
           alignItems: 'center',

@@ -4,6 +4,7 @@
 
 import React from 'react'
 import type { WikiView } from '@/lib/wiki-view-pref'
+import { useTip } from '@/lib/tip'
 
 const LABELS: Record<WikiView, { label: string; title: string }> = {
   wiki: { label: 'Wiki', title: 'Read notes (standard wiki)' },
@@ -23,6 +24,7 @@ export function WikiViewToggle({
   /** When set, the 3D button is disabled and this is its title (no WebGL 2). */
   disabled3dTitle?: string | null
 }): React.JSX.Element {
+  const tip = useTip()
   return (
     <div
       role="group"
@@ -43,7 +45,7 @@ export function WikiViewToggle({
             onClick={() => {
               if (!on) onChange(v)
             }}
-            title={disabled ? (disabled3dTitle ?? undefined) : LABELS[v].title}
+            title={tip(disabled ? (disabled3dTitle ?? undefined) : LABELS[v].title)}
             className={`px-2 py-1 text-[10px] font-medium transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
               on
                 ? 'bg-[var(--color-accent)]/15 text-[var(--color-text-primary)]'

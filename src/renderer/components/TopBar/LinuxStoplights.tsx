@@ -13,6 +13,7 @@ import {
   linuxStoplightRolesForDesktop,
   type LinuxStoplightRole,
 } from '@/lib/linux-stoplights'
+import { useTip } from '@/lib/tip'
 
 const noDrag = { WebkitAppRegion: 'no-drag' } as CSSProperties
 
@@ -23,6 +24,7 @@ const noDrag = { WebkitAppRegion: 'no-drag' } as CSSProperties
  * maximize. WindowControls stays hidden (windowControls false).
  */
 export default function LinuxStoplights(): React.JSX.Element {
+  const tip = useTip()
   const focused = useWindowFocusStore((s) => s.isFocused)
   const dark = useStyleStore((s) => s.resolvedScheme) !== 'light'
   const [maximized, setMaximized] = useState(false)
@@ -113,7 +115,7 @@ export default function LinuxStoplights(): React.JSX.Element {
           }}
           onClick={run[role]}
           aria-label={label(role)}
-          title={label(role)}
+          title={tip(label(role))}
         >
           <span
             aria-hidden

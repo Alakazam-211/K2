@@ -32,6 +32,7 @@ import { VOICE_POPOVER_WIDTH, callPanelFolds, type CallPanelButtonId } from './c
 import { recordingButtons, recordUnavailableText } from '@/lib/voice/recording-controls'
 import { HeadphonesIcon, MicIcon, MicOffIcon, NoiseWaveIcon, PhoneOffIcon, RecordIcon, StopRecordIcon } from '@/components/icons/K2Icons'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const noDrag = { WebkitAppRegion: 'no-drag' } as any
@@ -54,6 +55,7 @@ function namesOf(name: string | null): PersonNames | null {
  *  initials from the display name (else the login name), and the person
  *  colour the server serves (else one from the login name). */
 function Occupants({ list, size }: { list: VoiceOccupant[]; size: number }): React.JSX.Element {
+  const tip = useTip()
   return (
     <span className="flex flex-wrap items-center" style={{ gap: 3 }}>
       {list.map((o) => (
@@ -62,7 +64,7 @@ function Occupants({ list, size }: { list: VoiceOccupant[]; size: number }): Rea
           data-testid="voice-occupant"
           data-speaking={o.speaking ? 'true' : 'false'}
           className={o.speaking ? 'outline outline-2 outline-[var(--color-accent)]' : ''}
-          title={`${o.name ?? o.user}${o.muted ? ' (muted)' : ''}`}
+          title={tip(`${o.name ?? o.user}${o.muted ? ' (muted)' : ''}`)}
         >
           <PresenceAvatar name={o.user} names={namesOf(o.name)} role={roleOf(o.role)} size={size} color={o.color} />
         </span>
@@ -252,6 +254,7 @@ function RoomRow({
   /** This server lists this login its rooms' recordings. */
   onRecordings?: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const here = call !== null && call.hostKey === server.hostKey && call.roomId === room.id
   const joining = call?.phase === 'joining'
   const state = roomStateText(room, Date.now())
@@ -280,13 +283,13 @@ function RoomRow({
           data-testid="voice-join"
           className={SMALL_BTN}
           disabled={joining}
-          title={joining ? JOINING_WAIT : undefined}
+          title={tip(joining ? JOINING_WAIT : undefined)}
           onClick={() => onJoin(room)}
         >
           Join
         </button>
       ) : (
-        <span data-testid="voice-room-state" className="text-[11px] text-[var(--color-text-muted)]" title={room.unavailable ?? undefined}>
+        <span data-testid="voice-room-state" className="text-[11px] text-[var(--color-text-muted)]" title={tip(room.unavailable ?? undefined)}>
           {state}
         </span>
       )}
@@ -455,6 +458,7 @@ export default function VoicePopover({
   /** Dev builds with the video preview on: open the fake-engine video demo. */
   onVideoDemo?: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const servers = useVoice((s) => s.servers)
   const rooms = useVoice((s) => s.rooms)
   const call = useVoice((s) => s.call)
@@ -510,7 +514,7 @@ export default function VoicePopover({
               data-testid="voice-confirm-join"
               className={SMALL_BTN}
               disabled={call?.phase === 'joining'}
-              title={call?.phase === 'joining' ? JOINING_WAIT : undefined}
+              title={tip(call?.phase === 'joining' ? JOINING_WAIT : undefined)}
               onClick={() => {
                 const c = confirm
                 setConfirm(null)

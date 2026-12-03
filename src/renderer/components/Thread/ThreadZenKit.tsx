@@ -74,6 +74,7 @@ import {
   chamferVars,
 } from './chamfer'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 // The square Style's chamfers live in ./chamfer (the cards use them too).
 export {
@@ -688,6 +689,7 @@ export const ThreadBubble = memo(function ThreadBubble({
   quote,
   highlighted = false,
 }: ThreadBubbleProps): JSX.Element {
+  const tip = useTip()
   const kind = item.doc.kind
   // A handoff doc as it arrived (a live frame, another server's row) is
   // coerced here like a snapshot row: no `hosts` must never crash a bubble.
@@ -1021,7 +1023,7 @@ export const ThreadBubble = memo(function ThreadBubble({
           {to ? <><span data-thread-recipient="">to {to}</span> · </> : null}
           {via ? <>via {via} · </> : null}
           {shownReceipt ? (
-            <span data-thread-receipt="" title={timeLabel}>
+            <span data-thread-receipt="" title={tip(timeLabel)}>
               {RECEIPT_LABEL[shownReceipt]}
             </span>
           ) : (
@@ -1373,6 +1375,7 @@ export function ThreadRoundButton({
   data?: Record<string, string | boolean | undefined>
   style?: CSSProperties
 }): JSX.Element {
+  const tip = useTip()
   const { held, handlers } = usePointerHeld(!!disabled || !lightable)
   const lit = lightable && !pressed && !disabled && (held || menuOpen)
   // A "+": its square side for Glass's circle (THREAD_PLUS_ROUND_CSS).
@@ -1383,7 +1386,7 @@ export function ThreadRoundButton({
       ref={buttonRef}
       type="button"
       aria-label={label}
-      title={title ?? label}
+      title={tip(title ?? label)}
       data-zen-soft-button={pressed ? undefined : ''}
       data-zen-lit={lit ? 'true' : undefined}
       data-thread-plus={lightable ? '' : undefined}
@@ -1443,6 +1446,7 @@ export function ThreadSendButton({
    *  resting fill, not pressable (it goes by itself). */
   waiting?: boolean
 }): JSX.Element {
+  const tip = useTip()
   // The square Style cut for a control this size.
   const cut = chamferCutFor(size)
   // Pressed: brighter, only while it can send. Tracked in JS like the
@@ -1453,7 +1457,7 @@ export function ThreadSendButton({
     <button
       type="button"
       aria-label={label}
-      title={title}
+      title={tip(title)}
       data-zen-send=""
       data-zen-send-waiting={waiting ? '' : undefined}
       aria-busy={waiting || undefined}
@@ -1526,13 +1530,14 @@ export function ThreadAttachmentChip({
   removeLabel?: string
   removeTestId?: string
 }): JSX.Element {
+  const tip = useTip()
   const uploading = typeof progress === 'number' && progress < 1
   return (
     <span
       data-zen-attachment={name}
       {...ZEN_SOLID_PROPS}
       data-chamfer=""
-      title={title}
+      title={tip(title)}
       className="inline-flex max-w-[16rem] items-center gap-1.5"
       style={{
         fontSize: '0.8em',

@@ -12,9 +12,11 @@ import { useHomeRowAvatar, useHomeRowColor } from '@/lib/home-avatars'
 import type { ProjectWithWorkspaces } from '@/stores/projects'
 import { DRAWER_HEADER_GLYPH_PX, DRAWER_ROW_AVATAR_PX } from './drawer-glyph'
 import { DRAWER_SECTION_HEADER } from './drawer-section'
+import { useTip } from '@/lib/tip'
 
 /** Collapsible Connected Agents — only workspaces with a present connection. */
 export function ConnectedAgentsSection({ projectId }: { projectId: string }): React.JSX.Element {
+  const tip = useTip()
   // Home M4: the room's server and its own project list (MS3).
   const room = useRoom()
   const collapseKey = scopedKey(room.scope, `connected-agents.section-collapsed.${projectId}`)
@@ -72,7 +74,7 @@ export function ConnectedAgentsSection({ projectId }: { projectId: string }): Re
       <button
         onClick={toggle}
         className={DRAWER_SECTION_HEADER}
-        title={open ? 'Collapse Connected Agents' : 'Expand Connected Agents'}
+        title={tip(open ? 'Collapse Connected Agents' : 'Expand Connected Agents')}
       >
         <span className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)]">
           <svg
@@ -224,6 +226,7 @@ function ConnRow({
   gone?: boolean
   onClick?: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const inner = (
     <>
       {avatar}
@@ -235,7 +238,7 @@ function ConnRow({
         </span>
         <span
           className={`block text-[9px] text-[var(--color-text-muted)] ${gone ? 'leading-relaxed' : 'truncate'}`}
-          title={detail}
+          title={tip(detail)}
         >
           {detail}
         </span>

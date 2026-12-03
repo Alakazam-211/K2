@@ -9,6 +9,7 @@ import { MoonIcon } from '@/components/icons/K2Icons'
 import { THREAD_FLOATS_HOST_ATTR } from '@/components/SessionView/threadFloats'
 import type { TileView } from './tile-view'
 import { fitTileBar, measureTileBar, sameTileBarFit, TILE_BAR_FIT_DEFAULT, type TileBarFit } from './tile-bar-fit'
+import { useTip } from '@/lib/tip'
 
 /** The bar keeps its name: it gives way in the order `fitTileBar` sets, as
  *  the tile's width, the name or the Style's fonts change. */
@@ -92,6 +93,7 @@ export function PaneChrome({
   onHeaderMouseDown?: (e: React.MouseEvent) => void
   children: React.ReactNode
 }): React.JSX.Element {
+  const tip = useTip()
   const [barRef, fit] = useTileBarFit([title, hint, asleep, shortcutNum, readOnly, !!picker, !!pickerCompact, !!lead, !!tools, tileView])
   const name = (
     <>
@@ -148,7 +150,7 @@ export function PaneChrome({
         <span
           className="flex-none whitespace-nowrap ml-1.5 mr-px type-hint leading-none text-[var(--color-text-muted)] tabular-nums"
           data-tile-shortcut=""
-          title={`⌘${shortcutNum} focuses this pane`}
+          title={tip(`⌘${shortcutNum} focuses this pane`)}
         >
           <span className="key-symbol">⌘</span>
           {shortcutNum}

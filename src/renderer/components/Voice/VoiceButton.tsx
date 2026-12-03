@@ -25,6 +25,7 @@ import TopCallBar from './TopCallBar'
 import VideoDemo from './VideoDemo'
 import { retainVideo, video } from '@/stores/video'
 import { useVoiceOpenRequest } from '@/stores/voice-open-request'
+import { useTip } from '@/lib/tip'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const noDrag = { WebkitAppRegion: 'no-drag' } as any
@@ -44,6 +45,7 @@ export const UNAVAILABLE_TOOLTIP = "Voice rooms: this server doesn't host them. 
 /** `withPipe`: the roster is hidden, so the headset brings its own divider
  *  (§4.1); with the roster showing, the roster's divider follows it. */
 export default function VoiceButton({ withPipe = false }: { withPipe?: boolean }): React.JSX.Element | null {
+  const tip = useTip()
   useEffect(() => retainVoice(), [])
   useEffect(() => retainVideo(), [])
   const servers = useVoice((s) => s.servers)
@@ -96,7 +98,7 @@ export default function VoiceButton({ withPipe = false }: { withPipe?: boolean }
         <button
           type="button"
           aria-label={look.tooltip}
-          title={look.tooltip}
+          title={tip(look.tooltip)}
           aria-expanded={open}
           aria-haspopup="dialog"
           data-testid="voice-button"

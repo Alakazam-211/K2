@@ -14,6 +14,7 @@ import { useProjectsStore } from '@/stores/projects'
 import { useTabsStore } from '@/stores/tabs'
 import { primaryScope } from '@/kessel/server-scope'
 import type { Room } from '@/stores/room'
+import { useTip } from '@/lib/tip'
 
 /** Sanitize a string into a valid git branch name */
 function sanitizeBranchName(input: string): string {
@@ -52,6 +53,7 @@ export default function WorktreeDialog({
   onClose,
   room,
 }: WorktreeDialogProps): React.JSX.Element | null {
+  const tip = useTip()
   const scope = room ? room.scope : primaryScope()
   const tabs = room ? room.tabs : useTabsStore
   const [name, setName] = useState('')
@@ -184,7 +186,7 @@ export default function WorktreeDialog({
             }`}
             onClick={() => setMode('existing')}
             disabled={branches.length === 0}
-            title={branches.length === 0 ? 'No other local branches available' : undefined}
+            title={tip(branches.length === 0 ? 'No other local branches available' : undefined)}
           >
             Existing branch
           </button>

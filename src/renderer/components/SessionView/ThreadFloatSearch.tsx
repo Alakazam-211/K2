@@ -10,6 +10,7 @@ import {
   updateThreadSearch,
   useThreadSearchState,
 } from './threadSearch'
+import { useTip } from '@/lib/tip'
 
 /** Focus here keeps ⌘F / Ctrl+F: the terminal (Ctrl+F is a shell's
  *  forward-char) and code editors with their own find. */
@@ -70,6 +71,7 @@ const INNER_BUTTON =
  *  and a match scrolled to are never under it. The host is the bar's pane
  *  (`data-thread-floats-host`), so ⌘F anywhere in it searches. */
 export function ThreadFloatSearch({ bar }: { bar?: FloatButtonLook } = {}): JSX.Element {
+  const tip = useTip()
   const rootRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const buttonRef = useRef<HTMLButtonElement>(null)
@@ -252,13 +254,13 @@ export function ThreadFloatSearch({ bar }: { bar?: FloatButtonLook } = {}): JSX.
         <span aria-hidden="true">{status.text}</span>
         <span className="sr-only">{status.spoken}</span>
       </span>
-      <button type="button" className={INNER_BUTTON} aria-label="Older match" title="Older match (Enter)" disabled={total === 0} onClick={() => step(1)} data-testid="thread-search-older">
+      <button type="button" className={INNER_BUTTON} aria-label="Older match" title={tip('Older match (Enter)')} disabled={total === 0} onClick={() => step(1)} data-testid="thread-search-older">
         <Chevron up />
       </button>
-      <button type="button" className={INNER_BUTTON} aria-label="Newer match" title="Newer match (Shift+Enter)" disabled={total === 0} onClick={() => step(-1)} data-testid="thread-search-newer">
+      <button type="button" className={INNER_BUTTON} aria-label="Newer match" title={tip('Newer match (Shift+Enter)')} disabled={total === 0} onClick={() => step(-1)} data-testid="thread-search-newer">
         <Chevron up={false} />
       </button>
-      <button type="button" className={INNER_BUTTON} aria-label="Close search" title="Close search (Esc)" onClick={() => close(true)} data-testid="thread-search-close">
+      <button type="button" className={INNER_BUTTON} aria-label="Close search" title={tip('Close search (Esc)')} onClick={() => close(true)} data-testid="thread-search-close">
         <CloseGlyph />
       </button>
     </div>
@@ -299,7 +301,7 @@ export function ThreadFloatSearch({ bar }: { bar?: FloatButtonLook } = {}): JSX.
           onClick={open}
           aria-label="Search this Thread"
           aria-keyshortcuts={mac ? 'Meta+F' : 'Control+F'}
-          title={`Search this Thread (${shortcut})`}
+          title={tip(`Search this Thread (${shortcut})`)}
           data-testid="thread-search-button"
           className="flex-shrink-0 no-drag cursor-pointer text-[var(--color-text-primary)]"
         >

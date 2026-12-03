@@ -46,6 +46,7 @@ import { ZenUsageTool } from '../ZenUsageTool'
 import { useZenBind, useZenK2Overlay, ZenChromePlaceContext, ZenK2ChromeContext } from '../ZenTemplateControls'
 import { GardenChoice, ZEN_DROPDOWN_STYLE } from './ZenChromeControls'
 import { ZenNewGarden } from './ZenNewGarden'
+import { useTip } from '@/lib/tip'
 
 /** A menu button's icons (FC15). */
 export const ZEN_MENU_ICONS = ['dots', 'bars', 'zen'] as const
@@ -189,6 +190,7 @@ export function ZenMenu({
   /** What it holds, in file order (`page.menus[item.id]`). */
   menuItems: readonly ZenChromeItem[]
 }): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const [panel, setPanel] = useState<Panel>('top')
   const place = useContext(ZenChromePlaceContext)
@@ -467,7 +469,7 @@ export function ZenMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={label}
-        title={label}
+        title={tip(label)}
         data-zen-menu-button={item.id}
         data-zen-soft-button=""
         {...ZEN_GLASS_PROPS}

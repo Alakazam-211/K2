@@ -24,6 +24,7 @@ import { zenConversationPick } from '@/lib/zen/zen-conversation-pick'
 import { zenConversationRow } from './widgets/ZenConversationWidget'
 import { ZenUnreadPills } from './widgets/ZenAgentsWidget'
 import { TEXTING_BAR_HEIGHT_PX } from './ZenTemplateControls'
+import { useTip } from '@/lib/tip'
 
 /** Which side of the row a column sits on: its tab hugs that edge. */
 export type ZenColumnSide = 'left' | 'middle' | 'right'
@@ -155,6 +156,7 @@ export function ZenColumnEdgeTab({
   onExpand(): void
   buttonRef?: (el: HTMLButtonElement | null) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const counts = useColumnUnread(sources)
   const name = zenColumnTabName(label, counts)
   const badge = counts.unread > 0 || counts.waiting > 0 ? { unread: counts.unread, waiting: counts.waiting, muted: false } : null
@@ -167,7 +169,7 @@ export function ZenColumnEdgeTab({
       aria-expanded={false}
       aria-controls={controls}
       aria-label={name}
-      title={name}
+      title={tip(name)}
       onClick={onExpand}
       className="flex flex-col items-center"
       style={{
@@ -232,6 +234,7 @@ export function ZenColumnChevron({
   full: boolean
   onFold(): void
 }): React.JSX.Element {
+  const tip = useTip()
   const name = disabled ? `${label} is the only open column` : `Collapse ${label}`
   return (
     <button
@@ -240,7 +243,7 @@ export function ZenColumnChevron({
       aria-expanded
       aria-controls={controls}
       aria-label={name}
-      title={name}
+      title={tip(name)}
       disabled={disabled}
       onClick={onFold}
       className="flex items-center justify-center"

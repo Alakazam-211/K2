@@ -32,6 +32,7 @@ import {
   type ParsedThreadReply,
   type ThreadReplyTarget,
 } from '@/lib/thread-reply'
+import { useTip } from '@/lib/tip'
 
 /** A press held this long (ms) without moving opens the menu (touch). */
 export const THREAD_LONG_PRESS_MS = 500
@@ -250,12 +251,13 @@ export function useThreadMessageGestures(
 /** The ⋯ beside a message's "author · time": opens its menu. An SVG (no
  *  text), so the meta line reads the same everywhere. */
 export function ThreadMessageMoreButton({ onOpen }: { onOpen: (x: number, y: number) => void }): JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       data-zen-message-more=""
       aria-label="Message menu"
-      title="More"
+      title={tip('More')}
       onClick={(e) => {
         const r = e.currentTarget.getBoundingClientRect()
         onOpen(r.left, r.bottom)
@@ -327,6 +329,7 @@ export function ThreadReplyChip({
   onCancel: () => void
   named?: boolean
 }): JSX.Element {
+  const tip = useTip()
   const line = threadReplyFirstLine(threadReplyQuote(target))
   const what = target.part ? 'Replying to part of' : 'Replying to'
   return (
@@ -336,7 +339,7 @@ export function ThreadReplyChip({
       data-reply-part={target.part ? '' : undefined}
       role="note"
       aria-label={`${what} ${target.from}: ${line}`}
-      title={`${what} ${target.from}. Esc cancels.`}
+      title={tip(`${what} ${target.from}. Esc cancels.`)}
       className="flex min-w-0 items-center gap-1.5"
       style={{
         marginBottom: 6,

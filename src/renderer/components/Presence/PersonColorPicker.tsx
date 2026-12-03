@@ -21,6 +21,7 @@ import type { ServerScope } from '@/kessel/server-scope'
 import { normalizeHexColor } from './PresenceChip'
 import { fetchPersonColor, setPersonColor, type PersonColorView } from './person-color-api'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** The note under the disabled controls on a server without the route. */
 export const COLOR_NEEDS_NEWER_SERVER = `Needs a newer ${PRODUCT_NAME} server.`
@@ -50,6 +51,7 @@ export function PersonColorPicker({
    *  not a second one beside the picker). */
   onView?: (view: PersonColorView | null) => void
 }): React.JSX.Element | null {
+  const tip = useTip()
   const [state, setState] = useState<State>({ kind: 'loading' })
   const [busy, setBusy] = useState(false)
   const [writeError, setWriteError] = useState<string | null>(null)
@@ -150,7 +152,7 @@ export function PersonColorPicker({
             if (timer.current) clearTimeout(timer.current)
             void save(null)
           }}
-          title="Automatic: a colour from your name"
+          title={tip('Automatic: a colour from your name')}
           className={`h-6 px-2 text-[11px] border cursor-pointer disabled:cursor-default disabled:opacity-50 rounded-[var(--radius-field)] ${
             auto
               ? 'border-[var(--color-text-primary)] text-[var(--color-text-primary)]'

@@ -43,6 +43,7 @@ import { createContext, memo, Suspense, useContext, useLayoutEffect, useRef, typ
 import { isPersonThreadPost, parseThreadAuthor } from '@/lib/thread-viewer'
 import { displayThreadAddress } from '@/lib/thread-address-bus'
 import type { OverlayDoc } from '@/components/SessionView/overlayThread'
+import { useTip } from '@/lib/tip'
 
 /** The picture's side (px). */
 export const SENDER_AVATAR_PX = 24
@@ -216,6 +217,7 @@ const FRAME_STYLE: CSSProperties = {
  *  the last row of a run. It stays mounted while the column is off, faded
  *  out, so going and coming back both animate. */
 export const ThreadSenderFrame = memo(function ThreadSenderFrame({ slot }: { slot: ThreadSenderSlot }): JSX.Element | null {
+  const tip = useTip()
   const Picture = useContext(ThreadSenderAvatarContext)
   if (!slot.last) return null
   return (
@@ -223,7 +225,7 @@ export const ThreadSenderFrame = memo(function ThreadSenderFrame({ slot }: { slo
       data-sender-avatar={slot.kind}
       data-testid="thread-sender-avatar"
       aria-hidden={!slot.on}
-      title={slot.on ? slot.label : undefined}
+      title={tip(slot.on ? slot.label : undefined)}
       style={FRAME_STYLE}
     >
       {Picture ? (

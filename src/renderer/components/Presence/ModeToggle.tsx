@@ -18,6 +18,7 @@ import {
 // Type-only: the room's rule is restated below (`roomModeOf`), so this
 // control never loads the tabs store.
 import type { Room } from '@/stores/room'
+import { useTip } from '@/lib/tip'
 
 const noDrag = {
   WebkitAppRegion: 'no-drag',
@@ -61,13 +62,14 @@ function ModeOption({
   onClick: () => void
   children: React.ReactNode
 }): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       onClick={onClick}
       disabled={disabled}
       aria-pressed={selected}
-      title={title}
+      title={tip(title)}
       className={`flex h-5 w-5 items-center justify-center no-drag transition-colors ${
         disabled
           ? 'text-[var(--color-text-muted)] opacity-50 cursor-not-allowed'
@@ -98,6 +100,7 @@ export function ModeToggleControl({
 }: {
   room?: Pick<Room, 'isPrimary' | 'readOnly' | 'scope'> | null
 }): React.JSX.Element {
+  const tip = useTip()
   const windowMode = useWindowModeStore((s) => s.mode)
   const capable = useWindowModeStore((s) => s.capable)
   const setMode = useWindowModeStore((s) => s.setMode)
@@ -114,7 +117,7 @@ export function ModeToggleControl({
         aria-label="Room input mode"
         data-mode-toggle={roomMode}
         data-mode-source="room"
-        title={setBy}
+        title={tip(setBy)}
         className={GROUP_CLASS}
         style={noDrag}
       >

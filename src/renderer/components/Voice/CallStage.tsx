@@ -12,6 +12,7 @@ import { pickShare, useCallShare } from '@/stores/call-share'
 import type { VideoController } from '@/stores/video-core'
 import { STAGE_INSET, StageGrid, useStageTiles } from './VideoStage'
 import VideoTile from './VideoTile'
+import { useTip } from '@/lib/tip'
 
 export interface CallStageProps {
   ctl: VideoController
@@ -26,6 +27,7 @@ export interface CallStageProps {
 const COLUMN = 'w-[clamp(132px,20%,220px)]'
 
 function ShareView({ layout, ctl, callId, className }: { layout: ShareLayout; ctl: VideoController; callId: string | null; className: string }): React.JSX.Element {
+  const tip = useTip()
   const { main, others, people } = layout
   return (
     <div data-testid="call-share-layout" data-main={main.key} className={`flex min-h-0 gap-2 ${className}`} style={{ padding: STAGE_INSET }}>
@@ -39,7 +41,7 @@ function ShareView({ layout, ctl, callId, className }: { layout: ShareLayout; ct
                 data-testid="call-share-pick"
                 data-track={t.key}
                 aria-label={`Show ${t.name} in the middle`}
-                title={`Show ${t.name} in the middle`}
+                title={tip(`Show ${t.name} in the middle`)}
                 // Keyboard focus rings it inside its own box (the column
                 // scrolls, so a ring outside it would be clipped).
                 data-k2-focus=""

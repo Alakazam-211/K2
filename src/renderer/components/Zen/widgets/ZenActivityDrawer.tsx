@@ -50,6 +50,7 @@ import {
   type ThreadStripStep,
   type ThreadStripTone,
 } from '@/components/SessionView/threadStrip'
+import { useTip } from '@/lib/tip'
 
 const TONE: Record<ThreadStripTone, string> = {
   working: 'var(--zen-working)',
@@ -533,6 +534,7 @@ export function ZenActivityDrawer({
   /** The clip box's margin, when the caller shares the top edge. */
   margin?: string
 }): React.JSX.Element | null {
+  const tip = useTip()
   const [expanded, setExpanded] = useState(readZenDrawerExpanded)
   // Open: a burst of frames paints once per ZEN_DRAWER_COALESCE_MS.
   const turn = useCoalescedTurn(turnIn, expanded)
@@ -651,7 +653,7 @@ export function ZenActivityDrawer({
           data-chamfer=""
           aria-expanded={expanded}
           aria-label={display.ariaLabel}
-          title={expanded ? 'Show less' : 'Show the detail'}
+          title={tip(expanded ? 'Show less' : 'Show the detail')}
           // Keep the caret in the message box: a click doesn't steal focus.
           onMouseDown={(e) => e.preventDefault()}
           onClick={toggle}
@@ -767,7 +769,7 @@ export function ZenActivityDrawer({
             data-testid="thread-strip-stop"
             data-zen-drawer-stop=""
             data-chamfer=""
-            title="Sends Esc to the agent"
+            title={tip('Sends Esc to the agent')}
             // Keep the caret in the message box.
             onMouseDown={(e) => e.preventDefault()}
             onClick={onStop}

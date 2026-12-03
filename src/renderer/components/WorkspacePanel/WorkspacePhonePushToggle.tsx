@@ -26,6 +26,7 @@ import {
   type NotifyWorkspacePref,
 } from '@/components/Settings/sections/notify-api'
 import { threadPushAvailable, useNotifyPrefs } from '@/components/Settings/sections/useNotifyPrefs'
+import { useTip } from '@/lib/tip'
 
 export function WorkspacePhonePushToggle({ project }: { project: { id: string; name?: string } }): React.JSX.Element | null {
   const available = threadPushAvailable()
@@ -151,6 +152,7 @@ export function phonePushTitle(
  *  muted grey + slash = off; dimmed while my server bell is off. A click
  *  flips my own row (optimistic, rolled back on error). */
 export function WorkspacePhonePushBell({ project }: { project: { id: string } }): React.JSX.Element | null {
+  const tip = useTip()
   // Home M4: the drawer's room's server, like the completion bell.
   const room = useRoom()
   const scope = room.scope
@@ -193,7 +195,7 @@ export function WorkspacePhonePushBell({ project }: { project: { id: string } })
       className={`flex-shrink-0 p-0.5 no-drag disabled:opacity-50 ${
         room.readOnly ? 'cursor-default' : 'cursor-pointer'
       } ${on ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-muted)]'} ${bellOff ? 'opacity-40' : ''}`}
-      title={phonePushTitle(prefs, row, room.readOnly)}
+      title={tip(phonePushTitle(prefs, row, room.readOnly))}
       aria-label={
         on
           ? 'Turn off Thread pushes to your phone for this workspace'

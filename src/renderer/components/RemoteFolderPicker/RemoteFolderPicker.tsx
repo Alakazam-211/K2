@@ -9,6 +9,7 @@ import { useServerSupports, featureMinVersion } from '@/lib/server-capabilities'
 import { primaryScope } from '@/kessel/server-scope'
 import { HOST_PICKER_Z } from '@/lib/overlay-layers'
 import { BrowserOverlayClaim } from '@/lib/browser-overlay'
+import { useTip } from '@/lib/tip'
 
 // A lightweight, self-contained directory browser over the REMOTE daemon's
 // filesystem. Deliberately does NOT reuse the full FileTree component (too
@@ -51,6 +52,7 @@ function parentDir(path: string, sep: string): string | null {
 }
 
 export default function RemoteFolderPicker(): React.JSX.Element | null {
+  const tip = useTip()
   const isOpen = useRemoteFolderPickerStore((s) => s.isOpen)
   const select = useRemoteFolderPickerStore((s) => s.select)
   const cancel = useRemoteFolderPickerStore((s) => s.cancel)
@@ -207,7 +209,7 @@ export default function RemoteFolderPicker(): React.JSX.Element | null {
               className="px-2 py-1 text-[11px] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] border border-[var(--color-border)] disabled:opacity-30 disabled:cursor-default"
               onClick={() => parent && browse(parent)}
               disabled={!parent || loading}
-              title="Up one level"
+              title={tip('Up one level')}
             >
               ↑ Up
             </button>
@@ -219,7 +221,7 @@ export default function RemoteFolderPicker(): React.JSX.Element | null {
                 className="px-2 py-1 text-[11px] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] border border-[var(--color-border)] disabled:opacity-30 disabled:cursor-default"
                 onClick={() => setNewFolderName((v) => (v === null ? '' : null))}
                 disabled={!cwd || loading}
-                title="Create a new folder inside the current directory"
+                title={tip('Create a new folder inside the current directory')}
               >
                 + New Folder
               </button>

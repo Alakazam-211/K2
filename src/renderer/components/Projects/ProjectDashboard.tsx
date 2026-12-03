@@ -141,6 +141,7 @@ import { primaryScope } from '@/kessel/server-scope'
 import { fitToTile } from './doc-tile-fit'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { useKeptPageHidden } from '@/contexts/KeptPageContext'
+import { useTip } from '@/lib/tip'
 
 // Sidebar's drag threshold (handleProjectMouseDown): 3px x / 5px y.
 const DRAG_THRESHOLD_X = 3
@@ -351,6 +352,7 @@ export default function ProjectDashboard({
   show: ProjectGroupShow
   dashboard: ProjectGroupDashboard
 }): React.JSX.Element {
+  const tip = useTip()
   // Presence-arc read-only signal: a RESOLVED viewer-mode window
   // (window-mode.ts, the same store TerminalPane consults to suppress
   // input/resize). Owners/admins resolve claimer; unresolved never
@@ -1016,7 +1018,7 @@ export default function ProjectDashboard({
                       }
                 }
                 onMouseDown={(e) => startDividerDrag(e, d)}
-                title="Drag to resize"
+                title={tip('Drag to resize')}
               />
             ))}
 

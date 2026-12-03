@@ -24,6 +24,7 @@
 import { forwardRef, useCallback, useLayoutEffect, useRef } from 'react'
 import { CloseIcon } from '@/components/icons/K2Icons'
 import { cx } from './cx'
+import { useTip } from '@/lib/tip'
 
 interface Entry {
   id: number
@@ -183,10 +184,11 @@ export const DialogCloseButton = forwardRef<HTMLButtonElement, DialogCloseButton
   { size = 14, tone = 'app', placement = 'inline', heldReason, className, style, disabled, ...rest },
   ref,
 ) {
+  const tip = useTip()
   return (
     <span
       data-k2-dialog-close-slot=""
-      title={disabled ? (heldReason ?? DIALOG_CLOSE_HELD) : undefined}
+      title={tip(disabled ? (heldReason ?? DIALOG_CLOSE_HELD) : undefined)}
       className={cx(
         'no-drag inline-flex flex-shrink-0',
         placement === 'corner' && 'absolute top-2 right-2 z-[2]',
@@ -199,7 +201,7 @@ export const DialogCloseButton = forwardRef<HTMLButtonElement, DialogCloseButton
         ref={ref}
         type="button"
         aria-label="Close (Esc)"
-        title={disabled ? undefined : 'Close (Esc)'}
+        title={tip(disabled ? undefined : 'Close (Esc)')}
         data-k2-dialog-close=""
         data-k2-chamfer={tone === 'app' ? 'control' : undefined}
         disabled={disabled}

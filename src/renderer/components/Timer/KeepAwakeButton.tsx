@@ -25,6 +25,7 @@ import {
 } from '@/components/icons/K2Icons'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { useNavServerName } from '@/components/TopBar/nav-server-name'
+import { useTip } from '@/lib/tip'
 
 /** While Keep awake is on, re-read the daemon's truth this often (agents
  *  start and stop, the power source changes). Off: no polling. */
@@ -74,6 +75,7 @@ function lidClosedNote(s: KeepAwakeStatus, needsSetup: boolean): string {
  * never the window server's mode (Z19, Z35).
  */
 export default function KeepAwakeButton(): React.JSX.Element | null {
+  const tip = useTip()
   const target = useTopBarScope()
   const roomLabel = target.label
   // The Home | Server bar (switch off by default) always names the server.
@@ -166,7 +168,7 @@ export default function KeepAwakeButton(): React.JSX.Element | null {
         <button
           type="button"
           aria-label={title}
-          title={title}
+          title={tip(title)}
           aria-expanded={open}
           aria-haspopup="dialog"
           data-testid="keep-awake"
@@ -222,7 +224,7 @@ export default function KeepAwakeButton(): React.JSX.Element | null {
       <button
         type="button"
         aria-label={title}
-        title={title}
+        title={tip(title)}
         aria-expanded={open}
         aria-haspopup="dialog"
         data-testid="keep-awake"

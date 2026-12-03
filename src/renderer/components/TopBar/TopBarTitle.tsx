@@ -23,6 +23,7 @@ import { statusColor } from './server-status'
 import { roomServerState, usePoolHostStatus, type RoomServerState } from './top-bar-scope'
 import { useHomeServerNav } from '@/stores/nav-mode'
 import NavTitle from './NavTitle'
+import { useTip } from '@/lib/tip'
 
 /** The other server a Home room is on, for the centre title. */
 export interface TopBarRemoteServer {
@@ -72,6 +73,7 @@ export function useRoomWorkspaceName(room: Room | null): string | null {
 }
 
 function RemoteServerCrumb({ server }: { server: TopBarRemoteServer }): React.JSX.Element {
+  const tip = useTip()
   // Re-render when the saved servers change (a rename shows at once).
   useConnectHostStore((s) => s.hosts)
   const label = scopeForHost(server.hostKey).label
@@ -81,7 +83,7 @@ function RemoteServerCrumb({ server }: { server: TopBarRemoteServer }): React.JS
     <span
       data-testid="top-bar-title-server"
       className="flex min-w-0 items-center gap-1.5 text-[var(--color-text-secondary)]"
-      title={`${label} — ${ind.title}`}
+      title={tip(`${label} — ${ind.title}`)}
       aria-label={`${label} — ${ind.title}`}
     >
       {/* The switcher's size (`SERVER_ICON_PX` is A3's one top-bar size). */}

@@ -22,6 +22,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { SearchField } from './SearchField'
 import { MENU_LIST, MENU_ROW } from './float-material'
 import ProjectAvatar from '@/components/Sidebar/ProjectAvatar'
+import { useTip } from '@/lib/tip'
 
 /** A row's image: a workspace's `ProjectAvatar`, or a caller's glyph. */
 export type AgentListAvatar =
@@ -182,6 +183,7 @@ export function SearchableAgentList({
   ariaLabel,
   listClassName = 'max-h-72 overflow-y-auto py-1',
 }: SearchableAgentListProps): React.JSX.Element {
+  const tip = useTip()
   const listId = useId()
   const [keyboardIndex, setKeyboardIndex] = useState(-1)
   const searchRef = useRef<HTMLInputElement>(null)
@@ -325,7 +327,7 @@ export function SearchableAgentList({
                     if (pickable) onPick(row.value)
                   }}
                   className={`${rowClass(row, isKeyboard)}${section.dim ? ' opacity-50' : ''}`}
-                  title={row.title}
+                  title={tip(row.title)}
                 >
                   {row.avatar.kind === 'workspace' ? (
                     <ProjectAvatar

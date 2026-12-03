@@ -6,6 +6,7 @@
 
 import type { JSX } from 'react'
 import type { ThreadContextDoc } from '@/components/SessionView/overlayThread'
+import { useTip } from '@/lib/tip'
 
 const CHIP_STYLE = {
   fontSize: '0.8em',
@@ -27,13 +28,14 @@ export function ThreadContextComposeChip({
   widget: string
   onRemove: () => void
 }): JSX.Element {
+  const tip = useTip()
   return (
     <div className="flex flex-wrap gap-1.5" style={{ marginBottom: 6 }} data-zen-context="">
       <span
         data-zen-context-chip=""
         role="note"
         aria-label={`Context from the ${widget} widget, sent with your message: ${text}`}
-        title={`From the ${widget} widget. It goes with your next message, marked as the widget’s, not yours.`}
+        title={tip(`From the ${widget} widget. It goes with your next message, marked as the widget’s, not yours.`)}
         className="inline-flex max-w-full items-center gap-1.5"
         style={CHIP_STYLE}
       >
@@ -85,10 +87,11 @@ export function ThreadContextNote({ note, onDismiss }: { note: string; onDismiss
 
 /** On a sent message: the widget's line, marked as the widget's. */
 export function ThreadContextLine({ context, mine }: { context: ThreadContextDoc; mine: boolean }): JSX.Element {
+  const tip = useTip()
   return (
     <span
       data-thread-context=""
-      title={`Context from the ${context.widget} widget (${context.placement}), not typed by the sender`}
+      title={tip(`Context from the ${context.widget} widget (${context.placement}), not typed by the sender`)}
       className="inline-flex max-w-full items-center gap-1"
       style={{
         alignSelf: mine ? 'flex-end' : 'flex-start',

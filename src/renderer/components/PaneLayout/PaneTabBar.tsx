@@ -19,6 +19,7 @@ import { perfCount } from '@/lib/perf/perf-count'
 // session.
 import { TAB_SLOT_PX, TabSlotRest, type StatusTerminal } from '@/components/TabBar/TabStatus'
 import { LiveTabStatus } from '@/components/TabBar/LiveTabStatus'
+import { useTip } from '@/lib/tip'
 
 // ── Types (from tabs store — will be available after store refactor) ──
 
@@ -172,6 +173,7 @@ export function PaneTabBar({
   tabId,
   paneGroupId
 }: PaneTabBarProps): React.JSX.Element {
+  const tip = useTip()
   perfCount('panetabbar.render')
   const room = useRoom()
   const handleClose = useCallback(
@@ -393,7 +395,7 @@ export function PaneTabBar({
                 style={{ width: TAB_SLOT_PX, height: TAB_SLOT_PX }}
                 data-pane-tab-close-slot=""
                 onClick={(e) => handleClose(e, item.id)}
-                title="Close tab"
+                title={tip('Close tab')}
               >
                 {rest ? (
                   <>
@@ -435,7 +437,7 @@ export function PaneTabBar({
             e.stopPropagation()
             onClosePane()
           }}
-          title="Close pane"
+          title={tip('Close pane')}
         >
           <svg
             width="10"

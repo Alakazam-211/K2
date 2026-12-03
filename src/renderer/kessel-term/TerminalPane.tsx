@@ -195,6 +195,7 @@ import {
   probeCellMetrics,
 } from './measurePaneFit'
 import { usePinnedSizeStore, type PinnedSize } from '@/stores/pinned-size'
+import { useTip } from '@/lib/tip'
 
 /**
  * Focus the terminal shadow input only when safe — never steal from the
@@ -377,6 +378,7 @@ const SHADOW_INPUT_FALLBACK_STYLE: React.CSSProperties = {
 }
 
 export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
+  const tip = useTip()
   // Home M3 — the pane's room: its spawn, grid dial, close fallbacks and
   // pin-size calls go to the room's server, its tab mutations to the room's
   // tabs store, and its activity (working / idle / bell / permission) to
@@ -5548,9 +5550,9 @@ export function TerminalPane(props: TerminalPaneProps): React.JSX.Element {
       {pinnedSize && (
         <div
           data-terminal-pin-badge=""
-          title={`Pinned to ${pinnedSize.cols}×${pinnedSize.rows}${
+          title={tip(`Pinned to ${pinnedSize.cols}×${pinnedSize.rows}${
             pinnedSize.setBy ? ` by ${pinnedSize.setBy}` : ''
-          } — everyone sees this size`}
+          } — everyone sees this size`)}
           style={{
             position: 'absolute',
             bottom: 6,

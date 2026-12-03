@@ -8,6 +8,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import type { ServerScope } from '@/kessel/server-scope'
 import { scopeMayWrite } from '@/kessel/server-scope'
+import { useTip } from '@/lib/tip'
 
 /** `published_services.cmd` of an App runtime row (k2-core CMD_APP_SENTINEL). */
 export const APP_CMD_SENTINEL = '(app)'
@@ -71,6 +72,7 @@ export function rollbackTarget(h: AppHistory): string | null {
 }
 
 export function AppDeploys({ scope, app }: { scope: ServerScope; app: string }): React.JSX.Element {
+  const tip = useTip()
   const [history, setHistory] = useState<AppHistory | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -114,7 +116,7 @@ export function AppDeploys({ scope, app }: { scope: ServerScope; app: string }):
             disabled={busy}
             onClick={() => void rollBack()}
             className="px-2 py-0.5 text-[10px] border border-[var(--color-border)] text-[var(--color-text-primary)] hover:bg-[var(--color-bg-elevated)] disabled:opacity-50"
-            title={`Roll back to ${short(target)}`}
+            title={tip(`Roll back to ${short(target)}`)}
           >
             {busy ? 'Rolling back…' : 'Roll back'}
           </button>

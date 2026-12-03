@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button, Input, Surface } from '@/components/ui'
 import type { Org, OrgAgent } from './org-api'
 import { BULLETIN_LINE_MAX, BULLETIN_MAX_LINES, ORG_NAME_MAX, PURPOSE_MAX } from './org-api'
+import { useTip } from '@/lib/tip'
 
 /** The daemon's refusal for a bulletin, or null when it may be sent. */
 export function bulletinProblem(lines: string[]): string | null {
@@ -67,6 +68,7 @@ export function OrgPanel({
   onHead: (agent: string) => void
   onDelete: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [name, setName] = useState(org.name)
   const [purpose, setPurpose] = useState(org.purpose)
   const [bulletin, setBulletin] = useState((org.bulletin?.lines ?? []).join('\n'))
@@ -142,7 +144,7 @@ export function OrgPanel({
         <button
           type="button"
           aria-label="Close"
-          title="Close (Esc)"
+          title={tip('Close (Esc)')}
           onClick={onClose}
           className="ml-auto flex h-6 w-6 flex-shrink-0 items-center justify-center text-[var(--color-text-muted)] hover:bg-[var(--color-bg-hover)] hover:text-[var(--color-text-primary)]"
         >

@@ -50,6 +50,7 @@ import { ZEN_GLASS_PILL_PROPS } from '@/lib/zen/zen-materials'
 import { REDUCED_MOTION_QUERY, zenMediaMatches } from '@/lib/zen/zen-theme'
 import { zenRailOrientation } from '@/lib/zen/zen-rail-views'
 import type { ZenWidgetProps } from '../zen-registry'
+import { useTip } from '@/lib/tip'
 
 /** The rail's width (CSS px). */
 export const ZEN_NAV_RAIL_WIDTH_PX = 44
@@ -194,6 +195,7 @@ function SelectionPill({ scope, reducedMotion }: { scope: string; reducedMotion:
 
 /** 0.46.1: an unread count on Agents or Projects ("99+" past 99). */
 function CountBadge({ badge, page }: { badge: ZenAppCountBadge | undefined; page: 'agents' | 'projects' }): React.JSX.Element | null {
+  const tip = useTip()
   if (!badge || !(badge.badge > 0)) return null
   const text = badge.badge > 99 ? '99+' : String(badge.badge)
   const title =
@@ -204,7 +206,7 @@ function CountBadge({ badge, page }: { badge: ZenAppCountBadge | undefined; page
     <span
       data-zen-nav-count={page}
       data-waiting={badge.waiting ? 'true' : 'false'}
-      title={title}
+      title={tip(title)}
       className="absolute flex items-center justify-center"
       style={{
         zIndex: 2,
@@ -226,6 +228,7 @@ function CountBadge({ badge, page }: { badge: ZenAppCountBadge | undefined; page
 }
 
 export function ZenNavRailWidget({ bridge, decl }: ZenWidgetProps): React.JSX.Element {
+  const tip = useTip()
   const badges = useBadges(bridge)
   const view = useCurrentView(bridge)
   const reducedMotion = useReducedMotion()
@@ -262,7 +265,7 @@ export function ZenNavRailWidget({ bridge, decl }: ZenWidgetProps): React.JSX.El
               type="button"
               aria-label={name}
               aria-current={current ? 'page' : undefined}
-              title={title}
+              title={tip(title)}
               data-zen-nav={page}
               onClick={() => {
                 if (current) return
@@ -290,7 +293,7 @@ export function ZenNavRailWidget({ bridge, decl }: ZenWidgetProps): React.JSX.El
                 <span
                   data-zen-nav-badge=""
                   data-stale={badges.tickets.stale ? 'true' : 'false'}
-                  title={badges.tickets.title}
+                  title={tip(badges.tickets.title)}
                   className="absolute flex items-center justify-center"
                   style={{
                     zIndex: 2,

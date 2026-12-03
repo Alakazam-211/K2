@@ -56,6 +56,7 @@ import { agentMenuWithSettingsFirst } from '@/lib/agent-menu-order'
 import { revealInFileManagerLabel } from '@/lib/reveal-label'
 import { copyPathWithToast } from '@/lib/copy-path'
 import { installedEditorsDefaultFirst } from '@/lib/installed-editors'
+import { useTip } from '@/lib/tip'
 
 // ── Nav-visible worktrees (DB-backed via workspace.navVisible field) ─────────
 
@@ -120,6 +121,7 @@ const NavWorktreeRow = React.memo(function NavWorktreeRow({
   color: string
   onClose: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [hovered, setHovered] = useState(false)
   const setActiveWorkspace = useProjectsStore((s) => s.setActiveWorkspace)
 
@@ -151,7 +153,7 @@ const NavWorktreeRow = React.memo(function NavWorktreeRow({
           <button
             className="flex-shrink-0 flex h-4 w-4 items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-wash-2)] transition-colors"
             onClick={(e) => { e.stopPropagation(); onClose() }}
-            title="Hide from nav"
+            title={tip('Hide from nav')}
           >
             <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5">
               <line x1="1" y1="1" x2="7" y2="7" />
@@ -234,6 +236,7 @@ export function AgentRowButton({
   /** Paint the row muted (an agent whose server is offline). */
   dimmed?: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       className={`w-full flex items-stretch gap-2.5 px-3 py-2 text-left text-sm text-[var(--color-text-primary)] transition-colors ${
@@ -244,7 +247,7 @@ export function AgentRowButton({
       }}
       onClick={onClick}
       onContextMenu={onContextMenu}
-      title={title}
+      title={tip(title)}
       aria-current={isActive ? 'true' : undefined}
       data-agent-row=""
       data-nav-agent-row=""
@@ -391,6 +394,7 @@ const NAV_TOP_ROW_CLASS = `flex ${TAB_STRIP_HEIGHT} flex-shrink-0 items-center b
 /** `topRow`: nothing is pinned, so this row is the nav's top row. Under the
  *  pins it keeps its own padding. */
 function FocusGroupSelector({ topRow }: { topRow: boolean }): React.JSX.Element {
+  const tip = useTip()
   const projects = useProjectsStore((s) => s.projects)
   const focusGroups = useFocusGroupsStore((s) => s.focusGroups)
   const activeFocusGroupId = useFocusGroupsStore((s) => s.activeFocusGroupId)
@@ -430,7 +434,7 @@ function FocusGroupSelector({ topRow }: { topRow: boolean }): React.JSX.Element 
       <button
         className="flex-shrink-0 flex items-center gap-1 px-1.5 py-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.06] transition-colors cursor-pointer"
         onClick={() => useCommandPaletteStore.getState().toggle()}
-        title="Command Palette (⌘K)"
+        title={tip('Command Palette (⌘K)')}
       >
         <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
           <circle cx="11" cy="11" r="8" />

@@ -18,6 +18,7 @@ import { useToastStore } from '@/stores/toast'
 import { useChatLinkCopyStore } from '@/stores/chat-link-copy'
 import { isWebClient } from '@/lib/is-web'
 import { externalLinkUrl, openExternalLink } from '@/lib/open-external-link'
+import { useTip } from '@/lib/tip'
 
 /** The text a code block's Copy puts on the clipboard: the code as written,
  *  minus the single trailing newline markdown ends every block with. */
@@ -86,6 +87,7 @@ export function ChatCodeBlock({
   children,
   ...props
 }: { node?: unknown; children?: ReactNode } & React.HTMLAttributes<HTMLPreElement>): JSX.Element {
+  const tip = useTip()
   const [copied, copy] = useCopied()
   return (
     <div className="chat-md-code" data-chat-code="">
@@ -96,7 +98,7 @@ export function ChatCodeBlock({
         data-chat-copy="code"
         data-copied={copied ? '' : undefined}
         aria-label={copied ? 'Copied' : 'Copy code'}
-        title="Copy code"
+        title={tip('Copy code')}
         onPointerDown={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {
@@ -151,6 +153,7 @@ export function ChatLink({
   children,
   ...props
 }: { node?: unknown; children?: ReactNode } & React.AnchorHTMLAttributes<HTMLAnchorElement>): JSX.Element {
+  const tip = useTip()
   const showCopyButton = useChatLinkCopyStore((s) => s.enabled)
   const [copied, copy] = useCopied()
   const href = typeof props.href === 'string' ? props.href : ''
@@ -185,7 +188,7 @@ export function ChatLink({
         data-chat-copy="link"
         data-copied={copied ? '' : undefined}
         aria-label={copied ? 'Link copied' : 'Copy link'}
-        title={copied ? 'Copied' : 'Copy link'}
+        title={tip(copied ? 'Copied' : 'Copy link')}
         onPointerDown={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
         onClick={(e) => {

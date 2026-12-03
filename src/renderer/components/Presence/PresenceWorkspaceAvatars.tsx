@@ -20,6 +20,7 @@ import {
   MAX_WORKSPACE_AVATARS,
   type RosterUser,
 } from '@/stores/presence'
+import { useTip } from '@/lib/tip'
 
 /** A row chip's side (the status cluster's slot). */
 export const ROW_CHIP_PX = 14
@@ -52,6 +53,7 @@ export function PresenceAvatarCluster({
    *  per-server pictures). Absent: the enclosing room's, else the window's. */
   pictureScope?: ServerScope | null
 }): React.JSX.Element | null {
+  const tip = useTip()
   if (users.length === 0) return null
 
   // A `+N` chip takes the last column when there are more than fit.
@@ -62,7 +64,7 @@ export function PresenceAvatarCluster({
   const lastGap = { marginLeft: 'calc(var(--num-gap) - var(--clu-gap))' }
 
   return (
-    <span className="flex flex-none items-center" style={{ gap: 'var(--clu-gap)' }} title={title} data-presence-grid="">
+    <span className="flex flex-none items-center" style={{ gap: 'var(--clu-gap)' }} title={tip(title)} data-presence-grid="">
       {visible.map((u, i) => (
         <span key={u.user} className="flex flex-none" style={i === count - 1 ? lastGap : undefined}>
           <PresenceChip name={u.user} role={u.role} size={ROW_CHIP_PX} color={u.color} names={u} pictureScope={pictureScope} />

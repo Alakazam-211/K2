@@ -15,6 +15,7 @@ import { agentNameFromId } from '@/lib/terminal-id'
 import { DialogCloseButton, Surface, useDialogCancel } from '@/components/ui'
 import { primaryScope } from '@/kessel/server-scope'
 import { BrowserOverlayClaim } from '@/lib/browser-overlay'
+import { useTip } from '@/lib/tip'
 
 interface RunningAgentInfo {
   terminalId: string
@@ -44,6 +45,7 @@ function itemMatchesAgent(item: any, agent: RunningAgentInfo): boolean {
 }
 
 export default function RunningAgentsPanel(): React.JSX.Element | null {
+  const tip = useTip()
   const isOpen = useRunningAgentsStore((s) => s.isOpen)
   const close = useRunningAgentsStore((s) => s.close)
 
@@ -468,7 +470,7 @@ export default function RunningAgentsPanel(): React.JSX.Element | null {
                         setCopiedId(agent.terminalId)
                         setTimeout(() => setCopiedId((prev) => prev === agent.terminalId ? null : prev), 1500)
                       }}
-                      title={`Copy: ${agent.workspaceName || workspaceName(agent.cwd)}:${agent.agentName ?? agentNameFromId(agent.terminalId) ?? agent.terminalId}`}
+                      title={tip(`Copy: ${agent.workspaceName || workspaceName(agent.cwd)}:${agent.agentName ?? agentNameFromId(agent.terminalId) ?? agent.terminalId}`)}
                     >
                       {copiedId === agent.terminalId ? (
                         <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
@@ -491,7 +493,7 @@ export default function RunningAgentsPanel(): React.JSX.Element | null {
                         setMessage('')
                         requestAnimationFrame(() => messageRef.current?.focus())
                       }}
-                      title="Send message to this terminal"
+                      title={tip('Send message to this terminal')}
                     >
                       <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
                         <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />

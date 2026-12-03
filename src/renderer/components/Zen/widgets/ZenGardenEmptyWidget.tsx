@@ -38,6 +38,7 @@ import type { ZenWidgetProps } from '../zen-registry'
 import { ZenConversation } from './ZenConversationWidget'
 import { ZenAgentAvatar, ZenWidgetStyles, useZenRows } from './zen-widget-kit'
 import { CLI_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const ZEN_GARDEN_EMPTY_TITLE = 'This Garden is empty.'
 export const ZEN_GARDEN_EMPTY_ASK = 'Ask your agents to add things to this Garden.'
@@ -274,6 +275,7 @@ export function ZenAskMyAgent({
 }
 
 export function ZenGardenEmptyWidget(props: ZenWidgetProps): React.JSX.Element {
+  const tip = useTip()
   const { bridge } = props
   const [starting, setStarting] = useState<Starting>({ kind: 'idle' })
   const canStart = bridge.caps.has('gardens:template') && bridge.call('gardens.empty') === true
@@ -365,7 +367,7 @@ export function ZenGardenEmptyWidget(props: ZenWidgetProps): React.JSX.Element {
                   data-zen-start-default=""
                   disabled={phase === 'talking' || starting.kind === 'busy'}
                   onClick={() => startDefault(false)}
-                  title="Turn this Garden into Garden 1’s layout: your agents beside a conversation"
+                  title={tip('Turn this Garden into Garden 1’s layout: your agents beside a conversation')}
                   style={{
                     padding: '7px 17px',
                     borderRadius: 999,

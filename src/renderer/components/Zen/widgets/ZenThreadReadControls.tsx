@@ -22,6 +22,7 @@ import { useCallback } from 'react'
 import type { OverlayThreadItem } from '@/components/SessionView/overlayThread'
 import { unreadCountText, unreadSupported, useAutoMarkRead, useUnreadEntry, useUnreadStore } from '@/stores/unread'
 import type { ZenThreadView } from '@/lib/zen/zen-data'
+import { useTip } from '@/lib/tip'
 
 /** A choice or secret card still waiting on an answer. */
 export function zenCardWaiting(item: OverlayThreadItem): boolean {
@@ -67,6 +68,7 @@ export function ZenWaitingChip({
   waiting: number
   onShow(): void
 }): React.JSX.Element | null {
+  const tip = useTip()
   const text = unreadCountText(waiting)
   if (text === null) return null
   return (
@@ -74,7 +76,7 @@ export function ZenWaitingChip({
       type="button"
       data-zen-waiting={waiting}
       onClick={onShow}
-      title={`${waiting} card${waiting === 1 ? '' : 's'} waiting on you`}
+      title={tip(`${waiting} card${waiting === 1 ? '' : 's'} waiting on you`)}
       className="no-drag flex flex-shrink-0 cursor-pointer items-center"
       style={{
         gap: 5,
@@ -106,6 +108,7 @@ function BellIcon({ off }: { off: boolean }): React.JSX.Element {
 /** Mute / unmute the shown Thread (`mute` prop). Hidden where the window's
  *  server can't keep read state. */
 export function ZenMuteButton({ view }: { view: ZenThreadView | null }): React.JSX.Element | null {
+  const tip = useTip()
   const entry = useZenThreadEntry(view)
   const id = view?.windowServer ? (view.conversationId ?? null) : null
   const muted = entry?.muted === true
@@ -123,7 +126,7 @@ export function ZenMuteButton({ view }: { view: ZenThreadView | null }): React.J
       data-zen-mute={muted ? 'on' : 'off'}
       aria-pressed={muted}
       aria-label={muted ? 'Unmute this Thread' : 'Mute this Thread'}
-      title={muted ? 'Muted: no pushes, left out of your badge. Click to unmute.' : 'Mute this Thread'}
+      title={tip(muted ? 'Muted: no pushes, left out of your badge. Click to unmute.' : 'Mute this Thread')}
       onClick={toggle}
       className="no-drag flex flex-shrink-0 cursor-pointer items-center justify-center"
       style={{

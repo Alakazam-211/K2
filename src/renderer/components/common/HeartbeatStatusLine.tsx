@@ -4,6 +4,7 @@ import {
   type HeartbeatStatusTone,
   type HeartbeatWaitFields,
 } from '@/lib/heartbeat-wait'
+import { useTip } from '@/lib/tip'
 
 /**
  * One heartbeat's "next fire / why it is waiting" line, rendered from the
@@ -36,6 +37,7 @@ export function HeartbeatStatusLine({
   /** Prefix for an upcoming fire ("Next run: in 12m 04s"). */
   nextPrefix?: string
 }): React.JSX.Element | null {
+  const tip = useTip()
   // The clock is read on every render (a fresh row never paints against
   // a stale `now`); the state bump only schedules the next render.
   const [, setTick] = useState(0)
@@ -53,7 +55,7 @@ export function HeartbeatStatusLine({
   return (
     <div
       className={`${className ?? ''} ${TONE_CLASS[status.tone]}`}
-      title={row.waitDetail ? `${text} — ${row.waitDetail}` : text}
+      title={tip(row.waitDetail ? `${text} — ${row.waitDetail}` : text)}
       data-heartbeat-status={status.tone}
     >
       {text}

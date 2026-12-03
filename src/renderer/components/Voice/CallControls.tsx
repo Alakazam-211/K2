@@ -43,6 +43,7 @@ import type { VoiceCall } from '@/stores/voice-core'
 export const RECORD_LABEL = 'Record this call'
 export const STOP_RECORDING_LABEL = 'Stop recording'
 import type { VideoController } from '@/stores/video-core'
+import { useTip } from '@/lib/tip'
 
 /** `tile`: the floating tile's strip; `overlay`: the expanded view and the
  *  call's own window (the strip's buttons, their own test ids). */
@@ -130,6 +131,7 @@ export function CallPanelButton({
   onPress: () => void
   children: ReactNode
 } & { [k: `data-${string}`]: string | undefined }): React.JSX.Element {
+  const tip = useTip()
   const look = danger ? TILE_DANGER : on ? TILE_ON : TILE_BASE
   return (
     <button
@@ -137,7 +139,7 @@ export function CallPanelButton({
       aria-label={label}
       // Toggles only (Mute, Deafen, Camera, Share); undefined on one-shots.
       aria-pressed={on}
-      title={title ?? label}
+      title={tip(title ?? label)}
       data-testid={testId}
       {...data}
       disabled={disabled}
@@ -180,6 +182,7 @@ function CallButton({
    *  in the headset's list too. Mute and Hang up never are. */
   optional?: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   const look =
     variant === 'topbar'
       ? `h-6 w-6 ${danger ? TOPBAR_DANGER : on ? TOPBAR_ON : TOP_BAR_ICON_REST_CLASS}`
@@ -196,7 +199,7 @@ function CallButton({
       aria-disabled={dead || undefined}
       aria-pressed={pressed}
       aria-label={label}
-      title={label}
+      title={tip(label)}
       data-testid={testId}
       data-state={state}
       data-on={on ? 'true' : 'false'}

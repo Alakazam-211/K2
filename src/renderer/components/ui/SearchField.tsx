@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useImperativeHandle, useRef, useState } from 'react'
 import { cx } from './cx'
+import { useTip } from '@/lib/tip'
 
 export interface SearchFieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
   /** Escape clears the text when there is some (then the key stops here).
@@ -28,6 +29,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
   { className, escapeClears = true, onClear, onChange, onKeyDown, value, defaultValue, disabled, readOnly, ...rest },
   ref
 ) {
+  const tip = useTip()
   const node = useRef<HTMLInputElement | null>(null)
   useImperativeHandle(ref, () => node.current as HTMLInputElement, [])
   const [typed, setTyped] = useState(() => String(defaultValue ?? '').length > 0)
@@ -100,7 +102,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
         <button
           type="button"
           aria-label="Clear search"
-          title="Clear search"
+          title={tip('Clear search')}
           data-k2-focus=""
           data-k2-search-clear=""
           onClick={clear}

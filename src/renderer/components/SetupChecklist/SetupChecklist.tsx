@@ -76,6 +76,7 @@ import {
   type FirstRunRowState,
 } from '@/stores/first-run'
 import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
+import { useTip } from '@/lib/tip'
 
 /** The contract's copy: what each step is for, never where or how it looks. */
 export const SETUP_CHECKLIST_COPY: Record<FirstRunRowId, { label: string; line: string }> = {
@@ -679,6 +680,7 @@ const ChecklistList = forwardRef<
   HTMLElement,
   { rows: FirstRunRow[]; error: string | null; className?: string; onHide: () => void; folding: boolean }
 >(function ChecklistList({ rows, error, className, onHide, folding }, ref) {
+  const tip = useTip()
   const left = rowsLeft(rows)
   const current = currentRowId(rows)
   const progress = rows.length === 0 ? 0 : (rows.length - left) / rows.length
@@ -719,7 +721,7 @@ const ChecklistList = forwardRef<
       {error && (
         <div role="alert" className="flex items-center gap-2 pl-3 pr-2 py-0.5 flex-shrink-0" data-testid="setup-error">
           <span aria-hidden="true" className="w-1.5 h-1.5 flex-shrink-0 rounded-[var(--radius-status)] bg-[var(--color-status-warn)]" />
-          <span className="flex-1 min-w-0 type-hint text-[var(--color-text-secondary)]" title={error}>
+          <span className="flex-1 min-w-0 type-hint text-[var(--color-text-secondary)]" title={tip(error)}>
             {CHECKLIST_ERROR_TEXT}
           </span>
           <button
@@ -769,6 +771,7 @@ const GetStartedBubble = forwardRef<
     buttonRef: React.Ref<HTMLButtonElement>
   }
 >(function GetStartedBubble({ left, error, className, folding, onShow, buttonRef }, ref) {
+  const tip = useTip()
   return (
     <section
       ref={ref}
@@ -803,7 +806,7 @@ const GetStartedBubble = forwardRef<
           </span>
         </Button>
         {error && (
-          <p role="alert" className="m-0 type-hint text-[var(--color-text-secondary)]" title={error} data-testid="setup-error">
+          <p role="alert" className="m-0 type-hint text-[var(--color-text-secondary)]" title={tip(error)} data-testid="setup-error">
             {CHECKLIST_ERROR_TEXT}
           </p>
         )}
@@ -816,6 +819,7 @@ const GetStartedBubble = forwardRef<
  *  rows left; opens the nav, where the checklist is. Nothing when none are
  *  left. */
 export function SetupChecklistRailButton(): React.JSX.Element | null {
+  const tip = useTip()
   const { rows } = useSetupChecklistRows()
   if (!rows) return null
   const left = rowsLeft(rows)
@@ -830,7 +834,7 @@ export function SetupChecklistRailButton(): React.JSX.Element | null {
       data-k2-focus=""
       data-testid="setup-rail"
       className="relative no-drag flex items-center justify-center w-8 h-8 flex-shrink-0 text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-hover)] transition-colors"
-      title={label}
+      title={tip(label)}
       aria-label={label}
       onClick={() => useSidebarStore.getState().expand()}
     >

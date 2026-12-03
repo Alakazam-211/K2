@@ -25,6 +25,7 @@ import {
   type FilterableWorkspace,
 } from '@/components/Feedback/WorkspaceFilterDropdown'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** The picker's value for the server-wide map. Workspace values are paths
  *  (absolute), so it cannot collide. */
@@ -111,6 +112,7 @@ export function WikiWorkspacePicker({
   value: string | null
   onChange: (value: string) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const focusGroups = useFocusGroupsStore((s) => s.focusGroups)
   const focusGroupsEnabled = useFocusGroupsStore((s) => s.focusGroupsEnabled)
   const [open, setOpen] = useState(false)
@@ -157,7 +159,7 @@ export function WikiWorkspacePicker({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`Wiki workspace: ${triggerName}`}
-        title="Pick which workspace's wiki to show"
+        title={tip('Pick which workspace\'s wiki to show')}
         onClick={() => setOpen((o) => !o)}
         className="w-full flex items-center gap-2 px-2 py-1 text-left bg-[var(--color-bg)] border border-[var(--color-border)] hover:border-[var(--color-text-muted)] transition-colors cursor-pointer"
       >

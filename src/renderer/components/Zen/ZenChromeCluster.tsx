@@ -14,6 +14,7 @@ import WindowControls from '@/components/TopBar/WindowControls'
 import type { ZenRect } from '@/lib/zen/zen-controls'
 import type { DesktopOs } from '@/lib/desktop-chrome'
 import { clientRectToCss } from '@/lib/app-zoom'
+import { useTip } from '@/lib/tip'
 
 export function zenClusterSide(os: DesktopOs): 'left' | 'right' | null {
   if (os === 'linux') return 'left'
@@ -22,6 +23,7 @@ export function zenClusterSide(os: DesktopOs): 'left' | 'right' | null {
 }
 
 function MenuButton({ side }: { side: 'left' | 'right' }): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   return (
     <div className="relative no-drag" style={{ height: 28 }}>
@@ -30,7 +32,7 @@ function MenuButton({ side }: { side: 'left' | 'right' }): React.JSX.Element {
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label="Menu"
-        title="Menu"
+        title={tip('Menu')}
         data-zen-app-menu=""
         onClick={() => setOpen((v) => !v)}
         className="flex h-full items-center px-2 cursor-pointer"

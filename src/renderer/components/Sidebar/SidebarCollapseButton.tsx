@@ -3,6 +3,7 @@ import { useSidebarStore } from '@/stores/sidebar'
 import { useSetupNotFinished } from '@/stores/first-run'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import { Button } from '@/components/ui'
+import { useTip } from '@/lib/tip'
 
 /** The footer's « slides in over this long, on the Style's motion tokens. */
 export const NAV_COLLAPSE_SLIDE = 'width var(--motion-duration-slow) var(--motion-ease-standard)'
@@ -31,6 +32,7 @@ const NAV_COLLAPSE_SETTLE_MS = 400
  *  (instant under reduced motion). Closed, « is out of the tab order and
  *  the accessibility tree, and inert. */
 export function SidebarCollapseButton({ footer = false }: { footer?: boolean } = {}): React.JSX.Element | null {
+  const tip = useTip()
   const collapsed = useSidebarStore((s) => s.isCollapsed)
   const toggle = useSidebarStore((s) => s.toggle)
   const setupNotFinished = useSetupNotFinished()
@@ -47,7 +49,7 @@ export function SidebarCollapseButton({ footer = false }: { footer?: boolean } =
       data-nav-control=""
       className="no-drag flex items-center justify-center w-8 h-8 flex-shrink-0 bg-white/[0.04] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.08] transition-colors"
       onClick={() => toggle()}
-      title={label}
+      title={tip(label)}
       aria-label={label}
     >
       {glyph}

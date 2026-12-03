@@ -3,6 +3,7 @@ import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'
 import { Button } from './Button'
 import { floatMaterial, MENU_LIST, MENU_ROW } from './float-material'
 import { cx } from './cx'
+import { useTip } from '@/lib/tip'
 
 export interface OverflowMenuItem {
   id: string
@@ -60,6 +61,7 @@ function menuItems(root: HTMLElement | null): HTMLElement[] {
  *  or scrolling ancestor can't clip it. Opening puts focus on the first item,
  *  arrows move, Esc closes and returns focus to the button. */
 export function OverflowMenu({ items, label, triggerProps, className, renderTrigger, trigger, menuLabel, align = 'end' }: OverflowMenuProps): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const menu = useAnchoredMenu<HTMLButtonElement>({
     open,
@@ -166,7 +168,7 @@ export function OverflowMenu({ items, label, triggerProps, className, renderTrig
                     aria-checked={item.checked === undefined ? undefined : item.checked}
                     aria-disabled={item.disabled ? true : undefined}
                     data-menu-item={item.id}
-                    title={item.title}
+                    title={tip(item.title)}
                     onClick={() => {
                       if (item.disabled) return
                       close()

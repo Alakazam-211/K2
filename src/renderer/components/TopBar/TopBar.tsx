@@ -19,6 +19,7 @@ import {
   TRAFFIC_LIGHT_CLUSTER_GAP_PX,
 } from '@/lib/desktop-chrome'
 import { primaryScope } from '@/kessel/server-scope'
+import { useTip } from '@/lib/tip'
 
 interface TopBarProps {
   projectName?: string
@@ -36,6 +37,7 @@ export default function TopBar({
   remoteServer,
   onRunCommand
 }: TopBarProps): React.JSX.Element {
+  const tip = useTip()
   const [hasRun, setHasRun] = useState(false)
 
   useEffect(() => {
@@ -125,7 +127,7 @@ export default function TopBar({
                   // @ts-expect-error -- Electron-specific CSS property
                   WebkitAppRegion: 'no-drag'
                 }}
-                title="Run workspace command"
+                title={tip('Run workspace command')}
               >
                 <RunIcon />
               </button>

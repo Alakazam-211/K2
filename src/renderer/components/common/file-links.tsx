@@ -46,6 +46,7 @@ import {
   type FileOpenOptions,
 } from '@/lib/file-open-modifier'
 import { isMacPlatform } from '@/lib/desktop-chrome'
+import { useTip } from '@/lib/tip'
 
 /** One daemon answer (`k2_core::file_links::LinkAnswer`). */
 export interface FileLinkAnswer {
@@ -370,6 +371,7 @@ export function FileLink({
   col?: number
   children: ReactNode
 }): JSX.Element {
+  const tip = useTip()
   const ctx = useContext(FileLinkContext)
   const answer = useSyncExternalStore(
     ctx?.resolver.subscribe ?? noopSubscribe,
@@ -391,7 +393,7 @@ export function FileLink({
       tabIndex={0}
       className="k2-file-link"
       data-k2-file-link={target.kind}
-      title={dir ? `Show ${where} in Files` : fileOpenTooltip(where, isMac)}
+      title={tip(dir ? `Show ${where} in Files` : fileOpenTooltip(where, isMac))}
       aria-label={dir ? `Show ${where} in Files` : `Open ${where}. ${fileOpenAriaHint(isMac)}`}
       onMouseDown={(e: MouseEvent) => {
         // Option/Alt-click keeps focus where it is (the composer).

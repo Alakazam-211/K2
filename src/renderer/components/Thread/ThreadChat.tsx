@@ -68,6 +68,7 @@ import {
   threadComposeStackNext,
   threadComposeTextSlotStyle,
 } from './ThreadZenKit'
+import { useTip } from '@/lib/tip'
 
 /** True inside Zen (its Tickets view): the Zen root sets the `--zen-*`
  *  tokens, so the box must not set the app's over them. */
@@ -336,6 +337,7 @@ export function ThreadChatComposer({
   rootRef,
   stash,
 }: ThreadChatComposerProps): JSX.Element {
+  const tip = useTip()
   const fontSize = useSettingsStore((s) => s.editor.fontSize) || 13
   // Outside a Garden the hint is drawn over the empty field on one line,
   // cut with an ellipsis (a textarea's own placeholder wraps, or clips
@@ -446,7 +448,7 @@ export function ThreadChatComposer({
                 disabled={disabled}
                 placeholder={placeholder}
                 data-own-hint={ownHint ? '' : undefined}
-                title="Enter to send, Shift+Enter for a new line"
+                title={tip('Enter to send, Shift+Enter for a new line')}
                 className="block w-full resize-none overflow-x-hidden bg-transparent focus:outline-none selectable-copy"
                 style={{
                   display: 'block',
@@ -545,6 +547,7 @@ export function ThreadChatChip({
   onClick: () => void
   testId?: string
 }): JSX.Element {
+  const tip = useTip()
   const fill = on ? 'var(--zen-accent-fill, var(--zen-accent))' : 'var(--zen-surface-raised)'
   const edge = on ? fill : 'var(--zen-border)'
   return (
@@ -557,7 +560,7 @@ export function ThreadChatChip({
       data-chamfer=""
       aria-pressed={on}
       disabled={disabled}
-      title={title}
+      title={tip(title)}
       onClick={onClick}
       className="max-w-full truncate cursor-pointer disabled:cursor-default"
       style={{

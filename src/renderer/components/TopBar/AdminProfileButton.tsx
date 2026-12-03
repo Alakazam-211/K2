@@ -81,6 +81,7 @@ import {
   type ProfileRole,
 } from './admin-profile-api'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 const noDrag = { WebkitAppRegion: 'no-drag' } as React.CSSProperties
 
@@ -716,6 +717,7 @@ export function AdminProfileModal({ onClose }: { onClose: () => void }): React.J
 }
 
 export default function AdminProfileButton(): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const buttonRef = useRef<HTMLButtonElement>(null)
   // The Home | Server bar ends with your own avatar; off, today's icon.
@@ -736,7 +738,7 @@ export default function AdminProfileButton(): React.JSX.Element {
         aria-label="Admin profile"
         aria-haspopup="dialog"
         aria-expanded={open || profileMenu.shown}
-        title="Admin profile"
+        title={tip('Admin profile')}
         onClick={() => (profileMenu.enabled() ? profileMenu.toggle() : setOpen(true))}
         className="no-drag flex h-6 w-6 items-center justify-center text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer"
         style={noDrag}

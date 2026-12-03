@@ -1,6 +1,7 @@
 import { forwardRef, type JSX } from 'react'
 import { useRoom } from '@/components/Room/RoomContext'
 import { ThreadViewPicture } from './ThreadViewIdentity'
+import { useTip } from '@/lib/tip'
 
 // An empty Thread starts centred (Rosson, 2026-11-10: "place the message the
 // agent tile in the center along with the agents name and image"): the
@@ -67,6 +68,7 @@ export const ThreadEmptyStart = forwardRef<
   HTMLDivElement,
   { name: string; addr: string; top: number; small: boolean; shown: boolean; maxWidth?: string }
 >(function ThreadEmptyStart({ name, addr, top, small, shown, maxWidth }, ref): JSX.Element {
+  const tip = useTip()
   const room = useRoom()
   const server = room.scope.isPrimary ? null : room.scope.label
   const size = small ? EMPTY_START_PICTURE_SMALL_PX : EMPTY_START_PICTURE_PX
@@ -85,7 +87,7 @@ export const ThreadEmptyStart = forwardRef<
         data-testid="thread-empty-start-name"
         className="mt-2.5 min-w-0 max-w-full truncate font-semibold text-[var(--color-text-primary)]"
         style={{ fontSize: 'var(--type-xl)', lineHeight: 1.25 }}
-        title={name}
+        title={tip(name)}
       >
         {name}
       </span>

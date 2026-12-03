@@ -16,6 +16,11 @@
 //
 // When you name one of these buttons, lower ICON_BUTTONS_WITHOUT_NAME to
 // the count this test prints.
+//
+// The same for switches: a <Toggle> draws no text, so one given a title
+// needs an aria-label, aria-labelledby or a visible label (a <label> around
+// it, or an id a label can point at). TOGGLES_NAMED_ONLY_BY_TITLE may only
+// go down.
 
 import { describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
@@ -25,6 +30,9 @@ import ts from 'typescript'
 
 /** Today's count. It may only go down. */
 const ICON_BUTTONS_WITHOUT_NAME = 0
+
+/** Today's count of Toggles whose only name is a title. It may only go down. */
+const TOGGLES_NAMED_ONLY_BY_TITLE = 0
 
 const RENDERER = join(dirname(fileURLToPath(import.meta.url)), '..')
 
@@ -127,6 +135,68 @@ function scan(): string[] {
   }
   return unnamed
 }
+
+/** A <Toggle> with a title and nothing else to name it. A spread or an id
+ *  might name it, so they aren't counted (the count is a floor). */
+function toggleNamedOnlyByTitle(node: Jsx): boolean {
+  if (tagOf(node) !== 'Toggle' || !attr(node, 'title')) return false
+  if (attr(node, 'aria-label') || attr(node, 'aria-labelledby') || attr(node, 'id') || hasSpread(node)) return false
+  for (let p: ts.Node | undefined = node.parent; p; p = p.parent) {
+    if (ts.isJsxElement(p) && tagOf(p) === 'label') return false
+  }
+  return true
+}
+
+function scanToggles(): string[] {
+  const found: string[] = []
+  for (const file of walk(RENDERER, [])) {
+    const text = readFileSync(file, 'utf8')
+    if (!text.includes('<Toggle')) continue
+    const src = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+    const rel = relative(RENDERER, file).split(sep).join('/')
+    const visit = (node: ts.Node): void => {
+      if ((ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) && toggleNamedOnlyByTitle(node)) {
+        found.push(`${rel}:${src.getLineAndCharacterOfPosition(node.getStart()).line + 1}`)
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(src)
+  }
+  return found
+}
+
+describe('switches given a title have a name besides it', () => {
+  it('the scan knows a named and a title-only Toggle apart', () => {
+    const check = (code: string): boolean => {
+      const src = ts.createSourceFile('x.tsx', code, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+      let hit = false
+      const visit = (n: ts.Node): void => {
+        if ((ts.isJsxElement(n) || ts.isJsxSelfClosingElement(n)) && toggleNamedOnlyByTitle(n)) hit = true
+        ts.forEachChild(n, visit)
+      }
+      visit(src)
+      return hit
+    }
+    expect(check('const a = <Toggle checked={on} onChange={f} title="Sync" />')).toBe(true)
+    expect(check('const a = <Toggle checked={on} onChange={f} title="Sync" aria-label="Sync" />')).toBe(false)
+    expect(check('const a = <Toggle checked={on} onChange={f} title="Sync" aria-labelledby="sync-label" />')).toBe(false)
+    expect(check('const a = <label>Sync <Toggle checked={on} onChange={f} title="Sync" /></label>')).toBe(false)
+    expect(check('const a = <Toggle checked={on} onChange={f} aria-label="Sync" />')).toBe(false)
+    expect(check('const a = <Toggle checked={on} onChange={f} title="Sync" {...rest} />')).toBe(false)
+  })
+
+  it(`no more than ${TOGGLES_NAMED_ONLY_BY_TITLE} Toggles named only by a title, and the count only goes down`, () => {
+    const found = scanToggles()
+    expect(
+      found.length > TOGGLES_NAMED_ONLY_BY_TITLE ? found : [],
+      `Toggles with a title but no aria-label, aria-labelledby or label, over the ceiling of ${TOGGLES_NAMED_ONLY_BY_TITLE}`,
+    ).toEqual([])
+    expect(
+      found.length,
+      `fewer title-only Toggles than the ceiling: lower TOGGLES_NAMED_ONLY_BY_TITLE to ${found.length}`,
+    ).toBe(TOGGLES_NAMED_ONLY_BY_TITLE)
+  })
+})
 
 describe('icon-only buttons have a name', () => {
   it('the scan knows a named and an unnamed icon button apart', () => {

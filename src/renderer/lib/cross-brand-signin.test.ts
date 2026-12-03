@@ -19,7 +19,7 @@ import {
   type SignInAdvert,
 } from './cross-brand-signin'
 
-import { BRAND_IS_OURS } from '@/lib/hosts'
+import { BRAND_IS_OURS, OUR_ZONES, ZONE } from '@/lib/hosts'
 
 const ZONES = ['partner.example', 'box.other.example'] as const
 const advert = (edge: string): SignInAdvert => ({ edge, brand: 'xy', productName: 'Globex Desk' })
@@ -44,8 +44,14 @@ describe('the built-in zone list', () => {
     }
   })
 
-  it('in our build without the private list it is empty (our servers keep today\u2019s path)', () => {
-    if (BRAND_IS_OURS) expect(SERVED_ZONES).toEqual([])
+  it('in our build it is the private list only: empty without it (our servers keep today\u2019s path)', () => {
+    // A release build sets VITE_K2_SERVED_ZONES (release.sh refuses without it),
+    // so the list is that private list, minus our own zones; a build without it
+    // (CI, dev) gets none.
+    const privateList = import.meta.env.VITE_K2_SERVED_ZONES
+    const want = [...new Set(parseServedZones(privateList))].filter((z) => z !== ZONE.toLowerCase() && !OUR_ZONES.includes(z))
+    if (BRAND_IS_OURS) expect(SERVED_ZONES).toEqual(want)
+    if (BRAND_IS_OURS && !privateList) expect(SERVED_ZONES).toEqual([])
   })
 
   it('is our zones in another brand\u2019s build, plus the private list, never the build\u2019s own zone', () => {

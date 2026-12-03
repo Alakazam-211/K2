@@ -51,6 +51,10 @@ pub mod serve;
 
 #[cfg(all(unix, any(k2_bridge_receive, test)))]
 pub mod lock_handoff;
+/// Which home a K5 build uses beside an idle K2 home (F4: never moved
+/// without K2's switch). Brand k5 only (and tests).
+#[cfg(all(unix, any(k2_bridge_receive, test)))]
+pub mod home_choice;
 /// K5's handover helper (`K5 Handover.app`): receives what K2 serves and
 /// writes it as K5's items. Brand k5 only (tests build it everywhere, to
 /// run it against K2's own serve code).

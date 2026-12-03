@@ -1,0 +1,77 @@
+//! D3 on the real machine layer: what K5's app does before and during a
+//! takeover leaves no file of its own open under `~/.k2` (or `~/.k5`) when
+//! `release-home` asks, so K5's daemon can rename the home (on Windows an
+//! open handle inside the folder stops the rename).
+//!
+//! The app's start path against a fake home: the import record read (both
+//! places), the first-launch facts, the K2 labels' fault log append (the
+//! app's only write under the home at start, `event_faults`), the engine's
+//! dry run (every preflight read), then the engine's `daemon.lock` taken
+//! and `release-home` run. Nothing may stay open.
+
+use std::path::{Path, PathBuf};
+
+use super::os::Os;
+use super::real_os::RealOs;
+
+fn fake_user_home() -> PathBuf {
+    let d = std::env::temp_dir().join(format!("k5-d3-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(d.join(".k2/app-state")).unwrap();
+    std::fs::write(d.join(".k2/k2.db"), b"db").unwrap();
+    std::fs::write(d.join(".k2/app-state/k2-handover.json"), br#"{"v":1,"result":"received"}"#).unwrap();
+    d
+}
+
+fn plan_for(home: &Path) -> super::plan::Plan {
+    let own = super::plan::OwnIds { bundle_id: "dev.k5.app", launch_agents: &["dev.k5.daemon"], cli_names: &["k5"], version: "0.47.0" };
+    let mut p = super::plan::Plan::for_this_mac(home, Path::new("/Applications/K5.app"), Path::new("/nonexistent/k5-daemon"), Path::new("/nonexistent/k5"), &own).unwrap();
+    // The fake home's own: no launch agents or links of the real account.
+    p.old_jobs = vec![super::os::Job { label: "dev.k2.test-none".into(), file: home.join("none.plist") }];
+    p.cli_links.clear();
+    p.old_app = None;
+    p
+}
+
+#[test]
+fn d3_the_apps_start_path_leaves_nothing_open_under_the_homes() {
+    let home = fake_user_home();
+    let os = RealOs::new();
+    // The app's start path (reads close their files).
+    let _ = crate::k5_bridge::import_record::read(&home.join(".k2"));
+    let _ = crate::k5_bridge::import_record::read(&crate::paths::k5_home_in(&home));
+    let _ = crate::k5_bridge::import_record::first_launch(&home, None);
+    // The app's fault log, appended the way `event_faults` does.
+    {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(home.join(".k2/event-faults.log")).unwrap();
+        writeln!(f, "a fault").unwrap();
+    }
+    // The engine's preflight reads (K2's version is unknown here: the dry
+    // run's answer doesn't matter, only what it leaves open).
+    let t = super::Takeover::new(plan_for(&home), &os, Vec::new());
+    let _ = t.dry_run();
+    // stop-old's lock, then release-home.
+    assert!(os.take_lock(&home.join(".k2"), 1).unwrap());
+    let held = os.open_handles_under(&[home.join(".k2")]).unwrap();
+    assert_eq!(held.len(), 1, "the engine's own lock is seen: {held:?}");
+    let (detail, _) = t.release_home().expect("release-home finds nothing open");
+    assert!(detail.contains("no handle"), "{detail}");
+    assert!(os.open_handles_under(&[home.join(".k2"), crate::paths::k5_home_in(&home)]).unwrap().is_empty());
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+/// The bite: a file the app kept open under the home is found, by path,
+/// and release-home refuses (the takeover undoes itself before K5's
+/// daemon starts).
+#[test]
+fn d3_a_file_kept_open_under_the_home_is_found() {
+    let home = fake_user_home();
+    let os = RealOs::new();
+    let kept = std::fs::File::open(home.join(".k2/k2.db")).unwrap();
+    let t = super::Takeover::new(plan_for(&home), &os, Vec::new());
+    let err = t.release_home().expect_err("an open file under the home");
+    assert!(err.0.contains("k2.db"), "{}", err.0);
+    drop(kept);
+    assert!(t.release_home().is_ok());
+    std::fs::remove_dir_all(&home).unwrap();
+}

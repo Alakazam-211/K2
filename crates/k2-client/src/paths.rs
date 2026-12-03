@@ -115,8 +115,23 @@ pub fn k2_home_from(
 ) -> Result<Option<PathBuf>, crate::env_names::Malformed> {
     Ok(match home_override_from(read)? {
         Some(over) => Some(over),
-        None => user_home().map(k2_home_in),
+        None => user_home().map(|h| brand_home_in(&h)),
     })
+}
+
+/// The home this build uses in the user home `h`: `<h>/.k2`, except in a
+/// brand-k5 build beside an idle K2 home, where K5 uses its own `<h>/.k5`
+/// unless K2's switch is pending (`k5_bridge::home_choice`, F4: K5 never
+/// moves or opens K2's home without the switch).
+fn brand_home_in(h: &std::path::Path) -> PathBuf {
+    #[cfg(all(unix, k2_bridge_receive))]
+    {
+        crate::k5_bridge::home_choice::home_in(h)
+    }
+    #[cfg(not(all(unix, k2_bridge_receive)))]
+    {
+        k2_home_in(h)
+    }
 }
 
 /// The K2 home inside the user home `home`: `<home>/.k2`. For code that is

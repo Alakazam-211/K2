@@ -47,6 +47,8 @@ pub mod real_os;
 mod fake;
 #[cfg(all(test, unix))]
 mod tests;
+#[cfg(all(test, unix))]
+mod real_os_tests;
 
 use std::path::{Path, PathBuf};
 

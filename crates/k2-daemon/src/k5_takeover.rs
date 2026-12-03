@@ -41,6 +41,11 @@ pub enum Gate {
 pub fn decide(real_home: Option<&Path>, own_app_id: &str, ask: &dyn Fn(&Path) -> Result<(), String>) -> Gate {
     let Some(home) = real_home else { return Gate::NoTakeover };
     match pending_in(home) {
+        // F4 (12-03): K5 never moves K2's home without K2's switch. A real
+        // ~/.k2 with no pending flag is K2's: no move, ever, at this start.
+        Pending::No if k2_core::k5_bridge::home_choice::decide(home) != k2_core::k5_bridge::home_choice::HomeChoice::K2Name => {
+            Gate::Hold("K2's home is here and no switch is pending: K5 never moves it without K2's switch".into())
+        }
         Pending::No => Gate::NoTakeover,
         Pending::Yes { record: Some(r), .. } if r.by.as_deref() == Some(own_app_id) => {
             let Some(dir) = k2_core::k5_bridge::handoff::journal_dir(home) else {
@@ -236,13 +241,44 @@ mod tests {
         assert_eq!(UNDO_HOME_ARG, k2_core::takeover::UNDO_HOME_ARG);
     }
 
-    /// No flag: no takeover, L4's move as built; the engine is never asked.
+    /// F4 and its bite: no pending flag beside a real ~/.k2 (K2 idle, K5
+    /// from the website) never moves it, and the engine is never asked.
+    /// Taking the real-folder rule away makes this fail.
     #[test]
-    fn no_flag_no_question() {
+    fn f4_no_flag_no_move_of_k2s_home() {
         let h = home();
         let ask = |_: &Path| -> Result<(), String> { panic!("asked with no flag") };
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(w) if w.contains("never moves")));
+        // "Start fresh" chosen: still never K2's home.
+        k2_core::k5_bridge::home_choice::choose_fresh(&h, own_uid()).unwrap();
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(_)));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// No K2 home at all (a fresh machine) or one already moved: L4 as built.
+    #[test]
+    fn no_k2_home_no_question() {
+        let h = std::env::temp_dir().join(format!("k5-gate-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&h).unwrap();
+        let ask = |_: &Path| -> Result<(), String> { panic!("asked with no flag") };
+        assert_eq!(decide(Some(&h), "dev.k5.app", &ask), Gate::NoTakeover);
+        std::fs::create_dir_all(h.join(".k5")).unwrap();
+        std::os::unix::fs::symlink(h.join(".k5"), h.join(".k2")).unwrap();
         assert_eq!(decide(Some(&h), "dev.k5.app", &ask), Gate::NoTakeover);
         std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// The daemon's boot stops (exit 77, nothing made) beside an idle K2
+    /// home until the person chooses: the check sits before the home
+    /// migration and the move in `async_main`.
+    #[test]
+    fn f4_the_boot_checks_the_choice_before_anything_touches_a_home() {
+        let main = include_str!("daemon_main.rs");
+        let body = &main[main.find("async fn async_main()").unwrap()..];
+        let check = body.find("home_choice::HomeChoice::Undecided").expect("the choice check");
+        let migrate = body.find("migrate_home_dir()").expect("the home migration");
+        let mv = body.find("k2_core::home_rewrite::at_boot(").expect("the move");
+        assert!(check < migrate && check < mv);
     }
 
     /// K5's flag: move only on the engine's go, asked at the socket in the

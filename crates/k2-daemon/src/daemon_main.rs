@@ -529,6 +529,20 @@ async fn async_main() {
     // A no-op on builds without one; nothing runs ptyd until the switch is on.
     crate::ptyd_status::register_embedded();
 
+    // F4 (12-03): K5 beside an idle K2 home, before the person chose
+    // "Switch from K2" or "Start fresh", starts nothing: no move, no home of
+    // its own yet. Out of its supervisor, exit 77; the app's first screen
+    // asks, and starts the daemon again after the choice.
+    #[cfg(all(unix, k2_bridge_receive))]
+    if k2_core::paths::home_override().is_none() {
+        if let Some(home) = k2_core::paths::home_dir() {
+            if k2_core::k5_bridge::home_choice::decide(&home) == k2_core::k5_bridge::home_choice::HomeChoice::Undecided {
+                eprintln!("[daemon/boot] K2's home is here and nothing is chosen yet (Switch from K2, or Start fresh): starting nothing");
+                release_boot_move_lock();
+                std::process::exit(crate::k5_home::stop_for_good());
+            }
+        }
+    }
     // 0.40.0 rebrand — one-time ~/.k2so → ~/.k2 home migration. MUST
     // run before db::shared(), the port claim, or anything else that
     // touches the home dir; the app's boot path runs the same call, so

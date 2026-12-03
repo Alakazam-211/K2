@@ -1,0 +1,138 @@
+//! Which home a K5 build uses (the coordinator's F4 decision, 12-03): K5
+//! never moves K2's home without K2's switch (the pending flag and the
+//! engine's "go"). So on a computer where K2's `~/.k2` is a real folder:
+//!
+//! - **a switch is pending** (K2 armed it and K5's engine wrote the flag):
+//!   `~/.k2`, which K5's daemon moves at its boot on the engine's "go";
+//! - **the person chose "Start fresh"** (a file in K5's journal folder):
+//!   K5 runs on its own `~/.k5` and K2's home stays K2's, untouched;
+//! - **neither yet** (K5 downloaded from the website): undecided. K5's
+//!   first screen offers "Switch from K2" (which opens K2's switch, the
+//!   signed path) or "Start fresh"; K5's daemon starts nothing until then.
+//!
+//! Anywhere else (`~/.k2` a link into `~/.k5` after a move, or no K2 at
+//! all) the home is reached through `~/.k2` as built.
+//!
+//! Every K5 process (app, daemon, command line) resolves the home through
+//! [`crate::paths::k2_home`], which asks this module in a brand-k5 build,
+//! so they always agree. A K2 or partner build never asks.
+
+use std::path::{Path, PathBuf};
+
+/// The "Start fresh" choice's file, in K5's journal folder.
+pub const START_FRESH_FILE: &str = "start-fresh.json";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HomeChoice {
+    /// `~/.k2`: K5's own after a move (a link), a fresh machine, or K2's
+    /// home while a switch is pending.
+    K2Name,
+    /// `~/.k5`, beside an untouched K2 home.
+    Fresh,
+    /// K2's home is here and nothing is chosen: K5 starts no daemon.
+    Undecided,
+}
+
+fn k2_is_real_folder(user_home: &Path) -> bool {
+    std::fs::symlink_metadata(user_home.join(crate::paths::HOME_DIR_NAME)).is_ok_and(|m| m.is_dir() && !m.file_type().is_symlink())
+}
+
+/// The choice's file for `user_home`.
+pub fn start_fresh_path(user_home: &Path) -> Option<PathBuf> {
+    super::handoff::journal_dir(user_home).map(|d| d.join(START_FRESH_FILE))
+}
+
+/// Whether the person chose "Start fresh".
+pub fn fresh_chosen(user_home: &Path) -> bool {
+    start_fresh_path(user_home).is_some_and(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
+}
+
+/// The rule over the facts in `user_home`.
+pub fn decide(user_home: &Path) -> HomeChoice {
+    if !k2_is_real_folder(user_home) {
+        return HomeChoice::K2Name;
+    }
+    if super::pending::pending_in(user_home).is_pending() {
+        return HomeChoice::K2Name;
+    }
+    if fresh_chosen(user_home) {
+        return HomeChoice::Fresh;
+    }
+    HomeChoice::Undecided
+}
+
+/// The home a brand-k5 process uses in `user_home`: `~/.k5` when fresh or
+/// undecided (nothing of K2's is ever opened then), else `~/.k2`.
+pub fn home_in(user_home: &Path) -> PathBuf {
+    match decide(user_home) {
+        HomeChoice::K2Name => user_home.join(crate::paths::HOME_DIR_NAME),
+        HomeChoice::Fresh | HomeChoice::Undecided => crate::paths::k5_home_in(user_home),
+    }
+}
+
+/// Record "Start fresh" (the first screen's button): K5's journal folder
+/// made private, the file written 0600.
+#[cfg(unix)]
+pub fn choose_fresh(user_home: &Path, uid: u32) -> Result<(), String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = super::handoff::ensure_journal_dir(user_home, uid)?;
+    let path = dir.join(START_FRESH_FILE);
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&path)
+        .map_err(|e| format!("write {}: {e}", path.display()))?;
+    use std::io::Write;
+    f.write_all(b"{\"v\":1}").map_err(|e| e.to_string())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    fn home() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("k5-choice-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn uid() -> u32 {
+        unsafe { libc::getuid() }
+    }
+
+    /// F4: an idle K2 home with no switch pending is never K5's: undecided,
+    /// and the home K5 resolves is its own `~/.k5` (nothing of K2's).
+    #[test]
+    fn an_idle_k2_home_is_never_k5s_without_the_switch() {
+        let h = home();
+        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        assert_eq!(decide(&h), HomeChoice::Undecided);
+        assert_eq!(home_in(&h), h.join(".k5"));
+        // The pending flag (K2's switch): K2's home, for the move.
+        std::fs::write(h.join(".k2").join(super::super::pending::PENDING_FILE), b"{}").unwrap();
+        assert_eq!(decide(&h), HomeChoice::K2Name);
+        assert_eq!(home_in(&h), h.join(".k2"));
+        std::fs::remove_file(h.join(".k2").join(super::super::pending::PENDING_FILE)).unwrap();
+        // "Start fresh": K5's own home; K2's stays K2's.
+        choose_fresh(&h, uid()).unwrap();
+        assert_eq!(decide(&h), HomeChoice::Fresh);
+        assert_eq!(home_in(&h), h.join(".k5"));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// After a move (`~/.k2` a link into `~/.k5`) or on a fresh machine,
+    /// the home is reached through `~/.k2` as built.
+    #[test]
+    fn a_moved_home_or_no_k2_resolves_as_built() {
+        let h = home();
+        assert_eq!(decide(&h), HomeChoice::K2Name, "no K2");
+        std::fs::create_dir_all(h.join(".k5")).unwrap();
+        std::os::unix::fs::symlink(h.join(".k5"), h.join(".k2")).unwrap();
+        assert_eq!(decide(&h), HomeChoice::K2Name, "moved");
+        assert_eq!(home_in(&h), h.join(".k2"));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+}

@@ -54,11 +54,23 @@ pub fn probe(t: &dyn KeeperTransport) -> Option<KeepStatus> {
 
 pub struct KeeperKeyStore<T: KeeperTransport> {
     t: T,
+    /// SHA-256 of the key this process staged (`kek stage` prints it once;
+    /// the helper has no verb to read it back). A commit whose expected key
+    /// isn't this one commits nothing. The helper serves only this daemon's
+    /// user and one daemon runs per user (its singleton lock), so the
+    /// stage-to-commit window is this process's, held under the vault's
+    /// rotation lock.
+    staged: parking_lot::Mutex<Option<[u8; 32]>>,
+}
+
+fn sha(k: &Key32) -> [u8; 32] {
+    use sha2::Digest;
+    sha2::Sha256::digest(k.as_bytes()).into()
 }
 
 impl<T: KeeperTransport> KeeperKeyStore<T> {
     pub fn new(t: T) -> Self {
-        KeeperKeyStore { t }
+        KeeperKeyStore { t, staged: parking_lot::Mutex::new(None) }
     }
 
     fn status(&self) -> Result<KeepStatus> {
@@ -145,15 +157,40 @@ impl<T: KeeperTransport> KeyStore for KeeperKeyStore<T> {
     }
 
     fn stage_next(&self) -> Result<Key32> {
-        Self::key_from(self.t.call(&["keep", "kek", "stage"])?)
+        let k = Self::key_from(self.t.call(&["keep", "kek", "stage"])?)?;
+        *self.staged.lock() = Some(sha(&k));
+        Ok(k)
     }
 
-    fn commit_next(&self) -> Result<()> {
-        self.t.call(&["keep", "kek", "commit"]).map(|_| ())
+    /// The expected key must be the one this process staged. After a
+    /// restart (the open's settle) nothing was staged here: the settle
+    /// passes the key it decided from vault.db, and the helper's staged key
+    /// is the only one there is (no verb stages without printing it to
+    /// this daemon).
+    fn commit_next(&self, expected: &Key32) -> Result<()> {
+        let mut g = self.staged.lock();
+        if let Some(h) = *g {
+            if h != sha(expected) {
+                return Err(super::next_changed());
+            }
+        }
+        self.t.call(&["keep", "kek", "commit"])?;
+        *g = None;
+        Ok(())
     }
 
     fn abort_next(&self) -> Result<()> {
-        self.t.call(&["keep", "kek", "abort"]).map(|_| ())
+        self.t.call(&["keep", "kek", "abort"])?;
+        *self.staged.lock() = None;
+        Ok(())
+    }
+
+    /// Only when this process staged nothing (the open, after a restart).
+    fn commit_staged_at_open(&self) -> Result<()> {
+        if self.staged.lock().is_some() {
+            return Err(super::next_changed());
+        }
+        self.t.call(&["keep", "kek", "commit"]).map(|_| ())
     }
 
     /// `kek abort` with nothing staged drops `kek.prev` (helper 0.46.20;
@@ -161,7 +198,11 @@ impl<T: KeeperTransport> KeyStore for KeeperKeyStore<T> {
     /// `kek.prev` as before). Never while a key is staged: that abort would
     /// drop the staged key.
     fn retire_prev(&self) -> Result<()> {
-        if self.rotation_pending()? {
+        // Held across the check and the abort, so no stage of this process
+        // lands in between (the vault also calls this only under its
+        // rotation lock or at open).
+        let staged = self.staged.lock();
+        if staged.is_some() || self.rotation_pending()? {
             return Ok(());
         }
         self.t.call(&["keep", "kek", "abort"]).map(|_| ())
@@ -297,7 +338,8 @@ mod tests {
         ks.set_anchor(&Anchor { gen: 1, ..Default::default() }).expect("noop");
         assert_eq!(ks.anchor().expect("a").expect("some").gen, 3);
         let n = ks.stage_next().expect("stage");
-        ks.commit_next().expect("commit");
+        assert_eq!(ks.commit_next(&k).expect_err("not the staged key").code, crate::keystore::NEXT_CHANGED);
+        ks.commit_next(&n).expect("commit");
         assert!(ks.load().expect("load").expect("cur") == n);
         assert_eq!(ks.remove().err().expect("refused").code, "keeper_remove_refused");
     }

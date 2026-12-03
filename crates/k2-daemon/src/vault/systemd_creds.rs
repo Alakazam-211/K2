@@ -91,7 +91,7 @@ impl KeyStore for SystemdCredsKeyStore {
         Err(read_only())
     }
 
-    fn commit_next(&self) -> Result<(), VaultError> {
+    fn commit_next(&self, _expected: &Key32) -> Result<(), VaultError> {
         Err(read_only())
     }
 

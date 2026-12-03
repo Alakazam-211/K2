@@ -675,7 +675,7 @@ impl KeyStore for ScratchKeyStore {
     fn stage_next(&self) -> Result<Key32> {
         Err(VaultError::forbidden("scratch_key", "a dry-run key store never rotates"))
     }
-    fn commit_next(&self) -> Result<()> {
+    fn commit_next(&self, _expected: &Key32) -> Result<()> {
         Err(VaultError::forbidden("scratch_key", "a dry-run key store never rotates"))
     }
     fn abort_next(&self) -> Result<()> {

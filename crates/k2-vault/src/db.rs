@@ -380,6 +380,16 @@ pub fn configure(conn: &Connection) -> Result<()> {
     conn.pragma_update(None, "journal_mode", "WAL")?;
     conn.pragma_update(None, "secure_delete", "ON")?;
     conn.pragma_update(None, "synchronous", "FULL")?;
+    // macOS: fsync alone doesn't reach the disk's platter or flash (the
+    // drive caches it); F_FULLFSYNC does. A box key change commits the key
+    // store only after vault.db's switch, so the switch must be durable
+    // first (a power cut otherwise loses the switch but keeps the new key
+    // current). Both the commits and the WAL checkpoints.
+    #[cfg(target_os = "macos")]
+    {
+        conn.pragma_update(None, "fullfsync", "ON")?;
+        conn.pragma_update(None, "checkpoint_fullfsync", "ON")?;
+    }
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     Ok(())
 }

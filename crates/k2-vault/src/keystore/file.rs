@@ -121,10 +121,8 @@ impl KeyStore for FileKeyStore {
         Ok(k)
     }
 
-    fn commit_next(&self) -> Result<()> {
-        if !self.next_path().exists() {
-            return Err(VaultError::conflict("no_staged_kek", "nothing staged"));
-        }
+    fn commit_next(&self, expected: &Key32) -> Result<()> {
+        super::check_staged(Self::read_key(&self.next_path())?, expected)?;
         fs::rename(self.next_path(), self.kek_path())?;
         crate::fsutil::fsync_dir(&self.dir);
         Ok(())
@@ -188,7 +186,10 @@ mod tests {
         let a = ks.init().expect("init");
         let b = ks.stage_next().expect("stage");
         assert!(ks.load().expect("load").expect("cur") == a);
-        ks.commit_next().expect("commit");
+        // Another key than the one staged: nothing is committed.
+        assert_eq!(ks.commit_next(&a).expect_err("not the staged key").code, crate::keystore::NEXT_CHANGED);
+        assert!(ks.load().expect("load").expect("cur") == a);
+        ks.commit_next(&b).expect("commit");
         assert!(ks.load().expect("load").expect("cur") == b);
         ks.remove().expect("remove");
         assert!(ks.load().expect("load").is_none());

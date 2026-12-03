@@ -109,7 +109,8 @@ impl KeyStore for FakeKeyStore {
         Ok(k)
     }
 
-    fn commit_next(&self) -> Result<()> {
+    fn commit_next(&self, expected: &Key32) -> Result<()> {
+        super::check_staged(self.next.lock().as_ref().map(Key32::from_bytes), expected)?;
         if *self.lose_commit_write.lock() {
             return Ok(());
         }

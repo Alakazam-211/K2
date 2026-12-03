@@ -111,16 +111,17 @@ impl KeychainKeyStore {
         })
     }
 
-    /// The anchor isn't secret: same delete-then-add, data read back.
+    /// The anchor isn't secret, but it guards against rollback: the same
+    /// delete, add, check as a key (its access list checked too).
     fn write_anchor_item(&self, bytes: &[u8]) -> Result<(), VaultError> {
-        let err = |e: ExactError| VaultError::new("keychain_error", 500, format!("couldn't save to the Keychain ({e})"));
-        let trusted = self.items.trusted(&self.trusted).map_err(err)?;
-        self.items.delete(SERVICE, ANCHOR).map_err(err)?;
-        self.items.add(SERVICE, ANCHOR, None, bytes, &trusted).map_err(err)?;
-        match self.items.read(SERVICE, ANCHOR).map_err(err)? {
-            Some(b) if b == bytes => Ok(()),
-            _ => Err(VaultError::new("keychain_error", 500, "the vault anchor didn't read back")),
-        }
+        keychain_exact::write_exact(self.items.as_ref(), SERVICE, ANCHOR, None, bytes, &self.trusted)
+            .map_err(|e| VaultError::new("keychain_error", 500, format!("couldn't save the vault anchor to the Keychain ({e})")))
+    }
+
+    /// Whether the item at `account` is exactly as this store writes it.
+    fn exact(&self, account: &str) -> Result<Option<bool>, VaultError> {
+        keychain_exact::is_exact(self.items.as_ref(), SERVICE, account, &self.trusted)
+            .map_err(|e| VaultError::new("keychain_error", 500, format!("couldn't read the vault key's access list ({e})")))
     }
 
     fn delete(&self, account: &str) -> Result<(), VaultError> {
@@ -193,9 +194,10 @@ impl KeyStore for KeychainKeyStore {
         Ok(k)
     }
 
-    fn commit_next(&self) -> Result<(), VaultError> {
+    fn commit_next(&self, expected: &Key32) -> Result<(), VaultError> {
         let n = self.read(NEXT)?.ok_or_else(|| VaultError::conflict("no_staged_kek", "nothing staged"))?;
         let k = Self::key_from(n)?;
+        k2_vault::keystore::check_staged(Some(k.duplicate()), expected)?;
         self.write_key(KEK, k.as_bytes())?;
         self.delete(NEXT)
     }
@@ -218,6 +220,28 @@ impl KeyStore for KeychainKeyStore {
             Some(v) => Ok(Some(Self::key_from(v)?)),
             None => Ok(None),
         }
+    }
+
+    /// The staged item must be exactly this store's (an item another
+    /// program made, with a vault.db made to match, is never promoted).
+    fn vouch_staged(&self) -> Result<(), VaultError> {
+        match self.exact(NEXT)? {
+            Some(true) => Ok(()),
+            Some(false) => Err(VaultError::tamper("the staged vault key isn't this program's own Keychain item; it is not made current")),
+            None => Err(VaultError::internal("the staged vault key is gone")),
+        }
+    }
+
+    /// After the open checked vault.db against the key: a key item that
+    /// isn't exactly this store's (written before 0.46.20, or with a wider
+    /// list) is written again with the daemon-only list.
+    fn tighten_access(&self) -> Result<(), VaultError> {
+        if self.exact(KEK)? == Some(false) {
+            let Some(mut v) = self.read(KEK)? else { return Ok(()) };
+            let k = Self::key_from(std::mem::take(&mut v))?;
+            self.write_key(KEK, k.as_bytes())?;
+        }
+        Ok(())
     }
 }
 

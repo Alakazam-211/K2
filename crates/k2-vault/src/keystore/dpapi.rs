@@ -170,10 +170,8 @@ impl KeyStore for DpapiKeyStore {
         Ok(k)
     }
 
-    fn commit_next(&self) -> Result<()> {
-        if !self.next_path().exists() {
-            return Err(VaultError::conflict("no_staged_kek", "nothing staged"));
-        }
+    fn commit_next(&self, expected: &Key32) -> Result<()> {
+        super::check_staged(Self::read_key(&self.next_path())?, expected)?;
         fs::rename(self.next_path(), self.kek_path())?;
         crate::fsutil::fsync_dir(&self.dir);
         Ok(())
@@ -214,7 +212,8 @@ mod tests {
         assert!(k2_winsec::is_owner_only(&t.path().join("vault/key/kek.dpapi")).expect("dacl"));
         assert_eq!(ks.init().err().expect("exists").code, "kek_exists");
         let n = ks.stage_next().expect("stage");
-        ks.commit_next().expect("commit");
+        assert_eq!(ks.commit_next(&k).expect_err("not the staged key").code, crate::keystore::NEXT_CHANGED);
+        ks.commit_next(&n).expect("commit");
         assert!(ks.load().expect("load").expect("cur") == n);
         // A flipped byte is refused loudly, never read as a key.
         let mut bad = fs::read(t.path().join("vault/key/kek.dpapi")).unwrap();

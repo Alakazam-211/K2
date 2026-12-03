@@ -281,3 +281,43 @@ fn a_finished_rotation_retires_the_old_key_and_a_pending_one_keeps_it() {
     assert!((*helper.kek.lock()).expect("kek") != k2);
     assert_secret_reads(&v);
 }
+
+/// Two box key changes at once (two confirms of `kek rotate`, or one
+/// racing K5's re-key after the handover) run one after the other: each
+/// finishes, and the vault always opens with the key its store says. The
+/// staged-step hook sleeps to make the two overlap.
+#[test]
+fn two_rotations_at_once_leave_the_vault_on_its_stores_key() {
+    let t = TestDir::new("rot-race");
+    let ks = Arc::new(FakeKeyStore::new());
+    let v = Arc::new(open_with(t.path(), ks.clone()).expect("open"));
+    put_secret(&v);
+    let errors = parking_lot::Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for who in 0..2 {
+            let (v, errors) = (v.clone(), &errors);
+            s.spawn(move || {
+                for _ in 0..20 {
+                    let mut at = |step: RotateStep| {
+                        if step == RotateStep::Staged || step == RotateStep::Checked {
+                            std::thread::sleep(std::time::Duration::from_millis(2));
+                        }
+                        true
+                    };
+                    let r = if who == 0 { v.kek_rotate_steps("owner:test", &mut at) } else { v.rekey_as_system_steps("race-test", "race-test-line", &mut at) };
+                    if let Err(e) = r {
+                        errors.lock().push(format!("{}: {}", e.code, e.hint));
+                    }
+                }
+            });
+        }
+    });
+    assert!(errors.lock().is_empty(), "every change finished: {:?}", errors.lock());
+    assert_secret_reads(&v);
+    drop(v);
+    let (cur, next) = ks.keys();
+    assert_eq!(next, None, "nothing left staged");
+    let v = open_with(t.path(), ks.clone()).unwrap_or_else(|e| panic!("the vault opens with its store's key: {} {}", e.code, e.hint));
+    assert_eq!(ks.keys().0, cur);
+    assert_secret_reads(&v);
+}

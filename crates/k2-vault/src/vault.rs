@@ -640,6 +640,10 @@ pub struct LocalVault {
     /// One `k2 vault file` at a time reads a one-time secret, so a second
     /// caller racing the first can't get it too.
     once_gate: Mutex<()>,
+    /// One box key change at a time (stage, wrap, switch, commit, retire):
+    /// two at once could stage over each other, and the commit would make
+    /// current a key vault.db isn't wrapped to.
+    rotate_lock: Mutex<()>,
 }
 
 /// How a `k2 vault run` use is audited (consumer `run:<session id>`,
@@ -781,6 +785,7 @@ impl LocalVault {
             card_changes: Mutex::new(0),
             card_changed: Condvar::new(),
             once_gate: Mutex::new(()),
+            rotate_lock: Mutex::new(()),
         };
         if v.dir.join(crate::boxmove::FROZEN_MARKER).exists() {
             v.frozen.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -789,6 +794,11 @@ impl LocalVault {
             v.info_once(ROTATION_SETTLED_NOTE.to_string());
         }
         v.check_anchor(&header)?;
+        // vault.db opened with this key: an item of the store that is wider
+        // than it should be is narrowed now (best effort, said in doctor).
+        if let Err(e) = v.ks.tighten_access() {
+            v.info_once(format!("the box key's store item wasn't narrowed to this program yet ({}); the next start tries again", e.code));
+        }
         v.verify_all();
         // The full audit chain, once, off the sign path (item 3).
         v.verify_audit_full();
@@ -3080,6 +3090,10 @@ impl LocalVault {
 
     fn rotate_kek(&self, stamp: &str, action: &str, at: &mut dyn FnMut(RotateStep) -> bool) -> Result<()> {
         let stopped = |s: RotateStep| VaultError::internal(format!("box key change stopped at {s:?}"));
+        // One change at a time, from the pending check to the retire: two
+        // could stage over each other, and the first one's commit would
+        // make current a key vault.db isn't wrapped to.
+        let _one = self.rotate_lock.lock();
         if self.ks.rotation_pending()? {
             // Staging again would overwrite a key vault.db may already be
             // wrapped to; the next open settles it first.
@@ -3118,16 +3132,32 @@ impl LocalVault {
             Ok(true) => {}
             Ok(false) => return Err(stopped(RotateStep::MidSwitch)),
             Err(e) => {
-                undo();
-                return Err(e);
+                // A failed commit may still have landed (WAL: the frames
+                // can be written when commit reports an error). Decide from
+                // vault.db as it is now, never blindly.
+                match self.adopt_if_switched(&next) {
+                    Ok(false) => {
+                        undo();
+                        return Err(e);
+                    }
+                    Ok(true) => {}
+                    Err(_) => {
+                        // Can't tell: leave the change pending (the side
+                        // row and the staged key); the next open settles it
+                        // from the header.
+                        self.tamper_once(format!("box key change: the switch reported {} and vault.db couldn't be read back; it settles at the next open", e.code));
+                        return Err(e);
+                    }
+                }
             }
         }
         if !at(RotateStep::Switched) {
             return Err(stopped(RotateStep::Switched));
         }
         // vault.db is on the new key now: never abort past this point. A
-        // failed commit stays pending and the next open finishes it.
-        self.ks.commit_next()?;
+        // failed commit stays pending and the next open finishes it. The
+        // store commits only the key this change staged.
+        self.ks.commit_next(&next)?;
         // The switch committed (no side row) and the store made the new key
         // current: the retired key goes. A failure leaves it for the next
         // open's settle.
@@ -3135,6 +3165,26 @@ impl LocalVault {
             self.info_once(format!("the retired box key wasn't dropped yet ({}); the next start drops it", e.code));
         }
         Ok(())
+    }
+
+    /// After a switch that reported an error: `Ok(true)` when vault.db's
+    /// header is in fact MACed under `next` (the commit landed). This vault
+    /// then takes the new key in memory and writes its anchor, as a
+    /// switch that reported success does. `Ok(false)`: still on the old
+    /// key. `Err`: the header can't be read.
+    fn adopt_if_switched(&self, next: &Key32) -> Result<bool> {
+        let mut keys = self.keys.write();
+        let conn = self.conn.lock();
+        let (h, mac) = load_header(&conn)?.ok_or_else(|| VaultError::internal("header"))?;
+        drop(conn);
+        if !header_opens_with(next, &self.vid, &h, &mac) {
+            return Ok(false);
+        }
+        keys.header = hkdf32(next.as_bytes(), &self.vid, crypto::INFO_HEADER);
+        keys.boxw = hkdf32(next.as_bytes(), &self.vid, crypto::INFO_BOX_WRAP);
+        drop(keys);
+        self.write_anchor(&h);
+        Ok(true)
     }
 
     /// Step 2: the data key wrapped to `next`, beside the live wrap.
@@ -4853,7 +4903,7 @@ fn settle_rotation(conn: &Connection, ks: &dyn KeyStore, h: &Header, mac: &[u8],
     let next = match ks.load_next() {
         Ok(n) => n,
         Err(e) if e.code == crate::keystore::NEXT_UNREADABLE => {
-            ks.commit_next()?;
+            ks.commit_staged_at_open()?;
             clear_next_wrap(conn)?;
             let now = ks.load()?;
             if now.as_ref().is_some_and(|k| header_opens_with(k, vid, h, mac)) {
@@ -4865,8 +4915,12 @@ fn settle_rotation(conn: &Connection, ks: &dyn KeyStore, h: &Header, mac: &[u8],
     };
     match next {
         Some(n) if header_opens_with(&n, vid, h, mac) => {
+            // Rolled forward only from a staged key the store vouches is its
+            // own (an item another program planted, with a vault.db made to
+            // match, is never promoted).
+            ks.vouch_staged()?;
             clear_next_wrap(conn)?;
-            if ks.commit_next().is_err() {
+            if ks.commit_next(&n).is_err() {
                 return Ok((Some(n), true));
             }
             if ks.rotation_pending()? {

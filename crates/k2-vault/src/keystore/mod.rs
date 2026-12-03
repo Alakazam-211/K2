@@ -106,8 +106,11 @@ pub trait KeyStore: Send + Sync {
     fn stage_next(&self) -> Result<Key32>;
 
     /// Phase 2: the staged KEK becomes current (after the caller re-wrapped
-    /// and verified the vault).
-    fn commit_next(&self) -> Result<()>;
+    /// and verified the vault). `expected` is the key this change staged:
+    /// a store whose staged key is anything else commits nothing and
+    /// answers [`next_changed`] (another change staged over it; making that
+    /// one current would leave vault.db on a key that exists nowhere).
+    fn commit_next(&self, expected: &Key32) -> Result<()>;
 
     /// Drop a staged KEK.
     fn abort_next(&self) -> Result<()>;
@@ -135,8 +138,49 @@ pub trait KeyStore: Send + Sync {
     fn retire_prev(&self) -> Result<()> {
         Ok(())
     }
+
+    /// The open's settle, for a store that can't hand its staged key back
+    /// ([`NEXT_UNREADABLE`]): make it current with no expected key. Only at
+    /// open, before the vault exists, so no change of this process can be
+    /// staging. Stores that can hand the key back never need it.
+    fn commit_staged_at_open(&self) -> Result<()> {
+        Err(crate::error::VaultError::internal("this key store hands its staged key back; commit it by its bytes"))
+    }
+
+    /// Before the open rolls a stopped change forward to the staged key:
+    /// `Err` (tamper) when the store can tell the staged key isn't its own
+    /// (the macOS Keychain: an item another program made). Stores that
+    /// can't tell answer `Ok`.
+    fn vouch_staged(&self) -> Result<()> {
+        Ok(())
+    }
+
+    /// After the open checked vault.db against the current key: a store
+    /// that can narrow who may read its key item (the macOS Keychain: an
+    /// item written before 0.46.20) does it now. Others answer `Ok`.
+    fn tighten_access(&self) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// The error code a store gives when it keeps a staged KEK it can't hand
 /// back (see [`KeyStore::load_next`]).
 pub const NEXT_UNREADABLE: &str = "keystore_next_unreadable";
+
+/// The code of [`next_changed`].
+pub const NEXT_CHANGED: &str = "kek_next_changed";
+
+/// A commit refused because the staged key isn't the one expected.
+pub fn next_changed() -> crate::error::VaultError {
+    crate::error::VaultError::conflict(NEXT_CHANGED, "the staged box key isn't the one this change made; nothing was committed")
+}
+
+/// Check a store's staged key against the one a change staged: `Ok` only
+/// when they are the same bytes.
+pub fn check_staged(staged: Option<Key32>, expected: &Key32) -> Result<()> {
+    match staged {
+        Some(k) if k == *expected => Ok(()),
+        Some(_) => Err(next_changed()),
+        None => Err(crate::error::VaultError::conflict("no_staged_kek", "nothing staged")),
+    }
+}

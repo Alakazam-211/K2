@@ -97,12 +97,13 @@ d = json.loads(sys.stdin.read())
 if os.environ["HG_JSON"] == "true":
     print(json.dumps(d))
     sys.exit(0)
-groups = [g for g in d.get("groups") or [] if isinstance(g, dict)]
+groups = d.get("groups") if isinstance(d, dict) and isinstance(d.get("groups"), list) else []
+groups = [g for g in groups if isinstance(g, dict)]
 if not groups:
     print("No Home groups yet. They are made on Home (the group bar), by the person.")
     sys.exit(0)
 for g in groups:
-    print("  %-24s %s" % (g.get("name") or "?", g.get("id") or ""))
+    print("  %-24s %s" % (str(g.get("name") or "?"), str(g.get("id") or "")))
 '
             ;;
         add)
@@ -124,8 +125,11 @@ d = json.loads(sys.stdin.read())
 if os.environ["HG_JSON"] == "true":
     print(json.dumps(d))
     sys.exit(0)
-g = (d.get("group") or {}).get("name") or "?"
-w = d.get("workspace") or "it"
+if not isinstance(d, dict):
+    d = {}
+g = d.get("group") if isinstance(d.get("group"), dict) else {}
+g = str(g.get("name") or "?")
+w = str(d.get("workspace") or "it")
 if d.get("dryRun"):
     print("DRY RUN: %s would go in Home group %s." % (w, g))
 elif d.get("changed"):

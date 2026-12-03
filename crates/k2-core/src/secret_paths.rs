@@ -295,7 +295,21 @@ fn outbound_token_present(text: &str) -> bool {
         || ["sk-ant-", "sk-proj-", "sk_live_", "rk_live_", "xoxb-", "xoxp-", "xoxa-", "xoxs-"]
             .iter()
             .any(|p| prefixed_token_present(text, p))
-        || ["k2skn_", "k2rs_"].iter().any(|p| k2_token_present(text, p))
+        || k2_secret_present(text)
+}
+
+/// K2 secrets with one fixed shape, 43 base62 characters: only that shape
+/// is one, so an identifier that starts the same way never is.
+const K2_EXACT_43: &[&str] = &["k2skn_", "k2rs_"];
+
+/// A K2 secret, by any prefix in [`crate::token_prefixes::ALL`]: the 43
+/// base62 characters most of them have, or, for a prefix not in
+/// [`K2_EXACT_43`], a [`bounded_token_present`] run (16+ token characters
+/// with a digit).
+fn k2_secret_present(text: &str) -> bool {
+    crate::token_prefixes::ALL
+        .iter()
+        .any(|p| k2_token_present(text, p) || (!K2_EXACT_43.contains(p) && bounded_token_present(text, p)))
 }
 
 /// `prefix` then at least 16 token characters, a digit among them: placeholder
@@ -521,7 +535,8 @@ fn is_b64url(b: u8) -> bool {
 /// template and `add`, prd-agent-templates-v1 §7). Only token shapes, so a
 /// charter that talks about secrets ("never put a private key in chat") is
 /// never refused:
-/// - K2's own tokens: `k2skn_` / `k2rs_` (43 base62), `k2sk_` / `k2pp_`;
+/// - K2's own tokens: `k2skn_` / `k2rs_` (43 base62), `k2sk_` / `k2pp_`
+///   (keys), and every other prefix in [`crate::token_prefixes::ALL`];
 /// - `sk-` (incl. `sk-ant-`, `sk-proj-`), `ghp_` and the other `gh?_`,
 ///   `github_pat_`, `xoxb-` / `xoxp-`: at least 16 token characters with a
 ///   digit among them (a placeholder like `sk-your-key-here` has none);
@@ -540,11 +555,14 @@ fn secret_kind(line: &str) -> Option<&'static str> {
             return Some("a private key");
         }
     }
-    if ["k2skn_", "k2rs_"].iter().any(|p| k2_token_present(line, p)) {
+    if K2_EXACT_43.iter().any(|p| k2_token_present(line, p)) {
         return Some(concat!("a ", product_name!(), " token"));
     }
     if ["k2sk_", "k2pp_"].iter().any(|p| bounded_token_present(line, p)) {
         return Some(concat!("a ", product_name!(), " key"));
+    }
+    if k2_secret_present(line) {
+        return Some(concat!("a ", product_name!(), " token"));
     }
     if bounded_token_present(line, "sk-ant-") {
         return Some("an Anthropic API key");
@@ -810,6 +828,27 @@ mod tests {
         let scan = scan_attachment("photo.bin", b"\0\x01\x02 password = hunter2hunter2\n");
         assert_eq!(scan.hit, None, "assignment words in a binary file are noise");
         assert!(!scan.read_as_text);
+    }
+
+    /// Every K2 token prefix in the registry is a hit in a file leaving in an
+    /// email and on an agent-template line, in the 43-character shape and as
+    /// a shorter run with a digit (except the two exact-shape prefixes).
+    #[test]
+    fn every_k2_token_prefix_is_found_outbound_and_on_a_template_line() {
+        for p in crate::token_prefixes::ALL {
+            for s in [crate::token_prefixes::sample_43(p), format!("{p}deadbeef12345678")] {
+                if K2_EXACT_43.contains(p) && s.len() != p.len() + 43 {
+                    assert_eq!(scan_attachment("a.txt", format!("x {s}\n").as_bytes()).hit, None, "{s}: only the exact shape");
+                    continue;
+                }
+                assert_eq!(scan_attachment("a.txt", format!("x {s}\n").as_bytes()).hit, Some(SecretHit::Content), "{s}");
+                let kind = secret_line(&format!("intro\nuse {s} here")).map(|(line, kind)| (line, kind.to_string()));
+                assert!(kind.as_ref().is_some_and(|(line, k)| *line == 2 && k.contains(product_name!())), "{s}: {kind:?}");
+            }
+        }
+        // A word that only starts like one, with no digit, is no hit.
+        assert_eq!(scan_attachment("a.txt", b"fn k2pr_token_is_refused_when_used_twice() {}\n").hit, None);
+        assert_eq!(secret_line("k2mfa_ codes are six digits"), None);
     }
 
     /// The list clone and Threads use takes the new folders, not the new token

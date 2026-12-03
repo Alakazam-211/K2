@@ -304,7 +304,7 @@ mod tests {
         ];
         for f in claude_fixtures() {
             for text in [f.jsonl, f.meta] {
-                for mark in secret_marks {
+                for mark in secret_marks.iter().chain(crate::token_prefixes::ALL) {
                     assert!(!text.contains(mark), "{}: fixture contains {mark:?}", f.name);
                 }
                 // `sk-` as a key prefix, not inside a word ("task-id").

@@ -81,6 +81,15 @@ fn safe_path_keeps_no_query_fragment_params_or_host() {
 }
 
 #[test]
+fn safe_path_redacts_a_segment_with_any_k2_token_prefix() {
+    for p in crate::token_prefixes::ALL {
+        let s = crate::token_prefixes::sample(p);
+        assert_eq!(safe_path(&format!("/x/{s}/y")), "/x/[redacted]/y", "{p}");
+        assert_eq!(safe_path(&format!("/x/{s};v=1")), "/x/[redacted]", "{p}");
+    }
+}
+
+#[test]
 fn visitor_keys_group_one_day_and_never_show_the_address() {
     let k1 = [7u8; 32];
     let k2 = [8u8; 32];

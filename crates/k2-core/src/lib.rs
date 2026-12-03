@@ -367,6 +367,8 @@ pub mod fs_commands;
 pub mod fs_link_free_copy;
 pub mod file_links;
 pub mod secret_paths;
+/// Every prefix of a K2-issued secret, for each redaction list.
+pub mod token_prefixes;
 pub mod fs_compress;
 pub mod fs_extract;
 /// Resumable chunked upload for app guests (part bound to the guest).

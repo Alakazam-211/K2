@@ -17,18 +17,10 @@ pub const MAX_LINE_CHARS: usize = 80;
 /// Literal marker that replaces a redacted value.
 const REDACTED: &str = "***";
 
-/// Token prefixes that mark a secret. Matched at a word start only, so
-/// `task-list` never trips `sk-`.
-const SECRET_PREFIXES: &[&str] = &[
-    "k2skn_",
-    "k2sk_",
-    // 0.46.9 (sign-in door vs-live V9): the door's one-time code, the
-    // set-password tokens and a device's refresh token.
-    "k2lgn_",
-    "k2chg_",
-    "k2inv_",
-    "k2skr_",
-    "k2rs_",
+/// Other services' token prefixes that mark a secret; K2's own are
+/// [`crate::token_prefixes::ALL`] (see [`secret_prefixes`]). Matched at a
+/// word start only, so `task-list` never trips `sk-`.
+const VENDOR_SECRET_PREFIXES: &[&str] = &[
     "sk-",
     "ghp_",
     "gho_",
@@ -47,6 +39,12 @@ const SECRET_PREFIXES: &[&str] = &[
     "xoxs-",
     "xoxr-",
 ];
+
+/// Every prefix that marks a secret: each K2 token prefix, then the
+/// vendors'.
+fn secret_prefixes() -> impl Iterator<Item = &'static str> {
+    crate::token_prefixes::ALL.iter().chain(VENDOR_SECRET_PREFIXES).copied()
+}
 
 /// Words that make a `key=value` / `key: value` / `--key value` a secret
 /// (matched inside the lowercased key, 0.46.5): `api_key=`, `--auth-token`,
@@ -393,7 +391,7 @@ fn redact_prefixed_secrets(t: &str) -> String {
             if !at_word_start {
                 continue;
             }
-            if let Some(p) = SECRET_PREFIXES.iter().find(|p| rest[idx..].starts_with(**p)) {
+            if let Some(p) = secret_prefixes().find(|p| rest[idx..].starts_with(p)) {
                 let after = &rest[idx + p.len()..];
                 let run = after
                     .find(|c: char| matches!(c, '"' | '\'' | ',' | ';' | '&' | '|' | ')' | '('))
@@ -611,5 +609,21 @@ mod tests {
         let cmd = format!("{} GH=ghp_{}", "a".repeat(60), "b".repeat(40));
         let line = bash(&cmd);
         assert!(!line.contains("ghp_"), "{line}");
+    }
+
+    /// Every K2 token prefix in the registry is redacted, in a command line,
+    /// in free text and in a child's label.
+    #[test]
+    fn every_k2_token_prefix_is_redacted() {
+        for p in crate::token_prefixes::ALL {
+            let s = crate::token_prefixes::sample(p);
+            for (what, out) in [
+                ("redact", redact(&format!("curl -d {s} https://x"))),
+                ("line", bash(&format!("echo {s}"))),
+                ("label", short_label(&format!("job {s}")).expect("a label")),
+            ] {
+                assert!(!out.contains("deadbeef1234") && !out.contains(p), "{p} survives {what}: {out}");
+            }
+        }
     }
 }

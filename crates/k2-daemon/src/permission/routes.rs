@@ -178,9 +178,10 @@ pub(crate) fn secret_shaped(s: &str) -> bool {
     if k2_core::llm_accounts::looks_like_secret(s) {
         return true;
     }
-    const PREFIXES: &[&str] = &["k2skn_", "k2sk_", "k2rs_", "ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "sk-", "AKIA", "-----BEGIN"];
+    // K2's own prefixes are the registry's; these are other services'.
+    const VENDOR_PREFIXES: &[&str] = &["ghp_", "gho_", "github_pat_", "xoxb-", "xoxp-", "sk-", "AKIA", "-----BEGIN"];
     s.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '"' | '\'' | '=' | ':'))
-        .any(|w| PREFIXES.iter().any(|p| w.starts_with(p) && w.len() >= p.len() + 8))
+        .any(|w| k2_core::token_prefixes::ALL.iter().chain(VENDOR_PREFIXES).any(|p| w.starts_with(p) && w.len() >= p.len() + 8))
 }
 
 fn check_why(why: Option<&str>) -> Result<String, CliResponse> {
@@ -938,7 +939,7 @@ fn list(workspace_id: &str, area: Option<&str>, search: Option<&str>) -> CliResp
 
 #[cfg(test)]
 mod value_tests {
-    use super::{check_value, is_content_hash};
+    use super::{check_value, is_content_hash, secret_shaped};
 
     fn refused(v: &str) -> bool {
         match check_value("spec", v) {
@@ -971,5 +972,18 @@ mod value_tests {
         }
         assert!(refused("k2sk_0123456789abcdef"), "a token prefix is refused whatever its length");
         assert!(!refused("0123456789ab"), "a 12-hex short form was never secret-shaped");
+    }
+
+    /// Every K2 token prefix in the registry is secret-shaped on a card:
+    /// alone, after `=` and inside a sentence.
+    #[test]
+    fn every_k2_token_prefix_is_secret_shaped_on_a_card() {
+        for p in k2_core::token_prefixes::ALL {
+            let t = k2_core::token_prefixes::sample(p);
+            for text in [t.clone(), format!("token={t}"), format!("I need it for {t}, today")] {
+                assert!(secret_shaped(&text), "{p}: {text}");
+            }
+            assert!(!secret_shaped(&format!("{p} is a prefix")), "{p}: a bare prefix is no secret");
+        }
     }
 }

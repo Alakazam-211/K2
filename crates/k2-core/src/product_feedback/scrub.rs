@@ -10,9 +10,9 @@
 //! 3. secret-looking flags (`--token x`, `--password=x`), `KEY=value` with
 //!    a secret-looking key, `X-Api-Key: x`, URL userinfo and query values
 //!    (`cli_folder_trust::scan::mask_url`) and long token-shaped words;
-//! 4. K2 credentials by prefix (`k2c_`, `k2sk_`, `k2skn_`, `k2rs_`,
-//!    `k2dl_`, `k2v://`), agent passports, JWTs, `sk-`/`sk-ant-` and other
-//!    vendor key shapes;
+//! 4. K2 credentials by prefix (every prefix in
+//!    [`crate::token_prefixes::ALL`], and `k2v://`), agent passports, JWTs,
+//!    `sk-`/`sk-ant-` and other vendor key shapes;
 //! 5. names: every known workspace path → `<workspace-N>`, the home path →
 //!    `~`, workspace/App/agent names, federation peers and Connect labels
 //!    other than this box's → `<workspace-N>`, `<app-N>`, `<agent-N>`,
@@ -205,8 +205,26 @@ fn is_email(s: &str) -> bool {
         && local.bytes().all(|b| b.is_ascii_alphanumeric() || b".+_-%".contains(&b))
 }
 
-const K2_PREFIXES: &[&str] = &["k2c_", "k2sk_", "k2skn_", "k2rs_", "k2dl_"];
 const VENDOR_PREFIXES: &[&str] = &["sk-ant-", "sk-", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "xoxb-", "xoxp-", "glpat-", "AKIA"];
+
+/// A K2 secret: a prefix in [`crate::token_prefixes::ALL`] and at least
+/// six characters after it.
+fn k2_credential(w: &str) -> bool {
+    crate::token_prefixes::prefix_of(w).is_some_and(|p| w.len() >= p.len() + 6)
+}
+
+/// `w` with each K2 secret in it replaced: `w` itself, or a segment of a
+/// path or URL (`/_k2/transfers/<token>`). `None` when it holds none.
+fn k2_swept(w: &str) -> Option<String> {
+    if k2_credential(w) {
+        return Some("[k2-credential]".into());
+    }
+    if !w.contains('/') {
+        return None;
+    }
+    let swept = w.split('/').map(|seg| if k2_credential(seg) { "[k2-credential]" } else { seg }).collect::<Vec<_>>().join("/");
+    (swept != w).then_some(swept)
+}
 
 /// One word's core → its replacement, or `None` to keep it.
 fn classify_core(core: &str) -> Option<String> {
@@ -216,8 +234,8 @@ fn classify_core(core: &str) -> Option<String> {
     if core.contains("k2v://") {
         return Some("[k2v-ref]".into());
     }
-    if K2_PREFIXES.iter().any(|p| core.starts_with(p) && core.len() >= p.len() + 6) {
-        return Some("[k2-credential]".into());
+    if let Some(swept) = k2_swept(core) {
+        return Some(if swept.contains("://") { crate::cli_folder_trust::scan::mask_url(&swept) } else { swept });
     }
     if VENDOR_PREFIXES.iter().any(|p| core.starts_with(p) && core.len() >= p.len() + 12) {
         return Some("[api-key]".into());
@@ -302,7 +320,8 @@ fn words_line(line: &str) -> String {
                     continue;
                 }
                 out.push_str(lead);
-                out.push_str(k);
+                // A path before a query (`/_k2/transfers/<token>?x=1`).
+                out.push_str(&k2_swept(k).unwrap_or_else(|| k.to_string()));
                 out.push('=');
                 if secretish(k) {
                     out.push_str("[secret]");
@@ -452,9 +471,32 @@ mod tests {
         ] {
             assert_eq!(s(&format!("got {input}.")), format!("got {want}."), "{input}");
         }
+        // A path keeps its other segments.
+        assert_eq!(s("GET /_k2/transfers/k2dn_abcdef123456 200"), "GET /_k2/transfers/[k2-credential] 200");
+        assert_eq!(s("GET /_k2/transfers/k2dn_ 200"), "GET /_k2/transfers/k2dn_ 200", "a bare prefix is no secret");
         // A plain session uuid and a git sha stay (they are not secrets).
         assert_eq!(s("session 0e5f5de8-7619-4ba4-9753-32c5470b2346"), "session 0e5f5de8-7619-4ba4-9753-32c5470b2346");
         assert_eq!(s("at 3c0240d91a1b2c3d4e5f60718293a4b5c6d7e8f9"), "at 3c0240d91a1b2c3d4e5f60718293a4b5c6d7e8f9");
+    }
+
+    /// This text leaves the box: every K2 token prefix in the registry is
+    /// scrubbed, alone, after `=` and inside a URL's path.
+    #[test]
+    fn every_k2_token_prefix_is_scrubbed() {
+        for p in crate::token_prefixes::ALL {
+            let t = crate::token_prefixes::sample(p);
+            assert_eq!(s(&format!("got {t}.")), "got [k2-credential].", "{p}");
+            for input in [
+                format!("pass={t} next"),
+                format!("GET /_k2/transfers/{t} 200"),
+                format!("GET /a/{t}/b?x=1 200"),
+                format!("fetch https://h.example/_k2/transfers/{t} failed"),
+                format!("\"{t}\""),
+            ] {
+                let out = s(&input);
+                assert!(!out.contains("deadbeef1234") && !out.contains(p), "{p} survives: {input} -> {out}");
+            }
+        }
     }
 
     #[test]

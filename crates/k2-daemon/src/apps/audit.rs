@@ -248,17 +248,27 @@ struct Refused {
 
 /// K2's words for the App's log: one line, no control characters, no
 /// pass or key, cut to [`HINT_MAX`]. A word is redacted when it, or any
-/// part of it after `=`, `:` or `?` (`token=…`), is shaped like a K2 pass or
-/// key (`k2skn_…`, `k2sk_…`, `k2skr_…`, `k2hs_…`), a JWT (`eyJ…`), or a
-/// long opaque token: 32+ characters of letters, digits, `_`, `-` or `.`
-/// (security review, 0.46.4: JWT-shaped tokens carry `.` and `-`).
+/// part of it after `=`, `:` or `?` (`token=…`), is shaped like a K2
+/// secret (any prefix in `k2_core::token_prefixes::ALL`), a JWT (`eyJ…`),
+/// or a long opaque token: 32+ characters of letters, digits, `_`, `-` or
+/// `.` (security review, 0.46.4: JWT-shaped tokens carry `.` and `-`). A
+/// path segment with a K2 secret prefix (`/_k2/transfers/<token>`) is one
+/// too.
 pub fn log_safe(raw: &str) -> String {
     log_safe_cut(raw, HINT_MAX)
 }
 
+fn trimmed(part: &str) -> &str {
+    part.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+}
+
+fn k2_prefixed(part: &str) -> bool {
+    k2_core::token_prefixes::prefix_of(trimmed(part)).is_some()
+}
+
 fn secret_shaped(part: &str) -> bool {
-    let bare = part.trim_matches(|c: char| !c.is_ascii_alphanumeric() && c != '_');
-    ["k2skn_", "k2sk_", "k2skr_", "k2hs_", "k2lgn_", "k2chg_", "k2inv_"].iter().any(|p| bare.starts_with(p))
+    let bare = trimmed(part);
+    k2_prefixed(bare)
         || (bare.starts_with("eyJ") && bare.len() >= 16)
         || (bare.len() >= 32 && bare.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.')))
 }
@@ -268,7 +278,7 @@ fn log_safe_cut(raw: &str, max: usize) -> String {
     let flat: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let mut out: Vec<String> = Vec::new();
     for w in flat.split_whitespace() {
-        let secret = secret_shaped(w) || w.split(['=', ':', '?', '&']).any(secret_shaped);
+        let secret = secret_shaped(w) || w.split(['=', ':', '?', '&']).any(secret_shaped) || w.split('/').any(k2_prefixed);
         out.push(if secret { "[redacted]".to_string() } else { w.to_string() });
     }
     let mut s = out.join(" ");
@@ -802,6 +812,22 @@ mod tests {
         assert!(l.starts_with("[k2] refused [redacted] SPOOF: pass_invalid") || l.starts_with("[k2] refused GET [redacted] SPOOF: pass_invalid"), "{l}");
         let l = refused_line(&format!("GET /{}", "p/".repeat(200)), "not_found", None);
         assert!(l.chars().count() <= "[k2] refused : not_found".len() + VERB_MAX + 1, "{l}");
+    }
+
+    /// Every K2 token prefix in the registry is redacted from the App's log
+    /// line: as a word, after `=`, and as a path segment of the verb.
+    #[test]
+    fn every_k2_token_prefix_is_redacted_from_the_log_line() {
+        for p in k2_core::token_prefixes::ALL {
+            let t = k2_core::token_prefixes::sample(p);
+            for (what, l) in [
+                ("hint word", refused_line("GET /gw/me", "pass_invalid", Some(&format!("the pass {t} is bad")))),
+                ("hint query", refused_line("GET /gw/me", "pass_invalid", Some(&format!("token={t}")))),
+                ("verb path", refused_line(&format!("GET /_k2/transfers/{t}"), "not_found", None)),
+            ] {
+                assert!(!l.contains("deadbeef1234") && !l.contains(p) && l.contains("[redacted]"), "{p} {what}: {l}");
+            }
+        }
     }
 
     /// 0.46.6 (App guest login lockout report, fix 3b): the refused-calls

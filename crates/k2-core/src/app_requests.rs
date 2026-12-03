@@ -190,10 +190,9 @@ pub fn safe_path(target: &str) -> String {
     out
 }
 
-/// A K2 pass or key, or a JWT.
+/// A K2 secret (any prefix in [`crate::token_prefixes::ALL`]), or a JWT.
 fn secret_shaped(seg: &str) -> bool {
-    ["k2skn_", "k2sk_", "k2skr_", "k2hs_", "k2lgn_", "k2chg_", "k2inv_", "k2rs_"].iter().any(|p| seg.starts_with(p))
-        || (seg.starts_with("eyJ") && seg.len() >= 16)
+    crate::token_prefixes::prefix_of(seg).is_some() || (seg.starts_with("eyJ") && seg.len() >= 16)
 }
 
 /// The visitor key of `ip` under one day's `key`: 16 hex characters of

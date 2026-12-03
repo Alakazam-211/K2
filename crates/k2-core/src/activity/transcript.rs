@@ -542,7 +542,7 @@ mod tests {
             "claude-interrupt",
         ] {
             let text = fixture(name).join("\n");
-            for mark in marks {
+            for mark in marks.iter().chain(crate::token_prefixes::ALL) {
                 assert!(!text.contains(mark), "{name}: fixture contains {mark:?}");
             }
             assert!(text.contains("Synthetic"), "{name}: synthetic fixtures say so");

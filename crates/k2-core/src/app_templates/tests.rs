@@ -528,7 +528,7 @@ fn tauri_writes_the_store_files_for_every_app() {
         "`ITSAppUsesNonExemptEncryption` is `false`",
         "## What user data your App stores and why",
         "**What you add is yours to declare.**",
-        "k2 app user remove",
+        &format!("{} app user remove", crate::brand::CLI_NAME),
     ] {
         assert!(readme.contains(want), "README lacks {want}");
     }

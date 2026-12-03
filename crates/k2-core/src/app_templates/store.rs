@@ -302,7 +302,7 @@ pub fn store_readme(voice: bool) -> String {
     s
 }
 
-const RUNTIME_README: &str = r#"
+const RUNTIME_README: &str = concat!(r#"
 ## Runtime fixes (every Tauri App)
 
 K2's own app carries these; yours should too.
@@ -324,7 +324,7 @@ K2's own app carries these; yours should too.
   {{WRY_ROW}}
   ```
 
-  `k2 app init` printed the lines if they were missing. Cargo fetches K2's
+  `"#, cli_name!(), r#" app init` printed the lines if they were missing. Cargo fetches K2's
   public repo once for it.
 - **One HTTP client.** Tauri's HTTP plugin builds a new client per request,
   so every call pays a new handshake. `src-tauri/src/k2_http.rs` is one
@@ -332,15 +332,15 @@ K2's own app carries these; yours should too.
   `reqwest` line it names). In the page, call your App's host with the
   webview's own `fetch()`, not the plugin, for anything repeated.
 
-`k2 app doctor --store` checks all of these.
-"#;
+`"#, cli_name!(), r#" app doctor --store` checks all of these.
+"#);
 
-const STORE_README: &str = r#"
+const STORE_README: &str = concat!(r#"
 ## Store review (App Store and Play)
 
-`k2 app init` wrote the files below. A file you already had is never
+`"#, cli_name!(), r#" app init` wrote the files below. A file you already had is never
 changed: the keys it lacks were printed for you to add. Check the repo any
-time with `k2 app doctor --store`. Signing for the stores (certificates,
+time with `"#, cli_name!(), r#" app doctor --store`. Signing for the stores (certificates,
 provisioning profiles, the upload key) follows Tauri's own iOS and Android
 distribution guides.
 
@@ -350,7 +350,7 @@ distribution guides.
   (guideline 4.2, minimum functionality). A shell over your live site needs
   something a browser tab can't do: notifications, calls, offline use,
   device features.
-- **Updates come from the stores.** Tauri's updater, which `k2 app init`
+- **Updates come from the stores.** Tauri's updater, which `"#, cli_name!(), r#" app init`
   wired for desktop, is for desktop only: register `tauri-plugin-updater`
   under `#[cfg(desktop)]`. A store App may not download code that changes
   it (App Store guideline 2.5.2; Play's policy says the same).
@@ -358,11 +358,11 @@ distribution guides.
   account from inside the App (Apple guideline 5.1.1(v)), and Play asks for
   a web link that does it too. K2 has no self-delete for an App's people
   yet. Until it does, your App's server takes the request and the App's
-  owner removes the person (`k2 app user remove <username>`). Say in the
+  owner removes the person (`"#, cli_name!(), r#" app user remove <username>`). Say in the
   App how long that takes.
 - **A login for review.** Both stores sign in to test the App. Make a
   normal account on your App for them, not a test guest (those end after 7
-  days). If you capped devices per person (`k2 app login settings`), allow
+  days). If you capped devices per person (`"#, cli_name!(), r#" app login settings`), allow
   at least two. Put its email and password in the review notes.
 
 ### iOS
@@ -399,22 +399,22 @@ distribution guides.
 
 `npx tauri android init` writes
 `src-tauri/gen/android/app/src/main/AndroidManifest.xml`. Add the
-`<uses-permission>` lines `k2 app init` printed, inside `<manifest>`:
+`<uses-permission>` lines `"#, cli_name!(), r#" app init` printed, inside `<manifest>`:
 
 - `POST_NOTIFICATIONS`: Android 13+ shows no notification until the person
   allows it. Ask at run time, after they turn on something that notifies.
 - Play Data safety: answer it from "What user data your App stores and
   why", below.
-"#;
+"#);
 
-const EXPORT_PLAIN: &str = r#"### Export compliance
+const EXPORT_PLAIN: &str = concat!(r#"### Export compliance
 
 Without calls, the App's only encryption is HTTPS (TLS), which is exempt:
 `ITSAppUsesNonExemptEncryption` is `false`, so App Store Connect doesn't
 hold each build for the export questions. Set it to `true` the day you add
 encryption of your own (end-to-end encrypted calls or messages, encrypted
-files): the README that `k2 app init --template tauri --voice` writes says
-what that means."#;
+files): the README that `"#, cli_name!(), r#" app init --template tauri --voice` writes says
+what that means."#);
 
 const EXPORT_VOICE: &str = r#"### Export compliance (calls are end-to-end encrypted)
 
@@ -446,7 +446,7 @@ your own case.
 - Chat is encrypted on the server, not end to end. Don't call it "end-to-end
   encrypted" in the App or its store page."#;
 
-const STORE_VOICE_README: &str = r#"
+const STORE_VOICE_README: &str = concat!(r#"
 ### Calls in the store
 
 - iOS: `UIBackgroundModes` `audio` is what keeps a call going when the
@@ -458,10 +458,10 @@ const STORE_VOICE_README: &str = r#"
   (and CallKit, which Apple then requires).
 - Android: a call that keeps going in the background runs in a foreground
   service of type `microphone|camera`. That service is Kotlin, and it comes
-  with a native call plugin; `k2 app init` can't write it. So:
+  with a native call plugin; `"#, cli_name!(), r#" app init` can't write it. So:
   - Calls in the webview only (what `--voice` sets up): the call stops
     when the App goes to the background. Before you upload, delete the
-    `FOREGROUND_SERVICE` lines `k2 app init` printed; Play then asks no
+    `FOREGROUND_SERVICE` lines `"#, cli_name!(), r#" app init` printed; Play then asks no
     foreground-service questions.
   - With a call plugin that runs the service: keep them. Add
     `mediaProjection` for screen sharing, and `phoneCall` (with
@@ -469,7 +469,7 @@ const STORE_VOICE_README: &str = r#"
     declaration for each type, with a short video of a call that keeps
     going in the background. Record it before you submit: review waits for
     it.
-"#;
+"#);
 
 const DATA_README: &str = r#"
 ## What user data your App stores and why

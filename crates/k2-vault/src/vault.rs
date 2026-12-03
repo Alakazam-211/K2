@@ -3079,6 +3079,20 @@ impl LocalVault {
         self.rotate_kek(&Actor::System(actor.into()).stamp(), audit_action, at)
     }
 
+    /// The highest audit sequence of each of `actions` (`None`: never),
+    /// from the vault's own MAC'd chain (verified at open and on the
+    /// minute tick). K5's after-commit steps decide from it, never from a
+    /// same-user file.
+    pub fn last_audit_seq(&self, actions: &[&str]) -> Result<Vec<Option<u64>>> {
+        let conn = self.conn.lock();
+        let mut out = Vec::with_capacity(actions.len());
+        for a in actions {
+            let v: Option<i64> = conn.query_row("SELECT MAX(seq) FROM audit WHERE action = ?1", [a], |r| r.get(0))?;
+            out.push(v.map(|s| s as u64));
+        }
+        Ok(out)
+    }
+
     /// The vault's audit actions, oldest first (tests and the import
     /// record's checks read them; names only).
     #[cfg(any(test, feature = "test-util"))]

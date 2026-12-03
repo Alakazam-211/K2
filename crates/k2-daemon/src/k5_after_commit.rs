@@ -1,13 +1,12 @@
 //! K5's daemon after its commit (brand k5, macOS; handover PRD 6.9 steps
-//! 11-14, 7.2-7.4; checklist C7): the import record to `stored` with one
-//! commit line in the vault's audit chain, the vault's re-key to a fresh
-//! key, then K2's own retire modes. Run once at every start after the
-//! marker step, on its own thread: each step that didn't finish is tried
-//! again at the next start (S9, T42). The steps and their rules are
+//! 11-14, 7.2-7.4; checklist C7): the commit line and the re-key, decided
+//! from the vault's own audit chain; then the import record to `stored`
+//! and K2's retire modes. Run once at every start after the marker step,
+//! on its own thread: each step that didn't finish is tried again at the
+//! next start (S9, T42). The steps and their rules are
 //! `k2_core::k5_bridge::after_commit`.
 
-use k2_core::k5_bridge::after_commit::{run, MacSystem};
-use k2_core::k5_bridge::import_record::ImportRecord;
+use k2_core::k5_bridge::after_commit::{run, Chain, MacSystem};
 
 /// The re-key's audit line and who it is stamped as (`system:k5-handover`).
 const REKEY_AUDIT: &str = "k5-handover-rekey";
@@ -20,20 +19,20 @@ fn rekey() -> Result<(), String> {
     v.rekey_as_system(ACTOR, REKEY_AUDIT).map_err(|e| format!("{}: {}", e.code, e.hint))
 }
 
-fn audit(rec: &ImportRecord) {
-    // Names and counts only.
-    let detail = format!(
-        "from K2 {}: {} servers ({} signed in), {} passwords, Connect {}, vault key {}",
-        rec.from_version, rec.servers.total, rec.servers.signed_in, rec.remembered_passwords, rec.connect, rec.vault_key
-    );
-    match crate::vault::get() {
-        Ok(v) => {
-            if let Err(e) = v.audit_note(COMMIT_AUDIT, &k2_vault::policy::Actor::System(ACTOR.into()), &detail) {
-                k2_core::log_debug!("ERROR [k5-after-commit] the commit's audit line: {}", e.hint);
-            }
-        }
-        Err(e) => k2_core::log_debug!("ERROR [k5-after-commit] the vault is closed ({}): the commit's audit line waits", e.code),
+/// The chain, or `None` when this computer has no vault at all.
+fn chain() -> Result<Option<Chain>, String> {
+    let home = k2_core::paths::k2_home();
+    if !crate::vault::vault_dir(&home).join("vault.db").exists() {
+        return Ok(None);
     }
+    let v = crate::vault::get().map_err(|e| format!("the vault isn't open ({})", e.code))?;
+    let seqs = v.last_audit_seq(&[COMMIT_AUDIT, REKEY_AUDIT]).map_err(|e| e.hint)?;
+    Ok(Some(Chain { commit: seqs[0], rekey: seqs[1] }))
+}
+
+fn add_commit_line(detail: &str) -> Result<(), String> {
+    let v = crate::vault::get().map_err(|e| format!("the vault isn't open ({})", e.code))?;
+    v.audit_note(COMMIT_AUDIT, &k2_vault::policy::Actor::System(ACTOR.into()), detail).map_err(|e| e.hint)
 }
 
 /// Start the steps on their own thread (they run K2's programs and the
@@ -47,7 +46,8 @@ pub fn spawn() {
             k2_app: std::path::PathBuf::from("/Applications/K2.app"),
             vault_service: k2_core::brand::ids::KEYCHAIN_VAULT.to_string(),
             rekey: &rekey,
-            audit: &audit,
+            chain: &chain,
+            add_commit_line: &add_commit_line,
         };
         match run(&k5_home, &sys) {
             Ok(None) => {}

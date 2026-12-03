@@ -34,6 +34,8 @@ const MAX_LABEL: usize = 128;
 /// The most files looked at, and the deepest folder walk.
 const MAX_FILES: usize = 64;
 const MAX_DEPTH: usize = 6;
+/// The longest a storage file's read may take.
+const READ_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 /// A storage file larger than this isn't read.
 const MAX_FILE: u64 = 64 << 20;
 
@@ -93,7 +95,18 @@ pub fn hosts_json_in(file: &Path) -> Option<String> {
     if !meta.is_file() || meta.len() > MAX_FILE {
         return None;
     }
-    let conn = rusqlite::Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()?;
+    let mut conn = rusqlite::Connection::open_with_flags(file, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX).ok()?;
+    // A same-user program can write this file: treat it as hostile. No
+    // schema-defined functions or views run, defensive mode is on, the
+    // table must be a real table, and the whole read stops after a short time.
+    conn.pragma_update(None, "trusted_schema", "OFF").ok()?;
+    conn.set_db_config(rusqlite::config::DbConfig::SQLITE_DBCONFIG_DEFENSIVE, true).ok()?;
+    let started = std::time::Instant::now();
+    conn.progress_handler(1000, Some(move || started.elapsed() > READ_LIMIT)).ok()?;
+    let kind: Option<String> = conn.query_row("SELECT type FROM sqlite_master WHERE name = 'ItemTable'", [], |r| r.get(0)).ok();
+    if kind.as_deref() != Some("table") {
+        return None;
+    }
     for key in HOSTS_KEYS {
         let v: Option<Vec<u8>> = conn
             .query_row("SELECT CAST(value AS BLOB) FROM ItemTable WHERE key = ?1", [key], |r| r.get(0))
@@ -124,7 +137,13 @@ pub struct Saved {
 }
 
 fn clean(s: &str) -> String {
-    s.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(MAX_LABEL).collect()
+    s.chars().filter(|c| !c.is_control() && !is_format(*c)).collect::<String>().trim().chars().take(MAX_LABEL).collect()
+}
+
+/// Bidirectional controls and other invisible format characters (a label
+/// that would read differently than it is).
+fn is_format(c: char) -> bool {
+    matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}')
 }
 
 /// `host id` → label and username, from the list's JSON, for the hosts
@@ -248,6 +267,29 @@ mod tests {
         let mut rec = record();
         assert_eq!(apply(&mut rec, &dir), LABELS_FROM_K2);
         assert_eq!(rec.servers.list[0].label, "lab");
+    }
+
+    #[test]
+    fn hostile_files_give_nothing() {
+        // ItemTable as a view (a planted schema), not a table.
+        let home = tmp();
+        let path = k2_webkit_dir(&home).join("Default/s/s/LocalStorage/localstorage.sqlite3");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let c = rusqlite::Connection::open(&path).unwrap();
+        c.execute_batch("CREATE TABLE real (key TEXT, value BLOB); CREATE VIEW ItemTable AS SELECT * FROM real;").unwrap();
+        let json: Vec<u8> = LIST.encode_utf16().flat_map(u16::to_le_bytes).collect();
+        c.execute("INSERT INTO real VALUES ('k2.connect-hosts.v1', ?1)", rusqlite::params![json]).unwrap();
+        drop(c);
+        assert_eq!(hosts_json_in(&path), None, "a view is never read");
+        // The same rows in a real table are read (the check above is the view).
+        let real = k2_webkit_dir(&home).join("Default/t/t/LocalStorage/localstorage.sqlite3");
+        fixture(&real, "k2.connect-hosts.v1", LIST, true);
+        assert!(hosts_json_in(&real).is_some());
+        // Bidi and zero-width characters are dropped from a label.
+        let mut o = BTreeMap::new();
+        o.insert("a".to_string(), "https://lab.k2.dev:443".to_string());
+        let j = r#"[{"id":"a","label":"la\u202Eb\u200B","hostname":"lab.k2.dev","port":443,"secure":true}]"#;
+        assert_eq!(labels_from(j, &o)["a"].label, "lab");
     }
 
     #[test]

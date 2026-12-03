@@ -128,6 +128,8 @@ pub fn classify(raw: &str, detail: &str) -> Reason {
     }
     match raw {
         "k2-not-armed" => r(reason::K2_NOT_WAITING, None),
+        // K5's own app or daemon beside the helper isn't our signed program.
+        "k5-readers-not-ours" => r(reason::K5_NOT_GENUINE, None),
         c if c.starts_with("peer-check") => r(reason::K2_NOT_GENUINE, None),
         "k2-too-old" => r(reason::K2_TOO_OLD, None),
         "keychain-would-prompt" | "keychain-item-squatted" | "keychain-error" => {
@@ -344,11 +346,16 @@ pub fn write(k5_home: &Path, rec: &ImportRecord) -> std::io::Result<()> {
     let dir = p.parent().expect("a folder");
     std::fs::create_dir_all(dir)?;
     let body = serde_json::to_vec_pretty(rec).map_err(std::io::Error::other)?;
-    let tmp = dir.join(format!(".{IMPORT_RECORD}.{}.tmp", std::process::id()));
+    // A new file under a name nobody can guess: never an existing file,
+    // never through a link a same-user program left there.
+    let tmp = dir.join(format!(".{IMPORT_RECORD}.{}.tmp", temp_suffix()));
     let mut opts = std::fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
+    opts.write(true).create_new(true);
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW);
+    }
     {
         use std::io::Write;
         let mut f = opts.open(&tmp)?;
@@ -360,6 +367,21 @@ pub fn write(k5_home: &Path, rec: &ImportRecord) -> std::io::Result<()> {
         let _ = d.sync_all();
     }
     Ok(())
+}
+
+/// 16 random bytes in hex (the time and the process id only if the
+/// system's random source can't be read; `create_new` still refuses any
+/// file already there).
+fn temp_suffix() -> String {
+    use std::io::Read as _;
+    let mut b = [0u8; 16];
+    let ok = std::fs::File::open("/dev/urandom").and_then(|mut f| f.read_exact(&mut b)).is_ok();
+    if !ok {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+        b[..8].copy_from_slice(&(t as u64).to_le_bytes());
+        b[8..12].copy_from_slice(&std::process::id().to_le_bytes());
+    }
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 /// What K5 knows at a launch with no import record (PRD 4.3): whether

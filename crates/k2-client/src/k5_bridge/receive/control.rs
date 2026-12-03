@@ -23,6 +23,8 @@ pub const WRITE_VAULT: &str = "write-vault";
 pub const ABORT: &str = "abort";
 /// The longest control line read.
 pub const MAX_LINE: usize = 256;
+/// The most of an overlong line skipped before the run ends.
+pub const MAX_SKIP: u64 = 64 * 1024;
 
 /// One request, parsed: exactly `{"verb": "<one of the three>"}`.
 pub fn parse(line: &str) -> Result<&'static str, Refused> {
@@ -78,9 +80,14 @@ pub fn serve<R: BufRead, W: Write>(receiver: &mut Receiver<'_>, input: &mut R, o
                 receiver.end();
                 return 1;
             }
-            // Skip the rest of the overlong line.
+            // Skip the rest of the overlong line, up to MAX_SKIP bytes; a
+            // line longer than that (or one the pipe ends inside) ends the run.
             let mut rest = Vec::new();
-            let _ = input.read_until(b'\n', &mut rest);
+            let _ = std::io::Read::take(&mut *input, MAX_SKIP).read_until(b'\n', &mut rest);
+            if !rest.ends_with(b"\n") {
+                receiver.end();
+                return if receiver.done() { 0 } else { 1 };
+            }
             continue;
         }
         let verb = match parse(&line) {
@@ -130,15 +137,30 @@ fn answer(out: &mut dyn Write, v: Value) -> std::io::Result<()> {
     out.flush()
 }
 
+/// No core file may ever hold the bundle (PRD 6.5): the core size limit
+/// goes to zero, its ceiling too (nothing in this process can raise it
+/// again), and is read back.
+#[cfg(unix)]
+pub fn no_core_dumps() -> Result<(), String> {
+    let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: a valid rlimit for this process.
+    if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) } != 0 {
+        return Err(format!("setrlimit: {}", std::io::Error::last_os_error()));
+    }
+    let mut now = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
+    // SAFETY: a valid out pointer.
+    if unsafe { libc::getrlimit(libc::RLIMIT_CORE, &mut now) } != 0 || now.rlim_cur != 0 || now.rlim_max != 0 {
+        return Err("the core limit didn't stay at zero".into());
+    }
+    Ok(())
+}
+
 /// The helper's `main` on a Mac: no core dumps, the real system, the
 /// control pipe on stdin and stdout. Returns the exit code.
 #[cfg(target_os = "macos")]
 pub fn helper_main() -> i32 {
-    // No core file may ever hold the bundle (PRD 6.5).
-    let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-    // SAFETY: a valid rlimit for this process.
-    if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &none) } != 0 {
-        let _ = answer(&mut std::io::stdout(), json!({"ok": false, "verb": "", "reason": "no-core-limit", "detail": "can't turn core dumps off"}));
+    if let Err(e) = no_core_dumps() {
+        let _ = answer(&mut std::io::stdout(), json!({"ok": false, "verb": "", "reason": "no-core-limit", "detail": format!("can't turn core dumps off ({e})")}));
         return 1;
     }
     let env = match super::mac_env::MacEnv::this_process() {

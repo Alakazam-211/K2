@@ -84,6 +84,9 @@ pub trait ExactItems: Send + Sync {
     fn access(&self, service: &str, account: &str) -> Result<Option<Vec<AclEntry>>, ExactError>;
     /// `paths` as trusted applications (their designated requirements).
     fn trusted(&self, paths: &[PathBuf]) -> Result<Vec<TrustedApp>, ExactError>;
+    /// A requirement's text as the system writes it back (compiled, then
+    /// printed), to compare with a trusted application's.
+    fn canonical_requirement(&self, text: &str) -> Result<String, ExactError>;
 }
 
 /// Authorizations that hand out the item's data, or the right to change
@@ -168,13 +171,86 @@ pub fn check_exact(entries: &[AclEntry], want: &[TrustedApp]) -> Result<(), Exac
 /// new item is deleted and the write is refused.
 pub fn write_exact(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, data: &[u8], paths: &[PathBuf]) -> Result<(), ExactError> {
     let trusted = trusted_apps(items, paths)?;
+    write_trusted(items, service, account, label, data, &trusted, ReadBack::Data)
+}
+
+/// How a write is checked after the add.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReadBack {
+    /// The access list and the data (the writer is one of the readers).
+    Data,
+    /// The access list only: the writer isn't on the list it set (K5's
+    /// handover helper writes for K5's app and daemon), so reading the
+    /// data would ask; the readers check it themselves.
+    AccessOnly,
+}
+
+fn write_trusted(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, data: &[u8], trusted: &[TrustedApp], read_back: ReadBack) -> Result<(), ExactError> {
+    // An item that is already exactly ours is kept aside, so a failed add
+    // doesn't lose it (a sign-in, a key). Never an item of another list:
+    // that one may be another program's planted value.
+    let keep = match read_back {
+        ReadBack::Data => match items.access(service, account)? {
+            Some(e) if check_exact(&e, trusted).is_ok() => items.read(service, account)?.map(zeroize::Zeroizing::new),
+            _ => None,
+        },
+        ReadBack::AccessOnly => None,
+    };
+    let put_back = |items: &dyn ExactItems| {
+        if let Some(old) = &keep {
+            if matches!(items.access(service, account), Ok(None)) {
+                let _ = items.add(service, account, label, old, trusted);
+            }
+        }
+    };
     items.delete(service, account)?;
-    items.add(service, account, label, data, &trusted)?;
-    if let Err(e) = verify_exact(items, service, account, data, &trusted) {
+    if let Err(e) = items.add(service, account, label, data, trusted) {
+        // An item that came back at the name (another program's) stays as
+        // it is: nothing of ours went into it.
+        put_back(items);
+        return Err(e);
+    }
+    if let Err(e) = verify_exact(items, service, account, data, trusted, read_back) {
         let _ = items.delete(service, account);
+        put_back(items);
         return Err(e);
     }
     Ok(())
+}
+
+/// A reader pinned to its code identity: the path of the binary, and the
+/// designated requirement it must have (our team's Developer ID and its
+/// identifier).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PinnedReader {
+    pub path: PathBuf,
+    pub requirement: String,
+}
+
+/// Write `data` trusting exactly `readers`, each only when the binary at
+/// its path carries exactly its pinned requirement (an unsigned file, one
+/// of another team, or any other identity is refused before anything is
+/// deleted or written). The access list is read back; the data only when
+/// `read_back` says so.
+pub fn write_exact_pinned(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, data: &[u8], readers: &[PinnedReader], read_back: ReadBack) -> Result<(), ExactError> {
+    let trusted = pinned_apps(items, readers)?;
+    write_trusted(items, service, account, label, data, &trusted, read_back)
+}
+
+/// The trusted applications for `readers`, each checked against its pin.
+pub fn pinned_apps(items: &dyn ExactItems, readers: &[PinnedReader]) -> Result<Vec<TrustedApp>, ExactError> {
+    let paths: Vec<PathBuf> = readers.iter().map(|r| r.path.clone()).collect();
+    let trusted = trusted_apps(items, &paths)?;
+    if trusted.len() != readers.len() {
+        return Err(ExactError::NoIdentity("a reader has no code identity".into()));
+    }
+    for (t, r) in trusted.iter().zip(readers) {
+        let want = items.canonical_requirement(&r.requirement)?;
+        if t.requirement != want {
+            return Err(ExactError::NoIdentity(format!("{} isn't the signed program it must be", r.path.display())));
+        }
+    }
+    Ok(trusted)
 }
 
 fn trusted_apps(items: &dyn ExactItems, paths: &[PathBuf]) -> Result<Vec<TrustedApp>, ExactError> {
@@ -187,11 +263,14 @@ fn trusted_apps(items: &dyn ExactItems, paths: &[PathBuf]) -> Result<Vec<Trusted
     items.trusted(paths)
 }
 
-fn verify_exact(items: &dyn ExactItems, service: &str, account: &str, data: &[u8], trusted: &[TrustedApp]) -> Result<(), ExactError> {
+fn verify_exact(items: &dyn ExactItems, service: &str, account: &str, data: &[u8], trusted: &[TrustedApp], read_back: ReadBack) -> Result<(), ExactError> {
     let entries = items.access(service, account)?.ok_or_else(|| ExactError::Verify("the item is gone after the write".into()))?;
     check_exact(&entries, trusted)?;
-    match items.read(service, account)? {
-        Some(b) if b == data => Ok(()),
+    if read_back == ReadBack::AccessOnly {
+        return Ok(());
+    }
+    match items.read(service, account)?.map(zeroize::Zeroizing::new) {
+        Some(b) if b.as_slice() == data => Ok(()),
         Some(b) => Err(ExactError::Verify(format!("wrote {} bytes, read back {}", data.len(), b.len()))),
         None => Err(ExactError::Verify("the item is gone after the write".into())),
     }
@@ -324,6 +403,9 @@ pub mod fake {
         /// doesn't keep the given list).
         pub add_stores: Mutex<Option<Vec<AclEntry>>>,
         pub calls: Mutex<Vec<String>>,
+        /// The requirement a path's binary carries, when not the fake's
+        /// default (`req(path)`): a signed program's designated requirement.
+        pub signed: Mutex<HashMap<String, String>>,
     }
 
     /// The access list a fresh item made for `trusted` has.
@@ -412,13 +494,19 @@ pub mod fake {
         }
 
         fn trusted(&self, paths: &[PathBuf]) -> Result<Vec<TrustedApp>, ExactError> {
+            let signed = self.signed.lock().expect("fake");
             Ok(paths
                 .iter()
                 .map(|p| {
                     let s = p.to_string_lossy().to_string();
-                    TrustedApp { requirement: FakeItems::req(&s), path: s }
+                    let requirement = signed.get(&s).cloned().unwrap_or_else(|| FakeItems::req(&s));
+                    TrustedApp { requirement, path: s }
                 })
                 .collect())
+        }
+
+        fn canonical_requirement(&self, text: &str) -> Result<String, ExactError> {
+            Ok(text.trim().to_string())
         }
     }
 }

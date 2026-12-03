@@ -64,7 +64,7 @@ use super::frame::{read_frame, tag, write_header, Frame};
 use super::peer::{check, CapturedPeer, Identity, PeerInspector, Refusal};
 use super::version::Version;
 use super::PROTOCOL_V;
-use crate::keychain_exact::{write_exact, ExactError, ExactItems};
+use crate::keychain_exact::{write_exact_pinned, ExactError, ExactItems, PinnedReader, ReadBack};
 
 pub mod control;
 
@@ -136,16 +136,19 @@ pub enum Reader {
     Daemon,
 }
 
-/// K5's two reader programs, by path (each is trusted by its designated
-/// requirement, taken from the binary at that path).
+/// K5's two reader programs, each pinned to its code identity: the binary
+/// at the path must carry exactly our team's Developer ID designated
+/// requirement for its identifier (`dev.k5.app`, `dev.k5.app.daemon`), or
+/// nothing is written. A copied helper in some other folder, with other
+/// programs beside it, writes nothing for them (M1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Readers {
-    pub app: PathBuf,
-    pub daemon: PathBuf,
+    pub app: PinnedReader,
+    pub daemon: PinnedReader,
 }
 
 impl Readers {
-    pub fn paths(&self, r: Reader) -> Vec<PathBuf> {
+    pub fn pinned(&self, r: Reader) -> Vec<PinnedReader> {
         match r {
             Reader::App => vec![self.app.clone()],
             Reader::AppAndDaemon => vec![self.app.clone(), self.daemon.clone()],
@@ -156,11 +159,16 @@ impl Readers {
     /// The readers beside a helper running at `exe`
     /// (`K5.app/Contents/Helpers/K5 Handover.app/Contents/MacOS/…`): the
     /// app and its bundled daemon, as K5's own app names them for the
-    /// sign-in item (`account_session::bundle_peer_binaries`).
+    /// sign-in item (`account_session::bundle_peer_binaries`), pinned to
+    /// `dev.k5.app` and `dev.k5.app.daemon` of our team.
     pub fn beside(exe: &Path) -> Option<Readers> {
+        use super::peer::{designated_requirement, K5_APP_ID, K5_DAEMON_ID};
         let peers = crate::account_session::bundle_peer_binaries(exe);
         match peers.as_slice() {
-            [app, daemon] => Some(Readers { app: app.clone(), daemon: daemon.clone() }),
+            [app, daemon] => Some(Readers {
+                app: PinnedReader { path: app.clone(), requirement: designated_requirement(K5_APP_ID) },
+                daemon: PinnedReader { path: daemon.clone(), requirement: designated_requirement(K5_DAEMON_ID) },
+            }),
             _ => None,
         }
     }
@@ -202,6 +210,26 @@ pub struct Planned {
     pub account: String,
     pub reader: Reader,
     pub phase: Phase,
+    /// A server sign-in's origin, bound into the item's own data
+    /// ([`bound_secret`]): K5 uses it only for that origin.
+    pub bind_origin: Option<String>,
+}
+
+/// The prefix of a server sign-in bound to its origin inside the keychain
+/// item's data: `k5o1\n<origin>\n<secret>`. The address lives in the
+/// secret item itself, never only in a same-user file (the record, the
+/// WebView's list), so an edited list can't send it elsewhere: K5's app
+/// unwraps it only for that exact origin (`k5-k2-import.ts`).
+pub const BOUND_PREFIX: &str = "k5o1\n";
+
+/// `k5o1\n<origin>\n<secret>`, wiped on drop.
+pub fn bound_secret(origin: &str, secret: &[u8]) -> zeroize::Zeroizing<Vec<u8>> {
+    let mut v = zeroize::Zeroizing::new(Vec::with_capacity(BOUND_PREFIX.len() + origin.len() + 1 + secret.len()));
+    v.extend_from_slice(BOUND_PREFIX.as_bytes());
+    v.extend_from_slice(origin.as_bytes());
+    v.push(b'\n');
+    v.extend_from_slice(secret);
+    v
 }
 
 /// A checked bundle: what to write, and the not-secret facts.
@@ -342,7 +370,7 @@ pub fn check_bundle(f: &Frame, names: &K5Names) -> Result<Checked, Refusal> {
                 if connect_entry.replace(i).is_some() {
                     return Err(bad("the K2 Connect sign-in twice"));
                 }
-                now.push(Planned { entry: i, service: names.connect.clone(), account: k2::CONNECT_ACCOUNT.into(), reader: Reader::AppAndDaemon, phase: Phase::Now });
+                now.push(Planned { entry: i, service: names.connect.clone(), account: k2::CONNECT_ACCOUNT.into(), reader: Reader::AppAndDaemon, phase: Phase::Now, bind_origin: None });
             }
             tag::HOST_TOKEN | tag::HOST_PASSWORD => {
                 let (service, target) = if e.tag == tag::HOST_TOKEN { (k2::HOST_TOKEN, &names.host_token) } else { (k2::HOST_PASSWORD, &names.host_password) };
@@ -358,7 +386,7 @@ pub fn check_bundle(f: &Frame, names: &K5Names) -> Result<Checked, Refusal> {
                 if std::mem::replace(seen, true) {
                     return Err(bad(format!("host {}'s sign-in twice", e.account)));
                 }
-                now.push(Planned { entry: i, service: target.clone(), account: e.account.clone(), reader: Reader::App, phase: Phase::Now });
+                now.push(Planned { entry: i, service: target.clone(), account: e.account.clone(), reader: Reader::App, phase: Phase::Now, bind_origin: Some(host.origin.clone()) });
             }
             tag::VOICE_DEVICE => {
                 if e.service != k2::VOICE || !sane(&e.account) {
@@ -369,7 +397,7 @@ pub fn check_bundle(f: &Frame, names: &K5Names) -> Result<Checked, Refusal> {
                     return Err(bad(format!("voice key {} twice", e.account)));
                 }
                 seen_voice.push(&e.account);
-                now.push(Planned { entry: i, service: names.voice.clone(), account: e.account.clone(), reader: Reader::App, phase: Phase::Now });
+                now.push(Planned { entry: i, service: names.voice.clone(), account: e.account.clone(), reader: Reader::App, phase: Phase::Now, bind_origin: None });
             }
             other => return Err(bad(format!("an unknown item kind {other}"))),
         }
@@ -384,7 +412,7 @@ pub fn check_bundle(f: &Frame, names: &K5Names) -> Result<Checked, Refusal> {
     let mut plan = now;
     for (s, account) in VAULT_WRITE_ORDER.iter().enumerate() {
         if let Some(i) = vault[s] {
-            plan.push(Planned { entry: i, service: names.vault.clone(), account: (*account).to_string(), reader: Reader::Daemon, phase: Phase::Vault });
+            plan.push(Planned { entry: i, service: names.vault.clone(), account: (*account).to_string(), reader: Reader::Daemon, phase: Phase::Vault, bind_origin: None });
         }
     }
     Ok(Checked { from_version, hosts, plan, connect_entry, vault: has_kek })
@@ -491,9 +519,14 @@ fn write_error(service: &str, account: &str, e: &ExactError) -> Refused {
         ExactError::Exists => refused("keychain-item-squatted", format!("{service}/{account}: an item came back at the name")),
         // errSecInteractionNotAllowed / errSecAuthFailed: a write that would ask.
         ExactError::Status { status: -25308 | -25293, .. } => refused("keychain-would-prompt", format!("{service}/{account}: {e}")),
+        ExactError::NoIdentity(d) => refused(READERS_NOT_OURS, format!("{service}/{account}: {d}")),
         other => refused("keychain-error", format!("{service}/{account}: {other}")),
     }
 }
+
+/// The refusal when K5's app or daemon beside the helper isn't our signed
+/// program (M1).
+pub const READERS_NOT_OURS: &str = "k5-readers-not-ours";
 
 impl<'a> Receiver<'a> {
     pub fn new(env: &'a dyn Env) -> Receiver<'a> {
@@ -514,6 +547,12 @@ impl<'a> Receiver<'a> {
         self.state = State::Ended;
         if self.env.committed() {
             return Err(refused("already-committed", "K5 already took over on this computer"));
+        }
+        // K5's app and daemon beside this helper must be our signed
+        // programs before K2 is asked for anything (M1).
+        let r = self.env.readers();
+        if let Err(e) = crate::keychain_exact::pinned_apps(self.env.items(), &[r.app.clone(), r.daemon.clone()]) {
+            return Err(refused(READERS_NOT_OURS, e.to_string()));
         }
         let mut stream = self.env.connect().map_err(|e| refused("k2-not-armed", format!("K2 isn't waiting for the handover ({e})")))?;
         let _ = stream.set_read_timeout(Some(IO_TIMEOUT));
@@ -538,8 +577,10 @@ impl<'a> Receiver<'a> {
         };
         // Step 2's items, delete-add-check each.
         for p in checked.plan.iter().filter(|p| p.phase == Phase::Now) {
-            let paths = self.env.readers().paths(p.reader);
-            if let Err(e) = write_exact(self.env.items(), &p.service, &p.account, None, frame.secret(p.entry), &paths) {
+            let readers = self.env.readers().pinned(p.reader);
+            let bound = p.bind_origin.as_deref().map(|o| bound_secret(o, frame.secret(p.entry)));
+            let data: &[u8] = bound.as_deref().map(|v| v.as_slice()).unwrap_or_else(|| frame.secret(p.entry));
+            if let Err(e) = write_exact_pinned(self.env.items(), &p.service, &p.account, None, data, &readers, ReadBack::AccessOnly) {
                 let why = write_error(&p.service, &p.account, &e);
                 self.undo_written();
                 let _ = write_header(&mut stream, json!({"v": PROTOCOL_V, "result": super::records::ACK_REFUSED, "reason": why.reason, "counts": {}}));
@@ -589,8 +630,8 @@ impl<'a> Receiver<'a> {
         let mut wrote = Vec::new();
         let mut failed = None;
         for p in checked.plan.iter().filter(|p| p.phase == Phase::Vault) {
-            let paths = self.env.readers().paths(p.reader);
-            match write_exact(self.env.items(), &p.service, &p.account, None, frame.secret(p.entry), &paths) {
+            let readers = self.env.readers().pinned(p.reader);
+            match write_exact_pinned(self.env.items(), &p.service, &p.account, None, frame.secret(p.entry), &readers, ReadBack::AccessOnly) {
                 Ok(()) => wrote.push((p.service.clone(), p.account.clone())),
                 Err(e) => {
                     failed = Some(write_error(&p.service, &p.account, &e));
@@ -688,6 +729,32 @@ pub fn delete_k5_vault_items(kc: &dyn super::keychain::Keychain, vault_service: 
     Ok(gone)
 }
 
+/// Delete every item the handover can have written under K5's names (the
+/// undo, PRD 12.2 / 12.3.7): the vault items first, then the K2 Connect
+/// session, the hosts' tokens and passwords and the voice keys, every
+/// account of each service. Decided from the keychain, not from a file a
+/// same-user program could edit. Attributes only. Refused once K5 has
+/// committed (`committed`): K5's own sign-ins are never swept after that.
+/// Returns `service/account` of each item deleted; one that can't be
+/// deleted is an error naming it (the undo stays unfinished).
+pub fn delete_k5_handover_items(kc: &dyn super::keychain::Keychain, names: &K5Names, committed: bool) -> Result<Vec<String>, String> {
+    if committed {
+        return Err("K5 has committed: the handover's items are K5's own now".into());
+    }
+    let mut gone = Vec::new();
+    for service in [&names.vault, &names.connect, &names.host_token, &names.host_password, &names.voice] {
+        for a in kc.accounts(service).map_err(|e| format!("{service}: {e}"))? {
+            if kc.delete(service, &a).map_err(|e| format!("{service}/{a}: {e}"))? {
+                gone.push(format!("{service}/{a}"));
+            }
+        }
+        if !kc.accounts(service).map_err(|e| format!("{service}: {e}"))?.is_empty() {
+            return Err(format!("{service}: an item is still there after the delete"));
+        }
+    }
+    Ok(gone)
+}
+
 /// The socket in `real_home`: `<real home>/.k2/run/k5-handover.sock`.
 pub fn socket_in(real_home: &Path) -> PathBuf {
     real_home.join(k2::HOME_DIR).join(super::RUN_DIR).join(super::SOCKET_NAME)
@@ -728,7 +795,7 @@ pub mod mac_env {
             let exe = std::env::current_exe().map_err(|e| refused("no-readers", e.to_string()))?;
             let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
             let readers = Readers::beside(&exe).ok_or_else(|| refused("no-readers", format!("{} isn't inside K5.app's Helpers", exe.display())))?;
-            for p in [&readers.app, &readers.daemon] {
+            for p in [&readers.app.path, &readers.daemon.path] {
                 if !p.is_file() {
                     return Err(refused("no-readers", format!("{} is missing", p.display())));
                 }

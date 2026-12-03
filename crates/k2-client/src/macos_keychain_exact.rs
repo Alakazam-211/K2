@@ -36,6 +36,8 @@ extern "C" {
     fn SecTrustedApplicationCopyRequirement(app: SecTrustedApplicationRef, requirement: *mut SecRequirementRef) -> i32;
     fn SecTrustedApplicationCopyData(app: SecTrustedApplicationRef, data: *mut CFDataRef) -> i32;
     fn SecRequirementCopyString(requirement: SecRequirementRef, flags: u32, text: *mut CFStringRef) -> i32;
+    // The same shape k5_bridge::mac::code declares it with.
+    fn SecRequirementCreateWithString(text: CFStringRef, flags: u32, requirement: *mut *const c_void) -> i32;
     fn SecAccessCreate(descriptor: CFStringRef, trusted_list: CFArrayRef, access: *mut SecAccessRef) -> i32;
     fn SecAccessCopyACLList(access: SecAccessRef, acl_list: *mut CFArrayRef) -> i32;
     fn SecACLCopyAuthorizations(acl: SecACLRef) -> CFArrayRef;
@@ -261,5 +263,21 @@ impl ExactItems for MacItems {
 
     fn trusted(&self, paths: &[PathBuf]) -> Result<Vec<TrustedApp>, ExactError> {
         trusted_refs(paths).map(|(_, apps)| apps)
+    }
+
+    fn canonical_requirement(&self, text: &str) -> Result<String, ExactError> {
+        let t = CFString::new(text);
+        let mut req: *const c_void = ptr::null();
+        let st = unsafe { SecRequirementCreateWithString(t.as_concrete_TypeRef(), 0, &mut req) };
+        if st != errSecSuccess || req.is_null() {
+            return Err(status("compile a code requirement", st));
+        }
+        let req = Owned(req as CFTypeRef);
+        let mut out: CFStringRef = ptr::null();
+        let st = unsafe { SecRequirementCopyString(req.0 as SecRequirementRef, 0, &mut out) };
+        if st != errSecSuccess || out.is_null() {
+            return Err(status("print a code requirement", st));
+        }
+        Ok(unsafe { CFString::wrap_under_create_rule(out) }.to_string())
     }
 }

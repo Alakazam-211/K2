@@ -1,17 +1,26 @@
 //! What K5's daemon does after its commit, at that boot and every start
 //! after it until done (PRD 6.9 steps 11-14, 7.1-7.4; checklist C7):
 //!
-//! 1. **Stored.** The import record goes from `received` to `stored`
-//!    (what K2 0.46.20's app retire mode checks), with this computer's
-//!    server marked moved, and one commit line in the vault's audit chain
-//!    (S1, T39). Only once the commit marker is K5's.
-//! 2. **Re-key** (Mac, when a vault key came over): the vault moves to a
-//!    fresh key by the crash-safe rotation (`LocalVault::rekey_as_system`).
-//!    A failure is recorded as `pending` and asked again at every start
-//!    (S9, T42); nothing below runs until it is `done`.
-//! 3. **K2's copies.** With K2.app still there and genuine (each program's
-//!    Developer ID requirement checked before it is run), K5 runs K2's own
-//!    headless retire modes with the retire secret on **stdin** (never
+//! Whether to re-key is decided from facts, never from the import record
+//! (a same-user file): once K5's commit marker is K5's own, the vault's
+//! MAC'd audit chain must show the commit line and, after it, the re-key
+//! line. Until it does, nothing else runs.
+//!
+//! 1. **Commit line.** One `k5-handover` line in the vault's audit chain
+//!    (S1, T39), written once the marker is K5's, if the chain has none.
+//! 2. **Re-key** (a vault on this computer): the vault moves to a fresh key
+//!    by the crash-safe rotation (`LocalVault::rekey_as_system`), whose own
+//!    audit line (`k5-handover-rekey`) is written in the same transaction
+//!    as the switch. Asked again at every start until the chain shows it
+//!    after the commit line (S9, T42), whatever the record says.
+//! 3. **Stored.** The import record goes from `received` to `stored` (what
+//!    K2 0.46.20's app retire mode checks), with this computer's server
+//!    marked moved (wording for the screens only).
+//! 4. **K2's copies.** With K2.app still there, K5 runs K2's own headless
+//!    retire modes, each started suspended and checked as it runs (its
+//!    Developer ID requirement, a signed version at or above the bridge,
+//!    the running code the one the version was read from) before it gets
+//!    anything with the retire secret on **stdin** (never
 //!    argv, the environment or a file): `k2-daemon --retire-k2-vault-keys`
 //!    (when a vault key came over), then `k2 --retire-k2-app-items`. Each
 //!    prints one JSON line (names and counts), kept in the record. Both
@@ -34,16 +43,34 @@ use super::import_record::{self, copies, rekey, ImportRecord};
 pub const RETIRE_VAULT_ARG: &str = "--retire-k2-vault-keys";
 pub const RETIRE_APP_ARG: &str = "--retire-k2-app-items";
 
+/// What the vault's audit chain shows about the switch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Chain {
+    /// The highest sequence of the commit line (`None`: none yet).
+    pub commit: Option<u64>,
+    /// The highest sequence of the re-key line.
+    pub rekey: Option<u64>,
+}
+
+impl Chain {
+    /// The re-key happened after the (last) commit line.
+    pub fn rekeyed(&self) -> bool {
+        matches!((self.commit, self.rekey), (Some(c), Some(r)) if r > c)
+    }
+}
+
 /// What the steps need from the system (the daemon gives the real one).
 pub trait System {
     /// K5's commit marker is in the real `~/.k5`, owned by this K5.
     fn committed(&self) -> bool;
-    /// The vault's re-key (step 2).
+    /// The vault's audit chain (`Ok(None)`: no vault on this computer, so
+    /// nothing to re-key). `Err`: the vault is there but closed now.
+    fn chain(&self) -> Result<Option<Chain>, String>;
+    /// Write the commit line into the vault's audit chain.
+    fn add_commit_line(&self, detail: &str) -> Result<(), String>;
+    /// The vault's re-key.
     fn rekey(&self) -> Result<(), String>;
-    /// One commit line into the vault's audit chain (names and counts).
-    fn audit_commit(&self, rec: &ImportRecord);
-    /// K2.app, when it is there and its two programs are K2's (Developer
-    /// ID, `dev.k2.app` and `dev.k2.app.daemon`).
+    /// K2.app's two programs, when they are there (checked when run).
     fn k2_programs(&self) -> Option<K2Programs>;
     /// The retire secret from K5's `k2-retire` item (`Ok(None)`: none).
     fn retire_secret(&self) -> Result<Option<zeroize::Zeroizing<[u8; 32]>>, String>;
@@ -71,40 +98,53 @@ impl K2Programs {
     }
 }
 
-/// Run the steps once. `Ok(None)`: no import record (no handover here).
+/// Run the steps once. `Ok(None)`: no import record (the facts still
+/// decide the re-key).
 pub fn run(k5_home: &Path, sys: &dyn System) -> Result<Option<ImportRecord>, String> {
-    let Some(mut rec) = import_record::read(k5_home)? else { return Ok(None) };
-    if rec.result == "failed" || !sys.committed() {
-        return Ok(Some(rec));
+    let rec = import_record::read(k5_home).ok().flatten();
+    if !sys.committed() {
+        return Ok(rec);
     }
     let save = |r: &ImportRecord| import_record::write(k5_home, r).map_err(|e| format!("the import record: {e}"));
-    // 1. Stored.
-    if rec.result != "stored" {
-        rec.result = "stored".into();
-        rec.outcome = "ok".into();
-        rec.local_server.moved = true;
-        rec.local_server.at = Some(sys.now());
-        save(&rec)?;
-        sys.audit_commit(&rec);
-    }
-    // 2. Re-key.
-    if rec.vault_key && rec.rekey != rekey::DONE {
-        match sys.rekey() {
-            Ok(()) => {
-                rec.rekey = rekey::DONE.into();
-                rec.rekey_error = None;
-                save(&rec)?;
+    // 1-2. From the vault's own audit chain, never the record.
+    if let Some(chain) = sys.chain()? {
+        if chain.commit.is_none() {
+            let detail = rec.as_ref().map(|r| format!("from K2 {}", r.from_version)).unwrap_or_else(|| "no import record".into());
+            sys.add_commit_line(&detail)?;
+        }
+        let chain = sys.chain()?.ok_or("the vault went away")?;
+        if !chain.rekeyed() {
+            if let Err(e) = sys.rekey() {
+                if let Some(mut r) = rec {
+                    r.rekey = rekey::PENDING.into();
+                    r.rekey_error = Some(e.chars().take(200).collect());
+                    save(&r)?;
+                    return Ok(Some(r));
+                }
+                return Err(format!("the re-key: {e}"));
             }
-            Err(e) => {
-                rec.rekey = rekey::PENDING.into();
-                rec.rekey_error = Some(e.chars().take(200).collect());
-                save(&rec)?;
-                // K2's copies stay until the vault no longer opens with them.
-                return Ok(Some(rec));
+            if !sys.chain()?.ok_or("the vault went away")?.rekeyed() {
+                return Err("the re-key finished but the audit chain doesn't show it".into());
             }
         }
     }
-    // 3. K2's copies.
+    let Some(mut rec) = rec else { return Ok(None) };
+    if rec.result == "failed" {
+        return Ok(Some(rec));
+    }
+    // 3. Stored (wording; K2's app retire mode reads it).
+    if rec.result != "stored" || rec.rekey == rekey::PENDING {
+        rec.result = "stored".into();
+        rec.outcome = "ok".into();
+        rec.local_server.moved = true;
+        rec.local_server.at.get_or_insert(sys.now());
+        if rec.rekey == rekey::PENDING {
+            rec.rekey = rekey::DONE.into();
+            rec.rekey_error = None;
+        }
+        save(&rec)?;
+    }
+    // 4. K2's copies.
     if rec.k2_copies == copies::REMOVED || rec.k2_copies == copies::KEPT {
         return Ok(Some(rec));
     }
@@ -198,7 +238,8 @@ pub struct MacSystem<'a> {
     pub k2_app: PathBuf,
     pub vault_service: String,
     pub rekey: &'a (dyn Fn() -> Result<(), String> + Sync),
-    pub audit: &'a (dyn Fn(&ImportRecord) + Sync),
+    pub chain: &'a (dyn Fn() -> Result<Option<Chain>, String> + Sync),
+    pub add_commit_line: &'a (dyn Fn(&str) -> Result<(), String> + Sync),
 }
 
 #[cfg(target_os = "macos")]
@@ -212,18 +253,18 @@ impl System for MacSystem<'_> {
         let owner = std::fs::canonicalize(&m.owner_binary).ok();
         me.is_some() && me == owner
     }
+    fn chain(&self) -> Result<Option<Chain>, String> {
+        (self.chain)()
+    }
+    fn add_commit_line(&self, detail: &str) -> Result<(), String> {
+        (self.add_commit_line)(detail)
+    }
     fn rekey(&self) -> Result<(), String> {
         (self.rekey)()
     }
-    fn audit_commit(&self, rec: &ImportRecord) {
-        (self.audit)(rec)
-    }
     fn k2_programs(&self) -> Option<K2Programs> {
-        use super::peer::{developer_id_requirement, CodeCheck, K2_APP_ID, K2_DAEMON_ID};
         let p = K2Programs::in_bundle(&self.k2_app);
-        let code = super::mac::code::MacCode;
-        let ok = |path: &Path, id: &str| path.is_file() && code.satisfies(path, &developer_id_requirement(id)).unwrap_or(false);
-        (ok(&p.daemon, K2_DAEMON_ID) && ok(&p.app, K2_APP_ID)).then_some(p)
+        (p.daemon.is_file() && p.app.is_file()).then_some(p)
     }
     fn retire_secret(&self) -> Result<Option<zeroize::Zeroizing<[u8; 32]>>, String> {
         use crate::keychain_exact::ExactItems;
@@ -237,8 +278,18 @@ impl System for MacSystem<'_> {
         zeroize::Zeroize::zeroize(&mut v);
         Ok(out)
     }
+    /// Started suspended and checked as it runs (K2's identifier for the
+    /// mode, a signed version at or above the bridge, the cdhash match)
+    /// before it gets the secret.
     fn run_retire(&self, program: &Path, arg: &str, secret: &[u8; 32]) -> Result<serde_json::Value, String> {
-        run_program(program, arg, secret, Some(&self.real_home), std::time::Duration::from_secs(120))
+        use super::peer::{K2_APP_ID, K2_DAEMON_ID};
+        let identifier = if arg == RETIRE_VAULT_ARG { K2_DAEMON_ID } else { K2_APP_ID };
+        let floor = super::receive::k2_floor();
+        let want = super::mac::spawn_checked::Want { identifier, floor: &floor };
+        let out = super::mac::spawn_checked::run_checked(program, arg, secret, Some(&self.real_home), &want, std::time::Duration::from_secs(120))?;
+        let text = String::from_utf8_lossy(&out);
+        let line = text.lines().find(|l| l.trim_start().starts_with('{')).ok_or_else(|| "no result line".to_string())?;
+        serde_json::from_str(line).map_err(|e| format!("a result line that isn't JSON ({e})"))
     }
     fn forget_retire_secret(&self) -> Result<(), String> {
         use crate::keychain_exact::ExactItems;

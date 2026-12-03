@@ -64,6 +64,22 @@ pub fn developer_id_requirement(identifier: &str) -> String {
     )
 }
 
+/// K5's app (a keychain reader K5's handover helper names).
+pub const K5_APP_ID: &str = "dev.k5.app";
+
+/// The designated requirement `codesign` gives a Developer ID program of
+/// our team named `identifier` (what a keychain access list stores for
+/// it). Compared after the system compiles and prints it again.
+pub fn designated_requirement(identifier: &str) -> String {
+    format!(
+        "identifier \"{identifier}\" \
+         and anchor apple generic \
+         and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ \
+         and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ \
+         and certificate leaf[subject.OU] = \"{TEAM_ID}\""
+    )
+}
+
 /// Code-signing status flags (`<kern/cs_blobs.h>`), as the dynamic signing
 /// information reports them for a running process.
 pub mod cs {

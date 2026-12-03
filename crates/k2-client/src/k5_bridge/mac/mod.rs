@@ -9,3 +9,7 @@
 pub mod code;
 pub mod keychain;
 pub mod person;
+/// Run one of K2's programs only as the code that was checked (K5's
+/// retire step). Brand k5 only.
+#[cfg(any(k2_bridge_receive, test))]
+pub mod spawn_checked;

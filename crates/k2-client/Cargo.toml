@@ -41,7 +41,7 @@ zeroize = "1"
 # server labels from K2's WebKit localStorage (SQLite), read-only. The
 # same version and features the app and the vault use (in Cargo.lock); the
 # k5 command line never links it.
-rusqlite = { version = "0.41", features = ["bundled"], optional = true }
+rusqlite = { version = "0.41", features = ["bundled", "hooks"], optional = true }
 
 # k5_bridge's cfgs come from the brand (build.rs).
 [build-dependencies]
@@ -64,7 +64,7 @@ objc2-local-authentication = { version = "0.3", default-features = false, featur
 block2 = "0.6"
 
 [dev-dependencies]
-rusqlite = { version = "0.41", features = ["bundled"] }
+rusqlite = { version = "0.41", features = ["bundled", "hooks"] }
 uuid = { version = "1", features = ["v4"] }
 # k5_bridge's frame tests: no secret in the header in any spelling.
 base64 = "0.22"

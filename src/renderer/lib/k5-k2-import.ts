@@ -64,6 +64,33 @@ export function hostsFromImport(servers: ImportedServer[], existing: Pick<Connec
   return out
 }
 
+/** The origin a saved entry stands for, as the handover binds it
+ *  (`https://host:port`, an IPv6 host in brackets). */
+export function originOf(h: { hostname: string; port: number; secure: boolean }): string {
+  const host = h.hostname.includes(':') && !h.hostname.startsWith('[') ? `[${h.hostname}]` : h.hostname
+  return `${h.secure ? 'https' : 'http'}://${host}:${h.port}`
+}
+
+/** The prefix of a sign-in K5 received from K2, bound to its origin inside
+ *  the keychain item's own data (`k5o1\n<origin>\n<secret>`;
+ *  k5_bridge::receive::BOUND_PREFIX). */
+export const BOUND_PREFIX = 'k5o1\n'
+
+/**
+ * A remembered sign-in as read from the keychain, for `host`:
+ * - one K5 received from K2 carries the origin it was handed over for; it is
+ *   used only when the saved entry is at exactly that origin (an entry
+ *   edited to another address, in a same-user file, gets nothing);
+ * - any other (K5's own, saved by this app) is used as it is.
+ */
+export function unwrapBound(secret: string, host: { hostname: string; port: number; secure: boolean } | undefined): string | null {
+  if (!secret.startsWith(BOUND_PREFIX)) return secret
+  const rest = secret.slice(BOUND_PREFIX.length)
+  const nl = rest.indexOf('\n')
+  if (nl < 0 || !host) return null
+  return rest.slice(0, nl) === originOf(host) ? rest.slice(nl + 1) : null
+}
+
 /** Host ids that show as one server (equal `serverId`), for display only. */
 export function displayGroups(servers: Pick<ImportedServer, 'hostId' | 'serverId'>[]): string[][] {
   const byId = new Map<string, string[]>()

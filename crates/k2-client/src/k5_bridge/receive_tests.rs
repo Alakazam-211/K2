@@ -14,7 +14,7 @@ use super::*;
 use crate::k5_bridge::frame::{entry, write_frame, SecretEntry};
 use crate::k5_bridge::peer::{cs, PeerFacts, K2_DAEMON_ID};
 use crate::keychain_exact::fake::{exact_acl, open_acl, FakeItems};
-use crate::keychain_exact::{check_exact, TrustedApp};
+use crate::keychain_exact::{check_exact, PinnedReader, TrustedApp};
 
 const UID: u32 = 501;
 const KEK: &[u8] = b"0123456789abcdef0123456789abcdef";
@@ -37,11 +37,20 @@ fn names() -> K5Names {
     }
 }
 
+const APP: &str = "/Applications/K5.app/Contents/MacOS/k2";
+const DAEMON: &str = "/Applications/K5.app/Contents/Helpers/K5 Daemon.app/Contents/MacOS/k2-daemon";
+
 fn readers() -> Readers {
+    use crate::k5_bridge::peer::{designated_requirement, K5_APP_ID, K5_DAEMON_ID};
     Readers {
-        app: "/Applications/K5.app/Contents/MacOS/k2".into(),
-        daemon: "/Applications/K5.app/Contents/Helpers/K5 Daemon.app/Contents/MacOS/k2-daemon".into(),
+        app: PinnedReader { path: APP.into(), requirement: designated_requirement(K5_APP_ID) },
+        daemon: PinnedReader { path: DAEMON.into(), requirement: designated_requirement(K5_DAEMON_ID) },
     }
+}
+
+/// The paths a reader kind trusts.
+fn reader_paths(r: Reader) -> Vec<PathBuf> {
+    readers().pinned(r).into_iter().map(|p| p.path).collect()
 }
 
 fn k2_facts() -> PeerFacts {
@@ -102,10 +111,17 @@ struct TestEnv {
 
 impl TestEnv {
     fn new() -> TestEnv {
+        let items = FakeItems::new();
+        {
+            let mut signed = items.signed.lock().unwrap();
+            let r = readers();
+            signed.insert(APP.into(), r.app.requirement.clone());
+            signed.insert(DAEMON.into(), r.daemon.requirement.clone());
+        }
         TestEnv {
             conns: Mutex::new(VecDeque::new()),
             insp: Insp { facts: Mutex::new(k2_facts()), alive: Arc::new(AtomicBool::new(true)), captured: AtomicBool::new(false) },
-            items: FakeItems::new(),
+            items,
             readers: readers(),
             names: names(),
             committed: AtomicBool::new(false),
@@ -206,7 +222,7 @@ fn k2_serves(env: &TestEnv, header: Value, items: Vec<(SecretEntry, Vec<u8>)>) -
 }
 
 fn tok_paths() -> Vec<PathBuf> {
-    readers().paths(Reader::App)
+    reader_paths(Reader::App)
 }
 
 // ── start, write-vault ───────────────────────────────────────────────
@@ -224,10 +240,12 @@ fn the_whole_handover_writes_k5s_items_by_delete_add_check() {
     // Step 2: the non-vault items only, each under K5's name, data intact,
     // trusting exactly its readers.
     assert_eq!(env.item("dev.k5.connect.account", "session").unwrap(), SESSION);
-    assert!(env.trusts_exactly("dev.k5.connect.account", "session", &readers().paths(Reader::AppAndDaemon)));
-    assert_eq!(env.item("dev.k5.connect.host-token", "host-a").unwrap(), TOKEN_A);
+    assert!(env.trusts_exactly("dev.k5.connect.account", "session", &reader_paths(Reader::AppAndDaemon)));
+    // A server sign-in carries its bound origin inside its own data.
+    assert_eq!(env.item("dev.k5.connect.host-token", "host-a").unwrap(), bound_secret(ORIGIN_A, TOKEN_A).as_slice());
+    assert_eq!(env.item("dev.k5.connect.host-token", "host-a").unwrap(), [b"k5o1\n".as_slice(), ORIGIN_A.as_bytes(), b"\n", TOKEN_A].concat());
     assert!(env.trusts_exactly("dev.k5.connect.host-token", "host-a", &tok_paths()));
-    assert_eq!(env.item("dev.k5.connect.host-password", "host-a").unwrap(), PASS_A);
+    assert_eq!(env.item("dev.k5.connect.host-password", "host-a").unwrap(), bound_secret(ORIGIN_A, PASS_A).as_slice());
     assert_eq!(env.item("dev.k5.voice.device", "device-1").unwrap(), VOICE);
     assert!(env.trusts_exactly("dev.k5.voice.device", "device-1", &tok_paths()));
     // The vault key is still only in memory; the planted kek is untouched.
@@ -259,7 +277,7 @@ fn the_whole_handover_writes_k5s_items_by_delete_add_check() {
     assert_eq!(env.item("dev.k5.vault", "anchor").unwrap(), ANCHOR);
     assert_eq!(env.item("dev.k5.vault", "k2-retire").unwrap(), RETIRE);
     for a in ["k2-retire", "anchor", "kek.next", "kek"] {
-        assert!(env.trusts_exactly("dev.k5.vault", a, &readers().paths(Reader::Daemon)), "{a} trusts K5's daemon only");
+        assert!(env.trusts_exactly("dev.k5.vault", a, &reader_paths(Reader::Daemon)), "{a} trusts K5's daemon only");
     }
     // `kek` is the last vault item added.
     let calls = env.items.calls.lock().unwrap().clone();
@@ -314,6 +332,45 @@ fn t4b_the_listener_must_be_k2s_bridge_daemon() {
         drop(r);
         let saw = k2.join().unwrap();
         assert!(saw.request.is_none(), "{what}: nothing was asked of a listener that failed");
+        assert!(env.items.items.lock().unwrap().is_empty(), "{what}: nothing written");
+    }
+}
+
+/// M1: the helper writes only for K5's own signed app and daemon. A
+/// genuine helper copied into some other folder, with other programs (or
+/// unsigned files, or another team's) beside it, asks K2 nothing and
+/// writes nothing.
+#[test]
+fn m1_readers_must_be_our_signed_k5() {
+    type Change = Box<dyn Fn(&FakeItems)>;
+    let cases: Vec<(&str, Change)> = vec![
+        ("an unsigned daemon beside it", Box::new(|i| {
+            i.signed.lock().unwrap().remove(DAEMON);
+        })),
+        ("another team's app", Box::new(|i| {
+            i.signed.lock().unwrap().insert(APP.into(), crate::k5_bridge::peer::designated_requirement(crate::k5_bridge::peer::K5_APP_ID).replace("36B8R93HXV", "AAAAAAAAAA"));
+        })),
+        ("our team, another program", Box::new(|i| {
+            i.signed.lock().unwrap().insert(DAEMON.into(), crate::k5_bridge::peer::designated_requirement("dev.k5.app.screen"));
+        })),
+        ("the app and the daemon swapped", Box::new(|i| {
+            let mut s = i.signed.lock().unwrap();
+            let (a, d) = (s[APP].clone(), s[DAEMON].clone());
+            s.insert(APP.into(), d);
+            s.insert(DAEMON.into(), a);
+        })),
+    ];
+    for (what, change) in cases {
+        let env = TestEnv::new();
+        change(&env.items);
+        let k2 = k2_serves(&env, good_header(), good_items());
+        let mut r = Receiver::new(&env);
+        let e = r.start().expect_err(what);
+        assert_eq!(e.reason, READERS_NOT_OURS, "{what}: {e:?}");
+        drop(r);
+        drop(env.conns.lock().unwrap().drain(..).collect::<Vec<_>>());
+        let saw = k2.join().unwrap();
+        assert!(saw.request.is_none(), "{what}: K2 was asked nothing");
         assert!(env.items.items.lock().unwrap().is_empty(), "{what}: nothing written");
     }
 }
@@ -553,6 +610,14 @@ fn the_control_pipe_runs_a_handover_and_never_answers_a_secret() {
     assert_eq!(code, 0);
     assert_eq!(lines[0]["reason"], "line-too-long");
     assert_eq!(lines[1]["ok"], true);
+
+    // A line past the skip limit ends the run (nothing after it is read).
+    let env = TestEnv::new();
+    let endless = format!("{{\"verb\":\"{}\"}}\n{{\"verb\":\"abort\"}}\n", "x".repeat(control::MAX_SKIP as usize + 1024));
+    let (code, lines, _) = pipe(&env, &endless);
+    assert_eq!(code, 1);
+    assert_eq!(lines.len(), 1, "only the refusal: {lines:?}");
+    assert_eq!(lines[0]["reason"], "line-too-long");
 }
 
 /// A write-vault that fails for good ends the helper, and the run takes
@@ -684,8 +749,8 @@ mod against_k2s_serve {
             ("dev.k5.vault", "anchor", ANCHOR),
             ("dev.k5.vault", "k2-retire", &RETIRE[..]),
             ("dev.k5.connect.account", "session", SESSION),
-            ("dev.k5.connect.host-token", "host-a", TOKEN_A),
-            ("dev.k5.connect.host-password", "host-a", PASS_A),
+            ("dev.k5.connect.host-token", "host-a", &bound_secret(ORIGIN_A, TOKEN_A)[..]),
+            ("dev.k5.connect.host-password", "host-a", &bound_secret(ORIGIN_A, PASS_A)[..]),
             ("dev.k5.voice.device", "device-1", VOICE),
         ] {
             assert_eq!(env.item(svc, acct).as_deref(), Some(want), "{svc}/{acct}");
@@ -700,4 +765,46 @@ mod against_k2s_serve {
         assert!(matches!(&ev[1], Event::Ack { result, .. } if result == "none"));
         assert!(audits.lock().unwrap().is_empty());
     }
+}
+
+// ── The undo: every item the handover wrote under K5's names ─────────
+
+#[test]
+fn the_undo_removes_the_connect_session_tokens_and_vault() {
+    use crate::k5_bridge::keychain::MemKeychain;
+    let n = names();
+    let kc = MemKeychain::new();
+    kc.put_own(&n.vault, "kek", KEK);
+    kc.put_own(&n.vault, "kek.next", KEK);
+    kc.put_own(&n.connect, "session", SESSION);
+    kc.put_own(&n.host_token, "a", b"t");
+    kc.put_own(&n.host_password, "a", b"p");
+    kc.put_own(&n.voice, "phone", VOICE);
+    kc.put_own("dev.k2.vault", "kek", KEK);
+    kc.put_own("dev.k2.connect.host-token", "a", b"k2's own");
+    // Once committed nothing is touched.
+    assert!(delete_k5_handover_items(&kc, &n, true).is_err());
+    assert_eq!(kc.len(), 8);
+    let gone = delete_k5_handover_items(&kc, &n, false).unwrap();
+    assert_eq!(gone.len(), 6, "{gone:?}");
+    // The vault's go first.
+    assert!(gone[0].starts_with("dev.k5.vault/") && gone[1].starts_with("dev.k5.vault/"), "{gone:?}");
+    // K2's items stay.
+    assert_eq!(kc.len(), 2);
+    assert!(kc.has("dev.k2.vault", "kek") && kc.has("dev.k2.connect.host-token", "a"));
+}
+
+/// PRD 6.5: the helper turns core dumps off for good before anything.
+#[cfg(unix)]
+#[test]
+fn no_core_dumps_for_good() {
+    control::no_core_dumps().expect("core dumps off");
+    let mut now = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
+    // SAFETY: a valid out pointer.
+    assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_CORE, &mut now) }, 0);
+    assert_eq!((now.rlim_cur, now.rlim_max), (0, 0), "the ceiling too");
+    // Nothing can raise it again.
+    let back = libc::rlimit { rlim_cur: 1 << 20, rlim_max: 1 << 20 };
+    // SAFETY: a valid rlimit.
+    assert_ne!(unsafe { libc::setrlimit(libc::RLIMIT_CORE, &back) }, 0, "raised again");
 }

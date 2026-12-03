@@ -64,7 +64,7 @@ bite "squat: what was written stays after a refusal" "$R" \
                 self.undo_written();" "                let why = write_error(&p.service, &p.account, &e);" \
     k2-client --lib -- k5_bridge::receive::tests::t33
 bite "squat: the add never reads the list back" crates/k2-client/src/keychain_exact.rs \
-    "    if let Err(e) = verify_exact(items, service, account, data, &trusted) {" "    if let Err(e) = Ok::<(), ExactError>(()) {" \
+    "    if let Err(e) = verify_exact(items, service, account, data, trusted, read_back) {" "    if let Err(e) = Ok::<(), ExactError>(()) {" \
     k2-client --lib -- k5_bridge::receive::tests::t33
 # T49: the vault key only once K2's daemon is gone.
 bite "write-vault: while K2's daemon runs" "$R" \
@@ -84,11 +84,26 @@ bite "abort: vault items last" "$R" \
 bite "pipe: write-vault takes a payload" "$C" \
     "    if map.len() != 1 {" "    if map.len() > 2 {" \
     k2-client --lib -- k5_bridge::receive::tests::t8d
-# T42: no retire while the re-key is pending.
-bite "after commit: retires before the re-key" "$A" \
-    "                // K2's copies stay until the vault no longer opens with them.
-                return Ok(Some(rec));" "                // (bitten)" \
+# T42: no retire while the re-key is pending (a failed re-key stops the run).
+bite "after commit: a failed re-key goes on to the retires" "$A" \
+    "            if let Err(e) = sys.rekey() {
+                if let Some(mut r) = rec {
+                    r.rekey = rekey::PENDING.into();
+                    r.rekey_error = Some(e.chars().take(200).collect());
+                    save(&r)?;
+                    return Ok(Some(r));
+                }
+                return Err(format!(\"the re-key: {e}\"));
+            }
+            if !sys.chain()?.ok_or(\"the vault went away\")?.rekeyed() {
+                return Err(\"the re-key finished but the audit chain doesn't show it\".into());
+            }" "            let _ = sys.rekey();" \
     k2-client --lib -- k5_bridge::after_commit::tests::t42
+# M2 (receiver review): the re-key is decided by the vault's audit chain,
+# never by the import record.
+bite "after commit: the record can skip the re-key" "$A" \
+    "        if !chain.rekeyed() {" "        if !chain.rekeyed() && rec.as_ref().is_none_or(|r| r.rekey != rekey::DONE && r.result != \"failed\") {" \
+    k2-client --lib -- k5_bridge::after_commit::tests::m2
 # The labels are display only: an entry at another address names nothing.
 bite "labels: any entry with the id" "$L" \
     "        if entry_origin(e).as_deref() != Some(want.as_str()) {" "        if false && entry_origin(e).as_deref() != Some(want.as_str()) {" \
@@ -96,9 +111,54 @@ bite "labels: any entry with the id" "$L" \
 # T35: the re-key's switch keeps one live key (the old wrap stays until
 # the switch commits).
 bite "re-key: the store makes the new key current before the switch" crates/k2-vault/src/vault.rs \
-    "        match self.switch_box_key(&next, stamp, action, at) {" "        self.ks.commit_next()?;
+    "        match self.switch_box_key(&next, stamp, action, at) {" "        self.ks.commit_next(&next)?;
         match self.switch_box_key(&next, stamp, action, at) {" \
     k2-vault --test handover_rekey_steps
+
+# M1 (receiver review): K5's readers are pinned to our Developer ID
+# requirement; a sibling that isn't our signed K5 is refused.
+bite "readers: any signed program beside the helper" crates/k2-client/src/keychain_exact.rs \
+    "        if t.requirement != want {" "        if false && t.requirement != want {" \
+    k2-client --lib -- k5_bridge::receive::tests::m1
+# PRD 6.7: kek is the last vault item written.
+bite "write-vault: kek first" "$R" \
+    "pub const VAULT_WRITE_ORDER: [&str; 4] = [K5_RETIRE_ACCOUNT, \"anchor\", \"kek.next\", \"kek\"];" "pub const VAULT_WRITE_ORDER: [&str; 4] = [\"kek\", K5_RETIRE_ACCOUNT, \"anchor\", \"kek.next\"];" \
+    k2-client --lib -- k5_bridge::receive::tests::the_whole_handover
+# A start once K5 has committed is refused before K2 is asked.
+bite "start: after a commit" "$R" \
+    "        if self.env.committed() {
+            return Err(refused(\"already-committed\", \"K5 already took over on this computer\"));
+        }
+        // K5's app and daemon" "        // K5's app and daemon" \
+    k2-client --lib -- k5_bridge::receive::tests::t49
+# PRD 6.5: no core file may hold the bundle.
+bite "helper: core dumps left on" "$C" \
+    "    let none = libc::rlimit { rlim_cur: 0, rlim_max: 0 };" "    let none = libc::rlimit { rlim_cur: 0, rlim_max: libc::RLIM_INFINITY };" \
+    k2-client --lib -- k5_bridge::receive::tests::no_core_dumps
+# SHOULD 1: a host's sign-in carries its origin inside the item.
+bite "sign-ins: written without their origin" "$R" \
+    "bind_origin: Some(host.origin.clone()) });" "bind_origin: None });" \
+    k2-client --lib -- k5_bridge::receive::tests::the_whole_handover
+# SHOULD 4: the undo removes the Connect session and the hosts' sign-ins too.
+bite "undo: only the vault items" "$R" \
+    "    for service in [&names.vault, &names.connect, &names.host_token, &names.host_password, &names.voice] {" "    for service in [&names.vault] {" \
+    k2-client --lib -- k5_bridge::receive::tests::the_undo
+# SHOULD 3: K2's storage file is hostile; only a real table is read.
+bite "labels: a planted view is read" "$L" \
+    "    if kind.as_deref() != Some(\"table\") {" "    if false && kind.as_deref() != Some(\"table\") {" \
+    k2-client --lib -- k5_bridge::k2_labels
+# The control pipe: an endless line ends the run.
+bite "pipe: an endless line is skipped forever" "$C" \
+    "            if !rest.ends_with(b\"\\n\") {" "            if false && !rest.ends_with(b\"\\n\") {" \
+    k2-client --lib -- k5_bridge::receive::tests::t8d
+# M1 (vault review): one box key change at a time.
+bite "vault: two key changes at once" crates/k2-vault/src/vault.rs \
+    "        let _one = self.rotate_lock.lock();" "        let _one = ();" \
+    k2-vault --test kek_rotate_steps two_rotations_at_once
+# M1 (vault review): a store commits only the key that change staged.
+bite "vault: a store commits whatever is staged" crates/k2-vault/src/keystore/mod.rs \
+    "        Some(_) => Err(next_changed())," "        Some(_) => Ok(())," \
+    k2-vault --lib keystore::file::tests::rotation_and_remove
 
 echo "k5-receiver-bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

@@ -13,6 +13,10 @@ struct Fake {
     rekey_fails: Mutex<u32>,
     rekeys: Mutex<u32>,
     audits: Mutex<u32>,
+    /// The vault's audit chain: (next sequence, the commit line's, the
+    /// re-key line's). `no_vault`: none on this computer.
+    chain: Mutex<(u64, Option<u64>, Option<u64>)>,
+    no_vault: bool,
     k2: Option<K2Programs>,
     secret: Option<[u8; 32]>,
     /// mode -> result
@@ -25,6 +29,20 @@ impl System for Fake {
     fn committed(&self) -> bool {
         self.committed
     }
+    fn chain(&self) -> Result<Option<Chain>, String> {
+        if self.no_vault {
+            return Ok(None);
+        }
+        let c = self.chain.lock().unwrap();
+        Ok(Some(Chain { commit: c.1, rekey: c.2 }))
+    }
+    fn add_commit_line(&self, _detail: &str) -> Result<(), String> {
+        *self.audits.lock().unwrap() += 1;
+        let mut c = self.chain.lock().unwrap();
+        c.0 += 1;
+        c.1 = Some(c.0);
+        Ok(())
+    }
     fn rekey(&self) -> Result<(), String> {
         *self.rekeys.lock().unwrap() += 1;
         let mut f = self.rekey_fails.lock().unwrap();
@@ -32,10 +50,10 @@ impl System for Fake {
             *f -= 1;
             return Err("stopped".into());
         }
+        let mut c = self.chain.lock().unwrap();
+        c.0 += 1;
+        c.2 = Some(c.0);
         Ok(())
-    }
-    fn audit_commit(&self, _rec: &ImportRecord) {
-        *self.audits.lock().unwrap() += 1;
     }
     fn k2_programs(&self) -> Option<K2Programs> {
         self.k2.clone()
@@ -102,8 +120,8 @@ fn t42_rekey_retried_until_done_then_the_retires() {
     let f = Fake { committed: true, rekey_fails: Mutex::new(2), k2: k2(), secret: Some([7; 32]), ..Default::default() };
     for start in 1..=2 {
         let rec = run(&home, &f).unwrap().unwrap();
-        assert_eq!(rec.result, "stored");
-        assert!(crate::k5_bridge::records::import_stored(&home), "K2's reader sees stored");
+        assert_eq!(rec.result, "received", "not stored until the re-key is done");
+        assert!(!crate::k5_bridge::records::import_stored(&home));
         assert_eq!(rec.rekey, "pending", "start {start}");
         assert_eq!(rec.rekey_error.as_deref(), Some("stopped"));
         assert_eq!(rec.k2_copies, "pending");
@@ -111,6 +129,8 @@ fn t42_rekey_retried_until_done_then_the_retires() {
     }
     let rec = run(&home, &f).unwrap().unwrap();
     assert_eq!(rec.rekey, "done");
+    assert_eq!(rec.result, "stored");
+    assert!(crate::k5_bridge::records::import_stored(&home), "K2's reader sees stored");
     assert_eq!(rec.k2_copies, "removed");
     assert!(rec.local_server.moved && rec.local_server.at == Some(42));
     assert_eq!(*f.audits.lock().unwrap(), 1, "one commit line");
@@ -152,16 +172,66 @@ fn k2_gone_or_no_vault_key() {
     let rec = run(&home, &f).unwrap().unwrap();
     assert_eq!(rec.k2_copies, "left");
     assert!(f.ran.lock().unwrap().is_empty());
-    // No vault key came over: no re-key, only the app mode.
+    // No vault key came over: the vault here is still re-keyed (facts, not
+    // the record), and only the app mode runs.
     let home = k5_home();
     import_record::write(&home, &received(false)).unwrap();
     let f = Fake { committed: true, k2: k2(), secret: Some([7; 32]), ..Default::default() };
     let rec = run(&home, &f).unwrap().unwrap();
     assert_eq!(rec.rekey, "none");
-    assert_eq!(*f.rekeys.lock().unwrap(), 0);
+    assert_eq!(*f.rekeys.lock().unwrap(), 1);
     let ran = f.ran.lock().unwrap().clone();
     assert_eq!(ran.len(), 1);
     assert_eq!(ran[0].1, "--retire-k2-app-items");
+}
+
+/// M2: the re-key is decided from the vault's audit chain, never from
+/// the record (a same-user file): a deleted record, or one edited to say
+/// no key came over or the re-key is done, still gets the re-key.
+#[test]
+fn m2_the_rekey_runs_whatever_the_record_says() {
+    // No record at all.
+    let home = k5_home();
+    let f = Fake { committed: true, k2: k2(), secret: Some([7; 32]), ..Default::default() };
+    assert_eq!(run(&home, &f).unwrap(), None);
+    assert_eq!(*f.rekeys.lock().unwrap(), 1, "re-keyed with no record");
+    assert_eq!(*f.audits.lock().unwrap(), 1, "the commit line written from the marker");
+    assert!(f.ran.lock().unwrap().is_empty(), "no record: K2's copies are left, never retired blind");
+    // A record edited to say no key came over and the re-key is done.
+    let home = k5_home();
+    let mut rec = received(true);
+    rec.vault_key = false;
+    rec.rekey = "done".into();
+    import_record::write(&home, &rec).unwrap();
+    let f = Fake { committed: true, k2: k2(), secret: Some([7; 32]), ..Default::default() };
+    run(&home, &f).unwrap();
+    assert_eq!(*f.rekeys.lock().unwrap(), 1, "re-keyed though the record said done");
+    // A record that says failed.
+    let home = k5_home();
+    let mut rec = received(true);
+    rec.result = "failed".into();
+    import_record::write(&home, &rec).unwrap();
+    let f = Fake { committed: true, ..Default::default() };
+    run(&home, &f).unwrap();
+    assert_eq!(*f.rekeys.lock().unwrap(), 1, "re-keyed though the record said failed");
+    // Once the chain shows the re-key after the commit line: never again.
+    run(&home, &f).unwrap();
+    assert_eq!(*f.rekeys.lock().unwrap(), 1);
+    // A later commit line (a second switch) asks for a new re-key.
+    f.add_commit_line("again").unwrap();
+    run(&home, &f).unwrap();
+    assert_eq!(*f.rekeys.lock().unwrap(), 2);
+}
+
+#[test]
+fn no_vault_here_means_nothing_to_rekey() {
+    let home = k5_home();
+    import_record::write(&home, &received(false)).unwrap();
+    let f = Fake { committed: true, no_vault: true, k2: k2(), secret: Some([7; 32]), ..Default::default() };
+    let rec = run(&home, &f).unwrap().unwrap();
+    assert_eq!(*f.rekeys.lock().unwrap(), 0);
+    assert_eq!(rec.result, "stored");
+    assert_eq!(rec.k2_copies, "removed");
 }
 
 /// The secret goes on stdin, never argv or the environment.

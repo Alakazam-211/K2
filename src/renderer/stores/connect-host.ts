@@ -33,6 +33,7 @@
 // additive — a fresh install with no saved hosts behaves exactly as
 // today.
 
+import { unwrapBound } from '@/lib/k5-k2-import'
 import { create } from 'zustand'
 import { invoke } from '@tauri-apps/api/core'
 import type { RemoteRecoveryState } from '@/lib/remote-recovery'
@@ -608,6 +609,11 @@ export async function rememberToken(
   await mirrorCliConnectToken(hostname ?? hostnameForHostId(hostId), token)
 }
 
+/** The saved entry with this id (for a bound sign-in's origin check). */
+function savedHostForId(hostId: string): ConnectHost | undefined {
+  return useConnectHostStore.getState().hosts.find((h) => h.id === hostId)
+}
+
 /** Resolve a host's remembered token from the keychain, or null. */
 export async function resolveToken(hostId: string): Promise<string | null> {
   try {
@@ -615,7 +621,9 @@ export async function resolveToken(hostId: string): Promise<string | null> {
       service: K2_CONNECT_KEYCHAIN_SERVICE,
       account: hostId,
     })
-    if (secret) return secret
+    // A sign-in K5 received from K2 is used only at the origin it was
+    // handed over for (bound inside the item; k5-k2-import.ts).
+    if (secret) return unwrapBound(secret, savedHostForId(hostId))
     // 0.40.0 rebrand: migrate a pre-rename entry forward on first read.
     const legacy = await invoke<string | null>('k2_secret_get', {
       service: LEGACY_K2_CONNECT_KEYCHAIN_SERVICE,
@@ -713,7 +721,7 @@ export async function resolvePassword(hostId: string): Promise<string | null> {
       service: K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE,
       account: hostId,
     })
-    if (secret) return secret
+    if (secret) return unwrapBound(secret, savedHostForId(hostId))
     // 0.40.0 rebrand: migrate a pre-rename entry forward on first read.
     const legacy = await invoke<string | null>('k2_secret_get', {
       service: LEGACY_K2_CONNECT_PASSWORD_KEYCHAIN_SERVICE,

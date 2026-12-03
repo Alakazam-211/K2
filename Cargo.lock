@@ -6139,6 +6139,7 @@ dependencies = [
  "flate2",
  "futures-util",
  "k2-brand",
+ "k2-guest-proto",
  "k2-node-proto",
  "k2-redact",
  "k2-root-proto",

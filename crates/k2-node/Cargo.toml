@@ -40,6 +40,8 @@ required-features = ["test-keys"]
 # release reads; nothing here reads it. No dependencies of its own.
 k2-brand = { path = "../k2-brand" }
 k2-node-proto = { path = "../k2-node-proto" }
+# The pool microVM guest wire (the vm-worker parses it; pool PRD S2).
+k2-guest-proto = { path = "../k2-guest-proto" }
 # The vault's exact-value redactor (compute secret-env SE23/SE24b): a secret
 # job's output is redacted before it reaches the journal.
 k2-redact = { path = "../k2-redact" }

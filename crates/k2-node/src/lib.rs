@@ -47,6 +47,8 @@ pub mod status;
 pub mod sync;
 pub mod sysinfo;
 pub mod toolchain;
+/// The per-VM frame worker (`k2-node vm-worker`, pool PRD S2).
+pub mod vmworker;
 pub mod url;
 pub mod util;
 pub mod wall;

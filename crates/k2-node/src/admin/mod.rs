@@ -43,6 +43,8 @@ pub mod store;
 pub mod tenants;
 pub mod units;
 pub mod update;
+/// The `microvm` wall's ask and plan, root side (pool PRD S2; no KVM yet).
+pub mod vm;
 
 #[cfg(test)]
 pub mod tests;

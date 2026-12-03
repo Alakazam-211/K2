@@ -1,0 +1,757 @@
+//! The `microvm` wall, root side: what the node asks for a pool job's VM
+//! ([`VmStart`]) and the plan root builds from it ([`plan`]):
+//! the Firecracker config, the jailer's argv, the systemd unit around it,
+//! and the disks (prd-compute-pool-v1 §7.2; the Steward's design read,
+//! 12-03). Pure: no I/O here, so every rule is unit- and golden-tested.
+//! Wiring it into the executor ([`super::jobs::JobOp`]), the uid lease, the
+//! image signature check and the disk work come in later steps.
+//!
+//! Who decides what (the Steward's conditions):
+//! - The node only **asks**: a job key, a size, an image version, the
+//!   network, the account and workspace keys, cache names, a time limit,
+//!   whether secrets follow. Every field is an enum or a bounded,
+//!   charset-checked value ([`VmStart::check`]).
+//! - **Root decides everything that makes the wall**: the uids (from its
+//!   lease, [`VmUids`]), every path (under root's `data_dir`), the kernel,
+//!   its command line and the disk images (from a [`VerifiedImage`] that
+//!   only root's signature check makes), the jailer's argv, the unit's
+//!   limits, the tap name and MAC, the rate limits.
+//! - Root never parses guest bytes; nothing here sees any.
+
+use std::path::{Path, PathBuf};
+
+use k2_node_proto::admin::{code, AdminRefusal};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+/// Every VM unit's name starts with this (never a job unit's prefix).
+pub const VM_UNIT_PREFIX: &str = "k2vm-";
+/// The slice all VM units run in.
+pub const VM_SLICE: &str = "k2vm.slice";
+/// The jailer's `--id` limit (Firecracker: 1-64 of alphanumerics and `-`).
+pub const JAIL_ID_MAX: usize = 64;
+/// Time limits a VM job may ask for: 1 minute to 12 hours (PRD Q14).
+pub const MAX_SECS_MIN: u64 = 60;
+pub const MAX_SECS_MAX: u64 = 12 * 3600;
+/// The unit outlives the guest's own limit by this much, then systemd
+/// ends it whatever the guest does.
+pub const RUNTIME_SLACK_SECS: u64 = 300;
+/// Caches one job may attach.
+pub const CACHES_MAX: usize = 4;
+/// The image version's charset and length (`2026.12.03-1`).
+pub const IMAGE_VER_MAX: usize = 32;
+/// An account key: 1-64 of `a-z 0-9 -` (the pool home's id for the account).
+pub const ACCOUNT_MAX: usize = 64;
+/// Threads per VM unit: the VMM's vCPU threads plus its own few.
+pub const VM_TASKS_MAX: u32 = 64;
+/// The guest's vsock context id (the host side is always 2).
+pub const GUEST_CID: u32 = 3;
+/// The vsock port the guest dials for the job channel.
+pub const JOB_PORT: u32 = 52;
+
+/// The pool's sizes (PRD §5). Memory is never oversold; vCPUs are shared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VmSize {
+    S,
+    M,
+    L,
+}
+
+impl VmSize {
+    pub fn vcpus(self) -> u32 {
+        match self {
+            VmSize::S => 2,
+            VmSize::M => 4,
+            VmSize::L => 8,
+        }
+    }
+    pub fn mem_mib(self) -> u32 {
+        self.vcpus() * 2048
+    }
+    pub fn scratch_gib(self) -> u32 {
+        self.vcpus() * 10
+    }
+    /// Network bandwidth each way, in Mbit/s (PRD §7.4).
+    pub fn net_mbit(self) -> u64 {
+        50 * self.vcpus() as u64
+    }
+    /// Disk bandwidth, in MB/s, for every drive together.
+    pub fn disk_mbyte(self) -> u64 {
+        50 * self.vcpus() as u64
+    }
+    pub fn label(self) -> &'static str {
+        match self {
+            VmSize::S => "s",
+            VmSize::M => "m",
+            VmSize::L => "l",
+        }
+    }
+}
+
+/// The job's network: the pool's public-only default, or none at all (no
+/// network device in the VM).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VmNetwork {
+    Public,
+    None,
+}
+
+/// What the node asks root for. Nothing in it is a path, a uid, a
+/// command or a limit beyond the bounded values below.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VmStart {
+    /// The job's key (`<job_id>-g<generation>`): the unit, jail id and
+    /// folder names derive from it.
+    pub key: String,
+    pub size: VmSize,
+    /// An image version root has installed and verified.
+    pub image: String,
+    pub network: VmNetwork,
+    /// The pool home's id for the account: its caches' folder.
+    pub account: String,
+    /// The workspace's cache key ([`k2_node_proto::cache::ws_key`]).
+    pub ws_key: String,
+    /// Cache names ([`k2_node_proto::cache::valid_name`]), at most
+    /// [`CACHES_MAX`], no repeats.
+    #[serde(default)]
+    pub caches: Vec<String>,
+    /// The job's time limit in seconds.
+    pub max_secs: u64,
+    /// A secrets frame follows on the job channel.
+    #[serde(default)]
+    pub secrets: bool,
+}
+
+fn bad(m: impl Into<String>) -> AdminRefusal {
+    AdminRefusal::new(code::BAD_ARGS, m)
+}
+
+/// A jail id and unit key: 1-64 of `a-z A-Z 0-9 -`.
+pub fn valid_vm_key(k: &str) -> bool {
+    (1..=JAIL_ID_MAX).contains(&k.len()) && k.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+}
+
+fn valid_image_ver(v: &str) -> bool {
+    (1..=IMAGE_VER_MAX).contains(&v.len())
+        && v.as_bytes()[0].is_ascii_digit()
+        && v.bytes().all(|c| c.is_ascii_digit() || c.is_ascii_lowercase() || c == b'.' || c == b'-')
+        && !v.contains("..")
+}
+
+fn valid_account(a: &str) -> bool {
+    (1..=ACCOUNT_MAX).contains(&a.len()) && a.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') && !a.starts_with('-')
+}
+
+impl VmStart {
+    /// Every bound, before root does anything with the ask.
+    pub fn check(&self) -> Result<(), AdminRefusal> {
+        if !valid_vm_key(&self.key) {
+            return Err(bad("vm key: 1-64 of letters, digits and -"));
+        }
+        if !valid_image_ver(&self.image) {
+            return Err(bad("image: not an image version"));
+        }
+        if !valid_account(&self.account) {
+            return Err(bad("account: 1-64 of a-z 0-9 -"));
+        }
+        if !k2_node_proto::cache::valid_ws_key(&self.ws_key) {
+            return Err(bad("ws_key: 16 hex digits"));
+        }
+        if self.caches.len() > CACHES_MAX {
+            return Err(bad(format!("at most {CACHES_MAX} caches")));
+        }
+        for (i, c) in self.caches.iter().enumerate() {
+            if !k2_node_proto::cache::valid_name(c) {
+                return Err(bad("cache: not a cache name"));
+            }
+            if self.caches[..i].contains(c) {
+                return Err(bad("cache: named twice"));
+            }
+        }
+        if self.secrets && !self.caches.is_empty() {
+            return Err(AdminRefusal::new(k2_node_proto::cache::codes::CACHE_WITH_SECRET, "a secret job keeps no cache"));
+        }
+        if !(MAX_SECS_MIN..=MAX_SECS_MAX).contains(&self.max_secs) {
+            return Err(bad(format!("max_secs: {MAX_SECS_MIN}-{MAX_SECS_MAX}")));
+        }
+        Ok(())
+    }
+}
+
+/// Root's `[microvm]` settings (root-owned `jobs.toml`). Absent: no
+/// `microvm` wall on this node.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MicroVmConfig {
+    pub firecracker: PathBuf,
+    pub jailer: PathBuf,
+    /// Root-owned, on a filesystem with reflinks (XFS `reflink=1`): jails,
+    /// caches and scratch templates live here.
+    pub data_dir: PathBuf,
+    /// Guest RAM is reserved with this much more for the VMM itself
+    /// (`MemoryMax` = guest + this). Measured in the pilot (PRD §5).
+    #[serde(default = "default_overhead_mib")]
+    pub mem_overhead_mib: u32,
+}
+
+fn default_overhead_mib() -> u32 {
+    128
+}
+
+/// An image root has checked against our signed manifest: the only way
+/// to name a kernel, its command line and the disks. Made only by root's
+/// signature check (a later step); the plan can't be handed a path from
+/// anywhere else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedImage {
+    ver: String,
+    kernel: PathBuf,
+    rootfs: PathBuf,
+    toolchain: PathBuf,
+    cmdline: String,
+}
+
+impl VerifiedImage {
+    /// For root's manifest check only (and tests). Its caller, the
+    /// signature check, is the next step.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) fn from_checked_manifest(ver: &str, dir: &Path, cmdline: &str) -> Self {
+        VerifiedImage {
+            ver: ver.to_string(),
+            kernel: dir.join("vmlinux"),
+            rootfs: dir.join("rootfs.ext4"),
+            toolchain: dir.join("toolchain.ext4"),
+            cmdline: cmdline.to_string(),
+        }
+    }
+    pub fn ver(&self) -> &str {
+        &self.ver
+    }
+}
+
+/// The uids root leased for this VM (Steward: two, never shared): the VMM
+/// runs as `vmm`, the frame worker as `worker`; both in `gid`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct VmUids {
+    pub vmm: u32,
+    pub worker: u32,
+    pub gid: u32,
+}
+
+/// One disk: where root makes it (a reflink copy) and its name inside the
+/// jail, as the guest sees it in order (`vda`, `vdb`, ...).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DiskPlan {
+    pub drive_id: String,
+    /// What root copies from (an image file, a scratch template, the
+    /// account's cache image).
+    pub source: PathBuf,
+    /// The file name inside the jail's root.
+    pub jail_name: String,
+    pub read_only: bool,
+    /// The copy is the account's cache itself (kept after the job), not a
+    /// throwaway.
+    pub keep: bool,
+}
+
+/// Everything root needs to start the VM.
+#[derive(Debug, Clone, PartialEq)]
+pub struct VmPlan {
+    pub unit: String,
+    /// `<data_dir>/jail/firecracker/<key>/root`, where the jailer chroots.
+    pub jail_root: PathBuf,
+    pub disks: Vec<DiskPlan>,
+    pub tap: Option<String>,
+    pub mac: Option<String>,
+    /// Firecracker's `--config-file`, written as `vm.json` in the jail.
+    pub vm_config: Value,
+    /// The whole command root runs: systemd-run, then the jailer.
+    pub argv: Vec<String>,
+}
+
+/// The tap device for a key: `k2v` and 12 hex digits of its hash (Linux
+/// allows 15 characters).
+pub fn tap_name(key: &str) -> String {
+    let h = k2_node_proto::crypto::sha256_hex(format!("k2-vm-tap-v1\0{key}").as_bytes());
+    format!("k2v{}", &h[..12])
+}
+
+/// A locally administered, unicast MAC from the key's hash.
+pub fn guest_mac(key: &str) -> String {
+    let h = k2_node_proto::crypto::sha256_hex(format!("k2-vm-mac-v1\0{key}").as_bytes());
+    format!("06:{}:{}:{}:{}:{}", &h[0..2], &h[2..4], &h[4..6], &h[6..8], &h[8..10])
+}
+
+fn limiter(mbyte_per_sec: u64) -> Value {
+    // Firecracker's token bucket: `size` bytes, refilled every
+    // `refill_time` ms. 100 ms buckets.
+    json!({ "bandwidth": { "size": mbyte_per_sec * 1_000_000 / 10, "refill_time": 100 } })
+}
+
+/// The plan for a checked ask. Refuses what [`VmStart::check`] refuses,
+/// and an image other than the one root verified.
+pub fn plan(s: &VmStart, cfg: &MicroVmConfig, image: &VerifiedImage, uids: VmUids) -> Result<VmPlan, AdminRefusal> {
+    s.check()?;
+    if image.ver != s.image {
+        return Err(bad("image: not the verified image"));
+    }
+    let size = s.size;
+    let unit = format!("{VM_UNIT_PREFIX}{}.service", s.key);
+    let jail_base = cfg.data_dir.join("jail");
+    let jail_root = jail_base.join("firecracker").join(&s.key).join("root");
+
+    let mut disks = vec![
+        DiskPlan {
+            drive_id: "rootfs".into(),
+            source: image.rootfs.clone(),
+            jail_name: "rootfs.ext4".into(),
+            read_only: false,
+            keep: false,
+        },
+        DiskPlan {
+            drive_id: "toolchain".into(),
+            source: image.toolchain.clone(),
+            jail_name: "toolchain.ext4".into(),
+            read_only: true,
+            keep: false,
+        },
+        DiskPlan {
+            drive_id: "scratch".into(),
+            source: cfg.data_dir.join("templates").join(format!("scratch-{}.ext4", size.label())),
+            jail_name: "scratch.ext4".into(),
+            read_only: false,
+            keep: false,
+        },
+    ];
+    for (i, c) in s.caches.iter().enumerate() {
+        disks.push(DiskPlan {
+            drive_id: format!("cache{i}"),
+            source: cfg.data_dir.join("caches").join(&s.account).join(&s.ws_key).join(format!("{c}.ext4")),
+            jail_name: format!("cache{i}.ext4"),
+            read_only: false,
+            keep: true,
+        });
+    }
+
+    // Every drive shares the size's disk bandwidth.
+    let per_drive = (size.disk_mbyte() / disks.len() as u64).max(1);
+    let drives: Vec<Value> = disks
+        .iter()
+        .map(|d| {
+            json!({
+                "drive_id": d.drive_id,
+                "path_on_host": d.jail_name,
+                "is_root_device": d.drive_id == "rootfs",
+                "is_read_only": d.read_only,
+                "rate_limiter": limiter(per_drive),
+            })
+        })
+        .collect();
+
+    let (tap, mac) = match s.network {
+        VmNetwork::Public => (Some(tap_name(&s.key)), Some(guest_mac(&s.key))),
+        VmNetwork::None => (None, None),
+    };
+    let mut vm_config = json!({
+        "boot-source": { "kernel_image_path": "vmlinux", "boot_args": image.cmdline },
+        "drives": drives,
+        "machine-config": { "vcpu_count": size.vcpus(), "mem_size_mib": size.mem_mib(), "smt": false },
+        "vsock": { "guest_cid": GUEST_CID, "uds_path": "v.sock" },
+    });
+    if let (Some(t), Some(m)) = (&tap, &mac) {
+        let bw = size.net_mbit() / 8; // MB/s
+        vm_config["network-interfaces"] = json!([{
+            "iface_id": "eth0",
+            "host_dev_name": t,
+            "guest_mac": m,
+            "rx_rate_limiter": limiter(bw),
+            "tx_rate_limiter": limiter(bw),
+        }]);
+    }
+
+    let mem_max = (size.mem_mib() as u64 + cfg.mem_overhead_mib as u64) * 1024 * 1024;
+    let runtime = s.max_secs + RUNTIME_SLACK_SECS;
+    let mut argv: Vec<String> = vec![
+        "systemd-run".into(),
+        format!("--unit={unit}"),
+        format!("--description=K2 compute VM {}", s.key),
+        "--quiet".into(),
+        format!("--slice={VM_SLICE}"),
+    ];
+    for p in [
+        "RemainAfterExit=yes".to_string(),
+        "KillMode=control-group".into(),
+        "OOMPolicy=stop".into(),
+        "Delegate=yes".into(),
+        format!("MemoryMax={mem_max}"),
+        "MemorySwapMax=0".into(),
+        format!("CPUWeight={}", (size.vcpus() as u64 * 100).clamp(1, 10_000)),
+        format!("TasksMax={VM_TASKS_MAX}"),
+        format!("RuntimeMaxSec={runtime}"),
+        // The serial console and the VMM's own output go nowhere (T10).
+        "StandardOutput=null".into(),
+        "StandardError=null".into(),
+        "LimitCORE=0".into(),
+    ] {
+        argv.push("-p".into());
+        argv.push(p);
+    }
+    argv.extend([
+        cfg.jailer.display().to_string(),
+        "--id".into(),
+        s.key.clone(),
+        "--exec-file".into(),
+        cfg.firecracker.display().to_string(),
+        "--uid".into(),
+        uids.vmm.to_string(),
+        "--gid".into(),
+        uids.gid.to_string(),
+        "--chroot-base-dir".into(),
+        jail_base.display().to_string(),
+        "--cgroup-version".into(),
+        "2".into(),
+        "--parent-cgroup".into(),
+        format!("{VM_SLICE}/{unit}"),
+        "--new-pid-ns".into(),
+        "--".into(),
+        "--config-file".into(),
+        "vm.json".into(),
+        "--no-api".into(),
+    ]);
+
+    Ok(VmPlan {
+        unit,
+        jail_root,
+        disks,
+        tap,
+        mac,
+        vm_config,
+        argv,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg() -> MicroVmConfig {
+        MicroVmConfig {
+            firecracker: "/usr/local/libexec/k2-vm/firecracker".into(),
+            jailer: "/usr/local/libexec/k2-vm/jailer".into(),
+            data_dir: "/srv/k2-vm".into(),
+            mem_overhead_mib: 128,
+        }
+    }
+
+    fn image() -> VerifiedImage {
+        VerifiedImage::from_checked_manifest(
+            "2026.12.03-1",
+            Path::new("/srv/k2-vm/images/2026.12.03-1"),
+            "console=none reboot=k panic=-1 pci=off init=/sbin/k2-guest-init",
+        )
+    }
+
+    fn uids() -> VmUids {
+        VmUids {
+            vmm: 610_001,
+            worker: 610_002,
+            gid: 610_000,
+        }
+    }
+
+    fn start() -> VmStart {
+        VmStart {
+            key: "4f2a9c1d0e7b4a55-g1".into(),
+            size: VmSize::M,
+            image: "2026.12.03-1".into(),
+            network: VmNetwork::Public,
+            account: "acct-42".into(),
+            ws_key: "0123456789abcdef".into(),
+            caches: vec!["cargo".into()],
+            max_secs: 7200,
+            secrets: false,
+        }
+    }
+
+    fn golden(name: &str) -> String {
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(name);
+        std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read golden {}: {e}", p.display()))
+    }
+
+    fn render(p: &VmPlan) -> String {
+        let mut out = String::new();
+        out.push_str("# argv\n");
+        for a in &p.argv {
+            out.push_str(a);
+            out.push('\n');
+        }
+        out.push_str("# disks\n");
+        for d in &p.disks {
+            out.push_str(&format!(
+                "{} {} -> {} ro={} keep={}\n",
+                d.drive_id,
+                d.source.display(),
+                d.jail_name,
+                d.read_only,
+                d.keep
+            ));
+        }
+        out.push_str(&format!(
+            "# jail_root {}\n# tap {:?} mac {:?}\n# vm.json\n",
+            p.jail_root.display(),
+            p.tap,
+            p.mac
+        ));
+        out.push_str(&serde_json::to_string_pretty(&p.vm_config).unwrap());
+        out.push('\n');
+        out
+    }
+
+    /// Set `K2_VM_GOLDEN_PRINT=1` to print what the goldens should hold.
+    fn check_golden(name: &str, p: &VmPlan) {
+        let got = render(p);
+        if std::env::var_os("K2_VM_GOLDEN_PRINT").is_some() {
+            println!("===== {name}\n{got}===== end");
+            return;
+        }
+        assert_eq!(got, golden(name), "golden {name}");
+    }
+
+    #[test]
+    fn plans_match_goldens() {
+        check_golden("vm-plan-m-public.txt", &plan(&start(), &cfg(), &image(), uids()).unwrap());
+        let s = VmStart {
+            size: VmSize::S,
+            network: VmNetwork::None,
+            caches: vec![],
+            secrets: true,
+            max_secs: 60,
+            ..start()
+        };
+        check_golden("vm-plan-s-none-secret.txt", &plan(&s, &cfg(), &image(), uids()).unwrap());
+    }
+
+    #[test]
+    fn sizes_follow_the_prd() {
+        assert_eq!((VmSize::S.vcpus(), VmSize::S.mem_mib(), VmSize::S.scratch_gib()), (2, 4096, 20));
+        assert_eq!((VmSize::M.vcpus(), VmSize::M.mem_mib(), VmSize::M.scratch_gib()), (4, 8192, 40));
+        assert_eq!((VmSize::L.vcpus(), VmSize::L.mem_mib(), VmSize::L.scratch_gib()), (8, 16384, 80));
+        assert_eq!(VmSize::M.net_mbit(), 200);
+        let p = plan(&start(), &cfg(), &image(), uids()).unwrap();
+        assert!(p.argv.contains(&format!("MemoryMax={}", (8192u64 + 128) << 20)));
+    }
+
+    #[test]
+    fn the_ask_is_bounded() {
+        let ok = start();
+        assert_eq!(ok.check(), Ok(()));
+        let cases: Vec<(&str, VmStart)> = vec![
+            ("key empty", VmStart { key: String::new(), ..start() }),
+            ("key slash", VmStart { key: "a/b".into(), ..start() }),
+            ("key dots", VmStart { key: "..".into(), ..start() }),
+            ("key underscore (jailer refuses it)", VmStart { key: "a_b".into(), ..start() }),
+            (
+                "key long",
+                VmStart {
+                    key: "a".repeat(JAIL_ID_MAX + 1),
+                    ..start()
+                },
+            ),
+            (
+                "image path",
+                VmStart {
+                    image: "../../etc".into(),
+                    ..start()
+                },
+            ),
+            (
+                "image slash",
+                VmStart {
+                    image: "2026/x".into(),
+                    ..start()
+                },
+            ),
+            (
+                "image letter first",
+                VmStart {
+                    image: "latest".into(),
+                    ..start()
+                },
+            ),
+            (
+                "account upper",
+                VmStart {
+                    account: "Acct".into(),
+                    ..start()
+                },
+            ),
+            (
+                "account slash",
+                VmStart {
+                    account: "a/b".into(),
+                    ..start()
+                },
+            ),
+            (
+                "account dots",
+                VmStart {
+                    account: "..".into(),
+                    ..start()
+                },
+            ),
+            (
+                "ws_key short",
+                VmStart {
+                    ws_key: "0123".into(),
+                    ..start()
+                },
+            ),
+            (
+                "ws_key upper",
+                VmStart {
+                    ws_key: "0123456789ABCDEF".into(),
+                    ..start()
+                },
+            ),
+            (
+                "cache dotdot",
+                VmStart {
+                    caches: vec!["..".into()],
+                    ..start()
+                },
+            ),
+            (
+                "cache slash",
+                VmStart {
+                    caches: vec!["a/b".into()],
+                    ..start()
+                },
+            ),
+            (
+                "cache twice",
+                VmStart {
+                    caches: vec!["a".into(), "a".into()],
+                    ..start()
+                },
+            ),
+            (
+                "too many caches",
+                VmStart {
+                    caches: (0..5).map(|i| format!("c{i}")).collect(),
+                    ..start()
+                },
+            ),
+            ("cache with secrets", VmStart { secrets: true, ..start() }),
+            ("time too short", VmStart { max_secs: 59, ..start() }),
+            (
+                "time too long",
+                VmStart {
+                    max_secs: MAX_SECS_MAX + 1,
+                    ..start()
+                },
+            ),
+        ];
+        for (what, s) in cases {
+            assert!(s.check().is_err(), "{what}");
+            assert!(plan(&s, &cfg(), &image(), uids()).is_err(), "{what}");
+        }
+    }
+
+    #[test]
+    fn unknown_fields_and_sizes_are_refused_by_the_parser() {
+        let mut v = serde_json::to_value(start()).unwrap();
+        v["uid"] = json!(0);
+        assert!(serde_json::from_value::<VmStart>(v).is_err());
+        let mut v = serde_json::to_value(start()).unwrap();
+        v["size"] = json!("xl");
+        assert!(serde_json::from_value::<VmStart>(v).is_err());
+        let mut v = serde_json::to_value(start()).unwrap();
+        v["network"] = json!("on");
+        assert!(serde_json::from_value::<VmStart>(v).is_err());
+    }
+
+    #[test]
+    fn only_the_verified_image_is_used() {
+        let s = VmStart {
+            image: "2026.12.04-1".into(),
+            ..start()
+        };
+        assert!(s.check().is_ok());
+        assert!(plan(&s, &cfg(), &image(), uids()).is_err());
+    }
+
+    #[test]
+    fn every_path_stays_under_roots_dirs() {
+        let p = plan(&start(), &cfg(), &image(), uids()).unwrap();
+        assert!(p.jail_root.starts_with("/srv/k2-vm/jail/firecracker/4f2a9c1d0e7b4a55-g1"));
+        for d in &p.disks {
+            assert!(d.source.starts_with("/srv/k2-vm/"), "{}", d.source.display());
+            assert!(!d.jail_name.contains('/'));
+        }
+        let cache = p.disks.iter().find(|d| d.keep).unwrap();
+        assert_eq!(cache.source, Path::new("/srv/k2-vm/caches/acct-42/0123456789abcdef/cargo.ext4"));
+    }
+
+    #[test]
+    fn the_jailer_gets_roots_values_and_the_vmm_never_runs_as_root() {
+        let p = plan(&start(), &cfg(), &image(), uids()).unwrap();
+        let a = &p.argv;
+        let after = |flag: &str| a[a.iter().position(|x| x == flag).unwrap() + 1].clone();
+        assert_eq!(after("--uid"), "610001");
+        assert_eq!(after("--gid"), "610000");
+        assert_ne!(after("--uid"), "0");
+        assert_eq!(after("--id"), "4f2a9c1d0e7b4a55-g1");
+        assert_eq!(after("--exec-file"), "/usr/local/libexec/k2-vm/firecracker");
+        assert_eq!(after("--parent-cgroup"), "k2vm.slice/k2vm-4f2a9c1d0e7b4a55-g1.service");
+        // The worker's uid is never the VMM's (Steward, 12-03).
+        assert_ne!(uids().vmm, uids().worker);
+        // No API socket: the VM is configured once, from root's file.
+        assert!(a.iter().any(|x| x == "--no-api"));
+        assert!(!a.iter().any(|x| x.contains("api-sock")));
+    }
+
+    #[test]
+    fn network_none_has_no_device_and_public_has_its_limits() {
+        let none = plan(
+            &VmStart {
+                network: VmNetwork::None,
+                ..start()
+            },
+            &cfg(),
+            &image(),
+            uids(),
+        )
+        .unwrap();
+        assert!(none.vm_config.get("network-interfaces").is_none());
+        assert_eq!((none.tap, none.mac), (None, None));
+        let p = plan(&start(), &cfg(), &image(), uids()).unwrap();
+        let nic = &p.vm_config["network-interfaces"][0];
+        assert_eq!(nic["host_dev_name"], json!(p.tap.clone().unwrap()));
+        assert!(nic["rx_rate_limiter"]["bandwidth"]["size"].as_u64().unwrap() > 0);
+        assert_eq!(p.vm_config["machine-config"]["smt"], json!(false));
+    }
+
+    #[test]
+    fn tap_and_mac_are_stable_valid_and_distinct() {
+        let t = tap_name("4f2a9c1d0e7b4a55-g1");
+        assert!(t.len() <= 15 && t.starts_with("k2v"));
+        assert_eq!(t, tap_name("4f2a9c1d0e7b4a55-g1"));
+        assert_ne!(t, tap_name("4f2a9c1d0e7b4a55-g2"));
+        let m = guest_mac("4f2a9c1d0e7b4a55-g1");
+        assert_eq!(m.len(), 17);
+        // Locally administered (bit 1) and unicast (bit 0 clear).
+        let first = u8::from_str_radix(&m[..2], 16).unwrap();
+        assert_eq!(first & 0b11, 0b10);
+    }
+
+    #[test]
+    fn the_unit_ends_after_the_guests_own_limit() {
+        let p = plan(&start(), &cfg(), &image(), uids()).unwrap();
+        assert!(p.argv.contains(&format!("RuntimeMaxSec={}", 7200 + RUNTIME_SLACK_SECS)));
+        assert!(p.argv.contains(&"StandardOutput=null".to_string()));
+        assert!(p.unit.starts_with(VM_UNIT_PREFIX) && !p.unit.starts_with(super::super::jobs::UNIT_PREFIX));
+    }
+}

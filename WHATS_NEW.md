@@ -3,7 +3,7 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
-## 0.46.20
+## 0.46.20 — A new Settings, the way to K5, and safer agents
 
 ### Updates
 - K2 now only installs K2 updates; K5 arrives through Upgrade to K5.

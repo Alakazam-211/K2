@@ -21,7 +21,7 @@ import {
   setPoolStatusSource,
 } from '@/lib/pool-hooks'
 import { homeHostKey, savedHostForKey } from '@/lib/host-key'
-import { createHostPool, type BootBody, type HostPool } from '@/lib/host-pool'
+import { createHostPool, type BootBody, type HostPool, homeLoginUnconfirmed } from '@/lib/host-pool'
 import { loginCoordinator, WINDOW_INSTANCE_ID } from '@/lib/host-login-coord'
 import { autoSignIn, savedPasswordFor } from '@/lib/auto-sign-in'
 import { createHostSessionSync, type HostSessionEvent } from '@/lib/host-session-sync'
@@ -140,7 +140,10 @@ export const hostPool: HostPool = createHostPool({
 
 // Home never sends a server its owner key: the pool's whoami says which
 // saved servers are held by it (`owner: true`).
-setOwnerKeyProbe((hostKey) => hostPool.entry(hostKey)?.ownerKey === true)
+// Home uses a remote server only once its whoami, read with the token held
+// now, said `owner: false`; anything else (owner key, unknown, not checked
+// yet, another token) is refused.
+setOwnerKeyProbe((hostKey, token) => homeLoginUnconfirmed(hostPool.entry(hostKey), token))
 
 // MS10 / MS77: a pinned scope's refused request revives through the pool.
 setPinnedAuthRecovery(async (scope) =>

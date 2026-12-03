@@ -23,7 +23,11 @@ import type { ServerScope } from '@/kessel/server-scope'
 import { useTip } from '@/lib/tip'
 
 const PILL =
-  'min-w-[14px] h-[14px] inline-flex items-center justify-center text-[8px] font-bold text-[var(--color-on-accent)] rounded-[var(--radius-badge)] px-0.5'
+  'min-w-[14px] h-[14px] inline-flex items-center justify-center text-[8px] font-bold rounded-[var(--radius-badge)] px-0.5'
+// The count's ink on its fill: white on the accent; the theme's dark
+// on-warn ink on the needs-you amber (white there is ~2.2:1).
+const UNREAD_INK = 'text-[var(--color-on-accent)]'
+const WAITING_INK = 'text-[var(--color-on-warn)]'
 const DOT = 'inline-block w-1.5 h-1.5 rounded-[var(--radius-badge)]'
 // The accent Button's fill, so the white count reads at 4.5:1 in every look
 // (the bright accent is 3.7:1 in Charcoal and Glass); a dot holds 3:1 on it.
@@ -64,7 +68,7 @@ export function UnreadBadge({
         <span
           data-unread-waiting={waitingText}
           title={tip(`${waiting} waiting on you`)}
-          className={`${variant === 'dot' ? DOT : PILL} ${WAITING_BG}`}
+          className={`${variant === 'dot' ? DOT : `${PILL} ${WAITING_INK}`} ${WAITING_BG}`}
         >
           {variant === 'dot' ? null : waitingText}
         </span>
@@ -74,7 +78,7 @@ export function UnreadBadge({
           data-unread-count={unreadText}
           data-muted={muted ? 'true' : 'false'}
           title={tip(muted ? `${unreadText} unread ${what} (muted)` : `${unreadText} unread ${what}`)}
-          className={`${variant === 'dot' ? DOT : PILL} ${muted ? MUTED_BG : UNREAD_BG}`}
+          className={`${variant === 'dot' ? DOT : `${PILL} ${UNREAD_INK}`} ${muted ? MUTED_BG : UNREAD_BG}`}
         >
           {variant === 'dot' ? null : unreadText}
         </span>

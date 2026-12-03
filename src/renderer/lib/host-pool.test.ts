@@ -8,7 +8,7 @@
 // status, whoami, the presence summary and login, and counts login POSTs.
 
 import { describe, it, expect, beforeEach } from 'vitest'
-import { createHostPool, nextCheckDelayMs, sameServerPairs, type HostPool, type HostEntry } from './host-pool'
+import { createHostPool, nextCheckDelayMs, sameServerPairs, type HostPool, type HostEntry, homeLoginUnconfirmed } from './host-pool'
 import { createLoginCoordinator, type CoordStorage } from './host-login-coord'
 import { createHostSessionSync, type HostSessionEvent, type HostSessionSync } from './host-session-sync'
 import type { ConnectHost, LoginResult } from '@/stores/connect-host'
@@ -55,6 +55,11 @@ interface FakeDaemon {
   ghost?: boolean
   /** Every `/boot-status` URL the pool requested. */
   bootUrls?: string[]
+  /** How whoami misbehaves: throws, a status, a 200 that isn't JSON, or a
+   *  200 with no `owner` field. Unset = answers properly. */
+  whoamiFault?: 'throw' | number | 'garbage' | 'no-owner'
+  /** Every path the pool requested. */
+  paths?: string[]
 }
 
 function daemon(base: string): FakeDaemon {
@@ -93,6 +98,7 @@ function serve(url: string, init?: RequestInit): Response {
   const u = new URL(url)
   const d = daemons.get(u.origin)
   if (!d || !d.up) throw new TypeError('Load failed')
+  ;(d.paths ??= []).push(u.pathname)
   const token = u.searchParams.get('token') ?? ''
   if (u.pathname === '/boot-status') {
     ;(d.bootUrls ??= []).push(url)
@@ -109,6 +115,10 @@ function serve(url: string, init?: RequestInit): Response {
     })
   }
   if (u.pathname === '/cli/auth/whoami') {
+    if (d.whoamiFault === 'throw') throw new TypeError('Load failed')
+    if (typeof d.whoamiFault === 'number') return json(d.whoamiFault, { error: 'nope' })
+    if (d.whoamiFault === 'garbage') return new Response('<html>tunnel</html>', { status: 200 })
+    if (d.whoamiFault === 'no-owner') return json(200, { username: 'rosita', role: d.role, mustChangePassword: false })
     if (!d.tokens.has(token)) return json(403, { error: 'Invalid or missing auth token' })
     if (d.ownerKeys?.has(token)) return json(200, { owner: true, role: 'owner', mustChangePassword: false })
     return json(200, { username: 'rosita', owner: false, role: d.role, mustChangePassword: d.mustChange })
@@ -269,6 +279,54 @@ describe('the owner key held as a login', () => {
     const e2 = await login.pool.check('b.k2.dev')
     expect(e2.role).toBe('owner')
     expect(e2.ownerKey).toBe(false)
+    expect(homeLoginUnconfirmed(e2, 'tok-0')).toBe(false)
+  })
+
+  it('owner: true stops the login half: no presence read with the key', async () => {
+    const d = B()
+    d.tokens.add('raw-owner-key')
+    d.ownerKeys = new Set(['raw-owner-key'])
+    const keyed = makeWindow('w1', [hostFor(B_BASE, { username: 'zoe', token: 'raw-owner-key' })])
+    const e = await keyed.pool.check('b.k2.dev')
+    expect(e.ownerKey).toBe(true)
+    expect(homeLoginUnconfirmed(e, 'raw-owner-key')).toBe(true)
+    expect(d.paths).not.toContain('/cli/presence/summary')
+  })
+
+  for (const [name, fault] of [
+    ['whoami throws', 'throw'],
+    ['whoami answers 500', 500],
+    ['whoami answers a tunnel 502', 502],
+    ['whoami answers 429', 429],
+    ['whoami answers 404', 404],
+    ['whoami answers a 200 that isn\u2019t JSON', 'garbage'],
+    ['whoami answers with no owner field', 'no-owner'],
+  ] as const) {
+    it(`${name}: not known to be a login, so Home refuses it`, async () => {
+      const d = B()
+      d.whoamiFault = fault
+      const w = makeWindow('w1', [hostFor(B_BASE)])
+      const e = await w.pool.check('b.k2.dev')
+      expect(e.ownerKey).toBeNull()
+      expect(homeLoginUnconfirmed(e, 'tok-0')).toBe(true)
+    })
+  }
+
+  it('before any check, and with another token than the one checked, Home refuses it', async () => {
+    expect(homeLoginUnconfirmed(undefined, 'tok-0')).toBe(true)
+    const w = makeWindow('w1', [hostFor(B_BASE)])
+    const e = await w.pool.check('b.k2.dev')
+    expect(homeLoginUnconfirmed(e, 'tok-0')).toBe(false)
+    expect(homeLoginUnconfirmed(e, 'tok-1')).toBe(true)
+    expect(homeLoginUnconfirmed(e, '')).toBe(true)
+  })
+
+  it('a later whoami that fails forgets an earlier "login"', async () => {
+    const d = B()
+    const w = makeWindow('w1', [hostFor(B_BASE)])
+    expect(homeLoginUnconfirmed(await w.pool.check('b.k2.dev'), 'tok-0')).toBe(false)
+    d.whoamiFault = 503
+    expect(homeLoginUnconfirmed(await w.pool.check('b.k2.dev'), 'tok-0')).toBe(true)
   })
 })
 

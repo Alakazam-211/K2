@@ -12,6 +12,7 @@ import { MonitorIcon, ServerIcon } from '@/components/icons/K2Icons'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { LOCAL_SCOPE_LABEL } from '@/kessel/server-scope'
 import { navServerTint } from './NavModeToggle'
+import { savedHostForKey } from '@/lib/host-key'
 
 /** Room kept between the title and either cluster, in CSS px. */
 const CLEAR_PX = 8
@@ -31,6 +32,24 @@ export function NavServerCrumb({ host }: { host?: ConnectHost } = {}): React.JSX
       </span>
       <span className="max-w-[160px] truncate" data-testid="top-bar-title-server-name">
         {label}
+      </span>
+    </span>
+  )
+}
+
+/** Any server by its Home host key: this computer, a saved server (as
+ *  `NavServerCrumb` draws it), or a name only for one not saved here. */
+export function NavHostCrumb({ hostKey, label }: { hostKey: string; label: string }): React.JSX.Element {
+  const saved = useConnectHostStore((s) => (hostKey === 'local' ? null : savedHostForKey(s.hosts, hostKey)))
+  if (saved) return <NavServerCrumb host={saved} />
+  const local = hostKey === 'local'
+  return (
+    <span data-testid="top-bar-title-server" className="flex shrink-0 items-center gap-1.5 text-[var(--color-text-secondary)]">
+      <span className="flex shrink-0" style={{ color: local ? navServerTint('local') : undefined }} aria-hidden>
+        {local ? <MonitorIcon size={13} /> : <ServerIcon size={13} />}
+      </span>
+      <span className="max-w-[160px] truncate" data-testid="top-bar-title-server-name">
+        {local ? LOCAL_SCOPE_LABEL : label}
       </span>
     </span>
   )

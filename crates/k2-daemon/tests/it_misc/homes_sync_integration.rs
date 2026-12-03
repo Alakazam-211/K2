@@ -293,7 +293,7 @@ async fn homes_routes_sync_one_person_across_devices_and_refuse_everyone_else() 
         assert_eq!(row["homeId"], "h1");
         assert_eq!(row["deviceId"], "desk-1", "who wrote it (LWW tie-break)");
         // 0306: the server lists the kinds it keeps.
-        assert_eq!(v["kinds"], json!(["home", "row", "person", "channel"]), "{v}");
+        assert_eq!(v["kinds"], json!(["home", "row", "person", "channel", "project"]), "{v}");
 
         // Gina is her own person: nothing of the owner's.
         register(port, &gina, "gina-phone", "Gina's phone", "android");

@@ -136,6 +136,41 @@ describe('the Add picker', () => {
     expect(onAdded).toHaveBeenCalledWith(['g1::lab.example'])
   })
 
+  it('focus starts on the selected server; Esc closes from a server row and from a project row', async () => {
+    const first = open()
+    const selected = screen.getAllByRole('option').find((o) => o.getAttribute('aria-selected') === 'true' && o.closest('[data-picker-servers]'))
+    expect(document.activeElement).toBe(selected)
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' })
+    expect(first.onClose).toHaveBeenCalledTimes(1)
+    cleanup()
+    const second = open()
+    fireEvent.click(screen.getByRole('option', { name: /^lab/ }))
+    const launch = await screen.findByRole('option', { name: 'Launch film, 3 agents' })
+    launch.focus()
+    fireEvent.keyDown(launch, { key: 'Escape' })
+    expect(second.onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('ticks carry across servers: Add stays lit on a server that can’t list, and adds only the ticked project', async () => {
+    const { onAdded } = open()
+    fireEvent.click(screen.getByRole('option', { name: /^lab/ }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Launch film, 3 agents' }))
+    const add = (): HTMLButtonElement => screen.getByRole('button', { name: /^Add/ }) as HTMLButtonElement
+    expect(add().textContent).toBe('Add 1 project')
+    // studio says sign in (it can't list): nothing of it shows, the tick stays.
+    fireEvent.click(screen.getByRole('option', { name: /^studio/ }))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('Sign in to studio'))
+    expect(add().textContent).toBe('Add 1 project')
+    expect(add().disabled).toBe(false)
+    fireEvent.click(add())
+    expect(onAdded).toHaveBeenCalledWith(['g1::lab.example'])
+    expect(useHomeProjectsStore.getState().projects).toEqual([
+      { address: 'g2::lab.example', label: 'Ops' },
+      { address: 'g1::lab.example', label: 'Launch film' },
+    ])
+    expect(h.lists).not.toContain('studio.example')
+  })
+
   it('no other servers: says so', () => {
     h.servers = []
     open()

@@ -22,6 +22,7 @@ import {
   remoteRoomScope,
   scopeForHost,
   scopeMayWrite,
+  setOwnerKeyProbe,
   __resetServerScopesForTests,
 } from '@/kessel/server-scope'
 import { daemonCliPost, daemonCliPostQuery } from '@/lib/daemon-cli'
@@ -38,6 +39,9 @@ const C = host('c', 59_992, 'tok-c')
 beforeEach(() => {
   __resetServerScopesForTests()
   useConnectHostStore.setState({ hosts: [B, C], activeHost: 'local' } as never)
+  // The pool confirmed each login (whoami said owner: false for the token
+  // held); an unconfirmed one is refused (server-scope.home-probe.test.ts).
+  setOwnerKeyProbe(() => false)
 })
 
 afterEach(() => {

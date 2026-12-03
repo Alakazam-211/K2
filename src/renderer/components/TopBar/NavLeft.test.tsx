@@ -399,6 +399,33 @@ describe('the right cluster and the title', () => {
     expect(container.querySelectorAll('[data-nav-title]').length).toBe(1)
   })
 
+  it('Home, a project from another server open: "<its server> / <project>"', async () => {
+    const { homeProjectsLive } = await import('@/stores/home-projects-live-instance')
+    const { scopeForHost } = await import('@/kessel/server-scope')
+    const { useHomeProjectsStore } = await import('@/stores/home-projects')
+    setup('projects')
+    useNavModeStore.setState({ mode: 'home' })
+    const key = scopeForHost(studio).hostKey
+    useHomeProjectsStore.setState({ projects: [{ address: `g1::${key}`, label: 'Launch film' }] })
+    act(() => homeProjectsLive().store.setState({ selected: `g1::${key}` }))
+    const { container } = render(
+      <div data-chrome="bar">
+        <div>
+          <PageTabs />
+          <ServerSwitcher />
+        </div>
+        <TopBarUtilities />
+      </div>,
+    )
+    const words = (): string | undefined =>
+      container.querySelector('[data-nav-title]')?.textContent?.replace(/\s+/g, ' ').trim()
+    expect(words()).toBe('Studio/Launch film')
+    // Closed again: the page's own title.
+    act(() => homeProjectsLive().store.setState({ selected: null }))
+    expect(words()).toBe('This computer/Projects')
+    useHomeProjectsStore.setState({ projects: [] })
+  })
+
   it('a page bar names its page: "This computer / Projects"', () => {
     setup('projects')
     const { container } = render(

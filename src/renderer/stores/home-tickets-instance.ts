@@ -4,10 +4,12 @@
 
 import { useEffect } from 'react'
 import { useStore } from 'zustand'
-import { homeTicketScope, reportedSupports, scopeForHost, LOCAL_SCOPE_LABEL } from '@/kessel/server-scope'
+import { homeTicketScope, reportedSupports, scopeForHost, windowHostKeyNow, LOCAL_SCOPE_LABEL } from '@/kessel/server-scope'
+import { useHomeServerStore } from '@/components/Settings/ProfilePanel/home-server'
 import { LOCAL_HOME_HOST, homeHostKey, savedHostForKey } from '@/lib/host-key'
 import { openableHosts } from '@/lib/voice-chat-only'
 import { isWebClient } from '@/lib/is-web'
+import { homeLoginUnconfirmed } from '@/lib/host-pool'
 import { hostPool } from '@/lib/host-pool-instance'
 import { roleAllowsRoom } from '@/lib/host-pool'
 import { serverIdForHost } from '@/lib/server-ids'
@@ -74,9 +76,14 @@ export async function prepareHomeServer(hostKey: string, words: HomeServerWords)
   if (entry.reach === 'offline') return { state: 'offline', detail: 'The server didn’t answer.' }
   if (entry.auth === 'signing-in') return { state: 'checking', detail: 'Signing in…' }
   if (entry.auth !== 'ok') return { state: 'sign-in', detail: entry.authNote ?? words.signIn }
-  // A username typed in later with the owner key still saved: that
-  // server's whoami says `owner: true`. Still not a login.
-  if (entry.ownerKey === true) return { state: 'sign-in', detail: words.keyOnly }
+  // Only a token that server's whoami confirmed as a login (`owner:
+  // false`, read with the token held now) is used. The owner key (a
+  // username typed in later with the key still saved), an unknown answer,
+  // or one read with another token is still not a login.
+  const held = savedHostForKey(useConnectHostStore.getState().hosts, hostKey)?.token ?? ''
+  if (homeLoginUnconfirmed(entry, held)) {
+    return { state: 'sign-in', detail: entry.ownerKey === true ? words.keyOnly : words.signIn }
+  }
   if (!roleAllowsRoom(entry.role)) return { state: 'no-access', detail: words.noAccess }
   if (words.feature && !reportedSupports(hostKey, words.feature.key)) {
     return entry.boot?.view === 'public'
@@ -152,10 +159,22 @@ export function useHomeTicketsHold(kind: HomeTicketsHold, on: boolean): void {
   }, [kind, on])
 }
 
-/** The Home bar's Tickets badge: every server's own count, summed. */
+/** Your home server's host key (Profile → Home Server, kept on this
+ *  device): the stored choice while it is a server you can open, else this
+ *  computer's own (desktop) or the window's server (web). */
+export function homeServerKeyNow(choice: string | null = useHomeServerStore.getState().choice): string {
+  const servers = connectedTicketServers()
+  if (choice && servers.some((s) => s.hostKey === choice)) return choice
+  if (!isWebClient() && servers.some((s) => s.hostKey === LOCAL_HOME_HOST)) return LOCAL_HOME_HOST
+  return windowHostKeyNow()
+}
+
+/** The Home bar's Tickets badge: every server's own count, summed; the
+ *  tooltip's first server line is your home server's. */
 export function useHomeTicketsBadge(on: boolean): HomeTicketsBadge {
   useHomeTicketsHold('badge', on)
   const servers = useStore(homeTicketsEngine().store, (s) => s.servers)
   const order = useStore(homeTicketsEngine().store, (s) => s.order)
-  return homeTicketsBadge(servers, order, Date.now())
+  const choice = useHomeServerStore((s) => s.choice)
+  return homeTicketsBadge(servers, order, Date.now(), homeServerKeyNow(choice))
 }

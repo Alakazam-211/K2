@@ -137,7 +137,17 @@ describe('the badge (T8: an offline server is never 0; K2 Design §1.4)', () => 
       'charlie · sign in',
       '1 on lab.k2.dev · offline, as of 3 min ago',
     ])
-    expect(b.ariaLabel).toBe('Tickets assigned to you, on your servers, 7 waiting on you, last known')
+    expect(b.ariaLabel).toBe(
+      'Tickets assigned to you, on your servers, 7 waiting on you, last known: 2 on This computer; 3 on studio; 1 on atlas; bravo · checking; charlie · sign in; 1 on lab.k2.dev · offline, as of 3 min ago',
+    )
+  })
+
+  it('your home server’s line comes first, whichever server is first in the list', () => {
+    const servers = {
+      local: server('local', 'This computer', 'live', [], 5, 1_000),
+      s: server('s', 'studio', 'live', [], 1, 1_000),
+    }
+    expect(homeTicketsBadge(servers, ['local', 's'], 0, 's').lines).toEqual(['6 waiting on you', '1 on studio', '5 on This computer'])
   })
 
   it('a server never read is unknown, not 0; none known is ?', () => {

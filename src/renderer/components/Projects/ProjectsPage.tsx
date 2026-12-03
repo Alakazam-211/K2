@@ -59,7 +59,9 @@ import {
 import { requestPaneShortcut } from './dashboard-dnd'
 import { primaryScope } from '@/kessel/server-scope'
 import { useHomePageMode } from '@/lib/home-page-mode'
-import { useHomeProjectsLive, useSelectedAddedProject } from '@/stores/home-projects-live-instance'
+import { sameServer, useHomeProjectsLive, useHomeProjectsServer, useSelectedAddedProject } from '@/stores/home-projects-live-instance'
+import { useConnectHostStore } from '@/stores/connect-host'
+import { homeHostKey } from '@/lib/host-key'
 import { AddedProjectView } from './AddedProjectView'
 import { onSessionAddedApp, onSessionRemovedApp } from '@/stores/session-events'
 import { useElementWidth } from '@/hooks/useElementWidth'
@@ -214,6 +216,12 @@ export default function ProjectsPage(): React.JSX.Element | null {
   useHomeProjectsLive(isOpen && homeMode)
   const addedOpen = useSelectedAddedProject()
   const openAdded = homeMode ? addedOpen : null
+  // The window's own projects are on Home only while the window is on the
+  // home server; elsewhere Home's top section is the home server's, read
+  // and opened from Home (AddedProjectView).
+  const homeKey = useHomeProjectsServer()
+  const windowKey = useConnectHostStore((s) => homeHostKey(s.activeHost))
+  const windowProjectsShown = !homeMode || sameServer(homeKey, windowKey)
 
   const [show, setShow] = useState<ProjectGroupShow | null>(null)
   // The last show read's failure, for the project it was about (a switch
@@ -402,11 +410,11 @@ export default function ProjectsPage(): React.JSX.Element | null {
             and their files (ProjectAgentsSection), in the Home and Agents
             navs' panel (NavTile). The rail is a tile of its own. */}
         {navCollapsed ? (
-          <ProjectNavRail show={selectedShow} canAddAgents={canAddAgents} onChanged={reloadShow} />
+          <ProjectNavRail show={openAdded || !windowProjectsShown ? null : selectedShow} canAddAgents={canAddAgents} onChanged={reloadShow} />
         ) : (
           <NavTile style={{ width: PROJECT_NAV_WIDTH }}>
             <ProjectNav
-              show={openAdded ? null : selectedShow}
+              show={openAdded || !windowProjectsShown ? null : selectedShow}
               dashboard={navDashboard}
               canAddAgents={canAddAgents}
               canSetAgentViews={caps.canEditLooks}
@@ -418,6 +426,10 @@ export default function ProjectsPage(): React.JSX.Element | null {
         <div className="flex-1 flex flex-col min-h-0 min-w-0">
           {openAdded ? (
             <AddedProjectView key={openAdded} address={openAdded} />
+          ) : !windowProjectsShown ? (
+            <div className="flex-1 flex items-center justify-center px-6">
+              <p className="type-hint text-[var(--color-text-secondary)]">Pick a project on the left to open it.</p>
+            </div>
           ) : groups === null ? (
             /* Loading, or the list read failed (Try again). */
             <ProjectListLoadState />

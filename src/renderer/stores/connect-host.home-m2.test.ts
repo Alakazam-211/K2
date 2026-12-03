@@ -232,7 +232,7 @@ describe('MS62 — saved-server list across windows', () => {
     return JSON.stringify(list.map(({ token: _t, ...rest }) => rest))
   }
 
-  it('merges another window’s list, keeps this window’s tokens, and re-keys an edit', () => {
+  it('merges another window’s list, keeps this window’s tokens, and re-keys an edit (a new address drops its token)', () => {
     useConnectHostStore.setState({ hosts: [host({}), host({ id: 'id-c', hostname: 'c.k2.dev', token: 'tok-c' })] })
     const target = new EventTarget()
     const off = attachConnectHostsStorageSync(target, h.storage)
@@ -243,7 +243,8 @@ describe('MS62 — saved-server list across windows', () => {
     const hosts = useConnectHostStore.getState().hosts
     expect(hosts.map((x) => [x.id, x.label, x.hostname, x.token])).toEqual([
       ['id-b', 'Box B (renamed)', 'b.k2.dev', 'tok-b'],
-      ['id-c', 'Box B', 'c2.k2.dev', 'tok-c'],
+      // A token belongs to the address that made it: a sign-in follows.
+      ['id-c', 'Box B', 'c2.k2.dev', ''],
     ])
     expect(rekeys).toEqual([['c.k2.dev', 'c2.k2.dev']])
     // No write-back: the other window already saved this list.

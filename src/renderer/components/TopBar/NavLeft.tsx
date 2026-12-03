@@ -40,7 +40,8 @@ import { PageTab } from './PageTab'
 import { PAGE_TAB_LABELS, PAGE_TAB_ICON_PX, ORG_CHART_TAB, PAGE_TABS_CAPSULE_CLASS, settingsTabTitle } from './PageTabs'
 import ServerSwitcher from './ServerSwitcher'
 import NavModeToggle from './NavModeToggle'
-import NavTitle from './NavTitle'
+import NavTitle, { NavHostCrumb } from './NavTitle'
+import { useOpenHomeProjectTitle } from '@/stores/home-projects-live-instance'
 import NavPeopleBubble from './NavPeopleBubble'
 import { currentSpot, goToSpot, playNavArrival, setNavAvailability, swapNavMode } from './nav-swap'
 import { openThisComputersSettings } from './home-cog'
@@ -171,6 +172,7 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
   // Home's Tickets badge: your waiting tickets on every server, summed
   // (each server's own count; one that can't answer keeps its last, dimmed).
   const homeTickets = useHomeTicketsBadge(homeNow)
+  const openProject = useOpenHomeProjectTitle()
   const ticketsBadge = homeNow
     ? { ...tickets, badge: homeTickets.badge, badgeStale: homeTickets.stale, badgeTitle: homeTickets.title || undefined }
     : tickets
@@ -226,7 +228,13 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
       {!homeNow && <NavPeopleBubble />}
       {/* Agents and Chats have TopBar's own title (the room); every other
           bar names its page. */}
-      {(settingsOpen || !isRoomPage(page)) && <NavTitle leaf={navTabWords(pageSpot).name} />}
+      {(settingsOpen || !isRoomPage(page)) &&
+        (!settingsOpen && homeNow && page === 'projects' && openProject ? (
+          // A project open from another server: "<its server> / <project>".
+          <NavTitle lead={<NavHostCrumb hostKey={openProject.hostKey} label={openProject.server} />} leaf={openProject.name} />
+        ) : (
+          <NavTitle leaf={navTabWords(pageSpot).name} />
+        ))}
     </>
   )
 }

@@ -79,6 +79,7 @@ import { readComposeFiles } from '@/lib/prompt-stash/compose'
 import { ThreadRoundButton } from '@/components/Thread/ThreadZenKit'
 import { useTicketCalls, useTicketDraftKey, useTicketIsElsewhere, useTicketIsYou, useTicketScope, useTicketServerCue } from './ticket-scope'
 import { WorkspaceFileLinks } from '@/components/common/WorkspaceFileLinks'
+import { remoteFileRoom } from '@/components/Projects/open-agent-on-home'
 import { DrawerToggleButton } from '@/components/Layout/DrawerTabBarToggle'
 import { TICKET_DISCUSSION_DEFAULT_WIDTH } from '@/lib/ticket-board-chrome'
 import { Button, Segmented, Surface, TILE_FOOT_CLIP } from '@/components/ui'
@@ -166,6 +167,14 @@ export function TicketAgentRail({
   // The ticket's discussion on the Thread store: one pane, no tabs.
   const onThread = !elsewhere && ticketThreadOn(scope)
   const showTabs = terminal && !onThread
+  // A ticket on another server: a file link opens in its agent's room on
+  // that server (Home shows it), never in the window's room.
+  const elsewhereFileRoom = useMemo(() => {
+    if (!elsewhere || !item) return undefined
+    const name = item.workspace ?? item.agentName
+    const hostKey = scope.hostKey
+    return () => remoteFileRoom({ name, workspaceId: item.projectId, label: item.agentName }, hostKey)
+  }, [elsewhere, item, scope])
 
   return (
     // The discussion: its own tile, as the Projects page's chat (a floating
@@ -237,7 +246,7 @@ export function TicketAgentRail({
       ) : tab === 'thread' ? (
         // 0.46.3: paths in the ticket's messages that are files in its
         // workspace are links, like the main Thread (none when unlinked).
-        <WorkspaceFileLinks workspace={projectPath} scope={scope}>
+        <WorkspaceFileLinks workspace={projectPath} scope={scope} openRoom={elsewhereFileRoom}>
           <ThreadTab
             key={`thread-${feedbackId}`}
             item={item}

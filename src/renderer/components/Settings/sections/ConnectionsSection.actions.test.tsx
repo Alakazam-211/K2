@@ -200,6 +200,31 @@ describe('Edit on a server saved with only its key (Kessel Steward N1)', () => {
     expect(useConnectHostStore.getState().hosts[0]?.token).toBe('')
   })
 
+  it('a new address without signing in drops the saved token too', async () => {
+    show(base)
+    await menuLabels()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    fireEvent.change(await screen.findByLabelText('Address'), { target: { value: 'other.k2.dev' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    })
+    await waitFor(() => expect(useConnectHostStore.getState().hosts[0]?.hostname).toBe('other.k2.dev'))
+    expect(useConnectHostStore.getState().hosts[0]?.token).toBe('')
+  })
+
+  it('another window’s edit (new username or address) drops this window’s token for it', () => {
+    const other: ConnectHost = { ...base, id: 'h2', hostname: 'b.k2.dev', token: 'tb' }
+    const third: ConnectHost = { ...base, id: 'h3', hostname: 'c.k2.dev', token: 'tc' }
+    useConnectHostStore.setState({ activeHost: base, hosts: [base, other, third] } as never)
+    const strip = ({ token: _t, ...rest }: ConnectHost) => rest
+    useConnectHostStore
+      .getState()
+      .applyExternalHosts(JSON.stringify([strip({ ...base, username: 'zoe' }), strip({ ...other, hostname: 'x.k2.dev' }), strip({ ...third, label: 'C' })]))
+    const st = useConnectHostStore.getState()
+    expect(st.hosts.map((h) => h.token)).toEqual(['', '', 'tc'])
+    expect(st.activeHost !== 'local' && st.activeHost.token).toBe('')
+  })
+
   it('an edit that keeps the same login keeps its session', async () => {
     show(base)
     await menuLabels()

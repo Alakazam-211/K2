@@ -18,6 +18,12 @@ import type { ProjectCounts, ProjectServerRead } from '@/lib/home-projects-view'
 import { HOME_TICKETS_CONCURRENCY, HOME_TICKETS_DEADLINE_MS, classifyTicketsError, runLimited, withDeadline } from '@/lib/home-tickets'
 import type { HomeServerPrep } from './home-tickets-instance'
 
+/** Why Home Projects won't read a server (no request was made). */
+export interface ProjectServerPrep {
+  state: HomeServerPrep['state'] | 'not-saved'
+  detail: string
+}
+
 export interface HomeProjectsLiveState {
   servers: Record<string, ProjectServerRead>
   /** The added project open in this window (its address), or null. */
@@ -27,7 +33,7 @@ export interface HomeProjectsLiveState {
 export interface HomeProjectsLiveDeps {
   label(hostKey: string): string
   /** Null = go ahead and read; else why not (no request was made). */
-  prepare(hostKey: string): Promise<HomeServerPrep | null>
+  prepare(hostKey: string): Promise<ProjectServerPrep | null>
   fetchGroups(hostKey: string, signal: AbortSignal): Promise<ProjectGroup[]>
   /** Per project id; null when that server has no read state. */
   fetchCounts(hostKey: string, signal: AbortSignal): Promise<Record<string, ProjectCounts> | null>

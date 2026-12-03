@@ -9,16 +9,19 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import React from 'react'
 import type { ProjectGroup, ProjectGroupShow } from './projects-api'
-import type { HomeServerPrep } from '@/stores/home-tickets-instance'
+import type { ProjectServerPrep } from '@/stores/home-projects-live'
 
 const h = vi.hoisted(() => ({
-  pre: {} as Record<string, HomeServerPrep | null>,
+  pre: {} as Record<string, ProjectServerPrep | null>,
   groups: [] as ProjectGroup[],
   shows: [] as Array<{ hostKey: string; homeView: string | null; group: string }>,
   chat: [] as Array<{ hostKey: string; serverLabel: string | undefined; groupId: string }>,
   manage: vi.fn(),
   signIn: vi.fn(),
   lists: 0,
+  roomOpen: vi.fn(async () => ({})),
+  switchWindow: vi.fn(() => 'switching' as const),
+  boot: null as null | { version: string | null; view: string },
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
@@ -27,6 +30,15 @@ vi.mock('@/components/Home/room/RoomFailure', () => ({
   roomFailureActions: (hostKey: string) => ({ signIn: () => h.signIn(hostKey), retry: vi.fn(), openServer: vi.fn() }),
 }))
 vi.mock('./HomeProjectsNav', () => ({ manageOnServer: (k: string) => h.manage(k) }))
+vi.mock('@/stores/home-rooms', () => ({ homeRooms: { open: h.roomOpen, showPrimary: vi.fn() } }))
+vi.mock('@/lib/home-switch', () => ({
+  switchWindowToRow: h.switchWindow,
+  toastOldServerOnce: vi.fn(),
+  switchTargetForHost: vi.fn(),
+}))
+vi.mock('@/lib/host-pool-instance', () => ({
+  hostPool: { entry: () => (h.boot ? { boot: h.boot } : undefined), check: vi.fn(async () => null) },
+}))
 vi.mock('./ProjectChatPanel', () => ({
   default: ({ show, scope, serverLabel }: { show: ProjectGroupShow; scope: { hostKey: string }; serverLabel?: string }) => {
     h.chat.push({ hostKey: scope.hostKey, serverLabel, groupId: show.id })
@@ -49,7 +61,8 @@ vi.mock('./projects-api', async (orig) => ({
     }
   },
 }))
-vi.mock('@/stores/home-projects-live-instance', async () => {
+vi.mock('@/stores/home-projects-live-instance', async (orig) => {
+  const real = await orig<typeof import('@/stores/home-projects-live-instance')>()
   const { createHomeProjectsLive } = await import('@/stores/home-projects-live')
   const engine = createHomeProjectsLive({
     label: () => 'studio',
@@ -62,6 +75,7 @@ vi.mock('@/stores/home-projects-live-instance', async () => {
     now: () => h.lists,
   })
   return {
+    ...real,
     homeProjectsLive: () => engine,
     homeProjectScopeFor: (hostKey: string) => ({ hostKey, homeView: 'projects', isWindowHost: () => false }),
   }
@@ -69,7 +83,12 @@ vi.mock('@/stores/home-projects-live-instance', async () => {
 
 import { AddedProjectView } from './AddedProjectView'
 import { useHomeProjectsStore } from '@/stores/home-projects'
+import { useHomeServerStore } from '@/components/Settings/ProfilePanel/home-server'
 import { homeProjectsLive } from '@/stores/home-projects-live-instance'
+import { usePageViewStore } from '@/stores/page-view'
+import { useConnectHostStore } from '@/stores/connect-host'
+import { useRemoteRoomsPreviewStore } from '@/lib/remote-rooms-preview'
+import { useToastStore } from '@/stores/toast'
 
 const HOST = 'studio.example'
 const ADDR = `g1::${HOST}`
@@ -85,6 +104,12 @@ beforeEach(async () => {
   h.chat = []
   h.manage.mockReset()
   h.signIn.mockReset()
+  h.roomOpen.mockClear()
+  h.switchWindow.mockClear()
+  h.boot = null
+  useRemoteRoomsPreviewStore.setState({ enabled: true })
+  useConnectHostStore.setState({ activeHost: 'local', hosts: [] } as never)
+  usePageViewStore.setState({ page: 'projects' })
   useHomeProjectsStore.setState({ projects: [{ address: ADDR, label: 'Launch film' }] })
   homeProjectsLive().select(ADDR)
 })
@@ -140,6 +165,41 @@ describe('an added project, opened from Home', () => {
     expect(homeProjectsLive().store.getState().selected).toBeNull()
   })
 
+  it('its server isn’t saved on this computer: says so and offers to add it; never Remove as the way out', async () => {
+    h.pre = { [HOST]: { state: 'not-saved', detail: 'Not saved on this computer' } }
+    const { useSettingsStore } = await import('@/stores/settings')
+    const { useAddServerFocusStore } = await import('@/stores/add-server-focus')
+    const open = vi.spyOn(useSettingsStore.getState(), 'openSettings')
+    const focus = vi.spyOn(useAddServerFocusStore.getState(), 'requestAddServerFocus')
+    await mountRead()
+    expect(screen.getByText('studio isn’t saved on this computer')).toBeTruthy()
+    expect(screen.queryByText(/removed/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Remove from Home' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Add studio and sign in' }))
+    expect(open).toHaveBeenCalledWith('connections')
+    expect(focus).toHaveBeenCalledTimes(1)
+    expect(h.shows).toEqual([])
+    expect(h.chat).toEqual([])
+    open.mockRestore()
+    focus.mockRestore()
+  })
+
+  it('the chat closes and opens again: its × folds it, the bar’s Chat brings it back (this computer’s choice)', async () => {
+    const { useProjectGroupsStore } = await import('@/stores/project-groups')
+    useProjectGroupsStore.setState({ chatCollapsed: true })
+    await mountRead()
+    await screen.findByText('Mosaic')
+    expect(screen.queryByTestId('chat')).toBeNull()
+    const chat = screen.getByRole('button', { name: /^Chat/ })
+    fireEvent.click(chat)
+    expect(useProjectGroupsStore.getState().chatCollapsed).toBe(false)
+    expect(await screen.findByTestId('chat')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Chat/ })).toBeNull()
+    act(() => useProjectGroupsStore.getState().setChatCollapsed(true))
+    expect(screen.queryByTestId('chat')).toBeNull()
+    useProjectGroupsStore.setState({ chatCollapsed: false })
+  })
+
   it('sign in: that server’s own sign-in; nothing read from it', async () => {
     h.pre = { [HOST]: { state: 'sign-in', detail: 'Sign in to see its projects.' } }
     await mountRead()
@@ -178,5 +238,46 @@ describe('an added project, opened from Home', () => {
       useHomeProjectsStore.setState({ projects: [] })
     })
     expect(homeProjectsLive().store.getState().selected).toBeNull()
+  })
+
+  it('Open in Chats: the agent’s room on Home, on its own server; the window never switches', async () => {
+    await mountRead()
+    await screen.findByText('Mosaic')
+    fireEvent.click(screen.getByRole('button', { name: 'Open Mosaic in Chats, on Home' }))
+    expect(usePageViewStore.getState().page).toBe('home')
+    expect(h.roomOpen).toHaveBeenCalledTimes(1)
+    const [row, hostKey] = h.roomOpen.mock.calls[0] as unknown as [{ address: string; workspaceId: string }, string]
+    expect(hostKey).toBe(HOST)
+    expect(row).toMatchObject({ address: `mosaic::${HOST}`, workspaceId: 'w1' })
+    expect(h.switchWindow).not.toHaveBeenCalled()
+    expect(useConnectHostStore.getState().activeHost).toBe('local')
+  })
+
+  it('Open in Chats on a server too old for rooms: says why, never switches the window', async () => {
+    h.boot = { version: '0.1.0', view: 'full' }
+    await mountRead()
+    await screen.findByText('Mosaic')
+    fireEvent.click(screen.getByRole('button', { name: 'Open Atlas in Chats, on Home' }))
+    expect(h.roomOpen).not.toHaveBeenCalled()
+    expect(h.switchWindow).not.toHaveBeenCalled()
+    expect(useToastStore.getState().toasts.at(-1)?.message).toBe('Update studio to open its agents on Home.')
+    expect(usePageViewStore.getState().page).toBe('projects')
+  })
+
+  it('one of your home server’s projects (not a Homes item): opens, with nothing to remove or relabel', async () => {
+    useHomeProjectsStore.setState({ projects: [] })
+    useHomeServerStore.setState({ choice: HOST })
+    useConnectHostStore.setState({
+      activeHost: 'local',
+      hosts: [{ id: 's', label: 'studio', hostname: HOST, port: 443, secure: true, token: 't', username: 'zoe', remember: false, lastConnectedAt: null }],
+    } as never)
+    h.groups = [group('g1', 'Launch')]
+    homeProjectsLive().select(ADDR)
+    await mountRead()
+    await screen.findByText('Mosaic')
+    expect(screen.getByRole('heading', { name: 'Launch' })).toBeTruthy()
+    expect(homeProjectsLive().store.getState().selected).toBe(ADDR)
+    expect(useHomeProjectsStore.getState().projects).toEqual([])
+    useHomeServerStore.setState({ choice: null })
   })
 })

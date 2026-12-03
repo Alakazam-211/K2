@@ -107,6 +107,9 @@ import { usePromptStashStore } from '@/stores/prompt-stash'
 import { useToastStore } from '@/stores/toast'
 import { ComposeAttachButton } from '@/components/Thread/ComposeAttach'
 import { WorkspaceFileLinks } from '@/components/common/WorkspaceFileLinks'
+import { remoteFileRoom } from './open-agent-on-home'
+import { plainLabel } from '@/lib/home-projects-view'
+import { memberDisplayName } from './ProjectAgentsSection'
 import { newClientMsgId, POST_IDEMPOTENCY_FEATURE } from '@/components/SessionView/threadOutbox'
 import { clientToCssPx } from '@/lib/app-zoom'
 import { PROJECT_BAR_ROW_HEIGHT } from './project-bar-height'
@@ -154,6 +157,15 @@ export default function ProjectChatPanel({
   // Another server's project (opened from Home): its own events, role,
   // read state and "you"; this window's stores never learn about it.
   const otherServer = scopeProp !== undefined && !scopeProp.isWindowHost()
+  // Another server's chat: a file link opens in its Point of Contact's room
+  // on that server (Home shows it), never in the window's room.
+  const pocFileRoom = useMemo(() => {
+    if (!otherServer || !scopeProp) return undefined
+    const poc = show.members.find((m) => m.workspaceId === show.pocWorkspaceId)
+    if (!poc) return () => Promise.resolve(null)
+    const hostKey = scopeProp.hostKey
+    return () => remoteFileRoom({ name: poc.name ?? poc.agentName, workspaceId: poc.workspaceId, label: memberDisplayName(poc) }, hostKey)
+  }, [otherServer, scopeProp, show.members, show.pocWorkspaceId])
   const scopeRef = useRef<ServerScope | undefined>(scopeProp)
   scopeRef.current = scopeProp
   const chatScope = useCallback((): ServerScope => scopeRef.current ?? primaryScope(), [])
@@ -536,13 +548,24 @@ export default function ProjectChatPanel({
       >
         <div className="min-w-0 flex-1">
           <p className="type-name font-semibold text-[var(--color-text-primary)] truncate">Project chat</p>
-          {poc && (
+          {(poc || (otherServer && serverLabel)) && (
+            // Another server's chat names its server here (the box's
+            // placeholder is the project's name, which fits).
             <p
               className="type-hint text-[var(--color-text-secondary)] truncate"
-              title={tip(`Point of contact: ${poc}. Each message here also goes to ${poc}.`)}
+              title={tip(
+                [
+                  otherServer && serverLabel ? `On ${serverLabel}.` : null,
+                  poc ? `Point of contact: ${poc}. Each message here also goes to ${poc}.` : null,
+                ]
+                  .filter(Boolean)
+                  .join(' '),
+              )}
               data-project-chat-poc=""
             >
-              Point of contact: {poc}
+              {[otherServer && serverLabel ? `On ${serverLabel}` : null, poc ? `Point of contact: ${poc}` : null]
+                .filter(Boolean)
+                .join(' · ')}
             </p>
           )}
         </div>
@@ -555,7 +578,7 @@ export default function ProjectChatPanel({
           Style (components/Thread/ThreadChat). */}
       {/* 0.46.3: paths that are files in the project's Point of Contact
           workspace are links, like the main Thread. */}
-      <WorkspaceFileLinks workspace={show.pocWorkspaceId} scope={scopeProp ?? primaryScope()}>
+      <WorkspaceFileLinks workspace={show.pocWorkspaceId} scope={scopeProp ?? primaryScope()} openRoom={pocFileRoom}>
       {/* Loading or failed: the page's state card, outside the Thread box
           (whose rules keep its own controls square and ringless), so the
           card, its button and its focus ring are the page's in every
@@ -718,8 +741,8 @@ export default function ProjectChatPanel({
                 ? 'Loading the chat…'
                 : chatState === 'error'
                   ? 'The chat didn’t load'
-                  : otherServer && serverLabel
-                    ? `Message the project on ${serverLabel}…`
+                  : otherServer
+                    ? `Message ${plainLabel(show.name) || 'the project'}…`
                     : composerPlaceholder(show.members, show.pocWorkspaceId)
             }
             onKeyDown={(e) => {

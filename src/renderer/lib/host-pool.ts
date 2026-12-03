@@ -34,6 +34,7 @@
 // client under every login limit (MS31) and stop it after a kick (MS37,
 // MS71).
 
+import { tokenFingerprint } from '@/lib/token-fingerprint'
 import { createStore, type StoreApi } from 'zustand/vanilla'
 import type { ConnectHost, LoginResult } from '@/stores/connect-host'
 import { LOCAL_HOME_HOST, savedHostForKey } from '@/lib/host-key'
@@ -146,9 +147,14 @@ export interface HostEntry {
   authNote: string | null
   /** The login's role on that server, as whoami says it. Null = not read. */
   role: string | null
-  /** That server's whoami said the token held for it is its owner key
-   *  (`owner: true`), not a login. Home refuses such a server. */
-  ownerKey?: boolean
+  /** What that server's whoami said about the token held for it: `false`
+   *  = a login (`owner: false`), `true` = its owner key, `null` = not known
+   *  (whoami failed, didn't parse, or had no `owner`). Home uses a remote
+   *  server only on `false` read with the token held now
+   *  (`ownerKeyToken`), and refuses it otherwise. */
+  ownerKey?: boolean | null
+  /** `tokenFingerprint` of the token `ownerKey` was read with. */
+  ownerKeyToken?: string
   presence: PresenceWorkspace[] | null
   /** Home 0.43.2 (Z23): the summary's `agentActivity` — that server's busy
    *  workspaces (working / permission). Null (or absent) when unread or the
@@ -380,6 +386,15 @@ function baseOf(h: Pick<ConnectHost, 'hostname' | 'port' | 'secure'>): string {
   return `${scheme}://${authority}`
 }
 
+/** Home's rule for a remote server (Kessel Steward N1): use it only when
+ *  its whoami, read with `token` (the token held for it now), said
+ *  `owner: false`. True = refuse: no check yet, the owner key, an unknown
+ *  answer (failed, unparseable, no `owner`), or a read with another token. */
+export function homeLoginUnconfirmed(entry: Pick<HostEntry, 'ownerKey' | 'ownerKeyToken'> | undefined, token: string): boolean {
+  if (!entry || !token) return true
+  return !(entry.ownerKey === false && entry.ownerKeyToken === tokenFingerprint(token))
+}
+
 export function createHostPool(deps: HostPoolDeps): HostPool {
   const store = createStore<{ entries: Record<string, HostEntry> }>(() => ({ entries: {} }))
   /** The check in flight per server: what kind it is, and the saved token
@@ -466,23 +481,37 @@ export function createHostPool(deps: HostPoolDeps): HostPool {
     base: string,
     token: string,
   ): Promise<{ kind: 'alive'; role: string | null; mustChange: boolean } | { kind: 'dead' } | { kind: 'unknown' }> => {
+    // Whether this token is a login or the owner key, for Home: unknown
+    // until a whoami with THIS token answers `owner` as a boolean.
+    const noteOwner = (owner: boolean | null): void => {
+      if (hostKey !== LOCAL_HOME_HOST) write(hostKey, { ownerKey: owner, ownerKeyToken: tokenFingerprint(token) })
+    }
     let res: Response
     try {
       res = await deps.http(hostKey, withToken(base, '/cli/auth/whoami', token), { method: 'GET' })
     } catch {
+      noteOwner(null)
       return { kind: 'unknown' }
     }
-    if (res.status === 401 || res.status === 403) return { kind: 'dead' }
-    if (!res.ok) return { kind: 'unknown' }
+    if (res.status === 401 || res.status === 403) {
+      noteOwner(null)
+      return { kind: 'dead' }
+    }
+    if (!res.ok) {
+      noteOwner(null)
+      return { kind: 'unknown' }
+    }
     let body: { role?: unknown; mustChangePassword?: unknown; owner?: unknown }
     try {
       body = (await res.json()) as { role?: unknown; mustChangePassword?: unknown; owner?: unknown }
     } catch {
+      noteOwner(null)
       return { kind: 'alive', role: null, mustChange: false }
     }
     // The raw owner key answers `owner: true`; a login (even one with the
-    // owner role) doesn't. Recorded for Home, which never uses the key.
-    if (hostKey !== LOCAL_HOME_HOST) write(hostKey, { ownerKey: body.owner === true })
+    // owner role) `owner: false`. Every supported server sends it; a body
+    // without it is unknown, never a login.
+    noteOwner(typeof body.owner === 'boolean' ? body.owner : null)
     const role = str(body.role)
     if (hostKey !== LOCAL_HOME_HOST && deps.noteRole) deps.noteRole(hostKey, role)
     return { kind: 'alive', role, mustChange: body.mustChangePassword === true }
@@ -639,6 +668,12 @@ export function createHostPool(deps: HostPoolDeps): HostPool {
       return
     }
     const role = who.kind === 'alive' ? who.role : read(hostKey).role
+    // A token that is the server's owner key, not a login: the login half
+    // stops here (no presence read with the key).
+    if (!isLocal && who.kind === 'alive' && read(hostKey).ownerKey === true) {
+      write(hostKey, { auth: 'ok', authNote: null, role, presence: null })
+      return
+    }
     // §8.1: a Voice & Chat only login reads no presence (the daemon answers
     // an empty compat body for older clients; a new client skips the call).
     if (isVoiceChatOnly(role)) {

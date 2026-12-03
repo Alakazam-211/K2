@@ -57,6 +57,43 @@ describe('WorkspaceFileLinks', () => {
     expect(open.mock.calls[0][1]).toBe(12)
   })
 
+  it('another server’s chat: a click opens the file in that agent’s room, never the window’s', async () => {
+    const { transport } = fakeDaemon()
+    const openFileAsTab = vi.fn()
+    const remote = { scope: { hostKey: 'studio.example' }, isPrimary: false, tabs: { getState: () => ({ openFileAsTab }) } }
+    const room = await import('@/stores/room')
+    const primary = vi.spyOn(room, 'primaryRoom')
+    const openRoom = vi.fn(async () => remote as never)
+    const { container } = render(
+      <WorkspaceFileLinks workspace="/srv/ws" scope={SCOPE} transport={transport} openRoom={openRoom}>
+        <ChatMessageBody text="Fixed src/main.rs." />
+      </WorkspaceFileLinks>,
+    )
+    await flush()
+    fireEvent.click(container.querySelector('[role="link"]') as Element)
+    await flush()
+    expect(openRoom).toHaveBeenCalledTimes(1)
+    expect(primary).not.toHaveBeenCalled()
+    expect(openFileAsTab).toHaveBeenCalledWith(`${ROOT}/src/main.rs`)
+  })
+
+  it('another server’s chat with no room to open: nothing opens anywhere', async () => {
+    const { transport } = fakeDaemon()
+    const room = await import('@/stores/room')
+    const primary = vi.spyOn(room, 'primaryRoom')
+    const openRoom = vi.fn(async () => null)
+    const { container } = render(
+      <WorkspaceFileLinks workspace="/srv/ws" scope={SCOPE} transport={transport} openRoom={openRoom}>
+        <ChatMessageBody text="Fixed src/main.rs." />
+      </WorkspaceFileLinks>,
+    )
+    await flush()
+    fireEvent.click(container.querySelector('[role="link"]') as Element)
+    await flush()
+    expect(openRoom).toHaveBeenCalledTimes(1)
+    expect(primary).not.toHaveBeenCalled()
+  })
+
   it('renders plain text and asks no server without a workspace (an unlinked ticket)', async () => {
     const { transport } = fakeDaemon()
     const { container, getByText } = render(

@@ -1862,9 +1862,28 @@ pub(crate) fn handle_assign_gated(body: &[u8], skin: Option<&SkinPass>) -> CliRe
             Err(e) => return prefix_error_response(&b.id, e),
         }
     };
-    // Same check as `create`: a name that is not a user on this server
-    // still assigns (snapshots), with an `assignee_unknown` warning.
+    // A name that is not a user on this server (`owner` or a login):
+    //   - on the owner / Connect door, a NEW one is refused (400
+    //     `assignee_unknown`): reassigning only ever names people who can
+    //     see the ticket. Names already on the ticket (a login removed
+    //     since) may stay, so a picker that sends the whole set still works;
+    //   - an App pass keeps assigning snapshots with the warning (its
+    //     tickets may name the App's own users, who aren't logins here).
     let unknown = unknown_assignees_here(&k2_core::feedback_brief::clean_assignees(&b.usernames));
+    if skin.is_none() && !unknown.is_empty() {
+        let already: Vec<String> = feedback::get_item(&full_id).map(|i| i.assignees).unwrap_or_default();
+        let new_unknown: Vec<String> = unknown
+            .iter()
+            .filter(|u| !already.iter().any(|a| a.trim().eq_ignore_ascii_case(u)))
+            .cloned()
+            .collect();
+        if !new_unknown.is_empty() {
+            return brief_error(
+                "assignee_unknown",
+                k2_core::feedback_brief::assignee_unknown_hint(&new_unknown),
+            );
+        }
+    }
     let warnings: Vec<k2_core::feedback_brief::BriefWarning> = if unknown.is_empty() {
         Vec::new()
     } else {
@@ -3662,29 +3681,52 @@ mod tests {
         assert!(!k2_core::feedback_brief::assignee_required("fyi"));
     }
 
-    /// `assign` keeps assigning snapshots, and warns on a name that is
-    /// not a user here (POST-only: the GET chain 405s).
+    /// `assign` (owner / Connect door) refuses a NEW name that is not a
+    /// user here, and stores nothing; a name already on the ticket (a
+    /// login removed since) may stay, with the warning (POST-only: the GET
+    /// chain 405s).
     #[test]
-    fn assign_warns_on_unknown_user() {
+    fn assign_refuses_a_new_unknown_user() {
         let (name, path) = unique("assign-unknown");
         insert_project(&name, &path);
-        let created =
-            create_via_route(&path, "Assign me", serde_json::json!({ "assignees": ["owner"] }));
-        let id = created["id"].as_str().expect("id").to_string();
         let ghost = no_one_by_this_name();
+        // Created with the ghost already on it (create warns, never refuses).
+        let created = create_via_route(
+            &path,
+            "Assign me",
+            serde_json::json!({ "assignees": ["owner", ghost.clone()] }),
+        );
+        let id = created["id"].as_str().expect("id").to_string();
+        let other_ghost = format!("{ghost}-two");
+        let r = handle_assign(
+            serde_json::json!({ "id": id, "usernames": ["owner", other_ghost] })
+                .to_string()
+                .as_bytes(),
+        );
+        assert_eq!(r.status, "400 Bad Request", "{}", r.body);
+        assert_eq!(parse(&r)["error"]["code"], "assignee_unknown", "{}", r.body);
+        let item = k2_core::feedback::get_item(&id).expect("ticket");
+        assert!(!item.assignees.iter().any(|a| a == &other_ghost), "{:?}", item.assignees);
+        // The whole set back, the old name included: allowed, with the warning.
         let r = handle_assign(
             serde_json::json!({ "id": id, "usernames": ["owner", ghost] })
                 .to_string()
                 .as_bytes(),
         );
         assert_eq!(r.status, "200 OK", "{}", r.body);
-        let v = parse(&r);
-        assert_eq!(v["assignees"], serde_json::json!([ghost, "owner"]), "{}", r.body);
-        assert_eq!(warning_codes(&v), vec!["assignee_unknown"], "{}", r.body);
+        assert_eq!(warning_codes(&parse(&r)), vec!["assignee_unknown"], "{}", r.body);
         let r = handle_assign(
             serde_json::json!({ "id": id, "usernames": ["owner"] }).to_string().as_bytes(),
         );
+        assert_eq!(r.status, "200 OK", "{}", r.body);
         assert!(warning_codes(&parse(&r)).is_empty(), "{}", r.body);
+        // Gone from the ticket, it is new again: refused.
+        let r = handle_assign(
+            serde_json::json!({ "id": id, "usernames": ["owner", ghost] })
+                .to_string()
+                .as_bytes(),
+        );
+        assert_eq!(r.status, "400 Bad Request", "{}", r.body);
         let get = dispatch("/cli/feedback/assign", &HashMap::new()).expect("assign claimed on GET");
         assert_eq!(get.status, "405 Method Not Allowed", "{}", get.body);
     }

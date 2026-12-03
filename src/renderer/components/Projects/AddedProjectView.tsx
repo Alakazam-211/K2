@@ -26,11 +26,22 @@ import { ProjectStateCard, RetryGlyph, StateAction } from './StateCard'
 import { projectSummary } from './ProjectBar'
 import { memberDisplayName } from './ProjectAgentsSection'
 import { fetchProjectGroupShow, type ProjectGroupShow } from './projects-api'
-import { useHomeProjectsStore } from '@/stores/home-projects'
-import { homeProjectScopeFor, homeProjectsLive } from '@/stores/home-projects-live-instance'
-import { addedRowView, plainLabel } from '@/lib/home-projects-view'
+import { parseAddedProjectAddress, useHomeProjectsStore } from '@/stores/home-projects'
+import { homeProjectScopeFor, homeProjectsLive, onHomeServer, useHomeProjectsServer } from '@/stores/home-projects-live-instance'
+import { openAgentOnHome } from './open-agent-on-home'
+import { addedRowView, plainLabel, NOT_SAVED_TITLE } from '@/lib/home-projects-view'
+import { useSettingsStore } from '@/stores/settings'
+import { useAddServerFocusStore } from '@/stores/add-server-focus'
+
+/** Settings, Servers, with its Add a server form open and focused (as the
+ *  server switcher's "Add a server…"). */
+function addServerHere(): void {
+  useSettingsStore.getState().openSettings('connections')
+  useAddServerFocusStore.getState().requestAddServerFocus()
+}
 import { manageOnServer } from './HomeProjectsNav'
 import { useToastStore } from '@/stores/toast'
+import { useProjectGroupsStore } from '@/stores/project-groups'
 
 function ExternalGlyph(): React.JSX.Element {
   return (
@@ -48,9 +59,18 @@ function removeFromHome(address: string, name: string): void {
 }
 
 export function AddedProjectView({ address }: { address: string }): React.JSX.Element | null {
-  const project = useHomeProjectsStore((s) => s.projects.find((p) => p.address === address) ?? null)
+  const chatOpen = useProjectGroupsStore((st) => !st.chatCollapsed)
+  const listed = useHomeProjectsStore((s) => s.projects.find((p) => p.address === address) ?? null)
   const live = homeProjectsLive()
   const reads = useStore(live.store, (s) => s.servers)
+  // One of your home server's projects, opened from Home's top section
+  // while the window is on another server: not a Homes item (nothing to
+  // remove or relabel), named as its server names it.
+  const homeKey = useHomeProjectsServer()
+  const parsed = parseAddedProjectAddress(address)
+  const homeProject = !listed && parsed !== null && onHomeServer(parsed.hostKey, homeKey)
+  const homeGroup = homeProject && parsed ? reads[parsed.hostKey]?.groups?.find((g) => g.id === parsed.groupId) : undefined
+  const project = listed ?? (homeProject && parsed ? { address, label: homeGroup?.name ?? parsed.groupId } : null)
   const view = project ? addedRowView(project, reads[project.address.slice(project.address.indexOf('::') + 2)]) : null
   const hostKey = view?.hostKey ?? ''
   const read = hostKey ? reads[hostKey] : undefined
@@ -58,16 +78,17 @@ export function AddedProjectView({ address }: { address: string }): React.JSX.El
   const scope = useMemo(() => (hostKey ? homeProjectScopeFor(hostKey) : null), [hostKey])
 
   // Taken off Home (here or on another device): nothing is open.
+  const gone = project === null
   useEffect(() => {
-    if (!project) live.select(null)
-  }, [project, live])
+    if (gone) live.select(null)
+  }, [gone, live])
 
   // Renamed on its server: the saved label follows (no notice).
   useEffect(() => {
-    if (view?.renamed && view.state === 'live' && view.group) {
+    if (listed && view?.renamed && view.state === 'live' && view.group) {
       useHomeProjectsStore.getState().relabel(address, view.group.name)
     }
-  }, [address, view?.renamed, view?.state, view?.group])
+  }, [address, listed, view?.renamed, view?.state, view?.group])
 
   // The project itself (members, point of contact) from its server, read
   // again whenever that server's list is read again.
@@ -106,6 +127,8 @@ export function AddedProjectView({ address }: { address: string }): React.JSX.El
         return `${serverLabel} is offline`
       case 'removed':
         return `Last seen on ${serverLabel}`
+      case 'not-saved':
+        return NOT_SAVED_TITLE
       default:
         return ''
     }
@@ -121,9 +144,22 @@ export function AddedProjectView({ address }: { address: string }): React.JSX.El
             kind="empty"
             title={`This project was removed from ${serverLabel}`}
             testId="added-project-removed"
-            action={<StateAction onClick={() => removeFromHome(address, name)}>Remove from Home</StateAction>}
+            action={listed ? <StateAction onClick={() => removeFromHome(address, name)}>Remove from Home</StateAction> : undefined}
           >
-            There’s nothing left to open. Removing it here only takes it off your Home.
+            {listed ? 'There’s nothing left to open. Removing it here only takes it off your Home.' : 'There’s nothing left to open.'}
+          </ProjectStateCard>
+        )
+      case 'not-saved':
+        // Never Remove as the way out: the project is fine, this computer
+        // just doesn't have its server (Remove stays in the row's menu).
+        return (
+          <ProjectStateCard
+            kind="empty"
+            title={`${serverLabel} isn’t saved on this computer`}
+            testId="added-project-not-saved"
+            action={<StateAction onClick={addServerHere}>{`Add ${serverLabel} and sign in`}</StateAction>}
+          >
+            {`This project is on ${serverLabel}. Add that server here and sign in to open it.`}
           </ProjectStateCard>
         )
       case 'offline':
@@ -157,7 +193,7 @@ export function AddedProjectView({ address }: { address: string }): React.JSX.El
             kind="error"
             title={`Your login on ${serverLabel} can’t open this project.`}
             testId="added-project-no-access"
-            action={<StateAction onClick={() => removeFromHome(address, name)}>Remove from Home</StateAction>}
+            action={listed ? <StateAction onClick={() => removeFromHome(address, name)}>Remove from Home</StateAction> : undefined}
           />
         )
       case 'update-needed':
@@ -200,6 +236,17 @@ export function AddedProjectView({ address }: { address: string }): React.JSX.El
                         {m.sessionAlive ? 'Running' : 'Idle'}
                       </span>
                     )}
+                    <Button
+                      variant="quiet"
+                      size="sm"
+                      className="flex-shrink-0"
+                      aria-label={`Open ${plainLabel(memberDisplayName(m))} in Chats, on Home`}
+                      title={`Open ${plainLabel(memberDisplayName(m))}'s room on Home (the window stays on its server)`}
+                      data-added-agent-open={m.workspaceId}
+                      onClick={() => openAgentOnHome(m, hostKey, serverLabel)}
+                    >
+                      Open in Chats
+                    </Button>
                   </li>
                 ))}
               </ul>
@@ -219,7 +266,10 @@ export function AddedProjectView({ address }: { address: string }): React.JSX.El
           <div className="min-w-0 flex-1">
             <h2 className="m-0 truncate type-heading text-[var(--color-text-primary)]">{name}</h2>
             <div className="flex items-center gap-1.5 min-w-0 type-hint text-[var(--color-text-secondary)]">
-              <HomeServerTag label={serverLabel} state={view.state === 'removed' ? 'live' : view.state} />
+              <HomeServerTag
+                label={serverLabel}
+                state={view.state === 'removed' ? 'live' : view.state === 'not-saved' ? 'checking' : view.state}
+              />
               {hint && <span className="truncate">{hint}</span>}
             </div>
           </div>
@@ -237,14 +287,47 @@ export function AddedProjectView({ address }: { address: string }): React.JSX.El
               <ExternalGlyph />
             </Button>
           )}
+          {/* Then "Chat", as the project bar has it: shown while the chat is
+              closed (its × closes it; the choice is this computer's, as for
+              every project). */}
+          {view.state === 'live' && shown && !chatOpen && (
+            <Button
+              variant="quiet"
+              size="md"
+              className="inline-flex items-center gap-1.5 flex-shrink-0"
+              title="Open the project chat"
+              onClick={() => useProjectGroupsStore.getState().setChatCollapsed(false)}
+              data-added-project-chat-button=""
+            >
+              <ChatGlyph />
+              <span>Chat</span>
+              {(view.counts?.unread ?? 0) > 0 && (
+                <span
+                  data-added-project-chat-unread=""
+                  aria-label={`${view.counts?.unread ?? 0} unread`}
+                  className="min-w-[16px] h-4 px-1 inline-flex items-center justify-center rounded-[var(--radius-badge)] bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] type-badge tabular-nums"
+                >
+                  {(view.counts?.unread ?? 0) > 99 ? '99+' : view.counts?.unread}
+                </span>
+              )}
+            </Button>
+          )}
         </div>
         <div className="flex-1 flex flex-col min-h-0 min-w-0">
           {view.state === 'live' && shown ? body : <div className="flex-1 flex items-center justify-center p-6">{body}</div>}
         </div>
       </div>
-      {view.state === 'live' && shown && scope && (
+      {view.state === 'live' && shown && scope && chatOpen && (
         <ProjectChatPanel key={address} show={shown} scope={scope} serverLabel={serverLabel} shown />
       )}
     </div>
+  )
+}
+
+function ChatGlyph(): React.JSX.Element {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" className="block flex-shrink-0">
+      <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
+    </svg>
   )
 }

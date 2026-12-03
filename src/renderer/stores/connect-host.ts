@@ -168,6 +168,20 @@ export function isLocalHostname(hostname: string): boolean {
   )
 }
 
+/** A session token belongs to the login and the address that made it.
+ *  An edit that changes either (without a fresh sign-in) drops the token. */
+export function sameLoginAt(
+  a: Pick<ConnectHost, 'username' | 'hostname' | 'port' | 'secure'>,
+  b: Pick<ConnectHost, 'username' | 'hostname' | 'port' | 'secure'>,
+): boolean {
+  return (
+    (a.username ?? '').trim() === (b.username ?? '').trim() &&
+    a.hostname.trim().toLowerCase() === b.hostname.trim().toLowerCase() &&
+    a.port === b.port &&
+    a.secure === b.secure
+  )
+}
+
 export type ActiveHost = 'local' | ConnectHost
 
 /** `setHostToken` options (0.46.8). */
@@ -1316,7 +1330,12 @@ export const useConnectHostStore = create<ConnectHostState>((set, get) => ({
     if (persisted === null) return
     const { hosts: mine, activeHost } = get()
     const byId = new Map(mine.map((h) => [h.id, h]))
-    const next: ConnectHost[] = persisted.map((p) => ({ ...p, token: byId.get(p.id)?.token ?? '' }))
+    // The token held here stays only while the entry is the same login at
+    // the same address (an edit in another window may have changed either).
+    const next: ConnectHost[] = persisted.map((p) => {
+      const old = byId.get(p.id)
+      return { ...p, token: old && sameLoginAt(old, p) ? old.token : '' }
+    })
     const rekeys: Array<{ oldKey: string; newKey: string; host: ConnectHost }> = []
     for (const h of next) {
       const old = byId.get(h.id)
@@ -1330,7 +1349,7 @@ export const useConnectHostStore = create<ConnectHostState>((set, get) => ({
     let nextActive: ActiveHost = activeHost
     if (activeHost !== 'local') {
       const edited = next.find((h) => h.id === activeHost.id)
-      if (edited) nextActive = { ...edited, token: activeHost.token }
+      if (edited) nextActive = { ...edited, token: sameLoginAt(activeHost, edited) ? activeHost.token : '' }
     }
     set({ hosts: next, activeHost: nextActive })
     for (const r of rekeys) fireSavedHostRekey(r.oldKey, r.newKey, r.host)

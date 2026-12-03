@@ -59,7 +59,12 @@ class Projects implements ProjectsSource {
 
 let clock = 1_760_000_000_000
 
-function device(server: FakeHomeServer, name: string, self: string): { runner: HomesSyncRunner; projects: Projects } {
+function device(
+  server: FakeHomeServer,
+  name: string,
+  self: string,
+  addresses: AddressMap = map(self),
+): { runner: HomesSyncRunner; projects: Projects } {
   const local = new Mem()
   let n = 0
   const store = createHomesStore({ local, session: new Mem(), newId: () => `${name}-h${++n}` })
@@ -69,7 +74,7 @@ function device(server: FakeHomeServer, name: string, self: string): { runner: H
     projects,
     transport: server.transport(),
     kv: local,
-    addresses: map(self),
+    addresses,
     noteServerId: () => {},
     now: () => ++clock,
     newDeviceId: () => `dev-${name}`,
@@ -209,6 +214,30 @@ describe('added projects through Homes sync', () => {
     ])
     await lap.runner.syncNow()
     expect(lap.projects.list).toEqual([{ address: 'g3::studio.k2.dev', label: 'Good' }])
+    lap.runner.stop()
+  })
+
+  it('a project on this computer stays off the wire until its server id is known', async () => {
+    let known = false
+    const addresses: AddressMap = {
+      toWire: (a) => (known ? a.replace(/::local$/, `::${SID}`) : a),
+      fromWire: (a) => a.replace(new RegExp(`::${SID}$`), '::local'),
+    }
+    const lap = device(server, 'laptop', 'local', addresses)
+    lap.runner.start()
+    await lap.runner.syncNow()
+    lap.projects.edit([
+      { address: 'g7::local', label: 'Here' },
+      { address: 'g1::studio.k2.dev', label: 'Launch' },
+    ])
+    await lap.runner.syncNow()
+    expect(server.projectView()).toEqual(['g1::studio.k2.dev'])
+    // Held, never dropped: still on this device.
+    expect(lap.projects.list.map((p) => p.address)).toContain('g7::local')
+    known = true
+    lap.projects.edit([...lap.projects.list])
+    await lap.runner.syncNow()
+    expect(server.projectView()).toContain(`g7::${SID}`)
     lap.runner.stop()
   })
 

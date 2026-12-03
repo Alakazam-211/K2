@@ -23,12 +23,19 @@ export function projectServerFits(server: string): boolean {
   }
 }
 
+/** A project group id as daemons mint them (a UUID; letters, digits, `-`
+ *  and `_` allowed, at most 128). Anything else is never sent as `group`. */
+export function projectGroupIdFits(groupId: string): boolean {
+  return /^[A-Za-z0-9_-]{1,128}$/.test(groupId)
+}
+
 /** The group id and host key of an added project's address, or null when
  *  either half isn't one (such an item is dropped, never parsed later). */
 export function parseAddedProjectAddress(address: string): { groupId: string; hostKey: string } | null {
   const at = address.indexOf('::')
   if (at <= 0 || at + 2 >= address.length) return null
+  const groupId = address.slice(0, at)
   const hostKey = address.slice(at + 2)
-  if (!projectServerFits(hostKey)) return null
-  return { groupId: address.slice(0, at), hostKey }
+  if (!projectGroupIdFits(groupId) || !projectServerFits(hostKey)) return null
+  return { groupId, hostKey }
 }

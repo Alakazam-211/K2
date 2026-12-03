@@ -221,11 +221,12 @@ export function homeTicketsBadge(
   servers: Readonly<Record<string, HomeTicketServer>>,
   order: readonly string[],
   now: number,
+  /** Your home server (its line comes first); default the first in order. */
+  homeKey: string = order[0],
 ): HomeTicketsBadge {
   let sum = 0
   let known = 0
   let stale = false
-  const homeKey = order[0]
   type Line = { key: string; label: string; count: number; text: string; answered: boolean }
   const lines: Line[] = []
   for (const key of order) {
@@ -265,7 +266,9 @@ export function homeTicketsBadge(
       : ordered
   const head = sum === 0 ? 'Nothing waiting on you' : `${sum} waiting on you`
   const all = [head, ...shown]
-  const aria = `Tickets assigned to you, on your servers, ${sum === 0 ? 'nothing' : sum} waiting on you${stale ? ', last known' : ''}`
+  // The tooltip's per-server lines too, in its order, so a screen reader
+  // hears what a pointer sees.
+  const aria = `Tickets assigned to you, on your servers, ${sum === 0 ? 'nothing' : sum} waiting on you${stale ? ', last known' : ''}${shown.length > 0 ? `: ${shown.join('; ')}` : ''}`
   return { badge: known === 0 ? '?' : sum, stale, lines: all, title: all.join('\n'), ariaLabel: aria }
 }
 

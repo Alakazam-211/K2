@@ -15,6 +15,15 @@ describe('added project addresses', () => {
       expect(parseAddedProjectAddress(`g1::${host}`), host).toBeNull()
     }
   })
+
+  it('the group half is a group id (a UUID or letters, digits, - and _), never a path or a query', () => {
+    expect(parseAddedProjectAddress('3f2a8c1e-0b7d-4c55-9a51-2f0d6c9e1a77::studio.k2.dev')?.groupId).toBe(
+      '3f2a8c1e-0b7d-4c55-9a51-2f0d6c9e1a77',
+    )
+    for (const g of ['../x', 'g 1', 'g?x=1', 'g/1', 'g&b', 'x'.repeat(129)]) {
+      expect(parseAddedProjectAddress(`${g}::studio.k2.dev`), g).toBeNull()
+    }
+  })
 })
 
 describe('the stored list', () => {

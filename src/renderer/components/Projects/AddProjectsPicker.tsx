@@ -15,7 +15,7 @@
 // Enter or → open its projects; there ↑/↓ move, Space ticks, ← goes back.
 // Tab cycles the columns, Cancel, Add and ×; Esc closes; ⌘Enter adds.
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type JSX, type KeyboardEvent, useLayoutEffect } from 'react'
 import { createPortal } from 'react-dom'
 import { useStore } from 'zustand'
 import { DialogFrame, DialogScrim } from '@/components/ui/Dialog'
@@ -30,7 +30,7 @@ import ProjectGroupAvatar from './ProjectGroupAvatar'
 import { agentCountText } from './project-settings'
 import { addedProjectAddress, useHomeProjectsStore } from '@/stores/home-projects'
 import { homeProjectsLive, pickerServers } from '@/stores/home-projects-live-instance'
-import { addProjectsButtonText, pickerNote, pickerServerWord, plainLabel } from '@/lib/home-projects-view'
+import { addProjectsButtonText, pickerNote, pickerServerWord, plainLabel, tagState } from '@/lib/home-projects-view'
 
 /** The server picked last in this window (the next open starts there). */
 let lastServer: string | null = null
@@ -61,9 +61,18 @@ export function AddProjectsPicker({
     void live.refresh(servers.map((s) => s.hostKey))
   }, [live, servers])
 
-  // Focus starts on the selected server.
-  useEffect(() => {
-    if (sel) serverRefs.current.get(sel)?.focus()
+  // Focus starts on the selected server row (spec §2.2: the first server,
+  // or the last one used this session), before the first paint; and once
+  // more on the next frame if the click that opened the picker took it back.
+  useLayoutEffect(() => {
+    if (!sel) return
+    const row = (): HTMLDivElement | undefined => serverRefs.current.get(sel)
+    row()?.focus()
+    const raf = requestAnimationFrame(() => {
+      const el = row()
+      if (el && !el.closest('[data-add-projects-picker]')?.contains(document.activeElement)) el.focus()
+    })
+    return () => cancelAnimationFrame(raf)
     // Only on open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
@@ -142,6 +151,15 @@ export function AddProjectsPicker({
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault()
             add()
+            return
+          }
+          // Esc closes from anywhere in the picker: its two columns are
+          // listboxes, which the app's dialog Esc leaves alone (a listbox
+          // usually closes itself first), so the picker handles it here.
+          if (e.key === 'Escape' && !e.nativeEvent.isComposing) {
+            e.preventDefault()
+            e.stopPropagation()
+            onClose()
           }
         }}
       >
@@ -185,7 +203,7 @@ export function AddProjectsPicker({
                       selected ? 'bg-[var(--color-accent)]/15' : 'hover:bg-[var(--color-row-hover)]',
                     )}
                   >
-                    <ServerIcon size={16} ledColor={REACH_LED[serverReach(reads[s.hostKey]?.state)]} />
+                    <ServerIcon size={16} ledColor={REACH_LED[serverReach(tagState(reads[s.hostKey]?.state))]} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate type-name text-[var(--color-text-primary)]">{s.label}</span>
                       <span className="block truncate type-hint text-[var(--color-text-secondary)]">{word}</span>

@@ -45,9 +45,17 @@ import {
 import { primaryScope } from '@/kessel/server-scope'
 import { useStore } from 'zustand'
 import { useHomePageMode } from '@/lib/home-page-mode'
-import { activeHostKey, useConnectHostStore } from '@/stores/connect-host'
-import { homeProjectsLive, homeServerLabel } from '@/stores/home-projects-live-instance'
-import { AddFromAnotherServerRow, HomeAddedSection, focusAddedRow } from './HomeProjectsNav'
+import { useConnectHostStore } from '@/stores/connect-host'
+import { homeHostKey } from '@/lib/host-key'
+import { homeProjectsLive, homeServerLabel, sameServer, useHomeProjectsServer } from '@/stores/home-projects-live-instance'
+import {
+  AddFromAnotherServerRow,
+  AddedRail,
+  HomeAddedSection,
+  HomeServerProjects,
+  HomeServerRail,
+  focusAddedRow,
+} from './HomeProjectsNav'
 import { AddProjectsPicker } from './AddProjectsPicker'
 import { ConversationUnreadBadge, muteMenuState, toggleMute } from '@/components/common/UnreadBadge'
 import { unreadKey, unreadSupported, useUnreadStore } from '@/stores/unread'
@@ -116,10 +124,14 @@ function GroupRow({
   group,
   selected,
   onSelect,
+  counts = false,
 }: {
   group: ProjectGroup
   selected: boolean
   onSelect: () => void
+  /** Home: waiting and unread as counts, as the Added rows show them
+   *  (Server mode keeps its dot). */
+  counts?: boolean
 }): React.JSX.Element {
   const tip = useTip()
   const [pinBusy, setPinBusy] = useState(false)
@@ -168,7 +180,7 @@ function GroupRow({
           <ProjectGroupAvatar name={group.name} groupId={group.id} size={20} color={group.color} />
         </span>
         <span className="min-w-0 flex-1 type-name text-[var(--color-text-primary)] truncate">{group.name}</span>
-        <ConversationUnreadBadge kind="project" id={group.id} variant="dot" label="project messages" />
+        <ConversationUnreadBadge kind="project" id={group.id} variant={counts ? 'count' : 'dot'} label="project messages" />
       </button>
     </div>
   )
@@ -355,8 +367,17 @@ export function ProjectNavRail({
   onChanged: () => void
 }): React.JSX.Element {
   const groups = useProjectGroupsStore((s) => s.groups)
-  const selectedGroupId = useProjectGroupsStore((s) => s.selectedGroupId)
+  const storeSelectedGroupId = useProjectGroupsStore((s) => s.selectedGroupId)
   const selectGroup = useProjectGroupsStore((s) => s.selectGroup)
+  // Home mode: the home server's projects on top, then your Added ones.
+  const homeMode = useHomePageMode('projects')
+  const addedOpen = useStore(homeProjectsLive().store, (s) => s.selected)
+  const addedSelected = homeMode ? addedOpen : null
+  const selectedGroupId = addedSelected ? null : storeSelectedGroupId
+  const homeKey = useHomeProjectsServer()
+  const windowKey = useConnectHostStore((s) => homeHostKey(s.activeHost))
+  const windowListShown = !homeMode || sameServer(homeKey, windowKey)
+  const openAdded = (address: string): void => homeProjectsLive().select(address)
 
   const { pinned, unpinned } = useMemo(() => partitionPinned(groups ?? []), [groups])
 
@@ -371,7 +392,8 @@ export function ProjectNavRail({
         <ProjectNavCollapseButton />
       </div>
       <div className="flex-shrink min-h-0 flex flex-col items-center gap-1 overflow-y-auto overflow-x-hidden w-full py-0.5">
-        {pinned.map((group) => (
+        {!windowListShown && <HomeServerRail homeKey={homeKey} selected={addedSelected} onOpen={openAdded} />}
+        {windowListShown && pinned.map((group) => (
           <RailIcon
             key={group.id}
             group={group}
@@ -379,10 +401,10 @@ export function ProjectNavRail({
             onSelect={() => { homeProjectsLive().select(null); selectGroup(group.id) }}
           />
         ))}
-        {pinned.length > 0 && unpinned.length > 0 && (
+        {windowListShown && pinned.length > 0 && unpinned.length > 0 && (
           <div aria-hidden="true" className="w-6 border-b border-[var(--color-border)] my-1 flex-shrink-0" />
         )}
-        {unpinned.map((group) => (
+        {windowListShown && unpinned.map((group) => (
           <RailIcon
             key={group.id}
             group={group}
@@ -390,8 +412,9 @@ export function ProjectNavRail({
             onSelect={() => { homeProjectsLive().select(null); selectGroup(group.id) }}
           />
         ))}
+        {homeMode && <AddedRail selected={addedSelected} onOpen={openAdded} />}
       </div>
-      {show && <RailAgents show={show} canAddAgents={canAddAgents} onChanged={onChanged} />}
+      {show && !addedSelected && <RailAgents show={show} canAddAgents={canAddAgents} onChanged={onChanged} />}
     </nav>
   )
 }
@@ -447,7 +470,14 @@ export default function ProjectNav({
     homeProjectsLive().select(null)
     selectGroupInStore(id)
   }
-  const windowLabel = useConnectHostStore((s) => homeServerLabel(activeHostKey(s.activeHost)))
+  // The top section is your HOME server's projects, whichever server the
+  // window is on (Home doesn't change on a switch). The window's own list
+  // (with its settings and Thread chat) when the window is on it; else a
+  // read of the home server, opened from Home like an added project.
+  const homeKey = useHomeProjectsServer()
+  const windowKey = useConnectHostStore((s) => homeHostKey(s.activeHost))
+  const homeIsWindow = sameServer(homeKey, windowKey)
+  const homeLabel = homeServerLabel(homeKey)
   const [picker, setPicker] = useState<HTMLElement | null>(null)
   const [creating, setCreating] = useState(false)
   // The project list folds to just the selected project (per client).
@@ -498,6 +528,7 @@ export default function ProjectNav({
         group={group}
         selected={group.id === selectedGroupId}
         onSelect={() => selectGroup(group.id)}
+        counts={homeMode}
       />
     ))
 
@@ -534,7 +565,9 @@ export default function ProjectNav({
           </button>
         )}
         <span className="flex-1" />
-        <DrawerHeaderButton
+        {/* Home: New project creates on the home server, so it shows only
+            while the window is on it (creating isn't a Home write). */}
+        {(!homeMode || homeIsWindow) && <DrawerHeaderButton
           label="New project"
           shape="glyph"
           aria-expanded={creating}
@@ -542,7 +575,7 @@ export default function ProjectNav({
           data-new-project=""
         >
           {PLUS_ICON}
-        </DrawerHeaderButton>
+        </DrawerHeaderButton>}
         <ProjectNavCollapseButton placement="header" />
       </div>
       {creating && (
@@ -568,11 +601,15 @@ export default function ProjectNav({
           <>
             {/* Home: this server's projects under its name (no tags: the
                 heading names the server), Pinned first. */}
-            {(pinned.length > 0 || unpinned.length > 0) && (
-              <section aria-label={windowLabel} data-home-window-projects="">
-                <NavSubheading>{windowLabel}</NavSubheading>
-                <div className="px-1">{rows([...pinned, ...unpinned])}</div>
-              </section>
+            {homeIsWindow ? (
+              (pinned.length > 0 || unpinned.length > 0) && (
+                <section aria-label={homeLabel} data-home-window-projects="">
+                  <NavSubheading>{homeLabel}</NavSubheading>
+                  <div className="px-1">{rows([...pinned, ...unpinned])}</div>
+                </section>
+              )
+            ) : (
+              <HomeServerProjects homeKey={homeKey} selected={addedSelected} onOpen={(address) => homeProjectsLive().select(address)} />
             )}
             <HomeAddedSection selected={addedSelected} onOpen={(address) => homeProjectsLive().select(address)} />
           </>

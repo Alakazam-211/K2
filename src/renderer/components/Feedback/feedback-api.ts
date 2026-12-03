@@ -615,7 +615,8 @@ export async function assignFeedback(
   usernames: string[],
   scope: ServerScope = primaryScope(),
 ): Promise<{ assignees: string[]; warnings?: Array<{ code: string; hint: string }> }> {
-  // A name that is not a user on this server still assigns, with an
+  // A NEW name that is not a user on that server is refused (400
+  // `assignee_unknown`); one already on the ticket may stay, with an
   // `assignee_unknown` warning in `warnings` (feedback_routes handle_assign).
   return daemonCliPost<{ assignees: string[]; warnings?: Array<{ code: string; hint: string }> }>(scope, 'feedback/assign', {
     id,

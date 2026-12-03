@@ -6,7 +6,10 @@
 //   - the server named by `scope` decides which printed paths are files in
 //     `workspace` (`fs/resolve-links`, daemon-first);
 //   - a click opens the file in the window's own room (these pages are not
-//     inside a RoomProvider), Option/Alt-click in the background.
+//     inside a RoomProvider), Option/Alt-click in the background;
+//   - on another server's chat (`openRoom`), in that agent's room on its
+//     own server instead, never the window's (its files are another
+//     server's).
 // With no `workspace` (an unlinked ticket) the children render unchanged.
 
 import { useMemo, useCallback, type JSX, type ReactNode } from 'react'
@@ -22,6 +25,7 @@ export function WorkspaceFileLinks({
   workspace,
   scope,
   room,
+  openRoom,
   transport: transportOverride,
   open: openOverride,
   children,
@@ -31,6 +35,10 @@ export function WorkspaceFileLinks({
   scope: ServerScope
   /** Where a click opens the file; defaults to the window's own room. */
   room?: OpenRoom
+  /** Another server's chat: the room a click opens the file in (that
+   *  agent's room on its server), or null when there's none to open (it
+   *  says why). Replaces `room`; the window's room is never used. */
+  openRoom?: () => Promise<OpenRoom | null>
   /** Tests: stand-ins for the server resolve and the opener. */
   transport?: FileLinkTransport
   open?: FileLinkOpen
@@ -40,8 +48,16 @@ export function WorkspaceFileLinks({
   const transport = transportOverride ?? scopeTransport
   const roomFor = useCallback((): OpenRoom => room ?? primaryRoom(), [room])
   const defaultOpen = useCallback<FileLinkOpen>(
-    (link, line, col, opts) => openThreadFileLink(roomFor(), link, line, col, opts),
-    [roomFor],
+    (link, line, col, opts) => {
+      if (!openRoom) {
+        openThreadFileLink(roomFor(), link, line, col, opts)
+        return
+      }
+      void openRoom().then((r) => {
+        if (r) openThreadFileLink(r, link, line, col, opts)
+      })
+    },
+    [roomFor, openRoom],
   )
   const open = openOverride ?? defaultOpen
   const fileActions = useMemo<ThreadFileActions | null>(
@@ -49,14 +65,18 @@ export function WorkspaceFileLinks({
       workspace
         ? {
             open: (file, opts) => {
-              void openThreadAttachment(roomFor(), transport, workspace, file, opts).catch((err: unknown) =>
-                console.warn('[file-links] open attachment failed:', err),
-              )
+              void (openRoom ? openRoom() : Promise.resolve(roomFor()))
+                .then((r) => (r ? openThreadAttachment(r, transport, workspace, file, opts) : false))
+                .catch((err: unknown) => console.warn('[file-links] open attachment failed:', err))
             },
-            find: (file) => findThreadAttachment(roomFor(), file),
+            // The window's file tree is the window's server's: another
+            // server's file isn't found there.
+            find: (file) => {
+              if (!openRoom) findThreadAttachment(roomFor(), file)
+            },
           }
         : null,
-    [workspace, transport, roomFor],
+    [workspace, transport, roomFor, openRoom],
   )
   if (!workspace || !fileActions) return <>{children}</>
   return (

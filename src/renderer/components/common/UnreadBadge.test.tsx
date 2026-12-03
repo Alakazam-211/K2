@@ -143,6 +143,9 @@ describe('UnreadBadge', () => {
     const waiting = container.querySelector('[data-unread-waiting]')
     expect(waiting?.textContent).toBe('2')
     expect(waiting?.className).toContain('bg-[var(--color-status-needs-you)]')
+    // The theme's dark ink on the amber, never the accent's white.
+    expect(waiting?.className).toContain('text-[var(--color-on-warn)]')
+    expect(waiting?.className).not.toContain('color-on-accent')
     expect(container.querySelector('[data-unread-count]')).toBeNull()
   })
 

@@ -24,6 +24,7 @@
 // (ProjectAgentsSection.tsx). When the bar gets narrow (chat open on a
 // small window) Layout and Chat drop their words and keep their icons.
 
+import { plainLabel } from '@/lib/home-projects-view'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useProjectGroupsStore } from '@/stores/project-groups'
 import { useToastStore } from '@/stores/toast'
@@ -80,7 +81,8 @@ export function nextDashboardName(existing: string[]): string {
 export function projectSummary(show: ProjectGroupShow): string {
   const poc = show.members.find((m) => m.workspaceId === show.pocWorkspaceId)
   const count = agentCountText(show.members.length)
-  return poc ? `${count} · Point of contact: ${memberDisplayName(poc)}` : count
+  // Another server's names are someone's words: plain text only.
+  return poc ? `${count} · Point of contact: ${plainLabel(memberDisplayName(poc))}` : count
 }
 
 /** The signed-in login's role (null until known: the daemon decides). */

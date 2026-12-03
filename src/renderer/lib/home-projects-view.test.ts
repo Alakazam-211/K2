@@ -62,6 +62,8 @@ describe('labels are plain text', () => {
   it('control and direction-override characters are taken out', () => {
     expect(plainLabel('Launch‮mlif‬ film\u0007')).toBe('Launchmlif film')
     expect(plainLabel('  ⁦x⁩  ')).toBe('x')
+    // The Arabic letter mark and the line and paragraph separators too.
+    expect(plainLabel('a\u061cb\u2028c\u2029d')).toBe('abcd')
   })
 
   it('a label that is only such characters falls back to the project id', () => {

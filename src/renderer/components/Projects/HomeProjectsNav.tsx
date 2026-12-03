@@ -15,7 +15,7 @@
 //
 // No request here: the rows render from `home-projects-live`'s last read.
 
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useStore } from 'zustand'
 import { showContextMenu } from '@/lib/context-menu'
 import { cx } from '@/components/ui'
@@ -25,8 +25,8 @@ import { HomeServerTag } from '@/components/Feedback/HomeTicketsView'
 import { roomFailureActions } from '@/components/Home/room/RoomFailure'
 import ProjectGroupAvatar from './ProjectGroupAvatar'
 import { agentCountText } from './project-settings'
-import { useHomeProjectsStore, type AddedProject } from '@/stores/home-projects'
-import { homeProjectsLive, homeServerLabel } from '@/stores/home-projects-live-instance'
+import { parseAddedProjectAddress, useHomeProjectsStore, type AddedProject } from '@/stores/home-projects'
+import { homeProjectsLive, homeServerLabel, onHomeServer, useHomeProjectsServer } from '@/stores/home-projects-live-instance'
 import {
   addedRowView,
   dropIndex,
@@ -43,13 +43,40 @@ export function focusAddedRow(address: string): void {
   })
 }
 
+/** An added project's host key, by the one parser (IPv6 keys keep their
+ *  colons); '' for an address that doesn't parse. */
+function addressHost(address: string): string {
+  return parseAddedProjectAddress(address)?.hostKey ?? ''
+}
+
+/** The Added rows shown: your list less any project on your home server
+ *  (those are in the top section). */
+function shownAdded(list: readonly AddedProject[], homeKey: string): AddedProject[] {
+  return list.filter((p) => {
+    const parsed = parseAddedProjectAddress(p.address)
+    return parsed !== null && !onHomeServer(parsed.hostKey, homeKey)
+  })
+}
+
+/** Move a shown row from `from` to `to` among the shown rows; rows that
+ *  aren't shown keep their places in your list. True when it moved. */
+function moveShown(homeKey: string, from: number, to: number): boolean {
+  const full = useHomeProjectsStore.getState().projects
+  const shown = shownAdded(full, homeKey)
+  if (from < 0 || from >= shown.length || to < 0 || to >= shown.length || from === to) return false
+  const next = moveItem(shown, from, to)
+  const shownSet = new Set(shown.map((p) => p.address))
+  let k = 0
+  const order = full.map((p) => (shownSet.has(p.address) ? next[k++].address : p.address))
+  return useHomeProjectsStore.getState().reorder(order)
+}
+
 /** Move an Added row and say so in the live region. */
-function moveAdded(address: string, delta: -1 | 1, name: string, announce: (text: string) => void): void {
-  const st = useHomeProjectsStore.getState()
-  if (!st.move(address, delta)) return
-  const list = useHomeProjectsStore.getState().projects
-  const at = list.findIndex((p) => p.address === address)
-  announce(movedAnnouncement(name, at, list.length))
+function moveAdded(homeKey: string, address: string, delta: -1 | 1, name: string, announce: (text: string) => void): void {
+  const shown = shownAdded(useHomeProjectsStore.getState().projects, homeKey)
+  const at = shown.findIndex((p) => p.address === address)
+  if (at < 0 || !moveShown(homeKey, at, at + delta)) return
+  announce(movedAnnouncement(name, at + delta, shown.length))
   focusAddedRow(address)
 }
 
@@ -66,6 +93,22 @@ export function manageOnServer(hostKey: string): void {
   roomFailureActions(hostKey).openServer()
 }
 
+/** A row's name for screen readers: its tooltip's words, plus its counts. */
+function rowAriaLabel(title: string, view: AddedRowView): string {
+  const c = view.counts
+  if (!c) return title
+  const parts = [c.waiting > 0 ? `${c.waiting} waiting` : null, c.unread > 0 ? `${c.unread} unread` : null].filter(Boolean)
+  return parts.length > 0 ? `${title}, ${parts.join(', ')}` : title
+}
+
+/** A row's tooltip: name, agents and server ("· removed from <server>"). */
+function rowTitle(view: AddedRowView, server: string): string {
+  if (view.state === 'removed') return `${view.name} · removed from ${server}`
+  if (view.state === 'not-saved') return `${view.name} · ${server} isn’t saved on this computer`
+  if (view.group) return `${view.name} · ${agentCountText(view.group.memberCount)} · on ${server}`
+  return `${view.name} · on ${server}`
+}
+
 function GripIcon(): React.JSX.Element {
   return (
     <svg aria-hidden="true" viewBox="0 0 12 12" className="w-3 h-3 block" fill="currentColor">
@@ -80,6 +123,7 @@ function GripIcon(): React.JSX.Element {
 }
 
 function AddedRow({
+  homeKey,
   view,
   selected,
   index,
@@ -89,6 +133,7 @@ function AddedRow({
   onGripDown,
   dragOffset,
 }: {
+  homeKey: string
   view: AddedRowView
   selected: boolean
   index: number
@@ -113,18 +158,13 @@ function AddedRow({
       { id: 'remove', label: 'Remove from Home' },
     ])
     if (id === 'open') onOpen()
-    else if (id === 'up') moveAdded(view.address, -1, view.name, announce)
-    else if (id === 'down') moveAdded(view.address, 1, view.name, announce)
+    else if (id === 'up') moveAdded(homeKey, view.address, -1, view.name, announce)
+    else if (id === 'down') moveAdded(homeKey, view.address, 1, view.name, announce)
     else if (id === 'manage') manageOnServer(view.hostKey)
     else if (id === 'remove') removeAdded(view)
   }
-  const tagState = view.state === 'removed' ? 'live' : view.state
-  const title =
-    view.state === 'removed'
-      ? `${view.name} · removed from ${server}`
-      : view.group
-        ? `${view.name} · ${agentCountText(view.group.memberCount)} · on ${server}`
-        : `${view.name} · on ${server}`
+  const tagState = view.state === 'removed' ? 'live' : view.state === 'not-saved' ? 'checking' : view.state
+  const title = rowTitle(view, server)
   return (
     <div
       className="no-drag group/added relative"
@@ -143,6 +183,7 @@ function AddedRow({
       <button
         type="button"
         title={title}
+        aria-label={rowAriaLabel(title, view)}
         data-added-project={view.address}
         data-added-state={view.state}
         data-k2-focus=""
@@ -152,7 +193,7 @@ function AddedRow({
         onKeyDown={(e) => {
           if (!e.altKey || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return
           e.preventDefault()
-          moveAdded(view.address, e.key === 'ArrowUp' ? -1 : 1, view.name, announce)
+          moveAdded(homeKey, view.address, e.key === 'ArrowUp' ? -1 : 1, view.name, announce)
         }}
         className={cx(
           'relative w-full flex items-center gap-2.5 px-3 py-1.5 text-left outline-none cursor-pointer select-none',
@@ -193,7 +234,9 @@ export function HomeAddedSection({
   selected: string | null
   onOpen: (address: string) => void
 }): React.JSX.Element | null {
-  const projects = useHomeProjectsStore((s) => s.projects)
+  const all = useHomeProjectsStore((s) => s.projects)
+  const homeKey = useHomeProjectsServer()
+  const projects = useMemo(() => shownAdded(all, homeKey), [all, homeKey])
   const servers = useStore(homeProjectsLive().store, (s) => s.servers)
   const [said, setSaid] = useState('')
   const announce = useCallback((text: string) => setSaid(text), [])
@@ -220,13 +263,12 @@ export function HomeAddedSection({
         // The dragged row's slot is where it started, not where it floats.
         return i === d.from ? box.top - d.dy + box.height / 2 : box.top + box.height / 2
       })
-      const list = useHomeProjectsStore.getState().projects
+      const list = shownAdded(useHomeProjectsStore.getState().projects, homeKey)
       const to = dropIndex(mids, d.from, e.clientY)
-      if (to === d.from) return
-      const next = moveItem(list, d.from, to)
-      if (!useHomeProjectsStore.getState().reorder(next.map((p) => p.address))) return
-      const name = addedRowView(list[d.from], servers[(list[d.from].address.split('::')[1] ?? '')])?.name ?? list[d.from].label
-      announce(movedAnnouncement(name, to, next.length))
+      const moved = list[d.from]
+      if (!moved || to === d.from || !moveShown(homeKey, d.from, to)) return
+      const name = addedRowView(moved, servers[addressHost(moved.address)])?.name ?? moved.label
+      announce(movedAnnouncement(name, to, list.length))
     }
     window.addEventListener('pointermove', move)
     window.addEventListener('pointerup', up, { once: true })
@@ -234,11 +276,11 @@ export function HomeAddedSection({
       window.removeEventListener('pointermove', move)
       window.removeEventListener('pointerup', up)
     }
-  }, [drag !== null, servers, announce])
+  }, [drag !== null, servers, announce, homeKey])
 
   if (projects.length === 0) return null
   const views = projects
-    .map((p: AddedProject) => addedRowView(p, servers[p.address.slice(p.address.indexOf('::') + 2)]))
+    .map((p: AddedProject) => addedRowView(p, servers[addressHost(p.address)]))
     .filter((v): v is AddedRowView => v !== null)
   return (
     <section aria-label="Added" data-home-added="">
@@ -249,6 +291,7 @@ export function HomeAddedSection({
         {views.map((v, i) => (
           <AddedRow
             key={v.address}
+            homeKey={homeKey}
             view={v}
             index={i}
             total={views.length}
@@ -293,6 +336,176 @@ export function AddFromAnotherServerRow({ onOpen }: { onOpen: (opener: HTMLEleme
         </span>
         <span className="type-name text-[var(--color-text-secondary)]">Add from another server</span>
       </button>
+    </div>
+  )
+}
+
+/** The top section when the window is on another server: your home
+ *  server's projects, read with your sign-in there (no tags: the heading
+ *  names the server). Opening one opens it from Home, as an added one. */
+export function HomeServerProjects({
+  homeKey,
+  selected,
+  onOpen,
+}: {
+  homeKey: string
+  selected: string | null
+  onOpen: (address: string) => void
+}): React.JSX.Element {
+  const read = useStore(homeProjectsLive().store, (s) => s.servers[homeKey])
+  const label = homeServerLabel(homeKey)
+  const groups = read?.groups ?? []
+  return (
+    <section aria-label={label} data-home-window-projects="" data-home-server-remote="">
+      <h3 className="px-4 pt-2 pb-1 type-hint font-semibold text-[var(--color-text-secondary)]">{label}</h3>
+      {(!read || read.state === 'checking') && groups.length === 0 && (
+        <p className="m-0 px-4 py-1 type-hint text-[var(--color-text-secondary)]">Checking…</p>
+      )}
+      {read && read.state !== 'live' && read.state !== 'checking' && (
+        <p role="status" className="m-0 px-4 py-1 type-hint text-[var(--color-text-secondary)]" data-home-server-note={read.state}>
+          {homeServerNote(read.state, label)}
+        </p>
+      )}
+      <div className="px-1">
+        {groups.map((g) => {
+          const view = addedRowView({ address: `${g.id}::${homeKey}`, label: g.name }, read)
+          if (!view) return null
+          const title = rowTitle(view, label)
+          const isSel = selected === view.address
+          return (
+            <button
+              key={view.address}
+              type="button"
+              title={title}
+              aria-label={rowAriaLabel(title, view)}
+              aria-current={isSel ? 'true' : undefined}
+              data-home-server-project={view.address}
+              data-k2-focus=""
+              onClick={() => onOpen(view.address)}
+              className={cx(
+                'relative w-full flex items-center gap-2.5 px-3 py-1.5 text-left outline-none cursor-pointer select-none',
+                isSel ? 'bg-[var(--color-accent)]/15' : SETTING_LIST_ROW_HOVER,
+              )}
+            >
+              {isSel && <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-[3px] bg-[var(--color-accent)]" />}
+              <span className={cx(AVATAR_ROUND, view.state !== 'live' ? 'opacity-60' : '')}>
+                <ProjectGroupAvatar name={view.name} groupId={view.groupId} size={20} color={g.color} noFetch />
+              </span>
+              <span className={cx('min-w-0 flex-1 truncate type-name text-[var(--color-text-primary)]', view.state !== 'live' ? 'opacity-60' : '')}>
+                {view.name}
+              </span>
+              {view.counts && (
+                <UnreadBadge unread={view.counts.unread} waiting={view.counts.waiting} muted={view.counts.muted} label="project messages" />
+              )}
+            </button>
+          )
+        })}
+      </div>
+    </section>
+  )
+}
+
+/** Why the home server's projects aren't listed right now. */
+function homeServerNote(state: AddedRowView['state'], label: string): string {
+  switch (state) {
+    case 'offline':
+      return `${label} didn’t answer. Its projects show when it’s back.`
+    case 'sign-in':
+      return `Sign in to ${label} to see its projects.`
+    case 'no-access':
+      return `Your login on ${label} can’t see projects.`
+    case 'update-needed':
+      return `Update ${label} to see its projects here.`
+    default:
+      return ''
+  }
+}
+
+/** One added project in the collapsed rail: its picture with a dot for
+ *  unread or waiting, the server in its tooltip and name. */
+export function AddedRailIcon({
+  view,
+  selected,
+  onOpen,
+}: {
+  view: AddedRowView
+  selected: boolean
+  onOpen: () => void
+}): React.JSX.Element {
+  const server = homeServerLabel(view.hostKey)
+  const title = rowTitle(view, server)
+  return (
+    <button
+      type="button"
+      title={title}
+      aria-label={rowAriaLabel(title, view)}
+      aria-current={selected ? 'true' : undefined}
+      data-added-rail={view.address}
+      data-added-state={view.state}
+      data-k2-focus=""
+      onClick={onOpen}
+      className={cx(
+        'relative flex items-center justify-center w-9 h-9 outline-none cursor-pointer',
+        selected ? 'bg-[var(--color-accent)]/15' : SETTING_LIST_ROW_HOVER,
+      )}
+    >
+      {selected && <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-[3px] bg-[var(--color-accent)]" />}
+      <span className={cx(AVATAR_ROUND, view.state !== 'live' ? 'opacity-60' : '')}>
+        <ProjectGroupAvatar name={view.name} groupId={view.groupId} size={24} color={view.group?.color ?? null} noFetch />
+      </span>
+      {view.counts && (
+        <UnreadBadge
+          variant="dot"
+          unread={view.counts.unread}
+          waiting={view.counts.waiting}
+          muted={view.counts.muted}
+          label="project messages"
+          className="absolute top-0.5 right-0.5"
+        />
+      )}
+    </button>
+  )
+}
+
+/** The rail's Added icons (your projects from other servers, home's left
+ *  out), in your order. */
+export function AddedRail({ selected, onOpen }: { selected: string | null; onOpen: (address: string) => void }): React.JSX.Element | null {
+  const all = useHomeProjectsStore((s) => s.projects)
+  const homeKey = useHomeProjectsServer()
+  const servers = useStore(homeProjectsLive().store, (s) => s.servers)
+  const views = shownAdded(all, homeKey)
+    .map((p) => addedRowView(p, servers[addressHost(p.address)]))
+    .filter((v): v is AddedRowView => v !== null)
+  if (views.length === 0) return null
+  return (
+    <div role="group" aria-label="Added" data-added-rail-group="" className="flex flex-col items-center gap-1 border-t border-[var(--color-border)] pt-1 mt-1">
+      {views.map((v) => (
+        <AddedRailIcon key={v.address} view={v} selected={selected === v.address} onOpen={() => onOpen(v.address)} />
+      ))}
+    </div>
+  )
+}
+
+/** The rail's top when the window is on another server: your home
+ *  server's projects as icons (as `HomeServerProjects`). */
+export function HomeServerRail({
+  homeKey,
+  selected,
+  onOpen,
+}: {
+  homeKey: string
+  selected: string | null
+  onOpen: (address: string) => void
+}): React.JSX.Element {
+  const read = useStore(homeProjectsLive().store, (s) => s.servers[homeKey])
+  const views = (read?.groups ?? [])
+    .map((g) => addedRowView({ address: `${g.id}::${homeKey}`, label: g.name }, read))
+    .filter((v): v is AddedRowView => v !== null)
+  return (
+    <div role="group" aria-label={homeServerLabel(homeKey)} data-home-server-rail="" className="flex flex-col items-center gap-1">
+      {views.map((v) => (
+        <AddedRailIcon key={v.address} view={v} selected={selected === v.address} onOpen={() => onOpen(v.address)} />
+      ))}
     </div>
   )
 }

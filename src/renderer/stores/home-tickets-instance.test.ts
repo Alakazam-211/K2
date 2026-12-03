@@ -6,7 +6,13 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-const h = vi.hoisted(() => ({ checks: [] as string[], ownerKeys: new Set<string>() }))
+const h = vi.hoisted(() => ({
+  checks: [] as string[],
+  ownerKeys: new Set<string>(),
+  /** Servers whose whoami answers nothing usable (fails, no owner field). */
+  unknown: new Set<string>(),
+  entries: {} as Record<string, { ownerKey: boolean | null; ownerKeyToken: string; role: string }>,
+}))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => undefined), listen: vi.fn(async () => () => undefined) }))
@@ -14,11 +20,16 @@ vi.mock('@/lib/host-pool-instance', () => ({
   hostPool: {
     check: vi.fn(async (k: string) => {
       h.checks.push(k)
-      const ownerKey = h.ownerKeys.has(k)
-      return { reach: 'live', auth: 'ok', role: ownerKey ? 'owner' : 'member', ownerKey, authNote: null, boot: { view: 'full', instanceId: 'i' } }
+      const { useConnectHostStore } = await import('@/stores/connect-host')
+      const { savedHostForKey } = await import('@/lib/home-address')
+      const { tokenFingerprint } = await import('@/lib/token-fingerprint')
+      const token = savedHostForKey(useConnectHostStore.getState().hosts, k)?.token ?? ''
+      const ownerKey = h.unknown.has(k) ? null : h.ownerKeys.has(k)
+      h.entries[k] = { ownerKey, ownerKeyToken: tokenFingerprint(token), role: ownerKey ? 'owner' : 'member' }
+      return { reach: 'live', auth: 'ok', authNote: null, boot: { view: 'full', instanceId: 'i' }, ...h.entries[k] }
     }),
     // What the pool's own whoami read said (only after a check).
-    entry: (k: string) => (h.checks.includes(k) ? { ownerKey: h.ownerKeys.has(k) } : undefined),
+    entry: (k: string) => h.entries[k],
   },
 }))
 
@@ -36,6 +47,7 @@ import {
   __resetServerScopesForTests,
 } from '@/kessel/server-scope'
 import { hostPool } from '@/lib/host-pool-instance'
+import { homeLoginUnconfirmed } from '@/lib/host-pool'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { fetchMyTickets, NoTicketIdentityError } from '@/components/Feedback/feedback-api'
 
@@ -59,10 +71,13 @@ let fetches: string[] = []
 beforeEach(() => {
   __resetServerScopesForTests()
   h.checks = []
+  h.unknown = new Set()
+  h.entries = {}
   h.ownerKeys = new Set([scopeForHost(KEY_WITH_NAME).hostKey])
   fetches = []
   // As lib/host-pool-instance registers it.
-  setOwnerKeyProbe((k) => hostPool.entry(k)?.ownerKey === true)
+  // As lib/host-pool-instance registers it (the real rule).
+  setOwnerKeyProbe((k, token) => homeLoginUnconfirmed(hostPool.entry(k), token))
   useConnectHostStore.setState({ hosts: [KEY_ONLY, LOGIN, KEY_WITH_NAME], activeHost: 'local' } as never)
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     fetches.push(String(input))
@@ -142,6 +157,7 @@ describe('an older server’s whoami saying owner on a remote', () => {
   it('is no identity (never the owner’s list)', async () => {
     const t = homeTicketScope(scopeForHost(LOGIN))
     noteServerVersion(t.hostKey, '0.46.10', ['tickets-list-all'])
+    await hostPool.check(t.hostKey)
     await expect(fetchMyTickets(t)).rejects.toBeInstanceOf(NoTicketIdentityError)
     expect(fetches.map((u) => new URL(u).pathname)).toEqual(['/cli/auth/whoami'])
   })
@@ -204,6 +220,26 @@ describe('a username typed in with the owner key still saved (N1)', () => {
     noteServerVersion(t.hostKey, '0.47.0', ['tickets-list-all', 'tickets-list-me'])
     expect(await prepareTicketServer(t.hostKey)).toBeNull()
     expect(homeScopeIsKeyOnly(t)).toBe(false)
+  })
+})
+
+describe('a login Home hasn’t confirmed (N1: unknown is refused, never assumed)', () => {
+  it('before any check: every Home request is refused before it is sent', async () => {
+    const t = homeTicketScope(scopeForHost(LOGIN))
+    noteServerVersion(t.hostKey, '0.47.0', ['tickets-list-all', 'tickets-list-me'])
+    expect(homeScopeIsKeyOnly(t)).toBe(true)
+    await expect(daemonCliGet(t, 'feedback/list-all', { me: '1' })).rejects.toBeInstanceOf(HomeKeyOnlyError)
+    await expect(daemonCliPost(t, 'feedback/comment', { id: 'x', body: 'y' })).rejects.toBeInstanceOf(HomeWriteRefusedError)
+    expect(fetches).toEqual([])
+  })
+
+  it('whoami with no usable answer: prepare says Sign in, and no ticket request follows', async () => {
+    const t = homeTicketScope(scopeForHost(LOGIN))
+    noteServerVersion(t.hostKey, '0.47.0', ['tickets-list-all', 'tickets-list-me'])
+    h.unknown = new Set([t.hostKey])
+    expect(await prepareTicketServer(t.hostKey)).toEqual({ state: 'sign-in', detail: 'Sign in to see your tickets there.' })
+    await expect(daemonCliGet(t, 'feedback/list-all', { me: '1' })).rejects.toBeInstanceOf(HomeKeyOnlyError)
+    expect(fetches).toEqual([])
   })
 })
 

@@ -42,7 +42,8 @@ vi.mock('./AddProjectsPicker', () => ({
     </div>
   ),
 }))
-vi.mock('@/stores/home-projects-live-instance', async () => {
+vi.mock('@/stores/home-projects-live-instance', async (orig) => {
+  const real = await orig<typeof import('@/stores/home-projects-live-instance')>()
   const { createHomeProjectsLive } = await import('@/stores/home-projects-live')
   const engine = createHomeProjectsLive({
     label: (k) => k.split('.')[0],
@@ -53,13 +54,15 @@ vi.mock('@/stores/home-projects-live-instance', async () => {
     now: () => 1,
   })
   return {
+    ...real,
     homeProjectsLive: () => engine,
     homeServerLabel: (k: string) => (k === 'local' ? 'This computer' : k.split('.')[0]),
   }
 })
 
 import { HomeAddedSection } from './HomeProjectsNav'
-import ProjectNav from './ProjectNav'
+import ProjectNav, { ProjectNavRail } from './ProjectNav'
+import type { ConnectHost } from '@/stores/connect-host'
 import { useHomeProjectsStore } from '@/stores/home-projects'
 import { homeProjectsLive } from '@/stores/home-projects-live-instance'
 import { useProjectGroupsStore } from '@/stores/project-groups'
@@ -170,6 +173,48 @@ describe('the Added section', () => {
     expect(useToastStore.getState().toasts.at(-1)?.message).toBe('Removed Launch film from your Home.')
   })
 
+  it('a project on your home server (this computer) is never also in Added; moves keep it in its place', async () => {
+    useHomeProjectsStore.setState({
+      projects: [
+        { address: 'g1::studio.example', label: 'Launch film' },
+        { address: 'g7::local', label: 'Here already' },
+        { address: 'g2::lab.example', label: 'Lab notes' },
+        { address: 'g3::ops.example', label: 'Gone' },
+      ],
+    })
+    render(<HomeAddedSection selected={null} onOpen={() => undefined} />)
+    expect(row('g7::local')).toBeNull()
+    expect(document.querySelectorAll('[data-added-project]')).toHaveLength(3)
+    fireEvent.keyDown(row('g1::studio.example'), { key: 'ArrowDown', altKey: true })
+    expect(useHomeProjectsStore.getState().projects.map((p) => p.address)).toEqual([
+      'g2::lab.example',
+      'g7::local',
+      'g1::studio.example',
+      'g3::ops.example',
+    ])
+    expect(document.querySelector('[data-home-added-live]')?.textContent).toBe('Launch film moved to 2 of 3')
+  })
+
+  it('a row’s tooltip words are also its name (with its counts)', () => {
+    render(<HomeAddedSection selected={null} onOpen={() => undefined} />)
+    const live = row('g1::studio.example')
+    expect(live.getAttribute('title')).toBe('Launch film · 3 agents · on studio')
+    expect(live.getAttribute('aria-label')).toBe('Launch film · 3 agents · on studio, 2 waiting, 4 unread')
+    expect(row('g3::ops.example').getAttribute('aria-label')).toBe('Gone · removed from ops')
+  })
+
+  it('a server by an IPv6 address: its row reads that server (the host half by the one parser)', async () => {
+    const v6 = '[fd00::1]:7443'
+    h.lists[v6] = [group('g4', 'On v6')]
+    useHomeProjectsStore.setState({ projects: [{ address: `g4::${v6}`, label: 'Old name' }] })
+    await act(async () => {
+      await homeProjectsLive().refresh([v6])
+    })
+    render(<HomeAddedSection selected={null} onOpen={() => undefined} />)
+    expect(row(`g4::${v6}`).textContent).toContain('On v6')
+    expect(row(`g4::${v6}`).getAttribute('data-added-state')).toBe('live')
+  })
+
   it('nothing added: no section', () => {
     useHomeProjectsStore.setState({ projects: [] })
     const { container } = render(<HomeAddedSection selected={null} onOpen={() => undefined} />)
@@ -181,6 +226,28 @@ describe('the Projects nav in Home mode', () => {
   beforeEach(() => {
     useConnectHostStore.setState({ activeHost: 'local', hosts: [] } as never)
     useProjectGroupsStore.setState({ groups: [group('h1', 'Here')], selectedGroupId: 'h1' })
+  })
+
+  it('Home: this computer’s rows show counts, as Added rows do; Server mode keeps the dot', async () => {
+    const { useUnreadStore } = await import('@/stores/unread')
+    useUnreadStore.setState({
+      byKey: {
+        'project:h1': { kind: 'project', id: 'h1', projectId: null, lastReadSeq: 1, lastSeq: 4, unread: 3, waiting: 1, muted: false, mutedUntil: null },
+      },
+      total: 3,
+      waitingTotal: 1,
+      loaded: true,
+    } as never)
+    render(<ProjectNav show={null} dashboard={null} canAddAgents onChanged={() => undefined} />)
+    const own = document.querySelector('[data-home-window-projects]') as HTMLElement
+    expect(own.querySelector('[data-unread-count]')?.textContent).toBe('3')
+    expect(own.querySelector('[data-unread-waiting]')?.textContent).toBe('1')
+    cleanup()
+    h.homeMode = false
+    render(<ProjectNav show={null} dashboard={null} canAddAgents onChanged={() => undefined} />)
+    expect(document.querySelector('[data-unread-count]')?.textContent).toBe('')
+    h.homeMode = true
+    useUnreadStore.setState({ byKey: {}, total: 0, waitingTotal: 0 } as never)
   })
 
   it('this server’s projects under its name, then Added, then the Add foot', () => {
@@ -211,10 +278,58 @@ describe('the Projects nav in Home mode', () => {
     await waitFor(() => expect(document.activeElement).toBe(foot))
   })
 
+  it('the window on another server: the top section is still your home server’s projects, under its name', async () => {
+    const studio: ConnectHost = {
+      id: 's',
+      label: 'studio',
+      hostname: 'studio.example',
+      port: 443,
+      secure: true,
+      token: 'studio-session',
+      username: 'zoe',
+      remember: false,
+      lastConnectedAt: null,
+    }
+    useConnectHostStore.setState({ activeHost: studio, hosts: [studio] } as never)
+    h.lists.local = [group('l1', 'Home one')]
+    await act(async () => {
+      await homeProjectsLive().refresh(['local'])
+    })
+    render(<ProjectNav show={null} dashboard={null} canAddAgents onChanged={() => undefined} />)
+    const top = document.querySelector('[data-home-window-projects]') as HTMLElement
+    expect(top.getAttribute('aria-label')).toBe('This computer')
+    expect(top.textContent).toContain('Home one')
+    // The window's own list (on studio) isn't Home's top section.
+    expect(screen.queryByText('Here')).toBeNull()
+    // New project would create on the window's server, not home: not offered.
+    expect(document.querySelector('[data-new-project]')).toBeNull()
+    fireEvent.click(document.querySelector('[data-home-server-project="l1::local"]') as HTMLElement)
+    expect(homeProjectsLive().store.getState().selected).toBe('l1::local')
+  })
+
+  it('the collapsed rail: Added rows as icons, a dot for unread or waiting, the server in the tooltip', () => {
+    render(<ProjectNavRail show={null} canAddAgents onChanged={() => undefined} />)
+    const icons = [...document.querySelectorAll('[data-added-rail]')]
+    expect(icons.map((i) => i.getAttribute('data-added-rail'))).toEqual(['g1::studio.example', 'g2::lab.example', 'g3::ops.example'])
+    const live = icons[0] as HTMLElement
+    expect(live.getAttribute('title')).toBe('Launch film · 3 agents · on studio')
+    // A dot (no number) for waiting and for unread.
+    expect(live.querySelector('[data-unread-badge] [data-unread-waiting]')?.textContent).toBe('')
+    // Its server didn't answer: no dot.
+    expect(icons[1].querySelector('[data-unread-badge]')).toBeNull()
+    fireEvent.click(live)
+    expect(homeProjectsLive().store.getState().selected).toBe('g1::studio.example')
+    // This server's own projects are still there, above.
+    expect(document.querySelector('[data-added-rail-group]')).not.toBeNull()
+  })
+
   it('Server mode: no Added section and no foot', () => {
     h.homeMode = false
     render(<ProjectNav show={null} dashboard={null} canAddAgents onChanged={() => undefined} />)
     expect(document.querySelector('[data-home-added]')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Add from another server' })).toBeNull()
+    cleanup()
+    render(<ProjectNavRail show={null} canAddAgents onChanged={() => undefined} />)
+    expect(document.querySelector('[data-added-rail]')).toBeNull()
   })
 })

@@ -450,12 +450,15 @@ export function assertScopeMayWrite(scope: ServerScope, route: string): void {
   }
 }
 
-/** Did that server's own whoami say the token this window holds for it is
- *  its owner key (`owner: true`)? Registered by the host pool (which reads
- *  whoami on every check); kept as a hook so this file imports no pool. */
-let ownerKeyProbe: (hostKey: string) => boolean = () => false
+/** Is the token this window holds for that server anything but a login
+ *  its own whoami confirmed (`owner: false`, read with this very token)?
+ *  True = refuse Home: the owner key, unknown, not checked yet, or a check
+ *  read with another token. Registered by the host pool (which reads whoami
+ *  on every check); kept as a hook so this file imports no pool. Until it is
+ *  registered every remote server is refused. */
+let ownerKeyProbe: (hostKey: string, token: string) => boolean = () => true
 
-export function setOwnerKeyProbe(probe: (hostKey: string) => boolean): void {
+export function setOwnerKeyProbe(probe: (hostKey: string, token: string) => boolean): void {
   ownerKeyProbe = probe
 }
 
@@ -468,8 +471,8 @@ export function setOwnerKeyProbe(probe: (hostKey: string) => boolean): void {
 export function homeScopeIsKeyOnly(scope: ServerScope): boolean {
   if (!scope.isRemote) return false
   const host = scope.connectHost()
-  if (!host || !host.username || !host.username.trim()) return true
-  return ownerKeyProbe(scope.hostKey)
+  if (!host || !host.username || !host.username.trim() || !host.token) return true
+  return ownerKeyProbe(scope.hostKey, host.token)
 }
 
 /** A Home request to a server held by its owner key: refused before it is

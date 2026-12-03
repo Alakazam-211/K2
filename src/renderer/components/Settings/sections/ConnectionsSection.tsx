@@ -43,6 +43,7 @@ import {
   hostBaseUrl,
   type ConnectHost,
   type ConnectionStatus,
+  sameLoginAt,
 } from '@/stores/connect-host'
 import { VOICE_CHAT_LINE, hostIsVoiceChatOnly, isVoiceChatOnly, voiceChatAddedText } from '@/lib/voice-chat-only'
 import { VoiceChatOnlyChip } from '@/components/Voice/VoiceChatOnlyChip'
@@ -423,11 +424,13 @@ export function ConnectionsSection(): React.JSX.Element {
     const existing = draft.id ? hosts.find((h) => h.id === draft.id) : undefined
     // No name: the address stands in for it, as it does everywhere.
     const label = draft.label.trim() || parsed.hostname
-    // A session token belongs to the login that made it. A username typed
-    // in (or changed) without signing in drops it: on a server saved with
-    // only its key, that token is the owner key and must never pass as the
-    // new login's.
-    const sameLogin = !!existing && (existing.username ?? '').trim() === username
+    // A session token belongs to the login and the address that made it.
+    // A username typed in (or changed), or a new address, without signing
+    // in drops it: on a server saved with only its key, that token is the
+    // owner key and must never pass as the new login's.
+    const sameLogin =
+      !!existing &&
+      sameLoginAt(existing, { username, hostname: parsed.hostname, port: parsed.port, secure: parsed.secure })
 
     const host: ConnectHost = {
       id,

@@ -13,7 +13,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 }))
 vi.mock('@/lib/daemon-reconnect', () => ({ onDaemonConnected: vi.fn() }))
 vi.mock('@/lib/host-pool-instance', () => ({
-  hostPool: { entry: () => ({ role: 'member', ownerKey: false }), check: vi.fn(async () => null) },
+  hostPool: { entry: () => ({ role: 'member' }), check: vi.fn(async () => null) },
 }))
 const cli = vi.hoisted(() => ({
   calls: [] as Array<{ host: string; view: string | null; method: string; path: string; body?: unknown }>,
@@ -53,12 +53,31 @@ vi.mock('@/lib/daemon-cli', () => ({
   withHostCliSlot: async <T,>(_s: unknown, fn: () => Promise<T>): Promise<T> => fn(),
 }))
 vi.mock('@/components/Presence/PresenceKickButton', () => ({ fetchViewerRole: vi.fn(async () => 'owner') }))
+const links = vi.hoisted(() => ({
+  openRoom: undefined as undefined | (() => Promise<unknown>),
+  roomOpen: [] as Array<{ address: string; workspaceId: string; hostKey: string }>,
+}))
+// What the chat hands its file links: where a click opens a file.
+vi.mock('@/components/common/WorkspaceFileLinks', () => ({
+  WorkspaceFileLinks: ({ openRoom, children }: { openRoom?: () => Promise<unknown>; children: unknown }) => {
+    links.openRoom = openRoom
+    return children
+  },
+}))
+vi.mock('@/stores/home-rooms', () => ({
+  homeRooms: {
+    open: vi.fn(async (row: { address: string; workspaceId: string }, hostKey: string) => {
+      links.roomOpen.push({ address: row.address, workspaceId: row.workspaceId, hostKey })
+      return { room: 'studio-room' }
+    }),
+  },
+}))
 
 import { act } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import ProjectChatPanel from './ProjectChatPanel'
 import type { ProjectGroupShow } from './projects-api'
-import { homeProjectScope, noteServerVersion, scopeForHost, __resetServerScopesForTests } from '@/kessel/server-scope'
+import { homeProjectScope, noteServerVersion, scopeForHost, setOwnerKeyProbe, __resetServerScopesForTests } from '@/kessel/server-scope'
 import { usePageViewStore } from '@/stores/page-view'
 import { useProjectGroupsStore } from '@/stores/project-groups'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
@@ -98,6 +117,8 @@ const SHOW = {
 let hasFocus: { mockRestore(): void }
 
 beforeEach(() => {
+  // The pool confirmed this login (whoami said owner: false with this token).
+  setOwnerKeyProbe(() => false)
   // The window is looked at (marking read waits for that).
   hasFocus = vi.spyOn(document, 'hasFocus').mockImplementation(() => true)
   __resetServerScopesForTests()
@@ -115,11 +136,14 @@ afterEach(() => {
 })
 
 describe('an added project’s chat (another server)', () => {
+
   it('reads, posts and marks read on that server only, through its Home project scope', async () => {
     const scope = homeProjectScope(scopeForHost(STUDIO))
     render(<ProjectChatPanel show={SHOW} scope={scope} serverLabel="studio" shown />)
     await screen.findByText('from the agent')
-    const box = screen.getByPlaceholderText('Message the project on studio…') as HTMLTextAreaElement
+    // The box names the project (it fits); the server is in the hint line.
+    const box = screen.getByPlaceholderText('Message Launch…') as HTMLTextAreaElement
+    expect(document.querySelector('[data-project-chat-poc]')?.textContent).toBe('On studio · Point of contact: Ada')
     // Read on studio.
     await waitFor(() => expect(cli.calls.some((c) => c.method === 'POST' && c.path === 'project-group/read')).toBe(true))
     await act(async () => {
@@ -148,5 +172,24 @@ describe('an added project’s chat (another server)', () => {
     const theirs = screen.getByText('from the agent').closest('[data-mine]')
     expect(mine).not.toBeNull()
     expect(theirs).toBeNull()
+  })
+})
+
+// Last: it marks g1 read on studio too (read state is per seq).
+describe('file links in an added project’s chat', () => {
+  it('a file link opens in its Point of Contact’s room on that server, never the window’s', async () => {
+    const { useRemoteRoomsPreviewStore } = await import('@/lib/remote-rooms-preview')
+    useRemoteRoomsPreviewStore.setState({ enabled: true })
+    links.openRoom = undefined
+    links.roomOpen = []
+    const scope = homeProjectScope(scopeForHost(STUDIO))
+    render(<ProjectChatPanel show={SHOW} scope={scope} serverLabel="studio" shown />)
+    await screen.findByText('from the agent')
+    expect(links.openRoom).toBeTypeOf('function')
+    const openRoom = links.openRoom as undefined | (() => Promise<unknown>)
+    await expect(openRoom?.()).resolves.toBe('studio-room')
+    const studio = scopeForHost(STUDIO).hostKey
+    expect(links.roomOpen).toEqual([{ address: `ada-ws::${studio}`, workspaceId: 'poc-ws', hostKey: studio }])
+    expect(useConnectHostStore.getState().activeHost).toBe('local')
   })
 })

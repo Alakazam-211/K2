@@ -18,6 +18,21 @@ export type ProjectServerState =
   | 'no-access'
   | 'update-needed'
   | 'removed'
+  /** The project's server isn't saved on this computer (the list came from
+   *  another device): add it, or sign in, to open it. */
+  | 'not-saved'
+
+/** The words for a server this computer can't ask (`not-saved`). */
+export const NOT_SAVED_TITLE = 'Not saved on this computer'
+
+/** The server tag's light for a project state: a removed project's server
+ *  still answers; a server not saved here is neither live nor offline. */
+export function tagState(
+  state: ProjectServerState | undefined,
+): Exclude<ProjectServerState, 'not-saved'> | undefined {
+  if (state === 'not-saved') return 'checking'
+  return state
+}
 
 /** Waiting and unread for one project's chat, from that server's
  *  `thread/unread`. */
@@ -60,12 +75,11 @@ export interface AddedRowView {
   counts: ProjectCounts | null
 }
 
-/** A label as plain text for display: control and direction-override
- *  characters out (a synced label is someone's words, never markup or a
+/** A label as plain text for display: control, line-separator and
+ *  direction-mark or -override characters out (a synced label is someone's words, never markup or a
  *  way to reorder the row's text), trimmed. */
 export function plainLabel(label: string): string {
-  // eslint-disable-next-line no-control-regex
-  return label.replace(/[\u0000-\u001f\u007f-\u009f‎‏‪-‮⁦-⁩]/g, '').trim()
+  return label.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, '').trim()
 }
 
 /** An Added row from the saved item and its server's last read. */
@@ -114,6 +128,8 @@ export function pickerServerWord(read: ProjectServerRead | undefined): string {
       return 'Needs an update'
     case 'removed':
       return 'Removed'
+    case 'not-saved':
+      return NOT_SAVED_TITLE
   }
 }
 
@@ -138,6 +154,8 @@ export function pickerNote(
       return { lead: `Update ${label}`, rest: ' to add its projects.', action: null }
     case 'removed':
       return { lead: '', rest: `${label} was removed from this computer.`, action: null }
+    case 'not-saved':
+      return { lead: '', rest: `${label} isn’t saved on this computer.`, action: null }
   }
 }
 

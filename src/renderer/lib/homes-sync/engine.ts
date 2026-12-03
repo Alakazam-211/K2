@@ -46,6 +46,7 @@
 import type { Home, HomeRow } from '@/stores/homes'
 import type { AddedProject } from '@/stores/home-projects'
 import { parseAddedProjectAddress } from '@/lib/added-project-address'
+import { LOCAL_HOME_HOST } from '@/lib/host-key'
 import { GROUP_ICON_NAME_RE } from '@/lib/group-icon-name'
 import { assignOrders, compareOrder, isValidOrder, orderBetween } from '@/lib/fractional-index'
 
@@ -262,6 +263,9 @@ function localView(homes: readonly Home[], st: SyncState, ctx: AddressMap, proje
     const seenP = new Set<string>()
     for (const p of projects) {
       const address = ctx.toWire(p.address)
+      // This computer's project before its server id is known: its wire
+      // form would say `local`, which means each device's own. Held back.
+      if (heldOffWire(address)) continue
       const key = projectItemKey(address)
       if (seenP.has(key)) continue
       seenP.add(key)
@@ -578,6 +582,13 @@ export function buildLocalProjects(st: SyncState, previous: readonly AddedProjec
     seen.add(address)
     out.push({ address, label: hints.get(address)?.label ?? w.label })
   }
+  // This computer's projects still held off the wire (its server id not
+  // known yet) stay on this device; they go up once it is.
+  for (const p of previous) {
+    if (seen.has(p.address) || !heldOffWire(ctx.toWire(p.address))) continue
+    seen.add(p.address)
+    out.push(p)
+  }
   return out
 }
 
@@ -699,11 +710,18 @@ export function firstSync(
   }
   for (const p of localProjects) {
     const address = ctx.toWire(p.address)
-    if (isLive(st.known[projectItemKey(address)])) continue
+    if (heldOffWire(address) || isLive(st.known[projectItemKey(address)])) continue
     lastProjectOrder = orderBetween(lastProjectOrder, null)
     add({ kind: 'project', address, label: p.label, order: lastProjectOrder, updatedAt: ctx.now, deviceId: ctx.deviceId })
   }
   return { state: st, changes }
+}
+
+/** A project address still naming this computer as `local` on the wire
+ *  (its server id isn't known yet): never sent, as `local` would mean each
+ *  reading device's own computer. */
+function heldOffWire(wireAddress: string): boolean {
+  return parseAddedProjectAddress(wireAddress)?.hostKey === LOCAL_HOME_HOST
 }
 
 /** Parse a stored `k2.homes.sync.v1`; null when missing or not ours. */

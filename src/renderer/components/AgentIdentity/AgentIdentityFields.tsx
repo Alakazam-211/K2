@@ -407,6 +407,7 @@ export function AgentDisplayNameField({
   helpText,
   trailing,
   card = false,
+  compact = false,
 }: {
   scope: ServerScope
   projectPath: string
@@ -417,6 +418,8 @@ export function AgentDisplayNameField({
   trailing?: React.ReactNode
   /** A row of a Settings card: label left; Save shows while there is an edit. */
   card?: boolean
+  /** The Agent drawer: the label says "Name" at the drawer's label size. */
+  compact?: boolean
 }): React.JSX.Element {
   const [ready, setReady] = useState(false)
   const [draft, setDraft] = useState('')
@@ -523,8 +526,8 @@ export function AgentDisplayNameField({
     <div>
       <div className="flex items-center gap-2">
         <div className="flex-1 min-w-0">
-          <label className="block text-[9px] uppercase tracking-wider text-[var(--color-text-muted)] mb-1">
-            Agent Name
+          <label className={`block ${compact ? 'text-[10px]' : 'text-[9px]'} uppercase tracking-wider text-[var(--color-text-muted)] mb-1`}>
+            {compact ? 'Name' : 'Agent Name'}
           </label>
           <input
             type="text"
@@ -714,7 +717,7 @@ export function AgentHandleField({
 
   return (
     <div className="mt-3">
-      <label className="block text-[9px] uppercase tracking-wider text-[var(--color-text-muted)] mb-1">
+      <label className={`block ${compact ? 'text-[10px]' : 'text-[9px]'} uppercase tracking-wider text-[var(--color-text-muted)] mb-1`}>
         Handle
       </label>
       <div className="flex items-center gap-2">

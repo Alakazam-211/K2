@@ -5,7 +5,7 @@
 // window's own room; read-only for a room on another server; switches
 // follow the route floors for the viewer's role.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 
 type Json = Record<string, unknown>
 type Call = { host: string; route: string; body: Json }
@@ -79,6 +79,7 @@ import { primaryScope } from '@/kessel/server-scope'
 import { renderInRoom, testRoom } from '@/test-utils/room'
 import { fakeScope } from '@/test-utils/fake-scope'
 import type { RoomProjectsStore } from '@/stores/room'
+import { DRAWER_SECTION_LABEL } from '@/components/WorkspacePanel/drawer-section'
 
 const PRIMARY_HOST = primaryScope().hostKey
 
@@ -426,6 +427,46 @@ describe('Agent tab: roles follow the route floors', () => {
   })
 })
 
+describe('Agent tab: the drawer look (the Files drawer is the bar)', () => {
+  it('section titles take the Files header type; labels are 10px and say Name and Handle', async () => {
+    renderPrimary()
+    for (const title of ['Profile image', 'Color', 'Permissions']) {
+      const section = document.querySelector(`section[aria-label="${title}"]`) as HTMLElement
+      const el = within(section).getAllByText(title).find((e) => e.classList.contains('mb-2'))
+      if (!el) throw new Error(`no title for ${title}`)
+      for (const cls of DRAWER_SECTION_LABEL.split(' ')) expect([title, cls, el.classList.contains(cls)]).toEqual([title, cls, true])
+    }
+    expect(DRAWER_SECTION_LABEL.split(' ')).toContain('font-semibold')
+    const name = screen.getByText('Name', { selector: 'label' })
+    const handle = screen.getByText('Handle', { selector: 'label' })
+    for (const el of [name, handle]) {
+      expect(el.className).toContain('text-[10px]')
+      expect(el.className).not.toContain('text-[9px]')
+    }
+    expect(screen.queryByText('Agent Name')).toBeNull()
+    // The field keeps its full name for assistive tech.
+    await waitFor(() => expect((screen.getByLabelText('Agent Name') as HTMLInputElement).value).toBe('Cortana'))
+  })
+
+  it('More in Settings draws the shared keyboard focus ring', () => {
+    renderPrimary()
+    const more = screen.getByRole('button', { name: 'More in Settings' })
+    expect(more.classList.contains('k2-focus')).toBe(true)
+  })
+
+  it('the empty state is 11px, like the Files drawer', () => {
+    useProjectsStore.setState({ projects: [], fetchProjects })
+    const room = testRoom({
+      tabs: {},
+      isPrimary: true,
+      projects: useProjectsStore as unknown as RoomProjectsStore,
+      activeProjectId: null,
+    })
+    renderInRoom(room, <AgentPanel />)
+    expect(screen.getByText('No agent selected').className).toContain('text-[11px]')
+  })
+})
+
 describe('Agent tab: a room on another server', () => {
   function renderRemote(): void {
     const scope = fakeScope('b.k2.dev')
@@ -445,6 +486,11 @@ describe('Agent tab: a room on another server', () => {
     expect(screen.getByTestId('agent-panel-readonly-note').textContent).toContain('b.k2.dev')
     await waitFor(() => expect(screen.getByTestId('agent-name-readonly').textContent).toBe('Bixby Bot'))
     expect(screen.getByTestId('agent-handle-readonly').textContent).toBe('bixby')
+    // The read-only labels match the editable ones: 10px, "Name" and "Handle".
+    for (const label of ['Name', 'Handle']) {
+      expect(screen.getByText(label, { selector: 'div' }).className).toContain('text-[10px]')
+    }
+    expect(screen.queryByText('Agent Name')).toBeNull()
     expect(cli.gets.every((g) => g.host === 'b.k2.dev')).toBe(true)
     expect(screen.queryByLabelText('Agent Name')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull()

@@ -53,6 +53,7 @@ import {
 } from '@/components/Settings/sections/ProjectsSection'
 import { AgentAppsAccess } from '@/components/Settings/sections/AgentAppsAccess'
 import { RemoteInstructToggle } from '@/components/Settings/shared/RemoteInstructToggle'
+import { DRAWER_SECTION_LABEL } from '@/components/WorkspacePanel/drawer-section'
 
 type ViewerRole = 'owner' | 'admin' | 'member'
 type RouteFloor = ViewerRole
@@ -66,13 +67,13 @@ export function roleMeetsFloor(role: ViewerRole | null, floor: RouteFloor): bool
   return RANK[role] >= RANK[floor]
 }
 
+/** A section's title, in the Files drawer's header type. */
 function SectionTitle({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return (
-    <div className="text-[10px] uppercase tracking-wider text-[var(--color-text-muted)] mb-2">
-      {children}
-    </div>
-  )
+  return <div className={`${DRAWER_SECTION_LABEL} mb-2`}>{children}</div>
 }
+
+/** A read-only field's label (the editable fields' label size). */
+const FIELD_LABEL = 'text-[10px] uppercase tracking-wider text-[var(--color-text-muted)] mb-0.5'
 
 /** Name + handle for a room on another server: text, live from that
  *  server's `agent_identity_changed`. */
@@ -101,13 +102,13 @@ function ReadOnlyNameAndHandle({ project }: { project: ProjectWithWorkspaces }):
   return (
     <div className="space-y-2">
       <div>
-        <div className="text-[9px] uppercase tracking-wider text-[var(--color-text-muted)] mb-0.5">Agent Name</div>
+        <div className={FIELD_LABEL}>Name</div>
         <div className="text-xs text-[var(--color-text-primary)] truncate" data-testid="agent-name-readonly">
           {name || project.name}
         </div>
       </div>
       <div>
-        <div className="text-[9px] uppercase tracking-wider text-[var(--color-text-muted)] mb-0.5">Handle</div>
+        <div className={FIELD_LABEL}>Handle</div>
         <div className="text-xs font-mono text-[var(--color-text-primary)] truncate" data-testid="agent-handle-readonly">
           {handle || project.handle || ''}
         </div>
@@ -141,7 +142,7 @@ export default function AgentPanel(): React.JSX.Element {
   if (!project) {
     return (
       <div className="h-full flex items-center justify-center p-4">
-        <p className="text-[10px] text-[var(--color-text-muted)] text-center">No agent selected</p>
+        <p className="text-[11px] text-[var(--color-text-muted)] text-center">No agent selected</p>
       </div>
     )
   }
@@ -189,7 +190,7 @@ export default function AgentPanel(): React.JSX.Element {
       <section className="px-3 py-3 border-b border-[var(--color-border)]" aria-label="Agent name and handle">
         {editable ? (
           <>
-            <AgentDisplayNameField scope={room.scope} projectPath={project.path} />
+            <AgentDisplayNameField scope={room.scope} projectPath={project.path} compact />
             <AgentHandleField
               scope={room.scope}
               projectPath={project.path}
@@ -224,7 +225,7 @@ export default function AgentPanel(): React.JSX.Element {
           <div className="px-3 pt-2">
             <button
               type="button"
-              className="text-[10px] text-[var(--color-accent)] hover:underline bg-transparent border-none p-0 cursor-pointer no-drag"
+              className="k2-focus text-[10px] text-[var(--color-accent)] hover:underline bg-transparent border-none p-0 cursor-pointer no-drag"
               onClick={() => useSettingsStore.getState().openSettings('projects', project.id, 'agent')}
             >
               More in Settings

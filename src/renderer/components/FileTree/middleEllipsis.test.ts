@@ -224,9 +224,9 @@ describe('FileTree call sites', () => {
     const uses = src.match(/<MiddleEllipsisName/g)
     expect(uses).toHaveLength(2)
     expect(src).toContain('title={entry.name}')
-    expect(src).toContain('title={row.filePath}')
-    expect(src).not.toContain('title={row.fileName}')
-    expect(src).not.toMatch(/MiddleEllipsisName[\s\S]{0,500}title=\{row\.fileName\}/)
+    expect(src).toContain('title={tip(row.filePath)}')
+    expect(src).not.toMatch(/title=\{(tip\()?row\.fileName/)
+    expect(src).not.toMatch(/MiddleEllipsisName[\s\S]{0,500}title=\{(tip\()?row\.fileName/)
     expect(src).toContain('data-path={entry.path}')
     expect(src).toContain('directory={entry.isDirectory}')
 
@@ -235,9 +235,9 @@ describe('FileTree call sites', () => {
       '<span className="truncate">{entry.path.startsWith(rootPath) ? entry.path.slice(rootPath.length + 1) : entry.name}</span>',
     )
     expect(src).toContain('<span className="truncate">{entry.name}</span>')
-    expect(src).toContain('className="text-[var(--color-status-error-soft)] truncate" title={dirPath}')
+    expect(src).toContain('className="text-[var(--color-status-error-soft)] truncate" title={tip(dirPath)}')
     expect(src).toContain('toast.addToast(`Create failed: ${err}`, \'error\')')
-    expect(src).toContain('title={entry.path}')
+    expect(src).toContain('title={tip(entry.path)}')
   })
 
   it('does not feed the ellipsis display string to rename, copy, or open', () => {

@@ -250,7 +250,7 @@ describe('top bars share the Agents bar, not Focus', () => {
     const agents = read('src/renderer/components/TopBar/TopBar.tsx')
     expect(agents).toContain('<K2MarkButton />')
     expect(agents).toContain('<TopBarUtilities')
-    expect(agents).toContain('title="Run workspace command"')
+    expect(agents).toContain("title={tip('Run workspace command')}")
     expect(read('src/renderer/components/Projects/ProjectsPage.tsx')).not.toContain(
       'Run workspace command',
     )
@@ -261,13 +261,13 @@ describe('top bars share the Agents bar, not Focus', () => {
     // (nav: bottom of the nav / rail; chat: tab row or chat header).
     const projects = read('src/renderer/components/Projects/ProjectsPage.tsx')
     expect(projects).toContain('<TopBarUtilities />')
-    expect(projects).not.toContain('title="Toggle projects nav"')
-    expect(projects).not.toContain('title="Toggle project chat"')
+    expect(projects).not.toMatch(/title=("|\{tip\(')Toggle projects nav/)
+    expect(projects).not.toMatch(/title=("|\{tip\(')Toggle project chat/)
 
     // Tickets is a page tab like Projects: no close X, no Esc-to-close.
     const tickets = read('src/renderer/components/Feedback/FeedbackPage.tsx')
     expect(tickets).toContain('<TopBarUtilities />')
-    expect(tickets).not.toContain('title="Close (Esc)"')
+    expect(tickets).not.toMatch(/title=("|\{tip\(')Close \(Esc\)/)
     expect(tickets).not.toContain('onClick={close}')
     expect(tickets).not.toContain("s.close)")
     expect(tickets).not.toContain("e.key === 'Escape'")

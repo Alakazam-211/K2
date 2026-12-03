@@ -195,6 +195,100 @@ pub struct MicroVmConfig {
     /// (`MemoryMax` = guest + this). Measured in the pilot (PRD §5).
     #[serde(default = "default_overhead_mib")]
     pub mem_overhead_mib: u32,
+    /// The VMs' own id range ([`super::vmlease`]).
+    #[serde(default)]
+    pub ids: super::vmlease::VmIdRange,
+}
+
+/// Overhead root accepts for the VMM beside guest RAM.
+pub const OVERHEAD_MIB_MIN: u32 = 32;
+pub const OVERHEAD_MIB_MAX: u32 = 1024;
+
+impl MicroVmConfig {
+    /// Absolute paths, a usable id range, a sane overhead.
+    pub fn check(&self) -> Result<(), String> {
+        for (what, p) in [("firecracker", &self.firecracker), ("jailer", &self.jailer), ("data_dir", &self.data_dir)] {
+            if !p.is_absolute() || p.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+                return Err(format!("[microvm] {what}: an absolute path without .."));
+            }
+        }
+        if !(OVERHEAD_MIB_MIN..=OVERHEAD_MIB_MAX).contains(&self.mem_overhead_mib) {
+            return Err(format!("[microvm] mem_overhead_mib: {OVERHEAD_MIB_MIN}-{OVERHEAD_MIB_MAX}"));
+        }
+        self.ids.check().map_err(|e| e.message)
+    }
+}
+
+/// What `Ready` says about the `microvm` wall. Absent from `Ready`: this
+/// node has no `[microvm]` in root's `jobs.toml` (an older node ignores
+/// the field, so it never asks for a VM).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadyMicroVm {
+    /// A VM may start now: the config is usable, `/dev/kvm` is there and
+    /// the clock is synced.
+    pub ready: bool,
+    pub kvm: bool,
+    /// The kernel says the clock is synced (`adjtimex`; PRD §7.2 [K5-15]).
+    /// The pool home places nothing on a host that says false.
+    pub clock_synced: bool,
+    pub sizes: Vec<VmSize>,
+    /// The networks a VM may ask for here. Only `none` until root writes
+    /// the per-VM nft rules (fail closed).
+    pub networks: Vec<VmNetwork>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+}
+
+/// [`ReadyMicroVm`] from root's config and what it sees. Pure.
+pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>) -> ReadyMicroVm {
+    let mut why = Vec::new();
+    if let Err(e) = cfg.check() {
+        why.push(e);
+    }
+    if !kvm {
+        why.push("no /dev/kvm".to_string());
+    }
+    let clock_synced = match clock {
+        Ok(true) => true,
+        Ok(false) => {
+            why.push("the clock is not synced".to_string());
+            false
+        }
+        Err(e) => {
+            why.push(format!("the clock: {e}"));
+            false
+        }
+    };
+    ReadyMicroVm {
+        ready: why.is_empty(),
+        kvm,
+        clock_synced,
+        sizes: vec![VmSize::S, VmSize::M, VmSize::L],
+        networks: vec![VmNetwork::None],
+        why: (!why.is_empty()).then(|| why.join("; ")),
+    }
+}
+
+/// The kernel's word on the clock: synced unless `adjtimex` reports
+/// `TIME_ERROR` or `STA_UNSYNC` (chrony and timesyncd clear it once they
+/// have synced). Read-only (`modes` 0).
+#[cfg(target_os = "linux")]
+pub fn clock_synced() -> Result<bool, String> {
+    const TIME_ERROR: libc::c_int = 5;
+    const STA_UNSYNC: libc::c_int = 0x0040;
+    // SAFETY: a zeroed timex (modes 0: read only) we own, alive for the call.
+    let mut t: libc::timex = unsafe { std::mem::zeroed() };
+    let r = unsafe { libc::adjtimex(&mut t) };
+    if r < 0 {
+        return Err(format!("adjtimex: {}", std::io::Error::last_os_error()));
+    }
+    Ok(r != TIME_ERROR && (t.status & STA_UNSYNC) == 0)
+}
+
+/// Not a pool host.
+#[cfg(not(target_os = "linux"))]
+pub fn clock_synced() -> Result<bool, String> {
+    Ok(false)
 }
 
 fn default_overhead_mib() -> u32 {
@@ -443,6 +537,81 @@ mod tests {
             jailer: "/usr/local/libexec/k2-vm/jailer".into(),
             data_dir: "/srv/k2-vm".into(),
             mem_overhead_mib: 128,
+            ids: Default::default(),
+        }
+    }
+
+    #[test]
+    fn ready_says_why_not() {
+        let ok = readiness(&cfg(), true, Ok(true));
+        assert!(ok.ready && ok.why.is_none(), "{ok:?}");
+        assert_eq!(ok.networks, vec![VmNetwork::None], "public waits for the nft rules");
+        let no_clock = readiness(&cfg(), true, Ok(false));
+        assert!(!no_clock.ready && !no_clock.clock_synced);
+        assert!(no_clock.why.unwrap().contains("clock"));
+        let no_kvm = readiness(&cfg(), false, Err("adjtimex: x".into()));
+        assert!(!no_kvm.ready);
+        let w = no_kvm.why.unwrap();
+        assert!(w.contains("/dev/kvm") && w.contains("adjtimex"), "{w}");
+        let bad = MicroVmConfig {
+            data_dir: "srv/rel".into(),
+            ..cfg()
+        };
+        assert!(!readiness(&bad, true, Ok(true)).ready);
+        let bad = MicroVmConfig {
+            jailer: "/usr/../tmp/jailer".into(),
+            ..cfg()
+        };
+        assert!(!readiness(&bad, true, Ok(true)).ready);
+        let bad = MicroVmConfig { mem_overhead_mib: 0, ..cfg() };
+        assert!(!readiness(&bad, true, Ok(true)).ready);
+        let bad = MicroVmConfig {
+            ids: super::super::vmlease::VmIdRange { first: 1000, slots: 4 },
+            ..cfg()
+        };
+        assert!(readiness(&bad, true, Ok(true)).why.unwrap().contains("ids"));
+    }
+
+    #[test]
+    fn jobs_toml_carries_microvm_strictly() {
+        let t = r#"
+job_user = "k2job"
+
+[microvm]
+firecracker = "/usr/local/libexec/k2-vm/firecracker"
+jailer = "/usr/local/libexec/k2-vm/jailer"
+data_dir = "/srv/k2-vm"
+"#;
+        let f: super::super::jobs::JobsFile = toml::from_str(t).unwrap();
+        let m = f.microvm.unwrap();
+        assert_eq!((m.mem_overhead_mib, m.ids), (128, super::super::vmlease::VmIdRange::default()));
+        assert!(m.check().is_ok());
+        let with_ids = format!("{t}ids = {{ first = 1500000000, slots = 10 }}\n");
+        let f: super::super::jobs::JobsFile = toml::from_str(&with_ids).unwrap();
+        assert_eq!(f.microvm.unwrap().ids.first, 1_500_000_000);
+        assert!(
+            toml::from_str::<super::super::jobs::JobsFile>(&format!("{t}uid = 0\n")).is_err(),
+            "unknown keys refused"
+        );
+        // Without the section, a jobs.toml is what it was.
+        let plain: super::super::jobs::JobsFile = toml::from_str("job_user = \"k2job\"\n").unwrap();
+        assert!(plain.microvm.is_none());
+        assert!(!toml::to_string(&plain).unwrap().contains("microvm"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_clock_can_be_read() {
+        // Synced or not depends on the machine. Root's executor reads it;
+        // under a sandbox with `ProtectClock=yes` (a compute job's unit)
+        // even reading is EPERM, and that error keeps VMs off (fail
+        // closed: `readiness` says not ready).
+        match clock_synced() {
+            Ok(_) => {}
+            Err(e) => {
+                assert!(e.contains("Operation not permitted"), "{e}");
+                assert!(!readiness(&cfg(), true, Err(e)).ready);
+            }
         }
     }
 

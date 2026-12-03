@@ -2046,7 +2046,7 @@ mod drain_tests {
         }
         // A custom job user the owner set: the same.
         let u = Rig::new("policy");
-        let f = crate::admin::jobs::JobsFile { job_user: "buildbot".into(), tenants: Default::default() };
+        let f = crate::admin::jobs::JobsFile { job_user: "buildbot".into(), tenants: Default::default(), microvm: None };
         crate::admin::jobs::write_jobs(&u.exec.paths.config_dir, &f).unwrap();
         let res = u.run(&u.sign(&u.cmd("wall.enable", json!({}))));
         assert_eq!(res.code.as_deref(), Some(code::APPROVAL_REQUIRED), "{res:?}");

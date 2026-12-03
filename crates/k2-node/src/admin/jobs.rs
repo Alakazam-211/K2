@@ -70,6 +70,10 @@ pub struct JobsFile {
     /// slot always gets a new uid (V64). Absent = no tenant users.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub tenants: std::collections::BTreeMap<String, TenantUser>,
+    /// Pool hosts: the `microvm` wall's settings ([`super::vm`]). Absent:
+    /// no VMs here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub microvm: Option<super::vm::MicroVmConfig>,
 }
 
 /// One tenant's job user and group (Linux).
@@ -213,9 +217,12 @@ pub fn write_jobs_file(config_dir: &Path, job_user: &str, node_user: &str) -> Re
     check_job_user(job_user, node_user)?;
     // One jobs.toml change at a time with tenant.prepare/wipe (review A M4).
     let _g = crate::util::FileLock::exclusive(&config_dir.join(super::tenants::OPS_LOCK_FILE))?;
-    // Keep the tenants `tenant.prepare` wrote; setup only sets the owner's user.
-    let tenants = read_jobs_file(config_dir).ok().flatten().map(|f| f.tenants).unwrap_or_default();
-    write_jobs(config_dir, &JobsFile { job_user: job_user.to_string(), tenants })?;
+    // Keep the tenants `tenant.prepare` wrote, and a pool host's
+    // `[microvm]` (the host install's); setup only sets the owner's user.
+    let old = read_jobs_file(config_dir).ok().flatten();
+    let tenants = old.as_ref().map(|f| f.tenants.clone()).unwrap_or_default();
+    let microvm = old.and_then(|f| f.microvm);
+    write_jobs(config_dir, &JobsFile { job_user: job_user.to_string(), tenants, microvm })?;
     Ok(format!("jobs run as {job_user}"))
 }
 
@@ -464,6 +471,11 @@ pub enum JobAnswer {
         /// `job-userns`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         userns: bool,
+        /// Pool hosts (pool PRD S2): the `microvm` wall, when root's
+        /// `jobs.toml` has `[microvm]`. An older executor omits it, and an
+        /// older node ignores it: no VM is asked of either.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        microvm: Option<super::vm::ReadyMicroVm>,
     },
     Started {
         unit: String,
@@ -1782,6 +1794,14 @@ impl Executor {
         w
     }
 
+    /// [`JobAnswer::Ready`]'s `microvm`: none without `[microvm]`.
+    pub fn microvm_ready(&self) -> Option<super::vm::ReadyMicroVm> {
+        let f = read_jobs_file(&self.paths.config_dir).ok().flatten()?;
+        let cfg = f.microvm?;
+        let kvm = cfg!(target_os = "linux") && Path::new("/dev/kvm").exists();
+        Some(super::vm::readiness(&cfg, kvm, super::vm::clock_synced()))
+    }
+
     /// The job ops (the server checked the peer: root or the node user).
     pub fn handle_job(&self, op: &JobOp, fds: Vec<OwnedFd>) -> JobAnswer {
         let r = match op {
@@ -1802,6 +1822,7 @@ impl Executor {
                     cpu_weight: cfg!(target_os = "linux"),
                     netns: cfg!(target_os = "linux") && super::netns::selftest().map_err(|e| crate::nlog!("job network namespaces: self-test failed: {e}")).is_ok(),
                     userns: cfg!(target_os = "linux"),
+                    microvm: self.microvm_ready(),
                 })
             }
             // No job starts while an owner change is unfinished (its trees
@@ -3336,7 +3357,7 @@ mod tests {
         let d = crate::util::temp_dir("jobsfile");
         assert_eq!(read_jobs_file(&d).unwrap(), None);
         std::fs::write(d.join(JOBS_FILE), "job_user = \"k2job\"\n").unwrap();
-        assert_eq!(read_jobs_file(&d).unwrap(), Some(JobsFile { job_user: "k2job".into(), tenants: Default::default() }));
+        assert_eq!(read_jobs_file(&d).unwrap(), Some(JobsFile { job_user: "k2job".into(), tenants: Default::default(), microvm: None }));
         std::fs::write(d.join(JOBS_FILE), "job_user = \"k2job\"\nextra = 1\n").unwrap();
         assert!(read_jobs_file(&d).is_err(), "fail closed");
         // Tenant users by slot; the owner (slot 0) is always `job_user`.
@@ -3387,12 +3408,12 @@ mod tests {
         // An older executor's Ready (no stdin) reads as "can't relay stdin",
         // and as "no per-job uids" (C2).
         let a: JobAnswer = serde_json::from_str(r#"{"answer":"ready","job_user":"k2job"}"#).unwrap();
-        assert_eq!(a, JobAnswer::Ready { job_user: "k2job".into(), stdin: false, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false });
+        assert_eq!(a, JobAnswer::Ready { job_user: "k2job".into(), stdin: false, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false, microvm: None });
         // GPU jobs S6: a newer executor says it reads a job's GPU memory; a
         // Ready without it is 0.46.10's bytes.
-        let r = JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false };
+        let r = JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false, microvm: None };
         assert_eq!(serde_json::to_string(&r).unwrap(), r#"{"answer":"ready","job_user":"k2job","stdin":true}"#);
-        let r = JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: true, gens_wall: false, cpu_weight: false, netns: false, userns: false };
+        let r = JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: true, gens_wall: false, cpu_weight: false, netns: false, userns: false, microvm: None };
         let back: JobAnswer = serde_json::from_str(&serde_json::to_string(&r).unwrap()).unwrap();
         assert_eq!(back, r);
         let u = JobAnswer::GpuUsage(k2_node_proto::gpu::GpuMemUsage { bytes: 3 << 30, gtt_bytes: 3 << 30, clients: 1, pids: 2, ..Default::default() });

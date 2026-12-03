@@ -96,7 +96,7 @@ impl Platform for RecPlatform {
         job_user: &str,
     ) -> Result<super::jobs::WallSetup, admin::AdminRefusal> {
         let before = super::jobs::read_jobs_file(&paths.config_dir).ok().flatten();
-        let f = super::jobs::JobsFile { job_user: job_user.into(), tenants: before.as_ref().map(|b| b.tenants.clone()).unwrap_or_default() };
+        let f = super::jobs::JobsFile { job_user: job_user.into(), tenants: before.as_ref().map(|b| b.tenants.clone()).unwrap_or_default(), microvm: None };
         super::jobs::write_jobs(&paths.config_dir, &f).map_err(|e| admin::AdminRefusal::new(code::FAILED, e))?;
         self.walls.lock().unwrap().push(job_user.to_string());
         Ok(super::jobs::WallSetup { created_user: false, jobs_changed: before.as_ref() != Some(&f), home_acl: "test".into(), jobs_msg: "written".into() })

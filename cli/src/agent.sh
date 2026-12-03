@@ -1118,8 +1118,10 @@ _AGENT_HIRE_PERSON_LINE="A person does this in Settings → Workspaces / Agents 
 # with the session's passport only, through the routes a passport may use
 # (the hire core, project membership, connections, msg, the handover). A
 # step only the owner's routes take is refused before anything is sent:
-# --mode other than custom, --enabled, --color, --focus-group, a --context
-# path, --launch with no template, --context with one. --agent goes to the
+# --mode other than custom, --enabled, --color, --focus-group none (out of
+# every group), a --context path, --launch with no template, --context
+# with one. --focus-group <group> and --home-group <group> go: the hire
+# covers placing the agent it made (0.47.1, hire_placement). --agent goes to the
 # hire core as typed: the daemon takes an id, a label or a command word and
 # refuses a preset it doesn't have (usage). No passport: refused.
 # False outside a session and on a remote host: $TOKEN, as before.
@@ -1137,7 +1139,12 @@ _agent_hire_session() {
     case "$mode" in ""|custom) ;; *) refused="${refused:+$refused, }--mode $mode" ;; esac
     [ -z "$enabled" ] || refused="${refused:+$refused, }--enabled"
     [ -z "$color" ] || refused="${refused:+$refused, }--color"
-    [ -z "$focus" ] || refused="${refused:+$refused, }--focus-group"
+    # 0.47.1: into a group the hire covers; out of every group is a person's.
+    local fl
+    fl="$(printf '%s' "$focus" | tr '[:upper:]' '[:lower:]')"
+    fl="${fl#"${fl%%[![:space:]]*}"}"
+    fl="${fl%"${fl##*[![:space:]]}"}"
+    case "$fl" in none|off|-) refused="${refused:+$refused, }--focus-group $focus" ;; esac
     if [ "$launch" = true ] && [ -z "$template" ]; then
         refused="${refused:+$refused, }--launch (with no --template)"
     fi
@@ -1155,11 +1162,104 @@ _agent_hire_session() {
     return 0
 }
 
+# 0.47.1 (prd-hire-placement-v1): the hire's placement steps, run inside
+# cmd_agent_hire's Python block (exec'd there on one of its existing lines,
+# so the block's own line numbers, which its tracebacks name, stay put).
+# --home-group: one of the person's Home groups (an agent's passport: the
+# server owner's, while its hire switch is on), checked at plan time and
+# placed after the hire (/cli/agents/home-groups/add). A dry run tells the
+# hirer what to ask its person first: a focus group (unless the daemon says
+# focus groups are off) and a Home group, each only when its flag wasn't
+# given.
+_AGENT_HIRE_PLACE_PY='
+def hire_place_resolve():
+    sel = home_group_arg.strip()
+    if not sel:
+        return None, None
+    hg = http_get("/cli/agents/home-groups", {})
+    if not isinstance(hg, dict):
+        fail("daemon_error", "cannot list Home groups: unexpected response")
+    if hg.get("error") or not isinstance(hg.get("groups"), list):
+        note_permission(hg)
+        code, hint = core_error(hg)
+        fail(code, "cannot list Home groups: %s" % hint, 3 if code == "home_group_needs_person" else 1)
+    on = hg["focusGroupsOn"] if isinstance(hg.get("focusGroupsOn"), bool) else None
+    homes = [g for g in hg["groups"] if isinstance(g, dict)]
+    def nm(g):
+        return str(g.get("name") or "")
+    if not homes:
+        fail("no_home_groups", "there are no Home groups yet: your person makes one on Home, then hire with --home-group", 4)
+    hits = [g for g in homes if g.get("id") == sel or nm(g).lower() == sel.lower()]
+    if not hits:
+        hits = [g for g in homes if nm(g).lower().startswith(sel.lower())]
+    if not hits:
+        fail("not_found", "no Home group matches %r: there are %s (ask your person which)" %
+             (sel, ", ".join(nm(g) or "?" for g in homes)), 4)
+    if len(hits) > 1:
+        fail("ambiguous", "%r matches more than one Home group: %s (pass the name in full)" %
+             (sel, ", ".join(sorted(nm(g) or "?" for g in hits))), 4)
+    return {"id": str(hits[0].get("id") or ""), "name": nm(hits[0]) or sel}, on
+
+def hire_place_plan(actions):
+    if wanted_home is not None:
+        actions.append({"step": "place-home-group", "group": wanted_home["name"],
+                        "homeGroupId": wanted_home["id"], "status": "pending"})
+
+def hire_place_seen(resp):
+    global focus_groups_on
+    if focus_groups_on is None and isinstance(resp, dict) and isinstance(resp.get("focusGroupsOn"), bool):
+        focus_groups_on = resp["focusGroupsOn"]
+
+def hire_place_asks():
+    if not dry_run:
+        return []
+    out = []
+    if not focus_group_arg.strip() and focus_groups_on is not False:
+        out.append("focus-group")
+    if not home_group_arg.strip():
+        out.append("home-group")
+    return out
+
+def hire_place_ask(out):
+    if hire_place_asks():
+        out["ask"] = hire_place_asks()
+
+def hire_place_ask_line():
+    which = hire_place_asks()
+    if not which:
+        return
+    words = {"focus-group": "which focus group", "home-group": "which Home group"}
+    if focus_groups_on is None:
+        words["focus-group"] = "which focus group (if focus groups are on)"
+    print("  ask your person: %s? Then %s." % (" and ".join(words[w] for w in which),
+                                               " ".join("--%s <group>" % w for w in which)))
+
+def hire_place_apply():
+    global changed
+    a = one("place-home-group")
+    if not a or a["status"] != "pending":
+        return
+    resp = http_post_json("/cli/agents/home-groups/add", {"workspace": path, "group": a["homeGroupId"]})
+    if not isinstance(resp, dict):
+        resp = {"error": "unexpected response"}
+    if resp.get("error") or not resp.get("ok"):
+        note_permission(resp)
+        code, hint = core_error(resp)
+        step_failed(a, code, "home-group failed: %s" % hint,
+                    3 if code == "home_group_needs_person" else 4 if code in ("not_found", "no_home_groups") else None)
+    elif resp.get("changed") is False:
+        a["status"] = "skipped"
+        a["reason"] = "already there"
+    else:
+        a["status"] = "done"
+        changed = True
+'
+
 cmd_agent_hire() {
     if _wants_help "$@"; then cmd_help_agent_hire; exit 0; fi
     local dir="" name="" template="" persona="" mode="" enabled="" onboard="" agent_preset=""
     local launch=false dry_run=false as_json=false no_wiki=false
-    local no_agents_md=false no_git=false fanout=false db_access="" color="" focus_group=""
+    local no_agents_md=false no_git=false fanout=false db_access="" color="" focus_group="" home_group=""
     local take_app="" take_brief_file=""
     local connects=() projects=() contexts=() params=() answers=() declines=() allows=()
     while [ $# -gt 0 ]; do
@@ -1211,6 +1311,9 @@ cmd_agent_hire() {
             --focus-group)
                 [ $# -ge 2 ] || { _agent_err "bad_usage" "--focus-group requires a group name or id (or none)"; exit 2; }
                 focus_group="$2"; shift 2 ;;
+            --home-group)
+                [ $# -ge 2 ] || { _agent_err "bad_usage" "--home-group requires a Home group name or id (ask your person which)"; exit 2; }
+                home_group="$2"; shift 2 ;;
             --color)
                 [ $# -ge 2 ] || { _agent_err "bad_usage" "--color requires a hex or rgb value"; exit 2; }
                 color="$2"; shift 2 ;;
@@ -1365,6 +1468,7 @@ print(json.dumps(out))' ${answers[@]+"${answers[@]}"}) || exit 2
     LAUNCH="$launch" ONBOARD="$onboard" DRY_RUN="$dry_run" AGENT_PRESET="$agent_preset" \
     NO_WIKI="$no_wiki" NO_AGENTS_MD="$no_agents_md" NO_GIT="$no_git" FANOUT="$fanout" \
     DB_ACCESS="$db_access" COLOR="$color" FOCUS_GROUP="$focus_group" \
+    HOME_GROUP="$home_group" HIRE_PLACE_PY="$_AGENT_HIRE_PLACE_PY" \
     TAKE_APP="$take_app" TAKE_BRIEF="$take_brief" \
     APROJTOKEN="$(_k2_project_token)" IN_SESSION="$in_session" AFROM="$(basename "${PROJECT:-$PWD}")" \
     AS_JSON="$as_json" ABASE="$BASE_URL" ATOKEN="$TOKEN" PTOKEN="$core_token" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="$(_k5_py_headers)" python3 - <<'PYEOF'
@@ -1372,7 +1476,7 @@ import json, os, re, sys
 import urllib.error, urllib.parse, urllib.request
 # Loopback and plain http skip the proxy; remote https may use it.
 exec(os.environ["_K2_PY_PROXY_RULE"]); exec(os.environ["_K2_PY_HINT_FILL"])
-exec(os.environ.pop("_K5_PY_HTTP"))
+exec(os.environ.pop("_K5_PY_HTTP")); exec(os.environ.pop("HIRE_PLACE_PY"))
 
 dir_arg = os.environ["HIRE_DIR"]
 name = os.environ.get("NAME", "")
@@ -1398,7 +1502,7 @@ no_git = os.environ.get("NO_GIT") == "true"
 fanout = os.environ.get("FANOUT") == "true"
 db_access = os.environ.get("DB_ACCESS", "")
 color_arg = os.environ.get("COLOR", "")
-focus_group_arg = os.environ.get("FOCUS_GROUP", "")
+focus_group_arg = os.environ.get("FOCUS_GROUP", ""); home_group_arg = os.environ.get("HOME_GROUP", "")
 take_app = os.environ.get("TAKE_APP", "").strip()
 take_brief = os.environ.get("TAKE_BRIEF", "")
 base = os.environ["ABASE"]
@@ -1668,7 +1772,7 @@ if focus_group_arg:
 # ── Probe current state (this is what makes hire idempotent) ─────
 # In a session the probe is the owner's route: the hire core looks for
 # itself and reports each step done or skipped.
-conf = {} if in_session else http_get("/cli/agent/conf", {"q": path})
+wanted_home, focus_groups_on = hire_place_resolve(); conf = {} if in_session else http_get("/cli/agent/conf", {"q": path})
 probe_err = conf.get("error")
 if probe_err:
     if isinstance(probe_err, dict) and probe_err.get("code") == "not_found":
@@ -1922,7 +2026,7 @@ if wanted_focus_id is not None:
         a["status"] = "pending"
     actions.append(a)
 
-# Context seeds (after open). Explicit path missing → fail now.
+hire_place_plan(actions)  # --home-group (0.47.1). Context seeds (after open). Explicit path missing → fail now.
 # Presets missing on disk → still planned; apply warns and continues.
 for ctx in wanted_contexts:
     ctx = (ctx or "").strip()
@@ -2031,12 +2135,12 @@ def emit(ok, changed):
     out = {"ok": ok, "changed": changed, "name": display_name, "path": path,
            "actions": actions}
     if dry_run:
-        out["dryRun"] = True
+        out["dryRun"] = True; hire_place_ask(out)
     if as_json:
         print(json.dumps(out))
         return
     if dry_run:
-        print("DRY RUN — no changes made. Plan for %s (%s):" % (display_name, path))
+        print("DRY RUN — no changes made. Plan for %s (%s):" % (display_name, path)); hire_place_ask_line()
     for a in actions:
         step, status = a["step"], a["status"]
         if step == "create-dir":
@@ -2079,8 +2183,8 @@ def emit(ok, changed):
                 line += " (first member — Point of Contact)"
         elif step == "set-color":
             line = "color: %s" % a["color"]
-        elif step == "assign-focus-group":
-            line = "focus-group: %s" % (a.get("group") or "none")
+        elif step in ("assign-focus-group", "place-home-group"):
+            line = ("focus-group: %s" % (a.get("group") or "none")) if step == "assign-focus-group" else "home-group: %s" % a.get("group")
         elif step == "seed-context":
             if a.get("kind") == "catalog":
                 line = "context: catalog %s" % a.get("catalog", a.get("context"))
@@ -2233,7 +2337,7 @@ if dry_run:
             ta_["error"] = {"code": code, "hint": hint}
             ta_["exitCode"] = template_exit(code)
         else:
-            take_template_rows(ta_, resp, applied=False)
+            take_template_rows(ta_, resp, applied=False); hire_place_seen(resp)
     elif core_token:
         # 0.46.16: an agent's own hire. The daemon's gate ("Let this agent
         # hire agents", main session only) runs only when the hire core is
@@ -2253,7 +2357,7 @@ if dry_run:
             da_ = next((x for x in actions if x["step"] == "set-default-agent"), None)
             if in_session and da_:
                 dry_body["preset"] = agent_preset
-            resp = http_post_json("/cli/agents/hire", dry_body, tok=core_token)
+            resp = http_post_json("/cli/agents/hire", dry_body, tok=core_token); hire_place_seen(resp)
             gerr = resp.get("error") if isinstance(resp, dict) else None
             if (da_ and "preset" in dry_body and isinstance(gerr, dict) and gerr.get("code") == "usage"
                     and str(gerr.get("hint") or "").startswith("preset ")):
@@ -2316,7 +2420,7 @@ if in_session:
     # tool and stacks catalog context: their own routes are the owner's.
     core_steps += ("set-name", "set-default-agent")
 pending_core = [one(s) for s in core_steps if one(s) and one(s)["status"] == "pending"]
-tpl_action = one("apply-template")
+tpl_action = one("apply-template"); core_id = None
 template_hello = None
 hello_by_daemon = False
 onboard_by_daemon = False
@@ -2370,7 +2474,7 @@ if pending_core or tpl_action:
         refused = code in ("owner_only", "hire_off", "main_only", "outside_hire_root") or resp.get("httpStatus") == 403
         exit_for = 3 if refused else (template_exit(code) if tpl_action else None)
         step_failed(bad, code or "daemon_error", hint, exit_for, fatal=True)
-    by_core = {x.get("step"): x for x in resp.get("steps", [])}
+    by_core = {x.get("step"): x for x in resp.get("steps", [])}; core_id = resp.get("id") if isinstance(resp.get("id"), str) else None
     if tpl_action:
         take_template_rows(tpl_action, resp, applied=True)
         changed = changed or tpl_action["status"] == "done"
@@ -2497,7 +2601,7 @@ if a and a["status"] == "pending":
 ca = one("set-color")
 fa = one("assign-focus-group")
 need_id = (ca and ca["status"] == "pending") or (fa and fa["status"] == "pending")
-workspace_id = conf.get("id") if registered else None
+workspace_id = conf.get("id") if registered else (core_id if in_session else None)  # 0.47.1: a session reads no conf
 if need_id and not workspace_id:
     conf2 = http_get("/cli/agent/conf", {"q": path})
     if conf2.get("ok") and conf2.get("id"):
@@ -2538,7 +2642,7 @@ if a and a["status"] == "pending":
         a["status"] = "done"
         changed = True
 
-# 6. connect edges. ONE add per peer: the connections substrate stores
+hire_place_apply()  # 5c (0.47.1). 6. connect edges. ONE add per peer: the connections substrate stores
 #    a single row per pair and that row IS mutual awareness (migration
 #    0051; the add-side reverse-pair guard no-ops redundant adds), so
 #    there is no second direction to wire.

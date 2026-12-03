@@ -58,6 +58,7 @@ pub fn emit(h: &mut Hire, ok: bool, changed: bool, from: &[Frame]) -> R<()> {
         ]);
         if dry_run {
             act::set(&mut out, "dryRun", Value::Bool(true));
+            super::place::ask_json(h, &mut out);
         }
         h.stdout.push_str(&dumps(&out));
         h.stdout.push('\n');
@@ -69,6 +70,9 @@ pub fn emit(h: &mut Hire, ok: bool, changed: bool, from: &[Frame]) -> R<()> {
             "DRY RUN \u{2014} no changes made. Plan for {name_s} ({}):\n",
             h.path
         ));
+        if let Some(l) = super::place::ask_line(h) {
+            h.stdout.push_str(&l);
+        }
     }
     let actions = h.actions.clone();
     for a in &actions {
@@ -141,6 +145,7 @@ pub fn emit(h: &mut Hire, ok: bool, changed: bool, from: &[Frame]) -> R<()> {
                 "focus-group: {}",
                 py::str_of(&super::or(g("group"), s("none")))
             ),
+            "place-home-group" => format!("home-group: {}", line_of(g("group"))),
             "seed-context" => {
                 let mut l = if g("kind").is_some_and(|v| ops::py_eq(v, &s("catalog"))) {
                     let c = g("catalog").or(g("context"));

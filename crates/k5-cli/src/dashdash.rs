@@ -34,6 +34,8 @@ pub const WORDS: &[&str] = &[
     "chat",
     "focus-group",
     "focus-groups",
+    "home-group",
+    "home-groups",
 ];
 
 /// The first two words that take a `--`, where the family takes none.

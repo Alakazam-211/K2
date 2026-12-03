@@ -131,7 +131,13 @@ FLAGS
                           no-op. The FIRST member of an empty project becomes
                           its Point of Contact.
   --focus-group <g>       Assign a Focus Group (name or id). `none` / `off`
-                          clears. Unknown group = exit 4.
+                          clears. Unknown group = exit 4. From an agent's
+                          session: into an existing group only (its hire
+                          covers it; clearing is a person's).
+  --home-group <g>        Put the new agent in one of your person's Home
+                          groups (Home's group bar; name, the start of one
+                          name, or id). Unknown group = exit 4; none made yet
+                          = no_home_groups (exit 4). Later: k2 home-group add.
   --color <hex|rgb>       Workspace color: #rrggbb, #rgb, rgb(r,g,b), or r,g,b.
                           Not limited to the GUI swatches.
   --context <path|catalog-id>
@@ -178,6 +184,12 @@ FLAGS
                           happens to each suggested permission.
   --json                  JSON output
 
+  ASK FIRST. Before you hire for your person, ask which focus group (only
+  if focus groups are on) and which Home group the agent goes in. A
+  --dry-run without --focus-group / --home-group ends its plan with that
+  line ("ask your person: which focus group and which Home group?"; JSON:
+  "ask": ["focus-group", "home-group"]).
+
   A failed step (a connect, a project, a context…) doesn't stop the others:
   every step's result is printed, then the exit is non-zero (the first
   failure's code). Only a failure to make the workspace itself stops the
@@ -213,6 +225,12 @@ WHO MAY
   (owner_only, exit 3), so a re-run of the same hire is too, and so is a
   folder elsewhere (outside_hire_root, exit 3). A person does those: a
   person hires anywhere, from a terminal outside K2.
+  Its hire also covers placing what it hired, with no card, while the
+  switch is on: --focus-group (an existing group), --home-group (its
+  person's, the server owner's), --connect (to itself; to others only
+  while "Let this agent add connections" is on), and later k2 focus-group
+  add / k2 home-group add for that agent. Each is on the hire's record
+  (k2 agent instances --instance <id>).
 
 PERMISSIONS (a template's suggested switches)
   Who hires decides what the new agent gets. Each permission line says:
@@ -260,3 +278,5 @@ EXAMPLES
   k2 agent hire ~/agents/ops --context wiki:hygiene --context connections:roster \
       --context skills:roster
   k2 agent hire ~/agents/ops --focus-group Ops --color "#22c55e"
+  k2 agent hire --template general --name "Scout" --focus-group "Alakazam Labs" \
+      --home-group Work --connect Kessel

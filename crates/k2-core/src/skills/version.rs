@@ -451,9 +451,12 @@ pub const SKILL_VERSION_WORKSPACE: u32 = 70;
 /// v30 = 0.46.20: "Removing a compute node" (`compute.node.remove`).
 /// v31 = 0.46.20: "A secret for your compute jobs" (`vault.grant-compute`).
 /// v32 = 0.47.1 N6: "Owner steps on a card" (`agent.isolation-kernel`,
-/// `agent.principal`, `workspace.api-key`). The integrator re-counts it after
-/// the cards before N6 land.
-pub const SKILL_VERSION_PERMISSIONS: u32 = 32;
+/// `agent.principal`, `workspace.api-key`); it also carries the generic
+/// card's "Any other refusal" section, which landed just before it with no
+/// bump of its own.
+/// v33 = 0.47.1: "Focus groups": an agent you hired yourself goes in an
+/// existing group with no card while "Let this agent hire agents" is on.
+pub const SKILL_VERSION_PERMISSIONS: u32 = 33;
 
 /// The `k2-admin-agent` skill (the K5 Admin Agent): its own constant, so no
 /// other skill moves when it changes. Written only for an admin agent while

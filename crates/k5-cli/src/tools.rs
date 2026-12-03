@@ -67,6 +67,8 @@ pub fn tool_id(verb: &str, sub: &str) -> &'static str {
         "job" | "jobs" => "jobs",
         "project" => "project",
         "focus-group" | "focus-groups" => "focus-groups",
+        // 0.47.1: the hire family's id tool (`cli/src/home-group.sh`).
+        "home-group" | "home-groups" => "agent-teams",
         "organization" => match sub {
             "" | "help" | "--help" | "-h" => "",
             _ => "organization",

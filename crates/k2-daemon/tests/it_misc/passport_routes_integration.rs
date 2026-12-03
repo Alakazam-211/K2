@@ -1298,3 +1298,55 @@ async fn the_owner_token_still_works_every_ticket() {
     assert_eq!(r.status, 200, "{}", r.raw);
     assert_eq!(item(&e, &id)["status"], "dismissed");
 }
+
+/// 0.47.1 (prd-hire-placement-v1): `k2 agent hire --connect` from an
+/// agent's session sends `POST /cli/connections action=add project=<the
+/// agent it hired>`. Over TCP the passport's stamp keeps that claim beside
+/// it (`keep_client_project`), so the add is made for the hired agent and
+/// `msg` (`are_local_peers`) can use it. Before, the stamp made it the
+/// hirer's own add (a noop, "edge exists") and nothing was connected. With
+/// "Let this agent hire agents" off it's refused, never made from the
+/// hirer's own workspace instead. Its hire also lets it read the hired
+/// agent's conf (`k2 focus-group add <g> <it>` does that first).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_hire_connect_connects_the_agent_it_hired() {
+    let t = k2_core::test_env::TempHome::new();
+    let (e, _d) = env(&t).await;
+    // The record `k2 agent hire` writes: own's agent hired other.
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let by = k2_core::hire::HireCaller::Agent { workspace_id: e.own_id.clone() };
+        k2_core::hire::ledger::insert_applying(&conn, "inst_d1_connect", &by, None, "inst_d1_connect", None, None, 1).expect("instance");
+        k2_core::hire::ledger::add_member(&conn, "inst_d1_connect", &e.other_id, "agent", "d1-other", &e.other, true).expect("member");
+        k2_core::hire::ledger::finish(&conn, "inst_d1_connect", "active", None, None);
+    }
+    let add = format!("/cli/connections?action=add&project={}&target={}", enc(&e.other), enc(&e.own));
+    let conf = format!("/cli/agent/conf?q={}", enc(&e.other));
+    assert!(!k2_core::connections::are_local_peers(&e.other_id, &e.own_id));
+
+    let r = http(e.port, "POST", &add, Some(e.passport.as_str()));
+    assert_eq!((r.status, code(&r, "add, switch off")), (403, "connections_other_workspace".to_string()), "{}", r.raw);
+    assert!(!k2_core::connections::are_local_peers(&e.other_id, &e.own_id), "switch off: not connected");
+    assert_eq!(http(e.port, "GET", &conf, Some(e.passport.as_str())).status, 404, "switch off: its conf is out of reach");
+
+    k2_core::workspace::settings::set_agents_can_hire_agents(&e.own_id, true).expect("the hire switch on");
+    assert_eq!(http(e.port, "GET", &conf, Some(e.passport.as_str())).status, 200, "switch on: the conf of the agent it hired");
+    let r = http(e.port, "POST", &add, Some(e.passport.as_str()));
+    assert_eq!(r.status, 200, "add, switch on: {}", r.raw);
+    let v = r.json("add, switch on");
+    assert!(v.get("noop").is_none(), "a new connection, not 'edge exists': {v}");
+    assert!(k2_core::connections::are_local_peers(&e.other_id, &e.own_id), "msg from the agent it hired works");
+    let recorded = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::hire::ledger::events_for_instance(&conn, "inst_d1_connect").into_iter().filter(|ev| ev.action == "hire-connect").count()
+    };
+    assert_eq!(recorded, 1, "on the hire's record");
+
+    // A workspace it didn't hire (its connected peer): refused, never its own add.
+    let peer_add = format!("/cli/connections?action=add&project={}&target={}", enc(&e.peer), enc(&e.other));
+    let r = http(e.port, "POST", &peer_add, Some(e.passport.as_str()));
+    assert_eq!((r.status, code(&r, "add for a peer")), (403, "connections_other_workspace".to_string()), "{}", r.raw);
+    assert!(!k2_core::connections::are_local_peers(&e.peer_id, &e.other_id), "nothing made for the peer");
+}

@@ -11,7 +11,7 @@
 # handover. The daemon resolves the preset (id, label or command word), so
 # a label goes as typed and a preset it doesn't have is its usage refusal,
 # exit 2. A step only the owner's routes take (--mode other than custom,
-# --enabled, --color, --focus-group, a --context path, --launch with no
+# --enabled, --color, --focus-group none, a --context path, --launch with no
 # template, --context with a template) is refused before anything is sent,
 # as is a session with no passport. With "Let this agent hire agents"
 # off, the hire core's refusal ends with its card line. A refusal of the
@@ -20,6 +20,11 @@
 # to the same routes as before. In and out of a session, the hire core's own
 # done steps count as a change ("changed": true), and a session hire with a
 # catalog --context and no --agent finishes.
+# 0.47.1: the hire covers placing the agent it made, so --focus-group
+# <group> (the shared list, then the assign by the core's new id) and
+# --home-group <group> (the person's Home groups, then the add by path)
+# ride the passport too, and a dry run without them ends with the line to
+# ask the person which (the focus group only while focus groups are on).
 #
 # Nothing is installed: the daemon is a stub that logs each request's
 # method, path, query, body, Bearer header and transport, and answers a
@@ -79,7 +84,11 @@ REFUSED = '{"error":"Invalid or missing auth token"}'
 # The hire's routes a passport is admitted on (session_token.rs
 # is_agent_verb). Any other route answers a passport the daemon's 403.
 AGENT_ROUTES = {"/cli/agents/hire", "/cli/connections", "/cli/workspace/msg", "/cli/app/handover",
-                "/cli/project-group/show", "/cli/project-group/add-member"}
+                "/cli/project-group/show", "/cli/project-group/add-member",
+                # 0.47.1: the shared list (a TCP read), the assign and the
+                # Home groups (the daemon checks the hire record).
+                "/cli/focus-groups/list", "/cli/focus-groups/assign",
+                "/cli/agents/home-groups", "/cli/agents/home-groups/add"}
 ASK = 'k2 permission request agents.hire --why "<what you need it for>"'
 
 def mode():
@@ -148,6 +157,16 @@ def answer(path, method, query, who, body):
         return 200, {"ok": True, "success": True, "workspace": {"path": made}}
     if path == "/cli/workspace/msg":
         return 200, {"success": True}
+    if path == "/cli/focus-groups/list":
+        return 200, [{"id": "f_labs", "name": "Alakazam Labs"}, {"id": "f_ops", "name": "Ops"}]
+    if path == "/cli/focus-groups/assign":
+        return 200, {"ok": True}
+    if path == "/cli/agents/home-groups" and method == "GET":
+        return 200, {"ok": True, "person": "owner", "focusGroupsOn": mode() != "fg-off",
+                     "groups": [{"id": "h_work", "name": "Work"}, {"id": "h_home", "name": "Home"}]}
+    if path == "/cli/agents/home-groups/add" and method == "POST":
+        return 200, {"ok": True, "changed": True, "group": {"id": body.get("group"), "name": "Work"},
+                     "workspace": "scout"}
     if path == "/cli/presets/list":
         return 200, [{"id": "b0a1c2d3-e4f5-6789-abcd-ef0123456006", "label": "Cursor Agent", "command": "cursor-agent", "enabled": True},
                      {"id": "b0a1c2d3-e4f5-6789-abcd-ef0123456002", "label": "Codex", "command": "codex --yolo", "enabled": True}]
@@ -294,7 +313,7 @@ all_passport() { # label
         bad "$1: a request without the passport: $(printf %q "$others")"
     fi
 }
-OWNER_ROUTES="/cli/agent/conf /cli/presets/list /cli/focus-groups/list /cli/focus-groups/assign /cli/context/layers /cli/context/add /cli/projects/list /cli/projects/update /cli/workspace/set /cli/workspace/set-agent-display-name /cli/workspace/ensure-canonical-session"
+OWNER_ROUTES="/cli/agent/conf /cli/presets/list /cli/context/layers /cli/context/add /cli/projects/list /cli/projects/update /cli/workspace/set /cli/workspace/set-agent-display-name /cli/workspace/ensure-canonical-session"
 no_owner_routes() { # label
     local p hit=""
     for p in $OWNER_ROUTES; do
@@ -435,7 +454,7 @@ REFUSALS=(
     "--mode manager|--mode manager"
     "--enabled false|--enabled"
     "--color #112233|--color"
-    "--focus-group Ops|--focus-group"
+    "--focus-group None|--focus-group None"
     "--context ./notes/brief.md|--context ./notes/brief.md (a path)"
     "--launch|--launch (with no --template)"
     "--template worker --context wiki:hygiene|--context wiki:hygiene (with --template)"
@@ -450,6 +469,41 @@ for row in "${REFUSALS[@]}"; do
     assert_contains "refused $flags: names the step" "$err" "these steps are a person's: $named. Nothing was sent."
     assert_contains "refused $flags: where a person does it" "$err" "Settings → Workspaces / Agents → the agent"
 done
+
+echo "== in a session: the hire places what it made (0.47.1) =="
+run "${SESSION[@]}" -- agent hire "$WORK/placed" --name Placed --focus-group "alakazam" --home-group work --json
+assert_eq "placed: exit 0 ($err)" "$rc" "0"
+owner_never_sent "placed"
+all_passport "placed"
+no_owner_routes "placed"
+assert_eq "placed: the requests, in order" "$(field path | tr '\n' ' ')" \
+    "/cli/focus-groups/list /cli/agents/home-groups /cli/agents/hire /cli/focus-groups/assign /cli/agents/home-groups/add "
+assert_eq "placed: the assign names the core's new id" "$(body_of /cli/focus-groups/assign)" '{"projectId": "w_new", "focusGroupId": "f_labs"}'
+assert_eq "placed: the Home group add names the folder and the group's id" "$(body_of /cli/agents/home-groups/add)" \
+    "{\"workspace\": \"$WORK/placed\", \"group\": \"h_work\"}"
+st="$("$PY" -c 'import json,sys; d=json.loads(sys.argv[1]); print(",".join("%s=%s:%s" % (a["step"], a["status"], a["group"]) for a in d["actions"] if a["step"] in ("assign-focus-group","place-home-group")))' "$out")"
+assert_eq "placed: both steps done" "$st" "assign-focus-group=done:Alakazam Labs,place-home-group=done:Work"
+run "${SESSION[@]}" -- agent hire "$WORK/placed2" --name Placed --home-group nope
+assert_eq "unknown Home group: exit 4" "$rc" "4"
+assert_eq "unknown Home group: nothing hired" "$(field path | tr '\n' ' ')" "/cli/agents/home-groups "
+assert_contains "unknown Home group: names the groups" "$err" "no Home group matches 'nope': there are Work, Home (ask your person which)"
+
+echo "== a dry run says what to ask the person first (0.47.1) =="
+run "${SESSION[@]}" -- agent hire "$WORK/dryask" --name Dry --dry-run
+assert_eq "dry ask: exit 0 ($err)" "$rc" "0"
+assert_contains "dry ask: the line (focus groups not known)" "$out" \
+    "  ask your person: which focus group (if focus groups are on) and which Home group? Then --focus-group <group> --home-group <group>."
+run "${SESSION[@]}" -- agent hire "$WORK/dryask" --name Dry --dry-run --json
+assert_eq "dry ask, JSON: ask" "$("$PY" -c 'import json,sys; print(json.loads(sys.argv[1]).get("ask"))' "$out")" "['focus-group', 'home-group']"
+run "${SESSION[@]}" -- agent hire "$WORK/dryask" --name Dry --dry-run --focus-group Ops
+assert_contains "dry ask, focus given: only the Home group" "$out" "  ask your person: which Home group? Then --home-group <group>."
+printf 'fg-off' >"$MODE_FILE"
+run "${SESSION[@]}" -- agent hire "$WORK/dryask" --name Dry --dry-run --home-group Work --json
+assert_eq "dry ask, focus groups off, Home given: nothing to ask" \
+    "$("$PY" -c 'import json,sys; print(json.loads(sys.argv[1]).get("ask"))' "$out")" "None"
+: >"$MODE_FILE"
+run "${SESSION[@]}" -- agent hire "$WORK/placed3" --name Placed --home-group Work
+assert_lacks "a real hire: no ask line" "$out" "ask your person"
 
 echo "== in a session: --agent goes to the hire core as typed =="
 run "${SESSION[@]}" -- agent hire "$WORK/labelled" --agent "Cursor Agent" --json

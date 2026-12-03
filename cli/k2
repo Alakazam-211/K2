@@ -805,6 +805,10 @@ _cli_tool_id_for_verb() {
         # terminal it sends the session passport (an agent lists; its
         # changes are refused and asked for with a card), never the owner token.
         focus-group|focus-groups) echo "focus-groups" ;;
+        # 0.47.1: `k2 home-group` rides the hire family's id tool, so inside
+        # a K2 terminal it sends the session passport (an agent places only
+        # an agent it hired), never the owner token.
+        home-group|home-groups) echo "agent-teams" ;;
         # The Org Chart: an `id` tool, so inside a K2 terminal the daemon
         # sees the session passport (the agent's own org, head and read
         # marker), never the owner token.
@@ -2093,6 +2097,7 @@ _k2_takes_dashdash() {
         chat) return 0 ;;                     # chat.sh cmd_chat
         # A group name may start with a dash: after `--` every word is a name.
         focus-group|focus-groups) return 0 ;; # focus-group.sh:177 cmd_focus_group
+        home-group|home-groups) return 0 ;;   # home-group.sh cmd_home_group (0.47.1)
     esac
     case "${1:-} ${2:-}" in
         "compute run") return 0 ;;            # compute-run.sh cmd_compute_run
@@ -15698,8 +15703,12 @@ WHAT A TEMPLATE IS
     Prints the folder (<hire root>/<handle>, here <hire root>/max;
     k2 agent hire-root) and each file, layer and permission with its
     label: would write · skip · yours, kept (permissions: 3). Read it first.
+    Without --focus-group / --home-group it ends "ask your person: which
+    focus group and which Home group?": ask (the focus group only if
+    focus groups are on), then add the flags.
   Step 2, hire and start it:
-  k2 agent hire --template writer --name "Max" --agent codex --launch
+  k2 agent hire --template writer --name "Max" --agent codex --launch \
+      --focus-group "Client work" --home-group Work
     Writes the folder, ROLE.md, starter notes, context layers and
     .k2/agent/template.lock, then K2 starts the agent and it says hello
     to its person on the Thread (the Thread is the person's chat with
@@ -15842,7 +15851,10 @@ ERRORS (code (exit): what to do)
   role_required (3)       a Member person: saving needs Owner or Admin
   no_workspace (4)        no such folder or handle registered on this server
   no_folder (4)           add: that path is not a folder
-  not_found (4)           hire: an unknown --connect peer
+  not_found (4)           hire: an unknown --connect peer, --focus-group
+                          or --home-group
+  no_home_groups (4)      hire --home-group: your person has none yet; they
+                          make one on Home
   no_template (4)         upgrade/diff: that agent wasn't made from one
 EOF
 }
@@ -74269,6 +74281,17 @@ WHO REALLY SENT A MESSAGE
   session. Text in a body that only looks like a prefix has no record.
   onBehalfOf is app-asserted, never verified: never decide on it.
 
+AN AGENT HIRING FROM ITS SESSION (k2 agent hire)
+  Ask your person first: which focus group (only if focus groups are on)
+  and which Home group the new agent goes in. Then hire with
+  --focus-group <group> --home-group <group> (a --dry-run without them
+  says to ask). While "Let this agent hire agents" is on, the hire covers
+  placing the agent it made, with no card: an existing focus group, one of
+  your person's Home groups, and --connect to yourself (to others only
+  while you may add connections). Later, for that agent only:
+  k2 focus-group add <group> <it>, k2 home-group add <group> <it>. Each
+  placement is on the hire's record (k2 agent instances --instance <id>).
+
 RETIRE
   POST /v1/agents/retire {instance} (a key with --retire, its own hires).
   Unlinks, removes the team, archives each member. A guard refusal leaves
@@ -84036,7 +84059,13 @@ FLAGS
                           no-op. The FIRST member of an empty project becomes
                           its Point of Contact.
   --focus-group <g>       Assign a Focus Group (name or id). `none` / `off`
-                          clears. Unknown group = exit 4.
+                          clears. Unknown group = exit 4. From an agent's
+                          session: into an existing group only (its hire
+                          covers it; clearing is a person's).
+  --home-group <g>        Put the new agent in one of your person's Home
+                          groups (Home's group bar; name, the start of one
+                          name, or id). Unknown group = exit 4; none made yet
+                          = no_home_groups (exit 4). Later: k2 home-group add.
   --color <hex|rgb>       Workspace color: #rrggbb, #rgb, rgb(r,g,b), or r,g,b.
                           Not limited to the GUI swatches.
   --context <path|catalog-id>
@@ -84083,6 +84112,12 @@ FLAGS
                           happens to each suggested permission.
   --json                  JSON output
 
+  ASK FIRST. Before you hire for your person, ask which focus group (only
+  if focus groups are on) and which Home group the agent goes in. A
+  --dry-run without --focus-group / --home-group ends its plan with that
+  line ("ask your person: which focus group and which Home group?"; JSON:
+  "ask": ["focus-group", "home-group"]).
+
   A failed step (a connect, a project, a context…) doesn't stop the others:
   every step's result is printed, then the exit is non-zero (the first
   failure's code). Only a failure to make the workspace itself stops the
@@ -84118,6 +84153,12 @@ WHO MAY
   (owner_only, exit 3), so a re-run of the same hire is too, and so is a
   folder elsewhere (outside_hire_root, exit 3). A person does those: a
   person hires anywhere, from a terminal outside K2.
+  Its hire also covers placing what it hired, with no card, while the
+  switch is on: --focus-group (an existing group), --home-group (its
+  person's, the server owner's), --connect (to itself; to others only
+  while "Let this agent add connections" is on), and later k2 focus-group
+  add / k2 home-group add for that agent. Each is on the hire's record
+  (k2 agent instances --instance <id>).
 
 PERMISSIONS (a template's suggested switches)
   Who hires decides what the new agent gets. Each permission line says:
@@ -84165,6 +84206,8 @@ EXAMPLES
   k2 agent hire ~/agents/ops --context wiki:hygiene --context connections:roster \
       --context skills:roster
   k2 agent hire ~/agents/ops --focus-group Ops --color "#22c55e"
+  k2 agent hire --template general --name "Scout" --focus-group "Alakazam Labs" \
+      --home-group Work --connect Kessel
 EOF
 }
 
@@ -84665,8 +84708,10 @@ _AGENT_HIRE_PERSON_LINE="A person does this in Settings → Workspaces / Agents 
 # with the session's passport only, through the routes a passport may use
 # (the hire core, project membership, connections, msg, the handover). A
 # step only the owner's routes take is refused before anything is sent:
-# --mode other than custom, --enabled, --color, --focus-group, a --context
-# path, --launch with no template, --context with one. --agent goes to the
+# --mode other than custom, --enabled, --color, --focus-group none (out of
+# every group), a --context path, --launch with no template, --context
+# with one. --focus-group <group> and --home-group <group> go: the hire
+# covers placing the agent it made (0.47.1, hire_placement). --agent goes to the
 # hire core as typed: the daemon takes an id, a label or a command word and
 # refuses a preset it doesn't have (usage). No passport: refused.
 # False outside a session and on a remote host: $TOKEN, as before.
@@ -84684,7 +84729,12 @@ _agent_hire_session() {
     case "$mode" in ""|custom) ;; *) refused="${refused:+$refused, }--mode $mode" ;; esac
     [ -z "$enabled" ] || refused="${refused:+$refused, }--enabled"
     [ -z "$color" ] || refused="${refused:+$refused, }--color"
-    [ -z "$focus" ] || refused="${refused:+$refused, }--focus-group"
+    # 0.47.1: into a group the hire covers; out of every group is a person's.
+    local fl
+    fl="$(printf '%s' "$focus" | tr '[:upper:]' '[:lower:]')"
+    fl="${fl#"${fl%%[![:space:]]*}"}"
+    fl="${fl%"${fl##*[![:space:]]}"}"
+    case "$fl" in none|off|-) refused="${refused:+$refused, }--focus-group $focus" ;; esac
     if [ "$launch" = true ] && [ -z "$template" ]; then
         refused="${refused:+$refused, }--launch (with no --template)"
     fi
@@ -84702,11 +84752,104 @@ _agent_hire_session() {
     return 0
 }
 
+# 0.47.1 (prd-hire-placement-v1): the hire's placement steps, run inside
+# cmd_agent_hire's Python block (exec'd there on one of its existing lines,
+# so the block's own line numbers, which its tracebacks name, stay put).
+# --home-group: one of the person's Home groups (an agent's passport: the
+# server owner's, while its hire switch is on), checked at plan time and
+# placed after the hire (/cli/agents/home-groups/add). A dry run tells the
+# hirer what to ask its person first: a focus group (unless the daemon says
+# focus groups are off) and a Home group, each only when its flag wasn't
+# given.
+_AGENT_HIRE_PLACE_PY='
+def hire_place_resolve():
+    sel = home_group_arg.strip()
+    if not sel:
+        return None, None
+    hg = http_get("/cli/agents/home-groups", {})
+    if not isinstance(hg, dict):
+        fail("daemon_error", "cannot list Home groups: unexpected response")
+    if hg.get("error") or not isinstance(hg.get("groups"), list):
+        note_permission(hg)
+        code, hint = core_error(hg)
+        fail(code, "cannot list Home groups: %s" % hint, 3 if code == "home_group_needs_person" else 1)
+    on = hg["focusGroupsOn"] if isinstance(hg.get("focusGroupsOn"), bool) else None
+    homes = [g for g in hg["groups"] if isinstance(g, dict)]
+    def nm(g):
+        return str(g.get("name") or "")
+    if not homes:
+        fail("no_home_groups", "there are no Home groups yet: your person makes one on Home, then hire with --home-group", 4)
+    hits = [g for g in homes if g.get("id") == sel or nm(g).lower() == sel.lower()]
+    if not hits:
+        hits = [g for g in homes if nm(g).lower().startswith(sel.lower())]
+    if not hits:
+        fail("not_found", "no Home group matches %r: there are %s (ask your person which)" %
+             (sel, ", ".join(nm(g) or "?" for g in homes)), 4)
+    if len(hits) > 1:
+        fail("ambiguous", "%r matches more than one Home group: %s (pass the name in full)" %
+             (sel, ", ".join(sorted(nm(g) or "?" for g in hits))), 4)
+    return {"id": str(hits[0].get("id") or ""), "name": nm(hits[0]) or sel}, on
+
+def hire_place_plan(actions):
+    if wanted_home is not None:
+        actions.append({"step": "place-home-group", "group": wanted_home["name"],
+                        "homeGroupId": wanted_home["id"], "status": "pending"})
+
+def hire_place_seen(resp):
+    global focus_groups_on
+    if focus_groups_on is None and isinstance(resp, dict) and isinstance(resp.get("focusGroupsOn"), bool):
+        focus_groups_on = resp["focusGroupsOn"]
+
+def hire_place_asks():
+    if not dry_run:
+        return []
+    out = []
+    if not focus_group_arg.strip() and focus_groups_on is not False:
+        out.append("focus-group")
+    if not home_group_arg.strip():
+        out.append("home-group")
+    return out
+
+def hire_place_ask(out):
+    if hire_place_asks():
+        out["ask"] = hire_place_asks()
+
+def hire_place_ask_line():
+    which = hire_place_asks()
+    if not which:
+        return
+    words = {"focus-group": "which focus group", "home-group": "which Home group"}
+    if focus_groups_on is None:
+        words["focus-group"] = "which focus group (if focus groups are on)"
+    print("  ask your person: %s? Then %s." % (" and ".join(words[w] for w in which),
+                                               " ".join("--%s <group>" % w for w in which)))
+
+def hire_place_apply():
+    global changed
+    a = one("place-home-group")
+    if not a or a["status"] != "pending":
+        return
+    resp = http_post_json("/cli/agents/home-groups/add", {"workspace": path, "group": a["homeGroupId"]})
+    if not isinstance(resp, dict):
+        resp = {"error": "unexpected response"}
+    if resp.get("error") or not resp.get("ok"):
+        note_permission(resp)
+        code, hint = core_error(resp)
+        step_failed(a, code, "home-group failed: %s" % hint,
+                    3 if code == "home_group_needs_person" else 4 if code in ("not_found", "no_home_groups") else None)
+    elif resp.get("changed") is False:
+        a["status"] = "skipped"
+        a["reason"] = "already there"
+    else:
+        a["status"] = "done"
+        changed = True
+'
+
 cmd_agent_hire() {
     if _wants_help "$@"; then cmd_help_agent_hire; exit 0; fi
     local dir="" name="" template="" persona="" mode="" enabled="" onboard="" agent_preset=""
     local launch=false dry_run=false as_json=false no_wiki=false
-    local no_agents_md=false no_git=false fanout=false db_access="" color="" focus_group=""
+    local no_agents_md=false no_git=false fanout=false db_access="" color="" focus_group="" home_group=""
     local take_app="" take_brief_file=""
     local connects=() projects=() contexts=() params=() answers=() declines=() allows=()
     while [ $# -gt 0 ]; do
@@ -84758,6 +84901,9 @@ cmd_agent_hire() {
             --focus-group)
                 [ $# -ge 2 ] || { _agent_err "bad_usage" "--focus-group requires a group name or id (or none)"; exit 2; }
                 focus_group="$2"; shift 2 ;;
+            --home-group)
+                [ $# -ge 2 ] || { _agent_err "bad_usage" "--home-group requires a Home group name or id (ask your person which)"; exit 2; }
+                home_group="$2"; shift 2 ;;
             --color)
                 [ $# -ge 2 ] || { _agent_err "bad_usage" "--color requires a hex or rgb value"; exit 2; }
                 color="$2"; shift 2 ;;
@@ -84912,6 +85058,7 @@ print(json.dumps(out))' ${answers[@]+"${answers[@]}"}) || exit 2
     LAUNCH="$launch" ONBOARD="$onboard" DRY_RUN="$dry_run" AGENT_PRESET="$agent_preset" \
     NO_WIKI="$no_wiki" NO_AGENTS_MD="$no_agents_md" NO_GIT="$no_git" FANOUT="$fanout" \
     DB_ACCESS="$db_access" COLOR="$color" FOCUS_GROUP="$focus_group" \
+    HOME_GROUP="$home_group" HIRE_PLACE_PY="$_AGENT_HIRE_PLACE_PY" \
     TAKE_APP="$take_app" TAKE_BRIEF="$take_brief" \
     APROJTOKEN="$(_k2_project_token)" IN_SESSION="$in_session" AFROM="$(basename "${PROJECT:-$PWD}")" \
     AS_JSON="$as_json" ABASE="$BASE_URL" ATOKEN="$TOKEN" PTOKEN="$core_token" _K5_PY_HTTP="$_K5_PY_HTTP" _K5_PY_HEADERS="$(_k5_py_headers)" python3 - <<'PYEOF'
@@ -84919,7 +85066,7 @@ import json, os, re, sys
 import urllib.error, urllib.parse, urllib.request
 # Loopback and plain http skip the proxy; remote https may use it.
 exec(os.environ["_K2_PY_PROXY_RULE"]); exec(os.environ["_K2_PY_HINT_FILL"])
-exec(os.environ.pop("_K5_PY_HTTP"))
+exec(os.environ.pop("_K5_PY_HTTP")); exec(os.environ.pop("HIRE_PLACE_PY"))
 
 dir_arg = os.environ["HIRE_DIR"]
 name = os.environ.get("NAME", "")
@@ -84945,7 +85092,7 @@ no_git = os.environ.get("NO_GIT") == "true"
 fanout = os.environ.get("FANOUT") == "true"
 db_access = os.environ.get("DB_ACCESS", "")
 color_arg = os.environ.get("COLOR", "")
-focus_group_arg = os.environ.get("FOCUS_GROUP", "")
+focus_group_arg = os.environ.get("FOCUS_GROUP", ""); home_group_arg = os.environ.get("HOME_GROUP", "")
 take_app = os.environ.get("TAKE_APP", "").strip()
 take_brief = os.environ.get("TAKE_BRIEF", "")
 base = os.environ["ABASE"]
@@ -85215,7 +85362,7 @@ if focus_group_arg:
 # ── Probe current state (this is what makes hire idempotent) ─────
 # In a session the probe is the owner's route: the hire core looks for
 # itself and reports each step done or skipped.
-conf = {} if in_session else http_get("/cli/agent/conf", {"q": path})
+wanted_home, focus_groups_on = hire_place_resolve(); conf = {} if in_session else http_get("/cli/agent/conf", {"q": path})
 probe_err = conf.get("error")
 if probe_err:
     if isinstance(probe_err, dict) and probe_err.get("code") == "not_found":
@@ -85469,7 +85616,7 @@ if wanted_focus_id is not None:
         a["status"] = "pending"
     actions.append(a)
 
-# Context seeds (after open). Explicit path missing → fail now.
+hire_place_plan(actions)  # --home-group (0.47.1). Context seeds (after open). Explicit path missing → fail now.
 # Presets missing on disk → still planned; apply warns and continues.
 for ctx in wanted_contexts:
     ctx = (ctx or "").strip()
@@ -85578,12 +85725,12 @@ def emit(ok, changed):
     out = {"ok": ok, "changed": changed, "name": display_name, "path": path,
            "actions": actions}
     if dry_run:
-        out["dryRun"] = True
+        out["dryRun"] = True; hire_place_ask(out)
     if as_json:
         print(json.dumps(out))
         return
     if dry_run:
-        print("DRY RUN — no changes made. Plan for %s (%s):" % (display_name, path))
+        print("DRY RUN — no changes made. Plan for %s (%s):" % (display_name, path)); hire_place_ask_line()
     for a in actions:
         step, status = a["step"], a["status"]
         if step == "create-dir":
@@ -85626,8 +85773,8 @@ def emit(ok, changed):
                 line += " (first member — Point of Contact)"
         elif step == "set-color":
             line = "color: %s" % a["color"]
-        elif step == "assign-focus-group":
-            line = "focus-group: %s" % (a.get("group") or "none")
+        elif step in ("assign-focus-group", "place-home-group"):
+            line = ("focus-group: %s" % (a.get("group") or "none")) if step == "assign-focus-group" else "home-group: %s" % a.get("group")
         elif step == "seed-context":
             if a.get("kind") == "catalog":
                 line = "context: catalog %s" % a.get("catalog", a.get("context"))
@@ -85780,7 +85927,7 @@ if dry_run:
             ta_["error"] = {"code": code, "hint": hint}
             ta_["exitCode"] = template_exit(code)
         else:
-            take_template_rows(ta_, resp, applied=False)
+            take_template_rows(ta_, resp, applied=False); hire_place_seen(resp)
     elif core_token:
         # 0.46.16: an agent's own hire. The daemon's gate ("Let this agent
         # hire agents", main session only) runs only when the hire core is
@@ -85800,7 +85947,7 @@ if dry_run:
             da_ = next((x for x in actions if x["step"] == "set-default-agent"), None)
             if in_session and da_:
                 dry_body["preset"] = agent_preset
-            resp = http_post_json("/cli/agents/hire", dry_body, tok=core_token)
+            resp = http_post_json("/cli/agents/hire", dry_body, tok=core_token); hire_place_seen(resp)
             gerr = resp.get("error") if isinstance(resp, dict) else None
             if (da_ and "preset" in dry_body and isinstance(gerr, dict) and gerr.get("code") == "usage"
                     and str(gerr.get("hint") or "").startswith("preset ")):
@@ -85863,7 +86010,7 @@ if in_session:
     # tool and stacks catalog context: their own routes are the owner's.
     core_steps += ("set-name", "set-default-agent")
 pending_core = [one(s) for s in core_steps if one(s) and one(s)["status"] == "pending"]
-tpl_action = one("apply-template")
+tpl_action = one("apply-template"); core_id = None
 template_hello = None
 hello_by_daemon = False
 onboard_by_daemon = False
@@ -85917,7 +86064,7 @@ if pending_core or tpl_action:
         refused = code in ("owner_only", "hire_off", "main_only", "outside_hire_root") or resp.get("httpStatus") == 403
         exit_for = 3 if refused else (template_exit(code) if tpl_action else None)
         step_failed(bad, code or "daemon_error", hint, exit_for, fatal=True)
-    by_core = {x.get("step"): x for x in resp.get("steps", [])}
+    by_core = {x.get("step"): x for x in resp.get("steps", [])}; core_id = resp.get("id") if isinstance(resp.get("id"), str) else None
     if tpl_action:
         take_template_rows(tpl_action, resp, applied=True)
         changed = changed or tpl_action["status"] == "done"
@@ -86044,7 +86191,7 @@ if a and a["status"] == "pending":
 ca = one("set-color")
 fa = one("assign-focus-group")
 need_id = (ca and ca["status"] == "pending") or (fa and fa["status"] == "pending")
-workspace_id = conf.get("id") if registered else None
+workspace_id = conf.get("id") if registered else (core_id if in_session else None)  # 0.47.1: a session reads no conf
 if need_id and not workspace_id:
     conf2 = http_get("/cli/agent/conf", {"q": path})
     if conf2.get("ok") and conf2.get("id"):
@@ -86085,7 +86232,7 @@ if a and a["status"] == "pending":
         a["status"] = "done"
         changed = True
 
-# 6. connect edges. ONE add per peer: the connections substrate stores
+hire_place_apply()  # 5c (0.47.1). 6. connect edges. ONE add per peer: the connections substrate stores
 #    a single row per pair and that row IS mutual awareness (migration
 #    0051; the add-side reverse-pair guard no-ops redundant adds), so
 #    there is no second direction to wire.
@@ -86695,6 +86842,10 @@ WHO
     k2 permission request focus-groups.assign group=<group> target=<workspace> --why "…"
   (focus-groups.create name=<name>, focus-groups.rename group=<group> to=<new-name>).
   The owner or an admin taps Allow and K2 makes that one change.
+  One exception: while "Let this agent hire agents" is on, an agent puts an
+  agent it hired itself (k2 agent hire from its own session) in an
+  existing group with no card (add, or k2 agent hire --focus-group). It's on
+  that hire's record (k2 agent instances --instance <id>).
 
 EXAMPLES
   k2 focus-group
@@ -86939,6 +87090,179 @@ for g in groups:
     esac
 }
 # END_CLI_FOCUS_GROUP
+# BEGIN_CLI_HOME_GROUP
+# `k2 home-group list | add` (0.47.1, prd-hire-placement-v1): a person's
+# Home groups (the group bar on Home), and putting an agent in one:
+#   GET  /cli/agents/home-groups       {ok, person, groups[{id, name}], focusGroupsOn}
+#   POST /cli/agents/home-groups/add   {workspace, group, dryRun?}
+# Rides the hire family's `id` tool (agent-teams): inside a K2 terminal it
+# sends the session's passport, never the owner token. The owner and a
+# signed-in person use their own Home groups; an agent uses its person's
+# (the server owner's) while "Let this agent hire agents" is on, and puts
+# only an agent it hired in one. Anything else is refused
+# home_group_needs_person (exit 3): a person does it on Home (right-click
+# the agent, Move to group…). Making a Home group is the person's.
+# Exit: 0 ok · 1 error · 2 bad usage · 3 refused · 4 not found or ambiguous.
+
+cmd_help_home_group() {
+    cat <<'EOF'
+Home groups: a person's groups on Home (the group bar), and which agents are in each.
+
+USAGE
+  k2 home-group [list] [--json]                 Your Home groups: name and id
+  k2 home-group add <group> <workspace> [--dry-run] [--json]
+                                                Put an agent in one of them
+  k2 agent hire … --home-group <group>          The same, as part of a hire
+
+  <group>       a Home group's name (any case), the start of exactly one name, or its id
+  <workspace>   handle, name or path ("." = the current directory)
+  --dry-run     Check the group (and the agent); change nothing
+  --json        The daemon's JSON
+  --            Everything after it is a name, even one that starts with -
+
+  Making, renaming or removing a Home group, and taking an agent out of
+  one, are on Home itself (right-click the agent → Move to group…).
+
+WHO
+  The owner and a person signed in to this server: their own Home groups,
+  any agent. An agent: its person's (the server owner's) groups, while
+  "Let this agent hire agents" is on, and only for an agent it hired
+  itself (k2 agent hire from its own session); each placement is on that
+  hire's record (k2 agent instances --instance <id>). Anything else is
+  refused home_group_needs_person (exit 3): a person does it on Home.
+  Ask your person which group before you place an agent.
+
+EXAMPLES
+  k2 home-group
+  k2 home-group add Work scout
+  k2 home-group add "Alakazam Labs" ~/k2-agents/scout --dry-run
+
+EXIT CODES
+  0 ok (or nothing to change) · 1 error · 2 bad usage · 3 refused ·
+  4 not found, ambiguous, or no Home groups yet (no_home_groups)
+EOF
+}
+
+_hg_usage() {
+    if [ "${_HG_JSON:-false}" = true ]; then
+        HINT="$1" python3 -c 'import json,os
+print(json.dumps({"error": {"code": "usage", "hint": os.environ["HINT"] + " (usage: k2 home-group list | add <group> <workspace>)"}}))' >&2
+    else
+        echo "Error (usage): $1 (usage: k2 home-group list | add <group> <workspace>)" >&2
+    fi
+    exit 2
+}
+
+# Read "<body>\n<status>" on stdin; print the body of a good answer, else
+# the error (its hint, and the permission card's line when there is one)
+# and exit 3 (refused), 4 (not found or ambiguous) or 1.
+_hg_check_answer() {
+    WHAT="$1" HG_JSON="${_HG_JSON:-false}" python3 -c '
+import json, os, sys
+raw = sys.stdin.read()
+body, _, status = raw.rpartition("\n")
+try:
+    status = int(status)
+except ValueError:
+    status = 0
+as_json = os.environ["HG_JSON"] == "true"
+def fail(code, hint, rc):
+    if as_json:
+        print(json.dumps({"error": {"code": code, "hint": hint}}), file=sys.stderr)
+    else:
+        print("Error (%s): %s" % (code, hint), file=sys.stderr)
+    sys.exit(rc)
+if status == 0:
+    fail("daemon_unreachable", "no answer from the K2 daemon (%s)" % os.environ["WHAT"], 1)
+try:
+    d = json.loads(body)
+except Exception:
+    fail("daemon_error", "unparseable answer (HTTP %d): %s" % (status, body[:300]), 1)
+err = d.get("error") if isinstance(d, dict) else None
+if status >= 300 or err:
+    if isinstance(err, dict):
+        code, hint = err.get("code") or "error", err.get("hint") or err.get("message") or ""
+    else:
+        code, hint = "error", str(err or "HTTP %d" % status)
+    if as_json:
+        print(json.dumps(d), file=sys.stderr)
+    else:
+        print("Error (%s): %s" % (code, hint), file=sys.stderr)
+    sys.exit(3 if status in (401, 403) else 4 if status == 404 or code in ("ambiguous", "no_home_groups") else 1)
+sys.stdout.write(body)
+'
+}
+
+cmd_home_group() {
+    if _wants_help "$@"; then cmd_help_home_group; exit 0; fi
+    # The bare noun (or flags only) is the list.
+    local verb="list"
+    case "${1:-}" in ""|-*) ;; *) verb="$1"; shift ;; esac
+    local _HG_JSON=false dry_run=false args=() a ended=false
+    for a in "$@"; do
+        if [ "$ended" = true ]; then args+=("$a"); continue; fi
+        case "$a" in
+            --) ended=true ;;
+            --json) _HG_JSON=true ;;
+            --dry-run) dry_run=true ;;
+            -*) _hg_usage "unknown flag '$a'" ;;
+            *) args+=("$a") ;;
+        esac
+    done
+    local n=${#args[@]} raw body
+    case "$verb" in
+        list|ls)
+            [ "$n" -eq 0 ] || _hg_usage "list takes no arguments"
+            [ "$dry_run" = false ] || _hg_usage "--dry-run goes with add"
+            raw="$(cli_send_json GET /cli/agents/home-groups)"
+            body="$(printf '%s' "$raw" | _hg_check_answer "/cli/agents/home-groups")" || exit $?
+            printf '%s' "$body" | HG_JSON="$_HG_JSON" python3 -c '
+import json, os, sys
+d = json.loads(sys.stdin.read())
+if os.environ["HG_JSON"] == "true":
+    print(json.dumps(d))
+    sys.exit(0)
+groups = [g for g in d.get("groups") or [] if isinstance(g, dict)]
+if not groups:
+    print("No Home groups yet. They are made on Home (the group bar), by the person.")
+    sys.exit(0)
+for g in groups:
+    print("  %-24s %s" % (g.get("name") or "?", g.get("id") or ""))
+'
+            ;;
+        add)
+            [ "$n" -eq 2 ] || _hg_usage "add takes a group and a workspace"
+            body="$(GROUP="${args[0]}" WS="${args[1]}" DRY="$dry_run" python3 -c '
+import json, os
+ws = os.environ["WS"]
+if "/" in ws or ws in (".", ".."):
+    ws = os.path.abspath(os.path.expanduser(ws))
+b = {"group": os.environ["GROUP"], "workspace": ws}
+if os.environ["DRY"] == "true":
+    b["dryRun"] = True
+print(json.dumps(b))')"
+            raw="$(cli_send_json POST /cli/agents/home-groups/add "$body")"
+            body="$(printf '%s' "$raw" | _hg_check_answer "/cli/agents/home-groups/add")" || exit $?
+            printf '%s' "$body" | HG_JSON="$_HG_JSON" python3 -c '
+import json, os, sys
+d = json.loads(sys.stdin.read())
+if os.environ["HG_JSON"] == "true":
+    print(json.dumps(d))
+    sys.exit(0)
+g = (d.get("group") or {}).get("name") or "?"
+w = d.get("workspace") or "it"
+if d.get("dryRun"):
+    print("DRY RUN: %s would go in Home group %s." % (w, g))
+elif d.get("changed"):
+    print("%s is in Home group %s now." % (w, g))
+else:
+    print("%s is in Home group %s already." % (w, g))
+'
+            ;;
+        *) _hg_usage "unknown verb '$verb'" ;;
+    esac
+}
+# END_CLI_HOME_GROUP
 # ── Context management stack — `k2 agent context …` (prd-context-hamburger-v1) ──
 #
 # Day-2 stack management for always-on AGENTS.md layers. Daemon SSOT via
@@ -88684,6 +89008,8 @@ WORKSPACE
                                         focusGroup
   focus-group [list]                    The sidebar's focus groups (create, rename, add and
                                         remove are a person's: `k2 focus-group --help`)
+  home-group [list]                     Your person's Home groups (an agent you hired goes in
+                                        one: `k2 home-group --help`)
   workspace launch [<path>]             Smart cascade: attach|wake|spawn
   workspace profile [<path>]            Read workspace agent's AGENT.md
   workspace update --field <f> --value <v>
@@ -114121,6 +114447,8 @@ Focus groups are this server's sidebar groups of workspaces. `k2 focus-group lis
 
 (`focus-groups.create name=<name>`, `focus-groups.rename group=<group> to=<new name>`; `group=none` takes a workspace out of its group.) Run it as printed. The owner or an admin allows it, and the card makes exactly that change, once: don't run the command again. Each further change is its own card.
 
+One exception: an agent you hired yourself (`k2 agent hire` from your own session) goes in an existing group with no card while "Let this agent hire agents" is on: `k2 agent hire … --focus-group <group>`, or later `k2 focus-group add <group> <it>`. Its Home group too: `--home-group <group>`, or `k2 home-group add <group> <it>`. Ask your person which first. Making or renaming a group, and taking an agent out of every group, stay a person's.
+
 ## LLM tokens
 
 `k2 llm tokens list` and `k2 llm tokens status` are yours: each token's state, and `access_expired` when its short-lived access token has expired. That needs nothing: the token is still signed in, and its CLI renews it on its next run (the server default, or a token a chat is using), or K2 within 30 minutes. `needs_login` needs a person to sign it in again: ask your human in your Thread. A recheck of the tokens (`k2 llm tokens refresh`) is a person's; yours is refused `owner_only` (exit 3) and ends with:
@@ -128350,6 +128678,11 @@ case "${1:-help}" in
     focus-group|focus-groups)
         # 0.46.17: the sidebar's focus groups (BEGIN_CLI_FOCUS_GROUP).
         shift; cmd_focus_group "$@"
+        ;;
+    home-group|home-groups)
+        # 0.47.1: a person's Home groups, and an agent its hire placed
+        # (BEGIN_CLI_HOME_GROUP).
+        shift; cmd_home_group "$@"
         ;;
     help-deprecated)
         cmd_help_deprecated

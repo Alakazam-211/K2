@@ -25,6 +25,11 @@
 //!   with a NUL in it is the shell's too, but bash's warning names its
 //!   own path, so that hand-back is the unit test's
 //!   (`families::agent::hire::tests`).
+//! - Placement (0.47.1): `--home-group` (the person's Home groups, found by
+//!   name, a prefix or id; none, no match, two matches, refused, an answer
+//!   it can't read; the add done, already there, failed), the dry run's
+//!   line to ask the person (and its JSON `ask`), and a session's focus
+//!   group assigned by the core's new id.
 
 #![cfg(unix)]
 
@@ -1257,6 +1262,211 @@ fn hire_in_a_session() {
             0,
             1,
         ),
+    ];
+    check(&rig, v);
+}
+
+const HOME_GROUPS: &str = r#"{"ok":true,"person":"owner","focusGroupsOn":true,"groups":[{"id":"h1","name":"Work"},{"id":"h2","name":"Workshop"},{"id":"h3","name":"Home"}]}"#;
+
+const HOME_GROUPS_FG_OFF: &str = r#"{"ok":true,"person":"owner","focusGroupsOn":false,"groups":[{"id":"h1","name":"Work"}]}"#;
+
+const HOME_ADDED: &str = r#"{"ok":true,"changed":true,"group":{"id":"h3","name":"Home"},"workspace":"newbie"}"#;
+
+/// 0.47.1: placing what the hire made. Outside a session the requests are
+/// the Home groups (after the other look-ups), the conf, the core, the
+/// settings, then the add; in a session the focus group is assigned by the
+/// id the core answers.
+#[test]
+fn hire_into_a_home_group() {
+    let rig = Rig::new(VERB, "hirehome");
+    let one = |name, args: &[&str], replies: Vec<Reply>, code, n| {
+        case(name, leak(args), &[], replies, files, code, n)
+    };
+    let placed = || vec![ok(HOME_GROUPS), not_found(), ok(CORE_OK), ok(SET_OK), ok(HOME_ADDED)];
+    let v = vec![
+        // covers: agent hire --home-group
+        one("a Home group by name, any case", &["hire", "newbie", "--home-group", "home"], placed(), 0, 5),
+        one("the same as JSON", &["hire", "newbie", "--home-group", "home", "--json"], placed(), 0, 5),
+        one("a Home group by id", &["hire", "newbie", "--home-group", "h3"], placed(), 0, 5),
+        one("a Home group by its start", &["hire", "newbie", "--home-group", "Ho"], placed(), 0, 5),
+        one(
+            "already there: skipped",
+            &["hire", "newbie", "--home-group", "Home"],
+            vec![
+                ok(HOME_GROUPS),
+                not_found(),
+                ok(CORE_OK),
+                ok(SET_OK),
+                ok(r#"{"ok":true,"changed":false,"group":{"id":"h3","name":"Home"}}"#),
+            ],
+            0,
+            5,
+        ),
+        one(
+            "the add fails: the rest done, exit 1",
+            &["hire", "newbie", "--home-group", "Home", "--json"],
+            vec![
+                ok(HOME_GROUPS),
+                not_found(),
+                ok(CORE_OK),
+                ok(SET_OK),
+                Reply::Answer(409, r#"{"ok":false,"error":{"code":"busy","hint":"try again"}}"#.to_string()),
+            ],
+            1,
+            5,
+        ),
+        one(
+            "the add refused: exit 3",
+            &["hire", "newbie", "--home-group", "Home"],
+            vec![
+                ok(HOME_GROUPS),
+                not_found(),
+                ok(CORE_OK),
+                ok(SET_OK),
+                Reply::Answer(
+                    403,
+                    r#"{"ok":false,"error":{"code":"home_group_needs_person","hint":"a person does it on Home"}}"#.to_string(),
+                ),
+            ],
+            3,
+            5,
+        ),
+        one(
+            "no Home group matches: exit 4, nothing hired",
+            &["hire", "newbie", "--home-group", "nope"],
+            vec![ok(HOME_GROUPS)],
+            4,
+            1,
+        ),
+        one(
+            "two match: exit 4",
+            &["hire", "newbie", "--home-group", "wor"],
+            vec![ok(HOME_GROUPS)],
+            4,
+            1,
+        ),
+        one(
+            "the full name of one that starts another",
+            &["hire", "newbie", "--home-group", "WORK"],
+            placed(),
+            0,
+            5,
+        ),
+        one(
+            "no Home groups yet: exit 4",
+            &["hire", "newbie", "--home-group", "Work", "--json"],
+            vec![ok(r#"{"ok":true,"person":"owner","groups":[]}"#)],
+            4,
+            1,
+        ),
+        one(
+            "the list refused: exit 3",
+            &["hire", "newbie", "--home-group", "Work"],
+            vec![Reply::Answer(
+                403,
+                r#"{"ok":false,"error":{"code":"home_group_needs_person","hint":"turn on Let this agent hire agents"},"permission":{"command":"k2 permission request agents.hire"}}"#.to_string(),
+            )],
+            3,
+            1,
+        ),
+        one(
+            "an answer it can't read",
+            &["hire", "newbie", "--home-group", "Work"],
+            vec![ok("[]")],
+            1,
+            1,
+        ),
+        // The dry run and its line to ask the person.
+        one(
+            "a dry run with --home-group: the plan, no add",
+            &["hire", "newbie", "--home-group", "Home", "--dry-run"],
+            vec![ok(HOME_GROUPS), not_found(), ok(r#"{"ok":true,"dryRun":true}"#)],
+            0,
+            3,
+        ),
+        one(
+            "the same as JSON: only the focus group to ask",
+            &["hire", "newbie", "--home-group", "Home", "--dry-run", "--json"],
+            vec![ok(HOME_GROUPS), not_found(), ok(r#"{"ok":true,"dryRun":true}"#)],
+            0,
+            3,
+        ),
+        one(
+            "focus groups off: nothing to ask",
+            &["hire", "newbie", "--home-group", "Work", "--dry-run"],
+            vec![ok(HOME_GROUPS_FG_OFF), not_found(), ok(r#"{"ok":true,"dryRun":true}"#)],
+            0,
+            3,
+        ),
+        one(
+            "focus groups off, as JSON",
+            &["hire", "newbie", "--home-group", "Work", "--dry-run", "--json"],
+            vec![ok(HOME_GROUPS_FG_OFF), not_found(), ok(r#"{"ok":true,"dryRun":true}"#)],
+            0,
+            3,
+        ),
+        one(
+            "the hire core says focus groups are on",
+            &["hire", "newbie", "--dry-run"],
+            vec![not_found(), ok(r#"{"ok":true,"dryRun":true,"focusGroupsOn":true}"#)],
+            0,
+            2,
+        ),
+        one(
+            "the hire core says they are off: only the Home group",
+            &["hire", "newbie", "--dry-run", "--json"],
+            vec![not_found(), ok(r#"{"ok":true,"dryRun":true,"focusGroupsOn":false}"#)],
+            0,
+            2,
+        ),
+        one(
+            "--focus-group given: only the Home group to ask",
+            &["hire", "newbie", "--focus-group", "Team", "--dry-run"],
+            vec![ok(GROUPS), not_found(), ok(r#"{"ok":true,"dryRun":true}"#)],
+            0,
+            3,
+        ),
+        // In a session: both, the focus group by the core's new id.
+        in_session(one(
+            "in a session: a focus group and a Home group",
+            &["hire", "newbie", "--focus-group", "team", "--home-group", "Home", "--json"],
+            vec![
+                ok(GROUPS),
+                ok(HOME_GROUPS),
+                ok(r#"{"ok":true,"id":"w9","steps":[{"step":"create-dir","status":"done"},{"step":"register-workspace","status":"done"}]}"#),
+                ok(r#"{"ok":true}"#),
+                ok(HOME_ADDED),
+            ],
+            0,
+            5,
+        )),
+        in_session(one(
+            "in a session, as text: the assign refused, the Home group still placed",
+            &["hire", "newbie", "--focus-group", "Team", "--home-group", "h3"],
+            vec![
+                ok(GROUPS),
+                ok(HOME_GROUPS),
+                ok(r#"{"ok":true,"id":"w9","steps":[{"step":"create-dir","status":"done"},{"step":"register-workspace","status":"done"}]}"#),
+                Reply::Answer(403, r#"{"ok":false,"error":{"code":"focus_group_needs_person","hint":"a person's"}}"#.to_string()),
+                ok(HOME_ADDED),
+            ],
+            1,
+            5,
+        )),
+        in_session(one(
+            "in a session: a dry run asks the person",
+            &["hire", "newbie", "--dry-run"],
+            vec![ok(r#"{"ok":true,"dryRun":true,"hire":"allowed","focusGroupsOn":true}"#)],
+            0,
+            1,
+        )),
+        in_session(one(
+            "in a session: --focus-group none is a person's",
+            &["hire", "newbie", "--focus-group", "None"],
+            vec![],
+            3,
+            0,
+        )),
     ];
     check(&rig, v);
 }

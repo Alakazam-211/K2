@@ -115,6 +115,7 @@ pub mod help;
 pub mod help_advanced;
 pub mod help_deprecated;
 pub mod help_internal;
+pub mod home_group;
 pub mod hooks;
 pub mod hostchat;
 pub mod hostmail;

@@ -116,6 +116,8 @@ WORKSPACE
                                         focusGroup
   focus-group [list]                    The sidebar's focus groups (create, rename, add and
                                         remove are a person's: `k2 focus-group --help`)
+  home-group [list]                     Your person's Home groups (an agent you hired goes in
+                                        one: `k2 home-group --help`)
   workspace launch [<path>]             Smart cascade: attach|wake|spawn
   workspace profile [<path>]            Read workspace agent's AGENT.md
   workspace update --field <f> --value <v>

@@ -494,9 +494,10 @@ pub fn plan(h: &mut Hire) -> R<()> {
         }
     }
 
-    // 291: the conf (what makes hire idempotent).
-    // In a session the probe is the owner's route: the hire core looks
-    // for itself and reports each step done or skipped.
+    // 291: --home-group (0.47.1, [`super::place`]), then the conf (what
+    // makes hire idempotent). In a session the probe is the owner's route:
+    // the hire core looks for itself and reports each step done or skipped.
+    super::place::resolve(h)?;
     let conf = if h.in_session {
         obj(vec![])
     } else {
@@ -904,6 +905,7 @@ pub fn plan(h: &mut Hire) -> R<()> {
         }
         actions.push(f);
     }
+    super::place::plan(h, &mut actions);
     for ctx in &a.contexts {
         let ctx = py_strip(ctx).to_string();
         if ctx.is_empty() {
@@ -1108,6 +1110,7 @@ pub fn dry_run(h: &mut Hire) -> R<()> {
             act::set(a, "exitCode", Value::Int(exit.to_string()));
         } else {
             take_template_rows(h, i, &resp, false, 816)?;
+            super::place::seen(h, &resp);
         }
     } else if h.op.token().is_some() {
         let core: Vec<usize> = (0..h.actions.len())
@@ -1132,6 +1135,7 @@ pub fn dry_run(h: &mut Hire) -> R<()> {
                 act::set(&mut dry_body, "preset", s(&h.a.agent_preset));
             }
             let resp = h.post_json("/cli/agents/hire", &dry_body)?;
+            super::place::seen(h, &resp);
             let gerr = match &resp {
                 Value::Object(_) => act::get(&resp, "error").cloned(),
                 _ => None,

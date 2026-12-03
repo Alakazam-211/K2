@@ -30,8 +30,12 @@ WHAT A TEMPLATE IS
     Prints the folder (<hire root>/<handle>, here <hire root>/max;
     k2 agent hire-root) and each file, layer and permission with its
     label: would write · skip · yours, kept (permissions: 3). Read it first.
+    Without --focus-group / --home-group it ends "ask your person: which
+    focus group and which Home group?": ask (the focus group only if
+    focus groups are on), then add the flags.
   Step 2, hire and start it:
-  k2 agent hire --template writer --name "Max" --agent codex --launch
+  k2 agent hire --template writer --name "Max" --agent codex --launch \
+      --focus-group "Client work" --home-group Work
     Writes the folder, ROLE.md, starter notes, context layers and
     .k2/agent/template.lock, then K2 starts the agent and it says hello
     to its person on the Thread (the Thread is the person's chat with
@@ -174,7 +178,10 @@ ERRORS (code (exit): what to do)
   role_required (3)       a Member person: saving needs Owner or Admin
   no_workspace (4)        no such folder or handle registered on this server
   no_folder (4)           add: that path is not a folder
-  not_found (4)           hire: an unknown --connect peer
+  not_found (4)           hire: an unknown --connect peer, --focus-group
+                          or --home-group
+  no_home_groups (4)      hire --home-group: your person has none yet; they
+                          make one on Home
   no_template (4)         upgrade/diff: that agent wasn't made from one
 --- stderr
 --- requests

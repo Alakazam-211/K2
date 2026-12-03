@@ -187,6 +187,11 @@ pub fn apply(h: &mut Hire) -> R<()> {
         let steps = act::get(&resp, "steps")
             .cloned()
             .unwrap_or(Value::Array(vec![]));
+        // 0.47.1: the new workspace's id (`core_id`).
+        h.core_id = match act::get(&resp, "id") {
+            Some(v @ Value::Str(_)) => v.clone(),
+            _ => Value::Null,
+        };
         let mut by_core: Vec<(Value, Value)> = Vec::new();
         for x in py_iter(&steps, 951)? {
             let k = pget(&x, "step", &[(951, "<module>")])?
@@ -418,6 +423,9 @@ pub fn apply(h: &mut Hire) -> R<()> {
     let need_id = pending_at(h, ca).is_some() || pending_at(h, fa).is_some();
     let mut workspace_id = if h.registered {
         act::get(&h.conf, "id").cloned().unwrap_or(Value::Null)
+    } else if h.in_session {
+        // 0.47.1: a session reads no conf (the owner's route).
+        h.core_id.clone()
     } else {
         Value::Null
     };
@@ -500,6 +508,8 @@ pub fn apply(h: &mut Hire) -> R<()> {
             act::set(&mut h.actions[i], "status", s("done"));
         }
     }
+    // 5c (0.47.1): the Home group.
+    super::place::apply(h)?;
 
     // 6: one connection add per peer.
     for i in h.all("connect") {

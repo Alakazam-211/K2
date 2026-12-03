@@ -250,6 +250,8 @@ Focus groups are this server's sidebar groups of workspaces. `k2 focus-group lis
 
 (`focus-groups.create name=<name>`, `focus-groups.rename group=<group> to=<new name>`; `group=none` takes a workspace out of its group.) Run it as printed. The owner or an admin allows it, and the card makes exactly that change, once: don't run the command again. Each further change is its own card.
 
+One exception: an agent you hired yourself (`k2 agent hire` from your own session) goes in an existing group with no card while "Let this agent hire agents" is on: `k2 agent hire … --focus-group <group>`, or later `k2 focus-group add <group> <it>`. Its Home group too: `--home-group <group>`, or `k2 home-group add <group> <it>`. Ask your person which first. Making or renaming a group, and taking an agent out of every group, stay a person's.
+
 ## LLM tokens
 
 `k2 llm tokens list` and `k2 llm tokens status` are yours: each token's state, and `access_expired` when its short-lived access token has expired. That needs nothing: the token is still signed in, and its CLI renews it on its next run (the server default, or a token a chat is using), or K2 within 30 minutes. `needs_login` needs a person to sign it in again: ask your human in your Thread. A recheck of the tokens (`k2 llm tokens refresh`) is a person's; yours is refused `owner_only` (exit 3) and ends with:

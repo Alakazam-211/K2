@@ -1681,6 +1681,16 @@ Focus groups are this server's sidebar groups of workspaces. `"#,
 
 (`focus-groups.create name=<name>`, `focus-groups.rename group=<group> to=<new name>`; `group=none` takes a workspace out of its group.) Run it as printed. The owner or an admin allows it, and the card makes exactly that change, once: don't run the command again. Each further change is its own card.
 
+One exception: an agent you hired yourself (`"#,
+    cli_name!(),
+    r#" agent hire` from your own session) goes in an existing group with no card while "Let this agent hire agents" is on: `"#,
+    cli_name!(),
+    r#" agent hire … --focus-group <group>`, or later `"#,
+    cli_name!(),
+    r#" focus-group add <group> <it>`. Its Home group too: `--home-group <group>`, or `"#,
+    cli_name!(),
+    r#" home-group add <group> <it>`. Ask your person which first. Making or renaming a group, and taking an agent out of every group, stay a person's.
+
 ## LLM tokens
 
 `"#,
@@ -3069,6 +3079,8 @@ mod tests {
             // 0.46.17: focus groups are a person's; each change is a card.
             "k2 permission request focus-groups.assign group=<group> target=<workspace>",
             "focus_group_needs_person",
+            // 0.47.1: an agent's own hire goes in a group with no card.
+            concat!(cli_name!(), " home-group add <group> <it>"),
             // 0.46.17: a person rechecks the LLM tokens; an expired access
             // token needs nothing.
             concat!(cli_name!(), " permission request llm.tokens-refresh token=<id> --why"),

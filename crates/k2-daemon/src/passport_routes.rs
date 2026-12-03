@@ -615,7 +615,10 @@ fn one_reachable_workspace(ws: &str, q: &str) -> bool {
         let conn = db.lock();
         k2_core::workspace::agent_identity::resolve_project_id(&conn, &path)
     };
-    id.is_some_and(|id| id == ws || k2_core::connections::are_local_peers(ws, &id))
+    // 0.47.1: and an agent it hired while "Let this agent hire agents" is
+    // on (its hire covers placing it: `k2 focus-group add <g> <it>` reads
+    // its conf first; `hire_placement`).
+    id.is_some_and(|id| id == ws || k2_core::connections::are_local_peers(ws, &id) || crate::hire_placement::own_hire(ws, &id).is_some())
 }
 
 /// The not-found a passport gets for a name it can't reach: no candidates,

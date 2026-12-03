@@ -137,6 +137,10 @@ _cli_tool_id_for_verb() {
         # terminal it sends the session passport (an agent lists; its
         # changes are refused and asked for with a card), never the owner token.
         focus-group|focus-groups) echo "focus-groups" ;;
+        # 0.47.1: `k2 home-group` rides the hire family's id tool, so inside
+        # a K2 terminal it sends the session passport (an agent places only
+        # an agent it hired), never the owner token.
+        home-group|home-groups) echo "agent-teams" ;;
         # The Org Chart: an `id` tool, so inside a K2 terminal the daemon
         # sees the session passport (the agent's own org, head and read
         # marker), never the owner token.
@@ -1425,6 +1429,7 @@ _k2_takes_dashdash() {
         chat) return 0 ;;                     # chat.sh cmd_chat
         # A group name may start with a dash: after `--` every word is a name.
         focus-group|focus-groups) return 0 ;; # focus-group.sh:177 cmd_focus_group
+        home-group|home-groups) return 0 ;;   # home-group.sh cmd_home_group (0.47.1)
     esac
     case "${1:-} ${2:-}" in
         "compute run") return 0 ;;            # compute-run.sh cmd_compute_run

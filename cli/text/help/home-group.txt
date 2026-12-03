@@ -1,0 +1,34 @@
+Home groups: a person's groups on Home (the group bar), and which agents are in each.
+
+USAGE
+  k2 home-group [list] [--json]                 Your Home groups: name and id
+  k2 home-group add <group> <workspace> [--dry-run] [--json]
+                                                Put an agent in one of them
+  k2 agent hire … --home-group <group>          The same, as part of a hire
+
+  <group>       a Home group's name (any case), the start of exactly one name, or its id
+  <workspace>   handle, name or path ("." = the current directory)
+  --dry-run     Check the group (and the agent); change nothing
+  --json        The daemon's JSON
+  --            Everything after it is a name, even one that starts with -
+
+  Making, renaming or removing a Home group, and taking an agent out of
+  one, are on Home itself (right-click the agent → Move to group…).
+
+WHO
+  The owner and a person signed in to this server: their own Home groups,
+  any agent. An agent: its person's (the server owner's) groups, while
+  "Let this agent hire agents" is on, and only for an agent it hired
+  itself (k2 agent hire from its own session); each placement is on that
+  hire's record (k2 agent instances --instance <id>). Anything else is
+  refused home_group_needs_person (exit 3): a person does it on Home.
+  Ask your person which group before you place an agent.
+
+EXAMPLES
+  k2 home-group
+  k2 home-group add Work scout
+  k2 home-group add "Alakazam Labs" ~/k2-agents/scout --dry-run
+
+EXIT CODES
+  0 ok (or nothing to change) · 1 error · 2 bad usage · 3 refused ·
+  4 not found, ambiguous, or no Home groups yet (no_home_groups)

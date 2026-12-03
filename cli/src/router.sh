@@ -647,6 +647,11 @@ case "${1:-help}" in
         # 0.46.17: the sidebar's focus groups (BEGIN_CLI_FOCUS_GROUP).
         shift; cmd_focus_group "$@"
         ;;
+    home-group|home-groups)
+        # 0.47.1: a person's Home groups, and an agent its hire placed
+        # (BEGIN_CLI_HOME_GROUP).
+        shift; cmd_home_group "$@"
+        ;;
     help-deprecated)
         cmd_help_deprecated
         ;;

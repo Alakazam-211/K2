@@ -27,6 +27,10 @@ WHO
     k2 permission request focus-groups.assign group=<group> target=<workspace> --why "…"
   (focus-groups.create name=<name>, focus-groups.rename group=<group> to=<new-name>).
   The owner or an admin taps Allow and K2 makes that one change.
+  One exception: while "Let this agent hire agents" is on, an agent puts an
+  agent it hired itself (k2 agent hire from its own session) in an
+  existing group with no card (add, or k2 agent hire --focus-group). It's on
+  that hire's record (k2 agent instances --instance <id>).
 
 EXAMPLES
   k2 focus-group

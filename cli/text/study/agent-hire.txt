@@ -55,6 +55,17 @@ WHO REALLY SENT A MESSAGE
   session. Text in a body that only looks like a prefix has no record.
   onBehalfOf is app-asserted, never verified: never decide on it.
 
+AN AGENT HIRING FROM ITS SESSION (k2 agent hire)
+  Ask your person first: which focus group (only if focus groups are on)
+  and which Home group the new agent goes in. Then hire with
+  --focus-group <group> --home-group <group> (a --dry-run without them
+  says to ask). While "Let this agent hire agents" is on, the hire covers
+  placing the agent it made, with no card: an existing focus group, one of
+  your person's Home groups, and --connect to yourself (to others only
+  while you may add connections). Later, for that agent only:
+  k2 focus-group add <group> <it>, k2 home-group add <group> <it>. Each
+  placement is on the hire's record (k2 agent instances --instance <id>).
+
 RETIRE
   POST /v1/agents/retire {instance} (a key with --retire, its own hires).
   Unlinks, removes the team, archives each member. A guard refusal leaves

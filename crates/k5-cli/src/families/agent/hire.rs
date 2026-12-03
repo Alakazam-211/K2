@@ -6,14 +6,15 @@
 //!    folder ([`plan`]).
 //! 2. The look-ups that fail fast: `--agent` (`/cli/presets/list`),
 //!    `--project` (`/cli/project-group/show`), `--color`, `--focus-group`
-//!    (`/cli/focus-groups/list`), then the conf (`/cli/agent/conf`) and,
+//!    (`/cli/focus-groups/list`), `--home-group` (`/cli/agents/home-groups`,
+//!    [`place`]), then the conf (`/cli/agent/conf`) and,
 //!    for a workspace already there, its layers (`/cli/context/layers`).
 //! 3. The plan: one action per step, each `pending` or `skipped`, and the
 //!    connect targets resolved by the daemon (`/cli/connections`).
 //! 4. A dry run asks the hire core the same question and prints the plan.
 //! 5. Else each step in turn ([`apply`]): the hire core
 //!    (`/cli/agents/hire`), the settings (`/cli/workspace/set`), the name,
-//!    color and focus group of the new workspace, the connections, the
+//!    color, focus group and Home group of the new workspace, the connections, the
 //!    projects, the context layers, the launch, the hello, the onboard
 //!    message and the App's handover. A failed step is reported and the
 //!    rest go on, unless the workspace itself couldn't be made.
@@ -42,6 +43,7 @@ mod apply;
 mod color;
 mod emit;
 mod http;
+mod place;
 mod plan;
 
 use super::{cli, dumps, obj, s};
@@ -81,6 +83,8 @@ pub struct HireArgs {
     pub db_access: String,
     pub color: String,
     pub focus_group: String,
+    /// `--home-group` as typed (0.47.1): one of the person's Home groups.
+    pub home_group: String,
     /// `--take-app` as typed; the block strips it.
     pub take_app: String,
     /// The `--brief` file's text, as `$(cat file)` gives it, read the way
@@ -226,6 +230,14 @@ fn parse_words(rest: &[&str], agent_passport: bool) -> Result<Option<HireArgs>, 
                     rest,
                     i,
                     "--focus-group requires a group name or id (or none)",
+                )?
+                .to_string()
+            }
+            "--home-group" => {
+                a.home_group = value(
+                    rest,
+                    i,
+                    "--home-group requires a Home group name or id (ask your person which)",
                 )?
                 .to_string()
             }
@@ -441,8 +453,14 @@ pub fn session_stop(a: &HireArgs, passport: bool) -> Option<Vec<String>> {
     if !a.color.is_empty() {
         refused.push("--color".to_string());
     }
-    if !a.focus_group.is_empty() {
-        refused.push("--focus-group".to_string());
+    // 0.47.1: into a group the hire covers; out of every group is a person's.
+    let fl = a
+        .focus_group
+        .to_ascii_lowercase()
+        .trim_matches(|c: char| c.is_ascii_whitespace())
+        .to_string();
+    if matches!(fl.as_str(), "none" | "off" | "-") {
+        refused.push(format!("--focus-group {}", a.focus_group));
     }
     if a.launch && a.template.is_empty() {
         refused.push("--launch (with no --template)".to_string());
@@ -688,6 +706,12 @@ pub(super) struct Hire<'a> {
     /// `AFROM`: who the hello and the onboard message are from in a
     /// session.
     pub from: String,
+    /// `wanted_home` (0.47.1 `--home-group`): the group's id and name.
+    pub wanted_home: Option<(String, String)>,
+    /// `focus_groups_on`: what the daemon said, if it did.
+    pub focus_groups_on: Option<bool>,
+    /// `core_id`: the hire core's `id` (a string), else `None`.
+    pub core_id: Value,
 }
 
 impl Hire<'_> {
@@ -827,6 +851,9 @@ pub fn hire(
         persona_content: None,
         in_session,
         from: from.to_string(),
+        wanted_home: None,
+        focus_groups_on: None,
+        core_id: Value::Null,
     };
     let exit = match run_block(&mut h) {
         Ok(()) => Exit::Ok,
@@ -950,7 +977,7 @@ mod tests {
             "--context",
             "wiki",
             "--focus-group",
-            "f",
+            "None",
             "--enabled",
             "true",
             "--color",
@@ -961,7 +988,7 @@ mod tests {
         assert_eq!(
             lines[0],
             format!(
-                "Error: in a session, {} agent hire acts as this agent, and these steps are a person's: --mode k2so, --enabled, --color, --focus-group, --launch (with no --template), --context ~x (a path). Nothing was sent.",
+                "Error: in a session, {} agent hire acts as this agent, and these steps are a person's: --mode k2so, --enabled, --color, --focus-group None, --launch (with no --template), --context ~x (a path). Nothing was sent.",
                 cli()
             )
         );
@@ -985,6 +1012,11 @@ mod tests {
             "wiki",
             "--onboard",
             "hi",
+            // 0.47.1: the hire covers putting it in a group.
+            "--focus-group",
+            "Infra",
+            "--home-group",
+            "Labs",
         ])
         .unwrap();
         assert_eq!(session_stop(&ok, true), None);

@@ -317,6 +317,20 @@ fn default_true() -> bool {
     true
 }
 
+/// The new k5 command's default: `k2_client::app_settings_view`'s, so the
+/// daemon and the app read a file that leaves it out the same way.
+pub const K5_CLI_BETA_DEFAULT: bool = k2_client::app_settings_view::K5_CLI_BETA_DEFAULT;
+
+fn default_k5_cli_beta() -> bool {
+    K5_CLI_BETA_DEFAULT
+}
+
+/// `k5CliDefaultApplied` is written only where the k5 program is the
+/// default: brand k2's settings file stays as it was.
+fn k5_cli_mark_unwritten(applied: &bool) -> bool {
+    !K5_CLI_BETA_DEFAULT && !*applied
+}
+
 fn default_auto_prepare() -> bool {
     crate::deploy::AUTO_PREPARE_DEFAULT
 }
@@ -577,11 +591,21 @@ pub struct AppSettings {
     /// New k5 command (Beta): the `k2` and `k5` commands run the k5 binary
     /// instead of the shell script, when this release has the binary and
     /// it is this release's (`k2_client::cli_install`, `crate::cli_stage`).
-    /// Owner only, off by default. It changes only through `/cli/k5-cli`,
-    /// which re-points the commands at once; a settings write refuses it.
-    /// Wire name `k5CliBeta`.
-    #[serde(default)]
+    /// Owner only. Off by default in brand k2; on by default in brand k5
+    /// (0.47.0, Rosson 12-02: [`K5_CLI_BETA_DEFAULT`], and a file K2 wrote
+    /// is moved over once by [`apply_k5_cli_default`]). It changes only
+    /// through `/cli/k5-cli`, which re-points the commands at once; a
+    /// settings write refuses it. Wire name `k5CliBeta`.
+    #[serde(default = "default_k5_cli_beta")]
     pub k5_cli_beta: bool,
+    /// The 0.47.0 "k5 on by default" pass ran for this settings file (wire
+    /// `k5CliDefaultApplied`, [`apply_k5_cli_default`]). While true, only
+    /// the owner's `/cli/k5-cli` changes `k5CliBeta`, so a switch back to
+    /// the script sticks. Only a build where the k5 program is the default
+    /// (brand k5) writes it; brand k2's file never holds it. Neither a
+    /// settings write nor a reset sets it.
+    #[serde(default, skip_serializing_if = "k5_cli_mark_unwritten")]
+    pub k5_cli_default_applied: bool,
     /// The setup checklist (prd-setup-checklist-v1): whether the app shows
     /// it. Owner only. Off by default, so an updating server keeps it off;
     /// a brand-new server's first boot writes it on
@@ -1507,7 +1531,8 @@ impl Default for AppSettings {
             home_chat_push_previews: true,
             link_previews: true,
             board_file_preview: false,
-            k5_cli_beta: false,
+            k5_cli_beta: default_k5_cli_beta(),
+            k5_cli_default_applied: false,
             setup_checklist: false,
             kessel_first_run: false,
             video_rooms_preview: true,
@@ -1933,6 +1958,85 @@ pub fn apply_card_tiers_default(owner_turned_off: &dyn Fn() -> bool) -> Result<C
     Ok(outcome)
 }
 
+/// The settings key that records the 0.47.0 "k5 on by default" pass.
+pub const K5_CLI_DEFAULT_KEY: &str = "k5CliDefaultApplied";
+
+/// What [`apply_k5_cli_default`] found and did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum K5CliDefault {
+    /// Not a build where the k5 program is the default (brand k2): nothing
+    /// read, nothing written.
+    NotThisBuild,
+    /// No settings file (or one that isn't a JSON object): the default
+    /// (on) is what every reader sees. Nothing written.
+    NoFile,
+    /// The pass ran before: nothing touched.
+    AlreadyApplied,
+    /// It was on already: marked, nothing else changes.
+    KeptOn,
+    /// Stored off and the Access Audit's last `k5_cli.switch` line says a
+    /// person turned it off (in K2 or here): marked, left off.
+    KeptOffByOwner,
+    /// Stored off with no person's off on record (K2 wrote `false` on
+    /// every save, so a stored false can't be told from "never touched"),
+    /// or never set: turned on, once.
+    TurnedOn,
+    /// The Access Audit (the tie-breaker) couldn't be read: nothing was
+    /// written, and the pass runs again at the next boot.
+    Deferred,
+}
+
+/// The 0.47.0 one-time move to "the k5 program by default" (Rosson 12-02)
+/// for a settings file that already exists: the one K2 wrote, which the
+/// home move brings along, says `k5CliBeta: false` whether or not anyone
+/// chose it. Called at daemon boot, before the commands are linked.
+///
+/// Brand k2 ([`K5_CLI_BETA_DEFAULT`] off): [`K5CliDefault::NotThisBuild`],
+/// nothing read. Otherwise the shape of [`apply_card_tiers_default`]:
+/// `owner_turned_off` (`Some(true)`: the Access Audit's last
+/// `k5_cli.switch` line says off; `None`: the audit can't be read) is the
+/// tie-breaker, anything else turns it on, once, and
+/// [`K5_CLI_DEFAULT_KEY`] is written in the same write, so a later switch
+/// back to the script sticks. Every other key is left as it was.
+pub fn apply_k5_cli_default(owner_turned_off: &dyn Fn() -> Option<bool>) -> Result<K5CliDefault, String> {
+    apply_k5_cli_default_in(K5_CLI_BETA_DEFAULT, owner_turned_off)
+}
+
+/// [`apply_k5_cli_default`] with the build's default given (`on_by_default`),
+/// so either brand's pass is proved in any build.
+pub fn apply_k5_cli_default_in(on_by_default: bool, owner_turned_off: &dyn Fn() -> Option<bool>) -> Result<K5CliDefault, String> {
+    if !on_by_default {
+        return Ok(K5CliDefault::NotThisBuild);
+    }
+    let _guard = settings_lock().lock();
+    let file = settings_file();
+    let raw = match fs::read_to_string(&file) {
+        Ok(raw) => raw,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(K5CliDefault::NoFile),
+        Err(e) => return Err(format!("read {file:?}: {e}")),
+    };
+    let Ok(serde_json::Value::Object(mut obj)) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Ok(K5CliDefault::NoFile);
+    };
+    if obj.get(K5_CLI_DEFAULT_KEY) == Some(&serde_json::Value::Bool(true)) {
+        return Ok(K5CliDefault::AlreadyApplied);
+    }
+    let outcome = match obj.get("k5CliBeta").and_then(serde_json::Value::as_bool) {
+        Some(true) => K5CliDefault::KeptOn,
+        Some(false) => match owner_turned_off() {
+            None => return Ok(K5CliDefault::Deferred),
+            Some(true) => K5CliDefault::KeptOffByOwner,
+            Some(false) => K5CliDefault::TurnedOn,
+        },
+        None => K5CliDefault::TurnedOn,
+    };
+    obj.insert("k5CliBeta".to_string(), serde_json::Value::Bool(outcome != K5CliDefault::KeptOffByOwner));
+    obj.insert(K5_CLI_DEFAULT_KEY.to_string(), serde_json::Value::Bool(true));
+    let json = serde_json::to_string_pretty(&serde_json::Value::Object(obj)).map_err(|e| format!("serialize settings: {e}"))?;
+    write_settings_file(&json)?;
+    Ok(outcome)
+}
+
 /// What [`apply_new_server_defaults`] found and did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NewServerDefaults {
@@ -1980,6 +2084,9 @@ pub fn apply_new_server_defaults(server_in_use: &dyn Fn() -> bool) -> Result<New
         kessel_first_run: true,
         permission_cards_default_applied: true,
         card_tiers_default_applied: true,
+        // Its k5CliBeta is the default already (on in brand k5), so the
+        // k5 pass leaves the file alone on the next boot.
+        k5_cli_default_applied: K5_CLI_BETA_DEFAULT,
         ..AppSettings::default()
     };
     let json = serde_json::to_string_pretty(&settings).map_err(|e| format!("serialize settings: {e}"))?;
@@ -2431,35 +2538,115 @@ mod tests {
         assert!(!old.kessel_first_run, "missing reads as off");
     }
 
-    /// New k5 command (Beta): off by default, wire name `k5CliBeta`, and an
-    /// old file without it reads as off.
+    /// New k5 command (Beta): the brand's default (off in brand k2, on in
+    /// brand k5), wire name `k5CliBeta`, and an old file without it reads
+    /// the default. The pass's mark is written only where the default is
+    /// on: brand k2's file never holds `k5CliDefaultApplied`.
     #[test]
-    fn k5_cli_beta_is_off_by_default_under_its_wire_name() {
-        assert!(!AppSettings::default().k5_cli_beta);
+    fn k5_cli_beta_is_the_brands_default_under_its_wire_name() {
+        assert_eq!(AppSettings::default().k5_cli_beta, K5_CLI_BETA_DEFAULT);
+        assert_eq!(K5_CLI_BETA_DEFAULT, crate::brand::BRAND_ID == "k5", "on by default in brand k5 alone");
         let mut v = serde_json::to_value(AppSettings::default()).expect("json");
-        assert_eq!(v["k5CliBeta"], serde_json::json!(false), "wire name");
-        v["k5CliBeta"] = serde_json::json!(true);
-        let on: AppSettings = serde_json::from_value(v.clone()).expect("parse");
-        assert!(on.k5_cli_beta);
+        assert_eq!(v["k5CliBeta"], serde_json::json!(K5_CLI_BETA_DEFAULT), "wire name");
+        assert_eq!(
+            v.get(K5_CLI_DEFAULT_KEY).is_some(),
+            K5_CLI_BETA_DEFAULT,
+            "the pass's mark is in the file only where the k5 program is the default"
+        );
+        v["k5CliBeta"] = serde_json::json!(!K5_CLI_BETA_DEFAULT);
+        let flipped: AppSettings = serde_json::from_value(v.clone()).expect("parse");
+        assert_eq!(flipped.k5_cli_beta, !K5_CLI_BETA_DEFAULT, "what the file says is kept");
         v.as_object_mut().expect("object").remove("k5CliBeta");
         let old: AppSettings = serde_json::from_value(v).expect("parse");
-        assert!(!old.k5_cli_beta, "missing reads as off");
+        assert_eq!(old.k5_cli_beta, K5_CLI_BETA_DEFAULT, "missing reads the default");
     }
 
-    /// New k5 command (Beta) stays off on a first install and on an update.
-    /// A fresh server reads off, and the settings file its first boot writes
-    /// says off. A file from an older release (no `k5CliBeta`) reads off
-    /// after every boot pass the daemon runs on it, in the daemon's order,
-    /// and after an ordinary settings write. An owner's on is kept the same
-    /// way: only the owner's `/cli/k5-cli` route changes it.
+    /// The 0.47.0 pass in a build where the k5 program is the default
+    /// (brand k5's, proved here in any build): K2's file (`k5CliBeta:
+    /// false` on every save) turns on once; a person's off on record stays
+    /// off; an on stays on; a file without the key turns on; each is
+    /// marked, and the next pass touches nothing, so a later switch back
+    /// to the script sticks. An unreadable audit writes nothing. In a build
+    /// where it's off by default (brand k2) nothing is read or written.
     #[test]
-    fn k5_cli_beta_stays_off_on_first_install_and_on_update() {
+    fn the_k5_cli_default_pass_turns_k2s_off_on_once() {
+        let _g = TEST_LOCK.lock();
+        let _home = HomeGuard::new();
+        let no_off = || Some(false);
+        let owner_off = || Some(true);
+        let unreadable = || None;
+        let never = || -> Option<bool> { panic!("the audit is read only for a stored off") };
+
+        // Brand k2's build: nothing read, nothing written.
+        fs::write(settings_file(), r#"{"k5CliBeta": false}"#).expect("write");
+        assert_eq!(apply_k5_cli_default_in(false, &never).expect("k2"), K5CliDefault::NotThisBuild);
+        assert_eq!(fs::read_to_string(settings_file()).expect("read"), r#"{"k5CliBeta": false}"#, "brand k2: untouched");
+
+        // No file: the default is what readers see; nothing written.
+        fs::remove_file(settings_file()).expect("rm");
+        assert_eq!(apply_k5_cli_default_in(true, &never).expect("no file"), K5CliDefault::NoFile);
+        assert!(!settings_file().exists());
+
+        // K2's file: stored off, no person's off on record: on, marked, once.
+        fs::write(settings_file(), r#"{"defaultAgent": "codex", "k5CliBeta": false, "permissionCards": true}"#).expect("write");
+        assert_eq!(apply_k5_cli_default_in(true, &no_off).expect("k2 file"), K5CliDefault::TurnedOn);
+        let v = stored_json();
+        assert_eq!((v["k5CliBeta"].as_bool(), v[K5_CLI_DEFAULT_KEY].as_bool()), (Some(true), Some(true)), "{v}");
+        assert_eq!((v["defaultAgent"].as_str(), v["permissionCards"].as_bool()), (Some("codex"), Some(true)), "other keys kept: {v}");
+        // The owner switches back to the script: the next boot keeps it.
+        fs::write(settings_file(), r#"{"k5CliBeta": false, "k5CliDefaultApplied": true}"#).expect("write");
+        assert_eq!(apply_k5_cli_default_in(true, &never).expect("again"), K5CliDefault::AlreadyApplied);
+        assert_eq!(stored_json()["k5CliBeta"], serde_json::json!(false), "the owner's off sticks");
+
+        // A person's off on record (in K2): kept off, marked.
+        fs::write(settings_file(), r#"{"k5CliBeta": false}"#).expect("write");
+        assert_eq!(apply_k5_cli_default_in(true, &owner_off).expect("owner off"), K5CliDefault::KeptOffByOwner);
+        let v = stored_json();
+        assert_eq!((v["k5CliBeta"].as_bool(), v[K5_CLI_DEFAULT_KEY].as_bool()), (Some(false), Some(true)), "{v}");
+
+        // On already (an owner who tried the Beta in K2): kept, marked.
+        fs::write(settings_file(), r#"{"k5CliBeta": true}"#).expect("write");
+        assert_eq!(apply_k5_cli_default_in(true, &never).expect("on"), K5CliDefault::KeptOn);
+        assert_eq!(stored_json()[K5_CLI_DEFAULT_KEY], serde_json::json!(true));
+
+        // Never set (a file from before the switch): on.
+        fs::write(settings_file(), r#"{"defaultAgent": "claude"}"#).expect("write");
+        assert_eq!(apply_k5_cli_default_in(true, &never).expect("missing"), K5CliDefault::TurnedOn);
+        assert_eq!(stored_json()["k5CliBeta"], serde_json::json!(true));
+
+        // The audit can't be read: nothing written, the next boot tries again.
+        fs::write(settings_file(), r#"{"k5CliBeta": false}"#).expect("write");
+        assert_eq!(apply_k5_cli_default_in(true, &unreadable).expect("deferred"), K5CliDefault::Deferred);
+        assert_eq!(fs::read_to_string(settings_file()).expect("read"), r#"{"k5CliBeta": false}"#, "nothing written");
+
+        // Not a JSON object: the readers' defaults; nothing written.
+        fs::write(settings_file(), "not json").expect("write");
+        assert_eq!(apply_k5_cli_default_in(true, &never).expect("garbage"), K5CliDefault::NoFile);
+        assert_eq!(fs::read_to_string(settings_file()).expect("read"), "not json");
+
+        // This build's own pass is the brand's.
+        fs::write(settings_file(), r#"{"k5CliBeta": false}"#).expect("write");
+        let want = if K5_CLI_BETA_DEFAULT { K5CliDefault::TurnedOn } else { K5CliDefault::NotThisBuild };
+        assert_eq!(apply_k5_cli_default(&no_off).expect("this build"), want);
+    }
+
+    /// New k5 command (Beta) keeps the brand's default (off in brand k2, on
+    /// in brand k5) on a first install and on an update. A fresh server
+    /// reads the default, and the settings file its first boot writes says
+    /// it. A file from an older release (no `k5CliBeta`) reads the default
+    /// after every boot pass the daemon runs on it, in the daemon's order,
+    /// and after an ordinary settings write. An owner's choice the other
+    /// way is kept the same way: only the owner's `/cli/k5-cli` route
+    /// changes it.
+    #[test]
+    fn k5_cli_beta_keeps_the_brands_default_on_first_install_and_on_update() {
         let _g = TEST_LOCK.lock();
         let _home = HomeGuard::new();
         let _env = crate::test_env::EnvVar::remove("K2_APPS");
+        let d = K5_CLI_BETA_DEFAULT;
         let off_now = |when: &str| {
-            assert!(!load().k5_cli_beta, "load reads off {when}");
-            assert!(!k5_cli_beta(), "the commands' heal reads off {when}");
+            assert_eq!(load().k5_cli_beta, d, "load reads the default {when}");
+            assert_eq!(k5_cli_beta(), d, "the commands' heal reads the default {when}");
         };
         // The daemon's boot passes over an existing file, in its order.
         let boot = |when: &str| {
@@ -2467,13 +2654,14 @@ mod tests {
             migrate_legacy_apps_switch().expect("apps pass");
             assert_eq!(apply_new_server_defaults(&not_in_use).expect("new server pass"), NewServerDefaults::HasFile, "{when}");
             scrub_legacy_companion_block().expect("companion scrub");
+            assert_ne!(apply_k5_cli_default(&|| Some(false)).expect("k5 pass"), K5CliDefault::Deferred, "{when}");
         };
 
         // First install: no file, then the first boot writes one.
         assert!(!settings_file().exists());
         off_now("with no settings file");
         assert_eq!(apply_new_server_defaults(&not_in_use).expect("first boot"), NewServerDefaults::TurnedOn);
-        assert_eq!(stored_json()["k5CliBeta"], serde_json::json!(false), "the first boot writes it off");
+        assert_eq!(stored_json()["k5CliBeta"], serde_json::json!(d), "the first boot writes the default");
         off_now("after the first boot");
         boot("the second boot");
         off_now("after the second boot");
@@ -2491,17 +2679,23 @@ mod tests {
             off_now(&format!("before the boot, for {raw}"));
             boot(raw);
             off_now(&format!("after the boot, for {raw}"));
-            assert_ne!(stored_json().get("k5CliBeta"), Some(&serde_json::json!(true)), "never stored on, for {raw}");
+            assert_ne!(stored_json().get("k5CliBeta"), Some(&serde_json::json!(!d)), "never stored the other way, for {raw}");
             update(serde_json::json!({"defaultAgent": "claude"})).expect("an ordinary write");
-            assert_eq!(stored_json()["k5CliBeta"], serde_json::json!(false), "a write stores it off, for {raw}");
+            assert_eq!(stored_json()["k5CliBeta"], serde_json::json!(d), "a write stores the default, for {raw}");
             off_now(&format!("after a write, for {raw}"));
         }
 
-        // An owner who turned it on keeps it on through the same passes.
-        fs::write(settings_file(), r#"{"appsPreview": true, "companion": {}, "k5CliBeta": true}"#).expect("write settings.json");
-        boot("an owner's on");
+        // An owner who chose the other way keeps it through the same
+        // passes (in brand k5 the pass has run: its mark is there).
+        let other = if d {
+            r#"{"appsPreview": true, "companion": {}, "k5CliBeta": false, "k5CliDefaultApplied": true}"#
+        } else {
+            r#"{"appsPreview": true, "companion": {}, "k5CliBeta": true}"#
+        };
+        fs::write(settings_file(), other).expect("write settings.json");
+        boot("an owner's choice");
         update(serde_json::json!({"defaultAgent": "claude"})).expect("an ordinary write");
-        assert!(load().k5_cli_beta && k5_cli_beta(), "the owner's on is kept");
+        assert!(load().k5_cli_beta != d && k5_cli_beta() != d, "the owner's choice is kept");
     }
 
     #[test]

@@ -14,7 +14,9 @@
 //! binary or `none`, never the script), and POST refuses and changes
 //! nothing. Our build's answers carry no `fixed` key.
 //!
-//! The switch is the `k5CliBeta` setting, off by default. Only this route
+//! The switch is the `k5CliBeta` setting, off by default in brand k2 and
+//! on by default in brand k5 (0.47.0; a settings file K2 wrote is moved
+//! over once at boot, [`boot_default`]). Only this route
 //! changes it (a settings write refuses the key, `settings_routes`), because
 //! a flip also re-points the `k2` and `k5` commands at once: right after the
 //! write it runs the same heal the daemon runs at boot ([`relink`]). A
@@ -152,7 +154,7 @@ pub(crate) fn handle_with(
     }
     if was != on {
         k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
-            "k5_cli.switch",
+            AUDIT_EVENT,
             by,
             if on { "on" } else { "off" },
             "-",
@@ -169,6 +171,58 @@ pub(crate) fn handle_with(
         reteach();
     }
     CliResponse::ok_json(answer.to_string())
+}
+
+/// The Access Audit event a flip of the switch writes.
+pub const AUDIT_EVENT: &str = "k5_cli.switch";
+
+/// The daemon's boot step, before the commands are linked: the 0.47.0
+/// "k5 on by default" pass (`k2_core::app_settings::apply_k5_cli_default`;
+/// brand k2: nothing). Its tie-breaker is the Access Audit's last
+/// [`AUDIT_EVENT`] line: an "off" there is a person's switch back to the
+/// script (in K2 or here), and it stays. An audit that can't be read
+/// defers the pass to the next boot. A turn-on is written to the audit.
+pub fn boot_default() -> k2_core::app_settings::K5CliDefault {
+    use k2_core::app_settings::K5CliDefault;
+    let outcome = match k2_core::app_settings::apply_k5_cli_default(&audit_says_off) {
+        Ok(o) => o,
+        Err(e) => {
+            k2_core::log_debug!("ERROR [k5-cli] default pass: {e}");
+            K5CliDefault::Deferred
+        }
+    };
+    match outcome {
+        K5CliDefault::NotThisBuild | K5CliDefault::AlreadyApplied | K5CliDefault::NoFile => {}
+        K5CliDefault::TurnedOn => {
+            k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(AUDIT_EVENT, CLI_NAME, "on", "-", "-", "boot"));
+            k2_core::log_debug!("[k5-cli] default pass: the {CLI_NAME} program is on (on by default from 0.47.0)");
+        }
+        other => k2_core::log_debug!("[k5-cli] default pass: {other:?}"),
+    }
+    outcome
+}
+
+/// `Some(true)` when the Access Audit's last [`AUDIT_EVENT`] line says
+/// off, `Some(false)` when it says on or there is none, `None` when the
+/// audit can't be read.
+fn audit_says_off() -> Option<bool> {
+    match k2_core::auth_audit::read_all() {
+        Ok(lines) => Some(last_switch_is_off(&lines)),
+        Err(e) => {
+            k2_core::log_debug!("ERROR [k5-cli] default pass deferred: the Access Audit can't be read ({e})");
+            None
+        }
+    }
+}
+
+/// Whether the last [`AUDIT_EVENT`] line in `lines` says off.
+fn last_switch_is_off(lines: &[Value]) -> bool {
+    lines
+        .iter()
+        .rev()
+        .find(|l| l["event"] == AUDIT_EVENT)
+        .and_then(|l| l["outcome"].as_str())
+        .is_some_and(|o| o == "off")
 }
 
 /// Rewrite every workspace's AGENTS.md and K2's own skills for the command
@@ -232,8 +286,8 @@ pub fn relink() -> Value {
 
 /// After a settings reset: the switch is back off, so a heal puts the
 /// script back when it was on. Off the request's thread.
-pub fn after_reset(was_on: bool) {
-    if !was_on || cfg!(test) {
+pub fn after_reset(was_on: bool, now_on: bool) {
+    if was_on == now_on || cfg!(test) {
         return;
     }
     let _ = std::thread::Builder::new().name("k5-cli-relink".into()).spawn(|| {
@@ -251,6 +305,19 @@ mod tests {
     use k2_core::connect_users::{self, Role};
 
     const OWNER: &str = "k5-cli-route-owner-token";
+
+    /// The pass's tie-breaker reads the LAST switch line: an off after an
+    /// on is a person's off; an on after an off, or no line, is not; other
+    /// events never count.
+    #[test]
+    fn the_default_pass_reads_the_last_switch_line() {
+        let line = |event: &str, outcome: &str| json!({"event": event, "outcome": outcome});
+        assert!(!last_switch_is_off(&[]));
+        assert!(last_switch_is_off(&[line(AUDIT_EVENT, "on"), line(AUDIT_EVENT, "off")]));
+        assert!(last_switch_is_off(&[line(AUDIT_EVENT, "off"), line("card-tiers-switch", "cardTiers on")]));
+        assert!(!last_switch_is_off(&[line(AUDIT_EVENT, "off"), line(AUDIT_EVENT, "on")]));
+        assert!(!last_switch_is_off(&[line("card-tiers-switch", "off")]));
+    }
 
     fn session(name: &str, role: Role) -> String {
         connect_users::add_user(name, "password123").expect("add_user");

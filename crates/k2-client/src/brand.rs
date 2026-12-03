@@ -203,7 +203,7 @@ pub fn root_helper_install_fetch(version: &str) -> String {
 pub const RELEASES_URL_PREFIX: &str = concat!("https://github.com/", release_repo!(), "/releases/");
 
 /// `a == b`, byte for byte, in a `const`.
-const fn same_text(a: &str, b: &str) -> bool {
+pub(crate) const fn same_text(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {
         return false;

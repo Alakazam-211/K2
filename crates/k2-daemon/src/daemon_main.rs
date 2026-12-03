@@ -685,6 +685,11 @@ async fn async_main() {
     // 0.46.11 pass and the admin sync, the 0.46.20 "on by default" pass,
     // then read `cardTiers` and `generalCards`.
     let (permission_cards_default, tiers_boot) = crate::card_tiers::boot_sequence();
+    // The k5 program on by default (brand k5, 0.47.0): a settings file K2
+    // wrote (`k5CliBeta: false`) is moved over once, a person's switch
+    // back to the script kept. Before the commands are linked (below).
+    // Brand k2: nothing.
+    let _ = crate::cli_beta_routes::boot_default();
     // Agent templates (prd-agent-templates-v1 AT6): the loader checks each
     // template's `suggest` against the V1 action catalog, which lives here.
     crate::hire_routes::install_template_action_check();

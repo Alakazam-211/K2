@@ -35,9 +35,22 @@ pub struct AppSettingsView {
     #[serde(default)]
     pub wake_scheduler: WakeSchedulerView,
     /// New k5 command (Beta): the `k2` and `k5` links run the k5 binary when
-    /// it is there and is this release's. Off by default.
-    #[serde(default)]
+    /// it is there and is this release's. Missing, it is
+    /// [`K5_CLI_BETA_DEFAULT`]: off in brand k2, on in brand k5.
+    #[serde(default = "k5_cli_beta_default")]
     pub k5_cli_beta: bool,
+}
+
+/// The new k5 command's default (`k5CliBeta` when the file doesn't say):
+/// on in brand k5 from 0.47.0 (Rosson 12-02), the brand whose command is
+/// `k5` and that still carries the shell CLI the owner can switch back to;
+/// off in every other brand (brand k2 as before; a brand with no shell CLI
+/// runs the k5 program by build, `cli_install::CLI_NO_BASH`).
+pub const K5_CLI_BETA_DEFAULT: bool =
+    crate::brand::same_text(crate::brand::BRAND_ID, k2_brand::bridge::RECEIVE_BRAND) && !crate::brand::CLI_NO_BASH;
+
+fn k5_cli_beta_default() -> bool {
+    K5_CLI_BETA_DEFAULT
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -74,7 +87,7 @@ impl Default for AppSettingsView {
             airgap: false,
             board_file_preview: false,
             wake_scheduler: WakeSchedulerView::default(),
-            k5_cli_beta: false,
+            k5_cli_beta: K5_CLI_BETA_DEFAULT,
         }
     }
 }
@@ -107,7 +120,26 @@ mod tests {
         assert_eq!(d.wake_scheduler.mode, "on_demand");
         assert_eq!(d.wake_scheduler.interval_minutes, 1);
         assert!(!d.wake_scheduler.wake_system);
-        assert!(!d.k5_cli_beta, "the new k5 command is off by default");
+        assert_eq!(d.k5_cli_beta, K5_CLI_BETA_DEFAULT, "the new k5 command's default is the brand's");
+    }
+
+    /// The new k5 command is on by default in brand k5 alone: off in brand
+    /// k2 (as before 0.47.0), and in a brand with no shell CLI (the k5
+    /// program is its command by build). A file that leaves the key out
+    /// reads the default; one that says it reads what it says.
+    #[test]
+    fn the_k5_cli_default_is_brand_k5s_alone() {
+        let k5 = crate::brand::BRAND_ID == "k5";
+        assert_eq!(K5_CLI_BETA_DEFAULT, k5 && !crate::brand::CLI_NO_BASH, "brand {}", crate::brand::BRAND_ID);
+        if crate::brand::BRAND_ID == "k2" {
+            assert!(!K5_CLI_BETA_DEFAULT, "brand k2 keeps the script by default");
+        }
+        if k5 {
+            assert!(K5_CLI_BETA_DEFAULT, "brand k5 runs the k5 program by default");
+        }
+        assert_eq!(parse(r#"{"airgap": false}"#).k5_cli_beta, K5_CLI_BETA_DEFAULT, "missing reads the default");
+        assert!(parse(r#"{"k5CliBeta": true}"#).k5_cli_beta);
+        assert!(!parse(r#"{"k5CliBeta": false}"#).k5_cli_beta, "a stored off is kept in every brand");
     }
 
     #[test]

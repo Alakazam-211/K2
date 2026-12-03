@@ -676,6 +676,16 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
             crate::cli_beta_routes::PATH
         ));
     }
+    // Where the k5 program is the default (brand k5), the mark of its
+    // one-time pass is the boot's alone: clearing it would let the next
+    // boot turn an owner's switch back to the script on again.
+    if k2_core::app_settings::K5_CLI_BETA_DEFAULT && partial.get(k2_core::app_settings::K5_CLI_DEFAULT_KEY).is_some() {
+        return forbidden(format!(
+            "\"{}\" is set only by the boot; the switch changes through POST {} (Owner only)",
+            k2_core::app_settings::K5_CLI_DEFAULT_KEY,
+            crate::cli_beta_routes::PATH
+        ));
+    }
     // SOC 2 report card (§1.4): compliance is off by default and only the
     // Owner turns it on or off, through its own audited route; never a plain
     // settings write, of any role, the owner token included.
@@ -862,8 +872,9 @@ pub fn handle_settings_reset_as(actor: SettingsActor, by: &str) -> CliResponse {
     // route changes it, with this computer's check for the owner token.
     match k2_core::app_settings::reset() {
         Ok(defaults) => {
-            // The new k5 command is off again: the script goes back on the links.
-            crate::cli_beta_routes::after_reset(k5_cli_was);
+            // The new k5 command is back to its default (off in brand k2: the
+            // script goes back on the links; on in brand k5).
+            crate::cli_beta_routes::after_reset(k5_cli_was, defaults.k5_cli_beta);
             // Back off: other brands' sessions end, audited.
             crate::cross_brand_clients::after_write(cross_brand_was, defaults.cross_brand_clients, by);
             // Saved LLM logins back to the default store (files in 0.46.6);

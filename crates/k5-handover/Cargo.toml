@@ -12,6 +12,9 @@ path = "src/main.rs"
 
 [dependencies]
 k2-client = { path = "../k2-client" }
+# The brand mark kept in the binary (`k2_brand::mark::keep`, first in
+# main): the signer and K2 0.46.20's peer check read it from the file.
+k2-brand = { path = "../k2-brand" }
 
 # The brand decides whether this binary does anything (k2_bridge_receive).
 [build-dependencies]

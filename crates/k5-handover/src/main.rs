@@ -11,6 +11,7 @@
 //! refusal line and exits 2.
 
 fn main() {
+    k2_brand::mark::keep();
     // `--version` is the release scripts' exec check (AMFI): it runs
     // nothing else.
     if std::env::args_os().nth(1).is_some_and(|a| a == "--version") {

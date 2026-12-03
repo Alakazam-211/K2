@@ -115,6 +115,20 @@ pub trait Os {
     /// Stop listening (removes the socket).
     fn gate_close(&self);
 
+    // ── the commit and the undo never cross (M1, `commit_gate`) ───────
+    /// Before any undo step: under `commit.lock` in `dir`, `undo-begun`;
+    /// from then on K5's daemon writes no marker (a commit in flight
+    /// finishes first).
+    fn veto_commit(&self, dir: &Path) -> Result<(), String>;
+    /// A new run: K5's daemon may commit again.
+    fn clear_veto(&self, dir: &Path) -> Result<(), String>;
+
+    // ── one run at a time ─────────────────────────────────────────────
+    /// The engine's own lock in `dir` (K5's journal folder) for a whole
+    /// `run`, `recover` or `undo`; let go when the returned value drops
+    /// (or the process dies). `Err` when another run holds it.
+    fn run_lock(&self, dir: &Path) -> Result<Box<dyn std::any::Any>, String>;
+
     // ── this computer's other accounts ──────────────────────────────
     /// Other accounts whose home has a `.k2` not taken over, or whose home
     /// can't be read (S4: fail closed). Homes from the directory service.
@@ -139,10 +153,20 @@ pub fn wait_until(os: &dyn Os, secs: u64, step_ms: u64, mut cond: impl FnMut() -
 }
 
 /// A home in the multi-user guard: K2 is in use there unless `~/.k2` is
-/// missing or a link (taken over). `Err` = unreadable (assume in use).
+/// missing, or a link that a takeover left (its target is that home's own
+/// `~/.k5`, compared canonically: the rule `home_choice` holds a K5 home
+/// to). Any other link (K2's home on another disk, say) is K2 in use.
+/// `Err` = unreadable (assume in use).
 pub fn home_uses_k2(home: &Path) -> Result<bool, String> {
-    match std::fs::symlink_metadata(home.join(super::plan::predecessor::HOME_DIR)) {
-        Ok(m) if m.file_type().is_symlink() => Ok(false),
+    let k2 = home.join(super::plan::predecessor::HOME_DIR);
+    match std::fs::symlink_metadata(&k2) {
+        Ok(m) if m.file_type().is_symlink() => {
+            let taken_over = match (std::fs::canonicalize(&k2), std::fs::canonicalize(crate::paths::k5_home_in(home))) {
+                (Ok(a), Ok(b)) => a == b,
+                _ => false,
+            };
+            Ok(!taken_over)
+        }
         Ok(_) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             // A home we can't list at all is unreadable, not "no K2".

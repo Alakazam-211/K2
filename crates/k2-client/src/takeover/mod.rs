@@ -32,6 +32,7 @@
 //! Dark: [`entry`] does nothing unless this build's brand is k5 and its
 //! brand file allows a takeover. The engine takes any plan (tests, rig).
 
+pub mod commit_gate;
 pub mod entry;
 pub mod handover_hooks;
 pub mod hooks;
@@ -117,6 +118,18 @@ pub struct Takeover<'a> {
 
 type StepResult = Result<(String, Value), (String, Value)>;
 
+/// How an undo ended (M1).
+enum UndoEnd {
+    /// Every step's undo ran (no errors), or it stopped at these.
+    Undone(Vec<String>),
+    /// K5 committed (before the undo, or seen once K5's daemon stopped):
+    /// nothing more is undone; the journal goes to `finish_after_commit`.
+    Committed(Journal),
+}
+
+/// `start-new`'s undo found the commit once K5's daemon was stopped.
+const COMMITTED_DURING_UNDO: &str = "committed-during-undo";
+
 impl<'a> Takeover<'a> {
     pub fn new(plan: Plan, os: &'a dyn Os, hooks: Vec<&'a dyn HandStep>) -> Takeover<'a> {
         Takeover { plan, os, hooks, fail_after: None, kill_after: None }
@@ -199,22 +212,29 @@ impl<'a> Takeover<'a> {
 
     /// Run the takeover. See the module docs for the order.
     pub fn run(&self) -> Outcome {
+        // One run at a time (the Steward's SHOULD): held to the end of the
+        // run, let go with this process if it dies.
+        let mut held = match self.run_lock_if_there() {
+            Ok(h) => h,
+            Err(e) => return Outcome::Refused(e),
+        };
         match Journal::load(self.os, &self.plan.journal) {
             Err(e) => return Outcome::Refused(e),
             Ok(Some(j)) if j.finished => return Outcome::AlreadyDone,
-            // An earlier run stopped after K5's daemon committed: K5 owns
-            // the home; finish what follows the commit, never undo.
-            Ok(Some(j)) if marker::present(self.os, &self.plan.new_home) => return self.finish_after_commit(j),
             Ok(Some(j)) if !j.entries.is_empty() => {
-                // An earlier run stopped half-way (a crash): put K2 back
-                // first, then start over.
-                let errors = self.undo_journal(j);
-                if !errors.is_empty() {
-                    return Outcome::RollbackIncomplete {
-                        step: "an earlier, interrupted run".into(),
-                        why: "the earlier run's steps could not all be undone".into(),
-                        undo_errors: errors,
-                    };
+                // An earlier run stopped half-way (a crash). If K5's daemon
+                // committed, finish (never undo); else put K2 back first,
+                // then start over.
+                match self.undo_journal(j) {
+                    UndoEnd::Committed(j) => return self.finish_after_commit(j),
+                    UndoEnd::Undone(errors) if !errors.is_empty() => {
+                        return Outcome::RollbackIncomplete {
+                            step: "an earlier, interrupted run".into(),
+                            why: "the earlier run's steps could not all be undone".into(),
+                            undo_errors: errors,
+                        };
+                    }
+                    UndoEnd::Undone(_) => {}
                 }
             }
             Ok(_) => {}
@@ -223,6 +243,25 @@ impl<'a> Takeover<'a> {
             Ok(g) => g,
             Err(o) => return o,
         };
+        if held.is_none() {
+            // The journal folder was made by this preflight: take the lock
+            // now, then make sure no other run began in between.
+            held = match self.os.run_lock(&self.plan.journal_dir()) {
+                Ok(h) => Some(h),
+                Err(e) => return Outcome::Refused(e),
+            };
+            match Journal::load(self.os, &self.plan.journal) {
+                Ok(None) => {}
+                Ok(Some(_)) => return Outcome::Refused("another takeover run began meanwhile; nothing was changed".into()),
+                Err(e) => return Outcome::Refused(e),
+            }
+        }
+        let _held = held;
+        // A new run: an earlier run's undo veto goes, so K5's daemon may
+        // commit this one.
+        if let Err(e) = self.os.clear_veto(&self.plan.journal_dir()) {
+            return Outcome::Refused(e);
+        }
         let mut j = Journal::new(self.os.now_secs());
         j.guard = guard.iter().map(|u| format!("{} ({})", u.name, u.why)).collect();
         if let Err(e) = j.save(self.os, &self.plan.journal) {
@@ -291,46 +330,96 @@ impl<'a> Takeover<'a> {
     fn fail(&self, j: Journal, step: &str, why: String) -> Outcome {
         let _ = j.save(self.os, &self.plan.journal);
         // K5's daemon commits as soon as it answers ready, which can come
-        // before a later step fails: after the commit nothing is undone.
-        if marker::present(self.os, &self.plan.new_home) {
-            return match self.finish_after_commit(j) {
+        // before a later step fails, or while the undo begins: after the
+        // commit nothing is undone (undo_journal decides it under the veto).
+        match self.undo_journal(j) {
+            UndoEnd::Committed(j) => match self.finish_after_commit(j) {
                 Outcome::Done(mut notes) => {
                     notes.push(format!("{step} failed after the commit ({why}); nothing was undone"));
                     Outcome::Done(notes)
                 }
                 other => other,
-            };
-        }
-        let errors = self.undo_journal(j);
-        if errors.is_empty() {
-            Outcome::RolledBack { step: step.to_string(), why }
-        } else {
-            Outcome::RollbackIncomplete { step: step.to_string(), why, undo_errors: errors }
+            },
+            UndoEnd::Undone(errors) if errors.is_empty() => Outcome::RolledBack { step: step.to_string(), why },
+            UndoEnd::Undone(errors) => Outcome::RollbackIncomplete { step: step.to_string(), why, undo_errors: errors },
         }
     }
 
-    /// K5's daemon committed (the marker is there) but the engine stopped
-    /// before it finished: the links (if `relink-cli` didn't run), the
-    /// pending flag's removal and the handoff file's `committed`. Nothing
-    /// is undone after the commit.
+    /// The run lock, when K5's journal folder is there already (else there
+    /// is no journal to share yet: [`Takeover::run`] takes it after its
+    /// preflight made the folder).
+    fn run_lock_if_there(&self) -> Result<Option<Box<dyn std::any::Any>>, String> {
+        if self.os.kind(&self.plan.journal_dir()) == Kind::Dir {
+            self.os.run_lock(&self.plan.journal_dir()).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    /// Whether K5 may have committed (M1), failing closed: anything at the
+    /// marker's name in the real new home; L4's move journal at `done` (in
+    /// either home) or unreadable; K5's import record `stored` (in either
+    /// home's `app-state`) or unreadable. The receiver's `committed_in` and
+    /// more, through [`Os`] so the fake machine answers it too.
+    pub fn committed(&self) -> bool {
+        let real = marker::real_home(self.os, &self.plan.new_home);
+        if self.os.kind(&real.join(marker::FILE_NAME)) != Kind::Missing {
+            return true;
+        }
+        let read = |p: &Path| -> Option<Option<Value>> {
+            match self.os.kind(p) {
+                Kind::Missing => None,
+                Kind::File => Some(self.os.read(p).ok().filter(|b| b.len() <= 1 << 20).and_then(|b| serde_json::from_slice::<Value>(&b).ok())),
+                _ => Some(None),
+            }
+        };
+        for home in [&self.plan.old_home, &real] {
+            match read(&crate::home_move::journal_path(home)) {
+                None => {}
+                Some(Some(v)) if v.get("phase").and_then(Value::as_str) != Some("done") => {}
+                Some(_) => return true,
+            }
+            match read(&home.join("app-state").join(crate::k5_bridge::IMPORT_RECORD)) {
+                None => {}
+                Some(Some(v)) if v.get("result").and_then(Value::as_str) != Some(crate::k5_bridge::records::ACK_STORED) => {}
+                Some(_) => return true,
+            }
+        }
+        false
+    }
+
+    /// K5's daemon committed but the engine stopped before it finished (a
+    /// crash, a later step failing, or a commit seen as the undo began):
+    /// K5's daemon running again, the links, the pending flag's removal
+    /// and the handoff file's `committed`. Nothing is undone after the
+    /// commit. A commit the facts show but the marker never completes is
+    /// left as it is (nothing undone) and said so.
     fn finish_after_commit(&self, mut j: Journal) -> Outcome {
         // A lock a killed run held is gone with its process; let go of ours.
         self.os.release_lock();
         self.os.gate_close();
         let mut notes = vec!["K5's daemon had committed; the takeover finished after a restart".to_string()];
-        if !j.is_done(RELINK_CLI) {
-            j.begin(RELINK_CLI, self.os.now_secs());
-            match self.relink_cli(&j) {
-                Ok((detail, data)) => {
-                    if !detail.is_empty() {
-                        notes.push(format!("{RELINK_CLI}: {detail}"));
-                    }
-                    j.finish(RELINK_CLI, self.os.now_secs(), detail, data);
+        // An undo that saw the commit late may have stopped K5's daemon.
+        if let Some(daemon) = self.plan.new_jobs.first() {
+            if !self.os.job_loaded(&daemon.label) && self.os.job_startable(daemon) {
+                if let Err(e) = self.os.job_start(daemon) {
+                    notes.push(format!("start {}: {e}", daemon.label));
                 }
-                Err((why, data)) => {
-                    j.note(RELINK_CLI, data);
-                    notes.push(format!("{RELINK_CLI} stopped: {why}"));
+            }
+        }
+        // Always (idempotent: a link already on K5's CLI is left): an undo
+        // that saw the commit late may have put K2's links back.
+        j.begin(RELINK_CLI, self.os.now_secs());
+        match self.relink_cli(&j) {
+            Ok((detail, data)) => {
+                if !detail.is_empty() {
+                    notes.push(format!("{RELINK_CLI}: {detail}"));
                 }
+                j.finish(RELINK_CLI, self.os.now_secs(), detail, data);
+            }
+            Err((why, data)) => {
+                j.note(RELINK_CLI, data);
+                notes.push(format!("{RELINK_CLI} stopped: {why}"));
             }
         }
         j.begin(AWAIT_MARKER, self.os.now_secs());
@@ -341,7 +430,14 @@ impl<'a> Takeover<'a> {
                 }
                 j.finish(AWAIT_MARKER, self.os.now_secs(), detail, data);
             }
-            Err((why, _)) => notes.push(why),
+            Err((why, _)) => {
+                let _ = j.save(self.os, &self.plan.journal);
+                return Outcome::RollbackIncomplete {
+                    step: AWAIT_MARKER.into(),
+                    why: "K5's daemon may have committed, so nothing was undone; the next launch finishes it".into(),
+                    undo_errors: vec![why],
+                };
+            }
         }
         j.finished = true;
         if let Err(e) = j.save(self.os, &self.plan.journal) {
@@ -352,19 +448,53 @@ impl<'a> Takeover<'a> {
 
     /// Undo what the journal lists (the person's "give it back", the rig's
     /// `undo`). `Ok` when there was nothing to undo or all of it was.
-    /// Never after the commit (the marker is there).
+    /// Never after the commit (decided under the veto, failing closed).
     pub fn undo(&self) -> Result<(), Vec<String>> {
-        if marker::present(self.os, &self.plan.new_home) {
-            return Err(vec!["the takeover committed: K5 owns the home; nothing is undone".into()]);
-        }
+        let _held = match self.run_lock_if_there() {
+            Ok(Some(h)) => h,
+            Ok(None) => return Ok(()),
+            Err(e) => return Err(vec![e]),
+        };
         match Journal::load(self.os, &self.plan.journal) {
             Err(e) => Err(vec![e]),
             Ok(None) => Ok(()),
             Ok(Some(j)) if j.finished => Err(vec!["the takeover committed: K5 owns the home; nothing is undone".into()]),
-            Ok(Some(j)) => {
-                let errors = self.undo_journal(j);
-                if errors.is_empty() { Ok(()) } else { Err(errors) }
-            }
+            Ok(Some(j)) => match self.undo_journal(j) {
+                UndoEnd::Committed(_) => Err(vec!["the takeover committed: K5 owns the home; nothing is undone".into()]),
+                UndoEnd::Undone(errors) if errors.is_empty() => Ok(()),
+                UndoEnd::Undone(errors) => Err(errors),
+            },
+        }
+    }
+
+    /// Every launch of K5's app, before anything reads a home (the
+    /// Steward's M2): a journal that lists steps is an earlier run a kill,
+    /// crash or reboot stopped. Committed: finish it. Else: put K2 back
+    /// (the person can switch again from K2). No K2 socket is needed for
+    /// either. `None`: no takeover is in progress here.
+    pub fn recover(&self) -> Option<Outcome> {
+        if self.os.kind(&self.plan.journal) == Kind::Missing {
+            return None;
+        }
+        let _held = match self.run_lock_if_there() {
+            Ok(h) => h,
+            Err(e) => return Some(Outcome::Refused(e)),
+        };
+        match Journal::load(self.os, &self.plan.journal) {
+            Err(e) => Some(Outcome::Refused(e)),
+            Ok(None) => None,
+            Ok(Some(j)) if j.finished || j.entries.is_empty() => None,
+            Ok(Some(j)) => Some(match self.undo_journal(j) {
+                UndoEnd::Committed(j) => self.finish_after_commit(j),
+                UndoEnd::Undone(errors) if errors.is_empty() => {
+                    Outcome::RolledBack { step: "an earlier, interrupted run".into(), why: "K2 is back; switch again from K2".into() }
+                }
+                UndoEnd::Undone(errors) => Outcome::RollbackIncomplete {
+                    step: "an earlier, interrupted run".into(),
+                    why: "the earlier run's steps could not all be undone".into(),
+                    undo_errors: errors,
+                },
+            }),
         }
     }
 
@@ -374,13 +504,30 @@ impl<'a> Takeover<'a> {
     /// start again on a home that is still moved). Every undo is
     /// idempotent, so the next try redoes them all from the top. The
     /// journal is removed only when everything was undone.
-    fn undo_journal(&self, j: Journal) -> Vec<String> {
+    ///
+    /// M1: first the veto (`commit_gate`: K5's daemon writes no marker from
+    /// here on; one in flight lands first), then the commit is decided
+    /// once from the facts, failing closed ([`Takeover::committed`]); after
+    /// K5's daemon is stopped `start-new`'s undo checks them again. A
+    /// commit either way: nothing more is undone ([`UndoEnd::Committed`]).
+    fn undo_journal(&self, j: Journal) -> UndoEnd {
         let mut errors = Vec::new();
+        if let Err(e) = self.os.veto_commit(&self.plan.journal_dir()) {
+            let _ = j.save(self.os, &self.plan.journal);
+            return UndoEnd::Undone(vec![format!("K5's daemon couldn't be stopped from committing, so nothing was undone: {e}")]);
+        }
+        if self.committed() {
+            return UndoEnd::Committed(j);
+        }
         for step in j.begun_steps().iter().rev() {
             let data = j.entry(step).map(|e| e.data.clone()).unwrap_or(Value::Null);
-            if let Err(e) = self.undo_step(step, &data) {
-                errors.push(format!("{step}: {e}"));
-                break;
+            match self.undo_step(step, &data) {
+                Ok(()) => {}
+                Err(e) if e == COMMITTED_DURING_UNDO => return UndoEnd::Committed(j),
+                Err(e) => {
+                    errors.push(format!("{step}: {e}"));
+                    break;
+                }
             }
         }
         if errors.is_empty() {
@@ -393,7 +540,7 @@ impl<'a> Takeover<'a> {
         } else {
             let _ = j.save(self.os, &self.plan.journal);
         }
-        errors
+        UndoEnd::Undone(errors)
     }
 
     /// After every step's undo (the pending flag is gone by then): K2's
@@ -467,6 +614,16 @@ impl<'a> Takeover<'a> {
         if !j.guard.is_empty() {
             return Ok(format!("{} stays: another account may still use K2 ({})", app.display(), j.guard.join(", ")));
         }
+        // The Steward's NIT: the guard again now, not only the preflight's
+        // (an account may have started using K2 since; fails closed).
+        match self.os.other_users_with_k2() {
+            Ok(v) if v.is_empty() => {}
+            Ok(v) => {
+                let who = v.iter().map(|u| format!("{} ({})", u.name, u.why)).collect::<Vec<_>>().join(", ");
+                return Ok(format!("{} stays: another account may still use K2 ({who})", app.display()));
+            }
+            Err(e) => return Ok(format!("{} stays: the accounts can't be listed ({e})", app.display())),
+        }
         if j.trashed || self.os.kind(app) == Kind::Missing {
             return Ok(format!("{} is not there", app.display()));
         }
@@ -485,7 +642,8 @@ impl<'a> Takeover<'a> {
     fn preflight(&self, dry: bool) -> Result<Vec<OtherUser>, Outcome> {
         let p = &self.plan;
         let os = self.os;
-        if marker::present(os, &p.new_home) {
+        // Anything at the marker's name (fail closed, M1).
+        if os.kind(&marker::path_for(os, &p.new_home)) != Kind::Missing {
             return Err(Outcome::AlreadyDone);
         }
         match os.kind(&p.old_home) {
@@ -592,11 +750,12 @@ impl<'a> Takeover<'a> {
                 // PRD 12.2 and MUST 3: every hook's after-undo (the receiver
                 // deletes every item the handover wrote under K5's names,
                 // journaled or not) while the flag still keeps K2 off, and
-                // before `aborted`. The marker, read now, says whether K5
-                // committed (then the receiver sweeps nothing).
-                let committed = marker::present(self.os, &self.plan.new_home);
+                // before `aborted`. `committed` is false here: undo_journal
+                // decided it under the veto before any step (M1), and no
+                // commit lands after the veto. The receiver's sweep reads
+                // committed_in(real_home) again at its delete.
                 for h in &self.hooks {
-                    h.after_undo(&self.plan, committed).map_err(|e| format!("{}: {e}", h.id()))?;
+                    h.after_undo(&self.plan, false).map_err(|e| format!("{}: {e}", h.id()))?;
                 }
                 self.undo_pending()
             }
@@ -856,6 +1015,12 @@ impl<'a> Takeover<'a> {
         }) {
             errors.push(format!("K5's daemon still runs on {}", new.display()));
         }
+        // M1: K5's daemon is gone; did it commit before it went? Then
+        // nothing is undone: its job file is still there and
+        // finish_after_commit starts it again.
+        if self.committed() {
+            return Err(COMMITTED_DURING_UNDO.into());
+        }
         // The file this step wrote. No record means a crash while writing
         // it, so it is ours whenever this plan writes one.
         let wrote = data.get("wrote_file").and_then(Value::as_bool).unwrap_or(self.plan.new_daemon_file.is_some());
@@ -941,6 +1106,11 @@ impl<'a> Takeover<'a> {
         let mut errors = Vec::new();
         for c in changed.iter().rev() {
             let Some(link) = c.get("link").and_then(Value::as_str).map(PathBuf::from) else { continue };
+            // The Steward's SHOULD: only a link this plan names; a journal
+            // naming any other path changes nothing there.
+            if !self.plan.cli_links.iter().any(|l| l.link == link) {
+                continue;
+            }
             if matches!(self.os.kind(&link), Kind::Link(_)) {
                 if let Err(e) = self.os.remove_file(&link) {
                     errors.push(format!("remove {}: {e}", link.display()));

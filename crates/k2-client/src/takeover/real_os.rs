@@ -17,6 +17,9 @@ use std::time::Duration;
 use super::os::{Job, Kind, Os, OtherUser};
 use crate::k5_bridge::lock_handoff;
 
+/// The engine's one-run-at-a-time lock, in K5's journal folder.
+pub const RUN_LOCK_FILE: &str = "engine.lock";
+
 pub struct RealOs {
     uid: u32,
     /// The engine's copy of K2's `daemon.lock` (`stop-old` to
@@ -144,15 +147,19 @@ impl RealOs {
 
     /// The peer rule on the takeover socket: K5's daemon.
     #[cfg(target_os = "macos")]
-    fn daemon_rule(&self, _daemon: &Path) -> impl Fn(&std::os::unix::net::UnixStream) -> Result<(), crate::k5_bridge::peer::Refusal> {
+    fn daemon_rule(&self, daemon: &Path) -> impl Fn(&std::os::unix::net::UnixStream) -> Result<(), crate::k5_bridge::peer::Refusal> {
         use crate::k5_bridge::peer::{check, Identity, PeerInspector, Refusal};
         let uid = self.uid;
+        let want = daemon.to_path_buf();
         move |stream: &std::os::unix::net::UnixStream| {
             let inspector = crate::k5_bridge::mac::code::MacInspector;
             let mut peer = inspector.capture(stream).map_err(|e| Refusal { code: "peer-check:capture", detail: e })?;
             let who = Identity::K5Daemon;
             let facts = peer.facts(&who).map_err(|e| Refusal { code: "peer-check:read", detail: e })?;
             check(&who, &facts, uid)?;
+            // The Steward's NIT: the very program the plan started, not any
+            // signed K5 daemon of 0.47.0 or later.
+            same_program(facts.executable.as_deref(), &want)?;
             peer.recheck(&who).map_err(|e| Refusal { code: "peer-check:recheck", detail: e })
         }
     }
@@ -180,6 +187,47 @@ impl RealOs {
     fn daemon_rule(&self, _daemon: &Path) -> impl Fn(&std::os::unix::net::UnixStream) -> Result<(), crate::k5_bridge::peer::Refusal> {
         |_: &std::os::unix::net::UnixStream| Err(crate::k5_bridge::peer::Refusal { code: "peer-check:system", detail: "no peer check on this system".into() })
     }
+}
+
+/// The peer's main executable is the program the plan started (both
+/// canonical; a peer whose path can't be read is refused).
+pub fn same_program(executable: Option<&Path>, want: &Path) -> Result<(), crate::k5_bridge::peer::Refusal> {
+    use crate::k5_bridge::peer::Refusal;
+    let want = std::fs::canonicalize(want).map_err(|e| Refusal { code: "peer-check:path", detail: format!("{}: {e}", want.display()) })?;
+    let Some(exe) = executable else { return Err(Refusal { code: "peer-check:path", detail: "the peer's program can't be read".into() }) };
+    let got = std::fs::canonicalize(exe).map_err(|e| Refusal { code: "peer-check:path", detail: format!("{}: {e}", exe.display()) })?;
+    if got != want {
+        return Err(Refusal { code: "peer-check:path", detail: format!("{} is not {}", got.display(), want.display()) });
+    }
+    Ok(())
+}
+
+/// The engine's run lock: `flock` on `engine.lock` (0600, never a link) in
+/// K5's journal folder, held until the returned value drops.
+pub fn run_lock_in(dir: &Path) -> Result<Box<dyn std::any::Any>, String> {
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::os::unix::io::AsRawFd;
+    let path = dir.join(RUN_LOCK_FILE);
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&path)
+        .map_err(|e| format!("{}: {e}", path.display()))?;
+    // SAFETY: the fd is open for the life of `f`.
+    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        let e = std::io::Error::last_os_error();
+        return Err(if e.raw_os_error() == Some(libc::EWOULDBLOCK) {
+            "another takeover run is in progress (its lock is held); nothing was changed".to_string()
+        } else {
+            format!("{}: {e}", path.display())
+        });
+    }
+    // The lock goes with the file: closed on drop, or with the process.
+    Ok(Box::new(f))
 }
 
 impl Default for RealOs {
@@ -466,6 +514,18 @@ impl Os for RealOs {
 
     fn gate_close(&self) {
         drop(self.gate.borrow_mut().take());
+    }
+
+    fn veto_commit(&self, dir: &Path) -> Result<(), String> {
+        super::commit_gate::veto(dir).map_err(|e| format!("the undo's veto in {}: {e}", dir.display()))
+    }
+
+    fn clear_veto(&self, dir: &Path) -> Result<(), String> {
+        super::commit_gate::clear(dir).map_err(|e| format!("clear the undo's veto in {}: {e}", dir.display()))
+    }
+
+    fn run_lock(&self, dir: &Path) -> Result<Box<dyn std::any::Any>, String> {
+        run_lock_in(dir)
     }
 
     #[cfg(target_os = "macos")]

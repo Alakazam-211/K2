@@ -635,18 +635,22 @@ fn the_linux_plan_uses_the_user_units_and_no_shared_links() {
 fn the_guard_reads_homes_and_fails_closed() {
     use super::os::{guard_from_homes, parse_dscl_homes, parse_passwd_homes};
     let base = std::env::temp_dir().join(format!("k5-guard-{}", uuid::Uuid::new_v4()));
-    for u in ["me", "b", "c", "d"] {
+    for u in ["me", "b", "c", "d", "e", "ext"] {
         std::fs::create_dir_all(base.join(u)).unwrap();
     }
     std::fs::create_dir_all(base.join("b/.k2")).unwrap();
     std::fs::create_dir_all(base.join("c/.k5")).unwrap();
     std::os::unix::fs::symlink(base.join("c/.k5"), base.join("c/.k2")).unwrap();
+    // The Steward's SHOULD: K2's home on another disk (a link that isn't
+    // to the account's own ~/.k5) is K2 in use.
+    std::os::unix::fs::symlink(base.join("ext"), base.join("e/.k2")).unwrap();
     let text = format!(
-        "_spotlight /var/empty\nme {}\nb {}\nc {}\nd {}\nnobody /var/empty\ngone {}\n",
+        "_spotlight /var/empty\nme {}\nb {}\nc {}\nd {}\ne {}\nnobody /var/empty\ngone {}\n",
         base.join("me").display(),
         base.join("b").display(),
         base.join("c").display(),
         base.join("d").display(),
+        base.join("e").display(),
         base.join("gone").display()
     );
     let homes = parse_dscl_homes(&text);
@@ -660,8 +664,12 @@ fn the_guard_reads_homes_and_fails_closed() {
     let got = guard_from_homes(&base.join("me"), &homes, &uses);
     assert_eq!(
         got,
-        vec![OtherUser { name: "b".into(), why: "has-k2".into() }, OtherUser { name: "d".into(), why: "unreadable".into() }],
-        "c was taken over (a link); me is this account; system and missing homes don't count"
+        vec![
+            OtherUser { name: "b".into(), why: "has-k2".into() },
+            OtherUser { name: "d".into(), why: "unreadable".into() },
+            OtherUser { name: "e".into(), why: "has-k2".into() },
+        ],
+        "c was taken over (a link to its own ~/.k5); e's K2 home is on another disk; me is this account; system and missing homes don't count"
     );
     let pw = parse_passwd_homes("root:x:0:0::/root:/bin/sh\nb:x:1000:1000::/home/b:/bin/bash\nnobody:x:65534:65534::/nonexistent:/usr/sbin/nologin\n");
     assert_eq!(pw, vec![("b".to_string(), PathBuf::from("/home/b"))]);
@@ -706,3 +714,6 @@ fn the_engine_passes_no_lock() {
         assert!(!src.contains(word), "{word} in the engine");
     }
 }
+
+#[path = "review_tests.rs"]
+mod review;

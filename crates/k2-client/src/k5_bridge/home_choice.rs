@@ -47,10 +47,30 @@ pub fn fresh_chosen(user_home: &Path) -> bool {
     start_fresh_path(user_home).is_some_and(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
 }
 
+/// `~/.k2` is a link that a move left: its target is this home's own
+/// `~/.k5` (compared canonically). The Steward's M3: any other link (K2's
+/// home on another disk, say) is K2's, never K5's.
+fn k2_links_to_k5(user_home: &Path) -> bool {
+    match (std::fs::canonicalize(user_home.join(crate::paths::HOME_DIR_NAME)), std::fs::canonicalize(crate::paths::k5_home_in(user_home))) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
 /// The rule over the facts in `user_home`.
 pub fn decide(user_home: &Path) -> HomeChoice {
     if !k2_is_real_folder(user_home) {
-        return HomeChoice::K2Name;
+        return match std::fs::symlink_metadata(user_home.join(crate::paths::HOME_DIR_NAME)) {
+            // No K2 here at all.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => HomeChoice::K2Name,
+            // A move's link into ~/.k5: K5's home.
+            Ok(m) if m.file_type().is_symlink() && k2_links_to_k5(user_home) => HomeChoice::K2Name,
+            // Any other link, anything else at the name, or unreadable:
+            // K2's (or unknown), never taken over without K2's switch. A
+            // "Start fresh" choice still gives K5 its own ~/.k5.
+            _ if fresh_chosen(user_home) => HomeChoice::Fresh,
+            _ => HomeChoice::Undecided,
+        };
     }
     if super::pending::pending_in(user_home).is_pending() {
         return HomeChoice::K2Name;
@@ -243,6 +263,37 @@ mod tests {
         std::os::unix::fs::symlink(h.join(".k5"), h.join(".k2")).unwrap();
         assert_eq!(decide(&h), HomeChoice::K2Name, "moved");
         assert_eq!(home_in(&h), h.join(".k2"));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// The Steward's M3 and its bite: K2's home on another disk (`~/.k2` a
+    /// link that isn't to this home's `~/.k5`) is K2's: undecided, never
+    /// opened by K5 (and Start fresh gives K5 its own `~/.k5`). Only a link
+    /// whose canonical target is `~/.k5` counts as K5's, a relative one too.
+    #[test]
+    fn m3_only_a_link_into_k5_is_k5s() {
+        let h = home();
+        let disk = h.join("Volumes-External-K2");
+        std::fs::create_dir_all(&disk).unwrap();
+        std::fs::write(disk.join("k2.db"), b"db").unwrap();
+        std::os::unix::fs::symlink(&disk, h.join(".k2")).unwrap();
+        assert_eq!(decide(&h), HomeChoice::Undecided, "K2's home on another disk");
+        assert!(writes_held_in(&h));
+        assert_eq!(home_in(&h), h.join(".k5"), "never through K2's link");
+        // A ~/.k5 beside it doesn't make the other link K5's.
+        std::fs::create_dir_all(h.join(".k5")).unwrap();
+        assert_eq!(decide(&h), HomeChoice::Undecided);
+        // A dangling link, or a file at the name: not K5's either.
+        std::fs::remove_file(h.join(".k2")).unwrap();
+        std::os::unix::fs::symlink(h.join("gone"), h.join(".k2")).unwrap();
+        assert_eq!(decide(&h), HomeChoice::Undecided);
+        std::fs::remove_file(h.join(".k2")).unwrap();
+        std::fs::write(h.join(".k2"), b"x").unwrap();
+        assert_eq!(decide(&h), HomeChoice::Undecided);
+        // The link a move leaves, relative or absolute: K5's.
+        std::fs::remove_file(h.join(".k2")).unwrap();
+        std::os::unix::fs::symlink(".k5", h.join(".k2")).unwrap();
+        assert_eq!(decide(&h), HomeChoice::K2Name);
         std::fs::remove_dir_all(&h).unwrap();
     }
 }

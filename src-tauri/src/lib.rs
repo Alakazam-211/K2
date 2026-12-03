@@ -960,6 +960,11 @@ pub fn run() {
             K5_BRIDGE_STOP.store(true, std::sync::atomic::Ordering::SeqCst);
         }
     }
+    // K5 (brand k5): an earlier switch that a kill, crash or reboot stopped
+    // is finished or undone before anything reads a home or starts the
+    // daemon (the Steward's M2); after it the home choice below is decided
+    // on the facts it left.
+    commands::k5_takeover::recover_at_launch();
     // K5 beside an idle K2 home, nothing chosen yet: start nothing and write
     // nothing to any home; the first screen asks (Switch from K2 / Start
     // fresh), and the app starts again after the choice.

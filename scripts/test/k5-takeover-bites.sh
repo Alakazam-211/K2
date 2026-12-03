@@ -55,16 +55,81 @@ bite "marker: the writer replaces one that is there" "$M" \
     let linked = std::fs::rename(&tmp, &dest);" \
     k2-client --lib -- the_commit_marker_is_written_once
 bite "marker: K5's daemon rewrites it on a resume" "$D" \
-    "        if !committed {
-            write_commit_marker(real_home, record)?;
-        }" "        let _ = committed;
-        k2_core::takeover_marker::remove_marker(real_home)?;
-        write_commit_marker(real_home, record)?;" \
+    "    if std::fs::symlink_metadata(real_home.join(k2_core::takeover_marker::MARKER_FILE)).is_ok() {
+        return Ok(false);
+    }" "    let _ = k2_core::takeover_marker::remove_marker(real_home);" \
     k2-daemon --lib -- the_commit_marker_is_written_once
 # The undo's sweep reads committed_in(real_home) at the delete.
 bite "sweep: committed not read at the delete" "$H" \
     "    let committed = crate::k5_bridge::receive::committed_in(real_home);" "    let committed = { let _ = real_home; false };" \
     k2-client --lib -- the_sweep_reads_committed_in_at_the_delete
+
+E=crates/k2-client/src/takeover/mod.rs
+# M1: the veto before any undo step; the facts decided under it; the
+# re-check once K5's daemon is gone; the daemon's commit only under the
+# gate; the home undo refused after the commit.
+bite "M1: no veto before the undo" "$E" \
+    "        if let Err(e) = self.os.veto_commit(&self.plan.journal_dir()) {" "        if let Err(e) = Ok::<(), String>(()) {" \
+    k2-client --lib -- m1_a_commit_landing_as_the_undo_begins
+bite "M1: the facts not read before the undo steps" "$E" \
+    "        if self.committed() {
+            return UndoEnd::Committed(j);
+        }" "" \
+    k2-client --lib -- m1_a_commit_landing_as_the_undo_begins
+bite "M1: no re-check once K5's daemon stopped" "$E" \
+    "        if self.committed() {
+            return Err(COMMITTED_DURING_UNDO.into());
+        }" "" \
+    k2-client --lib -- m1_a_commit_seen_once_k5s_daemon_stops
+bite "M1: the facts fail open on an unreadable record" "$E" \
+    "                Some(Some(v)) if v.get(\"result\").and_then(Value::as_str) != Some(crate::k5_bridge::records::ACK_STORED) => {}
+                Some(_) => return true," "                Some(Some(v)) if v.get(\"result\").and_then(Value::as_str) != Some(crate::k5_bridge::records::ACK_STORED) => {}
+                Some(None) => {}
+                Some(_) => return true," \
+    k2-client --lib -- m1_the_commit_facts_fail_closed
+bite "M1: K5's daemon commits past the veto" "$D" \
+    "    k2_core::takeover::commit_gate::commit_if_allowed(dir, || write_commit_marker(real_home, record))" "    let _ = dir;
+    write_commit_marker(real_home, record)" \
+    k2-daemon --lib -- m1_no_commit_once_the_undo_began
+bite "M1: the home undo after a done move" "$D" \
+    "            Ok(Some(r)) if r.phase == k2_core::home_move::Phase::Done => {" "            Ok(Some(r)) if false && r.phase == k2_core::home_move::Phase::Done => {" \
+    k2-daemon --lib -- m1_the_home_undo_refuses_after_the_commit
+# M2: no engine's go with a switch pending stops K5's daemon.
+bite "M2: the daemon boots on K2's home with a switch pending" "$D" \
+    "                Err(e) => Gate::Stop(e)," "                Err(e) => Gate::Hold(e)," \
+    k2-daemon --lib -- m2_a_pending_switch_without_the_engines_go
+bite "M2: no recovery at the app's launch" src-tauri/src/lib.rs \
+    "    commands::k5_takeover::recover_at_launch();" "" \
+    k2-client --lib -- m2_the_app_recovers_before_anything_reads_a_home
+# M3: only a link into ~/.k5 is K5's.
+bite "M3: any link counts as K5's" crates/k2-client/src/k5_bridge/home_choice.rs \
+    "            Ok(m) if m.file_type().is_symlink() && k2_links_to_k5(user_home) => HomeChoice::K2Name," "            Ok(m) if m.file_type().is_symlink() && (true || k2_links_to_k5(user_home)) => HomeChoice::K2Name," \
+    k2-client --lib -- m3_only_a_link_into_k5_is_k5s
+# SHOULDs and NITs.
+bite "run lock: none" "$E" \
+    "        if self.os.kind(&self.plan.journal_dir()) == Kind::Dir {
+            self.os.run_lock(&self.plan.journal_dir()).map(Some)" "        if false {
+            self.os.run_lock(&self.plan.journal_dir()).map(Some)" \
+    k2-client --lib -- takeover::tests::review::one_run_at_a_time
+bite "run lock: none on the real layer" crates/k2-client/src/takeover/real_os.rs \
+    "    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {" "    if unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_SH | libc::LOCK_NB) } != 0 {" \
+    k2-client --lib -- one_run_at_a_time_on_the_real_layer
+bite "guard: any link is taken over" crates/k2-client/src/takeover/os.rs \
+    "            Ok(!taken_over)" "            Ok(!taken_over && false)" \
+    k2-client --lib -- the_guard_reads_homes_and_fails_closed
+bite "relink undo: any path the journal names" "$E" \
+    "            if !self.plan.cli_links.iter().any(|l| l.link == link) {
+                continue;
+            }" "" \
+    k2-client --lib -- the_link_undo_touches_only_the_plans_links
+bite "trash: the preflight's guard only" "$E" \
+    "        match self.os.other_users_with_k2() {
+            Ok(v) if v.is_empty() => {}" "        match Ok::<Vec<OtherUser>, String>(Vec::new()) {
+            Ok(v) if v.is_empty() => {}" \
+    k2-client --lib -- the_trash_asks_the_guard_again
+bite "pin: any K5 daemon program" crates/k2-client/src/takeover/real_os.rs \
+    "    if got != want {" "    if false && got != want {" \
+    k2-client --lib -- the_daemon_checked_in_is_the_planned_program
 
 echo "k5-takeover-bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

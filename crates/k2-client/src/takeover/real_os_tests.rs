@@ -75,3 +75,36 @@ fn d3_a_file_kept_open_under_the_home_is_found() {
     assert!(t.release_home().is_ok());
     std::fs::remove_dir_all(&home).unwrap();
 }
+
+/// The Steward's SHOULD on the real file layer: one run at a time. A
+/// second run's lock is refused while the first holds it (a double click);
+/// it's free again once the first lets go (or its process dies).
+#[test]
+fn one_run_at_a_time_on_the_real_layer() {
+    let d = std::env::temp_dir().join(format!("k5-runlock-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&d).unwrap();
+    let os = RealOs::new();
+    let first = os.run_lock(&d).unwrap();
+    let e = os.run_lock(&d).err().expect("a second run is refused");
+    assert!(e.contains("another takeover run is in progress"), "{e}");
+    drop(first);
+    drop(os.run_lock(&d).unwrap());
+    std::fs::remove_dir_all(&d).unwrap();
+}
+
+/// The Steward's NIT: K5's daemon is checked in by the very program the
+/// plan started (canonical paths); another K5 daemon, or none, is refused.
+#[test]
+fn the_daemon_checked_in_is_the_planned_program() {
+    use super::real_os::same_program;
+    let d = std::env::temp_dir().join(format!("k5-pin-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(d.join("a")).unwrap();
+    std::fs::write(d.join("a/k5-daemon"), b"x").unwrap();
+    std::fs::write(d.join("other-k5-daemon"), b"x").unwrap();
+    std::os::unix::fs::symlink(d.join("a"), d.join("link")).unwrap();
+    let want = d.join("a/k5-daemon");
+    same_program(Some(&d.join("link/k5-daemon")), &want).unwrap();
+    assert_eq!(same_program(Some(&d.join("other-k5-daemon")), &want).unwrap_err().code, "peer-check:path");
+    assert_eq!(same_program(None, &want).unwrap_err().code, "peer-check:path");
+    std::fs::remove_dir_all(&d).unwrap();
+}

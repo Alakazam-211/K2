@@ -85,7 +85,46 @@ fn start_blocking() -> Result<TakeoverAnswer, String> {
 /// The click (Linux AppImage, E2).
 #[tauri::command]
 pub async fn k5_takeover_start() -> Result<TakeoverAnswer, String> {
-    tauri::async_runtime::spawn_blocking(start_blocking).await.map_err(|e| e.to_string())?
+    let a = tauri::async_runtime::spawn_blocking(start_blocking).await.map_err(|e| e.to_string())??;
+    if matches!(a.outcome, "done" | "already") {
+        flush_held_after_switch();
+    }
+    Ok(a)
+}
+
+/// The Steward's NIT: what the first screen held in memory (the server
+/// list) goes into K5's home once the switch is done, as "Start fresh"
+/// writes it; never before (ruling (a)).
+fn flush_held_after_switch() {
+    let Some(home) = k2_client::paths::home_dir() else { return };
+    match k2_client::k5_bridge::home_choice::flush_held_into(&k2_client::k5_bridge::home_choice::home_in(&home)) {
+        Ok(names) if !names.is_empty() => eprintln!("[k5-takeover] kept from the first screen: {}", names.join(", ")),
+        Ok(_) => {}
+        Err(e) => eprintln!("[k5-takeover] what the first screen held couldn't be written: {e}"),
+    }
+}
+
+/// Every launch of K5's app (the Steward's M2), first thing in `run()`,
+/// before anything reads a home or starts the daemon: an earlier takeover
+/// that a kill, crash or reboot stopped is finished (K5 committed) or
+/// undone (K2 back), with no K2 socket needed. Nothing in progress: nothing
+/// happens.
+pub fn recover_at_launch() {
+    let Ok((app, daemon, cli)) = this_install() else { return };
+    let ctx = k2_client::takeover::entry::FirstLaunch { this_app: &app, this_daemon: &daemon, this_cli: &cli, version: env!("CARGO_PKG_VERSION") };
+    #[cfg(target_os = "macos")]
+    let report = k2_client::takeover::entry::recover_on_mac_at_launch(&ctx);
+    #[cfg(target_os = "linux")]
+    let report = k2_client::takeover::entry::recover_on_linux_at_launch(&ctx, &format!("{}-daemon.service", k2_client::brand::machine::UNIT_PREFIX));
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    let report: Option<k2_client::takeover::entry::Report> = {
+        let _ = ctx;
+        None
+    };
+    if let Some(r) = report {
+        let a = answer(&r.outcome);
+        eprintln!("[boot] an interrupted switch to K5 was recovered: {} {}", a.outcome, a.detail);
+    }
 }
 
 #[cfg(target_os = "macos")]

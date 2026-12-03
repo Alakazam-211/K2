@@ -28,3 +28,6 @@ pub fn k5_home_waiting() -> bool {
 pub fn k5_home_choose(_choice: String) -> Result<(), String> {
     Err(OFF.into())
 }
+
+/// No takeover in this build: nothing to recover at launch.
+pub fn recover_at_launch() {}

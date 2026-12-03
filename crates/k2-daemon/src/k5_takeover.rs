@@ -34,12 +34,22 @@ pub enum Gate {
     Go,
     /// Don't move at this start (boot on the home as it is); why.
     Hold(String),
+    /// A switch is pending and the engine didn't say go (no engine: a
+    /// kill, crash or reboot; a refusal; another program's flag): K5's
+    /// daemon exits and never opens K2's home (the Steward's M2). The
+    /// app's launch recovery finishes or undoes the switch.
+    Stop(String),
 }
 
 /// The decision over explicit inputs: the user record's home, this app's
 /// bundle id, and how to ask the engine (tests pass a fake).
 pub fn decide(real_home: Option<&Path>, own_app_id: &str, ask: &dyn Fn(&Path) -> Result<(), String>) -> Gate {
     let Some(home) = real_home else { return Gate::NoTakeover };
+    // Committed already: a flag left after the commit is a leftover (the
+    // engine removes it); the home is K5's.
+    if k2_core::k5_bridge::receive::committed_in(home) {
+        return Gate::NoTakeover;
+    }
     match pending_in(home) {
         // F4 (12-03): K5 never moves K2's home without K2's switch. A real
         // ~/.k2 with no pending flag is K2's: no move, ever, at this start.
@@ -49,14 +59,14 @@ pub fn decide(real_home: Option<&Path>, own_app_id: &str, ask: &dyn Fn(&Path) ->
         Pending::No => Gate::NoTakeover,
         Pending::Yes { record: Some(r), .. } if r.by.as_deref() == Some(own_app_id) => {
             let Some(dir) = k2_core::k5_bridge::handoff::journal_dir(home) else {
-                return Gate::Hold("no journal folder on this system".into());
+                return Gate::Stop("no journal folder on this system".into());
             };
             match ask(&dir.join(k2_core::k5_bridge::lock_handoff::SOCKET_NAME)) {
                 Ok(()) => Gate::Go,
-                Err(e) => Gate::Hold(e),
+                Err(e) => Gate::Stop(e),
             }
         }
-        Pending::Yes { path, why, .. } => Gate::Hold(format!(
+        Pending::Yes { path, why, .. } => Gate::Stop(format!(
             "a pending flag that isn't this app's is at {} ({}); K2's Restore decides it",
             path.display(),
             why.unwrap_or_else(|| "another program's".into())
@@ -155,19 +165,52 @@ pub fn write_commit_marker(real_home: &Path, record: &MoveRecord) -> std::io::Re
     )
 }
 
+/// The commit, over explicit inputs (`journal_dir`: K5's journal folder).
+/// - Committed already (a crash between the marker and `done`, then this
+///   boot's resume): the marker stays exactly as written (its bytes are
+///   the commit id the re-key and the retires key on): `Ok(false)`.
+/// - No takeover (no pending flag in `real_home`): L4's marker as built.
+/// - A takeover: K5's daemon reads its handed-over items first (Mac), then
+///   writes the marker only under the engine's `commit.lock` and only if
+///   the engine's undo hasn't begun (`commit_gate`, the Steward's M1): a
+///   veto writes nothing and the engine undoes.
+pub fn commit(real_home: &Path, journal_dir: Option<&Path>, record: &MoveRecord) -> std::io::Result<bool> {
+    if std::fs::symlink_metadata(real_home.join(k2_core::takeover_marker::MARKER_FILE)).is_ok() {
+        return Ok(false);
+    }
+    if std::fs::symlink_metadata(real_home.join(k2_core::k5_bridge::pending::PENDING_FILE)).is_err() {
+        return write_commit_marker(real_home, record);
+    }
+    #[cfg(target_os = "macos")]
+    reads_before_commit(real_home, &k2_core::k5_bridge::mac::keychain::MacKeychain, &k2_core::k5_bridge::receive::K5Names::this_build())?;
+    let dir = journal_dir.ok_or_else(|| std::io::Error::other("no commit: K5's journal folder can't be named"))?;
+    k2_core::takeover::commit_gate::commit_if_allowed(dir, || write_commit_marker(real_home, record))
+}
+
+/// `--k5-home-undo` refuses once K5 has committed (the Steward's M1): the
+/// receiver's `committed_in` (anything at the marker's name, or the import
+/// record `stored`), or L4's move journal at `done` in either home (an
+/// unreadable one counts: fail closed).
+pub fn undo_refusal(user_home: &Path) -> Option<String> {
+    if k2_core::k5_bridge::receive::committed_in(user_home) {
+        return Some("K5 has committed (the marker, or the import record stored): the home move is not undone".into());
+    }
+    for home in [k2_core::paths::k5_home_in(user_home), user_home.join(k2_core::paths::HOME_DIR_NAME)] {
+        match k2_core::home_move::read_record(&home) {
+            Ok(Some(r)) if r.phase == k2_core::home_move::Phase::Done => {
+                return Some(format!("K5 has committed (the move journal in {} is done): the home move is not undone", home.display()));
+            }
+            Ok(_) => {}
+            Err(e) => return Some(format!("the move journal in {} can't be read ({e}): the home move is not undone", home.display())),
+        }
+    }
+    None
+}
+
 impl HomeMarker for K5Marker {
     fn write_moved(&self, real_home: &Path, record: &MoveRecord) -> std::io::Result<()> {
-        // Committed already (a crash between the marker and `done`, then
-        // this boot's resume): the marker stays exactly as written; its
-        // bytes are the commit id the re-key and the retires key on.
-        let committed = std::fs::symlink_metadata(real_home.join(k2_core::takeover_marker::MARKER_FILE)).is_ok();
-        #[cfg(target_os = "macos")]
-        if !committed {
-            reads_before_commit(real_home, &k2_core::k5_bridge::mac::keychain::MacKeychain, &k2_core::k5_bridge::receive::K5Names::this_build())?;
-        }
-        if !committed {
-            write_commit_marker(real_home, record)?;
-        }
+        let journal = k2_core::k5_bridge::real_home::real_user_home().and_then(|h| k2_core::k5_bridge::handoff::journal_dir(&h));
+        commit(real_home, journal.as_deref(), record)?;
         // Committed. What follows can't undo it (and runs again safely on a
         // resume); each failure is logged and the engine removes a leftover
         // flag.
@@ -229,6 +272,10 @@ pub fn undo_home_main() -> i32 {
         eprintln!("{UNDO_HOME_ARG}: no user record for this account");
         return 1;
     };
+    if let Some(why) = undo_refusal(&user_home) {
+        eprintln!("{UNDO_HOME_ARG}: {why}");
+        return 1;
+    }
     match k2_core::home_rewrite::rollback_home_move(
         &user_home,
         &names,
@@ -411,7 +458,7 @@ mod tests {
         assert_eq!(asked.borrow().as_deref(), Some(want.as_path()));
         assert!(!want.starts_with(h.join(".k5")));
         let no = |_: &Path| -> Result<(), String> { Err("the takeover engine said no (peer-check:identifier)".into()) };
-        assert!(matches!(decide(Some(&h), "dev.k5.app", &no), Gate::Hold(w) if w.contains("said no")));
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &no), Gate::Stop(w) if w.contains("said no")));
         std::fs::remove_dir_all(&h).unwrap();
     }
 
@@ -422,9 +469,81 @@ mod tests {
         let h = home();
         flag(&h, "dev.k5.preview.app");
         let ask = |_: &Path| -> Result<(), String> { panic!("asked for another app's flag") };
-        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(_)));
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Stop(_)));
         std::fs::write(h.join(".k2").join(k2_core::k5_bridge::pending::PENDING_FILE), b"garbage").unwrap();
-        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(_)));
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Stop(_)));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// The Steward's M2: a switch pending with no engine to say go (a kill,
+    /// crash or reboot; a refusal) stops the daemon; it never boots on K2's
+    /// home. The boot exits on Stop before the move and anything else.
+    #[test]
+    fn m2_a_pending_switch_without_the_engines_go_stops_the_daemon() {
+        let h = home();
+        flag(&h, "dev.k5.app");
+        let gone = |_: &Path| -> Result<(), String> { Err("no takeover socket (the engine isn't running)".into()) };
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &gone), Gate::Stop(w) if w.contains("isn't running")));
+        // Committed already: a leftover flag is no switch in progress.
+        std::fs::create_dir_all(h.join(".k5")).unwrap();
+        std::fs::write(h.join(".k5").join(k2_core::takeover_marker::MARKER_FILE), b"{}").unwrap();
+        let ask = |_: &Path| -> Result<(), String> { panic!("asked after the commit") };
+        assert_eq!(decide(Some(&h), "dev.k5.app", &ask), Gate::NoTakeover);
+        std::fs::remove_dir_all(&h).unwrap();
+        let main = include_str!("daemon_main.rs");
+        let stop = main.find("crate::k5_takeover::Gate::Stop(why) =>").expect("the boot handles Stop");
+        let arm = &main[stop..stop + 600];
+        assert!(arm.contains("std::process::exit(crate::k5_home::stop_for_good())"), "Stop exits: {arm}");
+    }
+
+    /// The Steward's M1 on the real file layer: once the engine's undo
+    /// began (its veto under commit.lock), K5's daemon writes no marker;
+    /// a new run's clear lets the commit through. The bite
+    /// (`scripts/test/k5-takeover-bites.sh`) writes past the gate.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn m1_no_commit_once_the_undo_began() {
+        use k2_core::home_move::{MoveRecord, Phase};
+        let h = home();
+        let k5 = h.join(".k5");
+        let journal = h.join("journal");
+        std::fs::create_dir_all(&k5).unwrap();
+        std::fs::create_dir_all(&journal).unwrap();
+        std::fs::write(k5.join(k2_core::k5_bridge::pending::PENDING_FILE), b"{}").unwrap();
+        let rec = MoveRecord { schema: 1, phase: Phase::Rewritten, from: h.join(".k2"), to: k5.clone(), by: "K5 0.47.0".into(), started_ms: 1, updated_ms: 1_795_000_000_000, fresh: false };
+        k2_core::takeover::commit_gate::veto(&journal).unwrap();
+        let e = commit(&k5, Some(&journal), &rec).unwrap_err();
+        assert!(e.to_string().contains("being undone"), "{e}");
+        assert!(!k5.join(k2_core::takeover_marker::MARKER_FILE).exists(), "no marker after the veto");
+        assert!(commit(&k5, None, &rec).is_err(), "a takeover with no journal folder never commits");
+        k2_core::takeover::commit_gate::clear(&journal).unwrap();
+        assert!(commit(&k5, Some(&journal), &rec).unwrap());
+        assert!(k5.join(k2_core::takeover_marker::MARKER_FILE).exists());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// The Steward's M1: `--k5-home-undo` refuses after the commit (the
+    /// marker, the import record stored, the move journal done or
+    /// unreadable in either home).
+    #[test]
+    fn m1_the_home_undo_refuses_after_the_commit() {
+        use k2_core::home_move::{write_record, MoveRecord, Phase};
+        let h = home();
+        let k5 = h.join(".k5");
+        std::fs::create_dir_all(&k5).unwrap();
+        assert_eq!(undo_refusal(&h), None, "nothing committed: undo");
+        let marker = k5.join(k2_core::takeover_marker::MARKER_FILE);
+        std::fs::write(&marker, b"not even json").unwrap();
+        assert!(undo_refusal(&h).is_some_and(|w| w.contains("committed")));
+        std::fs::remove_file(&marker).unwrap();
+        let mut rec = MoveRecord { schema: 1, phase: Phase::Rewritten, from: h.join(".k2"), to: k5.clone(), by: "K5 0.47.0".into(), started_ms: 1, updated_ms: 2, fresh: false };
+        write_record(&k5, &rec).unwrap();
+        assert_eq!(undo_refusal(&h), None, "rewritten, not committed: undo");
+        rec.phase = Phase::Done;
+        write_record(&k5, &rec).unwrap();
+        assert!(undo_refusal(&h).is_some_and(|w| w.contains("done")));
+        std::fs::write(k2_core::home_move::journal_path(&k5), b"{garbage").unwrap();
+        assert!(undo_refusal(&h).is_some_and(|w| w.contains("can't be read")), "fails closed");
         std::fs::remove_dir_all(&h).unwrap();
     }
 }

@@ -81,6 +81,32 @@ pub struct FakeOs {
     pub two_daemons: RefCell<Vec<String>>,
     /// Set when a daemon was started while the engine held a lock.
     pub started_under_engine_lock: RefCell<Vec<String>>,
+    /// K5's daemon's commit comes late, not at its boot (M1's cases).
+    pub late_commit: RefCell<Option<LateCommit>>,
+    /// The engine's undo veto (`commit_gate`): K5's daemon commits no more.
+    pub vetoed: RefCell<bool>,
+    /// The engine's run lock is held (dropped with the run's guard).
+    pub run_locked: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+/// When a late commit lands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LateCommit {
+    /// In flight when the engine's undo asks for its veto: it holds
+    /// `commit.lock`, so it lands before the veto returns.
+    AtVeto,
+    /// As the undo stops K5's daemon (a commit past its check: the
+    /// engine's re-check after the stop is what sees it).
+    AtStop,
+}
+
+/// The run lock while a run holds it.
+struct RunGuard(std::rc::Rc<std::cell::Cell<bool>>);
+
+impl Drop for RunGuard {
+    fn drop(&mut self) {
+        self.0.set(false);
+    }
 }
 
 fn norm(p: &Path) -> PathBuf {
@@ -247,20 +273,41 @@ impl FakeOs {
             t.insert(new.join("run/k5-move/move.json"), Node::File(br#"{"phase":"rewritten"}"#.to_vec()));
             drop(t);
             self.daemon_homes.borrow_mut().insert(label.to_string(), new.clone());
-            if d.commits && !self.never_ready.borrow().contains(label) {
-                let mut t = self.tree.borrow_mut();
-                t.insert(
-                    new.join("takeover.json"),
-                    Node::File(br#"{"marker":"k5-home-takeover","v":1,"owner":{"binary":"/x","kind":"macos-app","id":"dev.k5.app"}}"#.to_vec()),
-                );
-                t.insert(new.join("run/k5-move/move.json"), Node::File(br#"{"phase":"done"}"#.to_vec()));
-                if !d.leaves_flag {
-                    t.remove(&new.join(crate::k5_bridge::pending::PENDING_FILE));
-                }
+            if d.commits && !self.never_ready.borrow().contains(label) && self.late_commit.borrow().is_none() && !*self.vetoed.borrow() {
+                self.commit_now(&new, d.leaves_flag);
             }
         } else {
             // The move refused: K5's daemon runs on the old home as it is.
             self.daemon_homes.borrow_mut().insert(label.to_string(), d.old.clone());
+        }
+    }
+
+    /// K5's daemon's commit (L4's finish): the marker, the move journal
+    /// `done`, the pending flag gone (unless it leaves it).
+    fn commit_now(&self, new: &Path, leaves_flag: bool) {
+        let mut t = self.tree.borrow_mut();
+        t.insert(
+            new.join("takeover.json"),
+            Node::File(br#"{"marker":"k5-home-takeover","v":1,"owner":{"binary":"/x","kind":"macos-app","id":"dev.k5.app"}}"#.to_vec()),
+        );
+        t.insert(new.join("run/k5-move/move.json"), Node::File(br#"{"phase":"done"}"#.to_vec()));
+        if !leaves_flag {
+            t.remove(&new.join(crate::k5_bridge::pending::PENDING_FILE));
+        }
+        drop(t);
+        self.note("k5-commit".into());
+    }
+
+    /// A late commit, if K5's daemon moved the home and runs on it now.
+    fn late_commit_if(&self, when: LateCommit) {
+        if *self.late_commit.borrow() != Some(when) {
+            return;
+        }
+        let Some((label, d)) = self.k5_daemons.borrow().iter().next().map(|(l, d)| (l.clone(), d.clone())) else { return };
+        let moved = matches!(self.tree.borrow().get(&d.new), Some(Node::Dir));
+        if moved && self.loaded.borrow().contains(&label) && !self.tree.borrow().contains_key(&d.new.join("takeover.json")) {
+            *self.late_commit.borrow_mut() = None;
+            self.commit_now(&d.new, false);
         }
     }
 
@@ -282,6 +329,11 @@ impl FakeOs {
         }
         if self.lock_held(&d.new) {
             return Err("a daemon is running on the home".into());
+        }
+        // As k5-daemon's undo_refusal: never after the commit.
+        let done = matches!(self.tree.borrow().get(&d.new.join("run/k5-move/move.json")), Some(Node::File(b)) if b.windows(6).any(|w| w == b"\"done\""));
+        if self.tree.borrow().contains_key(&d.new.join("takeover.json")) || done {
+            return Err("K5 has committed (the marker, or the move journal at done): the home move is not undone".into());
         }
         self.remove_key(&d.new.join("takeover.json"));
         self.tree.borrow_mut().remove(&d.old);
@@ -417,6 +469,7 @@ impl Os for FakeOs {
 
     fn job_stop(&self, job: &Job) -> Result<(), String> {
         self.check("bootout", &job.file)?;
+        self.late_commit_if(LateCommit::AtStop);
         self.note(format!("bootout {}", job.label));
         if !self.wont_stop.borrow().contains(&job.label) {
             self.loaded.borrow_mut().remove(&job.label);
@@ -562,6 +615,29 @@ impl Os for FakeOs {
         if self.gate.borrow_mut().take().is_some() {
             self.note("gate-close".into());
         }
+    }
+
+    fn veto_commit(&self, dir: &Path) -> Result<(), String> {
+        self.check("veto", dir)?;
+        // A commit in flight holds commit.lock: it lands first.
+        self.late_commit_if(LateCommit::AtVeto);
+        *self.vetoed.borrow_mut() = true;
+        self.note("veto".into());
+        Ok(())
+    }
+
+    fn clear_veto(&self, dir: &Path) -> Result<(), String> {
+        self.check("veto", dir)?;
+        *self.vetoed.borrow_mut() = false;
+        Ok(())
+    }
+
+    fn run_lock(&self, _dir: &Path) -> Result<Box<dyn std::any::Any>, String> {
+        if self.run_locked.get() {
+            return Err("another takeover run is in progress (its lock is held); nothing was changed".into());
+        }
+        self.run_locked.set(true);
+        Ok(Box::new(RunGuard(self.run_locked.clone())))
     }
 
     fn other_users_with_k2(&self) -> Result<Vec<OtherUser>, String> {

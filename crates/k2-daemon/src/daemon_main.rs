@@ -327,6 +327,14 @@ fn k5_move_names() -> k2_core::home_move::FixedHomeNames {
                 eprintln!("[daemon/boot] K5 home move held at this start: {why} (this daemon goes on with the home as it is)");
                 false
             }
+            // The Steward's M2: a switch is pending and the engine didn't
+            // say go. Never boot on K2's home with a switch half done: exit
+            // out of the supervisor; K5's app recovers at its next launch.
+            crate::k5_takeover::Gate::Stop(why) => {
+                eprintln!("[daemon/boot] a switch from K2 is pending and K5's takeover engine didn't say go ({why}): starting nothing; K5's app finishes or undoes the switch at its next launch");
+                release_boot_move_lock();
+                std::process::exit(crate::k5_home::stop_for_good());
+            }
             crate::k5_takeover::Gate::Go => {
                 k2_core::log_debug!("[daemon/boot] K5's takeover engine said go: moving the home");
                 true

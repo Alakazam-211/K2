@@ -106,11 +106,43 @@ pub fn run_on_mac(ctx: &FirstLaunch<'_>, hooks: Vec<&dyn HandStep>) -> Report {
     Report { outcome, trash }
 }
 
+/// The recovery at every launch (the Steward's M2), on any engine: an
+/// earlier run a kill, crash or reboot stopped is finished (committed) or
+/// undone (K2 back), with no K2 socket needed. `None`: no takeover is in
+/// progress. The app calls it before anything reads a home or starts a
+/// daemon, so K5's daemon never boots on K2's home with a switch half done.
+pub fn recover_with(t: &super::Takeover<'_>) -> Option<Report> {
+    let outcome = t.recover()?;
+    crate::log_debug!("[takeover] recovery at launch: {outcome:?}");
+    Some(Report { outcome, trash: None })
+}
+
+/// [`recover_with`] on a Mac, with the receiver's hooks (the undo sweeps
+/// what the handover wrote under K5's names, 12.2).
+#[cfg(target_os = "macos")]
+pub fn recover_on_mac_at_launch(ctx: &FirstLaunch<'_>) -> Option<Report> {
+    if !enabled() {
+        return None;
+    }
+    let user_home = crate::k5_bridge::real_home::real_user_home()?;
+    let names = own_cli_names();
+    let own = own_ids(&names, ctx.version);
+    let plan = super::plan::Plan::for_this_mac(&user_home, ctx.this_app, ctx.this_daemon, ctx.this_cli, &own)?;
+    let os = super::real_os::RealOs::new();
+    with_mac_handover(ctx, |hooks| recover_with(&super::Takeover::new(plan, &os, hooks)))
+}
+
 /// The Mac takeover with the receiver's two steps on the real helper
 /// (`K5.app/Contents/Helpers/K5 Handover.app`, the receiver lane's
 /// `HelperClient`) and K5's vault items deleted after any undo (12.2).
 #[cfg(target_os = "macos")]
 pub fn run_on_mac_with_handover(ctx: &FirstLaunch<'_>) -> Report {
+    with_mac_handover(ctx, |hooks| run_on_mac(ctx, hooks))
+}
+
+/// The receiver's three steps on the real helper, for `f`.
+#[cfg(target_os = "macos")]
+fn with_mac_handover<R>(ctx: &FirstLaunch<'_>, f: impl FnOnce(Vec<&dyn HandStep>) -> R) -> R {
     use super::handover_hooks::{Handover, HelperPipe};
     let exe = ctx
         .this_app
@@ -138,7 +170,7 @@ pub fn run_on_mac_with_handover(ctx: &FirstLaunch<'_>) -> Report {
     let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let handover = Handover::new(&spawn, &delete, &app_reads, &now);
     let (receive, write_vault, app_reads) = handover.steps();
-    run_on_mac(ctx, vec![&receive as &dyn HandStep, &write_vault, &app_reads])
+    f(vec![&receive as &dyn HandStep, &write_vault, &app_reads])
 }
 
 /// A later launch on a Mac: move K2.app to the Trash once K5's daemon has
@@ -183,6 +215,21 @@ pub fn run_on_linux(ctx: &FirstLaunch<'_>, unit: &str) -> Report {
     let outcome = t.run();
     crate::log_debug!("[takeover] {outcome:?}");
     Report { outcome, trash: None }
+}
+
+/// [`recover_with`] on a Linux desktop (M2).
+#[cfg(target_os = "linux")]
+pub fn recover_on_linux_at_launch(ctx: &FirstLaunch<'_>, unit: &str) -> Option<Report> {
+    if !enabled() {
+        return None;
+    }
+    let user_home = crate::k5_bridge::real_home::real_user_home()?;
+    let names = own_cli_names();
+    let own = own_ids(&names, ctx.version);
+    let body = super::plan::linux_unit(&format!("{} daemon", crate::brand::PRODUCT_NAME), ctx.this_daemon);
+    let plan = super::plan::Plan::for_this_linux(&user_home, ctx.this_app, ctx.this_daemon, ctx.this_cli, unit, body.into_bytes(), &own)?;
+    let os = super::real_os::RealOs::new();
+    recover_with(&super::Takeover::new(plan, &os, Vec::new()))
 }
 
 #[cfg(test)]

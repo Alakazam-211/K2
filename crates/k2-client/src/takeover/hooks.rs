@@ -53,8 +53,9 @@ pub trait HandStep {
     /// After every step of an undo, whether or not this hook's step began
     /// (a crash may have left its items with no journal entry): the
     /// receiver's `delete_k5_handover_items()` (PRD 12.2). `committed` is
-    /// whether the commit marker is there (the engine reads it; the
-    /// receiver refuses to sweep once K5 has committed). Runs before the
+    /// the engine's decision, taken once under its veto before any undo
+    /// step (M1; an undo never reaches here after a commit); the receiver's
+    /// sweep reads `committed_in` again at its delete. Runs before the
     /// handoff file says `aborted` (MUST 3); an error keeps the journal and
     /// the undo is tried again at the next launch.
     fn after_undo(&self, _plan: &Plan, _committed: bool) -> Result<(), String> {

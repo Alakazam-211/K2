@@ -16,6 +16,7 @@
 #   bash scripts/k2-feed.sh local <dir> <version>
 #   bash scripts/k2-feed.sh preflight <version>
 #   bash scripts/k2-feed.sh brand
+#   bash scripts/k2-feed.sh watch [--repo <owner/name>]
 #
 # publish    Downloads latest.json, daemon-latest.json and the release's
 #            SHA256SUMS-*.txt from v<version>, takes the installer and the
@@ -27,7 +28,12 @@
 #            (a prerelease, never "Latest"), uploads the files with
 #            --clobber, then downloads them back from k2-feed and compares
 #            them byte for byte.
-# check      The feed's files are v<version>'s, byte for byte (exit 1 if not).
+#            A feed that already carries the K5 note (scripts/k2-successor.sh)
+#            for this same version keeps it: the note goes onto the new
+#            copies (its signature names the manifests' version, unchanged).
+# check      The feed's files are v<version>'s, byte for byte (exit 1 if
+#            not); the two manifests may also carry the K5 note and nothing
+#            else (k2-successor.sh status checks its signature).
 # latest     The repo's releases/latest (what installs before 0.46.20 read)
 #            is a K2 release, below 0.47.0, and the same version the K2 feed
 #            names (exit 1 if not). Any brand's release runs it: a K5
@@ -40,6 +46,16 @@
 # preflight  release.sh's Step 0: a brand-k2 release of 0.47.0 or above is
 #            refused (K5 is built from brand/k5).
 # brand      Prints this checkout's brand id (K2_BRAND_DIR, else k2).
+# watch      The daily guard (0.47.0 H10; the Steward's item 3, a second
+#            watch beside K2 Web's relwatch): releases/latest is the last
+#            K2 release (brand/k2-bridge-version.txt), published (not a
+#            draft or prerelease); the k2-feed release is a prerelease;
+#            both feed manifests name that version; a K5 note on the feed,
+#            if any, verifies (scripts/k2-successor.sh status). Exit 0 all
+#            good, 1 a check failed (FAIL lines), 3 a check couldn't run
+#            (GitHub API or network; CHECK-ERROR lines). Any brand runs it.
+#            scripts/release-guard-watch.sh runs it from a K2 heartbeat
+#            and raises the card.
 #
 # A build of another brand (K2_BRAND_DIR, e.g. brand/k5) never writes the
 # K2 feed: publish and local say so and exit 0 with nothing changed.
@@ -65,7 +81,7 @@ LATEST_TRIES="${K2_FEED_LATEST_TRIES:-6}"
 LATEST_WAIT="${K2_FEED_LATEST_WAIT:-10}"
 
 die() { echo "k2-feed: $*" >&2; exit 1; }
-usage() { sed -n '12,17p' "$0" | sed 's/^# //' >&2; exit 2; }
+usage() { sed -n '12,18p' "$0" | sed 's/^# //' >&2; exit 2; }
 
 # brand_value <NAME> [brand dir]: one value from the brand file this
 # checkout builds (or the brand dir given).
@@ -143,6 +159,85 @@ check_local() {
     if [ -f "$dir/$PROVISION" ]; then provision_ok "$dir/$PROVISION"; fi
 }
 
+# gh_json <field...> < JSON: the fields, space-separated (python's str: True/False/None).
+gh_json() {
+    python3 -I -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(str(d.get(k)) for k in sys.argv[1:]))' "$@"
+}
+
+# watch <repo>: the daily guard (see the header). One line per check;
+# returns 0, 1 (a check failed) or 3 (a check couldn't run).
+watch() {
+    local repo="$1" want out rc failed=0 cerr=0 w f got note=0
+    want="$(grep -v '^[[:space:]]*#' "$ROOT/brand/k2-bridge-version.txt" | grep -v '^[[:space:]]*$' | head -n 1 | tr -d ' ')"
+    printf '%s\n' "$want" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "FAIL: brand/k2-bridge-version.txt names no x.y.z"; return 1; }
+    w="$(mktemp -d "${TMPDIR:-/tmp}/k2-feed-watch.XXXXXX")"
+    # 1. releases/latest: what installs before 0.46.20 read.
+    out="$(gh api "repos/$repo/releases/latest" 2>&1)"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        if printf '%s' "$out" | grep -qiE '404|Not Found'; then
+            echo "FAIL: $repo has no Latest release (installs before 0.46.20 read it; it must be v$want)"; failed=1
+        else
+            echo "CHECK-ERROR: couldn't read $repo's releases/latest: $(printf '%s' "$out" | head -c 160)"; cerr=1
+        fi
+    else
+        got="$(printf '%s' "$out" | gh_json tag_name draft prerelease 2>/dev/null)" || got="unreadable"
+        if [ "$got" = "v$want False False" ]; then
+            echo "OK: releases/latest is v$want, the last K2 release"
+        else
+            echo "FAIL: releases/latest is '$got' (tag, draft, prerelease), not v$want published: installs before 0.46.20 read it. Fix: gh release edit v$want -R $repo --latest"; failed=1
+        fi
+    fi
+    # 2. The K2 feed's release: a prerelease, never Latest.
+    out="$(gh api "repos/$repo/releases/tags/$TAG" 2>&1)"; rc=$?
+    if [ "$rc" -ne 0 ]; then
+        if printf '%s' "$out" | grep -qiE '404|Not Found'; then
+            echo "FAIL: $repo has no $TAG release (0.46.20 and later K2 installs read it)"; failed=1
+        else
+            echo "CHECK-ERROR: couldn't read the $TAG release: $(printf '%s' "$out" | head -c 160)"; cerr=1
+        fi
+    else
+        got="$(printf '%s' "$out" | gh_json draft prerelease 2>/dev/null)" || got="unreadable"
+        if [ "$got" = "False True" ]; then
+            echo "OK: $TAG is a published prerelease (never Latest)"
+        else
+            echo "FAIL: $TAG is '$got' (draft, prerelease), not a published prerelease"; failed=1
+        fi
+    fi
+    # 3. Its manifests name the last K2 release; 4. a K5 note on them verifies.
+    if ! gh release download "$TAG" -R "$repo" -p latest.json -p daemon-latest.json -D "$w" --clobber >/dev/null 2>"$w/err"; then
+        echo "CHECK-ERROR: couldn't download the $TAG manifests: $(head -c 160 "$w/err")"; cerr=1
+    else
+        for f in latest.json daemon-latest.json; do
+            if [ ! -f "$w/$f" ]; then
+                echo "FAIL: $TAG has no $f"; failed=1; continue
+            fi
+            got="$(manifest_version "$w/$f" 2>/dev/null)" || got="unreadable"
+            if [ "$got" = "$want" ]; then
+                echo "OK: $TAG/$f names $want"
+            else
+                echo "FAIL: $TAG/$f names '$got', not the last K2 release $want"; failed=1
+            fi
+            if python3 -I -c 'import json,sys; sys.exit(0 if "successor" in json.load(open(sys.argv[1])) else 1)' "$w/$f" 2>/dev/null; then
+                note=1
+            fi
+        done
+        if [ "$note" -eq 1 ]; then
+            out="$(bash "$HERE/k2-successor.sh" status --repo "$repo" 2>&1)"; rc=$?
+            if [ "$rc" -eq 0 ]; then
+                echo "OK: the K5 note on $TAG verifies"
+            else
+                echo "FAIL: the K5 note on $TAG doesn't verify, or the manifests differ from v$want beyond it: $(printf '%s' "$out" | grep -E 'k2-successor:|✗' | head -n 2 | tr '\n' ' ')"; failed=1
+            fi
+        else
+            echo "OK: no K5 note on $TAG"
+        fi
+    fi
+    rm -rf "$w"
+    [ "$failed" -eq 0 ] || return 1
+    [ "$cerr" -eq 0 ] || return 3
+    return 0
+}
+
 cmd="${1:-}"
 [ $# -gt 0 ] && shift
 REPO="${K2_RELEASE_REPO:-$K2_RELEASE_REPO_DEFAULT}"
@@ -201,6 +296,19 @@ case "$cmd" in
             || die "$REPO's releases/latest is $latest, but the K2 feed ($TAG) names v$feed: the two must name the same K2 release"
         echo "k2-feed: releases/latest is $latest, the K2 feed's version"
         exit 0 ;;
+    watch)
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --repo) [ $# -ge 2 ] || usage; REPO="$2"; shift 2 ;;
+                *) usage ;;
+            esac
+        done
+        k2_feed
+        set +e
+        watch "$REPO"
+        rc=$?
+        set -e
+        exit "$rc" ;;
     publish|check) ;;
     *) usage ;;
 esac
@@ -247,6 +355,9 @@ if [ "$cmd" = check ]; then
     for f in $FILES; do
         if [ -f "$FEED/$f" ] && cmp -s "$REL/$f" "$FEED/$f"; then
             echo "  ✓ $TAG/$f is v$VERSION's"
+        elif [ -f "$FEED/$f" ] && case "$f" in latest.json|daemon-latest.json) true ;; *) false ;; esac \
+            && python3 -I "$HERE/lib/successor-feed.py" same "$REL/$f" "$FEED/$f" 2>/dev/null; then
+            echo "  ✓ $TAG/$f is v$VERSION's, with the K5 note (bash scripts/k2-successor.sh status checks it)"
         else
             echo "  ✗ $TAG/$f is not v$VERSION's" >&2
             bad=1
@@ -273,13 +384,21 @@ check_local "$REL" "$VERSION"
 
 # Never backwards: a feed that names a newer K2 version stays as it is.
 if gh release view "$TAG" -R "$REPO" >/dev/null 2>&1; then
-    if gh release download "$TAG" -R "$REPO" -p latest.json -D "$FEED" --clobber 2>/dev/null && [ -f "$FEED/latest.json" ]; then
+    if gh release download "$TAG" -R "$REPO" -p latest.json -p daemon-latest.json -D "$FEED" --clobber 2>/dev/null && [ -f "$FEED/latest.json" ]; then
         now="$(manifest_version "$FEED/latest.json" || true)"
         if [ -n "$now" ] && [ "$now" != "$VERSION" ] && ver_ge "$now" "$VERSION"; then
             echo "k2-feed: $TAG already names v$now, newer than v$VERSION; nothing changed"
             exit 0
         fi
-        rm -f "$FEED/latest.json"
+        # The K5 note (scripts/k2-successor.sh) on this same version stays:
+        # its signature names the version, so it holds on the new copies.
+        for f in $FEED_FILES; do
+            [ -f "$FEED/$f" ] || continue
+            if [ "$(python3 -I "$HERE/lib/successor-feed.py" carry "$FEED/$f" "$REL/$f")" = carried ]; then
+                echo "k2-feed: $f keeps the K5 note the feed carries"
+            fi
+        done
+        rm -f "$FEED/latest.json" "$FEED/daemon-latest.json"
     fi
 else
     echo "k2-feed: creating the $TAG release (a prerelease, never Latest)"

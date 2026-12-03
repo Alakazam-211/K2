@@ -35,8 +35,23 @@ cat >"$STUBS/gh" <<'EOF'
 set -euo pipefail
 echo "gh $*" >>"$GH_LOG"
 if [ "${1:-}" = api ]; then
+    [ ! -f "$GH_FAKE/API_DOWN" ] || { echo "error connecting to api.github.com" >&2; exit 1; }
+    # gh api repos/<repo>/releases/tags/<tag>: <tag>.meta.json (watch)
+    case "$2" in
+        "repos/$GH_WANT_REPO/releases/tags/"*)
+            [ $# -eq 2 ] || { echo "gh stand-in: $*" >&2; exit 2; }
+            m="$GH_FAKE/${2##*/}.meta.json"
+            [ -f "$m" ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
+            cat "$m"; exit 0 ;;
+    esac
+    [ "$2" = "repos/$GH_WANT_REPO/releases/latest" ] || { echo "gh stand-in: $*" >&2; exit 2; }
+    # gh api repos/<repo>/releases/latest: LATEST.json (watch)
+    if [ $# -eq 2 ]; then
+        [ -f "$GH_FAKE/LATEST.json" ] || { echo "HTTP 404: Not Found" >&2; exit 1; }
+        cat "$GH_FAKE/LATEST.json"; exit 0
+    fi
     # gh api repos/<repo>/releases/latest --jq .tag_name
-    [ "$2" = "repos/$GH_WANT_REPO/releases/latest" ] && [ "$3 $4" = "--jq .tag_name" ] || { echo "gh stand-in: $*" >&2; exit 2; }
+    [ "$3 $4" = "--jq .tag_name" ] || { echo "gh stand-in: $*" >&2; exit 2; }
     [ -f "$GH_FAKE/LATEST" ] || { echo "HTTP 404" >&2; exit 1; }
     cat "$GH_FAKE/LATEST"; exit 0
 fi
@@ -251,6 +266,73 @@ set -e
 [ "$RC" -eq 0 ] && ok "preflight 0.47.0 (brand k5): exit 0" || { bad "preflight 0.47.0 brand k5: exit $RC"; show "$OUT"; }
 feed brand
 [ "$RC" -eq 0 ] && [ "$OUT" = k2 ] && ok "brand: k2" || { bad "brand"; show "$OUT"; }
+
+echo "== a K5 note on the feed (scripts/k2-successor.sh): check and publish keep it =="
+# note <file>: give a feed manifest a successor block (check and publish
+# don't verify it; k2-successor.sh status does).
+note() { python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["successor"]={"name":"K5","k2_signatures":{"X":"y"}}; json.dump(m, open(sys.argv[1],"w"))' "$1"; }
+has_note() { python3 -I -c 'import json,sys; sys.exit(0 if "successor" in json.load(open(sys.argv[1])) else 1)' "$1"; }
+note "$FAKE/k2-feed/latest.json"; note "$FAKE/k2-feed/daemon-latest.json"
+feed check 0.46.25 --repo "$REPO"
+[ "$RC" -eq 0 ] && case "$OUT" in *"with the K5 note"*) true ;; *) false ;; esac \
+    && ok "check: the release's manifests plus a note pass, and say so" || { bad "check with a note: exit $RC"; show "$OUT"; }
+python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["platforms"]["darwin-aarch64"]["url"]="v"; json.dump(m, open(sys.argv[1],"w"))' "$FAKE/k2-feed/latest.json"
+feed check 0.46.25 --repo "$REPO"
+[ "$RC" -eq 1 ] && ok "check: any other difference beside the note still fails" || { bad "check with an edit: exit $RC"; show "$OUT"; }
+release 0.46.25
+note "$FAKE/k2-feed/latest.json"; note "$FAKE/k2-feed/daemon-latest.json"
+feed publish 0.46.25 --repo "$REPO" --installer "$INST" --provision "$PROV"
+[ "$RC" -eq 0 ] && has_note "$FAKE/k2-feed/latest.json" && has_note "$FAKE/k2-feed/daemon-latest.json" \
+    && ok "re-publishing the same version keeps the note (a re-run never withdraws it)" || { bad "the note was dropped (exit $RC)"; show "$OUT"; }
+case "$OUT" in *"keeps the K5 note"*) ok "says so" ;; *) bad "no line"; show "$OUT" ;; esac
+release 0.46.26
+feed publish 0.46.26 --repo "$REPO" --installer "$INST" --provision "$PROV"
+[ "$RC" -eq 0 ] && ! has_note "$FAKE/k2-feed/latest.json" && ! has_note "$FAKE/k2-feed/daemon-latest.json" \
+    && ok "a new version doesn't carry the note (its signature names the old version)" || { bad "the note rode a new version"; show "$OUT"; }
+
+echo "== watch: the daily guard (0.47.0 H10) =="
+BR="$(grep -v '^#' "$ROOT/brand/k2-bridge-version.txt" | grep -v '^$' | head -n1)"
+rm -rf "$FAKE"; mkdir -p "$FAKE"
+release "$BR"
+feed publish "$BR" --repo "$REPO" --installer "$INST" --provision "$PROV"
+meta_latest() { printf '{"tag_name":"%s","draft":%s,"prerelease":%s}\n' "$1" "$2" "$3" >"$FAKE/LATEST.json"; }
+meta_feed() { printf '{"tag_name":"k2-feed","draft":%s,"prerelease":%s}\n' "$1" "$2" >"$FAKE/k2-feed.meta.json"; }
+watchrun() { feed watch --repo "$REPO"; }
+meta_latest "v$BR" false false; meta_feed false true
+watchrun
+[ "$RC" -eq 0 ] && case "$OUT" in *"OK: releases/latest is v$BR"*"OK: no K5 note"*) true ;; *) false ;; esac \
+    && ok "watch: all good, exit 0" || { bad "watch all good: exit $RC"; show "$OUT"; }
+meta_latest v0.47.0 false false; watchrun
+[ "$RC" -eq 1 ] && case "$OUT" in *"FAIL: releases/latest is 'v0.47.0"*) true ;; *) false ;; esac \
+    && ok "watch: releases/latest on K5's tag fails" || { bad "latest K5: exit $RC"; show "$OUT"; }
+meta_latest "v$BR" false true; watchrun
+[ "$RC" -eq 1 ] && ok "watch: releases/latest marked prerelease fails" || { bad "latest prerelease: exit $RC"; show "$OUT"; }
+rm -f "$FAKE/LATEST.json"; watchrun
+[ "$RC" -eq 1 ] && case "$OUT" in *"has no Latest release"*) true ;; *) false ;; esac \
+    && ok "watch: no Latest at all fails" || { bad "no latest: exit $RC"; show "$OUT"; }
+meta_latest "v$BR" false false; meta_feed false false; watchrun
+[ "$RC" -eq 1 ] && case "$OUT" in *"FAIL: k2-feed is"*) true ;; *) false ;; esac \
+    && ok "watch: k2-feed no longer a prerelease fails" || { bad "feed not prerelease: exit $RC"; show "$OUT"; }
+rm -f "$FAKE/k2-feed.meta.json"; watchrun
+[ "$RC" -eq 1 ] && ok "watch: no k2-feed release fails" || { bad "no feed release: exit $RC"; show "$OUT"; }
+meta_feed false true
+cp "$FAKE/k2-feed/daemon-latest.json" "$WORK/dl.keep"
+python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["version"]="0.47.0"; json.dump(m, open(sys.argv[1],"w"))' "$FAKE/k2-feed/daemon-latest.json"
+watchrun
+[ "$RC" -eq 1 ] && case "$OUT" in *"daemon-latest.json names '0.47.0'"*) true ;; *) false ;; esac \
+    && ok "watch: a K5 version on the K2 feed fails" || { bad "K5 on the feed: exit $RC"; show "$OUT"; }
+cp "$WORK/dl.keep" "$FAKE/k2-feed/daemon-latest.json"
+note "$FAKE/k2-feed/latest.json"; note "$FAKE/k2-feed/daemon-latest.json"
+watchrun
+[ "$RC" -eq 1 ] && case "$OUT" in *"K5 note on k2-feed doesn't verify"*) true ;; *) false ;; esac \
+    && ok "watch: a note that doesn't verify fails" || { bad "forged note: exit $RC"; show "$OUT"; }
+cp "$FAKE/v$BR/latest.json" "$FAKE/v$BR/daemon-latest.json" "$FAKE/k2-feed/"
+touch "$FAKE/API_DOWN"; watchrun
+[ "$RC" -eq 3 ] && case "$OUT" in *"CHECK-ERROR"*) true ;; *) false ;; esac && ! case "$OUT" in *"FAIL:"*) true ;; *) false ;; esac \
+    && ok "watch: GitHub's API down is 'couldn't check' (exit 3), not a pass" || { bad "API down: exit $RC"; show "$OUT"; }
+rm -f "$FAKE/API_DOWN"
+watchrun
+[ "$RC" -eq 0 ] && ok "watch: back to good" || { bad "watch after: exit $RC"; show "$OUT"; }
 
 echo ""
 echo "k2-feed: $pass passed, $fail failed"

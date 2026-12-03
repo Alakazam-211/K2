@@ -572,11 +572,12 @@ refuses "a .background holding something but images" "$tmp/k5-bgsh.dmg" u2 "K5_$
 
 echo "== K5's Intel disk image: K5_<v>_x64.dmg, the app inside checked as the x86_64 build =="
 V=0.46.76; open_session "$V" "$B1" K5.app.tar.gz K5_x64.app.tar.gz "K5_${V}_aarch64.dmg" "K5_${V}_x64.dmg"
+# The refusals first (a session signs one file per asset), the good file last.
 mkdmg "$tmp/k5-x64.dmg" "$V" K5 dev.k5.app arch=x86_64 || fail "hdiutil create (Intel)" ""
-signs "K5_${V}_x64.dmg: mounted, K5.app inside all x86_64 (U2)" "$tmp/k5-x64.dmg" u2 "K5_${V}_x64.dmg" "$V"
 mkdmg "$tmp/k5-x64-arm.dmg" "$V" K5 dev.k5.app
 refuses "the Apple silicon disk image under the Intel name" "$tmp/k5-x64-arm.dmg" u2 "K5_${V}_x64.dmg" "$V" "K5_${V}_x64.dmg (K5.app) is not all x86_64"
 refuses "the Intel disk image under the Apple silicon name" "$tmp/k5-x64.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "K5_${V}_aarch64.dmg (K5.app) is not all arm64"
+signs "K5_${V}_x64.dmg: mounted, K5.app inside all x86_64 (U2)" "$tmp/k5-x64.dmg" u2 "K5_${V}_x64.dmg" "$V"
 [ -z "$(hdiutil info | grep -F "$tmp")" ] && pass "every Intel disk image the signer mounted is detached" || fail "a disk image stayed mounted" "$(hdiutil info | grep -F "$tmp")"
 
 unset K2SIGN_TEST_ANCHOR K2SIGN_TEST_NOTARIZED

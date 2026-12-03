@@ -284,6 +284,9 @@ pub use k2_client::takeover_marker;
 /// The handover from K2 to K5 (brand k2 and k5 builds only).
 #[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 pub use k2_client::k5_bridge;
+/// K5's takeover engine (brand k5 only).
+#[cfg(all(unix, k2_bridge_receive))]
+pub use k2_client::takeover;
 pub use k2_client::paths;
 pub use k2_client::hosts;
 pub mod control_hosts;

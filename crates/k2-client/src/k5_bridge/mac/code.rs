@@ -379,7 +379,7 @@ mod tests {
         let (a, _b) = UnixStream::pair().unwrap();
         let mut peer = MacInspector.capture(&a).expect("capture this process");
         let uid = unsafe { libc::getuid() };
-        for who in [Identity::K2App, Identity::K5Daemon, Identity::K2Bridge { floor: crate::k5_bridge::version::Version::parse("0.46.20").unwrap() }] {
+        for who in [Identity::K2App, Identity::K5Daemon, Identity::K5App, Identity::K2Bridge { floor: crate::k5_bridge::version::Version::parse("0.46.20").unwrap() }] {
             let facts = peer.facts(&who).expect("facts");
             assert_eq!(facts.uid, uid);
             assert!(!facts.satisfies_requirement);

@@ -110,3 +110,7 @@ pub mod takeover_marker;
 /// partner build.
 #[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 pub mod k5_bridge;
+/// K5's takeover of a K2 install (lane L2's engine at the v2 steps):
+/// brand k5 only (its tests also run in a brand-k2 test build).
+#[cfg(all(unix, any(k2_bridge_receive, all(test, k2_bridge_serve))))]
+pub mod takeover;

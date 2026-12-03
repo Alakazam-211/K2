@@ -751,3 +751,118 @@ fn the_lock_file_is_owner_only_and_never_a_link() {
     fs::remove_dir_all(&home).unwrap();
     fs::remove_dir_all(&home2).unwrap();
 }
+
+/// D4: a `~/.k5` that holds nothing of a home (a start that made one after
+/// a failed move) is set aside, never deleted, and the move goes on.
+#[test]
+fn d4_an_unused_k5_folder_is_set_aside_and_the_move_goes_on() {
+    let home = tmp_home("leftover");
+    seed_old_home(&home);
+    fs::create_dir_all(home.join(".k5/run")).unwrap();
+    fs::write(home.join(".k5/daemon.lock"), b"").unwrap();
+    assert!(is_unused_leftover(&home.join(".k5")));
+    let run = run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test").expect("the move runs");
+    assert!(matches!(run.outcome, MoveOutcome::Moved(_)), "{:?}", run.outcome);
+    drop(run);
+    assert_moved(&home);
+    let aside: Vec<String> = fs::read_dir(&home)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(".k5.unused-"))
+        .collect();
+    assert_eq!(aside.len(), 1, "set aside once: {aside:?}");
+    assert!(is_real_dir(&home.join(&aside[0]).join("run")), "kept, not deleted");
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// D4's bite: a byte of content (a database, a vault, a link) and it is a
+/// home: not a leftover, so both real stays a refusal.
+#[test]
+fn d4_a_k5_folder_with_anything_in_it_is_not_a_leftover() {
+    let home = tmp_home("notleftover");
+    let db = home.join("db");
+    fs::create_dir_all(&db).unwrap();
+    fs::write(db.join("k2.db"), b"x").unwrap();
+    assert!(!is_unused_leftover(&db), "a database");
+    let vault = home.join("vault");
+    fs::create_dir_all(vault.join("vault")).unwrap();
+    fs::write(vault.join("vault/vault.db"), b"v").unwrap();
+    assert!(!is_unused_leftover(&vault), "a nested vault");
+    let with_link = home.join("withlink");
+    fs::create_dir_all(&with_link).unwrap();
+    std::os::unix::fs::symlink("/etc", with_link.join("l")).unwrap();
+    assert!(!is_unused_leftover(&with_link), "a link inside");
+    let link = home.join("linked");
+    std::os::unix::fs::symlink(&db, &link).unwrap();
+    assert!(!is_unused_leftover(&link), "a link to a folder");
+    assert!(!is_unused_leftover(&home.join("missing")));
+    // And the move refuses on such a `.k5`.
+    seed_old_home(&home);
+    fs::create_dir_all(home.join(".k5")).unwrap();
+    fs::write(home.join(".k5/k2.db"), b"x").unwrap();
+    assert!(matches!(outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test")), MoveOutcome::Refused(Refusal::BothReal { .. })));
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// D4: a `planned` journal a stopped move left in `~/.k2` is kept as rolled
+/// back by the next run, whether it moves or refuses (here a daemon runs,
+/// so it refuses); K2's home is otherwise as it was.
+#[test]
+fn d4_a_stale_planned_journal_in_k2_is_cleared() {
+    let home = tmp_home("planned");
+    let old = seed_old_home(&home);
+    let rec = MoveRecord {
+        schema: SCHEMA,
+        phase: Phase::Planned,
+        from: old.clone(),
+        to: home.join(".k5"),
+        by: "K5 test".into(),
+        started_ms: 1,
+        updated_ms: 1,
+        fresh: false,
+    };
+    write_record(&old, &rec).unwrap();
+    let held = lock_daemon_file(&old).expect("a daemon holds the home");
+    let out = outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test"));
+    assert!(matches!(out, MoveOutcome::Refused(Refusal::DaemonRunning { .. })), "{out:?}");
+    drop(held);
+    assert!(read_record(&old).unwrap().is_none(), "no planned journal left in ~/.k2");
+    assert!(fs::read_dir(move_dir(&old)).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("rolled-back-")));
+    assert_untouched(&home);
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// D6: `daemon.lock` is made 0600, and a 0644 one from an older build is
+/// tightened; a link at its name is never followed.
+#[test]
+fn d6_daemon_lock_is_the_users_alone() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tmp_home("lockmode");
+    let p = home.join("daemon.lock");
+    drop(open_daemon_lock(&p).unwrap());
+    assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o644)).unwrap();
+    drop(lock_daemon_file(&home).unwrap());
+    assert_eq!(fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600, "tightened");
+    fs::remove_file(&p).unwrap();
+    fs::write(home.join("target"), b"").unwrap();
+    std::os::unix::fs::symlink(home.join("target"), &p).unwrap();
+    assert!(open_daemon_lock(&p).is_err(), "never through a link");
+    fs::remove_dir_all(&home).unwrap();
+}
+
+/// 11.3a (12-02): K5's move never accepts a handed-over `daemon.lock`. A
+/// lock held by another open file description (a handed-in fd, in this
+/// very process) makes the move refuse: it takes `daemon.lock` itself.
+#[test]
+fn the_move_takes_daemon_lock_itself_and_refuses_a_held_one() {
+    let home = tmp_home("handedin");
+    let old = seed_old_home(&home);
+    let handed_in = lock_daemon_file(&old).expect("the fd a hand-off would carry");
+    let out = outcome(run_move_at(&home, &k5(), &TestEnv::ok(), "K5 test"));
+    assert!(matches!(out, MoveOutcome::Refused(Refusal::DaemonRunning { .. })), "{out:?}");
+    drop(handed_in);
+    assert!(is_real_dir(&home.join(".k2")) && fs::symlink_metadata(home.join(".k5")).is_err());
+    fs::remove_dir_all(&home).unwrap();
+}

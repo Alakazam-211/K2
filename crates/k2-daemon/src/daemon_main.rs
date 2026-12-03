@@ -86,6 +86,13 @@ pub fn run() {
     // environment say; then the vault retire mode; then K5's marker.
     #[cfg(k2_bridge_serve)]
     crate::k5_handover::boot::first(&raw_args);
+    // K5's takeover undo of the home move (PRD 6.9 step 9's undo): the
+    // engine runs this binary with it after stopping K5's daemon. Before the
+    // boot's move lock: the rollback takes the move lock itself.
+    #[cfg(all(unix, k2_bridge_receive))]
+    if raw_args.get(1).is_some_and(|a| a == crate::k5_takeover::UNDO_HOME_ARG) {
+        std::process::exit(crate::k5_takeover::undo_home_main());
+    }
     // A K5 build has no first check; it takes the move lock here instead.
     #[cfg(k2_bridge_receive)]
     crate::boot_move_lock::take_or_exit(&raw_args);
@@ -304,6 +311,46 @@ fn release_boot_move_lock() {
     crate::boot_move_lock::release();
 }
 
+/// The home move's names for this boot (brand k5): the brand's, unless a
+/// takeover is pending and K5's engine didn't answer "go" to this daemon
+/// (PRD 11.3; `k5_takeover::before_move`): then nothing moves at this
+/// start, and the daemon runs on `~/.k2` as it is (it never makes a fresh
+/// `~/.k5`, D4).
+#[cfg(k2_bridge_receive)]
+fn k5_move_names() -> k2_core::home_move::FixedHomeNames {
+    use k2_core::home_move::HomeNames;
+    let brand = k2_core::home_move::BrandHomeNames;
+    #[cfg(unix)]
+    let moves = brand.moves_home()
+        && match crate::k5_takeover::before_move() {
+            crate::k5_takeover::Gate::Hold(why) => {
+                eprintln!("[daemon/boot] K5 home move held at this start: {why} (this daemon goes on with the home as it is)");
+                false
+            }
+            crate::k5_takeover::Gate::Go => {
+                k2_core::log_debug!("[daemon/boot] K5's takeover engine said go: moving the home");
+                true
+            }
+            crate::k5_takeover::Gate::NoTakeover => true,
+        };
+    #[cfg(not(unix))]
+    let moves = brand.moves_home();
+    k2_core::home_move::FixedHomeNames { moves, new: brand.new_name().to_string(), old: brand.old_name().to_string() }
+}
+
+/// The commit's marker writer (brand k5; PRD 6.9 step 11).
+#[cfg(k2_bridge_receive)]
+fn k5_commit_marker() -> &'static dyn k2_core::home_move::HomeMarker {
+    #[cfg(unix)]
+    {
+        &crate::k5_takeover::K5Marker
+    }
+    #[cfg(not(unix))]
+    {
+        &k2_core::home_move::NoMarker
+    }
+}
+
 /// Process-held exclusive flock on `~/.k2/daemon.lock`. Dropped only
 /// when the process exits — that is the singleton guarantee.
 static DAEMON_SINGLETON_LOCK: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
@@ -379,13 +426,9 @@ fn acquire_daemon_singleton(
     }
 
     let lock_path = k2_dir.join("daemon.lock");
-    let file = std::fs::OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .open(&lock_path)
-        .map_err(|e| format!("open {}: {e}", lock_path.display()))?;
+    // D6: made 0600 (an older build's 0644 file is tightened), never
+    // through a link at its name, not inherited by the daemon's children.
+    let file = k2_core::home_move::open_daemon_lock(&lock_path).map_err(|e| format!("open {}: {e}", lock_path.display()))?;
 
     #[cfg(unix)]
     {
@@ -501,7 +544,7 @@ async fn async_main() {
     // changes nothing and boots on the home as it is.
     #[cfg(k2_bridge_receive)]
     match k2_core::home_rewrite::at_boot(
-        &k2_core::home_move::BrandHomeNames,
+        &k5_move_names(),
         &format!("{} {}", k2_core::brand::PRODUCT_NAME, env!("CARGO_PKG_VERSION")),
         &k2_core::home_rewrite::Boot {
             extra: &[&crate::docs::home_move::DocsStore],
@@ -1942,7 +1985,7 @@ async fn async_main() {
     // The marker is lane L3's (`takeover_marker::write_marker`); NoMarker
     // until it lands. Compiled only into a build that receives the switch.
     #[cfg(k2_bridge_receive)]
-    match k2_core::home_move::finish_after_ready(&k2_core::home_move::BrandHomeNames, &k2_core::home_move::NoMarker) {
+    match k2_core::home_move::finish_after_ready(&k2_core::home_move::BrandHomeNames, k5_commit_marker()) {
         Ok(true) => log_debug!("[daemon] K5 home move finished: marker written"),
         Ok(false) => {}
         Err(e) => log_debug!("ERROR [daemon] K5 home move marker: {e} (the next boot tries again)"),

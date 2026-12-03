@@ -510,13 +510,7 @@ impl MoveEnv for SystemEnv {
 /// Windows), so a running daemon and the move exclude each other.
 pub fn lock_daemon_file(home: &Path) -> Result<DaemonLock, String> {
     let path = home.join("daemon.lock");
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .open(&path)
-        .map_err(|e| format!("open {}: {e}", path.display()))?;
+    let file = open_daemon_lock(&path).map_err(|e| format!("open {}: {e}", path.display()))?;
     match file.try_lock() {
         Ok(()) => Ok(DaemonLock { _file: Some(file) }),
         Err(fs::TryLockError::WouldBlock) => {
@@ -526,6 +520,33 @@ pub fn lock_daemon_file(home: &Path) -> Result<DaemonLock, String> {
         }
         Err(fs::TryLockError::Error(e)) => Err(format!("lock {}: {e}", path.display())),
     }
+}
+
+/// Open (or make) `daemon.lock` the one way every holder does (D6): made
+/// 0600, the user's alone; never through a link at its name; not inherited
+/// by children; a file left 0644 by an older build is tightened to 0600.
+/// Read-write, not truncated (the holder's pid is in it).
+pub fn open_daemon_lock(path: &Path) -> io::Result<fs::File> {
+    let mut opts = fs::OpenOptions::new();
+    opts.create(true).read(true).write(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600).custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    }
+    let file = opts.open(path)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if file.metadata()?.permissions().mode() & 0o077 != 0 {
+            // A file another user owns (a `sudo` start left it) can't be
+            // tightened here; the lock still works, so say so and go on.
+            if let Err(e) = file.set_permissions(fs::Permissions::from_mode(0o600)) {
+                eprintln!("[daemon.lock] {} stays readable by others: {e}", path.display());
+            }
+        }
+    }
+    Ok(file)
 }
 
 /// Bytes free to this user on the volume of `dir`. Windows: not measured
@@ -910,6 +931,13 @@ pub fn run_move_at(user_home: &Path, names: &dyn HomeNames, env: &dyn MoveEnv, b
     match (ko, kn) {
         (Kind::Missing, Kind::Missing) => fresh_init(&old, &new, env, by, move_lock),
         (Kind::Dir, Kind::Missing) => move_now(user_home, &old, &new, env, by, move_lock),
+        // D4: a `~/.k5` that holds nothing of a home (an earlier start that
+        // made one after a failed move) is set aside, never deleted, and
+        // the move goes on. Anything with content in it stays a refusal.
+        (Kind::Dir, Kind::Dir) if is_unused_leftover(&new) => match set_aside(user_home, &new) {
+            Ok(_) => move_now(user_home, &old, &new, env, by, move_lock),
+            Err(_) => refused(Refusal::BothReal { old, new }),
+        },
         (Kind::Dir, Kind::Dir) => refused(Refusal::BothReal { old, new }),
         (Kind::Dir, _) => refused(Refusal::NewHomeTaken { new }),
         (Kind::Other, _) => refused(Refusal::OldNotAFolder { old }),
@@ -985,7 +1013,72 @@ fn db_bytes(home: &Path) -> u64 {
         .sum()
 }
 
+/// The most entries a folder may hold and still count as unused.
+const LEFTOVER_MAX_ENTRIES: usize = 64;
+
+/// Whether `dir` is a real folder that holds nothing of a home (D4): only
+/// folders and empty files (an empty `daemon.lock`, say), no link, at most
+/// [`LEFTOVER_MAX_ENTRIES`] entries. What a start that made a fresh `~/.k5`
+/// after a failed move, and stopped before writing anything, leaves.
+/// Anything with a byte of content (a database, a vault, a marker, a move
+/// journal) is not one.
+pub fn is_unused_leftover(dir: &Path) -> bool {
+    fn walk(dir: &Path, seen: &mut usize) -> bool {
+        let Ok(rd) = fs::read_dir(dir) else { return false };
+        for e in rd {
+            let Ok(e) = e else { return false };
+            *seen += 1;
+            if *seen > LEFTOVER_MAX_ENTRIES {
+                return false;
+            }
+            let Ok(m) = fs::symlink_metadata(e.path()) else { return false };
+            if m.file_type().is_symlink() {
+                return false;
+            }
+            if m.is_dir() {
+                if !walk(&e.path(), seen) {
+                    return false;
+                }
+            } else if !m.is_file() || m.len() != 0 {
+                return false;
+            }
+        }
+        true
+    }
+    let Ok(m) = fs::symlink_metadata(dir) else { return false };
+    if m.file_type().is_symlink() || !m.is_dir() {
+        return false;
+    }
+    walk(dir, &mut 0)
+}
+
+/// Rename an unused leftover `dir` beside itself
+/// (`<name>.unused-<ms>`, never replacing anything); the new name.
+fn set_aside(user_home: &Path, dir: &Path) -> io::Result<PathBuf> {
+    let name = dir.file_name().ok_or_else(|| io::Error::other("no name"))?.to_string_lossy().into_owned();
+    let to = user_home.join(format!("{name}.unused-{}", now_ms()));
+    if fs::symlink_metadata(&to).is_ok() {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, to.display().to_string()));
+    }
+    retry_rename(|| fs::rename(dir, &to))?;
+    sync_dir(user_home);
+    Ok(to)
+}
+
+/// D4: a `planned` journal in the old home is a move that stopped before
+/// its rename (nothing moved). It is kept as `rolled-back-<ms>.json`, so
+/// the home is as it was before that move, whether this run moves or
+/// refuses.
+fn retire_stale_planned(old: &Path) {
+    if let Ok(Some(rec)) = read_record(old) {
+        if rec.phase == Phase::Planned {
+            let _ = keep_rolled_back(old, rec);
+        }
+    }
+}
+
 fn move_now(user_home: &Path, old: &Path, new: &Path, env: &dyn MoveEnv, by: &str, move_lock: MoveLock) -> Result<MoveRun, MoveError> {
+    retire_stale_planned(old);
     // No daemon runs on the home: take daemon.lock and let it go at once,
     // before anything is renamed (on Windows an open file inside the folder
     // stops its rename). Every daemon takes the move lock, held here, before

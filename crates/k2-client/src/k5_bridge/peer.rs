@@ -16,8 +16,9 @@
 //! - **K2's app** (`dev.k2.app`), the only peer that may send `app-set`:
 //!   Developer ID, CS_VALID and CS_RUNTIME, not debugged, no
 //!   `get-task-allow`, brand mark `k2`, same user.
-//! - **K5's daemon** (`dev.k5.app.daemon`), the only peer the takeover may
-//!   hand `daemon.lock` to: Developer ID, CS_VALID and CS_RUNTIME, not
+//! - **K5's daemon** (`dev.k5.app.daemon`), the only peer K5's takeover
+//!   engine answers "go" on its takeover socket (PRD 11.3; since the 12-02
+//!   ruling no lock is passed): Developer ID, CS_VALID and CS_RUNTIME, not
 //!   debugged, no `get-task-allow` (it keeps `disable-library-validation`,
 //!   tolerated on that side only), brand mark `k5`, same user.
 //! - **K2's daemon as the handover's sender** (`dev.k2.app.daemon`, what
@@ -25,6 +26,10 @@
 //!   rules, plus a signed version at or above the bridge (0.46.20) read
 //!   from the same code that is running (cdhash match). It keeps
 //!   `disable-library-validation` (it loads plugins), tolerated there only.
+//! - **K5's app** (`dev.k5.app`, the engine's host), as K5's daemon holds
+//!   the takeover socket's listener to before it moves the home: Developer
+//!   ID, CS_VALID and CS_RUNTIME, not debugged, no `get-task-allow`, brand
+//!   mark `k5`, same user.
 //!
 //! There is no other path: no development certificate, no team-only
 //! requirement, no environment variable that names another identity.
@@ -40,8 +45,10 @@ pub const TEAM_ID: &str = "36B8R93HXV";
 pub const RECEIVER_ID: &str = "dev.k5.app.handover";
 /// The helper's bundle inside K5.app.
 pub const RECEIVER_BUNDLE: &str = "K5 Handover.app";
-/// K5's daemon, the only one the takeover lock goes to.
+/// K5's daemon, the only peer K5's takeover engine answers "go".
 pub const K5_DAEMON_ID: &str = "dev.k5.app.daemon";
+/// K5's app (the takeover engine runs in it).
+pub const K5_APP_ID: &str = "dev.k5.app";
 /// K2's app, the only sender of `app-set`.
 pub const K2_APP_ID: &str = "dev.k2.app";
 /// K2's daemon (what K5's helper holds K2 to).
@@ -138,8 +145,10 @@ pub enum Identity {
     Receiver { floor: Version, k5_app: PathBuf },
     /// K2's own app.
     K2App,
-    /// K5's daemon (for the takeover lock).
+    /// K5's daemon (the takeover socket's client).
     K5Daemon,
+    /// K5's app, as K5's daemon holds the takeover socket's listener to.
+    K5App,
     /// K2's daemon, as K2's app holds the socket's listener to before it
     /// sends its items.
     K2Daemon,
@@ -157,6 +166,7 @@ impl Identity {
             Identity::K2App => K2_APP_ID,
             Identity::K5Daemon => K5_DAEMON_ID,
             Identity::K2Daemon | Identity::K2Bridge { .. } => K2_DAEMON_ID,
+            Identity::K5App => K5_APP_ID,
         }
     }
 
@@ -246,12 +256,13 @@ pub fn check(who: &Identity, facts: &PeerFacts, own_uid: u32) -> Result<(), Refu
                 other => return refuse("peer-check:path", format!("the helper at {other:?} isn't inside {}", k5_app.display())),
             }
         }
-        Identity::K2App => {
+        Identity::K2App | Identity::K5App => {
             if has(LOOSENING_ENTITLEMENTS[0]) {
                 return refuse("peer-check:entitlement", "the app carries get-task-allow");
             }
-            if !mark_ok(K2_MARK) {
-                return refuse("peer-check:brand", format!("the app's brand mark is {:?}, not {K2_MARK}", facts.brand_mark));
+            let want = if *who == Identity::K5App { K5_MARK } else { K2_MARK };
+            if !mark_ok(want) {
+                return refuse("peer-check:brand", format!("the app's brand mark is {:?}, not {want}", facts.brand_mark));
             }
         }
         Identity::K2Bridge { floor } => {

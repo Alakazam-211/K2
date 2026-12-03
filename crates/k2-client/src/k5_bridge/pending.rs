@@ -126,6 +126,7 @@ fn read_record(path: &Path) -> (Option<PendingRecord>, Option<String>) {
 
 /// What K2 does first, before anything else (the daemon's `main`, the
 /// app's start, the command line's daemon verbs).
+#[cfg(k2_bridge_serve)]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FirstCheck {
     /// Go on.
@@ -142,6 +143,7 @@ pub enum FirstCheck {
     Unconfirmed(String),
 }
 
+#[cfg(k2_bridge_serve)]
 impl FirstCheck {
     pub fn stops(&self) -> bool {
         !matches!(self, FirstCheck::Go)
@@ -170,6 +172,7 @@ impl FirstCheck {
 /// The first check over explicit inputs: the pending flag, then whether
 /// the home moved to K5 (`moved::decide`), both in the user record's home.
 /// No environment variable takes part.
+#[cfg(k2_bridge_serve)]
 pub fn first_check_in(real_home: Option<&Path>, code: &dyn super::peer::CodeCheck, uid: u32) -> FirstCheck {
     let Some(home) = real_home else { return FirstCheck::Go };
     let p = pending_in(home);
@@ -184,11 +187,12 @@ pub fn first_check_in(real_home: Option<&Path>, code: &dyn super::peer::CodeChec
 }
 
 /// [`first_check_in`] for this process.
+#[cfg(k2_bridge_serve)]
 pub fn first_check() -> FirstCheck {
     let home = super::real_home::real_user_home();
     first_check_in(home.as_deref(), super::moved::code_check(), super::moved::own_uid())
 }
 
-#[cfg(test)]
+#[cfg(all(test, k2_bridge_serve))]
 #[path = "pending_tests.rs"]
 mod tests;

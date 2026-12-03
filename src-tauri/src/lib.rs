@@ -1659,6 +1659,8 @@ pub fn run() {
             commands::k5_download::k5_download_start,
             commands::k5_download::k5_download_cancel,
             commands::k5_download::k5_download_launch,
+            commands::k5_takeover::k5_takeover_start,
+            commands::k5_takeover::k5_takeover_trash,
             commands::k5_download::k5_package_command,
             commands::k5_download::k5_bridge_k2_in_trash,
             commands::updater::broadcast_sync,

@@ -1,0 +1,211 @@
+//! The calls K5's app makes: run the takeover (macOS: from the handover's
+//! flow, with the receiver's hooks; a Linux AppImage: from the click in
+//! K5 after the download, runbook 4.3 / E2), and later, the Trash.
+//!
+//! Dark: unless this build is the k5 brand AND its brand file allows a
+//! takeover (`[install] takeover`), every call returns at once and touches
+//! nothing. With the home override set (tests) it does nothing either.
+//!
+//! **The homes and folders are found exactly as K2 finds them** (PRD
+//! 12.3.7 MUST 4): the user home from the user record
+//! (`k5_bridge::real_home`), never `HOME` or `XDG_STATE_HOME`.
+
+use std::path::Path;
+
+use super::hooks::HandStep;
+use super::plan::OwnIds;
+use super::Outcome;
+
+/// The brand that takes over a K2 install.
+pub const TAKEOVER_BRAND: &str = "k5";
+
+/// The hooks a Mac takeover can't go without (PRD 6.9 steps 2 and 6): on
+/// a Mac the vault key comes over only through the receiver, so a build
+/// without it refuses rather than move a home whose vault K5 can't open.
+pub const MAC_REQUIRED_HOOKS: [&str; 2] = ["receive-handover", "write-vault-key"];
+
+/// What this app is, from the caller (the app knows its own bundle).
+pub struct FirstLaunch<'a> {
+    /// This app's bundle (`/Applications/K5.app`), or the AppImage.
+    pub this_app: &'a Path,
+    /// The daemon inside it, links resolved (the marker's owner.binary).
+    pub this_daemon: &'a Path,
+    /// The CLI inside it that the `k2`/`k5` links should run.
+    pub this_cli: &'a Path,
+    /// This app's version (`0.47.0`).
+    pub version: &'a str,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Report {
+    pub outcome: Outcome,
+    /// Set when the takeover finished: K2.app to the Trash, or why not.
+    pub trash: Option<Result<String, String>>,
+}
+
+/// Is the takeover on in this build?
+pub fn enabled_for(brand_id: &str, brand_allows: bool, home_override: bool) -> bool {
+    brand_id == TAKEOVER_BRAND && brand_allows && !home_override
+}
+
+fn enabled() -> bool {
+    enabled_for(crate::brand::BRAND_ID, crate::brand::install::TAKEOVER, crate::paths::home_override().is_some())
+}
+
+/// The command names this build links: its own, then its aliases.
+pub fn own_cli_names() -> Vec<&'static str> {
+    let mut v = vec![crate::brand::CLI_NAME];
+    v.extend(crate::brand::CLI_ALIASES.iter().copied());
+    v
+}
+
+/// This build's ids, from the brand (L1).
+pub fn own_ids<'a>(cli_names: &'a [&'static str], version: &'a str) -> OwnIds<'a> {
+    OwnIds { bundle_id: crate::brand::ids::APP, launch_agents: crate::brand::ids::LAUNCHD_LABELS, cli_names, version }
+}
+
+/// Whether `hooks` carry what a Mac takeover needs.
+pub fn mac_hooks_complete(hooks: &[&dyn HandStep]) -> Result<(), String> {
+    for id in MAC_REQUIRED_HOOKS {
+        if !hooks.iter().any(|h| h.id() == id) {
+            return Err(format!("this build has no {id} step (the handover helper); nothing was changed"));
+        }
+    }
+    Ok(())
+}
+
+fn off() -> Report {
+    Report { outcome: Outcome::NothingToTakeOver("the takeover is off in this build".into()), trash: None }
+}
+
+/// Run the takeover on a Mac with the handover's hooks (the receiver's
+/// `receive-handover` and `write-vault-key`, C6), then try the Trash.
+#[cfg(target_os = "macos")]
+pub fn run_on_mac(ctx: &FirstLaunch<'_>, hooks: Vec<&dyn HandStep>) -> Report {
+    if !enabled() {
+        return off();
+    }
+    if let Err(e) = mac_hooks_complete(&hooks) {
+        return Report { outcome: Outcome::Refused(e), trash: None };
+    }
+    let Some(user_home) = crate::k5_bridge::real_home::real_user_home() else {
+        return Report { outcome: Outcome::Refused("no user record for this account".into()), trash: None };
+    };
+    let names = own_cli_names();
+    let own = own_ids(&names, ctx.version);
+    let Some(plan) = super::plan::Plan::for_this_mac(&user_home, ctx.this_app, ctx.this_daemon, ctx.this_cli, &own) else {
+        return Report { outcome: Outcome::Refused("K5's journal folder can't be named".into()), trash: None };
+    };
+    let os = super::real_os::RealOs::new();
+    let t = super::Takeover::new(plan, &os, hooks);
+    let outcome = t.run();
+    let trash = matches!(outcome, Outcome::Done(_)).then(|| t.trash_old());
+    crate::log_debug!("[takeover] {outcome:?}; trash: {trash:?}");
+    Report { outcome, trash }
+}
+
+/// A later launch on a Mac: move K2.app to the Trash once K5's daemon has
+/// recorded both retire modes (PRD 6.9 step 15). Nothing before.
+#[cfg(target_os = "macos")]
+pub fn trash_when_retired(ctx: &FirstLaunch<'_>) -> Option<Result<String, String>> {
+    if !enabled() {
+        return None;
+    }
+    let user_home = crate::k5_bridge::real_home::real_user_home()?;
+    let names = own_cli_names();
+    let own = own_ids(&names, ctx.version);
+    let plan = super::plan::Plan::for_this_mac(&user_home, ctx.this_app, ctx.this_daemon, ctx.this_cli, &own)?;
+    let os = super::real_os::RealOs::new();
+    let t = super::Takeover::new(plan, &os, Vec::new());
+    match t.status() {
+        Ok(Some(j)) if j.finished && !j.trashed => Some(t.trash_old()),
+        _ => None,
+    }
+}
+
+/// The Linux AppImage's takeover, started by the person's click in K5
+/// after the download (runbook 4.3, E2). K2's daemon is the
+/// `k2-daemon.service` user unit; K5's is `unit` (written by the plan).
+/// No serve: on Linux the vault key moves with the home (PRD 15.1).
+#[cfg(target_os = "linux")]
+pub fn run_on_linux(ctx: &FirstLaunch<'_>, unit: &str) -> Report {
+    if !enabled() {
+        return off();
+    }
+    let Some(user_home) = crate::k5_bridge::real_home::real_user_home() else {
+        return Report { outcome: Outcome::Refused("no user record for this account".into()), trash: None };
+    };
+    let names = own_cli_names();
+    let own = own_ids(&names, ctx.version);
+    let body = super::plan::linux_unit(&format!("{} daemon", crate::brand::PRODUCT_NAME), ctx.this_daemon);
+    let Some(plan) = super::plan::Plan::for_this_linux(&user_home, ctx.this_app, ctx.this_daemon, ctx.this_cli, unit, body.into_bytes(), &own) else {
+        return Report { outcome: Outcome::Refused("K5's journal folder can't be named".into()), trash: None };
+    };
+    let os = super::real_os::RealOs::new();
+    let t = super::Takeover::new(plan, &os, Vec::new());
+    let outcome = t.run();
+    crate::log_debug!("[takeover] {outcome:?}");
+    Report { outcome, trash: None }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_k5_build_that_allows_it_with_the_real_home_takes_over() {
+        assert!(enabled_for("k5", true, false));
+        assert!(!enabled_for("k2", true, false), "the default brand never takes over");
+        assert!(!enabled_for("xy", true, false));
+        assert!(!enabled_for("k5-preview", false, false), "the preview brand turns it off");
+        assert!(!enabled_for("k5", false, false), "a k5 brand file with takeover = false");
+        assert!(!enabled_for("k5", true, true), "the home override (tests) never does");
+    }
+
+    /// The default brand's build answers "off" before anything else.
+    #[test]
+    fn the_default_brand_build_is_off() {
+        if crate::brand::BRAND_ID == "k2" {
+            assert!(!enabled());
+        }
+    }
+
+    /// The ids come from the brand: the daemon's label first (the engine
+    /// starts that one) and the command's own name.
+    #[test]
+    fn this_builds_ids_are_the_brands() {
+        let names = own_cli_names();
+        let own = own_ids(&names, "0.47.0");
+        assert_eq!(own.bundle_id, crate::brand::ids::APP);
+        assert_eq!(own.launch_agents[0], crate::brand::ids::LAUNCHD_DAEMON);
+        assert_eq!(own.cli_names[0], crate::brand::CLI_NAME);
+    }
+
+    struct Named(&'static str);
+    impl HandStep for Named {
+        fn id(&self) -> &'static str {
+            self.0
+        }
+        fn place(&self) -> super::super::hooks::Place {
+            super::super::hooks::Place::BeforeQuit
+        }
+        fn preflight(&self, _: &super::super::plan::Plan) -> Result<(), String> {
+            Ok(())
+        }
+        fn apply(&self, _: &super::super::plan::Plan) -> Result<(String, serde_json::Value), String> {
+            Ok((String::new(), serde_json::Value::Null))
+        }
+        fn undo(&self, _: &super::super::plan::Plan, _: &serde_json::Value) -> Result<(), String> {
+            Ok(())
+        }
+    }
+
+    /// A Mac takeover without the receiver's two steps refuses: the vault
+    /// key would not come over and K5 couldn't open the moved vault.
+    #[test]
+    fn a_mac_takeover_needs_the_receiver_steps() {
+        assert!(mac_hooks_complete(&[]).is_err());
+        assert!(mac_hooks_complete(&[&Named("receive-handover")]).unwrap_err().contains("write-vault-key"));
+        assert!(mac_hooks_complete(&[&Named("receive-handover"), &Named("write-vault-key")]).is_ok());
+    }
+}

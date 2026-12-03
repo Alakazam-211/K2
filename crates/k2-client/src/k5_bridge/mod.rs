@@ -17,8 +17,8 @@
 //! tests on any system; the macOS versions are in [`mac`].
 //!
 //! Built only for brand `k2` (the serve side) and brand `k5` (the shared
-//! types and the lock hand-off); a partner build has none of it
-//! (`k2_brand::bridge`).
+//! types, the handoff file's writer and the takeover socket); a partner
+//! build has none of it (`k2_brand::bridge`).
 
 pub mod frame;
 pub mod keychain;
@@ -28,13 +28,15 @@ pub mod records;
 pub mod secret_buf;
 pub mod version;
 
-#[cfg(k2_bridge_serve)]
+// K2 reads it (serve); K5's engine writes it (receive, Mac and Linux).
+#[cfg(any(k2_bridge_serve, unix))]
 pub mod handoff;
 #[cfg(k2_bridge_serve)]
 pub mod move_back;
 #[cfg(k2_bridge_serve)]
 pub mod moved;
-#[cfg(k2_bridge_serve)]
+// The flag's format and its fail-closed reader: K2's first check (serve)
+// and K5's engine, which writes it and re-reads it (receive).
 pub mod pending;
 #[cfg(k2_bridge_serve)]
 pub mod person;

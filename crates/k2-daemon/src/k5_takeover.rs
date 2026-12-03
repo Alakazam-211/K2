@@ -1,0 +1,275 @@
+//! K5's daemon's part in the takeover (PRD 6.9 steps 7, 9 and 11; 11.3 as
+//! ruled 2026-12-02). Brand k5 only.
+//!
+//! - [`before_move`]: at boot, before L4's home move. With no pending flag
+//!   there is no takeover and the move runs as L4 built it. With K5's
+//!   pending flag, the daemon checks in on the engine's takeover socket
+//!   (in K5's journal folder, found from the user record exactly as K2
+//!   finds it), holds the listener to K5's app, and moves the home only on
+//!   the engine's "go". No lock is received: the move takes `daemon.lock`
+//!   itself to prove no daemon runs, closes it, and renames (a K2 daemon
+//!   that slipped in makes it refuse; the daemon then runs on `~/.k2` as it
+//!   is, and never makes a fresh `~/.k5`, D4).
+//! - [`K5Marker`]: the commit, once the daemon answers ready: the marker
+//!   (`takeover_marker::write_marker`), then the `k5-handover` audit entry,
+//!   then the pending flag removed and the handoff file `committed`.
+//! - [`undo_home_main`]: `k5-daemon --k5-home-undo`, the engine's undo of
+//!   the home move (L4's rollback through this binary's stores).
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use k2_core::home_move::{HomeMarker, MoveRecord};
+use k2_core::k5_bridge::pending::{pending_in, Pending};
+
+/// How long the daemon waits for the engine's answer.
+pub const ASK_WAIT: Duration = Duration::from_secs(30);
+
+/// What the boot does about the home move.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Gate {
+    /// No takeover is pending: L4's move as built.
+    NoTakeover,
+    /// The engine said go: move.
+    Go,
+    /// Don't move at this start (boot on the home as it is); why.
+    Hold(String),
+}
+
+/// The decision over explicit inputs: the user record's home, this app's
+/// bundle id, and how to ask the engine (tests pass a fake).
+pub fn decide(real_home: Option<&Path>, own_app_id: &str, ask: &dyn Fn(&Path) -> Result<(), String>) -> Gate {
+    let Some(home) = real_home else { return Gate::NoTakeover };
+    match pending_in(home) {
+        Pending::No => Gate::NoTakeover,
+        Pending::Yes { record: Some(r), .. } if r.by.as_deref() == Some(own_app_id) => {
+            let Some(dir) = k2_core::k5_bridge::handoff::journal_dir(home) else {
+                return Gate::Hold("no journal folder on this system".into());
+            };
+            match ask(&dir.join(k2_core::k5_bridge::lock_handoff::SOCKET_NAME)) {
+                Ok(()) => Gate::Go,
+                Err(e) => Gate::Hold(e),
+            }
+        }
+        Pending::Yes { path, why, .. } => Gate::Hold(format!(
+            "a pending flag that isn't this app's is at {} ({}); K2's Restore decides it",
+            path.display(),
+            why.unwrap_or_else(|| "another program's".into())
+        )),
+    }
+}
+
+/// [`decide`] for this process.
+pub fn before_move() -> Gate {
+    let home = k2_core::k5_bridge::real_home::real_user_home();
+    decide(home.as_deref(), k2_core::brand::ids::APP, &ask_engine)
+}
+
+fn own_uid() -> u32 {
+    // SAFETY: getuid has no preconditions.
+    unsafe { libc::getuid() }
+}
+
+#[cfg(target_os = "macos")]
+fn ask_engine(path: &Path) -> Result<(), String> {
+    use k2_core::k5_bridge::peer::{check, Identity, PeerInspector, Refusal};
+    let uid = own_uid();
+    let rule = move |stream: &std::os::unix::net::UnixStream| -> Result<(), Refusal> {
+        let mut peer = k2_core::k5_bridge::mac::code::MacInspector.capture(stream).map_err(|e| Refusal { code: "peer-check:capture", detail: e })?;
+        let who = Identity::K5App;
+        let facts = peer.facts(&who).map_err(|e| Refusal { code: "peer-check:read", detail: e })?;
+        check(&who, &facts, uid)?;
+        peer.recheck(&who).map_err(|e| Refusal { code: "peer-check:recheck", detail: e })
+    };
+    k2_core::k5_bridge::lock_handoff::ask_engine(path, uid, &rule, ASK_WAIT)
+}
+
+/// Linux: no code signature; the listener must run as this user (PRD 15:
+/// no new exposure).
+#[cfg(target_os = "linux")]
+fn ask_engine(path: &Path) -> Result<(), String> {
+    use k2_core::k5_bridge::peer::Refusal;
+    let uid = own_uid();
+    let rule = move |stream: &std::os::unix::net::UnixStream| -> Result<(), Refusal> {
+        let (peer_uid, _) = k2_core::k5_bridge::lock_handoff::linux_peer(stream).map_err(|e| Refusal { code: "peer-check:capture", detail: e })?;
+        if peer_uid == uid { Ok(()) } else { Err(Refusal { code: "peer-check:uid", detail: format!("uid {peer_uid}") }) }
+    };
+    k2_core::k5_bridge::lock_handoff::ask_engine(path, uid, &rule, ASK_WAIT)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+fn ask_engine(_path: &Path) -> Result<(), String> {
+    Err("the takeover runs on macOS and Linux only".into())
+}
+
+/// The commit (PRD 6.9 step 11): L4's `finish` calls it once the daemon
+/// answers ready from `rewritten`.
+pub struct K5Marker;
+
+fn owner() -> (&'static str, String) {
+    if cfg!(target_os = "macos") {
+        ("macos-app", k2_core::brand::ids::APP.to_string())
+    } else {
+        ("systemd-user", format!("{}-daemon.service", k2_core::brand::machine::UNIT_PREFIX))
+    }
+}
+
+impl HomeMarker for K5Marker {
+    fn write_moved(&self, real_home: &Path, record: &MoveRecord) -> std::io::Result<()> {
+        let exe = std::env::current_exe()?;
+        let owner_binary = std::fs::canonicalize(&exe).unwrap_or(exe);
+        let (kind, id) = owner();
+        k2_core::takeover_marker::write_marker(
+            real_home,
+            &k2_core::takeover_marker::MarkerRecord {
+                owner_binary,
+                owner_kind: kind.to_string(),
+                owner_id: id,
+                moved_from: record.from.clone(),
+                moved_at: record.updated_ms / 1000,
+                by_version: env!("CARGO_PKG_VERSION").to_string(),
+            },
+        )?;
+        // Committed. What follows can't undo it; each failure is logged and
+        // the engine removes a leftover flag.
+        after_commit(real_home);
+        Ok(())
+    }
+
+    fn remove(&self, real_home: &Path) -> std::io::Result<()> {
+        k2_core::takeover_marker::remove_marker(real_home)
+    }
+}
+
+/// After the marker: the audit entry (every OS, S1), the pending flag
+/// removed, the handoff file `committed`. Only for a takeover (a flag).
+pub fn after_commit(real_home: &Path) {
+    let flag = real_home.join(k2_core::k5_bridge::pending::PENDING_FILE);
+    if std::fs::symlink_metadata(&flag).is_err() {
+        return;
+    }
+    match crate::vault::get() {
+        Ok(v) => {
+            if let Err(e) = v.audit_note("k5-handover", &k2_vault::policy::Actor::System("k5-takeover".into()), "committed") {
+                eprintln!("[k5-takeover] couldn't write k5-handover to the vault audit: {}", e.hint);
+            }
+        }
+        Err(_) => eprintln!("[k5-takeover] k5-handover committed; the vault is closed, so it isn't in its audit"),
+    }
+    if let Err(e) = std::fs::remove_file(&flag) {
+        eprintln!("[k5-takeover] the pending flag {} stays after the commit: {e}", flag.display());
+    }
+    if let Some(home) = k2_core::k5_bridge::real_home::real_user_home() {
+        if let Some(dir) = k2_core::k5_bridge::handoff::journal_dir(&home) {
+            if let Err(e) = k2_core::k5_bridge::handoff::write_state(&dir, k2_core::k5_bridge::handoff::State::Committed, None) {
+                eprintln!("[k5-takeover] the handoff file: {e}");
+            }
+        }
+    }
+}
+
+/// `k5-daemon --k5-home-undo`: L4's rollback (the marker, the stored
+/// paths through this binary's stores, the folder). A `planned` journal a
+/// stopped move left in `~/.k2` is kept as rolled back (D4). Refused while
+/// a daemon holds the home. Exit 0: undone, or nothing to undo.
+pub const UNDO_HOME_ARG: &str = "--k5-home-undo";
+
+pub fn undo_home_main() -> i32 {
+    use k2_core::home_move::HomeNames;
+    let names = k2_core::home_move::BrandHomeNames;
+    if !names.moves_home() {
+        eprintln!("{UNDO_HOME_ARG}: this build moves no home; nothing to undo");
+        return 0;
+    }
+    let Some(user_home): Option<PathBuf> = k2_core::k5_bridge::real_home::real_user_home() else {
+        eprintln!("{UNDO_HOME_ARG}: no user record for this account");
+        return 1;
+    };
+    match k2_core::home_rewrite::rollback_home_move(
+        &user_home,
+        &names,
+        &k2_core::home_move::SystemEnv,
+        &[&crate::docs::home_move::DocsStore],
+        &K5Marker,
+    ) {
+        Ok((report, back)) => {
+            eprintln!("{UNDO_HOME_ARG}: home back at {} ({report:?})", back.home.display());
+            0
+        }
+        Err(e) if e.contains("nothing to undo") || e.contains("no home move to undo") => {
+            eprintln!("{UNDO_HOME_ARG}: {e}");
+            0
+        }
+        Err(e) => {
+            eprintln!("{UNDO_HOME_ARG}: {e}");
+            1
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn home() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("k5-gate-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(d.join(".k2")).unwrap();
+        d
+    }
+
+    fn flag(home: &Path, by: &str) {
+        std::fs::write(
+            home.join(".k2").join(k2_core::k5_bridge::pending::PENDING_FILE),
+            format!(r#"{{"marker":"k5-takeover-pending","v":1,"startedAt":1,"by":"{by}","journal":"/x"}}"#),
+        )
+        .unwrap();
+    }
+
+    /// The engine runs this binary with the argument this module answers.
+    #[test]
+    fn the_engine_and_the_daemon_spell_the_undo_alike() {
+        assert_eq!(UNDO_HOME_ARG, k2_core::takeover::UNDO_HOME_ARG);
+    }
+
+    /// No flag: no takeover, L4's move as built; the engine is never asked.
+    #[test]
+    fn no_flag_no_question() {
+        let h = home();
+        let ask = |_: &Path| -> Result<(), String> { panic!("asked with no flag") };
+        assert_eq!(decide(Some(&h), "dev.k5.app", &ask), Gate::NoTakeover);
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// K5's flag: move only on the engine's go, asked at the socket in the
+    /// journal folder found from the user-record home (never `~/.k5`).
+    #[test]
+    fn k5s_flag_moves_only_on_go() {
+        let h = home();
+        flag(&h, "dev.k5.app");
+        let want = k2_core::k5_bridge::handoff::journal_dir(&h).unwrap().join("takeover.sock");
+        let asked = std::cell::RefCell::new(None);
+        let go = |p: &Path| -> Result<(), String> {
+            *asked.borrow_mut() = Some(p.to_path_buf());
+            Ok(())
+        };
+        assert_eq!(decide(Some(&h), "dev.k5.app", &go), Gate::Go);
+        assert_eq!(asked.borrow().as_deref(), Some(want.as_path()));
+        assert!(!want.starts_with(h.join(".k5")));
+        let no = |_: &Path| -> Result<(), String> { Err("the takeover engine said no (peer-check:identifier)".into()) };
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &no), Gate::Hold(w) if w.contains("said no")));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// A flag that isn't this app's (or doesn't parse) holds the move;
+    /// the engine isn't asked.
+    #[test]
+    fn another_programs_flag_holds() {
+        let h = home();
+        flag(&h, "dev.k5.preview.app");
+        let ask = |_: &Path| -> Result<(), String> { panic!("asked for another app's flag") };
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(_)));
+        std::fs::write(h.join(".k2").join(k2_core::k5_bridge::pending::PENDING_FILE), b"garbage").unwrap();
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(_)));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+}

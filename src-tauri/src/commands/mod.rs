@@ -123,3 +123,11 @@ pub mod k5_download;
 #[cfg(not(k2_bridge_serve))]
 #[path = "k5_download_off.rs"]
 pub mod k5_download;
+
+/// K5's takeover of a K2 install (brand k5, macOS and Linux); the same
+/// command names, empty, elsewhere.
+#[cfg(all(unix, k2_bridge_receive))]
+pub mod k5_takeover;
+#[cfg(not(all(unix, k2_bridge_receive)))]
+#[path = "k5_takeover_off.rs"]
+pub mod k5_takeover;

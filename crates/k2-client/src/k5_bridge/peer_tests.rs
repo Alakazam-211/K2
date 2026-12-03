@@ -239,6 +239,38 @@ fn t45_only_k5s_daemon_gets_the_lock() {
     assert_eq!(code(check(&Identity::K5Daemon, &gta, UID)), "peer-check:entitlement");
 }
 
+/// K5's daemon holds the takeover socket's listener to K5's app (PRD
+/// 11.3): K5's signed app passes; K2's app, K5's daemon, a debugged or
+/// get-task-allow app, another user, and an app with K2's mark don't.
+#[test]
+fn only_k5s_app_passes_as_the_takeover_listener() {
+    let k5_app = || PeerFacts {
+        uid: UID,
+        satisfies_requirement: true,
+        identifier: Some(K5_APP_ID.into()),
+        cs_status: cs::VALID | cs::RUNTIME,
+        brand_mark: Some("k5".into()),
+        ..Default::default()
+    };
+    assert_eq!(code(check(&Identity::K5App, &k5_app(), UID)), "ok");
+    assert!(Identity::K5App.requirement().ends_with("identifier \"dev.k5.app\""));
+    assert_eq!(code(check(&Identity::K5App, &good_k2_app(), UID)), "peer-check:identifier");
+    assert_eq!(code(check(&Identity::K5App, &good_k5_daemon(), UID)), "peer-check:identifier");
+    let mut marked_k2 = k5_app();
+    marked_k2.brand_mark = Some("k2".into());
+    assert_eq!(code(check(&Identity::K5App, &marked_k2, UID)), "peer-check:brand");
+    let mut debugged = k5_app();
+    debugged.cs_status |= cs::DEBUGGED;
+    assert_eq!(code(check(&Identity::K5App, &debugged, UID)), "peer-check:flags");
+    let mut gta = k5_app();
+    gta.entitlements.push("com.apple.security.get-task-allow".into());
+    assert_eq!(code(check(&Identity::K5App, &gta, UID)), "peer-check:entitlement");
+    let mut ad_hoc = k5_app();
+    ad_hoc.satisfies_requirement = false;
+    assert_eq!(code(check(&Identity::K5App, &ad_hoc, UID)), "peer-check:requirement");
+    assert_eq!(code(check(&Identity::K5App, &k5_app(), UID + 1)), "peer-check:uid");
+}
+
 #[test]
 fn the_requirement_pins_developer_id_team_and_identifier() {
     let r = developer_id_requirement(RECEIVER_ID);

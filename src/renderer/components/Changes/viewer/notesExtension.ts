@@ -7,6 +7,7 @@
 
 import { StateEffect, StateField, RangeSetBuilder, type EditorState, type Extension } from '@codemirror/state'
 import { Decoration, EditorView, GutterMarker, WidgetType, gutter, keymap, type DecorationSet } from '@codemirror/view'
+import { tipNow } from '@/lib/tip'
 
 /** One open note placed on this editor's text. */
 export interface NoteMark {
@@ -81,7 +82,8 @@ function button(label: string, title: string, onClick: () => void, testId: strin
   const b = document.createElement('button')
   b.type = 'button'
   b.textContent = label
-  b.title = title
+  const tip = tipNow(title)
+  if (tip !== undefined) b.title = tip
   b.className = 'cm-k2-note-btn'
   b.dataset.testid = testId
   b.addEventListener('mousedown', (e) => e.stopPropagation())
@@ -253,7 +255,8 @@ class DotMarker extends GutterMarker {
     const s = document.createElement('span')
     s.className = `cm-k2-note-dot${this.outdated ? ' cm-k2-note-dot-outdated' : ''}`
     s.textContent = this.count > 1 ? String(this.count) : '●'
-    s.title = `${this.count} review note${this.count === 1 ? '' : 's'}`
+    const tip = tipNow(`${this.count} review note${this.count === 1 ? '' : 's'}`)
+    if (tip !== undefined) s.title = tip
     s.dataset.testid = 'note-dot'
     return s
   }
@@ -264,7 +267,8 @@ class AddMarker extends GutterMarker {
     const s = document.createElement('span')
     s.className = 'cm-k2-note-add'
     s.textContent = '+'
-    s.title = 'Add a review note (select lines first to cover them)'
+    const tip = tipNow('Add a review note (select lines first to cover them)')
+    if (tip !== undefined) s.title = tip
     return s
   }
 }

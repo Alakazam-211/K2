@@ -29,6 +29,7 @@ import type {
 import { Binding, caretKey, type CaretView } from "./binding";
 import { CLOSED_WORDS, ROLLED_BACK_NOTE } from "./close-words";
 import { readableOn } from "./colour";
+import { tipNow } from "@/lib/tip";
 import type { ClaimEvent, RemovedTextNote } from "./notes";
 import { editorTheme, injectFrameStyles } from "./theme";
 
@@ -1203,7 +1204,8 @@ class LiveEditor implements LiveEditorHandle {
       b.type = "button";
       const self = e.self || e.handle === this.self;
       b.textContent = self ? `${e.name} ${this.strings.you}` : e.name;
-      b.title = `${e.name} (${e.kind})`;
+      const tip = tipNow(`${e.name} (${e.kind})`);
+      if (tip !== undefined) b.title = tip;
       b.dataset.handle = e.handle;
       b.dataset.away = String(e.away);
       b.style.setProperty("--mpc-user", e.colour);
@@ -1253,7 +1255,8 @@ class LiveEditor implements LiveEditorHandle {
         const snippet = doc.createElement("span");
         snippet.className = "mpc-rejected-snippet";
         snippet.textContent = rej.text || "—";
-        snippet.title = rej.text;
+        const tip = tipNow(rej.text);
+        if (tip !== undefined) snippet.title = tip;
         const again = doc.createElement("button");
         again.type = "button";
         again.className = "mpc-reapply";

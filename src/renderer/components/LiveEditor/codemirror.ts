@@ -26,6 +26,7 @@ import {
 } from "@codemirror/view";
 import { byteToIndex, coalesce, indexToByte, type Hunk } from "@k2/mpc-client";
 import type { LiveText, RemoteCaret } from "@k2/mpc-client";
+import { tipNow } from "@/lib/tip";
 
 /** Marks transactions the binding makes from remote changes (not sent back). */
 export const remoteChange = Annotation.define<boolean>();
@@ -98,6 +99,12 @@ class CaretWidget extends WidgetType {
   }
 }
 
+/** Decoration attributes, with a hover tip when "Show hover tips" is on. */
+function titled(attrs: Record<string, string>, title: string): Record<string, string> {
+  const tip = tipNow(title);
+  return tip === undefined ? attrs : { ...attrs, title: tip };
+}
+
 /** Decorations for remote carets and selections, in UTF-16 offsets of `text`. */
 export function caretDecorations(text: string, carets: readonly RemoteCaret[]): DecorationSet {
   const ranges: Range<Decoration>[] = [];
@@ -110,7 +117,7 @@ export function caretDecorations(text: string, carets: readonly RemoteCaret[]): 
       ranges.push(
         Decoration.mark({
           class: "cm-mpc-selection",
-          attributes: { style: `background-color: ${c.colour}33`, title: c.name },
+          attributes: titled({ style: `background-color: ${c.colour}33` }, c.name),
         }).range(from, to),
       );
     }
@@ -125,7 +132,7 @@ function rejectedDecorations(text: string, live: LiveText): DecorationSet {
     const from = byteToIndex(text, r.region.start);
     const to = byteToIndex(text, r.region.end);
     if (from < 0 || to < 0) continue;
-    const attrs = { class: "cm-mpc-rejected", attributes: { title: `not applied: ${r.text}` } };
+    const attrs = { class: "cm-mpc-rejected", attributes: titled({}, `not applied: ${r.text}`) };
     if (from < to) ranges.push(Decoration.mark(attrs).range(from, to));
     else ranges.push(Decoration.widget({ widget: new RejectedWidget(r.text), side: -1 }).range(from));
   }
@@ -143,7 +150,8 @@ class RejectedWidget extends WidgetType {
     const el = document.createElement("span");
     el.className = "cm-mpc-rejected-text";
     el.textContent = this.text;
-    el.title = "not applied";
+    const tip = tipNow("not applied");
+    if (tip !== undefined) el.title = tip;
     return el;
   }
 }

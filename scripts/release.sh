@@ -1490,6 +1490,8 @@ if [ "$K2_SIGNER" = k2sign ]; then
     fi
     # Brand k5: the disk image the successor note downloads (Step 9 signs it).
     [ -z "$K5_DMG_ASSET" ] || K2_SIGN_ASSETS+=("$K5_DMG_ASSET")
+    # ...and the Intel Mac's disk image when the brand builds one (Step 7.2).
+    if [ -n "$K5_DMG_ASSET" ] && [ "$K2RN_MAC_X64" = 1 ]; then K2_SIGN_ASSETS+=("$K2RN_DMG_X64"); fi
     if [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         K2_SIGN_ASSETS+=(--windows setup.exe "$K2RN_SETUP_EXE")
     fi
@@ -2265,16 +2267,20 @@ ASSETS+=("$LATEST_JSON")
 # image from the successor note (scripts/k2-successor.sh make reads it).
 # k2sign mounts the image and checks the app inside before it signs.
 if [ -n "$K5_DMG_ASSET" ]; then
-    if k2dry_on; then
-        k2dry_would "U2-sign target/release/bundle/dmg/$K5_DMG_ASSET (k2sign mounts it and checks the app inside) and attach $K5_DMG_ASSET.sig2"
-    else
-        [ -s "target/release/bundle/dmg/$K5_DMG_ASSET" ] \
-            || { echo "FATAL: target/release/bundle/dmg/$K5_DMG_ASSET is missing (the brand's disk image)" >&2; exit 1; }
-        k2u_sign u2 "target/release/bundle/dmg/$K5_DMG_ASSET" "$K5_DMG_ASSET" "$VERSION" "$DIST_DIR/$K5_DMG_ASSET.sig2" raw \
-            || { echo "FATAL: the disk image was not signed (above)" >&2; exit 1; }
-        ASSETS+=("$DIST_DIR/$K5_DMG_ASSET.sig2")
-        echo "  Asset: $K5_DMG_ASSET.sig2 (U2, the successor note's macOS download)"
-    fi
+    _k5_dmgs=("target/release/bundle/dmg/$K5_DMG_ASSET")
+    if [ "$K2RN_MAC_X64" = 1 ]; then _k5_dmgs+=("$(k2_intel_out)/bundle/dmg/${K2RN_DMG_X64}"); fi
+    for _k5_dmg in "${_k5_dmgs[@]}"; do
+        _k5_name="$(basename "$_k5_dmg")"
+        if k2dry_on; then
+            k2dry_would "U2-sign $_k5_dmg (k2sign mounts it and checks the app inside) and attach $_k5_name.sig2"
+        else
+            [ -s "$_k5_dmg" ] || { echo "FATAL: $_k5_dmg is missing (the brand's disk image)" >&2; exit 1; }
+            k2u_sign u2 "$_k5_dmg" "$_k5_name" "$VERSION" "$DIST_DIR/$_k5_name.sig2" raw \
+                || { echo "FATAL: the disk image $_k5_name was not signed (above)" >&2; exit 1; }
+            ASSETS+=("$DIST_DIR/$_k5_name.sig2")
+            echo "  Asset: $_k5_name.sig2 (U2, the successor note's macOS download)"
+        fi
+    done
 fi
 
 # Standalone daemon assets (remote-update P1): the native macos-aarch64

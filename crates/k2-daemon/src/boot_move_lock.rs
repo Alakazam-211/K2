@@ -368,6 +368,7 @@ mod tests {
 
     /// The bad lock files of the Steward's M1: each lets the boot go on and
     /// makes every mover refuse.
+    #[cfg(k2_bridge_serve)] // Move back is K2's (brand k2 only)
     fn bad_lock_files() -> Vec<(&'static str, Box<dyn Fn(&Path)>)> {
         let mut v: Vec<(&'static str, Box<dyn Fn(&Path)>)> = vec![("a folder at its name", Box::new(|p: &Path| std::fs::create_dir_all(p).unwrap()))];
         #[cfg(unix)]
@@ -414,6 +415,7 @@ mod tests {
         v
     }
 
+    #[cfg(k2_bridge_serve)] // Move back is K2's (brand k2 only)
     fn clear_lock_path(p: &Path) {
         if let Ok(m) = std::fs::symlink_metadata(p) {
             if m.is_dir() {
@@ -432,6 +434,7 @@ mod tests {
     }
 
     /// A home as K5's move leaves it: a real ~/.k5 and ~/.k2 linking to it.
+    #[cfg(k2_bridge_serve)] // Move back is K2's (brand k2 only)
     fn moved_home(tag: &str) -> PathBuf {
         let home = tmp(tag);
         let k5 = k2_core::paths::k5_home_in(&home);
@@ -447,7 +450,9 @@ mod tests {
     }
 
     /// No stored rows name ~/.k5 (a home with no database).
+    #[cfg(k2_bridge_serve)] // Move back is K2's (brand k2 only)
     struct NoRows;
+    #[cfg(k2_bridge_serve)] // Move back is K2's (brand k2 only)
     impl k2_core::k5_bridge::move_back::StoredPaths for NoRows {
         fn rollback(&self, _k5: &Path) -> k2_core::k5_bridge::move_back::Journal {
             k2_core::k5_bridge::move_back::Journal::NoJournal
@@ -457,6 +462,7 @@ mod tests {
         }
     }
 
+    #[cfg(k2_bridge_serve)] // Move back is K2's (brand k2 only)
     fn move_back(home: &Path) -> Result<k2_core::k5_bridge::move_back::Done, k2_core::k5_bridge::move_back::Refusal> {
         use k2_core::k5_bridge::move_back;
         let ok = || Ok::<(), String>(());
@@ -476,6 +482,7 @@ mod tests {
     /// daemon's boot (it goes on and says so), while Move back and K5's move
     /// both refuse through it and change nothing.
     #[test]
+    #[cfg(k2_bridge_serve)] // Move back is K2's (brand k2 only)
     fn an_unusable_lock_file_lets_the_daemon_boot_and_every_mover_refuses() {
         use k2_core::k5_bridge::move_back::{layout, Layout, Refusal};
         for (what, make) in bad_lock_files() {

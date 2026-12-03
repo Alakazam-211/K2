@@ -115,7 +115,10 @@ pub fn serve(receiver: &mut Receiver<'_>, input: &mut dyn BufRead, output: &mut 
         };
         let sent = answer(output, reply).is_ok();
         if end || !sent {
-            if !end {
+            // A run that ended without its vault key written takes back what
+            // it wrote (a refused write-vault leaves the sign-ins it saved at
+            // start otherwise).
+            if !receiver.done() {
                 receiver.end();
             }
             return code;

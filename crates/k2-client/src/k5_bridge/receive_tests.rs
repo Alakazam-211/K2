@@ -555,6 +555,24 @@ fn the_control_pipe_runs_a_handover_and_never_answers_a_secret() {
     assert_eq!(lines[1]["ok"], true);
 }
 
+/// A write-vault that fails for good ends the helper, and the run takes
+/// back the sign-ins it saved at start (the engine's undo finds nothing
+/// of this run's left).
+#[test]
+fn a_failed_write_vault_on_the_pipe_takes_back_the_whole_run() {
+    let env = TestEnv::new();
+    let k2 = k2_serves(&env, good_header(), good_items());
+    env.k2_stops();
+    env.items.squat.lock().unwrap().push("kek".into());
+    let (code, lines, _) = pipe(&env, "{\"verb\":\"start\"}\n{\"verb\":\"write-vault\"}\n{\"verb\":\"abort\"}\n");
+    assert_eq!(code, 1);
+    assert_eq!(lines.len(), 2, "the helper ends at the refusal");
+    assert_eq!(lines[1]["reason"], "keychain-item-squatted");
+    let left: Vec<(String, String)> = env.items.items.lock().unwrap().keys().cloned().collect();
+    assert_eq!(left, [("dev.k5.vault".to_string(), "kek".to_string())], "only the squatter's own item is left");
+    k2.join().unwrap();
+}
+
 // ── The whole handover against K2's own serve code ───────────────────
 
 #[cfg(k2_bridge_serve)]

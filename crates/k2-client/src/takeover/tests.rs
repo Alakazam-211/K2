@@ -244,6 +244,9 @@ fn d3_a_handle_left_under_the_home_stops_before_k5_starts() {
 #[test]
 fn d3_release_home_closes_the_engines_lock() {
     let os = scene();
+    // While K2's daemon serves the home its lock can't be taken.
+    assert!(!os.take_lock(Path::new(OLD), 1).unwrap());
+    os.loaded.borrow_mut().clear();
     assert!(os.take_lock(Path::new(OLD), 1).unwrap());
     assert_eq!(os.open_handles_under(&[PathBuf::from(OLD)]).unwrap(), vec![PathBuf::from(format!("{OLD}/daemon.lock"))]);
     let t = Takeover::new(plan(), &os, vec![]);

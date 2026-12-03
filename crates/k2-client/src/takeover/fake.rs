@@ -206,10 +206,6 @@ impl FakeOs {
             .collect()
     }
 
-    pub fn running_app_pids(&self) -> Vec<i32> {
-        self.apps.borrow().iter().filter(|(_, _, a)| *a).map(|(_, p, _)| *p).collect()
-    }
-
     fn remove_key(&self, p: &Path) {
         let key = self.resolve(p);
         self.tree.borrow_mut().remove(&key);

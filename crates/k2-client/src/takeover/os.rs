@@ -154,17 +154,15 @@ pub fn home_uses_k2(home: &Path) -> Result<bool, String> {
 
 /// The guard's rule over (account, home) pairs from the directory service:
 /// every account but `own_home`'s, whose home exists as a folder and
-/// either uses K2 or can't be read. System accounts' homes (`/var/…`,
-/// `/private/…`, `/dev/null`, `/nonexistent`) and missing homes don't
-/// count.
+/// either uses K2 or can't be read. System accounts (macOS `_name`, root,
+/// daemon, nobody) never run K2's desktop app and don't count; nor does a
+/// home that is missing or not a folder (`/dev/null`, `/nonexistent`).
+/// Decided by the account, never by where its home is: a person's home may
+/// live anywhere.
 pub fn guard_from_homes(own_home: &Path, homes: &[(String, PathBuf)], uses: &dyn Fn(&Path) -> Result<bool, String>) -> Vec<OtherUser> {
     let mut out = Vec::new();
     for (name, home) in homes {
-        if home == own_home || name.starts_with('_') {
-            continue;
-        }
-        let s = home.to_string_lossy();
-        if !home.is_absolute() || ["/var/", "/private/", "/dev/", "/nonexistent", "/usr/", "/bin", "/sbin", "/proc", "/run/"].iter().any(|p| s.starts_with(p)) || s == "/" {
+        if home == own_home || !home.is_absolute() || name.starts_with('_') || ["root", "daemon", "nobody"].contains(&name.as_str()) {
             continue;
         }
         match std::fs::symlink_metadata(home) {

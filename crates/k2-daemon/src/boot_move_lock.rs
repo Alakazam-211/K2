@@ -197,7 +197,7 @@ mod tests {
         for before in ["person_check(raw_args)", "move_back_mode::asked(raw_args)"] {
             assert!(first.find(before).expect(before) < take, "{before} runs before the move lock");
         }
-        for after in ["decide(real_user_home()", "first_check()", "clean_stray("] {
+        for after in ["decide(real_user_home()", "first_check()", "tidy(raw_args"] {
             assert!(take < first.find(after).expect(after), "{after} runs before the move lock is taken");
         }
 

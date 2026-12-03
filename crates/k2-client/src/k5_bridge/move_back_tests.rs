@@ -487,3 +487,46 @@ fn a_new_k2_made_mid_way_is_never_booted_on() {
         other => panic!("K2 would start on the stub: {other:?}"),
     }
 }
+
+/// Around (c): the link file removed by something else right after (b), or
+/// (c) failing with another error.
+struct AtC {
+    home: PathBuf,
+    drop_link_after_b: bool,
+    fail_c: bool,
+}
+
+impl Crash for AtC {
+    fn after(&self, step: Step) -> Result<(), String> {
+        if step == Step::B && self.drop_link_after_b {
+            for l in link_files(&self.home).unwrap() {
+                fs::remove_file(l).unwrap();
+            }
+        }
+        Ok(())
+    }
+    fn rename_error(&self, step: Step) -> Option<std::io::Error> {
+        (self.fail_c && step == Step::C).then(|| std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+    }
+}
+
+/// The Steward (12-03): (c) finding its link file already gone is done,
+/// and the home is the moved-back home.
+#[test]
+fn c_with_the_link_file_already_gone_is_done() {
+    let home = moved_home();
+    let c = AtC { home: home.clone(), drop_link_after_b: true, fail_c: false };
+    assert_eq!(run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &c, &Cell::new(0)), Ok(Done::MovedBack));
+    is_moved_back(&home);
+}
+
+/// Any other error in (c) still fails it (exit 5 in the daemon's mode).
+#[test]
+fn c_with_another_error_still_fails() {
+    let home = moved_home();
+    let c = AtC { home: home.clone(), drop_link_after_b: false, fail_c: true };
+    let r = run_with(&home, &MemKeychain::new(), &Code(false), &Stored::clean(), &c, &Cell::new(0));
+    let Err(Refusal::Step(why)) = r else { panic!("{r:?}") };
+    assert!(why.starts_with("(c)"), "{why}");
+    assert!(matches!(layout(&home), Ok(Layout::AfterB { .. })), "moved back, the link file left for K2's next start");
+}

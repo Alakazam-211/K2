@@ -92,3 +92,60 @@ fn with_a_file_open_in_k5_b_is_tried_then_a_is_undone() {
     is_moved_back(&home);
     std::fs::remove_dir_all(&home).unwrap();
 }
+
+/// Around (c) on Windows: the link file (a junction) removed by something
+/// else right after (b), or (c) failing with another error.
+struct AtC {
+    home: PathBuf,
+    drop_link_after_b: bool,
+    fail_c: bool,
+}
+
+impl Crash for AtC {
+    fn after(&self, step: Step) -> Result<(), String> {
+        if step == Step::B && self.drop_link_after_b {
+            for l in link_files(&self.home).unwrap() {
+                crate::home_move::remove_dir_link(&l).unwrap();
+            }
+        }
+        Ok(())
+    }
+    fn rename_error(&self, step: Step) -> Option<std::io::Error> {
+        (self.fail_c && step == Step::C).then(|| std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+    }
+}
+
+fn go_with(home: &Path, crash: &dyn Crash) -> Result<Done, Refusal> {
+    let ok = || Ok::<(), String>(());
+    run(&Deps {
+        real_home: home,
+        uid: super::super::moved::own_uid(),
+        code: &Code,
+        keychain: &MemKeychain::new(),
+        stored: &Stored,
+        confirm: &ok,
+        crash,
+        now: 1_800_000_000,
+    })
+}
+
+#[test]
+fn c_with_the_link_file_already_gone_is_done() {
+    let home = moved_home("c-gone");
+    assert_eq!(go_with(&home, &AtC { home: home.clone(), drop_link_after_b: true, fail_c: false }), Ok(Done::MovedBack));
+    is_moved_back(&home);
+    std::fs::remove_dir_all(&home).unwrap();
+}
+
+#[test]
+fn c_with_another_error_still_fails() {
+    let home = moved_home("c-fail");
+    let r = go_with(&home, &AtC { home: home.clone(), drop_link_after_b: false, fail_c: true });
+    let Err(Refusal::Step(why)) = r else { panic!("{r:?}") };
+    assert!(why.starts_with("(c)"), "{why}");
+    assert!(matches!(layout(&home), Ok(Layout::AfterB { .. })), "moved back, the link file left for K2's next start");
+    for l in link_files(&home).unwrap() {
+        crate::home_move::remove_dir_link(&l).unwrap();
+    }
+    std::fs::remove_dir_all(&home).unwrap();
+}

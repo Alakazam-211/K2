@@ -123,10 +123,20 @@ pub fn first(raw_args: &[OsString]) {
         FirstCheck::Unconfirmed(_) | FirstCheck::Pending(_) => std::process::exit(EXIT_STOPPED_FOR_K5),
         FirstCheck::Go => {}
     }
-    // A Move back stopped after its second rename left a link file that
-    // points nowhere: remove it (nothing live changes).
-    if let Some(home) = real_user_home() {
-        match k2_core::k5_bridge::move_back::clean_stray(&home) {
+    tidy(raw_args, real_user_home().as_deref());
+}
+
+/// A Move back stopped after its second rename left a link file that
+/// points nowhere: remove it (nothing live changes). Only a start that
+/// becomes the daemon tidies, holding the move lock; a helper start
+/// (`boot_move_lock::skips_lock`) leaves it, so it never races a Move back
+/// that is between its steps (b) and (c).
+fn tidy(raw_args: &[OsString], home: Option<&std::path::Path>) {
+    if crate::boot_move_lock::skips_lock(raw_args) {
+        return;
+    }
+    if let Some(home) = home {
+        match k2_core::k5_bridge::move_back::clean_stray(home) {
             Ok(0) => {}
             Ok(n) => eprintln!("[daemon/boot] removed {n} link file(s) a move back left"),
             Err(e) => eprintln!("[daemon/boot] a move back's link file stays: {e}"),
@@ -173,6 +183,28 @@ mod tests {
 
     /// The person-check helper takes only the fixed reason ids, never
     /// words from its caller.
+    /// A Move back's leftover link file (`~/.k2` moved back, the link file
+    /// to the gone `~/.k5` still there): only a start that becomes the
+    /// daemon removes it; a helper start leaves it (the Steward, 12-03).
+    #[test]
+    fn only_a_daemon_start_tidies_a_move_backs_link_file() {
+        let h = std::env::temp_dir().join(format!("k5-tidy-{}", uuid::Uuid::new_v4()));
+        let k5 = k2_core::paths::k5_home_in(&h);
+        std::fs::create_dir_all(&k5).unwrap();
+        let link = h.join(format!("{}1800000000", k2_core::k5_bridge::move_back::LINK_PREFIX));
+        k2_core::home_move::make_dir_link(&k5, &link, k2_core::home_move::LinkStyle::native()).unwrap();
+        std::fs::rename(&k5, k2_core::paths::k2_home_in(&h)).unwrap();
+        assert!(matches!(k2_core::k5_bridge::move_back::layout(&h), Ok(k2_core::k5_bridge::move_back::Layout::AfterB { .. })));
+        for helper in [vec!["k2-daemon", crate::vault::run::ARG, "--", "x"], vec!["k2-daemon", k2_core::agent_fence::ARG], vec!["k2-daemon", "--skin-gateway"], vec!["k2-daemon", "--version"]] {
+            tidy(&argv(&helper), Some(&h));
+            assert!(std::fs::symlink_metadata(&link).is_ok(), "{helper:?} removed the link file");
+        }
+        tidy(&argv(&["k2-daemon"]), Some(&h));
+        assert!(std::fs::symlink_metadata(&link).is_err(), "the daemon's start removes it");
+        assert!(std::fs::symlink_metadata(k2_core::paths::k2_home_in(&h)).unwrap().is_dir());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
     #[test]
     fn the_person_check_takes_only_fixed_reasons() {
         assert_eq!(person_check(&argv(&["k2-daemon"])), None);

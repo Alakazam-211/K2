@@ -286,6 +286,8 @@ pub trait StoredPaths {
 pub enum Step {
     A,
     B,
+    /// (c), the link file's removal (only [`Crash::rename_error`] uses it).
+    C,
 }
 
 /// The crash rows' hook (`Err`: the process stops right after `step`).
@@ -530,7 +532,16 @@ pub fn run(d: &Deps<'_>) -> Result<Done, Refusal> {
     }
     sync_dir(home);
     d.crash.after(Step::B).map_err(Refusal::Step)?;
-    crate::home_move::retry_rename(|| remove_link(&link_file)).map_err(|e| Refusal::Step(format!("(c) {}: {e} (the home is moved back; K2's next start removes the link file)", link_file.display())))?;
+    // (c): a link file already gone is done (something else removed exactly
+    // it meanwhile); any other error fails (c) as before.
+    match crate::home_move::retry_rename(|| match d.crash.rename_error(Step::C) {
+        Some(e) => Err(e),
+        None => remove_link(&link_file),
+    }) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => crate::log_debug!("[move-back] (c) {} already removed", link_file.display()),
+        Err(e) => return Err(Refusal::Step(format!("(c) {}: {e} (the home is moved back; K2's next start removes the link file)", link_file.display()))),
+    }
     sync_dir(home);
     drop(move_lock);
     Ok(if resumed { Done::Resumed } else { Done::MovedBack })

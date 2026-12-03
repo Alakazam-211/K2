@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useImperativeHandle, useRef } from 'react'
 import { cx } from './cx'
+import { useTip } from '@/lib/tip'
 import { usePressSpring } from './usePressSpring'
 
 /** Variants bound to Terminal's dominant button idioms — converting a call
@@ -55,9 +56,10 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 }
 
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'default', size = 'sm', className, type = 'button', ...rest },
+  { variant = 'default', size = 'sm', className, type = 'button', title, ...rest },
   ref
 ) {
+  const tip = useTip()
   const press = usePressSpring<HTMLButtonElement>()
   const node = useRef<HTMLButtonElement | null>(null)
   useImperativeHandle(ref, () => node.current as HTMLButtonElement, [])
@@ -82,6 +84,7 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
         SIZES[size],
         className
       )}
+      title={tip(title)}
       {...rest}
     />
   )

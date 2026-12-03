@@ -1,4 +1,5 @@
 import { cx } from './cx'
+import { useTip } from '@/lib/tip'
 
 /** What a tag says, by colour. `accent` is NEW (and Beta, through
  *  `BetaTag`), `muted` is SOON or OFF (an outline, quieter than the row it
@@ -15,8 +16,9 @@ export interface TagProps extends React.HTMLAttributes<HTMLSpanElement> {
  *  globals.css, where every tone's text clears 4.5:1 in every palette. Set at
  *  the hint size (never below it), medium weight, so it reads without
  *  shouting; `.k2-tag` keeps the line tight. */
-export function Tag({ tone = 'neutral', className, ...rest }: TagProps): React.JSX.Element {
-  return <span data-k2-chamfer="chip" data-tone={tone} className={cx('k2-tag type-hint font-medium', className)} {...rest} />
+export function Tag({ tone = 'neutral', className, title, ...rest }: TagProps): React.JSX.Element {
+  const tip = useTip()
+  return <span data-k2-chamfer="chip" data-tone={tone} className={cx('k2-tag type-hint font-medium', className)} title={tip(title)} {...rest} />
 }
 
 /** What a Beta tag says on hover. */

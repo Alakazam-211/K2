@@ -34,6 +34,7 @@ import { nameInitials, personTooltip, type PersonNames } from '@/lib/person-name
 import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { usePictureScopeContext } from '@/contexts/PictureScopeContext'
 import { usePersonPicture } from '@/lib/person-pictures'
+import { useTip } from '@/lib/tip'
 
 export type PresenceRole = 'owner' | 'admin' | 'member'
 
@@ -161,10 +162,11 @@ export function useChipPicture(name: string, imageUrl: string | null | undefined
 }
 
 export function PresenceChip({ name, role, size = 20, you = false, away = false, imageUrl: given, pictureScope, title, color: serverColor, names, roleMark = true }: PresenceChipProps): React.JSX.Element {
+  const tip = useTip()
   const imageUrl = useChipPicture(name, given, pictureScope)
   const color = resolvePersonColor(name, serverColor)
   const mark = roleMark && (role === 'owner' || role === 'admin') ? markPx(size) : 0
-  const tip = title ?? personTooltip(name, role, names, `${you ? ' (you)' : ''}`) + (away ? ' · away' : '')
+  const hover = title ?? personTooltip(name, role, names, `${you ? ' (you)' : ''}`) + (away ? ' · away' : '')
   const fill: CSSProperties = {
     display: 'flex',
     alignItems: 'center',
@@ -191,7 +193,7 @@ export function PresenceChip({ name, role, size = 20, you = false, away = false,
       data-person-color={color}
       data-person-picture={imageUrl ? '' : undefined}
       data-you={you ? '' : undefined}
-      title={tip || undefined}
+      title={tip(hover || undefined)}
       style={{ width: size, height: size, boxSizing: 'border-box', padding: you ? 1.5 : 0 }}
     >
       {/* The ring sits under the fill and outside the fill's clip, so the
@@ -228,11 +230,12 @@ export function PresenceChip({ name, role, size = 20, you = false, away = false,
 
 /** The `+N` chip: the same shape, neutral. */
 export function PresenceMoreChip({ count, size = 20, title }: { count: number; size?: number; title?: string }): React.JSX.Element {
+  const tip = useTip()
   return (
     <span
       className="relative inline-flex flex-none select-none"
       data-presence-more={count}
-      title={title ?? `${count} more here`}
+      title={tip(title ?? `${count} more here`)}
       style={{ width: size, height: size }}
     >
       <span

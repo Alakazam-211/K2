@@ -37,6 +37,7 @@ import {
 } from '@/lib/zen/zen-sync'
 import { offerPinOnLock, type PinOutcome } from './data-sources-lock'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** The toast after "Also pin the N sources it shows" (data-sources-lock). */
 function pinToast(r: PinOutcome | null): void {
@@ -93,7 +94,7 @@ export function useZenSyncLive(): void {
 function Check({
   checked,
   label,
-  tip,
+  hint,
   disabled,
   dataAttr,
   tag,
@@ -102,7 +103,7 @@ function Check({
 }: {
   checked: boolean | 'mixed'
   label: string
-  tip: string
+  hint: string
   disabled: boolean
   dataAttr: Record<string, string>
   /** A small tag to the right of the label (the template synced with). */
@@ -111,6 +112,7 @@ function Check({
   caption?: string
   onChange(next: boolean): void
 }): React.JSX.Element {
+  const tip = useTip()
   const ref = useRef<HTMLInputElement>(null)
   const mixed = checked === 'mixed'
   useEffect(() => {
@@ -118,7 +120,7 @@ function Check({
   }, [mixed])
   return (
     <label
-      title={tip}
+      title={tip(hint)}
       className={`flex items-center gap-2 py-0.5 type-row text-[var(--color-text-primary)] no-drag ${
         disabled ? 'cursor-default' : 'cursor-pointer'
       }`}
@@ -244,7 +246,7 @@ export function ZenGardenSyncControls({
         <Check
           checked={row.locked}
           label={ZEN_LOCK_LABEL}
-          tip={ZEN_LOCK_TIP}
+          hint={ZEN_LOCK_TIP}
           disabled={busy}
           dataAttr={{ 'data-zen-garden-lock': garden.id }}
           onChange={lock}
@@ -253,7 +255,7 @@ export function ZenGardenSyncControls({
       <Check
         checked={synced}
         label={ZEN_SYNC_LABEL}
-        tip={scratch ? ZEN_SYNC_SCRATCH_TIP : ZEN_SYNC_TIP}
+        hint={scratch ? ZEN_SYNC_SCRATCH_TIP : ZEN_SYNC_TIP}
         disabled={busy || scratch}
         dataAttr={{ 'data-zen-garden-sync': garden.id }}
         tag={tag}

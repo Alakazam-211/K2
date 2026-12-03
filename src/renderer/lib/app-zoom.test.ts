@@ -133,6 +133,7 @@ describe('the renderer sizes and places from the zoom-aware window', () => {
     ['components/ContextMenu/ContextMenu.tsx', 'the submenu flip compares it with a measured rect, both window px'],
     ['components/Settings/controls/SettingControls.tsx', 'the clip rect is converted with the trigger rect'],
     ['lib/zen/zen-controls.ts', 'on-screen checks next to elementFromPoint, all window px'],
+    ['lib/tours/pick-target.ts', 'the tour picker\'s on-screen check next to elementsFromPoint, all window px'],
     ['shims/tauri-window.ts', 'the web stand-in for the native window size'],
     ['lib/page-layers.ts', "the browser underlay's viewport: K2 compares it with the UI view's bounds in points (browser_page_layers.rs viewport guard)"],
   ])

@@ -166,7 +166,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
         top: pos?.top ?? 0,
         visibility: pos ? 'visible' : 'hidden',
         width: 'max-content',
-        maxWidth: `min(${CALLOUT_MAX_WIDTH}px, calc(var(--k2-vw, 100vw) - ${2 * CALLOUT_MARGIN}px))`,
+        maxWidth: `min(${CALLOUT_MAX_WIDTH}px, calc(var(--k2-vw) - ${2 * CALLOUT_MARGIN}px))`,
         padding: '12px 14px',
       }}
     >

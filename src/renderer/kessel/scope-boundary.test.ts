@@ -334,6 +334,9 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   'lib/start-clone-to.ts',
   // 0.45.4: the landing-tab pref is keyed by the window's server + login.
   'lib/ticket-open-pref.ts',
+  // Guided tours: how far this person got is kept by the window's own
+  // server (first-run/tour*), as the setup list is.
+  'lib/tours/tour-client.ts',
   'stores/active-agents.ts',
   // 0.46.4 Settings → App Approvals badge: the window's server's held App
   // requests (its push on that server's events bus; a server switch reloads).

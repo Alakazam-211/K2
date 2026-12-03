@@ -175,6 +175,15 @@ if [ "$K2LN_BRAND_ID" != k2 ]; then
     [ "$DEB_MAINT" = "$BRAND_MAINTAINER" ] \
         || { echo "FATAL: the ${BRAND_PRODUCT} deb's Maintainer is '$DEB_MAINT', not '$BRAND_MAINTAINER'" >&2; rm -rf "$PK"; exit 1; }
     echo "  ${BRAND_PRODUCT} deb Maintainer: ${DEB_MAINT}"
+    # The package text a package manager shows (the deb's control file:
+    # Description and its body; the rpm's Summary and %description): the
+    # brand's, never K2's (bundle.longDescription, brand-values.mjs tauri).
+    dpkg-deb -e "$B/deb/${K2LN_DEB}" "$PK/deb-control"
+    python3 -I "$ROOT/scripts/lib/rpm-read.py" "$B/rpm/${K2LN_RPM}" | grep -E '^(summary|description): ' > "$PK/rpm-text" \
+        || { echo "FATAL: can't read the ${BRAND_PRODUCT} rpm's summary and description" >&2; rm -rf "$PK"; exit 1; }
+    [ "$(grep -c . "$PK/rpm-text")" = 2 ] || { echo "FATAL: the ${BRAND_PRODUCT} rpm's summary or description is missing" >&2; cat "$PK/rpm-text" >&2; rm -rf "$PK"; exit 1; }
+    python3 -I "$ROOT/scripts/lib/pkg-text-no-k2.py" "the ${BRAND_PRODUCT} deb and rpm text" "$PK/deb-control/control" "$PK/rpm-text" \
+        || { rm -rf "$PK"; exit 1; }
     python3 -I "$ROOT/scripts/lib/rpm-read.py" --extract "$PK/rpm" "$B/rpm/${K2LN_RPM}" \
         || { echo "FATAL: can't unpack the ${BRAND_PRODUCT} rpm" >&2; rm -rf "$PK"; exit 1; }
     brand_pkg_check rpm "$PK/rpm" || { rm -rf "$PK"; exit 1; }

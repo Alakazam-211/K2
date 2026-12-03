@@ -24,7 +24,7 @@
 //   node scripts/brand-values.mjs tauri [--out FILE]
 //       print (or write) the Tauri config overlay: the app's name, the
 //       bundle id, the update feed, the primary update key, and the
-//       bundle's short description (it names the company) and homepage
+//       bundle's short and long descriptions (the company, the product) and homepage
 //       (the site). A brand build passes the file to
 //       `tauri build --config <file>`, which merges it over
 //       src-tauri/tauri.conf.json. A brand with cli.no_bash true also gets
@@ -866,6 +866,19 @@ export function shortDescription(brand) {
   return `AI workspace orchestration by ${brand.company}`
 }
 
+/** The bundle's long description: the deb's Description body and the rpm's
+ *  %description. brand/k2's is tauri.conf.json's text exactly; another
+ *  brand's names its own product, and the remote access without K2
+ *  Connect's name (K2's service). */
+export function longDescription(brand) {
+  const remote = brand.id === 'k2' ? 'K2 Connect remote access' : 'remote access'
+  return (
+    `${brand.product} is an AI workspace orchestration tool: run and supervise coding agents across workspaces, ` +
+    `terminals, and machines from one cockpit. Ships with the ${brand.product} daemon front-ends connect to, ` +
+    `terminal multiplexing, and ${remote}.`
+  )
+}
+
 /** The shell CLI's files in the app's resources: the script and its alias
  *  shim. A build with cli.no_bash ships neither. */
 export const SHELL_CLI_RESOURCES = ['../cli/k2', '../cli/k2so']
@@ -975,7 +988,7 @@ export function tauriOverlay(brand, conf = null) {
   const overlay = {
     productName: brand.product,
     identifier: p.bundle_id,
-    bundle: { shortDescription: shortDescription(brand), homepage: brand.site },
+    bundle: { shortDescription: shortDescription(brand), longDescription: longDescription(brand), homepage: brand.site },
     plugins,
   }
   const base = conf ?? JSON.parse(readFileSync(TAURI_CONF, 'utf8'))

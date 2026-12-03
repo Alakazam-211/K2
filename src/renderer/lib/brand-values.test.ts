@@ -125,7 +125,13 @@ describe('the renderer module', () => {
     // brand/xy is a no-bash brand (cli.no_bash), so its bundle also restates the app's resources
     // without the shell CLI; the no-bash tests below pin that list.
     const { resources, ...named } = overlay.bundle
-    expect(named).toEqual({ shortDescription: 'AI workspace orchestration by Globex Corporation', homepage: 'https://desk.example.invalid' })
+    expect(named).toEqual({
+      shortDescription: 'AI workspace orchestration by Globex Corporation',
+      longDescription:
+        'Globex Desk is an AI workspace orchestration tool: run and supervise coding agents across workspaces, terminals, ' +
+        'and machines from one cockpit. Ships with the Globex Desk daemon front-ends connect to, terminal multiplexing, and remote access.',
+      homepage: 'https://desk.example.invalid',
+    })
     expect(resources).not.toContain('../cli/k2')
     const shell = run(['shell', '--brand', 'brand/xy'])
     expect(shell).toContain("BRAND_COMPANY='Globex Corporation'\n")
@@ -232,7 +238,7 @@ describe('the packaging values', () => {
     expect(overlay).toEqual({
       productName: conf.productName,
       identifier: conf.identifier,
-      bundle: { shortDescription: conf.bundle.shortDescription, homepage: conf.bundle.homepage },
+      bundle: { shortDescription: conf.bundle.shortDescription, longDescription: conf.bundle.longDescription, homepage: conf.bundle.homepage },
       plugins: { updater: { endpoints: conf.plugins.updater.endpoints, pubkey: conf.plugins.updater.pubkey } },
     })
   })
@@ -289,6 +295,9 @@ describe('the packaging values', () => {
       identifier: 'com.example.acme',
       bundle: {
         shortDescription: 'AI workspace orchestration by Acme Inc',
+        longDescription:
+          'Acme Desk is an AI workspace orchestration tool: run and supervise coding agents across workspaces, terminals, ' +
+          'and machines from one cockpit. Ships with the Acme Desk daemon front-ends connect to, terminal multiplexing, and remote access.',
         homepage: 'https://acme.example',
         resources: conf.bundle.resources.filter((r: string) => r !== '../cli/k2' && r !== '../cli/k2so'),
       },
@@ -436,6 +445,16 @@ describe('the app identity made from bundle_id', () => {
     expect(o.plugins['deep-link']).toEqual({ desktop: { schemes: ['k5preview'] } })
     // brand/k2 registers none, as tauri.conf.json does today.
     expect(JSON.parse(run(['tauri'])).plugins['deep-link']).toBeUndefined()
+  })
+
+  it('brand/k5\'s long description (the deb Description, the rpm %description) names K5 and never K2', () => {
+    const conf = JSON.parse(readFileSync(join(ROOT, 'src-tauri/tauri.conf.json'), 'utf8'))
+    // Bite: the base file's text names K2 (and K2 Connect), so a K5 package
+    // without the overlay's longDescription would say K2.
+    expect(conf.bundle.longDescription).toMatch(/\bK2\b/)
+    const k5 = JSON.parse(run(['tauri', '--brand', 'brand/k5'])).bundle.longDescription
+    expect(k5).toMatch(/^K5 is an AI workspace orchestration tool/)
+    expect(k5).not.toMatch(/\bK2\b/)
   })
 
   it('a window is titled for the brand\'s product; brand/k2\'s overlay leaves the windows as they are', () => {

@@ -4,8 +4,8 @@
 Usage: rpm-read.py <file.rpm> [<path in the package> ...]
        rpm-read.py --extract <dir> <file.rpm>
 
-Prints the package's name, vendor, packager, provides, obsoletes and
-conflicts, and every file path; then, for each path asked, that file's text.
+Prints the package's name, summary, description, vendor, packager,
+provides, obsoletes and conflicts (one line each), and every file path; then, for each path asked, that file's text.
 --extract writes the payload's directories, regular files and symlinks
 under <dir> (an empty or new directory; no path may leave it) and prints
 nothing. Payloads: gzip, xz, or zstd (Python 3.14's compression.zstd, the
@@ -20,7 +20,7 @@ import struct
 import subprocess
 import sys
 
-TAGS = {1000: "name", 1011: "vendor", 1015: "packager", 1047: "provides", 1090: "obsoletes",
+TAGS = {1000: "name", 1004: "summary", 1005: "description", 1011: "vendor", 1015: "packager", 1047: "provides", 1090: "obsoletes",
         1054: "conflicts", 1116: "dirindexes", 1117: "basenames", 1118: "dirnames", 1125: "compressor"}
 
 
@@ -128,8 +128,8 @@ def main(argv):
         sys.exit("usage: rpm-read.py <file.rpm> [<path> ...] | --extract <dir> <file.rpm>")
     h, data = load(argv[1])
     files = ["%s%s" % (h["dirnames"][d], n) for d, n in zip(h.get("dirindexes", []), h.get("basenames", []))]
-    for k in ("name", "vendor", "packager", "provides", "obsoletes", "conflicts"):
-        print("%s: %s" % (k, h.get(k, "")))
+    for k in ("name", "summary", "description", "vendor", "packager", "provides", "obsoletes", "conflicts"):
+        print("%s: %s" % (k, str(h.get(k, "")).replace("\n", " ")))
     for f in files:
         print("file: " + f)
     if len(argv) == 2:

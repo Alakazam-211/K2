@@ -88,6 +88,26 @@ for clash in "$k5cli" k2; do
     fi
 done
 
+echo "Package text (scripts/lib/pkg-text-no-k2.py, the build's check of the deb control and rpm description):"
+notext() { python3 -I "$ROOT/scripts/lib/pkg-text-no-k2.py" test "$@" > "$work/nt.out" 2>&1; }
+k5long="$(cd "$ROOT" && bun scripts/brand-values.mjs tauri --brand brand/k5 | python3 -I -c 'import json,sys; print(json.load(sys.stdin)["bundle"]["longDescription"])')"
+printf 'Package: k5\nProvides: k2\nReplaces: k2\nConflicts: k2\nMaintainer: Alakazam Labs <hello@alakazamlabs.com>\nDescription: AI workspace orchestration by Alakazam Labs\n %s\n' "$k5long" > "$work/control-k5"
+if notext "$work/control-k5"; then ok "brand k5's control text (its own longDescription; Provides/Conflicts k2 in lowercase): passes"; else bad "k5 control" "$(cat "$work/nt.out")"; fi
+python3 -I -c 'import json,sys; print("description: " + json.load(open(sys.argv[1]))["bundle"]["longDescription"])' "$ROOT/src-tauri/tauri.conf.json" > "$work/rpm-k2text"
+if ! notext "$work/rpm-k2text" && grep -q "FATAL: test names K2" "$work/nt.out"; then
+    ok "bite: tauri.conf.json's own longDescription (what K5 carried without the overlay): refused"
+else
+    bad "bite: K2's text" "$(cat "$work/nt.out")"
+fi
+for t in "K2's daemon" "the K2 Connect service" "(K2)" "the K2-daemon"; do
+    printf 'x %s y\n' "$t" > "$work/t"
+    if ! notext "$work/t"; then ok "'$t': refused"; else bad "'$t' taken" "$(cat "$work/nt.out")"; fi
+done
+for t in "k2-daemon" "Conflicts: k2" "K2SO-notarize" "MK2 board"; do
+    printf 'x %s y\n' "$t" > "$work/t"
+    if notext "$work/t"; then ok "'$t': not the word K2, passes"; else bad "'$t' refused" "$(cat "$work/nt.out")"; fi
+done
+
 echo ""
 echo "linux-brand-tauri: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

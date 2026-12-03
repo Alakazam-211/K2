@@ -66,10 +66,7 @@ pub fn serve<R: BufRead, W: Write>(receiver: &mut Receiver<'_>, input: &mut R, o
     let mut line = String::new();
     loop {
         line.clear();
-        let n = match std::io::Read::take(&mut *input, MAX_LINE as u64 + 1).read_line(&mut line) {
-            Ok(n) => n,
-            Err(_) => 0,
-        };
+        let n = std::io::Read::take(&mut *input, MAX_LINE as u64 + 1).read_line(&mut line).unwrap_or_default();
         if n == 0 {
             // The app's end of the pipe closed.
             receiver.end();

@@ -172,7 +172,7 @@ fn run_program_feeds_the_secret_on_stdin_only() {
     // Echo argv, the environment's size and stdin's bytes as hex.
     std::fs::write(
         &script,
-        "#!/bin/sh\nhex=$(od -An -tx1 | tr -d ' \\n')\nn=$(env | wc -l | tr -d ' ')\nprintf 'noise\\n{\"result\":\"ok\",\"args\":\"%s\",\"env\":%s,\"stdin\":\"%s\"}\\n' \"$*\" \"$n\" \"$hex\"\n",
+        "#!/bin/sh\nhex=$(od -An -v -tx1 | tr -d ' \\n')\nn=$(env | wc -l | tr -d ' ')\nprintf 'noise\\n{\"result\":\"ok\",\"args\":\"%s\",\"env\":%s,\"stdin\":\"%s\"}\\n' \"$*\" \"$n\" \"$hex\"\n",
     )
     .unwrap();
     use std::os::unix::fs::PermissionsExt;

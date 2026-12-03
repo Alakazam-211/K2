@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
+import { Button, Spinner } from '@/components/ui'
+import { useToastStore } from '@/stores/toast'
 import { onChatHistoryChanged } from '@/stores/session-events'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { asArray } from '@/lib/as-array'
@@ -40,12 +42,15 @@ import { ChatSectionHeader } from './ChatSectionHeader'
 import { ChatFilterBar } from './ChatFilterBar'
 import {
   CHAT_ROW,
+  CHAT_ROW_HOVER,
   CHAT_ROW_META,
   CHAT_ROW_NAME,
+  CHAT_ROW_SELECTED,
   CHAT_SECTION_NOTE,
   DATE_GROUP_ORDER,
   DateWithHeartbeat,
   classifyDate,
+  moveRowFocus,
   type DateGroup,
 } from './ChatRowParts'
 
@@ -187,9 +192,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
   const [showApi, setShowApi] = useState(false)
   const [showSandbox, setShowSandbox] = useState(true)
   const [reopening, setReopening] = useState<string | null>(null)
-  const [toast, setToast] = useState<string | null>(null)
   const [continueSession, setContinueSession] = useState<ChatSession | null>(null)
-  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const renameInputRef = useRef<HTMLInputElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const selectedRowRef = useRef<HTMLButtonElement>(null)
@@ -543,10 +546,9 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
     })
   }, [projectPath, searchQuery])
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg)
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = setTimeout(() => setToast(null), 2200)
+  // The app's shared toasts (as the Files drawer's).
+  const showToast = useCallback((msg: string, type: 'error' | 'info' | 'success' = 'info') => {
+    useToastStore.getState().addToast(msg, type)
   }, [])
 
   const handleArchive = useCallback(async (session: ChatSession) => {
@@ -559,7 +561,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
       await fetchSessions(false)
     } catch (err) {
       console.error('[chat-history] archive failed:', err)
-      showToast(String(err))
+      showToast(String(err), 'error')
     }
   }, [projectPath, fetchSessions, showToast])
 
@@ -575,7 +577,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
       await fetchSessions(false)
     } catch (err) {
       console.error('[chat-history] restore failed:', err)
-      showToast(String(err))
+      showToast(String(err), 'error')
     }
   }, [projectPath, fetchSessions, showToast])
 
@@ -589,14 +591,11 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
         project_path: session.project || projectPath,
       })
       const released = Array.isArray(res?.released) ? res.released : []
-      showToast(
-        released.length > 0
-          ? `Released old names: ${released.join(', ')}`
-          : 'This chat has no old names to release.',
-      )
+      if (released.length > 0) showToast(`Freed old names: ${released.join(', ')}`, 'success')
+      else showToast('This chat has no old names to free.')
     } catch (err) {
       console.error('[chat-history] release-names failed:', err)
-      showToast(String(err))
+      showToast(String(err), 'error')
     }
   }, [projectPath, showToast])
 
@@ -670,7 +669,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
     const cwd = projectPath || session.project
     if (!cwd) throw new Error('No workspace is open for this chat.')
     const config = PROVIDER_CONFIG[seed.targetProvider]
-    if (!config) throw new Error(`Unknown harness: ${seed.targetProvider}`)
+    if (!config) throw new Error(`Unknown tool: ${seed.targetProvider}`)
     const args = getPresetArgsForProvider(seed.targetProvider)
     const tabsStore = room.tabs.getState()
     const targetGroup = tabsStore.splitCount > 1 ? tabsStore.splitCount - 1 : 0
@@ -730,7 +729,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
       )
     } catch (err) {
       console.error('[chat-history] Failed to rename:', err)
-      showToast(err instanceof Error ? err.message : String(err))
+      showToast(err instanceof Error ? err.message : String(err), 'error')
     }
     setRenamingSession(null)
   }, [renamingSession, renameValue, showToast])
@@ -893,7 +892,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
   if (!projectPath) {
     return (
       <div className="h-full flex items-center justify-center p-4">
-        <p className="text-xs text-[var(--color-text-muted)] font-mono">No project selected</p>
+        <p className="text-[11px] text-[var(--color-text-muted)]">No project selected</p>
       </div>
     )
   }
@@ -911,26 +910,24 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
       />
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto border-t border-[var(--color-border)]">
+      <div className="flex-1 overflow-y-auto border-t border-[var(--color-border)]" onKeyDown={moveRowFocus}>
         {loading ? (
-          <div className="px-3 py-6 text-center">
-            <p className="text-[11px] text-[var(--color-text-muted)] font-mono">Loading...</p>
+          <div className="px-3 py-6 flex items-center justify-center gap-2 text-[11px] text-[var(--color-text-muted)]" role="status">
+            <Spinner />
+            Loading chats&hellip;
           </div>
         ) : error ? (
-          <div className="px-3 py-6 text-center">
-            <p className="text-[11px] text-[var(--color-status-error-soft)] font-mono">Failed to load history</p>
+          <div className="px-3 py-6 flex flex-col items-center gap-2" role="alert">
+            <p className="text-[11px] text-[var(--color-status-error-soft)]">Failed to load history</p>
+            <Button variant="quiet" onClick={() => fetchSessions(true)}>Retry</Button>
           </div>
         ) : sessions.length === 0 && sandboxSessions.length === 0 ? (
           <div className="px-3 py-6 text-center">
-            <p className="text-[11px] text-[var(--color-text-muted)] font-mono">
-              No conversations yet
-            </p>
+            <p className="text-[11px] text-[var(--color-text-muted)]">No conversations yet</p>
           </div>
         ) : searchQuery.trim() && flatSessions.length === 0 ? (
           <div className="px-3 py-6 text-center">
-            <p className="text-[11px] text-[var(--color-text-muted)] font-mono">
-              No matching conversations
-            </p>
+            <p className="text-[11px] text-[var(--color-text-muted)]">No matching conversations</p>
           </div>
         ) : (
           <>
@@ -944,11 +941,9 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                   <button
                     key={`${session.provider}-${session.sessionId}`}
                     ref={isSelected ? selectedRowRef : undefined}
-                    className={`${CHAT_ROW} ${
-                      isSelected
-                        ? 'bg-white/[0.08] text-[var(--color-text-primary)]'
-                        : 'hover:bg-white/[0.04] active:bg-white/[0.06]'
-                    }`}
+                    data-chat-row=""
+                    data-k2-focus=""
+                    className={`${CHAT_ROW} ${isSelected ? CHAT_ROW_SELECTED : CHAT_ROW_HOVER}`}
                     onClick={() => {
                       if (renamingSession?.sessionId === session.sessionId && renamingSession?.provider === session.provider) return
                       handleSessionClick(session)
@@ -974,7 +969,8 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                           onBlur={handleRenameSubmit}
                           onClick={(e) => e.stopPropagation()}
                           onMouseDown={(e) => e.stopPropagation()}
-                          className="text-[13px] leading-tight bg-white/[0.06] border border-[var(--color-accent)] text-[var(--color-text-primary)] px-1 py-0 outline-none w-full"
+                          aria-label="Chat name"
+                          className="text-[13px] leading-tight bg-[var(--color-wash-1)] border border-[var(--color-accent)] text-[var(--color-text-primary)] px-1 py-0 outline-none w-full"
                           maxLength={100}
                         />
                       ) : (
@@ -987,7 +983,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                           </span>
                           {session.messageCount > 0 && (
                             <span className={CHAT_ROW_META}>
-                              {session.messageCount} msg{session.messageCount !== 1 ? 's' : ''}
+                              {session.messageCount} message{session.messageCount !== 1 ? 's' : ''}
                             </span>
                           )}
                         </>
@@ -1036,7 +1032,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                                 <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                                   {group}
                                 </span>
-                                <div className="mt-1 h-px bg-white/[0.04]" />
+                                <div className="mt-1 h-px bg-[var(--color-wash-1)]" />
                               </div>
                               {items.map(renderSessionRow)}
                             </div>
@@ -1044,17 +1040,20 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                         }),
                   )}
 
-                  {/* API: host sessions (close is minimise). */}
-                  {section('API', showApi, () => setShowApi((v) => !v), apiSessions.length,
+                  {/* Chats other apps started through the API (host sessions;
+                      close is minimise). */}
+                  {section('Started by other apps', showApi, () => setShowApi((v) => !v), apiSessions.length,
                     apiSessions.length === 0
-                      ? <p className={CHAT_SECTION_NOTE}>No API sessions</p>
+                      ? <p className={CHAT_SECTION_NOTE}>No chats started by other apps</p>
                       : apiSessions.map((s) => (
                           <button
                             key={s.sessionId}
                             type="button"
                             onClick={() => handleApiClick(s)}
-                            title={tip(s.live ? 'Open API session' : 'Resume API session')}
-                            className={`${CHAT_ROW} hover:bg-white/[0.04] active:bg-white/[0.06]`}
+                            title={tip(s.live ? 'Open this chat' : 'Resume this chat')}
+                            data-chat-row=""
+                            data-k2-focus=""
+                            className={`${CHAT_ROW} ${CHAT_ROW_HOVER}`}
                           >
                             <span
                               className={`w-1.5 h-1.5 rounded-[var(--radius-badge)] flex-shrink-0 ${
@@ -1066,7 +1065,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                             <div className="flex-1 min-w-0 flex flex-col justify-center">
                               <span className={CHAT_ROW_NAME}>{s.agentName}</span>
                               <span className={CHAT_ROW_META}>
-                                {s.live ? 'live · click to open' : 'idle · click to resume'}
+                                {s.live ? 'Live' : 'Idle'}
                               </span>
                             </div>
                             <DateWithHeartbeat
@@ -1099,7 +1098,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
               open={showSandbox}
               onToggle={() => setShowSandbox((v) => !v)}
               count={sandboxSessions.length}
-              labelClassName="text-[#e8843c]"
+              labelClassName="text-[var(--color-status-warn-text)]"
             />
             {showSandbox && <div className="pb-1">{sandboxSessions.map((s) => (
               <button
@@ -1107,9 +1106,11 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                 onClick={() => handleSandboxClick(s)}
                 disabled={reopening === s.sessionId || s.sandboxed === false || s.reopenable === false}
                 title={tip(s.sandboxed === true ? 'Re-launch this chat inside its sandbox' : sbx.line(s))}
-                className={`${CHAT_ROW} hover:bg-white/[0.04] active:bg-white/[0.06] disabled:opacity-50`}
+                data-chat-row=""
+                data-k2-focus=""
+                className={`${CHAT_ROW} ${CHAT_ROW_HOVER} disabled:opacity-50`}
               >
-                <span className="w-1.5 h-1.5 rounded-[var(--radius-badge)] bg-[#e8843c] flex-shrink-0" />
+                <span className="w-1.5 h-1.5 rounded-[var(--radius-badge)] bg-[var(--color-status-warn-soft)] flex-shrink-0" />
                 <div className="flex-1 min-w-0 flex flex-col justify-center">
                   <span className={CHAT_ROW_NAME}>{s.title}</span>
                   <span className={CHAT_ROW_META}>
@@ -1142,11 +1143,6 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
         />
       )}
 
-      {toast && (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-50 px-3 py-1.5 rounded-[var(--radius-box)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] text-[11px] font-mono text-[var(--color-text-primary)] shadow-lg pointer-events-none">
-          {toast}
-        </div>
-      )}
     </div>
   )
 }

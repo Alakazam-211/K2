@@ -3,10 +3,11 @@
 // app's shared one (`showContextMenu`), as in the Files drawer; ChatHistory
 // runs the picked item.
 //
-// An archived chat: Copy Path, Copy resume command, Restore.
-// A live chat: Pin (or Unpin), Rename, Copy Path, Copy resume command,
+// An archived chat: Copy path, Copy resume command, Restore.
+// A live chat: Pin (or Unpin), Rename, Copy path, Copy resume command,
 // Continue in a new chat…, then Archive (Claude only: physical archive is
-// Claude's), then Release old names.
+// Claude's), then Free up old names (a renamed chat keeps its old names
+// until this lets other chats take them).
 
 import type { ContextMenuItemDef } from '@/stores/context-menu'
 import { daemonCliGet } from '@/lib/daemon-cli'
@@ -37,7 +38,7 @@ export function chatRowMenuItems(
 ): Array<ContextMenuItemDef & { id: ChatMenuAction }> {
   if (session.archived) {
     return [
-      { id: 'copy-path', label: 'Copy Path' },
+      { id: 'copy-path', label: 'Copy path' },
       { id: 'copy-resume', label: 'Copy resume command' },
       { id: 'restore', label: 'Restore' },
     ]
@@ -45,11 +46,11 @@ export function chatRowMenuItems(
   return [
     { id: 'pin', label: isPinned ? 'Unpin' : 'Pin' },
     { id: 'rename', label: 'Rename' },
-    { id: 'copy-path', label: 'Copy Path' },
+    { id: 'copy-path', label: 'Copy path' },
     { id: 'copy-resume', label: 'Copy resume command' },
     { id: 'continue', label: 'Continue in a new chat…' },
     ...(session.provider === 'claude' ? [{ id: 'archive' as const, label: 'Archive' }] : []),
-    { id: 'release-names', label: 'Release old names' },
+    { id: 'release-names', label: 'Free up old names' },
   ]
 }
 

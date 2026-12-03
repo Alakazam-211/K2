@@ -115,7 +115,7 @@ describe('Chats row menu: the shared menu, the same items', () => {
     await screen.findByText('Tidy the parser')
     await openMenu('Tidy the parser')
     expect(labels()).toEqual([
-      'Pin', 'Rename', 'Copy Path', 'Copy resume command', 'Continue in a new chat…', 'Archive', 'Release old names',
+      'Pin', 'Rename', 'Copy path', 'Copy resume command', 'Continue in a new chat…', 'Archive', 'Free up old names',
     ])
     // Not a hand-built layer on the page: the old one was a z-index 9999 div.
     expect(document.querySelector('body > div[style*="z-index: 9999"]')).toBeNull()
@@ -131,15 +131,15 @@ describe('Chats row menu: the shared menu, the same items', () => {
     await waitFor(() => expect(labels()[0]).toBe('Unpin'))
     act(() => useContextMenuStore.getState().close())
     await openMenu('Codex chat')
-    expect(labels()).toEqual(['Pin', 'Rename', 'Copy Path', 'Copy resume command', 'Continue in a new chat…', 'Release old names'])
+    expect(labels()).toEqual(['Pin', 'Rename', 'Copy path', 'Copy resume command', 'Continue in a new chat…', 'Free up old names'])
   })
 
-  it('an archived chat offers Copy Path, Copy resume command and Restore', async () => {
+  it('an archived chat offers Copy path, Copy resume command and Restore', async () => {
     h.sessions.push(session({ sessionId: 'sess-old', title: 'Old chat', archived: true }))
     renderInPrimaryRoom(<ChatHistory projectPath={PROJECT} />)
     await screen.findByText('Old chat')
     await openMenu('Old chat')
-    expect(labels()).toEqual(['Copy Path', 'Copy resume command', 'Restore'])
+    expect(labels()).toEqual(['Copy path', 'Copy resume command', 'Restore'])
   })
 })
 
@@ -166,7 +166,7 @@ describe('Chats row menu: each item runs its old action', () => {
     expect(h.copied).toEqual([])
   })
 
-  it('Pin, Release old names and Restore post their routes', async () => {
+  it('Pin, Free up old names and Restore post their routes', async () => {
     h.sessions.push(session(), session({ sessionId: 'sess-old', title: 'Old chat', archived: true }))
     renderInPrimaryRoom(<ChatHistory projectPath={PROJECT} />)
     await screen.findByText('Old chat')
@@ -178,7 +178,7 @@ describe('Chats row menu: each item runs its old action', () => {
     }))
 
     await openMenu('Tidy the parser')
-    await pick('Release old names')
+    await pick('Free up old names')
     await waitFor(() => expect(h.posts.at(-1)).toEqual({
       route: 'chat/release-names', body: { provider: 'claude', session_id: 'sess-live', project_path: PROJECT },
     }))
@@ -190,7 +190,7 @@ describe('Chats row menu: each item runs its old action', () => {
     }))
   })
 
-  it('Copy resume command and Copy Path copy what they did before', async () => {
+  it('Copy resume command and Copy path copy what they did before', async () => {
     h.sessions.push(session())
     renderInPrimaryRoom(<ChatHistory projectPath={PROJECT} />)
     await screen.findByText('Tidy the parser')
@@ -200,7 +200,7 @@ describe('Chats row menu: each item runs its old action', () => {
     await waitFor(() => expect(h.copied).toEqual(['claude --resume sess-live']))
 
     await openMenu('Tidy the parser')
-    await pick('Copy Path')
+    await pick('Copy path')
     await waitFor(() => expect(h.copied.at(-1)).toBe('/home/alice/.claude/projects/x/sess-live.jsonl'))
     expect(h.gets.find((g) => g.route === 'chat/session-path')?.body).toEqual({
       provider: 'claude', session_id: 'sess-live', project_path: PROJECT,

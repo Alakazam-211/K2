@@ -205,7 +205,7 @@ describe('Continue in a new chat', () => {
     await screen.findByText('Finish the editor refactor')
     await screen.findByText('Old archived chat')
     expect(screen.queryByText('Api Agent')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: /API/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Started by other apps/ }))
     await screen.findByText('Api Agent')
     await screen.findByText('Sandbox chat')
 
@@ -222,7 +222,7 @@ describe('Continue in a new chat', () => {
 
     await openMenu('Old archived chat')
     const archived = menuLabels()
-    expect(archived).toContain('Copy Path')
+    expect(archived).toContain('Copy path')
     expect(archived).toContain('Copy resume command')
     expect(archived).toContain('Restore')
     expect(archived).not.toContain('Continue in a new chat…')

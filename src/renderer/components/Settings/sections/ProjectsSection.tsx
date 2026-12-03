@@ -5063,7 +5063,7 @@ function CursorMigrationPanel({ projectPath }: { projectPath: string }): React.J
           {unmigratedSessions.length > 0 && <span>{unmigratedSessions.length} pending</span>}
           {nonMigratableSessions.length > 0 && <span> · {nonMigratableSessions.length} chat-only</span>}
           {migratedSessions.length > 0 && unmigratedSessions.length === 0 && nonMigratableSessions.length === 0 && (
-            <span> — all conversations available in Chat History</span>
+            <span> — all conversations available in Chats</span>
           )}
         </span>
         {unmigratedSessions.length > 0 && (

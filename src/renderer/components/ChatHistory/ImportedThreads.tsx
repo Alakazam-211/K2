@@ -17,7 +17,7 @@ import { ThreadOverlayColumn } from '@/components/SessionView/ThreadOverlayColum
 import type { ServerScope } from '@/kessel/server-scope'
 import { useTip } from '@/lib/tip'
 import { ChatSectionHeader } from './ChatSectionHeader'
-import { CHAT_ROW, CHAT_ROW_META, CHAT_ROW_NAME } from './ChatRowParts'
+import { CHAT_ROW, CHAT_ROW_HOVER, CHAT_ROW_META, CHAT_ROW_NAME } from './ChatRowParts'
 
 export interface ImportedThread {
   id: string
@@ -131,7 +131,9 @@ export function ImportedThreadsSection({ projectPath }: { projectPath: string | 
               disabled={!r.addr}
               onClick={() => setViewing(r)}
               title={tip(r.addr ? 'Open this imported Thread' : 'This Thread has no address here yet')}
-              className={`${CHAT_ROW} hover:bg-white/[0.04] active:bg-white/[0.06] disabled:opacity-50 disabled:cursor-default`}
+              data-chat-row=""
+              data-k2-focus=""
+              className={`${CHAT_ROW} ${CHAT_ROW_HOVER} disabled:opacity-50 disabled:cursor-default`}
             >
               <span className="w-1.5 h-1.5 flex-shrink-0 bg-[var(--color-text-muted)]" aria-hidden="true" />
               <div className="flex-1 min-w-0 flex flex-col justify-center">

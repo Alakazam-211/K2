@@ -617,7 +617,7 @@ pub fn retire_slug(
     Ok(())
 }
 
-/// "Release old names" (TR6c): drop a chat's retired names in one
+/// "Free up old names" (TR6c): drop a chat's retired names in one
 /// workspace (or every workspace when `project_id` is `None`). Returns
 /// the slugs released.
 pub fn release_aliases(
@@ -748,7 +748,7 @@ pub fn reserved_name_hint(
     owner_key: &str,
 ) -> String {
     format!(
-        "'{slug}' was the name of {}. Old names stay reserved to their chat. Pick another name, or free it with Release old names on that chat (Chats, right-click).",
+        "'{slug}' was the name of {}. Old names stay reserved to their chat. Pick another name, or right-click that chat in Chats and choose Free up old names.",
         reserved_owner_phrase(conn, project_id, owner_key)
     )
 }
@@ -1622,14 +1622,14 @@ mod tests {
             .expect_err("another chat may not take a reserved name");
         assert!(err.contains("was the name of"), "{err}");
         assert!(err.contains("/1 (now"), "names the owner: {err}");
-        assert!(err.contains("Release old names"), "{err}");
+        assert!(err.contains("Free up old names"), "{err}");
 
         // The original chat may take it back; it is then its current name.
         rename(&c_sid, "Reviewer", &path);
         assert_eq!(deliver(&pid, "reviewer").current_handle, "reviewer");
         assert_eq!(deliver(&pid, "critic").conversation_key, c_sid);
 
-        // Release old names frees `critic` for D.
+        // Free up old names frees `critic` for D.
         {
             let dbh = conn();
             let c = dbh.lock();

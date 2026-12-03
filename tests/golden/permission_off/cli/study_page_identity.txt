@@ -35,7 +35,7 @@ WHEN A CHAT IS RENAMED
   `sales/3` (the number never changes) and every earlier name still
   reach the same chat; the CLI prints `note: sales/3 is now
   sales/reviewer`. Old names stay reserved to their chat until it is
-  archived or someone runs Release old names in Chats. All-digit names
+  archived or someone uses Free up old names in Chats. All-digit names
   are display only; `sales/3` is always the number. A live chat gets a
   `[k2] This chat's address is now …` line when it is renamed.
 

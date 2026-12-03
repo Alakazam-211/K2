@@ -25,6 +25,7 @@ export function ChatSectionHeader({
       type="button"
       aria-expanded={open}
       data-chat-section-header=""
+      data-k2-focus=""
       className={`no-drag ${FILES_SECTION_HEADER}`}
       onClick={onToggle}
     >

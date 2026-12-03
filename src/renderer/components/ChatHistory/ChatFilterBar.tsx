@@ -43,7 +43,8 @@ export function ChatFilterBar({
             ref={inputRef}
             type="text"
             aria-label="Search chats"
-            className="no-drag w-full pl-7 pr-7 py-1.5 text-xs bg-[var(--color-wash-1)] border border-[var(--color-border)] rounded-[var(--radius-field)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] outline-none focus:border-[var(--color-accent)] transition-colors"
+            data-k2-chamfer="control"
+            className="k2-focus no-drag w-full pl-7 pr-7 py-1.5 text-xs bg-[var(--color-wash-1)] border border-[var(--color-border)] rounded-[var(--radius-field)] text-[var(--color-text-primary)] placeholder:text-[var(--color-text-muted)] outline-none focus:border-[var(--color-accent)] transition-colors"
             placeholder="Search chats..."
             value={query}
             onChange={(e) => onQueryChange(e.target.value)}
@@ -54,6 +55,7 @@ export function ChatFilterBar({
               type="button"
               aria-label="Clear search"
               title={tip('Clear search')}
+              data-k2-focus=""
               className="no-drag absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
               onClick={() => onQueryChange('')}
             >
@@ -68,6 +70,7 @@ export function ChatFilterBar({
           type="button"
           aria-label="Refresh chats"
           title={tip('Refresh')}
+          data-k2-focus=""
           className="no-drag flex items-center justify-center w-7 h-7 flex-shrink-0 border border-[var(--color-border)] rounded-[var(--radius-field)] bg-[var(--color-wash-1)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-wash-2)] transition-colors"
           onClick={onRefresh}
         >
@@ -93,9 +96,10 @@ export function ChatFilterBar({
           type="button"
           className="no-drag flex items-center justify-between w-full px-2 py-1 rounded-[var(--radius-field)] text-xs text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-[var(--color-wash-1)] transition-colors"
           onClick={onAgentSearch}
-          title={tip('Search agentically with your default agent (⌘↵)')}
+          data-k2-focus=""
+          title={tip('Opens your default agent in a new tab to search your chat files (⌘↵)')}
         >
-          <span>Search Agentically</span>
+          <span>Search with an agent</span>
           <KeyCombo combo="⌘↵" className="text-[10px] opacity-60" />
         </button>
       )}

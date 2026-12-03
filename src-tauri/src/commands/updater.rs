@@ -250,7 +250,7 @@ pub(crate) fn fetch_latest_manifest() -> Result<String, String> {
 /// download paths and GitHub's asset hosts, https only.
 fn fetch_text(url: &str, fallback: bool) -> Result<String, k2_client::update_fallback::FetchFail> {
     use k2_client::update_fallback::FetchFail;
-    let client = if fallback { fallback_http_client() } else { update_http_client() }.map_err(FetchFail::Answered)?;
+    let client = (if fallback { fallback_http_client() } else { update_http_client() }).map_err(FetchFail::Answered)?;
     let response = client.get(url).send().map_err(|e: reqwest::Error| {
         if e.is_redirect() {
             FetchFail::Answered(e.to_string())
@@ -676,13 +676,20 @@ pub async fn app_update_check(app: tauri::AppHandle) -> Result<Option<AppUpdateA
     if k2_client::airgap::enabled_for_client() {
         return Err(k2_client::airgap::TEACHING.to_string());
     }
-    let found = match app.updater().map_err(|e| e.to_string())?.check().await {
+    let checked = app.updater().map_err(|e| e.to_string())?.check().await;
+    let found = match checked {
         Ok(found) => found,
-        Err(e) => match LATEST_JSON_URL.and_then(k2_client::update_fallback::fallback_for) {
-            // Brand k5: its own host didn't answer; the K5 repo's GitHub copy.
-            Some(fb) if plugin_check_unanswered(&e) => check_via_fallback(&app, &e.to_string(), fb).await?,
-            _ => return Err(e.to_string()),
-        },
+        Err(e) => {
+            // Brand k5: its own host didn't answer; the K5 repo's GitHub
+            // copy. Every other brand (and any answer): the error, as before.
+            let line = e.to_string();
+            let fb = if plugin_check_unanswered(&e) { LATEST_JSON_URL.and_then(k2_client::update_fallback::fallback_for) } else { None };
+            drop(e);
+            match fb {
+                Some(fb) => check_via_fallback(&app, &line, fb).await?,
+                None => return Err(line),
+            }
+        }
     };
     let mut slot = staged_app_update().lock().map_err(|_| "update state poisoned".to_string())?;
     Ok(match found {

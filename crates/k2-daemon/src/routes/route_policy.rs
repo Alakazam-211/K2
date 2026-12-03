@@ -1732,6 +1732,9 @@ mod tests {
             ("POST", "/cli/first-run/show"),
             ("POST", "/cli/first-run/skip"),
             ("POST", "/cli/first-run/restart"),
+            ("POST", "/cli/first-run/tour"),
+            ("POST", "/cli/first-run/tour/stop"),
+            ("POST", "/cli/first-run/tour/finish"),
         ];
         for (method, p) in routes {
             let row = lookup(p).unwrap_or_else(|| panic!("{p} is not classified"));

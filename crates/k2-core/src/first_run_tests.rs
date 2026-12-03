@@ -385,7 +385,12 @@ fn the_wire_shape_is_the_contracts() {
             ],
             "kesselFirstRun": false,
             "kesselSeat": { "exists": false },
-            "offers": ["agent_reports"]
+            "offers": ["agent_reports"],
+            "tours": [
+                { "id": "tour_app", "available": false, "step": 0, "finished": false },
+                { "id": "tour_workspace", "available": false, "step": 0, "finished": false },
+                { "id": "tour_make_agent", "available": false, "step": 0, "finished": false }
+            ]
         })
     );
 }
@@ -911,4 +916,193 @@ fn the_agent_reports_offer_rides_the_status_and_its_skip_is_per_person() {
     // Restart asks julie again.
     let j = apply_on(&conn, &p, "julie", admin, &f, false, &Action::Restart, 6).expect("restart");
     assert_eq!(j.offers, vec![AGENT_REPORTS]);
+}
+
+// ── guided tours (plan-guided-tours-v1, 0.47.1) ──────────────────────
+
+fn step(tour: &str, n: u32) -> Action {
+    Action::TourStep { tour: tour.into(), step: n }
+}
+
+fn stop(tour: &str, n: u32) -> Action {
+    Action::TourStop { tour: tour.into(), step: n }
+}
+
+fn finish(tour: &str) -> Action {
+    Action::TourFinish { tour: tour.into() }
+}
+
+fn tour<'a>(s: &'a Status, id: &str) -> &'a Tour {
+    s.tours.iter().find(|t| t.id == id).unwrap_or_else(|| panic!("no {id} tour in {:?}", s.tours))
+}
+
+fn tour_rows(conn: &Connection, person: &str) -> i64 {
+    conn.query_row("SELECT COUNT(*) FROM first_run_tour WHERE person_key = ?1", [person], |r| r.get(0)).expect("count")
+}
+
+/// 0350 on a database from before it: the table is made empty, the
+/// existing first-run rows stay, and a second run changes nothing.
+#[test]
+fn migration_0350_first_run_tour_upgrades_an_older_database() {
+    let conn = Connection::open(":memory:").expect("open");
+    crate::db::run_migrations_through(&conn, Some("0347_mail_send_cards")).expect("0.46.20");
+    let has = |conn: &Connection| -> bool {
+        conn.query_row("SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'first_run_tour'", [], |r| r.get::<_, i64>(0))
+            .expect("master")
+            == 1
+    };
+    assert!(!has(&conn), "0.46.20 has no tours");
+    conn.execute("INSERT INTO first_run_person (person_key, hidden_at, finished_at, skipped_json) VALUES ('anna', 1, 2, '[\"phone\"]')", [])
+        .expect("anna");
+    crate::db::run_migrations(&conn).expect("upgrade");
+    assert!(has(&conn));
+    assert_eq!(tour_rows(&conn, "anna"), 0, "it starts empty");
+    let rec = load_record(&conn, "anna").expect("load").expect("kept");
+    assert_eq!((rec.hidden_at, rec.finished_at), (Some(1), Some(2)), "the setup list's row is kept");
+    conn.execute("INSERT INTO first_run_tour (person_key, tour_id) VALUES ('anna', 'tour_app')", []).expect("one row");
+    let e = conn.execute("INSERT INTO first_run_tour (person_key, tour_id) VALUES ('anna', 'tour_app')", []);
+    assert!(e.is_err(), "one row per person and tour");
+    crate::db::run_migrations(&conn).expect("again");
+    assert_eq!(tour_rows(&conn, "anna"), 1, "a second run changes nothing");
+}
+
+/// Every status lists the three tours in order; who may take each.
+#[test]
+fn first_run_tours_availability_by_role_the_switch_and_a_workspace() {
+    assert_eq!(TOUR_IDS, &["tour_app", "tour_workspace", "tour_make_agent"]);
+    let none_yet = Facts::default();
+    let with_agent = Facts { has_agent: true, ..Facts::default() };
+    let with_kessel = Facts { kessel: Some(kessel_live()), ..Facts::default() };
+    let people_at_member = [Viewer::OwnerToken, Viewer::Login(Role::Owner), Viewer::Login(Role::Admin), Viewer::Login(Role::Member)];
+    for v in people_at_member {
+        let open: Vec<bool> = tours(v, &none_yet, true, &BTreeMap::new()).iter().map(|t| t.available).collect();
+        assert_eq!(open, vec![true, false, true], "{v:?}: no workspace yet");
+        for f in [&with_agent, &with_kessel] {
+            let open: Vec<bool> = tours(v, f, true, &BTreeMap::new()).iter().map(|t| t.available).collect();
+            assert_eq!(open, vec![true, true, true], "{v:?}: a workspace (or Kessel) opens the workspace tour");
+        }
+        // The setup list off: no tour is open.
+        assert!(tours(v, &with_agent, false, &BTreeMap::new()).iter().all(|t| !t.available), "{v:?}: the switch off");
+    }
+    // A Voice & Chat only login has no list and no tours.
+    let vc = tours(Viewer::Login(Role::VoiceChat), &with_agent, true, &BTreeMap::new());
+    assert_eq!(vc.iter().map(|t| t.id).collect::<Vec<_>>(), TOUR_IDS.to_vec());
+    assert!(vc.iter().all(|t| !t.available));
+    assert!(!tour_available("tour_nope", Viewer::OwnerToken, &with_agent, true));
+}
+
+/// anna's tour is anna's: progress, stop and finish are per person, and
+/// the owner token and a linked login share one.
+#[test]
+fn first_run_tours_progress_is_each_persons_own() {
+    let conn = db();
+    let p = people();
+    let f = Facts { has_agent: true, ..Facts::default() };
+    let member = Viewer::Login(Role::Member);
+    let s = apply_on(&conn, &p, "anna", member, &f, true, &step(TOUR_APP, 0), 10).expect("start");
+    assert_eq!(*tour(&s, TOUR_APP), Tour { id: TOUR_APP, available: true, step: 0, finished: false, started_at: Some(10), stopped_at: None });
+    let s = apply_on(&conn, &p, "anna", member, &f, true, &step(TOUR_APP, 3), 11).expect("on");
+    assert_eq!((tour(&s, TOUR_APP).step, tour(&s, TOUR_APP).started_at), (3, Some(10)), "started_at is the first start");
+    let g = status_on(&conn, &p, "gina", member, &f, true, 12).expect("gina");
+    assert_eq!(*tour(&g, TOUR_APP), Tour { id: TOUR_APP, available: true, step: 0, finished: false, started_at: None, stopped_at: None }, "anna's tour is anna's");
+
+    // Stop at 4, then go on: the stop clears.
+    let s = apply_on(&conn, &p, "anna", member, &f, true, &stop(TOUR_APP, 4), 13).expect("stop");
+    assert_eq!((tour(&s, TOUR_APP).step, tour(&s, TOUR_APP).stopped_at), (4, Some(13)));
+    let s = apply_on(&conn, &p, "anna", member, &f, true, &step(TOUR_APP, 5), 14).expect("resume");
+    assert_eq!((tour(&s, TOUR_APP).step, tour(&s, TOUR_APP).stopped_at), (5, None));
+
+    // Finish: done, back to step 0; taking it again keeps it taken.
+    let s = apply_on(&conn, &p, "anna", member, &f, true, &finish(TOUR_APP), 15).expect("finish");
+    assert_eq!(*tour(&s, TOUR_APP), Tour { id: TOUR_APP, available: true, step: 0, finished: true, started_at: Some(10), stopped_at: None });
+    let s = apply_on(&conn, &p, "anna", member, &f, true, &step(TOUR_APP, 2), 16).expect("again");
+    assert!(tour(&s, TOUR_APP).finished && tour(&s, TOUR_APP).step == 2, "{:?}", s.tours);
+    assert!(!tour(&status_on(&conn, &p, "gina", member, &f, true, 17).expect("gina"), TOUR_APP).finished);
+
+    // The owner token and zoe (linked) are one person.
+    apply_on(&conn, &p, OWNER, Viewer::OwnerToken, &f, true, &finish(TOUR_MAKE_AGENT), 18).expect("owner");
+    let z = status_on(&conn, &p, &p.person_key("zoe"), Viewer::Login(Role::Admin), &f, true, 19).expect("zoe");
+    assert!(tour(&z, TOUR_MAKE_AGENT).finished, "one person, one set of tours");
+    let j = status_on(&conn, &p, "julie", Viewer::Login(Role::Admin), &f, true, 20).expect("julie");
+    assert!(!tour(&j, TOUR_MAKE_AGENT).finished);
+}
+
+/// Tours are not rows: they never hold `finished`, and a tour action
+/// writes nothing of the list (hidden, skips, finished).
+#[test]
+fn first_run_tours_never_hold_the_list_open_or_touch_it() {
+    let conn = db();
+    let p = people();
+    let member = Viewer::Login(Role::Member);
+    // Every row done, no tour taken: the list finishes.
+    let s = status_on(&conn, &p, "anna", member, &all_done(), true, 1).expect("done");
+    assert!(s.finished && s.newly_finished, "{s:?}");
+    assert!(s.tours.iter().any(|t| t.available && !t.finished), "tours still open: {:?}", s.tours);
+    assert_eq!(ids(&s.rows), vec!["first_agent", "phone"], "no tour rows");
+    // A tour on an unfinished list writes no first_run_person row and
+    // doesn't finish it.
+    let f = Facts::default();
+    let s = apply_on(&conn, &p, "gina", member, &f, true, &step(TOUR_APP, 1), 2).expect("start");
+    assert!(!s.finished && !s.newly_finished);
+    assert!(load_record(&conn, "gina").expect("load").is_none(), "the list's record isn't made by a tour");
+    let s = apply_on(&conn, &p, "gina", member, &f, true, &finish(TOUR_APP), 3).expect("finish");
+    assert!(!s.finished, "a finished tour finishes no list");
+    assert!(s.rows.iter().all(|r| r.state == State::Todo), "{:?}", s.rows);
+    // On a finished list a tour leaves it finished.
+    let s = apply_on(&conn, &p, "anna", member, &all_done(), true, &finish(TOUR_MAKE_AGENT), 4).expect("anna");
+    assert!(s.finished && !s.newly_finished);
+}
+
+/// Start setup again also deletes that person's tours, and only theirs.
+#[test]
+fn first_run_restart_resets_this_persons_tours_only() {
+    let conn = db();
+    let p = people();
+    let f = Facts { has_agent: true, ..Facts::default() };
+    let member = Viewer::Login(Role::Member);
+    apply_on(&conn, &p, "anna", member, &f, true, &finish(TOUR_APP), 1).expect("anna");
+    apply_on(&conn, &p, "anna", member, &f, true, &stop(TOUR_WORKSPACE, 3), 2).expect("anna");
+    apply_on(&conn, &p, "gina", member, &f, true, &finish(TOUR_APP), 3).expect("gina");
+    let s = apply_on(&conn, &p, "anna", member, &f, true, &Action::Restart, 4).expect("restart");
+    for t in &s.tours {
+        assert_eq!((t.step, t.finished, t.started_at, t.stopped_at), (0, false, None, None), "{t:?}");
+    }
+    assert_eq!(tour_rows(&conn, "anna"), 0);
+    assert!(tour(&status_on(&conn, &p, "gina", member, &f, true, 5).expect("gina"), TOUR_APP).finished, "gina's stays");
+    // Show is not Restart: it leaves the tours.
+    apply_on(&conn, &p, "gina", member, &f, true, &Action::Show, 6).expect("show");
+    assert_eq!(tour_rows(&conn, "gina"), 1);
+}
+
+/// An unknown tour, a step past the last, and a tour that isn't open.
+#[test]
+fn first_run_tours_refuse_an_unknown_tour_a_bad_step_and_a_closed_tour() {
+    let conn = db();
+    let p = people();
+    let member = Viewer::Login(Role::Member);
+    let f = Facts::default();
+    for bad in ["tour_nope", "", "first_agent", "TOUR_APP"] {
+        for a in [step(bad, 0), stop(bad, 0), finish(bad)] {
+            assert_eq!(apply_on(&conn, &p, "anna", member, &f, true, &a, 1), Err(Error::UnknownTour(bad.to_string())), "{a:?}");
+        }
+    }
+    assert_eq!(tour_id(" tour_app "), Ok(TOUR_APP), "trimmed");
+    assert_eq!(apply_on(&conn, &p, "anna", member, &f, true, &step(TOUR_APP, MAX_TOUR_STEP + 1), 2), Err(Error::BadTourStep(65)));
+    assert!(apply_on(&conn, &p, "anna", member, &f, true, &step(TOUR_APP, MAX_TOUR_STEP), 3).is_ok(), "64 is the last");
+    // No workspace: the workspace tour isn't open, to start, stop or finish.
+    for a in [step(TOUR_WORKSPACE, 0), stop(TOUR_WORKSPACE, 1), finish(TOUR_WORKSPACE)] {
+        assert_eq!(apply_on(&conn, &p, "anna", member, &f, true, &a, 4), Err(Error::TourNotAvailable(TOUR_WORKSPACE)), "{a:?}");
+    }
+    // The switch off: nothing starts.
+    assert_eq!(apply_on(&conn, &p, "gina", member, &f, false, &step(TOUR_APP, 0), 5), Err(Error::TourNotAvailable(TOUR_APP)));
+    // A tour started while open can still be stopped and finished, not moved on.
+    let with = Facts { has_agent: true, ..Facts::default() };
+    apply_on(&conn, &p, "gina", member, &with, true, &step(TOUR_WORKSPACE, 2), 6).expect("start");
+    assert_eq!(apply_on(&conn, &p, "gina", member, &f, true, &step(TOUR_WORKSPACE, 3), 7), Err(Error::TourNotAvailable(TOUR_WORKSPACE)));
+    let s = apply_on(&conn, &p, "gina", member, &f, true, &stop(TOUR_WORKSPACE, 3), 8).expect("stop");
+    assert_eq!((tour(&s, TOUR_WORKSPACE).available, tour(&s, TOUR_WORKSPACE).stopped_at), (false, Some(8)));
+    let s = apply_on(&conn, &p, "gina", member, &f, true, &finish(TOUR_WORKSPACE), 9).expect("finish");
+    assert!(tour(&s, TOUR_WORKSPACE).finished);
+    // Nothing was stored for the refusals.
+    assert_eq!(tour_rows(&conn, "anna"), 1, "only the step-64 start");
 }

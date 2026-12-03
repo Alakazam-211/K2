@@ -11219,7 +11219,7 @@ async fn handle_one_request(
                             &refused,
                             "413 Payload Too Large",
                             "application/json",
-                            r#"{"ok":false,"error":{"code":"body_too_large","hint":"send {\"row\": \"<id>\"} only"}}"#,
+                            r#"{"ok":false,"error":{"code":"body_too_large","hint":"send {\"row\": \"<id>\"} or {\"tour\": \"<id>\", \"step\": <n>} only"}}"#,
                         )
                         .await;
                         return DispatchOutcome::Done;

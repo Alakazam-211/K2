@@ -71,12 +71,24 @@
 //! opens nothing (`opens: null`); a person with a shell runs it. Otherwise
 //! (git runs, a git that is there but fails, Windows) there is no row.
 //!
+//! **Guided tours** (plan-guided-tours-v1, 0.47.1). Not rows: every status
+//! carries `tours` ([`Tour`]), one entry per tour in [`TOUR_IDS`], with
+//! this person's progress from `first_run_tour` (migration 0350). A tour
+//! never counts toward `finished`, so it never holds the setup list (or
+//! the sidebar) open. Available ([`tour_available`]) only while the
+//! setup list is on (`enabled`), for the owner token and every login at
+//! the Member floor: `tour_app` and `tour_make_agent` always (the hire
+//! route is Member-level), `tour_workspace` once there is a workspace
+//! (`has_agent`, or Kessel). The steps live in the app; the daemon keeps
+//! a plain index (0 to [`MAX_TOUR_STEP`]). [`Action::Restart`] also deletes
+//! the person's tours.
+//!
 //! The evaluators are pure ([`rows`], [`status_on`], [`dev_tools_from`]);
 //! [`load_facts`] reads the existing readers (`llm_accounts::list`,
 //! `projects_list_on`, `tunnel::config`, `connect_users::device_sessions`,
 //! `owner_account_prompt::view`, `git_safe::availability`).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
@@ -122,6 +134,15 @@ pub const OFFER_MEET_KESSEL: &str = "meet_kessel";
 
 /// The agent-reports row, and the offer of the same card (`offers`).
 pub const AGENT_REPORTS: &str = "agent_reports";
+
+/// The guided tours, in the order the app lists them.
+pub const TOUR_APP: &str = "tour_app";
+pub const TOUR_WORKSPACE: &str = "tour_workspace";
+pub const TOUR_MAKE_AGENT: &str = "tour_make_agent";
+pub const TOUR_IDS: &[&str] = &[TOUR_APP, TOUR_WORKSPACE, TOUR_MAKE_AGENT];
+
+/// The highest step index a tour may record.
+pub const MAX_TOUR_STEP: u32 = 64;
 
 /// One row's state on the wire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -174,9 +195,40 @@ pub struct Status {
     /// ([`AGENT_REPORTS`]); not sent when empty.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub offers: Vec<&'static str>,
+    /// The guided tours, each with this person's progress ([`tours`]).
+    /// Never part of `rows` or of `finished`.
+    pub tours: Vec<Tour>,
     /// This call wrote `finished_at` (the route sends `first_run_changed`).
     #[serde(skip)]
     pub newly_finished: bool,
+}
+
+/// One guided tour as the status sends it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tour {
+    pub id: &'static str,
+    /// This person may take it now ([`tour_available`]).
+    pub available: bool,
+    /// The step they reached (0 before the first start and after a finish).
+    pub step: u32,
+    /// They took it to the end at least once since their last restart.
+    pub finished: bool,
+    /// When they first started it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<i64>,
+    /// When they last stopped it; cleared when it goes on or finishes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stopped_at: Option<i64>,
+}
+
+/// One person's stored progress on one tour (`first_run_tour`).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TourRecord {
+    pub step: u32,
+    pub started_at: Option<i64>,
+    pub stopped_at: Option<i64>,
+    pub finished_at: Option<i64>,
 }
 
 /// The Kessel part of the status (`kesselFirstRun` on).
@@ -389,14 +441,27 @@ pub enum Action {
     /// "Not now" on the "Meet Kessel" offer: stored for this person, kept by `show`.
     DismissOffer,
     /// Settings → Getting started's "Start setup again": what `Show` does,
-    /// and the "Not now" on Meet Kessel cleared too.
+    /// and the "Not now" on Meet Kessel cleared too, and the person's tours.
     Restart,
+    /// A guided tour started, or moved to `step`: clears its stop.
+    TourStep { tour: String, step: u32 },
+    /// "Stop tour" at `step`.
+    TourStop { tour: String, step: u32 },
+    /// The tour's last step was taken: finished, back to step 0.
+    TourFinish { tour: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     /// `skip` named a row this caller doesn't see (or no row at all).
     UnknownRow(String),
+    /// A tour action named no tour in [`TOUR_IDS`].
+    UnknownTour(String),
+    /// A step past [`MAX_TOUR_STEP`].
+    BadTourStep(u32),
+    /// The tour isn't available to this person ([`tour_available`]), and
+    /// (stop, finish) they never started it.
+    TourNotAvailable(&'static str),
     Store(String),
 }
 
@@ -404,6 +469,9 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::UnknownRow(r) => write!(f, "{r:?} is not a row on your setup list"),
+            Error::UnknownTour(t) => write!(f, "{t:?} is not a tour: {}", TOUR_IDS.join(", ")),
+            Error::BadTourStep(n) => write!(f, "step {n} is past the last step a tour may record ({MAX_TOUR_STEP})"),
+            Error::TourNotAvailable(t) => write!(f, "{t} is not open to you yet"),
             Error::Store(e) => write!(f, "{e}"),
         }
     }
@@ -607,6 +675,7 @@ pub fn status_on(
         newly_finished = true;
     }
     let offers = offers(viewer, facts, &skipped, enabled, finished);
+    let tours = tours(viewer, facts, enabled, &load_tours(conn, person)?);
     Ok(Status {
         enabled,
         hidden,
@@ -616,8 +685,107 @@ pub fn status_on(
         kessel_first_run: facts.kessel_first_run,
         kessel_seat: KesselSeat::of(facts.kessel.as_ref()),
         offers,
+        tours,
         newly_finished,
     })
+}
+
+/// Whether `viewer` may take `tour` now (module docs, Guided tours): only
+/// while the setup list is on, at the Member floor; the workspace tour
+/// once there is a workspace.
+pub fn tour_available(tour: &str, viewer: Viewer, facts: &Facts, enabled: bool) -> bool {
+    if !enabled || !viewer.at_least(Role::Member) {
+        return false;
+    }
+    match tour {
+        TOUR_APP | TOUR_MAKE_AGENT => true,
+        TOUR_WORKSPACE => facts.has_agent || facts.kessel.is_some(),
+        _ => false,
+    }
+}
+
+/// Every tour in [`TOUR_IDS`] order, with `stored` progress applied.
+pub fn tours(viewer: Viewer, facts: &Facts, enabled: bool, stored: &BTreeMap<String, TourRecord>) -> Vec<Tour> {
+    TOUR_IDS
+        .iter()
+        .map(|&id| {
+            let rec = stored.get(id).cloned().unwrap_or_default();
+            Tour {
+                id,
+                available: tour_available(id, viewer, facts, enabled),
+                step: rec.step,
+                finished: rec.finished_at.is_some(),
+                started_at: rec.started_at,
+                stopped_at: rec.stopped_at,
+            }
+        })
+        .collect()
+}
+
+/// `person`'s stored tours, by tour id (ids no longer in [`TOUR_IDS`] are
+/// read and ignored by [`tours`]).
+pub fn load_tours(conn: &Connection, person: &str) -> Result<BTreeMap<String, TourRecord>, Error> {
+    let mut stmt = conn.prepare(
+        "SELECT tour_id, step, started_at, stopped_at, finished_at FROM first_run_tour WHERE person_key = ?1",
+    )?;
+    let rows = stmt.query_map(params![person], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            TourRecord {
+                step: u32::try_from(r.get::<_, i64>(1)?).unwrap_or(0).min(MAX_TOUR_STEP),
+                started_at: r.get(2)?,
+                stopped_at: r.get(3)?,
+                finished_at: r.get(4)?,
+            },
+        ))
+    })?;
+    let out = rows.collect::<Result<BTreeMap<_, _>, _>>()?;
+    Ok(out)
+}
+
+/// The tour id as [`TOUR_IDS`] spells it, or [`Error::UnknownTour`].
+pub fn tour_id(tour: &str) -> Result<&'static str, Error> {
+    let t = tour.trim();
+    TOUR_IDS.iter().copied().find(|id| *id == t).ok_or_else(|| Error::UnknownTour(t.to_string()))
+}
+
+/// Apply a tour action for `person` (no other first-run state is touched).
+/// Starting or moving on needs the tour available; stopping and finishing
+/// also take a tour the person already started.
+fn apply_tour(conn: &Connection, person: &str, viewer: Viewer, facts: &Facts, enabled: bool, action: &Action, now: i64) -> Result<(), Error> {
+    let (tour, step) = match action {
+        Action::TourStep { tour, step } | Action::TourStop { tour, step } => (tour, *step),
+        Action::TourFinish { tour } => (tour, 0),
+        _ => return Ok(()),
+    };
+    let id = tour_id(tour)?;
+    if step > MAX_TOUR_STEP {
+        return Err(Error::BadTourStep(step));
+    }
+    let started = load_tours(conn, person)?.contains_key(id);
+    let may = tour_available(id, viewer, facts, enabled) || (started && !matches!(action, Action::TourStep { .. }));
+    if !may {
+        return Err(Error::TourNotAvailable(id));
+    }
+    let sql = match action {
+        Action::TourStep { .. } => {
+            "INSERT INTO first_run_tour (person_key, tour_id, step, started_at) VALUES (?1, ?2, ?3, ?4) \
+             ON CONFLICT (person_key, tour_id) DO UPDATE SET step = excluded.step, stopped_at = NULL, \
+             started_at = COALESCE(started_at, excluded.started_at)"
+        }
+        Action::TourStop { .. } => {
+            "INSERT INTO first_run_tour (person_key, tour_id, step, started_at, stopped_at) VALUES (?1, ?2, ?3, ?4, ?4) \
+             ON CONFLICT (person_key, tour_id) DO UPDATE SET step = excluded.step, stopped_at = excluded.stopped_at, \
+             started_at = COALESCE(started_at, excluded.started_at)"
+        }
+        _ => {
+            "INSERT INTO first_run_tour (person_key, tour_id, step, started_at, finished_at) VALUES (?1, ?2, ?3, ?4, ?4) \
+             ON CONFLICT (person_key, tour_id) DO UPDATE SET step = 0, stopped_at = NULL, \
+             finished_at = excluded.finished_at, started_at = COALESCE(started_at, excluded.started_at)"
+        }
+    };
+    conn.execute(sql, params![person, id, step, now])?;
+    Ok(())
 }
 
 /// The cards to offer (module docs, Agent reports): the agent-reports card
@@ -670,6 +838,12 @@ pub fn apply_on(
     action: &Action,
     now: i64,
 ) -> Result<Status, Error> {
+    if matches!(action, Action::TourStep { .. } | Action::TourStop { .. } | Action::TourFinish { .. }) {
+        // Tours keep their own table: hidden, skips and finished stay as
+        // they are.
+        apply_tour(conn, person, viewer, facts, enabled, action, now)?;
+        return status_on(conn, people, person, viewer, facts, enabled, now);
+    }
     ensure_record(conn, people, person, now)?;
     match action {
         Action::Hide => {
@@ -705,13 +879,15 @@ pub fn apply_on(
             )?;
         }
         Action::Restart => restart_on(conn, people, person, now)?,
+        Action::TourStep { .. } | Action::TourStop { .. } | Action::TourFinish { .. } => {}
     }
     status_on(conn, people, person, viewer, facts, enabled, now)
 }
 
 /// Start `person`'s setup again ([`Action::Restart`]): hidden, finished,
-/// skips and the "Not now" on Meet Kessel cleared. Also run for a Member
-/// whose ask the owner or an admin said yes to (`first_run_routes`).
+/// skips and the "Not now" on Meet Kessel cleared, and their tours
+/// deleted (each is to take again). Also run for a Member whose ask the
+/// owner or an admin said yes to (`first_run_routes`).
 pub fn restart_on(conn: &Connection, people: &People, person: &str, now: i64) -> Result<(), Error> {
     ensure_record(conn, people, person, now)?;
     conn.execute(
@@ -719,6 +895,7 @@ pub fn restart_on(conn: &Connection, people: &People, person: &str, now: i64) ->
          WHERE person_key = ?1",
         params![person],
     )?;
+    conn.execute("DELETE FROM first_run_tour WHERE person_key = ?1", params![person])?;
     Ok(())
 }
 

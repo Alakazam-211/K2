@@ -611,6 +611,10 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/first-run/show", Member),
     post("/cli/first-run/skip", Member),
     get("/cli/first-run/status", Member),
+    // Guided tours (plan-guided-tours-v1): the person's own progress.
+    post("/cli/first-run/tour", Member),
+    post("/cli/first-run/tour/finish", Member),
+    post("/cli/first-run/tour/stop", Member),
     post("/cli/focus-groups/assign", Member),
     post("/cli/focus-groups/create", Member),
     post("/cli/focus-groups/delete", Member),

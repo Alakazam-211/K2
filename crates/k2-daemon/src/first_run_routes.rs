@@ -14,6 +14,21 @@
 //! | POST | `/cli/first-run/chief-of-staff` | `{name, about, tool, focusGroup?}` | `{workspaceId, name, path, focusGroupId, …}` |
 //! | POST | `/cli/first-run/restart` | `{kessel?: bool}` | the status body (Settings → Getting started's "Start setup again") |
 //! | POST | `/cli/first-run/kessel/welcome` | | `{workspaceId, sent: true}` |
+//! | POST | `/cli/first-run/tour` | `{tour, step}` | the status body (a guided tour started, or at `step`) |
+//! | POST | `/cli/first-run/tour/stop` | `{tour, step}` | the status body ("Stop tour" at `step`) |
+//! | POST | `/cli/first-run/tour/finish` | `{tour}` | the status body (the tour taken to the end) |
+//!
+//! **Guided tours** (plan-guided-tours-v1, 0.47.1). The status's `tours`
+//! are `k2_core::first_run`'s: not rows, never part of `finished`. The
+//! three tour routes are a person's at the Member floor, like `skip`: the
+//! person is the credential's, never the body's. `tour` is one of
+//! `tour_app`, `tour_workspace`, `tour_make_agent`, and `step` a whole
+//! number from 0 to 64; anything else is 400 `unknown_tour` or `usage`.
+//! A tour that isn't open to the caller (the setup list off, or no
+//! workspace yet for `tour_workspace`) is 400 `tour_not_available`; one
+//! they started can still be stopped and finished. Each sends
+//! `first_run_changed` to that person only. Agents can't start or finish
+//! a tour (the passport denylist), and `k2 setup` only counts them.
 //!
 //! **Settings → Getting started** (plan-getting-started-settings-v1). The
 //! status also carries `kesselFirstRun` and `kesselSeat` whatever the switch.
@@ -110,6 +125,9 @@ pub const COS_START_PATH: &str = "/cli/first-run/chief-of-staff/start";
 pub const COS_PATH: &str = "/cli/first-run/chief-of-staff";
 pub const RESTART_PATH: &str = "/cli/first-run/restart";
 pub const KESSEL_WELCOME_PATH: &str = "/cli/first-run/kessel/welcome";
+pub const TOUR_PATH: &str = "/cli/first-run/tour";
+pub const TOUR_STOP_PATH: &str = "/cli/first-run/tour/stop";
+pub const TOUR_FINISH_PATH: &str = "/cli/first-run/tour/finish";
 
 /// The one option on a Member's ask, and what saying yes to it picks.
 pub const START_AGAIN: &str = "Start setup again";
@@ -123,7 +141,7 @@ pub const COS_START_TEXT: &str = "Let's hire my Chief of Staff.";
 /// The longest name a Kessel or Chief of Staff may get.
 pub const MAX_NAME: usize = 64;
 
-/// Body cap for the POSTs (`{"row": "<id>"}` at most).
+/// Body cap for the POSTs (`{"row": "<id>"}` or a tour's `{tour, step}`).
 pub const MAX_BODY: usize = 4 * 1024;
 
 pub fn is_route(path: &str) -> bool {
@@ -139,13 +157,27 @@ pub fn is_route(path: &str) -> bool {
             | COS_PATH
             | RESTART_PATH
             | KESSEL_WELCOME_PATH
+            | TOUR_PATH
+            | TOUR_STOP_PATH
+            | TOUR_FINISH_PATH
     )
 }
 
 pub fn is_post_only(path: &str) -> bool {
     matches!(
         path,
-        HIDE_PATH | SHOW_PATH | SKIP_PATH | OFFER_DISMISS_PATH | KESSEL_PATH | COS_START_PATH | COS_PATH | RESTART_PATH | KESSEL_WELCOME_PATH
+        HIDE_PATH
+            | SHOW_PATH
+            | SKIP_PATH
+            | OFFER_DISMISS_PATH
+            | KESSEL_PATH
+            | COS_START_PATH
+            | COS_PATH
+            | RESTART_PATH
+            | KESSEL_WELCOME_PATH
+            | TOUR_PATH
+            | TOUR_STOP_PATH
+            | TOUR_FINISH_PATH
     )
 }
 
@@ -236,6 +268,26 @@ fn dismissed_offer(body: &[u8]) -> Result<&'static str, CliResponse> {
     }
 }
 
+/// A tour route's body: `{tour, step}` (`{tour}` for finish), checked
+/// before anything is read or written.
+fn tour_action(path: &str, body: &[u8]) -> Result<Action, CliResponse> {
+    let shape = if path == TOUR_FINISH_PATH { "{\"tour\": \"<id>\"}" } else { "{\"tour\": \"<id>\", \"step\": <0 to 64>}" };
+    let usage = |why: &str| error("400 Bad Request", "usage", format!("send {shape}: {why}"));
+    let v: Value = serde_json::from_slice(body).map_err(|_| usage("the body is not JSON"))?;
+    let tour = v.get("tour").and_then(Value::as_str).ok_or_else(|| usage("tour is missing or not a string"))?;
+    let tour = first_run::tour_id(tour).map_err(|e| error("400 Bad Request", "unknown_tour", e))?.to_string();
+    if path == TOUR_FINISH_PATH {
+        return Ok(Action::TourFinish { tour });
+    }
+    let step = v
+        .get("step")
+        .and_then(Value::as_u64)
+        .filter(|n| *n <= u64::from(first_run::MAX_TOUR_STEP))
+        .ok_or_else(|| usage(&format!("step is a whole number from 0 to {}", first_run::MAX_TOUR_STEP)))?;
+    let step = u32::try_from(step).map_err(|_| usage("step is too large"))?;
+    Ok(if path == TOUR_STOP_PATH { Action::TourStop { tour, step } } else { Action::TourStep { tour, step } })
+}
+
 fn action_for(path: &str, body: &[u8]) -> Result<Option<Action>, CliResponse> {
     Ok(match path {
         STATUS_PATH => None,
@@ -257,6 +309,7 @@ fn action_for(path: &str, body: &[u8]) -> Result<Option<Action>, CliResponse> {
                 .ok_or_else(|| error("400 Bad Request", "usage", "send {\"row\": \"<id>\"}"))?;
             Some(Action::Skip(row.to_string()))
         }
+        TOUR_PATH | TOUR_STOP_PATH | TOUR_FINISH_PATH => Some(tour_action(path, body)?),
         _ => return Err(CliResponse::not_found()),
     })
 }
@@ -361,6 +414,16 @@ fn status_answer(person: String, viewer: Viewer, action: Option<Action>, text: b
                 "400 Bad Request",
                 "unknown_row",
                 format!("{row:?} is not a row on your setup list ({CLI_NAME} setup shows them)"),
+            )
+        }
+        Err(e @ (first_run::Error::UnknownTour(_) | first_run::Error::BadTourStep(_))) => {
+            return error("400 Bad Request", if matches!(e, first_run::Error::UnknownTour(_)) { "unknown_tour" } else { "usage" }, e)
+        }
+        Err(e @ first_run::Error::TourNotAvailable(_)) => {
+            return error(
+                "400 Bad Request",
+                "tour_not_available",
+                format!("{e}: tours open while the setup list is on, and the workspace tour once there is a workspace"),
             )
         }
         Err(first_run::Error::Store(e)) => return error("500 Internal Server Error", "store", e),
@@ -1571,3 +1634,7 @@ mod getting_started_tests;
 #[cfg(test)]
 #[path = "first_run_agent_reports_tests.rs"]
 mod agent_reports_tests;
+
+#[cfg(test)]
+#[path = "first_run_tours_tests.rs"]
+mod tours_tests;

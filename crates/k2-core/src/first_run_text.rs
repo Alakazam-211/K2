@@ -17,6 +17,10 @@ use crate::orchestrator::DEFAULT_NAME as AGENT;
 pub const AGENT_REPORTS_TODO: &str =
     concat!(": not answered, so agents send none. Answer: ", cli_name!(), " setup agent-reports --agents off|cli|all");
 
+/// The guided tours' line, around the count of tours not taken.
+pub const TOURS_LEFT: &str = "Tours in the app: ";
+pub const TOURS_LEFT_TAIL: &str = " not taken";
+
 /// A row's label; an id with none is printed as it is.
 pub fn label(id: &str) -> &str {
     match id {
@@ -89,6 +93,12 @@ pub fn render_text(s: &Status) -> String {
         if kessel.offer == Some(OFFER_MEET_KESSEL) {
             out.push(format!("Next: meet {AGENT}, the agent that runs {PRODUCT_NAME}: {CLI_NAME} setup kessel"));
         }
+    }
+    // The guided tours run in the app only: how many this person may take
+    // and hasn't (none: no line).
+    let left = s.tours.iter().filter(|t| t.available && !t.finished).count();
+    if left > 0 {
+        out.push(format!("{TOURS_LEFT}{left}{TOURS_LEFT_TAIL}"));
     }
     let mut text = out.join("\n");
     text.push('\n');

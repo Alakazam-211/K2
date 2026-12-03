@@ -64,9 +64,9 @@
 # moves latest.json and daemon-latest.json only when
 # `k2-successor.sh live --k5-version <version>` passes: the note read from
 # the public feed URL 0.46.20 reads, the same signature check, shown now.
-# Otherwise it stops with exit 4 and moves nothing; `github` (not
-# --rollback, which points back to a release that was already live)
-# refuses up front the same way. Publish the note (runbook 4.1/4.2), wait
+# Otherwise it stops with exit 4 and moves nothing; `github` refuses up
+# front the same way, except a real rollback (--rollback while the tag
+# names a newer K5: it points back to a release that was already live). Publish the note (runbook 4.1/4.2), wait
 # for its notBefore, then run dl again (the files already up are the same
 # bytes, 200) and github.
 #
@@ -321,6 +321,7 @@ files)
 
 github)
     mkdir -p "$WORK/rel" "$WORK/cur" "$WORK/back"
+    rolling_back=0
     gh release download "v$VERSION" -R "$REPO" -p latest.json -p daemon-latest.json -D "$WORK/rel" --clobber \
         || die "couldn't read v$VERSION's manifests from $REPO"
     for f in $POINTERS; do
@@ -338,15 +339,18 @@ github)
                     exit 0
                 fi
                 echo "k5-feed: rolling $FEED_TAG back from v$now to v$VERSION (pull v$now on dl.k5.dev too: k2dl's pointer rollback)"
+                rolling_back=1
             fi
         fi
         made=0
     else
         made=1
     fi
-    # Release order: never ahead of K2's successor note (a rollback points
-    # back to a release that was already live, so it isn't held).
-    if [ "$ROLLBACK" -eq 0 ] && ! note_live "$VERSION"; then
+    # Release order: never ahead of K2's successor note. Only a real rollback
+    # (the tag names a newer K5 now, so V was already live behind the note)
+    # isn't held; --rollback on a first release, or with the tag on an older
+    # or the same version, is held like any other run.
+    if [ "$rolling_back" -eq 0 ] && ! note_live "$VERSION"; then
         echo "k5-feed: held: K2's successor note isn't live (above); $FEED_TAG was not changed. Publish the note, let its notBefore pass, then run github $VERSION again" >&2
         exit 4
     fi

@@ -314,6 +314,9 @@ run "${K5[@]}" NOTE_STATE="$WORK/note.dark" -- dl "$V" --repo "$REPO" --dry-run
 run "${K5[@]}" NOTE_STATE="$WORK/note.dark" -- github "$V" --repo "$REPO"
 [ "$RC" -eq 4 ] && [ ! -d "$FAKE/k5-feed" ] && ! grep -q 'release create\|release upload' "$LOG" \
     && ok "github with the note dark: exit 4, k5-feed not made or changed" || { bad "github held: exit $RC"; show "$OUT"; }
+run "${K5[@]}" NOTE_STATE="$WORK/note.dark" -- github "$V" --repo "$REPO" --rollback
+[ "$RC" -eq 4 ] && [ ! -d "$FAKE/k5-feed" ] && ! grep -q 'release create\|release upload' "$LOG" \
+    && ok "--rollback on a first release (no k5-feed yet) is held too" || { bad "first-release --rollback: exit $RC"; show "$OUT"; }
 run "${K5[@]}" "${TOK[@]}" K5_FEED_SUCCESSOR_SCRIPT="$R/scripts/k2-successor.sh" -- dl "$V" --repo "$REPO"
 [ "$RC" -eq 4 ] && [ ! -e "$WEB/dl.k5.dev/k5/releases/latest/download/latest.json" ] \
     && ok "a guard that can't run holds too (fails closed)" || { bad "guard missing: exit $RC"; show "$OUT"; }
@@ -339,6 +342,13 @@ python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["vers
     && printf '%s' "$OUT" | grep -q "rolling k5-feed back from v0.47.1 to v0.47.0" \
     && ok "--rollback pulls a bad release off k5-feed (and says dl.k5.dev needs its own rollback)" || { bad "--rollback"; show "$OUT"; }
 ! grep -q '^successor ' "$LOG" && ok "  (a rollback isn't held for the note: it points back to a release already live)" || { bad "rollback asked for the note"; show "$(cat "$LOG")"; }
+run "${K5[@]}" NOTE_STATE="$WORK/note.none" -- github 0.47.1 --repo "$REPO" --rollback
+[ "$RC" -eq 4 ] && ! grep -q 'release upload' "$LOG" \
+    && python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["version"] == "0.47.0" else 1)' "$FAKE/k5-feed/latest.json" \
+    && ok "--rollback with the tag on an older K5 (a move forward) is held: k5-feed still names 0.47.0" || { bad "forward --rollback: exit $RC"; show "$OUT"; }
+run "${K5[@]}" NOTE_STATE="$WORK/note.none" -- github "$V" --repo "$REPO" --rollback
+[ "$RC" -eq 4 ] && ! grep -q 'release upload' "$LOG" \
+    && ok "--rollback with the tag on the same K5 is held" || { bad "same-version --rollback: exit $RC"; show "$OUT"; }
 release 0.46.20
 run "${K5[@]}" -- github 0.46.20 --repo "$REPO"
 refused "a K2 version never goes onto k5-feed" "is a K2 version"

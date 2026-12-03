@@ -496,6 +496,12 @@ fn workspace(tag: &str) -> String {
     id
 }
 
+/// The folder of [`workspace`]`(tag)`, ready for a query string.
+fn workspace_query_path(tag: &str) -> String {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
+    home.join(tag).to_string_lossy().replace('%', "%25").replace(' ', "%20").replace('&', "%26")
+}
+
 fn label_holder(label: &str) -> Option<String> {
     let db = k2_core::db::shared();
     let conn = db.lock();
@@ -543,6 +549,10 @@ async fn a_member_names_no_workspace_on_nested_addresses() {
     assert_member_refused("claim a held address (member)", &r);
     let r = subdomain(port, "claim", &member, &format!("label={free}&project={ws_b}"));
     assert_member_refused("claim a free address (member)", &r);
+    let path_b = workspace_query_path("mswsubb");
+    let r = subdomain(port, "claim", &member, &format!("label={free}&project={path_b}"));
+    assert_member_refused("claim a free address by folder (member)", &r);
+    assert_eq!(label_holder(free), None, "nothing claimed");
     let r = subdomain(port, "claim", &member, &format!("label={free}&project_path={ws_b}"));
     assert_member_refused("claim with project_path (member)", &r);
     // A blank or empty workspace key is refused the same way: the check
@@ -607,14 +617,24 @@ async fn a_member_names_no_workspace_on_the_publish_subdomain_routes() {
     let held = "msw-pub-held";
     let free = "msw-pub-free";
     hold_label(held, &ws_a);
+    let (path_a, path_b) = (workspace_query_path("mswpuba"), workspace_query_path("mswpubb"));
 
-    for (verb, label, ws) in [
-        ("unclaim", held, &ws_a),
-        ("claim", held, &ws_b),
-        ("claim", free, &ws_b),
+    // By the workspace's folder (inside a workspace, so the login's folder
+    // check lets it through): the address stays where it is.
+    let r = publish_subdomain(port, "unclaim", &member, &format!("label={held}&project={path_a}"));
+    assert_member_refused("publish unclaim by folder (member)", &r);
+    assert_eq!(label_holder(held).as_deref(), Some(ws_a.as_str()), "the other workspace keeps it");
+    let r = publish_subdomain(port, "claim", &member, &format!("label={free}&project={path_b}"));
+    assert_member_refused("publish claim by folder (member)", &r);
+    assert_eq!(label_holder(free), None, "nothing claimed");
+
+    for (verb, label, ws, path) in [
+        ("unclaim", held, &ws_a, &path_a),
+        ("claim", held, &ws_b, &path_b),
+        ("claim", free, &ws_b, &path_b),
     ] {
         for key in ["project", "project_path"] {
-            for value in [ws.as_str(), "%20", ""] {
+            for value in [ws.as_str(), path.as_str(), "%20", ""] {
                 let r = publish_subdomain(port, verb, &member, &format!("label={label}&{key}={value}"));
                 assert_member_refused(&format!("publish {verb} {label} with {key}='{value}' (member)"), &r);
             }

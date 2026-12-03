@@ -58,7 +58,7 @@ pub use k2_client::account_session::{
 };
 #[cfg(target_os = "macos")]
 pub use k2_client::account_session::{
-    connect_trusted_paths, purge_legacy_session_items, read_keychain_item, ACCOUNT_EMAIL_KEY,
+    connect_trusted_paths, purge_legacy_session_items, read_keychain_item, read_session_blob_for_handover, ACCOUNT_EMAIL_KEY,
     ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_REFRESH_KEY, ACCOUNT_SESSION_BLOB_KEY,
     LEGACY_ACCOUNT_KEYCHAIN_SERVICE,
 };

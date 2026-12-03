@@ -305,10 +305,11 @@ fn start_serving(k5_app: &Path) -> Result<u64, String> {
         .name("k5-handover".into())
         .spawn(move || {
             let read_connect = |buf: &mut k2_core::k5_bridge::secret_buf::SecretBuf| -> Result<Option<std::ops::Range<usize>>, String> {
-                use k2_core::tunnel::lease::{item_write_options, ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_SESSION_BLOB_KEY};
-                match k2_core::macos_keychain::read_k2_owned(ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_SESSION_BLOB_KEY, &item_write_options()) {
-                    Ok(k2_core::macos_keychain::K2Read::Missing) => Ok(None),
-                    Ok(k2_core::macos_keychain::K2Read::Value(mut b)) | Ok(k2_core::macos_keychain::K2Read::Repaired(mut b)) => {
+                // The K2-only sign-in item (moved to the narrow list on the
+                // way), read in process with no prompt.
+                match k2_core::tunnel::lease::read_session_blob_for_handover() {
+                    Ok(None) => Ok(None),
+                    Ok(Some(mut b)) => {
                         let r = buf.push(&b).map_err(|e| e.to_string());
                         zeroize::Zeroize::zeroize(&mut b);
                         r.map(Some)

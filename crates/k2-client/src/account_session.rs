@@ -281,6 +281,22 @@ pub fn read_keychain_item(service: &str, account: &str) -> Option<String> {
     }
 }
 
+/// The current sign-in item's bytes for the K5 handover's serve side:
+/// moved to the narrow list on the way, like [`read_keychain_item`], but
+/// an item that can't be read without a prompt is an error (not "no
+/// sign-in"). `Ok(None)`: no item. The caller wipes the bytes.
+#[cfg(target_os = "macos")]
+pub fn read_session_blob_for_handover() -> Result<Option<Vec<u8>>, String> {
+    use crate::keychain_exact::{move_to_exact, Moved};
+    let (service, account) = (ACCOUNT_KEYCHAIN_SERVICE, ACCOUNT_SESSION_BLOB_KEY);
+    let items = crate::macos_keychain_exact::MacItems::default();
+    match move_to_exact(&items, service, account, Some(ACCOUNT_KEYCHAIN_LABEL), &connect_trusted_paths(), &|| read_old_item(service, account)) {
+        Ok(Moved::Missing) => Ok(None),
+        Ok(Moved::AlreadyExact(b)) | Ok(Moved::Moved(b)) | Ok(Moved::NotMoved(b, _)) => Ok(Some(b)),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 /// Persist the session back to the keychain in the CURRENT single-blob
 /// layout the renderer reads first. Supabase rotates the refresh token on
 /// every refresh; if we don't write the new one back the NEXT daemon

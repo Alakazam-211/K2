@@ -658,6 +658,6 @@ mod tests {
         assert!(mv < check && check < migrate);
         let arm = &body[check..check + 500];
         assert!(arm.contains("std::process::exit(crate::k5_home::stop_for_good())"), "{arm}");
-        assert!(body[..check].contains("if went {"), "only after the engine's go");
+        assert!(body[..check].contains("if k5_went {"), "only after the engine's go");
     }
 }

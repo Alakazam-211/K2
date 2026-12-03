@@ -107,8 +107,15 @@ bite "go: a real ~/.k2 after the move goes on" "$D" \
     "        Ok(_) => Some(format!(\"{} is still K2's home after the move\", k2.display()))," "        Ok(_) => None," \
     k2-daemon --lib -- a_go_stops_unless_k2_is_the_moves_link
 bite "go: the boot doesn't check the move" crates/k2-daemon/src/daemon_main.rs \
-    "            if let Some(why) = crate::k5_takeover::after_go(user_home.as_deref(), &moved) {" "            if let Some(why) = { let _ = (&user_home, &moved); None::<String> } {" \
+    "        if let Some(why) = crate::k5_takeover::after_go(user_home.as_deref(), &k5_moved) {" "        if let Some(why) = { let _ = (&user_home, &k5_moved); None::<String> } {" \
     k2-daemon --lib -- the_boot_stops_after_a_go_whose_move_didnt_land
+# Brand k2's pin (rule 6): the home-move call carries its own receive gate
+# on the line above it. Brand k2 only, so this bite runs under brand k2.
+K2_BRAND_DIR="$PWD/brand/k2" bite "gate: the move call's own receive gate changed" crates/k2-daemon/src/daemon_main.rs \
+    "    #[cfg(k2_bridge_receive)]
+    let k5_moved = k2_core::home_rewrite::at_boot(" "    #[cfg(any(k2_bridge_receive, k2_never))]
+    let k5_moved = k2_core::home_rewrite::at_boot(" \
+    k2-daemon --lib -- brand_k2_has_no_home_move_boot_call
 bite "M2: no recovery at the app's launch" src-tauri/src/lib.rs \
     "    commands::k5_takeover::recover_at_launch();" "" \
     k2-client --lib -- m2_the_app_recovers_before_anything_reads_a_home

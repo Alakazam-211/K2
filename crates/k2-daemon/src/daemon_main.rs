@@ -573,39 +573,39 @@ async fn async_main() {
     // into ~/.k5 stops the daemon (`k5_takeover::after_go`); the engine's
     // wait for the marker ends and it undoes, or the app's launch recovery.
     #[cfg(k2_bridge_receive)]
-    {
-        let (names, went) = k5_move_names();
-        let moved = k2_core::home_rewrite::at_boot(
-            &names,
-            &format!("{} {}", k2_core::brand::PRODUCT_NAME, env!("CARGO_PKG_VERSION")),
-            &k2_core::home_rewrite::Boot {
-                extra: &[&crate::docs::home_move::DocsStore],
-                // The workspace move (row I5, lane L5:
-                // `run_move_workspaces_to_k5`) belongs here, between the home
-                // move and the rewrite, so its workspaces are rewritten in the
-                // same pass. Until then the rewrite finds workspaces moved
-                // later at the next boot (it re-runs while the home link lives).
-                before_rewrite: &|_home: &std::path::Path| {},
-                cp: &k2_core::home_rewrite::NoCrash,
-            },
-        );
-        #[cfg(unix)]
-        if went {
-            let user_home = k2_core::k5_bridge::real_home::real_user_home();
-            if let Some(why) = crate::k5_takeover::after_go(user_home.as_deref(), &moved) {
-                eprintln!("[daemon/boot] K5's takeover engine said go, but {why}: starting nothing; the engine undoes the switch, or K5's app at its next launch");
-                release_boot_move_lock();
-                std::process::exit(crate::k5_home::stop_for_good());
-            }
+    let (k5_names, k5_went) = k5_move_names();
+    #[cfg(k2_bridge_receive)]
+    let k5_moved = k2_core::home_rewrite::at_boot(
+        &k5_names,
+        &format!("{} {}", k2_core::brand::PRODUCT_NAME, env!("CARGO_PKG_VERSION")),
+        &k2_core::home_rewrite::Boot {
+            extra: &[&crate::docs::home_move::DocsStore],
+            // The workspace move (row I5, lane L5:
+            // `run_move_workspaces_to_k5`) belongs here, between the home
+            // move and the rewrite, so its workspaces are rewritten in the
+            // same pass. Until then the rewrite finds workspaces moved
+            // later at the next boot (it re-runs while the home link lives).
+            before_rewrite: &|_home: &std::path::Path| {},
+            cp: &k2_core::home_rewrite::NoCrash,
+        },
+    );
+    #[cfg(all(unix, k2_bridge_receive))]
+    if k5_went {
+        let user_home = k2_core::k5_bridge::real_home::real_user_home();
+        if let Some(why) = crate::k5_takeover::after_go(user_home.as_deref(), &k5_moved) {
+            eprintln!("[daemon/boot] K5's takeover engine said go, but {why}: starting nothing; the engine undoes the switch, or K5's app at its next launch");
+            release_boot_move_lock();
+            std::process::exit(crate::k5_home::stop_for_good());
         }
-        #[cfg(not(unix))]
-        let _ = went;
-        match moved {
-            Ok(k2_core::home_rewrite::BootMove::NotThisBuild) => {}
-            Ok(outcome) => k2_core::log_debug!("[daemon/boot] K5 home move: {outcome:?}"),
-            // The error says where the home is (moved or not); see home_move.
-            Err(e) => eprintln!("[daemon/boot] K5 home move FAILED: {e} (this daemon goes on with {})", k2_core::paths::k2_home().display()),
-        }
+    }
+    #[cfg(all(not(unix), k2_bridge_receive))]
+    let _ = k5_went;
+    #[cfg(k2_bridge_receive)]
+    match k5_moved {
+        Ok(k2_core::home_rewrite::BootMove::NotThisBuild) => {}
+        Ok(outcome) => k2_core::log_debug!("[daemon/boot] K5 home move: {outcome:?}"),
+        // The error says where the home is (moved or not); see home_move.
+        Err(e) => eprintln!("[daemon/boot] K5 home move FAILED: {e} (this daemon goes on with {})", k2_core::paths::k2_home().display()),
     }
     match k2_core::migration_home::migrate_home_dir() {
         Ok(outcome) => k2_core::log_debug!("[daemon/boot] home migration: {outcome:?}"),

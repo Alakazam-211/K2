@@ -599,8 +599,10 @@ mod tests {
         assert!(after_go(Some(&h), &moved).is_some_and(|w| w.contains("refused")));
         assert!(std::fs::symlink_metadata(h.join(".k2")).unwrap().is_dir(), "nothing moved");
         drop(lock);
-        // Both homes real.
+        // Both homes real (an empty ~/.k5 is a leftover the move sets
+        // aside, D4: this one holds a home's content).
         std::fs::create_dir_all(h.join(".k5")).unwrap();
+        std::fs::write(h.join(".k5").join("notes.txt"), b"K5's own").unwrap();
         let moved = boot_move(&h);
         assert!(matches!(moved, Ok(k2_core::home_rewrite::BootMove::Refused(k2_core::home_move::Refusal::BothReal { .. }))), "{moved:?}");
         assert!(after_go(Some(&h), &moved).is_some());

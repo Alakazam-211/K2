@@ -13,10 +13,14 @@ struct Fake {
     rekey_fails: Mutex<u32>,
     rekeys: Mutex<u32>,
     audits: Mutex<u32>,
-    /// The vault's audit chain: (next sequence, the commit line's, the
-    /// re-key line's). `no_vault`: none on this computer.
-    chain: Mutex<(u64, Option<u64>, Option<u64>)>,
+    /// The vault's audit chain: (next sequence, the commit lines (id,
+    /// sequence), the re-key line's). `no_vault`: none on this computer.
+    chain: Mutex<(u64, Vec<(String, u64)>, Option<u64>)>,
     no_vault: bool,
+    /// This commit's id (the marker's).
+    commit_id: Mutex<String>,
+    /// The chain read fails (closed, or tamper).
+    chain_err: bool,
     k2: Option<K2Programs>,
     secret: Option<[u8; 32]>,
     /// mode -> result
@@ -29,18 +33,26 @@ impl System for Fake {
     fn committed(&self) -> bool {
         self.committed
     }
-    fn chain(&self) -> Result<Option<Chain>, String> {
+    fn commit_id(&self) -> Result<String, String> {
+        Ok(self.commit_id.lock().unwrap().clone())
+    }
+    fn chain(&self, id: &str) -> Result<Option<Chain>, String> {
+        if self.chain_err {
+            return Err("vault_tamper: the audit log doesn't end where the vault header says".into());
+        }
         if self.no_vault {
             return Ok(None);
         }
         let c = self.chain.lock().unwrap();
-        Ok(Some(Chain { commit: c.1, rekey: c.2 }))
+        let commit = c.1.iter().filter(|(i, _)| i == id).map(|(_, s)| *s).max();
+        Ok(Some(Chain { commit, rekey: c.2 }))
     }
-    fn add_commit_line(&self, _detail: &str) -> Result<(), String> {
+    fn add_commit_line(&self, id: &str) -> Result<(), String> {
         *self.audits.lock().unwrap() += 1;
         let mut c = self.chain.lock().unwrap();
         c.0 += 1;
-        c.1 = Some(c.0);
+        let seq = c.0;
+        c.1.push((id.to_string(), seq));
         Ok(())
     }
     fn rekey(&self) -> Result<(), String> {
@@ -218,7 +230,7 @@ fn m2_the_rekey_runs_whatever_the_record_says() {
     run(&home, &f).unwrap();
     assert_eq!(*f.rekeys.lock().unwrap(), 1);
     // A later commit line (a second switch) asks for a new re-key.
-    f.add_commit_line("again").unwrap();
+    *f.commit_id.lock().unwrap() = "marker:second".into();
     run(&home, &f).unwrap();
     assert_eq!(*f.rekeys.lock().unwrap(), 2);
 }
@@ -234,33 +246,6 @@ fn no_vault_here_means_nothing_to_rekey() {
     assert_eq!(rec.k2_copies, "removed");
 }
 
-/// The secret goes on stdin, never argv or the environment.
-#[test]
-fn run_program_feeds_the_secret_on_stdin_only() {
-    let dir = k5_home();
-    let script = dir.join("mode.sh");
-    // Echo argv, the environment's size and stdin's bytes as hex.
-    std::fs::write(
-        &script,
-        "#!/bin/sh\nhex=$(od -An -v -tx1 | tr -d ' \\n')\nn=$(env | cut -d= -f1 | sort | tr '\\n' ' ')\nprintf 'noise\\n{\"result\":\"ok\",\"args\":\"%s\",\"env\":\"%s\",\"stdin\":\"%s\"}\\n' \"$*\" \"$n\" \"$hex\"\n",
-    )
-    .unwrap();
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let secret = [0xab; 32];
-    let v = run_program(&script, "--retire-k2-app-items", &secret, Some(Path::new("/nowhere")), std::time::Duration::from_secs(20)).unwrap();
-    assert_eq!(v["args"], "--retire-k2-app-items");
-    assert_eq!(v["stdin"], "ab".repeat(32));
-    // Only HOME and PATH come from here; the rest is what the shell sets itself.
-    let shells_own = ["HOME", "PATH", "PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"];
-    let names: Vec<&str> = v["env"].as_str().expect("env names").split_whitespace().collect();
-    assert!(names.contains(&"HOME") && names.contains(&"PATH"), "{v}");
-    assert!(names.iter().all(|n| shells_own.contains(n)), "nothing else reaches the mode: {v}");
-    // A program that never ends is stopped.
-    std::fs::write(&script, "#!/bin/sh\nsleep 30\n").unwrap();
-    let e = run_program(&script, "--x", &secret, None, std::time::Duration::from_millis(300)).unwrap_err();
-    assert!(e.contains("didn't finish"), "{e}");
-}
 
 /// K5 runs K2's modes by the words K2 0.46.20's binaries take.
 #[cfg(k2_bridge_serve)]
@@ -268,4 +253,34 @@ fn run_program_feeds_the_secret_on_stdin_only() {
 fn the_retire_words_are_k2s() {
     assert_eq!(RETIRE_VAULT_ARG, crate::k5_bridge::retire::VAULT_MODE_ARG);
     assert_eq!(RETIRE_APP_ARG, crate::k5_bridge::retire::APP_MODE_ARG);
+}
+
+/// The audit read refused (the vault closed, or a row that fails its MAC):
+/// no re-key decision, no stored flip, no retires.
+#[test]
+fn a_refused_chain_read_stops_before_the_retires() {
+    let home = k5_home();
+    import_record::write(&home, &received(true)).unwrap();
+    let f = Fake { committed: true, chain_err: true, k2: k2(), secret: Some([7; 32]), ..Default::default() };
+    let e = run(&home, &f).expect_err("stops");
+    assert!(e.contains("vault_tamper"), "{e}");
+    assert_eq!(*f.rekeys.lock().unwrap(), 0);
+    assert!(f.ran.lock().unwrap().is_empty(), "no retire");
+    assert!(!crate::k5_bridge::records::import_stored(&home));
+}
+
+/// A commit line and re-key from an earlier switch never count for this
+/// one: the line is anchored to this commit's marker.
+#[test]
+fn an_earlier_switchs_lines_dont_count() {
+    let home = k5_home();
+    import_record::write(&home, &received(true)).unwrap();
+    let f = Fake { committed: true, k2: k2(), secret: Some([7; 32]), ..Default::default() };
+    *f.commit_id.lock().unwrap() = "marker:first".into();
+    f.add_commit_line("marker:first").unwrap();
+    f.rekey().unwrap();
+    *f.rekeys.lock().unwrap() = 0;
+    *f.commit_id.lock().unwrap() = "marker:now".into();
+    run(&home, &f).unwrap();
+    assert_eq!(*f.rekeys.lock().unwrap(), 1, "this switch's key is re-keyed");
 }

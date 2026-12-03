@@ -87,6 +87,10 @@ pub trait ExactItems: Send + Sync {
     /// A requirement's text as the system writes it back (compiled, then
     /// printed), to compare with a trusted application's.
     fn canonical_requirement(&self, text: &str) -> Result<String, ExactError>;
+    /// The program at `path` is validly signed (strict, every architecture)
+    /// and satisfies `requirement`: its signature checked, not only the
+    /// requirement it declares.
+    fn check_signature(&self, path: &Path, requirement: &str) -> Result<(), ExactError>;
 }
 
 /// Authorizations that hand out the item's data, or the right to change
@@ -171,7 +175,16 @@ pub fn check_exact(entries: &[AclEntry], want: &[TrustedApp]) -> Result<(), Exac
 /// new item is deleted and the write is refused.
 pub fn write_exact(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, data: &[u8], paths: &[PathBuf]) -> Result<(), ExactError> {
     let trusted = trusted_apps(items, paths)?;
-    write_trusted(items, service, account, label, data, &trusted, ReadBack::Data)
+    write_trusted(items, service, account, label, data, &trusted, ReadBack::Data, None)
+}
+
+/// [`write_exact`] for a caller that holds the item's current value
+/// (`restore`: a key that just opened vault.db, a sign-in read the old
+/// way). When the add or the check fails, `restore` goes back at the name
+/// with the exact list, so a failed rewrite never loses the item.
+pub fn write_exact_restoring(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, data: &[u8], paths: &[PathBuf], restore: &[u8]) -> Result<(), ExactError> {
+    let trusted = trusted_apps(items, paths)?;
+    write_trusted(items, service, account, label, data, &trusted, ReadBack::Data, Some(restore))
 }
 
 /// How a write is checked after the add.
@@ -185,35 +198,43 @@ pub enum ReadBack {
     AccessOnly,
 }
 
-fn write_trusted(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, data: &[u8], trusted: &[TrustedApp], read_back: ReadBack) -> Result<(), ExactError> {
-    // An item that is already exactly ours is kept aside, so a failed add
-    // doesn't lose it (a sign-in, a key). Never an item of another list:
-    // that one may be another program's planted value.
-    let keep = match read_back {
-        ReadBack::Data => match items.access(service, account)? {
+#[allow(clippy::too_many_arguments)]
+fn write_trusted(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, data: &[u8], trusted: &[TrustedApp], read_back: ReadBack, restore: Option<&[u8]>) -> Result<(), ExactError> {
+    // What goes back if the write fails: the value the caller holds, or an
+    // item that is already exactly ours (a sign-in, a key). Never the value
+    // of an item of another list: that one may be another program's plant.
+    let keep = match (restore, read_back) {
+        (Some(r), _) => Some(zeroize::Zeroizing::new(r.to_vec())),
+        (None, ReadBack::Data) => match items.access(service, account)? {
             Some(e) if check_exact(&e, trusted).is_ok() => items.read(service, account)?.map(zeroize::Zeroizing::new),
             _ => None,
         },
-        ReadBack::AccessOnly => None,
+        (None, ReadBack::AccessOnly) => None,
     };
-    let put_back = |items: &dyn ExactItems| {
-        if let Some(old) = &keep {
-            if matches!(items.access(service, account), Ok(None)) {
-                let _ = items.add(service, account, label, old, trusted);
-            }
+    // Put it back with the exact list and check it; a put-back that fails
+    // too is said in the error (the item is gone).
+    let put_back = |items: &dyn ExactItems, e: ExactError| -> ExactError {
+        let Some(old) = &keep else { return e };
+        match items.access(service, account) {
+            Ok(None) => {}
+            // Something is at the name: ours untouched, or another program's.
+            _ => return e,
+        }
+        let back = items.add(service, account, label, old, trusted).and_then(|_| verify_exact(items, service, account, old, trusted, read_back));
+        match back {
+            Ok(()) => e,
+            Err(b) => ExactError::Verify(format!("{e}; the value held couldn't be put back ({b})")),
         }
     };
     items.delete(service, account)?;
     if let Err(e) = items.add(service, account, label, data, trusted) {
         // An item that came back at the name (another program's) stays as
         // it is: nothing of ours went into it.
-        put_back(items);
-        return Err(e);
+        return Err(put_back(items, e));
     }
     if let Err(e) = verify_exact(items, service, account, data, trusted, read_back) {
         let _ = items.delete(service, account);
-        put_back(items);
-        return Err(e);
+        return Err(put_back(items, e));
     }
     Ok(())
 }
@@ -234,7 +255,7 @@ pub struct PinnedReader {
 /// `read_back` says so.
 pub fn write_exact_pinned(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, data: &[u8], readers: &[PinnedReader], read_back: ReadBack) -> Result<(), ExactError> {
     let trusted = pinned_apps(items, readers)?;
-    write_trusted(items, service, account, label, data, &trusted, read_back)
+    write_trusted(items, service, account, label, data, &trusted, read_back, None)
 }
 
 /// The trusted applications for `readers`, each checked against its pin.
@@ -249,6 +270,8 @@ pub fn pinned_apps(items: &dyn ExactItems, readers: &[PinnedReader]) -> Result<V
         if t.requirement != want {
             return Err(ExactError::NoIdentity(format!("{} isn't the signed program it must be", r.path.display())));
         }
+        // The declared text alone isn't proof: the signature must check.
+        items.check_signature(&r.path, &r.requirement)?;
     }
     Ok(trusted)
 }
@@ -339,7 +362,9 @@ pub fn move_to_exact(
     if let Err(e) = probed {
         return Ok(Moved::NotMoved(old, e.to_string()));
     }
-    if let Err(e) = write_exact(items, service, account, label, &old, paths) {
+    // The old value goes back (with the exact list) if the rewrite fails,
+    // so a failed move never signs anyone out or loses a key.
+    if let Err(e) = write_exact_restoring(items, service, account, label, &old, paths, &old) {
         return Ok(Moved::NotMoved(old, e.to_string()));
     }
     Ok(Moved::Moved(old))
@@ -406,6 +431,13 @@ pub mod fake {
         /// The requirement a path's binary carries, when not the fake's
         /// default (`req(path)`): a signed program's designated requirement.
         pub signed: Mutex<HashMap<String, String>>,
+        /// Paths whose signature doesn't check (a binary changed after it
+        /// was signed, its declared requirement kept).
+        pub bad_signature: Mutex<Vec<String>>,
+        /// Accounts whose next add fails (one entry, one failure).
+        pub fail_add: Mutex<Vec<String>>,
+        /// Accounts whose next add stores other bytes (the check fails).
+        pub garble_add: Mutex<Vec<String>>,
     }
 
     /// The access list a fresh item made for `trusted` has.
@@ -484,8 +516,19 @@ pub mod fake {
             if g.contains_key(&key) {
                 return Err(ExactError::Exists);
             }
+            let take = |list: &Mutex<Vec<String>>| {
+                let mut l = list.lock().expect("fake");
+                l.iter().position(|a| a == account).map(|i| l.remove(i)).is_some()
+            };
+            if take(&self.fail_add) {
+                return Err(ExactError::Status { op: "add", status: -25293 });
+            }
+            let mut data = data.to_vec();
+            if take(&self.garble_add) {
+                data.push(0);
+            }
             let acl = self.add_stores.lock().expect("fake").clone().unwrap_or_else(|| exact_acl(trusted));
-            g.insert(key, FakeItem { data: data.to_vec(), acl });
+            g.insert(key, FakeItem { data, acl });
             Ok(())
         }
 
@@ -503,6 +546,13 @@ pub mod fake {
                     TrustedApp { requirement, path: s }
                 })
                 .collect())
+        }
+
+        fn check_signature(&self, path: &Path, _requirement: &str) -> Result<(), ExactError> {
+            if self.bad_signature.lock().expect("fake").iter().any(|p| Path::new(p) == path) {
+                return Err(ExactError::NoIdentity(format!("{}: the signature doesn't check", path.display())));
+            }
+            Ok(())
         }
 
         fn canonical_requirement(&self, text: &str) -> Result<String, ExactError> {
@@ -621,6 +671,32 @@ mod tests {
         // Second start: nothing to do, read in process.
         let m = move_to_exact(&items, SVC, "session", None, &paths(), &|| panic!("the old path isn't used again")).expect("again");
         assert_eq!(m, Moved::AlreadyExact(b"blob".to_vec()));
+    }
+
+    /// A rewrite of an item that isn't exact (a 0.46.x key) whose add fails,
+    /// or whose check fails: the bytes in hand go back with the exact list.
+    #[test]
+    fn a_failed_rewrite_puts_back_the_value_held() {
+        for (how, hook) in [("add", 0), ("check", 1)] {
+            let items = FakeItems::new();
+            items.put(SVC, "kek", b"the-key", security_tool_acl(&trusted()));
+            if hook == 0 {
+                items.fail_add.lock().expect("hook").push("kek".into());
+            } else {
+                items.garble_add.lock().expect("hook").push("kek".into());
+            }
+            let m = move_to_exact(&items, SVC, "kek", None, &paths(), &|| Ok(Some(b"the-key".to_vec()))).expect("move");
+            assert!(matches!(&m, Moved::NotMoved(b, _) if b == b"the-key"), "{how}: {m:?}");
+            let it = items.get(SVC, "kek").unwrap_or_else(|| panic!("{how}: the key is gone"));
+            assert_eq!(it.data, b"the-key", "{how}");
+            check_exact(&it.acl, &trusted()).unwrap_or_else(|e| panic!("{how}: put back with the exact list: {e}"));
+        }
+        // A put-back that fails too says so (the item is gone).
+        let items = FakeItems::new();
+        items.put(SVC, "kek", b"the-key", security_tool_acl(&trusted()));
+        items.fail_add.lock().expect("hook").extend(["kek".to_string(), "kek".to_string()]);
+        let e = write_exact_restoring(&items, SVC, "kek", None, b"the-key", &paths(), b"the-key").expect_err("both adds fail");
+        assert!(e.to_string().contains("couldn't be put back"), "{e}");
     }
 
     #[test]

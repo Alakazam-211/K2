@@ -148,6 +148,7 @@ fn plain_origin(s: &str) -> bool {
     let Some(rest) = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")) else { return false };
     let Some((host, port)) = rest.rsplit_once(':') else { return false };
     !host.is_empty()
+        && !s.chars().any(char::is_control)
         && !host.contains(['/', '?', '#', '@', ' '])
         && !port.is_empty()
         && port.len() <= 5

@@ -265,6 +265,7 @@ pub fn plain_origin(s: &str) -> bool {
     let Some(rest) = s.strip_prefix("https://").or_else(|| s.strip_prefix("http://")) else { return false };
     let Some((host, port)) = rest.rsplit_once(':') else { return false };
     !host.is_empty()
+        && !s.chars().any(char::is_control)
         && !host.contains(['/', '?', '#', '@', ' '])
         && !port.is_empty()
         && port.len() <= 5
@@ -737,6 +738,13 @@ pub fn delete_k5_vault_items(kc: &dyn super::keychain::Keychain, vault_service: 
 /// committed (`committed`): K5's own sign-ins are never swept after that.
 /// Returns `service/account` of each item deleted; one that can't be
 /// deleted is an error naming it (the undo stays unfinished).
+///
+/// Kept wide on purpose, for the takeover lane (its caller, not wired
+/// yet): before the commit K5 has written nothing of its own under these
+/// five services (it isn't running as K5 yet), and a narrower list would
+/// come from a same-user file or miss items a stopped handover wrote
+/// before its record. `committed` is the caller's word: pass
+/// [`committed_in`] for the real home, read just before the call.
 pub fn delete_k5_handover_items(kc: &dyn super::keychain::Keychain, names: &K5Names, committed: bool) -> Result<Vec<String>, String> {
     if committed {
         return Err("K5 has committed: the handover's items are K5's own now".into());

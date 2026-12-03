@@ -63,11 +63,14 @@ impl Chain {
 pub trait System {
     /// K5's commit marker is in the real `~/.k5`, owned by this K5.
     fn committed(&self) -> bool;
-    /// The vault's audit chain (`Ok(None)`: no vault on this computer, so
-    /// nothing to re-key). `Err`: the vault is there but closed now.
-    fn chain(&self) -> Result<Option<Chain>, String>;
-    /// Write the commit line into the vault's audit chain.
-    fn add_commit_line(&self, detail: &str) -> Result<(), String>;
+    /// This commit's id (from the marker K5 wrote at it): the commit line
+    /// carries it, so a line from an earlier switch never counts for this one.
+    fn commit_id(&self) -> Result<String, String>;
+    /// The vault's verified audit chain for commit `id` (`Ok(None)`: no
+    /// vault, nothing to re-key). `Err`: closed now, or tamper: stop.
+    fn chain(&self, id: &str) -> Result<Option<Chain>, String>;
+    /// Write commit `id`'s line into the vault's audit chain.
+    fn add_commit_line(&self, id: &str) -> Result<(), String>;
     /// The vault's re-key.
     fn rekey(&self) -> Result<(), String>;
     /// K2.app's two programs, when they are there (checked when run).
@@ -106,13 +109,14 @@ pub fn run(k5_home: &Path, sys: &dyn System) -> Result<Option<ImportRecord>, Str
         return Ok(rec);
     }
     let save = |r: &ImportRecord| import_record::write(k5_home, r).map_err(|e| format!("the import record: {e}"));
-    // 1-2. From the vault's own audit chain, never the record.
-    if let Some(chain) = sys.chain()? {
+    // 1-2. From the vault's own verified audit chain, never the record;
+    // the commit line is this commit's (its id from the marker).
+    let id = sys.commit_id()?;
+    if let Some(chain) = sys.chain(&id)? {
         if chain.commit.is_none() {
-            let detail = rec.as_ref().map(|r| format!("from K2 {}", r.from_version)).unwrap_or_else(|| "no import record".into());
-            sys.add_commit_line(&detail)?;
+            sys.add_commit_line(&id)?;
         }
-        let chain = sys.chain()?.ok_or("the vault went away")?;
+        let chain = sys.chain(&id)?.ok_or("the vault went away")?;
         if !chain.rekeyed() {
             if let Err(e) = sys.rekey() {
                 if let Some(mut r) = rec {
@@ -123,7 +127,7 @@ pub fn run(k5_home: &Path, sys: &dyn System) -> Result<Option<ImportRecord>, Str
                 }
                 return Err(format!("the re-key: {e}"));
             }
-            if !sys.chain()?.ok_or("the vault went away")?.rekeyed() {
+            if !sys.chain(&id)?.ok_or("the vault went away")?.rekeyed() {
                 return Err("the re-key finished but the audit chain doesn't show it".into());
             }
         }
@@ -190,45 +194,6 @@ pub fn run(k5_home: &Path, sys: &dyn System) -> Result<Option<ImportRecord>, Str
     Ok(Some(rec))
 }
 
-/// Run a retire mode: no environment but `HOME` (the user record's) and a
-/// plain `PATH` (the mode reads none of it), the secret on stdin, one JSON
-/// line back, at most `limit` to finish.
-pub fn run_program(program: &Path, arg: &str, secret: &[u8; 32], home: Option<&Path>, limit: std::time::Duration) -> Result<serde_json::Value, String> {
-    use std::io::{Read, Write};
-    let mut cmd = std::process::Command::new(program);
-    cmd.arg(arg).env_clear().env("PATH", "/usr/bin:/bin");
-    if let Some(h) = home {
-        cmd.env("HOME", h);
-    }
-    let mut child = cmd
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::null())
-        .spawn()
-        .map_err(|e| format!("start {}: {e}", program.display()))?;
-    {
-        let mut stdin = child.stdin.take().ok_or("no stdin")?;
-        stdin.write_all(secret).map_err(|e| format!("stdin: {e}"))?;
-    }
-    let started = std::time::Instant::now();
-    loop {
-        match child.try_wait() {
-            Ok(Some(_)) => break,
-            Ok(None) if started.elapsed() > limit => {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err(format!("{} didn't finish in {}s", program.display(), limit.as_secs()));
-            }
-            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
-            Err(e) => return Err(e.to_string()),
-        }
-    }
-    let mut out = String::new();
-    child.stdout.take().ok_or("no stdout")?.take(64 * 1024).read_to_string(&mut out).map_err(|e| e.to_string())?;
-    let line = out.lines().find(|l| l.trim_start().starts_with('{')).ok_or_else(|| "no result line".to_string())?;
-    serde_json::from_str(line).map_err(|e| format!("a result line that isn't JSON ({e})"))
-}
-
 /// The real system on a Mac, but for the vault (the daemon passes its
 /// re-key and audit calls).
 #[cfg(target_os = "macos")]
@@ -238,7 +203,7 @@ pub struct MacSystem<'a> {
     pub k2_app: PathBuf,
     pub vault_service: String,
     pub rekey: &'a (dyn Fn() -> Result<(), String> + Sync),
-    pub chain: &'a (dyn Fn() -> Result<Option<Chain>, String> + Sync),
+    pub chain: &'a (dyn Fn(&str) -> Result<Option<Chain>, String> + Sync),
     pub add_commit_line: &'a (dyn Fn(&str) -> Result<(), String> + Sync),
 }
 
@@ -253,11 +218,20 @@ impl System for MacSystem<'_> {
         let owner = std::fs::canonicalize(&m.owner_binary).ok();
         me.is_some() && me == owner
     }
-    fn chain(&self) -> Result<Option<Chain>, String> {
-        (self.chain)()
+    /// `marker:` and the first 16 bytes of the SHA-256 of the marker file
+    /// (each takeover writes a new one, with its own time).
+    fn commit_id(&self) -> Result<String, String> {
+        use sha2::Digest as _;
+        let k5 = std::fs::canonicalize(crate::paths::k5_home_in(&self.real_home)).map_err(|e| format!("K5's home: {e}"))?;
+        let bytes = std::fs::read(k5.join(crate::takeover_marker::MARKER_FILE)).map_err(|e| format!("the marker: {e}"))?;
+        let h = sha2::Sha256::digest(&bytes);
+        Ok(format!("marker:{}", h[..16].iter().map(|b| format!("{b:02x}")).collect::<String>()))
     }
-    fn add_commit_line(&self, detail: &str) -> Result<(), String> {
-        (self.add_commit_line)(detail)
+    fn chain(&self, id: &str) -> Result<Option<Chain>, String> {
+        (self.chain)(id)
+    }
+    fn add_commit_line(&self, id: &str) -> Result<(), String> {
+        (self.add_commit_line)(id)
     }
     fn rekey(&self) -> Result<(), String> {
         (self.rekey)()

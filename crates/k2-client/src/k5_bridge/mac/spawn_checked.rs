@@ -152,6 +152,20 @@ pub fn run_checked(program: &Path, arg: &str, stdin: &[u8], home: Option<&Path>,
     if unsafe { libc::pipe(inp.as_mut_ptr()) } != 0 || unsafe { libc::pipe(out.as_mut_ptr()) } != 0 {
         return Err(format!("pipe: {}", std::io::Error::last_os_error()));
     }
+    // Close-on-exec at once (macOS has no pipe2): a program another thread
+    // starts never inherits the secret's pipe. The spawn below sets its own
+    // two by dup2, and POSIX_SPAWN_CLOEXEC_DEFAULT closes the rest there.
+    for fd in [inp[0], inp[1], out[0], out[1]] {
+        // SAFETY: our own descriptor.
+        if unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) } != 0 {
+            let e = std::io::Error::last_os_error();
+            for fd in [inp[0], inp[1], out[0], out[1]] {
+                // SAFETY: our own descriptor.
+                unsafe { libc::close(fd) };
+            }
+            return Err(format!("close-on-exec: {e}"));
+        }
+    }
     let close = |fd: i32| {
         // SAFETY: our own descriptor.
         unsafe { libc::close(fd) };
@@ -208,6 +222,26 @@ pub fn run_checked(program: &Path, arg: &str, stdin: &[u8], home: Option<&Path>,
             return Err(format!("stdin: {e}"));
         }
     }
+    // Its output is read while it runs (a full pipe would stop it): all
+    // of it, the first MAX_OUT bytes kept.
+    let (tx, rx) = std::sync::mpsc::channel();
+    {
+        use std::io::Read;
+        use std::os::fd::FromRawFd;
+        // SAFETY: we own out[0]; the File closes it.
+        let mut r = unsafe { std::fs::File::from_raw_fd(out[0]) };
+        std::thread::spawn(move || {
+            let (mut keep, mut chunk) = (Vec::new(), [0u8; 8192]);
+            while let Ok(n) = r.read(&mut chunk) {
+                if n == 0 {
+                    break;
+                }
+                let room = MAX_OUT.saturating_sub(keep.len());
+                keep.extend_from_slice(&chunk[..n.min(room)]);
+            }
+            let _ = tx.send(keep);
+        });
+    }
     // SAFETY: our own child.
     unsafe { libc::kill(pid, libc::SIGCONT) };
     let started = Instant::now();
@@ -219,20 +253,16 @@ pub fn run_checked(program: &Path, arg: &str, stdin: &[u8], home: Option<&Path>,
             break;
         }
         if started.elapsed() > limit {
-            close(out[0]);
             reap(libc::SIGKILL);
             return Err(format!("{} didn't finish in {}s", program.display(), limit.as_secs()));
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    use std::io::Read;
-    use std::os::fd::FromRawFd;
-    // SAFETY: we own out[0]; the File closes it.
-    let r = unsafe { std::fs::File::from_raw_fd(out[0]) };
-    let mut buf = Vec::new();
-    r.take(64 * 1024).read_to_end(&mut buf).map_err(|e| e.to_string())?;
-    Ok(buf)
+    rx.recv_timeout(Duration::from_secs(5)).map_err(|_| format!("{}'s output didn't end", program.display()))
 }
+
+/// The most of a checked program's output kept.
+const MAX_OUT: usize = 64 * 1024;
 
 #[cfg(test)]
 mod tests {

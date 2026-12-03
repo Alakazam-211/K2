@@ -3079,18 +3079,73 @@ impl LocalVault {
         self.rotate_kek(&Actor::System(actor.into()).stamp(), audit_action, at)
     }
 
-    /// The highest audit sequence of each of `actions` (`None`: never),
-    /// from the vault's own MAC'd chain (verified at open and on the
-    /// minute tick). K5's after-commit steps decide from it, never from a
-    /// same-user file.
+    /// The highest audit sequence of each of `actions` (`None`: never), of
+    /// `ok` rows only, from the vault's own MAC'd chain. K5's after-commit
+    /// steps decide from it, never from a same-user file. Checked here,
+    /// every call: the header's MAC (under the box key), every audit row's
+    /// MAC and the chain, and that the chain ends exactly where the header
+    /// says; only rows at or below the header's sequence count. Anything
+    /// else is tamper, and the caller stops (no retires).
     pub fn last_audit_seq(&self, actions: &[&str]) -> Result<Vec<Option<u64>>> {
+        let q: Vec<(&str, Option<&str>)> = actions.iter().map(|a| (*a, None)).collect();
+        self.last_audit_seq_for(&q)
+    }
+
+    /// [`Self::last_audit_seq`] where a query may also name the row's
+    /// `consumer` (K5's commit line carries its commit's id there).
+    pub fn last_audit_seq_for(&self, queries: &[(&str, Option<&str>)]) -> Result<Vec<Option<u64>>> {
+        let keys = self.keys.read();
         let conn = self.conn.lock();
-        let mut out = Vec::with_capacity(actions.len());
-        for a in actions {
-            let v: Option<i64> = conn.query_row("SELECT MAX(seq) FROM audit WHERE action = ?1", [a], |r| r.get(0))?;
+        let (h, mac) = load_header(&conn)?.ok_or_else(|| VaultError::tamper("the vault has no header"))?;
+        if !hmac_verify(&keys.header, &h.mac_input(), &mac) {
+            return Err(VaultError::tamper("the vault header failed its integrity check"));
+        }
+        verify_chain(&conn, &keys.audit)?;
+        let head: Option<Vec<u8>> = conn.query_row("SELECT row_mac FROM audit WHERE seq = ?1", [h.audit_seq as i64], |r| r.get(0)).optional()?;
+        let past: i64 = conn.query_row("SELECT COUNT(*) FROM audit WHERE seq > ?1", [h.audit_seq as i64], |r| r.get(0))?;
+        if head.as_deref() != Some(h.audit_mac.as_slice()) || past != 0 {
+            return Err(VaultError::tamper("the audit log doesn't end where the vault header says"));
+        }
+        let mut out = Vec::with_capacity(queries.len());
+        for (a, consumer) in queries {
+            let v: Option<i64> = match consumer {
+                None => conn.query_row(
+                    "SELECT MAX(seq) FROM audit WHERE action = ?1 AND outcome = 'ok' AND seq <= ?2",
+                    params![a, h.audit_seq as i64],
+                    |r| r.get(0),
+                )?,
+                Some(c) => conn.query_row(
+                    "SELECT MAX(seq) FROM audit WHERE action = ?1 AND consumer = ?2 AND outcome = 'ok' AND seq <= ?3",
+                    params![a, c, h.audit_seq as i64],
+                    |r| r.get(0),
+                )?,
+            };
             out.push(v.map(|s| s as u64));
         }
         Ok(out)
+    }
+
+    /// Test seam: rewrite an existing audit row's action in vault.db, as a
+    /// same-user program could (its MAC left as it was).
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn rewrite_audit_action_for_test(&self, from: &str, to: &str) {
+        let n = self.conn.lock().execute("UPDATE audit SET action = ?2 WHERE seq = (SELECT MIN(seq) FROM audit WHERE action = ?1)", params![from, to]).expect("rewrite");
+        assert_eq!(n, 1, "one row rewritten");
+    }
+
+    /// Test seam: write an audit row straight into vault.db, as a
+    /// same-user program could (no audit key): the next highest sequence,
+    /// a made-up MAC.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn plant_audit_row_for_test(&self, action: &str) {
+        let conn = self.conn.lock();
+        let seq: i64 = conn.query_row("SELECT COALESCE(MAX(seq), 0) + 1 FROM audit", [], |r| r.get(0)).expect("seq");
+        let prev: Vec<u8> = conn.query_row("SELECT row_mac FROM audit ORDER BY seq DESC LIMIT 1", [], |r| r.get(0)).unwrap_or_else(|_| vec![0u8; 32]);
+        conn.execute(
+            "INSERT INTO audit (seq, ts, action, actor, outcome, count, prev_mac, row_mac) VALUES (?1, '2026-12-03T00:00:00Z', ?2, 'system:k5-handover', 'ok', 0, ?3, ?4)",
+            params![seq, action, prev, vec![7u8; 32]],
+        )
+        .expect("plant");
     }
 
     /// The vault's audit actions, oldest first (tests and the import

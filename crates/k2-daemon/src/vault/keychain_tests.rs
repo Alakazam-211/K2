@@ -166,3 +166,32 @@ fn a_commit_the_keychain_refuses_leaves_the_vault_on_its_one_live_key() {
     check_exact(&items.get(SERVICE, "kek").expect("kek").acl, &trusted).expect("exact");
     assert_eq!(exact_acl(&trusted), items.get(SERVICE, "kek").expect("kek").acl);
 }
+
+/// An open narrows a 0.46.x key item (any list but the daemon's). If the
+/// rewrite's add or check fails, the key that just opened vault.db goes
+/// back at its name: the vault opens again on the same key.
+#[test]
+fn a_failed_narrowing_never_loses_the_box_key() {
+    for hook in ["add", "check"] {
+        let t = TestDir::new("kc-narrow");
+        let items = Arc::new(FakeItems::new());
+        let ks = store(&items);
+        let v = open(&t, &ks);
+        put(&v);
+        drop(v);
+        let key = kek(&items);
+        items.put(SERVICE, "kek", &key, open_acl());
+        if hook == "add" {
+            items.fail_add.lock().unwrap().push("kek".into());
+        } else {
+            items.garble_add.lock().unwrap().push("kek".into());
+        }
+        let v = open(&t, &ks);
+        assert_eq!(kek(&items), key, "{hook}: the same key, still there");
+        check_exact(&items.get(SERVICE, "kek").unwrap().acl, &items.trusted(&daemon()).unwrap()).unwrap_or_else(|e| panic!("{hook}: {e}"));
+        reads(&v);
+        drop(v);
+        let v = open(&t, &ks);
+        reads(&v);
+    }
+}

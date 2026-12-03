@@ -95,7 +95,7 @@ bite "after commit: a failed re-key goes on to the retires" "$A" \
                 }
                 return Err(format!(\"the re-key: {e}\"));
             }
-            if !sys.chain()?.ok_or(\"the vault went away\")?.rekeyed() {
+            if !sys.chain(&id)?.ok_or(\"the vault went away\")?.rekeyed() {
                 return Err(\"the re-key finished but the audit chain doesn't show it\".into());
             }" "            let _ = sys.rekey();" \
     k2-client --lib -- k5_bridge::after_commit::tests::t42
@@ -159,6 +159,45 @@ bite "vault: two key changes at once" crates/k2-vault/src/vault.rs \
 bite "vault: a store commits whatever is staged" crates/k2-vault/src/keystore/mod.rs \
     "        Some(_) => Err(next_changed())," "        Some(_) => Ok(())," \
     k2-vault --lib keystore::file::tests::rotation_and_remove
+
+# Round 3, MUST-2: a narrowing rewrite that fails puts the bytes it holds
+# back (the box key is never lost).
+bite "narrow: no put-back after a failed add" crates/k2-client/src/keychain_exact.rs \
+    "        // it is: nothing of ours went into it.
+        return Err(put_back(items, e));" "        // it is: nothing of ours went into it.
+        return Err(e);" \
+    k2-client --lib -- keychain_exact::tests::a_failed_rewrite_puts_back
+bite "narrow: no put-back after a failed check" crates/k2-client/src/keychain_exact.rs \
+    "        let _ = items.delete(service, account);
+        return Err(put_back(items, e));" "        let _ = items.delete(service, account);
+        return Err(e);" \
+    k2-client --lib -- keychain_exact::tests::a_failed_rewrite_puts_back
+# Round 3, MUST-1: the re-key is read from a checked chain only.
+bite "audit read: a planted row counts" crates/k2-vault/src/vault.rs \
+    "        verify_chain(&conn, &keys.audit)?;
+        let head: Option<Vec<u8>>" "        let head: Option<Vec<u8>>" \
+    k2-vault --test handover_rekey_steps a_rewritten_row
+bite "audit read: rows past the header count" crates/k2-vault/src/vault.rs \
+    "        verify_chain(&conn, &keys.audit)?;
+        let head: Option<Vec<u8>> = conn.query_row(\"SELECT row_mac FROM audit WHERE seq = ?1\", [h.audit_seq as i64], |r| r.get(0)).optional()?;
+        let past: i64 = conn.query_row(\"SELECT COUNT(*) FROM audit WHERE seq > ?1\", [h.audit_seq as i64], |r| r.get(0))?;
+        if head.as_deref() != Some(h.audit_mac.as_slice()) || past != 0 {" "        {" \
+    k2-vault --test handover_rekey_steps a_planted_rekey_row
+bite "audit read: an earlier switch's commit line counts" crates/k2-vault/src/vault.rs \
+    "WHERE action = ?1 AND consumer = ?2 AND outcome" "WHERE action = ?1 AND (consumer = ?2 OR 1) AND outcome" \
+    k2-vault --test handover_rekey_steps the_commit_line_is_this_commits
+# SHOULD A: the pinned readers' signatures are checked, not only their text.
+bite "readers: the declared text is enough" crates/k2-client/src/keychain_exact.rs \
+    "        items.check_signature(&r.path, &r.requirement)?;" "" \
+    k2-client --lib -- k5_bridge::receive::tests::m1
+# NIT: an origin with a control character is never bound.
+bite "origin: control characters pass" "$R" \
+    "        && !s.chars().any(char::is_control)" "" \
+    k2-client --lib -- k5_bridge::receive::tests::an_origin_with_a_control
+# Keeper: a commit with nothing staged by this process is refused.
+bite "keeper: commits a key it didn't stage" crates/k2-vault/src/keystore/keeper.rs \
+    "        if *g != Some(sha(expected)) {" "        if g.is_some_and(|h| h != sha(expected)) {" \
+    k2-vault --lib keystore::keeper::tests::keeper_round_trip
 
 echo "k5-receiver-bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

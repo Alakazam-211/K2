@@ -367,6 +367,7 @@ fn an_app_set_must_bind_each_sign_in_to_its_origin() {
     });
     assert!(matches!(end, End::Refused(Refusal { code: "bad-app-set", .. })));
     assert!(plain_origin("https://a.b:1") && !plain_origin("https://a.b") && !plain_origin("https://a.b:1/x") && !plain_origin("ftp://a:1"));
+    assert!(!plain_origin("https://a\n.b:1") && !plain_origin("https://a\u{7f}b:1") && !plain_origin("https://a.b:1\r"), "control characters");
 }
 
 /// M3 / V1: if the retire hash item can't be made exactly ours, the app set

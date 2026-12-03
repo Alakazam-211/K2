@@ -162,17 +162,15 @@ impl<T: KeeperTransport> KeyStore for KeeperKeyStore<T> {
         Ok(k)
     }
 
-    /// The expected key must be the one this process staged. After a
-    /// restart (the open's settle) nothing was staged here: the settle
-    /// passes the key it decided from vault.db, and the helper's staged key
-    /// is the only one there is (no verb stages without printing it to
-    /// this daemon).
+    /// The expected key must be the one this process staged; nothing
+    /// staged here is refused too (a key another caller staged through the
+    /// helper is never committed on this word). After a restart the open's
+    /// settle finishes through `commit_staged_at_open` instead (this store's
+    /// `load_next` can't hand the staged key back).
     fn commit_next(&self, expected: &Key32) -> Result<()> {
         let mut g = self.staged.lock();
-        if let Some(h) = *g {
-            if h != sha(expected) {
-                return Err(super::next_changed());
-            }
+        if *g != Some(sha(expected)) {
+            return Err(super::next_changed());
         }
         self.t.call(&["keep", "kek", "commit"])?;
         *g = None;
@@ -343,6 +341,7 @@ mod tests {
         // Never counts down.
         ks.set_anchor(&Anchor { gen: 1, ..Default::default() }).expect("noop");
         assert_eq!(ks.anchor().expect("a").expect("some").gen, 3);
+        assert_eq!(ks.commit_next(&k).expect_err("nothing staged here").code, crate::keystore::NEXT_CHANGED);
         let n = ks.stage_next().expect("stage");
         assert_eq!(ks.commit_next(&k).expect_err("not the staged key").code, crate::keystore::NEXT_CHANGED);
         ks.commit_next(&n).expect("commit");

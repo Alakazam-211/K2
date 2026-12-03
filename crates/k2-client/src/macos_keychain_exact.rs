@@ -39,6 +39,9 @@ extern "C" {
     // The same shape k5_bridge::mac::code declares it with.
     fn SecRequirementCreateWithString(text: CFStringRef, flags: u32, requirement: *mut *const c_void) -> i32;
     fn SecAccessCreate(descriptor: CFStringRef, trusted_list: CFArrayRef, access: *mut SecAccessRef) -> i32;
+    // The same shapes k5_bridge::mac::code declares them with.
+    fn SecStaticCodeCreateWithPath(path: core_foundation::url::CFURLRef, flags: u32, out: *mut *const c_void) -> i32;
+    fn SecStaticCodeCheckValidity(code: *const c_void, flags: u32, req: *const c_void) -> i32;
     fn SecAccessCopyACLList(access: SecAccessRef, acl_list: *mut CFArrayRef) -> i32;
     fn SecACLCopyAuthorizations(acl: SecACLRef) -> CFArrayRef;
     fn SecACLCopyContents(acl: SecACLRef, application_list: *mut CFArrayRef, description: *mut CFStringRef, prompt_selector: *mut u16) -> i32;
@@ -263,6 +266,33 @@ impl ExactItems for MacItems {
 
     fn trusted(&self, paths: &[PathBuf]) -> Result<Vec<TrustedApp>, ExactError> {
         trusted_refs(paths).map(|(_, apps)| apps)
+    }
+
+    fn check_signature(&self, path: &std::path::Path, requirement: &str) -> Result<(), ExactError> {
+        /// `kSecCSCheckAllArchitectures | kSecCSStrictValidate`.
+        const FLAGS: u32 = (1 << 0) | (1 << 4);
+        let url = core_foundation::url::CFURL::from_path(path, false).ok_or_else(|| ExactError::NoIdentity(format!("{}: not a path", path.display())))?;
+        let mut code: *const c_void = ptr::null();
+        // SAFETY: url lives for the call; code is an out pointer.
+        let st = unsafe { SecStaticCodeCreateWithPath(url.as_concrete_TypeRef(), 0, &mut code) };
+        if st != errSecSuccess || code.is_null() {
+            return Err(ExactError::NoIdentity(format!("{}: no code signature ({st})", path.display())));
+        }
+        let code = Owned(code as CFTypeRef);
+        let t = CFString::new(requirement);
+        let mut req: *const c_void = ptr::null();
+        // SAFETY: t lives for the call; req is an out pointer.
+        let st = unsafe { SecRequirementCreateWithString(t.as_concrete_TypeRef(), 0, &mut req) };
+        if st != errSecSuccess || req.is_null() {
+            return Err(status("compile a code requirement", st));
+        }
+        let req = Owned(req as CFTypeRef);
+        // SAFETY: live static code and requirement.
+        let st = unsafe { SecStaticCodeCheckValidity(code.0 as *const c_void, FLAGS, req.0 as *const c_void) };
+        if st != errSecSuccess {
+            return Err(ExactError::NoIdentity(format!("{}: the signature doesn't check against its pin ({st})", path.display())));
+        }
+        Ok(())
     }
 
     fn canonical_requirement(&self, text: &str) -> Result<String, ExactError> {

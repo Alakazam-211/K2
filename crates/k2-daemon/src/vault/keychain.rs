@@ -72,6 +72,9 @@ impl KeychainKeyStore {
     fn read_with_dialogs(account: &str) -> Result<Option<Vec<u8>>, VaultError> {
         // One Security call at a time across K2's keychain code (the
         // interaction setting the other calls switch off is process-wide).
+        // Held on purpose while a Keychain dialog is up: another call that
+        // switched dialogs off in between would make this read fail
+        // instead of asking. Other Keychain calls wait for the answer.
         let _one = k2_core::macos_keychain::fw_lock();
         match security_framework::passwords::get_generic_password(SERVICE, account) {
             Ok(v) => Ok(Some(v)),
@@ -241,13 +244,31 @@ impl KeyStore for KeychainKeyStore {
     /// After the open checked vault.db against the key: a key item that
     /// isn't exactly this store's (written before 0.46.20, or with a wider
     /// list) is written again with the daemon-only list.
+    ///
+    /// The bytes in hand (the key that just opened vault.db) are the
+    /// fallback: a probe item proves a narrow write works here first, and
+    /// if the rewrite's add or check fails the same bytes go back at the
+    /// name, so the only box key is never lost.
     fn tighten_access(&self) -> Result<(), VaultError> {
-        if self.exact(KEK)? == Some(false) {
-            let Some(mut v) = self.read(KEK)? else { return Ok(()) };
-            let k = Self::key_from(std::mem::take(&mut v))?;
-            self.write_key(KEK, k.as_bytes())?;
+        if self.exact(KEK)? != Some(false) {
+            return Ok(());
         }
-        Ok(())
+        let Some(mut v) = self.read(KEK)? else { return Ok(()) };
+        let k = Self::key_from(std::mem::take(&mut v))?;
+        let held = zeroize::Zeroizing::new(k.as_bytes().to_vec());
+        let read_old = || -> Result<Option<Vec<u8>>, ExactError> { Ok(Some(held.to_vec())) };
+        match keychain_exact::move_to_exact(self.items.as_ref(), SERVICE, KEK, None, &self.trusted, &read_old) {
+            Ok(keychain_exact::Moved::Moved(mut b)) | Ok(keychain_exact::Moved::AlreadyExact(mut b)) => {
+                b.zeroize();
+                Ok(())
+            }
+            Ok(keychain_exact::Moved::NotMoved(mut b, why)) => {
+                b.zeroize();
+                Err(VaultError::new("keychain_access_mismatch", 500, format!("the vault key's Keychain item wasn't narrowed to K2's daemon ({why}); it keeps its key")))
+            }
+            Ok(keychain_exact::Moved::Missing) => Err(VaultError::internal("the vault key's Keychain item went away while it was narrowed")),
+            Err(e) => Err(VaultError::new("keychain_error", 500, format!("couldn't narrow the vault key's Keychain item ({e})"))),
+        }
     }
 }
 

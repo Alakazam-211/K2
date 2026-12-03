@@ -236,3 +236,47 @@ fn a_process_ended_at_each_rekey_step_leaves_one_live_key() {
         assert!(!k2_key_opens(t.path(), &k).1, "{step:?}: the old key is dead after the retry");
     }
 }
+
+/// K5's after-commit decides "re-keyed" from the audit chain. A row
+/// written straight into vault.db (a same-user program, no audit key)
+/// never counts: the read is tamper and K5 stops, with no retires.
+#[test]
+fn a_planted_rekey_row_is_tamper_never_done() {
+    let t = TestDir::new("rekey-planted");
+    let v = open_with(t.path(), Arc::new(FakeKeyStore::new())).expect("open");
+    put_secret(&v);
+    v.audit_note(ACTION, &Actor::System(ACTOR.into()), "from K2 0.46.20").expect("commit line");
+    let seqs = v.last_audit_seq(&[ACTION, "k5-handover-rekey"]).expect("verified read");
+    assert!(seqs[0].is_some() && seqs[1].is_none(), "{seqs:?}");
+    v.plant_audit_row_for_test("k5-handover-rekey");
+    let e = v.last_audit_seq(&[ACTION, "k5-handover-rekey"]).expect_err("a planted row is refused");
+    assert_eq!(e.code, "vault_tamper", "{} {}", e.code, e.hint);
+}
+
+/// An earlier row rewritten into a re-key line (its MAC kept, the chain's
+/// end untouched) is tamper too: every row's MAC is checked on the read.
+#[test]
+fn a_rewritten_row_is_tamper_never_done() {
+    let t = TestDir::new("rekey-rewritten");
+    let v = open_with(t.path(), Arc::new(FakeKeyStore::new())).expect("open");
+    v.audit_note("an-early-line", &Actor::System(ACTOR.into()), "x").expect("line");
+    put_secret(&v);
+    v.audit_note(ACTION, &Actor::System(ACTOR.into()), "from K2 0.46.20").expect("commit line");
+    assert_eq!(v.last_audit_seq(&["k5-handover-rekey"]).expect("verified read"), vec![None]);
+    v.rewrite_audit_action_for_test("an-early-line", "k5-handover-rekey");
+    let e = v.last_audit_seq(&["k5-handover-rekey"]).expect_err("a rewritten row is refused");
+    assert_eq!(e.code, "vault_tamper", "{} {}", e.code, e.hint);
+}
+
+/// The commit line carries its commit's id: a line from an earlier switch
+/// never counts for this one.
+#[test]
+fn the_commit_line_is_this_commits() {
+    let t = TestDir::new("rekey-commit-id");
+    let v = open_with(t.path(), Arc::new(FakeKeyStore::new())).expect("open");
+    v.audit_note(ACTION, &Actor::System(ACTOR.into()), "marker:first").expect("line");
+    assert_eq!(v.last_audit_seq_for(&[(ACTION, Some("marker:now"))]).expect("read"), vec![None]);
+    v.audit_note(ACTION, &Actor::System(ACTOR.into()), "marker:now").expect("line");
+    let now = v.last_audit_seq_for(&[(ACTION, Some("marker:now")), (ACTION, None)]).expect("read");
+    assert!(now[0].is_some() && now[0] == now[1], "{now:?}");
+}

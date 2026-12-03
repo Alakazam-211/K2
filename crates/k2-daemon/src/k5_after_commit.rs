@@ -19,20 +19,21 @@ fn rekey() -> Result<(), String> {
     v.rekey_as_system(ACTOR, REKEY_AUDIT).map_err(|e| format!("{}: {}", e.code, e.hint))
 }
 
-/// The chain, or `None` when this computer has no vault at all.
-fn chain() -> Result<Option<Chain>, String> {
-    let home = k2_core::paths::k2_home();
-    if !crate::vault::vault_dir(&home).join("vault.db").exists() {
-        return Ok(None);
-    }
+/// The chain for commit `id`, from the open vault (`vault::get()`, never a
+/// file's presence): K5's daemon always opens or creates its vault, so a
+/// vault that isn't open is a stop (tried again at the next start), never
+/// "nothing to re-key". The read checks the header, every row's MAC and
+/// the chain's end (`last_audit_seq_for`); tamper stops it too.
+fn chain(id: &str) -> Result<Option<Chain>, String> {
     let v = crate::vault::get().map_err(|e| format!("the vault isn't open ({})", e.code))?;
-    let seqs = v.last_audit_seq(&[COMMIT_AUDIT, REKEY_AUDIT]).map_err(|e| e.hint)?;
+    let seqs = v.last_audit_seq_for(&[(COMMIT_AUDIT, Some(id)), (REKEY_AUDIT, None)]).map_err(|e| format!("{}: {}", e.code, e.hint))?;
     Ok(Some(Chain { commit: seqs[0], rekey: seqs[1] }))
 }
 
-fn add_commit_line(detail: &str) -> Result<(), String> {
+/// The commit line, carrying commit `id` (the marker's).
+fn add_commit_line(id: &str) -> Result<(), String> {
     let v = crate::vault::get().map_err(|e| format!("the vault isn't open ({})", e.code))?;
-    v.audit_note(COMMIT_AUDIT, &k2_vault::policy::Actor::System(ACTOR.into()), detail).map_err(|e| e.hint)
+    v.audit_note(COMMIT_AUDIT, &k2_vault::policy::Actor::System(ACTOR.into()), id).map_err(|e| e.hint)
 }
 
 /// Start the steps on their own thread (they run K2's programs and the

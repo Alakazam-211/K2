@@ -353,6 +353,9 @@ fn m1_readers_must_be_our_signed_k5() {
         ("our team, another program", Box::new(|i| {
             i.signed.lock().unwrap().insert(DAEMON.into(), crate::k5_bridge::peer::designated_requirement("dev.k5.app.screen"));
         })),
+        ("the right declared text, a signature that doesn't check", Box::new(|i| {
+            i.bad_signature.lock().unwrap().push(DAEMON.into());
+        })),
         ("the app and the daemon swapped", Box::new(|i| {
             let mut s = i.signed.lock().unwrap();
             let (a, d) = (s[APP].clone(), s[DAEMON].clone());
@@ -807,4 +810,13 @@ fn no_core_dumps_for_good() {
     let back = libc::rlimit { rlim_cur: 1 << 20, rlim_max: 1 << 20 };
     // SAFETY: a valid rlimit.
     assert_ne!(unsafe { libc::setrlimit(libc::RLIMIT_CORE, &back) }, 0, "raised again");
+}
+
+/// An origin with a control character is never one a sign-in binds to.
+#[test]
+fn an_origin_with_a_control_character_isnt_plain() {
+    assert!(plain_origin("https://lab.k2.dev:443"));
+    for o in ["https://lab\n.k2.dev:443", "https://lab.k2.dev\u{0}:443", "https://lab.k2.dev:443\n", "https://lab\u{1b}[2J:443"] {
+        assert!(!plain_origin(o), "{o:?}");
+    }
 }

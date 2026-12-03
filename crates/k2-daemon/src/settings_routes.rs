@@ -1475,7 +1475,10 @@ mod tests {
             }
             let a_old = format!("{}\nmy notes\n", std::fs::read_to_string(skill(&ws_a)).expect("a").trim_end());
             std::fs::write(skill(&ws_a), &a_old).expect("a tail");
-            let b_edit = std::fs::read_to_string(skill(&ws_b)).expect("b").replacen("# K2 Zen Gardens", "# My Zen notes", 1);
+            // The skill's heading names the brand's product ("# K2 Zen Gardens" in brand k2).
+            let b_seeded = std::fs::read_to_string(skill(&ws_b)).expect("b");
+            let b_edit = b_seeded.replacen(&format!("# {} Zen Gardens", k2_core::brand::PRODUCT_NAME), "# My Zen notes", 1);
+            assert_ne!(b_edit, b_seeded, "the hand edit changed the seeded skill");
             std::fs::write(skill(&ws_b), &b_edit).expect("b edit");
             let old_body = generate_k2_zen_skill_for(false);
             let on_body = generate_k2_zen_skill_for(true);

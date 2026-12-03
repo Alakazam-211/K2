@@ -11327,6 +11327,17 @@ async fn handle_one_request(
             }
             let label_caller =
                 label_caller_for(scoped_principal.is_some(), &query, state.token.as_str());
+            // A Member login names no workspace on a nested address (the
+            // tunnel claim/unclaim rule). An agent's passport stamps its own
+            // workspace above and is never asked.
+            if scoped_principal.is_none()
+                && matches!(p, "/cli/publish/subdomain/claim" | "/cli/publish/subdomain/unclaim")
+            {
+                if let Some(refused) = crate::misc_routes::member_workspace_target_refusal(&label_caller, &params) {
+                    super::http::send_response(&mut *stream, refused.status, refused.content_type, &refused.body).await;
+                    return DispatchOutcome::Done;
+                }
+            }
             // S13 (§8.2): `run` maps an agent's new --cmd onto the App rules.
             let publish_who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
             let p_owned = p.to_string();

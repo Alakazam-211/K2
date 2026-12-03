@@ -11,6 +11,10 @@
 //! - LLM tokens: a Member renames and removes only the tokens they added;
 //!   anyone else's is Admin and above (403 `admin_required`).
 //! - The Claude sign-in scheduler install and removal: Admin.
+//! - Nested addresses (`/cli/tunnel/subdomains/*` and, for a login,
+//!   `/cli/publish/subdomain/*` claim and unclaim): a Member login that
+//!   names a workspace gets 403 `admin_required`; Admins, the owner and an
+//!   agent's own passport keep them. `ownerDisplayName`: the Owner only.
 //!
 //! ISOLATION: the login store and `$HOME` are process-wide, so every test
 //! holds `TEST_LOCK` and runs in a fresh temp `$HOME`.
@@ -583,5 +587,75 @@ async fn an_admin_and_the_owner_name_workspaces_on_nested_addresses() {
         let r = subdomain(port, "claim", token, &format!("label={label}&project={to}"));
         assert_eq!(r.status, 200, "claim ({who}): {}", r.body);
         assert_eq!(label_holder(label).as_deref(), Some(to.as_str()), "claimed ({who})");
+    }
+}
+
+/// `/cli/publish/subdomain/{claim,unclaim}` with a login, params on the query.
+fn publish_subdomain(port: u16, verb: &str, token: &str, query: &str) -> Resp {
+    http(port, "POST", &format!("/cli/publish/subdomain/{verb}?token={token}&{query}"), None, Some(""))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_names_no_workspace_on_the_publish_subdomain_routes() {
+    let _g = lock();
+    let _home = HomeEnv::set();
+    let d = test_harness::start(OWNER_TOKEN).await;
+    let port = d.port;
+    let member = add_login("msw_pub_member", Role::Member);
+    let ws_a = workspace("mswpuba");
+    let ws_b = workspace("mswpubb");
+    let held = "msw-pub-held";
+    let free = "msw-pub-free";
+    hold_label(held, &ws_a);
+
+    for (verb, label, ws) in [
+        ("unclaim", held, &ws_a),
+        ("claim", held, &ws_b),
+        ("claim", free, &ws_b),
+    ] {
+        for key in ["project", "project_path"] {
+            for value in [ws.as_str(), "%20", ""] {
+                let r = publish_subdomain(port, verb, &member, &format!("label={label}&{key}={value}"));
+                assert_member_refused(&format!("publish {verb} {label} with {key}='{value}' (member)"), &r);
+            }
+        }
+    }
+    let r = publish_subdomain(port, "claim", &member, &format!("label={free}&project={ws_b}&check=1"));
+    assert_member_refused("publish claim check=1 (member)", &r);
+    assert_eq!(label_holder(held).as_deref(), Some(ws_a.as_str()), "the other workspace keeps it");
+    assert_eq!(label_holder(free), None, "nothing claimed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_publish_subdomain_routes_keep_agents_admins_and_the_owner() {
+    let _g = lock();
+    let _home = HomeEnv::set();
+    let d = test_harness::start(OWNER_TOKEN).await;
+    let port = d.port;
+    let admin = add_login("msw_pub_admin", Role::Admin);
+    let owner_login = add_login("msw_pub_owner", Role::Owner);
+    let (agent_ws, passport) = agent_workspace("mswpubagent");
+    let ws_a = workspace("mswpubma");
+
+    // An agent's passport claims and releases its own workspace's label.
+    let own = "msw-pub-agent";
+    let r = http(port, "POST", &format!("/cli/publish/subdomain/claim?label={own}"), Some(&passport), Some(""));
+    assert_eq!(r.status, 200, "agent claim: {}", r.body);
+    assert_eq!(label_holder(own).as_deref(), Some(agent_ws.as_str()), "the agent's own workspace");
+    let r = http(port, "POST", &format!("/cli/publish/subdomain/unclaim?label={own}"), Some(&passport), Some(""));
+    assert_eq!(r.status, 200, "agent unclaim: {}", r.body);
+    assert_eq!(r.json()["removed"], Value::Bool(true), "agent unclaim");
+    assert_eq!(label_holder(own), None, "released by the agent");
+
+    // Owner and Admin logins and the owner token name a workspace, as before.
+    let label = "msw-pub-managed";
+    for (who, token) in [("admin", admin.as_str()), ("owner login", owner_login.as_str()), ("owner token", OWNER_TOKEN)] {
+        let r = publish_subdomain(port, "claim", token, &format!("label={label}&project={ws_a}"));
+        assert_eq!(r.status, 200, "claim ({who}): {}", r.body);
+        assert_eq!(label_holder(label).as_deref(), Some(ws_a.as_str()), "claimed ({who})");
+        let r = publish_subdomain(port, "unclaim", token, &format!("label={label}&project={ws_a}"));
+        assert_eq!(r.status, 200, "unclaim ({who}): {}", r.body);
+        assert_eq!(r.json()["removed"], Value::Bool(true), "unclaim ({who})");
+        assert_eq!(label_holder(label), None, "released ({who})");
     }
 }

@@ -2518,7 +2518,7 @@ fn resolve_project_id(conn: &rusqlite::Connection, project: &str) -> Result<Stri
     .map_err(|_| format!("no registered workspace matches {project:?}"))
 }
 
-/// The workspace keys `/cli/tunnel/subdomains/{claim,unclaim}` read.
+/// The workspace keys the nested-address claim and unclaim routes read.
 const WORKSPACE_TARGET_KEYS: &[&str] = &["project", "project_path"];
 
 /// `/cli/tunnel/subdomains/{claim,unclaim}` from a Member login that sends
@@ -2528,7 +2528,8 @@ const WORKSPACE_TARGET_KEYS: &[&str] = &["project", "project_path"];
 /// nested address is an Owner or Admin decision; the owner token and
 /// Owner/Admin logins keep it. Agents never reach these routes (`token_ok`
 /// refuses a passport): they use `/cli/publish/subdomain/*`, which stamps
-/// their own workspace.
+/// their own workspace. A login on `/cli/publish/subdomain/{claim,unclaim}`
+/// (no passport) is asked the same.
 pub fn member_workspace_target_refusal(
     caller: &crate::label_owner::Caller,
     params: &HashMap<String, String>,

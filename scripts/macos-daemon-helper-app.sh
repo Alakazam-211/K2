@@ -467,15 +467,24 @@ _k2_standalone_cargo() {
         K2_EXPORT_EMBED="$exp"
         K2_REQUIRE_EXPORT_EMBED=1
         export K2_PTYD_EMBED K2_REQUIRE_PTYD_EMBED K2_EXPORT_EMBED K2_REQUIRE_EXPORT_EMBED
-        k2_path_mapped cargo build --release "${K2_MAC_SIDECAR_CARGO_ARGS[@]}" \
-            || { echo "FATAL: standalone k2-daemon build (embedding k2-ptyd) failed" >&2; exit 1; }
-        assert_daemon_embeds_ptyd "${CARGO_TARGET_DIR:-target}/release/k2-daemon" || exit 1
-        assert_daemon_embeds_export "${CARGO_TARGET_DIR:-target}/release/k2-daemon" || exit 1
-        if declare -F assert_daemon_oauth_not_placeholder >/dev/null; then
-            assert_daemon_oauth_not_placeholder "${CARGO_TARGET_DIR:-target}/release/k2-daemon" || exit 1
+        # K2_MAC_TARGET (the Intel Mac's daemon, k2-daemon-macos-x86_64):
+        # the same cross target as its app's Step 2 build, so its crates are
+        # reused too; empty = the host's own arch, as before.
+        rel="${CARGO_TARGET_DIR:-target}/release"
+        targs=()
+        if [ -n "${K2_MAC_TARGET:-}" ]; then
+            targs=(--target "$K2_MAC_TARGET")
+            rel="${CARGO_TARGET_DIR:-target}/$K2_MAC_TARGET/release"
         fi
-        k2_assert_no_build_paths "${CARGO_TARGET_DIR:-target}/release/k2-daemon" || exit 1
-        cp "${CARGO_TARGET_DIR:-target}/release/k2-daemon" "$out" || exit 1
+        k2_path_mapped cargo build --release "${K2_MAC_SIDECAR_CARGO_ARGS[@]}" ${targs[@]+"${targs[@]}"} \
+            || { echo "FATAL: standalone k2-daemon build (embedding k2-ptyd) failed" >&2; exit 1; }
+        assert_daemon_embeds_ptyd "$rel/k2-daemon" || exit 1
+        assert_daemon_embeds_export "$rel/k2-daemon" || exit 1
+        if declare -F assert_daemon_oauth_not_placeholder >/dev/null; then
+            assert_daemon_oauth_not_placeholder "$rel/k2-daemon" || exit 1
+        fi
+        k2_assert_no_build_paths "$rel/k2-daemon" || exit 1
+        cp "$rel/k2-daemon" "$out" || exit 1
     )
 }
 

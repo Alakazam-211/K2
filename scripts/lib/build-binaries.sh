@@ -16,6 +16,14 @@
 #      x86_64), its own cargo call right after the sidecars
 #      (k2_build_mac_k5_cli below).
 #
+# K2_MAC_TARGET (0.47.0, the Intel Mac): empty = the build Mac's own arch,
+# exactly as before (target/release, the Apple silicon app). x86_64-apple-darwin
+# = the Intel Mac's own app, cross-built: tauri build and the sidecars get
+# --target, everything lands in target/x86_64-apple-darwin/release (its
+# bundle in .../bundle/macos), and the k5 command's program is the x86_64
+# slice of the universal build, thinned (no universal file in the Intel app).
+# k2_mac_out_dir names the folder; the callers pass the app under it.
+#
 # Every cargo call here (and Step 8.5's) runs under the release path maps
 # (scripts/lib/build-paths.sh: $HOME, the checkout and the cargo home never
 # reach a binary), and the finished K2.app is checked for them: every file
@@ -81,6 +89,27 @@ k2_mac_build_env() {
     export CMAKE_POLICY_VERSION_MINIMUM="${CMAKE_POLICY_VERSION_MINIMUM:-3.5}"
 }
 
+# The one Mac target besides the host (Rosson 12-03: a separate Intel app,
+# never universal). Anything else is refused before a build starts.
+k2_mac_target_check() {
+    case "${K2_MAC_TARGET:-}" in
+        ""|x86_64-apple-darwin) return 0 ;;
+        *) echo "FATAL: K2_MAC_TARGET='${K2_MAC_TARGET}': the Mac build knows the host's own arch (empty) and x86_64-apple-darwin" >&2; return 1 ;;
+    esac
+}
+
+# k2_mac_out_dir: where this target's release binaries and bundle land
+# (target/release, or target/<triple>/release with K2_MAC_TARGET).
+k2_mac_out_dir() {
+    if [ -n "${K2_MAC_TARGET:-}" ]; then printf 'target/%s/release' "$K2_MAC_TARGET"; else printf 'target/release'; fi
+}
+
+# The cargo / tauri arguments for K2_MAC_TARGET (none for the host).
+k2_mac_target_args() {
+    K2_MAC_TARGET_ARGS=()
+    if [ -n "${K2_MAC_TARGET:-}" ]; then K2_MAC_TARGET_ARGS=(--target "$K2_MAC_TARGET"); fi
+}
+
 # Why `target/release/build/llama-cpp-sys-2-*` (and prost-build's) had to be
 # deleted by hand: the `cmake` crate (0.1.58) runs `cmake` configure ONLY
 # when `<OUT_DIR>/build/CMakeCache.txt` does not exist yet. A configure that
@@ -91,7 +120,8 @@ k2_mac_build_env() {
 # a good cache is never touched, so nothing rebuilds that didn't need to.
 k2_clear_failed_cmake_dirs() {
     local profile_dir cache dir
-    for profile_dir in target/release/build target/debug/build "${K2_MAC_TAURI_TARGET_DIR:-target/tauri}/release/build"; do
+    for profile_dir in target/release/build target/debug/build "${K2_MAC_TAURI_TARGET_DIR:-target/tauri}/release/build" \
+        target/x86_64-apple-darwin/release/build "${K2_MAC_TAURI_TARGET_DIR:-target/tauri}/x86_64-apple-darwin/release/build"; do
         [ -d "$profile_dir" ] || continue
         for cache in "$profile_dir"/*/out/build/CMakeCache.txt; do
             [ -f "$cache" ] || continue
@@ -134,9 +164,11 @@ k2_mac_build_jobs() {
 # `tauri build` into its own target dir; output prefixed "[tauri]".
 _k2_tauri_build_bg() {
     local dir="$1"
+    k2_mac_target_args
     (
         set -o pipefail
-        CARGO_TARGET_DIR="$dir" CARGO_BUILD_JOBS="$K2_MAC_TAURI_JOBS" k2_path_mapped bun run tauri build 2>&1 \
+        CARGO_TARGET_DIR="$dir" CARGO_BUILD_JOBS="$K2_MAC_TAURI_JOBS" k2_path_mapped bun run tauri build \
+            ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"} 2>&1 \
             | awk '{ print "  [tauri] " $0; fflush() }'
     )
 }
@@ -146,7 +178,8 @@ _k2_tauri_build_bg() {
 # feature resolution (see the header); k2_build_standalone_macos_daemon
 # uses the same array.
 _k2_mac_sidecar_cargo() {
-    k2_path_mapped cargo build --release "${K2_MAC_SIDECAR_CARGO_ARGS[@]}"
+    k2_mac_target_args
+    k2_path_mapped cargo build --release "${K2_MAC_SIDECAR_CARGO_ARGS[@]}" ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"}
 }
 
 # The k5 command's program (crates/k5-cli), shipped off by default: only
@@ -198,6 +231,18 @@ k2_build_mac_k5_cli() {
     python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-k5-cli.py" "$dest" cli/k2 macos || return 1
 }
 
+# k2_thin_mac_k5_cli <universal> <dest>: the Intel app's k5 command program,
+# the x86_64 slice of the universal build (the same compile, no second
+# one), checked as a thin x86_64 Mach-O with this version's mark.
+k2_thin_mac_k5_cli() {
+    local uni="$1" dest="$2"
+    mkdir -p "$(dirname "$dest")" || return 1
+    lipo -thin x86_64 -output "$dest" "$uni" \
+        || { echo "FATAL: lipo could not take the x86_64 slice of $uni" >&2; return 1; }
+    chmod 0755 "$dest" || return 1
+    python3 -I "$(dirname "${BASH_SOURCE[0]}")/check-k5-cli.py" "$dest" cli/k2 macos-x86_64 || return 1
+}
+
 # k2_check_bundled_dfn3 <resource-dir>: the built app carries the four
 # DeepFilterNet3 files under dfn3/, and the weights hash to the pin
 # (scripts/fetch-dfn3.sh's DFN3_WEIGHTS_SHA256). Loud on any miss. Run from
@@ -228,7 +273,20 @@ k2_check_bundled_notices() {
 # Returns non-zero (after a FATAL line) on any failure.
 k2_build_mac_binaries() {
     local app="$1"
-    local out="target/release"
+    k2_mac_target_check || return 1
+    local out k5_out k5_kind="universal"
+    out="$(k2_mac_out_dir)"
+    k5_out="$out/k5-universal/k5-cli"
+    if [ -n "${K2_MAC_TARGET:-}" ]; then k5_kind="x86_64"; fi
+    k2_mac_target_args
+    # A cross build must be asked for the app it makes (its own folder), so
+    # nothing later signs or packs the host-arch app by mistake.
+    if [ -n "${K2_MAC_TARGET:-}" ]; then
+        case "$app" in
+            "$out"/bundle/macos/*.app) ;;
+            *) echo "FATAL: k2_build_mac_binaries: $app is not under $out/bundle/macos (K2_MAC_TARGET=$K2_MAC_TARGET)" >&2; return 1 ;;
+        esac
+    fi
 
     k2_mac_build_env
     k2_clear_failed_cmake_dirs
@@ -244,21 +302,25 @@ k2_build_mac_binaries() {
 
     if [ "${K2_MAC_BUILD_PARALLEL:-1}" = "0" ]; then
         echo ""; echo "  Build 1/2: tauri build (frontend + k2 + bundle)..."
-        k2_path_mapped bun run tauri build || { echo "FATAL: tauri build failed" >&2; return 1; }
+        k2_path_mapped bun run tauri build ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"} || { echo "FATAL: tauri build failed" >&2; return 1; }
         [ -d "$app" ] || { echo "FATAL: $app missing after tauri build" >&2; return 1; }
 
         echo ""; echo "  Build 2/2: k2-daemon, k2-power-helper, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd (one cargo call)..."
         _k2_mac_sidecar_cargo \
             || { echo "FATAL: sidecar build (k2-daemon, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd) failed" >&2; return 1; }
         k2_build_mac_k5_cli "$out/k5-universal/k5-cli" || return 1
+        if [ "$k5_kind" = x86_64 ]; then k2_thin_mac_k5_cli "$out/k5-universal/k5-cli" "$out/k5-x86_64/k5-cli" || return 1; k5_out="$out/k5-x86_64/k5-cli"; fi
     else
-        local tdir="${K2_MAC_TAURI_TARGET_DIR:-$PWD/target/tauri}" tpid trc=0 src=0 t0
+        local tdir="${K2_MAC_TAURI_TARGET_DIR:-$PWD/target/tauri}" tpid trc=0 src=0 t0 tout
         case "$tdir" in /*) ;; *) tdir="$PWD/$tdir" ;; esac
+        # tauri build --target <triple> writes under <dir>/<triple>/release.
+        tout="$tdir/release"
+        [ -n "${K2_MAC_TARGET:-}" ] && tout="$tdir/$K2_MAC_TARGET/release"
         k2_mac_build_jobs
         t0="$(date +%s)"
         echo ""; echo "  Builds 1+2 at once: tauri build (frontend + k2 + bundle; ${K2_MAC_TAURI_JOBS} jobs, target $tdir) and"
         echo "  k2-daemon, k2-power-helper, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd (one cargo call, ${K2_MAC_SIDECAR_JOBS} jobs)..."
-        rm -rf "$tdir/release/bundle"
+        rm -rf "$tout/bundle"
         _k2_tauri_build_bg "$tdir" &
         tpid=$!
         CARGO_BUILD_JOBS="$K2_MAC_SIDECAR_JOBS" _k2_mac_sidecar_cargo || src=$?
@@ -269,21 +331,24 @@ k2_build_mac_binaries() {
             return 1
         fi
         echo "  sidecars built ($(( $(date +%s) - t0 ))s); building k5-cli..."
-        if ! k2_build_mac_k5_cli "$out/k5-universal/k5-cli"; then
+        if ! k2_build_mac_k5_cli "$out/k5-universal/k5-cli" \
+            || { [ "$k5_kind" = x86_64 ] && ! k2_thin_mac_k5_cli "$out/k5-universal/k5-cli" "$out/k5-x86_64/k5-cli"; }; then
             k2_kill_tree "$tpid"
             wait "$tpid" 2>/dev/null || true
             echo "FATAL: the k5-cli build failed (the tauri build was stopped)" >&2
             return 1
         fi
+        [ "$k5_kind" = x86_64 ] && k5_out="$out/k5-x86_64/k5-cli"
         echo "  k5-cli built; waiting for the tauri build..."
         wait "$tpid" || trc=$?
         [ "$trc" = 0 ] || { echo "FATAL: tauri build failed (its lines start with [tauri])" >&2; return 1; }
-        [ -d "$tdir/release/bundle/macos/K2.app" ] \
-            || { echo "FATAL: $tdir/release/bundle/macos/K2.app missing after tauri build" >&2; return 1; }
-        # Every caller (signing, DMG, update bundle) uses target/release/bundle.
+        [ -d "$tout/bundle/macos/$(basename "$app")" ] \
+            || { echo "FATAL: $tout/bundle/macos/$(basename "$app") missing after tauri build" >&2; return 1; }
+        # Every caller (signing, DMG, update bundle) uses $out/bundle
+        # (target/release/bundle for the host's own arch).
         rm -rf "$out/bundle"
         mkdir -p "$out"
-        mv "$tdir/release/bundle" "$out/bundle" || { echo "FATAL: could not move the tauri bundle into $out/bundle" >&2; return 1; }
+        mv "$tout/bundle" "$out/bundle" || { echo "FATAL: could not move the tauri bundle into $out/bundle" >&2; return 1; }
         [ -d "$app" ] || { echo "FATAL: $app missing after tauri build" >&2; return 1; }
         echo "  both builds done ($(( $(date +%s) - t0 ))s)."
     fi
@@ -330,14 +395,29 @@ k2_build_mac_binaries() {
     # The k5 command's program, beside the app's executable, where
     # k2-client's cli_install looks for it (`<X>.app/Contents/MacOS`). Off
     # by default: the bundle carries it; only the owner's switch runs it.
-    [ -x "$out/k5-universal/k5-cli" ] || { echo "FATAL: k5-cli missing at $out/k5-universal/k5-cli after its build" >&2; return 1; }
-    cp "$out/k5-universal/k5-cli" "$app/Contents/MacOS/k5-cli" || return 1
-    echo "  k5-cli (universal) copied into the bundle."
+    [ -x "$k5_out" ] || { echo "FATAL: k5-cli missing at $k5_out after its build" >&2; return 1; }
+    cp "$k5_out" "$app/Contents/MacOS/k5-cli" || return 1
+    echo "  k5-cli ($k5_kind) copied into the bundle."
+    # The Intel app: every program in it is a thin x86_64 Mach-O (no
+    # universal file, no arm64 slice), checked before anything signs it.
+    if [ -n "${K2_MAC_TARGET:-}" ]; then
+        k2_assert_mac_app_arch "$app" x86_64 || return 1
+    fi
 
     # Before anything signs it: no file in the app holds this Mac's home or
     # user name (the path maps above, proven on the built bytes).
     echo ""; echo "  Checking $app for build paths..."
     k2_assert_no_build_paths "$app" || return 1
+}
+
+# k2_assert_mac_app_arch <app> <x86_64|arm64>: every Mach-O in the app
+# (executables, libraries, nested helpers) is a thin file of that arch. The
+# Apple silicon app keeps one allowed universal file (Contents/MacOS/k5-cli,
+# arm64 + x86_64, as it has shipped since 0.46.15) and is not checked here
+# today; the Intel app has none. scripts/lib/mac-app-arch.py does the
+# reading (the signer runs the same rule on the update bundle).
+k2_assert_mac_app_arch() {
+    python3 -I "$(dirname "${BASH_SOURCE[0]}")/mac-app-arch.py" "$1" "$2"
 }
 
 # The bridge's strings check on a built, signed app (PRD bridge 6.4 and 18,

@@ -2302,7 +2302,12 @@ fi
 # attach it here. A missing file does not stop the release. No .sig.
 # Its SHA256SUMS-linux-x86_64.txt line comes from arch-package.yml's `sums`
 # job either way (a hand-attached file here gets none); Step 10.6 checks it.
-ARCH_PKG_NAME="k2-${VERSION}-x86_64.pkg.tar.zst"
+# The brand's Arch package (k2-<v>-… for brand k2, as always; k5-<v>-… for
+# K5): scripts/lib/linux-names.sh.
+# shellcheck source=scripts/lib/linux-names.sh
+source "$PROJECT_DIR/scripts/lib/linux-names.sh"
+k2ln_load "$VERSION" || exit 1
+ARCH_PKG_NAME="$K2LN_ARCH"
 if [ -s "$DIST_DIR/$ARCH_PKG_NAME" ]; then
     ASSETS+=("$DIST_DIR/$ARCH_PKG_NAME")
     echo "  Asset: ${ARCH_PKG_NAME}"

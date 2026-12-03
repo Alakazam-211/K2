@@ -167,7 +167,8 @@ fn linux_release_page_url(version: &str) -> String {
 
 fn arch_pacman_download_url(version: &str) -> String {
     let version = version.trim().trim_start_matches('v');
-    format!("{}/v{version}/k2-{version}-x86_64.pkg.tar.zst", k2_client::brand::RELEASE_DOWNLOAD_BASE)
+    let pkg = k2_client::brand::linux_package_asset("arch", version).expect("arch is a package kind");
+    k2_client::brand::release_file_url(version, &pkg)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -771,7 +772,8 @@ mod tests {
     }"#;
 
     fn zst_0412() -> String {
-        format!("{}/v0.41.2/k2-0.41.2-x86_64.pkg.tar.zst", k2_client::brand::RELEASE_DOWNLOAD_BASE)
+        // The brand's Arch package (k2-… for brand k2, as always; k5-… for K5).
+        format!("{}/v0.41.2/{}-0.41.2-x86_64.pkg.tar.zst", k2_client::brand::RELEASE_DOWNLOAD_BASE, k2_client::brand::CLI_NAME)
     }
 
     #[test]

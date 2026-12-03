@@ -97,13 +97,28 @@ jobs:
           command -v pacman
           command -v makepkg
           if [ -n "$IN_REF" ]; then
-            packaging/arch/build-release-pkg.sh
+            VER="$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")"
           else
             VER="${IN_TAG#v}"
+          fi
+          # 0.47.0 and above is K5 (K2's last release is 0.46.20, and the
+          # release refuses a K2 build of 0.47.0+): the package is K5's,
+          # built from brand/k5 (packaging/linux-brand.py: pkgname k5,
+          # provides, replaces and conflicts k2).
+          if python3 -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "$VER"; then
+            export K2_BRAND_DIR=brand/k5
+          fi
+          if [ -n "$IN_REF" ]; then
+            packaging/arch/build-release-pkg.sh
+          else
             packaging/arch/build-release-pkg.sh "$VER"
           fi
-          pkg="$(find dist -maxdepth 1 -name 'k2-*-x86_64.pkg.tar.zst' -size +0c | head -1)"
-          test -n "$pkg"
+          # The brand's package name (scripts/lib/linux-names.sh): k2-<v>-…
+          # for K2, k5-<v>-… for K5.
+          source scripts/lib/linux-names.sh
+          k2ln_load "$VER"
+          pkg="dist/$K2LN_ARCH"
+          test -s "$pkg"
           echo "PKG_PATH=$pkg" >> "$GITHUB_ENV"
 
       - name: Upload to release

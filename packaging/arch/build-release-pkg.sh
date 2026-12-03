@@ -108,6 +108,20 @@ k2_arch_build_release_pkg() {
     version="$(k2_arch_resolve_version "$root" "$arg")" || return 1
     echo "Arch package version: ${version}"
 
+    # The brand being built (K2_BRAND_DIR; 0.47.0: K5): its package folder,
+    # made by packaging/linux-brand.py (pkgname k5, provides/replaces k2,
+    # the brand's build), and its package name. Brand k2 builds
+    # packaging/arch itself, exactly as before.
+    # shellcheck source=../../scripts/lib/linux-names.sh
+    source "${root}/scripts/lib/linux-names.sh"
+    k2ln_load "$version" || return 1
+    if [ "$K2LN_BRAND_ID" != k2 ]; then
+        arch_dir="${root}/dist/arch-${K2LN_BRAND_ID}"
+        python3 -I "${root}/packaging/linux-brand.py" arch --out "$arch_dir" >/dev/null \
+            || { echo "FATAL: packaging/linux-brand.py could not make the ${K2LN_BRAND_ID} package folder (above)" >&2; return 1; }
+        echo "Brand ${K2LN_BRAND_ID}: building ${K2LN_ARCH} from ${arch_dir}"
+    fi
+
     envfile="${root}/.env"
     if [ -f "$envfile" ]; then
         set -a
@@ -166,9 +180,9 @@ EOF
     fi
 
     mkdir -p "${root}/dist"
-    cp -f "$pkg_path" "${root}/dist/k2-${version}-x86_64.pkg.tar.zst"
-    echo "Wrote dist/k2-${version}-x86_64.pkg.tar.zst"
-    echo "The k2-arch tag job uploads dist/k2-${version}-x86_64.pkg.tar.zst."
+    cp -f "$pkg_path" "${root}/dist/${K2LN_ARCH}"
+    echo "Wrote dist/${K2LN_ARCH}"
+    echo "The k2-arch tag job uploads dist/${K2LN_ARCH}."
     echo "The Mac does not compile the GUI."
 }
 

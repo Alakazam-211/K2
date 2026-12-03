@@ -61,6 +61,19 @@ jobs:
         with:
           ref: ${{ github.event.inputs.tag || github.ref }}
 
+      # This GitHub fallback builds K2's packages only. 0.47.0 and above is
+      # K5 (K2's last release is 0.46.20), whose Linux app is built as its
+      # brand on K2 Compute (scripts/ci/build-linux-app.sh with
+      # K2_BRAND_DIR=brand/k5: K5's names, ids and package relations).
+      # Stop here rather than publish K2-named packages on a K5 release.
+      - name: K2 only (0.47.0+ is K5, built on K2 Compute)
+        run: |
+          VER="$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")"
+          if python3 -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "$VER"; then
+            echo "::error::v$VER is K5: its Linux packages are built on K2 Compute (scripts/ci/build-linux-app.sh, K2_BRAND_DIR=brand/k5), never by this K2 fallback"
+            exit 1
+          fi
+
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # action pinned; the Rust version is toolchain: below
         with:

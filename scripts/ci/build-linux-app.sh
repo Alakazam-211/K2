@@ -6,8 +6,14 @@
 #
 #   scripts/ci/build-linux-app.sh [--out DIR]
 #
-# Writes into DIR (default dist/):
+# Writes into DIR (default dist/), named for the brand in K2_BRAND_DIR
+# (scripts/lib/linux-names.sh; brand k2's, as always):
 #   K2_<v>_amd64.deb  K2-<v>-1.x86_64.rpm  K2_<v>_amd64.AppImage
+# For another brand (0.47.0: K5_<v>_amd64.deb …) the app is built as that
+# brand: every crate reads K2_BRAND_DIR, `tauri build` gets the brand's
+# overlay (scripts/brand-values.mjs tauri: name, ids, feed, icons) and the
+# deb/rpm relations (packaging/linux-brand.py tauri-linux: K5's packages
+# provide, replace and conflict K2's).
 #   app-linux.sums    "<sha256>  <name>" lines (the SHA256SUMS lines)
 #   build-info.json   version, commit, tree, toolchain, every file's hash
 #
@@ -73,6 +79,35 @@ VERSION="$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.j
 TARGET_DIR="${CARGO_TARGET_DIR:-target}"
 B="$TARGET_DIR/release/bundle"
 rm -rf "$B/deb" "$B/rpm" "$B/appimage"
+# The brand a release job builds (scripts/lib/compute-release.sh passes it
+# as BUILD_BRAND_DIR: K2_* names are refused in a job's env). Only one of
+# this repo's own brand folders.
+if [ -n "${BUILD_BRAND_DIR:-}" ]; then
+    case "$BUILD_BRAND_DIR" in
+        brand/[a-z0-9]*) [ -f "$ROOT/$BUILD_BRAND_DIR/brand.toml" ] && [ "${BUILD_BRAND_DIR#brand/}" = "$(basename "$BUILD_BRAND_DIR")" ] \
+            || { echo "FATAL: BUILD_BRAND_DIR=$BUILD_BRAND_DIR is not one of this repo's brand folders" >&2; exit 1; } ;;
+        *) echo "FATAL: BUILD_BRAND_DIR=$BUILD_BRAND_DIR is not one of this repo's brand folders (brand/<id>)" >&2; exit 1 ;;
+    esac
+    export K2_BRAND_DIR="$BUILD_BRAND_DIR"
+fi
+# The brand's package names, and its build overlay (none for brand k2).
+# shellcheck source=scripts/lib/linux-names.sh
+source "$ROOT/scripts/lib/linux-names.sh"
+k2ln_load "$VERSION"
+TAURI_BRAND_ARGS=()
+if [ "$K2LN_BRAND_ID" != k2 ]; then
+    export K2_BRAND_DIR="${K2_BRAND_DIR}"
+    mkdir -p "$TARGET_DIR/brand"
+    bun scripts/brand-values.mjs tauri --out "$ROOT/$TARGET_DIR/brand/tauri.brand.json" >/dev/null
+    python3 -I packaging/linux-brand.py tauri-linux > "$ROOT/$TARGET_DIR/brand/tauri.linux.json"
+    # The Linux file last again: the brand overlay's app.windows (a JSON
+    # merge patch replaces arrays whole) would otherwise undo Linux's
+    # frameless window (decorations false, our own title bar), which every
+    # K2 Linux build has.
+    TAURI_BRAND_ARGS=(--config "$ROOT/$TARGET_DIR/brand/tauri.brand.json" --config "$ROOT/$TARGET_DIR/brand/tauri.linux.json"
+        --config "$ROOT/src-tauri/tauri.linux.conf.json")
+    echo "Brand $K2LN_BRAND_ID: $K2LN_DEB, $K2LN_RPM, $K2LN_APPIMAGE"
+fi
 
 bun install --frozen-lockfile
 # The same path mappings as every Linux builder (GitHub's app-linux.yml too).
@@ -88,12 +123,12 @@ export CI=true
 # too): first, so a failed download or checksum stops the job here.
 "$ROOT/scripts/fetch-dfn3.sh"
 # linuxdeploy without FUSE (job users have no /dev/fuse).
-APPIMAGE_EXTRACT_AND_RUN=1 bunx tauri build --bundles deb,rpm,appimage
+APPIMAGE_EXTRACT_AND_RUN=1 bunx tauri build --bundles deb,rpm,appimage ${TAURI_BRAND_ARGS[@]+"${TAURI_BRAND_ARGS[@]}"}
 # The bundles are compressed, so the check reads the app binary they all
 # carry: no file holds this node's home or the job user's name.
 k2_assert_no_build_paths "$TARGET_DIR/release/k2"
 # The deb carries them (every bundle takes the same resources).
-DEB_LIST="$(dpkg-deb -c "$B/deb/K2_${VERSION}_amd64.deb")"
+DEB_LIST="$(dpkg-deb -c "$B/deb/${K2LN_DEB}")"
 if ! printf '%s\n' "$DEB_LIST" | grep '/dfn3/dfn3_ll\.nnef\.tar$' >/dev/null; then
     echo "FATAL: the deb has no dfn3/dfn3_ll.nnef.tar (noise removal's DeepFilterNet3)" >&2
     exit 1
@@ -108,7 +143,7 @@ fi
 # never the placeholder v<version>, and the texts match the tree's.
 NOTICES_IN_DEB="$(printf '%s\n' "$DEB_LIST" | awk '{ print $NF }' | grep '/_up_/resources/THIRD-PARTY-NOTICES\.md$' | head -1)"
 DEB_X="$(mktemp -d)"
-dpkg-deb -x "$B/deb/K2_${VERSION}_amd64.deb" "$DEB_X"
+dpkg-deb -x "$B/deb/${K2LN_DEB}" "$DEB_X"
 if ! bash "$ROOT/scripts/check-third-party-notices.sh" --app "$DEB_X/${NOTICES_IN_DEB%/_up_/resources/THIRD-PARTY-NOTICES.md}"; then
     echo "FATAL: the deb's third-party notices (above)" >&2
     rm -rf "$DEB_X"
@@ -118,7 +153,7 @@ rm -rf "$DEB_X"
 
 rm -rf "$OUT"
 mkdir -p "$OUT"
-FILES=("K2_${VERSION}_amd64.deb" "K2-${VERSION}-1.x86_64.rpm" "K2_${VERSION}_amd64.AppImage")
+FILES=("$K2LN_DEB" "$K2LN_RPM" "$K2LN_APPIMAGE")
 for f in "$B/deb/${FILES[0]}" "$B/rpm/${FILES[1]}" "$B/appimage/${FILES[2]}"; do
     if [ ! -f "$f" ]; then
         echo "FATAL: missing bundle $f" >&2

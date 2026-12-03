@@ -103,6 +103,8 @@ cp "$ROOT/scripts/lib/release-names.sh" scripts/lib/
 # The Mac steps as functions (Steps 3, 3.5, 5, 6 and the Intel app's 7.2):
 # the real ones, over the stand-ins below.
 cp "$ROOT/scripts/lib/release-mac.sh" scripts/lib/
+# The Linux packages' names (Step 9's Arch package): the real reader.
+cp "$ROOT/scripts/lib/linux-names.sh" scripts/lib/
 cp "$ROOT/scripts/brand-values.mjs" scripts/
 mkdir -p brand crates/k2-release-keys/src
 cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" brand/

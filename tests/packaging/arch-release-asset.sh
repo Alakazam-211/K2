@@ -97,10 +97,11 @@ if grep -F -q 'arch-package.yml on the k2-arch runner uploads it after the tag' 
 else
     fail "release.sh points a missing package at the k2-arch tag job" "warning text missing"
 fi
-if grep -F -q 'k2-${VERSION}-x86_64.pkg.tar.zst' "$rel"; then
-    pass "release.sh names k2-\${VERSION}-x86_64.pkg.tar.zst"
+if grep -F -q 'ARCH_PKG_NAME="$K2LN_ARCH"' "$rel" && grep -F -q 'k2ln_load "$VERSION"' "$rel" \
+    && [ "$(env -u K2_BRAND_DIR bash -c 'source "$1/scripts/lib/linux-names.sh" && k2ln_load 1.2.3 && echo "$K2LN_ARCH"' sh "$(dirname "$rel")/..")" = "k2-1.2.3-x86_64.pkg.tar.zst" ]; then
+    pass "release.sh names the brand's package: k2-\${VERSION}-x86_64.pkg.tar.zst for brand k2"
 else
-    fail "release.sh names k2-\${VERSION}-x86_64.pkg.tar.zst" "filename not in release.sh"
+    fail "release.sh names the brand's package (k2-\${VERSION}-x86_64.pkg.tar.zst for brand k2)" "not in release.sh, or another name"
 fi
 
 block="$(sed -n "${call_line},$((asset_line + 6))p" "$rel")"

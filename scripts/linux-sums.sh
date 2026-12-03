@@ -44,6 +44,10 @@ POLL="${K2_SUMS_POLL_SECS:-30}"
 # One "waiting for …" line, then dots, a status line every few minutes.
 # shellcheck source=lib/wait-progress.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/wait-progress.sh"
+# The packages' names under the brand being released (K2_BRAND_DIR; brand
+# k2's are today's): lib/linux-names.sh.
+# shellcheck source=lib/linux-names.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/linux-names.sh"
 WORK_DIRS=()
 cleanup() {
     local d
@@ -188,8 +192,8 @@ cmd_wait() {
 # Linux package assets for <version>, by exact name.
 expected_assets() {
     local v="$1"
-    printf '%s\n' "K2_${v}_amd64.deb" "K2-${v}-1.x86_64.rpm" \
-        "K2_${v}_amd64.AppImage" "k2-${v}-x86_64.pkg.tar.zst"
+    k2ln_load "$v" || return 1
+    printf '%s\n' "$K2LN_DEB" "$K2LN_RPM" "$K2LN_APPIMAGE" "$K2LN_ARCH"
 }
 
 is_linux_package_name() {
@@ -208,8 +212,9 @@ check_once() {
     gh api "repos/${REPO}/releases/tags/v${version}" \
         --jq '.assets[] | [.name, (.digest // "")] | @tsv' > "$listing" \
         || die "gh api releases/tags/v${version} failed"
-    local missing=0 wrong=0 name digest line hash
-    for name in $(expected_assets "$version"); do
+    local missing=0 wrong=0 name digest line hash expected
+    expected="$(expected_assets "$version")" || die "the Linux package names for v${version} (the brand file, above)"
+    for name in $expected; do
         if ! cut -f1 "$listing" | grep -qxF "$name"; then
             log "not on the release yet: ${name}"
             missing=1

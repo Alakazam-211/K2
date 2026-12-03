@@ -15,13 +15,19 @@
 k2_require_arch_pkg_asset() {
     local dist_dir="${1:-}"
     local version="${2:-}"
-    local name="k2-${version}-x86_64.pkg.tar.zst"
-    local path="${dist_dir%/}/${name}"
+    local name path
 
     if [ -z "$dist_dir" ] || [ -z "$version" ]; then
         echo "FATAL: k2_require_arch_pkg_asset needs DIST_DIR and VERSION" >&2
         return 1
     fi
+    # The brand's Arch package (k2-<v>-… for brand k2, as always; k5-<v>-…
+    # for K5): scripts/lib/linux-names.sh.
+    # shellcheck source=lib/linux-names.sh
+    source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/linux-names.sh"
+    k2ln_load "$version" || return 1
+    name="$K2LN_ARCH"
+    path="${dist_dir%/}/${name}"
     case "$version" in
         v*)
             echo "FATAL: Arch package version must not have a v prefix (got ${version}); asset is ${name}" >&2

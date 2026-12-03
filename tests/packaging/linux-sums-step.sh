@@ -346,7 +346,9 @@ assert "scripts/arch-upload-pkg.sh" in s, "no upload"
 assert "linux-sums.sh merge" in s or "scripts/linux-sums.sh" in s, "no SUMS merge"
 assert "gate_id" not in s, "gate_id left over"
 PY
-grep -q '"k2-${v}-x86_64.pkg.tar.zst"' "$ROOT/scripts/linux-sums.sh" && pass "linux-sums.sh still expects the package" || fail "expected assets" "missing"
+grep -q '"$K2LN_ARCH"' "$ROOT/scripts/linux-sums.sh" && pass "linux-sums.sh still expects the package (the brand's name, lib/linux-names.sh)" || fail "expected assets" "missing"
+names="$(env -u K2_BRAND_DIR bash -c 'source "$1/scripts/lib/linux-names.sh" && k2ln_load 1.2.3 && echo "$K2LN_ARCH"' sh "$ROOT")"
+[ "$names" = "k2-1.2.3-x86_64.pkg.tar.zst" ] && pass "brand k2's Arch package is still k2-<v>-x86_64.pkg.tar.zst" || fail "brand k2 Arch name" "$names"
 
 echo ""
 echo "linux-sums-step: ${pass} passed, ${fail} failed"

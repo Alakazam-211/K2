@@ -68,7 +68,12 @@ _k2_arch_failed_report() {
 
 k2_linux_sums_step() {
     local version="$1" wait_min="${2:-120}" arch_mode="${3:-}"
-    local tag="v${version}" pkg="k2-${version}-x86_64.pkg.tar.zst"
+    local tag="v${version}" pkg
+    # The brand's Arch package name (k2-… for brand k2, as always).
+    # shellcheck source=linux-names.sh
+    source "$_K2_SUMS_STEP_DIR/linux-names.sh"
+    k2ln_load "$version" || return 1
+    pkg="$K2LN_ARCH"
     local poll="${K2_SUMS_POLL_SECS:-30}"
     local sums="$_K2_SUMS_STEP_DIR/../linux-sums.sh"
     local deadline=$(( $(date +%s) + wait_min * 60 ))

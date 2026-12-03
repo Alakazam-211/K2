@@ -181,6 +181,32 @@ pub fn release_file_url_at(base: &str, version: &str, file: &str) -> String {
     format!("{}/v{version}/{file}", base.trim_end_matches('/'))
 }
 
+/// The Linux app packages a release ships, by kind (`deb`, `rpm`,
+/// `appimage`, `arch`), as this build's brand names them: the deb, rpm and
+/// AppImage after the product (`tauri build` names them; a space becomes
+/// "." as GitHub does to an uploaded file, scripts/lib/release-names.sh's
+/// rule), the Arch package after the command (its pkgname,
+/// packaging/linux-brand.py). Brand k2: `K2_<v>_amd64.deb`,
+/// `K2-<v>-1.x86_64.rpm`, `K2_<v>_amd64.AppImage`, `k2-<v>-x86_64.pkg.tar.zst`,
+/// exactly what K2 has always published; brand k5: K5's and `k5-…`. Never
+/// the other brand's: a K5 install updates from K5's package (0.47.0).
+pub fn linux_package_asset(kind: &str, version: &str) -> Option<String> {
+    linux_package_asset_for(CLI_NAME, PRODUCT_NAME, kind, version)
+}
+
+/// [`linux_package_asset`] for a brand whose command is `cli` and product
+/// `product` (the tests check K5's names without a K5 build).
+pub fn linux_package_asset_for(cli: &str, product: &str, kind: &str, version: &str) -> Option<String> {
+    let stem = product.replace(' ', ".");
+    match kind {
+        "deb" => Some(format!("{stem}_{version}_amd64.deb")),
+        "rpm" => Some(format!("{stem}-{version}-1.x86_64.rpm")),
+        "appimage" => Some(format!("{stem}_{version}_amd64.AppImage")),
+        "arch" => Some(format!("{cli}-{version}-x86_64.pkg.tar.zst")),
+        _ => None,
+    }
+}
+
 /// The curl a printed root-helper install line runs, up to the URL. Ours
 /// follows the release repo's redirect to GitHub's asset host (`-L`), and
 /// only over https, the first request and every redirect. A brand that
@@ -433,6 +459,30 @@ mod tests {
     /// below are pinned only there; the relations hold in every brand.
     fn k2() -> bool {
         BRAND_ID == "k2"
+    }
+
+    /// 0.47.0, Linux: the packages a release ships carry the brand's names.
+    /// Brand k2's are exactly what K2 has always published (app-linux.yml,
+    /// arch-package.yml); K5's are K5's; neither is the other's.
+    #[test]
+    fn linux_package_names_follow_the_brand() {
+        let k2_names = ["K2_0.46.20_amd64.deb", "K2-0.46.20-1.x86_64.rpm", "K2_0.46.20_amd64.AppImage", "k2-0.46.20-x86_64.pkg.tar.zst"];
+        let k5_names = ["K5_0.47.0_amd64.deb", "K5-0.47.0-1.x86_64.rpm", "K5_0.47.0_amd64.AppImage", "k5-0.47.0-x86_64.pkg.tar.zst"];
+        for (i, kind) in ["deb", "rpm", "appimage", "arch"].into_iter().enumerate() {
+            assert_eq!(linux_package_asset_for("k2", "K2", kind, "0.46.20").as_deref(), Some(k2_names[i]), "{kind}");
+            assert_eq!(linux_package_asset_for("k5", "K5", kind, "0.47.0").as_deref(), Some(k5_names[i]), "{kind}");
+            assert_eq!(
+                linux_package_asset(kind, "1.2.3"),
+                linux_package_asset_for(CLI_NAME, PRODUCT_NAME, kind, "1.2.3"),
+                "this build's own names ({kind})"
+            );
+        }
+        if k2() {
+            assert_eq!(linux_package_asset("arch", "0.46.20").as_deref(), Some(k2_names[3]));
+        }
+        // A product name with a space: "." as GitHub names the upload.
+        assert_eq!(linux_package_asset_for("gd", "Globex Desk", "deb", "1.0.0").as_deref(), Some("Globex.Desk_1.0.0_amd64.deb"));
+        assert_eq!(linux_package_asset_for("k5", "K5", "msi", "0.47.0"), None);
     }
 
     /// brand/k2 maps every name to itself; any brand maps the default's

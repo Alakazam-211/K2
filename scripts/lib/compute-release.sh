@@ -221,6 +221,17 @@ k2cr_submit() {
         --artifact 'dist/*' --needs "$needs" --mem "$mem" --queue-timeout "${K2_COMPUTE_QUEUE_TIMEOUT:-2h}" --retries 1
         --env "BUILD_COMMIT=$K2CR_COMMIT" --env "BUILD_TREE=$K2CR_TREE")
     [ -n "${K2_COMPUTE_WORKSPACE:-}" ] && args+=(--workspace "$K2_COMPUTE_WORKSPACE")
+    # The brand the release builds (0.47.0: brand/k5), as BUILD_BRAND_DIR
+    # (K2_* names are refused in --env; build-linux-app.sh maps it back).
+    # Brand k2 passes nothing: its jobs are exactly as before. Only the app
+    # job (L3, unsigned packages) for now: the signer accepts a daemon
+    # build's plan with exactly BUILD_COMMIT and BUILD_TREE
+    # (k2sign.py COMPUTE_PLAN_ENV), so the K5 daemon builds need the signer
+    # to take the brand (bound by its folder's hash) first: H2.
+    case "${K2_BRAND_DIR:-}" in
+        ""|brand/k2|brand/k2/) ;;
+        *) [ "$kind" = linux-app ] && args+=(--env "BUILD_BRAND_DIR=${K2_BRAND_DIR%/}") ;;
+    esac
     case "${K2_COMPUTE_CPUS:-8}" in
         default) ;;
         *) args+=(--cpus "${K2_COMPUTE_CPUS:-8}") ;;

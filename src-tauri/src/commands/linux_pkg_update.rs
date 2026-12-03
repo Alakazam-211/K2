@@ -53,14 +53,16 @@ pub enum PackageKind {
 }
 
 impl PackageKind {
-    /// Release asset name, exactly as app-linux.yml / arch-package.yml
-    /// publish it.
+    /// Release asset name, exactly as the release publishes it, under this
+    /// build's brand (`k2_client::brand::linux_package_asset`: brand k2's
+    /// are today's, a K5 install updates from K5's packages).
     pub fn asset_name(self, version: &str) -> String {
-        match self {
-            PackageKind::Arch => format!("k2-{version}-x86_64.pkg.tar.zst"),
-            PackageKind::Deb => format!("K2_{version}_amd64.deb"),
-            PackageKind::Rpm => format!("K2-{version}-1.x86_64.rpm"),
-        }
+        let kind = match self {
+            PackageKind::Arch => "arch",
+            PackageKind::Deb => "deb",
+            PackageKind::Rpm => "rpm",
+        };
+        k2_client::brand::linux_package_asset(kind, version).expect("arch, deb and rpm are package kinds")
     }
 
     pub fn tool(self) -> &'static str {
@@ -593,9 +595,13 @@ mod tests {
 
     #[test]
     fn asset_names_match_the_release_workflows() {
-        assert_eq!(PackageKind::Arch.asset_name("0.46.1"), "k2-0.46.1-x86_64.pkg.tar.zst");
-        assert_eq!(PackageKind::Deb.asset_name("0.46.1"), "K2_0.46.1_amd64.deb");
-        assert_eq!(PackageKind::Rpm.asset_name("0.46.1"), "K2-0.46.1-1.x86_64.rpm");
+        if k2_client::brand::BRAND_ID == "k2" {
+            assert_eq!(PackageKind::Arch.asset_name("0.46.1"), "k2-0.46.1-x86_64.pkg.tar.zst");
+            assert_eq!(PackageKind::Deb.asset_name("0.46.1"), "K2_0.46.1_amd64.deb");
+            assert_eq!(PackageKind::Rpm.asset_name("0.46.1"), "K2-0.46.1-1.x86_64.rpm");
+        }
+        let cli = k2_client::brand::CLI_NAME;
+        assert_eq!(PackageKind::Arch.asset_name("0.47.0"), format!("{cli}-0.47.0-x86_64.pkg.tar.zst"));
         assert_eq!(
             release_asset_url("0.46.1", LINUX_SUMS_ASSET),
             format!("{RELEASE_DOWNLOAD_BASE}/v0.46.1/SHA256SUMS-linux-x86_64.txt")

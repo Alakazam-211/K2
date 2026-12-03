@@ -1,4 +1,5 @@
 import ReactMarkdown, { type Options } from 'react-markdown'
+import { useTipsShown } from '@/lib/tip'
 
 /**
  * Drop-in wrapper around `react-markdown` that bypasses the default
@@ -36,6 +37,23 @@ function safeUrlTransform(url: string): string {
   return url
 }
 
+interface HastNode {
+  properties?: Record<string, unknown>
+  children?: HastNode[]
+}
+
+/** A rehype step that drops every `title` (a link's or an image's hover
+ *  tip), for "Show hover tips" off. */
+function dropTitles(): (tree: HastNode) => void {
+  const walk = (node: HastNode): void => {
+    if (node.properties && 'title' in node.properties) delete node.properties.title
+    for (const child of node.children ?? []) walk(child)
+  }
+  return walk
+}
+
 export default function Markdown(props: Options): React.JSX.Element {
-  return <ReactMarkdown urlTransform={safeUrlTransform} {...props} />
+  const tipsShown = useTipsShown()
+  const rehypePlugins = tipsShown ? props.rehypePlugins : [...(props.rehypePlugins ?? []), dropTitles]
+  return <ReactMarkdown urlTransform={safeUrlTransform} {...props} rehypePlugins={rehypePlugins} />
 }

@@ -36,6 +36,7 @@ import opencodeSvg from '@/assets/llm-icons/opencode.svg?raw'
 import piSvg from '@/assets/llm-icons/pi.svg?raw'
 import hermesSvg from '@/assets/llm-icons/hermes.svg?raw'
 import interpreterSvg from '@/assets/llm-icons/interpreter.svg?raw'
+import { useTipsShown } from '@/lib/tip'
 
 interface AgentIconProps {
   agent: string
@@ -70,6 +71,14 @@ const LOBE_ICON_RULES: Array<{ match: string | RegExp; svg: string }> = [
   { match: /\bpi\b/, svg: piSvg },
 ]
 
+/** The mark without its SVG `<title>` (the hover tip), for "Show hover
+ *  tips" off. The title's words name the root svg instead. */
+function withoutTitle(svg: string): string {
+  const m = /<title>([^<]*)<\/title>/.exec(svg)
+  if (!m) return svg
+  return svg.replace(m[0], '').replace('<svg ', `<svg role="img" aria-label="${m[1]}" `)
+}
+
 /** The vendored mark for `agent` (label, command, path or provider id),
  *  or null when it falls back to an inline SVG (aider, or `>_`). */
 export function agentIconSvg(agent: string): string | null {
@@ -98,8 +107,12 @@ export function scopeSvgIds(svg: string, suffix: string): string {
 export default function AgentIcon({ agent, size = 14, className = '' }: AgentIconProps): React.JSX.Element {
   // useId's «r1» / :r1: characters aren't safe inside url(#…).
   const instance = useId().replace(/[^A-Za-z0-9_-]/g, '')
+  const tipsShown = useTipsShown()
   const svg = agentIconSvg(agent)
-  const scoped = useMemo(() => (svg ? scopeSvgIds(svg, instance) : null), [svg, instance])
+  const scoped = useMemo(
+    () => (svg ? scopeSvgIds(tipsShown ? svg : withoutTitle(svg), instance) : null),
+    [svg, instance, tipsShown],
+  )
 
   if (scoped) {
     // Lobe SVGs declare `width="1em" height="1em"`, so setting

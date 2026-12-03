@@ -22,6 +22,12 @@ export function useTip(): Tip {
   return useHoverTipsStore((s) => s.shown) ? showTip : hideTip
 }
 
+/** Whether tips show, for a tip that isn't a `title` attribute (an SVG
+ *  `<title>` in markup, a markdown link title). Subscribes like useTip. */
+export function useTipsShown(): boolean {
+  return useHoverTipsStore((s) => s.shown)
+}
+
 /** For code outside React (DOM built by hand, editor widgets): the setting
  *  right now. A change applies the next time the title is set. */
 export function tipNow<T>(text: T): NonNullable<T> | undefined {

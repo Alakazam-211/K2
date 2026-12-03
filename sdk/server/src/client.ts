@@ -195,6 +195,13 @@ function header(req: RequestLike, name: string): string | null {
   return Array.isArray(v) ? (v[0] ?? null) : (v ?? null)
 }
 
+/**
+ * K2's App session cookie names, in the order `guestFrom` reads them: the
+ * host-only `__Host-` name K2 sets over https (0.47.0), then the name it
+ * had before, which K2 still accepts for a while.
+ */
+export const GUEST_COOKIES: readonly string[] = ['__Host-k2_skin_session', 'k2_skin_session']
+
 export class K2App {
   readonly gatewayUrl: string
   readonly appId: string | null
@@ -267,19 +274,25 @@ export class K2App {
 
   /**
    * The guest pass a request carries: `Authorization: Bearer k2skn_…`, or
-   * the `cookie` named (default `k2_skin_session`). Null when none.
+   * the `cookie` named. Default: K2's App session cookie,
+   * `__Host-k2_skin_session` (host-only, set over https), else its name
+   * before 0.47.0, `k2_skin_session`. Null when none.
    */
-  guestFrom(req: RequestLike, cookie = 'k2_skin_session'): string | null {
+  guestFrom(req: RequestLike, cookie?: string): string | null {
     const auth = header(req, 'authorization')
     const bearer = auth && /^bearer\s+(\S+)$/i.exec(auth.trim())
     if (bearer && isGuestPass(bearer[1] as string)) return bearer[1] as string
     const raw = header(req, 'cookie')
-    if (raw) {
-      for (const part of raw.split(';')) {
-        const [k, ...rest] = part.trim().split('=')
-        const v = decodeURIComponent(rest.join('='))
-        if (k === cookie && isGuestPass(v)) return v
-      }
+    if (!raw) return null
+    const jar = new Map<string, string>()
+    for (const part of raw.split(';')) {
+      const [k, ...rest] = part.trim().split('=')
+      const v = decodeURIComponent(rest.join('='))
+      if (k && !jar.has(k) && isGuestPass(v)) jar.set(k, v)
+    }
+    for (const name of cookie === undefined ? GUEST_COOKIES : [cookie]) {
+      const v = jar.get(name)
+      if (v) return v
     }
     return null
   }
@@ -288,7 +301,7 @@ export class K2App {
    * Connect/Express-style middleware: the request's guest (guestFrom) is
    * the default actor for everything the handler calls.
    */
-  middleware(cookie = 'k2_skin_session'): (req: RequestLike, res: unknown, next: (err?: unknown) => void) => void {
+  middleware(cookie?: string): (req: RequestLike, res: unknown, next: (err?: unknown) => void) => void {
     return (req, _res, next) => {
       const pass = this.guestFrom(req, cookie)
       if (pass) this.withGuest(pass, () => next())

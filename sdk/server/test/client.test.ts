@@ -101,8 +101,14 @@ describe('actors: the guest by default, the App written out', () => {
     const mw = k2.middleware()
     await new Promise<void>((done) => mw({ headers: { authorization: `Bearer ${GUEST}` } }, {}, () => void k2.me.get().then(() => done())))
     await new Promise<void>((done) => mw({ headers: { cookie: `a=1; k2_skin_session=${GUEST}` } }, {}, () => void k2.me.get().then(() => done())))
-    expect(gw.seen.map(bearer)).toEqual([GUEST, GUEST])
+    await new Promise<void>((done) => mw({ headers: { cookie: `a=1; __Host-k2_skin_session=${GUEST}` } }, {}, () => void k2.me.get().then(() => done())))
+    expect(gw.seen.map(bearer)).toEqual([GUEST, GUEST, GUEST])
     expect(k2.guestFrom({ headers: { authorization: 'Bearer owner' } })).toBeNull()
+    // The host-only name wins over the old one beside it; a named cookie is read alone.
+    const other = GUEST.replace('k2skn_', 'k2skn_x')
+    expect(k2.guestFrom({ headers: { cookie: `k2_skin_session=${other}; __Host-k2_skin_session=${GUEST}` } })).toBe(GUEST)
+    expect(k2.guestFrom({ headers: { cookie: `k2_skin_session=${GUEST}` } })).toBe(GUEST)
+    expect(k2.guestFrom({ headers: { cookie: `__Host-k2_skin_session=${GUEST}` } }, 'k2_skin_session')).toBeNull()
   })
 })
 

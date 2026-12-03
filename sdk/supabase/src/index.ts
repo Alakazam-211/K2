@@ -5,17 +5,22 @@
 //
 // 1. Server: `k2Cookies(store, {supabaseUrl})` is the `cookies` option of
 //    @supabase/ssr's createServerClient. It keeps the session in two
-//    HttpOnly cookies K2's door reads (`k2_skin_session`, the pass;
-//    `k2_skin_jwt`, the same pass in the JWT shape supabase-js decodes) and
-//    hands supabase-js the session it expects under its own cookie name.
+//    HttpOnly, host-only cookies K2's door reads (`__Host-k2_skin_session`,
+//    the pass; `__Host-k2_skin_jwt`, the same pass in the JWT shape
+//    supabase-js decodes) and hands supabase-js the session it expects
+//    under its own cookie name. Their names before 0.47.0 (no `__Host-`)
+//    are still read when the new ones are absent, and cleared when written.
 // 2. Browser: `k2BrowserAuth(supabase)` points getUser, getSession,
 //    updateUser and signOut at the door with the cookie, since supabase-js
 //    in the page holds no token to send.
 //
 // MIT. No dependencies: supabase-js and @supabase/ssr are the App's.
 
-export const SESSION_COOKIE = 'k2_skin_session'
-export const JWT_COOKIE = 'k2_skin_jwt'
+export const SESSION_COOKIE = '__Host-k2_skin_session'
+export const JWT_COOKIE = '__Host-k2_skin_jwt'
+/** The two cookies' names before 0.47.0: read only without the new ones. */
+export const LEGACY_SESSION_COOKIE = 'k2_skin_session'
+export const LEGACY_JWT_COOKIE = 'k2_skin_jwt'
 
 export interface Cookie {
   name: string
@@ -85,15 +90,23 @@ export function sessionFrom(pass: string, jwt: string | undefined): Record<strin
   }
 }
 
+/** Clear the pre-0.47.0 cookies this browser still holds, if any. */
+function dropLegacy(store: CookieStore): void {
+  const held = new Set(store.getAll().map((c) => c.name))
+  for (const name of [LEGACY_SESSION_COOKIE, LEGACY_JWT_COOKIE]) if (held.has(name)) store.set(name, '', DROP)
+}
+
 /** @supabase/ssr's `cookies` option for createServerClient. */
 export function k2Cookies(store: CookieStore, opts: { supabaseUrl: string }) {
   const key = storageKey(opts.supabaseUrl)
   return {
     getAll(): Cookie[] {
       const all = store.getAll().filter((c) => !AUTH_COOKIE.test(c.name))
-      const pass = all.find((c) => c.name === SESSION_COOKIE)?.value
+      const named = (n: string) => all.find((c) => c.name === n)?.value
+      const fresh = named(SESSION_COOKIE)
+      const pass = fresh ?? named(LEGACY_SESSION_COOKIE)
       if (!pass) return all
-      const jwt = all.find((c) => c.name === JWT_COOKIE)?.value
+      const jwt = fresh ? named(JWT_COOKIE) : named(LEGACY_JWT_COOKIE)
       return [...all, { name: key, value: JSON.stringify(sessionFrom(pass, jwt)) }]
     },
     setAll(list: { name: string; value: string; options?: CookieOptions }[]): void {
@@ -115,12 +128,14 @@ export function k2Cookies(store: CookieStore, opts: { supabaseUrl: string }) {
         if (s.access_token) {
           store.set(SESSION_COOKIE, passOf(s.access_token), KEEP)
           store.set(JWT_COOKIE, s.access_token, KEEP)
+          dropLegacy(store)
           return
         }
       }
       if (cleared) {
         store.set(SESSION_COOKIE, '', DROP)
         store.set(JWT_COOKIE, '', DROP)
+        dropLegacy(store)
       }
     },
   }

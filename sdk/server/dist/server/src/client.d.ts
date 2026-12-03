@@ -112,6 +112,12 @@ export interface RequestLike {
         get(name: string): string | null;
     };
 }
+/**
+ * K2's App session cookie names, in the order `guestFrom` reads them: the
+ * host-only `__Host-` name K2 sets over https (0.47.0), then the name it
+ * had before, which K2 still accepts for a while.
+ */
+export declare const GUEST_COOKIES: readonly string[];
 export declare class K2App {
     readonly gatewayUrl: string;
     readonly appId: string | null;
@@ -135,7 +141,9 @@ export declare class K2App {
     currentGuest(): string | null;
     /**
      * The guest pass a request carries: `Authorization: Bearer k2skn_…`, or
-     * the `cookie` named (default `k2_skin_session`). Null when none.
+     * the `cookie` named. Default: K2's App session cookie,
+     * `__Host-k2_skin_session` (host-only, set over https), else its name
+     * before 0.47.0, `k2_skin_session`. Null when none.
      */
     guestFrom(req: RequestLike, cookie?: string): string | null;
     /**

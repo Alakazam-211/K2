@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { type AuthLike, JWT_COOKIE, SESSION_COOKIE, claimsOf, k2BrowserAuth, k2Cookies, passOf, sessionFrom, storageKey } from '../src/index.ts'
+import { type AuthLike, JWT_COOKIE, LEGACY_JWT_COOKIE, LEGACY_SESSION_COOKIE, SESSION_COOKIE, claimsOf, k2BrowserAuth, k2Cookies, passOf, sessionFrom, storageKey } from '../src/index.ts'
 
 const b64 = (s: string) => Buffer.from(s).toString('base64url')
 const PASS = 'k2skn_abc123'
@@ -59,13 +59,33 @@ describe('the server cookie adapter', () => {
     expect(s.jar.get(JWT_COOKIE)).toBe(JWT)
     expect(s.jar.get('theme')).toBe('dark')
     expect([...s.jar.keys()].some((k) => k.startsWith('sb-'))).toBe(false)
-    for (const set of s.sets.filter((x) => x.name.startsWith('k2_'))) {
+    const k2Sets = s.sets.filter((x) => x.name.startsWith('__Host-k2_'))
+    expect(k2Sets.length).toBe(2)
+    for (const set of k2Sets) {
       expect(set.options).toMatchObject({ httpOnly: true, secure: true, sameSite: 'lax', path: '/' })
+      expect(set.options).not.toHaveProperty('domain')
     }
   })
 
+  it('uses the host-only names and reads the old ones only without them', () => {
+    expect(SESSION_COOKIE).toBe('__Host-k2_skin_session')
+    expect(JWT_COOKIE).toBe('__Host-k2_skin_jwt')
+    const old = store({ [LEGACY_SESSION_COOKIE]: PASS, [LEGACY_JWT_COOKIE]: JWT })
+    const sess = JSON.parse(k2Cookies(old, { supabaseUrl: URL_ }).getAll().find((c) => c.name === 'sb-shop-auth-token')!.value)
+    expect(sess.refresh_token).toBe(PASS)
+    const sibling = 'k2skn_someoneelse'
+    const both = store({ [SESSION_COOKIE]: PASS, [LEGACY_SESSION_COOKIE]: sibling })
+    const mine = JSON.parse(k2Cookies(both, { supabaseUrl: URL_ }).getAll().find((c) => c.name === 'sb-shop-auth-token')!.value)
+    expect(mine.refresh_token).toBe(PASS)
+    // Writing a session drops the old names the browser still holds.
+    const s = store({ [LEGACY_SESSION_COOKIE]: PASS, [LEGACY_JWT_COOKIE]: JWT })
+    const value = JSON.stringify({ access_token: JWT, refresh_token: PASS, expires_at: 1 })
+    k2Cookies(s, { supabaseUrl: URL_ }).setAll([{ name: 'sb-shop-auth-token', value }])
+    expect([...s.jar.keys()].sort()).toEqual([JWT_COOKIE, SESSION_COOKIE].sort())
+  })
+
   it('clears both cookies on sign-out', () => {
-    const s = store({ [SESSION_COOKIE]: PASS, [JWT_COOKIE]: JWT })
+    const s = store({ [SESSION_COOKIE]: PASS, [JWT_COOKIE]: JWT, [LEGACY_SESSION_COOKIE]: PASS, [LEGACY_JWT_COOKIE]: JWT })
     k2Cookies(s, { supabaseUrl: URL_ }).setAll([{ name: 'sb-shop-auth-token', value: '', options: { maxAge: 0 } }])
     expect(s.jar.size).toBe(0)
   })

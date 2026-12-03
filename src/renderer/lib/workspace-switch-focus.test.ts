@@ -655,6 +655,49 @@ describe('composeBarMayTakeFocus (compose-bar mount)', () => {
     expect(composeBarMayTakeFocus(room({ hidden: true }).pty)).toBe(true)
   })
 
+  it('never from another message box the person is in: a Thread box, or one with words', () => {
+    // The pinned Chat: the Thread column sits outside the terminal pane.
+    document.body.innerHTML = ''
+    const body = document.createElement('div')
+    body.setAttribute('data-testid', 'agent-session-terminal')
+    const wrap = document.createElement('div')
+    wrap.setAttribute('data-terminal-pane-wrapper', '')
+    const ptyBar = document.createElement('div')
+    ptyBar.setAttribute('data-compose-bar', '')
+    const pty = document.createElement('textarea')
+    ptyBar.appendChild(pty)
+    wrap.appendChild(ptyBar)
+    const slot = document.createElement('div')
+    slot.setAttribute('data-testid', 'agent-session-thread-compose-slot')
+    const threadBar = document.createElement('div')
+    threadBar.setAttribute('data-compose-bar', '')
+    const thread = document.createElement('textarea')
+    threadBar.appendChild(thread)
+    slot.appendChild(threadBar)
+    body.append(wrap, slot)
+    document.body.appendChild(body)
+    // Thread first, across the pane's edge.
+    expect(composeBarMayTakeFocus(pty)).toBe(false)
+    thread.focus()
+    expect(composeBarMayTakeFocus(pty)).toBe(false)
+    // A box with words keeps it, even from a Thread box.
+    const other = room(null)
+    other.pty.value = 'half typed'
+    other.pty.focus()
+    const slot2 = document.createElement('div')
+    slot2.setAttribute('data-testid', 'agent-session-thread-compose-slot')
+    const bar2 = document.createElement('div')
+    bar2.setAttribute('data-compose-bar', '')
+    const thread2 = document.createElement('textarea')
+    bar2.appendChild(thread2)
+    slot2.appendChild(bar2)
+    document.body.appendChild(slot2)
+    expect(composeBarMayTakeFocus(thread2)).toBe(false)
+    // An empty PTY box still gives the caret to the Thread box (Thread first).
+    other.pty.value = ''
+    expect(composeBarMayTakeFocus(thread2)).toBe(true)
+  })
+
   it('never with Terminal or off, nor over a dialog', () => {
     const { thread } = room({})
     workspaceSwitchFocus = 'terminal'

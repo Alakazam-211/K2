@@ -67,8 +67,8 @@ export function isEffectivelyHidden(el: Element | null): boolean {
   return false
 }
 
-const THREAD_COMPOSE_TEXTAREA =
-  '[data-testid="agent-session-thread-compose-slot"] [data-compose-bar] textarea'
+const THREAD_COMPOSE_SLOT = '[data-testid="agent-session-thread-compose-slot"]'
+const THREAD_COMPOSE_TEXTAREA = `${THREAD_COMPOSE_SLOT} [data-compose-bar] textarea`
 const COMPOSE_TEXTAREA = '[data-compose-bar] textarea'
 
 function firstVisibleTextarea(
@@ -183,10 +183,27 @@ export function composeBarMayTakeFocus(textarea: HTMLTextAreaElement): boolean {
   const active = typeof document === 'undefined' ? null : document.activeElement
   const bar = textarea.closest('[data-compose-bar]')
   if (bar && active instanceof HTMLElement && active !== textarea && bar.contains(active)) return false
+  // Another message box on screen that the person is in keeps the caret:
+  // a Thread box, or any box with words in it. A bar whose session arrives
+  // (the terminal finishing loading under the Thread, Rosson 2026-12-02)
+  // never takes the caret from the words being typed.
+  if (
+    active instanceof HTMLTextAreaElement &&
+    active !== textarea &&
+    active.closest('[data-compose-bar]') &&
+    !isEffectivelyHidden(active) &&
+    (active.value.length > 0 || active.closest(THREAD_COMPOSE_SLOT))
+  ) {
+    return false
+  }
   if (isModalOpen() || isTypingElsewhere()) return false
-  if (textarea.closest('[data-testid="agent-session-thread-compose-slot"]')) return true
-  const room = textarea.closest('[data-terminal-pane-wrapper]')
-  if (room && firstVisibleTextarea(room, THREAD_COMPOSE_TEXTAREA)) return false
+  if (textarea.closest(THREAD_COMPOSE_SLOT)) return true
+  // Thread first: the terminal's bar yields to a Thread box on screen in
+  // the same pane, or in the same session body (the pinned Chat draws its
+  // Thread column outside the terminal pane).
+  for (const room of [textarea.closest('[data-terminal-pane-wrapper]'), textarea.closest('[data-testid="agent-session-terminal"]')]) {
+    if (room && firstVisibleTextarea(room, THREAD_COMPOSE_TEXTAREA)) return false
+  }
   return true
 }
 

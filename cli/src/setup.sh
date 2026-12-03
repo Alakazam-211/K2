@@ -384,6 +384,10 @@ if kessel:
     print("Kessel: %s at %s (k2 thread <its handle> to talk to it)" % (kessel.get("name"), kessel.get("path")))
 if d.get("offer") == "meet_kessel":
     print("Next: meet Kessel, the agent that runs K2: k2 setup kessel")
+tours = d.get("tours") or []
+left = sum(1 for t in tours if t.get("available") and not t.get("finished"))
+if left:
+    print("Tours in the app: %d not taken" % left)
 '
 }
 

@@ -193,9 +193,20 @@ fn the_python_s_lines() {
             PY_KESSEL,
             r#"print("Kessel: %s at %s (k2 thread <its handle> to talk to it)" % (kessel.get("name"), kessel.get("path")))"#,
         ),
+        (PY_TOURS - 1, r#"tours = d.get("tours") or []"#),
+        (
+            PY_TOURS,
+            r#"left = sum(1 for t in tours if t.get("available") and not t.get("finished"))"#,
+        ),
+        (PY_TOURS + 1, "if left:"),
     ] {
         assert_eq!(at(&py, n), line, "line {n}");
     }
+    assert_eq!(
+        at(&py, PY_TOURS + 2),
+        format!(r#"print("{TOURS_LEFT}%d{TOURS_LEFT_TAIL}" % left)"#),
+        "the tours line"
+    );
     let all = py.join("\n");
     for (id, label) in LABELS {
         assert!(all.contains(&format!("    \"{id}\": \"{label}\",")), "{id}");
@@ -742,6 +753,33 @@ fn an_older_daemon_s_list() {
         out,
         as_ours(&format!("Setup: 0 of 2 done\n  [?] x\n  [-] 7\n{HIDDEN}\n{NOT_ENABLED}\nKessel: Kessel at /k (k2 thread <its handle> to talk to it)\n{}\n", meet_kessel()))
     );
+}
+
+/// The guided tours' line: the open tours not taken, last; none when
+/// every one is taken or none is open; a `tours` Python can't walk raises
+/// where the shell's does.
+#[test]
+fn an_older_daemon_s_list_counts_the_tours_not_taken() {
+    let tours = |t: &str| format!(r#"{{"enabled":true,"rows":[{{"id":"phone","state":"done"}}],"offer":"meet_kessel","tours":{t}}}"#);
+    let (out, err, exit) = old(
+        Sub::List,
+        &tours(r#"[{"id":"tour_app","available":true,"step":0,"finished":false},{"id":"tour_workspace","available":false,"finished":false},{"id":"tour_make_agent","available":true,"finished":true},{"available":1}]"#),
+    );
+    assert_eq!((err.as_str(), exit), ("", Exit::Ok));
+    assert_eq!(
+        out,
+        as_ours(&format!("Setup: 1 of 1 done\n  [x] Connect your phone\n{}\nTours in the app: 2 not taken\n", meet_kessel()))
+    );
+    for none in ["[]", "null", "0", r#"[{"available":false},{"available":true,"finished":true}]"#] {
+        let (out, _, exit) = old(Sub::List, &tours(none));
+        assert!(!out.contains("Tours in the app") && exit == Exit::Ok, "{none}: {out}");
+    }
+    let (out, err, exit) = old(Sub::List, &tours("5"));
+    assert_eq!(exit, Exit::Error);
+    assert!(out.ends_with(&format!("{}\n", as_ours(&meet_kessel()))), "printed before it raised: {out}");
+    assert!(err.ends_with("TypeError: 'int' object is not iterable\n"), "{err}");
+    let (_, err, _) = old(Sub::List, &tours(r#"["tour_app"]"#));
+    assert!(err.contains("<genexpr>") && err.ends_with("AttributeError: 'str' object has no attribute 'get'\n"), "{err}");
 }
 
 #[test]

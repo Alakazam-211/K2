@@ -24,7 +24,9 @@ use security_framework_sys::base::{errSecSuccess, SecAccessRef, SecKeychainAttri
 use crate::keychain_exact::{AclEntry, ExactError, ExactItems, TrustedApp};
 use crate::macos_keychain::{self as mk, KeychainError, NoUi, Owned};
 
-type SecTrustedApplicationRef = *mut c_void;
+// The same shape k5_bridge::mac::keychain declares these calls with (one
+// signature per symbol in the crate).
+type SecTrustedApplicationRef = CFTypeRef;
 type SecRequirementRef = *mut c_void;
 type SecACLRef = CFTypeRef;
 
@@ -110,7 +112,7 @@ fn trusted_refs(paths: &[PathBuf]) -> Result<(Vec<Owned>, Vec<TrustedApp>), Exac
             return Err(ExactError::NoIdentity(format!("{} is not an application binary", p.display())));
         }
         let c = CString::new(p.to_string_lossy().as_bytes()).map_err(|_| ExactError::NoIdentity(p.display().to_string()))?;
-        let mut app: SecTrustedApplicationRef = ptr::null_mut();
+        let mut app: SecTrustedApplicationRef = ptr::null();
         let st = unsafe { SecTrustedApplicationCreateFromPath(c.as_ptr(), &mut app) };
         if st != errSecSuccess || app.is_null() {
             return Err(status("name a trusted application", st));

@@ -2,7 +2,7 @@
 //! byte picks a chunk size, the rest is the stream. Same frames, or both
 //! error.
 #![no_main]
-use k2_guest_proto::{read_frame, Decoder, GuestFrame};
+use k2_guest_proto::{read_frame, Decoder, GuestFrame, HELD_MAX};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -32,6 +32,8 @@ fuzz_target!(|data: &[u8]| {
             ok = false;
             break;
         }
+        // The memory cap is checked, not just documented (Steward, 12-03).
+        assert!(d.held() <= HELD_MAX, "decoder holds {} bytes", d.held());
         loop {
             match d.next() {
                 Ok(Some(f)) => parts.push(f),

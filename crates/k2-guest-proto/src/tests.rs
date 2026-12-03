@@ -206,28 +206,36 @@ fn a_push_over_push_max_is_refused() {
 }
 
 #[test]
-fn the_decoder_never_holds_more_than_two_maximal_frames() {
+fn the_decoder_never_holds_more_than_held_max() {
+    // A header saying FRAME_MAX, then payload in maximal pushes, then a
+    // second frame's worth: every step stays within HELD_MAX.
     let mut d = Decoder::<GuestFrame>::new();
-    // A header saying FRAME_MAX, then payload bytes that never finish.
     let mut b = (FRAME_MAX as u32).to_be_bytes().to_vec();
     b.push(0x46);
     d.push(&b).unwrap();
-    let chunk = vec![0u8; 64 * 1024];
-    let mut refused = false;
-    for _ in 0..100 {
-        if d.push(&chunk).is_err() {
-            refused = true;
-            break;
-        }
-        assert!(d.pending() <= 2 * (HEADER_LEN + FRAME_MAX));
-        // A whole frame arrives at FRAME_MAX: take it, so the backlog check
-        // is what's tested only when nothing drains.
-        if d.pending() >= HEADER_LEN + FRAME_MAX {
-            break;
-        }
-    }
-    let _ = refused;
-    assert!(d.pending() <= 2 * (HEADER_LEN + FRAME_MAX));
+    assert!(d.held() <= HELD_MAX);
+    d.push(&vec![0u8; FRAME_MAX - 1]).unwrap();
+    assert!(d.held() <= HELD_MAX);
+    // One byte short of a frame, then a maximal push: the most it can hold.
+    d.push(&vec![0u8; PUSH_MAX]).unwrap();
+    assert!(d.held() <= HELD_MAX, "held {}", d.held());
+    // The backlog check refuses anything more before the frame is taken.
+    assert!(d.push(&[0]).is_err());
+}
+
+#[test]
+fn a_drained_decoder_gives_memory_back() {
+    let mut d = Decoder::<GuestFrame>::new();
+    d.push(
+        &GuestFrame::ArtifactChunk(vec![1; FRAME_MAX])
+            .encode()
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(d.held() >= FRAME_MAX);
+    assert!(matches!(d.next(), Ok(Some(GuestFrame::ArtifactChunk(_)))));
+    assert_eq!(d.pending(), 0);
+    assert!(d.held() <= KEEP_IDLE, "held {}", d.held());
 }
 
 #[test]

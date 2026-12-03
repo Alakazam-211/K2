@@ -47,6 +47,11 @@ pub const FRAME_MAX: usize = 1 << 20;
 pub const HEADER_LEN: usize = 5;
 /// The most one [`Decoder::push`] takes (one socket read).
 pub const PUSH_MAX: usize = HEADER_LEN + FRAME_MAX;
+/// The most memory a [`Decoder`] ever holds ([`Decoder::held`]).
+pub const HELD_MAX: usize = 2 * (HEADER_LEN + FRAME_MAX);
+/// A drained [`Decoder`] gives back memory above this, so one big frame
+/// doesn't pin [`HELD_MAX`] for the rest of a job (Steward, 12-03).
+pub const KEEP_IDLE: usize = 64 * 1024;
 
 // Bounds on control fields (checked after decode).
 pub const ARGV_MAX: usize = 1024;
@@ -580,6 +585,12 @@ impl<T: Direction> Decoder<T> {
         }
     }
 
+    /// Memory the decoder holds now (its buffer's capacity), never more
+    /// than [`HELD_MAX`]; at most [`KEEP_IDLE`] once drained.
+    pub fn held(&self) -> usize {
+        self.buf.capacity()
+    }
+
     /// Bytes waiting (a partial frame).
     pub fn pending(&self) -> usize {
         self.buf.len() - self.start
@@ -606,6 +617,9 @@ impl<T: Direction> Decoder<T> {
         if self.pending() > HEADER_LEN + FRAME_MAX {
             return self.fail(ProtoError::Cap("decoder backlog"));
         }
+        // Grow exactly: the doubling growth of `extend` could otherwise
+        // hold up to twice what is buffered.
+        self.buf.reserve_exact(bytes.len());
         self.buf.extend_from_slice(bytes);
         Ok(())
     }
@@ -620,6 +634,13 @@ impl<T: Direction> Decoder<T> {
             Ok(None) => Ok(None),
             Ok(Some((f, used))) => {
                 self.start += used;
+                if self.start == self.buf.len() {
+                    self.buf.clear();
+                    self.start = 0;
+                    if self.buf.capacity() > KEEP_IDLE {
+                        self.buf.shrink_to(KEEP_IDLE);
+                    }
+                }
                 Ok(Some(f))
             }
             Err(e) => self.fail(e),

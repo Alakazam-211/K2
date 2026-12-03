@@ -5,6 +5,8 @@ name = "k2-guest-proto"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+# Never published: the description names internal docs and hosts. Scrub it
+# before this crate (or its fuzz crate) is ever made public (Steward, 12-03).
 publish = false
 description = "Compute pool microVM jobs (prd-compute-pool-v1 §7.2): the wire between k2-node on a pool host and k2-guest inside the VM, over vsock. Length-prefixed frames, bounded and strict, no panics on untrusted input. serde only: the static guest binary links nothing in C."
 

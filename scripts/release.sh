@@ -357,7 +357,7 @@ RELEASE_BRAND_ID="$(bash "$PROJECT_DIR/scripts/k2-feed.sh" brand)" \
 bash "$PROJECT_DIR/scripts/k2-feed.sh" preflight "$VERSION" || exit 1
 GH_LATEST_FLAG=()
 [ "$RELEASE_BRAND_ID" = k2 ] || GH_LATEST_FLAG=(--latest=false)
-# K5's own feeds (0.47.0 B11, H6, H7, H11). Brand k5 only: a brand-k2
+# K5's own feeds. Brand k5 only: a brand-k2
 # release never enters these blocks. The disk image is the successor note's
 # macOS download, so it gets its own U2 signature (approved at Step 1.55,
 # signed at Step 9); Step 10.8 puts the release on dl.k5.dev and the GitHub

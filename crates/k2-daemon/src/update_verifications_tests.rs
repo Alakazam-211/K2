@@ -169,7 +169,7 @@ fn every_failed_check_is_recorded_and_nothing_is_staged() {
     assert_eq!(mark_done_jobs_applied(version), 0, "a failed check is never marked applied");
 }
 
-/// H7 (K5's GitHub fallback, brand k5): the download stage behind the
+/// K5's GitHub fallback (brand k5): the download stage behind the
 /// fallback fetch. dl.k5.dev doesn't answer, GitHub serves the files, and
 /// the check is the primary's, unchanged: a good file stages; one signed
 /// by a stranger, or a K2 release's file (signed for 0.46.20), is refused

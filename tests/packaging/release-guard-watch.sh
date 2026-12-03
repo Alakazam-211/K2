@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/release-guard-watch.sh (0.47.0 checklist H10): the K2 workspace's
+# scripts/release-guard-watch.sh: the K2 workspace's
 # own daily guard. Green clears the state; a failed check raises a Thread
 # line every run and one card per distinct failure; a check that couldn't
 # run alarms only on the second run in a row; no card is lost when k2 fails.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""successor-feed.py: the JSON half of scripts/k2-successor.sh (B11).
+"""successor-feed.py: the JSON half of scripts/k2-successor.sh.
 
 The successor note ("K5 is ready") is a signed `successor` block in K2's
 own update feed (the k2-feed tag's latest.json and daemon-latest.json).

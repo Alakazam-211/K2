@@ -7,6 +7,7 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PY="$ROOT/scripts/successor-block.py"
+K2SIGN_PY="${K2SIGN_PY:-$ROOT/scripts/k2sign/k2sign.py}"
 FIX="$ROOT/crates/k2-release-keys/tests/fixtures/successor"
 T="$(mktemp -d)"
 trap 'rm -rf "$T"' EXIT
@@ -68,15 +69,15 @@ PY
 python3 -I "$PY" embed "$T/latest.json" "$FIX/block.json" lowercase0000000 "$T/sig" 2>/dev/null && fail "a bad key id was accepted"
 
 # 4. The signer's evidence rule takes the canonical file, refuses others.
-python3 -I - "$ROOT/scripts/k2sign/k2sign.py" "$T/canon" "$FIX/block.json" <<'PY' || fail "k2sign successor_evidence"
+python3 -I - "$K2SIGN_PY" "$T/canon" "$FIX/block.json" <<'PY' || fail "k2sign successor_evidence"
 import importlib.util, sys
 spec = importlib.util.spec_from_file_location("k2sign", sys.argv[1])
 k = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(k)
-k.successor_evidence("u2", sys.argv[2])
+k.successor_shape("u2", sys.argv[2])
 for slot, path, why in (("u1", sys.argv[2], "U2 only"), ("u2", sys.argv[3], "not canonical")):
     try:
-        k.successor_evidence(slot, path)
+        k.successor_shape(slot, path)
     except k.Refused:
         continue
     sys.exit("accepted: " + why)
@@ -89,13 +90,85 @@ fd, bad = tempfile.mkstemp()
 os.write(fd, json.dumps(b, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode())
 os.close(fd)
 try:
-    k.successor_evidence("u2", bad)
+    k.successor_shape("u2", bad)
     sys.exit("accepted: a minReceiver that isn't a version")
 except k.Refused:
     pass
 finally:
     os.remove(bad)
 PY
+# 5. What a note may say (k2sign successor_note_problems): every K2 that
+# verifies a note keeps its minReceiver as the handover floor for good, so
+# the signer checks the fields it would otherwise trust. A throwaway key
+# stands in for U2 (minisign makes the platform signatures).
+command -v minisign >/dev/null || fail "minisign is needed for the note checks"
+minisign -G -W -p "$T/u2.pub" -s "$T/u2.key" >/dev/null 2>&1
+minisign -G -W -p "$T/x.pub" -s "$T/x.key" >/dev/null 2>&1
+echo dmg > "$T/dmg"
+tcsig() { minisign -S -s "$T/$1.key" -m "$T/dmg" -x "$T/$2" -t "timestamp:1"$'\t'"file:$3"$'\t'"version:$4" >/dev/null 2>&1 </dev/null; }
+tcsig u2 good.sig K5_0.47.0_aarch64.dmg 0.47.0
+tcsig x other-key.sig K5_0.47.0_aarch64.dmg 0.47.0
+tcsig u2 other-file.sig K5.app.tar.gz 0.47.0
+tcsig u2 other-version.sig K5_0.47.0_aarch64.dmg 0.47.1
+minisign -S -l -s "$T/u2.key" -m "$T/dmg" -x "$T/legacy.sig" -t "timestamp:1"$'\t'"file:K5_0.47.0_aarch64.dmg"$'\t'"version:0.47.0" >/dev/null 2>&1 </dev/null
+python3 -I - "$K2SIGN_PY" "$T" "$(sed -n 2p "$T/u2.pub")" <<'PY' || fail "k2sign successor_note_problems"
+import base64, importlib.util, sys
+spec = importlib.util.spec_from_file_location("k2sign", sys.argv[1])
+k = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(k)
+T, pub = sys.argv[2], sys.argv[3]
+kid = k.b64_key_id(pub)
+apps = {"K2.app.tar.gz": {"name": "K2", "id": "dev.k2.app", "cli": None},
+        "K5.app.tar.gz": {"name": "K5", "id": "dev.k5.app", "cli": "dev.k5.app.cli"}}
+NOW = 1900000000
+sig = lambda f: base64.b64encode(open("%s/%s" % (T, f), "rb").read()).decode()
+def note(**ch):
+    b = {"name": "K5", "version": "0.47.0", "bundleId": "dev.k5.app", "whyUrl": "https://k5.dev/k2-to-k5",
+         "minFrom": "0.46.20", "minReceiver": "0.47.0", "notBefore": NOW + 48 * 3600,
+         "platforms": {"darwin-aarch64": {"url": "https://k5.dev/download/v0.47.0/K5_0.47.0_aarch64.dmg",
+                                          "signature": sig("good.sig")}}}
+    for key, v in ch.items():
+        if key.startswith("p_"):
+            b["platforms"]["darwin-aarch64"][key[2:]] = v
+        elif v is None:
+            b.pop(key)
+        else:
+            b[key] = v
+    return b
+def probs(b):
+    return k.successor_note_problems(b, NOW, kid, apps)
+assert probs(note()) == [], probs(note())
+assert probs(note(minReceiver=None)) == [], "minReceiver absent is fine"
+gh = "https://github.com/Alakazam-211/K2/releases/download/v0.47.0/K5_0.47.0_aarch64.dmg"
+assert probs(note(p_url=gh)) == [], "the old repo path is fine"
+cases = [
+    ("minReceiver above the version", note(minReceiver="999999999.0.0"), "minReceiver"),
+    ("minReceiver below the version", note(minReceiver="0.47.0-rc.1"), "minReceiver"),
+    ("no notBefore", note(notBefore=None), "no notBefore"),
+    ("notBefore under 24 h", note(notBefore=NOW + 23 * 3600), "less than 24 h"),
+    ("notBefore not an integer", note(notBefore=True), "no notBefore"),
+    ("bundleId not K5's", note(bundleId="dev.k2.app"), "bundleId"),
+    ("the product itself", note(name="K2", bundleId="dev.k2.app"), "none of the policy's other Mac apps"),
+    ("an unknown app", note(name="K9"), "none of the policy's other Mac apps"),
+    ("dl.k5.dev", note(p_url="https://dl.k5.dev/k5/releases/download/v0.47.0/K5_0.47.0_aarch64.dmg"), "not https on"),
+    ("the new repo path", note(p_url="https://github.com/AlakazamLabs/K5/releases/download/v0.47.0/K5_0.47.0_aarch64.dmg"), "not https on"),
+    ("another key", note(p_signature=sig("other-key.sig")), "not this signer's U2 key"),
+    ("another file named", note(p_signature=sig("other-file.sig")), "file:K5_0.47.0_aarch64.dmg"),
+    ("another version named", note(p_signature=sig("other-version.sig")), "version:0.47.0"),
+    ("not prehashed", note(p_signature=sig("legacy.sig")), "not a prehashed"),
+    ("not a signature", note(p_signature="bm90IGEgc2lnbmF0dXJl"), "not a minisign signature"),
+    ("no platforms", note(platforms={}), "no platforms"),
+]
+bad = []
+for why, b, want in cases:
+    p = probs(b)
+    if not any(want in x for x in p):
+        bad.append("%s: %r" % (why, p))
+if bad:
+    sys.exit("accepted or wrong reason:\n  " + "\n  ".join(bad))
+print("  note checks: %d refusals, each for its reason" % len(cases))
+PY
+
 grep -q '^assets.u2 = .* k2-successor.json$' "$ROOT/scripts/k2sign/policy" || fail "the signer policy can't sign k2-successor.json with U2"
 grep -q '^assets.u1 = .*k2-successor.json' "$ROOT/scripts/k2sign/policy" && fail "k2-successor.json must not be signable with U1"
 echo "ok: successor-block (canonical = fixture, refusals, embed, signer evidence)"

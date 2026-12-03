@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/k5-feed.sh (0.47.0 checklist H6, H7's release side, H11): K5's
+# scripts/k5-feed.sh: K5's
 # release onto dl.k5.dev (write-once files, then the pointers, signature
 # first when signed; every file read back over its public URL, the pointers
 # at the brand's own feed URLs), the GitHub fallback tag k5-feed (never
@@ -293,6 +293,12 @@ release 0.47.1
 run "${K5[@]}" -- github 0.47.1 --repo "$REPO"
 run "${K5[@]}" -- github "$V" --repo "$REPO"
 [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "already names v0.47.1" && ok "never backwards" || { bad "went backwards"; show "$OUT"; }
+python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["version"] == "0.47.1" else 1)' "$FAKE/k5-feed/latest.json" \
+    && ok "  (k5-feed still names 0.47.1)" || bad "k5-feed moved back without --rollback"
+run "${K5[@]}" -- github "$V" --repo "$REPO" --rollback
+python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["version"] == "0.47.0" else 1)' "$FAKE/k5-feed/latest.json" \
+    && printf '%s' "$OUT" | grep -q "rolling k5-feed back from v0.47.1 to v0.47.0" \
+    && ok "--rollback pulls a bad release off k5-feed (and says dl.k5.dev needs its own rollback)" || { bad "--rollback"; show "$OUT"; }
 release 0.46.20
 run "${K5[@]}" -- github 0.46.20 --repo "$REPO"
 refused "a K2 version never goes onto k5-feed" "is a K2 version"

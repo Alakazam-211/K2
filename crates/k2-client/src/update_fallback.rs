@@ -1,4 +1,4 @@
-//! K5's GitHub fallback (Rosson 2026-12-03): when K5's own download host
+//! K5's GitHub fallback: when K5's own download host
 //! (dl.k5.dev) doesn't answer, K5's updaters (the desktop app, the daemon)
 //! fetch the same files from the K5 repo's GitHub releases.
 //!

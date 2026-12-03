@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# k5-feed.sh — K5's own update feeds, from the release lane (0.47.0
-# checklist H5, H6, H7, H11; runbook 1.6b, 1.7). bash 3.2.
+# k5-feed.sh — K5's own update feeds, from the release step. bash 3.2.
 #
 # K5 (brand/k5) is not a GitHub-hosted brand: its app and daemon read
 # dl.k5.dev ([package] update_feed, [feeds] daemon and downloads), our own
@@ -14,10 +13,15 @@
 #             EVERY file back over its public URL: the versioned files, the
 #             pointers at the brand's own feed URLs, and every https URL the
 #             two manifests name, each compared by sha256 with the release's;
+#             Pulling a bad release: roll BOTH back, never delete: dl.k5.dev's
+#             pointers with k2dl's ops rollback, and k5-feed with `github
+#             <the good version> --rollback`. A missing file (404) makes K5
+#             try the GitHub fallback, so a deleted dl.k5.dev pointer would
+#             send installs to whatever k5-feed still names.
 #   github    puts the same two pointer files (byte for byte what dl.k5.dev
 #             serves) on the k5-feed tag of the release
 #             repo (a prerelease, never Latest): the GitHub fallback K5 reads
-#             when dl.k5.dev is down (Rosson 12-03; only ever K5's own tag,
+#             when dl.k5.dev is down (only ever K5's own tag,
 #             never releases/latest, never k2-feed), and reads them back;
 #   complete  writes release-complete.json (the partner train's only
 #             trigger, T1: version, tag, commit, the sha256 of each
@@ -26,7 +30,7 @@
 #
 #   bash scripts/k5-feed.sh files <version> [--repo R] [--dir D]
 #   bash scripts/k5-feed.sh dl <version> [--repo R] [--dir D] [--pointer-sigs DIR] [--dry-run]
-#   bash scripts/k5-feed.sh github <version> [--repo R] [--dry-run]
+#   bash scripts/k5-feed.sh github <version> [--repo R] [--rollback] [--dry-run]
 #   bash scripts/k5-feed.sh complete <version> --commit <sha> [--repo R] [--dir D] [--dry-run]
 #   bash scripts/k5-feed.sh check-complete <version> [--repo R]
 #   bash scripts/k5-feed.sh local <dir> <version>
@@ -45,7 +49,7 @@
 # curl and never printed or put on a command line. K5_DL_API overrides the
 # API base (default https://<downloads host>/api/v1/feeds/<feed>; tests).
 #
-# Pointer signatures (H5): --pointer-sigs DIR holds latest.json.minisig and
+# Pointer signatures: --pointer-sigs DIR holds latest.json.minisig and
 # daemon-latest.json.minisig (U2, file:<pointer>, version:<version>); each is
 # checked with the source tree's update keys, then uploaded before its
 # pointer (k2dl's signature-first rule). Without it the pointers go up
@@ -264,7 +268,7 @@ fi
 
 VERSION="${1:-}"; [ -n "$VERSION" ] || usage; shift
 VERSION="${VERSION#v}"
-DIR=""; SIGS=""; DRY=0; COMMIT=""
+DIR=""; SIGS=""; DRY=0; COMMIT=""; ROLLBACK=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --repo) [ $# -ge 2 ] || usage; REPO="$2"; shift 2 ;;
@@ -272,6 +276,7 @@ while [ $# -gt 0 ]; do
         --pointer-sigs) [ "$cmd" = dl ] && [ $# -ge 2 ] || usage; SIGS="$2"; shift 2 ;;
         --commit) [ "$cmd" = complete ] && [ $# -ge 2 ] || usage; COMMIT="$2"; shift 2 ;;
         --dry-run) DRY=1; shift ;;
+        --rollback) [ "$cmd" = github ] || usage; ROLLBACK=1; shift ;;
         *) usage ;;
     esac
 done
@@ -299,8 +304,11 @@ github)
         if gh release download "$FEED_TAG" -R "$REPO" -p latest.json -D "$WORK/cur" --clobber 2>/dev/null; then
             now="$(py -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$WORK/cur/latest.json" 2>/dev/null || true)"
             if [ -n "$now" ] && [ "$now" != "$VERSION" ] && ver_ge "$now" "$VERSION"; then
-                echo "k5-feed: $FEED_TAG already names v$now, newer than v$VERSION; nothing changed"
-                exit 0
+                if [ "$ROLLBACK" -eq 0 ]; then
+                    echo "k5-feed: $FEED_TAG already names v$now, newer than v$VERSION; nothing changed (pulling v$now? --rollback)"
+                    exit 0
+                fi
+                echo "k5-feed: rolling $FEED_TAG back from v$now to v$VERSION (pull v$now on dl.k5.dev too: k2dl's pointer rollback)"
             fi
         fi
         made=0

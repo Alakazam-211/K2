@@ -870,7 +870,7 @@ pub fn broadcast_sync(
 mod tests {
     use super::*;
 
-    /// H7: the plugin's check falls back only when the feed gave no
+    /// The fallback: the plugin's check falls back only when the feed gave no
     /// answer; a feed that answered with something unreadable is an answer.
     #[test]
     fn h7_the_app_check_falls_back_only_when_the_feed_did_not_answer() {
@@ -882,7 +882,7 @@ mod tests {
         assert!(!plugin_check_unanswered(&E::EmptyEndpoints));
     }
 
-    /// H7: a latest.json from the GitHub fallback naming one of K2's
+    /// The fallback: a latest.json from the GitHub fallback naming one of K2's
     /// releases is refused, whatever else it says.
     #[test]
     fn h7_a_fallback_manifest_naming_a_k2_release_is_refused() {
@@ -894,7 +894,7 @@ mod tests {
         assert!(fallback_manifest_is_k5("not json").is_err());
     }
 
-    /// H7: only brand k5 has a fallback for its app feed; every other
+    /// The fallback: only brand k5 has a fallback for its app feed; every other
     /// brand's feed is read alone, as before.
     #[test]
     fn h7_only_brand_k5_falls_back() {

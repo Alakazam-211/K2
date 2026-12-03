@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # release-guard-watch.sh — the second, independent daily guard on K2's
-# update path (0.47.0 checklist H10; the Steward's item 3). bash 3.2.
+# update path. bash 3.2.
 #
 # K2 Web's relwatch runs on the ops box; an outage there stops it, the
 # cert watch and K2 Web's alert inbox together. This one runs from a K2

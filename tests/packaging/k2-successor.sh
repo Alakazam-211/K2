@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# scripts/k2-successor.sh (0.47.0 checklist B11): the successor note on K2's
+# scripts/k2-successor.sh: the successor note on K2's
 # own feed with no K2 release. make (allow list, K5's file signatures),
 # verify (every download over its public URL), approve (the signer's
 # --reapprove of the bridge's session, k2-successor.json only), sign,
@@ -211,17 +211,22 @@ run verify "$B"
 refused "verify: a missing \"what's changing\" page fails" "does not answer"
 echo "page" >"$WEB/k5.dev/k2-to-k5"
 
-echo "== approve: one re-approval of the bridge's session, k2-successor.json only =="
-run approve
+echo "== approve: a note approval for exactly this note's bytes =="
+NOTE40="$(python3 -I "$ROOT/scripts/successor-block.py" canonical "$B" | shasum -a 256 | cut -c1-40)"
+run approve "$B"
 [ "$RC" -eq 0 ] && ok "approve: exit 0" || { bad "approve: exit $RC"; show "$OUT"; }
-grep -qxF "k2sign challenge $BRIDGE $BASE40 k2-successor.json --reapprove" "$LOG" \
-    && ok "the challenge: the bridge, its release base, k2-successor.json alone, --reapprove" || { bad "the challenge's arguments"; show "$(cat "$LOG")"; }
+grep -qxF "k2sign challenge $BRIDGE $NOTE40 k2-successor.json" "$LOG" \
+    && ok "the challenge: the bridge, the note's sha256 (first 40 hex) as its base, k2-successor.json alone" || { bad "the challenge's arguments"; show "$(cat "$LOG")"; }
+printf '%s' "$OUT" | grep -q "$NOTE40" && ok "the hash the approval shows is printed for the person to compare" || { bad "no hash printed"; show "$OUT"; }
 grep -q "^k2sign approve 0123456789abcdef0123456789abcdef$" "$LOG" && ok "the approval goes to the signer" || bad "no approve call"
-printf '{"approval":"on","session":{},"signed":"","approvers":{}}\n' >"$STATUS"
 run approve
-refused "approve: no bridge session to re-approve is refused" "no $BRIDGE session to re-approve"
+[ "$RC" -eq 2 ] && ok "approve needs the note" || { bad "approve without a note: exit $RC"; show "$OUT"; }
+printf '{"name":"K5"}' >"$WORK/bad-note.json"
+run approve "$WORK/bad-note.json"
+refused "approve: a block 0.46.20 wouldn't show is refused before any approval" "is not a block 0.46.20 would show"
+! grep -q "k2sign challenge" "$LOG" && ok "  (no challenge)" || bad "a challenge for a bad block"
 printf '{"approval":"on","session":{"base_commit":"%s"},"signed":"u2 k2-successor.json abc","approvers":{}}\n' "$BASE40" >"$STATUS"
-run approve
+run approve "$B"
 refused "approve: a note already signed for the bridge is refused (the signer signs one per version)" "signs one per version"
 printf '{"approval":"on","session":{"base_commit":"%s","assets":["K2.app.tar.gz"]},"signed":"","approvers":{}}\n' "$BASE40" >"$STATUS"
 

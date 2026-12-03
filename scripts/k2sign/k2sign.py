@@ -100,7 +100,7 @@ POLICY_KEYS = {
 # Policy keys a policy file older than them may leave out: the strictest value.
 # require: the check and view a release approval needs (prd-signed-approvals-v1
 # Question 1: the face or fingerprint, on the phone).
-# mac_apps and the k5_ names (K5 readiness G1): a policy from before them
+# mac_apps and the k5_ names: a policy from before them
 # knows K2's app only, and signs no K5 name.
 # mac_apps_x64 (0.47.0): the Mac apps that also ship an Intel (x86_64) build;
 # a policy from before it signs no Intel file.
@@ -170,7 +170,7 @@ SUCCESSOR_SEMVER_RE = re.compile(
     r"(?:-(?:0|[1-9][0-9]{0,8}|[0-9]*[A-Za-z-][0-9A-Za-z-]*)(?:\.(?:0|[1-9][0-9]{0,8}|[0-9]*[A-Za-z-][0-9A-Za-z-]*))*)?"
     r"(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$"
 )
-# The Mac apps the signer knows (policy mac_apps, K5 readiness G1): each is
+# The Mac apps the signer knows (policy mac_apps): each is
 # <name>.app in <name>.app.tar.gz, bundle id <id>, with <name> Daemon.app
 # (<id>.daemon) holding k2-ptyd (<id>.ptyd) and <name> Screen.app
 # (<id>.screen); the program names stay K2's (brand [machine]). A third
@@ -816,6 +816,24 @@ def load_session(ctx, version):
     return read_json(p) if os.path.exists(p) else None
 
 
+# A note approval: an approval whose asset list is k2-successor.json alone.
+# Its base_commit field carries the first 40 hex of the note's sha256 (the
+# bytes signed, in the challenge and in a signed approval's payload alike),
+# it names a released version, and it opens a session of its own beside the
+# release's (sessions/<version>.note.json): one signature, of those bytes.
+def is_note_approval(assets):
+    return list(assets) == [SUCCESSOR_ASSET]
+
+
+def note_session_path(ctx, version):
+    return os.path.join(ctx.state, "sessions", version + ".note.json")
+
+
+def load_note_session(ctx, version):
+    p = note_session_path(ctx, version)
+    return read_json(p) if os.path.exists(p) else None
+
+
 def audit(ctx, version, event, slot="", asset="", sha="", key_id="", tc="", detail=""):
     path = os.path.join(ctx.audit_dir, version, "signatures.tsv")
     clean = lambda s: str(s).replace("\t", "\\t").replace("\n", " ")
@@ -1446,6 +1464,13 @@ def screen_evidence(ctx, pol, a, app):
             raise Refused("%s carries %s" % (screen_app, k))
 
 
+# The hidden entries a disk image may hold beside the app: what Finder and
+# the image build write for the window. Each its own type, never a link.
+DMG_HIDDEN = {".background": "dir", ".DS_Store": "file", ".VolumeIcon.icns": "file", ".fseventsd": "dir",
+              ".Trashes": "dir"}
+DMG_BACKGROUND_EXT = (".png", ".jpg", ".jpeg", ".tif", ".tiff")
+
+
 def dmg_asset_app(pol, asset, version):
     """The mac_apps app whose disk image <name>_<version>_aarch64.dmg (its
     Apple silicon build) or <name>_<version>_x64.dmg (its Intel build, a
@@ -1474,13 +1499,22 @@ def dmg_evidence(ctx, pol, asset, version, path, d, app):
                            "context:primary-signature", path])
         if rc1 != 0 or rc2 != 0 or b"source=Notarized Developer ID" not in o2 + e2:
             raise Refused("%s is not notarized and stapled" % asset)
+    import plistlib
     mnt = os.path.join(d, "dmg")
     os.mkdir(mnt, 0o700)
-    rc, out, err = run(["/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-noverify",
-                        "-mountpoint", mnt, path])
+    # The bridge's own flags (k5_download.rs), plus -plist to read what mounted.
+    rc, out, err = run(["/usr/bin/hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen", "-mountpoint", mnt,
+                        "-plist", path])
     if rc != 0:
         raise Refused("%s does not mount (%s)" % (asset, first_line(err)))
     try:
+        try:
+            points = [e.get("mount-point") for e in plistlib.loads(out).get("system-entities", []) if e.get("mount-point")]
+        except Exception:
+            raise Refused("%s: hdiutil attach's answer is not readable" % asset)
+        if [os.path.realpath(p) for p in points] != [os.path.realpath(mnt)]:
+            raise Refused("%s mounted %d volumes (%s), not exactly one at the signer's mount point"
+                          % (asset, len(points), ", ".join(points[:3])))
         appdir = app["name"] + ".app"
         extra = []
         for e in sorted(os.listdir(mnt)):
@@ -1489,16 +1523,27 @@ def dmg_evidence(ctx, pol, asset, version, path, d, app):
                 continue
             if e == "Applications" and os.path.islink(full) and os.readlink(full) == "/Applications":
                 continue
-            if e.startswith("."):
+            if e in DMG_HIDDEN and not os.path.islink(full) and \
+                    (os.path.isdir(full) if DMG_HIDDEN[e] == "dir" else os.path.isfile(full)):
+                if e == ".background" and any(
+                        os.path.islink(os.path.join(full, f)) or not os.path.isfile(os.path.join(full, f))
+                        or not f.lower().endswith(DMG_BACKGROUND_EXT) for f in os.listdir(full)):
+                    extra.append(e + " (only image files)")
                 continue
             extra.append(e)
         if extra:
-            raise Refused("%s holds %s besides %s and the Applications link" % (asset, ", ".join(extra[:5]), appdir))
+            raise Refused("%s holds %s besides %s, the Applications link and the window's own hidden files"
+                          % (asset, ", ".join(extra[:5]), appdir))
         if not os.path.isdir(os.path.join(mnt, appdir)):
             raise Refused("%s holds no %s" % (asset, appdir))
         app_dir_evidence(ctx, pol, version, os.path.join(mnt, appdir), app, asset)
     finally:
-        run(["/usr/bin/hdiutil", "detach", "-force", mnt])
+        rc, out, err = run(["/usr/bin/hdiutil", "detach", mnt])
+        if rc != 0:
+            rc, out, err = run(["/usr/bin/hdiutil", "detach", "-force", mnt])
+        if rc != 0:
+            audit(ctx, version, "DMG-DETACH-FAILED", "u2", asset, "", detail=first_line(err))
+            raise Refused("%s: the disk image did not detach from %s (%s); nothing was signed" % (asset, mnt, first_line(err)))
 
 
 MH_MAGIC_64 = b"\xcf\xfa\xed\xfe"
@@ -1728,10 +1773,88 @@ def successor_url_ok(url):
     return False
 
 
-def successor_evidence(slot, path):
+# A note must start this long after it is signed: every K2 that reads a
+# verified note raises its handover floor from it at once (never lowered),
+# so the window is the time to see a wrong note and withdraw it.
+SUCCESSOR_MIN_LEAD = 24 * 3600
+
+
+def successor_evidence(ctx, pol, slot, path):
+    """k2-successor.json: successor_shape, then successor_note_problems
+    against this signer's U2 key and the policy's Mac apps. Signed only under
+    a note approval naming its sha256 (check_new_session, verb_sign)."""
+    b = successor_shape(slot, path)
+    problems = successor_note_problems(b, ctx.now(), b64_key_id(pinned_pubkey(ctx, "u2")), mac_apps(pol))
+    if problems:
+        raise Refused("%s: %s" % (SUCCESSOR_ASSET, "; ".join(problems)))
+
+
+def successor_note_problems(b, now, u2_key_id, apps):
+    """What a note may say, beyond its shape (a list of problems, empty when
+    none). A K2 that verifies a note keeps its minReceiver as the handover
+    floor for good, before notBefore, so nothing here may be left to trust:
+      - notBefore present, at least SUCCESSOR_MIN_LEAD after now;
+      - minReceiver absent, or exactly the note's version;
+      - name and bundleId one of the policy's Mac apps, never the first
+        (the product the note is read by);
+      - every platform: a URL on the allow-list naming a file, and a
+        signature by this signer's U2 key whose trusted comment is exactly
+        timestamp, file:<the URL's last segment>, version:<the note's>."""
+    out = []
+    v = b.get("version")
+    nb = b.get("notBefore")
+    if isinstance(nb, bool) or not isinstance(nb, int):
+        out.append("no notBefore (a note starts at least %d h after it is signed)" % (SUCCESSOR_MIN_LEAD // 3600))
+    elif nb < now + SUCCESSOR_MIN_LEAD:
+        out.append("notBefore %d is less than %d h from now (%d)" % (nb, SUCCESSOR_MIN_LEAD // 3600, now))
+    if "minReceiver" in b and b["minReceiver"] != v:
+        out.append("minReceiver %r is not the note's version %r (it becomes every K2's handover floor for good)"
+                   % (b["minReceiver"], v))
+    names = list(apps.values())
+    want = [a for a in names[1:] if a["name"] == b.get("name")]
+    if not want:
+        out.append("name %r is none of the policy's other Mac apps (%s)" % (b.get("name"), ", ".join(a["name"] for a in names[1:]) or "none"))
+    elif b.get("bundleId") != want[0]["id"]:
+        out.append("bundleId %r is not %s's %s" % (b.get("bundleId"), want[0]["name"], want[0]["id"]))
+    plats = b.get("platforms")
+    if not isinstance(plats, dict) or not plats:
+        out.append("no platforms")
+        return out
+    for target, e in sorted(plats.items()):
+        url = (e.get("url") or "").strip() if isinstance(e, dict) else ""
+        if not successor_url_ok(url):
+            out.append("platforms.%s url is not https on %s" % (target, ", ".join(SUCCESSOR_URL_ALLOW)))
+            continue
+        name = url.split("?", 1)[0].split("#", 1)[0].rsplit("/", 1)[-1]
+        if not name or not ASSET_RE.match(name):
+            out.append("platforms.%s url names no file" % target)
+            continue
+        try:
+            sig = base64.b64decode("".join(str(e.get("signature") or "").split()), validate=True)
+            lines = sig.decode("utf-8").split("\n")
+            raw = base64.b64decode(lines[1], validate=True)
+            kid = raw[2:10][::-1].hex().upper()
+            tc = lines[2]
+        except Exception:
+            out.append("platforms.%s signature is not a minisign signature" % target)
+            continue
+        if kid != u2_key_id:
+            out.append("platforms.%s signature is by %s, not this signer's U2 key %s" % (target, kid, u2_key_id))
+            continue
+        if len(raw) != 74 or raw[:2] != b"ED":
+            out.append("platforms.%s signature is not a prehashed minisign signature" % target)
+            continue
+        if not re.fullmatch(r"trusted comment: timestamp:[0-9]+\tfile:%s\tversion:%s"
+                            % (re.escape(name), re.escape(str(v))), tc):
+            out.append("platforms.%s signature's trusted comment is not timestamp, file:%s, version:%s"
+                       % (target, name, v))
+    return out
+
+
+def successor_shape(slot, path):
     """k2-successor.json: the exact canonical bytes of a well-formed successor
     block (sorted keys, compact, ASCII, integers only, no k2_signatures), its
-    URLs https on the allow-list. U2 only. Approved by name like every asset."""
+    URLs https on the allow-list. U2 only. Returns the block."""
     if slot != "u2":
         raise Refused("%s is signed with U2 only" % SUCCESSOR_ASSET)
     raw = open(path, "rb").read()
@@ -1773,6 +1896,7 @@ def successor_evidence(slot, path):
             raise Refused("%s platforms.%s url is not https on %s" % (SUCCESSOR_ASSET, target, ", ".join(SUCCESSOR_URL_ALLOW)))
         if not isinstance(e.get("signature"), str) or not e["signature"].strip():
             raise Refused("%s platforms.%s has no signature" % (SUCCESSOR_ASSET, target))
+    return b
 
 
 def pe_evidence(asset, path):
@@ -2695,7 +2819,7 @@ def check_evidence(ctx, pol, slot, asset, version, path, session, d):
     elif asset in windows_assets(pol, version):
         pe_evidence(asset, path)
     elif asset == SUCCESSOR_ASSET:
-        successor_evidence(slot, path)
+        successor_evidence(ctx, pol, slot, path)
     else:
         raise Refused("%s: no evidence rule for this asset" % asset)
 
@@ -2835,16 +2959,28 @@ def check_new_session(ctx, pol, version, base, assets, windows, reapprove, repla
             raise Refused("Windows setup not approved for %s (pass --windows to include it)" % version)
     if windows and not any(a in win for a in assets):
         raise Refused("--windows without a Windows setup in the asset list")
-    # One Mac app per release; since 0.47.0 it may come as two bundles (the
-    # Apple silicon one and the Intel Mac's, mac_apps_x64), never two apps.
+    # One release is one Mac app: its update bundles (the Apple silicon one
+    # and the Intel Mac's, mac_apps_x64) and its disk images count as it.
     apps = [a for a in assets if a in mac_apps(pol)]
-    if len({mac_apps(pol)[a]["name"] for a in apps}) > 1:
-        raise Refused("one release is one Mac app: the asset list has %s" % " and ".join(apps))
+    names = sorted({mac_apps(pol)[a]["name"] for a in apps}
+                   | {dmg_asset_app(pol, a, version)["name"] for a in assets if dmg_asset_app(pol, a, version)})
+    if len(names) > 1:
+        raise Refused("one release is one Mac app: the asset list has %s" % " and ".join(names))
     # The Intel Mac's daemon only beside an app with an Intel build (its
     # k2-ptyd is checked against that app's id).
     if MAC_DAEMON_X64 in assets and not any(mac_apps(pol)[a]["arch"] == "x86_64" for a in apps):
         raise Refused("%s needs the approval to list the Intel update bundle (<name>_x64.app.tar.gz) of an app with "
                       "an Intel build (mac_apps_x64: %s)" % (MAC_DAEMON_X64, pol["mac_apps_x64"] or "none"))
+    if SUCCESSOR_ASSET in assets:
+        if not is_note_approval(assets):
+            raise Refused("%s is approved alone, by its sha256 in the base field (a note approval), never in a "
+                          "release's asset list" % SUCCESSOR_ASSET)
+        if windows or reapprove or replace:
+            raise Refused("a note approval takes no --windows, --reapprove or --replace: each note is its own approval")
+        last = last_version(ctx)
+        if last is None or vtuple(version) > vtuple(last):
+            raise Refused("a note is approved for a released version (last_version %s, not %s)" % (last, version))
+        return
     existing = load_session(ctx, version)
     if replace:
         last = last_version(ctx)
@@ -3780,6 +3916,18 @@ def write_session(ctx, pol, challenge, by, expires=None):
     the person read on their screen); default now + session_hours."""
     now = ctx.now()
     version = challenge["version"]
+    if is_note_approval(challenge["assets"]):
+        # Its own file: the release's session and last_version stay as they
+        # are. One signature, of the bytes whose sha256 the base names.
+        sess = {
+            "version": version, "base_commit": challenge["base_commit"], "assets": list(challenge["assets"]),
+            "windows": False, "max_signatures": 1, "approved": now, "opened": now,
+            "expires": expires if expires is not None else now + int(pol["session_hours"]) * 3600,
+            "nonce": challenge["nonce"], "reapproval": False, "by": by, "count": 0, "signed": [], "note": True,
+        }
+        write_file(ctx, note_session_path(ctx, version), json.dumps(sess, sort_keys=True))
+        audit(ctx, version, "NOTE-APPROVED", "u2", SUCCESSOR_ASSET, challenge["base_commit"], detail="by %s" % by)
+        return sess
     # "opened": this version's FIRST approval. A re-approval keeps it, so
     # compute receipts from the same release run stay inside the window.
     prev = load_session(ctx, version)
@@ -4003,10 +4151,11 @@ def verb_sign(ctx, args):
     with Locked(ctx), Scratch(ctx) as d:
         state_dirs(ctx)
         sess = None
+        note = asset == SUCCESSOR_ASSET
         if pol["approval"] == "on":
-            sess = load_session(ctx, version)
+            sess = load_note_session(ctx, version) if note else load_session(ctx, version)
             if sess is None:
-                raise Refused("no approved signing session for %s" % version)
+                raise Refused("no approved %s for %s" % ("note approval" if note else "signing session", version))
             if ctx.now() > sess["expires"]:
                 raise Refused("the signing session for %s expired at %s; re-approve (release.sh asks)"
                               % (version, hhmm(sess["expires"])))
@@ -4017,6 +4166,9 @@ def verb_sign(ctx, args):
         path = os.path.join(d, "in")
         read_stdin_to(ctx, path, int(pol["max_stdin_mb"]) << 20)
         sha = sha256_file(path)
+        if note and sess is not None and sha[:40] != sess["base_commit"]:
+            audit(ctx, version, "REFUSED-NOTE-HASH", slot, asset, sha, detail="approved %s" % sess["base_commit"])
+            raise Refused("this note's sha256 %s is not the one approved (%s…)" % (sha, sess["base_commit"]))
         apath = os.path.join(ctx.state, "assets", version + ".tsv")
         first = {}
         if os.path.exists(apath):
@@ -4043,7 +4195,8 @@ def verb_sign(ctx, args):
         if sess is not None and not again:
             sess["count"] += 1
             sess["signed"].append(key)
-            write_file(ctx, session_path(ctx, version), json.dumps(sess, sort_keys=True))
+            write_file(ctx, note_session_path(ctx, version) if note else session_path(ctx, version),
+                       json.dumps(sess, sort_keys=True))
         detail = "re-sign, same bytes" if again else ""
         if web is not None:
             detail = "; ".join(x for x in (detail, "web bundle %s serial %d, %d files" % web) if x)

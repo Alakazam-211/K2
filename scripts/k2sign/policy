@@ -57,11 +57,11 @@ release_commit_files = package.json src-tauri/tauri.conf.json cli/k2 cli/src/pre
 # helper, k2-ptyd inside the standalone macOS daemon).
 apple_team = 36B8R93HXV
 # The Mac apps whose update bundle (<name>.app.tar.gz) the signer checks
-# and signs (K5 readiness G1), as <name>:<bundle id>[:<k5-cli id>]. Each
+# and signs, as <name>:<bundle id>[:<k5-cli id>]. Each
 # holds <name> Daemon.app (<id>.daemon, with k2-ptyd as <id>.ptyd) and
 # <name> Screen.app (<id>.screen); a third field is k5-cli's identifier,
-# checked too. K5 ships as a new app (Rosson 2026-11-17), same team, same
-# update keys (Rosson 2026-11-24). One release approval holds one app, and
+# checked too. K5 ships as a new app, same team, same update keys. One
+# release approval holds one app, and
 # the standalone macOS daemon's k2-ptyd must carry that app's <id>.ptyd.
 mac_apps = K2:dev.k2.app K5:dev.k5.app:dev.k5.app.cli
 # K5's names, beside K2's in assets.u1, assets.u2 and windows_assets above

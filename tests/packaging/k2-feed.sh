@@ -290,7 +290,7 @@ feed publish 0.46.26 --repo "$REPO" --installer "$INST" --provision "$PROV"
 [ "$RC" -eq 0 ] && ! has_note "$FAKE/k2-feed/latest.json" && ! has_note "$FAKE/k2-feed/daemon-latest.json" \
     && ok "a new version doesn't carry the note (its signature names the old version)" || { bad "the note rode a new version"; show "$OUT"; }
 
-echo "== watch: the daily guard (0.47.0 H10) =="
+echo "== watch: the daily guard =="
 BR="$(grep -v '^#' "$ROOT/brand/k2-bridge-version.txt" | grep -v '^$' | head -n1)"
 rm -rf "$FAKE"; mkdir -p "$FAKE"
 release "$BR"

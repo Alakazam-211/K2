@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # k2-successor.sh — the successor note ("K5 is ready") on K2's own update
-# feed, with no K2 release (0.47.0 checklist B11; runbook 4.1/4.2). bash 3.2.
+# feed, with no K2 release. bash 3.2.
 #
 # 0.46.20 (the bridge, the last K2) shows "K5 is ready" only when its feed's
 # latest.json and daemon-latest.json carry a `successor` block signed with
@@ -16,7 +16,7 @@
 #           (--platform TARGET=FILE=SIG)... [--min-receiver V] [--not-before UNIX|+<n>h|+<n>d]
 #           [--why-url URL]
 #   bash scripts/k2-successor.sh verify <successor.json>
-#   bash scripts/k2-successor.sh approve
+#   bash scripts/k2-successor.sh approve <successor.json>
 #   bash scripts/k2-successor.sh sign <successor.json> <out dir>
 #   bash scripts/k2-successor.sh publish <successor.json> <k2-successor.json.sig2> [--repo R] [--dry-run]
 #   bash scripts/k2-successor.sh withdraw [--repo R] [--dry-run]
@@ -39,11 +39,17 @@
 #          and every download is fetched over its public URL (https, up to 10
 #          redirects, as the bridge fetches it) and its U2 signature checked
 #          (file:<name>, version:<K5's>). Nothing is uploaded.
-# approve  Opens the signer's session for the note, on the release Mac:
-#          `k2sign challenge <bridge> <the bridge release's base> k2-successor.json
-#          --reapprove` and one Touch ID / phone approval. The signer signs
-#          k2-successor.json for a version ONCE (its swap guard): a second,
-#          different block for 0.46.20 is refused for good. Make it final first.
+# approve  A note approval on the release Mac, for exactly this note's
+#          bytes: `k2sign challenge <bridge> <the note's sha256, first 40 hex>
+#          k2-successor.json` and one Touch ID / phone approval, which shows
+#          that hash as its base (compare it with the one printed here). It
+#          opens a session of its own for one signature of those bytes; the
+#          signer also checks what the note says (notBefore at least 24 h out,
+#          minReceiver absent or K5's version, K5's bundle id, downloads on
+#          the allow-list signed by its own U2 key for that file and version).
+#          The signer signs k2-successor.json for a version ONCE (its swap
+#          guard): a second, different note for 0.46.20 is refused for good.
+#          Make it final first.
 # sign     Writes <out dir>/k2-successor.json (the canonical bytes) and
 #          k2-successor.json.sig2 (U2, version:<bridge>), verified with the
 #          source tree's update keys.
@@ -63,7 +69,7 @@
 #          verifies (exit 0, printed), or one that doesn't, or a feed that
 #          isn't the bridge release's (exit 1).
 #
-# Staged rollout (our Macs first; runbook 4.1, Q5). 0.46.20 has no
+# Staged rollout (our Macs first). 0.46.20 has no
 # per-machine switch: the only lever is the block's signed notBefore, and
 # the signer signs one block per K2 version. So: make the block with
 # --not-before far enough out (e.g. +72h), publish it "dark": every 0.46.20
@@ -71,7 +77,7 @@
 # Macs see it (`/cli/successor`: name and version set, reason not_yet) and
 # run `verify` from one of them; at notBefore it shows on every 0.46.20.
 # Anything wrong in the window: withdraw. The download path itself is
-# rehearsed before (runbook 1.2), since a dark block can't be downloaded.
+# rehearsed before on a test build, since a dark block can't be downloaded.
 #
 # Env: K2_RELEASE_REPO (default Alakazam-211/K2), K2_UPDATER_SRC_ROOT (whose
 # crates/k2-release-keys update keys verify; tests), K2SIGN_TEST_ROOT
@@ -229,12 +235,14 @@ for t, e in sorted(b["platforms"].items()):
         echo "k2-successor: every download in $blk is K5 $v's, signed"
         exit 0 ;;
     approve)
-        [ $# -eq 0 ] || usage
+        [ $# -eq 1 ] || usage
+        blk="$1"
+        py "$BLOCKTOOL" canonical "$blk" >"$WORK/$SUCCESSOR_ASSET" || die "$blk is not a block 0.46.20 would show (above)"
+        note_sha="$(shasum -a 256 "$WORK/$SUCCESSOR_ASSET" | cut -d' ' -f1)"
+        base="$(printf '%s' "$note_sha" | cut -c1-40)"
         # shellcheck source=scripts/lib/sign-approve.sh
         source "$HERE/lib/sign-approve.sh"
         st="$(k2u_k2sign status "$BRIDGE")" || die "k2sign status $BRIDGE failed (above)"
-        base="$(printf '%s' "$st" | k2sa_status_field session.base_commit)"
-        [ -n "$base" ] || die "the signer has no $BRIDGE session to re-approve (the bridge's own release approval): the note can't be signed here"
         signed="$(printf '%s' "$st" | k2sa_status_field signed)"
         case " $signed " in
             *" u2 $SUCCESSOR_ASSET "*|*"$SUCCESSOR_ASSET"*) die "the signer already signed a $SUCCESSOR_ASSET for $BRIDGE: it signs one per version. Publish that one (its .sig2) or nothing" ;;
@@ -243,16 +251,17 @@ for t, e in sorted(b["platforms"].items()):
         legacy_ok="$(printf '%s' "$st" | k2sa_status_field approvers.legacy)"
         [ -n "$legacy_ok" ] || legacy_ok=true
         if [ -n "$sa1_keys" ]; then
-            k2sa_open_signed "$BRIDGE" "$base" "$legacy_ok" 0 1 "" "" "$SUCCESSOR_ASSET" || die "no approval (above)"
+            echo "k2-successor: approve the note for K2 $BRIDGE installs whose sha256 is $note_sha: the approval shows its first 40 hex, $base, as the base" >&2
+            k2sa_open_signed "$BRIDGE" "$base" "$legacy_ok" 0 "" "" "" "$SUCCESSOR_ASSET" || die "no approval (above)"
         else
             cf="$WORK/challenge.json"; of="$WORK/approval.der"
-            k2u_k2sign challenge "$BRIDGE" "$base" "$SUCCESSOR_ASSET" --reapprove >"$cf" || die "the signer refused to issue a challenge (above)"
+            k2u_k2sign challenge "$BRIDGE" "$base" "$SUCCESSOR_ASSET" >"$cf" || die "the signer refused to issue a challenge (above)"
             nonce="$(py -c 'import json,sys; print(json.load(open(sys.argv[1]))["nonce"])' "$cf")" || die "the challenge is not JSON"
-            printf '\n\033[1;33m══ Approval needed (Touch ID or your login password): the K5 note for K2 %s installs (%s, one file) ══\033[0m\n' "$BRIDGE" "$SUCCESSOR_ASSET" >&2
+            printf '\n\033[1;33m══ Approval needed (Touch ID or your login password): the K5 note for K2 %s installs, sha256 %s (the base shows %s) ══\033[0m\n' "$BRIDGE" "$note_sha" "$base" >&2
             k2sa_run_helper "$cf" "$of" "$BRIDGE" "" || die "no approval (above)"
             k2u_k2sign approve "$nonce" <"$of" >/dev/null || die "the signer did not accept the approval (above)"
         fi
-        echo "k2-successor: the signer's $BRIDGE session holds $SUCCESSOR_ASSET; next: sign"
+        echo "k2-successor: the signer approved one signature of this note (sha256 $note_sha) for $BRIDGE; next: sign"
         exit 0 ;;
     sign)
         [ $# -eq 2 ] || usage

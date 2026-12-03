@@ -46,8 +46,7 @@
 # preflight  release.sh's Step 0: a brand-k2 release of 0.47.0 or above is
 #            refused (K5 is built from brand/k5).
 # brand      Prints this checkout's brand id (K2_BRAND_DIR, else k2).
-# watch      The daily guard (0.47.0 H10; the Steward's item 3, a second
-#            watch beside K2 Web's relwatch): releases/latest is the last
+# watch      The daily guard (a second watch beside the ops box's own): releases/latest is the last
 #            K2 release (brand/k2-bridge-version.txt), published (not a
 #            draft or prerelease); the k2-feed release is a prerelease;
 #            both feed manifests name that version; a K5 note on the feed,

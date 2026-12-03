@@ -111,7 +111,9 @@ fn the_shell_s_lines() {
         r#"        403) echo 3 ;;"#,
         r#"        404) echo 4 ;;"#,
         r#"            out="$(_k2_curl "$_K2_CFG" -s -G --unix-socket "$sock" "http://localhost${path}" \"#,
-        r#"                --connect-timeout 5 --max-time 120 \"#,
+        // 0.47.1: `k2 sudo` lengthens one send (`_K2_SEND_MAX_TIME`); unset,
+        // as every send this port makes, it is 120.
+        r#"                --connect-timeout 5 --max-time "${_K2_SEND_MAX_TIME:-120}" \"#,
         r#"        if [ "$rc" -eq 0 ] && [ -n "$out" ] && [[ "$out" != *"not served on cell socket"* ]] && [[ "$out" != *$'\n000' ]]; then"#,
         // 0.46.17: the TCP arm's credential is the passport in a session
         // (`_k2_sock_fallback_token`); `sessions` is an id tool, so a

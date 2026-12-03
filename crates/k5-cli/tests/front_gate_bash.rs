@@ -189,6 +189,13 @@ const TAILS: &[&[&str]] = &[
     &["shell", "a", "help"],
     &["media", "--help"],
     &["team", "help"],
+    // 0.47.1: `server-login agents-nopasswd on` without --yes or -y.
+    &["agents-nopasswd", "on"],
+    &["agents-nopasswd", "on", "--yes"],
+    &["agents-nopasswd", "on", "-y"],
+    &["agents-nopasswd", "on", "--", "--yes"],
+    &["agents-nopasswd", "off"],
+    &["agents-nopasswd", "--yes", "on"],
 ];
 
 /// First words beyond the gates' own: the probe's page lines, case

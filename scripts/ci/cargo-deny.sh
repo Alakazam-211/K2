@@ -89,6 +89,9 @@ SHIPPED=(
     "crates/k5-cli:k5-cli"
     "crates/k2-signer:k2-signer"
     "crates/k5-handover:k5-handover"
+    # Not shipped on its own yet: the pool microVM guest wire, checked from its
+    # first commit (K2, 12-03), before k2-node and k2-guest take it on.
+    "crates/k2-guest-proto:k2-guest-proto"
 )
 
 # The K2-owned trees with their own Cargo.lock, as <lock dir>[|<copy dir>]:

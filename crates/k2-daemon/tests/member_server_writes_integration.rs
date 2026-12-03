@@ -238,6 +238,31 @@ async fn an_admin_and_the_owner_write_server_wide_settings_keys() {
     assert_eq!((&s["keepDaemonOnQuit"], &s["terminal"]["ptyd"]), (&Value::Bool(false), &Value::from("off")));
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn only_the_owner_sets_the_owner_display_name() {
+    let _g = lock();
+    let _home = HomeEnv::set();
+    let d = test_harness::start(OWNER_TOKEN).await;
+    let port = d.port;
+    let member = add_login("msw_odn_member", Role::Member);
+    let admin = add_login("msw_odn_admin", Role::Admin);
+    let owner_login = add_login("msw_odn_owner", Role::Owner);
+
+    let before = settings(port)["ownerDisplayName"].clone();
+    for (who, token) in [("member", member.as_str()), ("admin", admin.as_str())] {
+        let r = post(port, "/cli/settings/update", token, r#"{"ownerDisplayName":"msw someone else"}"#);
+        assert_eq!(r.status, 403, "{who}: {}", r.body);
+        assert!(r.json()["error"].as_str().is_some_and(|e| e.contains("requires the Owner role")), "{who}: {}", r.body);
+        assert_eq!(settings(port)["ownerDisplayName"], before, "{who}: nothing written");
+    }
+    let r = post(port, "/cli/settings/update", &owner_login, r#"{"ownerDisplayName":"msw owner login"}"#);
+    assert_eq!(r.status, 200, "an Owner login: {}", r.body);
+    assert_eq!(settings(port)["ownerDisplayName"], "msw owner login");
+    let r = post(port, "/cli/settings/update", OWNER_TOKEN, r#"{"ownerDisplayName":"msw owner token"}"#);
+    assert_eq!(r.status, 200, "the owner token: {}", r.body);
+    assert_eq!(settings(port)["ownerDisplayName"], "msw owner token");
+}
+
 fn seed_name(host: &str) {
     let db = k2_core::db::shared();
     let conn = db.lock();

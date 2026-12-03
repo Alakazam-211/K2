@@ -281,6 +281,10 @@ const OWNER_ONLY_KEYS: &[&str] = &[
     // 0.46.20: "Let other brands' apps sign in" (`cross_brand_clients`).
     // Owner only; on also needs the desktop confirm (its own check).
     "crossBrandClients",
+    // The owner's old display name (legacy since 0.46.0): it still names
+    // the owner in Tickets "Waiting on me" matching and the owner-account
+    // prompt's pre-select, so only the Owner sets it.
+    "ownerDisplayName",
 ];
 
 /// The owner's setup switches an Admin may turn ON, never off (Settings →
@@ -1252,6 +1256,42 @@ mod tests {
             assert_eq!(r.status, "200 OK", "{}", r.body);
             assert!(k2_core::app_settings::load().control_host_fallback);
             assert!(k2_core::control_hosts::switch_on());
+        });
+    }
+
+    /// The owner's old display name is the Owner's alone: an Admin or
+    /// Member gets an atomic 403 with nothing written (a plain key beside
+    /// it isn't kept either); the owner token and an Owner login write it.
+    #[test]
+    fn owner_display_name_is_owner_only() {
+        with_temp_home(|| {
+            let admin = session_actor("adminodn", connect_users::Role::Admin);
+            let member = session_actor("memberodn", connect_users::Role::Member);
+            let owner_login = session_actor("ownerodn", connect_users::Role::Owner);
+            assert_eq!(owner_login, SettingsActor::Owner);
+            for actor in [admin, member] {
+                for body in [
+                    br#"{"ownerDisplayName":"Someone Else"}"#.as_slice(),
+                    br#"{"ownerDisplayName":""}"#.as_slice(),
+                    br#"{"ownerDisplayName":"Someone Else","defaultAgent":"codex"}"#.as_slice(),
+                ] {
+                    let r = handle_settings_update(body, actor);
+                    assert_eq!(r.status, "403 Forbidden", "{actor:?}: got {}", r.body);
+                    assert!(r.body.contains("requires the Owner role"), "{actor:?}: {}", r.body);
+                }
+            }
+            let s = k2_core::app_settings::load();
+            assert_eq!(s.owner_display_name, None, "403 must write nothing");
+            assert_eq!(s.default_agent, "claude", "mixed payload must not half-apply");
+            let r = handle_settings_update(br#"{"ownerDisplayName":"Owner Name"}"#, owner_login);
+            assert_eq!(r.status, "200 OK", "{}", r.body);
+            assert_eq!(k2_core::app_settings::load().owner_display_name.as_deref(), Some("Owner Name"));
+            let r = handle_settings_update(
+                br#"{"ownerDisplayName":"Owner Token"}"#,
+                SettingsActor::from_query("token=ownertok", "ownertok"),
+            );
+            assert_eq!(r.status, "200 OK", "{}", r.body);
+            assert_eq!(k2_core::app_settings::load().owner_display_name.as_deref(), Some("Owner Token"));
         });
     }
 

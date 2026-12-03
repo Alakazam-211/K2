@@ -208,10 +208,25 @@ pub(crate) fn is_content_hash(s: &str) -> bool {
     s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+#[cfg(test)]
 fn check_value(key: &str, s: &str) -> Result<String, CliResponse> {
+    check_value_max(key, s, 200)
+}
+
+/// The longest value an action's key takes: 200 characters, except
+/// `sudo.run`'s `argv=` (the exact command, `agent_sudo::CARD_ARGV_MAX`).
+fn value_max(action: &str, key: &str) -> usize {
+    if action == super::actions::sudo_run::ACTION && key == "argv" {
+        crate::agent_sudo::CARD_ARGV_MAX
+    } else {
+        200
+    }
+}
+
+fn check_value_max(key: &str, s: &str, max: usize) -> Result<String, CliResponse> {
     let t = s.trim();
-    if t.is_empty() || t.chars().count() > 200 || t.chars().any(char::is_control) {
-        return Err(err(400, code::BAD_PARAMS, format!("{key}= takes one value of 1-200 characters")));
+    if t.is_empty() || t.chars().count() > max || t.chars().any(char::is_control) {
+        return Err(err(400, code::BAD_PARAMS, format!("{key}= takes one value of 1-{max} characters")));
     }
     if !is_content_hash(t) && secret_shaped(t) {
         return Err(err(400, code::BAD_PARAMS, format!("{key}= looks like a secret; never put one on a card")));
@@ -250,7 +265,7 @@ fn check_params(spec: &ActionSpec, raw: Option<&Value>) -> Result<Map<String, Va
         };
         let mut vals = Vec::new();
         for t in &texts {
-            let t = check_value(k, t)?;
+            let t = check_value_max(k, t, value_max(spec.id, k))?;
             if p.kind == ParamKind::Choice && !p.choices.contains(&t.as_str()) {
                 return Err(err(400, code::BAD_PARAMS, format!("{k}= is one of {}", p.choices.join(", "))));
             }

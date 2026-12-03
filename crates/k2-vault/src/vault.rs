@@ -1316,6 +1316,11 @@ impl LocalVault {
         if req.namespace == Namespace::User && *self.rollback.lock() {
             return Err(VaultError::new("vault_rollback", 409, "the vault looks rolled back; the owner must confirm in Settings → Vault"));
         }
+        // The server login is written by the owner (the daemon's
+        // server-login route, as the owner) only.
+        if !req.kind.grantable() && !matches!(actor, Actor::Owner | Actor::Login { role: crate::policy::Role::Owner, .. }) {
+            return Err(VaultError::forbidden("owner_only", "only the server's owner keeps the server login"));
+        }
         let (value, trimmed) = Self::prepare_value(req.kind, value)?;
         let stamp = actor.stamp();
         let entry_base = Entry::new("set", &stamp, "ok");
@@ -1850,6 +1855,12 @@ impl LocalVault {
         if m.status != SecretStatus::Active {
             return Err(VaultError::conflict("secret_not_active", "that secret is disabled or destroyed"));
         }
+        if !m.kind.grantable() {
+            return Err(VaultError::forbidden(
+                "not_grantable",
+                "the server login is the owner's alone: it is never granted to an agent, a job or an App",
+            ));
+        }
         if g.delivery == Delivery::None {
             return Err(VaultError::bad_request("bad_delivery", "pick a delivery"));
         }
@@ -2090,6 +2101,13 @@ impl LocalVault {
             drop(conn);
             drop(keys);
             return Err(self.deny(deny_entry, VaultError::forbidden("secret_not_active", "that secret is disabled")));
+        }
+        // The server login is read by the owner only (reveal, with a
+        // person's proof): no session, job, App or engine resolves it.
+        if !m.kind.grantable() {
+            drop(conn);
+            drop(keys);
+            return Err(self.deny(deny_entry, VaultError::forbidden("not_grantable", "the server login is the owner's alone; it is never used by an agent, a job or an App")));
         }
         if let Some(x) = m.expires_at.as_deref().and_then(parse_ts) {
             if x < now() {

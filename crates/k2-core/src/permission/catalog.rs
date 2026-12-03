@@ -356,10 +356,15 @@ pub enum ConfirmAction {
     /// switch card); bound to the request id.
     #[serde(rename = "agent-access-on")]
     AgentAccessOn,
+    /// Running one root command an agent typed with `sudo` (0.47.1, the
+    /// card `root.run`); bound to the request id, whose run names the exact
+    /// argv.
+    #[serde(rename = "sudo-run")]
+    SudoRun,
 }
 
 impl ConfirmAction {
-    pub const ALL: [ConfirmAction; 14] = [
+    pub const ALL: [ConfirmAction; 15] = [
         ConfirmAction::AppApprove,
         ConfirmAction::NodeAdmin,
         ConfirmAction::VaultMove,
@@ -374,6 +379,7 @@ impl ConfirmAction {
         ConfirmAction::VoiceRecordingDm,
         ConfirmAction::VaultOwnerConfirm,
         ConfirmAction::AgentAccessOn,
+        ConfirmAction::SudoRun,
     ];
 
     /// The `CONFIRM_ACTIONS` string (`vaultApi.confirmStart(<this>, …)`).
@@ -393,6 +399,7 @@ impl ConfirmAction {
             ConfirmAction::VoiceRecordingDm => "voice-recording-dm",
             ConfirmAction::VaultOwnerConfirm => "vault-owner-confirm",
             ConfirmAction::AgentAccessOn => "agent-access-on",
+            ConfirmAction::SudoRun => "sudo-run",
         }
     }
 }
@@ -829,7 +836,8 @@ mod tests {
                 "voice-recording-start-level",
                 "voice-recording-dm",
                 "vault-owner-confirm",
-                "agent-access-on"
+                "agent-access-on",
+                "sudo-run"
             ]
         );
         for c in ConfirmAction::ALL {

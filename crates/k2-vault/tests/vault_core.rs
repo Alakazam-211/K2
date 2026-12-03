@@ -30,6 +30,43 @@ fn put_user(v: &LocalVault, scope: Scope, name: &str, value: &str, hosts: &[&str
     v.put(r, SecretBytes::from_slice(value.as_bytes()), actor).expect("put")
 }
 
+/// prd-agent-toolchains-v1 §5: the server login (kind `server_login`) is the
+/// owner's alone. Only the owner writes it; no grant hands it out; no
+/// session resolves it, even in its own workspace's scope.
+#[test]
+fn server_login_is_the_owners_alone() {
+    let t = TestDir::new("srvlogin");
+    let ks = Arc::new(FakeKeyStore::new());
+    let v = open(&t, &ks);
+    assert_eq!(Kind::ServerLogin.code() as usize, Kind::ALL.len() - 1, "appended last (R3)");
+    assert_eq!(Kind::parse("server_login").expect("parses"), Kind::ServerLogin);
+    assert_eq!(Kind::ALL.iter().filter(|k| !k.grantable()).collect::<Vec<_>>(), vec![&Kind::ServerLogin]);
+    let pw = b"Abcdefgh12345678Abcdefgh12345678";
+    // An agent can't write one.
+    let r = PutRequest::new(Namespace::User, Scope::workspace("ws1"), "SERVER_LOGIN", Kind::ServerLogin);
+    let e = v.put(r, SecretBytes::from_slice(pw), &agent("ws1")).expect_err("agent put");
+    assert_eq!(e.code, "owner_only");
+    // The owner writes it (here in a workspace scope, the widest an agent
+    // could otherwise read without a grant).
+    let r = PutRequest::new(Namespace::User, Scope::workspace("ws1"), "SERVER_LOGIN", Kind::ServerLogin);
+    v.put(r, SecretBytes::from_slice(pw), &Actor::Owner).expect("owner put");
+    let sel = Selector::user(Scope::workspace("ws1"), "SERVER_LOGIN");
+    let e = v.resolve(&sel, Use::Env, &session("ws1")).expect_err("a session resolves it");
+    assert_eq!(e.code, "not_grantable");
+    let g = GrantRequest {
+        selector: sel,
+        consumer: Consumer::workspace("ws2"),
+        delivery: Delivery::Fetch,
+        env_name: None,
+        file_name: None,
+        hosts_narrowed: None,
+        expires_at: None,
+        version: None,
+    };
+    let e = v.grant(g, &Actor::Owner).expect_err("even the owner can't grant it");
+    assert_eq!(e.code, "not_grantable");
+}
+
 fn origin(u: &str) -> Origin {
     Origin::parse_url(u).expect("url").1
 }
@@ -58,6 +95,10 @@ fn round_trip_every_kind_and_value_is_ciphertext_on_disk() {
     let ks = Arc::new(FakeKeyStore::new());
     let v = open(&t, &ks);
     for (i, k) in Kind::ALL.iter().enumerate() {
+        // The server login is never resolved (server_login_is_the_owners_alone).
+        if !k.grantable() {
+            continue;
+        }
         let name = format!("K{i}");
         // An ssh_key value must read as a key (vault-gaps item 3).
         let val = if *k == Kind::SshKey { k2_vault::ssh_agent::testkeys::ed25519() } else { format!("{SENTINEL}-{i}") };

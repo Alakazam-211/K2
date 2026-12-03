@@ -1385,6 +1385,17 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // passport reaches the handler, which admits a K2 shell tab (a
         // person) and answers an agent `desktop_people_only` ("It can't
         // be requested.") instead of a bare 403.
+        // 0.47.1 agent sudo: an agent's `sudo` (its fence decides in the
+        // handler), and the server login (a K2 shell tab, a person, may
+        // change it; an agent's change is `owner_only` there).
+        "/cli/sudo/run",
+        "/cli/sudo/cancel",
+        "/cli/sudo/whoami",
+        "/cli/sudo/log",
+        "/cli/server-login/status",
+        "/cli/server-login/setup",
+        "/cli/server-login/rotate",
+        "/cli/server-login/agents-nopasswd",
         "/cli/desktop/status",
         "/cli/desktop/displays",
         "/cli/desktop/enable",

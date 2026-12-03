@@ -1,0 +1,63 @@
+#!/bin/sh
+# k2-sudo — the sudo shim for K2 sessions (staged by the K2 daemon as
+# ~/.k2/bin/sudo; do not edit).
+# K2_SUDO_SHIM_VERSION: 1
+#
+# 0.47.1 (agent sudo): inside a K2 session (an agent's harness or a K2 shell
+# tab: K2_HOOK_TOKEN or K2_HOOK_SOCK is set) `sudo …` goes to `k2 sudo …`,
+# and the daemon decides from the workspace's fence at this moment:
+#   - a fenced agent has no root (refused);
+#   - an unfenced agent's package install runs as root at once;
+#   - any other root command is refused with the line that asks the
+#     agent's person for it on a card;
+#   - with "Agents can use sudo without a password" on, or for a person in a
+#     K2 shell tab, the CLI runs the real sudo itself.
+# Outside a K2 session nothing changes: the real sudo runs as it always did.
+#
+# macOS: Homebrew refuses to run as root, so `sudo brew …` runs brew as
+# this user. Root for agents doesn't exist on macOS (the daemon says so).
+#
+# No token is read, printed or put on any argv here: `k2 sudo` reads the
+# session's passport from its own environment.
+
+real_sudo() {
+  for s in /usr/bin/sudo /bin/sudo /usr/local/bin/sudo; do
+    if [ -x "$s" ]; then
+      exec "$s" "$@"
+    fi
+  done
+  echo "sudo: not found on this computer" >&2
+  exit 127
+}
+
+if [ -z "${K2_HOOK_TOKEN:-}" ] && [ -z "${K2_HOOK_SOCK:-}" ]; then
+  real_sudo "$@"
+fi
+
+if [ "$(uname -s 2>/dev/null)" = "Darwin" ]; then
+  # Skip sudo's own options to find the command's first word.
+  first=""
+  for a in "$@"; do
+    case "$a" in
+      -*) continue ;;
+      *=*) continue ;;
+      *) first="$a"; break ;;
+    esac
+  done
+  case "$first" in
+    brew|*/brew)
+      while [ "$#" -gt 0 ] && [ "$1" != "$first" ]; do
+        shift
+      done
+      exec "$@"
+      ;;
+  esac
+fi
+
+for cli in k5 k2; do
+  if command -v "$cli" >/dev/null 2>&1; then
+    exec "$cli" sudo "$@"
+  fi
+done
+echo "sudo: K2's command (k5 or k2) isn't on PATH, so root can't be asked for from here" >&2
+exit 1

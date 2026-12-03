@@ -4175,6 +4175,44 @@ async fn handle_one_request(
                 .unwrap_or_else(|e| serde_json::json!({"error": format!("worker join: {e}")}));
             super::http::send_response(&mut *stream, "200 OK", "application/json", &body.to_string()).await;
         }
+        // 0.47.1 agent sudo (`/cli/sudo/*`) and the server login
+        // (`/cli/server-login/*`). Floors in route_policy; the handlers
+        // classify the caller (an agent's fence decides at each request;
+        // the login changes are the owner's). POST-only routes answer 405.
+        p if crate::agent_sudo::is_route(p) || crate::server_login_routes::is_route(p) => {
+            let sudo = crate::agent_sudo::is_route(p);
+            let post_only = if sudo { crate::agent_sudo::is_post_route(p) } else { crate::server_login_routes::is_post_route(p) };
+            if post_only && !super::http::require_post(&mut *stream, &mut buf, is_post).await {
+                return DispatchOutcome::Done;
+            }
+            let cap = if sudo { crate::agent_sudo::MAX_BODY } else { crate::server_login_routes::MAX_BODY };
+            let body_bytes = if is_post {
+                match super::http::read_post_body_capped(&mut *stream, &mut buf, cap).await {
+                    Ok(b) => b,
+                    Err(refused) => {
+                        let r = if sudo { crate::agent_sudo::too_large() } else { crate::server_login_routes::too_large() };
+                        super::http::refuse_body_too_large(&mut *stream, &refused, r.status, r.content_type, &r.body).await;
+                        return DispatchOutcome::Done;
+                    }
+                }
+            } else {
+                let _ = stream.read(&mut buf).await;
+                Vec::new()
+            };
+            let who = crate::compute_routes::who_from_tcp(&query, bearer_token.as_deref(), state.token.as_str());
+            let params = super::http::parse_params(&path, &query);
+            let p_owned = p.to_string();
+            let r = crate::rt::spawn_blocking(move || {
+                if sudo {
+                    crate::agent_sudo::handle(&p_owned, &who, is_post, &body_bytes, &params, "tcp")
+                } else {
+                    crate::server_login_routes::handle(&p_owned, &who, is_post, &body_bytes, &params, "tcp")
+                }
+            })
+            .await
+            .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")));
+            super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+        }
         // 0.46.6 — the public-ports view and the owner's firewall options
         // (`/cli/firewall/*`), and front443's owner passthrough names
         // (`/cli/front/passthrough*`). Floors in route_policy; the handler

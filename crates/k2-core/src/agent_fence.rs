@@ -2326,6 +2326,10 @@ mod claude_tests;
 mod run_tests;
 
 #[cfg(all(test, unix))]
+#[path = "agent_fence_sudo_tests.rs"]
+mod sudo_tests;
+
+#[cfg(all(test, unix))]
 #[path = "agent_fence_codex_tests.rs"]
 mod codex_tests;
 

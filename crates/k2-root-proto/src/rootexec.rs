@@ -196,6 +196,60 @@ pub fn argv_line(argv: &[String]) -> String {
     argv.iter().map(|w| shell_quote(w)).collect::<Vec<_>>().join(" ")
 }
 
+/// The argv back from an [`argv_line`] (the `sudo.run` card's `argv=`
+/// word). Strict: it accepts only what `argv_line` produces (one space
+/// between words, a word bare only when it needs no quoting, a quoted word
+/// in `shell_quote`'s own form), so a line that decodes always encodes back
+/// to itself. `None` for anything else, an empty line included.
+pub fn parse_argv_line(line: &str) -> Option<Vec<String>> {
+    if line.is_empty() {
+        return None;
+    }
+    let b = line.as_bytes();
+    let mut i = 0;
+    let mut out: Vec<String> = Vec::new();
+    while i < b.len() {
+        if !out.is_empty() {
+            if b[i] != b' ' {
+                return None;
+            }
+            i += 1;
+        }
+        let mut word: Vec<u8> = Vec::new();
+        if b.get(i) == Some(&b'\'') {
+            loop {
+                // Inside quotes: everything up to the next `'`.
+                i += 1;
+                while i < b.len() && b[i] != b'\'' {
+                    word.push(b[i]);
+                    i += 1;
+                }
+                if i >= b.len() {
+                    return None;
+                }
+                i += 1;
+                // `'\''` is one literal quote, then the quoting goes on.
+                if b[i..].starts_with(b"\\''") {
+                    word.push(b'\'');
+                    i += 2;
+                    continue;
+                }
+                break;
+            }
+        } else {
+            while i < b.len() && b[i] != b' ' {
+                word.push(b[i]);
+                i += 1;
+            }
+            if word.is_empty() {
+                return None;
+            }
+        }
+        out.push(String::from_utf8(word).ok()?);
+    }
+    (argv_line(&out) == line).then_some(out)
+}
+
 /// The environment every root command starts from, before the request's
 /// `VAR=value` words.
 pub fn base_env() -> Vec<(&'static str, &'static str)> {
@@ -403,5 +457,39 @@ mod tests {
     fn argv_lines_quote_what_a_shell_would_split() {
         let a: Vec<String> = ["tee", "/etc/apt/sources.list.d/x.list", "a b", "it's"].iter().map(|s| s.to_string()).collect();
         assert_eq!(argv_line(&a), r"tee /etc/apt/sources.list.d/x.list 'a b' 'it'\''s'");
+    }
+
+    #[test]
+    fn argv_lines_decode_back_to_the_same_argv() {
+        let cases: Vec<Vec<&str>> = vec![
+            vec!["systemctl", "restart", "nginx"],
+            vec!["tee", "/etc/x.conf", "a b", "it's", "", "'", "''", "x'y'z", "$HOME", "a\\b", "ü"],
+            vec!["sh", "-c", "echo 'hi' > /tmp/x; ls"],
+        ];
+        for c in cases {
+            let argv: Vec<String> = c.iter().map(|s| s.to_string()).collect();
+            let line = argv_line(&argv);
+            assert_eq!(parse_argv_line(&line), Some(argv.clone()), "{line}");
+        }
+    }
+
+    #[test]
+    fn argv_lines_refuse_anything_argv_line_never_writes() {
+        for bad in [
+            "",
+            " ls",
+            "ls ",
+            "ls  -l",
+            "'ls'",
+            "ls 'a b",
+            "ls a'b'",
+            "ls 'a''b'",
+            "ls \"a b\"",
+            "ls a\\ b",
+            "ls $(id)",
+            "ls\t-l",
+        ] {
+            assert_eq!(parse_argv_line(bad), None, "{bad:?}");
+        }
     }
 }

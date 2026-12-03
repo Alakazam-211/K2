@@ -496,6 +496,9 @@ pub mod mail_domain;
 // $BROWSER inside a K2 session surfaces the URL in the connected app
 // instead of launching a browser on the daemon's (possibly headless) box.
 pub mod open_shim;
+// 0.47.1 — the sudo shim (~/.k2/bin/sudo): a K2 session's `sudo` goes to
+// `k2 sudo` (the daemon decides by the agent's fence); elsewhere the real one.
+pub mod sudo_shim;
 pub use k2_client::perf;
 pub use k2_client::{perf_hist, perf_timer};
 // MasterControl air-gap / LAN listen (prd-air-gap-and-lan-listen-v1).

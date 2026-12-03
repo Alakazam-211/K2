@@ -618,6 +618,13 @@ fn decide_one(
 
     // 2. The current state, on the stored values and the stored text.
     let ctx = present::ctx_of(req);
+    // `sudo.run` (0.47.1): root runs the stored argv, so the stored values
+    // must still be the ones asked (their hash at the ask).
+    if req.action == super::actions::sudo_run::ACTION
+        && req.params.as_object().map(k2_core::permission::request::params_hash).as_deref() != Some(req.params_hash.as_str())
+    {
+        return record(RequestState::Stale, Some("the card's values changed after it was asked; nothing ran"), None);
+    }
     if present::text_hash_of(registered.spec, &ctx) != req.text_hash {
         // `vault.grant-compute`'s words name the secret as the vault has it
         // now: say why (gone, off the list), not only that they changed.

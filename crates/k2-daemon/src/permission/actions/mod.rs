@@ -49,6 +49,7 @@
 //! | `antigravity_usage.rs` | 0.47.0 | `usage.antigravity-tokens` (+ `-off`), `usage.antigravity-limits` (+ `-on`): the server's two Antigravity usage switches (the owner's) |
 //! | `owner_cards.rs` | 0.47.1 (N6) | `agent.isolation-kernel` (kernel checks on, the owner's), `agent.principal` (the person the agent acts for; an Admin names only themselves), `workspace.api-key` (its own Anthropic key, through K2's own form on the card) |
 //! | `workspace_resources.rs` | 0.47.0 | `resources.add-other`, `resources.remove-other`, `resources.list-other` (a person pins, unpins or lists a file in another workspace's resources for the agent, once) |
+//! | `sudo_run.rs` | 0.47.1 | `sudo.run` (the owner runs one exact root command for an unfenced agent, once) |
 //! | `request_once.rs` | 0.47.1 | `request.once` (the generic card: a person runs one exact refused request once, as themselves; `permission::generic`) |
 //!
 //! Rules for every `apply` (§6.4, C15): call the Settings route's **entry**
@@ -91,6 +92,7 @@ pub(crate) mod publish;
 pub(crate) mod recording;
 pub(crate) mod request_once;
 pub(crate) mod sew;
+pub(crate) mod sudo_run;
 pub(crate) mod switches;
 pub(crate) mod test_guest_rooms;
 pub(crate) mod vault;
@@ -261,6 +263,7 @@ pub(crate) fn all() -> Vec<Registered> {
     out.extend(antigravity_usage::actions());
     out.extend(own_workspace::actions());
     out.extend(owner_cards::actions());
+    out.extend(sudo_run::actions());
     out.extend(request_once::actions());
     out
 }
@@ -312,6 +315,7 @@ pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
     out.extend(antigravity_usage::not_cardable());
     out.extend(own_workspace::not_cardable());
     out.extend(owner_cards::not_cardable());
+    out.extend(sudo_run::not_cardable());
     out.extend(request_once::not_cardable());
     out
 }

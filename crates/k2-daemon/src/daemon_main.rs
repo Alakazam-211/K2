@@ -1396,6 +1396,15 @@ async fn async_main() {
         ),
         Err(e) => log_debug!("[daemon] WARN: stage browser-open shim: {e}"),
     }
+    // 0.47.1 agent sudo: the sudo shim beside it (`~/.k2/bin/sudo`, first
+    // on a K2 session's PATH). In a K2 session `sudo` goes to `k2 sudo`
+    // (the agent's fence decides, at that moment); elsewhere it runs the
+    // real sudo. Non-fatal.
+    match k2_core::sudo_shim::stage() {
+        Ok(Some(p)) => log_debug!("[daemon] sudo shim staged: {}", p.display()),
+        Ok(None) => {}
+        Err(e) => log_debug!("[daemon] WARN: stage sudo shim: {e}"),
+    }
 
     // 0.40.41 — self-stage the `k2` CLI on headless Linux servers. macOS
     // keeps the app-managed symlink; on Linux the CLI otherwise only

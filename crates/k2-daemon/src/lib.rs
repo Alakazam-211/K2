@@ -375,6 +375,10 @@ pub mod agent_isolation;
 // (`k2 agent isolation layout on|off|status`).
 pub mod agent_isolation_kernel;
 pub mod agent_isolation_layout;
+// 0.47.1 agent sudo: an agent's `sudo` (`/cli/sudo/*`) and the server
+// login (`/cli/server-login/*`).
+pub mod agent_sudo;
+pub mod server_login_routes;
 // SOC 2 report card B-7: POST /cli/agent-principal/set.
 pub mod agent_principal;
 // SOC 2 report card B-4: the `/cli/compliance/*` routes, the role filter,

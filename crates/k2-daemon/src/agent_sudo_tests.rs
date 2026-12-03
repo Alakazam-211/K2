@@ -1,0 +1,387 @@
+//! Agent sudo on the real route code, with a fake root helper: a bite per
+//! guard (the fence at each request, the cwd rule, installs with no card,
+//! the `sudo.run` wall, the switch's pass-through, POST-only, the audit).
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+use k2_root_proto::login::{LoginVerb, OnOff, Status as LoginStatus};
+use k2_root_proto::rootexec::{self, Approval, Captured, RunRequest, RunResult};
+use serde_json::{json, Value};
+
+use super::*;
+use crate::compute_routes::Who;
+use crate::permission::actions::held::tests::{seed, Ws};
+
+// ── the fake helper (the card and server-login tests use it too) ────
+
+pub(crate) struct FakeHost {
+    pub exec_ok: bool,
+    pub login_ok: bool,
+    pub status: Mutex<LoginStatus>,
+    pub runs: Mutex<Vec<RunRequest>>,
+    pub stops: Mutex<Vec<String>>,
+    /// Each `login` verb, with its stdin as text.
+    pub logins: Mutex<Vec<(LoginVerb, Option<String>)>>,
+}
+
+impl FakeHost {
+    pub(crate) fn new() -> FakeHost {
+        FakeHost {
+            exec_ok: true,
+            login_ok: true,
+            status: Mutex::new(LoginStatus { user: "ubuntu".into(), ..LoginStatus::default() }),
+            runs: Mutex::new(Vec::new()),
+            stops: Mutex::new(Vec::new()),
+            logins: Mutex::new(Vec::new()),
+        }
+    }
+    pub(crate) fn runs(&self) -> Vec<RunRequest> {
+        self.runs.lock().unwrap().clone()
+    }
+    pub(crate) fn changes(&self) -> Vec<(LoginVerb, Option<String>)> {
+        self.logins.lock().unwrap().iter().filter(|(v, _)| *v != LoginVerb::Status).cloned().collect()
+    }
+}
+
+impl Host for FakeHost {
+    fn gate(&self, ns: &'static str) -> Result<(), String> {
+        match ns {
+            "exec" if self.exec_ok => Ok(()),
+            "login" if self.login_ok => Ok(()),
+            _ => Err(format!("no {ns} helper in this test")),
+        }
+    }
+    fn exec_run(&self, req: &RunRequest) -> Result<RunResult, String> {
+        self.runs.lock().unwrap().push(req.clone());
+        Ok(RunResult {
+            ok: true,
+            id: req.id.clone(),
+            exit: Some(0),
+            timed_out: false,
+            stopped: false,
+            stdout: Captured { head: "ran it\n".into(), ..Captured::default() },
+            stderr: Captured::default(),
+            millis: 5,
+        })
+    }
+    fn exec_stop(&self, id: &str) -> Result<(), String> {
+        self.stops.lock().unwrap().push(id.to_string());
+        Ok(())
+    }
+    fn login(&self, verb: LoginVerb, stdin: Option<&[u8]>) -> Result<String, String> {
+        self.logins.lock().unwrap().push((verb, stdin.map(|b| String::from_utf8_lossy(b).into_owned())));
+        let mut st = self.status.lock().unwrap();
+        match verb {
+            LoginVerb::SetPassword => st.password_set = true,
+            LoginVerb::SudoRule(w) => st.sudo_rule = w == OnOff::On,
+            LoginVerb::Nopasswd(w) => st.nopasswd = w == OnOff::On,
+            LoginVerb::Status => return Ok(serde_json::to_string(&*st).expect("status json")),
+        }
+        Ok("{\"ok\":true}".into())
+    }
+}
+
+/// This thread's helper for the test; the real one again on drop.
+pub(crate) struct HostGuard;
+
+impl Drop for HostGuard {
+    fn drop(&mut self) {
+        set_host_for_test(None);
+    }
+}
+
+pub(crate) fn use_host(h: FakeHost) -> (Arc<FakeHost>, HostGuard) {
+    let h = Arc::new(h);
+    set_host_for_test(Some(h.clone()));
+    (h, HostGuard)
+}
+
+pub(crate) struct Env {
+    _home: crate::test_support::TempHome,
+}
+
+pub(crate) fn env() -> Env {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    Env { _home: home }
+}
+
+pub(crate) fn set_fence(ws: &Ws, mode: &str) {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.execute("UPDATE projects SET isolation_mode = ?2 WHERE id = ?1", rusqlite::params![ws.id, mode]).expect("fence");
+}
+
+fn set_path(ws: &Ws, path: &str) {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.execute("UPDATE projects SET path = ?2 WHERE id = ?1", rusqlite::params![ws.id, path]).expect("path");
+}
+
+pub(crate) fn agent(ws: &Ws) -> Who {
+    Who::Agent { project_id: ws.id.clone(), session_id: format!("sess-{}", &ws.id[..8]) }
+}
+
+fn post(who: &Who, path: &str, body: Value) -> (u16, Value) {
+    let r = handle(path, who, true, body.to_string().as_bytes(), &HashMap::new(), "cell");
+    let code: u16 = r.status[..3].parse().expect("status");
+    (code, serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body)))
+}
+
+fn sudo(who: &Who, args: &[&str]) -> (u16, Value) {
+    post(who, RUN, json!({ "args": args, "cwd": "/" }))
+}
+
+/// This test's `agent-sudo` rows.
+pub(crate) fn rows(event: &str) -> Vec<Value> {
+    k2_core::auth_audit::tail(k2_core::auth_audit::MAX_TAIL)
+        .expect("audit")
+        .into_iter()
+        .filter(|r| r["event"] == json!(event))
+        .collect()
+}
+
+fn ask_line(ws: &Ws, body: &Value, resp: &Value) -> Value {
+    let params = HashMap::new();
+    crate::permission::walls::permission_for(&crate::permission::walls::Refused {
+        status: 403,
+        method: "POST",
+        path: RUN,
+        params: &params,
+        body: Some(body),
+        response: resp,
+        workspace_id: &ws.id,
+    })
+    .expect("a 403 always has a permission object")
+}
+
+const INSTALL: &[&str] = &["apt-get", "install", "-y", "jq"];
+
+// ── the fence ───────────────────────────────────────────────────────
+
+#[test]
+fn a_fenced_agent_has_no_root_even_with_the_switch_on_and_even_for_installs() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    h.status.lock().unwrap().nopasswd = true;
+    let ws = seed("sf");
+    set_fence(&ws, "fence");
+    for args in [INSTALL, &["systemctl", "restart", "nginx"][..]] {
+        let (s, v) = sudo(&agent(&ws), args);
+        assert_eq!((s, &v["code"], &v["message"]), (403, &json!(NO_ROOT_FENCED), &json!(FENCED_MESSAGE)), "{v}");
+        // No Ask-with line: it can't be requested.
+        let p = ask_line(&ws, &json!({ "args": args }), &v);
+        assert_eq!(p["requestable"], json!(false), "{p}");
+        assert!(p.get("command").is_none(), "{p}");
+    }
+    assert!(h.runs().is_empty(), "nothing ran");
+    assert!(!may_install(&ws.id));
+    // An unreadable mode is fenced too (any mode but `off`).
+    set_fence(&ws, "jail-later");
+    assert_eq!(sudo(&agent(&ws), INSTALL).1["code"], json!(NO_ROOT_FENCED));
+}
+
+#[test]
+fn a_fence_flip_takes_effect_at_the_next_request() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("sg");
+    assert_eq!(sudo(&agent(&ws), INSTALL).0, 200);
+    assert_eq!(h.runs().len(), 1);
+    set_fence(&ws, "fence");
+    assert_eq!(sudo(&agent(&ws), INSTALL).1["code"], json!(NO_ROOT_FENCED));
+    assert_eq!(h.runs().len(), 1, "the fenced request ran nothing");
+    set_fence(&ws, "off");
+    assert_eq!(sudo(&agent(&ws), INSTALL).0, 200);
+    assert_eq!(h.runs().len(), 2);
+}
+
+#[test]
+fn a_fenced_shell_tab_has_no_root_either() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("sh");
+    let shell = Who::Shell { project_id: ws.id.clone(), session_id: "sess-shell".into() };
+    let (s, v) = sudo(&shell, &["ls", "/root"]);
+    assert_eq!((s, &v["status"]), (200, &json!("passthrough")), "a person's tab: the real sudo; {v}");
+    set_fence(&ws, "fence");
+    assert_eq!(sudo(&shell, &["ls", "/root"]).1["code"], json!(NO_ROOT_FENCED));
+    assert!(h.runs().is_empty());
+}
+
+// ── the cwd rule ────────────────────────────────────────────────────
+
+#[test]
+fn a_cwd_inside_a_fenced_workspace_is_refused_for_an_unfenced_caller() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let (me, fenced) = (seed("sc"), seed("sd"));
+    let dir = std::env::temp_dir().join(format!("k2-sudo-cwd-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(dir.join("sub")).expect("dir");
+    set_path(&fenced, dir.to_str().unwrap());
+    set_fence(&fenced, "fence");
+    for cwd in [dir.join("sub"), dir.join("not-there/yet"), dir.join("sub/../sub")] {
+        let (s, v) = post(&agent(&me), RUN, json!({ "args": INSTALL, "cwd": cwd }));
+        assert_eq!((s, &v["code"]), (403, &json!(CWD_IN_FENCED)), "{}: {v}", cwd.display());
+        let m = v["message"].as_str().unwrap();
+        assert!(!m.contains("terminal") && !m.contains("type sudo"), "{m}");
+    }
+    // `-D` names the folder too.
+    let (_, v) = post(&agent(&me), RUN, json!({ "args": ["-D", dir.join("sub"), "apt-get", "install", "-y", "jq"], "cwd": "/" }));
+    assert_eq!(v["code"], json!(CWD_IN_FENCED), "{v}");
+    assert!(h.runs().is_empty(), "nothing ran");
+    // Off the fence: the same folder is fine.
+    set_fence(&fenced, "off");
+    let (s, v) = post(&agent(&me), RUN, json!({ "args": INSTALL, "cwd": dir.join("sub") }));
+    assert_eq!(s, 200, "{v}");
+    std::fs::remove_dir_all(&dir).expect("cleanup");
+}
+
+// ── installs, cards, the switch ─────────────────────────────────────
+
+#[test]
+fn an_install_runs_with_no_card_and_approval_install() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("si");
+    let (s, v) = post(&agent(&ws), RUN, json!({ "args": INSTALL, "cwd": "/", "stdin": "a secret-ish piped text" }));
+    assert_eq!((s, &v["status"], &v["approval"], &v["kind"]), (200, &json!("done"), &json!("install"), &json!("packages")), "{v}");
+    assert_eq!(v["exit"], json!(0));
+    let runs = h.runs();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0].argv, INSTALL.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!((runs[0].approval, runs[0].approval_ref.as_str(), runs[0].workspace.as_str()), (Approval::Install, "", ws.id.as_str()));
+    assert!(runs[0].check().is_ok(), "the helper would take it: {:?}", runs[0].check());
+    // One audit row with the exact argv line, never stdin or output.
+    let done: Vec<Value> = rows(AUDIT_EVENT).into_iter().filter(|r| r["outcome"] == json!("done")).collect();
+    assert_eq!(done.len(), 1, "{done:?}");
+    assert_eq!(done[0]["detail"]["argv"], json!("apt-get install -y jq"));
+    assert_eq!(done[0]["detail"]["kind"], json!("packages"));
+    let raw = serde_json::to_string(&rows(AUDIT_EVENT)).unwrap();
+    assert!(!raw.contains("secret-ish") && !raw.contains("ran it"), "{raw}");
+}
+
+#[test]
+fn any_other_command_is_the_sudo_run_wall_with_the_exact_argv() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("so");
+    let args = ["tee", "/etc/nginx/conf.d/a b.conf", "it's"];
+    let body = json!({ "args": args, "cwd": "/srv" });
+    let (s, v) = post(&agent(&ws), RUN, body.clone());
+    assert_eq!((s, &v["code"]), (403, &json!(NEEDS_PERSON)), "{v}");
+    let line = v["argv"].as_str().expect("argv");
+    assert_eq!(rootexec::parse_argv_line(line), Some(args.iter().map(|s| s.to_string()).collect()), "{line}");
+    assert_eq!(v["cwd"], json!("/srv"));
+    let p = ask_line(&ws, &body, &v);
+    assert_eq!(p["action"], json!("sudo.run"), "{p}");
+    assert_eq!(p["params"]["argv"], json!(line), "{p}");
+    // The printed line: `argv=` is one shell word that a shell reads back
+    // as the argv line, which decodes to the exact argv.
+    let cmd = p["command"].as_str().expect("command");
+    let word = cmd
+        .split_once("permission request sudo.run argv=")
+        .and_then(|(_, rest)| rest.rsplit_once(" cwd=/srv --why \""))
+        .map(|(w, _)| w)
+        .unwrap_or_else(|| panic!("not the sudo.run line: {cmd}"));
+    assert_eq!(rootexec::parse_argv_line(word), Some(vec![line.to_string()]), "{word}");
+    assert!(h.runs().is_empty(), "a refusal runs nothing");
+    // `-n` (never wait): the same refusal.
+    assert_eq!(sudo(&agent(&ws), &["-n", "systemctl", "restart", "nginx"]).1["code"], json!(NEEDS_PERSON));
+    // VAR=value words ride as `env VAR=value …`.
+    let (_, v) = sudo(&agent(&ws), &["FOO=bar", "systemctl", "restart", "nginx"]);
+    assert_eq!(v["argv"], json!("env FOO=bar systemctl restart nginx"), "{v}");
+    let refused: Vec<Value> = rows(AUDIT_EVENT).into_iter().filter(|r| r["detail"]["code"] == json!(NEEDS_PERSON)).collect();
+    assert_eq!(refused.len(), 3, "each ask is a row: {refused:?}");
+}
+
+/// The teaching text: the card, never a terminal, never "type sudo".
+#[test]
+fn no_refusal_tells_an_agent_to_use_a_terminal_or_type_sudo() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let ws = seed("st");
+    let (_h, _g) = use_host(FakeHost::new());
+    let (_, v) = sudo(&agent(&ws), &["systemctl", "restart", "nginx"]);
+    let mut texts: Vec<String> = vec![v["message"].as_str().unwrap().to_string()];
+    let (_h2, _g2) = use_host(FakeHost { exec_ok: false, ..FakeHost::new() });
+    let (s, v) = sudo(&agent(&ws), &["systemctl", "restart", "nginx"]);
+    assert_eq!((s, &v["code"]), (409, &json!(NO_ROOT_HELPER)), "{v}");
+    texts.push(v["message"].as_str().unwrap().to_string());
+    texts.extend([FENCED_MESSAGE, TEACH_MESSAGE, CARDS_OFF_MESSAGE].map(str::to_string));
+    texts.extend(["x".repeat(CARD_ARGV_MAX + 1), "a\nb".into(), "k2skn_abcdefghijklmnop".into()].iter().map(|l| not_cardable_why(l).expect("not cardable").to_string()));
+    texts.push(whoami_text(&json!({ "root": "none", "fenced": false })));
+    texts.push(whoami_text(&json!({ "root": "installs+cards", "fenced": false })));
+    for t in &texts {
+        let l = t.to_lowercase();
+        assert!(!l.contains("terminal") && !l.contains("type sudo") && !l.contains("yourself"), "{t}");
+    }
+    assert!(TEACH_MESSAGE.contains("Ask with the line below"));
+}
+
+#[test]
+fn the_switch_on_passes_through_and_writes_the_audit_row_first() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("sp");
+    h.status.lock().unwrap().nopasswd = true;
+    let (s, v) = sudo(&agent(&ws), &["systemctl", "restart", "nginx"]);
+    assert_eq!((s, &v["status"]), (200, &json!("passthrough")), "{v}");
+    let pass: Vec<Value> = rows(AUDIT_EVENT).into_iter().filter(|r| r["outcome"] == json!("passthrough")).collect();
+    assert_eq!(pass.len(), 1);
+    assert_eq!(pass[0]["detail"]["argv"], json!("systemctl restart nginx"));
+    assert_eq!(pass[0]["detail"]["kind"], json!("switch"));
+    // A NOPASSWD drop-in set outside K5 counts as on.
+    {
+        let mut st = h.status.lock().unwrap();
+        st.nopasswd = false;
+        st.nopasswd_outside = vec!["/etc/sudoers.d/50-k2-customer-sudo".into()];
+    }
+    assert_eq!(sudo(&agent(&ws), &["ls"]).1["status"], json!("passthrough"));
+    assert!(h.runs().is_empty(), "pass-through runs nothing through the helper");
+    // whoami says so.
+    let r = handle(WHOAMI, &agent(&ws), false, b"", &HashMap::new(), "cell");
+    let w: Value = serde_json::from_str(&r.body).unwrap();
+    assert_eq!(w, json!({ "fenced": false, "root": "passthrough", "nopasswd": "on-outside", "helper": true }));
+}
+
+#[test]
+fn post_only_routes_answer_405_and_the_log_is_the_owners() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (_h, _g) = use_host(FakeHost::new());
+    let ws = seed("s4");
+    for p in POST_ROUTES {
+        let r = handle(p, &Who::Owner, false, b"{}", &HashMap::new(), "tcp");
+        assert_eq!(r.status, "405 Method Not Allowed", "{p}");
+    }
+    let r = handle(LOG, &agent(&ws), false, b"", &HashMap::new(), "cell");
+    assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+    sudo(&agent(&ws), INSTALL);
+    let r = handle(LOG, &Who::Owner, false, b"", &HashMap::new(), "tcp");
+    let v: Value = serde_json::from_str(&r.body).unwrap();
+    assert!(v["rows"].as_array().unwrap().iter().any(|r| r["detail"]["argv"] == json!("apt-get install -y jq")), "{v}");
+}
+
+#[test]
+fn cancel_stops_only_its_own_running_install() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (h, _g) = use_host(FakeHost::new());
+    let (me, other) = (seed("sx"), seed("sy"));
+    running().lock().unwrap().insert("rr_0123456789abcdef".into(), me.id.clone());
+    let (s, _) = post(&agent(&other), CANCEL, json!({ "id": "rr_0123456789abcdef" }));
+    assert_eq!(s, 404, "another workspace's run is not found");
+    let (s, v) = post(&agent(&me), CANCEL, json!({ "id": "rr_0123456789abcdef" }));
+    assert_eq!((s, &v["status"]), (200, &json!("stopping")), "{v}");
+    assert_eq!(*h.stops.lock().unwrap(), vec!["rr_0123456789abcdef".to_string()]);
+    running().lock().unwrap().remove("rr_0123456789abcdef");
+}

@@ -183,6 +183,7 @@ fn words_raw(spec: &ActionSpec, ctx: &Ctx) -> Words {
         .or_else(|| super::actions::publish::with_computed(spec.id, ctx))
         .or_else(|| super::actions::mail_address_cap::with_computed(spec.id, ctx))
         .or_else(|| super::actions::home_groups::with_computed(spec.id, ctx))
+        .or_else(|| super::actions::sudo_run::with_computed(spec.id, ctx))
         .or_else(|| super::actions::request_once::with_computed(spec.id, ctx));
     let ctx = computed.as_ref().unwrap_or(ctx);
     let what = fill(spec.words.what_changes, ctx);

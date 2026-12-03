@@ -2488,7 +2488,7 @@ struct ConfirmBody {
 /// handoff-v1 §7.6); `secretId` = the source secret's id.
 pub const HANDOFF_CONFIRM_ACTION: &str = "handoff-send";
 
-const CONFIRM_ACTIONS: &[&str] = &[
+pub(crate) const CONFIRM_ACTIONS: &[&str] = &[
     HANDOFF_CONFIRM_ACTION,
     // 0.46.20: loosening one of an agent's switches (`agent_access::
     // presence`), bound to `<workspace>:<toggle>[:<core>]` or the card's
@@ -2541,6 +2541,7 @@ const CONFIRM_ACTIONS: &[&str] = &[
     presence::OWNER_LOGIN,
     presence::ISOLATION_LAYOUT,
     presence::KERNEL_CHECKS,
+    presence::AGENTS_NOPASSWD,
     "recovery-rotate",
     "confirm-password-change",
     "legacy-export",
@@ -2684,6 +2685,9 @@ const CONFIRM_ACTIONS: &[&str] = &[
     // other brands' apps sign in here" needs the person every time, the
     // owner token included (agents can read it). No `secretId`.
     crate::cross_brand_clients::CONFIRM_ACTION,
+    // Agent sudo (0.47.1, the `root.run` card): one root command an agent
+    // typed, bound to the request id (`secretId`). People only.
+    crate::agent_sudo::CONFIRM_ACTION,
 ];
 
 /// The words a person approves for a confirm whose action has no builder
@@ -2732,6 +2736,7 @@ const CONFIRM_WORDS: &[(&str, &str)] = &[
     (k2_core::sew_chat::CONFIRM_BEHALF_APPROVE, "approve a post an assistant made for you"),
     (crate::garden_data::guest_rooms::CONFIRM_ACTION, "change a Garden's guest rooms"),
     (k2_core::llm_accounts::auto_next::CONFIRM_ACTION, "let your AI subscriptions switch to the next one by themselves"),
+    (crate::agent_sudo::CONFIRM_ACTION, "run a command as root on this server for an agent (the card shows the exact command)"),
 ];
 
 /// [`CONFIRM_WORDS`]' words for `action`. Every action that reaches
@@ -2825,6 +2830,9 @@ fn confirm_start_here(vault: &LocalVault, c: &VaultCaller, action: &str, b: &Con
             Some(r) => Some(r.map_err(|m| err("bad_secret_id", 400, m))?),
             None => None,
         },
+        // Agent sudo (0.47.1): the exact root command and the agent, from
+        // the stored request.
+        (crate::agent_sudo::CONFIRM_ACTION, _, _) => crate::agent_sudo::confirm_text(b.secret_id.as_deref()),
         _ => None,
     };
     let (server, login) = confirm_identity(c);

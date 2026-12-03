@@ -1094,6 +1094,28 @@ mod unix_impl {
             // 0.46.6: the firewall view (any passport reads it) and the
             // owner's options (a passport's change is `owner_only`, except
             // tightening its own App's guard).
+            // 0.47.1 agent sudo: an agent's `sudo` from its own session (the
+            // shim's `k2 sudo`), and the server login's status (changes are
+            // the owner's; a passport is `owner_only`).
+            p if crate::agent_sudo::is_route(p) || crate::server_login_routes::is_route(p) => {
+                let sudo = crate::agent_sudo::is_route(p);
+                let post_only = if sudo { crate::agent_sudo::is_post_route(p) } else { crate::server_login_routes::is_post_route(p) };
+                if post_only && !is_post {
+                    return ("405 Method Not Allowed".to_string(), "application/json", r#"{"error":"POST required"}"#.to_string());
+                }
+                if sudo && body.len() > crate::agent_sudo::MAX_BODY {
+                    return from_cli(crate::agent_sudo::too_large());
+                }
+                if !sudo && body.len() > crate::server_login_routes::MAX_BODY {
+                    return from_cli(crate::server_login_routes::too_large());
+                }
+                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                if sudo {
+                    from_cli(crate::agent_sudo::handle(p, &who, is_post, body, params, "cell"))
+                } else {
+                    from_cli(crate::server_login_routes::handle(p, &who, is_post, body, params, "cell"))
+                }
+            }
             p if crate::firewall::routes::is_route(p) => {
                 let who = crate::compute_routes::who_from_cell(this_session_id, principal);
                 let port = crate::apps::box_service_routes::daemon_ports().first().copied().unwrap_or(0);

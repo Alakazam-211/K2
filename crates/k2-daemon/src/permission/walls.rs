@@ -426,6 +426,9 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     "agent.isolation-kernel",
     "agent.principal",
     "workspace.api-key",
+    // 0.47.1 agent sudo: the owner runs one exact root command for an
+    // unfenced agent, once (`sudo <command>`, not a package install).
+    "sudo.run",
 ];
 
 /// `git.land`: the sidecar and its branch tip the refusal names.
@@ -767,6 +770,24 @@ pub(crate) const ROWS: &[Row] = &[
     Row { own_ws: Some("/workspace"), params: PRINCIPAL_PARAMS, ..row(ask("agent.principal", Floor::Admin), code(403, "owner_only"), crate::agent_principal::ROUTE, POST) },
     Row { own_ws: Some("/project"), ..row(ask("workspace.api-key", Floor::Owner), code(403, SETTINGS_TCP_REFUSAL), super::actions::owner_cards::API_KEY_ROUTE, POST) },
     Row { own_ws: Some("/project"), ..row(ask("workspace.api-key", Floor::Owner), code(403, "owner_only"), super::actions::owner_cards::API_KEY_ROUTE, POST) },
+    // ── agent sudo (0.47.1) ──────────────────────────────────────────
+    // An unfenced agent's root command (not a package install, the switch
+    // off): the exact argv as one word, and the folder it ran from. A
+    // fenced agent's `no_root_fenced` has no row: it can't be asked.
+    Row {
+        params: &[("argv", &[ParamFrom::Response("/argv")]), ("cwd", &[ParamFrom::Response("/cwd")])],
+        optional: &["cwd"],
+        ..row(ask("sudo.run", Floor::Owner), code(403, crate::agent_sudo::NEEDS_PERSON), crate::agent_sudo::RUN, POST)
+    },
+    // The rest of `/cli/sudo/run`'s refusals can't be asked for, and none
+    // points at a terminal: a fenced agent's root is its fence (the owner's
+    // switch), and a cwd or a command no card carries is the agent's to
+    // change.
+    row(Target::Cannot { r#where: SUDO_FENCED_WHERE }, code(403, crate::agent_sudo::NO_ROOT_FENCED), crate::agent_sudo::RUN, POST),
+    row(Target::Cannot { r#where: SUDO_AGENT_WHERE }, code(403, crate::agent_sudo::CWD_IN_FENCED), crate::agent_sudo::RUN, POST),
+    row(Target::Cannot { r#where: SUDO_AGENT_WHERE }, code(403, crate::agent_sudo::NOT_CARDABLE), crate::agent_sudo::RUN, POST),
+    // The server login's changes are the owner's, in Settings → General.
+    row(Target::Cannot { r#where: SERVER_LOGIN_WHERE }, code(403, "owner_only"), "/cli/server-login/", POST),
     // ── Sew (0.46.6)───────────────────────────────────────────────────
     // An agent's own call to the owner handoff: agents never become Sew's
     // install owner; the owner opens it for themselves on a card.
@@ -1485,6 +1506,12 @@ const RESOURCES_FILE_PARAMS: &[(&str, &[ParamFrom])] = &[
 ];
 const RESOURCES_LIST_PARAMS: &[(&str, &[ParamFrom])] =
     &[("target", &[ParamFrom::Response("/error/workspace"), ParamFrom::Query("workspace")])];
+/// Agent sudo (0.47.1): a fenced agent's root is the owner's fence switch.
+const SUDO_FENCED_WHERE: &str = "the owner turns this agent's fence off (Settings → Workspaces → <name> → Agent); there is no card for root while it is fenced";
+/// A cwd in a fenced agent's folder, or a command no card carries.
+const SUDO_AGENT_WHERE: &str = "change the command or its folder (the message says how); no person's OK changes this";
+/// The server login and "Agents can use sudo without a password".
+const SERVER_LOGIN_WHERE: &str = "the server's owner does this, in Settings → General";
 
 /// The `--why` placeholder in every Ask-with command.
 pub(crate) const WHY_PLACEHOLDER: &str = "<what you need it for>";
@@ -2259,6 +2286,8 @@ mod tests {
             (403, "POST", "/cli/agent-isolation/layout", vec![], Some(json!({"mode":"on"})), json!({"error":{"code":"owner_only","hint":"x"}}), "agent.isolation-layout"),
             // 0.47.1 N6: an agent's own `k5 agent isolation kernel on`.
             (403, "POST", "/cli/agent-isolation/kernel", vec![], Some(json!({"mode":"on"})), json!({"error":{"code":"owner_only","hint":"x"}}), "agent.isolation-kernel"),
+            // 0.47.1: an unfenced agent's root command (not an install).
+            (403, "POST", "/cli/sudo/run", vec![], Some(json!({"args":["systemctl","restart","nginx"]})), json!({"status":"refused","code":"sudo_needs_person","message":"x","argv":"systemctl restart nginx","cwd":"/"}), "sudo.run"),
             // 0.46.16 Postal: off refuses an agent on every route; each
             // agent step answers with the card K2 put up (`asked: true`).
             (403, "GET", "/cli/postal/status", vec![], None, json!({"ok":false,"state":"off","error":{"code":"postal_off","hint":"x"}}), "postal.enable"),
@@ -2998,7 +3027,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 116);
+        assert_eq!(V1_ACTIONS.len(), 117);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

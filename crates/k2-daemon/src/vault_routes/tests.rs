@@ -2790,6 +2790,8 @@ fn every_vault_confirm_reads_as_a_verb_phrase_on_the_sheet() {
         crate::agent_access::keys::ENROL_CONFIRM,
         // The kernel checks' switch: presence's own step (presence::reason).
         presence::KERNEL_CHECKS,
+        // "Agents can use sudo without a password" (presence::reason).
+        presence::AGENTS_NOPASSWD,
     ];
     let worded = |a: &str| CONFIRM_WORDS.iter().filter(|(w, _)| *w == a).count();
     for (a, words) in CONFIRM_WORDS {

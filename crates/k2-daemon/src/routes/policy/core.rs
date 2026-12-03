@@ -1244,6 +1244,12 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/sections/list", Member),
     post("/cli/sections/reorder", Member),
     post("/cli/sections/update", Member),
+    // 0.47.1 the server login: its status, and the owner's changes (the
+    // password, the sudo rule, "Agents can use sudo without a password").
+    post("/cli/server-login/agents-nopasswd", Owner),
+    post("/cli/server-login/rotate", Owner),
+    post("/cli/server-login/setup", Owner),
+    get("/cli/server-login/status", Admin),
     post("/cli/session/complete", NoLogin),
     post("/cli/session/set-surfaced", Member),
     get("/cli/sessions/bytes", Member),
@@ -1378,6 +1384,12 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/successor", Member),
     post("/cli/successor/hide", Member),
     post("/cli/successor/show", Member),
+    // 0.47.1 agent sudo: an agent's `sudo` (passports; the owner token
+    // passes through), its answers, and the owner's root log.
+    post("/cli/sudo/cancel", NoLogin),
+    get("/cli/sudo/log", Admin),
+    post("/cli/sudo/run", NoLogin),
+    get("/cli/sudo/whoami", Member),
     get("/cli/terminal/active-count", Member),
     get("/cli/terminal/classify", Member),
     get("/cli/terminal/compose-history", Member),

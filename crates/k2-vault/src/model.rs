@@ -67,6 +67,11 @@ str_enum!(
         EngineCred = "engine_cred",
         SigningKey = "signing_key",
         HmacKey = "hmac_key",
+        /// The server user's own login (prd-agent-toolchains-v1 §5): the
+        /// password the daemon generated and set through the root helper.
+        /// The owner's alone: never granted to anyone ([`Kind::grantable`]).
+        /// Appended last (R3: `code()` is the position in `ALL`).
+        ServerLogin = "server_login",
     }
 );
 
@@ -154,6 +159,12 @@ impl Kind {
     /// version must keep the old host and port.
     pub fn carries_destination(&self) -> bool {
         matches!(self, Kind::Dsn | Kind::Url)
+    }
+
+    /// Can a grant hand a secret of this kind to a consumer? The server
+    /// login never: only the owner reads it (Settings → Vault, Copy).
+    pub fn grantable(&self) -> bool {
+        !matches!(self, Kind::ServerLogin)
     }
 
     /// Pasted values of these kinds are trimmed of edge whitespace (VS5).

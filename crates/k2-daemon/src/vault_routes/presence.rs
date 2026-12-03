@@ -99,11 +99,17 @@ pub const ADMIN_AGENT: &str = "admin-agent";
 /// The server's K5 Admin Agent switch (D-7): `secretId` = `beta-on` or
 /// `beta-off`.
 pub const ADMIN_AGENTS: &str = "admin-agents";
+/// "Agents can use sudo without a password" (Settings → General,
+/// `k2 server-login agents-nopasswd on`); `secretId` =
+/// [`AGENTS_NOPASSWD_BINDING`]. The owner token or an owner login; only the
+/// turning on (off never needs it). Its own action and binding.
+pub const AGENTS_NOPASSWD: &str = "agents-nopasswd";
+pub const AGENTS_NOPASSWD_BINDING: &str = "agents-nopasswd:on";
 
 /// The vault's own steps (taken on the vault routes).
 #[cfg_attr(not(test), allow(dead_code))]
 pub const VAULT_STEPS: &[&str] = &[PASSWORD_SET, RECOVERY_SETUP, BACKUP_EXPORT_INITIAL, BOX_MOVE_EXPORT, BACKUP_KEY_ADD];
-pub const ACTIONS: &[&str] = &[PASSWORD_SET, RECOVERY_SETUP, BACKUP_EXPORT_INITIAL, BOX_MOVE_EXPORT, BACKUP_KEY_ADD, OWNER_LOGIN, ISOLATION_LAYOUT, KERNEL_CHECKS, ADMIN_AGENT, ADMIN_AGENTS];
+pub const ACTIONS: &[&str] = &[PASSWORD_SET, RECOVERY_SETUP, BACKUP_EXPORT_INITIAL, BOX_MOVE_EXPORT, BACKUP_KEY_ADD, OWNER_LOGIN, ISOLATION_LAYOUT, KERNEL_CHECKS, ADMIN_AGENT, ADMIN_AGENTS, AGENTS_NOPASSWD];
 
 /// One of the K5 Admin Agent steps.
 pub fn is_admin_action(action: &str) -> bool {
@@ -195,6 +201,7 @@ pub fn reason(action: &str, secret: Option<&str>) -> String {
         ISOLATION_LAYOUT => "turn on a root-owned scope for every agent session on this server".into(),
         KERNEL_CHECKS => "turn the kernel checks for agent sessions on or off on this server".into(),
         ADMIN_AGENT | ADMIN_AGENTS => admin_reason(action, &s),
+        AGENTS_NOPASSWD => "let agents on this server use sudo without a password (full control of this server)".into(),
         _ => {
             if let Some(u) = s.strip_prefix("role:") {
                 format!("make login {u} an owner of this server")
@@ -297,6 +304,7 @@ fn step(action: &str) -> &'static str {
         KERNEL_CHECKS => "turning the kernel checks for agent sessions on or off",
         ADMIN_AGENT => "turning one agent's Admin Agent switch on or off",
         ADMIN_AGENTS => "turning Admin Agents on or off for this server",
+        AGENTS_NOPASSWD => "letting agents use sudo without a password",
         _ => "this change with the owner token (making a login an owner or an admin, turning one back on, setting a login's password, setting the person an agent acts for, changing the compliance settings, pairing, keeping or removing a phone, or turning on Remote desktop)",
     }
 }
@@ -312,6 +320,7 @@ fn command(action: &str) -> &'static str {
         KERNEL_CHECKS => concat!(k2_core::cli_name!(), " agent isolation kernel on|off"),
         ADMIN_AGENT => concat!(k2_core::cli_name!(), " admin-agent on|off <workspace>"),
         ADMIN_AGENTS => concat!(k2_core::cli_name!(), " admin-agent beta on|off"),
+        AGENTS_NOPASSWD => concat!(k2_core::cli_name!(), " server-login agents-nopasswd on (or Settings → General)"),
         _ => concat!("the ", cli_name!(), " users or ", cli_name!(), " desktop command, the agent principal or compliance settings change (or the ", k2_core::product_name!(), " app's Settings)"),
     }
 }
@@ -496,6 +505,8 @@ pub fn binding(action: &str, secret_id: Option<&str>) -> Result<Option<String>, 
             admin_gate(action)?;
             crate::admin_agent::check::check_beta_binding(sid).map(Some)
         }
+        AGENTS_NOPASSWD if sid == AGENTS_NOPASSWD_BINDING => Ok(Some(AGENTS_NOPASSWD_BINDING.to_string())),
+        AGENTS_NOPASSWD => Err(bad("secretId is agents-nopasswd:on")),
         _ => {
             const SHAPE: &str = "secretId is role:<username>, admin:<username>, enable:<username>, password:<username>, reset-link:<username>, principal:<workspace id>, compliance-setting:<key=value,...>, pair:<username>, grant:<username>, link:<username>, keep:<phone id>, remove:<phone id> or desktop:console|virtual";
             let (kind, user) = sid.split_once(':').ok_or_else(|| bad(SHAPE))?;
@@ -553,10 +564,10 @@ pub fn compliance_setting_pairs(raw: &str) -> Result<String, &'static str> {
 /// request's peer.
 pub(super) fn bound_stamp(c: &VaultCaller, action: &str) -> String {
     let stamp = c.actor.stamp();
-    if action == OWNER_LOGIN || action == ISOLATION_LAYOUT || action == KERNEL_CHECKS || is_admin_action(action) {
+    if action == OWNER_LOGIN || action == ISOLATION_LAYOUT || action == KERNEL_CHECKS || is_admin_action(action) || action == AGENTS_NOPASSWD {
         // Minted on the vault socket or TCP, taken on the users routes,
-        // the agent-isolation layout and kernel routes or the admin-agent
-        // routes (TCP): the owner only.
+        // the agent-isolation layout and kernel routes, the admin-agent
+        // routes or the agents-nopasswd switch (TCP): the owner only.
         stamp
     } else {
         format!("{stamp}{}", request_peer::bind())
@@ -846,6 +857,37 @@ pub(crate) fn kernel_checks_change_on(_vault: Option<&LocalVault>, c: &VaultCall
         Err(e) => format!("deny {KERNEL_CHECKS_BINDING}: {}", e.code),
     };
     crate::vault::auth_audit("kernel-checks-check", &c.actor.stamp(), &outcome, ingress);
+    res
+}
+
+/// This computer's owner check for turning "Agents can use sudo without a
+/// password" on: a token from `/cli/vault/confirm/finish` for
+/// [`AGENTS_NOPASSWD`] / [`AGENTS_NOPASSWD_BINDING`] minted for this caller,
+/// or this computer's own prompt where it has one. A loosening: a Linux
+/// server with no owner login and no prompt has no way (never a terminal
+/// fallback).
+pub fn agents_nopasswd_on(c: &VaultCaller, token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
+    agents_nopasswd_on_with(None, c, token, ingress)
+}
+
+/// [`agents_nopasswd_on`] on a given vault (tests); `None`: the daemon's.
+pub(crate) fn agents_nopasswd_on_with(vault: Option<&LocalVault>, c: &VaultCaller, token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
+    let res = owner_human(c).and_then(|()| match token.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(t) => match vault {
+            Some(v) => take(v, c, AGENTS_NOPASSWD, Some(AGENTS_NOPASSWD_BINDING), Some(t)).map(|_| ()),
+            None => crate::vault::get().and_then(|v| take(&v, c, AGENTS_NOPASSWD, Some(AGENTS_NOPASSWD_BINDING), Some(t)).map(|_| ())),
+        },
+        None => match methods(c, AGENTS_NOPASSWD).into_iter().find(|m| matches!(*m, LOCAL_AUTH | WINDOWS_HELLO)) {
+            Some(method) => os_check(AGENTS_NOPASSWD, method, &prompt(AGENTS_NOPASSWD, Some(AGENTS_NOPASSWD_BINDING))),
+            None if methods(c, AGENTS_NOPASSWD).is_empty() => Err(unavailable(AGENTS_NOPASSWD)),
+            None => Err(required(AGENTS_NOPASSWD)),
+        },
+    });
+    let outcome = match &res {
+        Ok(()) => format!("ok {AGENTS_NOPASSWD_BINDING}"),
+        Err(e) => format!("deny {AGENTS_NOPASSWD_BINDING}: {}", e.code),
+    };
+    crate::vault::auth_audit("agents-nopasswd-check", &c.actor.stamp(), &outcome, ingress);
     res
 }
 

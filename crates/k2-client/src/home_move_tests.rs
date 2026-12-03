@@ -578,8 +578,11 @@ impl MoveEnv for RenameEnv {
     }
 }
 
-/// The marker as a file in the home (L3's is `takeover.json` there).
+/// The marker as a file in the home (L3's is `takeover.json` there; a build
+/// with the bridge only).
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 struct TakeoverFile;
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 impl HomeMarker for TakeoverFile {
     fn write_moved(&self, real_home: &Path, _record: &MoveRecord) -> io::Result<()> {
         fs::write(real_home.join(crate::takeover_marker::MARKER_FILE), b"{}")
@@ -654,6 +657,7 @@ fn a_rename_that_keeps_failing_leaves_the_home_as_it_was_with_no_journal() {
     fs::remove_dir_all(&home).unwrap();
 }
 
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 #[test]
 fn an_undo_whose_rename_keeps_failing_puts_the_link_and_the_marker_back() {
     let home = tmp_home("undo-stuck");

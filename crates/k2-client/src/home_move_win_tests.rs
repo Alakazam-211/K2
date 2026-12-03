@@ -53,12 +53,17 @@ fn assert_moved(home: &Path) {
 }
 
 struct FileMarker;
+/// The marker as a file in the home (none in a build without the bridge).
 impl HomeMarker for FileMarker {
     fn write_moved(&self, real_home: &Path, _record: &MoveRecord) -> io::Result<()> {
-        fs::write(real_home.join(crate::takeover_marker::MARKER_FILE), b"{}")
+        match marker_file_name() {
+            Some(name) => fs::write(real_home.join(name), b"{}"),
+            None => Ok(()),
+        }
     }
     fn remove(&self, real_home: &Path) -> io::Result<()> {
-        match fs::remove_file(real_home.join(crate::takeover_marker::MARKER_FILE)) {
+        let Some(name) = marker_file_name() else { return Ok(()) };
+        match fs::remove_file(real_home.join(name)) {
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
             r => r,
         }
@@ -110,6 +115,7 @@ fn with_a_file_open_inside_the_move_is_tried_then_the_home_is_as_it_was() {
     cleanup(&home);
 }
 
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 #[test]
 fn with_a_file_open_inside_the_undo_is_tried_then_the_link_and_marker_are_back() {
     let home = tmp_home("undo-held");

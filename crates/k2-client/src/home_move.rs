@@ -254,6 +254,20 @@ pub fn retry_rename(mut op: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     Err(last)
 }
 
+/// The takeover marker's file name in a home (L3's `takeover_marker`), in a
+/// build with the bridge (brand k2 and k5). A build without it (a partner
+/// brand) has no marker, so an undo has none to keep or put back.
+pub fn marker_file_name() -> Option<&'static str> {
+    #[cfg(any(k2_bridge_serve, k2_bridge_receive))]
+    {
+        Some(crate::takeover_marker::MARKER_FILE)
+    }
+    #[cfg(not(any(k2_bridge_serve, k2_bridge_receive)))]
+    {
+        None
+    }
+}
+
 /// Put back a marker file's bytes (a temp file beside it, renamed over).
 /// The undo of a removed marker when a later step fails.
 pub fn put_back_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
@@ -1187,8 +1201,8 @@ pub fn rollback_move_at(user_home: &Path, names: &dyn HomeNames, env: &dyn MoveE
     }
     let real = dunce::canonicalize(&new).unwrap_or_else(|_| new.clone());
     // The marker's bytes, to put back if the rename below fails.
-    let marker_path = real.join(crate::takeover_marker::MARKER_FILE);
-    let marker_bytes = fs::read(&marker_path).ok();
+    let marker_path = marker_file_name().map(|name| real.join(name));
+    let marker_bytes = marker_path.as_ref().and_then(|p| fs::read(p).ok());
     marker.remove(&real).map_err(io_err("remove the K5 marker"))?;
     let unlinked = match ko {
         Kind::Link(t) if points_at(&old, &t, &new) => {
@@ -1211,9 +1225,9 @@ pub fn rollback_move_at(user_home: &Path, names: &dyn HomeNames, env: &dyn MoveE
                 Err(e) => undo.push(format!("the link {} couldn't be made again ({e}): the next start heals it", old.display())),
             }
         }
-        if let Some(bytes) = &marker_bytes {
-            if fs::symlink_metadata(&marker_path).is_err() {
-                match put_back_file(&marker_path, bytes) {
+        if let (Some(bytes), Some(marker_path)) = (&marker_bytes, &marker_path) {
+            if fs::symlink_metadata(marker_path).is_err() {
+                match put_back_file(marker_path, bytes) {
                     Ok(()) => undo.push("the marker is back".into()),
                     Err(e) => undo.push(format!("the marker couldn't be put back ({e})")),
                 }

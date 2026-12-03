@@ -616,7 +616,9 @@ fn the_workspace_move_hook_runs_between_the_move_and_the_rewrite() {
 
 /// The real machine, except every folder rename fails (as an open file
 /// inside the folder makes it fail on Windows).
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 struct StuckEnv;
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 impl MoveEnv for StuckEnv {
     fn lock_daemon(&self, home: &Path) -> Result<DaemonLock, String> {
         crate::home_move::lock_daemon_file(home)
@@ -633,7 +635,9 @@ impl MoveEnv for StuckEnv {
 }
 
 /// The marker as a file in the home (L3's `takeover.json`).
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 struct FileMarker;
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 impl crate::home_move::HomeMarker for FileMarker {
     fn write_moved(&self, real_home: &Path, _record: &crate::home_move::MoveRecord) -> std::io::Result<()> {
         std::fs::write(real_home.join(crate::takeover_marker::MARKER_FILE), b"{}")
@@ -646,6 +650,7 @@ impl crate::home_move::HomeMarker for FileMarker {
     }
 }
 
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 #[test]
 fn an_undo_whose_folder_cant_move_puts_the_link_and_marker_back_and_k5_rewrites_again() {
     let user = tmp("undo-stuck");

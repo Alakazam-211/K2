@@ -523,9 +523,10 @@ pub fn rollback_home_move(
         // No daemon may run while values go back: proved, then let go.
         drop(env.lock_daemon(&new).map_err(|holder| format!("a daemon is running on the home ({holder})"))?);
         let real = dunce::canonicalize(&new).unwrap_or_else(|_| new.clone());
-        let marker_path = real.join(crate::takeover_marker::MARKER_FILE);
-        if let Ok(bytes) = std::fs::read(&marker_path) {
-            saved_marker = Some((marker_path, bytes));
+        if let Some(marker_path) = home_move::marker_file_name().map(|name| real.join(name)) {
+            if let Ok(bytes) = std::fs::read(&marker_path) {
+                saved_marker = Some((marker_path, bytes));
+            }
         }
         marker.remove(&real).map_err(|e| format!("remove the K5 marker: {e}"))?;
         rollback(&new, extra)?

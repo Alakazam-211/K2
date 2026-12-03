@@ -56,6 +56,8 @@ pub const KEK_ROTATE_AUDIT: &str = "kek-rotate";
 /// The info note an open leaves after it settled a box key change that
 /// stopped partway.
 pub const ROTATION_SETTLED_NOTE: &str = "a box key change that stopped partway was settled at open; the vault opens with one key";
+/// Said once after an open restored the box key from its backup item.
+const BACKUP_RESTORED_NOTE: &str = "the box key was put back from its backup item (an earlier narrowing stopped partway)";
 /// Distinct tamper notes kept (status and doctor show them).
 const TAMPER_NOTES_MAX: usize = 256;
 pub const VERSION_RETENTION_DAYS: i64 = 30;
@@ -673,6 +675,7 @@ impl LocalVault {
         }
         let existing = load_header(&conn)?;
         let mut rotation_note = false;
+        let mut backup_note: Option<(bool, String)> = None;
         let (header, keys, tamper_notes) = match existing {
             None => {
                 let kek = ks.load_or_init()?;
@@ -731,13 +734,28 @@ impl LocalVault {
                 if settled {
                     rotation_note = true;
                 }
-                let kek = kek.ok_or_else(|| {
-                    VaultError::new(
-                        "vault_key_missing",
-                        500,
-                        format!("the vault's box key isn't in {} — restore it, or restore the vault with the recovery key", ks.kind().describe()),
-                    )
-                })?;
+                let kek = match kek {
+                    Some(k) => k,
+                    // A narrowing stopped between its delete and its add
+                    // (kill, power loss): the key is in the backup item.
+                    // Used only if vault.db's header verifies under it.
+                    None => match ks.load_backup()? {
+                        Some(b) if header_opens_with(&b, &vid, &h, &mac) => {
+                            match ks.restore_backup(&b) {
+                                Ok(()) => backup_note = Some((false, BACKUP_RESTORED_NOTE.to_string())),
+                                Err(e) => backup_note = Some((true, format!("the box key was read from its backup item, but couldn't be put back at its name ({}); the backup is kept and the next open uses it again", e.code))),
+                            }
+                            b
+                        }
+                        _ => {
+                            return Err(VaultError::new(
+                                "vault_key_missing",
+                                500,
+                                format!("the vault's box key isn't in {} — restore it, or restore the vault with the recovery key", ks.kind().describe()),
+                            ))
+                        }
+                    },
+                };
                 let header_key = hkdf32(kek.as_bytes(), &vid, crypto::INFO_HEADER);
                 if !hmac_verify(&header_key, &h.mac_input(), &mac) {
                     return Err(VaultError::new(
@@ -793,11 +811,20 @@ impl LocalVault {
         if rotation_note {
             v.info_once(ROTATION_SETTLED_NOTE.to_string());
         }
+        match backup_note {
+            Some((false, n)) => v.info_once(n),
+            Some((true, n)) => v.tamper_once(n),
+            None => {}
+        }
         v.check_anchor(&header)?;
         // vault.db opened with this key: an item of the store that is wider
         // than it should be is narrowed now (best effort, said in doctor).
-        if let Err(e) = v.ks.tighten_access() {
-            v.info_once(format!("the box key's store item wasn't narrowed to this program yet ({}); the next start tries again", e.code));
+        match v.ks.tighten_access() {
+            Ok(()) => {}
+            // The item is gone and couldn't be written back: the backup
+            // item holds the key and the next open restores it from there.
+            Err(e) if e.code == crate::keystore::KEY_HELD_IN_BACKUP => v.tamper_once(format!("the box key's store item couldn't be written back after narrowing ({}); its backup item holds the key and the next open restores it from there", e.hint)),
+            Err(e) => v.info_once(format!("the box key's store item wasn't narrowed to this program yet ({}); the next start tries again", e.code)),
         }
         v.verify_all();
         // The full audit chain, once, off the sign path (item 3).

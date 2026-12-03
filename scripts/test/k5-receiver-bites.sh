@@ -199,5 +199,31 @@ bite "keeper: commits a key it didn't stage" crates/k2-vault/src/keystore/keeper
     "        if *g != Some(sha(expected)) {" "        if g.is_some_and(|h| h != sha(expected)) {" \
     k2-vault --lib keystore::keeper::tests::keeper_round_trip
 
+# Round 4 (crash window): the narrowing writes a backup item first; the
+# open restores a missing key from it only if vault.db's header verifies.
+bite "backup: dropped before the rewrite" crates/k2-client/src/keychain_exact.rs \
+    "    if let Err(e) = write_exact_restoring(items, service, account, label, &old, paths, &old) {" "    let _ = items.delete(service, &backup);
+    if let Err(e) = write_exact_restoring(items, service, account, label, &old, paths, &old) {" \
+    k2-client --lib -- keychain_exact::tests::a_stop_mid_rewrite
+bite "put-back: tried once" crates/k2-client/src/keychain_exact.rs \
+    "const PUT_BACK_TRIES: usize = 3;" "const PUT_BACK_TRIES: usize = 1;" \
+    k2-client --lib -- keychain_exact::tests::a_failed_rewrite_puts_back
+bite "open: the backup never tried" crates/k2-vault/src/vault.rs \
+    "                        Some(b) if header_opens_with(&b, &vid, &h, &mac) => {" "                        Some(b) if false && header_opens_with(&b, &vid, &h, &mac) => {" \
+    k2-daemon --lib vault::keychain::tests::a_stop_between
+bite "open: a backup used without the header check" crates/k2-vault/src/vault.rs \
+    "                        Some(b) if header_opens_with(&b, &vid, &h, &mac) => {" "                        Some(b) => {" \
+    k2-daemon --lib vault::keychain::tests::a_planted_backup
+bite "open: a lost put-back said as 'the next start tries again'" crates/k2-vault/src/vault.rs \
+    "            Err(e) if e.code == crate::keystore::KEY_HELD_IN_BACKUP => v.tamper_once(" "            Err(e) if false && e.code == crate::keystore::KEY_HELD_IN_BACKUP => v.tamper_once(" \
+    k2-daemon --lib vault::keychain::tests::a_lost_put_back
+bite "retire: the backup item not checked" crates/k2-client/src/k5_bridge/retire.rs \
+    "    for account in [\"kek\", \"kek.next\", \"kek.backup\"] {" "    for account in [\"kek\", \"kek.next\"] {" \
+    k2-client --lib -- k5_bridge::retire::tests::the_narrowings_backup
+bite "origin: non-ASCII hosts pass" "$R" \
+    "        && host.is_ascii()
+" "" \
+    k2-client --lib -- k5_bridge::receive::tests::an_origin_with_a_control
+
 echo "k5-receiver-bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

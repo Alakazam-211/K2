@@ -51,8 +51,9 @@ pub const VAULT_HASH_ACCOUNT: &str = "k5-retire";
 /// The app's hash item: `dev.k2.app-retire` / `k5-retire`.
 pub const APP_HASH_SERVICE: &str = "dev.k2.app-retire";
 pub const APP_HASH_ACCOUNT: &str = "k5-retire";
-/// The vault's key items, in delete order.
-pub const VAULT_ACCOUNTS: [&str; 3] = ["kek", "kek.next", "anchor"];
+/// The vault's key items, in delete order (`kek.backup`: the narrowing's
+/// backup item, `keychain_exact::backup_account("kek")`, when a stop left one).
+pub const VAULT_ACCOUNTS: [&str; 4] = ["kek", "kek.next", "kek.backup", "anchor"];
 /// The app set's services (brand k2's names), in delete order.
 pub const APP_SERVICES: [&str; 4] =
     ["dev.k2.connect.host-token", "dev.k2.connect.host-password", "dev.k2.voice.device", "dev.k2.connect.account"];
@@ -280,7 +281,7 @@ fn check_vault(ctx: &Ctx, probe: &dyn VaultProbe, home: &Path) -> Result<(), Ref
     let (anchor_id, anchor_gen) = k2_anchor(ctx)?;
     let mut keys = SecretBuf::with_capacity(256).map_err(|e| Refused { code: "keychain-error", detail: e.to_string() })?;
     let mut ranges = Vec::new();
-    for account in ["kek", "kek.next"] {
+    for account in ["kek", "kek.next", "kek.backup"] {
         let start = keys.len();
         match ctx.keychain.read_into(vault_service(), account, &mut keys) {
             Ok(true) => ranges.push(start..keys.len()),

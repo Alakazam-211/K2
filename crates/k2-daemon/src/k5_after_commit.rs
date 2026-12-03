@@ -49,6 +49,7 @@ pub fn spawn() {
             rekey: &rekey,
             chain: &chain,
             add_commit_line: &add_commit_line,
+            marker_bytes: Default::default(),
         };
         match run(&k5_home, &sys) {
             Ok(None) => {}

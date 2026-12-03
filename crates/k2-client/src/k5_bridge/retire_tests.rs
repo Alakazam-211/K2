@@ -99,7 +99,7 @@ fn t14_the_vault_mode_deletes_k2s_vault_items_when_everything_holds() {
     let out = run_vault(&ctx(&kc, &home), &rewrapped(), &Proof::Secret(Some(&SECRET)));
     assert_eq!(out.result, "ok", "{out:?}");
     assert_eq!(out.deleted, vec!["dev.k2.vault/kek", "dev.k2.vault/anchor", "dev.k2.vault/k5-retire"]);
-    assert_eq!(out.not_found, vec!["dev.k2.vault/kek.next"]);
+    assert_eq!(out.not_found, vec!["dev.k2.vault/kek.next", "dev.k2.vault/kek.backup"]);
     assert!(!kc.has(vault_service(), "kek"));
     assert!(kc.has("dev.k2.connect.host-token", "host-a"), "the vault mode touches only the vault's items");
     let line = out.json_line();
@@ -320,4 +320,32 @@ fn constant_time_compare() {
     assert!(ct_eq(b"abc", b"abc"));
     assert!(!ct_eq(b"abc", b"abd"));
     assert!(!ct_eq(b"abc", b"ab"));
+}
+
+/// A probe that says K2's keys open the vault when one of them is `key`.
+#[cfg(unix)]
+struct OpensWith(&'static [u8]);
+#[cfg(unix)]
+impl VaultProbe for OpensWith {
+    fn header(&self, _vault_dir: &Path, keys: &[&[u8]]) -> Result<VaultHeader, String> {
+        Ok(VaultHeader { vault_id: VAULT_ID.into(), gen: 6, a_k2_key_opens_it: keys.contains(&self.0) })
+    }
+}
+
+/// A narrowing's backup item left by a stop holds a K2 key too: it is
+/// checked against K5's vault like `kek` and `kek.next`, and deleted with them.
+#[cfg(unix)]
+#[test]
+fn the_narrowings_backup_item_is_checked_and_deleted() {
+    assert_eq!(VAULT_ACCOUNTS[2], crate::keychain_exact::backup_account("kek"));
+    let home = switched_home();
+    let kc = k2_keychain();
+    kc.put_own(vault_service(), "kek.backup", b"k2-backup-key");
+    let out = run_vault(&ctx(&kc, &home), &OpensWith(b"k2-backup-key"), &Proof::Secret(Some(&SECRET)));
+    assert_eq!(out.result, "refused", "a backup that still opens the vault stops the retire: {out:?}");
+    assert!(kc.has(vault_service(), "kek.backup"));
+    let out = run_vault(&ctx(&kc, &home), &OpensWith(b"another-key"), &Proof::Secret(Some(&SECRET)));
+    assert_eq!(out.result, "ok", "{out:?}");
+    assert!(out.deleted.contains(&"dev.k2.vault/kek.backup".to_string()), "{out:?}");
+    assert!(!kc.has(vault_service(), "kek.backup"));
 }

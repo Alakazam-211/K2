@@ -269,8 +269,9 @@ impl ExactItems for MacItems {
     }
 
     fn check_signature(&self, path: &std::path::Path, requirement: &str) -> Result<(), ExactError> {
-        /// `kSecCSCheckAllArchitectures | kSecCSStrictValidate`.
-        const FLAGS: u32 = (1 << 0) | (1 << 4);
+        /// `kSecCSCheckAllArchitectures | kSecCSCheckNestedCode |
+        /// kSecCSStrictValidate`: every architecture, every nested helper.
+        const FLAGS: u32 = (1 << 0) | (1 << 3) | (1 << 4);
         let url = core_foundation::url::CFURL::from_path(path, false).ok_or_else(|| ExactError::NoIdentity(format!("{}: not a path", path.display())))?;
         let mut code: *const c_void = ptr::null();
         // SAFETY: url lives for the call; code is an out pointer.

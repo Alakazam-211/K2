@@ -816,7 +816,7 @@ fn no_core_dumps_for_good() {
 #[test]
 fn an_origin_with_a_control_character_isnt_plain() {
     assert!(plain_origin("https://lab.k2.dev:443"));
-    for o in ["https://lab\n.k2.dev:443", "https://lab.k2.dev\u{0}:443", "https://lab.k2.dev:443\n", "https://lab\u{1b}[2J:443"] {
+    for o in ["https://lab\n.k2.dev:443", "https://lab.k2.dev\u{0}:443", "https://lab.k2.dev:443\n", "https://lab\u{1b}[2J:443", "https://lab\u{202e}ved.2k:443", "https://lаb.k2.dev:443"] {
         assert!(!plain_origin(o), "{o:?}");
     }
 }

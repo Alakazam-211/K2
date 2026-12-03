@@ -199,6 +199,9 @@ pub enum ReadBack {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// How many times a put-back is tried before the value is reported lost.
+const PUT_BACK_TRIES: usize = 3;
+
 fn write_trusted(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, data: &[u8], trusted: &[TrustedApp], read_back: ReadBack, restore: Option<&[u8]>) -> Result<(), ExactError> {
     // What goes back if the write fails: the value the caller holds, or an
     // item that is already exactly ours (a sign-in, a key). Never the value
@@ -220,11 +223,23 @@ fn write_trusted(items: &dyn ExactItems, service: &str, account: &str, label: Op
             // Something is at the name: ours untouched, or another program's.
             _ => return e,
         }
-        let back = items.add(service, account, label, old, trusted).and_then(|_| verify_exact(items, service, account, old, trusted, read_back));
-        match back {
-            Ok(()) => e,
-            Err(b) => ExactError::Verify(format!("{e}; the value held couldn't be put back ({b})")),
+        // Tried again while the value is in hand (a busy Keychain).
+        let mut last = None;
+        for attempt in 0..PUT_BACK_TRIES {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                let _ = items.delete(service, account);
+            }
+            match items.add(service, account, label, old, trusted).and_then(|_| verify_exact(items, service, account, old, trusted, read_back)) {
+                Ok(()) => return e,
+                Err(b) => last = Some(b),
+            }
         }
+        // Nothing half-written stays at the name (a caller with a backup
+        // restores from it; a wrong value here would be read first).
+        let _ = items.delete(service, account);
+        let b = last.map(|b| b.to_string()).unwrap_or_default();
+        ExactError::Verify(format!("{e}; the value held couldn't be put back ({b})"))
     };
     items.delete(service, account)?;
     if let Err(e) = items.add(service, account, label, data, trusted) {
@@ -323,17 +338,32 @@ pub enum Moved {
     /// is left as it was; the value read through `read_old` is returned
     /// either way, so nobody is signed out by it.
     NotMoved(Vec<u8>, String),
+    /// The rewrite failed and the value couldn't be put back at the name
+    /// either (each put-back tried again while the value is in hand): the
+    /// item is gone, and its backup item ([`backup_account`]) still holds
+    /// the value. The caller decides whether it may restore from it.
+    Lost(Vec<u8>, String),
 }
 
-/// Account name of the probe item [`move_to_exact`] writes first.
+/// Account name of the probe item older builds wrote first (deleted when
+/// seen; [`move_to_exact`] now writes the backup item instead).
 pub const PROBE_ACCOUNT: &str = "k2-access-probe";
+
+/// The backup item's account for `account`: [`move_to_exact`] writes the
+/// held value there, narrow, before it touches the item, and deletes it
+/// only after the rewritten item checks out.
+pub fn backup_account(account: &str) -> String {
+    format!("{account}.backup")
+}
 
 /// Re-create an item with the narrow list without asking anyone to sign
 /// in again: read the old item while it's still readable (`read_old`, the
-/// way it was read before), prove a narrow write works here with a probe
-/// item at the same service, then write the new item and check it. The
-/// old item goes only after the probe proved the write; when the probe
-/// fails the old item stays and the caller keeps working with it.
+/// way it was read before), write the value to a narrow backup item at the
+/// same service (it proves a narrow write works here, and it holds the
+/// value while the item is rewritten: a stop between the delete and the
+/// add leaves it), then write the new item and check it. The backup goes
+/// only after the new item checks out. When the backup write fails the
+/// old item stays and the caller keeps working with it.
 pub fn move_to_exact(
     items: &dyn ExactItems,
     service: &str,
@@ -355,33 +385,25 @@ pub fn move_to_exact(
     let Some(old) = read_old()? else {
         return Ok(Moved::Missing);
     };
-    let mut probe = [0u8; 16];
-    getrandom_fill(&mut probe);
-    let probed = write_exact(items, service, PROBE_ACCOUNT, None, &probe, paths);
     let _ = items.delete(service, PROBE_ACCOUNT);
-    if let Err(e) = probed {
+    let backup = backup_account(account);
+    if let Err(e) = write_exact(items, service, &backup, None, &old, paths) {
+        let _ = items.delete(service, &backup);
         return Ok(Moved::NotMoved(old, e.to_string()));
     }
     // The old value goes back (with the exact list) if the rewrite fails,
     // so a failed move never signs anyone out or loses a key.
     if let Err(e) = write_exact_restoring(items, service, account, label, &old, paths, &old) {
+        let put_back = is_exact(items, service, account, paths).ok() == Some(Some(true)) && items.read(service, account).ok().flatten().as_deref() == Some(old.as_slice());
+        if !put_back {
+            // The backup is the only copy now: it stays.
+            return Ok(Moved::Lost(old, e.to_string()));
+        }
+        let _ = items.delete(service, &backup);
         return Ok(Moved::NotMoved(old, e.to_string()));
     }
+    let _ = items.delete(service, &backup);
     Ok(Moved::Moved(old))
-}
-
-fn getrandom_fill(buf: &mut [u8]) {
-    use std::io::Read as _;
-    if let Ok(mut f) = std::fs::File::open("/dev/urandom") {
-        if f.read_exact(buf).is_ok() {
-            return;
-        }
-    }
-    // The probe's bytes only need to differ between runs.
-    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    for (i, b) in buf.iter_mut().enumerate() {
-        *b = (t >> ((i % 16) * 8)) as u8 ^ (std::process::id() as u8);
-    }
 }
 
 /// The applications the K2 Connect sign-in item trusts: the running
@@ -434,6 +456,9 @@ pub mod fake {
         /// Paths whose signature doesn't check (a binary changed after it
         /// was signed, its declared requirement kept).
         pub bad_signature: Mutex<Vec<String>>,
+        /// Accounts whose next add stops the program (a panic: a kill or
+        /// power loss between the delete and the add).
+        pub stop_at_add: Mutex<Vec<String>>,
         /// Accounts whose next add fails (one entry, one failure).
         pub fail_add: Mutex<Vec<String>>,
         /// Accounts whose next add stores other bytes (the check fails).
@@ -511,6 +536,13 @@ pub mod fake {
 
         fn add(&self, service: &str, account: &str, _label: Option<&str>, data: &[u8], trusted: &[TrustedApp]) -> Result<(), ExactError> {
             self.calls.lock().expect("fake").push(format!("add {account}"));
+            let stop = {
+                let mut l = self.stop_at_add.lock().expect("fake");
+                l.iter().position(|a| a == account).map(|i| l.remove(i)).is_some()
+            };
+            if stop {
+                panic!("stopped before adding {account}");
+            }
             let mut g = self.items.lock().expect("fake");
             let key = (service.to_string(), account.to_string());
             if g.contains_key(&key) {
@@ -668,6 +700,7 @@ mod tests {
         assert_eq!(it.data, b"blob");
         check_exact(&it.acl, &trusted()).expect("narrow");
         assert!(items.get(SVC, PROBE_ACCOUNT).is_none(), "the probe is gone");
+        assert!(items.get(SVC, &backup_account("session")).is_none(), "the backup goes once the new item checks out");
         // Second start: nothing to do, read in process.
         let m = move_to_exact(&items, SVC, "session", None, &paths(), &|| panic!("the old path isn't used again")).expect("again");
         assert_eq!(m, Moved::AlreadyExact(b"blob".to_vec()));
@@ -691,12 +724,39 @@ mod tests {
             assert_eq!(it.data, b"the-key", "{how}");
             check_exact(&it.acl, &trusted()).unwrap_or_else(|e| panic!("{how}: put back with the exact list: {e}"));
         }
-        // A put-back that fails too says so (the item is gone).
+        // A put-back that fails once is tried again while the value is in hand.
         let items = FakeItems::new();
         items.put(SVC, "kek", b"the-key", security_tool_acl(&trusted()));
         items.fail_add.lock().expect("hook").extend(["kek".to_string(), "kek".to_string()]);
-        let e = write_exact_restoring(&items, SVC, "kek", None, b"the-key", &paths(), b"the-key").expect_err("both adds fail");
-        assert!(e.to_string().contains("couldn't be put back"), "{e}");
+        let m = move_to_exact(&items, SVC, "kek", None, &paths(), &|| Ok(Some(b"the-key".to_vec()))).expect("move");
+        assert!(matches!(&m, Moved::NotMoved(..)), "{m:?}");
+        assert_eq!(items.get(SVC, "kek").expect("put back on the second try").data, b"the-key");
+        assert!(items.get(SVC, &backup_account("kek")).is_none(), "the backup goes once the value is back");
+        // Every put-back fails: Lost, and the backup keeps the value.
+        let items = FakeItems::new();
+        items.put(SVC, "kek", b"the-key", security_tool_acl(&trusted()));
+        items.fail_add.lock().expect("hook").extend(std::iter::repeat_n("kek".to_string(), 1 + PUT_BACK_TRIES));
+        let m = move_to_exact(&items, SVC, "kek", None, &paths(), &|| Ok(Some(b"the-key".to_vec()))).expect("move");
+        assert!(matches!(&m, Moved::Lost(b, why) if b == b"the-key" && why.contains("couldn't be put back")), "{m:?}");
+        assert!(items.get(SVC, "kek").is_none());
+        let b = items.get(SVC, &backup_account("kek")).expect("the backup holds it");
+        assert_eq!(b.data, b"the-key");
+        check_exact(&b.acl, &trusted()).expect("the backup is narrow");
+    }
+
+    /// A stop (kill, power loss) between the rewrite's delete and its add:
+    /// the backup item, written narrow first, still holds the value.
+    #[test]
+    fn a_stop_mid_rewrite_leaves_the_backup() {
+        let items = FakeItems::new();
+        items.put(SVC, "kek", b"the-key", security_tool_acl(&trusted()));
+        items.stop_at_add.lock().expect("hook").push("kek".into());
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| move_to_exact(&items, SVC, "kek", None, &paths(), &|| Ok(Some(b"the-key".to_vec())))));
+        assert!(r.is_err(), "stopped");
+        assert!(items.get(SVC, "kek").is_none(), "stopped after the delete");
+        let b = items.get(SVC, &backup_account("kek")).expect("the backup holds the value");
+        assert_eq!(b.data, b"the-key");
+        check_exact(&b.acl, &trusted()).expect("the backup is narrow");
     }
 
     #[test]

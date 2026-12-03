@@ -82,6 +82,12 @@ pub struct Marker {
 /// (`O_NOFOLLOW | O_NONBLOCK`), then the open file must be a regular file;
 /// at most 4097 bytes are read.
 pub fn read_marker_at(path: &Path) -> Result<Option<Marker>, String> {
+    Ok(read_marker_with_bytes_at(path)?.map(|(m, _)| m))
+}
+
+/// [`read_marker_at`], with the exact bytes it checked (the after-commit
+/// steps hash these, never a second read of the file).
+pub fn read_marker_with_bytes_at(path: &Path) -> Result<Option<(Marker, Vec<u8>)>, String> {
     use std::io::Read;
     let mut opts = std::fs::OpenOptions::new();
     opts.read(true);
@@ -104,7 +110,7 @@ pub fn read_marker_at(path: &Path) -> Result<Option<Marker>, String> {
     if bytes.len() as u64 > MAX_BYTES {
         return Err(format!("more than {MAX_BYTES} bytes"));
     }
-    parse_marker(path, &bytes)
+    Ok(parse_marker(path, &bytes)?.map(|m| (m, bytes)))
 }
 
 /// The format check (M3, M4, M6 parts 2 and 3) on a file's bytes.

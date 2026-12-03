@@ -205,6 +205,9 @@ pub struct MacSystem<'a> {
     pub rekey: &'a (dyn Fn() -> Result<(), String> + Sync),
     pub chain: &'a (dyn Fn(&str) -> Result<Option<Chain>, String> + Sync),
     pub add_commit_line: &'a (dyn Fn(&str) -> Result<(), String> + Sync),
+    /// The marker's bytes as `committed` read and checked them (its id is
+    /// their hash).
+    pub marker_bytes: std::sync::Mutex<Option<Vec<u8>>>,
 }
 
 #[cfg(target_os = "macos")]
@@ -212,19 +215,22 @@ impl System for MacSystem<'_> {
     fn committed(&self) -> bool {
         let k5 = crate::paths::k5_home_in(&self.real_home);
         let Ok(real) = std::fs::canonicalize(&k5) else { return false };
-        let Ok(Some(m)) = crate::takeover_marker::read_marker_at(&real.join(crate::takeover_marker::MARKER_FILE)) else { return false };
+        let Ok(Some((m, bytes))) = crate::takeover_marker::read_marker_with_bytes_at(&real.join(crate::takeover_marker::MARKER_FILE)) else { return false };
         // The marker's owner is this very daemon program.
         let me = std::env::current_exe().ok().and_then(|e| std::fs::canonicalize(e).ok());
         let owner = std::fs::canonicalize(&m.owner_binary).ok();
-        me.is_some() && me == owner
+        let ours = me.is_some() && me == owner;
+        *self.marker_bytes.lock().unwrap_or_else(|p| p.into_inner()) = ours.then_some(bytes);
+        ours
     }
-    /// `marker:` and the first 16 bytes of the SHA-256 of the marker file
-    /// (each takeover writes a new one, with its own time).
+    /// `marker:` and the first 16 bytes of the SHA-256 of the marker's
+    /// bytes, exactly as `committed` read and checked them (each takeover
+    /// writes a new one, with its own time).
     fn commit_id(&self) -> Result<String, String> {
         use sha2::Digest as _;
-        let k5 = std::fs::canonicalize(crate::paths::k5_home_in(&self.real_home)).map_err(|e| format!("K5's home: {e}"))?;
-        let bytes = std::fs::read(k5.join(crate::takeover_marker::MARKER_FILE)).map_err(|e| format!("the marker: {e}"))?;
-        let h = sha2::Sha256::digest(&bytes);
+        let g = self.marker_bytes.lock().unwrap_or_else(|p| p.into_inner());
+        let bytes = g.as_ref().ok_or("no marker was checked")?;
+        let h = sha2::Sha256::digest(bytes);
         Ok(format!("marker:{}", h[..16].iter().map(|b| format!("{b:02x}")).collect::<String>()))
     }
     fn chain(&self, id: &str) -> Result<Option<Chain>, String> {

@@ -232,10 +232,13 @@ pub fn run_checked(program: &Path, arg: &str, stdin: &[u8], home: Option<&Path>,
         let mut r = unsafe { std::fs::File::from_raw_fd(out[0]) };
         std::thread::spawn(move || {
             let (mut keep, mut chunk) = (Vec::new(), [0u8; 8192]);
-            while let Ok(n) = r.read(&mut chunk) {
-                if n == 0 {
-                    break;
-                }
+            loop {
+                let n = match r.read(&mut chunk) {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                };
                 let room = MAX_OUT.saturating_sub(keep.len());
                 keep.extend_from_slice(&chunk[..n.min(room)]);
             }

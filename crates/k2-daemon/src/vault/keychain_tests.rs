@@ -195,3 +195,74 @@ fn a_failed_narrowing_never_loses_the_box_key() {
         reads(&v);
     }
 }
+
+/// A kill or power loss between the narrowing's delete and its add (a
+/// 0.46.x item on its first open): the key item is gone, the backup item
+/// written first holds the key, and the next open restores it from there.
+#[test]
+fn a_stop_between_the_delete_and_the_add_loses_nothing() {
+    let t = TestDir::new("kc-stop");
+    let items = Arc::new(FakeItems::new());
+    let ks = store(&items);
+    let v = open(&t, &ks);
+    put(&v);
+    drop(v);
+    let key = kek(&items);
+    items.put(SERVICE, "kek", &key, open_acl());
+    items.stop_at_add.lock().unwrap().push("kek".into());
+    let stopped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| open(&t, &ks)));
+    assert!(stopped.is_err(), "the open stopped mid-rewrite");
+    assert!(items.get(SERVICE, "kek").is_none(), "stopped after the delete: no key item");
+    assert_eq!(items.get(SERVICE, "kek.backup").expect("the backup item").data, key);
+    // The next start (a new process: a new store over the same keychain).
+    let v = open(&t, &store(&items));
+    reads(&v);
+    assert_eq!(kek(&items), key, "the key is back at its name");
+    check_exact(&items.get(SERVICE, "kek").unwrap().acl, &items.trusted(&daemon()).unwrap()).expect("narrow");
+    assert!(items.get(SERVICE, "kek.backup").is_none(), "the backup is gone once the key is back");
+    assert!(v.info_notes().iter().any(|n| n.contains("backup item")), "{:?}", v.info_notes());
+}
+
+/// A backup item another program planted (the key item missing) is never
+/// used: vault.db's header doesn't verify under it.
+#[test]
+fn a_planted_backup_is_never_used() {
+    let t = TestDir::new("kc-planted-backup");
+    let items = Arc::new(FakeItems::new());
+    let ks = store(&items);
+    let v = open(&t, &ks);
+    put(&v);
+    drop(v);
+    let _ = items.delete(SERVICE, "kek");
+    items.put(SERVICE, "kek.backup", &[9u8; 32], exact_acl(&items.trusted(&daemon()).unwrap()));
+    let Err(e) = LocalVault::open(t.path().join("vault"), ks.clone() as Arc<dyn KeyStore>, OpenOptions { kdf: KdfCost::Floor }) else {
+        panic!("opened with a planted backup key");
+    };
+    assert_eq!(e.code, "vault_key_missing", "{}", e.hint);
+    assert!(items.get(SERVICE, "kek").is_none(), "the planted key was never made current");
+}
+
+/// Every put-back fails: the key stays in the backup item, the open says so
+/// as tamper (not "the next start tries again"), and the next open
+/// restores it from the backup.
+#[test]
+fn a_lost_put_back_is_tamper_and_the_backup_restores() {
+    let t = TestDir::new("kc-lost");
+    let items = Arc::new(FakeItems::new());
+    let ks = store(&items);
+    let v = open(&t, &ks);
+    put(&v);
+    drop(v);
+    let key = kek(&items);
+    items.put(SERVICE, "kek", &key, open_acl());
+    items.fail_add.lock().unwrap().extend(std::iter::repeat_n("kek".to_string(), 8));
+    let v = open(&t, &ks);
+    assert!(v.tamper_notes().iter().any(|n| n.contains("backup item holds the key")), "{:?}", v.tamper_notes());
+    drop(v);
+    items.fail_add.lock().unwrap().clear();
+    assert!(items.get(SERVICE, "kek").is_none());
+    let v = open(&t, &store(&items));
+    reads(&v);
+    assert_eq!(kek(&items), key);
+    assert!(items.get(SERVICE, "kek.backup").is_none());
+}

@@ -266,6 +266,7 @@ pub fn plain_origin(s: &str) -> bool {
     let Some((host, port)) = rest.rsplit_once(':') else { return false };
     !host.is_empty()
         && !s.chars().any(char::is_control)
+        && host.is_ascii()
         && !host.contains(['/', '?', '#', '@', ' '])
         && !port.is_empty()
         && port.len() <= 5

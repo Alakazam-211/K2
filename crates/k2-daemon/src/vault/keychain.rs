@@ -216,6 +216,7 @@ impl KeyStore for KeychainKeyStore {
 
     fn remove(&self) -> Result<(), VaultError> {
         self.delete(KEK)?;
+        self.delete(&keychain_exact::backup_account(KEK))?;
         self.delete(NEXT)
     }
 
@@ -233,6 +234,20 @@ impl KeyStore for KeychainKeyStore {
 
     /// The staged item must be exactly this store's (an item another
     /// program made, with a vault.db made to match, is never promoted).
+    /// The narrowing's backup item (`kek.backup`), read in process (it is
+    /// written trusting only this daemon). One of the wrong length is no key.
+    fn load_backup(&self) -> Result<Option<Key32>, VaultError> {
+        match self.items.read(SERVICE, &keychain_exact::backup_account(KEK)).map_err(|e| Self::read_error(&e))? {
+            Some(v) => Ok(Self::key_from(v).ok()),
+            None => Ok(None),
+        }
+    }
+
+    fn restore_backup(&self, k: &Key32) -> Result<(), VaultError> {
+        self.write_key(KEK, k.as_bytes())?;
+        self.delete(&keychain_exact::backup_account(KEK))
+    }
+
     fn vouch_staged(&self) -> Result<(), VaultError> {
         match self.exact(NEXT)? {
             Some(true) => Ok(()),
@@ -250,8 +265,15 @@ impl KeyStore for KeychainKeyStore {
     /// if the rewrite's add or check fails the same bytes go back at the
     /// name, so the only box key is never lost.
     fn tighten_access(&self) -> Result<(), VaultError> {
-        if self.exact(KEK)? != Some(false) {
-            return Ok(());
+        let backup = keychain_exact::backup_account(KEK);
+        match self.exact(KEK)? {
+            // No item: nothing to narrow (an open that used the backup
+            // and couldn't put it back keeps the backup).
+            None => return Ok(()),
+            // vault.db just opened with the item's key: a backup left by a
+            // stop after the rewrite checked out is a stale copy.
+            Some(true) => return self.delete(&backup),
+            Some(false) => {}
         }
         let Some(mut v) = self.read(KEK)? else { return Ok(()) };
         let k = Self::key_from(std::mem::take(&mut v))?;
@@ -265,6 +287,16 @@ impl KeyStore for KeychainKeyStore {
             Ok(keychain_exact::Moved::NotMoved(mut b, why)) => {
                 b.zeroize();
                 Err(VaultError::new("keychain_access_mismatch", 500, format!("the vault key's Keychain item wasn't narrowed to K2's daemon ({why}); it keeps its key")))
+            }
+            // The item is gone; the backup holds the key. One more write
+            // while the key is in hand, then the open's backup path.
+            Ok(keychain_exact::Moved::Lost(mut b, why)) => {
+                let again = self.write_key(KEK, &held);
+                b.zeroize();
+                match again {
+                    Ok(()) => self.delete(&backup),
+                    Err(e) => Err(VaultError::new(k2_vault::keystore::KEY_HELD_IN_BACKUP, 500, format!("{why}; written again: {}", e.hint))),
+                }
             }
             Ok(keychain_exact::Moved::Missing) => Err(VaultError::internal("the vault key's Keychain item went away while it was narrowed")),
             Err(e) => Err(VaultError::new("keychain_error", 500, format!("couldn't narrow the vault key's Keychain item ({e})"))),

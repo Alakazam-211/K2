@@ -274,6 +274,14 @@ pub fn read_keychain_item(service: &str, account: &str) -> Option<String> {
             warn_once(service, account, &format!("not re-created with the K2-only list ({why}); read as before"));
             trimmed(b)
         }
+        Ok(Moved::Lost(b, why)) => {
+            // Nothing can vouch for a sign-in found later at the backup's
+            // name, so it is never read back: this start keeps the value,
+            // the next asks for a sign-in.
+            let _ = crate::macos_keychain::delete(service, &crate::keychain_exact::backup_account(account), None);
+            warn_once(service, account, &format!("couldn't be written back after the K2-only rewrite ({why}); signed in for this run only"));
+            trimmed(b)
+        }
         Err(e) => {
             warn_once(service, account, &format!("not read (no prompt): {e}"));
             None
@@ -293,6 +301,10 @@ pub fn read_session_blob_for_handover() -> Result<Option<Vec<u8>>, String> {
     match move_to_exact(&items, service, account, Some(ACCOUNT_KEYCHAIN_LABEL), &connect_trusted_paths(), &|| read_old_item(service, account)) {
         Ok(Moved::Missing) => Ok(None),
         Ok(Moved::AlreadyExact(b)) | Ok(Moved::Moved(b)) | Ok(Moved::NotMoved(b, _)) => Ok(Some(b)),
+        Ok(Moved::Lost(b, _)) => {
+            let _ = crate::macos_keychain::delete(service, &crate::keychain_exact::backup_account(account), None);
+            Ok(Some(b))
+        }
         Err(e) => Err(e.to_string()),
     }
 }
@@ -352,6 +364,7 @@ pub fn clear_account_session() {
         ] {
             let _ = crate::macos_keychain::delete(service, account, None);
         }
+        let _ = crate::macos_keychain::delete(service, &crate::keychain_exact::backup_account(ACCOUNT_SESSION_BLOB_KEY), None);
     }
 }
 

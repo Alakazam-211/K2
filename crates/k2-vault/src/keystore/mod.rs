@@ -161,11 +161,28 @@ pub trait KeyStore: Send + Sync {
     fn tighten_access(&self) -> Result<()> {
         Ok(())
     }
+
+    /// The key a stopped narrowing left in its backup item (`None`: none).
+    /// The open uses it only when the current key is missing and vault.db's
+    /// header verifies under it (a planted one is never used).
+    fn load_backup(&self) -> Result<Option<Key32>> {
+        Ok(None)
+    }
+
+    /// Make the backup's key current again (it opened vault.db), then drop
+    /// the backup item. Only stores with [`Self::load_backup`] get here.
+    fn restore_backup(&self, _k: &Key32) -> Result<()> {
+        Err(crate::error::VaultError::internal("this key store keeps no backup item"))
+    }
 }
 
 /// The error code a store gives when it keeps a staged KEK it can't hand
 /// back (see [`KeyStore::load_next`]).
 pub const NEXT_UNREADABLE: &str = "keystore_next_unreadable";
+
+/// The code a store gives from [`KeyStore::tighten_access`] when its key
+/// item is gone and only its backup item holds the key.
+pub const KEY_HELD_IN_BACKUP: &str = "keystore_key_held_in_backup";
 
 /// The code of [`next_changed`].
 pub const NEXT_CHANGED: &str = "kek_next_changed";

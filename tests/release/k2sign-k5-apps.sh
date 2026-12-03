@@ -37,6 +37,9 @@ refuses() { # <name> <file> <slot> <asset> <version> <text>
 
 printf 'int main(void){return 0;}\n' > "$tmp/p.c"
 cc -arch arm64 -o "$tmp/outer" "$tmp/p.c"
+# The Intel Mac's programs (0.47.0): built here, never run (no Rosetta needed).
+cc -arch x86_64 -mmacosx-version-min=11.0 -o "$tmp/outer-x86_64" "$tmp/p.c"
+lipo -create -output "$tmp/outer-fat" "$tmp/outer" "$tmp/outer-x86_64"
 plist() { # <out> <id> <exe> [<short version>]
     printf '<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>%s</string><key>CFBundleExecutable</key><string>%s</string><key>CFBundlePackageType</key><string>APPL</string>%s</dict></plist>\n' \
         "$2" "$3" "${4:+<key>CFBundleShortVersionString</key><string>$4</string>}" > "$1"
@@ -49,12 +52,19 @@ plist() { # <out> <id> <exe> [<short version>]
 #   cli-id=<id>      k5-cli's identifier (default <bundle id>.cli)
 #   no-cli           no Contents/MacOS/k5-cli
 #   inner=<N>        the tarball holds <N>.app instead
+#   arch=x86_64      every program is an x86_64 file (the Intel Mac's app)
+#   fat=<rel>        that program (e.g. Contents/MacOS/k5-cli) is universal
+#   odd=<rel>        that program is the other arch's file
 mkapp() {
     local out="$1" v="$2" name="$3" bid="$4" f hname ids sid cid nocli="" inner d a s
+    local prog="$tmp/outer" other="$tmp/outer-x86_64" fat="" odd="" r
     shift 4
     hname="$name"; ids="$bid"; sid=""; cid="$bid.cli"; inner="$name"
     for f in "$@"; do
         case "$f" in
+            arch=x86_64) prog="$tmp/outer-x86_64"; other="$tmp/outer" ;;
+            fat=*) fat="${f#*=}" ;;
+            odd=*) odd="${f#*=}" ;;
             helper-name=*) hname="${f#*=}" ;;
             ids=*) ids="${f#*=}" ;;
             screen-id=*) sid="${f#*=}" ;;
@@ -66,20 +76,22 @@ mkapp() {
     [ -n "$sid" ] || sid="$ids.screen"
     d="$tmp/appsrc"; rm -rf "$d"; a="$d/$inner.app"; s="$a/Contents/Helpers/$hname Screen.app"
     mkdir -p "$a/Contents/MacOS" "$a/Contents/Helpers/$hname Daemon.app/Contents/MacOS" "$s/Contents/MacOS"
-    cp "$tmp/outer" "$a/Contents/MacOS/k2"
-    cp "$tmp/outer" "$a/Contents/Helpers/$hname Daemon.app/Contents/MacOS/k2-daemon"
-    cp "$tmp/outer" "$a/Contents/Helpers/$hname Daemon.app/Contents/MacOS/k2-ptyd"
+    cp "$prog" "$a/Contents/MacOS/k2"
+    cp "$prog" "$a/Contents/Helpers/$hname Daemon.app/Contents/MacOS/k2-daemon"
+    cp "$prog" "$a/Contents/Helpers/$hname Daemon.app/Contents/MacOS/k2-ptyd"
     plist "$a/Contents/Helpers/$hname Daemon.app/Contents/Info.plist" "$ids.daemon" k2-daemon
     plist "$a/Contents/Info.plist" "$bid" k2 "$v"
     codesign -f -s - -i "$ids.ptyd" "$a/Contents/Helpers/$hname Daemon.app/Contents/MacOS/k2-ptyd" 2>/dev/null
     codesign -f -s - "$a/Contents/Helpers/$hname Daemon.app" 2>/dev/null
-    cp "$tmp/outer" "$s/Contents/MacOS/k2-deskd"
+    cp "$prog" "$s/Contents/MacOS/k2-deskd"
     plist "$s/Contents/Info.plist" "$sid" k2-deskd
     codesign -f -s - -i "$sid" -o runtime "$s" 2>/dev/null
     if [ -z "$nocli" ]; then
-        cp "$tmp/outer" "$a/Contents/MacOS/k5-cli"
+        cp "$prog" "$a/Contents/MacOS/k5-cli"
         codesign -f -s - -i "$cid" -o runtime "$a/Contents/MacOS/k5-cli" 2>/dev/null
     fi
+    if [ -n "$fat" ]; then cp "$tmp/outer-fat" "$a/$fat" && codesign -f -s - -i "$cid" -o runtime "$a/$fat" 2>/dev/null; fi
+    if [ -n "$odd" ]; then cp "$other" "$a/$odd" && codesign -f -s - "$a/$odd" 2>/dev/null; fi
     codesign -f -s - "$a" 2>/dev/null
     COPYFILE_DISABLE=1 tar -czf "$out" -C "$d" "$inner.app"
 }
@@ -169,7 +181,7 @@ refuses "no app in the approval: K2's ptyd id (the policy's first app)" "$tmp/md
 echo "== the policy file: an older one knows K2 only; bad lines are refused =="
 POL="$TREE/scripts/k2sign/policy"
 cp "$POL" "$tmp/policy.reviewed"
-grep -vE '^(mac_apps|k5_assets\.u1|k5_assets\.u2|k5_windows_assets) =' "$tmp/policy.reviewed" > "$POL"
+grep -vE '^(mac_apps|mac_apps_x64|k5_assets\.u1|k5_assets\.u2|k5_windows_assets) =' "$tmp/policy.reviewed" > "$POL"
 if install_signer; then
     check "a policy without the K5 lines: K5.app.tar.gz is not signable" 3 "asset K5.app.tar.gz is not signable" \
         "$K" challenge 0.46.39 "$B1" K5.app.tar.gz
@@ -192,9 +204,63 @@ policy_refused "a mac_apps entry without a bundle id" 's/^mac_apps = .*/mac_apps
 policy_refused "a mac_apps id in capitals" 's/^mac_apps = .*/mac_apps = K2:dev.k2.app K5:Dev.K5.App/' "is not <name>:<bundle id>"
 policy_refused "an app listed twice" 's/^mac_apps = .*/mac_apps = K2:dev.k2.app K2:dev.k2.app/' "mac_apps lists K2 twice"
 policy_refused "a K5 Windows name no key may sign" 's/^k5_assets.u2 = .*/k5_assets.u2 = K5.app.tar.gz/' "k5_windows_assets lists K5_{version}_x64-setup.exe, which no key may sign"
+policy_refused "an Intel bundle without mac_apps_x64" 's/^mac_apps_x64 = .*/mac_apps_x64 =/' "k5_assets.u1 lists K5_x64.app.tar.gz, which neither mac_apps nor mac_apps_x64 makes"
+policy_refused "mac_apps_x64 naming an app mac_apps doesn't list" 's/^mac_apps_x64 = .*/mac_apps_x64 = K9/' "mac_apps_x64 names K9, which mac_apps doesn't list"
+policy_refused "a macOS daemon the signer has no rule for" 's/^k5_assets.u2 = /k5_assets.u2 = k2-daemon-macos-riscv64 /' "k2-daemon-macos-riscv64, which is not a macOS daemon the signer checks"
 cp "$tmp/policy.reviewed" "$POL"
 install_signer || fail "re-install the reviewed policy" "$(tail -5 "$tmp/install.out")"
 check "the reviewed policy is back: K5 is signable again" 0 "" "$K" challenge 0.46.40 "$B1" K5.app.tar.gz "${DAEMONS[@]}"
+check "…and its Intel bundle" 0 "" "$K" challenge 0.46.43 "$B1" K5.app.tar.gz K5_x64.app.tar.gz k2-daemon-macos-x86_64 "${DAEMONS[@]}"
+echo "== the Intel Mac's app (0.47.0): K5_x64.app.tar.gz, every program x86_64 =="
+mkmac64() { # <out> <ptyd> <marker version> <marker arch> <outer>
+    python3 -I - "$5" "$1" "$2" "$3" "$4" <<'PY'
+import hashlib, sys
+outer, out, ptyd, mv, arch = sys.argv[1:6]
+b = open(outer, "rb").read()
+p = open(ptyd, "rb").read()
+b += b"\0" * (16 - len(b) % 16) + p + hashlib.sha256(p).hexdigest().encode()
+b += b"\0K2_DAEMON_BUILD v=%s os=macos arch=%s;" % (mv.encode(), arch.encode())
+open(out, "wb").write(b)
+PY
+}
+check "both K5 bundles (Apple silicon + Intel) in one approval" 0 "" \
+    "$K" challenge 0.46.44 "$B1" K5.app.tar.gz K5_x64.app.tar.gz k2-daemon-macos-x86_64 "${DAEMONS[@]}"
+check "K2 with K5's Intel bundle is still two apps: refused" 3 "one release is one Mac app" \
+    "$K" challenge 0.46.44 "$B1" K2.app.tar.gz K5_x64.app.tar.gz
+check "K2 has no Intel bundle (not signable)" 3 "asset K2_x64.app.tar.gz is not signable" \
+    "$K" challenge 0.46.44 "$B1" K2.app.tar.gz K2_x64.app.tar.gz
+# A session signs one file per asset (a second, different one is a swap):
+# the refusals first, each group in its own session, the good file last.
+X64S=(K5.app.tar.gz K5_x64.app.tar.gz k2-daemon-macos-x86_64 "${DAEMONS[@]}")
+V=0.46.45; open_session "$V" "$B1" "${X64S[@]}"
+mkapp "$tmp/x64-arm.tgz" "$V" K5 dev.k5.app
+refuses "the Apple silicon K5.app offered as the Intel bundle" "$tmp/x64-arm.tgz" u2 K5_x64.app.tar.gz "$V" "K5_x64.app.tar.gz (K5.app) is not all x86_64: Contents/"
+mkapp "$tmp/x64-fatcli.tgz" "$V" K5 dev.k5.app arch=x86_64 fat=Contents/MacOS/k5-cli
+refuses "an Intel bundle with a universal k5-cli (no universal file in the Intel app)" "$tmp/x64-fatcli.tgz" u2 K5_x64.app.tar.gz "$V" "Contents/MacOS/k5-cli: a universal file (x86_64, arm64)"
+mkapp "$tmp/x64-odd.tgz" "$V" K5 dev.k5.app arch=x86_64 odd=Contents/MacOS/k2-node
+refuses "an Intel bundle with one arm64 program in it" "$tmp/x64-odd.tgz" u2 K5_x64.app.tar.gz "$V" "Contents/MacOS/k2-node: a arm64 Mach-O"
+mkapp "$tmp/x64.tgz" "$V" K5 dev.k5.app arch=x86_64
+refuses "the Intel K5.app offered as the Apple silicon bundle" "$tmp/x64.tgz" u2 K5.app.tar.gz "$V" "K5.app.tar.gz (K5.app) is not all arm64"
+mkapp "$tmp/arm-fatk2.tgz" "$V" K5 dev.k5.app fat=Contents/MacOS/k2-menubar
+refuses "the Apple silicon bundle: no universal file but k5-cli" "$tmp/arm-fatk2.tgz" u2 K5.app.tar.gz "$V" "Contents/MacOS/k2-menubar: a universal file"
+mkapp "$tmp/arm-odd.tgz" "$V" K5 dev.k5.app odd=Contents/MacOS/k2-menubar
+refuses "an Apple silicon bundle with an x86_64 program" "$tmp/arm-odd.tgz" u2 K5.app.tar.gz "$V" "Contents/MacOS/k2-menubar: a x86_64 Mach-O"
+signs "K5_x64.app.tar.gz: K5.app, K5's ids, every program x86_64 (U2)" "$tmp/x64.tgz" u2 K5_x64.app.tar.gz "$V"
+signs "…and U1" "$tmp/x64.tgz" u1 K5_x64.app.tar.gz "$V"
+mkapp "$tmp/arm-fatcli.tgz" "$V" K5 dev.k5.app fat=Contents/MacOS/k5-cli
+signs "the Apple silicon bundle keeps its one universal k5-cli (as since 0.46.15), in the same approval" "$tmp/arm-fatcli.tgz" u2 K5.app.tar.gz "$V"
+cc -arch x86_64 -mmacosx-version-min=11.0 -o "$tmp/ptyd64-k5" "$tmp/p.c"; codesign -f -s - -i dev.k5.app.ptyd "$tmp/ptyd64-k5" 2>/dev/null
+mkmac64 "$tmp/md64" "$tmp/ptyd64-k5" "$V" x86_64 "$tmp/outer-x86_64"
+mkmac64 "$tmp/md64-armmark" "$tmp/ptyd64-k5" "$V" aarch64 "$tmp/outer-x86_64"
+refuses "the Intel daemon with the arm64 marker" "$tmp/md64-armmark" u2 k2-daemon-macos-x86_64 "$V" "must carry exactly one build marker v=$V os=macos arch=x86_64"
+mkmac64 "$tmp/md64-arm" "$tmp/ptyd-k5" "$V" aarch64 "$tmp/outer"
+refuses "the Apple silicon daemon offered as the Intel one" "$tmp/md64-arm" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 is not a thin x86_64 Mach-O"
+mkmac64 "$tmp/md64-armptyd" "$tmp/ptyd-k5" "$V" x86_64 "$tmp/outer-x86_64"
+refuses "the Intel daemon embedding an arm64 k2-ptyd" "$tmp/md64-armptyd" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 embeds no k2-ptyd"
+refuses "the Intel daemon offered as the Apple silicon one" "$tmp/md64" u2 k2-daemon-macos-aarch64 "$V" "k2-daemon-macos-aarch64 is not a thin arm64 Mach-O"
+signs "k2-daemon-macos-x86_64: x86_64, marker arch=x86_64, an x86_64 dev.k5.app.ptyd inside (U2)" "$tmp/md64" u2 k2-daemon-macos-x86_64 "$V"
+signs "…and U1" "$tmp/md64" u1 k2-daemon-macos-x86_64 "$V"
+
 unset K2SIGN_TEST_ANCHOR K2SIGN_TEST_NOTARIZED
 
 finish

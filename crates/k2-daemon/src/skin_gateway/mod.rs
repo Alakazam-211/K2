@@ -718,7 +718,7 @@ enum OriginRefusal {
 ///
 /// 1. More than one `Origin` or `Sec-Fetch-Site` header: refused.
 /// 2. `Sec-Fetch-Site`, when present, must be `same-origin` or `none`.
-///    Browsers set it and page script cannot forge it. A request with it
+///    Browsers set it and page script cannot set it. A request with it
 ///    is a browser's, and a browser sends `Origin` on every request this
 ///    rule checks, so one with no `Origin` is refused (0.47.0, E5).
 /// 3. `Origin`, when present, must be this app's own origin:

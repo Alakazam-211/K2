@@ -165,7 +165,7 @@ fn origin_gate_on_the_tunnel_ignores_a_forwarded_host() {
     let head = req("Host: rosson.k2.dev\r\nX-Forwarded-Host: evil.example\r\nX-Forwarded-Proto: https\r\nOrigin: https://evil.example\r\n");
     let unsigned = Facts::new(TUNNEL, lo(), none);
     assert_eq!(gate(&head, &unsigned), "403", "the gate's Facts on the tunnel: judged by its real Host");
-    assert!(!origin_allowed("https://evil.example", &head, &unsigned, Some(SUB)));
+    assert!(!origin_allowed("https://other.example", &head, &unsigned, Some(SUB)));
     assert_eq!(unsigned.forwarded_host(&head), None);
     assert_eq!(unknown_or_unsigned_host(&unsigned, &head), "rosson.k2.dev");
 

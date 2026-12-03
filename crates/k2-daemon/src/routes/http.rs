@@ -2648,7 +2648,7 @@ mod tests {
     /// window is open. A body line never passes for a Cookie header.
     #[test]
     fn host_prefixed_session_cookie_wins_and_the_plain_name_is_the_fallback() {
-        let both = "GET / HTTP/1.1\r\nCookie: k2_session=planted; __Host-k2_session=mine\r\n\r\n";
+        let both = "GET / HTTP/1.1\r\nCookie: k2_session=sibling; __Host-k2_session=mine\r\n\r\n";
         for secure in [false, true] {
             for window in [false, true] {
                 assert_eq!(
@@ -2666,7 +2666,7 @@ mod tests {
         assert_eq!(read(true, false), None, "https, window closed: the plain name is ignored");
         let body = "POST / HTTP/1.1\r\nHost: x\r\n\r\nCookie: __Host-k2_session=from-the-body\r\n";
         assert_eq!(extract_session_cookie(body, true), None, "a body line is not a header");
-        let skin = "GET / HTTP/1.1\r\nCookie: k2_skin_session=planted; __Host-k2_skin_session=k2skn_mine\r\n\r\n";
+        let skin = "GET / HTTP/1.1\r\nCookie: k2_skin_session=sibling; __Host-k2_skin_session=k2skn_mine\r\n\r\n";
         assert_eq!(extract_skin_session_cookie(skin, true), Some("k2skn_mine"));
     }
 
@@ -2763,7 +2763,7 @@ mod tests {
         // The `__Host-` cookie wins over a plain-named one beside it.
         let (q, cookie_only) = effective_auth_query(
             "",
-            "GET / HTTP/1.1\r\nCookie: k2_session=PLANTED; __Host-k2_session=MINE\r\n",
+            "GET / HTTP/1.1\r\nCookie: k2_session=SIBLING; __Host-k2_session=MINE\r\n",
             true,
         );
         assert_eq!(q, "token=MINE");
@@ -2978,7 +2978,7 @@ mod tests {
         // And a body Origin is not an Origin: the write has none (E5: refused).
         let body_only = "POST /x HTTP/1.1\r\nHost: a.k2.dev\r\n\r\nOrigin: https://a.k2.dev\r\n";
         assert_eq!(origin_gate(true, body_only), "403");
-        let read_body_only = "GET /x HTTP/1.1\r\nHost: a.k2.dev\r\n\r\nOrigin: https://evil.k2.dev\r\n";
+        let read_body_only = "GET /x HTTP/1.1\r\nHost: a.k2.dev\r\n\r\nOrigin: https://other.k2.dev\r\n";
         assert_eq!(origin_gate(true, read_body_only), "pass", "a body Origin never refuses a read");
     }
 

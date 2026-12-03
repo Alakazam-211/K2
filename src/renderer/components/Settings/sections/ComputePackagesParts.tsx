@@ -12,7 +12,7 @@
 // {compute}` signal), never in render paths. The daemon decides everything.
 
 import React, { useCallback, useEffect, useState } from 'react'
-import { Button, Callout, Input, Tag } from '@/components/ui'
+import { Button, Callout, Input, Surface, Tag } from '@/components/ui'
 import { formatRelativeTime } from '@/lib/format-relative-time'
 import { daemonErrorOf, daemonErrorText } from '@/lib/daemon-error'
 import type { ComputeNode } from './compute-api'
@@ -177,7 +177,7 @@ export function PkgBatchCard({
   }
 
   return (
-    <div className="border border-[var(--color-border)] p-3 space-y-2" data-testid={`compute-pkg-batch-${b.batchId}`}>
+    <Surface role2="inset" chamfer className="p-3 space-y-2" data-testid={`compute-pkg-batch-${b.batchId}`}>
       <div className="type-row text-[var(--color-text-primary)]">
         Install <span className="font-medium">{b.names.join(', ')}</span>
       </div>
@@ -238,7 +238,7 @@ export function PkgBatchCard({
       ) : null}
       {result ? <p className={`type-hint ${secondary}`}>{result}</p> : null}
       {error ? <Callout tone="error">{error}</Callout> : null}
-    </div>
+    </Surface>
   )
 }
 

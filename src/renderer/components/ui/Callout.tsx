@@ -7,7 +7,7 @@ const TONES: Record<string, string> = {
   error:
     'border-[color-mix(in_oklab,var(--color-status-error)_30%,transparent)] bg-[color-mix(in_oklab,var(--color-status-error)_10%,transparent)] text-[var(--color-status-error-soft)]',
   warn:
-    'border-[color-mix(in_oklab,var(--color-status-warn)_40%,transparent)] bg-[color-mix(in_oklab,var(--color-status-warn)_5%,transparent)] text-[var(--color-status-warn-amber-soft)]',
+    'border-[color-mix(in_oklab,var(--color-status-warn)_40%,transparent)] bg-[color-mix(in_oklab,var(--color-status-warn)_5%,transparent)] text-[var(--color-status-warn-text)]',
   ok:
     'border-[color-mix(in_oklab,var(--color-status-ok)_30%,transparent)] bg-[color-mix(in_oklab,var(--color-status-ok)_10%,transparent)] text-[var(--color-status-ok-soft)]',
   info:

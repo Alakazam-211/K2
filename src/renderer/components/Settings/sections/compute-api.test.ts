@@ -41,6 +41,11 @@ import {
   setWorkspaceComputeOperate,
   setWorkspaceComputeSwitch,
   validNodeName,
+  fetchJoinLinks,
+  createJoinLink,
+  revokeJoinLink,
+  approveComputeNodes,
+  rejectComputeNodes,
 } from './compute-api'
 
 const get = vi.mocked(daemonCliGet)
@@ -272,5 +277,33 @@ describe('job tiers (0.46.5)', () => {
     expect(tierCountsLine({ ci: 0, priority: 0, normal: 0 })).toBe('')
     expect(tierCountsLine({ ci: 0, priority: 1, normal: 0, batch: 2 })).toBe('CI 0 · P 1 · N 0 · B 2')
     expect(tierCountsLine(undefined)).toBe('')
+  })
+})
+
+describe('join links (0.47.1)', () => {
+  it('list: the focused server, with empty defaults for what an answer leaves out', async () => {
+    get.mockResolvedValue({ links: [{ id: 'jl-1' }], canCreate: true })
+    const out = await fetchJoinLinks()
+    expect(get).toHaveBeenCalledWith(primaryScope(), 'compute/join-links')
+    expect(out.links).toEqual([{ id: 'jl-1' }])
+    expect(out.pending).toEqual([])
+    expect(out.throttledUntil).toBeNull()
+    expect(out.canCreate).toBe(true)
+    expect(out.viewer).toBeNull()
+    expect(out.canApprove).toBe(false)
+    expect(out.limits).toEqual({ liveLinks: 20, pendingByLink: 50, maxUses: 100, maxExpiresSecs: 30 * 86400 })
+  })
+
+  it('create says it came from Settings; revoke, approve and reject send ids', async () => {
+    await createJoinLink({ uses: 3, expires: '1h', home: 'private', preApprove: false })
+    expect(post).toHaveBeenLastCalledWith(primaryScope(), 'compute/join-links/create', { uses: 3, expires: '1h', home: 'private', preApprove: false, via: 'settings' })
+    await revokeJoinLink('jl-1')
+    expect(post).toHaveBeenLastCalledWith(primaryScope(), 'compute/join-links/revoke', { id: 'jl-1' })
+    post.mockResolvedValue({ ok: true, approved: ['a'], approvedIds: ['n-a'] })
+    const ap = await approveComputeNodes(['n-a', 'n-b'])
+    expect(post).toHaveBeenLastCalledWith(primaryScope(), 'compute/nodes/approve', { nodes: ['n-a', 'n-b'] })
+    expect(ap).toEqual({ ok: true, approved: ['a'], approvedIds: ['n-a'], skipped: [], autoGranted: [] })
+    await rejectComputeNodes(['n-b'])
+    expect(post).toHaveBeenLastCalledWith(primaryScope(), 'compute/nodes/reject', { nodes: ['n-b'] })
   })
 })

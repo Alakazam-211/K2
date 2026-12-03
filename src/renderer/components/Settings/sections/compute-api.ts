@@ -82,6 +82,8 @@ export interface ComputeNode {
   rebootPending?: boolean
   /** This server's package policy on the node, as the node reports it. */
   packages?: { manager: string | null; policy: string; openRequests: number; indexAgeSecs?: number | null }
+  /** A pending node that joined by a join link (0.47.1): what the card shows. */
+  join?: PendingMachine
 }
 
 /** A node's host facts (prd-compute-self-serve-environments-v1 §4). */
@@ -387,6 +389,149 @@ export interface EnrollCode {
   confirm: string
 }
 
+// ── Join links (prd-compute-join-links-v1, 0.47.1) ───────────────────
+// One secret line adds many machines; each waits for the owner's Approve
+// (unless the link pre-approves). The daemon owns links, uses, refusals and
+// the throttle; the page reads them and sends the owner's gestures. The
+// line from `create` is shown once and held in component state only.
+
+export type JoinLinkState = 'live' | 'used_up' | 'expired' | 'revoked'
+
+/** A join link as the daemon shows it (never its code). */
+export interface JoinLink {
+  id: string
+  label: string | null
+  os: 'linux' | 'macos' | null
+  uses: number
+  used: number
+  preApprove: boolean
+  home: 'private' | 'leave'
+  createdBy: string
+  createdAt: number
+  expiresAt: number
+  revokedBy: string | null
+  revokedAt: number | null
+  state: JoinLinkState
+  usesLeft: number
+}
+
+/** Joins a link turned away in the last 24 h, by reason, newest first. */
+export interface JoinRefusalCount {
+  code: string
+  count: number
+  lastAt: number
+}
+
+export interface JoinLinkListed extends JoinLink {
+  endedAt: number | null
+  refused: JoinRefusalCount[]
+}
+
+/** What a machine says about itself: every value a string, unverified. */
+export interface JoinSays {
+  hostname?: string
+  os?: string
+  os_version?: string
+  arch?: string
+  cpus?: string
+  mem_mb?: string
+  disk_free_gb?: string
+  /** How many of the build tools it found (a count). */
+  tools_ok?: string
+  /** Comma-separated names. */
+  tools_missing?: string
+  [key: string]: string | undefined
+}
+
+export type JoinRoute = 'relay' | 'lan' | 'loopback' | 'app-link'
+
+/** A machine that joined by a link and waits for the owner. */
+export interface PendingMachine {
+  id: string
+  name: string
+  /** The name it asked for, when the server changed it. */
+  askedName: string | null
+  fingerprint: string
+  joinedAt: number
+  linkId: string
+  linkLabel: string | null
+  link: JoinLink | null
+  route: JoinRoute | null
+  nodeVersion: string | null
+  says: JoinSays
+  verified: string[]
+  unverified: string[]
+  /** The 6-digit code ("482 913"), owner only. */
+  sas?: string
+}
+
+export interface JoinLinkLimits {
+  liveLinks: number
+  pendingByLink: number
+  maxUses: number
+  maxExpiresSecs: number
+}
+
+export interface JoinLinksList {
+  links: JoinLinkListed[]
+  pending: PendingMachine[]
+  /** Every join is turned away until then (unix secs), or null. */
+  throttledUntil: number | null
+  /** Who is asking, in `revokedBy`'s words (`owner`, `login:<name>`, `agent:<handle>`), or null. */
+  viewer: string | null
+  /** The caller is the owner (an Admin login sees the list, makes none). */
+  canCreate: boolean
+  canApprove: boolean
+  limits: JoinLinkLimits
+  note?: string
+}
+
+export type JoinExpires = '30m' | '1h' | '24h' | '7d' | '30d'
+
+export interface JoinLinkCreate {
+  uses?: number
+  expires?: JoinExpires
+  label?: string
+  os?: 'linux' | 'macos'
+  home?: 'private' | 'leave'
+  preApprove?: boolean
+}
+
+/** `create`'s answer. `line` is the whole command to paste: shown once. */
+export interface JoinLinkMade {
+  link: JoinLink
+  code: string
+  line: string
+  server: string
+  windows?: string
+  shownOnce: true
+  note?: string
+}
+
+export interface NodesDecisionSkip {
+  id: string
+  name: string
+  node: string
+  /** `approved` | `removed` | `one_time_code` | `error` (the daemon's code; `why` is its words). */
+  reason?: string
+  why: string
+}
+
+export interface NodesApproveResult {
+  ok: boolean
+  approved: string[]
+  approvedIds: string[]
+  skipped: NodesDecisionSkip[]
+  autoGranted: string[]
+}
+
+export interface NodesRejectResult {
+  ok: boolean
+  rejected: string[]
+  rejectedIds: string[]
+  skipped: NodesDecisionSkip[]
+}
+
 /** `k2-node`'s own status file (snake_case — written by the node binary). */
 export interface LocalNodeStatus {
   version?: string
@@ -641,6 +786,63 @@ export async function removeComputeNode(node: string): Promise<{ ok: boolean; jo
 
 export async function mintEnrollCode(name: string): Promise<EnrollCode> {
   return daemonCliPost(primaryScope(), 'compute/nodes/enroll-code', { name })
+}
+
+/** Join links, the machines waiting by link, the throttle, and what the
+ *  caller may do (owner: make and approve; Admin: see, revoke, reject). */
+export async function fetchJoinLinks(): Promise<JoinLinksList> {
+  const res = await daemonCliGet<Partial<JoinLinksList>>(primaryScope(), 'compute/join-links')
+  const limits = res?.limits
+  return {
+    links: Array.isArray(res?.links) ? res.links : [],
+    pending: Array.isArray(res?.pending) ? res.pending : [],
+    throttledUntil: typeof res?.throttledUntil === 'number' ? res.throttledUntil : null,
+    viewer: typeof res?.viewer === 'string' ? res.viewer : null,
+    canCreate: res?.canCreate === true,
+    canApprove: res?.canApprove === true,
+    limits: {
+      liveLinks: typeof limits?.liveLinks === 'number' ? limits.liveLinks : 20,
+      pendingByLink: typeof limits?.pendingByLink === 'number' ? limits.pendingByLink : 50,
+      maxUses: typeof limits?.maxUses === 'number' ? limits.maxUses : 100,
+      maxExpiresSecs: typeof limits?.maxExpiresSecs === 'number' ? limits.maxExpiresSecs : 30 * 86_400,
+    },
+    note: typeof res?.note === 'string' ? res.note : undefined,
+  }
+}
+
+/** Make a join link (owner only). The answer's line is shown once: keep it
+ *  in component state, never a store, storage, log, title or URL. */
+export async function createJoinLink(body: JoinLinkCreate): Promise<JoinLinkMade> {
+  return daemonCliPost(primaryScope(), 'compute/join-links/create', { ...body, via: 'settings' })
+}
+
+/** Turn a link off at once (owner, Admin or a managing agent). */
+export async function revokeJoinLink(id: string): Promise<{ ok: boolean; link: JoinLink }> {
+  return daemonCliPost(primaryScope(), 'compute/join-links/revoke', { id })
+}
+
+/** Approve exactly these machines (owner only): the ids the card showed. */
+export async function approveComputeNodes(ids: string[]): Promise<NodesApproveResult> {
+  const res = await daemonCliPost<Partial<NodesApproveResult>>(primaryScope(), 'compute/nodes/approve', { nodes: ids })
+  return {
+    ok: res?.ok === true,
+    approved: Array.isArray(res?.approved) ? res.approved : [],
+    approvedIds: Array.isArray(res?.approvedIds) ? res.approvedIds : [],
+    skipped: Array.isArray(res?.skipped) ? res.skipped : [],
+    autoGranted: Array.isArray(res?.autoGranted) ? res.autoGranted : [],
+  }
+}
+
+/** Reject (remove) machines that joined by a link: owner, Admin or a
+ *  managing agent. */
+export async function rejectComputeNodes(ids: string[]): Promise<NodesRejectResult> {
+  const res = await daemonCliPost<Partial<NodesRejectResult>>(primaryScope(), 'compute/nodes/reject', { nodes: ids })
+  return {
+    ok: res?.ok === true,
+    rejected: Array.isArray(res?.rejected) ? res.rejected : [],
+    rejectedIds: Array.isArray(res?.rejectedIds) ? res.rejectedIds : [],
+    skipped: Array.isArray(res?.skipped) ? res.skipped : [],
+  }
 }
 
 export async function fetchComputeJobs(limit = 20): Promise<ComputeJob[]> {

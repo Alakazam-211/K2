@@ -16,10 +16,10 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SettingsGroup, SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SETTING_ROW_LABEL, SETTING_SERVER_REASON } from '../controls/SettingControls'
-import { Button, Input, Spinner, Toggle } from '@/components/ui'
+import { Button, Input, Spinner, Tag, Toggle } from '@/components/ui'
 import { useSettingsStore } from '@/stores/settings'
 import { StatusDot, type HealthTone } from './ConnectionsParts'
-import { ActionError, SettingsLink, failureFor, hardwareLine, osLine, type ActionFailure } from './ComputeBits'
+import { ActionError, OK_INK, SettingsLink, andList, failureFor, hardwareLine, osLine, type ActionFailure } from './ComputeBits'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { isAirgap } from '@/lib/airgap'
 import {
@@ -61,11 +61,15 @@ export function MachinesPart({
   list,
   onChanged,
   onManage,
+  added = [],
 }: {
   list: ComputeNodesList | null
   onChanged: () => Promise<void>
   /** Opens Machine settings (pause, resume, remove live there). */
   onManage?: () => void
+  /** Machines the owner just approved from a join card: a note at the top
+   *  and a New tag on each, for this visit. */
+  added?: string[]
 }): React.JSX.Element {
   const [account, setAccount] = useState<AccountState>({ kind: 'loading' })
   const [requested, setRequested] = useState<Record<string, number>>({})
@@ -203,6 +207,24 @@ export function MachinesPart({
       settingId="compute.machines"
       testId="compute-machines"
     >
+      {added.length ? (
+        <div className="px-4 py-3 flex items-center justify-between gap-6" role="status" data-testid="compute-join-approved">
+          <div className="min-w-0">
+            <p className={`type-row ${OK_INK}`}>
+              {andList(added)} {added.length === 1 ? 'is' : 'are'} added
+            </p>
+            <p className={SETTING_ROW_HINT}>
+              {added.length === 1 ? 'It takes' : 'They take'} jobs from this server now. Choose which workspaces may use{' '}
+              {added.length === 1 ? 'it' : 'them'} in Machine settings.
+            </p>
+          </div>
+          {onManage ? (
+            <Button onClick={onManage} className="flex-shrink-0">
+              Machine settings
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       {account.kind === 'loading' && rows.length === 0 ? (
         <div className="px-4 py-3 flex items-center gap-2" role="status" aria-busy="true">
           <Spinner />
@@ -224,6 +246,7 @@ export function MachinesPart({
           row={row}
           busy={busyKey === row.key}
           canOneClick={!oneClickMissing && !!sub && account.kind === 'ready'}
+          fresh={!!row.node && added.includes(row.node.name)}
           onOn={() => void switchOn(row)}
           onOff={() => void switchOff(row)}
           onManage={onManage}
@@ -305,10 +328,14 @@ function MachineLine({
   onOff,
   onConfirm,
   onManage,
+  fresh = false,
 }: {
   row: MachineRow
   busy: boolean
   canOneClick: boolean
+  /** Just approved from a join card: a New tag, and the hardware line says
+   *  it comes once the machine connects. */
+  fresh?: boolean
   onOn: () => void
   onOff: () => void
   onConfirm: (sas: string) => void
@@ -347,11 +374,12 @@ function MachineLine({
               <span data-testid="compute-machine-status">{statusText}</span>
               <span>· {row.online ? 'online' : 'offline'}</span>
             </span>
+            {fresh ? <Tag tone="ok">New</Tag> : null}
           </div>
           <div className={SETTING_ROW_HINT}>
             {desc}
             {row.cpuCores === null && row.memBytes === null ? (
-              row.status === 'pending' ? ' · reports its hardware once confirmed' : ''
+              row.status === 'pending' ? ' · reports its hardware once confirmed' : fresh ? `${desc ? ' · ' : ''}reports its hardware once it connects` : ''
             ) : (
               <>
                 {desc ? ' · ' : ''}

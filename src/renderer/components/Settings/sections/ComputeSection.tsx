@@ -10,7 +10,9 @@
 //   Machines       the preview switch (`computePreview` on the focused server;
 //                  while off the compute routes 404 `compute_disabled` and the
 //                  page is just the switch), the machines this server can use
-//                  (`ComputeAccessParts`), and Add a machine (an enroll code).
+//                  (`ComputeAccessParts`), and Add machines: join links, the
+//                  machines waiting for the owner by link (`ComputeJoinLinks`),
+//                  and the old one-machine pairing code.
 //                  Which agents may use compute is NOT set on this page: it's
 //                  the Permissions tab's "Let this agent use compute nodes";
 //                  the page links there.
@@ -74,6 +76,8 @@ import {
   setLocalPolicy,
   setLocalRemoteAdmin,
   validNodeName,
+  fetchJoinLinks,
+  type JoinLinksList,
   type ComputeEvent,
   type ComputeGrant,
   type ComputeJob,
@@ -98,7 +102,8 @@ import { SharedWithYou } from './ComputeShareParts'
 import { LocalPackagesSummary, NodePackagesSummary, PackageRequestsPanel } from './ComputePackagesParts'
 import { findLocalNode, onComputeSync } from './compute-packages-api'
 import { touchIdOrPassword } from '@/lib/desktop-words'
-import { ActionError, CopyBox, NodeStatus, SettingsLink, failureFor, hardwareLine, osLine, tierWord, tierWords, type ActionFailure } from './ComputeBits'
+import { ActionError, CopyBox, NodeStatus, OK_INK, SettingsLink, failureFor, hardwareLine, osLine, tierWord, tierWords, type ActionFailure } from './ComputeBits'
+import { AddMachinesGroup, WaitingForJoins } from './ComputeJoinLinks'
 import { CI_PREVIEW_ENTRY, CiPreviewRow } from './CiPreviewRow'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { ZONE_SUFFIX } from '@/lib/hosts'
@@ -110,7 +115,8 @@ export const COMPUTE_MANIFEST: SettingEntry[] = [
   CI_PREVIEW_ENTRY,
   { id: 'compute.machines', section: 'compute', label: 'Machines', description: 'Your machines that offer compute; switch one on for this server', keywords: ['compute', 'machine', 'machines', 'use compute', 'cpu', 'ram', 'disk', 'one-click'] },
   { id: 'compute.nodes', section: 'compute', label: 'Machine settings', description: 'Machines that run jobs for this server', keywords: ['compute', 'node', 'pause', 'drain', 'resume', 'confirm', 'rename', 'remove'] },
-  { id: 'compute.add-node', section: 'compute', label: 'Add a machine', description: 'Make a pairing code for another machine', keywords: ['enroll', 'pairing', 'code', 'install', 'pair', 'add node'] },
+  { id: 'compute.add-node', section: 'compute', label: 'Add machines', description: 'Make a join link to add machines', keywords: ['enroll', 'pairing', 'code', 'install', 'pair', 'add node', 'join link', 'join', 'link', 'approve', 'pending', 'many machines'] },
+  { id: 'compute.join-links', section: 'compute', label: 'Join links', description: 'Links that add machines; revoke one', keywords: ['join link', 'join links', 'link', 'revoke', 'approve', 'pending', 'many machines'] },
   { id: 'compute.grants', section: 'compute', label: 'Workspaces that may use a machine', description: 'Which workspaces may use each machine', keywords: ['grant', 'revoke', 'workspace', 'limits'] },
   { id: 'compute.servers', section: 'compute', label: 'Servers on a machine', description: 'Share a node with your other servers or other people’s; change its owner', keywords: ['servers', 'share', 'shared', 'tenant', 'owner', 'make owner', 'limits', 'queue', 'sas'] },
   { id: 'compute.jobs', section: 'compute', label: 'Recent compute jobs', description: 'Jobs and audit lines', keywords: ['jobs', 'events', 'audit', 'log'] },
@@ -181,6 +187,11 @@ export function ComputeSection(): React.JSX.Element {
   const [localError, setLocalError] = useState<string | null>(null)
   const [previewFailure, setPreviewFailure] = useState<ActionFailure | null>(null)
   const [previewBusy, setPreviewBusy] = useState(false)
+  // Join links (0.47.1): the links, the machines waiting by link, and the
+  // names the owner just approved (Machines says they're added).
+  const [joinLinks, setJoinLinks] = useState<JoinLinksList | null>(null)
+  const [joinError, setJoinError] = useState<string | null>(null)
+  const [justAdded, setJustAdded] = useState<string[]>([])
 
   const mounted = useRef(true)
   const inflight = useRef(false)
@@ -207,12 +218,19 @@ export function ComputeSection(): React.JSX.Element {
           }
           return
         }
-        const [g, j, e] = await Promise.allSettled([
+        const [g, j, e, jl] = await Promise.allSettled([
           fetchComputeGrants(),
           fetchComputeJobs(20),
           fetchComputeEvents(30),
+          fetchJoinLinks(),
         ])
         if (!mounted.current) return
+        if (jl.status === 'fulfilled') {
+          setJoinLinks(jl.value)
+          setJoinError(null)
+        } else if (!isHostSwitched(jl.reason)) {
+          setJoinError(reasonOf(jl.reason))
+        }
         const errs: { grants?: string; jobs?: string; events?: string } = {}
         if (g.status === 'fulfilled') setGrants(g.value)
         else if (!isHostSwitched(g.reason)) errs.grants = reasonOf(g.reason)
@@ -257,6 +275,9 @@ export function ComputeSection(): React.JSX.Element {
     setGrants([])
     setJobs([])
     setEvents([])
+    setJoinLinks(null)
+    setJoinError(null)
+    setJustAdded([])
     void refresh()
     const id = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return
@@ -272,6 +293,15 @@ export function ComputeSection(): React.JSX.Element {
   // decided, an admin request, a node confirmed): re-read now, not at the
   // next poll.
   useEffect(() => onComputeSync(() => void refresh()), [refresh])
+
+  // Machines that joined by a link wait on their own card ("Waiting for
+  // you"); Machines lists them once approved.
+  const machinesList = useMemo((): ComputeNodesList | null => {
+    if (!nodesList) return null
+    const byLink = new Set((joinLinks?.pending ?? []).map((p) => p.id))
+    const nodes = nodesList.nodes.filter((n) => !(n.state === 'pending' && (n.join || byLink.has(n.id))))
+    return nodes.length === nodesList.nodes.length ? nodesList : { ...nodesList, nodes }
+  }, [nodesList, joinLinks])
 
   // This machine as one of the focused server's nodes, when it is one.
   const localListedNode = useMemo(
@@ -387,19 +417,31 @@ export function ComputeSection(): React.JSX.Element {
               <CiPreviewRow computeOn={controllerState === 'ready'} />
             </SettingsGroup>
 
+            {!disabled && nodesList && joinLinks && joinLinks.pending.length > 0 ? (
+              <WaitingForJoins data={joinLinks} onChanged={refresh} onApproved={(names) => setJustAdded(names)} />
+            ) : null}
+
             {disabled ? (
               <SettingsLoadState kind="empty" title="Compute is off on this server" testId="compute-off">
                 {computePreview
                   ? 'This window has it on, but the server still has it off. Only the server’s owner can turn it on.'
                   : 'Turn on Let agents use your machines above to pair your other machines and send them builds and tests.'}
               </SettingsLoadState>
-            ) : nodesList ? (
-              <MachinesPart list={nodesList} onChanged={refresh} onManage={() => setTab('nodes')} />
+            ) : machinesList ? (
+              <MachinesPart list={machinesList} onChanged={refresh} onManage={() => setTab('nodes')} added={justAdded} />
             ) : (
               <SettingsGroup card title="Machines" state={controllerHold('your machines')} testId="compute-machines" />
             )}
 
-            {nodesList ? <AddNodeForm list={nodesList} onChanged={refresh} onManage={() => setTab('nodes')} /> : null}
+            {nodesList ? (
+              <AddMachinesGroup
+                data={joinLinks}
+                loadError={joinError}
+                onRetry={() => void refresh()}
+                onChanged={refresh}
+                pairOne={<PairOneMachine list={nodesList} onChanged={refresh} onManage={() => setTab('nodes')} />}
+              />
+            ) : null}
             {nodesList && !disabled ? <SharedWithYou /> : null}
           </>
         ) : null}
@@ -505,7 +547,7 @@ function ControllerPart({
   const [packages, setPackages] = useState(0)
   if (hold || !list) return <SettingsGroup card title="Machine settings" state={hold} />
   const removedNote = removed ? (
-    <p role="status" className="type-row text-[var(--color-status-ok-soft)]" data-testid="compute-removed-note">
+    <p role="status" className={`type-row ${OK_INK}`} data-testid="compute-removed-note">
       {removed} is removed. To use it again, pair it again.
     </p>
   ) : null
@@ -938,7 +980,7 @@ function GrantsBlock({
         </p>
       ) : null}
       {note ? (
-        <p role="status" className="type-hint text-[var(--color-status-ok-soft)]">
+        <p role="status" className={`type-hint ${OK_INK}`}>
           {note}
         </p>
       ) : null}
@@ -1064,9 +1106,13 @@ function GrantDialog({
   )
 }
 
-// ── Machines: add one with a pairing code ────────────────────────────
+// ── Machines: pair one machine with a code (the old route, kept) ─────
 
-function AddNodeForm({
+/** The last rows of Add machines (spec §7): a quiet "Pair one machine with
+ *  a code" that opens today's one-machine flow in place (name → pairing
+ *  code → the install lines → confirm its 6 digits), and the codes still
+ *  waiting for their machine. */
+function PairOneMachine({
   list,
   onChanged,
   onManage,
@@ -1076,8 +1122,11 @@ function AddNodeForm({
   onManage: () => void
 }): React.JSX.Element {
   const { busy, failure, run, fail, clear } = useAction(onChanged)
+  const [open, setOpen] = useState(false)
   const [name, setName] = useState('')
   const [code, setCode] = useState<EnrollCode | null>(null)
+  const openRef = useRef<HTMLButtonElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
 
   const make = async (): Promise<void> => {
     const n = name.trim()
@@ -1098,17 +1147,41 @@ function AddNodeForm({
     setCode(null)
     setName('')
   }
+  const collapse = (): void => {
+    reset()
+    clear()
+    setOpen(false)
+    requestAnimationFrame(() => openRef.current?.focus())
+  }
+
+  useEffect(() => {
+    if (open && !code) nameRef.current?.focus()
+  }, [open, code])
 
   return (
-    <SettingsGroup
-      card
-      title="Add a machine"
-      hint="Name it and make a pairing code. Run the install command on that machine, then confirm the code it shows."
-      settingId="compute.add-node"
-    >
-      {!code ? (
-        <SettingRow label="Machine name" hint="Lowercase letters, numbers and dashes. Agents see this name." below={failure ? <ActionError failure={failure} /> : undefined}>
+    <>
+      {!open ? (
+        <div className="px-4 py-3" data-testid="compute-pair-one">
+          <button
+            ref={openRef}
+            type="button"
+            data-k2-focus=""
+            aria-expanded={false}
+            onClick={() => setOpen(true)}
+            className="relative px-0.5 -mx-0.5 type-hint text-[var(--color-accent-text)] underline underline-offset-2 no-drag cursor-pointer"
+          >
+            Pair one machine with a code
+          </button>
+          <p className={SETTING_ROW_HINT}>For a single machine: a 10-minute code, then you match the 6 digits it shows.</p>
+        </div>
+      ) : !code ? (
+        <SettingRow
+          label="Machine name"
+          hint="Lowercase letters, numbers and dashes. Agents see this name. Then run the install line on that machine and confirm the code it shows."
+          below={failure ? <ActionError failure={failure} /> : undefined}
+        >
           <Input
+            ref={nameRef}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
@@ -1122,11 +1195,14 @@ function AddNodeForm({
           <Button variant="accent" disabled={busy || !name.trim()} onClick={() => void make()}>
             Make pairing code
           </Button>
+          <Button variant="quiet" onClick={collapse}>
+            Cancel
+          </Button>
         </SettingRow>
       ) : joined && joined.state === 'active' ? (
         <div className="px-4 py-3 flex items-center justify-between gap-6" role="status" data-testid="compute-enroll-done">
           <div className="min-w-0">
-            <p className="type-row text-[var(--color-status-ok-soft)]">{joined.name} is added</p>
+            <p className={`type-row ${OK_INK}`}>{joined.name} is added</p>
             <p className={SETTING_ROW_HINT}>It takes jobs from this server now. Choose which workspaces may use it in Machine settings.</p>
           </div>
           <div className="flex items-center gap-2 flex-shrink-0">
@@ -1153,7 +1229,7 @@ function AddNodeForm({
                 appears under Machines above.
               </p>
             </div>
-            <Button variant="quiet" onClick={reset}>
+            <Button variant="quiet" onClick={collapse}>
               Cancel
             </Button>
           </div>
@@ -1169,7 +1245,7 @@ function AddNodeForm({
           <p className={SETTING_ROW_HINT}>Its pairing code {inFuture(c.expiresAt)}.</p>
         </div>
       ))}
-    </SettingsGroup>
+    </>
   )
 }
 
@@ -1540,7 +1616,7 @@ function EnrollProgress({ status }: { status: LocalStatus }): React.JSX.Element 
   if (r && !r.ok) {
     return (
       <div className="px-4 py-3" data-testid="compute-enroll-failed" role="alert">
-        <p className="type-hint text-[var(--color-status-error-soft)]">
+        <p className="type-hint text-[var(--color-status-error-text)]">
           Pairing{r.name ? ` as ${r.name}` : ''} didn’t work ({formatRelativeTime(r.at, nowSec())}). Check the server address and
           pairing code, then try again.
         </p>
@@ -1986,7 +2062,7 @@ function LocalNodePanel({
                   <CopyBox label="Admin command" text={disableResult.command} />
                 </div>
               ) : (
-                <p role="status" className="type-hint text-[var(--color-status-ok-soft)]">
+                <p role="status" className={`type-hint ${OK_INK}`}>
                   {disableResult.message ?? 'Done: this computer no longer runs jobs. To run jobs again, pair it again.'}
                 </p>
               )
@@ -2105,7 +2181,7 @@ function PolicyEditor({
       <div className="px-4 py-3">
         <div className="flex items-center justify-end gap-2">
           {saved && !dirty ? (
-            <span role="status" className="type-hint text-[var(--color-status-ok-soft)]">
+            <span role="status" className={`type-hint ${OK_INK}`}>
               Saved
             </span>
           ) : null}

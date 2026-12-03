@@ -2,7 +2,7 @@
 // word, a machine's one-line description and a copyable command read the same
 // in Machines, Nodes and This computer.
 
-import React, { useState } from 'react'
+import React, { useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui'
 import { useSettingsStore } from '@/stores/settings'
 import { StatusDot, type HealthTone } from './ConnectionsParts'
@@ -44,33 +44,97 @@ export function osLine(os: string | null | undefined, arch: string | null | unde
   return [osWord, archWord].filter(Boolean).join(' · ')
 }
 
+/** "a", "a and b", "a, b and c". */
+export function andList(items: string[]): string {
+  if (items.length < 2) return items.join('')
+  return `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`
+}
+
 /** "10 cores · 16 GB RAM · 100 GB free". */
 export function hardwareLine(cores: string, memBytes: number | null | undefined, diskFree: number | null | undefined): string {
   return `${cores} · ${formatBytes(memBytes)} RAM · ${formatBytes(diskFree)} free`
 }
 
-/** A command or code to copy: monospaced, selectable, with a Copy button that
- *  says Copied for a moment (or why it couldn't). */
-export function CopyBox({ text, label, testId }: { text: string; label?: string; testId?: string }): React.JSX.Element {
-  const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle')
+/** Ok text: the ok tag's own ink (globals.css `.k2-tag[data-tone="ok"]`),
+ *  the recipe that clears 4.5:1 in every palette (there is no ok-text
+ *  token; K2 Design's spec, gap G9). */
+export const OK_INK = 'text-[color-mix(in_srgb,var(--color-status-ok-soft)_75%,var(--color-text-primary))]'
+
+export type CopyState = 'idle' | 'copied' | 'failed'
+
+/** A command or code to copy: the code face, primary ink, selectable, with a
+ *  Copy button that says Copied for a moment (or why it couldn't). In Glass
+ *  it sits on the raised tile with the tile's rim, like a field in a tile.
+ *
+ *  `sticky`: the button keeps its Copied / Couldn’t copy word (a line shown
+ *  once). `onCopy` hears each result; on a failed copy with `selectOnFail`
+ *  the text is selected for the person to copy by hand. */
+export function CopyBox({
+  text,
+  label,
+  testId,
+  variant = 'default',
+  ariaLabel,
+  sticky = false,
+  selectOnFail = false,
+  onCopy,
+  buttonRef,
+}: {
+  text: string
+  label?: string
+  testId?: string
+  /** The button's variant before a copy (the made line's one action: accent). */
+  variant?: 'default' | 'accent'
+  ariaLabel?: string
+  sticky?: boolean
+  selectOnFail?: boolean
+  onCopy?: (state: Exclude<CopyState, 'idle'>) => void
+  buttonRef?: React.Ref<HTMLButtonElement>
+}): React.JSX.Element {
+  const [state, setState] = useState<CopyState>('idle')
+  const codeRef = useRef<HTMLElement>(null)
+  const labelId = useId()
   const copy = async (): Promise<void> => {
+    let next: Exclude<CopyState, 'idle'>
     try {
       await navigator.clipboard.writeText(text)
-      setState('copied')
+      next = 'copied'
     } catch {
-      setState('failed')
+      next = 'failed'
     }
-    setTimeout(() => setState('idle'), 1800)
+    setState(next)
+    if (next === 'failed' && selectOnFail && codeRef.current) {
+      const sel = window.getSelection()
+      const range = document.createRange()
+      range.selectNodeContents(codeRef.current)
+      sel?.removeAllRanges()
+      sel?.addRange(range)
+    }
+    onCopy?.(next)
+    if (!sticky) setTimeout(() => setState('idle'), 1800)
   }
   return (
     <div className="space-y-1" data-testid={testId}>
-      {label ? <div className="type-hint text-[var(--color-text-secondary)]">{label}</div> : null}
+      {label ? (
+        <div id={labelId} className="type-hint text-[var(--color-text-secondary)]">
+          {label}
+        </div>
+      ) : null}
       <div className="flex items-start gap-2">
-        <code className="flex-1 min-w-0 break-all type-hint text-[var(--color-text-secondary)] [font-family:inherit] bg-[var(--color-bg)] border border-[var(--color-border)] rounded-[var(--radius-field)] px-2 py-1.5 select-all">
+        <code
+          ref={codeRef}
+          aria-labelledby={label ? labelId : undefined}
+          className="flex-1 min-w-0 break-all type-hint text-[var(--color-text-primary)] [font-family:var(--font-code)] bg-[var(--color-bg)] border border-[var(--color-border)] [[data-style=glass]_&]:bg-[var(--tile-raised)] [[data-style=glass]_&]:border-[var(--tile-edge)] rounded-[var(--radius-field-multiline)] px-2 py-1.5 select-all"
+        >
           {text}
         </code>
-        <Button onClick={() => void copy()} aria-label={label ? `Copy ${label}` : 'Copy'}>
-          {state === 'copied' ? 'Copied' : state === 'failed' ? 'Couldn’t copy' : 'Copy'}
+        <Button
+          ref={buttonRef}
+          variant={state === 'copied' ? 'default' : variant}
+          onClick={() => void copy()}
+          aria-label={ariaLabel ?? (label ? `Copy ${label}` : 'Copy')}
+        >
+          {state === 'copied' ? (sticky ? '✓ Copied' : 'Copied') : state === 'failed' ? 'Couldn’t copy' : 'Copy'}
         </Button>
       </div>
     </div>
@@ -143,7 +207,7 @@ export function ActionError({ failure }: { failure: ActionFailure | null }): Rea
   const r = failure.reason?.trim().replace(/[.\s]+$/, '')
   return (
     <div role="alert" data-testid="compute-action-error" className="mt-2">
-      <p className="type-hint text-[var(--color-status-error-soft)] leading-relaxed max-w-[75ch]">
+      <p className="type-hint text-[var(--color-status-error-text)] leading-relaxed max-w-[75ch]">
         {failure.what} <span className="text-[var(--color-text-secondary)]">{failure.next}</span>
       </p>
       {r ? <p className="type-hint text-[var(--color-text-muted)] mt-0.5 leading-relaxed max-w-[75ch] break-words">The server said: {r}.</p> : null}

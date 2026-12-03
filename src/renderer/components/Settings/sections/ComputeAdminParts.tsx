@@ -11,7 +11,7 @@
 // Polling happens in effects while a part is open, never in render paths.
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Callout, Input } from '@/components/ui'
+import { Button, Callout, Input, Surface } from '@/components/ui'
 import { formatRelativeTime } from '@/lib/format-relative-time'
 import { daemonErrorOf, daemonErrorText } from '@/lib/daemon-error'
 import {
@@ -215,7 +215,7 @@ function RequestCard({
   }
 
   return (
-    <div className="border border-[var(--color-border)] p-3 space-y-2" data-testid={`compute-request-${r.id}`}>
+    <Surface role2="inset" chamfer className="p-3 space-y-2" data-testid={`compute-request-${r.id}`}>
       <div className="type-row text-[var(--color-text-primary)]">{r.summary}</div>
       <div className={`type-hint ${secondary} flex flex-wrap gap-x-3`}>
         <span>{r.node ?? r.nodeId}</span>
@@ -308,7 +308,7 @@ function RequestCard({
         )
       ) : null}
       {error ? <Callout tone="error">{error}</Callout> : null}
-    </div>
+    </Surface>
   )
 }
 

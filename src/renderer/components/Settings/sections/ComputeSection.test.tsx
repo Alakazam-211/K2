@@ -39,6 +39,12 @@ vi.mock('./compute-api', async (importOriginal) => {
     disableLocalNode: vi.fn(),
     setLocalRemoteAdmin: vi.fn(),
     retireComputeNode: vi.fn(),
+    // Join links (0.47.1): none unless a test says so.
+    fetchJoinLinks: vi.fn(),
+    createJoinLink: vi.fn(),
+    revokeJoinLink: vi.fn(),
+    approveComputeNodes: vi.fn(),
+    rejectComputeNodes: vi.fn(),
     // Shared with you (0.46.20): nothing offered here.
     fetchShared: vi.fn(async () => ({ offers: [], shared: [], offersIn: true, byAssign: false })),
     fetchShareSettings: vi.fn(async () => ({ byAssign: false, offersIn: true, seatRequestsIn: true })),
@@ -82,7 +88,7 @@ vi.mock('../lib/compute-account', async (importOriginal) => {
 })
 
 import * as api from './compute-api'
-import type { ComputeGrant, ComputeNode, LocalStatus } from './compute-api'
+import type { ComputeGrant, ComputeNode, JoinLinksList, LocalStatus } from './compute-api'
 import { COMPUTE_MANIFEST, ComputeSection } from './ComputeSection'
 import { useSettingsStore } from '@/stores/settings'
 import { useProjectsStore } from '@/stores/projects'
@@ -167,6 +173,16 @@ const LOCAL_OFF: LocalStatus = {
   homeCheck: { home: '/Users/r', mode: '755', private: false, readable: ['/Users/r/Documents', '/Users/r/.ssh'] },
 }
 
+const NO_JOIN_LINKS: JoinLinksList = {
+  links: [],
+  pending: [],
+  throttledUntil: null,
+  viewer: 'owner',
+  canCreate: true,
+  canApprove: true,
+  limits: { liveLinks: 20, pendingByLink: 50, maxUses: 100, maxExpiresSecs: 30 * 86400 },
+}
+
 let setComputePreview: ReturnType<typeof vi.fn>
 
 function project(id: string, name: string, extra: Record<string, unknown> = {}): unknown {
@@ -188,6 +204,7 @@ beforeEach(() => {
   m.fetchComputeJobs.mockResolvedValue([])
   m.fetchComputeEvents.mockResolvedValue([])
   m.fetchLocalStatus.mockResolvedValue(LOCAL_OFF)
+  m.fetchJoinLinks.mockResolvedValue(NO_JOIN_LINKS)
   for (const fn of [
     m.confirmComputeNode,
     m.pauseComputeNode,
@@ -382,6 +399,9 @@ describe('nodes of this server', () => {
       confirm: 'k2 compute node confirm mini-3 <code>',
     })
     render(<ComputeSection />)
+    // The old one-machine route sits behind "Pair one machine with a code"
+    // at the foot of Add machines (K2 Design's join-link spec §7).
+    fireEvent.click(await screen.findByRole('button', { name: 'Pair one machine with a code' }))
     const name = await screen.findByLabelText('Machine name')
     fireEvent.change(name, { target: { value: 'mini-3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Make pairing code' }))
@@ -391,6 +411,96 @@ describe('nodes of this server', () => {
     expect(box.textContent).toContain('sudo linux-install')
     expect(box.textContent).toContain('sudo mac-install')
     expect(box.textContent).toContain('k2-node enroll x')
+  })
+})
+
+describe('join links on the Machines tab (0.47.1)', () => {
+  const LINK = {
+    id: 'jl-1',
+    label: 'ci pool',
+    os: null,
+    uses: 20,
+    used: 1,
+    preApprove: false,
+    home: 'private' as const,
+    createdBy: 'owner',
+    createdAt: 1,
+    expiresAt: Math.floor(Date.now() / 1000) + 86400 * 6,
+    revokedBy: null,
+    revokedAt: null,
+    state: 'live' as const,
+    usesLeft: 19,
+  }
+  const JOINED = {
+    id: 'n-link',
+    name: 'build-01',
+    askedName: null,
+    fingerprint: 'aabbccddeeff00112233',
+    joinedAt: Math.floor(Date.now() / 1000) - 60,
+    linkId: 'jl-1',
+    linkLabel: 'ci pool',
+    link: LINK,
+    route: 'lan' as const,
+    nodeVersion: '0.47.1',
+    says: { os: 'linux', arch: 'x86_64' },
+    verified: [],
+    unverified: [],
+    sas: '482 913',
+  }
+  const LINK_NODE: ComputeNode = { ...PENDING, id: 'n-link', name: 'build-01', enrolledVia: 'link', join: JOINED }
+
+  it('the manifest: Add machines finds join links and pairing codes; Join links points at the same group', () => {
+    const add = COMPUTE_MANIFEST.find((e) => e.id === 'compute.add-node')
+    expect(add?.label).toBe('Add machines')
+    expect(add?.description).toBe('Make a join link to add machines')
+    for (const k of ['join link', 'join', 'link', 'approve', 'pending', 'many machines', 'pairing', 'code']) expect(add?.keywords).toContain(k)
+    expect(COMPUTE_MANIFEST.find((e) => e.id === 'compute.join-links')?.label).toBe('Join links')
+  })
+
+  it('order: Compute on this server, Waiting for you, Machines, Add machines; a link machine waits on its card, not in Machines', async () => {
+    m.fetchComputeNodes.mockResolvedValue({ nodes: [PENDING, ONLINE, LINK_NODE], waitingCodes: [], controller: 'alex.k2.dev' })
+    m.fetchJoinLinks.mockResolvedValue({ ...NO_JOIN_LINKS, links: [{ ...LINK, endedAt: null, refused: [] }], pending: [JOINED] })
+    render(<ComputeSection />)
+    const waiting = await screen.findByTestId('compute-join-waiting')
+    const machines = screen.getByTestId('compute-machines')
+    const add = screen.getByTestId('compute-add-machines')
+    expect(waiting.compareDocumentPosition(machines) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(machines.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(waiting).getByTestId('compute-join-row-build-01')).toBeTruthy()
+    await waitFor(() => expect(within(machines).queryByTestId('compute-machine-mini-1')).toBeTruthy())
+    expect(within(machines).queryByTestId('compute-machine-build-01')).toBeNull()
+    expect(within(add).getByTestId('compute-link-jl-1')).toBeTruthy()
+    expect(screen.queryByText('Add a machine')).toBeNull()
+  })
+
+  it('approving from the card: Machines says they are added, with a New tag', async () => {
+    m.fetchComputeNodes.mockResolvedValue({ nodes: [ONLINE, LINK_NODE], waitingCodes: [], controller: 'alex.k2.dev' })
+    m.fetchJoinLinks.mockResolvedValue({ ...NO_JOIN_LINKS, pending: [JOINED] })
+    m.approveComputeNodes.mockImplementation(async () => {
+      m.fetchComputeNodes.mockResolvedValue({
+        nodes: [ONLINE, { ...LINK_NODE, state: 'active', join: undefined, sas: undefined }],
+        waitingCodes: [],
+        controller: 'alex.k2.dev',
+      })
+      m.fetchJoinLinks.mockResolvedValue(NO_JOIN_LINKS)
+      return { ok: true, approved: ['build-01'], approvedIds: ['n-link'], skipped: [], autoGranted: [] }
+    })
+    render(<ComputeSection />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Approve all (1)' }))
+    await waitFor(() => expect(m.approveComputeNodes).toHaveBeenCalledWith(['n-link']))
+    const note = await screen.findByTestId('compute-join-approved')
+    expect(note.textContent).toContain('build-01 is added')
+    await waitFor(() => expect(screen.queryByTestId('compute-join-waiting')).toBeNull())
+    const row = await screen.findByTestId('compute-machine-build-01')
+    expect(within(row).getByText('New')).toBeTruthy()
+  })
+
+  it('the join links read failing leaves the rest of the page and the one-machine row', async () => {
+    m.fetchJoinLinks.mockRejectedValue(new Error('connection refused'))
+    render(<ComputeSection />)
+    expect((await screen.findByTestId('compute-links-error')).textContent).toContain('Couldn’t load your join links')
+    expect(screen.getByRole('button', { name: 'Pair one machine with a code' })).toBeTruthy()
+    expect(screen.getByTestId('compute-machines')).toBeTruthy()
   })
 })
 

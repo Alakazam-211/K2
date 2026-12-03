@@ -171,7 +171,7 @@ pub fn validate_version(v: &str) -> Result<String, String> {
     if ok && (2..=4).contains(&parts) {
         Ok(v.to_string())
     } else {
-        Err(format!("not a K2 release version: {v:?}"))
+        Err(format!("not a {} release version: {v:?}", k2_client::brand::PRODUCT_NAME))
     }
 }
 
@@ -224,14 +224,19 @@ pub enum InstallPlan {
 pub fn plan_install(kind: PackageKind, pkg: &Path, pkexec_exists: bool, tool_exists: bool) -> InstallPlan {
     if !tool_exists {
         return InstallPlan::Manual {
-            reason: format!("{} was not found, so K2 cannot install the package for you.", kind.tool()),
+            reason: format!(
+                "{} was not found, so {} cannot install the package for you.",
+                kind.tool(),
+                k2_client::brand::PRODUCT_NAME
+            ),
             command: manual_command(kind, pkg),
         };
     }
     if !pkexec_exists {
         return InstallPlan::Manual {
             reason: format!(
-                "{PKEXEC} was not found (install polkit to let K2 ask for your password), so K2 cannot install the package for you."
+                "{PKEXEC} was not found (install polkit to let {name} ask for your password), so {name} cannot install the package for you.",
+                name = k2_client::brand::PRODUCT_NAME
             ),
             command: manual_command(kind, pkg),
         };
@@ -271,7 +276,10 @@ pub struct LinuxInstallOutcome {
 fn manual(reason: String, command: String) -> LinuxInstallOutcome {
     LinuxInstallOutcome {
         status: "manual",
-        message: format!("{reason} The package is downloaded and verified. Run this in a terminal, then reopen K2:"),
+        message: format!(
+            "{reason} The package is downloaded and verified. Run this in a terminal, then reopen {}:",
+            k2_client::brand::PRODUCT_NAME
+        ),
         manual_command: Some(command),
         daemon: None,
     }
@@ -288,7 +296,8 @@ pub fn this_install() -> Result<PackageKind, String> {
         .map_err(|e| format!("cannot resolve the running app: {e}"))?;
     if !exe_is_packaged(kind, &exe) {
         return Err(format!(
-            "this K2 runs from {}, not the packaged {}; update it the way you installed it",
+            "this {} runs from {}, not the packaged {}; update it the way you installed it",
+            k2_client::brand::PRODUCT_NAME,
             exe.display(),
             kind.packaged_exe()
         ));

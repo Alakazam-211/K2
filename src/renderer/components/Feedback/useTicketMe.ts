@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { daemonCliGet } from '@/lib/daemon-cli'
-import { primaryScope } from '@/kessel/server-scope'
+import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { useSettingsStore } from '@/stores/settings'
 import { myAssigneeNames } from './feedback-api'
 
@@ -20,8 +20,8 @@ export interface TicketWhoami {
   ticketMe?: string[]
 }
 
-export function fetchTicketWhoami(): Promise<TicketWhoami> {
-  return daemonCliGet<TicketWhoami>(primaryScope(), 'auth/whoami')
+export function fetchTicketWhoami(scope: ServerScope = primaryScope()): Promise<TicketWhoami> {
+  return daemonCliGet<TicketWhoami>(scope, 'auth/whoami')
 }
 
 /** `null` while whoami is loading. A failed whoami resolves to the owner

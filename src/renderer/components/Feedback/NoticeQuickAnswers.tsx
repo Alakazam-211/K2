@@ -10,15 +10,18 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { ThreadChatChip, ThreadChatChips, ThreadChatNote } from '@/components/Thread/ThreadChat'
-import { commentFeedback, noticeOptionsFor, ticketViewerRole, type FeedbackShow, type TicketViewerRole } from './feedback-api'
+import { noticeOptionsFor, ticketViewerRole, type FeedbackShow, type TicketViewerRole } from './feedback-api'
 import { fetchTicketWhoami } from './useTicketMe'
+import { useTicketCalls, useTicketScope } from './ticket-scope'
 
 /** The viewer's role from `auth/whoami`; null while it loads or if it fails. */
 export function useTicketViewerRole(): TicketViewerRole | null {
   const [role, setRole] = useState<TicketViewerRole | null>(null)
+  // Your role on the ticket's own server.
+  const scope = useTicketScope()
   useEffect(() => {
     let live = true
-    fetchTicketWhoami().then(
+    fetchTicketWhoami(scope).then(
       (w) => {
         if (live) setRole(ticketViewerRole(w))
       },
@@ -29,7 +32,7 @@ export function useTicketViewerRole(): TicketViewerRole | null {
     return () => {
       live = false
     }
-  }, [])
+  }, [scope])
   return role
 }
 
@@ -45,6 +48,7 @@ export function NoticeQuickAnswersFor({
 }): React.JSX.Element | null {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const calls = useTicketCalls()
   const options = noticeOptionsFor(item, role)
   const pick = useCallback(
     async (answer: string): Promise<void> => {
@@ -52,7 +56,7 @@ export function NoticeQuickAnswersFor({
       setBusy(true)
       setError(null)
       try {
-        await commentFeedback(item.id, answer, { optionPick: true })
+        await calls.comment(item.id, answer, { optionPick: true })
         onChanged()
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e))
@@ -60,7 +64,7 @@ export function NoticeQuickAnswersFor({
         setBusy(false)
       }
     },
-    [busy, item.id, onChanged],
+    [busy, item.id, onChanged, calls],
   )
   if (options.length === 0 || item.status === 'resolved' || item.status === 'dismissed') return null
   return (

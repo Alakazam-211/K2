@@ -743,6 +743,8 @@ export async function daemonCliPostQuery<T = unknown>(
   params?: Record<string, string | number | boolean | undefined | null>,
 ): Promise<T> {
   assertServerScope(scope, 'daemonCliPostQuery')
+  // Home views (home-writes.ts) check every write, this door included.
+  if (scope.homeView) assertScopeMayPost(scope, route)
   const { res, text } = await postQueryWithOldServerFallback(scope, route, params)
   try {
     return await parseDaemonResponse<T>(res, text)
@@ -764,6 +766,8 @@ export async function daemonCliPostQueryText(
   params?: Record<string, string | number | boolean | undefined | null>,
 ): Promise<string> {
   assertServerScope(scope, 'daemonCliPostQueryText')
+  // Home views (home-writes.ts) check every write, this door included.
+  if (scope.homeView) assertScopeMayPost(scope, route)
   const { res, text } = await postQueryWithOldServerFallback(scope, route, params)
   return parseDaemonText(res, text)
 }

@@ -78,7 +78,7 @@ import { insertStashBelow, stashBody, type StashRecord } from '@/lib/prompt-stas
 import { usePromptStashStore } from '@/stores/prompt-stash'
 import { readComposeFiles } from '@/lib/prompt-stash/compose'
 import { ThreadRoundButton } from '@/components/Thread/ThreadZenKit'
-import { primaryScope } from '@/kessel/server-scope'
+import { useTicketCalls, useTicketIsElsewhere, useTicketScope } from './ticket-scope'
 import { WorkspaceFileLinks } from '@/components/common/WorkspaceFileLinks'
 import { DrawerToggleButton } from '@/components/Layout/DrawerTabBarToggle'
 import { TICKET_DISCUSSION_DEFAULT_WIDTH } from '@/lib/ticket-board-chrome'
@@ -91,8 +91,6 @@ import { TicketThreadPane, type TicketPatch } from './TicketThreadPane'
 import { ticketThreadOn } from './ticket-thread-contract'
 import {
   TICKET_ATTACHMENTS_FEATURE,
-  commentFeedback,
-  resolveFeedback,
   type FeedbackSessionKind,
   type FeedbackShow,
   type QuickAnswerOption,
@@ -159,10 +157,15 @@ export function TicketAgentRail({
   canonicalSessionId: string | null | undefined
 }): React.JSX.Element {
   const [chosen, setTab] = useState<RailTab>('thread')
-  const terminal = useContext(TicketRailTerminalContext)
+  // A ticket on another server (Home Tickets): its agent's terminal is on
+  // that server, not the window's, so the rail shows the discussion only,
+  // on the ticket routes (`show` + `comment`), sent to the ticket's server.
+  const elsewhere = useTicketIsElsewhere()
+  const scope = useTicketScope()
+  const terminal = useContext(TicketRailTerminalContext) && !elsewhere
   const tab: RailTab = terminal ? chosen : 'thread'
   // The ticket's discussion on the Thread store: one pane, no tabs.
-  const onThread = ticketThreadOn(primaryScope())
+  const onThread = !elsewhere && ticketThreadOn(scope)
   const showTabs = terminal && !onThread
 
   return (
@@ -235,7 +238,7 @@ export function TicketAgentRail({
       ) : tab === 'thread' ? (
         // 0.46.3: paths in the ticket's messages that are files in its
         // workspace are links, like the main Thread (none when unlinked).
-        <WorkspaceFileLinks workspace={projectPath} scope={primaryScope()}>
+        <WorkspaceFileLinks workspace={projectPath} scope={scope}>
           <ThreadTab
             key={`thread-${feedbackId}`}
             item={item}
@@ -281,12 +284,13 @@ function keysInTicketList(): boolean {
  *  while it's open, so the conversation can end where it happens. */
 function DiscussionStatus({ item, onChanged }: { item: FeedbackShow; onChanged: () => void }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
+  const calls = useTicketCalls()
   const closed = item.status === 'resolved' || item.status === 'dismissed'
   const resolve = async (): Promise<void> => {
     if (busy) return
     setBusy(true)
     try {
-      await resolveFeedback(item.id, 'resolved')
+      await calls.resolve(item.id, 'resolved')
       onChanged()
     } catch (e) {
       useToastStore.getState().addToast(`Couldn’t resolve the ticket: ${e instanceof Error ? e.message : String(e)}`, 'error')
@@ -344,9 +348,12 @@ export function ThreadTab({
 }): React.JSX.Element {
   // In the app, not Zen's Tickets view (which offers no terminal).
   const inApp = useContext(TicketRailTerminalContext)
+  // The ticket's own server (Home Tickets: maybe not the window's).
+  const scope = useTicketScope()
+  const calls = useTicketCalls()
   // The working strip of the agent session the reply lands in, from the
   // daemon's activity rows (never decided here).
-  const turn = useChatSessionTurn(primaryScope(), sessionTarget)
+  const turn = useChatSessionTurn(scope, sessionTarget)
   // "You": `owner`, plus the owner-linked logins when this viewer is the owner.
   const isYou = useIsYouAuthor()
   // Drafts survive unmount (leave ticket / switch tabs or pages). The text
@@ -410,7 +417,6 @@ export function ThreadTab({
   )
 
   // Files (0.46.6): the ticket door when the server has it.
-  const scope = primaryScope()
   const filesOn = scope.serverSupports(TICKET_ATTACHMENTS_FEATURE)
   const attachmentSource = useMemo(
     () => (filesOn ? ticketAttachmentSource(scope, ticketId) : null),
@@ -533,7 +539,7 @@ export function ThreadTab({
     const files = attach.on ? composeFiles.files : []
     let res
     try {
-      res = await commentFeedback(item.id, text, files.length > 0 ? { optionPick, files } : { optionPick })
+      res = await calls.comment(item.id, text, files.length > 0 ? { optionPick, files } : { optionPick })
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       throw new Error(threadAttachmentRefusalText(err, msg)?.replace('the Thread', 'the ticket') ?? msg)

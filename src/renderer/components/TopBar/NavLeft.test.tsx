@@ -26,7 +26,9 @@ const h = vi.hoisted(() => {
     orgChart: true,
   }
   const feedback = { waitingCount: 2, waitingStale: false, waitingUnsupported: false, refreshWaitingCount: async () => undefined }
-  return { settings, feedback, unread: { byKey: {} }, projects: { projects: [] as unknown[] } }
+  // Home's Tickets badge: every server's own count, summed (stores/home-tickets).
+  const homeBadge = { badge: 7 as number | '?', stale: true, title: '5 on This computer, 2 on Studio (offline)', heldWith: [] as boolean[] }
+  return { settings, feedback, homeBadge, unread: { byKey: {} }, projects: { projects: [] as unknown[] } }
 })
 
 function hookOf<T extends object>(state: T): ((sel: (s: T) => unknown) => unknown) & { getState: () => T } {
@@ -45,6 +47,12 @@ vi.mock('@/stores/unread', () => ({ selectProjectBadgeCount: () => 0, useUnreadS
 vi.mock('@/stores/projects', () => ({ useProjectsStore: hookOf(h.projects) }))
 vi.mock('@/components/Mail/mail-tab', () => ({ useMailTabShown: () => true }))
 vi.mock('@/lib/remote-session', () => ({ reviveRemoteSession: vi.fn() }))
+vi.mock('@/stores/home-tickets-instance', () => ({
+  useHomeTicketsBadge: (on: boolean) => {
+    h.homeBadge.heldWith.push(on)
+    return { badge: h.homeBadge.badge, stale: h.homeBadge.stale, title: h.homeBadge.title }
+  },
+}))
 vi.mock('@/lib/zen/zen-platform', async () => {
   const actual = await vi.importActual<typeof import('@/lib/zen/zen-platform')>('@/lib/zen/zen-platform')
   return { ...actual, zenAvailable: () => true }
@@ -253,6 +261,25 @@ describe('the bar, two servers saved', () => {
     expect(usePageViewStore.getState().page).toBe('agents')
     expect(useServerSwitcherStore.getState().open).toBe(true)
     expect(container.querySelector('[data-testid="server-switcher-trigger"]')?.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it("Home's Tickets is across servers: no \"soon\" note, and its badge is every server's count summed", () => {
+    setup('home')
+    useNavModeStore.setState({ mode: 'home' })
+    h.homeBadge.heldWith = []
+    const { container, rerender } = render(<PageTabs />)
+    const tab = (): Element | null => container.querySelector('[data-nav-tab="feedback"]')
+    expect(tab()?.textContent).toContain('7')
+    expect(h.homeBadge.heldWith.at(-1)).toBe(true)
+    act(() => usePageViewStore.getState().setPage('feedback'))
+    rerender(<PageTabs />)
+    expect(container.textContent).not.toContain('Across servers soon')
+    // Server mode: this server's own count, and the Home count isn't held.
+    act(() => useNavModeStore.setState({ mode: 'server' }))
+    rerender(<PageTabs />)
+    expect(tab()?.textContent).toContain('2')
+    expect(tab()?.textContent).not.toContain('7')
+    expect(h.homeBadge.heldWith.at(-1)).toBe(false)
   })
 
   it('Home\'s Projects says "Across servers soon"; Server\'s does not', () => {

@@ -48,6 +48,7 @@ import { FEATURES, gte, serverSupports, type FeatureKey } from '@/lib/server-cap
 import { isReportedFeature, type ReportedFeatureKey } from '@/lib/reported-features'
 import { hostScopedKey } from '@/lib/host-scoped-storage'
 import { ROOM_WRITE_ROUTES } from '@/kessel/room-writes'
+import { HOME_PROJECT_WRITE_ROUTES, HOME_TICKET_WRITE_ROUTES } from '@/kessel/home-writes'
 
 export interface ServerScope {
   /** Registry identity: `primary`, or `host:<hostKey>` for a pinned scope. */
@@ -92,7 +93,16 @@ export interface ServerScope {
    *  allowlist (`kessel/room-writes.ts`), so a room can do what a room does
    *  on its server and nothing else. Absent / false for every other scope. */
   readonly remoteRoom?: boolean
+  /** Home across servers (prd-home-cross-server-projects-tickets-v1 D4): a
+   *  Home Tickets or Home Projects view's scope (`homeTicketScope`,
+   *  `homeProjectScope`). The request layer sends a write on it only when
+   *  the route is on that view's list (`kessel/home-writes.ts`). Absent for
+   *  every other scope. */
+  readonly homeView?: HomeViewKind
 }
+
+/** Which Home view a `homeView` scope belongs to. */
+export type HomeViewKind = 'tickets' | 'projects'
 
 /** What `scopeForHost` accepts: `local`, a Home host key string, or a saved
  *  server (matched by hostname + port, never by its client-made id). */
@@ -359,6 +369,61 @@ export function remoteRoomScope(base: ServerScope): ServerScope {
   return twin
 }
 
+// ── Home views across servers ────────────────────────────────────────────
+//
+// Home's Tickets and Projects list rows from every connected server. A row's
+// requests run on a Home twin of ITS server's scope (`scopeForHost`): the
+// same server, id and creds (that server's own sign-in, never another's), and
+// the request layer sends a write only when its route is on the view's list
+// (`HOME_TICKET_WRITES`, `HOME_PROJECT_WRITES`). Anything else is refused with
+// `HomeWriteRefusedError` before a request leaves.
+
+/** A write from a Home view that is not on that view's list. */
+export class HomeWriteRefusedError extends Error {
+  readonly hostKey: string
+  readonly route: string
+  readonly view: HomeViewKind
+  constructor(hostKey: string, route: string, view: HomeViewKind) {
+    super(`Home ${view}: ${route} is not something Home sends to ${hostKey}; manage it on that server`)
+    this.name = 'HomeWriteRefusedError'
+    this.hostKey = hostKey
+    this.route = route
+    this.view = view
+  }
+}
+
+const homeTwins: Record<HomeViewKind, WeakMap<ServerScope, ServerScope>> = {
+  tickets: new WeakMap(),
+  projects: new WeakMap(),
+}
+
+function homeViewScope(base: ServerScope, view: HomeViewKind): ServerScope {
+  if (base.homeView === view) return base
+  if (base.homeView) throw new Error(`homeViewScope: a Home ${base.homeView} scope cannot become a Home ${view} scope`)
+  if (base.viewOnly || base.remoteRoom) throw new Error('homeViewScope: a room scope cannot become a Home view scope')
+  if (base.isPrimary) throw new Error('homeViewScope: a Home view scope is pinned to one server (scopeForHost)')
+  let twin = homeTwins[view].get(base)
+  if (!twin) {
+    twin = Object.create(base, { homeView: { value: view, enumerable: true } }) as ServerScope
+    homeTwins[view].set(base, twin)
+  }
+  return twin
+}
+
+/** Home Tickets' twin of a pinned scope: writes limited to `HOME_TICKET_WRITES`. */
+export function homeTicketScope(base: ServerScope): ServerScope {
+  return homeViewScope(base, 'tickets')
+}
+
+/** Home Projects' twin of a pinned scope: writes limited to `HOME_PROJECT_WRITES`. */
+export function homeProjectScope(base: ServerScope): ServerScope {
+  return homeViewScope(base, 'projects')
+}
+
+function homeViewAllows(view: HomeViewKind, route: string): boolean {
+  return view === 'tickets' ? HOME_TICKET_WRITE_ROUTES.has(route) : HOME_PROJECT_WRITE_ROUTES.has(route)
+}
+
 /** Throws when a write on `scope` to `route` is not allowed: a view-only
  *  room sends only the keep-alive (`ViewOnlyWriteError`); a usable remote
  *  room only the room allowlist (`RoomWriteRefusedError`). Every other scope
@@ -372,6 +437,9 @@ export function assertScopeMayWrite(scope: ServerScope, route: string): void {
   if (scope.remoteRoom && !ROOM_WRITE_ROUTES.has(route)) {
     throw new RoomWriteRefusedError(scope.hostKey, route)
   }
+  if (scope.homeView && !homeViewAllows(scope.homeView, route)) {
+    throw new HomeWriteRefusedError(scope.hostKey, route, scope.homeView)
+  }
 }
 
 /** May `scope` send a write to `route`? (UI: hide what the request layer
@@ -379,6 +447,7 @@ export function assertScopeMayWrite(scope: ServerScope, route: string): void {
 export function scopeMayWrite(scope: ServerScope, route: string): boolean {
   if (scope.viewOnly) return VIEW_ONLY_POST_ROUTES.has(route)
   if (scope.remoteRoom) return ROOM_WRITE_ROUTES.has(route)
+  if (scope.homeView) return homeViewAllows(scope.homeView, route)
   return true
 }
 

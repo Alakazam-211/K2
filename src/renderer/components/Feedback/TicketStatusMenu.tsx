@@ -14,7 +14,8 @@ import { FLOAT_CLEAR, floatMaterial, MENU_LIST, MENU_ROW } from '@/components/ui
 import { Button, Input } from '@/components/ui'
 import { CheckIcon } from '@/components/icons/K2Icons'
 import { focusMenuStart, onMenuKeyDown, TICKET_MENU_BOX, TICKET_MENU_ROW } from './ticket-menu'
-import { resolveFeedback, statusLabel, type FeedbackStatus, type TicketStatus } from './feedback-api'
+import { statusLabel, type FeedbackStatus, type TicketStatus } from './feedback-api'
+import { useTicketCalls } from './ticket-scope'
 import { useTip } from '@/lib/tip'
 
 /** The picked row's mark, the same in every ticket menu. */
@@ -60,6 +61,8 @@ export function TicketStatusMenu({
 }): React.JSX.Element {
   const tip = useTip()
   const [busy, setBusy] = useState(false)
+  // The ticket's own server (Home Tickets: maybe not the window's).
+  const calls = useTicketCalls()
   const [menuError, setMenuError] = useState<string | null>(null)
   const [answering, setAnswering] = useState(false)
   const [answer, setAnswer] = useState(currentAnswer ?? '')
@@ -93,8 +96,8 @@ export function TicketStatusMenu({
     setBusy(true)
     setMenuError(null)
     try {
-      if (next === 'answered') await resolveFeedback(ticketId, next, agreed)
-      else await resolveFeedback(ticketId, next)
+      if (next === 'answered') await calls.resolve(ticketId, next, agreed)
+      else await calls.resolve(ticketId, next)
       onChanged()
       onClose()
     } catch (e) {

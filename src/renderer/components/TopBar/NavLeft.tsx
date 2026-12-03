@@ -44,6 +44,7 @@ import NavTitle from './NavTitle'
 import NavPeopleBubble from './NavPeopleBubble'
 import { currentSpot, goToSpot, playNavArrival, setNavAvailability, swapNavMode } from './nav-swap'
 import { openThisComputersSettings } from './home-cog'
+import { useHomeTicketsBadge } from '@/stores/home-tickets-instance'
 import { fadeInAfterPending } from './pending-bar'
 import { navNeckStyle } from './top-bar-merge'
 import './nav-home-server.css'
@@ -107,7 +108,7 @@ export function navTabTitle(tab: NavTab, keybindings: Record<string, string>, is
 }
 
 /** Home's pages that are still one server's for now. */
-const HOME_SOON: readonly NavSpot[] = ['projects', 'feedback', 'mail']
+const HOME_SOON: readonly NavSpot[] = ['projects', 'mail']
 export const ACROSS_SERVERS_SOON = 'Across servers soon'
 
 export interface NavLeftProps {
@@ -167,6 +168,12 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
   const serverLabel = local ? LOCAL_SCOPE_LABEL : activeHost.label
   const tabs = navTabsInOrder(mode, oneServer, avail)
   const homeNow = !oneServer && mode === 'home'
+  // Home's Tickets badge: your waiting tickets on every server, summed
+  // (each server's own count; one that can't answer keeps its last, dimmed).
+  const homeTickets = useHomeTicketsBadge(homeNow)
+  const ticketsBadge = homeNow
+    ? { ...tickets, badge: homeTickets.badge, badgeStale: homeTickets.stale, badgeTitle: homeTickets.title || undefined }
+    : tickets
 
   return (
     <>
@@ -181,7 +188,7 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
             tab === 'projects'
               ? { badge: projectsBadge }
               : tab === 'feedback'
-                ? tickets
+                ? ticketsBadge
                 : {}
           return (
             <PageTab

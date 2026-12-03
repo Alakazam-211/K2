@@ -43,6 +43,10 @@ import { TicketBoard } from './TicketBoard'
 import { useCoalescedRefetch } from './useCoalescedRefetch'
 import { keepUnchangedRows } from './ticket-row-reuse'
 import { KeptPageScope, useKeptPage } from '@/contexts/KeptPageContext'
+import { modeForSpot, useHomeServerNav, useNavModeStore } from '@/stores/nav-mode'
+import { HomeTicketsView } from './HomeTicketsView'
+import { useConnectHostStore } from '@/stores/connect-host'
+import { openableHosts } from '@/lib/voice-chat-only'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 
 // The card + its pieces moved to TicketCard.tsx; re-exported for callers.
@@ -186,10 +190,23 @@ export function TicketsPageBoard(): React.JSX.Element {
   return <TicketsPageBoardView data={useTicketsPageData(true)} />
 }
 
+/** Is the Tickets page Home's (across servers) right now? Only with the
+ *  Home | Server bar on, more than one server (the bar has its toggle), and
+ *  the window in Home mode. */
+export function useHomeTicketsMode(): boolean {
+  const homeServerNav = useHomeServerNav()
+  const mode = useNavModeStore((s) => modeForSpot('feedback', s.mode))
+  const oneServer = useConnectHostStore((s) => openableHosts(s.hosts).length === 0)
+  return homeServerNav && !oneServer && mode === 'home'
+}
+
 export default function FeedbackPage(): React.JSX.Element | null {
   const isOpen = useFeedbackStore((s) => s.isOpen)
   const kept = useKeptPage(isOpen)
-  const data = useTicketsPageData(kept.live)
+  // Home mode: your tickets on every server (HomeTicketsView); Server
+  // mode: this server's full board, as today.
+  const homeMode = useHomeTicketsMode()
+  const data = useTicketsPageData(kept.live && !homeMode)
   if (!kept.mounted) return null
 
   return (
@@ -224,7 +241,7 @@ export default function FeedbackPage(): React.JSX.Element | null {
         </DesktopChromeRight>
       </Surface>
 
-      <TicketsPageBoardView data={data} />
+      {homeMode ? <HomeTicketsView /> : <TicketsPageBoardView data={data} />}
       <div
         data-toast-host="feedback"
         className="pointer-events-none overflow-hidden"

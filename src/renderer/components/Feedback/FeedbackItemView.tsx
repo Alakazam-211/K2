@@ -39,13 +39,9 @@ import { focusMenuStart, onMenuKeyDown, TICKET_MENU_BOX, TICKET_MENU_ROW } from 
 import { MenuCheck, TICKET_FLOAT, TicketStatusMenu } from './TicketStatusMenu'
 import { isWebClient } from '@/lib/is-web'
 import {
-  assignFeedback,
-  fetchFeedbackBrief,
-  fetchFeedbackShow,
   formatFiledDate,
   isUnlinked,
   quickAnswerOptions,
-  resolveFeedback,
   TICKET_STATUSES,
   UNLINKED_WORKSPACE_LABEL,
   type FeedbackBrief,
@@ -63,7 +59,7 @@ import { ticketThreadOn } from './ticket-thread-contract'
 import { SelectableRegion, clearStuckBodyUserSelect } from '@/components/common/SelectableText'
 import { ChatMessageBody } from '@/components/common/ChatMessage'
 import { hasSelectionWithin } from '@/components/FileViewerPane/FileViewerPane'
-import { primaryScope } from '@/kessel/server-scope'
+import { useTicketCalls, useTicketIsElsewhere, useTicketScope } from './ticket-scope'
 import {
   readTicketBoardChrome,
   ticketBoardLayout,
@@ -180,6 +176,12 @@ export function FeedbackItemView({
   const [item, setItem] = useState<FeedbackShow | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
+  // The ticket's own server (Home Tickets: maybe not the window's).
+  const calls = useTicketCalls()
+  const ticketScope = useTicketScope()
+  const elsewhere = useTicketIsElsewhere()
+  // Briefs are cached per server and ticket.
+  const briefKey = `${ticketScope.id}|${id}`
   // Open by default; remembered per window (ticket-board-chrome). The board
   // keeps it when it draws this view.
   const [ownRailOpen, setOwnRailOpen] = useState(() => readTicketBoardChrome().chatOpen)
@@ -209,13 +211,13 @@ export function FeedbackItemView({
 
   const load = useCallback(async (): Promise<void> => {
     try {
-      const data = await fetchFeedbackShow(id)
+      const data = await calls.show(id)
       setItem(data)
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
     }
-  }, [id])
+  }, [id, calls])
 
   // Item switch (the parent keys this view by id) → fetch immediately.
   useEffect(() => {
@@ -226,7 +228,9 @@ export function FeedbackItemView({
   // Thread's socket, a post's answer moves the header (patchTicket), and the
   // list's own refetch brings changes made elsewhere (onListRow below): no
   // `show` refetch per event.
-  const onThread = ticketThreadOn(primaryScope())
+  // A ticket on another server (Home) keeps its discussion on the ticket
+  // routes (`show` + `comment`), refetched on its server's events.
+  const onThread = !elsewhere && ticketThreadOn(ticketScope)
 
   // Event-driven refresh: any feedback event bumps the store revision and
   // the OPEN ticket refetches. Bursts coalesce on a trailing 300ms window.
@@ -270,7 +274,7 @@ export function FeedbackItemView({
   // HTML brief (prd-ticket-html-brief-v1 H39): fetched ONCE per ticket via
   // `show?brief=1`; the event refetch stays on plain `show`.
   const hasBrief = item?.hasBrief === true || listRow.hasBrief === true
-  const [brief, setBrief] = useState<FeedbackBrief | null>(() => briefCache.get(id) ?? null)
+  const [brief, setBrief] = useState<FeedbackBrief | null>(() => briefCache.get(briefKey) ?? null)
   const [briefError, setBriefError] = useState<string | null>(null)
   const briefRequested = useRef<string | null>(null)
   // Try again on a failed report: a fresh request.
@@ -282,16 +286,16 @@ export function FeedbackItemView({
   }, [])
   useEffect(() => {
     if (!hasBrief) return
-    const cached = briefCache.get(id)
+    const cached = briefCache.get(briefKey)
     if (cached) {
       setBrief(cached)
       return
     }
-    if (briefRequested.current === id) return
-    briefRequested.current = id
-    fetchFeedbackBrief(id).then(
+    if (briefRequested.current === briefKey) return
+    briefRequested.current = briefKey
+    calls.brief(id).then(
       (b) => {
-        if (b) briefCache.set(id, b)
+        if (b) briefCache.set(briefKey, b)
         if (b) {
           setBrief(b)
           setBriefError(null)
@@ -305,7 +309,7 @@ export function FeedbackItemView({
         setBriefError(e instanceof Error ? e.message : String(e))
       },
     )
-  }, [hasBrief, id, briefTry])
+  }, [hasBrief, id, briefKey, calls, briefTry])
 
   const unlinked = isUnlinked(listRow)
   const projectPath = unlinked ? null : item?.projectPath ?? listRow.projectPath
@@ -319,7 +323,8 @@ export function FeedbackItemView({
   // unlinked ticket, or a workspace that differs from the agent's name.
   const showWorkspace =
     unlinked || workspaceName.trim().toLowerCase() !== (view.agentName ?? '').trim().toLowerCase()
-  const canOpenWindow = !inOwnWindow && !isWebClient()
+  // A ticket's own window is the window's server's: not for another server's.
+  const canOpenWindow = !inOwnWindow && !isWebClient() && !elsewhere
   const showRail = railOpen && !unlinked
   // Where the discussion goes: the board's width rules, or this view's own
   // (the ticket window: no list, the same rules).
@@ -662,6 +667,7 @@ function TicketBody({
 }): React.JSX.Element {
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const calls = useTicketCalls()
   const editorFontSize = useSettingsStore((s) => s.editor.fontSize) || 13
   // The column's measure follows the theme's face (as the report's does).
   const themeKey = useBriefThemeKey()
@@ -776,10 +782,10 @@ function TicketBody({
           </p>
           {open && (
             <div className="flex items-center gap-2">
-              <Button variant="quiet" disabled={busy} onClick={() => void submit(() => resolveFeedback(item.id, 'resolved'))}>
+              <Button variant="quiet" disabled={busy} onClick={() => void submit(() => calls.resolve(item.id, 'resolved'))}>
                 Resolve
               </Button>
-              <Button variant="quiet" disabled={busy} onClick={() => void submit(() => resolveFeedback(item.id, 'dismissed'))}>
+              <Button variant="quiet" disabled={busy} onClick={() => void submit(() => calls.resolve(item.id, 'dismissed'))}>
                 Dismiss
               </Button>
             </div>
@@ -938,10 +944,13 @@ function ReassignMenu({
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const { box, ref } = useMenuBox(menuRef)
+  // The people on the ticket's own server.
+  const scope = useTicketScope()
+  const calls = useTicketCalls()
 
   useEffect(() => {
     let cancelled = false
-    void daemonCliGet<{ users?: Array<{ username: string }> }>(primaryScope(), 'users', {})
+    void daemonCliGet<{ users?: Array<{ username: string }> }>(scope, 'users', {})
       .then((res) => {
         if (cancelled) return
         const names = (res.users ?? []).map((u) => u.username).filter(Boolean)
@@ -954,7 +963,7 @@ function ReassignMenu({
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [scope])
   useEffect(() => {
     const frame = requestAnimationFrame(() => focusMenuStart(box.current))
     return () => cancelAnimationFrame(frame)
@@ -977,7 +986,7 @@ function ReassignMenu({
     setSaving(true)
     setSaveError(null)
     try {
-      const res = await assignFeedback(ticketId, local)
+      const res = await calls.assign(ticketId, local)
       for (const w of res.warnings ?? []) {
         useToastStore.getState().addToast(w.hint, 'warning')
       }

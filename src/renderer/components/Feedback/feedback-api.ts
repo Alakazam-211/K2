@@ -10,7 +10,7 @@
 // (feedback_dev_mode_performance).
 
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
-import { primaryScope } from '@/kessel/server-scope'
+import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { coerceThreadFileObjects, type ThreadFileObject } from '@/components/SessionView/overlayThread'
 import { PRODUCT_NAME } from '@/lib/brand'
 
@@ -142,15 +142,80 @@ export async function fetchHostFeedback(): Promise<FeedbackListRow[]> {
     { all: 1 },
   )
   if (!Array.isArray(res.items)) throw new Error('the reply had no ticket list')
-  return sortNewestFirst(
-    res.items.map((item) => ({
-      ...item,
-      assignees: item.assignees ?? [],
-      projectPath: item.linked ? item.projectPath : null,
-      projectName: item.linked ? item.projectName : null,
-      linked: item.linked === true,
-    })),
-  )
+  return sortNewestFirst(res.items.map(hostListRow))
+}
+
+/** A `list-all` wire row as the board's row. */
+function hostListRow(item: HostFeedbackWireRow): FeedbackListRow {
+  return {
+    ...item,
+    assignees: item.assignees ?? [],
+    projectPath: item.linked ? item.projectPath : null,
+    projectName: item.linked ? item.projectName : null,
+    linked: item.linked === true,
+  }
+}
+
+/** `/boot-status` key: `list-all` takes `me=1` (the caller's names come
+ *  from the token on that server, never from the request). */
+export const TICKETS_LIST_ME_FEATURE = 'tickets-list-me'
+
+/** whoami said nothing that names this login on that server: Home shows
+ *  "No access" for it, never anyone else's list. */
+export class NoTicketIdentityError extends Error {
+  constructor() {
+    super('this sign-in has no name on that server to match tickets to')
+    this.name = 'NoTicketIdentityError'
+  }
+}
+
+/** "Me" on an older server (no `tickets-list-me`), from ITS whoami only:
+ *  the daemon's `ticketMe` when it sends one, else `owner` for the owner
+ *  token and the username for a Connect login. Never this computer's
+ *  settings (another server's owner name isn't known here), and never a
+ *  guess: an empty answer is no identity. */
+export function olderServerTicketMe(
+  whoami: { owner?: unknown; username?: unknown; ticketMe?: unknown } | null | undefined,
+): string[] {
+  if (!whoami || typeof whoami !== 'object') return []
+  if (Array.isArray(whoami.ticketMe)) return myAssigneeNames({ ticketMe: whoami.ticketMe }, '')
+  if (whoami.owner === true) return ['owner']
+  if (typeof whoami.username === 'string' && whoami.username.trim()) return [whoami.username.trim().toLowerCase()]
+  return []
+}
+
+/** Your tickets on ONE server, for Home Tickets: the tickets assigned to
+ *  your sign-in there (open ones; `all` adds resolved and dismissed).
+ *
+ *  A server with `tickets-list-me` answers `list-all?me=1` and works out
+ *  who you are from the token: the request carries no name. Its answer must
+ *  say `scope: "me"`; anything else is an error, never shown as yours.
+ *  An older server: its whoami names you (`olderServerTicketMe`), and its
+ *  `list-all` is filtered here by the same rule as the daemon (trim, lower
+ *  case). Throws on any failure (the caller shows that server's state). */
+export async function fetchMyTickets(
+  scope: ServerScope,
+  opts: { all?: boolean; signal?: AbortSignal } = {},
+): Promise<{ rows: FeedbackListRow[]; filtered: 'server' | 'client' }> {
+  const req = opts.signal ? { signal: opts.signal } : undefined
+  const all = opts.all ? { all: 1 } : {}
+  if (scope.serverSupports(TICKETS_LIST_ME_FEATURE)) {
+    const res = await daemonCliGet<{ ok?: boolean; items?: HostFeedbackWireRow[]; scope?: unknown }>(
+      scope,
+      'feedback/list-all',
+      { me: 1, ...all },
+      req,
+    )
+    if (!Array.isArray(res.items)) throw new Error('the reply had no ticket list')
+    if (res.scope !== 'me') throw new Error('the server did not limit the list to your tickets')
+    return { rows: sortNewestFirst(res.items.map(hostListRow)), filtered: 'server' }
+  }
+  const who = await daemonCliGet<{ owner?: unknown; username?: unknown; ticketMe?: unknown }>(scope, 'auth/whoami', undefined, req)
+  const me = olderServerTicketMe(who)
+  if (me.length === 0) throw new NoTicketIdentityError()
+  const res = await daemonCliGet<{ ok?: boolean; items?: HostFeedbackWireRow[] }>(scope, 'feedback/list-all', { ...all }, req)
+  if (!Array.isArray(res.items)) throw new Error('the reply had no ticket list')
+  return { rows: sortNewestFirst(res.items.map(hostListRow).filter((r) => isAssignedToMe(r, me))), filtered: 'client' }
 }
 
 /** GET /cli/feedback/list?project=<path>&all=1 for every registered
@@ -200,11 +265,14 @@ async function fetchFeedbackFanOut(
  *  because that turned a dead host into a count of 0
  *  (prd-tickets-badge-orphans TB8). The store keeps the last number and
  *  marks it stale. */
-export async function fetchWaitingCount(opts: { me?: boolean } = {}): Promise<number> {
-  const res = await daemonCliGet<{ ok: boolean; count: number }>(primaryScope(),
-    'feedback/waiting-count',
-    opts.me ? { me: 1 } : undefined,
-  )
+export async function fetchWaitingCount(
+  opts: { me?: boolean; signal?: AbortSignal } = {},
+  scope: ServerScope = primaryScope(),
+): Promise<number> {
+  const params = opts.me ? { me: 1 } : undefined
+  const res = opts.signal
+    ? await daemonCliGet<{ ok: boolean; count: number }>(scope, 'feedback/waiting-count', params, { signal: opts.signal })
+    : await daemonCliGet<{ ok: boolean; count: number }>(scope, 'feedback/waiting-count', params)
   if (typeof res.count !== 'number') {
     throw new Error('feedback/waiting-count: response has no count')
   }
@@ -214,8 +282,8 @@ export async function fetchWaitingCount(opts: { me?: boolean } = {}): Promise<nu
 /** GET /cli/feedback/show?id=<id> — one item + its full thread. Each
  *  comment's `attachments` go through the Thread's coercion (unknown
  *  shapes never reach a bubble). */
-export async function fetchFeedbackShow(id: string): Promise<FeedbackShow> {
-  const show = await daemonCliGet<FeedbackShow>(primaryScope(), 'feedback/show', { id })
+export async function fetchFeedbackShow(id: string, scope: ServerScope = primaryScope()): Promise<FeedbackShow> {
+  const show = await daemonCliGet<FeedbackShow>(scope, 'feedback/show', { id })
   if (show && Array.isArray(show.comments)) {
     show.comments = show.comments.map((c) => {
       if (!c || typeof c !== 'object' || !('attachments' in c)) return c
@@ -256,8 +324,8 @@ export function parseFeedbackBrief(raw: unknown): FeedbackBrief | null {
 /** GET /cli/feedback/show?id=<id>&brief=1 — the ticket's HTML brief. Called
  *  ONCE per ticket (H39); the event-driven thread refetch stays on plain
  *  `show` so it never re-downloads the brief. */
-export async function fetchFeedbackBrief(id: string): Promise<FeedbackBrief | null> {
-  const res = await daemonCliGet<{ ok?: boolean; brief?: unknown }>(primaryScope(), 'feedback/show', {
+export async function fetchFeedbackBrief(id: string, scope: ServerScope = primaryScope()): Promise<FeedbackBrief | null> {
+  const res = await daemonCliGet<{ ok?: boolean; brief?: unknown }>(scope, 'feedback/show', {
     id,
     brief: 1,
   })
@@ -293,6 +361,7 @@ export async function commentFeedback(
   id: string,
   body: string,
   opts: { optionPick?: boolean; files?: ReadonlyArray<{ path: string }> } = {},
+  scope: ServerScope = primaryScope(),
 ): Promise<FeedbackCommentResult> {
   // optionPick: the person picked one of the ticket's options → the daemon
   // records it as the answer (status answered). Free text (no flag) moves
@@ -301,7 +370,7 @@ export async function commentFeedback(
   if (opts.optionPick === true) payload.optionPick = true
   const files = opts.files ?? []
   if (files.length > 0) payload.attachments = files.map((f) => ({ path: f.path }))
-  const res = await daemonCliPost<FeedbackCommentResult>(primaryScope(), 'feedback/comment', payload)
+  const res = await daemonCliPost<FeedbackCommentResult>(scope, 'feedback/comment', payload)
   // An older daemon drops `attachments` it doesn't know and answers success
   // (TA3): say so instead of losing the files quietly.
   if (files.length > 0 && res && typeof res === 'object' && !('attachments' in res)) {
@@ -519,12 +588,13 @@ export async function resolveFeedback(
   id: string,
   status: 'resolved' | 'dismissed' | 'waiting' | 'planned' | 'needs_discussion' | 'answered',
   answer?: string,
+  scope: ServerScope = primaryScope(),
 ): Promise<void> {
   // `answered` needs the agreed outcome (the daemon refuses a bare one, so
   // `ask --wait` never sees an answered ticket with no answer).
   const payload: Record<string, unknown> = { id, status }
   if (status === 'answered') payload.answer = answer ?? ''
-  await daemonCliPost(primaryScope(), 'feedback/resolve', payload)
+  await daemonCliPost(scope, 'feedback/resolve', payload)
 }
 
 /** Human-readable status label for chips / badges. */
@@ -538,10 +608,11 @@ export function statusLabel(status: FeedbackStatus | 'all'): string {
 export async function assignFeedback(
   id: string,
   usernames: string[],
+  scope: ServerScope = primaryScope(),
 ): Promise<{ assignees: string[]; warnings?: Array<{ code: string; hint: string }> }> {
   // A name that is not a user on this server still assigns, with an
   // `assignee_unknown` warning in `warnings` (feedback_routes handle_assign).
-  return daemonCliPost<{ assignees: string[]; warnings?: Array<{ code: string; hint: string }> }>(primaryScope(), 'feedback/assign', {
+  return daemonCliPost<{ assignees: string[]; warnings?: Array<{ code: string; hint: string }> }>(scope, 'feedback/assign', {
     id,
     usernames,
   })

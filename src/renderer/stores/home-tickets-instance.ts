@@ -1,0 +1,102 @@
+// Home Tickets — the app's engine over the real stores (see
+// `stores/home-tickets.ts` for what it does). Kept apart so the engine's
+// tests inject every dependency.
+
+import { useEffect } from 'react'
+import { useStore } from 'zustand'
+import { homeTicketScope, reportedSupports, scopeForHost, LOCAL_SCOPE_LABEL } from '@/kessel/server-scope'
+import { LOCAL_HOME_HOST, homeHostKey, savedHostForKey } from '@/lib/host-key'
+import { openableHosts } from '@/lib/voice-chat-only'
+import { isWebClient } from '@/lib/is-web'
+import { hostPool } from '@/lib/host-pool-instance'
+import { roleAllowsRoom } from '@/lib/host-pool'
+import { serverIdForHost } from '@/lib/server-ids'
+import { onFeedbackChanged } from '@/stores/session-events'
+import { useConnectHostStore } from '@/stores/connect-host'
+import { fetchMyTickets, fetchWaitingCount } from '@/components/Feedback/feedback-api'
+import { homeTicketsBadge, type HomeTicketsBadge } from '@/lib/home-tickets'
+import { createHomeTicketsEngine, type HomeTicketsEngine, type HomeTicketsHold, type HomeTicketsServerRef } from './home-tickets'
+
+/** This computer, then every saved server you can open (not Voice & Chat
+ *  only), in the switcher's order. */
+export function connectedTicketServers(): HomeTicketsServerRef[] {
+  const out: HomeTicketsServerRef[] = []
+  if (!isWebClient()) out.push({ hostKey: LOCAL_HOME_HOST, label: LOCAL_SCOPE_LABEL })
+  for (const h of openableHosts(useConnectHostStore.getState().hosts)) {
+    const key = homeHostKey(h)
+    if (!out.some((r) => r.hostKey === key)) out.push({ hostKey: key, label: h.label || h.hostname })
+  }
+  return out
+}
+
+async function prepare(hostKey: string): Promise<{ state: 'removed' | 'sign-in' | 'offline' | 'checking' | 'no-access' | 'update-needed'; detail: string } | null> {
+  if (hostKey === LOCAL_HOME_HOST) {
+    // Its instance id, for "the same server by another address".
+    await hostPool.check(LOCAL_HOME_HOST, { bootOnly: true })
+    return null
+  }
+  const saved = savedHostForKey(useConnectHostStore.getState().hosts, hostKey)
+  if (!saved) return { state: 'removed', detail: 'This server was removed from this computer.' }
+  if (!saved.token && !saved.remember) return { state: 'sign-in', detail: 'No saved sign-in for this server.' }
+  const entry = await hostPool.check(hostKey)
+  if (entry.reach === 'offline') return { state: 'offline', detail: 'The server didn’t answer.' }
+  if (entry.auth === 'signing-in') return { state: 'checking', detail: 'Signing in…' }
+  if (entry.auth !== 'ok') return { state: 'sign-in', detail: entry.authNote ?? 'Sign in to see your tickets there.' }
+  if (!roleAllowsRoom(entry.role)) return { state: 'no-access', detail: 'Your login there can’t see tickets.' }
+  if (!reportedSupports(hostKey, 'tickets-list-all')) {
+    return entry.boot?.view === 'public'
+      ? { state: 'sign-in', detail: 'Sign in to see your tickets there.' }
+      : { state: 'update-needed', detail: 'This server’s version can’t list tickets across servers.' }
+  }
+  return null
+}
+
+let engine: HomeTicketsEngine | null = null
+
+/** The one Home Tickets engine of this window. */
+export function homeTicketsEngine(): HomeTicketsEngine {
+  if (engine) return engine
+  engine = createHomeTicketsEngine({
+    servers: connectedTicketServers,
+    prepare,
+    identity: (hostKey) => ({
+      serverId: serverIdForHost(hostKey),
+      instanceId: hostPool.entry(hostKey)?.boot?.instanceId ?? null,
+    }),
+    scopeFor: (hostKey) => homeTicketScope(scopeForHost(hostKey)),
+    fetchMine: (scope, opts) => fetchMyTickets(scope, opts),
+    fetchCount: async (scope, signal) =>
+      scope.serverSupports('tickets-badge-me') ? fetchWaitingCount({ me: true, signal }, scope) : null,
+    subscribe: (hostKey, fn) => onFeedbackChanged(scopeForHost(hostKey), () => fn()),
+    now: () => Date.now(),
+    setInterval: (fn, ms) => setInterval(fn, ms),
+    clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
+  })
+  // A saved server added, removed or re-keyed: read the list again (a
+  // removed one's rows drop at once).
+  let lastKeys = connectedTicketServers().map((r) => r.hostKey).join('\n')
+  useConnectHostStore.subscribe(() => {
+    const keys = connectedTicketServers().map((r) => r.hostKey).join('\n')
+    if (keys === lastKeys) return
+    lastKeys = keys
+    const e = engine
+    if (e && e.store.getState().order.length > 0) void e.refresh()
+  })
+  return engine
+}
+
+/** Hold the engine while `on` (the page, or the Home bar's badge). */
+export function useHomeTicketsHold(kind: HomeTicketsHold, on: boolean): void {
+  useEffect(() => {
+    if (!on) return
+    return homeTicketsEngine().acquire(kind)
+  }, [kind, on])
+}
+
+/** The Home bar's Tickets badge: every server's own count, summed. */
+export function useHomeTicketsBadge(on: boolean): HomeTicketsBadge {
+  useHomeTicketsHold('badge', on)
+  const servers = useStore(homeTicketsEngine().store, (s) => s.servers)
+  const order = useStore(homeTicketsEngine().store, (s) => s.order)
+  return homeTicketsBadge(servers, order, Date.now())
+}

@@ -245,10 +245,26 @@ mod tests {
     #[test]
     fn k2_home_ends_with_dot_k2_never_k2so() {
         let p = k2_home();
-        // Brand k5 resolves `~/.k5` unless K2's home (or the link a move
-        // left) is at `~/.k2` (home_choice).
-        let ok = p.ends_with(".k2") || (cfg!(all(unix, k2_bridge_receive)) && p.ends_with(K5_HOME_DIR_NAME));
-        assert!(ok, "canonical home must be ~/.k2: {p:?}");
+        if home_override().is_none() {
+            // Brand-aware (the brand lane's flag, 12-03). Brand k2: `~/.k2`.
+            // Brand k5 (home_choice, F4): `~/.k5` when there is no `~/.k2`
+            // at all, or K2's idle home is there with no switch pending;
+            // `~/.k2` when it is K2's home with K5's pending flag, or the
+            // link a move left into `~/.k5`.
+            #[cfg(all(unix, k2_bridge_receive))]
+            let want = {
+                let user = home_dir().expect("a user home");
+                let k2_there = std::fs::symlink_metadata(user.join(HOME_DIR_NAME)).is_ok();
+                if k2_there && crate::k5_bridge::home_choice::decide(&user) == crate::k5_bridge::home_choice::HomeChoice::K2Name {
+                    HOME_DIR_NAME
+                } else {
+                    K5_HOME_DIR_NAME
+                }
+            };
+            #[cfg(not(all(unix, k2_bridge_receive)))]
+            let want = HOME_DIR_NAME;
+            assert!(p.ends_with(want), "the canonical home must end with {want}: {p:?}");
+        }
         assert!(
             !p.to_string_lossy().contains(".k2so"),
             "legacy name must never appear in the canonical path"

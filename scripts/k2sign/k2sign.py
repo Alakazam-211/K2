@@ -1353,7 +1353,7 @@ def mac_daemon_evidence(ctx, pol, version, path, d, session=None, asset=MAC_DAEM
     cpu = MACHO_CPU[arch]
     b = open(path, "rb").read()
     if not macho_cpu(b, 0, cpu):
-        raise Refused("%s is not a thin %s Mach-O" % (MAC_DAEMON, "arm64" if arch == "aarch64" else arch))
+        raise Refused("%s is not an %s Mach-O (thin)" % (MAC_DAEMON, "arm64" if arch == "aarch64" else arch))
     markers = MARKER_RE.findall(b)
     want = (version.encode(), b"macos", arch.encode())
     if markers != [want]:

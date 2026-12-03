@@ -1,0 +1,295 @@
+//! The server login (protocol 25, `namespaces.login`,
+//! `prd-agent-toolchains-v1` §5): the server user's own password, the
+//! owner's sudo rule, and the server-wide "Agents can use sudo without a
+//! password" drop-in.
+//!
+//! - `login set-password`: stdin is the new password (one line, see
+//!   [`password_ok`]). The helper sets it for the daemon's user only (never
+//!   root, never anyone else) with `chpasswd`. The daemon generates it and
+//!   keeps it only in the owner's vault (`server_login`). Never in argv,
+//!   never in the audit line, never in a log.
+//! - `login sudo-rule on|off`: [`OWNER_RULE_PATH`], the user's own sudo
+//!   with its password and no remembered ticket ([`owner_rule`]).
+//! - `login nopasswd on|off`: [`NOPASSWD_PATH`], the owner's server-wide
+//!   switch ([`nopasswd_rule`]). Off removes only that file; a drop-in K5
+//!   didn't write is never touched (status reports it).
+//! - `login status`: [`Status`].
+//!
+//! **Order.** sudo reads `/etc/sudoers.d` in name order and the last
+//! matching rule wins. So the names sort: [`OWNER_RULE_PATH`] (password,
+//! `k2-00-…`) before [`NOPASSWD_PATH`] (`k2-agents-…`, so the switch wins
+//! over the password rule when on) before the helper's own rule
+//! (`k2-root-helper`, NOPASSWD for the helper only, which stays last so no
+//! password rule ever shadows it). [`ORDER_OK`] pins this.
+//!
+//! Every file is written to a temporary name in the folder, checked with
+//! `visudo -c -q -f`, made root:root 0440, then renamed. A failed check
+//! leaves no file behind.
+
+use crate::paths::SUDOERS_PATH;
+
+/// The owner's own sudo rule (password, no ticket).
+pub const OWNER_RULE_PATH: &str = "/etc/sudoers.d/k2-00-owner-sudo";
+/// "Agents can use sudo without a password".
+pub const NOPASSWD_PATH: &str = "/etc/sudoers.d/k2-agents-nopasswd";
+/// The folder.
+pub const SUDOERS_D: &str = "/etc/sudoers.d";
+/// The sudoers files' mode.
+pub const MODE: u32 = 0o440;
+/// `chpasswd`.
+pub const CHPASSWD: &str = "/usr/sbin/chpasswd";
+/// `passwd -S <user>` (whether a password is set).
+pub const PASSWD: &str = "/usr/bin/passwd";
+/// `set-password`'s stdin.
+pub const PASSWORD_STDIN_CAP: usize = 256;
+/// The shortest password the helper sets.
+pub const PASSWORD_MIN: usize = 16;
+/// The longest.
+pub const PASSWORD_MAX: usize = 128;
+/// The most `/etc/sudoers.d` files status reads, and how much of each.
+pub const STATUS_MAX_FILES: usize = 128;
+pub const STATUS_MAX_FILE_BYTES: usize = 64 * 1024;
+
+/// The three files sort in the order the rules need (see the module doc).
+pub const ORDER_OK: bool = const_lt(OWNER_RULE_PATH.as_bytes(), NOPASSWD_PATH.as_bytes()) && const_lt(NOPASSWD_PATH.as_bytes(), SUDOERS_PATH.as_bytes());
+
+const fn const_lt(a: &[u8], b: &[u8]) -> bool {
+    let mut i = 0;
+    while i < a.len() && i < b.len() {
+        if a[i] != b[i] {
+            return a[i] < b[i];
+        }
+        i += 1;
+    }
+    a.len() < b.len()
+}
+
+const _: () = assert!(ORDER_OK, "sudoers.d names must sort owner rule < nopasswd < helper rule");
+
+/// A password the helper sets: printable ASCII (no space), no `:` (chpasswd's
+/// separator), [`PASSWORD_MIN`]..=[`PASSWORD_MAX`] long.
+pub fn password_ok(pw: &str) -> bool {
+    (PASSWORD_MIN..=PASSWORD_MAX).contains(&pw.len()) && pw.bytes().all(|b| b.is_ascii_graphic() && b != b':')
+}
+
+/// `set-password`'s stdin: the password, an optional trailing newline.
+pub fn read_password(stdin: &[u8]) -> Result<String, &'static str> {
+    if stdin.len() > PASSWORD_STDIN_CAP {
+        return Err("too long");
+    }
+    let s = std::str::from_utf8(stdin).map_err(|_| "not text")?;
+    let s = s.strip_suffix('\n').unwrap_or(s);
+    if !password_ok(s) {
+        return Err("not a password the helper sets (16-128 printable characters, no spaces or colons)");
+    }
+    Ok(s.to_string())
+}
+
+/// A user name a sudoers line may carry (the daemon's, from daemon.toml).
+pub fn user_ok(u: &str) -> bool {
+    !u.is_empty()
+        && u.len() <= 32
+        && u != "root"
+        && u.bytes().next().is_some_and(|b| b.is_ascii_lowercase() || b == b'_')
+        && u.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'_' | b'-'))
+}
+
+/// The owner rule's bytes.
+pub fn owner_rule(user: &str) -> String {
+    format!(
+        "# Written by the root helper (login sudo-rule on). Do not edit: it is rewritten.\n\
+         # {user}'s own sudo, with the server login's password (kept in the owner's vault).\n\
+         # No remembered ticket: agents run as {user} too, so a password typed once\n\
+         # must not let a later sudo in the same terminal pass without it.\n\
+         Defaults:{user} timestamp_timeout=0\n\
+         {user} ALL=(ALL:ALL) ALL\n"
+    )
+}
+
+/// The switch's bytes.
+pub fn nopasswd_rule(user: &str) -> String {
+    format!(
+        "# Written by the root helper (login nopasswd on): the owner turned on\n\
+         # \"Agents can use sudo without a password\". Turning it off removes this file.\n\
+         {user} ALL=(ALL:ALL) NOPASSWD:ALL\n"
+    )
+}
+
+/// Does this sudoers text give `user` NOPASSWD for everything? (Status's
+/// "on (set outside K5)".) Reads plain user lines only: `user ALL=(…)
+/// NOPASSWD: ALL` or `NOPASSWD:ALL`, comments and `Defaults` skipped.
+pub fn grants_nopasswd_all(text: &str, user: &str) -> bool {
+    text.lines().any(|l| {
+        let l = l.trim();
+        if l.starts_with('#') || l.starts_with("Defaults") {
+            return false;
+        }
+        let mut words = l.split_whitespace();
+        if words.next() != Some(user) {
+            return false;
+        }
+        let rest: String = words.collect::<Vec<_>>().join(" ");
+        let compact: String = rest.chars().filter(|c| !c.is_whitespace()).collect();
+        compact.ends_with("NOPASSWD:ALL")
+    })
+}
+
+/// `login sudo-rule` / `login nopasswd`'s word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OnOff {
+    On,
+    Off,
+}
+
+impl OnOff {
+    pub fn word(self) -> &'static str {
+        match self {
+            OnOff::On => "on",
+            OnOff::Off => "off",
+        }
+    }
+    fn parse(w: &str) -> Option<Self> {
+        match w {
+            "on" => Some(OnOff::On),
+            "off" => Some(OnOff::Off),
+            _ => None,
+        }
+    }
+}
+
+/// The verbs after `login`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LoginVerb {
+    SetPassword,
+    SudoRule(OnOff),
+    Nopasswd(OnOff),
+    Status,
+}
+
+impl LoginVerb {
+    pub fn parse(rest: &[&str]) -> Option<Self> {
+        Some(match rest {
+            ["set-password"] => LoginVerb::SetPassword,
+            ["sudo-rule", w] => LoginVerb::SudoRule(OnOff::parse(w)?),
+            ["nopasswd", w] => LoginVerb::Nopasswd(OnOff::parse(w)?),
+            ["status"] => LoginVerb::Status,
+            _ => return None,
+        })
+    }
+
+    pub fn tail(&self) -> Vec<String> {
+        match self {
+            LoginVerb::SetPassword => vec!["set-password".into()],
+            LoginVerb::SudoRule(w) => vec!["sudo-rule".into(), w.word().into()],
+            LoginVerb::Nopasswd(w) => vec!["nopasswd".into(), w.word().into()],
+            LoginVerb::Status => vec!["status".into()],
+        }
+    }
+
+    /// The daemon's only.
+    pub fn class(&self) -> crate::verbs::Class {
+        crate::verbs::Class::Daemon
+    }
+
+    pub fn stdin_cap(&self) -> Option<usize> {
+        matches!(self, LoginVerb::SetPassword).then_some(PASSWORD_STDIN_CAP)
+    }
+
+    pub fn reads_only(&self) -> bool {
+        matches!(self, LoginVerb::Status)
+    }
+
+    pub fn catalog() -> Vec<Self> {
+        vec![
+            LoginVerb::SetPassword,
+            LoginVerb::SudoRule(OnOff::On),
+            LoginVerb::SudoRule(OnOff::Off),
+            LoginVerb::Nopasswd(OnOff::On),
+            LoginVerb::Nopasswd(OnOff::Off),
+            LoginVerb::Status,
+        ]
+    }
+}
+
+/// `login status`'s answer.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Status {
+    pub user: String,
+    /// `passwd -S` says the user has a usable password.
+    pub password_set: bool,
+    /// [`OWNER_RULE_PATH`] is there.
+    pub sudo_rule: bool,
+    /// [`NOPASSWD_PATH`] is there (K5's switch).
+    pub nopasswd: bool,
+    /// Other `/etc/sudoers.d` files (not K5's) that give the user
+    /// NOPASSWD for everything: "on (set outside K5)".
+    #[serde(default)]
+    pub nopasswd_outside: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn verbs_round_trip() {
+        for v in LoginVerb::catalog() {
+            let t = v.tail();
+            let r: Vec<&str> = t.iter().map(String::as_str).collect();
+            assert_eq!(LoginVerb::parse(&r), Some(v));
+        }
+        assert_eq!(LoginVerb::parse(&["nopasswd", "maybe"]), None);
+        assert_eq!(LoginVerb::parse(&["set-password", "hunter2hunter2hunter2"]), None, "never a password on argv");
+    }
+
+    #[test]
+    fn passwords() {
+        assert!(password_ok("Abcdefgh12345678"));
+        assert!(!password_ok("short"));
+        assert!(!password_ok("has space in it 123"));
+        assert!(!password_ok("colon:breaks:chpasswd"));
+        assert!(!password_ok(&"a".repeat(PASSWORD_MAX + 1)));
+        assert_eq!(read_password(b"Abcdefgh12345678\n"), Ok("Abcdefgh12345678".into()));
+        assert!(read_password(b"Abcdefgh12345678\nk2:x").is_err(), "one line only");
+    }
+
+    #[test]
+    fn users() {
+        assert!(user_ok("k2"));
+        assert!(!user_ok("root"));
+        assert!(!user_ok("ALL"));
+        assert!(!user_ok("a b"));
+        assert!(!user_ok("%sudo"));
+    }
+
+    #[test]
+    fn rules_are_exactly_what_the_prd_says() {
+        assert!(owner_rule("k2").ends_with("Defaults:k2 timestamp_timeout=0\nk2 ALL=(ALL:ALL) ALL\n"));
+        assert!(nopasswd_rule("k2").ends_with("\nk2 ALL=(ALL:ALL) NOPASSWD:ALL\n"));
+        assert!(grants_nopasswd_all(&nopasswd_rule("k2"), "k2"));
+        assert!(!grants_nopasswd_all(&owner_rule("k2"), "k2"));
+    }
+
+    #[test]
+    fn outside_drop_ins_are_recognised() {
+        assert!(grants_nopasswd_all("k2 ALL=(ALL) NOPASSWD:ALL\n", "k2"));
+        assert!(grants_nopasswd_all("k2   ALL=(ALL:ALL)  NOPASSWD: ALL\n", "k2"));
+        assert!(!grants_nopasswd_all("# k2 ALL=(ALL) NOPASSWD:ALL\n", "k2"));
+        assert!(!grants_nopasswd_all("k2 ALL=(root) NOPASSWD: /usr/local/libexec/k2-root-helper\n", "k2"));
+        assert!(!grants_nopasswd_all("bob ALL=(ALL) NOPASSWD:ALL\n", "k2"));
+        assert!(!grants_nopasswd_all("k22 ALL=(ALL) NOPASSWD:ALL\n", "k2"));
+    }
+
+    #[test]
+    fn names_sort_so_the_switch_wins_and_the_helper_rule_stays_last() {
+        assert!(ORDER_OK);
+        let mut names = vec![SUDOERS_PATH, NOPASSWD_PATH, OWNER_RULE_PATH];
+        names.sort();
+        assert_eq!(names, vec![OWNER_RULE_PATH, NOPASSWD_PATH, SUDOERS_PATH]);
+        // sudo skips names with a '.' or ending in '~': ours have neither.
+        for n in [OWNER_RULE_PATH, NOPASSWD_PATH] {
+            let base = n.rsplit('/').next().expect("name");
+            assert!(!base.contains('.') && !base.ends_with('~'));
+        }
+    }
+}

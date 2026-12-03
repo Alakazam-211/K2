@@ -57,6 +57,15 @@
 //! - [`owner_reset`]: the root owner reset (protocol 24,
 //!   `namespaces.ownerreset`): the root-only entry's argv, the attestation
 //!   and the wire to the daemon's socket, and the agents-slice rule.
+//! - [`sudo`]: `sudo` typed in an agent's session (protocol 25): sudo's
+//!   options and what counts as an install, shared by the CLI, the daemon
+//!   and the helper.
+//! - [`rootexec`]: `exec run` / `exec stop` (protocol 25,
+//!   `namespaces.exec`): one root command for an agent, its request,
+//!   nonce, scope, caps and answer.
+//! - [`login`]: the server login (protocol 25, `namespaces.login`): the
+//!   user's password, the owner's sudo rule and the agents' no-password
+//!   drop-in.
 
 pub mod apps;
 pub mod box_backup;
@@ -76,6 +85,9 @@ pub mod engine;
 pub mod k2_auth;
 pub mod k2_db;
 pub mod keys;
+pub mod login;
+pub mod rootexec;
+pub mod sudo;
 pub mod node_build;
 /// The root owner reset (protocol 24, `namespaces.ownerreset`).
 pub mod owner_reset;

@@ -973,6 +973,14 @@ pub enum Verb {
     /// default; `namespaces.agentbadge`; see `crate::agent_badge`):
     /// `agents badge enable|disable|status|load|check|allow`.
     AgentBadge(crate::agent_badge::BadgeVerb),
+    /// Protocol 25 (`namespaces.exec`, `crate::rootexec`): `exec run` (one
+    /// root command for an agent's `sudo`, the request on stdin) and
+    /// `exec stop <id>`.
+    Exec(crate::rootexec::ExecVerb),
+    /// Protocol 25 (`namespaces.login`, `crate::login`): `login
+    /// set-password` (stdin), `login sudo-rule on|off`, `login nopasswd
+    /// on|off`, `login status`.
+    Login(crate::login::LoginVerb),
     // front (protocol 8, 0.46.1 front443; see `crate::templates::front_socket_unit`)
     /// `front status` (open, read-only): whether the fixed
     /// `k2-front-443.socket` unit and each system daemon's `k2-front.conf`
@@ -1584,6 +1592,8 @@ impl Verb {
             },
             ["agents", "nft", rest @ ..] => Verb::AgentNft(crate::agent_nft::NftVerb::parse(rest).ok_or(REFUSED)?),
             ["agents", "badge", rest @ ..] => Verb::AgentBadge(crate::agent_badge::BadgeVerb::parse(rest).ok_or(REFUSED)?),
+            ["exec", rest @ ..] => Verb::Exec(crate::rootexec::ExecVerb::parse(rest).ok_or(REFUSED)?),
+            ["login", rest @ ..] => Verb::Login(crate::login::LoginVerb::parse(rest).ok_or(REFUSED)?),
             ["agents", rest @ ..] => Verb::AgentScope(crate::agent_scope::ScopeVerb::parse(rest).ok_or(REFUSED)?),
             ["front", "status"] => Verb::FrontStatus,
             ["front", "install"] => Verb::FrontInstall,
@@ -1879,6 +1889,16 @@ impl Verb {
                 a.extend(v.tail());
                 a
             }
+            Verb::Exec(v) => {
+                let mut a = s(&["exec"]);
+                a.extend(v.tail());
+                a
+            }
+            Verb::Login(v) => {
+                let mut a = s(&["login"]);
+                a.extend(v.tail());
+                a
+            }
             Verb::FrontStatus => s(&["front", "status"]),
             Verb::FrontInstall => s(&["front", "install"]),
             Verb::FrontRemove => s(&["front", "remove"]),
@@ -2051,6 +2071,10 @@ impl Verb {
             Verb::AgentScope(v) => v.class(),
             Verb::AgentNft(v) => v.class(),
             Verb::AgentBadge(v) => v.class(),
+            // Runs a command as root, or changes who may use sudo: only
+            // the daemon itself may ask.
+            Verb::Exec(v) => v.class(),
+            Verb::Login(v) => v.class(),
             Verb::FrontStatus | Verb::FrontHttpStatus => Open,
             // Moves who owns the box's :443 onto the daemon's own unit (and
             // back): only the daemon itself may ask.
@@ -2111,6 +2135,9 @@ impl Verb {
             // The plaintext value; never in argv or the audit line.
             Verb::CredsPut(_) => Some(crate::creds::CAP_CRED),
             Verb::Sew(v) => v.stdin_cap(),
+            // The request (protocol 25); the password (never argv, never audited).
+            Verb::Exec(v) => v.stdin_cap(),
+            Verb::Login(v) => v.stdin_cap(),
             _ => None,
         }
     }
@@ -2129,6 +2156,12 @@ impl Verb {
             return !v.reads_only();
         }
         if let Verb::AgentBadge(v) = self {
+            return !v.reads_only();
+        }
+        if let Verb::Exec(v) = self {
+            return v.takes_lock();
+        }
+        if let Verb::Login(v) = self {
             return !v.reads_only();
         }
         !matches!(
@@ -2223,6 +2256,8 @@ impl Verb {
             "desktop" => "desktop",
             "agents" => "agents",
             "compliance" => "compliance",
+            "exec" => "exec",
+            "login" => "login",
             _ => "keep",
         }
     }
@@ -2446,6 +2481,8 @@ pub fn catalog() -> Vec<Verb> {
     v.extend(crate::agent_scope::ScopeVerb::catalog().into_iter().map(Verb::AgentScope));
     v.extend(crate::agent_nft::NftVerb::catalog().into_iter().map(Verb::AgentNft));
     v.extend(crate::agent_badge::BadgeVerb::catalog().into_iter().map(Verb::AgentBadge));
+    v.extend(crate::rootexec::ExecVerb::catalog().into_iter().map(Verb::Exec));
+    v.extend(crate::login::LoginVerb::catalog().into_iter().map(Verb::Login));
     v.extend([Verb::FrontStatus, Verb::FrontInstall, Verb::FrontRemove]);
     v.extend([Verb::FrontHttpStatus, Verb::FrontHttpInstall, Verb::FrontHttpRemove]);
     v.extend([
@@ -3166,6 +3203,8 @@ mod tests {
                 }
                 Verb::PgForceRls { .. } => assert_eq!(cap, Some(crate::pg_dual::CAP_FORCE_OIDS)),
                 Verb::AgentBadge(crate::agent_badge::BadgeVerb::Allow { .. }) => assert_eq!(cap, Some(crate::agent_badge::ALLOW_STDIN_CAP)),
+                Verb::Exec(crate::rootexec::ExecVerb::Run) => assert_eq!(cap, Some(crate::rootexec::STDIN_CAP)),
+                Verb::Login(crate::login::LoginVerb::SetPassword) => assert_eq!(cap, Some(crate::login::PASSWORD_STDIN_CAP)),
                 _ => assert_eq!(cap, None, "{v:?} reads no stdin"),
             }
             if v.class() == Class::Daemon
@@ -3199,6 +3238,12 @@ mod tests {
                         // The report card's firewall read (protocol 21): read-only,
                         // bounded, never the global lock (build pack §4.12).
                         | Verb::ComplianceNftInputPolicy
+                        // Protocol 25: a root command runs as long as its
+                        // timeout and must not hold every other root step;
+                        // the nonce file takes its own short lock.
+                        | Verb::Exec(_)
+                        // Report only.
+                        | Verb::Login(crate::login::LoginVerb::Status)
                 )
             {
                 assert!(v.takes_lock(), "{v:?}");

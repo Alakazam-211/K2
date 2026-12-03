@@ -4,19 +4,29 @@
  * Primary set is vendored from Lobe Icons (MIT) — see
  * `src/renderer/assets/llm-icons/NOTICE.md` for attribution. The Lobe
  * SVGs use `width="1em" height="1em"` and a mix of hardcoded brand
- * fills (claude/codex/gemini/copilot) and `fill="currentColor"` for
- * monochrome marks (cursor/goose/ollama/opencode). We inline the
- * markup via `?raw` so `currentColor` resolves against the wrapper's
- * `color` — set to `--color-text-primary` so monochrome icons stay
- * legible on dark backgrounds and would adapt to a future light theme.
+ * fills (claude/codex/gemini/antigravity/copilot) and
+ * `fill="currentColor"` for monochrome marks (cursor/goose/ollama/
+ * opencode). We inline the markup via `?raw` so `currentColor` resolves
+ * against the wrapper's `color` — set to `--color-text-primary` so
+ * monochrome icons stay legible on dark backgrounds and would adapt to a
+ * future light theme.
  *
  * Anything not covered by Lobe (aider) falls through to the inline
- * SVG below.
+ * SVG below; only an unknown CLI gets the generic `>_` prompt.
+ *
+ * Several marks (Antigravity, Gemini, Codex, Copilot, Hermes) carry
+ * `<mask>`, `<filter>` or gradient defs referenced by `url(#id)`. The
+ * same icon renders many times on one page (tabs, preset bar, chat
+ * history), and duplicate ids resolve to the FIRST copy in the document:
+ * when that copy sits in a hidden subtree the reference breaks and the
+ * mark vanishes. `scopeSvgIds` suffixes every id per instance.
  */
 
+import { useId, useMemo } from 'react'
 import claudeSvg from '@/assets/llm-icons/claude.svg?raw'
 import codexSvg from '@/assets/llm-icons/codex.svg?raw'
 import geminiSvg from '@/assets/llm-icons/gemini.svg?raw'
+import antigravitySvg from '@/assets/llm-icons/antigravity.svg?raw'
 import copilotSvg from '@/assets/llm-icons/copilot.svg?raw'
 import grokSvg from '@/assets/llm-icons/grok.svg?raw'
 import cursorSvg from '@/assets/llm-icons/cursor.svg?raw'
@@ -42,6 +52,12 @@ interface AgentIconProps {
 const LOBE_ICON_RULES: Array<{ match: string | RegExp; svg: string }> = [
   { match: 'claude', svg: claudeSvg },
   { match: 'codex', svg: codexSvg },
+  // Google Antigravity: the preset label, or its `agy` binary as a bare
+  // command, with flags, or as a full path (`/home/u/.local/bin/agy`,
+  // `C:\Users\u\agy.exe`). Before Gemini so a label naming both stays
+  // Antigravity. `agy` must stand alone: "stagy" or "agyx" stay unknown.
+  { match: 'antigravity', svg: antigravitySvg },
+  { match: /(^|[\s/\\])agy(\.exe)?(\s|$)/, svg: antigravitySvg },
   { match: 'gemini', svg: geminiSvg },
   { match: 'copilot', svg: copilotSvg },
   { match: 'grok', svg: grokSvg },
@@ -54,40 +70,63 @@ const LOBE_ICON_RULES: Array<{ match: string | RegExp; svg: string }> = [
   { match: /\bpi\b/, svg: piSvg },
 ]
 
-export default function AgentIcon({ agent, size = 14, className = '' }: AgentIconProps): React.JSX.Element {
+/** The vendored mark for `agent` (label, command, path or provider id),
+ *  or null when it falls back to an inline SVG (aider, or `>_`). */
+export function agentIconSvg(agent: string): string | null {
   const normalized = agent.toLowerCase().trim()
-
   for (const rule of LOBE_ICON_RULES) {
     const hit = typeof rule.match === 'string'
       ? normalized.includes(rule.match)
       : rule.match.test(normalized)
-    if (hit) {
-      // Lobe SVGs declare `width="1em" height="1em"`, so setting
-      // fontSize on the wrapper sizes the icon. `color` resolves
-      // `fill="currentColor"` for the monochrome marks; brand-colored
-      // marks ignore it because their fills are hardcoded hex values.
-      return (
-        <span
-          className={className}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: size,
-            height: size,
-            fontSize: size,
-            color: 'var(--color-text-primary)',
-            flexShrink: 0,
-          }}
-          dangerouslySetInnerHTML={{ __html: rule.svg }}
-        />
-      )
-    }
+    if (hit) return rule.svg
+  }
+  return null
+}
+
+/** Suffix every `id="…"` in `svg` and each `url(#…)` / `href="#…"`
+ *  reference to one of those ids, so copies on one page never share an
+ *  id. Markup without ids comes back unchanged. */
+export function scopeSvgIds(svg: string, suffix: string): string {
+  const ids = new Set(Array.from(svg.matchAll(/\bid="([^"]+)"/g), (m) => m[1]))
+  if (ids.size === 0) return svg
+  return svg
+    .replace(/\bid="([^"]+)"/g, (_m, id: string) => `id="${id}-${suffix}"`)
+    .replace(/url\(#([^)]+)\)/g, (m, id: string) => (ids.has(id) ? `url(#${id}-${suffix})` : m))
+    .replace(/href="#([^"]+)"/g, (m, id: string) => (ids.has(id) ? `href="#${id}-${suffix}"` : m))
+}
+
+export default function AgentIcon({ agent, size = 14, className = '' }: AgentIconProps): React.JSX.Element {
+  // useId's «r1» / :r1: characters aren't safe inside url(#…).
+  const instance = useId().replace(/[^A-Za-z0-9_-]/g, '')
+  const svg = agentIconSvg(agent)
+  const scoped = useMemo(() => (svg ? scopeSvgIds(svg, instance) : null), [svg, instance])
+
+  if (scoped) {
+    // Lobe SVGs declare `width="1em" height="1em"`, so setting
+    // fontSize on the wrapper sizes the icon. `color` resolves
+    // `fill="currentColor"` for the monochrome marks; brand-colored
+    // marks ignore it because their fills are hardcoded hex values.
+    return (
+      <span
+        className={className}
+        style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          width: size,
+          height: size,
+          fontSize: size,
+          color: 'var(--color-text-primary)',
+          flexShrink: 0,
+        }}
+        dangerouslySetInnerHTML={{ __html: scoped }}
+      />
+    )
   }
 
   const s = size
 
-  switch (normalized) {
+  switch (agent.toLowerCase().trim()) {
     case 'aider':
       return (
         <svg width={s} height={s} viewBox="0 0 24 24" fill="none" className={className} style={{ flexShrink: 0 }}>

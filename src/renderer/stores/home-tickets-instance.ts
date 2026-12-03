@@ -13,17 +13,24 @@ import { roleAllowsRoom } from '@/lib/host-pool'
 import { serverIdForHost } from '@/lib/server-ids'
 import type { ReportedFeatureKey } from '@/lib/reported-features'
 import { onFeedbackChanged } from '@/stores/session-events'
-import { useConnectHostStore } from '@/stores/connect-host'
+import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { fetchMyTickets, fetchWaitingCount } from '@/components/Feedback/feedback-api'
 import { homeTicketsBadge, type HomeTicketsBadge } from '@/lib/home-tickets'
 import { createHomeTicketsEngine, type HomeTicketsEngine, type HomeTicketsHold, type HomeTicketsServerRef } from './home-tickets'
+
+/** A saved entry that would pass for this computer's own server (its id or
+ *  host key is `local`): left out, as Server Profiles does, since it can't
+ *  be told apart from this computer here. */
+function looksLocal(h: ConnectHost): boolean {
+  return h.id === LOCAL_HOME_HOST || homeHostKey(h) === LOCAL_HOME_HOST
+}
 
 /** This computer, then every saved server you can open (not Voice & Chat
  *  only), in the switcher's order. */
 export function connectedTicketServers(): HomeTicketsServerRef[] {
   const out: HomeTicketsServerRef[] = []
   if (!isWebClient()) out.push({ hostKey: LOCAL_HOME_HOST, label: LOCAL_SCOPE_LABEL })
-  for (const h of openableHosts(useConnectHostStore.getState().hosts)) {
+  for (const h of openableHosts(useConnectHostStore.getState().hosts.filter((x) => !looksLocal(x)))) {
     const key = homeHostKey(h)
     if (!out.some((r) => r.hostKey === key)) out.push({ hostKey: key, label: h.label || h.hostname })
   }
@@ -89,6 +96,18 @@ export async function prepareTicketServer(hostKey: string): Promise<HomeServerPr
   })
 }
 
+/** Which servers Home reads, and which saved entry and login answers for
+ *  each (never a token, only whether one is held). */
+export function ticketServersSignature(): string {
+  const hosts = useConnectHostStore.getState().hosts
+  return connectedTicketServers()
+    .map((r) => {
+      const saved = r.hostKey === LOCAL_HOME_HOST ? null : savedHostForKey(hosts, r.hostKey)
+      return saved ? `${r.hostKey}|${saved.id}|${saved.username ?? ''}|${saved.token ? 1 : 0}` : r.hostKey
+    })
+    .join('\n')
+}
+
 let engine: HomeTicketsEngine | null = null
 
 /** The one Home Tickets engine of this window. */
@@ -110,11 +129,13 @@ export function homeTicketsEngine(): HomeTicketsEngine {
     setInterval: (fn, ms) => setInterval(fn, ms),
     clearInterval: (h) => clearInterval(h as ReturnType<typeof setInterval>),
   })
-  // A saved server added, removed or re-keyed: read the list again (a
-  // removed one's rows drop at once).
-  let lastKeys = connectedTicketServers().map((r) => r.hostKey).join('\n')
+  // A saved server added, removed or re-keyed, or which saved entry (and
+  // login) answers for an address changed (two entries at one address, one
+  // removed): read the list again, so a removed one's rows and its socket
+  // drop at once.
+  let lastKeys = ticketServersSignature()
   useConnectHostStore.subscribe(() => {
-    const keys = connectedTicketServers().map((r) => r.hostKey).join('\n')
+    const keys = ticketServersSignature()
     if (keys === lastKeys) return
     lastKeys = keys
     const e = engine

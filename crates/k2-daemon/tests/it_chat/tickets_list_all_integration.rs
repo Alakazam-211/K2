@@ -597,9 +597,18 @@ async fn list_all_me_a_member_named_like_the_owner_display_name() {
         };
         let by_name = seed_linked_ticket("assigned by the shared name", "waiting", &["TLMsame"]);
         let owners = seed_linked_ticket("assigned to owner", "waiting", &["owner"]);
-        let mut both = vec![by_name.clone(), owners.clone()];
+        // The shared name is the Member's username, so it is theirs alone:
+        // the owner's display name stops matching once a login has it.
+        assert_eq!(list(OWNER_TOKEN), vec![owners.clone()], "owner: `owner` only, the shared name is the Member's");
+        assert_eq!(list(member.as_str()), vec![by_name.clone()], "member: its username only, never `owner`");
+        // With no login of that name, an old ticket assigned to the display
+        // name is still the owner's.
+        connect_users::remove_user("tlmsame").expect("remove_user");
+        let mut both = vec![by_name, owners];
         both.sort();
-        assert_eq!(list(OWNER_TOKEN), both, "owner: owner + display name");
-        assert_eq!(list(member.as_str()), vec![by_name], "member: its username only, never `owner`");
+        // (the removed login's session is gone; only the owner reads now)
+        let mut got = list(OWNER_TOKEN);
+        got.sort();
+        assert_eq!(got, both, "owner: `owner` + its display name when no login has it");
     });
 }

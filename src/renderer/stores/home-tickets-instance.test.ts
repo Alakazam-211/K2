@@ -22,7 +22,7 @@ vi.mock('@/lib/host-pool-instance', () => ({
   },
 }))
 
-import { prepareTicketServer } from './home-tickets-instance'
+import { connectedTicketServers, prepareTicketServer, ticketServersSignature } from './home-tickets-instance'
 import { createHomeTicketsEngine } from './home-tickets'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import {
@@ -204,5 +204,27 @@ describe('a username typed in with the owner key still saved (N1)', () => {
     noteServerVersion(t.hostKey, '0.47.0', ['tickets-list-all', 'tickets-list-me'])
     expect(await prepareTicketServer(t.hostKey)).toBeNull()
     expect(homeScopeIsKeyOnly(t)).toBe(false)
+  })
+})
+
+describe('the servers Home reads', () => {
+  it('a saved server called local (on 443) is never taken for this computer (N4)', () => {
+    const named: ConnectHost = { ...LOGIN, id: 'x', hostname: 'local', port: 443, secure: true }
+    const byId: ConnectHost = { ...LOGIN, id: 'local', hostname: 'other.example', port: 443, secure: true }
+    useConnectHostStore.setState({ hosts: [named, byId, LOGIN], activeHost: 'local' } as never)
+    const keys = connectedTicketServers().map((r) => r.hostKey)
+    expect(keys.filter((k) => k === 'local')).toHaveLength(1)
+    expect(keys).not.toContain('other.example')
+    expect(keys).toContain(scopeForHost(LOGIN).hostKey)
+  })
+
+  it('two saved entries at one address: removing the one with the login changes what Home reads (N3)', () => {
+    const twin: ConnectHost = { ...LOGIN, id: 'l2', username: undefined, token: '' }
+    useConnectHostStore.setState({ hosts: [LOGIN, twin], activeHost: 'local' } as never)
+    const before = ticketServersSignature()
+    useConnectHostStore.setState({ hosts: [twin], activeHost: 'local' } as never)
+    expect(connectedTicketServers().map((r) => r.hostKey)).toContain(scopeForHost(LOGIN).hostKey)
+    expect(ticketServersSignature()).not.toBe(before)
+    expect(ticketServersSignature()).not.toContain('session')
   })
 })

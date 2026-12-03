@@ -216,6 +216,24 @@ describe('the Home Tickets engine', () => {
     expect(f.mineCalls.length).toBeGreaterThan(before)
   })
 
+  it('a server that goes to sign-in on its own read loses its socket at once (no full refresh needed)', async () => {
+    const { f, deps } = fake()
+    f.servers = [{ hostKey: 'a', label: 'A' }]
+    f.mine = { a: async () => [row('a1')] }
+    f.count = { a: 1 }
+    const e = createHomeTicketsEngine(deps)
+    e.acquire('page')
+    await e.refresh()
+    await flush()
+    expect([...f.subs.keys()]).toEqual(['a'])
+    // Its next read (from its own socket) finds it signed out.
+    f.pre = { a: { state: 'sign-in', detail: 'Sign in' } }
+    await e.refresh('a')
+    await flush()
+    expect(e.store.getState().servers.a.state).toBe('sign-in')
+    expect([...f.subs.keys()]).toEqual([])
+  })
+
   it('"Show closed" asks each server for all=1', async () => {
     const { f, deps } = fake()
     f.servers = [{ hostKey: 'a', label: 'A' }]

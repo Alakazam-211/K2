@@ -246,6 +246,14 @@ export function createHomeTicketsEngine(deps: HomeTicketsDeps): HomeTicketsEngin
     }
   }
 
+  // Any server's state changing (one server's own refresh, a socket's
+  // nudge, a retry) closes or opens its socket at once, not only after the
+  // next full refresh.
+  store.subscribe((s, prev) => {
+    if (poll === null) return
+    if (s.servers !== prev.servers || s.order !== prev.order) resubscribe()
+  })
+
   const tick = (): void => {
     // Servers with a socket follow it; the rest (and every count while only
     // the badge holds the engine) are read on the poll.

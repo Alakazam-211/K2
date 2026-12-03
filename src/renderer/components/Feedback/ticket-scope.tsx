@@ -15,6 +15,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useIsYouAuthor } from '@/components/Settings/sections/useNotifyPrefs'
 import { fetchTicketWhoami } from './useTicketMe'
 import { primaryScope, type ServerScope } from '@/kessel/server-scope'
+import { activeHostKey, useConnectHostStore } from '@/stores/connect-host'
 import {
   assignFeedback,
   commentFeedback,
@@ -103,11 +104,17 @@ export function useTicketScope(): ServerScope {
   return useContext(TicketScopeContext) ?? primaryScope()
 }
 
-/** True inside a Home view of a ticket on a server that isn't driven as the
- *  window's own (a provider is present). Such a ticket has no agent
- *  terminal and no "Open in window" (both are the window's server's). */
+/** True for a ticket (in a Home view) on a server other than the one this
+ *  window is on. Such a ticket has no agent terminal, no Thread pane and no
+ *  "Open in window" (all three are the window's server's). A ticket on the
+ *  window's own server keeps them, though its requests still go through its
+ *  pinned Home scope. Re-read when the window switches servers. */
 export function useTicketIsElsewhere(): boolean {
-  return useContext(TicketScopeContext) !== null
+  const scope = useContext(TicketScopeContext)
+  // Subscribed so a server switch re-renders; the answer is the scope's.
+  useConnectHostStore((s) => activeHostKey(s.activeHost))
+  if (!scope) return false
+  return !scope.isWindowHost()
 }
 
 type ResolveStatus = Parameters<typeof resolveFeedback>[1]

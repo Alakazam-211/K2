@@ -296,9 +296,14 @@ pub fn my_assignee_names(
         // 0.46.0: ownerDisplayName is no longer shown anywhere, but older
         // tickets may be assigned to it — it still MATCHES as "me" so they
         // don't fall off "Waiting on me". New assignments use the linked
-        // username (`resolve_owner_from`).
+        // username (`resolve_owner_from`). A name that is also a login's
+        // username is that login's, never the owner's: the display name
+        // counts for the owner only while no user has it as a username.
         if let Some(display) = owner_display_name.map(str::trim).filter(|d| !d.is_empty()) {
-            names.push(display.to_string());
+            let a_login_has_it = people.users.iter().any(|u| u.username.trim().eq_ignore_ascii_case(display));
+            if !a_login_has_it {
+                names.push(display.to_string());
+            }
         }
         names.extend(people.linked.iter().map(|l| l.trim().to_string()));
         names.extend(people.owner_aliases());
@@ -399,6 +404,9 @@ mod badge_me_tests {
         );
         // An unlinked user stays just themself.
         assert_eq!(my_assignee_names(false, Some("julie"), Some("Rosita"), &people), vec!["julie"]);
+        // The owner's display name is a login's username: it is that
+        // login's, never the owner's too.
+        assert_eq!(my_assignee_names(true, None, Some(" Julie "), &people), vec!["owner", "zoe"]);
         // Unlinked: the owner token is not zoe (zoe is an Admin, not the sole Owner).
         let unlinked = People { users: people.users.clone(), linked: Vec::new() };
         assert_eq!(my_assignee_names(true, None, None, &unlinked), vec!["owner"]);

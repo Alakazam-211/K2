@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   engine: null as unknown,
   refresh: vi.fn(async () => undefined),
   setShowClosed: vi.fn(async () => undefined),
-  opened: [] as Array<{ id: string; scopeId: string | null; homeView: string | null; cue: string | null }>,
+  opened: [] as Array<{ id: string; scopeId: string | null; elsewhere: boolean; homeView: string | null; cue: string | null }>,
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
@@ -30,7 +30,7 @@ vi.mock('./FeedbackItemView', async () => {
       const sc = scope.useTicketScope()
       const elsewhere = scope.useTicketIsElsewhere()
       const cue = scope.useTicketServerCue()
-      h.opened.push({ id, scopeId: elsewhere ? sc.id : null, homeView: sc.homeView ?? null, cue: cue?.label ?? null })
+      h.opened.push({ id, scopeId: sc.id, elsewhere, homeView: sc.homeView ?? null, cue: cue?.label ?? null })
       return <div data-testid="detail">{id}</div>
     },
   }
@@ -142,9 +142,11 @@ describe('Home Tickets', () => {
     const local = h.opened.find((o) => o.id === 'a')
     const remote = h.opened.find((o) => o.id === 'c')
     // Every Home row is pinned to its server by host key, the window’s own
-    // included (never the window’s live scope); only another server gets the cues.
-    expect(local).toMatchObject({ scopeId: 'host:local', homeView: 'tickets', cue: null })
-    expect(remote).toMatchObject({ scopeId: 'host:studio.k2.dev', homeView: 'tickets', cue: 'studio' })
+    // included (never the window’s live scope). The window’s own server’s
+    // ticket keeps its Thread, terminal and Open in window (not elsewhere);
+    // only another server is elsewhere and gets the cues.
+    expect(local).toMatchObject({ scopeId: 'host:local', elsewhere: false, homeView: 'tickets', cue: null })
+    expect(remote).toMatchObject({ scopeId: 'host:studio.k2.dev', elsewhere: true, homeView: 'tickets', cue: 'studio' })
   })
 
   it('Closed is folded; opening it reads the closed tickets', () => {
@@ -153,7 +155,11 @@ describe('Home Tickets', () => {
     expect(screen.queryByText('T z')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Closed/ }))
     expect(screen.getByText('T z')).toBeTruthy()
-    expect(h.setShowClosed).toHaveBeenCalledWith(true)
+    expect(h.setShowClosed).toHaveBeenLastCalledWith(true)
+    // Folded again: the all-tickets read stops.
+    fireEvent.click(screen.getByRole('button', { name: /Closed/ }))
+    expect(screen.queryByText('T z')).toBeNull()
+    expect(h.setShowClosed).toHaveBeenLastCalledWith(false)
   })
 
   it('empty: every server answered and nothing is assigned', () => {

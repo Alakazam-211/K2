@@ -205,9 +205,10 @@ export function HomeTicketsView(): React.JSX.Element {
   const shownCount = searched.waiting.length + searched.answered.length
   const now = Date.now()
 
-  // The first open of Closed reads each server's closed tickets too.
+  // Opening Closed reads each server's closed tickets too; folding it again
+  // goes back to the open ones only (no all-tickets reads while folded).
   useEffect(() => {
-    if (closedOpen) void engine.setShowClosed(true)
+    void engine.setShowClosed(closedOpen)
   }, [closedOpen, engine])
 
   const onMutated = useCallback((): void => {

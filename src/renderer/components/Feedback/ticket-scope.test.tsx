@@ -16,10 +16,12 @@ vi.mock('@/components/Settings/sections/useNotifyPrefs', () => ({
   useIsYouAuthor: () => (a: string) => a === 'owner' || a === 'rosita',
 }))
 
-import { TicketScopeProvider, useTicketDraftKey, useTicketIsYou } from './ticket-scope'
+import { TicketScopeProvider, useTicketDraftKey, useTicketIsElsewhere, useTicketIsYou } from './ticket-scope'
 import type { ServerScope } from '@/kessel/server-scope'
 
-const B = { id: 'host:b.k2.dev', hostKey: 'b.k2.dev', isRemote: true } as unknown as ServerScope
+const B = { id: 'host:b.k2.dev', hostKey: 'b.k2.dev', isRemote: true, isWindowHost: () => false } as unknown as ServerScope
+/** The window's own server, pinned as a Home scope. */
+const OWN = { id: 'host:local', hostKey: 'local', isRemote: false, isWindowHost: () => true } as unknown as ServerScope
 
 afterEach(() => {
   cleanup()
@@ -53,5 +55,22 @@ describe('useTicketIsYou', () => {
     const { result } = renderHook(() => useTicketIsYou(), { wrapper })
     await waitFor(() => expect(h.whoami).toHaveBeenCalled())
     expect(result.current('rosita')).toBe(false)
+  })
+})
+
+describe('useTicketIsElsewhere (Kessel Steward N2)', () => {
+  it('the window’s own server, pinned: not elsewhere (Thread, Open in window and the terminal stay)', () => {
+    const own = ({ children }: { children: React.ReactNode }): React.JSX.Element => (
+      <TicketScopeProvider scope={OWN}>{children}</TicketScopeProvider>
+    )
+    expect(renderHook(() => useTicketIsElsewhere(), { wrapper: own }).result.current).toBe(false)
+  })
+
+  it('another server: elsewhere', () => {
+    expect(renderHook(() => useTicketIsElsewhere(), { wrapper }).result.current).toBe(true)
+  })
+
+  it('no provider: the window’s own view', () => {
+    expect(renderHook(() => useTicketIsElsewhere()).result.current).toBe(false)
   })
 })

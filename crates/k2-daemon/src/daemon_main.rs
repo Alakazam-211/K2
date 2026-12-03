@@ -228,7 +228,9 @@ mod quiet_error_box_tests {
 /// the home's move lock (`boot_move_lock`) nor says anything about it: its
 /// output is its child's, or a protocol. The same conditions as the
 /// dispatch in `run` (raw argv here; a vault-run child's arguments after its
-/// `--` never count, since `--vault-run` is decided first).
+/// `--` never count, since `--vault-run` is decided first). Only a build
+/// with the bridge has the move lock.
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 pub(crate) fn runs_as_helper(raw_args: &[std::ffi::OsString]) -> bool {
     let first = raw_args.get(1);
     first.is_some_and(|a| a == crate::vault::run::ARG)

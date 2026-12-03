@@ -592,6 +592,14 @@ fn decide_one(
         let mode = super::actions::password_reset::gate_answer(req, opts.mode.as_deref(), opts.reveal, via)?;
         applied_opts = AnswerOpts { reveal: opts.reveal, mode: Some(mode), always: d == Decision::Always, always_token: None };
     }
+    // A join link's line (0.47.1): the same screen rule, before anything
+    // is decided.
+    if matches!(d, Decision::Allow | Decision::Always) && super::actions::compute_join_links::is_reveal(&req.action) {
+        if !(opts.reveal && !matches!(via, "phone" | "terminal")) {
+            return Err(err(403, REVEAL_NEEDS_SCREEN, super::actions::compute_join_links::REVEAL_HINT));
+        }
+        applied_opts.reveal = true;
+    }
 
     // `publish.pin`: Allow never carries a PIN. The site must have one first,
     // from K2's own form. Refused here, before anything is decided.

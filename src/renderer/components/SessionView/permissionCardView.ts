@@ -167,7 +167,8 @@ export interface PermissionItem {
 }
 
 /** The modes of a card that shows its approver a secret once. */
-export type RevealMode = 'password' | 'link' | 'email'
+/** `join-link` (0.47.1): a compute join link's one line, for the owner who approves. */
+export type RevealMode = 'password' | 'link' | 'email' | 'join-link'
 
 export interface PermissionReveal {
   mode: RevealMode
@@ -176,7 +177,7 @@ export interface PermissionReveal {
 
 function readReveal(raw: unknown): PermissionReveal | null {
   if (!isObj(raw)) return null
-  const mode = raw.mode === 'password' || raw.mode === 'link' || raw.mode === 'email' ? raw.mode : null
+  const mode = raw.mode === 'password' || raw.mode === 'link' || raw.mode === 'email' || raw.mode === 'join-link' ? raw.mode : null
   return mode ? { mode, emailOffered: raw.emailOffered === true } : null
 }
 
@@ -538,13 +539,14 @@ export function permissionAnswerBody(addr: string, id: string, a: PermissionAnsw
  *  or (no front door) a code. Kept in the card's component state only:
  *  never a store, storage or a log. */
 export interface RevealedSecret {
-  mode: 'password' | 'link'
+  mode: 'password' | 'link' | 'join-link'
   username: string
   app: string
   /** The password, the link or the code. */
   value: string
-  /** `code`: the box has no front door page, so the person enters a code. */
-  kind: 'password' | 'link' | 'code'
+  /** `code`: the box has no front door page, so the person enters a code.
+   *  `join-line`: a compute join link's line (`compute.join-link.create`). */
+  kind: 'password' | 'link' | 'code' | 'join-line'
   /** How long the card shows it (seconds). */
   secs: number
 }
@@ -552,7 +554,23 @@ export interface RevealedSecret {
 /** The answer's `forYou` for a password reset, or null. */
 export function forYouSecret(answer: unknown): RevealedSecret | null {
   const f = (answer as { forYou?: unknown } | null)?.forYou
-  if (!isObj(f) || f.kind !== 'apps.user-password-reset') return null
+  if (!isObj(f)) return null
+  if (f.kind === 'compute.join-link.create') {
+    // The line a machine pastes (0.47.1). `username` carries the link's
+    // label, `app` its uses, for the title.
+    const line = str(f.line)
+    if (!/^curl -fsSL https?:\/\/\S+ \| sudo sh -s -- \S+/.test(line)) return null
+    const uses = num(f.uses)
+    return {
+      mode: 'join-link',
+      kind: 'join-line',
+      username: str(f.label),
+      app: uses ? `${uses} use${uses === 1 ? '' : 's'}` : '',
+      value: line,
+      secs: Math.max(5, Math.min(300, num(f.revealSecs) ?? 120)),
+    }
+  }
+  if (f.kind !== 'apps.user-password-reset') return null
   const secs = Math.max(5, Math.min(300, num(f.revealSecs) ?? 60))
   const base = { username: str(f.username), app: str(f.app), secs }
   if (f.mode === 'password' && str(f.secret)) return { ...base, mode: 'password', kind: 'password', value: str(f.secret) }

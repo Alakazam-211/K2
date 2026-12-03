@@ -1383,6 +1383,31 @@ ADDING A MACHINE (owner, or an agent with "Let this agent manage compute nodes")
   blocked by design and falls back to the code. Smoke one-click from a
   built app.
 
+ADDING MACHINES WITH A JOIN LINK (0.47.1; making a link: the owner only)
+  One reusable link for many machines. On the controller, outside K2:
+    k2 compute join-link create --uses 10 --expires 7d --label "ryzen pool"
+  It prints ONE line, shown once (the code is stored only as a hash):
+    curl -fsSL https://you.k2.dev/cli/compute/join.sh | sudo sh -s -- CODE
+  Paste it on each machine (Linux, or a Mac with Apple silicon; not
+  Windows yet). The script downloads the k2-node build this server
+  checked, compares its SHA-256, and runs k2-node setup with the code on
+  stdin. Append --leave-homes to keep the human's home folder as it is.
+  Each machine takes one use and arrives PENDING. Then, once:
+    k2 compute join-link list        who waits, and what each says about
+                                     itself (unverified until it attaches)
+    k2 compute node approve --all    (or name them; the owner only)
+    k2 compute node reject <name>    remove one that shouldn't be there
+  Turn a link off any time: k2 compute join-link revoke <id>. A used-up,
+  expired or revoked link tells the machine so in plain words.
+  --pre-approve makes machines take jobs at once with no approval: off by
+  default, and never on a card.
+  An agent: `k2 compute join-link create` is refused with owner_only; with
+  permission cards on, the refusal ends with its Ask with: line
+  (compute.join-link.create). The line is shown to the person who
+  approves, once, never to the agent. Approving machines is the owner's
+  too (compute.join.approve nodes=<n,…>). A managing agent may list,
+  revoke links and reject machines.
+
 ADMIN (looking after the machines; the "Let this agent operate compute
 nodes" switch, Permissions tab → Compute, which your owner turns on;
 separate from "Let this agent use compute nodes")

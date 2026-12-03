@@ -27,41 +27,47 @@ SERVER="@@SERVER@@"
 TOOLS="cc gcc make cmake cargo rustc python3 pkg-config clang git"
 
 say() { printf '%s\n' "$*"; }
-die() { printf 'join: %s\n' "$*" >&2; exit 1; }
+die() { printf '%s\n' "$*" >&2; exit 1; }
+# The machine's words (K2 Design's spec §6): plain, no internal names.
+CANT="This machine can't join yet"
+EVERY_OS="Linux, and Macs with Apple silicon, can join."
 
 CODE="${1:-}"
 HOME_FLAG="--private-home"
 case "${2:-}" in
     "") ;;
     --leave-homes) HOME_FLAG="--no-private-home" ;;
-    *) die "unknown option: $2 (the line takes the code, then optionally --leave-homes)" ;;
+    *) die "Unknown option: $2. Copy the line again from the Compute page." ;;
 esac
-[ -n "$CODE" ] || die "pass the join code: curl -fsSL $SERVER/cli/compute/join.sh | sudo sh -s -- <code>"
+[ -n "$CODE" ] || die "That isn't a whole join code. Copy the line again from the Compute page."
 case "$CODE" in
     [0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z]-[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z].[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
-    *) die "that doesn't look like a join code (XXXXX-XXXXX.0123456789abcdef); copy the whole line again" ;;
+    *) die "That isn't a whole join code. Copy the line again from the Compute page." ;;
 esac
-[ "$(id -u)" = "0" ] || die "run it with sudo: curl -fsSL $SERVER/cli/compute/join.sh | sudo sh -s -- <code>"
+[ "$(id -u)" = "0" ] || die "Run it with sudo: joining sets the machine up as root."
 
 case "$(uname -s)" in
     Linux) OS=linux ;;
     Darwin) OS=macos ;;
-    *) die "this machine's OS ($(uname -s)) can't be a compute node yet (Linux and macOS on Apple silicon can)" ;;
+    *) die "$CANT: $(uname -s) isn't supported. $EVERY_OS" ;;
 esac
 case "$(uname -m)" in
     x86_64|amd64) ARCH=x86_64 ;;
     aarch64|arm64) ARCH=aarch64 ;;
-    *) die "no k2-node build for this CPU ($(uname -m))" ;;
+    *) die "$CANT: its CPU ($(uname -m)) isn't supported. $EVERY_OS" ;;
 esac
-[ "$OS/$ARCH" != "macos/x86_64" ] || die "no k2-node build for Intel Macs; Macs with Apple silicon can join"
+[ "$OS/$ARCH" != "macos/x86_64" ] || die "$CANT: Intel Macs aren't supported. $EVERY_OS"
+OS_WORD=Linux
+[ "$OS" = linux ] || OS_WORD=macOS
+say "Checking this machine: $OS_WORD, $ARCH"
 
-command -v curl >/dev/null 2>&1 || die "curl is needed"
+command -v curl >/dev/null 2>&1 || die "$CANT: it needs curl."
 if command -v sha256sum >/dev/null 2>&1; then
     sha() { sha256sum "$1" | cut -d' ' -f1; }
 elif command -v shasum >/dev/null 2>&1; then
     sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
 else
-    die "sha256sum or shasum is needed to check the download"
+    die "$CANT: it needs sha256sum or shasum to check the download."
 fi
 
 TMP="$(mktemp -d)"
@@ -70,19 +76,20 @@ trap 'rm -rf "$TMP"' EXIT INT TERM
 
 # 2. Which build, and the SHA-256 the server checked.
 INFO="$(curl -fsS "$SERVER/cli/compute/join/node?os=$OS&arch=$ARCH")" \
-    || die "the server couldn't say which k2-node to use for $OS-$ARCH (see above); try again in a minute"
+    || die "Couldn't join $SERVER: it can't offer the job runner for this machine right now (above). Try again later."
 field() { printf '%s' "$INFO" | tr ',{}' '\n\n\n' | sed -n "s/^ *\"$1\" *: *\"\\([^\"]*\\)\".*/\\1/p" | head -n 1; }
 URL="$(field url)"
 WANT="$(field sha256)"
 VERSION="$(field version)"
-[ -n "$URL" ] && [ -n "$WANT" ] || die "the server's answer had no build for $OS-$ARCH: $INFO"
-case "$URL" in https://*) ;; *) die "refusing a k2-node download that isn't https: $URL" ;; esac
+[ -n "$URL" ] && [ -n "$WANT" ] || die "Couldn't join $SERVER: it named no job runner for this machine. Try again later."
+case "$URL" in https://*) ;; *) die "Couldn't join $SERVER: it named a download that isn't https, so nothing was installed." ;; esac
 
 # 3. Download and check.
-say "Downloading k2-node $VERSION for $OS-$ARCH…"
-curl -fsSL -o "$TMP/k2-node" "$URL" || die "download failed: $URL"
+curl -fsSL -o "$TMP/k2-node" "$URL" || die "The download didn't finish, so nothing was installed. Try again later."
 GOT="$(sha "$TMP/k2-node")"
-[ "$GOT" = "$WANT" ] || die "the download's SHA-256 ($GOT) isn't the one the server checked ($WANT); refusing it"
+# The SHA-256 must be the one the server checked (its release signature).
+[ "$GOT" = "$WANT" ] || die "The download didn't match the server's checksum, so nothing was installed. Try again later."
+say "Getting the job runner $VERSION from $SERVER… checksum matches"
 chmod 755 "$TMP/k2-node"
 
 # 4. What this machine says about itself (shown on the owner's card as
@@ -126,8 +133,8 @@ set -- setup "$HOME_FLAG" --controller "$SERVER" --enroll - --name "$NAME" \
 if [ -n "$HUMAN" ] && [ "$HUMAN" != root ]; then
     set -- "$@" --human "$HUMAN"
 fi
-say "Joining $SERVER as $NAME…"
-"$TMP/k2-node" "$@" < "$TMP/code" || die "k2-node setup failed (above). Nothing was approved on the server."
+say "Asking to join…"
+"$TMP/k2-node" "$@" < "$TMP/code" || die "Couldn't join $SERVER: the reason is above."
 say ""
-say "This machine asked to join $SERVER (the name it got is in k2-node's line above)."
-say "It waits for the owner's approval: the Compute page, or @@CLI@@ compute node approve <name>."
+say "Joined $SERVER (the name it got, and the 6-digit code on this machine, are above)."
+say "Unless the link approves machines by itself, this machine waits for the owner's approval: the Compute page, or @@CLI@@ compute node approve <name>."

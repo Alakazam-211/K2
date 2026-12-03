@@ -31,12 +31,15 @@ export function clock(secs: number): string {
 }
 
 function title(r: RevealedSecret): string {
+  if (r.kind === 'join-line') return r.username ? `Join line for compute machines: ${r.username}` : 'Join line for compute machines'
   if (r.kind === 'password') return `New password for ${r.username}`
   if (r.kind === 'code') return `One-time code for ${r.username}`
   return `Set-password link for ${r.username}`
 }
 
 function hint(r: RevealedSecret): string {
+  if (r.kind === 'join-line')
+    return `Paste it on each machine (Linux, or a Mac with Apple silicon). Each one waits for your approval on the Compute page before it takes a job.`
   if (r.kind === 'password') return `Give it to ${r.username} yourself. The next time they sign in, ${PRODUCT_NAME} asks them to choose a new password.`
   if (r.kind === 'code') return `This box has no web address for ${PRODUCT_NAME}'s set-password page yet: give ${r.username} this code with the password they should set.`
   return `Give it to ${r.username} yourself. It works once, for 24 hours; they choose their own password.`
@@ -105,8 +108,11 @@ export function PermissionReveal({
   const copy = async (): Promise<void> => {
     try {
       await navigator.clipboard.writeText(secret.value)
-      copiedRef.current = true
       setCopied(true)
+      // A join line is pasted on several machines: it stays on the
+      // clipboard (the person pastes it, then revokes the link when done).
+      if (secret.kind === 'join-line') return
+      copiedRef.current = true
       setDeadline((d) => Math.min(d, now() + AFTER_COPY_SECS * 1000))
     } catch {
       setCopied(false)
@@ -155,8 +161,16 @@ export function PermissionReveal({
         {hint(secret)}
       </div>
       <div data-testid="permission-reveal-clock" className="text-[10px]" style={{ color: MUTED }}>
-        Shown once, only to you. Gone in {clock(left)}, or when you close it{copied ? '' : ' or 10 s after you copy it'}. Your clipboard
-        may keep a copy. Lost it? Reset them again in Settings → User Access.
+        {secret.kind === 'join-line' ? (
+          <>
+            Shown once, only to you. Gone in {clock(left)}, or when you close it. Lost it? Revoke the link and make a new one on the Compute page.
+          </>
+        ) : (
+          <>
+            Shown once, only to you. Gone in {clock(left)}, or when you close it{copied ? '' : ' or 10 s after you copy it'}. Your clipboard
+            may keep a copy. Lost it? Reset them again in Settings → User Access.
+          </>
+        )}
       </div>
     </div>
   )

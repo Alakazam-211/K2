@@ -419,6 +419,8 @@ fn request_as(workspace_id: &str, session_id: &str, body: &Map<String, Value>, a
     super::actions::compute_node_remove::pin(spec.id, &mut values);
     // `federation.peer-*` (0.47.2): the fingerprint the server's name matched.
     super::actions::federation_peer::pin(spec.id, &mut values);
+    // `compute.join.approve` (0.47.1): the asked machines' ids, pinned.
+    super::actions::compute_join_links::pin(spec.id, &mut values);
     let why = match check_why(str_field(body, "why")) {
         Ok(w) => w,
         Err(r) => return r,

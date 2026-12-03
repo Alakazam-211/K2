@@ -10,7 +10,7 @@ fn the_script_names_this_server_and_holds_no_secret() {
     assert!(s.contains("SERVER=\"https://acme.k2.dev\""), "this server's address is baked in");
     assert!(!s.contains("@@"), "every placeholder is filled: {}", s.lines().filter(|l| l.contains("@@")).collect::<Vec<_>>().join("\n"));
     assert!(s.contains("/cli/compute/join/node?os=$OS&arch=$ARCH"), "asks this server which build");
-    assert!(s.contains("isn't the one the server checked"), "refuses a download whose SHA-256 differs");
+    assert!(s.contains("didn't match the server's checksum, so nothing was installed"), "refuses a download whose SHA-256 differs");
     assert!(s.contains("--enroll - --name") && s.contains("< \"$TMP/code\""), "the code reaches k2-node on stdin only");
     assert!(s.contains("--label \"join.os=$OS\"") && s.contains("join.tools_missing"), "the machine's own facts ride as join.* labels");
     // The served script carries no code shape at all, only the pattern it checks.

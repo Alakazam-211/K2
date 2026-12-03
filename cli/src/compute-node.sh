@@ -31,6 +31,39 @@ print(json.dumps({"code": v["enroll"], "expiresAt": v["expiresAt"], "name": v["n
             _compute_call POST /cli/compute/nodes/confirm "$body" tcp
             printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; v=json.load(sys.stdin); print("%s is active. %s" % (v["node"], v["next"]))'
             ;;
+        approve|reject)
+            # Machines that joined by a join link and wait (0.47.1,
+            # prd-compute-join-links-v1 §5). Approve is the owner's alone:
+            # an agent, a managing one too, is refused, and with permission
+            # cards on that refusal ends with the daemon's Ask with: line
+            # (k2 permission request compute.join.approve nodes=<n,…>).
+            # Reject: the owner, an Admin or a managing agent.
+            local ap_all=0 ap_nodes=()
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --all) ap_all=1; shift ;;
+                    -*) echo "usage: k2 compute node $sub <node>… | --all" >&2; exit 2 ;;
+                    *) ap_nodes+=("$1"); shift ;;
+                esac
+            done
+            { [ "$ap_all" = "1" ] || [ ${#ap_nodes[@]} -gt 0 ]; } || { echo "usage: k2 compute node $sub <node>… | --all (k2 compute join-link list shows who waits)" >&2; exit 2; }
+            if [ "$ap_all" = "1" ]; then
+                body="$(_compute_json K2_CJ_all_b=1)"
+            else
+                body="$(_compute_json K2_CJ_nodes_j="$(printf '%s\n' "${ap_nodes[@]}" | python3 -c 'import json,sys; print(json.dumps([l for l in sys.stdin.read().split("\n") if l]))')")"
+            fi
+            local ap_path=/cli/compute/nodes/approve
+            [ "$sub" = "reject" ] && ap_path=/cli/compute/nodes/reject
+            _compute_call POST "$ap_path" "$body" tcp
+            printf '%s' "$_CP_BODY" | K2_AP_SUB="$sub" python3 -c 'import json,os,sys
+v = json.load(sys.stdin)
+done = v.get("approved" if os.environ["K2_AP_SUB"] == "approve" else "rejected") or []
+verb = "approved" if os.environ["K2_AP_SUB"] == "approve" else "rejected (removed)"
+if done: print("%s: %s" % (verb, ", ".join(done)))
+for s in v.get("skipped") or []: print("skipped %s: %s" % (s["node"], s["why"]))
+if not done and not (v.get("skipped") or []): print("no machine is waiting")
+if v.get("autoGranted"): print("granted to: %s" % ", ".join(v["autoGranted"]))'
+            ;;
         remove|rm)
             # The owner's alone: the daemon refuses an agent, a managing one
             # too. With permission cards on, that refusal ends with the
@@ -1241,4 +1274,94 @@ cmd_compute_share() {
     printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
 v=json.load(sys.stdin); o=lambda b: "on" if b else "off"
 print("share by offering: %s · offers to this server: %s · seat requests from other servers: %s" % (o(v["byAssign"]), o(v["offersIn"]), o(v["seatRequestsIn"])))'
+}
+
+# k2 compute join-link create|list|revoke (0.47.1, prd-compute-join-links-v1):
+# one reusable link with a use count and an expiry; each machine runs ONE
+# pasted line and waits for the owner's approval (k2 compute node approve).
+cmd_compute_join_link() {
+    local sub="${1:-}"
+    shift 2>/dev/null || true
+    local body
+    case "$sub" in
+        create|new)
+            # The owner's alone (a terminal outside K2, or Settings). An
+            # agent is refused; with permission cards on, the refusal ends
+            # with the Ask with: line (compute.join-link.create), and the
+            # line is shown to the person who approves, never the agent.
+            local jl_uses="" jl_exp="" jl_label="" jl_os="" jl_home="" jl_pre=0 jl_json=0
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --uses) _need_value "$@"; jl_uses="${2:-}"; shift 2 ;;
+                    --expires) _need_value "$@"; jl_exp="${2:-}"; shift 2 ;;
+                    --label) _need_value "$@"; jl_label="${2:-}"; shift 2 ;;
+                    --os) _need_value "$@"; jl_os="${2:-}"; shift 2 ;;
+                    --leave-homes) jl_home=leave; shift ;;
+                    --pre-approve) jl_pre=1; shift ;;
+                    --json) jl_json=1; shift ;;
+                    *) echo "usage: k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--json]" >&2; exit 2 ;;
+                esac
+            done
+            [ -z "$jl_uses" ] || [[ "$jl_uses" =~ ^[0-9]+$ ]] || { echo "usage: --uses is a number (1 to 100)" >&2; exit 2; }
+            local jl_pre_b=""
+            [ "$jl_pre" = "1" ] && jl_pre_b=1
+            body="$(_compute_json K2_CJ_uses_n="$jl_uses" K2_CJ_expires="$jl_exp" K2_CJ_label="$jl_label" K2_CJ_os="$jl_os" K2_CJ_home="$jl_home" K2_CJ_preApprove_b="$jl_pre_b")"
+            _compute_call POST /cli/compute/join-links/create "$body" tcp
+            if [ "$jl_json" = "1" ]; then
+                printf '%s\n' "$_CP_BODY"
+                exit 0
+            fi
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys
+v = json.load(sys.stdin)
+l = v["link"]
+print("Join link %s%s: %d use%s, until %s." % (l["id"], " (%s)" % l["label"] if l.get("label") else "", l["uses"], "" if l["uses"] == 1 else "s", __import__("time").strftime("%Y-%m-%d %H:%M", __import__("time").localtime(l["expiresAt"]))))
+print("")
+print("On each machine (Linux, or a Mac with Apple silicon), paste:")
+print("")
+print("    " + v["line"])
+print("")
+print(v["note"])'
+            ;;
+        list|ls|"")
+            local jl_json=0
+            [ "${1:-}" = "--json" ] && jl_json=1
+            _compute_call GET /cli/compute/join-links ""
+            if [ "$jl_json" = "1" ]; then
+                printf '%s\n' "$_CP_BODY"
+                exit 0
+            fi
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys,time
+v = json.load(sys.stdin)
+links = v.get("links") or []
+if not links: print("No join links. Make one: k2 compute join-link create --uses 10 --expires 7d")
+for l in links:
+    print("%-16s %-9s %3d/%-3d used  until %s%s%s" % (l["id"], l["state"], l["used"], l["uses"], time.strftime("%Y-%m-%d %H:%M", time.localtime(l["expiresAt"])), "  PRE-APPROVED" if l.get("preApprove") else "", "  " + l["label"] if l.get("label") else ""))
+p = v.get("pending") or []
+if p:
+    print("")
+    print("Waiting for approval (what each machine says about itself is unverified):")
+    for n in p:
+        s = n.get("says") or {}
+        facts = " ".join(x for x in [s.get("os"), s.get("os_version"), s.get("arch")] if x)
+        extra = []
+        if s.get("cpus"): extra.append("%s CPUs" % s["cpus"])
+        if s.get("mem_mb", "").isdigit(): extra.append("%d GB" % round(int(s["mem_mb"]) / 1024))
+        if s.get("disk_free_gb"): extra.append("%s GB free" % s["disk_free_gb"])
+        if s.get("tools_missing"): extra.append("missing " + s["tools_missing"])
+        sas = "  code %s" % n["sas"] if n.get("sas") else ""
+        print("  %-20s %s  %s  via %s (%s)%s" % (n["name"], facts, " · ".join(extra), n.get("linkLabel") or n.get("linkId"), n.get("route") or "?", sas))
+    print("")
+    print("Approve: k2 compute node approve --all   (or name them)   Reject: k2 compute node reject <name>")'
+            ;;
+        revoke|off)
+            [ -n "${1:-}" ] || { echo "usage: k2 compute join-link revoke <id> (k2 compute join-link list)" >&2; exit 2; }
+            body="$(_compute_json K2_CJ_id="$1")"
+            _compute_call POST /cli/compute/join-links/revoke "$body" tcp
+            printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; l=json.load(sys.stdin)["link"]; print("%s is off: no machine can join with it now (%d of %d uses were used). Machines that joined stay as they are." % (l["id"], l["used"], l["uses"]))'
+            ;;
+        *)
+            echo "usage: k2 compute join-link create|list|revoke (k2 study compute: ADDING MACHINES WITH A JOIN LINK)" >&2
+            exit 2
+            ;;
+    esac
 }

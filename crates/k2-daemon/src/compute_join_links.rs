@@ -119,16 +119,21 @@ fn node_build(params: &HashMap<String, String>) -> R<Value> {
 pub(crate) fn pending_json(conn: &rusqlite::Connection, n: &store::NodeRow, show_sas: bool) -> Value {
     let u = jl::use_for_node(conn, &n.id);
     let link = jl::link_of(n.enrolled_by.as_deref()).and_then(|id| jl::get(conn, id));
+    let now = compute::now();
+    let asked = u.as_ref().and_then(|u| u.facts.get(ASKED_NAME).cloned());
     let mut v = json!({
         "id": n.id,
         "name": n.name,
+        // The name the machine asked for, when the server changed it.
+        "askedName": asked.filter(|a| a != &n.name),
         "fingerprint": n.fingerprint,
         "joinedAt": n.enrolled_at,
         "linkId": jl::link_of(n.enrolled_by.as_deref()),
         "linkLabel": link.as_ref().and_then(|l| l.label.clone()),
+        "link": link.as_ref().map(|l| l.view(now)),
         "route": u.as_ref().map(|u| u.route.clone()),
         "nodeVersion": u.as_ref().and_then(|u| u.node_version.clone()),
-        "says": u.as_ref().map(|u| u.facts.clone()).unwrap_or_default(),
+        "says": u.as_ref().map(|u| { let mut f = u.facts.clone(); f.remove(ASKED_NAME); f }).unwrap_or_default(),
         "verified": ["name", "fingerprint", "joinedAt", "linkId", "route"],
         "unverified": ["says", "nodeVersion"],
     });
@@ -148,14 +153,58 @@ fn list(who: &Who, mgr: Option<&Manager>) -> R<Value> {
     let now = compute::now();
     let db = k2_core::db::shared();
     let conn = db.lock();
-    let links: Vec<Value> = jl::list(&conn).iter().map(|l| l.view(now)).collect();
+    let refused = refusals_since(&conn, now - 86_400);
+    let links: Vec<Value> = jl::list(&conn)
+        .iter()
+        .filter_map(|l| {
+            let uses = jl::uses_of_link(&conn, &l.id);
+            let ended = l.ended_at(now, uses.iter().map(|u| u.joined_at).max());
+            if ended.is_some_and(|e| now - e > jl::ENDED_SHOWN_SECS) {
+                return None;
+            }
+            let mut v = l.view(now);
+            v["endedAt"] = ended.into();
+            v["refused"] = refused.get(&l.id).cloned().unwrap_or_default().into();
+            Some(v)
+        })
+        .collect();
     let pending: Vec<Value> = pending_nodes(&conn).iter().map(|n| pending_json(&conn, n, who.is_owner())).collect();
     Ok(json!({
         "links": links,
         "pending": pending,
+        "throttledUntil": jl::throttled_until(),
+        "canCreate": who.is_owner(),
+        "canApprove": who.is_owner(),
         "limits": {"liveLinks": jl::MAX_LIVE_LINKS, "pendingByLink": jl::MAX_PENDING_BY_LINK, "maxUses": jl::MAX_USES, "maxExpiresSecs": jl::MAX_TTL_SECS},
         "note": "what a machine says about itself (says) is unverified until you approve it and it attaches",
     }))
+}
+
+/// A join's own words about the name it asked for (kept beside the facts).
+pub(crate) const ASKED_NAME: &str = "asked_name";
+
+/// Per link, the joins it turned away since `since`, by reason:
+/// `[{code, count, lastAt}]`, newest reason first.
+fn refusals_since(conn: &rusqlite::Connection, since: i64) -> HashMap<String, Vec<Value>> {
+    let mut by: HashMap<String, BTreeMap<String, (u64, i64)>> = HashMap::new();
+    let Ok(mut stmt) = conn.prepare("SELECT at, detail_json FROM compute_events WHERE kind = 'join_refused' AND at >= ?1") else {
+        return HashMap::new();
+    };
+    let rows = stmt.query_map(rusqlite::params![since], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)));
+    for (at, d) in rows.into_iter().flatten().flatten() {
+        let Ok(d) = serde_json::from_str::<Value>(&d) else { continue };
+        let (Some(link), Some(code)) = (d["link"].as_str(), d["reason"].as_str()) else { continue };
+        let e = by.entry(link.to_string()).or_default().entry(code.to_string()).or_insert((0, 0));
+        e.0 += 1;
+        e.1 = e.1.max(at);
+    }
+    by.into_iter()
+        .map(|(link, codes)| {
+            let mut v: Vec<(String, u64, i64)> = codes.into_iter().map(|(c, (n, at))| (c, n, at)).collect();
+            v.sort_by(|a, b| b.2.cmp(&a.2));
+            (link, v.into_iter().map(|(code, count, last)| json!({"code": code, "count": count, "lastAt": last})).collect())
+        })
+        .collect()
 }
 
 // ── create / revoke ──────────────────────────────────────────────────
@@ -188,10 +237,18 @@ fn new_link_from(v: &Value, allow_pre_approve: bool) -> R<NewLink> {
     Ok(n)
 }
 
+/// `owner_only`, in this verb's words.
+fn owner_only_for(r: crate::compute_routes::Refusal, what: &str) -> crate::compute_routes::Refusal {
+    if r.code != codes::OWNER_ONLY {
+        return r;
+    }
+    crate::compute_routes::Refusal { hint: format!("only the server's owner can {what}."), ..r }
+}
+
 fn create(who: &Who, body: &[u8]) -> R<Value> {
     // Never under "Allow managing compute nodes": a link lets machines
     // ask to receive this server's jobs. An agent asks on a card.
-    need_owner(who)?;
+    need_owner(who).map_err(|r| owner_only_for(r, "make a join link"))?;
     let v = json_body(body)?;
     let n = new_link_from(&v, true)?;
     create_as(who, &n, s(&v, "via").unwrap_or("cli"), None)
@@ -318,7 +375,17 @@ fn asked_nodes(v: &Value) -> R<Vec<store::NodeRow>> {
 }
 
 fn approve(who: &Who, body: &[u8]) -> R<Value> {
-    need_owner(who)?;
+    if let Err(r) = need_owner(who).map_err(|r| owner_only_for(r, "approve machines")) {
+        // The machines it asked for, by name, so the refusal's card
+        // (`compute.join.approve nodes=`) names exactly them.
+        if r.code == codes::OWNER_ONLY {
+            let names: Vec<String> = json_body(body).ok().and_then(|v| asked_nodes(&v).ok()).unwrap_or_default().into_iter().map(|n| n.name).collect();
+            if !names.is_empty() {
+                return Err(r.with("nodes", names.join(",")));
+            }
+        }
+        return Err(r);
+    }
     let v = json_body(body)?;
     let nodes = asked_nodes(&v)?;
     approve_as(who, &nodes, None)
@@ -353,17 +420,24 @@ pub(crate) fn not_approvable(n: &store::NodeRow) -> Option<String> {
 fn approve_as(who: &Who, nodes: &[store::NodeRow], asked_by: Option<&str>) -> R<Value> {
     let by = who.label();
     let mut approved: Vec<String> = Vec::new();
+    let mut approved_ids: Vec<String> = Vec::new();
     let mut skipped: Vec<Value> = Vec::new();
     let mut granted_all: Vec<String> = Vec::new();
     for n in nodes {
+        // As it is now (approved or removed since the card drew).
+        let n = &{
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            store::node_by_id(&conn, &n.id).unwrap_or_else(|| n.clone())
+        };
         if let Some(why) = not_approvable(n) {
-            skipped.push(json!({"node": n.name, "why": why}));
+            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "why": why}));
             continue;
         }
         let db = k2_core::db::shared();
         let conn = db.lock();
         if let Err(e) = store::confirm_node(&conn, &n.id, &by, compute::now()) {
-            skipped.push(json!({"node": n.name, "why": e}));
+            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "why": e}));
             continue;
         }
         let link = jl::link_of(n.enrolled_by.as_deref()).map(str::to_string);
@@ -391,6 +465,7 @@ fn approve_as(who: &Who, nodes: &[store::NodeRow], asked_by: Option<&str>) -> R<
             }
         }
         approved.push(n.name.clone());
+        approved_ids.push(n.id.clone());
     }
     if let Some(a) = asked_by {
         k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
@@ -406,7 +481,7 @@ fn approve_as(who: &Who, nodes: &[store::NodeRow], asked_by: Option<&str>) -> R<
         k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "node_confirmed"}));
     }
     let handles: Vec<String> = granted_all.iter().map(|w| ws_handle(w)).collect();
-    Ok(json!({"ok": true, "approved": approved, "skipped": skipped, "autoGranted": handles}))
+    Ok(json!({"ok": true, "approved": approved, "approvedIds": approved_ids, "skipped": skipped, "autoGranted": handles}))
 }
 
 fn reject(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
@@ -415,21 +490,23 @@ fn reject(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     let nodes = asked_nodes(&v)?;
     let by = mgr.map(|m| m.label.clone()).unwrap_or_else(|| who.label());
     let mut rejected = Vec::new();
+    let mut rejected_ids: Vec<String> = Vec::new();
     let mut skipped = Vec::new();
     for n in &nodes {
         if let Some(why) = not_approvable(n) {
-            skipped.push(json!({"node": n.name, "why": why}));
+            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "why": why}));
             continue;
         }
         let db = k2_core::db::shared();
         let conn = db.lock();
         if let Err(e) = store::revoke_node(&conn, &n.id, &by, compute::now()) {
-            skipped.push(json!({"node": n.name, "why": e}));
+            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "why": e}));
             continue;
         }
         jl::decide_use(&conn, &n.id, "rejected", &by, compute::now());
         store::record_event(&conn, &by, "join_reject", Some(&n.id), None, None, json!({"name": n.name, "link": jl::link_of(n.enrolled_by.as_deref())}));
         rejected.push(n.name.clone());
+        rejected_ids.push(n.id.clone());
         drop(conn);
         if let Some(m) = mgr {
             crate::compute_manage::audit(m, "join-reject", &n.name, &[]);
@@ -438,7 +515,7 @@ fn reject(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     if !rejected.is_empty() {
         k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "node_removed"}));
     }
-    Ok(json!({"ok": true, "rejected": rejected, "skipped": skipped}))
+    Ok(json!({"ok": true, "rejected": rejected, "rejectedIds": rejected_ids, "skipped": skipped}))
 }
 
 // ── the enroll socket ────────────────────────────────────────────────
@@ -447,8 +524,9 @@ fn reject(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
 pub(crate) enum LinkJoin {
     /// No link has this code: the caller tries the one-time code book.
     NotALink,
-    /// The link matched but can't take this machine: `(code, message)`.
-    Refused(&'static str, String),
+    /// The link matched but can't take this machine: `(code, message,
+    /// the link's id)`.
+    Refused(&'static str, String, String),
     /// One use taken: the name this machine gets, the link and the facts.
     Taken { name: String, link: LinkRow, facts: BTreeMap<String, String> },
 }
@@ -471,23 +549,28 @@ pub(crate) fn take_for_enroll(binding: &str, proposed: &str, node_fp: &str, labe
     let conn = db.lock();
     let link = match jl::take_use(&conn, binding, now) {
         None => return LinkJoin::NotALink,
-        Some(Err(r)) => return LinkJoin::Refused(r.code(), r.message()),
+        Some(Err(r)) => {
+            // Which link turned it away (K2 Design G1): the same lookup.
+            let id = jl::lookup(&conn, binding).map(|l| l.id).unwrap_or_default();
+            return LinkJoin::Refused(r.code(), r.message(), id);
+        }
         Some(Ok(l)) => l,
     };
-    let (_, facts) = jl::split_facts(labels);
+    let (_, mut facts) = jl::split_facts(labels);
+    facts.insert(ASKED_NAME.to_string(), proposed.chars().take(64).collect());
     let give_back = |code: &'static str, msg: String| {
         jl::give_back(&conn, &link.id);
-        LinkJoin::Refused(code, msg)
+        LinkJoin::Refused(code, msg, link.id.clone())
     };
     if let (Some(want), Some(got)) = (link.os.as_deref(), facts.get("os")) {
         if want != got {
-            return give_back("join_link_os", format!("this join link is for {want} machines, and this one is {got}"));
+            return give_back("join_link_os", format!("this join link is for {} machines", jl::os_word(want)));
         }
     }
     if !link.pre_approve && jl::pending_by_link_count(&conn) >= jl::MAX_PENDING_BY_LINK {
         return give_back(
             "join_pending_full",
-            format!("{} machines are waiting for the owner's approval; the owner approves or removes some first", jl::MAX_PENDING_BY_LINK),
+            format!("{} machines are waiting for approval; ask the owner to approve or remove some first", jl::MAX_PENDING_BY_LINK),
         );
     }
     let Some(name) = jl::pick_name(proposed, node_fp, |n| store::live_node_by_name(&conn, n).is_some()) else {

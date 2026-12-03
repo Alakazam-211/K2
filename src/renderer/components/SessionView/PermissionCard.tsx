@@ -393,6 +393,7 @@ const REVEAL_ALLOW_LABEL: Record<RevealMode, string> = {
   password: 'Allow: show me a password',
   link: 'Allow: show me a link',
   email: 'Allow: email them a link',
+  'join-link': 'Allow: show me the join line',
 }
 
 /** K2's card for putting a site behind a PIN (`publish_cards`). */

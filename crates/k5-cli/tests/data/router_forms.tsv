@@ -994,6 +994,8 @@ compute provenance	-	compute receipt	cli/src/compute-command.sh:cmd_compute	comp
 compute verify	-	compute receipt	cli/src/compute-command.sh:cmd_compute	compute verify	y	parsed
 compute node add	-	-	cli/src/compute-node.sh:cmd_compute_node	compute node add	y	parsed
 compute node confirm	-	-	cli/src/compute-node.sh:cmd_compute_node	compute node confirm	-	parsed
+compute node approve	-	-	cli/src/compute-node.sh:cmd_compute_node	compute node approve	-	parsed
+compute node reject	-	compute node approve	cli/src/compute-node.sh:cmd_compute_node	compute node reject	-	parsed
 compute node remove	-	-	cli/src/compute-node.sh:cmd_compute_node	compute node remove	-	parsed
 compute node rm	-	compute node remove	cli/src/compute-node.sh:cmd_compute_node	-	-	parsed
 compute node retire	-	-	cli/src/compute-node.sh:cmd_compute_node	compute node retire	-	parsed
@@ -1043,6 +1045,14 @@ compute node rollout resume	-	compute node rollout show	cli/src/compute-node.sh:
 compute node rollout stop	-	compute node rollout show	cli/src/compute-node.sh:cmd_compute_node	-	-	parsed
 compute node wall	-	-	cli/src/compute-node.sh:cmd_compute_node	compute node wall	-	parsed
 compute node alerts	-	-	cli/src/compute-node.sh:cmd_compute_node	compute node alerts	-	parsed
+compute join-link	-	-	cli/src/compute-command.sh:cmd_compute	-	-	parsed
+compute join-links	-	compute join-link	cli/src/compute-command.sh:cmd_compute	-	-	parsed
+compute join-link create	-	-	cli/src/compute-node.sh:cmd_compute_join_link	compute join-link create	y	parsed
+compute join-link new	-	compute join-link create	cli/src/compute-node.sh:cmd_compute_join_link	-	-	parsed
+compute join-link list	-	-	cli/src/compute-node.sh:cmd_compute_join_link	compute join-link list	y	parsed
+compute join-link ls	-	compute join-link list	cli/src/compute-node.sh:cmd_compute_join_link	-	-	parsed
+compute join-link revoke	-	-	cli/src/compute-node.sh:cmd_compute_join_link	compute join-link revoke	-	parsed
+compute join-link off	-	compute join-link revoke	cli/src/compute-node.sh:cmd_compute_join_link	-	-	parsed
 compute shared	-	-	cli/src/compute-command.sh:cmd_compute	compute shared	y	parsed
 compute shared list	-	-	cli/src/compute-node.sh:cmd_compute_shared	-	-	parsed
 compute shared ls	-	compute shared list	cli/src/compute-node.sh:cmd_compute_shared	-	-	parsed

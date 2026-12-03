@@ -497,8 +497,8 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
                 link_join = Some((LinkUse(Some(link)), facts));
                 (entry, "code")
             }
-            crate::compute_join_links::LinkJoin::Refused(code, msg) => {
-                audit("node", "join_refused", None, serde_json::json!({"reason": code, "route": route_label(ingress), "fp": node_fp}));
+            crate::compute_join_links::LinkJoin::Refused(code, msg, link) => {
+                audit("node", "join_refused", None, serde_json::json!({"reason": code, "link": link, "route": route_label(ingress), "fp": node_fp}));
                 return refuse(&mut ws, code, &msg).await;
             }
             crate::compute_join_links::LinkJoin::NotALink => match compute::enroll::take(&binding) {
@@ -508,7 +508,7 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
                     audit("node", "enroll_refused", None, serde_json::json!({"reason": r.code(), "route": route_label(ingress), "fp": node_fp}));
                     let msg = match r {
                         compute::enroll::CodeRefusal::LockedOut => "too many wrong codes: every waiting code was voided; ask the owner for a new one",
-                        compute::enroll::CodeRefusal::Invalid => "the enroll code is wrong, used, or expired",
+                        compute::enroll::CodeRefusal::Invalid => "the code is wrong, used or expired",
                     };
                     return refuse(&mut ws, r.code(), msg).await;
                 }

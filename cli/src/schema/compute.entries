@@ -533,6 +533,55 @@
       "flags": []
     },
     {
+      "name": "compute node approve",
+      "usage": "k2 compute node approve <node>... | --all",
+      "description": "Approve machines that joined with a join link and wait (--all: every one waiting now). The owner's alone; an agent asks on a card (compute.join.approve).",
+      "args": [{"name": "node", "required": false}],
+      "flags": [
+        {"name": "--all", "arg": null, "description": "Every machine waiting for approval now."}
+      ]
+    },
+    {
+      "name": "compute node reject",
+      "usage": "k2 compute node reject <node>... | --all",
+      "description": "Remove machines that joined with a join link and still wait. Owner, Admin, or an agent that may manage compute nodes.",
+      "args": [{"name": "node", "required": false}],
+      "flags": [
+        {"name": "--all", "arg": null, "description": "Every machine waiting for approval now."}
+      ]
+    },
+    {
+      "name": "compute join-link create",
+      "usage": "k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--json]",
+      "description": "Make one reusable join link: each machine runs one pasted line and waits for your approval. Shown once. The owner's alone; an agent asks on a card (compute.join-link.create) and never sees the line.",
+      "args": [],
+      "flags": [
+        {"name": "--uses", "arg": "N", "description": "How many machines may join with it (1 to 100, default 10)."},
+        {"name": "--expires", "arg": "DURATION", "description": "How long it works: 30m, 24h, 7d (10 minutes to 30 days, default 7d)."},
+        {"name": "--label", "arg": "TEXT", "description": "A name for the link, shown on the approval card."},
+        {"name": "--os", "arg": "linux|macos", "description": "Only machines of this system may join with it."},
+        {"name": "--leave-homes", "arg": null, "description": "Don't make the machine's human home folder private (the default makes it private)."},
+        {"name": "--pre-approve", "arg": null, "description": "Machines that join take jobs at once, with no approval. Off by default."},
+        {"name": "--json", "arg": null, "description": "JSON output."}
+      ]
+    },
+    {
+      "name": "compute join-link list",
+      "usage": "k2 compute join-link list [--json]",
+      "description": "The join links (never a code) with uses left and expiry, and the machines waiting for approval with what each says about itself. Owner, Admin, or an agent that may manage compute nodes.",
+      "args": [],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "JSON output."}
+      ]
+    },
+    {
+      "name": "compute join-link revoke",
+      "usage": "k2 compute join-link revoke <id>",
+      "description": "Turn a join link off now. Machines that joined with it stay as they are. Owner, Admin, or an agent that may manage compute nodes.",
+      "args": [{"name": "id", "required": true}],
+      "flags": []
+    },
+    {
       "name": "compute node rename",
       "usage": "k2 compute node rename <old> <new>",
       "description": "Rename a node. Owner or admin (refused for agents and inside K2 terminals, unless \"Let this agent manage compute nodes\" is on for that agent).",

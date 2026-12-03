@@ -223,6 +223,8 @@ else: print(v.get("state", "ok"))'
             ;;
         receipt|provenance|verify) cmd_compute_provenance "$sub" "$@" ;;
         node) cmd_compute_node "$@" ;;
+        # One reusable join link per batch of machines (0.47.1).
+        join-link|join-links) cmd_compute_join_link "$@" ;;
         # Share by offering (0.46.20): offers made to this server, and the
         # share switches.
         shared) cmd_compute_shared "$@" ;;

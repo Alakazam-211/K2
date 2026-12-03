@@ -438,6 +438,10 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // 0.47.1 (Kessel Steward): unpair or block a paired server.
     "federation.peer-unpair",
     "federation.peer-block",
+    // 0.47.1 (prd-compute-join-links-v1 §6): a join link (its line shown
+    // to the approver only), and approving machines that joined by one.
+    "compute.join-link.create",
+    "compute.join.approve",
 ];
 
 /// `git.land`: the sidecar and its branch tip the refusal names.
@@ -542,6 +546,23 @@ const OUTBOX_DROP_ROW: Row = Row {
 /// `federation.peer-*` (0.47.1): the server the refused body named.
 const PEER_PARAMS: &[(&str, &[ParamFrom])] = &[("peer", &[ParamFrom::Body("/peer")])];
 
+/// Compute join links' walls (0.47.1): a link the refused body asked
+/// for, and the machines a refused approval named (`error.nodes`).
+const JOIN_LINK_CREATE_ROW: Row = Row {
+    params: &[
+        ("uses", &[ParamFrom::Body("/uses")]),
+        ("expires", &[ParamFrom::Body("/expires")]),
+        ("label", &[ParamFrom::Body("/label")]),
+        ("os", &[ParamFrom::Body("/os")]),
+    ],
+    ..row(ask("compute.join-link.create", Floor::Owner), code(403, "owner_only"), super::actions::compute_join_links::CREATE_ROUTE, POST)
+};
+const JOIN_APPROVE_ROW: Row = Row {
+    params: &[("nodes", &[ParamFrom::Response("/error/nodes")])],
+    needs: Some("/error/nodes"),
+    ..row(ask("compute.join.approve", Floor::Owner), code(403, "owner_only"), super::actions::compute_join_links::APPROVE_ROUTE, POST)
+};
+
 /// `k2 settings set ciPreview true`'s body (0.46.17), and its route.
 const CI_PREVIEW_ON: &[(&str, &str)] = &[("/ciPreview", "true")];
 const CI_SETTINGS_ROUTE: &str = super::actions::ci_preview::SETTINGS_ROUTE;
@@ -642,6 +663,8 @@ pub(crate) const ROWS: &[Row] = &[
     Row { params: PEER_PARAMS, ..row(ask("federation.peer-unpair", Floor::Admin), code(403, "owner_only"), crate::federation_peer_revoke::UNPAIR_ROUTE, POST) },
     Row { params: PEER_PARAMS, ..row(ask("federation.peer-block", Floor::Admin), code(403, "owner_only"), crate::federation_peer_revoke::BLOCK_ROUTE, POST) },
     row(Target::Cannot { r#where: super::actions::federation_peer::UNBLOCK_WHERE }, code(403, "owner_only"), crate::federation_peer_revoke::UNBLOCK_ROUTE, POST),
+    JOIN_LINK_CREATE_ROW,
+    JOIN_APPROVE_ROW,
     // 0.46.18: `k2 compute node pinned-only <node> on|off` refuses every
     // agent, a compute manager too, so compute.manage (the row above) was
     // no answer ("already on", and still refused). It asks for its own
@@ -3059,7 +3082,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 120);
+        assert_eq!(V1_ACTIONS.len(), 122);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

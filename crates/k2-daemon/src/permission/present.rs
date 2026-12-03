@@ -374,6 +374,9 @@ pub(crate) fn item_view(req: &PermissionRequest, spec: &ActionSpec) -> ItemView 
     values.extend(super::actions::fed_outbox_drop::card_values(spec.id, &ctx));
     // The server an unpair or block card names (0.47.1).
     values.extend(super::actions::federation_peer::card_values(spec.id, &ctx));
+    // A join link as it will be made, or the machines an approval names
+    // with what each says about itself (0.47.1).
+    values.extend(super::actions::compute_join_links::card_values(spec.id, &ctx));
     let why_text = req.updated_why.clone().unwrap_or_else(|| req.why.clone());
     let answer = decision_of(req).map(|d| AnswerView {
         decision: d.to_string(),
@@ -416,7 +419,11 @@ pub(crate) fn item_view(req: &PermissionRequest, spec: &ActionSpec) -> ItemView 
         note_box: NoteBox { allowed: false, max: limits::NOTE_MAX_CHARS, mine: None },
         answer,
         undo,
-        reveal: super::actions::password_reset::reveal_view(req),
+        reveal: super::actions::password_reset::reveal_view(req).or_else(|| {
+            // A join link's line (0.47.1): shown once to the approver.
+            super::actions::compute_join_links::is_reveal(&req.action)
+                .then(|| k2_core::permission::card::RevealView { mode: "join-link".into(), email_offered: false })
+        }),
         // K2's own form (0.46.17), from the catalog: clients know before
         // anyone taps Allow.
         form: spec.form.map(|f| f.id.to_string()),

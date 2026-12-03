@@ -576,6 +576,11 @@ compute node	1	cli/src/compute-command.sh:cmd_compute:node	compute	body,json,tab
 compute node add	2	cli/src/compute-node.sh:cmd_compute_node:add	none	none	out:no-request	-
 compute node confirm	1	cli/src/compute-node.sh:cmd_compute_node:confirm	compute	python	out:confirm	-
 compute node remove	1	cli/src/compute-node.sh:cmd_compute_node:remove	none	none	out:no-request	-
+compute node approve	1	cli/src/compute-node.sh:cmd_compute_node:approve	compute	json,python	candidate	3
+compute node reject	1	cli/src/compute-node.sh:cmd_compute_node:reject	compute	json,python	candidate	3
+compute join-link create	2	cli/src/compute-node.sh:cmd_compute_join_link:create	compute	body,python	candidate	3
+compute join-link list	2	cli/src/compute-node.sh:cmd_compute_join_link:list	compute	body,python	candidate	3
+compute join-link revoke	1	cli/src/compute-node.sh:cmd_compute_join_link:revoke	compute	python	candidate	3
 compute node rename	1	cli/src/compute-node.sh:cmd_compute_node:rename	compute	none	candidate	1
 compute node retire	1	cli/src/compute-node.sh:cmd_compute_node:retire	compute	python	candidate	3
 compute node pause	1	cli/src/compute-node.sh:cmd_compute_node:pause	compute	python	candidate	3

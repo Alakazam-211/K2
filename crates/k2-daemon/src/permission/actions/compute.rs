@@ -2243,7 +2243,8 @@ pub(crate) fn gate_git_setup(req: &k2_core::permission::request::PermissionReque
 
 /// The setup card is read on its own: nothing joins it, never "Allow all".
 pub(crate) fn never_batched(action: &str) -> bool {
-    action == GIT_SETUP.id
+    // A join link's card shows its approver the line (0.47.1).
+    action == GIT_SETUP.id || super::compute_join_links::never_batched(action)
 }
 
 pub(crate) fn actions() -> Vec<Registered> {

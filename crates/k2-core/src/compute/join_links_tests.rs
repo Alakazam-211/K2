@@ -213,6 +213,37 @@ fn the_throttle_counts_misses_in_a_window() {
     assert!(!t.throttled(1_000 + THROTTLE_WINDOW_SECS), "the oldest left the window");
 }
 
+/// While throttled, `until` says when the oldest miss leaves the window.
+#[test]
+fn the_throttle_says_when_it_lets_joins_in() {
+    let mut t = Throttle::default();
+    assert_eq!(t.until(1_000), None);
+    for i in 0..THROTTLE_MAX_MISSES as i64 {
+        t.note_miss(1_000 + i);
+    }
+    assert_eq!(t.until(1_100), Some(1_000 + THROTTLE_WINDOW_SECS));
+    // Two more: the third-oldest must leave.
+    t.note_miss(1_101);
+    t.note_miss(1_102);
+    assert_eq!(t.until(1_102), Some(1_002 + THROTTLE_WINDOW_SECS));
+    assert_eq!(t.until(1_002 + THROTTLE_WINDOW_SECS), None, "let in at exactly that time");
+}
+
+/// When a link stopped taking machines, for the list's 7-day window.
+#[test]
+fn a_link_says_when_it_ended() {
+    let c = conn();
+    let (_, l) = create(&c, &new(1), "owner", 1_000).unwrap();
+    assert_eq!(l.ended_at(1_500, None), None, "live");
+    let mut used = l.clone();
+    used.used = 1;
+    assert_eq!(used.ended_at(1_500, Some(1_200)), Some(1_200), "used up at its last use");
+    assert_eq!(l.ended_at(l.expires_at, None), Some(l.expires_at), "expired");
+    let r = revoke(&c, &l.id, "owner", 1_300).unwrap();
+    assert_eq!(r.ended_at(1_500, None), Some(1_300), "revoked");
+    assert_eq!(os_word("macos"), "macOS");
+}
+
 /// Two joins racing for the last use: one gets it.
 #[test]
 fn the_last_use_goes_once() {

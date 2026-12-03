@@ -75,6 +75,8 @@ pub(crate) mod voice_recording;
 pub(crate) mod compute;
 pub(crate) mod compute_node_remove;
 pub(crate) mod federation_peer;
+// Compute join links' cards (prd-compute-join-links-v1 §6, 0.47.1).
+pub(crate) mod compute_join_links;
 pub(crate) mod db_read;
 pub(crate) mod connections;
 pub(crate) mod docs;
@@ -231,6 +233,7 @@ pub(crate) fn all() -> Vec<Registered> {
     out.extend(compute_node_remove::actions());
     out.extend(fed_outbox_drop::actions());
     out.extend(federation_peer::actions());
+    out.extend(compute_join_links::actions());
     out.extend(sew::actions());
     out.extend(harness::actions());
     out.extend(vault::actions());
@@ -285,6 +288,7 @@ pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
     out.extend(compute_node_remove::not_cardable());
     out.extend(fed_outbox_drop::not_cardable());
     out.extend(federation_peer::not_cardable());
+    out.extend(compute_join_links::not_cardable());
     out.extend(sew::not_cardable());
     out.extend(harness::not_cardable());
     out.extend(vault::not_cardable());

@@ -157,6 +157,16 @@ impl LinkRow {
     pub fn uses_left(&self) -> u32 {
         self.uses.saturating_sub(self.used)
     }
+    /// When it stopped taking machines (revoked, expired, or its last use
+    /// at `last_use`), or `None` while live.
+    pub fn ended_at(&self, now: i64, last_use: Option<i64>) -> Option<i64> {
+        match self.state(now) {
+            LinkState::Live => None,
+            LinkState::Revoked => self.revoked_at,
+            LinkState::Expired => Some(self.expires_at),
+            LinkState::UsedUp => Some(last_use.unwrap_or(self.created_at)),
+        }
+    }
     /// The row for a list or a response, with its state.
     pub fn view(&self, now: i64) -> serde_json::Value {
         let mut v = serde_json::to_value(self).unwrap_or_default();
@@ -544,6 +554,15 @@ impl Throttle {
         self.sweep(now);
         self.misses.len() >= THROTTLE_MAX_MISSES
     }
+    /// When enough misses age out of the window to let joins in again.
+    pub fn until(&mut self, now: i64) -> Option<i64> {
+        if !self.throttled(now) {
+            return None;
+        }
+        // The miss that must leave: the (len - MAX + 1)th oldest.
+        let k = self.misses.len() + 1 - THROTTLE_MAX_MISSES;
+        self.misses.get(k - 1).map(|t| t + THROTTLE_WINDOW_SECS)
+    }
 }
 
 static THROTTLE: Mutex<Option<Throttle>> = Mutex::new(None);
@@ -560,6 +579,23 @@ pub fn note_miss() {
 pub fn throttled() -> bool {
     with_throttle(|t| t.throttled(super::now()))
 }
+
+/// While throttled: when the window lets joins in again.
+pub fn throttled_until() -> Option<i64> {
+    with_throttle(|t| t.until(super::now()))
+}
+
+/// The words a machine sees for a link that is for the other system.
+pub fn os_word(os: &str) -> &str {
+    match os {
+        "macos" => "macOS",
+        "linux" => "Linux",
+        other => other,
+    }
+}
+
+/// How long an ended link stays in the list (K2 Design G2).
+pub const ENDED_SHOWN_SECS: i64 = 7 * 86_400;
 
 /// Tests: start from no misses.
 #[cfg(any(test, feature = "test-util"))]

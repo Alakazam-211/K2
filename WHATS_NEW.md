@@ -129,6 +129,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Desktop app
 - **Turning on one of an agent's permissions asks you to confirm it's you**: Touch ID on the server's own Mac, otherwise your sign-in password or the vault password, in the app and in the web client. The confirm says which agent and which permissions it turns on, and covers that change only. Turning on a permission for every agent on the server (managing DNS, adding connections, messages from agents on other servers, sending email) asks for the same confirm. Turning a permission off needs no confirm, except turning off an agent's folder fence.
 - The small sync badge on the Home tab is gone. When Home sync has a real problem (it stopped, this computer was removed, or changes are waiting to sync), a short note at the top of the Home list says so, with **Open sync settings**. Settings → Home Sync is unchanged.
+- Typing in a Thread while the agent's terminal is still loading no longer makes the cursor jump to the start, and a message waiting for the agent sends only what you typed before pressing Enter.
 
 ### Accounts
 - **A Member or Voice & Chat login opens only agent tabs (Chat, LLM), not a plain shell tab; live tabs keep running.** It reads and types into only its own sessions and agent sessions, not shell tabs other people opened. A new plain shell tab needs an Admin or Owner login.

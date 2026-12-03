@@ -96,7 +96,6 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   'components/AIFileEditor/AIFileEditor.tsx',
   'components/AgentPersonaEditor/AgentPersonaEditor.tsx',
   'components/ConnectionGate.tsx',
-  'components/Feedback/FeedbackItemView.tsx',
   // Home M4: window-level surfaces about the window's own server.
   'components/FocusWindow/FocusWorkspaceHeader.tsx',
   'components/Feedback/FeedbackPage.tsx',
@@ -105,9 +104,10 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   'components/Settings/sections/MailReaderLogSection.tsx',
   'components/Settings/sections/inbox-watchers-batch.ts',
   // Tickets live on the window's own server: the chat rail and "me".
-  'components/Feedback/TicketAgentRail.tsx',
   'components/Feedback/TicketAgentTerminal.tsx',
   'components/Feedback/feedback-api.ts',
+  // The window's server is the default when no Home view names another.
+  'components/Feedback/ticket-scope.tsx',
   'components/Feedback/useTicketMe.ts',
   'components/FileViewerPane/CodeEditor.tsx',
   'components/GitInitDialog/GitInitDialog.tsx',

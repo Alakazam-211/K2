@@ -60,6 +60,7 @@ import {
   WINDOW_MOVED,
   homeValueProblem,
   mayWriteAs,
+  outcomeLine,
   profileDiffs,
   profileServers,
   readServerProfile,
@@ -128,6 +129,26 @@ describe('the listed servers', () => {
     expect([own[0].isWindow, own[0].scope.hostKey, own[0].local]).toEqual([true, 'local', true])
   })
 
+  it('guard: a saved server with the id or host key `local` is never taken for this computer, nor given its key', () => {
+    const idLocal = { ...host('gamma', 'gamma'), id: 'local' } as ConnectHost
+    const nameLocal = { ...host('delta', 'delta'), hostname: 'local' } as ConnectHost
+    const nameLocalUpper = { ...host('eps', 'eps'), hostname: 'LOCAL' } as ConnectHost
+    const saved = [idLocal, nameLocal, nameLocalUpper, host('beta', 'beta')]
+    for (const web of [false, true]) {
+      const rows = profileServers(saved, 'local', web, windowScope, 'x', forHost)
+      // Only this computer's own row (desktop) is local, and only it is on the local scope.
+      expect(rows.filter((r) => r.local).map((r) => r.key)).toEqual(web ? [] : ['local'])
+      expect(rows.filter((r) => r.scope.hostKey === 'local').length).toBe(web ? 0 : 1)
+      expect(rows.some((r) => r.host === idLocal || r.host === nameLocal || r.host === nameLocalUpper)).toBe(false)
+      expect(rows.filter((r) => r.key === 'local').length).toBe(1)
+    }
+    // Neither may write with an owner key.
+    for (const h of [idLocal, nameLocal]) {
+      const posing: ProfileServer = { key: h.id, hostKey: 'local', name: h.label, scope: scope('local'), isWindow: false, host: h, local: false }
+      expect(mayWriteAs(posing, 'owner')).toBe(false)
+    }
+  })
+
   it('the web client lists its own server first, on the window’s scope', () => {
     const rows = profileServers([host('beta', 'beta')], 'local', true, windowScope, 'team box', forHost)
     expect(rows.map((r) => [r.key, r.name, r.isWindow, r.scope.hostKey])).toEqual([
@@ -170,7 +191,7 @@ describe('what differs from home', () => {
   })
 })
 
-describe('steward: 1 — each write uses your own login on that server, never the owner key or an agent’s', () => {
+describe('guard: 1 — each write uses your own login on that server, never the owner key or an agent’s', () => {
   it('a remote server that answers as its owner key is skipped, with the plain reason, and nothing is written', async () => {
     net.who = { owner: true, username: null, role: 'owner' }
     const out = await syncToServer(beta, homeProfile(), ['name', 'picture', 'colour'])
@@ -190,7 +211,7 @@ describe('steward: 1 — each write uses your own login on that server, never th
   })
 })
 
-describe('steward: 2 and 4 — your own record only, and only name, picture and colour cross', () => {
+describe('guard: 2 and 4 — your own record only, and only name, picture and colour cross', () => {
   it('a sync writes exactly the differing fields, to that server, with no person, user or anything else in a body', async () => {
     const out = await syncToServer(beta, homeProfile(), ['name', 'picture', 'colour'])
     expect(out).toEqual({ kind: 'written', server: beta, fields: ['name', 'picture', 'colour'] })
@@ -208,7 +229,7 @@ describe('steward: 2 and 4 — your own record only, and only name, picture and 
   })
 })
 
-describe('steward: 3 — the picture goes as bytes within the limits; the colour is checked', () => {
+describe('guard: 3 — the picture goes as bytes within the limits; the colour is checked', () => {
   it('a picture that is a URL, not bytes, is never sent', async () => {
     const out = await syncToServer(beta, homeProfile({ picture: 'https://example.com/me.jpg' }), ['picture'])
     expect(out.kind).toBe('failed')
@@ -224,16 +245,25 @@ describe('steward: 3 — the picture goes as bytes within the limits; the colour
   })
 })
 
-describe('steward: 5 — a refusal is reported for that server', () => {
+describe('guard: 5 — a refusal is reported for that server', () => {
   it('a refused write says why, and the other fields are still tried', async () => {
     net.postError['people/color'] = new DaemonHttpError('you can change only your own colour', 403, 'role_required')
     const out = await syncToServer(beta, homeProfile(), ['name', 'colour'])
-    expect(out).toEqual({ kind: 'failed', server: beta, reason: 'you can change only your own colour' })
+    expect(out).toEqual({ kind: 'failed', server: beta, reason: 'you can change only your own colour', written: ['name'], unsent: ['colour'] })
     expect(net.posts.map((p) => p.route)).toEqual(['people/name', 'people/color'])
+  })
+
+  it('a partial sync names what landed and what didn’t', async () => {
+    net.postError['people/picture'] = new DaemonHttpError('too big', 413, null)
+    const out = await syncToServer(beta, homeProfile(), ['name', 'picture', 'colour'])
+    expect(outcomeLine(out)).toBe('Name and colour synced to beta; picture couldn’t be sent: too big')
+    // Nothing landed: the plain line.
+    net.postError = { 'people/name': new DaemonHttpError('no', 403, 'role_required') }
+    expect(outcomeLine(await syncToServer(beta, homeProfile(), ['name']))).toBe('Couldn’t sync to beta: no')
   })
 })
 
-describe('steward: local exception — this computer’s own owner key, own record, three fields only', () => {
+describe('guard: local exception — this computer’s own owner key, own record, three fields only', () => {
   it('(1) the local write uses the local key (this computer’s own scope), and no body has a person or user field', async () => {
     net.who = { owner: true, username: null, role: 'owner' }
     const out = await syncToServer(local, homeProfile(), ['name', 'picture', 'colour'])
@@ -250,7 +280,7 @@ describe('steward: local exception — this computer’s own owner key, own reco
     }
   })
 
-  it('(2) a remote server whose only saved credential is its owner key is skipped, and nothing at all is sent to it', async () => {
+  it('(2) a key-only server other than the window’s own gets zero requests (the window’s own is edited in place, as before)', async () => {
     net.who = { owner: true, username: null, role: 'owner' }
     const out = await syncToServer(keyOnly, homeProfile(), ['name', 'picture', 'colour'])
     expect(out).toEqual({ kind: 'skipped', server: keyOnly, reason: SKIP_OWNER })
@@ -263,6 +293,24 @@ describe('steward: local exception — this computer’s own owner key, own reco
     const known = { kind: 'ok', credential: 'owner', username: null, role: 'owner', pictureLogin: 'owner', values: values(), soc2: false } as const
     expect((await syncToServer(beta, homeProfile(), ['name'], known)).kind).toBe('skipped')
     expect(net.gets).toEqual([])
+    expect(net.posts).toEqual([])
+  })
+
+  it('(2) the window’s own server saved with only its key is read in place with the window’s login, as its profile page always was, and never synced to with that key', async () => {
+    net.who = { owner: true, username: null, role: 'owner' }
+    const own: ProfileServer = { ...keyOnly, isWindow: true }
+    const read = await readServerProfile(own)
+    expect(read).toMatchObject({ kind: 'ok', credential: 'owner' })
+    expect(net.gets.map((g) => g.route)).toContain('people/name')
+    net.gets = []
+    expect((await syncToServer(own, homeProfile(), ['name'])).kind).toBe('skipped')
+    expect(net.posts).toEqual([])
+  })
+
+  it('(2) a remote server that answers whoami as its owner key is read no further: only whoami is asked', async () => {
+    net.who = { owner: true, username: null, role: 'owner' }
+    expect(await readServerProfile(beta)).toEqual({ kind: 'skipped', reason: SKIP_OWNER })
+    expect(net.gets.map((g) => [g.hostKey, g.route])).toEqual([['beta.example.com', 'auth/whoami']])
     expect(net.posts).toEqual([])
   })
 
@@ -323,6 +371,7 @@ describe('guard: a sync to the window’s own server never lands on the server t
     expect(net.posts.map((p) => [p.hostKey, p.route])).toEqual([['alpha.example.com', 'people/name']])
     expect(out.kind).toBe('failed')
     expect(out.kind === 'failed' && out.reason).toContain(WINDOW_MOVED)
+    expect(outcomeLine(out)).toBe(`Name synced to alpha; picture and colour couldn’t be sent: ${WINDOW_MOVED}`)
   })
 
   it('the window switches during whoami: nothing is written anywhere', async () => {

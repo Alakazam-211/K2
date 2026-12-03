@@ -17,8 +17,13 @@
 //   (`scopeForHost('local')`) is reached with its owner key, and that key
 //   may write the owner's own name, picture and colour (no `person` or
 //   `user` in a body). Another server's saved owner key or agent credential
-//   is never used: that server is skipped with a plain reason, and nothing
-//   is sent to it.
+//   is never used: a server saved with only its key is skipped with a plain
+//   reason before anything is sent to it, and one that answers whoami as its
+//   owner key is read no further and never written (nor offered as home).
+// - **The window's own server, as before.** A key-only server other than the
+//   window's own gets zero requests. The window's own server is read and
+//   edited in place with the window's login, whatever it is, as the profile
+//   page there always was; a sync never writes to it with an owner key.
 // - **Only three things cross:** first and last name, picture and colour,
 //   through the routes the profile page uses (`people/name`, `people/color`,
 //   `people/picture`, `people/picture/clear`), with no `person` or `user`
@@ -120,7 +125,7 @@ export type ServerState =
       /** The login whose picture this is (`owner` for the owner key). */
       pictureLogin: string
       values: ProfileValues
-      /** The server says its SOC 2 compliance is on. */
+      /** The server says its compliance is on. */
       soc2: boolean
     }
   | { kind: 'signed-out' }
@@ -134,7 +139,9 @@ export type ServerState =
 const OWNER = 'owner'
 
 /** Another server saved with its key, not a login (no username): its
- *  saved credential is never used from these pages. */
+ *  saved credential is never used from these pages. The window's own server
+ *  is not one: it is read and edited in place with the window's login, as
+ *  the profile page there always was. */
 export function remoteKeyOnly(server: ProfileServer): boolean {
   return !server.local && !server.isWindow && server.host !== null && !server.host.username
 }
@@ -175,7 +182,7 @@ export function stateForError(e: unknown): ServerState {
   return { kind: 'error', message: errorMessage(e) }
 }
 
-/** Is SOC 2 compliance on? Only `enabled` is kept from the card; a refusal,
+/** Is compliance on? Only `enabled` is kept from the card; a refusal,
  *  an older server or anything else is "not known" (false). */
 export async function readSoc2(scope: ServerScope): Promise<boolean> {
   try {
@@ -194,6 +201,9 @@ export async function readServerProfile(server: ProfileServer): Promise<ServerSt
   try {
     const who = await readWho(scope)
     if (!who.credential) return { kind: 'error', message: 'This server didn’t say who you are.' }
+    // Another server's owner key: nothing more is read (its owner's name,
+    // colour and picture aren't yours to show, compare or copy).
+    if (!mayWriteAs(server, who.credential) && !server.isWindow) return { kind: 'skipped', reason: SKIP_OWNER }
     const pictureLogin = who.credential === 'owner' ? OWNER : (who.username as string).toLowerCase()
     // Your own session reads the compliance flag; the owner key only on the
     // window's own server (where Settings already reads it).
@@ -293,7 +303,8 @@ export const SKIP_OWNER = 'Signed in as the owner here; open this server to chan
 export type SyncOutcome =
   | { kind: 'written'; server: ProfileServer; fields: ProfileField[] }
   | { kind: 'skipped'; server: ProfileServer; reason: string }
-  | { kind: 'failed'; server: ProfileServer; reason: string }
+  /** `written`: what landed before the failure; `unsent`: what didn't. */
+  | { kind: 'failed'; server: ProfileServer; reason: string; written?: ProfileField[]; unsent?: ProfileField[] }
 
 /** Why a sync stopped when the window switched servers part way. */
 export const WINDOW_MOVED = 'the window switched servers during the sync, so nothing more was sent'
@@ -384,13 +395,21 @@ export async function syncToServer(
       failures.push(plainReason(e, server))
     }
   }
-  if (failures.length > 0) return { kind: 'failed', server, reason: failures[0] }
+  if (failures.length > 0) {
+    const unsent = fields.filter((f) => !written.includes(f))
+    return { kind: 'failed', server, reason: failures[0], written, unsent }
+  }
   return { kind: 'written', server, fields: written }
 }
 
-/** One line of the report. */
+/** One line of the report. A partial sync names what landed and what
+ *  didn't: "Name and colour synced to beta; picture couldn’t be sent: …". */
 export function outcomeLine(o: SyncOutcome): string {
   if (o.kind === 'written') return `Synced ${o.server.name}.`
   if (o.kind === 'skipped') return `Skipped ${o.server.name}: ${o.reason}`
+  if (o.written && o.written.length > 0 && o.unsent && o.unsent.length > 0) {
+    const landed = fieldList(o.written)
+    return `${landed.charAt(0).toUpperCase()}${landed.slice(1)} synced to ${o.server.name}; ${fieldList(o.unsent)} couldn’t be sent: ${o.reason}`
+  }
   return `Couldn’t sync to ${o.server.name}: ${o.reason}`
 }

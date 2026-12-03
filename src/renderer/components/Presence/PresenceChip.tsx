@@ -24,7 +24,7 @@
 //     server (Rosson 2026-11-04). `imageUrl` (even null) overrides it.
 //   - Role: a small corner mark, never colour: filled = owner, hollow =
 //     admin, none = member. Amber is gone from presence. Not in the top
-//     bar or the people panel it opens (Rosson 2026-12-02: `roleMark`).
+//     bar or the people panel it opens (2026-12-02: `roleMark`).
 //   - You: a 1.5px ring (top bar and modal only; rows never show you).
 //   - Away: greyscale at 45%.
 //   - `+N`: the same shape, neutral fill, a 1px strong border.

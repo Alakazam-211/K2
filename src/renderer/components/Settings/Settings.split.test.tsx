@@ -123,13 +123,13 @@ function drawn(zenGardens: boolean, notifications: boolean): string[] {
 /** The panel's pages: all that leaves the cog. */
 const PANEL_WHOLE = ['styles', 'voice', 'keybindings', 'homes-sync', 'permissions', 'zen-gardens']
 
-const z3: ConnectHost = {
+const example: ConnectHost = {
   id: 'h1',
-  label: 'z3',
-  hostname: 'z3.k2.dev',
+  label: 'example',
+  hostname: 'example.k2.dev',
   port: 443,
   secure: true,
-  username: 'rosson',
+  username: 'alice',
   token: 't',
   remember: true,
   lastConnectedAt: null,
@@ -138,7 +138,7 @@ const z3: ConnectHost = {
 beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn()
   useConfirmDialogStore.setState({ isOpen: false, onResolve: null })
-  useConnectHostStore.setState({ activeHost: 'local', hosts: [z3], connectionStatus: 'connected' })
+  useConnectHostStore.setState({ activeHost: 'local', hosts: [example], connectionStatus: 'connected' })
 })
 afterEach(() => {
   cleanup()
@@ -274,7 +274,7 @@ describe('the cog with the panel switch on', () => {
   })
 })
 
-describe('steward: confirms intact', () => {
+describe('guard: confirms intact', () => {
   it('General → Reset all asks first, with the switch on, and resets only when confirmed', async () => {
     const reset = vi.fn(async () => undefined)
     useSettingsStore.setState({ resetAllSettings: reset })
@@ -297,15 +297,15 @@ describe('steward: confirms intact', () => {
   it('Connected Servers → Remove asks first, with the switch on, and removes only when confirmed', async () => {
     await openCog('connections', true)
     const row = await waitFor(() => {
-      const el = document.querySelector<HTMLElement>('[data-server-row="z3"]')
+      const el = document.querySelector<HTMLElement>('[data-server-row="example"]')
       if (!el) throw new Error('no row yet')
       return el
     })
-    fireEvent.click(within(row).getByRole('button', { name: 'More actions for z3' }))
+    fireEvent.click(within(row).getByRole('button', { name: 'More actions for example' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }))
     const dialog = useConfirmDialogStore.getState()
     expect(dialog.isOpen).toBe(true)
-    expect(dialog.title).toBe('Remove z3?')
+    expect(dialog.title).toBe('Remove example?')
     expect(dialog.confirmDestructive).toBe(true)
     expect(useConnectHostStore.getState().hosts).toHaveLength(1)
     await act(async () => {

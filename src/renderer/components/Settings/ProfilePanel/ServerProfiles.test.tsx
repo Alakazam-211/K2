@@ -237,8 +237,23 @@ describe('Home Server', () => {
     const card = await screen.findByTestId('home-profile-card')
     expect(card.getAttribute('data-profile-scope')).toBe(`host:${KEY('beta')}`)
     expect(screen.getByTestId('color-picker').getAttribute('data-scope')).toBe(KEY('beta'))
-    // The profile read (whoami and the rest) went to beta, not the window's alpha.
-    expect(net.gets.filter((g) => g.route === 'tunnel/status').map((g) => g.hostKey)).toEqual([KEY('beta')])
+    // Beta was asked who you are there (the card's read, through beta's scope above).
+    expect(net.gets.some((g) => g.route === 'auth/whoami' && g.hostKey === KEY('beta'))).toBe(true)
+    // Only what the card shows: never sign-ins, the audit or the tunnel.
+    for (const r of ['users/audit', 'tunnel/status']) expect(net.gets.filter((g) => g.route === r), r).toEqual([])
+  })
+
+  it('guard: a server that answers as its owner key is never offered as home', async () => {
+    net.servers[KEY('beta')].who = { owner: true, username: null, role: 'owner' }
+    show(<HomeServerPage />)
+    await screen.findByTestId('home-profile-card')
+    await waitFor(() => expect((screen.getByTestId('home-server-change') as HTMLButtonElement).disabled).toBe(false))
+    // Beta's read has finished (whoami asked, then a few turns for the rest).
+    await waitFor(() => expect(net.gets.some((g) => g.hostKey === KEY('beta') && g.route === 'auth/whoami')).toBe(true))
+    for (let i = 0; i < 5; i++) await act(async () => void (await new Promise((r) => setTimeout(r, 0))))
+    act(() => void fireEvent.click(screen.getByTestId('home-server-change')))
+    const menu = await screen.findByTestId('setting-dropdown-menu')
+    expect(Array.from(menu.querySelectorAll('[data-value]')).map((b) => b.getAttribute('data-value'))).toEqual(['local', KEY('alpha')])
   })
 
   it('from another server’s window, home on this computer is editable in place with this computer’s key', async () => {
@@ -251,7 +266,7 @@ describe('Home Server', () => {
   })
 })
 
-describe('steward: 6 — the home choice stays on this computer and changes no server', () => {
+describe('guard: 6 — the home choice stays on this computer and changes no server', () => {
   it('choosing home sends nothing to any server', async () => {
     show(<HomeServerPage />)
     await screen.findByTestId('home-profile-card')
@@ -263,7 +278,7 @@ describe('steward: 6 — the home choice stays on this computer and changes no s
 })
 
 describe('Server Profiles', () => {
-  it('lists every server with its state, and SOC 2 on only where a server says so', async () => {
+  it('lists every server with its state, and Compliance on only where a server says so', async () => {
     net.servers[KEY('gamma')] = { offline: true }
     net.servers[KEY('delta')] = { soc2: 'refuse', who: { username: 'sam' }, first: 'Sam', last: 'Lee', color: '#2563eb', pictureHash: 'd', pictureUrl: PIC }
     useConnectHostStore.setState({ hosts: [host('beta'), host('alpha'), host('gamma'), host('delta')] })
@@ -284,9 +299,9 @@ describe('Server Profiles', () => {
     expect(status('h-alpha')).toBe('In sync with home')
     expect(status('h-beta')).toBe('Different from home: name, picture and colour')
     expect(status('h-gamma')).toBe('Can’t reach gamma right now')
-    // SOC 2: on for beta; off (alpha), refused (delta) or unreachable (gamma): no tag.
-    expect(row('h-beta').querySelector('[data-soc2-tag]')?.textContent).toBe('SOC 2 on')
-    for (const k of ['local', 'h-alpha', 'h-gamma', 'h-delta']) expect(row(k).querySelector('[data-soc2-tag]'), k).toBeNull()
+    // Compliance: on for beta; off (alpha), refused (delta) or unreachable (gamma): no tag.
+    expect(row('h-beta').querySelector('[data-compliance-tag]')?.textContent).toBe('Compliance on')
+    for (const k of ['local', 'h-alpha', 'h-gamma', 'h-delta']) expect(row(k).querySelector('[data-compliance-tag]'), k).toBeNull()
     // No account card: the account is Tunnel's, in the server's Settings.
     expect(screen.queryByTestId('profile-panel-account')).toBeNull()
     expect(screen.queryByTestId('k2-account-stub')).toBeNull()
@@ -320,10 +335,12 @@ describe('Server Profiles', () => {
     expect(net.gets.every((g) => g.hostKey === KEY('beta'))).toBe(true)
   })
 
-  it('a server with only the owner key shows the skipped reason instead of a phone code', async () => {
+  it('guard: a server that answers as its owner key is read no further (only whoami), and shows the skipped reason instead of a phone code', async () => {
     net.servers[KEY('beta')].who = { owner: true, username: null, role: 'owner' }
     show(<ServerProfilesPage />)
-    await settled('h-beta', 'differs')
+    await settled('h-beta', 'skipped')
+    await settled('h-alpha', 'in-sync')
+    expect(net.gets.filter((g) => g.hostKey === KEY('beta')).map((g) => g.route)).toEqual(['auth/whoami'])
     expect(within(row('h-beta')).queryByTestId('server-profile-sync')).toBeNull()
     act(() => void fireEvent.click(row('h-beta').querySelector('[data-profile-server-toggle]') as HTMLElement))
     expect(within(row('h-beta')).getByTestId('server-profile-owner-skip').textContent).toContain('Signed in as the owner here')
@@ -346,7 +363,7 @@ describe('Server Profiles', () => {
   })
 })
 
-describe('steward: 4 — never username, email, password or sign-ins', () => {
+describe('guard: 4 — never username, email, password or sign-ins', () => {
   it('no sync body names a person, user, username, email, password or sign-in', async () => {
     show(<ServerProfilesPage />)
     await settled('h-beta', 'differs')
@@ -358,7 +375,7 @@ describe('steward: 4 — never username, email, password or sign-ins', () => {
   })
 })
 
-describe('steward: 5 — Sync all asks once, names each server, and reports each one', () => {
+describe('guard: 5 — Sync all asks once, names each server, and reports each one', () => {
   beforeEach(() => {
     net.servers[KEY('epsilon')] = {
       who: { username: 'sam' },
@@ -466,7 +483,7 @@ describe('when home can’t be reached', () => {
   })
 })
 
-describe('steward: local exception — this computer’s own key writes only your own name, picture and colour', () => {
+describe('guard: local exception — this computer’s own key writes only your own name, picture and colour', () => {
   it('(1) with home elsewhere, Sync writes this computer with its own key, three fields, no person or user', async () => {
     useConnectHostStore.setState({ activeHost: host('alpha') })
     useHomeServerStore.getState().choose(KEY('beta'))
@@ -490,15 +507,18 @@ describe('steward: local exception — this computer’s own key writes only you
     useConnectHostStore.setState({ activeHost: host('alpha') })
     show(<ServerProfilesPage />)
     await settled('local', 'home')
+    net.gets = []
     act(() => void fireEvent.click(row('local').querySelector('[data-profile-server-toggle]') as HTMLElement))
     const card = await within(row('local')).findByTestId('home-profile-card')
+    // It reads only what it shows: never sign-ins, the audit or the tunnel.
+    for (const r of ['users/audit', 'tunnel/status']) expect(net.gets.filter((g) => g.route === r), r).toEqual([])
     expect(card.getAttribute('data-profile-scope')).toBe('host:local')
     expect(within(row('local')).queryByTestId('phone-pairing')).toBeNull()
     expect(within(row('local')).queryByTestId('admin-profile-password')).toBeNull()
     expect(row('local').textContent).toContain('on its own window')
   })
 
-  it('(2) a remote server saved with only its owner key is never asked or written, from opening the page through Sync all', async () => {
+  it('(2) a key-only server other than the window’s own is never asked or written, from opening the page through Sync all (the window’s own is edited in place, as before)', async () => {
     const old = { ...host('old'), username: undefined } as ConnectHost
     net.servers[KEY('old')] = { who: { owner: true, username: null, role: 'owner' }, first: 'Other' }
     useConnectHostStore.setState({ hosts: [host('beta'), host('alpha'), old] })

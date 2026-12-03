@@ -34,11 +34,11 @@ import {
   ServerFace,
   ServerProfileBody,
   SignInButton,
-  Soc2Tag,
+  ComplianceTag,
   editableHere,
   profileFieldsOnly,
   stateWords,
-  useAdminProfileOn,
+  useProfileFieldsOn,
 } from './ServerProfileParts'
 import {
   SKIP_OWNER,
@@ -276,7 +276,7 @@ function ServerRow({
                   Home
                 </Tag>
               ) : null}
-              <Soc2Tag state={state} />
+              <ComplianceTag state={state} />
             </ServerFace>
             <span className="flex items-center gap-2 min-w-0 type-hint text-[var(--color-text-secondary)]">
               {you !== null ? (
@@ -328,7 +328,7 @@ function RowBody({ server, state, words, syncing }: { server: ProfileServer; sta
 /** This computer's row from another server's window: name, picture and
  *  colour with its owner key; the rest on its own window. */
 function LocalFields({ server }: { server: ProfileServer }): React.JSX.Element {
-  const load = useAdminProfileOn(server)
+  const load = useProfileFieldsOn(server)
   if (load.kind === 'loading') return <SettingsLoadState kind="loading" title="Loading…" />
   if (load.kind === 'error') {
     return <SettingsLoadState kind="error" title={`Couldn’t read who you are on ${server.name}`} detail={load.message} />

@@ -16,7 +16,10 @@ import { PersonPictureControl } from '@/components/Presence/PersonPictureControl
 import { usePersonPicture } from '@/lib/person-pictures'
 import { realName } from '@/lib/person-name'
 import { LoadedProfile, ownerAccountOf, roleLabel } from '@/components/TopBar/AdminProfileButton'
-import { loadAdminProfile, type AdminProfile } from '@/components/TopBar/admin-profile-api'
+import { loadAdminProfile, parseAccounts, type AdminProfile, type ProfileRole, type Read } from '@/components/TopBar/admin-profile-api'
+import { parseOwnerAccounts } from '@/components/Settings/sections/notify-api'
+import { daemonCliGet } from '@/lib/daemon-cli'
+import type { ServerScope } from '@/kessel/server-scope'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { SettingRow, SettingsLoadState } from '../controls/SettingControls'
 import { useProfilePanel } from './profile-panel-context'
@@ -41,12 +44,12 @@ export function ServerFace({ server, children }: { server: ProfileServer; childr
   )
 }
 
-/** "SOC 2 on", only when the server says so. */
-export function Soc2Tag({ state }: { state: ServerState }): React.JSX.Element | null {
+/** "Compliance on", only when the server says its compliance is on. */
+export function ComplianceTag({ state }: { state: ServerState }): React.JSX.Element | null {
   if (state.kind !== 'ok' || !state.soc2) return null
   return (
-    <Tag tone="neutral" data-soc2-tag="" className="flex-shrink-0">
-      SOC 2 on
+    <Tag tone="neutral" data-compliance-tag="" className="flex-shrink-0">
+      Compliance on
     </Tag>
   )
 }
@@ -137,21 +140,65 @@ export function SignInButton({ server }: { server: ProfileServer }): React.JSX.E
 
 type Load = { kind: 'loading' } | { kind: 'ok'; profile: AdminProfile } | { kind: 'error'; message: string }
 
-/** Who you are on `server`, read with that server's own login. */
-export function useAdminProfileOn(server: ProfileServer): Load {
+function asRole(v: unknown): ProfileRole | null {
+  return v === 'owner' || v === 'admin' || v === 'member' ? v : null
+}
+
+async function readOr<T>(fn: () => Promise<T>): Promise<Read<T>> {
+  try {
+    return { kind: 'ok', value: await fn() }
+  } catch (e) {
+    return { kind: 'error', message: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+const NOT_READ: Read<never> = { kind: 'role', needs: 'the profile page on that server' }
+
+/** Only what the name, picture and colour card shows (`HomeProfileFields`):
+ *  who you are (whoami), and with the owner key the logins linked as the
+ *  owner's and the account rows, since the card shows that account's
+ *  username and role and its names can be changed only once one is linked.
+ *  Sign-ins, the sign-in audit and the tunnel are never read. The card's
+ *  own controls read the name, colour and picture. */
+export async function loadProfileFields(scope: ServerScope): Promise<AdminProfile> {
+  const who = await daemonCliGet<{ owner?: unknown; username?: unknown; role?: unknown }>(scope, 'auth/whoami')
+  const ownerToken = who.owner === true
+  const username = typeof who.username === 'string' && who.username !== '' ? who.username : null
+  const role = asRole(who.role) ?? (ownerToken ? 'owner' : null)
+  const [linked, allUsers] = ownerToken
+    ? await Promise.all([
+        readOr(async () => parseOwnerAccounts(await daemonCliGet<unknown>(scope, 'owner/accounts')).accounts),
+        readOr(async () => parseAccounts(await daemonCliGet<unknown>(scope, 'users'))),
+      ])
+    : ([NOT_READ, NOT_READ] as const)
+  return { ownerToken, username, role, linked, accounts: NOT_READ, signIns: NOT_READ, publicUrl: null, allUsers, audit: NOT_READ }
+}
+
+function useLoad(server: ProfileServer, loader: (scope: ServerScope) => Promise<AdminProfile>): Load {
   const [load, setLoad] = useState<Load>({ kind: 'loading' })
   useEffect(() => {
     let cancelled = false
     setLoad({ kind: 'loading' })
-    loadAdminProfile(server.scope).then(
+    loader(server.scope).then(
       (profile) => !cancelled && setLoad({ kind: 'ok', profile }),
       (e: unknown) => !cancelled && setLoad({ kind: 'error', message: e instanceof Error ? e.message : String(e) }),
     )
     return () => {
       cancelled = true
     }
-  }, [server.scope])
+  }, [server.scope, loader])
   return load
+}
+
+/** Who you are on `server`, read with that server's own login: the whole
+ *  profile page (an expanded Server Profiles row). */
+export function useAdminProfileOn(server: ProfileServer): Load {
+  return useLoad(server, loadAdminProfile)
+}
+
+/** Only what `HomeProfileFields` shows, read with that server's own login. */
+export function useProfileFieldsOn(server: ProfileServer): Load {
+  return useLoad(server, loadProfileFields)
 }
 
 /** Your whole profile on `server` (an expanded Server Profiles row): the

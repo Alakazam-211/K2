@@ -72,11 +72,11 @@ import { useSettingsStore } from '@/stores/settings'
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 const USERS = [
-  { username: 'rosson-phone', createdAt: '2026-08-01T12:00:00Z', role: 'admin', disabled: false },
+  { username: 'alice-phone', createdAt: '2026-08-01T12:00:00Z', role: 'admin', disabled: false },
   { username: 'sam', createdAt: '2026-09-02T12:00:00Z', role: 'member', disabled: false },
 ]
 const SIGN_INS = [
-  { ts: '2026-10-13T09:00:00Z', event: 'login', user: 'rosson-phone', outcome: 'ok', ingress: 'lan', ip: '192.168.1.7' },
+  { ts: '2026-10-13T09:00:00Z', event: 'login', user: 'alice-phone', outcome: 'ok', ingress: 'lan', ip: '192.168.1.7' },
 ]
 
 /** The owner key on this computer, with an account picked. */
@@ -84,7 +84,7 @@ const OWNER_KEY = {
   ownerToken: true,
   username: null,
   role: 'owner',
-  linked: { kind: 'ok', value: ['rosson-phone'] },
+  linked: { kind: 'ok', value: ['alice-phone'] },
   accounts: { kind: 'ok', value: [USERS[0]] },
   signIns: { kind: 'ok', value: SIGN_INS },
   publicUrl: null,
@@ -95,7 +95,7 @@ const OWNER_KEY = {
 /** A Connect login whose role here is Owner. */
 const OWNER_LOGIN = {
   ownerToken: false,
-  username: 'rosson-phone',
+  username: 'alice-phone',
   role: 'owner',
   linked: { kind: 'role', needs: 'the owner' },
   accounts: { kind: 'ok', value: [USERS[0]] },

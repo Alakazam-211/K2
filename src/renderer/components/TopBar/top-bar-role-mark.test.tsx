@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// Rosson 2026-12-02: no role corner mark on the faces in the top bar (the
+// 2026-12-02: no role corner mark on the faces in the top bar (the
 // profile avatar, the people roster, the Home | Server bar's people bubble)
 // nor in the people panel a click on them opens. Everywhere else the chip
 // keeps its mark (filled = owner, hollow = admin).

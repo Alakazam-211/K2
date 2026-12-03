@@ -169,6 +169,32 @@ describe('a confirm from a page in the panel', () => {
     await waitFor(() => expect(z(panel)).toBe(before))
     expect(document.activeElement).toBe(ask)
   })
+
+  it('a dialog shown or hidden by its hidden attribute (not added or removed) is noticed too', async () => {
+    const { panel, ask } = await openOnConfirmPage()
+    const before = z(panel)
+    ask.focus()
+    // Kept in the page, hidden until it is needed.
+    const sheet = document.createElement('div')
+    sheet.setAttribute('data-scrim', '')
+    sheet.hidden = true
+    sheet.style.position = 'fixed'
+    sheet.style.zIndex = '70'
+    const ok = document.createElement('button')
+    ok.textContent = 'Confirm'
+    sheet.appendChild(ok)
+    await act(async () => void document.body.appendChild(sheet))
+    expect(z(panel)).toBe(before)
+
+    await act(async () => void (sheet.hidden = false))
+    await waitFor(() => expect(z(panel)).toBeLessThan(70))
+    expect(document.activeElement).toBe(ok)
+
+    await act(async () => void (sheet.hidden = true))
+    await waitFor(() => expect(z(panel)).toBe(before))
+    expect(document.activeElement).toBe(ask)
+    sheet.remove()
+  })
 })
 
 describe('opening the server’s Settings from a page in the panel', () => {

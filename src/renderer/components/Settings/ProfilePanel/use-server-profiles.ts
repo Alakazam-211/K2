@@ -10,6 +10,7 @@ import { useProfilePanel } from './profile-panel-context'
 import { homeOf, useHomeServerStore } from './home-server'
 import { picturesLookAlike } from './picture-match'
 import {
+  mayWriteAs,
   profileDiffs,
   profileServers,
   readPictureBytes,
@@ -180,7 +181,8 @@ export function useServerProfiles(): ServerProfiles {
     if (!home) return null
     const fresh = await readServerProfile(home)
     if (!unmounted.current) setStates((s) => ({ ...s, [home.key]: fresh }))
-    if (fresh.kind !== 'ok') return null
+    // Never copied from a home read with another server's owner key.
+    if (fresh.kind !== 'ok' || !mayWriteAs(home, fresh.credential)) return null
     const hash = fresh.values.pictureHash
     const picture = hash ? await readPictureBytes(home.scope, fresh.pictureLogin).catch(() => null) : null
     // A picture that couldn't be read is never sent as "none".
@@ -200,10 +202,11 @@ export function useServerProfiles(): ServerProfiles {
     [states, alike],
   )
 
-  /** Home was read and can be synced from (not offline, signed out or
-   *  refused). False while it is still being read. */
-  const homeReachable = homeState?.kind === 'ok'
-  const homeDown = !!homeState && homeState.kind !== 'ok' && homeState.kind !== 'loading'
+  /** Home was read as yours and can be synced from (not offline, signed
+   *  out, refused, or another server's owner key). False while it is still
+   *  being read. */
+  const homeReachable = !!home && homeState?.kind === 'ok' && mayWriteAs(home, homeState.credential)
+  const homeDown = !!homeState && homeState.kind !== 'loading' && !homeReachable
 
   const chooseHome = useCallback((server: ProfileServer) => choose(server.hostKey), [choose])
 

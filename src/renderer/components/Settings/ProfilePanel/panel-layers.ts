@@ -98,6 +98,19 @@ function touchesDialog(nodes: NodeList): boolean {
   return false
 }
 
+/** Attributes that show or hide a dialog kept in the page. */
+const SHOWN_ATTRS = ['hidden', 'inert']
+
+/** A change that may open or close a dialog over the panel: one added or
+ *  removed, or one (or what holds it) shown or hidden by an attribute. */
+function changesDialogs(r: MutationRecord): boolean {
+  if (r.type === 'attributes') {
+    const el = r.target
+    return el instanceof Element && (el.matches(DIALOG_LAYER) || el.querySelector(DIALOG_LAYER) !== null)
+  }
+  return touchesDialog(r.addedNodes) || touchesDialog(r.removedNodes)
+}
+
 export interface DialogsOver {
   /** A dialog is open over the panel. */
   over: boolean
@@ -143,9 +156,9 @@ export function useDialogsOver(panelRef: React.RefObject<HTMLElement | null>, ho
       setState((prev) => (prev.over === over && prev.z === z ? prev : { over, z }))
     }
     const watch = new MutationObserver((records) => {
-      if (records.some((r) => touchesDialog(r.addedNodes) || touchesDialog(r.removedNodes))) read()
+      if (records.some(changesDialogs)) read()
     })
-    watch.observe(document.body, { childList: true, subtree: true })
+    watch.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: SHOWN_ATTRS })
     return () => watch.disconnect()
   }, [panelRef])
 

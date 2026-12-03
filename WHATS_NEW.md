@@ -10,11 +10,11 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Settings
 - **Your picture in the top bar now opens your own settings**, apart from the server's, in three groups:
-  - **Profile**: **Home Server**, which server is your home (kept on this device) and your profile there; and **Server Profiles**, every server you're on, each one opening in place so you can edit your profile there, with phone pairing by QR code and a "SOC 2 on" tag where compliance is on. **Sync with home** and **Sync all** copy your name, picture and colour from home; your username, email and password never sync.
+  - **Profile**: **Home Server**, which server is your home (kept on this device) and your profile there; and **Server Profiles**, every server you're on, each one opening in place so you can edit your profile there, with phone pairing by QR code and a "Compliance on" tag where compliance is on. **Sync with home** and **Sync all** copy your name, picture and colour from home; your username, email and password never sync.
   - **Preferences**: **Notifications** (your bell on each server, and Push and Email for each agent), Themes (each look remembers its own palettes), Key Bindings, Voice (with Join muted) and Accessibility.
   - **This Device**: Home Sync, Gardens and Background.
 - Your shortcuts are now kept on this device, the same on every server. Changes you make after this update stay on this device.
-- **The server's Settings is now that server's own**, titled with its name. Members see only what they can change.
+- **The server's Settings is now that server's own**, titled with its name. Members see the pages meant for them; their admins manage the rest.
 - General's tabs are now **Server** and **Advanced**, with updates on Server.
 - Closing settings puts you back where you were typing.
 

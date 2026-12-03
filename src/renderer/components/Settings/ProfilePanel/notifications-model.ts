@@ -9,9 +9,10 @@
 //   whose bodies name only the server bell, a workspace, or a mute: never a
 //   person or a user. Each server writes the caller's own row.
 // - **The owner key, only on this computer's own server.** Another server
-//   saved with only its key is skipped before anything is sent to it; a
-//   server that answers as its owner key (anywhere but this computer's own)
-//   is read no further and never written.
+//   saved with only its key (other than the window's own) is skipped before
+//   anything is sent to it; the window's own is asked whoami, as its own
+//   Settings page is. A server that answers as its owner key (anywhere but
+//   this computer's own) is read no further and never written.
 // - **Older servers.** A server without `notify/prefs` ("route not found")
 //   is too old to manage from here. The features cache isn't asked: it reads
 //   false for a server that isn't the window's until it's been seen.

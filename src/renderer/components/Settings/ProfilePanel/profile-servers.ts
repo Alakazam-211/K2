@@ -2,10 +2,20 @@
 // row each: this computer's own (on the desktop), then the saved servers
 // in the server picker's order. Saved servers come from this computer's
 // address book (the connect-host store).
+//
+// A saved server whose id or host key is `local` is left out: it would
+// read as this computer's own server (its row key, its owner key), and it
+// can't be told apart from it here.
 
 import type { ActiveHost, ConnectHost } from '@/stores/connect-host'
 import { LOCAL_SCOPE_LABEL } from '@/kessel/server-scope'
 import { openableHosts } from '@/lib/voice-chat-only'
+import { LOCAL_HOME_HOST, homeHostKey } from '@/lib/host-key'
+
+/** A saved entry that would pass for this computer's own server. */
+function looksLocal(h: ConnectHost): boolean {
+  return h.id === LOCAL_HOME_HOST || homeHostKey(h) === LOCAL_HOME_HOST
+}
 
 export interface ProfileServerRow {
   /** `local`, or the saved host's id. */
@@ -22,7 +32,7 @@ export function profileServerRows(
 ): ProfileServerRow[] {
   const rows: ProfileServerRow[] = []
   if (!webClient) rows.push({ key: 'local', name: LOCAL_SCOPE_LABEL, own: activeHost === 'local' })
-  const saved = openableHosts(hosts).sort(
+  const saved = openableHosts(hosts.filter((h) => !looksLocal(h))).sort(
     (a, b) =>
       a.label.localeCompare(b.label, undefined, { sensitivity: 'base', numeric: true }) ||
       a.hostname.localeCompare(b.hostname, undefined, { sensitivity: 'base', numeric: true }),

@@ -282,8 +282,8 @@ describe('the agents sheet', () => {
   })
 })
 
-describe('steward: your own login on each host; a key-only host is never asked', () => {
-  it('a remote host saved with only its key gets zero requests, and its card says why', async () => {
+describe('guard: your own login on each host; a key-only host is never asked', () => {
+  it('a key-only host other than the window’s own gets zero requests, and its card says why', async () => {
     const old = { ...host('keyed'), username: undefined } as ConnectHost
     net.servers[KEY('keyed')] = { who: { owner: true, username: null, role: 'owner' }, workspaces: [] }
     useConnectHostStore.setState({ hosts: [host('beta'), host('alpha'), old] })
@@ -314,7 +314,7 @@ describe('steward: your own login on each host; a key-only host is never asked',
   })
 })
 
-describe('steward: older and offline servers', () => {
+describe('guard: older and offline servers', () => {
   it('a server without the notify routes shows “too old”', async () => {
     net.servers[KEY('alpha')].old = true
     show()
@@ -339,7 +339,7 @@ describe('steward: older and offline servers', () => {
   })
 })
 
-describe('steward: no write names a person or a user', () => {
+describe('guard: no write names a person or a user', () => {
   it('bell, Push, Reset and Email bodies carry no person, user, principal or username', async () => {
     show()
     await settled('local', 'ok')

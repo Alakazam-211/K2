@@ -163,3 +163,28 @@ describe('switch off: the server’s, as before', () => {
     expect(keybindingPosts()).toEqual([])
   })
 })
+
+describe('storage full: this window keeps its edits', () => {
+  it('a map storage couldn’t take is kept: the next settings reply never re-seeds over an edit', async () => {
+    const setItem = Storage.prototype.setItem
+    const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === LS_KEYBINDINGS) throw new DOMException('full', 'QuotaExceededError')
+      setItem.call(this, key, value)
+    })
+    try {
+      switchOn(true)
+      io.state.server = { newTab: 'Meta+Y' }
+      await store().fetchSettings()
+      await store().updateKeybinding('openMobile', 'Meta+Alt+M')
+      expect(window.localStorage.getItem(LS_KEYBINDINGS)).toBeNull()
+      // Another settings reply, with the server's own (different) map.
+      io.state.server = { newTab: 'Meta+U' }
+      await store().fetchSettings()
+      expect(store().keybindings).toEqual({ newTab: 'Meta+Y', openMobile: 'Meta+Alt+M' })
+      expect(readLocalKeybindings()).toEqual({ newTab: 'Meta+Y', openMobile: 'Meta+Alt+M' })
+      expect(keybindingPosts()).toEqual([])
+    } finally {
+      full.mockRestore()
+    }
+  })
+})

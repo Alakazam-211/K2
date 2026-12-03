@@ -43,7 +43,9 @@ function clean(raw: unknown): Bindings {
 }
 
 /** This device's map, or null when it has none yet. Unreadable JSON is an
- *  empty map (the defaults), never a reason to read the server again. */
+ *  empty map (the defaults), never a reason to read the server again. A map
+ *  storage couldn't take (full) is still this window's copy: storage with
+ *  no map never undoes an edit made here. */
 export function readLocalKeybindings(): Bindings | null {
   let raw: string | null
   try {
@@ -51,7 +53,7 @@ export function readLocalKeybindings(): Bindings | null {
   } catch {
     return memory
   }
-  if (raw === null) return null
+  if (raw === null) return memory
   try {
     return clean(JSON.parse(raw))
   } catch {

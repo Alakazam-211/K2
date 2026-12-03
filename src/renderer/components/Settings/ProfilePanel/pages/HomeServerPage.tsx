@@ -15,23 +15,28 @@ import { SETTING_ROW_HINT, SettingDropdown, SettingsLoadState } from '../../cont
 import { Button, Surface } from '@/components/ui'
 import { useServerProfiles } from '../use-server-profiles'
 import {
+  ComplianceTag,
   HomeProfileFields,
   OwnerHere,
   ServerFace,
   SignInButton,
-  Soc2Tag,
   editableHere,
   stateWords,
-  useAdminProfileOn,
+  useProfileFieldsOn,
 } from '../ServerProfileParts'
-import type { ProfileServer, ServerState } from '../server-profiles-model'
+import { mayWriteAs, type ProfileServer, type ServerState } from '../server-profiles-model'
 
 export default function HomeServerPage(): React.JSX.Element {
   const sp = useServerProfiles()
   const home = sp.home
   const homeState = home ? sp.stateOf(home) : null
-  // You can make home any server you're signed in to.
-  const choices = sp.servers.filter((s) => s.key === home?.key || sp.stateOf(s).kind === 'ok')
+  // You can make home any server you're signed in to as yourself (never
+  // one that answers as another server's owner key).
+  const choices = sp.servers.filter((s) => {
+    if (s.key === home?.key) return true
+    const st = sp.stateOf(s)
+    return st.kind === 'ok' && mayWriteAs(s, st.credential)
+  })
 
   return (
     <div className="w-full max-w-[52rem] space-y-6 pb-6" data-testid="home-server">
@@ -48,7 +53,7 @@ export default function HomeServerPage(): React.JSX.Element {
             <div className="flex items-center justify-between gap-4 flex-wrap">
               <div className="min-w-0 flex flex-col gap-0.5">
                 <ServerFace server={home}>
-                  <Soc2Tag state={homeState} />
+                  <ComplianceTag state={homeState} />
                 </ServerFace>
                 {homeState.kind !== 'ok' ? (
                   <span className="type-hint text-[var(--color-text-secondary)]" data-testid="home-server-state">
@@ -110,7 +115,7 @@ function HomeProfile({ server, state, onRetry }: { server: ProfileServer; state:
 }
 
 function EditableHome({ server }: { server: ProfileServer }): React.JSX.Element {
-  const load = useAdminProfileOn(server)
+  const load = useProfileFieldsOn(server)
   if (load.kind === 'loading') return <SettingsLoadState kind="loading" title="Loading…" testId="home-profile-loading" />
   if (load.kind === 'error') {
     return <SettingsLoadState kind="error" title={`Couldn’t read who you are on ${server.name}`} detail={load.message} />

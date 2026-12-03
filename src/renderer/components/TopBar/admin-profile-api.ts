@@ -76,7 +76,7 @@ async function read<T>(fn: () => Promise<T>): Promise<Read<T>> {
   }
 }
 
-function parseAccounts(raw: unknown): ProfileAccount[] {
+export function parseAccounts(raw: unknown): ProfileAccount[] {
   const users = (raw as { users?: unknown } | null)?.users
   if (!Array.isArray(users)) return []
   const out: ProfileAccount[] = []

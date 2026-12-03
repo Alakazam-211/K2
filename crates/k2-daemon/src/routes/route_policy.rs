@@ -1282,7 +1282,7 @@ mod tests {
         ("/cli/publish/sessions", "lists a site's sessions; ending them is POST /cli/publish/sessions/revoke"),
         ("/cli/publish/validate", "parses an App folder's code; writes nothing"),
         ("/cli/publish/visibility", "reads a site's mode; changing it is the POST"),
-        ("/cli/skin/password/set", "serves K2's own fixed set-password page; the password is set by POST /cli/skin/password/reset"),
+        ("/cli/skin/password/set", "serves the daemon's own fixed set-password page; the password is set by POST /cli/skin/password/reset"),
         ("/cli/skin/pair/status", "reads a pairing's state for its own person; start, cancel and redeem are POST routes"),
         ("/cli/email/stop", "renders the stop page (link scanners follow GETs); only POST /cli/email/stop stops"),
     ];

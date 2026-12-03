@@ -16,3 +16,11 @@ K2_0.46.98_amd64.deb
 SHA256SUMS-linux-x86_64.txt
 k2-node-macos-aarch64
 k2-node-macos-aarch64.sha256
+K5_0.46.98_x64.dmg
+K5_x64.app.tar.gz
+K5_x64.app.tar.gz.sig
+k2-daemon-macos-x86_64
+k2-daemon-macos-x86_64.sig
+k2-daemon-macos-x86_64.sig2
+k2-node-macos-x86_64
+k2-node-macos-x86_64.sha256

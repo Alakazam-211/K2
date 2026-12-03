@@ -100,6 +100,9 @@ cp "$ROOT/scripts/lib/release-dry.sh" "$ROOT/scripts/lib/notary.sh" "$ROOT/scrip
 # The release's names come from the brand: the real reader, brand files and
 # the key list it checks them against.
 cp "$ROOT/scripts/lib/release-names.sh" scripts/lib/
+# The Mac steps as functions (Steps 3, 3.5, 5, 6 and the Intel app's 7.2):
+# the real ones, over the stand-ins below.
+cp "$ROOT/scripts/lib/release-mac.sh" scripts/lib/
 cp "$ROOT/scripts/brand-values.mjs" scripts/
 mkdir -p brand crates/k2-release-keys/src
 cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" brand/
@@ -209,7 +212,7 @@ for _f in k2_daemon_helper_verify k2_daemon_helper_verify_signed k2_screen_helpe
     k2_daemon_helper_verify_tarball_export k2_daemon_helper_verify_tarball_deckrender k2_daemon_helper_verify_tarball_scenerender \
     k2_screen_helper_verify_tarball k2_standalone_macos_daemon_poll k2_standalone_macos_daemon_wait k2_standalone_macos_daemon_kill \
     k2_mac_k5_cli_targets_check k2_k5_cli_sign k2_k5_cli_verify_signed k2_k5_cli_verify_shipped k2_k5_cli_verify_tarball \
-    k2_bridge_strings_check; do
+    k2_bridge_strings_check k2_assert_mac_app_arch; do
     eval "$_f() { :; }"
 done
 k2_standalone_macos_daemon_start() { K2_STANDALONE_RC=0; echo "standalone-start" >> "$T_LOG/ran.log"; }

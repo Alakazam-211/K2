@@ -18,6 +18,16 @@
 #         K2RN_SETUP_EXE      K2_<v>_x64-setup.exe     (the Windows setup)
 #         K2RN_NOTARY_ZIP     K2_<v>.zip               (Step 4's submission)
 #         K2RN_APP_MANIFEST   latest.json  (the update feed's file name)
+#         K2RN_MAC_X64        0 for brand k2 (Apple silicon only, as it has
+#                             always shipped); 1 for any other brand: the
+#                             Intel Mac's own app is built too (0.47.0,
+#                             Rosson 12-03: a separate x86_64 app, never
+#                             universal). K2_RELEASE_MAC_X64=0 leaves it out;
+#                             =1 under brand k2 is refused.
+#         K2RN_APP_TARBALL_X64  K5_x64.app.tar.gz  (its update; "" without
+#                             the Intel app or without a feed)
+#         K2RN_DMG_X64        K5_<v>_x64.dmg  (its download)
+#         K2RN_NOTARY_ZIP_X64 K5_<v>_x64.zip  (its notarization)
 #         K2RN_UPDATES        1; 0 for a brand whose update_feed is "" (a
 #                             preview: brand/k5-preview), which has no
 #                             update bundle (K2RN_APP_TARBALL "") and no
@@ -133,6 +143,27 @@ k2rn_load() {
     K2RN_SETUP_EXE="${stem}_${version}_x64-setup.exe"
     K2RN_NOTARY_ZIP="${stem}_${version}.zip"
     K2RN_APP_MANIFEST="$manifest"
+    # The Intel Mac's app (a second, x86_64 build of the same app; its own
+    # files, never the Apple silicon app's names).
+    K2RN_MAC_X64=1
+    [ "$BRAND_ID" = k2 ] && K2RN_MAC_X64=0
+    case "${K2_RELEASE_MAC_X64:-}" in
+        "") ;;
+        0) K2RN_MAC_X64=0 ;;
+        1)
+            if [ "$BRAND_ID" = k2 ]; then
+                echo "FATAL: K2_RELEASE_MAC_X64=1 under brand k2: K2 ships Apple silicon only (the Intel app is K5's, 0.47.0)" >&2
+                return 1
+            fi
+            K2RN_MAC_X64=1 ;;
+        *) echo "FATAL: K2_RELEASE_MAC_X64 must be 0 or 1 (got '${K2_RELEASE_MAC_X64}')" >&2; return 1 ;;
+    esac
+    K2RN_APP_TARBALL_X64="" K2RN_DMG_X64="" K2RN_NOTARY_ZIP_X64=""
+    if [ "$K2RN_MAC_X64" = 1 ]; then
+        [ "$updates" = 0 ] || K2RN_APP_TARBALL_X64="${stem}_x64.app.tar.gz"
+        K2RN_DMG_X64="${stem}_${version}_x64.dmg"
+        K2RN_NOTARY_ZIP_X64="${stem}_${version}_x64.zip"
+    fi
     K2RN_DAEMON_APP="${BRAND_PRODUCT} Daemon.app"
     K2RN_SCREEN_APP="${BRAND_PRODUCT} Screen.app"
     K2RN_ID_DAEMON="${BRAND_BUNDLE_ID}.daemon"
@@ -167,7 +198,8 @@ k2rn_print() {
     local v
     for v in K2RN_BRAND_ID K2RN_BRAND_DIR K2RN_PRODUCT K2RN_STEM K2RN_BUNDLE_ID K2RN_APP K2RN_APP_TARBALL K2RN_DMG \
         K2RN_SETUP_EXE K2RN_NOTARY_ZIP K2RN_APP_MANIFEST K2RN_UPDATES K2RN_DAEMON_APP K2RN_SCREEN_APP K2RN_ID_DAEMON K2RN_ID_SCREEN \
-        K2RN_ID_PTYD K2RN_ID_EXPORT K2RN_ID_DECKRENDER K2RN_ID_SCENERENDER K2RN_ID_CLI; do
+        K2RN_ID_PTYD K2RN_ID_EXPORT K2RN_ID_DECKRENDER K2RN_ID_SCENERENDER K2RN_ID_CLI \
+        K2RN_MAC_X64 K2RN_APP_TARBALL_X64 K2RN_DMG_X64 K2RN_NOTARY_ZIP_X64; do
         printf '%s=%s\n' "$v" "${!v}"
     done
 }

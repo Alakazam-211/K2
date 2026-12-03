@@ -79,7 +79,11 @@ K2RN_ID_PTYD=dev.k2.app.ptyd
 K2RN_ID_EXPORT=dev.k2.app.export
 K2RN_ID_DECKRENDER=dev.k2.app.deckrender
 K2RN_ID_SCENERENDER=dev.k2.app.scenerender
-K2RN_ID_CLI=dev.k2.app.k5-cli'
+K2RN_ID_CLI=dev.k2.app.k5-cli
+K2RN_MAC_X64=0
+K2RN_APP_TARBALL_X64=
+K2RN_DMG_X64=
+K2RN_NOTARY_ZIP_X64='
 echo "Brand k2 (the default):"
 expect_names "no K2_BRAND_DIR: today's names, every one" "$K2_WANT"
 expect_names "K2_BRAND_DIR=brand/k2: the same" "$K2_WANT" K2_BRAND_DIR=brand/k2
@@ -96,7 +100,8 @@ names "$work/k5.names" K2_BRAND_DIR=brand/k5 || fail "brand k5 loads" "$(cat "$w
 for n in 'K2RN_BRAND_ID=k5' 'K2RN_APP=K5.app' 'K2RN_APP_TARBALL=K5.app.tar.gz' 'K2RN_DMG=K5_1.2.3_aarch64.dmg' \
     'K2RN_SETUP_EXE=K5_1.2.3_x64-setup.exe' 'K2RN_NOTARY_ZIP=K5_1.2.3.zip' 'K2RN_BUNDLE_ID=dev.k5.app' \
     'K2RN_DAEMON_APP=K5 Daemon.app' 'K2RN_SCREEN_APP=K5 Screen.app' 'K2RN_ID_DAEMON=dev.k5.app.daemon' \
-    'K2RN_ID_SCREEN=dev.k5.app.screen' 'K2RN_ID_PTYD=dev.k5.app.ptyd' 'K2RN_ID_CLI=dev.k5.app.cli'; do
+    'K2RN_ID_SCREEN=dev.k5.app.screen' 'K2RN_ID_PTYD=dev.k5.app.ptyd' 'K2RN_ID_CLI=dev.k5.app.cli' \
+    'K2RN_MAC_X64=1' 'K2RN_APP_TARBALL_X64=K5_x64.app.tar.gz' 'K2RN_DMG_X64=K5_1.2.3_x64.dmg' 'K2RN_NOTARY_ZIP_X64=K5_1.2.3_x64.zip'; do
     if grep -qx "$n" "$work/k5.names"; then pass "brand k5: $n"; else fail "brand k5: $n" "$(cat "$work/k5.names")"; fi
 done
 names "$work/xy.names" K2_BRAND_DIR=brand/xy || fail "brand xy loads" "$(cat "$work/xy.names.err")"
@@ -104,6 +109,20 @@ for n in 'K2RN_APP=Globex Desk.app' 'K2RN_STEM=Globex.Desk' 'K2RN_APP_TARBALL=Gl
     'K2RN_DMG=Globex.Desk_1.2.3_aarch64.dmg' 'K2RN_ID_CLI=example.globex.desk.cli'; do
     if grep -qx "$n" "$work/xy.names"; then pass "brand xy: $n"; else fail "brand xy: $n" "$(cat "$work/xy.names")"; fi
 done
+
+echo "The Intel Mac's app (0.47.0):"
+# Its names never equal the Apple silicon app's (one release holds both).
+for n in K2RN_APP_TARBALL K2RN_DMG K2RN_NOTARY_ZIP; do
+    a="$(sed -n "s/^$n=//p" "$work/k5.names")"; x="$(sed -n "s/^${n}_X64=//p" "$work/k5.names")"
+    if [ -n "$a" ] && [ -n "$x" ] && [ "$a" != "$x" ]; then pass "brand k5: $n and ${n}_X64 differ ($a, $x)"; else fail "brand k5: $n vs ${n}_X64" "'$a' '$x'"; fi
+done
+names "$work/k5-nox64.names" K2_BRAND_DIR=brand/k5 K2_RELEASE_MAC_X64=0 || fail "brand k5 without the Intel app loads" "$(cat "$work/k5-nox64.names.err")"
+for n in 'K2RN_MAC_X64=0' 'K2RN_APP_TARBALL_X64=' 'K2RN_DMG_X64=' 'K2RN_NOTARY_ZIP_X64=' 'K2RN_DMG=K5_1.2.3_aarch64.dmg'; do
+    if grep -qx "$n" "$work/k5-nox64.names"; then pass "brand k5, K2_RELEASE_MAC_X64=0: $n"; else fail "brand k5, K2_RELEASE_MAC_X64=0: $n" "$(cat "$work/k5-nox64.names")"; fi
+done
+refused "K2_RELEASE_MAC_X64=1 under brand k2 (K2 is Apple silicon only)" "K2 ships Apple silicon only" K2_RELEASE_MAC_X64=1
+refused "K2_RELEASE_MAC_X64 other than 0/1" "must be 0 or 1" K2_BRAND_DIR=brand/k5 K2_RELEASE_MAC_X64=yes
+expect_names "brand k2, K2_RELEASE_MAC_X64=0: today's names" "$K2_WANT" K2_RELEASE_MAC_X64=0
 
 echo "Every brand folder: brand-values' shell names, and k2rn_load:"
 # k2rn_load refuses a value name with anything but capitals and _ in it, so

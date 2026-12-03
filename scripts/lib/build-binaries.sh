@@ -395,12 +395,17 @@ k2_build_mac_binaries() {
     # The k5 command's program, beside the app's executable, where
     # k2-client's cli_install looks for it (`<X>.app/Contents/MacOS`). Off
     # by default: the bundle carries it; only the owner's switch runs it.
-    [ -x "$k5_out" ] || { echo "FATAL: k5-cli missing at $k5_out after its build" >&2; return 1; }
-    cp "$k5_out" "$app/Contents/MacOS/k5-cli" || return 1
-    echo "  k5-cli ($k5_kind) copied into the bundle."
-    # The Intel app: every program in it is a thin x86_64 Mach-O (no
-    # universal file, no arm64 slice), checked before anything signs it.
-    if [ -n "${K2_MAC_TARGET:-}" ]; then
+    if [ -z "${K2_MAC_TARGET:-}" ]; then
+        [ -x "$out/k5-universal/k5-cli" ] || { echo "FATAL: k5-cli missing at $out/k5-universal/k5-cli after its build" >&2; return 1; }
+        cp "$out/k5-universal/k5-cli" "$app/Contents/MacOS/k5-cli" || return 1
+        echo "  k5-cli (universal) copied into the bundle."
+    else
+        # The Intel app: its thinned x86_64 k5-cli, then every program in
+        # it checked a thin x86_64 Mach-O (no universal file, no arm64
+        # slice) before anything signs it.
+        [ -x "$k5_out" ] || { echo "FATAL: k5-cli missing at $k5_out after its build" >&2; return 1; }
+        cp "$k5_out" "$app/Contents/MacOS/k5-cli" || return 1
+        echo "  k5-cli ($k5_kind) copied into the bundle."
         k2_assert_mac_app_arch "$app" x86_64 || return 1
     fi
 

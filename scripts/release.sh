@@ -423,6 +423,10 @@ source "$PROJECT_DIR/scripts/require-mail-oauth-build-env.sh"
 # Shared build step (also sources macos-daemon-helper-app.sh).
 # shellcheck source=scripts/lib/build-binaries.sh
 source "$PROJECT_DIR/scripts/lib/build-binaries.sh"
+# The Intel Mac's app (Step 7.2, 0.47.0): Steps 2–7's commands for the
+# x86_64 build (Steps 3–6 below stay inline for the Apple silicon app).
+# shellcheck source=scripts/lib/release-mac.sh
+source "$PROJECT_DIR/scripts/lib/release-mac.sh"
 # Linux builds on K2 Compute (K2_LINUX_BUILDS; see "Linux builds on K2
 # Compute" below).
 # shellcheck source=scripts/lib/compute-release.sh
@@ -1460,6 +1464,11 @@ if [ "$K2_SIGNER" = k2sign ]; then
         K2_SIGN_BASE="$(git rev-parse HEAD^)"
     fi
     K2_SIGN_ASSETS=("$K2RN_APP_TARBALL" k2-daemon-macos-aarch64 k2-daemon-linux-x86_64 k2-daemon-linux-aarch64 k5-cli-linux-x86_64 k5-cli-linux-aarch64)
+    # The Intel Mac's update bundle and daemon (Step 7.2), when the brand
+    # ships the Intel app.
+    if [ "$K2RN_MAC_X64" = 1 ]; then
+        K2_SIGN_ASSETS+=("$K2RN_APP_TARBALL_X64" k2-daemon-macos-x86_64)
+    fi
     if [ "${K2_WEB_MANIFEST_K5:-0}" = 1 ]; then
         # Step 8.65's manifest: named here, so the approval covers it.
         K2_SIGN_ASSETS+=(web-bundle-manifest-k5.json)
@@ -1817,9 +1826,31 @@ staple_with_retry "target/release/bundle/dmg/${K2RN_DMG}"
 _rt_end 7:dmg-staple
 echo "  DMG notarized and stapled."
 k2_standalone_macos_daemon_poll "$STANDALONE_STAGE" || exit 1
+
+# ── Step 7.2: the Intel Mac's app (0.47.0) ──
+# Rosson 12-03: a separate x86_64 app beside the Apple silicon one, never a
+# universal app; its own DMG, update bundle, feed entries (darwin-x86_64,
+# macos-x86_64), daemon and k2-node; signed and notarized here with the same
+# Developer ID. Cross-built on this Mac (K2_MAC_TARGET); every program in it
+# checked thin x86_64; launch-checked under Rosetta when this Mac has it.
+# Brand k2 has no Intel app (K2RN_MAC_X64=0): nothing here runs.
+if [ "$K2RN_MAC_X64" = 1 ]; then
+k2dry_step 7.2 "The Intel Mac's app (x86_64): build, sign, notarize, update bundle, DMG, daemon"
+_rt_step 7.2 "The Intel Mac's app (x86_64)"
+echo ""
+echo "Step 7.2: The Intel Mac's app (${K2RN_DMG_X64})..."
+# The Apple silicon standalone daemon's background build (Step 3.6) holds
+# cargo's lock on target/: let it finish first.
+if [ -n "$K2_STANDALONE_PID" ]; then
+    echo "  waiting for the standalone daemon's build (Step 3.6) to free the build folder..."
+    k2_standalone_macos_daemon_wait "$STANDALONE_STAGE" \
+        || { echo "FATAL: the standalone daemon's background build failed (above)" >&2; exit 1; }
+fi
+k2_intel_app_leg "$SIGNING_IDENTITY" "$ENTITLEMENTS" "$DAEMON_ENTITLEMENTS" "$PROJECT_DIR/target/release/daemon-dist" "${NOTARY_AUTH[@]}" || exit 1
+fi
 else
     # A resumed run: the first run built, signed and notarized.
-    _rt_skip 1.6c 2 3 3.5 3.6 4 5 6 7
+    _rt_skip 1.6c 2 3 3.5 3.6 4 5 6 7 7.2
 fi # SKIP_BUILD
 
 # ── Step 7.5: Clean-VM new-user pairing smoke (0.40.33/34 regression class) ──
@@ -1880,6 +1911,26 @@ k2u_verify_u2 "target/release/bundle/macos/${K2RN_APP_TARBALL}" "$APP_SIG2_FILE"
 U2_KEY_ID="$(k2u_slot_key_id u2)"
 APP_SIG2_B64="$(k2u_b64 "$APP_SIG2_FILE")"
 
+# The Intel app's update bundle (Step 7.2): the same two signatures, the
+# same checks, its own entry (darwin-x86_64) beside darwin-aarch64.
+X64_PLATFORM=""
+if [ "$K2RN_MAC_X64" = 1 ]; then
+    X64_DIR="$(k2_intel_out)/bundle/macos"
+    X64_SIG_FILE="$X64_DIR/${K2RN_APP_TARBALL_X64}.sig"
+    [ -s "$X64_SIG_FILE" ] || { echo "FATAL: $X64_SIG_FILE missing or empty (Step 7.2 signs the Intel bundle with U1)" >&2; exit 1; }
+    k2u_verify_u1 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$X64_SIG_FILE" "$K2RN_APP_TARBALL_X64" \
+        || { echo "FATAL: the Intel bundle's U1 signature does not verify" >&2; exit 1; }
+    [ -f "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2" ] || { echo "FATAL: $X64_DIR/${K2RN_APP_TARBALL_X64}.sig2 missing (Step 7.2 signs the Intel bundle with U2)" >&2; exit 1; }
+    k2u_verify_u2 "$X64_DIR/${K2RN_APP_TARBALL_X64}" "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2" "$K2RN_APP_TARBALL_X64" "$VERSION" \
+        || { echo "FATAL: the Intel bundle's U2 signature does not verify; no Intel install could update" >&2; exit 1; }
+    X64_PLATFORM=",
+    \"darwin-x86_64\": {
+      \"signature\": \"$(cat "$X64_SIG_FILE")\",
+      \"url\": \"https://github.com/${RELEASE_REPO}/releases/download/${TAG}/${K2RN_APP_TARBALL_X64}\",
+      \"k2_signatures\": { \"${U2_KEY_ID}\": \"$(k2u_b64 "$X64_DIR/${K2RN_APP_TARBALL_X64}.sig2")\" }
+    }"
+fi
+
 PUB_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
 # App updater manifest. Initially macOS only — Windows `windows-x86_64` is
 # merged in Step 9.5 after NSIS build + minisign (see windows-nsis-build /
@@ -1900,11 +1951,11 @@ cat > "$LATEST_JSON" <<MANIFEST
       "signature": "${SIG_CONTENT}",
       "url": "https://github.com/${RELEASE_REPO}/releases/download/${TAG}/${K2RN_APP_TARBALL}",
       "k2_signatures": { "${U2_KEY_ID}": "${APP_SIG2_B64}" }
-    }
+    }${X64_PLATFORM}
   }
 }
 MANIFEST
-echo "  latest.json generated (darwin-aarch64; windows-x86_64 added after NSIS if present)."
+echo "  latest.json generated (darwin-aarch64$([ "$K2RN_MAC_X64" = 1 ] && echo ", darwin-x86_64"); windows-x86_64 added after NSIS if present)."
 
 # ── Step 8.5: Standalone per-OS daemon binary + signature + manifest ──
 k2dry_step 8.5 "Standalone macOS daemon + daemon-latest.json (+ compute stage)"
@@ -1996,6 +2047,23 @@ ARTIFACTS_JSON=$(cat <<JSON
     }
 JSON
 )
+# The Intel Mac's standalone daemon (Step 7.2 built it): the same two
+# signatures, its own entry, macos-x86_64.
+MAC_X64_ASSET="k2-daemon-macos-x86_64"
+if [ "$K2RN_MAC_X64" = 1 ]; then
+    [ -s "$DIST_DIR/$MAC_X64_ASSET" ] || { echo "FATAL: $DIST_DIR/$MAC_X64_ASSET missing (Step 7.2 builds it)" >&2; exit 1; }
+    k2u_sign u1 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig" raw
+    k2u_sign u2 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig2" raw
+    MAC_X64_SHA256=$(shasum -a 256 "$DIST_DIR/$MAC_X64_ASSET" | awk '{print $1}')
+    ARTIFACTS_JSON="${ARTIFACTS_JSON},
+    \"macos-x86_64\": {
+      \"url\": \"${DL_BASE}/${MAC_X64_ASSET}\",
+      \"sig\": \"${DL_BASE}/${MAC_X64_ASSET}.sig\",
+      \"sha256\": \"${MAC_X64_SHA256}\",
+      \"sig2\": \"${DL_BASE}/${MAC_X64_ASSET}.sig2\"
+    }"
+    echo "  macos-x86_64 daemon signed, hashed."
+fi
 
 # The Linux entries are added at Step 10.5, by sign-daemon.sh after it has
 # signed them (SS1); a Linux daemon staged in $DIST_DIR is not merged here.
@@ -2088,6 +2156,30 @@ fi
 _rt_end 8.55:node-notarize
 ( cd "$DIST_DIR" && shasum -a 256 "$NODE_MAC_ASSET" > "$NODE_MAC_ASSET.sha256" )
 echo "  $NODE_MAC_ASSET staged (+ .sha256); minisign .sig comes at Step 10.5."
+# The Intel Mac's k2-node (an Intel compute node updates from it): the one
+# Step 7.2 signed inside the Intel app, the same checks, notarized on its
+# own (submit + wait).
+NODE_MAC_X64_ASSET="k2-node-macos-x86_64"
+if [ "$K2RN_MAC_X64" = 1 ]; then
+    cp "$PROJECT_DIR/$(k2_intel_app)/Contents/MacOS/k2-node" "$DIST_DIR/$NODE_MAC_X64_ASSET"
+    chmod 0755 "$DIST_DIR/$NODE_MAC_X64_ASSET"
+    codesign --verify --strict \
+        -R '=anchor apple generic and certificate leaf[subject.OU] = "36B8R93HXV"' \
+        "$DIST_DIR/$NODE_MAC_X64_ASSET" \
+        || { echo "  FATAL: $NODE_MAC_X64_ASSET is not signed with K2's Developer ID" >&2; exit 1; }
+    bash "$PROJECT_DIR/scripts/sign-k2-node.sh" --check "$DIST_DIR/$NODE_MAC_X64_ASSET" macos x86_64 "$VERSION" >/dev/null
+    if [ "${K2_SKIP_NODE_NOTARIZE:-0}" != "1" ]; then
+        NODE_X64_ZIP="/tmp/k2-node-macos-x86_64_${VERSION}.zip"
+        rm -f "$NODE_X64_ZIP"
+        ditto -c -k "$DIST_DIR/$NODE_MAC_X64_ASSET" "$NODE_X64_ZIP"
+        NODE_NOTARY_AUTH=()
+        while IFS= read -r arg; do NODE_NOTARY_AUTH+=("$arg"); done < <(notary_auth_args)
+        xcrun notarytool submit "$NODE_X64_ZIP" "${NODE_NOTARY_AUTH[@]}" --wait
+        rm -f "$NODE_X64_ZIP"
+    fi
+    ( cd "$DIST_DIR" && shasum -a 256 "$NODE_MAC_X64_ASSET" > "$NODE_MAC_X64_ASSET.sha256" )
+    echo "  $NODE_MAC_X64_ASSET staged (+ .sha256), notarized; minisign .sig comes at Step 10.5."
+fi
 
 # ── Step 8.6: Publish hosted-web SPA to Cloudflare R2 ──
 k2dry_step 8.6 "Web SPA bundle to R2 (--dry-run)"
@@ -2189,6 +2281,21 @@ ASSETS+=(
     "$DIST_DIR/${NODE_MAC_ASSET}"
     "$DIST_DIR/${NODE_MAC_ASSET}.sha256"
 )
+# The Intel Mac's app (Step 7.2): its DMG, update bundle (+ U1 .sig; U2 is
+# in latest.json), daemon (+ .sig, .sig2) and k2-node (+ .sha256).
+if [ "$K2RN_MAC_X64" = 1 ]; then
+    ASSETS+=("$(k2_intel_out)/bundle/dmg/${K2RN_DMG_X64}")
+    if [ -n "$K2RN_APP_TARBALL_X64" ]; then
+        ASSETS+=("$(k2_intel_out)/bundle/macos/${K2RN_APP_TARBALL_X64}" "$(k2_intel_out)/bundle/macos/${K2RN_APP_TARBALL_X64}.sig")
+    fi
+    ASSETS+=(
+        "$DIST_DIR/${MAC_X64_ASSET}"
+        "$DIST_DIR/${MAC_X64_ASSET}.sig"
+        "$DIST_DIR/${MAC_X64_ASSET}.sig2"
+        "$DIST_DIR/${NODE_MAC_X64_ASSET}"
+        "$DIST_DIR/${NODE_MAC_X64_ASSET}.sha256"
+    )
+fi
 
 # Arch/Omarchy pacman package. The k2-arch runner builds this after the
 # tag and uploads it (arch-package.yml). If a file is already in DIST_DIR,
@@ -2593,7 +2700,7 @@ if [ "${K2_SKIP_K2_NODE_SIGN:-0}" != "1" ]; then
     echo ""
     echo "Step 10.5: Signing k2-node assets with the root-helper key..."
     _rt_start 10.5:k2-node "Sign k2-node (sign-k2-node.sh)"
-    if ! bash "$PROJECT_DIR/scripts/sign-k2-node.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"}; then
+    if ! K2_NODE_MAC_X64="$K2RN_MAC_X64" bash "$PROJECT_DIR/scripts/sign-k2-node.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"}; then
         K2_NODE_SIGN_FAILED=1
         echo "  ✗ k2-node NOT signed — re-run: bash scripts/sign-k2-node.sh ${VERSION}" >&2
     fi

@@ -297,7 +297,9 @@ check 'grep -qx "bundle_id = \"dev.k5.app\"" "$src/brand/k5/brand.toml" && grep 
 for l in xcrun codesign hdiutil; do : > "$T_LOG/$l.log"; done
 : > "$T_LOG/forbidden.log"
 set +e
-(cd "$src" && K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 bash scripts/release.sh --dry-run "$V") > "$work/k5.out" 2>&1
+# K2_ROSETTA_PROBE=false: this rehearsal is the same on a Mac with or without
+# Rosetta (the Intel app's launch check is skipped, loudly).
+(cd "$src" && K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 K2_ROSETTA_PROBE=false bash scripts/release.sh --dry-run "$V") > "$work/k5.out" 2>&1
 rc=$?
 set -e
 k5has() { grep -qF -- "$1" "$work/k5.out"; }
@@ -314,7 +316,47 @@ norm "$T_LOG/hdiutil.log" > "$work/hdiutil.k5"; same_as "$K5GOLD/hdiutil.txt" "$
 check 'python3 -I -c "import json,sys; m=json.load(open(sys.argv[1])); e=m[\"platforms\"][\"darwin-aarch64\"]; sys.exit(0 if e[\"url\"].endswith(\"/v\"+sys.argv[2]+\"/K5.app.tar.gz\") and m[\"notes\"]==\"K5 v\"+sys.argv[2] else 1)" "$krun/latest.json" "$V"' \
     "latest.json points at K5.app.tar.gz, notes K5 v$V" "$(cat "$krun/latest.json")"
 check 'k5has "[dry] would: git tag -fa v$V -m \"K5 v$V\""' "the tag message names K5"
+# The Intel Mac's app (0.47.0): its own feed entries beside Apple silicon's.
+check 'python3 -I -c "import json,sys; p=json.load(open(sys.argv[1]))[\"platforms\"]; a,x=p[\"darwin-aarch64\"],p[\"darwin-x86_64\"]; sys.exit(0 if x[\"url\"].endswith(\"/v\"+sys.argv[2]+\"/K5_x64.app.tar.gz\") and a[\"url\"].endswith(\"/K5.app.tar.gz\") and x[\"k2_signatures\"] and x[\"signature\"] else 1)" "$krun/latest.json" "$V"' \
+    "latest.json: darwin-x86_64 is K5_x64.app.tar.gz (signed), darwin-aarch64 still K5.app.tar.gz" "$(cat "$krun/latest.json")"
+check 'python3 -I -c "import json,sys; a=json.load(open(sys.argv[1]))[\"artifacts\"]; x=a[\"macos-x86_64\"]; sys.exit(0 if x[\"url\"].endswith(\"/k2-daemon-macos-x86_64\") and x[\"sig2\"].endswith(\".sig2\") and len(x[\"sha256\"])==64 and \"macos-aarch64\" in a else 1)" "$krun/daemon-latest.json"' \
+    "daemon-latest.json: macos-x86_64 beside macos-aarch64" "$(cat "$krun/daemon-latest.json")"
+check 'k5has "Step 7.2: The Intel Mac" && grep -qx "build target/x86_64-apple-darwin/release/bundle/macos/K5.app" "$T_LOG/ran.log"' \
+    "Step 7.2 builds the Intel app in its own folder (target/x86_64-apple-darwin)" "$(grep build "$T_LOG/ran.log")"
+# The Intel app's steps (scripts/lib/release-mac.sh) are release.sh's own
+# Steps 3–7 for the Apple silicon app, path swapped: the same codesign
+# commands in the same order, the same notary and disk image commands.
+intel_same() { # <log>: the Apple silicon app's lines, path swapped, == the Intel app's
+    local x=target/x86_64-apple-darwin/release/bundle
+    diff <(grep -F "target/release/bundle/" "$work/$1.k5" | grep -vF "daemon-dist" | sed -e "s|target/release/bundle/|$x/|" -e "s|_aarch64\.dmg|_x64.dmg|") \
+         <(grep -F "$x/" "$work/$1.k5")
+}
+check 'intel_same codesign' "the Intel app's signings are the Apple silicon app's, path swapped (same order)" "$(intel_same codesign)"
+check 'intel_same hdiutil' "the Intel disk image is made the same way" "$(intel_same hdiutil)"
+check 'diff <(grep -F target/release/bundle/dmg "$work/xcrun.k5" | sed -e "s|target/release/bundle/|target/x86_64-apple-darwin/release/bundle/|" -e "s|_aarch64\.dmg|_x64.dmg|") <(grep -F target/x86_64-apple-darwin/release/bundle/dmg "$work/xcrun.k5")' \
+    "the Intel disk image is notarized and stapled the same way" "$(grep dmg "$work/xcrun.k5")"
+check 'k5has "NOT launch-checked: this Mac has no Rosetta 2"' "no Rosetta: the Intel app's launch check is skipped, loudly" "$(grep -n -i rosetta "$work/k5.out")"
+check '! grep -qE "Step 7\.2|_x64\.|x86_64-apple-darwin|darwin-x86_64|macos-x86_64" "$work/run1.out" && ! grep -q darwin-x86_64 "$run/latest.json"' \
+    "brand k2: nothing of the Intel app (Apple silicon only, as before)" "$(grep -nE "Step 7\.2|_x64\.|x86_64-apple-darwin|darwin-x86_64|macos-x86_64" "$work/run1.out" | head -5)"
 check 'k5has "K5.app is dev.k5.app (brand k5); notarizing it as K5_${V}.zip."' "Step 4 checks the app's bundle id before it goes to the notary"
+
+echo "The Intel app's switches:"
+for l in xcrun codesign hdiutil; do : > "$T_LOG/$l.log"; done
+: > "$T_LOG/forbidden.log"
+set +e
+(cd "$src" && K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 K2_RELEASE_MAC_X64=0 bash scripts/release.sh --dry-run "$V") > "$work/k5-nox64.out" 2>&1
+rc=$?
+set -e
+nrun="$(ls -td "$work/dry/runs/$V-"* | head -1)"
+check '[ "$rc" = 0 ] && ! grep -q "_x64\|x86_64-apple-darwin" "$nrun/release-assets.txt" && ! grep -q "Step 7.2" "$work/k5-nox64.out" && ! grep -q darwin-x86_64 "$nrun/latest.json"' \
+    "K2_RELEASE_MAC_X64=0: a K5 release without the Intel app (no Step 7.2, no x64 files, no darwin-x86_64)" "rc=$rc; $(cat "$nrun/release-assets.txt")"
+set +e
+(cd "$src" && K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 K2_ROSETTA_PROBE=false K2_REQUIRE_INTEL_LAUNCH=1 bash scripts/release.sh --dry-run "$V") > "$work/k5-req.out" 2>&1
+rc=$?
+set -e
+check '[ "$rc" != 0 ] && grep -qF "no Rosetta 2) and K2_REQUIRE_INTEL_LAUNCH=1" "$work/k5-req.out" && grep -qE "^  7\.2 +FAIL" "$work/k5-req.out"' \
+    "K2_REQUIRE_INTEL_LAUNCH=1 without Rosetta: Step 7.2 fails" "rc=$rc; $(tail -12 "$work/k5-req.out")"
+check '! grep -q "K5_${V}_x64.zip" "$T_LOG/xcrun.log"' "and the Intel app never reaches Apple's notary" "$(cat "$T_LOG/xcrun.log")"
 
 echo "Another brand: what is refused:"
 for l in xcrun codesign hdiutil; do : > "$T_LOG/$l.log"; done

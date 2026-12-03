@@ -1,1 +1,2 @@
 hdiutil create -volname K5 -srcfolder <stage> -ov -format UDZO target/release/bundle/dmg/K5_0.46.98_aarch64.dmg
+hdiutil create -volname K5 -srcfolder <stage> -ov -format UDZO target/x86_64-apple-darwin/release/bundle/dmg/K5_0.46.98_x64.dmg

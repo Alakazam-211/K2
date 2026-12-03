@@ -13,6 +13,7 @@
 # Assets (all three must be on the release first, each with a .sha256):
 #   k2-node-linux-x86_64, k2-node-linux-aarch64   unsigned, from daemon-binaries.yml
 #   k2-node-macos-aarch64                         codesigned + notarized, from release.sh Step 8.55
+#   k2-node-macos-x86_64                          the same for the Intel Mac (K2_NODE_MAC_X64=1, 0.47.0)
 #
 # For each asset it checks the sha256 against the published .sha256, the
 # binary format (64-bit ELF / thin Mach-O for that arch), exactly one build
@@ -59,6 +60,15 @@ ASSETS=(k2-node-linux-x86_64 k2-node-linux-aarch64 k2-node-macos-aarch64)
 
 log() { printf '[sign-k2-node] %s\n' "$*"; }
 die() { printf '[sign-k2-node] ERROR: %s\n' "$*" >&2; exit 1; }
+
+# The Intel Mac's k2-node (0.47.0): on a release that ships the Intel app
+# (release.sh passes K2_NODE_MAC_X64=1 when release-names says so); an Intel
+# Mac compute node updates from it. Codesigned + notarized at Step 8.55.
+case "${K2_NODE_MAC_X64:-0}" in
+	0) ;;
+	1) ASSETS+=(k2-node-macos-x86_64) ;;
+	*) die "K2_NODE_MAC_X64 must be 0 or 1 (got '${K2_NODE_MAC_X64}')" ;;
+esac
 
 keys_in_source() {
 	sed -n '/^pub const RELEASE_KEYS/,/^];/p' "$KEYS_RS" \

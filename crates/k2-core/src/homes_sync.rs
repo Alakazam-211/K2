@@ -1468,8 +1468,7 @@ mod tests {
         conn.execute_batch(include_str!("../drizzle_sql/0306_home_chat_rows.sql").replace("--> statement-breakpoint", "").as_str())
             .expect("0306 applies");
         conn.execute_batch(sql_0307().as_str()).expect("0307 applies");
-        conn.execute_batch(include_str!("../drizzle_sql/0349_homes_project_items.sql").replace("--> statement-breakpoint", "").as_str())
-            .expect("0349 applies");
+        conn.execute_batch(sql_0349().as_str()).expect("0349 applies");
         conn.execute_batch(include_str!("../drizzle_sql/0030_code_migrations.sql")).expect("0030 applies");
         assert!(tables_exist(&conn));
         conn
@@ -1477,6 +1476,10 @@ mod tests {
 
     fn sql_0307() -> String {
         include_str!("../drizzle_sql/0307_home_chat_rows_apart.sql").replace("--> statement-breakpoint", "")
+    }
+
+    fn sql_0349() -> String {
+        include_str!("../drizzle_sql/0349_homes_project_items.sql").replace("--> statement-breakpoint", "")
     }
 
     fn home(id: &str, name: &str, order: &str, at: i64) -> Value {
@@ -2034,7 +2037,7 @@ mod tests {
         let d = pull(&c, "owner", Some(1), None, NOW).expect("delta");
         let t = d.changes.iter().map(Item::to_json).find(|v| v["deleted"] == json!(true)).expect("tombstone");
         assert_eq!(t["kind"], json!("channel"));
-        assert_eq!(KINDS, &["home", "row", "person", "channel"]);
+        assert_eq!(KINDS, &["home", "row", "person", "channel", "project"]);
     }
 
     #[test]
@@ -2102,9 +2105,12 @@ mod tests {
             .expect("0193");
         conn.execute_batch(include_str!("../drizzle_sql/0305_home_groups.sql").replace("--> statement-breakpoint", "").as_str())
             .expect("0305");
-        // This build's push and pull also read 0307's table: it is made
-        // first (on this older shape it moves nothing).
+        // This build's push and pull also read 0307's and 0349's tables:
+        // they are made first (on this older shape 0307 moves nothing, and
+        // 0349 only adds the added-projects table). A database without them
+        // never reaches push or pull: `tables_exist` says sync is off.
         conn.execute_batch(sql_0307().as_str()).expect("0307's table");
+        conn.execute_batch(sql_0349().as_str()).expect("0349's table");
         let mut r = row("h1", "atlas::s", "V", NOW);
         r["pinOrder"] = json!("V");
         r["lastMessagedAt"] = json!(NOW - 1);
@@ -2289,6 +2295,9 @@ mod tests {
             .expect("seqs");
 
         conn.execute_batch(sql_0307().as_str()).expect("0307");
+        // Not this build's whole schema until 0349's table is there too.
+        assert!(!tables_exist(&conn), "sync stays off until every table is there");
+        conn.execute_batch(sql_0349().as_str()).expect("0349");
         assert!(tables_exist(&conn));
         let groups = v0_46_12_pull(&conn, "owner", None);
         assert_eq!(groups.len(), 3, "{groups:?}");

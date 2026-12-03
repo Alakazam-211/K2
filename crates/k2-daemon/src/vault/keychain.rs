@@ -232,8 +232,6 @@ impl KeyStore for KeychainKeyStore {
         }
     }
 
-    /// The staged item must be exactly this store's (an item another
-    /// program made, with a vault.db made to match, is never promoted).
     /// The narrowing's backup item (`kek.backup`), read in process (it is
     /// written trusting only this daemon). One of the wrong length is no key.
     fn load_backup(&self) -> Result<Option<Key32>, VaultError> {
@@ -248,6 +246,8 @@ impl KeyStore for KeychainKeyStore {
         self.delete(&keychain_exact::backup_account(KEK))
     }
 
+    /// The staged item must be exactly this store's (an item another
+    /// program made, with a vault.db made to match, is never promoted).
     fn vouch_staged(&self) -> Result<(), VaultError> {
         match self.exact(NEXT)? {
             Some(true) => Ok(()),

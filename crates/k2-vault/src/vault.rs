@@ -58,6 +58,10 @@ pub const KEK_ROTATE_AUDIT: &str = "kek-rotate";
 pub const ROTATION_SETTLED_NOTE: &str = "a box key change that stopped partway was settled at open; the vault opens with one key";
 /// Said once after an open restored the box key from its backup item.
 const BACKUP_RESTORED_NOTE: &str = "the box key was put back from its backup item (an earlier narrowing stopped partway)";
+/// How the open's tamper notes about the box key's store item begin (the
+/// key held only in the backup item). The verify pass keeps them: it
+/// re-checks rows and the chain, not the store item.
+const BOX_KEY_NOTE: &str = "the box key";
 /// Distinct tamper notes kept (status and doctor show them).
 const TAMPER_NOTES_MAX: usize = 256;
 pub const VERSION_RETENTION_DAYS: i64 = 30;
@@ -931,7 +935,7 @@ impl LocalVault {
             }
         }
         let mut t = self.tamper.lock();
-        t.retain(|x| x.starts_with("vault.db was missing") || x.starts_with("vault.db is older") || x.starts_with("anchor") || x.starts_with("audit row"));
+        t.retain(|x| x.starts_with("vault.db was missing") || x.starts_with("vault.db is older") || x.starts_with("anchor") || x.starts_with("audit row") || x.starts_with(BOX_KEY_NOTE));
         t.extend(problems);
     }
 

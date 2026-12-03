@@ -198,10 +198,10 @@ pub enum ReadBack {
     AccessOnly,
 }
 
-#[allow(clippy::too_many_arguments)]
 /// How many times a put-back is tried before the value is reported lost.
 const PUT_BACK_TRIES: usize = 3;
 
+#[allow(clippy::too_many_arguments)]
 fn write_trusted(items: &dyn ExactItems, service: &str, account: &str, label: Option<&str>, data: &[u8], trusted: &[TrustedApp], read_back: ReadBack, restore: Option<&[u8]>) -> Result<(), ExactError> {
     // What goes back if the write fails: the value the caller holds, or an
     // item that is already exactly ours (a sign-in, a key). Never the value

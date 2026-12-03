@@ -217,6 +217,9 @@ bite "open: a backup used without the header check" crates/k2-vault/src/vault.rs
 bite "open: a lost put-back said as 'the next start tries again'" crates/k2-vault/src/vault.rs \
     "            Err(e) if e.code == crate::keystore::KEY_HELD_IN_BACKUP => v.tamper_once(" "            Err(e) if false && e.code == crate::keystore::KEY_HELD_IN_BACKUP => v.tamper_once(" \
     k2-daemon --lib vault::keychain::tests::a_lost_put_back
+bite "open: the verify pass drops the box-key notes" crates/k2-vault/src/vault.rs \
+    " || x.starts_with(BOX_KEY_NOTE));" ");" \
+    k2-daemon --lib vault::keychain::tests::a_lost_put_back
 bite "retire: the backup item not checked" crates/k2-client/src/k5_bridge/retire.rs \
     "    for account in [\"kek\", \"kek.next\", \"kek.backup\"] {" "    for account in [\"kek\", \"kek.next\"] {" \
     k2-client --lib -- k5_bridge::retire::tests::the_narrowings_backup

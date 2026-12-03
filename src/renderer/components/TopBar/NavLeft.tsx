@@ -52,6 +52,14 @@ import './nav-home-server.css'
 
 export type NavTab = NavSpot | 'gardens'
 
+/** Guided-tour anchors (`data-tour`) on this bar's tabs. Tours are written
+ *  for this bar only; only the tabs a tour circles have one. */
+export const NAV_TAB_TOUR_IDS: Partial<Record<NavTab, string>> = {
+  home: 'nav-tab-home',
+  agents: 'nav-tab-agents',
+  settings: 'nav-tab-settings',
+}
+
 /** The tabs' names (the accessible name) and tooltips. Page ids are today's;
  *  only the words change. A function, not a constant: PageTabs imports this
  *  file, so its labels are read when a bar draws, not when this file loads. */
@@ -196,6 +204,7 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
             <PageTab
               key={tab}
               data-nav-tab={tab}
+              data-tour={NAV_TAB_TOUR_IDS[tab]}
               selected={tab !== 'gardens' && spot === tab}
               onMouseDown={(e) => {
                 if (tab === 'gardens') gardensSafe.current = e.shiftKey

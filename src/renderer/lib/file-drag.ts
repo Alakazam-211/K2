@@ -32,20 +32,6 @@ let dragPaths: string[] = []
 let active = false
 let ghost: HTMLDivElement | null = null
 
-// Track whether a tauri://drag-drop was already handled (e.g. by the terminal)
-// so that FileTree doesn't also process it as a file move.
-let dropConsumed = false
-
-export function markDropConsumed(): void {
-  dropConsumed = true
-  // Reset after a tick so the FileTree listener (which fires in the same event loop) sees it
-  setTimeout(() => { dropConsumed = false }, 0)
-}
-
-export function wasDropConsumed(): boolean {
-  return dropConsumed
-}
-
 // ── Ghost element ────────────────────────────────────────────────────
 
 function createGhost(paths: string[]): HTMLDivElement {
@@ -93,10 +79,6 @@ export function isFileDragActive(): boolean {
   return active
 }
 
-export function getFileDragPaths(): string[] {
-  return dragPaths
-}
-
 /**
  * Compose bar that should receive an in-app FileTree drop.
  * The bar itself accepts every file. A thread/chat surface accepts images
@@ -115,7 +97,7 @@ export function inAppComposeDropElement(
 }
 
 /** Where a file-tree drag starts (Home M4, MS4/MS19/MS57). */
-export interface FileDragSource {
+interface FileDragSource {
   /** The source room's server. Its paths only mean something there. */
   scope: ServerScope
   /** May the drag leave the window to the OS (Finder)? Only for this
@@ -138,7 +120,7 @@ export function fileDropRefusal(
   return null
 }
 
-export interface FileDragCallbacks {
+interface FileDragCallbacks {
   /** Called during mousemove with the directory path under the cursor (or null). */
   onDragOver?: (dirPath: string | null) => void
   /** Called on mouseup if the drop lands on a directory. Return true to consume the drop. */

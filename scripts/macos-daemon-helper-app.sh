@@ -34,6 +34,9 @@
 # every caller of this file gets its functions too.
 # shellcheck source=scripts/macos-screen-helper-app.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/macos-screen-helper-app.sh"
+# K5 Handover.app (the handover's receiver): brand k5 only.
+# shellcheck source=scripts/macos-handover-helper-app.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/macos-handover-helper-app.sh"
 # The release path maps and the build-path check (Step 2 and Step 8.5).
 # shellcheck source=scripts/lib/build-paths.sh
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/build-paths.sh"
@@ -82,6 +85,9 @@ K2_MAC_SIDECAR_CARGO_ARGS=(
     -p k2-node --bin k2-node
     -p k2-menubar --bin k2-menubar
     -p k2-deskd --bin k2-deskd
+    # K5 Handover.app's program: built for every brand (a non-k5 build's
+    # only refuses), bundled into brand k5 alone (macos-handover-helper-app.sh).
+    -p k5-handover --bin k5-handover
 )
 
 # Path of the nested helper app inside APP.

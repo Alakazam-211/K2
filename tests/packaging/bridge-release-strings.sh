@@ -16,7 +16,8 @@
 # back modes), k2-handoff.json (K5's handoff file), and
 # takeover.json, k5-home-takeover, takeover-pending.json and "This
 # computer runs K5 now" (the takeover marker's reader, its stop and the
-# shell's guard): the switch's words a partner build compiles out.
+# shell's guard), and "K5 Handover", dev.k5.app.handover and
+# k2-retire (K5's receiver, checklist C11): the switch's words a partner build compiles out.
 # --also WORD refuses WORD too, in any brand, for a check of one program
 # (the k5 binary of brand k5 carries no shell guard: --also
 # k5-home-takeover, though K5's daemon writes that marker).
@@ -32,7 +33,8 @@ export LC_ALL=C
 
 EVERY=(K2_TAKEOVER_RIG_SUCCESSOR dev.k2.rig. K2_DESKD_DEV_PEER_REQUIREMENT)
 PARTNER=(k5-handover takeover-pending --retire-k2-vault-keys --retire-k2-app-items --k5-person-check --k5-move-back k2-handoff.json K2_TAKEOVER_RIG_SUCCESSOR
-    takeover.json k5-home-takeover takeover-pending.json "This computer runs K5 now")
+    takeover.json k5-home-takeover takeover-pending.json "This computer runs K5 now"
+    "K5 Handover" dev.k5.app.handover k2-retire)
 
 usage() { echo "usage: $0 [--brand ID] [--also WORD]... <file or folder>... | --self-test" >&2; exit 2; }
 
@@ -212,6 +214,12 @@ PY
     for n in takeover.json k5-home-takeover "This computer runs K5 now"; do
         [[ "$out" == *"holds '$n'"* ]] || die "brand xy names $n: $out"; ok
     done
+    # K5's receiver (C11): brand k5's, never a partner's.
+    mk receiver cffaedfe "Contents/Helpers/K5 Handover.app/Contents/MacOS" "dev.k5.app.handover" "k2-retire"
+    run --brand k5 "$t/receiver"
+    [ "$rc" = 0 ] || die "the receiver in brand k5: $rc $out"; ok
+    run --brand xy "$t/receiver"
+    [ "$rc" = 1 ] && [[ "$out" == *"REFUSED: 3 finding(s) in 1 file(s), brand xy"* ]] || die "the receiver in brand xy: $rc $out"; ok
     run --brand xy "$t/glued"
     [ "$rc" = 1 ] || die "a word inside a longer run is still found: $rc $out"; ok
     # --also: one more word, in any brand (the k5 binary of brand k5 and

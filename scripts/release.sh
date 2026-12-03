@@ -1547,6 +1547,8 @@ DAEMON_ENTITLEMENTS="${PROJECT_DIR}/src-tauri/entitlements-daemon.plist"
 k2_daemon_helper_sign "target/release/bundle/macos/K2.app" "$SIGNING_IDENTITY" "$DAEMON_ENTITLEMENTS"
 # Nested K2 Screen.app (remote desktop): hardened runtime, no entitlements.
 k2_screen_helper_sign "target/release/bundle/macos/K2.app" "$SIGNING_IDENTITY"
+# Nested K5 Handover.app (brand k5): runtime,kill,hard,library, no entitlements.
+if k5_handover_wanted; then k5_handover_sign "target/release/bundle/macos/K2.app" "$SIGNING_IDENTITY" || exit 1; fi
 codesign --force --options runtime --timestamp \
     --entitlements "$ENTITLEMENTS" \
     --sign "$SIGNING_IDENTITY" \
@@ -1582,6 +1584,13 @@ k2_k5_cli_verify_signed "target/release/bundle/macos/K2.app" || exit 1
 # AMFI exec check (it matters most once a provisioning profile rides in it).
 k2_screen_helper_verify "target/release/bundle/macos/K2.app"
 k2_screen_helper_verify_signed "target/release/bundle/macos/K2.app"
+# K5 Handover.app: the flags K2 0.46.20 checks (brand k5); none elsewhere (C11).
+if k5_handover_wanted; then
+    k5_handover_verify "target/release/bundle/macos/K2.app" || exit 1
+    k5_handover_verify_signed "target/release/bundle/macos/K2.app" || exit 1
+else
+    k5_handover_verify_absent "target/release/bundle/macos/K2.app" || exit 1
+fi
 # The bridge's strings check (PRD bridge 6.4, T2c): no program in the signed
 # bundle holds the handover's test-rig successor or a debug k2-deskd's
 # marker; in a partner build (K2_BRAND_DIR), none of the switch's words

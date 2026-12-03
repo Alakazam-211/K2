@@ -1,3 +1,10 @@
+    # The handover's receiver: K5 only; every other brand carries none (C11).
+    if k5_handover_wanted; then
+        k5_handover_assemble "$app" "$out/k5-handover" || return 1
+        k5_handover_verify "$app" || return 1
+    else
+        k5_handover_verify_absent "$app" || return 1
+    fi
 # shellcheck shell=bash
 # One build step for every Rust binary K2.app ships on macOS.
 #

@@ -2164,8 +2164,8 @@ mod k5_cli_skill_tests {
     #[test]
     fn the_old_cli_skill_becomes_a_link_in_brand_k5() {
         use crate::skills::version::wrap_managed_skill;
-        let tmp = tempfile::tempdir().expect("tempdir");
-        let dot = tmp.path().join(".k2");
+        let tmp = crate::test_env::TempHome::new();
+        let dot = tmp.path().join("ws").join(".k2");
         let skills = dot.join("skills");
         std::fs::create_dir_all(skills.join(CLI_SKILL)).expect("mkdir");
         std::fs::write(skills.join(CLI_SKILL).join("SKILL.md"), "the reference").expect("write");

@@ -1278,6 +1278,19 @@ pub fn x11_dir_verdict(p: &Path, is_link: bool, is_dir: bool, mode: u32, uid: u3
     Ok(())
 }
 
+/// Whether this server's root helper serves `desktop x11-dir`: protocol
+/// 25 or later AND `namespaces.x11dir` (never the number alone; a 24
+/// helper refuses the argv). `Err` is the end of "this server's root
+/// helper …"; nothing is sent then.
+pub fn x11_dir_door(st: &crate::root_helper::RootHelperState) -> Result<(), String> {
+    let flag = st.version_json.as_ref().and_then(|v| v.pointer("/namespaces/x11dir")).and_then(Value::as_bool) == Some(true);
+    if st.usable(k2_root_proto::version::X11_DIR_MIN_PROTOCOL) && flag {
+        Ok(())
+    } else {
+        Err(x11_helper_short(st.kind, st.protocol))
+    }
+}
+
 /// The end of "this server's root helper …" when it can't make the
 /// folder: missing, not allowed, or older than protocol 25.
 pub fn x11_helper_short(kind: crate::root_helper::Kind, protocol: u32) -> String {
@@ -1413,11 +1426,7 @@ impl Host for RealHost {
         if root_helper::system_helpers_off().is_some() {
             return Err(X11DirHelp::NoHelper("isn't used by this build".into()));
         }
-        let st = root_helper::state();
-        let flag = st.version_json.as_ref().and_then(|v| v.pointer("/namespaces/x11dir")).and_then(Value::as_bool) == Some(true);
-        if !(st.usable(k2_root_proto::version::X11_DIR_MIN_PROTOCOL) && flag) {
-            return Err(X11DirHelp::NoHelper(x11_helper_short(st.kind, st.protocol)));
-        }
+        x11_dir_door(&root_helper::state()).map_err(X11DirHelp::NoHelper)?;
         root_helper::call_text(&s(&["desktop", "x11-dir"]), None).map(drop).map_err(X11DirHelp::Refused)
     }
 

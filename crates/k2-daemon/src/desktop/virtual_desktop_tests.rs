@@ -632,6 +632,29 @@ fn no_root_helper_says_how_to_make_the_folder_by_hand() {
 }
 
 #[test]
+fn the_x11_folder_is_asked_for_only_from_a_25_helper_that_names_x11dir() {
+    use crate::root_helper::{Kind, RootHelperState};
+    let helper = |kind: Kind, protocol: u32, flag: Option<bool>| RootHelperState {
+        kind,
+        protocol,
+        version_json: Some(match flag {
+            Some(f) => serde_json::json!({"protocol": protocol, "namespaces": {"desktop": true, "x11dir": f}}),
+            None => serde_json::json!({"protocol": protocol, "namespaces": {"desktop": true}}),
+        }),
+        ..RootHelperState::missing()
+    };
+    assert_eq!(x11_dir_door(&helper(Kind::Root, 25, Some(true))), Ok(()));
+    assert_eq!(x11_dir_door(&helper(Kind::Root, 26, Some(true))), Ok(()), "protocols are additive");
+    // 0.46.20's helper (24) refuses the argv: never sent.
+    assert!(x11_dir_door(&helper(Kind::Root, 24, Some(true))).unwrap_err().contains("too old"));
+    // The number alone (another lane's 25 without this verb) is not enough.
+    assert!(x11_dir_door(&helper(Kind::Root, 25, None)).is_err());
+    assert!(x11_dir_door(&helper(Kind::Root, 25, Some(false))).is_err());
+    assert!(x11_dir_door(&helper(Kind::Missing, 0, None)).unwrap_err().contains("isn't installed"));
+    assert!(x11_dir_door(&helper(Kind::NotAllowed, 25, Some(true))).unwrap_err().contains("isn't allowed"));
+}
+
+#[test]
 fn a_root_helper_refusal_is_said_and_nothing_starts() {
     let r = Rig::new(true, true);
     *r.host.x11_dir.lock().unwrap() = Some("/tmp/.X11-unix is a link, not a folder".into());

@@ -1208,12 +1208,9 @@ def app_evidence(ctx, pol, version, path, d, app):
     Developer ID for our team, notarized and stapled, this version, with the
     nested daemon helper and k2-ptyd signed under the app's ids, its Screen
     helper signed and locked down (screen_evidence), and, when the policy
-    names one, k5-cli signed as that identifier."""
-    import plistlib
-    team = pol["apple_team"]
-    name, bid = app["name"], app["id"]
-    tarball = name + ("_x64" if app.get("arch") == "x86_64" else "") + ".app.tar.gz"
-    appdir = name + ".app"
+    names one, k5-cli signed as that identifier (app_dir_evidence)."""
+    tarball = app["name"] + ("_x64" if app.get("arch") == "x86_64" else "") + ".app.tar.gz"
+    appdir = app["name"] + ".app"
     x = os.path.join(d, "app")
     os.mkdir(x, 0o700)
     rc, out, err = run(["/usr/bin/tar", "-xzf", path, "-C", x])
@@ -1221,7 +1218,16 @@ def app_evidence(ctx, pol, version, path, d, app):
         raise Refused("%s does not extract (%s)" % (tarball, first_line(err)))
     if sorted(os.listdir(x)) != [appdir]:
         raise Refused("%s must hold exactly %s (it holds %s)" % (tarball, appdir, ", ".join(sorted(os.listdir(x))[:5])))
-    a = os.path.join(x, appdir)
+    app_dir_evidence(ctx, pol, version, os.path.join(x, appdir), app, tarball)
+
+
+def app_dir_evidence(ctx, pol, version, a, app, where):
+    """The checks on <name>.app itself (from its update bundle, or from the
+    disk image it ships in: dmg_evidence). where: that file's name."""
+    import plistlib
+    team = pol["apple_team"]
+    name, bid = app["name"], app["id"]
+    appdir = name + ".app"
     if not codesign_ok(ctx, pol, a, bid, deep=True):
         raise Refused("%s is not signed by team %s" % (appdir, team))
     # Every program in it is a thin file of this bundle's arch (the Apple
@@ -1230,7 +1236,7 @@ def app_evidence(ctx, pol, version, path, d, app):
     arch = app.get("arch", "arm64")
     bad = mach_o_arch_problems(a, arch)
     if bad:
-        raise Refused("%s (%s) is not all %s: %s" % (tarball, appdir, arch, "; ".join(bad[:4])))
+        raise Refused("%s (%s) is not all %s: %s" % (where, appdir, arch, "; ".join(bad[:4])))
     if not ctx.test_notarized():
         rc1, o1, e1 = run(["/usr/bin/stapler", "validate", a])
         rc2, o2, e2 = run(["/usr/sbin/spctl", "--assess", "-vv", "--type", "execute", a])
@@ -1438,6 +1444,61 @@ def screen_evidence(ctx, pol, a, app):
     for k in SCREEN_FORBIDDEN:
         if k.encode() in out:
             raise Refused("%s carries %s" % (screen_app, k))
+
+
+def dmg_asset_app(pol, asset, version):
+    """The mac_apps app whose disk image <name>_<version>_aarch64.dmg (its
+    Apple silicon build) or <name>_<version>_x64.dmg (its Intel build, a
+    mac_apps_x64 app) is, or None. (The successor note's macOS downloads:
+    the bridge mounts the disk image and copies <name>.app out of it, so it
+    needs its own U2 signature, file:<this name>, version:<the app's>.)"""
+    for app in mac_apps(pol).values():
+        suffix = "x64" if app.get("arch") == "x86_64" else "aarch64"
+        if asset == "%s_%s_%s.dmg" % (app["name"], version, suffix):
+            return app
+    return None
+
+
+def dmg_evidence(ctx, pol, asset, version, path, d, app):
+    """<name>_<version>_aarch64.dmg: signed by our team, notarized and
+    stapled; mounted read-only, it holds <name>.app (plus the Applications
+    link and the window's hidden files, nothing else), and that app passes
+    every update-bundle check (app_dir_evidence)."""
+    team = pol["apple_team"]
+    rc, out, err = run(["/usr/bin/codesign", "--verify", "--strict", "-R=" + ctx.anchor(pol), path])
+    if rc != 0:
+        raise Refused("%s is not signed by team %s (%s)" % (asset, team, first_line(err)))
+    if not ctx.test_notarized():
+        rc1, o1, e1 = run(["/usr/bin/stapler", "validate", path])
+        rc2, o2, e2 = run(["/usr/sbin/spctl", "--assess", "-vv", "--type", "open", "--context",
+                           "context:primary-signature", path])
+        if rc1 != 0 or rc2 != 0 or b"source=Notarized Developer ID" not in o2 + e2:
+            raise Refused("%s is not notarized and stapled" % asset)
+    mnt = os.path.join(d, "dmg")
+    os.mkdir(mnt, 0o700)
+    rc, out, err = run(["/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen", "-noverify",
+                        "-mountpoint", mnt, path])
+    if rc != 0:
+        raise Refused("%s does not mount (%s)" % (asset, first_line(err)))
+    try:
+        appdir = app["name"] + ".app"
+        extra = []
+        for e in sorted(os.listdir(mnt)):
+            full = os.path.join(mnt, e)
+            if e == appdir and os.path.isdir(full) and not os.path.islink(full):
+                continue
+            if e == "Applications" and os.path.islink(full) and os.readlink(full) == "/Applications":
+                continue
+            if e.startswith("."):
+                continue
+            extra.append(e)
+        if extra:
+            raise Refused("%s holds %s besides %s and the Applications link" % (asset, ", ".join(extra[:5]), appdir))
+        if not os.path.isdir(os.path.join(mnt, appdir)):
+            raise Refused("%s holds no %s" % (asset, appdir))
+        app_dir_evidence(ctx, pol, version, os.path.join(mnt, appdir), app, asset)
+    finally:
+        run(["/usr/bin/hdiutil", "detach", "-force", mnt])
 
 
 MH_MAGIC_64 = b"\xcf\xfa\xed\xfe"
@@ -2624,6 +2685,11 @@ def check_evidence(ctx, pol, slot, asset, version, path, session, d):
         linux_evidence(ctx, pol, asset, version, path, session, d)
     elif asset in mac_apps(pol):
         app_evidence(ctx, pol, version, path, d, mac_apps(pol)[asset])
+    elif dmg_asset_app(pol, asset, version) is not None:
+        if slot != "u2":
+            raise Refused("%s: a disk image is signed with U2 only (the successor note's download), never %s"
+                          % (asset, slot.upper()))
+        dmg_evidence(ctx, pol, asset, version, path, d, dmg_asset_app(pol, asset, version))
     elif asset in MAC_DAEMONS:
         mac_daemon_evidence(ctx, pol, version, path, d, session, asset)
     elif asset in windows_assets(pol, version):

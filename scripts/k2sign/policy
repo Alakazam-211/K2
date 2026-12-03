@@ -68,13 +68,17 @@ mac_apps = K2:dev.k2.app K5:dev.k5.app:dev.k5.app.cli
 # (scripts/lib/release-names.sh makes them from brand/k5). U1 signs
 # K5.app.tar.gz only because release.sh fills latest.json's signature field
 # with U1 for every app; no K5 install reads it.
-# The Mac apps that also ship an Intel (x86_64) build (0.47.0; Rosson
-# 2026-12-03: a separate Intel app, never universal): <name>_x64.app.tar.gz
-# holds the same <name>.app under the same ids, and every program in it
-# must be a thin x86_64 file (the Apple silicon bundle's: thin arm64, its
-# one universal k5-cli allowed). One approval may hold both bundles of the
-# one app. Its standalone daemon is k2-daemon-macos-x86_64 (marker
-# os=macos arch=x86_64, an x86_64 k2-ptyd inside).
+# The Mac apps that also ship an Intel (x86_64) build (a separate Intel
+# app, never universal): <name>_x64.app.tar.gz holds the same <name>.app
+# under the same ids, and every program in it must be a thin x86_64 file
+# (the Apple silicon bundle's: thin arm64, its one universal k5-cli
+# allowed). One approval may hold both bundles of the one app. Its
+# standalone daemon is k2-daemon-macos-x86_64 (marker os=macos
+# arch=x86_64, an x86_64 k2-ptyd inside).
+# K5_{version}_aarch64.dmg and K5_{version}_x64.dmg (U2 only) are the
+# successor note's macOS downloads: K2 0.46.20 mounts the disk image and
+# copies K5.app out, after checking this signature (scripts/k2-successor.sh);
+# the signer mounts it and checks the app inside, for that image's arch.
 mac_apps_x64 = K5
 # The Mac apps that carry the K2 -> K5 handover's receiver (0.47.0):
 # Contents/Helpers/<name> Handover.app running k5-handover, signed as
@@ -83,7 +87,7 @@ mac_apps_x64 = K5
 # checks before it hands over). Every other app must carry none.
 mac_apps_handover = K5
 k5_assets.u1 = K5.app.tar.gz K5_x64.app.tar.gz k2-daemon-macos-x86_64
-k5_assets.u2 = K5.app.tar.gz K5_x64.app.tar.gz k2-daemon-macos-x86_64 K5_{version}_x64-setup.exe
+k5_assets.u2 = K5.app.tar.gz K5_x64.app.tar.gz k2-daemon-macos-x86_64 K5_{version}_x64-setup.exe K5_{version}_aarch64.dmg K5_{version}_x64.dmg
 k5_windows_assets = K5_{version}_x64-setup.exe
 # K2 Compute builds (S3b; release.sh K2_LINUX_BUILDS=compute). The signer
 # signs these assets from our own nodes only on node-signed receipts it

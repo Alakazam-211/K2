@@ -165,8 +165,10 @@ check "the K5 setup without --windows is refused" 3 "Windows setup not approved"
     "$K" challenge "$VB" "$B1" K5.app.tar.gz "K5_${VB}_x64-setup.exe"
 check "K2 and K5 in one approval are refused" 3 "one release is one Mac app: the asset list has K2.app.tar.gz and K5.app.tar.gz" \
     "$K" challenge "$VB" "$B1" K2.app.tar.gz K5.app.tar.gz
-check "a K5 DMG is not signable (the update bundle is what the bridge downloads)" 3 "asset K5_${VB}_aarch64.dmg is not signable" \
-    "$K" challenge "$VB" "$B1" K5.app.tar.gz "K5_${VB}_aarch64.dmg"
+check "the K5 disk image can be approved (the successor note's macOS download)" 0 "" \
+    "$K" challenge 0.46.36 "$B1" K5.app.tar.gz "K5_0.46.36_aarch64.dmg"
+check "K2's disk image is not signable (no K2 needs it signed)" 3 "asset K2_${VB}_aarch64.dmg is not signable" \
+    "$K" challenge "$VB" "$B1" K2.app.tar.gz "K2_${VB}_aarch64.dmg"
 check "an app the policy doesn't list is not signable" 3 "asset K9.app.tar.gz is not signable" \
     "$K" challenge "$VB" "$B1" K9.app.tar.gz
 
@@ -247,6 +249,39 @@ refuses "K2.app carrying a bare k5-handover" "$tmp/k2-hoexe.tgz" u2 K2.app.tar.g
 mkapp "$tmp/k2-hoid.tgz" "$V" K2 dev.k2.app no-cli handover "handover-as=K2 Relay.app" handover-exe=k2-relay
 refuses "K2.app carrying a .handover bundle under another name" "$tmp/k2-hoid.tgz" u2 K2.app.tar.gz "$V" "K2.app carries a bundle with a .handover id, Contents/Helpers/K2 Relay.app (dev.k2.app.handover)"
 refuses "K5.app.tar.gz is not in a K2 approval" "$tmp/k5.tgz" u2 K5.app.tar.gz "$V" "K5.app.tar.gz is not in $V's approved asset list"
+
+echo "== K5's disk image (the successor note's macOS download): U2 only, the app inside checked =="
+# mkdmg <out> <version> <name> <bundle id> [extra=<file>] [mkapp flag…]: a
+# disk image of mkapp's <name>.app with the Applications link, ad hoc signed.
+mkdmg() {
+    local out="$1" v="$2" name="$3" bid="$4" extra=""
+    shift 4
+    if [ "${1:-}" != "${1#extra=}" ]; then extra="${1#extra=}"; shift; fi
+    mkapp "$tmp/dmgapp.tgz" "$v" "$name" "$bid" "$@"
+    ln -s /Applications "$tmp/appsrc/Applications"
+    [ -z "$extra" ] || echo x > "$tmp/appsrc/$extra"
+    rm -f "$out"
+    hdiutil create -quiet -volname "$name" -srcfolder "$tmp/appsrc" -ov -format UDZO "$out" || return 1
+    codesign -f -s - "$out" 2>/dev/null
+}
+V=0.46.36; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
+mkdmg "$tmp/k5.dmg" "$V" K5 dev.k5.app || fail "hdiutil create" ""
+signs "K5_${V}_aarch64.dmg: mounted, K5.app inside passes the K5 checks (U2)" "$tmp/k5.dmg" u2 "K5_${V}_aarch64.dmg" "$V"
+refuses "…never U1" "$tmp/k5.dmg" u1 "K5_${V}_aarch64.dmg" "$V" "asset K5_${V}_aarch64.dmg is not signable"
+V=0.46.37; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
+mkdmg "$tmp/k5-k2.dmg" "$V" K2 dev.k2.app no-cli
+refuses "a disk image holding K2.app" "$tmp/k5-k2.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds K2.app besides K5.app"
+mkdmg "$tmp/k5-extra.dmg" "$V" K5 dev.k5.app extra=install-me.command
+refuses "a disk image with something beside the app" "$tmp/k5-extra.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds install-me.command besides K5.app"
+mkdmg "$tmp/k5-old.dmg" 0.46.30 K5 dev.k5.app
+refuses "a disk image whose K5.app is another version" "$tmp/k5-old.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "K5.app is 0.46.30, session is $V"
+mkdmg "$tmp/k5-ids.dmg" "$V" K5 dev.k5.app ids=dev.k2.app
+refuses "a disk image whose K5.app has K2's helper ids" "$tmp/k5-ids.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "K5.app has no K5 Daemon.app signed by team"
+mkdmg "$tmp/k5-unsigned.dmg" "$V" K5 dev.k5.app
+codesign --remove-signature "$tmp/k5-unsigned.dmg" 2>/dev/null
+refuses "an unsigned disk image" "$tmp/k5-unsigned.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "is not signed by team"
+refuses "a tarball offered under the disk image's name (no signed disk image)" "$tmp/k5.tgz" u2 "K5_${V}_aarch64.dmg" "$V" "is not signed by team"
+[ -z "$(hdiutil info | grep -F "$tmp")" ] && pass "every disk image the signer mounted is detached" || fail "a disk image stayed mounted" "$(hdiutil info | grep -F "$tmp")"
 
 echo "== the standalone macOS daemon: its k2-ptyd is the approved app's =="
 mkptyd() { # <out> <identifier>

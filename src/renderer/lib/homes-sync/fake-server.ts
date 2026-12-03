@@ -144,6 +144,17 @@ export class FakeHomeServer {
     return { ok: true, cursor: this.seq, applied, superseded, rejected }
   }
 
+  /** Store project items as another client wrote them (no checks), in
+   *  this order. */
+  seedProjects(list: Array<{ address: string; label: string }>): void {
+    const next = this.seq + 1
+    list.forEach((p, i) => {
+      const item = { kind: 'project', address: p.address, label: p.label, order: `V${i}`, updatedAt: 1, deviceId: 'other' } as WireItem
+      this.items.set(itemKey(item), { item, seq: next })
+    })
+    this.seq = next
+  }
+
   /** Live added projects' addresses, by order (for assertions). */
   projectView(): string[] {
     return [...this.items.values()]

@@ -432,7 +432,7 @@ pub fn normalize_address(s: &str) -> Option<String> {
 /// person's external id (`k2:owner`, `k2:connect:<id>`), never an agent's or
 /// an App user's; a channel is a Sew id (digits). An agent row is any handle.
 pub fn address_fits(kind: Kind, address: &str) -> bool {
-    let Some((handle, _)) = address.split_once("::") else { return false };
+    let Some((handle, server)) = address.split_once("::") else { return false };
     match kind {
         Kind::Home => false,
         Kind::Row => true,
@@ -444,13 +444,26 @@ pub fn address_fits(kind: Kind, address: &str) -> bool {
         }
         Kind::Channel => !handle.is_empty() && handle.len() <= 20 && handle.bytes().all(|b| b.is_ascii_digit()),
         // A project group id on its server: no `::`, no spaces (checked by
-        // normalize_address), a plain id.
+        // normalize_address), a plain id; and the server a server id or a
+        // canonical host key (never a URL, a login or a query: every device
+        // parses it back into a host key).
         Kind::Project => {
             !handle.is_empty()
                 && handle.len() <= ID_MAX
                 && handle.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+                && project_server_fits(server)
         }
     }
+}
+
+/// The server half of a project address: a 16-hex server id, or a
+/// canonical host key's characters only (`local`, `host.example`,
+/// `10.0.0.2:38471`, `[::1]:8080`): lowercase letters, digits, `.`, `:`,
+/// `-`, `[` and `]`.
+fn project_server_fits(server: &str) -> bool {
+    !server.is_empty()
+        && server.len() <= 255
+        && server.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'.' | b':' | b'-' | b'[' | b']'))
 }
 
 /// Parse one pushed change into an [`Item`], or the reason it is refused.
@@ -2756,6 +2769,22 @@ mod tests {
             assert_eq!(ok(v), Err(why), "{field}");
         }
         for addr in ["g1", "::s", "g1::", "a b::s", "g/1::s", "g1::s::t"] {
+            assert_eq!(ok(project(addr, "x", "V", NOW)), Err(reason::INVALID_ADDRESS), "{addr}");
+        }
+        // The server half: a server id or a canonical host key, nothing else
+        // (a URL, a login, a query or an underscore never syncs).
+        for addr in ["g1::local", "g1::box.example", "g1::10.0.0.2:38471", "g1::[fe80:0:0:0:0:0:0:1]:8080", "g1::0123456789abcdef"] {
+            assert!(ok(project(addr, "x", "V", NOW)).is_ok(), "{addr}");
+        }
+        for addr in [
+            "g1::a@b",
+            "g1::https://user:tok@host/?t=x",
+            "g1::host/path",
+            "g1::host?t=x",
+            "g1::host_x",
+            "g1::host#x",
+            "g1::host example",
+        ] {
             assert_eq!(ok(project(addr, "x", "V", NOW)), Err(reason::INVALID_ADDRESS), "{addr}");
         }
         assert!(!Kind::Project.is_row(), "no Home, no pins");

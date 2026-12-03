@@ -111,6 +111,9 @@ export interface KeyValue {
 /** The projects added to Home (0349): the runner's second working copy. */
 export interface ProjectsSource {
   get(): AddedProject[]
+  /** False while this device's stored list is there but unreadable: sync
+   *  leaves project items alone (no tombstones, no write back). */
+  ok(): boolean
   /** Write what sync says (never seen as a local edit). */
   applySynced(list: AddedProject[]): void
   /** A local edit happened. */
@@ -332,16 +335,25 @@ export class HomesSyncRunner {
         now: this.d.now(),
         deviceId: st.deviceId,
       },
-      this.d.projects?.get(),
+      // An unreadable local list says nothing about what the person removed.
+      this.readableProjects(),
     )
     if (changes.length) this.save(state)
     return changes.length ? state : st
   }
 
+  /** The added projects, or undefined when there is no source or its
+   *  stored list is unreadable (project items are then left alone). */
+  private readableProjects(): AddedProject[] | undefined {
+    const src = this.d.projects
+    return src && src.ok() ? src.get() : undefined
+  }
+
   /** Write the known items back into the Homes store (sync, no await). */
   private applyLocal(st: SyncState): void {
     const src = this.d.projects
-    if (src) {
+    // An unreadable stored list stays on disk untouched (as Homes' does).
+    if (src && src.ok()) {
       const prev = src.get()
       const next = buildLocalProjects(st, prev, this.d.addresses)
       if (JSON.stringify(next) !== JSON.stringify(prev)) {
@@ -415,7 +427,7 @@ export class HomesSyncRunner {
             now: this.d.now(),
             deviceId: st.deviceId,
           },
-          this.d.projects?.get() ?? [],
+          this.readableProjects() ?? [],
         )
         st = merged.state
         this.save(st)

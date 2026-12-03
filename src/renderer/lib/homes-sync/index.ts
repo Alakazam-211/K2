@@ -121,6 +121,7 @@ export function startHomesSync(): () => void {
       // Projects added to Home (0349): synced with the Homes.
       projects: {
         get: () => useHomeProjectsStore.getState().projects,
+        ok: () => useHomeProjectsStore.getState().storageOk,
         applySynced: (list) => useHomeProjectsStore.getState().applySynced(list),
         subscribe: (fn) => useHomeProjectsStore.subscribe((s, prev) => {
           if (s.projects !== prev.projects) fn()

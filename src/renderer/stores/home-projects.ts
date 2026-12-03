@@ -16,6 +16,7 @@
 // untouched. Which project is open is per-window view state, not here.
 
 import { create } from 'zustand'
+import { parseAddedProjectAddress } from '@/lib/added-project-address'
 
 export const HOME_PROJECTS_STORAGE_KEY = 'k2.homeProjects.v1'
 
@@ -31,17 +32,7 @@ interface HomeProjectsDoc {
   projects: AddedProject[]
 }
 
-/** `<group id>::<hostKey>` for a project on a server. */
-export function addedProjectAddress(groupId: string, hostKey: string): string {
-  return `${groupId}::${hostKey}`
-}
-
-/** The group id and host key of an added project's address. */
-export function parseAddedProjectAddress(address: string): { groupId: string; hostKey: string } | null {
-  const at = address.indexOf('::')
-  if (at <= 0 || at + 2 >= address.length) return null
-  return { groupId: address.slice(0, at), hostKey: address.slice(at + 2) }
-}
+export { addedProjectAddress, parseAddedProjectAddress, projectServerFits } from '@/lib/added-project-address'
 
 function storage(): Pick<Storage, 'getItem' | 'setItem'> | null {
   try {
@@ -57,12 +48,20 @@ function valid(p: unknown): p is AddedProject {
   return typeof o.address === 'string' && parseAddedProjectAddress(o.address) !== null && typeof o.label === 'string'
 }
 
-/** Parse a stored doc; an unreadable one is an empty list. */
+/** Parse a stored doc; an unreadable one is an empty list (see
+ *  `readHomeProjectsDoc` for telling the two apart). */
 export function parseHomeProjects(raw: string | null): AddedProject[] {
-  if (!raw) return []
+  return readHomeProjectsDoc(raw).projects
+}
+
+/** A stored doc read: `ok` is false when one is there and can't be read
+ *  (bad JSON, another version), so sync leaves the person's synced list
+ *  alone instead of deleting it everywhere. No doc at all is ok (empty). */
+export function readHomeProjectsDoc(raw: string | null): { ok: boolean; projects: AddedProject[] } {
+  if (raw === null) return { ok: true, projects: [] }
   try {
     const v = JSON.parse(raw) as Partial<HomeProjectsDoc>
-    if (v?.version !== 1 || !Array.isArray(v.projects)) return []
+    if (v?.version !== 1 || !Array.isArray(v.projects)) return { ok: false, projects: [] }
     const seen = new Set<string>()
     const out: AddedProject[] = []
     for (const p of v.projects) {
@@ -70,17 +69,17 @@ export function parseHomeProjects(raw: string | null): AddedProject[] {
       seen.add(p.address)
       out.push({ address: p.address, label: p.label })
     }
-    return out
+    return { ok: true, projects: out }
   } catch {
-    return []
+    return { ok: false, projects: [] }
   }
 }
 
-function read(): AddedProject[] {
+function read(): { ok: boolean; projects: AddedProject[] } {
   try {
-    return parseHomeProjects(storage()?.getItem(HOME_PROJECTS_STORAGE_KEY) ?? null)
+    return readHomeProjectsDoc(storage()?.getItem(HOME_PROJECTS_STORAGE_KEY) ?? null)
   } catch {
-    return []
+    return { ok: false, projects: [] }
   }
 }
 
@@ -94,6 +93,10 @@ function write(projects: AddedProject[]): void {
 
 export interface HomeProjectsState {
   projects: AddedProject[]
+  /** False while this device's stored list is there but unreadable: sync
+   *  then leaves the synced list alone (never tombstones it). A local edit
+   *  writes a fresh list and makes it true. */
+  storageOk: boolean
   /** Add at the end of the list (an address already there is skipped).
    *  Returns the addresses added. */
   add(list: readonly AddedProject[]): string[]
@@ -103,6 +106,10 @@ export interface HomeProjectsState {
   move(address: string, delta: -1 | 1): boolean
   /** Put the list in this order (`addresses` must be exactly the list). */
   reorder(addresses: readonly string[]): boolean
+  /** The project's server calls it something else now: keep that name as
+   *  the saved label (it syncs on the next Homes push). False when it's
+   *  gone or already that. */
+  relabel(address: string, label: string): boolean
   /** Homes sync wrote the person's list (never re-queued as an edit). */
   applySynced(list: readonly AddedProject[]): void
 }
@@ -110,10 +117,12 @@ export interface HomeProjectsState {
 export const useHomeProjectsStore = create<HomeProjectsState>((set, get) => {
   const commit = (projects: AddedProject[]): void => {
     write(projects)
-    set({ projects })
+    set({ projects, storageOk: true })
   }
+  const first = read()
   return {
-    projects: read(),
+    projects: first.projects,
+    storageOk: first.ok,
     add(list) {
       const cur = get().projects
       const have = new Set(cur.map((p) => p.address))
@@ -157,6 +166,16 @@ export const useHomeProjectsStore = create<HomeProjectsState>((set, get) => {
       commit(next)
       return true
     },
+    relabel(address, label) {
+      const name = label.trim()
+      const cur = get().projects
+      const at = cur.findIndex((p) => p.address === address)
+      if (at < 0 || !name || cur[at].label === name) return false
+      const next = [...cur]
+      next[at] = { address, label: name }
+      commit(next)
+      return true
+    },
     applySynced(list) {
       const next = list.filter(valid).map((p) => ({ address: p.address, label: p.label }))
       if (JSON.stringify(next) === JSON.stringify(get().projects)) return
@@ -169,9 +188,10 @@ export const useHomeProjectsStore = create<HomeProjectsState>((set, get) => {
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('storage', (e) => {
     if (e.key !== HOME_PROJECTS_STORAGE_KEY) return
-    const next = parseHomeProjects(e.newValue)
-    if (JSON.stringify(next) !== JSON.stringify(useHomeProjectsStore.getState().projects)) {
-      useHomeProjectsStore.setState({ projects: next })
+    const doc = readHomeProjectsDoc(e.newValue)
+    const cur = useHomeProjectsStore.getState()
+    if (doc.ok !== cur.storageOk || JSON.stringify(doc.projects) !== JSON.stringify(cur.projects)) {
+      useHomeProjectsStore.setState({ projects: doc.projects, storageOk: doc.ok })
     }
   })
 }

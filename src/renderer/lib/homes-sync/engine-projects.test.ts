@@ -33,11 +33,18 @@ function map(self: string): AddressMap {
 
 class Projects implements ProjectsSource {
   list: AddedProject[] = []
+  /** False: this device's stored list is there but unreadable. */
+  readable = true
+  applied = 0
   private fns = new Set<() => void>()
   get(): AddedProject[] {
     return this.list
   }
+  ok(): boolean {
+    return this.readable
+  }
   applySynced(list: AddedProject[]): void {
+    this.applied += 1
     this.list = list
   }
   subscribe(fn: () => void): () => void {
@@ -159,6 +166,49 @@ describe('added projects through Homes sync', () => {
     await older.syncNow()
     expect(server.projectView()).toEqual([`g1::${B_SID}`])
     older.stop()
+    lap.runner.stop()
+  })
+
+  it('an unreadable local list never deletes the synced list, and is never overwritten', async () => {
+    const lap = device(server, 'laptop', 'local')
+    lap.runner.start()
+    await lap.runner.syncNow()
+    lap.projects.edit([
+      { address: 'g1::studio.k2.dev', label: 'Launch' },
+      { address: 'g2::studio.k2.dev', label: 'Ops' },
+    ])
+    await lap.runner.syncNow()
+    expect(server.projectView()).toEqual([`g1::${B_SID}`, `g2::${B_SID}`])
+
+    // Another device whose stored list is corrupt (or a newer version it
+    // can't read): its in-memory list is empty, but it says so.
+    const phone = device(server, 'phone', 'rosita.k2.dev')
+    phone.projects.readable = false
+    phone.runner.start()
+    await phone.runner.syncNow()
+    // A Homes edit there pushes; the project items stay on the server.
+    await phone.runner.syncNow()
+    await lap.runner.syncNow()
+    expect(server.projectView()).toEqual([`g1::${B_SID}`, `g2::${B_SID}`])
+    expect(lap.projects.list.map((p) => p.address)).toEqual(['g1::studio.k2.dev', 'g2::studio.k2.dev'])
+    // And the unreadable list on that device is left as it is.
+    expect(phone.projects.applied).toBe(0)
+    lap.runner.stop()
+    phone.runner.stop()
+  })
+
+  it('a project whose server half is a URL or a login is dropped, never handed on', async () => {
+    const lap = device(server, 'laptop', 'local')
+    lap.runner.start()
+    await lap.runner.syncNow()
+    // Another client wrote these straight to the home server.
+    server.seedProjects([
+      { address: 'g1::https://user:tok@host/?t=x', label: 'Bad' },
+      { address: 'g2::a@b', label: 'Bad too' },
+      { address: `g3::${B_SID}`, label: 'Good' },
+    ])
+    await lap.runner.syncNow()
+    expect(lap.projects.list).toEqual([{ address: 'g3::studio.k2.dev', label: 'Good' }])
     lap.runner.stop()
   })
 

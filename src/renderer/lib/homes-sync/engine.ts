@@ -45,6 +45,7 @@
 
 import type { Home, HomeRow } from '@/stores/homes'
 import type { AddedProject } from '@/stores/home-projects'
+import { parseAddedProjectAddress } from '@/lib/added-project-address'
 import { GROUP_ICON_NAME_RE } from '@/lib/group-icon-name'
 import { assignOrders, compareOrder, isValidOrder, orderBetween } from '@/lib/fractional-index'
 
@@ -571,7 +572,9 @@ export function buildLocalProjects(st: SyncState, previous: readonly AddedProjec
   const seen = new Set<string>()
   for (const w of items) {
     const address = ctx.fromWire(w.address)
-    if (seen.has(address)) continue
+    // A server half this app can't parse (a URL, a login) is dropped here,
+    // never handed on to throw later on every round.
+    if (seen.has(address) || parseAddedProjectAddress(address) === null) continue
     seen.add(address)
     out.push({ address, label: hints.get(address)?.label ?? w.label })
   }

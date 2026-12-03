@@ -16,6 +16,7 @@ import { isWebClient } from './lib/is-web'
 import { installRendererHeartbeat } from './lib/renderer-heartbeat'
 import { bootZenPausedStart, noteZenWidgetsHeartbeat, noteZenWidgetsVisibility } from './lib/zen/zen-widgets-running'
 import { bootStores } from './boot-stores'
+import { followHoverTipsAcrossWindows } from './stores/hover-tips'
 
 // The stores' first loads (boot-stores.ts). First on purpose: these ran
 // while the imports above were evaluated, before anything below.
@@ -78,6 +79,9 @@ void bootZenPausedStart(() => invoke<number | null>('watchdog_take_reload_note')
 // readiness check — the exact bug 0.39.2 left unsolved.
 
 const root = document.getElementById('root')!
+
+// "Show hover tips" flipped in another window of this install (stores/hover-tips.ts).
+followHoverTipsAcrossWindows()
 
 installExternalLinkHandler()
 

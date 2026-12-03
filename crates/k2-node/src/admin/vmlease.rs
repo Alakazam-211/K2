@@ -19,6 +19,18 @@
 //! skipped. No id of the range may be named in the passwd or group
 //! databases either.
 //!
+//! Two more rules (the Steward's read of the lease, 12-03):
+//! - **A lost file never fails open.** With no lease file, root refuses
+//!   ([`VM_LEASES_LOST`], [`read_leases_checked`]) while any `k2vm-*` unit
+//!   is loaded or the jail base holds anything, until an operator resets
+//!   it. And an index the file doesn't know is handed out only when no
+//!   process runs as either of its uids.
+//! - **What outlives the VM isn't theirs.** A lease records the files the
+//!   VM used outside its jail that are kept (the account's cache images,
+//!   [`set_kept`]); Release gives them back to root, and the index is not
+//!   free while any of them is still owned by one of its ids. Otherwise a
+//!   later VM with the same ids would own another account's cache file.
+//!
 //! A key can't have two VMs ([`lease`] refuses it, the Steward's second
 //! point): not while a lease for it is unreleased, its unit is live in any
 //! state, or its jail dir exists. The caller holds the executor's VM lock
@@ -54,6 +66,8 @@ pub const VM_IDS_EXHAUSTED: &str = "vm_ids_exhausted";
 pub const VM_KEY_IN_USE: &str = "vm_key_in_use";
 /// The range in root's config is not usable.
 pub const VM_IDS_BAD_RANGE: &str = "vm_ids_bad_range";
+/// The lease file is gone while VMs may still run: an operator resets it.
+pub const VM_LEASES_LOST: &str = "vm_leases_lost";
 
 /// The dedicated id range (root's `[microvm] ids`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +129,10 @@ pub struct VmLease {
     /// Why it wasn't proven free the last time it was looked at.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<String>,
+    /// Files the VM used outside its jail that outlive it (the account's
+    /// cache images): none may stay owned by its ids.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<PathBuf>,
 }
 
 /// [`LEASE_FILE`].
@@ -148,6 +166,12 @@ pub trait VmProbe {
     fn exists(&self, path: &Path) -> bool;
     /// The passwd or group database names this id.
     fn id_named(&self, id: u32) -> bool;
+    /// The path's owner and group, not following a link (`None`: missing).
+    fn owner(&self, path: &Path) -> Option<(u32, u32)>;
+    /// Any `k2vm-*` unit is loaded, in any state (unknown = yes).
+    fn any_vm_unit_loaded(&self) -> bool;
+    /// The directory has any entry (missing = no; unknown = yes).
+    fn has_entries(&self, dir: &Path) -> bool;
 }
 
 /// May `index` (last held by `l`) be used again? `Err(why)` if not.
@@ -173,6 +197,13 @@ pub fn prove_free(range: &VmIdRange, index: u32, l: &VmLease, probe: &dyn VmProb
     }
     if probe.exists(&l.jail) {
         return Err(format!("its last jail {} is still there", l.jail.display()));
+    }
+    for k in &l.kept {
+        if let Some((uid, gid)) = probe.owner(k) {
+            if [ids.vmm, ids.worker].contains(&uid) || gid == ids.gid {
+                return Err(format!("kept file {} is still owned by its ids", k.display()));
+            }
+        }
     }
     Ok(())
 }
@@ -205,6 +236,7 @@ pub fn lease(f: &mut VmLeaseFile, range: &VmIdRange, jail_base: &Path, key: &str
     let start = f.cursor % range.slots;
     for step in 0..range.slots {
         let i = (start + step) % range.slots;
+        let ids = range.ids(i);
         if let Some(l) = f.leases.get(&i) {
             match prove_free(range, i, l, probe) {
                 Ok(()) => {}
@@ -215,8 +247,10 @@ pub fn lease(f: &mut VmLeaseFile, range: &VmIdRange, jail_base: &Path, key: &str
                     continue;
                 }
             }
+        } else if !probe.pids(ids.vmm).is_empty() || !probe.pids(ids.worker).is_empty() {
+            // Not in the file, yet something runs as it: the file lost it.
+            continue;
         }
-        let ids = range.ids(i);
         if [ids.vmm, ids.worker, ids.gid].iter().any(|id| probe.id_named(*id)) {
             continue;
         }
@@ -229,6 +263,7 @@ pub fn lease(f: &mut VmLeaseFile, range: &VmIdRange, jail_base: &Path, key: &str
                 leased_at: now,
                 released: false,
                 held: None,
+                kept: Vec::new(),
             },
         );
         f.cursor = (i + 1) % range.slots;
@@ -243,6 +278,36 @@ pub fn release(f: &mut VmLeaseFile, key: &str) -> Option<u32> {
     let l = f.leases.get_mut(&i).expect("present");
     l.released = true;
     Some(i)
+}
+
+/// The files `key`'s VM keeps outside its jail (from its plan's kept
+/// disks), recorded before the VM starts.
+pub fn set_kept(f: &mut VmLeaseFile, key: &str, kept: Vec<PathBuf>) -> bool {
+    let Some((i, _)) = f.live(key) else { return false };
+    f.leases.get_mut(&i).expect("present").kept = kept;
+    true
+}
+
+/// [`read_leases`], but a missing file is accepted as empty only when no
+/// VM can be running: no `k2vm-*` unit loaded and nothing in the jail base.
+pub fn read_leases_checked(path: &Path, jail_base: &Path, probe: &dyn VmProbe) -> Result<VmLeaseFile, AdminRefusal> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => read_leases(path).map_err(|e| AdminRefusal::new(k2_node_proto::admin::code::FAILED, e)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if probe.any_vm_unit_loaded() || probe.has_entries(&jail_base.join("firecracker")) {
+                Err(AdminRefusal::new(
+                    VM_LEASES_LOST,
+                    format!(
+                        "{} is missing while VMs may run (a k2vm unit is loaded or the jail base isn't empty): an operator must reset it",
+                        path.display()
+                    ),
+                ))
+            } else {
+                Ok(VmLeaseFile::default())
+            }
+        }
+        Err(e) => Err(AdminRefusal::new(k2_node_proto::admin::code::FAILED, format!("{}: {e}", path.display()))),
+    }
 }
 
 pub fn read_leases(path: &Path) -> Result<VmLeaseFile, String> {
@@ -296,6 +361,25 @@ impl VmProbe for SystemVmProbe {
         }
     }
 
+    fn owner(&self, path: &Path) -> Option<(u32, u32)> {
+        use std::os::unix::fs::MetadataExt;
+        std::fs::symlink_metadata(path).ok().map(|m| (m.uid(), m.gid()))
+    }
+
+    fn any_vm_unit_loaded(&self) -> bool {
+        match super::jobs::systemctl(&["list-units", "--all", "--plain", "--no-legend", &format!("{VM_UNIT_PREFIX}*")]) {
+            Ok(out) => out.lines().any(|l| !l.trim().is_empty()),
+            Err(_) => true,
+        }
+    }
+
+    fn has_entries(&self, dir: &Path) -> bool {
+        match std::fs::read_dir(dir) {
+            Ok(mut d) => d.next().is_some(),
+            Err(e) => e.kind() != std::io::ErrorKind::NotFound,
+        }
+    }
+
     fn id_named(&self, id: u32) -> bool {
         let mut buf = vec![0 as libc::c_char; 16 * 1024];
         // SAFETY: the reentrant lookups write into structs and a buffer we
@@ -328,6 +412,9 @@ mod tests {
         unkillable: BTreeSet<u32>,
         paths: BTreeSet<PathBuf>,
         named: BTreeSet<u32>,
+        owners: HashMap<PathBuf, (u32, u32)>,
+        any_unit: bool,
+        jail_entries: bool,
     }
 
     impl VmProbe for Fake {
@@ -348,6 +435,73 @@ mod tests {
         fn id_named(&self, id: u32) -> bool {
             self.named.contains(&id)
         }
+        fn owner(&self, path: &Path) -> Option<(u32, u32)> {
+            self.owners.get(path).copied()
+        }
+        fn any_vm_unit_loaded(&self) -> bool {
+            self.any_unit
+        }
+        fn has_entries(&self, _dir: &Path) -> bool {
+            self.jail_entries
+        }
+    }
+
+    #[test]
+    fn a_lost_file_never_hands_out_a_live_vms_ids() {
+        let r = small();
+        let dir = std::env::temp_dir().join(format!("k2-vmlease-lost-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(LEASE_FILE);
+        let mut p = Fake::default();
+        let mut f = VmLeaseFile::default();
+        let (_, live) = lease(&mut f, &r, base(), "a-g1", 1, &p).unwrap();
+        write_leases(&path, &f).unwrap();
+        // Its VM runs: a unit is loaded, the jail is there, the VMM and the
+        // worker run as its uids. Then the file is deleted.
+        p.any_unit = true;
+        p.jail_entries = true;
+        p.pids.borrow_mut().insert(live.vmm, vec![10]);
+        p.pids.borrow_mut().insert(live.worker, vec![11]);
+        p.unkillable = [live.vmm, live.worker].into();
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(read_leases_checked(&path, base(), &p).unwrap_err().code, VM_LEASES_LOST);
+        // Even read without the check (an empty set), the next lease skips
+        // the index whose uids still run.
+        let mut empty = VmLeaseFile::default();
+        let (i, ids) = lease(&mut empty, &r, base(), "b-g1", 2, &p).unwrap();
+        assert_ne!(i, 0);
+        assert_ne!(ids, live);
+        // With no VM anywhere, a missing file is simply empty.
+        let quiet = Fake::default();
+        assert_eq!(read_leases_checked(&path, base(), &quiet).unwrap(), VmLeaseFile::default());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_kept_file_still_owned_by_the_ids_holds_the_index() {
+        let r = small();
+        let mut f = VmLeaseFile::default();
+        let mut p = Fake::default();
+        let (_, ids) = lease(&mut f, &r, base(), "a-g1", 1, &p).unwrap();
+        let cache = PathBuf::from("/srv/k2-vm/caches/acct-1/0123456789abcdef/cargo.ext4");
+        assert!(set_kept(&mut f, "a-g1", vec![cache.clone()]));
+        release(&mut f, "a-g1");
+        for (uid, gid) in [(ids.vmm, 0), (ids.worker, 0), (0, ids.gid)] {
+            p.owners.insert(cache.clone(), (uid, gid));
+            f.cursor = 0;
+            for k in ["b-g1", "c-g1", "d-g1"] {
+                let _ = lease(&mut f, &r, base(), k, 2, &p);
+            }
+            assert!(f.leases[&0].held.as_deref().unwrap().contains("kept file"), "{uid}/{gid}");
+            assert_eq!(f.leases[&0].key, "a-g1");
+            for k in ["b-g1", "c-g1", "d-g1"] {
+                release(&mut f, k);
+            }
+        }
+        // Given back to root: the index is free again.
+        p.owners.insert(cache, (0, 0));
+        f.cursor = 0;
+        assert_eq!(lease(&mut f, &r, base(), "e-g1", 3, &p).unwrap(), (0, ids));
     }
 
     fn small() -> VmIdRange {

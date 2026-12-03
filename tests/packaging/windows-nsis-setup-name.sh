@@ -60,6 +60,9 @@ chmod +x "$stub"/*
 
 # ── The fixture repo: the real script, the real brand reader ──
 cp "$ROOT/scripts/windows-nsis-build.sh" "$src/scripts/"
+cp "$ROOT/scripts/require-served-zones-build-env.sh" "$src/scripts/"
+# The partner zone list a release build needs (0.46.20): a placeholder zone.
+export VITE_K2_SERVED_ZONES=example.invalid
 cp "$ROOT/scripts/lib/release-names.sh" "$src/scripts/lib/"
 cp "$ROOT/scripts/brand-values.mjs" "$src/scripts/"
 cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" "$src/brand/"
@@ -84,8 +87,9 @@ git -C "$src" commit -q -m fixture
 git -C "$src" tag "v$V"
 git -C "$src" rev-parse HEAD > "$T_LOG/commit"
 
-mkdir -p "$work/k5brand"
-sed 's/^bundle_id = "dev.k2.app"$/bundle_id = "dev.k5.app"/' "$ROOT/brand/k5/brand.toml" > "$work/k5brand/brand.toml"
+# K5 is the repo's own brand/k5 (dev.k5.app): a copy outside brand/ would
+# be a partner brand, and those set their own company.
+grep -qx 'bundle_id = "dev.k5.app"' "$src/brand/k5/brand.toml" || { echo "FAIL: brand/k5 is not dev.k5.app" >&2; exit 1; }
 
 # build <label> [env...]: run it; leaves the box's build command in $work/<label>.ps
 build() {
@@ -99,7 +103,7 @@ build() {
     set -e
     grep '^powershell' "$T_LOG/ssh.log" > "$work/$label.ps" || true
 }
-OLD_CMD='powershell -NoProfile -ExecutionPolicy Bypass -File D:\src\K2\scripts\windows\build-nsis-release.ps1 -Version '"$V"' -Tree D:\src\K2 -Target D:\target'
+OLD_CMD='powershell -NoProfile -ExecutionPolicy Bypass -File D:\src\K2\scripts\windows\build-nsis-release.ps1 -Version '"$V"' -Tree D:\src\K2 -Target D:\target -ServedZonesFile D:\tmp\k2-served-zones.txt'
 
 echo "Brand k2:"
 build k2
@@ -115,7 +119,7 @@ else
 fi
 
 echo "A K5 brand (dev.k5.app):"
-build k5 K2_BRAND_DIR="$work/k5brand"
+build k5 K2_BRAND_DIR="$src/brand/k5"
 if [ "$(cat "$work/k5.rc")" = 0 ] && [ "$(cat "$work/k5.ps")" = "$OLD_CMD -SetupExe K5_${V}_x64-setup.exe" ]; then
     pass "the build command passes -SetupExe K5_${V}_x64-setup.exe"
 else

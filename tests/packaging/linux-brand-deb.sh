@@ -80,7 +80,12 @@ want_files="./
 ./usr/lib/systemd/
 ./usr/lib/systemd/user/
 ./usr/lib/systemd/user/k2-daemon-home.service
-./usr/lib/systemd/user/k2-daemon.service"
+./usr/lib/systemd/user/k2-daemon.service
+./usr/share/
+./usr/share/doc/
+./usr/share/doc/k2-daemon/
+./usr/share/doc/k2-daemon/LICENSE.md
+./usr/share/doc/k2-daemon/THIRD-PARTY-NOTICES.md"
 [ "$(cat "$WORK/k2.files")" = "$want_files" ] || fail "k2's files: $(cat "$WORK/k2.files")"
 dpkg-deb --fsys-tarfile "$K2DEB" | tar -xO ./usr/lib/systemd/user/k2-daemon.service > "$WORK/k2.unit"
 cmp -s "$WORK/k2.unit" "$ROOT/packaging/arch/k2-daemon.service" || fail "k2's unit is not packaging/arch's"

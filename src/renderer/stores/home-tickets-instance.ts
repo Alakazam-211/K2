@@ -29,7 +29,12 @@ export function connectedTicketServers(): HomeTicketsServerRef[] {
   return out
 }
 
-async function prepare(hostKey: string): Promise<{ state: 'removed' | 'sign-in' | 'offline' | 'checking' | 'no-access' | 'update-needed'; detail: string } | null> {
+/** Before any request to a server: its reach, sign-in, role and features.
+ *  A remote held by its raw key only (no username: the token is that
+ *  server's owner key) gets NO request, not even the pool's check, whether
+ *  or not it is the window's own server: Home asks for a sign-in with a
+ *  login. Exported for tests. */
+export async function prepareTicketServer(hostKey: string): Promise<{ state: 'removed' | 'sign-in' | 'offline' | 'checking' | 'no-access' | 'update-needed'; detail: string } | null> {
   if (hostKey === LOCAL_HOME_HOST) {
     // Its instance id, for "the same server by another address".
     await hostPool.check(LOCAL_HOME_HOST, { bootOnly: true })
@@ -37,6 +42,9 @@ async function prepare(hostKey: string): Promise<{ state: 'removed' | 'sign-in' 
   }
   const saved = savedHostForKey(useConnectHostStore.getState().hosts, hostKey)
   if (!saved) return { state: 'removed', detail: 'This server was removed from this computer.' }
+  if (!saved.username || !saved.username.trim()) {
+    return { state: 'sign-in', detail: 'Sign in with your login to see your tickets there' }
+  }
   if (!saved.token && !saved.remember) return { state: 'sign-in', detail: 'No saved sign-in for this server.' }
   const entry = await hostPool.check(hostKey)
   if (entry.reach === 'offline') return { state: 'offline', detail: 'The server didn’t answer.' }
@@ -58,7 +66,7 @@ export function homeTicketsEngine(): HomeTicketsEngine {
   if (engine) return engine
   engine = createHomeTicketsEngine({
     servers: connectedTicketServers,
-    prepare,
+    prepare: prepareTicketServer,
     identity: (hostKey) => ({
       serverId: serverIdForHost(hostKey),
       instanceId: hostPool.entry(hostKey)?.boot?.instanceId ?? null,

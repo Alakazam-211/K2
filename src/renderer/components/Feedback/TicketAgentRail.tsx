@@ -58,7 +58,6 @@ import { threadRunWindow } from '@/components/Thread/threadRuns'
 import { useFollowOnResize } from '@/hooks/useStickToBottom'
 import { useChatSessionTurn, type ChatSessionTarget } from '@/components/Thread/sessionTurn'
 import { ZenActivityDrawer } from '@/components/Zen/widgets/ZenActivityDrawer'
-import { useIsYouAuthor } from '@/components/Settings/sections/useNotifyPrefs'
 import { hasSelectionWithin } from '@/components/FileViewerPane/FileViewerPane'
 import { clearTicketDraft, getTicketDraft, setTicketDraft } from '@/lib/composer-drafts'
 import { ThreadAttachmentSourceProvider, ticketAttachmentSource } from '@/components/Thread/ThreadImageObjects'
@@ -78,7 +77,7 @@ import { insertStashBelow, stashBody, type StashRecord } from '@/lib/prompt-stas
 import { usePromptStashStore } from '@/stores/prompt-stash'
 import { readComposeFiles } from '@/lib/prompt-stash/compose'
 import { ThreadRoundButton } from '@/components/Thread/ThreadZenKit'
-import { useTicketCalls, useTicketIsElsewhere, useTicketScope, useTicketServerCue } from './ticket-scope'
+import { useTicketCalls, useTicketDraftKey, useTicketIsElsewhere, useTicketIsYou, useTicketScope, useTicketServerCue } from './ticket-scope'
 import { WorkspaceFileLinks } from '@/components/common/WorkspaceFileLinks'
 import { DrawerToggleButton } from '@/components/Layout/DrawerTabBarToggle'
 import { TICKET_DISCUSSION_DEFAULT_WIDTH } from '@/lib/ticket-board-chrome'
@@ -356,7 +355,10 @@ export function ThreadTab({
   // daemon's activity rows (never decided here).
   const turn = useChatSessionTurn(scope, sessionTarget)
   // "You": `owner`, plus the owner-linked logins when this viewer is the owner.
-  const isYou = useIsYouAuthor()
+  // On a Home ticket, "you" is that server's names for your login there.
+  const isYou = useTicketIsYou()
+  // Drafts are kept per server and ticket.
+  const draftKey = useTicketDraftKey(ticketId)
   // Drafts survive unmount (leave ticket / switch tabs or pages). The text
   // lives in the message box (a keystroke never re-renders the comments);
   // this reads and clears it through `draftApi`.
@@ -402,7 +404,7 @@ export function ThreadTab({
     }
   }, [ticketId, item, error])
 
-  const persistDraft = useCallback((text: string) => setTicketDraft(ticketId, text), [ticketId])
+  const persistDraft = useCallback((text: string) => setTicketDraft(draftKey, text), [draftKey])
 
   // The render window (0.46.2, from K2 Companion): every comment stays in
   // `item`, only a window of rows is drawn (the newest 30 on opening, at
@@ -425,7 +427,8 @@ export function ThreadTab({
   )
   const attach = ticketComposeAttach(scope, item?.projectPath)
   const composeFiles = useTicketComposeFiles({
-    ticketId,
+    // Its saved chips are kept under the draft's key (per server and ticket).
+    ticketId: draftKey,
     scope,
     workspacePath: item?.projectPath ?? null,
     on: attach.on,
@@ -566,7 +569,7 @@ export function ThreadTab({
     // Clear only what was saved: text typed meanwhile stays.
     if (draftApi.current?.get() === text) {
       draftApi.current?.set('')
-      clearTicketDraft(ticketId)
+      clearTicketDraft(draftKey)
     }
     for (const f of held) composeFiles.remove(f.path)
   }
@@ -600,7 +603,7 @@ export function ThreadTab({
     void submit(async () => {
       await send(text, false)
       draftApi.current?.set('')
-      clearTicketDraft(ticketId)
+      clearTicketDraft(draftKey)
     })
   }
 
@@ -655,7 +658,7 @@ export function ThreadTab({
       <ThreadChatDraftComposer
         key={ticketId}
         apiRef={draftApi}
-        initialValue={getTicketDraft(ticketId)}
+        initialValue={getTicketDraft(draftKey)}
         onDraftChange={persistDraft}
         testId="ticket-compose"
         inputTestId="ticket-compose-input"

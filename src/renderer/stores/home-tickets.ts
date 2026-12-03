@@ -222,9 +222,11 @@ export function createHomeTicketsEngine(deps: HomeTicketsDeps): HomeTicketsEngin
   }
 
   const resubscribe = (): void => {
+    // Only a server that answered with your login there gets a socket (a
+    // sign-in, no-access, key-only, offline or same-as one gets none).
     const keys = store
       .getState()
-      .order.filter((k) => store.getState().servers[k]?.state !== 'same-as')
+      .order.filter((k) => store.getState().servers[k]?.state === 'live')
       .slice(0, HOME_TICKETS_LIVE_SOCKETS)
     for (const [key, off] of subs) {
       if (!keys.includes(key)) {

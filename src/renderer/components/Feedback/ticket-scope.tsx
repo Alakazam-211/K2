@@ -11,7 +11,9 @@
 // sign-in there, and only through the Home ticket allowlist
 // (`kessel/home-writes.ts`).
 
-import { createContext, useContext, useMemo, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useIsYouAuthor } from '@/components/Settings/sections/useNotifyPrefs'
+import { fetchTicketWhoami } from './useTicketMe'
 import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import {
   assignFeedback,
@@ -22,6 +24,7 @@ import {
   type FeedbackBrief,
   type FeedbackCommentResult,
   type FeedbackShow,
+  olderServerTicketMe,
 } from './feedback-api'
 
 const TicketScopeContext = createContext<ServerScope | null>(null)
@@ -53,6 +56,46 @@ export function TicketScopeProvider({
 /** Home's cue for a ticket on another server, or null. */
 export function useTicketServerCue(): TicketServerCue | null {
   return useContext(TicketServerCueContext)
+}
+
+/** Is this author "you"? On the window's server, today's rule (the owner
+ *  and the logins linked to the owner). For a Home ticket, the names THAT
+ *  ticket's server gives your sign-in there (its whoami's `ticketMe`), never
+ *  the window's: the same name can be someone else on another server. While
+ *  that server's whoami loads (or if it fails), no one is "you". */
+export function useTicketIsYou(): (author: string) => boolean {
+  const scope = useContext(TicketScopeContext)
+  const windowIsYou = useIsYouAuthor()
+  const [names, setNames] = useState<readonly string[] | null>(null)
+  useEffect(() => {
+    if (!scope) return
+    let live = true
+    setNames(null)
+    fetchTicketWhoami(scope).then(
+      (w) => {
+        if (live) setNames(olderServerTicketMe(w))
+      },
+      (e: unknown) => {
+        console.warn('[tickets] whoami on the ticket’s server failed; no one is "you" there', e)
+        if (live) setNames([])
+      },
+    )
+    return () => {
+      live = false
+    }
+  }, [scope])
+  const serverIsYou = useCallback(
+    (author: string): boolean => (names ?? []).includes(author.trim().toLowerCase()),
+    [names],
+  )
+  return scope ? serverIsYou : windowIsYou
+}
+
+/** The key a ticket's draft (text and files) is kept under: the ticket id on
+ *  the window's server, `<hostKey>|<id>` for a Home ticket. */
+export function useTicketDraftKey(ticketId: string): string {
+  const scope = useContext(TicketScopeContext)
+  return scope ? `${scope.hostKey}|${ticketId}` : ticketId
 }
 
 /** The ticket's own server: the provider's (Home), else the window's. */

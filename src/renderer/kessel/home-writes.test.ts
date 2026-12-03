@@ -29,7 +29,8 @@ import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { commentFeedback, fetchFeedbackShow, fetchMyTickets, resolveFeedback } from '@/components/Feedback/feedback-api'
 
 function host(id: string, port: number, token: string): ConnectHost {
-  return { id, label: id.toUpperCase(), hostname: '127.0.0.1', port, secure: false, token, remember: false, lastConnectedAt: null }
+  // Saved with a login (a key-only server gets no Home request: home-tickets-instance.test.ts).
+  return { id, label: id.toUpperCase(), hostname: '127.0.0.1', port, secure: false, token, username: `user-${id}`, remember: false, lastConnectedAt: null }
 }
 const B = host('b', 59_991, 'tok-b')
 const C = host('c', 59_992, 'tok-c')

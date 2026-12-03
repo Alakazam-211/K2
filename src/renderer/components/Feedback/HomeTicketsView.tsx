@@ -53,10 +53,12 @@ import { TicketClockContext, TicketNow, useTicketClock } from './ticket-clock'
 import { ticketListKeyTarget } from './TicketListBody'
 import { useKeptPageHidden } from '@/contexts/KeptPageContext'
 
-/** The scope a Home ticket runs on: null for the window's own server (the
- *  Tickets page's path, unchanged), else that server's Home ticket scope. */
-export function homeRowScope(hostKey: string, windowHostKey: string): ServerScope | null {
-  if (hostKey === windowHostKey) return null
+/** The scope a Home ticket runs on: its server's Home ticket scope, pinned
+ *  to that server by host key (`scopeForHost`), for every row, the window's
+ *  own server's included. Never the window's live scope: a click between a
+ *  window switch and the next render must not send one server's ticket id
+ *  to another. */
+export function homeRowScope(hostKey: string): ServerScope {
   return homeTicketScope(scopeForHost(hostKey))
 }
 
@@ -233,7 +235,7 @@ export function HomeTicketsView(): React.JSX.Element {
   const tabStop = selectedRow && visible.some((r) => r.rowKey === selectedRow.rowKey) ? selectedRow.rowKey : visible[0]?.rowKey
 
   const card = (row: HomeTicketRow): React.JSX.Element => {
-    const scope = homeRowScope(row.hostKey, windowKey)
+    const scope = homeRowScope(row.hostKey)
     const server = servers[row.hostKey]
     const dim = server?.state === 'offline'
     const body = (
@@ -254,17 +256,15 @@ export function HomeTicketsView(): React.JSX.Element {
         />
       </div>
     )
-    return scope ? (
+    return (
       <TicketScopeProvider key={row.rowKey} scope={scope}>
         {body}
       </TicketScopeProvider>
-    ) : (
-      body
     )
   }
 
   const notes = order.map((k) => servers[k]).filter((s): s is HomeTicketServer => !!s && homeTicketsNote(s, now) !== null)
-  const selectedScope = selectedRow ? homeRowScope(selectedRow.hostKey, windowKey) : null
+  const selectedScope = selectedRow ? homeRowScope(selectedRow.hostKey) : null
   const selectedServer = selectedRow ? servers[selectedRow.hostKey] : undefined
   const nothing = answeredAll && all.length === 0
 
@@ -359,15 +359,19 @@ export function HomeTicketsView(): React.JSX.Element {
                     onMutated={onMutated}
                   />
                 )
-                return selectedScope ? (
+                // The cues (tag, "Answer … on <server>") only for another
+                // server than the window's.
+                return (
                   <TicketScopeProvider
-                    scope={selectedScope}
-                    cue={{ label: selectedRow.serverLabel, reach: serverReach(selectedServer?.state) }}
+                    scope={selectedScope as ServerScope}
+                    cue={
+                      selectedRow.hostKey === windowKey
+                        ? null
+                        : { label: selectedRow.serverLabel, reach: serverReach(selectedServer?.state) }
+                    }
                   >
                     {view}
                   </TicketScopeProvider>
-                ) : (
-                  view
                 )
               }}
             </TicketNow>

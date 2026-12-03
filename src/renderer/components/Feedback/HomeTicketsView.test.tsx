@@ -141,7 +141,9 @@ describe('Home Tickets', () => {
     })
     const local = h.opened.find((o) => o.id === 'a')
     const remote = h.opened.find((o) => o.id === 'c')
-    expect(local).toMatchObject({ scopeId: null, cue: null })
+    // Every Home row is pinned to its server by host key, the window’s own
+    // included (never the window’s live scope); only another server gets the cues.
+    expect(local).toMatchObject({ scopeId: 'host:local', homeView: 'tickets', cue: null })
     expect(remote).toMatchObject({ scopeId: 'host:studio.k2.dev', homeView: 'tickets', cue: 'studio' })
   })
 

@@ -123,9 +123,12 @@ export interface HomeTicketGroups {
   closed: HomeTicketRow[]
 }
 
-/** Merge every server's rows, in `order` (the first server to show a ticket
- *  keeps it: one daemon reached by two addresses shows each ticket once).
- *  A removed or same-as server adds nothing. Grouped and sorted. */
+/** Merge every server's rows, in `order`. Rows are keyed by server and id
+ *  (`rowKey`): a ticket id on one server never hides another server's row
+ *  with the same id (one server can't shadow another's ticket and take its
+ *  replies). One daemon reached by two addresses is caught per server
+ *  (`same-as`, by its `serverId` or `instanceId`) and adds nothing; nor does
+ *  a removed server. Grouped and sorted. */
 export function mergeHomeTickets(servers: Readonly<Record<string, HomeTicketServer>>, order: readonly string[]): HomeTicketGroups {
   const seen = new Set<string>()
   const out: HomeTicketGroups = { waiting: [], answered: [], closed: [] }
@@ -133,8 +136,8 @@ export function mergeHomeTickets(servers: Readonly<Record<string, HomeTicketServ
     const s = servers[key]
     if (!s || s.state === 'removed' || s.state === 'same-as') continue
     for (const row of s.rows) {
-      if (seen.has(row.id)) continue
-      seen.add(row.id)
+      if (seen.has(row.rowKey)) continue
+      seen.add(row.rowKey)
       out[homeTicketGroup(row.status)].push(row)
     }
   }

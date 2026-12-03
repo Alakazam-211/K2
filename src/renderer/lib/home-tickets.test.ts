@@ -75,13 +75,21 @@ describe('mergeHomeTickets', () => {
     expect(g.waiting[0].rowKey).toBe('b|d')
   })
 
-  it('T7: one server by two addresses shows each ticket once, from the earlier server', () => {
+  it('a ticket id on one server never hides another server’s row with the same id (no shadowing)', () => {
     const servers = {
       local: server('local', 'This computer', 'live', [row('x', 'waiting', 1)]),
-      'r.k2.dev': server('r.k2.dev', 'r.k2.dev', 'live', [row('x', 'waiting', 1), row('y', 'waiting', 2)]),
+      evil: server('evil', 'evil', 'live', [row('x', 'waiting', 1), row('y', 'waiting', 2)]),
     }
-    const g = mergeHomeTickets(servers, ['local', 'r.k2.dev'])
-    expect(g.waiting.map((r) => `${r.hostKey}:${r.id}`)).toEqual(['r.k2.dev:y', 'local:x'])
+    const g = mergeHomeTickets(servers, ['local', 'evil'])
+    expect(g.waiting.map((r) => r.rowKey).sort()).toEqual(['evil|x', 'evil|y', 'local|x'])
+  })
+
+  it('T7: one server by two addresses is one server (same-as adds nothing)', () => {
+    const servers = {
+      local: server('local', 'This computer', 'live', [row('x', 'waiting', 1)]),
+      'r.k2.dev': server('r.k2.dev', 'r.k2.dev', 'same-as', [row('x', 'waiting', 1)]),
+    }
+    expect(mergeHomeTickets(servers, ['local', 'r.k2.dev']).waiting.map((r) => r.rowKey)).toEqual(['local|x'])
   })
 
   it('an offline server keeps its last rows; removed and same-as servers add none', () => {

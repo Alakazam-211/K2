@@ -1,0 +1,133 @@
+// Home Tickets: a server held by its raw key only (a legacy saved server, no
+// username: its token is that server's OWNER key) gets no Home request at
+// all, and no socket (Kessel Steward M1). Home asks for a sign-in with a
+// login instead. Also: a remote owner from an older server's whoami is no
+// identity, and a Home write on a key-only server is refused.
+
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+
+const h = vi.hoisted(() => ({ checks: [] as string[] }))
+
+vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
+vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => undefined), listen: vi.fn(async () => () => undefined) }))
+vi.mock('@/lib/host-pool-instance', () => ({
+  hostPool: {
+    check: vi.fn(async (k: string) => {
+      h.checks.push(k)
+      return { reach: 'live', auth: 'ok', role: 'member', authNote: null, boot: { view: 'full', instanceId: 'i' } }
+    }),
+    entry: () => undefined,
+  },
+}))
+
+import { prepareTicketServer } from './home-tickets-instance'
+import { createHomeTicketsEngine } from './home-tickets'
+import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
+import {
+  HomeWriteRefusedError,
+  homeTicketScope,
+  noteServerVersion,
+  scopeForHost,
+  __resetServerScopesForTests,
+} from '@/kessel/server-scope'
+import { daemonCliPost } from '@/lib/daemon-cli'
+import { fetchMyTickets, NoTicketIdentityError } from '@/components/Feedback/feedback-api'
+
+const KEY_ONLY: ConnectHost = {
+  id: 'k',
+  label: 'Legacy',
+  hostname: '127.0.0.1',
+  port: 59_981,
+  secure: false,
+  token: 'raw-owner-key',
+  remember: false,
+  lastConnectedAt: null,
+}
+const LOGIN: ConnectHost = { ...KEY_ONLY, id: 'l', label: 'Login', port: 59_982, token: 'session', username: 'zoe' }
+
+let fetches: string[] = []
+
+beforeEach(() => {
+  __resetServerScopesForTests()
+  h.checks = []
+  fetches = []
+  useConnectHostStore.setState({ hosts: [KEY_ONLY, LOGIN], activeHost: 'local' } as never)
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    fetches.push(String(input))
+    return new Response(JSON.stringify({ ok: true, scope: 'me', items: [], owner: true }), { status: 200 })
+  })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('a key-only server (M1)', () => {
+  it('prepare asks it for nothing, not even the pool check, and says Sign in', async () => {
+    const key = scopeForHost(KEY_ONLY).hostKey
+    expect(await prepareTicketServer(key)).toEqual({ state: 'sign-in', detail: 'Sign in with your login to see your tickets there' })
+    expect(h.checks).toEqual([])
+    expect(fetches).toEqual([])
+  })
+
+  it('…even when it is the window’s own server', async () => {
+    useConnectHostStore.setState({ hosts: [KEY_ONLY], activeHost: KEY_ONLY } as never)
+    expect((await prepareTicketServer(scopeForHost(KEY_ONLY).hostKey))?.state).toBe('sign-in')
+    expect(fetches).toEqual([])
+  })
+
+  it('a server with a login is checked as before', async () => {
+    noteServerVersion(scopeForHost(LOGIN).hostKey, '0.47.0', ['tickets-list-all', 'tickets-list-me'])
+    expect(await prepareTicketServer(scopeForHost(LOGIN).hostKey)).toBeNull()
+    expect(h.checks).toEqual([scopeForHost(LOGIN).hostKey])
+  })
+
+  it('fetchMyTickets sends it nothing; a Home write to it is refused before any request', async () => {
+    const t = homeTicketScope(scopeForHost(KEY_ONLY))
+    noteServerVersion(t.hostKey, '0.47.0', ['tickets-list-all', 'tickets-list-me'])
+    await expect(fetchMyTickets(t)).rejects.toBeInstanceOf(NoTicketIdentityError)
+    await expect(daemonCliPost(t, 'feedback/comment', { id: 'x', body: 'y' })).rejects.toBeInstanceOf(HomeWriteRefusedError)
+    expect(fetches).toEqual([])
+  })
+
+  it('the engine opens no socket and asks no list for it', async () => {
+    const subs: string[] = []
+    const lists: string[] = []
+    const e = createHomeTicketsEngine({
+      servers: () => [
+        { hostKey: scopeForHost(KEY_ONLY).hostKey, label: 'Legacy' },
+        { hostKey: 'other', label: 'Other' },
+      ],
+      prepare: (k) => (k === 'other' ? Promise.resolve(null) : prepareTicketServer(k)),
+      identity: () => ({ serverId: null, instanceId: null }),
+      scopeFor: (k) => ({ hostKey: k }) as never,
+      fetchMine: async (s) => {
+        lists.push(s.hostKey)
+        return { rows: [] }
+      },
+      fetchCount: async () => 0,
+      subscribe: (k) => {
+        subs.push(k)
+        return () => undefined
+      },
+      now: () => 0,
+      setInterval: () => 1,
+      clearInterval: () => undefined,
+    })
+    e.acquire('page')
+    await e.refresh()
+    await Promise.resolve()
+    expect(e.store.getState().servers[scopeForHost(KEY_ONLY).hostKey].state).toBe('sign-in')
+    expect(lists).toEqual(expect.not.arrayContaining([scopeForHost(KEY_ONLY).hostKey]))
+    expect(subs).toEqual(['other'])
+  })
+})
+
+describe('an older server’s whoami saying owner on a remote', () => {
+  it('is no identity (never the owner’s list)', async () => {
+    const t = homeTicketScope(scopeForHost(LOGIN))
+    noteServerVersion(t.hostKey, '0.46.10', ['tickets-list-all'])
+    await expect(fetchMyTickets(t)).rejects.toBeInstanceOf(NoTicketIdentityError)
+    expect(fetches.map((u) => new URL(u).pathname)).toEqual(['/cli/auth/whoami'])
+  })
+})

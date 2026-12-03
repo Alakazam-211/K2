@@ -207,9 +207,11 @@ async fn agent_passport_is_refused_list_all() {
         assert!(!session_token::is_agent_verb("/cli/feedback/list-all"));
         let d = futures_block(test_harness::start(OWNER_TOKEN));
 
-        let r = http(d.port, "GET", &format!("/cli/feedback/list-all?token={passport}"), None);
-        assert_eq!(r.status, 403, "agent passport must be refused; body={}", r.body);
-        assert!(!r.body.contains(&id), "refusal must not leak tickets: {}", r.body);
+        for q in ["", "me=1&", "me=1&all=1&"] {
+            let r = http(d.port, "GET", &format!("/cli/feedback/list-all?{q}token={passport}"), None);
+            assert_eq!(r.status, 403, "agent passport must be refused ({q}); body={}", r.body);
+            assert!(!r.body.contains(&id), "refusal must not leak tickets: {}", r.body);
+        }
     });
 }
 
@@ -567,5 +569,37 @@ async fn list_all_me_without_a_token_is_refused() {
             assert_eq!(r.status, 403, "{q}; body={}", r.body);
             assert!(!r.body.contains(&id), "refusal must not leak tickets: {}", r.body);
         }
+    });
+}
+
+/// Pinned (Kessel Steward S5): a Member login whose username is the same
+/// string as the owner's old display name. Legacy tickets assigned to the
+/// owner BY THAT DISPLAY NAME carry a plain name, so both the owner token and
+/// that Member match them in `me=1` (as the waiting-count badge already
+/// does); tickets assigned to `owner` stay the owner's only.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn list_all_me_a_member_named_like_the_owner_display_name() {
+    let _g = lock();
+    with_temp_home(|| {
+        k2_core::db::shared().lock().execute("DELETE FROM feedback", []).expect("clear tickets");
+        k2_core::app_settings::update(serde_json::json!({ "ownerDisplayName": "tlmsame" }))
+            .expect("set owner display name");
+        connect_users::add_user("tlmsame", "password123").expect("add_user");
+        let member = connect_users::create_session("tlmsame");
+        assert_eq!(connect_users::role_for_user("tlmsame"), Some(Role::Member));
+        let d = futures_block(test_harness::start(OWNER_TOKEN));
+        let list = |tok: &str| -> Vec<String> {
+            let r = http(d.port, "GET", &format!("/cli/feedback/list-all?me=1&token={tok}"), None);
+            assert_eq!(r.status, 200, "list-all me=1; body={}", r.body);
+            let mut v = ids_of(&r.body, "me");
+            v.sort();
+            v
+        };
+        let by_name = seed_linked_ticket("assigned by the shared name", "waiting", &["TLMsame"]);
+        let owners = seed_linked_ticket("assigned to owner", "waiting", &["owner"]);
+        let mut both = vec![by_name.clone(), owners.clone()];
+        both.sort();
+        assert_eq!(list(OWNER_TOKEN), both, "owner: owner + display name");
+        assert_eq!(list(member.as_str()), vec![by_name], "member: its username only, never `owner`");
     });
 }

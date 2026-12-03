@@ -440,6 +440,19 @@ export function assertScopeMayWrite(scope: ServerScope, route: string): void {
   if (scope.homeView && !homeViewAllows(scope.homeView, route)) {
     throw new HomeWriteRefusedError(scope.hostKey, route, scope.homeView)
   }
+  if (scope.homeView && homeScopeIsKeyOnly(scope)) {
+    throw new HomeWriteRefusedError(scope.hostKey, route, scope.homeView)
+  }
+}
+
+/** A Home view's scope on a saved server held by its raw key only (a
+ *  legacy saved server with no username: its token is that server's owner
+ *  key). Home never uses another server's owner key: such a server gets no
+ *  Home request at all, and the person is asked to sign in with a login. */
+export function homeScopeIsKeyOnly(scope: ServerScope): boolean {
+  if (!scope.isRemote) return false
+  const host = scope.connectHost()
+  return !host || !host.username || !host.username.trim()
 }
 
 /** May `scope` send a write to `route`? (UI: hide what the request layer
@@ -447,7 +460,7 @@ export function assertScopeMayWrite(scope: ServerScope, route: string): void {
 export function scopeMayWrite(scope: ServerScope, route: string): boolean {
   if (scope.viewOnly) return VIEW_ONLY_POST_ROUTES.has(route)
   if (scope.remoteRoom) return ROOM_WRITE_ROUTES.has(route)
-  if (scope.homeView) return homeViewAllows(scope.homeView, route)
+  if (scope.homeView) return homeViewAllows(scope.homeView, route) && !homeScopeIsKeyOnly(scope)
   return true
 }
 

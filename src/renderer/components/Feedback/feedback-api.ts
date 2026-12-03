@@ -10,7 +10,7 @@
 // (feedback_dev_mode_performance).
 
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
-import { primaryScope, type ServerScope } from '@/kessel/server-scope'
+import { homeScopeIsKeyOnly, primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { coerceThreadFileObjects, type ThreadFileObject } from '@/components/SessionView/overlayThread'
 import { PRODUCT_NAME } from '@/lib/brand'
 
@@ -199,6 +199,9 @@ export async function fetchMyTickets(
 ): Promise<{ rows: FeedbackListRow[]; filtered: 'server' | 'client' }> {
   const req = opts.signal ? { signal: opts.signal } : undefined
   const all = opts.all ? { all: 1 } : {}
+  // Never another server's owner key: a server saved with its raw key only
+  // gets no request; Home asks for a sign-in with a login instead.
+  if (homeScopeIsKeyOnly(scope)) throw new NoTicketIdentityError()
   if (scope.serverSupports(TICKETS_LIST_ME_FEATURE)) {
     const res = await daemonCliGet<{ ok?: boolean; items?: HostFeedbackWireRow[]; scope?: unknown }>(
       scope,
@@ -211,6 +214,8 @@ export async function fetchMyTickets(
     return { rows: sortNewestFirst(res.items.map(hostListRow)), filtered: 'server' }
   }
   const who = await daemonCliGet<{ owner?: unknown; username?: unknown; ticketMe?: unknown }>(scope, 'auth/whoami', undefined, req)
+  // The owner on ANOTHER server means its owner key: never used from Home.
+  if (scope.isRemote && who && (who as { owner?: unknown }).owner === true) throw new NoTicketIdentityError()
   const me = olderServerTicketMe(who)
   if (me.length === 0) throw new NoTicketIdentityError()
   const res = await daemonCliGet<{ ok?: boolean; items?: HostFeedbackWireRow[] }>(scope, 'feedback/list-all', { ...all }, req)

@@ -111,8 +111,7 @@ impl Relay {
 }
 
 fn wipe(b: &mut [u8]) {
-    b.fill(0);
-    std::hint::black_box(&*b);
+    zeroize::Zeroize::zeroize(b);
 }
 
 fn proto_exit(e: &ProtoError) -> u8 {
@@ -242,7 +241,10 @@ where
             }
         }
     };
+    // Every way out of the loop comes here: nothing of the job stays in
+    // the worker's buffers.
     wipe(&mut down);
+    wipe(&mut rbuf);
     code
 }
 
@@ -261,7 +263,7 @@ pub fn set_nonblocking(fd: i32) -> std::io::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{filter_program, install_filter, worker_main, Word, Words};
+pub use linux::{close_above_node_fd, filter_program, install_filter, no_dumps, worker_main, Word, Words};
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -364,12 +366,50 @@ mod linux {
         (unsafe { libc::fstat(fd, &mut st) } == 0) && (st.st_mode & libc::S_IFMT) == libc::S_IFSOCK
     }
 
-    fn setup() -> Result<(OwnedFd, OwnedFd, Words), String> {
-        // Exactly fds 3 and 4: everything above goes, then 0-2.
+    /// No core file and not dumpable (Steward, 12-03): a filter kill or a
+    /// panic never writes the job's secrets to disk, and no process of the
+    /// same uid can ptrace it or read its /proc files.
+    pub fn no_dumps() -> Result<(), String> {
+        let zero = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        // SAFETY: setrlimit from a struct we own.
+        if unsafe { libc::setrlimit(libc::RLIMIT_CORE, &zero) } != 0 {
+            return Err(format!("RLIMIT_CORE: {}", std::io::Error::last_os_error()));
+        }
+        // SAFETY: plain prctl with integer arguments.
+        if unsafe { libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0) } != 0 {
+            return Err(format!("PR_SET_DUMPABLE: {}", std::io::Error::last_os_error()));
+        }
+        Ok(())
+    }
+
+    /// Root starts the worker with exactly `k2-node vm-worker` and an empty
+    /// environment (Steward, 12-03): nothing of k2-node's, root's or the
+    /// job's carries in. Anything else and it sets nothing up.
+    fn check_invocation() -> Result<(), String> {
+        if std::env::args_os().count() != 2 {
+            return Err("argv is not exactly `k2-node vm-worker`".into());
+        }
+        if std::env::vars_os().next().is_some() {
+            return Err("the environment is not empty".into());
+        }
+        Ok(())
+    }
+
+    /// Every fd above [`NODE_FD`] is closed (allocation-free, so a forked
+    /// test child can call it).
+    pub fn close_above_node_fd() -> Result<(), i32> {
         // SAFETY: close_range with integer arguments.
         if unsafe { libc::syscall(libc::SYS_close_range, (NODE_FD + 1) as libc::c_uint, libc::c_uint::MAX, 0 as libc::c_uint) } != 0 {
-            return Err(format!("close_range: {}", std::io::Error::last_os_error()));
+            return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
         }
+        Ok(())
+    }
+
+    fn setup() -> Result<(OwnedFd, OwnedFd, Words), String> {
+        no_dumps()?;
+        check_invocation()?;
+        // Exactly fds 3 and 4: everything above goes, then 0-2.
+        close_above_node_fd().map_err(|e| format!("close_range: errno {e}"))?;
         for fd in [GUEST_FD, NODE_FD] {
             if !is_socket(fd) {
                 return Err(format!("fd {fd} is not a socket"));
@@ -548,7 +588,7 @@ mod tests {
             let pid = unsafe { libc::fork() };
             assert!(pid >= 0);
             if pid == 0 {
-                if install_filter(words).is_err() {
+                if no_dumps().is_err() || install_filter(words).is_err() {
                     unsafe { libc::_exit(90) };
                 }
                 unsafe {
@@ -596,10 +636,68 @@ mod tests {
         }
 
         #[test]
+        fn no_dumps_takes() {
+            // SAFETY: the child calls only setrlimit, prctl, getrlimit and _exit.
+            let pid = unsafe { libc::fork() };
+            assert!(pid >= 0);
+            if pid == 0 {
+                unsafe {
+                    if no_dumps().is_err() {
+                        libc::_exit(80);
+                    }
+                    if libc::prctl(libc::PR_GET_DUMPABLE, 0, 0, 0, 0) != 0 {
+                        libc::_exit(81);
+                    }
+                    let mut l = libc::rlimit { rlim_cur: 1, rlim_max: 1 };
+                    if libc::getrlimit(libc::RLIMIT_CORE, &mut l) != 0 || l.rlim_cur != 0 || l.rlim_max != 0 {
+                        libc::_exit(82);
+                    }
+                    libc::_exit(0)
+                }
+            }
+            let mut st = 0;
+            // SAFETY: waiting for our own child.
+            unsafe { libc::waitpid(pid, &mut st, 0) };
+            assert!(libc::WIFEXITED(st) && libc::WEXITSTATUS(st) == 0, "status {st}");
+        }
+
+        /// After [`close_above_node_fd`] only 0-4 can be open (the worker
+        /// then closes 0-2 itself).
+        #[test]
+        fn nothing_above_fd_4_survives() {
+            // SAFETY: the child calls only fcntl, dup2, close_range and _exit.
+            let pid = unsafe { libc::fork() };
+            assert!(pid >= 0);
+            if pid == 0 {
+                unsafe {
+                    for fd in [5, 9, 40] {
+                        if libc::dup2(2, fd) < 0 {
+                            libc::_exit(80);
+                        }
+                    }
+                    if close_above_node_fd().is_err() {
+                        libc::_exit(81);
+                    }
+                    for fd in 5..1024 {
+                        if libc::fcntl(fd, libc::F_GETFD) >= 0 {
+                            libc::_exit(82);
+                        }
+                    }
+                    libc::_exit(0)
+                }
+            }
+            let mut st = 0;
+            // SAFETY: waiting for our own child.
+            unsafe { libc::waitpid(pid, &mut st, 0) };
+            assert!(libc::WIFEXITED(st) && libc::WEXITSTATUS(st) == 0, "status {st}");
+        }
+
+        #[test]
         fn the_worker_filter_allows_its_list_and_kills_the_rest() {
             let w = filter_program().unwrap();
             let ok = |st: i32| libc::WIFEXITED(st) && libc::WEXITSTATUS(st) == 0;
-            let killed = |st: i32| libc::WIFSIGNALED(st) && libc::WTERMSIG(st) == libc::SIGSYS;
+            // Killed by the filter, and no core written (no_dumps).
+            let killed = |st: i32| libc::WIFSIGNALED(st) && libc::WTERMSIG(st) == libc::SIGSYS && !libc::WCOREDUMP(st);
             assert!(ok(child_status(&w, 0)), "write is allowed");
             assert!(ok(child_status(&w, 4)), "mmap without exec is allowed");
             assert!(killed(child_status(&w, 1)), "openat kills");

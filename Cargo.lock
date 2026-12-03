@@ -6152,6 +6152,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite 0.23.1",
  "toml 0.8.2",
+ "zeroize",
  "zip 9.0.5",
 ]
 

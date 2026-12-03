@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# packaging/linux-brand.py tauri-linux: the Linux-only overlay
+# build-linux-app.sh gives `tauri build` (deb, rpm, AppImage).
+#
+#   - brand k2: nothing at all (today's packages, /usr/bin/k2 and all);
+#   - brand k5: its program is [package] gui_binary (mainBinaryName k5-app:
+#     /usr/bin/k5-app, the icon k5-app.png, the desktop file's Exec and
+#     Icon), the deb's Maintainer is the brand's company and support address
+#     (bundle.publisher; tauri's default is the bundle id's second part,
+#     "k5"), and the deb/rpm provide, replace and conflict k2;
+#   - a partner brand (brand/xy): its own program and Maintainer, and it only
+#     conflicts with k2.
+# Bites: each value is read from the brand file, so a brand file with
+# another gui_binary or company changes it.
+#
+# Run with: bash tests/packaging/linux-brand-tauri.sh
+set -uo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+pass=0 fail=0
+ok() { pass=$((pass + 1)); echo "  PASS: $1"; }
+bad() { fail=$((fail + 1)); echo "  FAIL: $1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
+
+overlay() { (cd "$ROOT" && K2_BRAND_DIR="$1" python3 -I packaging/linux-brand.py tauri-linux); }
+field() { # <json> <python expression on j>
+    python3 -I -c 'import json,sys; j=json.loads(sys.argv[1]); print(eval(sys.argv[2]))' "$1" "$2"
+}
+
+echo "Brand k2:"
+o="$(overlay brand/k2)"
+if [ "$(field "$o" 'j == {}')" = True ]; then ok "no overlay (today's packages exactly)"; else bad "k2 overlay" "$o"; fi
+
+echo "Brand k5:"
+o="$(overlay brand/k5)"
+if [ "$(field "$o" 'j["mainBinaryName"]')" = k5-app ]; then ok "the program is k5-app (brand/k5 gui_binary)"; else bad "k5 mainBinaryName" "$o"; fi
+if [ "$(field "$o" 'j["bundle"]["publisher"]')" = "Alakazam Labs <hello@alakazamlabs.com>" ]; then
+    ok "Maintainer: Alakazam Labs <hello@alakazamlabs.com> (names.company, links.support_email)"
+else
+    bad "k5 publisher" "$o"
+fi
+if [ "$(field "$o" '[j["bundle"]["linux"]["deb"][k] for k in ("provides", "replaces", "conflicts")] + [j["bundle"]["linux"]["rpm"][k] for k in ("provides", "obsoletes", "conflicts")]')" = "[['k2'], ['k2'], ['k2'], ['k2'], ['k2'], ['k2']]" ]; then
+    ok "deb provides/replaces/conflicts k2, rpm provides/obsoletes/conflicts k2"
+else
+    bad "k5 relations" "$o"
+fi
+
+echo "A partner brand (brand/xy):"
+o="$(overlay brand/xy)"
+want_bin="$(sed -n 's/^gui_binary = "\(.*\)"$/\1/p' "$ROOT/brand/xy/brand.toml")"
+want_co="$(sed -n 's/^company = "\(.*\)"$/\1/p' "$ROOT/brand/xy/brand.toml")"
+want_mail="$(sed -n 's/^support_email = "\(.*\)"$/\1/p' "$ROOT/brand/xy/brand.toml")"
+if [ -n "$want_bin" ] && [ "$(field "$o" 'j["mainBinaryName"]')" = "$want_bin" ]; then ok "its own program ($want_bin)"; else bad "xy mainBinaryName" "$o"; fi
+if [ -n "$want_co" ] && [ "$(field "$o" 'j["bundle"]["publisher"]')" = "$want_co <$want_mail>" ]; then ok "its own Maintainer ($want_co)"; else bad "xy publisher" "$o"; fi
+if [ "$(field "$o" 'sorted(j["bundle"]["linux"]["deb"])')" = "['conflicts']" ]; then ok "only conflicts with k2 (never replaces it)"; else bad "xy relations" "$o"; fi
+
+echo "Read from the brand file (bite):"
+work="$(mktemp -d -t k2-linux-brand-tauri)"
+trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/brand/zz"
+sed -e 's/^gui_binary = .*/gui_binary = "zz-desk"/' -e 's/^company = .*/company = "Zed Works"/' \
+    "$ROOT/brand/xy/brand.toml" > "$work/brand/zz/brand.toml"
+o="$(overlay "$work/brand/zz")"
+if [ "$(field "$o" 'j["mainBinaryName"]')" = zz-desk ] && [ "$(field "$o" 'j["bundle"]["publisher"]')" = "Zed Works <$want_mail>" ]; then
+    ok "another gui_binary and company come through"
+else
+    bad "brand file values" "$o"
+fi
+
+echo ""
+echo "linux-brand-tauri: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

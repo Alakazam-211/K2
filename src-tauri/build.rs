@@ -1,6 +1,65 @@
+/// `[package] gui_binary` of a brand file: the one `gui_binary = "<name>"`
+/// line under `[package]` (brand files keep it on one line; a brand file
+/// that writes it another way stops the build rather than guess). None:
+/// the file has no such line.
+fn brand_gui_binary(file: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string(file).unwrap_or_else(|e| panic!("can't read {}: {e}", file.display()));
+    let mut table = String::new();
+    let mut found = None;
+    for raw in text.lines() {
+        let line = raw.split('#').next().unwrap_or("").trim();
+        if line.starts_with('[') {
+            table = line.trim_matches(|c| c == '[' || c == ']').trim().to_string();
+            continue;
+        }
+        if table != "package" || !line.starts_with("gui_binary") {
+            continue;
+        }
+        let v = line["gui_binary".len()..].trim_start();
+        let v = v.strip_prefix('=').map(str::trim).and_then(|v| v.strip_prefix('"')).and_then(|v| v.strip_suffix('"'));
+        let ok = |n: &str| {
+            n.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+                && n.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        };
+        match v {
+            Some(n) if ok(n) && found.is_none() => found = Some(n.to_string()),
+            _ => panic!("{}: [package] gui_binary must be one plain name, written once (gui_binary = \"<name>\")", file.display()),
+        }
+    }
+    found
+}
+
+/// The Linux GUI program's name in the brand's deb and rpm (`/usr/bin/<it>`),
+/// for the package updater (`commands/linux_pkg_update.rs`): brand k2's is
+/// `k2`, the cargo binary, as always; another brand's is its `[package]
+/// gui_binary` (else brand/k2's), the name packaging/linux-brand.py
+/// tauri-linux gives tauri as `mainBinaryName`. The brand folder as
+/// k2-brand's build script finds it.
+fn print_linux_gui_binary() {
+    println!("cargo:rerun-if-env-changed=K2_BRAND_DIR");
+    let manifest = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("cargo sets CARGO_MANIFEST_DIR"));
+    let root = manifest.parent().expect("src-tauri lives in the repo root");
+    let default = root.join("brand").join("k2").join("brand.toml");
+    let file = match std::env::var_os("K2_BRAND_DIR") {
+        Some(d) if !d.is_empty() => root.join(d).join("brand.toml"),
+        _ => default.clone(),
+    };
+    println!("cargo:rerun-if-changed={}", file.display());
+    println!("cargo:rerun-if-changed={}", default.display());
+    let name = if k2_brand::BRAND_ID == "k2" {
+        "k2".to_string()
+    } else {
+        brand_gui_binary(&file)
+            .or_else(|| brand_gui_binary(&default))
+            .unwrap_or_else(|| panic!("{}: no [package] gui_binary", default.display()))
+    };
+    println!("cargo:rustc-env=K2_LINUX_GUI_BINARY={name}");
+}
+
 fn main() {
     // The switch to K5: the K2 side only in a brand-k2 build.
     k2_brand::bridge::print_cargo_cfgs();
+    print_linux_gui_binary();
     // Windows only (the setting is ignored elsewhere): Tauri links the VC++
     // runtime statically by default. The test build also links k2-core (a
     // dev-dependency), and a C dependency built in debug can link the DEBUG

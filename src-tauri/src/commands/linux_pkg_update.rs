@@ -8,8 +8,9 @@
 //!
 //! Flow (`install_linux_package_update`):
 //!   1. Only for an install this package manager owns: the running exe is
-//!      the packaged path (`/usr/lib/k2/k2-gui` for Arch, `/usr/bin/k2` for
-//!      deb/rpm) and os-release names the family. Version is digits/dots.
+//!      the packaged path (`/usr/lib/k2/k2-gui` for Arch, [`DEB_RPM_GUI`]
+//!      for deb/rpm: `/usr/bin/k2` for brand k2, the brand's own program
+//!      for another) and os-release names the family. Version is digits/dots.
 //!   2. Fetch `SHA256SUMS-linux-x86_64.txt` from the same release over
 //!      HTTPS (redirects must stay HTTPS). No line for the package: refuse
 //!      before downloading it.
@@ -85,7 +86,7 @@ impl PackageKind {
     pub fn packaged_exe(self) -> &'static str {
         match self {
             PackageKind::Arch => "/usr/lib/k2/k2-gui",
-            PackageKind::Deb | PackageKind::Rpm => "/usr/bin/k2",
+            PackageKind::Deb | PackageKind::Rpm => DEB_RPM_GUI,
         }
     }
 
@@ -93,10 +94,16 @@ impl PackageKind {
     pub fn launcher(self) -> &'static str {
         match self {
             PackageKind::Arch => "/usr/bin/k2-gui",
-            PackageKind::Deb | PackageKind::Rpm => "/usr/bin/k2",
+            PackageKind::Deb | PackageKind::Rpm => DEB_RPM_GUI,
         }
     }
 }
+
+/// The GUI program in the deb and rpm: brand k2's `/usr/bin/k2` (the cargo
+/// binary, as always); another brand's `/usr/bin/<[package] gui_binary>`,
+/// the name tauri gives it there (packaging/linux-brand.py tauri-linux sets
+/// `mainBinaryName`; build.rs reads the same brand file).
+pub const DEB_RPM_GUI: &str = concat!("/usr/bin/", env!("K2_LINUX_GUI_BINARY"));
 
 fn unquote(v: &str) -> &str {
     let v = v.trim();
@@ -681,8 +688,26 @@ mod tests {
         assert!(exe_is_packaged(PackageKind::Arch, Path::new("/usr/lib/k2/k2-gui")));
         assert!(!exe_is_packaged(PackageKind::Arch, Path::new("/usr/bin/k2-gui")));
         assert!(!exe_is_packaged(PackageKind::Arch, Path::new("/home/r/K2/target/release/k2")));
-        assert!(exe_is_packaged(PackageKind::Deb, Path::new("/usr/bin/k2")));
+        assert!(exe_is_packaged(PackageKind::Deb, Path::new(DEB_RPM_GUI)));
+        assert!(exe_is_packaged(PackageKind::Rpm, Path::new(DEB_RPM_GUI)));
         assert!(!exe_is_packaged(PackageKind::Rpm, Path::new("/opt/K2/k2")));
+    }
+
+    #[test]
+    fn the_deb_and_rpm_gui_is_the_brands_program() {
+        // Brand k2: /usr/bin/k2, exactly as before. Another brand: its own
+        // program, never K2's /usr/bin/k2 (K5 conflicts with k2, and the
+        // name stays free for the k2 command alias).
+        if k2_client::brand::BRAND_ID == "k2" {
+            assert_eq!(DEB_RPM_GUI, "/usr/bin/k2");
+        } else {
+            assert_ne!(DEB_RPM_GUI, "/usr/bin/k2");
+            assert!(!exe_is_packaged(PackageKind::Deb, Path::new("/usr/bin/k2")));
+        }
+        assert_eq!(PackageKind::Deb.launcher(), DEB_RPM_GUI);
+        assert_eq!(PackageKind::Rpm.packaged_exe(), DEB_RPM_GUI);
+        let name = DEB_RPM_GUI.strip_prefix("/usr/bin/").expect("under /usr/bin");
+        assert!(!name.is_empty() && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'), "{name}");
     }
 
     #[test]

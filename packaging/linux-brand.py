@@ -134,6 +134,7 @@ class Brand:
 
         self.id = mine.get("id") or fail(f"{folder}/brand.toml: no id")
         self.product = get("names", "product")
+        self.company = get("names", "company")
         self.cli = get("cli", "name")
         self.desktop_id = get("package", "desktop_id")
         self.gui_binary = get("package", "gui_binary")
@@ -597,15 +598,29 @@ def brand_deb(b, root):
 # ── Tauri (the app's deb and rpm) ───────────────────────────────────────
 
 def tauri_linux(b):
+    """The Linux-only overlay over tauri.conf.json + the brand's tauri overlay
+    (build-linux-app.sh; never the Mac or Windows build). Brand k2: nothing,
+    today's packages exactly. Another brand: its GUI program is its
+    [package] gui_binary (mainBinaryName: /usr/bin/<it>, the desktop file's
+    Exec and Icon, the icons' file name; src-tauri/build.rs gives the Linux
+    package updater the same name), and the deb's Maintainer (bundle.
+    publisher; src-tauri has no Cargo authors) is the brand's company and
+    support address, never a person's and never the bundle id's second part
+    (tauri's default)."""
     if b.is_k2:
         return {}
     rel = [b.k2_cli]
     if b.takes_k2s_place:
-        return {"bundle": {"linux": {
+        linux = {
             "deb": {"provides": rel, "replaces": rel, "conflicts": rel},
             "rpm": {"provides": rel, "obsoletes": rel, "conflicts": rel},
-        }}}
-    return {"bundle": {"linux": {"deb": {"conflicts": rel}, "rpm": {"conflicts": rel}}}}
+        }
+    else:
+        linux = {"deb": {"conflicts": rel}, "rpm": {"conflicts": rel}}
+    return {
+        "mainBinaryName": b.gui_binary,
+        "bundle": {"publisher": f"{b.company} <{b.support_email}>", "linux": linux},
+    }
 
 
 def main(argv):

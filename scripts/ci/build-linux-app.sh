@@ -95,11 +95,18 @@ fi
 source "$ROOT/scripts/lib/linux-names.sh"
 k2ln_load "$VERSION"
 TAURI_BRAND_ARGS=()
+# The GUI program in the packages: brand k2's `k2` (the cargo binary, as
+# always); another brand's [package] gui_binary (linux-brand.py tauri-linux
+# sets mainBinaryName; src-tauri/build.rs gives the package updater the same).
+GUI_BIN=k2
 if [ "$K2LN_BRAND_ID" != k2 ]; then
     export K2_BRAND_DIR="${K2_BRAND_DIR}"
     mkdir -p "$TARGET_DIR/brand"
     bun scripts/brand-values.mjs tauri --out "$ROOT/$TARGET_DIR/brand/tauri.brand.json" >/dev/null
     python3 -I packaging/linux-brand.py tauri-linux > "$ROOT/$TARGET_DIR/brand/tauri.linux.json"
+    GUI_BIN="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["mainBinaryName"])' "$ROOT/$TARGET_DIR/brand/tauri.linux.json")"
+    BRAND_MAINTAINER="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["bundle"]["publisher"])' "$ROOT/$TARGET_DIR/brand/tauri.linux.json")"
+    BRAND_PRODUCT="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["productName"])' "$ROOT/$TARGET_DIR/brand/tauri.brand.json")"
     # The Linux file last again: the brand overlay's app.windows (a JSON
     # merge patch replaces arrays whole) would otherwise undo Linux's
     # frameless window (decorations false, our own title bar), which every
@@ -126,9 +133,35 @@ export CI=true
 APPIMAGE_EXTRACT_AND_RUN=1 bunx tauri build --bundles deb,rpm,appimage ${TAURI_BRAND_ARGS[@]+"${TAURI_BRAND_ARGS[@]}"}
 # The bundles are compressed, so the check reads the app binary they all
 # carry: no file holds this node's home or the job user's name.
-k2_assert_no_build_paths "$TARGET_DIR/release/k2"
+k2_assert_no_build_paths "$TARGET_DIR/release/$GUI_BIN"
 # The deb carries them (every bundle takes the same resources).
 DEB_LIST="$(dpkg-deb -c "$B/deb/${K2LN_DEB}")"
+# Another brand's deb carries nothing of K2's own naming: its program
+# /usr/bin/<gui_binary> (never /usr/bin/k2), its icons <gui_binary>.png,
+# the desktop file <product>.desktop naming the program and icon, and a
+# Maintainer line of the brand's company and support address. Its
+# Provides/Replaces/Conflicts stay (linux-brand.py tauri-linux).
+if [ "$K2LN_BRAND_ID" != k2 ]; then
+    DEB_PATHS="$(printf '%s\n' "$DEB_LIST" | awk '{ print $NF }')"
+    printf '%s\n' "$DEB_PATHS" | grep -qx "\./usr/bin/${GUI_BIN}" \
+        || { echo "FATAL: the ${BRAND_PRODUCT} deb has no /usr/bin/${GUI_BIN}" >&2; exit 1; }
+    if printf '%s\n' "$DEB_PATHS" | grep -E '^\./usr/bin/k2$|/apps/k2\.png$|/k2\.desktop$|/K2\.desktop$' >&2; then
+        echo "FATAL: the ${BRAND_PRODUCT} deb still carries K2's program, icon or desktop file (above)" >&2
+        exit 1
+    fi
+    printf '%s\n' "$DEB_PATHS" | grep -qE "/icons/hicolor/[0-9x@]+/apps/${GUI_BIN}\.png$" \
+        || { echo "FATAL: the ${BRAND_PRODUCT} deb has no ${GUI_BIN}.png icon" >&2; exit 1; }
+    DEB_MAINT="$(dpkg-deb -f "$B/deb/${K2LN_DEB}" Maintainer)"
+    [ "$DEB_MAINT" = "$BRAND_MAINTAINER" ] \
+        || { echo "FATAL: the ${BRAND_PRODUCT} deb's Maintainer is '$DEB_MAINT', not '$BRAND_MAINTAINER'" >&2; exit 1; }
+    DESKTOP="$(dpkg-deb --fsys-tarfile "$B/deb/${K2LN_DEB}" | tar -xO "./usr/share/applications/${BRAND_PRODUCT}.desktop")" \
+        || { echo "FATAL: the ${BRAND_PRODUCT} deb has no ${BRAND_PRODUCT}.desktop" >&2; exit 1; }
+    for want in "Name=${BRAND_PRODUCT}" "Exec=${GUI_BIN}" "Icon=${GUI_BIN}"; do
+        printf '%s\n' "$DESKTOP" | grep -qx -- "$want" \
+            || { echo "FATAL: ${BRAND_PRODUCT}.desktop has no '$want' line" >&2; printf '%s\n' "$DESKTOP" >&2; exit 1; }
+    done
+    echo "  ${BRAND_PRODUCT} deb: /usr/bin/${GUI_BIN}, ${GUI_BIN}.png, ${BRAND_PRODUCT}.desktop, Maintainer ${DEB_MAINT}"
+fi
 if ! printf '%s\n' "$DEB_LIST" | grep '/dfn3/dfn3_ll\.nnef\.tar$' >/dev/null; then
     echo "FATAL: the deb has no dfn3/dfn3_ll.nnef.tar (noise removal's DeepFilterNet3)" >&2
     exit 1

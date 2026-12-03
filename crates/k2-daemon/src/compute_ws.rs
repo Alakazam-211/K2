@@ -436,6 +436,9 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
     let mut binding = req.code_binding.trim().to_ascii_lowercase();
     let mut seat_enrol: Option<k2_core::compute::trust::SeatRow> = None;
     let mut share_enrol: Option<k2_core::compute::share_assign::InboxRow> = None;
+    // A join link (prd-compute-join-links-v1 §4.3): the use it took, given
+    // back by the guard on every way out before the pending row is in.
+    let mut link_join: Option<(LinkUse, BTreeMap<String, String>)> = None;
     let (entry, via) = if let Some(ticket) = req.ticket.as_deref() {
         // One-click (same Connect account): the control plane's signed
         // ticket stands in for the code. Still only `pending`.
@@ -483,16 +486,33 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
             "code",
         )
     } else {
-        match compute::enroll::take(&binding) {
-            Ok(e) => (e, "code"),
-            Err(r) => {
-                audit("node", "enroll_refused", None, serde_json::json!({"reason": r.code(), "route": route_label(ingress), "fp": node_fp}));
-                let msg = match r {
-                    compute::enroll::CodeRefusal::LockedOut => "too many wrong codes: every waiting code was voided; ask the owner for a new one",
-                    compute::enroll::CodeRefusal::Invalid => "the enroll code is wrong, used, or expired",
-                };
-                return refuse(&mut ws, r.code(), msg).await;
+        // Join links and one-time codes share one throttle on wrong codes.
+        if crate::compute_join_links::throttled() {
+            audit("node", "join_refused", None, serde_json::json!({"reason": "join_throttled", "route": route_label(ingress), "fp": node_fp}));
+            return refuse(&mut ws, "join_throttled", "too many wrong join codes recently; try again in a few minutes").await;
+        }
+        match crate::compute_join_links::take_for_enroll(&binding, &req.name, &node_fp, &req.labels) {
+            crate::compute_join_links::LinkJoin::Taken { name, link, facts } => {
+                let entry = crate::compute_join_links::entry_for(&binding, &name, &link);
+                link_join = Some((LinkUse(Some(link)), facts));
+                (entry, "code")
             }
+            crate::compute_join_links::LinkJoin::Refused(code, msg) => {
+                audit("node", "join_refused", None, serde_json::json!({"reason": code, "route": route_label(ingress), "fp": node_fp}));
+                return refuse(&mut ws, code, &msg).await;
+            }
+            crate::compute_join_links::LinkJoin::NotALink => match compute::enroll::take(&binding) {
+                Ok(e) => (e, "code"),
+                Err(r) => {
+                    crate::compute_join_links::note_miss();
+                    audit("node", "enroll_refused", None, serde_json::json!({"reason": r.code(), "route": route_label(ingress), "fp": node_fp}));
+                    let msg = match r {
+                        compute::enroll::CodeRefusal::LockedOut => "too many wrong codes: every waiting code was voided; ask the owner for a new one",
+                        compute::enroll::CodeRefusal::Invalid => "the enroll code is wrong, used, or expired",
+                    };
+                    return refuse(&mut ws, r.code(), msg).await;
+                }
+            },
         }
     };
     let key = match compute::controller_key() {
@@ -538,6 +558,9 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
         .iter()
         .filter(|(k, v)| k.len() <= 32 && v.len() <= 64)
         .take(32)
+        // A join link's facts (`join.*`) are the machine's own words for the
+        // approval card, never node labels (prd-compute-join-links-v1 §4.2).
+        .filter(|(k, _)| !k2_core::compute::join_links::is_fact_label(k))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
     labels.insert("name".into(), entry.name.clone());
@@ -581,7 +604,9 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
         // The node proved the code and its key; only this server's old row
         // for it is in the way. The code stays good (until its own expiry)
         // so the node's retry works once the owner removes that row.
-        if code == "already_enrolled" && via == "code" && seat_enrol.is_none() && share_enrol.is_none() {
+        // (A join link's use goes back with its guard, never into the
+        // one-time code book.)
+        if code == "already_enrolled" && via == "code" && seat_enrol.is_none() && share_enrol.is_none() && link_join.is_none() {
             compute::enroll::restore(entry.clone());
         }
         return refuse(&mut ws, code, "a live node already has this name or key; remove it first").await;
@@ -598,7 +623,15 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
             let _ = tokio::task::spawn_blocking(move || crate::compute_share::share_enrolled(&id, &row)).await;
             "active"
         }
-        (None, None) => "pending",
+        (None, None) => match link_join.as_mut() {
+            Some((guard, facts)) => {
+                // The row is in: the use stays taken.
+                let link = guard.0.take().expect("a link join holds its link until here");
+                let (id, name, facts, route, version) = (node_id.clone(), entry.name.clone(), facts.clone(), route_label(ingress), req.node_version.clone());
+                tokio::task::spawn_blocking(move || crate::compute_join_links::joined(&link, &id, &name, &facts, route, &version)).await.unwrap_or("pending")
+            }
+            None => "pending",
+        },
     };
     k2_core::agent_hooks::emit(
         k2_core::agent_hooks::HookEvent::SyncSettings,
@@ -610,6 +643,18 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
     )
     .await;
     let _ = ws.close(None).await;
+}
+
+/// A join link's taken use, given back when dropped before the enroll's
+/// pending row is in (a bad proof, a dropped socket, a name or key clash).
+struct LinkUse(Option<k2_core::compute::join_links::LinkRow>);
+
+impl Drop for LinkUse {
+    fn drop(&mut self) {
+        if let Some(link) = self.0.take() {
+            crate::compute_join_links::give_back(&link);
+        }
+    }
 }
 
 // ── attach ───────────────────────────────────────────────────────────

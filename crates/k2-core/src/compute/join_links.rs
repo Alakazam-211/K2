@@ -188,13 +188,14 @@ impl JoinRefusal {
                 "this join link has been used {uses} time{}, its limit; ask the owner for a new link",
                 if *uses == 1 { "" } else { "s" }
             ),
-            JoinRefusal::Expired { at } => format!("this join link expired on {}; ask the owner for a new link", day(*at)),
+            JoinRefusal::Expired { at } => format!("this join link expired on {}; ask the owner for a new link", fmt_day(*at)),
             JoinRefusal::Revoked => "this join link was turned off by the owner; ask for a new link".into(),
         }
     }
 }
 
-fn day(at: i64) -> String {
+/// `2026-12-10 14:00 UTC`.
+pub fn fmt_day(at: i64) -> String {
     chrono::DateTime::<chrono::Utc>::from_timestamp(at, 0)
         .map(|d| d.format("%Y-%m-%d %H:%M UTC").to_string())
         .unwrap_or_else(|| at.to_string())

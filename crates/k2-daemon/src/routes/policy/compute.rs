@@ -56,6 +56,14 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/compute/jobs/receipt", Member),
     post("/cli/compute/jobs/retry", Member),
     post("/cli/compute/jobs/tier", Member),
+    // Join links (prd-compute-join-links-v1, 0.47.1): the script and its
+    // build lookup are the machine's, before it has any credential (no
+    // secret in either); the code goes to the enroll socket.
+    get("/cli/compute/join-links", Admin),
+    post("/cli/compute/join-links/create", Owner),
+    post("/cli/compute/join-links/revoke", Admin),
+    get("/cli/compute/join.sh", Public),
+    get("/cli/compute/join/node", Public),
     // Node rosters, lanes, seats (0.46.10 C1/C3a, `compute_trust`): an
     // operator files (owner, Admin, or an agent with the operate switch);
     // a person decides (trust/approve, roster/key, consent on: the handler
@@ -75,6 +83,10 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/compute/logs/search", Member),
     get("/cli/compute/nodes", Member),
     post("/cli/compute/nodes/alerts", Admin),
+    // Join links: approving is the owner's (passports refused in the
+    // handler, the card compute.join.approve); rejecting only removes a
+    // machine that waits.
+    post("/cli/compute/nodes/approve", Owner),
     post("/cli/compute/nodes/confirm", Owner),
     post("/cli/compute/nodes/enroll-code", Owner),
     get("/cli/compute/nodes/health", Member),
@@ -96,6 +108,7 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/compute/nodes/pinned-only", Admin),
     get("/cli/compute/nodes/policy", Admin),
     post("/cli/compute/nodes/policy/set", Admin),
+    post("/cli/compute/nodes/reject", Admin),
     post("/cli/compute/nodes/remove", Owner),
     post("/cli/compute/nodes/rename", Admin),
     post("/cli/compute/nodes/retire", Owner),

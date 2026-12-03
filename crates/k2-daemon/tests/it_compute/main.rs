@@ -27,6 +27,9 @@ mod compute_idle_cores_integration;
 mod compute_job_stats_integration;
 #[cfg(unix)]
 mod compute_integration;
+// The real k2-node enroll client is Unix-only.
+#[cfg(unix)]
+mod compute_join_links_integration;
 mod compute_lane_secrets_integration;
 mod compute_manage_integration;
 #[cfg(target_os = "linux")]

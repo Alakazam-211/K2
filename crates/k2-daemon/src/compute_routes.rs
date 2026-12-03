@@ -215,11 +215,11 @@ pub const POST_ROUTES: &[&str] = &[
 ];
 
 pub fn is_route(p: &str) -> bool {
-    ROUTES.contains(&p) || crate::compute_share::is_route(p) || crate::compute_trust::is_route(p) || crate::compute_provenance::is_route(p) || crate::ci_routes::is_route(p) || crate::compute_retention::is_route(p) || crate::compute_node_labels::is_route(p)
+    ROUTES.contains(&p) || crate::compute_join_links::is_route(p) || crate::compute_share::is_route(p) || crate::compute_trust::is_route(p) || crate::compute_provenance::is_route(p) || crate::ci_routes::is_route(p) || crate::compute_retention::is_route(p) || crate::compute_node_labels::is_route(p)
 }
 
 pub fn is_post_route(p: &str) -> bool {
-    POST_ROUTES.contains(&p) || crate::compute_share::POST_ROUTES.contains(&p) || crate::compute_trust::POST_ROUTES.contains(&p) || crate::compute_provenance::POST_ROUTES.contains(&p) || crate::ci_routes::POST_ROUTES.contains(&p) || crate::compute_retention::POST_ROUTES.contains(&p) || crate::compute_node_labels::POST_ROUTES.contains(&p)
+    POST_ROUTES.contains(&p) || crate::compute_join_links::POST_ROUTES.contains(&p) || crate::compute_share::POST_ROUTES.contains(&p) || crate::compute_trust::POST_ROUTES.contains(&p) || crate::compute_provenance::POST_ROUTES.contains(&p) || crate::ci_routes::POST_ROUTES.contains(&p) || crate::compute_retention::POST_ROUTES.contains(&p) || crate::compute_node_labels::POST_ROUTES.contains(&p)
 }
 
 pub fn is_socket(p: &str) -> bool {
@@ -696,11 +696,19 @@ pub fn handle_from(path: &str, who: Who, body: &[u8], params: &HashMap<String, S
         let what = if path.starts_with("/cli/ci/") { concat!(cli_name!(), " ci") } else { concat!(cli_name!(), " compute roster, lanes, seats, trust and owners") };
         return refusal_response(&ci_preview_off(what));
     }
+    // The join script (prd-compute-join-links-v1 §4.1): Public, a text
+    // file with this server's address in it, no secret.
+    if path == crate::compute_join_links::SCRIPT {
+        return crate::compute_join_links::script_response();
+    }
     let mgr = crate::compute_manage::manager(&who, local);
     let mgr = mgr.as_ref();
     // Queue timeouts and moves need the ticker even before any node attached.
     compute_ws::ensure_ticker_started();
     let r = match path {
+        // Join links (prd-compute-join-links-v1): links, approve/reject,
+        // and the script's build lookup.
+        p if crate::compute_join_links::is_route(p) => crate::compute_join_links::handle(p, &who, body, params, mgr),
         "/cli/compute/nodes" => views::nodes_list(&who, params, mgr),
         "/cli/compute/nodes/info" => views::node_info(&who, params, mgr),
         "/cli/compute/nodes/enroll-code" => enroll_code(&who, body, mgr),
@@ -785,7 +793,7 @@ pub fn handle_from(path: &str, who: Who, body: &[u8], params: &HashMap<String, S
     }
 }
 
-fn controller_url(override_url: Option<&str>) -> String {
+pub(crate) fn controller_url(override_url: Option<&str>) -> String {
     if let Some(u) = override_url {
         return u.trim_end_matches('/').to_string();
     }
@@ -847,6 +855,11 @@ fn node_confirm(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<serde_json::
     owner_or_manager(who, mgr)?;
     let v = json_body(body)?;
     let n = node_or_404(s(&v, "node"))?;
+    // A machine that joined by a join link is the owner's to approve
+    // (prd-compute-join-links-v1 §5.2): never a manager agent's, digits or not.
+    if mgr.is_some() && k2_core::compute::join_links::link_of(n.enrolled_by.as_deref()).is_some() {
+        return Err(owner_only());
+    }
     let typed = s(&v, "sas").ok_or_else(|| no(codes::BAD_REQUEST, 400, "pass the 6-digit code the node shows"))?;
     if n.state != "pending" {
         return Err(no("not_pending", 409, format!("'{}' is already {}", n.name, n.state)));

@@ -116,6 +116,14 @@ fn node_json(n: &store::NodeRow, show_sas: bool) -> serde_json::Value {
     if show_sas && n.state == "pending" {
         v["sas"] = n.sas.as_deref().map(pairing::display_sas).into();
     }
+    // A machine that joined by a link and waits for approval: what it said
+    // about itself (unverified) and what this server saw
+    // (prd-compute-join-links-v1 §4.2).
+    if n.state == "pending" && k2_core::compute::join_links::link_of(n.enrolled_by.as_deref()).is_some() {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        v["join"] = crate::compute_join_links::pending_json(&conn, n, show_sas);
+    }
     v["retiring"] = compute::access::retiring_at(&compute::access::retiring_path()).contains_key(&n.id).into();
     if let Some(u) = crate::compute_place::set_aside_until(&n.id, compute::now()) {
         // Infra failures in a row: `--any` skips it until then.

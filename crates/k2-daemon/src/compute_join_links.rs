@@ -1,0 +1,583 @@
+//! Compute join links (prd-compute-join-links-v1, 0.47.1): one reusable
+//! link, one pasted line per machine, one approval card.
+//!
+//! Routes (listed in `compute_routes`, floors in `routes/policy/compute.rs`):
+//! - `GET  /cli/compute/join-links`: the links (never a code) and the
+//!   machines waiting for approval with what they reported. The owner, an
+//!   Admin, or a manager agent ("Allow managing compute nodes").
+//! - `POST /cli/compute/join-links/create`: the owner only. Every passport
+//!   (a manager too) gets `owner_only`; an agent asks on the
+//!   `compute.join-link.create` card ([`create_card`]). The code is in this
+//!   answer only.
+//! - `POST /cli/compute/join-links/revoke`: the owner, an Admin or a
+//!   manager (it only tightens).
+//! - `POST /cli/compute/nodes/approve`: the owner only; an agent asks on
+//!   `compute.join.approve` ([`approve_card`]).
+//! - `POST /cli/compute/nodes/reject`: the owner, an Admin or a manager
+//!   (it only removes a machine that is still waiting).
+//! - `GET  /cli/compute/join.sh` (Public): the installer script, this
+//!   server's address filled in. No secret in it.
+//! - `GET  /cli/compute/join/node?os=&arch=` (Public): the k2-node build
+//!   for that platform, its release URL and the SHA-256 this server
+//!   checked (`compute_admin::load_build`: the release signature with the
+//!   root-helper key).
+//!
+//! The enroll socket's side is [`take_for_enroll`] and [`joined`], called
+//! from `compute_ws::serve_enroll`.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Mutex;
+
+use k2_core::compute::join_links::{self as jl, LinkRow, NewLink};
+use k2_core::compute::proto::pairing;
+use k2_core::compute::{self as compute, codes, store};
+use serde_json::{json, Value};
+
+use crate::cli_response::CliResponse;
+use crate::compute_manage::Manager;
+use crate::compute_routes::{admin_or_manager, json_body, need_owner, no, s, ws_handle, Who, R};
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
+
+pub const LIST: &str = "/cli/compute/join-links";
+pub const CREATE: &str = "/cli/compute/join-links/create";
+pub const REVOKE: &str = "/cli/compute/join-links/revoke";
+pub const APPROVE: &str = "/cli/compute/nodes/approve";
+pub const REJECT: &str = "/cli/compute/nodes/reject";
+pub const SCRIPT: &str = "/cli/compute/join.sh";
+pub const NODE_BUILD: &str = "/cli/compute/join/node";
+
+pub const ROUTES: &[&str] = &[LIST, CREATE, REVOKE, APPROVE, REJECT, SCRIPT, NODE_BUILD];
+/// POST-only (the dispatcher's 405 guard, via `compute_routes::is_post_route`).
+pub const POST_ROUTES: &[&str] = &[CREATE, REVOKE, APPROVE, REJECT];
+
+/// The card an agent asks for a link with (and the one for approving).
+pub const CREATE_CARD: &str = "compute.join-link.create";
+pub const APPROVE_CARD: &str = "compute.join.approve";
+
+pub fn is_route(p: &str) -> bool {
+    ROUTES.contains(&p)
+}
+
+/// The installer script (`scripts/node/join.sh`), served with this
+/// server's address and names filled in.
+const SCRIPT_TEXT: &str = include_str!("../../../scripts/node/join.sh");
+
+pub(crate) fn handle(path: &str, who: &Who, body: &[u8], params: &HashMap<String, String>, mgr: Option<&Manager>) -> R<Value> {
+    match path {
+        LIST => list(who, mgr),
+        CREATE => create(who, body),
+        REVOKE => revoke(who, body, mgr),
+        APPROVE => approve(who, body),
+        REJECT => reject(who, body, mgr),
+        NODE_BUILD => node_build(params),
+        _ => Err(no("not_found", 404, "no such compute join route")),
+    }
+}
+
+// ── the script and the build ─────────────────────────────────────────
+
+/// The script with `server` filled in.
+pub(crate) fn script_for(server: &str) -> String {
+    SCRIPT_TEXT.replace("@@SERVER@@", server).replace("@@PRODUCT@@", PRODUCT_NAME).replace("@@CLI@@", CLI_NAME)
+}
+
+/// `GET /cli/compute/join.sh`.
+pub(crate) fn script_response() -> CliResponse {
+    CliResponse { status: "200 OK", content_type: "text/x-shellscript; charset=utf-8", body: script_for(&crate::compute_routes::controller_url(None)) }
+}
+
+/// The line a person pastes on a machine: the code is the script's
+/// argument (never in a URL, so no proxy or relay log sees it).
+pub(crate) fn line_for(server: &str, code: &str, home: jl::Home) -> String {
+    let leave = if home == jl::Home::Leave { " --leave-homes" } else { "" };
+    format!("curl -fsSL {server}{SCRIPT} | sudo sh -s -- {code}{leave}")
+}
+
+fn node_build(params: &HashMap<String, String>) -> R<Value> {
+    let os = match params.get("os").map(|s| s.trim()) {
+        Some("linux") => "linux",
+        Some("macos") => "macos",
+        other => return Err(no(codes::BAD_REQUEST, 400, format!("os is linux or macos (got {other:?})"))),
+    };
+    let arch = match params.get("arch").map(|s| s.trim()) {
+        Some("x86_64") | Some("amd64") => "x86_64",
+        Some("aarch64") | Some("arm64") => "aarch64",
+        other => return Err(no(codes::BAD_REQUEST, 400, format!("arch is x86_64 or aarch64 (got {other:?})"))),
+    };
+    if os == "macos" && arch == "x86_64" {
+        return Err(no("join_no_build", 409, "no k2-node build for Intel Macs; Macs with Apple silicon can join"));
+    }
+    let b = crate::compute_admin::load_build(os, arch).map_err(|r| no("join_no_build", 503, format!("this server can't offer a checked k2-node for {os}-{arch} right now: {}", r.hint)))?;
+    let asset = k2_root_proto::node_build::asset_name(os, arch);
+    Ok(json!({"os": os, "arch": arch, "asset": asset, "version": b.version, "sha256": b.sha256, "url": crate::compute_admin::release_url(&asset, &b.version)}))
+}
+
+// ── list ─────────────────────────────────────────────────────────────
+
+/// One machine waiting for approval, with what it said about itself
+/// (`says`: unverified) beside what this server saw.
+pub(crate) fn pending_json(conn: &rusqlite::Connection, n: &store::NodeRow, show_sas: bool) -> Value {
+    let u = jl::use_for_node(conn, &n.id);
+    let link = jl::link_of(n.enrolled_by.as_deref()).and_then(|id| jl::get(conn, id));
+    let mut v = json!({
+        "id": n.id,
+        "name": n.name,
+        "fingerprint": n.fingerprint,
+        "joinedAt": n.enrolled_at,
+        "linkId": jl::link_of(n.enrolled_by.as_deref()),
+        "linkLabel": link.as_ref().and_then(|l| l.label.clone()),
+        "route": u.as_ref().map(|u| u.route.clone()),
+        "nodeVersion": u.as_ref().and_then(|u| u.node_version.clone()),
+        "says": u.as_ref().map(|u| u.facts.clone()).unwrap_or_default(),
+        "verified": ["name", "fingerprint", "joinedAt", "linkId", "route"],
+        "unverified": ["says", "nodeVersion"],
+    });
+    if show_sas {
+        v["sas"] = n.sas.as_deref().map(pairing::display_sas).into();
+    }
+    v
+}
+
+/// Machines that joined by a link and still wait.
+fn pending_nodes(conn: &rusqlite::Connection) -> Vec<store::NodeRow> {
+    store::list_nodes(conn, false).into_iter().filter(|n| n.state == "pending" && jl::link_of(n.enrolled_by.as_deref()).is_some()).collect()
+}
+
+fn list(who: &Who, mgr: Option<&Manager>) -> R<Value> {
+    admin_or_manager(who, mgr)?;
+    let now = compute::now();
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let links: Vec<Value> = jl::list(&conn).iter().map(|l| l.view(now)).collect();
+    let pending: Vec<Value> = pending_nodes(&conn).iter().map(|n| pending_json(&conn, n, who.is_owner())).collect();
+    Ok(json!({
+        "links": links,
+        "pending": pending,
+        "limits": {"liveLinks": jl::MAX_LIVE_LINKS, "pendingByLink": jl::MAX_PENDING_BY_LINK, "maxUses": jl::MAX_USES, "maxExpiresSecs": jl::MAX_TTL_SECS},
+        "note": "what a machine says about itself (says) is unverified until you approve it and it attaches",
+    }))
+}
+
+// ── create / revoke ──────────────────────────────────────────────────
+
+fn new_link_from(v: &Value, allow_pre_approve: bool) -> R<NewLink> {
+    let mut n = NewLink::default();
+    if let Some(u) = v.get("uses") {
+        let u = u.as_u64().ok_or_else(|| no(codes::BAD_REQUEST, 400, "uses is a number"))?;
+        n.uses = u32::try_from(u).map_err(|_| no(codes::BAD_REQUEST, 400, format!("uses is 1 to {}", jl::MAX_USES)))?;
+    }
+    if let Some(e) = v.get("expires") {
+        n.ttl_secs = match e {
+            Value::Number(x) => x.as_i64().ok_or_else(|| no(codes::BAD_REQUEST, 400, "expires is seconds or 30m/24h/7d"))?,
+            Value::String(t) => jl::parse_ttl(t).map_err(|m| no(codes::BAD_REQUEST, 400, m))?,
+            _ => return Err(no(codes::BAD_REQUEST, 400, "expires is seconds or 30m/24h/7d")),
+        };
+    }
+    n.label = s(v, "label").map(str::to_string);
+    n.os = s(v, "os").map(str::to_string);
+    if let Some(h) = s(v, "home") {
+        n.home = jl::Home::parse(h).ok_or_else(|| no(codes::BAD_REQUEST, 400, "home is private or leave"))?;
+    }
+    if v.get("preApprove").and_then(Value::as_bool) == Some(true) {
+        if !allow_pre_approve {
+            return Err(no(codes::BAD_REQUEST, 400, "a pre-approved link is the owner's own choice, never on a card"));
+        }
+        n.pre_approve = true;
+    }
+    jl::validate(&n).map_err(|m| no(codes::BAD_REQUEST, 400, m))?;
+    Ok(n)
+}
+
+fn create(who: &Who, body: &[u8]) -> R<Value> {
+    // Never under "Allow managing compute nodes": a link lets machines
+    // ask to receive this server's jobs. An agent asks on a card.
+    need_owner(who)?;
+    let v = json_body(body)?;
+    let n = new_link_from(&v, true)?;
+    create_as(who, &n, s(&v, "via").unwrap_or("cli"), None)
+}
+
+/// The `compute.join-link.create` card's Allow: the same create as the
+/// owner who tapped (never pre-approved), with the agent that asked
+/// recorded beside it.
+pub(crate) fn create_card(who: &Who, body: &[u8], asked_by: &str) -> R<Value> {
+    need_owner(who)?;
+    let v = json_body(body)?;
+    let n = new_link_from(&v, false)?;
+    create_as(who, &n, "permission-card", Some(asked_by))
+}
+
+fn create_as(who: &Who, n: &NewLink, via: &str, asked_by: Option<&str>) -> R<Value> {
+    let key = compute::controller_key().map_err(|e| no("controller_key", 500, e))?;
+    let now = compute::now();
+    let (code, row) = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let (code, row) = jl::create(&conn, n, &who.label(), now).map_err(|m| {
+            if m.contains("live already") {
+                no("join_links_full", 409, m)
+            } else {
+                no(codes::BAD_REQUEST, 400, m)
+            }
+        })?;
+        store::record_event(
+            &conn,
+            &who.label(),
+            "join_link_create",
+            None,
+            None,
+            None,
+            json!({"id": row.id, "uses": row.uses, "expiresAt": row.expires_at, "label": row.label, "os": row.os,
+                "preApprove": row.pre_approve, "home": row.home, "via": if via == "settings" { "settings" } else if asked_by.is_some() { "permission-card" } else { "cli" }, "askedBy": asked_by}),
+        );
+        (code, row)
+    };
+    if let Some(a) = asked_by {
+        k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
+            "compute-join-link-create",
+            &who.label(),
+            format!("link={} uses={} askedBy={a} via=permission-card", row.id, row.uses),
+            "-",
+            "-",
+            "cli",
+        ));
+    }
+    let enroll = pairing::EnrollString::new(&code, &key.fingerprint()).ok_or_else(|| no("internal", 500, "enroll string"))?.render();
+    let server = crate::compute_routes::controller_url(None);
+    let home = jl::Home::parse(&row.home).unwrap_or(jl::Home::Private);
+    k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "join_links"}));
+    Ok(json!({
+        "link": row.view(now),
+        "code": enroll,
+        "line": line_for(&server, &enroll, home),
+        "server": server,
+        "windows": "Windows machines can't be compute nodes yet",
+        "shownOnce": true,
+        "note": format!(
+            "Shown once. Anyone with this line can ask to join until {} ({} use{}). {}",
+            jl::fmt_day(row.expires_at),
+            row.uses,
+            if row.uses == 1 { "" } else { "s" },
+            if row.pre_approve {
+                "This link is PRE-APPROVED: machines that join take jobs at once.".to_string()
+            } else {
+                format!("Machines wait for your approval: {CLI_NAME} compute node approve --all")
+            }
+        ),
+    }))
+}
+
+fn revoke(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
+    admin_or_manager(who, mgr)?;
+    let v = json_body(body)?;
+    let id = s(&v, "id").ok_or_else(|| no(codes::BAD_REQUEST, 400, concat!("name the link: ", k2_core::cli_name!(), " compute join-link revoke <id>")))?;
+    let by = mgr.map(|m| m.label.clone()).unwrap_or_else(|| who.label());
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let row = jl::revoke(&conn, id, &by, compute::now()).map_err(|m| {
+        if m.starts_with("no join link") {
+            no("join_link_not_found", 404, m)
+        } else {
+            no("join_link_revoked", 409, m)
+        }
+    })?;
+    store::record_event(&conn, &by, "join_link_revoke", None, None, None, json!({"id": row.id, "used": row.used, "uses": row.uses}));
+    drop(conn);
+    if let Some(m) = mgr {
+        crate::compute_manage::audit(m, "join-link-revoke", &row.id, &[]);
+    }
+    k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "join_links"}));
+    Ok(json!({"ok": true, "link": row.view(compute::now())}))
+}
+
+// ── approve / reject ─────────────────────────────────────────────────
+
+/// The asked machines: `{nodes:[name|id…]}` or `{all:true}` (every machine
+/// waiting right now).
+fn asked_nodes(v: &Value) -> R<Vec<store::NodeRow>> {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    if v.get("all").and_then(Value::as_bool) == Some(true) {
+        return Ok(pending_nodes(&conn));
+    }
+    let list = v.get("nodes").and_then(Value::as_array).ok_or_else(|| no(codes::BAD_REQUEST, 400, "name the machines (nodes: [...]) or all: true"))?;
+    if list.is_empty() {
+        return Err(no(codes::BAD_REQUEST, 400, "name at least one machine"));
+    }
+    let mut out: Vec<store::NodeRow> = Vec::new();
+    for t in list {
+        let t = t.as_str().map(str::trim).filter(|t| !t.is_empty()).ok_or_else(|| no(codes::BAD_REQUEST, 400, "nodes is a list of names or ids"))?;
+        let n = store::find_node(&conn, t)
+            .filter(|n| n.state != "revoked")
+            .ok_or_else(|| no(codes::NODE_NOT_FOUND, 404, format!("no compute machine '{t}' ({CLI_NAME} compute join-link list)")))?;
+        if !out.iter().any(|x| x.id == n.id) {
+            out.push(n);
+        }
+    }
+    Ok(out)
+}
+
+fn approve(who: &Who, body: &[u8]) -> R<Value> {
+    need_owner(who)?;
+    let v = json_body(body)?;
+    let nodes = asked_nodes(&v)?;
+    approve_as(who, &nodes, None)
+}
+
+/// The `compute.join.approve` card's Allow: the asked machines (pinned by
+/// id), approved as the owner who tapped.
+pub(crate) fn approve_card(who: &Who, node_ids: &[String], asked_by: &str) -> R<Value> {
+    need_owner(who)?;
+    let nodes = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        node_ids.iter().filter_map(|id| store::node_by_id(&conn, id)).collect::<Vec<_>>()
+    };
+    approve_as(who, &nodes, Some(asked_by))
+}
+
+/// Why a machine can't be approved by link approval, or `None`.
+pub(crate) fn not_approvable(n: &store::NodeRow) -> Option<String> {
+    if n.state != "pending" {
+        return Some(format!("{} is {} already", n.name, if n.state == "revoked" { "removed" } else { "approved" }));
+    }
+    if jl::link_of(n.enrolled_by.as_deref()).is_none() {
+        return Some(format!(
+            "{} was added with a one-time code: confirm it with the 6 digits it shows ({CLI_NAME} compute node confirm {} <code>)",
+            n.name, n.name
+        ));
+    }
+    None
+}
+
+fn approve_as(who: &Who, nodes: &[store::NodeRow], asked_by: Option<&str>) -> R<Value> {
+    let by = who.label();
+    let mut approved: Vec<String> = Vec::new();
+    let mut skipped: Vec<Value> = Vec::new();
+    let mut granted_all: Vec<String> = Vec::new();
+    for n in nodes {
+        if let Some(why) = not_approvable(n) {
+            skipped.push(json!({"node": n.name, "why": why}));
+            continue;
+        }
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        if let Err(e) = store::confirm_node(&conn, &n.id, &by, compute::now()) {
+            skipped.push(json!({"node": n.name, "why": e}));
+            continue;
+        }
+        let link = jl::link_of(n.enrolled_by.as_deref()).map(str::to_string);
+        store::record_event(&conn, &by, "confirm", Some(&n.id), None, None, json!({"name": n.name, "via": "join-link"}));
+        store::record_event(
+            &conn,
+            &by,
+            "join_approve",
+            Some(&n.id),
+            None,
+            None,
+            json!({"name": n.name, "link": link, "via": if asked_by.is_some() { "permission-card" } else { "cli" }, "askedBy": asked_by}),
+        );
+        jl::decide_use(&conn, &n.id, "approved", &by, compute::now());
+        // Exactly what `node confirm` does after a good code: every agent
+        // with compute on gets the machine, and every list that follows.
+        let granted = compute::access::grant_new_node(&conn, &n.id, &by, compute::now()).map_err(|e| no("internal", 500, e))?;
+        for ws in &granted {
+            store::record_event(&conn, &by, "grant", Some(&n.id), Some(ws), None, json!({"auto": true}));
+        }
+        crate::compute_allow::follow_new_node(&conn, &n.id, &by);
+        for g in granted {
+            if !granted_all.contains(&g) {
+                granted_all.push(g);
+            }
+        }
+        approved.push(n.name.clone());
+    }
+    if let Some(a) = asked_by {
+        k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
+            "compute-join-approve",
+            &by,
+            format!("nodes={} askedBy={a} via=permission-card", approved.join(",")),
+            "-",
+            "-",
+            "cli",
+        ));
+    }
+    if !approved.is_empty() {
+        k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "node_confirmed"}));
+    }
+    let handles: Vec<String> = granted_all.iter().map(|w| ws_handle(w)).collect();
+    Ok(json!({"ok": true, "approved": approved, "skipped": skipped, "autoGranted": handles}))
+}
+
+fn reject(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
+    admin_or_manager(who, mgr)?;
+    let v = json_body(body)?;
+    let nodes = asked_nodes(&v)?;
+    let by = mgr.map(|m| m.label.clone()).unwrap_or_else(|| who.label());
+    let mut rejected = Vec::new();
+    let mut skipped = Vec::new();
+    for n in &nodes {
+        if let Some(why) = not_approvable(n) {
+            skipped.push(json!({"node": n.name, "why": why}));
+            continue;
+        }
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        if let Err(e) = store::revoke_node(&conn, &n.id, &by, compute::now()) {
+            skipped.push(json!({"node": n.name, "why": e}));
+            continue;
+        }
+        jl::decide_use(&conn, &n.id, "rejected", &by, compute::now());
+        store::record_event(&conn, &by, "join_reject", Some(&n.id), None, None, json!({"name": n.name, "link": jl::link_of(n.enrolled_by.as_deref())}));
+        rejected.push(n.name.clone());
+        drop(conn);
+        if let Some(m) = mgr {
+            crate::compute_manage::audit(m, "join-reject", &n.name, &[]);
+        }
+    }
+    if !rejected.is_empty() {
+        k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "node_removed"}));
+    }
+    Ok(json!({"ok": true, "rejected": rejected, "skipped": skipped}))
+}
+
+// ── the enroll socket ────────────────────────────────────────────────
+
+/// A join by link, at the enroll socket.
+pub(crate) enum LinkJoin {
+    /// No link has this code: the caller tries the one-time code book.
+    NotALink,
+    /// The link matched but can't take this machine: `(code, message)`.
+    Refused(&'static str, String),
+    /// One use taken: the name this machine gets, the link and the facts.
+    Taken { name: String, link: LinkRow, facts: BTreeMap<String, String> },
+}
+
+/// Too many wrong codes recently (links and one-time codes together).
+pub(crate) fn throttled() -> bool {
+    jl::throttled()
+}
+
+pub(crate) fn note_miss() {
+    jl::note_miss()
+}
+
+/// Take one use of the link whose code this binding is, if any, and pick
+/// the machine's name. Every refusal after the use was taken gives it
+/// back.
+pub(crate) fn take_for_enroll(binding: &str, proposed: &str, node_fp: &str, labels: &BTreeMap<String, String>) -> LinkJoin {
+    let now = compute::now();
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let link = match jl::take_use(&conn, binding, now) {
+        None => return LinkJoin::NotALink,
+        Some(Err(r)) => return LinkJoin::Refused(r.code(), r.message()),
+        Some(Ok(l)) => l,
+    };
+    let (_, facts) = jl::split_facts(labels);
+    let give_back = |code: &'static str, msg: String| {
+        jl::give_back(&conn, &link.id);
+        LinkJoin::Refused(code, msg)
+    };
+    if let (Some(want), Some(got)) = (link.os.as_deref(), facts.get("os")) {
+        if want != got {
+            return give_back("join_link_os", format!("this join link is for {want} machines, and this one is {got}"));
+        }
+    }
+    if !link.pre_approve && jl::pending_by_link_count(&conn) >= jl::MAX_PENDING_BY_LINK {
+        return give_back(
+            "join_pending_full",
+            format!("{} machines are waiting for the owner's approval; the owner approves or removes some first", jl::MAX_PENDING_BY_LINK),
+        );
+    }
+    let Some(name) = jl::pick_name(proposed, node_fp, |n| store::live_node_by_name(&conn, n).is_some()) else {
+        return give_back("name_taken", "no free name for this machine; rename it or remove old machines".into());
+    };
+    LinkJoin::Taken { name, link, facts }
+}
+
+/// The `compute::enroll::CodeEntry` a link join stands in for.
+pub(crate) fn entry_for(binding: &str, name: &str, link: &LinkRow) -> compute::enroll::CodeEntry {
+    compute::enroll::CodeEntry { binding: binding.to_string(), name: name.to_string(), minted_by: format!("{}{}", jl::ENROLLED_BY_PREFIX, link.id), expires_at: link.expires_at }
+}
+
+/// A join that couldn't finish after its use was taken.
+pub(crate) fn give_back(link: &LinkRow) {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    jl::give_back(&conn, &link.id);
+}
+
+/// After the pending row is in: the use row, the audit line, a
+/// pre-approved link's approval, and the owner's notice. Returns the
+/// node's state (`pending` or `active`).
+pub(crate) fn joined(link: &LinkRow, node_id: &str, name: &str, facts: &BTreeMap<String, String>, route: &str, node_version: &str) -> &'static str {
+    let by = format!("{}{}", jl::ENROLLED_BY_PREFIX, link.id);
+    let now = compute::now();
+    let state = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        if let Err(e) = jl::record_use(&conn, &link.id, node_id, name, facts, route, node_version, now) {
+            k2_core::log_debug!("[compute] join use for {name}: {e}");
+        }
+        store::record_event(&conn, &by, "join_link_use", Some(node_id), None, None, json!({"name": name, "link": link.id, "route": route, "version": node_version, "facts": facts}));
+        if link.pre_approve && store::confirm_node(&conn, node_id, &format!("{by} (pre-approved)"), now).is_ok() {
+            let who = format!("{by} (pre-approved)");
+            store::record_event(&conn, &who, "join_approve", Some(node_id), None, None, json!({"name": name, "link": link.id, "via": "pre-approved"}));
+            jl::decide_use(&conn, node_id, "approved", &who, now);
+            if let Ok(granted) = compute::access::grant_new_node(&conn, node_id, &who, now) {
+                for ws in &granted {
+                    store::record_event(&conn, &who, "grant", Some(node_id), Some(ws), None, json!({"auto": true}));
+                }
+            }
+            crate::compute_allow::follow_new_node(&conn, node_id, &who);
+            "active"
+        } else {
+            "pending"
+        }
+    };
+    owner_notice(link, state);
+    state
+}
+
+/// When each link last told the owner (one note per link per 10 minutes).
+static NOTICED: Mutex<Option<HashMap<String, i64>>> = Mutex::new(None);
+const NOTICE_EVERY_SECS: i64 = 600;
+
+fn owner_notice(link: &LinkRow, state: &str) {
+    k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "join_pending", "link": link.id}));
+    let now = compute::now();
+    {
+        let mut g = NOTICED.lock().unwrap_or_else(|p| p.into_inner());
+        let m = g.get_or_insert_with(HashMap::new);
+        if m.get(&link.id).is_some_and(|t| now - t < NOTICE_EVERY_SECS) {
+            return;
+        }
+        m.insert(link.id.clone(), now);
+    }
+    let (to, waiting) = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        (k2_core::compute::admin::setting(&conn, k2_core::compute::admin::ALERTS_TO), pending_nodes(&conn).len())
+    };
+    let Some(path) = to.and_then(|id| crate::compute_routes::ws_by_id(&id)).map(|w| w.path) else { return };
+    let label = link.label.as_deref().map(|l| format!(" '{l}'")).unwrap_or_default();
+    let (title, text) = if state == "active" {
+        (
+            format!("A machine joined compute with the pre-approved link{label}"),
+            format!("It takes jobs now. Links: {CLI_NAME} compute join-link list. To remove a machine: {CLI_NAME} compute node remove <name>."),
+        )
+    } else {
+        (
+            format!("{waiting} machine{} want{} to join compute (link{label})", if waiting == 1 { "" } else { "s" }, if waiting == 1 { "s" } else { "" }),
+            format!("Approve them on the Compute page, or: {CLI_NAME} compute node approve --all (or name them). Reject: {CLI_NAME} compute node reject <name>."),
+        )
+    };
+    if let Err(e) = k2_core::inbox::compose(std::path::Path::new(&path), &title, &text, Some("normal"), Some("compute"), Some("compute")) {
+        k2_core::log_debug!("[compute] join notice: {e}");
+    }
+}
+
+#[cfg(test)]
+#[path = "compute_join_links_tests.rs"]
+mod tests;

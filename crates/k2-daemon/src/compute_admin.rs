@@ -1377,7 +1377,7 @@ pub(crate) fn verify_build(os: &str, arch: &str, bytes: &[u8], sig_text: &str) -
 ///   download), then the release asset itself. Every build is checked
 ///   (signature over the bytes, the asset's name and the version) before
 ///   it's offered.
-fn load_build(os: &str, arch: &str) -> R<NodeBuild> {
+pub(crate) fn load_build(os: &str, arch: &str) -> R<NodeBuild> {
     let asset = k2_root_proto::node_build::asset_name(os, arch);
     let want = server_version();
     let root = assets_dir();
@@ -1501,6 +1501,14 @@ fn bundled_node(os: &str, arch: &str) -> Option<std::path::PathBuf> {
     }
     let p = k2_core::daemon_lifecycle::bundle_sidecar_dir(&exe)?.join("k2-node");
     p.is_file().then_some(p)
+}
+
+/// Where this version's release `asset` is downloaded from (the same base
+/// [`fetch_release`] uses): the join script downloads it there and checks
+/// it against the SHA-256 this server checked (prd-compute-join-links-v1).
+pub(crate) fn release_url(asset: &str, version: &str) -> String {
+    let base = std::env::var("K2_NODE_RELEASE_BASE").unwrap_or_else(|_| k2_core::brand::RELEASE_DOWNLOAD_BASE.into());
+    k2_core::brand::release_file_url_at(&base, version, asset)
 }
 
 /// One file of this version's release: the asset, or its `.sig`.

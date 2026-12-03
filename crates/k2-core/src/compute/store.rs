@@ -318,6 +318,14 @@ pub fn touch_seen(conn: &Connection, id: &str, route: &str, protocol: u32, versi
 }
 
 pub fn store_offer(conn: &Connection, id: &str, offer: &Offer, at: i64) {
+    // A machine that joined by a link keeps the `join.*` facts it sent in
+    // its pin and re-sends them in every offer: they are never node
+    // labels here (prd-compute-join-links-v1 §4.2).
+    let offer = &{
+        let mut o = offer.clone();
+        o.labels.retain(|k, _| !super::join_links::is_fact_label(k));
+        o
+    };
     let labels = serde_json::to_string(&offer.labels).unwrap_or_else(|_| "{}".into());
     let _ = conn.execute(
         "UPDATE compute_nodes SET last_offer_json = ?2, last_seen = ?3, labels_json = ?4, \
@@ -2491,6 +2499,51 @@ mod tests {
         let bad = crate::compute::share::ServerRow { slot: 9, ..rows[1].clone() };
         assert!(replace_node_servers(&c, "n1", &[bad], 90).is_err(), "slot 0–7 is checked by the table");
         assert_eq!(node_servers(&c, "n1").len(), 1, "a failed refresh keeps the last good list");
+    }
+
+    /// A machine that joined by a link re-sends its `join.*` facts in every
+    /// offer (they sit in its pin): they never become node labels here
+    /// (prd-compute-join-links-v1 §4.2).
+    #[test]
+    fn join_facts_in_an_offer_never_become_node_labels() {
+        use crate::compute::proto::frames::{Availability, Caps, Control, Free};
+        let c = conn();
+        insert_pending_node(&c, "n1", "box-1", "fp1", "pem", &labels(), "link:jl-1", "123456", 1).unwrap();
+        let offer = Offer {
+            share: None,
+            revision: 1,
+            control: Control::Active,
+            control_by: None,
+            control_at: None,
+            availability: Availability { ok: true, reasons: vec![] },
+            caps: Caps { cpu_millis: 1000, mem_bytes: 1 << 30, disk_budget_bytes: 1 << 30, hard: true, gpus: 0 },
+            free: Free { cpu_millis: 1000, mem_bytes: 1 << 30, disk_free_bytes: 1 << 30, gpus: 0 },
+            slots: vec![],
+            running: 0,
+            parallel_max: 1,
+            refusal: None,
+            labels: BTreeMap::from([
+                ("os".to_string(), "linux".to_string()),
+                ("pool".to_string(), "ryzen".to_string()),
+                ("join.hostname".to_string(), "box-1.lan".to_string()),
+                ("join.cpus".to_string(), "16".to_string()),
+            ]),
+            tools: Default::default(),
+            protocol: crate::compute::proto::PROTOCOL,
+            boot_id: "b".into(),
+            ledger_id: "l".into(),
+            node_version: "0.47.1".into(),
+            features: vec![], host: None, pkg: None, sim: None,
+        };
+        store_offer(&c, "n1", &offer, 10);
+        let n = node_by_id(&c, "n1").unwrap();
+        assert_eq!(
+            n.labels,
+            BTreeMap::from([("os".to_string(), "linux".to_string()), ("pool".to_string(), "ryzen".to_string())]),
+            "no join.* label kept"
+        );
+        let stored = n.last_offer.expect("the offer is kept");
+        assert!(stored.labels.keys().all(|k| !k.starts_with("join.")), "nor in the stored offer: {:?}", stored.labels);
     }
 
     /// Security review (cross-branch): a tenant row never turns owned by

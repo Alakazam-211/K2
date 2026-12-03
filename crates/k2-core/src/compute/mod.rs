@@ -26,6 +26,8 @@ pub mod caller_repo;
 pub mod enroll;
 pub mod estimate;
 pub mod git;
+/// prd-compute-join-links-v1 (0353): one reusable link, many machines, one approval.
+pub mod join_links;
 /// prd-compute-blacksmith-class-v1 O2: job stats series, `k2 compute stats`.
 pub mod job_stats;
 pub mod lane_secrets;

@@ -12,9 +12,16 @@
 //! - `write-vault-key` (after `stop-old`, under the engine's `daemon.lock`):
 //!   `write-vault`, retried while the helper answers `k2-still-running`
 //!   (it writes only once K2's daemon has exited); then the helper ends.
-//! - After any undo, whether or not either step's journal entry is there
-//!   (a crash): every `dev.k5.vault` item is deleted (PRD 12.2), before the
-//!   pending flag goes and before the handoff file says `aborted` (MUST 3).
+//! - `app-reads-handover` (after `release-home`, before K5's daemon
+//!   starts): K5's app reads every item written for it, interaction off
+//!   (the helper checks only access lists; the readers check themselves,
+//!   [`super::reads`]). One it can't read fails the step and the takeover
+//!   undoes. K5's daemon reads its own before the commit marker.
+//! - After any undo, whether or not a step's journal entry is there (a
+//!   crash): every item the handover can have written under K5's names is
+//!   deleted (the receiver's `delete_k5_handover_items`, PRD 12.2), before
+//!   the pending flag goes and before the handoff file says `aborted`
+//!   (MUST 3). It is refused once K5 has committed (the marker).
 //!
 //! The pipe is a trait so the rules run in tests with a fake helper.
 
@@ -61,11 +68,13 @@ impl HelperPipe for crate::k5_bridge::receive::control::HelperClient {
     }
 }
 
-/// What the two steps share: how to start the helper, the running one,
-/// and how to delete K5's vault items.
+/// What the steps share: how to start the helper, the running one, how
+/// to delete the handover's items (`committed` from the engine) and how
+/// K5's app reads its own.
 pub struct Handover<'a> {
     spawn: &'a dyn Fn() -> Result<Box<dyn HelperPipe>, String>,
-    delete_vault_items: &'a dyn Fn() -> Result<Vec<String>, String>,
+    delete_items: &'a dyn Fn(bool) -> Result<Vec<String>, String>,
+    app_reads: &'a dyn Fn() -> Result<usize, String>,
     now: &'a dyn Fn() -> u64,
     helper: RefCell<Option<Box<dyn HelperPipe>>>,
     /// How long to keep asking `write-vault` (tests shorten it).
@@ -75,15 +84,16 @@ pub struct Handover<'a> {
 impl<'a> Handover<'a> {
     pub fn new(
         spawn: &'a dyn Fn() -> Result<Box<dyn HelperPipe>, String>,
-        delete_vault_items: &'a dyn Fn() -> Result<Vec<String>, String>,
+        delete_items: &'a dyn Fn(bool) -> Result<Vec<String>, String>,
+        app_reads: &'a dyn Fn() -> Result<usize, String>,
         now: &'a dyn Fn() -> u64,
     ) -> Handover<'a> {
-        Handover { spawn, delete_vault_items, now, helper: RefCell::new(None), write_wait: WRITE_VAULT_WAIT }
+        Handover { spawn, delete_items, app_reads, now, helper: RefCell::new(None), write_wait: WRITE_VAULT_WAIT }
     }
 
-    /// The two steps, for the engine's hook list.
-    pub fn steps(&'a self) -> (ReceiveHandover<'a>, WriteVaultKey<'a>) {
-        (ReceiveHandover(self), WriteVaultKey(self))
+    /// The three steps, for the engine's hook list.
+    pub fn steps(&'a self) -> (ReceiveHandover<'a>, WriteVaultKey<'a>, AppReadsHandover<'a>) {
+        (ReceiveHandover(self), WriteVaultKey(self), AppReadsHandover(self))
     }
 }
 
@@ -93,6 +103,7 @@ fn refusal(r: &crate::k5_bridge::receive::Refused) -> String {
 
 pub struct ReceiveHandover<'a>(&'a Handover<'a>);
 pub struct WriteVaultKey<'a>(&'a Handover<'a>);
+pub struct AppReadsHandover<'a>(&'a Handover<'a>);
 
 impl HandStep for ReceiveHandover<'_> {
     fn id(&self) -> &'static str {
@@ -132,11 +143,14 @@ impl HandStep for ReceiveHandover<'_> {
     fn undo(&self, _plan: &Plan, _data: &Value) -> Result<(), String> {
         // A running helper takes back what it wrote; one that is gone (a
         // crash) undid itself when its pipe closed, and after_undo deletes
-        // any K5 vault item left.
+        // any item left under K5's names.
         match self.0.helper.borrow_mut().take() {
             Some(helper) => helper.abort_and_close(),
             None => Ok(()),
         }
+    }
+    fn after_undo(&self, _plan: &Plan, committed: bool) -> Result<(), String> {
+        (self.0.delete_items)(committed).map(|_| ())
     }
 }
 
@@ -171,11 +185,29 @@ impl HandStep for WriteVaultKey<'_> {
         }
     }
     fn undo(&self, _plan: &Plan, _data: &Value) -> Result<(), String> {
-        // The vault items go in after_undo (every K5 vault item, any account).
+        // The items go in receive-handover's after_undo (every item under
+        // K5's names, any account).
         Ok(())
     }
-    fn after_undo(&self, _plan: &Plan) -> Result<(), String> {
-        (self.0.delete_vault_items)().map(|_| ())
+}
+
+impl HandStep for AppReadsHandover<'_> {
+    fn id(&self) -> &'static str {
+        "app-reads-handover"
+    }
+    fn place(&self) -> Place {
+        Place::BeforeStart
+    }
+    fn preflight(&self, _plan: &Plan) -> Result<(), String> {
+        Ok(())
+    }
+    fn apply(&self, _plan: &Plan) -> Result<(String, Value), String> {
+        let n = (self.0.app_reads)().map_err(|e| format!("K5's app can't read what the handover wrote for it: {e}"))?;
+        Ok((format!("K5's app reads its {n} handed-over item(s)"), json!({"read": n})))
+    }
+    fn undo(&self, _plan: &Plan, _data: &Value) -> Result<(), String> {
+        // Read only.
+        Ok(())
     }
 }
 
@@ -249,13 +281,14 @@ mod tests {
         let s2 = s.clone();
         let spawn = move || -> Result<Box<dyn HelperPipe>, String> { Ok(Box::new(Fake(s2.clone()))) };
         let deleted = RefCell::new(0);
-        let del = || -> Result<Vec<String>, String> {
+        let del = |_: bool| -> Result<Vec<String>, String> {
             *deleted.borrow_mut() += 1;
             Ok(Vec::new())
         };
+        let reads = || -> Result<usize, String> { Ok(4) };
         let now = || 1u64;
-        let h = Handover::new(&spawn, &del, &now);
-        let (r, w) = h.steps();
+        let h = Handover::new(&spawn, &del, &reads, &now);
+        let (r, w, a) = h.steps();
         let (_, data) = r.apply(&plan()).unwrap();
         assert_eq!(super::super::hooks::session_sha_of(&data), Some("d".repeat(64).as_str()));
         assert_eq!(data["importRecord"]["result"], "received", "the receiver lane's ImportRecord::received()");
@@ -264,7 +297,57 @@ mod tests {
         assert!(detail.contains("1 vault item"));
         // k2-still-running twice, retried, then written; the helper closed.
         assert_eq!(s.borrow().log, vec!["start", "write-vault", "write-vault", "write-vault", "close"]);
+        let (detail, _) = a.apply(&plan()).unwrap();
+        assert_eq!(detail, "K5's app reads its 4 handed-over item(s)");
+        assert_eq!(a.place(), Place::BeforeStart, "after release-home, before K5's daemon starts");
         assert_eq!(*deleted.borrow(), 0);
+    }
+
+    /// The bite (receiver round 2: the helper checks only access lists): an
+    /// item K5's app can't read fails the step, so the takeover undoes and
+    /// the sweep runs (uncommitted).
+    #[test]
+    fn an_item_the_app_cant_read_fails_the_takeover_and_the_undo_sweeps() {
+        let spawn = || -> Result<Box<dyn HelperPipe>, String> { Err("unused".into()) };
+        let swept = RefCell::new(Vec::new());
+        let del = |committed: bool| -> Result<Vec<String>, String> {
+            swept.borrow_mut().push(committed);
+            Ok(vec!["dev.k5.connect.host-token/h1".into()])
+        };
+        let reads = || -> Result<usize, String> { Err("dev.k5.connect.host-token/h1: this program can't read it".into()) };
+        let now = || 1u64;
+        let h = Handover::new(&spawn, &del, &reads, &now);
+        let (r, _, a) = h.steps();
+        let e = a.apply(&plan()).unwrap_err();
+        assert!(e.starts_with("K5's app can't read what the handover wrote for it: dev.k5.connect.host-token/h1"), "{e}");
+        r.after_undo(&plan(), false).unwrap();
+        assert_eq!(*swept.borrow(), vec![false]);
+    }
+
+    /// The sweep is the receiver's `delete_k5_handover_items`, handed the
+    /// engine's `committed`: after a commit it refuses, and the undo stays
+    /// unfinished rather than delete K5's own sign-ins.
+    #[test]
+    fn the_sweep_gets_committed_and_a_refusal_keeps_the_undo_open() {
+        use crate::k5_bridge::keychain::MemKeychain;
+        use crate::k5_bridge::receive::{delete_k5_handover_items, K5Names};
+        let names = K5Names { vault: "v".into(), connect: "c".into(), host_token: "ht".into(), host_password: "hp".into(), voice: "vo".into() };
+        let kc = MemKeychain::new();
+        for (s, a) in [("v", "kek"), ("c", "session"), ("ht", "h1"), ("hp", "h1"), ("vo", "d1")] {
+            kc.put_own(s, a, b"x");
+        }
+        kc.put_own("other.service", "x", b"y");
+        let spawn = || -> Result<Box<dyn HelperPipe>, String> { Err("unused".into()) };
+        let del = |committed: bool| delete_k5_handover_items(&kc, &names, committed);
+        let reads = || -> Result<usize, String> { Ok(0) };
+        let now = || 1u64;
+        let h = Handover::new(&spawn, &del, &reads, &now);
+        let (r, _, _) = h.steps();
+        assert!(r.after_undo(&plan(), true).unwrap_err().contains("committed"));
+        assert_eq!(kc.len(), 6, "nothing swept after the commit");
+        r.after_undo(&plan(), false).unwrap();
+        assert_eq!(kc.len(), 1, "every item under K5's five names went; another program's stays");
+        assert!(kc.has("other.service", "x"));
     }
 
     /// A refused start (K2 not genuine, a squatted item…) takes back what
@@ -279,17 +362,20 @@ mod tests {
         let s2 = s.clone();
         let spawn = move || -> Result<Box<dyn HelperPipe>, String> { Ok(Box::new(Fake(s2.clone()))) };
         let deleted = RefCell::new(0);
-        let del = || -> Result<Vec<String>, String> {
+        let del = |_: bool| -> Result<Vec<String>, String> {
             *deleted.borrow_mut() += 1;
             Ok(vec!["kek".into()])
         };
+        let reads = || -> Result<usize, String> { Ok(0) };
         let now = || 1u64;
-        let h = Handover::new(&spawn, &del, &now);
-        let (r, w) = h.steps();
+        let h = Handover::new(&spawn, &del, &reads, &now);
+        let (r, w, a) = h.steps();
         assert!(r.apply(&plan()).unwrap_err().starts_with("k2-not-genuine"));
         assert_eq!(s.borrow().log, vec!["start", "abort"]);
-        w.after_undo(&plan()).unwrap();
-        assert_eq!(*deleted.borrow(), 1);
+        r.after_undo(&plan(), false).unwrap();
+        w.after_undo(&plan(), false).unwrap();
+        a.after_undo(&plan(), false).unwrap();
+        assert_eq!(*deleted.borrow(), 1, "one sweep per undo");
     }
 
     /// K2's daemon that never exits: write-vault gives up after its wait
@@ -299,11 +385,12 @@ mod tests {
         let s = Rc::new(RefCell::new(Script { start: Some(Answer::Ok(received())), writes: vec![still(); 200], ..Default::default() }));
         let s2 = s.clone();
         let spawn = move || -> Result<Box<dyn HelperPipe>, String> { Ok(Box::new(Fake(s2.clone()))) };
-        let del = || -> Result<Vec<String>, String> { Ok(Vec::new()) };
+        let del = |_: bool| -> Result<Vec<String>, String> { Ok(Vec::new()) };
+        let reads = || -> Result<usize, String> { Ok(0) };
         let now = || 1u64;
-        let mut h = Handover::new(&spawn, &del, &now);
+        let mut h = Handover::new(&spawn, &del, &reads, &now);
         h.write_wait = Duration::from_millis(600);
-        let (r, w) = h.steps();
+        let (r, w, _) = h.steps();
         r.apply(&plan()).unwrap();
         assert!(w.apply(&plan()).unwrap_err().starts_with(K2_STILL_RUNNING));
         // The undo of receive-handover aborts the still-running helper.
@@ -315,10 +402,11 @@ mod tests {
     #[test]
     fn write_vault_without_this_runs_helper_refuses() {
         let spawn = || -> Result<Box<dyn HelperPipe>, String> { Err("unused".into()) };
-        let del = || -> Result<Vec<String>, String> { Ok(Vec::new()) };
+        let del = |_: bool| -> Result<Vec<String>, String> { Ok(Vec::new()) };
+        let reads = || -> Result<usize, String> { Ok(0) };
         let now = || 1u64;
-        let h = Handover::new(&spawn, &del, &now);
-        let (_, w) = h.steps();
+        let h = Handover::new(&spawn, &del, &reads, &now);
+        let (_, w, _) = h.steps();
         assert!(w.apply(&plan()).unwrap_err().contains("isn't running"));
     }
 }

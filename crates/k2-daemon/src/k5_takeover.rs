@@ -119,8 +119,27 @@ fn owner() -> (&'static str, String) {
     }
 }
 
+/// K5's daemon reads what the handover wrote for it (the vault key items,
+/// the K2 Connect sign-in) before the commit, interaction off (receiver
+/// round 2: the helper checks only access lists). Only in a takeover (the
+/// pending flag is there). An item it can't read writes no marker: the
+/// move stays uncommitted, the engine's wait ends and it undoes.
+pub fn reads_before_commit(real_home: &Path, kc: &dyn k2_core::k5_bridge::keychain::Keychain, names: &k2_core::k5_bridge::receive::K5Names) -> std::io::Result<()> {
+    let flag = real_home.join(k2_core::k5_bridge::pending::PENDING_FILE);
+    if std::fs::symlink_metadata(&flag).is_err() {
+        return Ok(());
+    }
+    use k2_core::takeover::reads::{daemon_services, read_all};
+    match read_all(kc, &daemon_services(names)) {
+        Ok(_) => Ok(()),
+        Err(e) => Err(std::io::Error::other(format!("no commit: K5's daemon can't read what the handover wrote for it: {e}"))),
+    }
+}
+
 impl HomeMarker for K5Marker {
     fn write_moved(&self, real_home: &Path, record: &MoveRecord) -> std::io::Result<()> {
+        #[cfg(target_os = "macos")]
+        reads_before_commit(real_home, &k2_core::k5_bridge::mac::keychain::MacKeychain, &k2_core::k5_bridge::receive::K5Names::this_build())?;
         let exe = std::env::current_exe()?;
         let owner_binary = std::fs::canonicalize(&exe).unwrap_or(exe);
         let (kind, id) = owner();
@@ -233,6 +252,54 @@ mod tests {
             format!(r#"{{"marker":"k5-takeover-pending","v":1,"startedAt":1,"by":"{by}","journal":"/x"}}"#),
         )
         .unwrap();
+    }
+
+    /// Receiver round 2 and its bite: in a takeover K5's daemon reads its
+    /// handed-over items before the marker; one it can't read refuses the
+    /// commit (no marker written). Outside a takeover nothing is read.
+    #[test]
+    fn the_daemon_reads_its_items_before_the_commit() {
+        use k2_core::k5_bridge::keychain::{KcError, Keychain, MemKeychain};
+        use k2_core::k5_bridge::receive::K5Names;
+        use k2_core::k5_bridge::secret_buf::SecretBuf;
+        struct Asks(MemKeychain);
+        impl Keychain for Asks {
+            fn read_into(&self, s: &str, a: &str, b: &mut SecretBuf) -> Result<bool, KcError> {
+                if (s, a) == ("v", "kek") {
+                    return Err(KcError::new("keychain-would-prompt", "errSecInteractionNotAllowed"));
+                }
+                self.0.read_into(s, a, b)
+            }
+            fn accounts(&self, s: &str) -> Result<Vec<String>, KcError> {
+                self.0.accounts(s)
+            }
+            fn delete(&self, s: &str, a: &str) -> Result<bool, KcError> {
+                self.0.delete(s, a)
+            }
+            fn put_checked(&self, s: &str, a: &str, d: &[u8]) -> Result<(), KcError> {
+                self.0.put_checked(s, a, d)
+            }
+            fn access_is_ours(&self, s: &str, a: &str) -> Result<bool, KcError> {
+                self.0.access_is_ours(s, a)
+            }
+        }
+        let names = K5Names { vault: "v".into(), connect: "c".into(), host_token: "ht".into(), host_password: "hp".into(), voice: "vo".into() };
+        let items = || {
+            let kc = MemKeychain::new();
+            kc.put_own("v", "kek", b"k");
+            kc.put_own("c", "session", b"t");
+            kc
+        };
+        // The moved home (the flag moved with it).
+        let h = home();
+        let moved = h.join(".k2");
+        let asks = Asks(items());
+        reads_before_commit(&moved, &asks, &names).expect("no takeover: nothing read");
+        flag(&h, "dev.k5.app");
+        reads_before_commit(&moved, &items(), &names).expect("both readable");
+        let e = reads_before_commit(&moved, &asks, &names).unwrap_err().to_string();
+        assert!(e.starts_with("no commit: K5's daemon can't read what the handover wrote for it: v/kek"), "{e}");
+        std::fs::remove_dir_all(&h).unwrap();
     }
 
     /// The engine runs this binary with the argument this module answers.

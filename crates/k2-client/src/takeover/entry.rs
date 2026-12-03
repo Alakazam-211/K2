@@ -22,7 +22,9 @@ pub const TAKEOVER_BRAND: &str = "k5";
 /// The hooks a Mac takeover can't go without (PRD 6.9 steps 2 and 6): on
 /// a Mac the vault key comes over only through the receiver, so a build
 /// without it refuses rather than move a home whose vault K5 can't open.
-pub const MAC_REQUIRED_HOOKS: [&str; 2] = ["receive-handover", "write-vault-key"];
+/// `app-reads-handover`: the helper checks only access lists, so K5's app
+/// reads its items itself before K5's daemon starts (receiver round 2).
+pub const MAC_REQUIRED_HOOKS: [&str; 3] = ["receive-handover", "write-vault-key", "app-reads-handover"];
 
 /// What this app is, from the caller (the app knows its own bundle).
 pub struct FirstLaunch<'a> {
@@ -123,11 +125,14 @@ pub fn run_on_mac_with_handover(ctx: &FirstLaunch<'_>) -> Report {
             .map(|c| Box::new(c) as Box<dyn HelperPipe>)
             .map_err(|e| format!("start {}: {e}", exe.display()))
     };
-    let delete = || crate::k5_bridge::receive::delete_k5_vault_items(&crate::k5_bridge::mac::keychain::MacKeychain, crate::brand::ids::KEYCHAIN_VAULT);
+    let names = crate::k5_bridge::receive::K5Names::this_build();
+    let kc = crate::k5_bridge::mac::keychain::MacKeychain;
+    let delete = |committed: bool| crate::k5_bridge::receive::delete_k5_handover_items(&kc, &names, committed);
+    let app_reads = || super::reads::read_all(&kc, &super::reads::app_services(&names));
     let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
-    let handover = Handover::new(&spawn, &delete, &now);
-    let (receive, write_vault) = handover.steps();
-    run_on_mac(ctx, vec![&receive as &dyn HandStep, &write_vault])
+    let handover = Handover::new(&spawn, &delete, &app_reads, &now);
+    let (receive, write_vault, app_reads) = handover.steps();
+    run_on_mac(ctx, vec![&receive as &dyn HandStep, &write_vault, &app_reads])
 }
 
 /// A later launch on a Mac: move K2.app to the Trash once K5's daemon has
@@ -232,6 +237,7 @@ mod tests {
     fn a_mac_takeover_needs_the_receiver_steps() {
         assert!(mac_hooks_complete(&[]).is_err());
         assert!(mac_hooks_complete(&[&Named("receive-handover")]).unwrap_err().contains("write-vault-key"));
-        assert!(mac_hooks_complete(&[&Named("receive-handover"), &Named("write-vault-key")]).is_ok());
+        assert!(mac_hooks_complete(&[&Named("receive-handover"), &Named("write-vault-key")]).unwrap_err().contains("app-reads-handover"));
+        assert!(mac_hooks_complete(&[&Named("receive-handover"), &Named("write-vault-key"), &Named("app-reads-handover")]).is_ok());
     }
 }

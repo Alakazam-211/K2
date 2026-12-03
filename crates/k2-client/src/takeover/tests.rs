@@ -162,7 +162,8 @@ impl HandStep for WriteVault<'_> {
     fn undo(&self, _: &Plan, _: &Value) -> Result<(), String> {
         Ok(())
     }
-    fn after_undo(&self, _: &Plan) -> Result<(), String> {
+    fn after_undo(&self, _: &Plan, committed: bool) -> Result<(), String> {
+        assert!(!committed, "an undo never runs after the commit");
         *self.0.vault_items.borrow_mut() = false;
         self.0.os.log.borrow_mut().push("delete-k5-vault-items".into());
         Ok(())

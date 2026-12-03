@@ -39,6 +39,7 @@ pub mod journal;
 pub mod marker;
 pub mod os;
 pub mod plan;
+pub mod reads;
 #[cfg(unix)]
 pub mod real_os;
 
@@ -589,10 +590,13 @@ impl<'a> Takeover<'a> {
         match step {
             PENDING_FLAG => {
                 // PRD 12.2 and MUST 3: every hook's after-undo (the receiver
-                // deletes every K5 vault item, journaled or not) while the
-                // flag still keeps K2 off, and before `aborted`.
+                // deletes every item the handover wrote under K5's names,
+                // journaled or not) while the flag still keeps K2 off, and
+                // before `aborted`. The marker, read now, says whether K5
+                // committed (then the receiver sweeps nothing).
+                let committed = marker::present(self.os, &self.plan.new_home);
                 for h in &self.hooks {
-                    h.after_undo(&self.plan).map_err(|e| format!("{}: {e}", h.id()))?;
+                    h.after_undo(&self.plan, committed).map_err(|e| format!("{}: {e}", h.id()))?;
                 }
                 self.undo_pending()
             }

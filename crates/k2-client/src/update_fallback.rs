@@ -439,15 +439,14 @@ mod tests {
     #[test]
     fn only_brand_k5_has_a_fallback() {
         if brand::BRAND_ID == "k5" {
-            assert!(ENABLED);
+            assert!(this_build().is_some(), "k5 has the fallback");
             let app = brand::APP_FEED_URL.expect("k5 has an app feed");
             let m = fallback_for(app).expect("the app pointer falls back");
             assert_eq!(m, format!("https://github.com/{}/releases/download/k5-feed/latest.json", brand::RELEASE_REPO));
             assert!(fallback_for(brand::DAEMON_FEED_URL).is_some());
             assert!(fallback_for(&brand::release_file_url("0.47.1", "K5.app.tar.gz")).is_some());
         } else {
-            assert!(!ENABLED, "{} has no GitHub fallback", brand::BRAND_ID);
-            assert!(this_build().is_none());
+            assert!(this_build().is_none(), "{} has no GitHub fallback", brand::BRAND_ID);
             for u in brand::APP_FEED_URL.into_iter().chain([brand::DAEMON_FEED_URL]) {
                 assert_eq!(fallback_for(u), None, "{u}");
             }

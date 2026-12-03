@@ -26,7 +26,7 @@ import {
   setOwnerKeyProbe,
   __resetServerScopesForTests,
 } from '@/kessel/server-scope'
-import { daemonCliPost, daemonCliPostQuery } from '@/lib/daemon-cli'
+import { daemonCliGet, daemonCliPost, daemonCliPostQuery } from '@/lib/daemon-cli'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { commentFeedback, fetchFeedbackShow, fetchMyTickets, resolveFeedback } from '@/components/Feedback/feedback-api'
 
@@ -147,6 +147,17 @@ describe('Home view scopes', () => {
 })
 
 describe('writes go home, with only that server’s token (T5, T6)', () => {
+  it('an unconfirmed login is refused at the door: no slot, no credentials read, nothing sent', async () => {
+    const seen = captureFetch()
+    setOwnerKeyProbe(() => true)
+    for (const s of [homeTicketScope(scopeForHost(B)), homeProjectScope(scopeForHost(B))]) {
+      const creds = vi.spyOn(s, 'creds')
+      await expect(daemonCliGet(s, 'feedback/list-all')).rejects.toBeInstanceOf(HomeKeyOnlyError)
+      expect(creds).not.toHaveBeenCalled()
+    }
+    expect(seen).toEqual([])
+  })
+
   it('the token checked again as it is sent: one swapped in during the wait is refused, nothing sent', async () => {
     const seen = captureFetch()
     // The pool confirmed B's tok-b only.

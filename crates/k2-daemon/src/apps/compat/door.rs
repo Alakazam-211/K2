@@ -19,7 +19,7 @@
 //!
 //! | credential | where | runs as |
 //! |---|---|---|
-//! | the App's session cookie (`k2_skin_session`, an App session of this App) | public host | `authenticated` |
+//! | the App's session cookie (`__Host-k2_skin_session`; `k2_skin_session` in the legacy window; an App session of this App) | public host | `authenticated` |
 //! | `Authorization: Bearer` a device pass (a device sign-in's session) | public host | `authenticated` |
 //! | `Authorization: Bearer` a web session's pass | public host | **refused** (`web_pass_as_bearer`): only the cookie carries a web session there, so the token never sits in the browser (`session-bearer-public`, which would take it there, is not available in this release) |
 //! | `Authorization: Bearer` an App session's pass, web or device | gateway link | `authenticated` (server code read it from the cookie) |

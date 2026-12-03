@@ -354,10 +354,27 @@ fn get_update_and_sign_out_follow_the_session() {
     assert!(body(&a)["app_metadata"].get("plan").is_none(), "{}", body(&a));
     assert_ne!(body(&a)["app_metadata"]["k2_role"], "admin", "{}", body(&a));
     assert_eq!(skin::compat::metadata_of(&f.svc, &f.ann_id).unwrap().unwrap(), (json!({}), json!({"theme": "dark", "lang": "fr"})), "only user_metadata moved");
-    // signOut (local): the pass ends; the public host clears the cookie.
+    // A cookie write with no Origin is refused (0.47.0, E5): updateUser
+    // answers 403 origin_required and writes nothing; signOut ends nothing
+    // (it only clears that caller's cookies, as for any unknown holder).
+    let a = route(&req("PUT", "/auth/v1/user", &[("apikey", &pk), ("Cookie", &cookie)], json!({"data": {"no_origin": true}})), &pc);
+    assert_eq!((a.status, body(&a)["code"].as_str()), (403, Some("origin_required")), "{}", body(&a));
+    let meta = skin::compat::metadata_of(&f.svc, &f.ann_id).unwrap().unwrap().1;
+    assert!(meta.get("no_origin").is_none(), "nothing written: {meta}");
     let a = route(&req("POST", "/auth/v1/logout?scope=local", &[("apikey", &pk), ("Cookie", &cookie)], Value::Null), &pc);
     assert_eq!(a.status, 204);
+    assert!(skin::resolve_skin_token(&web).is_some(), "a sign-out with no Origin ends nothing");
+    // The pre-0.47.0 name is still read (the legacy window), Origin and all.
+    let old = format!("{PLAIN_SESSION_COOKIE}={web}");
+    let a = route(&req("GET", "/auth/v1/user", &[("apikey", &pk), ("Cookie", &old)], Value::Null), &pc);
+    assert_eq!(a.status, 200, "{}", body(&a));
+    // signOut (local) from the App's own page: the pass ends; the public
+    // host clears both cookies under both names.
+    let a = route(&req("POST", "/auth/v1/logout?scope=local", &[("apikey", &pk), ("Cookie", &cookie), ("Origin", "https://shop.example")], Value::Null), &pc);
+    assert_eq!(a.status, 204);
     assert!(header(&a, "Set-Cookie").unwrap().contains("Max-Age=0"));
+    let cleared: Vec<&str> = a.headers.iter().filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie")).map(|(_, v)| v.split('=').next().unwrap_or("")).collect();
+    assert_eq!(cleared, vec![SESSION_COOKIE, JWT_COOKIE, PLAIN_SESSION_COOKIE, PLAIN_JWT_COOKIE], "{:?}", a.headers);
     assert!(skin::resolve_skin_token(&web).is_none(), "signed out");
 }
 

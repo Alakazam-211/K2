@@ -2,7 +2,7 @@
 //!
 //! | Credential | Where | Role |
 //! |---|---|---|
-//! | The App's session cookie (`k2_skin_session`, HttpOnly) | the public host | `authenticated`; writes also need a matching `Origin` |
+//! | The App's session cookie (`__Host-k2_skin_session`, HttpOnly; the old name in the legacy window) | the public host | `authenticated`; writes also need a matching `Origin` |
 //! | The person's pass as `Authorization: Bearer k2skn_…` | the gateway link | `authenticated` |
 //! | A third-party ID token as a bearer | either | `authenticated` (lane A's issuers) |
 //! | The App key with the `service` scope (`apikey` or bearer `k2sk_…`) | the link; the public host only with `service-key-public` | `service_role` |

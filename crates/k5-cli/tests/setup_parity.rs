@@ -654,6 +654,7 @@ fn an_older_daemon_s_json() {
         ("tours not taken", r#"{"enabled":true,"rows":[],"offer":"meet_kessel","tours":[{"id":"tour_app","available":true,"finished":false},{"available":true,"finished":true},{"available":0},{"available":"yes"}]}"#.to_string(), 0),
         ("every tour taken", r#"{"enabled":true,"rows":[],"tours":[{"id":"tour_app","available":true,"finished":true}]}"#.to_string(), 0),
         ("tours empty", r#"{"enabled":true,"rows":[],"tours":{}}"#.to_string(), 0),
+        ("tours with the list off", r#"{"enabled":false,"rows":[],"tours":[{"id":"tour_app","available":true,"finished":false}]}"#.to_string(), 0),
     ];
     let mut v = Vec::new();
     for (name, body, code) in bodies {

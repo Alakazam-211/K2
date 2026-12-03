@@ -95,9 +95,10 @@ pub fn render_text(s: &Status) -> String {
         }
     }
     // The guided tours run in the app only: how many this person may take
-    // and hasn't (none: no line).
+    // and hasn't, while the setup list is on (none, or the list off: no
+    // line, so a server that never turned it on prints what it did).
     let left = s.tours.iter().filter(|t| t.available && !t.finished).count();
-    if left > 0 {
+    if left > 0 && s.enabled {
         out.push(format!("{TOURS_LEFT}{left}{TOURS_LEFT_TAIL}"));
     }
     let mut text = out.join("\n");

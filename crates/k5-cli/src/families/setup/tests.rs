@@ -198,7 +198,7 @@ fn the_python_s_lines() {
             PY_TOURS,
             r#"left = sum(1 for t in tours if t.get("available") and not t.get("finished"))"#,
         ),
-        (PY_TOURS + 1, "if left:"),
+        (PY_TOURS + 1, r#"if left and d.get("enabled"):"#),
     ] {
         assert_eq!(at(&py, n), line, "line {n}");
     }
@@ -770,6 +770,10 @@ fn an_older_daemon_s_list_counts_the_tours_not_taken() {
         out,
         as_ours(&format!("Setup: 1 of 1 done\n  [x] Connect your phone\n{}\nTours in the app: 2 not taken\n", meet_kessel()))
     );
+    // The setup list off: no line.
+    let off = r#"{"enabled":false,"rows":[],"tours":[{"id":"tour_app","available":true,"finished":false}]}"#;
+    let (out, _, exit) = old(Sub::List, off);
+    assert_eq!((out, exit), (format!("Setup: 0 of 0 done\n{NOT_ENABLED}\n"), Exit::Ok));
     for none in ["[]", "null", "0", r#"[{"available":false},{"available":true,"finished":true}]"#] {
         let (out, _, exit) = old(Sub::List, &tours(none));
         assert!(!out.contains("Tours in the app") && exit == Exit::Ok, "{none}: {out}");

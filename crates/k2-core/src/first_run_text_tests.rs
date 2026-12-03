@@ -169,6 +169,13 @@ fn first_run_text_tours_line_counts_the_open_tours_not_taken() {
     let mut s = status(vec![row("llm_sign_in", State::Done, Some("llm_sign_in"), None)]);
     s.tours = vec![tour("tour_app", true, false), tour("tour_workspace", false, false), tour("tour_make_agent", true, false)];
     assert_eq!(render_text(&s), "Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nTours in the app: 2 not taken\n");
+    // The setup list off: no line, so that server prints what it did.
+    s.enabled = false;
+    assert_eq!(
+        render_text(&s),
+        "Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nThe app does not show setup lists on this server yet.\n"
+    );
+    s.enabled = true;
     s.kessel = kessel(true, false);
     assert_eq!(
         render_text(&s),

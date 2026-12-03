@@ -24,11 +24,13 @@
 //! person is the credential's, never the body's. `tour` is one of
 //! `tour_app`, `tour_workspace`, `tour_make_agent`, and `step` a whole
 //! number from 0 to 64; anything else is 400 `unknown_tour` or `usage`.
-//! A tour that isn't open to the caller (the setup list off, or no
-//! workspace yet for `tour_workspace`) is 400 `tour_not_available`; one
-//! they started can still be stopped and finished. Each sends
+//! Tours are open whatever the setup list's switch (they replay from
+//! Settings → Getting started → Tours). `tour_workspace` waits for a
+//! workspace: until then it is 400 `tour_not_available`, though one the
+//! person started can still be stopped and finished. Each sends
 //! `first_run_changed` to that person only. Agents can't start or finish
-//! a tour (the passport denylist), and `k2 setup` only counts them.
+//! a tour (the passport denylist), and `k2 setup` only counts them, while
+//! the setup list is on.
 //!
 //! **Settings → Getting started** (plan-getting-started-settings-v1). The
 //! status also carries `kesselFirstRun` and `kesselSeat` whatever the switch.
@@ -423,7 +425,7 @@ fn status_answer(person: String, viewer: Viewer, action: Option<Action>, text: b
             return error(
                 "400 Bad Request",
                 "tour_not_available",
-                format!("{e}: tours open while the setup list is on, and the workspace tour once there is a workspace"),
+                format!("{e}: the workspace tour opens once there is a workspace"),
             )
         }
         Err(first_run::Error::Store(e)) => return error("500 Internal Server Error", "store", e),

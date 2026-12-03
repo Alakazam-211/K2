@@ -75,13 +75,15 @@
 //! carries `tours` ([`Tour`]), one entry per tour in [`TOUR_IDS`], with
 //! this person's progress from `first_run_tour` (migration 0350). A tour
 //! never counts toward `finished`, so it never holds the setup list (or
-//! the sidebar) open. Available ([`tour_available`]) only while the
-//! setup list is on (`enabled`), for the owner token and every login at
-//! the Member floor: `tour_app` and `tour_make_agent` always (the hire
-//! route is Member-level), `tour_workspace` once there is a workspace
-//! (`has_agent`, or Kessel). The steps live in the app; the daemon keeps
-//! a plain index (0 to [`MAX_TOUR_STEP`]). [`Action::Restart`] also deletes
-//! the person's tours.
+//! the sidebar) open. Available ([`tour_available`]) whatever the
+//! setup list's switch (they replay from Settings → Getting started → Tours
+//! on any server; the app shows them inside Get started only while the
+//! list is shown), for the owner token and every login at the Member
+//! floor: `tour_app` and `tour_make_agent` always (the hire route is
+//! Member-level), `tour_workspace` once there is a workspace (`has_agent`,
+//! or Kessel). The steps live in the app; the daemon keeps a plain index
+//! (0 to [`MAX_TOUR_STEP`]). [`Action::Restart`] also deletes the person's
+//! tours.
 //!
 //! The evaluators are pure ([`rows`], [`status_on`], [`dev_tools_from`]);
 //! [`load_facts`] reads the existing readers (`llm_accounts::list`,
@@ -675,7 +677,7 @@ pub fn status_on(
         newly_finished = true;
     }
     let offers = offers(viewer, facts, &skipped, enabled, finished);
-    let tours = tours(viewer, facts, enabled, &load_tours(conn, person)?);
+    let tours = tours(viewer, facts, &load_tours(conn, person)?);
     Ok(Status {
         enabled,
         hidden,
@@ -690,11 +692,11 @@ pub fn status_on(
     })
 }
 
-/// Whether `viewer` may take `tour` now (module docs, Guided tours): only
-/// while the setup list is on, at the Member floor; the workspace tour
+/// Whether `viewer` may take `tour` now (module docs, Guided tours): at
+/// the Member floor, whatever the setup list's switch; the workspace tour
 /// once there is a workspace.
-pub fn tour_available(tour: &str, viewer: Viewer, facts: &Facts, enabled: bool) -> bool {
-    if !enabled || !viewer.at_least(Role::Member) {
+pub fn tour_available(tour: &str, viewer: Viewer, facts: &Facts) -> bool {
+    if !viewer.at_least(Role::Member) {
         return false;
     }
     match tour {
@@ -705,14 +707,14 @@ pub fn tour_available(tour: &str, viewer: Viewer, facts: &Facts, enabled: bool) 
 }
 
 /// Every tour in [`TOUR_IDS`] order, with `stored` progress applied.
-pub fn tours(viewer: Viewer, facts: &Facts, enabled: bool, stored: &BTreeMap<String, TourRecord>) -> Vec<Tour> {
+pub fn tours(viewer: Viewer, facts: &Facts, stored: &BTreeMap<String, TourRecord>) -> Vec<Tour> {
     TOUR_IDS
         .iter()
         .map(|&id| {
             let rec = stored.get(id).cloned().unwrap_or_default();
             Tour {
                 id,
-                available: tour_available(id, viewer, facts, enabled),
+                available: tour_available(id, viewer, facts),
                 step: rec.step,
                 finished: rec.finished_at.is_some(),
                 started_at: rec.started_at,
@@ -752,7 +754,7 @@ pub fn tour_id(tour: &str) -> Result<&'static str, Error> {
 /// Apply a tour action for `person` (no other first-run state is touched).
 /// Starting or moving on needs the tour available; stopping and finishing
 /// also take a tour the person already started.
-fn apply_tour(conn: &Connection, person: &str, viewer: Viewer, facts: &Facts, enabled: bool, action: &Action, now: i64) -> Result<(), Error> {
+fn apply_tour(conn: &Connection, person: &str, viewer: Viewer, facts: &Facts, action: &Action, now: i64) -> Result<(), Error> {
     let (tour, step) = match action {
         Action::TourStep { tour, step } | Action::TourStop { tour, step } => (tour, *step),
         Action::TourFinish { tour } => (tour, 0),
@@ -763,7 +765,7 @@ fn apply_tour(conn: &Connection, person: &str, viewer: Viewer, facts: &Facts, en
         return Err(Error::BadTourStep(step));
     }
     let started = load_tours(conn, person)?.contains_key(id);
-    let may = tour_available(id, viewer, facts, enabled) || (started && !matches!(action, Action::TourStep { .. }));
+    let may = tour_available(id, viewer, facts) || (started && !matches!(action, Action::TourStep { .. }));
     if !may {
         return Err(Error::TourNotAvailable(id));
     }
@@ -841,7 +843,7 @@ pub fn apply_on(
     if matches!(action, Action::TourStep { .. } | Action::TourStop { .. } | Action::TourFinish { .. }) {
         // Tours keep their own table: hidden, skips and finished stay as
         // they are.
-        apply_tour(conn, person, viewer, facts, enabled, action, now)?;
+        apply_tour(conn, person, viewer, facts, action, now)?;
         return status_on(conn, people, person, viewer, facts, enabled, now);
     }
     ensure_record(conn, people, person, now)?;

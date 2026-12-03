@@ -167,9 +167,9 @@ fn first_run_tours_through_the_routes_are_each_persons_own() {
 }
 
 /// Availability by role: the owner token, an Owner, an Admin and a
-/// Member each get the three tours; with the setup list off none is open.
+/// Member each get the three tours, with the setup list on or off.
 #[test]
-fn first_run_tours_availability_per_role_and_the_switch() {
+fn first_run_tours_availability_per_role_whatever_the_switch() {
     let _env = env(true);
     make_workspace();
     let people = [Actor::owner_token(), login("olga", Role::Owner), login("adam", Role::Admin), login("mia", Role::Member)];
@@ -181,9 +181,9 @@ fn first_run_tours_availability_per_role_and_the_switch() {
     k2_core::app_settings::update(json!({ "setupChecklist": false })).expect("off");
     for who in &people {
         let v = status_for(who);
-        assert!(v["tours"].as_array().expect("tours").iter().all(|t| t["available"] == json!(false)), "{}: {v}", who.login);
-        let r = post(TOUR_PATH, json!({ "tour": "tour_app", "step": 0 }), who);
-        assert_eq!(json_of(&r)["error"]["code"], json!("tour_not_available"), "{}", who.login);
+        assert!(v["tours"].as_array().expect("tours").iter().all(|t| t["available"] == json!(true)), "{}: {v}", who.login);
+        let v = ok(post(TOUR_PATH, json!({ "tour": "tour_app", "step": 1 }), who));
+        assert_eq!(tour_of(&v, "tour_app")["step"], json!(1), "{}: replay from Settings with the list off", who.login);
     }
 }
 
@@ -273,5 +273,7 @@ fn first_run_setup_text_counts_the_tours_not_taken() {
     let r = handle_as(true, TOUR_PATH, br#"{"tour": "tour_app", "step": 1}"#, &mia, true);
     assert_eq!(r.content_type, "text/plain; charset=utf-8");
     k2_core::app_settings::update(json!({ "setupChecklist": false })).expect("off");
-    assert!(!text(&Actor::owner_token()).contains("Tours in the app"), "the list off: no line");
+    let owner = text(&Actor::owner_token());
+    assert!(!owner.contains("Tours in the app"), "the list off: no line: {owner}");
+    assert!(status_for(&Actor::owner_token())["tours"].as_array().expect("tours").iter().any(|t| t["available"] == json!(true)), "though tours are open");
 }

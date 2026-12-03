@@ -1448,7 +1448,8 @@ impl Py {
                 left += 1;
             }
         }
-        if left > 0 {
+        // `if left and d.get("enabled"):` (the list off: no line).
+        if left > 0 && dget(d, "enabled").is_some_and(py::truthy) {
             self.print(&format!("{TOURS_LEFT}{left}{TOURS_LEFT_TAIL}"));
         }
         Ok(Exit::Ok)

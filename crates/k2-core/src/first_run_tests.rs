@@ -387,9 +387,9 @@ fn the_wire_shape_is_the_contracts() {
             "kesselSeat": { "exists": false },
             "offers": ["agent_reports"],
             "tours": [
-                { "id": "tour_app", "available": false, "step": 0, "finished": false },
-                { "id": "tour_workspace", "available": false, "step": 0, "finished": false },
-                { "id": "tour_make_agent", "available": false, "step": 0, "finished": false }
+                { "id": "tour_app", "available": true, "step": 0, "finished": false },
+                { "id": "tour_workspace", "available": true, "step": 0, "finished": false },
+                { "id": "tour_make_agent", "available": true, "step": 0, "finished": false }
             ]
         })
     );
@@ -966,29 +966,36 @@ fn migration_0350_first_run_tour_upgrades_an_older_database() {
     assert_eq!(tour_rows(&conn, "anna"), 1, "a second run changes nothing");
 }
 
-/// Every status lists the three tours in order; who may take each.
+/// Every status lists the three tours in order; who may take each,
+/// whatever the setup list's switch.
 #[test]
-fn first_run_tours_availability_by_role_the_switch_and_a_workspace() {
+fn first_run_tours_availability_by_role_and_a_workspace_not_the_switch() {
     assert_eq!(TOUR_IDS, &["tour_app", "tour_workspace", "tour_make_agent"]);
     let none_yet = Facts::default();
     let with_agent = Facts { has_agent: true, ..Facts::default() };
     let with_kessel = Facts { kessel: Some(kessel_live()), ..Facts::default() };
     let people_at_member = [Viewer::OwnerToken, Viewer::Login(Role::Owner), Viewer::Login(Role::Admin), Viewer::Login(Role::Member)];
     for v in people_at_member {
-        let open: Vec<bool> = tours(v, &none_yet, true, &BTreeMap::new()).iter().map(|t| t.available).collect();
+        let open: Vec<bool> = tours(v, &none_yet, &BTreeMap::new()).iter().map(|t| t.available).collect();
         assert_eq!(open, vec![true, false, true], "{v:?}: no workspace yet");
         for f in [&with_agent, &with_kessel] {
-            let open: Vec<bool> = tours(v, f, true, &BTreeMap::new()).iter().map(|t| t.available).collect();
+            let open: Vec<bool> = tours(v, f, &BTreeMap::new()).iter().map(|t| t.available).collect();
             assert_eq!(open, vec![true, true, true], "{v:?}: a workspace (or Kessel) opens the workspace tour");
         }
-        // The setup list off: no tour is open.
-        assert!(tours(v, &with_agent, false, &BTreeMap::new()).iter().all(|t| !t.available), "{v:?}: the switch off");
+    }
+    // The setup list off: the tours stay open (Settings → Getting started
+    // replays them on any server).
+    let conn = db();
+    let p = people();
+    for enabled in [false, true] {
+        let s = status_on(&conn, &p, "anna", Viewer::Login(Role::Member), &with_agent, enabled, 1).expect("status");
+        assert!(s.tours.iter().all(|t| t.available), "enabled {enabled}: {:?}", s.tours);
     }
     // A Voice & Chat only login has no list and no tours.
-    let vc = tours(Viewer::Login(Role::VoiceChat), &with_agent, true, &BTreeMap::new());
+    let vc = tours(Viewer::Login(Role::VoiceChat), &with_agent, &BTreeMap::new());
     assert_eq!(vc.iter().map(|t| t.id).collect::<Vec<_>>(), TOUR_IDS.to_vec());
     assert!(vc.iter().all(|t| !t.available));
-    assert!(!tour_available("tour_nope", Viewer::OwnerToken, &with_agent, true));
+    assert!(!tour_available("tour_nope", Viewer::OwnerToken, &with_agent));
 }
 
 /// anna's tour is anna's: progress, stop and finish are per person, and
@@ -1093,8 +1100,9 @@ fn first_run_tours_refuse_an_unknown_tour_a_bad_step_and_a_closed_tour() {
     for a in [step(TOUR_WORKSPACE, 0), stop(TOUR_WORKSPACE, 1), finish(TOUR_WORKSPACE)] {
         assert_eq!(apply_on(&conn, &p, "anna", member, &f, true, &a, 4), Err(Error::TourNotAvailable(TOUR_WORKSPACE)), "{a:?}");
     }
-    // The switch off: nothing starts.
-    assert_eq!(apply_on(&conn, &p, "gina", member, &f, false, &step(TOUR_APP, 0), 5), Err(Error::TourNotAvailable(TOUR_APP)));
+    // The switch off: a tour still starts.
+    let s = apply_on(&conn, &p, "anna", member, &f, false, &step(TOUR_APP, 1), 5).expect("the switch off");
+    assert_eq!(tour(&s, TOUR_APP).step, 1);
     // A tour started while open can still be stopped and finished, not moved on.
     let with = Facts { has_agent: true, ..Facts::default() };
     apply_on(&conn, &p, "gina", member, &with, true, &step(TOUR_WORKSPACE, 2), 6).expect("start");

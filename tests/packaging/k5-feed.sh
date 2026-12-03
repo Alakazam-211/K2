@@ -132,8 +132,19 @@ f="$WEB_ROOT/${url#https://}"
 [ -f "$f" ] || exit 22
 cp "$f" "$out"
 EOF
-chmod +x "$STUBS/gh" "$STUBS/curl"
+# K2's successor note (k2-successor.sh live, tested in k2-successor.sh):
+# live unless $NOTE_STATE names a file saying otherwise.
+cat >"$STUBS/successor" <<'EOF'
+#!/usr/bin/env bash
+echo "successor $*" >>"$CALL_LOG"
+state="live"; [ -f "$NOTE_STATE" ] && state="$(cat "$NOTE_STATE")"
+[ "$state" = live ] && { echo "k2-successor: live: (stand-in)"; exit 0; }
+echo "k2-successor: the note is $state (stand-in)" >&2
+exit 1
+EOF
+chmod +x "$STUBS/gh" "$STUBS/curl" "$STUBS/successor"
 echo "tok-123" >"$WORK/token"; chmod 600 "$WORK/token"
+echo dark >"$WORK/note.dark"; echo "not published" >"$WORK/note.none"
 
 # release <version>: v<version> on the fake GitHub, its manifests at dl.k5.dev URLs.
 release() {
@@ -154,7 +165,8 @@ run() { # run [env...] -- args
     OUT="$(env PATH="$STUBS:$PATH" CALL_LOG="$LOG" GH_FAKE="$FAKE" GH_WANT_REPO="$REPO" WEB_ROOT="$WEB" \
         DL_API="https://api.dl.test/feeds/k5" K5_DL_API="https://api.dl.test/feeds/k5" DL_TOKEN="tok-123" \
         DL_DOWN="$WORK/dl.down" SIGNED_REQUIRED="$WORK/signed.required" K5_DL_BACKOFF=0 \
-        K2_UPDATER_SRC_ROOT="$KEYTREE" ${envs[@]+"${envs[@]}"} bash "$R/scripts/k5-feed.sh" "$@" 2>&1)"
+        K2_UPDATER_SRC_ROOT="$KEYTREE" K5_FEED_SUCCESSOR_SCRIPT="$STUBS/successor" NOTE_STATE="$WORK/note.live" \
+        ${envs[@]+"${envs[@]}"} bash "$R/scripts/k5-feed.sh" "$@" 2>&1)"
     RC=$?
     set -e
 }
@@ -282,6 +294,33 @@ refused "a pointer signature naming another version is refused before any upload
 [ "$(puts)" = 0 ] && ok "  (nothing uploaded)" || bad "uploaded with a bad signature"
 rm -f "$WORK/signed.required"
 
+echo "== release order: K5's pointers wait for K2's successor note =="
+rm -rf "$WEB"; mkdir -p "$WEB"
+for st in dark none; do
+    run "${K5[@]}" "${TOK[@]}" NOTE_STATE="$WORK/note.$st" -- dl "$V" --repo "$REPO"
+    [ "$RC" -eq 4 ] && printf '%s' "$OUT" | grep -q "held: v$V's 8 files are on dl.k5.dev" \
+        && ok "dl with the note $st: exit 4 (held), the files up" || { bad "dl, note $st: exit $RC"; show "$OUT"; }
+    [ "$(puts)" = 8 ] && ! grep -q '^curl PUT https://api.dl.test/feeds/k5/[a-z-]*latest.json' "$LOG" \
+        && [ ! -e "$WEB/dl.k5.dev/k5/releases/latest/download/latest.json" ] \
+        && ok "  (8 versioned files, no pointer moved)" || { bad "  pointers moved with the note $st"; show "$(cat "$LOG")"; }
+done
+grep -qxF "successor live --k5-version $V" "$LOG" && ok "the guard asks k2-successor.sh live for this K5 version" || { bad "the guard's call"; show "$(cat "$LOG")"; }
+l_check="$(grep -n '^successor live' "$LOG" | cut -d: -f1)"; l_file="$(grep -n '^curl PUT .*/download/' "$LOG" | tail -n1 | cut -d: -f1)"
+[ -n "$l_check" ] && [ -n "$l_file" ] && [ "$l_file" -lt "$l_check" ] \
+    && ok "  (asked after the files are up, the note's downloads need them)" || { bad "guard order"; show "$(cat "$LOG")"; }
+run "${K5[@]}" NOTE_STATE="$WORK/note.dark" -- dl "$V" --repo "$REPO" --dry-run
+[ "$RC" -eq 4 ] && [ "$(puts)" = 0 ] && printf '%s' "$OUT" | grep -q "stop there" \
+    && ok "dl --dry-run says it would stop before the pointers (exit 4)" || { bad "dl --dry-run held"; show "$OUT"; }
+run "${K5[@]}" NOTE_STATE="$WORK/note.dark" -- github "$V" --repo "$REPO"
+[ "$RC" -eq 4 ] && [ ! -d "$FAKE/k5-feed" ] && ! grep -q 'release create\|release upload' "$LOG" \
+    && ok "github with the note dark: exit 4, k5-feed not made or changed" || { bad "github held: exit $RC"; show "$OUT"; }
+run "${K5[@]}" "${TOK[@]}" K5_FEED_SUCCESSOR_SCRIPT="$R/scripts/k2-successor.sh" -- dl "$V" --repo "$REPO"
+[ "$RC" -eq 4 ] && [ ! -e "$WEB/dl.k5.dev/k5/releases/latest/download/latest.json" ] \
+    && ok "a guard that can't run holds too (fails closed)" || { bad "guard missing: exit $RC"; show "$OUT"; }
+run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
+[ "$RC" -eq 0 ] && [ -f "$WEB/dl.k5.dev/k5/releases/latest/download/latest.json" ] \
+    && ok "with the note live, dl again moves the pointers (the files: same bytes, 200)" || { bad "dl after the note: exit $RC"; show "$OUT"; }
+
 echo "== github: the fallback tag =="
 run "${K5[@]}" -- github "$V" --repo "$REPO"
 [ "$RC" -eq 0 ] && ok "github: exit 0" || { bad "github: exit $RC"; show "$OUT"; }
@@ -295,10 +334,11 @@ run "${K5[@]}" -- github "$V" --repo "$REPO"
 [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "already names v0.47.1" && ok "never backwards" || { bad "went backwards"; show "$OUT"; }
 python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["version"] == "0.47.1" else 1)' "$FAKE/k5-feed/latest.json" \
     && ok "  (k5-feed still names 0.47.1)" || bad "k5-feed moved back without --rollback"
-run "${K5[@]}" -- github "$V" --repo "$REPO" --rollback
+run "${K5[@]}" NOTE_STATE="$WORK/note.none" -- github "$V" --repo "$REPO" --rollback
 python3 -I -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["version"] == "0.47.0" else 1)' "$FAKE/k5-feed/latest.json" \
     && printf '%s' "$OUT" | grep -q "rolling k5-feed back from v0.47.1 to v0.47.0" \
     && ok "--rollback pulls a bad release off k5-feed (and says dl.k5.dev needs its own rollback)" || { bad "--rollback"; show "$OUT"; }
+! grep -q '^successor ' "$LOG" && ok "  (a rollback isn't held for the note: it points back to a release already live)" || { bad "rollback asked for the note"; show "$(cat "$LOG")"; }
 release 0.46.20
 run "${K5[@]}" -- github 0.46.20 --repo "$REPO"
 refused "a K2 version never goes onto k5-feed" "is a K2 version"

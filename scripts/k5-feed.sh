@@ -55,9 +55,25 @@
 # pointer (k2dl's signature-first rule). Without it the pointers go up
 # unsigned, and a feed configured signature-required refuses them (409).
 #
+# Release order (hard): K5's pointers go live only after K2's successor
+# note. 0.46.20's "K5 is ready" sheet shows only once the note is on K2's
+# feed and past its notBefore; a K5 download that goes live first leaves a
+# website install's "Switch from K2" waiting on a K2 that offers nothing
+# (it times out). So `dl` uploads the versioned files (write-once, not
+# discoverable; the note's own downloads need them there to verify), then
+# moves latest.json and daemon-latest.json only when
+# `k2-successor.sh live --k5-version <version>` passes: the note read from
+# the public feed URL 0.46.20 reads, the same signature check, shown now.
+# Otherwise it stops with exit 4 and moves nothing; `github` (not
+# --rollback, which points back to a release that was already live)
+# refuses up front the same way. Publish the note (runbook 4.1/4.2), wait
+# for its notBefore, then run dl again (the files already up are the same
+# bytes, 200) and github.
+#
 # Any brand that is ours and on GitHub (k2, k5-preview) or a partner's:
 # every verb says so and exits 0 with nothing done (release.sh calls it for
-# every brand). Exit: 0 done, 1 refused or failed, 2 usage.
+# every brand). Exit: 0 done, 1 refused or failed, 2 usage, 4 held: K2's
+# successor note isn't live yet (nothing discoverable was moved).
 # Tests: tests/packaging/k5-feed.sh (gh and curl stand-ins).
 set -euo pipefail
 
@@ -132,6 +148,19 @@ fetch() {
 }
 
 sha() { shasum -a 256 "$1" | awk '{print $1}'; }
+
+# note_live <version>: K2's successor note is live and shows (see "Release
+# order"); prints why not and returns 1 otherwise. K5_FEED_SUCCESSOR_SCRIPT
+# names a stand-in (tests only).
+note_live() {
+    local out
+    if out="$(bash "${K5_FEED_SUCCESSOR_SCRIPT:-$HERE/k2-successor.sh}" live --k5-version "$1" 2>&1)"; then
+        printf '%s\n' "$out" | sed 's/^/  /'
+        return 0
+    fi
+    printf '%s\n' "$out" | sed 's/^/  /' >&2
+    return 1
+}
 
 # feed_copies <dir> <out> <version>: the feed's copies of v<version>'s two
 # manifests. release.sh writes them with the GitHub release's URLs (as for
@@ -315,6 +344,12 @@ github)
     else
         made=1
     fi
+    # Release order: never ahead of K2's successor note (a rollback points
+    # back to a release that was already live, so it isn't held).
+    if [ "$ROLLBACK" -eq 0 ] && ! note_live "$VERSION"; then
+        echo "k5-feed: held: K2's successor note isn't live (above); $FEED_TAG was not changed. Publish the note, let its notBefore pass, then run github $VERSION again" >&2
+        exit 4
+    fi
     if [ "$DRY" -eq 1 ]; then
         echo "k5-feed: [dry] would put v$VERSION's $POINTERS on $FEED_TAG$([ "$made" -eq 1 ] && echo ' (made first: a prerelease, never Latest)')"
         exit 0
@@ -349,8 +384,12 @@ dl)
     files="$(cd "$DIR" && ls -1 | LC_ALL=C sort)"
     n="$(printf '%s\n' "$files" | grep -c .)"
     if [ "$DRY" -eq 1 ]; then
-        echo "k5-feed: [dry] would upload $n files to $DOWNLOADS/v$VERSION/ (write-once), then $POINTERS${SIGS:+ (each .minisig first)}, and read every one back"
-        exit 0
+        if note_live "$VERSION"; then
+            echo "k5-feed: [dry] would upload $n files to $DOWNLOADS/v$VERSION/ (write-once), then $POINTERS${SIGS:+ (each .minisig first)}, and read every one back"
+            exit 0
+        fi
+        echo "k5-feed: [dry] would upload $n files to $DOWNLOADS/v$VERSION/ (write-once) and stop there: K2's successor note isn't live (above), so $POINTERS stay as they are" >&2
+        exit 4
     fi
     [ -n "${K5_DL_TOKEN_FILE:-}" ] && [ -s "$K5_DL_TOKEN_FILE" ] || die "K5_DL_TOKEN_FILE must name the file holding the $DL_FEED feed's upload token (the vault delivers it)"
     API="${K5_DL_API:-https://$DL_HOST/api/v1/feeds/$DL_FEED}"
@@ -361,6 +400,13 @@ dl)
         put "download/v$VERSION/$f" "$DIR/$f" || bad=1
     done <<<"$files"
     [ "$bad" -eq 0 ] || die "v$VERSION's files are not all on $DL_HOST (above); the pointers were not moved"
+    # Release order: the pointers (what installs and the website follow) never
+    # go ahead of K2's successor note.
+    if ! note_live "$VERSION"; then
+        rm -f "$AUTH"
+        echo "k5-feed: held: v$VERSION's $n files are on $DL_HOST, but K2's successor note isn't live (above), so $POINTERS were not moved. Publish the note, let its notBefore pass, then run dl $VERSION again" >&2
+        exit 4
+    fi
     for p in $POINTERS; do
         if [ -n "$SIGS" ]; then
             put "$p.minisig" "$SIGS/$p.minisig" || die "$p.minisig was refused (above); $p was not moved"

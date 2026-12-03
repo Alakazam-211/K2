@@ -299,6 +299,51 @@ python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["successor"]["
 run status --repo "$REPO"
 refused "status: a note edited after signing fails" "the signature does not verify"
 
+echo "== live: the release-order guard (read where 0.46.20 reads it) =="
+# 0.46.20 reads brand/k2's update feed URL; the public web serves the k2-feed
+# release's files there (no gh).
+FEEDURL="$(cd "$ROOT" && K2_BRAND_DIR=brand/k2 node scripts/brand-values.mjs shell | sed -n "s/^BRAND_UPDATE_FEED='\\(.*\\)'\$/\\1/p")"
+FEEDDIR="${FEEDURL#https://}"; FEEDDIR="${FEEDDIR%/*}"
+mkdir -p "$WEB/$(dirname "$FEEDDIR")"; ln -sfn "$FAKE/k2-feed" "$WEB/$FEEDDIR"
+release_files
+run live --k5-version "$K5V"
+refused "live: no note on the feed is refused" "carries no successor note"
+run publish "$B" "$S/k2-successor.json.sig2" --repo "$REPO"
+run live --k5-version "$K5V"
+[ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "live: .* carries the note for K5 $K5V (signed by $KID)" \
+    && ok "live: the published note verifies and shows" || { bad "live after publish: exit $RC"; show "$OUT"; }
+grep -q "^curl .*https://$FEEDDIR/latest.json" "$LOG" && grep -q "^curl .*https://$FEEDDIR/daemon-latest.json" "$LOG" \
+    && ! grep -q "^gh " "$LOG" && ok "  (both manifests read over the public feed URL, as 0.46.20 does; no gh)" || { bad "live's reads"; show "$(cat "$LOG")"; }
+run live
+[ "$RC" -eq 0 ] && ok "live without --k5-version: fine" || { bad "live alone: exit $RC"; show "$OUT"; }
+run live --k5-version 0.46.99
+refused "live: a note naming a newer K5 than the one going out is refused" "names K5 $K5V, newer than K5 0.46.99"
+cp "$FAKE/v$BRIDGE/daemon-latest.json" "$FAKE/k2-feed/daemon-latest.json"
+run live --k5-version "$K5V"
+refused "live: only one manifest carries the note" "daemon-latest.json carries no successor note"
+release_files
+run publish "$B" "$S/k2-successor.json.sig2" --repo "$REPO"
+python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["successor"]["whyUrl"]="https://k5.dev/elsewhere"; json.dump(m, open(sys.argv[1],"w"))' "$FAKE/k2-feed/latest.json"
+run live --k5-version "$K5V"
+refused "live: a note edited after signing is refused (the same signature check)" "the signature does not verify"
+release_files
+python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["version"]="0.46.19"; json.dump(m, open(sys.argv[1],"w"))' "$FAKE/k2-feed/latest.json"
+run live --k5-version "$K5V"
+refused "live: a feed that isn't the bridge's is refused" "not the bridge $BRIDGE"
+# A dark note (notBefore ahead): on the feed, verifying, but 0.46.20 shows nothing yet.
+B2="$WORK/dark.json"; S2="$WORK/dark-signed"
+run make "$B2" --k5-version "$K5V" --base k5 --min-receiver 0.47.0 --not-before +2h --platform "darwin-aarch64=$DMG=$DMG.sig2"
+run sign "$B2" "$S2"
+release_files
+run publish "$B2" "$S2/k2-successor.json.sig2" --repo "$REPO"
+[ "$RC" -eq 0 ] && ok "  (a dark note published)" || { bad "publish the dark note: exit $RC"; show "$OUT"; }
+run live --k5-version "$K5V"
+refused "live: a dark note (notBefore ahead) is refused: the sheet doesn't show yet" "is live but dark until"
+rm -f "$WEB/$FEEDDIR"
+run live --k5-version "$K5V"
+refused "live: an unreadable feed is refused" "can't be read"
+ln -sfn "$FAKE/k2-feed" "$WEB/$FEEDDIR"
+
 echo "== withdraw =="
 release_files
 run publish "$B" "$S/k2-successor.json.sig2" --repo "$REPO"

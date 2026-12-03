@@ -364,6 +364,7 @@ GH_LATEST_FLAG=()
 # fallback tag, then writes release-complete.json (scripts/k5-feed.sh).
 K5_DMG_ASSET=""
 K5_FEEDS_FAILED=""
+K5_FEEDS_HELD=""
 if [ "$RELEASE_BRAND_ID" = k5 ]; then
     K5_DMG_ASSET="$(node "$PROJECT_DIR/scripts/brand-values.mjs" shell | sed -n "s/^BRAND_PRODUCT='\\(.*\\)'\$/\\1/p")_${VERSION}_aarch64.dmg"
     [ "$K5_DMG_ASSET" = "K5_${VERSION}_aarch64.dmg" ] || { echo "FATAL: brand k5's disk image would be $K5_DMG_ASSET" >&2; exit 1; }
@@ -2852,7 +2853,9 @@ fi
 # dl.k5.dev (every file write-once, then the pointers, every file read back
 # over its public URL), the GitHub fallback tag k5-feed (never Latest), and
 # last release-complete.json, the partner train's trigger, only when every
-# step before it is green. K5_DL_TOKEN_FILE: the k5 feed's upload token
+# step before it is green. The pointers wait for K2's successor note (live
+# and shown, k2-successor.sh live): until then k5-feed.sh exits 4 and the
+# step is held, not failed. K5_DL_TOKEN_FILE: the k5 feed's upload token
 # (vault). Re-run by hand:
 #   bash scripts/k5-feed.sh dl ${VERSION}; bash scripts/k5-feed.sh github ${VERSION}
 #   bash scripts/k5-feed.sh complete ${VERSION} --commit <the ${TAG} commit>
@@ -2862,13 +2865,25 @@ if [ "$RELEASE_BRAND_ID" = k5 ]; then
     echo ""
     if k2dry_on; then
         echo "Step 10.8: [dry] K5's feeds; nothing is uploaded..."
-        k2dry_would "bash scripts/k5-feed.sh dl ${VERSION} --repo ${RELEASE_REPO} (every file write-once on dl.k5.dev, then the pointers; every file read back over its public URL)"
+        k2dry_would "bash scripts/k5-feed.sh dl ${VERSION} --repo ${RELEASE_REPO} (every file write-once on dl.k5.dev, then the pointers only once K2's successor note is live and shown, else held; every file read back over its public URL)"
         k2dry_would "bash scripts/k5-feed.sh github ${VERSION} --repo ${RELEASE_REPO} (the k5-feed fallback tag: a prerelease, never Latest)"
         k2dry_would "bash scripts/k5-feed.sh complete ${VERSION} --commit <the ${TAG} commit> --repo ${RELEASE_REPO} (release-complete.json, last, when all is green)"
     else
         echo "Step 10.8: K5's feeds: dl.k5.dev, the GitHub fallback, release-complete.json..."
-        bash "$PROJECT_DIR/scripts/k5-feed.sh" dl "${VERSION}" --repo "$RELEASE_REPO" || K5_FEEDS_FAILED="dl.k5.dev"
-        bash "$PROJECT_DIR/scripts/k5-feed.sh" github "${VERSION}" --repo "$RELEASE_REPO" || K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }k5-feed"
+        # Release order: k5-feed.sh moves no pointer before K2's successor
+        # note is live and shown (exit 4: the files are up, nothing
+        # discoverable moved). Held: the GitHub fallback and
+        # release-complete.json wait too; after the note, re-run by hand.
+        _k5_rc=0
+        bash "$PROJECT_DIR/scripts/k5-feed.sh" dl "${VERSION}" --repo "$RELEASE_REPO" || _k5_rc=$?
+        if [ "$_k5_rc" -eq 4 ]; then
+            K5_FEEDS_HELD=1
+        else
+            [ "$_k5_rc" -eq 0 ] || K5_FEEDS_FAILED="dl.k5.dev"
+            bash "$PROJECT_DIR/scripts/k5-feed.sh" github "${VERSION}" --repo "$RELEASE_REPO" || K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }k5-feed"
+        fi
+    fi
+    if ! k2dry_on && [ -z "$K5_FEEDS_HELD" ]; then
         _k5_hold="$(printf '%s ' ${VERIFY_FAILED:+manifests} ${WIN_PATCH_FAILED:+windows} ${U2_VERIFY_FAILED:+signatures} \
             ${DAEMON_SIGN_FAILED:+linux-daemons} ${ROOT_HELPER_SIGN_FAILED:+root-helper} ${K2_NODE_SIGN_FAILED:+k2-node} \
             ${APP_ENGINE_SIGN_FAILED:+app-engine} ${LINUX_SUMS_FAILED:+linux-sums} ${ARCH_PKG_FAILED:+arch} ${ARCH_PKG_PENDING:+arch-pending} \
@@ -2904,6 +2919,7 @@ fi
 [ -n "$APP_ENGINE_SIGN_FAILED" ] && echo "  ⚠  K2-APP-ENGINE NOT SIGNED — bash scripts/sign-app-engine.sh ${VERSION}"
 [ -n "$K2_FEED_FAILED" ] && echo "  ⚠  K2 UPDATE FEED NOT UPDATED (k2-feed): 0.46.20+ installs don't see ${VERSION} — bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh"
 [ -n "$K5_FEEDS_FAILED" ] && echo "  ⚠  K5 FEEDS NOT COMPLETE ($K5_FEEDS_FAILED) — see Step 10.8; bash scripts/k5-feed.sh dl|github|complete ${VERSION}"
+[ -n "$K5_FEEDS_HELD" ] && echo "  ⏸  K5 FEEDS HELD FOR K2'S SUCCESSOR NOTE: ${VERSION}'s files are on dl.k5.dev, its pointers and k5-feed did not move (K5's download never goes live before the note). Publish the note (runbook 4.1/4.2), let its notBefore pass, then: bash scripts/k5-feed.sh dl ${VERSION} && bash scripts/k5-feed.sh github ${VERSION} && bash scripts/k5-feed.sh complete ${VERSION} --commit \$(git rev-parse ${TAG}^{commit})"
 [ -n "$K2_LATEST_FAILED" ] && echo "  ⚠  RELEASES/LATEST IS NOT THE LAST K2 RELEASE — installs before 0.46.20 read it; see Step 10.65, then: bash scripts/k2-feed.sh latest"
 [ -n "$LINUX_SUMS_FAILED" ] && echo "  ⚠  LINUX SHA256SUMS INCOMPLETE — bash scripts/linux-sums.sh check ${VERSION} --wait-min 60"
 [ -n "$ARCH_PKG_FAILED" ] && echo "  ⚠  ARCH PACKAGE NOT PUBLISHED, THE ARCH BUILD FAILED (the release itself is live; Step 10.6 above has the re-run) — ${ARCH_PKG_RUN_URL}"

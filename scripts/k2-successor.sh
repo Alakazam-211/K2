@@ -21,6 +21,7 @@
 #   bash scripts/k2-successor.sh publish <successor.json> <k2-successor.json.sig2> [--repo R] [--dry-run]
 #   bash scripts/k2-successor.sh withdraw [--repo R] [--dry-run]
 #   bash scripts/k2-successor.sh status [--repo R]
+#   bash scripts/k2-successor.sh live [--k5-version V]
 #
 # make     Writes the block (no signature). FILE is K5's local release file
 #          (its name goes in the URL: <base>/<name>), SIG its U2 minisig
@@ -68,6 +69,14 @@
 # status   What the feed carries now: no block (exit 0), a block that
 #          verifies (exit 0, printed), or one that doesn't, or a feed that
 #          isn't the bridge release's (exit 1).
+# live     The release-order guard: exit 0 only when "K5 is ready" shows on
+#          every 0.46.20 now. Both manifests are read from the public feed
+#          URL 0.46.20 reads (brand/k2's update feed, not through gh), are
+#          the bridge's version, and carry the same note, which verifies as
+#          0.46.20 checks it (block shape, U2 signature) and whose notBefore
+#          has passed (a dark note shows nothing yet). --k5-version V: the
+#          note names K5 V or older. k5-feed.sh runs it before it moves
+#          K5's pointers: K5's downloads never go live before the note.
 #
 # Staged rollout (our Macs first). 0.46.20 has no
 # per-machine switch: the only lever is the block's signed notBefore, and
@@ -99,7 +108,7 @@ JSONTOOL="$HERE/lib/successor-feed.py"
 BLOCKTOOL="$HERE/successor-block.py"
 
 die() { echo "k2-successor: $*" >&2; exit 1; }
-usage() { sed -n '15,22p' "$0" | sed 's/^# //' >&2; exit 2; }
+usage() { sed -n '15,23p' "$0" | sed 's/^# //' >&2; exit 2; }
 py() { python3 -I "$@"; }
 
 bridge_version() {
@@ -273,6 +282,47 @@ for t, e in sorted(b["platforms"].items()):
         u2_check "$out/$SUCCESSOR_ASSET" "$out/$SUCCESSOR_ASSET.sig2" "$SUCCESSOR_ASSET" "$BRIDGE" \
             || die "the signature does not verify with the source tree's update keys"
         echo "k2-successor: $out/$SUCCESSOR_ASSET.sig2 (U2, version:$BRIDGE); next: publish"
+        exit 0 ;;
+    live)
+        K5V=""
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --k5-version) [ $# -ge 2 ] || usage; K5V="${2#v}"; shift 2 ;;
+                *) usage ;;
+            esac
+        done
+        feed="$(K2_BRAND_DIR=brand/k2 node "$ROOT/scripts/brand-values.mjs" shell | sed -n "s/^BRAND_UPDATE_FEED='\\(.*\\)'\$/\\1/p")"
+        case "$feed" in
+            "https://github.com/"*"/releases/download/$FEED_TAG/latest.json") ;;
+            *) die "brand/k2's update feed is not the $FEED_TAG tag ($feed)" ;;
+        esac
+        base="${feed%/*}"
+        mkdir -p "$WORK/live"
+        for f in $MANIFESTS; do
+            fetch "$base/$f" "$WORK/live/$f" || die "$base/$f can't be read (0.46.20 reads it there): no note is live"
+            got="$(py -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$WORK/live/$f")" \
+                || die "$base/$f is not JSON"
+            [ "$got" = "$BRIDGE" ] || die "$base/$f names version '$got', not the bridge $BRIDGE"
+            mkdir -p "$WORK/l-$f"
+            set +e; kid="$(block_ok "$WORK/live/$f" "$WORK/l-$f")"; brc=$?; set -e
+            [ "$brc" -ne 3 ] || die "$base/$f carries no successor note: 0.46.20 shows no \"K5 is ready\""
+            [ "$brc" -eq 0 ] || die "$base/$f's note does not verify (above)"
+        done
+        cmp -s "$WORK/l-latest.json/$SUCCESSOR_ASSET" "$WORK/l-daemon-latest.json/$SUCCESSOR_ASSET" \
+            || die "the two manifests at $base carry different notes"
+        set -- $(py - "$WORK/l-latest.json/successor.json" "${K5V:-}" "$(date -u +%s)" <<'PY'
+import json, sys
+b = json.load(open(sys.argv[1]))
+v, want, now = b.get("version", ""), sys.argv[2], int(sys.argv[3])
+t = lambda s: tuple(int(x) for x in s.split("."))
+nb = b.get("notBefore")
+print(v, nb if nb is not None else 0, "newer" if want and t(v) > t(want) else "ok", "dark" if nb is not None and int(nb) > now else "shown")
+PY
+)
+        [ $# -eq 4 ] || die "the live note's version and notBefore can't be read"
+        [ "$3" = ok ] || die "the live note names K5 $1, newer than K5 $K5V"
+        [ "$4" = shown ] || die "the note is live but dark until $(date -u -r "$2" '+%Y-%m-%d %H:%M UTC' 2>/dev/null || date -u -d "@$2" '+%Y-%m-%d %H:%M UTC') (its notBefore): 0.46.20 shows \"K5 is ready\" only then"
+        echo "k2-successor: live: $base carries the note for K5 $1 (signed by $kid), it verifies as 0.46.20 checks it, and it shows now"
         exit 0 ;;
     publish|withdraw|status) ;;
     *) usage ;;

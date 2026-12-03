@@ -49,7 +49,7 @@ export default function NavPeopleBubble(): React.JSX.Element | null {
           {/* The roster's spacing: chamfered faces 3px apart, you ringed. */}
           <span className="flex items-center" style={{ gap: 3 }}>
             {visible.map((u) => (
-              <PresenceAvatar key={u.user} name={u.user} role={u.role} size={20} you={u.user === self} color={u.color} names={u} />
+              <PresenceAvatar key={u.user} name={u.user} role={u.role} size={20} you={u.user === self} color={u.color} names={u} roleMark={false} />
             ))}
             {overflow > 0 && <PresenceMoreChip count={overflow} size={20} title={`${overflow} more connected`} />}
           </span>

@@ -50,7 +50,7 @@ export function ProfileAvatarFace({ live = true }: { live?: boolean }): React.JS
   const names = row ?? mapNames
   const icon = <AdminIcon />
   if (picture) {
-    return <PresenceChip name={self} role="member" size={PROFILE_AVATAR_PX} imageUrl={picture} color={color} title="" />
+    return <PresenceChip name={self} role="member" size={PROFILE_AVATAR_PX} imageUrl={picture} color={color} title="" roleMark={false} />
   }
   if (!live || listing || bytesPending || !rosterKnown) return icon
   return (
@@ -62,6 +62,7 @@ export function ProfileAvatarFace({ live = true }: { live?: boolean }): React.JS
       color={color}
       names={names}
       title=""
+      roleMark={false}
     />
   )
 }

@@ -28,6 +28,9 @@ export interface PresenceAvatarProps {
   color?: string | null
   /** 0.46.0: first/last name (initials, tooltip). */
   names?: PersonNames | null
+  /** The role's corner mark (default on; `PresenceChip`). Off in the top
+   *  bar and the people panel it opens. */
+  roleMark?: boolean
 }
 
 /** The wire `"owner"` row renders as "Owner" everywhere. */
@@ -38,7 +41,7 @@ export function presenceDisplayName(name: string): string {
 /** Who you are on the window's server, as its roster names you. */
 export { useSelfPresenceUser } from './self-presence'
 
-export default function PresenceAvatar({ name, role, size = 20, you, away, imageUrl, pictureScope, title, color, names }: PresenceAvatarProps): React.JSX.Element {
+export default function PresenceAvatar({ name, role, size = 20, you, away, imageUrl, pictureScope, title, color, names, roleMark }: PresenceAvatarProps): React.JSX.Element {
   return (
     <PresenceChip
       name={name}
@@ -51,6 +54,7 @@ export default function PresenceAvatar({ name, role, size = 20, you, away, image
       title={title}
       color={color}
       names={names}
+      roleMark={roleMark}
     />
   )
 }

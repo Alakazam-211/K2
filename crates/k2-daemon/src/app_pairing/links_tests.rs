@@ -103,6 +103,37 @@ fn only_get_and_head_of_the_three_paths_on_the_apps_hosts_are_answered() {
     assert!(ok("GET", ASSETLINKS, Some("jobs.box.k2.dev")).is_none());
 }
 
+/// A sign-in edge's name (`<x>.app.<zone>`) never gets a link file, from
+/// pairing's hosts or the link-file setting's (`files.hosts`), whatever the
+/// snapshot lists; the App's other hosts still do.
+#[test]
+fn an_edge_name_in_either_host_list_never_gets_a_link_file() {
+    let id = "links-edge-name-unit";
+    let zone = k2_core::hosts::BOX_NAME_ZONES[0];
+    let edge = format!("jobs.app.{zone}");
+    let own = format!("jobs.box.{zone}");
+    let files = LinkFiles {
+        ios: vec!["ABCDE12345.com.jobs.app".into()],
+        android: Vec::new(),
+        paths: Vec::new(),
+        hosts: vec![edge.clone(), own.clone()],
+    };
+    set_files(id, Some(files));
+    let ok = |h: &str| answer_on(true, id, "GET", AASA, Some(h));
+    assert!(ok(&own).is_some(), "the App's own host gets the link-file setting's AASA");
+    for h in [edge.clone(), edge.to_ascii_uppercase(), format!("{edge}."), format!("{edge}:443")] {
+        assert!(ok(&h).is_none(), "files.hosts lists {h}, an edge name");
+    }
+    set_files(id, None);
+    let mut pair = sample(id, &edge);
+    pair.hosts.push(own.clone());
+    set(id, Some(pair));
+    assert!(ok(&own).is_some(), "pairing's own host");
+    assert!(ok(&edge).is_none(), "pairing's hosts list an edge name");
+    assert!(answer_on(true, id, "GET", PAIR_PATH, Some(&edge)).is_none(), "no pair page on an edge name");
+    set(id, None);
+}
+
 struct Fake(Vec<(&'static str, Fetched)>);
 
 impl Fetcher for Fake {

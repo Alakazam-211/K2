@@ -395,6 +395,12 @@ fn answer_on(box_on: bool, app_id: &str, method: &str, path_and_query: &str, hos
     }
     let e = snapshot().load().get(app_id).cloned()?;
     let host = host_name(host?);
+    // A sign-in edge's name is never an App's, whichever part (pairing's
+    // hosts or the link-file setting's) lists it: the app edge answers its
+    // own `/.well-known/*` files there.
+    if super::under_an_app_edge(&host) {
+        return None;
+    }
     // Pairing's part needs the box switch and one of its hosts; the
     // link-file setting's part (0.46.7) one of its own hosts.
     let pair = e.pairing.as_deref().filter(|l| box_on && l.hosts.iter().any(|h| *h == host));

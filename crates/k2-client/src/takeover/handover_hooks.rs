@@ -21,7 +21,10 @@
 //!   crash): every item the handover can have written under K5's names is
 //!   deleted (the receiver's `delete_k5_handover_items`, PRD 12.2), before
 //!   the pending flag goes and before the handoff file says `aborted`
-//!   (MUST 3). It is refused once K5 has committed (the marker).
+//!   (MUST 3). It is refused once K5 has committed: [`sweep_after_undo`]
+//!   passes the receiver's `committed_in(real_home)`, read at that call
+//!   (the marker, or K5's import record `stored`), never a value read
+//!   earlier; the engine's own marker check refuses before it, too.
 //!
 //! The pipe is a trait so the rules run in tests with a fake helper.
 
@@ -68,12 +71,22 @@ impl HelperPipe for crate::k5_bridge::receive::control::HelperClient {
     }
 }
 
+/// The undo's sweep (PRD 12.2, the Steward's receiver review): every item
+/// under K5's names, with `committed` = `committed_in(real_home)` read
+/// here, right before the delete, so a commit that landed a moment ago
+/// (the marker, or the import record `stored`) is seen and nothing of
+/// K5's own is swept.
+pub fn sweep_after_undo(kc: &dyn crate::k5_bridge::keychain::Keychain, names: &crate::k5_bridge::receive::K5Names, real_home: &std::path::Path) -> Result<Vec<String>, String> {
+    let committed = crate::k5_bridge::receive::committed_in(real_home);
+    crate::k5_bridge::receive::delete_k5_handover_items(kc, names, committed)
+}
+
 /// What the steps share: how to start the helper, the running one, how
-/// to delete the handover's items (`committed` from the engine) and how
-/// K5's app reads its own.
+/// to delete the handover's items (in a real run [`sweep_after_undo`]) and
+/// how K5's app reads its own.
 pub struct Handover<'a> {
     spawn: &'a dyn Fn() -> Result<Box<dyn HelperPipe>, String>,
-    delete_items: &'a dyn Fn(bool) -> Result<Vec<String>, String>,
+    delete_items: &'a dyn Fn() -> Result<Vec<String>, String>,
     app_reads: &'a dyn Fn() -> Result<usize, String>,
     now: &'a dyn Fn() -> u64,
     helper: RefCell<Option<Box<dyn HelperPipe>>>,
@@ -84,7 +97,7 @@ pub struct Handover<'a> {
 impl<'a> Handover<'a> {
     pub fn new(
         spawn: &'a dyn Fn() -> Result<Box<dyn HelperPipe>, String>,
-        delete_items: &'a dyn Fn(bool) -> Result<Vec<String>, String>,
+        delete_items: &'a dyn Fn() -> Result<Vec<String>, String>,
         app_reads: &'a dyn Fn() -> Result<usize, String>,
         now: &'a dyn Fn() -> u64,
     ) -> Handover<'a> {
@@ -150,7 +163,12 @@ impl HandStep for ReceiveHandover<'_> {
         }
     }
     fn after_undo(&self, _plan: &Plan, committed: bool) -> Result<(), String> {
-        (self.0.delete_items)(committed).map(|_| ())
+        // The engine saw the marker: no sweep (the undo stays unfinished).
+        if committed {
+            return Err("K5 has committed: the handover's items are K5's own now".into());
+        }
+        // The sweep reads committed_in itself, at the delete.
+        (self.0.delete_items)().map(|_| ())
     }
 }
 
@@ -281,7 +299,7 @@ mod tests {
         let s2 = s.clone();
         let spawn = move || -> Result<Box<dyn HelperPipe>, String> { Ok(Box::new(Fake(s2.clone()))) };
         let deleted = RefCell::new(0);
-        let del = |_: bool| -> Result<Vec<String>, String> {
+        let del = || -> Result<Vec<String>, String> {
             *deleted.borrow_mut() += 1;
             Ok(Vec::new())
         };
@@ -309,9 +327,9 @@ mod tests {
     #[test]
     fn an_item_the_app_cant_read_fails_the_takeover_and_the_undo_sweeps() {
         let spawn = || -> Result<Box<dyn HelperPipe>, String> { Err("unused".into()) };
-        let swept = RefCell::new(Vec::new());
-        let del = |committed: bool| -> Result<Vec<String>, String> {
-            swept.borrow_mut().push(committed);
+        let swept = RefCell::new(0);
+        let del = || -> Result<Vec<String>, String> {
+            *swept.borrow_mut() += 1;
             Ok(vec!["dev.k5.connect.host-token/h1".into()])
         };
         let reads = || -> Result<usize, String> { Err("dev.k5.connect.host-token/h1: this program can't read it".into()) };
@@ -321,33 +339,50 @@ mod tests {
         let e = a.apply(&plan()).unwrap_err();
         assert!(e.starts_with("K5's app can't read what the handover wrote for it: dev.k5.connect.host-token/h1"), "{e}");
         r.after_undo(&plan(), false).unwrap();
-        assert_eq!(*swept.borrow(), vec![false]);
+        assert_eq!(*swept.borrow(), 1);
+        assert!(r.after_undo(&plan(), true).unwrap_err().contains("committed"), "the engine saw the marker: no sweep");
+        assert_eq!(*swept.borrow(), 1);
     }
 
-    /// The sweep is the receiver's `delete_k5_handover_items`, handed the
-    /// engine's `committed`: after a commit it refuses, and the undo stays
-    /// unfinished rather than delete K5's own sign-ins.
-    #[test]
-    fn the_sweep_gets_committed_and_a_refusal_keeps_the_undo_open() {
-        use crate::k5_bridge::keychain::MemKeychain;
-        use crate::k5_bridge::receive::{delete_k5_handover_items, K5Names};
-        let names = K5Names { vault: "v".into(), connect: "c".into(), host_token: "ht".into(), host_password: "hp".into(), voice: "vo".into() };
-        let kc = MemKeychain::new();
+    fn handed_over(kc: &crate::k5_bridge::keychain::MemKeychain) {
         for (s, a) in [("v", "kek"), ("c", "session"), ("ht", "h1"), ("hp", "h1"), ("vo", "d1")] {
             kc.put_own(s, a, b"x");
         }
+    }
+
+    /// The Steward (receiver review): the undo's sweep passes
+    /// `committed_in(real_home)` read at the delete, never a value read
+    /// earlier. One sweep closure, called as the undo calls it: a commit
+    /// that lands between two calls (the marker in the real `~/.k5`, or
+    /// K5's import record `stored`) is seen by the next one. The bite
+    /// (`scripts/test/k5-takeover-bites.sh`) passes `false` instead.
+    #[test]
+    fn the_sweep_reads_committed_in_at_the_delete() {
+        use crate::k5_bridge::keychain::MemKeychain;
+        use crate::k5_bridge::receive::K5Names;
+        let names = K5Names { vault: "v".into(), connect: "c".into(), host_token: "ht".into(), host_password: "hp".into(), voice: "vo".into() };
+        let real_home = std::env::temp_dir().join(format!("k5-sweep-{}", uuid::Uuid::new_v4()));
+        let k5 = crate::paths::k5_home_in(&real_home);
+        std::fs::create_dir_all(&k5).unwrap();
+        let kc = MemKeychain::new();
         kc.put_own("other.service", "x", b"y");
+        handed_over(&kc);
         let spawn = || -> Result<Box<dyn HelperPipe>, String> { Err("unused".into()) };
-        let del = |committed: bool| delete_k5_handover_items(&kc, &names, committed);
+        let del = || sweep_after_undo(&kc, &names, &real_home);
         let reads = || -> Result<usize, String> { Ok(0) };
         let now = || 1u64;
         let h = Handover::new(&spawn, &del, &reads, &now);
         let (r, _, _) = h.steps();
-        assert!(r.after_undo(&plan(), true).unwrap_err().contains("committed"));
+        // Committed (the marker) after the closure was made: refused.
+        std::fs::write(k5.join(crate::takeover_marker::MARKER_FILE), b"{}").unwrap();
+        assert!(r.after_undo(&plan(), false).unwrap_err().contains("committed"));
         assert_eq!(kc.len(), 6, "nothing swept after the commit");
+        // Not committed: every item under K5's five names goes.
+        std::fs::remove_file(k5.join(crate::takeover_marker::MARKER_FILE)).unwrap();
         r.after_undo(&plan(), false).unwrap();
         assert_eq!(kc.len(), 1, "every item under K5's five names went; another program's stays");
         assert!(kc.has("other.service", "x"));
+        std::fs::remove_dir_all(&real_home).unwrap();
     }
 
     /// A refused start (K2 not genuine, a squatted item…) takes back what
@@ -362,7 +397,7 @@ mod tests {
         let s2 = s.clone();
         let spawn = move || -> Result<Box<dyn HelperPipe>, String> { Ok(Box::new(Fake(s2.clone()))) };
         let deleted = RefCell::new(0);
-        let del = |_: bool| -> Result<Vec<String>, String> {
+        let del = || -> Result<Vec<String>, String> {
             *deleted.borrow_mut() += 1;
             Ok(vec!["kek".into()])
         };
@@ -385,7 +420,7 @@ mod tests {
         let s = Rc::new(RefCell::new(Script { start: Some(Answer::Ok(received())), writes: vec![still(); 200], ..Default::default() }));
         let s2 = s.clone();
         let spawn = move || -> Result<Box<dyn HelperPipe>, String> { Ok(Box::new(Fake(s2.clone()))) };
-        let del = |_: bool| -> Result<Vec<String>, String> { Ok(Vec::new()) };
+        let del = || -> Result<Vec<String>, String> { Ok(Vec::new()) };
         let reads = || -> Result<usize, String> { Ok(0) };
         let now = || 1u64;
         let mut h = Handover::new(&spawn, &del, &reads, &now);
@@ -402,7 +437,7 @@ mod tests {
     #[test]
     fn write_vault_without_this_runs_helper_refuses() {
         let spawn = || -> Result<Box<dyn HelperPipe>, String> { Err("unused".into()) };
-        let del = |_: bool| -> Result<Vec<String>, String> { Ok(Vec::new()) };
+        let del = || -> Result<Vec<String>, String> { Ok(Vec::new()) };
         let reads = || -> Result<usize, String> { Ok(0) };
         let now = || 1u64;
         let h = Handover::new(&spawn, &del, &reads, &now);

@@ -184,7 +184,40 @@ pub struct MarkerRecord {
 /// record is cleared (M7), so a crash or a rollback before that finds no
 /// marker and starts.
 pub fn write_marker(real_home: &Path, rec: &MarkerRecord) -> std::io::Result<()> {
-    use std::io::Write;
+    let body = marker_body(rec)?;
+    let tmp = write_tmp(real_home, &body)?;
+    let result = std::fs::rename(&tmp, real_home.join(MARKER_FILE)).and_then(|_| sync_dir(real_home));
+    if result.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    result
+}
+
+/// K5's commit (the takeover's one writer): the marker written **exactly
+/// once**. Its bytes are the commit's id (their SHA-256 keys the re-key and
+/// the retires after the commit), so a second write, after a crash between
+/// the marker and `done`, a resume or a daemon update, must never change
+/// them. A marker already at the name (anything at it: fail closed) is
+/// kept untouched: `Ok(false)`. Otherwise the whole file goes in with no
+/// replace (a hard link of the flushed temporary file: it fails if a file
+/// appeared meanwhile): `Ok(true)`.
+pub fn write_marker_once(real_home: &Path, rec: &MarkerRecord) -> std::io::Result<bool> {
+    let dest = real_home.join(MARKER_FILE);
+    if std::fs::symlink_metadata(&dest).is_ok() {
+        return Ok(false);
+    }
+    let body = marker_body(rec)?;
+    let tmp = write_tmp(real_home, &body)?;
+    let linked = std::fs::hard_link(&tmp, &dest);
+    let _ = std::fs::remove_file(&tmp);
+    match linked {
+        Ok(()) => sync_dir(real_home).map(|_| true),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
+fn marker_body(rec: &MarkerRecord) -> std::io::Result<String> {
     let bad = |what: &str| std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("takeover marker: {what}"));
     let binary = rec.owner_binary.to_str().ok_or_else(|| bad("the owner's program path is not UTF-8"))?;
     if binary.is_empty() || !rec.owner_binary.is_absolute() {
@@ -203,6 +236,12 @@ pub fn write_marker(real_home: &Path, rec: &MarkerRecord) -> std::io::Result<()>
     if body.len() as u64 > MAX_BYTES {
         return Err(bad("more than 4096 bytes"));
     }
+    Ok(body)
+}
+
+/// The body in a flushed 0600 temporary file beside the marker.
+fn write_tmp(real_home: &Path, body: &str) -> std::io::Result<PathBuf> {
+    use std::io::Write;
     let tmp = real_home.join(format!(".{MARKER_FILE}.{}.tmp", std::process::id()));
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
@@ -212,15 +251,13 @@ pub fn write_marker(real_home: &Path, rec: &MarkerRecord) -> std::io::Result<()>
     let result = (|| {
         let mut f = opts.open(&tmp)?;
         f.write_all(body.as_bytes())?;
-        f.sync_all()?;
-        drop(f);
-        std::fs::rename(&tmp, real_home.join(MARKER_FILE))?;
-        sync_dir(real_home)
+        f.sync_all()
     })();
-    if result.is_err() {
+    if let Err(e) = result {
         let _ = std::fs::remove_file(&tmp);
+        return Err(e);
     }
-    result
+    Ok(tmp)
 }
 
 /// Remove the marker when K5 gives the home back (an undone move, M7):

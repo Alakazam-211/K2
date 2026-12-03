@@ -149,3 +149,31 @@ fn the_bridge_version_comes_from_the_one_file() {
 fn the_exit_code_is_its_own() {
     assert_eq!(EXIT_K5_OWNS_HOME, 77);
 }
+
+/// K5's commit is written once (the Steward, receiver review): its bytes
+/// are the commit id, so a second write with other facts (a resume after a
+/// crash before `done`, a daemon updated meanwhile, another moved-at)
+/// leaves them as they were, and nothing beside it.
+#[test]
+fn the_commit_marker_is_written_once_and_never_changes() {
+    let s = Scratch::new("once");
+    let home = s.0.join(".k5");
+    std::fs::create_dir_all(&home).unwrap();
+    assert!(write_marker_once(&home, &rec(&s.0, "0.47.0")).unwrap(), "the first write writes");
+    let first = std::fs::read(home.join(MARKER_FILE)).unwrap();
+    let mut later = rec(&s.0, "0.47.1");
+    later.moved_at += 60;
+    for _ in 0..3 {
+        assert!(!write_marker_once(&home, &later).unwrap(), "a later write keeps the one there");
+    }
+    assert_eq!(std::fs::read(home.join(MARKER_FILE)).unwrap(), first, "the bytes never change");
+    let names: Vec<_> = std::fs::read_dir(&home).unwrap().map(|e| e.unwrap().file_name()).collect();
+    assert_eq!(names, vec![std::ffi::OsString::from(MARKER_FILE)], "no temporary file left");
+    #[cfg(unix)]
+    assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(home.join(MARKER_FILE)).unwrap().permissions()) & 0o777, 0o600);
+    // Anything at the name counts (fail closed): it is never replaced.
+    remove_marker(&home).unwrap();
+    std::fs::write(home.join(MARKER_FILE), b"not json").unwrap();
+    assert!(!write_marker_once(&home, &rec(&s.0, "0.47.0")).unwrap());
+    assert_eq!(std::fs::read(home.join(MARKER_FILE)).unwrap(), b"not json");
+}

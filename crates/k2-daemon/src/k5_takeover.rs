@@ -136,26 +136,41 @@ pub fn reads_before_commit(real_home: &Path, kc: &dyn k2_core::k5_bridge::keycha
     }
 }
 
+/// The commit marker, written once (`write_marker_once`: never replaced,
+/// whatever this call's facts). `Ok(false)`: one was there, kept.
+pub fn write_commit_marker(real_home: &Path, record: &MoveRecord) -> std::io::Result<bool> {
+    let exe = std::env::current_exe()?;
+    let owner_binary = std::fs::canonicalize(&exe).unwrap_or(exe);
+    let (kind, id) = owner();
+    k2_core::takeover_marker::write_marker_once(
+        real_home,
+        &k2_core::takeover_marker::MarkerRecord {
+            owner_binary,
+            owner_kind: kind.to_string(),
+            owner_id: id,
+            moved_from: record.from.clone(),
+            moved_at: record.updated_ms / 1000,
+            by_version: env!("CARGO_PKG_VERSION").to_string(),
+        },
+    )
+}
+
 impl HomeMarker for K5Marker {
     fn write_moved(&self, real_home: &Path, record: &MoveRecord) -> std::io::Result<()> {
+        // Committed already (a crash between the marker and `done`, then
+        // this boot's resume): the marker stays exactly as written; its
+        // bytes are the commit id the re-key and the retires key on.
+        let committed = std::fs::symlink_metadata(real_home.join(k2_core::takeover_marker::MARKER_FILE)).is_ok();
         #[cfg(target_os = "macos")]
-        reads_before_commit(real_home, &k2_core::k5_bridge::mac::keychain::MacKeychain, &k2_core::k5_bridge::receive::K5Names::this_build())?;
-        let exe = std::env::current_exe()?;
-        let owner_binary = std::fs::canonicalize(&exe).unwrap_or(exe);
-        let (kind, id) = owner();
-        k2_core::takeover_marker::write_marker(
-            real_home,
-            &k2_core::takeover_marker::MarkerRecord {
-                owner_binary,
-                owner_kind: kind.to_string(),
-                owner_id: id,
-                moved_from: record.from.clone(),
-                moved_at: record.updated_ms / 1000,
-                by_version: env!("CARGO_PKG_VERSION").to_string(),
-            },
-        )?;
-        // Committed. What follows can't undo it; each failure is logged and
-        // the engine removes a leftover flag.
+        if !committed {
+            reads_before_commit(real_home, &k2_core::k5_bridge::mac::keychain::MacKeychain, &k2_core::k5_bridge::receive::K5Names::this_build())?;
+        }
+        if !committed {
+            write_commit_marker(real_home, record)?;
+        }
+        // Committed. What follows can't undo it (and runs again safely on a
+        // resume); each failure is logged and the engine removes a leftover
+        // flag.
         after_commit(real_home);
         Ok(())
     }
@@ -299,6 +314,38 @@ mod tests {
         reads_before_commit(&moved, &items(), &names).expect("both readable");
         let e = reads_before_commit(&moved, &asks, &names).unwrap_err().to_string();
         assert!(e.starts_with("no commit: K5's daemon can't read what the handover wrote for it: v/kek"), "{e}");
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// The Steward (receiver review): the commit marker is written exactly
+    /// once. Through L4's own `finish`: the commit, then a crash before
+    /// `done` (the journal back at `rewritten`, a later time in it), the
+    /// next boot's finish, and again: the bytes never change. The bite
+    /// (`scripts/test/k5-takeover-bites.sh`) puts the replacing writer back.
+    #[test]
+    fn the_commit_marker_is_written_once_across_resumes() {
+        use k2_core::home_move::{finish, read_record, write_record, MoveRecord, Phase};
+        let h = home();
+        let k5 = h.join(".k5");
+        std::fs::create_dir_all(&k5).unwrap();
+        let rec = MoveRecord { schema: 1, phase: Phase::Rewritten, from: h.join(".k2"), to: k5.clone(), by: "K5 0.47.0".into(), started_ms: 1_000, updated_ms: 1_795_000_000_000, fresh: false };
+        write_record(&k5, &rec).unwrap();
+        assert!(finish(&k5, &K5Marker).unwrap(), "the commit");
+        let marker = k5.join(k2_core::takeover_marker::MARKER_FILE);
+        let first = std::fs::read(&marker).unwrap();
+        for later in [1_795_000_600_000u64, 1_796_000_000_000] {
+            // A crash after the marker, before `done`: the resume finds
+            // `rewritten` again, with another time in the journal.
+            let mut r = read_record(&k5).unwrap().unwrap();
+            r.phase = Phase::Rewritten;
+            r.updated_ms = later;
+            write_record(&k5, &r).unwrap();
+            finish(&k5, &K5Marker).unwrap();
+            assert_eq!(read_record(&k5).unwrap().unwrap().phase, Phase::Done, "the resume finishes");
+            assert_eq!(std::fs::read(&marker).unwrap(), first, "the commit id never changes");
+        }
+        assert!(!write_commit_marker(&k5, &rec).unwrap(), "a direct second write keeps it too");
+        assert_eq!(std::fs::read(&marker).unwrap(), first);
         std::fs::remove_dir_all(&h).unwrap();
     }
 

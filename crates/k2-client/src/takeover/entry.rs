@@ -127,7 +127,13 @@ pub fn run_on_mac_with_handover(ctx: &FirstLaunch<'_>) -> Report {
     };
     let names = crate::k5_bridge::receive::K5Names::this_build();
     let kc = crate::k5_bridge::mac::keychain::MacKeychain;
-    let delete = |committed: bool| crate::k5_bridge::receive::delete_k5_handover_items(&kc, &names, committed);
+    // The undo's sweep reads committed_in(<user home>) at the delete (the
+    // Steward): the user record's home, as the receiver's own check reads it.
+    let real_home = crate::k5_bridge::real_home::real_user_home();
+    let delete = || match &real_home {
+        Some(h) => super::handover_hooks::sweep_after_undo(&kc, &names, h),
+        None => Err("no home for this user: the handover's items are kept".to_string()),
+    };
     let app_reads = || super::reads::read_all(&kc, &super::reads::app_services(&names));
     let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let handover = Handover::new(&spawn, &delete, &app_reads, &now);

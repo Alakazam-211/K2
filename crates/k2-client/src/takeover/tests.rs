@@ -415,6 +415,8 @@ fn kill_at_each_step_then_the_next_launch() {
         os.engine_lock.borrow_mut().take();
         os.gate.borrow_mut().take();
         let committed = marker::present(&os, Path::new(NEW));
+        let marker_file = format!("{NEW}/{}", marker::FILE_NAME);
+        let at_kill = os.node(&marker_file);
         // The person's "give it back" before the next run: refused once
         // committed, else K2 in charge.
         let undo = Takeover::new(plan(), &os, vec![]).undo();
@@ -431,6 +433,16 @@ fn kill_at_each_step_then_the_next_launch() {
         assert_eq!(os.kind(Path::new(FLAG_OLD)), Kind::Missing, "{step}");
         assert_eq!(handoff_state(&os).as_deref(), Some("committed"), "{step}");
         assert_eq!(os.node(&format!("{HOME}/.local/bin/k2")), Some(Node::Link(K5_CLI.into())), "{step}");
+        // The commit id (the Steward): the engine never writes the marker,
+        // so its bytes from the commit on stay as they are through the
+        // refused undo, the resume, another run and another undo.
+        let written = os.node(&marker_file);
+        if committed {
+            assert_eq!(written, at_kill, "{step}: the marker changed after the commit");
+        }
+        assert!(Takeover::new(plan(), &os, vec![]).undo().is_err(), "{step}: no undo after the commit");
+        assert!(matches!(Takeover::new(plan(), &os, vec![]).run(), Outcome::AlreadyDone), "{step}");
+        assert_eq!(os.node(&marker_file), written, "{step}: the marker changed on a later run or undo");
     }
 }
 

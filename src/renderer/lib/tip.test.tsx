@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { useRef } from 'react'
 import { act, cleanup, render, screen } from '@testing-library/react'
 import { tipNow, useTip } from './tip'
+import AgentIcon from '@/components/AgentIcon/AgentIcon'
+import Markdown from '@/components/Markdown/Markdown'
 import { LS_SHOW_HOVER_TIPS, useHoverTipsStore } from '@/stores/hover-tips'
 
 afterEach(() => {
@@ -68,5 +70,24 @@ describe('tipNow', () => {
     expect(tipNow(null)).toBeUndefined()
     useHoverTipsStore.getState().setShown(false)
     expect(tipNow('Open')).toBeUndefined()
+  })
+})
+
+describe('tips that are not a title attribute', () => {
+  it("an agent mark's SVG title shows only with tips on; off, its words name the svg", () => {
+    const { container } = render(<AgentIcon agent="claude" />)
+    expect(container.querySelector('svg title')?.textContent).toBe('Claude')
+    act(() => useHoverTipsStore.getState().setShown(false))
+    expect(container.querySelector('svg title')).toBeNull()
+    const svg = container.querySelector('svg')
+    expect(svg?.getAttribute('aria-label')).toBe('Claude')
+    expect(svg?.getAttribute('role')).toBe('img')
+  })
+
+  it('a markdown link title shows only with tips on', () => {
+    render(<Markdown>{'[docs](https://example.com "Read the docs")'}</Markdown>)
+    expect(screen.getByRole('link', { name: 'docs' }).getAttribute('title')).toBe('Read the docs')
+    act(() => useHoverTipsStore.getState().setShown(false))
+    expect(screen.getByRole('link', { name: 'docs' }).hasAttribute('title')).toBe(false)
   })
 })

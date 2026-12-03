@@ -56,7 +56,10 @@ PY
 # Step 1.55 open, so the block's own _rt_start / _rt_end calls run for real.
 # Its timings go to this test's own folder, never ~/k2-release-audit.
 step155() {
+    # The block names the app's files through scripts/lib/release-names.sh's
+    # K2RN_* (brand k2's here: no Intel app, no disk-image signature).
     (cd "$tmp/repo" && VERSION="$V" TAG="v$V" K2_SIGNER=k2sign K2_SKIP_WINDOWS_NSIS=1 \
+        K2RN_APP_TARBALL=K2.app.tar.gz K2RN_MAC_X64=0 \
         K2_RELEASE_AUDIT_DIR="$tmp/timings" bash -c \
         'set -euo pipefail; source "$4"; _rt_init "$VERSION" "$PWD"; trap '"'"'_rt_finish "$?"'"'"' EXIT
          _rt_step 1.55 "Signing approval"

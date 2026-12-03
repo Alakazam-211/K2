@@ -1466,7 +1466,7 @@ if [ "$K2_SIGNER" = k2sign ]; then
     K2_SIGN_ASSETS=("$K2RN_APP_TARBALL" k2-daemon-macos-aarch64 k2-daemon-linux-x86_64 k2-daemon-linux-aarch64 k5-cli-linux-x86_64 k5-cli-linux-aarch64)
     # The Intel Mac's update bundle and daemon (Step 7.2), when the brand
     # ships the Intel app.
-    if [ "$K2RN_MAC_X64" = 1 ]; then
+    if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
         K2_SIGN_ASSETS+=("$K2RN_APP_TARBALL_X64" k2-daemon-macos-x86_64)
     fi
     if [ "${K2_WEB_MANIFEST_K5:-0}" = 1 ]; then
@@ -1834,7 +1834,7 @@ k2_standalone_macos_daemon_poll "$STANDALONE_STAGE" || exit 1
 # Developer ID. Cross-built on this Mac (K2_MAC_TARGET); every program in it
 # checked thin x86_64; launch-checked under Rosetta when this Mac has it.
 # Brand k2 has no Intel app (K2RN_MAC_X64=0): nothing here runs.
-if [ "$K2RN_MAC_X64" = 1 ]; then
+if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
 k2dry_step 7.2 "The Intel Mac's app (x86_64): build, sign, notarize, update bundle, DMG, daemon"
 _rt_step 7.2 "The Intel Mac's app (x86_64)"
 echo ""
@@ -1914,7 +1914,7 @@ APP_SIG2_B64="$(k2u_b64 "$APP_SIG2_FILE")"
 # The Intel app's update bundle (Step 7.2): the same two signatures, the
 # same checks, its own entry (darwin-x86_64) beside darwin-aarch64.
 X64_PLATFORM=""
-if [ "$K2RN_MAC_X64" = 1 ]; then
+if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
     X64_DIR="$(k2_intel_out)/bundle/macos"
     X64_SIG_FILE="$X64_DIR/${K2RN_APP_TARBALL_X64}.sig"
     [ -s "$X64_SIG_FILE" ] || { echo "FATAL: $X64_SIG_FILE missing or empty (Step 7.2 signs the Intel bundle with U1)" >&2; exit 1; }
@@ -1955,7 +1955,7 @@ cat > "$LATEST_JSON" <<MANIFEST
   }
 }
 MANIFEST
-echo "  latest.json generated (darwin-aarch64$([ "$K2RN_MAC_X64" = 1 ] && echo ", darwin-x86_64"); windows-x86_64 added after NSIS if present)."
+echo "  latest.json generated (darwin-aarch64$([ "${K2RN_MAC_X64:-0}" = 1 ] && echo ", darwin-x86_64"); windows-x86_64 added after NSIS if present)."
 
 # ── Step 8.5: Standalone per-OS daemon binary + signature + manifest ──
 k2dry_step 8.5 "Standalone macOS daemon + daemon-latest.json (+ compute stage)"
@@ -2050,7 +2050,7 @@ JSON
 # The Intel Mac's standalone daemon (Step 7.2 built it): the same two
 # signatures, its own entry, macos-x86_64.
 MAC_X64_ASSET="k2-daemon-macos-x86_64"
-if [ "$K2RN_MAC_X64" = 1 ]; then
+if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
     [ -s "$DIST_DIR/$MAC_X64_ASSET" ] || { echo "FATAL: $DIST_DIR/$MAC_X64_ASSET missing (Step 7.2 builds it)" >&2; exit 1; }
     k2u_sign u1 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig" raw
     k2u_sign u2 "$DIST_DIR/$MAC_X64_ASSET" "$MAC_X64_ASSET" "$VERSION" "$DIST_DIR/$MAC_X64_ASSET.sig2" raw
@@ -2160,7 +2160,7 @@ echo "  $NODE_MAC_ASSET staged (+ .sha256); minisign .sig comes at Step 10.5."
 # Step 7.2 signed inside the Intel app, the same checks, notarized on its
 # own (submit + wait).
 NODE_MAC_X64_ASSET="k2-node-macos-x86_64"
-if [ "$K2RN_MAC_X64" = 1 ]; then
+if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
     cp "$PROJECT_DIR/$(k2_intel_app)/Contents/MacOS/k2-node" "$DIST_DIR/$NODE_MAC_X64_ASSET"
     chmod 0755 "$DIST_DIR/$NODE_MAC_X64_ASSET"
     codesign --verify --strict \
@@ -2283,7 +2283,7 @@ ASSETS+=(
 )
 # The Intel Mac's app (Step 7.2): its DMG, update bundle (+ U1 .sig; U2 is
 # in latest.json), daemon (+ .sig, .sig2) and k2-node (+ .sha256).
-if [ "$K2RN_MAC_X64" = 1 ]; then
+if [ "${K2RN_MAC_X64:-0}" = 1 ]; then
     ASSETS+=("$(k2_intel_out)/bundle/dmg/${K2RN_DMG_X64}")
     if [ -n "$K2RN_APP_TARBALL_X64" ]; then
         ASSETS+=("$(k2_intel_out)/bundle/macos/${K2RN_APP_TARBALL_X64}" "$(k2_intel_out)/bundle/macos/${K2RN_APP_TARBALL_X64}.sig")
@@ -2700,7 +2700,7 @@ if [ "${K2_SKIP_K2_NODE_SIGN:-0}" != "1" ]; then
     echo ""
     echo "Step 10.5: Signing k2-node assets with the root-helper key..."
     _rt_start 10.5:k2-node "Sign k2-node (sign-k2-node.sh)"
-    if ! K2_NODE_MAC_X64="$K2RN_MAC_X64" bash "$PROJECT_DIR/scripts/sign-k2-node.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"}; then
+    if ! K2_NODE_MAC_X64="${K2RN_MAC_X64:-0}" bash "$PROJECT_DIR/scripts/sign-k2-node.sh" "${VERSION}" ${ROOT_KEY_SIGN_ARGS[@]+"${ROOT_KEY_SIGN_ARGS[@]}"}; then
         K2_NODE_SIGN_FAILED=1
         echo "  ✗ k2-node NOT signed — re-run: bash scripts/sign-k2-node.sh ${VERSION}" >&2
     fi

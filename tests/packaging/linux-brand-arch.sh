@@ -12,7 +12,9 @@
 # k2-bin; pacman -Syu replaces an installed k2 with k5 and the files (the
 # same paths, the unit k2-daemon.service kept by name) change owner; its
 # install step enables the unit for every user; /usr/bin/k5 is the CLI's
-# second name; the .desktop entry says K5; K5's hook stops a transaction
+# second name; the menu entry is K5's own (dev.k5.app.desktop, Name=K5,
+# Exec=k5-app: /usr/bin/k5-app is the GUI program's K5 name, brand
+# [package] gui_binary), its icons dev.k5.app.png; K5's hook stops a transaction
 # that would put k2 back (and without the hook pacman would do it: the
 # bite); pacman -R k5 removes the files and the global enable and leaves
 # ~/.k2 alone.
@@ -101,12 +103,16 @@ info() { bsdtar -xOf "$K5PKG" .PKGINFO | sed -n "s/^$1 = //p" | tr '\n' ' '; }
 ok "k5 provides k2=0.47.0, replaces and conflicts k2 and k2-bin"
 bsdtar -tf "$K2PKG" | grep -v '^\.' | sort > "$WORK/k2.files"
 bsdtar -tf "$K5PKG" | grep -v '^\.' | sort > "$WORK/k5.files"
+# The lists sorted the way the files are (the same sort, whatever the locale).
+icons() { local s; for s in 32x32 128x128 256x256 512x512; do printf 'usr/share/icons/hicolor/%s/apps/%s.png\n' "$s" "$1"; done; }
+want_extra="$( { printf '%s\n' usr/bin/k5 usr/bin/k5-app usr/lib/k5/ usr/lib/k5/k2-floor-guard usr/share/applications/dev.k5.app.desktop \
+    usr/share/libalpm/ usr/share/libalpm/hooks/ usr/share/libalpm/hooks/k5-k2-floor.hook usr/share/licenses/k5/ usr/share/licenses/k5/LICENSE.md; icons dev.k5.app; } | sort | tr '\n' ' ')"
+want_gone="$( { printf '%s\n' usr/share/applications/k2.desktop usr/share/licenses/k2/ usr/share/licenses/k2/LICENSE.md; icons k2; } | sort | tr '\n' ' ')"
 extra="$(comm -13 "$WORK/k2.files" "$WORK/k5.files" | tr '\n' ' ')"
-[ "$extra" = "usr/bin/k5 usr/lib/k5/ usr/lib/k5/k2-floor-guard usr/share/libalpm/ usr/share/libalpm/hooks/ usr/share/libalpm/hooks/k5-k2-floor.hook usr/share/licenses/k5/ usr/share/licenses/k5/LICENSE.md " ] \
-    || fail "k5 adds files beyond its CLI name, hook and licence folder: $extra"
+[ "$extra" = "$want_extra" ] || fail "k5 adds files beyond its CLI name, launcher name, menu entry, icons, hook and licence folder: $extra (want $want_extra)"
 gone="$(comm -23 "$WORK/k2.files" "$WORK/k5.files" | tr '\n' ' ')"
-[ "$gone" = "usr/share/licenses/k2/ usr/share/licenses/k2/LICENSE.md " ] || fail "k5 drops k2's paths: $gone"
-ok "every k2 path is in k5 (the licence folder takes the package's name); k5 adds /usr/bin/k5, its hook and guard"
+[ "$gone" = "$want_gone" ] || fail "k5 drops k2's paths: $gone (want $want_gone)"
+ok "every k2 program path is in k5; k5 adds /usr/bin/k5, /usr/bin/k5-app, its menu entry and icons (dev.k5.app), hook and guard; K2's menu entry and icons go"
 
 echo "== pacman in a scratch root =="
 R="$WORK/root"
@@ -157,7 +163,13 @@ grep -qx "ExecStart=/usr/bin/k2-daemon" "$R/usr/lib/systemd/user/k2-daemon.servi
 grep -qx "Description=K5 daemon — AI workspace orchestration backend" "$R/usr/lib/systemd/user/k2-daemon.service" || fail "the unit's Description"
 grep -qx "systemctl --global enable k2-daemon.service" "$R/systemctl.log" || fail "no global enable: $(cat "$R/systemctl.log" 2>/dev/null); pacman said: $(cat "$WORK/pm.out")"
 [ "$(readlink "$R/usr/bin/k5")" = "k2" ] || fail "/usr/bin/k5 is not the CLI's second name"
-grep -qx "Name=K5" "$R/usr/share/applications/k2.desktop" || fail "the .desktop entry's Name"
+D="$R/usr/share/applications/dev.k5.app.desktop"
+grep -qx "Name=K5" "$D" && grep -qx "Exec=k5-app" "$D" && grep -qx "Icon=dev.k5.app" "$D" && grep -qx "StartupWMClass=k5-app" "$D" \
+    || fail "the menu entry: $(cat "$D" 2>&1)"
+[ ! -e "$R/usr/share/applications/k2.desktop" ] || fail "K2's menu entry is still there"
+[ "$(readlink "$R/usr/bin/k5-app")" = "/usr/lib/k2/k2-gui" ] && [ -x "$R/usr/lib/k2/k2-gui" ] \
+    || fail "/usr/bin/k5-app is not the GUI program: $(readlink "$R/usr/bin/k5-app" 2>&1)"
+[ -f "$R/usr/share/icons/hicolor/128x128/apps/dev.k5.app.png" ] || fail "no dev.k5.app icon"
 [ "$(cat "$R/home/u/.k2/data")" = "agents and workspaces" ] || fail "~/.k2 changed"
 ok "pacman -Syu replaces k2 with k5: the files change owner, the unit is enabled for every user, k5 and the K5 launcher are there, ~/.k2 untouched"
 

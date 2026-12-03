@@ -142,6 +142,11 @@ class Brand:
         self.k2_cli = base["cli"]["name"]
         self.k2_product = base["names"]["product"]
         self.k2_site = base["links"]["site"]
+        # K2's packaging/arch and package-daemon-deb.sh carry brand/k2's own
+        # support address in their Maintainer lines (hello@alakazamlabs.com
+        # since ae7ed60423); read it, never spell it here.
+        self.k2_support_email = base["links"]["support_email"]
+        self.k2_gui_binary = base["package"]["gui_binary"]
         if not re.fullmatch(r"[a-z][a-z0-9]{1,11}", self.cli):
             fail(f"[cli] name {self.cli!r} is not a package name")
 
@@ -337,7 +342,7 @@ def arch_files(b):
 
     p = src["PKGBUILD"]
     w = "PKGBUILD"
-    p = sub1(p, "# Maintainer: Alakazam Labs <support@k2.dev>\n",
+    p = sub1(p, f"# Maintainer: Alakazam Labs <{b.k2_support_email}>\n",
              f"# Maintainer: Alakazam Labs <{b.support_email}>\n"
              f"# Made by packaging/linux-brand.py from packaging/arch/PKGBUILD (brand {b.id}).\n", w)
     p = sub1(p, "\npkgname=k2\n", f"\npkgname={pkg}\n", w)
@@ -375,6 +380,12 @@ def arch_files(b):
                  f'"${{pkgdir}}/usr/share/icons/hicolor/{size}/apps/{b.desktop_id}.png"', w)
     # The brand's command beside K2's (the same script).
     tail = f'    ln -s k2 "${{pkgdir}}/usr/bin/{pkg}"\n'
+    # The brand's launcher name (its .desktop file's Exec= and
+    # StartupWMClass=, brand [package] gui_binary): the same GUI program
+    # under the brand's name, so the menu entry runs and the window matches
+    # (GTK names the window after the program name it was started as).
+    if b.gui_binary != b.k2_gui_binary:
+        tail += f'    ln -s /usr/lib/{b.k2_cli}/{b.k2_gui_binary} "${{pkgdir}}/usr/bin/{b.gui_binary}"\n'
     if b.takes_k2s_place:
         tail += (f'    install -Dm644 "${{srcdir}}/{pkg}-k2-floor.hook" \\\n'
                  f'        "${{pkgdir}}/usr/share/libalpm/hooks/{pkg}-k2-floor.hook"\n'
@@ -491,7 +502,7 @@ def brand_deb(b, root):
     if b.takes_k2s_place:
         rel = f"Provides: {k2pkg} (= {version})\nReplaces: {k2pkg}\nConflicts: {k2pkg}\n"
     text = sub1(text, f"Package: {k2pkg}\n", f"Package: {pkg}\n" + rel, "control")
-    text = sub1(text, f"Maintainer: Alakazam Labs <support@k2.dev>\n", f"Maintainer: Alakazam Labs <{b.support_email}>\n", "control")
+    text = sub1(text, f"Maintainer: Alakazam Labs <{b.k2_support_email}>\n", f"Maintainer: Alakazam Labs <{b.support_email}>\n", "control")
     text = sub1(text, f"Homepage: {b.k2_site}\n", f"Homepage: {b.site}\n", "control")
     text = sub1(text, f"Description: {b.k2_product} daemon", f"Description: {b.product} daemon", "control")
     text = sub1(text, f" Headless backend for {b.k2_product} by Alakazam Labs.", f" Headless backend for {b.product} by Alakazam Labs.", "control")

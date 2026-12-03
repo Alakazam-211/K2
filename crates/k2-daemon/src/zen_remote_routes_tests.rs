@@ -708,7 +708,14 @@ fn golden_samples_are_what_the_daemon_writes() {
         "the sample set changed; run with UPDATE_GARDENS_REMOTE_SAMPLES=1"
     );
     for (name, text) in &fresh {
-        assert_eq!(&on_disk[name], text, "{name} drifted from the daemon's answer; run with UPDATE_GARDENS_REMOTE_SAMPLES=1 and update the phone contract");
+        // The samples are brand k2's bytes (the phone contract); another
+        // brand's daemon names its own product where it names one.
+        let want = if k2_core::brand::BRAND_ID == "k2" {
+            on_disk[name].clone()
+        } else {
+            on_disk[name].replace("; K2 reloads the widget", &format!("; {} reloads the widget", k2_core::brand::PRODUCT_NAME))
+        };
+        assert_eq!(&want, text, "{name} drifted from the daemon's answer; run with UPDATE_GARDENS_REMOTE_SAMPLES=1 and update the phone contract");
     }
     // No sample names a banned field (§9 "Projections").
     let banned = &k2_core::contract::catalog().banned_fields;

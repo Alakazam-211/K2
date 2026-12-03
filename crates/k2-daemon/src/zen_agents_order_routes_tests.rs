@@ -131,7 +131,7 @@ fn only_the_owner_token_sets_it_and_every_refusal_is_audited() {
         assert_eq!(s, "403 Forbidden", "{what}: {v}");
         assert_eq!(v["error"], "owner_only", "{what}: {v}");
         assert!(
-            v["message"].as_str().is_some_and(|m| m.contains("k2 zen agents-order")),
+            v["message"].as_str().is_some_and(|m| m.contains(&format!("{} zen agents-order", k2_core::brand::CLI_NAME))),
             "{what}: the refusal says how to read it: {v}"
         );
     }

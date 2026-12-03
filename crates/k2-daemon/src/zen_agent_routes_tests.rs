@@ -926,7 +926,7 @@ fn widget_delete_is_scoped_like_put_and_refuses_a_placed_widget() {
     assert!(!e.f.widget_dir("board").exists());
     assert!(has_audit("zen-widget-delete", "widgets/board"), "{:?}", audit_events());
     let snap = v["snapshot"].as_str().expect("snapshot").to_string();
-    assert_eq!(v["undo"], format!("k2 zen reset --widget board --to {snap}"), "{v}");
+    assert_eq!(v["undo"], format!("{} zen reset --widget board --to {snap}", k2_core::brand::CLI_NAME), "{v}");
     let (s, v) = call("/cli/zen/widget/delete", true, &Caller::Owner, json!({"widget": "board"}));
     assert_eq!((s.as_str(), v["error"].as_str()), ("404 Not Found", Some("unknown_widget")), "{v}");
 

@@ -166,7 +166,7 @@ fn a_manifest_change_is_refused_until_the_person_signs_that_exact_version() {
     assert_eq!(v["version"], json!(v1), "the exact version the card is for");
     let want = "This version of board asks for agents:read, thread:post; reads no other widget's data; loads no libraries; reads no data sources. Since the last version signed by you or an agent on its Gardens' lists, it now asks for thread:post; gives other reasons for its caps.";
     assert_eq!(v["changes"], json!(want), "{v}");
-    assert!(v["message"].as_str().is_some_and(|m| m.contains("zen.sign") && m.contains("k2 zen widget sign board")), "{v}");
+    assert!(v["message"].as_str().is_some_and(|m| m.contains("zen.sign") && m.contains(&format!("{} zen widget sign board", k2_core::brand::CLI_NAME))), "{v}");
     let card = v["card"].as_str().unwrap_or_else(|| panic!("no card: {v}")).to_string();
     assert_eq!(maker(&v1), MadeBy::Unclaimed, "a refused sign stamps nothing");
     assert!(!passes(&e, &v1));
@@ -286,7 +286,7 @@ fn a_carried_difference_offers_the_card_until_the_person_signs() {
     // A non-voucher's sign passes (it's signed), and the answer offers the card.
     let (s, v) = sign(&agent(&ws), false, json!({"widget": "board"}));
     assert_eq!(s, "200 OK", "{v}");
-    assert_eq!(v["review"]["ask"], json!("k2 zen widget sign board --ask"), "{v}");
+    assert_eq!(v["review"]["ask"], json!(format!("{} zen widget sign board --ask", k2_core::brand::CLI_NAME)), "{v}");
     assert_eq!(v["review"]["askTail"], json!("zen widget sign board --ask"), "after the command's name (C5): {v}");
     assert_eq!(v["review"]["changes"], json!("Since it was signed, this widget now asks for presence:read."), "the answer's review line");
     let (s, v) = sign(&agent(&ws), false, json!({"widget": "board", "ask": true}));

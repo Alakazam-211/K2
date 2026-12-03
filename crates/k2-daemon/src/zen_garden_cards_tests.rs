@@ -411,7 +411,7 @@ fn the_delete_card_deletes_as_the_person() {
     let card = card_of(&detail(Kind::Delete, &ws, &g, true));
     assert_eq!(
         doc(&ws, &card).choice.unwrap().prompt,
-        format!("{} asks to delete Sales board. It leaves your Gardens. K2 keeps a copy in history.", ws.handle)
+        format!("{} asks to delete Sales board. It leaves your Gardens. {} keeps a copy in history.", ws.handle, k2_core::brand::PRODUCT_NAME)
     );
     let view = view_of(&ws, &card);
     assert_eq!((view["setting"].as_str(), view["grant"].as_str()), (Some("Delete Garden"), Some("one-time")), "{view}");

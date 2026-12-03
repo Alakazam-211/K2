@@ -1788,13 +1788,25 @@ mod tests {
     #[test]
     fn api_spawn_preamble_is_byte_frozen() {
         let _home = crate::test_support::TempHome::new();
-        assert_eq!(
-            API_SPAWN_PREAMBLE,
-            "[K2 API] You were invoked through the K2 API. Report progress and results \
-             back to the caller by running: k2 respond '<your message>' — and send your \
-             final answer with: k2 respond --final '<your answer>'. The caller cannot \
-             see your terminal; only k2 respond output reaches them.",
-        );
+        match k2_core::brand::BRAND_ID {
+            "k2" => assert_eq!(
+                API_SPAWN_PREAMBLE,
+                "[K2 API] You were invoked through the K2 API. Report progress and results \
+                 back to the caller by running: k2 respond '<your message>' — and send your \
+                 final answer with: k2 respond --final '<your answer>'. The caller cannot \
+                 see your terminal; only k2 respond output reaches them.",
+            ),
+            // brand/k5: the [K2 API] tag is the contract's marker and stays;
+            // the words after it name K5 and its command.
+            "k5" => assert_eq!(
+                API_SPAWN_PREAMBLE,
+                "[K2 API] You were invoked through the K5 API. Report progress and results \
+                 back to the caller by running: k5 respond '<your message>' — and send your \
+                 final answer with: k5 respond --final '<your answer>'. The caller cannot \
+                 see your terminal; only k5 respond output reaches them.",
+            ),
+            other => assert!(API_SPAWN_PREAMBLE.starts_with("[K2 API] "), "brand {other}: {API_SPAWN_PREAMBLE}"),
+        }
     }
 
     /// Phase 0b inject ORDERING: spawn = preamble → guest policy → caller;

@@ -36,7 +36,7 @@ import type { ChangesGroup } from '@/stores/tabs'
 
 // ── Wire types (contract: prd-changes-tab-v1 §1–§3) ──────────────────────
 
-export type ChangesFileStatus = 'M' | 'A' | 'D' | 'R' | 'T' | 'U' | 'C'
+type ChangesFileStatus = 'M' | 'A' | 'D' | 'R' | 'T' | 'U' | 'C'
 
 export interface ChangesFile {
   path: string
@@ -58,7 +58,7 @@ export interface ChangesCounts {
   total: number
 }
 
-export interface ChangesBaseInfo {
+interface ChangesBaseInfo {
   ref: string
   oid: string
   mergeBase: string | null
@@ -86,7 +86,7 @@ export interface GitSnapshotRepo {
   files: ChangesFile[]
 }
 
-export interface GitSnapshotNotRepo {
+interface GitSnapshotNotRepo {
   isRepo: false
   workspacePath: string
   rev: string
@@ -118,7 +118,7 @@ export interface DiffSides {
   deletions: number | null
 }
 
-export interface DiscardResult {
+interface DiscardResult {
   success: boolean
   restored: string[]
   trashed: string[]
@@ -130,7 +130,7 @@ export interface DiscardResult {
 
 // ── Store registry ───────────────────────────────────────────────────────
 
-export interface GitChangesState {
+interface GitChangesState {
   snapshot: GitSnapshot | null
   /** A fetch is running (first load or refresh). */
   loading: boolean
@@ -294,7 +294,7 @@ function acquire(entry: Entry): () => void {
   }
 }
 
-export interface UseGitChangesResult extends GitChangesState {
+interface UseGitChangesResult extends GitChangesState {
   refetch: () => Promise<void>
 }
 
@@ -327,7 +327,7 @@ function refetchEntry(entry: Entry): Promise<void> {
 /** Refetch every mounted snapshot of `workspacePath` on `scope` (all
  *  bases) — after a write from this window, so it does not wait for the
  *  event round trip. */
-export async function refreshGitChanges(scope: ServerScope, workspacePath: string): Promise<void> {
+async function refreshGitChanges(scope: ServerScope, workspacePath: string): Promise<void> {
   const want = normPath(workspacePath)
   const jobs: Promise<void>[] = []
   for (const entry of entries.values()) {
@@ -365,22 +365,6 @@ export function fetchDiffSides(
   return daemonCliGet<DiffSides>(scope, 'git/diff-file', { path: normPath(workspacePath), ...diffParamsFor(file, base) })
 }
 
-/** Is `path` a git repo on `scope`'s server? Cached per server+path after
- *  the first answer (the + menu reads the cache, then refreshes it). */
-const repoCache = new Map<string, boolean>()
-
-export function cachedIsGitRepo(scope: ServerScope, path: string): boolean | undefined {
-  return repoCache.get(`${scope.id}\u0000${normPath(path)}`)
-}
-
-export async function probeIsGitRepo(scope: ServerScope, path: string): Promise<boolean> {
-  const key = `${scope.id}\u0000${normPath(path)}`
-  const info = await daemonCliGet<{ isRepo?: boolean }>(scope, 'git/info', { path: normPath(path) })
-  const isRepo = info?.isRepo === true
-  repoCache.set(key, isRepo)
-  return isRepo
-}
-
 /** The + menu's Changes row state for `path` on `scope`'s server. The row
  *  is always listed in the same place (no pop-in); only `changes` makes it
  *  active. `not-repo` = a server that can do git (`git/info.gitAvailable`,
@@ -411,7 +395,6 @@ export async function probeChangesMenuState(scope: ServerScope, path: string): P
     untrackedFiles?: number
   }>(scope, 'git/info', { path: normPath(path) })
   const isRepo = info?.isRepo === true
-  repoCache.set(key, isRepo)
   let state: ChangesMenuState
   if (info?.gitAvailable === false) state = 'no-git'
   else if (isRepo) state = (info?.changedFiles ?? 0) + (info?.untrackedFiles ?? 0) > 0 ? 'changes' : 'clean'
@@ -499,7 +482,6 @@ export function __resetGitChangesForTests(): void {
   }
   entries.clear()
   gitLiveScopes.clear()
-  repoCache.clear()
   changesMenuCache.clear()
 }
 

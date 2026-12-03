@@ -208,6 +208,10 @@ fn app_update_names_follow_the_brand() {
     assert_eq!(app_update_asset_for("K5", "darwin-aarch64", "0.47.0").as_deref(), Some("K5.app.tar.gz"));
     assert_eq!(app_update_asset_for("K5", "windows-x86_64", "0.47.0").as_deref(), Some("K5_0.47.0_x64-setup.exe"));
     assert_eq!(app_update_asset_for("K5", "linux-x86_64", "0.47.0"), None);
+    // The Intel Mac (0.47.0): its own bundle, never the Apple silicon one's
+    // name (one release holds both).
+    assert_eq!(app_update_asset_for("K5", "darwin-x86_64", "0.47.0").as_deref(), Some("K5_x64.app.tar.gz"));
+    assert_ne!(app_update_asset_for("K5", "darwin-x86_64", "0.47.0"), app_update_asset_for("K5", "darwin-aarch64", "0.47.0"));
 
     let (u2, u3) = (new_key(), new_key());
     let keys = [u2.trusted("primary"), u3.trusted("backup")];
@@ -241,6 +245,40 @@ fn app_update_names_follow_the_brand() {
         "signature": "", "url": win_url, "k2_signatures": { id2.clone(): b64(&win_sig) } } } });
     verify_app_update_as("K5", &keys, &win, win_url, "0.47.0", data).expect("K5's Windows setup");
     assert!(verify_app_update_as("K2", &keys, &win, win_url, "0.47.0", data).unwrap_err().contains("is not K2_0.47.0_x64-setup.exe"));
+}
+
+/// 0.47.0, the Intel Mac: one latest.json carries both Mac apps. An Intel
+/// install takes its own bundle (K5_x64.app.tar.gz, signed for that name);
+/// the Apple silicon bundle's name or signature under the Intel key is
+/// refused.
+#[test]
+fn intel_mac_update_is_its_own_bundle() {
+    let u2 = new_key();
+    let keys = [u2.trusted("primary")];
+    let id2 = key_id_of(&u2.line).expect("id");
+    let (arm, x64) = (b"K5 arm64 bundle".as_slice(), b"K5 x86_64 bundle".as_slice());
+    let base = "https://dl.invalid/k5/releases/download/v0.47.0/";
+    let (arm_url, x64_url) = (format!("{base}K5.app.tar.gz"), format!("{base}K5_x64.app.tar.gz"));
+    let arm_sig = u2.sign(arm, &tc("K5.app.tar.gz", "0.47.0"));
+    let x64_sig = u2.sign(x64, &tc("K5_x64.app.tar.gz", "0.47.0"));
+    let both = serde_json::json!({ "version": "0.47.0", "platforms": {
+        "darwin-aarch64": { "signature": "", "url": arm_url, "k2_signatures": { id2.clone(): b64(&arm_sig) } },
+        "darwin-x86_64": { "signature": "", "url": x64_url, "k2_signatures": { id2.clone(): b64(&x64_sig) } } } });
+    verify_app_update_as("K5", &keys, &both, &x64_url, "0.47.0", x64).expect("the Intel bundle");
+    verify_app_update_as("K5", &keys, &both, &arm_url, "0.47.0", arm).expect("the Apple silicon bundle");
+    // The Intel entry pointing at the Apple silicon bundle's name: refused.
+    let swapped = serde_json::json!({ "version": "0.47.0", "platforms": {
+        "darwin-x86_64": { "signature": "", "url": arm_url, "k2_signatures": { id2.clone(): b64(&arm_sig) } } } });
+    let e = verify_app_update_as("K5", &keys, &swapped, &arm_url, "0.47.0", arm).unwrap_err();
+    assert!(e.contains("is not K5_x64.app.tar.gz"), "{e}");
+    // The Intel URL with a signature that names the Apple silicon file: refused.
+    let crossed_sig = u2.sign(x64, &tc("K5.app.tar.gz", "0.47.0"));
+    let crossed = serde_json::json!({ "version": "0.47.0", "platforms": {
+        "darwin-x86_64": { "signature": "", "url": x64_url, "k2_signatures": { id2.clone(): b64(&crossed_sig) } } } });
+    let e = verify_app_update_as("K5", &keys, &crossed, &x64_url, "0.47.0", x64).unwrap_err();
+    assert!(e.contains("names file") && e.contains("K5_x64.app.tar.gz"), "{e}");
+    // The other bundle's bytes under the Intel entry: the signature fails.
+    assert!(verify_app_update_as("K5", &keys, &both, &x64_url, "0.47.0", arm).is_err());
 }
 
 #[test]

@@ -28,6 +28,11 @@
 #      download of frp's windows_amd64 zip (needs `unzip`; run it on a
 #      Mac or Linux box and copy the result to the Windows build box),
 #      staged as `frpc-x86_64-pc-windows-msvc.exe`.
+#   5. x86_64-apple-darwin (the Intel Mac's own app, 0.47.0): frp's
+#      darwin_amd64 archive (or FRPC_ARCHIVE_SRC=<that archive>), checked
+#      against the sha256 pinned HERE (FRP_DARWIN_AMD64_SHA256). The frpc
+#      inside must be a thin x86_64 Mach-O (no universal file in the Intel
+#      app).
 #
 # The staged binary lands in src-tauri/binaries/ (gitignored — a ~14MB
 # binary must NOT bloat the repo).
@@ -38,10 +43,17 @@ set -euo pipefail
 # 0.61.1 via `frpc -v`) so every platform ships the same frp.
 FRP_VERSION="0.61.1"
 
-# Resolve the Rust target triple. Explicit FRPC_TARGET_TRIPLE wins;
-# otherwise detect Linux hosts, and default to aarch64-apple-darwin
-# (Apple Silicon, the historical default) everywhere else.
-TRIPLE="${FRPC_TARGET_TRIPLE:-}"
+# The darwin_amd64 archive's sha256 (frp's own frp_sha256_checksums.txt for
+# v0.61.1, read 2026-12-03). A FRP_VERSION bump changes it too.
+FRP_DARWIN_AMD64_SHA256="403a0ee5e92f083a863d984b7af1e9d70ba2aaa28e87f42f1fe085adf76b8491"
+
+# Resolve the Rust target triple. Explicit FRPC_TARGET_TRIPLE wins; then
+# the triple `tauri build` is building for (it sets TAURI_ENV_TARGET_TRIPLE
+# for beforeBuildCommand: `--target x86_64-apple-darwin` gives the Intel
+# app's frpc); otherwise detect Linux hosts, and default to
+# aarch64-apple-darwin (Apple Silicon, the historical default) everywhere
+# else.
+TRIPLE="${FRPC_TARGET_TRIPLE:-${TAURI_ENV_TARGET_TRIPLE:-}}"
 if [ -z "$TRIPLE" ]; then
     case "$(uname -s)" in
         Linux)
@@ -149,6 +161,55 @@ stage_from_github() {
     echo "fetch-frpc: staged frp v$FRP_VERSION (${frp_arch}) -> $DEST (${size} bytes)"
 }
 
+# ── Path D: the Intel Mac (x86_64-apple-darwin), pinned here ───────────
+# The arm64 path stays the maintainer-staged binary (Path A); the Intel
+# app's frpc is frp's darwin_amd64 build, checked against the sha256 this
+# script pins (taken from frp's own checksum file), and only a thin x86_64
+# Mach-O is staged.
+stage_darwin_x64_from_release() {
+    if [ -x "$DEST" ] && [ "$(lipo -archs "$DEST" 2>/dev/null)" = x86_64 ] \
+        && [ -f "$DEST.archive-sha256" ] && [ "$(cat "$DEST.archive-sha256")" = "$FRP_DARWIN_AMD64_SHA256" ] \
+        && [ -f "$DEST.sha256" ] && [ "$(cat "$DEST.sha256")" = "$(shasum -a 256 < "$DEST" | awk '{ print $1 }')" ]; then
+        echo "fetch-frpc: $DEST already staged from frp v$FRP_VERSION darwin_amd64 — nothing to do"
+        return 0
+    fi
+    local base="https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}"
+    local dirname="frp_${FRP_VERSION}_darwin_amd64"
+    local archive="${dirname}.tar.gz"
+    local tmp got size archs
+    tmp="$(mktemp -d)"
+    # shellcheck disable=SC2064
+    trap "rm -rf '$tmp'" EXIT
+    # FRPC_ARCHIVE_SRC: a copy of the archive already here (a box without
+    # internet, the packaging test); checked against the pin all the same.
+    if [ -n "${FRPC_ARCHIVE_SRC:-}" ]; then
+        cp "$FRPC_ARCHIVE_SRC" "$tmp/$archive"
+    else
+        echo "fetch-frpc: downloading $base/$archive"
+        curl -fsSL --retry 3 -o "$tmp/$archive" "$base/$archive"
+    fi
+    got="$(shasum -a 256 < "$tmp/$archive" | awk '{ print $1 }')"
+    if [ "$got" != "$FRP_DARWIN_AMD64_SHA256" ]; then
+        echo "fetch-frpc: FATAL — $archive is sha256 $got, pinned $FRP_DARWIN_AMD64_SHA256; refusing" >&2
+        exit 1
+    fi
+    tar -xzf "$tmp/$archive" -C "$tmp" "${dirname}/frpc"
+    size=$(wc -c < "$tmp/${dirname}/frpc")
+    if [ "$size" -lt 4000000 ]; then
+        echo "fetch-frpc: FATAL — extracted frpc is only ${size} bytes; refusing" >&2
+        exit 1
+    fi
+    archs="$(lipo -archs "$tmp/${dirname}/frpc" 2>/dev/null || true)"
+    if [ "$archs" != x86_64 ]; then
+        echo "fetch-frpc: FATAL — $archive's frpc is '${archs:-not a Mach-O}', not a thin x86_64 Mach-O; refusing" >&2
+        exit 1
+    fi
+    install -m 0755 "$tmp/${dirname}/frpc" "$DEST"
+    printf '%s\n' "$FRP_DARWIN_AMD64_SHA256" > "$DEST.archive-sha256"
+    shasum -a 256 < "$DEST" | awk '{ print $1 }' > "$DEST.sha256"
+    echo "fetch-frpc: staged frp v$FRP_VERSION (darwin amd64, pinned sha256) -> $DEST (${size} bytes)"
+}
+
 # ── Path C: the pinned frp Windows zip (x86_64), checksum-verified ──────
 # Never executed here (a .exe on a Mac/Linux box); the size check and the
 # release's sha256 manifest are what bless it.
@@ -188,6 +249,7 @@ if [ -n "${FRPC_SRC:-}" ]; then
     stage_from_local "$FRPC_SRC"
 else
     case "$TRIPLE" in
+        x86_64-apple-darwin) stage_darwin_x64_from_release ;;
         *-apple-darwin) stage_from_local "$HOME/.k2/bin/frpc" ;;
         *-linux-gnu)    stage_from_github ;;
         x86_64-pc-windows-msvc) stage_windows_from_github ;;
@@ -200,6 +262,9 @@ fi
 
 case "$TRIPLE" in
     *-windows-*) exit 0 ;; # can't run a .exe here; checksum + size checked
+    # An x86_64 Mach-O on Apple silicon runs only under Rosetta: the pinned
+    # sha256 and the thin x86_64 check above are what bless it there.
+    x86_64-apple-darwin) [ "$(uname -m)" = x86_64 ] || exit 0 ;;
 esac
 "$DEST" --version 2>/dev/null \
     && echo "fetch-frpc: sidecar reports version OK" \

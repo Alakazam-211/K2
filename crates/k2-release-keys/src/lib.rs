@@ -198,7 +198,8 @@ pub const APP_STEM: &str = env!("K2_RELEASE_APP_STEM");
 /// The release asset each `latest.json` platform installs (what release.sh
 /// and windows-patch-latest-json.sh sign); `None` = not an app update.
 /// This build's brand's names: `K2.app.tar.gz` and `K2_<v>_x64-setup.exe`
-/// for brand k2, `K5.app.tar.gz` and `K5_<v>_x64-setup.exe` for brand k5.
+/// for brand k2, `K5.app.tar.gz`, `K5_x64.app.tar.gz` (the Intel Mac's app)
+/// and `K5_<v>_x64-setup.exe` for brand k5.
 /// Never the other brand's: a K5 app does not install K2.app over itself,
 /// and K2 reaches K5 through the successor block, not as an update.
 pub fn app_update_asset(platform: &str, version: &str) -> Option<String> {
@@ -209,6 +210,9 @@ pub fn app_update_asset(platform: &str, version: &str) -> Option<String> {
 pub fn app_update_asset_for(stem: &str, platform: &str, version: &str) -> Option<String> {
     match platform {
         "darwin-aarch64" => Some(format!("{stem}.app.tar.gz")),
+        // The Intel Mac's own app (0.47.0: a separate x86_64 build, never
+        // universal), in the same release as the Apple silicon one.
+        "darwin-x86_64" => Some(format!("{stem}_x64.app.tar.gz")),
         "windows-x86_64" => Some(format!("{stem}_{version}_x64-setup.exe")),
         _ => None,
     }

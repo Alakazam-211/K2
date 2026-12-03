@@ -291,7 +291,6 @@
 1 glued crates/k5-cli/src/families/workspace/verbs/other.rs keeper: prose; a person reads "<product>-generated" beside a file in the listing, built from the brand, not a token
 
 11 cli crates/k2-core/src/app_templates/store.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
-11 cli crates/k2-core/src/contract/app.rs debt: the command name typed out, unread by the brand gate until it read past early inline test modules; use CLI_NAME or cli_name!()
 1 value crates/k2-core/src/skills/crud.rs keeper: stored; the stored agent mode, read back as the writer key (ruling 5)
 1 value crates/k2-core/src/skin_creators.rs keeper: inert; a login word reserved in every build (with owner, root, admin, system), read only by name_reserved
 1 value crates/k2-daemon/src/daemon_main.rs keeper: stored; the auth audit log names the daemon's own boot repair as its actor, read back by the audit readers

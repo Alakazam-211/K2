@@ -24,6 +24,8 @@ use serde_json::Value as J;
 use super::gen::{generated_header, kind_name, sorted_keys, ts_str, Ts};
 use super::lint::request_items;
 use super::{Catalog, Door, Effect, Exposure, HttpMethod, Reach, VerbKind, VerbRow};
+use crate::brand::PRODUCT_NAME;
+use crate::{cli_name, product_name};
 
 /// The generated route table (Rust).
 pub const APP_SURFACE_RS: &str = "crates/k2-core/src/app_surface.rs";
@@ -647,14 +649,14 @@ fn route_of(v: &VerbRow) -> String {
 /// The `k2 study app-api` page text (no shell wrapping).
 pub fn study_page(c: &Catalog) -> String {
     let mut s = String::new();
-    s.push_str("k2 study app-api — the App API (server SDK + gateway routes)\n\n");
+    s.push_str(concat!(cli_name!(), " study app-api — the App API (server SDK + gateway routes)\n\n"));
     for line in [
-        "An App's server reaches K2 through ONE door: its gateway link,",
+        concat!("An App's server reaches ", product_name!(), " through ONE door: its gateway link,"),
         "K2_GATEWAY_URL (in a wall http://127.0.0.1:8730; a --cmd service gets",
         "the daemon's loopback port). EVERY call on it carries a pass as",
         "Authorization: Bearer <pass>, POST /cli/skin/login included: this",
         "App's own (the contents of the file K2_PASS_FILE names, /run/k2/pass",
-        "in a wall; K2 rotates it every hour, so read the file per call, and",
+        concat!("in a wall; ", product_name!(), " rotates it every hour, so read the file per call, and"),
         "again on pass_invalid), or, on a guest's own calls, the session pass",
         "that guest's login returned. A login sent without the App pass is",
         "401 pass_required. Users and rooms use the App key",
@@ -663,16 +665,16 @@ pub fn study_page(c: &Catalog) -> String {
         s.push_str(line);
         s.push('\n');
     }
-    s.push_str(&format!("From K2's verb catalog, version {}.\n\n", c.catalog_version));
+    s.push_str(&format!("From {}'s verb catalog, version {}.\n\n", PRODUCT_NAME, c.catalog_version));
     for line in [
         "THE SERVER SDK (@k2/server: Node 22+, no dependencies, typed)",
-        "  Once per App (again after a K2 update), in the folder you deploy:",
-        "    k2 app sdk add <app-folder>        @k2/server into vendor/ + package.json",
-        "    k2 app sdk add <app-folder> --sew  plus Sew's chat, voice and video",
+        concat!("  Once per App (again after a ", product_name!(), " update), in the folder you deploy:"),
+        concat!("    ", cli_name!(), " app sdk add <app-folder>        @k2/server into vendor/ + package.json"),
+        concat!("    ", cli_name!(), " app sdk add <app-folder> --sew  plus Sew's chat, voice and video"),
         "                                       packages (@sew/*; Sew 0.5.0+)",
         "    npm install                        (--sew: the npm i line it prints)",
         "  The Seed carries vendor/ (never in .k2appignore): it installs offline",
-        "  and a rollback keeps its SDK. k2 app sdk --help.",
+        concat!("  and a rollback keeps its SDK. ", cli_name!(), " app sdk --help."),
         "  import { fromEnv } from '@k2/server'",
         "  const k2 = fromEnv()          // K2_GATEWAY_URL, K2_PASS_FILE, K2_APP_ID",
         "  const s = await k2.login({ username, password })   // App pass on; a guest: s.pass",
@@ -724,8 +726,8 @@ pub fn study_page(c: &Catalog) -> String {
         "  (Retry-After); 403 password_change_required on login: someone else set",
         "  that password, so no pass; send the person to changeUrl (null: your form",
         "  posts {token: changeToken, password} to password.reset), then they sign",
-        "  in again. An older @k2/server throws it: k2 app sdk add <app-folder>.",
-        "  What any id means and its fix: k2 explain <id> (k2 study app-errors).",
+        concat!("  in again. An older @k2/server throws it: ", cli_name!(), " app sdk add <app-folder>."),
+        concat!("  What any id means and its fix: ", cli_name!(), " explain <id> (", cli_name!(), " study app-errors)."),
         "",
         "BIG UPLOADS from a phone app (a Tauri app's HTTP plugin holds a whole request",
         "  in memory; one big request fails near 50 MB): the phone sends the file to",
@@ -738,19 +740,19 @@ pub fn study_page(c: &Catalog) -> String {
         "  (at: seconds since the epoch) with the person's pass, like its other calls.",
         "  Redact on the device first: no passes (k2skn_), refresh tokens, passwords,",
         "  push tokens, Authorization headers, emails, or what people wrote (Thread",
-        "  and chat text). K2 redacts again (the answer's redacted counts them) and",
+        concat!("  and chat text). ", product_name!(), " redacts again (the answer's redacted counts them) and"),
         "  trims to 64 KiB, newest lines kept (over 128 KiB: 413 too_large). 20 per",
         "  person and 300 per App an hour (429 rate_limited, error.retryAfterSecs:",
-        "  keep it and send it later); kept 14 days (k2 app set --client-logs-days).",
-        "  Read: k2 app logs <app> --client. Account deletion:",
-        "  k2 study app-account-deletion.",
+        concat!("  keep it and send it later); kept 14 days (", cli_name!(), " app set --client-logs-days)."),
+        concat!("  Read: ", cli_name!(), " app logs <app> --client. Account deletion:"),
+        concat!("  ", cli_name!(), " study app-account-deletion."),
         "",
         "RULES: one guest's pass per guest request; send it as Authorization:",
         "  Bearer (a pass in ?token= still works but lands in your own logs, and",
-        "  k2 app warnings names it); never log a pass; files are",
+        concat!("  ", cli_name!(), " app warnings names it); never log a pass; files are"),
         "  room-relative (relPath, never a host path); Apps never send Thread",
-        "  cards to people. Types: in @k2/server (from K2's verb catalog). Deploying",
-        "  and walls: k2 study app-deploys. Guests and roles: k2 study apps.",
+        concat!("  cards to people. Types: in @k2/server (from ", product_name!(), "'s verb catalog). Deploying"),
+        concat!("  and walls: ", cli_name!(), " study app-deploys. Guests and roles: ", cli_name!(), " study apps."),
     ] {
         s.push_str(line);
         s.push('\n');

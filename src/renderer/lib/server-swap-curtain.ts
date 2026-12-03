@@ -170,13 +170,21 @@ export function raiseSwapCurtain(root: HTMLElement): boolean {
   }
   lastBuildMs = performance.now() - t0
   // A press on the picture goes nowhere, and takes the curtain down; so does
-  // a key press (it goes to the live app, which should then show).
+  // the first key press. That key is consumed too (an Enter or Space must not
+  // press something on the new screen the person hasn't seen yet), except a
+  // shortcut with ⌘ or Ctrl (Settings, the server menu), which goes through.
   const onPress = (e: Event): void => {
     e.preventDefault()
     e.stopPropagation()
     dropSwapCurtain('press')
   }
-  const onKey = (): void => dropSwapCurtain('press')
+  const onKey = (e: KeyboardEvent): void => {
+    if (!e.metaKey && !e.ctrlKey) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    dropSwapCurtain('press')
+  }
   el.addEventListener('pointerdown', onPress)
   el.addEventListener('mousedown', onPress)
   el.addEventListener('click', onPress)

@@ -6,8 +6,9 @@
 // - A cog result (the window's server's name): the panel closes and the
 //   cog opens at its page and row.
 
-import { useMemo } from 'react'
+import { useMemo, useRef } from 'react'
 import { createPortal } from 'react-dom'
+import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { zenAvailable } from '@/lib/zen/zen-platform'
 import { LOCAL_SCOPE_LABEL } from '@/kessel/server-scope'
@@ -34,9 +35,13 @@ export default function PanelSearchModal({
   const cog = useCogRole()
   const serverName = useConnectHostStore((s) => (s.activeHost === 'local' ? LOCAL_SCOPE_LABEL : s.activeHost.label))
   const entries = useMemo(() => searchBoth(all, { panelOn: true, cog, serverName }), [all, cog, serverName])
+  // Over the whole window: the Browser tab's native page must not paint over it.
+  const box = useRef<HTMLDivElement>(null)
+  useBrowserOverlay({ active: true, ref: box, fullscreen: true, kind: 'modal' })
 
   return createPortal(
     <div
+      ref={box}
       role="dialog"
       aria-modal="true"
       aria-label="Search settings"

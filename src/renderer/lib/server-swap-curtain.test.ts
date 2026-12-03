@@ -258,3 +258,36 @@ describe('taking it down', () => {
     expect(curtains()).toHaveLength(0)
   })
 })
+
+describe('guard: the key that drops the curtain', () => {
+  it('is consumed, so an Enter never presses something on the new screen not yet seen', () => {
+    raiseSwapCurtain(root)
+    const reached: string[] = []
+    const note = (e: KeyboardEvent): void => void reached.push(e.key)
+    document.addEventListener('keydown', note)
+    try {
+      const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      document.body.dispatchEvent(enter)
+      expect(enter.defaultPrevented).toBe(true)
+      expect(reached).toEqual([])
+    } finally {
+      document.removeEventListener('keydown', note)
+    }
+  })
+
+  it('a shortcut with ⌘ or Ctrl still goes through (Settings, the server menu)', () => {
+    raiseSwapCurtain(root)
+    const reached: string[] = []
+    const note = (e: KeyboardEvent): void => void reached.push(e.key)
+    document.addEventListener('keydown', note)
+    try {
+      const cmdComma = new KeyboardEvent('keydown', { key: ',', metaKey: true, bubbles: true, cancelable: true })
+      document.body.dispatchEvent(cmdComma)
+      expect(cmdComma.defaultPrevented).toBe(false)
+      expect(reached).toEqual([','])
+    } finally {
+      document.removeEventListener('keydown', note)
+    }
+  })
+})
+

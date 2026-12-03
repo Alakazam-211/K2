@@ -16,11 +16,13 @@
 //! - `login status`: [`Status`].
 //!
 //! **Order.** sudo reads `/etc/sudoers.d` in name order and the last
-//! matching rule wins. So the names sort: [`OWNER_RULE_PATH`] (password,
-//! `k2-00-…`) before [`NOPASSWD_PATH`] (`k2-agents-…`, so the switch wins
-//! over the password rule when on) before the helper's own rule
-//! (`k2-root-helper`, NOPASSWD for the helper only, which stays last so no
-//! password rule ever shadows it). [`ORDER_OK`] pins this.
+//! matching rule wins. So the password rule sorts FIRST of all
+//! ([`OWNER_RULE_PATH`], `00-k2-…`): every NOPASSWD rule after it wins over
+//! it, whether K5's switch ([`NOPASSWD_PATH`], `k2-agents-…`), a drop-in
+//! written outside K5 (hosted boxes' `50-k2-customer-sudo`), or the
+//! helper's own rule (`k2-root-helper`, NOPASSWD for the helper only). So
+//! adding the owner's password rule never takes away a no-password sudo a
+//! box already had, and never shadows the helper. [`ORDER_OK`] pins this.
 //!
 //! Every file is written to a temporary name in the folder, checked with
 //! `visudo -c -q -f`, made root:root 0440, then renamed. A failed check
@@ -29,7 +31,7 @@
 use crate::paths::SUDOERS_PATH;
 
 /// The owner's own sudo rule (password, no ticket).
-pub const OWNER_RULE_PATH: &str = "/etc/sudoers.d/k2-00-owner-sudo";
+pub const OWNER_RULE_PATH: &str = "/etc/sudoers.d/00-k2-owner-sudo";
 /// "Agents can use sudo without a password".
 pub const NOPASSWD_PATH: &str = "/etc/sudoers.d/k2-agents-nopasswd";
 /// The folder.
@@ -65,6 +67,7 @@ const fn const_lt(a: &[u8], b: &[u8]) -> bool {
 }
 
 const _: () = assert!(ORDER_OK, "sudoers.d names must sort owner rule < nopasswd < helper rule");
+const _: () = assert!(const_lt(OWNER_RULE_PATH.as_bytes(), b"/etc/sudoers.d/01"), "the password rule sorts before every numbered drop-in from 01");
 
 /// A password the helper sets: printable ASCII (no space), no `:` (chpasswd's
 /// separator), [`PASSWORD_MIN`]..=[`PASSWORD_MAX`] long.
@@ -281,11 +284,13 @@ mod tests {
     }
 
     #[test]
-    fn names_sort_so_the_switch_wins_and_the_helper_rule_stays_last() {
+    fn names_sort_so_every_nopasswd_rule_wins_over_the_password_rule() {
         assert!(ORDER_OK);
-        let mut names = vec![SUDOERS_PATH, NOPASSWD_PATH, OWNER_RULE_PATH];
+        let outside = "/etc/sudoers.d/50-k2-customer-sudo";
+        let cloud = "/etc/sudoers.d/90-cloud-init-users";
+        let mut names = vec![SUDOERS_PATH, NOPASSWD_PATH, cloud, outside, OWNER_RULE_PATH];
         names.sort();
-        assert_eq!(names, vec![OWNER_RULE_PATH, NOPASSWD_PATH, SUDOERS_PATH]);
+        assert_eq!(names, vec![OWNER_RULE_PATH, outside, cloud, NOPASSWD_PATH, SUDOERS_PATH]);
         // sudo skips names with a '.' or ending in '~': ours have neither.
         for n in [OWNER_RULE_PATH, NOPASSWD_PATH] {
             let base = n.rsplit('/').next().expect("name");

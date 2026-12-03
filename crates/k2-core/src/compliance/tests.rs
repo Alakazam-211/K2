@@ -1316,3 +1316,101 @@ fn runs_record_what_they_saw_of_the_login_store() {
     assert_eq!(v, super::store::SCHEMA_VERSION);
     conn.prepare("SELECT store_seen, claim_seen FROM compliance_runs").expect("the v2 columns");
 }
+
+fn user_version(db: &Path) -> i64 {
+    let conn = rusqlite::Connection::open(db).expect("db");
+    conn.query_row("PRAGMA user_version", [], |r| r.get(0)).expect("user_version")
+}
+
+/// A v1 file plus `alters`, at `version`, holding one run that saw the store.
+fn fixture_store(tag: &str, alters: &str, version: i64) -> (TempDir, PathBuf) {
+    let dir = TempDir::new(tag);
+    let root = dir.0.join("compliance");
+    std::fs::create_dir_all(&root).expect("root");
+    let conn = rusqlite::Connection::open(root.join(super::store::DB_FILE)).expect("db");
+    conn.execute_batch(super::store::SCHEMA_V1_FOR_TESTS).expect("v1");
+    conn.execute_batch(alters).expect("alters");
+    conn.execute_batch(
+        "INSERT INTO compliance_runs (run_id, \"trigger\", triggered_by, scope, started_at, state, k2_version, server_id) \
+         VALUES ('cr_kept', 'startup', 'daemon', 'all', 1, 'ok', 't', 's')",
+    )
+    .expect("row");
+    conn.execute_batch(&format!("PRAGMA user_version = {version}")).expect("version");
+    drop(conn);
+    (dir, root)
+}
+
+/// Turning compliance on opens a fresh store twice at once (the route and
+/// the scheduler's first run). Every round ends at the latest version, with
+/// no error and no repair: the ladder runs once, under one lock. Both go
+/// through Store::open itself, on a folder that doesn't exist yet.
+#[test]
+fn two_first_opens_at_once_upgrade_the_file_once() {
+    const ROUNDS: usize = 200;
+    let dir = TempDir::new("compliance-race");
+    for round in 0..ROUNDS {
+        let root = dir.0.join(format!("r{round}")).join("compliance");
+        let db = root.join(super::store::DB_FILE);
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let workers: Vec<_> = (0..2)
+            .map(|_| {
+                let root = root.clone();
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || -> Result<u32, String> {
+                    barrier.wait();
+                    // Debug: the stage and SQLite's extended code.
+                    drop(Store::open(&root).map_err(|e| format!("{e:?}"))?);
+                    Ok(super::store::REPAIRS.with(|c| c.get()))
+                })
+            })
+            .collect();
+        for w in workers {
+            let repairs = w.join().expect("worker thread").unwrap_or_else(|e| panic!("round {round}: open failed: {e}"));
+            assert_eq!(repairs, 0, "round {round}: an open had to repair a version the other open set back");
+        }
+        assert_eq!(user_version(&db), super::store::SCHEMA_VERSION, "round {round}");
+        drop(Store::open(&root).unwrap_or_else(|e| panic!("round {round}: reopen: {e}")));
+    }
+}
+
+/// A file an earlier 0.46.20 build left stuck (both v2 columns, version 1)
+/// opens: the version is set to 2 and the data is untouched.
+#[test]
+fn a_stuck_v2_file_at_version_1_is_repaired() {
+    let (_dir, root) = fixture_store(
+        "compliance-stuck",
+        "ALTER TABLE compliance_runs ADD COLUMN store_seen INTEGER; \
+         ALTER TABLE compliance_runs ADD COLUMN claim_seen INTEGER",
+        1,
+    );
+    let conn = rusqlite::Connection::open(root.join(super::store::DB_FILE)).expect("db");
+    assert_eq!(conn.execute("UPDATE compliance_runs SET store_seen = 1", []).expect("mark seen"), 1);
+    drop(conn);
+    let store = Store::open(&root).expect("a stuck file opens");
+    let runs = store.runs(10).expect("runs");
+    assert_eq!(runs.iter().map(|r| r.run_id.as_str()).collect::<Vec<_>>(), ["cr_kept"], "the run is kept");
+    drop(store);
+    let db = root.join(super::store::DB_FILE);
+    assert_eq!(user_version(&db), super::store::SCHEMA_VERSION);
+    assert_eq!(super::store::runs_saw_login_store(&root), Some(super::store::RunsSaw::Seen), "store_seen kept");
+    drop(Store::open(&root).expect("it opens again"));
+}
+
+/// Only one of the v2 columns at version 1 isn't the known stuck state: it
+/// is refused with a clear error, and the file is left as it was.
+#[test]
+fn a_partial_v2_file_is_refused() {
+    let (_dir, root) =
+        fixture_store("compliance-partial", "ALTER TABLE compliance_runs ADD COLUMN store_seen INTEGER", 1);
+    let err = match Store::open(&root) {
+        Err(e) => e,
+        Ok(_) => panic!("a file with one of the two v2 columns opened"),
+    };
+    assert!(matches!(err, super::StoreError::SchemaMismatch(_)), "{err:?}");
+    let text = err.to_string();
+    assert!(text.contains("store_seen INTEGER") && text.contains("version 1"), "{text}");
+    let db = root.join(super::store::DB_FILE);
+    assert_eq!(user_version(&db), 1, "the version is untouched");
+    let conn = rusqlite::Connection::open(&db).expect("db");
+    assert!(conn.prepare("SELECT claim_seen FROM compliance_runs").is_err(), "nothing was added");
+}

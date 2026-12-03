@@ -152,6 +152,11 @@ pub enum StoreError {
     NewerSchema(i64),
     /// A blob's bytes don't hash to its name.
     CorruptBlob(String),
+    /// The file's tables don't match its version in a way the upgrade can
+    /// repair, so it won't guess.
+    SchemaMismatch(String),
+    /// A database step of [`Store::open`] failed; `stage` names the step.
+    Open { stage: &'static str, source: rusqlite::Error },
 }
 
 impl std::fmt::Display for StoreError {
@@ -164,6 +169,8 @@ impl std::fmt::Display for StoreError {
                 "compliance.db is schema {v}; this {PRODUCT_NAME} knows {SCHEMA_VERSION} (update {PRODUCT_NAME})"
             ),
             StoreError::CorruptBlob(h) => write!(f, "compliance store: blob {h} doesn't match its hash"),
+            StoreError::SchemaMismatch(m) => write!(f, "compliance store: {m}"),
+            StoreError::Open { stage, source } => write!(f, "compliance store: {stage}: {source}"),
         }
     }
 }
@@ -646,34 +653,91 @@ fn insert_run_on(conn: &Connection, r: &RunRow) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// How long an open waits for another opener's lock.
+const OPEN_BUSY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// The columns v2 adds to `compliance_runs`.
+const V2_RUN_COLUMNS: [&str; 2] = ["store_seen", "claim_seen"];
+
+#[cfg(test)]
+thread_local! {
+    /// Tests: how many times [`migrate`] on this thread set a stuck file's
+    /// version 1 to 2. Two first opens at once must never need it.
+    pub(crate) static REPAIRS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// Bring `conn` to [`SCHEMA_VERSION`]; a newer file is refused.
+///
+/// The whole ladder runs under one write lock (`BEGIN IMMEDIATE`), with the
+/// version read again inside it, so two first opens at once (turning
+/// compliance on: the route and the scheduler's first run) upgrade the file
+/// once. The version is never lowered. A file an earlier build left with
+/// both v2 columns at version 1 is set to 2; any other mismatch is refused.
 pub fn migrate(conn: &Connection) -> Result<()> {
+    // A current file needs nothing, so it takes no write lock.
     let v: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
     if v > SCHEMA_VERSION {
         return Err(StoreError::NewerSchema(v));
     }
-    if v < 1 {
-        conn.execute_batch(SCHEMA_V1)?;
-        conn.execute_batch("PRAGMA user_version = 1")?;
+    if v == SCHEMA_VERSION {
+        return Ok(());
     }
-    if v < 2 {
-        // Under the write lock, with the version read again inside it: two
-        // opens at once upgrade the file once.
-        conn.execute_batch("BEGIN IMMEDIATE")?;
-        let upgraded = (|| -> Result<()> {
-            let now: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-            if now < 2 {
+    // Wait for another opener's lock rather than fail at once.
+    let busy_ms: i64 = conn.query_row("PRAGMA busy_timeout", [], |r| r.get(0))?;
+    if busy_ms <= 0 {
+        conn.busy_timeout(OPEN_BUSY_TIMEOUT)?;
+    }
+    conn.execute_batch("BEGIN IMMEDIATE")?;
+    let upgraded = (|| -> Result<()> {
+        let from: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if from > SCHEMA_VERSION {
+            return Err(StoreError::NewerSchema(from));
+        }
+        if from < 1 {
+            conn.execute_batch(SCHEMA_V1)?;
+            conn.execute_batch("PRAGMA user_version = 1")?;
+        }
+        if from < 2 {
+            // Look before adding: which v2 columns are already there?
+            let mut present: Vec<(String, String)> = Vec::new();
+            let mut stmt = conn.prepare("SELECT name, type FROM pragma_table_info('compliance_runs')")?;
+            let cols = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for col in cols {
+                let (name, ty) = col?;
+                if V2_RUN_COLUMNS.contains(&name.as_str()) {
+                    present.push((name, ty));
+                }
+            }
+            drop(stmt);
+            if present.is_empty() {
                 conn.execute_batch(SCHEMA_V2)?;
-                conn.execute_batch("PRAGMA user_version = 2")?;
+            } else if from == 1
+                && present.len() == V2_RUN_COLUMNS.len()
+                && present.iter().all(|(_, ty)| ty.eq_ignore_ascii_case("INTEGER"))
+            {
+                // An earlier 0.46.20 build could add both columns and then
+                // have a second opener set the version back to 1. The columns
+                // are right and no data changes; only the number is behind.
+                eprintln!("[compliance] compliance.db had the version 2 columns at version 1; set it to version 2");
+                #[cfg(test)]
+                REPAIRS.with(|c| c.set(c.get() + 1));
+            } else {
+                let found: Vec<String> = present.iter().map(|(n, t)| format!("{n} {t}")).collect();
+                return Err(StoreError::SchemaMismatch(format!(
+                    "compliance.db is at version {from} but compliance_runs already has {}; expected none of {}, or both as INTEGER at version 1",
+                    found.join(", "),
+                    V2_RUN_COLUMNS.join(" and "),
+                )));
             }
-            Ok(())
-        })();
-        match upgraded {
-            Ok(()) => conn.execute_batch("COMMIT")?,
-            Err(e) => {
-                let _ = conn.execute_batch("ROLLBACK");
-                return Err(e);
-            }
+            conn.execute_batch("PRAGMA user_version = 2")?;
+        }
+        Ok(())
+    })();
+    match upgraded {
+        Ok(()) => conn.execute_batch("COMMIT")?,
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            return Err(e);
         }
     }
     Ok(())
@@ -734,11 +798,33 @@ impl Store {
         crate::fs_atomic::create_private_dir_all(&blobs)?;
         let db = root.join(DB_FILE);
         // Never through a link at compliance.db's path (Steward S6, 0.46.20).
-        let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW)?;
+        let at = |stage: &'static str| move |source: rusqlite::Error| StoreError::Open { stage, source };
+        let conn = Connection::open_with_flags(&db, rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW)
+            .map_err(at("open"))?;
         crate::private_fs::make_private_file(&db)?;
-        conn.busy_timeout(std::time::Duration::from_secs(5))?;
-        conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;")?;
-        migrate(&conn)?;
+        // The busy timeout comes first, so every step below waits for
+        // another opener rather than failing.
+        conn.busy_timeout(OPEN_BUSY_TIMEOUT).map_err(at("busy_timeout"))?;
+        // Two first opens at once both switch a new file to WAL. SQLite
+        // returns SQLITE_BUSY at once (no busy wait) to the one that loses
+        // the switch, so it tries again within the same timeout.
+        let deadline = std::time::Instant::now() + OPEN_BUSY_TIMEOUT;
+        loop {
+            match conn.execute_batch("PRAGMA journal_mode = WAL;") {
+                Err(e)
+                    if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                        && std::time::Instant::now() < deadline =>
+                {
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                done => break done.map_err(at("journal_mode"))?,
+            }
+        }
+        conn.execute_batch("PRAGMA synchronous = NORMAL; PRAGMA secure_delete = ON;").map_err(at("pragmas"))?;
+        migrate(&conn).map_err(|e| match e {
+            StoreError::Db(source) => StoreError::Open { stage: "upgrade", source },
+            other => other,
+        })?;
         let store = Store { root: root.to_path_buf(), conn };
         store.sweep_temp_blobs();
         Ok(store)

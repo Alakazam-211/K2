@@ -707,6 +707,8 @@ enum OriginRefusal {
     MultipleSecFetchSite,
     SecFetchSiteForeign,
     NullOriginWithoutSecFetch,
+    /// A browser's request (it sent `Sec-Fetch-Site`) with no `Origin`.
+    MissingOrigin,
     BadHost,
     ForeignOrigin,
 }
@@ -716,7 +718,9 @@ enum OriginRefusal {
 ///
 /// 1. More than one `Origin` or `Sec-Fetch-Site` header: refused.
 /// 2. `Sec-Fetch-Site`, when present, must be `same-origin` or `none`.
-///    Browsers set it and page script cannot forge it.
+///    Browsers set it and page script cannot forge it. A request with it
+///    is a browser's, and a browser sends `Origin` on every request this
+///    rule checks, so one with no `Origin` is refused (0.47.0, E5).
 /// 3. `Origin`, when present, must be this app's own origin:
 ///    `<scheme>://<Host>` (see [`request_scheme`]), default port ignored,
 ///    case-insensitive. On a loopback Host both `http://` and `https://`
@@ -753,8 +757,9 @@ fn check_request_origin(head: &str) -> Result<(), OriginRefusal> {
         }
     }
     let Some(origin) = origins.first() else {
-        // Rule 5 (no signals) or rule 2 passed with no Origin.
-        return Ok(());
+        // Rule 5 (no browser signal at all: a server caller) passes; a
+        // browser's request with no Origin doesn't (rule 2).
+        return if sec_fetch.is_empty() { Ok(()) } else { Err(OriginRefusal::MissingOrigin) };
     };
     if origin.eq_ignore_ascii_case("null") {
         return if sec_fetch.is_empty() {
@@ -2518,9 +2523,15 @@ mod tests {
     fn sec_fetch_site_and_null_origin_rules() {
         let ok = |extra: &str| check_request_origin(&req("POST", extra));
         let h = "Host: a.b.k2.dev\r\n";
-        // No Origin: Sec-Fetch-Site decides.
-        assert_eq!(ok(&format!("{h}Sec-Fetch-Site: same-origin\r\n")), Ok(()));
-        assert_eq!(ok(&format!("{h}Sec-Fetch-Site: none\r\n")), Ok(()));
+        // No Origin from a browser (it sent Sec-Fetch-Site): refused, even
+        // same-origin (0.47.0, E5: a browser always sends Origin here).
+        assert_eq!(ok(&format!("{h}Sec-Fetch-Site: same-origin\r\n")), Err(OriginRefusal::MissingOrigin));
+        assert_eq!(ok(&format!("{h}Sec-Fetch-Site: none\r\n")), Err(OriginRefusal::MissingOrigin));
+        assert_eq!(
+            ok(&format!("{h}Cookie: k2_skin_ui=abc\r\nSec-Fetch-Site: same-origin\r\n")),
+            Err(OriginRefusal::MissingOrigin)
+        );
+        assert_eq!(ok(&format!("{h}Origin: https://a.b.k2.dev\r\nSec-Fetch-Site: same-origin\r\n")), Ok(()));
         assert_eq!(
             ok(&format!("{h}Sec-Fetch-Site: same-site\r\n")),
             Err(OriginRefusal::SecFetchSiteForeign)

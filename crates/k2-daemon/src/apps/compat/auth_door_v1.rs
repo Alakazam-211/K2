@@ -17,8 +17,8 @@
 //! ```
 //!
 //! **The token never sits in the browser** (R4). On the App's public host a
-//! session is answered as a `Set-Cookie` (`k2_skin_session`, HttpOnly,
-//! Secure, SameSite=Lax) and the JSON's `access_token` and `refresh_token`
+//! session is answered as a `Set-Cookie` (`__Host-k2_skin_session`, HttpOnly,
+//! Secure, SameSite=Lax, no Domain) and the JSON's `access_token` and `refresh_token`
 //! are empty. On the gateway link (server code) they hold the K2 pass and
 //! the device refresh token; the shim's cookie adapter writes them HttpOnly.
 //!
@@ -42,7 +42,7 @@ use k2_core::skin::{self, app_login, auth_door as store, SkinLoginOutcome, SkinP
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::door::{self, Ctx, Ingress, SESSION_COOKIE};
+use super::door::{self, Ctx, Ingress, PLAIN_SESSION_COOKIE, SESSION_COOKIE};
 use super::http::{query_pairs, DoorAnswer, DoorRequest};
 
 /// A pending pass lives this long.
@@ -131,28 +131,32 @@ fn principal_by_id(id: &str) -> Option<SkinPrincipal> {
     skin::list_principals().ok()?.into_iter().find(|p| p.id == id)
 }
 
-/// The cookie that carries a session on the public host (`None`: clear it).
 /// The cookie with the same pass in its JWT shape, for server code's
 /// supabase-js (the shim's cookie adapter reads it; HttpOnly too).
-pub const JWT_COOKIE: &str = "k2_skin_jwt";
+/// Host-only, like [`SESSION_COOKIE`] (0.47.0).
+pub const JWT_COOKIE: &str = "__Host-k2_skin_jwt";
+
+/// [`JWT_COOKIE`]'s name before 0.47.0: never set any more, only cleared.
+pub const PLAIN_JWT_COOKIE: &str = "k2_skin_jwt";
 
 /// Both session cookies on an answer: the pass (for the pass's life) and
-/// its JWT shape (for the token's, at most an hour) (`None`: clear both).
+/// its JWT shape (for the token's, at most an hour) (`None`: clear both,
+/// and their pre-0.47.0 names with them).
 fn with_cookies(a: DoorAnswer, value: Option<(&str, &str, i64, i64)>) -> DoorAnswer {
     match value {
-        Some((pass, jwt, pass_age, jwt_age)) => a.header("Set-Cookie", cookie(Some((pass, pass_age)))).header(
-            "Set-Cookie",
-            format!("{JWT_COOKIE}={jwt}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={}", jwt_age.max(0)),
-        ),
-        None => a.header("Set-Cookie", cookie(None)).header("Set-Cookie", format!("{JWT_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0")),
+        Some((pass, jwt, pass_age, jwt_age)) => {
+            a.header("Set-Cookie", cookie(SESSION_COOKIE, pass, pass_age)).header("Set-Cookie", cookie(JWT_COOKIE, jwt, jwt_age))
+        }
+        None => [SESSION_COOKIE, JWT_COOKIE, PLAIN_SESSION_COOKIE, PLAIN_JWT_COOKIE]
+            .iter()
+            .fold(a, |a, name| a.header("Set-Cookie", cookie(name, "", 0))),
     }
 }
 
-fn cookie(value: Option<(&str, i64)>) -> String {
-    match value {
-        Some((v, max_age)) => format!("{SESSION_COOKIE}={v}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={}", max_age.max(0)),
-        None => format!("{SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0"),
-    }
+/// One session cookie on the App's public host (always https): HttpOnly,
+/// Secure, `Path=/`, never a `Domain`, which a `__Host-` name requires.
+fn cookie(name: &str, value: &str, max_age: i64) -> String {
+    format!("{name}={value}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age={}", max_age.max(0))
 }
 
 /// A session's token (issued now: [`door::session_token`]), the token's
@@ -315,7 +319,12 @@ fn holder(req: &DoorRequest, ctx: &Ctx) -> Result<Option<Holder>, DoorAnswer> {
         return from(b, true);
     }
     if public {
-        if let Some(c) = req.cookie(SESSION_COOKIE) {
+        if let Some(c) = door::session_cookie(req) {
+            // A write that rides the cookie needs an Origin (the door has
+            // already refused a foreign one): a browser always sends one.
+            if req.is_write() && req.header("origin").is_none() {
+                return Err(gerr(403, "origin_required", "a write with the session cookie needs an Origin header"));
+            }
             return from(&c, false);
         }
     }

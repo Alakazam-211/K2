@@ -562,8 +562,9 @@ async fn tunnel_login_attested_bad_creds_401_good_creds_200_with_edge_audit() {
         assert!(json["token"].as_str().is_some_and(|t| !t.is_empty()));
         assert_eq!(json["mustChangePassword"], false);
         let cookie = r.header("Set-Cookie").expect("web login sets the session cookie");
-        assert!(cookie.starts_with("k2_session="), "{cookie}");
+        assert!(cookie.starts_with("__Host-k2_session="), "https via edge → the host-only name; {cookie}");
         assert!(cookie.contains("Secure"), "https via edge → Secure; {cookie}");
+        assert!(cookie.contains("Path=/") && !cookie.to_ascii_lowercase().contains("domain="), "{cookie}");
         assert_eq!(connect_users::lockout_failed_count("edgeuser"), 0, "success clears the counter");
 
         let logins = audit_events_for("login");
@@ -2156,6 +2157,18 @@ async fn the_origin_gate_on_the_tunnel_judges_by_the_real_host() {
         let web_origin = format!("Origin: https://{}", k2_core::hosts::app_host(SUB));
         let r = whoami(d.tunnel_port, &[&host, &web_origin, "X-K2-Client: web"]);
         assert_eq!(r.status, 200, "the hosted web client through the edge; body={}", r.body);
+
+        // 0.47.0 (E5): rule 2 counts only this box's own label. Another
+        // label's Host and its web client origin are refused here.
+        let other_host = format!("Host: other{}", k2_core::hosts::ZONE_SUFFIX);
+        let other_origin = format!("Origin: https://{}", k2_core::hosts::app_host("other"));
+        refused(&whoami(d.tunnel_port, &[&other_host, &other_origin, "X-K2-Client: web"]), "another label's web client origin");
+
+        // A state-changing cookie request with no Origin is refused, even
+        // one that says same-origin.
+        let r = http(d.tunnel_port, "POST", "/cli/auth/logout", Some(""), &[&cookie, &host, "X-K2-Client: web", "Sec-Fetch-Site: same-origin"]);
+        refused(&r, "a cookie POST with no Origin");
+        assert_eq!(connect_users::validate_session(&token).as_deref(), Some("fwdorigin"), "the refused logout ended nothing");
 
         // Loopback (a local reverse proxy): as before.
         let r = whoami(d.port, &fake);

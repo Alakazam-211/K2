@@ -116,9 +116,22 @@ pub struct Ctx {
     pub ingress: Ingress,
 }
 
-/// The App session cookie a browser carries (the server SDK's default name,
-/// `sdk/server/src/client.ts` `guestFrom`).
-pub const SESSION_COOKIE: &str = "k2_skin_session";
+/// The App session cookie a browser carries on the App's public host
+/// (https only): host-only, so no sibling site can set or read it (0.47.0;
+/// the server SDK's `guestFrom` and `@k2/supabase` read it first).
+pub const SESSION_COOKIE: &str = "__Host-k2_skin_session";
+
+/// The App session cookie's name before 0.47.0, still read while
+/// `routes::http::LEGACY_NAMES_ON_HTTPS` is on, and only when the request
+/// has no [`SESSION_COOKIE`]. Never set any more.
+pub const PLAIN_SESSION_COOKIE: &str = "k2_skin_session";
+
+/// The App session cookie's value: [`SESSION_COOKIE`], else (the legacy
+/// window open) [`PLAIN_SESSION_COOKIE`].
+pub fn session_cookie(req: &DoorRequest) -> Option<String> {
+    req.cookie(SESSION_COOKIE)
+        .or_else(|| crate::routes::http::LEGACY_NAMES_ON_HTTPS.then(|| req.cookie(PLAIN_SESSION_COOKIE)).flatten())
+}
 
 /// The publishable key's prefix (PRD §4): not a secret, it names the App
 /// and grants nothing by itself. It replaces Supabase's anon key.
@@ -615,7 +628,7 @@ pub fn resolve(req: &DoorRequest, ctx: &Ctx) -> Result<Resolved, DoorAnswer> {
         return Ok(person(app, pass, device));
     }
     if !link {
-        if let Some(raw) = req.cookie(SESSION_COOKIE) {
+        if let Some(raw) = session_cookie(req) {
             let Some(pass) = k2_core::skin::resolve_skin_token(&raw).filter(|p| p.session && p.app == svc) else {
                 return Err(refuse(401, "session_expired", "the session cookie is not a live session of this App", Some("sign in again")));
             };

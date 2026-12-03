@@ -176,6 +176,18 @@ fn futures_block<F: std::future::Future>(fut: F) -> F::Output {
     tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(fut))
 }
 
+/// This box's tunnel label: the hosted web client's origin
+/// `https://<label>.app.k2.dev` counts for Host `<label>.k2.dev` only when
+/// `<label>` is the box's own (0.47.0, E5).
+fn own_tunnel_label(label: &str) {
+    k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
+        token: "tok".to_string(),
+        subdomain: label.to_string(),
+        ..Default::default()
+    })
+    .expect("seed tunnel config");
+}
+
 fn with_temp_home<F: FnOnce(&std::path::Path)>(f: F) {
     let prev = std::env::var_os("HOME");
     let nanos = std::time::SystemTime::now()
@@ -421,6 +433,7 @@ async fn get_to_every_formerly_get_write_is_405_and_changes_nothing() {
 async fn cookie_only_requests_must_come_from_the_servers_own_origin() {
     let _g = lock();
     with_temp_home(|_| {
+        own_tunnel_label("rosson");
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let member = provision(d.port, &format!("cm{}", &uuid::Uuid::new_v4().to_string()[..6]), "member");
         let cookie = format!("Cookie: k2_session={member}");
@@ -463,6 +476,12 @@ async fn cookie_only_requests_must_come_from_the_servers_own_origin() {
             let h = format!("Sec-Fetch-Site: {sfs}");
             let r = req(d.port, "POST", "/cli/workspace/set", host, &[&cookie, xfp, "X-K2-Client: web", &h], Some(&pin("1")));
             assert_origin_refused(&r, sfs);
+        }
+        // 0.47.0 (E5): no Origin at all on a state-changing cookie request
+        // → refused, even when the browser says same-origin.
+        for extra in ["Sec-Fetch-Site: same-origin", "Sec-Fetch-Site: none", "X-K2-CSRF: web"] {
+            let r = req(d.port, "POST", "/cli/workspace/set", host, &[&cookie, xfp, "X-K2-Client: web", extra], Some(&pin("1")));
+            assert_origin_refused(&r, &format!("no Origin ({extra})"));
         }
         assert_eq!(col_i64(&id, "pinned"), 0, "refused POSTs wrote");
 
@@ -530,6 +549,7 @@ async fn cookie_only_requests_must_come_from_the_servers_own_origin() {
 async fn cookie_websocket_upgrades_must_come_from_the_servers_own_origin() {
     let _g = lock();
     with_temp_home(|_| {
+        own_tunnel_label("rosson");
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let member = provision(d.port, &format!("ws{}", &uuid::Uuid::new_v4().to_string()[..6]), "member");
         let cookie = format!("Cookie: k2_session={member}");
@@ -731,6 +751,7 @@ async fn activity_hook_routes_refuse_foreign_origin_cookies() {
 async fn activity_snapshot_get_refuses_foreign_origin_cookies() {
     let _g = lock();
     with_temp_home(|_| {
+        own_tunnel_label("rosson");
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let member = provision(d.port, &format!("sn{}", &uuid::Uuid::new_v4().to_string()[..6]), "member");
         let cookie = format!("Cookie: k2_session={member}");
@@ -859,6 +880,7 @@ async fn thread_activity_get_refuses_foreign_origin_cookies() {
 async fn settings_reset_and_owner_only_keys_need_the_owner() {
     let _g = lock();
     with_temp_home(|_| {
+        own_tunnel_label("rosson");
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let tag = &uuid::Uuid::new_v4().to_string()[..6];
         let member = provision(d.port, &format!("lm5m{tag}"), "member");

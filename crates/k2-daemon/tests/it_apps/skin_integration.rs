@@ -1905,13 +1905,25 @@ async fn skin_login_session_cookie_logout_and_host_fold() {
             grid.body
         );
 
-        let logout = http_host_ex(
+        // 0.47.0 (E5): a cookie logout with no Origin is refused and
+        // ends nothing; the page's own Origin signs out.
+        let no_origin = http_host_ex(
             port,
             "POST",
             "/cli/skin/logout",
             Some("{}"),
             "skin.rosson.k2.dev",
             &format!("Cookie: k2_skin_session={token}"),
+        );
+        assert_eq!(no_origin.status, 403, "{}", no_origin.body);
+        assert!(no_origin.body.contains("origin_refused"), "{}", no_origin.body);
+        let logout = http_host_ex(
+            port,
+            "POST",
+            "/cli/skin/logout",
+            Some("{}"),
+            "skin.rosson.k2.dev",
+            &format!("Cookie: k2_skin_session={token}\r\nOrigin: https://skin.rosson.k2.dev"),
         );
         assert_eq!(logout.status, 200, "{}", logout.body);
         let clear = header_value(&logout.headers, "set-cookie").expect("clear cookie");

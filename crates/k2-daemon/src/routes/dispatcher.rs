@@ -1484,7 +1484,7 @@ async fn handle_one_request(
     // `token_ok` / `extract_token` call site accepts the cookie without
     // a signature change. Preference: Bearer > ?token= > k2_session cookie.
     // `cookie_only` drives the CSRF gate below.
-    let (query, cookie_only) = super::http::effective_auth_query(query, &req);
+    let (query, cookie_only) = super::http::effective_auth_query(query, &req, request_secure);
     // Own the header blob for the CSRF gate (needs header re-check after
     // path is known) and for login web-mode detection.
     let headers_blob = req.to_string();
@@ -1629,12 +1629,21 @@ async fn handle_one_request(
     // grid/bytes, overlay, fs, activity, chat transcript, awareness, ops
     // stream) — must come from this server's own origin (same Host or
     // X-Forwarded-Host, `https://<label>.<zones.app>` for Host
-    // `<label>.<zones.label>` (app.k2.dev/k2.dev in brand k2, app.k5.dev/k5.dev in brand k5), or the Tauri webview), or carry
-    // `Sec-Fetch-Site: same-origin|none` when it has no Origin. `k2.dev` is
+    // `<label>.<zones.label>` when `<label>` is this box's own tunnel label
+    // (app.k2.dev/k2.dev in brand k2, app.k5.dev/k5.dev in brand k5), or the Tauri webview).
+    // A read with no Origin passes with `Sec-Fetch-Site: same-origin|none`
+    // or none; a state-changing method with no Origin is refused (0.47.0,
+    // E5: browsers send Origin on every POST/PUT/PATCH/DELETE). `k2.dev` is
     // not a public suffix, so SameSite does not stop a sibling `*.k2.dev`
     // page, and `X-K2-Client` is forged by the edge Worker. Refused BEFORE
     // any upgrade or handler.
-    if let Some(r) = super::http::cookie_origin_gate(cookie_gated, &headers_blob, &forwarded) {
+    // Rule 2 (the hosted web client's edge host) counts only this box's own
+    // label; read only when the gate has a cookie to judge.
+    let own_label = cookie_gated
+        .then(|| k2_core::tunnel::config::load().ok().map(|c| c.subdomain.trim().to_ascii_lowercase()))
+        .flatten()
+        .filter(|l| !l.is_empty());
+    if let Some(r) = super::http::cookie_origin_gate(cookie_gated, &method, &headers_blob, &forwarded, own_label.as_deref()) {
         let _ = stream.read(&mut buf).await;
         super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         return DispatchOutcome::Done;
@@ -5342,15 +5351,8 @@ async fn handle_one_request(
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e));
-            let clear = super::http::skin_session_cookie_clear_value(request_secure);
-            super::http::send_response_with_cookie(
-                &mut *stream,
-                r.status,
-                r.content_type,
-                &r.body,
-                Some(&clear),
-            )
-            .await;
+            let clear = super::http::skin_session_cookie_clear_lines(request_secure);
+            super::http::send_response_with_headers(&mut *stream, r.status, r.content_type, &r.body, &clear).await;
         }
         // POST /cli/skin/password/forgot — owner | platform --name.
         // Exact arm before `/cli/skin*` so the roster prefix cannot 403
@@ -5792,15 +5794,8 @@ async fn handle_one_request(
                     if web_client_header { "web" } else { "api" },
                 ));
             }
-            let clear = super::http::session_cookie_clear_value(request_secure);
-            super::http::send_response_with_cookie(
-                &mut *stream,
-                r.status,
-                r.content_type,
-                &r.body,
-                Some(&clear),
-            )
-            .await;
+            let clear = super::http::session_cookie_clear_lines(request_secure);
+            super::http::send_response_with_headers(&mut *stream, r.status, r.content_type, &r.body, &clear).await;
         }
         // phone-web-off (2026-10-24): Companion pairing. See
         // `crate::connect_device_routes` for the contract.

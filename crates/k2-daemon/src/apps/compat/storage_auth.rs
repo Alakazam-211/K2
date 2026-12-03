@@ -28,8 +28,9 @@ use super::door_config::DoorConfig;
 use super::storage_err::{SResult, StorageError};
 use super::storage_pg::{Caller, DbRole};
 
-/// The App session cookie the server SDK sets (`sdk/server`, `guestFrom`).
-pub const SESSION_COOKIE: &str = "k2_skin_session";
+/// The App session cookie (`door::SESSION_COOKIE`, host-only), and its
+/// pre-0.47.0 name, read only without it and while the legacy window is open.
+pub use super::door::{PLAIN_SESSION_COOKIE, SESSION_COOKIE};
 /// The App-key scope that runs as `service_role` (lane C mints it).
 pub const SCOPE_SERVICE: &str = "service";
 
@@ -158,7 +159,11 @@ pub fn resolve(app: &AppFacts, b: &DoorConfig, via: Via, r: &ReqAuth, look: &Loo
         return Err(StorageError::invalid_jwt("invalid credential"));
     }
     // 3. The session cookie (the public host only: the link carries none).
-    if let Some(pass) = r.cookie.as_deref().and_then(|c| cookie_value(c, SESSION_COOKIE)) {
+    let session = r.cookie.as_deref().and_then(|c| {
+        cookie_value(c, SESSION_COOKIE)
+            .or_else(|| crate::routes::http::LEGACY_NAMES_ON_HTTPS.then(|| cookie_value(c, PLAIN_SESSION_COOKIE)).flatten())
+    });
+    if let Some(pass) = session {
         if via == Via::Public && is_write(&r.method) {
             let ok = r.origin.as_deref().is_some_and(|o| origin_ok(o, r.host.as_deref(), &b.origins));
             if !ok {
@@ -459,8 +464,11 @@ mod tests {
 
     #[test]
     fn cookies_and_origins_parse() {
-        assert_eq!(cookie_value("a=1; k2_skin_session=k2skn_x.y ;b=2", SESSION_COOKIE), Some("k2skn_x.y"));
-        assert_eq!(cookie_value("k2_skin_sessionX=1", SESSION_COOKIE), None);
+        assert_eq!(cookie_value("a=1; k2_skin_session=k2skn_x.y ;b=2", PLAIN_SESSION_COOKIE), Some("k2skn_x.y"));
+        assert_eq!(cookie_value("k2_skin_sessionX=1", PLAIN_SESSION_COOKIE), None);
+        assert_eq!(SESSION_COOKIE, "__Host-k2_skin_session");
+        assert_eq!(cookie_value("a=1; __Host-k2_skin_session=k2skn_h ;b=2", SESSION_COOKIE), Some("k2skn_h"));
+        assert_eq!(cookie_value("a=1; k2_skin_session=k2skn_x", SESSION_COOKIE), None, "the old name is not the new one");
         assert!(origin_ok("https://jobs.box.k2.dev/", Some("jobs.box.k2.dev"), &[]));
         assert!(!origin_ok("http://jobs.box.k2.dev", Some("jobs.box.k2.dev"), &[]), "plain http never matches");
         assert!(!origin_ok("null", Some("jobs.box.k2.dev"), &[]));

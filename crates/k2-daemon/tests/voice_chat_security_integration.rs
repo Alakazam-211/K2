@@ -111,6 +111,9 @@ fn forms(tok: &str, method: &str) -> Vec<(&'static str, String, Vec<(&'static st
     let mut cookie = vec![("Cookie", format!("k2_session={tok}")), ("Sec-Fetch-Site", "same-origin".to_string())];
     if method == "POST" {
         cookie.push(("X-K2-Client", "web".to_string()));
+        // A browser's POST carries its Origin (one with none is refused
+        // before the role gate since 0.47.0).
+        cookie.push(("Origin", "http://127.0.0.1".to_string()));
     }
     vec![
         ("bearer", String::new(), vec![("Authorization", format!("Bearer {tok}"))]),

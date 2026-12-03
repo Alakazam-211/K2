@@ -32,18 +32,30 @@ use sha2::Sha256;
 
 use crate::cli_response::CliResponse;
 
-/// The Connect door's known-device cookie.
-pub const CONNECT_COOKIE: &str = "k2_known_device";
-/// The App-user door's known-device cookie.
-pub const APP_COOKIE: &str = "k2_app_known_device";
+/// The Connect door's known-device cookie over https (host-only; see
+/// `routes::http`'s cookie names, 0.47.0).
+pub const CONNECT_COOKIE: &str = "__Host-k2_known_device";
+/// The App-user door's known-device cookie over https.
+pub const APP_COOKIE: &str = "__Host-k2_app_known_device";
+/// The Connect door's known-device cookie over plain http, and its name
+/// before 0.47.0. Still read on https: a known-device token is signed by
+/// this server for one login, so one under this name that a sibling site
+/// could set proves nothing it couldn't prove under the other name.
+pub const PLAIN_CONNECT_COOKIE: &str = "k2_known_device";
+/// The App-user door's known-device cookie over plain http (and before 0.47.0).
+pub const PLAIN_APP_COOKIE: &str = "k2_app_known_device";
 /// The machine-readable code of a locked sign-in.
 pub const LOCKED_CODE: &str = "signin_locked";
 const TOKEN_VERSION: &str = "v1";
 
-fn cookie_name(door: Door) -> &'static str {
-    match door {
-        Door::Connect => CONNECT_COOKIE,
-        Door::App => APP_COOKIE,
+/// The name `door`'s known-device cookie is set under: `__Host-` over
+/// https (`secure`), the plain name over plain http.
+fn cookie_name(door: Door, secure: bool) -> &'static str {
+    match (door, secure) {
+        (Door::Connect, true) => CONNECT_COOKIE,
+        (Door::Connect, false) => PLAIN_CONNECT_COOKIE,
+        (Door::App, true) => APP_COOKIE,
+        (Door::App, false) => PLAIN_APP_COOKIE,
     }
 }
 
@@ -131,17 +143,20 @@ fn cookie_values<'a>(headers_blob: &'a str, name: &'a str) -> impl Iterator<Item
 /// one), for `door`.
 pub fn known_for(door: Door, headers_blob: &str) -> Option<String> {
     let now = guard::now_secs();
-    cookie_values(headers_blob, cookie_name(door)).find_map(|t| verify(door, t, now))
+    let head = crate::routes::http::request_head(headers_blob);
+    cookie_values(head, cookie_name(door, true))
+        .chain(cookie_values(head, cookie_name(door, false)))
+        .find_map(|t| verify(door, t, now))
 }
 
 /// A `Set-Cookie:` header line (with its CRLF) naming `account` as known
 /// on this browser for 30 days; empty when no key could be made.
 pub fn set_cookie_line(door: Door, account: &str, secure: bool) -> String {
     let Some(token) = mint(door, account, guard::now_secs()) else { return String::new() };
+    let name = cookie_name(door, secure);
     let secure = if secure { "; Secure" } else { "" };
     format!(
-        "Set-Cookie: {}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}{secure}\r\n",
-        cookie_name(door),
+        "Set-Cookie: {name}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={}{secure}\r\n",
         guard::KNOWN_DEVICE_SECS
     )
 }

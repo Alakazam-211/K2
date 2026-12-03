@@ -1746,6 +1746,9 @@ async fn web_login_via_header_sets_cookie_and_secure_with_forwarded_proto() {
             cookie.contains("Secure"),
             "Secure required when X-Forwarded-Proto: https: {cookie}"
         );
+        // 0.47.0 (E5): over https the session cookie is host-only.
+        assert!(cookie.starts_with("__Host-k2_session="), "{cookie}");
+        assert!(cookie.contains("Path=/") && !cookie.to_ascii_lowercase().contains("domain="), "{cookie}");
     });
 }
 
@@ -1828,7 +1831,20 @@ async fn cookie_only_post_without_csrf_header_is_403() {
             "CSRF rejection must not revoke the session"
         );
 
-        // Same POST with X-K2-Client: web → 200 + clear cookie.
+        // 0.47.0 (E5): with X-K2-Client but no Origin → 403 origin_refused
+        // (a browser sends Origin on every POST); the session stays live.
+        let r1 = http_with_headers(
+            d.port,
+            "POST",
+            "/cli/auth/logout",
+            Some(""),
+            &[&format!("Cookie: k2_session={session}"), "X-K2-Client: web", "Sec-Fetch-Site: same-origin"],
+        );
+        assert_eq!(r1.status, 403, "a cookie POST with no Origin → 403; body={}", r1.body);
+        assert!(r1.body.contains("origin_refused"), "{}", r1.body);
+        assert_eq!(connect_users::validate_session(&session), Some("csrfuser".to_string()));
+
+        // Same POST with X-K2-Client: web and this server's Origin → 200 + clear cookie.
         let r2 = http_with_headers(
             d.port,
             "POST",
@@ -1837,6 +1853,7 @@ async fn cookie_only_post_without_csrf_header_is_403() {
             &[
                 &format!("Cookie: k2_session={session}"),
                 "X-K2-Client: web",
+                "Origin: http://127.0.0.1",
             ],
         );
         assert_eq!(

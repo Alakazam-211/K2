@@ -109,6 +109,35 @@ fn known_for_reads_the_doors_cookie_among_others() {
     assert_eq!(known_for(Door::Connect, &spoof), None);
 }
 
+/// E5 (0.47.0): over https every sign-in cookie is `__Host-` named and
+/// `Secure` with no `Domain`; the known-device cookie is read under either
+/// name (it is signed for one login, so its name proves nothing).
+#[test]
+fn over_https_the_sign_in_cookies_are_host_only() {
+    let _h = home();
+    let ok = CliResponse::ok_json(serde_json::json!({ "token": "abc123", "username": "ada" }).to_string());
+    let web = connect_login_headers(&ok, true, true);
+    assert!(web.contains("Set-Cookie: __Host-k2_session=abc123;"), "{web}");
+    assert!(web.contains(&format!("Set-Cookie: {CONNECT_COOKIE}=v1.")), "{web}");
+    assert!(CONNECT_COOKIE.starts_with("__Host-") && APP_COOKIE.starts_with("__Host-"));
+    for line in web.lines() {
+        assert!(line.contains("; Secure") && line.contains("Path=/;"), "{line}");
+        assert!(!line.to_ascii_lowercase().contains("domain"), "{line}");
+    }
+    assert!(!web.contains("Set-Cookie: k2_session=") && !web.contains(&format!("Set-Cookie: {PLAIN_CONNECT_COOKIE}=")), "{web}");
+    let now = guard::now_secs();
+    let t = mint(Door::Connect, "ada", now).expect("token");
+    for name in [CONNECT_COOKIE, PLAIN_CONNECT_COOKIE] {
+        assert_eq!(known_for(Door::Connect, &format!("Host: x\r\nCookie: {name}={t}\r\n")).as_deref(), Some("ada"), "{name}");
+    }
+    let app = app_login_headers(
+        &crate::skin_routes::SkinLoginReply { response: CliResponse::ok_json("{}".to_string()), token: Some("k2skn_abc".into()), location: None, retry_after: None },
+        Some("ada"),
+        true,
+    );
+    assert!(app.contains("Set-Cookie: __Host-k2_skin_session=k2skn_abc;") && app.contains("; Secure"), "{app}");
+}
+
 #[test]
 fn the_cookie_line_is_http_only_and_lasts_thirty_days() {
     let _h = home();
@@ -143,12 +172,12 @@ fn a_successful_connect_login_sets_the_session_and_known_device_cookies() {
     let ok = CliResponse::ok_json(serde_json::json!({ "token": "abc123", "username": "ada" }).to_string());
     let web = connect_login_headers(&ok, true, false);
     assert!(web.contains("Set-Cookie: k2_session=abc123;"), "{web}");
-    assert!(web.contains(&format!("Set-Cookie: {CONNECT_COOKIE}=v1.")), "{web}");
+    assert!(web.contains(&format!("Set-Cookie: {PLAIN_CONNECT_COOKIE}=v1.")), "{web}");
     assert!(!web.contains("Retry-After"), "{web}");
     let api = connect_login_headers(&ok, false, false);
     assert_eq!(api, "", "an API client gets no cookie at all");
     // The cookie it set proves exactly that login.
-    let token = web.split(&format!("{CONNECT_COOKIE}=")).nth(1).and_then(|r| r.split(';').next()).expect("token");
+    let token = web.split(&format!("{PLAIN_CONNECT_COOKIE}=")).nth(1).and_then(|r| r.split(';').next()).expect("token");
     assert_eq!(verify(Door::Connect, token, guard::now_secs()).as_deref(), Some("ada"));
     // A 401 sets nothing.
     let bad = CliResponse { status: "401 Unauthorized", content_type: "application/json", body: r#"{"error":"invalid username or password"}"#.into() };

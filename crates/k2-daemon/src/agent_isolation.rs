@@ -1316,13 +1316,14 @@ pub fn needs_socket_body() -> String {
 /// Inert when identity is unavailable (the emergency off-switch included).
 pub fn tcp_refusal(query: &str, head: &str, peer: Option<std::net::SocketAddr>, ingress: &str) -> Option<String> {
     agent_cgroup::availability().ok()?;
-    let (folded, _) = crate::routes::http::effective_auth_query(query, head);
+    // `secure: false`: the fold reads every session cookie name (the
+    // `__Host-` one first); the check below sees all of them anyway.
+    let (folded, _) = crate::routes::http::effective_auth_query(query, head, false);
     let mut seen: Vec<String> = Vec::new();
     seen.extend(crate::routes::http::extract_token(&folded).map(str::to_string));
     seen.extend(crate::routes::http::extract_token(query).map(str::to_string));
     seen.extend(crate::routes::http::extract_bearer(head).map(str::to_string));
-    seen.extend(crate::routes::http::extract_session_cookie(head).map(str::to_string));
-    seen.extend(crate::routes::http::extract_skin_session_cookie(head).map(str::to_string));
+    seen.extend(crate::routes::http::all_session_cookie_values(head).into_iter().map(str::to_string));
     for t in seen.iter().filter(|t| t.contains('.')) {
         let Some((sid, ws)) = crate::session_token::bound_agent_of_bearer(t) else { continue };
         if is_forward_from(peer, &sid) {

@@ -132,8 +132,9 @@ fn cookie_secure_follows_the_connections_own_scheme() {
 
 // ── Family 2: the cookie Origin gate (X-Forwarded-Host) ─────────────
 
+/// The gate on a box whose tunnel label is [`SUB`]; every `req` is a POST.
 fn gate(head: &str, facts: &Facts) -> &'static str {
-    match cookie_origin_gate(true, head, facts) {
+    match cookie_origin_gate(true, "POST", head, facts, Some(SUB)) {
         None => "pass",
         Some(r) => {
             assert_eq!(r.status, "403 Forbidden", "{}", r.body);
@@ -164,7 +165,7 @@ fn origin_gate_on_the_tunnel_ignores_a_forwarded_host() {
     let head = req("Host: rosson.k2.dev\r\nX-Forwarded-Host: evil.example\r\nX-Forwarded-Proto: https\r\nOrigin: https://evil.example\r\n");
     let unsigned = Facts::new(TUNNEL, lo(), none);
     assert_eq!(gate(&head, &unsigned), "403", "the gate's Facts on the tunnel: judged by its real Host");
-    assert!(!origin_allowed("https://evil.example", &head, &unsigned));
+    assert!(!origin_allowed("https://evil.example", &head, &unsigned, Some(SUB)));
     assert_eq!(unsigned.forwarded_host(&head), None);
     assert_eq!(unknown_or_unsigned_host(&unsigned, &head), "rosson.k2.dev");
 

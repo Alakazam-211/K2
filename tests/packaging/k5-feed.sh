@@ -1,0 +1,313 @@
+#!/usr/bin/env bash
+# scripts/k5-feed.sh (0.47.0 checklist H6, H7's release side, H11): K5's
+# release onto dl.k5.dev (write-once files, then the pointers, signature
+# first when signed; every file read back over its public URL, the pointers
+# at the brand's own feed URLs), the GitHub fallback tag k5-feed (never
+# Latest, never K2's), and release-complete.json. Brand k2 does nothing.
+#
+# How: a gh stand-in keeps releases as folders; a curl stand-in plays k2dl
+# (PUT: the token header, sha256, write-once 409, signature-first 409) and
+# the public web (GET), serving k2dl's paths at the brand's URLs the way
+# K2 Web's Caddy is asked to. The script runs from a small git repo copy
+# with the release tag (complete checks the commit). Hermetic, loud.
+# Bites: K5_FEED_SCRIPT names another copy of the script.
+# Run with: bash tests/packaging/k5-feed.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SCRIPT="${K5_FEED_SCRIPT:-$ROOT/scripts/k5-feed.sh}"
+command -v minisign >/dev/null || { echo "FAIL: minisign is needed" >&2; exit 1; }
+pass=0
+fail=0
+ok() { echo "  PASS: $1"; pass=$((pass + 1)); }
+bad() { echo "  FAIL: $1" >&2; fail=$((fail + 1)); }
+show() { printf '%s\n' "$1" | sed 's/^/      | /' >&2; }
+
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/k5-feed-test.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+FAKE="$WORK/github"; WEB="$WORK/web"; STUBS="$WORK/stubs"; LOG="$WORK/calls.log"; R="$WORK/repo"
+mkdir -p "$FAKE" "$WEB" "$STUBS"
+REPO="Alakazam-211/K2"
+V=0.47.0
+DL="https://dl.k5.dev/k5/releases/download"
+
+# The repo copy the script runs from (its tag v0.47.0 is the release commit).
+mkdir -p "$R/scripts/lib" "$R/crates/k2-release-keys/src" "$R/brand"
+cp "$SCRIPT" "$R/scripts/k5-feed.sh"
+cp "$ROOT/scripts/lib/release-repo.sh" "$ROOT/scripts/lib/sign-updater.sh" "$ROOT/scripts/lib/k2-signer.sh" "$R/scripts/lib/"
+cp "$ROOT/scripts/brand-values.mjs" "$R/scripts/"
+cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" "$R/brand/"
+minisign -G -W -p "$WORK/u2.pub" -s "$WORK/u2.key" >/dev/null 2>&1
+PUB="$(sed -n 2p "$WORK/u2.pub")"
+KID="$(python3 -I -c 'import base64,sys; print(base64.b64decode(sys.argv[1])[2:10][::-1].hex().upper())' "$PUB")"
+cp "$ROOT/crates/k2-release-keys/src/lib.rs" "$R/crates/k2-release-keys/src/"
+# The tree whose update keys check signatures (K2_UPDATER_SRC_ROOT): the test key.
+KEYTREE="$WORK/keytree"; mkdir -p "$KEYTREE/crates/k2-release-keys/src"
+printf '// BEGIN UPDATER_KEYS\nTrustedKey {\n        role: "primary",\n        key_id: "%s",\n        public_key_b64: "%s",\n    },\n// END UPDATER_KEYS\n' "$KID" "$PUB" \
+    >"$KEYTREE/crates/k2-release-keys/src/lib.rs"
+git -C "$R" init -q && git -C "$R" add -A && git -C "$R" -c user.name=t -c user.email=t@example.invalid commit -qm t && git -C "$R" tag "v$V"
+COMMIT="$(git -C "$R" rev-parse HEAD)"
+
+cat >"$STUBS/gh" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "gh $*" >>"$CALL_LOG"
+[ "${1:-}" = release ] || { echo "gh stand-in: $*" >&2; exit 2; }
+sub="$2"; tag="$3"; shift 3
+pats=(); dir=""; files=(); flags=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -R|--repo) [ "$2" = "$GH_WANT_REPO" ] || { echo "gh stand-in: repo $2" >&2; exit 2; }; shift 2 ;;
+        -p) pats+=("$2"); shift 2 ;;
+        -D) dir="$2"; shift 2 ;;
+        --clobber) shift ;;
+        --title|--notes) shift 2 ;;
+        --prerelease|--latest=false) flags="$flags $1"; shift ;;
+        *) files+=("$1"); shift ;;
+    esac
+done
+rel="$GH_FAKE/$tag"
+case "$sub" in
+    view) [ -d "$rel" ] ;;
+    create) [ ! -d "$rel" ] || exit 1; mkdir -p "$rel"; echo "$flags" >"$rel.flags" ;;
+    upload) [ -d "$rel" ] || exit 1; for f in "${files[@]}"; do cp "$f" "$rel/"; done ;;
+    download)
+        [ -d "$rel" ] || { echo "release not found" >&2; exit 1; }
+        mkdir -p "$dir"; n=0
+        [ "${#pats[@]}" -gt 0 ] || pats=("*")
+        for p in "${pats[@]}"; do for f in "$rel"/$p; do [ -f "$f" ] && { cp "$f" "$dir/"; n=$((n + 1)); }; done; done
+        [ "$n" -gt 0 ] || { echo "no assets match" >&2; exit 1; } ;;
+    *) exit 2 ;;
+esac
+EOF
+cat >"$STUBS/curl" <<'EOF'
+#!/usr/bin/env bash
+# k2dl (PUT on $DL_API) and the public web ($WEB_ROOT/<host>/<path>).
+method=GET; out=""; url=""; data=""; hdrs=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -X) method="$2"; shift 2 ;;
+        -o) out="$2"; shift 2 ;;
+        -w) shift 2 ;;
+        --data-binary) data="${2#@}"; shift 2 ;;
+        -H) hdrs+=("$2"); shift 2 ;;
+        --proto|--proto-redir|--max-redirs|--connect-timeout) shift 2 ;;
+        -*) shift ;;
+        *) url="$1"; shift ;;
+    esac
+done
+echo "curl $method $url" >>"$CALL_LOG"
+case "$url" in https://*) ;; *) exit 1 ;; esac
+if [ "$method" = PUT ]; then
+    auth=""; shaw=""
+    for h in "${hdrs[@]}"; do
+        case "$h" in
+            @*) auth="$(cat "${h#@}")" ;;
+            X-Content-SHA256:*) shaw="${h#X-Content-SHA256: }" ;;
+        esac
+    done
+    reply() { printf '%s' "$2" >"$out"; printf '%s' "$1"; exit 0; }
+    [ "$auth" = "Authorization: Bearer $DL_TOKEN" ] || reply 401 '{"error":"unauthorized"}'
+    [ "$(shasum -a 256 "$data" | awk '{print $1}')" = "$shaw" ] || reply 422 '{"error":"sha_mismatch"}'
+    path="${url#"$DL_API"/}"
+    [ "$path" != "$url" ] || reply 404 '{"error":"not_found"}'
+    [ ! -f "$DL_DOWN" ] || reply 503 '{"error":"busy"}'
+    case "$path" in
+        download/v*/*) v="${path#download/v}"; v="${v%%/*}"; f="${path##*/}"
+            dest="$WEB_ROOT/dl.k5.dev/k5/releases/download/v$v/$f"
+            if [ -f "$dest" ]; then cmp -s "$dest" "$data" && reply 200 '{}' || reply 409 '{"error":"immutable"}'; fi ;;
+        */*) reply 400 '{"error":"bad_name"}' ;;
+        *) dest="$WEB_ROOT/dl.k5.dev/k5/releases/latest/download/$path"
+            case "$path" in *.minisig) ;; *)
+                if [ -f "$SIGNED_REQUIRED" ] && [ ! -f "$dest.minisig.fresh" ]; then reply 409 '{"error":"signature_required"}'; fi
+                rm -f "$dest.minisig.fresh" ;; esac ;;
+    esac
+    mkdir -p "$(dirname "$dest")"; cp "$data" "$dest"
+    case "$path" in *.minisig) touch "${dest%.minisig}.minisig.fresh" ;; esac
+    reply 201 '{}'
+fi
+f="$WEB_ROOT/${url#https://}"
+[ -f "$f" ] || exit 22
+cp "$f" "$out"
+EOF
+chmod +x "$STUBS/gh" "$STUBS/curl"
+echo "tok-123" >"$WORK/token"; chmod 600 "$WORK/token"
+
+# release <version>: v<version> on the fake GitHub, its manifests at dl.k5.dev URLs.
+release() {
+    local v="$1" d="$FAKE/v$1"
+    rm -rf "$d"; mkdir -p "$d"
+    echo "app $v" >"$d/K5.app.tar.gz"; echo "sig" >"$d/K5.app.tar.gz.sig"
+    echo "dmg $v" >"$d/K5_${v}_aarch64.dmg"
+    echo "daemon $v" >"$d/k2-daemon-linux-x86_64"; echo "sig2" >"$d/k2-daemon-linux-x86_64.sig2"
+    printf '%064d  K5_%s_amd64.deb\n' 0 "$v" >"$d/SHA256SUMS-linux-x86_64.txt"
+    printf '{"version":"%s","platforms":{"darwin-aarch64":{"url":"%s/v%s/K5.app.tar.gz","signature":"s"}}}\n' "$v" "$DL" "$v" >"$d/latest.json"
+    printf '{"version":"%s","artifacts":{"linux-x86_64":{"url":"%s/v%s/k2-daemon-linux-x86_64","sig2":"%s/v%s/k2-daemon-linux-x86_64.sig2"}}}\n' "$v" "$DL" "$v" "$DL" "$v" >"$d/daemon-latest.json"
+}
+run() { # run [env...] -- args
+    local envs=()
+    while [ "$1" != -- ]; do envs+=("$1"); shift; done; shift
+    : >"$LOG"
+    set +e
+    OUT="$(env PATH="$STUBS:$PATH" CALL_LOG="$LOG" GH_FAKE="$FAKE" GH_WANT_REPO="$REPO" WEB_ROOT="$WEB" \
+        DL_API="https://api.dl.test/feeds/k5" K5_DL_API="https://api.dl.test/feeds/k5" DL_TOKEN="tok-123" \
+        DL_DOWN="$WORK/dl.down" SIGNED_REQUIRED="$WORK/signed.required" K5_DL_BACKOFF=0 \
+        K2_UPDATER_SRC_ROOT="$KEYTREE" ${envs[@]+"${envs[@]}"} bash "$R/scripts/k5-feed.sh" "$@" 2>&1)"
+    RC=$?
+    set -e
+}
+K5=(K2_BRAND_DIR=brand/k5)
+TOK=(K5_DL_TOKEN_FILE="$WORK/token")
+refused() { if [ "$RC" -ne 0 ] && printf '%s' "$OUT" | grep -qF -- "$2"; then ok "$1"; else bad "$1 (exit $RC)"; show "$OUT"; fi; }
+puts() { grep -c '^curl PUT' "$LOG" || true; }
+
+echo "== brand k2 (and any GitHub brand): nothing to do =="
+release "$V"
+for verb in "dl $V" "github $V" "complete $V --commit $COMMIT" "local $FAKE/v$V $V"; do
+    # shellcheck disable=SC2086
+    run -- $verb
+    [ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "releases on GitHub" && [ ! -s "$LOG" ] \
+        && ok "brand k2: $verb: exit 0, no call" || { bad "brand k2: $verb (exit $RC)"; show "$OUT"; }
+done
+
+echo "== local and files: the per-release list =="
+run "${K5[@]}" -- local "$FAKE/v$V" "$V"
+[ "$RC" -eq 0 ] && ok "local: K5 v$V's files" || { bad "local: exit $RC"; show "$OUT"; }
+run "${K5[@]}" -- files "$V" --repo "$REPO"
+[ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c .)" = 8 ] && printf '%s\n' "$OUT" | grep -qx latest.json \
+    && ok "files: the release's 8 files, listed" || { bad "files"; show "$OUT"; }
+release 0.46.20
+run "${K5[@]}" -- local "$FAKE/v0.46.20" 0.46.20
+refused "a K2 version is refused" "is a K2 version"
+release "$V"
+python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["platforms"]["darwin-aarch64"]["url"]="https://github.com/Alakazam-211/K2/releases/download/v0.47.0/K5.app.tar.gz"; json.dump(m,open(sys.argv[1],"w"))' "$FAKE/v$V/latest.json"
+run "${K5[@]}" -- local "$FAKE/v$V" "$V"
+refused "a manifest URL off the brand's download base is refused (installs would never fetch it from dl.k5.dev)" "not a file under"
+release "$V"
+rm "$FAKE/v$V/k2-daemon-linux-x86_64.sig2"
+run "${K5[@]}" -- local "$FAKE/v$V" "$V"
+refused "a file the manifests name but the release lacks is refused" "doesn't have"
+release "$V"
+python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["version"]="0.47.1"; json.dump(m,open(sys.argv[1],"w"))' "$FAKE/v$V/daemon-latest.json"
+run "${K5[@]}" -- local "$FAKE/v$V" "$V"
+refused "a manifest naming another version is refused" "names version '0.47.1'"
+release "$V"
+
+echo "== dl: upload, then read every file back over the public URLs =="
+run "${K5[@]}" -- dl "$V" --repo "$REPO" --dry-run
+[ "$RC" -eq 0 ] && [ "$(puts)" = 0 ] && ok "--dry-run: nothing uploaded" || { bad "--dry-run"; show "$OUT"; }
+run "${K5[@]}" -- dl "$V" --repo "$REPO"
+refused "no token file: refused before any upload" "K5_DL_TOKEN_FILE"
+[ "$(puts)" = 0 ] && ok "  (and nothing was uploaded)" || bad "uploaded without a token"
+run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
+[ "$RC" -eq 0 ] && ok "dl: exit 0" || { bad "dl: exit $RC"; show "$OUT"; }
+[ "$(puts)" = 10 ] && ok "8 files + 2 pointers uploaded" || { bad "uploads: $(puts)"; show "$(cat "$LOG")"; }
+last_file="$(grep -n '^curl PUT .*/download/' "$LOG" | tail -n1 | cut -d: -f1)"
+first_ptr="$(grep -n '^curl PUT https://api.dl.test/feeds/k5/[a-z-]*latest.json$' "$LOG" | head -n1 | cut -d: -f1)"
+[ -n "$last_file" ] && [ -n "$first_ptr" ] && [ "$last_file" -lt "$first_ptr" ] \
+    && ok "the pointers move only after every file is up" || { bad "upload order"; show "$(cat "$LOG")"; }
+grep -q "^curl GET https://dl.k5.dev/k5/releases/latest/download/latest.json$" "$LOG" \
+    && grep -q "^curl GET https://dl.k5.dev/k5/releases/latest/download/daemon-latest.json$" "$LOG" \
+    && ok "the pointers are read back at the brand's own feed URLs" || { bad "pointer read-back"; show "$(cat "$LOG")"; }
+[ "$(grep -c '^curl GET https://dl.k5.dev/k5/releases/download/v0.47.0/' "$LOG")" -ge 8 ] \
+    && ok "every versioned file is read back over https://dl.k5.dev" || { bad "file read-back"; show "$(cat "$LOG")"; }
+! grep -q 'tok-123' "$LOG" && ! printf '%s' "$OUT" | grep -q 'tok-123' && ok "the token is never on a command line or in the output" || bad "the token leaked"
+run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
+[ "$RC" -eq 0 ] && ok "dl again (same bytes): fine (write-once answers 200)" || { bad "dl again: exit $RC"; show "$OUT"; }
+
+echo "== dl refuses =="
+echo "changed" >"$FAKE/v$V/K5_${V}_aarch64.dmg"
+run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
+refused "a different file under a published name: 409 immutable, pointers not moved" "the pointers were not moved"
+! grep -q '^curl PUT https://api.dl.test/feeds/k5/latest.json$' "$LOG" && ok "  (no pointer PUT)" || bad "a pointer moved after a refused file"
+release "$V"
+rm -rf "$WEB"; mkdir -p "$WEB"
+echo "wrong" >"$WORK/badtoken"
+run "${K5[@]}" K5_DL_TOKEN_FILE="$WORK/badtoken" -- dl "$V" --repo "$REPO"
+refused "a wrong token: 401, refused" "HTTP 401"
+touch "$WORK/dl.down"
+run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
+refused "dl.k5.dev busy: tried 3 times, then refused" "after 3 tries"
+rm -f "$WORK/dl.down"
+# A file the public URL doesn't serve back fails the read-back.
+run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
+[ "$RC" -eq 0 ] && ok "after the refusals, a clean run goes up" || { bad "clean run: exit $RC"; show "$OUT"; }
+python3 -I - "$STUBS/curl" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+s = s.replace('f="$WEB_ROOT/${url#https://}"', 'f="$WEB_ROOT/${url#https://}"; case "$url" in */v0.47.0/K5.app.tar.gz) [ -f "$HIDE_APP" ] && exit 22 ;; esac', 1)
+open(p, "w").write(s)
+PY
+touch "$WORK/hide.app"
+run "${K5[@]}" "${TOK[@]}" HIDE_APP="$WORK/hide.app" -- dl "$V" --repo "$REPO"
+refused "a file that doesn't come back over its public URL fails the read-back" "the read-back over https://dl.k5.dev failed"
+printf '%s' "$OUT" | grep -q "named in the manifests" && ok "  (and says the manifests name it)" || { bad "no manifest line"; show "$OUT"; }
+rm -f "$WORK/hide.app"
+
+echo "== dl with signed pointers (signature first) =="
+rm -rf "$WEB"; mkdir -p "$WEB"; touch "$WORK/signed.required"
+run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
+refused "a signature-required feed refuses unsigned pointers" "signature_required"
+mkdir -p "$WORK/psigs"
+for p in latest.json daemon-latest.json; do
+    minisign -S -s "$WORK/u2.key" -m "$FAKE/v$V/$p" -x "$WORK/psigs/$p.minisig" -t "timestamp:1"$'\t'"file:$p"$'\t'"version:$V" >/dev/null 2>&1 </dev/null
+done
+rm -rf "$WEB"; mkdir -p "$WEB"
+run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO" --pointer-sigs "$WORK/psigs"
+[ "$RC" -eq 0 ] && ok "signed pointers: exit 0" || { bad "signed: exit $RC"; show "$OUT"; }
+s="$(grep -n '^curl PUT https://api.dl.test/feeds/k5/latest.json.minisig$' "$LOG" | cut -d: -f1)"
+p="$(grep -n '^curl PUT https://api.dl.test/feeds/k5/latest.json$' "$LOG" | cut -d: -f1)"
+[ -n "$s" ] && [ -n "$p" ] && [ "$s" -lt "$p" ] && ok "each .minisig goes up before its pointer" || { bad "signature order"; show "$(cat "$LOG")"; }
+grep -q '^curl GET https://dl.k5.dev/k5/releases/latest/download/latest.json.minisig$' "$LOG" && ok "the signatures are read back too" || bad "no .minisig read-back"
+minisign -S -s "$WORK/u2.key" -m "$FAKE/v$V/latest.json" -x "$WORK/psigs/latest.json.minisig" -t "timestamp:1"$'\t'"file:latest.json"$'\t'"version:0.47.1" >/dev/null 2>&1 </dev/null
+run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO" --pointer-sigs "$WORK/psigs"
+refused "a pointer signature naming another version is refused before any upload" "is not the U2 signature"
+[ "$(puts)" = 0 ] && ok "  (nothing uploaded)" || bad "uploaded with a bad signature"
+rm -f "$WORK/signed.required"
+
+echo "== github: the fallback tag =="
+run "${K5[@]}" -- github "$V" --repo "$REPO"
+[ "$RC" -eq 0 ] && ok "github: exit 0" || { bad "github: exit $RC"; show "$OUT"; }
+[ "$(cat "$FAKE/k5-feed.flags" 2>/dev/null)" = " --prerelease --latest=false" ] && ok "k5-feed is made a prerelease, never Latest" || { bad "k5-feed flags"; show "$(cat "$LOG")"; }
+cmp -s "$FAKE/v$V/latest.json" "$FAKE/k5-feed/latest.json" && cmp -s "$FAKE/v$V/daemon-latest.json" "$FAKE/k5-feed/daemon-latest.json" \
+    && ok "k5-feed carries v$V's manifests" || bad "k5-feed's manifests"
+! grep -q 'k2-feed\|releases/latest' "$LOG" && ok "never touches k2-feed or releases/latest" || { bad "touched K2's feed"; show "$(cat "$LOG")"; }
+release 0.47.1
+run "${K5[@]}" -- github 0.47.1 --repo "$REPO"
+run "${K5[@]}" -- github "$V" --repo "$REPO"
+[ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "already names v0.47.1" && ok "never backwards" || { bad "went backwards"; show "$OUT"; }
+release 0.46.20
+run "${K5[@]}" -- github 0.46.20 --repo "$REPO"
+refused "a K2 version never goes onto k5-feed" "is a K2 version"
+run "${K5[@]}" -- github "$V" --repo "Someone/Else"
+refused "only the release repo" "is not the release repo"
+
+echo "== complete: release-complete.json =="
+run "${K5[@]}" -- complete "$V" --repo "$REPO" --commit "$COMMIT"
+[ "$RC" -eq 0 ] && [ -f "$FAKE/v$V/release-complete.json" ] && ok "complete: the marker is on v$V" || { bad "complete: exit $RC"; show "$OUT"; }
+python3 -I - "$FAKE/v$V" "$COMMIT" <<'PY' && ok "the marker: version, tag, commit, the SHA256SUMS file's sha256" || bad "the marker's fields"
+import hashlib, json, sys
+d, c = sys.argv[1:]
+m = json.load(open(d + "/release-complete.json"))
+assert m["schema"] == "k5-release-complete/1" and m["brand"] == "k5", m
+assert m["version"] == "0.47.0" and m["tag"] == "v0.47.0" and m["commit"] == c, m
+s = hashlib.sha256(open(d + "/SHA256SUMS-linux-x86_64.txt", "rb").read()).hexdigest()
+assert m["sha256sums"] == [{"asset": "SHA256SUMS-linux-x86_64.txt", "sha256": s}], m
+PY
+run "${K5[@]}" -- check-complete "$V" --repo "$REPO"
+[ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "v$V $COMMIT" && ok "check-complete (the Conductor's T1): the tag and commit" || { bad "check-complete: exit $RC"; show "$OUT"; }
+echo "late line" >>"$FAKE/v$V/SHA256SUMS-linux-x86_64.txt"
+run "${K5[@]}" -- check-complete "$V" --repo "$REPO"
+refused "check-complete: SUMS changed after the marker fails" "changed since the marker"
+run "${K5[@]}" -- complete "$V" --repo "$REPO" --commit "$(printf 'a%.0s' $(seq 40))"
+refused "complete: a commit that isn't the tag's is refused" "not aaaa"
+rm -f "$FAKE/v$V/release-complete.json"
+run "${K5[@]}" -- complete "$V" --repo "$REPO" --commit "$COMMIT" --dry-run
+[ "$RC" -eq 0 ] && [ ! -f "$FAKE/v$V/release-complete.json" ] && ! grep -q 'release upload' "$LOG" \
+    && ok "complete --dry-run: written locally, not uploaded" || { bad "complete --dry-run"; show "$OUT"; }
+run "${K5[@]}" -- check-complete "$V" --repo "$REPO"
+refused "check-complete with no marker: not complete" "isn't complete"
+
+echo ""
+echo "k5-feed: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

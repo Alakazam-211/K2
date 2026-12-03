@@ -1,0 +1,439 @@
+#!/usr/bin/env bash
+# k5-feed.sh — K5's own update feeds, from the release lane (0.47.0
+# checklist H5, H6, H7, H11; runbook 1.6b, 1.7). bash 3.2.
+#
+# K5 (brand/k5) is not a GitHub-hosted brand: its app and daemon read
+# dl.k5.dev ([package] update_feed, [feeds] daemon and downloads), our own
+# download server (k2dl's feed mode). Its release is still made on GitHub
+# first (release.sh Steps 9–10.6, never Latest); then this script
+#   dl        puts every file of v<version> on dl.k5.dev, write-once under
+#             download/v<version>/, then the two pointers (latest.json,
+#             daemon-latest.json; each .minisig first when given), and reads
+#             EVERY file back over its public URL: the versioned files, the
+#             pointers at the brand's own feed URLs, and every https URL the
+#             two manifests name, each compared by sha256 with the release's;
+#   github    puts the same two manifests on the k5-feed tag of the release
+#             repo (a prerelease, never Latest): the GitHub fallback K5 reads
+#             when dl.k5.dev is down (Rosson 12-03; only ever K5's own tag,
+#             never releases/latest, never k2-feed), and reads them back;
+#   complete  writes release-complete.json (the partner train's only
+#             trigger, T1: version, tag, commit, the sha256 of each
+#             SHA256SUMS file), uploads it to the release as its last file
+#             and reads it back; check-complete is the Conductor's check.
+#
+#   bash scripts/k5-feed.sh files <version> [--repo R] [--dir D]
+#   bash scripts/k5-feed.sh dl <version> [--repo R] [--dir D] [--pointer-sigs DIR] [--dry-run]
+#   bash scripts/k5-feed.sh github <version> [--repo R] [--dry-run]
+#   bash scripts/k5-feed.sh complete <version> --commit <sha> [--repo R] [--dir D] [--dry-run]
+#   bash scripts/k5-feed.sh check-complete <version> [--repo R]
+#   bash scripts/k5-feed.sh local <dir> <version>
+#
+# files     Downloads v<version>'s files into D (default a temp folder) and
+#           prints the per-release file list, after the checks of `local`.
+# local     The checks alone, on files in <dir>: this checkout builds a
+#           brand whose feeds are its own (not GitHub), <version> is 0.47.0
+#           or above, both manifests name it, and every file the manifests
+#           point at is in <dir> under the name the URL ends in, at the
+#           brand's download base (feeds.downloads + /v<version>/).
+#
+# The k2dl upload token: K5_DL_TOKEN_FILE names a file holding it (the
+# vault delivers it to the release lane on the release Mac; the token is
+# scoped to this feed and host). It is read into a 0600 header file for
+# curl and never printed or put on a command line. K5_DL_API overrides the
+# API base (default https://<downloads host>/api/v1/feeds/<feed>; tests).
+#
+# Pointer signatures (H5): --pointer-sigs DIR holds latest.json.minisig and
+# daemon-latest.json.minisig (U2, file:<pointer>, version:<version>); each is
+# checked with the source tree's update keys, then uploaded before its
+# pointer (k2dl's signature-first rule). Without it the pointers go up
+# unsigned, and a feed configured signature-required refuses them (409).
+#
+# Any brand that is ours and on GitHub (k2, k5-preview) or a partner's:
+# every verb says so and exits 0 with nothing done (release.sh calls it for
+# every brand). Exit: 0 done, 1 refused or failed, 2 usage.
+# Tests: tests/packaging/k5-feed.sh (gh and curl stand-ins).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+ROOT="$(cd "$HERE/.." && pwd)"
+# shellcheck source=scripts/lib/release-repo.sh
+source "$HERE/lib/release-repo.sh"
+
+FIRST_K5="0.47.0"
+FEED_TAG="k5-feed"
+POINTERS="latest.json daemon-latest.json"
+MARKER="release-complete.json"
+
+die() { echo "k5-feed: $*" >&2; exit 1; }
+usage() { sed -n '25,30p' "$0" | sed 's/^# //' >&2; exit 2; }
+py() { python3 -I "$@"; }
+
+ver_ge() {
+    awk -v a="$1" -v b="$2" 'BEGIN {
+        sub(/^v/, "", a); sub(/[-+].*$/, "", a)
+        split(a, x, "."); split(b, y, ".")
+        for (i = 1; i <= 3; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 }
+        exit 0
+    }'
+}
+
+# brand_toml <table> <key>: a string value of this checkout's brand file
+# (K2_BRAND_DIR, else brand/k2), read without a TOML library (bash 3.2 Macs
+# have python 3.9): `key = "value"` lines inside [table].
+brand_toml() {
+    local dir="${K2_BRAND_DIR:-brand/k2}"
+    case "$dir" in /*) ;; *) dir="$ROOT/$dir" ;; esac
+    awk -v t="[$1]" -v k="$2" '
+        /^[[:space:]]*\[/ { sect = $0; gsub(/[[:space:]]/, "", sect); next }
+        sect == t {
+            line = $0; sub(/^[[:space:]]*/, "", line)
+            if (index(line, k " ") == 1 || index(line, k "=") == 1) {
+                if (match(line, /"[^"]*"/)) { print substr(line, RSTART + 1, RLENGTH - 2); exit }
+            }
+        }' "$dir/brand.toml"
+}
+
+# brand: sets BRAND_ID, APP_FEED, DAEMON_FEED, DOWNLOADS, DL_HOST, DL_FEED,
+# or says this brand's releases stay on GitHub and exits 0.
+brand() {
+    BRAND_ID="$(node "$ROOT/scripts/brand-values.mjs" shell | sed -n "s/^BRAND_ID='\\(.*\\)'\$/\\1/p")"
+    [ -n "$BRAND_ID" ] || die "can't read this checkout's brand id (scripts/brand-values.mjs shell)"
+    APP_FEED="$(brand_toml package update_feed)"
+    DAEMON_FEED="$(brand_toml feeds daemon)"
+    DOWNLOADS="$(brand_toml feeds downloads)"
+    case "$DOWNLOADS" in
+        ""|https://github.com/*)
+            echo "k5-feed: brand '$BRAND_ID' releases on GitHub (feeds.downloads ${DOWNLOADS:-unset}); nothing to do here"
+            exit 0 ;;
+    esac
+    [ "$BRAND_ID" = k5 ] || { echo "k5-feed: brand '$BRAND_ID' is not K5: its own pipeline publishes its feeds; nothing to do here"; exit 0; }
+    local rest="${DOWNLOADS#https://}"
+    DL_HOST="${rest%%/*}"
+    DL_FEED="$(printf '%s' "${rest#*/}" | cut -d/ -f1)"
+    printf '%s\n' "$DL_FEED" | grep -Eq '^[a-z][a-z0-9-]{0,31}$' || die "feeds.downloads $DOWNLOADS names no k2dl feed id (https://<host>/<feed>/...)"
+    for u in "$APP_FEED" "$DAEMON_FEED"; do
+        case "$u" in "https://$DL_HOST/"*/latest.json|"https://$DL_HOST/"*/daemon-latest.json) ;;
+            *) die "the brand's feed $u is not on $DL_HOST" ;; esac
+    done
+    [ "$(basename "$APP_FEED")" = latest.json ] && [ "$(basename "$DAEMON_FEED")" = daemon-latest.json ] \
+        || die "the brand's feeds must end in latest.json and daemon-latest.json"
+}
+
+# fetch <url> <file>: a public URL, https only (redirects too), as clients do.
+fetch() {
+    curl -fsSL --proto '=https' --proto-redir '=https' --max-redirs 10 --connect-timeout 20 -o "$2" "$1"
+}
+
+sha() { shasum -a 256 "$1" | awk '{print $1}'; }
+
+# check_local <dir> <version>: see the header.
+check_local() {
+    local dir="$1" v="$2" f got
+    printf '%s\n' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "not a version: '$v' (x.y.z)"
+    ver_ge "$v" "$FIRST_K5" || die "$v is a K2 version: K5's feeds carry $FIRST_K5 and above only"
+    for f in $POINTERS; do
+        [ -f "$dir/$f" ] || die "$f is missing from v$v"
+        got="$(py -c 'import json,sys; v=json.load(open(sys.argv[1])).get("version"); print(v if isinstance(v,str) else "")' "$dir/$f")" \
+            || die "$f is not JSON"
+        [ "$got" = "$v" ] || die "$f names version '$got', not $v"
+    done
+    # Every https URL in the manifests: at the brand's download base for
+    # this version, and the file is here.
+    py - "$dir" "$DOWNLOADS/v$v/" $POINTERS <<'PY' || die "the manifests point outside v$v's files at the brand's download base (above)"
+import json, os, sys
+d, base, names = sys.argv[1], sys.argv[2], sys.argv[3:]
+bad = []
+def urls(x):
+    if isinstance(x, dict):
+        for v in x.values(): yield from urls(v)
+    elif isinstance(x, list):
+        for v in x: yield from urls(v)
+    elif isinstance(x, str) and x.startswith("https://"):
+        yield x
+for n in names:
+    m = json.load(open(os.path.join(d, n)))
+    m.pop("successor", None)
+    for u in urls(m):
+        if not u.startswith(base) or "/" in u[len(base):] or not u[len(base):]:
+            bad.append("%s names %s, not a file under %s" % (n, u, base))
+        elif not os.path.isfile(os.path.join(d, u[len(base):])):
+            bad.append("%s names %s, which v%s doesn't have" % (n, u, base.rstrip("/").rsplit("/v", 1)[-1]))
+for b in bad:
+    print("  " + b, file=sys.stderr)
+sys.exit(1 if bad else 0)
+PY
+}
+
+# release_files <version> <dir>: every file of the GitHub release v<version>.
+release_files() {
+    mkdir -p "$2"
+    gh release download "v$1" -R "$REPO" -D "$2" --clobber >/dev/null || die "couldn't download v$1's files from $REPO"
+}
+
+content_type() {
+    case "$1" in
+        *.dmg) echo application/x-apple-diskimage ;;
+        *.tar.gz|*.tgz|*.gz) echo application/gzip ;;
+        *.zip) echo application/zip ;;
+        *.exe) echo application/vnd.microsoft.portable-executable ;;
+        *.msi) echo application/x-msi ;;
+        *.deb) echo application/vnd.debian.binary-package ;;
+        *.rpm) echo application/x-rpm ;;
+        *.AppImage) echo application/x-appimage ;;
+        *.sig|*.sig2|*.minisig|*.sha256|*.txt) echo text/plain ;;
+        *) echo application/octet-stream ;;
+    esac
+}
+
+# put <api path> <file>: one k2dl upload (PUT, sha256-checked by the host).
+# 200/201 ok (the same bytes again is 200); anything else is said and fails.
+# 429 and 5xx are tried again (3 times, backing off).
+put() {
+    local path="$1" file="$2" code try=1 body="$WORK/put.body"
+    while :; do
+        code="$(curl -sS -X PUT --proto '=https' --data-binary @"$file" \
+            -H @"$AUTH" -H "Content-Type: $(content_type "$file")" -H "X-Content-SHA256: $(sha "$file")" \
+            -o "$body" -w '%{http_code}' "$API/$path")" || code="000"
+        case "$code" in
+            200|201) return 0 ;;
+            429|5??|000)
+                [ "$try" -lt 3 ] || { echo "  ✗ $path: HTTP $code after $try tries" >&2; return 1; }
+                sleep $((try * ${K5_DL_BACKOFF:-5})); try=$((try + 1)) ;;
+            *)
+                echo "  ✗ $path: HTTP $code $(head -c 300 "$body" 2>/dev/null | tr '\n' ' ')" >&2
+                return 1 ;;
+        esac
+    done
+}
+
+cmd="${1:-}"
+[ $# -gt 0 ] && shift
+case "$cmd" in
+    files|dl|github|complete|check-complete|local) ;;
+    *) usage ;;
+esac
+REPO="${K2_RELEASE_REPO:-$K2_RELEASE_REPO_DEFAULT}"
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/k5-feed.XXXXXX")"
+trap 'rm -rf "$WORK"' EXIT
+brand
+
+if [ "$cmd" = local ]; then
+    [ $# -eq 2 ] || usage
+    check_local "$1" "$2"
+    echo "k5-feed: the files in $1 are K5 v$2's, every file the manifests name is there"
+    exit 0
+fi
+
+VERSION="${1:-}"; [ -n "$VERSION" ] || usage; shift
+VERSION="${VERSION#v}"
+DIR=""; SIGS=""; DRY=0; COMMIT=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --repo) [ $# -ge 2 ] || usage; REPO="$2"; shift 2 ;;
+        --dir) [ $# -ge 2 ] || usage; DIR="$2"; shift 2 ;;
+        --pointer-sigs) [ "$cmd" = dl ] && [ $# -ge 2 ] || usage; SIGS="$2"; shift 2 ;;
+        --commit) [ "$cmd" = complete ] && [ $# -ge 2 ] || usage; COMMIT="$2"; shift 2 ;;
+        --dry-run) DRY=1; shift ;;
+        *) usage ;;
+    esac
+done
+k2_is_release_repo "$REPO" || die "$REPO is not the release repo ($K2_RELEASE_REPO_NAMES)"
+[ -n "$DIR" ] || DIR="$WORK/release"
+
+case "$cmd" in
+files)
+    release_files "$VERSION" "$DIR"
+    check_local "$DIR" "$VERSION"
+    (cd "$DIR" && ls -1 | LC_ALL=C sort)
+    exit 0 ;;
+
+github)
+    mkdir -p "$WORK/rel" "$WORK/cur" "$WORK/back"
+    gh release download "v$VERSION" -R "$REPO" -p latest.json -p daemon-latest.json -D "$WORK/rel" --clobber \
+        || die "couldn't read v$VERSION's manifests from $REPO"
+    for f in $POINTERS; do
+        got="$(py -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$WORK/rel/$f")" || die "$f is not JSON"
+        [ "$got" = "$VERSION" ] || die "v$VERSION's $f names '$got'"
+    done
+    ver_ge "$VERSION" "$FIRST_K5" || die "$VERSION is a K2 version: the $FEED_TAG tag carries K5 releases only"
+    if gh release view "$FEED_TAG" -R "$REPO" >/dev/null 2>&1; then
+        if gh release download "$FEED_TAG" -R "$REPO" -p latest.json -D "$WORK/cur" --clobber 2>/dev/null; then
+            now="$(py -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$WORK/cur/latest.json" 2>/dev/null || true)"
+            if [ -n "$now" ] && [ "$now" != "$VERSION" ] && ver_ge "$now" "$VERSION"; then
+                echo "k5-feed: $FEED_TAG already names v$now, newer than v$VERSION; nothing changed"
+                exit 0
+            fi
+        fi
+        made=0
+    else
+        made=1
+    fi
+    if [ "$DRY" -eq 1 ]; then
+        echo "k5-feed: [dry] would put v$VERSION's $POINTERS on $FEED_TAG$([ "$made" -eq 1 ] && echo ' (made first: a prerelease, never Latest)')"
+        exit 0
+    fi
+    if [ "$made" -eq 1 ]; then
+        gh release create "$FEED_TAG" -R "$REPO" --prerelease --latest=false --title "K5 update feed (fallback)" \
+            --notes "K5's update feed on GitHub: the newest K5 release's latest.json and daemon-latest.json. K5 reads these only when dl.k5.dev doesn't answer. Not a release to download." \
+            || die "couldn't create the $FEED_TAG release on $REPO"
+    fi
+    gh release upload "$FEED_TAG" -R "$REPO" --clobber "$WORK/rel/latest.json" "$WORK/rel/daemon-latest.json" \
+        || die "couldn't upload to $FEED_TAG"
+    gh release download "$FEED_TAG" -R "$REPO" -p latest.json -p daemon-latest.json -D "$WORK/back" --clobber \
+        || die "couldn't read $FEED_TAG back"
+    for f in $POINTERS; do
+        cmp -s "$WORK/rel/$f" "$WORK/back/$f" || die "$FEED_TAG/$f is not what was uploaded"
+    done
+    echo "k5-feed: $FEED_TAG now carries v$VERSION ($POINTERS), read back; K5's GitHub fallback reads it"
+    exit 0 ;;
+
+dl)
+    release_files "$VERSION" "$DIR"
+    check_local "$DIR" "$VERSION"
+    if [ -n "$SIGS" ]; then
+        # shellcheck source=scripts/lib/sign-updater.sh
+        source "$HERE/lib/sign-updater.sh"
+        for p in $POINTERS; do
+            [ -f "$SIGS/$p.minisig" ] || die "--pointer-sigs: $SIGS/$p.minisig is missing"
+            k2u_verify_u2 "$DIR/$p" "$SIGS/$p.minisig" "$p" "$VERSION" >/dev/null \
+                || die "$SIGS/$p.minisig is not the U2 signature of v$VERSION's $p (file:$p, version:$VERSION)"
+        done
+    fi
+    files="$(cd "$DIR" && ls -1 | LC_ALL=C sort)"
+    n="$(printf '%s\n' "$files" | grep -c .)"
+    if [ "$DRY" -eq 1 ]; then
+        echo "k5-feed: [dry] would upload $n files to $DOWNLOADS/v$VERSION/ (write-once), then $POINTERS${SIGS:+ (each .minisig first)}, and read every one back"
+        exit 0
+    fi
+    [ -n "${K5_DL_TOKEN_FILE:-}" ] && [ -s "$K5_DL_TOKEN_FILE" ] || die "K5_DL_TOKEN_FILE must name the file holding the $DL_FEED feed's upload token (the vault delivers it)"
+    API="${K5_DL_API:-https://$DL_HOST/api/v1/feeds/$DL_FEED}"
+    AUTH="$WORK/auth.hdr"
+    (umask 077; printf 'Authorization: Bearer %s\n' "$(tr -d ' \r\n' <"$K5_DL_TOKEN_FILE")" >"$AUTH")
+    bad=0
+    while IFS= read -r f; do
+        put "download/v$VERSION/$f" "$DIR/$f" || bad=1
+    done <<<"$files"
+    [ "$bad" -eq 0 ] || die "v$VERSION's files are not all on $DL_HOST (above); the pointers were not moved"
+    for p in $POINTERS; do
+        if [ -n "$SIGS" ]; then
+            put "$p.minisig" "$SIGS/$p.minisig" || die "$p.minisig was refused (above); $p was not moved"
+        fi
+        put "$p" "$DIR/$p" || die "$p was refused (above)"
+    done
+    rm -f "$AUTH"
+    echo "k5-feed: uploaded $n files and $POINTERS; reading every one back over https://$DL_HOST ..."
+    # The read-back: every versioned file, the pointers at the brand's own
+    # feed URLs (what installs read), their signatures, and every URL the
+    # manifests name.
+    mkdir -p "$WORK/back"
+    while IFS= read -r f; do
+        if fetch "$DOWNLOADS/v$VERSION/$f" "$WORK/back/f" && [ "$(sha "$WORK/back/f")" = "$(sha "$DIR/$f")" ]; then :; else
+            echo "  ✗ $DOWNLOADS/v$VERSION/$f is missing or not v$VERSION's" >&2; bad=1
+        fi
+    done <<<"$files"
+    for pair in "latest.json $APP_FEED" "daemon-latest.json $DAEMON_FEED"; do
+        p="${pair%% *}"; u="${pair#* }"
+        if fetch "$u" "$WORK/back/p" && cmp -s "$WORK/back/p" "$DIR/$p"; then
+            echo "  ✓ $u is v$VERSION's $p"
+        else
+            echo "  ✗ $u is not v$VERSION's $p (installs read this URL)" >&2; bad=1
+        fi
+        if [ -n "$SIGS" ]; then
+            if fetch "$u.minisig" "$WORK/back/s" && cmp -s "$WORK/back/s" "$SIGS/$p.minisig"; then :; else
+                echo "  ✗ $u.minisig is not the signature uploaded" >&2; bad=1
+            fi
+        fi
+    done
+    while IFS= read -r u; do
+        name="${u##*/}"
+        if fetch "$u" "$WORK/back/u" && [ "$(sha "$WORK/back/u")" = "$(sha "$DIR/$name")" ]; then :; else
+            echo "  ✗ $u (named in the manifests) is missing or not v$VERSION's $name" >&2; bad=1
+        fi
+    done < <(py - "$DIR" $POINTERS <<'PY'
+import json, os, sys
+d = sys.argv[1]
+seen = set()
+def urls(x):
+    if isinstance(x, dict):
+        for v in x.values(): yield from urls(v)
+    elif isinstance(x, list):
+        for v in x: yield from urls(v)
+    elif isinstance(x, str) and x.startswith("https://"):
+        yield x
+for n in sys.argv[2:]:
+    m = json.load(open(os.path.join(d, n)))
+    m.pop("successor", None)
+    for u in urls(m):
+        if u not in seen:
+            seen.add(u); print(u)
+PY
+)
+    [ "$bad" -eq 0 ] || die "the read-back over https://$DL_HOST failed (above)"
+    echo "k5-feed: $DL_HOST serves v$VERSION: $n files and $POINTERS, every one read back over its public URL"
+    exit 0 ;;
+
+complete)
+    printf '%s\n' "$COMMIT" | grep -Eq '^[0-9a-f]{40}$' || die "complete needs --commit <the 40-hex release commit>"
+    tagc="$(git -C "$ROOT" rev-parse "v$VERSION^{commit}" 2>/dev/null)" || die "no local tag v$VERSION to check the commit against"
+    [ "$tagc" = "$COMMIT" ] || die "tag v$VERSION is $tagc, not $COMMIT"
+    mkdir -p "$DIR"
+    gh release download "v$VERSION" -R "$REPO" -p 'SHA256SUMS*' -D "$DIR" --clobber >/dev/null \
+        || die "v$VERSION has no SHA256SUMS file to name"
+    py - "$DIR" "$VERSION" "$COMMIT" "$BRAND_ID" "$WORK/$MARKER" <<'PY' || die "couldn't write $MARKER"
+import glob, hashlib, json, os, sys, time
+d, version, commit, brand, out = sys.argv[1:]
+sums = sorted(glob.glob(os.path.join(d, "SHA256SUMS*")))
+if not sums:
+    sys.exit("no SHA256SUMS file")
+doc = {
+    "schema": "k5-release-complete/1",
+    "brand": brand,
+    "version": version,
+    "tag": "v" + version,
+    "commit": commit,
+    "sha256sums": [{"asset": os.path.basename(p), "sha256": hashlib.sha256(open(p, "rb").read()).hexdigest()} for p in sums],
+    "completed_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+}
+with open(out, "w") as f:
+    json.dump(doc, f, indent=2, sort_keys=True)
+    f.write("\n")
+PY
+    if [ "$DRY" -eq 1 ]; then
+        cp "$WORK/$MARKER" "$DIR/$MARKER"
+        echo "k5-feed: [dry] $DIR/$MARKER written; would upload it to v$VERSION as its last file"
+        exit 0
+    fi
+    gh release upload "v$VERSION" -R "$REPO" --clobber "$WORK/$MARKER" || die "couldn't upload $MARKER to v$VERSION"
+    mkdir -p "$WORK/back"
+    gh release download "v$VERSION" -R "$REPO" -p "$MARKER" -D "$WORK/back" --clobber || die "couldn't read $MARKER back"
+    cmp -s "$WORK/$MARKER" "$WORK/back/$MARKER" || die "v$VERSION/$MARKER is not what was uploaded"
+    echo "k5-feed: v$VERSION/$MARKER is up (commit ${COMMIT:0:12}); the partner train may start"
+    exit 0 ;;
+
+check-complete)
+    mkdir -p "$DIR"
+    gh release download "v$VERSION" -R "$REPO" -p "$MARKER" -p 'SHA256SUMS*' -D "$DIR" --clobber >/dev/null \
+        || die "v$VERSION has no $MARKER yet: the release isn't complete"
+    [ -f "$DIR/$MARKER" ] || die "v$VERSION has no $MARKER yet: the release isn't complete"
+    py - "$DIR" "$VERSION" "$MARKER" <<'PY' || die "v$VERSION's $MARKER does not match the release (above)"
+import hashlib, json, os, re, sys
+d, version, marker = sys.argv[1:]
+m = json.load(open(os.path.join(d, marker)))
+errs = []
+if m.get("schema") != "k5-release-complete/1": errs.append("schema %r" % m.get("schema"))
+if m.get("version") != version or m.get("tag") != "v" + version: errs.append("names %s / %s" % (m.get("version"), m.get("tag")))
+if not re.fullmatch(r"[0-9a-f]{40}", str(m.get("commit"))): errs.append("no commit")
+listed = {e["asset"]: e["sha256"] for e in m.get("sha256sums", [])}
+there = {f for f in os.listdir(d) if f.startswith("SHA256SUMS")}
+if not listed: errs.append("names no SHA256SUMS file")
+if set(listed) != there: errs.append("names %s, the release has %s" % (sorted(listed), sorted(there)))
+for a, s in listed.items():
+    p = os.path.join(d, a)
+    if os.path.isfile(p) and hashlib.sha256(open(p, "rb").read()).hexdigest() != s:
+        errs.append("%s changed since the marker" % a)
+for e in errs: print("  " + e, file=sys.stderr)
+if errs: sys.exit(1)
+print("%s %s" % (m["tag"], m["commit"]))
+PY
+    exit 0 ;;
+esac

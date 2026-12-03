@@ -44,6 +44,18 @@
 //! server rolled back to it must not show its clients a person or a channel
 //! as an extra Home. The person's cursor is shared; a pull reads both.
 //!
+//! **Projects added to Home** (homes-projects-v1, migration 0349,
+//! prd-home-cross-server-projects-tickets-v1 §5.2, H2). The person's own list
+//! of projects from other servers on Home: `{kind:"project",
+//! address:"<group id>::<serverId>", label, order, updatedAt, deleted?}`.
+//! Addresses and labels only, never a token or any other secret. There is no
+//! `homeId` on the wire (one list per person); it is stored as
+//! [`PROJECTS_LIST_ID`]. Stored in `homes_project_items` (0349), for the
+//! reason 0307 gives: an older release reads every non-`row` kind in
+//! `homes_items` as a Home. The person's cursor is shared; a pull reads all
+//! three tables. An older server refuses the kind one item at a time
+//! (`invalid_kind`), and the client keeps those items on the device.
+//!
 //! **Fields an older client leaves out.** The fields added after 0.46.1
 //! (`icon`, `recentFirst`, `pinOrder`, `lastMessagedAt`, migration 0305) are
 //! optional on a push: left out, the stored value stays (an older device's
@@ -97,6 +109,9 @@ use serde_json::{json, Value};
 /// `/boot-status` feature key.
 pub const FEATURE: &str = "homes-sync-v1";
 
+/// `/boot-status` feature key: this server keeps `project` items (0349).
+pub const PROJECTS_FEATURE: &str = "homes-projects-v1";
+
 /// Tombstones older than this (by their `updatedAt`) are collected on write.
 pub const TOMBSTONE_KEEP_MS: i64 = 90 * 24 * 60 * 60 * 1000;
 /// An item stamped further than this in the future is refused.
@@ -129,11 +144,11 @@ pub fn valid_icon(s: &str) -> bool {
 pub fn tables_exist(conn: &Connection) -> bool {
     conn.query_row(
         "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' \
-         AND name IN ('homes_items', 'homes_chat_items', 'homes_people', 'homes_devices')",
+         AND name IN ('homes_items', 'homes_chat_items', 'homes_project_items', 'homes_people', 'homes_devices')",
         [],
         |r| r.get::<_, i64>(0),
     )
-    .map(|n| n == 4)
+    .map(|n| n == 5)
     .unwrap_or(false)
 }
 
@@ -148,11 +163,14 @@ pub enum Kind {
     Person,
     /// A Sew channel on a server (`<channel id>::<serverId>`).
     Channel,
+    /// A project on another server, added to the person's Home Projects
+    /// (`<group id>::<serverId>`).
+    Project,
 }
 
 /// Every item kind this store takes (the pull answer's `kinds`, so a client
 /// knows the server keeps people and channels).
-pub const KINDS: &[&str] = &["home", "row", "person", "channel"];
+pub const KINDS: &[&str] = &["home", "row", "person", "channel", "project"];
 
 impl Kind {
     pub fn as_str(self) -> &'static str {
@@ -161,6 +179,7 @@ impl Kind {
             Kind::Row => "row",
             Kind::Person => "person",
             Kind::Channel => "channel",
+            Kind::Project => "project",
         }
     }
 
@@ -170,13 +189,15 @@ impl Kind {
             "row" => Some(Kind::Row),
             "person" => Some(Kind::Person),
             "channel" => Some(Kind::Channel),
+            "project" => Some(Kind::Project),
             _ => None,
         }
     }
 
-    /// A row of a Home (agent, person or channel), not a Home.
+    /// A row of a Home (agent, person or channel), not a Home, and not an
+    /// added project (no Home, no pins).
     pub fn is_row(self) -> bool {
-        self != Kind::Home
+        matches!(self, Kind::Row | Kind::Person | Kind::Channel)
     }
 
     /// The table this kind is stored in: Homes and agent rows in
@@ -186,6 +207,7 @@ impl Kind {
         match self {
             Kind::Home | Kind::Row => HOMES_TABLE,
             Kind::Person | Kind::Channel => CHAT_TABLE,
+            Kind::Project => PROJECTS_TABLE,
         }
     }
 }
@@ -195,6 +217,13 @@ impl Kind {
 pub const HOMES_TABLE: &str = "homes_items";
 /// People and channel rows (0307), same columns.
 pub const CHAT_TABLE: &str = "homes_chat_items";
+/// Projects added to Home (0349), same columns.
+pub const PROJECTS_TABLE: &str = "homes_project_items";
+/// Every item table, in pull order.
+pub const ITEM_TABLES: [&str; 3] = [HOMES_TABLE, CHAT_TABLE, PROJECTS_TABLE];
+/// The stored `home_id` of every project item (one list per person; the
+/// wire has no `homeId`).
+pub const PROJECTS_LIST_ID: &str = "projects";
 
 /// One Home or Home row as stored (and as accepted from a push).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -297,6 +326,14 @@ impl Item {
                 }
                 h
             }
+            Kind::Project => json!({
+                "kind": "project",
+                "address": self.address,
+                "label": self.label.clone().unwrap_or_default(),
+                "order": self.order,
+                "updatedAt": self.updated_at,
+                "deviceId": self.device_id,
+            }),
             Kind::Row | Kind::Person | Kind::Channel => json!({
                 "kind": self.kind.as_str(),
                 "homeId": self.home_id,
@@ -406,6 +443,13 @@ pub fn address_fits(kind: Kind, address: &str) -> bool {
                 })
         }
         Kind::Channel => !handle.is_empty() && handle.len() <= 20 && handle.bytes().all(|b| b.is_ascii_digit()),
+        // A project group id on its server: no `::`, no spaces (checked by
+        // normalize_address), a plain id.
+        Kind::Project => {
+            !handle.is_empty()
+                && handle.len() <= ID_MAX
+                && handle.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.')
+        }
     }
 }
 
@@ -495,6 +539,57 @@ pub fn parse_change(v: &Value, device_id: &str, now_ms: i64) -> Result<Item, &'s
                     pin_order: false,
                     last_messaged_at: false,
                 },
+            })
+        }
+        Kind::Project => {
+            // One list per person: no homeId but its own, and none of a
+            // Home's or a row's fields.
+            match o.get("homeId") {
+                None | Some(Value::Null) => {}
+                Some(Value::String(h)) if h == PROJECTS_LIST_ID => {}
+                Some(_) => return Err(reason::INVALID_HOME_ID),
+            }
+            let address = o
+                .get("address")
+                .and_then(Value::as_str)
+                .and_then(normalize_address)
+                .filter(|a| address_fits(kind, a))
+                .ok_or(reason::INVALID_ADDRESS)?;
+            let label = match o.get("label") {
+                None | Some(Value::Null) => String::new(),
+                Some(Value::String(s)) => s.trim().chars().take(LABEL_MAX).collect(),
+                Some(_) => return Err(reason::INVALID_LABEL),
+            };
+            for (field, why) in [
+                ("workspaceId", reason::INVALID_WORKSPACE_ID),
+                ("mergedInto", reason::INVALID_MERGED_INTO),
+                ("icon", reason::INVALID_ICON),
+                ("recentFirst", reason::INVALID_RECENT_FIRST),
+                ("builtin", reason::INVALID_BUILTIN),
+                ("pinOrder", reason::INVALID_PIN_ORDER),
+                ("lastMessagedAt", reason::INVALID_LAST_MESSAGED_AT),
+            ] {
+                if o.get(field).is_some_and(|m| !m.is_null()) {
+                    return Err(why);
+                }
+            }
+            Ok(Item {
+                kind,
+                home_id: PROJECTS_LIST_ID.to_string(),
+                address,
+                name: None,
+                label: Some(label),
+                workspace_id: None,
+                order,
+                updated_at,
+                device_id: device_id.to_string(),
+                deleted,
+                merged_into: None,
+                icon: None,
+                recent_first: false,
+                pin_order: None,
+                last_messaged_at: None,
+                omitted: Omitted::default(),
             })
         }
         Kind::Row | Kind::Person | Kind::Channel => {
@@ -717,6 +812,7 @@ pub fn pull(
         let mut st = conn.prepare(&format!(
             "SELECT {ITEM_COLS} FROM {HOMES_TABLE} WHERE person = ?1 AND deleted = 0 \
              UNION ALL SELECT {ITEM_COLS} FROM {CHAT_TABLE} WHERE person = ?1 AND deleted = 0 \
+             UNION ALL SELECT {ITEM_COLS} FROM {PROJECTS_TABLE} WHERE person = ?1 AND deleted = 0 \
              ORDER BY kind, home_id, ord, address"
         ))?;
         let rows = st.query_map(params![person], item_from_row)?;
@@ -727,6 +823,7 @@ pub fn pull(
         let mut st = conn.prepare(&format!(
             "SELECT {ITEM_COLS}, seq FROM {HOMES_TABLE} WHERE person = ?1 AND seq > ?2 \
              UNION ALL SELECT {ITEM_COLS}, seq FROM {CHAT_TABLE} WHERE person = ?1 AND seq > ?2 \
+             UNION ALL SELECT {ITEM_COLS}, seq FROM {PROJECTS_TABLE} WHERE person = ?1 AND seq > ?2 \
              ORDER BY seq, kind, home_id, address"
         ))?;
         let rows = st.query_map(params![person, since.unwrap_or(0)], item_from_row)?;
@@ -835,7 +932,7 @@ pub fn push(
                 if item.name.is_none() {
                     item.name = ex.name.clone();
                 }
-                if item.kind.is_row() && item.label.as_deref().unwrap_or("").is_empty() {
+                if item.kind != Kind::Home && item.label.as_deref().unwrap_or("").is_empty() {
                     item.label = ex.label.clone();
                 }
                 if item.order.is_empty() {
@@ -850,7 +947,7 @@ pub fn push(
         // Collect old tombstones (never redirects) and raise the floor past
         // them, so a device that last pulled before them gets a full set.
         let cutoff = now_ms - TOMBSTONE_KEEP_MS;
-        for table in [HOMES_TABLE, CHAT_TABLE] {
+        for table in ITEM_TABLES {
             let purged_max: Option<i64> = tx.query_row(
                 &format!(
                     "SELECT MAX(seq) FROM {table} WHERE person = ?1 AND deleted = 1 AND merged_into IS NULL AND updated_at < ?2"
@@ -1358,6 +1455,8 @@ mod tests {
         conn.execute_batch(include_str!("../drizzle_sql/0306_home_chat_rows.sql").replace("--> statement-breakpoint", "").as_str())
             .expect("0306 applies");
         conn.execute_batch(sql_0307().as_str()).expect("0307 applies");
+        conn.execute_batch(include_str!("../drizzle_sql/0349_homes_project_items.sql").replace("--> statement-breakpoint", "").as_str())
+            .expect("0349 applies");
         conn.execute_batch(include_str!("../drizzle_sql/0030_code_migrations.sql")).expect("0030 applies");
         assert!(tables_exist(&conn));
         conn
@@ -2587,5 +2686,92 @@ mod tests {
         assert_eq!(ids(&laptop), vec!["h1", "h2", PEOPLE_ID]);
         assert_eq!(laptop, phone, "the same items, field for field");
         assert_eq!(laptop[PEOPLE_ID]["icon"], json!(PEOPLE_ICON));
+    }
+
+    // ── Projects added to Home (homes-projects-v1, 0349) ────────────────
+
+    fn project(addr: &str, label: &str, order: &str, at: i64) -> Value {
+        json!({"kind": "project", "address": addr, "label": label, "order": order, "updatedAt": at})
+    }
+
+    /// T10: a project added on one device is pulled on another, in its own
+    /// table (never `homes_items`, so 0.46.12 sees no extra Home), with the
+    /// wire shape `{kind, address, label, order, updatedAt, deviceId}`; a
+    /// tombstone removes it everywhere; the cursor is the person's one cursor.
+    #[test]
+    fn a_project_added_on_one_device_shows_on_the_other_and_its_removal_too() {
+        let c = db();
+        push(&c, "owner", "d1", &[home("h1", "Work", "V", NOW)], NOW).expect("home");
+        let r = push(&c, "owner", "d1", &[project("Grp-1::aaaaaaaaaaaaaaaa", "  Launch  ", "V", NOW + 1)], NOW).expect("push");
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let cursor = r.cursor;
+
+        let n_projects: i64 = c.query_row("SELECT COUNT(*) FROM homes_project_items", [], |r| r.get(0)).expect("count");
+        let n_items: i64 = c.query_row("SELECT COUNT(*) FROM homes_items WHERE kind = 'project'", [], |r| r.get(0)).expect("count");
+        assert_eq!((n_projects, n_items), (1, 0), "projects live apart from Homes");
+        assert!(
+            v0_46_12_pull(&c, "owner", None).iter().all(|v| v["kind"] == "home"),
+            "a release that reads homes_items sees no project"
+        );
+
+        let p = pull(&c, "owner", None, Some("d2"), NOW).expect("pull");
+        let wire: Vec<Value> = p.changes.iter().filter(|i| i.kind == Kind::Project).map(Item::to_json).collect();
+        assert_eq!(
+            wire,
+            vec![json!({"kind": "project", "address": "grp-1::aaaaaaaaaaaaaaaa", "label": "Launch", "order": "V",
+                        "updatedAt": NOW + 1, "deviceId": "d1"})]
+        );
+
+        let r = push(&c, "owner", "d2", &[json!({"kind": "project", "address": "grp-1::aaaaaaaaaaaaaaaa", "updatedAt": NOW + 2, "deleted": true})], NOW)
+            .expect("remove");
+        assert!(r.rejected.is_empty(), "{:?}", r.rejected);
+        let since = pull(&c, "owner", Some(cursor), Some("d1"), NOW).expect("pull since");
+        let tomb: Vec<&Item> = since.changes.iter().filter(|i| i.kind == Kind::Project).collect();
+        assert_eq!(tomb.len(), 1);
+        assert!(tomb[0].deleted);
+        assert_eq!(tomb[0].label.as_deref(), Some("Launch"), "a tombstone keeps the last label");
+        let live = pull(&c, "owner", None, None, NOW).expect("full");
+        assert!(live.changes.iter().all(|i| i.kind != Kind::Project), "removed from Home everywhere");
+    }
+
+    /// Addresses and labels only: a project item takes none of a Home's or a
+    /// row's fields, no other list id, and only a plain group id.
+    #[test]
+    fn a_project_item_takes_an_address_and_a_label_and_nothing_else() {
+        let ok = |v: Value| parse_change(&v, "d", NOW);
+        assert!(ok(project("g1::aaaaaaaaaaaaaaaa", "x", "V", NOW)).is_ok());
+        assert!(ok(json!({"kind": "project", "homeId": "projects", "address": "g1::s", "order": "V", "updatedAt": NOW})).is_ok());
+        for (field, value, why) in [
+            ("homeId", json!("h1"), reason::INVALID_HOME_ID),
+            ("workspaceId", json!("w"), reason::INVALID_WORKSPACE_ID),
+            ("pinOrder", json!("V"), reason::INVALID_PIN_ORDER),
+            ("lastMessagedAt", json!(NOW), reason::INVALID_LAST_MESSAGED_AT),
+            ("icon", json!("star"), reason::INVALID_ICON),
+            ("recentFirst", json!(true), reason::INVALID_RECENT_FIRST),
+            ("mergedInto", json!("h2"), reason::INVALID_MERGED_INTO),
+            ("builtin", json!("people"), reason::INVALID_BUILTIN),
+        ] {
+            let mut v = project("g1::s", "x", "V", NOW);
+            v[field] = value;
+            assert_eq!(ok(v), Err(why), "{field}");
+        }
+        for addr in ["g1", "::s", "g1::", "a b::s", "g/1::s", "g1::s::t"] {
+            assert_eq!(ok(project(addr, "x", "V", NOW)), Err(reason::INVALID_ADDRESS), "{addr}");
+        }
+        assert!(!Kind::Project.is_row(), "no Home, no pins");
+        assert!(KINDS.contains(&"project"));
+    }
+
+    /// Projects are per person: another person's list never shows.
+    #[test]
+    fn added_projects_are_per_person() {
+        let c = db();
+        push(&c, "owner", "d1", &[project("g1::s", "Mine", "V", NOW)], NOW).expect("owner");
+        push(&c, "zoe", "z1", &[project("g2::s", "Hers", "V", NOW)], NOW).expect("zoe");
+        let addrs = |p: &str| -> Vec<String> {
+            pull(&c, p, None, None, NOW).expect("pull").changes.into_iter().filter(|i| i.kind == Kind::Project).map(|i| i.address).collect()
+        };
+        assert_eq!(addrs("owner"), vec!["g1::s"]);
+        assert_eq!(addrs("zoe"), vec!["g2::s"]);
     }
 }

@@ -12,6 +12,7 @@ import { scopeForHost, type ServerScope } from '@/kessel/server-scope'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { savedHostForKey } from '@/lib/host-key'
 import { HOMES_SYNC_STORAGE_KEY, useHomesStore } from '@/stores/homes'
+import { useHomeProjectsStore } from '@/stores/home-projects'
 import { onHomesChanged, onHomesDeviceRemoved } from '@/stores/session-events'
 import { isWebClient } from '@/lib/is-web'
 import { desktopOsFromNavigator } from '@/lib/desktop-chrome'
@@ -117,6 +118,14 @@ export function startHomesSync(): () => void {
   const run = (): (() => void) => {
     const r = new HomesSyncRunner({
       store: useHomesStore,
+      // Projects added to Home (0349): synced with the Homes.
+      projects: {
+        get: () => useHomeProjectsStore.getState().projects,
+        applySynced: (list) => useHomeProjectsStore.getState().applySynced(list),
+        subscribe: (fn) => useHomeProjectsStore.subscribe((s, prev) => {
+          if (s.projects !== prev.projects) fn()
+        }),
+      },
       transport: localTransport(),
       kv,
       addresses: {

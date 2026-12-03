@@ -29,6 +29,7 @@ import {
   ackPush,
   applyPull,
   buildLocal,
+  buildLocalProjects,
   diffLocal,
   emptySyncState,
   firstSync,
@@ -40,6 +41,7 @@ import {
   type WireItem,
 } from './engine'
 import { PRODUCT_NAME } from '@/lib/brand'
+import type { AddedProject } from '@/stores/home-projects'
 
 export const HOMES_SYNC_CONTROL_KEY = 'k2.homes.syncControl.v1'
 export const HOMES_SYNC_STATUS_KEY = 'k2.homes.syncStatus.v1'
@@ -106,8 +108,19 @@ export interface KeyValue {
   setItem(key: string, value: string): void
 }
 
+/** The projects added to Home (0349): the runner's second working copy. */
+export interface ProjectsSource {
+  get(): AddedProject[]
+  /** Write what sync says (never seen as a local edit). */
+  applySynced(list: AddedProject[]): void
+  /** A local edit happened. */
+  subscribe(fn: () => void): () => void
+}
+
 export interface RunnerDeps {
   store: UseBoundStore<StoreApi<HomesState>>
+  /** The added projects. Left out: project items are left alone. */
+  projects?: ProjectsSource
   transport: HomesSyncTransport
   kv: KeyValue | null
   addresses: AddressMap
@@ -224,9 +237,16 @@ export class HomesSyncRunner {
     this.running = true
     if (this.d.store.getState().storageOk) {
       // Local edits → queue → push. Our own applySynced is skipped.
-      this.unsub = this.d.store.subscribe((s, prev) => {
+      const offHomes = this.d.store.subscribe((s, prev) => {
         if (s.homes !== prev.homes && !this.applying) this.scheduleDiff()
       })
+      const offProjects = this.d.projects?.subscribe(() => {
+        if (!this.applying) this.scheduleDiff()
+      })
+      this.unsub = () => {
+        offHomes()
+        offProjects?.()
+      }
     }
     void this.syncNow()
   }
@@ -304,17 +324,35 @@ export class HomesSyncRunner {
   /** Queue whatever the local copy has that the state doesn't (sync). */
   private queueLocal(st: SyncState): SyncState {
     if (!st.merged || !this.d.store.getState().storageOk) return st
-    const { state, changes } = diffLocal(this.d.store.getState().homes, st, {
-      ...this.d.addresses,
-      now: this.d.now(),
-      deviceId: st.deviceId,
-    })
+    const { state, changes } = diffLocal(
+      this.d.store.getState().homes,
+      st,
+      {
+        ...this.d.addresses,
+        now: this.d.now(),
+        deviceId: st.deviceId,
+      },
+      this.d.projects?.get(),
+    )
     if (changes.length) this.save(state)
     return changes.length ? state : st
   }
 
   /** Write the known items back into the Homes store (sync, no await). */
   private applyLocal(st: SyncState): void {
+    const src = this.d.projects
+    if (src) {
+      const prev = src.get()
+      const next = buildLocalProjects(st, prev, this.d.addresses)
+      if (JSON.stringify(next) !== JSON.stringify(prev)) {
+        this.applying = true
+        try {
+          src.applySynced(next)
+        } finally {
+          this.applying = false
+        }
+      }
+    }
     const s = this.d.store.getState()
     const homes = buildLocal(st, s.homes, this.d.addresses)
     const sameRedirects = JSON.stringify(s.redirects) === JSON.stringify(st.redirects)
@@ -368,11 +406,17 @@ export class HomesSyncRunner {
         const pull = parsePullAnswer(await this.d.transport.pull(st.deviceId, null))
         this.learn(pull)
         // Sync section: no await from here to the store write.
-        const merged = firstSync(this.d.store.getState().homes, pull, this.load(), {
-          ...this.d.addresses,
-          now: this.d.now(),
-          deviceId: st.deviceId,
-        })
+        const merged = firstSync(
+          this.d.store.getState().homes,
+          pull,
+          this.load(),
+          {
+            ...this.d.addresses,
+            now: this.d.now(),
+            deviceId: st.deviceId,
+          },
+          this.d.projects?.get() ?? [],
+        )
         st = merged.state
         this.save(st)
         this.applyLocal(st)

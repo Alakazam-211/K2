@@ -13,6 +13,12 @@
 //   Person / channel rows (migration 0306, prd-home-people-channels-v1 §5):
 //          the row's fields with kind 'person' (`<external id>::<serverId>`)
 //          or 'channel' (`<Sew channel id>::<serverId>`).
+//   Project (migration 0349, prd-home-cross-server-projects-tickets-v1 H2):
+//          {kind:'project', address:'<group id>::<serverId>', label, order,
+//          updatedAt, deleted?}: a project the person added to Home from
+//          another server. One list per person (no homeId). Addresses and
+//          labels only. An older home server refuses it (`invalid_kind`):
+//          kept on this device (`localOnly`) until it lists `project`.
 // A kind this build doesn't know is dropped on read (`parseWireItem`): it is
 // never drawn and never tombstoned, so an older device leaves a newer one's
 // rows alone. An older home server refuses people and channels one item at a
@@ -38,6 +44,7 @@
 // rename) is a delete plus an add.
 
 import type { Home, HomeRow } from '@/stores/homes'
+import type { AddedProject } from '@/stores/home-projects'
 import { GROUP_ICON_NAME_RE } from '@/lib/group-icon-name'
 import { assignOrders, compareOrder, isValidOrder, orderBetween } from '@/lib/fractional-index'
 
@@ -78,7 +85,25 @@ export interface WireRow {
   lastMessagedAt?: number | null
 }
 
-export type WireItem = WireHome | WireRow
+/** A project added to Home from another server (0349). */
+export interface WireProject {
+  kind: 'project'
+  /** `<group id>::<serverId>` on the wire. */
+  address: string
+  /** The project's name when it was added (an offline fallback). */
+  label: string
+  order: string
+  updatedAt: number
+  deviceId?: string
+  deleted?: boolean
+}
+
+export type WireItem = WireHome | WireRow | WireProject
+
+/** A Home row item (agent, person, channel), not a Home or a project. */
+function isRowItem(i: WireItem | undefined): i is WireRow {
+  return !!i && i.kind !== 'home' && i.kind !== 'project'
+}
 
 export interface SyncState {
   version: 1
@@ -158,8 +183,15 @@ export function rowItemKey(kind: WireRowKind, homeId: string, address: string): 
   return `${ROW_KEY_PREFIX[kind]}|${homeId}|${address}`
 }
 
+/** An added project's item key. */
+export function projectItemKey(address: string): string {
+  return `j|${address}`
+}
+
 export function itemKey(i: WireItem): string {
-  return i.kind === 'home' ? `h|${i.id}` : rowItemKey(i.kind, i.homeId, i.address)
+  if (i.kind === 'home') return `h|${i.id}`
+  if (i.kind === 'project') return projectItemKey(i.address)
+  return rowItemKey(i.kind, i.homeId, i.address)
 }
 
 /** Is `kind` one of a Home row's wire kinds? */
@@ -222,8 +254,26 @@ interface View {
 
 /** The wire view of the local Homes: one item per Home and row, keyed,
  *  with order keys that keep every known key still in order. */
-function localView(homes: readonly Home[], st: SyncState, ctx: AddressMap): View {
+function localView(homes: readonly Home[], st: SyncState, ctx: AddressMap, projects?: readonly AddedProject[]): View {
   const items = new Map<string, WireItem>()
+  if (projects) {
+    const list: Array<{ p: AddedProject; address: string; key: string }> = []
+    const seenP = new Set<string>()
+    for (const p of projects) {
+      const address = ctx.toWire(p.address)
+      const key = projectItemKey(address)
+      if (seenP.has(key)) continue
+      seenP.add(key)
+      list.push({ p, address, key })
+    }
+    const orders = assignOrders(list.length, (i) => {
+      const k = st.known[list[i].key]
+      return isLive(k) ? k.order : null
+    })
+    list.forEach(({ p, address, key }, i) => {
+      items.set(key, { kind: 'project', address, label: p.label, order: orders[i], updatedAt: 0 })
+    })
+  }
   const homeOrders = assignOrders(homes.length, (i) => {
     const k = st.known[`h|${homes[i].id}`]
     return isLive(k) ? k.order : null
@@ -263,7 +313,7 @@ function localView(homes: readonly Home[], st: SyncState, ctx: AddressMap): View
         updatedAt: 0,
       }
       const k = st.known[key]
-      const knownRow = k && k.kind !== 'home' ? k : undefined
+      const knownRow = isRowItem(k) ? k : undefined
       const pin = row.pinOrder ?? null
       if (pin !== null || (knownRow?.pinOrder ?? null) !== null) item.pinOrder = pin
       const sent = row.lastMessagedAt ?? null
@@ -286,6 +336,7 @@ function syncedFieldsDiffer(view: WireItem, known: WireItem): boolean {
       !!view.recentFirst !== !!known.recentFirst
     )
   }
+  if (view.kind === 'project' || known.kind === 'project') return false
   if (view.kind !== 'home' && known.kind !== 'home') {
     return (
       (view.pinOrder ?? null) !== (known.pinOrder ?? null) ||
@@ -317,9 +368,15 @@ function clone(st: SyncState): SyncState {
  * Returns the new state and the changes it queued (empty when nothing that
  * syncs changed — label repairs never queue).
  */
-export function diffLocal(homes: readonly Home[], prev: SyncState, ctx: EngineCtx): { state: SyncState; changes: WireItem[] } {
+export function diffLocal(
+  homes: readonly Home[],
+  prev: SyncState,
+  ctx: EngineCtx,
+  /** The added projects (0349). Left out: project items are left alone. */
+  projects?: readonly AddedProject[],
+): { state: SyncState; changes: WireItem[] } {
   const st = clone(prev)
-  const view = localView(homes, st, ctx)
+  const view = localView(homes, st, ctx, projects)
   const changes: WireItem[] = []
   for (const [k, v] of view.items) {
     const known = st.known[k]
@@ -330,6 +387,7 @@ export function diffLocal(homes: readonly Home[], prev: SyncState, ctx: EngineCt
   }
   for (const [k, known] of Object.entries(st.known)) {
     if (!isLive(known) || view.items.has(k)) continue
+    if (known.kind === 'project' && !projects) continue
     const tomb: WireItem = { ...known, updatedAt: stamp(ctx, known), deviceId: ctx.deviceId, deleted: true }
     if (tomb.kind === 'home') delete tomb.mergedInto
     queue(st, tomb)
@@ -347,7 +405,7 @@ function keepOmitted(c: WireItem, known: WireItem | undefined): WireItem {
     if (c.recentFirst === undefined && known.recentFirst !== undefined) out.recentFirst = known.recentFirst
     return out
   }
-  if (c.kind !== 'home' && known && known.kind !== 'home') {
+  if (isRowItem(c) && isRowItem(known)) {
     const out: WireRow = { ...c }
     if (c.pinOrder === undefined && known.pinOrder !== undefined) out.pinOrder = known.pinOrder
     if (c.lastMessagedAt === undefined && known.lastMessagedAt !== undefined) out.lastMessagedAt = known.lastMessagedAt
@@ -420,11 +478,13 @@ export function ackPush(
   let needsFullPull = false
   for (const r of rejected) {
     const item = r.item as Partial<WireItem> | null
-    if (!item || (item.kind !== 'home' && !isWireRowKind(item.kind))) continue
+    if (!item || (item.kind !== 'home' && item.kind !== 'project' && !isWireRowKind(item.kind))) continue
     const k =
       item.kind === 'home'
         ? `h|${(item as WireHome).id}`
-        : rowItemKey(item.kind as WireRowKind, (item as WireRow).homeId, (item as WireRow).address)
+        : item.kind === 'project'
+          ? projectItemKey(String((item as WireProject).address))
+          : rowItemKey(item.kind as WireRowKind, (item as WireRow).homeId, (item as WireRow).address)
     if (item.kind !== 'home' && item.kind !== 'row' && r.reason === 'invalid_kind') {
       // An older home server: the row stays here, unsynced (a refused
       // tombstone just goes: there is nothing on the server to delete).
@@ -464,7 +524,7 @@ export function buildLocal(st: SyncState, previous: readonly Home[], ctx: Addres
   }
   const rowsByHome = new Map<string, WireRow[]>()
   for (const i of Object.values(st.known)) {
-    if (i.kind === 'home' || i.deleted) continue
+    if (!isRowItem(i) || i.deleted) continue
     const list = rowsByHome.get(i.homeId) ?? []
     list.push(i)
     rowsByHome.set(i.homeId, list)
@@ -499,6 +559,26 @@ export function buildLocal(st: SyncState, previous: readonly Home[], ctx: Addres
 }
 
 /**
+ * The added projects the known items describe, by order, addresses back in
+ * local form. The previous local copy's label wins for a project it already
+ * had (the server's name is read live; the label is only a fallback).
+ */
+export function buildLocalProjects(st: SyncState, previous: readonly AddedProject[], ctx: AddressMap): AddedProject[] {
+  const items = Object.values(st.known).filter((i): i is WireProject => i.kind === 'project' && !i.deleted)
+  items.sort((a, b) => compareOrder(a.order, b.order) || (a.address < b.address ? -1 : a.address > b.address ? 1 : 0))
+  const hints = new Map(previous.map((p) => [p.address, p]))
+  const out: AddedProject[] = []
+  const seen = new Set<string>()
+  for (const w of items) {
+    const address = ctx.fromWire(w.address)
+    if (seen.has(address)) continue
+    seen.add(address)
+    out.push({ address, label: hints.get(address)?.label ?? w.label })
+  }
+  return out
+}
+
+/**
  * The first sync with a server (or a re-sync after "Stop syncing" or a
  * removal): combine both lists, delete nothing. Homes match by name
  * (trimmed, case-insensitive); the server's Home id survives and the local
@@ -506,7 +586,14 @@ export function buildLocal(st: SyncState, previous: readonly Home[], ctx: Addres
  * address within a Home. Local-only Homes and rows are added after the
  * server's.
  */
-export function firstSync(local: readonly Home[], pull: PullAnswer, prev: SyncState, ctx: EngineCtx): {
+export function firstSync(
+  local: readonly Home[],
+  pull: PullAnswer,
+  prev: SyncState,
+  ctx: EngineCtx,
+  /** The added projects (0349): the union keeps both lists. */
+  localProjects: readonly AddedProject[] = [],
+): {
   state: SyncState
   changes: WireItem[]
 } {
@@ -537,7 +624,7 @@ export function firstSync(local: readonly Home[], pull: PullAnswer, prev: SyncSt
   const lastRowOrder = (homeId: string): string | null => {
     let last: string | null = null
     for (const i of Object.values(st.known)) {
-      if (i.kind !== 'home' && i.homeId === homeId && !i.deleted && (last === null || i.order > last)) last = i.order
+      if (isRowItem(i) && i.homeId === homeId && !i.deleted && (last === null || i.order > last)) last = i.order
     }
     return last
   }
@@ -602,6 +689,17 @@ export function firstSync(local: readonly Home[], pull: PullAnswer, prev: SyncSt
       add(row)
     }
   }
+  // Added projects: the server's, then this device's that it lacks.
+  let lastProjectOrder: string | null = null
+  for (const i of Object.values(st.known)) {
+    if (i.kind === 'project' && !i.deleted && (lastProjectOrder === null || i.order > lastProjectOrder)) lastProjectOrder = i.order
+  }
+  for (const p of localProjects) {
+    const address = ctx.toWire(p.address)
+    if (isLive(st.known[projectItemKey(address)])) continue
+    lastProjectOrder = orderBetween(lastProjectOrder, null)
+    add({ kind: 'project', address, label: p.label, order: lastProjectOrder, updatedAt: ctx.now, deviceId: ctx.deviceId })
+  }
   return { state: st, changes }
 }
 
@@ -650,6 +748,18 @@ export function parseWireItem(v: unknown): WireItem | null {
     if (typeof o.mergedInto === 'string') item.mergedInto = o.mergedInto
     if (o.icon === null || (typeof o.icon === 'string' && GROUP_ICON_NAME_RE.test(o.icon))) item.icon = o.icon
     if (typeof o.recentFirst === 'boolean') item.recentFirst = o.recentFirst
+    return item
+  }
+  if (o.kind === 'project' && typeof o.address === 'string' && o.address.includes('::')) {
+    const item: WireProject = {
+      kind: 'project',
+      address: o.address,
+      label: typeof o.label === 'string' ? o.label : '',
+      order: o.order,
+      updatedAt: o.updatedAt,
+      deviceId,
+    }
+    if (deleted) item.deleted = true
     return item
   }
   if (isWireRowKind(o.kind) && typeof o.homeId === 'string' && typeof o.address === 'string' && o.address.includes('::')) {

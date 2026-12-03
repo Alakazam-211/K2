@@ -76,6 +76,7 @@ features:
   thread-read-v1
   homes-sync-v1
   homes-people-group-v1
+  homes-projects-v1
   stash-sync-v1
   inbox-catchup-v1
   catchup-unchanged-v1

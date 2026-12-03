@@ -35,6 +35,10 @@ export const REPORTED_FEATURES = {
    *  Home Tickets asks each server with this key; an older one gets
    *  `list-all` filtered in the client by whoami's `ticketMe`. */
   'tickets-list-me': 'tickets-list-me',
+  /** Home sync keeps `project` items (0349): the projects a person added to
+   *  Home from other servers. Without it on the home server, those items
+   *  stay on this device until it updates. */
+  'homes-projects-v1': 'homes-projects-v1',
   /** `GET /cli/thread/latest?addrs=` (prd-zen-mode-v1 Z41): the newest
    *  Thread item per addr in one request, for Zen's list previews. A server
    *  without the key gets one `GET /cli/thread?addr=&limit=1` per row. */

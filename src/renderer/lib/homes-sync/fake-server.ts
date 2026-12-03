@@ -123,8 +123,8 @@ export class FakeHomeServer {
         const old = ex?.item.kind === 'home' ? ex.item : undefined
         if (item.icon === undefined) item.icon = old?.icon ?? null
         if (item.recentFirst === undefined) item.recentFirst = old?.recentFirst ?? false
-      } else {
-        const old = ex && ex.item.kind !== 'home' ? ex.item : undefined
+      } else if (item.kind !== 'project') {
+        const old = ex && ex.item.kind !== 'home' && ex.item.kind !== 'project' ? ex.item : undefined
         if (item.pinOrder === undefined) item.pinOrder = old?.pinOrder ?? null
         const stored = old?.lastMessagedAt ?? null
         if (item.lastMessagedAt === undefined) item.lastMessagedAt = stored
@@ -144,6 +144,15 @@ export class FakeHomeServer {
     return { ok: true, cursor: this.seq, applied, superseded, rejected }
   }
 
+  /** Live added projects' addresses, by order (for assertions). */
+  projectView(): string[] {
+    return [...this.items.values()]
+      .map((s) => s.item)
+      .filter((i): i is Extract<WireItem, { kind: 'project' }> => i.kind === 'project' && !i.deleted)
+      .sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0))
+      .map((p) => p.address)
+  }
+
   /** Live Homes as `name: [row addresses]`, by order (for assertions). */
   view(): Array<{ id: string; name: string | null; rows: string[] }> {
     const live = [...this.items.values()].map((s) => s.item).filter((i) => !i.deleted)
@@ -152,7 +161,7 @@ export class FakeHomeServer {
       id: h.id,
       name: h.name,
       rows: live
-        .filter((i): i is WireRow => i.kind !== 'home' && i.homeId === h.id)
+        .filter((i): i is WireRow => i.kind !== 'home' && i.kind !== 'project' && i.homeId === h.id)
         .sort((a, b) => (a.order < b.order ? -1 : a.order > b.order ? 1 : 0))
         .map((r) => r.address),
     }))

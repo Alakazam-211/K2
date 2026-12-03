@@ -222,7 +222,9 @@ mod tests {
     fn k2_home_from_takes_the_override_then_the_user_home() {
         let abs = if cfg!(windows) { r"D:\rig\k2-home" } else { "/rig/k2-home" };
         let user = || Some(PathBuf::from("/Users/someone"));
-        assert_eq!(k2_home_from(None, user), Ok(Some(PathBuf::from("/Users/someone").join(HOME_DIR_NAME))));
+        // Brand k5 with no K2 at that home: K5's own `~/.k5` (home_choice).
+        let want = if cfg!(all(unix, k2_bridge_receive)) { K5_HOME_DIR_NAME } else { HOME_DIR_NAME };
+        assert_eq!(k2_home_from(None, user), Ok(Some(PathBuf::from("/Users/someone").join(want))));
         assert_eq!(k2_home_from(None, || None), Ok(None));
         let asked = std::cell::Cell::new(false);
         let got = k2_home_from(Some(("K5_HOME_OVERRIDE", abs.into())), || {
@@ -243,7 +245,10 @@ mod tests {
     #[test]
     fn k2_home_ends_with_dot_k2_never_k2so() {
         let p = k2_home();
-        assert!(p.ends_with(".k2"), "canonical home must be ~/.k2: {p:?}");
+        // Brand k5 resolves `~/.k5` unless K2's home (or the link a move
+        // left) is at `~/.k2` (home_choice).
+        let ok = p.ends_with(".k2") || (cfg!(all(unix, k2_bridge_receive)) && p.ends_with(K5_HOME_DIR_NAME));
+        assert!(ok, "canonical home must be ~/.k2: {p:?}");
         assert!(
             !p.to_string_lossy().contains(".k2so"),
             "legacy name must never appear in the canonical path"

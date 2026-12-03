@@ -62,11 +62,14 @@ pub fn decide(user_home: &Path) -> HomeChoice {
 }
 
 /// The home a brand-k5 process uses in `user_home`: `~/.k5` when fresh or
-/// undecided (nothing of K2's is ever opened then), else `~/.k2`.
+/// undecided (nothing of K2's is ever opened then) and when there is no
+/// `~/.k2` at all (no K2 here: a writer must never make a real `~/.k2`,
+/// which would turn the next start into "undecided"); else `~/.k2` (K2's
+/// home with K5's pending flag, or the link a finished move left).
 pub fn home_in(user_home: &Path) -> PathBuf {
     match decide(user_home) {
-        HomeChoice::K2Name => user_home.join(crate::paths::HOME_DIR_NAME),
-        HomeChoice::Fresh | HomeChoice::Undecided => crate::paths::k5_home_in(user_home),
+        HomeChoice::K2Name if std::fs::symlink_metadata(user_home.join(crate::paths::HOME_DIR_NAME)).is_ok() => user_home.join(crate::paths::HOME_DIR_NAME),
+        HomeChoice::K2Name | HomeChoice::Fresh | HomeChoice::Undecided => crate::paths::k5_home_in(user_home),
     }
 }
 
@@ -189,6 +192,24 @@ mod tests {
     /// Ruling (a): the first screen's state (the server list, say) is held
     /// in memory, `~/.k5` stays absent through the first screen, and only
     /// "Start fresh" writes it, into `~/.k5`. K2's home is never written.
+    /// The bite for a fresh machine (no K2 ever): a writer resolves the
+    /// home, makes it and resolves again (the server list's write does);
+    /// both are `~/.k5`, no real `~/.k2` appears and nothing turns
+    /// "undecided" (which would hold K5's own daemon at its next start).
+    #[test]
+    fn with_no_k2_a_writer_never_makes_a_k2_home() {
+        let h = home();
+        let first = home_in(&h);
+        std::fs::create_dir_all(&first).unwrap();
+        std::fs::write(first.join("connect-hosts.json"), b"[]").unwrap();
+        assert_eq!(home_in(&h), first, "the same home on the second resolve");
+        assert_eq!(first, h.join(".k5"));
+        assert!(std::fs::symlink_metadata(h.join(".k2")).is_err(), "no ~/.k2 made");
+        assert_eq!(decide(&h), HomeChoice::K2Name);
+        assert!(!writes_held_in(&h), "nothing held: no K2 here");
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
     #[test]
     fn a_first_screen_leaves_no_k5_home_until_the_choice() {
         let h = home();
@@ -217,6 +238,7 @@ mod tests {
     fn a_moved_home_or_no_k2_resolves_as_built() {
         let h = home();
         assert_eq!(decide(&h), HomeChoice::K2Name, "no K2");
+        assert_eq!(home_in(&h), h.join(".k5"), "no K2: K5's own home, never a new ~/.k2");
         std::fs::create_dir_all(h.join(".k5")).unwrap();
         std::os::unix::fs::symlink(h.join(".k5"), h.join(".k2")).unwrap();
         assert_eq!(decide(&h), HomeChoice::K2Name, "moved");

@@ -9,7 +9,7 @@ import { useState, type JSX } from 'react'
 import type { ServerScope } from '@/kessel/server-scope'
 import { daemonCliPost } from '@/lib/daemon-cli'
 import { computeErrorInfo } from '@/components/Settings/sections/compute-api'
-import { CARD_MUTED, CARD_TEXT, CARD_TEXT2, CARD_WARN_TEXT, CardButton, CardField } from './cardControls'
+import { CARD_MUTED, CARD_TEXT, CARD_TEXT2, CARD_DANGER_TEXT, CardButton, CardField } from './cardControls'
 import type { PermissionItem } from './permissionCardView'
 
 export const JOIN_APPROVE_ACTION = 'compute.join.approve'
@@ -129,7 +129,7 @@ function MachineRow({
         {line}
       </span>
       {error && (
-        <span role="alert" data-testid="join-approve-rename-error" className="text-[10px]" style={{ color: CARD_WARN_TEXT }}>
+        <span role="alert" data-testid="join-approve-rename-error" className="text-[10px]" style={{ color: CARD_DANGER_TEXT }}>
           {error}
         </span>
       )}

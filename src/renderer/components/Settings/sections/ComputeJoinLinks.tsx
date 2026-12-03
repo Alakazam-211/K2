@@ -705,7 +705,7 @@ export function JoinLinkSheet({
                 onChange={(e) => setCap(e.target.value)}
               />
               <span className="type-row text-[var(--color-text-primary)]">machines</span>
-              <span id={ids.capHint} className={`basis-full ${capOk ? DIALOG_MUTED : 'type-hint text-[var(--color-status-error-soft)]'}`}>
+              <span id={ids.capHint} className={`basis-full ${capOk ? DIALOG_MUTED : `type-hint ${ERROR_INK}`}`}>
                 {capOk
                   ? 'Optional. The rest join and wait for your approval.'
                   : `Use a number from 1 to ${usesOk ? usesNum : 'the machines it can add'}.`}
@@ -1217,7 +1217,7 @@ function JoinRow({
           </span>
         </div>
         {nameError ? (
-          <p className={`type-hint ${WARN_INK} mt-0.5`} role="alert" data-testid="compute-join-rename-error">
+          <p className={`type-hint ${ERROR_INK} mt-0.5`} role="alert" data-testid="compute-join-rename-error">
             {nameError}
           </p>
         ) : null}

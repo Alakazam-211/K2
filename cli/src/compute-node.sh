@@ -1289,7 +1289,7 @@ cmd_compute_join_link() {
             # agent is refused; with permission cards on, the refusal ends
             # with the Ask with: line (compute.join-link.create), and the
             # line is shown to the person who approves, never the agent.
-            local jl_uses="" jl_exp="" jl_label="" jl_os="" jl_home="" jl_pre=0 jl_json=0
+            local jl_uses="" jl_exp="" jl_label="" jl_os="" jl_home="" jl_pre=0 jl_json=0 jl_cap=""
             while [ $# -gt 0 ]; do
                 case "$1" in
                     --uses) _need_value "$@"; jl_uses="${2:-}"; shift 2 ;;
@@ -1298,14 +1298,16 @@ cmd_compute_join_link() {
                     --os) _need_value "$@"; jl_os="${2:-}"; shift 2 ;;
                     --leave-homes) jl_home=leave; shift ;;
                     --pre-approve) jl_pre=1; shift ;;
+                    --pre-approve-max) _need_value "$@"; jl_pre=1; jl_cap="${2:-}"; shift 2 ;;
                     --json) jl_json=1; shift ;;
-                    *) echo "usage: k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--json]" >&2; exit 2 ;;
+                    *) echo "usage: k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--pre-approve-max N] [--json]" >&2; exit 2 ;;
                 esac
             done
             [ -z "$jl_uses" ] || [[ "$jl_uses" =~ ^[0-9]+$ ]] || { echo "usage: --uses is a number (1 to 100)" >&2; exit 2; }
+            [ -z "$jl_cap" ] || [[ "$jl_cap" =~ ^[0-9]+$ ]] || { echo "usage: --pre-approve-max is a number (1 to the link's uses)" >&2; exit 2; }
             local jl_pre_b=""
             [ "$jl_pre" = "1" ] && jl_pre_b=1
-            body="$(_compute_json K2_CJ_uses_n="$jl_uses" K2_CJ_expires="$jl_exp" K2_CJ_label="$jl_label" K2_CJ_os="$jl_os" K2_CJ_home="$jl_home" K2_CJ_preApprove_b="$jl_pre_b")"
+            body="$(_compute_json K2_CJ_uses_n="$jl_uses" K2_CJ_expires="$jl_exp" K2_CJ_label="$jl_label" K2_CJ_os="$jl_os" K2_CJ_home="$jl_home" K2_CJ_preApprove_b="$jl_pre_b" K2_CJ_autoApproveMax_n="$jl_cap")"
             _compute_call POST /cli/compute/join-links/create "$body" tcp
             if [ "$jl_json" = "1" ]; then
                 printf '%s\n' "$_CP_BODY"

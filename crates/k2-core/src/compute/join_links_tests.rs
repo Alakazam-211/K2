@@ -129,6 +129,9 @@ fn limits_on_what_the_owner_asks() {
         (NewLink { label: Some("x".repeat(65)), ..new(1) }, "at most 64"),
         (NewLink { label: Some("a\nb".into()), ..new(1) }, "printable"),
         (NewLink { os: Some("windows".into()), ..new(1) }, "linux or macos"),
+        (NewLink { auto_approve_max: Some(2), ..new(5) }, "needs automatic approval"),
+        (NewLink { pre_approve: true, auto_approve_max: Some(0), ..new(5) }, "1 to the link's uses (5)"),
+        (NewLink { pre_approve: true, auto_approve_max: Some(6), ..new(5) }, "1 to the link's uses (5)"),
     ] {
         let e = create(&c, &n, "owner", 1_000).unwrap_err();
         assert!(e.contains(want), "{n:?}: {e}");
@@ -199,11 +202,27 @@ fn names_from_hostnames() {
     let fp = "abcdef0123456789".repeat(4);
     let none = |_: &str| false;
     assert_eq!(pick_name("NODE7-Vin", &fp, none).unwrap(), "node7-vin");
+    assert_eq!(pick_name("Box_A", &fp, none).unwrap(), "box-a");
     assert_eq!(pick_name("box_1.local", &fp, none).unwrap(), "box-1-local");
+    assert_eq!(pick_name("Alexs-MacBook_Pro.local", &fp, none).unwrap(), "alexs-macbook-pro-local");
+    assert_eq!(pick_name("DESKTOP-AB12CD", &fp, none).unwrap(), "desktop-ab12cd");
+    assert_eq!(pick_name("Alex's MacBook Pro", &fp, none).unwrap(), "alexs-macbook-pro");
+    // Empty after stripping: the key's first 8.
     assert_eq!(pick_name("--", &fp, none).unwrap(), "node-abcdef01");
-    assert_eq!(pick_name(&"a".repeat(40), &fp, none).unwrap(), "a".repeat(28));
+    assert_eq!(pick_name("!!!", &fp, none).unwrap(), "node-abcdef01");
+    assert_eq!(pick_name("日本", &fp, none).unwrap(), "node-abcdef01");
+    assert_eq!(pick_name(&"a".repeat(40), &fp, none).unwrap(), "a".repeat(32));
+    // Collisions: a short suffix, and the whole stays within 32.
     let taken = |n: &str| n == "mini" || n == "mini-2";
     assert_eq!(pick_name("mini", &fp, taken).unwrap(), "mini-3");
+    assert_eq!(pick_name("Box_A", &fp, |n: &str| n == "box-a").unwrap(), "box-a-2");
+    let long = "a".repeat(32);
+    let got = pick_name(&long, &fp, |n: &str| n == long).unwrap();
+    assert_eq!(got, format!("{}-2", "a".repeat(30)));
+    assert!(got.len() <= 32 && crate::compute::enroll::valid_name(&got), "{got}");
+    let edge = format!("{}-bc", "a".repeat(29));
+    assert_eq!(pick_name(&edge, &fp, |n: &str| n == edge).unwrap(), format!("{}-2", "a".repeat(29)), "no '--' when the cut lands on a dash");
+    assert_eq!(pick_name("--", &fp, |n: &str| n == "node-abcdef01").unwrap(), "node-abcdef01-2");
     assert_eq!(pick_name("mini", &fp, |_| true), None);
     assert_eq!(link_of(Some("link:jl-1")), Some("jl-1"));
     assert_eq!(link_of(Some("owner")), None);
@@ -288,4 +307,26 @@ fn uses_record_facts_and_decisions() {
     let u = use_for_node(&c, "n-1").unwrap();
     assert_eq!((u.decision.as_deref(), u.decided_at), (Some("approved"), Some(60)), "decided once");
     assert_eq!(uses_of_link(&c, "jl-1").len(), 1);
+}
+
+/// An optional cap on automatic approval (off by default): a pre-approved
+/// link approves at most that many; the rest join and wait for the owner.
+#[test]
+fn a_capped_auto_approve_link_approves_only_up_to_its_cap() {
+    let c = conn();
+    let (_, open) = create(&c, &NewLink { pre_approve: true, ..new(5) }, "owner", 1_000).unwrap();
+    assert_eq!(open.auto_approve_max, None, "no cap by default");
+    for _ in 0..5 {
+        assert!(take_auto_approve(&c, &open.id), "an uncapped auto-approve link approves every use");
+    }
+    let (_, capped) = create(&c, &NewLink { pre_approve: true, auto_approve_max: Some(2), ..new(5) }, "owner", 1_000).unwrap();
+    assert_eq!(capped.auto_approve_max, Some(2));
+    assert!(take_auto_approve(&c, &capped.id));
+    assert!(take_auto_approve(&c, &capped.id));
+    assert!(!take_auto_approve(&c, &capped.id), "the third waits for the owner");
+    assert_eq!(get(&c, &capped.id).unwrap().auto_approved, 2);
+    let (_, plain) = create(&c, &new(5), "owner", 1_000).unwrap();
+    assert!(!take_auto_approve(&c, &plain.id), "a link without automatic approval never approves");
+    assert_eq!(plain.view(1_001)["autoApproveMax"], serde_json::Value::Null);
+    assert_eq!(get(&c, &capped.id).unwrap().view(1_001)["autoApproveMax"], 2);
 }

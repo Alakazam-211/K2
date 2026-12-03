@@ -554,6 +554,7 @@ Owner / admin (refused for agents and inside K2 terminals, except where
   k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos]
                    one reusable link: each machine runs ONE pasted line and
                    waits for approval (the owner only; shown once)
+                   --pre-approve[-max N]: no approval (for the first N)
   k2 compute join-link list|revoke <id>        links, uses left, machines waiting
   k2 compute node approve <node>…|--all        approve machines that joined by link
                    (the owner only)   k2 compute node reject <node>… removes one

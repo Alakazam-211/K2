@@ -97,11 +97,23 @@ pub struct NewLink {
     pub os: Option<String>,
     pub pre_approve: bool,
     pub home: Home,
+    /// With `pre_approve`: at most this many machines become active at
+    /// once; the rest join and wait (the owner's open question, 12-03: built
+    /// as an option, off by default). `None` = every use.
+    pub auto_approve_max: Option<u32>,
 }
 
 impl Default for NewLink {
     fn default() -> Self {
-        NewLink { uses: DEFAULT_USES, ttl_secs: DEFAULT_TTL_SECS, label: None, os: None, pre_approve: false, home: Home::Private }
+        NewLink {
+            uses: DEFAULT_USES,
+            ttl_secs: DEFAULT_TTL_SECS,
+            label: None,
+            os: None,
+            pre_approve: false,
+            home: Home::Private,
+            auto_approve_max: None,
+        }
     }
 }
 
@@ -116,6 +128,9 @@ pub struct LinkRow {
     pub used: u32,
     pub pre_approve: bool,
     pub home: String,
+    /// The cap on a pre-approved link, and how many it approved so far.
+    pub auto_approve_max: Option<u32>,
+    pub auto_approved: u32,
     pub created_by: String,
     pub created_at: i64,
     pub expires_at: i64,
@@ -253,10 +268,32 @@ pub fn validate(n: &NewLink) -> Result<(), String> {
             return Err("os is linux or macos (or leave it out for any)".into());
         }
     }
+    if let Some(m) = n.auto_approve_max {
+        if !n.pre_approve {
+            return Err("a cap on automatic approval needs automatic approval (--pre-approve)".into());
+        }
+        if m == 0 || m > n.uses {
+            return Err(format!("the cap on automatic approval is 1 to the link's uses ({})", n.uses));
+        }
+    }
     Ok(())
 }
 
-const COLS: &str = "id, label, os, uses, used, pre_approve, home, created_by, created_at, expires_at, revoked_by, revoked_at";
+/// A pre-approved link's join: may this machine become active at once?
+/// Counts it when yes. A link with no cap always says yes; at the cap the
+/// machine joins and waits for the owner.
+pub fn take_auto_approve(conn: &Connection, id: &str) -> bool {
+    conn.execute(
+        "UPDATE compute_join_links SET auto_approved = auto_approved + 1 \
+         WHERE id = ?1 AND pre_approve = 1 AND (auto_approve_max IS NULL OR auto_approved < auto_approve_max)",
+        params![id],
+    )
+    .map(|n| n == 1)
+    .unwrap_or(false)
+}
+
+const COLS: &str =
+    "id, label, os, uses, used, pre_approve, home, created_by, created_at, expires_at, revoked_by, revoked_at, auto_approve_max, auto_approved";
 
 fn from_row(r: &Row<'_>) -> rusqlite::Result<LinkRow> {
     Ok(LinkRow {
@@ -272,6 +309,8 @@ fn from_row(r: &Row<'_>) -> rusqlite::Result<LinkRow> {
         expires_at: r.get(9)?,
         revoked_by: r.get(10)?,
         revoked_at: r.get(11)?,
+        auto_approve_max: r.get::<_, Option<i64>>(12)?.map(|m| m.max(0) as u32),
+        auto_approved: r.get::<_, i64>(13)?.max(0) as u32,
     })
 }
 
@@ -305,8 +344,8 @@ pub fn create(conn: &Connection, n: &NewLink, by: &str, now: i64) -> Result<(Str
     let normalized = pairing::normalize_code(&code).ok_or("minted code didn't normalize")?;
     let id = format!("jl-{}", &crypto::hex(&crypto::random_bytes(6)?));
     conn.execute(
-        "INSERT INTO compute_join_links (id, at_rest, label, os, uses, used, pre_approve, home, created_by, created_at, expires_at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO compute_join_links (id, at_rest, label, os, uses, used, pre_approve, home, created_by, created_at, expires_at, auto_approve_max) \
+         VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             id,
             at_rest(&pairing::code_binding(&normalized)),
@@ -317,7 +356,8 @@ pub fn create(conn: &Connection, n: &NewLink, by: &str, now: i64) -> Result<(Str
             n.home.as_str(),
             by,
             now,
-            now + n.ttl_secs
+            now + n.ttl_secs,
+            n.auto_approve_max.map(i64::from)
         ],
     )
     .map_err(|e| e.to_string())?;
@@ -515,27 +555,26 @@ pub fn split_facts(labels: &BTreeMap<String, String>) -> (BTreeMap<String, Strin
     (keep, facts)
 }
 
-/// A node name from what the machine proposed: lowercased, anything but
-/// `a-z 0-9 -` turned to `-`, at most 32, no leading `-`; `node-<fp8>`
-/// when nothing is left. A taken name gets `-2`, `-3`… (`None` after 99).
+/// A node name from what the machine proposed (its hostname, or what
+/// `join.sh` / k2-node made of it): [`names::from_hostname`] (lowercase;
+/// `_ . space` to `-`; the rest dropped; at most 32), `node-<fp8>` when
+/// nothing is left. A taken name gets a short suffix, `-2`, `-3`…, the
+/// base cut so the whole stays within 32 (`None` after 99).
+///
+/// [`names::from_hostname`]: k2_node_proto::names::from_hostname
 pub fn pick_name(proposed: &str, node_fp: &str, taken: impl Fn(&str) -> bool) -> Option<String> {
-    let mut base: String = proposed
-        .trim()
-        .to_ascii_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() { c } else { '-' })
-        .collect();
-    while base.contains("--") {
-        base = base.replace("--", "-");
-    }
-    let mut base = base.trim_matches('-').to_string();
-    base.truncate(28);
-    let base = base.trim_end_matches('-').to_string();
+    use k2_node_proto::names;
+    let base = names::from_hostname(proposed);
     let base = if base.is_empty() { format!("node-{}", node_fp.get(..8).unwrap_or("x")) } else { base };
     if !taken(&base) && super::enroll::valid_name(&base) {
         return Some(base);
     }
-    (2..=99).map(|i| format!("{base}-{i}")).find(|n| super::enroll::valid_name(n) && !taken(n))
+    (2..=99)
+        .map(|i| {
+            let suffix = format!("-{i}");
+            format!("{}{suffix}", names::fit(&base, names::NAME_MAX - suffix.len()))
+        })
+        .find(|n| super::enroll::valid_name(n) && !taken(n))
 }
 
 // ── the throttle ─────────────────────────────────────────────────────

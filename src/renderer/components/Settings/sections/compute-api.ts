@@ -405,6 +405,9 @@ export interface JoinLink {
   uses: number
   used: number
   preApprove: boolean
+  /** The optional cap on automatic approval (null = none) and how many it approved. */
+  autoApproveMax?: number | null
+  autoApproved?: number
   home: 'private' | 'leave'
   createdBy: string
   createdAt: number
@@ -495,6 +498,9 @@ export interface JoinLinkCreate {
   os?: 'linux' | 'macos'
   home?: 'private' | 'leave'
   preApprove?: boolean
+  /** With preApprove: approve at most this many at once; the rest wait.
+   *  Left out = no cap (the default). */
+  autoApproveMax?: number
 }
 
 /** `create`'s answer. `line` is the whole command to paste: shown once. */

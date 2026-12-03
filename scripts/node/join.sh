@@ -96,8 +96,17 @@ chmod 755 "$TMP/k2-node"
 #    the machine's own word, unverified until approval).
 clip() { printf '%s' "$1" | tr -d '\n\r' | cut -c1-64; }
 HOSTNAME_FULL="$(clip "$(hostname 2>/dev/null || uname -n)")"
-NAME="$(hostname -s 2>/dev/null || uname -n)"
-NAME="$(printf '%s' "$NAME" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9-' '-' | sed 's/--*/-/g; s/^-//; s/-$//' | cut -c1-32)"
+# The node name from the hostname, by the server's own rule
+# (k2_node_proto::names::from_hostname): lowercase; _ . and spaces to -;
+# the rest dropped; one - at a time, none at the ends; at most 32. The
+# server adds a short suffix if the name is taken, and says which.
+# BEGIN node_name
+node_name() {
+    printf '%s' "$1" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C tr '_.' '--' | LC_ALL=C tr '[:space:]' '-' \
+        | LC_ALL=C tr -cd 'a-z0-9-' | sed 's/--*/-/g; s/^-//' | cut -c1-32 | sed 's/-*$//'
+}
+# END node_name
+NAME="$(node_name "$(hostname -s 2>/dev/null || uname -n)")"
 [ -n "$NAME" ] || NAME="node"
 if [ "$OS" = linux ]; then
     OSV="$(. /etc/os-release 2>/dev/null && printf '%s' "${PRETTY_NAME:-}")"
@@ -134,7 +143,23 @@ if [ -n "$HUMAN" ] && [ "$HUMAN" != root ]; then
     set -- "$@" --human "$HUMAN"
 fi
 say "Asking to join…"
-"$TMP/k2-node" "$@" < "$TMP/code" || die "Couldn't join $SERVER: the reason is above."
+if ! "$TMP/k2-node" "$@" < "$TMP/code" > "$TMP/joined" 2>&1; then
+    cat "$TMP/joined" >&2
+    die "Couldn't join $SERVER: the reason is above."
+fi
+# k2-node's first line: "Enrolled as <name> (<pending|active>). Code: <6 digits>".
+GOT="$(sed -n 's/^Enrolled as \([a-z0-9-]*\) (\([a-z]*\))\. Code: \(.*\)$/\1 \2 \3/p' "$TMP/joined" | head -n 1)"
+GOT_NAME="${GOT%% *}"
+GOT_REST="${GOT#* }"
+GOT_STATE="${GOT_REST%% *}"
+GOT_SAS="${GOT_REST#* }"
 say ""
-say "Joined $SERVER (the name it got, and the 6-digit code on this machine, are above)."
-say "Unless the link approves machines by itself, this machine waits for the owner's approval: the Compute page, or @@CLI@@ compute node approve <name>."
+if [ -z "$GOT" ]; then
+    cat "$TMP/joined"
+    say "Joined $SERVER. Unless the link approves machines by itself, this machine waits for the owner's approval."
+elif [ "$GOT_STATE" = active ]; then
+    say "Joined $SERVER as $GOT_NAME. It can take jobs now."
+else
+    say "Joined $SERVER as $GOT_NAME (waiting for the owner's approval)"
+    say "Code on this machine: $GOT_SAS"
+fi

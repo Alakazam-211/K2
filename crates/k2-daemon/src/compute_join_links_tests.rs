@@ -42,6 +42,13 @@ fn what_a_link_may_ask_for() {
     assert_eq!((n.uses, n.ttl_secs, n.pre_approve, n.home), (jl::DEFAULT_USES, jl::DEFAULT_TTL_SECS, false, jl::Home::Private), "defaults: 10 uses, 7 days, approval on");
     let n = new_link_from(&json!({"uses": 3, "expires": "24h", "label": "ryzen pool", "os": "linux", "home": "leave", "preApprove": true}), true).unwrap();
     assert_eq!((n.uses, n.ttl_secs, n.label.as_deref(), n.os.as_deref(), n.home, n.pre_approve), (3, 86_400, Some("ryzen pool"), Some("linux"), jl::Home::Leave, true));
+    let n = new_link_from(&json!({"uses": 5, "preApprove": true, "autoApproveMax": 2}), true).unwrap();
+    assert_eq!((n.pre_approve, n.auto_approve_max), (true, Some(2)), "an optional cap on automatic approval");
+    assert_eq!(new_link_from(&json!({"preApprove": true, "autoApproveMax": null}), true).unwrap().auto_approve_max, None, "off by default");
+    let e = new_link_from(&json!({"autoApproveMax": 2}), true).unwrap_err();
+    assert!(e.hint.contains("needs automatic approval"), "{}", e.hint);
+    let e = new_link_from(&json!({"uses": 3, "preApprove": true, "autoApproveMax": 4}), true).unwrap_err();
+    assert!(e.hint.contains("1 to the link's uses (3)"), "{}", e.hint);
     let e = new_link_from(&json!({"preApprove": true}), false).unwrap_err();
     assert_eq!((e.code, e.status), (codes::BAD_REQUEST, 400));
     assert!(e.hint.contains("never on a card"), "{}", e.hint);
@@ -67,6 +74,70 @@ fn node(state: &str, enrolled_by: &str) -> store::NodeRow {
         store::confirm_node(&c, "n1", "owner", 2).unwrap();
     }
     store::node_by_id(&c, "n1").unwrap()
+}
+
+/// `join.sh` names the machine by the server's own rule: its
+/// `node_name()` (run under `sh`, as `curl … | sudo sh` does) and
+/// `k2_node_proto::names::from_hostname` agree on real hostnames.
+#[test]
+fn the_script_names_machines_by_the_servers_rule() {
+    let start = SCRIPT_TEXT.find("# BEGIN node_name").expect("join.sh marks node_name()");
+    let end = SCRIPT_TEXT.find("# END node_name").expect("join.sh marks node_name()'s end");
+    let func = &SCRIPT_TEXT[start..end];
+    let hosts = [
+        "Box_A",
+        "Alexs-MacBook_Pro.local",
+        "DESKTOP-AB12CD",
+        "Alex's MacBook Pro",
+        "  node7--vin.  ",
+        "café-01",
+        "_.-",
+        "!!!",
+        "日本",
+        &"a".repeat(40),
+        &format!("{}_b", "a".repeat(31)),
+    ];
+    for h in hosts {
+        let out = std::process::Command::new("sh")
+            .arg("-c")
+            .arg(format!("{func}\nprintf %s \"$(node_name \"$1\")\""))
+            .arg("sh")
+            .arg(h)
+            .output()
+            .expect("run sh");
+        assert!(out.status.success(), "{h:?}: {}", String::from_utf8_lossy(&out.stderr));
+        let got = String::from_utf8(out.stdout).unwrap();
+        assert_eq!(got, k2_node_proto::names::from_hostname(h), "join.sh and the server differ on {h:?}");
+    }
+    assert_eq!(k2_node_proto::names::from_hostname("Box_A"), "box-a");
+}
+
+/// The approve card shows the name the server made next to the hostname
+/// the machine reported; after a rename the card shows the new name.
+#[test]
+fn the_approve_card_shows_the_name_beside_the_reported_hostname() {
+    let _db = k2_core::db::scoped_for_test();
+    let db = k2_core::db::shared();
+    let c = db.lock();
+    let (_, link) = jl::create(&c, &NewLink::default(), "owner", 100).unwrap();
+    let name = jl::pick_name("Alexs-MacBook_Pro", "abcdef0123456789", |_| false).unwrap();
+    assert_eq!(name, "alexs-macbook-pro");
+    store::insert_pending_node_via(&c, "n1", &name, "fp", "pem", &Default::default(), &format!("link:{}", link.id), "123456", 101, "code").unwrap();
+    let facts: std::collections::BTreeMap<String, String> =
+        [("hostname", "Alexs-MacBook_Pro.local"), ("os", "macos"), ("cpus", "10")].into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    jl::record_use(&c, &link.id, "n1", &name, &facts, "lan", "0.47.1", 101).unwrap();
+    let n = store::node_by_id(&c, "n1").unwrap();
+    let line = crate::permission::actions::compute_join_links::says_line(&c, &n);
+    assert!(line.starts_with("from hostname Alexs-MacBook_Pro.local · says: macos"), "{line}");
+    // The owner renames it (the card's Rename is the same call).
+    store::rename_node(&c, "n1", "alex-mbp").unwrap();
+    let n = store::node_by_id(&c, "n1").unwrap();
+    assert_eq!(n.name, "alex-mbp");
+    assert!(crate::permission::actions::compute_join_links::says_line(&c, &n).starts_with("from hostname Alexs-MacBook_Pro.local"));
+    // A hostname that is already the name isn't repeated.
+    store::rename_node(&c, "n1", "Alexs-MacBook_Pro.local").unwrap();
+    let n = store::node_by_id(&c, "n1").unwrap();
+    assert!(crate::permission::actions::compute_join_links::says_line(&c, &n).starts_with("says: "));
 }
 
 #[test]

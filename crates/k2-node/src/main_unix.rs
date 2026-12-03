@@ -465,6 +465,11 @@ async fn cmd_enroll(a: &Args) -> Result<(), String> {
     let mut ws = k2_node::session::connect(controller, k2_node::session::ENROLL_PATH).await?;
     let done = k2_node::enroll::enroll_on(&mut ws, &key, controller, &cred, name, &labels, k2_node::util::now()).await?;
     k2_node::identity::write_pin(&layout.pin(), &done.pin)?;
+    // `join.sh` reads this first line (name, state, code): keep its shape.
+    if done.state == "active" {
+        println!("Enrolled as {} (active). Code: {}", done.pin.name, done.sas);
+        return Ok(());
+    }
     println!("Enrolled as {} (pending). Code: {}", done.pin.name, done.sas);
     println!("{}", branded(&format!("Confirm it on the controller: k2 compute node confirm {} {}", done.pin.name, done.sas.replace(' ', ""))));
     Ok(())

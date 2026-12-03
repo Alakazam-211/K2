@@ -90,6 +90,9 @@ pub struct Enrolled {
     pub pin: Pin,
     /// Display form (`482 913`).
     pub sas: String,
+    /// The server's word for the node now: `pending` (waits for the
+    /// owner), or `active` (a seat, a share, a pre-approved join link).
+    pub state: String,
 }
 
 /// Run the enroll exchange on an open socket.
@@ -129,9 +132,19 @@ where
         + futures_util::Stream<Item = Result<Message, tokio_tungstenite::tungstenite::Error>>
         + Unpin,
 {
-    if !valid_name(name) {
-        return Err(format!("node name {name:?}: use 1-32 of a-z, 0-9 and -"));
-    }
+    // A hostname (`Box_A`, `DESKTOP-AB12CD`) becomes a node name by the
+    // server's own rule (k2_node_proto::names); the server may still add
+    // a suffix, and the name it gives back is the one kept.
+    let derived;
+    let name = if valid_name(name) {
+        name
+    } else {
+        derived = k2_node_proto::names::from_hostname(name);
+        if !valid_name(&derived) {
+            return Err(format!("node name {name:?}: use 1-32 of a-z, 0-9 and -"));
+        }
+        derived.as_str()
+    };
     let binding = cred.binding();
     let node_fp = key.fingerprint();
     let ticket = match cred {
@@ -221,6 +234,7 @@ where
             return Err("protocol_error: node id changed during enrollment".into());
         }
         let sas = pairing::display_sas(&pairing::compute_sas(&controller_fp, &node_fp, &ch.enroll_nonce, &binding));
+        let state = done.state.clone();
         let pin = Pin {
             controller_fp,
             controller_public_key_pem: ch.controller_public_key_pem.clone(),
@@ -234,7 +248,7 @@ where
             labels: labels.clone(),
             confirmed: false,
         };
-        Ok(Enrolled { pin, sas })
+        Ok(Enrolled { pin, sas, state })
     };
     match tokio::time::timeout(std::time::Duration::from_secs(HANDSHAKE_SECS * 2), fut).await {
         Err(_) => Err("enrollment timed out".into()),

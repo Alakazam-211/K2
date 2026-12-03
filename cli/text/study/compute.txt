@@ -1400,7 +1400,8 @@ ADDING MACHINES WITH A JOIN LINK (0.47.1; making a link: the owner only)
   Turn a link off any time: k2 compute join-link revoke <id>. A used-up,
   expired or revoked link tells the machine so in plain words.
   --pre-approve makes machines take jobs at once with no approval: off by
-  default, and never on a card.
+  default, and never on a card. --pre-approve-max N pre-approves only the
+  first N machines; the rest wait for your approval (no cap by default).
   An agent: `k2 compute join-link create` is refused with owner_only; with
   permission cards on, the refusal ends with its Ask with: line
   (compute.join-link.create). The line is shown to the person who

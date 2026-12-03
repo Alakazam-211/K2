@@ -26,6 +26,8 @@
 import { SitePinForm } from '@/components/WorkspacePanel/SitePinForm'
 import { GitAccessSetupForm } from './GitAccessSetupForm'
 import { WorkspaceApiKeyForm } from './WorkspaceApiKeyForm'
+import { JoinApproveMachines, JOIN_APPROVE_ACTION } from './JoinApproveMachines'
+import type { ServerScope } from '@/kessel/server-scope'
 import { useCallback, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { ConfirmStep } from '@/components/Settings/sections/DataSourceConfirm'
 import { AGENT_ACCESS_CONFIRM_ACTION } from '@/lib/presence-confirm'
@@ -211,8 +213,23 @@ export function CardWordTag({ label, testId }: { label: string; testId: string }
 }
 
 /** The request's facts: headline, setting · scope · how long, values, what it does. */
-function ItemFacts({ item, headline = true, postal }: { item: PermissionItem; headline?: boolean; postal?: PostalPairFriend | null }): JSX.Element {
+function ItemFacts({
+  item,
+  headline = true,
+  postal,
+  joinScope = null,
+}: {
+  item: PermissionItem
+  headline?: boolean
+  postal?: PostalPairFriend | null
+  /** A join approval the viewer may answer: its machines can be renamed. */
+  joinScope?: ServerScope | null
+}): JSX.Element {
   const meta = [item.setting, item.scope, item.duration].filter(Boolean).join(' · ')
+  // A compute join approval: each machine on its own rows (name, the
+  // hostname it reported, what it says), not as chips.
+  const isJoin = item.action === JOIN_APPROVE_ACTION
+  const chips = isJoin ? item.values.filter((v) => v.key === 'workspace') : item.values
   // A Postal friend request: its note on its own line, never the raw
   // request chips (workspace, id, pairing).
   const isPostal = item.action === POSTAL_PAIR_ACCEPT_ACTION
@@ -225,9 +242,9 @@ function ItemFacts({ item, headline = true, postal }: { item: PermissionItem; he
         </div>
       )}
       {meta && <Muted testId="permission-meta">{meta}</Muted>}
-      {!isPostal && item.values.length > 0 && (
+      {!isPostal && chips.length > 0 && (
         <div data-testid="permission-values" className="flex flex-wrap gap-1">
-          {item.values.map((v) => (
+          {chips.map((v) => (
             <span
               key={`${v.key}=${v.value}`}
               data-chamfer=""
@@ -244,6 +261,7 @@ function ItemFacts({ item, headline = true, postal }: { item: PermissionItem; he
           {consequences}
         </div>
       )}
+      {isJoin && <JoinApproveMachines item={item} scope={joinScope} />}
       {isPostal && <PostalPairNote friend={postal ?? null} />}
     </>
   )
@@ -971,7 +989,7 @@ export function PermissionCard({ view, resultMessage, from, actions, options, no
           </span>
         )}
       </div>
-      <ItemFacts item={view} postal={postal} />
+      <ItemFacts item={view} postal={postal} joinScope={approver && view.state === 'pending' ? actions?.confirmScope ?? null : null} />
       <WhyLine item={view} />
       {approver && <NotesList item={view} />}
       {approver && view.askedFor && <Muted testId="permission-asked-for">Asked while working with {view.askedFor}</Muted>}

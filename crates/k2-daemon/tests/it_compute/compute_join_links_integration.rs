@@ -401,6 +401,21 @@ async fn join_links_end_to_end_with_the_real_node_client() {
     let refused: Vec<String> = events("join_refused").iter().map(|(_, d)| d["reason"].as_str().unwrap().to_string()).collect();
     assert_eq!(refused, vec!["join_link_used_up", "join_link_revoked", "join_link_expired", "join_link_os"]);
 
+    // ── A capped auto-approve link (optional, off by default): the first
+    // machine is active at once, the second joins and waits.
+    let (code_k, link_k, made_k) = make_link(port, json!({"uses": 3, "preApprove": true, "autoApproveMax": 1})).await;
+    assert!(made_k["note"].as_str().unwrap().contains("for the first 1 machine"), "{made_k}");
+    assert_eq!(made_k["link"]["autoApproveMax"], 1, "{made_k}");
+    let (k1, _) = join(&base, &node_layout(&env.home, "k1"), &code_k, "k1", &[]).await.expect("first capped join");
+    assert_eq!(node_row(port, &k1).await["state"], "active", "within the cap");
+    let (k2, _) = join(&base, &node_layout(&env.home, "k2"), &code_k, "k2", &[]).await.expect("second capped join");
+    assert_eq!(node_row(port, &k2).await["state"], "pending", "past the cap it waits for the owner");
+    let r = get(port, "/cli/compute/join-links", OWNER, "").await;
+    let k = j(&r)["links"].as_array().unwrap().iter().find(|l| l["id"] == link_k).cloned().unwrap();
+    assert_eq!((k["autoApproved"].as_u64(), k["usesLeft"].as_u64()), (Some(1), Some(1)), "{k}");
+    let r = post(port, "/cli/compute/join-links/create", OWNER, json!({"uses": 3, "autoApproveMax": 1})).await;
+    assert_eq!(r.status, 400, "a cap needs automatic approval: {}", r.body);
+
     runner_a.abort();
     drop(env);
 }

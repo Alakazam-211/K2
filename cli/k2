@@ -36186,6 +36186,7 @@ Owner / admin (refused for agents and inside K2 terminals, except where
   k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos]
                    one reusable link: each machine runs ONE pasted line and
                    waits for approval (the owner only; shown once)
+                   --pre-approve[-max N]: no approval (for the first N)
   k2 compute join-link list|revoke <id>        links, uses left, machines waiting
   k2 compute node approve <node>…|--all        approve machines that joined by link
                    (the owner only)   k2 compute node reject <node>… removes one
@@ -40641,7 +40642,7 @@ cmd_compute_join_link() {
             # agent is refused; with permission cards on, the refusal ends
             # with the Ask with: line (compute.join-link.create), and the
             # line is shown to the person who approves, never the agent.
-            local jl_uses="" jl_exp="" jl_label="" jl_os="" jl_home="" jl_pre=0 jl_json=0
+            local jl_uses="" jl_exp="" jl_label="" jl_os="" jl_home="" jl_pre=0 jl_json=0 jl_cap=""
             while [ $# -gt 0 ]; do
                 case "$1" in
                     --uses) _need_value "$@"; jl_uses="${2:-}"; shift 2 ;;
@@ -40650,14 +40651,16 @@ cmd_compute_join_link() {
                     --os) _need_value "$@"; jl_os="${2:-}"; shift 2 ;;
                     --leave-homes) jl_home=leave; shift ;;
                     --pre-approve) jl_pre=1; shift ;;
+                    --pre-approve-max) _need_value "$@"; jl_pre=1; jl_cap="${2:-}"; shift 2 ;;
                     --json) jl_json=1; shift ;;
-                    *) echo "usage: k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--json]" >&2; exit 2 ;;
+                    *) echo "usage: k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--pre-approve-max N] [--json]" >&2; exit 2 ;;
                 esac
             done
             [ -z "$jl_uses" ] || [[ "$jl_uses" =~ ^[0-9]+$ ]] || { echo "usage: --uses is a number (1 to 100)" >&2; exit 2; }
+            [ -z "$jl_cap" ] || [[ "$jl_cap" =~ ^[0-9]+$ ]] || { echo "usage: --pre-approve-max is a number (1 to the link's uses)" >&2; exit 2; }
             local jl_pre_b=""
             [ "$jl_pre" = "1" ] && jl_pre_b=1
-            body="$(_compute_json K2_CJ_uses_n="$jl_uses" K2_CJ_expires="$jl_exp" K2_CJ_label="$jl_label" K2_CJ_os="$jl_os" K2_CJ_home="$jl_home" K2_CJ_preApprove_b="$jl_pre_b")"
+            body="$(_compute_json K2_CJ_uses_n="$jl_uses" K2_CJ_expires="$jl_exp" K2_CJ_label="$jl_label" K2_CJ_os="$jl_os" K2_CJ_home="$jl_home" K2_CJ_preApprove_b="$jl_pre_b" K2_CJ_autoApproveMax_n="$jl_cap")"
             _compute_call POST /cli/compute/join-links/create "$body" tcp
             if [ "$jl_json" = "1" ]; then
                 printf '%s\n' "$_CP_BODY"
@@ -65928,7 +65931,7 @@ cmd_schema() {
     },
     {
       "name": "compute join-link create",
-      "usage": "k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--json]",
+      "usage": "k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--pre-approve-max N] [--json]",
       "description": "Make one reusable join link: each machine runs one pasted line and waits for your approval. Shown once. The owner's alone; an agent asks on a card (compute.join-link.create) and never sees the line.",
       "args": [],
       "flags": [
@@ -65938,6 +65941,7 @@ cmd_schema() {
         {"name": "--os", "arg": "linux|macos", "description": "Only machines of this system may join with it."},
         {"name": "--leave-homes", "arg": null, "description": "Don't make the machine's human home folder private (the default makes it private)."},
         {"name": "--pre-approve", "arg": null, "description": "Machines that join take jobs at once, with no approval. Off by default."},
+        {"name": "--pre-approve-max", "arg": "N", "description": "Pre-approve only the first N machines (implies --pre-approve); the rest wait for your approval. No cap by default."},
         {"name": "--json", "arg": null, "description": "JSON output."}
       ]
     },
@@ -82293,7 +82297,8 @@ ADDING MACHINES WITH A JOIN LINK (0.47.1; making a link: the owner only)
   Turn a link off any time: k2 compute join-link revoke <id>. A used-up,
   expired or revoked link tells the machine so in plain words.
   --pre-approve makes machines take jobs at once with no approval: off by
-  default, and never on a card.
+  default, and never on a card. --pre-approve-max N pre-approves only the
+  first N machines; the rest wait for your approval (no cap by default).
   An agent: `k2 compute join-link create` is refused with owner_only; with
   permission cards on, the refusal ends with its Ask with: line
   (compute.join-link.create). The line is shown to the person who

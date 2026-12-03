@@ -82,6 +82,7 @@ pub mod health;
 pub mod host;
 pub mod jobnet;
 pub mod lanes;
+pub mod names;
 pub mod needs;
 pub mod node_roster;
 pub mod pairing;

@@ -16,7 +16,7 @@
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { SettingsGroup, SettingDropdown, SETTING_ROW_HINT, SETTING_ROW_LABEL, SETTING_SERVER_REASON } from '../controls/SettingControls'
-import { Button, Callout, Checkbox, Input, Radio, Segmented, Spinner, Surface, Tag } from '@/components/ui'
+import { Button, Callout, Checkbox, Input, Radio, Segmented, Spinner, Surface, Tag, Toggle } from '@/components/ui'
 import { AccessSheet, DIALOG_FIELD, DIALOG_LABEL, DIALOG_MUTED, Field } from './AccessDialogs'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { useToastStore } from '@/stores/toast'
@@ -29,6 +29,7 @@ import {
   createJoinLink,
   formatBytes,
   rejectComputeNodes,
+  renameComputeNode,
   revokeJoinLink,
   type JoinExpires,
   type JoinLink,
@@ -170,13 +171,22 @@ function num(v: string | undefined): number | null {
   return Number.isFinite(n) ? n : null
 }
 
+/** The hostname the machine reported, when its node name differs from
+ *  it (the server made the name from it: lowercase, `_ . space` to `-`). */
+export function hostnameWords(m: PendingMachine): string | null {
+  const host = (m.says?.hostname ?? '').trim()
+  return host && host !== m.name ? `from hostname ${host}` : null
+}
+
+/** A node name the server takes: 1–32 of a-z, 0-9 and -, not starting with -. */
+export function validNodeName(n: string): boolean {
+  return /^[a-z0-9][a-z0-9-]{0,31}$/.test(n)
+}
+
 /** What a machine says about itself, in one line (unverified). */
 export function saysWords(m: PendingMachine): string {
   const s = m.says ?? {}
   const parts: string[] = []
-  const host = (s.hostname ?? '').trim()
-  const short = host.split('.')[0]?.toLowerCase() ?? ''
-  if (host && short !== m.name && short !== (m.askedName ?? '')) parts.push(`hostname ${host}`)
   const osWords = osLine(s.os ?? null, s.arch ?? null).split(' · ')
   if (s.os_version) parts.push(s.os_version)
   else if (s.os) parts.push(osWords[0])
@@ -414,7 +424,13 @@ function LiveLinkRow({
             {link.os === 'linux' ? ' · Linux only' : link.os === 'macos' ? ' · macOS only' : ''}
             {link.home === 'leave' ? ' · home folders left as they are' : ' · home folders private'}
           </p>
-          {link.preApprove ? <p className={`type-hint ${WARN_INK}`}>Machines with this line get jobs without asking you.</p> : null}
+          {link.preApprove ? (
+            <p className={`type-hint ${WARN_INK}`}>
+              {link.autoApproveMax
+                ? `The first ${link.autoApproveMax === 1 ? 'machine' : `${link.autoApproveMax} machines`} with this line get jobs without asking you (${link.autoApproved ?? 0} so far); the rest wait for you.`
+                : 'Machines with this line get jobs without asking you.'}
+            </p>
+          ) : null}
           {notes.map((n) => (
             <p key={n} className={`type-hint ${WARN_INK}`} data-testid="compute-link-refused">
               {n}
@@ -488,19 +504,30 @@ export function JoinLinkSheet({
   const [kind, setKind] = useState<Kind>('any')
   const [home, setHome] = useState<'private' | 'leave'>('private')
   const [auto, setAuto] = useState(false)
+  // An optional cap on automatic approval: off by default (the owner, to rule).
+  const [capOn, setCapOn] = useState(false)
+  const [cap, setCap] = useState('')
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<ActionFailure | null>(null)
-  const ids = { form: useId(), name: useId(), uses: useId(), usesHint: useId(), ends: useId(), kind: useId(), home: useId(), homeName: useId(), auto: useId() }
+  const ids = { form: useId(), name: useId(), uses: useId(), usesHint: useId(), ends: useId(), kind: useId(), home: useId(), homeName: useId(), auto: useId(), cap: useId(), capHint: useId() }
   const usesRef = useRef<HTMLInputElement>(null)
+  const capRef = useRef<HTMLInputElement>(null)
 
   const usesText = uses.trim()
   const usesNum = /^\d+$/.test(usesText) ? Number(usesText) : NaN
   const usesOk = Number.isInteger(usesNum) && usesNum >= 1 && usesNum <= maxUses
+  const capping = auto && capOn
+  const capNum = /^\d+$/.test(cap.trim()) ? Number(cap.trim()) : NaN
+  const capOk = !capping || (Number.isInteger(capNum) && capNum >= 1 && (!usesOk || capNum <= usesNum))
 
   const make = async (): Promise<void> => {
     if (busy) return
     if (!usesOk) {
       usesRef.current?.focus()
+      return
+    }
+    if (!capOk) {
+      capRef.current?.focus()
       return
     }
     // Printable text only, trimmed.
@@ -515,6 +542,7 @@ export function JoinLinkSheet({
         ...(kind !== 'any' ? { os: kind } : {}),
         home,
         preApprove: auto,
+        ...(capping ? { autoApproveMax: capNum } : {}),
       })
       setMade(out)
       onMade()
@@ -648,13 +676,42 @@ export function JoinLinkSheet({
           </div>
         </div>
         <div>
-          <label className="flex items-start gap-2 cursor-pointer" htmlFor={ids.auto}>
-            <Checkbox id={ids.auto} checked={auto} onChange={(e) => setAuto(e.target.checked)} className="mt-0.5" />
+          <div className="flex items-start justify-between gap-6">
             <span>
-              <span className="type-row text-[var(--color-text-primary)]">Approve machines automatically</span>
+              <span id={ids.auto} className="type-row text-[var(--color-text-primary)]">
+                Approve machines automatically
+              </span>
               <span className={`block ${DIALOG_MUTED}`}>Machines join and get jobs at once, with no approval card.</span>
             </span>
-          </label>
+            <Toggle checked={auto} onChange={setAuto} aria-labelledby={ids.auto} className="flex-shrink-0" />
+          </div>
+          {auto ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <Checkbox checked={capOn} onChange={(e) => setCapOn(e.target.checked)} />
+                <span className="type-row text-[var(--color-text-primary)]">Only the first</span>
+              </label>
+              <Input
+                ref={capRef}
+                id={ids.cap}
+                aria-label="Machines approved automatically, at most"
+                aria-describedby={ids.capHint}
+                aria-invalid={!capOk || undefined}
+                inputMode="numeric"
+                className="w-16"
+                disabled={!capOn}
+                value={cap}
+                placeholder={usesOk ? String(Math.min(3, usesNum)) : '3'}
+                onChange={(e) => setCap(e.target.value)}
+              />
+              <span className="type-row text-[var(--color-text-primary)]">machines</span>
+              <span id={ids.capHint} className={`basis-full ${capOk ? DIALOG_MUTED : 'type-hint text-[var(--color-status-error-soft)]'}`}>
+                {capOk
+                  ? 'Optional. The rest join and wait for your approval.'
+                  : `Use a number from 1 to ${usesOk ? usesNum : 'the machines it can add'}.`}
+              </span>
+            </div>
+          ) : null}
           <div role="status">
             {auto ? (
               <Callout tone="warn" className="mt-2 type-hint" data-testid="compute-link-auto-warning">
@@ -985,6 +1042,7 @@ function JoinCard({
             busy={busy !== null}
             onPick={(on) => toggle(m.id, on)}
             onReject={() => void reject([m])}
+            onRenamed={() => void onChanged()}
           />
         ))}
         {more > 0 ? (
@@ -1035,6 +1093,7 @@ function JoinRow({
   busy,
   onPick,
   onReject,
+  onRenamed,
 }: {
   m: PendingMachine
   canPick: boolean
@@ -1043,7 +1102,36 @@ function JoinRow({
   busy: boolean
   onPick: (on: boolean) => void
   onReject: () => void
+  /** After a rename here (the owner picks the name before approving). */
+  onRenamed: () => void
 }): React.JSX.Element {
+  const [naming, setNaming] = useState<string | null>(null)
+  const [nameBusy, setNameBusy] = useState(false)
+  const [nameError, setNameError] = useState<string | null>(null)
+  const host = hostnameWords(m)
+  const saveName = async (): Promise<void> => {
+    const want = (naming ?? '').trim()
+    if (want === m.name) {
+      setNaming(null)
+      return
+    }
+    if (!validNodeName(want)) {
+      setNameError('Use 1 to 32 of a–z, 0–9 and -, starting with a letter or digit.')
+      return
+    }
+    setNameBusy(true)
+    setNameError(null)
+    try {
+      await renameComputeNode(m.id, want)
+      setNaming(null)
+      onRenamed()
+    } catch (err) {
+      const info = computeErrorInfo(err)
+      setNameError(info.code === 'name_taken' ? `${want} is taken by another machine.` : `Couldn’t rename ${m.name}${info.hint ? `: ${info.hint}` : '.'}`)
+    } finally {
+      setNameBusy(false)
+    }
+  }
   const seenId = useId()
   const saysId = useId()
   const toolsId = useId()
@@ -1066,7 +1154,51 @@ function JoinRow({
       ) : null}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-          <span className="type-name text-[var(--color-text-primary)]">{m.name}</span>
+          {naming === null ? (
+            <span className="type-name text-[var(--color-text-primary)]">{m.name}</span>
+          ) : (
+            <span className="flex items-center gap-1.5">
+              <Input
+                aria-label={`New name for ${m.name}`}
+                value={naming}
+                disabled={nameBusy}
+                autoFocus
+                maxLength={32}
+                className="w-48"
+                onChange={(e) => setNaming(e.target.value.toLowerCase())}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') void saveName()
+                  if (e.key === 'Escape') {
+                    setNaming(null)
+                    setNameError(null)
+                  }
+                }}
+              />
+              <Button disabled={nameBusy} onClick={() => void saveName()}>
+                Save
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={nameBusy}
+                onClick={() => {
+                  setNaming(null)
+                  setNameError(null)
+                }}
+              >
+                Cancel
+              </Button>
+            </span>
+          )}
+          {host ? (
+            <span className="type-hint text-[var(--color-text-secondary)]" data-testid="compute-join-host">
+              {host}
+            </span>
+          ) : null}
+          {canPick && naming === null ? (
+            <Button variant="quiet" disabled={busy} onClick={() => setNaming(m.name)} aria-label={`Rename ${m.name}`}>
+              Rename
+            </Button>
+          ) : null}
           {m.askedName && m.askedName !== m.name ? (
             <span className="type-hint text-[var(--color-text-secondary)]">{m.askedName} was taken</span>
           ) : null}
@@ -1084,6 +1216,11 @@ function JoinRow({
             ) : null}
           </span>
         </div>
+        {nameError ? (
+          <p className={`type-hint ${WARN_INK} mt-0.5`} role="alert" data-testid="compute-join-rename-error">
+            {nameError}
+          </p>
+        ) : null}
         {says ? (
           <div className="mt-1 flex items-baseline gap-2">
             <Tag tone="muted">Says</Tag>

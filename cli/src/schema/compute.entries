@@ -552,7 +552,7 @@
     },
     {
       "name": "compute join-link create",
-      "usage": "k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--json]",
+      "usage": "k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--pre-approve-max N] [--json]",
       "description": "Make one reusable join link: each machine runs one pasted line and waits for your approval. Shown once. The owner's alone; an agent asks on a card (compute.join-link.create) and never sees the line.",
       "args": [],
       "flags": [
@@ -562,6 +562,7 @@
         {"name": "--os", "arg": "linux|macos", "description": "Only machines of this system may join with it."},
         {"name": "--leave-homes", "arg": null, "description": "Don't make the machine's human home folder private (the default makes it private)."},
         {"name": "--pre-approve", "arg": null, "description": "Machines that join take jobs at once, with no approval. Off by default."},
+        {"name": "--pre-approve-max", "arg": "N", "description": "Pre-approve only the first N machines (implies --pre-approve); the rest wait for your approval. No cap by default."},
         {"name": "--json", "arg": null, "description": "JSON output."}
       ]
     },

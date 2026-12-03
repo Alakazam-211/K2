@@ -8,6 +8,9 @@
 -- pre-approved). `pre_approve` 1 = joins become active at once (the
 -- owner's explicit opt-in, off by default). `home` is `private` | `leave`
 -- (the setup's home question, answered on the link).
+-- `auto_approve_max`: an optional cap on a pre-approved link (NULL = no
+-- cap, the default): at most this many machines become active at once;
+-- the rest still join and wait for the owner. `auto_approved` counts them.
 --
 -- `compute_join_uses`: one row per machine that joined by a link: the
 -- facts it reported about itself (`join.*` labels, unverified), the route
@@ -23,6 +26,8 @@ CREATE TABLE IF NOT EXISTS compute_join_links (
     used INTEGER NOT NULL DEFAULT 0,
     pre_approve INTEGER NOT NULL DEFAULT 0,
     home TEXT NOT NULL DEFAULT 'private',
+    auto_approve_max INTEGER,
+    auto_approved INTEGER NOT NULL DEFAULT 0,
     created_by TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,

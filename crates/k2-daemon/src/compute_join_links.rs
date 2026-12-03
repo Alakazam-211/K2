@@ -235,6 +235,13 @@ fn new_link_from(v: &Value, allow_pre_approve: bool) -> R<NewLink> {
         }
         n.pre_approve = true;
     }
+    match v.get("autoApproveMax") {
+        None | Some(Value::Null) => {}
+        Some(m) => {
+            let m = m.as_u64().ok_or_else(|| no(codes::BAD_REQUEST, 400, "autoApproveMax is a number"))?;
+            n.auto_approve_max = Some(u32::try_from(m).unwrap_or(u32::MAX));
+        }
+    }
     jl::validate(&n).map_err(|m| no(codes::BAD_REQUEST, 400, m))?;
     Ok(n)
 }
@@ -287,7 +294,7 @@ fn create_as(who: &Who, n: &NewLink, via: &str, asked_by: Option<&str>) -> R<Val
             None,
             None,
             json!({"id": row.id, "uses": row.uses, "expiresAt": row.expires_at, "label": row.label, "os": row.os,
-                "preApprove": row.pre_approve, "home": row.home, "via": if via == "settings" { "settings" } else if asked_by.is_some() { "permission-card" } else { "cli" }, "askedBy": asked_by}),
+                "preApprove": row.pre_approve, "autoApproveMax": row.auto_approve_max, "home": row.home, "via": if via == "settings" { "settings" } else if asked_by.is_some() { "permission-card" } else { "cli" }, "askedBy": asked_by}),
         );
         (code, row)
     };
@@ -310,14 +317,16 @@ fn create_as(who: &Who, n: &NewLink, via: &str, asked_by: Option<&str>) -> R<Val
         "code": enroll,
         "line": line_for(&server, &enroll, home),
         "server": server,
-        "windows": "Windows machines can't be compute nodes yet",
+        "windows": "Windows machines and Intel Macs can’t join yet.",
         "shownOnce": true,
         "note": format!(
             "Shown once. Anyone with this line can ask to join until {} ({} use{}). {}",
             jl::fmt_day(row.expires_at),
             row.uses,
             if row.uses == 1 { "" } else { "s" },
-            if row.pre_approve {
+            if let (true, Some(max)) = (row.pre_approve, row.auto_approve_max) {
+                format!("This link is PRE-APPROVED for the first {max} machine{}: they take jobs at once; the rest wait for your approval.", if max == 1 { "" } else { "s" })
+            } else if row.pre_approve {
                 "This link is PRE-APPROVED: machines that join take jobs at once.".to_string()
             } else {
                 format!("Machines wait for your approval: {CLI_NAME} compute node approve --all")
@@ -616,7 +625,9 @@ pub(crate) fn joined(link: &LinkRow, node_id: &str, name: &str, facts: &BTreeMap
             k2_core::log_debug!("[compute] join use for {name}: {e}");
         }
         store::record_event(&conn, &by, "join_link_use", Some(node_id), None, None, json!({"name": name, "link": link.id, "route": route, "version": node_version, "facts": facts}));
-        if link.pre_approve && store::confirm_node(&conn, node_id, &format!("{by} (pre-approved)"), now).is_ok() {
+        // A pre-approved link approves at once, up to its optional cap;
+        // past the cap the machine waits like any other.
+        if link.pre_approve && jl::take_auto_approve(&conn, &link.id) && store::confirm_node(&conn, node_id, &format!("{by} (pre-approved)"), now).is_ok() {
             let who = format!("{by} (pre-approved)");
             store::record_event(&conn, &who, "join_approve", Some(node_id), None, None, json!({"name": name, "link": link.id, "via": "pre-approved"}));
             jl::decide_use(&conn, node_id, "approved", &who, now);

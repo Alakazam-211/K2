@@ -315,7 +315,7 @@ pub(crate) fn card_values(action: &str, ctx: &Ctx) -> Vec<k2_core::permission::c
 
 /// `says: linux ubuntu 24.04 x86_64 · 16 CPUs · 64 GB · 800 GB free ·
 /// joined 14:02 by 'ryzen pool' over the relay`.
-fn says_line(conn: &rusqlite::Connection, n: &store::NodeRow) -> String {
+pub(crate) fn says_line(conn: &rusqlite::Connection, n: &store::NodeRow) -> String {
     let Some(u) = jl::use_for_node(conn, &n.id) else {
         return "added with a one-time code (not approvable here)".into();
     };
@@ -339,7 +339,10 @@ fn says_line(conn: &rusqlite::Connection, n: &store::NodeRow) -> String {
     }
     let link = jl::get(conn, &u.link_id).and_then(|l| l.label).map(|l| format!("'{l}'")).unwrap_or_else(|| u.link_id.clone());
     let when = chrono::DateTime::<chrono::Utc>::from_timestamp(u.joined_at, 0).map(|d| d.with_timezone(&chrono::Local).format("%H:%M").to_string()).unwrap_or_default();
-    format!("says: {} (unverified) · joined {when} by {link} over {}", parts.join(" · "), u.route)
+    // The name the server made from the hostname, next to the hostname
+    // (the owner can rename it on the card before Allow).
+    let host = f.get("hostname").map(|h| h.trim()).filter(|h| !h.is_empty() && *h != n.name).map(|h| format!("from hostname {h} · ")).unwrap_or_default();
+    format!("{host}says: {} (unverified) · joined {when} by {link} over {}", parts.join(" · "), u.route)
 }
 
 pub(crate) fn actions() -> Vec<Registered> {

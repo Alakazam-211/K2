@@ -16,6 +16,7 @@ vi.mock('./compute-api', async (importOriginal) => {
     revokeJoinLink: vi.fn(),
     approveComputeNodes: vi.fn(),
     rejectComputeNodes: vi.fn(),
+    renameComputeNode: vi.fn(),
   }
 })
 
@@ -110,6 +111,7 @@ beforeEach(() => {
   m.createJoinLink.mockResolvedValue(MADE)
   m.approveComputeNodes.mockResolvedValue({ ok: true, approved: [], approvedIds: [], skipped: [], autoGranted: [] })
   m.rejectComputeNodes.mockResolvedValue({ ok: true, rejected: [], rejectedIds: [], skipped: [] })
+  m.renameComputeNode.mockResolvedValue({ ok: true, node: 'renamed' })
 })
 
 afterEach(() => cleanup())
@@ -274,8 +276,9 @@ describe('the link sheet', () => {
     expect(within(sheet).getByRole('button', { name: 'Ends after' }).textContent).toContain('7 days')
     expect(within(sheet).getByRole('radio', { name: 'Any' }).getAttribute('aria-checked')).toBe('true')
     expect((within(sheet).getByRole('radio', { name: /Make them private/ }) as HTMLInputElement).checked).toBe(true)
-    expect((within(sheet).getByRole('checkbox', { name: /Approve machines automatically/ }) as HTMLInputElement).checked).toBe(false)
+    expect(within(sheet).getByRole('switch', { name: 'Approve machines automatically' }).getAttribute('aria-checked')).toBe('false')
     expect(within(sheet).queryByTestId('compute-link-auto-warning')).toBeNull()
+    expect(within(sheet).queryByLabelText('Machines approved automatically, at most')).toBeNull()
   })
 
   it('posts what was set: the label trimmed, no os for Any, private homes, no auto-approve', async () => {
@@ -291,12 +294,35 @@ describe('the link sheet', () => {
     fireEvent.change(within(sheet).getByLabelText('Machines it can add'), { target: { value: '3' } })
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Linux' }))
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Leave them as they are' }))
-    fireEvent.click(within(sheet).getByRole('checkbox', { name: /Approve machines automatically/ }))
+    fireEvent.click(within(sheet).getByRole('switch', { name: 'Approve machines automatically' }))
     const warn = within(sheet).getByTestId('compute-link-auto-warning')
     expect(warn.textContent).toContain('Anyone with this line can add a machine that receives your jobs, their code and their secrets.')
     expect(warn.parentElement?.getAttribute('role')).toBe('status')
     fireEvent.click(within(sheet).getByRole('button', { name: 'Make link' }))
     await waitFor(() => expect(m.createJoinLink).toHaveBeenCalledWith({ uses: 3, expires: '7d', os: 'linux', home: 'leave', preApprove: true }))
+  })
+
+  it('auto-approve cap: off by default; on, it posts autoApproveMax and stays within the uses', async () => {
+    const sheet = openSheet()
+    fireEvent.change(within(sheet).getByLabelText('Machines it can add'), { target: { value: '5' } })
+    fireEvent.click(within(sheet).getByRole('switch', { name: 'Approve machines automatically' }))
+    const cap = within(sheet).getByLabelText('Machines approved automatically, at most') as HTMLInputElement
+    expect(cap.disabled).toBe(true)
+    fireEvent.click(within(sheet).getByRole('checkbox', { name: 'Only the first' }))
+    expect(cap.disabled).toBe(false)
+    fireEvent.change(cap, { target: { value: '6' } })
+    expect(cap.getAttribute('aria-invalid')).toBe('true')
+    expect(within(sheet).getByText('Use a number from 1 to 5.')).toBeTruthy()
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Make link' }))
+    expect(m.createJoinLink).not.toHaveBeenCalled()
+    fireEvent.change(cap, { target: { value: '2' } })
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Make link' }))
+    await waitFor(() => expect(m.createJoinLink).toHaveBeenCalledWith({ uses: 5, expires: '7d', home: 'private', preApprove: true, autoApproveMax: 2 }))
+  })
+
+  it('a capped auto-approve link says how many it approves', () => {
+    renderAdd(list({ links: [link({ id: 'jl-cap', preApprove: true, autoApproveMax: 2, autoApproved: 1 })] }))
+    expect(screen.getByTestId('compute-link-jl-cap').textContent).toContain('The first 2 machines with this line get jobs without asking you (1 so far); the rest wait for you.')
   })
 
   it('uses outside 1–100: marked invalid, the hint says so, nothing is posted', () => {
@@ -470,7 +496,10 @@ describe('Waiting for you: the join card', () => {
     expect(within(r2).getByTestId('compute-join-tools').textContent).toBe('Missing cmake, cargo and rustc')
     const r3 = within(card).getByTestId('compute-join-row-build-03')
     expect(r3.textContent).toContain('build was taken')
-    expect(within(r3).getByTestId('compute-join-says').textContent).toContain('hostname rack7.lan')
+    // The name the server made, next to the hostname the machine reported.
+    expect(within(r3).getByTestId('compute-join-host').textContent).toBe('from hostname rack7.lan')
+    expect(within(r3).getByTestId('compute-join-says').textContent).not.toContain('rack7')
+    expect(within(r1).queryByTestId('compute-join-host')).toBeNull()
     // Newest arrival first.
     expect(within(card).getAllByTestId(/^compute-join-row-/).map((r) => r.getAttribute('data-testid'))).toEqual([
       'compute-join-row-build-03',
@@ -574,6 +603,36 @@ describe('Waiting for you: the join card', () => {
       title: 'Reject 2 machines?',
       message: 'build-02 and build-01 are removed from this server and get no jobs. The uses they took from “ci pool” aren’t given back.',
     })
+  })
+
+  it('Rename: the owner picks the name before approving; the server checks it', async () => {
+    renderWaiting(list({ pending: [machine('n-9', 'alexs-macbook-pro', { says: { hostname: 'Alexs-MacBook_Pro.local' } })] }))
+    const row = screen.getByTestId('compute-join-row-alexs-macbook-pro')
+    expect(within(row).getByTestId('compute-join-host').textContent).toBe('from hostname Alexs-MacBook_Pro.local')
+    fireEvent.click(within(row).getByRole('button', { name: 'Rename alexs-macbook-pro' }))
+    const input = within(row).getByRole('textbox', { name: 'New name for alexs-macbook-pro' }) as HTMLInputElement
+    expect(input.value).toBe('alexs-macbook-pro')
+    // A name the server won't take is caught here, nothing sent.
+    fireEvent.change(input, { target: { value: '-bad name' } })
+    fireEvent.click(within(row).getByRole('button', { name: 'Save' }))
+    expect(within(row).getByTestId('compute-join-rename-error').textContent).toContain('1 to 32 of a–z, 0–9 and -')
+    expect(m.renameComputeNode).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: 'Alex-MBP' } })
+    expect(input.value).toBe('alex-mbp')
+    fireEvent.click(within(row).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(m.renameComputeNode).toHaveBeenCalledWith('n-9', 'alex-mbp'))
+    await waitFor(() => expect(onChanged).toHaveBeenCalled())
+  })
+
+  it('Rename to a taken name says so and keeps the editor', async () => {
+    m.renameComputeNode.mockRejectedValueOnce(new Error(JSON.stringify({ error: { code: 'name_taken', message: "'mini' is taken" } })))
+    renderWaiting(list({ pending: [machine('n-9', 'mini-2')] }))
+    const row = screen.getByTestId('compute-join-row-mini-2')
+    fireEvent.click(within(row).getByRole('button', { name: 'Rename mini-2' }))
+    fireEvent.change(within(row).getByRole('textbox', { name: 'New name for mini-2' }), { target: { value: 'mini' } })
+    fireEvent.click(within(row).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(within(row).getByTestId('compute-join-rename-error').textContent).toBe('mini is taken by another machine.'))
+    expect(within(row).getByRole('textbox', { name: 'New name for mini-2' })).toBeTruthy()
   })
 
   it('an Admin: no ticks, no Approve, a note; Reject… stays', () => {

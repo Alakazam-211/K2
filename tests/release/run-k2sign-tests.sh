@@ -36,7 +36,8 @@ for t in "${tests[@]}"; do
         rc=1
         echo "FAIL $(basename "$t"):"
         grep -E "FAIL|Traceback|Error|error" "$log" | head -40
-        tail -3 "$log"
+        grep -q " passed, " "$log" || echo "  (stopped before its summary line: a command failed under set -e; its last lines follow)"
+        tail -15 "$log"
     fi
 done
 exit "$rc"

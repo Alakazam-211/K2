@@ -76,7 +76,7 @@ import {
 import { pageTabTitle, settingsTabTitle } from '@/components/TopBar/PageTabs'
 import { getDefaultKeybindings } from '@shared/hotkeys'
 import { NAV_HOME_SERVER_KEY, useNavModeStore } from '@/stores/nav-mode'
-import { __resetNavSwapForTests, setNavAvailability } from '@/components/TopBar/nav-swap'
+import { __resetNavSwapForTests, retainNavToggle, setNavAvailability } from '@/components/TopBar/nav-swap'
 import { navToggleKeyshortcuts, navToggleWords } from '@/components/TopBar/NavModeToggle'
 import { keybindingName } from '@/components/Settings/sections/KeybindingsSection'
 
@@ -364,15 +364,19 @@ describe('⌃⌘5 Wiki and ⌃⌘6 Settings (0.46.4)', () => {
 })
 
 describe('⌃⌘0: Switch Home / Server', () => {
+  let releaseToggle: () => void = () => {}
   beforeEach(() => {
     localStorage.setItem(NAV_HOME_SERVER_KEY, '1')
     __resetNavSwapForTests()
+    // A live toggle on screen, as NavModeToggle holds while it shows.
+    releaseToggle = retainNavToggle()
     // What the bar reports on this server (NavLeft): Mail and the Org Chart on.
     setNavAvailability({ mail: true, orgChart: true })
     useNavModeStore.setState({ mode: 'server', last: { home: null, server: null } })
     usePageViewStore.getState().setPage('agents')
   })
   afterEach(() => {
+    releaseToggle()
     localStorage.removeItem(NAV_HOME_SERVER_KEY)
   })
 
@@ -391,6 +395,24 @@ describe('⌃⌘0: Switch Home / Server', () => {
     // Never a row: ⌘0 / ⌥⌘0 stay theirs.
     expect(setActiveWorkspace).not.toHaveBeenCalled()
     expect(h.openHomeRow).not.toHaveBeenCalled()
+  })
+
+  it('no live toggle on screen (one server saved, or the pending bar): nothing, and the key passes on', () => {
+    releaseToggle()
+    const e = macChord(0)
+    expect(e.defaultPrevented).toBe(false)
+    expect(useNavModeStore.getState().mode).toBe('server')
+    expect(usePageViewStore.getState().page).toBe('agents')
+  })
+
+  it('⌃⌘M / Ctrl+Alt+M (the earlier fixed chord) do nothing', () => {
+    const mac = press('KeyM', { ctrl: true, meta: true })
+    expect(mac.defaultPrevented).toBe(false)
+    h.mac = false
+    const other = press('KeyM', { ctrl: true, alt: true })
+    expect(other.defaultPrevented).toBe(false)
+    expect(useNavModeStore.getState().mode).toBe('server')
+    expect(usePageViewStore.getState().page).toBe('agents')
   })
 
   it('with the Home | Server bar off: nothing, and the key passes on', () => {
@@ -412,8 +434,8 @@ describe('⌃⌘0: Switch Home / Server', () => {
     expect(navToggleWords('server', 'This computer', false).title).toBe('Switch to Home (Ctrl+Alt+0)')
     // An empty override is the default again (a binding is never blank).
     expect(navToggleWords('server', 'This computer', true, { toggleNavMode: '' }).title).toBe('Switch to Home (⌃⌘0)')
-    expect(navToggleKeyshortcuts(true)).toBe('Control+Meta+0 Control+Meta+M')
-    expect(navToggleKeyshortcuts(false)).toBe('Control+Alt+0 Control+Alt+M')
+    expect(navToggleKeyshortcuts(true)).toBe('Control+Meta+0')
+    expect(navToggleKeyshortcuts(false)).toBe('Control+Alt+0')
   })
 
   it('Linux / Windows: Ctrl+Alt+0 swaps; AltGr+0 (Ctrl+Alt on Windows) types its character', () => {

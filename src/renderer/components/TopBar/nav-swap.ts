@@ -8,16 +8,15 @@
 // it (`--motion-duration-slow`, `--motion-ease-standard`: Glass 320 ms eased,
 // Terminal 300 ms linear). Reduced motion swaps at once.
 //
-// Keys: ⌃⌘M (Ctrl+Alt+M off macOS) swaps from anywhere while the toggle shows.
-// ⌘L in Home swaps to Server first, then the picker opens (NavLeft).
+// Keys: Switch Home / Server (⌃⌘0, Ctrl+Alt+0 off macOS; rebindable) swaps
+// while a live toggle shows (useWorkspaceIndexShortcuts). ⌘L in Home swaps
+// to Server first, then the picker opens (NavLeft).
 
 import { startTransition } from 'react'
 import { usePageViewStore } from '@/stores/page-view'
 import { useSettingsStore } from '@/stores/settings'
 import { openWikiTab } from '@/lib/wiki-open'
 import { exitZen, zenOnNow, zenShownNow } from '@/lib/zen/zen-view'
-import { isMacPlatform } from '@/lib/desktop-chrome'
-import { keyEventMatchesCombo, type KeyComboEventLike } from '@shared/hotkeys'
 import {
   homeServerNavOn,
   otherMode,
@@ -41,11 +40,6 @@ import {
 } from './nav-swap-motion'
 
 export { CARD_POS } from './nav-swap-motion'
-
-/** The swap's chord, as matched and as painted. */
-export const NAV_SWAP_COMBO = { mac: 'Ctrl+Meta+M', other: 'Ctrl+Alt+M' } as const
-export const NAV_SWAP_LABEL = { mac: '⌃⌘M', other: 'Ctrl+Alt+M' } as const
-export const NAV_SWAP_ARIA = { mac: 'Control+Meta+M', other: 'Control+Alt+M' } as const
 
 /** The page (or Settings) on screen in this window. */
 function pageSpot(): NavSpot {
@@ -211,40 +205,35 @@ export function swapNavMode({ animate = true }: { animate?: boolean } = {}): voi
 
 /** The rebindable swap chord (HOTKEYS `toggleNavMode`, ⌃⌘0): a click on
  *  the mode toggle, after leaving Zen (as ⌃⌘5 does) and closing Settings
- *  (as the page chords do). Nothing while the Home | Server bar is off;
- *  true when it acted. */
+ *  (as the page chords do). Nothing while the Home | Server bar is off or no
+ *  live toggle shows (one server saved, or the pending bar); true when it
+ *  acted. */
 export function runNavModeShortcut(): boolean {
-  if (!homeServerNavOn()) return false
+  if (!navModeShortcutLive()) return false
   if (zenOnNow()) exitZen()
   if (useSettingsStore.getState().settingsOpen) useSettingsStore.getState().closeSettings()
   swapNavMode()
   return true
 }
 
-/** Does this keydown swap the modes? */
-export function isNavSwapKey(e: KeyComboEventLike, isMac: boolean): boolean {
-  // AltGr types characters; Windows reports it as Ctrl+Alt.
-  if (!isMac && typeof e.getModifierState === 'function' && e.getModifierState('AltGraph')) return false
-  return keyEventMatchesCombo(e, isMac ? NAV_SWAP_COMBO.mac : NAV_SWAP_COMBO.other)
-}
+// Live toggles on screen (NavModeToggle, not the pending bar's).
+let liveToggles = 0
 
-// One window listener for every bar that shows the toggle.
-let keyUsers = 0
-function onKeyDown(e: KeyboardEvent): void {
-  if (!isNavSwapKey(e, isMacPlatform())) return
-  e.preventDefault()
-  e.stopPropagation()
-  swapNavMode()
-}
-
-/** NavModeToggle's mount: ⌃⌘M works while any toggle is on screen. */
-export function retainNavSwapKey(): () => void {
-  if (keyUsers === 0) window.addEventListener('keydown', onKeyDown, true)
-  keyUsers += 1
+/** NavModeToggle's mount (not pending): the swap chord works while any live
+ *  toggle is on screen. */
+export function retainNavToggle(): () => void {
+  liveToggles += 1
+  let held = true
   return () => {
-    keyUsers -= 1
-    if (keyUsers === 0) window.removeEventListener('keydown', onKeyDown, true)
+    if (!held) return
+    held = false
+    liveToggles -= 1
   }
+}
+
+/** May the swap chord act now: the bar on, and a live toggle showing. */
+export function navModeShortcutLive(): boolean {
+  return homeServerNavOn() && liveToggles > 0
 }
 
 /** Tests only. */

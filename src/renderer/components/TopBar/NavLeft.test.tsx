@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // The Home | Server bar (variant F) with its switch on (`k2.nav.homeServer`):
-// the toggle, the two modes' tabs, the swap (click, ⌃⌘M / Ctrl+Alt+M, ⌘L from
+// the toggle, the two modes' tabs, the swap (click; ⌃⌘M does nothing; ⌘L from
 // Home), carry-over and memory, one server, the right cluster and the title.
 // jsdom has no Web Animations, so every swap here is the instant one (as
 // with reduced motion).
@@ -85,7 +85,7 @@ import PageTabs from './PageTabs'
 import ServerSwitcher from './ServerSwitcher'
 import TopBarUtilities from './TopBarUtilities'
 import { navTabsInOrder } from './NavLeft'
-import { isNavSwapKey, __resetNavSwapForTests } from './nav-swap'
+import { __resetNavSwapForTests } from './nav-swap'
 import { usePageViewStore } from '@/stores/page-view'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { useServerSwitcherStore } from '@/stores/server-switcher'
@@ -173,15 +173,6 @@ describe('the mode rules', () => {
     expect(navTabsInOrder('server', false, { mail: false, orgChart: false })).toEqual(['agents', 'projects', 'feedback', 'wiki', 'settings'])
   })
 
-  it('⌃⌘M on macOS, Ctrl+Alt+M elsewhere; AltGr is a character', () => {
-    const ev = (o: Partial<KeyboardEvent>) => ({ key: 'm', code: 'KeyM', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o })
-    expect(isNavSwapKey(ev({ ctrlKey: true, metaKey: true }), true)).toBe(true)
-    expect(isNavSwapKey(ev({ metaKey: true }), true)).toBe(false)
-    expect(isNavSwapKey(ev({ ctrlKey: true, altKey: true }), false)).toBe(true)
-    expect(isNavSwapKey({ ...ev({ ctrlKey: true, altKey: true }), getModifierState: (k: string) => k === 'AltGraph' }, false)).toBe(false)
-    // The digit chords stay theirs.
-    expect(isNavSwapKey(ev({ ctrlKey: true, metaKey: true, key: '1', code: 'Digit1' }), true)).toBe(false)
-  })
 })
 
 describe('the bar, two servers saved', () => {
@@ -192,8 +183,8 @@ describe('the bar, two servers saved', () => {
     const toggle = container.querySelector('[data-nav-toggle]')
     expect(toggle?.tagName).toBe('BUTTON')
     expect(toggle?.getAttribute('aria-label')).toBe('Mode: Home. Switch to Server: This computer')
-    // ⌃⌘0 (Switch Home / Server, rebindable) first, then the fixed ⌃⌘M.
-    expect(toggle?.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+0 Control+Alt+M')
+    // Only Switch Home / Server (⌃⌘0, rebindable): no fixed second chord.
+    expect(toggle?.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+0')
     expect(toggle?.getAttribute('title')).toBe('Switch to Server: This computer (Ctrl+Alt+0)')
     // Far left of the nav: right after the window chrome and the mark.
     const kids = Array.from(left.children)
@@ -236,10 +227,24 @@ describe('the bar, two servers saved', () => {
     expect(container.querySelector('[data-nav-toggle]')?.getAttribute('aria-label')).toBe('Mode: Server, This computer. Switch to Home')
   })
 
-  it('Ctrl+Alt+M swaps from anywhere; Projects carries over; other pages are remembered per mode', () => {
+  it('⌃⌘M and Ctrl+Alt+M do nothing with the toggle on screen: the key passes on', () => {
     setup('home')
-    render(<TopBar projectName="atlas" workspaceName="living-room" />)
-    const swap = () => fireEvent.keyDown(window, { key: 'm', code: 'KeyM', ctrlKey: true, altKey: true })
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(container.querySelector('[data-nav-toggle]')).not.toBeNull()
+    for (const mods of [{ ctrlKey: true, metaKey: true }, { ctrlKey: true, altKey: true }]) {
+      const e = new KeyboardEvent('keydown', { key: 'm', code: 'KeyM', bubbles: true, cancelable: true, ...mods })
+      act(() => {
+        window.dispatchEvent(e)
+      })
+      expect(e.defaultPrevented).toBe(false)
+      expect(useNavModeStore.getState().mode).toBe('home')
+    }
+  })
+
+  it('a click swaps; Projects carries over; other pages are remembered per mode', () => {
+    setup('home')
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    const swap = () => act(() => fireEvent.click(container.querySelector('[data-nav-toggle]') as HTMLElement))
     act(() => usePageViewStore.getState().setPage('mail'))
     swap() // Home (Mail) → Server: first time, Agents
     expect(useNavModeStore.getState().mode).toBe('server')

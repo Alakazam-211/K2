@@ -12,8 +12,7 @@ import { shortcutRows } from '@/lib/home-row-order'
 import { zenSelectRow, zenShownNow } from '@/lib/zen/zen-view'
 import { switchZenGardenByIndex } from '@/lib/zen/zen-gardens'
 import { navModeShortcutForEvent, pageShortcutForEvent, runPageShortcut } from '@/lib/page-shortcuts'
-import { runNavModeShortcut } from '@/components/TopBar/nav-swap'
-import { homeServerNavOn } from '@/stores/nav-mode'
+import { navModeShortcutLive, runNavModeShortcut } from '@/components/TopBar/nav-swap'
 import { useSettingsStore } from '@/stores/settings'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 
@@ -57,7 +56,7 @@ export function useWorkspaceIndexShortcuts(): void {
         if (!e.repeat) runPageShortcut(pageShortcut)
         return
       }
-      if (navModeShortcutForEvent(e, keybindings, isMacPlatform()) && homeServerNavOn()) {
+      if (navModeShortcutForEvent(e, keybindings, isMacPlatform()) && navModeShortcutLive()) {
         e.preventDefault()
         if (!e.repeat) runNavModeShortcut()
         return

@@ -47,8 +47,6 @@ pub const RECEIVER_ID: &str = "dev.k5.app.handover";
 pub const RECEIVER_BUNDLE: &str = "K5 Handover.app";
 /// K5's daemon, the only peer K5's takeover engine answers "go".
 pub const K5_DAEMON_ID: &str = "dev.k5.app.daemon";
-/// K5's app (the takeover engine runs in it).
-pub const K5_APP_ID: &str = "dev.k5.app";
 /// K2's app, the only sender of `app-set`.
 pub const K2_APP_ID: &str = "dev.k2.app";
 /// K2's daemon (what K5's helper holds K2 to).
@@ -71,7 +69,8 @@ pub fn developer_id_requirement(identifier: &str) -> String {
     )
 }
 
-/// K5's app (a keychain reader K5's handover helper names).
+/// K5's app: a keychain reader K5's handover helper names, and the only
+/// listener K5's daemon asks for "go" (the takeover engine runs in it).
 pub const K5_APP_ID: &str = "dev.k5.app";
 
 /// The designated requirement `codesign` gives a Developer ID program of

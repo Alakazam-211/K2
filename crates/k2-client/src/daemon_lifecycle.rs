@@ -398,7 +398,7 @@ mod tests {
 
     #[test]
     fn launchctl_bootout_arg_format() {
-        assert_eq!(launchctl_bootout_args(501), vec!["bootout".to_string(), "gui/501/dev.k2.daemon".to_string()]);
+        assert_eq!(launchctl_bootout_args(501), vec!["bootout".to_string(), format!("gui/501/{}", crate::brand::k2_or("dev.k2.daemon", || crate::brand::own_label("daemon")))]);
     }
 
     #[test]
@@ -409,7 +409,7 @@ mod tests {
             vec![
                 "kickstart".to_string(),
                 "-k".to_string(),
-                "gui/501/dev.k2.daemon".to_string(),
+                format!("gui/501/{}", crate::brand::k2_or("dev.k2.daemon", || crate::brand::own_label("daemon"))),
             ],
             "kickstart args shape changed; bumping launchctl is wire-incompatible"
         );
@@ -420,7 +420,7 @@ mod tests {
         let args = launchctl_list_args();
         assert_eq!(
             args,
-            vec!["list".to_string(), "dev.k2.daemon".to_string()],
+            vec!["list".to_string(), crate::brand::k2_or("dev.k2.daemon", || crate::brand::own_label("daemon"))],
         );
     }
 

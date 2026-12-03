@@ -404,7 +404,7 @@ mod tests {
     #[test]
     fn canonical_uses_expected_label_and_log_paths() {
         let p = DaemonPlist::canonical(PathBuf::from("/opt/k2so-daemon"));
-        assert_eq!(p.label, "dev.k2.daemon");
+        assert_eq!(p.label, crate::brand::k2_or("dev.k2.daemon", || crate::brand::own_label("daemon")));
         assert!(p.run_at_load);
         assert!(p.keep_alive);
         assert!(p.stderr_path.ends_with(".k2/daemon.stderr.log"));
@@ -416,13 +416,13 @@ mod tests {
         let program = PathBuf::from("/Users/x/.k2/bin/k2-menubar");
         let p = DaemonPlist::menu_bar_helper(program.clone());
         assert_eq!(p.label, MENU_BAR_HELPER_LABEL);
-        assert_eq!(p.label, "dev.k2.menubar");
-        assert_ne!(p.label, "dev.k2.daemon");
+        assert_eq!(p.label, crate::brand::k2_or("dev.k2.menubar", || crate::brand::own_label("menubar")));
+        assert_ne!(p.label, crate::brand::k2_or("dev.k2.daemon", || crate::brand::own_label("daemon")));
         assert!(p.run_at_load);
         assert!(p.keep_alive);
         assert_eq!(p.program, program);
         let xml = p.to_xml();
-        assert!(xml.contains("<string>dev.k2.menubar</string>"), "{xml}");
+        assert!(xml.contains(&format!("<string>{}</string>", crate::brand::k2_or("dev.k2.menubar", || crate::brand::own_label("menubar")))), "{xml}");
         assert!(
             xml.contains("<string>/Users/x/.k2/bin/k2-menubar</string>"),
             "{xml}"
@@ -431,7 +431,7 @@ mod tests {
         assert!(xml.contains("<true/>"), "{xml}");
         let path = p.plist_path().expect("LaunchAgents dir");
         assert!(
-            path.ends_with("Library/LaunchAgents/dev.k2.menubar.plist"),
+            path.ends_with(format!("Library/LaunchAgents/{}.plist", crate::brand::k2_or("dev.k2.menubar", || crate::brand::own_label("menubar")))),
             "{path:?}"
         );
         assert!(p.stdout_path.ends_with(".k2/menubar.stdout.log"));

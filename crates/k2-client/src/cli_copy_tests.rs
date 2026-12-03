@@ -56,7 +56,10 @@ fn search_order_matches_the_login_path() {
     let home = PathBuf::from("/home/z");
     assert_eq!(
         search_paths(Some(&home)),
-        vec![PathBuf::from("/usr/local/bin/k2"), PathBuf::from("/usr/bin/k2"), home.join(".local/bin/k2")]
+        crate::brand::k2_or_value(
+            vec![PathBuf::from("/usr/local/bin/k2"), PathBuf::from("/usr/bin/k2"), home.join(".local/bin/k2")],
+            || vec![PathBuf::from("/usr/local/bin").join(ci::CLI_NAME), PathBuf::from(DISTRO_CLI_PATH), home.join(".local/bin").join(ci::CLI_NAME)],
+        )
     );
     assert_eq!(search_paths(None).len(), 2);
     assert_eq!(search_paths(Some(Path::new(""))).len(), 2);
@@ -149,7 +152,7 @@ fn a_link_that_is_not_k2_s_is_left_and_its_target_untouched() {
     let k2 = dir.0.join("k2");
     symlink(&other, &k2).expect("link");
     match copy_script(&script, &k2).expect("copy") {
-        CopyOutcome::Left { why } => assert!(why.contains("not K2's"), "{why}"),
+        CopyOutcome::Left { why } => assert!(why.contains(&crate::brand::k2_or("not K2's", || format!("not {PRODUCT_NAME}'s"))), "{why}"),
         other => panic!("{other:?}"),
     }
     assert_eq!(target_of(&k2), other);
@@ -209,6 +212,9 @@ fn a_live_link_to_the_script_is_kept() {
 /// never someone else's `k5`; the same rule as the macOS uninstall.
 #[test]
 fn the_linux_uninstall_removes_k2_s_links_and_copies_and_never_someone_else_s() {
+    if crate::brand::BRAND_ID != "k2" {
+        return another_brands_linux_uninstall_takes_its_own_names_once();
+    }
     let dir = Dir::new("uninstall");
     let home = dir.0.join("home");
     let bin = home.join(".local").join("bin");
@@ -274,4 +280,42 @@ fn the_linux_uninstall_removes_k2_s_links_and_copies_and_never_someone_else_s() 
     let bare = dir.0.join("bare-home");
     fs::create_dir_all(&bare).expect("bare home");
     assert_eq!(uninstall_user(&bare).expect("uninstall"), Vec::<PathBuf>::new());
+}
+
+/// The same rule in a brand other than k2 (brand k5: the command `k5`,
+/// answering to `k2`): its script copy at its command's name and its links
+/// at the binary (`k5`, its first alias) go, each once, in
+/// `UNINSTALL_NAMES` order, though `k5` is both the command and the k5
+/// link's name there. Files by those names that aren't its CLI stay.
+fn another_brands_linux_uninstall_takes_its_own_names_once() {
+    let dir = Dir::new("uninstall-brand");
+    let home = dir.0.join("home");
+    let bin = home.join(".local").join("bin");
+    fs::create_dir_all(&bin).expect("create bin");
+    let script = put_script(&dir.0);
+    let (binary, body) = put_binary(&dir.0);
+
+    assert!(copy_script(&script, &bin.join(ci::CLI_NAME)).expect("copy").is_written());
+    let mut want = vec![bin.join(ci::CLI_NAME)];
+    for name in [ci::K5_NAME, ci::LEGACY_NAME] {
+        let link = bin.join(name);
+        if !want.contains(&link) {
+            symlink(&binary, &link).expect("link at the binary");
+            want.push(link);
+        }
+    }
+    assert_eq!(uninstall_user(&home).expect("uninstall"), want);
+    for p in &want {
+        assert!(fs::symlink_metadata(p).is_err(), "{} is still there", p.display());
+    }
+    assert_eq!(fs::read(&binary).expect("binary"), body, "the binary itself stays");
+    assert_eq!(fs::read_to_string(&script).expect("script"), SCRIPT, "the script itself stays");
+
+    for p in &want {
+        fs::write(p, "#!/bin/sh\necho someone else's\n").expect("someone else's");
+    }
+    assert_eq!(uninstall_user(&home).expect("uninstall"), Vec::<PathBuf>::new());
+    for p in &want {
+        assert_eq!(fs::read_to_string(p).expect("read"), "#!/bin/sh\necho someone else's\n");
+    }
 }

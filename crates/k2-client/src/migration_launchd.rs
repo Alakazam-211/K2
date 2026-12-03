@@ -136,7 +136,7 @@ mod tests {
     fn new_daemon_label_matches_lifecycle_constant() {
         assert_eq!(
             crate::daemon_lifecycle::DAEMON_LAUNCH_AGENT_LABEL,
-            "dev.k2.daemon"
+            crate::brand::k2_or("dev.k2.daemon", || crate::brand::own_label("daemon"))
         );
     }
 }

@@ -219,6 +219,32 @@ mod tests {
         assert!(!crate::paths::k2_home_in(&home).join("daemon.port").exists(), "nothing moved in");
     }
 
+    /// The K2SO-era move as brand/k2 runs it: brand k2's own run
+    /// (`migrate_home_dir_at`, as these tests always called it); in a brand
+    /// that doesn't own the K2SO-era names, the same path by its switch,
+    /// since its own run never takes it (see the test below and
+    /// `a_brand_without_the_k2so_names_never_touches_k2so`).
+    fn legacy_run(home: &Path) -> Result<HomeMigration, String> {
+        if crate::brand::ids::K2SO_LEGACY {
+            migrate_home_dir_at(home)
+        } else {
+            migrate_home_dir_at_for(home, true)
+        }
+    }
+
+    /// The brand's own run takes the K2SO-era path only in the brand that
+    /// owns those names: a fresh machine gets the `~/.k2so` link in brand
+    /// k2 and none in any other.
+    #[cfg(unix)]
+    #[test]
+    fn the_brands_own_run_follows_its_k2so_switch() {
+        let home = tmp_home("own-run");
+        assert_eq!(migrate_home_dir_at(&home), Ok(HomeMigration::FreshInit));
+        assert!(crate::paths::k2_home_in(&home).is_dir());
+        assert_eq!(home.join(".k2so").symlink_metadata().is_ok(), crate::brand::ids::K2SO_LEGACY, "a ~/.k2so link only where the brand owns the K2SO-era names");
+        std::fs::remove_dir_all(&home).unwrap();
+    }
+
     fn tmp_home(tag: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!(
             "k2-mig-{tag}-{}-{}",
@@ -245,7 +271,7 @@ mod tests {
         std::fs::write(old.join("k2so.db"), b"dbdb").unwrap();
         std::fs::write(old.join("daemon.port"), b"12345").unwrap();
 
-        let out = migrate_home_dir_at(&home).expect("migration ok");
+        let out = legacy_run(&home).expect("migration ok");
         assert_eq!(out, HomeMigration::Migrated);
 
         // Contents moved.
@@ -266,8 +292,8 @@ mod tests {
         let home = tmp_home("idem");
         std::fs::create_dir_all(home.join(".k2so")).unwrap();
         std::fs::write(home.join(".k2so/t"), b"1").unwrap();
-        assert_eq!(migrate_home_dir_at(&home).unwrap(), HomeMigration::Migrated);
-        assert_eq!(migrate_home_dir_at(&home).unwrap(), HomeMigration::AlreadyDone);
+        assert_eq!(legacy_run(&home).unwrap(), HomeMigration::Migrated);
+        assert_eq!(legacy_run(&home).unwrap(), HomeMigration::AlreadyDone);
         assert_eq!(std::fs::read(crate::paths::k2_home_in(&home).join("t")).unwrap(), b"1");
         std::fs::remove_dir_all(&home).unwrap();
     }
@@ -283,7 +309,7 @@ mod tests {
         std::fs::create_dir_all(crate::paths::k2_home_in(&home)).unwrap();
         std::fs::write(crate::paths::k2_home_in(&home).join("daemon.port"), b"5000").unwrap();
         assert!(home.join(".k2so").symlink_metadata().is_err(), "precondition");
-        assert_eq!(migrate_home_dir_at(&home).unwrap(), HomeMigration::AlreadyDone);
+        assert_eq!(legacy_run(&home).unwrap(), HomeMigration::AlreadyDone);
         let link = home.join(".k2so");
         assert!(
             link.symlink_metadata().unwrap().file_type().is_symlink(),
@@ -300,7 +326,7 @@ mod tests {
     #[test]
     fn windows_creates_or_moves_to_dot_k2_without_a_compat_link() {
         let home = tmp_home("fresh-win");
-        assert_eq!(migrate_home_dir_at(&home).unwrap(), HomeMigration::FreshInit);
+        assert_eq!(legacy_run(&home).unwrap(), HomeMigration::FreshInit);
         assert!(crate::paths::k2_home_in(&home).is_dir());
         assert!(home.join(".k2so").symlink_metadata().is_err(), "no ~/.k2so on Windows");
         std::fs::remove_dir_all(&home).unwrap();
@@ -308,7 +334,7 @@ mod tests {
         let home = tmp_home("move-win");
         std::fs::create_dir_all(home.join(".k2so")).unwrap();
         std::fs::write(home.join(".k2so/daemon.port"), b"12345").unwrap();
-        assert_eq!(migrate_home_dir_at(&home).unwrap(), HomeMigration::Migrated);
+        assert_eq!(legacy_run(&home).unwrap(), HomeMigration::Migrated);
         assert_eq!(std::fs::read(crate::paths::k2_home_in(&home).join("daemon.port")).unwrap(), b"12345");
         assert!(home.join(".k2so").symlink_metadata().is_err());
         std::fs::remove_dir_all(&home).unwrap();
@@ -324,7 +350,7 @@ mod tests {
         // pairing handshake) resolve through it. 0.40.33 dropped it here and
         // broke first-launch pairing on every fresh Mac.
         let home = tmp_home("fresh");
-        assert_eq!(migrate_home_dir_at(&home).unwrap(), HomeMigration::FreshInit);
+        assert_eq!(legacy_run(&home).unwrap(), HomeMigration::FreshInit);
         assert!(crate::paths::k2_home_in(&home).is_dir());
         let link = home.join(".k2so");
         assert!(
@@ -344,7 +370,7 @@ mod tests {
         std::fs::write(home.join(".k2so/old"), b"o").unwrap();
         std::fs::create_dir_all(crate::paths::k2_home_in(&home)).unwrap();
         std::fs::write(crate::paths::k2_home_in(&home).join("new"), b"n").unwrap();
-        match migrate_home_dir_at(&home).unwrap() {
+        match legacy_run(&home).unwrap() {
             HomeMigration::Conflict(..) => {}
             other => panic!("expected Conflict, got {other:?}"),
         }

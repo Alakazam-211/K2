@@ -1566,7 +1566,16 @@ pub fn is_our_link(path: &Path) -> bool {
 
 /// The `names` in `dir` that are K2's links ([`is_our_link`]), in order.
 pub fn our_links_in(dir: &Path, names: &[&str]) -> Vec<PathBuf> {
-    names.iter().map(|n| dir.join(n)).filter(|p| is_our_link(p)).collect()
+    // Each name once, at its first place: in brand k5 the command is `k5`,
+    // so [`UNINSTALL_NAMES`] names it twice, and a second remove of the
+    // same link would fail the uninstall.
+    names
+        .iter()
+        .enumerate()
+        .filter(|(i, n)| !names[..*i].contains(n))
+        .map(|(_, n)| dir.join(n))
+        .filter(|p| is_our_link(p))
+        .collect()
 }
 
 /// Settings' uninstall in `~/.local/bin` (under `home`): K2's links among
@@ -1742,11 +1751,14 @@ mod tests {
         // its bundled script (K2's by their place, whatever they run).
         let app = root.join("Installed.app/Contents/Resources/_up_");
         let script = app.join("cli").join(CLI_NAME);
+        // One link a name: in brand k5 the command is `k5` itself.
+        let names: Vec<&str> = if K5_NAME == CLI_NAME { vec![CLI_NAME] } else { vec![CLI_NAME, K5_NAME] };
         for dir in [&bin, &sys] {
-            std::os::unix::fs::symlink(&script, dir.join(CLI_NAME)).expect("command link");
-            std::os::unix::fs::symlink(&script, dir.join(K5_NAME)).expect("k5 link");
+            for name in &names {
+                std::os::unix::fs::symlink(&script, dir.join(name)).expect("link");
+            }
         }
-        let links = |dir: &Path| [dir.join(CLI_NAME), dir.join(K5_NAME)];
+        let links = |dir: &Path| names.iter().map(|n| dir.join(n)).collect::<Vec<_>>();
         let all_there = |dir: &Path| links(dir).iter().all(|l| fs::symlink_metadata(l).is_ok());
 
         assert_eq!(uninstall_user_links(&home, false), Ok(Vec::new()));
@@ -1772,6 +1784,23 @@ mod tests {
         let gone = uninstall_user_links(&home, true).expect("uninstall");
         assert_eq!(gone, links(bin.as_path()).to_vec());
         assert!(links(bin.as_path()).iter().all(|l| fs::symlink_metadata(l).is_err()), "removed with the switch on");
+        fs::remove_dir_all(&root).expect("cleanup");
+    }
+
+    /// A name listed twice (brand k5's `UNINSTALL_NAMES`: the command is
+    /// `k5`) is one link, removed once, so the uninstall doesn't fail on
+    /// its second remove.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_listed_twice_is_one_link_removed_once() {
+        let root = std::env::temp_dir().join(format!("k2-links-twice-{}", uuid::Uuid::new_v4()));
+        let bin = root.join("bin");
+        fs::create_dir_all(&bin).expect("bin");
+        let script = root.join("Installed.app/Contents/Resources/_up_/cli").join(CLI_NAME);
+        std::os::unix::fs::symlink(&script, bin.join("k5")).expect("link");
+        assert_eq!(our_links_in(&bin, &["k5", "k5"]), vec![bin.join("k5")]);
+        assert_eq!(remove_our_links(&bin, &["k5", "k5", "k2so"]), Ok(vec![bin.join("k5")]));
+        assert!(fs::symlink_metadata(bin.join("k5")).is_err());
         fs::remove_dir_all(&root).expect("cleanup");
     }
 

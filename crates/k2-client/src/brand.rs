@@ -395,6 +395,34 @@ pub const fn k2so_legacy_or<'a>(legacy: &'a str, own: &'a str) -> &'a str {
     }
 }
 
+/// Tests: the value a test pins. In brand k2 that is `k2s`, the literal
+/// the test pinned before brands, so brand k2's run is unchanged; in any
+/// other brand it is `own`, the same value built from the brand pack.
+#[cfg(test)]
+pub(crate) fn k2_or(k2s: &str, own: impl FnOnce() -> String) -> String {
+    if BRAND_ID == "k2" {
+        k2s.to_string()
+    } else {
+        own()
+    }
+}
+
+/// Tests: [`k2_or`] for a value of any type.
+#[cfg(test)]
+pub(crate) fn k2_or_value<T>(k2s: T, own: impl FnOnce() -> T) -> T {
+    if BRAND_ID == "k2" {
+        k2s
+    } else {
+        own()
+    }
+}
+
+/// Tests: `<this brand's id prefix>.<part>`, a launchd label's name.
+#[cfg(test)]
+pub(crate) fn own_label(part: &str) -> String {
+    format!("{}.{part}", ids::PREFIX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

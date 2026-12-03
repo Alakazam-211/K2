@@ -44,6 +44,31 @@ const K5: Names = Names {
     path_links: true,
 };
 
+/// The default brand's names as a value: what brand k2 compiles (pinned
+/// byte for byte by `the_default_names_are_todays_bytes`).
+const K2_NAMES: Names = Names {
+    name: "k2",
+    aliases: &["k2so"],
+    retired: &[],
+    block_begin: "# >>> K2 CLI >>>",
+    block_end: "# <<< K2 CLI <<<",
+    earlier: &[],
+    fish_conf: "k2-cli.fish",
+    path_links: true,
+};
+
+/// The table the default-brand tests run: brand k2's compiled names (as
+/// these tests always ran them), and the same table by value in any other
+/// brand, whose own names are pinned in `the_default_names_are_todays_bytes`
+/// and run by value as [`K5`] above.
+fn default_names() -> Names {
+    if crate::brand::BRAND_ID == "k2" {
+        Names::compiled()
+    } else {
+        K2_NAMES
+    }
+}
+
 /// The links run the script (the k5 switch off).
 const SCRIPT: Choice = Choice::Script { note: None };
 
@@ -119,6 +144,36 @@ fn conf_d(home: &Path) -> PathBuf {
 /// the generator that moves one fails here.
 #[test]
 fn the_default_names_are_todays_bytes() {
+    match crate::brand::BRAND_ID {
+        "k2" => k2_names_are_todays_bytes(),
+        "k5" => k5_names_are_its_brand_packs_bytes(),
+        other => assert_eq!(Names::compiled().name, CLI_NAME, "brand {other}: its table is its own"),
+    }
+}
+
+/// brand/k5's names, as literal bytes: the command `k5`, answering to `k2`
+/// (first, with a notice) and `k2so`, taking over K2's block and fish file.
+fn k5_names_are_its_brand_packs_bytes() {
+    assert_eq!(BLOCK_BEGIN, "# >>> K5 CLI >>>");
+    assert_eq!(BLOCK_END, "# <<< K5 CLI <<<");
+    assert_eq!(FISH_CONF, "k5-cli.fish");
+    assert_eq!(SYSTEM_CLI_PATH, "/usr/local/bin/k5");
+    assert_eq!((CLI_NAME, LEGACY_NAME), ("k5", "k2"));
+    assert_eq!(Names::compiled(), K5);
+    assert_eq!(BLOCK_EARLIER, &[] as &[(&str, &str)], "K5's markers have one form");
+    assert_eq!(path_block(ShellKind::Zsh), K5_ZSH);
+    assert_eq!(path_block(ShellKind::Bash), K5_ZSH);
+    assert_eq!(path_block(ShellKind::Fish), K5.path_block(ShellKind::Fish));
+    let h = Path::new("/home/p");
+    assert_eq!(
+        block_candidates(h, None),
+        [".zprofile", ".bash_profile", ".bash_login", ".profile", ".config/fish/conf.d/k5-cli.fish", ".config/fish/conf.d/k2-cli.fish"]
+            .map(|f| h.join(f))
+            .to_vec()
+    );
+}
+
+fn k2_names_are_todays_bytes() {
     assert_eq!(BLOCK_BEGIN, "# >>> K2 CLI >>>");
     assert_eq!(BLOCK_END, "# <<< K2 CLI <<<");
     assert_eq!(FISH_CONF, "k2-cli.fish");
@@ -321,7 +376,7 @@ fn the_undo_takes_this_builds_and_retired_blocks_and_no_other() {
 /// ends with the same two blocks: by an `xy` build and by the default one.
 #[test]
 fn a_file_with_two_brands_blocks_keeps_both_through_two_heals() {
-    for (names, app) in [(XY, "XY"), (Names::compiled(), "K2")] {
+    for (names, app) in [(XY, "XY"), (default_names(), "K2")] {
         let home = Home::new("two-blocks");
         let h = home.path();
         let (cli, _) = bundle(h, app, names.name, None);
@@ -492,7 +547,7 @@ fn a_default_brand_install_makes_exactly_todays_links() {
         let want: Vec<&str> = if on { vec!["k2", "k5"] } else { vec!["k2"] };
 
         for run in 1..=2 {
-            let report = Names::compiled().heal_at(h, &input, &runs).expect("heal");
+            let report = default_names().heal_at(h, &input, &runs).expect("heal");
             assert_eq!(entries(&bin), want, "k5 {on}, run {run}: ~/.local/bin");
             assert_eq!(entries(&sys), want, "k5 {on}, run {run}: the system bin folder");
             for dir in [&bin, &sys] {
@@ -565,7 +620,7 @@ fn arch_a_package_script_first_on_path_gets_the_block_when_the_links_run_the_bin
     let profile = h.join(".bash_profile");
     let arch_profile = "#\n# ~/.bash_profile\n#\n\n[[ -f ~/.bashrc ]] && . ~/.bashrc\n";
     fs::write(&profile, arch_profile).expect("write Arch's default .bash_profile");
-    let names = Names::compiled();
+    let names = default_names();
 
     let first = names
         .ensure_path_block_as(h, Path::new("/bin/bash"), None, Some(&login), false, &runs)
@@ -580,7 +635,7 @@ fn arch_a_package_script_first_on_path_gets_the_block_when_the_links_run_the_bin
         .ensure_path_block_as(h, Path::new("/bin/bash"), None, Some(&login), false, &runs)
         .expect("a second heal");
     assert_eq!(second, PathOutcome::BlockPresent { file: profile.clone() });
-    assert_eq!(read(&profile).matches(BLOCK_BEGIN).count(), 1, "exactly one block");
+    assert_eq!(read(&profile).matches(names.block_begin).count(), 1, "exactly one block");
 }
 
 /// The same Arch shape with the switch off: the current answer, nothing written.
@@ -591,7 +646,7 @@ fn arch_with_the_switch_off_the_package_script_is_enough() {
     let root = h.join("fake-root");
     let pkg = k2_script_in(&root, "usr/bin");
     let login = format!("{0}/usr/local/bin:{0}/usr/bin", root.display());
-    let names = Names::compiled();
+    let names = default_names();
     for runs in [SCRIPT, Choice::Script { note: Some("the switch is off".into()) }] {
         let got = names
             .ensure_path_block_as(h, Path::new("/bin/bash"), None, Some(&login), false, &runs)
@@ -638,7 +693,7 @@ fn a_k5_binary_first_on_path_is_enough_when_the_links_run_it() {
     fs::write(sys.join("k2"), &elf).expect("write a k5 binary stand-in");
     let runs = binary_in(&h.join("bin"));
     let login = format!("{}:{BARE_LOGIN_PATH}", sys.display());
-    let got = Names::compiled()
+    let got = default_names()
         .ensure_path_block_as(h, Path::new("/bin/zsh"), None, Some(&login), false, &runs)
         .expect("ensure the block");
     assert_eq!(got, PathOutcome::FoundElsewhere { path: sys.join("k2") });
@@ -665,7 +720,7 @@ fn macos_after_an_update_the_switch_on_links_k5_and_adds_the_block_past_an_old_s
         login_path: Some(&login),
         ..input(&cli, shim.as_deref(), "/bin/zsh")
     };
-    let names = Names::compiled();
+    let names = default_names();
     let bin = user_bin_dir(h);
     let zprofile = h.join(".zprofile");
     // The folder is root's on that Mac: K2 can't write it.

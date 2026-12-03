@@ -41,6 +41,15 @@
 //!
 //! No token, passport or daemon answer is involved: install talks to no
 //! daemon.
+//!
+//! In every brand but k2 (K5, a partner) it never takes another product's
+//! place (0.47.0, the Steward's rule "the K5 installer refuses to run as a
+//! K2 install"): a daemon already at the path it would replace must carry
+//! this build's brand mark (`k2_brand::mark`; every K5 daemon does, K2's
+//! carry `k2` or none), and so must the daemon it downloaded (K5 shares
+//! K2's update keys, so the signature alone can't tell them apart). Else
+//! it stops before anything is written ([`not_own`], [`taken_lines`]).
+//! Brand k2's install is as it was.
 
 use super::life::{launchd, user_home};
 use super::{capture, linux_unit, on_path, systemctl};
@@ -83,6 +92,45 @@ macro_rules! fail {
         $(out::stderr_line(&$line);)+
         return Some($exit);
     }};
+}
+
+/// Whether this build checks the brand mark of what it replaces and what
+/// it downloads: every brand but k2.
+pub const CHECKS_MARK: bool = !matches_k2(k2_client::brand::BRAND_ID);
+
+const fn matches_k2(id: &str) -> bool {
+    let id = id.as_bytes();
+    id.len() == 2 && id[0] == b'k' && id[1] == b'2'
+}
+
+/// `Some(what it found)` when `bytes` (a daemon's, read, never run) don't
+/// carry `brand`'s mark: the other brand's id, or `"none"`. `None` when
+/// they do.
+pub fn not_own(brand: &str, bytes: &[u8]) -> Option<String> {
+    match k2_client::brand::session::find_mark_in(bytes) {
+        Some(id) if id == brand => None,
+        Some(id) => Some(id),
+        None => Some("none".to_string()),
+    }
+}
+
+/// The refusal when the daemon at `path` (brand mark `found`) is another
+/// product's: this build doesn't install itself in its place.
+pub fn taken_lines(path: &str, found: &str) -> [String; 3] {
+    [
+        format!("{path} is another product's daemon (brand mark: {found}), not {PRODUCT}'s."),
+        format!("{PRODUCT} doesn't install itself in another product's place. Nothing was downloaded or changed."),
+        "A desktop moves over through the other app's upgrade; a server moves by its owner's move steps.".to_string(),
+    ]
+}
+
+/// The refusal when the downloaded daemon (from `url`, brand mark
+/// `found`) isn't this build's.
+pub fn foreign_download_lines(url: &str, found: &str) -> [String; 2] {
+    [
+        format!("The daemon at {url} is another product's (brand mark: {found}), not {PRODUCT}'s."),
+        "Refusing to install. Nothing was changed.".to_string(),
+    ]
 }
 
 /// `install`'s flags.
@@ -757,6 +805,17 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
         }
     }
 
+    // Never in another product's place (every brand but k2): the daemon
+    // already there must be this build's.
+    if CHECKS_MARK {
+        if let Ok(bytes) = std::fs::read(&bin_path) {
+            if let Some(found) = not_own(k2_client::brand::BRAND_ID, &bytes) {
+                let [a, b, c] = taken_lines(&bin_path, &found);
+                fail!(Exit::Error; a, b, c);
+            }
+        }
+    }
+
     if o.dry_run {
         say!("{CLI} daemon install \u{2014} DRY RUN (nothing downloaded or written)");
         say!("  platform key:   {platform}");
@@ -895,6 +954,15 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
         );
     }
 
+    // What was downloaded is this build's daemon (every brand but k2).
+    if CHECKS_MARK {
+        let bytes = std::fs::read(&dl_bin).unwrap_or_default();
+        if let Some(found) = not_own(k2_client::brand::BRAND_ID, &bytes) {
+            let [a, b] = foreign_download_lines(&url, &found);
+            fail!(Exit::Error; a, b);
+        }
+    }
+
     say!("Verified. Installing to {bin_path} ...");
     let new = format!("{bin_path}.new");
     for (prog, args) in [
@@ -972,6 +1040,54 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A daemon's bytes carrying `id`'s brand mark (built at run time).
+    fn marked(id: &str) -> Vec<u8> {
+        let mut m = format!("{}{}", k2_client::brand::session::BRAND_MARK_PREFIX, std::hint::black_box(id)).into_bytes();
+        m.resize(32, 0);
+        let mut bytes = b"\x7fELF some code ".to_vec();
+        bytes.extend_from_slice(&m);
+        bytes.extend_from_slice(b" more code");
+        bytes
+    }
+
+    /// E4 (the Steward, 12-01): K5's install never takes K2's place. A
+    /// daemon marked with this brand is its own; one marked `k2`, one with
+    /// no mark (K2 before the marks), or a partner's is refused, naming
+    /// what it found. Brand k2 checks nothing (its install is as it was);
+    /// every other brand checks.
+    #[test]
+    fn another_products_daemon_is_never_replaced() {
+        assert_eq!(not_own("k5", &marked("k5")), None);
+        assert_eq!(not_own("k5", &marked("k2")).as_deref(), Some("k2"));
+        assert_eq!(not_own("k5", b"\x7fELF an old daemon with no mark").as_deref(), Some("none"));
+        assert_eq!(not_own("k5", &marked("xy")).as_deref(), Some("xy"));
+        assert_eq!(not_own("k2", &marked("k2")), None);
+        let two = [marked("k5"), marked("k2")].concat();
+        assert_eq!(not_own("k5", &two).as_deref(), Some("none"), "two marks are none");
+        assert_eq!(CHECKS_MARK, k2_client::brand::BRAND_ID != "k2", "every brand but k2");
+        let [a, b, c] = taken_lines("/home/u/.local/bin/k2-daemon", "k2");
+        assert!(a.starts_with("/home/u/.local/bin/k2-daemon is another product's daemon (brand mark: k2), not "), "{a}");
+        assert!(b.contains("Nothing was downloaded or changed."), "{b}");
+        assert!(c.contains("move"), "{c}");
+        let [d, e] = foreign_download_lines("https://dl.example.invalid/k2-daemon", "k2");
+        assert!(d.contains("(brand mark: k2)"), "{d}");
+        assert_eq!(e, "Refusing to install. Nothing was changed.");
+    }
+
+    /// The checks sit before the dry run (the daemon already there) and
+    /// after the sha256 (the download), before anything is written.
+    #[test]
+    fn the_mark_checks_come_before_any_write() {
+        let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/families/daemon/install.rs")).expect("read");
+        let at = |needle: &str| src.find(needle).unwrap_or_else(|| panic!("no {needle:?}"));
+        let taken = at("let [a, b, c] = taken_lines(&bin_path, &found);");
+        let dry = at("if o.dry_run {\n        say!");
+        let foreign = at("let [a, b] = foreign_download_lines(&url, &found);");
+        let sha = at("format!(\"SHA256 MISMATCH for {url}\"),");
+        let write = at("say!(\"Verified. Installing to {bin_path} ...\");");
+        assert!(taken < dry && sha < foreign && foreign < write, "taken {taken} dry {dry} sha {sha} foreign {foreign} write {write}");
+    }
 
     fn shell() -> String {
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cli/src/daemon-install.sh");

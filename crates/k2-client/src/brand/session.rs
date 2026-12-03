@@ -43,7 +43,7 @@ pub const SERVER_CLI_HEADER: &str = "X-K5-Server-Cli";
 
 /// The mark and its reader live in the leaf crate, so a helper that does
 /// not link this crate carries the same bytes (`k2_brand::mark`).
-pub use k2_brand::mark::{marked_brand_id, BRAND_MARK, BRAND_MARK_PREFIX};
+pub use k2_brand::mark::{find_mark_in, marked_brand_id, BRAND_MARK, BRAND_MARK_PREFIX};
 
 /// A brand id or a command name: `^[a-z][a-z0-9]{1,11}$`, the name
 /// policy's shape. Anything else is never printed.

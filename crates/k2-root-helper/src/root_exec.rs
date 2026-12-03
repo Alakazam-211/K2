@@ -196,7 +196,7 @@ fn marker_name(id: &str) -> String {
 }
 
 /// Did `exec stop` mark this run? (The marker goes either way.)
-fn take_stop_marker(ctx: &Ctx, id: &str) -> bool {
+pub fn take_stop_marker(ctx: &Ctx, id: &str) -> bool {
     let Ok(d) = ctx.dir(LOCK_DIR) else { return false };
     let name = marker_name(id);
     match d.kind(OsStr::new(&name)) {
@@ -209,7 +209,10 @@ fn take_stop_marker(ctx: &Ctx, id: &str) -> bool {
 }
 
 /// Kill a run's whole scope. `{"running": false}` when no such scope runs.
-fn stop(ctx: &Ctx, id: &str) -> HResult<serde_json::Value> {
+pub fn stop(ctx: &Ctx, id: &str) -> HResult<serde_json::Value> {
+    if !rx::run_id_ok(id) {
+        return Err(Fail::argv(rx::BAD_REQUEST));
+    }
     let unit = format!("{}{id}.scope", rx::SCOPE_PREFIX);
     let d = ctx.dir(LOCK_DIR).map_err(|e| Fail::io_err("open /run", e))?;
     let name = marker_name(id);

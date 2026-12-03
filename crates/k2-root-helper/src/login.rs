@@ -43,7 +43,9 @@ pub fn run(ctx: &Ctx, v: &LoginVerb, stdin: &[u8], who: &Caller) -> HResult<serd
     }
 }
 
-fn set_password(ctx: &Ctx, user: &str, stdin: &[u8]) -> HResult<serde_json::Value> {
+/// `user`'s password from `stdin`, through `chpasswd` on stdin only. The
+/// caller has checked `user` ([`run`]: the daemon's own, never root).
+pub fn set_password(ctx: &Ctx, user: &str, stdin: &[u8]) -> HResult<serde_json::Value> {
     let pw = lg::read_password(stdin).map_err(Fail::argv)?;
     let mut line = format!("{user}:{pw}\n").into_bytes();
     drop(pw);
@@ -70,8 +72,14 @@ fn full_check(ctx: &Ctx) -> bool {
 }
 
 /// Make `abs` hold exactly `bytes` (on) or be gone (off). `true` when
-/// something changed.
-fn set_file(ctx: &Ctx, abs: &str, w: OnOff, bytes: &str) -> HResult<bool> {
+/// something changed. `abs` is a file directly in `/etc/sudoers.d` whose
+/// name sudo reads: the verbs pass K5's two fixed paths; the root e2e
+/// (`tests/root_e2e_linux.rs`) passes its own recorded names.
+pub fn set_file(ctx: &Ctx, abs: &str, w: OnOff, bytes: &str) -> HResult<bool> {
+    match abs.rsplit_once('/') {
+        Some((dir, name)) if dir == lg::SUDOERS_D && !name.is_empty() && !name.contains('.') && !name.ends_with('~') => {}
+        _ => return Err(Fail::argv("not a sudoers.d file name")),
+    }
     let d = sudoers_dir(ctx)?;
     let name = leaf(abs);
     let kind = d.kind(name).map_err(|e| Fail::io_err("stat", e))?;

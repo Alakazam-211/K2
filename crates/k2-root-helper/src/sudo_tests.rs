@@ -414,6 +414,18 @@ fn a_link_at_k5s_path_is_refused_and_left_alone() {
 }
 
 #[test]
+fn the_sudoers_writer_takes_only_a_file_sudo_reads_in_sudoers_d() {
+    let t = box_root();
+    std::fs::write(t.p("/etc/hosts"), "127.0.0.1 localhost\n").unwrap();
+    for abs in ["/etc/hosts", "/etc/sudoers.d/x.conf", "/etc/sudoers.d/x~", "/etc/sudoers.d/", "/etc/sudoers.d/sub/x", "relative"] {
+        let r = crate::login::set_file(&t.ctx, abs, lg::OnOff::On, "x\n");
+        assert_eq!(r.map_err(|f| f.code), Err(exit::ARGV), "{abs}");
+    }
+    assert_eq!(std::fs::read_to_string(t.p("/etc/hosts")).unwrap(), "127.0.0.1 localhost\n");
+    assert!(crate::root_exec::stop(&t.ctx, "../../etc/x").is_err());
+}
+
+#[test]
 fn the_owner_rule_is_written_exactly_and_never_touches_an_outside_drop_in() {
     let t = box_root();
     outside(&t);

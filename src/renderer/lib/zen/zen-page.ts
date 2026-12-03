@@ -74,14 +74,14 @@ export interface ZenColumnFold {
  *  a layout column (the default), or a band of the page (`top`,
  *  `bottom`). The daemon's schema owns the values and which kinds fit a
  *  band (`BAND_WIDGET_KINDS`). A string, so later slots are new values. */
-export type ZenWidgetSlot = string
+type ZenWidgetSlot = string
 /** The default slot: a layout column. */
-export const ZEN_COLUMN_SLOT = 'column'
+const ZEN_COLUMN_SLOT = 'column'
 /** Band slots this renderer draws (`ZenBands`): the full-width rows above
  *  and below the columns. */
-export const ZEN_BAND_SLOTS: readonly string[] = ['top', 'bottom']
+const ZEN_BAND_SLOTS: readonly string[] = ['top', 'bottom']
 /** The slot of a Zen control inside a `menu` widget (FC7). */
-export const ZEN_MENU_SLOT = 'menu'
+const ZEN_MENU_SLOT = 'menu'
 
 /** The slot a widget sits in: a band this renderer knows, else a column
  *  (a slot from a newer daemon falls back to its column). */
@@ -96,16 +96,13 @@ export function zenWidgetInBand(w: Pick<ZenWidgetDecl, 'slot'>): boolean {
 
 /** `align` (FC8): where an item sits in a band or a column edge. */
 export type ZenAlign = 'start' | 'center' | 'end'
-export const ZEN_ALIGNS: readonly ZenAlign[] = ['start', 'center', 'end']
+const ZEN_ALIGNS: readonly ZenAlign[] = ['start', 'center', 'end']
 /** `edge` (FC8): which edge of its column a row item sits at. */
 export type ZenEdge = 'top' | 'bottom'
-export const ZEN_EDGES: readonly ZenEdge[] = ['top', 'bottom']
+const ZEN_EDGES: readonly ZenEdge[] = ['top', 'bottom']
 
 /** Chrome kinds (FC1): K2's own controls, placed like widgets. */
-export const ZEN_CHROME_KINDS = ['garden-switcher', 'zen-toggle', 'usage', 'theme-picker', 'menu'] as const
-export type ZenChromeKind = (typeof ZEN_CHROME_KINDS)[number]
-/** What a `menu` may hold (FC9; the daemon's `MENU_ITEM_KINDS`). */
-export const ZEN_MENU_ITEM_KINDS: readonly string[] = ['zen-toggle', 'garden-switcher', 'theme-picker', 'usage']
+const ZEN_CHROME_KINDS = ['garden-switcher', 'zen-toggle', 'usage', 'theme-picker', 'menu'] as const
 
 /** One chrome item as the daemon sends it (`page.chrome.items`, FC29). */
 export interface ZenChromeItem {
@@ -203,7 +200,7 @@ export interface ZenThemeEntry {
 export type ZenThemeScope = 'global' | 'garden'
 
 /** Which Garden the page is (G12). */
-export interface ZenPageGarden {
+interface ZenPageGarden {
   id: string
   name: string
   /** 1-based position in the Garden list. */
@@ -242,15 +239,14 @@ export interface ZenResolvedPage {
 }
 
 /** The first Garden's template, "Garden 1" (G11). */
-export const BUILTIN_TEMPLATE_ID = 'k2.texting@1'
-export const TEXTING_TEMPLATE_ID = BUILTIN_TEMPLATE_ID
+const BUILTIN_TEMPLATE_ID = 'k2.texting@1'
 /** A new Garden's template: one column holding the empty-Garden widget (G11). */
 export const BLANK_TEMPLATE_ID = 'k2.blank@1'
 
 /** Both templates' chrome (FC30, the daemon's template TOMLs): one top band,
  *  the Garden switcher at the start; usage, theme and the Zen toggle at the
  *  end, so the toggle sits in the top-right corner. */
-export const TEMPLATE_CHROME_ITEMS: readonly ZenChromeItem[] = Object.freeze([
+const TEMPLATE_CHROME_ITEMS: readonly ZenChromeItem[] = Object.freeze([
   { id: 'garden-switcher', kind: 'garden-switcher', slot: 'top', align: 'start', props: {}, caps: ['gardens:manage'] },
   { id: 'usage', kind: 'usage', slot: 'top', align: 'end', props: {}, caps: [] },
   { id: 'theme-picker', kind: 'theme-picker', slot: 'top', align: 'end', props: {}, caps: [] },
@@ -263,7 +259,7 @@ function cloneItem(i: ZenChromeItem): ZenChromeItem {
 
 /** The template's own placement (with its content widgets' band and edge
  *  rows), as the daemon computes it. */
-export function templatePlacement(widgets: readonly ZenWidgetDecl[]): ZenPlacement {
+function templatePlacement(widgets: readonly ZenWidgetDecl[]): ZenPlacement {
   const items = TEMPLATE_CHROME_ITEMS.map(cloneItem)
   return { from: 'template', items, ...placeRows(items, widgets, true) }
 }
@@ -333,7 +329,7 @@ export const BUILTIN_BLANK_PAGE: ZenResolvedPage = Object.freeze({
 }) as ZenResolvedPage
 
 /** The built-in page of a template id (texting for any other id). */
-export function builtinPageFor(template: string): ZenResolvedPage {
+function builtinPageFor(template: string): ZenResolvedPage {
   return template === BLANK_TEMPLATE_ID ? BUILTIN_BLANK_PAGE : BUILTIN_TEXTING_PAGE
 }
 
@@ -392,7 +388,7 @@ function columnsLayout(raw: unknown[]): ZenLayout | null {
 }
 
 /** `[[layout.column]] label`'s limit (the daemon's `COLUMN_LABEL_MAX`). */
-export const ZEN_COLUMN_LABEL_MAX = 24
+const ZEN_COLUMN_LABEL_MAX = 24
 
 /** A1: each column's `collapsible` / `collapsed` / `label` from the
  *  daemon's `layout.columns`, or undefined when no column is collapsible
@@ -457,7 +453,7 @@ function parseLayoutShape(raw: unknown, builtin: ZenResolvedPage): ZenLayout {
 }
 
 /** `[[widget]] weight` (0.46.1): a whole number 1–12, else none. */
-export const ZEN_MAX_WIDGET_WEIGHT = 12
+const ZEN_MAX_WIDGET_WEIGHT = 12
 
 function weightOf(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= ZEN_MAX_WIDGET_WEIGHT ? v : undefined
@@ -665,7 +661,7 @@ function parsePlacement(page: Record<string, unknown>, widgets: ZenWidgetDecl[],
 }
 
 /** The chrome item with `id` on the page, or null. */
-export function zenChromeItem(placement: ZenPlacement, id: string): ZenChromeItem | null {
+function zenChromeItem(placement: ZenPlacement, id: string): ZenChromeItem | null {
   return placement.items.find((i) => i.id === id) ?? null
 }
 

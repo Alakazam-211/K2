@@ -142,7 +142,7 @@ fn home_group_adds_as_the_shell_does() {
         ),
         case(
             "--dry-run --json",
-            &["--json", "add", "Work", "scout", "--dry-run"],
+            &["add", "Work", "scout", "--json", "--dry-run"],
             &[],
             vec![ok(DRY)],
             owner_and_port,

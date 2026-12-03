@@ -1284,7 +1284,7 @@ fn hire_into_a_home_group() {
     };
     let placed = || vec![ok(HOME_GROUPS), not_found(), ok(CORE_OK), ok(SET_OK), ok(HOME_ADDED)];
     let v = vec![
-        // covers: agent hire --home-group
+        // agent hire --home-group (0.47.1)
         one("a Home group by name, any case", &["hire", "newbie", "--home-group", "home"], placed(), 0, 5),
         one("the same as JSON", &["hire", "newbie", "--home-group", "home", "--json"], placed(), 0, 5),
         one("a Home group by id", &["hire", "newbie", "--home-group", "h3"], placed(), 0, 5),

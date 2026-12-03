@@ -522,7 +522,7 @@ mod tests {
         assert!(parse(&["--json"]).unwrap().json);
         assert_eq!(parse(&["ls"]).unwrap().verb, Verb::List);
         assert_eq!(
-            parse(&["add", "--", "-x", "scout", "--json"]).unwrap().verb,
+            parse(&["add", "--json", "--", "-x", "scout"]).unwrap().verb,
             Verb::Add("-x".into(), "scout".into())
         );
         let f = parse(&["add", "Work", "scout", "--dry-run", "--json"]).unwrap();

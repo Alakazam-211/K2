@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 // The server swap curtain: a still, inert copy of the window that loads and
-// runs nothing, sits under the top bar, and comes down on the new app's
-// first content (with a short fade, or at once with reduced motion), soon
-// after its first paint, at its cap, or at once when asked.
+// runs nothing, sits under the top bar, takes every press on it itself (so
+// none lands on the new server's app hidden under it), and comes down on the
+// new app's first content (with a short fade, or at once with reduced
+// motion), soon after its first paint, at its cap, on the first press or key
+// press, or at once when asked.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   SWAP_CURTAIN_FADE_MS,
@@ -55,13 +57,12 @@ afterEach(() => {
 })
 
 describe('the copy', () => {
-  it('shows the last screen, inert, hidden from assistive tech, passing every pointer through', () => {
+  it('shows the last screen, the copy inert and hidden from assistive tech', () => {
     expect(raiseSwapCurtain(root)).toBe(true)
     const [c] = curtains()
     expect(c.textContent).toContain('last screen')
-    expect(c.hasAttribute('inert')).toBe(true)
+    expect(c.firstElementChild?.hasAttribute('inert')).toBe(true)
     expect(c.getAttribute('aria-hidden')).toBe('true')
-    expect(c.style.pointerEvents).toBe('none')
     expect(c.style.position).toBe('fixed')
     // Outside the app's root: React never sees it.
     expect(root.contains(c)).toBe(false)
@@ -130,6 +131,58 @@ describe('the copy', () => {
     raiseSwapCurtain(root)
     raiseSwapCurtain(root)
     expect(curtains()).toHaveLength(1)
+  })
+})
+
+describe('guard: a press during a swap', () => {
+  it('the curtain takes the press itself: nothing under it gets it, and the top bar above it stays uncovered', () => {
+    const rect = (top: number, height: number) =>
+      ({ x: 0, y: top, left: 0, top, width: 800, height, right: 800, bottom: top + height, toJSON: () => ({}) }) as DOMRect
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.getAttribute('data-chrome') === 'bar' ? rect(8, 40) : rect(0, 600)
+    })
+    // A fade that is still running: the curtain stays in the page meanwhile.
+    ;(HTMLElement.prototype as { animate?: unknown }).animate = vi.fn(() => ({ onfinish: null, oncancel: null }))
+    raiseSwapCurtain(root)
+    const [c] = curtains()
+    // What a browser's hit test stops at: the curtain takes pointer events
+    // and isn't inert (an inert box lets the press through to what's under).
+    expect(c.style.pointerEvents).toBe('auto')
+    expect(c.hasAttribute('inert')).toBe(false)
+    expect(c.closest('[inert]')).toBe(null)
+    // The live top bar stays above it: the curtain starts at the bar's bottom.
+    expect(c.getAttribute('style')).toContain('clip-path:inset(48px 0 0 0)')
+    // The new server's app, listening the way the page does.
+    const reached: string[] = []
+    const note = (e: Event): void => void reached.push(e.type)
+    for (const t of ['pointerdown', 'mousedown', 'click']) document.addEventListener(t, note)
+    try {
+      const down = new Event('pointerdown', { bubbles: true, cancelable: true })
+      c.dispatchEvent(down)
+      c.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true }))
+      c.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+      expect(down.defaultPrevented).toBe(true)
+      expect(c.isConnected).toBe(true)
+      expect(reached).toEqual([])
+      expect(clicks).toBe(0)
+    } finally {
+      for (const t of ['pointerdown', 'mousedown', 'click']) document.removeEventListener(t, note)
+    }
+  })
+
+  it('the first press takes the curtain down, so the live app shows', () => {
+    raiseSwapCurtain(root)
+    curtains()[0].dispatchEvent(new Event('pointerdown', { bubbles: true, cancelable: true }))
+    expect(swapCurtainUp()).toBe(false)
+    expect(curtains()).toHaveLength(0)
+  })
+
+  it('a key press takes it down too, and nothing listens once it is gone', () => {
+    const remove = vi.spyOn(window, 'removeEventListener')
+    raiseSwapCurtain(root)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+    expect(swapCurtainUp()).toBe(false)
+    expect(remove.mock.calls.some(([type]) => type === 'keydown')).toBe(true)
   })
 })
 

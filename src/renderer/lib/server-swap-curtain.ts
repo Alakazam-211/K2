@@ -4,12 +4,15 @@
 //
 // A switch still unmounts the old server's app at once (its sockets,
 // terminals and polling stop exactly as before); only a picture of it
-// stays. The copy is plain DOM outside React: no listeners, no sockets, no
-// frames or media (they are swapped for empty boxes so nothing reloads),
-// `inert`, aria-hidden and pointer-events none, so no click or key can reach
-// it, and the live bar above it (the connecting bar, then the new app's) is
-// what the person uses. It sits below the top bar (clipped at the bar's
-// bottom edge), so the pending Home | Server bar shows through.
+// stays. The copy is plain DOM outside React: no sockets, no frames or media
+// (they are swapped for empty boxes so nothing reloads), `inert` and
+// aria-hidden, so no click or key can reach it. The curtain holding it takes
+// every press itself: a click on the old screen's picture never lands on the
+// new server's app hidden under it. The first press or key press takes the
+// curtain down, so the person sees the live app at once. It sits below the
+// top bar (clipped at the bar's bottom edge, which is where it stops taking
+// presses too), so the live bar above it (the connecting bar, then the new
+// app's) shows through and is what the person uses.
 //
 // Memory stays bounded: one copy at a time, gone SWAP_CURTAIN_LINGER_MS
 // after the new app's first paint at the latest, SWAP_CURTAIN_MAX_MS after
@@ -34,13 +37,15 @@ const SKIP = new Set(['script', 'link', 'template'])
 const SCRUB_ATTRS = ['id', 'data-testid', 'name', 'autofocus', 'for', 'form']
 const SVG_NS = 'http://www.w3.org/2000/svg'
 
-export type SwapCurtainDrop = 'content' | 'linger' | 'timeout' | 'gate' | 'signin' | 'replaced' | 'unmount'
+export type SwapCurtainDrop = 'content' | 'linger' | 'timeout' | 'gate' | 'signin' | 'replaced' | 'unmount' | 'press'
 
 interface Curtain {
   el: HTMLElement
   style: HTMLStyleElement
   maxTimer: ReturnType<typeof setTimeout>
   lingerTimer: ReturnType<typeof setTimeout> | null
+  /** Stops listening for the press or key that takes it down. */
+  unlisten: () => void
 }
 
 let curtain: Curtain | null = null
@@ -139,14 +144,17 @@ export function raiseSwapCurtain(root: HTMLElement): boolean {
   const copy = stillCopy(root, state) as HTMLElement
   copy.style.width = '100%'
   copy.style.height = '100%'
+  // The copy is inert; the curtain itself is not, so it is what a press on
+  // the picture hits (an inert box would let the press through to the new
+  // server's app under it).
+  copy.setAttribute('inert', '')
   const el = document.createElement('div')
   el.setAttribute('data-server-swap-curtain', '')
   el.setAttribute('aria-hidden', 'true')
-  el.setAttribute('inert', '')
   const top = barBottom(root)
   el.setAttribute(
     'style',
-    `position:fixed;inset:0;z-index:${SWAP_CURTAIN_Z};pointer-events:none;overflow:hidden;` +
+    `position:fixed;inset:0;z-index:${SWAP_CURTAIN_Z};pointer-events:auto;overflow:hidden;` +
       `background:var(--color-bg);contain:strict;` +
       (top > 0 ? `clip-path:inset(${top}px 0 0 0);-webkit-clip-path:inset(${top}px 0 0 0);` : ''),
   )
@@ -161,11 +169,24 @@ export function raiseSwapCurtain(root: HTMLElement): boolean {
     node.scrollLeft = x
   }
   lastBuildMs = performance.now() - t0
+  // A press on the picture goes nowhere, and takes the curtain down; so does
+  // a key press (it goes to the live app, which should then show).
+  const onPress = (e: Event): void => {
+    e.preventDefault()
+    e.stopPropagation()
+    dropSwapCurtain('press')
+  }
+  const onKey = (): void => dropSwapCurtain('press')
+  el.addEventListener('pointerdown', onPress)
+  el.addEventListener('mousedown', onPress)
+  el.addEventListener('click', onPress)
+  window.addEventListener('keydown', onKey, true)
   curtain = {
     el,
     style,
     maxTimer: setTimeout(() => dropSwapCurtain('timeout'), SWAP_CURTAIN_MAX_MS),
     lingerTimer: null,
+    unlisten: () => window.removeEventListener('keydown', onKey, true),
   }
   return true
 }
@@ -201,6 +222,7 @@ export function dropSwapCurtain(_reason: SwapCurtainDrop, fade = true): void {
   curtain = null
   clearTimeout(c.maxTimer)
   if (c.lingerTimer !== null) clearTimeout(c.lingerTimer)
+  c.unlisten()
   c.style.remove()
   const el = c.el
   const hidden = typeof document !== 'undefined' && document.visibilityState === 'hidden'

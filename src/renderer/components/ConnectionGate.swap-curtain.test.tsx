@@ -215,9 +215,9 @@ describe('a server switch keeps the last screen up until the new server has cont
       useConnectHostStore.getState().selectHost(C)
     })
     const c = curtain()!
-    expect(c.hasAttribute('inert')).toBe(true)
+    expect(c.firstElementChild?.hasAttribute('inert')).toBe(true)
     expect(c.getAttribute('aria-hidden')).toBe('true')
-    expect(c.style.pointerEvents).toBe('none')
+    expect(c.style.pointerEvents).toBe('auto')
     await waitFor(() => expect(h.mounts).toEqual(['local', C_KEY]), { timeout: 5_000 })
     act(() => {
       useContent.setState({ ready: { [C_KEY]: true } })

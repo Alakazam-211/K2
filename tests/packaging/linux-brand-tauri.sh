@@ -17,6 +17,11 @@
 set -uo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+# The scratch folder first, in a form GNU and BSD mktemp both take; a
+# failed mktemp stops here (never an empty $work, so never a write to /brand).
+work="$(mktemp -d "${TMPDIR:-/tmp}/k2-linux-brand-tauri.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
+[ -n "$work" ] && [ -d "$work" ] || { echo "FAIL: no scratch folder" >&2; exit 1; }
+trap 'rm -rf "$work"' EXIT
 pass=0 fail=0
 ok() { pass=$((pass + 1)); echo "  PASS: $1"; }
 bad() { fail=$((fail + 1)); echo "  FAIL: $1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
@@ -54,8 +59,6 @@ if [ -n "$want_co" ] && [ "$(field "$o" 'j["bundle"]["publisher"]')" = "$want_co
 if [ "$(field "$o" 'sorted(j["bundle"]["linux"]["deb"])')" = "['conflicts']" ]; then ok "only conflicts with k2 (never replaces it)"; else bad "xy relations" "$o"; fi
 
 echo "Read from the brand file (bite):"
-work="$(mktemp -d -t k2-linux-brand-tauri)"
-trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/brand/zz"
 sed -e 's/^gui_binary = .*/gui_binary = "zz-desk"/' -e 's/^company = .*/company = "Zed Works"/' \
     "$ROOT/brand/xy/brand.toml" > "$work/brand/zz/brand.toml"

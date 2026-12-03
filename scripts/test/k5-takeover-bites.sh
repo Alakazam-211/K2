@@ -98,6 +98,17 @@ bite "M1: the home undo after a done move" "$D" \
 bite "M2: the daemon boots on K2's home with a switch pending" "$D" \
     "                Err(e) => Gate::Stop(e)," "                Err(e) => Gate::Hold(e)," \
     k2-daemon --lib -- m2_a_pending_switch_without_the_engines_go
+# After the engine's go, K5 never runs on ~/.k2: a move that didn't land
+# stops the daemon (the coordinator's ruling, 12-03).
+bite "go: a refused move goes on" "$D" \
+    "        Ok(BootMove::Refused(r)) => return Some(format!(\"the home move refused ({r})\"))," "        Ok(BootMove::Refused(_)) => return None," \
+    k2-daemon --lib -- a_go_whose_move_refuses_stops_the_daemon
+bite "go: a real ~/.k2 after the move goes on" "$D" \
+    "        Ok(_) => Some(format!(\"{} is still K2's home after the move\", k2.display()))," "        Ok(_) => None," \
+    k2-daemon --lib -- a_go_stops_unless_k2_is_the_moves_link
+bite "go: the boot doesn't check the move" crates/k2-daemon/src/daemon_main.rs \
+    "            if let Some(why) = crate::k5_takeover::after_go(user_home.as_deref(), &moved) {" "            if let Some(why) = { let _ = (&user_home, &moved); None::<String> } {" \
+    k2-daemon --lib -- the_boot_stops_after_a_go_whose_move_didnt_land
 bite "M2: no recovery at the app's launch" src-tauri/src/lib.rs \
     "    commands::k5_takeover::recover_at_launch();" "" \
     k2-client --lib -- m2_the_app_recovers_before_anything_reads_a_home

@@ -8,8 +8,10 @@
 //!   finds it), holds the listener to K5's app, and moves the home only on
 //!   the engine's "go". No lock is received: the move takes `daemon.lock`
 //!   itself to prove no daemon runs, closes it, and renames (a K2 daemon
-//!   that slipped in makes it refuse; the daemon then runs on `~/.k2` as it
-//!   is, and never makes a fresh `~/.k5`, D4).
+//!   that slipped in makes it refuse). A pending switch without the go,
+//!   or a go whose move didn't land ([`after_go`]), stops the daemon: K5
+//!   never runs on `~/.k2` for any window, and never makes a fresh `~/.k5`
+//!   (D4).
 //! - [`K5Marker`]: the commit, once the daemon answers ready: the marker
 //!   (`takeover_marker::write_marker`), then the `k5-handover` audit entry,
 //!   then the pending flag removed and the handoff file `committed`.
@@ -71,6 +73,32 @@ pub fn decide(real_home: Option<&Path>, own_app_id: &str, ask: &dyn Fn(&Path) ->
             path.display(),
             why.unwrap_or_else(|| "another program's".into())
         )),
+    }
+}
+
+/// After the engine's go, the move must have landed: K5 never runs on
+/// `~/.k2` for any window. `Some(why)` stops the daemon (exit 77, out of
+/// its supervisor) when the move refused (a K2 daemon slipped in, both
+/// homes real, no room), failed, didn't run, linked elsewhere, or left
+/// anything at `~/.k2` but a link into this home's own `~/.k5`. The
+/// engine's wait for the marker then ends and it undoes; a killed engine
+/// leaves it to the app's launch recovery.
+pub fn after_go(real_home: Option<&Path>, moved: &Result<k2_core::home_rewrite::BootMove, String>) -> Option<String> {
+    use k2_core::home_rewrite::BootMove;
+    match moved {
+        Err(e) => return Some(format!("the home move failed ({e})")),
+        Ok(BootMove::Refused(r)) => return Some(format!("the home move refused ({r})")),
+        Ok(BootMove::LinkedElsewhere { target }) => return Some(format!("~/.k2 links to {}, not ~/.k5", target.display())),
+        Ok(BootMove::NotThisBuild) => return Some("the home move didn't run".into()),
+        Ok(BootMove::Moved { .. } | BootMove::AlreadyMoved { .. }) => {}
+    }
+    let Some(home) = real_home else { return Some("the user record names no home".into()) };
+    let k2 = home.join(k2_core::paths::HOME_DIR_NAME);
+    match std::fs::symlink_metadata(&k2) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Ok(m) if m.file_type().is_symlink() && k2_core::k5_bridge::home_choice::k2_links_to_k5(home) => None,
+        Ok(_) => Some(format!("{} is still K2's home after the move", k2.display())),
+        Err(e) => Some(format!("{} can't be read after the move ({e})", k2.display())),
     }
 }
 
@@ -545,5 +573,89 @@ mod tests {
         std::fs::write(k2_core::home_move::journal_path(&k5), b"{garbage").unwrap();
         assert!(undo_refusal(&h).is_some_and(|w| w.contains("can't be read")), "fails closed");
         std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    fn boot_move(user: &Path) -> Result<k2_core::home_rewrite::BootMove, String> {
+        use k2_core::home_rewrite::{at_boot_in, Boot, NoCrash};
+        let names = k2_core::home_move::FixedHomeNames { moves: true, new: ".k5".into(), old: ".k2".into() };
+        at_boot_in(user, &names, &k2_core::home_move::SystemEnv, "K5 test", &Boot { extra: &[], before_rewrite: &|_| {}, cp: &NoCrash })
+    }
+
+    /// The coordinator's ruling (12-03): after the engine's go, a move that
+    /// doesn't land stops K5's daemon; it never runs on `~/.k2`. On the real
+    /// file layer: a K2 daemon that slipped in (holding `~/.k2/daemon.lock`)
+    /// and both homes real make the move refuse, and each stops; the move
+    /// that lands (`~/.k2` a link into `~/.k5`) goes on.
+    #[test]
+    fn a_go_whose_move_refuses_stops_the_daemon() {
+        use std::os::unix::io::AsRawFd;
+        // A K2 daemon slipped in between the go and the move.
+        let h = home();
+        let lock = std::fs::OpenOptions::new().create(true).truncate(false).read(true).write(true).open(h.join(".k2").join("daemon.lock")).unwrap();
+        // SAFETY: a plain flock on a file this test owns.
+        assert_eq!(unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) }, 0);
+        let moved = boot_move(&h);
+        assert!(matches!(moved, Ok(k2_core::home_rewrite::BootMove::Refused(k2_core::home_move::Refusal::DaemonRunning { .. }))), "{moved:?}");
+        assert!(after_go(Some(&h), &moved).is_some_and(|w| w.contains("refused")));
+        assert!(std::fs::symlink_metadata(h.join(".k2")).unwrap().is_dir(), "nothing moved");
+        drop(lock);
+        // Both homes real.
+        std::fs::create_dir_all(h.join(".k5")).unwrap();
+        let moved = boot_move(&h);
+        assert!(matches!(moved, Ok(k2_core::home_rewrite::BootMove::Refused(k2_core::home_move::Refusal::BothReal { .. }))), "{moved:?}");
+        assert!(after_go(Some(&h), &moved).is_some());
+        std::fs::remove_dir_all(&h).unwrap();
+        // The move lands: go on.
+        let h = home();
+        std::fs::write(h.join(".k2").join("notes.txt"), b"notes").unwrap();
+        let moved = boot_move(&h);
+        assert!(matches!(moved, Ok(k2_core::home_rewrite::BootMove::Moved { .. })), "{moved:?}");
+        assert_eq!(after_go(Some(&h), &moved), None);
+        assert!(std::fs::symlink_metadata(h.join(".k2")).unwrap().file_type().is_symlink());
+        // A failure, no run, no user record: stop.
+        assert!(after_go(Some(&h), &Err("the disk went away".into())).is_some_and(|w| w.contains("failed")));
+        assert!(after_go(Some(&h), &Ok(k2_core::home_rewrite::BootMove::NotThisBuild)).is_some());
+        assert!(after_go(None, &moved).is_some());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// The same ruling on the facts: a move reported as done while
+    /// `~/.k2` is a real folder, or a link anywhere but this home's own
+    /// `~/.k5`, stops the daemon; no `~/.k2` at all is K5's.
+    #[test]
+    fn a_go_stops_unless_k2_is_the_moves_link() {
+        let h = home();
+        let k5 = h.join(".k5");
+        std::fs::create_dir_all(&k5).unwrap();
+        let done = Ok(k2_core::home_rewrite::BootMove::AlreadyMoved { home: k5.clone(), report: None });
+        assert!(after_go(Some(&h), &done).is_some_and(|w| w.contains("still K2's home")), "a real ~/.k2");
+        std::fs::remove_dir_all(h.join(".k2")).unwrap();
+        assert_eq!(after_go(Some(&h), &done), None, "no ~/.k2");
+        let elsewhere = h.join("elsewhere");
+        std::fs::create_dir_all(&elsewhere).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, h.join(".k2")).unwrap();
+        assert!(after_go(Some(&h), &done).is_some(), "a link elsewhere");
+        std::fs::remove_file(h.join(".k2")).unwrap();
+        std::os::unix::fs::symlink(&k5, h.join(".k2")).unwrap();
+        assert_eq!(after_go(Some(&h), &done), None, "the move's link");
+        let linked = Ok(k2_core::home_rewrite::BootMove::LinkedElsewhere { target: elsewhere.clone() });
+        assert!(after_go(Some(&h), &linked).is_some());
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// The boot wires it: after the move, a go whose move didn't land exits
+    /// out of the supervisor before the home migration or anything opens
+    /// a home.
+    #[test]
+    fn the_boot_stops_after_a_go_whose_move_didnt_land() {
+        let main = include_str!("daemon_main.rs");
+        let body = &main[main.find("async fn async_main()").unwrap()..];
+        let mv = body.find("k2_core::home_rewrite::at_boot(").expect("the move");
+        let check = body.find("crate::k5_takeover::after_go(").expect("the check after the go");
+        let migrate = body.find("migrate_home_dir()").expect("the home migration");
+        assert!(mv < check && check < migrate);
+        let arm = &body[check..check + 500];
+        assert!(arm.contains("std::process::exit(crate::k5_home::stop_for_good())"), "{arm}");
+        assert!(body[..check].contains("if went {"), "only after the engine's go");
     }
 }

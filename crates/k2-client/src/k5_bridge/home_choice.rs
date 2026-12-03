@@ -50,7 +50,7 @@ pub fn fresh_chosen(user_home: &Path) -> bool {
 /// `~/.k2` is a link that a move left: its target is this home's own
 /// `~/.k5` (compared canonically). The Steward's M3: any other link (K2's
 /// home on another disk, say) is K2's, never K5's.
-fn k2_links_to_k5(user_home: &Path) -> bool {
+pub fn k2_links_to_k5(user_home: &Path) -> bool {
     match (std::fs::canonicalize(user_home.join(crate::paths::HOME_DIR_NAME)), std::fs::canonicalize(crate::paths::k5_home_in(user_home))) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,

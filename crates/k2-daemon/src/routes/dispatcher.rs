@@ -3852,6 +3852,13 @@ async fn handle_one_request(
             }
             let unclaim = p.ends_with("/unclaim");
             let label_caller = label_caller_for(false, &query, state.token.as_str());
+            // A Member login names no workspace here: which workspace holds
+            // an address is an Owner or Admin decision (agents use their own
+            // `/cli/publish/subdomain/*` routes, which stamp their workspace).
+            if let Some(refused) = crate::misc_routes::member_workspace_target_refusal(&label_caller, &params) {
+                super::http::send_response(&mut *stream, refused.status, refused.content_type, &refused.body).await;
+                return DispatchOutcome::Done;
+            }
             let result = crate::rt::spawn_blocking(move || {
                 crate::label_owner::with_caller(label_caller, || {
                     if unclaim {

@@ -450,3 +450,103 @@ async fn the_claude_sign_in_scheduler_needs_an_admin() {
         assert_role_required_admin(&format!("{p} (member)"), &r);
     }
 }
+
+/// A registered workspace (no agent), by id.
+fn workspace(tag: &str) -> String {
+    let home = std::path::PathBuf::from(std::env::var_os("HOME").expect("HOME"));
+    let path = home.join(tag);
+    std::fs::create_dir_all(&path).expect("workspace dir");
+    let id = uuid::Uuid::new_v4().to_string();
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.execute(
+        "INSERT INTO projects (id, name, path, handle) VALUES (?1, ?2, ?3, ?2)",
+        rusqlite::params![id, tag, path.to_string_lossy()],
+    )
+    .expect("insert project");
+    id
+}
+
+fn label_holder(label: &str) -> Option<String> {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    k2_core::db::schema::SubdomainWorkspace::owner_of(&conn, label).expect("read attribution")
+}
+
+fn hold_label(label: &str, project_id: &str) {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    k2_core::db::schema::SubdomainWorkspace::claim(&conn, label, project_id).expect("seed attribution");
+}
+
+/// `/cli/tunnel/subdomains/{claim,unclaim}` with its params on the query.
+fn subdomain(port: u16, verb: &str, token: &str, query: &str) -> Resp {
+    http(port, "POST", &format!("/cli/tunnel/subdomains/{verb}?token={token}&{query}"), None, Some(""))
+}
+
+fn assert_member_refused(what: &str, r: &Resp) {
+    assert_eq!(r.status, 403, "{what}: {}", r.body);
+    let v = r.json();
+    assert_eq!(v["code"], "admin_required", "{what}: {v}");
+    assert!(v["hint"].as_str().is_some_and(|h| h.contains("Owner or Admin")), "{what}: {v}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_member_names_no_workspace_on_nested_addresses() {
+    let _g = lock();
+    let _home = HomeEnv::set();
+    let d = test_harness::start(OWNER_TOKEN).await;
+    let port = d.port;
+    let member = add_login("msw_sub_member", Role::Member);
+    let ws_a = workspace("mswsuba");
+    let ws_b = workspace("mswsubb");
+    let held = "msw-held";
+    let free = "msw-free";
+    hold_label(held, &ws_a);
+
+    // Releasing another workspace's address, or naming one for a label: refused.
+    let r = subdomain(port, "unclaim", &member, &format!("label={held}&project={ws_a}"));
+    assert_member_refused("unclaim with project (member)", &r);
+    assert_eq!(label_holder(held).as_deref(), Some(ws_a.as_str()), "the other workspace keeps it");
+    let r = subdomain(port, "unclaim", &member, &format!("label={held}&project_path={ws_a}"));
+    assert_member_refused("unclaim with project_path (member)", &r);
+    let r = subdomain(port, "claim", &member, &format!("label={held}&project={ws_b}"));
+    assert_member_refused("claim a held address (member)", &r);
+    let r = subdomain(port, "claim", &member, &format!("label={free}&project={ws_b}"));
+    assert_member_refused("claim a free address (member)", &r);
+    let r = subdomain(port, "claim", &member, &format!("label={free}&project_path={ws_b}"));
+    assert_member_refused("claim with project_path (member)", &r);
+    // Without a workspace: owner/admin only, as before.
+    let r = subdomain(port, "unclaim", &member, &format!("label={held}"));
+    assert_eq!(r.status, 403, "unclaim without project (member): {}", r.body);
+    assert_eq!(label_holder(held).as_deref(), Some(ws_a.as_str()), "nothing changed");
+    assert_eq!(label_holder(free), None, "nothing claimed");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_admin_and_the_owner_name_workspaces_on_nested_addresses() {
+    let _g = lock();
+    let _home = HomeEnv::set();
+    let d = test_harness::start(OWNER_TOKEN).await;
+    let port = d.port;
+    let admin = add_login("msw_sub_admin", Role::Admin);
+    let owner_login = add_login("msw_sub_owner", Role::Owner);
+    let ws_a = workspace("mswsubma");
+    let ws_b = workspace("mswsubmb");
+    let label = "msw-managed";
+    hold_label(label, &ws_a);
+
+    for (who, token, from, to) in [
+        ("admin", admin.as_str(), &ws_a, &ws_b),
+        ("owner login", owner_login.as_str(), &ws_b, &ws_a),
+        ("owner token", OWNER_TOKEN, &ws_a, &ws_b),
+    ] {
+        let r = subdomain(port, "unclaim", token, &format!("label={label}&project={from}"));
+        assert_eq!(r.status, 200, "unclaim ({who}): {}", r.body);
+        assert_eq!(r.json()["removed"], Value::Bool(true), "unclaim ({who})");
+        assert_eq!(label_holder(label), None, "released ({who})");
+        let r = subdomain(port, "claim", token, &format!("label={label}&project={to}"));
+        assert_eq!(r.status, 200, "claim ({who}): {}", r.body);
+        assert_eq!(label_holder(label).as_deref(), Some(to.as_str()), "claimed ({who})");
+    }
+}

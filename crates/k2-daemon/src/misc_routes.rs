@@ -2518,6 +2518,43 @@ fn resolve_project_id(conn: &rusqlite::Connection, project: &str) -> Result<Stri
     .map_err(|_| format!("no registered workspace matches {project:?}"))
 }
 
+/// The workspace keys `/cli/tunnel/subdomains/{claim,unclaim}` read.
+const WORKSPACE_TARGET_KEYS: &[&str] = &["project", "project_path"];
+
+/// `/cli/tunnel/subdomains/{claim,unclaim}` from a Member login that names
+/// a workspace (`project=` / `project_path=`): 403 `admin_required`, with
+/// nothing read or written. Which workspace holds a nested address is an
+/// Owner or Admin decision; the owner token and Owner/Admin logins keep
+/// it. Agents never reach these routes (`token_ok` refuses a passport):
+/// they use `/cli/publish/subdomain/*`, which stamps their own workspace.
+pub fn member_workspace_target_refusal(
+    caller: &crate::label_owner::Caller,
+    params: &HashMap<String, String>,
+) -> Option<CliResponse> {
+    if *caller != crate::label_owner::Caller::Member {
+        return None;
+    }
+    let named = WORKSPACE_TARGET_KEYS
+        .iter()
+        .any(|k| params.get(*k).is_some_and(|v| !v.trim().is_empty()));
+    if !named {
+        return None;
+    }
+    Some(CliResponse {
+        status: "403 Forbidden",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "error": "admin_required: a Member login can't set which workspace holds a nested address",
+            "code": "admin_required",
+            "hint": format!(
+                "An Owner or Admin manages workspace addresses. An agent claims its own with `{} publish subdomain claim <label>`.",
+                k2_core::brand::CLI_NAME
+            ),
+        })
+        .to_string(),
+    })
+}
+
 /// POST /cli/tunnel/subdomains/claim — attribute a nested subdomain
 /// label to the acting workspace (0074). `label` = the nested label
 /// (e.g. `staging`); `project` = the workspace path (CLI) or project id

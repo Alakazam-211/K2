@@ -407,8 +407,7 @@ mod tests {
         assert_eq!(p.label, crate::brand::k2_or("dev.k2.daemon", || crate::brand::own_label("daemon")));
         assert!(p.run_at_load);
         assert!(p.keep_alive);
-        assert!(p.stderr_path.ends_with(".k2/daemon.stderr.log"));
-        assert!(p.stdout_path.ends_with(".k2/daemon.stdout.log"));
+        assert_logs_in_the_home(&p, "daemon");
     }
 
     #[test]
@@ -434,8 +433,23 @@ mod tests {
             path.ends_with(format!("Library/LaunchAgents/{}.plist", crate::brand::k2_or("dev.k2.menubar", || crate::brand::own_label("menubar")))),
             "{path:?}"
         );
-        assert!(p.stdout_path.ends_with(".k2/menubar.stdout.log"));
-        assert!(p.stderr_path.ends_with(".k2/menubar.stderr.log"));
+        assert_logs_in_the_home(&p, "menubar");
+    }
+
+    /// `<stem>.stderr.log` and `<stem>.stdout.log` sit in the home the
+    /// plist builder resolves (`paths::k2_home_opt`): brand k2 pins today's
+    /// `.k2/` as before; any other brand reads the resolved home, which a
+    /// brand-k5 machine with no ~/.k2 puts at ~/.k5.
+    fn assert_logs_in_the_home(p: &DaemonPlist, stem: &str) {
+        let (err, out) = (format!("{stem}.stderr.log"), format!("{stem}.stdout.log"));
+        if crate::brand::BRAND_ID == "k2" {
+            assert!(p.stderr_path.ends_with(format!(".k2/{err}")), "{:?}", p.stderr_path);
+            assert!(p.stdout_path.ends_with(format!(".k2/{out}")), "{:?}", p.stdout_path);
+        } else {
+            let home = crate::paths::k2_home_opt().expect("a test has a home");
+            assert_eq!(p.stderr_path, home.join(&err));
+            assert_eq!(p.stdout_path, home.join(&out));
+        }
     }
 
     #[test]

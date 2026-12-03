@@ -12,16 +12,23 @@
 //! - dnf: no list until Fedora's names are checked; refused with the
 //!   manual text, nothing installed.
 //! - Refused below [`DESKTOP_MIN_FREE_BYTES`] on `/` or `/var`.
+//!
+//! `desktop x11-dir` (protocol 25, `namespaces.x11dir`): `/tmp/.X11-unix`
+//! made when it is missing ([`x11_dir`]). Daemon-only, no argv, no stdin.
+
+use std::ffi::OsStr;
 
 use k2_root_proto::apps::{gib, APT_GET, ENV, FREE_CHECK_PATHS, PACMAN};
 use k2_root_proto::desktop::{
     apt_sim_installs, apt_sim_removals, manual_command, packages_for, APT_LOCK_WAIT_SECS,
-    DESKTOP_MIN_FREE_BYTES, ICEWM_SESSION, OPENBOX, XVFB,
+    DESKTOP_MIN_FREE_BYTES, ICEWM_SESSION, OPENBOX, X11_SOCKET_DIR, X11_SOCKET_DIR_MODE, XVFB,
 };
 use serde_json::{json, Value as J};
 
 use crate::apps::{exists, package_manager, pm_name, Pm};
-use crate::ctx::{Ctx, Fail, HResult};
+use crate::ctx::{Ctx, Fail, HResult, KindStr};
+use crate::fsx::{self, Kind};
+use crate::mail::split;
 
 fn disk_floor(ctx: &Ctx) -> HResult<()> {
     let low: Vec<String> = FREE_CHECK_PATHS
@@ -140,4 +147,95 @@ pub fn packages_install(ctx: &Ctx) -> HResult<J> {
         "xvfb": true,
         "windowManager": wm,
     }))
+}
+
+// ── desktop x11-dir (protocol 25) ─────────────────────────────────────
+
+/// Make [`X11_SOCKET_DIR`] when it is missing: `{"result": "created"}`,
+/// or `{"result": "present"}` when a root folder with mode 1777 is
+/// already there (an administrator's, or systemd-tmpfiles' at boot).
+///
+/// - The path is compiled in; argv carries nothing.
+/// - `/tmp` is opened without following a link and must be root's with
+///   the sticky bit, so once root's folder is in it no other account can
+///   rename or remove it between the steps below.
+/// - Anything else at the path (a link, a file, another account's
+///   folder, a root folder with another mode) is refused and left alone:
+///   root never follows, changes or removes what someone else put there.
+/// - The folder is made `0700`, opened without following a link, given
+///   to root:root, then set to 1777, so it is never open to others before
+///   it is root's.
+/// - Made by someone else between the look and the `mkdir`: looked at
+///   again, under the same rules.
+pub fn x11_dir(ctx: &Ctx) -> HResult<J> {
+    let (parent, name) = split(X11_SOCKET_DIR);
+    let name = OsStr::new(name);
+    let tmp = ctx.dir(parent).map_err(|e| {
+        let why = e.kind_str();
+        Fail::state(format!("refused: {parent}: {} (nothing changed)", why.strip_prefix("refused: ").unwrap_or(&why)))
+    })?;
+    let st = tmp.stat_self().map_err(|e| Fail::io_err("stat /tmp", e))?;
+    check_tmp(st.st_uid, fsx::mode(&st), ctx.root_uid)?;
+    for _ in 0..2 {
+        if let Some(found) = tmp.lstat(name).map_err(|e| Fail::io_err("stat /tmp/.X11-unix", e))? {
+            check_existing(fsx::kind_of(fsx::mode(&found)), found.st_uid, fsx::mode(&found), ctx.root_uid)?;
+            return Ok(json!({ "result": "present" }));
+        }
+        match tmp.mkdir(name, 0o700) {
+            Ok(()) => {
+                finish(ctx, &tmp, name)?;
+                return Ok(json!({ "result": "created" }));
+            }
+            // Someone made it since the look: look again.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(Fail::io_err("make /tmp/.X11-unix", e)),
+        }
+    }
+    Err(Fail::state("refused: /tmp/.X11-unix appeared and went again while the helper looked (nothing changed)"))
+}
+
+/// The folder this call just made: root's, then 1777.
+fn finish(ctx: &Ctx, tmp: &fsx::Dir, name: &OsStr) -> HResult<()> {
+    let d = tmp.sub(name).map_err(|e| Fail::io_err("open /tmp/.X11-unix", e))?;
+    let st = d.stat_self().map_err(|e| Fail::io_err("stat /tmp/.X11-unix", e))?;
+    if st.st_uid != ctx.root_uid {
+        return Err(Fail::state(format!("refused: the new /tmp/.X11-unix belongs to uid {}, not root", st.st_uid)));
+    }
+    if let Some((uid, gid)) = ctx.root_owner() {
+        d.fchown(uid, gid).map_err(|e| Fail::io_err("chown /tmp/.X11-unix", e))?;
+    }
+    d.fchmod(X11_SOCKET_DIR_MODE).map_err(|e| Fail::io_err("chmod /tmp/.X11-unix", e))?;
+    d.fsync().map_err(|e| Fail::io_err("fsync /tmp/.X11-unix", e))?;
+    tmp.fsync().map_err(|e| Fail::io_err("fsync /tmp", e))?;
+    Ok(())
+}
+
+/// `/tmp` itself: root's, with the sticky bit (no other account may move
+/// root's folder out of it).
+pub(crate) fn check_tmp(uid: u32, mode: u32, root_uid: u32) -> HResult<()> {
+    if uid != root_uid {
+        return Err(Fail::state("refused: /tmp is not root-owned (nothing changed)"));
+    }
+    if mode & 0o1000 == 0 {
+        return Err(Fail::state("refused: /tmp has no sticky bit (nothing changed)"));
+    }
+    Ok(())
+}
+
+/// What is already at `/tmp/.X11-unix`: only a root folder with mode 1777
+/// is right. Everything else is refused and left alone.
+pub(crate) fn check_existing(kind: Kind, uid: u32, mode: u32, root_uid: u32) -> HResult<()> {
+    match kind {
+        Kind::Dir => {}
+        Kind::Symlink => return Err(Fail::state("refused: /tmp/.X11-unix is a symlink (left alone)")),
+        _ => return Err(Fail::state("refused: /tmp/.X11-unix is not a folder (left alone)")),
+    }
+    if uid != root_uid {
+        return Err(Fail::state(format!("refused: /tmp/.X11-unix belongs to uid {uid}, not root (left alone)")));
+    }
+    let m = mode & 0o7777;
+    if m != X11_SOCKET_DIR_MODE {
+        return Err(Fail::state(format!("refused: /tmp/.X11-unix is root's with mode {m:o}, not 1777 (left alone)")));
+    }
+    Ok(())
 }

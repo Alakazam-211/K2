@@ -66,6 +66,10 @@ pub trait Host: Send + Sync {
     /// Xvfb run as a normal user won't create it (L0 11-11). `Err` says
     /// what is wrong.
     fn x11_socket_dir(&self) -> Result<(), String>;
+    /// Ask the root helper to make `/tmp/.X11-unix` (`desktop x11-dir`,
+    /// protocol 25): root's, 1777. Only after [`Host::x11_socket_dir`]
+    /// said it is missing or wrong.
+    fn make_x11_socket_dir(&self) -> Result<(), X11DirHelp>;
     /// Display `n` is in use or claimed: `/tmp/.X<n>-lock` or
     /// `/tmp/.X11-unix/X<n>` exists. Only read, never touched.
     fn display_taken(&self, n: u32) -> bool;
@@ -97,6 +101,17 @@ pub fn reclaim_result(r: io::Result<()>) -> Result<(), String> {
         Err(e) if e.kind() == io::ErrorKind::WouldBlock => Ok(()),
         Err(e) => Err(e.to_string()),
     }
+}
+
+/// Why the root helper didn't make `/tmp/.X11-unix`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum X11DirHelp {
+    /// No helper that can (the rest of a sentence: "this server's root
+    /// helper …"); nothing was sent.
+    NoHelper(String),
+    /// The helper answered no (what it said: a link or another account's
+    /// folder there, left alone).
+    Refused(String),
 }
 
 /// How many display numbers a start tries when Xvfb exits at once (a
@@ -171,7 +186,8 @@ pub enum StartError {
     TooMany { closable: Vec<String> },
     LowMemory,
     AgentPaused { until: i64 },
-    /// `/tmp/.X11-unix` is missing or wrong, with what.
+    /// `/tmp/.X11-unix` is missing or wrong and the root helper didn't
+    /// make it: what, and what to do (a whole sentence).
     NoSocketDir(String),
     Failed(String),
 }
@@ -205,9 +221,7 @@ impl StartError {
             StartError::TooMany { .. } => format!("This server already has {} desktops, its limit. Close one first ({CLI_NAME} desktop stop --desktop <id>).", limits.max_desktops),
             StartError::LowMemory => concat!("This server has less than 1 GB of memory free, so ", product_name!(), " won't start a desktop on it now.").into(),
             StartError::AgentPaused { until } => format!("Agents kept this desktop awake for 4 hours with nobody watching, so an agent can't wake it again until {until} (Unix time). A person can."),
-            StartError::NoSocketDir(why) => format!(
-                "{PRODUCT_NAME} can't start a desktop on this server: {why}. The system makes /tmp/.X11-unix at boot (systemd-tmpfiles); an administrator can run: sudo install -d -m 1777 /tmp/.X11-unix"
-            ),
+            StartError::NoSocketDir(why) => format!("{PRODUCT_NAME} can't start a desktop on this server: {why}"),
             StartError::Failed(why) => format!("The desktop didn't start: {why}"),
         }
     }
@@ -495,7 +509,7 @@ impl Manager {
             return Err(StartError::NotSetUp { missing, manual: self.manual() });
         }
         if self.state(id) == State::Closed {
-            self.host.x11_socket_dir().map_err(StartError::NoSocketDir)?;
+            self.x11_dir_ready()?;
         }
         let (facts, now) = (self.host.facts(), self.now());
         let limits = Limits::for_box(&facts);
@@ -541,6 +555,27 @@ impl Manager {
                 self.changed(id, State::Waking);
                 self.do_wake(id).map(|_| State::Ready)
             }
+        }
+    }
+
+    /// `/tmp/.X11-unix` as Xvfb needs it. Missing or wrong (Ubuntu 24.04's
+    /// daily tmp clean removes it once it has sat empty for 30 days): the
+    /// root helper makes it (`desktop x11-dir`), then it is checked again.
+    /// The person never runs a root command for it unless the helper is
+    /// missing, too old, or found something else at that path.
+    fn x11_dir_ready(&self) -> Result<(), StartError> {
+        let Err(why) = self.host.x11_socket_dir() else {
+            return Ok(());
+        };
+        let by_hand = "Until then an administrator can make it: sudo install -d -m 1777 /tmp/.X11-unix";
+        match self.host.make_x11_socket_dir() {
+            Ok(()) => self.host.x11_socket_dir().map_err(|after| StartError::NoSocketDir(format!("{after}, even after the root helper made it. {by_hand}"))),
+            Err(X11DirHelp::NoHelper(helper)) => {
+                Err(StartError::NoSocketDir(format!("{why}. {PRODUCT_NAME} makes that folder itself through its root helper, and this server's root helper {helper}. {by_hand}")))
+            }
+            Err(X11DirHelp::Refused(said)) => Err(StartError::NoSocketDir(format!(
+                "{why}, and the root helper didn't make it ({said}). An administrator should look at /tmp/.X11-unix: it must be a folder owned by root with mode 1777"
+            ))),
         }
     }
 
@@ -1204,22 +1239,54 @@ pub const BROWSERS: [&str; 5] = ["chromium", "chromium-browser", "google-chrome"
 /// Where X servers put their sockets.
 pub const X11_SOCKET_DIR: &str = "/tmp/.X11-unix";
 
-/// A folder every X server may make its socket in: there, a folder,
-/// writable by all with the sticky bit (1777).
+/// A folder every X server may make its socket in: there, a folder (never
+/// a link), writable by all with the sticky bit (1777), and root's or this
+/// account's own. Whoever owns the folder may remove and replace any
+/// socket in it, so another account's folder (or a link to one) would let
+/// that account stand in for this desktop's X server.
 pub fn x11_dir_ok(p: &Path) -> Result<(), String> {
-    let m = std::fs::metadata(p).map_err(|_| format!("{} doesn't exist", p.display()))?;
-    if !m.is_dir() {
-        return Err(format!("{} isn't a folder", p.display()));
-    }
+    let m = std::fs::symlink_metadata(p).map_err(|_| format!("{} doesn't exist", p.display()))?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        let mode = m.permissions().mode() & 0o7777;
-        if mode & 0o1777 != 0o1777 {
-            return Err(format!("{} has mode {mode:o}, not 1777", p.display()));
-        }
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        // SAFETY: geteuid has no preconditions.
+        let me = unsafe { libc::geteuid() };
+        x11_dir_verdict(p, m.file_type().is_symlink(), m.is_dir(), m.permissions().mode(), m.uid(), me)
+    }
+    #[cfg(not(unix))]
+    {
+        x11_dir_verdict(p, m.file_type().is_symlink(), m.is_dir(), 0o1777, 0, 0)
+    }
+}
+
+/// [`x11_dir_ok`]'s rules on a no-follow stat: `uid` owns the folder, `me`
+/// is this account. Pure.
+pub fn x11_dir_verdict(p: &Path, is_link: bool, is_dir: bool, mode: u32, uid: u32, me: u32) -> Result<(), String> {
+    if is_link {
+        return Err(format!("{} is a link, not a folder", p.display()));
+    }
+    if !is_dir {
+        return Err(format!("{} isn't a folder", p.display()));
+    }
+    let mode = mode & 0o7777;
+    if mode & 0o1777 != 0o1777 {
+        return Err(format!("{} has mode {mode:o}, not 1777", p.display()));
+    }
+    if uid != 0 && uid != me {
+        return Err(format!("{} belongs to another account (uid {uid}), not root", p.display()));
     }
     Ok(())
+}
+
+/// The end of "this server's root helper …" when it can't make the
+/// folder: missing, not allowed, or older than protocol 25.
+pub fn x11_helper_short(kind: crate::root_helper::Kind, protocol: u32) -> String {
+    use crate::root_helper::Kind;
+    match kind {
+        Kind::Missing => format!("isn't installed ({CLI_NAME} root-helper status shows the one root step)"),
+        Kind::NotAllowed => format!("isn't allowed to run ({CLI_NAME} root-helper status shows why)"),
+        Kind::Root => format!("is too old for that (protocol {protocol}; {CLI_NAME} root-helper update)"),
+    }
 }
 
 /// `systemctl --version`'s number (`systemd 255 (255.4-1ubuntu8)`).
@@ -1339,6 +1406,19 @@ impl Host for RealHost {
 
     fn x11_socket_dir(&self) -> Result<(), String> {
         x11_dir_ok(Path::new(X11_SOCKET_DIR))
+    }
+
+    fn make_x11_socket_dir(&self) -> Result<(), X11DirHelp> {
+        use crate::root_helper;
+        if root_helper::system_helpers_off().is_some() {
+            return Err(X11DirHelp::NoHelper("isn't used by this build".into()));
+        }
+        let st = root_helper::state();
+        let flag = st.version_json.as_ref().and_then(|v| v.pointer("/namespaces/x11dir")).and_then(Value::as_bool) == Some(true);
+        if !(st.usable(k2_root_proto::version::X11_DIR_MIN_PROTOCOL) && flag) {
+            return Err(X11DirHelp::NoHelper(x11_helper_short(st.kind, st.protocol)));
+        }
+        root_helper::call_text(&s(&["desktop", "x11-dir"]), None).map(drop).map_err(X11DirHelp::Refused)
     }
 
     fn display_taken(&self, n: u32) -> bool {

@@ -1,6 +1,8 @@
 //! `desktop packages install` (protocol 16, `namespaces.desktop`): the
 //! distro packages a Linux server needs for K2's virtual desktop
-//! (`prd-linux-virtual-desktop-v1` §2.6, slice L5; LD-13, LD-14).
+//! (`prd-linux-virtual-desktop-v1` §2.6, slice L5; LD-13, LD-14). And
+//! `desktop x11-dir` (protocol 25, `namespaces.x11dir`): the X socket
+//! folder ([`X11_SOCKET_DIR`]) made when it is missing.
 //!
 //! The verb takes no package names. The helper picks one closed list by
 //! package manager from [`DESKTOP_PACKAGES`], simulates the install first
@@ -49,6 +51,18 @@ pub const ICEWM_SESSION: &str = "/usr/bin/icewm-session";
 /// The fallback window manager when IceWM is missing and openbox is there
 /// (§2.2). K2 never installs it.
 pub const OPENBOX: &str = "/usr/bin/openbox";
+
+/// `desktop x11-dir` (protocol 25, `namespaces.x11dir`): the folder every
+/// X server makes its socket in. Xvfb run as the daemon's user won't make
+/// it (L0 11-11), and on Ubuntu 24.04 systemd-tmpfiles' daily clean removes
+/// it once it has sat empty for 30 days: `x11.conf`'s `D!` line only
+/// counts at boot, so the clean treats it as any other old, empty folder
+/// in /tmp. The verb takes no path: it makes exactly this folder.
+pub const X11_SOCKET_DIR: &str = "/tmp/.X11-unix";
+
+/// The folder's mode: writable by every account, sticky (each removes
+/// only its own socket), owned by root.
+pub const X11_SOCKET_DIR_MODE: u32 = 0o1777;
 
 /// The packages an `apt-get install -s` answer would remove (`Remv <name>
 /// …` lines), arch suffix dropped. Pure.

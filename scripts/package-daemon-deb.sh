@@ -12,6 +12,10 @@
 #                                                 switch runs it)
 #   /usr/lib/systemd/user/k2-daemon.service     — systemd USER unit
 #   /usr/lib/systemd/user/k2-daemon-home.service — creates ~/.k2 first
+#   /usr/lib/tmpfiles.d/k2-x11.conf             — /tmp/.X11-unix kept for
+#                                                 the virtual desktop
+#                                                 (packaging/linux; postinst
+#                                                 makes it now)
 #   /usr/share/doc/k2-daemon/THIRD-PARTY-NOTICES.md — third-party licence
 #                                                 notices (resources/)
 #   /usr/share/doc/k2-daemon/LICENSE.md         — K2's own licence
@@ -217,8 +221,25 @@ RemainAfterExit=yes
 HOME
 chmod 0644 "$PKGROOT/usr/lib/systemd/user/k2-daemon-home.service"
 
+# The X socket folder the virtual desktop's Xvfb needs, kept from boot and
+# through Ubuntu's daily tmp clean (packaging/linux/k2-x11.conf says why).
+install -D -m 0644 "$PROJECT_DIR/packaging/linux/k2-x11.conf" "$PKGROOT/usr/lib/tmpfiles.d/k2-x11.conf"
+
 INSTALLED_SIZE=$(( ($(du -sb "$PKGROOT" | cut -f1) + 1023) / 1024 ))
 install -d "$PKGROOT/DEBIAN"
+# Make it now, not only at the next boot. A box without systemd-tmpfiles
+# (or a link at that path, which tmpfiles refuses) never fails the
+# install: the daemon asks the root helper for the folder when a desktop
+# starts (desktop x11-dir).
+cat > "$PKGROOT/DEBIAN/postinst" <<'POSTINST'
+#!/bin/sh
+set -e
+if [ "$1" = configure ] && command -v systemd-tmpfiles >/dev/null 2>&1; then
+    systemd-tmpfiles --create /usr/lib/tmpfiles.d/k2-x11.conf || true
+fi
+exit 0
+POSTINST
+chmod 0755 "$PKGROOT/DEBIAN/postinst"
 cat > "$PKGROOT/DEBIAN/control" <<CONTROL
 Package: k2-daemon
 Version: $VERSION

@@ -44,6 +44,12 @@
 #      copied first to /var/backups/k2-root-helper/<stamp>/. Then
 #      `visudo -c`. A daemon rolled back below 0.45.4 loses mail restarts
 #      and `k2 db` until it updates again.
+#  4c. Writes /usr/lib/tmpfiles.d/k2-x11.conf (root:root 0644, fixed
+#      bytes, the same as packaging/linux/k2-x11.conf) and runs
+#      `systemd-tmpfiles --create` on it: /tmp/.X11-unix (root's, 1777) for
+#      the virtual desktop's Xvfb, made from boot and kept through the
+#      daily tmp clean. A box without systemd-tmpfiles skips the create;
+#      the daemon asks the root helper for the folder at desktop start.
 #   0. Before any of that: a daemon older than 0.45.4 (asked for with
 #      --version, or the running one's /boot-status) does not know the
 #      root helper — the install refuses and changes nothing.
@@ -474,6 +480,50 @@ if [ "${#CREDS_UNITS[@]}" -gt 0 ]; then
 	CREDS_RESULT="systemd-cred units: ${CREDS_UNITS[*]}"
 fi
 
+# ── 4c. /usr/lib/tmpfiles.d/k2-x11.conf (root:root 0644) ────────────
+# Fixed bytes: packaging/linux/k2-x11.conf (this script is fetched alone,
+# so they are here too; tests/packaging/x11-tmpfiles.sh keeps them equal).
+X11_TMPFILES="/usr/lib/tmpfiles.d/k2-x11.conf"
+X11_TMPFILES_DEST="${DEST_ROOT}${X11_TMPFILES}"
+X11_CANDIDATE="$TMP/k2-x11.conf"
+cat >"$X11_CANDIDATE" <<'K2_X11_CONF'
+# /usr/lib/tmpfiles.d/k2-x11.conf: the folder every X server makes its
+# socket in, for K2's virtual desktops on a Linux server (Xvfb runs as the
+# daemon's own user and can't make it).
+#
+# systemd's own x11.conf has `D! /tmp/.X11-unix ...`. The `!` makes that
+# line count only at boot, so the daily systemd-tmpfiles-clean (on Ubuntu
+# 24.04: /tmp entries unused for 30 days) treats the folder as any other
+# old, empty folder in /tmp and removes it. This line has no `!` and no
+# age: the folder is made at boot (and emptied then, as systemd's line
+# does), and the daily clean leaves it and what is in it alone. It sorts
+# before x11.conf, so systemd logs a duplicate-line note for x11.conf's
+# entry at boot; that is expected.
+#
+# A copy in /etc/tmpfiles.d with the same name wins over this one.
+# Installed by the k2-daemon .deb (postinst runs systemd-tmpfiles --create
+# on it), the Arch package (pacman's tmpfiles hook) and
+# install-root-helper.sh. tests/packaging/x11-tmpfiles.sh keeps them equal.
+D /tmp/.X11-unix 1777 root root -
+K2_X11_CONF
+X11_RESULT="unchanged"
+[ ! -L "$X11_TMPFILES_DEST" ] || die "$X11_TMPFILES is a symlink — refusing"
+if ! { [ -f "$X11_TMPFILES_DEST" ] && cmp -s "$X11_CANDIDATE" "$X11_TMPFILES_DEST"; }; then
+	[ -d "$(dirname "$X11_TMPFILES_DEST")" ] || install -d -m 0755 "$(dirname "$X11_TMPFILES_DEST")"
+	STAGE="$(dirname "$X11_TMPFILES_DEST")/.k2-x11.conf.new.$$"
+	STAGED+=("$STAGE")
+	install -m 0644 -o root -g root "$X11_CANDIDATE" "$STAGE"
+	mv -f "$STAGE" "$X11_TMPFILES_DEST"
+	X11_RESULT="written"
+fi
+if [ -z "$DEST_ROOT" ] && command -v systemd-tmpfiles >/dev/null 2>&1; then
+	if systemd-tmpfiles --create "$X11_TMPFILES" >/dev/null 2>&1; then
+		X11_RESULT="$X11_RESULT; /tmp/.X11-unix made"
+	else
+		X11_RESULT="$X11_RESULT; WARNING: systemd-tmpfiles --create failed (the daemon asks the root helper for /tmp/.X11-unix when a desktop starts)"
+	fi
+fi
+
 # ── 5. /etc/sudoers.d/k2-root-helper (0440, visudo-checked) ─────────
 SUDOERS_RESULT="unchanged"
 if [ -f "$SUDOERS_DEST" ] && [ ! -L "$SUDOERS_DEST" ] \
@@ -671,6 +721,7 @@ echo "  helper      : $HELPER_PATH  $HELPER_RESULT  (root:root 0755, sha256 ${NE
 echo "  daemon.toml : $DAEMON_TOML  $TOML_RESULT"
 echo "  creds units : /etc/k2-root-helper/systemd-cred-units  $CREDS_RESULT"
 echo "  sudoers     : $SUDOERS_PATH  $SUDOERS_RESULT  (0440, visudo ok)"
+echo "  x11 folder  : $X11_TMPFILES  $X11_RESULT"
 echo "  check       : $CHECK"
 echo "  legacy pg   : $PG_RESULT"
 echo "  legacy mail : $MAIL_RESULT"

@@ -61,6 +61,9 @@ jobs:
       - name: Omarchy recipe check fails on broken fixtures
         run: bash tests/packaging/check-omarchy-recipe.sh
 
+      - name: X socket folder tmpfiles entry (real systemd-tmpfiles)
+        run: bash tests/packaging/x11-tmpfiles.sh
+
       # Linux SHA256SUMS merge + release.sh Step 10.6 check, with a stub gh.
       - name: Linux SHA256SUMS merge and check (stubbed)
         run: bash tests/packaging/linux-sums.sh

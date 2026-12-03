@@ -224,7 +224,203 @@ fn helper_version_says_it_speaks_the_desktop_namespace() {
     let o = t.call(&["helper", "version"]);
     ok(&o);
     let v = json(&o);
-    assert_eq!(v["protocol"], 25, "25 is 0.47.1's sudo for agents; 24 is 0.46.20's root owner reset; 22 is 0.46.20's (fenced sessions' terminal devices); 21 is the report card's compliance read, on top of 20; 20 is the first bump after 0.46.18; 19 was the first after 0.46.17; desktop came in 16 (additive); 18 is 0.46.17's one bump");
+    assert_eq!(v["protocol"], 25, "25 is the first bump after 0.46.20 (sudo for agents, desktop x11-dir); 24 is 0.46.20's root owner reset; 22 is 0.46.20's (fenced sessions' terminal devices); 21 is the report card's compliance read, on top of 20; 20 is the first bump after 0.46.18; 19 was the first after 0.46.17; desktop came in 16 (additive); 18 is 0.46.17's one bump");
     assert_eq!(v["namespaces"]["desktop"], true);
     assert_eq!(k2_root_proto::version::DESKTOP_MIN_PROTOCOL, 16);
+}
+
+// ── desktop x11-dir (protocol 25, `namespaces.x11dir`) ────────────────
+
+mod x11_dir {
+    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+    use std::path::PathBuf;
+
+    use k2_root_proto::verbs::{exit, Class, Verb};
+
+    use super::super::apps_tests::json;
+    use super::super::{box_root, ok, NoRead, T};
+    use crate::fsx::Kind;
+
+    const ARGV: &[&str] = &["desktop", "x11-dir"];
+
+    /// The box's /tmp: root's (the test's root_uid is the runner), 1777.
+    fn tmp(t: &T) -> PathBuf {
+        let p = t.p("/tmp");
+        std::fs::create_dir_all(&p).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o1777)).unwrap();
+        p
+    }
+
+    fn x11(t: &T) -> PathBuf {
+        t.p("/tmp/.X11-unix")
+    }
+
+    fn mode_of(p: &std::path::Path) -> u32 {
+        std::fs::symlink_metadata(p).unwrap().permissions().mode() & 0o7777
+    }
+
+    fn refused(t: &T, want: &str) -> String {
+        let o = t.call(ARGV);
+        assert_eq!(o.code, exit::STATE, "{}", o.stderr);
+        assert!(o.stderr.contains(want), "{} should say {want}", o.stderr);
+        o.stderr
+    }
+
+    #[test]
+    fn a_missing_folder_is_made_roots_1777_then_is_present() {
+        let t = box_root();
+        tmp(&t);
+        let o = t.call(ARGV);
+        ok(&o);
+        assert_eq!(json(&o)["result"], "created");
+        let m = std::fs::symlink_metadata(x11(&t)).unwrap();
+        assert!(m.file_type().is_dir(), "a real folder, not a link");
+        assert_eq!(m.permissions().mode() & 0o7777, 0o1777, "writable by all, sticky");
+        assert_eq!(m.uid(), t.ctx.root_uid, "root's");
+        let line: serde_json::Value = serde_json::from_str(&t.audit.0.borrow().last().unwrap().clone()).unwrap();
+        assert_eq!(
+            (line["verb"].as_str(), line["x11Dir"].as_str(), line["class"].as_str()),
+            (Some("desktop x11-dir"), Some("created"), Some("daemon"))
+        );
+        // Again: the same folder is there, nothing changes.
+        let o = t.call(ARGV);
+        ok(&o);
+        assert_eq!(json(&o)["result"], "present");
+        assert_eq!(std::fs::symlink_metadata(x11(&t)).unwrap().ino(), m.ino(), "never made twice");
+        // No process ran for any of it.
+        assert!(t.non_query_calls().is_empty(), "{:?}", t.non_query_calls());
+    }
+
+    #[test]
+    fn a_folder_an_administrator_made_is_already_done() {
+        // What K2 Web makes by hand (install -d -m 1777) or systemd-tmpfiles
+        // at boot: root's, 1777. Accepted as it is.
+        let t = box_root();
+        tmp(&t);
+        std::fs::create_dir(x11(&t)).unwrap();
+        std::fs::set_permissions(x11(&t), std::fs::Permissions::from_mode(0o1777)).unwrap();
+        std::fs::write(x11(&t).join("X0"), b"a live session's socket").unwrap();
+        let ino = std::fs::symlink_metadata(x11(&t)).unwrap().ino();
+        let o = t.call(ARGV);
+        ok(&o);
+        assert_eq!(json(&o)["result"], "present");
+        assert_eq!(std::fs::symlink_metadata(x11(&t)).unwrap().ino(), ino);
+        assert_eq!(mode_of(&x11(&t)), 0o1777);
+        assert_eq!(std::fs::read(x11(&t).join("X0")).unwrap(), b"a live session's socket", "what is inside is never touched");
+    }
+
+    #[test]
+    fn a_link_at_the_path_is_refused_and_neither_it_nor_its_target_changes() {
+        let t = box_root();
+        tmp(&t);
+        // Someone's own folder, which a link would hand X servers' sockets to.
+        let theirs = t.p("/home-elsewhere");
+        std::fs::create_dir(&theirs).unwrap();
+        std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o700)).unwrap();
+        symlink(&theirs, x11(&t)).unwrap();
+        refused(&t, "symlink");
+        assert!(std::fs::symlink_metadata(x11(&t)).unwrap().file_type().is_symlink(), "the link stays");
+        assert_eq!(mode_of(&theirs), 0o700, "never chmod'ed through the link");
+        // A link to a folder that is already 1777 is no better.
+        std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o1777)).unwrap();
+        refused(&t, "symlink");
+        // A dangling link: nothing is made at its target either.
+        std::fs::remove_dir(&theirs).unwrap();
+        refused(&t, "symlink");
+        assert!(std::fs::symlink_metadata(&theirs).is_err(), "nothing made through the link");
+        assert!(std::fs::symlink_metadata(x11(&t)).unwrap().file_type().is_symlink());
+    }
+
+    #[test]
+    fn a_file_or_a_root_folder_with_another_mode_is_refused_and_left_alone() {
+        let t = box_root();
+        tmp(&t);
+        std::fs::write(x11(&t), b"not a folder").unwrap();
+        refused(&t, "not a folder");
+        assert_eq!(std::fs::read(x11(&t)).unwrap(), b"not a folder");
+        std::fs::remove_file(x11(&t)).unwrap();
+        for m in [0o755, 0o777, 0o1755] {
+            std::fs::create_dir(x11(&t)).unwrap();
+            std::fs::set_permissions(x11(&t), std::fs::Permissions::from_mode(m)).unwrap();
+            refused(&t, &format!("mode {m:o}, not 1777"));
+            assert_eq!(mode_of(&x11(&t)), m, "{m:o} is left as it is");
+            std::fs::remove_dir(x11(&t)).unwrap();
+        }
+    }
+
+    #[test]
+    fn tmp_must_be_roots_and_sticky_and_never_a_link() {
+        let mut t = box_root();
+        let p = tmp(&t);
+        // Not sticky: another account could move root's folder away.
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o777)).unwrap();
+        refused(&t, "sticky");
+        assert!(std::fs::symlink_metadata(x11(&t)).is_err(), "nothing made");
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o1777)).unwrap();
+        // Not root's (the test's root_uid stands in for 0).
+        // SAFETY: getuid has no preconditions.
+        let me = unsafe { libc::getuid() };
+        t.ctx.root_uid = me + 1;
+        refused(&t, "not root-owned");
+        assert!(std::fs::symlink_metadata(x11(&t)).is_err(), "nothing made");
+        t.ctx.root_uid = me;
+        // /tmp a link to a look-alike: never followed.
+        let real = t.p("/tmp-real");
+        std::fs::rename(&p, &real).unwrap();
+        symlink(&real, &p).unwrap();
+        let o = t.call(ARGV);
+        assert_eq!(o.code, exit::STATE, "{}", o.stderr);
+        assert!(o.stderr.contains("symlink") || o.stderr.contains("not a directory"), "{}", o.stderr);
+        assert!(std::fs::symlink_metadata(real.join(".X11-unix")).is_err(), "nothing made behind the link");
+    }
+
+    /// The checks alone, for what a non-root test can't make on disk.
+    #[test]
+    fn the_checks_take_only_a_root_folder_with_mode_1777() {
+        use crate::desktop::{check_existing, check_tmp};
+        let no = |r: crate::ctx::HResult<()>, want: &str| {
+            let f = r.expect_err(want);
+            assert_eq!(f.code, exit::STATE);
+            assert!(f.msg.contains(want), "{} should say {want}", f.msg);
+            assert!(f.msg.starts_with("refused: "), "{}", f.msg);
+        };
+        assert_eq!(check_existing(Kind::Dir, 0, 0o041777, 0), Ok(()));
+        // Another account's folder: whoever owns it could swap anyone's socket.
+        no(check_existing(Kind::Dir, 1001, 0o041777, 0), "belongs to uid 1001, not root");
+        no(check_existing(Kind::Symlink, 0, 0o120777, 0), "symlink");
+        no(check_existing(Kind::File, 0, 0o101777, 0), "not a folder");
+        no(check_existing(Kind::Other, 0, 0o141777, 0), "not a folder");
+        no(check_existing(Kind::Dir, 0, 0o040777, 0), "mode 777, not 1777");
+        no(check_existing(Kind::Dir, 0, 0o040755, 0), "mode 755, not 1777");
+        no(check_existing(Kind::Dir, 0, 0o043777, 0), "mode 3777, not 1777");
+        assert_eq!(check_tmp(0, 0o041777, 0), Ok(()));
+        no(check_tmp(1001, 0o041777, 0), "not root-owned");
+        no(check_tmp(0, 0o040777, 0), "sticky");
+    }
+
+    #[test]
+    fn it_is_the_daemons_call_takes_nothing_and_helper_version_names_it() {
+        assert_eq!(Verb::parse(ARGV), Ok(Verb::DesktopX11Dir));
+        assert_eq!(Verb::DesktopX11Dir.class(), Class::Daemon);
+        assert_eq!(Verb::DesktopX11Dir.namespace(), "desktop");
+        assert_eq!(Verb::DesktopX11Dir.stdin_cap(), None);
+        assert!(k2_root_proto::verbs::catalog().contains(&Verb::DesktopX11Dir));
+        let t = box_root();
+        tmp(&t);
+        // An agent may not ask root for it.
+        t.as_agent();
+        assert_eq!(t.call(ARGV).code, exit::NOT_DAEMON);
+        assert!(std::fs::symlink_metadata(x11(&t)).is_err(), "nothing made for an agent");
+        t.as_daemon();
+        for extra in ["/tmp/.X11-unix", "/etc", "1777", "--force", ""] {
+            assert_eq!(t.call(&["desktop", "x11-dir", extra]).code, exit::ARGV, "{extra}");
+            assert!(std::fs::symlink_metadata(x11(&t)).is_err(), "{extra}");
+        }
+        let o = crate::run(&t.ctx, ARGV, NoRead);
+        assert_eq!(json(&o)["result"], "created");
+        let v = json(&t.call(&["helper", "version"]));
+        assert_eq!(v["namespaces"]["x11dir"], true, "{v}");
+        assert_eq!(v["protocol"], 25, "{v}");
+        assert_eq!(k2_root_proto::version::X11_DIR_MIN_PROTOCOL, 25);
+    }
 }

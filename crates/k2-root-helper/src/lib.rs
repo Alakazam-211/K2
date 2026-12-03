@@ -295,6 +295,7 @@ fn dispatch(
         Verb::AppsPodmanUninstall => Some(podman::uninstall(ctx)?),
 
         Verb::DesktopPackagesInstall => Some(desktop::packages_install(ctx)?),
+        Verb::DesktopX11Dir => Some(desktop::x11_dir(ctx)?),
         Verb::AgentsPlace { ws, pid, start } => Some(agents::place(ctx, who, ws, *pid, *start)?),
         Verb::AgentsCheck => Some(agents::check(ctx, who)?),
         Verb::AgentScope(v) => Some(agents_scope::run(ctx, v, who)?),
@@ -402,6 +403,12 @@ fn audit(
     if let (Some(Verb::DesktopPackagesInstall), Some(x)) = (verb, extra) {
         if let Some(p) = x.get("requested") {
             line["packages"] = p.clone();
+        }
+    }
+    // The X socket folder: made, or already there.
+    if let (Some(Verb::DesktopX11Dir), Some(x)) = (verb, extra) {
+        if let Some(r) = x.get("result") {
+            line["x11Dir"] = r.clone();
         }
     }
     // K2's Podman bundle: which build went in (or what came out).

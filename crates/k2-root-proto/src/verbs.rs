@@ -949,6 +949,13 @@ pub enum Verb {
     /// on an Owner's yes. Never a package name from argv; the install is
     /// simulated first and refused if it would remove anything.
     DesktopPackagesInstall,
+    /// `desktop x11-dir` (daemon, protocol 25, `namespaces.x11dir`): make
+    /// `/tmp/.X11-unix` (root's, 1777) when it is missing, so Xvfb can
+    /// start ([`crate::desktop::X11_SOCKET_DIR`]). Takes nothing: no path,
+    /// no mode. A folder already right is `present`; a link, a file,
+    /// another account's folder or a root folder with another mode is
+    /// refused and left alone.
+    DesktopX11Dir,
     // agents (protocol 19, Agent Isolation M1b, held from 0.46.17; see `crate::agent_cgroup`)
     /// `agents place <workspace id> <pid> <start time>` (daemon): make the agent's
     /// cgroup `<unit>/agents/a-<id>` root-owned and move `pid` (a process of
@@ -1584,6 +1591,7 @@ impl Verb {
             ["apps", "podman", "install"] => Verb::AppsPodmanInstall,
             ["apps", "podman", "uninstall"] => Verb::AppsPodmanUninstall,
             ["desktop", "packages", "install"] => Verb::DesktopPackagesInstall,
+            ["desktop", "x11-dir"] => Verb::DesktopX11Dir,
             ["agents", "check"] => Verb::AgentsCheck,
             ["agents", "place", ws, pid, start] => Verb::AgentsPlace {
                 ws: crate::agent_cgroup::AgentWs::parse(ws).ok_or(REFUSED)?,
@@ -1872,6 +1880,7 @@ impl Verb {
             Verb::AppsPodmanInstall => s(&["apps", "podman", "install"]),
             Verb::AppsPodmanUninstall => s(&["apps", "podman", "uninstall"]),
             Verb::DesktopPackagesInstall => s(&["desktop", "packages", "install"]),
+            Verb::DesktopX11Dir => s(&["desktop", "x11-dir"]),
             Verb::AgentsPlace { ws, pid, start } => s(&["agents", "place", ws.as_str(), &pid.to_string(), &start.to_string()]),
             Verb::AgentsCheck => s(&["agents", "check"]),
             Verb::AgentScope(v) => {
@@ -2065,6 +2074,9 @@ impl Verb {
             // Owner's yes, which the daemon checks (PRD §2.6), so only the
             // daemon may ask.
             Verb::DesktopPackagesInstall => Daemon,
+            // Root makes a folder under /tmp: only when the daemon starts a
+            // desktop and finds it missing.
+            Verb::DesktopX11Dir => Daemon,
             // Moves a process between cgroups as root: only the daemon, for
             // the sessions it spawns.
             Verb::AgentsPlace { .. } | Verb::AgentsCheck => Daemon,
@@ -2474,6 +2486,7 @@ pub fn catalog() -> Vec<Verb> {
         Verb::AppsPodmanInstall,
         Verb::AppsPodmanUninstall,
         Verb::DesktopPackagesInstall,
+        Verb::DesktopX11Dir,
         Verb::AgentsPlace { ws: crate::agent_cgroup::AgentWs::parse("ws-1").expect("ws"), pid: 4242, start: 123456 },
         Verb::AgentsCheck,
     ];
@@ -2621,6 +2634,8 @@ mod tests {
             // Distro packages for the virtual desktop, on an Owner's yes
             // (protocol 16).
             &["desktop", "packages", "install"],
+            // Root makes /tmp/.X11-unix (protocol 25).
+            &["desktop", "x11-dir"],
             // Root reads the firewall layout for the report card (protocol
             // 21): the daemon's call only, never Open (build pack §4.12, F-2).
             &["compliance", "nft-input-policy"],
@@ -2688,6 +2703,15 @@ mod tests {
             &["desktop", "packages", "install", "--yes"],
             &["desktop", "packages", "remove"],
             &["desktop", "packages", "install-youki"],
+            // desktop x11-dir takes nothing: no path, mode or flag.
+            &["desktop", "x11-dir", "/tmp/.X11-unix"],
+            &["desktop", "x11-dir", "/etc"],
+            &["desktop", "x11-dir", "1777"],
+            &["desktop", "x11-dir", "--force"],
+            &["desktop", "x11-dir", ""],
+            &["desktop", "x11dir"],
+            &["desktop", "x11_dir"],
+            &["desktop", "x11-dir-remove"],
             &["helper", "cli-refresh", "--", "x"],
             &["helper", "cli_refresh"],
             // hosted-claim-remove takes nothing: no path, name or flag.

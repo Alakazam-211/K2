@@ -28,6 +28,10 @@ pub(crate) struct Fake {
     pub(crate) alive: Mutex<HashSet<u32>>,
     /// `Some(why)`: /tmp/.X11-unix is missing or wrong.
     pub(crate) x11_dir: Mutex<Option<String>>,
+    /// What the root helper's `desktop x11-dir` does: `Ok(true)` makes the
+    /// folder, `Ok(false)` answers yes and nothing changes, `Err` refuses
+    /// or isn't there.
+    pub(crate) x11_helper: Mutex<Result<bool, X11DirHelp>>,
     /// Where at-spi-bus-launcher is (None: not installed).
     pub(crate) atspi: Mutex<Option<String>>,
 }
@@ -49,6 +53,7 @@ impl Fake {
             frozen: Mutex::new(HashSet::new()),
             alive: Mutex::new(HashSet::new()),
             x11_dir: Mutex::new(None),
+            x11_helper: Mutex::new(Ok(true)),
             atspi: Mutex::new(None),
         })
     }
@@ -200,6 +205,15 @@ impl Host for Fake {
             None => Ok(()),
             Some(why) => Err(why.clone()),
         }
+    }
+
+    fn make_x11_socket_dir(&self) -> Result<(), X11DirHelp> {
+        self.log.lock().unwrap().push("root-helper desktop x11-dir".into());
+        let made = self.x11_helper.lock().unwrap().clone()?;
+        if made {
+            *self.x11_dir.lock().unwrap() = None;
+        }
+        Ok(())
     }
 
     fn display_taken(&self, n: u32) -> bool {
@@ -570,14 +584,75 @@ fn a_server_missing_xvfb_is_not_set_up_and_says_what_to_run() {
     assert_eq!(st.virtual_json(None)["manual"], "sudo apt-get update && sudo apt-get install --no-install-recommends xvfb icewm fonts-dejavu-core");
 }
 
+fn helper_calls(r: &Rig) -> usize {
+    r.host.lines().iter().filter(|l| *l == "root-helper desktop x11-dir").count()
+}
+
 #[test]
-fn no_x11_socket_folder_is_refused_with_why() {
+fn a_missing_x11_folder_is_made_by_the_root_helper_and_the_desktop_starts() {
+    // The owner 12-03: Ubuntu's tmp clean had removed it on a fleet server.
     let r = Rig::new(true, true);
     *r.host.x11_dir.lock().unwrap() = Some("/tmp/.X11-unix doesn't exist".into());
+    assert_eq!(r.m.start("virtual", Asker::Person, None), Ok(State::Ready));
+    assert_eq!(helper_calls(&r), 1, "{:?}", r.host.lines());
+    let lines = r.host.lines();
+    let asked = lines.iter().position(|l| l == "root-helper desktop x11-dir").unwrap();
+    let xvfb = lines.iter().position(|l| l.contains(" Xvfb :")).expect("Xvfb started");
+    assert!(asked < xvfb, "the folder first, then Xvfb: {lines:?}");
+    // An agent's start (k5 desktop env) takes the same path.
+    let r = Rig::new(true, true);
+    *r.host.x11_dir.lock().unwrap() = Some("/tmp/.X11-unix doesn't exist".into());
+    assert_eq!(r.m.start("virtual", Asker::Agent, None), Ok(State::Ready));
+    assert_eq!(helper_calls(&r), 1);
+}
+
+#[test]
+fn a_folder_already_right_never_asks_the_root_helper() {
+    let r = Rig::new(true, true);
+    assert_eq!(r.m.start("virtual", Asker::Person, None), Ok(State::Ready));
+    assert_eq!(helper_calls(&r), 0, "{:?}", r.host.lines());
+}
+
+#[test]
+fn no_root_helper_says_how_to_make_the_folder_by_hand() {
+    let r = Rig::new(true, true);
+    *r.host.x11_dir.lock().unwrap() = Some("/tmp/.X11-unix doesn't exist".into());
+    *r.host.x11_helper.lock().unwrap() = Err(X11DirHelp::NoHelper(x11_helper_short(crate::root_helper::Kind::Root, 24)));
     let e = r.m.start("virtual", Asker::Person, None).unwrap_err();
-    assert_eq!(e, StartError::NoSocketDir("/tmp/.X11-unix doesn't exist".into()));
     assert_eq!((e.status(), e.code()), (409, "no_x11_socket_dir"));
-    assert!(e.hint(&r.m.limits()).contains("install -d -m 1777 /tmp/.X11-unix"));
+    let hint = e.hint(&r.m.limits());
+    assert_eq!(
+        hint,
+        format!("{PRODUCT_NAME} can't start a desktop on this server: /tmp/.X11-unix doesn't exist. {PRODUCT_NAME} makes that folder itself through its root helper, and this server's root helper is too old for that (protocol 24; {CLI_NAME} root-helper update). Until then an administrator can make it: sudo install -d -m 1777 /tmp/.X11-unix")
+    );
+    assert!(r.runs("systemd-run").is_empty(), "nothing started");
+    assert_eq!(r.m.state("virtual"), State::Closed);
+    assert!(x11_helper_short(crate::root_helper::Kind::Missing, 0).contains("isn't installed"));
+    assert!(x11_helper_short(crate::root_helper::Kind::NotAllowed, 0).contains("isn't allowed"));
+}
+
+#[test]
+fn a_root_helper_refusal_is_said_and_nothing_starts() {
+    let r = Rig::new(true, true);
+    *r.host.x11_dir.lock().unwrap() = Some("/tmp/.X11-unix is a link, not a folder".into());
+    let said = "root helper desktop x11-dir: exit 3: refused: /tmp/.X11-unix is a symlink (left alone)";
+    *r.host.x11_helper.lock().unwrap() = Err(X11DirHelp::Refused(said.into()));
+    let e = r.m.start("virtual", Asker::Person, None).unwrap_err();
+    let hint = e.hint(&r.m.limits());
+    assert!(hint.contains(said), "{hint}");
+    assert!(hint.contains("it must be a folder owned by root with mode 1777"), "{hint}");
+    assert!(!hint.contains("install -d"), "no command that would leave the link in place: {hint}");
+    assert!(r.runs("systemd-run").is_empty(), "nothing started");
+}
+
+#[test]
+fn a_helper_yes_that_changes_nothing_is_not_taken_on_trust() {
+    let r = Rig::new(true, true);
+    *r.host.x11_dir.lock().unwrap() = Some("/tmp/.X11-unix doesn't exist".into());
+    *r.host.x11_helper.lock().unwrap() = Ok(false);
+    let e = r.m.start("virtual", Asker::Person, None).unwrap_err();
+    assert_eq!(e.code(), "no_x11_socket_dir");
+    assert!(e.hint(&r.m.limits()).contains("even after the root helper made it"), "{}", e.hint(&r.m.limits()));
     assert!(r.runs("systemd-run").is_empty(), "nothing started");
 }
 
@@ -593,8 +668,36 @@ fn the_x11_folder_check_wants_1777() {
         assert!(x11_dir_ok(&d).unwrap_err().contains("not 1777"));
         std::fs::set_permissions(&d, std::fs::Permissions::from_mode(0o1777)).unwrap();
     }
-    assert_eq!(x11_dir_ok(&d), Ok(()));
+    assert_eq!(x11_dir_ok(&d), Ok(()), "this account's own folder (a compute job's private /tmp)");
     let _ = std::fs::remove_dir_all(&d);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_at_the_x11_folder_is_never_taken_even_to_a_1777_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let base = std::env::temp_dir().join(format!("k2-x11link-{}", uuid::Uuid::new_v4().simple()));
+    let theirs = base.join("theirs");
+    std::fs::create_dir_all(&theirs).unwrap();
+    std::fs::set_permissions(&theirs, std::fs::Permissions::from_mode(0o1777)).unwrap();
+    let link = base.join(".X11-unix");
+    std::os::unix::fs::symlink(&theirs, &link).unwrap();
+    assert!(x11_dir_ok(&link).unwrap_err().contains("is a link, not a folder"), "{:?}", x11_dir_ok(&link));
+    std::fs::write(base.join("file"), "x").unwrap();
+    assert!(x11_dir_ok(&base.join("file")).unwrap_err().contains("isn't a folder"));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+#[test]
+fn the_x11_folder_must_be_roots_or_this_accounts() {
+    let p = Path::new("/tmp/.X11-unix");
+    assert_eq!(x11_dir_verdict(p, false, true, 0o041777, 0, 1001), Ok(()), "root's");
+    assert_eq!(x11_dir_verdict(p, false, true, 0o041777, 1001, 1001), Ok(()), "this account's own");
+    let e = x11_dir_verdict(p, false, true, 0o041777, 1002, 1001).unwrap_err();
+    assert_eq!(e, "/tmp/.X11-unix belongs to another account (uid 1002), not root");
+    assert!(x11_dir_verdict(p, true, true, 0o041777, 0, 1001).unwrap_err().contains("is a link"));
+    assert!(x11_dir_verdict(p, false, false, 0o101777, 0, 1001).unwrap_err().contains("isn't a folder"));
+    assert!(x11_dir_verdict(p, false, true, 0o040777, 0, 1001).unwrap_err().contains("mode 777, not 1777"));
 }
 
 #[test]

@@ -95,7 +95,6 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   'App.tsx',
   'components/AIFileEditor/AIFileEditor.tsx',
   'components/AgentPersonaEditor/AgentPersonaEditor.tsx',
-  'components/AgentsPanel/AgentsPanel.tsx',
   'components/ConnectionGate.tsx',
   'components/Feedback/FeedbackItemView.tsx',
   // Home M4: window-level surfaces about the window's own server.
@@ -153,7 +152,6 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   'components/RunningAgentsPanel/RunningAgentsPanel.tsx',
   'components/Settings/ContextCatalogCreator.tsx',
   'components/Settings/CustomThemeCreator.tsx',
-  'components/Settings/DisableWorktreesDialog.tsx',
   'components/Settings/sections/AgentsSection.tsx',
   'components/Settings/sections/RemoteDesktopSection.tsx',
   // 0.46.11 vault send: the confirm for an agent's standing send grant is

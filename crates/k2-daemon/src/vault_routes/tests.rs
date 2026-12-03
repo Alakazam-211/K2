@@ -2739,7 +2739,7 @@ fn every_vault_confirm_reads_as_a_verb_phrase_on_the_sheet() {
     const VERBS: &[&str] = &[
         "accept", "add", "approve", "bind", "change", "choose", "copy", "delete", "end", "export", "finish", "give",
         "hand", "let", "lock", "loosen", "make", "move", "open", "pair", "put", "re-key", "re-place", "remove",
-        "replace", "require", "restore", "resume", "reveal", "roll", "rotate", "seal", "send", "set", "share",
+        "replace", "require", "restore", "resume", "reveal", "roll", "rotate", "run", "seal", "send", "set", "share",
         "show", "store", "suspend", "switch", "take", "turn", "use", "widen", "wipe", "write",
     ];
     let verb_first = |s: &str| VERBS.contains(&s.split(' ').next().unwrap_or(""));

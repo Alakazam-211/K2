@@ -186,8 +186,8 @@ fn a_fenced_agent_has_no_root_even_with_the_switch_on_and_even_for_installs() {
     }
     assert!(h.runs().is_empty(), "nothing ran");
     assert!(!may_install(&ws.id));
-    // An unreadable mode is fenced too (any mode but `off`).
-    set_fence(&ws, "jail-later");
+    // Any mode but `off` is fenced.
+    set_fence(&ws, "jail");
     assert_eq!(sudo(&agent(&ws), INSTALL).1["code"], json!(NO_ROOT_FENCED));
 }
 
@@ -233,12 +233,18 @@ fn a_cwd_inside_a_fenced_workspace_is_refused_for_an_unfenced_caller() {
     std::fs::create_dir_all(dir.join("sub")).expect("dir");
     set_path(&fenced, dir.to_str().unwrap());
     set_fence(&fenced, "fence");
-    for cwd in [dir.join("sub"), dir.join("not-there/yet"), dir.join("sub/../sub")] {
+    // A link from outside into the fenced folder resolves to it.
+    let link = std::env::temp_dir().join(format!("k2-sudo-link-{}", uuid::Uuid::new_v4().simple()));
+    k2_core::test_env::symlink(dir.join("sub"), &link).expect("link");
+    for cwd in [dir.join("sub"), dir.join("not-there/yet"), link.clone()] {
         let (s, v) = post(&agent(&me), RUN, json!({ "args": INSTALL, "cwd": cwd }));
         assert_eq!((s, &v["code"]), (403, &json!(CWD_IN_FENCED)), "{}: {v}", cwd.display());
         let m = v["message"].as_str().unwrap();
         assert!(!m.contains("terminal") && !m.contains("type sudo"), "{m}");
     }
+    // A `..` in the folder is refused before anything else.
+    let (s, v) = post(&agent(&me), RUN, json!({ "args": INSTALL, "cwd": dir.join("sub/../sub") }));
+    assert_eq!((s, &v["code"]), (400, &json!("usage")), "{v}");
     // `-D` names the folder too.
     let (_, v) = post(&agent(&me), RUN, json!({ "args": ["-D", dir.join("sub"), "apt-get", "install", "-y", "jq"], "cwd": "/" }));
     assert_eq!(v["code"], json!(CWD_IN_FENCED), "{v}");
@@ -247,6 +253,7 @@ fn a_cwd_inside_a_fenced_workspace_is_refused_for_an_unfenced_caller() {
     set_fence(&fenced, "off");
     let (s, v) = post(&agent(&me), RUN, json!({ "args": INSTALL, "cwd": dir.join("sub") }));
     assert_eq!(s, 200, "{v}");
+    std::fs::remove_file(&link).expect("cleanup link");
     std::fs::remove_dir_all(&dir).expect("cleanup");
 }
 

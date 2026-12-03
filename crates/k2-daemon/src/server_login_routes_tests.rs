@@ -65,10 +65,11 @@ fn turning_the_switch_on_needs_the_owners_yes_per_caller() {
     let (h, _g) = use_host(FakeHost::new());
     // The owner token and a K2 shell tab: the body's yes (the CLI's --yes).
     for who in [Who::Owner, shell()] {
+        let n = h.changes().len();
         let (s, v) = call(&who, AGENTS_NOPASSWD, json!({ "on": true }));
         assert_eq!((s, &v["code"]), (403, &json!("confirm_required")), "{v}");
         assert!(v["warning"].as_str().unwrap().contains("full control of this server"), "{v}");
-        assert!(h.changes().is_empty());
+        assert_eq!(h.changes().len(), n, "no yes, no change");
         let (s, v) = call(&who, AGENTS_NOPASSWD, json!({ "on": true, "confirm": "yes" }));
         assert_eq!((s, &v["nopasswd"]), (200, &json!("on")), "{v}");
         assert_eq!(v["warning"], json!(NOPASSWD_WARNING));

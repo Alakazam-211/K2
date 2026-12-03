@@ -51,7 +51,7 @@ fn server_login_is_the_owners_alone() {
     let r = PutRequest::new(Namespace::User, Scope::workspace("ws1"), "SERVER_LOGIN", Kind::ServerLogin);
     v.put(r, SecretBytes::from_slice(pw), &Actor::Owner).expect("owner put");
     let sel = Selector::user(Scope::workspace("ws1"), "SERVER_LOGIN");
-    let e = v.resolve(&sel, Use::Env, &session("ws1")).expect_err("a session resolves it");
+    let e = v.resolve(&sel, Use::Env, &session("ws1")).err().expect("a session never resolves it");
     assert_eq!(e.code, "not_grantable");
     let g = GrantRequest {
         selector: sel,

@@ -112,12 +112,20 @@ fn deny_expiry_and_a_missing_confirm_run_nothing() {
     let (s, _) = allow(&e, &ws, &id3, &card3);
     assert_ne!(s, "200 OK");
     assert_eq!(row(&id3).state, RequestState::Expired);
-    // An Admin is below the floor.
+    assert!(h.runs().is_empty(), "nothing ran: {:?}", h.runs());
+}
+
+#[test]
+fn an_admin_is_below_the_floor_and_runs_nothing() {
+    let _db = k2_core::db::scoped_for_test();
+    let e = setup();
+    let (h, _g) = use_host(FakeHost::new());
+    let ws = seed("sa");
     let admin = login("sra", Role::Admin);
-    let v = ask_ok(&ws, ACTION, json!({ "argv": "systemctl restart ssh" }));
-    let (id4, card4) = (id_of(&v), card_of(&v));
-    let tok = e.vault.confirm.mint(CONFIRM, Some(&id4), &format!("connect:{admin}"), "local-auth");
-    below_floor(answer_as(&admin, &ws, &card4, json!({ "answer": "Allow", "confirmToken": tok })), "owner");
+    let (id, card) = asked(&ws);
+    let tok = e.vault.confirm.mint(CONFIRM, Some(&id), &format!("connect:{admin}"), "local-auth");
+    below_floor(answer_as(&admin, &ws, &card, json!({ "answer": "Allow", "confirmToken": tok })), "owner");
+    assert!(row(&id).is_answerable(), "still open for the owner");
     assert!(h.runs().is_empty(), "nothing ran: {:?}", h.runs());
 }
 

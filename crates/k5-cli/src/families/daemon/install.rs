@@ -622,12 +622,29 @@ fn sha256(file: &str) -> Option<String> {
 /// is K5's now): brand k2's build only, the brand that hands over
 /// (`k2_brand::bridge`); the same three lines as the shell CLI's unit.
 #[cfg(k2_bridge_serve)]
-const HANDOVER_STOP: &str = "# 77: this computer runs K5 now (k2_client::takeover_marker): stopped for
+const HANDOVER_STOP: &str = HANDOVER_LINES;
+#[cfg(not(k2_bridge_serve))]
+const HANDOVER_STOP: &str = "";
+
+/// The handover stop's three lines, in every build (the shell's unit, which
+/// is brand k2's, carries them; a test reads them in any brand).
+#[cfg(any(k2_bridge_serve, test))]
+const HANDOVER_LINES: &str = "# 77: this computer runs K5 now (k2_client::takeover_marker): stopped for
 # good, never restarted. A clean exit (0) still restarts: updates use it.
 RestartPreventExitStatus=77
 ";
-#[cfg(not(k2_bridge_serve))]
-const HANDOVER_STOP: &str = "";
+
+/// The daemon manifest `install` reads when no `--manifest-url` is given:
+/// the release asked for (`version`), or the newest (`""`). This build's
+/// brand's own feed and download host (brand k2: the release repo's
+/// `k2-feed`, as the shell; brand k5: dl.k5.dev, never K2's feed).
+pub fn manifest_url_for(version: &str) -> String {
+    if version.is_empty() {
+        DAEMON_FEED_URL.to_string()
+    } else {
+        format!("{RELEASE_DOWNLOAD_BASE}/v{version}/daemon-latest.json")
+    }
+}
 
 /// The systemd user unit the shell writes, for `bin`.
 pub fn unit_text(bin: &str) -> String {
@@ -738,9 +755,9 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
             let [a, b] = retired_lines();
             fail!(Exit::Error; a, b);
         }
-        format!("{RELEASE_DOWNLOAD_BASE}/v{version}/daemon-latest.json")
+        manifest_url_for(&version)
     } else {
-        DAEMON_FEED_URL.to_string()
+        manifest_url_for("")
     };
 
     let platform = match platform() {
@@ -1255,10 +1272,35 @@ mod tests {
             "prelude.sh's release repo is not {repo}"
         );
         let sh = sh.replace("${_K2_RELEASE_REPO}", repo);
-        assert!(sh.contains(&format!("_DAEMON_DEFAULT_LATEST_URL=\"{DAEMON_FEED_URL}\"")));
-        assert!(sh.contains(&format!(
-            "_DAEMON_VERSION_URL_TMPL=\"{RELEASE_DOWNLOAD_BASE}/v%s/daemon-latest.json\""
-        )));
+        // The shell's two manifest URLs, which are brand k2's: K2's fixed
+        // k2-feed and a release's own file, on the release repo.
+        let k2_feed = format!("https://github.com/{repo}/releases/download/k2-feed");
+        let k2_latest = format!("{k2_feed}/daemon-latest.json");
+        let k2_release =
+            format!("https://github.com/{repo}/releases/download/v0.47.0/daemon-latest.json");
+        assert!(sh.contains(&format!("_DAEMON_DEFAULT_LATEST_URL=\"{k2_latest}\"\n")));
+        let shell_tmpl = k2_release.replace("v0.47.0", "v%s");
+        assert!(sh.contains(&format!("_DAEMON_VERSION_URL_TMPL=\"{shell_tmpl}\"\n")));
+        // What this build's install reads: brand k2's is the shell's; brand
+        // k5's is its own feed on dl.k5.dev (brand/k5 [feeds]), never K2's
+        // (K5 shares K2's update keys, so the feed keeps them apart); any
+        // other brand's is never K2's.
+        let (latest, release) = (manifest_url_for(""), manifest_url_for("0.47.0"));
+        match k2_client::brand::BRAND_ID {
+            "k2" => {
+                assert_eq!(latest, k2_latest);
+                assert_eq!(release, k2_release);
+            }
+            "k5" => {
+                let k5 = "https://dl.k5.dev/k5/releases";
+                assert_eq!(latest, format!("{k5}/latest/download/daemon-latest.json"));
+                assert_eq!(release, format!("{k5}/download/v0.47.0/daemon-latest.json"));
+            }
+            id => {
+                assert_ne!(latest, k2_latest, "brand {id} reads K2's feed");
+                assert_ne!(release, k2_release, "brand {id} reads K2's release");
+            }
+        }
     }
 
     /// 0.46.20: another product's manifest (0.47.0 is K5) is refused with
@@ -1281,16 +1323,41 @@ mod tests {
 
     #[test]
     fn the_unit_and_the_plist_are_the_shell_s() {
+        // The shell is brand k2's: its unit carries the handover stop (K2's
+        // daemon stops for good, exit 77, once the computer is K5's). Only
+        // brand k2 hands over (k2_bridge_serve), so every other brand's unit
+        // is the shell's without those three lines, and brand k5's says K5.
         let sh = shell();
+        let moved = "the shell's handover lines moved";
+        assert_eq!(sh.matches(HANDOVER_LINES).count(), 1, "{moved}");
+        assert_eq!(cfg!(k2_bridge_serve), k2_client::brand::BRAND_ID == "k2");
+        let sh_unit = if cfg!(k2_bridge_serve) {
+            sh.clone()
+        } else {
+            sh.replacen(HANDOVER_LINES, "", 1)
+        };
         let unit = unit_text("$bin_path").replace("$$MAINPID", "\\$\\$MAINPID");
+        assert_eq!(
+            unit.contains("RestartPreventExitStatus=77"),
+            k2_client::brand::BRAND_ID == "k2",
+            "only brand k2's unit stops for good on 77"
+        );
+        if k2_client::brand::BRAND_ID == "k5" {
+            let k5_head = "[Unit]\nDescription=K5 standalone daemon\n";
+            assert!(unit.starts_with(k5_head), "{unit}");
+        }
         let unit = unit.replace(&format!("Description={PRODUCT} "), "Description=K2 ");
         assert!(
-            sh.contains(&format!("<<EOF\n{unit}EOF\n")),
+            sh_unit.contains(&format!("<<EOF\n{unit}EOF\n")),
             "the unit text moved"
         );
+        // The plist's logs sit in this brand's home folder name (.k2 in
+        // brands k2 and k5: brand/k5's machine.home).
+        let home = k2_client::paths::HOME_DIR_NAME;
+        let sh_plist = sh.replace("$HOME/.k2/daemon.", &format!("$HOME/{home}/daemon."));
         let plist = plist_text("${_daemon_label}", "$bin_path", "$HOME");
         assert!(
-            sh.contains(&format!("<<EOF\n{plist}EOF\n")),
+            sh_plist.contains(&format!("<<EOF\n{plist}EOF\n")),
             "the plist text moved"
         );
     }

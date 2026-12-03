@@ -130,12 +130,15 @@ mod tests {
     #[test]
     fn the_k5_cli_default_is_brand_k5s_alone() {
         let k5 = crate::brand::BRAND_ID == "k5";
-        assert_eq!(K5_CLI_BETA_DEFAULT, k5 && !crate::brand::CLI_NO_BASH, "brand {}", crate::brand::BRAND_ID);
+        // Through a binding: the default is a const (clippy's
+        // assertions_on_constants).
+        let on_by_default = K5_CLI_BETA_DEFAULT;
+        assert_eq!(on_by_default, k5 && !crate::brand::CLI_NO_BASH, "brand {}", crate::brand::BRAND_ID);
         if crate::brand::BRAND_ID == "k2" {
-            assert!(!K5_CLI_BETA_DEFAULT, "brand k2 keeps the script by default");
+            assert!(!on_by_default, "brand k2 keeps the script by default");
         }
         if k5 {
-            assert!(K5_CLI_BETA_DEFAULT, "brand k5 runs the k5 program by default");
+            assert!(on_by_default, "brand k5 runs the k5 program by default");
         }
         assert_eq!(parse(r#"{"airgap": false}"#).k5_cli_beta, K5_CLI_BETA_DEFAULT, "missing reads the default");
         assert!(parse(r#"{"k5CliBeta": true}"#).k5_cli_beta);

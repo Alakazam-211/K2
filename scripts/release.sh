@@ -357,6 +357,17 @@ RELEASE_BRAND_ID="$(bash "$PROJECT_DIR/scripts/k2-feed.sh" brand)" \
 bash "$PROJECT_DIR/scripts/k2-feed.sh" preflight "$VERSION" || exit 1
 GH_LATEST_FLAG=()
 [ "$RELEASE_BRAND_ID" = k2 ] || GH_LATEST_FLAG=(--latest=false)
+# K5's own feeds (0.47.0 B11, H6, H7, H11). Brand k5 only: a brand-k2
+# release never enters these blocks. The disk image is the successor note's
+# macOS download, so it gets its own U2 signature (approved at Step 1.55,
+# signed at Step 9); Step 10.8 puts the release on dl.k5.dev and the GitHub
+# fallback tag, then writes release-complete.json (scripts/k5-feed.sh).
+K5_DMG_ASSET=""
+K5_FEEDS_FAILED=""
+if [ "$RELEASE_BRAND_ID" = k5 ]; then
+    K5_DMG_ASSET="$(node "$PROJECT_DIR/scripts/brand-values.mjs" shell | sed -n "s/^BRAND_PRODUCT='\\(.*\\)'\$/\\1/p")_${VERSION}_aarch64.dmg"
+    [ "$K5_DMG_ASSET" = "K5_${VERSION}_aarch64.dmg" ] || { echo "FATAL: brand k5's disk image would be $K5_DMG_ASSET" >&2; exit 1; }
+fi
 
 # Notarization auth (0.39.45): prefer DIRECT App Store Connect API-key
 # auth when the env provides it — the keychain profile lives in the
@@ -1477,6 +1488,8 @@ if [ "$K2_SIGNER" = k2sign ]; then
     if [ -n "${K2_SUCCESSOR_JSON:-}" ]; then
         K2_SIGN_ASSETS+=(k2-successor.json)
     fi
+    # Brand k5: the disk image the successor note downloads (Step 9 signs it).
+    [ -z "$K5_DMG_ASSET" ] || K2_SIGN_ASSETS+=("$K5_DMG_ASSET")
     if [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         K2_SIGN_ASSETS+=(--windows setup.exe "$K2RN_SETUP_EXE")
     fi
@@ -2247,6 +2260,22 @@ ASSETS=(
 )
 [ -f "$SIG_FILE" ] && ASSETS+=("$SIG_FILE")
 ASSETS+=("$LATEST_JSON")
+# Brand k5: the disk image's own U2 signature (file:<its name>,
+# version:<this release>), what K2 0.46.20 checks before it mounts the
+# image from the successor note (scripts/k2-successor.sh make reads it).
+# k2sign mounts the image and checks the app inside before it signs.
+if [ -n "$K5_DMG_ASSET" ]; then
+    if k2dry_on; then
+        k2dry_would "U2-sign target/release/bundle/dmg/$K5_DMG_ASSET (k2sign mounts it and checks the app inside) and attach $K5_DMG_ASSET.sig2"
+    else
+        [ -s "target/release/bundle/dmg/$K5_DMG_ASSET" ] \
+            || { echo "FATAL: target/release/bundle/dmg/$K5_DMG_ASSET is missing (the brand's disk image)" >&2; exit 1; }
+        k2u_sign u2 "target/release/bundle/dmg/$K5_DMG_ASSET" "$K5_DMG_ASSET" "$VERSION" "$DIST_DIR/$K5_DMG_ASSET.sig2" raw \
+            || { echo "FATAL: the disk image was not signed (above)" >&2; exit 1; }
+        ASSETS+=("$DIST_DIR/$K5_DMG_ASSET.sig2")
+        echo "  Asset: $K5_DMG_ASSET.sig2 (U2, the successor note's macOS download)"
+    fi
+fi
 
 # Standalone daemon assets (remote-update P1): the native macos-aarch64
 # binary + its .sig, plus the daemon manifest. The Linux daemons come from
@@ -2813,6 +2842,41 @@ else
     _rt_end 10.65:latest "${K2_LATEST_FAILED:+fail}"
 fi
 
+# ── Step 10.8: K5's own feeds (brand k5 only) ──
+# dl.k5.dev (every file write-once, then the pointers, every file read back
+# over its public URL), the GitHub fallback tag k5-feed (never Latest), and
+# last release-complete.json, the partner train's trigger, only when every
+# step before it is green. K5_DL_TOKEN_FILE: the k5 feed's upload token
+# (vault). Re-run by hand:
+#   bash scripts/k5-feed.sh dl ${VERSION}; bash scripts/k5-feed.sh github ${VERSION}
+#   bash scripts/k5-feed.sh complete ${VERSION} --commit <the ${TAG} commit>
+if [ "$RELEASE_BRAND_ID" = k5 ]; then
+    k2dry_step 10.8 "K5 feeds: dl.k5.dev, the GitHub fallback, release-complete.json"
+    _rt_step 10.8 "K5 feeds: dl.k5.dev, the GitHub fallback, release-complete.json"
+    echo ""
+    if k2dry_on; then
+        echo "Step 10.8: [dry] K5's feeds; nothing is uploaded..."
+        k2dry_would "bash scripts/k5-feed.sh dl ${VERSION} --repo ${RELEASE_REPO} (every file write-once on dl.k5.dev, then the pointers; every file read back over its public URL)"
+        k2dry_would "bash scripts/k5-feed.sh github ${VERSION} --repo ${RELEASE_REPO} (the k5-feed fallback tag: a prerelease, never Latest)"
+        k2dry_would "bash scripts/k5-feed.sh complete ${VERSION} --commit <the ${TAG} commit> --repo ${RELEASE_REPO} (release-complete.json, last, when all is green)"
+    else
+        echo "Step 10.8: K5's feeds: dl.k5.dev, the GitHub fallback, release-complete.json..."
+        bash "$PROJECT_DIR/scripts/k5-feed.sh" dl "${VERSION}" --repo "$RELEASE_REPO" || K5_FEEDS_FAILED="dl.k5.dev"
+        bash "$PROJECT_DIR/scripts/k5-feed.sh" github "${VERSION}" --repo "$RELEASE_REPO" || K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }k5-feed"
+        _k5_hold="$(printf '%s ' ${VERIFY_FAILED:+manifests} ${WIN_PATCH_FAILED:+windows} ${U2_VERIFY_FAILED:+signatures} \
+            ${DAEMON_SIGN_FAILED:+linux-daemons} ${ROOT_HELPER_SIGN_FAILED:+root-helper} ${K2_NODE_SIGN_FAILED:+k2-node} \
+            ${APP_ENGINE_SIGN_FAILED:+app-engine} ${LINUX_SUMS_FAILED:+linux-sums} ${ARCH_PKG_FAILED:+arch} ${ARCH_PKG_PENDING:+arch-pending} \
+            ${K2_LATEST_FAILED:+releases-latest} ${K5_FEEDS_FAILED:+feeds})"
+        if [ -z "${_k5_hold// /}" ]; then
+            bash "$PROJECT_DIR/scripts/k5-feed.sh" complete "${VERSION}" --commit "$(git rev-parse "${TAG}^{commit}")" --repo "$RELEASE_REPO" \
+                || K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }release-complete.json"
+        else
+            echo "  release-complete.json NOT written (not green: ${_k5_hold% }); the partner train waits. When fixed: bash scripts/k5-feed.sh complete ${VERSION} --commit \$(git rev-parse ${TAG}^{commit})"
+            K5_FEEDS_FAILED="${K5_FEEDS_FAILED:+$K5_FEEDS_FAILED, }release-complete.json held"
+        fi
+    fi
+fi
+
 k2dry_step 10.7 "Shadow report / compute audit"
 _rt_step 10.7 "Shadow report / compute audit"
 k2_shadow_report
@@ -2833,6 +2897,7 @@ fi
 [ -n "$K2_NODE_SIGN_FAILED" ] && echo "  ⚠  K2-NODE NOT SIGNED — bash scripts/sign-k2-node.sh ${VERSION}"
 [ -n "$APP_ENGINE_SIGN_FAILED" ] && echo "  ⚠  K2-APP-ENGINE NOT SIGNED — bash scripts/sign-app-engine.sh ${VERSION}"
 [ -n "$K2_FEED_FAILED" ] && echo "  ⚠  K2 UPDATE FEED NOT UPDATED (k2-feed): 0.46.20+ installs don't see ${VERSION} — bash scripts/k2-feed.sh publish ${VERSION} --installer scripts/install-daemon.sh --provision scripts/provision-k2-server.sh"
+[ -n "$K5_FEEDS_FAILED" ] && echo "  ⚠  K5 FEEDS NOT COMPLETE ($K5_FEEDS_FAILED) — see Step 10.8; bash scripts/k5-feed.sh dl|github|complete ${VERSION}"
 [ -n "$K2_LATEST_FAILED" ] && echo "  ⚠  RELEASES/LATEST IS NOT THE LAST K2 RELEASE — installs before 0.46.20 read it; see Step 10.65, then: bash scripts/k2-feed.sh latest"
 [ -n "$LINUX_SUMS_FAILED" ] && echo "  ⚠  LINUX SHA256SUMS INCOMPLETE — bash scripts/linux-sums.sh check ${VERSION} --wait-min 60"
 [ -n "$ARCH_PKG_FAILED" ] && echo "  ⚠  ARCH PACKAGE NOT PUBLISHED, THE ARCH BUILD FAILED (the release itself is live; Step 10.6 above has the re-run) — ${ARCH_PKG_RUN_URL}"
@@ -2841,4 +2906,4 @@ fi
 echo "═══════════════════════════════════════════════════"
 # Dry run: a failed check ends it DRY_EXIT=1 (the EXIT trap prints the summary).
 if k2dry_on && k2dry_failed; then exit 1; fi
-[ -z "$WIN_PATCH_FAILED" ] && [ -z "$U2_VERIFY_FAILED" ] && [ -z "$DAEMON_SIGN_FAILED" ] && [ -z "$ROOT_HELPER_SIGN_FAILED" ] && [ -z "$K2_NODE_SIGN_FAILED" ] && [ -z "$APP_ENGINE_SIGN_FAILED" ] && [ -z "$LINUX_SUMS_FAILED" ] && [ -z "$ARCH_PKG_FAILED" ] && [ -z "$K2_FEED_FAILED" ] && [ -z "$K2_LATEST_FAILED" ] || exit 1
+[ -z "$WIN_PATCH_FAILED" ] && [ -z "$U2_VERIFY_FAILED" ] && [ -z "$DAEMON_SIGN_FAILED" ] && [ -z "$ROOT_HELPER_SIGN_FAILED" ] && [ -z "$K2_NODE_SIGN_FAILED" ] && [ -z "$APP_ENGINE_SIGN_FAILED" ] && [ -z "$LINUX_SUMS_FAILED" ] && [ -z "$ARCH_PKG_FAILED" ] && [ -z "$K2_FEED_FAILED" ] && [ -z "$K2_LATEST_FAILED" ] && [ -z "$K5_FEEDS_FAILED" ] || exit 1

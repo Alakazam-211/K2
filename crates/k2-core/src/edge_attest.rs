@@ -26,9 +26,14 @@
 //!
 //! ## Checks (A1–A6)
 //!
-//! - **A1** `kid` in the trusted set = [`BAKED_KEYS`] plus the optional
-//!   `~/.k2/edge-keys.json` override (`{"keys":[{"kid":"…","pub":"<b64 raw 32>"}]}`;
-//!   same kid overrides, new kid extends; malformed → log + ignore the file).
+//! - **A1** `kid` in the trusted set = this brand's baked keys (the
+//!   dashboard's and `zones.edge_keys`), never a revoked kid. In a test
+//!   build only, plus the `~/.k2/edge-keys.json` override
+//!   (`{"keys":[{"kid":"…","pub":"<b64 raw 32>"}]}`; same kid overrides,
+//!   new kid extends; malformed → log + ignore the file). A release build
+//!   never reads that file (0.47.0, E6): it sits in the daemon user's own
+//!   home, and a key there would vouch for a sign-in and for the forwarded
+//!   host and client address (`routes::forwarded`).
 //! - **A2** `|now − ts| ≤ 120 s`.
 //! - **A3** Nonce unseen (bounded in-memory set, evicted by ts).
 //! - **A4** `<sub>` equals this daemon's configured tunnel subdomain
@@ -284,10 +289,24 @@ fn brand_baked_keys_with(edge: &[crate::hosts::EdgeKey]) -> Vec<(&'static str, &
     out
 }
 
-/// The trusted `kid → raw 32-byte public key` map: baked keys, then the
-/// override file layered on top (same kid replaces, new kid extends). A
-/// malformed file is logged and IGNORED — the baked set always stands.
+/// The trusted `kid → raw 32-byte public key` map: the brand's baked keys
+/// and, in a test build only ([`crate::TEST_BUILD`]), the override file
+/// layered on top (same kid replaces, new kid extends). A malformed file is
+/// logged and IGNORED — the baked set always stands. A revoked kid is never
+/// in it ([`kid_revoked`]).
 pub fn trusted_keys() -> HashMap<String, [u8; 32]> {
+    trusted_key_set(crate::TEST_BUILD)
+}
+
+/// [`trusted_keys`]; `with_file`: also the override file's entries (only a
+/// test build passes `true`).
+fn trusted_key_set(with_file: bool) -> HashMap<String, [u8; 32]> {
+    let mut keys = baked_and_override(with_file);
+    keys.retain(|kid, _| !kid_revoked(kid));
+    keys
+}
+
+fn baked_and_override(with_file: bool) -> HashMap<String, [u8; 32]> {
     let mut keys: HashMap<String, [u8; 32]> = HashMap::new();
     for (kid, b64) in brand_baked_keys() {
         match decode_pub(b64) {
@@ -298,6 +317,15 @@ pub fn trusted_keys() -> HashMap<String, [u8; 32]> {
         }
     }
     let path = override_path();
+    if !with_file {
+        if path.exists() {
+            crate::log_debug!(
+                "[edge_attest] {} is not read by a release build: edge keys come from the brand file only",
+                path.display()
+            );
+        }
+        return keys;
+    }
     if !path.exists() {
         return keys;
     }
@@ -1030,6 +1058,46 @@ mod tests {
                 verify(Some(&h), "POST", "/cli/auth/login", body, "", t),
                 Err(AttestError::NoSubdomain)
             );
+        });
+    }
+
+    /// E6 (0.47.0): a release build trusts the brand's baked edge keys
+    /// only. A key someone writes into `~/.k2/edge-keys.json` neither adds
+    /// a kid nor replaces one, so it can't vouch for a sign-in or for the
+    /// forwarded headers; the test build's reader still takes it.
+    #[test]
+    fn a_release_build_never_reads_the_override_file() {
+        crate::tunnel::test_support::with_temp_home(|| {
+            let baked = trusted_key_set(false);
+            let n = EdgeSigner::generate("k2-edge-local").unwrap();
+            let (first_kid, _) = brand_baked_keys().into_iter().next().expect("a baked key");
+            let s = EdgeSigner::generate(first_kid).unwrap();
+            let path = override_path();
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let doc = serde_json::json!({"keys": [
+                {"kid": "k2-edge-local", "pub": n.public_key_b64()},
+                {"kid": first_kid, "pub": s.public_key_b64()},
+            ]});
+            std::fs::write(&path, doc.to_string()).unwrap();
+            let release = trusted_key_set(false);
+            assert_eq!(release, baked, "the file changes nothing in a release build");
+            assert!(!release.contains_key("k2-edge-local"));
+            let t = now();
+            let h = n.header("POST", "/cli/auth/login", SUB, t, &random_nonce(), "-", b"");
+            assert_eq!(
+                verify_with_keys(Some(&h), "POST", "/cli/auth/login", b"", SUB, t, &release),
+                Err(AttestError::UnknownKid),
+                "a local key's signature is unsigned"
+            );
+            let h = s.header("POST", "/cli/auth/login", SUB, t, &random_nonce(), "-", b"");
+            assert_eq!(
+                verify_with_keys(Some(&h), "POST", "/cli/auth/login", b"", SUB, t, &release),
+                Err(AttestError::BadSignature),
+                "a local key under a baked kid doesn't replace it"
+            );
+            // The test build's reader (what the integration tests sign with).
+            assert!(trusted_key_set(true).contains_key("k2-edge-local"));
+            assert_eq!(trusted_keys().contains_key("k2-edge-local"), crate::TEST_BUILD);
         });
     }
 

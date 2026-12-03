@@ -62,11 +62,11 @@ fn retryable(r: &Refused) -> bool {
 /// Serve the control pipe until the run ends. Returns the helper's exit
 /// code: 0 when the vault key was written or the run was aborted as asked,
 /// 1 when it ended refused or the pipe closed early.
-pub fn serve(receiver: &mut Receiver<'_>, input: &mut dyn BufRead, output: &mut dyn Write) -> i32 {
+pub fn serve<R: BufRead, W: Write>(receiver: &mut Receiver<'_>, input: &mut R, output: &mut W) -> i32 {
     let mut line = String::new();
     loop {
         line.clear();
-        let n = match (&mut *input).take(MAX_LINE as u64 + 1).read_line(&mut line) {
+        let n = match input.by_ref().take(MAX_LINE as u64 + 1).read_line(&mut line) {
             Ok(n) => n,
             Err(_) => 0,
         };

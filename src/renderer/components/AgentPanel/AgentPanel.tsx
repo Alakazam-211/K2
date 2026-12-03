@@ -141,7 +141,7 @@ export default function AgentPanel(): React.JSX.Element {
 
   if (!project) {
     return (
-      <div className="h-full flex items-center justify-center p-4">
+      <div className="h-full flex items-center justify-center p-4" data-tour="agent-panel">
         <p className="text-[11px] text-[var(--color-text-muted)] text-center">No agent selected</p>
       </div>
     )
@@ -150,7 +150,7 @@ export default function AgentPanel(): React.JSX.Element {
   const ro = (floor: RouteFloor): boolean => !editable || !roleMeetsFloor(role, floor)
 
   return (
-    <div className="h-full min-h-0 overflow-y-auto" data-testid="agent-panel">
+    <div className="h-full min-h-0 overflow-y-auto" data-testid="agent-panel" data-tour="agent-panel">
       {!editable && (
         <div
           className="px-3 py-2 border-b border-[var(--color-border)] text-[10px] text-[var(--color-text-muted)] leading-relaxed"
@@ -205,7 +205,7 @@ export default function AgentPanel(): React.JSX.Element {
 
       {/* ── 4. Permissions ── the Settings rows, compact. Order matches
           Settings → Workspaces → Agent, then Connections. */}
-      <section className="py-3" aria-label="Permissions">
+      <section className="py-3" aria-label="Permissions" data-tour="agent-panel-permissions">
         <div className="px-3"><SectionTitle>Permissions</SectionTitle></div>
         <div className="divide-y divide-[var(--color-border)]">
           <RemoteInstructToggle project={project} fetchProjects={refetchProjects} compact readOnly={ro('admin')} />

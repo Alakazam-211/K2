@@ -347,6 +347,7 @@ export default function TabbedPanel({
                 // One stop in the Tab order: the open tab. The arrows reach the rest.
                 tabIndex={activeTab === tab || (!ordered.includes(activeTab) && index === 0) ? 0 : -1}
                 data-drawer-tab=""
+                data-tour={`drawer-tab-${tab}`}
                 data-drawer-tab-id={tab}
                 data-drawer-tab-index={index}
                 data-selected={activeTab === tab ? '' : undefined}

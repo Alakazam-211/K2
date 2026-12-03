@@ -910,7 +910,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
       />
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto border-t border-[var(--color-border)]" onKeyDown={moveRowFocus}>
+      <div className="flex-1 overflow-y-auto border-t border-[var(--color-border)]" onKeyDown={moveRowFocus} data-tour="chats-list">
         {loading ? (
           <div className="px-3 py-6 flex items-center justify-center gap-2 text-[11px] text-[var(--color-text-muted)]" role="status">
             <Spinner />

@@ -111,12 +111,16 @@ pub fn k2_secret_delete(service: String, account: String) -> Result<(), String> 
 pub fn k2_account_session_set(refresh_token: String, email: String) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
-        // Best-effort inside the daemon-shared writer (logs + swallows a
-        // keychain failure); the caller keeps the in-memory session regardless.
-        k2_client::account_session::write_account_session(&k2_client::account_session::AccountSession {
+        // The daemon-shared writer; a write that didn't land is an error
+        // (the caller keeps the in-memory session either way). The writer
+        // puts the old item back when the new one can't be added.
+        let stored = k2_client::account_session::try_write_account_session(&k2_client::account_session::AccountSession {
             refresh_token,
             email: Some(email),
         });
+        if !stored {
+            return Err("couldn't save the K2 Connect sign-in to the Keychain".into());
+        }
         log_debug!("[secrets] stored K2 Connect account session (K2-only access list)");
         Ok(())
     }

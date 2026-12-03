@@ -343,6 +343,13 @@ pub struct NoUi {
 
 static FW_LOCK: Mutex<()> = Mutex::new(());
 
+/// The lock alone, for a Security call that must allow the keychain's own
+/// dialogs (it leaves the interaction setting as it is).
+#[doc(hidden)] // pub for the daemon's dialog read
+pub fn fw_lock() -> std::sync::MutexGuard<'static, ()> {
+    FW_LOCK.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 impl NoUi {
     pub fn enter() -> NoUi {
         let g = FW_LOCK.lock().unwrap_or_else(|p| p.into_inner());

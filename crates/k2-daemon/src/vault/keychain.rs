@@ -70,6 +70,9 @@ impl KeychainKeyStore {
 
     #[cfg(target_os = "macos")]
     fn read_with_dialogs(account: &str) -> Result<Option<Vec<u8>>, VaultError> {
+        // One Security call at a time across K2's keychain code (the
+        // interaction setting the other calls switch off is process-wide).
+        let _one = k2_core::macos_keychain::fw_lock();
         match security_framework::passwords::get_generic_password(SERVICE, account) {
             Ok(v) => Ok(Some(v)),
             Err(e) if e.code() == -25300 => Ok(None),
@@ -138,7 +141,9 @@ impl KeychainKeyStore {
         let mut a = [0u8; 32];
         a.copy_from_slice(&v);
         v.zeroize();
-        Ok(Key32::from_array(a))
+        let k = Key32::from_array(a);
+        a.zeroize();
+        Ok(k)
     }
 }
 
@@ -212,7 +217,8 @@ impl KeyStore for KeychainKeyStore {
     }
 
     fn rotation_pending(&self) -> Result<bool, VaultError> {
-        Ok(self.read(NEXT)?.is_some())
+        // Whether the item exists: its access list, never its key.
+        Ok(self.items.access(SERVICE, NEXT).map_err(|e| Self::read_error(&e))?.is_some())
     }
 
     fn load_next(&self) -> Result<Option<Key32>, VaultError> {

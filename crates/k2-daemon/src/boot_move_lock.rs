@@ -24,6 +24,23 @@
 //! agent-exec helper, the skin gateway, the Windows keep-alive supervisor)
 //! never take it and never say anything about it ([`skips_lock`]).
 //!
+//! Those helpers create nothing in the home before a live daemon answers
+//! (checked 12-03), so none can make a `~/.k2` while a move renames it.
+//! The vault-run helper connects to the daemon's socket (`$K2_HOOK_SOCK`)
+//! and writes only to its child's pipes and its own stdout and stderr; a
+//! secret file it passes on is one the daemon made, and the run folder it
+//! removes afterwards is the daemon's (`vault/run.rs`). The agent-exec
+//! helper writes only `0` into an existing cgroup's `cgroup.procs`, opened
+//! without create (`agent_fence::join_cgroup`), applies its fence and execs
+//! the agent. The skin gateway opens files read-only and proxies to the
+//! daemon (`skin_gateway`). The Windows keep-alive supervisor's
+//! single-instance guard is a named kernel mutex, and its child's stdio is
+//! null with the program's folder as its working folder (`keep_alive`).
+//! Their log lines go to stderr (`log_debug!`). K2's first check, which
+//! every start of a brand-k2 build runs before its mode, only reads the
+//! home, apart from `move_back::clean_stray`, which removes a Move back's
+//! leftover link file and makes nothing.
+//!
 //! K2 0.46.19 and older never take this lock. They never move a home
 //! either: the mover is always the newer program (K5's move runs inside
 //! K5's daemon after K5's takeover stopped K2, and K5 takes nothing over

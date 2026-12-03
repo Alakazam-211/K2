@@ -54,24 +54,59 @@ fn target_of(p: &Path) -> PathBuf {
 #[test]
 fn search_order_matches_the_login_path() {
     let home = PathBuf::from("/home/z");
-    assert_eq!(
-        search_paths(Some(&home)),
-        crate::brand::k2_or_value(
-            vec![PathBuf::from("/usr/local/bin/k2"), PathBuf::from("/usr/bin/k2"), home.join(".local/bin/k2")],
-            || vec![PathBuf::from("/usr/local/bin").join(ci::CLI_NAME), PathBuf::from(DISTRO_CLI_PATH), home.join(".local/bin").join(ci::CLI_NAME)],
-        )
-    );
+    let usr_local = Path::new("/usr/local/bin").join(CLI_NAME);
+    let distro = Path::new("/usr/bin").join(CLI_NAME);
+    let user = home.join(".local/bin").join(CLI_NAME);
+    assert_eq!(DISTRO_CLI_PATH, format!("/usr/bin/{CLI_NAME}"), "the brand's own name");
+    assert_eq!(search_paths(Some(&home)), vec![usr_local.clone(), distro.clone(), user.clone()]);
     assert_eq!(search_paths(None).len(), 2);
     assert_eq!(search_paths(Some(Path::new(""))).len(), 2);
-    assert!(is_distro_package(Path::new("/usr/bin/k2")));
-    assert!(!is_distro_package(Path::new("/usr/local/bin/k2")));
-    assert!(!is_distro_package(Path::new("/home/z/.local/bin/k2")));
+    assert!(is_distro_package(&distro));
+    assert!(!is_distro_package(&usr_local));
+    assert!(!is_distro_package(&user));
+}
+
+/// Brand k2 keeps the bytes it had before the path came from the brand.
+#[test]
+fn brand_k2_s_distro_path_is_unchanged() {
+    if CLI_NAME == "k2" {
+        assert_eq!(DISTRO_CLI_PATH, "/usr/bin/k2");
+    } else {
+        assert_ne!(DISTRO_CLI_PATH, "/usr/bin/k2", "brand {CLI_NAME} must not search K2's path");
+    }
+}
+
+/// Another brand's CLI script in the distro folder (K2's `k2` under brand
+/// k5; a `k5` stands in under brand k2) is not this brand's CLI: the heal
+/// copies the CLI to `~/.local/bin`. Before, brand k5 searched `/usr/bin/k2`,
+/// took K2's Arch script for its own and never copied `k5`. The brand's
+/// own name in that folder still counts as installed.
+#[test]
+fn another_brand_s_script_in_the_distro_folder_is_not_installed() {
+    let dir = Dir::new("distro");
+    let root = dir.0.join("root");
+    let usr_bin = root.join("usr").join("bin");
+    fs::create_dir_all(&usr_bin).expect("create usr/bin");
+    let other_name = if CLI_NAME == "k2" { "k5" } else { "k2" };
+    let other = usr_bin.join(other_name);
+    fs::write(&other, SCRIPT).expect("write the other brand's script");
+    assert!(crate::cli_install::is_k2_cli_script(&other), "the stand-in reads as a K2 CLI script");
+    let home = dir.0.join("home");
+    let dest = crate::cli_install::user_bin_dir(&home).join(CLI_NAME);
+    let search = search_paths_under(&root, Some(&home));
+
+    assert!(!search.contains(&other), "{} is searched: {search:?}", other.display());
+    assert_eq!(heal_plan(&search, &dest), HealPlan::Copy(dest.clone()));
+
+    let own = usr_bin.join(CLI_NAME);
+    fs::write(&own, SCRIPT).expect("write the brand's own script");
+    assert_eq!(heal_plan(&search, &dest), HealPlan::Installed(own));
 }
 
 #[test]
 fn a_gui_binary_named_k2_is_not_the_cli_but_the_k5_binary_is() {
-    // 0.46.11: the .deb installs the GUI at /usr/bin/k2; it must not read as
-    // an installed CLI. The k5 binary (its version mark) does.
+    // 0.46.11: K2's .deb installs the GUI at /usr/bin/k2; it must not read
+    // as an installed CLI. The k5 binary (its version mark) does.
     let dir = Dir::new("first");
     let gui = dir.0.join("usr-bin-k2");
     fs::write(&gui, b"\x7fELF\x02\x01\x01\x00").expect("write gui");

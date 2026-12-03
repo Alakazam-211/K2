@@ -1025,8 +1025,8 @@ pub fn first_on_path(path_list: &str, name: &str) -> Option<PathBuf> {
 pub enum PathOutcome {
     /// The login PATH already has `~/.local/bin`.
     OnPath,
-    /// The login PATH already runs a K2 `k2` (e.g. `/usr/local/bin/k2`, a
-    /// distro package's `/usr/bin/k2`): nothing to add. When the links run
+    /// The login PATH already runs a K2 CLI (e.g. one in `/usr/local/bin`,
+    /// a distro package's CLI in `/usr/bin`): nothing to add. When the links run
     /// the k5 binary, only the binary found there counts: a script would
     /// hide them, so the block is added ([`Names::ensure_path_block_as`]).
     FoundElsewhere { path: PathBuf },
@@ -1125,8 +1125,8 @@ impl Names {
     /// [`Names::ensure_path_block`] for links that run what `runs` says.
     /// With the script, a K2 `k2` found first on the login PATH is enough
     /// ([`PathOutcome::FoundElsewhere`]). With the k5 binary, only the k5
-    /// binary found first is: a script there (a distro package's
-    /// `/usr/bin/k2`, an old root-owned `/usr/local/bin/k2`) would run
+    /// binary found first is: a script there (a distro package's CLI in
+    /// `/usr/bin`, an old root-owned copy in `/usr/local/bin`) would run
     /// instead of the links, so the block goes in and puts `~/.local/bin`
     /// first. The opt-out and the one-block rules hold either way.
     pub fn ensure_path_block_as(

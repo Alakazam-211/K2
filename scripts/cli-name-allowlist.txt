@@ -282,6 +282,7 @@
 1 value src/renderer/components/Wiki/WikiNoteList.tsx keeper: inert; the wiki page's own view mode
 1 value src/renderer/lib/agent-type.ts keeper: stored; the stored agent mode (ruling 5)
 1 value src/renderer/lib/garden-data/garden-data-types.ts keeper: wire; madeBy, from the Garden data JSON
+1 glued crates/k2-client/src/cli_copy.rs keeper: outside; the brand's distro package (Arch pacman) installs its CLI at /usr/bin/<command> (k2 in ours), and the Linux app's boot heal and Settings read that path to find it
 1 glued crates/k2-core/src/hire/root.rs keeper: stored; the default hire root's folder under $HOME (<command>-agents, k2-agents in ours), where a fresh box makes its agents and the daemon finds them; an upgraded box keeps the old k2-agents
 1 glued crates/k2-core/src/workspace/skill_regen.rs keeper: stored; the CLI reference skill's name and folder under .k2/skills (<command>-cli in a brand that isn't ours), which the harnesses load the skill by
 1 glued crates/k2-daemon/src/mail/routes_external.rs keeper: prose; a person reads "a draft on a <product>-hosted inbox" in the mail draft refusal, built from the brand, not a token

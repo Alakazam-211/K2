@@ -385,7 +385,8 @@ pub(crate) fn cli_symlink_needs_heal() -> bool {
     #[cfg(target_os = "linux")]
     {
         // A distro package or an earlier daemon stage already put `k2` on
-        // PATH. Do not add `/usr/local/bin/k2` in front of `/usr/bin/k2`.
+        // PATH. Do not add a copy in `/usr/local/bin` in front of the
+        // package's CLI in `/usr/bin`.
         linux_installed_cli().is_none()
     }
 }

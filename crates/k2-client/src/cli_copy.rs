@@ -25,16 +25,26 @@ use std::path::{Path, PathBuf};
 
 use crate::brand::PRODUCT_NAME;
 use crate::cli_install::{self as ci, CLI_NAME};
+use crate::cli_name;
 
-/// Distro packages (Arch pacman) install the CLI here. The app never
-/// writes a second copy over it.
-pub const DISTRO_CLI_PATH: &str = "/usr/bin/k2";
+/// Where a distro package (Arch pacman) of this brand puts its CLI:
+/// `/usr/bin/<CLI_NAME>`. The app never writes a second copy over it.
+/// Another brand's script there (K2's `/usr/bin/k2` under brand k5) is not
+/// this brand's CLI and is not on the search list.
+pub const DISTRO_CLI_PATH: &str = concat!("/usr/bin/", cli_name!());
 
-/// The places a login shell finds `k2` on Linux, in PATH order:
+/// The places a login shell finds the CLI on Linux, in PATH order:
 /// `/usr/local/bin` is ahead of `/usr/bin`, which is ahead of
-/// `~/.local/bin`. The first that is the K2 CLI is the one `k2` runs.
+/// `~/.local/bin`. The first that is the K2 CLI is the one that runs.
 pub fn search_paths(home: Option<&Path>) -> Vec<PathBuf> {
-    let mut paths = vec![PathBuf::from("/usr/local/bin").join(CLI_NAME), PathBuf::from(DISTRO_CLI_PATH)];
+    search_paths_under(Path::new("/"), home)
+}
+
+/// [`search_paths`] with the system folders under `root` (`/` for real;
+/// a temp folder in the tests). `home` is used as given.
+fn search_paths_under(root: &Path, home: Option<&Path>) -> Vec<PathBuf> {
+    let distro = DISTRO_CLI_PATH.trim_start_matches('/');
+    let mut paths = vec![root.join("usr/local/bin").join(CLI_NAME), root.join(distro)];
     if let Some(home) = home.filter(|h| !h.as_os_str().is_empty()) {
         paths.push(ci::user_bin_dir(home).join(CLI_NAME));
     }
@@ -231,8 +241,8 @@ fn is_ours_to_remove(path: &Path, name: &str) -> bool {
 /// each only when it is K2's ([`is_ours_to_remove`]), the same rule as the
 /// macOS uninstall's. Someone else's `k5` (a file, a folder, a link to
 /// another tool) stays, and so does what a link points at (the script, the
-/// k5 binary). Never the distro package's `/usr/bin/k2`. Returns what went;
-/// stops at the first that can't be removed.
+/// k5 binary). Never the distro package's CLI ([`DISTRO_CLI_PATH`]).
+/// Returns what went; stops at the first that can't be removed.
 pub fn uninstall_user(home: &Path) -> Result<Vec<PathBuf>, String> {
     let dir = ci::user_bin_dir(home);
     let mut gone = Vec::new();

@@ -256,7 +256,7 @@ pub fn relink() -> Value {
         Ok(Some(path)) => {
             lines.push(format!("staged {}", path.display()));
             // With the binary, a K2 script earlier on PATH (a distro
-            // package's /usr/bin/k2) would hide the links: the PATH line
+            // package's CLI in /usr/bin) would hide the links: the PATH line
             // now, not at the next boot. With the script, as before.
             #[cfg(unix)]
             match choice.binary().and_then(|_| k2_core::cli_install::boot_path_for_staged_as(&path, &choice)) {

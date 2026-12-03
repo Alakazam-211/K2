@@ -1480,7 +1480,8 @@ mod tests {
             let old_body = generate_k2_zen_skill_for(false);
             let on_body = generate_k2_zen_skill_for(true);
             assert!(a_old.contains(old_body.trim()), "seeded with 0.46.2's text");
-            assert!(SKILL_DESCRIPTION.contains("k2 zen"));
+            // The brand's command ("k2 zen" in brand k2, "k5 zen" in brand k5).
+            assert!(SKILL_DESCRIPTION.contains(&format!("{} zen", k2_core::brand::CLI_NAME)), "{SKILL_DESCRIPTION}");
 
             assert!(crate::garden_access::boot(), "the upgrade boot runs the pass");
             assert!(ga::enabled());

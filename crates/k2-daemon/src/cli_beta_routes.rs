@@ -306,6 +306,38 @@ mod tests {
 
     const OWNER: &str = "k5-cli-route-owner-token";
 
+    /// The switch's default in this brand: off in brand k2 (every
+    /// assertion below reads as it did before brands), on in brand k5
+    /// (0.47.0, Rosson 12-02). The owner's flip is its opposite, and the
+    /// owner can always switch back.
+    const DEFAULT: bool = k2_core::app_settings::K5_CLI_BETA_DEFAULT;
+
+    /// A POST body setting the switch to `on`.
+    fn set(on: bool) -> String {
+        format!(r#"{{"on": {on}}}"#)
+    }
+
+    /// The audit line's outcome for `on`.
+    fn word(on: bool) -> &'static str {
+        if on {
+            "on"
+        } else {
+            "off"
+        }
+    }
+
+    /// A GET for the owner, the switch `on`, in a test build (no k5 binary
+    /// beside it): on runs the script and says why, off carries no note.
+    fn assert_get_says(v: &Value, on: bool) {
+        assert_eq!(v["on"], json!(on), "{v}");
+        assert_eq!(v["runs"], json!("script"), "{v}");
+        if on {
+            assert!(v["note"].as_str().is_some_and(|n| !n.is_empty()), "on says why it runs the script: {v}");
+        } else {
+            assert_eq!(v["note"], Value::Null, "off carries no note: {v}");
+        }
+    }
+
     /// The pass's tie-breaker reads the LAST switch line: an off after an
     /// on is a person's off; an on after an off, or no line, is not; other
     /// events never count.
@@ -389,6 +421,9 @@ mod tests {
                     r.body
                 );
                 assert_ne!(v["runs"], "script", "{}", r.body);
+            } else if DEFAULT {
+                assert_eq!(v.get("fixed"), None, "{}", r.body);
+                assert_get_says(&v, true);
             } else {
                 assert_eq!(r.body, r#"{"note":null,"on":false,"runs":"script"}"#);
             }
@@ -422,8 +457,9 @@ mod tests {
             }
             assert_eq!(heals.get(), 0, "a refusal never heals");
             assert_eq!(reteaches.get(), 0, "nor reteaches");
-            assert!(
-                !k2_core::app_settings::load().k5_cli_beta,
+            assert_eq!(
+                k2_core::app_settings::load().k5_cli_beta,
+                DEFAULT,
                 "and never writes the setting"
             );
             let flips = k2_core::auth_audit::tail(1000).expect("audit tail");
@@ -553,15 +589,14 @@ mod tests {
                 }
             }
             assert_eq!(heals.get(), 0, "a refused caller never runs the heal");
-            assert!(!k2_core::app_settings::load().k5_cli_beta, "and never writes the setting");
+            assert_eq!(k2_core::app_settings::load().k5_cli_beta, DEFAULT, "and never writes the setting");
 
-            // Off by default, for the owner token and an Owner login.
+            // The brand's default (off in brand k2), for the owner token
+            // and an Owner login.
             for q in [format!("token={OWNER}"), format!("token={owner}")] {
                 let r = call(&q, false, "", &heals);
                 assert_eq!(r.status, "200 OK", "{}", r.body);
-                assert_eq!(body(&r)["on"], json!(false));
-                assert_eq!(body(&r)["runs"], json!("script"), "{}", r.body);
-                assert_eq!(body(&r)["note"], Value::Null, "off carries no note");
+                assert_get_says(&body(&r), DEFAULT);
             }
             assert_eq!(heals.get(), 0, "a read never heals");
         });
@@ -573,32 +608,36 @@ mod tests {
             let heals = std::cell::Cell::new(0);
             let q = format!("token={OWNER}");
 
-            let r = call(&q, true, r#"{"on": true}"#, &heals);
+            // Away from the brand's default (on, in brand k2), then back.
+            let (flip, back) = (!DEFAULT, DEFAULT);
+            let r = call(&q, true, &set(flip), &heals);
             assert_eq!(r.status, "200 OK", "{}", r.body);
-            assert_eq!(body(&r)["on"], json!(true));
+            assert_eq!(body(&r)["on"], json!(flip));
             assert_eq!(body(&r)["links"], json!(["healed"]));
-            // A test build has no k5 binary beside it: the script, and why.
-            assert_eq!(body(&r)["runs"], json!("script"), "{}", r.body);
-            assert!(body(&r)["note"].as_str().is_some_and(|n| !n.is_empty()), "{}", r.body);
-            assert!(k2_core::app_settings::load().k5_cli_beta);
-            assert!(k2_core::app_settings::k5_cli_beta(), "the heal reads it on");
-            assert_eq!(body(&call(&q, false, "", &heals))["on"], json!(true));
+            if flip {
+                // A test build has no k5 binary beside it: the script, and why.
+                assert_eq!(body(&r)["runs"], json!("script"), "{}", r.body);
+                assert!(body(&r)["note"].as_str().is_some_and(|n| !n.is_empty()), "{}", r.body);
+            }
+            assert_eq!(k2_core::app_settings::load().k5_cli_beta, flip);
+            assert_eq!(k2_core::app_settings::k5_cli_beta(), flip, "the heal reads the flip");
+            assert_eq!(body(&call(&q, false, "", &heals))["on"], json!(flip));
 
-            let r = call(&q, true, r#"{"on": false}"#, &heals);
-            assert_eq!(body(&r)["on"], json!(false));
-            assert!(!k2_core::app_settings::k5_cli_beta());
+            let r = call(&q, true, &set(back), &heals);
+            assert_eq!(body(&r)["on"], json!(back));
+            assert_eq!(k2_core::app_settings::k5_cli_beta(), back, "the owner switches back");
             assert_eq!(heals.get(), 2, "each flip heals once");
 
             // A write of the value it already has is not a flip.
-            call(&q, true, r#"{"on": false}"#, &heals);
+            call(&q, true, &set(back), &heals);
             let flips: Vec<Value> = k2_core::auth_audit::tail(1000)
                 .expect("audit tail")
                 .into_iter()
                 .filter(|v| v["event"] == "k5_cli.switch")
                 .collect();
             assert_eq!(flips.len(), 2, "{flips:?}");
-            assert_eq!((flips[0]["outcome"].as_str(), flips[0]["user"].as_str()), (Some("on"), Some("owner-token")));
-            assert_eq!(flips[1]["outcome"], "off");
+            assert_eq!((flips[0]["outcome"].as_str(), flips[0]["user"].as_str()), (Some(word(flip)), Some("owner-token")));
+            assert_eq!(flips[1]["outcome"], word(back));
         });
     }
 
@@ -610,15 +649,17 @@ mod tests {
             let heals = std::cell::Cell::new(0);
             let reteaches = std::cell::Cell::new(0);
             let q = format!("token={OWNER}");
-            call_counting("token=not-a-session", true, r#"{"on": true}"#, &heals, &reteaches);
+            // Brand k2: off to on, on again, then off; brand k5 the other way.
+            let (flip, back) = (!DEFAULT, DEFAULT);
+            call_counting("token=not-a-session", true, &set(flip), &heals, &reteaches);
             call_counting(&q, false, "", &heals, &reteaches);
             assert_eq!(reteaches.get(), 0, "a refusal and a read never reteach");
-            call_counting(&q, true, r#"{"on": true}"#, &heals, &reteaches);
-            assert_eq!(reteaches.get(), 1, "off to on");
-            call_counting(&q, true, r#"{"on": true}"#, &heals, &reteaches);
-            assert_eq!(reteaches.get(), 1, "on to on is not a flip");
-            call_counting(&q, true, r#"{"on": false}"#, &heals, &reteaches);
-            assert_eq!(reteaches.get(), 2, "on to off");
+            call_counting(&q, true, &set(flip), &heals, &reteaches);
+            assert_eq!(reteaches.get(), 1, "the default to the flip");
+            call_counting(&q, true, &set(flip), &heals, &reteaches);
+            assert_eq!(reteaches.get(), 1, "the same value again is not a flip");
+            call_counting(&q, true, &set(back), &heals, &reteaches);
+            assert_eq!(reteaches.get(), 2, "back to the default");
             assert_eq!(heals.get(), 3, "every owner write heals");
         });
     }
@@ -633,7 +674,7 @@ mod tests {
                 assert_eq!(r.status, "400 Bad Request", "{bad:?}: {}", r.body);
             }
             assert_eq!(heals.get(), 0);
-            assert!(!k2_core::app_settings::load().k5_cli_beta);
+            assert_eq!(k2_core::app_settings::load().k5_cli_beta, DEFAULT);
         });
     }
 
@@ -644,14 +685,20 @@ mod tests {
             let r = handle_settings_update(br#"{"k5CliBeta": true}"#, SettingsActor::Owner);
             assert_eq!(r.status, "403 Forbidden", "{}", r.body);
             assert!(r.body.contains(PATH), "the refusal names the route: {}", r.body);
-            assert!(!k2_core::app_settings::load().k5_cli_beta);
+            assert_eq!(k2_core::app_settings::load().k5_cli_beta, DEFAULT);
+            if DEFAULT {
+                // Brand k5: switching back off goes through the route too.
+                let r = handle_settings_update(br#"{"k5CliBeta": false}"#, SettingsActor::Owner);
+                assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+                assert!(k2_core::app_settings::load().k5_cli_beta);
+            }
 
             let heals = std::cell::Cell::new(0);
-            call(&format!("token={OWNER}"), true, r#"{"on": true}"#, &heals);
-            assert!(k2_core::app_settings::load().k5_cli_beta);
+            call(&format!("token={OWNER}"), true, &set(!DEFAULT), &heals);
+            assert_eq!(k2_core::app_settings::load().k5_cli_beta, !DEFAULT);
             let r = handle_settings_reset(SettingsActor::Owner);
             assert_eq!(r.status, "200 OK", "{}", r.body);
-            assert!(!k2_core::app_settings::load().k5_cli_beta, "a reset puts it back off");
+            assert_eq!(k2_core::app_settings::load().k5_cli_beta, DEFAULT, "a reset puts it back to the brand's default (off in brand k2)");
         });
     }
 }

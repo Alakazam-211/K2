@@ -148,13 +148,18 @@ pub fn after_commit(real_home: &Path) {
     if std::fs::symlink_metadata(&flag).is_err() {
         return;
     }
-    match crate::vault::get() {
-        Ok(v) => {
-            if let Err(e) = v.audit_note("k5-handover", &k2_vault::policy::Actor::System("k5-takeover".into()), "committed") {
-                eprintln!("[k5-takeover] couldn't write k5-handover to the vault audit: {}", e.hint);
+    // On a Mac the commit's audit line is written with the import record's
+    // `stored` (`k5_after_commit`, right after this); elsewhere there is no
+    // import record, so it is written here (S1: on every OS).
+    if !cfg!(target_os = "macos") {
+        match crate::vault::get() {
+            Ok(v) => {
+                if let Err(e) = v.audit_note("k5-handover", &k2_vault::policy::Actor::System("k5-handover".into()), "committed") {
+                    eprintln!("[k5-takeover] couldn't write k5-handover to the vault audit: {}", e.hint);
+                }
             }
+            Err(_) => eprintln!("[k5-takeover] k5-handover committed; the vault is closed, so it isn't in its audit"),
         }
-        Err(_) => eprintln!("[k5-takeover] k5-handover committed; the vault is closed, so it isn't in its audit"),
     }
     if let Err(e) = std::fs::remove_file(&flag) {
         eprintln!("[k5-takeover] the pending flag {} stays after the commit: {e}", flag.display());

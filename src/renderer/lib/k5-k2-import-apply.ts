@@ -1,0 +1,87 @@
+/**
+ * K5's first launch after the switch from K2 (handover PRD §8, 4.5;
+ * checklist C8/C9): the server list from K5's import record joins the
+ * address book, once per server.
+ *
+ * The record is read by the app's `k5_import_record` command, which finds
+ * it through the resolved home: before the home move it is in
+ * `~/.k2/app-state/k2-handover.json` (it moves with the home), after it in
+ * `~/.k5/app-state/…`. This module never names a home itself.
+ *
+ * Only a K5 build runs it (`BRAND_ID === 'k5'`); every other build's
+ * command answers "not in this build" and nothing is added. Entries
+ * already saved under the same id are left as they are
+ * ({@link hostsFromImport}), so calling it at every start is safe.
+ */
+import { invoke } from '@tauri-apps/api/core'
+
+import { BRAND_ID } from './brand'
+import { hostsFromImport, type ImportedServer } from './k5-k2-import'
+import type { ConnectHost } from '../stores/connect-host'
+
+/** What `k5_import_record` answers: the record, or `{ none: facts }`. */
+export interface ImportRecordReply {
+  none?: unknown
+  result?: string
+  servers?: { list?: ImportedServer[] }
+}
+
+/**
+ * The entries a record adds to `existing`. Only a record of a handover
+ * that came over (`received`, or `stored` after K5's commit); a `failed`
+ * one, or none, adds nothing.
+ */
+export function importedHosts(rec: ImportRecordReply | null | undefined, existing: Pick<ConnectHost, 'id'>[]): ConnectHost[] {
+  if (!rec || rec.none !== undefined) return []
+  if (rec.result !== 'received' && rec.result !== 'stored') return []
+  return hostsFromImport(rec.servers?.list ?? [], existing)
+}
+
+/**
+ * Read the record and add its servers. Returns how many were added.
+ * `deps` is the address book (tests pass their own).
+ */
+export async function applyK2Import(deps?: {
+  read?: () => Promise<ImportRecordReply>
+  hosts: () => ConnectHost[]
+  add: (h: ConnectHost) => boolean
+  loaded?: () => Promise<void>
+  brand?: string
+}): Promise<number> {
+  const brand = deps?.brand ?? BRAND_ID
+  if (brand !== 'k5') return 0
+  const store = deps ?? (await defaultStore())
+  if (store.loaded) await store.loaded()
+  const read = store.read ?? (() => invoke<ImportRecordReply>('k5_import_record'))
+  const add = importedHosts(await read(), store.hosts())
+  let n = 0
+  for (const h of add) if (store.add(h)) n++
+  return n
+}
+
+/** `k5_takeover_start`'s answer (`outcome`: done, nothing, already,
+ *  refused, rolled-back, rollback-incomplete). */
+export interface TakeoverAnswer {
+  outcome: string
+  detail: string
+}
+
+/**
+ * Start the takeover (the Linux AppImage's click, E2; on a Mac, once K2
+ * has armed the handover and opened K5). When it finished, the servers
+ * that came over are added at once, without waiting for the next start.
+ */
+export async function startK2Takeover(): Promise<TakeoverAnswer> {
+  const a = await invoke<TakeoverAnswer>('k5_takeover_start')
+  if (a.outcome === 'done' || a.outcome === 'already') await applyK2Import()
+  return a
+}
+
+async function defaultStore():Promise<NonNullable<Parameters<typeof applyK2Import>[0]>> {
+  const m = await import('../stores/connect-host')
+  return {
+    hosts: () => m.useConnectHostStore.getState().hosts,
+    add: (h) => m.useConnectHostStore.getState().addHost(h),
+    loaded: () => m.connectHostsLoaded(),
+  }
+}

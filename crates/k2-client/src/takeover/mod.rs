@@ -33,6 +33,7 @@
 //! brand file allows a takeover. The engine takes any plan (tests, rig).
 
 pub mod entry;
+pub mod handover_hooks;
 pub mod hooks;
 pub mod journal;
 pub mod marker;
@@ -466,7 +467,7 @@ impl<'a> Takeover<'a> {
         if j.trashed || self.os.kind(app) == Kind::Missing {
             return Ok(format!("{} is not there", app.display()));
         }
-        retires_recorded(self.os, &self.plan.new_home)?;
+        retires_recorded(self.os, &self.plan.old_home)?;
         if !self.os.app_pids(app).is_empty() {
             return Err(format!("{} is running again; it stays", app.display()));
         }
@@ -1014,23 +1015,26 @@ fn import_result(os: &dyn Os, home: &Path) -> Option<String> {
     v.get("result").and_then(Value::as_str).map(str::to_string)
 }
 
-/// The import record's two retire results (K5's daemon writes them after
-/// it ran K2's retire modes): each `{"result": "ok" | "left", "why": …}`.
-/// Both must be there, and final, before K2.app goes to the Trash.
-pub const RETIRE_KEYS: [&str; 2] = ["retireVaultKeys", "retireAppItems"];
+/// K5's import record's `k2Copies` (the receiver lane's
+/// `import_record::ImportRecord`; K5's daemon sets it after the commit,
+/// the re-key, then K2's two retire modes): `removed` once both retire
+/// modes said ok. Only then does K2.app go to the Trash: `pending` hasn't
+/// run, `left` is retried while K2.app is there (its programs are what
+/// the retry runs), `kept` means another account uses K2.
+pub const K2_COPIES_KEY: &str = "k2Copies";
 
-fn retires_recorded(os: &dyn Os, new_home: &Path) -> Result<(), String> {
-    let path = new_home.join("app-state").join(crate::k5_bridge::IMPORT_RECORD);
+/// The record is read through K2's home name (`~/.k2`, a link into `~/.k5`
+/// after the move), the one path that reaches it before and after the
+/// home moves.
+fn retires_recorded(os: &dyn Os, old_home: &Path) -> Result<(), String> {
+    let path = old_home.join("app-state").join(crate::k5_bridge::IMPORT_RECORD);
     let v: Value = os
         .read(&path)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .ok_or("K5's import record isn't there yet; K2.app stays until both retire modes ran")?;
-    for k in RETIRE_KEYS {
-        match v.get(k).and_then(|r| r.get("result")).and_then(Value::as_str) {
-            Some("ok") | Some("left") => {}
-            other => return Err(format!("{k} is {other:?}; K2.app stays until it ran")),
-        }
+    match v.get(K2_COPIES_KEY).and_then(Value::as_str) {
+        Some("removed") => Ok(()),
+        other => Err(format!("K2's copies are {other:?}, not removed; K2.app stays until both retire modes ran")),
     }
-    Ok(())
 }

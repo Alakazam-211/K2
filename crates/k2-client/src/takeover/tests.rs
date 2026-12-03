@@ -539,7 +539,7 @@ fn t20b_the_multi_user_guard_keeps_shared_things() {
         assert!(matches!(t.run(), Outcome::Done(_)));
         assert_eq!(os.node("/usr/local/bin/k2"), Some(Node::Link(K2_CLI.into())), "{why}");
         assert_eq!(os.node(&format!("{HOME}/.local/bin/k2")), Some(Node::Link(K5_CLI.into())));
-        os.put(&format!("{NEW}/app-state/k2-handover.json"), r#"{"v":1,"result":"stored","retireVaultKeys":{"result":"ok"},"retireAppItems":{"result":"ok"}}"#);
+        os.put(&format!("{NEW}/app-state/k2-handover.json"), r#"{"v":1,"result":"stored","rekey":"done","k2Copies":"removed"}"#);
         os.apps.borrow_mut().clear();
         let trash = t.trash_old().unwrap();
         assert!(trash.contains("stays"), "{trash}");
@@ -561,11 +561,14 @@ fn the_trash_waits_for_both_retire_modes() {
     assert!(matches!(t.run(), Outcome::Done(_)));
     os.apps.borrow_mut().clear();
     assert!(t.trash_old().unwrap_err().contains("import record"));
-    os.put(&format!("{NEW}/app-state/k2-handover.json"), r#"{"v":1,"result":"stored","retireVaultKeys":{"result":"ok"}}"#);
-    assert!(t.trash_old().unwrap_err().contains("retireAppItems"));
-    os.put(&format!("{NEW}/app-state/k2-handover.json"), r#"{"v":1,"result":"stored","retireVaultKeys":{"result":"ok"},"retireAppItems":{"result":"retry"}}"#);
-    assert!(t.trash_old().is_err(), "a retire still to retry");
-    os.put(&format!("{NEW}/app-state/k2-handover.json"), r#"{"v":1,"result":"stored","retireVaultKeys":{"result":"ok"},"retireAppItems":{"result":"left","why":"K2.app gone"}}"#);
+    // The receiver lane's record: `k2Copies` pending until the re-key and
+    // both retire modes ran; `left` is retried while K2.app is there.
+    for copies in ["pending", "left", "kept"] {
+        os.put(&format!("{NEW}/app-state/k2-handover.json"), &format!(r#"{{"v":1,"result":"stored","rekey":"done","k2Copies":"{copies}"}}"#));
+        assert!(t.trash_old().unwrap_err().contains(copies), "{copies}: K2.app stays");
+        assert!(os.node(K2_APP).is_some());
+    }
+    os.put(&format!("{NEW}/app-state/k2-handover.json"), r#"{"v":1,"result":"stored","rekey":"done","k2Copies":"removed"}"#);
     assert!(t.trash_old().unwrap().contains("Trash"));
     assert_eq!(os.node(K2_APP), None);
     assert!(os.node("/Trash/K2.app").is_some());

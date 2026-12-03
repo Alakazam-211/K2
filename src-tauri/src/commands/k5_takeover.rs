@@ -1,13 +1,14 @@
 //! K5's app side of the takeover (brand k5 only; PRD 6.9, runbook 4.3).
 //!
-//! - [`k5_takeover_start`]: the person's click in K5 on a Linux desktop
-//!   after the AppImage download (E2): runs the takeover engine
-//!   (`k2_client::takeover`) off the main thread and answers its outcome.
-//!   On a Mac the takeover runs from the handover's flow with the
-//!   receiver's steps (C6), never from this button: a Mac build without
-//!   them answers why and changes nothing.
+//! - [`k5_takeover_start`]: runs the takeover engine (`k2_client::takeover`)
+//!   off the main thread and answers its outcome. On a Linux desktop it is
+//!   the person's click in K5 after the AppImage download (E2). On a Mac it
+//!   runs once K2 0.46.20 armed the handover and opened K5, with the
+//!   receiver's two steps on `K5 Handover.app`; with K2 not armed it
+//!   changes nothing and says to finish the switch in K2 (PRD 4.3).
 //! - [`k5_takeover_trash`]: a later launch on a Mac moves K2.app to the
-//!   Trash once K5's daemon recorded both retire modes.
+//!   Trash once K5's daemon removed K2's copies (the import record's
+//!   `k2Copies` is `removed`).
 
 use std::path::PathBuf;
 
@@ -65,9 +66,14 @@ fn start_blocking() -> Result<TakeoverAnswer, String> {
 fn start_blocking() -> Result<TakeoverAnswer, String> {
     let (app, daemon, cli) = this_install()?;
     let ctx = k2_client::takeover::entry::FirstLaunch { this_app: &app, this_daemon: &daemon, this_cli: &cli, version: env!("CARGO_PKG_VERSION") };
-    // The receiver's steps come with the handover's flow (C6); with none,
-    // the engine refuses before it changes anything.
-    Ok(answer(&k2_client::takeover::entry::run_on_mac(&ctx, Vec::new()).outcome))
+    // PRD 4.3: only once K2 0.46.20 has armed the handover (its socket is
+    // there, in the user record's home); else the person finishes it in K2.
+    let home = k2_client::k5_bridge::real_home::real_user_home().ok_or("this user has no home in the user record")?;
+    if std::fs::symlink_metadata(k2_client::k5_bridge::receive::socket_in(&home)).is_err() {
+        return Ok(TakeoverAnswer { outcome: "nothing", detail: "Finish the switch in K2: open K2, then Download K5. It uses this copy.".into() });
+    }
+    // The receiver's two steps on K5 Handover.app (the receiver lane).
+    Ok(answer(&k2_client::takeover::entry::run_on_mac_with_handover(&ctx).outcome))
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]

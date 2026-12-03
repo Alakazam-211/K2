@@ -119,6 +119,7 @@ import { bootAppStores } from './boot-app-stores'
 import { applyAppZoomToDocument } from '@/lib/app-zoom'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { K5BridgeHostLazy } from '@/lib/k5-bridge/entry'
+import { applyK2Import } from '@/lib/k5-k2-import-apply'
 import { useHostSwitchPaints } from './hooks/useHostSwitchPaints'
 
 // The first loads of the stores that come in with the app
@@ -432,6 +433,12 @@ function AppRoot(): React.JSX.Element {
   // behind the rest of the initial render.
   useEffect(() => {
     prewarmDaemonWs()
+  }, [])
+
+  // K5's first launch after the switch from K2: the servers that came over
+  // join the address book (once each; nothing in any other brand).
+  useEffect(() => {
+    void applyK2Import().catch((e) => console.warn('[k5] the servers from K2 could not be added:', e))
   }, [])
 
   // Both Shift keys together opens Send feedback (Rosson 2026-11-11).

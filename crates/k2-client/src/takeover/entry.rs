@@ -104,6 +104,32 @@ pub fn run_on_mac(ctx: &FirstLaunch<'_>, hooks: Vec<&dyn HandStep>) -> Report {
     Report { outcome, trash }
 }
 
+/// The Mac takeover with the receiver's two steps on the real helper
+/// (`K5.app/Contents/Helpers/K5 Handover.app`, the receiver lane's
+/// `HelperClient`) and K5's vault items deleted after any undo (12.2).
+#[cfg(target_os = "macos")]
+pub fn run_on_mac_with_handover(ctx: &FirstLaunch<'_>) -> Report {
+    use super::handover_hooks::{Handover, HelperPipe};
+    let exe = ctx
+        .this_app
+        .join("Contents")
+        .join("Helpers")
+        .join(crate::k5_bridge::peer::RECEIVER_BUNDLE)
+        .join("Contents")
+        .join("MacOS")
+        .join("k5-handover");
+    let spawn = move || -> Result<Box<dyn HelperPipe>, String> {
+        crate::k5_bridge::receive::control::HelperClient::spawn(&exe)
+            .map(|c| Box::new(c) as Box<dyn HelperPipe>)
+            .map_err(|e| format!("start {}: {e}", exe.display()))
+    };
+    let delete = || crate::k5_bridge::receive::delete_k5_vault_items(&crate::k5_bridge::mac::keychain::MacKeychain, crate::brand::ids::KEYCHAIN_VAULT);
+    let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let handover = Handover::new(&spawn, &delete, &now);
+    let (receive, write_vault) = handover.steps();
+    run_on_mac(ctx, vec![&receive as &dyn HandStep, &write_vault])
+}
+
 /// A later launch on a Mac: move K2.app to the Trash once K5's daemon has
 /// recorded both retire modes (PRD 6.9 step 15). Nothing before.
 #[cfg(target_os = "macos")]

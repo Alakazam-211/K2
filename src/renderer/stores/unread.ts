@@ -321,14 +321,18 @@ const otherServerRead = new Map<string, number>()
  * look tries again.
  */
 export async function markReadOnServer(scope: ServerScope, kind: UnreadKind, id: string, seq: number): Promise<void> {
-  if (!id || !(seq > 0) || kind !== 'thread') return
-  if (!scope.serverSupports('thread-read-v1') || !scopeMayWrite(scope, 'thread/read')) return
+  if (!id || !(seq > 0)) return
+  // A project's chat (an added project opened from Home) reads through
+  // `project-group/read`; a Thread through `thread/read`.
+  const route = kind === 'thread' ? 'thread/read' : 'project-group/read'
+  if (!scope.serverSupports('thread-read-v1') || !scopeMayWrite(scope, route)) return
   const key = scopedKey(scope, unreadKey(kind, id))
   const asked = otherServerRead.get(key)
   if (asked !== undefined && asked >= seq) return
   otherServerRead.set(key, seq)
   try {
-    const raw = await daemonCliPost<unknown>(scope, 'thread/read', { conversationId: id, seq })
+    const body = kind === 'thread' ? { conversationId: id, seq } : { group: id, seq }
+    const raw = await daemonCliPost<unknown>(scope, route, body)
     const entry = parseUnreadEntry(raw, kind)
     if (entry && entry.lastReadSeq > seq) otherServerRead.set(key, entry.lastReadSeq)
   } catch (err) {

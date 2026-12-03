@@ -283,11 +283,11 @@ describe('the bar, two servers saved', () => {
     expect(h.homeBadge.heldWith.at(-1)).toBe(false)
   })
 
-  it('Home\'s Projects says "Across servers soon"; Server\'s does not', () => {
+  it('Home\'s Projects is across servers now: no "soon" note in either mode', () => {
     setup('projects')
     useNavModeStore.setState({ mode: 'home' })
     const { container, rerender } = render(<PageTabs />)
-    expect(container.textContent).toContain('Across servers soon')
+    expect(container.textContent).not.toContain('Across servers soon')
     act(() => useNavModeStore.setState({ mode: 'server' }))
     rerender(<PageTabs />)
     expect(container.textContent).not.toContain('Across servers soon')

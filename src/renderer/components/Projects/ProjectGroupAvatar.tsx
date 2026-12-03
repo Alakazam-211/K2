@@ -95,6 +95,7 @@ export default function ProjectGroupAvatar({
   size = 28,
   color = null,
   iconUrl = null,
+  noFetch = false,
 }: {
   name: string
   groupId: string
@@ -106,9 +107,12 @@ export default function ProjectGroupAvatar({
    *  preview passes its already-fetched copy; nav callers pass none and
    *  the avatar fetches/caches itself. */
   iconUrl?: string | null
+  /** A project on another server (Home's Added rows): never ask the
+   *  window's server for its icon; initials on its colour. */
+  noFetch?: boolean
 }): React.JSX.Element {
   // A prop icon wins — skip the query entirely.
-  const icon = useGroupIcon(groupId, undefined, !!iconUrl)
+  const icon = useGroupIcon(groupId, undefined, !!iconUrl || noFetch)
   const fetchedUrl = icon?.found && icon.dataUrl ? icon.dataUrl : null
 
   const fallbackColor = color ?? groupAvatarColor(groupId)

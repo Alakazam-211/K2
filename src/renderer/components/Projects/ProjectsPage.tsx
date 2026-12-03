@@ -58,6 +58,9 @@ import {
 } from './project-tabs'
 import { requestPaneShortcut } from './dashboard-dnd'
 import { primaryScope } from '@/kessel/server-scope'
+import { useHomePageMode } from '@/lib/home-page-mode'
+import { useHomeProjectsLive, useSelectedAddedProject } from '@/stores/home-projects-live-instance'
+import { AddedProjectView } from './AddedProjectView'
 import { onSessionAddedApp, onSessionRemovedApp } from '@/stores/session-events'
 import { useElementWidth } from '@/hooks/useElementWidth'
 import { boardSqueezedBy } from '@/lib/ticket-board-chrome'
@@ -205,6 +208,12 @@ export default function ProjectsPage(): React.JSX.Element | null {
   const revision = useProjectGroupsStore((s) => s.revision)
   // §6.7.1 / §6.7.3 — the two per-client persisted toggles.
   const navCollapsed = useProjectGroupsStore((s) => s.navCollapsed)
+  // Home mode (H4/H5): your projects from your other servers, read while
+  // the page is open; one of them may be open in place of this server's.
+  const homeMode = useHomePageMode('projects')
+  useHomeProjectsLive(isOpen && homeMode)
+  const addedOpen = useSelectedAddedProject()
+  const openAdded = homeMode ? addedOpen : null
 
   const [show, setShow] = useState<ProjectGroupShow | null>(null)
   // The last show read's failure, for the project it was about (a switch
@@ -397,7 +406,7 @@ export default function ProjectsPage(): React.JSX.Element | null {
         ) : (
           <NavTile style={{ width: PROJECT_NAV_WIDTH }}>
             <ProjectNav
-              show={selectedShow}
+              show={openAdded ? null : selectedShow}
               dashboard={navDashboard}
               canAddAgents={canAddAgents}
               canSetAgentViews={caps.canEditLooks}
@@ -407,7 +416,9 @@ export default function ProjectsPage(): React.JSX.Element | null {
         )}
 
         <div className="flex-1 flex flex-col min-h-0 min-w-0">
-          {groups === null ? (
+          {openAdded ? (
+            <AddedProjectView key={openAdded} address={openAdded} />
+          ) : groups === null ? (
             /* Loading, or the list read failed (Try again). */
             <ProjectListLoadState />
           ) : groups.length === 0 ? (

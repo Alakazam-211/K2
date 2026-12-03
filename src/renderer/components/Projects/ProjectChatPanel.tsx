@@ -88,7 +88,11 @@ import {
   getProjectChatDraft,
   setProjectChatDraft,
 } from '@/lib/composer-drafts'
-import { primaryScope } from '@/kessel/server-scope'
+import { primaryScope, type ServerScope } from '@/kessel/server-scope'
+import { hostPool } from '@/lib/host-pool-instance'
+import { savedHostForKey } from '@/lib/host-key'
+import { useConnectHostStore } from '@/stores/connect-host'
+import { onProjectGroupsChanged } from '@/stores/session-events'
 import {
   ConnectedStashDrawer,
   StashDrawerSlot,
@@ -125,18 +129,63 @@ interface LastPost {
   deliveryReason: string | null
 }
 
-export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): React.JSX.Element {
+/** A login role as the chat knows it, or null. */
+function asConnectRole(role: string | null | undefined): ConnectRole | null {
+  return role === 'owner' || role === 'admin' || role === 'member' ? role : null
+}
+
+export default function ProjectChatPanel({
+  show,
+  scope: scopeProp,
+  serverLabel,
+  shown,
+}: {
+  show: ProjectGroupShow
+  /** The project's server (Home: an added project on another server); the
+   *  window's when left out. Every read and post goes there. */
+  scope?: ServerScope
+  /** That server's name, for the message box ("on <server>"). */
+  serverLabel?: string
+  /** On screen, decided by the caller (Home's added project); else the
+   *  Projects page's selection. */
+  shown?: boolean
+}): React.JSX.Element {
   const tip = useTip()
+  // Another server's project (opened from Home): its own events, role,
+  // read state and "you"; this window's stores never learn about it.
+  const otherServer = scopeProp !== undefined && !scopeProp.isWindowHost()
+  const scopeRef = useRef<ServerScope | undefined>(scopeProp)
+  scopeRef.current = scopeProp
+  const chatScope = useCallback((): ServerScope => scopeRef.current ?? primaryScope(), [])
   // Chat lines only (0.46.1): structural project changes no longer bump
   // this, and chat lines no longer bump the structural `revision`.
-  const revision = useProjectGroupsStore((s) => s.messageRevision)
+  const windowRevision = useProjectGroupsStore((s) => s.messageRevision)
+  const [otherRevision, setOtherRevision] = useState(0)
+  useEffect(() => {
+    if (!otherServer || !scopeProp) return
+    return onProjectGroupsChanged(scopeProp, (reason, groupId) => {
+      if (reason === 'message-created' && (!groupId || groupId === show.id)) setOtherRevision((n) => n + 1)
+    })
+  }, [otherServer, scopeProp, show.id])
+  const revision = otherServer ? otherRevision : windowRevision
   // "You": `owner`, plus the logins linked to the owner when this viewer
-  // is the owner person (the owner's phone and laptop are one person).
-  const isYou = useIsYouAuthor()
+  // is the owner person (the owner's phone and laptop are one person). On
+  // another server, the login this window holds there.
+  const windowIsYou = useIsYouAuthor()
+  const otherLogin = useConnectHostStore((s) =>
+    otherServer && scopeProp ? (savedHostForKey(s.hosts, scopeProp.hostKey)?.username ?? '').trim().toLowerCase() : '',
+  )
+  const otherIsYou = useCallback((author: string) => otherLogin !== '' && author.trim().toLowerCase() === otherLogin, [otherLogin])
+  const isYou = otherServer ? otherIsYou : windowIsYou
   // Connect role (whoami cache shared with presence kick) — not window-mode.
-  // null while loading or unresolved → fail-closed (composer hidden).
+  // null while loading or unresolved → fail-closed (composer hidden). On
+  // another server, the role that server's check read.
   const [connectRole, setConnectRole] = useState<ConnectRole | null>(null)
   useEffect(() => {
+    if (otherServer && scopeProp) {
+      setConnectRole(asConnectRole(hostPool.entry(scopeProp.hostKey)?.role))
+      return
+    }
     let cancelled = false
     void fetchViewerRole().then((role) => {
       if (!cancelled) setConnectRole(role)
@@ -144,7 +193,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [otherServer, scopeProp])
   const readOnly = !canPostProjectChat(connectRole)
 
   // null = never fetched (loading state on first expand).
@@ -182,9 +231,11 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
     (s) => s.selectedGroupId === show.id && !s.chatCollapsed,
   )
   const pageShown = usePageViewStore((s) => s.page === 'projects')
-  const onScreen = panelShown && pageShown
+  const onScreen = (shown ?? panelShown) && pageShown
   const newestSeq = newestMessageSeq(messages)
-  useAutoMarkRead({ kind: 'project', id: show.id, newestSeq, visible: onScreen })
+  // Another server's chat is marked read on THAT server
+  // (`markReadOnServer`, `project-group/read`).
+  useAutoMarkRead({ kind: 'project', id: show.id, newestSeq, visible: onScreen, scope: otherServer ? scopeProp : undefined })
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const limitRef = useRef(limit)
@@ -193,7 +244,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
   const load = useCallback(
     async (lim: number): Promise<void> => {
       try {
-        const page = await fetchProjectGroupMessages(primaryScope(), show.id, { limit: lim })
+        const page = await fetchProjectGroupMessages(chatScope(), show.id, { limit: lim })
         // Merge, don't replace: earlier-loaded history survives a live
         // refetch whose window is smaller than what's on screen.
         setMessages((prev) => mergeMessages(prev ?? [], page.messages))
@@ -203,7 +254,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
         setLoadError(e instanceof Error ? e.message : String(e))
       }
     },
-    [show.id],
+    [show.id, chatScope],
   )
 
   const retryLoad = useCallback((): void => {
@@ -333,7 +384,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
     if (!text || busy) return
     setBusy(true)
     setSendError(null)
-    const scope = primaryScope()
+    const scope = chatScope()
     let clientMsgId: string | undefined
     if (scope.serverSupports(POST_IDEMPOTENCY_FEATURE)) {
       const kept = retryIdRef.current
@@ -420,7 +471,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
   const chatState: 'loading' | 'error' | null = loadError !== null ? 'error' : messages === null ? 'loading' : null
   // Save to stash (the "+" menu and Cmd+S, as in the Thread box); the
   // source is the PoC agent the chat's posts land in.
-  const stash = useComposeStash({ scope: primaryScope(), agent: poc, agentName: poc })
+  const stash = useComposeStash({ scope: scopeProp ?? primaryScope(), agent: poc, agentName: poc })
   const plusMenu = useComposePlusMenu()
   const plusRef = useRef<HTMLButtonElement | null>(null)
   // The stash drawer: the bookmark left of Send (empty box only) opens it;
@@ -453,7 +504,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
   // The PoC's working strip: posts land in the PoC workspace's agent
   // (`deliver_live`, its pinned Chat: v2 agent name = project id). From
   // the daemon's activity rows; no PoC, no strip.
-  const pocTurn = useChatSessionTurn(primaryScope(), projectChatTarget(show.pocWorkspaceId))
+  const pocTurn = useChatSessionTurn(scopeProp ?? primaryScope(), projectChatTarget(show.pocWorkspaceId))
   const showEarlier = canLoadEarlier(limit, truncated)
   const atCeiling = truncated && !showEarlier
 
@@ -495,7 +546,8 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
             </p>
           )}
         </div>
-        <MuteToggleButton kind="project" id={show.id} noun="project chat" />
+        {/* Muting is this server's setting; another server's chat has none here. */}
+        {!otherServer && <MuteToggleButton kind="project" id={show.id} noun="project chat" />}
         <CloseChatButton />
       </div>
 
@@ -503,7 +555,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
           Style (components/Thread/ThreadChat). */}
       {/* 0.46.3: paths that are files in the project's Point of Contact
           workspace are links, like the main Thread. */}
-      <WorkspaceFileLinks workspace={show.pocWorkspaceId} scope={primaryScope()}>
+      <WorkspaceFileLinks workspace={show.pocWorkspaceId} scope={scopeProp ?? primaryScope()}>
       {/* Loading or failed: the page's state card, outside the Thread box
           (whose rules keep its own controls square and ringless), so the
           card, its button and its focus ring are the page's in every
@@ -666,7 +718,9 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
                 ? 'Loading the chat…'
                 : chatState === 'error'
                   ? 'The chat didn’t load'
-                  : composerPlaceholder(show.members, show.pocWorkspaceId)
+                  : otherServer && serverLabel
+                    ? `Message the project on ${serverLabel}…`
+                    : composerPlaceholder(show.members, show.pocWorkspaceId)
             }
             onKeyDown={(e) => {
               // Keep Esc local — the page-level Esc focuses the

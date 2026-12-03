@@ -43,6 +43,12 @@ import {
   type ProjectGroupShow,
 } from './projects-api'
 import { primaryScope } from '@/kessel/server-scope'
+import { useStore } from 'zustand'
+import { useHomePageMode } from '@/lib/home-page-mode'
+import { activeHostKey, useConnectHostStore } from '@/stores/connect-host'
+import { homeProjectsLive, homeServerLabel } from '@/stores/home-projects-live-instance'
+import { AddFromAnotherServerRow, HomeAddedSection, focusAddedRow } from './HomeProjectsNav'
+import { AddProjectsPicker } from './AddProjectsPicker'
 import { ConversationUnreadBadge, muteMenuState, toggleMute } from '@/components/common/UnreadBadge'
 import { unreadKey, unreadSupported, useUnreadStore } from '@/stores/unread'
 import { useTip } from '@/lib/tip'
@@ -370,7 +376,7 @@ export function ProjectNavRail({
             key={group.id}
             group={group}
             selected={group.id === selectedGroupId}
-            onSelect={() => selectGroup(group.id)}
+            onSelect={() => { homeProjectsLive().select(null); selectGroup(group.id) }}
           />
         ))}
         {pinned.length > 0 && unpinned.length > 0 && (
@@ -381,7 +387,7 @@ export function ProjectNavRail({
             key={group.id}
             group={group}
             selected={group.id === selectedGroupId}
-            onSelect={() => selectGroup(group.id)}
+            onSelect={() => { homeProjectsLive().select(null); selectGroup(group.id) }}
           />
         ))}
       </div>
@@ -428,8 +434,21 @@ export default function ProjectNav({
 }): React.JSX.Element {
   const tip = useTip()
   const groups = useProjectGroupsStore((s) => s.groups)
-  const selectedGroupId = useProjectGroupsStore((s) => s.selectedGroupId)
-  const selectGroup = useProjectGroupsStore((s) => s.selectGroup)
+  const storeSelectedGroupId = useProjectGroupsStore((s) => s.selectedGroupId)
+  const selectGroupInStore = useProjectGroupsStore((s) => s.selectGroup)
+  // Home mode (H4): this server's projects under its name, then the ones
+  // you added from your other servers, and the Add foot. An added project
+  // open in this window means no project of this server is.
+  const homeMode = useHomePageMode('projects')
+  const addedOpen = useStore(homeProjectsLive().store, (s) => s.selected)
+  const addedSelected = homeMode ? addedOpen : null
+  const selectedGroupId = addedSelected ? null : storeSelectedGroupId
+  const selectGroup = (id: string): void => {
+    homeProjectsLive().select(null)
+    selectGroupInStore(id)
+  }
+  const windowLabel = useConnectHostStore((s) => homeServerLabel(activeHostKey(s.activeHost)))
+  const [picker, setPicker] = useState<HTMLElement | null>(null)
   const [creating, setCreating] = useState(false)
   // The project list folds to just the selected project (per client).
   const [listOpen, setListOpenRaw] = useState(readListOpen)
@@ -540,12 +559,24 @@ export default function ProjectNav({
         id="projects-nav-list"
         className={cx(
           'overflow-y-auto overflow-x-hidden pb-2',
-          show ? 'flex-shrink min-h-[5rem] max-h-[45%]' : 'flex-1',
+          show && !addedSelected ? 'flex-shrink min-h-[5rem] max-h-[45%]' : 'flex-1',
         )}
         data-projects-list=""
         onScroll={checkMore}
       >
-        {listOpen ? (
+        {listOpen && homeMode ? (
+          <>
+            {/* Home: this server's projects under its name (no tags: the
+                heading names the server), Pinned first. */}
+            {(pinned.length > 0 || unpinned.length > 0) && (
+              <section aria-label={windowLabel} data-home-window-projects="">
+                <NavSubheading>{windowLabel}</NavSubheading>
+                <div className="px-1">{rows([...pinned, ...unpinned])}</div>
+              </section>
+            )}
+            <HomeAddedSection selected={addedSelected} onOpen={(address) => homeProjectsLive().select(address)} />
+          </>
+        ) : listOpen ? (
           <>
             {pinned.length > 0 && (
               <section aria-label="Pinned">
@@ -576,7 +607,7 @@ export default function ProjectNav({
         )}
       </div>
 
-      {show && (
+      {show && !addedSelected && (
         <div
           className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden border-t border-[var(--color-border)] pb-2"
           data-project-section-scroll=""
@@ -590,6 +621,19 @@ export default function ProjectNav({
             onChanged={onChanged}
           />
         </div>
+      )}
+      {homeMode && <AddFromAnotherServerRow onOpen={(opener) => setPicker(opener)} />}
+      {picker && (
+        <AddProjectsPicker
+          onClose={() => {
+            const opener = picker
+            setPicker(null)
+            requestAnimationFrame(() => opener.focus())
+          }}
+          onAdded={(added) => {
+            if (added[0]) focusAddedRow(added[0])
+          }}
+        />
       )}
     </nav>
   )

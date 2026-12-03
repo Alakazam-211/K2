@@ -108,7 +108,7 @@ export function navTabTitle(tab: NavTab, keybindings: Record<string, string>, is
 }
 
 /** Home's pages that are still one server's for now. */
-const HOME_SOON: readonly NavSpot[] = ['projects', 'mail']
+const HOME_SOON: readonly NavSpot[] = ['mail']
 export const ACROSS_SERVERS_SOON = 'Across servers soon'
 
 export interface NavLeftProps {

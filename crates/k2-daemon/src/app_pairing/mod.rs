@@ -153,12 +153,24 @@ pub fn pairing_hosts(service_id: &str) -> Vec<String> {
     for o in origins {
         if let Some(h) = o.strip_prefix("https://").map(|h| h.trim_end_matches('/').to_ascii_lowercase()) {
             let k2_label = suffix.as_deref().is_some_and(|s| h.ends_with(s));
-            if (k2_label || live_custom.contains(&h)) && !out.contains(&h) {
+            if (k2_label || live_custom.contains(&h)) && !under_an_app_edge(&h) && !out.contains(&h) {
                 out.push(h);
             }
         }
     }
     out
+}
+
+/// Whether `host` is a sign-in edge's name, `<anything>.app.<zone>` for a
+/// zone a box's names may be under (or the brand's own app zone). The app
+/// edge answers its own `/.well-known/*` files there, so no App's link
+/// files ever claim such a host. Today no App host can be one (a nested
+/// label is one DNS label, and `app` is a reserved server label), so this
+/// only holds that line if either rule ever changes.
+pub(crate) fn under_an_app_edge(host: &str) -> bool {
+    let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    h.ends_with(k2_core::hosts::WEB_APP_HOST_SUFFIX)
+        || k2_core::hosts::BOX_NAME_ZONES.iter().any(|z| h.ends_with(&format!(".app.{z}")))
 }
 
 /// The hosts pairing serves on for `cfg`: its `hosts` (when set) that are
@@ -359,6 +371,25 @@ mod tests {
         assert_eq!(Off::Box.as_str(), "box_off");
         assert!(confirm_reason("app-push-on", Some("x")).is_none());
         assert_eq!(confirm_reason(CONFIRM_ACTION, None), Some(Err("secretId (the App's service id) is required")));
+    }
+
+    /// No App pairing host is ever a sign-in edge's name: `<x>.app.<zone>`
+    /// in any of our zones or the brand's app zone, in any case, with or
+    /// without a trailing dot. An App's own nested names are not.
+    #[test]
+    fn an_app_edge_name_is_never_a_pairing_host() {
+        let app = k2_core::hosts::APP_ZONE;
+        for z in k2_core::hosts::BOX_NAME_ZONES {
+            for h in [format!("shop.app.{z}"), format!("SHOP.APP.{}", z.to_ascii_uppercase()), format!("a.b.app.{z}."), format!("x.app.{z}")] {
+                assert!(under_an_app_edge(&h), "{h}");
+            }
+            for h in [format!("app.rosson.{z}"), format!("shop.rosson.{z}"), format!("apps.{z}"), format!("myapp.{z}"), format!("shop.rosson-app.{z}")] {
+                assert!(!under_an_app_edge(&h), "{h}");
+            }
+        }
+        assert!(under_an_app_edge(&format!("rosson.{app}")));
+        assert!(!under_an_app_edge("shop.example.com"));
+        assert!(!under_an_app_edge("app.example.com"));
     }
 
     #[test]

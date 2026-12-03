@@ -3,7 +3,11 @@
 //! origin but not its label, and exports no UI file. So at its first launch
 //! after a switch, K5 reads the one key it needs, `k2.connect-hosts.v1`,
 //! from K2's own WebKit localStorage on this Mac: read-only, best-effort,
-//! same user (it is not secret). Only `id` → `label` is taken from it.
+//! same user (it is not secret). Only `id` → `label` and the entry's
+//! sign-in `username` are taken from it: the label for the screens, the
+//! username so a remembered password can sign in again (K2 0.46.20 hands
+//! the password over without it). A forged username can only make that
+//! sign-in fail: the password still goes to the host's bound origin only.
 //!
 //! **Display only.** Addresses, ports and every sign-in come from K2's
 //! proven bundle header; this file is editable by any program of the user
@@ -112,9 +116,20 @@ fn entry_origin(e: &serde_json::Value) -> Option<String> {
     Some(format!("{}://{}:{}", if secure { "https" } else { "http" }, host, port))
 }
 
-/// `host id` → label, from the list's JSON, for the hosts whose entry has
-/// exactly `origins[id]` (the header's origin).
-pub fn labels_from(json: &str, origins: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+/// What K5 takes from one of K2's saved entries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Saved {
+    pub label: String,
+    pub username: Option<String>,
+}
+
+fn clean(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(MAX_LABEL).collect()
+}
+
+/// `host id` → label and username, from the list's JSON, for the hosts
+/// whose entry has exactly `origins[id]` (the header's origin).
+pub fn labels_from(json: &str, origins: &BTreeMap<String, String>) -> BTreeMap<String, Saved> {
     let mut out = BTreeMap::new();
     let Ok(serde_json::Value::Array(list)) = serde_json::from_str::<serde_json::Value>(json) else { return out };
     for e in &list {
@@ -123,10 +138,10 @@ pub fn labels_from(json: &str, origins: &BTreeMap<String, String>) -> BTreeMap<S
         if entry_origin(e).as_deref() != Some(want.as_str()) {
             continue;
         }
-        let Some(label) = e.get("label").and_then(|v| v.as_str()) else { continue };
-        let label: String = label.chars().filter(|c| !c.is_control()).collect::<String>().trim().chars().take(MAX_LABEL).collect();
+        let Some(label) = e.get("label").and_then(|v| v.as_str()).map(clean) else { continue };
+        let username = e.get("username").and_then(|v| v.as_str()).map(clean).filter(|u| !u.is_empty());
         if !label.is_empty() {
-            out.insert(id.to_string(), label);
+            out.insert(id.to_string(), Saved { label, username });
         }
     }
     out
@@ -147,7 +162,8 @@ pub fn apply(rec: &mut super::import_record::ImportRecord, webkit_dir: &Path) ->
     let source = if labels.is_empty() { LABELS_FROM_ORIGIN } else { LABELS_FROM_K2 };
     for s in rec.servers.list.iter_mut() {
         if let Some(l) = labels.get(&s.host_id) {
-            s.label = l.clone();
+            s.label = l.label.clone();
+            s.username = l.username.clone();
         }
     }
     rec.servers.ask_again = rec.servers.list.iter().filter(|s| !s.signed_in).map(|s| s.label.clone()).collect();
@@ -190,7 +206,7 @@ mod tests {
     }
 
     const LIST: &str = r#"[
-        {"id":"a","label":"lab","hostname":"lab.k2.dev","port":443,"secure":true,"token":""},
+        {"id":"a","label":"lab","hostname":"lab.k2.dev","port":443,"secure":true,"token":"","username":"rosson"},
         {"id":"b","label":"studio\u0007","hostname":"10.0.0.5","port":7300,"secure":false},
         {"id":"c","label":"moved","hostname":"evil.example","port":443,"secure":true},
         {"id":"d","label":"v6","hostname":"::1","port":7300,"secure":false}
@@ -200,7 +216,7 @@ mod tests {
         let mut r = ImportRecord::failed("x", "", "0.46.20", 0);
         r.servers.list = [("a", "https://lab.k2.dev:443", true), ("b", "http://10.0.0.5:7300", false), ("c", "https://box-c.k2.dev:443", true), ("d", "http://[::1]:7300", true)]
             .iter()
-            .map(|(id, o, signed)| ServerLine { host_id: id.to_string(), label: o.split("://").nth(1).unwrap().rsplit_once(':').unwrap().0.into(), origin: o.to_string(), server_id: None, signed_in: *signed, has_password: false })
+            .map(|(id, o, signed)| ServerLine { host_id: id.to_string(), label: o.split("://").nth(1).unwrap().rsplit_once(':').unwrap().0.into(), origin: o.to_string(), server_id: None, signed_in: *signed, has_password: false, username: None })
             .collect();
         r
     }
@@ -217,6 +233,8 @@ mod tests {
         // label from the file (an edited file never renames another host).
         assert_eq!(labels, ["lab", "studio", "box-c.k2.dev", "v6"]);
         assert_eq!(rec.servers.ask_again, ["studio"]);
+        assert_eq!(rec.servers.list[0].username.as_deref(), Some("rosson"));
+        assert_eq!(rec.servers.list[1].username, None);
         assert_eq!(rec.label_source, "k2-storage");
         // Addresses never change.
         assert_eq!(rec.servers.list[2].origin, "https://box-c.k2.dev:443");

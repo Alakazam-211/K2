@@ -1779,6 +1779,7 @@ pub fn run() {
             commands::k5_bridge::k5_bridge_cleanup,
             commands::k5_bridge::k5_bridge_open_k5,
             commands::k5_bridge::k5_bridge_has_touch_id,
+            commands::k5_receive::k5_import_record,
             commands::secrets::k2_secret_delete,
             commands::secrets::k2_account_session_set,
             commands::secrets::k2_account_session_get,

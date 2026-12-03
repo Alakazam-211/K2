@@ -156,6 +156,10 @@ pub struct ServerLine {
     /// A sign-in came over for it.
     pub signed_in: bool,
     pub has_password: bool,
+    /// The sign-in's username, from K2's saved entry when it could be read
+    /// (`k2_labels`): a remembered password needs it to sign in again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub username: Option<String>,
 }
 
 /// The servers part.
@@ -256,7 +260,7 @@ impl ImportRecord {
         let list: Vec<ServerLine> = got
             .hosts
             .iter()
-            .map(|h| ServerLine { host_id: h.host_id.clone(), label: host_label(&h.origin), origin: h.origin.clone(), server_id: h.server_id.clone(), signed_in: h.has_token, has_password: h.has_password })
+            .map(|h| ServerLine { host_id: h.host_id.clone(), label: host_label(&h.origin), origin: h.origin.clone(), server_id: h.server_id.clone(), signed_in: h.has_token, has_password: h.has_password, username: None })
             .collect();
         let count = |pre: &str| got.written.iter().filter(|w| w.contains(pre)).count() as u64;
         ImportRecord {

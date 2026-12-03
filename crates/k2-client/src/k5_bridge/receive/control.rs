@@ -66,7 +66,7 @@ pub fn serve(receiver: &mut Receiver<'_>, input: &mut dyn BufRead, output: &mut 
     let mut line = String::new();
     loop {
         line.clear();
-        let n = match input.by_ref().take(MAX_LINE as u64 + 1).read_line(&mut line) {
+        let n = match (&mut *input).take(MAX_LINE as u64 + 1).read_line(&mut line) {
             Ok(n) => n,
             Err(_) => 0,
         };

@@ -187,3 +187,11 @@ fn run_program_feeds_the_secret_on_stdin_only() {
     let e = run_program(&script, "--x", &secret, None, std::time::Duration::from_millis(300)).unwrap_err();
     assert!(e.contains("didn't finish"), "{e}");
 }
+
+/// K5 runs K2's modes by the words K2 0.46.20's binaries take.
+#[cfg(k2_bridge_serve)]
+#[test]
+fn the_retire_words_are_k2s() {
+    assert_eq!(RETIRE_VAULT_ARG, crate::k5_bridge::retire::VAULT_MODE_ARG);
+    assert_eq!(RETIRE_APP_ARG, crate::k5_bridge::retire::APP_MODE_ARG);
+}

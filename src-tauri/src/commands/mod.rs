@@ -21,6 +21,12 @@ pub mod k5_bridge;
 #[cfg(not(k2_bridge_serve))]
 #[path = "k5_bridge_off.rs"]
 pub mod k5_bridge;
+/// What came over from K2 (brand k5); the same command name, empty, elsewhere.
+#[cfg(all(unix, k2_bridge_receive))]
+pub mod k5_receive;
+#[cfg(not(all(unix, k2_bridge_receive)))]
+#[path = "k5_receive_off.rs"]
+pub mod k5_receive;
 // Linux deb/rpm/Arch: in-app download + SHA256SUMS verify + pkexec install
 // + local daemon restart + relaunch (OS integration; SUMS logic in k2-core).
 pub mod linux_pkg_update;

@@ -29,6 +29,11 @@ use std::path::{Path, PathBuf};
 
 use super::import_record::{self, copies, rekey, ImportRecord};
 
+/// K2 0.46.20's two retire modes (`k5_bridge::retire`, compiled into brand
+/// k2 only; the same words, pinned by a test).
+pub const RETIRE_VAULT_ARG: &str = "--retire-k2-vault-keys";
+pub const RETIRE_APP_ARG: &str = "--retire-k2-app-items";
+
 /// What the steps need from the system (the daemon gives the real one).
 pub trait System {
     /// K5's commit marker is in the real `~/.k5`, owned by this K5.
@@ -122,9 +127,9 @@ pub fn run(k5_home: &Path, sys: &dyn System) -> Result<Option<ImportRecord>, Str
     let mut all_ok = true;
     let mut modes: Vec<(&Path, &str)> = Vec::new();
     if rec.vault_key {
-        modes.push((&k2.daemon, super::retire::VAULT_MODE_ARG));
+        modes.push((&k2.daemon, RETIRE_VAULT_ARG));
     }
-    modes.push((&k2.app, super::retire::APP_MODE_ARG));
+    modes.push((&k2.app, RETIRE_APP_ARG));
     for (program, arg) in modes {
         let out = sys.run_retire(program, arg, &secret).unwrap_or_else(|e| serde_json::json!({"mode": &arg[2..], "result": "error", "detail": e}));
         all_ok &= out.get("result").and_then(|r| r.as_str()) == Some("ok");

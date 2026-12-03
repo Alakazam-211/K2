@@ -150,7 +150,7 @@ bite "labels: a planted view is read" "$L" \
 # The control pipe: an endless line ends the run.
 bite "pipe: an endless line is skipped forever" "$C" \
     "            if !rest.ends_with(b\"\\n\") {" "            if false && !rest.ends_with(b\"\\n\") {" \
-    k2-client --lib -- k5_bridge::receive::tests::t8d
+    k2-client --lib -- k5_bridge::receive::tests::the_control_pipe
 # M1 (vault review): one box key change at a time.
 bite "vault: two key changes at once" crates/k2-vault/src/vault.rs \
     "        let _one = self.rotate_lock.lock();" "        let _one = ();" \

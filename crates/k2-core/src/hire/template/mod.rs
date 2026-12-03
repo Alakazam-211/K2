@@ -297,6 +297,32 @@ pub fn check_caller(t: &Template, caller: &HireCaller) -> Result<(), HireError> 
     Ok(())
 }
 
+/// Agent sudo (0.47.1): an agent made from someone else's template is an
+/// outside agent and starts fenced (no root until the owner turns its fence
+/// off). A built-in template is K2's own; a library template is the
+/// hirer's own only when they wrote it (`user:<login>`, the owner token's
+/// `user:<its person>`, an agent's `agent:<handle>`). An API key has no
+/// authorship: every library template is outside to it.
+pub fn is_outside(t: &Template, caller: &HireCaller) -> bool {
+    if t.origin == format::Origin::Builtin {
+        return false;
+    }
+    let me = match caller {
+        HireCaller::Owner => format!("user:{}", crate::person_name::sender_identity_now(crate::person_name::Sender::OwnerToken)),
+        HireCaller::Login { username } => format!("user:{username}"),
+        HireCaller::Agent { workspace_id } => {
+            let db = crate::db::shared();
+            let conn = db.lock();
+            let h: String = conn
+                .query_row("SELECT COALESCE(handle, '') FROM projects WHERE id = ?1", rusqlite::params![workspace_id], |r| r.get(0))
+                .unwrap_or_default();
+            format!("agent:{h}")
+        }
+        HireCaller::ApiKey { .. } => return true,
+    };
+    !t.meta.author.trim().eq_ignore_ascii_case(me.trim())
+}
+
 /// The hirer's display name: the `{{person}}` placeholder. Agents and API
 /// keys hire for the server's owner.
 pub fn person_for(caller: &HireCaller) -> String {

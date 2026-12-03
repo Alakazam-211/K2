@@ -737,3 +737,22 @@ fn template_reapply_with_answers_is_idempotent_and_keeps_edits() {
     assert_eq!(fs::read_to_string(&role_path).unwrap(), mine);
     assert!(out.template.expect("template").hello.is_none(), "the hello went out once");
 }
+
+/// Agent sudo (0.47.1): someone else's library template makes an outside
+/// agent (fenced at hire); a built-in, or the hirer's own, doesn't.
+#[test]
+fn only_someone_elses_library_template_is_outside() {
+    let builtin = builtins().into_iter().next().expect("a built-in").expect("it loads");
+    let alice = HireCaller::Login { username: "alice".into() };
+    let bob = HireCaller::Login { username: "bob".into() };
+    let key = HireCaller::ApiKey { id: "k1".into(), label: None };
+    assert!(!is_outside(&builtin, &alice) && !is_outside(&builtin, &key), "built-ins are K2's own");
+    let mut lib = builtin.clone();
+    lib.origin = Origin::Library;
+    lib.meta.author = "user:alice".into();
+    assert!(!is_outside(&lib, &alice), "the hirer's own template");
+    assert!(is_outside(&lib, &bob), "another person's template");
+    assert!(is_outside(&lib, &key), "an API key has no authorship");
+    lib.meta.author = "agent:scout".into();
+    assert!(is_outside(&lib, &alice), "an agent's template, hired by a person");
+}

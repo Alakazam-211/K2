@@ -300,6 +300,14 @@ fn apply_plan(plan: &Plan, instance_id: &str, caller: &HireCaller, undo: &mut Ve
             Some(t) => {
                 let tpl = super::template::resolve(t)?;
                 super::template::check_caller(&tpl, caller)?;
+                // Agent sudo (0.47.1): someone else's template makes an
+                // outside agent, fenced from its first session (no root).
+                if super::template::is_outside(&tpl, caller) {
+                    let db = crate::db::shared();
+                    let conn = db.lock();
+                    conn.execute("UPDATE projects SET isolation_mode = 'fence' WHERE id = ?1", rusqlite::params![ws_id])
+                        .map_err(|e| HireError::internal(format!("fence {}: {e}", m.handle)))?;
+                }
                 let vars = super::template::bind_params(&tpl, &r.params.clone().unwrap_or_default(), caller)?;
                 let answers = super::template::bind_answers(&tpl, &r.answers.clone().unwrap_or_default())?;
                 let out = super::template::apply::workspace_steps(&super::template::apply::StepInput {

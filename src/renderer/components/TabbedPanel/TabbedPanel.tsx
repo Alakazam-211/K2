@@ -122,7 +122,11 @@ export default function TabbedPanel({
   const thisSide = resizeSide === 'right' ? 'left' : 'right'
   const oppositeSide = thisSide === 'left' ? 'right' : 'left'
   const oppositeLabel = oppositeSide === 'left' ? 'Left' : 'Right'
-  const reorderHelpId = `drawer-tab-reorder-help-${useId()}`
+  const baseId = useId()
+  const reorderHelpId = `drawer-tab-reorder-help-${baseId}`
+  // The tabs and the one panel they switch (`role="tab"` / `role="tabpanel"`).
+  const tabId = (tab: PanelTab): string => `drawer-tab-${baseId}-${tab}`
+  const panelId = `drawer-panel-${baseId}`
 
   // ── Tab order (0.46.13): this client's drag order over the drawer's tabs ──
   const savedOrder = usePanelsStore((s) =>
@@ -230,9 +234,28 @@ export default function TabbedPanel({
     endDrag.current = cleanup
   }
 
+  // Plain Left / Right (and Home / End) move focus between the tabs, round
+  // the ends; Enter or Space opens the focused one (the tab is a button).
+  const moveTabFocus = (e: React.KeyboardEvent, index: number): void => {
+    const n = ordered.length
+    const to =
+      e.key === 'ArrowRight' ? (index + 1) % n
+        : e.key === 'ArrowLeft' ? (index - 1 + n) % n
+          : e.key === 'Home' ? 0
+            : e.key === 'End' ? n - 1
+              : -1
+    if (to < 0) return
+    e.preventDefault()
+    stripRef.current?.querySelector<HTMLElement>(`[data-drawer-tab-id="${ordered[to]}"]`)?.focus()
+  }
+
   // Keyboard reorder on the focused tab: Alt+Left / Alt+Right (the strip is
   // horizontal). Focus follows the tab and the move is announced.
   const handleTabKeyDown = (e: React.KeyboardEvent, index: number): void => {
+    if (!e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
+      moveTabFocus(e, index)
+      return
+    }
     if (!e.altKey || e.metaKey || e.ctrlKey || e.shiftKey) return
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
     e.preventDefault()
@@ -303,57 +326,68 @@ export default function TabbedPanel({
         {/* The open drawer's close toggle sits at the strip's end nearest
             the room (`Layout/DrawerTabBarToggle.tsx`). */}
         {thisSide === 'right' && <DrawerTabBarToggle side="right" placement="drawer" />}
-        {ordered.map((tab, index) => {
-          const dragged = drag !== null && drag.from === index
-          // No drop line on the tab's own spot (dropping there changes nothing).
-          const lineAt =
-            drag !== null && drag.slot !== drag.from && drag.slot !== drag.from + 1 ? drag.slot : null
-          const canMove = ordered.length > 1
-          return (
-            <button
-              key={tab}
-              type="button"
-              data-drawer-tab=""
-              data-drawer-tab-id={tab}
-              data-drawer-tab-index={index}
-              data-selected={activeTab === tab ? '' : undefined}
-              data-dragging={dragged ? '' : undefined}
-              aria-describedby={canMove ? reorderHelpId : undefined}
-              aria-keyshortcuts={canMove ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined}
-              className={`relative no-drag flex-1 h-full px-3 text-[11px] font-medium tracking-wide uppercase transition-colors flex items-center justify-center select-none ${
-                activeTab === tab
-                  ? 'text-[var(--color-text-primary)] border-b border-[var(--color-accent)]'
-                  : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'
-              } ${dragged ? 'opacity-30' : ''}`}
-              onPointerDown={(e) => handleTabPointerDown(e, index)}
-              onKeyDown={(e) => handleTabKeyDown(e, index)}
-              onClick={() => {
-                if (swallowClick.current) {
-                  swallowClick.current = false
-                  return
-                }
-                onTabChange(tab)
-              }}
-              onContextMenu={(e) => handleTabContextMenu(e, tab)}
-            >
-              {lineAt === index && (
-                <span
-                  aria-hidden="true"
-                  data-drawer-tab-drop="before"
-                  className="absolute left-0 top-1 bottom-1 w-[2px] bg-[var(--color-accent)] z-10 pointer-events-none"
-                />
-              )}
-              {lineAt === ordered.length && index === ordered.length - 1 && (
-                <span
-                  aria-hidden="true"
-                  data-drawer-tab-drop="after"
-                  className="absolute right-0 top-1 bottom-1 w-[2px] bg-[var(--color-accent)] z-10 pointer-events-none"
-                />
-              )}
-              {TAB_LABELS[tab]}
-            </button>
-          )
-        })}
+        {/* The tabs' own list. `contents`: it draws no box, so the tabs stay
+            the strip's flex items (Glass's gap, flex-1) beside the toggle,
+            which is not a tab. */}
+        <div role="tablist" aria-label={`${thisSide === 'left' ? 'Left' : 'Right'} drawer`} aria-orientation="horizontal" className="contents">
+          {ordered.map((tab, index) => {
+            const dragged = drag !== null && drag.from === index
+            // No drop line on the tab's own spot (dropping there changes nothing).
+            const lineAt =
+              drag !== null && drag.slot !== drag.from && drag.slot !== drag.from + 1 ? drag.slot : null
+            const canMove = ordered.length > 1
+            return (
+              <button
+                key={tab}
+                type="button"
+                role="tab"
+                id={tabId(tab)}
+                aria-selected={activeTab === tab}
+                aria-controls={panelId}
+                // One stop in the Tab order: the open tab. The arrows reach the rest.
+                tabIndex={activeTab === tab || (!ordered.includes(activeTab) && index === 0) ? 0 : -1}
+                data-drawer-tab=""
+                data-drawer-tab-id={tab}
+                data-drawer-tab-index={index}
+                data-selected={activeTab === tab ? '' : undefined}
+                data-dragging={dragged ? '' : undefined}
+                aria-describedby={canMove ? reorderHelpId : undefined}
+                aria-keyshortcuts={canMove ? 'Alt+ArrowLeft Alt+ArrowRight' : undefined}
+                className={`relative no-drag flex-1 h-full px-3 text-[11px] font-medium tracking-wide uppercase transition-colors flex items-center justify-center select-none ${
+                  activeTab === tab
+                    ? 'text-[var(--color-text-primary)] border-b border-[var(--color-accent)]'
+                    : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'
+                } ${dragged ? 'opacity-30' : ''}`}
+                onPointerDown={(e) => handleTabPointerDown(e, index)}
+                onKeyDown={(e) => handleTabKeyDown(e, index)}
+                onClick={() => {
+                  if (swallowClick.current) {
+                    swallowClick.current = false
+                    return
+                  }
+                  onTabChange(tab)
+                }}
+                onContextMenu={(e) => handleTabContextMenu(e, tab)}
+              >
+                {lineAt === index && (
+                  <span
+                    aria-hidden="true"
+                    data-drawer-tab-drop="before"
+                    className="absolute left-0 top-1 bottom-1 w-[2px] bg-[var(--color-accent)] z-10 pointer-events-none"
+                  />
+                )}
+                {lineAt === ordered.length && index === ordered.length - 1 && (
+                  <span
+                    aria-hidden="true"
+                    data-drawer-tab-drop="after"
+                    className="absolute right-0 top-1 bottom-1 w-[2px] bg-[var(--color-accent)] z-10 pointer-events-none"
+                  />
+                )}
+                {TAB_LABELS[tab]}
+              </button>
+            )
+          })}
+        </div>
         {thisSide === 'left' && <DrawerTabBarToggle side="left" placement="drawer" />}
       </div>
 
@@ -365,7 +399,14 @@ export default function TabbedPanel({
       </span>
 
       {/* Tab content */}
-      <div className="flex-1 min-h-0 overflow-hidden">{children}</div>
+      <div
+        role="tabpanel"
+        id={panelId}
+        aria-labelledby={ordered.includes(activeTab) ? tabId(activeTab) : undefined}
+        className="flex-1 min-h-0 overflow-hidden"
+      >
+        {children}
+      </div>
     </Surface>
   )
 }

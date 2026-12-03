@@ -60,7 +60,7 @@ function shownOrder(): string[] {
 }
 
 function tab(label: string): HTMLElement {
-  return screen.getByRole('button', { name: label })
+  return screen.getByRole('tab', { name: label })
 }
 
 function announced(): string {

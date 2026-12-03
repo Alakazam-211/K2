@@ -32,7 +32,8 @@
 #      darwin_amd64 archive (or FRPC_ARCHIVE_SRC=<that archive>), checked
 #      against the sha256 pinned HERE (FRP_DARWIN_AMD64_SHA256). The frpc
 #      inside must be a thin x86_64 Mach-O (no universal file in the Intel
-#      app).
+#      app) with the sha256 pinned here (FRP_DARWIN_AMD64_FRPC_SHA256).
+#      FRPC_SRC is refused for this triple unless it is that same file.
 #
 # The staged binary lands in src-tauri/binaries/ (gitignored — a ~14MB
 # binary must NOT bloat the repo).
@@ -46,6 +47,10 @@ FRP_VERSION="0.61.1"
 # The darwin_amd64 archive's sha256 (frp's own frp_sha256_checksums.txt for
 # v0.61.1, read 2026-12-03). A FRP_VERSION bump changes it too.
 FRP_DARWIN_AMD64_SHA256="403a0ee5e92f083a863d984b7af1e9d70ba2aaa28e87f42f1fe085adf76b8491"
+# The frpc inside that archive, its own sha256 (extracted 2026-12-03 from the
+# archive above). The staged file is held to this, every run: never to a
+# hash file this script wrote, and never to FRPC_SRC.
+FRP_DARWIN_AMD64_FRPC_SHA256="e4b91421eba6108848ede6ffaf4d64ff1e6dff226a023f9f292829d666f9d916"
 
 # Resolve the Rust target triple. Explicit FRPC_TARGET_TRIPLE wins; then
 # the triple `tauri build` is building for (it sets TAURI_ENV_TARGET_TRIPLE
@@ -166,13 +171,17 @@ stage_from_github() {
 # app's frpc is frp's darwin_amd64 build, checked against the sha256 this
 # script pins (taken from frp's own checksum file), and only a thin x86_64
 # Mach-O is staged.
+frpc_x64_pinned() { # <file>: it is the pinned darwin_amd64 frpc
+    [ -f "$1" ] && [ ! -L "$1" ] && [ "$(shasum -a 256 < "$1" | awk '{ print $1 }')" = "$FRP_DARWIN_AMD64_FRPC_SHA256" ]
+}
 stage_darwin_x64_from_release() {
-    if [ -x "$DEST" ] && [ "$(lipo -archs "$DEST" 2>/dev/null)" = x86_64 ] \
-        && [ -f "$DEST.archive-sha256" ] && [ "$(cat "$DEST.archive-sha256")" = "$FRP_DARWIN_AMD64_SHA256" ] \
-        && [ -f "$DEST.sha256" ] && [ "$(cat "$DEST.sha256")" = "$(shasum -a 256 < "$DEST" | awk '{ print $1 }')" ]; then
-        echo "fetch-frpc: $DEST already staged from frp v$FRP_VERSION darwin_amd64 — nothing to do"
+    # Held to the pin in this script, never to a hash file beside it.
+    rm -f "$DEST.archive-sha256" "$DEST.sha256"
+    if frpc_x64_pinned "$DEST" && [ -x "$DEST" ]; then
+        echo "fetch-frpc: $DEST already staged from frp v$FRP_VERSION darwin_amd64 (pinned sha256) — nothing to do"
         return 0
     fi
+    rm -f "$DEST"
     local base="https://github.com/fatedier/frp/releases/download/v${FRP_VERSION}"
     local dirname="frp_${FRP_VERSION}_darwin_amd64"
     local archive="${dirname}.tar.gz"
@@ -204,9 +213,12 @@ stage_darwin_x64_from_release() {
         echo "fetch-frpc: FATAL — $archive's frpc is '${archs:-not a Mach-O}', not a thin x86_64 Mach-O; refusing" >&2
         exit 1
     fi
+    if ! frpc_x64_pinned "$tmp/${dirname}/frpc"; then
+        echo "fetch-frpc: FATAL — $archive's frpc is not the pinned frpc (sha256 $FRP_DARWIN_AMD64_FRPC_SHA256); refusing" >&2
+        exit 1
+    fi
     install -m 0755 "$tmp/${dirname}/frpc" "$DEST"
-    printf '%s\n' "$FRP_DARWIN_AMD64_SHA256" > "$DEST.archive-sha256"
-    shasum -a 256 < "$DEST" | awk '{ print $1 }' > "$DEST.sha256"
+    frpc_x64_pinned "$DEST" || { echo "fetch-frpc: FATAL — $DEST changed while it was staged; refusing" >&2; rm -f "$DEST"; exit 1; }
     echo "fetch-frpc: staged frp v$FRP_VERSION (darwin amd64, pinned sha256) -> $DEST (${size} bytes)"
 }
 
@@ -245,7 +257,15 @@ stage_windows_from_github() {
     echo "fetch-frpc: staged frp v$FRP_VERSION (windows amd64) -> $DEST (${size} bytes)"
 }
 
-if [ -n "${FRPC_SRC:-}" ]; then
+if [ -n "${FRPC_SRC:-}" ] && [ "$TRIPLE" = x86_64-apple-darwin ]; then
+    # The Intel app's frpc is the pinned one, whoever offers it.
+    frpc_x64_pinned "$FRPC_SRC" || { echo "fetch-frpc: FATAL — FRPC_SRC=$FRPC_SRC is not the pinned frp v$FRP_VERSION darwin_amd64 frpc (sha256 $FRP_DARWIN_AMD64_FRPC_SHA256); refusing" >&2; exit 1; }
+    mkdir -p "$(dirname "$DEST")"
+    rm -f "$DEST" "$DEST.archive-sha256" "$DEST.sha256"
+    install -m 0755 "$FRPC_SRC" "$DEST"
+    frpc_x64_pinned "$DEST" || { echo "fetch-frpc: FATAL — $DEST changed while it was staged; refusing" >&2; rm -f "$DEST"; exit 1; }
+    echo "fetch-frpc: staged the pinned darwin_amd64 frpc from FRPC_SRC -> $DEST"
+elif [ -n "${FRPC_SRC:-}" ]; then
     stage_from_local "$FRPC_SRC"
 else
     case "$TRIPLE" in

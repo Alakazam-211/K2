@@ -33,16 +33,16 @@
 import { createContext, useContext } from 'react'
 
 /** The three materials. */
-export type ZenMaterial = 'glass' | 'tile' | 'solid'
+type ZenMaterial = 'glass' | 'tile' | 'solid'
 /** A glass control's corner: pill 999, round 16, field 22 (Companion's). */
-export type ZenGlassShape = 'pill' | 'round' | 'field'
+type ZenGlassShape = 'pill' | 'round' | 'field'
 
-export const ZEN_MATERIAL_ATTR = 'data-zen-material'
-export const ZEN_GLASS_SHAPE_ATTR = 'data-zen-glass-shape'
+const ZEN_MATERIAL_ATTR = 'data-zen-material'
+const ZEN_GLASS_SHAPE_ATTR = 'data-zen-glass-shape'
 /** On the Zen root: which material set the theme draws. */
-export const ZEN_MATERIALS_ATTR = 'data-zen-materials'
+const ZEN_MATERIALS_ATTR = 'data-zen-materials'
 /** On the Zen root while reduced transparency is on. */
-export const ZEN_REDUCED_TRANSPARENCY_ATTR = 'data-zen-reduced-transparency'
+const ZEN_REDUCED_TRANSPARENCY_ATTR = 'data-zen-reduced-transparency'
 
 export const ZEN_GLASS_RADII: Record<ZenGlassShape, number> = { pill: 999, round: 16, field: 22 }
 
@@ -55,14 +55,14 @@ export const ZEN_MOBILE_GLASS = {
 } as const
 
 /** Light schemes: the same glass, readable on a light canvas. */
-export const ZEN_MOBILE_GLASS_LIGHT = {
+const ZEN_MOBILE_GLASS_LIGHT = {
   fill: 'rgba(255, 255, 255, 0.62)',
   edge: '0.5px solid rgba(0, 0, 0, 0.12)',
   highlight: 'inset 0 1px 0 rgba(255, 255, 255, 0.85)',
 } as const
 
 /** Themes that draw Companion's materials. */
-export const ZEN_MOBILE_MATERIAL_THEMES: ReadonlySet<string> = new Set(['glass'])
+const ZEN_MOBILE_MATERIAL_THEMES: ReadonlySet<string> = new Set(['glass'])
 
 /** The material set a theme draws: "mobile" for Glass, else none. */
 export function zenThemeMaterials(themeName: string | null | undefined): 'mobile' | null {
@@ -76,12 +76,10 @@ export function zenMaterialProps(material: ZenMaterial, shape?: ZenGlassShape): 
 }
 
 export const ZEN_GLASS_PILL_PROPS = zenMaterialProps('glass', 'pill')
-export const ZEN_GLASS_ROUND_PROPS = zenMaterialProps('glass', 'round')
-export const ZEN_GLASS_FIELD_PROPS = zenMaterialProps('glass', 'field')
 export const ZEN_TILE_PROPS = zenMaterialProps('tile')
 /** A tile on a tile (the message box, Send, the drawer's tab) or over the
  *  page (menus, dialogs): the raised surface, still solid. */
-export const ZEN_TILE_RAISED_ATTR = 'data-zen-tile'
+const ZEN_TILE_RAISED_ATTR = 'data-zen-tile'
 export const ZEN_TILE_RAISED_PROPS = { ...ZEN_TILE_PROPS, [ZEN_TILE_RAISED_ATTR]: 'raised' }
 export const ZEN_SOLID_PROPS = zenMaterialProps('solid')
 
@@ -95,9 +93,6 @@ export interface ZenMaterialsState {
 }
 
 export const ZenMaterialsContext = createContext<ZenMaterialsState>({ materials: null, reducedTransparency: false, lightBlur: false })
-
-/** On the Zen root while Light blur is on. */
-export const ZEN_LIGHT_BLUR_ATTR = 'data-zen-light-blur'
 
 export function useZenMaterials(): ZenMaterialsState {
   return useContext(ZenMaterialsContext)
@@ -137,7 +132,7 @@ const under = (root: string, sels: readonly string[], suffix = ''): string => se
 
 /** A solid version of `fill`: the fill over the window's canvas, so a
  *  see-through surface token still paints an opaque tile. */
-export const zenSolidFill = (fill: string): string => `linear-gradient(${fill}, ${fill}), var(--zen-canvas)`
+const zenSolidFill = (fill: string): string => `linear-gradient(${fill}, ${fill}), var(--zen-canvas)`
 
 const blurOff = '-webkit-backdrop-filter: none !important; backdrop-filter: none !important;'
 
@@ -174,7 +169,7 @@ export function zenBlurLayerClass(lightBlur: boolean, i: number): string {
 
 /** The dark tint (the window's canvas) over the blur, same direction:
  *  [% from the light edge, % of the canvas]. */
-export const ZEN_PROGRESSIVE_TINT_STOPS: ReadonlyArray<readonly [number, number]> = [
+const ZEN_PROGRESSIVE_TINT_STOPS: ReadonlyArray<readonly [number, number]> = [
   [0, 0],
   [30, 10],
   [60, 24],
@@ -183,7 +178,7 @@ export const ZEN_PROGRESSIVE_TINT_STOPS: ReadonlyArray<readonly [number, number]
 
 /** Reduced transparency (no blur layers): the tint goes nearly opaque
  *  within 8px of the light edge ([px, % of the canvas]). */
-export const ZEN_PROGRESSIVE_TINT_STOPS_OPAQUE: ReadonlyArray<readonly [number, number]> = [
+const ZEN_PROGRESSIVE_TINT_STOPS_OPAQUE: ReadonlyArray<readonly [number, number]> = [
   [0, 0],
   [2, 40],
   [4, 72],

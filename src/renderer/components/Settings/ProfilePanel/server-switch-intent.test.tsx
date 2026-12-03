@@ -25,7 +25,10 @@ vi.mock('../sections/K2AccountCard', async (orig) => ({
   K2AccountCard: () => <div data-testid="k2-account-stub" />,
 }))
 
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within, configure } from '@testing-library/react'
+// The panel's pages load lazily; a busy test node can take over a second
+// to resolve the first one (the AgentChatPane and PdfTab tests do the same).
+configure({ asyncUtilTimeout: 5_000 })
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { useSettingsStore } from '@/stores/settings'
 import ProfilePanel from './ProfilePanel'

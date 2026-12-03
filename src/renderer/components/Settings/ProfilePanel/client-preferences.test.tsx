@@ -54,7 +54,10 @@ vi.mock('./pages/BackgroundPage', () => ({ default: () => <div data-testid="back
 vi.mock('./pages/AccessibilityPage', () => ({ default: () => <div data-testid="accessibility-stub" /> }))
 vi.mock('./pages/GardensPage', () => ({ default: () => <div data-testid="gardens-stub" /> }))
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, configure } from '@testing-library/react'
+// The panel's pages load lazily; a busy test node can take over a second
+// to resolve the first one (the AgentChatPane and PdfTab tests do the same).
+configure({ asyncUtilTimeout: 5_000 })
 import ProfilePanel from './ProfilePanel'
 import { PANEL_GROUP_TITLES, PROFILE_PANEL_GROUPS } from './profile-panel-pages'
 import { panelTargetFor } from '../settings-open-router'

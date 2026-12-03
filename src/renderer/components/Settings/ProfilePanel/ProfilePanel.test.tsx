@@ -37,7 +37,10 @@ vi.mock('../sections/K2ConnectSection', async (orig) => ({
   K2ConnectSection: ({ panel }: { panel?: string }) => <div data-testid="k2-connect-stub" data-panel={panel} />,
 }))
 
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, configure } from '@testing-library/react'
+// The panel's pages load lazily; a busy test node can take over a second
+// to resolve the first one (the AgentChatPane and PdfTab tests do the same).
+configure({ asyncUtilTimeout: 5_000 })
 import ProfilePanel from './ProfilePanel'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { PANEL_GROUP_TITLES, PROFILE_PANEL_GROUPS, profilePanelNav } from './profile-panel-pages'

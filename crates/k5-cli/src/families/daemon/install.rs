@@ -114,6 +114,45 @@ pub fn not_own(brand: &str, bytes: &[u8]) -> Option<String> {
     }
 }
 
+/// What sits at the path an install would replace, read (never run).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AtTarget {
+    /// Nothing there (not found): a first install.
+    Absent,
+    /// A daemon carrying `brand`'s mark.
+    Own,
+    /// Another product's daemon: the mark it carries, or `"none"`.
+    Foreign(String),
+    /// Something there that can't be read (permissions, a directory, a
+    /// link loop): refused, never taken as absent (the Steward, 12-03).
+    Unreadable(String),
+}
+
+/// Reads what's at `path` and says whose it is for `brand`. Only "not
+/// found" counts as absent; any other read error is [`AtTarget::Unreadable`].
+pub fn at_target(brand: &str, path: &Path) -> AtTarget {
+    match std::fs::read(path) {
+        Ok(bytes) => match not_own(brand, &bytes) {
+            None => AtTarget::Own,
+            Some(found) => AtTarget::Foreign(found),
+        },
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => AtTarget::Absent,
+        Err(e) => AtTarget::Unreadable(e.to_string()),
+    }
+}
+
+/// The refusal when what's at `path` can't be read (`err`): it may be
+/// another product's daemon, so this build doesn't replace it.
+pub fn unreadable_lines(path: &str, err: &str) -> [String; 3] {
+    [
+        format!("Couldn't read {path} to check whose daemon it is: {err}"),
+        format!(
+            "{PRODUCT} doesn't replace a daemon it can't check. Nothing was downloaded or changed."
+        ),
+        format!("Fix its permissions or move it aside, then run {CLI} daemon install again."),
+    ]
+}
+
 /// The refusal when the daemon at `path` (brand mark `found`) is another
 /// product's: this build doesn't install itself in its place.
 pub fn taken_lines(path: &str, found: &str) -> [String; 3] {
@@ -808,9 +847,14 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
     // Never in another product's place (every brand but k2): the daemon
     // already there must be this build's.
     if CHECKS_MARK {
-        if let Ok(bytes) = std::fs::read(&bin_path) {
-            if let Some(found) = not_own(k2_client::brand::BRAND_ID, &bytes) {
+        match at_target(k2_client::brand::BRAND_ID, Path::new(&bin_path)) {
+            AtTarget::Absent | AtTarget::Own => {}
+            AtTarget::Foreign(found) => {
                 let [a, b, c] = taken_lines(&bin_path, &found);
+                fail!(Exit::Error; a, b, c);
+            }
+            AtTarget::Unreadable(err) => {
+                let [a, b, c] = unreadable_lines(&bin_path, &err);
                 fail!(Exit::Error; a, b, c);
             }
         }
@@ -1073,6 +1117,57 @@ mod tests {
         let [d, e] = foreign_download_lines("https://dl.example.invalid/k2-daemon", "k2");
         assert!(d.contains("(brand mark: k2)"), "{d}");
         assert_eq!(e, "Refusing to install. Nothing was changed.");
+    }
+
+    /// The Steward's NIT (12-03): only "not found" is absent. Something at
+    /// the target that can't be read (here a directory and a link loop,
+    /// both unreadable whoever runs the test, root included) is refused,
+    /// never taken as no daemon; a missing path is absent; a readable one
+    /// is judged by its mark. The refusal names the path and the error,
+    /// and run() refuses on it.
+    #[test]
+    fn an_unreadable_daemon_at_the_target_is_refused_not_absent() {
+        let d = std::env::temp_dir().join(format!("k5-install-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).expect("scratch");
+        let missing = d.join("k2-daemon-missing");
+        assert_eq!(at_target("k5", &missing), AtTarget::Absent);
+        let own = d.join("k2-daemon-own");
+        std::fs::write(&own, marked("k5")).expect("write own");
+        assert_eq!(at_target("k5", &own), AtTarget::Own);
+        let theirs = d.join("k2-daemon-theirs");
+        std::fs::write(&theirs, marked("k2")).expect("write theirs");
+        let want = AtTarget::Foreign("k2".to_string());
+        assert_eq!(at_target("k5", &theirs), want);
+        let a_dir = d.join("k2-daemon-a-dir");
+        std::fs::create_dir(&a_dir).expect("dir");
+        let got = at_target("k5", &a_dir);
+        let named = matches!(got, AtTarget::Unreadable(ref e) if !e.is_empty());
+        assert!(named, "{got:?}");
+        #[cfg(unix)]
+        {
+            let looped = d.join("k2-daemon-loop");
+            std::os::unix::fs::symlink(&looped, &looped).expect("loop");
+            let got = at_target("k5", &looped);
+            assert!(matches!(got, AtTarget::Unreadable(_)), "{got:?}");
+        }
+        let denied = "Permission denied (os error 13)";
+        let path = "/home/u/.local/bin/k2-daemon";
+        let [a, b, c] = unreadable_lines(path, denied);
+        assert_eq!(
+            a,
+            format!("Couldn't read {path} to check whose daemon it is: {denied}")
+        );
+        let tail = "doesn't replace a daemon it can't check. Nothing was downloaded or changed.";
+        assert!(b.ends_with(tail), "{b}");
+        assert!(c.contains("daemon install again"), "{c}");
+        let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/families/daemon/install.rs");
+        let src = std::fs::read_to_string(here).expect("read");
+        assert!(
+            src.contains("AtTarget::Unreadable(err) => {\n                let [a, b, c] = unreadable_lines(&bin_path, &err);\n                fail!(Exit::Error; a, b, c);"),
+            "run() refuses an unreadable target"
+        );
+        std::fs::remove_dir_all(&d).expect("clean up");
     }
 
     /// The checks sit before the dry run (the daemon already there) and

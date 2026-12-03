@@ -1284,10 +1284,11 @@ export const useConnectHostStore = create<ConnectHostState>((set, get) => ({
     persistHosts(next)
     // MS61: an edit of the ACTIVE entry refreshes `activeHost`, so the
     // request layer and the App key see the new address. A missing token
-    // on the edited copy never drops the live session.
+    // on the edited copy keeps the live session only for the same login at
+    // the same address; otherwise the window signs in again.
     const editsActive = activeHost !== 'local' && activeHost.id === host.id
     if (editsActive) {
-      const token = host.token.length > 0 ? host.token : activeHost.token
+      const token = host.token.length > 0 ? host.token : sameLoginAt(activeHost, host) ? activeHost.token : ''
       set({ hosts: next, activeHost: { ...host, token } })
     } else {
       set({ hosts: next })

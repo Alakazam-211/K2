@@ -24,7 +24,7 @@ import {
 } from '@/kessel/daemon-ws'
 import { isWebClient } from '@/lib/is-web'
 import { hasConfirmToken, presenceAskOf, presenceHost, presenceToken, type PresenceAsk } from '@/lib/presence-confirm'
-import { assertScopeMayPost, homeScopeIsKeyOnly, HomeKeyOnlyError, type ServerScope } from '@/kessel/server-scope'
+import { assertScopeMayPost, homeScopeIsKeyOnly, homeTokenUnconfirmed, HomeKeyOnlyError, type ServerScope } from '@/kessel/server-scope'
 import { assertServerScope } from '@/kessel/assert-scope'
 import type { ConnectHost } from '@/stores/connect-host'
 import { useConnectHostStore } from '@/stores/connect-host'
@@ -412,6 +412,9 @@ async function cliFetch(
         throwIfHostSwitched(scope, startedKey)
         const creds = await scope.creds()
         throwIfHostSwitched(scope, startedKey)
+        // Home: again with the token this attempt sends (it can change
+        // during the slot wait, or by a replay after a revival).
+        if (scope.homeView && homeTokenUnconfirmed(scope, creds.token)) throw new HomeKeyOnlyError(scope.hostKey)
         lastCreds = creds
         const { url, init } = build(creds)
         lastUrl = url

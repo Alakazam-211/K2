@@ -13,6 +13,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 import { HOME_PROJECT_WRITES, HOME_PROJECT_WRITE_ROUTES, HOME_TICKET_WRITES, HOME_TICKET_WRITE_ROUTES } from '@/kessel/home-writes'
 import {
+  HomeKeyOnlyError,
   HomeWriteRefusedError,
   assertScopeMayWrite,
   homeProjectScope,
@@ -146,6 +147,19 @@ describe('Home view scopes', () => {
 })
 
 describe('writes go home, with only that server’s token (T5, T6)', () => {
+  it('the token checked again as it is sent: one swapped in during the wait is refused, nothing sent', async () => {
+    const seen = captureFetch()
+    // The pool confirmed B's tok-b only.
+    setOwnerKeyProbe((_k, token) => token !== 'tok-b')
+    const scope = homeTicketScope(scopeForHost(B))
+    const sent = daemonCliPost(scope, 'feedback/comment', { id: 't1', body: 'hi' })
+    // Before the request leaves (it waits for a slot first), B is signed in
+    // again with another token.
+    useConnectHostStore.setState({ hosts: [{ ...B, token: 'tok-b2' }, C] } as never)
+    await expect(sent).rejects.toBeInstanceOf(HomeKeyOnlyError)
+    expect(seen).toEqual([])
+  })
+
   it('answering B’s ticket with the window on this computer: one POST, to B, with B’s token', async () => {
     const seen = captureFetch(() => ({ ok: true, id: 't1', delivered: true }))
     const t = homeTicketScope(scopeForHost(B))

@@ -654,8 +654,9 @@ export function createHostPool(deps: HostPoolDeps): HostPool {
       if (!fresh || fresh.token.length === 0) return
       return loginHalf(hostKey, base, fresh.token, false)
     }
-    // whoami: is the login alive, and its role there (MS83). An older or
-    // flaky server that does not answer it still gets the summary read.
+    // whoami: is the login alive, and its role there (MS83). On another
+    // server the summary is read only with a token its whoami just confirmed
+    // as a login (below).
     const who = await whoami(hostKey, base, token)
     if (who.kind === 'dead') return onDead()
     if (who.kind === 'alive' && who.mustChange) {
@@ -668,10 +669,11 @@ export function createHostPool(deps: HostPoolDeps): HostPool {
       return
     }
     const role = who.kind === 'alive' ? who.role : read(hostKey).role
-    // A token that is the server's owner key, not a login: the login half
-    // stops here (no presence read with the key).
-    if (!isLocal && who.kind === 'alive' && read(hostKey).ownerKey === true) {
-      write(hostKey, { auth: 'ok', authNote: null, role, presence: null })
+    // Another server's token not confirmed as a login by this whoami (the
+    // owner key, or a whoami that failed or said nothing): the login half
+    // stops here, with no presence read.
+    if (!isLocal && homeLoginUnconfirmed(read(hostKey), token)) {
+      write(hostKey, who.kind === 'alive' ? { auth: 'ok', authNote: null, role, presence: null } : { presence: null })
       return
     }
     // §8.1: a Voice & Chat only login reads no presence (the daemon answers

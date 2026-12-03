@@ -302,13 +302,14 @@ describe('the owner key held as a login', () => {
     ['whoami answers a 200 that isn\u2019t JSON', 'garbage'],
     ['whoami answers with no owner field', 'no-owner'],
   ] as const) {
-    it(`${name}: not known to be a login, so Home refuses it`, async () => {
+    it(`${name}: not known to be a login, so Home refuses it and no presence is read`, async () => {
       const d = B()
       d.whoamiFault = fault
       const w = makeWindow('w1', [hostFor(B_BASE)])
       const e = await w.pool.check('b.k2.dev')
       expect(e.ownerKey).toBeNull()
       expect(homeLoginUnconfirmed(e, 'tok-0')).toBe(true)
+      expect(d.paths).not.toContain('/cli/presence/summary')
     })
   }
 

@@ -225,6 +225,35 @@ describe('Edit on a server saved with only its key (Kessel Steward N1)', () => {
     expect(st.activeHost !== 'local' && st.activeHost.token).toBe('')
   })
 
+  // The window on that very server (a remote activeHost): Settings there
+  // shows its peers, not this list, so this is the store's own rule, which
+  // every caller of addHost (this section's Save among them) goes through.
+  it('the window’s own server saved with a new address or username and no token: the window drops its token too', () => {
+    for (const edited of [
+      { ...base, hostname: 'other.k2.dev', token: '' },
+      { ...base, port: 8443, token: '' },
+      { ...base, username: 'zoe', token: '' },
+    ]) {
+      useConnectHostStore.setState({ activeHost: base, hosts: [base] } as never)
+      expect(useConnectHostStore.getState().addHost(edited)).toBe(true)
+      const active = useConnectHostStore.getState().activeHost
+      expect(active !== 'local' && active.hostname).toBe(edited.hostname)
+      expect(active !== 'local' && active.token, JSON.stringify(edited)).toBe('')
+    }
+  })
+
+  it('the window’s own server saved with the same login and address (a rename) keeps the window’s session', () => {
+    useConnectHostStore.setState({ activeHost: base, hosts: [base] } as never)
+    useConnectHostStore.getState().addHost({ ...base, label: 'z3 box', token: '' })
+    const active = useConnectHostStore.getState().activeHost
+    expect(active !== 'local' && active.label).toBe('z3 box')
+    expect(active !== 'local' && active.token).toBe('t')
+    // A fresh sign-in's token is always taken.
+    useConnectHostStore.getState().addHost({ ...base, hostname: 'other.k2.dev', token: 'fresh' })
+    const after = useConnectHostStore.getState().activeHost
+    expect(after !== 'local' && after.token).toBe('fresh')
+  })
+
   it('an edit that keeps the same login keeps its session', async () => {
     show(base)
     await menuLabels()

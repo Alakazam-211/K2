@@ -462,6 +462,14 @@ export function setOwnerKeyProbe(probe: (hostKey: string, token: string) => bool
   ownerKeyProbe = probe
 }
 
+/** The same rule for the token a request is about to carry (cliFetch reads
+ *  creds after its slot wait, and again on a replay): refuse unless the
+ *  pool confirmed that very token as a login. */
+export function homeTokenUnconfirmed(scope: ServerScope, token: string): boolean {
+  if (!scope.isRemote) return false
+  return !token || ownerKeyProbe(scope.hostKey, token)
+}
+
 /** A Home view's scope on a saved server held by its raw owner key: a
  *  legacy saved server with no username, or one whose username was typed
  *  in later while the token stayed the key (that server's whoami says

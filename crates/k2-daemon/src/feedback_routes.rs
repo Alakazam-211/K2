@@ -1438,23 +1438,29 @@ pub(crate) fn handle_create_gated(body: &[u8], skin: Option<&SkinPass>, door: Cr
 /// The names in `assignees` that are not users on this server: the host
 /// owner (the literal `owner` or the owner display name) or a stored
 /// Connect user, the same people `k2 connections list --users` prints.
-/// If the user store can't be read, nothing is reported (a broken store
-/// must not make every assignee look unknown).
 fn unknown_assignees_here(assignees: &[String]) -> Vec<String> {
     if assignees.is_empty() {
         return Vec::new();
     }
     let owner = crate::workspace_msg::resolve_owner_from();
-    match k2_core::connect_users::list_people_for_agents(&owner) {
-        Ok(rows) => {
-            let known: Vec<String> = rows.into_iter().map(|r| r.username).collect();
-            k2_core::feedback_brief::unknown_assignees(assignees, &known)
-        }
+    let people = k2_core::connect_users::list_people_for_agents(&owner)
+        .map(|rows| rows.into_iter().map(|r| r.username).collect());
+    unknown_assignees_given(assignees, &owner, people)
+}
+
+/// `unknown_assignees_here` with the people list already read. Fails
+/// closed: when the list can't be read, only the owner counts as known
+/// (the literal `owner` and the owner display name), so no other name is
+/// taken on trust.
+fn unknown_assignees_given(assignees: &[String], owner: &str, people: Result<Vec<String>, String>) -> Vec<String> {
+    let known: Vec<String> = match people {
+        Ok(known) => known,
         Err(e) => {
-            k2_core::log_debug!("[feedback] assignee check skipped: people list failed: {e}");
-            Vec::new()
+            k2_core::log_debug!("[feedback] people list failed; only the owner counts as known: {e}");
+            vec![owner.to_string()]
         }
-    }
+    };
+    k2_core::feedback_brief::unknown_assignees(assignees, &known)
 }
 
 fn resolve_create_project(
@@ -3685,6 +3691,17 @@ mod tests {
     /// user here, and stores nothing; a name already on the ticket (a
     /// login removed since) may stay, with the warning (POST-only: the GET
     /// chain 405s).
+    /// The people list can't be read: every name but the owner's is
+    /// unknown (fails closed), never all known.
+    #[test]
+    fn unknown_assignees_fail_closed_when_the_people_list_fails() {
+        let names = vec!["owner".to_string(), "Pat".to_string(), "zed".to_string()];
+        let failed = unknown_assignees_given(&names, "Pat", Err("store locked".to_string()));
+        assert_eq!(failed, vec!["zed".to_string()]);
+        let read = unknown_assignees_given(&names, "Pat", Ok(vec!["Pat".to_string(), "zed".to_string()]));
+        assert!(read.is_empty(), "{read:?}");
+    }
+
     #[test]
     fn assign_refuses_a_new_unknown_user() {
         let (name, path) = unique("assign-unknown");

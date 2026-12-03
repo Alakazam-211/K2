@@ -2521,12 +2521,14 @@ fn resolve_project_id(conn: &rusqlite::Connection, project: &str) -> Result<Stri
 /// The workspace keys `/cli/tunnel/subdomains/{claim,unclaim}` read.
 const WORKSPACE_TARGET_KEYS: &[&str] = &["project", "project_path"];
 
-/// `/cli/tunnel/subdomains/{claim,unclaim}` from a Member login that names
-/// a workspace (`project=` / `project_path=`): 403 `admin_required`, with
-/// nothing read or written. Which workspace holds a nested address is an
-/// Owner or Admin decision; the owner token and Owner/Admin logins keep
-/// it. Agents never reach these routes (`token_ok` refuses a passport):
-/// they use `/cli/publish/subdomain/*`, which stamps their own workspace.
+/// `/cli/tunnel/subdomains/{claim,unclaim}` from a Member login that sends
+/// a workspace key (`project=` / `project_path=`, whatever its value, so
+/// this check and `need_project` never read it differently): 403
+/// `admin_required`, with nothing read or written. Which workspace holds a
+/// nested address is an Owner or Admin decision; the owner token and
+/// Owner/Admin logins keep it. Agents never reach these routes (`token_ok`
+/// refuses a passport): they use `/cli/publish/subdomain/*`, which stamps
+/// their own workspace.
 pub fn member_workspace_target_refusal(
     caller: &crate::label_owner::Caller,
     params: &HashMap<String, String>,
@@ -2534,9 +2536,7 @@ pub fn member_workspace_target_refusal(
     if *caller != crate::label_owner::Caller::Member {
         return None;
     }
-    let named = WORKSPACE_TARGET_KEYS
-        .iter()
-        .any(|k| params.get(*k).is_some_and(|v| !v.trim().is_empty()));
+    let named = WORKSPACE_TARGET_KEYS.iter().any(|k| params.contains_key(*k));
     if !named {
         return None;
     }

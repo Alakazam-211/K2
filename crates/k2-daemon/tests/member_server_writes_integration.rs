@@ -541,6 +541,16 @@ async fn a_member_names_no_workspace_on_nested_addresses() {
     assert_member_refused("claim a free address (member)", &r);
     let r = subdomain(port, "claim", &member, &format!("label={free}&project_path={ws_b}"));
     assert_member_refused("claim with project_path (member)", &r);
+    // A blank or empty workspace key is refused the same way: the check
+    // looks at the key, not its value.
+    for verb in ["claim", "unclaim"] {
+        for key in ["project", "project_path"] {
+            for value in ["%20", ""] {
+                let r = subdomain(port, verb, &member, &format!("label={held}&{key}={value}"));
+                assert_member_refused(&format!("{verb} with {key}='{value}' (member)"), &r);
+            }
+        }
+    }
     // Without a workspace: owner/admin only, as before.
     let r = subdomain(port, "unclaim", &member, &format!("label={held}"));
     assert_eq!(r.status, 403, "unclaim without project (member): {}", r.body);

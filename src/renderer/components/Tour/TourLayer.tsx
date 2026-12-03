@@ -1,0 +1,348 @@
+// The guided tour's layer: one portal holding the dim with its hole, the
+// ring, and the callout (TourCallout). It draws what the runner
+// (lib/tours/runner) says, in the window that started the tour.
+//
+// - The dim is `--color-scrim`, no blur, one even-odd SVG path: presses
+//   inside the hole reach the live app, presses on the dim do nothing.
+//   While a step is still looking for its target the dim stays up but lets
+//   every press through.
+// - The hole is the target plus 6 px, joined with the step's opened surface
+//   while it's up. Its corners follow the look (`<html data-style>`):
+//   rounded in Glass (the target's radius plus 6, a pill stays a pill), cut
+//   in Terminal (`--chamfer-control`, `--chamfer-surface` on panels).
+// - The ring is a 1 px `--color-bg-canvas` gap and a 2 px `--color-accent`
+//   edge just outside the hole. It follows scroll, resize and the app zoom
+//   (measured every frame, through `clientRectToCss` / `cssViewport`).
+// - Layer: TOUR_DIM_Z, above every dialog, menu, panel and toast. It claims
+//   the window in the Browser overlay arbiter, so a native Browser or
+//   Design page freezes under it for the length of the tour.
+
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useTourRunner, currentTourStep, nextStep, backStep, stopTour } from '@/lib/tours/runner'
+import {
+  RING_EDGE,
+  RING_GAP,
+  boundsOf,
+  cornerFor,
+  dimPath,
+  easingFn,
+  grow,
+  growCorner,
+  holeBoxes,
+  lerpBox,
+  outlinePath,
+  type Box,
+  type CornerShape,
+} from '@/lib/tours/hole'
+import { TOUR_LAYER_ATTR, isHiddenElement, targetStillShown } from '@/lib/tours/pick-target'
+import { clientRectToCss, cssViewport } from '@/lib/app-zoom'
+import { useBrowserOverlay } from '@/lib/browser-overlay'
+import { mediumMotionTiming } from '@/lib/motion-timing'
+import { TOUR_DIM_Z } from '@/lib/overlay-layers'
+import { useReducedMotion } from '@/hooks/useReducedMotion'
+import { useDialogCancel } from '@/components/ui/dialog-cancel'
+import { TourCallout } from './TourCallout'
+import { fadeIn, fadeOut, pulseRing } from './tour-motion'
+
+export interface TourFrame {
+  viewport: { width: number; height: number }
+  /** The target's own box (CSS px). */
+  target: Box
+  /** The opened surface's box while it's up. */
+  opened: Box | null
+  shape: CornerShape
+}
+
+function cssBox(el: Element): Box {
+  const r = clientRectToCss(el.getBoundingClientRect())
+  return { left: r.left, top: r.top, width: r.width, height: r.height }
+}
+
+function px(raw: string): number {
+  const v = parseFloat(raw)
+  return Number.isFinite(v) ? v : 0
+}
+
+/** The active look: Terminal cuts corners; everything else rounds them. */
+export function activeLook(): 'terminal' | 'glass' {
+  return document.documentElement.getAttribute('data-style') === 'terminal' ? 'terminal' : 'glass'
+}
+
+/** The opened surface's box, when one matching the selector is drawn. */
+function openedBox(selector: string | undefined): Box | null {
+  if (!selector) return null
+  for (const el of document.querySelectorAll(selector)) {
+    if (isHiddenElement(el)) continue
+    const b = cssBox(el)
+    if (b.width > 0 && b.height > 0) return b
+  }
+  return null
+}
+
+/** Everything the layer draws for `target` right now. */
+export function measureFrame(target: HTMLElement, opened: string | undefined): TourFrame {
+  const box = cssBox(target)
+  const cs = getComputedStyle(target)
+  const radiusRaw = cs.borderTopLeftRadius ?? ''
+  const radius = radiusRaw.trim().endsWith('%') ? Infinity : px(radiusRaw)
+  const root = getComputedStyle(document.documentElement)
+  const shape = cornerFor({
+    look: activeLook(),
+    target: box,
+    targetRadius: radius,
+    targetChamfer: target.getAttribute('data-k2-chamfer'),
+    tokens: {
+      chamferControl: px(root.getPropertyValue('--chamfer-control')) || 5,
+      chamferSurface: px(root.getPropertyValue('--chamfer-surface')) || 7,
+      radiusSelector: px(root.getPropertyValue('--radius-selector')),
+    },
+  })
+  return { viewport: cssViewport(), target: box, opened: openedBox(opened), shape }
+}
+
+function frameKey(f: TourFrame | null): string {
+  if (!f) return ''
+  const b = (x: Box | null): string => (x ? `${x.left},${x.top},${x.width},${x.height}` : '-')
+  const s = f.shape.kind === 'round' ? `r${f.shape.r}` : `c${f.shape.c}`
+  return `${f.viewport.width}x${f.viewport.height}|${b(f.target)}|${b(f.opened)}|${s}`
+}
+
+function onScreen(b: Box, vp: { width: number; height: number }): boolean {
+  return b.left + b.width > 0 && b.top + b.height > 0 && b.left < vp.width && b.top < vp.height
+}
+
+/** The paths for a frame: the dim with its hole, and the ring's two edges. */
+export function framePaths(f: TourFrame): { dim: string; gap: string; edge: string; ring: Box } {
+  const hole = holeBoxes(f.target, f.opened)
+  const gapAt = RING_GAP / 2
+  const edgeAt = RING_GAP + RING_EDGE / 2
+  const ringOuter = boundsOf(hole.map((b) => grow(b, RING_GAP + RING_EDGE))) ?? grow(f.target, 9)
+  return {
+    dim: dimPath(f.viewport, hole, f.shape),
+    gap: outlinePath(
+      hole.map((b) => grow(b, gapAt)),
+      growCorner(f.shape, gapAt),
+    ),
+    edge: outlinePath(
+      hole.map((b) => grow(b, edgeAt)),
+      growCorner(f.shape, edgeAt),
+    ),
+    ring: ringOuter,
+  }
+}
+
+const swallow = (e: React.SyntheticEvent): void => {
+  e.preventDefault()
+  e.stopPropagation()
+}
+
+export default function TourLayer(): React.JSX.Element | null {
+  const status = useTourRunner((s) => s.status)
+  const phase = useTourRunner((s) => s.phase)
+  const target = useTourRunner((s) => s.target)
+  const stepKey = useTourRunner((s) => s.stepKey)
+  const index = useTourRunner((s) => s.index)
+  const count = useTourRunner((s) => s.steps.length)
+  const step = useTourRunner((s) => currentTourStep(s))
+  const reduced = useReducedMotion()
+  const active = status === 'running' && step !== null
+  const shown = active && phase === 'shown' && target !== null
+
+  const [frame, setFrame] = useState<TourFrame | null>(null)
+  /** The last frame, kept for the dim's fade-out after the tour ends. */
+  const [ghost, setGhost] = useState<TourFrame | null>(null)
+  const lastFrame = useRef<TourFrame | null>(null)
+  const layerRef = useRef<SVGSVGElement>(null)
+  const ringRef = useRef<SVGGElement>(null)
+  const glide = useRef<{ from: Box; start: number; duration: number; ease: (t: number) => number } | null>(null)
+  const prev = useRef<{ el: HTMLElement; box: Box } | null>(null)
+
+  useBrowserOverlay({ active, fullscreen: true, kind: 'modal', ref: layerRef })
+
+  // A new target for a new step: glide from the last one when both are on
+  // screen (and motion is allowed); otherwise it just arrives.
+  useLayoutEffect(() => {
+    if (!shown || !target) return
+    const before = prev.current
+    glide.current = null
+    if (!reduced && before && before.el !== target && targetStillShown(before.el) && onScreen(before.box, cssViewport())) {
+      const t = mediumMotionTiming()
+      glide.current = { from: before.box, start: performance.now(), duration: t.duration, ease: easingFn(t.easing) }
+    }
+  }, [shown, target, stepKey, reduced])
+
+  // Measure every frame while a step is drawn: scroll, resize, the zoom and
+  // a menu opening all move or reshape the hole.
+  useEffect(() => {
+    if (!shown || !target) return
+    let raf = 0
+    let key = ''
+    const loop = (): void => {
+      const measured = measureFrame(target, step?.opened)
+      let drawn = measured
+      const g = glide.current
+      if (g) {
+        const t = Math.min(1, (performance.now() - g.start) / Math.max(1, g.duration))
+        drawn = { ...measured, target: lerpBox(g.from, measured.target, g.ease(t)) }
+        if (t >= 1) glide.current = null
+      }
+      prev.current = { el: target, box: measured.target }
+      const k = frameKey(drawn)
+      if (k !== key) {
+        key = k
+        lastFrame.current = drawn
+        setFrame(drawn)
+      }
+      raf = requestAnimationFrame(loop)
+    }
+    loop()
+    return () => cancelAnimationFrame(raf)
+  }, [shown, target, step?.opened])
+
+  // Drawn: a step is shown and measured (the ring and dim are in the DOM).
+  const ready = shown && frame !== null
+
+  // The ring's pulse on each arrival.
+  useLayoutEffect(() => {
+    if (!ready) return
+    pulseRing(ringRef.current, reduced)
+    // Only when a step arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stepKey, ready])
+
+  // The dim fades in once, when the tour first draws.
+  const dimUp = useRef(false)
+  useLayoutEffect(() => {
+    if (ready && !dimUp.current) {
+      dimUp.current = true
+      fadeIn(layerRef.current, reduced)
+    }
+  }, [ready, reduced])
+
+  // Esc while a step is still looking for its target (the callout, which
+  // owns Esc otherwise, isn't up then).
+  useDialogCancel(active && !ready ? stopTour : undefined, false, { pressOutside: false })
+
+  // The tour ended (Stop, Done, Zen): fade the dim out from its last frame.
+  useEffect(() => {
+    if (active) return
+    dimUp.current = false
+    prev.current = null
+    setFrame(null)
+    if (lastFrame.current) {
+      setGhost(lastFrame.current)
+      lastFrame.current = null
+    }
+  }, [active])
+  const ghostRef = useRef<SVGSVGElement>(null)
+  useLayoutEffect(() => {
+    if (!ghost) return
+    const anim = fadeOut(ghostRef.current, reduced)
+    if (!anim) {
+      setGhost(null)
+      return
+    }
+    let gone = false
+    void anim.finished.then(
+      () => !gone && setGhost(null),
+      () => !gone && setGhost(null),
+    )
+    return () => {
+      gone = true
+    }
+  }, [ghost, reduced])
+
+  const onNext = useCallback(() => nextStep(), [])
+  const onBack = useCallback(() => backStep(), [])
+  const onStop = useCallback(() => stopTour(), [])
+
+  if (!active) {
+    if (!ghost) return null
+    return createPortal(
+      <svg
+        ref={ghostRef}
+        aria-hidden="true"
+        data-testid="tour-ghost"
+        {...{ [TOUR_LAYER_ATTR]: '' }}
+        width={ghost.viewport.width}
+        height={ghost.viewport.height}
+        style={{ position: 'fixed', inset: 0, zIndex: TOUR_DIM_Z, pointerEvents: 'none' }}
+      >
+        <path d={framePaths(ghost).dim} fill="var(--color-scrim)" fillRule="evenodd" />
+      </svg>,
+      document.body,
+    )
+  }
+
+  const drawn = shown ? frame : null
+  const paths = drawn ? framePaths(drawn) : null
+  const vp = drawn?.viewport ?? lastFrame.current?.viewport ?? null
+  // Looking for the next target: the dim stays (no hole) but lets presses
+  // through; before the first target there is no dim at all.
+  if (!paths && !dimUp.current) return null
+  const width = vp?.width ?? cssViewport().width
+  const height = vp?.height ?? cssViewport().height
+  const centre = drawn ? { x: drawn.target.left + drawn.target.width / 2, y: drawn.target.top + drawn.target.height / 2 } : null
+
+  return (
+    <>
+      {createPortal(
+        <svg
+          ref={layerRef}
+          aria-hidden="true"
+          data-testid="tour-layer"
+          data-tour-phase={paths ? 'shown' : 'seeking'}
+          {...{ [TOUR_LAYER_ATTR]: '' }}
+          width={width}
+          height={height}
+          viewBox={`0 0 ${width} ${height}`}
+          style={{ position: 'fixed', inset: 0, zIndex: TOUR_DIM_Z, pointerEvents: 'none', overflow: 'visible' }}
+        >
+          <path
+            data-testid="tour-dim"
+            d={paths ? paths.dim : dimPath({ width, height }, [], { kind: 'round', r: 0 })}
+            fill="var(--color-scrim)"
+            fillRule="evenodd"
+            style={{ pointerEvents: paths ? 'visiblePainted' : 'none' }}
+            onPointerDown={swallow}
+            onMouseDown={swallow}
+            onClick={swallow}
+            onContextMenu={swallow}
+          />
+          {paths && (
+            <g
+              ref={ringRef}
+              data-testid="tour-ring"
+              style={{
+                pointerEvents: 'none',
+                transformBox: 'view-box',
+                transformOrigin: centre ? `${centre.x}px ${centre.y}px` : undefined,
+              }}
+            >
+              <path d={paths.gap} fill="none" stroke="var(--color-bg-canvas)" strokeWidth={RING_GAP} />
+              <path data-testid="tour-ring-edge" d={paths.edge} fill="none" stroke="var(--color-accent)" strokeWidth={RING_EDGE} />
+            </g>
+          )}
+        </svg>,
+        document.body,
+      )}
+      {paths && step && target && (
+        <TourCallout
+          key={stepKey}
+          copy={step.copy}
+          n={index + 1}
+          of={count}
+          nextStep={step.advance === 'next'}
+          ring={paths.ring}
+          target={target}
+          stepKey={stepKey}
+          reduced={reduced}
+          onNext={onNext}
+          onBack={onBack}
+          onStop={onStop}
+        />
+      )}
+    </>
+  )
+}

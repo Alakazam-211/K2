@@ -32,6 +32,8 @@ import {
   DIALOG_SCRIM_Z,
   HOST_PICKER_Z,
   PRESENCE_CONFIRM_Z,
+  TOUR_DIM_Z,
+  TOUR_CALLOUT_Z,
   REMOVE_WORKSPACE_Z,
   SETTINGS_OVERLAY_Z,
 } from '@/lib/overlay-layers'
@@ -107,6 +109,8 @@ describe('PRESENCE_CONFIRM_Z', () => {
       CALL_EXPANDED_Z,
       CALL_RING_Z,
       SWAP_CURTAIN_Z,
+      TOUR_DIM_Z,
+      TOUR_CALLOUT_Z,
     }
     const notAbove = Object.entries(below).filter(([, z]) => !(PRESENCE_CONFIRM_Z > z))
     expect(notAbove).toEqual([])

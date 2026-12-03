@@ -1,0 +1,438 @@
+// @vitest-environment jsdom
+// The tour's layer as drawn: the dim with its hole (one even-odd path, the
+// opened surface joined in), the ring, the callout's footer, Esc and the
+// arrow keys, focus and aria, reduced motion, the layer order and the
+// Browser overlay claim.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+
+const claims: { active: boolean; fullscreen?: boolean; kind?: string }[] = []
+vi.mock('@/lib/browser-overlay', () => ({
+  useBrowserOverlay: (o: { active: boolean; fullscreen?: boolean; kind?: string }) => {
+    claims.push({ active: o.active, fullscreen: o.fullscreen, kind: o.kind })
+  },
+}))
+let reduced = false
+vi.mock('@/hooks/useReducedMotion', () => ({ useReducedMotion: () => reduced }))
+vi.mock('@/lib/zen/zen-view', () => ({ zenShownNow: () => false }))
+vi.mock('@/lib/tours/context', () => ({ readTourContext: async () => CTX }))
+vi.mock('@/lib/daemon-cli', () => ({ daemonCliGet: vi.fn(), daemonCliPost: vi.fn() }))
+
+import TourLayer, { framePaths, type TourFrame } from './TourLayer'
+import {
+  __resetTourRunnerForTests,
+  __setTourDepsForTests,
+  currentTourStep,
+  startTour,
+  useTourRunner,
+} from '@/lib/tours/runner'
+import type { Tour, TourContext } from '@/lib/tours/types'
+import type { TourClient } from '@/lib/tours/tour-client'
+import { TOUR_CALLOUT_Z, TOUR_DIM_Z, CALL_RING_Z, SETTINGS_OVERLAY_Z } from '@/lib/overlay-layers'
+import { PANEL_Z } from '@/components/Settings/ProfilePanel/panel-layers'
+import { REDUCED_FADE_MS, RING_PULSE_MS } from './tour-motion'
+
+const CTX: TourContext = { role: 'owner', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true }
+
+type Rect = { left: number; top: number; width: number; height: number }
+function place(el: Element, r: Rect): void {
+  el.getBoundingClientRect = () =>
+    ({ ...r, right: r.left + r.width, bottom: r.top + r.height, x: r.left, y: r.top, toJSON: () => r }) as DOMRect
+}
+
+function anchor(id: string, r: Rect = { left: 100, top: 10, width: 24, height: 24 }): HTMLButtonElement {
+  const b = document.createElement('button')
+  b.setAttribute('data-tour', id)
+  b.textContent = id
+  document.body.appendChild(b)
+  place(b, r)
+  return b
+}
+
+const animations: { el: Element; frames: Keyframe[]; opts: KeyframeAnimationOptions }[] = []
+function stubAnimate(): void {
+  const fn = function (this: Element, frames: Keyframe[], opts: KeyframeAnimationOptions) {
+    animations.push({ el: this, frames, opts })
+    return { finished: Promise.resolve(), cancel: () => {} } as unknown as Animation
+  }
+  ;(HTMLElement.prototype as unknown as { animate: unknown }).animate = fn
+  ;(SVGElement.prototype as unknown as { animate: unknown }).animate = fn
+}
+
+const client: TourClient = {
+  load: vi.fn(async () => null),
+  progress: vi.fn(async () => null),
+  finish: vi.fn(async () => null),
+  stop: vi.fn(async () => null),
+}
+
+const TWO: Tour = {
+  id: 't',
+  steps: [
+    { id: 'a', target: 'a', copy: 'The first part is for this. More about it here.', advance: 'next' },
+    { id: 'b', target: 'b', copy: 'The second part. Open it to go on.', advance: 'click' },
+  ],
+}
+
+async function begin(tour: Tour = TWO): Promise<void> {
+  await act(async () => {
+    await startTour(tour, { ctx: CTX })
+  })
+}
+
+beforeEach(() => {
+  reduced = false
+  claims.length = 0
+  animations.length = 0
+  stubAnimate()
+  __setTourDepsForTests({ client, zenShown: () => false })
+  vi.mocked(client.stop).mockClear()
+})
+
+afterEach(() => {
+  act(() => __resetTourRunnerForTests())
+  cleanup()
+  document.body.innerHTML = ''
+  document.documentElement.removeAttribute('data-style')
+})
+
+describe('the dim and the ring', () => {
+  it('draws nothing while no tour runs', () => {
+    render(<TourLayer />)
+    expect(screen.queryByTestId('tour-layer')).toBeNull()
+  })
+
+  it('one even-odd path over the window with the hole cut out; presses inside the hole reach the app', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    const svg = screen.getByTestId('tour-layer')
+    const dim = screen.getByTestId('tour-dim')
+    expect(svg.querySelector('mask')).toBeNull()
+    expect(dim.getAttribute('fill-rule')).toBe('evenodd')
+    expect(dim.getAttribute('fill')).toBe('var(--color-scrim)')
+    expect(dim.getAttribute('d')?.match(/Z/g)).toHaveLength(2)
+    // The svg lets presses through; only the dim's painted fill takes them.
+    expect((svg as unknown as HTMLElement).style.pointerEvents).toBe('none')
+    expect((dim as unknown as HTMLElement).style.pointerEvents.toLowerCase()).toBe('visiblepainted')
+    // The ring: a canvas gap and an accent edge.
+    const edge = screen.getByTestId('tour-ring-edge')
+    expect(edge.getAttribute('stroke')).toBe('var(--color-accent)')
+    expect(edge.getAttribute('stroke-width')).toBe('2')
+    expect(screen.getByTestId('tour-ring').querySelector('[stroke="var(--color-bg-canvas)"]')?.getAttribute('stroke-width')).toBe('1')
+  })
+
+  it('a press on the dim goes no further', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    const seen = vi.fn()
+    document.addEventListener('mousedown', seen)
+    fireEvent.mouseDown(screen.getByTestId('tour-dim'))
+    document.removeEventListener('mousedown', seen)
+    expect(seen).not.toHaveBeenCalled()
+  })
+
+  it('joins an opened surface into the hole while it is up', async () => {
+    anchor('a', { left: 100, top: 10, width: 24, height: 24 })
+    render(<TourLayer />)
+    await begin({ id: 't', steps: [{ id: 'a', target: 'a', copy: 'A menu.', advance: 'next', opened: '[data-testid="menu"]' }] })
+    const before = screen.getByTestId('tour-dim').getAttribute('d')
+    const menu = document.createElement('div')
+    menu.setAttribute('data-testid', 'menu')
+    place(menu, { left: 90, top: 36, width: 200, height: 120 })
+    document.body.appendChild(menu)
+    // The next frame measures it.
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)))
+    })
+    const d = screen.getByTestId('tour-dim').getAttribute('d') ?? ''
+    expect(d).not.toBe(before)
+    // Still one hole (window + one outline), reaching the menu's far corner.
+    expect(d.match(/Z/g)).toHaveLength(2)
+    expect(d).toContain('296')
+    expect(d).toContain('162')
+  })
+
+  it('cuts the corners in Terminal and rounds them in Glass', () => {
+    const f: TourFrame = {
+      viewport: { width: 800, height: 600 },
+      target: { left: 10, top: 10, width: 40, height: 20 },
+      opened: null,
+      shape: { kind: 'chamfer', c: 5 },
+    }
+    expect(framePaths(f).dim).not.toContain('A')
+    expect(framePaths({ ...f, shape: { kind: 'round', r: 12 } }).dim).toContain('A')
+  })
+
+  it('reads the look from <html data-style>', async () => {
+    document.documentElement.setAttribute('data-style', 'terminal')
+    anchor('a')
+    render(<TourLayer />)
+    await begin({ id: 't', steps: [{ id: 'a', target: 'a', copy: 'A.', advance: 'next' }] })
+    const d = screen.getByTestId('tour-dim').getAttribute('d') ?? ''
+    expect(d).not.toContain('A')
+  })
+})
+
+describe('the callout', () => {
+  it('shows the step, `1 of 2`, Stop tour, no Back on the first step, Next only on a next-step', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    const callout = screen.getByTestId('tour-callout')
+    expect(callout.getAttribute('role')).toBe('dialog')
+    expect(callout.hasAttribute('aria-modal')).toBe(false)
+    expect(callout.getAttribute('data-float')).toBe('popover')
+    expect(callout.hasAttribute('data-k2-menu')).toBe(false)
+    expect(screen.getByTestId('tour-count').textContent).toBe('1 of 2')
+    expect(screen.getByTestId('tour-stop').textContent).toBe('Stop tour')
+    expect(screen.queryByTestId('tour-back')).toBeNull()
+    expect(screen.getByTestId('tour-next').textContent).toBe('Next')
+
+    act(() => screen.getByTestId('tour-next').click())
+    expect(screen.getByTestId('tour-count').textContent).toBe('2 of 2')
+    expect(screen.getByTestId('tour-back')).toBeTruthy()
+    // The last step's primary is Done.
+    expect(screen.getByTestId('tour-next').textContent).toBe('Done')
+  })
+
+  it('a click step shows no Next unless it is the last', async () => {
+    anchor('a')
+    anchor('b')
+    anchor('c')
+    render(<TourLayer />)
+    await begin({
+      id: 't',
+      steps: [
+        { id: 'a', target: 'a', copy: 'Open A to go on.', advance: 'click' },
+        { id: 'c', target: 'c', copy: 'C.', advance: 'next' },
+      ],
+    })
+    expect(screen.queryByTestId('tour-next')).toBeNull()
+  })
+
+  it('is labelled by its first sentence and describes the ringed control while the step is open', async () => {
+    const a = anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    const callout = screen.getByTestId('tour-callout')
+    const label = document.getElementById(callout.getAttribute('aria-labelledby') ?? '')
+    expect(label?.textContent).toBe('The first part is for this.')
+    expect(screen.getByTestId('tour-copy').textContent).toBe('The first part is for this. More about it here.')
+    expect(a.getAttribute('aria-describedby')).toBe(callout.id)
+    act(() => screen.getByTestId('tour-stop').click())
+    expect(a.hasAttribute('aria-describedby')).toBe(false)
+  })
+
+  it('takes focus on each step; Tab goes to the ringed control, then the buttons, and round', async () => {
+    const a = anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    const callout = screen.getByTestId('tour-callout')
+    expect(document.activeElement).toBe(callout)
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Tab' })
+    expect(document.activeElement).toBe(a)
+    fireEvent.keyDown(a, { key: 'Tab' })
+    expect(document.activeElement).toBe(screen.getByTestId('tour-stop'))
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Tab' })
+    expect(document.activeElement).toBe(screen.getByTestId('tour-next'))
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Tab' })
+    expect(document.activeElement).toBe(a)
+    fireEvent.keyDown(a, { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(screen.getByTestId('tour-next'))
+  })
+
+  it('gives focus back to where it was when the tour stops', async () => {
+    const input = document.createElement('input')
+    document.body.appendChild(input)
+    input.focus()
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    expect(document.activeElement).toBe(screen.getByTestId('tour-callout'))
+    const stop = screen.getByTestId('tour-stop')
+    stop.focus()
+    act(() => stop.click())
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('Esc is Stop tour (the step is kept for resuming)', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    act(() => {
+      fireEvent.keyDown(screen.getByTestId('tour-callout'), { key: 'Escape' })
+    })
+    expect(useTourRunner.getState().status).toBe('stopped')
+    expect(client.stop).toHaveBeenCalledWith('t', 0)
+    expect(screen.queryByTestId('tour-callout')).toBeNull()
+  })
+
+  it('a press on the ringed control does not stop the tour', async () => {
+    const a = anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    fireEvent.pointerDown(a, { button: 0 })
+    expect(useTourRunner.getState().status).toBe('running')
+  })
+
+  it('→ is Next and ← is Back; → does nothing on a click step', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    act(() => {
+      fireEvent.keyDown(screen.getByTestId('tour-callout'), { key: 'ArrowRight' })
+    })
+    expect(currentTourStep()?.id).toBe('b')
+    act(() => {
+      fireEvent.keyDown(screen.getByTestId('tour-callout'), { key: 'ArrowLeft' })
+    })
+    expect(currentTourStep()?.id).toBe('a')
+  })
+
+  it('→ on a click step that isn’t the last does nothing', async () => {
+    anchor('a')
+    anchor('c')
+    render(<TourLayer />)
+    await begin({
+      id: 't',
+      steps: [
+        { id: 'a', target: 'a', copy: 'Open A to go on.', advance: 'click' },
+        { id: 'c', target: 'c', copy: 'C.', advance: 'next' },
+      ],
+    })
+    act(() => {
+      fireEvent.keyDown(screen.getByTestId('tour-callout'), { key: 'ArrowRight' })
+    })
+    expect(currentTourStep()?.id).toBe('a')
+  })
+})
+
+describe('motion', () => {
+  it('pulses the ring once on arrival and slides the callout in', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    const ring = screen.getByTestId('tour-ring')
+    const pulses = animations.filter((a) => a.el === ring)
+    expect(pulses).toHaveLength(1)
+    expect(pulses[0].opts.duration).toBe(RING_PULSE_MS)
+    expect(pulses[0].frames[0]).toMatchObject({ opacity: 0.4, transform: 'scale(1.04)' })
+    expect(pulses[0].opts.iterations ?? 1).toBe(1)
+    const callout = animations.find((a) => a.el === screen.getByTestId('tour-callout'))
+    expect(String(callout?.frames[0].transform)).toMatch(/translate/)
+  })
+
+  it('glides the hole between targets on screen together; reduced motion jumps', async () => {
+    let now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    anchor('a', { left: 100, top: 10, width: 24, height: 24 })
+    anchor('b', { left: 500, top: 10, width: 24, height: 24 })
+    render(<TourLayer />)
+    await begin()
+    act(() => screen.getByTestId('tour-next').click())
+    // At the glide's start the hole is still where the last one was.
+    let d = screen.getByTestId('tour-dim').getAttribute('d') ?? ''
+    expect(d).toContain('M94 10')
+    expect(d).not.toContain('494')
+    now += 1000
+    await act(async () => {
+      await new Promise((r) => requestAnimationFrame(() => r(null)))
+    })
+    d = screen.getByTestId('tour-dim').getAttribute('d') ?? ''
+    expect(d).toContain('494')
+    vi.mocked(performance.now).mockRestore()
+  })
+
+  it('reduced motion: the hole arrives in place', async () => {
+    reduced = true
+    anchor('a', { left: 100, top: 10, width: 24, height: 24 })
+    anchor('b', { left: 500, top: 10, width: 24, height: 24 })
+    render(<TourLayer />)
+    await begin()
+    act(() => screen.getByTestId('tour-next').click())
+    expect(screen.getByTestId('tour-dim').getAttribute('d')).toContain('494')
+  })
+
+  it('reduced motion: no pulse, glide or slide; only short opacity fades', async () => {
+    reduced = true
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    act(() => screen.getByTestId('tour-next').click())
+    expect(animations.length).toBeGreaterThan(0)
+    for (const a of animations) {
+      for (const f of a.frames) expect(f.transform).toBeUndefined()
+      expect(Number(a.opts.duration)).toBeLessThanOrEqual(REDUCED_FADE_MS)
+    }
+    expect(animations.some((a) => a.el === screen.getByTestId('tour-ring'))).toBe(false)
+  })
+
+  it('fades the dim out after Stop, then removes it', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    act(() => screen.getByTestId('tour-stop').click())
+    expect(screen.queryByTestId('tour-layer')).toBeNull()
+    const ghost = screen.getByTestId('tour-ghost')
+    expect((ghost as unknown as HTMLElement).style.pointerEvents).toBe('none')
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.queryByTestId('tour-ghost')).toBeNull()
+  })
+})
+
+describe('layers', () => {
+  it('sits above every dialog, menu, panel and toast; the callout above the dim', () => {
+    const DIALOG_FRAME_Z = 99999 // components/ui/Dialog.tsx DialogFrame
+    const CONTEXT_MENU_Z = 99999 // components/ContextMenu/ContextMenu.tsx
+    const TOAST_Z = 9999 // components/Toast/Toast.tsx over Settings
+    expect(TOUR_DIM_Z).toBeGreaterThanOrEqual(100000)
+    for (const z of [DIALOG_FRAME_Z, CONTEXT_MENU_Z, TOAST_Z, PANEL_Z, CALL_RING_Z, SETTINGS_OVERLAY_Z]) {
+      expect(TOUR_DIM_Z).toBeGreaterThan(z)
+    }
+    expect(TOUR_CALLOUT_Z).toBeGreaterThan(TOUR_DIM_Z)
+  })
+
+  it('draws at those layers', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    expect((screen.getByTestId('tour-layer') as unknown as HTMLElement).style.zIndex).toBe(String(TOUR_DIM_Z))
+    expect(screen.getByTestId('tour-callout').style.zIndex).toBe(String(TOUR_CALLOUT_Z))
+  })
+
+  it('claims the window over a native Browser page while it runs, and the callout claims its box', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    expect(claims.some((c) => c.active && c.fullscreen && c.kind === 'modal')).toBe(true)
+    expect(claims.some((c) => c.active && !c.fullscreen && c.kind === 'popover')).toBe(true)
+  })
+
+  it('the dim is not a scrim the profile panel would stand back for', async () => {
+    anchor('a')
+    anchor('b')
+    render(<TourLayer />)
+    await begin()
+    expect(document.querySelector('[data-scrim]')).toBeNull()
+    expect(document.querySelector('[aria-modal="true"]')).toBeNull()
+  })
+})

@@ -19,6 +19,7 @@ import AddToHomeDialog from './components/AddToHomeDialog/AddToHomeDialog'
 import CloneToDialog from './components/CloneToDialog/CloneToDialog'
 import CommandPalette from './components/CommandPalette/CommandPalette'
 import ContextMenu from './components/ContextMenu/ContextMenu'
+import TourLayer from './components/Tour/TourLayer'
 import ConfirmDialog from './components/ConfirmDialog/ConfirmDialog'
 import KesselSheet from './components/KesselSheet/KesselSheet'
 import LlmSignInWarning from './components/LlmSignInWarning/LlmSignInWarning'
@@ -1255,6 +1256,9 @@ function AppRoot(): React.JSX.Element {
       <OpenPrivateSitePrompt />
       <TransferProgress />
       <MemoDialog />
+      {/* A guided tour started in this window: its dim, ring and callout,
+          above everything else. */}
+      <TourLayer />
       {showQuitDialog && (
         <AgentCloseDialog
           agents={quitAgents}

@@ -53,13 +53,25 @@ export const CALL_RING_Z = 9500
 export const DIALOG_SCRIM_Z = 99998
 export const DIALOG_FRAME_Z = 99999
 
+/** A guided tour's dim, hole and ring (components/Tour/TourLayer): above
+ *  everything else in the window but the "Confirm it's you" sheet, so a step can circle a control inside
+ *  Help's dialog (99999), a ContextMenu (99998/99999) or the profile panel
+ *  (99997). That puts it above toasts (9999) too. A press inside the hole
+ *  reaches what is under it. */
+export const TOUR_DIM_Z = 100000
+
+/** A guided tour's callout, one above its dim. */
+export const TOUR_CALLOUT_Z = 100001
+
 /** The "Confirm it's you" sheet (PresenceConfirm/PresenceConfirmHost) for
  *  turning an agent's switches on. It is raised from inside other layers:
  *  Settings (200), Create an agent and every other DialogFrame (99999), the
  *  profile panel (99997). At 70 it opened hidden behind them, and the next
  *  click (on the scrim in front of it) cancelled it, so a remote owner could
  *  never turn a switch on (0.47.3). It answers the write waiting under it,
- *  so it goes one above the whole dialog layer: above DIALOG_FRAME_Z, toasts
- *  (9999) and calls (9000/9500). Only the file-drag ghost (999999, no
- *  pointer events, only during a drag) is higher. */
-export const PRESENCE_CONFIRM_Z = DIALOG_FRAME_Z + 1
+ *  so it goes above the whole dialog layer: above DIALOG_FRAME_Z, toasts
+ *  (9999) and calls (9000/9500), and above a guided tour's dim and callout
+ *  too (a tour step can circle a switch whose press raises it, and a sheet
+ *  under the dim could not be answered). Only the file-drag ghost (999999,
+ *  no pointer events, only during a drag) is higher. */
+export const PRESENCE_CONFIRM_Z = TOUR_CALLOUT_Z + 1

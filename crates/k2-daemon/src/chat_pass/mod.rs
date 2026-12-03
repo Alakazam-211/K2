@@ -322,6 +322,10 @@ pub fn verify_with_jwks(token: &str, jwks: &serde_json::Value, expected_aud: &st
     v.set_required_spec_claims(&["iss", "aud", "sub", "exp", "iat"]);
     let data = jsonwebtoken::decode::<serde_json::Map<String, serde_json::Value>>(token, &key, &v)
         .map_err(|e| format!("rejected: {:?}", e.kind()))?;
+    // exp, iat (and an nbf, refused below as an eighth claim) are numbers.
+    if let Some(bad) = crate::jwt_time_claims::mistyped(&data.claims) {
+        return Err(format!("{bad} is not a number"));
+    }
     // Exactly the seven, plus the optional `caps` and `app` (spec v1.3).
     let optional = ["caps", "app"];
     let mut claim_names: Vec<&str> =

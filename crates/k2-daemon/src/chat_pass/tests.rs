@@ -266,6 +266,45 @@ fn sign_then_verify_round_trips_and_the_header_is_exact() {
     assert!(verify_with_jwks(&token, &other_jwks, AUD, T0).is_err(), "foreign keys");
 }
 
+/// Sign `claims` (any JSON) as a chat pass with a fresh key; the JWKS that
+/// key verifies under.
+fn forge(claims: &Value) -> (String, Value) {
+    let pem = crate::es256::private_pem(&crate::es256::random_secret().expect("key")).expect("pem");
+    let (kid, jwk) = crate::es256::jwk_from_private_pem(&pem).expect("jwk");
+    let mut h = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::ES256);
+    h.typ = Some(CHAT_PASS_TYP.into());
+    h.kid = Some(kid);
+    let key = jsonwebtoken::EncodingKey::from_ec_pem(pem.as_bytes()).expect("encoding key");
+    (jsonwebtoken::encode(&h, claims, &key).expect("sign"), json!({ "keys": [jwk] }))
+}
+
+#[test]
+fn time_claims_of_the_wrong_type_or_an_nbf_are_refused() {
+    let good = serde_json::to_value(claims(T0)).expect("claims json");
+    let (tok, jwks) = forge(&good);
+    verify_with_jwks(&tok, &jwks, AUD, T0 + 1).expect("the forged-key pass itself verifies");
+    let with = |k: &str, v: Value| {
+        let mut c = good.clone();
+        c[k] = v;
+        c
+    };
+    let mut no_exp = good.clone();
+    no_exp.as_object_mut().expect("object").remove("exp");
+    let cases: Vec<(&str, Value, &str)> = vec![
+        ("exp as a string", with("exp", json!((T0 + PASS_TTL_SECS).to_string())), "exp"),
+        ("exp as null", with("exp", Value::Null), "exp"),
+        ("iat as a string", with("iat", json!(T0.to_string())), "iat is not a number"),
+        ("nbf as a string", with("nbf", json!(T0.to_string())), "nbf is not a number"),
+        ("nbf in the future", with("nbf", json!(T0 + 600)), "claims must be exactly the seven"),
+        ("no exp", no_exp, "exp"),
+    ];
+    for (name, c, want) in &cases {
+        let (tok, jwks) = forge(c);
+        let err = verify_with_jwks(&tok, &jwks, AUD, T0 + 1).expect_err(name);
+        assert!(err.contains(want), "{name}: {err}");
+    }
+}
+
 #[test]
 fn the_chat_key_is_not_the_capability_key() {
     let tv = temp_vault("cp-notcap");

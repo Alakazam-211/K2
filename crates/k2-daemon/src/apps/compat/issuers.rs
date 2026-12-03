@@ -306,19 +306,33 @@ pub fn verify(app_id: &str, service_id: &str, token: &str, now: i64) -> Result<V
     v.set_issuer(&[issuer.issuer.as_str()]);
     v.set_audience(&[issuer.audience.as_str()]);
     v.set_required_spec_claims(&["exp", "iss", "aud", "sub"]);
+    v.validate_nbf = true;
+    let mistyped = |c: &str| refuse("token_malformed", 401, format!("the token's {c} is not a number"));
     let data = jsonwebtoken::decode::<Map<String, Value>>(token, &key, &v).map_err(|e| {
         use jsonwebtoken::errors::ErrorKind as K;
         match e.kind() {
             K::ExpiredSignature => refuse("token_expired", 401, "the token has expired"),
+            K::ImmatureSignature => refuse("token_expired", 401, "the token is not valid yet"),
             K::InvalidAudience => refuse("token_audience", 401, format!("the token is not for {}", issuer.audience)),
             K::InvalidIssuer => refuse("issuer_unknown", 401, "the token's issuer is not the pinned one"),
             K::InvalidSignature | K::InvalidEcdsaKey | K::InvalidRsaKey(_) => refuse("token_signature", 401, "the signature doesn't verify"),
-            K::MissingRequiredClaim(c) => refuse("token_malformed", 401, format!("the token has no {c}")),
+            K::InvalidClaimFormat(c) => mistyped(c.as_str()),
+            // A time claim of the wrong type counts as missing to the
+            // library: say which claim is wrong.
+            K::MissingRequiredClaim(c) => match crate::jwt_time_claims::mistyped_in(token) {
+                Some(bad) => mistyped(bad),
+                None => refuse("token_malformed", 401, format!("the token has no {c}")),
+            },
             _ => refuse("token_malformed", 401, "the token can't be read"),
         }
     })?;
     let tc = data.claims;
-    if tc.get("iat").and_then(Value::as_i64).is_some_and(|iat| iat > now + LEEWAY_SECS as i64) {
+    // exp and nbf were type-checked above; iat is checked here, so a
+    // string iat can't skip the future-iat check below.
+    if let Some(bad) = crate::jwt_time_claims::mistyped(&tc) {
+        return Err(mistyped(bad));
+    }
+    if tc.get("iat").and_then(Value::as_f64).is_some_and(|iat| iat > (now + LEEWAY_SECS as i64) as f64) {
         return Err(refuse("token_expired", 401, "the token was issued in the future"));
     }
     let verified = matches!(tc.get("email_verified"), Some(Value::Bool(true))) || tc.get("email_verified").and_then(Value::as_str) == Some("true");

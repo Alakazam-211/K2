@@ -923,6 +923,10 @@ mod tests {
             assert_eq!(header.kid.as_deref(), Some(kid));
 
             let data = decode::<CapClaims>(token, &decoding, &validation).expect("verify");
+            // The time claims K2 mints are JSON numbers, exp always there.
+            let raw = decode::<serde_json::Map<String, serde_json::Value>>(token, &decoding, &validation).expect("verify raw");
+            assert_eq!(crate::jwt_time_claims::mistyped(&raw.claims), None);
+            assert!(raw.claims.get("exp").is_some_and(serde_json::Value::is_i64), "exp: {:?}", raw.claims.get("exp"));
             assert_eq!(data.claims.iss, ISSUER);
             assert_eq!(data.claims.sub, "sess-abc-123");
             assert_eq!(data.claims.resource, "interview:ivw_abc");

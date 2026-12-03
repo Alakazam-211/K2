@@ -117,15 +117,29 @@ pub fn sign_with(key: &[u8], claims: &UrlClaims) -> SResult<String> {
 /// Check `token` for `url` and `scope` against `key`, at `now`.
 pub fn verify_with(key: &[u8], token: &str, url: &str, scope: &str, now: i64) -> SResult<UrlClaims> {
     let mut v = Validation::new(Algorithm::HS256);
-    // The expiry is checked below against `now`, with no leeway.
+    // The expiry is checked below against `now`, with no leeway; exp must
+    // be there, a number, so no token reads as one that never expires.
     v.validate_exp = false;
-    v.required_spec_claims = Default::default();
-    let data = decode::<UrlClaims>(token, &DecodingKey::from_secret(key), &v).map_err(|e| match e.kind() {
-        // Supabase's words for a token another key signed, or one changed.
-        jsonwebtoken::errors::ErrorKind::InvalidSignature => StorageError::invalid_jwt("signature verification failed"),
-        _ => StorageError::invalid_jwt(format!("Invalid JWT: {e}")),
+    v.set_required_spec_claims(&["exp"]);
+    let data = decode::<serde_json::Map<String, serde_json::Value>>(token, &DecodingKey::from_secret(key), &v).map_err(|e| {
+        use jsonwebtoken::errors::ErrorKind as K;
+        match (e.kind(), crate::jwt_time_claims::mistyped_in(token)) {
+            // Supabase's words for a token another key signed, or one changed.
+            (K::InvalidSignature, _) => StorageError::invalid_jwt("signature verification failed"),
+            // A required exp of the wrong type reads as missing to the library.
+            (K::MissingRequiredClaim(_), Some(bad)) => StorageError::invalid_jwt(format!("Invalid JWT: {bad} is not a number")),
+            _ => StorageError::invalid_jwt(format!("Invalid JWT: {e}")),
+        }
     })?;
-    let c = data.claims;
+    if let Some(bad) = crate::jwt_time_claims::mistyped(&data.claims) {
+        return Err(StorageError::invalid_jwt(format!("Invalid JWT: {bad} is not a number")));
+    }
+    // K2 signs no nbf; one that a token carries is still honoured.
+    if data.claims.get("nbf").and_then(serde_json::Value::as_f64).is_some_and(|nbf| nbf > now as f64) {
+        return Err(StorageError::invalid_jwt("Invalid JWT: the token is not valid yet"));
+    }
+    let c: UrlClaims =
+        serde_json::from_value(serde_json::Value::Object(data.claims)).map_err(|e| StorageError::invalid_jwt(format!("Invalid JWT: {e}")))?;
     if c.exp <= now {
         return Err(StorageError::expired_signature());
     }
@@ -238,6 +252,41 @@ mod tests {
         // alg=none is never taken.
         let none = format!("eyJhbGciOiJub25lIn0.{}.", parts[1]);
         assert!(verify_with(k, &none, "b/x", SCOPE_DOWNLOAD, NOW).is_err(), "alg none");
+    }
+
+    /// Sign arbitrary claims with `k`, as a forger holding the key (or a
+    /// buggy signer) could.
+    fn raw(k: &[u8], claims: serde_json::Value) -> String {
+        encode(&Header::new(Algorithm::HS256), &claims, &EncodingKey::from_secret(k)).expect("sign")
+    }
+
+    #[test]
+    fn time_claims_must_be_numbers_and_exp_is_required() {
+        let k = b"k1k1k1k1k1k1k1k1k1k1k1k1k1k1k1k1";
+        let base = || serde_json::json!({"url": "b/x", "scope": SCOPE_DOWNLOAD, "iat": NOW, "exp": NOW + 60});
+        let with = |field: &str, v: serde_json::Value| {
+            let mut c = base();
+            c[field] = v;
+            raw(k, c)
+        };
+        verify_with(k, &raw(k, base()), "b/x", SCOPE_DOWNLOAD, NOW).expect("the plain token verifies");
+        let cases: Vec<(&str, String, &str)> = vec![
+            ("exp as a string", with("exp", serde_json::json!((NOW + 60).to_string())), "Invalid JWT: exp is not a number"),
+            ("exp as null", with("exp", serde_json::Value::Null), "Invalid JWT: exp is not a number"),
+            ("nbf as a string", with("nbf", serde_json::json!(NOW.to_string())), "Invalid JWT: nbf is not a number"),
+            ("iat as a string", with("iat", serde_json::json!(NOW.to_string())), "Invalid JWT: iat is not a number"),
+            ("nbf in the future", with("nbf", serde_json::json!(NOW + 30)), "Invalid JWT: the token is not valid yet"),
+        ];
+        for (name, tok, want) in &cases {
+            let e = verify_with(k, tok, "b/x", SCOPE_DOWNLOAD, NOW).expect_err(name);
+            assert_eq!((e.code, e.message.as_str()), ("InvalidJWT", *want), "{name}");
+        }
+        let mut no_exp = base();
+        no_exp.as_object_mut().expect("object").remove("exp");
+        let e = verify_with(k, &raw(k, no_exp), "b/x", SCOPE_DOWNLOAD, NOW).expect_err("no exp");
+        assert_eq!(e.code, "InvalidJWT");
+        assert!(e.message.contains("exp"), "{}", e.message);
+        verify_with(k, &with("nbf", serde_json::json!(NOW - 1)), "b/x", SCOPE_DOWNLOAD, NOW).expect("an nbf in the past is fine");
     }
 
     #[test]

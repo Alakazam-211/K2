@@ -421,6 +421,8 @@ pub mod v1_capabilities;
 pub mod chat_pass;
 // Shared ES256 helpers (capability key + chat-pass keys).
 pub mod es256;
+// The type check every JWT verifier runs on exp/nbf/iat.
+pub mod jwt_time_claims;
 // F2 (sandbox): per-session agent response log + principal→session ownership map
 // backing GET /v1/sandboxes/<id>/messages. Reached ONLY via the K2_SANDBOX_API
 // surface (default OFF) + the scoped /cli/respond cell verb.

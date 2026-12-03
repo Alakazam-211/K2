@@ -173,12 +173,6 @@ id = "RUSTSEC-2024-0384"
 ignoreUntil = 2027-01-15T00:00:00Z
 reason = "Unmaintained (no known vulnerability); via notify 7 -> notify-types. Revisit with notify 8."
 
-# jsonwebtoken 9.3.1
-[[IgnoredVulns]]
-id = "GHSA-h395-gr6q-cpjc"
-ignoreUntil = 2027-01-15T00:00:00Z
-reason = "Type confusion in claim validation; K2 JWTs are ES256-signed by K2 with required claims enforced and claims re-typed (chat_pass/mod.rs, v1_capabilities.rs). Fix: jsonwebtoken 10 (dependency-majors PRD)."
-
 # katex 0.16.47
 [[IgnoredVulns]]
 id = "GHSA-238p-pmpm-9mq7"

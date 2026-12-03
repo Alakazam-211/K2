@@ -284,9 +284,11 @@ base64 = "0.22"
 
 # Host-session capability envelope (PRD S1–S3): ES256 JWT mint + JWKS.
 # `jsonwebtoken` signs/verifies compact JWS (use_pem for EncodingKey from
-# PKCS8 PEM); `p256` generates + parses ~/.k2/capability-signing.pem and
+# PKCS8 PEM; aws_lc_rs is its crypto backend, the same aws-lc-rs the
+# daemon's rustls provider and k2-core already use, so no second RSA or
+# EC stack); `p256` generates + parses ~/.k2/capability-signing.pem and
 # extracts JWKS x/y coordinates.
-jsonwebtoken = { version = "9", default-features = false, features = ["use_pem"] }
+jsonwebtoken = { version = "10.4", default-features = false, features = ["use_pem", "aws_lc_rs"] }
 p256 = { version = "0.13", default-features = false, features = [
     "ecdsa",
     "pem",

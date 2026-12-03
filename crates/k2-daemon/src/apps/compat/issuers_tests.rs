@@ -144,6 +144,34 @@ fn third_party_tokens_are_checked_mapped_and_each_refusal_has_its_code() {
     for (name, tok, want) in &cases {
         assert_eq!(code(verify(APP, SVC, tok, t)), *want, "{name}");
     }
+
+    // Time claims: one of the wrong type is refused, never read as absent;
+    // nbf is enforced; exp must be there.
+    let with = |k: &str, v: serde_json::Value| {
+        let mut c = good("ann@example.com", "fb-ann");
+        c[k] = v;
+        token(KEY_A, "ka", c)
+    };
+    let full = |r: Result<Verified, TokenRefusal>| match r {
+        Ok(v) => format!("ok {}", v.claims),
+        Err(e) => format!("{} {} {}", e.code, e.status, e.message),
+    };
+    let time_cases: Vec<(&str, String, &str)> = vec![
+        ("exp as a string", with("exp", json!((t + 3600).to_string())), "token_malformed 401 the token's exp is not a number"),
+        ("exp as a past string", with("exp", json!("1")), "token_malformed 401 the token's exp is not a number"),
+        ("exp as null", with("exp", serde_json::Value::Null), "token_malformed 401 the token's exp is not a number"),
+        ("nbf as a string", with("nbf", json!(t.to_string())), "token_malformed 401 the token's nbf is not a number"),
+        ("iat as a string", with("iat", json!((t + 600).to_string())), "token_malformed 401 the token's iat is not a number"),
+        ("iat as a bool", with("iat", json!(true)), "token_malformed 401 the token's iat is not a number"),
+        ("iat in the future as a float", with("iat", json!(t as f64 + 600.5)), "token_expired 401 the token was issued in the future"),
+        ("nbf in the future", with("nbf", json!(t + 600)), "token_expired 401 the token is not valid yet"),
+        ("no exp", token(KEY_A, "ka", { let mut c = good("ann@example.com", "fb-ann"); c.as_object_mut().unwrap().remove("exp"); c }), "token_malformed 401 the token has no exp"),
+    ];
+    for (name, tok, want) in &time_cases {
+        assert_eq!(full(verify(APP, SVC, tok, t)), *want, "{name}");
+    }
+    let v = verify(APP, SVC, &with("nbf", json!(t - 60)), t).expect("an nbf in the past is fine");
+    assert_eq!(v.user_id.as_deref(), Some(ann.id.as_str()));
     let audits: i64 = {
         let h = k2_core::db::shared();
         let c = h.lock();

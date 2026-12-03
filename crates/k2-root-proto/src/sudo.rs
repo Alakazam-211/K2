@@ -847,17 +847,15 @@ fn curl(rest: &[&str]) -> Option<InstallKind> {
             }
             _ if w.starts_with('-') => {
                 let cs = shorts(w)?;
-                if cs.iter().all(|c| matches!(c, 'f' | 's' | 'S' | 'L')) {
-                } else if let Some(pos) = cs.iter().position(|c| *c == 'o') {
+                if !cs.iter().all(|c| matches!(c, 'f' | 's' | 'S' | 'L')) {
                     // `-fsSLo <file>`: `o` last, takes the next word.
+                    let pos = cs.iter().position(|c| *c == 'o')?;
                     if pos != cs.len() - 1 || !cs[..pos].iter().all(|c| matches!(c, 'f' | 's' | 'S' | 'L')) {
                         return None;
                     }
                     out = Some(rest.get(i + 1)?);
                     i += 2;
                     continue;
-                } else {
-                    return None;
                 }
             }
             _ if url.is_none() && https_url_ok(w) => url = Some(w),

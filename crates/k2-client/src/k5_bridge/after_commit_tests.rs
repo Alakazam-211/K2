@@ -7,6 +7,9 @@ use super::*;
 use crate::k5_bridge::import_record::{self, ImportRecord};
 use crate::k5_bridge::receive::{Host, Received};
 
+/// (next sequence, the commit lines (id, sequence), the re-key line's).
+type FakeChain = (u64, Vec<(String, u64)>, Option<u64>);
+
 #[derive(Default)]
 struct Fake {
     committed: bool,
@@ -15,7 +18,7 @@ struct Fake {
     audits: Mutex<u32>,
     /// The vault's audit chain: (next sequence, the commit lines (id,
     /// sequence), the re-key line's). `no_vault`: none on this computer.
-    chain: Mutex<(u64, Vec<(String, u64)>, Option<u64>)>,
+    chain: Mutex<FakeChain>,
     no_vault: bool,
     /// This commit's id (the marker's).
     commit_id: Mutex<String>,

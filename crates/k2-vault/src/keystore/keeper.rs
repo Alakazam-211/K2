@@ -346,7 +346,7 @@ mod tests {
         assert_eq!(ks.commit_next(&k).expect_err("not the staged key").code, crate::keystore::NEXT_CHANGED);
         ks.commit_next(&n).expect("commit");
         assert!(ks.load().expect("load").expect("cur") == n);
-        assert_eq!(ks.remove().err().expect("refused").code, "keeper_remove_refused");
+        assert_eq!(ks.remove().expect_err("refused").code, "keeper_remove_refused");
     }
 
     /// The helper's `keep gen` replies are JSON lines (`{"gen":N}\n`);

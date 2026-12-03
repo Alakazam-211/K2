@@ -288,17 +288,37 @@ fn agents_nopasswd(h: &dyn Host, who: &Who, v: &Value, ingress: &str) -> CliResp
         return r;
     }
     let w = if on { OnOff::On } else { OnOff::Off };
-    if let Err(e) = h.login(LoginVerb::Nopasswd(w), None) {
-        audit(who, "failed", ingress, json!({ "change": "agents-nopasswd", "on": on }));
-        return no(502, "nopasswd_failed", format!("the root helper didn't change it: {e}"));
-    }
+    let said = match h.login(LoginVerb::Nopasswd(w), None) {
+        Ok(s) => s,
+        Err(e) => {
+            k2_core::log_debug!("[server-login] nopasswd {}: {e}", w.word());
+            audit(who, "failed", ingress, json!({ "change": "agents-nopasswd", "on": on }));
+            return no(502, "nopasswd_failed", "the root helper didn't change it (the server's log says why)");
+        }
+    };
+    // The helper names every file that still grants it after `off`
+    // (`still_granted_by`, /etc/sudoers itself included); `login status`
+    // lists the drop-ins. Both, once each.
+    let mut still: Vec<String> = serde_json::from_str::<Value>(&said)
+        .ok()
+        .and_then(|v| v.get("still_granted_by").and_then(Value::as_array).cloned())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|p| p.as_str().map(str::to_string))
+        .collect();
     let st = login_status(h);
+    for p in st.as_ref().map(|s| s.nopasswd_outside.clone()).unwrap_or_default() {
+        if !still.contains(&p) {
+            still.push(p);
+        }
+    }
     audit(who, "ok", ingress, json!({ "change": "agents-nopasswd", "on": on, "now": nopasswd_word(st.as_ref()) }));
     let mut out = status_json(h, st.as_ref());
     out["ok"] = json!(true);
     if on {
         out["warning"] = json!(NOPASSWD_WARNING);
-    } else if let Some(outside) = st.as_ref().map(|s| s.nopasswd_outside.clone()).filter(|o| !o.is_empty()) {
+    } else if !still.is_empty() {
+        let outside = still;
         out["message"] = json!(format!(
             "{}'s switch is off, but agents can still use sudo without a password: {} grants it, and {} never changes a file it didn't write.",
             k2_core::product_name!(),
@@ -306,6 +326,7 @@ fn agents_nopasswd(h: &dyn Host, who: &Who, v: &Value, ingress: &str) -> CliResp
             k2_core::product_name!()
         ));
         out["stillGrantedBy"] = json!(outside);
+        out["nopasswd"] = json!("on-outside");
     }
     answer(200, out)
 }

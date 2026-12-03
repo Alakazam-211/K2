@@ -510,8 +510,9 @@ fn run(h: &dyn Host, who: &Who, body: &[u8], ingress: &str) -> CliResponse {
                 answer(200, result_json(&r, kind.as_str(), Approval::Install, &inv.notices))
             }
             Err(e) => {
-                row("failed", json!({ "kind": kind.as_str(), "approval": "install", "error": short(&e) }));
-                answer(502, json!({ "status": "refused", "code": "root_run_failed", "message": format!("The root helper didn't run it: {}", short(&e)) }))
+                let (code, why) = helper_failure(&e);
+                row("failed", json!({ "kind": kind.as_str(), "approval": "install", "code": code }));
+                answer(502, json!({ "status": "refused", "code": "root_run_failed", "helperCode": code, "message": format!("Nothing ran: {why}.") }))
             }
         };
     }
@@ -569,8 +570,21 @@ fn card_refusal(inv: &Invocation, cwd: &str, stdin: &str, ws: &str, row: impl Fn
     )
 }
 
-fn short(e: &str) -> String {
-    e.chars().take(300).collect()
+/// A helper refusal as a code and plain words for the agent (lane A: the
+/// bare code on stderr, exit 2 or 3). The helper's own text goes only to
+/// the daemon log: it can name install steps for the owner.
+pub(crate) fn helper_failure(e: &str) -> (&'static str, &'static str) {
+    log_debug!("[sudo] root helper: {e}");
+    const KNOWN: &[(&str, &str)] = &[
+        (rootexec::NOT_AN_INSTALL, "the root helper didn't take it as a package install"),
+        (rootexec::NONCE_USED, "the request went stale; ask again"),
+        (rootexec::EXPIRED, "the request went stale; ask again"),
+        (rootexec::PROGRAM_NOT_FOUND, "that program isn't on this server's root PATH"),
+        (rootexec::PROGRAM_NOT_ROOT_OWNED, "that program isn't owned by root, so root won't run it"),
+        ("busy", "the root helper is busy; try again in a minute"),
+        (rootexec::BAD_REQUEST, "the root helper refused the request"),
+    ];
+    KNOWN.iter().find(|(c, _)| e.contains(c)).copied().unwrap_or(("root_run_failed", "the root helper didn't run it (the server's log says why)"))
 }
 
 fn local_answer(h: &dyn Host, who: &Who, local: &Parsed) -> CliResponse {
@@ -616,7 +630,10 @@ fn cancel(h: &dyn Host, who: &Who, body: &[u8]) -> CliResponse {
     }
     match h.exec_stop(id) {
         Ok(()) => answer(200, json!({ "status": "stopping", "id": id })),
-        Err(e) => answer(502, json!({ "status": "refused", "code": "root_stop_failed", "message": short(&e) })),
+        Err(e) => {
+            log_debug!("[sudo] exec stop {id}: {e}");
+            answer(502, json!({ "status": "refused", "code": "root_stop_failed", "message": "the root helper didn't stop it" }))
+        }
     }
 }
 
@@ -751,8 +768,9 @@ pub(crate) fn run_approved(ws: &str, argv: Vec<String>, cwd: &str, request: &str
             Ok(r)
         }
         Err(e) => {
-            row("failed", json!({ "kind": "card", "error": short(&e) }));
-            Err(format!("the root helper didn't run it: {}", short(&e)))
+            let (code, why) = helper_failure(&e);
+            row("failed", json!({ "kind": "card", "code": code }));
+            Err(why.to_string())
         }
     }
 }

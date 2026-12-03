@@ -23,6 +23,8 @@ pub(crate) struct FakeHost {
     pub stops: Mutex<Vec<String>>,
     /// Each `login` verb, with its stdin as text.
     pub logins: Mutex<Vec<(LoginVerb, Option<String>)>>,
+    /// What `login nopasswd off` names as still granting it.
+    pub still: Mutex<Vec<String>>,
 }
 
 impl FakeHost {
@@ -34,6 +36,7 @@ impl FakeHost {
             runs: Mutex::new(Vec::new()),
             stops: Mutex::new(Vec::new()),
             logins: Mutex::new(Vec::new()),
+            still: Mutex::new(Vec::new()),
         }
     }
     pub(crate) fn runs(&self) -> Vec<RunRequest> {
@@ -75,7 +78,12 @@ impl Host for FakeHost {
         match verb {
             LoginVerb::SetPassword => st.password_set = true,
             LoginVerb::SudoRule(w) => st.sudo_rule = w == OnOff::On,
-            LoginVerb::Nopasswd(w) => st.nopasswd = w == OnOff::On,
+            LoginVerb::Nopasswd(w) => {
+                st.nopasswd = w == OnOff::On;
+                if w == OnOff::Off {
+                    return Ok(json!({ "ok": true, "still_granted_by": *self.still.lock().unwrap() }).to_string());
+                }
+            }
             LoginVerb::Status => return Ok(serde_json::to_string(&*st).expect("status json")),
         }
         Ok("{\"ok\":true}".into())

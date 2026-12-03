@@ -101,11 +101,12 @@ fn off_names_the_drop_in_k5_never_touches() {
     let (h, _g) = use_host(FakeHost::new());
     const OUTSIDE: &str = "/etc/sudoers.d/50-k2-customer-sudo";
     h.status.lock().unwrap().nopasswd_outside = vec![OUTSIDE.into()];
+    *h.still.lock().unwrap() = vec!["/etc/sudoers".into(), OUTSIDE.into()];
     let (_, v) = call(&Who::Owner, STATUS, json!({}));
     assert_eq!(v["nopasswd"], json!("on-outside"), "{v}");
     let (s, v) = call(&Who::Owner, AGENTS_NOPASSWD, json!({ "on": false }));
     assert_eq!(s, 200, "{v}");
-    assert_eq!(v["stillGrantedBy"], json!([OUTSIDE]), "{v}");
+    assert_eq!(v["stillGrantedBy"], json!(["/etc/sudoers", OUTSIDE]), "the helper's list, each file once: {v}");
     assert!(v["message"].as_str().unwrap().contains(OUTSIDE), "{v}");
     assert_eq!(v["nopasswd"], json!("on-outside"));
     assert_eq!(h.changes(), vec![(LoginVerb::Nopasswd(OnOff::Off), None)], "only K5's own file is asked off");

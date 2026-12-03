@@ -50,7 +50,7 @@ vi.mock('@/lib/remote-session', () => ({ reviveRemoteSession: vi.fn() }))
 vi.mock('@/stores/home-tickets-instance', () => ({
   useHomeTicketsBadge: (on: boolean) => {
     h.homeBadge.heldWith.push(on)
-    return { badge: h.homeBadge.badge, stale: h.homeBadge.stale, title: h.homeBadge.title }
+    return { badge: h.homeBadge.badge, stale: h.homeBadge.stale, title: h.homeBadge.title, lines: [h.homeBadge.title], ariaLabel: 'Tickets assigned to you, on your servers, 7 waiting on you, last known' }
   },
 }))
 vi.mock('@/lib/zen/zen-platform', async () => {
@@ -271,6 +271,7 @@ describe('the bar, two servers saved', () => {
     const tab = (): Element | null => container.querySelector('[data-nav-tab="feedback"]')
     expect(tab()?.textContent).toContain('7')
     expect(h.homeBadge.heldWith.at(-1)).toBe(true)
+    expect(tab()?.getAttribute('aria-description')).toBe('Tickets assigned to you, on your servers, 7 waiting on you, last known')
     act(() => usePageViewStore.getState().setPage('feedback'))
     rerender(<PageTabs />)
     expect(container.textContent).not.toContain('Across servers soon')

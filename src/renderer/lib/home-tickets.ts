@@ -179,25 +179,41 @@ export function showServerTags(servers: Readonly<Record<string, HomeTicketServer
 export interface HomeTicketsBadge {
   /** The sum of known counts, or '?' when no server's count is known. */
   badge: number | '?'
-  /** Some server's count is old or unknown (offline, checking). Never 0 for
-   *  a server that can't answer: its last count stays, marked stale. */
+  /** A server that couldn't answer is counted at its last known count
+   *  (offline): the badge keeps it and goes stale. Never 0 for it. */
   stale: boolean
-  /** "3 on This computer, 2 on host, 1 offline (as of 3 min ago)". */
+  /** The tooltip, one line per server (K2 Design spec §1.4):
+   *  "4 waiting on you", then "2 on This computer", "1 on studio",
+   *  "1 on lab.k2.dev · offline, as of 3 min ago", "studio · checking". */
+  lines: string[]
+  /** The lines joined with newlines (a native tooltip). */
   title: string
+  /** The tab's accessible name. */
+  ariaLabel: string
 }
 
-function agoText(ms: number): string {
-  const min = Math.round(ms / 60_000)
+/** "3 min ago" / "2 h ago", in `formatRelativeTime`'s buckets. */
+export function agoText(ms: number): string {
+  const min = Math.floor(ms / 60_000)
   if (min < 1) return 'just now'
   if (min < 60) return `${min} min ago`
-  const h = Math.round(min / 60)
-  return `${h} h ago`
+  const h = Math.floor(min / 60)
+  if (h < 24) return `${h} h ago`
+  return `${Math.floor(h / 24)} d ago`
 }
 
+/** At most this many server lines; the rest fold into "and N more servers". */
+export const BADGE_TIP_MAX_LINES = 6
+
 /** The Home Tickets tab's badge: each server's own "waiting on you" count,
- *  summed. A server that can't answer keeps its last count (stale), and
- *  one never read counts as unknown, never 0. Sign-in, no-access,
- *  update-needed, removed and same-as servers aren't counted. */
+ *  summed (= the cards in "Waiting on you"). An offline server keeps its
+ *  last count, and the badge goes stale; one never read adds nothing and is
+ *  never 0. Checking, sign-in, no-access and update-needed servers add
+ *  nothing; removed and same-as servers don't show.
+ *
+ *  Tooltip order: the home server (first in `order`) first, then the servers
+ *  that answered by count (high to low, ties by label), then the ones that
+ *  couldn't answer, by label. 0-count servers are left out. */
 export function homeTicketsBadge(
   servers: Readonly<Record<string, HomeTicketServer>>,
   order: readonly string[],
@@ -206,47 +222,48 @@ export function homeTicketsBadge(
   let sum = 0
   let known = 0
   let stale = false
-  const parts: string[] = []
+  const homeKey = order[0]
+  type Line = { key: string; label: string; count: number; text: string; answered: boolean }
+  const lines: Line[] = []
   for (const key of order) {
     const s = servers[key]
-    if (!s) continue
-    switch (s.state) {
-      case 'live':
-        if (s.count === null) {
-          stale = true
-          parts.push(`? on ${s.label}`)
-        } else {
-          sum += s.count
-          known++
-          parts.push(`${s.count} on ${s.label}`)
-        }
-        break
-      case 'offline':
-      case 'checking':
-        stale = true
-        if (s.count !== null) {
-          sum += s.count
-          known++
-          const when = s.fetchedAt !== null ? `, as of ${agoText(now - s.fetchedAt)}` : ''
-          parts.push(`${s.count} on ${s.label} (${s.state === 'offline' ? 'offline' : 'checking'}${when})`)
-        } else {
-          parts.push(`${s.label} ${s.state === 'offline' ? 'offline' : 'checking'}`)
-        }
-        break
-      case 'sign-in':
-        parts.push(`sign in to ${s.label}`)
-        break
-      case 'no-access':
-        parts.push(`no access on ${s.label}`)
-        break
-      case 'update-needed':
-        parts.push(`${s.label} needs an update`)
-        break
-      default:
-        break
+    if (!s || s.state === 'removed' || s.state === 'same-as') continue
+    if (s.state === 'live' && s.count !== null) {
+      sum += s.count
+      known++
+      if (s.count > 0) lines.push({ key, label: s.label, count: s.count, text: `${s.count} on ${s.label}`, answered: true })
+      continue
     }
+    if (s.state === 'offline') {
+      stale = true
+      if (s.count !== null) {
+        sum += s.count
+        known++
+        const when = s.fetchedAt !== null ? `, as of ${agoText(now - s.fetchedAt)}` : ''
+        lines.push({ key, label: s.label, count: s.count, text: `${s.count} on ${s.label} · offline${when}`, answered: false })
+      } else {
+        lines.push({ key, label: s.label, count: 0, text: `${s.label} · offline`, answered: false })
+      }
+      continue
+    }
+    const word =
+      s.state === 'sign-in' ? 'sign in' : s.state === 'no-access' ? 'no access' : s.state === 'update-needed' ? 'needs an update' : 'checking'
+    lines.push({ key, label: s.label, count: 0, text: `${s.label} · ${word}`, answered: false })
   }
-  return { badge: known === 0 ? '?' : sum, stale, title: parts.join(', ') }
+  const home = lines.filter((l) => l.key === homeKey)
+  const answered = lines
+    .filter((l) => l.key !== homeKey && l.answered)
+    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label))
+  const others = lines.filter((l) => l.key !== homeKey && !l.answered).sort((a, b) => a.label.localeCompare(b.label))
+  const ordered = [...home, ...answered, ...others].map((l) => l.text)
+  const shown =
+    ordered.length > BADGE_TIP_MAX_LINES
+      ? [...ordered.slice(0, BADGE_TIP_MAX_LINES - 1), `and ${ordered.length - (BADGE_TIP_MAX_LINES - 1)} more servers`]
+      : ordered
+  const head = sum === 0 ? 'Nothing waiting on you' : `${sum} waiting on you`
+  const all = [head, ...shown]
+  const aria = `Tickets assigned to you, on your servers, ${sum === 0 ? 'nothing' : sum} waiting on you${stale ? ', last known' : ''}`
+  return { badge: known === 0 ? '?' : sum, stale, lines: all, title: all.join('\n'), ariaLabel: aria }
 }
 
 /** Waiting-on-you count from a server's rows (an older server without the

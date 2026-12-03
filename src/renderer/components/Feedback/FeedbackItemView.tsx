@@ -59,7 +59,8 @@ import { ticketThreadOn } from './ticket-thread-contract'
 import { SelectableRegion, clearStuckBodyUserSelect } from '@/components/common/SelectableText'
 import { ChatMessageBody } from '@/components/common/ChatMessage'
 import { hasSelectionWithin } from '@/components/FileViewerPane/FileViewerPane'
-import { useTicketCalls, useTicketIsElsewhere, useTicketScope } from './ticket-scope'
+import { useTicketCalls, useTicketIsElsewhere, useTicketScope, useTicketServerCue } from './ticket-scope'
+import { MachineChip } from '@/components/Home/MachineChip'
 import {
   readTicketBoardChrome,
   ticketBoardLayout,
@@ -180,6 +181,8 @@ export function FeedbackItemView({
   const calls = useTicketCalls()
   const ticketScope = useTicketScope()
   const elsewhere = useTicketIsElsewhere()
+  // Home: the ticket's server leads the status line (K2 Design §1.2).
+  const cue = useTicketServerCue()
   // Briefs are cached per server and ticket.
   const briefKey = `${ticketScope.id}|${id}`
   // Open by default; remembered per window (ticket-board-chrome). The board
@@ -424,6 +427,7 @@ export function FeedbackItemView({
   // The status and the priority: the first thing the status line says.
   const statusLine = (
     <>
+      {cue && <MachineChip place={cue.label} reach={cue.reach} />}
       {unlinked ? (
         <StatusBadge status={view.status} />
       ) : (

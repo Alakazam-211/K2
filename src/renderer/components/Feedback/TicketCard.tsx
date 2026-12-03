@@ -270,6 +270,7 @@ export const FeedbackCard = memo(function FeedbackCard({
   onMutated,
   tabStop = false,
   me = null,
+  homeMeta = null,
 }: {
   row: FeedbackListRow
   /** Kept for callers; the compact card no longer shows the workspace. */
@@ -285,6 +286,9 @@ export const FeedbackCard = memo(function FeedbackCard({
   tabStop?: boolean
   /** Who's looking (assignee names), so their own chip says "You". */
   me?: readonly string[] | null
+  /** Home Tickets (across servers): line 3 leads with the server's tag and
+   *  names the agent; no assignee chips (every row there is yours). */
+  homeMeta?: { tag: React.ReactNode | null; agent: string } | null
 }): React.JSX.Element {
   const tip = useTip()
   const unlinked = isUnlinked(row)
@@ -351,10 +355,18 @@ export const FeedbackCard = memo(function FeedbackCard({
       >
         {/* Status and people never shrink under each other; in a narrow
             card the files, report mark and age wrap to their own line. */}
-        <span className="flex items-center gap-1.5 flex-shrink-0">
-          <CardStatusDropdown row={row} onMutated={onMutated} />
-          <CardAssigneeInitials assignees={row.assignees} me={me} />
-        </span>
+        {homeMeta ? (
+          <span className="flex items-center gap-1.5 min-w-0" data-home-ticket-meta="">
+            {homeMeta.tag}
+            <CardStatusDropdown row={row} onMutated={onMutated} />
+            <span className="truncate text-[var(--color-text-secondary)]">{homeMeta.agent}</span>
+          </span>
+        ) : (
+          <span className="flex items-center gap-1.5 flex-shrink-0">
+            <CardStatusDropdown row={row} onMutated={onMutated} />
+            <CardAssigneeInitials assignees={row.assignees} me={me} />
+          </span>
+        )}
         <span className="ml-auto flex items-center gap-1.5 flex-shrink-0">
           <FileCountBadge count={row.fileCount} />
           {row.hasBrief === true && <HtmlBriefBadge />}

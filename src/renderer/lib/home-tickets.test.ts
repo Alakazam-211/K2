@@ -106,27 +106,50 @@ describe('sameServerKeys', () => {
   })
 })
 
-describe('the badge (T8: an offline server is never 0)', () => {
-  it('sums each server’s count; offline keeps its last count, marked stale', () => {
+describe('the badge (T8: an offline server is never 0; K2 Design §1.4)', () => {
+  it('sums each server’s count; offline keeps its last count, marked stale; the tooltip in the spec’s order', () => {
     const servers = {
-      local: server('local', 'This computer', 'live', [], 3, 1_000),
-      b: server('b', 'B', 'offline', [], 2, 1_000),
-      c: server('c', 'C', 'sign-in', [], null, null),
+      local: server('local', 'This computer', 'live', [], 2, 1_000),
+      a: server('a', 'atlas', 'live', [], 1, 1_000),
+      s: server('s', 'studio', 'live', [], 3, 1_000),
+      z: server('z', 'zero', 'live', [], 0, 1_000),
+      lab: server('lab', 'lab.k2.dev', 'offline', [], 1, 1_000),
+      c: server('c', 'charlie', 'sign-in', [], null, null),
+      b: server('b', 'bravo', 'checking', [], null, null),
     }
-    const b = homeTicketsBadge(servers, ['local', 'b', 'c'], 181_000)
-    expect(b.badge).toBe(5)
+    const b = homeTicketsBadge(servers, ['local', 'a', 's', 'z', 'lab', 'c', 'b'], 181_000)
+    expect(b.badge).toBe(7)
     expect(b.stale).toBe(true)
-    expect(b.title).toBe('3 on This computer, 2 on B (offline, as of 3 min ago), sign in to C')
+    expect(b.lines).toEqual([
+      '7 waiting on you',
+      '2 on This computer',
+      '3 on studio',
+      '1 on atlas',
+      'bravo · checking',
+      'charlie · sign in',
+      '1 on lab.k2.dev · offline, as of 3 min ago',
+    ])
+    expect(b.ariaLabel).toBe('Tickets assigned to you, on your servers, 7 waiting on you, last known')
   })
 
   it('a server never read is unknown, not 0; none known is ?', () => {
     const servers = { b: server('b', 'B', 'offline', [], null, null) }
-    expect(homeTicketsBadge(servers, ['b'], 0)).toEqual({ badge: '?', stale: true, title: 'B offline' })
+    expect(homeTicketsBadge(servers, ['b'], 0)).toMatchObject({ badge: '?', stale: true, lines: ['Nothing waiting on you', 'B · offline'] })
   })
 
-  it('all live and known: not stale', () => {
-    const servers = { a: server('a', 'A', 'live', [], 1), b: server('b', 'B', 'live', [], 0) }
-    expect(homeTicketsBadge(servers, ['a', 'b'], 0)).toEqual({ badge: 1, stale: false, title: '1 on A, 0 on B' })
+  it('checking adds nothing and is not stale; over six lines fold', () => {
+    const servers: Record<string, HomeTicketServer> = { local: server('local', 'This computer', 'live', [], 1) }
+    const order = ['local']
+    for (let i = 1; i <= 7; i++) {
+      servers[`s${i}`] = server(`s${i}`, `s${i}`, 'live', [], i)
+      order.push(`s${i}`)
+    }
+    servers.chk = server('chk', 'chk', 'checking', [], null, null)
+    order.push('chk')
+    const b = homeTicketsBadge(servers, order, 0)
+    expect(b.stale).toBe(false)
+    expect(b.badge).toBe(29)
+    expect(b.lines).toEqual(['29 waiting on you', '1 on This computer', '7 on s7', '6 on s6', '5 on s5', '4 on s4', 'and 4 more servers'])
   })
 })
 

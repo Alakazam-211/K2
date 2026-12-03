@@ -25,10 +25,34 @@ import {
 } from './feedback-api'
 
 const TicketScopeContext = createContext<ServerScope | null>(null)
+/** The ticket's server's name and reach, for Home's cues (the tag in the
+ *  report header, "Answer <agent> on <server>…"). */
+export interface TicketServerCue {
+  label: string
+  reach: 'ok' | 'wait' | 'off'
+}
+const TicketServerCueContext = createContext<TicketServerCue | null>(null)
 
 /** Hand a ticket's server down to the ticket's card or detail. */
-export function TicketScopeProvider({ scope, children }: { scope: ServerScope; children: ReactNode }): React.JSX.Element {
-  return <TicketScopeContext.Provider value={scope}>{children}</TicketScopeContext.Provider>
+export function TicketScopeProvider({
+  scope,
+  cue = null,
+  children,
+}: {
+  scope: ServerScope
+  cue?: TicketServerCue | null
+  children: ReactNode
+}): React.JSX.Element {
+  return (
+    <TicketScopeContext.Provider value={scope}>
+      <TicketServerCueContext.Provider value={cue}>{children}</TicketServerCueContext.Provider>
+    </TicketScopeContext.Provider>
+  )
+}
+
+/** Home's cue for a ticket on another server, or null. */
+export function useTicketServerCue(): TicketServerCue | null {
+  return useContext(TicketServerCueContext)
 }
 
 /** The ticket's own server: the provider's (Home), else the window's. */

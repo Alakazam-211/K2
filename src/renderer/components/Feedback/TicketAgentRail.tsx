@@ -78,7 +78,7 @@ import { insertStashBelow, stashBody, type StashRecord } from '@/lib/prompt-stas
 import { usePromptStashStore } from '@/stores/prompt-stash'
 import { readComposeFiles } from '@/lib/prompt-stash/compose'
 import { ThreadRoundButton } from '@/components/Thread/ThreadZenKit'
-import { useTicketCalls, useTicketIsElsewhere, useTicketScope } from './ticket-scope'
+import { useTicketCalls, useTicketIsElsewhere, useTicketScope, useTicketServerCue } from './ticket-scope'
 import { WorkspaceFileLinks } from '@/components/common/WorkspaceFileLinks'
 import { DrawerToggleButton } from '@/components/Layout/DrawerTabBarToggle'
 import { TICKET_DISCUSSION_DEFAULT_WIDTH } from '@/lib/ticket-board-chrome'
@@ -351,6 +351,7 @@ export function ThreadTab({
   // The ticket's own server (Home Tickets: maybe not the window's).
   const scope = useTicketScope()
   const calls = useTicketCalls()
+  const cue = useTicketServerCue()
   // The working strip of the agent session the reply lands in, from the
   // daemon's activity rows (never decided here).
   const turn = useChatSessionTurn(scope, sessionTarget)
@@ -726,7 +727,9 @@ export function ThreadTab({
         // stays one line tall, so a longer hint would be cut off: this one
         // fits whole at 1280 in every look). Under live quick answers it
         // offers your own words instead.
-        placeholder={quickShown ? 'Or type your own' : `Message ${item.agentName}`}
+        placeholder={
+          quickShown ? 'Or type your own' : cue ? `Answer ${item.agentName} on ${cue.label}…` : `Message ${item.agentName}`
+        }
         above={
           <>
             {actionError && <ThreadChatNote error>{actionError}</ThreadChatNote>}

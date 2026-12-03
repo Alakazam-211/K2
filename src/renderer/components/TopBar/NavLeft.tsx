@@ -207,6 +207,10 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
               }
               title={navTabTitle(tab, keybindings ?? {}, isMac)}
               ariaLabel={navTabWords(tab).name}
+              // Home's Tickets: "Tickets assigned to you, on your servers, N
+              // waiting on you" (the name stays the tab's own word, as the
+              // connecting bar draws it).
+              aria-description={tab === 'feedback' && homeNow ? homeTickets.ariaLabel : undefined}
               {...badge}
             >
               <Icon size={PAGE_TAB_ICON_PX} />

@@ -182,6 +182,16 @@ fn join_facts_leave_the_labels() {
     assert_eq!(keep, BTreeMap::from([("pool".to_string(), "ryzen".to_string())]));
     assert_eq!(facts, BTreeMap::from([("hostname".to_string(), "box-1.lan".to_string()), ("cpus".to_string(), "16".to_string())]));
     assert!(is_fact_label("join.os") && !is_fact_label("os"));
+    // Bounded: 16 facts, keys up to 32, values cut to 64 with no control
+    // characters.
+    let mut many: BTreeMap<String, String> = (0..40).map(|i| (format!("join.f{i:02}"), "x".repeat(100))).collect();
+    many.insert(format!("join.{}", "k".repeat(33)), "long key".into());
+    many.insert("join.a".into(), "two\nlines".into());
+    let (_, facts) = split_facts(&many);
+    assert_eq!(facts.len(), FACTS_MAX);
+    assert_eq!(facts["a"], "twolines");
+    assert!(facts.values().all(|v| v.chars().count() <= 64), "{facts:?}");
+    assert!(facts.keys().all(|k| k.len() <= 32));
 }
 
 #[test]

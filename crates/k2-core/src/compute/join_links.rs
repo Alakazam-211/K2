@@ -45,6 +45,8 @@ pub const MAX_PENDING_BY_LINK: usize = 50;
 pub const LABEL_MAX: usize = 64;
 /// Labels the join script sends (what the machine says about itself).
 pub const FACT_PREFIX: &str = "join.";
+/// At most this many facts from one machine.
+pub const FACTS_MAX: usize = 16;
 /// The throttle on wrong codes (links and one-time codes together).
 pub const THROTTLE_WINDOW_SECS: i64 = 600;
 pub const THROTTLE_MAX_MISSES: usize = 60;
@@ -497,8 +499,12 @@ pub fn split_facts(labels: &BTreeMap<String, String>) -> (BTreeMap<String, Strin
     let mut facts = BTreeMap::new();
     for (k, v) in labels {
         match k.strip_prefix(FACT_PREFIX) {
+            // Bounded like node labels: a machine's own words, never a way
+            // to fill the table (at most FACTS_MAX, key 32, value 64).
             Some(f) if !f.is_empty() => {
-                facts.insert(f.to_string(), v.clone());
+                if facts.len() < FACTS_MAX && f.len() <= 32 {
+                    facts.insert(f.to_string(), v.chars().filter(|c| !c.is_control()).take(64).collect());
+                }
             }
             Some(_) => {}
             None => {

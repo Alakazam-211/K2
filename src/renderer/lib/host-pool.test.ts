@@ -40,6 +40,8 @@ interface FakeDaemon {
   role: string
   mustChange: boolean
   tokens: Set<string>
+  /** Tokens that are this server's raw owner key (whoami `owner: true`). */
+  ownerKeys?: Set<string>
   loginPosts: number
   nextLoginStatus: number | null
   retryAfter: string | null
@@ -108,6 +110,7 @@ function serve(url: string, init?: RequestInit): Response {
   }
   if (u.pathname === '/cli/auth/whoami') {
     if (!d.tokens.has(token)) return json(403, { error: 'Invalid or missing auth token' })
+    if (d.ownerKeys?.has(token)) return json(200, { owner: true, role: 'owner', mustChangePassword: false })
     return json(200, { username: 'rosita', owner: false, role: d.role, mustChangePassword: d.mustChange })
   }
   if (u.pathname === '/cli/presence/summary') {
@@ -250,6 +253,24 @@ function entryOf(w: FakeWindow, key: string): HostEntry {
   if (!e) throw new Error(`no pool entry for ${key}`)
   return e
 }
+
+describe('the owner key held as a login', () => {
+  it('whoami saying owner: true marks the entry ownerKey; a login with the owner role does not', async () => {
+    const d = B()
+    d.tokens.add('raw-owner-key')
+    d.ownerKeys = new Set(['raw-owner-key'])
+    const keyed = makeWindow('w1', [hostFor(B_BASE, { username: 'zoe', token: 'raw-owner-key' })])
+    const e = await keyed.pool.check('b.k2.dev')
+    expect(e.auth).toBe('ok')
+    expect(e.ownerKey).toBe(true)
+
+    d.role = 'owner'
+    const login = makeWindow('w2', [hostFor(B_BASE)])
+    const e2 = await login.pool.check('b.k2.dev')
+    expect(e2.role).toBe('owner')
+    expect(e2.ownerKey).toBe(false)
+  })
+})
 
 describe('pool state transitions', () => {
   it('ok → live with version, instanceId and role from that server', async () => {

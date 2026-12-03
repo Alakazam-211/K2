@@ -24,7 +24,7 @@ import {
 } from '@/kessel/daemon-ws'
 import { isWebClient } from '@/lib/is-web'
 import { hasConfirmToken, presenceAskOf, presenceHost, presenceToken, type PresenceAsk } from '@/lib/presence-confirm'
-import { assertScopeMayPost, type ServerScope } from '@/kessel/server-scope'
+import { assertScopeMayPost, homeScopeIsKeyOnly, HomeKeyOnlyError, type ServerScope } from '@/kessel/server-scope'
 import { assertServerScope } from '@/kessel/assert-scope'
 import type { ConnectHost } from '@/stores/connect-host'
 import { useConnectHostStore } from '@/stores/connect-host'
@@ -378,6 +378,9 @@ async function cliFetch(
   build: (creds: DaemonWsAvailable) => { url: string; init?: RequestInit },
 ): Promise<CliHttpResult> {
   assertServerScope(scope, 'daemonCli')
+  // Home's views (tickets, projects) never send another server its owner
+  // key: every request, read or write, is refused before it goes.
+  if (scope.homeView && homeScopeIsKeyOnly(scope)) throw new HomeKeyOnlyError(scope.hostKey)
   // Tag the host this call belongs to. A switch mid-flight (selectHost
   // already flipped `activeHost`) must drop the result — including
   // fs/write-file unmount autosave and layout save — so leftover panes

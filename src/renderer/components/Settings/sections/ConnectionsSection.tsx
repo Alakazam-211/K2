@@ -423,6 +423,11 @@ export function ConnectionsSection(): React.JSX.Element {
     const existing = draft.id ? hosts.find((h) => h.id === draft.id) : undefined
     // No name: the address stands in for it, as it does everywhere.
     const label = draft.label.trim() || parsed.hostname
+    // A session token belongs to the login that made it. A username typed
+    // in (or changed) without signing in drops it: on a server saved with
+    // only its key, that token is the owner key and must never pass as the
+    // new login's.
+    const sameLogin = !!existing && (existing.username ?? '').trim() === username
 
     const host: ConnectHost = {
       id,
@@ -432,7 +437,7 @@ export function ConnectionsSection(): React.JSX.Element {
       username,
       // Preserve any live in-memory session token across an edit; a fresh
       // login (below) overwrites it. New hosts start token-less.
-      token: existing?.token ?? '',
+      token: sameLogin && existing ? existing.token : '',
       secure: parsed.secure,
       remember: draft.remember,
       lastConnectedAt: existing?.lastConnectedAt ?? null,
@@ -495,6 +500,9 @@ export function ConnectionsSection(): React.JSX.Element {
       addHost(host)
       if (!draft.remember) {
         await forgetPassword(id)
+        await forgetToken(id)
+      } else if (!sameLogin && existing) {
+        // Another login's (or the owner key's) remembered token goes too.
         await forgetToken(id)
       }
     }

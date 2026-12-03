@@ -185,3 +185,30 @@ describe('Connected Servers row actions', () => {
     expect(screen.getByRole('dialog', { name: 'Add a server' })).toBeTruthy()
   })
 })
+
+describe('Edit on a server saved with only its key (Kessel Steward N1)', () => {
+  it('typing a username without signing in drops the saved token (the owner key never passes as that login)', async () => {
+    const keyOnly: ConnectHost = { ...base, username: undefined, token: 'raw-owner-key' }
+    show(keyOnly)
+    await menuLabels()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    fireEvent.change(await screen.findByLabelText('Username'), { target: { value: 'zoe' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    })
+    await waitFor(() => expect(useConnectHostStore.getState().hosts[0]?.username).toBe('zoe'))
+    expect(useConnectHostStore.getState().hosts[0]?.token).toBe('')
+  })
+
+  it('an edit that keeps the same login keeps its session', async () => {
+    show(base)
+    await menuLabels()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'z3 box' } })
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    })
+    await waitFor(() => expect(useConnectHostStore.getState().hosts[0]?.label).toBe('z3 box'))
+    expect(useConnectHostStore.getState().hosts[0]?.token).toBe('t')
+  })
+})

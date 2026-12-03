@@ -6,7 +6,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
-const h = vi.hoisted(() => ({ checks: [] as string[] }))
+const h = vi.hoisted(() => ({ checks: [] as string[], ownerKeys: new Set<string>() }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({ emit: vi.fn(async () => undefined), listen: vi.fn(async () => () => undefined) }))
@@ -14,9 +14,11 @@ vi.mock('@/lib/host-pool-instance', () => ({
   hostPool: {
     check: vi.fn(async (k: string) => {
       h.checks.push(k)
-      return { reach: 'live', auth: 'ok', role: 'member', authNote: null, boot: { view: 'full', instanceId: 'i' } }
+      const ownerKey = h.ownerKeys.has(k)
+      return { reach: 'live', auth: 'ok', role: ownerKey ? 'owner' : 'member', ownerKey, authNote: null, boot: { view: 'full', instanceId: 'i' } }
     }),
-    entry: () => undefined,
+    // What the pool's own whoami read said (only after a check).
+    entry: (k: string) => (h.checks.includes(k) ? { ownerKey: h.ownerKeys.has(k) } : undefined),
   },
 }))
 
@@ -24,13 +26,17 @@ import { prepareTicketServer } from './home-tickets-instance'
 import { createHomeTicketsEngine } from './home-tickets'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import {
+  HomeKeyOnlyError,
   HomeWriteRefusedError,
+  homeScopeIsKeyOnly,
   homeTicketScope,
   noteServerVersion,
   scopeForHost,
+  setOwnerKeyProbe,
   __resetServerScopesForTests,
 } from '@/kessel/server-scope'
-import { daemonCliPost } from '@/lib/daemon-cli'
+import { hostPool } from '@/lib/host-pool-instance'
+import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { fetchMyTickets, NoTicketIdentityError } from '@/components/Feedback/feedback-api'
 
 const KEY_ONLY: ConnectHost = {
@@ -44,14 +50,20 @@ const KEY_ONLY: ConnectHost = {
   lastConnectedAt: null,
 }
 const LOGIN: ConnectHost = { ...KEY_ONLY, id: 'l', label: 'Login', port: 59_982, token: 'session', username: 'zoe' }
+/** A legacy key-only server edited to add a username, the owner key still
+ *  saved as its token (Kessel Steward N1). */
+const KEY_WITH_NAME: ConnectHost = { ...KEY_ONLY, id: 'n', label: 'Named', port: 59_983, username: 'zoe' }
 
 let fetches: string[] = []
 
 beforeEach(() => {
   __resetServerScopesForTests()
   h.checks = []
+  h.ownerKeys = new Set([scopeForHost(KEY_WITH_NAME).hostKey])
   fetches = []
-  useConnectHostStore.setState({ hosts: [KEY_ONLY, LOGIN], activeHost: 'local' } as never)
+  // As lib/host-pool-instance registers it.
+  setOwnerKeyProbe((k) => hostPool.entry(k)?.ownerKey === true)
+  useConnectHostStore.setState({ hosts: [KEY_ONLY, LOGIN, KEY_WITH_NAME], activeHost: 'local' } as never)
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     fetches.push(String(input))
     return new Response(JSON.stringify({ ok: true, scope: 'me', items: [], owner: true }), { status: 200 })
@@ -73,7 +85,10 @@ describe('a key-only server (M1)', () => {
   it('…even when it is the window’s own server', async () => {
     useConnectHostStore.setState({ hosts: [KEY_ONLY], activeHost: KEY_ONLY } as never)
     expect((await prepareTicketServer(scopeForHost(KEY_ONLY).hostKey))?.state).toBe('sign-in')
-    expect(fetches).toEqual([])
+    // The window's own settings load on a switch is not Home's: Home asked
+    // nothing (no check, no ticket, no whoami).
+    expect(h.checks).toEqual([])
+    expect(fetches.filter((u) => !new URL(u).pathname.startsWith('/cli/settings/'))).toEqual([])
   })
 
   it('a server with a login is checked as before', async () => {
@@ -129,5 +144,65 @@ describe('an older server’s whoami saying owner on a remote', () => {
     noteServerVersion(t.hostKey, '0.46.10', ['tickets-list-all'])
     await expect(fetchMyTickets(t)).rejects.toBeInstanceOf(NoTicketIdentityError)
     expect(fetches.map((u) => new URL(u).pathname)).toEqual(['/cli/auth/whoami'])
+  })
+})
+
+describe('a username typed in with the owner key still saved (N1)', () => {
+  it('prepare: the pool check says owner key, so Sign in and no ticket request', async () => {
+    const key = scopeForHost(KEY_WITH_NAME).hostKey
+    noteServerVersion(key, '0.47.0', ['tickets-list-all', 'tickets-list-me'])
+    expect(await prepareTicketServer(key)).toEqual({ state: 'sign-in', detail: 'Sign in with your login to see your tickets there' })
+    expect(fetches).toEqual([])
+  })
+
+  it('after the check, every Home request to it is refused before it is sent, reads too', async () => {
+    const t = homeTicketScope(scopeForHost(KEY_WITH_NAME))
+    noteServerVersion(t.hostKey, '0.47.0', ['tickets-list-all', 'tickets-list-me'])
+    await prepareTicketServer(t.hostKey)
+    expect(homeScopeIsKeyOnly(t)).toBe(true)
+    await expect(fetchMyTickets(t)).rejects.toBeInstanceOf(NoTicketIdentityError)
+    await expect(daemonCliGet(t, 'feedback/show', { id: 'x' })).rejects.toBeInstanceOf(HomeKeyOnlyError)
+    await expect(daemonCliGet(t, 'auth/whoami')).rejects.toBeInstanceOf(HomeKeyOnlyError)
+    await expect(daemonCliPost(t, 'feedback/comment', { id: 'x', body: 'y' })).rejects.toBeInstanceOf(HomeWriteRefusedError)
+    expect(fetches).toEqual([])
+  })
+
+  it('the engine opens no socket and asks no list for it', async () => {
+    const key = scopeForHost(KEY_WITH_NAME).hostKey
+    noteServerVersion(key, '0.47.0', ['tickets-list-all', 'tickets-list-me'])
+    const subs: string[] = []
+    const lists: string[] = []
+    const e = createHomeTicketsEngine({
+      servers: () => [{ hostKey: key, label: 'Named' }],
+      prepare: prepareTicketServer,
+      identity: () => ({ serverId: null, instanceId: null }),
+      scopeFor: (k) => homeTicketScope(scopeForHost(k)),
+      fetchMine: async (sc) => {
+        lists.push(sc.hostKey)
+        return { rows: [] }
+      },
+      fetchCount: async () => 0,
+      subscribe: (k) => {
+        subs.push(k)
+        return () => undefined
+      },
+      now: () => 0,
+      setInterval: () => 1,
+      clearInterval: () => undefined,
+    })
+    e.acquire('page')
+    await e.refresh()
+    await Promise.resolve()
+    expect(e.store.getState().servers[key].state).toBe('sign-in')
+    expect(lists).toEqual([])
+    expect(subs).toEqual([])
+    expect(fetches).toEqual([])
+  })
+
+  it('a login holding the owner role is not the owner key', async () => {
+    const t = homeTicketScope(scopeForHost(LOGIN))
+    noteServerVersion(t.hostKey, '0.47.0', ['tickets-list-all', 'tickets-list-me'])
+    expect(await prepareTicketServer(t.hostKey)).toBeNull()
+    expect(homeScopeIsKeyOnly(t)).toBe(false)
   })
 })

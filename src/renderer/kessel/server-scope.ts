@@ -226,6 +226,11 @@ function windowHostKey(): string {
   return homeHostKey(windowActiveHost())
 }
 
+/** The host key of the server this window is on right now. */
+export function windowHostKeyNow(): string {
+  return windowHostKey()
+}
+
 function makeHostScope(hostKey: string): ServerScope {
   const isLocal = hostKey === LOCAL_HOME_HOST
   const saved = (): ConnectHost | null =>
@@ -445,14 +450,37 @@ export function assertScopeMayWrite(scope: ServerScope, route: string): void {
   }
 }
 
-/** A Home view's scope on a saved server held by its raw key only (a
- *  legacy saved server with no username: its token is that server's owner
- *  key). Home never uses another server's owner key: such a server gets no
- *  Home request at all, and the person is asked to sign in with a login. */
+/** Did that server's own whoami say the token this window holds for it is
+ *  its owner key (`owner: true`)? Registered by the host pool (which reads
+ *  whoami on every check); kept as a hook so this file imports no pool. */
+let ownerKeyProbe: (hostKey: string) => boolean = () => false
+
+export function setOwnerKeyProbe(probe: (hostKey: string) => boolean): void {
+  ownerKeyProbe = probe
+}
+
+/** A Home view's scope on a saved server held by its raw owner key: a
+ *  legacy saved server with no username, or one whose username was typed
+ *  in later while the token stayed the key (that server's whoami says
+ *  `owner: true`; the owner ROLE alone isn't this, a login can hold it).
+ *  Home never uses another server's owner key: such a server gets no Home
+ *  request at all, and the person is asked to sign in with a login. */
 export function homeScopeIsKeyOnly(scope: ServerScope): boolean {
   if (!scope.isRemote) return false
   const host = scope.connectHost()
-  return !host || !host.username || !host.username.trim()
+  if (!host || !host.username || !host.username.trim()) return true
+  return ownerKeyProbe(scope.hostKey)
+}
+
+/** A Home request to a server held by its owner key: refused before it is
+ *  sent (`homeScopeIsKeyOnly`). */
+export class HomeKeyOnlyError extends Error {
+  readonly hostKey: string
+  constructor(hostKey: string) {
+    super(`Home never uses ${hostKey}'s owner key: sign in there with your login`)
+    this.name = 'HomeKeyOnlyError'
+    this.hostKey = hostKey
+  }
 }
 
 /** May `scope` send a write to `route`? (UI: hide what the request layer

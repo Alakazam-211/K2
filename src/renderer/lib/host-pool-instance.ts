@@ -12,7 +12,7 @@
 
 import { emit, listen } from '@tauri-apps/api/event'
 import { daemonHttpBase, getLocalDaemonWs } from '@/kessel/daemon-ws'
-import { noteServerVersion, scopeForHost } from '@/kessel/server-scope'
+import { noteServerVersion, scopeForHost, setOwnerKeyProbe } from '@/kessel/server-scope'
 import { daemonCliPost, withHostCliSlot } from '@/lib/daemon-cli'
 import {
   setPinnedAuthRecovery,
@@ -137,6 +137,10 @@ export const hostPool: HostPool = createHostPool({
     if (saved) state.setHostAccess(saved.id, role)
   },
 })
+
+// Home never sends a server its owner key: the pool's whoami says which
+// saved servers are held by it (`owner: true`).
+setOwnerKeyProbe((hostKey) => hostPool.entry(hostKey)?.ownerKey === true)
 
 // MS10 / MS77: a pinned scope's refused request revives through the pool.
 setPinnedAuthRecovery(async (scope) =>

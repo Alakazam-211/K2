@@ -146,6 +146,9 @@ export interface HostEntry {
   authNote: string | null
   /** The login's role on that server, as whoami says it. Null = not read. */
   role: string | null
+  /** That server's whoami said the token held for it is its owner key
+   *  (`owner: true`), not a login. Home refuses such a server. */
+  ownerKey?: boolean
   presence: PresenceWorkspace[] | null
   /** Home 0.43.2 (Z23): the summary's `agentActivity` — that server's busy
    *  workspaces (working / permission). Null (or absent) when unread or the
@@ -471,12 +474,15 @@ export function createHostPool(deps: HostPoolDeps): HostPool {
     }
     if (res.status === 401 || res.status === 403) return { kind: 'dead' }
     if (!res.ok) return { kind: 'unknown' }
-    let body: { role?: unknown; mustChangePassword?: unknown }
+    let body: { role?: unknown; mustChangePassword?: unknown; owner?: unknown }
     try {
-      body = (await res.json()) as { role?: unknown; mustChangePassword?: unknown }
+      body = (await res.json()) as { role?: unknown; mustChangePassword?: unknown; owner?: unknown }
     } catch {
       return { kind: 'alive', role: null, mustChange: false }
     }
+    // The raw owner key answers `owner: true`; a login (even one with the
+    // owner role) doesn't. Recorded for Home, which never uses the key.
+    if (hostKey !== LOCAL_HOME_HOST) write(hostKey, { ownerKey: body.owner === true })
     const role = str(body.role)
     if (hostKey !== LOCAL_HOME_HOST && deps.noteRole) deps.noteRole(hostKey, role)
     return { kind: 'alive', role, mustChange: body.mustChangePassword === true }

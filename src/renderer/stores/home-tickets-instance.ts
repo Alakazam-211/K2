@@ -11,6 +11,7 @@ import { isWebClient } from '@/lib/is-web'
 import { hostPool } from '@/lib/host-pool-instance'
 import { roleAllowsRoom } from '@/lib/host-pool'
 import { serverIdForHost } from '@/lib/server-ids'
+import type { ReportedFeatureKey } from '@/lib/reported-features'
 import { onFeedbackChanged } from '@/stores/session-events'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { fetchMyTickets, fetchWaitingCount } from '@/components/Feedback/feedback-api'
@@ -29,12 +30,30 @@ export function connectedTicketServers(): HomeTicketsServerRef[] {
   return out
 }
 
-/** Before any request to a server: its reach, sign-in, role and features.
- *  A remote held by its raw key only (no username: the token is that
- *  server's owner key) gets NO request, not even the pool's check, whether
- *  or not it is the window's own server: Home asks for a sign-in with a
- *  login. Exported for tests. */
-export async function prepareTicketServer(hostKey: string): Promise<{ state: 'removed' | 'sign-in' | 'offline' | 'checking' | 'no-access' | 'update-needed'; detail: string } | null> {
+/** Why Home can't read a server right now (null from the check = go ahead). */
+export interface HomeServerPrep {
+  state: 'removed' | 'sign-in' | 'offline' | 'checking' | 'no-access' | 'update-needed'
+  detail: string
+}
+
+/** The words a Home page uses for a server it can't read. */
+export interface HomeServerWords {
+  /** A remote saved with only its key (no login). */
+  keyOnly: string
+  /** Signed out, or the sign-in was refused. */
+  signIn: string
+  /** The login there is below Member. */
+  noAccess: string
+  /** The feature the page needs there, and what to say when it's missing. */
+  feature?: { key: ReportedFeatureKey; missing: string }
+}
+
+/** Before any request to a server for a Home page (Tickets, Projects): its
+ *  reach, sign-in, role and features. A remote held by its raw key only
+ *  (no username: the token is that server's owner key) gets NO request,
+ *  not even the pool's check, whether or not it is the window's own
+ *  server: Home asks for a sign-in with a login. */
+export async function prepareHomeServer(hostKey: string, words: HomeServerWords): Promise<HomeServerPrep | null> {
   if (hostKey === LOCAL_HOME_HOST) {
     // Its instance id, for "the same server by another address".
     await hostPool.check(LOCAL_HOME_HOST, { bootOnly: true })
@@ -42,21 +61,32 @@ export async function prepareTicketServer(hostKey: string): Promise<{ state: 're
   }
   const saved = savedHostForKey(useConnectHostStore.getState().hosts, hostKey)
   if (!saved) return { state: 'removed', detail: 'This server was removed from this computer.' }
-  if (!saved.username || !saved.username.trim()) {
-    return { state: 'sign-in', detail: 'Sign in with your login to see your tickets there' }
-  }
+  if (!saved.username || !saved.username.trim()) return { state: 'sign-in', detail: words.keyOnly }
   if (!saved.token && !saved.remember) return { state: 'sign-in', detail: 'No saved sign-in for this server.' }
   const entry = await hostPool.check(hostKey)
   if (entry.reach === 'offline') return { state: 'offline', detail: 'The server didn’t answer.' }
   if (entry.auth === 'signing-in') return { state: 'checking', detail: 'Signing in…' }
-  if (entry.auth !== 'ok') return { state: 'sign-in', detail: entry.authNote ?? 'Sign in to see your tickets there.' }
-  if (!roleAllowsRoom(entry.role)) return { state: 'no-access', detail: 'Your login there can’t see tickets.' }
-  if (!reportedSupports(hostKey, 'tickets-list-all')) {
+  if (entry.auth !== 'ok') return { state: 'sign-in', detail: entry.authNote ?? words.signIn }
+  // A username typed in later with the owner key still saved: that
+  // server's whoami says `owner: true`. Still not a login.
+  if (entry.ownerKey === true) return { state: 'sign-in', detail: words.keyOnly }
+  if (!roleAllowsRoom(entry.role)) return { state: 'no-access', detail: words.noAccess }
+  if (words.feature && !reportedSupports(hostKey, words.feature.key)) {
     return entry.boot?.view === 'public'
-      ? { state: 'sign-in', detail: 'Sign in to see your tickets there.' }
-      : { state: 'update-needed', detail: 'This server’s version can’t list tickets across servers.' }
+      ? { state: 'sign-in', detail: words.signIn }
+      : { state: 'update-needed', detail: words.feature.missing }
   }
   return null
+}
+
+/** Tickets' check before any request to a server. Exported for tests. */
+export async function prepareTicketServer(hostKey: string): Promise<HomeServerPrep | null> {
+  return prepareHomeServer(hostKey, {
+    keyOnly: 'Sign in with your login to see your tickets there',
+    signIn: 'Sign in to see your tickets there.',
+    noAccess: 'Your login there can’t see tickets.',
+    feature: { key: 'tickets-list-all', missing: 'This server’s version can’t list tickets across servers.' },
+  })
 }
 
 let engine: HomeTicketsEngine | null = null

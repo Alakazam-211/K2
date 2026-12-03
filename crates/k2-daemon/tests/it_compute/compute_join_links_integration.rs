@@ -265,8 +265,10 @@ async fn join_links_end_to_end_with_the_real_node_client() {
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(!r.body.contains(&normalized) && !r.body.contains(&binding), "a list never shows a code: {}", r.body);
     assert_eq!(j(&r)["links"][0]["label"], "ryzen pool");
+    assert_eq!(j(&r)["viewer"], "owner", "{}", r.body);
     let r = get(port, "/cli/compute/join-links", &manager, "").await;
     assert_eq!(r.status, 200, "a manager agent reads the list: {}", r.body);
+    assert!(j(&r)["viewer"].as_str().unwrap().starts_with("agent:"), "{}", r.body);
     let r = get(port, "/cli/compute/join-links", &agent, "").await;
     assert_eq!((r.status, code(&r).as_str()), (403, "owner_only"), "{}", r.body);
 
@@ -325,6 +327,7 @@ async fn join_links_end_to_end_with_the_real_node_client() {
     // Again: skipped, with why.
     let r = post(port, "/cli/compute/nodes/approve", OWNER, json!({"nodes": ["box-a"]})).await;
     assert!(j(&r)["skipped"][0]["why"].as_str().unwrap().contains("approved already"), "{}", r.body);
+    assert_eq!(j(&r)["skipped"][0]["reason"], "approved", "{}", r.body);
 
     // ── Reject removes a waiting machine; its use stays spent.
     let r = post(port, "/cli/compute/nodes/reject", &agent, json!({"nodes": ["box-a-2"]})).await;
@@ -343,6 +346,7 @@ async fn join_links_end_to_end_with_the_real_node_client() {
     join(&base, &solo, j(&r)["enroll"].as_str().unwrap(), "solo", &[]).await.expect("the old path still works");
     let r = post(port, "/cli/compute/nodes/approve", OWNER, json!({"nodes": ["solo"]})).await;
     assert!(j(&r)["skipped"][0]["why"].as_str().unwrap().contains("one-time code"), "{}", r.body);
+    assert_eq!(j(&r)["skipped"][0]["reason"], "one_time_code", "{}", r.body);
     assert_eq!(node_row(port, "solo").await["state"], "pending");
 
     // ── Revoked, expired, wrong OS.

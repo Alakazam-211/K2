@@ -76,6 +76,10 @@ fn only_machines_that_joined_by_link_and_wait_are_approvable() {
     assert!(why.contains("one-time code") && why.contains("compute node confirm box-1"), "{why}");
     let why = not_approvable(&node("active", "link:jl-1")).unwrap();
     assert!(why.contains("approved already"), "{why}");
+    // The code clients read, beside the words.
+    assert_eq!(skip_reason(&node("pending", "owner")), "one_time_code");
+    assert_eq!(skip_reason(&node("active", "link:jl-1")), "approved");
+    assert_eq!(skip_reason(&node("revoked", "link:jl-1")), "removed");
 }
 
 #[test]

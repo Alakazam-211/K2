@@ -173,6 +173,8 @@ fn list(who: &Who, mgr: Option<&Manager>) -> R<Value> {
         "links": links,
         "pending": pending,
         "throttledUntil": jl::throttled_until(),
+        // Who is asking, as `revokedBy` / `createdBy` name people.
+        "viewer": who.label(),
         "canCreate": who.is_owner(),
         "canApprove": who.is_owner(),
         "limits": {"liveLinks": jl::MAX_LIVE_LINKS, "pendingByLink": jl::MAX_PENDING_BY_LINK, "maxUses": jl::MAX_USES, "maxExpiresSecs": jl::MAX_TTL_SECS},
@@ -403,6 +405,16 @@ pub(crate) fn approve_card(who: &Who, node_ids: &[String], asked_by: &str) -> R<
     approve_as(who, &nodes, Some(asked_by))
 }
 
+/// [`not_approvable`]'s reason as a code for clients:
+/// `approved` | `removed` | `one_time_code`.
+pub(crate) fn skip_reason(n: &store::NodeRow) -> &'static str {
+    match n.state.as_str() {
+        "revoked" => "removed",
+        "pending" => "one_time_code",
+        _ => "approved",
+    }
+}
+
 /// Why a machine can't be approved by link approval, or `None`.
 pub(crate) fn not_approvable(n: &store::NodeRow) -> Option<String> {
     if n.state != "pending" {
@@ -431,13 +443,13 @@ fn approve_as(who: &Who, nodes: &[store::NodeRow], asked_by: Option<&str>) -> R<
             store::node_by_id(&conn, &n.id).unwrap_or_else(|| n.clone())
         };
         if let Some(why) = not_approvable(n) {
-            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "why": why}));
+            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "reason": skip_reason(n), "why": why}));
             continue;
         }
         let db = k2_core::db::shared();
         let conn = db.lock();
         if let Err(e) = store::confirm_node(&conn, &n.id, &by, compute::now()) {
-            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "why": e}));
+            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "reason": "error", "why": e}));
             continue;
         }
         let link = jl::link_of(n.enrolled_by.as_deref()).map(str::to_string);
@@ -494,13 +506,13 @@ fn reject(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     let mut skipped = Vec::new();
     for n in &nodes {
         if let Some(why) = not_approvable(n) {
-            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "why": why}));
+            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "reason": skip_reason(n), "why": why}));
             continue;
         }
         let db = k2_core::db::shared();
         let conn = db.lock();
         if let Err(e) = store::revoke_node(&conn, &n.id, &by, compute::now()) {
-            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "why": e}));
+            skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "reason": "error", "why": e}));
             continue;
         }
         jl::decide_use(&conn, &n.id, "rejected", &by, compute::now());

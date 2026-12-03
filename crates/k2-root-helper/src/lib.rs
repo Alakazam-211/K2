@@ -39,6 +39,7 @@ pub mod front;
 pub mod fsx;
 pub mod hosted_claim;
 pub mod keep;
+pub mod login;
 pub mod mail;
 pub mod mail_data;
 pub mod owner_reset;
@@ -49,6 +50,7 @@ pub mod pg_restore;
 pub mod sew;
 pub mod sew_teardown;
 pub mod podman;
+pub mod root_exec;
 pub mod sys;
 
 #[cfg(test)]
@@ -70,14 +72,14 @@ use ctx::{Ctx, Fail, HResult};
 pub static BUILD_MARKER: &str = concat!(
     "K2_ROOT_HELPER_BUILD v=",
     env!("K2_PRODUCT_VERSION"),
-    " proto=24 arch=x86_64;"
+    " proto=25 arch=x86_64;"
 );
 #[cfg(target_arch = "aarch64")]
 #[used]
 pub static BUILD_MARKER: &str = concat!(
     "K2_ROOT_HELPER_BUILD v=",
     env!("K2_PRODUCT_VERSION"),
-    " proto=24 arch=aarch64;"
+    " proto=25 arch=aarch64;"
 );
 
 /// Present only in a `test-keys` build; release signing refuses it.
@@ -314,6 +316,13 @@ fn dispatch(
         Verb::CredsRemove(c) => Some(creds::remove(ctx, who, c)?),
 
         Verb::ComplianceNftInputPolicy => Some(compliance::nft_input_policy(ctx)?),
+
+        // Protocol 25: an agent's root command, and the server login.
+        Verb::Exec(v) => {
+            user()?;
+            Some(root_exec::run(ctx, v, stdin)?)
+        }
+        Verb::Login(v) => Some(login::run(ctx, v, stdin, who)?),
     })
 }
 
@@ -425,6 +434,30 @@ fn audit(
             line["bytes"] = b.clone();
         }
     }
+    // An agent's root command (protocol 25): which run, for which
+    // workspace, why (install or a card), the argv (sha256 and the line,
+    // capped), and how it ended. Never stdin text, env values or output.
+    if let Some(Verb::Exec(k2_root_proto::rootexec::ExecVerb::Run)) = verb {
+        if let Some(x) = extra {
+            for k in ["runId", "workspace", "approval", "ref", "argvSha256", "argv", "exit", "timed_out", "stopped"] {
+                if let Some(v) = x.get(k) {
+                    line[k] = v.clone();
+                }
+            }
+        }
+    }
+    if let Some(Verb::Exec(k2_root_proto::rootexec::ExecVerb::Stop { id })) = verb {
+        line["runId"] = serde_json::json!(id);
+        if let Some(r) = extra.and_then(|x| x.get("running")) {
+            line["running"] = r.clone();
+        }
+    }
+    // The server login: which file changed. Never the password.
+    if let (Some(Verb::Login(_)), Some(x)) = (verb, extra) {
+        if let Some(c) = x.get("changed") {
+            line["changed"] = c.clone();
+        }
+    }
     if let Some(Verb::PgPsql { db, .. }) = verb {
         line["db"] = serde_json::json!(db.as_str());
     }
@@ -531,6 +564,12 @@ pub fn run(ctx: &Ctx, args: &[&str], stdin: impl Read) -> Outcome {
             return fail(f);
         }
     };
+    // An agent's root command: what it was, read before it runs, so a
+    // refused or failed run is on the audit line too (protocol 25).
+    let exec_note = match &verb {
+        Verb::Exec(k2_root_proto::rootexec::ExecVerb::Run) => root_exec::audit_note(&input),
+        _ => None,
+    };
     let res = dispatch(ctx, &verb, &input, &who);
     // A credential's plaintext (and any other stdin) is wiped once used.
     creds::wipe(&mut input);
@@ -539,7 +578,17 @@ pub fn run(ctx: &Ctx, args: &[&str], stdin: impl Read) -> Outcome {
         Err(f) => (f.code, None, f.msg),
     };
     if verb != Verb::HelperVersion && verb != Verb::HelperAuditTail {
-        audit(ctx, Some(&verb), Some(&who), code, json.as_ref());
+        let merged = exec_note.map(|mut n| {
+            if let Some(j) = &json {
+                for k in ["exit", "timed_out", "stopped"] {
+                    if let Some(v) = j.get(k) {
+                        n[k] = v.clone();
+                    }
+                }
+            }
+            n
+        });
+        audit(ctx, Some(&verb), Some(&who), code, merged.as_ref().or(json.as_ref()));
     }
     if let Some(j) = &json {
         ctx.print_json(j);

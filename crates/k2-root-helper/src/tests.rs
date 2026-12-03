@@ -15,7 +15,7 @@ use k2_root_proto::testsign::{fake_elf, sign_with_test_key};
 use k2_root_proto::verbs::{catalog, exit, Class};
 use k2_root_proto::version::{format_marker, PROTOCOL};
 
-use crate::ctx::{under, AuditSink, CappedOut, Ctx, Exec, ExecOut, ProcHandle, Procs, Random};
+use crate::ctx::{under, AuditSink, CappedOut, Ctx, Exec, ExecOut, ProcHandle, Procs, Random, RootRun, RootRunOut};
 use crate::run;
 
 // ── Fakes ───────────────────────────────────────────────────────────────
@@ -34,8 +34,18 @@ pub(crate) type ProgramIn = Rc<dyn Fn(&[String], Option<&[u8]>) -> ExecOut>;
 /// and timeout the verb asked for (a fake `nft`).
 pub(crate) type CappedProgram = Rc<dyn Fn(&str, &[String], usize, std::time::Duration) -> io::Result<CappedOut>>;
 
+/// A fake root command run ([`Exec::run_root`], protocol 25).
+pub(crate) type RootProgram = Rc<dyn Fn(&RootRun) -> io::Result<RootRunOut>>;
+
+/// Unix seconds the fake box's clock reads.
+pub(crate) const NOW: u64 = 1_800_000_000;
+
 #[derive(Default)]
 struct ExecLog {
+    /// Every root command run (`exec run`), in order.
+    root_runs: Vec<RootRun>,
+    /// What a root command does; none = exit 0 with "done" on stdout.
+    root: Option<RootProgram>,
     calls: Vec<(String, Vec<String>, Option<Vec<u8>>)>,
     /// `systemctl show … MainPID` answer per unit.
     main_pids: HashMap<String, i32>,
@@ -122,6 +132,21 @@ impl Exec for FakeExec {
         match f {
             Some(f) => f(prog, args, cap, timeout),
             None => Err(io::Error::new(io::ErrorKind::NotFound, "no such program")),
+        }
+    }
+
+    fn run_root(&self, run: &RootRun) -> io::Result<RootRunOut> {
+        let mut log = self.0.borrow_mut();
+        log.root_runs.push(run.clone());
+        let f = log.root.clone();
+        drop(log);
+        match f {
+            Some(f) => f(run),
+            None => Ok(RootRunOut {
+                status: Some(0),
+                stdout: k2_root_proto::rootexec::Captured::of(b"done"),
+                ..Default::default()
+            }),
         }
     }
 }
@@ -568,6 +593,7 @@ fn box_root() -> T {
         agent_stop_wait_ms: 300,
         // Plenty by default; the disk-floor tests pick less.
         free_bytes: |_| Ok(u64::MAX),
+        now: || NOW,
     };
     T {
         _dir: dir,
@@ -2870,3 +2896,7 @@ mod compliance_tests;
 #[cfg(test)]
 #[path = "owner_reset_tests.rs"]
 mod owner_reset_tests;
+
+// `exec run|stop` and the `login` verbs (protocol 25, sudo for agents), same fakes.
+#[path = "sudo_tests.rs"]
+mod sudo_tests;

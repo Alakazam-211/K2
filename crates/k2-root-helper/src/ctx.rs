@@ -123,6 +123,89 @@ pub trait Exec {
         let _ = (prog, args, cap, timeout);
         Err(io::Error::new(io::ErrorKind::Unsupported, "bounded runs are not supported here"))
     }
+
+    /// Run an agent's root command (protocol 25) in its own transient scope
+    /// (`systemd-run --scope --unit=<unit>`), with exactly `env`, in `cwd`,
+    /// stdin from `stdin`; stdout and stderr kept head + tail
+    /// ([`k2_root_proto::rootexec::Captured`]) with bounded memory; at the
+    /// timeout the whole scope is killed. Default: unsupported.
+    fn run_root(&self, run: &RootRun) -> io::Result<RootRunOut> {
+        let _ = run;
+        Err(io::Error::new(io::ErrorKind::Unsupported, "root commands are not supported here"))
+    }
+}
+
+/// One root command for an agent's `sudo` (protocol 25, `exec run`):
+/// what [`Exec::run_root`] starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RootRun {
+    /// `k2-root-run-<id>.scope`.
+    pub unit: String,
+    /// `argv[0]` resolved to an absolute, root-owned program.
+    pub argv: Vec<String>,
+    /// The whole environment (the fixed base plus the request's words).
+    pub env: Vec<(String, String)>,
+    pub cwd: String,
+    /// Text for the command's stdin; empty: `/dev/null`.
+    pub stdin: Vec<u8>,
+    pub timeout: Duration,
+}
+
+/// What [`Exec::run_root`] saw.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RootRunOut {
+    /// The exit code; `None` when killed.
+    pub status: Option<i32>,
+    pub stdout: k2_root_proto::rootexec::Captured,
+    pub stderr: k2_root_proto::rootexec::Captured,
+    pub timed_out: bool,
+    pub millis: u64,
+}
+
+/// Keeps the first `head` bytes and the last `tail` bytes of a stream,
+/// counting what falls between (bounded memory whatever the child writes).
+pub struct HeadTail {
+    head: Vec<u8>,
+    tail: std::collections::VecDeque<u8>,
+    dropped: u64,
+    head_cap: usize,
+    tail_cap: usize,
+}
+
+impl HeadTail {
+    pub fn new(head_cap: usize, tail_cap: usize) -> Self {
+        HeadTail { head: Vec::new(), tail: std::collections::VecDeque::new(), dropped: 0, head_cap, tail_cap }
+    }
+
+    pub fn push(&mut self, mut bytes: &[u8]) {
+        if self.head.len() < self.head_cap {
+            let n = (self.head_cap - self.head.len()).min(bytes.len());
+            self.head.extend_from_slice(&bytes[..n]);
+            bytes = &bytes[n..];
+        }
+        for b in bytes {
+            if self.tail.len() == self.tail_cap {
+                self.tail.pop_front();
+                self.dropped += 1;
+            }
+            self.tail.push_back(*b);
+        }
+    }
+
+    pub fn finish(self) -> k2_root_proto::rootexec::Captured {
+        let tail: Vec<u8> = self.tail.into_iter().collect();
+        if self.dropped == 0 {
+            // Nothing fell between: one piece, as `Captured::of` keeps it.
+            let mut all = self.head;
+            all.extend_from_slice(&tail);
+            return k2_root_proto::rootexec::Captured::of(&all);
+        }
+        k2_root_proto::rootexec::Captured {
+            head: String::from_utf8_lossy(&self.head).into_owned(),
+            tail: String::from_utf8_lossy(&tail).into_owned(),
+            dropped: self.dropped,
+        }
+    }
 }
 
 pub struct RealExec;
@@ -281,6 +364,94 @@ impl Exec for RealExec {
             stderr_written,
         })
     }
+
+    fn run_root(&self, run: &RootRun) -> io::Result<RootRunOut> {
+        use k2_root_proto::paths::{SYSTEMCTL, SYSTEMD_RUN};
+        use k2_root_proto::rootexec::{OUTPUT_HEAD, OUTPUT_TAIL};
+        use std::io::{Read, Write};
+        use std::process::{Command, Stdio};
+        if !run.argv.first().is_some_and(|p| p.starts_with('/')) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "program must be absolute"));
+        }
+        let started = Instant::now();
+        let mut child = Command::new(SYSTEMD_RUN)
+            .args(["--scope", "--quiet", "--collect", &format!("--unit={}", run.unit), "--"])
+            .args(&run.argv)
+            .env_clear()
+            .envs(run.env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
+            .current_dir(&run.cwd)
+            .stdin(if run.stdin.is_empty() { Stdio::null() } else { Stdio::piped() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let writer = child.stdin.take().map(|mut sin| {
+            let bytes = run.stdin.clone();
+            // A command that never reads its stdin closes the pipe: its answer.
+            std::thread::spawn(move || {
+                let _ = sin.write_all(&bytes);
+            })
+        });
+        fn reader(pipe: Option<Box<dyn Read + Send>>) -> std::sync::mpsc::Receiver<k2_root_proto::rootexec::Captured> {
+            let (tx, rx) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let mut ht = HeadTail::new(OUTPUT_HEAD, OUTPUT_TAIL);
+                if let Some(mut p) = pipe {
+                    let mut buf = [0u8; 16 * 1024];
+                    loop {
+                        match p.read(&mut buf) {
+                            Ok(0) => break,
+                            Ok(n) => ht.push(&buf[..n]),
+                            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                            Err(_) => break,
+                        }
+                    }
+                }
+                let _ = tx.send(ht.finish());
+            });
+            rx
+        }
+        let out = reader(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+        let err = reader(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+        let deadline = started + run.timeout;
+        let mut timed_out = false;
+        let status = loop {
+            match child.try_wait()? {
+                Some(st) => break st.code(),
+                None if Instant::now() >= deadline => {
+                    timed_out = true;
+                    // The whole scope: whatever the command started too.
+                    let kill = ["kill".to_string(), "--signal=KILL".into(), "--".into(), run.unit.clone()];
+                    let _ = self.run(SYSTEMCTL, &kill, None);
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                None => std::thread::sleep(Duration::from_millis(20)),
+            }
+        };
+        // Something the command left running in its scope may still hold
+        // the pipes: after a short grace the scope is killed, so root never
+        // waits on it.
+        let grace = Duration::from_secs(2);
+        let mut stdout = out.recv_timeout(grace).ok();
+        let mut stderr = err.recv_timeout(grace).ok();
+        if stdout.is_none() || stderr.is_none() {
+            let kill = ["kill".to_string(), "--signal=KILL".into(), "--".into(), run.unit.clone()];
+            let _ = self.run(SYSTEMCTL, &kill, None);
+            stdout = stdout.or_else(|| out.recv_timeout(Duration::from_secs(5)).ok());
+            stderr = stderr.or_else(|| err.recv_timeout(Duration::from_secs(5)).ok());
+        }
+        let (stdout, stderr) = (stdout.unwrap_or_default(), stderr.unwrap_or_default());
+        // The stdin writer ends with the command (a closed pipe); never wait on it.
+        drop(writer);
+        Ok(RootRunOut {
+            status: if timed_out { None } else { status },
+            stdout,
+            stderr,
+            timed_out,
+            millis: started.elapsed().as_millis() as u64,
+        })
+    }
 }
 
 /// The process table, for the caller walk (§6.2).
@@ -436,6 +607,9 @@ pub struct Ctx {
     /// Bytes free on a path's filesystem (statvfs in production; tests
     /// pick an answer). Box prep's disk floor reads it (0.46.3 F5).
     pub free_bytes: fn(&Path) -> Result<u64, String>,
+    /// Unix seconds (the clock in production; tests pick one). `exec run`
+    /// checks a request's validity window with it.
+    pub now: fn() -> u64,
 }
 
 impl Ctx {
@@ -465,6 +639,7 @@ impl Ctx {
             waits: true,
             agent_stop_wait_ms: 12_000,
             free_bytes: crate::mail_data::free_bytes,
+            now: || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0),
         }
     }
 

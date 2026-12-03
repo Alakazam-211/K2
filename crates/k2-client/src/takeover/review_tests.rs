@@ -106,6 +106,12 @@ fn m2_the_launch_recovers_a_kill_at_every_step() {
         os.engine_lock.borrow_mut().take();
         os.gate.borrow_mut().take();
         let committed = marker::present(&os, Path::new(NEW));
+        if step == AWAIT_MARKER {
+            // The journal says finished before the kill: nothing to recover.
+            assert!(super::super::entry::recover_with(&Takeover::new(plan(), &os, vec![])).is_none());
+            assert!(committed && os.job_loaded("dev.k5.daemon"));
+            continue;
+        }
         let r = super::super::entry::recover_with(&Takeover::new(plan(), &os, vec![])).unwrap_or_else(|| panic!("{step}: nothing recovered"));
         if committed {
             assert!(matches!(r.outcome, Outcome::Done(_)), "{step}: {:?}", r.outcome);

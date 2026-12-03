@@ -79,6 +79,7 @@ import { usePresetsStore } from '@/stores/presets'
 import { usePinnedSizeStore } from '@/stores/pinned-size'
 import { primaryScope } from '@/kessel/server-scope'
 import { useHeartbeatSessionsStore } from '@/stores/heartbeat-sessions'
+import { useContextMenuStore } from '@/stores/context-menu'
 
 function session(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -95,18 +96,23 @@ function session(over: Record<string, unknown> = {}): Record<string, unknown> {
   }
 }
 
-function menuRoot(): HTMLElement | null {
-  return document.querySelector('body > div[style*="z-index: 9999"]')
-}
-
+// The row menu is the app's shared one: read and pick through its store.
 function menuLabels(): string[] {
-  const root = menuRoot()
-  if (!root) return []
-  return Array.from(root.querySelectorAll('button')).map((btn) => btn.textContent ?? '')
+  const menu = useContextMenuStore.getState()
+  if (!menu.isOpen) return []
+  return menu.items.filter((i) => i.type !== 'separator').map((i) => i.label)
 }
 
 function closeMenus(): void {
-  menuRoot()?.remove()
+  act(() => useContextMenuStore.getState().close())
+}
+
+async function pick(label: string): Promise<void> {
+  const item = useContextMenuStore.getState().items.find((i) => i.label === label)
+  if (!item) throw new Error(`no menu item ${label}: ${JSON.stringify(menuLabels())}`)
+  await act(async () => {
+    useContextMenuStore.getState().selectItem(item.id)
+  })
 }
 
 function row(title: string): HTMLElement {
@@ -222,11 +228,10 @@ describe('Continue in a new chat', () => {
     expect(archived).not.toContain('Continue in a new chat…')
     closeMenus()
 
-    const before = document.body.querySelectorAll('button').length
     fireEvent.contextMenu(row('Api Agent'))
     fireEvent.contextMenu(row('Sandbox chat'))
     expect(menuLabels()).not.toContain('Continue in a new chat…')
-    expect(document.body.querySelectorAll('button').length).toBe(before)
+    expect(useContextMenuStore.getState().isOpen).toBe(false)
   })
 
   it('opening the dialog does not spawn, and Esc, Cancel, and scrim do not either', async () => {
@@ -236,7 +241,7 @@ describe('Continue in a new chat', () => {
     const tabsBefore = useTabsStore.getState().tabs.length
 
     await openMenu('Finish the editor refactor')
-    fireEvent.click(screen.getByText('Continue in a new chat…'))
+    await pick('Continue in a new chat…')
     const dialog = await screen.findByTestId('continue-new-chat')
     expect(dialog.textContent).toContain('Finish the editor refactor')
     expect(dialog.textContent).not.toContain('From Claude')
@@ -260,7 +265,7 @@ describe('Continue in a new chat', () => {
     expect(useTabsStore.getState().tabs.length).toBe(tabsBefore)
 
     await openMenu('Finish the editor refactor')
-    fireEvent.click(screen.getByText('Continue in a new chat…'))
+    await pick('Continue in a new chat…')
     await screen.findByTestId('continue-new-chat')
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     await waitFor(() => {
@@ -269,7 +274,7 @@ describe('Continue in a new chat', () => {
     expect(h.posts).toEqual([])
 
     await openMenu('Finish the editor refactor')
-    fireEvent.click(screen.getByText('Continue in a new chat…'))
+    await pick('Continue in a new chat…')
     const frame = await screen.findByTestId('continue-new-chat')
     const scrim = frame.parentElement?.previousElementSibling
     expect(scrim).toBeTruthy()
@@ -301,7 +306,7 @@ describe('Continue in a new chat', () => {
     renderInPrimaryRoom(<ChatHistory projectPath={PROJECT} />)
     await screen.findByText('Finish the editor refactor')
     await openMenu('Finish the editor refactor')
-    fireEvent.click(screen.getByText('Continue in a new chat…'))
+    await pick('Continue in a new chat…')
     await screen.findByTestId('continue-new-chat')
     fireEvent.click(screen.getByRole('button', { name: 'Start' }))
 
@@ -369,7 +374,7 @@ describe('Continue in a new chat', () => {
     renderInPrimaryRoom(<ChatHistory projectPath={PROJECT} />)
     await screen.findByText('Finish the editor refactor')
     await openMenu('Finish the editor refactor')
-    fireEvent.click(screen.getByText('Continue in a new chat…'))
+    await pick('Continue in a new chat…')
     await screen.findByTestId('continue-new-chat')
     expect(screen.queryByRole('button', { name: 'Copy text' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Start' }))
@@ -401,7 +406,7 @@ describe('Continue in a new chat', () => {
     renderInPrimaryRoom(<ChatHistory projectPath={PROJECT} />)
     await screen.findByText('Finish the editor refactor')
     await openMenu('Finish the editor refactor')
-    fireEvent.click(screen.getByText('Continue in a new chat…'))
+    await pick('Continue in a new chat…')
     await screen.findByTestId('continue-new-chat')
     fireEvent.click(screen.getByRole('button', { name: 'Start' }))
     await waitFor(() => {
@@ -424,7 +429,7 @@ describe('Continue in a new chat', () => {
     renderInPrimaryRoom(<ChatHistory projectPath={PROJECT} />)
     await screen.findByText('Finish the editor refactor')
     await openMenu('Finish the editor refactor')
-    fireEvent.click(screen.getByText('Continue in a new chat…'))
+    await pick('Continue in a new chat…')
     await screen.findByTestId('continue-new-chat')
     fireEvent.click(screen.getByRole('button', { name: 'Start' }))
     const alert = await screen.findByRole('alert')
@@ -439,7 +444,7 @@ describe('Continue in a new chat', () => {
     renderInPrimaryRoom(<ChatHistory projectPath={PROJECT} />)
     await screen.findByText('Finish the editor refactor')
     await openMenu('Finish the editor refactor')
-    fireEvent.click(screen.getByText('Continue in a new chat…'))
+    await pick('Continue in a new chat…')
     const dialog = await screen.findByTestId('continue-new-chat')
     expect(dialog.querySelector('select')).toBeNull()
 
@@ -466,7 +471,6 @@ describe('Continue in a new chat', () => {
     expect(frameZ).toBeGreaterThan(400)
     expect(menuZ).toBeGreaterThan(frameZ)
     expect(`${menu.getAttribute('style') ?? ''} ${menu.style.cssText}`).not.toContain('z-index: 9999')
-    expect(menuRoot()).not.toBe(menu)
     expect((menu.firstElementChild as HTMLElement).className).toContain('bg-[var(--color-bg)]')
     expect((menu.firstElementChild as HTMLElement).className).toContain('border-[var(--color-border)]')
     expect(menu!.querySelector('select')).toBeNull()

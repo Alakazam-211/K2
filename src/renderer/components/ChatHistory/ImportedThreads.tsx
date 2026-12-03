@@ -16,6 +16,8 @@ import { onChatHistoryChanged } from '@/stores/session-events'
 import { ThreadOverlayColumn } from '@/components/SessionView/ThreadOverlayColumn'
 import type { ServerScope } from '@/kessel/server-scope'
 import { useTip } from '@/lib/tip'
+import { ChatSectionHeader } from './ChatSectionHeader'
+import { CHAT_ROW, CHAT_ROW_META, CHAT_ROW_NAME } from './ChatRowParts'
 
 export interface ImportedThread {
   id: string
@@ -117,20 +119,10 @@ export function ImportedThreadsSection({ projectPath }: { projectPath: string | 
   if (rows.length === 0) return null
 
   return (
-    <div data-testid="imported-threads">
-      <button
-        type="button"
-        className="no-drag w-full flex items-center gap-1.5 px-3 py-1.5 border-y border-[var(--color-border)] hover:bg-white/[0.03] transition-colors"
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="text-[9px] text-[var(--color-text-muted)] w-2">{open ? '▼' : '▶'}</span>
-        <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] font-mono">
-          Imported Threads
-        </span>
-        <span className="text-[9px] text-[var(--color-text-muted)] ml-auto tabular-nums">{rows.length}</span>
-      </button>
+    <div data-testid="imported-threads" className="border-b border-[var(--color-border)]">
+      <ChatSectionHeader label="Imported Threads" open={open} onToggle={() => setOpen((v) => !v)} count={rows.length} />
       {open && (
-        <div className="py-0.5">
+        <div className="pb-1">
           {rows.map((r) => (
             <button
               key={r.id}
@@ -139,16 +131,12 @@ export function ImportedThreadsSection({ projectPath }: { projectPath: string | 
               disabled={!r.addr}
               onClick={() => setViewing(r)}
               title={tip(r.addr ? 'Open this imported Thread' : 'This Thread has no address here yet')}
-              className="no-drag w-full flex items-center gap-2 px-3 h-8 hover:bg-white/[0.04] active:bg-white/[0.06] text-left disabled:opacity-50 disabled:cursor-default transition-colors"
+              className={`${CHAT_ROW} hover:bg-white/[0.04] active:bg-white/[0.06] disabled:opacity-50 disabled:cursor-default`}
             >
               <span className="w-1.5 h-1.5 flex-shrink-0 bg-[var(--color-text-muted)]" aria-hidden="true" />
               <div className="flex-1 min-w-0 flex flex-col justify-center">
-                <span className="text-[11px] text-[var(--color-text-secondary)] font-mono truncate leading-tight">
-                  {importedTitle(r)}
-                </span>
-                <span className="text-[10px] text-[var(--color-text-muted)] font-mono leading-tight truncate">
-                  {importedDetail(r)}
-                </span>
+                <span className={CHAT_ROW_NAME}>{importedTitle(r)}</span>
+                <span className={CHAT_ROW_META}>{importedDetail(r)}</span>
               </div>
             </button>
           ))}

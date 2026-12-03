@@ -18,7 +18,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { usePresetsStore } from '@/stores/presets'
 import { resolveAgentCommand } from '@/lib/agent-resolve'
 import { ProviderIcon } from '@/components/AgentIcon/ProviderIcon'
-import { KeyCombo } from '@/components/KeySymbol'
+import { showContextMenu } from '@/lib/context-menu'
 import { resolveChatHistoryHost } from './resolveHost'
 import { ImportedThreadsSection } from './ImportedThreads'
 import {
@@ -30,14 +30,24 @@ import {
   restampListedChatTabs,
   restampSessionTabs,
 } from '@/lib/chat-session-tab'
-import { IconAutonomous } from '@/components/icons/IconAutonomous'
 import { useStore } from 'zustand'
-import { clientToCssPx } from '@/stores/context-menu'
-import { cssViewport } from '@/lib/app-zoom'
 import { sessionIdsTargetedByHeartbeats } from '@/lib/heartbeat-delivery'
 import type { ServerScope } from '@/kessel/server-scope'
 import { sandboxChatLabels, type SandboxChat } from './sandboxChatLabels'
 import { useTip } from '@/lib/tip'
+import { chatResumeCommand, chatRowMenuItems, copyChatSessionPath, copyText } from './chatRowMenu'
+import { ChatSectionHeader } from './ChatSectionHeader'
+import { ChatFilterBar } from './ChatFilterBar'
+import {
+  CHAT_ROW,
+  CHAT_ROW_META,
+  CHAT_ROW_NAME,
+  CHAT_SECTION_NOTE,
+  DATE_GROUP_ORDER,
+  DateWithHeartbeat,
+  classifyDate,
+  type DateGroup,
+} from './ChatRowParts'
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -53,9 +63,6 @@ interface ChatSession {
   archivedAt?: number
   customName?: string | null
 }
-
-/** Date buckets inside the General collapsible (not top-level sections). */
-type DateGroup = 'Today' | 'Yesterday' | 'This Week' | 'This Month' | 'Older'
 
 interface ApiChat {
   sessionId: string
@@ -127,73 +134,6 @@ function waitForPinnedPty(scope: ServerScope, paneGroupId: string): Promise<stri
   })
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────
-
-function classifyDate(timestamp: number): DateGroup {
-  const now = new Date()
-  const date = new Date(timestamp)
-
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  const startOfYesterday = new Date(startOfToday.getTime() - 86400000)
-  const startOfWeek = new Date(startOfToday)
-  startOfWeek.setDate(startOfToday.getDate() - startOfToday.getDay())
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1)
-
-  if (date >= startOfToday) return 'Today'
-  if (date >= startOfYesterday) return 'Yesterday'
-  if (date >= startOfWeek) return 'This Week'
-  if (date >= startOfMonth) return 'This Month'
-  return 'Older'
-}
-
-function formatTime(timestamp: number): string {
-  const date = new Date(timestamp)
-  const group = classifyDate(timestamp)
-
-  if (group === 'Today' || group === 'Yesterday') {
-    return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-  }
-
-  return date.toLocaleDateString([], { month: 'short', day: 'numeric' })
-}
-
-const DATE_GROUP_ORDER: DateGroup[] = ['Today', 'Yesterday', 'This Week', 'This Month', 'Older']
-
-const AGE_ORANGE_MS = 20 * 86400000
-
-function DateWithHeartbeat({
-  timestamp,
-  heartbeat,
-}: {
-  timestamp: number
-  heartbeat: boolean
-}): React.JSX.Element {
-  const tip = useTip()
-  const old = Date.now() - timestamp >= AGE_ORANGE_MS
-  return (
-    <span className="flex items-center gap-1 flex-shrink-0">
-      {heartbeat && (
-        <span
-          className="flex-shrink-0 text-[var(--color-text-muted)] opacity-80"
-          title={tip('A heartbeat delivers into this chat')}
-        >
-          <IconAutonomous className="w-3.5 h-3.5" />
-        </span>
-      )}
-      <span
-        className="text-[10px] font-mono tabular-nums"
-        style={{
-          // A 20+ day old chat asks you to tidy it: needs-you orange.
-          color: old ? 'var(--color-status-warn-text)' : 'var(--color-text-muted)',
-        }}
-        title={tip(old ? 'Session is 20+ days old' : undefined)}
-      >
-        {formatTime(timestamp)}
-      </span>
-    </span>
-  )
-}
-
 // ── Icons ────────────────────────────────────────────────────────────
 //
 // Provider→icon mapping lives in the shared ProviderIcon module (also
@@ -209,42 +149,6 @@ interface ChatStoragePaths {
   codexHistoryFile: string | null
   grokSessionsDirs: string[]
   hermesStateDb: string | null
-}
-
-function SearchIcon(): React.JSX.Element {
-  return (
-    <svg
-      className="w-3 h-3"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <circle cx="11" cy="11" r="8" />
-      <path d="M21 21l-4.35-4.35" />
-    </svg>
-  )
-}
-
-function RefreshIcon(): React.JSX.Element {
-  return (
-    <svg
-      className="w-3 h-3"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M21 2v6h-6" />
-      <path d="M3 12a9 9 0 0 1 15-6.7L21 8" />
-      <path d="M3 22v-6h6" />
-      <path d="M21 12a9 9 0 0 1-15 6.7L3 16" />
-    </svg>
-  )
 }
 
 // ── Component ────────────────────────────────────────────────────────
@@ -267,7 +171,6 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
   const [sessions, setSessions] = useState<ChatSession[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
-  const [searchVisible, setSearchVisible] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [selectedIndex, setSelectedIndex] = useState(-1)
   const [customNames, setCustomNames] = useState<Record<string, string>>({})
@@ -725,128 +628,38 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
     setContinueSession(session)
   }, [])
 
-  const copyText = useCallback(async (text: string) => {
-    try {
-      await navigator.clipboard.writeText(text)
-    } catch {
-      const ta = document.createElement('textarea')
-      ta.value = text
-      document.body.appendChild(ta)
-      ta.select()
-      document.execCommand('copy')
-      document.body.removeChild(ta)
-    }
-  }, [])
-
-  const handleContextMenu = useCallback((session: ChatSession, e: React.MouseEvent) => {
+  // The shared menu (as the Files drawer's): chatRowMenu.ts lists a row's
+  // items; each runs the same action as before.
+  const handleContextMenu = useCallback(async (session: ChatSession, e: React.MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
     const key = `${session.provider}:${session.sessionId}`
-    const isPinned = pinnedKeys.has(key)
-
-    // Context menu: archived → Copy Path + resume + Restore;
-    // Claude live → Pin/Rename/Copy Path/resume + Archive; others without Archive (P0).
-    // Position after mount so menus near the bottom/right of the drawer flip
-    // into the viewport instead of opening off-page.
-    const menuDiv = document.createElement('div')
-    menuDiv.style.cssText = `position:fixed;left:0;top:0;z-index:9999;visibility:hidden;background:var(--color-bg);border:1px solid var(--color-control-track-off);padding:2px 0;min-width:140px;font-size:11px;font-family:var(--font-mono,monospace);box-shadow:0 4px 12px rgba(0,0,0,0.35);`
-    const config = PROVIDER_CONFIG[session.provider]
-    const resumeCmd = config
-      ? (config.resumeSubcommand
-          ? `${config.command} ${config.resumeSubcommand} ${session.sessionId}`
-          : `${config.command} ${config.resumeFlag} ${session.sessionId}`)
-      : `# unknown provider: ${session.provider}`
-
-    const copySessionPath = async () => {
-      // Daemon resolves live path or Claude user-archive path on the host.
-      const projectForResolve = session.project || projectPath || ''
-      try {
-        const res = await daemonCliGet<{ path: string | null; project: string | null }>(room.scope,
-          'chat/session-path',
-          {
-            provider: session.provider,
-            session_id: session.sessionId,
-            project_path: projectForResolve,
-          },
-        )
-        const path = (res.path && res.path.trim()) || projectForResolve
-        if (path) await copyText(path)
-      } catch (err) {
-        console.warn('[chat-history] session-path failed, copying project path:', err)
-        if (projectForResolve) await copyText(projectForResolve)
-      }
+    const picked = await showContextMenu(chatRowMenuItems(session, pinnedKeys.has(key)))
+    switch (picked) {
+      case 'pin':
+        return handleTogglePin(session)
+      case 'rename':
+        setRenamingSession(session)
+        setRenameValue(chatDisplayName({
+          customName: session.customName ?? customNames[key],
+          title: session.title,
+        }))
+        setTimeout(() => renameInputRef.current?.focus(), 0)
+        return
+      case 'copy-path':
+        return copyChatSessionPath(room.scope, session, projectPath)
+      case 'copy-resume':
+        return copyText(chatResumeCommand(session.provider, session.sessionId))
+      case 'continue':
+        return openContinue(session)
+      case 'archive':
+        return handleArchive(session)
+      case 'release-names':
+        return handleReleaseNames(session)
+      case 'restore':
+        return handleRestore(session)
     }
-
-    type MenuItem = { label: string; action: () => void | Promise<void> }
-    let items: MenuItem[]
-    if (session.archived) {
-      items = [
-        { label: 'Copy Path', action: () => copySessionPath() },
-        { label: 'Copy resume command', action: async () => { await copyText(resumeCmd) } },
-        { label: 'Restore', action: () => handleRestore(session) },
-      ]
-    } else {
-      items = [
-        { label: isPinned ? 'Unpin' : 'Pin', action: () => handleTogglePin(session) },
-        { label: 'Rename', action: () => {
-          setRenamingSession(session)
-          setRenameValue(chatDisplayName({
-            customName: session.customName ?? customNames[key],
-            title: session.title,
-          }))
-          setTimeout(() => renameInputRef.current?.focus(), 0)
-        }},
-        { label: 'Copy Path', action: () => copySessionPath() },
-        { label: 'Copy resume command', action: async () => { await copyText(resumeCmd) } },
-        { label: 'Continue in a new chat…', action: () => openContinue(session) },
-      ]
-      // P0: physical archive is Claude-only. It stays after Continue.
-      if (session.provider === 'claude') {
-        items.push({ label: 'Archive', action: () => handleArchive(session) })
-      }
-      items.push({ label: 'Release old names', action: () => handleReleaseNames(session) })
-    }
-    const closeMenu = () => {
-      if (menuDiv.parentNode) menuDiv.remove()
-      document.removeEventListener('mousedown', dismiss)
-    }
-    for (const item of items) {
-      const btn = document.createElement('button')
-      btn.textContent = item.label
-      btn.style.cssText = 'display:block;width:100%;text-align:left;padding:4px 12px;background:none;border:none;color:#ccc;cursor:pointer;font:inherit;'
-      btn.onmouseenter = () => { btn.style.background = 'var(--color-control-track-off)' }
-      btn.onmouseleave = () => { btn.style.background = 'none' }
-      btn.onclick = () => { item.action(); closeMenu() }
-      menuDiv.appendChild(btn)
-    }
-    document.body.appendChild(menuDiv)
-    // Flip / clamp into the viewport after layout (bottom-of-list right-click
-    // previously opened downward and ran off the page).
-    // All in CSS px: the window too, at any app zoom.
-    const pad = 8
-    const rect = menuDiv.getBoundingClientRect()
-    const width = clientToCssPx(rect.width)
-    const height = clientToCssPx(rect.height)
-    const view = cssViewport()
-    let left = clientToCssPx(e.clientX)
-    let top = clientToCssPx(e.clientY)
-    if (left + width > view.width - pad) {
-      left = Math.max(pad, view.width - width - pad)
-    }
-    if (top + height > view.height - pad) {
-      // Prefer opening upward from the cursor.
-      top = clientToCssPx(e.clientY) - height
-    }
-    if (top < pad) top = pad
-    if (left < pad) left = pad
-    menuDiv.style.left = `${left}px`
-    menuDiv.style.top = `${top}px`
-    menuDiv.style.visibility = 'visible'
-    const dismiss = (ev: MouseEvent) => {
-      if (!menuDiv.contains(ev.target as Node)) closeMenu()
-    }
-    setTimeout(() => document.addEventListener('mousedown', dismiss), 0)
-  }, [pinnedKeys, customNames, handleTogglePin, handleArchive, handleRestore, handleReleaseNames, projectPath, copyText, openContinue])
+  }, [pinnedKeys, customNames, handleTogglePin, handleArchive, handleRestore, handleReleaseNames, projectPath, openContinue])
 
   const spawnHistoryContinue = useCallback(async (
     seed: ContinueSpawnRequest,
@@ -1054,7 +867,6 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
     (e: React.KeyboardEvent) => {
       if (e.key === 'Escape') {
         setSearchQuery('')
-        setSearchVisible(false)
         setSelectedIndex(-1)
       } else if (e.key === 'Enter' && e.metaKey) {
         e.preventDefault()
@@ -1088,69 +900,18 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
 
   return (
     <div className="h-full flex flex-col overflow-hidden relative">
-      {/* Header */}
-      <div className="h-9 px-3 border-b border-[var(--color-border)] flex items-center justify-between flex-shrink-0">
-        <span className="text-xs font-medium text-[var(--color-text-secondary)] font-mono">
-          Chat History
-        </span>
-        <div className="flex items-center gap-0.5">
-          <button
-            className={`no-drag p-1 transition-colors ${
-              searchVisible
-                ? 'text-[var(--color-text-primary)]'
-                : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
-            }`}
-            onClick={() => {
-              setSearchVisible((v) => !v)
-              if (!searchVisible) {
-                setTimeout(() => searchInputRef.current?.focus(), 0)
-              } else {
-                setSearchQuery('')
-              }
-            }}
-            aria-label="Search"
-            title={tip('Search')}
-          >
-            <SearchIcon />
-          </button>
-          <button
-            className="no-drag p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors"
-            onClick={() => fetchSessions(true)}
-            aria-label="Refresh"
-            title={tip('Refresh')}
-          >
-            <RefreshIcon />
-          </button>
-        </div>
-      </div>
-
-      {/* Search bar */}
-      {searchVisible && (
-        <div className="px-3 py-2 border-b border-[var(--color-border)] flex flex-col gap-1.5 flex-shrink-0">
-          <input
-            ref={searchInputRef}
-            type="text"
-            className="no-drag w-full bg-white/[0.06] border border-[var(--color-border)] rounded-[var(--radius-field)] px-2 py-1 text-[11px] font-mono text-[var(--color-text-secondary)] placeholder:text-[var(--color-text-muted)] outline-none focus:border-white/20"
-            placeholder="Search chats..."
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            onKeyDown={handleSearchKeyDown}
-          />
-          {searchQuery.trim() && (
-            <button
-              className="no-drag flex items-center justify-between w-full px-2 py-1 rounded-[var(--radius-field)] text-[11px] font-mono text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-white/[0.06] transition-colors"
-              onClick={handleAgenticSearch}
-              title={tip('Search agentically with your default agent (⌘↵)')}
-            >
-              <span>Search Agentically</span>
-              <KeyCombo combo="⌘↵" className="text-[10px] opacity-60" />
-            </button>
-          )}
-        </div>
-      )}
+      {/* Search and Refresh, where the Files drawer keeps its filter. */}
+      <ChatFilterBar
+        query={searchQuery}
+        onQueryChange={setSearchQuery}
+        onKeyDown={handleSearchKeyDown}
+        inputRef={searchInputRef}
+        onRefresh={() => fetchSessions(true)}
+        onAgentSearch={handleAgenticSearch}
+      />
 
       {/* Content */}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto border-t border-[var(--color-border)]">
         {loading ? (
           <div className="px-3 py-6 text-center">
             <p className="text-[11px] text-[var(--color-text-muted)] font-mono">Loading...</p>
@@ -1178,12 +939,12 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
               let flatIndex = 0
               const renderSessionRow = (session: ChatSession): React.JSX.Element => {
                 const idx = flatIndex++
-                const isSelected = searchVisible && idx === selectedIndex
+                const isSelected = idx === selectedIndex
                 return (
                   <button
                     key={`${session.provider}-${session.sessionId}`}
                     ref={isSelected ? selectedRowRef : undefined}
-                    className={`no-drag w-full flex items-center gap-2 px-3 h-8 transition-colors text-left group ${
+                    className={`${CHAT_ROW} ${
                       isSelected
                         ? 'bg-white/[0.08] text-[var(--color-text-primary)]'
                         : 'hover:bg-white/[0.04] active:bg-white/[0.06]'
@@ -1213,22 +974,22 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                           onBlur={handleRenameSubmit}
                           onClick={(e) => e.stopPropagation()}
                           onMouseDown={(e) => e.stopPropagation()}
-                          className="text-[11px] font-mono bg-white/[0.06] border border-[var(--color-accent)] text-[var(--color-text-primary)] px-1 py-0 outline-none w-full"
+                          className="text-[13px] leading-tight bg-white/[0.06] border border-[var(--color-accent)] text-[var(--color-text-primary)] px-1 py-0 outline-none w-full"
                           maxLength={100}
                         />
                       ) : (
                         <>
-                          <span className="text-[11px] text-[var(--color-text-secondary)] font-mono truncate leading-tight">
+                          <span className={CHAT_ROW_NAME}>
                             {chatDisplayName({
                               customName: session.customName ?? customNames[`${session.provider}:${session.sessionId}`],
                               title: session.title,
                             })}
                           </span>
-                          <span className="text-[10px] text-[var(--color-text-muted)] font-mono leading-tight flex items-center gap-1.5 truncate">
-                            {session.messageCount > 0 && (
-                              <span className="flex-shrink-0">{session.messageCount} msg{session.messageCount !== 1 ? 's' : ''}</span>
-                            )}
-                          </span>
+                          {session.messageCount > 0 && (
+                            <span className={CHAT_ROW_META}>
+                              {session.messageCount} msg{session.messageCount !== 1 ? 's' : ''}
+                            </span>
+                          )}
                         </>
                       )}
                     </div>
@@ -1241,57 +1002,38 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                 )
               }
 
-              const sectionHeader = (
+              const section = (
                 label: string,
                 open: boolean,
                 onToggle: () => void,
                 count: number,
-                /** Pinned sits under Chat History header which already has a bottom rule — skip top border. */
-                omitTopBorder?: boolean,
+                body: React.ReactNode,
               ): React.JSX.Element => (
-                <button
-                  type="button"
-                  className={`no-drag w-full flex items-center gap-1.5 px-3 py-1.5 border-b border-[var(--color-border)] hover:bg-white/[0.03] transition-colors ${
-                    omitTopBorder ? '' : 'border-t border-[var(--color-border)]'
-                  }`}
-                  onClick={onToggle}
-                >
-                  <span className="text-[9px] text-[var(--color-text-muted)] w-2">{open ? '▼' : '▶'}</span>
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] font-mono">
-                    {label}
-                  </span>
-                  <span className="text-[9px] text-[var(--color-text-muted)] ml-auto tabular-nums">{count}</span>
-                </button>
+                <div className="border-b border-[var(--color-border)]">
+                  <ChatSectionHeader label={label} open={open} onToggle={onToggle} count={count} />
+                  {open && <div className="pb-1">{body}</div>}
+                </div>
               )
 
               return (
                 <>
-                  {/* ── Pinned (no top rule — Chat History header already has bottom border) ── */}
-                  {sectionHeader('Pinned', showPinned, () => setShowPinned((v) => !v), pinnedSessions.length, true)}
-                  {showPinned && (
-                    <div className="py-0.5">
-                      {pinnedSessions.length === 0 ? (
-                        <p className="px-3 py-2 text-[10px] text-[var(--color-text-muted)] font-mono">No pinned chats</p>
-                      ) : (
-                        pinnedSessions.map(renderSessionRow)
-                      )}
-                    </div>
+                  {section('Pinned', showPinned, () => setShowPinned((v) => !v), pinnedSessions.length,
+                    pinnedSessions.length === 0
+                      ? <p className={CHAT_SECTION_NOTE}>No pinned chats</p>
+                      : pinnedSessions.map(renderSessionRow),
                   )}
 
-                  {/* ── General (was Chats) — date subgroups only ── */}
-                  {sectionHeader('General', showGeneral, () => setShowGeneral((v) => !v), generalCount)}
-                  {showGeneral && (
-                    <div className="py-0.5">
-                      {generalCount === 0 ? (
-                        <p className="px-3 py-2 text-[10px] text-[var(--color-text-muted)] font-mono">No chats</p>
-                      ) : (
-                        DATE_GROUP_ORDER.map((group) => {
+                  {/* General: date buckets only. */}
+                  {section('General', showGeneral, () => setShowGeneral((v) => !v), generalCount,
+                    generalCount === 0
+                      ? <p className={CHAT_SECTION_NOTE}>No chats</p>
+                      : DATE_GROUP_ORDER.map((group) => {
                           const items = generalByDate.get(group)
                           if (!items || items.length === 0) return null
                           return (
                             <div key={group} className="mb-0.5">
                               <div className="px-3 pt-1">
-                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)] font-mono">
+                                <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--color-text-muted)]">
                                   {group}
                                 </span>
                                 <div className="mt-1 h-px bg-white/[0.04]" />
@@ -1299,25 +1041,20 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                               {items.map(renderSessionRow)}
                             </div>
                           )
-                        })
-                      )}
-                    </div>
+                        }),
                   )}
 
-                  {/* ── API (host-sessions; close-as-minimize) ── */}
-                  {sectionHeader('API', showApi, () => setShowApi((v) => !v), apiSessions.length)}
-                  {showApi && (
-                    <div className="py-0.5">
-                      {apiSessions.length === 0 ? (
-                        <p className="px-3 py-2 text-[10px] text-[var(--color-text-muted)] font-mono">No API sessions</p>
-                      ) : (
-                        apiSessions.map((s) => (
+                  {/* API: host sessions (close is minimise). */}
+                  {section('API', showApi, () => setShowApi((v) => !v), apiSessions.length,
+                    apiSessions.length === 0
+                      ? <p className={CHAT_SECTION_NOTE}>No API sessions</p>
+                      : apiSessions.map((s) => (
                           <button
                             key={s.sessionId}
                             type="button"
                             onClick={() => handleApiClick(s)}
                             title={tip(s.live ? 'Open API session' : 'Resume API session')}
-                            className="no-drag w-full flex items-center gap-2 px-3 h-8 hover:bg-white/[0.04] active:bg-white/[0.06] text-left group transition-colors"
+                            className={`${CHAT_ROW} hover:bg-white/[0.04] active:bg-white/[0.06]`}
                           >
                             <span
                               className={`w-1.5 h-1.5 rounded-[var(--radius-badge)] flex-shrink-0 ${
@@ -1327,10 +1064,8 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                               }`}
                             />
                             <div className="flex-1 min-w-0 flex flex-col justify-center">
-                              <span className="text-[11px] text-[var(--color-text-secondary)] font-mono truncate leading-tight">
-                                {s.agentName}
-                              </span>
-                              <span className="text-[10px] text-[var(--color-text-muted)] font-mono leading-tight truncate">
+                              <span className={CHAT_ROW_NAME}>{s.agentName}</span>
+                              <span className={CHAT_ROW_META}>
                                 {s.live ? 'live · click to open' : 'idle · click to resume'}
                               </span>
                             </div>
@@ -1339,21 +1074,13 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                               heartbeat={heartbeatSessionIds.has(s.sessionId)}
                             />
                           </button>
-                        ))
-                      )}
-                    </div>
+                        )),
                   )}
 
-                  {/* ── Archived ── */}
-                  {sectionHeader('Archived', showArchived, () => setShowArchived((v) => !v), archivedSessions.length)}
-                  {showArchived && (
-                    <div className="py-0.5">
-                      {archivedSessions.length === 0 ? (
-                        <p className="px-3 py-2 text-[10px] text-[var(--color-text-muted)] font-mono">No archived chats</p>
-                      ) : (
-                        archivedSessions.map(renderSessionRow)
-                      )}
-                    </div>
+                  {section('Archived', showArchived, () => setShowArchived((v) => !v), archivedSessions.length,
+                    archivedSessions.length === 0
+                      ? <p className={CHAT_SECTION_NOTE}>No archived chats</p>
+                      : archivedSessions.map(renderSessionRow),
                   )}
                 </>
               )
@@ -1366,27 +1093,26 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
 
         {/* ── Section: API-triggered cell sessions ("Sandboxed" only when the daemon says so) ── */}
         {sandboxSessions.length > 0 && (() => { const sbx = sandboxChatLabels(sandboxSessions); return (
-          <>
-            <button
-              className="no-drag w-full flex items-center gap-1.5 px-3 py-1.5 border-y border-white/[0.06] hover:bg-white/[0.03] transition-colors mt-1"
-              onClick={() => setShowSandbox((v) => !v)}
-            >
-              <span className="text-[9px] text-[var(--color-text-muted)] w-2">{showSandbox ? '▼' : '▶'}</span>
-              <span className="text-[10px] font-semibold uppercase tracking-wider text-[#e8843c] font-mono">{sbx.header}</span>
-              <span className="text-[9px] text-[var(--color-text-muted)] ml-auto tabular-nums">{sandboxSessions.length}</span>
-            </button>
-            {showSandbox && sandboxSessions.map((s) => (
+          <div className="border-b border-[var(--color-border)]">
+            <ChatSectionHeader
+              label={sbx.header}
+              open={showSandbox}
+              onToggle={() => setShowSandbox((v) => !v)}
+              count={sandboxSessions.length}
+              labelClassName="text-[#e8843c]"
+            />
+            {showSandbox && <div className="pb-1">{sandboxSessions.map((s) => (
               <button
                 key={s.sessionId}
                 onClick={() => handleSandboxClick(s)}
                 disabled={reopening === s.sessionId || s.sandboxed === false || s.reopenable === false}
                 title={tip(s.sandboxed === true ? 'Re-launch this chat inside its sandbox' : sbx.line(s))}
-                className="no-drag w-full flex items-center gap-2 px-3 h-8 hover:bg-white/[0.04] active:bg-white/[0.06] text-left group disabled:opacity-50 transition-colors"
+                className={`${CHAT_ROW} hover:bg-white/[0.04] active:bg-white/[0.06] disabled:opacity-50`}
               >
                 <span className="w-1.5 h-1.5 rounded-[var(--radius-badge)] bg-[#e8843c] flex-shrink-0" />
                 <div className="flex-1 min-w-0 flex flex-col justify-center">
-                  <span className="text-[11px] text-[var(--color-text-secondary)] font-mono truncate leading-tight">{s.title}</span>
-                  <span className="text-[10px] text-[var(--color-text-muted)] font-mono leading-tight truncate">
+                  <span className={CHAT_ROW_NAME}>{s.title}</span>
+                  <span className={CHAT_ROW_META}>
                     {reopening === s.sessionId ? 'launching in sandbox…' : sbx.line(s)}
                   </span>
                 </div>
@@ -1395,8 +1121,8 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                   heartbeat={heartbeatSessionIds.has(s.sessionId)}
                 />
               </button>
-            ))}
-          </>
+            ))}</div>}
+          </div>
         ) })()}
       </div>
 

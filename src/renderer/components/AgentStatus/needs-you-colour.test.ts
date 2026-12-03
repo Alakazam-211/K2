@@ -39,10 +39,12 @@ describe('needs the person = needs-you, never the working token', () => {
   })
 
   it('a 20+ day old chat is needs-you orange, not the working accent', () => {
-    const s = src('ChatHistory/ChatHistory.tsx')
+    // The row's age text lives in ChatRowParts.tsx; the list in ChatHistory.tsx.
     // As text, the needs-you family's text tone (4.5:1 on every surface).
-    expect(s).toContain("color: old ? 'var(--color-status-warn-text)'")
-    expect(s).not.toContain('var(--color-status-working)')
+    expect(src('ChatHistory/ChatRowParts.tsx')).toContain("color: old ? 'var(--color-status-warn-text)'")
+    for (const rel of ['ChatHistory/ChatHistory.tsx', 'ChatHistory/ChatRowParts.tsx']) {
+      expect([rel, src(rel).includes('var(--color-status-working)')]).toEqual([rel, false])
+    }
   })
 
   it('the Usage page colours its series by harness, never with a status token', () => {

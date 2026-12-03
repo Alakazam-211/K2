@@ -13,3 +13,18 @@ pub async fn k5_takeover_start() -> Result<(), String> {
 pub fn k5_takeover_trash() -> Result<Option<String>, String> {
     Ok(None)
 }
+
+#[tauri::command]
+pub fn k5_switch_wait(_since: u64) -> Result<(), String> {
+    Err(OFF.into())
+}
+
+#[tauri::command]
+pub fn k5_home_waiting() -> bool {
+    false
+}
+
+#[tauri::command]
+pub fn k5_home_choose(_choice: String) -> Result<(), String> {
+    Err(OFF.into())
+}

@@ -35,6 +35,10 @@ fn on_fault(fault: &EventFault<'_>) {
         fault,
     );
     log::error!("{line}");
+    // K5 before the first screen's choice writes nothing to any home.
+    if crate::k5_home_held() {
+        return;
+    }
     if let Some(path) = log_path() {
         append_capped(&path, &line, MAX_LOG_BYTES);
     }

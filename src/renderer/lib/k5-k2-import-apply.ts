@@ -77,7 +77,37 @@ export async function startK2Takeover(): Promise<TakeoverAnswer> {
   return a
 }
 
-async function defaultStore():Promise<NonNullable<Parameters<typeof applyK2Import>[0]>> {
+/**
+ * K5 beside an idle K2 home before the person chose (ruling (a)): the
+ * first screen shows, with exactly two actions. Until then the app writes
+ * nothing to any home and starts no daemon.
+ */
+export function homeWaiting(): Promise<boolean> {
+  if (BRAND_ID !== 'k5') return Promise.resolve(false)
+  return invoke<boolean>('k5_home_waiting')
+}
+
+/** The first screen's two buttons: `fresh` starts K5 on its own home (the
+ *  app restarts); `switch` opens K2's own switch. */
+export function chooseHome(choice: 'fresh' | 'switch'): Promise<void> {
+  return invoke<void>('k5_home_choose', { choice })
+}
+
+/** The "Finish the switch in K2" wait (poll every few seconds). `armed`:
+ *  call {@link startK2Takeover}; `failed`: 6d with `reason`; `cancelled`,
+ *  `expired`, `k2-closed`, `timed-out`: back to the choice screen. */
+export interface SwitchWait {
+  state: 'waiting' | 'armed' | 'cancelled' | 'failed' | 'expired' | 'k2-closed' | 'timed-out'
+  detail?: string
+  reason?: string
+}
+
+/** `since`: unix seconds when "Switch from K2" was pressed. */
+export function switchWait(since: number): Promise<SwitchWait> {
+  return invoke<SwitchWait>('k5_switch_wait', { since: Math.floor(since) })
+}
+
+async function defaultStore(): Promise<NonNullable<Parameters<typeof applyK2Import>[0]>> {
   const m = await import('../stores/connect-host')
   return {
     hosts: () => m.useConnectHostStore.getState().hosts,

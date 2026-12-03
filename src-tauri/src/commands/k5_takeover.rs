@@ -103,6 +103,79 @@ fn trash_now() -> Result<Option<String>, String> {
     Ok(None)
 }
 
+/// The first screen beside an idle K2 home (ruling (a)): whether K5 waits
+/// for the person's choice. While it does, the app writes nothing to any
+/// home and starts no daemon.
+#[tauri::command]
+pub fn k5_home_waiting() -> bool {
+    crate::k5_home_held()
+}
+
+/// The first screen's two buttons, and nothing else.
+/// - `"fresh"`: K5 starts on its own `~/.k5` (K2's home stays K2's): the
+///   choice is recorded in K5's journal folder, what the first screen held
+///   in memory is written into `~/.k5`, and the app starts again (now with
+///   its daemon).
+/// - `"switch"`: K2's own switch, the signed path: K2 is opened (its "K5 is
+///   ready" sheet); K5 writes nothing.
+#[tauri::command]
+pub fn k5_home_choose(choice: String, app: tauri::AppHandle) -> Result<(), String> {
+    let home = k2_client::paths::home_dir().ok_or("no home folder")?;
+    match choice.as_str() {
+        "fresh" => {
+            // SAFETY: getuid has no preconditions.
+            let uid = unsafe { libc::getuid() };
+            k2_client::k5_bridge::home_choice::choose_fresh(&home, uid)?;
+            k2_client::k5_bridge::home_choice::flush_held_into(&k2_client::k5_bridge::home_choice::home_in(&home))?;
+            app.restart();
+        }
+        "switch" => {
+            #[cfg(target_os = "macos")]
+            {
+                let st = k2_client::bg_proc::command("/usr/bin/open").args(["-b", "dev.k2.app"]).status().map_err(|e| format!("open K2: {e}"))?;
+                if !st.success() {
+                    return Err("K2 couldn't be opened".into());
+                }
+                Ok(())
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                Err("open K2 and pick Download K5 there".into())
+            }
+        }
+        other => Err(format!("unknown choice {other:?}")),
+    }
+}
+
+/// The "Finish the switch in K2" wait, polled by the waiting screen every
+/// few seconds from `since` (unix seconds, when "Switch from K2" was
+/// pressed): `waiting`, `armed` (start the takeover now), `cancelled`
+/// (back to the choice), `failed` (6d, with K2's reason), `expired`,
+/// `k2-closed`, `timed-out` (back to the choice). Reads K2's home only.
+#[tauri::command]
+pub fn k5_switch_wait(since: u64) -> Result<serde_json::Value, String> {
+    use k2_client::k5_bridge::switch_wait::{facts_in, observe, WaitState};
+    let home = k2_client::k5_bridge::real_home::real_user_home().ok_or("this user has no home in the user record")?;
+    #[cfg(target_os = "macos")]
+    let k2_running = {
+        use k2_client::takeover::os::Os;
+        !k2_client::takeover::real_os::RealOs::new().app_pids(std::path::Path::new(k2_client::takeover::plan::predecessor::APP_PATH)).is_empty()
+    };
+    #[cfg(not(target_os = "macos"))]
+    let k2_running = true;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let v = match observe(&facts_in(&home, k2_running, now), since) {
+        WaitState::Waiting => serde_json::json!({"state": "waiting"}),
+        WaitState::Armed => serde_json::json!({"state": "armed"}),
+        WaitState::Cancelled { why } => serde_json::json!({"state": "cancelled", "detail": why}),
+        WaitState::Failed { reason } => serde_json::json!({"state": "failed", "reason": reason}),
+        WaitState::Expired => serde_json::json!({"state": "expired"}),
+        WaitState::K2Closed => serde_json::json!({"state": "k2-closed"}),
+        WaitState::TimedOut => serde_json::json!({"state": "timed-out"}),
+    };
+    Ok(v)
+}
+
 /// A later launch on a Mac: K2.app to the Trash once both retire modes ran.
 #[tauri::command]
 pub fn k5_takeover_trash() -> Result<Option<String>, String> {

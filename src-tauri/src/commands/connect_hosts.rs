@@ -31,6 +31,27 @@ fn k2_home_dir() -> PathBuf {
     k2_client::paths::k2_home()
 }
 
+/// The server list's file name (also its name while held in memory).
+pub(crate) const HOSTS_FILE: &str = "connect-hosts.json";
+
+#[cfg(all(unix, k2_bridge_receive))]
+fn hold_hosts(json: String) {
+    k2_client::k5_bridge::home_choice::hold(HOSTS_FILE, json);
+}
+
+#[cfg(not(all(unix, k2_bridge_receive)))]
+fn hold_hosts(_json: String) {}
+
+#[cfg(all(unix, k2_bridge_receive))]
+fn held_hosts() -> Option<String> {
+    k2_client::k5_bridge::home_choice::held(HOSTS_FILE)
+}
+
+#[cfg(not(all(unix, k2_bridge_receive)))]
+fn held_hosts() -> Option<String> {
+    None
+}
+
 /// Path to `~/.k2/connect-hosts.json`.
 fn hosts_path() -> PathBuf {
     k2_home_dir().join("connect-hosts.json")
@@ -55,6 +76,10 @@ fn restrict_mode(_file: &Path) {}
 /// silently overwrite a corrupt file on read.
 #[tauri::command]
 pub fn connect_hosts_read() -> Result<String, String> {
+    // K5 before the first screen's choice: the list lives in memory.
+    if crate::k5_home_held() {
+        return Ok(held_hosts().unwrap_or_else(|| "[]".to_string()));
+    }
     let file = hosts_path();
     if !file.exists() {
         return Ok("[]".to_string());
@@ -92,6 +117,12 @@ pub fn connect_hosts_write(json: String) -> Result<(), String> {
         }
     }
 
+    // K5 before the first screen's choice (ruling (a)): held in memory and
+    // written to K5's home only after "Start fresh" (`k5_home_choose`).
+    if crate::k5_home_held() {
+        hold_hosts(json);
+        return Ok(());
+    }
     let dir = k2_home_dir();
     if !dir.exists() {
         fs::create_dir_all(&dir).map_err(|e| format!("create ~/.k2: {e}"))?;
@@ -132,6 +163,9 @@ fn read_tokens_map() -> Result<serde_json::Map<String, serde_json::Value>, Strin
 }
 
 fn write_tokens_map(map: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    if crate::k5_home_held() {
+        return Err("not until Switch from K2 or Start fresh is chosen".into());
+    }
     let dir = k2_home_dir();
     if !dir.exists() {
         fs::create_dir_all(&dir).map_err(|e| format!("create ~/.k2: {e}"))?;
@@ -209,6 +243,34 @@ pub fn connect_cli_token_delete(hostname: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Ruling (a): every home writer the K5 app runs before the first
+    /// screen's choice checks the hold before it touches a home (the bite:
+    /// take one check away and this fails). The hold's own rule, and that
+    /// `~/.k5` stays absent through the first screen, are tested in
+    /// `k2_client::k5_bridge::home_choice`.
+    #[test]
+    fn every_early_home_writer_checks_the_first_screen_hold() {
+        let gated = |src: &str, before: &str, what: &str| {
+            let at = src.find(before).unwrap_or_else(|| panic!("{what}: {before} not found"));
+            let hold = src[..at].rfind("k5_home_held()").unwrap_or_else(|| panic!("{what}: no hold check"));
+            let gap = &src[hold..at];
+            assert!(gap.len() < 600, "{what}: the hold check isn't right before the write");
+        };
+        let me = include_str!("connect_hosts.rs");
+        gated(me, "let file = hosts_path();\n    if !file.exists()", "the server list's read");
+        gated(me, "let dir = k2_home_dir();\n    if !dir.exists()", "the server list's write");
+        let tok = &me[me.find("fn write_tokens_map").unwrap()..];
+        gated(tok, "let dir = k2_home_dir();", "the CLI token mirror");
+        let lib = include_str!("../lib.rs");
+        gated(lib, "let templates = k2_client::paths::k2_home().join(\"templates\");", "the templates");
+        gated(lib, "stage_bundled_frpc();\n", "frpc staging");
+        let run = &lib[lib.find("pub fn run()").unwrap()..];
+        let stop = run.find("if k5_home_held() {").expect("run() stops the daemon and the migration");
+        assert!(stop < run.find("migrate_home_dir()").expect("the home migration"), "held before the home migration");
+        gated(include_str!("../event_faults.rs"), "if let Some(path) = log_path()", "the fault log");
+        gated(include_str!("../webview_watchdog.rs"), "let log_path = k2_client::paths::k2_home_in", "the watchdog log");
+    }
 
     // connect-hosts.json is HOME-relative. Serialize these tests against
     // each other with a module-local lock so cargo's parallel runner

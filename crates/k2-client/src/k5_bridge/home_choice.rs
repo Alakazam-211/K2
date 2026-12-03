@@ -70,6 +70,69 @@ pub fn home_in(user_home: &Path) -> PathBuf {
     }
 }
 
+/// Whether K5 must write nothing to any home in `user_home` yet (the
+/// coordinator's ruling (a), 12-03): K2's home is here and the person
+/// hasn't picked "Switch from K2" or "Start fresh". Until then the app's
+/// home writers keep their state in memory ([`hold`]) or refuse, so `~/.k5`
+/// stays absent and a later switch never finds two real homes.
+pub fn writes_held_in(user_home: &Path) -> bool {
+    decide(user_home) == HomeChoice::Undecided
+}
+
+/// [`writes_held_in`] for this process's home (as `paths::k2_home`
+/// resolves it: the same user home every K5 process uses).
+pub fn writes_held() -> bool {
+    crate::paths::home_override().is_none() && crate::paths::home_dir().is_some_and(|h| writes_held_in(&h))
+}
+
+static HELD: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+/// Keep `text` for the home file `name` in memory (the app's server list,
+/// say) while writes are held. The last one per name wins.
+pub fn hold(name: &str, text: String) {
+    let mut held = HELD.lock().unwrap_or_else(|p| p.into_inner());
+    held.retain(|(n, _)| n != name);
+    held.push((name.to_string(), text));
+}
+
+/// What [`hold`] keeps for `name`.
+pub fn held(name: &str) -> Option<String> {
+    HELD.lock().unwrap_or_else(|p| p.into_inner()).iter().find(|(n, _)| n == name).map(|(_, t)| t.clone())
+}
+
+/// After the person's choice: write what was held into `home` (0600, a
+/// temp file renamed over the name) and forget it. Each file's name only,
+/// no folders.
+#[cfg(unix)]
+pub fn flush_held_into(home: &Path) -> Result<Vec<String>, String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let items: Vec<(String, String)> = std::mem::take(&mut *HELD.lock().unwrap_or_else(|p| p.into_inner()));
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
+    std::fs::create_dir_all(home).map_err(|e| format!("make {}: {e}", home.display()))?;
+    let mut done = Vec::new();
+    for (name, text) in items {
+        if name.contains('/') || name.starts_with('.') {
+            return Err(format!("{name} isn't a plain file name"));
+        }
+        let tmp = home.join(format!(".{name}.held.tmp"));
+        let mut f = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+            .open(&tmp)
+            .map_err(|e| format!("write {}: {e}", tmp.display()))?;
+        f.write_all(text.as_bytes()).and_then(|()| f.sync_all()).map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, home.join(&name)).map_err(|e| e.to_string())?;
+        done.push(name);
+    }
+    Ok(done)
+}
+
 /// Record "Start fresh" (the first screen's button): K5's journal folder
 /// made private, the file written 0600.
 #[cfg(unix)]
@@ -120,6 +183,31 @@ mod tests {
         choose_fresh(&h, uid()).unwrap();
         assert_eq!(decide(&h), HomeChoice::Fresh);
         assert_eq!(home_in(&h), h.join(".k5"));
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// Ruling (a): the first screen's state (the server list, say) is held
+    /// in memory, `~/.k5` stays absent through the first screen, and only
+    /// "Start fresh" writes it, into `~/.k5`. K2's home is never written.
+    #[test]
+    fn a_first_screen_leaves_no_k5_home_until_the_choice() {
+        let h = home();
+        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        std::fs::write(h.join(".k2/connect-hosts.json"), b"[\"k2's\"]").unwrap();
+        assert!(writes_held_in(&h));
+        // The app's server list while the first screen shows.
+        hold("connect-hosts.json", "[{\"id\":\"a\"}]".into());
+        hold("connect-hosts.json", "[{\"id\":\"b\"}]".into());
+        assert_eq!(held("connect-hosts.json").as_deref(), Some("[{\"id\":\"b\"}]"));
+        assert!(std::fs::symlink_metadata(h.join(".k5")).is_err(), "no ~/.k5 through the first screen");
+        // "Start fresh": the held list lands in ~/.k5 only.
+        choose_fresh(&h, uid()).unwrap();
+        assert!(!writes_held_in(&h));
+        assert_eq!(flush_held_into(&home_in(&h)).unwrap(), vec!["connect-hosts.json".to_string()]);
+        assert_eq!(std::fs::read_to_string(h.join(".k5/connect-hosts.json")).unwrap(), "[{\"id\":\"b\"}]");
+        assert_eq!(std::fs::read(h.join(".k2/connect-hosts.json")).unwrap(), b"[\"k2's\"]", "K2's untouched");
+        assert!(held("connect-hosts.json").is_none());
+        assert!(flush_held_into(&h.join("x")).unwrap().is_empty());
         std::fs::remove_dir_all(&h).unwrap();
     }
 

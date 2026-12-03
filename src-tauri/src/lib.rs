@@ -925,6 +925,21 @@ fn daemon_left_alone() -> bool {
     zen_spike_build() || K5_BRIDGE_STOP.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// K5 beside an idle K2 home before the person picked "Switch from K2" or
+/// "Start fresh" (ruling (a), 12-03): the app writes nothing to any home.
+/// Its home writers hold their state in memory (`connect_hosts`) or skip;
+/// it starts no daemon, stages nothing and migrates nothing.
+pub(crate) fn k5_home_held() -> bool {
+    #[cfg(all(unix, k2_bridge_receive))]
+    {
+        k2_client::k5_bridge::home_choice::writes_held()
+    }
+    #[cfg(not(all(unix, k2_bridge_receive)))]
+    {
+        false
+    }
+}
+
 /// The switch to K5: the app binary's headless retire mode, for `main`.
 pub fn k5_bridge_headless(args: &[String]) -> Option<i32> {
     commands::k5_bridge::headless_mode(args)
@@ -944,6 +959,13 @@ pub fn run() {
             eprintln!("[boot] the switch: {mode:?}: starting nothing; the window shows the switch's screen");
             K5_BRIDGE_STOP.store(true, std::sync::atomic::Ordering::SeqCst);
         }
+    }
+    // K5 beside an idle K2 home, nothing chosen yet: start nothing and write
+    // nothing to any home; the first screen asks (Switch from K2 / Start
+    // fresh), and the app starts again after the choice.
+    if k5_home_held() {
+        eprintln!("[boot] K2's home is here and nothing is chosen yet: starting nothing; the first screen asks");
+        K5_BRIDGE_STOP.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     // Before any window exists: a caught ObjC exception or panic in tao's
@@ -1138,7 +1160,7 @@ pub fn run() {
             // so K2 Connect and headless daemons pick it up.
 
             // Create skill layer template directories if they don't exist
-            {
+            if !k5_home_held() {
                 let templates = k2_client::paths::k2_home().join("templates");
                 let _ = std::fs::create_dir_all(templates.join("manager"));
                 let _ = std::fs::create_dir_all(templates.join("agent-template"));
@@ -1157,9 +1179,11 @@ pub fn run() {
             // the existing `resolve_frpc` common-locations probe — no
             // resolver change needed. Idempotent + fault-isolated: logs and
             // continues on any failure, never blocks startup.
-            perf_timer!("startup_stage_frpc", {
-                stage_bundled_frpc();
-            });
+            if !k5_home_held() {
+                perf_timer!("startup_stage_frpc", {
+                    stage_bundled_frpc();
+                });
+            }
 
             // 0.39.0 K2 Connect prep: the `legacy_agent_types_v1`
             // AGENT.md frontmatter rewrite (pod-member → agent-template,
@@ -1661,6 +1685,9 @@ pub fn run() {
             commands::k5_download::k5_download_launch,
             commands::k5_takeover::k5_takeover_start,
             commands::k5_takeover::k5_takeover_trash,
+            commands::k5_takeover::k5_home_waiting,
+            commands::k5_takeover::k5_home_choose,
+            commands::k5_takeover::k5_switch_wait,
             commands::k5_download::k5_package_command,
             commands::k5_download::k5_bridge_k2_in_trash,
             commands::updater::broadcast_sync,

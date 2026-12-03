@@ -382,6 +382,11 @@ pub(crate) fn watchdog_tick(
 /// and give-up writes here with a UTC timestamp, so the reloads per day can
 /// be counted. Best-effort: never fails the watchdog.
 fn watchdog_field_log(line: &str) {
+    // K5 before the first screen's choice writes nothing to any home.
+    if crate::k5_home_held() {
+        eprintln!("[watchdog] {line}");
+        return;
+    }
     if let Ok(home) = std::env::var("HOME") {
         let log_path = k2_client::paths::k2_home_in(&home).join("webview-watchdog.log");
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&log_path) {

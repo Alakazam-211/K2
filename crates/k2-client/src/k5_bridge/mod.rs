@@ -55,6 +55,10 @@ pub mod lock_handoff;
 /// without K2's switch). Brand k5 only (and tests).
 #[cfg(all(unix, any(k2_bridge_receive, test)))]
 pub mod home_choice;
+/// The "Finish the switch in K2" wait: what K5 watches in K2's home
+/// (read-only) to leave the wait. Brand k5 only (and tests).
+#[cfg(all(unix, any(k2_bridge_receive, test)))]
+pub mod switch_wait;
 /// K5's handover helper (`K5 Handover.app`): receives what K2 serves and
 /// writes it as K5's items. Brand k5 only (tests build it everywhere, to
 /// run it against K2's own serve code).

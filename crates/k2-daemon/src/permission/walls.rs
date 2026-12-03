@@ -2356,6 +2356,10 @@ mod tests {
             // `k2 hostmail config --address-cap` without "manage hosted mail".
             (409, "POST", "/cli/mail/address/create", vec![], Some(json!({"localPart":"bot6"})), json!({"ok":false,"error":{"code":"cap_reached","hint":"x","workspace":"alpha","cap":5}}), "mail.address-cap"),
             (403, "POST", "/cli/mail/config/set", vec![], Some(json!({"workspace":"sales","addressCap":9})), json!({"ok":false,"error":{"code":"agent_send_path_only","hint":"x"}}), "mail.address-cap"),
+            // 0.47.1: an agent's `k2 compute join-link create` and
+            // `k2 compute node approve` (the refusal names the machines).
+            (403, "POST", "/cli/compute/join-links/create", vec![], Some(json!({"uses":5,"expires":"24h"})), json!({"ok":false,"error":{"code":"owner_only","hint":"x"}}), "compute.join-link.create"),
+            (403, "POST", "/cli/compute/nodes/approve", vec![], Some(json!({"nodes":["box-a"]})), json!({"ok":false,"error":{"code":"owner_only","hint":"x","nodes":"box-a"}}), "compute.join.approve"),
         ];
         let mut asked: Vec<&str> = Vec::new();
         for (status, m, path, q, body, resp, want) in cases {

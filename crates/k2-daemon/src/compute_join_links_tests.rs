@@ -150,7 +150,9 @@ fn only_machines_that_joined_by_link_and_wait_are_approvable() {
     // The code clients read, beside the words.
     assert_eq!(skip_reason(&node("pending", "owner")), "one_time_code");
     assert_eq!(skip_reason(&node("active", "link:jl-1")), "approved");
-    assert_eq!(skip_reason(&node("revoked", "link:jl-1")), "removed");
+    let mut gone = node("pending", "link:jl-1");
+    gone.state = "revoked".into();
+    assert_eq!(skip_reason(&gone), "removed");
 }
 
 #[test]

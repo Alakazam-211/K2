@@ -325,7 +325,7 @@ policy_refused "mac_apps_handover = K2 (only K5's id carries the receiver)" 's/^
 policy_refused "mac_apps_handover = K5 K2" 's/^mac_apps_handover = .*/mac_apps_handover = K5 K2/' "mac_apps_handover may name only K5's app (dev.k5.app); K2 is dev.k2.app"
 policy_refused "a key on two lines (the second would replace the first)" '/^mac_apps_x64 = /p' "policy: key 'mac_apps_x64' appears twice"
 policy_refused "a successor_app that is none of mac_apps' ids" 's/^successor_app = .*/successor_app = dev.k9.app/' "successor_app dev.k9.app is none of mac_apps' bundle ids"
-policy_refused "mac_apps_handover naming another app than successor_app's" 's/^mac_apps_handover = .*/mac_apps_handover = K2/' "mac_apps_handover names K2, which is not successor_app's app (K5)"
+policy_refused "successor_app = K2's id while K5 carries the receiver" 's/^successor_app = .*/successor_app = dev.k2.app/' "mac_apps_handover names K5, which is not successor_app's app (K2)"
 policy_refused "mac_apps_handover without a successor_app" 's/^successor_app = .*/successor_app =/' "mac_apps_handover names K5, which is not successor_app's app (successor_app is unset)"
 cp "$tmp/policy.reviewed" "$POL"
 install_signer || fail "re-install the reviewed policy" "$(tail -5 "$tmp/install.out")"

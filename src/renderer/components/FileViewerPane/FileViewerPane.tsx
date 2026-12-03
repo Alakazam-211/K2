@@ -750,6 +750,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
             <button
               className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-status-error-soft)] transition-colors"
               onClick={onClose}
+              aria-label="Close"
               title={tip('Close')}
             >
               <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -893,6 +894,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
               setSearchQuery('')
             }
           }}
+          aria-label="Search (Cmd+F)"
           title={tip('Search (Cmd+F)')}
         >
           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -946,6 +948,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
               const current = useSettingsStore.getState().editor.wordWrap
               useSettingsStore.getState().updateEditorSettings({ wordWrap: !current })
             }}
+            aria-label="Toggle word wrap"
             title={tip('Toggle word wrap')}
           >
             <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -961,6 +964,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
         <button
           className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors"
           onClick={refusedWords !== null ? reloadLive : loadFile}
+          aria-label="Refresh"
           title={tip('Refresh')}
         >
           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -982,6 +986,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
                 : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
             }`}
             onClick={handleTogglePin}
+            aria-label={tabPin === 'pinned' ? 'Unpin tab' : 'Pin tab (keeps it at the left)'}
             title={tip(tabPin === 'pinned' ? 'Unpin tab' : 'Pin tab (keeps it at the left)')}
           >
             <PinIcon size={14} />
@@ -993,6 +998,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
           <button
             className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-status-error-soft)] transition-colors"
             onClick={onClose}
+            aria-label="Close"
             title={tip('Close')}
           >
             <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -1023,6 +1029,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
             <button
               className="text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
               onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
             >
               <svg className="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
                 <line x1="18" y1="6" x2="6" y2="18" />

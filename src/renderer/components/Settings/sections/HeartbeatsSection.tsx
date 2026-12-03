@@ -802,6 +802,7 @@ export function HistoryPanel({
         </div>
         <button
           onClick={refresh}
+          aria-label="Refresh history"
           title={tip('Refresh history')}
           className="w-6 h-6 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer no-drag"
         >
@@ -1293,6 +1294,7 @@ export function HeartbeatsPanel({
                 <button
                   onClick={() => handleArchive(r.name)}
                   className="w-5 h-5 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-status-error-soft)] transition-colors no-drag cursor-pointer flex-shrink-0"
+                  aria-label="Archive heartbeat"
                   title={tip('Archive heartbeat')}
                 >
                   <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -1305,6 +1307,7 @@ export function HeartbeatsPanel({
                   <Toggle size="sm"
                     checked={r.enabled}
                     onChange={() => handleToggle(r)}
+                    aria-label={r.enabled ? 'Enabled — click to disable' : 'Disabled — click to enable'}
                     title={r.enabled ? 'Enabled — click to disable' : 'Disabled — click to enable'}
                   />
                   <button

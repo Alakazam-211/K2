@@ -2159,6 +2159,7 @@ function ShowHeartbeatSessionsToggle({ projectPath }: { projectPath: string }): 
           checked={enabled}
           onChange={toggle}
           disabled={busy}
+          aria-label={enabled ? 'Heartbeats open background tabs' : 'Heartbeats run in the background'}
           title={enabled ? 'Heartbeats open background tabs' : 'Heartbeats run in the background'}
         />
       }
@@ -2244,6 +2245,7 @@ export function DnsManageToggle({
           onChange={toggle}
           disabled={busy || readOnly}
           data-settings-id="projects.dns-manage-enabled"
+          aria-label={enabled ? 'Agents may manage DNS for this workspace' : 'Agents cannot manage DNS for this workspace'}
           title={enabled ? 'Agents may manage DNS for this workspace' : 'Agents cannot manage DNS for this workspace'}
         />
         </>
@@ -2332,6 +2334,11 @@ export function AgentsManageAgentsToggle({
           onChange={toggle}
           disabled={busy || readOnly}
           data-settings-id="projects.agents-can-manage-agents"
+          aria-label={
+            enabled
+              ? 'This workspace\'s main agent may open and stop sidecars'
+              : 'This workspace\'s agent cannot open or stop sidecars'
+          }
           title={
             enabled
               ? 'This workspace\'s main agent may open and stop sidecars'
@@ -2502,6 +2509,11 @@ export function AgentsManageVaultToggle({
           onChange={toggle}
           disabled={busy || readOnly}
           data-settings-id="projects.agents-can-manage-vault"
+          aria-label={
+            enabled
+              ? 'This workspace\'s main agent may manage server-wide secrets'
+              : 'This workspace\'s agent cannot manage server-wide secrets'
+          }
           title={
             enabled
               ? 'This workspace\'s main agent may manage server-wide secrets'
@@ -3302,6 +3314,11 @@ export function MailManageToggle({
           onChange={toggle}
           disabled={busy || readOnly}
           data-settings-id="projects.mail-manage-enabled"
+          aria-label={
+            enabled
+              ? 'This agent may manage hosted mail on this server'
+              : 'This agent cannot manage hosted mail'
+          }
           title={
             enabled
               ? 'This agent may manage hosted mail on this server'
@@ -3382,6 +3399,11 @@ export function DbAgentCreateToggle({
           onChange={toggle}
           disabled={busy || readOnly}
           data-settings-id="projects.db-agent-create"
+          aria-label={
+            enabled
+              ? 'This agent may run k2 db create'
+              : 'This agent cannot run k2 db create'
+          }
           title={
             enabled
               ? `This agent may run ${CLI_NAME} db create`
@@ -3459,6 +3481,11 @@ export function AgentsCreateConnectionsToggle({
           onChange={toggle}
           disabled={busy || readOnly}
           data-settings-id="projects.agents-can-create-connections"
+          aria-label={
+            enabled
+              ? 'Agents may add/remove connections for this workspace'
+              : 'Agents cannot add/remove connections for this workspace'
+          }
           title={
             enabled
               ? 'Agents may add/remove connections for this workspace'
@@ -3518,6 +3545,7 @@ function AgentKebabMenu({ onSettings, onDelete }: { onSettings: () => void; onDe
       <button
         onClick={() => setOpen(!open)}
         className="px-1 py-0.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors no-drag cursor-pointer"
+        aria-label="More options"
         title={tip('More options')}
       >
         <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">

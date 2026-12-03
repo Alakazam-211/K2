@@ -18,6 +18,7 @@ export function SectionManageCog({
         onClick()
       }}
       className="flex items-center justify-center p-0.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] no-drag cursor-pointer"
+      aria-label={title}
       title={tip(title)}
     >
       <SettingsIcon size={12} />

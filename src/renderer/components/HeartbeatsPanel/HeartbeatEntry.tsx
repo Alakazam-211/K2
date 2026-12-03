@@ -195,6 +195,13 @@ export function HeartbeatEntryRow({
             onChange={() => void handleToggle()}
             onClick={(e) => e.stopPropagation()}
             disabled={busy || needsAdmin}
+            aria-label={
+              needsAdmin
+                ? adminHint(entry.row.enabled)
+                : entry.row.enabled
+                  ? 'Enabled — click to disable'
+                  : 'Disabled — click to enable'
+            }
             title={
               needsAdmin
                 ? adminHint(entry.row.enabled)

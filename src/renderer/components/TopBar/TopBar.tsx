@@ -127,6 +127,7 @@ export default function TopBar({
                   // @ts-expect-error -- Electron-specific CSS property
                   WebkitAppRegion: 'no-drag'
                 }}
+                aria-label="Run workspace command"
                 title={tip('Run workspace command')}
               >
                 <RunIcon />

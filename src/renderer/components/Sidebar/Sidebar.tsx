@@ -153,6 +153,7 @@ const NavWorktreeRow = React.memo(function NavWorktreeRow({
           <button
             className="flex-shrink-0 flex h-4 w-4 items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-wash-2)] transition-colors"
             onClick={(e) => { e.stopPropagation(); onClose() }}
+            aria-label="Hide from nav"
             title={tip('Hide from nav')}
           >
             <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -434,6 +435,7 @@ function FocusGroupSelector({ topRow }: { topRow: boolean }): React.JSX.Element 
       <button
         className="flex-shrink-0 flex items-center gap-1 px-1.5 py-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.06] transition-colors cursor-pointer"
         onClick={() => useCommandPaletteStore.getState().toggle()}
+        aria-label="Command Palette (⌘K)"
         title={tip('Command Palette (⌘K)')}
       >
         <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">

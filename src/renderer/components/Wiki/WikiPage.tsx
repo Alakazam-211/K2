@@ -674,6 +674,7 @@ export default function WikiPage(): React.JSX.Element | null {
               type="button"
               onClick={closeWiki}
               className="no-drag flex h-6 w-6 items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-white/[0.06] transition-colors cursor-pointer"
+              aria-label="Close (Esc)"
               title={tip('Close (Esc)')}
             >
               <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5">

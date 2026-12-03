@@ -437,6 +437,7 @@ export function PaneTabBar({
             e.stopPropagation()
             onClosePane()
           }}
+          aria-label="Close pane"
           title={tip('Close pane')}
         >
           <svg

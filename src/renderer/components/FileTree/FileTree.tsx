@@ -1840,6 +1840,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
             <button
               className="absolute right-1.5 top-1/2 -translate-y-1/2 w-4 h-4 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]"
               onClick={() => setSearchQuery('')}
+              aria-label="Clear filter"
             >
               <svg
                 className="w-3 h-3"
@@ -1857,6 +1858,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
         {/* Hidden files toggle (eye icon) — open eye = showing hidden, crossed = hiding */}
         <button
           onClick={toggleHiddenFiles}
+          aria-label={`${showHiddenFiles ? 'Hide' : 'Show'} hidden files (⌘⇧.)`}
           title={tip(`${showHiddenFiles ? 'Hide' : 'Show'} hidden files (⌘⇧.)`)}
           className={`flex items-center justify-center w-7 h-7 border border-[var(--color-border)] transition-colors ${
             showHiddenFiles
@@ -1920,6 +1922,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
                 <button
                   type="button"
                   className="flex-shrink-0 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] px-0.5"
+                  aria-label="Dismiss"
                   title={tip('Dismiss')}
                   onClick={() => {
                     setErrorDirs((prev) => {

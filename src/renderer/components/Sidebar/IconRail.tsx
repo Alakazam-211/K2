@@ -295,6 +295,7 @@ export default function IconRail(): React.JSX.Element {
         data-nav-control=""
         className={`no-drag flex items-center justify-center w-8 h-8 flex-shrink-0 text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-white/[0.06] transition-colors mb-1${topSection.length > 0 ? '' : ' mt-2'}`}
         onClick={() => useCommandPaletteStore.getState().toggle()}
+        aria-label="Search Workspaces (⌘K)"
         title={tip('Search Workspaces (⌘K)')}
       >
         <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">

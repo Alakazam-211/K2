@@ -42,6 +42,7 @@ export function HtmlFrame({
   return (
     <iframe
       ref={frameRef}
+      aria-label={title}
       title={tip(title)}
       srcDoc={srcDoc}
       sandbox={frameSandbox(profile)}

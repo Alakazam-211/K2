@@ -1465,6 +1465,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
           tabsOverflow ? 'border-[var(--color-border)]' : 'border-transparent'
         }`}
         onClick={(e) => { void openPlusMenu(e) }}
+        aria-label="New tab"
         title={tip('New tab')}
       >
         <svg
@@ -1506,6 +1507,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
               // column's selected tab is the one that moves.
               onMouseDown={(e) => e.stopPropagation()}
               onClick={() => splitTerminalArea(cwd)}
+              aria-label="Split into columns"
               title={tip('Split into columns')}
             >
               <svg
@@ -1527,6 +1529,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
             <button
               className="flex h-full w-9 flex-shrink-0 items-center justify-center text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-secondary)]"
               onClick={unsplitTerminalArea}
+              aria-label="Remove column"
               title={tip('Remove column')}
             >
               <svg

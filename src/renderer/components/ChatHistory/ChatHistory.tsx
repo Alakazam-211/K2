@@ -1108,6 +1108,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                 setSearchQuery('')
               }
             }}
+            aria-label="Search"
             title={tip('Search')}
           >
             <SearchIcon />
@@ -1115,6 +1116,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
           <button
             className="no-drag p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors"
             onClick={() => fetchSessions(true)}
+            aria-label="Refresh"
             title={tip('Refresh')}
           >
             <RefreshIcon />

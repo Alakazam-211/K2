@@ -470,6 +470,7 @@ export default function RunningAgentsPanel(): React.JSX.Element | null {
                         setCopiedId(agent.terminalId)
                         setTimeout(() => setCopiedId((prev) => prev === agent.terminalId ? null : prev), 1500)
                       }}
+                      aria-label={`Copy: ${agent.workspaceName || workspaceName(agent.cwd)}:${agent.agentName ?? agentNameFromId(agent.terminalId) ?? agent.terminalId}`}
                       title={tip(`Copy: ${agent.workspaceName || workspaceName(agent.cwd)}:${agent.agentName ?? agentNameFromId(agent.terminalId) ?? agent.terminalId}`)}
                     >
                       {copiedId === agent.terminalId ? (
@@ -493,6 +494,7 @@ export default function RunningAgentsPanel(): React.JSX.Element | null {
                         setMessage('')
                         requestAnimationFrame(() => messageRef.current?.focus())
                       }}
+                      aria-label="Send message to this terminal"
                       title={tip('Send message to this terminal')}
                     >
                       <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">

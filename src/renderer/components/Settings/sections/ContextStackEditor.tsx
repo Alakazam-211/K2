@@ -1020,6 +1020,7 @@ function SystemRow({
         onChange={onToggle}
         onClick={(e) => e.stopPropagation()}
         disabled={busy}
+        aria-label={enabled ? 'Exclude from AGENTS.md' : 'Include in AGENTS.md'}
         title={enabled ? 'Exclude from AGENTS.md' : 'Include in AGENTS.md'}
       />
       <div className="flex-1 min-w-0">
@@ -1102,6 +1103,7 @@ function OptionalRow({
         onChange={onToggle}
         onClick={(e) => e.stopPropagation()}
         disabled={busy}
+        aria-label={layer.enabled ? 'Disable layer' : 'Enable layer'}
         title={layer.enabled ? 'Disable layer' : 'Enable layer'}
       />
 

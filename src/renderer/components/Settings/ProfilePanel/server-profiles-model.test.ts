@@ -13,6 +13,12 @@ const net = vi.hoisted(() => ({
   gets: [] as Array<{ hostKey: string; route: string }>,
   posts: [] as Array<{ hostKey: string; route: string; body: Record<string, unknown> }>,
   postError: {} as Record<string, Error>,
+  /** Find each write's server and login as the request layer does (the
+   *  scope's own creds), not by the scope's name. */
+  viaCreds: false,
+  /** Runs once after whoami answers, or after the first write lands. */
+  afterWho: null as null | (() => void),
+  afterPost: null as null | (() => void),
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
@@ -23,12 +29,20 @@ vi.mock('@/lib/daemon-cli', async (orig) => ({
     net.gets.push({ hostKey: scope.hostKey, route })
     if (route === 'auth/whoami') {
       if (net.whoError) throw net.whoError
-      return net.who
+      const who = net.who
+      const after = net.afterWho
+      net.afterWho = null
+      after?.()
+      return who
     }
     return {}
   }),
-  daemonCliPost: vi.fn(async (scope: { hostKey: string }, route: string, body: Record<string, unknown>) => {
-    net.posts.push({ hostKey: scope.hostKey, route, body })
+  daemonCliPost: vi.fn(async (scope: { hostKey: string; creds: () => Promise<{ host: string; token: string }> }, route: string, body: Record<string, unknown>) => {
+    const hostKey = net.viaCreds ? (await scope.creds()).host : scope.hostKey
+    net.posts.push({ hostKey, route, body })
+    const after = net.afterPost
+    net.afterPost = null
+    after?.()
     if (net.postError[route]) throw net.postError[route]
     if (route === 'people/picture') return { person: 'sam', imageHash: 'h-new', imageUrl: body.image }
     if (route === 'people/picture/clear') return { person: 'sam', imageHash: null, imageUrl: null }
@@ -37,11 +51,13 @@ vi.mock('@/lib/daemon-cli', async (orig) => ({
 }))
 
 import { DaemonHttpError } from '@/lib/daemon-http-error'
-import type { ConnectHost } from '@/stores/connect-host'
-import type { ServerScope } from '@/kessel/server-scope'
+import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
+import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { homeOf } from './home-server'
+import { __resetWindowPinForTests } from './window-pin'
 import {
   SKIP_OWNER,
+  WINDOW_MOVED,
   homeValueProblem,
   mayWriteAs,
   profileDiffs,
@@ -87,6 +103,10 @@ beforeEach(() => {
   net.gets = []
   net.posts = []
   net.postError = {}
+  net.viaCreds = false
+  net.afterWho = null
+  net.afterPost = null
+  __resetWindowPinForTests()
 })
 
 describe('the listed servers', () => {
@@ -278,5 +298,60 @@ describe('steward: local exception — this computer’s own owner key, own reco
       { image: PIC },
       { color: '#2563eb' },
     ])
+  })
+})
+
+
+describe('guard: a sync to the window’s own server never lands on the server the window switches to', () => {
+  // The window on alpha, with your login; beta saved with its owner key.
+  const alpha = { id: 'h-alpha', label: 'alpha', hostname: 'alpha.example.com', port: 443, secure: true, token: 'alpha-login', username: 'sam', remember: false, lastConnectedAt: null } as ConnectHost
+  const beta = { id: 'h-beta', label: 'beta', hostname: 'beta.example.com', port: 443, secure: true, token: 'beta-owner-key', remember: false, lastConnectedAt: null } as ConnectHost
+  const windowRow = (): ProfileServer => {
+    useConnectHostStore.setState({ hosts: [alpha, beta], activeHost: alpha })
+    const row = profileServers([alpha, beta], alpha, false, primaryScope(), 'alpha').find((r) => r.isWindow)
+    if (!row) throw new Error('no window row')
+    return row
+  }
+  const switchToBeta = (): void => useConnectHostStore.setState({ activeHost: beta })
+
+  it('the window switches between whoami and the second write: zero writes reach the new server, and the row says why', async () => {
+    net.viaCreds = true
+    const row = windowRow()
+    net.afterPost = switchToBeta
+    const out = await syncToServer(row, homeProfile(), ['name', 'picture', 'colour'])
+    expect(net.posts.filter((p) => p.hostKey === 'beta.example.com')).toEqual([])
+    expect(net.posts.map((p) => [p.hostKey, p.route])).toEqual([['alpha.example.com', 'people/name']])
+    expect(out.kind).toBe('failed')
+    expect(out.kind === 'failed' && out.reason).toContain(WINDOW_MOVED)
+  })
+
+  it('the window switches during whoami: nothing is written anywhere', async () => {
+    net.viaCreds = true
+    const row = windowRow()
+    net.afterWho = switchToBeta
+    const out = await syncToServer(row, homeProfile(), ['name', 'picture', 'colour'])
+    expect(net.posts).toEqual([])
+    expect(out).toMatchObject({ kind: 'failed', reason: WINDOW_MOVED })
+  })
+
+  it('the window’s row is pinned when the list is built: after a switch, a request on it never gets the new server or its key', async () => {
+    const row = windowRow()
+    expect(row.scope.hostKey).toBe('alpha.example.com')
+    expect((await row.scope.creds()).token).toBe('alpha-login')
+    switchToBeta()
+    await expect(row.scope.creds()).rejects.toMatchObject({ name: 'HostSwitchedError' })
+    expect(row.scope.hostKey).toBe('alpha.example.com')
+    expect(row.scope.isWindowHost()).toBe(false)
+  })
+
+  it('a scope that follows the window: the sync notes its connection before whoami and sends nothing once it changes', async () => {
+    const follows = { id: 'primary', hostKey: 'alpha.example.com', connectionKey: 'h-alpha:alpha.example.com:443' } as { connectionKey: string } & Record<string, unknown>
+    const row: ProfileServer = { key: 'h-alpha', hostKey: 'alpha.example.com', name: 'alpha', scope: follows as unknown as ServerScope, isWindow: true, host: alpha, local: false }
+    net.afterWho = () => {
+      follows.connectionKey = 'h-beta:beta.example.com:443'
+    }
+    const out = await syncToServer(row, homeProfile(), ['name', 'colour'])
+    expect(net.posts).toEqual([])
+    expect(out).toMatchObject({ kind: 'failed', reason: WINDOW_MOVED })
   })
 })

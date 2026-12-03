@@ -88,8 +88,9 @@ export function profileFieldsOnly(server: ProfileServer, state: ServerState): bo
   return state.kind === 'ok' && state.credential === 'owner' && server.local && !server.isWindow
 }
 
-/** "Signed in as the owner here…", with a way to open that server. */
-export function OwnerHere({ server }: { server: ProfileServer }): React.JSX.Element {
+/** "Signed in as the owner here…", with a way to open that server.
+ *  `switchOff`: a sync is running, so the window mustn't switch servers. */
+export function OwnerHere({ server, switchOff = false }: { server: ProfileServer; switchOff?: boolean }): React.JSX.Element {
   const { close } = useProfilePanel()
   return (
     <SettingsLoadState
@@ -100,6 +101,7 @@ export function OwnerHere({ server }: { server: ProfileServer }): React.JSX.Elem
         <Button
           variant="quiet"
           data-testid="server-profile-open-server"
+          disabled={switchOff}
           onClick={() => {
             close()
             switchServerThen(server.host ?? 'local', 'your-profile')

@@ -20,6 +20,8 @@ interface FakeServer {
   pictureUrl?: string | null
   soc2?: boolean | 'refuse'
   postError?: Record<string, Error>
+  /** Each write waits for this first (a slow server). */
+  hold?: Promise<void>
 }
 
 const net = vi.hoisted(() => ({
@@ -72,6 +74,7 @@ vi.mock('@/lib/daemon-cli', async (orig) => {
     daemonCliPost: vi.fn(async (scope: { hostKey: string }, route: string, body: Record<string, unknown>) => {
       net.posts.push({ hostKey: scope.hostKey, route, body })
       const s = server(scope.hostKey)
+      if (s.hold) await s.hold
       if (s.postError?.[route]) throw s.postError[route]
       if (route === 'people/name') Object.assign(s, { first: body.firstName, last: body.lastName })
       if (route === 'people/color') s.color = body.color as string | null
@@ -509,5 +512,29 @@ describe('steward: local exception — this computer’s own key writes only you
     expect(within(row('h-old')).getByTestId('server-profile-owner-skip')).not.toBeNull()
     expect(net.gets.filter((g) => g.hostKey === KEY('old'))).toEqual([])
     expect(postsTo(KEY('old'))).toEqual([])
+  })
+})
+
+
+describe('guard: nothing on the page switches the window’s server while a sync runs', () => {
+  it('Open this server is off from the click on Sync until the sync ends', async () => {
+    const old = { ...host('old'), username: undefined } as ConnectHost
+    useConnectHostStore.setState({ hosts: [host('beta'), host('alpha'), old] })
+    let release = (): void => undefined
+    net.servers[KEY('beta')].hold = new Promise<void>((r) => {
+      release = r
+    })
+    show(<ServerProfilesPage />)
+    await settled('h-beta', 'differs')
+    await settled('h-old', 'skipped')
+    act(() => void fireEvent.click(row('h-old').querySelector('[data-profile-server-toggle]') as HTMLElement))
+    const open = (): HTMLButtonElement => within(row('h-old')).getByTestId('server-profile-open-server') as HTMLButtonElement
+    expect(open().disabled).toBe(false)
+    await act(async () => void fireEvent.click(within(row('h-beta')).getByTestId('server-profile-sync')))
+    await waitFor(() => expect(postsTo(KEY('beta')).length).toBe(1))
+    expect(open().disabled).toBe(true)
+    await act(async () => release())
+    await screen.findByTestId('server-profiles-report')
+    await waitFor(() => expect(open().disabled).toBe(false))
   })
 })

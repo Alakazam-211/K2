@@ -308,17 +308,19 @@ function ServerRow({
       </div>
       {open ? (
         <div id={bodyId} className="px-4 pb-4" data-testid="server-profile-body">
-          <RowBody server={server} state={state} words={words} />
+          <RowBody server={server} state={state} words={words} syncing={busy !== null} />
         </div>
       ) : null}
     </li>
   )
 }
 
-function RowBody({ server, state, words }: { server: ProfileServer; state: ServerState; words: string }): React.JSX.Element {
+/** `syncing`: a sync is running; nothing here may switch the window's
+ *  server until it ends. */
+function RowBody({ server, state, words, syncing }: { server: ProfileServer; state: ServerState; words: string; syncing: boolean }): React.JSX.Element {
   if (profileFieldsOnly(server, state)) return <LocalFields server={server} />
-  if (state.kind === 'ok') return editableHere(server, state) ? <ServerProfileBody server={server} /> : <OwnerHere server={server} />
-  if (state.kind === 'skipped') return <OwnerHere server={server} />
+  if (state.kind === 'ok') return editableHere(server, state) ? <ServerProfileBody server={server} /> : <OwnerHere server={server} switchOff={syncing} />
+  if (state.kind === 'skipped') return <OwnerHere server={server} switchOff={syncing} />
   if (state.kind === 'loading') return <SettingsLoadState kind="loading" title="Checking…" />
   return <SettingsLoadState kind="empty" title={words} action={state.kind === 'signed-out' ? <SignInButton server={server} /> : undefined} />
 }

@@ -2,9 +2,14 @@
 // signed in to, compared with your home server, and copied from it.
 //
 // - **Every call goes to one server with that server's own login.** The
-//   window's server uses the window's scope; another saved server its pinned
-//   `scopeForHost` scope (the switcher's saved login for it), like App
-//   Approvals across servers. Nothing is relayed through another server.
+//   window's server uses the window's scope pinned when the list is built
+//   (`pinWindowScope`: it never follows the window to another server); another
+//   saved server its pinned `scopeForHost` scope (the switcher's saved login
+//   for it), like App Approvals across servers. Nothing is relayed through
+//   another server.
+// - **A sync stays on the server it started on.** It notes the scope's
+//   connection before it asks who you are, and sends no further write once
+//   that has changed (the window switched servers mid-sync).
 // - **Writes are your own record only, as a person.** A sync first asks the
 //   server who this login is (`auth/whoami`). An agent's passport can't read
 //   whoami at all, so it is never used.
@@ -32,6 +37,7 @@ import { fetchPersonColor } from '@/components/Presence/person-color-api'
 import { PICTURE_CLEAR_ROUTE, PICTURE_MAX_BYTES, PICTURE_ROUTE, parsePictureList } from '@/lib/person-pictures'
 import { httpComplianceClientOn } from '../sections/compliance/compliance-api'
 import { profileServerRows } from './profile-servers'
+import { isHostSwitched, pinWindowScope } from './window-pin'
 
 export interface ProfileServer {
   /** `local`, or the saved host's id (the row's `data-profile-server`). */
@@ -62,9 +68,11 @@ export function profileServers(
 ): ProfileServer[] {
   const rows = profileServerRows(hosts, activeHost, web)
   const out: ProfileServer[] = []
+  // The window's server as it is now: a switch never moves this list's rows.
+  const ownScope = pinWindowScope(windowScope)
   // The web client's own server when it isn't a saved one.
   if (web && activeHost === 'local') {
-    out.push({ key: 'local', hostKey: LOCAL_HOME_HOST, name: windowName, scope: windowScope, isWindow: true, host: null, local: false })
+    out.push({ key: 'local', hostKey: LOCAL_HOME_HOST, name: windowName, scope: ownScope, isWindow: true, host: null, local: false })
   }
   for (const r of rows) {
     if (r.key === 'local') {
@@ -78,7 +86,7 @@ export function profileServers(
       key: r.key,
       hostKey: homeHostKey(host),
       name: r.name,
-      scope: r.own ? windowScope : forHost(host),
+      scope: r.own ? ownScope : forHost(host),
       isWindow: r.own,
       host,
       local: false,
@@ -161,6 +169,7 @@ export function stateForError(e: unknown): ServerState {
   if (status === 404 && errorMessage(e).includes('route not found')) return { kind: 'old' }
   if (status === null) {
     if (e instanceof Error && e.name === 'ServerRemovedError') return { kind: 'error', message: 'This server was removed from this computer.' }
+    if (isHostSwitched(e)) return { kind: 'error', message: 'The window switched servers.' }
     return { kind: 'offline' }
   }
   return { kind: 'error', message: errorMessage(e) }
@@ -286,7 +295,11 @@ export type SyncOutcome =
   | { kind: 'skipped'; server: ProfileServer; reason: string }
   | { kind: 'failed'; server: ProfileServer; reason: string }
 
+/** Why a sync stopped when the window switched servers part way. */
+export const WINDOW_MOVED = 'the window switched servers during the sync, so nothing more was sent'
+
 function plainReason(e: unknown, server: ProfileServer): string {
+  if (isHostSwitched(e)) return WINDOW_MOVED
   const s = stateForError(e)
   if (s.kind === 'signed-out') return 'you’re signed out there'
   if (s.kind === 'offline') return `can’t reach ${server.name} right now`
@@ -345,6 +358,9 @@ export async function syncToServer(
   const problem = homeValueProblem(home, fields)
   if (problem) return { kind: 'failed', server, reason: problem }
   const scope = server.scope
+  // The connection this sync is for: noted before whoami, checked before
+  // every write, so a switch part way sends nothing more anywhere.
+  const startedOn = scope.connectionKey
   let who: Awaited<ReturnType<typeof readWho>>
   try {
     who = await readWho(scope)
@@ -357,6 +373,10 @@ export async function syncToServer(
   const written: ProfileField[] = []
   const failures: string[] = []
   for (const w of syncWrites(home, fields)) {
+    if (scope.connectionKey !== startedOn) {
+      failures.push(WINDOW_MOVED)
+      break
+    }
     try {
       await daemonCliPost<unknown>(scope, w.route, w.body)
       written.push(w.field)

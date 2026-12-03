@@ -360,11 +360,11 @@ fn no_shell() -> Refusal {
 }
 
 fn no_password() -> Refusal {
-    refuse("no_password", "sudo -S and -A read a password, and none is used here: K5 runs the command, or asks a person")
+    refuse("no_password", "sudo -S and -A read a password, and none is used here: run the command without them: installs just run, and anything else gives you a card to ask with")
 }
 
 fn no_edit() -> Refusal {
-    refuse("no_sudoedit", "sudoedit isn't available here: write the file with `sudo tee <file>` (a card shows the person what it writes)")
+    refuse("no_sudoedit", "sudoedit isn't available here: write the file in your own folder, then `sudo cp` it into place (a card for that exact command if it is not a repository file)")
 }
 
 /// The bounds every command meets, install or not.

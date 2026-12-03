@@ -13,7 +13,10 @@ import { act, cleanup, fireEvent, render } from '@testing-library/react'
 const h = vi.hoisted(() => {
   const settings = {
     settingsOpen: false,
-    openSettings: () => {
+    activeSection: 'general',
+    openedWith: [] as unknown[],
+    openSettings: (section?: unknown) => {
+      settings.openedWith.push(section)
       settings.settingsOpen = true
     },
     closeSettings: () => {
@@ -81,6 +84,7 @@ import { useServerSwitcherStore } from '@/stores/server-switcher'
 import { NAV_HOME_SERVER_KEY, modeForSpot, swapTarget, useNavModeStore } from '@/stores/nav-mode'
 import { INITIAL_STATUS, useHomesSyncStatus } from '@/lib/homes-sync/runner'
 import { usePresenceStore } from '@/stores/presence'
+import { resetServerIntent } from '@/components/Settings/ProfilePanel/server-switch-intent'
 
 const studio: ConnectHost = {
   id: 'studio',
@@ -126,6 +130,8 @@ afterEach(() => {
     useServerSwitcherStore.setState({ open: false })
   })
   h.settings.settingsOpen = false
+  h.settings.openedWith = []
+  resetServerIntent()
   localStorage.clear()
 })
 
@@ -153,7 +159,7 @@ describe('the mode rules', () => {
   })
 
   it('the tab lists: Home, Server, and one list with one server', () => {
-    expect(navTabsInOrder('home', false, ALL)).toEqual(['home', 'projects', 'feedback', 'mail', 'gardens'])
+    expect(navTabsInOrder('home', false, ALL)).toEqual(['home', 'projects', 'feedback', 'mail', 'gardens', 'settings'])
     expect(navTabsInOrder('server', false, ALL)).toEqual(['agents', 'projects', 'feedback', 'wiki', 'orgChart', 'settings'])
     expect(navTabsInOrder('home', true, ALL)).toEqual(['home', 'agents', 'projects', 'feedback', 'mail', 'wiki', 'orgChart', 'gardens', 'settings'])
     expect(navTabsInOrder('server', false, { mail: false, orgChart: false })).toEqual(['agents', 'projects', 'feedback', 'wiki', 'settings'])
@@ -171,7 +177,7 @@ describe('the mode rules', () => {
 })
 
 describe('the bar, two servers saved', () => {
-  it('Home: the toggle first, then Chats Projects Tickets Mail Gardens; no picker; the house only on the card', () => {
+  it('Home: the toggle first, then Chats Projects Tickets Mail Gardens Settings; no picker; the house only on the card', () => {
     setup('home')
     const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
     const left = leftCluster(container)
@@ -185,7 +191,7 @@ describe('the bar, two servers saved', () => {
     expect(container.querySelector('[data-nav-card="home"][data-front]')).not.toBeNull()
     expect(container.querySelector('[data-nav-card="server"][data-back]')).not.toBeNull()
     expect(container.querySelector('[data-nav-card="home"] [data-k2-icon="home"]')).not.toBeNull()
-    expect(tabNames(container)).toEqual(['Chats', 'Projects', 'Tickets', 'Mail', 'Gardens'])
+    expect(tabNames(container)).toEqual(['Chats', 'Projects', 'Tickets', 'Mail', 'Gardens', 'Settings'])
     expect(container.querySelector('[data-nav-group] [data-k2-icon="home"]')).toBeNull()
     expect(container.querySelector('[data-nav-tab="home"] [data-k2-icon="chats"]')).not.toBeNull()
     expect(container.querySelector('[data-testid="server-switcher-trigger"]')).toBeNull()
@@ -257,6 +263,76 @@ describe('the bar, two servers saved', () => {
     act(() => useNavModeStore.setState({ mode: 'server' }))
     rerender(<PageTabs />)
     expect(container.textContent).not.toContain('Across servers soon')
+  })
+})
+
+describe("Home's cog: this computer's Settings", () => {
+  const homeCog = (root: ParentNode): HTMLElement => {
+    const cog = root.querySelector('[data-nav-group="home"] [data-nav-tab="settings"]')
+    if (!(cog instanceof HTMLElement)) throw new Error("no cog in Home's tabs")
+    return cog
+  }
+
+  it("on this computer's server: Settings opens at once and the bar follows to Server", () => {
+    setup('home')
+    const pickHost = vi.fn()
+    const realPick = useConnectHostStore.getState().pickHost
+    act(() => useConnectHostStore.setState({ connectionStatus: 'connected', pickHost }))
+    try {
+      const top = (): React.JSX.Element => <TopBar projectName="atlas" workspaceName="living-room" />
+      const { container, rerender } = render(top())
+      act(() => fireEvent.click(homeCog(container)))
+      expect(pickHost).not.toHaveBeenCalled()
+      expect(h.settings.settingsOpen).toBe(true)
+      // The cog's own Settings, as the Server tab opens it (no page named).
+      expect(h.settings.openedWith).toEqual([undefined])
+      rerender(top())
+      expect(useNavModeStore.getState().mode).toBe('server')
+      expect(container.querySelector('[data-nav-group="server"] [data-nav-tab="settings"]')?.getAttribute('aria-pressed')).toBe('true')
+      expect(useConnectHostStore.getState().activeHost).toBe('local')
+    } finally {
+      act(() => useConnectHostStore.setState({ pickHost: realPick }))
+    }
+  })
+
+  it("on another server: the window switches to this computer's server, then its Settings opens there", () => {
+    setup('home')
+    const pickHost = vi.fn((host: 'local' | ConnectHost) => useConnectHostStore.setState({ activeHost: host, connectionStatus: 'connecting' }))
+    const realPick = useConnectHostStore.getState().pickHost
+    act(() => useConnectHostStore.setState({ activeHost: studio, connectionStatus: 'connected', pickHost }))
+    try {
+      const top = (): React.JSX.Element => <TopBar projectName="atlas" workspaceName="living-room" />
+      const { container, rerender } = render(top())
+      act(() => fireEvent.click(homeCog(container)))
+      expect(pickHost).toHaveBeenCalledWith('local')
+      expect(useConnectHostStore.getState().activeHost).toBe('local')
+      // Nothing opens until this computer's server is connected.
+      expect(h.settings.settingsOpen).toBe(false)
+      act(() => useConnectHostStore.setState({ connectionStatus: 'connected' }))
+      expect(h.settings.settingsOpen).toBe(true)
+      expect(h.settings.openedWith).toEqual(['general'])
+      rerender(top())
+      expect(useNavModeStore.getState().mode).toBe('server')
+    } finally {
+      act(() => useConnectHostStore.setState({ pickHost: realPick }))
+    }
+  })
+
+  it("Server's cog stays this server's: it never switches servers", () => {
+    setup('agents')
+    const pickHost = vi.fn()
+    const realPick = useConnectHostStore.getState().pickHost
+    act(() => useConnectHostStore.setState({ activeHost: studio, connectionStatus: 'connected', pickHost }))
+    try {
+      const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+      const cog = container.querySelector('[data-nav-group="server"] [data-nav-tab="settings"]') as HTMLElement
+      act(() => fireEvent.click(cog))
+      expect(pickHost).not.toHaveBeenCalled()
+      expect(useConnectHostStore.getState().activeHost).toBe(studio)
+      expect(h.settings.settingsOpen).toBe(true)
+    } finally {
+      act(() => useConnectHostStore.setState({ pickHost: realPick }))
+    }
   })
 })
 

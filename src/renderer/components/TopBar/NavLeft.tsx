@@ -5,13 +5,15 @@
 // Each of those bars' own server switcher stands aside (ServerSwitcher), and
 // this cluster holds the one that shows.
 //
-//   Home:    [toggle] [Chats Projects Tickets Mail Gardens]
+//   Home:    [toggle] [Chats Projects Tickets Mail Gardens ⚙]
 //   Server:  [toggle] [picker ⌄] [Agents Projects Tickets Library Org ⚙] [people]
 //   One server (no toggle): [picker ⌄] [Chats Agents Projects Tickets Mail
 //            Library Org Gardens ⚙] [people]
 //
 // Gardens isn't a page: Zen covers the whole window, bar included. Its tab
-// enters Zen, as the ensō did, so it is never the selected tab.
+// enters Zen, as the ensō did, so it is never the selected tab. Home's cog
+// opens this computer's server's Settings (home-cog.ts), switching the
+// window there first when it is on another server.
 // [people] is the faces of the others on the server, only while someone
 // else is there (NavPeopleBubble); a click opens People here.
 // Until Home's pages merge every server, Home's Projects, Tickets and Mail
@@ -41,6 +43,7 @@ import NavModeToggle from './NavModeToggle'
 import NavTitle from './NavTitle'
 import NavPeopleBubble from './NavPeopleBubble'
 import { currentSpot, goToSpot, playNavArrival, setNavAvailability, swapNavMode } from './nav-swap'
+import { openThisComputersSettings } from './home-cog'
 import { fadeInAfterPending } from './pending-bar'
 import { navNeckStyle } from './top-bar-merge'
 import './nav-home-server.css'
@@ -86,7 +89,7 @@ export function navTabsInOrder(mode: NavMode, oneServer: boolean, avail: { mail:
   const list: (NavTab | false)[] = oneServer
     ? ['home', 'agents', 'projects', 'feedback', avail.mail && 'mail', 'wiki', avail.orgChart && 'orgChart', 'gardens', 'settings']
     : mode === 'home'
-      ? ['home', 'projects', 'feedback', avail.mail && 'mail', 'gardens']
+      ? ['home', 'projects', 'feedback', avail.mail && 'mail', 'gardens', 'settings']
       : ['agents', 'projects', 'feedback', 'wiki', avail.orgChart && 'orgChart', 'settings']
   return list.filter((t): t is NavTab => t !== false)
 }
@@ -188,7 +191,13 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
               onMouseDown={(e) => {
                 if (tab === 'gardens') gardensSafe.current = e.shiftKey
               }}
-              onSelect={() => (tab === 'gardens' ? enterZen({ safe: gardensSafe.current }) : goToSpot(tab))}
+              onSelect={() =>
+                tab === 'gardens'
+                  ? enterZen({ safe: gardensSafe.current })
+                  : tab === 'settings' && homeNow
+                    ? openThisComputersSettings()
+                    : goToSpot(tab)
+              }
               title={navTabTitle(tab, keybindings ?? {}, isMac)}
               ariaLabel={navTabWords(tab).name}
               {...badge}

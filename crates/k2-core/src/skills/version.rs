@@ -575,6 +575,20 @@ fn split_footer(after_end: &str) -> (usize, &str) {
     }
 }
 
+/// Whether `content` is a managed skill file exactly as K2 wrote it: its
+/// markers, a managed region that matches its stamped checksum, and
+/// nothing a person added below the end marker (the "yours" line aside).
+/// Such a file holds nothing but K2's text, so it may be replaced.
+pub fn is_untouched_managed(content: &str) -> bool {
+    let parsed = parse_skill(content);
+    let Some(region) = parsed.managed_region.as_deref() else {
+        return false;
+    };
+    parsed.has_markers
+        && parsed.skill_checksum.as_deref() == Some(skill_checksum_hex(region.trim().as_bytes()).as_str())
+        && split_footer(&parsed.after_end).1.trim().is_empty()
+}
+
 /// `wrapped` (a fresh file, which ends with one "yours" line) with the
 /// person's part of the old file's `after_end` below it, untouched.
 fn with_persons_part(wrapped: String, after_end: &str) -> String {

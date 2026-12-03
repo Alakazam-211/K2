@@ -77,7 +77,10 @@
 //! a Python that can't be told, a startup file or an exported function
 //! change nothing there, and a missing curl, mktemp or `HOME` gets one
 //! line naming the feed's host and what is missing ([`off_shell_line`]),
-//! exit 1. Help (`-h`, `--help`) is still the shell's.
+//! exit 1. Help (`-h`, `--help` anywhere after `update`) is this
+//! family's own page there too ([`feed_usage`]): the shell's and the
+//! captured page say "the newest K2 release on GitHub". In brand k2 help
+//! is still the shell's.
 //!
 //! Where this can differ from the shell: a NUL in what curl or the daemon
 //! sends is dropped here as bash drops it, but bash 4.4 and later also
@@ -823,7 +826,41 @@ impl Github {
 /// releases instead of the brand's feed. Brand k2: never (its shell asks
 /// the same GitHub, and the hand-offs stay as they were).
 pub fn feed_only(form: Form) -> bool {
-    !OURS && matches!(form, Form::App | Form::List)
+    !OURS && matches!(form, Form::App | Form::List | Form::Help)
+}
+
+/// Whether a command line `update` with `-h` or `--help` in it is this
+/// family's own page ([`feed_usage`]) rather than the shell's or the
+/// captured one: in a build whose releases aren't on GitHub. The front
+/// sends such a line here ([`crate::front`]).
+pub const OWN_HELP: bool = !OURS;
+
+/// The usage in a build whose releases aren't on GitHub (brand k5, on
+/// dl.k5.dev; a brand that isn't ours): the shell's `_update_usage` with
+/// the feed's host where it says GitHub, and the list form as it is here
+/// (the feed names the newest release only). A brand with no app feed
+/// says it doesn't update itself.
+pub fn feed_usage() -> String {
+    let c = CLI_NAME;
+    let p = product_name!();
+    let (app, list, asks) = if LATEST_URL.is_empty() {
+        (
+            "Show this CLI's version. This build doesn't update itself:\n                 install a newer build by hand.".to_string(),
+            "Says the same: this build has no update feed.".to_string(),
+            "--app and --list ask nothing".to_string(),
+        )
+    } else {
+        let host = asked(LATEST_URL);
+        (
+            format!("Show this CLI's version and the newest {p} release on\n                 {p}'s update feed ({host})."),
+            format!("Show the newest {p} release on {p}'s update feed."),
+            format!("--app and --list ask\n  {host}, so they are refused while air-gap is on;"),
+        )
+    };
+    let asks_tail = if LATEST_URL.is_empty() { ";" } else { "" };
+    format!(
+        "Usage: {c} update [--app|--cli [--check]|--list]\n\n  {c} update, {c} update --app\n                 {app}\n  {c} update --list\n                 {list}\n  {c} update --cli [--check]\n                 Show the CLI's and the local daemon's versions. The CLI\n                 updates with {p}; --check leaves out \"Nothing was changed.\"\n\n  None of these downloads or installs anything. {asks}{asks_tail} they need no running\n  daemon. --cli asks this machine's daemon for its version.\n"
+    )
 }
 
 /// The line for a [`feed_only`] form that can't ask the feed here
@@ -850,6 +887,11 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         .collect();
     let words: Vec<&str> = lossy.iter().map(String::as_str).collect();
     let form = form(&words);
+    // A build whose releases aren't on GitHub: its own usage, nothing
+    // asked and no gate (the page names no server).
+    if form == Form::Help && feed_only(form) {
+        return Some(print(&feed_usage(), Exit::Ok));
+    }
     let off_shell = feed_only(form);
     if !off_shell && (!utf8 || !native(form) || !python::family_native(python::here())) {
         return None;
@@ -1732,7 +1774,7 @@ exit "$(cat "$d/rc")"
     fn a_brand_off_github_hands_no_app_or_list_form_to_the_shell() {
         let forms = [Form::Cli { check: false }, Form::Cli { check: true }, Form::App, Form::List, Form::Help];
         for f in forms {
-            assert_eq!(feed_only(f), !OURS && matches!(f, Form::App | Form::List), "{f:?}");
+            assert_eq!(feed_only(f), !OURS && matches!(f, Form::App | Form::List | Form::Help), "{f:?}");
             assert!(!feed_only(f) || !OURS);
         }
         if k2_client::brand::BRAND_ID == "k2" {
@@ -1741,7 +1783,12 @@ exit "$(cat "$d/rc")"
         if k2_client::brand::BRAND_ID == "k5" {
             let carries_shell = !k2_client::brand::CLI_NO_BASH;
             assert!(carries_shell, "brand k5 still carries the shell CLI (the reason for this)");
-            assert!(feed_only(Form::App) && feed_only(Form::List));
+            assert!(feed_only(Form::App) && feed_only(Form::List) && feed_only(Form::Help));
+            let usage = feed_usage();
+            assert!(usage.starts_with("Usage: k5 update [--app|--cli [--check]|--list]\n"), "{usage}");
+            assert!(usage.contains("the newest K5 release on\n                 K5's update feed (dl.k5.dev)."), "{usage}");
+            assert!(usage.contains("--app and --list ask\n  dl.k5.dev, so they are refused while air-gap is on; they need no running\n"), "{usage}");
+            assert!(!usage.contains("GitHub") && !usage.contains("K2") && !usage.contains("k2 "), "{usage}");
             assert_eq!(off_shell_line("curl isn't on PATH"), "Error: couldn't ask dl.k5.dev: curl isn't on PATH");
         }
         if !OURS && !LATEST_URL.is_empty() {

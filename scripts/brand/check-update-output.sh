@@ -98,8 +98,29 @@ run list "$S/bin" "$unreach" update --list
 run mktemp "$S/bin-nomktemp" "Error: couldn't make a temp file to ask $host" update
 run nocurl "$S/bin-nocurl" "Error: couldn't ask $host: curl isn't on PATH" update
 run nocurl-list "$S/bin-nocurl" "Error: couldn't ask $host: curl isn't on PATH" update --list
+# Help: the family's own usage, on stdout, exit 0, naming the feed's host
+# (the shell's and the captured page say "the newest K2 release on GitHub").
+for words in "update --help" "update -h" "update --app --help" "update --list -h"; do
+    label="help-${words// /_}"
+    rc=0
+    # shellcheck disable=SC2086 # the words split on purpose
+    (cd "$S/tmp" && env -i PATH="$S/bin" HOME="$S/home" TMPDIR="$S/tmp" LANG=C.UTF-8 \
+        "$TIMEOUT" 20 "$S/bin/$name" $words < /dev/null > "$S/$label.out" 2> "$S/$label.err") || rc=$?
+    if [ "$rc" != 0 ] || ! grep -qF "update feed ($host)" "$S/$label.out" \
+        || ! head -n 1 "$S/$label.out" | grep -qxF "Usage: $name update [--app|--cli [--check]|--list]"; then
+        echo "check-update-output: $name $words: not the feed's usage (exit $rc):" >&2
+        sed 's/^/  /' "$S/$label.out" "$S/$label.err" >&2
+        fail=1
+    fi
+    if grep -q -e GitHub -e K2 "$S/$label.out" "$S/$label.err"; then
+        echo "check-update-output: $name $words names GitHub or K2:" >&2
+        grep -h -e GitHub -e K2 "$S/$label.out" "$S/$label.err" | sed 's/^/  /' >&2
+        fail=1
+    fi
+    echo "check-update-output: $label (exit $rc): $(head -n 1 "$S/$label.out")"
+done
 if [ "$fail" = 0 ]; then
-    echo "check-update-output: ok: 5 forms, each naming $host, none naming GitHub"
+    echo "check-update-output: ok: 9 forms (4 of them help), each naming $host, none naming GitHub"
 else
     echo "check-update-output: FAILED" >&2
 fi

@@ -125,15 +125,71 @@ and `", cli_name!(), " heartbeat schedule add` (repeating). Never your harness's
 ", product_name!(), "'s survive restarts and show in ", product_name!(), ".\n");
 
 /// The CLI reference skill's name, and its folder under `.k2/skills/`:
-/// the brand's command and `-cli` in a brand that isn't ours (`xy-cli` for
-/// the command `xy`); `k2-cli` in ours (k5's folder moves with the K5 home
-/// work, which also clears the old one). The workspace folder `.k2/` keeps
-/// its name in every brand: that is a data move, not a word.
-pub const CLI_SKILL: &str = if crate::brand::IS_OURS {
-    "k2-cli"
-} else {
-    concat!(cli_name!(), "-cli")
-};
+/// the brand's command and `-cli`: `k2-cli` in brand k2, `k5-cli` in brand
+/// k5 (0.47.0, CLI PRD §8; the old `k2-cli` becomes a link to it,
+/// [`link_old_cli_skill`]), `xy-cli` for the command `xy`. The workspace
+/// folder `.k2/` keeps its name in every brand: that is a data move, not a
+/// word.
+pub const CLI_SKILL: &str = concat!(cli_name!(), "-cli");
+
+/// The skill's name before 0.47.0 (brand k2's): in another of our brands
+/// (k5) it is left as a link to [`CLI_SKILL`], so a note or a harness
+/// file that names it still finds the reference.
+pub const OLD_CLI_SKILL: &str = "k2-cli";
+
+/// In brand k5 (ours, with a skill of its own name): make
+/// `<dot>/skills/k2-cli` a link to [`CLI_SKILL`] (relative, so it moves
+/// with the workspace). A folder K2 wrote there is replaced only when it
+/// holds nothing but K2's untouched `SKILL.md`
+/// ([`crate::skills::version::is_untouched_managed`]); one a person edited
+/// or added to is left as it is. A link that is already there is left
+/// alone. Brand k2 and a brand that isn't ours: nothing. Unix only (on
+/// Windows the old folder is left).
+pub fn link_old_cli_skill(dot: &Path) {
+    if CLI_SKILL == OLD_CLI_SKILL || !crate::brand::IS_OURS {
+        return;
+    }
+    let old = dot.join("skills").join(OLD_CLI_SKILL);
+    if !dot.join("skills").join(CLI_SKILL).join("SKILL.md").is_file() {
+        return;
+    }
+    let replace = match std::fs::symlink_metadata(&old) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => {
+            crate::log_debug!("[skill_regen] {}: {e}; left as it is", old.display());
+            return;
+        }
+        Ok(m) if m.file_type().is_symlink() || !m.is_dir() => return,
+        Ok(_) => {
+            let names: Vec<_> = match std::fs::read_dir(&old) {
+                Ok(rd) => rd.filter_map(|e| e.ok().map(|e| e.file_name())).collect(),
+                Err(_) => return,
+            };
+            let only_skill = names.iter().all(|n| n == "SKILL.md" || n == "SKILL.md.proposed");
+            let untouched = std::fs::read_to_string(old.join("SKILL.md"))
+                .is_ok_and(|c| crate::skills::version::is_untouched_managed(&c));
+            if !(only_skill && untouched) {
+                crate::log_debug!("[skill_regen] {} holds a person's text; left as it is beside {CLI_SKILL}", old.display());
+                return;
+            }
+            true
+        }
+    };
+    #[cfg(unix)]
+    {
+        if replace {
+            if let Err(e) = std::fs::remove_dir_all(&old) {
+                crate::log_debug!("[skill_regen] remove {}: {e}", old.display());
+                return;
+            }
+        }
+        if let Err(e) = std::os::unix::fs::symlink(CLI_SKILL, &old) {
+            crate::log_debug!("[skill_regen] link {} to {CLI_SKILL}: {e}", old.display());
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = replace;
+}
 
 /// The skill's file, `<dot>/skills/<CLI_SKILL>/SKILL.md`.
 pub fn cli_skill_path(dot: &Path) -> PathBuf {
@@ -158,6 +214,12 @@ fn with_cli_skill(text: std::borrow::Cow<'_, str>) -> std::borrow::Cow<'_, str> 
 pub fn agents_md_tooling_section_as(cli: &str) -> std::borrow::Cow<'static, str> {
     let text = with_cli_skill(crate::agent_cli::teach_doc_as(AGENTS_MD_TOOLING_SECTION, cli));
     if crate::brand::IS_OURS {
+        // Brand k5: the command was `k2` before 0.47.0 and `k2` still runs
+        // (its alias, with a notice). Brand k2: the same bytes.
+        if let Some(clause) = old_command_clause() {
+            let at = format!("You have the `{CLI_NAME}` CLI");
+            return std::borrow::Cow::Owned(text.replacen(&at, &format!("{at}{clause}"), 1));
+        }
         return text;
     }
     let path = format!("`.k2/skills/{CLI_SKILL}/SKILL.md`");
@@ -166,6 +228,20 @@ pub fn agents_md_tooling_section_as(cli: &str) -> std::borrow::Cow<'static, str>
         &format!("{path}; `.k2/` is {PRODUCT_NAME}'s folder in this workspace"),
         1,
     ))
+}
+
+/// The command's name before 0.47.0: the one the sources spell.
+const OLD_COMMAND: &str = crate::brand::brand_text::SOURCE_NAME;
+
+/// In one of our brands whose command isn't `k2` but which keeps `k2` as
+/// an alias (brand k5): the clause the tooling block adds after "You have
+/// the `k5` CLI". `None` in brand k2 and in a brand that isn't ours.
+fn old_command_clause() -> Option<String> {
+    (crate::brand::IS_OURS && CLI_NAME != OLD_COMMAND && crate::brand::CLI_ALIASES.contains(&OLD_COMMAND)).then(|| {
+        format!(
+            " (`{OLD_COMMAND}` is its old name: it still runs, with a notice; write `{CLI_NAME}` in anything you keep, such as notes, scripts and jobs)"
+        )
+    })
 }
 
 pub fn compose_agents_md_public(project_path: &str) -> String {
@@ -462,6 +538,7 @@ pub fn sync_cli_name_teaching(project_path: &str) {
         &k2_cli_skill_as(cli),
         Some(cli_skill_frontmatter().as_str()),
     );
+    link_old_cli_skill(&dot);
     if permission_cards_on(project_path) {
         let _ = refresh_skill_body(
             &dot.join("skills").join(crate::permission::SKILL_DIR).join("SKILL.md"),
@@ -1132,6 +1209,7 @@ fn ensure_compose_sidecar_skills(dot: &Path) {
         &k2_cli_skill_as(crate::agent_cli::name()),
         Some(cli_skill_frontmatter().as_str()),
     );
+    link_old_cli_skill(dot);
 
     let canon_skill = dot.join("skills/k2-canonical-agents/SKILL.md");
     let _ = ensure_skill_up_to_date(
@@ -2053,6 +2131,89 @@ pub fn regenerate_workspace_skill(project_path: String) -> Result<String, String
     }
 
     Ok(md)
+}
+
+#[cfg(test)]
+mod k5_cli_skill_tests {
+    use super::*;
+
+    /// The CLI skill is the command's: `k2-cli` in brand k2 (the same
+    /// bytes as before), `k5-cli` in brand k5, whose tooling block names
+    /// it and says `k2` is the old name; brand k2's block has no such
+    /// clause.
+    #[test]
+    fn the_cli_skill_and_the_tooling_block_follow_the_command() {
+        assert_eq!(CLI_SKILL, format!("{CLI_NAME}-cli"));
+        let block = agents_md_tooling_section_as(CLI_NAME);
+        if crate::brand::BRAND_ID == "k2" {
+            assert_eq!(CLI_SKILL, "k2-cli");
+            assert_eq!(old_command_clause(), None);
+            assert_eq!(block, AGENTS_MD_TOOLING_SECTION, "brand k2: the same bytes");
+        }
+        if crate::brand::BRAND_ID == "k5" {
+            assert_eq!(CLI_SKILL, "k5-cli");
+            assert!(block.contains("You have the `k5` CLI (`k2` is its old name: it still runs, with a notice; write `k5` in anything you keep, such as notes, scripts and jobs) — load the **k5-cli** skill (`.k2/skills/k5-cli/SKILL.md`)"), "{block}");
+            assert!(!block.contains("k2-cli"), "{block}");
+        }
+    }
+
+    /// Brand k5: an untouched `k2-cli` folder K2 wrote becomes a link to
+    /// `k5-cli`; a missing one is made; one a person edited, or that holds
+    /// another file, is left. Brand k2: nothing is touched.
+    #[cfg(unix)]
+    #[test]
+    fn the_old_cli_skill_becomes_a_link_in_brand_k5() {
+        use crate::skills::version::wrap_managed_skill;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let dot = tmp.path().join(".k2");
+        let skills = dot.join("skills");
+        std::fs::create_dir_all(skills.join(CLI_SKILL)).expect("mkdir");
+        std::fs::write(skills.join(CLI_SKILL).join("SKILL.md"), "the reference").expect("write");
+        let old = skills.join(OLD_CLI_SKILL);
+        let k2_wrote = wrap_managed_skill("k2-cli", 3, "# K2 CLI\n\nk2 msg", Some("name: k2-cli"));
+        assert!(crate::skills::version::is_untouched_managed(&k2_wrote));
+        assert!(!crate::skills::version::is_untouched_managed(&k2_wrote.replace("k2 msg", "k2 msg (mine)")), "an edit in the region");
+        assert!(!crate::skills::version::is_untouched_managed(&format!("{k2_wrote}\nmy notes\n")), "a person's part below");
+
+        let put = |text: &str, extra: bool| {
+            let _ = std::fs::remove_file(&old);
+            let _ = std::fs::remove_dir_all(&old);
+            std::fs::create_dir_all(&old).expect("mkdir old");
+            std::fs::write(old.join("SKILL.md"), text).expect("write old");
+            if extra {
+                std::fs::write(old.join("notes.md"), "mine").expect("write extra");
+            }
+        };
+        let is_link = || std::fs::symlink_metadata(&old).is_ok_and(|m| m.file_type().is_symlink());
+
+        put(&k2_wrote, false);
+        link_old_cli_skill(&dot);
+        if CLI_SKILL == OLD_CLI_SKILL {
+            assert!(!is_link(), "brand k2: untouched");
+            assert_eq!(std::fs::read_to_string(old.join("SKILL.md")).expect("read"), k2_wrote);
+            return;
+        }
+        assert!(is_link(), "an untouched K2 folder becomes the link");
+        assert_eq!(std::fs::read_link(&old).expect("readlink"), std::path::PathBuf::from(CLI_SKILL));
+        assert_eq!(std::fs::read_to_string(old.join("SKILL.md")).expect("through the link"), "the reference");
+        link_old_cli_skill(&dot);
+        assert!(is_link(), "again: left as it is");
+
+        std::fs::remove_file(&old).expect("rm link");
+        link_old_cli_skill(&dot);
+        assert!(is_link(), "a missing one is made");
+
+        for (text, extra, what) in [
+            (k2_wrote.replace("k2 msg", "k2 msg (mine)"), false, "an edited region"),
+            (format!("{k2_wrote}\nmy notes\n"), false, "a person's part"),
+            (k2_wrote.clone(), true, "another file beside it"),
+        ] {
+            put(&text, extra);
+            link_old_cli_skill(&dot);
+            assert!(!is_link(), "{what}: left as it is");
+            assert_eq!(std::fs::read_to_string(old.join("SKILL.md")).expect("read"), text, "{what}");
+        }
+    }
 }
 
 #[cfg(test)]

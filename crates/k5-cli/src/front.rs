@@ -265,6 +265,15 @@ fn native(noun: &'static Noun, args: &[OsString]) -> Route {
             _ => Route::CliWord,
         };
     }
+    // `update`'s help in a build whose releases aren't on GitHub (brand
+    // k5): the family's own page, which names the feed's host (the
+    // shell's and the captured page say GitHub).
+    if crate::families::update::OWN_HELP
+        && noun.names("update")
+        && help_words(&words).any(|w| matches!(*w, "-h" | "--help"))
+    {
+        return Route::Family(noun);
+    }
     // A family's help is a page or the shell's, never the family's.
     if help_words(&words).any(|w| matches!(*w, "-h" | "--help")) {
         return help_route(args).map_or(Route::Fallthrough, Route::Help);

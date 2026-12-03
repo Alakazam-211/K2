@@ -190,6 +190,9 @@ pub mod heartbeat_when;
 // `k2 job`: daemon-run scheduled jobs (prd-vault-gaps-v1 item 5).
 pub mod jobs;
 pub mod hire_routes;
+// 0.47.1: what "Let this agent hire agents" covers after the hire: placing
+// an agent it hired (focus group, Home group, connections).
+pub mod hire_placement;
 pub(crate) mod template_routes;
 pub(crate) mod template_hello;
 pub mod heartbeat_wait;

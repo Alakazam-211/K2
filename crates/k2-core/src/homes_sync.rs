@@ -1294,6 +1294,147 @@ pub fn land_arrival(conn: &Connection, person: &str, kind: Kind, address: &str, 
     Ok(Landing::Landed { cursor: next })
 }
 
+// ── Placing an agent in a group (0.47.1, prd-hire-placement-v1) ────────
+
+/// One of a person's live Home groups, by id and name.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Group {
+    pub id: String,
+    pub name: String,
+}
+
+/// `person`'s live Home groups, in their order (the group bar's).
+pub fn live_groups(conn: &Connection, person: &str) -> rusqlite::Result<Vec<Group>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT home_id, COALESCE(name, '') FROM {HOMES_TABLE} WHERE person = ?1 AND kind = 'home' AND deleted = 0 \
+         ORDER BY ord, home_id"
+    ))?;
+    let rows = stmt.query_map(params![person], |r| Ok(Group { id: r.get(0)?, name: r.get(1)? }))?;
+    rows.collect()
+}
+
+/// Why [`find_group`] found no one group.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum GroupMiss {
+    /// The person has no Home groups here (no device syncs Homes yet).
+    NoGroups,
+    /// No group has that id or name.
+    NotFound,
+    /// The start of more than one name: these.
+    Ambiguous(Vec<String>),
+}
+
+/// The one live group a selector names: its id, its name in any case, or
+/// the start of exactly one name (the rule `k2 focus-group` uses).
+pub fn find_group(conn: &Connection, person: &str, sel: &str) -> Result<Result<Group, GroupMiss>, rusqlite::Error> {
+    let groups = live_groups(conn, person)?;
+    if groups.is_empty() {
+        return Ok(Err(GroupMiss::NoGroups));
+    }
+    let sel = sel.trim();
+    let low = sel.to_lowercase();
+    let mut hits: Vec<&Group> = groups.iter().filter(|g| g.id == sel || g.name.to_lowercase() == low).collect();
+    if hits.is_empty() && !low.is_empty() {
+        hits = groups.iter().filter(|g| g.name.to_lowercase().starts_with(&low)).collect();
+    }
+    Ok(match hits.len() {
+        1 => Ok(hits[0].clone()),
+        0 => Err(GroupMiss::NotFound),
+        _ => {
+            let mut names: Vec<String> = hits.iter().map(|g| g.name.clone()).collect();
+            names.sort();
+            Err(GroupMiss::Ambiguous(names))
+        }
+    })
+}
+
+/// What [`place_agent_row`] did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Placement {
+    /// The agent's row is in the group now; the person's cursor is this.
+    Placed { cursor: i64 },
+    /// It is in that group already (a live row): nothing changed.
+    AlreadyThere,
+    /// The group is not one of the person's live groups.
+    NoSuchGroup,
+}
+
+/// Put an agent row (`address` = `handle::<serverId>`) at the end of
+/// `person`'s live group `home_id`, as the server device. A live row there
+/// already is left as it is; a removed one comes back (an explicit
+/// placement is newer than the removal). Rows in the person's other groups
+/// are never touched: a row may be in several groups. Never creates a group.
+pub fn place_agent_row(
+    conn: &Connection,
+    person: &str,
+    home_id: &str,
+    address: &str,
+    label: &str,
+    workspace_id: Option<&str>,
+    now_ms: i64,
+) -> Result<Placement, String> {
+    let address = normalize_address(address)
+        .filter(|a| address_fits(Kind::Row, a))
+        .ok_or_else(|| format!("not an agent row address: {address:?}"))?;
+    let store = |e: rusqlite::Error| format!("homes store: {e}");
+    let tx = conn.unchecked_transaction().map_err(store)?;
+    if !get_home(&tx, person, home_id).map_err(store)?.is_some_and(|h| !h.deleted) {
+        return Ok(Placement::NoSuchGroup);
+    }
+    let probe = Item {
+        kind: Kind::Row,
+        home_id: home_id.to_string(),
+        address: address.clone(),
+        name: None,
+        label: None,
+        workspace_id: None,
+        order: String::new(),
+        updated_at: 0,
+        device_id: String::new(),
+        deleted: false,
+        merged_into: None,
+        icon: None,
+        recent_first: false,
+        pin_order: None,
+        last_messaged_at: None,
+        omitted: Omitted::default(),
+    };
+    let existing = get_item(&tx, person, &probe).map_err(store)?;
+    if existing.as_ref().is_some_and(|e| !e.deleted) {
+        return Ok(Placement::AlreadyThere);
+    }
+    let mut last: Option<String> = None;
+    for table in [HOMES_TABLE, CHAT_TABLE] {
+        let m: Option<String> = tx
+            .query_row(
+                &format!("SELECT MAX(ord) FROM {table} WHERE person = ?1 AND kind != 'home' AND home_id = ?2 AND deleted = 0"),
+                params![person, home_id],
+                |r| r.get(0),
+            )
+            .map_err(store)?;
+        if m.as_deref() > last.as_deref() {
+            last = m;
+        }
+    }
+    let order = order_between(last.as_deref(), None).or_else(|_| order_between(None, None))?;
+    // Newer than the removal it replaces, whatever the clocks say.
+    let updated_at = existing.as_ref().map_or(now_ms, |e| now_ms.max(e.updated_at + 1));
+    let (seq, floor) = person_seq(&tx, person).map_err(store)?;
+    let next = seq + 1;
+    let item = Item {
+        label: Some(label.trim().chars().take(LABEL_MAX).collect()),
+        workspace_id: workspace_id.map(str::to_string).filter(|w| !w.is_empty() && w.len() <= ID_MAX),
+        order,
+        updated_at,
+        device_id: SERVER_DEVICE_ID.to_string(),
+        ..probe
+    };
+    store_item(&tx, person, &item, next).map_err(store)?;
+    set_person_seq(&tx, person, next, floor).map_err(store)?;
+    tx.commit().map_err(store)?;
+    Ok(Placement::Placed { cursor: next })
+}
+
 // ── Devices ────────────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2811,5 +2952,60 @@ mod tests {
         };
         assert_eq!(addrs("owner"), vec!["g1::s"]);
         assert_eq!(addrs("zoe"), vec!["g2::s"]);
+    }
+
+    /// 0.47.1 (prd-hire-placement-v1): a hiring agent puts the agent it
+    /// hired in one of its person's groups. Only an existing live group;
+    /// a live row there already changes nothing; a removed one comes back,
+    /// newer than its removal; rows in other groups are left alone; the
+    /// cursor moves only when something was written.
+    #[test]
+    fn an_agent_row_is_placed_in_an_existing_group_only() {
+        let c = db();
+        assert_eq!(find_group(&c, "owner", "Work").expect("read"), Err(GroupMiss::NoGroups));
+        push(
+            &c,
+            "owner",
+            "laptop",
+            &[home("h1", "Home", "V", NOW), home("h2", "Work", "l", NOW), home("h3", "Workshop", "t", NOW), row("h1", "atlas::aaaa", "V", NOW)],
+            NOW,
+        )
+        .expect("seed");
+        assert_eq!(live_groups(&c, "owner").expect("groups").iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), vec!["Home", "Work", "Workshop"]);
+        assert_eq!(find_group(&c, "owner", "work").expect("read").expect("exact name").id, "h2");
+        assert_eq!(find_group(&c, "owner", "h3").expect("read").expect("id").name, "Workshop");
+        assert_eq!(find_group(&c, "owner", "Wo").expect("read"), Err(GroupMiss::Ambiguous(vec!["Work".into(), "Workshop".into()])));
+        assert_eq!(find_group(&c, "owner", "Kids").expect("read"), Err(GroupMiss::NotFound));
+        assert_eq!(find_group(&c, "gina", "Home").expect("read"), Err(GroupMiss::NoGroups), "another person's groups are theirs");
+
+        let before = pull(&c, "owner", None, None, NOW).expect("pull").cursor;
+        let p = place_agent_row(&c, "owner", "h2", "Atlas::AAAA", "Atlas", Some("ws-1"), NOW + 10).expect("place");
+        assert_eq!(p, Placement::Placed { cursor: before + 1 });
+        let rows: Vec<Value> = live(&c, "owner").into_iter().filter(|v| v["kind"] == "row").collect();
+        assert_eq!(rows.len(), 2, "{rows:?}");
+        let placed = rows.iter().find(|v| v["homeId"] == "h2").expect("in Work");
+        assert_eq!(
+            (placed["address"].clone(), placed["label"].clone(), placed["workspaceId"].clone(), placed["deviceId"].clone()),
+            (json!("atlas::aaaa"), json!("Atlas"), json!("ws-1"), json!(SERVER_DEVICE_ID))
+        );
+        assert!(rows.iter().any(|v| v["homeId"] == "h1"), "its row in Home stays");
+        assert_eq!(place_agent_row(&c, "owner", "h2", "atlas::aaaa", "Atlas", None, NOW + 20).expect("again"), Placement::AlreadyThere);
+        assert_eq!(pull(&c, "owner", None, None, NOW).expect("pull").cursor, before + 1, "nothing written twice");
+        assert_eq!(place_agent_row(&c, "owner", "nope", "atlas::aaaa", "Atlas", None, NOW).expect("no group"), Placement::NoSuchGroup);
+        assert_eq!(place_agent_row(&c, "gina", "h2", "atlas::aaaa", "Atlas", None, NOW).expect("not hers"), Placement::NoSuchGroup);
+        assert!(place_agent_row(&c, "owner", "h2", "no-host", "x", None, NOW).is_err(), "an address needs handle::host");
+
+        // The person removes it (a later edit from a device); a new
+        // placement brings it back, newer than the removal.
+        let removed_at = NOW + 5_000;
+        push(&c, "owner", "phone", &[tomb(row("h2", "atlas::aaaa", "V", removed_at))], NOW).expect("remove");
+        assert!(!live(&c, "owner").iter().any(|v| v["kind"] == "row" && v["homeId"] == "h2"));
+        assert!(matches!(place_agent_row(&c, "owner", "h2", "atlas::aaaa", "Atlas", None, NOW + 30).expect("back"), Placement::Placed { .. }));
+        let back = live(&c, "owner").into_iter().find(|v| v["kind"] == "row" && v["homeId"] == "h2").expect("back in Work");
+        assert!(back["updatedAt"].as_i64().expect("at") > removed_at, "{back}");
+        // A removed group is no group to place into.
+        push(&c, "owner", "phone", &[tomb(home("h3", "Workshop", "t", NOW + 6_000))], NOW).expect("drop group");
+        assert_eq!(place_agent_row(&c, "owner", "h3", "atlas::aaaa", "Atlas", None, NOW + 40).expect("gone"), Placement::NoSuchGroup);
+        assert_eq!(find_group(&c, "owner", "Workshop").expect("read"), Err(GroupMiss::NotFound));
     }
 }

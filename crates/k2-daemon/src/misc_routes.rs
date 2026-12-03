@@ -653,7 +653,20 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                 // a client-supplied flag — stamp is server-only, but a
                 // body/query spoof of actor_privileged must not elevate.
                 let is_agent = crate::caller_workspace::principal_from_params(params).is_some();
-                let actor_is_privileged = if is_agent {
+                // 0.47.1: an agent's add for a workspace it hired is made
+                // there (its hire covers it, `hire_placement`), and one
+                // naming any other workspace is refused, never made from
+                // the caller's own workspace instead.
+                // Any other add or remove naming another workspace falls to
+                // the 0.47.5 rule below (`connections_hire_target`): a
+                // workspace it hired, under its own add-connections switch,
+                // or refused (own_workspace_only), never made its own.
+                let hired = crate::hire_placement::connections_source(params, &action, target.as_deref()).unwrap_or(None);
+                let p = hired.as_ref().map_or(p, |(path, _)| path.clone());
+                let actor_is_privileged = if hired.is_some() {
+                    // `connections_source` checked the hire and the switch.
+                    true
+                } else if is_agent {
                     false
                 } else {
                     params
@@ -716,6 +729,23 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                 };
                 match result {
                     Ok(body) => {
+                        // On the hire's record, as its other steps are.
+                        if let Some((_, instance)) = hired.as_ref() {
+                            let v: serde_json::Value = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
+                            if v["success"] == serde_json::Value::Bool(true) && v.get("noop").is_none() {
+                                let caller = params.get("project_id").cloned().unwrap_or_default();
+                                crate::hire_placement::record(
+                                    &caller,
+                                    instance,
+                                    crate::hire_placement::EVENT_CONNECT,
+                                    &format!(
+                                        "{} connected to {}",
+                                        std::path::Path::new(&p).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| p.clone()),
+                                        target.as_deref().unwrap_or("")
+                                    ),
+                                );
+                            }
+                        }
                         // An add names the workspace whose connection it is
                         // (0.47.5): `k2 agent hire` checks it is the hire's.
                         let body = if action == "add" { with_workspace(&body, &p) } else { body };

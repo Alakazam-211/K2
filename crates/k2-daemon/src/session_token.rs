@@ -897,6 +897,11 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // (C-145, the handler keeps it to them). Their writes stay people's.
         "/cli/agents/hire-root",
         "/cli/agent-instances",
+        // 0.47.1 (`hire_placement`): an agent whose hire switch is on reads
+        // its person's Home groups and puts an agent it hired in one; the
+        // handler checks the hire record and refuses anything else.
+        "/cli/agents/home-groups",
+        "/cli/agents/home-groups/add",
         "/cli/agent-teams/links",
         "/cli/msg/who",
         // 0.46.16 `k2 msg verify` (Postal S2): the same rule as msg who.

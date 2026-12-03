@@ -143,6 +143,11 @@ pub(super) const ROWS: &[Route] = &[
     // Member routes it replaced); the hire root: read Member, set Owner.
     post("/cli/agents/hire", Member),
     split("/cli/agents/hire-root", Member, Owner),
+    // 0.47.1 `k2 agent hire|set --home-group` (`hire_placement`): a
+    // person's own Home groups; an agent's passport only for an agent it
+    // hired, the handler checks.
+    get("/cli/agents/home-groups", Member),
+    post("/cli/agents/home-groups/add", Member),
     post("/cli/agents/launch", Member),
     get("/cli/agents/list", Member),
     post("/cli/agents/lock", Member),

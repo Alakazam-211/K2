@@ -11,6 +11,11 @@
 //! `focus-groups.rename`, `focus-groups.assign`). The owner or an admin
 //! taps Allow and the card runs these same routes as them.
 //!
+//! One exception (0.47.1, `hire_placement`): while "Let this agent hire
+//! agents" is on, an agent puts a workspace it hired (the hire record) in
+//! an existing group with no card. Making or renaming a group, and taking a
+//! workspace out of every group, stay a person's.
+//!
 //! The list (`/cli/focus-groups/list`) stays open to agents
 //! (`passport_routes`, a shared read). `delete` and `reconcile` keep the
 //! owner token or a login, as before.
@@ -50,6 +55,12 @@ pub fn is_change(path: &str) -> bool {
 pub fn handle_as(path: &str, body: &[u8], caller: &Caller) -> CliResponse {
     match caller {
         Caller::Owner | Caller::Login { .. } => crate::db_routes::dispatch_unit4_post(path, body),
+        // 0.47.1: "Let this agent hire agents" covers putting an agent it
+        // hired in an existing group (`hire_placement`); anything else is a
+        // person's, as before.
+        Caller::Agent(a) if path == ASSIGN => {
+            crate::hire_placement::focus_assign(&a.project_id, body).unwrap_or_else(|| needs_person(path, body))
+        }
         // A K2 shell tab is its workspace's agent (0.46.20).
         Caller::Agent(_) | Caller::Shell { .. } => needs_person(path, body),
         Caller::AdminAgent(_) | Caller::WrongCredential | Caller::Invalid => invalid_token(),

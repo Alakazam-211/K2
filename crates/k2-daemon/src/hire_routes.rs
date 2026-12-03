@@ -91,11 +91,14 @@ const CLI_PATHS: &[&str] = &[
 const CLI_POST_ONLY: &[&str] = &[CLI_HIRE, CLI_INSTANCES_HIRE, CLI_INSTANCES_RETIRE, CLI_LINK, CLI_UNLINK];
 
 pub fn is_route(p: &str) -> bool {
-    CLI_PATHS.contains(&p) || crate::template_routes::PATHS.contains(&p) || crate::msg_log::PATHS.contains(&p)
+    CLI_PATHS.contains(&p)
+        || crate::template_routes::PATHS.contains(&p)
+        || crate::msg_log::PATHS.contains(&p)
+        || crate::hire_placement::PATHS.contains(&p)
 }
 
 pub fn is_post_route(p: &str) -> bool {
-    CLI_POST_ONLY.contains(&p) || crate::template_routes::PATHS.contains(&p)
+    CLI_POST_ONLY.contains(&p) || crate::template_routes::PATHS.contains(&p) || p == crate::hire_placement::HOME_GROUPS_ADD
 }
 
 // ── responses ────────────────────────────────────────────────────────
@@ -1144,6 +1147,8 @@ pub fn handle_cli(
         p if crate::msg_log::PATHS.contains(&p) => crate::msg_log::handle(p, &who, is_post, params),
         // prd-agent-templates-v1 T6/T5: save, add, remove, upgrade, diff.
         p if crate::template_routes::PATHS.contains(&p) => crate::template_routes::handle(p, &who, is_post, body),
+        // 0.47.1: a hire's Home group (`--home-group`), and after the hire.
+        p if crate::hire_placement::PATHS.contains(&p) => crate::hire_placement::handle(p, &who, is_post, body),
         CLI_TEMPLATES | CLI_TEMPLATES_SHOW => {
             if is_post {
                 return CliResponse::method_not_allowed();
@@ -1284,6 +1289,8 @@ fn cli_converge_steps(who: &Who, body: &[u8]) -> CliResponse {
     // would save (a label as its preset's id).
     if extra.get("dryRun").and_then(|v| v.as_bool()) == Some(true) {
         let mut v = serde_json::json!({ "ok": true, "dryRun": true, "hire": "allowed" });
+        // 0.47.1: whether the hirer asks its person for a focus group too.
+        v["focusGroupsOn"] = serde_json::json!(k2_core::app_settings::load().focus_groups_enabled);
         match k2_core::hire::steps::check_preset(req.preset.as_deref()) {
             Ok(Some(preset)) => v["preset"] = serde_json::Value::String(preset),
             Ok(None) => {}
@@ -1553,6 +1560,8 @@ fn cli_template_hire(
             // The dry run skipped "Let this agent hire agents": say the
             // real hire needs it (and the card to ask with).
             if out.dry_run {
+                // 0.47.1: whether the hirer asks its person for a focus group too.
+                v["focusGroupsOn"] = serde_json::json!(k2_core::app_settings::load().focus_groups_enabled);
                 if let Some(note) = hire_switch_note(who) {
                     v["hireSwitch"] = note;
                 }

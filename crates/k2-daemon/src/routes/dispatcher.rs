@@ -15829,10 +15829,13 @@ async fn handle_one_request(
                 },
             );
             if let Some(ref principal) = scoped_principal {
-                // Its own `project=` claim survives the stamp (0.47.5): an
-                // add or remove for a workspace it hired is that workspace's,
-                // any other is refused, never made its own
-                // (`misc_routes::connections_hire_target`).
+                // Its own `project=` claim survives the stamp (as on the cell
+                // socket): an add for an agent it hired under its hire switch
+                // is made there (0.47.1, `hire_placement::connections_source`),
+                // an add or remove for any workspace it hired is that
+                // workspace's under its own add-connections switch, and any
+                // other is refused, never made its own (0.47.5,
+                // `misc_routes::connections_hire_target`).
                 crate::caller_workspace::keep_client_project(&mut params);
                 crate::caller_workspace::stamp_principal(&mut params, principal);
             }

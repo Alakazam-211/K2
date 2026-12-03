@@ -3,10 +3,11 @@
 // · ⌃⌘3 Projects · ⌃⌘4 Tickets on macOS, Ctrl+Alt+1–4 on Linux / Windows,
 // rebindable. 0.46.4: ⌃⌘5 Wiki (the Wiki tab's open,
 // leaving Zen) and ⌃⌘6 Settings (⌘,'s open, over Zen). ⌘1–9, ⌥⌘1–9 and
-// ⌥⌘0 keep doing what they did.
+// ⌥⌘0 keep doing what they did. ⌃⌘0 (Ctrl+Alt+0) swaps the Home | Server
+// bar's mode while that bar is on (HOTKEYS toggleNavMode, rebindable).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { renderHook, cleanup } from '@testing-library/react'
+import { act, renderHook, cleanup } from '@testing-library/react'
 
 const h = vi.hoisted(() => ({
   mac: true,
@@ -35,6 +36,10 @@ vi.mock('@/lib/zen/zen-view', async (orig) => ({
   zenOnNow: () => h.zen,
   exitZen: h.exitZen,
   zenSelectRow: h.zenSelectRow,
+}))
+vi.mock('@/lib/zen/zen-platform', async (orig) => ({
+  ...(await orig<typeof import('@/lib/zen/zen-platform')>()),
+  zenAvailable: () => true,
 }))
 vi.mock('@/lib/zen/zen-gardens', async (orig) => ({
   ...(await orig<typeof import('@/lib/zen/zen-gardens')>()),
@@ -70,6 +75,10 @@ import {
 } from '@/lib/page-shortcuts'
 import { pageTabTitle, settingsTabTitle } from '@/components/TopBar/PageTabs'
 import { getDefaultKeybindings } from '@shared/hotkeys'
+import { NAV_HOME_SERVER_KEY, useNavModeStore } from '@/stores/nav-mode'
+import { __resetNavSwapForTests, setNavAvailability } from '@/components/TopBar/nav-swap'
+import { navToggleKeyshortcuts, navToggleWords } from '@/components/TopBar/NavModeToggle'
+import { keybindingName } from '@/components/Settings/sections/KeybindingsSection'
 
 interface Mods {
   meta?: boolean
@@ -348,6 +357,97 @@ describe('⌃⌘5 Wiki and ⌃⌘6 Settings (0.46.4)', () => {
     expect(h.zen).toBe(true)
     expect(usePageViewStore.getState().page).toBe('home')
     expect(views).toEqual([])
+  })
+})
+
+describe('⌃⌘0: Switch Home / Server', () => {
+  beforeEach(() => {
+    localStorage.setItem(NAV_HOME_SERVER_KEY, '1')
+    __resetNavSwapForTests()
+    // What the bar reports on this server (NavLeft): Mail and the Org Chart on.
+    setNavAvailability({ mail: true, orgChart: true })
+    useNavModeStore.setState({ mode: 'server', last: { home: null, server: null } })
+    usePageViewStore.getState().setPage('agents')
+  })
+  afterEach(() => {
+    localStorage.removeItem(NAV_HOME_SERVER_KEY)
+  })
+
+  it('flips both ways, as the toggle does: Home first time, then each mode’s last page', () => {
+    const e = macChord(0)
+    expect(e.defaultPrevented).toBe(true)
+    expect(useNavModeStore.getState().mode).toBe('home')
+    expect(usePageViewStore.getState().page).toBe('home')
+    act(() => usePageViewStore.getState().setPage('mail'))
+    macChord(0)
+    expect(useNavModeStore.getState().mode).toBe('server')
+    expect(usePageViewStore.getState().page).toBe('agents')
+    macChord(0)
+    expect(useNavModeStore.getState().mode).toBe('home')
+    expect(usePageViewStore.getState().page).toBe('mail')
+    // Never a row: ⌘0 / ⌥⌘0 stay theirs.
+    expect(setActiveWorkspace).not.toHaveBeenCalled()
+    expect(h.openHomeRow).not.toHaveBeenCalled()
+  })
+
+  it('with the Home | Server bar off: nothing, and the key passes on', () => {
+    localStorage.setItem(NAV_HOME_SERVER_KEY, '0')
+    const e = macChord(0)
+    expect(e.defaultPrevented).toBe(false)
+    expect(useNavModeStore.getState().mode).toBe('server')
+    expect(usePageViewStore.getState().page).toBe('agents')
+  })
+
+  it('rebindable: a custom binding replaces ⌃⌘0, and the tooltip names it', () => {
+    useSettingsStore.setState({ keybindings: { toggleNavMode: 'Ctrl+Meta+J' } })
+    macChord(0)
+    expect(useNavModeStore.getState().mode).toBe('server')
+    press('KeyJ', { ctrl: true, meta: true })
+    expect(useNavModeStore.getState().mode).toBe('home')
+    expect(navToggleWords('home', 'This computer', true, { toggleNavMode: 'Ctrl+Meta+J' }).title).toBe('Switch to Server: This computer (⌃⌘J)')
+    expect(navToggleWords('server', 'This computer', true).title).toBe('Switch to Home (⌃⌘0)')
+    expect(navToggleWords('server', 'This computer', false).title).toBe('Switch to Home (Ctrl+Alt+0)')
+    // An empty override is the default again (a binding is never blank).
+    expect(navToggleWords('server', 'This computer', true, { toggleNavMode: '' }).title).toBe('Switch to Home (⌃⌘0)')
+    expect(navToggleKeyshortcuts(true)).toBe('Control+Meta+0 Control+Meta+M')
+    expect(navToggleKeyshortcuts(false)).toBe('Control+Alt+0 Control+Alt+M')
+  })
+
+  it('Linux / Windows: Ctrl+Alt+0 swaps; AltGr+0 (Ctrl+Alt on Windows) types its character', () => {
+    h.mac = false
+    const altGr = press('Digit0', { ctrl: true, alt: true, altGraph: true })
+    expect(altGr.defaultPrevented).toBe(false)
+    expect(useNavModeStore.getState().mode).toBe('server')
+    otherChord(0)
+    expect(useNavModeStore.getState().mode).toBe('home')
+    // The macOS chord is not this platform's.
+    macChord(0)
+    expect(useNavModeStore.getState().mode).toBe('home')
+  })
+
+  it('closes Settings first; in Zen, leaves Zen first (as ⌃⌘5 does)', () => {
+    useSettingsStore.setState({ settingsOpen: true })
+    macChord(0)
+    expect(useSettingsStore.getState().settingsOpen).toBe(false)
+    expect(useNavModeStore.getState().mode).toBe('home')
+    expect(usePageViewStore.getState().page).toBe('home')
+    h.zen = true
+    macChord(0)
+    expect(h.exitZen).toHaveBeenCalledTimes(1)
+    expect(useNavModeStore.getState().mode).toBe('server')
+    expect(usePageViewStore.getState().page).toBe('agents')
+  })
+
+  it('in Settings › Key Bindings, under Navigation, with ⌃⌘0 / Ctrl+Alt+0 by default', () => {
+    expect(getDefaultKeybindings(true).toggleNavMode).toBe('Ctrl+Meta+0')
+    expect(getDefaultKeybindings(false).toggleNavMode).toBe('Ctrl+Alt+0')
+    expect(keybindingName('toggleNavMode')).toBe('Switch between Home and Server')
+    // No other default takes the chord.
+    for (const mac of [true, false]) {
+      const defaults = getDefaultKeybindings(mac)
+      const combo = mac ? 'Ctrl+Meta+0' : 'Ctrl+Alt+0'
+      expect(Object.entries(defaults).filter(([, c]) => c === combo).map(([id]) => id)).toEqual(['toggleNavMode'])
+    }
   })
 })
 

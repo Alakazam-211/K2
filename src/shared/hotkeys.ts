@@ -83,6 +83,11 @@ export const HOTKEYS: HotkeyDefinition[] = [
   // The Org Chart tab (prd-org-chart-v1 §6.5): bindable, no default chord
   // (⌃⌘6 stays Settings). Does nothing while the Org Chart is off.
   { id: 'goToOrgChart', label: 'Go to Org Chart', defaultKey: '', category: 'Navigation' },
+  // The Home | Server bar's swap: as a click on its mode toggle. ⌃⌘0 on
+  // macOS, Ctrl+Alt+0 elsewhere (the digit row's free key beside ⌃⌘1–6).
+  // Handled by `useWorkspaceIndexShortcuts` (nav-swap.ts
+  // `runNavModeShortcut`); does nothing while the bar is off.
+  { id: 'toggleNavMode', label: 'Switch Home / Server', defaultKey: 'Ctrl+Meta+0', defaultKeyOther: 'Ctrl+Alt+0', category: 'Navigation' },
   // Home nav rows: the row above / below the selected
   // one, on Home only. ⌥⌘↑ / ⌥⌘↓ on macOS, Ctrl+Alt+Up / Down elsewhere.
   // Handled by `useHomeRowStepShortcut` (lib/home-row-step.ts); no native

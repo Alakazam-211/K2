@@ -93,6 +93,16 @@ export function pageShortcutForEvent(
   return null
 }
 
+/** Is this keydown the Home | Server swap (HOTKEYS `toggleNavMode`, ⌃⌘0 /
+ *  Ctrl+Alt+0 by default)? The digit by `e.code`, as the page chords; AltGr
+ *  off macOS is a character. */
+export function navModeShortcutForEvent(e: PageKeyEventLike, keybindings: Record<string, string>, isMac: boolean): boolean {
+  if (!isMac && e.ctrlKey && e.altKey && typeof e.getModifierState === 'function' && e.getModifierState('AltGraph')) {
+    return false
+  }
+  return keyEventMatchesCombo(e, effectiveKeybinding(keybindings, 'toggleNavMode', isMac))
+}
+
 /** Act on a page chord, as a click on its top-bar tab does (closing
  *  Settings first). In Zen: ⌃⌘1–4 the rail's view; ⌃⌘5 leaves Zen and opens
  *  the wiki; ⌃⌘6 opens Settings over Zen (as ⌘, does). */

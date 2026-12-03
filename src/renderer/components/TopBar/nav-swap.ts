@@ -15,10 +15,11 @@ import { startTransition } from 'react'
 import { usePageViewStore } from '@/stores/page-view'
 import { useSettingsStore } from '@/stores/settings'
 import { openWikiTab } from '@/lib/wiki-open'
-import { zenShownNow } from '@/lib/zen/zen-view'
+import { exitZen, zenOnNow, zenShownNow } from '@/lib/zen/zen-view'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 import { keyEventMatchesCombo, type KeyComboEventLike } from '@shared/hotkeys'
 import {
+  homeServerNavOn,
   otherMode,
   swapTarget,
   useNavModeStore,
@@ -206,6 +207,18 @@ export function swapNavMode({ animate = true }: { animate?: boolean } = {}): voi
   // Never stuck: a window that draws no frames still lands.
   setTimeout(openPage, ms + 120)
   setTimeout(end, ms * 2 + 200)
+}
+
+/** The rebindable swap chord (HOTKEYS `toggleNavMode`, ⌃⌘0): a click on
+ *  the mode toggle, after leaving Zen (as ⌃⌘5 does) and closing Settings
+ *  (as the page chords do). Nothing while the Home | Server bar is off;
+ *  true when it acted. */
+export function runNavModeShortcut(): boolean {
+  if (!homeServerNavOn()) return false
+  if (zenOnNow()) exitZen()
+  if (useSettingsStore.getState().settingsOpen) useSettingsStore.getState().closeSettings()
+  swapNavMode()
+  return true
 }
 
 /** Does this keydown swap the modes? */

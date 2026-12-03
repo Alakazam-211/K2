@@ -192,7 +192,9 @@ describe('the bar, two servers saved', () => {
     const toggle = container.querySelector('[data-nav-toggle]')
     expect(toggle?.tagName).toBe('BUTTON')
     expect(toggle?.getAttribute('aria-label')).toBe('Mode: Home. Switch to Server: This computer')
-    expect(toggle?.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+M')
+    // ⌃⌘0 (Switch Home / Server, rebindable) first, then the fixed ⌃⌘M.
+    expect(toggle?.getAttribute('aria-keyshortcuts')).toBe('Control+Alt+0 Control+Alt+M')
+    expect(toggle?.getAttribute('title')).toBe('Switch to Server: This computer (Ctrl+Alt+0)')
     // Far left of the nav: right after the window chrome and the mark.
     const kids = Array.from(left.children)
     expect(kids.indexOf(toggle as Element)).toBe(kids.findIndex((k) => k.getAttribute('data-stub') === 'mark') + 1)

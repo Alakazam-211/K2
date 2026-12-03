@@ -11,7 +11,9 @@ import { homeSwitchDigit } from '@/lib/home-shortcuts'
 import { shortcutRows } from '@/lib/home-row-order'
 import { zenSelectRow, zenShownNow } from '@/lib/zen/zen-view'
 import { switchZenGardenByIndex } from '@/lib/zen/zen-gardens'
-import { pageShortcutForEvent, runPageShortcut } from '@/lib/page-shortcuts'
+import { navModeShortcutForEvent, pageShortcutForEvent, runPageShortcut } from '@/lib/page-shortcuts'
+import { runNavModeShortcut } from '@/components/TopBar/nav-swap'
+import { homeServerNavOn } from '@/stores/nav-mode'
 import { useSettingsStore } from '@/stores/settings'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 
@@ -41,14 +43,23 @@ import { isMacPlatform } from '@/lib/desktop-chrome'
  *   Agents, Projects, Tickets, or in Zen that rail view; ⌃⌘5 opens the
  *   Wiki (leaving Zen) and ⌃⌘6 Settings (over Zen, as ⌘, does). The ⌘ row
  *   chords below ignore any keydown with Control held.
+ * - Home | Server swap (`toggleNavMode`, ⌃⌘0 / Ctrl+Alt+0): checked with
+ *   the page chords, before ⌘0 / ⌥⌘0; only while the bar is on (off, the
+ *   chord does nothing and passes on).
  */
 export function useWorkspaceIndexShortcuts(): void {
   useEffect(() => {
     const handler = (e: KeyboardEvent): void => {
-      const pageShortcut = pageShortcutForEvent(e, useSettingsStore.getState().keybindings, isMacPlatform())
+      const keybindings = useSettingsStore.getState().keybindings
+      const pageShortcut = pageShortcutForEvent(e, keybindings, isMacPlatform())
       if (pageShortcut) {
         e.preventDefault()
         if (!e.repeat) runPageShortcut(pageShortcut)
+        return
+      }
+      if (navModeShortcutForEvent(e, keybindings, isMacPlatform()) && homeServerNavOn()) {
+        e.preventDefault()
+        if (!e.repeat) runNavModeShortcut()
         return
       }
 

@@ -1,6 +1,7 @@
 // The Home | Server bar's toggle (variant F): one button at the far left
 // holding two cards. The mode you're in sits in front; the other peeks behind,
-// up and to the right. A click, or ⌃⌘M, swaps them (nav-swap.ts).
+// up and to the right. A click, ⌃⌘0 (rebindable: Switch Home / Server) or
+// ⌃⌘M swaps them (nav-swap.ts).
 //
 // - Home card: your accent (the applied palette's), with the house.
 // - Server card: the server's colour, with the server icon (this computer:
@@ -16,6 +17,9 @@ import { useEffect } from 'react'
 import { HomeIcon, MonitorIcon, ServerIcon } from '@/components/icons/K2Icons'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 import type { NavMode } from '@/stores/nav-mode'
+import { useSettingsStore } from '@/stores/settings'
+import { pageComboLabel } from '@/lib/page-shortcuts'
+import { effectiveKeybinding } from '@shared/hotkeys'
 import { NAV_SWAP_ARIA, NAV_SWAP_LABEL, retainNavSwapKey, swapNavMode } from './nav-swap'
 import { useTip } from '@/lib/tip'
 
@@ -27,12 +31,26 @@ export function navServerTint(_hostKey: string): string {
   return NAV_SERVER_NEUTRAL
 }
 
-/** The toggle's accessible name and tooltip. */
-export function navToggleWords(mode: NavMode, serverLabel: string, isMac: boolean): { label: string; title: string } {
+/** The toggle's accessible name and tooltip. The tooltip names the
+ *  Switch Home / Server binding (⌃⌘0 unless rebound); ⌃⌘M if it had none. */
+export function navToggleWords(
+  mode: NavMode,
+  serverLabel: string,
+  isMac: boolean,
+  keybindings: Record<string, string> = {},
+): { label: string; title: string } {
   const now = mode === 'home' ? 'Home' : `Server, ${serverLabel}`
   const to = mode === 'home' ? `Server: ${serverLabel}` : 'Home'
-  const chord = isMac ? NAV_SWAP_LABEL.mac : NAV_SWAP_LABEL.other
+  const bound = effectiveKeybinding(keybindings, 'toggleNavMode', isMac)
+  const chord = bound ? pageComboLabel(bound, isMac) : isMac ? NAV_SWAP_LABEL.mac : NAV_SWAP_LABEL.other
   return { label: `Mode: ${now}. Switch to ${to}`, title: `Switch to ${to} (${chord})` }
+}
+
+/** aria-keyshortcuts: the bound chord (if any), then the fixed ⌃⌘M. */
+export function navToggleKeyshortcuts(isMac: boolean, keybindings: Record<string, string> = {}): string {
+  const bound = effectiveKeybinding(keybindings, 'toggleNavMode', isMac)
+  const aria = bound ? bound.replace(/\bCtrl\b/g, 'Control') : null
+  return [aria, isMac ? NAV_SWAP_ARIA.mac : NAV_SWAP_ARIA.other].filter(Boolean).join(' ')
 }
 
 export default function NavModeToggle({
@@ -55,7 +73,8 @@ export default function NavModeToggle({
   const tip = useTip()
   useEffect(() => (pending ? undefined : retainNavSwapKey()), [pending])
   const isMac = isMacPlatform()
-  const words = navToggleWords(mode, serverLabel, isMac)
+  const keybindings = useSettingsStore((s) => s.keybindings)
+  const words = navToggleWords(mode, serverLabel, isMac, keybindings)
   const card = (kind: NavMode, tint: string, icon: React.ReactNode): React.JSX.Element => (
     <span
       data-nav-card={kind}
@@ -74,7 +93,7 @@ export default function NavModeToggle({
       data-k2-focus=""
       aria-label={words.label}
       title={tip(pending ? undefined : words.title)}
-      aria-keyshortcuts={pending ? undefined : isMac ? NAV_SWAP_ARIA.mac : NAV_SWAP_ARIA.other}
+      aria-keyshortcuts={pending ? undefined : navToggleKeyshortcuts(isMac, keybindings)}
       aria-disabled={pending || undefined}
       onClick={pending ? undefined : () => swapNavMode()}
       className="no-drag"

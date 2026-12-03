@@ -231,16 +231,70 @@ fn decide_install_update(
 }
 
 pub(crate) fn fetch_latest_manifest() -> Result<String, String> {
+    use k2_client::update_fallback as fb;
     let url = LATEST_JSON_URL.ok_or_else(|| NO_UPDATE_FEED.to_string())?;
-    let client = update_http_client()?;
-    let response = client
-        .get(url)
-        .send()
-        .map_err(|e: reqwest::Error| e.to_string())?;
+    // Brand k5: when its own host doesn't answer, the K5 repo's GitHub copy
+    // (k2_client::update_fallback); every other brand: the feed alone.
+    let (body, source) = fb::fetch_with_fallback(url, fb::fallback_for, |u| fetch_text(u, false), |u| fetch_text(u, true))?;
+    if source == fb::Source::GithubFallback {
+        fallback_manifest_is_k5(&body)?;
+    }
+    if fb::ENABLED {
+        log_debug!("[updater] latest.json from {}", source.label(url));
+    }
+    Ok(body)
+}
+
+/// One GET of a manifest. The primary: [`update_http_client`], its error
+/// strings as before. The fallback: redirects only to the release repo's
+/// download paths and GitHub's asset hosts, https only.
+fn fetch_text(url: &str, fallback: bool) -> Result<String, k2_client::update_fallback::FetchFail> {
+    use k2_client::update_fallback::FetchFail;
+    let client = if fallback { fallback_http_client() } else { update_http_client() }.map_err(FetchFail::Answered)?;
+    let response = client.get(url).send().map_err(|e: reqwest::Error| {
+        if e.is_redirect() {
+            FetchFail::Answered(e.to_string())
+        } else {
+            FetchFail::Unanswered(e.to_string())
+        }
+    })?;
+    let status = response.status().as_u16();
     let response = response
         .error_for_status()
-        .map_err(|e: reqwest::Error| e.to_string())?;
-    response.text().map_err(|e: reqwest::Error| e.to_string())
+        .map_err(|e: reqwest::Error| FetchFail::from_status(status, e.to_string()))?;
+    response.text().map_err(|e: reqwest::Error| FetchFail::Unanswered(e.to_string()))
+}
+
+/// The client for the K5 GitHub fallback's manifests.
+fn fallback_http_client() -> Result<reqwest::blocking::Client, String> {
+    reqwest::blocking::Client::builder()
+        .user_agent("K2-UpdateChecker")
+        .timeout(std::time::Duration::from_secs(10))
+        .https_only(true)
+        .redirect(fallback_redirects())
+        .build()
+        .map_err(|e: reqwest::Error| e.to_string())
+}
+
+/// Redirects a fallback fetch follows: the release repo's GitHub download
+/// paths (its old name redirects to its new one) and GitHub's asset hosts.
+fn fallback_redirects() -> reqwest::redirect::Policy {
+    reqwest::redirect::Policy::custom(|attempt| {
+        if attempt.previous().len() >= 10 {
+            attempt.error("too many redirects")
+        } else if k2_client::update_fallback::fallback_redirect_allowed(attempt.url().as_str()) {
+            attempt.follow()
+        } else {
+            attempt.error("redirected off the release repo's GitHub downloads")
+        }
+    })
+}
+
+/// A latest.json from the GitHub fallback names a K5 version (GitHub holds
+/// K2's releases too; the fallback never takes one).
+fn fallback_manifest_is_k5(body: &str) -> Result<(), String> {
+    let version = manifest_version(body)?;
+    k2_client::update_fallback::check_fallback_manifest_version(&version)
 }
 
 #[tauri::command]
@@ -421,18 +475,36 @@ fn app_update_url_allowed(url: &reqwest::Url) -> bool {
     k2_client::brand::app_update_url_allowed(url.as_str())
 }
 
+/// Download the update at `url` (the manifest's). Brand k5: when its own
+/// host doesn't answer, the same file from the K5 repo's GitHub releases
+/// (k2_client::update_fallback); the bytes then get exactly the checks the
+/// primary's would ([`app_update_download`], against the manifest's URL).
 fn download_app_update(app: &tauri::AppHandle, url: &str) -> Result<Vec<u8>, String> {
+    use k2_client::update_fallback as fb;
+    let (bytes, source) =
+        fb::fetch_with_fallback(url, fb::fallback_for, |u| download_from(app, u, false), |u| download_from(app, u, true))?;
+    if fb::ENABLED {
+        log_debug!("[updater] app update downloaded from {}", source.label(url));
+    }
+    Ok(bytes)
+}
+
+/// One download. The primary: only from the brand's update hosts. The
+/// fallback: only the release repo's GitHub download paths, and redirects
+/// only to those and GitHub's asset hosts. Error strings as before.
+fn download_from(app: &tauri::AppHandle, url: &str, fallback: bool) -> Result<Vec<u8>, k2_client::update_fallback::FetchFail> {
+    use k2_client::update_fallback::{is_fallback_url, FetchFail};
     use std::io::Read as _;
     use tauri::Emitter;
-    let parsed = reqwest::Url::parse(url).map_err(|e| format!("bad update URL {url}: {e}"))?;
-    if !app_update_url_allowed(&parsed) {
-        return Err(format!("refusing to download an update from {url}: not a {PRODUCT_NAME} release host"));
+    let parsed = reqwest::Url::parse(url).map_err(|e| FetchFail::Answered(format!("bad update URL {url}: {e}")))?;
+    let allowed = if fallback { is_fallback_url(url) } else { app_update_url_allowed(&parsed) };
+    if !allowed {
+        return Err(FetchFail::Answered(format!("refusing to download an update from {url}: not a {PRODUCT_NAME} release host")));
     }
-    let client = reqwest::blocking::Client::builder()
-        .user_agent("K2-Updater")
-        .connect_timeout(std::time::Duration::from_secs(20))
-        .timeout(std::time::Duration::from_secs(30 * 60))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
+    let redirect = if fallback {
+        fallback_redirects()
+    } else {
+        reqwest::redirect::Policy::custom(|attempt| {
             if attempt.previous().len() >= 10 {
                 attempt.error("too many redirects")
             } else if app_update_url_allowed(attempt.url()) {
@@ -440,28 +512,44 @@ fn download_app_update(app: &tauri::AppHandle, url: &str) -> Result<Vec<u8>, Str
             } else {
                 attempt.error(format!("redirected off the {PRODUCT_NAME} release hosts"))
             }
-        }))
+        })
+    };
+    let client = reqwest::blocking::Client::builder()
+        .user_agent("K2-Updater")
+        .connect_timeout(std::time::Duration::from_secs(20))
+        .timeout(std::time::Duration::from_secs(30 * 60))
+        .redirect(redirect)
         .build()
-        .map_err(|e| e.to_string())?;
-    let mut resp = client
-        .get(parsed)
-        .send()
-        .and_then(|r| r.error_for_status())
-        .map_err(|e| format!("download {url}: {e}"))?;
+        .map_err(|e| FetchFail::Answered(e.to_string()))?;
+    let resp = client.get(parsed).send().map_err(|e| {
+        let line = format!("download {url}: {e}");
+        if e.is_redirect() {
+            FetchFail::Answered(line)
+        } else {
+            FetchFail::Unanswered(line)
+        }
+    })?;
+    let status = resp.status().as_u16();
+    let mut resp = resp
+        .error_for_status()
+        .map_err(|e| FetchFail::from_status(status, format!("download {url}: {e}")))?;
     let total = resp.content_length();
     if total.is_some_and(|t| t > APP_UPDATE_MAX_BYTES) {
-        return Err(format!("refusing a {} byte update (the cap is {APP_UPDATE_MAX_BYTES})", total.unwrap_or(0)));
+        return Err(FetchFail::Answered(format!(
+            "refusing a {} byte update (the cap is {APP_UPDATE_MAX_BYTES})",
+            total.unwrap_or(0)
+        )));
     }
     let mut out = Vec::with_capacity(total.unwrap_or(0) as usize);
     let mut chunk = vec![0u8; 256 * 1024];
     let mut last_emit = 0u64;
     loop {
-        let n = resp.read(&mut chunk).map_err(|e| format!("download {url}: {e}"))?;
+        let n = resp.read(&mut chunk).map_err(|e| FetchFail::Unanswered(format!("download {url}: {e}")))?;
         if n == 0 {
             break;
         }
         if out.len() as u64 + n as u64 > APP_UPDATE_MAX_BYTES {
-            return Err(format!("refusing the update: larger than the {APP_UPDATE_MAX_BYTES} byte cap"));
+            return Err(FetchFail::Answered(format!("refusing the update: larger than the {APP_UPDATE_MAX_BYTES} byte cap")));
         }
         out.extend_from_slice(&chunk[..n]);
         let done = out.len() as u64;
@@ -527,6 +615,57 @@ fn check_downloaded_product(url: &str, bytes: &[u8]) -> Result<(), String> {
     update_gate::check_bundle_id(&bundle_id_of_app_tarball(bytes)?)
 }
 
+/// The plugin's `check()` failed without an answer from the feed: no
+/// connection, a timeout, or a status that isn't success (the plugin then
+/// says it found no release). A feed that answered with something that
+/// doesn't parse is an answer, never a reason to try the fallback.
+fn plugin_check_unanswered(e: &tauri_plugin_updater::Error) -> bool {
+    match e {
+        tauri_plugin_updater::Error::Reqwest(r) => !r.is_decode() && !r.is_redirect(),
+        tauri_plugin_updater::Error::Network(_) | tauri_plugin_updater::Error::ReleaseNotFound => true,
+        _ => false,
+    }
+}
+
+/// The plugin's `check()` against the K5 repo's GitHub copy of latest.json
+/// (`fb`). The plugin's own client can't take this app's redirect rule, so
+/// the copy is read here first with it (and must name a K5 version), then
+/// the plugin reads the same address; what it found must name a K5 version
+/// too. Everything after is the primary's path (the offer's gate, the
+/// signature on the downloaded bytes).
+async fn check_via_fallback(
+    app: &tauri::AppHandle,
+    primary_error: &str,
+    fb: String,
+) -> Result<Option<tauri_plugin_updater::Update>, String> {
+    use tauri_plugin_updater::UpdaterExt as _;
+    log_debug!("[updater] the app feed didn't answer ({primary_error}); trying the github fallback {fb}");
+    let both = |e: String| format!("{primary_error}; the github fallback {fb} failed too: {e}");
+    if !k2_client::update_fallback::is_fallback_url(&fb) {
+        return Err(both("not one of the release repo's download paths".into()));
+    }
+    let fb2 = fb.clone();
+    let body = tokio::task::spawn_blocking(move || fetch_text(&fb2, true))
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| both(e.message().to_string()))?;
+    fallback_manifest_is_k5(&body)?;
+    let endpoint: url::Url = fb.parse().map_err(|e: url::ParseError| both(e.to_string()))?;
+    let found = app
+        .updater_builder()
+        .endpoints(vec![endpoint])
+        .and_then(|b| b.build())
+        .map_err(|e| both(e.to_string()))?
+        .check()
+        .await
+        .map_err(|e| both(e.to_string()))?;
+    if let Some(u) = &found {
+        k2_client::update_fallback::check_fallback_manifest_version(&u.version)?;
+    }
+    log_debug!("[updater] app update check answered by the github fallback");
+    Ok(found)
+}
+
 /// Is there a newer K2? (The plugin's `check()`; nothing is verified yet.)
 #[tauri::command]
 pub async fn app_update_check(app: tauri::AppHandle) -> Result<Option<AppUpdateAvailable>, String> {
@@ -537,12 +676,14 @@ pub async fn app_update_check(app: tauri::AppHandle) -> Result<Option<AppUpdateA
     if k2_client::airgap::enabled_for_client() {
         return Err(k2_client::airgap::TEACHING.to_string());
     }
-    let found = app
-        .updater()
-        .map_err(|e| e.to_string())?
-        .check()
-        .await
-        .map_err(|e| e.to_string())?;
+    let found = match app.updater().map_err(|e| e.to_string())?.check().await {
+        Ok(found) => found,
+        Err(e) => match LATEST_JSON_URL.and_then(k2_client::update_fallback::fallback_for) {
+            // Brand k5: its own host didn't answer; the K5 repo's GitHub copy.
+            Some(fb) if plugin_check_unanswered(&e) => check_via_fallback(&app, &e.to_string(), fb).await?,
+            _ => return Err(e.to_string()),
+        },
+    };
     let mut slot = staged_app_update().lock().map_err(|_| "update state poisoned".to_string())?;
     Ok(match found {
         Some(update) => {
@@ -721,6 +862,44 @@ pub fn broadcast_sync(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// H7: the plugin's check falls back only when the feed gave no
+    /// answer; a feed that answered with something unreadable is an answer.
+    #[test]
+    fn h7_the_app_check_falls_back_only_when_the_feed_did_not_answer() {
+        use tauri_plugin_updater::Error as E;
+        assert!(plugin_check_unanswered(&E::ReleaseNotFound), "a non-success status: no release found");
+        assert!(plugin_check_unanswered(&E::Network("connection refused".into())));
+        let bad_json = serde_json::from_str::<u8>("not json").expect_err("not json");
+        assert!(!plugin_check_unanswered(&E::Serialization(bad_json)), "an unreadable answer is an answer");
+        assert!(!plugin_check_unanswered(&E::EmptyEndpoints));
+    }
+
+    /// H7: a latest.json from the GitHub fallback naming one of K2's
+    /// releases is refused, whatever else it says.
+    #[test]
+    fn h7_a_fallback_manifest_naming_a_k2_release_is_refused() {
+        let k2 = r#"{"version":"0.46.20","platforms":{"darwin-aarch64":{"url":"https://github.com/Alakazam-211/K2/releases/download/v0.46.20/K2.app.tar.gz","signature":"x"}}}"#;
+        let e = fallback_manifest_is_k5(k2).expect_err("a K2 release");
+        assert!(e.contains("0.46.20") && e.contains("K2 release"), "{e}");
+        assert!(fallback_manifest_is_k5(r#"{"version":"0.47.1"}"#).is_ok());
+        assert!(fallback_manifest_is_k5(r#"{"platforms":{}}"#).is_err(), "no version");
+        assert!(fallback_manifest_is_k5("not json").is_err());
+    }
+
+    /// H7: only brand k5 has a fallback for its app feed; every other
+    /// brand's feed is read alone, as before.
+    #[test]
+    fn h7_only_brand_k5_falls_back() {
+        let fb = LATEST_JSON_URL.and_then(k2_client::update_fallback::fallback_for);
+        if k2_client::brand::BRAND_ID == "k5" {
+            let fb = fb.expect("k5's app feed has a fallback");
+            assert!(fb.ends_with("/releases/download/k5-feed/latest.json"), "{fb}");
+            assert!(k2_client::update_fallback::is_fallback_url(&fb));
+        } else {
+            assert_eq!(fb, None, "{} has no GitHub fallback", k2_client::brand::BRAND_ID);
+        }
+    }
 
     /// A brand that isn't ours downloads from its own feed's host, never
     /// from github.com; brand k2 from GitHub, as below.

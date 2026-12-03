@@ -2019,24 +2019,60 @@ fn manifest_url() -> String {
 /// 5 minutes so a large daemon binary can finish without a hung TCP
 /// handshake holding the job forever.
 fn fetch_bytes(url: &str) -> Result<Vec<u8>, String> {
+    fetch_bytes_sourced(url).map(|(bytes, _)| bytes)
+}
+
+/// [`fetch_bytes`], and where the bytes came from. Brand k5 only: when
+/// `url` (a feed pointer or a release file on its own download host)
+/// doesn't answer, the same file from the K5 repo's GitHub releases
+/// (`k2_core::update_fallback`). Every check after the fetch is the
+/// caller's, the same for both. Other brands: the primary alone, as before.
+fn fetch_bytes_sourced(url: &str) -> Result<(Vec<u8>, k2_core::update_fallback::Source), String> {
+    use k2_core::update_fallback as fb;
+    let got = fb::fetch_with_fallback(url, fb::fallback_for, |u| fetch_once(u, false), |u| fetch_once(u, true))?;
+    if got.1 == fb::Source::GithubFallback {
+        k2_core::log_debug!("[daemon/update] {url}: fetched from the github fallback");
+    }
+    Ok(got)
+}
+
+/// One GET. `fallback`: redirects only to the release repo's download
+/// paths and GitHub's asset hosts, https only; the primary keeps its
+/// redirect rule (any, at most 10). The error strings are the ones
+/// `fetch_bytes` always gave.
+fn fetch_once(url: &str, fallback: bool) -> Result<Vec<u8>, k2_core::update_fallback::FetchFail> {
+    use k2_core::update_fallback::{fallback_redirect_allowed, FetchFail};
+    let redirect = if fallback {
+        reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 10 {
+                attempt.error("too many redirects")
+            } else if fallback_redirect_allowed(attempt.url().as_str()) {
+                attempt.follow()
+            } else {
+                attempt.error("redirected off the release repo's GitHub downloads")
+            }
+        })
+    } else {
+        // GitHub release assets 302 → a CDN host; follow redirects so the
+        // .sig / binary URLs resolve to their final location.
+        reqwest::redirect::Policy::limited(10)
+    };
     let client = reqwest::blocking::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(300))
-        // GitHub release assets 302 → a CDN host; follow redirects so the
-        // .sig / binary URLs resolve to their final location.
-        .redirect(reqwest::redirect::Policy::limited(10))
+        .redirect(redirect)
         .build()
-        .map_err(|e| format!("build http client: {e}"))?;
+        .map_err(|e| FetchFail::Answered(format!("build http client: {e}")))?;
     let resp = client
         .get(url)
         .send()
-        .map_err(|e| format!("request failed: {e}"))?;
+        .map_err(|e| FetchFail::Unanswered(format!("request failed: {e}")))?;
     if !resp.status().is_success() {
-        return Err(format!("http status {}", resp.status()));
+        return Err(FetchFail::from_status(resp.status().as_u16(), format!("http status {}", resp.status())));
     }
     resp.bytes()
         .map(|b| b.to_vec())
-        .map_err(|e| format!("read body: {e}"))
+        .map_err(|e| FetchFail::Unanswered(format!("read body: {e}")))
 }
 
 // ─────────────────────────────────────────────────────────────────────
@@ -2133,8 +2169,17 @@ pub fn manifest_cached(max_age: Duration) -> Result<CachedManifest, String> {
             }
         }
     }
-    let bytes = fetch_bytes(&url).map_err(|e| format!("fetch manifest: {e}"))?;
+    let (bytes, source) = fetch_bytes_sourced(&url).map_err(|e| format!("fetch manifest: {e}"))?;
     let manifest = DaemonManifest::parse(&bytes)?;
+    if source == k2_core::update_fallback::Source::GithubFallback {
+        // GitHub holds K2's releases too: a manifest from there must name
+        // a K5 version, whatever else it says.
+        k2_core::update_fallback::check_fallback_manifest_version(&manifest.version)
+            .map_err(|e| format!("invalid daemon-latest.json: {e}"))?;
+    }
+    if k2_core::update_fallback::ENABLED {
+        k2_core::log_debug!("[daemon/update] daemon-latest.json {} from {}", manifest.version, source.label(&url));
+    }
     crate::successor_routes::record_from_manifest_bytes(&bytes); // never fails the fetch
     let fresh = CachedManifest { manifest, fetched_at: now, url };
     *manifest_cache().lock().unwrap_or_else(|p| p.into_inner()) = Some(fresh.clone());

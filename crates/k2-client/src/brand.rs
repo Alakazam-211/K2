@@ -293,7 +293,7 @@ pub const SUCCESSOR_NAME: &str = "K5";
 
 /// GitHub's hosts its release downloads redirect to, taken with
 /// `github.com` when a feed is there.
-const GITHUB_ASSET_HOSTS: [&str; 2] = ["objects.githubusercontent.com", "release-assets.githubusercontent.com"];
+pub(crate) const GITHUB_ASSET_HOSTS: [&str; 2] = ["objects.githubusercontent.com", "release-assets.githubusercontent.com"];
 
 /// The host of an https URL, or `None`.
 fn https_host(url: &str) -> Option<String> {

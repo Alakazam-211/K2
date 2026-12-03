@@ -295,6 +295,8 @@ pub mod control_hosts;
 pub use k2_client::brand;
 /// A K2 install takes only K2 updates (0.46.20): the daemon's update routes.
 pub use k2_client::update_gate;
+/// K5's GitHub fallback when dl.k5.dev doesn't answer (brand k5 only).
+pub use k2_client::update_fallback;
 pub use k2_client::{box_zone, cli_name, login_name, product_name, release_repo};
 pub use k2_client::env_names;
 /// Permission cards (prd-agent-settings-cards-v1, 0.46.3 Beta): catalog,

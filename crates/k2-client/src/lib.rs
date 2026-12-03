@@ -92,6 +92,9 @@ pub mod process;
 pub mod proxy_rule;
 pub mod release_sums;
 pub mod update_gate;
+/// K5's GitHub fallback when its own download host doesn't answer (brand
+/// k5 only; every other brand: none).
+pub mod update_fallback;
 pub mod wake;
 #[cfg(windows)]
 pub mod win_autostart;

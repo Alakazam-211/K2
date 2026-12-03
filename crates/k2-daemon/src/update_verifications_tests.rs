@@ -169,6 +169,98 @@ fn every_failed_check_is_recorded_and_nothing_is_staged() {
     assert_eq!(mark_done_jobs_applied(version), 0, "a failed check is never marked applied");
 }
 
+/// H7 (K5's GitHub fallback, brand k5): the download stage behind the
+/// fallback fetch. dl.k5.dev doesn't answer, GitHub serves the files, and
+/// the check is the primary's, unchanged: a good file stages; one signed
+/// by a stranger, or a K2 release's file (signed for 0.46.20), is refused
+/// exactly like it would be from dl.k5.dev. When dl.k5.dev answers with a
+/// file the check refuses, GitHub is never asked. (The mapping is K5's,
+/// passed in, so this runs in every brand's build.)
+#[test]
+fn h7_a_github_fallback_download_gets_the_primarys_checks() {
+    use k2_core::update_fallback::{fallback_for_with, fetch_with_fallback, FetchFail, Feeds};
+    let _home = crate::test_support::TempHome::new();
+    let _jobs = ur::clear_jobs_for_test();
+    let _db = k2_core::db::scoped_for_test();
+    const K5: Feeds<'static> = Feeds {
+        app_feed: Some("https://dl.k5.dev/k5/releases/latest/download/latest.json"),
+        daemon_feed: "https://dl.k5.dev/k5/releases/latest/download/daemon-latest.json",
+        downloads: "https://dl.k5.dev/k5/releases/download",
+        repo: "Alakazam-211/K2",
+    };
+    let k = key("h7-signer");
+    let stranger = key("h7-stranger");
+    let keys = [k.trusted()];
+    let version = "0.47.1";
+    let asset = ur::daemon_asset_name(&ur::platform_key());
+    let bin = b"the new K5 daemon".to_vec();
+    let art = Artifact {
+        url: format!("{}/v{version}/{asset}", K5.downloads),
+        sig: format!("{}/v{version}/{asset}.sig", K5.downloads),
+        sha256: format!("{:x}", Sha256::digest(&bin)),
+        sig2: Some(format!("{}/v{version}/{asset}.sig2", K5.downloads)),
+    };
+    let gh_bin = format!("https://github.com/Alakazam-211/K2/releases/download/v{version}/{asset}");
+    let gh_sig = format!("{gh_bin}.sig2");
+
+    // dl.k5.dev down; GitHub serves `sig`.
+    let via_github = |sig: Vec<u8>| {
+        let (gh_bin, gh_sig, bin) = (gh_bin.clone(), gh_sig.clone(), bin.clone());
+        move |url: &str| -> Result<Vec<u8>, String> {
+            fetch_with_fallback(
+                url,
+                |u| fallback_for_with(&K5, u),
+                |_| Err(FetchFail::Unanswered("request failed: dl.k5.dev timed out".into())),
+                |g| match g {
+                    g if g == gh_bin => Ok(bin.clone()),
+                    g if g == gh_sig => Ok(sig.clone()),
+                    other => panic!("the fallback fetched {other}"),
+                },
+            )
+            .map(|(b, _)| b)
+        }
+    };
+    let cases: Vec<(&str, Vec<u8>, Option<&str>)> = vec![
+        ("signed by our key for this version", k.sign(&bin, version), None),
+        ("signed by a key this daemon doesn't trust", stranger.sign(&bin, version), Some(store::RESULT_BAD_SIG)),
+        ("a K2 release's signature (0.46.20)", k.sign(&bin, "0.46.20"), Some(store::RESULT_BAD_SIG)),
+        ("no signature at all", Vec::new(), Some(store::RESULT_BAD_SIG)),
+    ];
+    for (what, sig, refused) in cases {
+        let id = ur::create_job(version);
+        ur::run_download_stage_with(&keys, &via_github(sig), &id, &art, version);
+        let j = ur::get_job(&id).expect("job");
+        match refused {
+            None => assert_eq!(j.phase, Phase::Staged, "{what}: {:?}", j.error),
+            Some(result) => {
+                assert_eq!(j.phase, Phase::Failed, "{what}: refused");
+                assert!(j.staged_path.is_none(), "{what}: nothing staged");
+                let rows = rows_for(&id);
+                assert_eq!(rows.len(), 1, "{what}: {rows:?}");
+                assert_eq!(rows[0].result, result, "{what}: {:?}", j.error);
+            }
+        }
+    }
+
+    // dl.k5.dev answers with a file the check refuses: never GitHub.
+    let answered = |url: &str| -> Result<Vec<u8>, String> {
+        let bin = bin.clone();
+        let bad = stranger.sign(&bin, version);
+        fetch_with_fallback(
+            url,
+            |u| fallback_for_with(&K5, u),
+            |u| Ok(if u.ends_with(".sig2") { bad } else { bin }),
+            |g| panic!("dl.k5.dev answered; the fallback must not be asked ({g})"),
+        )
+        .map(|(b, _)| b)
+    };
+    let id = ur::create_job(version);
+    ur::run_download_stage_with(&keys, &answered, &id, &art, version);
+    let j = ur::get_job(&id).expect("job");
+    assert_eq!(j.phase, Phase::Failed, "a refused primary file is a refusal");
+    assert_eq!(rows_for(&id)[0].result, store::RESULT_BAD_SIG);
+}
+
 #[test]
 fn the_actor_is_the_owner_token_or_a_login_id() {
     let _home = crate::test_support::TempHome::new();

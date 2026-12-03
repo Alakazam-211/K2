@@ -3687,10 +3687,6 @@ mod tests {
         assert!(!k2_core::feedback_brief::assignee_required("fyi"));
     }
 
-    /// `assign` (owner / Connect door) refuses a NEW name that is not a
-    /// user here, and stores nothing; a name already on the ticket (a
-    /// login removed since) may stay, with the warning (POST-only: the GET
-    /// chain 405s).
     /// The people list can't be read: every name but the owner's is
     /// unknown (fails closed), never all known.
     #[test]
@@ -3702,6 +3698,10 @@ mod tests {
         assert!(read.is_empty(), "{read:?}");
     }
 
+    /// `assign` (owner / Connect door) refuses a NEW name that is not a
+    /// user here, and stores nothing; a name already on the ticket (a
+    /// login removed since) may stay, with the warning (POST-only: the GET
+    /// chain 405s).
     #[test]
     fn assign_refuses_a_new_unknown_user() {
         let (name, path) = unique("assign-unknown");

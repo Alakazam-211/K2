@@ -505,7 +505,9 @@ export function ConnectionsSection(): React.JSX.Element {
         await forgetPassword(id)
         await forgetToken(id)
       } else if (!sameLogin && existing) {
-        // Another login's (or the owner key's) remembered token goes too.
+        // Another login (or address): what was remembered for the old one,
+        // token and password, goes; the next sign-in is asked for.
+        await forgetPassword(id)
         await forgetToken(id)
       }
     }

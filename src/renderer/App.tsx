@@ -116,7 +116,7 @@ import { SendFeedbackHost } from './components/SendFeedback/SendFeedbackButton'
 import { openSendFeedback } from '@/stores/send-feedback'
 import { installBothShifts } from '@/lib/both-shifts'
 import { bootAppStores } from './boot-app-stores'
-import { applyAppZoomToDocument } from '@/lib/app-zoom'
+import { appZoomKey, applyAppZoomToDocument } from '@/lib/app-zoom'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { K5BridgeHostLazy } from '@/lib/k5-bridge/entry'
 import { applyK2Import } from '@/lib/k5-k2-import-apply'
@@ -626,19 +626,20 @@ function AppRoot(): React.JSX.Element {
       }
       // App chrome zoom — does NOT change terminal font settings; terminals
       // counter-scale via CSS so they stay under the Shift shortcuts above.
-      if (e.metaKey && !e.shiftKey && (e.key === '=' || e.key === '+' || e.code === 'Equal')) {
+      const zoomKey = appZoomKey(e)
+      if (zoomKey === 'in') {
         e.preventDefault()
         window.__k2Zoom = Math.min(Math.round(((window.__k2Zoom ?? 1) + 0.1) * 10) / 10, 2.0)
         applyK2Zoom()
         return
       }
-      if (e.metaKey && !e.shiftKey && (e.key === '-' || e.code === 'Minus')) {
+      if (zoomKey === 'out') {
         e.preventDefault()
         window.__k2Zoom = Math.max(Math.round(((window.__k2Zoom ?? 1) - 0.1) * 10) / 10, 0.5)
         applyK2Zoom()
         return
       }
-      if (e.metaKey && !e.shiftKey && e.key === '0') {
+      if (zoomKey === 'reset') {
         e.preventDefault()
         window.__k2Zoom = 1
         applyK2Zoom()

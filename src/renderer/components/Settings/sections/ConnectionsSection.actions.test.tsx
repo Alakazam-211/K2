@@ -27,8 +27,10 @@ vi.mock('@/lib/federation', async (orig) => ({
   isTrustedPeerHost: vi.fn(async () => net.paired),
 }))
 
+import { invoke } from '@tauri-apps/api/core'
 import { ConnectionsSection } from './ConnectionsSection'
-import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
+import { saveRememberedPassword, useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
+import { autoSignIn, savedPasswordFor } from '@/lib/auto-sign-in'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 
 const base: ConnectHost = {
@@ -252,6 +254,67 @@ describe('Edit on a server saved with only its key (Kessel Steward N1)', () => {
     useConnectHostStore.getState().addHost({ ...base, hostname: 'other.k2.dev', token: 'fresh' })
     const after = useConnectHostStore.getState().activeHost
     expect(after !== 'local' && after.token).toBe('fresh')
+  })
+
+  describe('the remembered password, Remember on', () => {
+    // An in-memory keychain behind the k2_secret_* commands.
+    const keychain = new Map<string, string>()
+    beforeEach(() => {
+      keychain.clear()
+      vi.mocked(invoke).mockImplementation((async (cmd: string, args?: Record<string, unknown>) => {
+        const k = `${String(args?.service)}|${String(args?.account)}`
+        if (cmd === 'k2_secret_set') keychain.set(k, String(args?.secret))
+        else if (cmd === 'k2_secret_get') return keychain.get(k) ?? null
+        else if (cmd === 'k2_secret_delete') keychain.delete(k)
+        return null
+      }) as never)
+    })
+    afterEach(() => {
+      vi.mocked(invoke).mockImplementation((async () => null) as never)
+    })
+
+    async function editTo(label: string, value: string): Promise<void> {
+      show(base)
+      await menuLabels()
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }))
+      fireEvent.change(await screen.findByLabelText(label), { target: { value } })
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      })
+    }
+
+    it('a new address without signing in: the old password goes, so no automatic login reaches the new address', async () => {
+      expect(await saveRememberedPassword(base.id, 'pw')).toBeNull()
+      expect(await savedPasswordFor(base)).toBe('pw')
+      await editTo('Address', 'other.k2.dev')
+      await waitFor(() => expect(useConnectHostStore.getState().hosts[0]?.hostname).toBe('other.k2.dev'))
+      const moved = useConnectHostStore.getState().hosts[0] as ConnectHost
+      await waitFor(async () => expect(await savedPasswordFor(moved)).toBeNull())
+      // What the pool's automatic login does (host-pool autoLogin): a
+      // password only if one is remembered, then the login POST.
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 500 }))
+      try {
+        const pw = await savedPasswordFor(moved)
+        if (pw !== null) await autoSignIn(moved, pw)
+        expect(fetchSpy.mock.calls.map((c) => String(c[0])).filter((u) => u.includes('other.k2.dev'))).toEqual([])
+      } finally {
+        fetchSpy.mockRestore()
+      }
+    })
+
+    it('a new username without signing in: the old password goes too', async () => {
+      expect(await saveRememberedPassword(base.id, 'pw')).toBeNull()
+      await editTo('Username', 'zoe')
+      await waitFor(() => expect(useConnectHostStore.getState().hosts[0]?.username).toBe('zoe'))
+      await waitFor(async () => expect(await savedPasswordFor(useConnectHostStore.getState().hosts[0] as ConnectHost)).toBeNull())
+    })
+
+    it('a rename (same login, same address) keeps the remembered password', async () => {
+      expect(await saveRememberedPassword(base.id, 'pw')).toBeNull()
+      await editTo('Name', 'z3 box')
+      await waitFor(() => expect(useConnectHostStore.getState().hosts[0]?.label).toBe('z3 box'))
+      expect(await savedPasswordFor(useConnectHostStore.getState().hosts[0] as ConnectHost)).toBe('pw')
+    })
   })
 
   it('an edit that keeps the same login keeps its session', async () => {

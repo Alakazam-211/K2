@@ -15,6 +15,16 @@
 // (globals.css): the window's width and height in CSS px at any zoom.
 
 /** The app zoom (1 = 100 %), 1 when unset or not a positive number. */
+/** The app chrome zoom keys (⌘= / ⌘- / ⌘0, no Shift, no Control: ⌃⌘0 is
+ *  Switch Home / Server, and ⌃⌘= / ⌃⌘- are not zoom either). */
+export function appZoomKey(e: Pick<KeyboardEvent, 'metaKey' | 'ctrlKey' | 'shiftKey' | 'key' | 'code'>): 'in' | 'out' | 'reset' | null {
+  if (!e.metaKey || e.shiftKey || e.ctrlKey) return null
+  if (e.key === '=' || e.key === '+' || e.code === 'Equal') return 'in'
+  if (e.key === '-' || e.code === 'Minus') return 'out'
+  if (e.key === '0') return 'reset'
+  return null
+}
+
 export function appZoom(): number {
   const z = typeof window !== 'undefined' ? window.__k2Zoom : undefined
   return typeof z === 'number' && Number.isFinite(z) && z > 0 ? z : 1

@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { appZoom, clientRectToCss, cssViewport, clientToCssPx, measuredScale } from './app-zoom'
+import { appZoom, appZoomKey, clientRectToCss, cssViewport, clientToCssPx, measuredScale } from './app-zoom'
 
 const W = 1400
 const H = 900
@@ -22,6 +22,25 @@ function setWindow(w: number, h: number): void {
 
 afterEach(() => {
   delete window.__k2Zoom
+})
+
+describe('the zoom keys', () => {
+  const k = (key: string, code: string, m: { ctrl?: boolean; shift?: boolean; meta?: boolean } = {}) =>
+    appZoomKey({ key, code, metaKey: m.meta ?? true, ctrlKey: m.ctrl ?? false, shiftKey: m.shift ?? false })
+  it('⌘0 resets, ⌘= zooms in, ⌘- zooms out', () => {
+    expect(k('0', 'Digit0')).toBe('reset')
+    expect(k('=', 'Equal')).toBe('in')
+    expect(k('-', 'Minus')).toBe('out')
+  })
+  it('⌃⌘0 (Switch Home / Server) never resets the zoom; nor ⌃⌘= / ⌃⌘- zoom', () => {
+    expect(k('0', 'Digit0', { ctrl: true })).toBeNull()
+    expect(k('=', 'Equal', { ctrl: true })).toBeNull()
+    expect(k('-', 'Minus', { ctrl: true })).toBeNull()
+  })
+  it('Shift (terminal font size) and no ⌘: not zoom', () => {
+    expect(k('0', 'Digit0', { shift: true })).toBeNull()
+    expect(k('0', 'Digit0', { meta: false })).toBeNull()
+  })
 })
 
 describe('appZoom', () => {

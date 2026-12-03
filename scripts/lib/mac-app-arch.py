@@ -11,8 +11,9 @@ regular file in <app> (symlinks are not followed) and, for each Mach-O
 x86_64h). A universal (fat) file is refused (every 0xCAFEBABE/0xCAFEBABF
 file, whatever its slice count), with one exception in the arm64 app:
 Contents/MacOS/k5-cli, the k5 command's program, universal (exactly arm64 +
-x86_64) as it has shipped since 0.46.15. The Intel app has no exception. An
-unreadable directory refuses.
+x86_64) as it has shipped since 0.46.15. The Intel app has no exception. A
+big-endian Mach-O (0xFEEDFACF / 0xFEEDFACE) is refused. An unreadable
+directory or file refuses (one FATAL line).
 
 scripts/k2sign/k2sign.py runs the same rule on the update bundle it signs
 (mach_o_arch_problems there; tests/packaging/mac-app-arch.sh holds the two
@@ -26,6 +27,7 @@ import sys
 
 MH_MAGIC_64 = b"\xcf\xfa\xed\xfe"
 MH_MAGIC_32 = b"\xce\xfa\xed\xfe"
+MH_CIGAM = (b"\xfe\xed\xfa\xcf", b"\xfe\xed\xfa\xce")  # big-endian 64 / 32
 FAT_MAGIC = b"\xca\xfe\xba\xbe"
 FAT_MAGIC_64 = b"\xca\xfe\xba\xbf"
 CPU = {"x86_64": 0x01000007, "arm64": 0x0100000C}
@@ -50,9 +52,11 @@ def name(cpu, sub):
 
 def kind(head):
     """('thin', (cputype, subtype)) | ('fat', magic, n, [(cputype, subtype)])
-    | ('32',) | ('short',) | None (not Mach-O). Every 0xCAFEBABE /
+    | ('32',) | ('big',) | ('short',) | None (not Mach-O). Every 0xCAFEBABE /
     0xCAFEBABF file is a universal file, whatever its slice count: no app of
     ours ships a Java class file (which shares the magic)."""
+    if head[:4] in MH_CIGAM:
+        return ("big",)
     if head[:4] == MH_MAGIC_64:
         if len(head) < 12:
             return ("short",)
@@ -84,8 +88,11 @@ def problems(app, arch):
             path = os.path.join(root, f)
             if os.path.islink(path) or not os.path.isfile(path):
                 continue
-            with open(path, "rb") as fh:
-                head = fh.read(8 + 32 * 8)
+            try:
+                with open(path, "rb") as fh:
+                    head = fh.read(8 + 32 * 8)
+            except OSError as e:
+                raise Unreadable(f"cannot read {os.path.relpath(path, app)} ({e.strerror})")
             k = kind(head)
             if k is None:
                 continue
@@ -99,6 +106,8 @@ def problems(app, arch):
                 out.append(f"{rel}: a truncated Mach-O")
             elif k[0] == "32":
                 out.append(f"{rel}: a 32-bit Mach-O")
+            elif k[0] == "big":
+                out.append(f"{rel}: a big-endian Mach-O")
             else:
                 _, magic, n, slices = k
                 if (arch == "arm64" and rel in ARM64_UNIVERSAL_OK and magic == FAT_MAGIC and n == 2

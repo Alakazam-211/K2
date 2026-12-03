@@ -11,7 +11,8 @@
 # (Steward 12-03) any 0xCAFEBABE file whatever its slice count (a Java class
 # file's version word, 9 slices), a FAT_MAGIC_64 file, the wrong subtype
 # (x86_64h, arm64e), a k5-cli with a third or wrong slice, an unreadable
-# directory.
+# directory; (Steward 12-03, round 3) a big-endian Mach-O (64- and 32-bit),
+# an unreadable file (one FATAL line from each, never a traceback).
 # Allowed: the Apple silicon app's universal k5-cli (exactly arm64 + x86_64),
 # a symlink to a wrong-arch file outside.
 #
@@ -35,6 +36,9 @@ lipo -create -output "$work/fat" "$work/arm" "$work/x64" || { echo "FAIL: lipo";
 printf '\xce\xfa\xed\xfe\x07\x00\x00\x00' > "$work/m32"
 # A Java class file: 0xCAFEBABE then a class version (not a slice count).
 printf '\xca\xfe\xba\xbe\x00\x00\x00\x34' > "$work/java"
+# Big-endian Mach-O headers (MH_CIGAM_64 / MH_CIGAM, PowerPC order).
+printf '\xfe\xed\xfa\xcf\x01\x00\x00\x12\x00\x00\x00\x00' > "$work/be64"
+printf '\xfe\xed\xfa\xce\x00\x00\x00\x12\x00\x00\x00\x00' > "$work/be32"
 # 0xCAFEBABE with 9 slices (above the old "0 < n <= 8" window that skipped
 # a file as Java): the slice table is arm64 entries, 20 bytes each.
 python3 -I -c 'import struct,sys; open(sys.argv[1],"wb").write(b"\xca\xfe\xba\xbe" + struct.pack(">I", 9) + b"".join(struct.pack(">IIIII", 0x0100000C, 0, 4096 * (i + 1), 16, 12) for i in range(9)))' "$work/fat9"
@@ -62,14 +66,23 @@ mkapp() { # <dir> <main program> [<rel>=<file> ...]
 verdict() {
     local a b
     if python3 -I "$ROOT/scripts/lib/mac-app-arch.py" "$1" "$2" > "$work/py.out" 2>&1; then a=ok; else a=refused; fi
-    if python3 -I -c 'import sys; sys.path.insert(0, sys.argv[1]); import k2sign; p = k2sign.mach_o_arch_problems(sys.argv[2], sys.argv[3]); print("\n".join(p)); sys.exit(1 if p else 0)' \
+    # The signer's refusal as the signer prints it (a Refused is a FATAL
+    # line there, never an internal error).
+    if python3 -I -c '
+import sys; sys.path.insert(0, sys.argv[1]); import k2sign
+try:
+    p = k2sign.mach_o_arch_problems(sys.argv[2], sys.argv[3])
+except k2sign.Refused as e:
+    p = ["refused: %s" % e]
+print("\n".join(p)); sys.exit(1 if p else 0)' \
         "$ROOT/scripts/k2sign" "$1" "$2" > "$work/sign.out" 2>&1; then b=ok; else b=refused; fi
     if [ "$a" != "$b" ]; then echo "disagree:$a/$b"; else echo "$a"; fi
 }
 expect() { # <label> <want ok|refused> <app> <arch> [text]
     local got
     got="$(verdict "$3" "$4")"
-    if [ "$got" = "$2" ] && { [ -z "${5:-}" ] || grep -qF -- "$5" "$work/py.out" "$work/sign.out"; }; then
+    if [ "$got" = "$2" ] && { [ -z "${5:-}" ] || { grep -qF -- "$5" "$work/py.out" && grep -qF -- "$5" "$work/sign.out"; }; } \
+        && ! grep -q Traceback "$work/py.out" "$work/sign.out"; then
         ok "$1"
     else
         bad "$1" "got $got; mac-app-arch.py: $(cat "$work/py.out"); signer: $(cat "$work/sign.out")"
@@ -101,6 +114,14 @@ cp "$work/arm" "$work/i11/K5.app/Contents/Resources/locked/hidden"
 chmod 000 "$work/i11/K5.app/Contents/Resources/locked"
 expect "an unreadable directory (it could hide a wrong-arch program): refused" refused "$work/i11/K5.app" x86_64 "cannot read"
 chmod 755 "$work/i11/K5.app/Contents/Resources/locked"
+mkapp "$work/i12/K5.app" "$work/x64" "Contents/Resources/locked-file=$work/arm"
+chmod 000 "$work/i12/K5.app/Contents/Resources/locked-file"
+expect "an unreadable file: refused with one line, no traceback" refused "$work/i12/K5.app" x86_64 "cannot read Contents/Resources/locked-file"
+chmod 644 "$work/i12/K5.app/Contents/Resources/locked-file"
+mkapp "$work/i13/K5.app" "$work/x64" "Contents/Resources/ppc=$work/be64"
+expect "a big-endian 64-bit Mach-O: refused" refused "$work/i13/K5.app" x86_64 "Contents/Resources/ppc: a big-endian Mach-O"
+mkapp "$work/i14/K5.app" "$work/x64" "Contents/Resources/ppc=$work/be32"
+expect "a big-endian 32-bit Mach-O: refused" refused "$work/i14/K5.app" x86_64 "Contents/Resources/ppc: a big-endian Mach-O"
 mkapp "$work/i7/K5.app" "$work/x64"
 ln -s "$work/arm" "$work/i7/K5.app/Contents/MacOS/link-out"
 expect "a symlink is not followed: passes" ok "$work/i7/K5.app" x86_64

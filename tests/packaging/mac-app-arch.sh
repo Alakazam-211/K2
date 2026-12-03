@@ -7,9 +7,13 @@
 #
 # Bites: an arm64 program in the Intel app, a universal file in it (k5-cli
 # included), an x86_64 program in the Apple silicon app, a universal file
-# there other than k5-cli, a 32-bit Mach-O, an app with no Mach-O at all.
-# Allowed: the Apple silicon app's universal k5-cli, a Java class file
-# (0xCAFEBABE) that isn't a Mach-O, a symlink to a wrong-arch file outside.
+# there other than k5-cli, a 32-bit Mach-O, an app with no Mach-O at all;
+# (Steward 12-03) any 0xCAFEBABE file whatever its slice count (a Java class
+# file's version word, 9 slices), a FAT_MAGIC_64 file, the wrong subtype
+# (x86_64h, arm64e), a k5-cli with a third or wrong slice, an unreadable
+# directory.
+# Allowed: the Apple silicon app's universal k5-cli (exactly arm64 + x86_64),
+# a symlink to a wrong-arch file outside.
 #
 # Needs a Mac with Xcode's clang (builds both archs; nothing is run).
 # Run with: bash tests/packaging/mac-app-arch.sh
@@ -31,6 +35,16 @@ lipo -create -output "$work/fat" "$work/arm" "$work/x64" || { echo "FAIL: lipo";
 printf '\xce\xfa\xed\xfe\x07\x00\x00\x00' > "$work/m32"
 # A Java class file: 0xCAFEBABE then a class version (not a slice count).
 printf '\xca\xfe\xba\xbe\x00\x00\x00\x34' > "$work/java"
+# 0xCAFEBABE with 9 slices (above the old "0 < n <= 8" window that skipped
+# a file as Java): the slice table is arm64 entries, 20 bytes each.
+python3 -I -c 'import struct,sys; open(sys.argv[1],"wb").write(b"\xca\xfe\xba\xbe" + struct.pack(">I", 9) + b"".join(struct.pack(">IIIII", 0x0100000C, 0, 4096 * (i + 1), 16, 12) for i in range(9)))' "$work/fat9"
+# The wrong subtypes: x86_64h (Haswell+ only) and arm64e.
+cc -arch x86_64h -mmacosx-version-min=11.0 -o "$work/x64h" "$work/p.c" || { echo "FAIL: cc x86_64h"; exit 1; }
+cc -arch arm64e -o "$work/arm64e" "$work/p.c" || { echo "FAIL: cc arm64e"; exit 1; }
+lipo -create -fat64 -output "$work/fat64" "$work/arm" "$work/x64" || { echo "FAIL: lipo -fat64"; exit 1; }
+lipo -create -output "$work/fat3" "$work/arm" "$work/x64" "$work/x64h" || { echo "FAIL: lipo three slices"; exit 1; }
+lipo -create -output "$work/fat-e" "$work/arm64e" "$work/x64" || { echo "FAIL: lipo arm64e"; exit 1; }
+lipo -create -output "$work/fat-h" "$work/arm" "$work/x64h" || { echo "FAIL: lipo x86_64h"; exit 1; }
 
 mkapp() { # <dir> <main program> [<rel>=<file> ...]
     local d="$1" main="$2" kv
@@ -74,7 +88,19 @@ expect "an arm64 program inside the nested daemon helper: refused" refused "$wor
 mkapp "$work/i5/K5.app" "$work/x64" "Contents/MacOS/old=$work/m32"
 expect "a 32-bit Mach-O: refused" refused "$work/i5/K5.app" x86_64 "a 32-bit Mach-O"
 mkapp "$work/i6/K5.app" "$work/x64" "Contents/Resources/A.class=$work/java"
-expect "a Java class file (0xCAFEBABE, not a Mach-O): passes" ok "$work/i6/K5.app" x86_64
+expect "a 0xCAFEBABE file with a class-version word (52 'slices'): refused (no app of ours ships Java)" refused "$work/i6/K5.app" x86_64 "Contents/Resources/A.class: a universal file (52 slices)"
+mkapp "$work/i8/K5.app" "$work/x64" "Contents/Resources/x.bin=$work/fat9"
+expect "a 9-slice universal file: refused" refused "$work/i8/K5.app" x86_64 "Contents/Resources/x.bin: a universal file (9 slices)"
+mkapp "$work/i9/K5.app" "$work/x64" "Contents/MacOS/k2-node=$work/x64h"
+expect "an x86_64h program (older Intel Macs can't run it): refused" refused "$work/i9/K5.app" x86_64 "Contents/MacOS/k2-node: a x86_64 subtype 8 Mach-O"
+mkapp "$work/i10/K5.app" "$work/x64" "Contents/MacOS/k2-node=$work/fat64"
+expect "a FAT_MAGIC_64 universal file: refused" refused "$work/i10/K5.app" x86_64 "Contents/MacOS/k2-node: a universal file (x86_64, arm64)"
+mkapp "$work/i11/K5.app" "$work/x64"
+mkdir -p "$work/i11/K5.app/Contents/Resources/locked"
+cp "$work/arm" "$work/i11/K5.app/Contents/Resources/locked/hidden"
+chmod 000 "$work/i11/K5.app/Contents/Resources/locked"
+expect "an unreadable directory (it could hide a wrong-arch program): refused" refused "$work/i11/K5.app" x86_64 "cannot read"
+chmod 755 "$work/i11/K5.app/Contents/Resources/locked"
 mkapp "$work/i7/K5.app" "$work/x64"
 ln -s "$work/arm" "$work/i7/K5.app/Contents/MacOS/link-out"
 expect "a symlink is not followed: passes" ok "$work/i7/K5.app" x86_64
@@ -88,6 +114,18 @@ mkapp "$work/a3/K5.app" "$work/arm" "Contents/MacOS/frpc=$work/x64"
 expect "an x86_64 program: refused" refused "$work/a3/K5.app" arm64 "Contents/MacOS/frpc: a x86_64 Mach-O"
 mkapp "$work/a4/K5.app" "$work/arm"
 expect "the Intel app's rule on the Apple silicon app: refused" refused "$work/a4/K5.app" x86_64 "a arm64 Mach-O"
+mkapp "$work/a5/K5.app" "$work/arm" "Contents/MacOS/k2-menubar=$work/arm64e"
+expect "an arm64e program: refused" refused "$work/a5/K5.app" arm64 "Contents/MacOS/k2-menubar: a arm64 subtype 2 Mach-O"
+mkapp "$work/a6/K5.app" "$work/arm" "Contents/MacOS/k5-cli=$work/fat3"
+expect "a k5-cli with a third slice (x86_64h): refused" refused "$work/a6/K5.app" arm64 "Contents/MacOS/k5-cli: a universal file"
+mkapp "$work/a7/K5.app" "$work/arm" "Contents/MacOS/k5-cli=$work/fat-e"
+expect "a k5-cli of arm64e + x86_64: refused" refused "$work/a7/K5.app" arm64 "Contents/MacOS/k5-cli: a universal file"
+mkapp "$work/a8/K5.app" "$work/arm" "Contents/MacOS/k5-cli=$work/fat-h"
+expect "a k5-cli of arm64 + x86_64h: refused" refused "$work/a8/K5.app" arm64 "Contents/MacOS/k5-cli: a universal file"
+mkapp "$work/a9/K5.app" "$work/arm" "Contents/MacOS/k5-cli=$work/fat64"
+expect "a k5-cli in the FAT_MAGIC_64 form (shipped k5-cli is the 32-bit fat header): refused" refused "$work/a9/K5.app" arm64 "Contents/MacOS/k5-cli: a universal file"
+mkapp "$work/a10/K5.app" "$work/arm" "Contents/MacOS/k5-cli=$work/fat9"
+expect "a 9-slice k5-cli: refused" refused "$work/a10/K5.app" arm64 "Contents/MacOS/k5-cli: a universal file (9 slices)"
 
 echo "No program at all:"
 mkdir -p "$work/e/K5.app/Contents/Resources" && printf 'x\n' > "$work/e/K5.app/Contents/Resources/x"

@@ -7,9 +7,12 @@ Usage: mac-app-arch.py <app> <x86_64|arm64>
 universal app): the Apple silicon app and the Intel app. This reads every
 regular file in <app> (symlinks are not followed) and, for each Mach-O
 (executables, libraries, nested helper apps), requires a thin 64-bit file of
-<arch>. A universal (fat) file is refused, with one exception in the arm64
-app: Contents/MacOS/k5-cli, the k5 command's program, universal (arm64 +
-x86_64) as it has shipped since 0.46.15. The Intel app has no exception.
+<arch>, with that CPU's one subtype (arm64, never arm64e; x86_64, never
+x86_64h). A universal (fat) file is refused (every 0xCAFEBABE/0xCAFEBABF
+file, whatever its slice count), with one exception in the arm64 app:
+Contents/MacOS/k5-cli, the k5 command's program, universal (exactly arm64 +
+x86_64) as it has shipped since 0.46.15. The Intel app has no exception. An
+unreadable directory refuses.
 
 scripts/k2sign/k2sign.py runs the same rule on the update bundle it signs
 (mach_o_arch_problems there; tests/packaging/mac-app-arch.sh holds the two
@@ -27,36 +30,56 @@ FAT_MAGIC = b"\xca\xfe\xba\xbe"
 FAT_MAGIC_64 = b"\xca\xfe\xba\xbf"
 CPU = {"x86_64": 0x01000007, "arm64": 0x0100000C}
 NAMES = {v: k for k, v in CPU.items()}
-# The one universal file the Apple silicon app may carry.
+# The one subtype each CPU may carry: arm64 ALL (not arm64e) and x86_64 ALL
+# (not x86_64h, Haswell and later only, which an older Intel Mac can't run).
+# The top byte holds capability bits (LIB64 on x86_64 executables): masked.
+SUBTYPE = {0x0100000C: 0, 0x01000007: 3}
+SUBTYPE_MASK = 0x00FFFFFF
+# The one universal file the Apple silicon app may carry, with exactly these
+# two slices (cputype, subtype). A code constant, never a setting.
 ARM64_UNIVERSAL_OK = {"Contents/MacOS/k5-cli"}
+ARM64_UNIVERSAL_SLICES = [(0x01000007, 3), (0x0100000C, 0)]
+
+
+def name(cpu, sub):
+    n = NAMES.get(cpu, hex(cpu))
+    if cpu in SUBTYPE and sub & SUBTYPE_MASK != SUBTYPE[cpu]:
+        n += f" subtype {sub & SUBTYPE_MASK}"
+    return n
 
 
 def kind(head):
-    """('thin', cputype) | ('fat', [cputypes]) | ('32', None) | None (not Mach-O)."""
-    if head[:4] == MH_MAGIC_64 and len(head) >= 8:
-        return ("thin", struct.unpack("<I", head[4:8])[0])
+    """('thin', (cputype, subtype)) | ('fat', magic, n, [(cputype, subtype)])
+    | ('32',) | ('short',) | None (not Mach-O). Every 0xCAFEBABE /
+    0xCAFEBABF file is a universal file, whatever its slice count: no app of
+    ours ships a Java class file (which shares the magic)."""
+    if head[:4] == MH_MAGIC_64:
+        if len(head) < 12:
+            return ("short",)
+        return ("thin", struct.unpack("<II", head[4:12]))
     if head[:4] == MH_MAGIC_32:
-        return ("32", None)
-    if head[:4] in (FAT_MAGIC, FAT_MAGIC_64) and len(head) >= 8:
-        (n,) = struct.unpack(">I", head[4:8])
-        # A Java class file shares 0xCAFEBABE; its next word (the class
-        # version) is far above any real slice count.
-        if 0 < n <= 8:
-            step = 20 if head[:4] == FAT_MAGIC else 32
-            types = []
-            for i in range(n):
-                at = 8 + step * i
-                if len(head) < at + 4:
-                    return ("fat", None)
-                types.append(struct.unpack(">I", head[at:at + 4])[0])
-            return ("fat", types)
+        return ("32",)
+    if head[:4] in (FAT_MAGIC, FAT_MAGIC_64):
+        (n,) = struct.unpack(">I", head[4:8]) if len(head) >= 8 else (0,)
+        step = 20 if head[:4] == FAT_MAGIC else 32
+        slices = [struct.unpack(">II", head[8 + step * i:16 + step * i]) for i in range(min(n, 8))
+                  if len(head) >= 16 + step * i]
+        return ("fat", head[:4], n, slices)
     return None
+
+
+class Unreadable(Exception):
+    pass
 
 
 def problems(app, arch):
     want = CPU[arch]
     out, seen = [], 0
-    for root, dirs, files in os.walk(app):
+
+    def unreadable(e):
+        raise Unreadable(f"cannot read {e.filename} ({e.strerror})")
+
+    for root, dirs, files in os.walk(app, onerror=unreadable):
         for f in files:
             path = os.path.join(root, f)
             if os.path.islink(path) or not os.path.isfile(path):
@@ -69,15 +92,19 @@ def problems(app, arch):
             seen += 1
             rel = os.path.relpath(path, app)
             if k[0] == "thin":
-                if k[1] != want:
-                    out.append(f"{rel}: a {NAMES.get(k[1], hex(k[1]))} Mach-O in the {arch} app")
+                cpu, sub = k[1]
+                if cpu != want or sub & SUBTYPE_MASK != SUBTYPE[want]:
+                    out.append(f"{rel}: a {name(cpu, sub)} Mach-O in the {arch} app")
+            elif k[0] == "short":
+                out.append(f"{rel}: a truncated Mach-O")
             elif k[0] == "32":
                 out.append(f"{rel}: a 32-bit Mach-O")
             else:
-                types = sorted(k[1] or [])
-                if arch == "arm64" and rel in ARM64_UNIVERSAL_OK and types == sorted(CPU.values()):
+                _, magic, n, slices = k
+                if (arch == "arm64" and rel in ARM64_UNIVERSAL_OK and magic == FAT_MAGIC and n == 2
+                        and sorted((c, s & SUBTYPE_MASK) for c, s in slices) == ARM64_UNIVERSAL_SLICES):
                     continue
-                shown = ", ".join(NAMES.get(t, hex(t)) for t in types) or "unreadable"
+                shown = ", ".join(name(c, s) for c, s in slices) if 0 < n <= 8 else f"{n} slices"
                 out.append(f"{rel}: a universal file ({shown}); the {arch} app carries thin {arch} files only")
     return out, seen
 
@@ -86,7 +113,11 @@ def main(argv):
     if len(argv) != 3 or argv[2] not in CPU or not os.path.isdir(argv[1]):
         print("usage: mac-app-arch.py <app> <x86_64|arm64>", file=sys.stderr)
         return 2
-    found, seen = problems(argv[1], argv[2])
+    try:
+        found, seen = problems(argv[1], argv[2])
+    except Unreadable as e:
+        print(f"FATAL: {argv[1]}: {e}", file=sys.stderr)
+        return 1
     if seen == 0:
         found.append("no Mach-O at all")
     if found:

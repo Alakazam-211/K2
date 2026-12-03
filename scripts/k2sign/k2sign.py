@@ -95,7 +95,7 @@ POLICY_KEYS = {
     "compute_secret_env_optional", "compute_dual_names", "compute_receipt_max_hours",
     "compute_argv_aarch64", "compute_needs_aarch64", "compute_dual_names_aarch64",
     "compute_aarch64_zig_sha256", "compute_aarch64_zigbuild_sha256", "require", "require_attest",
-    "mac_apps", "k5_assets.u1", "k5_assets.u2", "k5_windows_assets", "mac_apps_x64",
+    "mac_apps", "k5_assets.u1", "k5_assets.u2", "k5_windows_assets", "mac_apps_x64", "mac_apps_handover",
 }
 # Policy keys a policy file older than them may leave out: the strictest value.
 # require: the check and view a release approval needs (prd-signed-approvals-v1
@@ -104,9 +104,11 @@ POLICY_KEYS = {
 # knows K2's app only, and signs no K5 name.
 # mac_apps_x64 (0.47.0): the Mac apps that also ship an Intel (x86_64) build;
 # a policy from before it signs no Intel file.
+# mac_apps_handover (0.47.0): the Mac apps that carry the handover's
+# receiver, <name> Handover.app; a policy from before it lets no app carry one.
 POLICY_DEFAULTS = {"require": "biometric device", "require_attest": "production",
                    "mac_apps": "K2:dev.k2.app", "k5_assets.u1": "", "k5_assets.u2": "", "k5_windows_assets": "",
-                   "mac_apps_x64": ""}
+                   "mac_apps_x64": "", "mac_apps_handover": ""}
 LINUX_DAEMONS = {"k2-daemon-linux-x86_64": "x86_64", "k2-daemon-linux-aarch64": "aarch64"}
 # The k5 command's program (crates/k5-cli), installed beside the Linux daemon
 # in /usr/bin by install-daemon.sh as root: signed with the same U2 key, from
@@ -121,10 +123,20 @@ ELF_MACHINES = {"x86_64": 62, "aarch64": 183}
 # Rosson 12-03: a separate x86_64 build, never universal).
 MAC_DAEMONS = {"k2-daemon-macos-aarch64": "aarch64", "k2-daemon-macos-x86_64": "x86_64"}
 MAC_DAEMON = "k2-daemon-macos-aarch64"
+MAC_DAEMON_X64 = "k2-daemon-macos-x86_64"
 # K2 Screen.app, the remote desktop helper (prd-remote-desktop-tab-v1 D3):
 # the one K2 process that holds Screen Recording and Accessibility. Its
 # bundle's name and id come from the app (mac_apps); its program is k2-deskd.
 SCREEN_EXE = "k2-deskd"
+# <name> Handover.app (0.47.0, the K2 -> K5 handover's receiver, K5 only):
+# Contents/Helpers/<name> Handover.app running k5-handover, its bundle id
+# and signing identifier <id>.handover. K2 0.46.20 serves the handover only
+# to it, and checks what this checks: our team, the hardened runtime with
+# the hard and kill flags (and library validation), no entitlements at all,
+# a signed version (here: this release's). An app policy mac_apps_handover
+# doesn't name must carry none.
+HANDOVER_EXE = "k5-handover"
+HANDOVER_FLAGS = ("runtime", "kill", "hard", "library-validation")
 # Entitlements it must never carry: anything that lets another process
 # attach to it or load code into it would hand out both grants.
 SCREEN_FORBIDDEN = (
@@ -573,6 +585,9 @@ def load_policy(ctx):
         k, v = (x.strip() for x in line.split("=", 1))
         if k not in POLICY_KEYS:
             raise Refused("policy: unknown key %r" % k)
+        # A second line for a key would silently replace the first.
+        if k in pol:
+            raise Refused("policy: key %r appears twice" % k)
         pol[k] = v
     for k, v in POLICY_DEFAULTS.items():
         pol.setdefault(k, v)
@@ -611,6 +626,13 @@ def load_policy(ctx):
                 raise Refused("policy: %s may not list %s (a web-bundle manifest is web-bundle-manifest-<%s>.json, "
                               "in assets.u2 only)" % (k, a, "|".join(WEB_BRANDS)))
     apps = mac_apps(pol)
+    names = [x["name"] for x in apps.values()]
+    hand = pol["mac_apps_handover"].split()
+    for i, n in enumerate(hand):
+        if n not in names:
+            raise Refused("policy: mac_apps_handover names %s, which mac_apps doesn't list" % n)
+        if n in hand[:i]:
+            raise Refused("policy: mac_apps_handover lists %s twice" % n)
     # A Mac update bundle or macOS daemon the asset lists name must be one the
     # signer has an evidence rule for (an Intel bundle needs mac_apps_x64).
     for k in ("assets.u1", "assets.u2", "k5_assets.u1", "k5_assets.u2"):
@@ -619,6 +641,12 @@ def load_policy(ctx):
                 raise Refused("policy: %s lists %s, which neither mac_apps nor mac_apps_x64 makes" % (k, a))
             if a.startswith("k2-daemon-macos-") and a not in MAC_DAEMONS:
                 raise Refused("policy: %s lists %s, which is not a macOS daemon the signer checks" % (k, a))
+    # The Intel Mac's daemon exists only beside an app with an Intel build:
+    # its k2-ptyd is checked against that app's id (mac_daemon_ptyd_id).
+    for k in ("assets.u1", "assets.u2", "k5_assets.u1", "k5_assets.u2", "windows_assets", "k5_windows_assets",
+              "compute_assets"):
+        if MAC_DAEMON_X64 in pol[k].split() and not pol["mac_apps_x64"].split():
+            raise Refused("policy: %s lists %s, but mac_apps_x64 names no app with an Intel build" % (k, MAC_DAEMON_X64))
     for k in ("k5_assets.u1", "k5_assets.u2", "k5_windows_assets"):
         for a in pol[k].split():
             if not ASSET_RE.match(a.replace("{version}", "0.0.0")):
@@ -666,12 +694,16 @@ def mac_apps(pol):
     if not apps:
         raise Refused("policy: mac_apps must list at least one app")
     by_name = {a["name"]: a for a in apps.values()}
-    for name in pol.get("mac_apps_x64", "").split():
+    x64 = pol.get("mac_apps_x64", "").split()
+    for i, name in enumerate(x64):
         if name not in by_name:
             raise Refused("policy: mac_apps_x64 names %s, which mac_apps doesn't list" % name)
+        if name in x64[:i]:
+            raise Refused("policy: mac_apps_x64 lists %s twice" % name)
         asset = name + "_x64.app.tar.gz"
         if asset in apps:
-            raise Refused("policy: mac_apps_x64 lists %s twice" % name)
+            raise Refused("policy: mac_apps_x64's %s would ship %s, which is already the update bundle of "
+                          "mac_apps' %s_x64" % (name, asset, name))
         apps[asset] = dict(by_name[name], arch="x86_64")
     return apps
 
@@ -1206,10 +1238,59 @@ def app_evidence(ctx, pol, version, path, d, app):
     if not os.path.isfile(ptyd) or not codesign_ok(ctx, pol, ptyd, bid + ".ptyd"):
         raise Refused("%s has no k2-ptyd signed by team %s" % (appdir, team))
     screen_evidence(ctx, pol, a, app)
+    handover_evidence(ctx, pol, version, a, app)
     if app["cli"]:
         cli = os.path.join(a, "Contents", "MacOS", K5_CLI_EXE)
         if not os.path.isfile(cli) or not codesign_ok(ctx, pol, cli, app["cli"]):
             raise Refused("%s has no %s signed by team %s as %s" % (appdir, K5_CLI_EXE, team, app["cli"]))
+
+
+def handover_evidence(ctx, pol, version, a, app):
+    """<name> Handover.app: present, and locked down as K2 0.46.20 checks it,
+    in an app policy mac_apps_handover names (both its bundles: the arch
+    rule already holds its program to the bundle's arch); absent (no
+    Handover app, no k5-handover anywhere) in every other app. The outer
+    --deep check proved its signature valid and sealed in the app, and the
+    app's notarization covers it."""
+    import plistlib
+    team = pol["apple_team"]
+    appdir, h_app, h_id = app["name"] + ".app", app["name"] + " Handover.app", app["id"] + ".handover"
+    if app["name"] not in pol["mac_apps_handover"].split():
+        def unreadable(e):
+            raise Refused("%s: cannot read %s (%s)" % (appdir, e.filename, e.strerror))
+        for root, dirs, files in os.walk(a, onerror=unreadable):
+            for n in dirs + files:
+                if n.endswith(" Handover.app") or n == HANDOVER_EXE:
+                    raise Refused("%s carries %s: only an app policy mac_apps_handover names carries the "
+                                  "handover's receiver" % (appdir, os.path.relpath(os.path.join(root, n), a)))
+        return
+    h = os.path.join(a, "Contents", "Helpers", h_app)
+    exe = os.path.join(h, "Contents", "MacOS", HANDOVER_EXE)
+    if not os.path.isdir(h) or os.path.islink(h) or not os.path.isfile(exe) or os.path.islink(exe):
+        raise Refused("%s has no %s with %s (the handover's receiver)" % (appdir, h_app, HANDOVER_EXE))
+    try:
+        info = plistlib.load(open(os.path.join(h, "Contents", "Info.plist"), "rb"))
+    except Exception:
+        raise Refused("%s has no readable Info.plist" % h_app)
+    if info.get("CFBundleIdentifier") != h_id or info.get("CFBundleExecutable") != HANDOVER_EXE:
+        raise Refused("%s must be %s running %s (it is %s running %s)"
+                      % (h_app, h_id, HANDOVER_EXE, info.get("CFBundleIdentifier"), info.get("CFBundleExecutable")))
+    if info.get("CFBundleVersion") != version or info.get("CFBundleShortVersionString") != version:
+        raise Refused("%s is %s (%s), session is %s" % (h_app, info.get("CFBundleShortVersionString"),
+                                                        info.get("CFBundleVersion"), version))
+    if not codesign_ok(ctx, pol, h, h_id):
+        raise Refused("%s has no %s signed by team %s as %s" % (appdir, h_app, team, h_id))
+    rc, out, err = run(["/usr/bin/codesign", "-dv", h])
+    m = re.search(rb"flags=0x[0-9a-f]+\(([^)]*)\)", out + err)
+    flags = m.group(1).decode(errors="replace").split(",") if rc == 0 and m else []
+    missing = [f for f in HANDOVER_FLAGS if f not in flags]
+    if missing:
+        raise Refused("%s is not signed with %s (flags: %s)" % (h_app, ", ".join(missing), ",".join(flags) or "none"))
+    rc, out, err = run(["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", h])
+    if rc != 0:
+        raise Refused("cannot read %s's entitlements (%s)" % (h_app, first_line(err)))
+    if b"<key>" in out:
+        raise Refused("%s carries entitlements; it must carry none" % h_app)
 
 
 def screen_evidence(ctx, pol, a, app):
@@ -1247,31 +1328,57 @@ def screen_evidence(ctx, pol, a, app):
 
 
 MH_MAGIC_64 = b"\xcf\xfa\xed\xfe"
+FAT_MAGIC = b"\xca\xfe\xba\xbe"
+FAT_MAGIC_64 = b"\xca\xfe\xba\xbf"
 CPU_ARM64 = 0x0100000C
 CPU_X86_64 = 0x01000007
 MACHO_CPU = {"aarch64": CPU_ARM64, "arm64": CPU_ARM64, "x86_64": CPU_X86_64}
 MACHO_CPU_NAME = {CPU_ARM64: "arm64", CPU_X86_64: "x86_64"}
+# The one subtype each CPU may carry: arm64 ALL (not arm64e) and x86_64 ALL
+# (not x86_64h, Haswell and later only, which an older Intel Mac can't run).
+# The top byte holds capability bits (LIB64 on x86_64 executables): masked.
+MACHO_SUBTYPE = {CPU_ARM64: 0, CPU_X86_64: 3}
+MACHO_SUBTYPE_MASK = 0x00FFFFFF
 # The one universal file the Apple silicon app may carry (the k5 command
-# program, arm64 + x86_64 since 0.46.15). The Intel app has none.
+# program, arm64 + x86_64 since 0.46.15): exactly these two slices. The
+# Intel app has none. A code constant, never a policy line (Steward 12-03).
 ARM64_UNIVERSAL_OK = ("Contents/MacOS/k5-cli",)
+ARM64_UNIVERSAL_SLICES = [(CPU_X86_64, 3), (CPU_ARM64, 0)]
 
 
 def macho_cpu(b, at, cpu):
-    return b[at:at + 4] == MH_MAGIC_64 and len(b) >= at + 32 and struct.unpack_from("<I", b, at + 4)[0] == cpu
+    """A thin 64-bit Mach-O header at b[at:] for cpu, with its one subtype."""
+    return (b[at:at + 4] == MH_MAGIC_64 and len(b) >= at + 32
+            and struct.unpack_from("<I", b, at + 4)[0] == cpu
+            and struct.unpack_from("<I", b, at + 8)[0] & MACHO_SUBTYPE_MASK == MACHO_SUBTYPE[cpu])
 
 
 def macho_arm64(b, at):
     return macho_cpu(b, at, CPU_ARM64)
 
 
+def macho_slice_name(cpu, sub):
+    name = MACHO_CPU_NAME.get(cpu, hex(cpu))
+    if cpu in MACHO_SUBTYPE and sub & MACHO_SUBTYPE_MASK != MACHO_SUBTYPE[cpu]:
+        name += " subtype %d" % (sub & MACHO_SUBTYPE_MASK)
+    return name
+
+
 def mach_o_arch_problems(app, arch):
     """Every Mach-O under app (symlinks not followed) is a thin 64-bit file of
-    arch, except ARM64_UNIVERSAL_OK in an arm64 app (universal arm64 +
-    x86_64). The same rule as scripts/lib/mac-app-arch.py (a test holds the
-    two equal). Returns the problems, [] when none."""
+    arch and its one subtype. Every 0xCAFEBABE / 0xCAFEBABF file is a
+    universal file, whatever its slice count (no app of ours ships a Java
+    class file): refused, except ARM64_UNIVERSAL_OK in an arm64 app with
+    exactly ARM64_UNIVERSAL_SLICES. An unreadable directory refuses. The same
+    rule as scripts/lib/mac-app-arch.py (a test holds the two equal).
+    Returns the problems, [] when none."""
     want = MACHO_CPU[arch]
     out, seen = [], 0
-    for root, dirs, files in os.walk(app):
+
+    def unreadable(e):
+        raise Refused("%s: cannot read %s (%s)" % (os.path.basename(app), e.filename, e.strerror))
+
+    for root, dirs, files in os.walk(app, onerror=unreadable):
         for f in files:
             path = os.path.join(root, f)
             if os.path.islink(path) or not os.path.isfile(path):
@@ -1279,39 +1386,43 @@ def mach_o_arch_problems(app, arch):
             with open(path, "rb") as fh:
                 head = fh.read(8 + 32 * 8)
             rel = os.path.relpath(path, app)
-            if head[:4] == MH_MAGIC_64 and len(head) >= 8:
+            if head[:4] == MH_MAGIC_64:
                 seen += 1
-                cpu = struct.unpack("<I", head[4:8])[0]
-                if cpu != want:
-                    out.append("%s: a %s Mach-O" % (rel, MACHO_CPU_NAME.get(cpu, hex(cpu))))
+                if len(head) < 12:
+                    out.append("%s: a truncated Mach-O" % rel)
+                    continue
+                cpu, sub = struct.unpack("<II", head[4:12])
+                if cpu != want or sub & MACHO_SUBTYPE_MASK != MACHO_SUBTYPE[want]:
+                    out.append("%s: a %s Mach-O" % (rel, macho_slice_name(cpu, sub)))
             elif head[:4] == b"\xce\xfa\xed\xfe":
                 seen += 1
                 out.append("%s: a 32-bit Mach-O" % rel)
-            elif head[:4] in (b"\xca\xfe\xba\xbe", b"\xca\xfe\xba\xbf") and len(head) >= 8:
-                n = struct.unpack(">I", head[4:8])[0]
-                if not 0 < n <= 8:
-                    continue  # a Java class file shares the magic
+            elif head[:4] in (FAT_MAGIC, FAT_MAGIC_64):
                 seen += 1
-                step = 20 if head[:4] == b"\xca\xfe\xba\xbe" else 32
-                types = sorted(struct.unpack(">I", head[8 + step * i:12 + step * i])[0] for i in range(n)
-                               if len(head) >= 12 + step * i)
-                if arch in ("arm64", "aarch64") and rel in ARM64_UNIVERSAL_OK and types == sorted([CPU_ARM64, CPU_X86_64]):
+                n = struct.unpack(">I", head[4:8])[0] if len(head) >= 8 else 0
+                step = 20 if head[:4] == FAT_MAGIC else 32
+                slices = [struct.unpack(">II", head[8 + step * i:16 + step * i]) for i in range(min(n, 8))
+                          if len(head) >= 16 + step * i]
+                if (arch in ("arm64", "aarch64") and rel in ARM64_UNIVERSAL_OK and head[:4] == FAT_MAGIC and n == 2
+                        and sorted((c, s & MACHO_SUBTYPE_MASK) for c, s in slices) == ARM64_UNIVERSAL_SLICES):
                     continue
-                out.append("%s: a universal file (%s)" % (rel, ", ".join(MACHO_CPU_NAME.get(t, hex(t)) for t in types)))
+                shown = ", ".join(macho_slice_name(c, s) for c, s in slices) if 0 < n <= 8 else "%d slices" % n
+                out.append("%s: a universal file (%s)" % (rel, shown))
     if seen == 0:
         out.append("no Mach-O at all")
     return out
 
 
-def embedded_signed_macho(b, cpu=CPU_ARM64):
-    """The first executable of cpu inside b (after offset 0) whose length,
-    read from its LC_CODE_SIGNATURE, gives bytes whose sha256 hex b carries
-    (build.rs stores it next to the embedded k2-ptyd)."""
-    i = 1
+def embedded_signed_machos(b, cpu=CPU_ARM64):
+    """Every executable of cpu inside b (after offset 0) whose length, read
+    from its LC_CODE_SIGNATURE, gives bytes whose sha256 hex b carries
+    (build.rs stores it next to the embedded k2-ptyd). A daemon embeds
+    exactly one."""
+    found, i = [], 1
     while True:
         i = b.find(MH_MAGIC_64, i)
         if i < 0:
-            return None
+            return found
         if macho_cpu(b, i, cpu) and struct.unpack_from("<I", b, i + 12)[0] == 2:  # MH_EXECUTE
             ncmds, sizeofcmds = struct.unpack_from("<II", b, i + 16)
             off, end, sig_end = i + 32, i + 32 + sizeofcmds, None
@@ -1328,29 +1439,41 @@ def embedded_signed_macho(b, cpu=CPU_ARM64):
             if sig_end and 4096 < sig_end <= len(b) - i:
                 blob = b[i:i + sig_end]
                 if hashlib.sha256(blob).hexdigest().encode() in b:
-                    return blob
+                    found.append(blob)
         i += 1
 
 
-def mac_daemon_ptyd_id(pol, session):
+def mac_daemon_ptyd_id(pol, session, arch="aarch64"):
     """The identifier the standalone daemon's k2-ptyd must carry: that of
-    the app whose update bundle this session approved (one per session),
-    else the policy's first app (K2's)."""
+    the app whose update bundle this session approved (one per session).
+    The Apple silicon daemon: else the policy's first app (K2's). The Intel
+    Mac's daemon: only an approved app policy mac_apps_x64 names, never a
+    fallback (an Intel daemon is tied to an app with an Intel build)."""
     apps = mac_apps(pol)
     approved = [app for asset, app in apps.items() if session is not None and asset in session["assets"]]
+    if arch == "x86_64":
+        x64 = pol["mac_apps_x64"].split()
+        approved = [app for app in approved if app["name"] in x64]
+        if not approved:
+            raise Refused("%s is signed only in a session that approves an app with an Intel build (mac_apps_x64: %s)"
+                          % (MAC_DAEMON_X64, " ".join(x64) or "none"))
+        return approved[0]["id"] + ".ptyd"
     return (approved or list(apps.values()))[0]["id"] + ".ptyd"
 
 
 def mac_daemon_evidence(ctx, pol, version, path, d, session=None, asset=MAC_DAEMON):
     """A standalone macOS daemon (MAC_DAEMONS: the Apple silicon one, and the
     Intel Mac's, 0.47.0): a thin Mach-O of its arch, exactly one build marker
-    for this version and arch, and the embedded k2-ptyd (of the same arch)
-    signed by our team, as the session's app's <id>.ptyd
+    for this version and arch, and exactly one embedded k2-ptyd (of the same
+    arch) signed by our team, as the session's app's <id>.ptyd
     (mac_daemon_ptyd_id). It has no Developer ID signature of its own (A5):
     weak evidence, written down."""
     MAC_DAEMON = asset
     arch = MAC_DAEMONS[asset]
     cpu = MACHO_CPU[arch]
+    # The app it belongs to first: an Intel daemon outside a session with an
+    # Intel app is refused before its bytes are read.
+    ptyd_id = mac_daemon_ptyd_id(pol, session, arch)
     b = open(path, "rb").read()
     if not macho_cpu(b, 0, cpu):
         raise Refused("%s is not an %s Mach-O (thin)" % (MAC_DAEMON, "arm64" if arch == "aarch64" else arch))
@@ -1365,12 +1488,15 @@ def mac_daemon_evidence(ctx, pol, version, path, d, session=None, asset=MAC_DAEM
     if rc != 0:
         msg = "; ".join((out + err).decode(errors="replace").strip().splitlines()).replace(path + ": ", "").replace(path, "the file")
         raise Refused("%s: %s" % (MAC_DAEMON, msg[:300]))
-    ptyd = embedded_signed_macho(b, cpu)
-    if ptyd is None:
+    ptyds = embedded_signed_machos(b, cpu)
+    if not ptyds:
         raise Refused("%s embeds no k2-ptyd (with its sha256)" % MAC_DAEMON)
+    if len(ptyds) > 1:
+        raise Refused("%s embeds %d signed executables with their sha256; a daemon embeds exactly one k2-ptyd"
+                      % (MAC_DAEMON, len(ptyds)))
     p = os.path.join(d, "k2-ptyd")
-    write_file(ctx, p, ptyd, 0o700)
-    if not codesign_ok(ctx, pol, p, mac_daemon_ptyd_id(pol, session)):
+    write_file(ctx, p, ptyds[0], 0o700)
+    if not codesign_ok(ctx, pol, p, ptyd_id):
         raise Refused("the k2-ptyd inside %s is not signed by team %s" % (MAC_DAEMON, pol["apple_team"]))
 
 
@@ -2509,6 +2635,11 @@ def check_new_session(ctx, pol, version, base, assets, windows, reapprove, repla
     apps = [a for a in assets if a in mac_apps(pol)]
     if len({mac_apps(pol)[a]["name"] for a in apps}) > 1:
         raise Refused("one release is one Mac app: the asset list has %s" % " and ".join(apps))
+    # The Intel Mac's daemon only beside an app with an Intel build (its
+    # k2-ptyd is checked against that app's id).
+    if MAC_DAEMON_X64 in assets and not any(mac_apps(pol)[a]["name"] in pol["mac_apps_x64"].split() for a in apps):
+        raise Refused("%s needs the approval to list the update bundle of an app with an Intel build (mac_apps_x64: %s)"
+                      % (MAC_DAEMON_X64, pol["mac_apps_x64"] or "none"))
     existing = load_session(ctx, version)
     if replace:
         last = last_version(ctx)

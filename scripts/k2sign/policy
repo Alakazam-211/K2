@@ -76,6 +76,12 @@ mac_apps = K2:dev.k2.app K5:dev.k5.app:dev.k5.app.cli
 # one app. Its standalone daemon is k2-daemon-macos-x86_64 (marker
 # os=macos arch=x86_64, an x86_64 k2-ptyd inside).
 mac_apps_x64 = K5
+# The Mac apps that carry the K2 -> K5 handover's receiver (0.47.0):
+# Contents/Helpers/<name> Handover.app running k5-handover, signed as
+# <id>.handover by our team with the hardened runtime, hard, kill and library
+# validation, no entitlements, this release's version (what K2 0.46.20
+# checks before it hands over). Every other app must carry none.
+mac_apps_handover = K5
 k5_assets.u1 = K5.app.tar.gz K5_x64.app.tar.gz k2-daemon-macos-x86_64
 k5_assets.u2 = K5.app.tar.gz K5_x64.app.tar.gz k2-daemon-macos-x86_64 K5_{version}_x64-setup.exe
 k5_windows_assets = K5_{version}_x64-setup.exe

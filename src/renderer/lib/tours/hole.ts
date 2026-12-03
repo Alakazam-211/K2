@@ -1,0 +1,293 @@
+// The tour's geometry (pure, in CSS px): the hole in the dim, the ring
+// around it, and where the callout goes.
+//
+// The dim is one SVG path with fill-rule even-odd: the window, then the
+// hole's outline. Hit testing follows the fill, so a press inside the hole
+// reaches the live app and a press on the dim stops there. (An SVG <mask>
+// would draw the same picture but still take every press.)
+//
+// The hole is the target's box plus 6 px, joined with the box of a surface
+// the step opened (a menu, a dialog) while it's up. Two holes can overlap,
+// and even-odd would dim the overlap again, so the outline is the union's:
+// a rectilinear outline traced on the boxes' grid, with its outer corners
+// shaped by the look (rounded in Glass, cut in Terminal).
+
+import { anchoredMenuBox } from '@/hooks/useAnchoredMenu'
+
+export interface Box {
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** How the hole's outer corners are drawn. */
+export type CornerShape = { kind: 'round'; r: number } | { kind: 'chamfer'; c: number }
+
+/** The hole's padding around the target, and around an opened surface. */
+export const HOLE_PAD = 6
+/** The ring: a 1 px canvas gap, then a 2 px accent edge, outside the hole. */
+export const RING_GAP = 1
+export const RING_EDGE = 2
+/** The callout sits this far off the ring's outer edge. */
+export const CALLOUT_GAP = 10
+/** Docked bottom centre this far up when no side has room. */
+export const CALLOUT_DOCK_BOTTOM = 24
+/** The callout's widest. */
+export const CALLOUT_MAX_WIDTH = 320
+/** Kept clear of the window's edges (as anchored menus are). */
+export const CALLOUT_MARGIN = 8
+
+export function grow(b: Box, d: number): Box {
+  return { left: b.left - d, top: b.top - d, width: b.width + 2 * d, height: b.height + 2 * d }
+}
+
+/** The corner shape `d` px further out: a round corner's radius grows by
+ *  d; a 45° cut grows by d(2 − √2) along each edge. */
+export function growCorner(shape: CornerShape, d: number): CornerShape {
+  return shape.kind === 'round'
+    ? { kind: 'round', r: Math.max(0, shape.r + d) }
+    : { kind: 'chamfer', c: Math.max(0, shape.c + d * (2 - Math.SQRT2)) }
+}
+
+export function boundsOf(boxes: Box[]): Box | null {
+  if (boxes.length === 0) return null
+  let l = Infinity
+  let t = Infinity
+  let r = -Infinity
+  let b = -Infinity
+  for (const x of boxes) {
+    l = Math.min(l, x.left)
+    t = Math.min(t, x.top)
+    r = Math.max(r, x.left + x.width)
+    b = Math.max(b, x.top + x.height)
+  }
+  return { left: l, top: t, width: r - l, height: b - t }
+}
+
+type Pt = [number, number]
+
+const n = (v: number): string => String(Math.round(v * 100) / 100)
+
+/**
+ * The outline loops of the union of `boxes`, clockwise on screen (y down).
+ * Traced on the grid of every box edge: each covered cell's side that
+ * faces an uncovered cell is a boundary edge; edges chain into loops and
+ * straight runs merge.
+ */
+export function unionLoops(boxes: Box[]): Pt[][] {
+  const live = boxes.filter((b) => b.width > 0 && b.height > 0)
+  if (live.length === 0) return []
+  const xs = [...new Set(live.flatMap((b) => [b.left, b.left + b.width]))].sort((a, b) => a - b)
+  const ys = [...new Set(live.flatMap((b) => [b.top, b.top + b.height]))].sort((a, b) => a - b)
+  const covered = (i: number, j: number): boolean => {
+    if (i < 0 || j < 0 || i >= xs.length - 1 || j >= ys.length - 1) return false
+    const cx = (xs[i] + xs[i + 1]) / 2
+    const cy = (ys[j] + ys[j + 1]) / 2
+    return live.some((b) => cx > b.left && cx < b.left + b.width && cy > b.top && cy < b.top + b.height)
+  }
+  const key = (p: Pt): string => `${p[0]},${p[1]}`
+  const edges = new Map<string, Pt[]>()
+  const add = (from: Pt, to: Pt): void => {
+    const k = key(from)
+    const list = edges.get(k) ?? []
+    list.push(to)
+    edges.set(k, list)
+  }
+  for (let i = 0; i < xs.length - 1; i++) {
+    for (let j = 0; j < ys.length - 1; j++) {
+      if (!covered(i, j)) continue
+      const x0 = xs[i]
+      const x1 = xs[i + 1]
+      const y0 = ys[j]
+      const y1 = ys[j + 1]
+      if (!covered(i, j - 1)) add([x0, y0], [x1, y0])
+      if (!covered(i + 1, j)) add([x1, y0], [x1, y1])
+      if (!covered(i, j + 1)) add([x1, y1], [x0, y1])
+      if (!covered(i - 1, j)) add([x0, y1], [x0, y0])
+    }
+  }
+  const loops: Pt[][] = []
+  for (;;) {
+    const startKey = edges.keys().next().value as string | undefined
+    if (startKey === undefined) break
+    const [sx, sy] = startKey.split(',').map(Number)
+    const loop: Pt[] = [[sx, sy]]
+    let at: Pt = [sx, sy]
+    for (let guard = 0; guard < 10_000; guard++) {
+      const k = key(at)
+      const outs = edges.get(k)
+      if (!outs || outs.length === 0) break
+      const next = outs.shift() as Pt
+      if (outs.length === 0) edges.delete(k)
+      if (next[0] === sx && next[1] === sy) break
+      loop.push(next)
+      at = next
+    }
+    loops.push(mergeStraight(loop))
+  }
+  return loops.filter((l) => l.length >= 4)
+}
+
+function mergeStraight(loop: Pt[]): Pt[] {
+  const out: Pt[] = []
+  const len = loop.length
+  for (let i = 0; i < len; i++) {
+    const p = loop[(i - 1 + len) % len]
+    const c = loop[i]
+    const q = loop[(i + 1) % len]
+    const cross = (c[0] - p[0]) * (q[1] - c[1]) - (c[1] - p[1]) * (q[0] - c[0])
+    if (cross !== 0) out.push(c)
+  }
+  return out
+}
+
+/** One loop as an SVG path, its outer (convex) corners shaped; inner
+ *  corners stay square. Each corner's size is held to half its edges. */
+export function loopPath(loop: Pt[], shape: CornerShape): string {
+  const len = loop.length
+  const size = shape.kind === 'round' ? shape.r : shape.c
+  const parts: string[] = []
+  for (let i = 0; i < len; i++) {
+    const p = loop[(i - 1 + len) % len]
+    const c = loop[i]
+    const q = loop[(i + 1) % len]
+    const inLen = Math.hypot(c[0] - p[0], c[1] - p[1])
+    const outLen = Math.hypot(q[0] - c[0], q[1] - c[1])
+    const cross = (c[0] - p[0]) * (q[1] - c[1]) - (c[1] - p[1]) * (q[0] - c[0])
+    const convex = cross > 0
+    const s = convex ? Math.max(0, Math.min(size, inLen / 2, outLen / 2)) : 0
+    const a: Pt = [c[0] - ((c[0] - p[0]) / inLen) * s, c[1] - ((c[1] - p[1]) / inLen) * s]
+    const b: Pt = [c[0] + ((q[0] - c[0]) / outLen) * s, c[1] + ((q[1] - c[1]) / outLen) * s]
+    parts.push(`${i === 0 ? 'M' : 'L'}${n(a[0])} ${n(a[1])}`)
+    if (s > 0) {
+      parts.push(shape.kind === 'round' ? `A${n(s)} ${n(s)} 0 0 1 ${n(b[0])} ${n(b[1])}` : `L${n(b[0])} ${n(b[1])}`)
+    }
+  }
+  return `${parts.join('')}Z`
+}
+
+/** The outline of the union of `boxes` as one SVG path. */
+export function outlinePath(boxes: Box[], shape: CornerShape): string {
+  return unionLoops(boxes)
+    .map((l) => loopPath(l, shape))
+    .join('')
+}
+
+/** The dim: the whole window with the hole cut out (fill-rule even-odd). */
+export function dimPath(viewport: { width: number; height: number }, hole: Box[], shape: CornerShape): string {
+  const outer = `M0 0H${n(viewport.width)}V${n(viewport.height)}H0Z`
+  return hole.length ? `${outer}${outlinePath(hole, shape)}` : outer
+}
+
+/** The hole's boxes: the target plus the pad, and the opened surface plus
+ *  the pad while it's up. */
+export function holeBoxes(target: Box, opened: Box | null): Box[] {
+  const out = [grow(target, HOLE_PAD)]
+  if (opened && opened.width > 0 && opened.height > 0) out.push(grow(opened, HOLE_PAD))
+  return out
+}
+
+/** The look's corner for a target, from what the look draws.
+ *  - Terminal: a cut of `--chamfer-control`, or `--chamfer-surface` on a
+ *    panel (an element marked `data-k2-chamfer="surface"`, or one taller
+ *    than a control row).
+ *  - Glass (and anything else): the target's own radius plus the pad. A
+ *    pill stays a pill; a square target takes `--radius-selector` plus the
+ *    pad. */
+export function cornerFor(args: {
+  look: 'terminal' | 'glass'
+  target: Box
+  targetRadius: number
+  targetChamfer: string | null
+  tokens: { chamferControl: number; chamferSurface: number; radiusSelector: number }
+}): CornerShape {
+  const { look, target, targetRadius, targetChamfer, tokens } = args
+  if (look === 'terminal') {
+    const panel = targetChamfer === 'surface' || target.height > PANEL_MIN_HEIGHT
+    return { kind: 'chamfer', c: panel ? tokens.chamferSurface : tokens.chamferControl }
+  }
+  const pill = targetRadius > 0 && targetRadius >= Math.min(target.width, target.height) / 2 - 0.5
+  if (pill) return { kind: 'round', r: (Math.min(target.width, target.height) + 2 * HOLE_PAD) / 2 }
+  const r = targetRadius > 0 ? targetRadius : tokens.radiusSelector
+  return { kind: 'round', r: r + HOLE_PAD }
+}
+
+/** Taller than this is a panel, not a control (Terminal's cut). */
+export const PANEL_MIN_HEIGHT = 48
+
+export type CalloutSide = 'down' | 'up' | 'right' | 'left' | 'dock'
+
+/**
+ * Where the callout goes for a ring whose outer edge is `ring`: below,
+ * then above (through `anchoredMenuBox`, centred on the ring), then the
+ * side with room, else docked bottom centre. All in CSS px.
+ */
+export function placeCallout(
+  ring: Box,
+  viewport: { width: number; height: number },
+  size: { width: number; height: number },
+): { left: number; top: number; side: CalloutSide } {
+  const m = CALLOUT_MARGIN
+  const g = CALLOUT_GAP
+  const { width: w, height: h } = size
+  const ringBottom = ring.top + ring.height
+  const ringRight = ring.left + ring.width
+  const below = ringBottom + g + h <= viewport.height - m
+  const above = ring.top - g - h >= m
+  if (below || above) {
+    const cx = ring.left + ring.width / 2
+    const box = anchoredMenuBox({ top: ring.top, bottom: ringBottom, left: cx - w / 2, width: w }, viewport, h, {
+      gap: g,
+      width: 'min',
+      minWidth: 0,
+      menuWidth: w,
+      prefer: below ? 'down' : 'up',
+    })
+    const top = box.top ?? viewport.height - (box.bottom ?? 0) - h
+    return { left: box.left, top, side: box.placement }
+  }
+  const clampTop = (t: number): number => Math.max(m, Math.min(t, viewport.height - m - h))
+  const midTop = clampTop(ring.top + ring.height / 2 - h / 2)
+  if (ringRight + g + w <= viewport.width - m) return { left: ringRight + g, top: midTop, side: 'right' }
+  if (ring.left - g - w >= m) return { left: ring.left - g - w, top: midTop, side: 'left' }
+  return {
+    left: Math.max(m, (viewport.width - w) / 2),
+    top: Math.max(m, viewport.height - CALLOUT_DOCK_BOTTOM - h),
+    side: 'dock',
+  }
+}
+
+/** A CSS easing (`linear`, `ease-out`, `cubic-bezier(…)`) as a function of
+ *  t in [0, 1], for the ring's glide (drawn frame by frame). */
+export function easingFn(css: string): (t: number) => number {
+  const s = css.trim()
+  if (s === 'linear') return (t) => t
+  const named: Record<string, [number, number, number, number]> = {
+    ease: [0.25, 0.1, 0.25, 1],
+    'ease-in': [0.42, 0, 1, 1],
+    'ease-out': [0, 0, 0.58, 1],
+    'ease-in-out': [0.42, 0, 0.58, 1],
+  }
+  const m = /^cubic-bezier\(\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*,\s*([-\d.]+)\s*\)$/.exec(s)
+  const pts = m ? (m.slice(1).map(Number) as [number, number, number, number]) : (named[s] ?? named['ease-out'])
+  const [x1, y1, x2, y2] = pts
+  const bez = (a: number, b: number, t: number): number => 3 * a * t * (1 - t) ** 2 + 3 * b * t ** 2 * (1 - t) + t ** 3
+  return (x) => {
+    if (x <= 0) return 0
+    if (x >= 1) return 1
+    let lo = 0
+    let hi = 1
+    for (let i = 0; i < 30; i++) {
+      const mid = (lo + hi) / 2
+      if (bez(x1, x2, mid) < x) lo = mid
+      else hi = mid
+    }
+    return bez(y1, y2, (lo + hi) / 2)
+  }
+}
+
+export function lerpBox(a: Box, b: Box, t: number): Box {
+  const l = (x: number, y: number): number => x + (y - x) * t
+  return { left: l(a.left, b.left), top: l(a.top, b.top), width: l(a.width, b.width), height: l(a.height, b.height) }
+}

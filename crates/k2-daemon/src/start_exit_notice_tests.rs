@@ -220,3 +220,23 @@ async fn the_durable_argv_never_carries_the_pair() {
         s.kill();
     }
 }
+
+/// No log line carries the pair: in `spawn.rs` the exec argv is logged
+/// before the pair is added, and in `v2_spawn.rs` nothing after the add
+/// logs the exec argv (only the durable argv is read after it).
+#[test]
+fn no_log_line_carries_the_pair() {
+    let spawn = include_str!("spawn.rs");
+    let logged = spawn.find("[daemon/spawn] v2 exec canonical_key=").expect("the exec log line");
+    let added = spawn.find("bypass_consent::apply_to_spawn(").expect("the add");
+    assert!(logged < added, "spawn.rs logs the exec argv before the pair is added");
+    let v2 = include_str!("v2_spawn.rs");
+    let added = v2.find("bypass_consent::apply_to_spawn(").expect("the add");
+    let rest = &v2[added..];
+    let end = rest.find("\n}\n").unwrap_or(rest.len());
+    let after = &rest[..end];
+    for (i, _) in after.match_indices("log_debug!(") {
+        let call = &after[i..after[i..].find(");").map_or(after.len(), |e| i + e)];
+        assert!(!call.contains("cfg.args"), "v2_spawn.rs logs the exec argv after the add: {call}");
+    }
+}

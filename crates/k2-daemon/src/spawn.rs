@@ -560,15 +560,6 @@ fn spawn_agent_session_v2_with_inner(
         }
         None => (identity.clone(), false),
     };
-    // Plan 4b v6: the workspace's accept of Claude's bypass-permissions
-    // question adds `--settings <const>` to the exec argv only; the durable
-    // argv (recovery, adoption) stays without it.
-    let mut exec = exec;
-    let consent = k2_core::cli_folder_trust::bypass_consent::apply_to_spawn(
-        Some(workspace_uuid_for_consent.as_str()),
-        exempt_program.as_deref().or(req.command.as_deref()),
-        &mut exec,
-    );
     let log_args = k2_core::workspace::provider_launch_prompt::redact_launch_prompt_args(
         &exec,
         req.launch_prompt.as_deref().unwrap_or(""),
@@ -579,6 +570,17 @@ fn spawn_agent_session_v2_with_inner(
         req.command,
         log_args,
         attached,
+    );
+    // Plan 4b v6: the workspace's accept of Claude's bypass-permissions
+    // question adds `--settings <const>` to the exec argv only; the durable
+    // argv (recovery, adoption) stays without it. Added after the log line
+    // above, so no log carries the pair (`apply_to_spawn` logs the flag's
+    // name only).
+    let mut exec = exec;
+    let consent = k2_core::cli_folder_trust::bypass_consent::apply_to_spawn(
+        Some(workspace_uuid_for_consent.as_str()),
+        exempt_program.as_deref().or(req.command.as_deref()),
+        &mut exec,
     );
 
     let cfg = DaemonPtyConfig {

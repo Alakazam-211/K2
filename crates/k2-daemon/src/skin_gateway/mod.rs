@@ -2827,6 +2827,8 @@ mod tests {
             "Sec-Fetch-Site: cross-site\r\n",
             "Sec-Fetch-Site: same-site\r\n",
             "Origin: http://app.acme.k2.dev\r\n",
+            // A browser's write with no Origin (0.47.0, E5).
+            "Sec-Fetch-Site: same-origin\r\n",
         ];
         for (m, p) in &routes {
             for bad in foreign_cases {
@@ -2882,7 +2884,6 @@ mod tests {
         let ok_cases = [
             SAME.to_string(),
             "Origin: https://app.acme.k2.dev:443\r\nSec-Fetch-Site: same-origin\r\n".to_string(),
-            "Sec-Fetch-Site: same-origin\r\n".to_string(),
             "Origin: null\r\nSec-Fetch-Site: same-origin\r\n".to_string(),
             // Server-caller rule: no Origin and no Sec-Fetch-Site.
             String::new(),

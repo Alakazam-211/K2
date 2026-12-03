@@ -154,15 +154,18 @@ pub enum Rule {
 #[cfg(target_os = "linux")]
 pub use filter::{install, program, Arch};
 
+/// The classic-BPF assembler and seccomp constants are `pub(crate)` so
+/// the pool VM's frame worker ([`crate::vmworker`]) builds its allowlist on
+/// the same assembler: one to review, not two. Its policy stays there.
 #[cfg(target_os = "linux")]
-mod filter {
+pub(crate) mod filter {
     use super::Rule;
 
-    const AUDIT_ARCH_X86_64: u32 = 0xc000_003e;
+    pub(crate) const AUDIT_ARCH_X86_64: u32 = 0xc000_003e;
     const AUDIT_ARCH_I386: u32 = 0x4000_0003;
-    const AUDIT_ARCH_AARCH64: u32 = 0xc000_00b7;
+    pub(crate) const AUDIT_ARCH_AARCH64: u32 = 0xc000_00b7;
     /// x32 syscalls carry this bit under `AUDIT_ARCH_X86_64`.
-    const X32_SYSCALL_BIT: u32 = 0x4000_0000;
+    pub(crate) const X32_SYSCALL_BIT: u32 = 0x4000_0000;
     const CLONE_NEWUSER: u32 = 0x1000_0000;
 
     const LD_W_ABS: u16 = 0x20; // BPF_LD | BPF_W | BPF_ABS
@@ -171,15 +174,15 @@ mod filter {
     const JSET_K: u16 = 0x45; // BPF_JMP | BPF_JSET | BPF_K
     const RET_K: u16 = 0x06; // BPF_RET | BPF_K
 
-    const RET_ALLOW: u32 = 0x7fff_0000;
+    pub(crate) const RET_ALLOW: u32 = 0x7fff_0000;
     const RET_ERRNO: u32 = 0x0005_0000;
-    const RET_KILL_PROCESS: u32 = 0x8000_0000;
+    pub(crate) const RET_KILL_PROCESS: u32 = 0x8000_0000;
 
     // struct seccomp_data: nr (u32) at 0, arch (u32) at 4, args at 16 (u64
     // each; the low half first on these little-endian machines).
-    const OFF_NR: u32 = 0;
-    const OFF_ARCH: u32 = 4;
-    const OFF_ARG0_LO: u32 = 16;
+    pub(crate) const OFF_NR: u32 = 0;
+    pub(crate) const OFF_ARCH: u32 = 4;
+    pub(crate) const OFF_ARG0_LO: u32 = 16;
 
     /// A syscall ABI the filter knows: its audit arch and its numbers.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -365,7 +368,7 @@ mod filter {
 
     /// One classic-BPF instruction with symbolic jump targets.
     #[derive(Clone, Copy)]
-    enum Ins {
+    pub(crate) enum Ins {
         Ld(u32),
         /// if A == k goto t else goto f (label ids; `None` = next).
         Jeq(u32, Option<usize>, Option<usize>),
@@ -430,7 +433,7 @@ mod filter {
         assemble(&p)
     }
 
-    fn assemble(p: &[Ins]) -> Result<Vec<(u16, u8, u8, u32)>, String> {
+    pub(crate) fn assemble(p: &[Ins]) -> Result<Vec<(u16, u8, u8, u32)>, String> {
         // Instruction index of each label.
         let mut at = std::collections::HashMap::new();
         let mut n = 0usize;

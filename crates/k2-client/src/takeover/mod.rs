@@ -150,6 +150,49 @@ impl<'a> Takeover<'a> {
         Journal::load(self.os, &self.plan.journal)
     }
 
+    /// The release Mac's rehearsal, first pass: every preflight check with
+    /// nothing written, made or changed (not even K5's journal folder), and
+    /// the steps it would run. `Ok(lines)` = it would start; `Err` = the
+    /// outcome a real run would answer before touching anything.
+    pub fn dry_run(&self) -> Result<Vec<String>, Outcome> {
+        match Journal::load(self.os, &self.plan.journal) {
+            Err(e) => return Err(Outcome::Refused(e)),
+            Ok(Some(j)) if j.finished => return Err(Outcome::AlreadyDone),
+            Ok(Some(j)) if !j.entries.is_empty() => {
+                return Err(Outcome::Refused(format!(
+                    "an earlier run's progress record lists {} step(s); a real run undoes them first",
+                    j.begun_steps().len()
+                )))
+            }
+            Ok(_) => {}
+        }
+        let guard = self.preflight(true)?;
+        let mut lines = vec![
+            format!("K2's home: {}", self.plan.old_home.display()),
+            format!("K5's home after the move: {}", self.plan.new_home.display()),
+            format!("progress record: {}", self.plan.journal.display()),
+            format!("K5's daemon: {}", self.plan.owner_binary.display()),
+        ];
+        if guard.is_empty() {
+            lines.push("other accounts using K2: none".into());
+        } else {
+            lines.push(format!(
+                "other accounts using K2: {} (K2.app and the shared links stay)",
+                guard.iter().map(|u| format!("{} ({})", u.name, u.why)).collect::<Vec<_>>().join(", ")
+            ));
+        }
+        for l in &self.plan.cli_links {
+            if let Kind::Link(t) = self.os.kind(&l.link) {
+                lines.push(format!("link {} -> {} (re-pointed to {})", l.link.display(), t.display(), l.target.display()));
+            }
+        }
+        for job in &self.plan.old_jobs {
+            lines.push(format!("K2 job {}: {}", job.label, if self.os.job_loaded(&job.label) { "loaded" } else { "not loaded" }));
+        }
+        lines.push(format!("steps: {}", self.step_names().join(", ")));
+        Ok(lines)
+    }
+
     /// Run the takeover. See the module docs for the order.
     pub fn run(&self) -> Outcome {
         match Journal::load(self.os, &self.plan.journal) {
@@ -172,7 +215,7 @@ impl<'a> Takeover<'a> {
             }
             Ok(_) => {}
         }
-        let guard = match self.preflight() {
+        let guard = match self.preflight(false) {
             Ok(g) => g,
             Err(o) => return o,
         };
@@ -412,7 +455,7 @@ impl<'a> Takeover<'a> {
 
     // ── preflight ────────────────────────────────────────────────────
 
-    fn preflight(&self) -> Result<Vec<OtherUser>, Outcome> {
+    fn preflight(&self, dry: bool) -> Result<Vec<OtherUser>, Outcome> {
         let p = &self.plan;
         let os = self.os;
         if marker::present(os, &p.new_home) {
@@ -469,7 +512,11 @@ impl<'a> Takeover<'a> {
                 return Err(Outcome::Refused(format!("{}: {e}", h.id())));
             }
         }
-        if let Err(e) = os.ensure_private_dir(&p.journal_dir()) {
+        if dry {
+            if !matches!(os.kind(&p.journal_dir()), Kind::Missing | Kind::Dir) {
+                return Err(Outcome::Refused(format!("K5's journal folder {} is not a real folder", p.journal_dir().display())));
+            }
+        } else if let Err(e) = os.ensure_private_dir(&p.journal_dir()) {
             return Err(Outcome::Refused(format!("K5's journal folder: {e}")));
         }
         // The multi-user guard fails closed: an error is "in use".

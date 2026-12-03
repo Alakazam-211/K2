@@ -178,7 +178,7 @@ fn happy_path_takes_over_in_the_v2_order() {
     let os = Rc::new(scene());
     let rx = FakeReceiver { os: os.clone(), vault_items: RefCell::new(false) };
     let (r, w) = (Receive(&rx), WriteVault(&rx));
-    let t = Takeover::new(plan(), &*os, vec![&r, &w]);
+    let t = Takeover::new(plan(), &*os, vec![&r as &dyn HandStep, &w]);
     assert_eq!(
         t.step_names(),
         vec![PENDING_FLAG, "receive-handover", QUIT_OLD_APP, STOP_OLD, RETIRE_OLD_JOBS, "write-vault-key", RELEASE_HOME, START_NEW, RELINK_CLI, AWAIT_MARKER]
@@ -290,7 +290,7 @@ fn t62_vault_items_go_before_aborted_and_before_the_flag() {
     let os = Rc::new(scene());
     let rx = FakeReceiver { os: os.clone(), vault_items: RefCell::new(false) };
     let (r, w) = (Receive(&rx), WriteVault(&rx));
-    let out = Takeover::new(plan(), &*os, vec![&r, &w]).with_fail_after(Some("write-vault-key".into())).run();
+    let out = Takeover::new(plan(), &*os, vec![&r as &dyn HandStep, &w]).with_fail_after(Some("write-vault-key".into())).run();
     assert!(matches!(out, Outcome::RolledBack { .. }), "{out:?}");
     assert!(!*rx.vault_items.borrow());
     let deleted = idx(&os, "delete-k5-vault-items");
@@ -349,7 +349,7 @@ fn d4_a_k2_daemon_that_slips_in_makes_the_move_refuse() {
     }
     let os = scene();
     let slip = SlipIn(&os);
-    let out = Takeover::new(plan(), &os, vec![&slip]).run();
+    let out = Takeover::new(plan(), &os, vec![&slip as &dyn HandStep]).run();
     assert!(matches!(&out, Outcome::RolledBack { step, .. } if step == START_NEW), "{out:?}");
     assert_eq!(os.node(NEW), None, "no fresh ~/.k5");
     assert_eq!(os.node(OLD), Some(Node::Dir));
@@ -643,6 +643,35 @@ fn the_guard_reads_homes_and_fails_closed() {
     let pw = parse_passwd_homes("root:x:0:0::/root:/bin/sh\nb:x:1000:1000::/home/b:/bin/bash\nnobody:x:65534:65534::/nonexistent:/usr/sbin/nologin\n");
     assert_eq!(pw, vec![("b".to_string(), PathBuf::from("/home/b"))]);
     std::fs::remove_dir_all(&base).unwrap();
+}
+
+/// The rehearsal's dry run: the plan and the steps, nothing written (not
+/// even K5's journal folder); a refusal is the one a real run would give.
+#[test]
+fn the_dry_run_changes_nothing() {
+    let os = scene();
+    let before = os.tree.borrow().clone();
+    let lines = Takeover::new(plan(), &os, vec![]).dry_run().unwrap();
+    assert!(lines.iter().any(|l| l.starts_with("steps: pending-flag")), "{lines:?}");
+    assert!(lines.iter().any(|l| l.contains("/usr/local/bin/k2")));
+    assert_eq!(*os.tree.borrow(), before, "nothing written");
+    assert!(os.log.borrow().is_empty(), "{:?}", os.log.borrow());
+    os.daemon_versions.borrow_mut().insert(PathBuf::from(OLD), "0.46.19".into());
+    assert!(matches!(Takeover::new(plan(), &os, vec![]).dry_run(), Err(Outcome::Refused(w)) if w.contains("k2-too-old")));
+}
+
+/// A step after the commit that fails undoes nothing (K5 owns the home).
+#[test]
+fn a_failure_after_the_commit_undoes_nothing() {
+    let os = scene();
+    let out = Takeover::new(plan(), &os, vec![]).with_fail_after(Some(RELINK_CLI.into())).run();
+    match out {
+        Outcome::Done(notes) => assert!(notes.iter().any(|n| n.contains("after the commit")), "{notes:?}"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(os.node(OLD), Some(Node::Link(NEW.into())));
+    assert!(marker::present(&os, Path::new(NEW)));
+    assert_eq!(handoff_state(&os).as_deref(), Some("committed"));
 }
 
 /// The engine names no lock fd anywhere: K5's daemon takes daemon.lock

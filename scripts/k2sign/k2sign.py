@@ -663,7 +663,11 @@ def load_policy(ctx):
             raise Refused("policy: %s lists %s, but mac_apps_x64 names no app with an Intel build" % (k, MAC_DAEMON_X64))
     # successor_app: the bundle id of the app a successor note may name (by
     # id, never by its place in mac_apps). Only that app carries the
-    # handover receiver.
+    # handover receiver. It is K5's id or unset (no note signed), never
+    # another app's: a code constant, as for mac_apps_handover, so no policy
+    # line can let a note name K2.
+    if pol["successor_app"] and pol["successor_app"] != K5_APP_ID:
+        raise Refused("policy: successor_app may be only K5's app (%s); it is %s" % (K5_APP_ID, pol["successor_app"]))
     succ = [a for a in mac_apps(pol).values() if a["id"] == pol["successor_app"]]
     if pol["successor_app"] and not succ:
         raise Refused("policy: successor_app %s is none of mac_apps' bundle ids" % pol["successor_app"])
@@ -1692,12 +1696,14 @@ def embedded_signed_machos(b):
     return found
 
 
-def mac_daemon_ptyd_id(pol, session, arch="aarch64"):
+def mac_daemon_ptyd_id(pol, session, arch="aarch64", version=None):
     """The identifier the standalone daemon's k2-ptyd must carry: that of
     the app whose update bundle this session approved (one per session).
-    The Apple silicon daemon: else the policy's first app (K2's). The Intel
-    Mac's daemon: only an approved app policy mac_apps_x64 names, never a
-    fallback (an Intel daemon is tied to an app with an Intel build)."""
+    The Apple silicon daemon: the app of an approved update bundle or disk
+    image (a disk image counts as its app, as in check_new_session's one-app
+    rule), else the policy's first app (K2's). The Intel Mac's daemon: only
+    an approved Intel update bundle, never a fallback (an Intel daemon is
+    tied to an app with an Intel build)."""
     apps = mac_apps(pol)
     approved = [app for asset, app in apps.items() if session is not None and asset in session["assets"]]
     if arch == "x86_64":
@@ -1709,6 +1715,9 @@ def mac_daemon_ptyd_id(pol, session, arch="aarch64"):
             raise Refused("%s is signed only in a session that approves the Intel update bundle of an app with an "
                           "Intel build (mac_apps_x64: %s)" % (MAC_DAEMON_X64, " ".join(x64) or "none"))
         return approved[0]["id"] + ".ptyd"
+    if session is not None:
+        version = version or session.get("version")
+        approved += [x for x in (dmg_asset_app(pol, a, version) for a in session["assets"]) if x]
     return (approved or list(apps.values()))[0]["id"] + ".ptyd"
 
 
@@ -1724,7 +1733,7 @@ def mac_daemon_evidence(ctx, pol, version, path, d, session=None, asset=MAC_DAEM
     cpu = MACHO_CPU[arch]
     # The app it belongs to first: an Intel daemon outside a session with an
     # Intel app is refused before its bytes are read.
-    ptyd_id = mac_daemon_ptyd_id(pol, session, arch)
+    ptyd_id = mac_daemon_ptyd_id(pol, session, arch, version)
     b = open(path, "rb").read()
     if not macho_cpu(b, 0, cpu):
         raise Refused("%s is not an %s Mach-O (thin)" % (MAC_DAEMON, "arm64" if arch == "aarch64" else arch))

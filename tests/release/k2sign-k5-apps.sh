@@ -324,8 +324,12 @@ policy_refused "mac_apps_handover = K5 K5" 's/^mac_apps_handover = .*/mac_apps_h
 policy_refused "mac_apps_handover = K2 (only K5's id carries the receiver)" 's/^mac_apps_handover = .*/mac_apps_handover = K2/' "mac_apps_handover may name only K5's app (dev.k5.app); K2 is dev.k2.app"
 policy_refused "mac_apps_handover = K5 K2" 's/^mac_apps_handover = .*/mac_apps_handover = K5 K2/' "mac_apps_handover may name only K5's app (dev.k5.app); K2 is dev.k2.app"
 policy_refused "a key on two lines (the second would replace the first)" '/^mac_apps_x64 = /p' "policy: key 'mac_apps_x64' appears twice"
-policy_refused "a successor_app that is none of mac_apps' ids" 's/^successor_app = .*/successor_app = dev.k9.app/' "successor_app dev.k9.app is none of mac_apps' bundle ids"
-policy_refused "successor_app = K2's id while K5 carries the receiver" 's/^successor_app = .*/successor_app = dev.k2.app/' "mac_apps_handover names K5, which is not successor_app's app (K2)"
+policy_refused "a successor_app that is none of mac_apps' ids" 's/^successor_app = .*/successor_app = dev.k9.app/' "successor_app may be only K5's app (dev.k5.app); it is dev.k9.app"
+policy_refused "successor_app = K2's id while K5 carries the receiver" 's/^successor_app = .*/successor_app = dev.k2.app/' "successor_app may be only K5's app (dev.k5.app); it is dev.k2.app"
+# successor_app is K5's id in code, not only through mac_apps_handover: with
+# no handover line at all, K2's id is still refused (a note naming K2 never
+# gets past the policy).
+policy_refused "successor_app = K2's id with an empty mac_apps_handover" 's/^successor_app = .*/successor_app = dev.k2.app/;s/^mac_apps_handover = .*/mac_apps_handover =/' "successor_app may be only K5's app (dev.k5.app); it is dev.k2.app"
 policy_refused "mac_apps_handover without a successor_app" 's/^successor_app = .*/successor_app =/' "mac_apps_handover names K5, which is not successor_app's app (successor_app is unset)"
 cp "$tmp/policy.reviewed" "$POL"
 install_signer || fail "re-install the reviewed policy" "$(tail -5 "$tmp/install.out")"
@@ -377,6 +381,10 @@ assert refused({"assets": ["k2-daemon-macos-x86_64"]}), "no app"
 assert refused(None), "no session"
 assert k2sign.mac_daemon_ptyd_id(pol, {"assets": ["K5.app.tar.gz", "K5_x64.app.tar.gz"]}, "x86_64") == "dev.k5.app.ptyd"
 assert k2sign.mac_daemon_ptyd_id(pol, {"assets": ["k2-daemon-macos-aarch64"]}) == "dev.k2.app.ptyd"
+# A disk image counts as its app: K5's disk image alone ties the Apple
+# silicon daemon to K5's k2-ptyd (never K2's fallback).
+assert k2sign.mac_daemon_ptyd_id(pol, {"version": "0.47.0", "assets": ["K5_0.47.0_aarch64.dmg", "k2-daemon-macos-aarch64"]}) == "dev.k5.app.ptyd"
+assert k2sign.mac_daemon_ptyd_id(pol, {"assets": ["K5_0.47.0_aarch64.dmg", "k2-daemon-macos-aarch64"]}, "aarch64", "0.47.0") == "dev.k5.app.ptyd"
 PY
 then pass "the Intel daemon's k2-ptyd id: only an approved Intel bundle (K2-only, K5's arm64 bundle only, no app, no session: refused)"
 else fail "the Intel daemon's k2-ptyd id" "$(cat "$tmp/ptydid.out")"; fi
@@ -579,6 +587,14 @@ refuses "the Apple silicon disk image under the Intel name" "$tmp/k5-x64-arm.dmg
 refuses "the Intel disk image under the Apple silicon name" "$tmp/k5-x64.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "K5_${V}_aarch64.dmg (K5.app) is not all arm64"
 signs "K5_${V}_x64.dmg: mounted, K5.app inside all x86_64 (U2)" "$tmp/k5-x64.dmg" u2 "K5_${V}_x64.dmg" "$V"
 [ -z "$(hdiutil info | grep -F "$tmp")" ] && pass "every Intel disk image the signer mounted is detached" || fail "a disk image stayed mounted" "$(hdiutil info | grep -F "$tmp")"
+
+echo "== the standalone daemon beside K5's disk image alone: its k2-ptyd is K5's =="
+# The one-app rule counts the disk image as K5, so the daemon's k2-ptyd must
+# be K5's too: a K5-only approval never signs K2's daemon.
+V=0.46.77; open_session "$V" "$B1" "K5_${V}_aarch64.dmg" "${DAEMONS[@]}"
+mkmac "$tmp/md5-k2" "$tmp/ptyd-k2" "$V"; mkmac "$tmp/md5-k5" "$tmp/ptyd-k5" "$V"
+refuses "K5's disk image + a daemon whose k2-ptyd is dev.k2.app.ptyd" "$tmp/md5-k2" u2 k2-daemon-macos-aarch64 "$V" "the k2-ptyd inside k2-daemon-macos-aarch64 is not signed by team"
+signs "K5's disk image + the daemon with dev.k5.app.ptyd" "$tmp/md5-k5" u2 k2-daemon-macos-aarch64 "$V"
 
 unset K2SIGN_TEST_ANCHOR K2SIGN_TEST_NOTARIZED
 

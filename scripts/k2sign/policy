@@ -90,7 +90,8 @@ k5_assets.u1 = K5.app.tar.gz K5_x64.app.tar.gz k2-daemon-macos-x86_64
 k5_assets.u2 = K5.app.tar.gz K5_x64.app.tar.gz k2-daemon-macos-x86_64 K5_{version}_x64-setup.exe K5_{version}_aarch64.dmg K5_{version}_x64.dmg
 k5_windows_assets = K5_{version}_x64-setup.exe
 # The app a successor note may name, by bundle id (k2-successor.json's
-# bundleId and name must be this app's). Unset: no note is signed.
+# bundleId and name must be this app's). Unset: no note is signed. The
+# signer takes K5's id (dev.k5.app) only.
 successor_app = dev.k5.app
 # K2 Compute builds (S3b; release.sh K2_LINUX_BUILDS=compute). The signer
 # signs these assets from our own nodes only on node-signed receipts it

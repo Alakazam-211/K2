@@ -222,6 +222,8 @@ const STATES: { name: string; s: KeepAwakeStatus; tone: string }[] = [
 
 beforeEach(() => {
   cleanup()
+  // The earlier top bar (no Home | Server bar): the label without a server.
+  localStorage.setItem('k2.nav.homeServer', '0')
   h.remote = false
   h.daemonCliGet.mockReset()
   h.daemonCliPost.mockReset()

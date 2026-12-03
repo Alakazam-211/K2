@@ -285,7 +285,6 @@ mod tests {
 
     #[test]
     fn names_sort_so_every_nopasswd_rule_wins_over_the_password_rule() {
-        assert!(ORDER_OK);
         let outside = "/etc/sudoers.d/50-k2-customer-sudo";
         let cloud = "/etc/sudoers.d/90-cloud-init-users";
         let mut names = vec![SUDOERS_PATH, NOPASSWD_PATH, cloud, outside, OWNER_RULE_PATH];

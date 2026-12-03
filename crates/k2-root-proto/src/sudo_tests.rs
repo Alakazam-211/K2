@@ -132,7 +132,7 @@ fn env_words_are_checked_and_code_paths_are_never_set() {
 fn oversized_words_are_refused() {
     let big = "x".repeat(MAX_ARG_BYTES + 1);
     assert_eq!(refused(&["echo", &big]), "argv_too_large");
-    let many: Vec<String> = std::iter::repeat("a".to_string()).take(MAX_ARGV + 1).collect();
+    let many: Vec<String> = vec!["a".to_string(); MAX_ARGV + 1];
     assert_eq!(parse_sudo(&many).unwrap_err().code, "argv_too_large");
     assert_eq!(refused(&["echo", "a\0b"]), "argv_too_large");
 }

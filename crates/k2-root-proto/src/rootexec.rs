@@ -48,7 +48,7 @@ pub const OUTPUT_TAIL: usize = 192 * 1024;
 /// The transient scope's unit prefix.
 pub const SCOPE_PREFIX: &str = "k2-root-run-";
 
-/// Refusal codes (`{"ok":false,"code":…}` on stdout, exit 2).
+/// Refusal codes: the bare code on stderr, exit 2 (refused) or 3 (busy).
 pub const NOT_AN_INSTALL: &str = "not_an_install";
 pub const NONCE_USED: &str = "nonce_used";
 pub const EXPIRED: &str = "expired";
@@ -400,7 +400,8 @@ mod tests {
 
     #[test]
     fn each_field_is_bounded() {
-        let bad: Vec<Box<dyn Fn(&mut RunRequest)>> = vec![
+        type Change = Box<dyn Fn(&mut RunRequest)>;
+        let bad: Vec<Change> = vec![
             Box::new(|r| r.v = 2),
             Box::new(|r| r.id = "rr_xyz".into()),
             Box::new(|r| r.cwd = "relative".into()),

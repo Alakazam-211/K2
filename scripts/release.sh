@@ -1489,9 +1489,9 @@ if [ "$K2_SIGNER" = k2sign ]; then
         K2_SIGN_ASSETS+=(k2-successor.json)
     fi
     # Brand k5: the disk image the successor note downloads (Step 9 signs it).
-    [ -z "$K5_DMG_ASSET" ] || K2_SIGN_ASSETS+=("$K5_DMG_ASSET")
+    [ -z "${K5_DMG_ASSET:-}" ] || K2_SIGN_ASSETS+=("$K5_DMG_ASSET")
     # ...and the Intel Mac's disk image when the brand builds one (Step 7.2).
-    if [ -n "$K5_DMG_ASSET" ] && [ "$K2RN_MAC_X64" = 1 ]; then K2_SIGN_ASSETS+=("$K2RN_DMG_X64"); fi
+    if [ -n "${K5_DMG_ASSET:-}" ] && [ "${K2RN_MAC_X64:-0}" = 1 ]; then K2_SIGN_ASSETS+=("$K2RN_DMG_X64"); fi
     if [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         K2_SIGN_ASSETS+=(--windows setup.exe "$K2RN_SETUP_EXE")
     fi

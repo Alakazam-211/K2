@@ -252,73 +252,6 @@ mkapp "$tmp/k2-hoid.tgz" "$V" K2 dev.k2.app no-cli handover "handover-as=K2 Rela
 refuses "K2.app carrying a .handover bundle under another name" "$tmp/k2-hoid.tgz" u2 K2.app.tar.gz "$V" "K2.app carries a bundle with a .handover id, Contents/Helpers/K2 Relay.app (dev.k2.app.handover)"
 refuses "K5.app.tar.gz is not in a K2 approval" "$tmp/k5.tgz" u2 K5.app.tar.gz "$V" "K5.app.tar.gz is not in $V's approved asset list"
 
-echo "== K5's disk image (the successor note's macOS download): U2 only, the app inside checked =="
-# mkdmg <out> <version> <name> <bundle id> [extra=<file>] [mkapp flag…]: a
-# disk image of mkapp's <name>.app with the Applications link, ad hoc signed.
-# Options before the mkapp flags: extra=<file> (a plain file beside the
-# app), bg (a .background folder with one .png and a .DS_Store, as the
-# release's window), bg-file=<name> (another file in .background),
-# hidden-dir=<name> (a hidden folder), dslink (.DS_Store as a link), nosign.
-mkdmg() {
-    local out="$1" v="$2" name="$3" bid="$4" extra="" bg="" bgfile="" hdir="" dslink="" nosign=""
-    shift 4
-    while [ $# -gt 0 ]; do
-        case "$1" in
-            extra=*) extra="${1#extra=}" ;;
-            bg) bg=1 ;;
-            bg-file=*) bg=1; bgfile="${1#bg-file=}" ;;
-            hidden-dir=*) hdir="${1#hidden-dir=}" ;;
-            dslink) dslink=1 ;;
-            nosign) nosign=1 ;;
-            *) break ;;
-        esac
-        shift
-    done
-    mkapp "$tmp/dmgapp.tgz" "$v" "$name" "$bid" "$@"
-    ln -s /Applications "$tmp/appsrc/Applications"
-    [ -z "$extra" ] || echo x > "$tmp/appsrc/$extra"
-    if [ -n "$bg" ]; then
-        mkdir "$tmp/appsrc/.background"; printf 'png' > "$tmp/appsrc/.background/dmg-background.png"
-        printf 'ds' > "$tmp/appsrc/.DS_Store"
-        [ -z "$bgfile" ] || echo x > "$tmp/appsrc/.background/$bgfile"
-    fi
-    [ -z "$hdir" ] || { mkdir -p "$tmp/appsrc/$hdir"; echo x > "$tmp/appsrc/$hdir/x"; }
-    [ -z "$dslink" ] || ln -s /etc/hosts "$tmp/appsrc/.DS_Store"
-    rm -f "$out"
-    hdiutil create -quiet -volname "$name" -srcfolder "$tmp/appsrc" -ov -format UDZO "$out" || return 1
-    [ -n "$nosign" ] || codesign -f -s - "$out" 2>/dev/null
-}
-V=0.46.36; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
-mkdmg "$tmp/k5.dmg" "$V" K5 dev.k5.app || fail "hdiutil create" ""
-signs "K5_${V}_aarch64.dmg: mounted, K5.app inside passes the K5 checks (U2)" "$tmp/k5.dmg" u2 "K5_${V}_aarch64.dmg" "$V"
-refuses "…never U1" "$tmp/k5.dmg" u1 "K5_${V}_aarch64.dmg" "$V" "asset K5_${V}_aarch64.dmg is not signable"
-V=0.46.37; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
-mkdmg "$tmp/k5-k2.dmg" "$V" K2 dev.k2.app no-cli
-refuses "a disk image holding K2.app" "$tmp/k5-k2.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds K2.app besides K5.app"
-mkdmg "$tmp/k5-extra.dmg" "$V" K5 dev.k5.app extra=install-me.command
-refuses "a disk image with something beside the app" "$tmp/k5-extra.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds install-me.command besides K5.app"
-mkdmg "$tmp/k5-old.dmg" 0.46.30 K5 dev.k5.app
-refuses "a disk image whose K5.app is another version" "$tmp/k5-old.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "K5.app is 0.46.30, session is $V"
-mkdmg "$tmp/k5-ids.dmg" "$V" K5 dev.k5.app ids=dev.k2.app
-refuses "a disk image whose K5.app has K2's helper ids" "$tmp/k5-ids.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "K5.app has no K5 Daemon.app signed by team"
-mkdmg "$tmp/k5-unsigned.dmg" "$V" K5 dev.k5.app nosign
-refuses "an unsigned disk image" "$tmp/k5-unsigned.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "is not signed by team"
-refuses "a tarball offered under the disk image's name (no signed disk image)" "$tmp/k5.tgz" u2 "K5_${V}_aarch64.dmg" "$V" "is not signed by team"
-echo "== a disk image's hidden entries: the window's own, each its own type =="
-V=0.46.38; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
-mkdmg "$tmp/k5-bg.dmg" "$V" K5 dev.k5.app bg
-signs "a disk image with the window's .background (images) and .DS_Store" "$tmp/k5-bg.dmg" u2 "K5_${V}_aarch64.dmg" "$V"
-V=0.46.39; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
-mkdmg "$tmp/k5-happ.dmg" "$V" K5 dev.k5.app hidden-dir=.Other.app
-refuses "a hidden .app beside K5.app" "$tmp/k5-happ.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds .Other.app besides K5.app"
-mkdmg "$tmp/k5-hcmd.dmg" "$V" K5 dev.k5.app extra=.run.command
-refuses "a hidden .command" "$tmp/k5-hcmd.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds .run.command besides K5.app"
-mkdmg "$tmp/k5-dslink.dmg" "$V" K5 dev.k5.app dslink
-refuses ".DS_Store as a link" "$tmp/k5-dslink.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds .DS_Store besides K5.app"
-mkdmg "$tmp/k5-bgsh.dmg" "$V" K5 dev.k5.app bg-file=run.sh
-refuses "a .background holding something but images" "$tmp/k5-bgsh.dmg" u2 "K5_${V}_aarch64.dmg" "$V" ".background (only image files)"
-[ -z "$(hdiutil info | grep -F "$tmp")" ] && pass "every disk image the signer mounted is detached" || fail "a disk image stayed mounted" "$(hdiutil info | grep -F "$tmp")"
-
 echo "== the standalone macOS daemon: its k2-ptyd is the approved app's =="
 mkptyd() { # <out> <identifier>
     cc -arch arm64 -o "$1" "$tmp/p.c"
@@ -566,6 +499,82 @@ refuses "an Intel daemon embedding two signed executables: refused" "$tmp/md64-t
 refuses "the Intel daemon offered as the Apple silicon one" "$tmp/md64" u2 k2-daemon-macos-aarch64 "$V" "k2-daemon-macos-aarch64 is not an arm64 Mach-O"
 signs "k2-daemon-macos-x86_64: x86_64, marker arch=x86_64, an x86_64 dev.k5.app.ptyd inside (U2)" "$tmp/md64" u2 k2-daemon-macos-x86_64 "$V"
 signs "…and U1" "$tmp/md64" u1 k2-daemon-macos-x86_64 "$V"
+
+echo "== K5's disk image (the successor note's macOS download): U2 only, the app inside checked =="
+# mkdmg <out> <version> <name> <bundle id> [extra=<file>] [mkapp flag…]: a
+# disk image of mkapp's <name>.app with the Applications link, ad hoc signed.
+# Options before the mkapp flags: extra=<file> (a plain file beside the
+# app), bg (a .background folder with one .png and a .DS_Store, as the
+# release's window), bg-file=<name> (another file in .background),
+# hidden-dir=<name> (a hidden folder), dslink (.DS_Store as a link), nosign.
+mkdmg() {
+    local out="$1" v="$2" name="$3" bid="$4" extra="" bg="" bgfile="" hdir="" dslink="" nosign=""
+    shift 4
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            extra=*) extra="${1#extra=}" ;;
+            bg) bg=1 ;;
+            bg-file=*) bg=1; bgfile="${1#bg-file=}" ;;
+            hidden-dir=*) hdir="${1#hidden-dir=}" ;;
+            dslink) dslink=1 ;;
+            nosign) nosign=1 ;;
+            *) break ;;
+        esac
+        shift
+    done
+    mkapp "$tmp/dmgapp.tgz" "$v" "$name" "$bid" "$@"
+    ln -s /Applications "$tmp/appsrc/Applications"
+    [ -z "$extra" ] || echo x > "$tmp/appsrc/$extra"
+    if [ -n "$bg" ]; then
+        mkdir "$tmp/appsrc/.background"; printf 'png' > "$tmp/appsrc/.background/dmg-background.png"
+        printf 'ds' > "$tmp/appsrc/.DS_Store"
+        [ -z "$bgfile" ] || echo x > "$tmp/appsrc/.background/$bgfile"
+    fi
+    [ -z "$hdir" ] || { mkdir -p "$tmp/appsrc/$hdir"; echo x > "$tmp/appsrc/$hdir/x"; }
+    [ -z "$dslink" ] || ln -s /etc/hosts "$tmp/appsrc/.DS_Store"
+    rm -f "$out"
+    hdiutil create -quiet -volname "$name" -srcfolder "$tmp/appsrc" -ov -format UDZO "$out" || return 1
+    [ -n "$nosign" ] || codesign -f -s - "$out" 2>/dev/null
+}
+V=0.46.72; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
+mkdmg "$tmp/k5.dmg" "$V" K5 dev.k5.app || fail "hdiutil create" ""
+signs "K5_${V}_aarch64.dmg: mounted, K5.app inside passes the K5 checks (U2)" "$tmp/k5.dmg" u2 "K5_${V}_aarch64.dmg" "$V"
+refuses "…never U1" "$tmp/k5.dmg" u1 "K5_${V}_aarch64.dmg" "$V" "asset K5_${V}_aarch64.dmg is not signable"
+V=0.46.73; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
+mkdmg "$tmp/k5-k2.dmg" "$V" K2 dev.k2.app no-cli
+refuses "a disk image holding K2.app" "$tmp/k5-k2.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds K2.app besides K5.app"
+mkdmg "$tmp/k5-extra.dmg" "$V" K5 dev.k5.app extra=install-me.command
+refuses "a disk image with something beside the app" "$tmp/k5-extra.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds install-me.command besides K5.app"
+mkdmg "$tmp/k5-old.dmg" 0.46.30 K5 dev.k5.app
+refuses "a disk image whose K5.app is another version" "$tmp/k5-old.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "K5.app is 0.46.30, session is $V"
+mkdmg "$tmp/k5-ids.dmg" "$V" K5 dev.k5.app ids=dev.k2.app
+refuses "a disk image whose K5.app has K2's helper ids" "$tmp/k5-ids.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "K5.app has no K5 Daemon.app signed by team"
+mkdmg "$tmp/k5-unsigned.dmg" "$V" K5 dev.k5.app nosign
+refuses "an unsigned disk image" "$tmp/k5-unsigned.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "is not signed by team"
+refuses "a tarball offered under the disk image's name (no signed disk image)" "$tmp/k5.tgz" u2 "K5_${V}_aarch64.dmg" "$V" "is not signed by team"
+echo "== a disk image's hidden entries: the window's own, each its own type =="
+V=0.46.74; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
+mkdmg "$tmp/k5-bg.dmg" "$V" K5 dev.k5.app bg
+signs "a disk image with the window's .background (images) and .DS_Store" "$tmp/k5-bg.dmg" u2 "K5_${V}_aarch64.dmg" "$V"
+V=0.46.75; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
+mkdmg "$tmp/k5-happ.dmg" "$V" K5 dev.k5.app hidden-dir=.Other.app
+refuses "a hidden .app beside K5.app" "$tmp/k5-happ.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds .Other.app besides K5.app"
+mkdmg "$tmp/k5-hcmd.dmg" "$V" K5 dev.k5.app extra=.run.command
+refuses "a hidden .command" "$tmp/k5-hcmd.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds .run.command besides K5.app"
+mkdmg "$tmp/k5-dslink.dmg" "$V" K5 dev.k5.app dslink
+refuses ".DS_Store as a link" "$tmp/k5-dslink.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds .DS_Store besides K5.app"
+mkdmg "$tmp/k5-bgsh.dmg" "$V" K5 dev.k5.app bg-file=run.sh
+refuses "a .background holding something but images" "$tmp/k5-bgsh.dmg" u2 "K5_${V}_aarch64.dmg" "$V" ".background (only image files)"
+[ -z "$(hdiutil info | grep -F "$tmp")" ] && pass "every disk image the signer mounted is detached" || fail "a disk image stayed mounted" "$(hdiutil info | grep -F "$tmp")"
+
+echo "== K5's Intel disk image: K5_<v>_x64.dmg, the app inside checked as the x86_64 build =="
+V=0.46.76; open_session "$V" "$B1" K5.app.tar.gz K5_x64.app.tar.gz "K5_${V}_aarch64.dmg" "K5_${V}_x64.dmg"
+mkdmg "$tmp/k5-x64.dmg" "$V" K5 dev.k5.app arch=x86_64 || fail "hdiutil create (Intel)" ""
+signs "K5_${V}_x64.dmg: mounted, K5.app inside all x86_64 (U2)" "$tmp/k5-x64.dmg" u2 "K5_${V}_x64.dmg" "$V"
+mkdmg "$tmp/k5-x64-arm.dmg" "$V" K5 dev.k5.app
+refuses "the Apple silicon disk image under the Intel name" "$tmp/k5-x64-arm.dmg" u2 "K5_${V}_x64.dmg" "$V" "K5_${V}_x64.dmg (K5.app) is not all x86_64"
+refuses "the Intel disk image under the Apple silicon name" "$tmp/k5-x64.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "K5_${V}_aarch64.dmg (K5.app) is not all arm64"
+[ -z "$(hdiutil info | grep -F "$tmp")" ] && pass "every Intel disk image the signer mounted is detached" || fail "a disk image stayed mounted" "$(hdiutil info | grep -F "$tmp")"
 
 unset K2SIGN_TEST_ANCHOR K2SIGN_TEST_NOTARIZED
 

@@ -1,0 +1,31 @@
+k2 server-login — this server's own user login and its sudo (Owner)
+
+  k2 server-login status [--json]         the user, whether a password is set and in
+                                          the vault, the owner's sudo rule, and the
+                                          agents' no-password switch
+  k2 server-login setup [--sudo-rule] [--json]
+                                          make a password for this server's user and
+                                          keep it only in your vault (SERVER_LOGIN);
+                                          --sudo-rule also lets that user sudo with it
+  k2 server-login rotate [--json]         a new password, in the vault
+  k2 server-login agents-nopasswd on --yes | off [--json]
+                                          "Agents can use sudo without a password"
+
+The password
+  K2 makes it and keeps it only in your vault. Nobody types it in or sees
+  it on the way. Read it with the vault's Copy when you need it.
+
+  Agents run as the same user. If you type the password into a terminal
+  where agents also run, an agent could read what you type there. So the
+  owner's sudo rule remembers nothing (timestamp_timeout=0): each sudo asks
+  again, and a password typed once never lets a later sudo pass. Use the
+  vault's Copy and paste it, in a terminal of your own.
+
+The agents' switch
+  On: agents that aren't fenced run real sudo with no password and no card
+  (each one is still logged). Agents then have full control of this server.
+  Fenced agents still have no root. Off removes only the file K2 wrote. A
+  file K2 didn't write that gives the same is reported, never changed.
+  Turning it on takes your own check, as other Settings that loosen do.
+
+More: k2 study sudo

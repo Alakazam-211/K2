@@ -79,6 +79,7 @@ import { HoverTipsRow } from './HoverTipsRow'
 import { HomeServerBarRow } from './HomeServerBarRow'
 import { BrowserLayeringRow } from './BrowserLayeringRow'
 import { ClonePersonalComputersRow } from './ClonePersonalComputersRow'
+import { AgentsSudoNoPasswordRow } from './AgentsSudoNoPasswordRow'
 import { PostalServerSwitch } from './PostalServerSwitch'
 import { K5_CLI_LABEL, K5CliBetaRow } from './K5CliBetaRow'
 import { YourAccountRow } from './YourAccountRow'
@@ -352,6 +353,9 @@ function ServerTab(): React.JSX.Element {
       </SettingsGroup>
       <SettingsGroup title="Permissions" card>
         <ClonePersonalComputersRow scope={primaryScope()} />
+        {/* 0.47.1 (prd-agent-toolchains-v1 §2.7): owner only; hides itself
+            where the server has no root helper. */}
+        <AgentsSudoNoPasswordRow scope={primaryScope()} />
       </SettingsGroup>
       {/* Postal (Beta, prd-postal-in-k2-v1 §5.5): the server-wide switch,
           off by default, owner only. Hides itself on a server without it. */}

@@ -43,6 +43,7 @@ import type { ReportedFeatureKey } from '@/lib/reported-features'
 import { ProjectsSection, PROJECTS_MANIFEST } from './sections/ProjectsSection'
 import { POSTAL_MANIFEST } from './sections/PostalTab'
 import { POSTAL_SERVER_MANIFEST } from './sections/PostalServerSwitch'
+import { SUDO_NOPASSWD_MANIFEST } from './sections/AgentsSudoNoPasswordRow'
 import { postalFeatureOn } from './sections/postal-api'
 import { lastOpenedProject } from './sections/workspace-tabs'
 import { useProjectsStore } from '@/stores/projects'
@@ -368,6 +369,7 @@ export function allSettingEntries(): SettingEntry[] {
     // switch is on; the switch itself (General → Advanced) always.
     ...(postalFeatureOn() ? POSTAL_MANIFEST : []),
     ...POSTAL_SERVER_MANIFEST,
+    ...SUDO_NOPASSWD_MANIFEST,
     ...PROJECT_GROUPS_MANIFEST,
     ...TICKETS_MANIFEST,
     ...ORG_CHART_MANIFEST,

@@ -1,0 +1,68 @@
+    {
+      "name": "sudo",
+      "usage": "k2 sudo [-D dir] [-T timeout] [VAR=value...] <command> [args...]",
+      "description": "Run one command as root, for an agent (Linux). In an agent's session plain sudo comes here. An agent that isn't fenced: installs (package installs and index refreshes, local .deb/.rpm files, a package repository and its key, snap, flatpak, language installers) run with no card; any other root command is refused (exit 3) and ends with the card to ask with: Ask with: k2 permission request sudo.run argv=<the exact command> --why \"<what you need it for>\". Run it as printed; when your person approves, that exact command runs once and the [permission:] answer brings its output and exit code. A fenced agent has no root and nothing to ask (exit 3). With the owner's switch Agents can use sudo without a password on, an agent that isn't fenced runs real sudo (logged). Every root command is logged with the agent and its exact words. Exit: the command's own once it ran; 124 out of time; 130 stopped (Ctrl-C); 3 refused (fenced, a card needed, or no passport); 2 a word sudo doesn't take here; 1 anything else.",
+      "args": [{"name": "command", "required": true, "description": "The command and its words, exactly as root runs them. -- before a command named log, whoami or help."}],
+      "flags": [
+        {"name": "-D", "arg": "dir", "description": "Run in that absolute folder (never inside a fenced agent's folder)."},
+        {"name": "-T", "arg": "timeout", "description": "90, 90s, 15m or 1h. Default 10 minutes, at most 60."},
+        {"name": "-u", "arg": "root", "description": "Only root."}
+      ]
+    },
+    {
+      "name": "sudo log",
+      "usage": "k2 sudo log [--limit N] [--json]",
+      "description": "What agents ran as root, or tried to: the agent, the exact words, how (install, card, pass-through, refused) and the result. Owner or Admin.",
+      "args": [],
+      "flags": [
+        {"name": "--limit", "arg": "N", "description": "Newest N rows (default 50)."},
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },
+    {
+      "name": "sudo whoami",
+      "usage": "k2 sudo whoami [--json]",
+      "description": "What root this session has: none (fenced), installs (and a card for anything else), or pass-through (the owner's switch). Same as sudo -l.",
+      "args": [],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },
+    {
+      "name": "server-login status",
+      "usage": "k2 server-login status [--json]",
+      "description": "This server's user: whether a password is set and kept in the owner's vault, the owner's sudo rule, and the switch Agents can use sudo without a password (off, on, or on set outside K2 with the files that do it).",
+      "args": [],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },
+    {
+      "name": "server-login setup",
+      "usage": "k2 server-login setup [--sudo-rule] [--json]",
+      "description": "Owner. Make a password for this server's user and keep it only in the owner's vault (SERVER_LOGIN); nobody types or sees it on the way. Once set and in the vault, running it again makes no new password. Agents are refused (exit 3).",
+      "args": [],
+      "flags": [
+        {"name": "--sudo-rule", "arg": null, "description": "Also let this user sudo with that password (asked every time: no remembered ticket)."},
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },
+    {
+      "name": "server-login rotate",
+      "usage": "k2 server-login rotate [--json]",
+      "description": "Owner. A new password for this server's user, kept in the vault in place of the old one.",
+      "args": [],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },
+    {
+      "name": "server-login agents-nopasswd",
+      "usage": "k2 server-login agents-nopasswd on --yes | off [--json]",
+      "description": "Owner. The server-wide switch Agents can use sudo without a password (also Settings, General). On: agents that aren't fenced run real sudo with no password and no card (still logged), so they have full control of this server; fenced agents still have no root. on needs --yes (without it the warning is printed and nothing changes, exit 1). off removes only the file K2 wrote; a file K2 didn't write that gives the same is named and left alone.",
+      "args": [{"name": "state", "required": true, "description": "on or off."}],
+      "flags": [
+        {"name": "--yes", "arg": null, "description": "Turn it on: you read the warning."},
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },

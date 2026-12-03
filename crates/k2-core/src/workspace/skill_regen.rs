@@ -119,6 +119,11 @@ pass prefix still `k2skn_`; leftover `", cli_name!(), " skin` / `", cli_name!(),
 Desktop binary updates are `", cli_name!(), " update --app`. \
 `", cli_name!(), " study` prints bounded pages (license, people lists, errors) — not `--help`.\n\
 \n\
+Need a system package or tool? Type plain `sudo` (e.g. `sudo apt-get install -y build-essential`): \
+installs just run. Any other root command is refused with an `Ask with: ", cli_name!(), " permission request sudo.run …` \
+line: run it, and your person approves that exact command on a card. Fenced agents have no root. \
+More: `", cli_name!(), " study sudo`.\n\
+\n\
 Reminders, follow-ups and schedules: `", cli_name!(), " remind \"…\" --at 15:00` (once; or `--in 45m`) \
 and `", cli_name!(), " heartbeat schedule add` (repeating). Never your harness's own scheduler \
 (cron jobs, /loop, timers): those die with the session and your human can't see them. \

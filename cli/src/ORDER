@@ -108,9 +108,11 @@ schema/doc.entries
 schema/job.entries
 schema/postal.entries
 schema/compliance.entries
+schema/sudo.entries
 schema-tail.sh
 explain.sh
 compliance.sh
+sudo.sh
 setup.sh
 send-feedback.sh
 k5-bridge.sh

@@ -30,7 +30,9 @@ export interface ConfirmStepProps {
    *  server (Settings → Workspaces → Permissions; the secret's id).
    *  `admin-agents` / `admin-agent`: turning a K5 Admin Agent on (Kessel's
    *  setup, the server switch, one agent's): the person's own sign-in
-   *  password, never the vault one. */
+   *  password, never the vault one.
+   *  `agents-nopasswd`: turning on "Agents can use sudo without a password"
+   *  (Settings → General → Advanced; secretId `agents-nopasswd:on`). */
   action:
     | 'source-secret'
     | 'source-batch'
@@ -53,6 +55,7 @@ export interface ConfirmStepProps {
     | 'handoff-send'
     | 'admin-agents'
     | 'admin-agent'
+    | 'agents-nopasswd'
   /** The source id, the batch hash, or the guest-rooms change's id. */
   secretId: string
   /** Shown in the Mac's sheet ("source secret deploys"). */

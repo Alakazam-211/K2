@@ -1036,6 +1036,18 @@ case "${1:-help}" in
         # evidence, run, runs, the Owner's settings and purge.
         shift; cmd_compliance "$@"
         ;;
+    sudo)
+        # 0.47.1 (prd-agent-toolchains-v1): a root command for an agent
+        # (sudo.sh). In an agent's session plain sudo comes here through
+        # the sudo shim; the daemon decides from the agent's fence.
+        shift; cmd_sudo "$@"
+        ;;
+    server-login)
+        # 0.47.1: this server's user password (kept in the owner's vault),
+        # the owner's sudo rule and "Agents can use sudo without a
+        # password" (sudo.sh). Owner only, but status.
+        shift; cmd_server_login "$@"
+        ;;
     send-feedback)
         # 0.46.11 (prd-k2-product-feedback-v1): feedback about K2 itself to
         # Alakazam Labs. Not `k2 feedback` (asking your own human).

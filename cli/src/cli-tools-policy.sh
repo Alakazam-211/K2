@@ -191,6 +191,16 @@ _cli_tool_id_for_verb() {
         # Remote Session owner/admin surface (Layer 0 + grants + shell PTY).
         # Locked id: cannot Open; needs owner/admin or grant token server-side.
         remote-session) echo "remote-session" ;;
+        # 0.47.1: `k2 sudo` and `k2 server-login` are `id` tools and
+        # locked: inside a K2 terminal they send the session's passport (the
+        # daemon decides from that agent's fence), never the owner token.
+        # Bare, -h and --help need none and send nothing (cmd_sudo answers
+        # them itself). Not the word help: through the sudo shim it is a
+        # command to run, so it keeps the passport.
+        sudo)
+            case "${2:-}" in ""|--help|-h) echo "" ;; *) echo "sudo" ;; esac ;;
+        server-login)
+            case "${2:-}" in ""|help|--help|-h) echo "" ;; *) echo "server-login" ;; esac ;;
         settings) echo "settings" ;;
         browser) echo "browser-open" ;;
         *) echo "" ;;
@@ -239,7 +249,7 @@ _cli_tool_default_mode() {
         help|schema|whats-new|checkin|activity|read|skills|wiki|tools-policy|study|"") echo "open" ;;
         msg|inbox|respond|awareness|connections|heartbeat|sidecar|project|organization) echo "id" ;;
         mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session) echo "id" ;;
-        browser-open|settings|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance) echo "id" ;;
+        browser-open|settings|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance|sudo|server-login) echo "id" ;;
         *) echo "open" ;;
     esac
 }
@@ -247,7 +257,7 @@ _cli_tool_default_mode() {
 # True when the tool is a locked production floor (cannot be set Open).
 _cli_tool_is_locked() {
     case "${1:-}" in
-        mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance) return 0 ;;
+        mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance|sudo|server-login) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -1430,6 +1440,8 @@ _k2_takes_dashdash() {
         # A group name may start with a dash: after `--` every word is a name.
         focus-group|focus-groups) return 0 ;; # focus-group.sh:177 cmd_focus_group
         home-group|home-groups) return 0 ;;   # home-group.sh cmd_home_group (0.47.1)
+        # sudo's own `--` ends its options: the command's words follow.
+        sudo) return 0 ;;                     # sudo.sh cmd_sudo
     esac
     case "${1:-} ${2:-}" in
         "compute run") return 0 ;;            # compute-run.sh cmd_compute_run
@@ -1928,6 +1940,21 @@ case "${1:-}" in
 esac
 # `k2 checkin` is retired: its stub prints pointers and never calls the daemon.
 [ "${1:-}" = "checkin" ] && _skip_conn_gate=1
+# 0.47.1: `k2 sudo` bare, -h and --help (only as its first word: after it
+# they are the command's), and `k2 server-login`'s help and its
+# agents-nopasswd on without --yes (the warning) print here, sending nothing.
+if [ "${1:-}" = "sudo" ]; then
+    case "${2:-}" in ""|-h|--help) _skip_conn_gate=1 ;; esac
+fi
+if [ "${1:-}" = "server-login" ]; then
+    case "${2:-}" in ""|help|-h|--help) _skip_conn_gate=1 ;; esac
+    for _a in "${@:2}"; do [ "$_a" = "--" ] && break; case "$_a" in -h|--help) _skip_conn_gate=1 ;; esac; done
+    if [ "${2:-}" = "agents-nopasswd" ] && [ "${3:-}" = "on" ]; then
+        _sl_yes=0
+        for _a in "${@:4}"; do case "$_a" in --yes|-y) _sl_yes=1 ;; esac; done
+        [ "$_sl_yes" = 1 ] || _skip_conn_gate=1
+    fi
+fi
 # Signed approvals: verify, show and key-id run k2-approve locally (no daemon).
 [ "${1:-}" = "approve" ] && case "${2:-}" in verify|show|key-id|""|-h|--help|help) _skip_conn_gate=1 ;; esac
 # `k2 tickets template` prints the static brief skeleton (H42).

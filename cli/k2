@@ -859,6 +859,16 @@ _cli_tool_id_for_verb() {
         # Remote Session owner/admin surface (Layer 0 + grants + shell PTY).
         # Locked id: cannot Open; needs owner/admin or grant token server-side.
         remote-session) echo "remote-session" ;;
+        # 0.47.1: `k2 sudo` and `k2 server-login` are `id` tools and
+        # locked: inside a K2 terminal they send the session's passport (the
+        # daemon decides from that agent's fence), never the owner token.
+        # Bare, -h and --help need none and send nothing (cmd_sudo answers
+        # them itself). Not the word help: through the sudo shim it is a
+        # command to run, so it keeps the passport.
+        sudo)
+            case "${2:-}" in ""|--help|-h) echo "" ;; *) echo "sudo" ;; esac ;;
+        server-login)
+            case "${2:-}" in ""|help|--help|-h) echo "" ;; *) echo "server-login" ;; esac ;;
         settings) echo "settings" ;;
         browser) echo "browser-open" ;;
         *) echo "" ;;
@@ -907,7 +917,7 @@ _cli_tool_default_mode() {
         help|schema|whats-new|checkin|activity|read|skills|wiki|tools-policy|study|"") echo "open" ;;
         msg|inbox|respond|awareness|connections|heartbeat|sidecar|project|organization) echo "id" ;;
         mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session) echo "id" ;;
-        browser-open|settings|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance) echo "id" ;;
+        browser-open|settings|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance|sudo|server-login) echo "id" ;;
         *) echo "open" ;;
     esac
 }
@@ -915,7 +925,7 @@ _cli_tool_default_mode() {
 # True when the tool is a locked production floor (cannot be set Open).
 _cli_tool_is_locked() {
     case "${1:-}" in
-        mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance) return 0 ;;
+        mail|db|store|dns|publish|connect-account|sessions-spawn|fs|daemon-admin|users-admin|api-key|skin|remote-session|llm-accounts|compute|vault|sources|agent-teams|agent-identity|agent-harness|changes|usage|hostchat|jobs|sim|desktop|chat|migrate|docs|focus-groups|compliance|sudo|server-login) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -2098,6 +2108,8 @@ _k2_takes_dashdash() {
         # A group name may start with a dash: after `--` every word is a name.
         focus-group|focus-groups) return 0 ;; # focus-group.sh:177 cmd_focus_group
         home-group|home-groups) return 0 ;;   # home-group.sh cmd_home_group (0.47.1)
+        # sudo's own `--` ends its options: the command's words follow.
+        sudo) return 0 ;;                     # sudo.sh cmd_sudo
     esac
     case "${1:-} ${2:-}" in
         "compute run") return 0 ;;            # compute-run.sh cmd_compute_run
@@ -2596,6 +2608,21 @@ case "${1:-}" in
 esac
 # `k2 checkin` is retired: its stub prints pointers and never calls the daemon.
 [ "${1:-}" = "checkin" ] && _skip_conn_gate=1
+# 0.47.1: `k2 sudo` bare, -h and --help (only as its first word: after it
+# they are the command's), and `k2 server-login`'s help and its
+# agents-nopasswd on without --yes (the warning) print here, sending nothing.
+if [ "${1:-}" = "sudo" ]; then
+    case "${2:-}" in ""|-h|--help) _skip_conn_gate=1 ;; esac
+fi
+if [ "${1:-}" = "server-login" ]; then
+    case "${2:-}" in ""|help|-h|--help) _skip_conn_gate=1 ;; esac
+    for _a in "${@:2}"; do [ "$_a" = "--" ] && break; case "$_a" in -h|--help) _skip_conn_gate=1 ;; esac; done
+    if [ "${2:-}" = "agents-nopasswd" ] && [ "${3:-}" = "on" ]; then
+        _sl_yes=0
+        for _a in "${@:4}"; do case "$_a" in --yes|-y) _sl_yes=1 ;; esac; done
+        [ "$_sl_yes" = 1 ] || _skip_conn_gate=1
+    fi
+fi
 # Signed approvals: verify, show and key-id run k2-approve locally (no daemon).
 [ "${1:-}" = "approve" ] && case "${2:-}" in verify|show|key-id|""|-h|--help|help) _skip_conn_gate=1 ;; esac
 # `k2 tickets template` prints the static brief skeleton (H42).
@@ -33127,6 +33154,10 @@ EOF
 # other failure may have run it, so it is not sent again:
 # _cli_send_unanswered says so and ends the command with 1. GETs keep the
 # fallback.
+#
+# _K2_SEND_MAX_TIME (seconds, default 120): a caller whose route answers
+# only when a long step ends (k2 sudo: a root command's own timeout) sets
+# it for its own call.
 _sidecar_send() {
     local method="$1" path="$2" payload="${3:-}"
     local sock out="" _K2_CFG="" rc=0 t0="$SECONDS"
@@ -33141,12 +33172,12 @@ _sidecar_send() {
                 _k2_cfg_add data "$payload"
             fi
             out="$(_k2_curl "$_K2_CFG" -s -G --unix-socket "$sock" "http://localhost${path}" \
-                --connect-timeout 5 --max-time 120 \
+                --connect-timeout 5 --max-time "${_K2_SEND_MAX_TIME:-120}" \
                 -w $'\n%{http_code}' 2>/dev/null)" || rc=$?
         else
             _k2_cfg_add data-raw "$payload"
             out="$(_k2_curl "$_K2_CFG" -s -X POST --unix-socket "$sock" "http://localhost${path}" \
-                --connect-timeout 5 --max-time 120 \
+                --connect-timeout 5 --max-time "${_K2_SEND_MAX_TIME:-120}" \
                 -H "Content-Type: application/json" \
                 -w $'\n%{http_code}' 2>/dev/null)" || rc=$?
         fi
@@ -33171,14 +33202,14 @@ _sidecar_send() {
             _k2_cfg_add data "$payload"
         fi
         _k2_curl "$_K2_CFG" -s -G "${BASE_URL}${path}" \
-            --connect-timeout 5 --max-time 120 \
+            --connect-timeout 5 --max-time "${_K2_SEND_MAX_TIME:-120}" \
             -w $'\n%{http_code}' 2>/dev/null || true
     else
         _k2_cfg_add url "${BASE_URL}${path}"
         _k2_cfg_auth "$_K2_TCP_TOKEN"
         _k2_cfg_add data-raw "$payload"
         _k2_curl "$_K2_CFG" -s -X POST \
-            --connect-timeout 5 --max-time 120 \
+            --connect-timeout 5 --max-time "${_K2_SEND_MAX_TIME:-120}" \
             -H "Content-Type: application/json" \
             -w $'\n%{http_code}' 2>/dev/null || true
     fi
@@ -69328,6 +69359,74 @@ cmd_schema() {
       ]
     },
     {
+      "name": "sudo",
+      "usage": "k2 sudo [-D dir] [-T timeout] [VAR=value...] <command> [args...]",
+      "description": "Run one command as root, for an agent (Linux). In an agent's session plain sudo comes here. An agent that isn't fenced: installs (package installs and index refreshes, local .deb/.rpm files, a package repository and its key, snap, flatpak, language installers) run with no card; any other root command is refused (exit 3) and ends with the card to ask with: Ask with: k2 permission request sudo.run argv=<the exact command> --why \"<what you need it for>\". Run it as printed; when your person approves, that exact command runs once and the [permission:] answer brings its output and exit code. A fenced agent has no root and nothing to ask (exit 3). With the owner's switch Agents can use sudo without a password on, an agent that isn't fenced runs real sudo (logged). Every root command is logged with the agent and its exact words. Exit: the command's own once it ran; 124 out of time; 130 stopped (Ctrl-C); 3 refused (fenced, a card needed, or no passport); 2 a word sudo doesn't take here; 1 anything else.",
+      "args": [{"name": "command", "required": true, "description": "The command and its words, exactly as root runs them. -- before a command named log, whoami or help."}],
+      "flags": [
+        {"name": "-D", "arg": "dir", "description": "Run in that absolute folder (never inside a fenced agent's folder)."},
+        {"name": "-T", "arg": "timeout", "description": "90, 90s, 15m or 1h. Default 10 minutes, at most 60."},
+        {"name": "-u", "arg": "root", "description": "Only root."}
+      ]
+    },
+    {
+      "name": "sudo log",
+      "usage": "k2 sudo log [--limit N] [--json]",
+      "description": "What agents ran as root, or tried to: the agent, the exact words, how (install, card, pass-through, refused) and the result. Owner or Admin.",
+      "args": [],
+      "flags": [
+        {"name": "--limit", "arg": "N", "description": "Newest N rows (default 50)."},
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },
+    {
+      "name": "sudo whoami",
+      "usage": "k2 sudo whoami [--json]",
+      "description": "What root this session has: none (fenced), installs (and a card for anything else), or pass-through (the owner's switch). Same as sudo -l.",
+      "args": [],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },
+    {
+      "name": "server-login status",
+      "usage": "k2 server-login status [--json]",
+      "description": "This server's user: whether a password is set and kept in the owner's vault, the owner's sudo rule, and the switch Agents can use sudo without a password (off, on, or on set outside K2 with the files that do it).",
+      "args": [],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },
+    {
+      "name": "server-login setup",
+      "usage": "k2 server-login setup [--sudo-rule] [--json]",
+      "description": "Owner. Make a password for this server's user and keep it only in the owner's vault (SERVER_LOGIN); nobody types or sees it on the way. Once set and in the vault, running it again makes no new password. Agents are refused (exit 3).",
+      "args": [],
+      "flags": [
+        {"name": "--sudo-rule", "arg": null, "description": "Also let this user sudo with that password (asked every time: no remembered ticket)."},
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },
+    {
+      "name": "server-login rotate",
+      "usage": "k2 server-login rotate [--json]",
+      "description": "Owner. A new password for this server's user, kept in the vault in place of the old one.",
+      "args": [],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },
+    {
+      "name": "server-login agents-nopasswd",
+      "usage": "k2 server-login agents-nopasswd on --yes | off [--json]",
+      "description": "Owner. The server-wide switch Agents can use sudo without a password (also Settings, General). On: agents that aren't fenced run real sudo with no password and no card (still logged), so they have full control of this server; fenced agents still have no root. on needs --yes (without it the warning is printed and nothing changes, exit 1). off removes only the file K2 wrote; a file K2 didn't write that gives the same is named and left alone.",
+      "args": [{"name": "state", "required": true, "description": "on or off."}],
+      "flags": [
+        {"name": "--yes", "arg": null, "description": "Turn it on: you read the warning."},
+        {"name": "--json", "arg": null, "description": "The daemon's JSON."}
+      ]
+    },
+    {
       "name": "skills",
       "usage": "k2 skills <list|create|remove|profile|write-opt-in|regenerate> [...]",
       "description": "Manage skill profiles (SKILL.md) for workspaces/agents.",
@@ -70092,6 +70191,651 @@ _compliance_purge() {
     _compliance_post /cli/compliance/purge "$(_compute_json K2_CJ_purgeId="$pid" K2_CJ_confirmToken="$tok")" tcp
     tok=""
     _compliance_show purge-done
+}
+# ── `k2 sudo` and `k2 server-login` (0.47.1, prd-agent-toolchains-v1) ──
+# Thin: the daemon parses sudo's words (k2_root_proto::sudo, one parser),
+# decides from the caller's fence at the moment of the request, runs an
+# install through the root helper, and refuses any other root command with
+# its `Ask with: k2 permission request sudo.run …` line (a card for that
+# exact command). Both are `id` tools
+# and locked: inside a K2 terminal they send the session's passport, never
+# the owner token. In an agent's session, plain `sudo` reaches `k2 sudo`
+# through the sudo shim (scripts/k2-sudo, staged as ~/.k2/bin/sudo), which
+# sets SUDO_SHIM=1; then `log`, `whoami` and `help` are commands to run,
+# never this CLI's verbs.
+
+_sudo_usage() {
+    cat <<'EOF'
+k2 sudo — run a command as root, for an agent (Linux)
+
+  sudo <command> [args...]                in an agent's session, plain sudo comes here
+  k2 sudo [-D dir] [-T 15m] [VAR=value...] <command> [args...]
+  k2 sudo log [--limit N] [--json]        what agents ran as root (Owner or Admin)
+  k2 sudo whoami [--json]                 what root this session has (as sudo -l)
+  k2 sudo -- <command> [args...]          a command named log, whoami or help
+
+What happens
+  An agent that isn't fenced: installs just run, with no card. Any other
+  root command is refused (exit 3) and ends with the line to ask with:
+    Ask with: k2 permission request sudo.run argv=<the exact command> --why "<what you need it for>"
+  Run it as printed, filling in only --why. Your person approves that exact
+  command on a card, and it runs once: you get its output and exit code in
+  the [permission:] answer.
+  A fenced agent has no root at all (exit 3, no line to ask with): only
+  your person turning its fence off gives it root.
+  Installs: a package manager's install or index refresh (apt, dnf, yum,
+  pacman -S, zypper), a local .deb, .rpm or package file, a package
+  repository and its signing key, snap and flatpak, and npm, pnpm, yarn,
+  bun, pip, pipx, gem, cargo or corepack run as root.
+  Every root command goes in the audit log with the agent and its exact words.
+
+Options sudo takes here
+  -D <dir>          run in that folder (absolute)
+  -T <timeout>      90, 90s, 15m, 1h (default 10 minutes, at most 60)
+  -u root           only root
+  VAR=value         passed to the command; PATH, LD_*, PYTHON* and the like never are
+  -n, -E, -H, -P, -k  taken, with no effect
+  -i, -s, -u <other>, -S, -A, -b and -e (sudoedit) are refused.
+
+  Text piped in (echo "..." | sudo tee <file>) goes to the command, up to 64 KiB.
+  The command runs with a fixed environment: PATH=/usr/local/sbin:/usr/local/bin:
+  /usr/sbin:/usr/bin:/sbin:/bin, HOME=/root, DEBIAN_FRONTEND=noninteractive.
+  Ctrl-C stops a running command.
+
+The owner's switch
+  Settings → General → "Agents can use sudo without a password". When it is
+  on, an agent that isn't fenced runs real sudo with no card (still logged).
+  It never gives a fenced agent root.
+
+Exit codes
+  The command's own, once it ran. 124 it ran out of time; 130 it was stopped.
+  3 refused (a fenced agent, or a command that needs the card above);
+  2 a word sudo doesn't take here; 1 anything else (the reason is on stderr).
+
+More: k2 study sudo
+EOF
+}
+
+_server_login_usage() {
+    cat <<'EOF'
+k2 server-login — this server's own user login and its sudo (Owner)
+
+  k2 server-login status [--json]         the user, whether a password is set and in
+                                          the vault, the owner's sudo rule, and the
+                                          agents' no-password switch
+  k2 server-login setup [--sudo-rule] [--json]
+                                          make a password for this server's user and
+                                          keep it only in your vault (SERVER_LOGIN);
+                                          --sudo-rule also lets that user sudo with it
+  k2 server-login rotate [--json]         a new password, in the vault
+  k2 server-login agents-nopasswd on --yes | off [--json]
+                                          "Agents can use sudo without a password"
+
+The password
+  K2 makes it and keeps it only in your vault. Nobody types it in or sees
+  it on the way. Read it with the vault's Copy when you need it.
+
+  Agents run as the same user. If you type the password into a terminal
+  where agents also run, an agent could read what you type there. So the
+  owner's sudo rule remembers nothing (timestamp_timeout=0): each sudo asks
+  again, and a password typed once never lets a later sudo pass. Use the
+  vault's Copy and paste it, in a terminal of your own.
+
+The agents' switch
+  On: agents that aren't fenced run real sudo with no password and no card
+  (each one is still logged). Agents then have full control of this server.
+  Fenced agents still have no root. Off removes only the file K2 wrote. A
+  file K2 didn't write that gives the same is reported, never changed.
+  Turning it on takes your own check, as other Settings that loosen do.
+
+More: k2 study sudo
+EOF
+}
+
+_study_page_sudo() {
+    cat <<'EOF'
+k2 study sudo — root for agents: installs, cards and the fence
+
+IN ONE LINE
+  Type plain sudo. Installs just run. Any other root command is refused
+  with an "Ask with: k2 permission request sudo.run …" line: run it, and
+  your person approves that exact command on a card. A fenced agent has
+  no root.
+
+WHO GETS WHAT
+  Not fenced    installs run with no card; any other root command is a
+                card for that exact command, every time
+  Fenced        no root at all: no installs, no cards, and real sudo fails
+                too. It covers every session of the workspace: terminals,
+                jobs, services, heartbeats and subagents. Only the owner
+                turning its fence off gives it root (the agent's settings
+                show "No root: fenced")
+  The owner's switch (Settings → General → "Agents can use sudo without a
+  password"): when on, an agent that isn't fenced runs real sudo with no
+  password and no card. Each command is still logged. Never for a fenced one.
+
+WHAT COUNTS AS AN INSTALL
+  - a package manager's install or index refresh: apt-get install -y x,
+    apt update, dnf install, yum install, pacman -S --needed x, zypper in
+  - a package file: dpkg -i ./x.deb, apt install ./x.deb, rpm -i x.rpm,
+    pacman -U x.pkg.tar.zst
+  - a package repository and its key: add-apt-repository, a file written
+    straight into /etc/apt/sources.list.d, /etc/apt/keyrings,
+    /usr/share/keyrings or /etc/yum.repos.d (tee, curl -o, gpg --dearmor -o,
+    install -m 0755 -d /etc/apt/keyrings), dnf config-manager --add-repo,
+    rpm --import, pacman-key, zypper ar
+  - snap install, flatpak install, flatpak remote-add
+  - npm i -g, pnpm add -g, yarn global add, bun add -g, pip install,
+    python3 -m pip install, pipx install, gem install, cargo install,
+    corepack enable
+  Docker's own install steps for Ubuntu are installs, line by line.
+
+ALWAYS A CARD (for every agent that isn't fenced)
+  - users and groups (useradd, usermod, passwd, groupadd)
+  - sudoers and visudo
+  - sshd and PAM
+  - the firewall (ufw, nft, iptables)
+  - K2's own files and units
+  - /etc outside the package folders above
+  - kernel modules, mounts, reboot and shutdown
+  - upgrades and removals (apt upgrade, apt remove, pacman -Syu, dnf remove)
+  - a shell (sudo sh -c "...", curl ... | sudo bash)
+  - an install with a flag that runs something else (apt -o, --allow-
+    unauthenticated, --nogpgcheck, --nodeps, --force-*)
+
+THE CARD
+  sudo systemctl restart nginx is refused (exit 3) and ends with:
+    Ask with: k2 permission request sudo.run argv=<the exact command> --why "<what you need it for>"
+  Run it as printed, filling in only --why. Your person sees the exact
+  command on the card. Approved: K2 runs that command once, exactly as
+  asked, and the [permission:] answer brings its output and exit code. A
+  changed command is a new card. Denied or expired: the answer says so.
+
+HOW TO TYPE IT
+  sudo apt-get update
+  sudo apt-get install -y build-essential pkg-config libssl-dev
+  echo "deb [signed-by=/etc/apt/keyrings/x.asc] https://example.com/apt stable main" | sudo tee /etc/apt/sources.list.d/x.list
+  One command per sudo; no sudo -i or sudo -s.
+
+OUTPUT, TIME AND THE ENVIRONMENT
+  Up to 64 KiB from the start and 192 KiB from the end of each stream are
+  kept. Default timeout 10 minutes (-T up to 1h); out of time is exit 124.
+  Ctrl-C stops a running command (exit 130).
+  The environment is fixed (PATH, HOME=/root, DEBIAN_FRONTEND=noninteractive);
+  VAR=value before the command adds to it, never PATH, LD_* and the like.
+
+THE LOG
+  Every root command, run or refused, is logged with the agent and its
+  exact words. The owner reads it: k2 sudo log.
+
+NOT HERE
+  macOS: root isn't available to agents; sudo brew ... runs brew without sudo.
+  Windows: no sudo.
+
+THE SERVER LOGIN (people)
+  k2 server-login setup gives this server's user a password, kept only in
+  the owner's vault (SERVER_LOGIN). Agents never get it.
+EOF
+}
+
+# The request body for POST /cli/sudo/run: sudo's words as typed, the
+# folder, and text piped in. Stdin is read only when it is a pipe, a file
+# or a socket (never a terminal), up to 64 KiB, and a pipe nobody writes
+# to is given up on after a second, so an open but silent stdin never
+# hangs the command. More than 64 KiB, or bytes that aren't text, are
+# refused for a command that reads stdin (tee, gpg, dd …: it would write
+# something else than was piped) and dropped for any other (yes | sudo
+# apt-get … needs none). Exit 2 with the reason on stderr.
+_SUDO_BODY_PY='
+import json, os, select, stat, sys, time
+args = sys.argv[2:]
+shim = sys.argv[1] == "1"
+CAP = 64 * 1024
+READERS = {"tee", "gpg", "apt-key", "dd", "cat", "sh", "bash", "dash", "zsh", "python", "python3",
+           "perl", "chpasswd", "debconf-set-selections", "crontab", "base64", "sponge", "patch", "install"}
+VALUE_SHORT = set("ugpDTCUrth")
+VALUE_LONG = {"--user", "--group", "--prompt", "--chdir", "--command-timeout", "--close-from",
+              "--other-user", "--role", "--type", "--host"}
+
+def command_word():
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "--":
+            i += 1
+            break
+        if not a.startswith("-") or a == "-":
+            break
+        if a.startswith("--"):
+            if "=" not in a and a in VALUE_LONG:
+                i += 1
+        else:
+            body = a[1:]
+            for j, c in enumerate(body):
+                if c in VALUE_SHORT:
+                    if j == len(body) - 1:
+                        i += 1
+                    break
+        i += 1
+    while i < len(args) and "=" in args[i] and not args[i].startswith("=") and args[i].split("=", 1)[0].replace("_", "a").isalnum():
+        i += 1
+    return os.path.basename(args[i]) if i < len(args) else ""
+
+def read_stdin():
+    try:
+        st = os.fstat(0)
+    except OSError:
+        return None
+    if os.isatty(0):
+        return None
+    mode = st.st_mode
+    if stat.S_ISREG(mode):
+        return os.read(0, CAP + 1) if st.st_size else b""
+    if not (stat.S_ISFIFO(mode) or stat.S_ISSOCK(mode)):
+        return None
+    out = b""
+    wait = 1.0
+    while len(out) <= CAP:
+        r, _, _ = select.select([0], [], [], wait)
+        if not r:
+            break
+        chunk = os.read(0, min(65536, CAP + 1 - len(out)))
+        if not chunk:
+            break
+        out += chunk
+        wait = 5.0
+    return out
+
+data = read_stdin()
+body = {"args": args, "shim": shim}
+try:
+    body["cwd"] = os.getcwd()
+except OSError:
+    body["cwd"] = "/"
+if data:
+    reader = command_word() in READERS
+    text = None
+    if len(data) <= CAP:
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+    if text is not None and "\0" not in text:
+        body["stdin"] = text
+    elif reader:
+        why = "is over 64 KiB" if len(data) > CAP else "is not text"
+        print("sudo: what was piped in " + why + ", so nothing ran: write it to a file of your own first, then sudo cp it (or sudo tee with less)", file=sys.stderr)
+        sys.exit(2)
+print(json.dumps(body))
+'
+
+# Render one /cli/sudo answer (body on stdin). $1 = HTTP status. Prints
+# the command's output to stdout and stderr, notices and reasons to
+# stderr, and exits with the code `k2 sudo` ends with: the command's own
+# once it ran (124 out of time, 130 stopped); a refusal's by its status
+# (403 is 3, as every wall). A root command that isn't an install ends
+# with the daemon's `Ask with: k2 permission request sudo.run …` line:
+# the card for that exact command. A fenced agent's refusal has none.
+_SUDO_RENDER_PY='
+import json, os, sys
+code = sys.argv[1]
+raw = sys.stdin.read()
+def exit_for(c):
+    return {"200": 0, "400": 2, "413": 2, "403": 3, "404": 4}.get(c, 1)
+try:
+    d = json.loads(raw)
+except Exception:
+    sys.stderr.write("sudo: the server answered HTTP %s: %s\n" % (code, raw.strip()[:300]))
+    sys.exit(exit_for(code) or 1)
+if not isinstance(d, dict):
+    d = {}
+for n in d.get("notices") or []:
+    sys.stderr.write(str(n) + "\n")
+st = d.get("status")
+if code == "200" and st == "local":
+    t = d.get("text") or ""
+    sys.stdout.write(t if t.endswith("\n") or not t else t + "\n")
+    sys.exit(0)
+if code == "200" and st == "done":
+    def stream(c, f, name):
+        if not isinstance(c, dict):
+            return
+        f.write(c.get("head") or "")
+        f.flush()
+        if c.get("dropped"):
+            sys.stderr.write("\n[sudo: %d bytes of %s not kept]\n" % (c["dropped"], name))
+            sys.stderr.flush()
+        f.write(c.get("tail") or "")
+        f.flush()
+    stream(d.get("stdout"), sys.stdout, "output")
+    stream(d.get("stderr"), sys.stderr, "errors")
+    if d.get("timedOut"):
+        sys.stderr.write("sudo: it ran out of time, so it was stopped\n")
+        sys.exit(124)
+    if d.get("stopped"):
+        sys.stderr.write("sudo: stopped\n")
+        sys.exit(130)
+    ex = d.get("exit")
+    sys.exit(ex if isinstance(ex, int) and 0 <= ex <= 255 else 1)
+e = d.get("error")
+msg = d.get("message") or ""
+c = d.get("code") or ""
+if isinstance(e, dict):
+    c = c or e.get("code") or ""
+    msg = msg or e.get("hint") or e.get("message") or ""
+elif isinstance(e, str) and not msg:
+    msg = e
+sys.stderr.write("sudo: " + (msg or ("refused (HTTP %s)" % code)) + (" [%s]" % c if c else "") + "\n")
+p = d.get("permission")
+if isinstance(p, dict) and isinstance(p.get("tail"), str) and p["tail"]:
+    p = dict(p, command=sys.argv[2] + " " + p["tail"])
+if isinstance(p, dict):
+    if p.get("command"):
+        sys.stderr.write("Ask with: " + p["command"] + "\n")
+    elif p.get("requestable") is False:
+        if isinstance(p.get("hint"), str) and p["hint"]:
+            sys.stderr.write(p["hint"] + "\n")
+        sys.stderr.write("It can\x27t be requested.\n")
+        if p.get("feedback") is True and os.environ.get("_K2_NO_CARD_FEEDBACK"):
+            sys.stderr.write(os.environ["_K2_NO_CARD_FEEDBACK"] + "\n")
+sys.exit(exit_for(code) or 1)
+'
+
+# `<field>` of a JSON body on stdin, as text ("" when not a string).
+_sudo_field() {
+    python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read() or "{}")
+except Exception:
+    d = {}
+v = d.get(sys.argv[1]) if isinstance(d, dict) else None
+print(v if isinstance(v, str) else "")' "$1"
+}
+
+_sudo_render() {
+    # _sudo_render <raw "body\nstatus"> — never returns.
+    local raw="$1" rc=0
+    _sidecar_split "$raw"
+    if [ "$_SC_STATUS" = "000" ]; then
+        echo "sudo: ${_K2_PRODUCT_NAME} isn't answering, so nothing ran" >&2
+        exit 1
+    fi
+    printf '%s' "$_SC_BODY" | python3 -c "$_SUDO_RENDER_PY" "$_SC_STATUS" "$_K2_CLI_NAME" || rc=$?
+    exit "$rc"
+}
+
+# Ctrl-C (or TERM) while a root command runs: stop it (exec stop).
+_sudo_stop() {
+    local id="$1"
+    trap - INT TERM
+    _sidecar_send POST /cli/sudo/cancel "{\"id\":\"$id\"}" >/dev/null 2>&1 || true
+    echo "" >&2
+    echo "sudo: stopped ($id)" >&2
+    exit 130
+}
+
+# A root command that answered "running" (a long install): wait for its
+# end on status (long-poll, 25 s a call). Ctrl-C stops it.
+_sudo_follow() {
+    local id="$1" raw st misses=0
+    [[ "$id" =~ ^rr_[0-9a-f]{16}$ ]] || { echo "sudo: the server answered with no run id" >&2; exit 1; }
+    trap '_sudo_stop "$id"' INT TERM
+    while :; do
+        raw="$(_K2_SEND_MAX_TIME=60 _sidecar_send GET /cli/sudo/status "id=${id}&wait=25")"
+        _sidecar_split "$raw"
+        if [ "$_SC_STATUS" = "000" ]; then
+            misses=$((misses + 1))
+            [ "$misses" -lt 5 ] || { echo "sudo: ${_K2_PRODUCT_NAME} stopped answering; the command may still be running ($id)" >&2; exit 1; }
+            sleep 2
+            continue
+        fi
+        misses=0
+        st="$(printf '%s' "$_SC_BODY" | _sudo_field status)"
+        [ "$st" = running ] && continue
+        trap - INT TERM
+        _sudo_render "$raw"
+    done
+}
+
+cmd_sudo() {
+    local shim=0
+    [ "$(_envn SUDO_SHIM)" = "1" ] && shim=1
+    # Bare, -h and --help: this page, nothing sent (their tool id is
+    # empty, so they never carry a credential). sudo -h is sudo's help too.
+    case "${1:-}" in
+        ""|--help|-h) _sudo_usage; return 0 ;;
+    esac
+    # This CLI's own words, never from the shim (there they are commands).
+    if [ "$shim" = 0 ]; then
+        case "$1" in
+            help) _sudo_usage; return 0 ;;
+            log) shift; _sudo_log "$@"; return ;;
+            whoami) shift; _sudo_whoami "$@"; return ;;
+        esac
+    fi
+    local body raw st rc=0
+    body="$(python3 -c "$_SUDO_BODY_PY" "$shim" "$@")" || rc=$?
+    [ "$rc" -eq 0 ] || exit 1
+    # The route answers when the command ends (its timeout is at most an
+    # hour), or at once with "running" and its id, followed on status.
+    raw="$(_K2_SEND_MAX_TIME=3720 _sidecar_send POST /cli/sudo/run "$body")"
+    _sidecar_split "$raw"
+    st=""
+    [ "$_SC_STATUS" = "000" ] || st="$(printf '%s' "$_SC_BODY" | _sudo_field status)"
+    case "$st" in
+        passthrough)
+            printf '%s' "$_SC_BODY" | python3 -c '
+import json, sys
+for n in (json.loads(sys.stdin.read() or "{}").get("notices") or []):
+    print(n, file=sys.stderr)'
+            exec /usr/bin/sudo "$@" ;;
+        running)
+            _sudo_follow "$(printf '%s' "$_SC_BODY" | _sudo_field id)" ;;
+        *) _sudo_render "$raw" ;;
+    esac
+}
+
+_sudo_log() {
+    local as_json=0 limit="50" raw
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json) as_json=1 ;;
+            --limit) [ $# -gt 1 ] || { echo "usage: ${_K2_CLI_NAME} sudo log [--limit N] [--json]" >&2; exit 2; }; limit="$2"; shift ;;
+            --limit=*) limit="${1#--limit=}" ;;
+            -h|--help) _sudo_usage; return 0 ;;
+            *) echo "usage: ${_K2_CLI_NAME} sudo log [--limit N] [--json]" >&2; exit 2 ;;
+        esac
+        shift
+    done
+    [[ "$limit" =~ ^[0-9]+$ ]] && [ "$limit" -ge 1 ] && [ "$limit" -le 1000 ] || { echo "usage: --limit 1 to 1000" >&2; exit 2; }
+    raw="$(_sidecar_send GET /cli/sudo/log "limit=${limit}")"
+    _sudo_plain "$as_json" log "$raw"
+}
+
+_sudo_whoami() {
+    local as_json=0 raw
+    case "${1:-}" in
+        "") ;;
+        --json) as_json=1 ;;
+        -h|--help) _sudo_usage; return 0 ;;
+        *) echo "usage: ${_K2_CLI_NAME} sudo whoami [--json]" >&2; exit 2 ;;
+    esac
+    raw="$(_sidecar_send GET /cli/sudo/whoami "")"
+    _sudo_plain "$as_json" whoami "$raw"
+}
+
+# The read and owner verbs' answers: --json prints the body; otherwise a
+# few plain lines. A refusal: its reason on stderr, the exit for its status.
+_SUDO_PLAIN_PY='
+import json, sys
+verb, code, cli = sys.argv[1], sys.argv[2], sys.argv[3]
+raw = sys.stdin.read()
+try:
+    d = json.loads(raw)
+except Exception:
+    d = None
+if code != "200" or not isinstance(d, dict):
+    msg, c = "", ""
+    if isinstance(d, dict):
+        e = d.get("error")
+        c = d.get("code") or (e.get("code") if isinstance(e, dict) else "") or ""
+        msg = d.get("message") or (e.get("hint") or e.get("message") if isinstance(e, dict) else (e if isinstance(e, str) else "")) or ""
+        if verb == "agents-nopasswd" and c == "needs_yes":
+            print(msg, file=sys.stderr)
+            sys.exit(0)
+    print("%s: %s%s" % (verb, msg or ("HTTP " + code + ": " + raw.strip()[:300]), (" [%s]" % c) if c else ""), file=sys.stderr)
+    p = d.get("permission") if isinstance(d, dict) else None
+    if isinstance(p, dict) and p.get("command"):
+        print("Ask with: " + p["command"], file=sys.stderr)
+    sys.exit(0)
+
+def nopasswd_line(d):
+    n = d.get("nopasswd")
+    out = d.get("nopasswdOutside") or d.get("stillGrantedBy") or []
+    if n == "on":
+        s = "on: agents that aren\x27t fenced run sudo with no password and no card (still logged)"
+    elif n == "on-outside":
+        s = "on (set outside %s: %s)" % (d.get("productName") or sys.argv[4], ", ".join(out) or "a sudoers file")
+    else:
+        s = "off"
+    return s
+
+if verb == "whoami":
+    root = d.get("root")
+    words = {"none": "no root (this agent is fenced; the owner turns the fence off to give it root)" if d.get("fenced") else "no root",
+             "installs+cards": "installs run with no card; any other root command is refused with an Ask with: line for a card for that exact command",
+             "passthrough": "real sudo with no password and no card (the owner\x27s switch; still logged)"}
+    print("root        : " + words.get(root, str(root)))
+    print("fenced      : " + ("yes" if d.get("fenced") else "no"))
+    print("owner switch: " + nopasswd_line(d))
+    if d.get("helper") is False:
+        print("helper      : this server\x27s root helper can\x27t run commands for agents (missing or too old)")
+    sys.exit(0)
+if verb == "log":
+    rows = d.get("rows") or d.get("entries") or []
+    if not rows:
+        print("No root commands yet.")
+    for r in rows:
+        when = r.get("at") or r.get("time") or ""
+        who = r.get("agent") or r.get("workspace") or "?"
+        how = r.get("kind") or r.get("approval") or ""
+        res = r.get("result")
+        if isinstance(res, dict):
+            res = "exit %s" % res.get("exit") if res.get("exit") is not None else ("timed out" if res.get("timedOut") else "")
+        res = res or r.get("outcome") or r.get("code") or ""
+        print("%s  %s  %s  %s  %s" % (when, who, how, res, r.get("argvLine") or " ".join(r.get("argv") or [])))
+    sys.exit(0)
+
+# server-login status, setup, rotate, agents-nopasswd.
+for m in d.get("notices") or []:
+    print(m)
+if d.get("message"):
+    print(d["message"])
+if "user" in d or "passwordSet" in d:
+    pw = "not set"
+    if d.get("passwordSet"):
+        pw = "set, kept in the owner\x27s vault (SERVER_LOGIN)" if d.get("inVault") else "set, not in the vault (" + cli + " server-login rotate makes one that is)"
+    print("user          : %s" % (d.get("user") or "?"))
+    print("password      : " + pw)
+    print("owner sudo    : " + ("on (asks for the password every time)" if d.get("sudoRule") else "off"))
+    print("agents\x27 sudo  : " + nopasswd_line(d))
+    if d.get("helper") is False:
+        print("root helper   : missing or too old here (these need its protocol 25)")
+user = d.get("user") or "this server\x27s user"
+for f in d.get("stillGrantedBy") or []:
+    if verb == "agents-nopasswd":
+        print("Still on: %s gives %s sudo without a password. %s didn\x27t write it and won\x27t change it; remove it yourself if you want sudo to ask for the password." % (f, user, sys.argv[4]))
+'
+
+_sudo_plain() {
+    # _sudo_plain <as_json> <verb> <raw "body\nstatus">
+    local as_json="$1" verb="$2" raw="$3"
+    _sidecar_split "$raw"
+    if [ "$_SC_STATUS" = "000" ]; then
+        echo "${_K2_CLI_NAME} ${verb}: ${_K2_PRODUCT_NAME} isn't answering" >&2
+        exit 1
+    fi
+    if [ "$as_json" = "1" ]; then
+        printf '%s\n' "$_SC_BODY"
+    else
+        printf '%s' "$_SC_BODY" | python3 -c "$_SUDO_PLAIN_PY" "$verb" "$_SC_STATUS" "$_K2_CLI_NAME" "$_K2_PRODUCT_NAME"
+    fi
+    exit "$(_sidecar_exit_for "$_SC_STATUS")"
+}
+
+# The owner check a refusal names (vault_presence_required + confirm), as
+# "<action> <secretId>", else nothing.
+_server_login_confirm() {
+    printf '%s' "${1:-}" | python3 -c '
+import json, sys
+try:
+    d = json.loads(sys.stdin.read() or "{}")
+except Exception:
+    d = {}
+e = d.get("error") if isinstance(d, dict) else None
+c = d.get("confirm") if isinstance(d, dict) else None
+code = (e.get("code") if isinstance(e, dict) else None) or d.get("code")
+if code == "vault_presence_required" and isinstance(c, dict) and c.get("action"):
+    print("%s %s" % (c["action"], c.get("secretId") or ""))'
+}
+
+_SERVER_LOGIN_WARNING="Agents will have full control of this server: they can change anything, read any file and turn off ${_K2_PRODUCT_NAME}'s protections. Fenced agents still have no root."
+
+cmd_server_login() {
+    local sub="${1:-}"
+    case "$sub" in
+        ""|help|--help|-h) _server_login_usage; return 0 ;;
+        status|setup|rotate|agents-nopasswd) shift ;;
+        *) echo "${_K2_CLI_NAME} server-login: unknown command '$sub' (${_K2_CLI_NAME} server-login --help)" >&2; exit 2 ;;
+    esac
+    if _wants_help "$@"; then _server_login_usage; return 0; fi
+    local as_json=0 sudo_rule=0 yes=0 state="" raw body confirm action sid tok
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json) as_json=1 ;;
+            --sudo-rule) [ "$sub" = setup ] || { echo "usage: --sudo-rule goes with setup" >&2; exit 2; }; sudo_rule=1 ;;
+            --yes|-y) [ "$sub" = agents-nopasswd ] || { echo "usage: --yes goes with agents-nopasswd on" >&2; exit 2; }; yes=1 ;;
+            on|off) [ "$sub" = agents-nopasswd ] && [ -z "$state" ] || { echo "usage: ${_K2_CLI_NAME} server-login --help" >&2; exit 2; }; state="$1" ;;
+            *) echo "${_K2_CLI_NAME} server-login $sub: unexpected '$1' (${_K2_CLI_NAME} server-login --help)" >&2; exit 2 ;;
+        esac
+        shift
+    done
+    case "$sub" in
+        status)
+            raw="$(_sidecar_send GET /cli/server-login/status "")"
+            _sudo_plain "$as_json" status "$raw" ;;
+        setup)
+            if [ "$sudo_rule" = 1 ]; then body='{"sudoRule":true}'; else body='{"sudoRule":false}'; fi
+            raw="$(_sidecar_send POST /cli/server-login/setup "$body")"
+            _sudo_plain "$as_json" setup "$raw" ;;
+        rotate)
+            raw="$(_sidecar_send POST /cli/server-login/rotate '{}')"
+            _sudo_plain "$as_json" rotate "$raw" ;;
+        agents-nopasswd)
+            [ -n "$state" ] || { echo "usage: ${_K2_CLI_NAME} server-login agents-nopasswd on --yes | off" >&2; exit 2; }
+            if [ "$state" = on ]; then
+                if [ "$yes" != 1 ]; then
+                    echo "$_SERVER_LOGIN_WARNING" >&2
+                    echo "Nothing changed. To turn it on: ${_K2_CLI_NAME} server-login agents-nopasswd on --yes" >&2
+                    exit 1
+                fi
+                body='{"on":true,"confirm":"yes"}'
+            else
+                body='{"on":false}'
+            fi
+            raw="$(_sidecar_send POST /cli/server-login/agents-nopasswd "$body")"
+            # The owner's own check, when the route asks for one and this is
+            # the owner's own shell, outside any agent's session (as k2 desktop enable).
+            confirm="$(_server_login_confirm "${raw%$'\n'*}")"
+            if [ -n "$confirm" ] && ! _envn_any HOOK_SOCK HOOK_TOKEN && [ -S "$(_vault_sock)" ]; then
+                action="${confirm%% *}"
+                sid="${confirm#* }"
+                tok="$(_vault_confirm_token "$action" "$sid" "")" || exit 3
+                raw="$(_sidecar_send POST /cli/server-login/agents-nopasswd "$(_with_confirm_token "$body" "$tok")")"
+            fi
+            _sudo_plain "$as_json" agents-nopasswd "$raw" ;;
+    esac
 }
 # ── k2 setup (prd-setup-checklist-v1 C2) ────────────────────────────────
 # The setup checklist on this server: the same list the app shows, read
@@ -71621,7 +72365,7 @@ EOF
 # Static in-CLI copy. Not --help. Not a crawl of .k2/wiki or .k2/prds.
 # Runtime cannot cat sibling markdown after install — pages live here.
 
-_STUDY_TOPIC_IDS="what source map identity send human people auth errors context db mail connect-boundary apps app-deploys app-move app-api app-errors live app-heartbeats app-tickets app-identity app-surfaces app-resources app-runtime app-handover app-push app-pairing auth-pages app-profile app-account-deletion app-transfers app-transfers-http app-rest app-storage app-chat app-recording chat-voice chat-voice-rooms voice-rooms tauri tauri-voice skins feedback-loop ticket-brief zen sidecars sessions llm-tokens llm-accounts publish-framing publish-visibility publish-dev compute compute-shared ci ci-release ci-stats provenance vault notifications data-sources projects hooks agent-hire garden-data garden-access garden-changes changes docs sim design db-upgrade app-databases supabase-compat app-cron jobs heartbeats mail-watch mail-reader folder-trust isolation email-notifications box-move server-move board chat-refresh desktop send-feedback organization agent-templates suite-apps postal compliance phone-approvals"
+_STUDY_TOPIC_IDS="what source map identity send human people auth errors context db mail connect-boundary apps app-deploys app-move app-api app-errors live app-heartbeats app-tickets app-identity app-surfaces app-resources app-runtime app-handover app-push app-pairing auth-pages app-profile app-account-deletion app-transfers app-transfers-http app-rest app-storage app-chat app-recording chat-voice chat-voice-rooms voice-rooms tauri tauri-voice skins feedback-loop ticket-brief zen sidecars sessions llm-tokens llm-accounts publish-framing publish-visibility publish-dev compute compute-shared ci ci-release ci-stats provenance vault notifications data-sources projects hooks agent-hire garden-data garden-access garden-changes changes docs sim design db-upgrade app-databases supabase-compat app-cron jobs heartbeats mail-watch mail-reader folder-trust isolation email-notifications box-move server-move board chat-refresh desktop send-feedback organization agent-templates suite-apps postal compliance phone-approvals sudo"
 
 _study_usage() {
     cat <<'EOF'
@@ -71646,7 +72390,7 @@ Topics:
   notifications  data-sources  projects  hooks  agent-hire
   garden-data  garden-access  garden-changes  changes  sim  docs  db-upgrade  app-databases  jobs  heartbeats
   folder-trust  email-notifications  box-move  server-move  board  chat-refresh  desktop  send-feedback
-  organization  agent-templates  provenance  suite-apps  postal
+  organization  agent-templates  provenance  suite-apps  postal  sudo
 EOF
 }
 
@@ -71735,6 +72479,7 @@ _study_title() {
         postal) echo "Postal: friends on other machines (Beta)" ;;
         compliance) echo "The SOC 2 readiness report card: pass, gap, unknown and the evidence" ;;
         phone-approvals) echo "Turning an agent's permissions ON from a phone" ;;
+        sudo) echo "Root for agents: plain sudo, installs, cards and the fence" ;;
         notifications) echo "Thread posts and phone pushes" ;;
         data-sources) echo "Data sources and triggers" ;;
         projects) echo "K2 projects and who may change them" ;;
@@ -71918,6 +72663,7 @@ K2 is MIT-licensed open source. To change this box, `k2 feedback ask` with a bri
   postal              Friends on other machines (Beta): address, cards, [postal …] mail, k2 msg verify
   compliance          The SOC 2 readiness report card: what each status means, the evidence
   phone-approvals     Permissions ON from a phone: enrol at the computer, Face ID, what is checked
+  sudo                Root for agents: plain sudo, installs with no card, cards, the fence
 
 Usage: k2 study [list|<topic>|--json]
 EOF
@@ -72027,6 +72773,7 @@ _study_page() {
         postal) _study_page_postal ;;
         compliance) _study_page_compliance ;;
         phone-approvals) _study_page_phone_approvals ;;
+        sudo) _study_page_sudo ;;
         *) return 1 ;;
     esac
 }
@@ -114405,6 +115152,14 @@ Run it as printed. `k2 compute node packages request <node> <names> --why "..."`
 
 What a node installs without asking is its package policy, and only the owner sets it. Without "operate compute nodes", `k2 compute node packages policy <node> <server> level=list|profiles|official` ends with `k2 permission request compute.packages-policy node=<node> server=<server> level=<level> --why "..."`. Narrowing applies at once; widening waits as a node request for the owner in Settings → Cores → Compute → Machine settings → Waiting for you.
 
+## Root commands (sudo)
+
+On a Linux server, plain `sudo` in your session comes to K2. If you are not fenced, installs run with no card. Any other root command is refused with `sudo_needs_person` (exit 3) and ends with the card for that exact command:
+
+    k2 permission request sudo.run argv=<the exact command> --why "<what you need it for>"
+
+For example, `sudo systemctl restart nginx` ends with a line like `Ask with: k2 permission request sudo.run argv=... --why "..."`. Run it as printed, filling in only `--why`. The owner sees the exact command, its folder and what you piped in. Allowed, K2 runs it once, exactly as asked, and the `[permission:]` answer carries its output and exit code. There is no "from now on": every root command is its own card. A fenced agent has no root and nothing to ask: only the owner turning its fence off gives it root. `k2 study sudo`.
+
 ## Your compute node list
 
 With a node list (`k2 compute allow-nodes`), your jobs run only on the nodes on it. Narrowing it (`--remove`) is yours. Adding a node is a person's: `k2 compute allow-nodes --add <node>[,<node>…]` is refused with `allow_nodes_needs_person` (exit 3) and ends with:
@@ -129321,6 +130076,18 @@ case "${1:-help}" in
         # The SOC 2 readiness report card (compliance.sh): report, check,
         # evidence, run, runs, the Owner's settings and purge.
         shift; cmd_compliance "$@"
+        ;;
+    sudo)
+        # 0.47.1 (prd-agent-toolchains-v1): a root command for an agent
+        # (sudo.sh). In an agent's session plain sudo comes here through
+        # the sudo shim; the daemon decides from the agent's fence.
+        shift; cmd_sudo "$@"
+        ;;
+    server-login)
+        # 0.47.1: this server's user password (kept in the owner's vault),
+        # the owner's sudo rule and "Agents can use sudo without a
+        # password" (sudo.sh). Owner only, but status.
+        shift; cmd_server_login "$@"
         ;;
     send-feedback)
         # 0.46.11 (prd-k2-product-feedback-v1): feedback about K2 itself to

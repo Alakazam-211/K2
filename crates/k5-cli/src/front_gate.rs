@@ -267,6 +267,22 @@ pub fn conn_gate_skipped(words: &[&str]) -> bool {
     if w1 == "checkin" {
         skip = true;
     }
+    // 0.47.1: `sudo` bare, -h and --help (its first word only), and
+    // `server-login`'s help and its `agents-nopasswd on` without --yes.
+    if w1 == "sudo" && matches!(w2, "" | "-h" | "--help") {
+        skip = true;
+    }
+    if w1 == "server-login" {
+        if matches!(w2, "" | "help" | "-h" | "--help") || help_from(words, 2) {
+            skip = true;
+        }
+        if w2 == "agents-nopasswd"
+            && w3 == "on"
+            && !words.iter().skip(3).any(|w| matches!(*w, "--yes" | "-y"))
+        {
+            skip = true;
+        }
+    }
     if matches!(w1, "tickets" | "feedback") && w2 == "template" {
         skip = true;
     }

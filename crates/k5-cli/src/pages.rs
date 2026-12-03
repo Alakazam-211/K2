@@ -663,6 +663,10 @@ pub const STUDY_TITLES: &[(&str, &str)] = &[
     ),
     ("phone-approvals", "Turning an agent's permissions ON from a phone"),
     (
+        "sudo",
+        "Root for agents: plain sudo, installs, cards and the fence",
+    ),
+    (
         "permissions",
         concat!(
             "Permission cards: ask a person to allow what ",
@@ -1591,7 +1595,7 @@ mod tests {
         assert!(!off.contains("\"permissions\""), "{off}");
         assert!(
             off.ends_with(
-                "\"id\":\"phone-approvals\",\"title\":\"Turning an agent's permissions ON from a phone\"}]}\n"
+                "\"id\":\"sudo\",\"title\":\"Root for agents: plain sudo, installs, cards and the fence\"}]}\n"
             ),
             "{off}"
         );

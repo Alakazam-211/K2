@@ -36,6 +36,8 @@ pub const WORDS: &[&str] = &[
     "focus-groups",
     "home-group",
     "home-groups",
+    // sudo's own `--` ends its options: the command's words follow.
+    "sudo",
 ];
 
 /// The first two words that take a `--`, where the family takes none.

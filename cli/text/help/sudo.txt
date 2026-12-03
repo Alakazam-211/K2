@@ -1,0 +1,47 @@
+k2 sudo — run a command as root, for an agent (Linux)
+
+  sudo <command> [args...]                in an agent's session, plain sudo comes here
+  k2 sudo [-D dir] [-T 15m] [VAR=value...] <command> [args...]
+  k2 sudo log [--limit N] [--json]        what agents ran as root (Owner or Admin)
+  k2 sudo whoami [--json]                 what root this session has (as sudo -l)
+  k2 sudo -- <command> [args...]          a command named log, whoami or help
+
+What happens
+  An agent that isn't fenced: installs just run, with no card. Any other
+  root command is refused (exit 3) and ends with the line to ask with:
+    Ask with: k2 permission request sudo.run argv=<the exact command> --why "<what you need it for>"
+  Run it as printed, filling in only --why. Your person approves that exact
+  command on a card, and it runs once: you get its output and exit code in
+  the [permission:] answer.
+  A fenced agent has no root at all (exit 3, no line to ask with): only
+  your person turning its fence off gives it root.
+  Installs: a package manager's install or index refresh (apt, dnf, yum,
+  pacman -S, zypper), a local .deb, .rpm or package file, a package
+  repository and its signing key, snap and flatpak, and npm, pnpm, yarn,
+  bun, pip, pipx, gem, cargo or corepack run as root.
+  Every root command goes in the audit log with the agent and its exact words.
+
+Options sudo takes here
+  -D <dir>          run in that folder (absolute)
+  -T <timeout>      90, 90s, 15m, 1h (default 10 minutes, at most 60)
+  -u root           only root
+  VAR=value         passed to the command; PATH, LD_*, PYTHON* and the like never are
+  -n, -E, -H, -P, -k  taken, with no effect
+  -i, -s, -u <other>, -S, -A, -b and -e (sudoedit) are refused.
+
+  Text piped in (echo "..." | sudo tee <file>) goes to the command, up to 64 KiB.
+  The command runs with a fixed environment: PATH=/usr/local/sbin:/usr/local/bin:
+  /usr/sbin:/usr/bin:/sbin:/bin, HOME=/root, DEBIAN_FRONTEND=noninteractive.
+  Ctrl-C stops a running command.
+
+The owner's switch
+  Settings → General → "Agents can use sudo without a password". When it is
+  on, an agent that isn't fenced runs real sudo with no card (still logged).
+  It never gives a fenced agent root.
+
+Exit codes
+  The command's own, once it ran. 124 it ran out of time; 130 it was stopped.
+  3 refused (a fenced agent, or a command that needs the card above);
+  2 a word sudo doesn't take here; 1 anything else (the reason is on stderr).
+
+More: k2 study sudo

@@ -91,6 +91,14 @@ pub fn tool_id(verb: &str, sub: &str) -> &'static str {
             _ => "compliance",
         },
         "remote-session" => "remote-session",
+        "sudo" => match sub {
+            "" | "--help" | "-h" => "",
+            _ => "sudo",
+        },
+        "server-login" => match sub {
+            "" | "help" | "--help" | "-h" => "",
+            _ => "server-login",
+        },
         "settings" => "settings",
         "browser" => "browser-open",
         _ => "",
@@ -142,6 +150,8 @@ pub const ID_TOOLS: &[&str] = &[
     "docs",
     "focus-groups",
     "compliance",
+    "sudo",
+    "server-login",
 ];
 
 /// `_cli_tool_default_mode TOOL` is `id`.

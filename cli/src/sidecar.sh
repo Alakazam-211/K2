@@ -21,6 +21,10 @@ EOF
 # other failure may have run it, so it is not sent again:
 # _cli_send_unanswered says so and ends the command with 1. GETs keep the
 # fallback.
+#
+# _K2_SEND_MAX_TIME (seconds, default 120): a caller whose route answers
+# only when a long step ends (k2 sudo: a root command's own timeout) sets
+# it for its own call.
 _sidecar_send() {
     local method="$1" path="$2" payload="${3:-}"
     local sock out="" _K2_CFG="" rc=0 t0="$SECONDS"
@@ -35,12 +39,12 @@ _sidecar_send() {
                 _k2_cfg_add data "$payload"
             fi
             out="$(_k2_curl "$_K2_CFG" -s -G --unix-socket "$sock" "http://localhost${path}" \
-                --connect-timeout 5 --max-time 120 \
+                --connect-timeout 5 --max-time "${_K2_SEND_MAX_TIME:-120}" \
                 -w $'\n%{http_code}' 2>/dev/null)" || rc=$?
         else
             _k2_cfg_add data-raw "$payload"
             out="$(_k2_curl "$_K2_CFG" -s -X POST --unix-socket "$sock" "http://localhost${path}" \
-                --connect-timeout 5 --max-time 120 \
+                --connect-timeout 5 --max-time "${_K2_SEND_MAX_TIME:-120}" \
                 -H "Content-Type: application/json" \
                 -w $'\n%{http_code}' 2>/dev/null)" || rc=$?
         fi
@@ -65,14 +69,14 @@ _sidecar_send() {
             _k2_cfg_add data "$payload"
         fi
         _k2_curl "$_K2_CFG" -s -G "${BASE_URL}${path}" \
-            --connect-timeout 5 --max-time 120 \
+            --connect-timeout 5 --max-time "${_K2_SEND_MAX_TIME:-120}" \
             -w $'\n%{http_code}' 2>/dev/null || true
     else
         _k2_cfg_add url "${BASE_URL}${path}"
         _k2_cfg_auth "$_K2_TCP_TOKEN"
         _k2_cfg_add data-raw "$payload"
         _k2_curl "$_K2_CFG" -s -X POST \
-            --connect-timeout 5 --max-time 120 \
+            --connect-timeout 5 --max-time "${_K2_SEND_MAX_TIME:-120}" \
             -H "Content-Type: application/json" \
             -w $'\n%{http_code}' 2>/dev/null || true
     fi

@@ -64,8 +64,11 @@ HOW TO MAKE ONE (copy this)
         "rooms":["<id>",…],"roomHandles":["sales",…],
         "caps":[…],"role":"dentist"|null,
         "roomAccess":[{"handle":"sales","caps":[…]}],"app":"host"|"<service id>"}
-     `token` is a Bearer session. Cookie `k2_skin_session` may
-     also be set (leftover Caddy door). Prefer keeping the
+     `token` is a Bearer session. A session cookie may also be
+     set (leftover Caddy door): `__Host-k2_skin_session` over
+     https, `k2_skin_session` on plain http. Read the __Host-
+     name first; the plain name over https is a fallback for
+     0.46 cookies and goes away. Prefer keeping the
      token on the SERVER so the browser never holds the pass.
      No "app" = the box login (host), exactly as before 0.45.5.
      "username" may also be the guest's email (any case); an unknown

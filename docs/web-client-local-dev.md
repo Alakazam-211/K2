@@ -234,8 +234,10 @@ Optional env:
 
 ## Phase 2 notes (daemon + SPA)
 
-- **Cookie auth:** login with `web: true` / `X-K2-Client: web` sets `k2_session`
-  (HttpOnly). SPA HTTP uses `credentials: include` and omits `?token=` on
+- **Cookie auth:** login with `web: true` / `X-K2-Client: web` sets the HttpOnly
+  session cookie: `__Host-k2_session` over https, `k2_session` on plain http
+  (local dev). A cookie request that may change state needs this server's
+  Origin. SPA HTTP uses `credentials: include` and omits `?token=` on
   `/cli/*`. WebSockets still pass an in-memory token query pragmatically.
 - **Owner wall:** `webClientEnabled` defaults **ON**. Disable with settings
   update `{"webClientEnabled":false}` (owner/admin). Web requests then get

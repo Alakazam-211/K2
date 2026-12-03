@@ -15,8 +15,10 @@ THE SHAPE
     nothing by itself (k2 app compat status shows it).
 
 WHO A REQUEST IS
-  browser, signed in      the HttpOnly session cookie (k2_skin_session),
-                          same origin; a write also needs its Origin
+  browser, signed in      the HttpOnly session cookie, same origin:
+                          __Host-k2_skin_session over https,
+                          k2_skin_session on plain http; a write also
+                          needs its Origin
   phone app               a device pass, or a third-party ID token from a
                           trusted issuer, as Authorization: Bearer
   server code, as a user  the person's pass as Authorization: Bearer, on

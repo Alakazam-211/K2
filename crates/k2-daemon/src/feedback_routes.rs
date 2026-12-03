@@ -76,6 +76,13 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
         // on the host, including ones whose workspace was removed
         // (`linked: false`, `projectName`/`projectPath` null). Same status
         // rules as `list`. Not an agent verb; apps get 404.
+        //
+        // `me=1` needs the caller's token, which only the HTTP dispatcher's
+        // own arm has (`handle_list_all_scoped`). This identity-less path
+        // refuses it rather than answering with every ticket.
+        "/cli/feedback/list-all" if crate::cli::bool_param(params, "me") => {
+            usage_error(LIST_ALL_ME_NEEDS_CALLER)
+        }
         "/cli/feedback/list-all" => handle_list_all(params),
 
         // GET /cli/feedback/show?id=<id-or-prefix>
@@ -190,6 +197,40 @@ pub fn handle_list_all_as(params: &HashMap<String, String>, sees_notices: bool) 
         handle_list_all(params)
     } else {
         without_owner_notices(handle_list_all(params))
+    }
+}
+
+/// Refusal for `list-all?me=1` on a path that has no caller.
+const LIST_ALL_ME_NEEDS_CALLER: &str = "me=1 needs the caller's sign-in; send it to the HTTP route with a token";
+
+/// `GET /cli/feedback/list-all[?me=1]` with the caller resolved
+/// (feature `tickets-list-me`, Home Tickets across servers).
+///
+/// `me = None`: [`handle_list_all_as`], the whole host (`scope: "host"`).
+/// `me = Some(names)`: only tickets with an assignee in `names`
+/// (`scope: "me"`). `names` are [`my_assignee_names`] for the caller's
+/// TOKEN, worked out by the dispatcher; nothing in `params` widens or
+/// changes them (a client-sent name is never read). Notices stay the
+/// Owner's and Admins' (`sees_notices`) in both forms.
+pub fn handle_list_all_scoped(
+    params: &HashMap<String, String>,
+    sees_notices: bool,
+    me: Option<&[String]>,
+) -> CliResponse {
+    let Some(me) = me else {
+        return handle_list_all_as(params, sees_notices);
+    };
+    match feedback::list_host(&list_filter(params)) {
+        Ok(mut items) => {
+            if !sees_notices {
+                items.retain(|i| !is_owner_notice(&i.item.project_id));
+            }
+            items.retain(|i| feedback::assigned_to_any(&i.item.assignees, me));
+            CliResponse::ok_json(
+                serde_json::json!({ "ok": true, "items": items, "scope": "me" }).to_string(),
+            )
+        }
+        Err(e) => usage_error(e),
     }
 }
 
@@ -4239,5 +4280,46 @@ mod tests {
         assert_eq!(parse(&r)["error"]["code"], "not_found");
         assert_eq!(show(true, &notice.id).status, "200 OK");
         assert_eq!(show(false, &own).status, "200 OK");
+    }
+
+    /// `list-all?me=1` on the identity-less GET chain has no caller to scope
+    /// to: it is a 400, never the whole host's list.
+    #[test]
+    fn list_all_me_without_a_caller_is_refused_not_widened() {
+        let _home = crate::test_support::TempHome::new();
+        k2_core::db::init_for_tests();
+        let params = HashMap::from([("me".to_string(), "1".to_string())]);
+        let r = dispatch("/cli/feedback/list-all", &params).expect("feedback route");
+        assert_eq!(r.status, "400 Bad Request", "{}", r.body);
+        assert_eq!(parse(&r)["error"]["hint"], LIST_ALL_ME_NEEDS_CALLER);
+        assert!(parse(&r).get("items").is_none(), "{}", r.body);
+    }
+
+    /// `handle_list_all_scoped` with `me` keeps only the tickets assigned
+    /// to one of those names, and ignores any name in `params`.
+    #[test]
+    fn list_all_scoped_filters_by_the_given_names_only() {
+        let _home = crate::test_support::TempHome::new();
+        k2_core::db::init_for_tests();
+        let (name, path) = unique("list-all-scoped");
+        insert_project(&name, &path);
+        let mine = create_via_route(&path, "Mine?", serde_json::json!({}))["id"].as_str().unwrap().to_string();
+        let theirs = create_via_route(&path, "Theirs?", serde_json::json!({}))["id"].as_str().unwrap().to_string();
+        k2_core::feedback::set_assignees(&mine, &["Ana".to_string()]).unwrap();
+        k2_core::feedback::set_assignees(&theirs, &["bo".to_string()]).unwrap();
+        let params = HashMap::from([
+            ("me".to_string(), "1".to_string()),
+            ("me_names".to_string(), "bo".to_string()),
+            ("assignee".to_string(), "bo".to_string()),
+        ]);
+        let r = handle_list_all_scoped(&params, false, Some(&["ana".to_string()]));
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        let v = parse(&r);
+        assert_eq!(v["scope"], "me");
+        let ids: Vec<&str> = v["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap()).collect();
+        assert!(ids.contains(&mine.as_str()), "{ids:?}");
+        assert!(!ids.contains(&theirs.as_str()), "{ids:?}");
+        let r = handle_list_all_scoped(&params, false, Some(&[]));
+        assert!(parse(&r)["items"].as_array().unwrap().is_empty(), "empty me = nothing: {}", r.body);
     }
 }

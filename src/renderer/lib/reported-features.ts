@@ -30,6 +30,11 @@ export const REPORTED_FEATURES = {
    *  board's "Waiting on me" count. The Tickets badge sends `me=1` only to
    *  a server with this key; an older one keeps its host-wide count. */
   'tickets-badge-me': 'tickets-badge-me',
+  /** `GET /cli/feedback/list-all` takes `me=1`: only tickets assigned to the
+   *  calling login, its names worked out from the token (never the request).
+   *  Home Tickets asks each server with this key; an older one gets
+   *  `list-all` filtered in the client by whoami's `ticketMe`. */
+  'tickets-list-me': 'tickets-list-me',
   /** `GET /cli/thread/latest?addrs=` (prd-zen-mode-v1 Z41): the newest
    *  Thread item per addr in one request, for Zen's list previews. A server
    *  without the key gets one `GET /cli/thread?addr=&limit=1` per row. */

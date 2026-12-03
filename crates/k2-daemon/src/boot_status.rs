@@ -678,6 +678,13 @@ pub const FEATURE_TICKETS_LIST_ALL: &str = "tickets-list-all";
 /// the key keeps the host-wide count and never sends `me=1`.
 pub const FEATURE_TICKETS_BADGE_ME: &str = "tickets-badge-me";
 
+/// `GET /cli/feedback/list-all` honours `me=1`: only tickets assigned to
+/// the calling login, its names worked out from the token (the badge's
+/// `my_assignee_names`), never from the request (`scope: "me"`). Home
+/// Tickets reads this key per server; without it the client filters
+/// `list-all` itself by whoami's `ticketMe` with the same rule.
+pub const FEATURE_TICKETS_LIST_ME: &str = "tickets-list-me";
+
 /// Files on ticket messages (0.46.6, prd-ticket-attachments-v1 TK10):
 /// `attachments` on `create` / `comment` / `answer` / `resolve` (answered),
 /// comment `id`s and per-viewer `attachments` on `show`, and the read door
@@ -1300,6 +1307,7 @@ pub fn features() -> Vec<&'static str> {
     }
     out.push(FEATURE_TICKETS_LIST_ALL);
     out.push(FEATURE_TICKETS_BADGE_ME);
+    out.push(FEATURE_TICKETS_LIST_ME);
     out.push(FEATURE_TICKET_ATTACHMENTS);
     // ticket-thread-v1 (0.46.17): a ticket's discussion is the Thread
     // conversation `ticket:<id>` (the Thread routes take that address on
@@ -1685,6 +1693,7 @@ mod tests {
                 "spawn-attach-only",
                 "tickets-list-all",
                 "tickets-badge-me",
+                "tickets-list-me",
                 "ticket-attachments-v1",
                 "ticket-thread-v1",
                 "project-chat-thread-v1",

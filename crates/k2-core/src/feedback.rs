@@ -708,6 +708,20 @@ pub fn list_host_with(
     Ok(items)
 }
 
+/// True when one of `assignees` is one of `me` (the caller's assignee
+/// names, the daemon's `my_assignee_names`). Trimmed and lower-cased on
+/// both sides, compared in Rust like [`count_waiting_for_with`], so the
+/// `list-all?me=1` rows and the `waiting-count?me=1` badge agree. An
+/// empty `me` matches nothing.
+pub fn assigned_to_any(assignees: &[String], me: &[String]) -> bool {
+    let me: std::collections::HashSet<String> = me
+        .iter()
+        .map(|n| n.trim().to_lowercase())
+        .filter(|n| !n.is_empty())
+        .collect();
+    !me.is_empty() && assignees.iter().any(|a| me.contains(&a.trim().to_lowercase()))
+}
+
 /// [`list_host_with`] on the shared database (the route wrapper).
 pub fn list_host(filter: &ListFilter) -> Result<Vec<HostFeedbackItem>, String> {
     let db = crate::db::shared();
@@ -1062,6 +1076,17 @@ pub fn set_status(id: &str, status: &str) -> Result<FeedbackItem, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn assigned_to_any_folds_case_and_spaces_and_empty_me_matches_nothing() {
+        let a = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert!(assigned_to_any(&a(&[" Owner "]), &a(&["owner"])));
+        assert!(assigned_to_any(&a(&["zoe", "TLBzoe"]), &a(&["tlbzoe "])));
+        assert!(!assigned_to_any(&a(&["zoe"]), &a(&["zo"])), "no prefix match");
+        assert!(!assigned_to_any(&a(&["owner"]), &[]), "empty me");
+        assert!(!assigned_to_any(&a(&["owner"]), &a(&["  "])), "blank me");
+        assert!(!assigned_to_any(&[], &a(&["owner"])), "unassigned");
+    }
+
     use super::*;
 
     fn ask(project_id: &str, title: &str) -> FeedbackItem {

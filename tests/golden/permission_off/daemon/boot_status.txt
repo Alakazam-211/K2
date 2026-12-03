@@ -5,6 +5,7 @@ features:
   spawn-attach-only
   tickets-list-all
   tickets-badge-me
+  tickets-list-me
   ticket-attachments-v1
   ticket-thread-v1
   project-chat-thread-v1

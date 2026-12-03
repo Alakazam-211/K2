@@ -15938,11 +15938,15 @@ async fn handle_one_request(
             super::http::send_response(&mut *stream, resp.status, resp.content_type, &resp.body)
                 .await;
         }
-        // GET /cli/feedback/list-all — every ticket on the host. Claimed
+        // GET /cli/feedback/list-all[?me=1] — every ticket on the host. Claimed
         // here (it rode the catchall) because K2's own notices (disk,
         // Apps) are the Owner's and Admins': a Member login's list leaves
         // them out (smoke r6). Same door as before: `token_ok`, app
         // passes never (pass_gate's never-list).
+        // `me=1` (feature `tickets-list-me`): only tickets assigned to the
+        // caller, whose names come from the TOKEN exactly as the badge
+        // arm above works them out (`my_assignee_names`). No request
+        // parameter names "me".
         p if p == "/cli/feedback/list-all" => {
             let params =
                 super::http::read_request_params(&mut *stream, &mut buf, is_post, &path, &query)
@@ -15953,8 +15957,23 @@ async fn handle_one_request(
                 return DispatchOutcome::Done;
             }
             let sees_notices = super::http::token_is_owner_or_admin(&query, state.token.as_str());
+            let me = if crate::cli::bool_param(&params, "me") {
+                let tok = super::http::extract_token(&query).unwrap_or("");
+                let owner = super::http::ct_eq_token(tok, state.token.as_str());
+                let username = if owner {
+                    None
+                } else {
+                    k2_core::connect_users::validate_session(tok)
+                };
+                Some((owner, username))
+            } else {
+                None
+            };
             let resp = crate::rt::spawn_blocking(move || {
-                crate::feedback_routes::handle_list_all_as(&params, sees_notices)
+                let names = me.map(|(owner, username)| {
+                    crate::feedback_routes::my_assignee_names_now(owner, username.as_deref())
+                });
+                crate::feedback_routes::handle_list_all_scoped(&params, sees_notices, names.as_deref())
             })
             .await
             .unwrap_or_else(|e| {

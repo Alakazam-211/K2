@@ -404,3 +404,168 @@ async fn agent_passport_is_refused_waiting_count() {
         assert_eq!(r.status, 403, "no token must be refused; body={}", r.body);
     });
 }
+
+// ── list-all?me=1 (feature tickets-list-me, Home Tickets across servers) ──
+
+fn ids_of(body: &str, scope: &str) -> Vec<String> {
+    let v = json(body);
+    assert_eq!(v["ok"], serde_json::json!(true), "{body}");
+    assert_eq!(v["scope"], serde_json::json!(scope), "{body}");
+    v["items"]
+        .as_array()
+        .expect("items array")
+        .iter()
+        .map(|i| i["id"].as_str().expect("id string").to_string())
+        .collect()
+}
+
+/// T3: `me` comes from the token. Each login gets only the tickets
+/// assigned to one of ITS names; a name sent in the request (any spelling
+/// a client might try) is never read. Answered tickets stay in (the
+/// agent's turn); resolved ones need `all=1`. A ticket assigned to nobody
+/// is no one's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn list_all_me_takes_the_names_from_the_token_only() {
+    let _g = lock();
+    with_temp_home(|| {
+        k2_core::db::shared().lock().execute("DELETE FROM feedback", []).expect("clear tickets");
+        k2_core::app_settings::update(serde_json::json!({ "ownerDisplayName": "Owner Shown" }))
+            .expect("set owner display name");
+        connect_users::add_user("tlm_member", "password123").expect("add_user");
+        connect_users::add_user("tlm_other", "password123").expect("add_user");
+        let member = connect_users::create_session("tlm_member");
+        let d = futures_block(test_harness::start(OWNER_TOKEN));
+
+        let owner_waiting = seed_linked_ticket("owner waiting", "waiting", &["owner"]);
+        let owner_by_name = seed_linked_ticket("owner by display name", "needs_discussion", &[" OWNER SHOWN "]);
+        let owner_answered = seed_linked_ticket("owner answered", "answered", &["owner"]);
+        let owner_resolved = seed_linked_ticket("owner resolved", "resolved", &["owner"]);
+        let member_t = seed_linked_ticket("member talk", "needs_discussion", &["TLM_Member"]);
+        let shared = seed_linked_ticket("both", "waiting", &["owner", "tlm_member"]);
+        let other = seed_linked_ticket("someone else's", "waiting", &["tlm_other"]);
+        let nobody = seed_linked_ticket("nobody's", "waiting", &[]);
+
+        let get = |q: &str, tok: &str| -> Resp {
+            let r = http(d.port, "GET", &format!("/cli/feedback/list-all?{q}token={tok}"), None);
+            assert_eq!(r.status, 200, "list-all {q}; body={}", r.body);
+            r
+        };
+        let sorted = |mut v: Vec<String>| -> Vec<String> {
+            v.sort();
+            v
+        };
+
+        let owner = sorted(ids_of(&get("me=1&", OWNER_TOKEN).body, "me"));
+        let want_owner = sorted(vec![
+            owner_waiting.clone(),
+            owner_by_name.clone(),
+            owner_answered.clone(),
+            shared.clone(),
+        ]);
+        assert_eq!(owner, want_owner, "owner token: owner + display name, open statuses");
+
+        let owner_all = sorted(ids_of(&get("me=1&all=1&", OWNER_TOKEN).body, "me"));
+        let mut want_all = want_owner.clone();
+        want_all.push(owner_resolved.clone());
+        assert_eq!(owner_all, sorted(want_all), "all=1 adds the resolved one, still only the owner's");
+
+        let mine = sorted(ids_of(&get("me=1&", member.as_str()).body, "me"));
+        let want_member = sorted(vec![member_t.clone(), shared.clone()]);
+        assert_eq!(mine, want_member, "member: their own tickets only");
+
+        // Names in the request are ignored: every key a client might send.
+        for forged in [
+            "me_names=owner&",
+            "names=owner,tlm_other&",
+            "assignee=owner&",
+            "assignees=owner&",
+            "username=owner&",
+            "user=tlm_other&",
+            "ticketMe=owner&",
+        ] {
+            let q = format!("me=1&{forged}");
+            let got = sorted(ids_of(&get(&q, member.as_str()).body, "me"));
+            assert_eq!(got, want_member, "member with {forged}: still only the member's");
+        }
+
+        // Without me=1 the host list is unchanged (no scope key, everything).
+        let host = json(&get("", member.as_str()).body);
+        assert_eq!(host["scope"], serde_json::Value::Null, "no me=1, no scope: {host}");
+        let host_ids: Vec<&str> = host["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|i| i["id"].as_str().expect("id"))
+            .collect();
+        for id in [&owner_waiting, &member_t, &other, &nobody] {
+            assert!(host_ids.contains(&id.as_str()), "host list has {id}: {host}");
+        }
+        for (who, list) in [("owner", &owner), ("member", &mine)] {
+            assert!(!list.contains(&nobody), "{who}: an unassigned ticket is no one's");
+            assert!(!list.contains(&other), "{who}: someone else's ticket");
+        }
+    });
+}
+
+/// T3 (linked) and T4: an unlinked Admin login is not the owner, so
+/// `owner` tickets are not its; once linked they are. K2's own notices
+/// stay out of a Member login's `me=1` list even with its name on one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn list_all_me_follows_owner_links_and_keeps_notices_from_members() {
+    let _g = lock();
+    with_temp_home(|| {
+        k2_core::db::shared().lock().execute("DELETE FROM feedback", []).expect("clear tickets");
+        connect_users::add_user("tlm_admin", "password123").expect("add_user");
+        connect_users::set_role("tlm_admin", Role::Admin).expect("admin");
+        connect_users::add_user("tlm_mem2", "password123").expect("add_user");
+        let admin = connect_users::create_session("tlm_admin");
+        let member = connect_users::create_session("tlm_mem2");
+        let d = futures_block(test_harness::start(OWNER_TOKEN));
+        let list = |tok: &str| -> Vec<String> {
+            let r = http(d.port, "GET", &format!("/cli/feedback/list-all?me=1&token={tok}"), None);
+            assert_eq!(r.status, 200, "list-all me=1; body={}", r.body);
+            ids_of(&r.body, "me")
+        };
+
+        let owner_t = seed_linked_ticket("owner's", "waiting", &["owner"]);
+        assert!(!list(admin.as_str()).contains(&owner_t), "unlinked Admin login is not the owner");
+
+        let r = http(
+            d.port,
+            "POST",
+            &format!("/cli/owner/accounts?token={OWNER_TOKEN}"),
+            Some(r#"{"accounts":["tlm_admin"]}"#),
+        );
+        assert_eq!(r.status, 200, "link owner account; body={}", r.body);
+        assert!(list(admin.as_str()).contains(&owner_t), "linked login: the owner's tickets are its");
+
+        // A notice (the audit sentinel's ticket) with the Member's name on it.
+        let notice = k2_core::feedback::create(k2_core::feedback::NewFeedback {
+            project_id: k2_core::db::AUDIT_SENTINEL_IDS[0].to_string(),
+            agent_name: "k2-disk".to_string(),
+            title: "Disk nearly full".to_string(),
+            ..Default::default()
+        })
+        .expect("create notice");
+        k2_core::feedback::set_assignees(&notice.id, &["tlm_mem2".to_string(), "tlm_admin".to_string()])
+            .expect("assign notice");
+        assert!(!list(member.as_str()).contains(&notice.id), "a Member never sees K2's notices");
+        assert!(list(admin.as_str()).contains(&notice.id), "an Admin login does");
+    });
+}
+
+/// `me=1` with no usable token is refused like the plain list, never
+/// answered with a list.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn list_all_me_without_a_token_is_refused() {
+    let _g = lock();
+    with_temp_home(|| {
+        let id = seed_linked_ticket("someone's", "waiting", &["owner"]);
+        let d = futures_block(test_harness::start(OWNER_TOKEN));
+        for q in ["me=1", "me=1&token=not-a-session"] {
+            let r = http(d.port, "GET", &format!("/cli/feedback/list-all?{q}"), None);
+            assert_eq!(r.status, 403, "{q}; body={}", r.body);
+            assert!(!r.body.contains(&id), "refusal must not leak tickets: {}", r.body);
+        }
+    });
+}

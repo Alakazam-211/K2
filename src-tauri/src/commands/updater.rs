@@ -1,3 +1,4 @@
+use k2_client::brand::PRODUCT_NAME;
 use k2_client::update_gate;
 use serde::Serialize;
 
@@ -395,14 +396,15 @@ fn app_update_has_trusted_signature(raw_json: &serde_json::Value, download_url: 
         .ok_or_else(|| format!("latest.json lists no platform with url {download_url}"))?;
     let sigs = entry.get("k2_signatures").and_then(|s| s.as_object()).ok_or_else(|| {
         format!(
-            "this update has no K2 signature (k2_signatures): releases before {} are signed with the retired key only; download K2 from the website instead",
-            k2_release_keys::FIRST_U2_SIGNED_VERSION
+            "this update has no {p} signature (k2_signatures): releases before {} are signed with the retired key only; download {p} from the website instead",
+            k2_release_keys::FIRST_U2_SIGNED_VERSION,
+            p = PRODUCT_NAME,
         )
     })?;
     if k2_release_keys::UPDATER_KEYS.iter().any(|k| sigs.contains_key(k.key_id)) {
         Ok(())
     } else {
-        Err("this update isn't signed by a key this version of K2 trusts".to_string())
+        Err(format!("this update isn't signed by a key this version of {PRODUCT_NAME} trusts"))
     }
 }
 
@@ -423,7 +425,7 @@ fn download_app_update(app: &tauri::AppHandle, url: &str) -> Result<Vec<u8>, Str
     use tauri::Emitter;
     let parsed = reqwest::Url::parse(url).map_err(|e| format!("bad update URL {url}: {e}"))?;
     if !app_update_url_allowed(&parsed) {
-        return Err(format!("refusing to download an update from {url}: not a K2 release host"));
+        return Err(format!("refusing to download an update from {url}: not a {PRODUCT_NAME} release host"));
     }
     let client = reqwest::blocking::Client::builder()
         .user_agent("K2-Updater")
@@ -435,7 +437,7 @@ fn download_app_update(app: &tauri::AppHandle, url: &str) -> Result<Vec<u8>, Str
             } else if app_update_url_allowed(attempt.url()) {
                 attempt.follow()
             } else {
-                attempt.error("redirected off the K2 release hosts")
+                attempt.error(format!("redirected off the {PRODUCT_NAME} release hosts"))
             }
         }))
         .build()
@@ -583,7 +585,7 @@ pub async fn app_update_download(app: tauri::AppHandle) -> Result<String, String
         .await
         .map_err(|e| e.to_string())??;
     let v = k2_release_keys::verify_app_update(&raw, &url, &version, &bytes)
-        .map_err(|e| format!("K2 refused this update: {e}"))?;
+        .map_err(|e| format!("{PRODUCT_NAME} refused this update: {e}"))?;
     // The signature covers these bytes; now the app inside them must be
     // this product's (macOS: its bundle id).
     let url3 = url.clone();

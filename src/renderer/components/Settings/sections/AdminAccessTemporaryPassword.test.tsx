@@ -51,6 +51,7 @@ vi.mock('./useNotifyPrefs', async (orig) => ({
 
 import { K2ConnectSection } from './K2ConnectSection'
 import { MUST_CHANGE_NOTE } from './AppUserDialogs'
+import { PRODUCT_NAME } from '@/lib/brand'
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -135,7 +136,7 @@ function menuItem(user: string, name: RegExp): void {
   act(() => void fireEvent.click(screen.getByRole('menuitem', { name })))
 }
 
-const ASKS_TO_CHOOSE = 'K2 then asks them to choose their own password.'
+const ASKS_TO_CHOOSE = `${PRODUCT_NAME} then asks them to choose their own password.`
 
 describe('Admin Access: temporary passwords', () => {
   it('a row with a temporary password shows the badge; others do not', async () => {
@@ -172,7 +173,7 @@ describe('Admin Access: temporary passwords', () => {
     expect(sent).toMatch(/[0-9]/)
     expect(sent).toMatch(/[^A-Za-z0-9]/)
     expect(within(done).getByTestId('one-time-secret').textContent).toBe(sent)
-    expect(within(done).getByTestId('added-user-msg').textContent).toContain('K2 won’t show this password again')
+    expect(within(done).getByTestId('added-user-msg').textContent).toContain(`${PRODUCT_NAME} won’t show this password again`)
   })
 
   it('Reset password for someone else: says they choose a new one, sends true, and reports the temporary answer', async () => {
@@ -185,7 +186,7 @@ describe('Admin Access: temporary passwords', () => {
     const keep = within(form).getByLabelText('Let them keep this password') as HTMLInputElement
     expect(keep.checked).toBe(false)
     // The reset dialog's own words, not the add form's.
-    expect(form.textContent).toContain('K2 shows it once, after the reset, for you to copy and send to gina.')
+    expect(form.textContent).toContain(`${PRODUCT_NAME} shows it once, after the reset, for you to copy and send to gina.`)
     expect(form.textContent).not.toContain('after you add them')
     act(() => void fireEvent.click(within(form).getByRole('radio', { name: 'Type one' })))
     act(() => void fireEvent.change(within(form).getByLabelText('Password'), { target: { value: 'reset-123' } }))
@@ -226,7 +227,7 @@ describe('Admin Access: temporary passwords', () => {
     act(() => void fireEvent.change(within(form).getByLabelText('Password'), { target: { value: 'mine-1235' } }))
     act(() => void fireEvent.click(within(form).getByRole('button', { name: 'Reset password' })))
     const done = await screen.findByTestId('reset-done-dialog')
-    expect(within(done).getByTestId('reset-password-msg').textContent).toBe('Password reset for zoe. It’s yours to keep: K2 won’t ask you to change it.')
+    expect(within(done).getByTestId('reset-password-msg').textContent).toBe(`Password reset for zoe. It’s yours to keep: ${PRODUCT_NAME} won’t ask you to change it.`)
     expect(done.textContent).not.toContain(ASKS_TO_CHOOSE)
     expect(done.textContent).not.toContain('Send it to zoe')
     expect(lastBody('/cli/users/set-password')).toEqual({ username: 'zoe', password: 'mine-1235', mustChangePassword: false })
@@ -245,7 +246,7 @@ describe('Admin Access: temporary passwords', () => {
     act(() => void fireEvent.click(within(form).getByRole('radio', { name: 'Type one' })))
     act(() => void fireEvent.change(within(form).getByLabelText('Password'), { target: { value: 'mine-1234' } }))
     act(() => void fireEvent.click(within(form).getByRole('button', { name: 'Reset password' })))
-    expect((await screen.findByTestId('reset-password-msg')).textContent).toBe('Password reset for zoe. It’s yours to keep: K2 won’t ask you to change it.')
+    expect((await screen.findByTestId('reset-password-msg')).textContent).toBe(`Password reset for zoe. It’s yours to keep: ${PRODUCT_NAME} won’t ask you to change it.`)
     expect(lastBody('/cli/users/set-password')).toEqual({ username: 'zoe', password: 'mine-1234', mustChangePassword: false })
     expect(document.querySelector('[data-testid="temporary-password-zoe"]')).toBeNull()
   })

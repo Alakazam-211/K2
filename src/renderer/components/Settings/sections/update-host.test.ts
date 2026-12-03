@@ -15,6 +15,7 @@
 // lib/host-aware-cli-contract.test.ts.
 
 import { describe, it, expect } from 'vitest'
+import { CLI_NAME } from '@/lib/brand'
 import {
   updateHostVisibility,
   updateHostConfirmCopy,
@@ -299,6 +300,7 @@ describe('newerViaPackageCopy — 0.46.3 package installs', () => {
     expect(copy).toContain('arch box')
     expect(copy).toContain('v0.46.3')
     expect(copy).toContain('package manager')
+    expect(copy).toContain(`sudo pacman -Syu ${CLI_NAME}\``)
     expect(copy.toLowerCase()).not.toContain('up to date')
   })
 })

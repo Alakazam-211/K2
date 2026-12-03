@@ -42,10 +42,11 @@ WHO MAY TOUCH IT
   `k2 zen validate --widget <w> --sign` (or k2 zen widget sign <w>) signs a
   clean version as whoever runs it; a plain validate never signs. An agent
   on the list of every Garden that places the widget reaches its data; any
-  other needs a grant from the person (Settings → Gardens → the Garden →
-  Local Data, or k2 zen data grant): per agent (a wall), per K2 project
-  (a convenience: any agent can join a project) or per key prefix. A
-  grant admin grants inside its prefix.
+  other needs a grant from the person (their settings (the avatar →
+  Settings…) → Gardens → the Garden → Local Data, or k2 zen data
+  grant): per agent (a wall), per K2 project (a convenience: any agent
+  can join a project) or per key prefix. A grant admin grants inside its
+  prefix.
 
 LOCK AND SOURCES
   Lock freezes how a Garden works, not what's in it: data still changes.
@@ -647,7 +648,7 @@ if err == "garden_locked" or (err == "owner_only" and verb == "garden-lock"):
     # prd-garden-lock-and-sync-v1 §6: forbidden, stop and ask the person.
     if as_json:
         print(json.dumps(d, separators=(",", ":")))
-    print(d.get("message") or "This Garden is locked. Ask the person to unlock it in Settings → Gardens.", file=sys.stderr)
+    print(d.get("message") or "This Garden is locked. Ask the person to unlock it in their settings (the avatar → Settings…) → Gardens.", file=sys.stderr)
     sys.exit(3)
 if err is not None:
     if as_json:
@@ -657,7 +658,7 @@ if err is not None:
     elif err == "garden_has_changes":
         print("Error: Garden %s has its own changes (%s). Add --force to start it over; the file is kept in .history/." % (d.get("garden"), ", ".join(d.get("keys") or [])), file=sys.stderr)
     elif err == "zen_local_only" and verb.startswith(("sync", "news")):
-        print("Error: only the person on this computer can change Garden sync and news. Ask the person: Settings → Gardens. (Inside a K2 terminal this runs as that session; a person can use Settings or a terminal outside K2.)", file=sys.stderr)
+        print("Error: only the person on this computer can change Garden sync and news. Ask the person: their settings (the avatar → Settings…) → Gardens. (Inside a K2 terminal this runs as that session; a person can use Settings or a terminal outside K2.)", file=sys.stderr)
     elif err == "zen_local_only":
         print("Error: k2 zen talks only to the K2 on this computer, and this token is not its owner.", file=sys.stderr)
     elif isinstance(err, dict):
@@ -675,7 +676,7 @@ if verb == "validate" and isinstance(d.get("locked"), dict):
     # sees the lock even after a raw file edit K2 put back.
     if as_json:
         print(json.dumps(d, indent=2))
-    print(d["locked"].get("message") or "This Garden is locked. Ask the person to unlock it in Settings → Gardens.", file=sys.stderr)
+    print(d["locked"].get("message") or "This Garden is locked. Ask the person to unlock it in their settings (the avatar → Settings…) → Gardens.", file=sys.stderr)
     sys.exit(3)
 if as_json:
     print(json.dumps(d, indent=2))
@@ -1330,7 +1331,7 @@ if err is not None:
     code = err.get("code") if isinstance(err, dict) else err
     msg = d.get("message") or (err.get("hint") if isinstance(err, dict) else None) or str(code)
     if code in ("owner_only", "zen_local_only"):
-        print("Only the person can %s this widget: click It\x27s mine in Settings → Gardens → the Garden → Local Data, or run k2 zen widget claim outside K2." % verb if verb == "claim" else "Error: %s" % msg, file=sys.stderr)
+        print("Only the person can %s this widget: click It\x27s mine in their settings (the avatar → Settings…) → Gardens → the Garden → Local Data, or run k2 zen widget claim outside K2." % verb if verb == "claim" else "Error: %s" % msg, file=sys.stderr)
         sys.exit(3)
     if code == "sign_needs_person":
         # 0.46.5: your signature can\x27t cover this version where it is

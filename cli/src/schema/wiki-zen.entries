@@ -254,7 +254,7 @@
     {
       "name": "zen sync",
       "usage": "k2 zen sync [--json] | k2 zen sync <garden> on|off|preview|undo|keep-previous [--page|--theme] [--json]",
-      "description": "Whether each Garden's page and theme sync with K2's defaults or are its own copy (prd-zen-garden-sync-defaults-v1). No arguments: every Garden's state, its own changes and whether K2's default changed since its copy. on/off/undo/keep-previous are the person's (an agent gets 403 zen_local_only: ask the person, Settings → Gardens); preview prints the Garden as if synced and writes nothing.",
+      "description": "Whether each Garden's page and theme sync with K2's defaults or are its own copy (prd-zen-garden-sync-defaults-v1). No arguments: every Garden's state, its own changes and whether K2's default changed since its copy. on/off/undo/keep-previous are the person's (an agent gets 403 zen_local_only: ask the person, in their settings (the avatar → Settings…) → Gardens); preview prints the Garden as if synced and writes nothing.",
       "args": [{"name": "garden", "required": false}, {"name": "on|off|preview|undo|keep-previous", "required": false}],
       "flags": [
         {"name": "--page", "arg": null, "description": "Only the page part (template, prop defaults, frame)."},

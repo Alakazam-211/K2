@@ -196,7 +196,7 @@ _daemon_usage() {
     echo ""
     echo "  survive [on|off|status]"
     echo "    On by default: agents keep running through K2 updates, restarts and crashes"
-    echo "    (the daemon's terminal.ptyd setting; same as Settings → General → Server)."
+    echo "    (the daemon's terminal.ptyd setting; same as Settings → General → Advanced)."
     echo ""
     echo "  install [--version <x.y.z>] [--bin-dir <dir>] [--manifest-url <url>]"
     echo "          [--no-service] [--dry-run]"
@@ -282,7 +282,7 @@ cmd_daemon_status() {
     echo "  Log file:      $_daemon_stdout_log"
     if [ "$installed" = "no" ]; then
         echo ""
-        echo "  Daemon plist is not installed. Open K2 → Settings → General → Server → K2 server"
+        echo "  Daemon plist is not installed. Open K2 → Settings → General → Advanced → K2 server"
         echo "  to install the launch agent."
     fi
 }
@@ -350,7 +350,7 @@ cmd_daemon_start() {
     fi
     if [ ! -f "$_daemon_plist" ]; then
         echo "Daemon plist not installed at $_daemon_plist" >&2
-        echo "Open K2 → Settings → General → Server → K2 server → Install." >&2
+        echo "Open K2 → Settings → General → Advanced → K2 server → Install." >&2
         exit 1
     fi
     # `launchctl load -w` is persistent across reboots. On an already-
@@ -630,7 +630,7 @@ cmd_daemon_restart() {
 # survive [on|off|status]`. With it on, NEW agent sessions run under k2-ptyd and
 # keep running through daemon updates, restarts and crashes; quitting the
 # daemon still ends them. The switch is the daemon's own `terminal.ptyd`
-# setting (Settings → General → Server shows the same toggle).
+# setting (Settings → General → Advanced shows the same toggle).
 _daemon_survive_help() {
     echo "Usage: k2 daemon survive [on|off|status]"
     echo "  On by default: agents keep running through K2 updates, restarts and"

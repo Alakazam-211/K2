@@ -55,7 +55,7 @@ pub fn print(verb: &str, as_json: bool, raw: &[u8]) -> Shown {
             if verb == "claim" {
                 o.e(format!(
                     concat!(
-                        "Only the person can {} this widget: click It's mine in Settings → Gardens → the Garden → Local Data, or run ",
+                        "Only the person can {} this widget: click It's mine in their settings (the avatar → Settings…) → Gardens → the Garden → Local Data, or run ",
                         cli_name!(),
                         " zen widget claim outside ",
                         product_name!(),

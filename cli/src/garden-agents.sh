@@ -71,7 +71,7 @@ if view == "put":
         print("Wrote %s%s" % (d.get("file"), "" if d.get("changed", True) else " (no change)"))
         if d.get("keepAsMine"):
             kc = d.get("keepCard") or {}
-            print("This widget was your person’s; its new version is not theirs yet, so it runs without its data until they keep it. " + ("K2 put a Keep as mine card on their Thread with you." if kc.get("card") else "K2 sent them an inbox note (Settings → Gardens → the Garden → Local Data → It’s mine)."))
+            print("This widget was your person’s; its new version is not theirs yet, so it runs without its data until they keep it. " + ("K2 put a Keep as mine card on their Thread with you." if kc.get("card") else "K2 sent them an inbox note (their settings (the avatar → Settings…) → Gardens → the Garden → Local Data → It’s mine)."))
         if d.get("snapshot"):
             print("Previous version kept: %s (k2 zen reset --to %s)" % (d["snapshot"], d["snapshot"]))
         findings(d.get("validate") or {})
@@ -93,7 +93,7 @@ elif view == "folder":
         print("Wrote %s: %s" % (d.get("file"), ", ".join(w) if w else "no change"))
         if d.get("keepAsMine"):
             kc = d.get("keepCard") or {}
-            print("This widget was your person’s; its new version is not theirs yet, so it runs without its data until they keep it. " + ("K2 put a Keep as mine card on their Thread with you." if kc.get("card") else "K2 sent them an inbox note (Settings → Gardens → the Garden → Local Data → It’s mine)."))
+            print("This widget was your person’s; its new version is not theirs yet, so it runs without its data until they keep it. " + ("K2 put a Keep as mine card on their Thread with you." if kc.get("card") else "K2 sent them an inbox note (their settings (the avatar → Settings…) → Gardens → the Garden → Local Data → It’s mine)."))
         if d.get("removed"):
             print("Removed: %s" % ", ".join(d["removed"]))
         if d.get("kept"):
@@ -149,7 +149,7 @@ elif view == "decide":
         if kc.get("card"):
             print("The widget’s new version is not signed as yours yet: tap Keep as mine on the card in your Thread with %s." % (kc.get("addr") or "the agent"))
         else:
-            print("The widget’s new version is not signed as yours, so it runs without its data. Keep it: Settings → Gardens → the Garden → Local Data → %s → It’s mine (or k2 zen widget claim %s outside K2)." % (d.get("target"), d.get("target")))
+            print("The widget’s new version is not signed as yours, so it runs without its data. Keep it: your settings (the avatar → Settings…) → Gardens → the Garden → Local Data → %s → It’s mine (or k2 zen widget claim %s outside K2)." % (d.get("target"), d.get("target")))
 '
 }
 

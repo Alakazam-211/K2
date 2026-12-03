@@ -120,13 +120,13 @@ built-in layers under its theme) either sync with ", product_name!(), "'s defaul
 improvements, or are the Garden's own copy that no ", product_name!(), " update changes.\n\
 Editing a Garden's file never changes whether it syncs. A synced Garden follows\n\
 ", product_name!(), "'s improvements under your edits; to keep it exactly as it is, the person turns\n\
-sync off in Settings → Gardens (you can't: `", cli_name!(), " zen sync <garden> on|off` answers an\n\
-agent with 403 `zen_local_only`). Suggest it to the person when it matters.\n\
+sync off in their settings (the avatar → Settings…) → Gardens (you can't: `", cli_name!(), " zen sync\n\
+<garden> on|off` answers an agent with 403 `zen_local_only`). Suggest it to the person when it matters.\n\
 `", cli_name!(), " zen sync` lists each Garden's state; `", cli_name!(), " zen sync <garden> preview` prints it as\n\
 if synced; `", cli_name!(), " zen news` lists new catalog Gardens. `", cli_name!(), " zen guide sync` has more.\n\n\
 ## Locked Gardens\n\n\
 **A locked Garden: don't edit it. Ask the person.** The person locks a Garden in\n\
-Settings → Gardens so agents can't change it (`", cli_name!(), " zen garden list` marks it\n\
+their settings (the avatar → Settings…) → Gardens so agents can't change it (`", cli_name!(), " zen garden list` marks it\n\
 `locked`). ", product_name!(), " puts back any edit to a locked Garden's file (the edit is kept in\n\
 `.history/gardens/<id>.toml/refused/`), refuses `", cli_name!(), " zen garden rename|delete|template|reorder`,\n\
 `", cli_name!(), " zen reset --garden` and `", cli_name!(), " zen theme set|next|prev --garden` with exit 3\n\
@@ -543,7 +543,7 @@ change, `", cli_name!(), " zen validate --widget <w> --sign`.**\n\n\
   ", product_name!(), " puts a `zen.sign` card on your Thread showing the person what changed;\n\
   `", cli_name!(), " zen widget sign <w> --ask` asks on purpose. A later change needs a new sign.\n\
 - **History**: every change, signature, access change, ask and delete is in the\n\
-  Garden's History (Settings → Gardens; `", cli_name!(), " zen garden history <g>` and\n\
+  Garden's History (their settings (the avatar → Settings…) → Gardens; `", cli_name!(), " zen garden history <g>` and\n\
   `", cli_name!(), " zen widget history <w>` for the person). `", cli_name!(), " study garden-access` has more.\n\
 - Keep as mine, \"It's mine\" (`", cli_name!(), " zen widget claim`) and proposals are retired: they\n\
   answer with a notice through 0.46.x and are removed in 0.47.0. `", cli_name!(), " study garden-changes`\n\
@@ -563,11 +563,11 @@ change, `", cli_name!(), " zen validate --widget <w> --sign`.**\n\n\
         concat!("2. Stage the page in your workspace and write it with `", cli_name!(), " zen garden put <id> --from page.toml`\n(you must be on the Garden's list). Every Zen window reloads on the write.\n"),
     ),
     (
-        concat!("export`). Every call needs a grant the person gave (Settings → Gardens → Local Data,\nor `", cli_name!(), " zen data grant`), or one a grant admin gave."),
-        concat!("export`). On the list of every Garden that places the widget, you read and write its\ndata with no grant; otherwise every call needs a grant the person gave (Settings →\nGardens, a Garden's Local Data, or `", cli_name!(), " zen data grant`), or one a grant admin gave."),
+        concat!("export`). Every call needs a grant the person gave (their settings (the avatar → Settings…) → Gardens → Local Data,\nor `", cli_name!(), " zen data grant`), or one a grant admin gave."),
+        concat!("export`). On the list of every Garden that places the widget, you read and write its\ndata with no grant; otherwise every call needs a grant the person gave (their settings (the avatar →\nSettings…) → Gardens, a Garden's Local Data, or `", cli_name!(), " zen data grant`), or one a grant admin gave."),
     ),
     (
-        concat!("- **After editing a widget, run `", cli_name!(), " zen validate --widget <w> --sign`: it signs the widget as\nyou, and the widget then reads and writes data with YOUR grants.** (`", cli_name!(), " zen widget sign\n<w>` signs alone; a plain validate never signs.) An unsigned\nversion gets no data (`author_unknown`). Never sign with the owner token (never use\n`~/.k2/daemon.token`), and never edit a widget the person made unless they ask.\nWhen you change a widget the person made (with the switch), its new version isn't\ntheirs, so it runs without its data until they keep it: ", product_name!(), " puts a card on their Thread\nwith you (\"Keep as mine\" / \"Leave it as <you>'s\"; the answer says `keepAsMine` and\n`keepCard`), or an inbox note when you have no Thread. Only they can tap it (your\npassport is refused); Settings → Gardens → Local Data undoes it.\n"),
+        concat!("- **After editing a widget, run `", cli_name!(), " zen validate --widget <w> --sign`: it signs the widget as\nyou, and the widget then reads and writes data with YOUR grants.** (`", cli_name!(), " zen widget sign\n<w>` signs alone; a plain validate never signs.) An unsigned\nversion gets no data (`author_unknown`). Never sign with the owner token (never use\n`~/.k2/daemon.token`), and never edit a widget the person made unless they ask.\nWhen you change a widget the person made (with the switch), its new version isn't\ntheirs, so it runs without its data until they keep it: ", product_name!(), " puts a card on their Thread\nwith you (\"Keep as mine\" / \"Leave it as <you>'s\"; the answer says `keepAsMine` and\n`keepCard`), or an inbox note when you have no Thread. Only they can tap it (your\npassport is refused); their settings (the avatar → Settings…) → Gardens → Local Data undoes it.\n"),
         concat!("- **After a change, run `", cli_name!(), " zen validate --widget <w> --sign`.** A widget version runs\nwith the Garden's data only when the person, ", product_name!(), " or an agent on that Garden's list\nsigned it; any other version keeps its own `k2.store` keyspace, `agents:read` and\n`presence:read`, and every other call answers `needs_editor` (\"Someone who edits this\nGarden has to sign this version.\"). (`", cli_name!(), " zen widget sign <w>` signs alone; a plain\nvalidate never signs.) Never sign with the owner token (never use\n`~/.k2/daemon.token`), and never edit a widget the person made unless they ask.\n"),
     ),
     (
@@ -631,7 +631,7 @@ saves). `", cli_name!(), " zen guide services` has every rule; `", cli_name!(), 
   `", cli_name!(), " store history|snapshot|restore --widget <w> --prefix p/` (always a prefix: the whole\n\
   widget is the person's).\n\
 - **Agents use `", cli_name!(), " store --widget <name>`** (`get put patch rm list changes batch grants\n\
-  export`). Every call needs a grant the person gave (Settings → Gardens → Local Data,\n\
+  export`). Every call needs a grant the person gave (their settings (the avatar → Settings…) → Gardens → Local Data,\n\
   or `", cli_name!(), " zen data grant`), or one a grant admin gave. `", cli_name!(), " store grants --widget <w>`\n\
   says what you can touch and why.\n\
 - **After editing a widget, run `", cli_name!(), " zen validate --widget <w> --sign`: it signs the widget as\n\
@@ -643,7 +643,7 @@ saves). `", cli_name!(), " zen guide services` has every rule; `", cli_name!(), 
   theirs, so it runs without its data until they keep it: ", product_name!(), " puts a card on their Thread\n\
   with you (\"Keep as mine\" / \"Leave it as <you>'s\"; the answer says `keepAsMine` and\n\
   `keepCard`), or an inbox note when you have no Thread. Only they can tap it (your\n\
-  passport is refused); Settings → Gardens → Local Data undoes it.\n\
+  passport is refused); their settings (the avatar → Settings…) → Gardens → Local Data undoes it.\n\
 - **Project grants are a convenience; any agent can join a project.** Don't add yourself\n\
   to a project to get its data; ask the person. A grant admin grants only inside its\n\
   own prefix, never above its own level, never to itself.\n\

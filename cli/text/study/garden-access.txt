@@ -30,7 +30,8 @@ ASKING
   k2 zen garden access <g>                you: listed or not
   k2 zen garden access <g> ask [--reason "…"]
   One waiting card per Garden; after Not now, none for 24 hours. The
-  person answers on the card (Allow / Not now) or in Settings → Gardens.
+  person answers on the card (Allow / Not now) or in their settings (the
+  avatar → Settings…) → Gardens.
   Only the person adds or removes agents (k2 zen garden access <g>
   add|remove <agent>, outside K2).
 
@@ -38,7 +39,8 @@ DELETING (the person only)
   k2 zen garden delete <g> from you asks them: 403 garden_delete_person,
   a garden.delete card (Delete / Keep it), exit 3. Only an agent on the
   list, or the maker, may ask. A deleted Garden keeps a copy in history
-  and can be restored from Settings → Gardens → Deleted Gardens.
+  and can be restored from their settings (the avatar → Settings…) →
+  Gardens → Deleted Gardens.
 
 SIGNED VERSIONS (the data guard)
   A widget version runs with the Garden's data and sight only when the
@@ -65,8 +67,8 @@ WHAT A GARDEN SEES
 
 HISTORY (the person's)
   Every change, signature, access change, ask and delete is in the
-  Garden's History (Settings → Gardens → the Garden → History…, or the
-  widget's ⋯ History… in Zen). Outside K2:
+  Garden's History (their settings (the avatar → Settings…) → Gardens →
+  the Garden → History…, or the widget's ⋯ History… in Zen). Outside K2:
   k2 zen garden history <g> [--kind changes|access|asks] [--json]
   k2 zen widget history <w>
   Kept 2 years.

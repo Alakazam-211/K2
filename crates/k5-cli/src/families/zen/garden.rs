@@ -328,7 +328,7 @@ fn keep_line(d: &Value, empty: &Value) -> String {
     } else {
         concat!(
             product_name!(),
-            " sent them an inbox note (Settings → Gardens → the Garden → Local Data → It’s mine)."
+            " sent them an inbox note (their settings (the avatar → Settings…) → Gardens → the Garden → Local Data → It’s mine)."
         )
     };
     format!("{KEEP_AS_MINE}{tail}")
@@ -620,7 +620,7 @@ pub fn agent_print(view: &str, as_json: bool, raw: &[u8]) -> Shown {
                 } else {
                     o.o(format!(
                         concat!(
-                            "The widget’s new version is not signed as yours, so it runs without its data. Keep it: Settings → Gardens → the Garden → Local Data → {} → It’s mine (or ",
+                            "The widget’s new version is not signed as yours, so it runs without its data. Keep it: your settings (the avatar → Settings…) → Gardens → the Garden → Local Data → {} → It’s mine (or ",
                             cli_name!(),
                             " zen widget claim {} outside ",
                             product_name!(),

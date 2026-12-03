@@ -486,7 +486,7 @@ fn created(d: &Value, o: &mut String) -> Result<(), Raise> {
             ))
         }
         Value::Str(t) => match t.as_str() {
-            Some("one_click") => format!("one click in Settings \u{2192} Gardens \u{2192} a Garden \u{2192} External Data (or {CLI} sources approve)"),
+            Some("one_click") => format!("one click in their settings (the avatar \u{2192} Settings\u{2026}) \u{2192} Gardens \u{2192} a Garden \u{2192} External Data (or {CLI} sources approve)"),
             Some("needs_confirm") => format!("a person binds the secret with a confirm (Settings, or {CLI} sources approve --secret)"),
             Some("owner_only") => "the server owner approves it".to_string(),
             _ => String::new(),
@@ -1304,7 +1304,7 @@ fn trigger_made(v: &Value, o: &mut String) -> Result<(), Raise> {
     );
     if ops::py_eq(&idx(v, "status", 5)?, &s("proposed")) {
         let short = head(&idx(v, "id", 6)?, 8, 6)?;
-        push_line(o, &format!("A person approves it in Settings \u{2192} Gardens \u{2192} a Garden \u{2192} External Data (or {CLI} sources trigger approve {short})."));
+        push_line(o, &format!("A person approves it in their settings (the avatar \u{2192} Settings\u{2026}) \u{2192} Gardens \u{2192} a Garden \u{2192} External Data (or {CLI} sources trigger approve {short})."));
     }
     Ok(())
 }

@@ -8,6 +8,16 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Updates
 - K2 now only installs K2 updates; K5 arrives through Upgrade to K5.
 
+### Settings
+- **Your picture in the top bar now opens your own settings**, apart from the server's, in three groups:
+  - **Profile**: **Home Server**, which server is your home (kept on this device) and your profile there; and **Server Profiles**, every server you're on, each one opening in place so you can edit your profile there, with phone pairing by QR code and a "SOC 2 on" tag where compliance is on. **Sync with home** and **Sync all** copy your name, picture and colour from home; your username, email and password never sync.
+  - **Preferences**: **Notifications** (your bell on each server, and Push and Email for each agent), Themes (each look remembers its own palettes), Key Bindings, Voice (with Join muted) and Accessibility.
+  - **This Device**: Home Sync, Gardens and Background.
+- Your shortcuts are now kept on this device, the same on every server. Changes you make after this update stay on this device.
+- **The server's Settings is now that server's own**, titled with its name. Members see only what they can change.
+- General's tabs are now **Server** and **Advanced**, with updates on Server.
+- Closing settings puts you back where you were typing.
+
 ### Cards
 - **K2 now keeps a record of every answer to an agent's card**: when it was answered, which agent asked, what kind of card it was, who answered, the answer and where it was given. Each row is linked to the one before it and anchored in the vault as it is written, so the record is tamper-evident up to the last anchor; later rows are self-reported. Anything running as the server's user can change the record: the links and the anchors let a check find a change, they don't make one impossible. It never keeps a card's text, secrets or notes. The record is written whatever the card switches say, and so is who hired which agent.
 - **Two kinds of card, on for every server.** An agent's card is now a general card (it asks you choices, secrets and similar questions about your own things) or an admin permission card (it asks you or an admin to change a setting it can't change itself). Each kind has its own switch for the server, in Settings → Access → Permission Cards, and for each agent: an agent's Permissions tab now has two toggles, General cards and Admin permission cards. Every agent keeps exactly the admin cards it had, and general cards are on for every agent until you turn them off; an agent whose general cards are off writes to you in the Thread instead. The owner gets one notice about it. The record is in Settings → Access → Permission Cards (with Check the record) and in `k2 permission answers`. Also on now: sample cards (`k2 thread card-sample`), and an agent asking a person to refresh the chat of an agent it manages. A card for one person (`k2 thread ask --for`, `k2 thread secret --person`) is still a preview behind the owner's `cardForPreview` setting: while it is off such a card is refused, never posted for everyone.
@@ -31,6 +41,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **A reverse proxy on another machine in your network needs to be listed.** If your server listens on your network (`K2_LISTEN=lan`) behind a reverse proxy that runs on a different machine, set `K2_LOGIN_TRUSTED_PROXIES` to that proxy's IP address (exact addresses, separated by commas; ranges and names are skipped, and K2's log says which). Until then K2 answers that proxy's requests by their own Host and address, so browser sign-ins through it can be refused. A proxy on the same machine as the server needs nothing.
 
 ### Gardens
+- Pointing at the Gardens icon in the top bar (or tabbing to it) draws its ensō in again.
 - A widget that may read Threads now gets a yes from `k2.can('thread.catchup')`, on the desktop and on a phone. Before, the call worked but `k2.can` said no.
 
 ### Projects
@@ -40,6 +51,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Alakazam Labs can now reply to feedback you send, and tell you when it's fixed; replies show in the Sent tab.** Each report shows its status (received, needs more from you, planned, fixed in a version, won't fix, duplicate), and you can answer right there or with `k2 send-feedback reply <id> "…"`; `k2 send-feedback list` and `show` have it too. Your server asks for this news itself, naming only the reports it sent and proving which server it is the same way it does when sending, so Alakazam Labs still never learns who on your server sent one. Only the sender and the server's owner see the news: an agent gets an inbox note, a person a notice. It asks once a day while a report is open, when you look, and stops 30 days after a report is closed; never with sending turned off.
 
 ### Thread
+- In the Veil look, the Thread message box has the soft Glass edge, like Obsidian and Dusk.
 - If a Thread message can't be sent, the words you typed now stay in the box after a reload, instead of sometimes disappearing.
 - Videos and sounds attached to a Thread message now play in the Thread: a video shows its first frame and a sound a small player, and a click opens either in the same pop-up as pictures, with the app's own controls (nothing plays until you press play). A large video streams instead of loading all at once. AVIF and ICO pictures now show in the Thread and open in the pop-up too. A type this computer can't show (HEIC outside the Mac app, a MOV the app can't play) still opens as a tab. Closing the pop-up puts you back in the Thread's message box, where you left off.
 
@@ -128,7 +140,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Desktop app
 - **Turning on one of an agent's permissions asks you to confirm it's you**: Touch ID on the server's own Mac, otherwise your sign-in password or the vault password, in the app and in the web client. The confirm says which agent and which permissions it turns on, and covers that change only. Turning on a permission for every agent on the server (managing DNS, adding connections, messages from agents on other servers, sending email) asks for the same confirm. Turning a permission off needs no confirm, except turning off an agent's folder fence.
-- The small sync badge on the Home tab is gone. When Home sync has a real problem (it stopped, this computer was removed, or changes are waiting to sync), a short note at the top of the Home list says so, with **Open sync settings**. Settings → Home Sync is unchanged.
+- The small sync badge on the Home tab is gone. When Home sync has a real problem (it stopped, this computer was removed, or changes are waiting to sync), a short note at the top of the Home list says so, with **Open sync settings**. Home Sync itself is unchanged; it's now under This Device in your settings.
 - Typing in a Thread while the agent's terminal is still loading no longer makes the cursor jump to the start, and a message waiting for the agent sends only what you typed before pressing Enter.
 
 ### Accounts

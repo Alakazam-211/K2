@@ -111,8 +111,9 @@ COMMANDS
             (they follow K2's improvements) or are its own copy (no K2
             update changes them). on/off/undo/keep-previous change it and
             are for the person only (agents get 403: ask the person to use
-            Settings → Gardens). preview prints the Garden as if synced
-            and writes nothing. Default part: both.
+            their settings (the avatar → Settings…) → Gardens). preview
+            prints the Garden as if synced and writes nothing. Default
+            part: both.
   news      Unseen Garden news: new catalog Gardens, K2 defaults a
             synced Garden picked up, and notices of a one-time change K2
             made (0.46.4: data cards moved to @3, and the Gardens it left).
@@ -171,7 +172,8 @@ RULES
   A locked Garden: don't edit it. Ask the person. K2 puts back edits to
   its file and refuses k2 zen changes to it with exit 3 (garden_locked).
   Editing a Garden's file never changes whether it syncs; only the person
-  turns sync on or off (Settings → Gardens). k2 zen guide sync.
+  turns sync on or off (their settings (the avatar → Settings…) →
+  Gardens). k2 zen guide sync.
   A custom widget: k2 zen validate --widget <name>; it talks to your
   agents as soon as it's placed (no permissions to ask for).
   Load the k2-zen skill for the page grammar, every widget prop and token.

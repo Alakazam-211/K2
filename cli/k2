@@ -7681,7 +7681,7 @@ _daemon_usage() {
     echo ""
     echo "  survive [on|off|status]"
     echo "    On by default: agents keep running through K2 updates, restarts and crashes"
-    echo "    (the daemon's terminal.ptyd setting; same as Settings → General → Server)."
+    echo "    (the daemon's terminal.ptyd setting; same as Settings → General → Advanced)."
     echo ""
     echo "  install [--version <x.y.z>] [--bin-dir <dir>] [--manifest-url <url>]"
     echo "          [--no-service] [--dry-run]"
@@ -7767,7 +7767,7 @@ cmd_daemon_status() {
     echo "  Log file:      $_daemon_stdout_log"
     if [ "$installed" = "no" ]; then
         echo ""
-        echo "  Daemon plist is not installed. Open K2 → Settings → General → Server → K2 server"
+        echo "  Daemon plist is not installed. Open K2 → Settings → General → Advanced → K2 server"
         echo "  to install the launch agent."
     fi
 }
@@ -7835,7 +7835,7 @@ cmd_daemon_start() {
     fi
     if [ ! -f "$_daemon_plist" ]; then
         echo "Daemon plist not installed at $_daemon_plist" >&2
-        echo "Open K2 → Settings → General → Server → K2 server → Install." >&2
+        echo "Open K2 → Settings → General → Advanced → K2 server → Install." >&2
         exit 1
     fi
     # `launchctl load -w` is persistent across reboots. On an already-
@@ -8115,7 +8115,7 @@ cmd_daemon_restart() {
 # survive [on|off|status]`. With it on, NEW agent sessions run under k2-ptyd and
 # keep running through daemon updates, restarts and crashes; quitting the
 # daemon still ends them. The switch is the daemon's own `terminal.ptyd`
-# setting (Settings → General → Server shows the same toggle).
+# setting (Settings → General → Advanced shows the same toggle).
 _daemon_survive_help() {
     echo "Usage: k2 daemon survive [on|off|status]"
     echo "  On by default: agents keep running through K2 updates, restarts and"
@@ -43167,7 +43167,7 @@ except Exception:
                 if [ "$code" = "secret_not_usable" ]; then
                     echo "Bind a secret from your own workspace, or ask your human for \"Let this agent manage server-wide secrets\"." >&2
                 else
-                    echo "This needs a person (run it outside K2, or Settings → Gardens → a Garden → External Data), or the agent switch \"Let this agent manage Gardens and data sources\" (k2 sources --help)." >&2
+                    echo "This needs a person (run it outside K2, or your settings (the avatar → Settings…) → Gardens → a Garden → External Data), or the agent switch \"Let this agent manage Gardens and data sources\" (k2 sources --help)." >&2
                 fi
             fi
             exit 3 ;;
@@ -43755,7 +43755,7 @@ _sources_create() {
     printf '%s' "$_SRC_BODY" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-how = {"one_click": "one click in Settings → Gardens → a Garden → External Data (or k2 sources approve)",
+how = {"one_click": "one click in their settings (the avatar → Settings…) → Gardens → a Garden → External Data (or k2 sources approve)",
        "needs_confirm": "a person binds the secret with a confirm (Settings, or k2 sources approve --secret)",
        "owner_only": "the server owner approves it"}.get(d.get("approval"), "")
 print("%s: %s" % (d["name"], d["status"]))
@@ -44048,7 +44048,7 @@ for t in trg:
     print("trigger %s  %s on %s → %s (by %s)" % (t["id"][:8], t["source"], on, t["agent"].get("handle"), t.get("madeBy")))
 print()
 if own:
-    print("A person approves them in Settings → Gardens → a Garden → External Data (or k2 sources approve outside K2).")
+    print("A person approves them in their settings (the avatar → Settings…) → Gardens → a Garden → External Data (or k2 sources approve outside K2).")
 else:
     print("Approve: k2 sources approve <name>… · k2 sources trigger approve <id>")
 '
@@ -44466,7 +44466,7 @@ import json, sys
 v = json.load(sys.stdin)
 print("trigger %s: %s" % (v["id"], v["status"]))
 if v["status"] == "proposed":
-    print("A person approves it in Settings → Gardens → a Garden → External Data (or k2 sources trigger approve %s)." % v["id"][:8])'
+    print("A person approves it in their settings (the avatar → Settings…) → Gardens → a Garden → External Data (or k2 sources trigger approve %s)." % v["id"][:8])'
             fi ;;
         edit)
             local set
@@ -44510,7 +44510,8 @@ THE LOOP
      Fetch once, see the shape (pointer · type · sample). Nothing is saved.
   2. k2 sources propose --name fleet --label "Fleet" --target a=https://… …
      (or --preset k2-fleet --preset-arg boxes=a,b). It waits as "proposed".
-  3. A person approves it: one click in Settings → Gardens → a Garden → External Data
+  3. A person approves it: one click in their settings (the avatar →
+     Settings…) → Gardens → a Garden → External Data
      for a secretless public source; a vault confirm when it uses a secret
      (one confirm for many: k2 sources approve a b c --secret NAME). An
      agent with "Let this agent manage Gardens and data sources" approves it itself.
@@ -66447,7 +66448,7 @@ cmd_schema() {
     {
       "name": "zen sync",
       "usage": "k2 zen sync [--json] | k2 zen sync <garden> on|off|preview|undo|keep-previous [--page|--theme] [--json]",
-      "description": "Whether each Garden's page and theme sync with K2's defaults or are its own copy (prd-zen-garden-sync-defaults-v1). No arguments: every Garden's state, its own changes and whether K2's default changed since its copy. on/off/undo/keep-previous are the person's (an agent gets 403 zen_local_only: ask the person, Settings → Gardens); preview prints the Garden as if synced and writes nothing.",
+      "description": "Whether each Garden's page and theme sync with K2's defaults or are its own copy (prd-zen-garden-sync-defaults-v1). No arguments: every Garden's state, its own changes and whether K2's default changed since its copy. on/off/undo/keep-previous are the person's (an agent gets 403 zen_local_only: ask the person, in their settings (the avatar → Settings…) → Gardens); preview prints the Garden as if synced and writes nothing.",
       "args": [{"name": "garden", "required": false}, {"name": "on|off|preview|undo|keep-previous", "required": false}],
       "flags": [
         {"name": "--page", "arg": null, "description": "Only the page part (template, prop defaults, frame)."},
@@ -68373,7 +68374,7 @@ cmd_schema() {
     {
       "name": "cli status",
       "usage": "k2 cli status [--json]",
-      "description": "Answered by the k2 CLI binary only (the shell CLI says so and exits 2): which command families the binary answers itself (native), from their --schema entry (spec) or hands to the shell CLI (bash), and its version. For the owner, how many calls of each family fell through to the shell CLI (GET /cli/cli-usage); with a passport, or the daemon down, the table alone and one line on stderr. Exit 0. The binary is in Beta: off by default; the owner turns it on in Settings → General → Server → Advanced. Not on Windows yet.",
+      "description": "Answered by the k2 CLI binary only (the shell CLI says so and exits 2): which command families the binary answers itself (native), from their --schema entry (spec) or hands to the shell CLI (bash), and its version. For the owner, how many calls of each family fell through to the shell CLI (GET /cli/cli-usage); with a passport, or the daemon down, the table alone and one line on stderr. Exit 0. The binary is in Beta: off by default; the owner turns it on in Settings → General → Advanced → Early features. Not on Windows yet.",
       "args": [],
       "flags": [
         {"name": "--json", "arg": null, "description": "One JSON document: {version, native, spec, bash, counts (shown, owner-only or unavailable), families: [{family, words, owner, fallthroughs, verbs}]}."}
@@ -87777,7 +87778,7 @@ UPDATE
   update --app                                  Same; downloads and installs nothing
   update --cli [--check]                        CLI vs daemon version; the CLI updates with K2
   cli status [--json]                           The native `k2` program (Beta): what it answers itself
-                                                Off by default (Settings → General → Server → Advanced); not on Windows yet
+                                                Off by default (Settings → General → Advanced → Early features); not on Windows yet
   update --list                                 Show available versions
 
 ONBOARDING (adding a workspace: what to do with its CLAUDE.md, GEMINI.md, ...)
@@ -111831,7 +111832,7 @@ except Exception:
     fi
     case "$code" in
         person_only|owner_only)
-            echo "This needs a person. Run it outside K2, or use Settings → Gardens → the Garden → Local Data." >&2
+            echo "This needs a person. Run it outside K2, or use your settings (the avatar → Settings…) → Gardens → the Garden → Local Data." >&2
             exit 3 ;;
         not_granted|self_grant|level_too_high|not_own|author_unknown|core_off) exit 3 ;;
         space_not_found|agent_not_found|project_not_found|grant_not_found|widget_not_found|no_snapshot|blob_missing) exit 4 ;;
@@ -111942,7 +111943,7 @@ Each custom widget has its own keyspace (data:<widget>) that it reads and
 writes with k2.store, and that agents you allow read and write with
 `k2 store --widget`. These commands are for you, the person: inside a K2
 terminal they're refused (run them outside K2, or use a Garden's Local
-Data in Settings → Gardens).
+Data in your settings (the avatar → Settings…) → Gardens).
 
 USAGE
   k2 zen data list [--json]
@@ -113100,7 +113101,8 @@ ASKING
   k2 zen garden access <g>                you: listed or not
   k2 zen garden access <g> ask [--reason "…"]
   One waiting card per Garden; after Not now, none for 24 hours. The
-  person answers on the card (Allow / Not now) or in Settings → Gardens.
+  person answers on the card (Allow / Not now) or in their settings (the
+  avatar → Settings…) → Gardens.
   Only the person adds or removes agents (k2 zen garden access <g>
   add|remove <agent>, outside K2).
 
@@ -113108,7 +113110,8 @@ DELETING (the person only)
   k2 zen garden delete <g> from you asks them: 403 garden_delete_person,
   a garden.delete card (Delete / Keep it), exit 3. Only an agent on the
   list, or the maker, may ask. A deleted Garden keeps a copy in history
-  and can be restored from Settings → Gardens → Deleted Gardens.
+  and can be restored from their settings (the avatar → Settings…) →
+  Gardens → Deleted Gardens.
 
 SIGNED VERSIONS (the data guard)
   A widget version runs with the Garden's data and sight only when the
@@ -113135,8 +113138,8 @@ WHAT A GARDEN SEES
 
 HISTORY (the person's)
   Every change, signature, access change, ask and delete is in the
-  Garden's History (Settings → Gardens → the Garden → History…, or the
-  widget's ⋯ History… in Zen). Outside K2:
+  Garden's History (their settings (the avatar → Settings…) → Gardens →
+  the Garden → History…, or the widget's ⋯ History… in Zen). Outside K2:
   k2 zen garden history <g> [--kind changes|access|asks] [--json]
   k2 zen widget history <w>
   Kept 2 years.
@@ -114687,8 +114690,9 @@ COMMANDS
             (they follow K2's improvements) or are its own copy (no K2
             update changes them). on/off/undo/keep-previous change it and
             are for the person only (agents get 403: ask the person to use
-            Settings → Gardens). preview prints the Garden as if synced
-            and writes nothing. Default part: both.
+            their settings (the avatar → Settings…) → Gardens). preview
+            prints the Garden as if synced and writes nothing. Default
+            part: both.
   news      Unseen Garden news: new catalog Gardens, K2 defaults a
             synced Garden picked up, and notices of a one-time change K2
             made (0.46.4: data cards moved to @3, and the Gardens it left).
@@ -114747,7 +114751,8 @@ RULES
   A locked Garden: don't edit it. Ask the person. K2 puts back edits to
   its file and refuses k2 zen changes to it with exit 3 (garden_locked).
   Editing a Garden's file never changes whether it syncs; only the person
-  turns sync on or off (Settings → Gardens). k2 zen guide sync.
+  turns sync on or off (their settings (the avatar → Settings…) →
+  Gardens). k2 zen guide sync.
   A custom widget: k2 zen validate --widget <name>; it talks to your
   agents as soon as it's placed (no permissions to ask for).
   Load the k2-zen skill for the page grammar, every widget prop and token.
@@ -114907,8 +114912,9 @@ SWITCHING
 SYNC
   Each Garden's page and theme either sync with K2's defaults (they get
   K2's improvements) or are its own copy (K2 updates never change it).
-  Editing the file never changes which; the person does, in Settings →
-  Gardens. k2 zen sync lists them; k2 zen guide sync.
+  Editing the file never changes which; the person does, in their
+  settings (the avatar → Settings…) → Gardens. k2 zen sync lists them;
+  k2 zen guide sync.
 
 WHEN THE HUMAN ASKS
   "In my Zen Garden ... (id g-...)" means: edit
@@ -115402,10 +115408,10 @@ TWO PARTS, TWO STATES
 
 WHO DECIDES
   The setting is the truth. Editing a Garden's file never changes it.
-  Only the person turns sync on or off, in Settings → Gardens ("Keep in
-  sync with future template updates": page and theme together) or k2 zen
-  sync <garden> on|off. An agent gets 403 zen_local_only: suggest it to
-  the person instead.
+  Only the person turns sync on or off, in their settings (the avatar →
+  Settings…) → Gardens ("Keep in sync with future template updates": page
+  and theme together) or k2 zen sync <garden> on|off. An agent gets 403
+  zen_local_only: suggest it to the person instead.
   Start with the default (k2 zen garden template) and k2 zen reset
   --garden <id> turn page sync on; reset --to <snapshot> leaves it.
   New Gardens start synced.
@@ -115431,7 +115437,8 @@ WHAT STILL CHANGES FOR EVERY GARDEN
   the Garden. New options appear only when a file asks for them.
 
 LOCK (the person)
-  "Lock garden" in Settings → Gardens: agents can't change it. K2 puts
+  "Lock garden" in their settings (the avatar → Settings…) → Gardens:
+  agents can't change it. K2 puts
   back edits to its file (kept in .history/gardens/<id>.toml/refused/)
   and refuses k2 zen changes to it with exit 3. Its layout, widgets and
   widget code stay as they were; themes still change it, and K2's
@@ -115474,8 +115481,9 @@ START OVER FROM A TEMPLATE
   the Garden's page sync on (k2 zen sync <garden> undo puts it back).
 
 KEEP IT EXACTLY AS IT IS
-  Ask the person to turn sync off in Settings → Gardens: then no K2
-  update changes the Garden. k2 zen guide sync.
+  Ask the person to turn sync off in their settings (the avatar →
+  Settings…) → Gardens: then no K2 update changes the Garden.
+  k2 zen guide sync.
 
 TROUBLESHOOTING
   validate is clean, but the open app still shows the old top strip:
@@ -115856,10 +115864,11 @@ WHO MAY TOUCH IT
   `k2 zen validate --widget <w> --sign` (or k2 zen widget sign <w>) signs a
   clean version as whoever runs it; a plain validate never signs. An agent
   on the list of every Garden that places the widget reaches its data; any
-  other needs a grant from the person (Settings → Gardens → the Garden →
-  Local Data, or k2 zen data grant): per agent (a wall), per K2 project
-  (a convenience: any agent can join a project) or per key prefix. A
-  grant admin grants inside its prefix.
+  other needs a grant from the person (their settings (the avatar →
+  Settings…) → Gardens → the Garden → Local Data, or k2 zen data
+  grant): per agent (a wall), per K2 project (a convenience: any agent
+  can join a project) or per key prefix. A grant admin grants inside its
+  prefix.
 
 LOCK AND SOURCES
   Lock freezes how a Garden works, not what's in it: data still changes.
@@ -116461,7 +116470,7 @@ if err == "garden_locked" or (err == "owner_only" and verb == "garden-lock"):
     # prd-garden-lock-and-sync-v1 §6: forbidden, stop and ask the person.
     if as_json:
         print(json.dumps(d, separators=(",", ":")))
-    print(d.get("message") or "This Garden is locked. Ask the person to unlock it in Settings → Gardens.", file=sys.stderr)
+    print(d.get("message") or "This Garden is locked. Ask the person to unlock it in their settings (the avatar → Settings…) → Gardens.", file=sys.stderr)
     sys.exit(3)
 if err is not None:
     if as_json:
@@ -116471,7 +116480,7 @@ if err is not None:
     elif err == "garden_has_changes":
         print("Error: Garden %s has its own changes (%s). Add --force to start it over; the file is kept in .history/." % (d.get("garden"), ", ".join(d.get("keys") or [])), file=sys.stderr)
     elif err == "zen_local_only" and verb.startswith(("sync", "news")):
-        print("Error: only the person on this computer can change Garden sync and news. Ask the person: Settings → Gardens. (Inside a K2 terminal this runs as that session; a person can use Settings or a terminal outside K2.)", file=sys.stderr)
+        print("Error: only the person on this computer can change Garden sync and news. Ask the person: their settings (the avatar → Settings…) → Gardens. (Inside a K2 terminal this runs as that session; a person can use Settings or a terminal outside K2.)", file=sys.stderr)
     elif err == "zen_local_only":
         print("Error: k2 zen talks only to the K2 on this computer, and this token is not its owner.", file=sys.stderr)
     elif isinstance(err, dict):
@@ -116489,7 +116498,7 @@ if verb == "validate" and isinstance(d.get("locked"), dict):
     # sees the lock even after a raw file edit K2 put back.
     if as_json:
         print(json.dumps(d, indent=2))
-    print(d["locked"].get("message") or "This Garden is locked. Ask the person to unlock it in Settings → Gardens.", file=sys.stderr)
+    print(d["locked"].get("message") or "This Garden is locked. Ask the person to unlock it in their settings (the avatar → Settings…) → Gardens.", file=sys.stderr)
     sys.exit(3)
 if as_json:
     print(json.dumps(d, indent=2))
@@ -117144,7 +117153,7 @@ if err is not None:
     code = err.get("code") if isinstance(err, dict) else err
     msg = d.get("message") or (err.get("hint") if isinstance(err, dict) else None) or str(code)
     if code in ("owner_only", "zen_local_only"):
-        print("Only the person can %s this widget: click It\x27s mine in Settings → Gardens → the Garden → Local Data, or run k2 zen widget claim outside K2." % verb if verb == "claim" else "Error: %s" % msg, file=sys.stderr)
+        print("Only the person can %s this widget: click It\x27s mine in their settings (the avatar → Settings…) → Gardens → the Garden → Local Data, or run k2 zen widget claim outside K2." % verb if verb == "claim" else "Error: %s" % msg, file=sys.stderr)
         sys.exit(3)
     if code == "sign_needs_person":
         # 0.46.5: your signature can\x27t cover this version where it is
@@ -118251,7 +118260,7 @@ if view == "put":
         print("Wrote %s%s" % (d.get("file"), "" if d.get("changed", True) else " (no change)"))
         if d.get("keepAsMine"):
             kc = d.get("keepCard") or {}
-            print("This widget was your person’s; its new version is not theirs yet, so it runs without its data until they keep it. " + ("K2 put a Keep as mine card on their Thread with you." if kc.get("card") else "K2 sent them an inbox note (Settings → Gardens → the Garden → Local Data → It’s mine)."))
+            print("This widget was your person’s; its new version is not theirs yet, so it runs without its data until they keep it. " + ("K2 put a Keep as mine card on their Thread with you." if kc.get("card") else "K2 sent them an inbox note (their settings (the avatar → Settings…) → Gardens → the Garden → Local Data → It’s mine)."))
         if d.get("snapshot"):
             print("Previous version kept: %s (k2 zen reset --to %s)" % (d["snapshot"], d["snapshot"]))
         findings(d.get("validate") or {})
@@ -118273,7 +118282,7 @@ elif view == "folder":
         print("Wrote %s: %s" % (d.get("file"), ", ".join(w) if w else "no change"))
         if d.get("keepAsMine"):
             kc = d.get("keepCard") or {}
-            print("This widget was your person’s; its new version is not theirs yet, so it runs without its data until they keep it. " + ("K2 put a Keep as mine card on their Thread with you." if kc.get("card") else "K2 sent them an inbox note (Settings → Gardens → the Garden → Local Data → It’s mine)."))
+            print("This widget was your person’s; its new version is not theirs yet, so it runs without its data until they keep it. " + ("K2 put a Keep as mine card on their Thread with you." if kc.get("card") else "K2 sent them an inbox note (their settings (the avatar → Settings…) → Gardens → the Garden → Local Data → It’s mine)."))
         if d.get("removed"):
             print("Removed: %s" % ", ".join(d["removed"]))
         if d.get("kept"):
@@ -118329,7 +118338,7 @@ elif view == "decide":
         if kc.get("card"):
             print("The widget’s new version is not signed as yours yet: tap Keep as mine on the card in your Thread with %s." % (kc.get("addr") or "the agent"))
         else:
-            print("The widget’s new version is not signed as yours, so it runs without its data. Keep it: Settings → Gardens → the Garden → Local Data → %s → It’s mine (or k2 zen widget claim %s outside K2)." % (d.get("target"), d.get("target")))
+            print("The widget’s new version is not signed as yours, so it runs without its data. Keep it: your settings (the avatar → Settings…) → Gardens → the Garden → Local Data → %s → It’s mine (or k2 zen widget claim %s outside K2)." % (d.get("target"), d.get("target")))
 '
 }
 

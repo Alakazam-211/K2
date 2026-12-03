@@ -890,7 +890,7 @@ pub fn fail(status: &str, body: &[u8], json_flag: bool) -> Shown {
                 shown.stderr.push_str("Bind a secret from your own workspace, or ask your human for \"Let this agent manage server-wide secrets\".\n");
             } else {
                 shown.stderr.push_str(&format!(
-                    "This needs a person (run it outside {PRODUCT_NAME}, or Settings \u{2192} Gardens \u{2192} a Garden \u{2192} External Data), or the agent switch \"Let this agent manage Gardens and data sources\" ({CLI} sources --help).\n"
+                    "This needs a person (run it outside {PRODUCT_NAME}, or your settings (the avatar \u{2192} Settings\u{2026}) \u{2192} Gardens \u{2192} a Garden \u{2192} External Data), or the agent switch \"Let this agent manage Gardens and data sources\" ({CLI} sources --help).\n"
                 ));
             }
         }
@@ -1654,7 +1654,7 @@ fn pending_lines(v: &Value, o: &mut String) -> Result<(), Raise> {
     }
     push_line(o, "");
     if own {
-        push_line(o, &format!("A person approves them in Settings \u{2192} Gardens \u{2192} a Garden \u{2192} External Data (or {CLI} sources approve outside {PRODUCT_NAME})."));
+        push_line(o, &format!("A person approves them in their settings (the avatar \u{2192} Settings\u{2026}) \u{2192} Gardens \u{2192} a Garden \u{2192} External Data (or {CLI} sources approve outside {PRODUCT_NAME})."));
     } else {
         push_line(
             o,

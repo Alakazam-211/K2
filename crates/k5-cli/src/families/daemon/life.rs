@@ -515,7 +515,7 @@ pub fn usage() -> Vec<String> {
         String::new(),
         "  survive [on|off|status]".into(),
         format!("    On by default: agents keep running through {PRODUCT} updates, restarts and crashes"),
-        "    (the daemon's terminal.ptyd setting; same as Settings \u{2192} General \u{2192} Server).".into(),
+        "    (the daemon's terminal.ptyd setting; same as Settings \u{2192} General \u{2192} Advanced).".into(),
         String::new(),
         "  install [--version <x.y.z>] [--bin-dir <dir>] [--manifest-url <url>]".into(),
         "          [--no-service] [--dry-run]".into(),
@@ -583,7 +583,7 @@ fn start(s: &Settings) -> Exit {
     if !Path::new(&plist).is_file() {
         out::stderr_line(&format!("Daemon plist not installed at {plist}"));
         out::stderr_line(&format!(
-            "Open {PRODUCT} \u{2192} Settings \u{2192} General \u{2192} Server \u{2192} {PRODUCT} server \u{2192} Install."
+            "Open {PRODUCT} \u{2192} Settings \u{2192} General \u{2192} Advanced \u{2192} {PRODUCT} server \u{2192} Install."
         ));
         return Exit::Error;
     }

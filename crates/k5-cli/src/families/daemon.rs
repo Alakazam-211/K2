@@ -469,7 +469,7 @@ pub fn status(s: &Settings, json: bool, would_refuse: bool) -> Shown {
     o.push_str(&format!("  Log file:      {log}\n"));
     if installed == "no" {
         o.push_str(&format!(
-            "\n  Daemon plist is not installed. Open {PRODUCT} \u{2192} Settings \u{2192} General \u{2192} Server \u{2192} {PRODUCT} server\n  to install the launch agent.\n"
+            "\n  Daemon plist is not installed. Open {PRODUCT} \u{2192} Settings \u{2192} General \u{2192} Advanced \u{2192} {PRODUCT} server\n  to install the launch agent.\n"
         ));
     }
     Shown::out(o)

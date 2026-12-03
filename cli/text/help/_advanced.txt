@@ -153,7 +153,7 @@ UPDATE
   update --app                                  Same; downloads and installs nothing
   update --cli [--check]                        CLI vs daemon version; the CLI updates with K2
   cli status [--json]                           The native `k2` program (Beta): what it answers itself
-                                                Off by default (Settings → General → Server → Advanced); not on Windows yet
+                                                Off by default (Settings → General → Advanced → Early features); not on Windows yet
   update --list                                 Show available versions
 
 ONBOARDING (adding a workspace: what to do with its CLAUDE.md, GEMINI.md, ...)

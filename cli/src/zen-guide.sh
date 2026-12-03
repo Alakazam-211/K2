@@ -124,8 +124,9 @@ SWITCHING
 SYNC
   Each Garden's page and theme either sync with K2's defaults (they get
   K2's improvements) or are its own copy (K2 updates never change it).
-  Editing the file never changes which; the person does, in Settings →
-  Gardens. k2 zen sync lists them; k2 zen guide sync.
+  Editing the file never changes which; the person does, in their
+  settings (the avatar → Settings…) → Gardens. k2 zen sync lists them;
+  k2 zen guide sync.
 
 WHEN THE HUMAN ASKS
   "In my Zen Garden ... (id g-...)" means: edit
@@ -619,10 +620,10 @@ TWO PARTS, TWO STATES
 
 WHO DECIDES
   The setting is the truth. Editing a Garden's file never changes it.
-  Only the person turns sync on or off, in Settings → Gardens ("Keep in
-  sync with future template updates": page and theme together) or k2 zen
-  sync <garden> on|off. An agent gets 403 zen_local_only: suggest it to
-  the person instead.
+  Only the person turns sync on or off, in their settings (the avatar →
+  Settings…) → Gardens ("Keep in sync with future template updates": page
+  and theme together) or k2 zen sync <garden> on|off. An agent gets 403
+  zen_local_only: suggest it to the person instead.
   Start with the default (k2 zen garden template) and k2 zen reset
   --garden <id> turn page sync on; reset --to <snapshot> leaves it.
   New Gardens start synced.
@@ -648,7 +649,8 @@ WHAT STILL CHANGES FOR EVERY GARDEN
   the Garden. New options appear only when a file asks for them.
 
 LOCK (the person)
-  "Lock garden" in Settings → Gardens: agents can't change it. K2 puts
+  "Lock garden" in their settings (the avatar → Settings…) → Gardens:
+  agents can't change it. K2 puts
   back edits to its file (kept in .history/gardens/<id>.toml/refused/)
   and refuses k2 zen changes to it with exit 3. Its layout, widgets and
   widget code stay as they were; themes still change it, and K2's
@@ -691,8 +693,9 @@ START OVER FROM A TEMPLATE
   the Garden's page sync on (k2 zen sync <garden> undo puts it back).
 
 KEEP IT EXACTLY AS IT IS
-  Ask the person to turn sync off in Settings → Gardens: then no K2
-  update changes the Garden. k2 zen guide sync.
+  Ask the person to turn sync off in their settings (the avatar →
+  Settings…) → Gardens: then no K2 update changes the Garden.
+  k2 zen guide sync.
 
 TROUBLESHOOTING
   validate is clean, but the open app still shows the old top strip:

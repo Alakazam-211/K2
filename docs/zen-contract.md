@@ -961,7 +961,7 @@ data (keep its ref under a key); restoring it always uses the keys it saved.
 The manifest's `restoreSkips` (key prefixes, at most 16) are left alone by a
 restore unless its `prefixes` name them. An agent's restore always names
 `prefixes` (the whole widget is the person's: `k2 zen data restore`, or
-Settings → Gardens → Local Data → Restore…).
+their settings (the avatar → Settings…) → Gardens → Local Data → Restore…).
 
 **Following changes (`store.subscribe`, `store.changes`; 0.46.12).** A
 cursor (`since`) is a store revision, never a time.
@@ -1059,7 +1059,7 @@ update changes it). The Garden file is never rewritten. A daemon without
 
 | Call | Who | Body or query | Answer |
 |---|---|---|---|
-| `GET /cli/zen/sync` | Settings → Gardens; `k2 zen sync` | none | `{ok, liveDefaults, k2Version, previousDefaults, migratedAt, gardens: [SyncRow]}` |
+| `GET /cli/zen/sync` | your settings (the avatar → Settings…) → Gardens; `k2 zen sync` | none | `{ok, liveDefaults, k2Version, previousDefaults, migratedAt, gardens: [SyncRow]}` |
 | `POST /cli/zen/garden/sync` | the person only (Settings, CLI) | `{garden, part: "page"\|"theme"\|"both", sync: bool}` · `{garden, undo: true}` · `{garden, keep: "previous", part?}` | `{ok, garden: SyncRow, changed, announced}`. A change emits ONE `zen_changed`. GET → 405 |
 | `GET /cli/zen/news` | the What's new side card; `k2 zen news` | none | `{ok, items: [NewsItem], copiesWithNewerDefault, liveDefaults, previousDefaults}`, unseen only, newest first |
 | `POST /cli/zen/news/seen` | closing What's new; the card's button | `{ids: [id]}` or `{all: true}` | `{ok, seen: [id]}`. GET → 405 |
@@ -1103,8 +1103,9 @@ one-time upgrade pass (the first Zen read after the first boot of 0.45.1)
 makes every Garden whose file sets anything its own copy, page and theme,
 and leaves every untouched Garden synced; it writes no Garden file.
 
-Settings → Gardens shows this as ONE checkbox, "Keep in sync with future
-template updates" (prd-garden-lock-and-sync-v1 §4): checked = page and
+Your settings (the avatar → Settings…) → Gardens shows this as ONE
+checkbox, "Keep in sync with future template updates"
+(prd-garden-lock-and-sync-v1 §4): checked = page and
 theme synced, unchecked = both own copies, a dash when they differ; a click
 posts `garden/sync` with `part: "both"`.
 
@@ -1342,8 +1343,8 @@ this contract, where it reads more loosely or decides something:
    once and the list is re-read on the `zen_changed` that follows. Names are
    checked case-insensitively before the create, and a 409 `garden_exists`
    stays in the modal with "You already have a Garden called “<name>”.".
-   Settings → Gardens' "+ New Garden" and its Garden catalog cards open the
-   same modal.
+   Your settings (the avatar → Settings…) → Gardens' "+ New Garden" and its
+   Garden catalog cards open the same modal.
 3a. **Start with the default** (Rosson, 2026-10-04). The empty-Garden widget
    shows it next to Ask my agent only while the Garden is empty (the blank
    template with only its `garden-empty` widget). It sends

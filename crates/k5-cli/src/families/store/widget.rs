@@ -249,7 +249,7 @@ pub fn fail_exit(code: &str) -> Exit {
     match code {
         "person_only" | "owner_only" => {
             tell(&format!(
-                "This needs a person. Run it outside {}, or use Settings → Gardens → the Garden → Local Data.\n",
+                "This needs a person. Run it outside {}, or use your settings (the avatar → Settings…) → Gardens → the Garden → Local Data.\n",
                 product_name!()
             ));
             Exit::Refused

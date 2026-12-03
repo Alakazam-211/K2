@@ -4,7 +4,7 @@ Each custom widget has its own keyspace (data:<widget>) that it reads and
 writes with k2.store, and that agents you allow read and write with
 `k2 store --widget`. These commands are for you, the person: inside a K2
 terminal they're refused (run them outside K2, or use a Garden's Local
-Data in Settings → Gardens).
+Data in your settings (the avatar → Settings…) → Gardens).
 
 USAGE
   k2 zen data list [--json]

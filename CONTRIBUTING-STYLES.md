@@ -39,16 +39,17 @@ Read [`styles/README.md`](styles/README.md) for the folder anatomy and
 
 Run the app from source (`bun run dev`) with `bun run styles:watch` in a second
 terminal: every save of a style file regenerates the outputs and hot-reloads
-into the running app — your style shows up as a card in Settings → Themes, with
-live palette hover-previews, while you edit its JSON.
+into the running app — your style shows up as a card in your settings (the
+avatar → Settings…) → Themes, with live palette hover-previews, while you
+edit its JSON.
 
 ## Submitting
 
 1. `bun run styles:build` — regenerates `src/renderer/styles.generated.{css,ts}`;
    commit the regenerated files with your package.
 2. `bun run typecheck:web && bun run styles:lint` — both must pass.
-3. Screenshot what you made (the Settings → Themes preview is a good subject) and
-   put it in the PR description. CI also captures a screen matrix per style
+3. Screenshot what you made (the Themes preview in your settings is a good
+   subject) and put it in the PR description. CI also captures a screen matrix per style
    configuration and attaches it to the PR as an artifact.
 4. One Style or palette per PR.
 

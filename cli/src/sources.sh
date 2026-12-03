@@ -119,7 +119,7 @@ except Exception:
                 if [ "$code" = "secret_not_usable" ]; then
                     echo "Bind a secret from your own workspace, or ask your human for \"Let this agent manage server-wide secrets\"." >&2
                 else
-                    echo "This needs a person (run it outside K2, or Settings → Gardens → a Garden → External Data), or the agent switch \"Let this agent manage Gardens and data sources\" (k2 sources --help)." >&2
+                    echo "This needs a person (run it outside K2, or your settings (the avatar → Settings…) → Gardens → a Garden → External Data), or the agent switch \"Let this agent manage Gardens and data sources\" (k2 sources --help)." >&2
                 fi
             fi
             exit 3 ;;
@@ -707,7 +707,7 @@ _sources_create() {
     printf '%s' "$_SRC_BODY" | python3 -c '
 import json, sys
 d = json.load(sys.stdin)
-how = {"one_click": "one click in Settings → Gardens → a Garden → External Data (or k2 sources approve)",
+how = {"one_click": "one click in their settings (the avatar → Settings…) → Gardens → a Garden → External Data (or k2 sources approve)",
        "needs_confirm": "a person binds the secret with a confirm (Settings, or k2 sources approve --secret)",
        "owner_only": "the server owner approves it"}.get(d.get("approval"), "")
 print("%s: %s" % (d["name"], d["status"]))
@@ -1000,7 +1000,7 @@ for t in trg:
     print("trigger %s  %s on %s → %s (by %s)" % (t["id"][:8], t["source"], on, t["agent"].get("handle"), t.get("madeBy")))
 print()
 if own:
-    print("A person approves them in Settings → Gardens → a Garden → External Data (or k2 sources approve outside K2).")
+    print("A person approves them in their settings (the avatar → Settings…) → Gardens → a Garden → External Data (or k2 sources approve outside K2).")
 else:
     print("Approve: k2 sources approve <name>… · k2 sources trigger approve <id>")
 '
@@ -1403,7 +1403,7 @@ import json, sys
 v = json.load(sys.stdin)
 print("trigger %s: %s" % (v["id"], v["status"]))
 if v["status"] == "proposed":
-    print("A person approves it in Settings → Gardens → a Garden → External Data (or k2 sources trigger approve %s)." % v["id"][:8])'
+    print("A person approves it in their settings (the avatar → Settings…) → Gardens → a Garden → External Data (or k2 sources trigger approve %s)." % v["id"][:8])'
             fi ;;
         edit)
             local set

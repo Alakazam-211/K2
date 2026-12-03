@@ -310,7 +310,7 @@ pub fn zen_print(verb: &str, as_json: bool, raw: &[u8], env: Env<'_>) -> Shown {
         }
         o.e(or(
             g(&d, "message"),
-            "This Garden is locked. Ask the person to unlock it in Settings → Gardens.",
+            "This Garden is locked. Ask the person to unlock it in their settings (the avatar → Settings…) → Gardens.",
         ));
         return o.done(Exit::Refused);
     }
@@ -329,7 +329,7 @@ pub fn zen_print(verb: &str, as_json: bool, raw: &[u8], env: Env<'_>) -> Shown {
         } else if is_err("zen_local_only") && (verb.starts_with("sync") || verb.starts_with("news"))
         {
             o.e(concat!(
-                "Error: only the person on this computer can change Garden sync and news. Ask the person: Settings → Gardens. (Inside a ",
+                "Error: only the person on this computer can change Garden sync and news. Ask the person: their settings (the avatar → Settings…) → Gardens. (Inside a ",
                 k2_client::product_name!(),
                 " terminal this runs as that session; a person can use Settings or a terminal outside ",
                 k2_client::product_name!(),
@@ -371,7 +371,7 @@ pub fn zen_print(verb: &str, as_json: bool, raw: &[u8], env: Env<'_>) -> Shown {
             }
             o.e(or(
                 gp(&d, &["locked", "message"]),
-                "This Garden is locked. Ask the person to unlock it in Settings → Gardens.",
+                "This Garden is locked. Ask the person to unlock it in their settings (the avatar → Settings…) → Gardens.",
             ));
             return o.done(Exit::Refused);
         }

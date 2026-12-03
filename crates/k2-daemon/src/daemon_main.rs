@@ -1947,6 +1947,11 @@ async fn async_main() {
         Ok(false) => {}
         Err(e) => log_debug!("ERROR [daemon] K5 home move marker: {e} (the next boot tries again)"),
     }
+    // After K5's commit (handover PRD 6.9 steps 11-14): the import record
+    // to stored, the vault's re-key, K2's retire modes. Every start until
+    // each is done; nothing waits for it.
+    #[cfg(all(k2_bridge_receive, target_os = "macos"))]
+    crate::k5_after_commit::spawn();
     // R1 slice 10: the k5 CLI's usage counts reach their table every 60 s
     // (and at shutdown, below). The first pass loads the stored totals.
     crate::cli_usage::spawn_flush_loop();

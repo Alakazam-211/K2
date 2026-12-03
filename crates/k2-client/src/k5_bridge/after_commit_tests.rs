@@ -1,0 +1,189 @@
+//! After the commit (T39, T42, T36's K5 half): stored once, the re-key
+//! retried until done, the retires only after it, the secret on stdin.
+
+use std::sync::Mutex;
+
+use super::*;
+use crate::k5_bridge::import_record::{self, ImportRecord};
+use crate::k5_bridge::receive::{Host, Received};
+
+#[derive(Default)]
+struct Fake {
+    committed: bool,
+    rekey_fails: Mutex<u32>,
+    rekeys: Mutex<u32>,
+    audits: Mutex<u32>,
+    k2: Option<K2Programs>,
+    secret: Option<[u8; 32]>,
+    /// mode -> result
+    answer: Mutex<Vec<(String, &'static str)>>,
+    ran: Mutex<Vec<(String, String, [u8; 32])>>,
+    forgot: Mutex<bool>,
+}
+
+impl System for Fake {
+    fn committed(&self) -> bool {
+        self.committed
+    }
+    fn rekey(&self) -> Result<(), String> {
+        *self.rekeys.lock().unwrap() += 1;
+        let mut f = self.rekey_fails.lock().unwrap();
+        if *f > 0 {
+            *f -= 1;
+            return Err("stopped".into());
+        }
+        Ok(())
+    }
+    fn audit_commit(&self, _rec: &ImportRecord) {
+        *self.audits.lock().unwrap() += 1;
+    }
+    fn k2_programs(&self) -> Option<K2Programs> {
+        self.k2.clone()
+    }
+    fn retire_secret(&self) -> Result<Option<zeroize::Zeroizing<[u8; 32]>>, String> {
+        Ok(self.secret.map(zeroize::Zeroizing::new))
+    }
+    fn run_retire(&self, program: &Path, arg: &str, secret: &[u8; 32]) -> Result<serde_json::Value, String> {
+        self.ran.lock().unwrap().push((program.display().to_string(), arg.to_string(), *secret));
+        let r = self.answer.lock().unwrap().iter().find(|(m, _)| m == arg).map(|(_, r)| *r).unwrap_or("ok");
+        Ok(serde_json::json!({"mode": &arg[2..], "result": r, "deleted": ["x/y"]}))
+    }
+    fn forget_retire_secret(&self) -> Result<(), String> {
+        *self.forgot.lock().unwrap() = true;
+        Ok(())
+    }
+    fn now(&self) -> u64 {
+        42
+    }
+}
+
+fn k5_home() -> PathBuf {
+    let d = std::env::temp_dir().join(format!("k5-after-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn received(vault: bool) -> ImportRecord {
+    let got = Received {
+        from_version: "0.46.20".into(),
+        hosts: vec![Host { host_id: "a".into(), origin: "https://lab.k2.dev:443".into(), secure: true, server_id: None, has_token: true, has_password: false }],
+        written: vec!["dev.k5.connect.account/session".into()],
+        vault,
+        session_sha256: None,
+        k2_version: "0.46.20".into(),
+        k2_cdhash: "00".into(),
+    };
+    ImportRecord::received(&got, 1)
+}
+
+fn k2() -> Option<K2Programs> {
+    Some(K2Programs::in_bundle(Path::new("/Applications/K2.app")))
+}
+
+#[test]
+fn nothing_before_the_commit_and_nothing_without_a_record() {
+    let home = k5_home();
+    let f = Fake { k2: k2(), secret: Some([7; 32]), ..Default::default() };
+    assert_eq!(run(&home, &f).unwrap(), None);
+    import_record::write(&home, &received(true)).unwrap();
+    let rec = run(&home, &f).unwrap().unwrap();
+    assert_eq!(rec.result, "received", "not committed: nothing changes");
+    assert_eq!(*f.rekeys.lock().unwrap(), 0);
+    assert!(f.ran.lock().unwrap().is_empty());
+    assert!(!crate::k5_bridge::records::import_stored(&home));
+}
+
+/// T42: a re-key that fails stays pending, is asked again at each start,
+/// and the retires don't run until it is done. T39: one commit line.
+#[test]
+fn t42_rekey_retried_until_done_then_the_retires() {
+    let home = k5_home();
+    import_record::write(&home, &received(true)).unwrap();
+    let f = Fake { committed: true, rekey_fails: Mutex::new(2), k2: k2(), secret: Some([7; 32]), ..Default::default() };
+    for start in 1..=2 {
+        let rec = run(&home, &f).unwrap().unwrap();
+        assert_eq!(rec.result, "stored");
+        assert!(crate::k5_bridge::records::import_stored(&home), "K2's reader sees stored");
+        assert_eq!(rec.rekey, "pending", "start {start}");
+        assert_eq!(rec.rekey_error.as_deref(), Some("stopped"));
+        assert_eq!(rec.k2_copies, "pending");
+        assert!(f.ran.lock().unwrap().is_empty(), "no retire while the re-key is pending");
+    }
+    let rec = run(&home, &f).unwrap().unwrap();
+    assert_eq!(rec.rekey, "done");
+    assert_eq!(rec.k2_copies, "removed");
+    assert!(rec.local_server.moved && rec.local_server.at == Some(42));
+    assert_eq!(*f.audits.lock().unwrap(), 1, "one commit line");
+    let ran = f.ran.lock().unwrap().clone();
+    assert_eq!(ran.len(), 2);
+    assert!(ran[0].0.ends_with("K2 Daemon.app/Contents/MacOS/k2-daemon") && ran[0].1 == "--retire-k2-vault-keys");
+    assert!(ran[1].0.ends_with("K2.app/Contents/MacOS/k2") && ran[1].1 == "--retire-k2-app-items");
+    assert!(ran.iter().all(|r| r.2 == [7; 32]));
+    assert!(*f.forgot.lock().unwrap(), "the secret goes after both retires");
+    assert_eq!(rec.retires.len(), 2);
+    // A later start does nothing more.
+    let before = *f.rekeys.lock().unwrap();
+    run(&home, &f).unwrap();
+    assert_eq!(*f.rekeys.lock().unwrap(), before);
+    assert_eq!(f.ran.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn a_refused_retire_leaves_the_copies_and_keeps_the_secret_for_the_next_start() {
+    let home = k5_home();
+    import_record::write(&home, &received(true)).unwrap();
+    let f = Fake { committed: true, k2: k2(), secret: Some([7; 32]), ..Default::default() };
+    f.answer.lock().unwrap().push(("--retire-k2-vault-keys".into(), "refused"));
+    let rec = run(&home, &f).unwrap().unwrap();
+    assert_eq!(rec.k2_copies, "left");
+    assert_eq!(f.ran.lock().unwrap().len(), 1, "the app mode waits for the vault mode");
+    assert!(!*f.forgot.lock().unwrap());
+    f.answer.lock().unwrap().clear();
+    let rec = run(&home, &f).unwrap().unwrap();
+    assert_eq!(rec.k2_copies, "removed", "retried while K2.app is there");
+}
+
+#[test]
+fn k2_gone_or_no_vault_key() {
+    // K2.app gone first: left, nothing run.
+    let home = k5_home();
+    import_record::write(&home, &received(true)).unwrap();
+    let f = Fake { committed: true, secret: Some([7; 32]), ..Default::default() };
+    let rec = run(&home, &f).unwrap().unwrap();
+    assert_eq!(rec.k2_copies, "left");
+    assert!(f.ran.lock().unwrap().is_empty());
+    // No vault key came over: no re-key, only the app mode.
+    let home = k5_home();
+    import_record::write(&home, &received(false)).unwrap();
+    let f = Fake { committed: true, k2: k2(), secret: Some([7; 32]), ..Default::default() };
+    let rec = run(&home, &f).unwrap().unwrap();
+    assert_eq!(rec.rekey, "none");
+    assert_eq!(*f.rekeys.lock().unwrap(), 0);
+    let ran = f.ran.lock().unwrap().clone();
+    assert_eq!(ran.len(), 1);
+    assert_eq!(ran[0].1, "--retire-k2-app-items");
+}
+
+/// The secret goes on stdin, never argv or the environment.
+#[test]
+fn run_program_feeds_the_secret_on_stdin_only() {
+    let dir = k5_home();
+    let script = dir.join("mode.sh");
+    // Echo argv, the environment's size and stdin's bytes as hex.
+    std::fs::write(
+        &script,
+        "#!/bin/sh\nhex=$(od -An -tx1 | tr -d ' \\n')\nn=$(env | wc -l | tr -d ' ')\nprintf 'noise\\n{\"result\":\"ok\",\"args\":\"%s\",\"env\":%s,\"stdin\":\"%s\"}\\n' \"$*\" \"$n\" \"$hex\"\n",
+    )
+    .unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let secret = [0xab; 32];
+    let v = run_program(&script, "--retire-k2-app-items", &secret, Some(Path::new("/nowhere")), std::time::Duration::from_secs(20)).unwrap();
+    assert_eq!(v["args"], "--retire-k2-app-items");
+    assert_eq!(v["stdin"], "ab".repeat(32));
+    assert!(v["env"].as_u64().unwrap() <= 4, "only HOME and PATH (and the shell's own): {v}");
+    // A program that never ends is stopped.
+    std::fs::write(&script, "#!/bin/sh\nsleep 30\n").unwrap();
+    let e = run_program(&script, "--x", &secret, None, std::time::Duration::from_millis(300)).unwrap_err();
+    assert!(e.contains("didn't finish"), "{e}");
+}

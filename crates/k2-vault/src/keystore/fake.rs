@@ -17,6 +17,12 @@ pub struct FakeKeyStore {
     /// Simulate a store whose commit is two writes (the macOS Keychain:
     /// write `kek`, then delete `kek.next`) stopping between them.
     pub commit_keeps_next: Mutex<bool>,
+    /// Simulate a power cut that loses the store's write of the staged key
+    /// (rotation step 1): `stage_next` answers a key it never kept.
+    pub lose_stage_write: Mutex<bool>,
+    /// Simulate a power cut that loses the commit's write (rotation step
+    /// 3): `commit_next` answers Ok and changes nothing.
+    pub lose_commit_write: Mutex<bool>,
     pub anchor_supported: bool,
 }
 
@@ -97,11 +103,16 @@ impl KeyStore for FakeKeyStore {
 
     fn stage_next(&self) -> Result<Key32> {
         let k = Key32::random();
-        *self.next.lock() = Some(*k.as_bytes());
+        if !*self.lose_stage_write.lock() {
+            *self.next.lock() = Some(*k.as_bytes());
+        }
         Ok(k)
     }
 
     fn commit_next(&self) -> Result<()> {
+        if *self.lose_commit_write.lock() {
+            return Ok(());
+        }
         if *self.commit_keeps_next.lock() {
             let n = (*self.next.lock()).ok_or_else(|| VaultError::conflict("no_staged_kek", "nothing staged"))?;
             *self.kek.lock() = Some(n);

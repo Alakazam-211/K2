@@ -54,6 +54,13 @@ pub mod lock_handoff;
 /// run it against K2's own serve code).
 #[cfg(all(unix, any(k2_bridge_receive, test)))]
 pub mod receive;
+/// K5's import record and the one list of failure reasons K5 shows.
+#[cfg(all(unix, any(k2_bridge_receive, test)))]
+pub mod import_record;
+/// After K5's commit: the vault's new key, then K2's old copies removed
+/// (PRD 6.9 steps 12-14; 7.2-7.4). Brand k5 only (and tests).
+#[cfg(all(unix, any(k2_bridge_receive, test)))]
+pub mod after_commit;
 
 #[cfg(target_os = "macos")]
 pub mod mac;

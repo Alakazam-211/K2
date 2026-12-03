@@ -51,6 +51,8 @@ pub use oauth_store::{OauthCurrent, OauthStatus};
 pub use placement_store::{NewPlacement, Placement, PlacementTarget, Placements};
 
 pub const FORMAT: &str = "k2-vault/1";
+/// The audit line of an owner's box key change.
+pub const KEK_ROTATE_AUDIT: &str = "kek-rotate";
 /// The info note an open leaves after it settled a box key change that
 /// stopped partway.
 pub const ROTATION_SETTLED_NOTE: &str = "a box key change that stopped partway was settled at open; the vault opens with one key";
@@ -3029,7 +3031,7 @@ impl LocalVault {
         if self.is_frozen() {
             return Err(crate::boxmove::moved_out());
         }
-        self.rotate_kek(&actor.stamp(), &mut |_| true)
+        self.rotate_kek(&actor.stamp(), KEK_ROTATE_AUDIT, &mut |_| true)
     }
 
     /// Test seam: [`LocalVault::kek_rotate`]'s steps with `at` called after
@@ -3039,10 +3041,44 @@ impl LocalVault {
     /// process from `at`.
     #[cfg(any(test, feature = "test-util"))]
     pub fn kek_rotate_steps(&self, stamp: &str, at: &mut dyn FnMut(RotateStep) -> bool) -> Result<()> {
-        self.rotate_kek(stamp, at)
+        self.rotate_kek(stamp, KEK_ROTATE_AUDIT, at)
     }
 
-    fn rotate_kek(&self, stamp: &str, at: &mut dyn FnMut(RotateStep) -> bool) -> Result<()> {
+    /// A box key change the daemon itself starts, with no person at hand:
+    /// only K5's re-key after the handover from K2 (handover PRD 6.9 step
+    /// 12, 7.1-7.3; the person confirmed the handover on K2's side). The
+    /// same crash-safe steps as [`LocalVault::kek_rotate`], stamped as the
+    /// `System(actor)` it names and audited as `audit_action` (the caller's
+    /// words: a partner build carries none of the switch's). Until it
+    /// finishes, the key copied over at the handover still opens the
+    /// vault; once it has, only the fresh key does. A failure or a stop at
+    /// any step leaves one (key, wrap) pair that opens it; the next open
+    /// settles a stopped change and the caller asks again. Not reachable
+    /// from any route.
+    pub fn rekey_as_system(&self, actor: &str, audit_action: &str) -> Result<()> {
+        if self.is_frozen() {
+            return Err(crate::boxmove::moved_out());
+        }
+        self.rotate_kek(&Actor::System(actor.into()).stamp(), audit_action, &mut |_| true)
+    }
+
+    /// Test seam: [`LocalVault::rekey_as_system`]'s steps, as
+    /// [`LocalVault::kek_rotate_steps`].
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn rekey_as_system_steps(&self, actor: &str, audit_action: &str, at: &mut dyn FnMut(RotateStep) -> bool) -> Result<()> {
+        self.rotate_kek(&Actor::System(actor.into()).stamp(), audit_action, at)
+    }
+
+    /// The vault's audit actions, oldest first (tests and the import
+    /// record's checks read them; names only).
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn audit_actions(&self) -> Vec<String> {
+        let conn = self.conn.lock();
+        let Ok(mut st) = conn.prepare("SELECT action FROM audit ORDER BY seq") else { return Vec::new() };
+        st.query_map([], |r| r.get::<_, String>(0)).map(|rows| rows.filter_map(|r| r.ok()).collect()).unwrap_or_default()
+    }
+
+    fn rotate_kek(&self, stamp: &str, action: &str, at: &mut dyn FnMut(RotateStep) -> bool) -> Result<()> {
         let stopped = |s: RotateStep| VaultError::internal(format!("box key change stopped at {s:?}"));
         if self.ks.rotation_pending()? {
             // Staging again would overwrite a key vault.db may already be
@@ -3078,7 +3114,7 @@ impl LocalVault {
         if !at(RotateStep::Checked) {
             return Err(stopped(RotateStep::Checked));
         }
-        match self.switch_box_key(&next, stamp, at) {
+        match self.switch_box_key(&next, stamp, action, at) {
             Ok(true) => {}
             Ok(false) => return Err(stopped(RotateStep::MidSwitch)),
             Err(e) => {
@@ -3145,7 +3181,7 @@ impl LocalVault {
     /// header's wrap, the header is MACed under `next`, the side row goes.
     /// `Ok(false)`: `at` stopped at `MidSwitch` and the transaction was
     /// dropped (rolled back).
-    fn switch_box_key(&self, next: &Key32, stamp: &str, at: &mut dyn FnMut(RotateStep) -> bool) -> Result<bool> {
+    fn switch_box_key(&self, next: &Key32, stamp: &str, action: &str, at: &mut dyn FnMut(RotateStep) -> bool) -> Result<bool> {
         let mut keys = self.keys.write();
         let new_header = hkdf32(next.as_bytes(), &self.vid, crypto::INFO_HEADER);
         let new_boxw = hkdf32(next.as_bytes(), &self.vid, crypto::INFO_BOX_WRAP);
@@ -3161,7 +3197,7 @@ impl LocalVault {
         }
         let mut h = load_header(&tx)?.ok_or_else(|| VaultError::internal("header"))?.0;
         h.box_wrap = w;
-        append_audit(&tx, &keys.audit, &mut h, &Entry::new("kek-rotate", stamp, "ok"))?;
+        append_audit(&tx, &keys.audit, &mut h, &Entry::new(action, stamp, "ok"))?;
         h.gen += 1;
         write_header(&tx, &h, &new_header)?;
         tx.execute("DELETE FROM kek_next_wrap", [])?;

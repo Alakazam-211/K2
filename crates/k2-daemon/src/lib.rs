@@ -41,6 +41,9 @@ pub mod k5_home;
 /// The K2 side of the handover to K5 (arm, serve, retire, the first check).
 #[cfg(k2_bridge_serve)]
 pub mod k5_handover;
+/// K5's side after its commit: stored, the vault's re-key, K2's retires.
+#[cfg(all(k2_bridge_receive, target_os = "macos"))]
+pub mod k5_after_commit;
 /// The move lock at boot: no daemon starts on a half-moved home.
 #[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 pub mod boot_move_lock;

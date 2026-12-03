@@ -1,0 +1,481 @@
+//! K5's import record, `<K5 home>/app-state/k2-handover.json` (PRD 6.8,
+//! 4.5, 16; checklist C8/C9): what came over from K2, for K5's screens (the
+//! welcome, 6d, the "Came over from K2" card) and for support. Names and
+//! counts only, never a value. A same-user file: it steers wording, never
+//! a decision about a key (PRD 12.3.3).
+//!
+//! K2 0.46.20 reads one field of it: `result == "stored"` (its
+//! `--retire-k2-app-items` precondition, `records::import_stored`). K5
+//! writes `stored` only at its commit.
+//!
+//! Also here: the one list of failure reasons K5 shows ([`reason`],
+//! [`classify`]): every code the helper, K2's serve (as `k2-refused:<code>`)
+//! and the engine can give maps to one of them.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use super::{APP_STATE_DIR, IMPORT_RECORD};
+
+/// The reasons K5 shows on 6d (and keeps in the record). Final names.
+pub mod reason {
+    /// K2 wasn't waiting for the handover: never armed on this computer,
+    /// or the 15-minute arm ran out before K5 collected (PRD 12.1 row 2).
+    pub const K2_NOT_WAITING: &str = "k2-not-waiting";
+    /// K5 stopped after receiving, before it saved everything (the app or
+    /// the helper quit or crashed; 12.1 row 3; a handoff file left at
+    /// `serving`, 12.3.4 row 4).
+    pub const K5_STOPPED: &str = "k5-stopped";
+    /// Reading or writing an item would have shown a keychain prompt
+    /// (`item` says which).
+    pub const KEYCHAIN_WOULD_PROMPT: &str = "keychain-would-prompt";
+    /// Another program had an item at one of K5's names that came back, or
+    /// the keychain kept another access list (M3; `item` says which).
+    pub const KEYCHAIN_ITEM_SQUATTED: &str = "keychain-item-squatted";
+    /// The keychain answered an error (`item` says which).
+    pub const KEYCHAIN_ERROR: &str = "keychain-error";
+    /// K2 couldn't confirm this copy of K5 is genuine (K2 refused the
+    /// helper's code signature: M2).
+    pub const K5_NOT_GENUINE: &str = "k5-not-genuine";
+    /// K5 couldn't confirm it was talking to K2 (the socket's listener
+    /// failed the check: another program took K2's socket, T4b).
+    pub const K2_NOT_GENUINE: &str = "k2-not-genuine";
+    /// This K5 is older than K2 accepts (K2's `minReceiver` floor).
+    pub const K5_TOO_OLD: &str = "k5-too-old";
+    /// K2 is older than 0.46.20: not a 6d line, K5 shows PRD 4.3 (b).
+    pub const K2_TOO_OLD: &str = "k2-too-old";
+    /// This computer's server couldn't move and was put back (L4's
+    /// rollback; `step` in the detail).
+    pub const MOVED_HOME_ROLLBACK: &str = "moved-home-rollback";
+    /// The switch stopped partway and was undone (12.1 rows 5-7; a
+    /// handoff file `aborted`).
+    pub const UNDONE: &str = "undone";
+    /// K2 was restored before the switch finished (the pending flag was
+    /// gone when the engine looked again, 12.3.7 item 2).
+    pub const K2_RESTORED: &str = "k2-restored";
+    /// Anything else (K2's log or K5's journal has the code).
+    pub const UNEXPECTED: &str = "unexpected";
+
+    /// Every reason, for the screens' table and its test.
+    pub const ALL: [&str; 13] = [
+        K2_NOT_WAITING,
+        K5_STOPPED,
+        KEYCHAIN_WOULD_PROMPT,
+        KEYCHAIN_ITEM_SQUATTED,
+        KEYCHAIN_ERROR,
+        K5_NOT_GENUINE,
+        K2_NOT_GENUINE,
+        K5_TOO_OLD,
+        K2_TOO_OLD,
+        MOVED_HOME_ROLLBACK,
+        UNDONE,
+        K2_RESTORED,
+        UNEXPECTED,
+    ];
+}
+
+/// Which item a keychain reason is about.
+pub mod item {
+    pub const VAULT_KEY: &str = "vault-key";
+    pub const SIGN_INS: &str = "sign-ins";
+    pub const CONNECT: &str = "connect";
+}
+
+/// A failure, as the record keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Reason {
+    /// One of [`reason::ALL`].
+    pub code: String,
+    /// For the keychain reasons: one of [`item`]'s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
+    /// The raw code it came from (support; not shown).
+    pub raw: String,
+}
+
+/// The item a keychain name is about (K2's or K5's service names).
+fn item_of(detail: &str) -> Option<&'static str> {
+    if detail.contains(".vault") {
+        Some(item::VAULT_KEY)
+    } else if detail.contains(".connect.account") {
+        Some(item::CONNECT)
+    } else if detail.contains(".connect.host-") || detail.contains(".voice.device") {
+        Some(item::SIGN_INS)
+    } else {
+        None
+    }
+}
+
+/// Map a raw code (the helper's, `k2-refused:<K2's serve code>`, or the
+/// engine's) and its detail to the one reason K5 shows.
+pub fn classify(raw: &str, detail: &str) -> Reason {
+    let r = |code: &str, item: Option<&str>| Reason { code: code.into(), item: item.map(str::to_string), raw: raw.chars().take(80).collect() };
+    if let Some(k2) = raw.strip_prefix("k2-refused:") {
+        // K2's serve refused the helper; K2 sends the code only.
+        return match k2 {
+            c if c.starts_with("peer-check") => r(reason::K5_NOT_GENUINE, None),
+            "k5-too-old" => r(reason::K5_TOO_OLD, None),
+            // K2's serve reads only its vault items with that code.
+            "keychain-would-prompt" => r(reason::KEYCHAIN_WOULD_PROMPT, Some(item::VAULT_KEY)),
+            "keychain-error" => r(reason::KEYCHAIN_ERROR, Some(item::VAULT_KEY)),
+            "connect-read" => r(reason::KEYCHAIN_ERROR, Some(item::CONNECT)),
+            // The arm ended (served already, or the app's items never came).
+            "no-app-set" | "already-served" => r(reason::K2_NOT_WAITING, None),
+            _ => r(reason::UNEXPECTED, None),
+        };
+    }
+    match raw {
+        "k2-not-armed" => r(reason::K2_NOT_WAITING, None),
+        c if c.starts_with("peer-check") => r(reason::K2_NOT_GENUINE, None),
+        "k2-too-old" => r(reason::K2_TOO_OLD, None),
+        "keychain-would-prompt" | "keychain-item-squatted" | "keychain-error" => {
+            let code = reason::ALL.into_iter().find(|c| *c == raw).unwrap_or(reason::UNEXPECTED);
+            r(code, item_of(detail))
+        }
+        "k5-stopped" | "pipe-closed" => r(reason::K5_STOPPED, None),
+        "moved-home-rollback" => r(reason::MOVED_HOME_ROLLBACK, None),
+        c if c.starts_with("moved-home-rollback:") => r(reason::MOVED_HOME_ROLLBACK, None),
+        "undone" | "aborted" => r(reason::UNDONE, None),
+        "k2-restored" => r(reason::K2_RESTORED, None),
+        _ => r(reason::UNEXPECTED, None),
+    }
+}
+
+/// One server that came over (no secret).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerLine {
+    pub host_id: String,
+    /// What K5 shows: the origin's host (K2 0.46.20 sends no label).
+    pub label: String,
+    pub origin: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_id: Option<String>,
+    /// A sign-in came over for it.
+    pub signed_in: bool,
+    pub has_password: bool,
+}
+
+/// The servers part.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Servers {
+    pub total: u64,
+    pub signed_in: u64,
+    /// Labels of the servers that ask to sign in again (no sign-in came).
+    pub ask_again: Vec<String>,
+    pub list: Vec<ServerLine>,
+}
+
+/// This computer's server.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalServer {
+    pub moved: bool,
+    /// Unix seconds of the commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<u64>,
+}
+
+/// The import record, v1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportRecord {
+    pub v: u64,
+    /// `received` (the helper saved the items; not committed yet),
+    /// `stored` (committed: what K2 0.46.20 reads), `failed`.
+    pub result: String,
+    /// What K5's screens read: `ok` (stored) or `failed`. (`none`, no K2
+    /// home, is no record at all: [`FirstLaunch`].)
+    pub outcome: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
+    /// The K2 version it came from.
+    pub from_version: String,
+    pub received_at: u64,
+    #[serde(default)]
+    pub servers: Servers,
+    /// Where the servers' labels came from: `k2-storage` (K2's saved
+    /// list, display only) or `origin` (the address's host name).
+    #[serde(default = "origin_source")]
+    pub label_source: String,
+    pub remembered_passwords: u64,
+    pub voice_devices: u64,
+    /// The K2 Connect sign-in came over.
+    pub connect: bool,
+    /// The vault key came over (Mac).
+    pub vault_key: bool,
+    #[serde(default)]
+    pub local_server: LocalServer,
+    /// `done`, `pending` (K5 tries at each start), `none` (no vault key
+    /// came: nothing to re-key).
+    pub rekey: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rekey_error: Option<String>,
+    /// K2's other copies: `pending` (not tried yet), `removed`, `kept`
+    /// (another account on this Mac still uses K2), `left` (K2 was gone
+    /// before K5 could run its retire modes; or they refused).
+    pub k2_copies: String,
+    /// Each retire mode's one-line result (names and counts).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub retires: Vec<serde_json::Value>,
+    /// The undo didn't finish (PRD 12.2): K5 runs no local server and keeps
+    /// its journal; its own line, not 6d.
+    #[serde(default)]
+    pub rollback_incomplete: bool,
+    /// The served K2 Connect session's SHA-256 (the handoff file's
+    /// `session_sha`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_sha256: Option<String>,
+}
+
+pub mod rekey {
+    pub const DONE: &str = "done";
+    pub const PENDING: &str = "pending";
+    pub const NONE: &str = "none";
+}
+
+pub mod copies {
+    pub const PENDING: &str = "pending";
+    pub const REMOVED: &str = "removed";
+    pub const KEPT: &str = "kept";
+    pub const LEFT: &str = "left";
+}
+
+fn host_label(origin: &str) -> String {
+    let rest = origin.split_once("://").map(|(_, r)| r).unwrap_or(origin);
+    let host = rest.rsplit_once(':').map(|(h, _)| h).unwrap_or(rest);
+    host.trim_start_matches('[').trim_end_matches(']').to_string()
+}
+
+impl ImportRecord {
+    /// The record at the helper's `start` (step 2): `received`.
+    pub fn received(got: &super::receive::Received, now: u64) -> ImportRecord {
+        let list: Vec<ServerLine> = got
+            .hosts
+            .iter()
+            .map(|h| ServerLine { host_id: h.host_id.clone(), label: host_label(&h.origin), origin: h.origin.clone(), server_id: h.server_id.clone(), signed_in: h.has_token, has_password: h.has_password })
+            .collect();
+        let count = |pre: &str| got.written.iter().filter(|w| w.contains(pre)).count() as u64;
+        ImportRecord {
+            v: 1,
+            result: "received".into(),
+            outcome: "ok".into(),
+            reason: None,
+            from_version: got.from_version.clone(),
+            received_at: now,
+            servers: Servers {
+                total: list.len() as u64,
+                signed_in: list.iter().filter(|s| s.signed_in).count() as u64,
+                ask_again: list.iter().filter(|s| !s.signed_in).map(|s| s.label.clone()).collect(),
+                list,
+            },
+            label_source: origin_source(),
+            remembered_passwords: count(".connect.host-password/"),
+            voice_devices: count(".voice.device/"),
+            connect: count(".connect.account/") > 0,
+            vault_key: got.vault,
+            local_server: LocalServer::default(),
+            rekey: if got.vault { rekey::PENDING } else { rekey::NONE }.into(),
+            rekey_error: None,
+            k2_copies: copies::PENDING.into(),
+            retires: Vec::new(),
+            rollback_incomplete: false,
+            session_sha256: got.session_sha256.clone(),
+        }
+    }
+
+    /// A failed switch with its reason.
+    pub fn failed(raw: &str, detail: &str, from_version: &str, now: u64) -> ImportRecord {
+        ImportRecord {
+            v: 1,
+            result: "failed".into(),
+            outcome: "failed".into(),
+            reason: Some(classify(raw, detail)),
+            from_version: from_version.into(),
+            received_at: now,
+            servers: Servers::default(),
+            label_source: origin_source(),
+            remembered_passwords: 0,
+            voice_devices: 0,
+            connect: false,
+            vault_key: false,
+            local_server: LocalServer::default(),
+            rekey: rekey::NONE.into(),
+            rekey_error: None,
+            k2_copies: copies::PENDING.into(),
+            retires: Vec::new(),
+            rollback_incomplete: false,
+            session_sha256: None,
+        }
+    }
+}
+
+fn origin_source() -> String {
+    "origin".into()
+}
+
+pub fn path_in(k5_home: &Path) -> PathBuf {
+    k5_home.join(APP_STATE_DIR).join(IMPORT_RECORD)
+}
+
+/// Read it: `Ok(None)` no record. A link or a non-file isn't a record.
+pub fn read(k5_home: &Path) -> Result<Option<ImportRecord>, String> {
+    let p = path_in(k5_home);
+    match std::fs::symlink_metadata(&p) {
+        Ok(m) if m.is_file() && m.len() <= 1 << 20 => {}
+        Ok(_) => return Err(format!("{} isn't a record", p.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{} ({e})", p.display())),
+    }
+    let b = std::fs::read(&p).map_err(|e| format!("{} ({e})", p.display()))?;
+    serde_json::from_slice(&b).map(Some).map_err(|e| format!("{} is malformed ({e})", p.display()))
+}
+
+/// Write it atomically, 0600 (temp file in the folder, fsync, rename).
+pub fn write(k5_home: &Path, rec: &ImportRecord) -> std::io::Result<()> {
+    let p = path_in(k5_home);
+    let dir = p.parent().expect("a folder");
+    std::fs::create_dir_all(dir)?;
+    let body = serde_json::to_vec_pretty(rec).map_err(std::io::Error::other)?;
+    let tmp = dir.join(format!(".{IMPORT_RECORD}.{}.tmp", std::process::id()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    {
+        use std::io::Write;
+        let mut f = opts.open(&tmp)?;
+        f.write_all(&body)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, &p)?;
+    if let Ok(d) = std::fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
+    Ok(())
+}
+
+/// What K5 knows at a launch with no import record (PRD 4.3): whether
+/// K2's home is on this computer, K2's version, and whether a switch ever
+/// ran (K2's serve record exists).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FirstLaunch {
+    pub k2_home: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub k2_version: Option<String>,
+    pub switch_ran: bool,
+}
+
+/// The facts in `real_home`. `k2_version` is read from the K2.app at
+/// `k2_app` (its `Info.plist`), when given and readable.
+pub fn first_launch(real_home: &Path, k2_app: Option<&Path>) -> FirstLaunch {
+    let k2 = real_home.join(super::receive::k2::HOME_DIR);
+    let k2_home = std::fs::symlink_metadata(&k2).is_ok();
+    let switch_ran = super::records::serve_record_path(&k2).exists();
+    let k2_version = k2_app.and_then(|a| std::fs::read_to_string(a.join("Contents/Info.plist")).ok()).and_then(|t| plist_string(&t, "CFBundleShortVersionString"));
+    FirstLaunch { k2_home, k2_version, switch_ran }
+}
+
+/// A `<key>k</key><string>v</string>` pair from an XML plist's text.
+fn plist_string(text: &str, key: &str) -> Option<String> {
+    let at = text.find(&format!("<key>{key}</key>"))?;
+    let rest = &text[at..];
+    let s = rest.find("<string>")? + "<string>".len();
+    let e = rest[s..].find("</string>")?;
+    Some(rest[s..s + e].trim().to_string()).filter(|v| !v.is_empty() && v.len() <= 32)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_code_maps_to_one_final_reason() {
+        let cases = [
+            ("k2-not-armed", "", reason::K2_NOT_WAITING, None),
+            ("peer-check:requirement", "", reason::K2_NOT_GENUINE, None),
+            ("k2-refused:peer-check:flags", "", reason::K5_NOT_GENUINE, None),
+            ("k2-refused:k5-too-old", "", reason::K5_TOO_OLD, None),
+            ("k2-refused:keychain-would-prompt", "", reason::KEYCHAIN_WOULD_PROMPT, Some(item::VAULT_KEY)),
+            ("k2-refused:connect-read", "", reason::KEYCHAIN_ERROR, Some(item::CONNECT)),
+            ("k2-refused:no-app-set", "", reason::K2_NOT_WAITING, None),
+            ("k2-refused:memory", "", reason::UNEXPECTED, None),
+            ("k2-too-old", "", reason::K2_TOO_OLD, None),
+            ("keychain-item-squatted", "dev.k5.vault/kek: list", reason::KEYCHAIN_ITEM_SQUATTED, Some(item::VAULT_KEY)),
+            ("keychain-item-squatted", "dev.k5.connect.host-token/h: list", reason::KEYCHAIN_ITEM_SQUATTED, Some(item::SIGN_INS)),
+            ("keychain-would-prompt", "dev.k5.connect.account/session: x", reason::KEYCHAIN_WOULD_PROMPT, Some(item::CONNECT)),
+            ("keychain-error", "dev.k5.voice.device/d: x", reason::KEYCHAIN_ERROR, Some(item::SIGN_INS)),
+            ("bad-bundle", "", reason::UNEXPECTED, None),
+            ("moved-home-rollback:rename", "", reason::MOVED_HOME_ROLLBACK, None),
+            ("aborted", "", reason::UNDONE, None),
+            ("k2-restored", "", reason::K2_RESTORED, None),
+            ("pipe-closed", "", reason::K5_STOPPED, None),
+        ];
+        for (raw, detail, code, it) in cases {
+            let r = classify(raw, detail);
+            assert_eq!((r.code.as_str(), r.item.as_deref()), (code, it), "{raw}");
+            assert!(reason::ALL.contains(&r.code.as_str()));
+            assert_eq!(r.raw, raw);
+        }
+    }
+
+    #[test]
+    fn the_record_round_trips_and_k2_reads_stored_only() {
+        let d = std::env::temp_dir().join(format!("k5-import-{}", uuid::Uuid::new_v4()));
+        let got = super::super::receive::Received {
+            from_version: "0.46.20".into(),
+            hosts: vec![
+                super::super::receive::Host { host_id: "a".into(), origin: "https://lab.k2.dev:443".into(), secure: true, server_id: Some("00ff".into()), has_token: true, has_password: true },
+                super::super::receive::Host { host_id: "b".into(), origin: "http://[::1]:7300".into(), secure: false, server_id: None, has_token: false, has_password: false },
+            ],
+            written: vec!["dev.k5.connect.account/session".into(), "dev.k5.connect.host-token/a".into(), "dev.k5.connect.host-password/a".into()],
+            vault: true,
+            session_sha256: Some("ab".into()),
+            k2_version: "0.46.20".into(),
+            k2_cdhash: "00".into(),
+        };
+        let mut rec = ImportRecord::received(&got, 7);
+        assert_eq!(rec.servers.total, 2);
+        assert_eq!(rec.servers.signed_in, 1);
+        assert_eq!(rec.servers.ask_again, ["::1"]);
+        assert_eq!(rec.servers.list[0].label, "lab.k2.dev");
+        assert_eq!(rec.remembered_passwords, 1);
+        assert!(rec.connect && rec.vault_key);
+        assert_eq!(rec.rekey, rekey::PENDING);
+        write(&d, &rec).unwrap();
+        assert_eq!(read(&d).unwrap().unwrap(), rec);
+        assert!(!super::super::records::import_stored(&d), "received isn't stored");
+        rec.result = "stored".into();
+        write(&d, &rec).unwrap();
+        assert!(super::super::records::import_stored(&d), "K2 0.46.20's reader takes it");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(path_in(&d)).unwrap().permissions().mode() & 0o777, 0o600);
+        }
+        let f = ImportRecord::failed("k2-refused:peer-check:requirement", "", "0.46.20", 9);
+        assert_eq!(f.outcome, "failed");
+        assert_eq!(f.reason.unwrap().code, reason::K5_NOT_GENUINE);
+    }
+
+    #[test]
+    fn first_launch_facts() {
+        let home = std::env::temp_dir().join(format!("k5-first-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&home).unwrap();
+        assert_eq!(first_launch(&home, None), FirstLaunch { k2_home: false, k2_version: None, switch_ran: false });
+        let k2 = home.join(super::super::receive::k2::HOME_DIR);
+        std::fs::create_dir_all(k2.join("app-state")).unwrap();
+        let app = home.join("K2.app");
+        std::fs::create_dir_all(app.join("Contents")).unwrap();
+        std::fs::write(app.join("Contents/Info.plist"), "<dict><key>CFBundleShortVersionString</key>\n<string>0.46.20</string></dict>").unwrap();
+        let f = first_launch(&home, Some(&app));
+        assert!(f.k2_home && !f.switch_ran);
+        assert_eq!(f.k2_version.as_deref(), Some("0.46.20"));
+        std::fs::write(super::super::records::serve_record_path(&k2), "{}").unwrap();
+        assert!(first_launch(&home, None).switch_ran);
+    }
+}

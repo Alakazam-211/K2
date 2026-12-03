@@ -172,7 +172,7 @@ fn run_program_feeds_the_secret_on_stdin_only() {
     // Echo argv, the environment's size and stdin's bytes as hex.
     std::fs::write(
         &script,
-        "#!/bin/sh\nhex=$(od -An -v -tx1 | tr -d ' \\n')\nn=$(env | wc -l | tr -d ' ')\nprintf 'noise\\n{\"result\":\"ok\",\"args\":\"%s\",\"env\":%s,\"stdin\":\"%s\"}\\n' \"$*\" \"$n\" \"$hex\"\n",
+        "#!/bin/sh\nhex=$(od -An -v -tx1 | tr -d ' \\n')\nn=$(env | cut -d= -f1 | sort | tr '\\n' ' ')\nprintf 'noise\\n{\"result\":\"ok\",\"args\":\"%s\",\"env\":\"%s\",\"stdin\":\"%s\"}\\n' \"$*\" \"$n\" \"$hex\"\n",
     )
     .unwrap();
     use std::os::unix::fs::PermissionsExt;
@@ -181,7 +181,11 @@ fn run_program_feeds_the_secret_on_stdin_only() {
     let v = run_program(&script, "--retire-k2-app-items", &secret, Some(Path::new("/nowhere")), std::time::Duration::from_secs(20)).unwrap();
     assert_eq!(v["args"], "--retire-k2-app-items");
     assert_eq!(v["stdin"], "ab".repeat(32));
-    assert!(v["env"].as_u64().unwrap() <= 4, "only HOME and PATH (and the shell's own): {v}");
+    // Only HOME and PATH come from here; the rest is what the shell sets itself.
+    let shells_own = ["HOME", "PATH", "PWD", "OLDPWD", "SHLVL", "_", "__CF_USER_TEXT_ENCODING"];
+    let names: Vec<&str> = v["env"].as_str().expect("env names").split_whitespace().collect();
+    assert!(names.contains(&"HOME") && names.contains(&"PATH"), "{v}");
+    assert!(names.iter().all(|n| shells_own.contains(n)), "nothing else reaches the mode: {v}");
     // A program that never ends is stopped.
     std::fs::write(&script, "#!/bin/sh\nsleep 30\n").unwrap();
     let e = run_program(&script, "--x", &secret, None, std::time::Duration::from_millis(300)).unwrap_err();

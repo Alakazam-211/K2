@@ -5980,6 +5980,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "k2-guest-proto"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "k2-isobmff"
 version = "0.1.0"
 

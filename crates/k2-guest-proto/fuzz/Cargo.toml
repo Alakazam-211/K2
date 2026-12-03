@@ -1,0 +1,33 @@
+[package]
+name = "k2-guest-proto-fuzz"
+version = "0.0.0"
+license = "MIT"
+edition = "2021"
+publish = false
+description = "cargo-fuzz targets for k2-guest-proto: the host's whole decode of a guest stream (check_guest_stream) and the chunked Decoder against it. A panic, a fault, a hang or an allocation past libFuzzer's limit is a finding. The corpus is committed; the crate's own tests replay it."
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: never a member of the repository's, so a normal build
+# doesn't pull libFuzzer, and nothing here ships.
+[workspace]
+
+[dependencies]
+# MIT OR Apache-2.0 with libFuzzer's NCSA: test tooling only, never shipped.
+libfuzzer-sys = "0.4"
+k2-guest-proto = { path = ".." }
+
+[[bin]]
+name = "guest_stream"
+path = "fuzz_targets/guest_stream.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "decoder_chunks"
+path = "fuzz_targets/decoder_chunks.rs"
+test = false
+doc = false
+bench = false

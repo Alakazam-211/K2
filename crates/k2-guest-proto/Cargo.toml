@@ -1,0 +1,16 @@
+[package]
+name = "k2-guest-proto"
+# Versioned by `PROTO`, not the product version: release.sh does not bump
+# this crate. A wire change bumps `PROTO` (src/lib.rs).
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Compute pool microVM jobs (prd-compute-pool-v1 §7.2): the wire between k2-node on a pool host and k2-guest inside the VM, over vsock. Length-prefixed frames, bounded and strict, no panics on untrusted input. serde only: the static guest binary links nothing in C."
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

@@ -35,6 +35,7 @@ import { DialogCloseButton, Toggle, Tag, useDialogCancel } from '@/components/ui
 import { PRODUCT_NAME } from '@/lib/brand'
 import { isMissing, whenOf } from '@/lib/heartbeat-when'
 import { WakeWhenLines } from '@/components/HeartbeatsPanel/WakeWhenLines'
+import { useTip } from '@/lib/tip'
 
 // ── Types mirroring the backend agent_heartbeats table ────────────────
 
@@ -748,6 +749,7 @@ export function HistoryPanel({
   onEmptyChange,
   fillHeight = false,
 }: HistoryPanelProps): React.JSX.Element {
+  const tip = useTip()
   const [fires, setFires] = useState<HeartbeatFire[]>([])
   const [loading, setLoading] = useState(true)
 
@@ -800,7 +802,7 @@ export function HistoryPanel({
         </div>
         <button
           onClick={refresh}
-          title="Refresh history"
+          title={tip('Refresh history')}
           className="w-6 h-6 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] cursor-pointer no-drag"
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -833,7 +835,7 @@ export function HistoryPanel({
                   <div
                     key={f.id}
                     className="px-3 py-1.5 border-b border-[var(--color-border)] last:border-b-0 type-hint"
-                    title={f.reason ?? ''}
+                    title={tip(f.reason ?? '')}
                   >
                     <div className="flex items-center gap-2">
                       <span className="text-[var(--color-text-muted)] font-mono tabular-nums">{fmtTime(f.firedAt)}</span>
@@ -938,6 +940,7 @@ export function HeartbeatsPanel({
   agentMode,
   onConfigureWakeup,
 }: HeartbeatsPanelProps): React.JSX.Element {
+  const tip = useTip()
   // Shape compat: the old section component took no props and resolved
   // project from the active-project store. The panel version takes
   // explicit props so it can be embedded anywhere and still work.
@@ -1131,7 +1134,7 @@ export function HeartbeatsPanel({
         </div>
         <button
           onClick={() => setShowAdd(true)}
-          title="Add heartbeat"
+          title={tip('Add heartbeat')}
           className="w-6 h-6 flex items-center justify-center type-control leading-none bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] cursor-pointer no-drag"
         >
           +
@@ -1183,7 +1186,7 @@ export function HeartbeatsPanel({
                   ) : (
                     <span
                       onClick={() => startRename(r)}
-                      title="Click to rename"
+                      title={tip('Click to rename')}
                       className={`font-mono truncate cursor-text no-drag hover:text-[var(--color-accent)] ${r.enabled ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-muted)] line-through'}`}
                     >
                       {r.name}
@@ -1229,9 +1232,9 @@ export function HeartbeatsPanel({
                       type="button"
                       onClick={() => { void openHeartbeatTarget(useTabsStore, project.path, r.name, deriveDeliveryTarget(r).mode) }}
                       title={
-                        deriveDeliveryTarget(r).mode === 'pinned'
+                        tip(deriveDeliveryTarget(r).mode === 'pinned'
                           ? 'Open the workspace’s pinned chat tab'
-                          : 'Open this heartbeat’s chat session'
+                          : 'Open this heartbeat’s chat session')
                       }
                       aria-label="Open this heartbeat's wakeup destination"
                       className="inline-flex items-center justify-center h-4 w-4 rounded-[var(--radius-field)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)] transition-colors no-drag cursor-pointer flex-shrink-0"
@@ -1263,7 +1266,7 @@ export function HeartbeatsPanel({
                 <button
                   onClick={() => setEditing(r)}
                   className="text-left text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] cursor-pointer no-drag truncate"
-                  title="Click to edit schedule"
+                  title={tip('Click to edit schedule')}
                 >
                   <span className="type-section uppercase tracking-wider text-[var(--color-text-muted)] mr-2">{r.frequency}</span>
                   {r.scheduleText ?? r.frequency}
@@ -1290,7 +1293,7 @@ export function HeartbeatsPanel({
                 <button
                   onClick={() => handleArchive(r.name)}
                   className="w-5 h-5 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-status-error-soft)] transition-colors no-drag cursor-pointer flex-shrink-0"
-                  title="Archive heartbeat"
+                  title={tip('Archive heartbeat')}
                 >
                   <svg width="8" height="8" viewBox="0 0 8 8" fill="none" stroke="currentColor" strokeWidth="1.5">
                     <line x1="1" y1="1" x2="7" y2="7" />
@@ -1309,9 +1312,9 @@ export function HeartbeatsPanel({
                     onClick={() => { void handleLaunch(r) }}
                     disabled={launchingName === r.name}
                     title={
-                      r.enabled
+                      tip(r.enabled
                         ? 'Fire this heartbeat now'
-                        : 'Fire now to test — stays off the schedule until you enable it'
+                        : 'Fire now to test — stays off the schedule until you enable it')
                     }
                     className="px-2 py-0.5 type-control text-[var(--color-on-accent)] bg-[var(--color-accent-fill)] hover:opacity-90 transition-opacity no-drag cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                   >

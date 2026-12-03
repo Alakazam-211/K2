@@ -43,6 +43,7 @@ import {
 } from './domains-parse'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { ACCOUNT_NAME, ACCOUNT_SITE } from '@/lib/brand-copy'
+import { useTip } from '@/lib/tip'
 
 export type { AppNameStatus, DomainRow, FirewallPort, FirewallStatus } from './domains-parse'
 
@@ -857,6 +858,7 @@ function NameItem({
 
 /** What an App name still needs: the DNS records to set, and Check now. */
 function AppRecords({ host, app: a, busy, onCheckNow }: { host: string; app: AppNameStatus; busy: boolean; onCheckNow(): void }): React.JSX.Element {
+  const tip = useTip()
   const records = a.records.length > 0 ? a.records : a.txt ? [a.txt] : []
   const failing = a.state === 'failing'
   return (
@@ -877,8 +879,8 @@ function AppRecords({ host, app: a, busy, onCheckNow }: { host: string; app: App
           {records.map((r) => (
             <li key={`${r.type} ${r.name}`} className="flex items-center gap-3 py-1.5" data-testid={`app-record-${r.type}`}>
               <span className="w-14 flex-shrink-0 type-hint font-mono text-[var(--color-text-secondary)]">{r.type}</span>
-              <span className="min-w-0 flex-1 type-row font-mono text-[var(--color-text-primary)] truncate" title={r.name}>{r.name}</span>
-              <span className="min-w-0 flex-1 type-row font-mono text-[var(--color-text-primary)] truncate select-all" title={r.value}>{r.value}</span>
+              <span className="min-w-0 flex-1 type-row font-mono text-[var(--color-text-primary)] truncate" title={tip(r.name)}>{r.name}</span>
+              <span className="min-w-0 flex-1 type-row font-mono text-[var(--color-text-primary)] truncate select-all" title={tip(r.value)}>{r.value}</span>
               <CopyButton value={r.value} label={`the ${r.type} value for ${r.name}`} />
             </li>
           ))}

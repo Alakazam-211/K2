@@ -16,6 +16,7 @@ import { ConfirmSheet } from './AccessDialogs'
 import { handoffApi, splitPeer, type HandoffView } from './handoff-api'
 import { agentUseWords, deliveryReadable, whenWords } from './vault-copy'
 import type { ServerScope } from '@/kessel/server-scope'
+import { useTip } from '@/lib/tip'
 
 const NAME_RE = /^[A-Za-z0-9_.-]{1,64}$/
 
@@ -83,10 +84,11 @@ function WhoLine({
   tags: Record<string, { label: string; tone: TagTone }>
   decidedBy?: string | null
 }): React.JSX.Element {
+  const tip = useTip()
   const words = tags[status] ? '' : (STATUS_WORDS[status] ?? '')
   const lead = words ? `${words}${decidedBy && status !== 'pending' ? ` by ${decidedBy}` : ''} · from` : 'From'
   return (
-    <p className="type-hint text-[var(--color-text-secondary)] mt-0.5 leading-relaxed truncate" title={`Delivery ${id}, as the audit log names it`}>
+    <p className="type-hint text-[var(--color-text-secondary)] mt-0.5 leading-relaxed truncate" title={tip(`Delivery ${id}, as the audit log names it`)}>
       {lead} {from} to {to}
       {at ? ` · ${whenWords(at)}` : ''}
     </p>

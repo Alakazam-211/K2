@@ -94,6 +94,7 @@ import { AccessSheet, CopyLine, DIALOG_FIELD, DIALOG_MUTED, FailedNote, Field } 
 import { StatusDot, type HealthTone } from './ConnectionsParts'
 import { LinuxOnlyNote } from './LinuxOnlyNote'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const EMAIL_HOSTING_MANIFEST: SettingEntry[] = [
   { id: 'email-hosting.server', section: 'email-hosting', label: 'Email Server', description: 'Install and run your own mail server (Linux servers)', keywords: ['mail', 'email', 'smtp', 'stalwart', 'server', 'enable', 'preflight', 'hosting', 'install', 'uninstall'] },
@@ -1665,6 +1666,7 @@ function PasswordShownOnce({ creds, onClose }: { creds: RotatedMailboxPassword; 
 // ── Approvals tab ────────────────────────────────────────────────────────
 
 function ApprovalRow({ item, canMutate, onDecided }: { item: ApprovalItem; canMutate: boolean; onDecided: (id: string, text: string, failed?: string) => void }): React.JSX.Element {
+  const tip = useTip()
   const [expanded, setExpanded] = useState(false)
   const [denying, setDenying] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -1712,7 +1714,7 @@ function ApprovalRow({ item, canMutate, onDecided }: { item: ApprovalItem; canMu
     <div className="px-4 py-3 space-y-2" data-testid="hosting-approval" data-id={item.id}>
       <div className="flex items-start justify-between gap-6">
         <div className="min-w-0">
-          <p className="type-name text-[var(--color-text-primary)] truncate" title={item.subject}>
+          <p className="type-name text-[var(--color-text-primary)] truncate" title={tip(item.subject)}>
             {item.subject || 'No subject'}
           </p>
           <p className={`${SETTING_ROW_HINT} break-words`}>

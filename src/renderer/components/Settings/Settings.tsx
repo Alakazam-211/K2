@@ -110,6 +110,7 @@ import { pickPanelEntry, searchBoth } from './settings-search-both'
 import { DrillBackBar, DrillChevron, drillRowClass, useSettingsDrill } from './settings-drill'
 import { lastOpenedSection } from './settings-open-route'
 import { useConnectHostStore } from '@/stores/connect-host'
+import { useTip } from '@/lib/tip'
 
 // ── Section nav ──────────────────────────────────────────────────────
 // Top-level items, then titled groups with indented children.
@@ -430,6 +431,7 @@ export function allSettingEntries(): SettingEntry[] {
 // `useSettingsStore.setState({ activeSection: '<id>' })` — the section
 // IDs here are the stable contract.
 export default function Settings(): React.JSX.Element {
+  const tip = useTip()
   const topBar = useTopBarFit()
   // The nav follows a click at once (navSection); the content swaps in a
   // transition (activeSection), so the old section stays up until the new
@@ -601,7 +603,7 @@ export default function Settings(): React.JSX.Element {
           <button
             onClick={() => setSearchOpen(true)}
             className="flex items-center justify-center w-5 h-5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer no-drag"
-            title="Search settings (⌘F)"
+            title={tip('Search settings (⌘F)')}
           >
             <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
               <circle cx="11" cy="11" r="8" />

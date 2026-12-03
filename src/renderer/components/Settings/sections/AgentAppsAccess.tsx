@@ -37,6 +37,7 @@ import {
   type AppCoreId,
   type ViewerRole,
 } from './app-access-api'
+import { useTip } from '@/lib/tip'
 
 /** Other windows re-read projects after a host-aware write. */
 function emitProjectsChanged(): void {
@@ -97,6 +98,7 @@ export function AgentAppsAccess({
   /** Shown but not changeable: a room on another server. */
   readOnly?: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   const [role, setRole] = useState<ViewerRole | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -254,7 +256,7 @@ export function AgentAppsAccess({
             <label
               key={c.id}
               className={`flex items-start gap-2 type-row no-drag ${disabled ? 'cursor-default' : 'cursor-pointer'}`}
-              title={lockedReason(role, on) ?? undefined}
+              title={tip(lockedReason(role, on) ?? undefined)}
             >
               <Checkbox
                 checked={on}

@@ -77,6 +77,7 @@ import { Button, Segmented, Surface } from '@/components/ui'
 import { useElementWidth } from '@/hooks/useElementWidth'
 import { SETTING_ROW_HINT, SETTING_ROW_LABEL_MIN, SettingsGroup, SettingsLoadState, SETTING_LIST_ROW_HOVER } from '../controls/SettingControls'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const TOKEN_USAGE_MANIFEST: SettingEntry[] = [
   {
@@ -196,6 +197,7 @@ function Tile({
   onPick: (() => void) | null
   title?: string
 }): React.JSX.Element {
+  const tip = useTip()
   const label = MEASURE_LABEL[measure]
   const testId = `usage-tile-${measure.replace('_', '-')}`
   const inner = (
@@ -227,7 +229,7 @@ function Tile({
       data-k2-chamfer="surface"
       data-material="tile"
       data-testid={testId}
-      title={title}
+      title={tip(title)}
       onClick={onPick}
       className={`k2-focus no-drag cursor-pointer transition-colors ${box}`}
       // A tile you can press carries the control edge (3:1 on the page and
@@ -335,6 +337,7 @@ function Breakdown({
    *  its share and a bar. Otherwise a table of every total. */
   list: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   // Ranked by the picked total, biggest first; ties keep the daemon's order.
   const rows = report
     ? breakdownRows(report, tab, projects)
@@ -358,7 +361,7 @@ function Breakdown({
       <span className="min-w-0">
         <span className="block type-name text-[var(--color-text-primary)] truncate">{row.label}</span>
         {row.sub ? (
-          <span className="block type-hint text-[var(--color-text-secondary)] truncate [direction:rtl] text-left" title={row.sub}>
+          <span className="block type-hint text-[var(--color-text-secondary)] truncate [direction:rtl] text-left" title={tip(row.sub)}>
             <bdi>{row.sub}</bdi>
           </span>
         ) : null}
@@ -393,7 +396,7 @@ function Breakdown({
           <div data-testid="usage-breakdown-rows">
             <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-2 type-hint text-[var(--color-text-secondary)]">
               <span>{tabLabel}</span>
-              <span className="text-[var(--color-text-primary)]" title={measure === 'cost' ? COST_LABEL : undefined} data-testid="usage-breakdown-measure">
+              <span className="text-[var(--color-text-primary)]" title={tip(measure === 'cost' ? COST_LABEL : undefined)} data-testid="usage-breakdown-measure">
                 {columnLabel(measure)}
               </span>
             </div>
@@ -406,14 +409,14 @@ function Breakdown({
                     type="button"
                     data-k2-focus=""
                     aria-label={`Show only ${row.label}, ${columnLabel(measure)} ${cell(row, measure)}, ${shareText(share)} of this range`}
-                    title={`Show only ${row.label}`}
+                    title={tip(`Show only ${row.label}`)}
                     onClick={() => onPick(row.key)}
                     className={`${rowClass} block`}
                   >
                     <span className="flex items-start justify-between gap-3">
                       {name(row, harness)}
                       <span className="flex-shrink-0 text-right">
-                        <span className="block type-row tabular-nums text-[var(--color-text-primary)]" title={exact(row, measure)}>
+                        <span className="block type-row tabular-nums text-[var(--color-text-primary)]" title={tip(exact(row, measure))}>
                           {cell(row, measure)}
                         </span>
                         <span className="block type-hint tabular-nums text-[var(--color-text-secondary)] mt-0.5" data-testid="usage-breakdown-share">
@@ -440,7 +443,7 @@ function Breakdown({
                 <span
                   key={c}
                   className={`text-right leading-tight ${c === measure ? 'text-[var(--color-text-primary)]' : ''}`}
-                  title={c === 'cost' ? COST_LABEL : undefined}
+                  title={tip(c === 'cost' ? COST_LABEL : undefined)}
                 >
                   {columnLabel(c)}
                 </span>
@@ -454,7 +457,7 @@ function Breakdown({
                     type="button"
                     data-k2-focus=""
                     aria-label={`Show only ${row.label}, ${fmtExact(row.totals.requests)} requests`}
-                    title={`Show only ${row.label}`}
+                    title={tip(`Show only ${row.label}`)}
                     onClick={() => onPick(row.key)}
                     className={`${BREAKDOWN_GRID} ${rowClass}`}
                   >
@@ -462,7 +465,7 @@ function Breakdown({
                     {columns.map((c) => (
                       <span
                         key={c}
-                        title={exact(row, c)}
+                        title={tip(exact(row, c))}
                         className={`text-right type-row tabular-nums ${c === measure ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-secondary)]'}`}
                       >
                         {cell(row, c)}

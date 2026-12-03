@@ -44,6 +44,7 @@ import {
 import { CLI_NAME } from '@/lib/brand'
 import { ZONE_SUFFIX } from '@/lib/hosts'
 import { OffersList, ShareDialog, withdrawOffer } from './ComputeShareParts'
+import { useTip } from '@/lib/tip'
 
 const muted = 'text-[var(--color-text-muted)]'
 const secondary = 'text-[var(--color-text-secondary)]'
@@ -633,6 +634,7 @@ function AddServerForm({
   onSubmit: (body: { url: string; code: string; trust: 'own' | 'team'; forSecs?: number }) => Promise<boolean>
   onDone: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [url, setUrl] = useState('')
   const [code, setCode] = useState('')
   const [trust, setTrust] = useState<'own' | 'team'>('own')
@@ -669,7 +671,7 @@ function AddServerForm({
         <label className="flex items-center gap-1">
           <Radio name="trust" checked={trust === 'own'} onChange={() => setTrust('own')} aria-label="One of your own servers" /> Yours
         </label>
-        <label className="flex items-center gap-1" title={team.ok ? undefined : (team.why ?? undefined)}>
+        <label className="flex items-center gap-1" title={tip(team.ok ? undefined : (team.why ?? undefined))}>
           <Radio name="trust" checked={trust === 'team'} disabled={!team.ok} onChange={() => setTrust('team')} aria-label="Another person’s server" />{' '}
           Another person&apos;s
         </label>

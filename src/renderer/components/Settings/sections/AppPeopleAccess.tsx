@@ -18,6 +18,7 @@ import {
   type AppAccess,
   type RoleTemplate,
 } from './app-people-api'
+import { useTip } from '@/lib/tip'
 
 const STAY_CHOICES = [
   { value: '0', label: 'Off (7-day login)' },
@@ -42,6 +43,7 @@ export function AppPeopleAccess({
   hasRoles: boolean
   onRolesChanged: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [access, setAccess] = useState<AppAccess | null>(null)
   const [templates, setTemplates] = useState<RoleTemplate[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -110,7 +112,7 @@ export function AppPeopleAccess({
                 <button
                   key={t.id}
                   type="button"
-                  title={t.note ? `${t.description}\n\n${t.note}` : t.description}
+                  title={tip(t.note ? `${t.description}\n\n${t.note}` : t.description)}
                   disabled={busy != null}
                   onClick={() =>
                     void run(`tpl:${t.id}`, async () => {
@@ -168,7 +170,7 @@ export function AppPeopleAccess({
                           key={a.room}
                           data-testid={`cell-${p.username}-${a.handle}`}
                           className="pr-3 py-1 align-top text-[var(--color-text-secondary)]"
-                          title={c ? c.caps.join(', ') : 'no access'}
+                          title={tip(c ? c.caps.join(', ') : 'no access')}
                         >
                           {c ? cellSummary(c) : '—'}
                           {folders ? <span className="block text-[var(--color-text-muted)]">{folders}</span> : null}
@@ -214,7 +216,7 @@ export function AppPeopleAccess({
                       {d.username} · {d.name}
                       {d.via === 'pairing' ? (
                         <span
-                          title="Signed in by QR from the App's web page"
+                          title={tip('Signed in by QR from the App\'s web page')}
                           className="ml-1 px-1 border border-[var(--color-border)] text-[var(--color-text-muted)]"
                         >
                           Paired

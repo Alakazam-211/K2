@@ -52,6 +52,7 @@ import { DataSourcesSection } from './DataSourcesSection'
 import { useToastStore } from '@/stores/toast'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const ZEN_GARDENS_MANIFEST: SettingEntry[] = [
   {
@@ -127,6 +128,7 @@ function GardenRow({
   onHandleKeyDown(e: React.KeyboardEvent): void
   onHandleBlur(): void
 }): React.JSX.Element {
+  const tip = useTip()
   const [draft, setDraft] = useState(garden.name)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -202,7 +204,7 @@ function GardenRow({
           aria-pressed={picked}
           aria-describedby="zen-gardens-reorder-help"
           aria-disabled={!reorderable}
-          title={reorderable ? 'Drag to reorder' : 'Clear search to reorder'}
+          title={tip(reorderable ? 'Drag to reorder' : 'Clear search to reorder')}
           onMouseDown={onHandleMouseDown}
           onKeyDown={onHandleKeyDown}
           onBlur={onHandleBlur}
@@ -220,7 +222,7 @@ function GardenRow({
             ref={inputRef}
             data-zen-garden-name={garden.id}
             aria-label={`Name of ${garden.name}`}
-            title="Rename"
+            title={tip('Rename')}
             value={draft}
             disabled={busy}
             maxLength={80}
@@ -255,7 +257,7 @@ function GardenRow({
         <button
           type="button"
           aria-label={`Delete ${garden.name}`}
-          title="Delete"
+          title={tip('Delete')}
           disabled={busy}
           onClick={() => void askDelete()}
           className={DANGER_BTN}

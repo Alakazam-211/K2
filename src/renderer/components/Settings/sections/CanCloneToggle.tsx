@@ -1,5 +1,6 @@
 import React from 'react'
 import { Checkbox } from '@/components/ui'
+import { useTip } from '@/lib/tip'
 
 // Settings → Admin Access → per person "Can clone" (prd-clone-carries-
 // threads-and-vault-v1 §4.2, CL23; D2: default ON). Owner-role rows are
@@ -39,11 +40,12 @@ export function CanCloneToggle({
   myRole: string | null
   onChange: (next: boolean) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const st = canCloneState(rowRole, canClone, myRole)
   return (
     <label
       className={`flex items-center gap-1.5 select-none no-drag ${st.locked ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'}`}
-      title={st.title}
+      title={tip(st.title)}
     >
       <Checkbox
         checked={st.checked}

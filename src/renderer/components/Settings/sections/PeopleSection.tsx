@@ -54,6 +54,7 @@ import {
 } from './user-access-api'
 import { useAccessData, type AppsData, type Part, type PartName, type UserDetailErrors } from './user-access-load'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export { parsePeople }
 export type { PersonRow }
@@ -258,6 +259,7 @@ function PartFailed({
  * show as unknown on the rows meanwhile, never as "no".
  */
 function UserDetailsNote({ details, onRetry }: { details: UserDetailErrors; onRetry: () => void }): React.JSX.Element | null {
+  const tip = useTip()
   const line = userDetailsLine(details)
   if (!line) return null
   const why = Object.entries(details)
@@ -265,7 +267,7 @@ function UserDetailsNote({ details, onRetry }: { details: UserDetailErrors; onRe
     .join('\n')
   return (
     <p role="status" data-testid="people-details-note" className="flex flex-wrap items-center gap-x-3 gap-y-1 type-hint text-[var(--color-text-secondary)]">
-      <span title={why}>{line}</span>
+      <span title={tip(why)}>{line}</span>
       <Button variant="quiet" size="sm" onClick={onRetry}>
         Try again
       </Button>

@@ -46,6 +46,7 @@ import { splitPage, useSplitPage, SPLIT_PAGE_MIN_PX } from '../controls/split-pa
 import { SaveNote, SettingRow, SettingsGroup, SETTING_LIST_ROW_HOVER } from '../controls/SettingControls'
 import { Button, Input, Segmented, Slider, Tag, cx } from '@/components/ui'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** Below this page width (CSS px) the style list goes on top of the shown
  *  style, one scroll (controls/split-page). */
@@ -167,6 +168,7 @@ function densityOptions(style: StyleMeta): { id: string; label: string }[] {
 type SaveSpot = 'style' | 'palette' | 'scheme' | 'auto' | 'accent' | 'density' | 'dials' | 'text-weight' | 'defaults'
 
 export function StylesSection(): React.JSX.Element {
+  const tip = useTip()
   const styleId = useStyleStore((s) => s.styleId)
   const paletteId = useStyleStore((s) => s.paletteId)
   const schemeMode = useStyleStore((s) => s.schemeMode)
@@ -539,7 +541,7 @@ export function StylesSection(): React.JSX.Element {
                           onClick={() => commit(selectionForPalette(p), 'palette')}
                           onMouseEnter={() => preview(selectionForPalette(p))}
                           onMouseLeave={endPreview}
-                          title={movesScheme ? `Switches to ${p.schemes[0]}` : undefined}
+                          title={tip(movesScheme ? `Switches to ${p.schemes[0]}` : undefined)}
                           className={cx(
                             'k2-focus w-40 flex flex-col gap-2 p-2.5 text-left border no-drag cursor-pointer transition-colors rounded-[calc(var(--radius-box)/2)]',
                             isCurrent

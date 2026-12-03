@@ -24,6 +24,7 @@ import { Spinner } from '@/components/ui/Spinner'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { clientRectToCss, cssViewport } from '@/lib/app-zoom'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** Set inside a card group, so a row paints the card's padding and leaves its
  *  divider to the card. */
@@ -506,6 +507,7 @@ export function SettingDropdown({
   /** `data-*` attributes for the trigger button (tests, automation). */
   triggerData?: Record<`data-${string}`, string>
 }): React.JSX.Element {
+  const tip = useTip()
   const [isOpen, setIsOpen] = useState(false)
   const [menuBox, setMenuBox] = useState<{
     top?: number
@@ -610,7 +612,7 @@ export function SettingDropdown({
         onClick={toggleOpen}
         disabled={disabled}
         aria-label={ariaLabel}
-        title={title}
+        title={tip(title)}
         data-k2-chamfer="control"
         {...triggerData}
         className={`k2-focus flex items-center type-control ${compact ? 'h-6 max-w-full gap-1 px-1.5' : 'gap-2 px-2 py-1'} bg-[var(--color-bg)] border border-[var(--color-control-edge)] text-[var(--color-text-primary)] transition-colors ${

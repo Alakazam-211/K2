@@ -73,6 +73,7 @@ import {
   type PasswordPolicy,
 } from './admin-access-api'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 const ROLE_RANK: Record<string, number> = { owner: 0, admin: 1, member: 2, voice_chat: 3 }
 
@@ -760,6 +761,7 @@ function PersonRow({
   onName: () => void
   below: React.ReactNode
 }): React.JSX.Element {
+  const tip = useTip()
   const isOwnerViewer = viewer === 'owner'
   const rowRole = parseK2Role(u.role)
   const name = realName(u)
@@ -853,7 +855,7 @@ function PersonRow({
         </div>
         <div className="flex items-center gap-2 pl-3">
           <SaveNote state={status === 'saved' ? 'saved' : 'idle'} />
-          <div className={SETTING_FIELD_WIDTH} title={roleLock ?? undefined}>
+          <div className={SETTING_FIELD_WIDTH} title={tip(roleLock ?? undefined)}>
             <SettingDropdown
               fullWidth
               value={u.role ?? 'member'}

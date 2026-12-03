@@ -17,6 +17,7 @@ import { Button } from '@/components/ui'
 import { SettingsGroup, SettingsLoadState, SETTING_LIST_ROW_HOVER } from '../../controls/SettingControls'
 import { RetryButton, SeriesKey } from './UsageChart'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const ACTIVITY_PAGE = 50
 /** Most gap pages fetched for one live update before giving up (a remount
@@ -83,6 +84,7 @@ export function UsageActivity({
   canOpenChat: (row: UsageTurn) => boolean
   onOpenChat: (row: UsageTurn) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [rows, setRows] = useState<UsageTurn[]>([])
   const [cursor, setCursor] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -218,7 +220,7 @@ export function UsageActivity({
                     <span className="min-w-0">
                       <span className="flex items-center gap-2 min-w-0">
                         <SeriesKey harness={row.harness} />
-                        <span className="type-name text-[var(--color-text-primary)] truncate" title={row.outside ? undefined : row.workspace_path}>
+                        <span className="type-name text-[var(--color-text-primary)] truncate" title={tip(row.outside ? undefined : row.workspace_path)}>
                           {label.name}
                         </span>
                       </span>
@@ -232,11 +234,11 @@ export function UsageActivity({
                       </span>
                     </span>
                     <span className="text-right">
-                      <span className="block type-hint text-[var(--color-text-secondary)] tabular-nums" title={absolute}>
+                      <span className="block type-hint text-[var(--color-text-secondary)] tabular-nums" title={tip(absolute)}>
                         {when}
                       </span>
                       {row.cost_source ? (
-                        <span className="block type-hint text-[var(--color-text-secondary)] mt-0.5 tabular-nums" title={costTitle} data-testid={`usage-activity-cost-${row.rowid}`}>
+                        <span className="block type-hint text-[var(--color-text-secondary)] mt-0.5 tabular-nums" title={tip(costTitle)} data-testid={`usage-activity-cost-${row.rowid}`}>
                           {row.cost_source === 'unpriced' || row.cost_usd == null ? 'No price' : `≈ ${fmtUsd(row.cost_usd)}`}
                         </span>
                       ) : null}

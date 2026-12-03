@@ -29,6 +29,7 @@ import { useRemoteFolderPickerStore } from '@/stores/remote-folder-picker'
 import { useToastStore } from '@/stores/toast'
 import { primaryScope } from '@/kessel/server-scope'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** What Edit should open in the parent Settings takeover. */
 export type ContextEditTarget =
@@ -61,6 +62,7 @@ export function ContextStackEditor({
   onEdit,
   canonicalSlot,
 }: Props): React.JSX.Element {
+  const tip = useTip()
   const [stack, setStack] = useState<LayerStack | null>(null)
   const [catalog, setCatalog] = useState<ContextCatalogEntry[]>(DEFAULT_CATALOG_ENTRIES)
   const [loading, setLoading] = useState(true)
@@ -543,9 +545,9 @@ export function ContextStackEditor({
               onClick={openBrowseDefaults}
               disabled={adding}
               title={
-                availableDefaultsCount > 0
+                tip(availableDefaultsCount > 0
                   ? `${availableDefaultsCount} catalog item${availableDefaultsCount === 1 ? '' : 's'} available`
-                  : 'Browse context catalog'
+                  : 'Browse context catalog')
               }
               className="px-2 py-1 type-control text-[var(--color-accent)] bg-[var(--color-accent)]/10 border border-[var(--color-accent)]/30 hover:bg-[var(--color-accent)]/20 no-drag cursor-pointer disabled:opacity-50"
             >
@@ -705,6 +707,7 @@ function BrowseDefaultsModal({
   onAdd: (entry: ContextCatalogEntry) => void
   onSeedWiki: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<CatalogFilter>('all')
   const searchRef = useRef<HTMLInputElement>(null)
@@ -920,7 +923,7 @@ function BrowseDefaultsModal({
                       ) : null}
                       <div
                         className="type-hint font-mono text-[var(--color-text-muted)] mt-1.5 truncate"
-                        title={p.path}
+                        title={tip(p.path)}
                       >
                         {p.path}
                       </div>
@@ -933,7 +936,7 @@ function BrowseDefaultsModal({
                       ) : blockedByWiki ? (
                         <span
                           className="inline-block px-2.5 py-1 type-hint text-[var(--color-text-muted)] border border-[var(--color-border)]"
-                          title="Seed the wiki first"
+                          title={tip('Seed the wiki first')}
                         >
                           Needs wiki
                         </span>
@@ -988,6 +991,7 @@ function SystemRow({
   onSelect: () => void
   onToggle: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const enabled = layer.enabled ?? true
   const missing = !layer.exists && !layer.generated
   return (
@@ -1034,7 +1038,7 @@ function SystemRow({
                   ? 'text-[var(--color-status-error-soft)]'
                   : 'text-[var(--color-text-muted)]'
               }`}
-              title={layer.path}
+              title={tip(layer.path)}
             >
               {layer.path || '—'}
               {missing ? ' · missing' : ''}
@@ -1069,6 +1073,7 @@ function OptionalRow({
   onDown: () => void
   onRemove: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const missing = !layer.exists
   const label = layerDisplayLabel(layer)
   return (
@@ -1111,7 +1116,7 @@ function OptionalRow({
                 ? 'text-[var(--color-status-error-soft)]'
                 : 'text-[var(--color-text-muted)]'
             }`}
-            title={layer.path}
+            title={tip(layer.path)}
           >
             {layer.path}
             {missing ? ' · missing' : ''}
@@ -1125,7 +1130,7 @@ function OptionalRow({
           onClick={onUp}
           disabled={busy || isFirst}
           className="w-5 h-5 type-hint text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] disabled:opacity-30 no-drag cursor-pointer disabled:cursor-not-allowed"
-          title="Move up"
+          title={tip('Move up')}
           aria-label="Move up"
         >
           ↑
@@ -1135,7 +1140,7 @@ function OptionalRow({
           onClick={onDown}
           disabled={busy || isLast}
           className="w-5 h-5 type-hint text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] disabled:opacity-30 no-drag cursor-pointer disabled:cursor-not-allowed"
-          title="Move down"
+          title={tip('Move down')}
           aria-label="Move down"
         >
           ↓
@@ -1145,7 +1150,7 @@ function OptionalRow({
           onClick={onRemove}
           disabled={busy}
           className="px-1.5 h-5 type-control text-[var(--color-status-error-soft)] hover:bg-[color-mix(in_srgb,var(--color-status-error)_10%,transparent)] disabled:opacity-30 no-drag cursor-pointer disabled:cursor-not-allowed"
-          title="Remove from stack (file stays on disk)"
+          title={tip('Remove from stack (file stays on disk)')}
         >
           ✕
         </button>

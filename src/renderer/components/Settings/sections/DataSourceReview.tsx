@@ -32,6 +32,7 @@ import { btn, btnPrimary, danger, every, makerLabel, maskQuery, muted, sourcesEr
 import { Radio } from '@/components/ui'
 import { SettingDropdown } from '../controls/SettingControls'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** Does a vault secret's site list include this origin? */
 export function secretFitsOrigin(s: Pick<VaultSecret, 'hosts' | 'status'>, origin: string): boolean {
@@ -105,6 +106,7 @@ export function DataSourceReview({
   onDone: (msg: string) => void
   onClose: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [show, setShow] = useState<SourceShowResponse | null>(null)
   const [tried, setTried] = useState<SourceTryResponse | null>(null)
   const [trying, setTrying] = useState(false)
@@ -282,7 +284,7 @@ export function DataSourceReview({
             type="button"
             className={`${btn} ml-1.5`}
             onClick={() => useSettingsStore.getState().setSection('vault')}
-            title={`Add a secret for ${origin} in Settings → Vault`}
+            title={tip(`Add a secret for ${origin} in Settings → Vault`)}
           >
             Add a secret
           </button>

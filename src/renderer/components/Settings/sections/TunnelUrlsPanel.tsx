@@ -17,6 +17,7 @@ import {
 import { SettingRow } from '../controls/SettingControls'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { ZONE_SUFFIX } from '@/lib/hosts'
+import { useTip } from '@/lib/tip'
 
 // Addresses — the SERVER-WIDE tunnel view inside Settings → Tunnel, as rows
 // of the Addresses card: this server's address (with its local port and
@@ -50,6 +51,7 @@ export function TunnelUrlsPanel({
   canManage = false,
   serverStatus,
 }: { canManage?: boolean; serverStatus?: TunnelStatus | null } = {}): React.JSX.Element {
+  const tip = useTip()
   const scope = primaryScope()
   const refreshKey = serverStatus ? `${serverStatus.running}|${serverStatus.public_url ?? ''}|${serverStatus.subdomain ?? ''}` : undefined
   const own = useTunnelUrls(scope, refreshKey)
@@ -144,7 +146,7 @@ export function TunnelUrlsPanel({
                 <>
                   Shows <span className="font-mono">{info.target}</span>
                   {' · '}
-                  <span title={info.projectId ?? undefined}>{ws ? `${ws} workspace` : 'No workspace'}</span>
+                  <span title={tip(info.projectId ?? undefined)}>{ws ? `${ws} workspace` : 'No workspace'}</span>
                 </>
               }
               below={manage ? <SiteVisibilityControls scope={scope} label={label} settings /> : undefined}

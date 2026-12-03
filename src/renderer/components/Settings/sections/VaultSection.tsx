@@ -49,6 +49,7 @@ import {
 } from './VaultDialogs'
 import { groupSecrets, kindLabel, sitesShort, whenWords } from './vault-copy'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export {
   REVEAL_SHOW_MS,
@@ -137,6 +138,7 @@ export function SecretRow({
   busy: boolean
   onAction: (a: RowAction) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const off = secret.status === 'disabled'
   const expired = isPast(secret.expiresAt)
   const sites = secret.hostsDisplay ?? secret.hosts.map((origin) => ({ origin, unicode: '', mixedScript: false }))
@@ -154,16 +156,16 @@ export function SecretRow({
       <div className="flex items-center justify-between gap-6">
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
-            <span className={`type-name truncate ${off ? 'text-[var(--color-text-secondary)]' : 'text-[var(--color-text-primary)]'}`} title={title}>
+            <span className={`type-name truncate ${off ? 'text-[var(--color-text-secondary)]' : 'text-[var(--color-text-primary)]'}`} title={tip(title)}>
               {title}
             </span>
             {off ? <StateTag tone="muted" title="Agents can’t use it until you turn it on.">Off</StateTag> : null}
             {expired ? <StateTag tone="muted" title="Rotate it to give agents a new value.">Expired</StateTag> : null}
           </div>
-          <p className={QUIET_LINE} title={[facts, siteNames.length > 1 ? `Sites: ${siteNames.join(', ')}` : ''].filter(Boolean).join('\n')}>
+          <p className={QUIET_LINE} title={tip([facts, siteNames.length > 1 ? `Sites: ${siteNames.join(', ')}` : ''].filter(Boolean).join('\n'))}>
             {facts}
             {secret.agentCanSee ? (
-              <span data-testid="vault-agent-can-see" title="Agents get the value itself, so they can read it.">
+              <span data-testid="vault-agent-can-see" title={tip('Agents get the value itself, so they can read it.')}>
                 {' · agents can read it'}
               </span>
             ) : null}
@@ -214,12 +216,13 @@ export function SecretRow({
  *  secret the daemon marks `personReveal` (Sew's recovery key): the Owner or
  *  an Admin may reveal it, with the same confirm as any reveal. */
 function SystemRow({ secret, onReveal }: { secret: VaultSecret; onReveal: () => void }): React.JSX.Element {
+  const tip = useTip()
   const title = secret.description?.trim() || secret.name
   return (
     <div className="px-4 py-3" data-testid="vault-system-row">
       <div className="flex items-center justify-between gap-6">
         <div className="flex-1 min-w-0">
-          <p className="type-name text-[var(--color-text-primary)] truncate" title={title}>
+          <p className="type-name text-[var(--color-text-primary)] truncate" title={tip(title)}>
             {title}
           </p>
           <p className={QUIET_LINE}>

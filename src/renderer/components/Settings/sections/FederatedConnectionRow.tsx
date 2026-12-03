@@ -7,6 +7,7 @@
 import type { RemoteConnectionEntry } from '@/lib/federation'
 import { remoteConnectionGoneNote } from '@/lib/federation-gone'
 import { Button } from '@/components/ui'
+import { useTip } from '@/lib/tip'
 
 export function FederatedConnectionRow({
   entry,
@@ -23,6 +24,7 @@ export function FederatedConnectionRow({
   onRemove(): void
   onReAdd(): void
 }): React.JSX.Element {
+  const tip = useTip()
   const gone = entry.gone
   return (
     <div
@@ -36,7 +38,7 @@ export function FederatedConnectionRow({
       <span className={`flex-1 min-w-0 ${gone ? 'opacity-60' : ''}`}>
         <span
           className={`block type-row truncate ${gone ? 'text-[var(--color-text-secondary)] line-through' : 'text-[var(--color-text-primary)]'}`}
-          title={entry.address}
+          title={tip(entry.address)}
         >
           {entry.address}
         </span>

@@ -46,6 +46,7 @@ import {
   appStateWords,
 } from './apps-ui'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const SKIN_ACCESS_MANIFEST: SettingEntry[] = [
   {
@@ -159,10 +160,11 @@ function AgentConfigOption({
   ariaLabel: string
   onChange: (on: boolean) => void
 }): React.JSX.Element | null {
+  const tip = useTip()
   if (!enabled || !caps.has('files:write')) return null
   return (
     <label
-      title="Lets this app's guests change the agent's own instructions, inbox and settings. Leave off unless you trust them with the agent itself."
+      title={tip('Lets this app\'s guests change the agent\'s own instructions, inbox and settings. Leave off unless you trust them with the agent itself.')}
       className="flex items-center gap-1.5 cursor-pointer select-none no-drag basis-full"
     >
       <Checkbox
@@ -708,6 +710,7 @@ export function prefixLabel(prefix: string): string {
 }
 
 export function SkinAccessSection(): React.JSX.Element {
+  const tip = useTip()
   // 0.46.16: the owner opening the Apps page is one of the "Get this server
   // ready for Apps" triggers; the app-wide card tells the daemon (which
   // records it once, and only for an owner).
@@ -1743,7 +1746,7 @@ export function SkinAccessSection(): React.JSX.Element {
                       </div>
                       <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
                         {capChoices.map((cap) => (
-                          <label key={cap} title={SKIN_CAP_LABELS[cap]} className="flex items-start gap-2 cursor-pointer select-none no-drag min-w-0">
+                          <label key={cap} title={tip(SKIN_CAP_LABELS[cap])} className="flex items-start gap-2 cursor-pointer select-none no-drag min-w-0">
                             <Checkbox
                               aria-label={`Mint cap ${cap}`}
                               checked={mintCaps.has(cap)}
@@ -1977,6 +1980,7 @@ function AgentCapsPicker({
   onRooms: React.Dispatch<React.SetStateAction<Set<string>>>
   onCaps: React.Dispatch<React.SetStateAction<Record<string, Set<string>>>>
 }): React.JSX.Element {
+  const tip = useTip()
   return (
     <div className="space-y-2">
       <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
@@ -2019,7 +2023,7 @@ function AgentCapsPicker({
               <div className="type-row text-[var(--color-text-primary)]">What it may do with {ws.name}</div>
               <div className="grid grid-cols-2 gap-x-4 gap-y-1.5">
                 {choices.map((cap) => (
-                  <label key={`${ws.handle}-${cap}`} title={ROLE_CAP_LABELS[cap]} className="flex items-start gap-2 cursor-pointer select-none no-drag min-w-0">
+                  <label key={`${ws.handle}-${cap}`} title={tip(ROLE_CAP_LABELS[cap])} className="flex items-start gap-2 cursor-pointer select-none no-drag min-w-0">
                     <Checkbox
                       aria-label={capLabelFor(ws.handle, cap)}
                       checked={caps.has(cap)}

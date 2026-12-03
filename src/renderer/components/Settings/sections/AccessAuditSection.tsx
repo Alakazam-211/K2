@@ -34,6 +34,7 @@ import { auditDetail, auditFields, auditWhat, auditWho, auditWhoText, type Detai
 import { localWhen, localWhenFull } from '../shared/local-time'
 import { useProjectsStore } from '@/stores/projects'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const ACCESS_AUDIT_MANIFEST: SettingEntry[] = [
   {
@@ -101,6 +102,7 @@ function RecordRow({
   onToggle: () => void
   rowId: string
 }): React.JSX.Element {
+  const tip = useTip()
   const failed = isFailedRecord(ev)
   const exported = isAgentVaultExport(ev)
   const who = auditWho(ev.user, ctx.ws)
@@ -136,7 +138,7 @@ function RecordRow({
             </span>
           )}
         </span>
-        <span className="type-hint text-[var(--color-text-secondary)] tabular-nums whitespace-nowrap" title={`${formatAuditTimeUtc(ev.ts)} UTC`}>
+        <span className="type-hint text-[var(--color-text-secondary)] tabular-nums whitespace-nowrap" title={tip(`${formatAuditTimeUtc(ev.ts)} UTC`)}>
           {localWhen(ev.ts)}
         </span>
         <span aria-hidden="true" className={`type-row text-[var(--color-text-muted)] group-hover:text-[var(--color-text-primary)] transition-transform ${open ? 'rotate-90' : ''}`}>

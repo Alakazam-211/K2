@@ -72,6 +72,7 @@ import { AccessSheet, ConfirmSheet, DIALOG_FIELD, Field } from '../sections/Acce
 import { StatusDot, type HealthTone } from '../sections/ConnectionsParts'
 import { useReorderMotion } from './useReorderMotion'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** The big 7 rows, in the page's order, with their icon names. */
 export const LOGIN_TOOL_ROWS: Array<{ id: string; label: string; agentIcon: string }> = [
@@ -281,6 +282,7 @@ function AccountRow({
   onRefreshLimits?: (accountId: string) => Promise<void>
   actions: RowActions
 }): React.JSX.Element {
+  const tip = useTip()
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState<string | null>(null)
   const box = useRef<HTMLDivElement | null>(null)
@@ -414,7 +416,7 @@ function AccountRow({
       data-testid={`llm-account-${account.id}`}
     >
       <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3">
-        <span title={STATE_LABELS[account.state] ?? account.state} className="flex">
+        <span title={tip(STATE_LABELS[account.state] ?? account.state)} className="flex">
           <StatusDot tone={STATE_TONE[account.state] ?? 'neutral'} />
         </span>
         <div className="flex items-center gap-2 min-w-0 flex-wrap">

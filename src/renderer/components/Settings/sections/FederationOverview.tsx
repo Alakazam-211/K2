@@ -22,6 +22,7 @@ import { SettingsGroup, SettingsLoadState } from '../controls/SettingControls'
 import { ConnectionRow, Facts, ProblemNote, ServerAddress, StatusDot, StatusFact } from './ConnectionsParts'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { hasSectionCache, readSectionCache, writeSectionCache } from '../section-cache'
+import { useTip } from '@/lib/tip'
 
 /** This list's entry in the Settings section cache. */
 const CACHE = 'connections.agents'
@@ -37,6 +38,7 @@ export function FederationOverview({
 }: {
   refreshKey?: number
 } = {}): React.JSX.Element {
+  const tip = useTip()
   const activeHost = useConnectHostStore((s) => s.activeHost)
   const isLocal = activeHost === 'local'
   const hostKey = isLocal ? 'local' : activeHost.id
@@ -163,7 +165,7 @@ export function FederationOverview({
               // it's connected to.
               title={
                 <>
-                  <span className="truncate flex-shrink-0 max-w-[60%]" title={c.address}>
+                  <span className="truncate flex-shrink-0 max-w-[60%]" title={tip(c.address)}>
                     {c.agent || c.address}
                   </span>
                   {c.host ? <ServerAddress>{c.host}</ServerAddress> : null}

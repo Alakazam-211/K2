@@ -102,6 +102,7 @@ import {
   type WorkspaceSettingsTab,
 } from './workspace-tabs'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /**
  * Plan B cross-window sync: the old Tauri `projects_update` /
@@ -160,6 +161,7 @@ export const PROJECTS_MANIFEST: SettingEntry[] = [
 export const WORKSPACES_TWO_COLUMN_MIN_PX = 840
 
 export function ProjectsSection(): React.JSX.Element {
+  const tip = useTip()
   const [rootEl, rootRef] = useState<HTMLDivElement | null>(null)
   const paneWidth = useElementWidth(rootEl)
   const projects = useProjectsStore((s) => s.projects)
@@ -752,14 +754,14 @@ export function ProjectsSection(): React.JSX.Element {
           <span className="min-w-0 flex-1">
             <span className="block type-name text-[var(--color-text-primary)] truncate">{workspaceAgentLabel(p)}</span>
             {/* Cut from the start: the end of a path is the part that differs. */}
-            <span className="block type-hint text-[var(--color-text-secondary)] truncate [direction:rtl] text-left" title={p.path}>
+            <span className="block type-hint text-[var(--color-text-secondary)] truncate [direction:rtl] text-left" title={tip(p.path)}>
               <bdi>{p.path}</bdi>
             </span>
           </span>
         ) : (
           <>
             <span className="type-name text-[var(--color-text-primary)] truncate min-w-0 flex-shrink-0 max-w-[45%]">{workspaceAgentLabel(p)}</span>
-            <span className="type-hint text-[var(--color-text-secondary)] truncate min-w-0 flex-1" title={p.path}>{p.path}</span>
+            <span className="type-hint text-[var(--color-text-secondary)] truncate min-w-0 flex-1" title={tip(p.path)}>{p.path}</span>
           </>
         )}
         <button
@@ -775,7 +777,7 @@ export function ProjectsSection(): React.JSX.Element {
               ? 'text-[var(--color-accent)]'
               : 'text-transparent group-hover:text-[var(--color-text-secondary)] group-focus-within:text-[var(--color-text-secondary)] focus-visible:text-[var(--color-text-secondary)] hover:!text-[var(--color-accent)]'
           }`}
-          title={p.pinned ? 'Unpin' : 'Pin to top'}
+          title={tip(p.pinned ? 'Unpin' : 'Pin to top')}
           aria-label={p.pinned ? `Unpin ${workspaceAgentLabel(p)}` : `Pin ${workspaceAgentLabel(p)} to top`}
           aria-pressed={Boolean(p.pinned)}
         >
@@ -1185,7 +1187,7 @@ export function ProjectsSection(): React.JSX.Element {
               <div className="px-4 py-5 flex items-center justify-between gap-4" data-testid="workspaces-load-error">
                 <div className="min-w-0">
                   <div className="type-row text-[var(--color-text-primary)]">Couldn&rsquo;t load your workspaces</div>
-                  <div className={SETTING_ROW_HINT} title={listError}>
+                  <div className={SETTING_ROW_HINT} title={tip(listError)}>
                     {PRODUCT_NAME} couldn&rsquo;t read the workspace list from this server, so nothing is shown here. Try again in a moment. If it keeps failing, restart {PRODUCT_NAME}.
                   </div>
                 </div>
@@ -1259,6 +1261,7 @@ function WorktreeFoldersOnDisk({
   project: ReturnType<typeof useProjectsStore.getState>['projects'][number]
   fetchProjects: () => Promise<void>
 }): React.JSX.Element {
+  const tip = useTip()
   const [diskWorktrees, setDiskWorktrees] = useState<
     Array<{ path: string; branch: string; isMain: boolean; isBare: boolean }>
   >([])
@@ -1345,7 +1348,7 @@ function WorktreeFoldersOnDisk({
           <div key={wt.path} className="flex items-center justify-between gap-6 px-4 py-3">
             <div className="flex-1 min-w-0">
               <div className={`${SETTING_ROW_LABEL} truncate`}>{wt.branch}</div>
-              <div className={`${SETTING_ROW_HINT} truncate`} title={wt.path}>
+              <div className={`${SETTING_ROW_HINT} truncate`} title={tip(wt.path)}>
                 {wt.path.length > 50 ? '…' + wt.path.slice(-47) : wt.path}
               </div>
               {reopenError?.path === wt.path && (
@@ -1391,6 +1394,7 @@ function ProjectDetail({
   assignProjectToGroup: (projectId: string, groupId: string | null) => Promise<void>
   fetchProjects: () => Promise<void>
 }): React.JSX.Element {
+  const tip = useTip()
   // The Org Chart group shows only while the server's Org Chart is on.
   const orgChartOn = useSettingsStore((s) => s.orgChart) === true
   // The Calls group ("Read call transcripts") shows only with voice rooms on.
@@ -1701,7 +1705,7 @@ function ProjectDetail({
           </span>
           <div className="min-w-0 flex-1">
             <h2 className="type-title text-[var(--color-text-primary)] truncate">{workspaceAgentLabel(project)}</h2>
-            <p className="type-hint text-[var(--color-text-secondary)] mt-0.5 truncate" title={project.path}>{project.path}</p>
+            <p className="type-hint text-[var(--color-text-secondary)] mt-0.5 truncate" title={tip(project.path)}>{project.path}</p>
           </div>
           {/* Side by side the actions share the name's line. */}
           {!onBack && workspaceActions}
@@ -3494,6 +3498,7 @@ interface K2AgentInfo {
 }
 
 function AgentKebabMenu({ onSettings, onDelete }: { onSettings: () => void; onDelete?: () => void }): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
@@ -3513,7 +3518,7 @@ function AgentKebabMenu({ onSettings, onDelete }: { onSettings: () => void; onDe
       <button
         onClick={() => setOpen(!open)}
         className="px-1 py-0.5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors no-drag cursor-pointer"
-        title="More options"
+        title={tip('More options')}
       >
         <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
           <circle cx="8" cy="3" r="1.5" />
@@ -4575,6 +4580,7 @@ interface SkillSummary {
 }
 
 function ProjectAgentsPanel({ projectPath, onOpenEditor }: { projectPath: string; onOpenEditor: (agentName: string) => void }): React.JSX.Element {
+  const tip = useTip()
   // `agents` drives the Workspace Manager subsection — it carries the
   // `isCoordinator`/role info the manager block needs. Phase 2.5 polish
   // (0.39.0h): the Skills list got promoted out of this panel into its
@@ -4633,7 +4639,7 @@ function ProjectAgentsPanel({ projectPath, onOpenEditor }: { projectPath: string
                     per-agent work queues. */}
                 <div className="flex items-center justify-end gap-1.5 type-hint flex-1 ml-2">
                   {wsInboxCount > 0 && (
-                    <span className="text-[var(--color-accent)]" title="Items in workspace inbox">{wsInboxCount} inbox</span>
+                    <span className="text-[var(--color-accent)]" title={tip('Items in workspace inbox')}>{wsInboxCount} inbox</span>
                   )}
                 </div>
               </div>
@@ -4654,7 +4660,7 @@ function ProjectAgentsPanel({ projectPath, onOpenEditor }: { projectPath: string
                   <button
                     onClick={() => onOpenEditor(manager.name)}
                     className="px-3 py-1.5 type-control text-[var(--color-accent)] bg-[var(--color-accent)]/10 hover:bg-[var(--color-accent)]/20 border border-[var(--color-accent)]/30 transition-colors no-drag cursor-pointer flex-shrink-0 self-end whitespace-nowrap"
-                    title="Manage workspace manager persona"
+                    title={tip('Manage workspace manager persona')}
                   >
                     Manage Persona
                   </button>

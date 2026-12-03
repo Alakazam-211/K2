@@ -36,6 +36,7 @@ import type { DesktopOs } from '@/lib/desktop-chrome'
 import { Button, Callout, Input, OverflowMenu, Surface, Tag, Toggle } from '@/components/ui'
 import { HALVES_MIN_WIDTH, ScrollEdge, halves, useCssWidth } from '../controls/halves'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** "Opens with ⇧⌘T …" with the chord this platform really uses. */
 export function defaultAgentLaunchCopy(os?: DesktopOs): string {
@@ -310,6 +311,7 @@ export function injectFlowSummary(steps: InjectFlowStep[]): string {
 const errorText = (err: unknown): string => (err instanceof Error && err.message ? err.message : String(err))
 
 function PresetsGroup(): React.JSX.Element {
+  const tip = useTip()
   const presets = usePresetsStore((s) => s.presets)
   const loaded = usePresetsStore((s) => s.presetsLoaded)
   const loadError = usePresetsStore((s) => s.presetsError)
@@ -454,7 +456,7 @@ function PresetsGroup(): React.JSX.Element {
       <div className="px-4 py-3 flex items-center justify-between gap-4" data-testid="presets-load-error" role="alert">
         <div className="min-w-0">
           <div className="type-row text-[var(--color-text-primary)]">Couldn’t load your presets</div>
-          <div className={SETTING_ROW_HINT} title={loadError}>
+          <div className={SETTING_ROW_HINT} title={tip(loadError)}>
             {PRODUCT_NAME} couldn’t read your presets, so the launch bar may be empty too. Try again in a moment.
           </div>
         </div>
@@ -661,6 +663,7 @@ function PresetRow({
   onDelete: () => void
   onMove: (dir: -1 | 1) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const on = Boolean(preset.enabled)
   // 0.46.13: the server's default model for this harness (`defaultModels`).
   const harness = presetModelHarness(preset.command)
@@ -676,7 +679,7 @@ function PresetRow({
           every other row's start. */}
       <span
         className="absolute left-0 top-0 bottom-0 w-4 flex items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] cursor-grab active:cursor-grabbing"
-        title="Drag to change the order"
+        title={tip('Drag to change the order')}
         onMouseDown={onGripMouseDown}
       >
         <GripIcon />
@@ -691,7 +694,7 @@ function PresetRow({
           {!preset.isBuiltIn && <Tag tone="muted">Custom</Tag>}
           <SaveNote state={saved ? 'saved' : 'idle'} />
         </div>
-        <code className="block type-hint font-mono text-[var(--color-text-secondary)] truncate mt-0.5" title={preset.command}>
+        <code className="block type-hint font-mono text-[var(--color-text-secondary)] truncate mt-0.5" title={tip(preset.command)}>
           {preset.command}
         </code>
         {harness ? <DefaultModelField harness={harness} /> : null}

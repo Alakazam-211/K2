@@ -56,6 +56,7 @@ import {
 } from '@/components/ui/SearchableAgentList'
 import { AgentListStatus } from '@/components/ui/AgentListStatus'
 import { useDismiss, type DismissReason } from '@/hooks/useDismiss'
+import { useTip } from '@/lib/tip'
 
 export interface AddConnectionPickerProps {
   /** The workspace we add connections FOR (hidden from This server). */
@@ -149,6 +150,7 @@ export function AddConnectionPicker({
   onClose,
   anchorRef,
 }: AddConnectionPickerProps): React.JSX.Element {
+  const tip = useTip()
   const projects = useProjectsStore((s) => s.projects)
   const avatarCache = useHomeAvatarStore((s) => s.cached)
   const [result, setResult] = useState<ConnectionServersResult | null>(null)
@@ -416,7 +418,7 @@ export function AddConnectionPicker({
         count: s.status === 'ok' ? undefined : null,
         dim: s.status === 'offline' || s.status === 'rejected',
         headerExtra: s.repair_recommended ? (
-          <span className="type-hint text-[var(--color-status-warn-text)] truncate" title={REPAIR_RECOMMENDED_HINT} data-repair-hint="">
+          <span className="type-hint text-[var(--color-status-warn-text)] truncate" title={tip(REPAIR_RECOMMENDED_HINT)} data-repair-hint="">
             ⚠ older pairing ·{' '}
             <button
               type="button"
@@ -447,6 +449,7 @@ export function AddConnectionPicker({
     avatarCache,
     retry,
     loadAll,
+    tip,
   ])
 
   const selfName = projectsById.get(projectId)?.name ?? 'this workspace'

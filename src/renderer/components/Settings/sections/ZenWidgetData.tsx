@@ -51,6 +51,7 @@ import { Button, OverflowMenu, Surface } from '@/components/ui'
 import { SettingsLoadState, SETTING_ROW_HINT } from '../controls/SettingControls'
 import { ZenWidgetFilesLine, ZenWidgetRestorePanel, saveBytes, zenDataZip } from './ZenWidgetDataRestore'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 const MUTED = 'type-hint text-[var(--color-text-secondary)]'
 
@@ -265,6 +266,7 @@ function GrantList({
   detail: GardenShowResponse
   reload: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const act = useAction()
   const rows = detail.grants
   const plain = rows.filter((g) => !g.admin)
@@ -317,7 +319,7 @@ function GrantList({
             {subjectText(g)} · {g.level} · {g.prefix || 'everything'}
             <span className={`${MUTED} ml-1`}>by {madeByText(g, rows)}</span>
             {g.subjectKind === 'project' ? (
-              <span className={`${MUTED} ml-1`} title="Any agent can join a project, so this grant is a convenience, not a wall.">
+              <span className={`${MUTED} ml-1`} title={tip('Any agent can join a project, so this grant is a convenience, not a wall.')}>
                 (convenience: any agent can join a project)
               </span>
             ) : null}

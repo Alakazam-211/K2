@@ -45,6 +45,7 @@ import { ConfirmSheet } from './AccessDialogs'
 import { AppAccessDialog, CreateKeyDialog, type CreatedKey } from './ApiKeyDialogs'
 import { useActiveHostRole } from './useActiveHostRole'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export { hireConfirmCopy } from './ApiKeyDialogs'
 
@@ -389,6 +390,7 @@ function KeyRow({
   onAction?: (a: Action) => void
   onAppAccess?: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const state = keyState(k)
   const name = keyName(k)
   const status = k.scope === 'status'
@@ -416,7 +418,7 @@ function KeyRow({
     <div
       className={`px-4 py-3 ${state === 'revoked' ? '' : SETTING_LIST_ROW_HOVER}`}
       data-testid={`api-key-row-${k.id}`}
-      title={`Key ID: ${k.id}`}
+      title={tip(`Key ID: ${k.id}`)}
     >
       <div className="flex items-start justify-between gap-6">
         <div className="flex-1 min-w-0">

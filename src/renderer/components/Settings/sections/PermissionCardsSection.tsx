@@ -74,6 +74,7 @@ import {
   CardAnswerRecord,
   GeneralCardsServerRow,
 } from './CardTiersRows'
+import { useTip } from '@/lib/tip'
 
 export const PERMISSION_CARDS_MANIFEST: SettingEntry[] = [
   {
@@ -316,6 +317,7 @@ export function PermissionAsksProvider({
  *  Drawn as the shared tag (warn tone) so it reads like the tags around it,
  *  with the shared focus ring. */
 export function AskedChip({ row }: { row: string }): React.JSX.Element | null {
+  const tip = useTip()
   const ctx = useContext(AsksContext)
   if (!ctx) return null
   const asks = asksForRow(ctx.pending, ctx.handle, row)
@@ -332,7 +334,7 @@ export function AskedChip({ row }: { row: string }): React.JSX.Element | null {
       onClick={() => {
         openPermissionCard(first.agent)
       }}
-      title={`${first.agent} asked for this (${first.setting}). Opens its card in the agent's Thread.`}
+      title={tip(`${first.agent} asked for this (${first.setting}). Opens its card in the agent's Thread.`)}
       className="k2-tag type-hint font-medium relative ml-2 align-middle cursor-pointer no-drag hover:brightness-110"
     >
       Asked for this

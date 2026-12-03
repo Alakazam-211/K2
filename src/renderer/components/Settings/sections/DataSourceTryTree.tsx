@@ -6,12 +6,14 @@
 import React, { useState } from 'react'
 import type { SourceTryResponse, TryTreeNode } from '@/lib/sources/sources-types'
 import { muted, sampleText } from './data-sources-ui'
+import { useTip } from '@/lib/tip'
 
 function depth(pointer: string): number {
   return pointer === '' ? 0 : pointer.split('/').length - 1
 }
 
 export function DataSourceTryTree({ nodes, truncated }: { nodes: TryTreeNode[]; truncated: boolean }): React.JSX.Element {
+  const tip = useTip()
   const [copied, setCopied] = useState<string | null>(null)
   if (nodes.length === 0) return <p className={`type-hint ${muted}`}>No shape to show.</p>
   return (
@@ -22,7 +24,7 @@ export function DataSourceTryTree({ nodes, truncated }: { nodes: TryTreeNode[]; 
           <button
             key={n.pointer}
             type="button"
-            title="Copy this pointer"
+            title={tip('Copy this pointer')}
             className="block w-full text-left hover:bg-[var(--color-bg-elevated)] cursor-pointer"
             style={{ paddingLeft: `${Math.min(depth(n.pointer), 10) * 10}px` }}
             onClick={() => {

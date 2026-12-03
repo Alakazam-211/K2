@@ -1,6 +1,7 @@
 import React from 'react'
 import { Surface } from '@/components/ui'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 // Context management stack (prd-context-hamburger-v1): always-on AGENTS.md is a
 // stack of markdown sources — pinned (AGENT + PROJECT + Tooling) plus
@@ -44,13 +45,14 @@ function Dot({ kind }: { kind: Kind }): React.JSX.Element {
 
 /** One box in the diagram: what it is, where it lives, why. */
 function Box({ kind, title, path, note }: { kind: Kind; title: string; path?: string; note?: string }): React.JSX.Element {
+  const tip = useTip()
   return (
     <Surface chamfer material="raised" role2="elevated" className="px-3 py-2 min-w-0">
       <div className="flex items-center gap-2 min-w-0">
         <Dot kind={kind} />
         <span className="type-row text-[var(--color-text-primary)] truncate">{title}</span>
       </div>
-      {path && <div className="type-hint font-mono text-[var(--color-text-secondary)] mt-0.5 truncate" title={path}>{path}</div>}
+      {path && <div className="type-hint font-mono text-[var(--color-text-secondary)] mt-0.5 truncate" title={tip(path)}>{path}</div>}
       {note && <div className="type-hint text-[var(--color-text-secondary)] mt-0.5 leading-snug">{note}</div>}
     </Surface>
   )

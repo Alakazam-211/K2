@@ -100,6 +100,7 @@ import { CLI_NAME, PRODUCT_NAME, OFFERS_RELEASE_REPO, RELEASES_URL_PREFIX } from
 import { K5BridgeSettingsRowLazy } from '@/lib/k5-bridge/entry'
 import { keepRunningInCog, keepRunningOnLocal, LOCAL_SETTINGS_IO, type SettingsIo } from './keep-running'
 import { profilePanelOn } from '../ProfilePanel/profile-panel-flag'
+import { useTip } from '@/lib/tip'
 
 export const GENERAL_MANIFEST: SettingEntry[] = [
   { id: 'general.app-version', section: 'general', group: 'Server', label: `${PRODUCT_NAME} app`, description: `The ${PRODUCT_NAME} version on this computer: check for, download and install updates`, keywords: ['update', 'upgrade', 'version', 'check', 'release', 'download', 'install', 'app version'] },
@@ -1090,6 +1091,7 @@ function formatUptime(secs: number): string {
 }
 
 function DaemonRow(): React.JSX.Element {
+  const tip = useTip()
   const [status, setStatus] = useState<DaemonStatusState | null>(null)
   const [busy, setBusy] = useState<null | 'install' | 'restart'>(null)
   const [error, setError] = useState<string | null>(null)
@@ -1193,7 +1195,7 @@ function DaemonRow(): React.JSX.Element {
       label={`${PRODUCT_NAME} server`}
       settingId="general.daemon"
       hint={
-        <span title={status?.state === 'running' ? `PID ${status.pid}, port ${status.port}` : undefined}>
+        <span title={tip(status?.state === 'running' ? `PID ${status.pid}, port ${status.port}` : undefined)}>
           <span className="inline-flex items-center gap-1.5 align-middle">
             <StatusDot tone={tone} />
             <HealthWord tone={tone}>{word}</HealthWord>
@@ -1208,7 +1210,7 @@ function DaemonRow(): React.JSX.Element {
               <Callout tone="error" role="alert">
                 {/* The raw reason ("connection refused") stays on hover for
                     troubleshooting; the sentence says it plainly. */}
-                <p className="type-hint break-words" title={status.reason || undefined}>
+                <p className="type-hint break-words" title={tip(status.reason || undefined)}>
                   The {PRODUCT_NAME} server is installed but isn&apos;t answering. Restart it; if it still doesn&apos;t answer, the
                   log says why.
                 </p>

@@ -4,7 +4,7 @@
 // only is never offered by the switcher (nor Cmd+L, which opens it). The
 // other servers stay, and the hint is all it takes before any check.
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import { act, cleanup, render } from '@testing-library/react'
 import { useConnectHostStore, type ConnectHost } from '@/stores/connect-host'
 import { useServerSwitcherStore } from '@/stores/server-switcher'
@@ -68,4 +68,10 @@ describe('the switcher and Voice & Chat only servers', () => {
     expect(useConnectHostStore.getState().hosts[0].access).toBeUndefined()
     expect(has()).toBe(true)
   })
+})
+
+// The earlier top bar: these tests are about it. The Home | Server bar is on
+// by default; '0' on this computer turns it off (stores/nav-mode.ts).
+beforeEach(() => {
+  localStorage.setItem('k2.nav.homeServer', '0')
 })

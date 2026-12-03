@@ -161,6 +161,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  localStorage.removeItem(NAV_HOME_SERVER_KEY)
 })
 
 describe('page switch chords', () => {
@@ -202,7 +203,9 @@ describe('page switch chords', () => {
     expect(usePageViewStore.getState().page).toBe('projects')
   })
 
-  it('Shift or a missing modifier is not the chord; ⌃⌘7–9 and ⌃⌘0 pick nothing', () => {
+  it('Shift or a missing modifier is not the chord; ⌃⌘7–9 (and ⌃⌘0 with the Home | Server bar off) pick nothing', () => {
+    // ⌃⌘0 swaps the Home | Server bar while it is on (its own describe below).
+    localStorage.setItem(NAV_HOME_SERVER_KEY, '0')
     press('Digit1', { ctrl: true, meta: true, shift: true })
     press('Digit1', { ctrl: true })
     press('Digit5', { ctrl: true, meta: true, shift: true })

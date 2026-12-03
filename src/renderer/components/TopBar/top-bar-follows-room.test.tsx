@@ -696,3 +696,9 @@ describe('server switcher label (Z20, Q4, T3.5)', () => {
     expect(h.gets.filter((c) => !isWindow(c.scope))).toHaveLength(0)
   })
 })
+
+// The earlier top bar: these tests are about it. The Home | Server bar is on
+// by default; '0' on this computer turns it off (stores/nav-mode.ts).
+beforeEach(() => {
+  localStorage.setItem('k2.nav.homeServer', '0')
+})

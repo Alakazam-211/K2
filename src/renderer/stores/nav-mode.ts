@@ -1,12 +1,11 @@
-// The Home | Server top bar (variant F), behind its switch.
+// The Home | Server top bar (variant F), on by default.
 //
-// The switch: `k2.nav.homeServer` in this computer's storage ('1' on; off by
-// default), through the per-computer flag helper. It only applies in a window
-// that shows pages (not Focus or ticket windows, not the hosted web client),
-// which is where Zen exists too. Off, every bar is today's.
-//
-// Turn it on from the web inspector (Settings → General → Developer tools):
-//   localStorage.setItem('k2.nav.homeServer', '1'); location.reload()
+// The switch: `k2.nav.homeServer` in this computer's storage, through the
+// per-computer flag helper: missing (or '1') is on, '0' is off. Settings →
+// General → This computer → "Home and Server top bar" sets it. It only
+// applies in a window that shows pages (not Focus or ticket windows, not the
+// hosted web client), which is where Zen exists too. Off, or where it doesn't
+// apply, every bar is the earlier one.
 //
 // The mode: Home is you across your servers (Chats, Projects, Tickets, Mail,
 // and Gardens, which enters Zen); Server is one server (Agents, Projects,
@@ -23,16 +22,23 @@ import { readLocalFlag, useLocalFlag } from '@/lib/editor/local-flag'
 import { zenAvailable } from '@/lib/zen/zen-platform'
 
 export const NAV_HOME_SERVER_KEY = 'k2.nav.homeServer'
+/** The bar's default: on (an unset switch is on; '0' turns it off). */
+export const NAV_HOME_SERVER_DEFAULT = true
 
 /** Is the Home | Server bar on in this window? Follows the switch live. */
 export function useHomeServerNav(): boolean {
-  const [on] = useLocalFlag(NAV_HOME_SERVER_KEY)
+  const [on] = useLocalFlag(NAV_HOME_SERVER_KEY, NAV_HOME_SERVER_DEFAULT)
   return on && zenAvailable()
+}
+
+/** The switch itself (Settings), whether or not this window can show the bar. */
+export function useHomeServerNavSwitch(): [boolean, (on: boolean) => void] {
+  return useLocalFlag(NAV_HOME_SERVER_KEY, NAV_HOME_SERVER_DEFAULT)
 }
 
 /** Non-reactive read, for key and click handlers. */
 export function homeServerNavOn(): boolean {
-  return readLocalFlag(NAV_HOME_SERVER_KEY) && zenAvailable()
+  return readLocalFlag(NAV_HOME_SERVER_KEY, NAV_HOME_SERVER_DEFAULT) && zenAvailable()
 }
 
 export type NavMode = 'home' | 'server'

@@ -4,7 +4,7 @@
 // headset, then the divider). With the roster hidden it still shows, with
 // its own divider; two dividers never touch.
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@tauri-apps/api/event', () => ({
@@ -67,4 +67,10 @@ describe('the headset in the top bar', () => {
     expect(items.slice(0, 3)).toEqual(['voice', 'pipe', 'usage'])
     expect(items.filter((it, i) => it === 'pipe' && items[i + 1] === 'pipe')).toEqual([])
   })
+})
+
+// The earlier top bar: these tests are about it. The Home | Server bar is on
+// by default; '0' on this computer turns it off (stores/nav-mode.ts).
+beforeEach(() => {
+  localStorage.setItem('k2.nav.homeServer', '0')
 })

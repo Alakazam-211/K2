@@ -88,7 +88,8 @@ function hasIcon(el: Element): boolean {
 
 function switchOn(on: boolean): void {
   if (on) localStorage.setItem(NAV_HOME_SERVER_KEY, '1')
-  else localStorage.removeItem(NAV_HOME_SERVER_KEY)
+  // Off is '0' (unset is on since 0.47.0).
+  else localStorage.setItem(NAV_HOME_SERVER_KEY, '0')
 }
 
 beforeEach(() => {

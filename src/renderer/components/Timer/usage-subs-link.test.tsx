@@ -147,3 +147,9 @@ describe('Usage: Open Subs / Tokens on the shown server', () => {
     expect(screen.queryByTestId('subscription-usage-open-subs')).toBeNull()
   })
 })
+
+// The earlier top bar: these tests are about it. The Home | Server bar is on
+// by default; '0' on this computer turns it off (stores/nav-mode.ts).
+beforeEach(() => {
+  localStorage.setItem('k2.nav.homeServer', '0')
+})

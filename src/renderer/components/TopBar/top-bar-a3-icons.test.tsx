@@ -10,7 +10,7 @@
 // tabs, Settings cog, server switcher, Admin profile and the Keep awake
 // mug's fill levels are covered in their own test files.
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn(async () => null) }))
 vi.mock('@/lib/daemon-cli', () => ({
@@ -307,4 +307,10 @@ describe('the clock, mug and Help draw A3 icons', () => {
     for (const cls of TOP_BAR_ICON_ACTIVE_CLASS.split(' ')) expect([cls, button.classList.contains(cls)]).toEqual([cls, true])
     expect(button.classList.contains('text-[var(--color-text-secondary)]')).toBe(false)
   })
+})
+
+// The earlier top bar: these tests are about it. The Home | Server bar is on
+// by default; '0' on this computer turns it off (stores/nav-mode.ts).
+beforeEach(() => {
+  localStorage.setItem('k2.nav.homeServer', '0')
 })

@@ -5,7 +5,7 @@
 // Wiki/library tab; it was first through 0.46.2). Selecting Home sets the page and does not open
 // Settings; from Settings it closes Settings first (same as every tab).
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 
 const h = vi.hoisted(() => {
@@ -503,4 +503,10 @@ describe('PageTabs — no sync badge on the Home tab', () => {
       cleanup()
     }
   })
+})
+
+// The earlier top bar: these tests are about it. The Home | Server bar is on
+// by default; '0' on this computer turns it off (stores/nav-mode.ts).
+beforeEach(() => {
+  localStorage.setItem('k2.nav.homeServer', '0')
 })

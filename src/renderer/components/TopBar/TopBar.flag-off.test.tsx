@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 //
 // Today's top bar, recorded before the Home | Server bar was built behind its
-// switch (home-server-bar.ts). With the switch off, nothing a person sees may
-// change: the same elements, in the same order, with the same names. The
+// switch (home-server-bar.ts). With the switch off ('0' on this computer; the
+// bar is on by default since 0.47.0), nothing a person sees may change: the same elements, in the same order, with the same names. The
 // snapshots below were taken from the bar as it was, so any drift fails here.
 //
 // The leaf buttons (timer, usage, help and so on) are stubs: they are not part
@@ -12,7 +12,7 @@
 // built from the same three parts, PageTabs, ServerSwitcher and
 // TopBarUtilities, in that order; the third case renders exactly that.
 
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { act, cleanup, render } from '@testing-library/react'
@@ -167,12 +167,19 @@ describe('the top bar with the Home | Server switch off is today\'s bar', () => 
     }
   })
 
-  it('the switch is off unless this computer stored "1"', async () => {
+  it('the switch is on unless this computer stored "0" (on by default since 0.47.0)', async () => {
     const { homeServerNavOn, NAV_HOME_SERVER_KEY } = await import('@/stores/nav-mode')
-    expect(homeServerNavOn()).toBe(false)
+    localStorage.removeItem(NAV_HOME_SERVER_KEY)
+    expect(homeServerNavOn()).toBe(true)
     localStorage.setItem(NAV_HOME_SERVER_KEY, '0')
     expect(homeServerNavOn()).toBe(false)
     localStorage.setItem(NAV_HOME_SERVER_KEY, '1')
     expect(homeServerNavOn()).toBe(true)
   })
+})
+
+// The earlier top bar: these tests are about it. The Home | Server bar is on
+// by default; '0' on this computer turns it off (stores/nav-mode.ts).
+beforeEach(() => {
+  localStorage.setItem('k2.nav.homeServer', '0')
 })

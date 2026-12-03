@@ -8,11 +8,14 @@
 # first (release.sh Steps 9–10.6, never Latest); then this script
 #   dl        puts every file of v<version> on dl.k5.dev, write-once under
 #             download/v<version>/, then the two pointers (latest.json,
-#             daemon-latest.json; each .minisig first when given), and reads
+#             daemon-latest.json: the release's, with its GitHub download
+#             URLs turned into the brand's download base, see feed_copies;
+#             each .minisig first when given), and reads
 #             EVERY file back over its public URL: the versioned files, the
 #             pointers at the brand's own feed URLs, and every https URL the
 #             two manifests name, each compared by sha256 with the release's;
-#   github    puts the same two manifests on the k5-feed tag of the release
+#   github    puts the same two pointer files (byte for byte what dl.k5.dev
+#             serves) on the k5-feed tag of the release
 #             repo (a prerelease, never Latest): the GitHub fallback K5 reads
 #             when dl.k5.dev is down (Rosson 12-03; only ever K5's own tag,
 #             never releases/latest, never k2-feed), and reads them back;
@@ -126,22 +129,57 @@ fetch() {
 
 sha() { shasum -a 256 "$1" | awk '{print $1}'; }
 
-# check_local <dir> <version>: see the header.
+# feed_copies <dir> <out> <version>: the feed's copies of v<version>'s two
+# manifests. release.sh writes them with the GitHub release's URLs (as for
+# K2: Steps 8, 8.5, sign-daemon.sh, the Windows patch); the copies name the
+# same files at the brand's download base instead: every string that starts
+# https://github.com/<a release repo name>/releases/download/v<version>/
+# becomes <feeds.downloads>/v<version>/ (the file name, which the update
+# signatures name, is unchanged). Nothing else in them changes.
+feed_copies() {
+    local dir="$1" out="$2" v="$3" f
+    mkdir -p "$out"
+    for f in $POINTERS; do
+        [ -f "$dir/$f" ] || die "$f is missing from v$v"
+        py - "$dir/$f" "$out/$f" "$DOWNLOADS/v$v/" "$v" $K2_RELEASE_REPO_NAMES <<'PY' || die "can't make the feed's copy of $f"
+import json, sys
+src, dst, base, v, repos = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5:]
+olds = ["https://github.com/%s/releases/download/v%s/" % (r, v) for r in repos]
+def walk(x):
+    if isinstance(x, dict):
+        return {k: walk(y) for k, y in x.items()}
+    if isinstance(x, list):
+        return [walk(y) for y in x]
+    if isinstance(x, str):
+        for o in olds:
+            if x.startswith(o):
+                return base + x[len(o):]
+    return x
+m = json.load(open(src))
+with open(dst, "w") as f:
+    json.dump(walk(m), f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
+    done
+}
+
+# check_local <files dir> <version> <manifests dir>: see the header (the
+# manifests checked are the feed's copies).
 check_local() {
-    local dir="$1" v="$2" f got
+    local dir="$1" v="$2" mdir="$3" f got
     printf '%s\n' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "not a version: '$v' (x.y.z)"
     ver_ge "$v" "$FIRST_K5" || die "$v is a K2 version: K5's feeds carry $FIRST_K5 and above only"
     for f in $POINTERS; do
-        [ -f "$dir/$f" ] || die "$f is missing from v$v"
-        got="$(py -c 'import json,sys; v=json.load(open(sys.argv[1])).get("version"); print(v if isinstance(v,str) else "")' "$dir/$f")" \
+        [ -f "$mdir/$f" ] || die "$f is missing from v$v"
+        got="$(py -c 'import json,sys; v=json.load(open(sys.argv[1])).get("version"); print(v if isinstance(v,str) else "")' "$mdir/$f")" \
             || die "$f is not JSON"
         [ "$got" = "$v" ] || die "$f names version '$got', not $v"
     done
     # Every https URL in the manifests: at the brand's download base for
     # this version, and the file is here.
-    py - "$dir" "$DOWNLOADS/v$v/" $POINTERS <<'PY' || die "the manifests point outside v$v's files at the brand's download base (above)"
+    py - "$dir" "$DOWNLOADS/v$v/" "$mdir" $POINTERS <<'PY' || die "the manifests point outside v$v's files at the brand's download base (above)"
 import json, os, sys
-d, base, names = sys.argv[1], sys.argv[2], sys.argv[3:]
+d, base, md, names = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4:]
 bad = []
 def urls(x):
     if isinstance(x, dict):
@@ -151,7 +189,7 @@ def urls(x):
     elif isinstance(x, str) and x.startswith("https://"):
         yield x
 for n in names:
-    m = json.load(open(os.path.join(d, n)))
+    m = json.load(open(os.path.join(md, n)))
     m.pop("successor", None)
     for u in urls(m):
         if not u.startswith(base) or "/" in u[len(base):] or not u[len(base):]:
@@ -219,7 +257,7 @@ brand
 
 if [ "$cmd" = local ]; then
     [ $# -eq 2 ] || usage
-    check_local "$1" "$2"
+    feed_copies "$1" "$WORK/feed" "$2"; check_local "$1" "$2" "$WORK/feed"
     echo "k5-feed: the files in $1 are K5 v$2's, every file the manifests name is there"
     exit 0
 fi
@@ -243,7 +281,7 @@ k2_is_release_repo "$REPO" || die "$REPO is not the release repo ($K2_RELEASE_RE
 case "$cmd" in
 files)
     release_files "$VERSION" "$DIR"
-    check_local "$DIR" "$VERSION"
+    feed_copies "$DIR" "$WORK/feed" "$VERSION"; check_local "$DIR" "$VERSION" "$WORK/feed"
     (cd "$DIR" && ls -1 | LC_ALL=C sort)
     exit 0 ;;
 
@@ -256,6 +294,7 @@ github)
         [ "$got" = "$VERSION" ] || die "v$VERSION's $f names '$got'"
     done
     ver_ge "$VERSION" "$FIRST_K5" || die "$VERSION is a K2 version: the $FEED_TAG tag carries K5 releases only"
+    feed_copies "$WORK/rel" "$WORK/feed" "$VERSION"
     if gh release view "$FEED_TAG" -R "$REPO" >/dev/null 2>&1; then
         if gh release download "$FEED_TAG" -R "$REPO" -p latest.json -D "$WORK/cur" --clobber 2>/dev/null; then
             now="$(py -c 'import json,sys; print(json.load(open(sys.argv[1])).get("version",""))' "$WORK/cur/latest.json" 2>/dev/null || true)"
@@ -277,25 +316,25 @@ github)
             --notes "K5's update feed on GitHub: the newest K5 release's latest.json and daemon-latest.json. K5 reads these only when dl.k5.dev doesn't answer. Not a release to download." \
             || die "couldn't create the $FEED_TAG release on $REPO"
     fi
-    gh release upload "$FEED_TAG" -R "$REPO" --clobber "$WORK/rel/latest.json" "$WORK/rel/daemon-latest.json" \
+    gh release upload "$FEED_TAG" -R "$REPO" --clobber "$WORK/feed/latest.json" "$WORK/feed/daemon-latest.json" \
         || die "couldn't upload to $FEED_TAG"
     gh release download "$FEED_TAG" -R "$REPO" -p latest.json -p daemon-latest.json -D "$WORK/back" --clobber \
         || die "couldn't read $FEED_TAG back"
     for f in $POINTERS; do
-        cmp -s "$WORK/rel/$f" "$WORK/back/$f" || die "$FEED_TAG/$f is not what was uploaded"
+        cmp -s "$WORK/feed/$f" "$WORK/back/$f" || die "$FEED_TAG/$f is not what was uploaded"
     done
     echo "k5-feed: $FEED_TAG now carries v$VERSION ($POINTERS), read back; K5's GitHub fallback reads it"
     exit 0 ;;
 
 dl)
     release_files "$VERSION" "$DIR"
-    check_local "$DIR" "$VERSION"
+    feed_copies "$DIR" "$WORK/feed" "$VERSION"; check_local "$DIR" "$VERSION" "$WORK/feed"
     if [ -n "$SIGS" ]; then
         # shellcheck source=scripts/lib/sign-updater.sh
         source "$HERE/lib/sign-updater.sh"
         for p in $POINTERS; do
             [ -f "$SIGS/$p.minisig" ] || die "--pointer-sigs: $SIGS/$p.minisig is missing"
-            k2u_verify_u2 "$DIR/$p" "$SIGS/$p.minisig" "$p" "$VERSION" >/dev/null \
+            k2u_verify_u2 "$WORK/feed/$p" "$SIGS/$p.minisig" "$p" "$VERSION" >/dev/null \
                 || die "$SIGS/$p.minisig is not the U2 signature of v$VERSION's $p (file:$p, version:$VERSION)"
         done
     fi
@@ -318,7 +357,7 @@ dl)
         if [ -n "$SIGS" ]; then
             put "$p.minisig" "$SIGS/$p.minisig" || die "$p.minisig was refused (above); $p was not moved"
         fi
-        put "$p" "$DIR/$p" || die "$p was refused (above)"
+        put "$p" "$WORK/feed/$p" || die "$p was refused (above)"
     done
     rm -f "$AUTH"
     echo "k5-feed: uploaded $n files and $POINTERS; reading every one back over https://$DL_HOST ..."
@@ -333,7 +372,7 @@ dl)
     done <<<"$files"
     for pair in "latest.json $APP_FEED" "daemon-latest.json $DAEMON_FEED"; do
         p="${pair%% *}"; u="${pair#* }"
-        if fetch "$u" "$WORK/back/p" && cmp -s "$WORK/back/p" "$DIR/$p"; then
+        if fetch "$u" "$WORK/back/p" && cmp -s "$WORK/back/p" "$WORK/feed/$p"; then
             echo "  ✓ $u is v$VERSION's $p"
         else
             echo "  ✗ $u is not v$VERSION's $p (installs read this URL)" >&2; bad=1
@@ -349,7 +388,7 @@ dl)
         if fetch "$u" "$WORK/back/u" && [ "$(sha "$WORK/back/u")" = "$(sha "$DIR/$name")" ]; then :; else
             echo "  ✗ $u (named in the manifests) is missing or not v$VERSION's $name" >&2; bad=1
         fi
-    done < <(py - "$DIR" $POINTERS <<'PY'
+    done < <(py - "$WORK/feed" $POINTERS <<'PY'
 import json, os, sys
 d = sys.argv[1]
 seen = set()

@@ -30,6 +30,8 @@ mkdir -p "$FAKE" "$WEB" "$STUBS"
 REPO="Alakazam-211/K2"
 V=0.47.0
 DL="https://dl.k5.dev/k5/releases/download"
+GH="https://github.com/Alakazam-211/K2/releases/download"
+GH2="https://github.com/AlakazamLabs/K5/releases/download"
 
 # The repo copy the script runs from (its tag v0.47.0 is the release commit).
 mkdir -p "$R/scripts/lib" "$R/crates/k2-release-keys/src" "$R/brand"
@@ -141,8 +143,8 @@ release() {
     echo "dmg $v" >"$d/K5_${v}_aarch64.dmg"
     echo "daemon $v" >"$d/k2-daemon-linux-x86_64"; echo "sig2" >"$d/k2-daemon-linux-x86_64.sig2"
     printf '%064d  K5_%s_amd64.deb\n' 0 "$v" >"$d/SHA256SUMS-linux-x86_64.txt"
-    printf '{"version":"%s","platforms":{"darwin-aarch64":{"url":"%s/v%s/K5.app.tar.gz","signature":"s"}}}\n' "$v" "$DL" "$v" >"$d/latest.json"
-    printf '{"version":"%s","artifacts":{"linux-x86_64":{"url":"%s/v%s/k2-daemon-linux-x86_64","sig2":"%s/v%s/k2-daemon-linux-x86_64.sig2"}}}\n' "$v" "$DL" "$v" "$DL" "$v" >"$d/daemon-latest.json"
+    printf '{"version":"%s","platforms":{"darwin-aarch64":{"url":"%s/v%s/K5.app.tar.gz","signature":"s"}}}\n' "$v" "$GH" "$v" >"$d/latest.json"
+    printf '{"version":"%s","artifacts":{"linux-x86_64":{"url":"%s/v%s/k2-daemon-linux-x86_64","sig2":"%s/v%s/k2-daemon-linux-x86_64.sig2"}}}\n' "$v" "$GH" "$v" "$GH2" "$v" >"$d/daemon-latest.json"
 }
 run() { # run [env...] -- args
     local envs=()
@@ -180,7 +182,7 @@ release 0.46.20
 run "${K5[@]}" -- local "$FAKE/v0.46.20" 0.46.20
 refused "a K2 version is refused" "is a K2 version"
 release "$V"
-python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["platforms"]["darwin-aarch64"]["url"]="https://github.com/Alakazam-211/K2/releases/download/v0.47.0/K5.app.tar.gz"; json.dump(m,open(sys.argv[1],"w"))' "$FAKE/v$V/latest.json"
+python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["platforms"]["darwin-aarch64"]["url"]="https://github.com/Someone/Fork/releases/download/v0.47.0/K5.app.tar.gz"; json.dump(m,open(sys.argv[1],"w"))' "$FAKE/v$V/latest.json"
 run "${K5[@]}" -- local "$FAKE/v$V" "$V"
 refused "a manifest URL off the brand's download base is refused (installs would never fetch it from dl.k5.dev)" "not a file under"
 release "$V"
@@ -201,6 +203,21 @@ refused "no token file: refused before any upload" "K5_DL_TOKEN_FILE"
 [ "$(puts)" = 0 ] && ok "  (and nothing was uploaded)" || bad "uploaded without a token"
 run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
 [ "$RC" -eq 0 ] && ok "dl: exit 0" || { bad "dl: exit $RC"; show "$OUT"; }
+mkdir -p "$WORK/feedcopy"
+cp "$WEB/dl.k5.dev/k5/releases/latest/download/latest.json" "$WEB/dl.k5.dev/k5/releases/latest/download/daemon-latest.json" "$WORK/feedcopy/"
+python3 -I - "$WORK/feedcopy" "$FAKE/v$V" "$DL/v$V" <<'PY' && ok "the pointers name the files at dl.k5.dev (both repo names' GitHub URLs turned), nothing else changed" || bad "the pointers' URLs"
+import json, sys
+fc, rel, base = sys.argv[1:]
+a = json.load(open(fc + "/latest.json")); d = json.load(open(fc + "/daemon-latest.json"))
+assert a["platforms"]["darwin-aarch64"]["url"] == base + "/K5.app.tar.gz", a
+assert d["artifacts"]["linux-x86_64"]["url"] == base + "/k2-daemon-linux-x86_64", d
+assert d["artifacts"]["linux-x86_64"]["sig2"] == base + "/k2-daemon-linux-x86_64.sig2", d
+ra = json.load(open(rel + "/latest.json"))
+ra["platforms"]["darwin-aarch64"]["url"] = a["platforms"]["darwin-aarch64"]["url"]
+assert ra == a, (ra, a)
+PY
+cmp -s "$FAKE/v$V/latest.json" "$WEB/dl.k5.dev/k5/releases/download/v$V/latest.json" \
+    && ok "the versioned latest.json is the release's own file" || bad "the versioned latest.json"
 [ "$(puts)" = 10 ] && ok "8 files + 2 pointers uploaded" || { bad "uploads: $(puts)"; show "$(cat "$LOG")"; }
 last_file="$(grep -n '^curl PUT .*/download/' "$LOG" | tail -n1 | cut -d: -f1)"
 first_ptr="$(grep -n '^curl PUT https://api.dl.test/feeds/k5/[a-z-]*latest.json$' "$LOG" | head -n1 | cut -d: -f1)"
@@ -250,7 +267,7 @@ run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO"
 refused "a signature-required feed refuses unsigned pointers" "signature_required"
 mkdir -p "$WORK/psigs"
 for p in latest.json daemon-latest.json; do
-    minisign -S -s "$WORK/u2.key" -m "$FAKE/v$V/$p" -x "$WORK/psigs/$p.minisig" -t "timestamp:1"$'\t'"file:$p"$'\t'"version:$V" >/dev/null 2>&1 </dev/null
+    minisign -S -s "$WORK/u2.key" -m "$WORK/feedcopy/$p" -x "$WORK/psigs/$p.minisig" -t "timestamp:1"$'\t'"file:$p"$'\t'"version:$V" >/dev/null 2>&1 </dev/null
 done
 rm -rf "$WEB"; mkdir -p "$WEB"
 run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO" --pointer-sigs "$WORK/psigs"
@@ -259,7 +276,7 @@ s="$(grep -n '^curl PUT https://api.dl.test/feeds/k5/latest.json.minisig$' "$LOG
 p="$(grep -n '^curl PUT https://api.dl.test/feeds/k5/latest.json$' "$LOG" | cut -d: -f1)"
 [ -n "$s" ] && [ -n "$p" ] && [ "$s" -lt "$p" ] && ok "each .minisig goes up before its pointer" || { bad "signature order"; show "$(cat "$LOG")"; }
 grep -q '^curl GET https://dl.k5.dev/k5/releases/latest/download/latest.json.minisig$' "$LOG" && ok "the signatures are read back too" || bad "no .minisig read-back"
-minisign -S -s "$WORK/u2.key" -m "$FAKE/v$V/latest.json" -x "$WORK/psigs/latest.json.minisig" -t "timestamp:1"$'\t'"file:latest.json"$'\t'"version:0.47.1" >/dev/null 2>&1 </dev/null
+minisign -S -s "$WORK/u2.key" -m "$WORK/feedcopy/latest.json" -x "$WORK/psigs/latest.json.minisig" -t "timestamp:1"$'\t'"file:latest.json"$'\t'"version:0.47.1" >/dev/null 2>&1 </dev/null
 run "${K5[@]}" "${TOK[@]}" -- dl "$V" --repo "$REPO" --pointer-sigs "$WORK/psigs"
 refused "a pointer signature naming another version is refused before any upload" "is not the U2 signature"
 [ "$(puts)" = 0 ] && ok "  (nothing uploaded)" || bad "uploaded with a bad signature"
@@ -269,7 +286,7 @@ echo "== github: the fallback tag =="
 run "${K5[@]}" -- github "$V" --repo "$REPO"
 [ "$RC" -eq 0 ] && ok "github: exit 0" || { bad "github: exit $RC"; show "$OUT"; }
 [ "$(cat "$FAKE/k5-feed.flags" 2>/dev/null)" = " --prerelease --latest=false" ] && ok "k5-feed is made a prerelease, never Latest" || { bad "k5-feed flags"; show "$(cat "$LOG")"; }
-cmp -s "$FAKE/v$V/latest.json" "$FAKE/k5-feed/latest.json" && cmp -s "$FAKE/v$V/daemon-latest.json" "$FAKE/k5-feed/daemon-latest.json" \
+cmp -s "$WORK/feedcopy/latest.json" "$FAKE/k5-feed/latest.json" && cmp -s "$WORK/feedcopy/daemon-latest.json" "$FAKE/k5-feed/daemon-latest.json" \
     && ok "k5-feed carries v$V's manifests" || bad "k5-feed's manifests"
 ! grep -q 'k2-feed\|releases/latest' "$LOG" && ok "never touches k2-feed or releases/latest" || { bad "touched K2's feed"; show "$(cat "$LOG")"; }
 release 0.47.1

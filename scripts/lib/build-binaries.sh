@@ -1,10 +1,3 @@
-    # The handover's receiver: K5 only; every other brand carries none (C11).
-    if k5_handover_wanted; then
-        k5_handover_assemble "$app" "$out/k5-handover" || return 1
-        k5_handover_verify "$app" || return 1
-    else
-        k5_handover_verify_absent "$app" || return 1
-    fi
 # shellcheck shell=bash
 # One build step for every Rust binary K2.app ships on macOS.
 #
@@ -299,7 +292,7 @@ k2_build_mac_binaries() {
     k2_check_bundled_notices "$app" || return 1
 
     local bin
-    for bin in k2-daemon k2-power-helper k2-ptyd k2-export k2-deckrender k2-scenerender k2-node k2-menubar k2-deskd; do
+    for bin in k2-daemon k2-power-helper k2-ptyd k2-export k2-deckrender k2-scenerender k2-node k2-menubar k2-deskd k5-handover; do
         [ -x "$out/$bin" ] || { echo "FATAL: $bin missing at $out/$bin after cargo build" >&2; return 1; }
     done
     assert_daemon_oauth_not_placeholder "$out/k2-daemon" || return 1
@@ -314,6 +307,13 @@ k2_build_mac_binaries() {
     # K2 process that holds Screen Recording and Accessibility, beside it.
     k2_screen_helper_assemble "$app" "$out/k2-deskd" || return 1
     k2_screen_helper_verify "$app" || return 1
+    # The handover's receiver: K5 only; every other brand carries none (C11).
+    if k5_handover_wanted; then
+        k5_handover_assemble "$app" "$out/k5-handover" || return 1
+        k5_handover_verify "$app" || return 1
+    else
+        k5_handover_verify_absent "$app" || return 1
+    fi
     # Heartbeat S2 (D11): the wake helper. The daemon copies it to
     # /Library/PrivilegedHelperTools only after the user approves the one
     # admin dialog.

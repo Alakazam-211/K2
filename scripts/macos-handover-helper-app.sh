@@ -25,6 +25,8 @@ K5_HANDOVER_APP="K5 Handover.app"
 K5_HANDOVER_BUNDLE_ID="dev.k5.app.handover"
 K5_HANDOVER_EXE="k5-handover"
 K5_HANDOVER_SIGN_OPTIONS="runtime,kill,hard,library"
+# Our Apple team (k5_bridge::peer::TEAM_ID): K2 checks this exact team.
+K5_HANDOVER_TEAM="36B8R93HXV"
 
 # k5_handover_brand: the brand being built (K2_BRAND_DIR), else k2.
 k5_handover_brand() {
@@ -164,7 +166,7 @@ k5_handover_verify_signed() {
         grep -q "$f" <<<"$flags" || { echo "FATAL: $K5_HANDOVER_APP is not signed with '$f' (flags: $flags)" >&2; return 1; }
     done
     team="$(sed -n 's/^TeamIdentifier=//p' <<<"$info")"
-    { [ -n "$team" ] && [ "$team" != "not set" ]; } || { echo "FATAL: $K5_HANDOVER_APP has no team" >&2; return 1; }
+    [ "$team" = "$K5_HANDOVER_TEAM" ] || { echo "FATAL: $K5_HANDOVER_APP is signed by team '$team', not ours ($K5_HANDOVER_TEAM): K2 serves only our team" >&2; return 1; }
     ents="$(codesign -d --entitlements - --xml "$helper" 2>/dev/null)" || ents=""
     if grep -q '<key>' <<<"$ents"; then
         echo "FATAL: $K5_HANDOVER_APP carries entitlements; it must carry none" >&2

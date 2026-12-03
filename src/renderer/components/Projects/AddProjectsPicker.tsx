@@ -146,7 +146,7 @@ export function AddProjectsPicker({
         aria-labelledby={titleId}
         data-add-projects-picker=""
         onCancel={onClose}
-        className="flex flex-col overflow-hidden w-[600px] h-[460px] max-w-[calc(100vw-32px)] max-h-[calc(100vh-32px)]"
+        className="flex flex-col overflow-hidden w-[600px] h-[460px] max-w-[calc(var(--k2-vw)-32px)] max-h-[calc(var(--k2-vh)-32px)]"
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault()

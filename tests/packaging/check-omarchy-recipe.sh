@@ -78,7 +78,8 @@ broken "no 24 h hold" "min_release_age is None" 's.replace("  \"min_release_age\
 broken "a watch on someone else's repo" "watch.github is" 's.replace("Alakazam-211/K2", "someone/else")' "$R/.omarchy/package.json"
 broken "a watch on a third name (AlakazamLabs/K2)" "watch.github is 'AlakazamLabs/K2'" 's.replace("Alakazam-211/K2", "AlakazamLabs/K2")' "$R/.omarchy/package.json"
 broken "a source on a third name (Alakazam-211/K5)" "source is https://github.com/Alakazam-211/K5/" 's.replace("Alakazam-211/K2", "Alakazam-211/K5")' "$R/PKGBUILD"
-broken "a pattern that takes our prerelease tags" "watch.pattern" 's.replace("[0-9]+(?:\\\\.[0-9]+)*", "[0-9a-z.]+")' "$R/.omarchy/package.json"
+broken "a pattern that takes our prerelease tags" "watch.pattern" 's.replace("0\\\\.46\\\\.[0-9]+", "[0-9a-z.]+")' "$R/.omarchy/package.json"
+broken "a pattern that takes K5's v0.47.0 (k2-bin stops at K2's last release)" "refuse v0.40.150a and K5's v0.47.0" 's.replace("0\\\\.46\\\\.[0-9]+", "[0-9]+(?:\\\\.[0-9]+)*")' "$R/.omarchy/package.json"
 broken "the fast ring" "release_ring is set" 's.replace("\"source\": \"local\",", "\"source\": \"local\",\n  \"release_ring\": \"fast\",")' "$R/.omarchy/package.json"
 broken "a PKGBUILD that doesn't parse" "bash -n PKGBUILD" 's + "\nif then\n"' "$R/PKGBUILD"
 

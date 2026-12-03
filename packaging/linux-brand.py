@@ -68,6 +68,7 @@ scripts/brand-values.mjs reads; anything missing falls back to brand/k2's
 value, as crates/k2-brand does.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -356,6 +357,18 @@ def arch_files(b):
         fail(f"{conf}: no version ({e})")
     p = re.sub(r"(?m)^pkgver=.*$", f"pkgver={tree_ver}", p, count=1)
     p = sub1(p, '\nurl="https://k2.dev"\n', f'\nurl="{b.site}"\n', w)
+    # The build is the brand's (0.47.0): every crate reads the brand from
+    # K2_BRAND_DIR (crates/k2-brand), and the app gets the brand's Tauri
+    # overlay (its name, ids, update feed, icons: scripts/brand-values.mjs
+    # tauri), as the Mac release build passes it. The copied tree holds
+    # brand/<id>, so the brand is ours there as here.
+    p = sub1(p, "    bunx tauri build --no-bundle\n",
+             f'    export K2_BRAND_DIR="brand/{b.id}"\n'
+             f'    bun scripts/brand-values.mjs tauri --out "${{srcdir}}/tauri.brand.json"\n'
+             f'    bunx tauri build --no-bundle --config "${{srcdir}}/tauri.brand.json" --config src-tauri/tauri.linux.conf.json\n', w)
+    # (tauri.linux.conf.json last again: the overlay's app.windows would
+    # otherwise replace Linux's frameless window, a merge patch replacing
+    # arrays whole.)
     if b.takes_k2s_place:
         rel = (f"# {b.product} takes {b.k2_product}'s place: the same files change owner.\n"
                f"provides=(\"{b.k2_cli}=${{pkgver}}\")\n"
@@ -489,6 +502,64 @@ exit 0
 '''
 
 
+# ── Omarchy (the -bin recipe for omacom/omarchy-pkgs) ──────────────────
+
+OMARCHY = ROOT / "packaging" / "omarchy" / "k2-bin"
+# The releases a brand's recipe follows: 0.47.0 and above (K5; K2's last
+# release is 0.46.20, and k2-bin's watch stops there).
+OMARCHY_PATTERN_FROM_0470 = r"v(?P<version>0\.(?:4[7-9]|[5-9][0-9]|[1-9][0-9]{2,})\.[0-9]+|[1-9][0-9]*\.[0-9]+\.[0-9]+)"
+
+
+def omarchy_files(b, version, pkg_sha256):
+    """{relative path: text} of the brand's <cli>-bin recipe at version,
+    whose package (<cli>-<version>-x86_64.pkg.tar.zst, the release's) has
+    sha256 pkg_sha256: packaging/omarchy/k2-bin rewritten. The recipe
+    unpacks our package as k2-bin does; its install file is the brand's
+    Arch install file (the same hooks the package carries)."""
+    if b.is_k2:
+        fail("omarchy: brand k2's recipe is packaging/omarchy/k2-bin itself")
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or not re.fullmatch(OMARCHY_PATTERN_FROM_0470, "v" + version):
+        fail(f"omarchy: version {version!r} is not a release this brand's recipe follows (0.47.0 and above)")
+    if not re.fullmatch(r"[0-9a-f]{64}", pkg_sha256):
+        fail("omarchy: --sha256 must be the release package's sha256 (64 lowercase hex)")
+    pkg = b.cli
+    name = f"{pkg}-bin"
+    install = arch_files(b)[f"{pkg}.install"]
+    install_sha = hashlib.sha256(install.encode()).hexdigest()
+    p = (OMARCHY / "PKGBUILD").read_text()
+    w = "omarchy PKGBUILD"
+    p = sub1(p, "\npkgname=k2-bin\n", f"\npkgname={name}\n", w)
+    p = re.sub(r"(?m)^pkgver=.*$", f"pkgver={version}", p, count=1)
+    p = sub1(p, f'\nurl="https://k2.dev"\n', f'\nurl="{b.site}"\n', w)
+    if b.takes_k2s_place:
+        p = sub1(p, '\nprovides=("${_pkgname}=${pkgver}")\nconflicts=("${_pkgname}")\n',
+                 f'\n# {b.product} takes {b.k2_product}\'s place (packaging/linux-brand.py).\n'
+                 f'provides=("${{_pkgname}}=${{pkgver}}" "{b.k2_cli}=${{pkgver}}")\n'
+                 f"conflicts=(\"${{_pkgname}}\" '{b.k2_cli}' '{b.k2_cli}-bin')\n"
+                 f"replaces=('{b.k2_cli}' '{b.k2_cli}-bin')\n", w)
+    else:
+        p = sub1(p, '\nconflicts=("${_pkgname}")\n', f"\nconflicts=(\"${{_pkgname}}\" '{b.k2_cli}' '{b.k2_cli}-bin')\n", w)
+    p = re.sub(r"sha256sums=\('[0-9a-f]{64}'\n            '[0-9a-f]{64}'\)",
+               f"sha256sums=('{pkg_sha256}'\n            '{install_sha}')", p, count=1)
+    if pkg_sha256 not in p or install_sha not in p:
+        fail("omarchy: the k2-bin recipe's sha256sums changed shape: update linux-brand.py")
+    meta = json.loads((OMARCHY / ".omarchy" / "package.json").read_text())
+    meta["upstream"]["watch"]["pattern"] = OMARCHY_PATTERN_FROM_0470
+    return {
+        "PKGBUILD": p,
+        f"{name}.install": install,
+        ".omarchy/package.json": json.dumps(meta, indent=2) + "\n",
+    }
+
+
+def write_omarchy(b, version, pkg_sha256, out):
+    for rel, text in omarchy_files(b, version, pkg_sha256).items():
+        f = out / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    print(out)
+
+
 def brand_deb(b, root):
     if b.is_k2:
         fail("deb: brand k2's package is scripts/package-daemon-deb.sh's own (nothing to rebrand)")
@@ -555,8 +626,10 @@ def main(argv):
         brand_deb(b, Path(rest[0]))
     elif cmd == "tauri-linux" and not rest:
         print(json.dumps(tauri_linux(b), indent=2))
+    elif cmd == "omarchy" and len(rest) == 6 and rest[0] == "--version" and rest[2] == "--sha256" and rest[4] == "--out":
+        write_omarchy(b, rest[1], rest[3], Path(rest[5]).resolve())
     else:
-        fail("usage: linux-brand.py id | arch [--out DIR] | deb PKGROOT | tauri-linux")
+        fail("usage: linux-brand.py id | arch [--out DIR] | deb PKGROOT | tauri-linux | omarchy --version V --sha256 S --out DIR")
 
 
 if __name__ == "__main__":

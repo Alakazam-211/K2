@@ -17,3 +17,14 @@ bash tests/packaging/omarchy-recipe-build.sh        # on an Arch machine: really
 ## After a change to `packaging/arch/k2.install`
 
 Copy it to `k2-bin/k2-bin.install` and update that file's sha256 in `k2-bin/PKGBUILD`. The check fails until you do. A recipe already in `omarchy-pkgs` needs the same change there.
+
+## K5 (0.47.0 on)
+
+K2's last release is 0.46.20, so `k2-bin`'s watch stops at `v0.46.x` (a `v0.47.0` tag is K5's, whose package is `k5-<v>-x86_64.pkg.tar.zst`; `k2-bin` must never take it as an update). K5's recipe is `k5-bin`, made from this one once its package is on a release:
+
+```sh
+K2_BRAND_DIR=brand/k5 python3 packaging/linux-brand.py omarchy --version 0.47.0 \
+    --sha256 <sha256 of k5-0.47.0-x86_64.pkg.tar.zst> --out <omarchy-pkgs fork>/pkgbuilds/k5-bin
+```
+
+It unpacks K5's package, provides `k2`, replaces and conflicts `k2` and `k2-bin` (so Omarchy users move over on their next update), uses the K5 package's own install file, and watches `v0.47.0` and above. Both recipe changes go to `omacom/omarchy-pkgs` as a PR (their review); `tests/packaging/linux-brand-omarchy.sh` checks the generator.

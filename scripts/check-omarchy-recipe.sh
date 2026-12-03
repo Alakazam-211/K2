@@ -174,10 +174,14 @@ if w.get("github") not in names:
 p = w.get("pattern") or ""
 try:
     ok = re.fullmatch(p, "v0.46.7") and re.fullmatch(p, "v0.46.7").group("version") == "0.46.7" and not re.fullmatch(p, "v0.40.150a")
+    ok = ok and re.fullmatch(p, "v0.46.20") and re.fullmatch(p, "v0.46.20").group("version") == "0.46.20"
+    # K2's last release is 0.46.20: a v0.47.0 tag is K5's (its package is
+    # k5-<v>-x86_64.pkg.tar.zst), so k2-bin must never take it as an update.
+    ok = ok and not re.fullmatch(p, "v0.47.0") and not re.fullmatch(p, "v1.0.0")
 except (re.error, IndexError):
     ok = False
 if not ok:
-    problems.append("watch.pattern %r must take v0.46.7 as version 0.46.7 and refuse v0.40.150a" % p)
+    problems.append("watch.pattern %r must take v0.46.7 and v0.46.20, and refuse v0.40.150a and K5's v0.47.0 and v1.0.0 (k2-bin stops at K2's last release)" % p)
 if "release_ring" in d:
     problems.append("release_ring is set: the GUI links WebKitGTK and glibc from a rolling build host, so the fast ring is not asked for")
 if problems:

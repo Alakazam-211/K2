@@ -257,3 +257,25 @@ fn the_recording_card_is_unavailable_until_sew_reports_app_recording() {
     let (s, v) = ask(&ws, "sew.recording-enable", json!({}));
     assert_eq!((s.as_str(), &v["error"]["code"]), ("409 Conflict", &json!("sew_feature_missing")), "{v}");
 }
+
+/// The rollback card's refusal and done messages name the product from
+/// the brand, never a typed-out K2 in another brand's build.
+#[test]
+fn rollback_messages_name_the_brand_product() {
+    let done = rollback_started("1.2.0", "1.3.0");
+    for msg in [NO_ROLLBACK_POINT, done.as_str()] {
+        assert!(msg.contains(k2_core::brand::PRODUCT_NAME), "no product name in: {msg}");
+        if k2_core::brand::PRODUCT_NAME != "K2" {
+            assert!(!msg.contains("K2"), "a typed-out K2 in: {msg}");
+        }
+    }
+    assert_eq!(NO_ROLLBACK_POINT, format!("{} has no rollback point for Sew", k2_core::brand::PRODUCT_NAME));
+    assert_eq!(
+        done,
+        format!(
+            "Sew is rolling back to 1.2.0 (chat written since 1.3.0 leaves the live chat; {} backs it up first). {} hostchat status shows when it's done.",
+            k2_core::brand::PRODUCT_NAME,
+            k2_core::brand::CLI_NAME
+        )
+    );
+}

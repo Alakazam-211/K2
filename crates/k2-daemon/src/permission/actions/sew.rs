@@ -33,7 +33,7 @@ use serde_json::json;
 use super::{Answerer, Applied, Check, Ctx, Registered};
 use crate::vault::actor::{Channel, VaultCaller};
 use k2_core::{cli_name, product_name};
-use k2_core::brand::CLI_NAME;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 /// The card's route wall: an agent's own call to the owner handoff.
 pub(crate) const HANDOFF_ROUTE: &str = crate::chat_pass::mint::OWNER_HANDOFF;
@@ -215,6 +215,18 @@ fn start_rollback(bundle: &str, who: &str) {
     }
 }
 
+/// The rollback card's refusal when there is no rollback point.
+const NO_ROLLBACK_POINT: &str = concat!(product_name!(), " has no rollback point for Sew");
+
+/// The rollback card's done message: the version it goes back to and the
+/// upgrade since which chat leaves the live chat.
+fn rollback_started(to: &str, since: &str) -> String {
+    format!(
+        "Sew is rolling back to {to} (chat written since {since} leaves the live chat; {PRODUCT_NAME} backs it up first). {CLI_NAME} hostchat status \
+         shows when it's done."
+    )
+}
+
 /// On Allow: the confirm for this request, then the same steps as
 /// `k2 hostchat rollback --accept-data-loss`, as the owner who answered.
 fn apply_rollback(_ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
@@ -233,16 +245,14 @@ fn apply_rollback(_ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
         Err(why) => return Applied::Refused { code: "no_rollback_point".into(), message: why },
     };
     let Some(bundle) = plan["bundle"].as_str().filter(|b| k2_root_proto::sew::bundle_id_ok(b)) else {
-        return Applied::Refused { code: "no_rollback_point".into(), message: "K2 has no rollback point for Sew".into() };
+        return Applied::Refused { code: "no_rollback_point".into(), message: NO_ROLLBACK_POINT.into() };
     };
     crate::vault::auth_audit(crate::sew::supervisor::CONFIRM_ROLLBACK_DATA_LOSS, &stamp, &format!("card confirmed bundle={bundle}"), "card");
     start_rollback(bundle, &stamp);
     Applied::Done {
-        message: format!(
-            "Sew is rolling back to {} (chat written since {} leaves the live chat; K2 backs it up first). {CLI_NAME} hostchat status \
-             shows when it's done.",
+        message: rollback_started(
             plan["to"].as_str().unwrap_or("the previous version"),
-            plan["since"].as_str().unwrap_or("the last upgrade")
+            plan["since"].as_str().unwrap_or("the last upgrade"),
         ),
     }
 }
@@ -404,7 +414,7 @@ pub(crate) static RECORDING_ENABLE: ActionSpec = ActionSpec {
         retry: "",
     },
     undo: Undo::None,
-    settings: SettingsRef { page: "sew", path: concat!(cli_name!(), " hostchat recording enable (a terminal outside K2)") },
+    settings: SettingsRef { page: "sew", path: concat!(cli_name!(), " hostchat recording enable (a terminal outside ", product_name!(), ")") },
     // 0.46.18 (HR-12): also an agent's `k2 hostchat recording policy set
     // enabled on`, alone (`walls::ROWS` matches only that body). Sew has no
     // person-only step of its own, so this card's confirm is the gate.

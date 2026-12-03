@@ -1,16 +1,16 @@
 brand.BRAND_ID	k5
-brand.PUBLIC_SITE	https://k2.dev
+brand.PUBLIC_SITE	https://k5.dev
 brand.INFRA_ZONE	k5.dev
 brand.HOSTED_ZONES	k5.dev
 hosts.ZONE	k5.dev
 hosts.ZONE_SUFFIX	.k5.dev
 hosts.boxHost(alex)	alex.k5.dev
-hosts.DASHBOARD_URL	https://k2.dev/dashboard
+hosts.DASHBOARD_URL	https://k5.dev/dashboard
 hosts.RELAY_HOST	relay.k2.dev
 hosts.CONNECT_BASE	https://connect.k2.dev
 hosts.CONNECT_FALLBACKS	https://connect.k5.dev
 published-subdomains.SUBDOMAIN_HOST	k5.dev
-published-subdomains.PLAN_DASHBOARD_URL	https://k2.dev/dashboard
+published-subdomains.PLAN_DASHBOARD_URL	https://k5.dev/dashboard
 published-subdomains.previewHost(web, alex, null)	web.alex.k5.dev
 urls-ports.SUBDOMAIN_HOST	k5.dev
 urls-ports.nestedPublicUrl(web, alex, null)	https://web.alex.k5.dev

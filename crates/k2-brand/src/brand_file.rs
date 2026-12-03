@@ -669,7 +669,7 @@ fn parse(
     (fields.account_db, fields.account_db_anon_key) = get_account_db(&doc, ours, base.map(|b| &b.fields))?;
     agent_file::neutral_for_partner(&doc, ours, base.is_some(), &mut fields.agent);
     check_ours_hold_none(ours, &fields)?;
-    check_ours_label(ours, &fields).and_then(|()| takeover::check(fields.takeover, ours, &id))?;
+    check_ours_label(ours, &fields).and_then(|()| takeover::check(fields.takeover, ours, &id, &fields.home))?;
     // [package] and [update] are read by their own readers
     // (scripts/brand-values.mjs, crates/k2-release-keys; the update keys
     // are also the trust root of the Sew pins a build carries). Here they

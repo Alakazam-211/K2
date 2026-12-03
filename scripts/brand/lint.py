@@ -536,6 +536,12 @@ ROOT_HELPER_REFUSED = ("the root helper runs as root and is signed only by K5's 
 TAKEOVER_BRAND = "k5"
 TAKEOVER_REFUSED = ("install.takeover = true is only for brand k5 from this repo: no other build takes K2's place "
                     "on first launch (leave it out or set it false)")
+# With the takeover on, the home is reached by .k2, the name the move leaves
+# as a link (TAKEOVER_HOME and TAKEOVER_HOME_REFUSED there: the same words).
+TAKEOVER_HOME = ".k2"
+TAKEOVER_HOME_REFUSED = ("install.takeover = true needs machine.home = \".k2\": the move renames ~/.k2 to ~/.k5 and "
+                         "leaves ~/.k2 as a link to it, so every program finds the home through .k2 and a refused move "
+                         "boots on ~/.k2 as it is, never on a fresh ~/.k5")
 # A brand that is not ours builds no shell CLI into its programs.
 NO_BASH_REFUSED = ("must not be false: a partner's daemon and k5 carry and run no shell CLI (cli/k2), no "
                    "copy and no fallback; the k5 program is the command (leave it out or set it true)")
@@ -1359,6 +1365,12 @@ def field_findings_all(doc, ours, hosted, default, folder):
     _, takeover = field_value(doc, "install.takeover")
     if takeover is True and not (ours and doc.get("id") == TAKEOVER_BRAND):
         out.append(("install.takeover", "takeover", TAKEOVER_REFUSED))
+    elif takeover is True:
+        home_set, home = field_value(doc, "machine.home")
+        if not home_set:
+            _, home = field_value(default, "machine.home")
+        if home != TAKEOVER_HOME:
+            out.append(("machine.home", "takeover", TAKEOVER_HOME_REFUSED))
     out += icon_findings(doc, folder or os.path.realpath("."))
     out += anon_role_findings(doc)
     out += control_findings(doc, doc.get("id"), ours, default.get("id"))

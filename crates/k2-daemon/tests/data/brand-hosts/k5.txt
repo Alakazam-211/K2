@@ -7,7 +7,7 @@ daemon.sew.voice.default_voice_url(zoe)	wss://voice.zoe.k5.dev
 daemon.routes.dispatcher.app_web_root_location(zoe)	https://zoe.app.k5.dev/
 daemon.routes.dispatcher.tunnel_root_location_for(IS_OURS, zoe, box_host)	https://zoe.app.k5.dev/
 daemon.domains.acme.ACME_NAMESERVERS	ns1.k2.dev,ns2.k2.dev
-daemon.egress.USER_AGENT	K5/<version> (+https://k2.dev)
+daemon.egress.USER_AGENT	K5/<version> (+https://k5.dev)
 vault.hosts.public_suffix_labels(k2.dev)	2
 vault.hosts.public_suffix_labels(app.k2.dev)	3
 vault.hosts.public_suffix_labels(k5.dev)	2
@@ -15,13 +15,13 @@ vault.hosts.public_suffix_labels(app.k5.dev)	3
 core.product_feedback.DEFAULT_ENDPOINT	https://feedback.akzm.k2.dev
 core.product_feedback.has_service()	true
 core.app_updates.DL_BASE	https://dl.k5.dev
-daemon.apps.relay_claims.UPGRADE_URL	https://k2.dev/dashboard
+daemon.apps.relay_claims.UPGRADE_URL	https://k5.dev/dashboard
 daemon.apps.engine_install.release_url(x86_64)	https://dl.k5.dev/k5/releases/download/v<version>/k2-app-engine-linux-x86_64
 daemon.root_helper.install_command_for(<version>, zoe, k2-daemon.service, system)	curl -fsSL --proto '=https' --proto-redir '=https' https://dl.k5.dev/k5/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version> --user zoe --unit k2-daemon.service --scope system
 daemon.mail.helper.install_command_for(<version>)	curl -fsSL --proto '=https' --proto-redir '=https' https://dl.k5.dev/k5/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>
 daemon.compute_local.node_release_url(x86_64)	https://dl.k5.dev/k5/releases/download/v<version>/k2-node-linux-x86_64
 root_proto.podman.MIRROR_BASES	https://mirror.alakazamlabs.com:8443,https://mirror.akzm.k2.dev
-core.federation.dial.AIRGAP_CONNECT_REFUSE	Air-gap is on (K2_AIRGAP=1). This daemon will not dial *.k5.dev or K2 Connect.
+core.federation.dial.AIRGAP_CONNECT_REFUSE	Air-gap is on (K2_AIRGAP=1). This daemon will not dial *.k5.dev or K5 Connect.
 core.federation.dial.resolve_peer_base_url(zoe.k2.dev, "")	https://zoe.k2.dev
 core.tunnel.names.TENANT_ZONE	(none)
 core.tunnel.zone_certs.needs_platform_cert_in(off, no list)	true

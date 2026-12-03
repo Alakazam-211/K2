@@ -22,8 +22,8 @@ short = "K5 Preview"
 company = "Alakazam Labs"
 lockup = "K5 Preview by Alakazam Labs"
 server = "K5 Preview Server"
-# The sign-in screen says K2 Connect, as brand/k5 does until K2 rules.
-login = "K2 Connect"
+# The sign-in service's name, as brand/k5 says it.
+login = "K5 Connect"
 
 # Its own command and no aliases: an alias of k2 or k5 would take the
 # installed app's command. `no_bash`: a verb the native front doesn't

@@ -269,6 +269,27 @@ set_field "$T/tk/brand.toml" install takeover true
 lint "$T/tk"
 want_tk="$(python3 -c 'import re,sys; print(re.search(r"const TAKEOVER_REFUSED: &str = \"([^\"]+)\";", open(sys.argv[1]).read()).group(1))' "$HERE/crates/k2-brand/src/brand_file_takeover.rs")"
 [ "$rc" = 1 ] && [[ "$out" == *"field install.takeover: takeover: $want_tk"* ]] || die "takeover on in a partner brand: $out"; ok
+# With the takeover on, the home is .k2 (the name the move leaves as a
+# link): brand/k5's own file with another home is refused, in
+# crates/k2-brand's words; as it is, it passes.
+python3 - "$HERE/scripts/brand/lint.py" "$HERE/brand/k5/brand.toml" "$HERE/brand/k2/brand.toml" "$HERE/crates/k2-brand/src/brand_file_takeover.rs" <<'PY' || die "takeover home: brand/k5 with another home"
+import importlib.util, re, sys, tomllib
+spec = importlib.util.spec_from_file_location("lint", sys.argv[1])
+lint = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(lint)
+k5 = tomllib.load(open(sys.argv[2], "rb"))
+k2 = tomllib.load(open(sys.argv[3], "rb"))
+want = re.search(r'const TAKEOVER_HOME_REFUSED: &str = "((?:[^"\\]|\\.)+)";', open(sys.argv[4]).read()).group(1).replace('\\"', '"')
+assert lint.TAKEOVER_HOME_REFUSED == want, (lint.TAKEOVER_HOME_REFUSED, want)
+rules = lambda doc: [f for f in lint.field_findings(doc, True, False, k2) if f[1] == "takeover"]
+assert rules(k5) == [], rules(k5)
+for other in (".k5", ".k5-home"):
+    k5["machine"]["home"] = other
+    assert rules(k5) == [("machine.home", "takeover", want)], (other, rules(k5))
+del k5["machine"]["home"]
+assert rules(k5) == [], "left out, the home is brand/k2's .k2"
+PY
+ok
 
 # ── the logo and the tab icons: [look] mark and favicons ─────────────
 # icon <folder> <file> <kind> [<size> [<pad>]]: a file the lint reads as

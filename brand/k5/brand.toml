@@ -9,8 +9,8 @@ short = "K5"
 company = "Alakazam Labs"
 lockup = "K5 by Alakazam Labs"
 server = "K5 Server"
-# The sign-in screen still says K2 Connect; K2 rules before it changes.
-login = "K2 Connect"
+# The sign-in service's name (Rosson, 11-24: K5 Connect).
+login = "K5 Connect"
 
 [cli]
 name = "k5"
@@ -100,6 +100,14 @@ takeover = true
 # The names ops scripts find on a box: the home folder, what the programs'
 # file names start with (k2-daemon), and what the systemd units' names
 # start with (k2-daemon.service). Every brand has these for now.
+# home: the name every K5 program reaches its home by, which is .k2 on
+# purpose. K5's first start moves the folder to ~/.k5 and leaves ~/.k2 as
+# a link to it (k2_client::home_move), so through .k2 every program finds
+# the moved home, a refused move boots on ~/.k2 as it is (never on a fresh
+# ~/.k5 beside it), and nothing K5 starts before the move (the app, the
+# menu bar) makes a ~/.k5 the move would then refuse. K2 0.46.20 looks for
+# K5's folder at ~/.k5 itself. A brand with the takeover on must say .k2
+# here (crates/k2-brand refuses another).
 [machine]
 home = ".k2"
 binary_prefix = "k2"
@@ -109,9 +117,14 @@ unit_prefix = "k2"
 # app's own (src-tauri/icons). accent: #RRGGBB; left out, the style's own.
 [look]
 
-# Where people are sent.
+# Where people are sent. The site and the account dashboard are K5's own,
+# on k5.dev (the same site k2.dev serves). repo stays the release repo's
+# page until the repo moves (its own day, after the release; the old
+# address redirects): an our-brand file's repo is release_repo!()'s page
+# (crates/k2-client/src/brand.rs). feedback is a server's address, and
+# servers keep their k2.dev names at the launch.
 [links]
-site = "https://k2.dev"
+site = "https://k5.dev"
 support_email = "hello@alakazamlabs.com"
 # contact_email and repo: brand/k2 says what each is.
 contact_email = "hello@alakazamlabs.com"
@@ -119,7 +132,7 @@ repo = "https://github.com/Alakazam-211/K2"
 support_url = ""
 terms = ""
 privacy = ""
-dashboard = "https://k2.dev/dashboard"
+dashboard = "https://k5.dev/dashboard"
 feedback = "https://feedback.akzm.k2.dev"
 
 # System mail, and whether the brand's boxes may join Postal. There is no

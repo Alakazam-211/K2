@@ -115,6 +115,32 @@ fn applescript_text(text: &str) -> String {
     text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
+/// The AppleScript that runs shell steps as an administrator, behind
+/// `prompt`. Each step is a command and its paths; steps join with `&&`.
+/// Every path goes through AppleScript's `quoted form of`, so a quote, a
+/// backslash or a space in it stays one argument and can't end the command.
+#[cfg(all(not(windows), not(target_os = "linux")))]
+fn admin_shell_script(steps: &[(&str, &[&str])], prompt: &str) -> String {
+    let mut expr = String::new();
+    for (i, (command, paths)) in steps.iter().enumerate() {
+        let lead = if i == 0 { "" } else { " && " };
+        expr.push_str(&format!("\"{lead}{} \"", applescript_text(command)));
+        for (j, path) in paths.iter().enumerate() {
+            if j > 0 {
+                expr.push_str(" & \" \"");
+            }
+            expr.push_str(&format!(" & quoted form of \"{}\"", applescript_text(path)));
+        }
+        if i + 1 < steps.len() {
+            expr.push_str(" & ");
+        }
+    }
+    format!(
+        "do shell script {expr} with prompt \"{}\" with administrator privileges",
+        applescript_text(prompt)
+    )
+}
+
 /// Why a build that puts no command on PATH (`[install] path_links` off,
 /// the preview beside K2) installs none.
 #[cfg(all(not(windows), not(target_os = "linux")))]
@@ -753,18 +779,16 @@ fn cli_install_system_now() -> Result<String, String> {
         let bin_dir = symlink_path.parent().unwrap();
         if !bin_dir.exists() {
             // Create /usr/local/bin via osascript (prompts for password)
+            let dir = bin_dir.display().to_string();
+            let script = admin_shell_script(
+                &[("mkdir -p --", &[dir.as_str()][..])],
+                &format!(
+                    "{} needs to create /usr/local/bin to install its command-line tool.",
+                    k2_client::brand::PRODUCT_NAME
+                ),
+            );
             let output = k2_client::bg_proc::command("osascript")
-                .args([
-                    "-e",
-                    &format!(
-                        "do shell script \"mkdir -p {}\" with prompt \"{}\" with administrator privileges",
-                        bin_dir.display(),
-                        applescript_text(&format!(
-                            "{} needs to create /usr/local/bin to install its command-line tool.",
-                            k2_client::brand::PRODUCT_NAME
-                        ))
-                    ),
-                ])
+                .args(["-e", &script])
                 .output()
                 .map_err(|e| format!("Failed to create {}: {}", bin_dir.display(), e))?;
             if !output.status.success() {
@@ -785,20 +809,21 @@ fn cli_install_system_now() -> Result<String, String> {
         }
 
         // osascript with admin privileges — both links in ONE prompt.
-        let legacy_ln = legacy_shim
-            .as_ref()
-            .map(|shim| format!(" && ln -sf '{}' '{}'", shim.display(), CLI_LEGACY_SYMLINK_PATH))
-            .unwrap_or_default();
-        let script = format!(
-            "do shell script \"ln -sf '{}' '{}'{}\" with prompt \"{}\" with administrator privileges",
-            target.display(),
-            CLI_SYMLINK_PATH,
-            legacy_ln,
-            applescript_text(&format!(
+        let target = target.display().to_string();
+        let shim = legacy_shim.as_ref().map(|shim| shim.display().to_string());
+        let link = [target.as_str(), CLI_SYMLINK_PATH];
+        let mut steps: Vec<(&str, &[&str])> = vec![("ln -sf --", &link[..])];
+        let legacy_link = shim.as_deref().map(|shim| [shim, CLI_LEGACY_SYMLINK_PATH]);
+        if let Some(legacy_link) = &legacy_link {
+            steps.push(("ln -sf --", &legacy_link[..]));
+        }
+        let script = admin_shell_script(
+            &steps,
+            &format!(
                 "{} needs to install the {} command-line tool in /usr/local/bin.",
                 k2_client::brand::PRODUCT_NAME,
                 ci::CLI_NAME
-            ))
+            ),
         );
         let output = k2_client::bg_proc::command("osascript")
             .args(["-e", &script])
@@ -873,13 +898,14 @@ pub fn cli_uninstall() -> Result<(), String> {
         if left.is_empty() {
             return Ok(());
         }
-        let paths = left.iter().map(|p| format!("'{}'", p.display())).collect::<Vec<_>>().join(" ");
-        let prompt = applescript_text(&format!(
-            "{} needs to remove its command-line tool from /usr/local/bin.",
-            k2_client::brand::PRODUCT_NAME
-        ));
-        let script = format!(
-            "do shell script \"rm -f {paths}\" with prompt \"{prompt}\" with administrator privileges"
+        let texts: Vec<String> = left.iter().map(|p| p.display().to_string()).collect();
+        let paths: Vec<&str> = texts.iter().map(String::as_str).collect();
+        let script = admin_shell_script(
+            &[("rm -f --", paths.as_slice())],
+            &format!(
+                "{} needs to remove its command-line tool from /usr/local/bin.",
+                k2_client::brand::PRODUCT_NAME
+            ),
         );
         let output = k2_client::bg_proc::command("osascript")
             .args(["-e", &script])
@@ -1043,6 +1069,85 @@ pub fn set_document_edited(app: AppHandle, edited: bool) -> Result<(), String> {
         });
     }
     Ok(())
+}
+
+#[cfg(all(test, not(windows), not(target_os = "linux")))]
+mod admin_shell_script_tests {
+    use super::admin_shell_script;
+
+    const PROMPT: &str = "K2 needs to remove its command-line tool from /usr/local/bin.";
+    const TAIL: &str = " with prompt \"K2 needs to remove its command-line tool from /usr/local/bin.\" with administrator privileges";
+
+    fn one_path(path: &str) -> String {
+        admin_shell_script(&[("rm -f --", &[path][..])], PROMPT)
+    }
+
+    #[test]
+    fn a_plain_path() {
+        assert_eq!(
+            one_path("/usr/local/bin/k2"),
+            format!("do shell script \"rm -f -- \" & quoted form of \"/usr/local/bin/k2\"{TAIL}")
+        );
+    }
+
+    #[test]
+    fn a_single_quote_is_left_to_quoted_form() {
+        assert_eq!(
+            one_path("/tmp/it's/k2"),
+            format!("do shell script \"rm -f -- \" & quoted form of \"/tmp/it's/k2\"{TAIL}")
+        );
+    }
+
+    #[test]
+    fn a_double_quote_cannot_end_the_string() {
+        assert_eq!(
+            one_path("/tmp/a\" & (do shell script \"id\") & \"/k2"),
+            format!(
+                "do shell script \"rm -f -- \" & quoted form of \"/tmp/a\\\" & (do shell script \\\"id\\\") & \\\"/k2\"{TAIL}"
+            )
+        );
+    }
+
+    #[test]
+    fn a_backslash_is_doubled() {
+        assert_eq!(
+            one_path("/tmp/a\\\"b\\k2"),
+            format!("do shell script \"rm -f -- \" & quoted form of \"/tmp/a\\\\\\\"b\\\\k2\"{TAIL}")
+        );
+    }
+
+    #[test]
+    fn a_space_stays_in_one_argument() {
+        assert_eq!(
+            one_path("/Applications/My App.app/k2"),
+            format!(
+                "do shell script \"rm -f -- \" & quoted form of \"/Applications/My App.app/k2\"{TAIL}"
+            )
+        );
+    }
+
+    #[test]
+    fn several_paths_and_steps() {
+        assert_eq!(
+            admin_shell_script(
+                &[("rm -f --", &["/usr/local/bin/k2", "/usr/local/bin/k5"][..])],
+                PROMPT
+            ),
+            format!(
+                "do shell script \"rm -f -- \" & quoted form of \"/usr/local/bin/k2\" & \" \" & quoted form of \"/usr/local/bin/k5\"{TAIL}"
+            )
+        );
+        assert_eq!(
+            admin_shell_script(
+                &[
+                    ("ln -sf --", &["/A/k2", "/usr/local/bin/k2"][..]),
+                    ("ln -sf --", &["/A/k2so", "/usr/local/bin/k2so"][..])
+                ],
+                "Acme \"Beta\" needs to install the k2 command-line tool in /usr/local/bin."
+            ),
+            "do shell script \"ln -sf -- \" & quoted form of \"/A/k2\" & \" \" & quoted form of \"/usr/local/bin/k2\" & \" && ln -sf -- \" & quoted form of \"/A/k2so\" & \" \" & quoted form of \"/usr/local/bin/k2so\" with prompt \"Acme \\\"Beta\\\" needs to install the k2 command-line tool in /usr/local/bin.\" with administrator privileges"
+        );
+    }
 }
 
 // The Linux search order, what counts as installed and the copy (never

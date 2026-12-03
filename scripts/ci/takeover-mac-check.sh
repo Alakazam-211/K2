@@ -62,16 +62,20 @@ for brand in k5 k2; do
     for what in check clippy; do
         log="$work/$what-$brand.log"
         echo "takeover-mac-check: brand $brand: cargo $what (k2, k2-client, k2-daemon; lib + tests)"
-        if ! cargo "$what" -p k2 -p k2-client -p k2-daemon --locked --lib --tests --message-format short > "$log" 2>&1; then
+        crc=0
+        cargo "$what" -p k2 -p k2-client -p k2-daemon --locked --lib --tests --message-format short > "$log" 2>&1 || crc=$?
+        echo "takeover-mac-check: cargo $what exit $crc; $(grep -cE ': (warning|error)' "$log" || true) findings in all"
+        if [ "$crc" != 0 ]; then
             echo "takeover-mac-check: FAILED: cargo $what, brand $brand"
             grep -E ': error' "$log" | head -60 || tail -40 "$log"
             exit 1
         fi
-        tail -1 "$log"
         if ! hits="$(on_lane_lines "$log")"; then
-            echo "takeover-mac-check: FAILED: $what findings on the lane's lines, brand $brand:"
-            echo "$hits"
+            echo "takeover-mac-check: FAILED: $(printf '%s\n' "$hits" | wc -l | tr -d ' ') $what finding(s) on the lane's lines, brand $brand:"
+            printf '%s\n' "$hits"
             rc=1
+        else
+            echo "takeover-mac-check: none on the lane's lines"
         fi
     done
 done

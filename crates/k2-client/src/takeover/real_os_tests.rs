@@ -85,7 +85,7 @@ fn one_run_at_a_time_on_the_real_layer() {
     std::fs::create_dir_all(&d).unwrap();
     let os = RealOs::new();
     let first = os.run_lock(&d).unwrap();
-    let e = os.run_lock(&d).err().expect("a second run is refused");
+    let Err(e) = os.run_lock(&d) else { panic!("a second run is refused") };
     assert!(e.contains("another takeover run is in progress"), "{e}");
     drop(first);
     drop(os.run_lock(&d).unwrap());

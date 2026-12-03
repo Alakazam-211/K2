@@ -54,7 +54,7 @@ fn held_hosts() -> Option<String> {
 
 /// Path to `~/.k2/connect-hosts.json`.
 fn hosts_path() -> PathBuf {
-    k2_home_dir().join("connect-hosts.json")
+    k2_home_dir().join(HOSTS_FILE)
 }
 
 #[cfg(unix)]

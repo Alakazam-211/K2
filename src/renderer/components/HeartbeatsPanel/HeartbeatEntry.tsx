@@ -16,6 +16,7 @@ import { Toggle } from '@/components/ui'
 import { isMissing, whenOf } from '@/lib/heartbeat-when'
 import { WakeWhenLines } from './WakeWhenLines'
 import { WakeWhenSheet } from './WakeWhenSheet'
+import { useTip } from '@/lib/tip'
 
 /**
  * One row in the Workspace panel's Heartbeats section.
@@ -40,6 +41,7 @@ export function HeartbeatEntryRow({
   entry: HeartbeatEntry
   projectPath: string
 }): React.JSX.Element {
+  const tip = useTip()
   // Opening a heartbeat target opens it in THIS drawer's room.
   const room = useRoom()
   const [busy, setBusy] = useState(false)
@@ -138,7 +140,7 @@ export function HeartbeatEntryRow({
       onClick={handleClick}
       onKeyDown={handleKey}
       className="relative w-full px-1 py-1 flex flex-col text-left hover:bg-white/[0.04] cursor-pointer no-drag transition-colors focus:outline-none focus:bg-white/[0.04]"
-      title={`${entry.row.name} — ${entry.state}${entry.row.enabled ? '' : ' (disabled)'}`}
+      title={tip(`${entry.row.name} — ${entry.state}${entry.row.enabled ? '' : ' (disabled)'}`)}
     >
       <div className="flex items-center gap-2">
         {/* Indicator only renders for the 'live' state (braille spinner —
@@ -210,7 +212,7 @@ export function HeartbeatEntryRow({
             type="button"
             onClick={handleLaunch}
             disabled={busy}
-            title={launchTooltip(entry)}
+            title={tip(launchTooltip(entry))}
             data-k2-focus=""
             className="relative px-2 py-0.5 text-[9px] font-medium text-[var(--color-on-accent)] bg-[var(--color-accent)] hover:opacity-90 transition-opacity no-drag cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex-shrink-0"
           >

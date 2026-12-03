@@ -14,6 +14,7 @@ import { rowTitle, viewFromSides, type DiffContent } from './diffQuery'
 import { buildStops, currentChangeNumber, stepChange, type ChangeCursor, type ChangeStop, type FileStops } from './navigation'
 import type { MergeDiffApi } from './MergeDiffEditor'
 import { diffRowKey, type ChangesDiffFile, type ChangesDiffViewerProps } from './types'
+import { useTip } from '@/lib/tip'
 
 // ── Navigation across files ─────────────────────────────────────────────
 
@@ -119,13 +120,14 @@ function ToolButton(props: {
   onClick: () => void
   testId?: string
 }): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       className={`px-1.5 py-0.5 text-[11px] leading-4 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed border border-transparent hover:border-[var(--color-border)] ${
         props.active ? 'text-[var(--color-text-primary)] bg-[var(--color-bg-elevated)]' : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
       }`}
-      title={props.title}
+      title={tip(props.title)}
       aria-pressed={props.active}
       disabled={props.disabled}
       onClick={props.onClick}
@@ -177,11 +179,12 @@ function Counts({ row }: { row: ChangesDiffFile }): React.JSX.Element | null {
 }
 
 function FileTitle({ row, onOpenFile }: { row: ChangesDiffFile; onOpenFile?: (p: string) => void }): React.JSX.Element {
+  const tip = useTip()
   const canOpen = !!onOpenFile && row.status !== 'D' && !row.dir
   return (
     <>
       <StatusBadge status={row.status} />
-      <span className="text-xs text-[var(--color-text-primary)] truncate" title={rowTitle(row)} data-testid="diff-file-title">
+      <span className="text-xs text-[var(--color-text-primary)] truncate" title={tip(rowTitle(row))} data-testid="diff-file-title">
         {rowTitle(row)}
       </span>
       <Counts row={row} />
@@ -193,7 +196,7 @@ function FileTitle({ row, onOpenFile }: { row: ChangesDiffFile; onOpenFile?: (p:
             e.stopPropagation()
             onOpenFile(row.path)
           }}
-          title="Open in editor"
+          title={tip('Open in editor')}
         >
           Open
         </button>
@@ -296,6 +299,7 @@ function FileSection(props: {
   sectionRef: (el: HTMLElement | null) => void
   selected: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   const { row, common, prefs, nav, forced } = props
   const rowKey = diffRowKey(row)
   const ref = useRef<HTMLElement | null>(null)
@@ -349,7 +353,7 @@ function FileSection(props: {
             e.stopPropagation()
             setHidden((h) => !h)
           }}
-          title={hidden ? 'Show diff' : 'Hide diff'}
+          title={tip(hidden ? 'Show diff' : 'Hide diff')}
           aria-expanded={!hidden}
         >
           {hidden ? '▸' : '▾'}

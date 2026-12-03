@@ -19,6 +19,7 @@ import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 import { placePopover, type PopoverPlacement } from './placement'
 import type { NoteElement, NoteIntent, NoteRect } from './types'
+import { useTip } from '@/lib/tip'
 
 export interface NotePopoverProps {
   open: boolean
@@ -87,6 +88,7 @@ export function NotePopover({
   notice = null,
   onCancel,
 }: NotePopoverProps): React.JSX.Element | null {
+  const tip = useTip()
   const ref = useRef<HTMLDivElement | null>(null)
   const tabRefs = useRef<Record<NoteIntent, HTMLButtonElement | null>>({ change: null, question: null })
   const [comment, setComment] = useState(initialComment)
@@ -207,7 +209,7 @@ export function NotePopover({
               type="button"
               onClick={add}
               disabled={!trimmed}
-              title="Pin this note; send it with the others later"
+              title={tip('Pin this note; send it with the others later')}
               className="px-2 h-6 border border-[var(--color-border)] text-[var(--color-text-primary)] cursor-pointer disabled:opacity-50"
             >
               Add
@@ -218,7 +220,7 @@ export function NotePopover({
                 onClick={sendNow}
                 disabled={!canSendNow}
                 aria-label="Send now"
-                title={`Send just this note now (${chord})`}
+                title={tip(`Send just this note now (${chord})`)}
                 className="flex items-center gap-1.5 px-2 h-6 bg-[var(--color-accent)] text-[var(--color-on-accent)] cursor-pointer disabled:opacity-50"
               >
                 <span>Send now</span>

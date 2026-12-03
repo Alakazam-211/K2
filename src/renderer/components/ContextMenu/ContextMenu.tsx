@@ -10,6 +10,7 @@ import {
   useContextMenuStore,
   type ContextMenuItemDef,
 } from '../../stores/context-menu'
+import { useTip } from '@/lib/tip'
 
 /** Terminal's fill, edge and shadow, as classes so Frost can replace them
  *  (a style can't beat an inline style). The box is cut like K2's other
@@ -101,13 +102,14 @@ function RowButton({
   onLeave: () => void
   onClick: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const isDisabled = item.enabled === false
   const looksDisabled = isDisabled || item.muted === true
   const hasSub = Boolean(item.submenu)
   return (
     <button
       type="button"
-      title={item.tooltip}
+      title={tip(item.tooltip)}
       aria-disabled={isDisabled ? true : undefined}
       aria-haspopup={hasSub ? 'menu' : undefined}
       aria-expanded={hasSub ? Boolean(open) : undefined}

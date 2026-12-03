@@ -6,6 +6,7 @@
 
 import { useState } from 'react'
 import type { NoteCounts, ReviewNote } from '@/stores/git-notes'
+import { useTip } from '@/lib/tip'
 
 export interface ChangesNotesListProps {
   notes: ReviewNote[]
@@ -34,6 +35,7 @@ function NoteRow(props: {
   onEdit: (body: string) => Promise<void>
   onDelete: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const { note } = props
   const [editing, setEditing] = useState<string | null>(null)
   const resolved = note.resolvedAt != null
@@ -48,7 +50,7 @@ function NoteRow(props: {
         <button
           type="button"
           className="min-w-0 truncate text-left text-[11px] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
-          title={`Show ${note.path}`}
+          title={tip(`Show ${note.path}`)}
           onClick={props.onSelect}
         >
           {where(note)}
@@ -122,6 +124,7 @@ function NoteRow(props: {
 }
 
 export function ChangesNotesList(props: ChangesNotesListProps): React.JSX.Element | null {
+  const tip = useTip()
   const [showResolved, setShowResolved] = useState(false)
   const open = props.notes.filter((n) => n.resolvedAt == null)
   const resolved = props.notes.filter((n) => n.resolvedAt != null)
@@ -150,7 +153,7 @@ export function ChangesNotesList(props: ChangesNotesListProps): React.JSX.Elemen
             data-notes-send=""
             className="bg-[var(--color-accent)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-on-accent)] hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
             disabled={props.busy || props.counts.unsent === 0}
-            title="Send the open notes that have not been sent to this workspace's agent, as one message"
+            title={tip('Send the open notes that have not been sent to this workspace\'s agent, as one message')}
             onClick={props.onSend}
           >
             Send to agent ({props.counts.unsent})

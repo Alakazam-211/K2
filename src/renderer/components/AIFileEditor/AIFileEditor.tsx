@@ -8,6 +8,7 @@ import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { commandBaseName } from '@/lib/editor-agent-args'
 import { primaryScope } from '@/kessel/server-scope'
 import { isRemoteScope } from '@/lib/local-only-actions'
+import { useTip } from '@/lib/tip'
 
 // ── Session file helpers ────────────────────────────────────────────
 
@@ -166,6 +167,7 @@ export function AIFileEditor({
   onDiscardRequested,
   disableSessionResume = false,
 }: AIFileEditorProps): React.JSX.Element {
+  const tip = useTip()
   const terminalIdRef = useRef(`ai-editor-${crypto.randomUUID()}`)
   // In multi-file mode, `files[0]` is the initial active tab. In single-file
   // mode we fall back to the legacy `filePath` prop.
@@ -389,7 +391,7 @@ export function AIFileEditor({
           {isDirty && (
             <span
               className="inline-block w-1.5 h-1.5 rounded-[var(--radius-badge)] bg-[var(--color-status-warn-amber)]"
-              title="Unsaved changes"
+              title={tip('Unsaved changes')}
             />
           )}
         </span>
@@ -399,7 +401,7 @@ export function AIFileEditor({
         {command && (
           <span
             className="text-[10px] text-[var(--color-text-muted)] flex-shrink-0"
-            title={`${command} ${(resolvedArgs ?? args ?? []).join(' ')}`.trim()}
+            title={tip(`${command} ${(resolvedArgs ?? args ?? []).join(' ')}`.trim())}
           >
             {commandBaseName(command)}
           </span>
@@ -411,7 +413,7 @@ export function AIFileEditor({
           <button
             onClick={() => { void onSaveRequested() }}
             disabled={!isDirty}
-            title={isDirty ? 'Save changes to disk' : 'No unsaved changes'}
+            title={tip(isDirty ? 'Save changes to disk' : 'No unsaved changes')}
             className="px-2 py-0.5 text-[10px] font-medium text-[var(--color-on-accent)] bg-[var(--color-accent)] hover:opacity-90 transition-opacity no-drag cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
           >
             Save
@@ -421,7 +423,7 @@ export function AIFileEditor({
           <button
             onClick={() => { onDiscardRequested() }}
             disabled={!isDirty}
-            title={isDirty ? 'Revert to the last saved version (drops user + AI edits)' : 'No unsaved changes'}
+            title={tip(isDirty ? 'Revert to the last saved version (drops user + AI edits)' : 'No unsaved changes')}
             className="px-2 py-0.5 text-[10px] text-[var(--color-text-muted)] border border-[var(--color-border)] hover:text-[var(--color-text-primary)] hover:border-[var(--color-text-secondary)] transition-colors cursor-pointer no-drag disabled:opacity-30 disabled:cursor-not-allowed flex-shrink-0"
           >
             Discard
@@ -458,7 +460,7 @@ export function AIFileEditor({
                   ? 'text-[var(--color-text-primary)] border-b-2 border-[var(--color-accent)]'
                   : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)]'
               }`}
-              title={f.path}
+              title={tip(f.path)}
             >
               {f.label}
             </button>

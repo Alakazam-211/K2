@@ -18,6 +18,7 @@ import { DoubleChevron } from '@/components/Sidebar/SidebarCollapseButton'
 import { usePanelsStore } from '@/stores/panels'
 import { NAV_TOGGLE_BOX, useRoomTabBarDrawerToggle } from './drawer-toggles'
 import { TAB_STRIP_HEIGHT } from '@/lib/tab-strip'
+import { useTip } from '@/lib/tip'
 
 type Side = 'left' | 'right'
 
@@ -94,6 +95,7 @@ export function DrawerToggleButton({
   /** Extra marks drawn on the button (e.g. an unread dot). */
   children?: ReactNode
 }): React.JSX.Element {
+  const tip = useTip()
   const opening = placement === 'room'
   // Opening points toward the room (where the drawer slides in from the
   // edge); closing points at the edge the drawer collapses to.
@@ -106,7 +108,7 @@ export function DrawerToggleButton({
     <button
       type="button"
       onClick={() => onToggle()}
-      title={label}
+      title={tip(label)}
       aria-label={label}
       aria-expanded={!opening}
       data-testid={testId}

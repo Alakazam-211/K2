@@ -31,6 +31,7 @@ import type { PinnedRoom } from '@/stores/room'
 import type { ServerScope } from '@/kessel/server-scope'
 import { useRemoteWarmPing } from '@/lib/remote-warm-ping'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 /** Keeps the shown room's connection to its server warm (no UI). */
 function RoomWarmPing({ scope, shown }: { scope: ServerScope; shown: boolean }): null {
@@ -79,6 +80,7 @@ export function RoomAccessNotice({
   room: PinnedRoom
   access: HomeRoomAccess | null
 }): React.JSX.Element | null {
+  const tip = useTip()
   const version = useStore(hostPool.store, (s) => s.entries[room.scope.hostKey]?.boot?.version ?? null)
   if (access === 'use') return null
   const copy = roomAccessCopy(access, room.scope.label, version)
@@ -99,7 +101,7 @@ export function RoomAccessNotice({
           type="button"
           className="flex-shrink-0 border border-[var(--color-border)] px-1.5 py-px text-[var(--color-text-secondary)] hover:bg-white/[0.05] no-drag cursor-pointer"
           data-room-switch=""
-          title={`Switch this window to ${room.scope.label} to type and change tabs`}
+          title={tip(`Switch this window to ${room.scope.label} to type and change tabs`)}
           onClick={() => roomFailureActions(room.scope.hostKey).openServer()}
         >
           {copy.switchLabel}

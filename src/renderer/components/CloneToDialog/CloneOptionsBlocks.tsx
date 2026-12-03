@@ -16,6 +16,7 @@ import {
 } from '../../lib/clone-options'
 import { touchIdOrVaultPassword } from '@/lib/desktop-words'
 import { CLI_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 // Options-phase blocks of the Clone dialog (prd-clone-carries-threads-and-
 // vault-v1 §4.1): "Bring the Thread" (D3, ticked by default, always shown),
@@ -97,6 +98,7 @@ const CHOICES: { value: SecretChoice; label: string }[] = [
 ]
 
 export function SecretsBlock({ pull }: { pull: boolean }): React.JSX.Element | null {
+  const tip = useTip()
   const preview = useCloneToDialogStore((s) => s.preview)
   const choices = useCloneToDialogStore((s) => s.secretChoices)
   const setChoice = useCloneToDialogStore((s) => s.setSecretChoice)
@@ -120,7 +122,7 @@ export function SecretsBlock({ pull }: { pull: boolean }): React.JSX.Element | n
       <div className="border border-[var(--color-border)] divide-y divide-[var(--color-border)]">
         {preview.secrets.rows.map((row) => (
           <div key={row.name} className="px-2 py-1.5 flex items-center gap-2 text-[11px]" data-testid={`clone-secret-${row.name}`}>
-            <span className="font-mono text-[var(--color-text-primary)] truncate flex-1" title={row.note ?? undefined}>
+            <span className="font-mono text-[var(--color-text-primary)] truncate flex-1" title={tip(row.note ?? undefined)}>
               {row.name}
             </span>
             <span className="text-[var(--color-text-muted)] w-16 truncate">{row.kind}</span>

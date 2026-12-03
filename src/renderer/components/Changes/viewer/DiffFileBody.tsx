@@ -8,6 +8,7 @@ import { MergeDiffEditor, type EditorNotes, type MergeDiffApi } from './MergeDif
 import { placeNotes } from './notesPlacement'
 import type { ChangesNotesApi } from '../diff-slot-types'
 import type { ChangesDiffFile, ChangesDiffLayout } from './types'
+import { useTip } from '@/lib/tip'
 
 const STATUS_LABEL: Record<string, string> = {
   M: 'Modified',
@@ -34,11 +35,12 @@ const STATUS_COLOR: Record<string, string> = {
 }
 
 export function StatusBadge({ status }: { status: string }): React.JSX.Element {
+  const tip = useTip()
   return (
     <span
       className="inline-flex items-center justify-center w-4 h-4 text-[10px] font-semibold shrink-0"
       style={{ color: STATUS_COLOR[status] ?? 'var(--color-text-muted)' }}
-      title={statusLabel(status)}
+      title={tip(statusLabel(status))}
     >
       {status}
     </span>

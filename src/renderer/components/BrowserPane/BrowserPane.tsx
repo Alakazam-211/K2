@@ -28,6 +28,7 @@ import { appZoom } from '@/lib/app-zoom'
 import { freezesInUnderlay, pageLayersSync, type PageMode } from '@/lib/page-layers'
 import { layeringStatus, underlayActive, useBrowserLayeringStore, useBrowserUnderlay } from '@/stores/browser-layering'
 import { listenPagePointerDown } from '@/lib/page-pointer-down'
+import { useTip } from '@/lib/tip'
 
 export { focusVisibleBrowserAddress } from './focusBrowserAddress'
 export { normalizeUrl }
@@ -254,6 +255,7 @@ export function BrowserPane({
   navExtra,
   dockRef,
 }: BrowserPaneProps): React.JSX.Element {
+  const tip = useTip()
   // Home M3 — URL / page-meta stamps go to this pane's room's tabs store.
   const room = useRoom()
   // Every browser_* invoke and page-meta event uses the native id; layout
@@ -850,7 +852,7 @@ export function BrowserPane({
           className={historyButtonClass(historyReady && canBack)}
           disabled={!historyReady || !canBack}
           onClick={() => stepHistory('browser_back')}
-          title="Back"
+          title={tip('Back')}
           aria-label="Back"
         >
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -862,7 +864,7 @@ export function BrowserPane({
           className={historyButtonClass(historyReady && canForward)}
           disabled={!historyReady || !canForward}
           onClick={() => stepHistory('browser_forward')}
-          title="Forward"
+          title={tip('Forward')}
           aria-label="Forward"
         >
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -905,7 +907,7 @@ export function BrowserPane({
         <button
           type="button"
           onClick={handleReload}
-          title="Reload"
+          title={tip('Reload')}
           aria-label="Reload"
           className="flex h-full w-9 flex-shrink-0 items-center justify-center text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-secondary)]"
         >
@@ -933,7 +935,7 @@ export function BrowserPane({
             onClick={() =>
               void invoke('browser_devtools', { itemId, parentWindow }).catch(() => {})
             }
-            title="Open devtools (dev builds)"
+            title={tip('Open devtools (dev builds)')}
             aria-label="Open devtools"
           >
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

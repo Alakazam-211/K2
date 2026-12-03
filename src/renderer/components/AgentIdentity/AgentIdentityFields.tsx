@@ -38,6 +38,7 @@ import { GROUP_AVATAR_COLORS } from '@/components/Projects/ProjectGroupAvatar'
 import { normalizeHexColor } from '@/components/Projects/projects-api'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { ZONE_SUFFIX } from '@/lib/hosts'
+import { useTip } from '@/lib/tip'
 
 /** Plan B cross-window sync: re-emit `sync:projects` after a host-aware
  *  write so other windows re-fetch (the old Tauri shims did this). */
@@ -255,6 +256,7 @@ export function AgentColorPicker({
   /** A row of a Settings card: 24px swatches, the shared field. */
   card?: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   const [customHex, setCustomHex] = useState('')
   const [hexError, setHexError] = useState(false)
 
@@ -315,7 +317,7 @@ export function AgentColorPicker({
             <button
               key={color}
               type="button"
-              title={color}
+              title={tip(color)}
               aria-label={`Color ${color}`}
               aria-pressed={project.color === color}
               onClick={() => apply(color)}
@@ -346,7 +348,7 @@ export function AgentColorPicker({
         <button
           key={color}
           type="button"
-          title={color}
+          title={tip(color)}
           aria-label={`Color ${color}`}
           aria-pressed={project.color === color}
           onClick={() => apply(color)}

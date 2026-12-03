@@ -43,6 +43,7 @@ import { TreeRows } from './TreeRows'
 import { FileIcon } from './treeIcons'
 import { holdTree, keepTree, keptTree, releaseTree, treeMemoryKey, type KeptTree } from './treeMemory'
 import { glyphWidthFromSample, textWidthFromSample } from './panelMeasure'
+import { useTip } from '@/lib/tip'
 
 
 interface FileTreeProps {
@@ -179,6 +180,7 @@ function parentPath(p: string): string {
 // ── FileTree ─────────────────────────────────────────────────────────
 
 export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element {
+  const tip = useTip()
   // Home M3 — files open as tabs in THIS room.
   const room = useRoom()
   const searchQuery = useFileTreeStore((s) => s.searchQuery)
@@ -1644,7 +1646,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
                       await copyPathWithToast(entry.path)
                     }
                   }}
-                  title={entry.path}
+                  title={tip(entry.path)}
                 >
                   <svg className="w-3 h-3 text-[color-mix(in_srgb,var(--color-status-warn-soft)_80%,transparent)] flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                     <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
@@ -1712,7 +1714,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
                       )
                     }
                   }}
-                  title={row.filePath}
+                  title={tip(row.filePath)}
                 >
                   <span className="flex-shrink-0 w-4 h-4 flex items-center justify-center">
                     <FileIcon name={row.fileName} />
@@ -1797,7 +1799,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
                       await copyPathWithToast(entry.path)
                     }
                   }}
-                  title={entry.name}
+                  title={tip(entry.name)}
                 >
                   <svg className="w-3 h-3 text-purple-400/80 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                     <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
@@ -1855,7 +1857,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
         {/* Hidden files toggle (eye icon) — open eye = showing hidden, crossed = hiding */}
         <button
           onClick={toggleHiddenFiles}
-          title={`${showHiddenFiles ? 'Hide' : 'Show'} hidden files (⌘⇧.)`}
+          title={tip(`${showHiddenFiles ? 'Hide' : 'Show'} hidden files (⌘⇧.)`)}
           className={`flex items-center justify-center w-7 h-7 border border-[var(--color-border)] transition-colors ${
             showHiddenFiles
               ? 'text-[var(--color-accent)] bg-[var(--color-accent)]/10 hover:bg-[var(--color-accent)]/20'
@@ -1908,7 +1910,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
                 className="flex items-start gap-2 px-2.5 py-2 rounded-[var(--radius-box)] border border-[color-mix(in_srgb,var(--color-status-error-soft)_40%,var(--color-border))] bg-[var(--color-bg-elevated)] shadow-lg text-[11px] font-mono"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="text-[var(--color-status-error-soft)] truncate" title={dirPath}>
+                  <div className="text-[var(--color-status-error-soft)] truncate" title={tip(dirPath)}>
                     {short}
                   </div>
                   <div className="text-[var(--color-text-secondary)] break-words leading-snug mt-0.5">
@@ -1918,7 +1920,7 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
                 <button
                   type="button"
                   className="flex-shrink-0 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] px-0.5"
-                  title="Dismiss"
+                  title={tip('Dismiss')}
                   onClick={() => {
                     setErrorDirs((prev) => {
                       const next = new Map(prev)

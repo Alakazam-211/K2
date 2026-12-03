@@ -6,6 +6,7 @@
 import { useMemo, useState } from 'react'
 import type { ChangesFile, ChangesCounts } from '@/stores/git-changes'
 import type { ChangesGroup, ChangesListLayout } from '@/stores/tabs'
+import { useTip } from '@/lib/tip'
 
 // ── Groups and badges ────────────────────────────────────────────────────
 
@@ -255,6 +256,7 @@ function FileRow({
   showDir: boolean
   rowProps: ChangesListProps
 }): React.JSX.Element {
+  const tip = useTip()
   const { selectedKey, canStage, canDiscard, busy, onSelect, onStage, onUnstage, onDiscard } = rowProps
   const acts = groupActions(file.group)
   const key = changesRowKey(file)
@@ -280,13 +282,13 @@ function FileRow({
           onSelect(file)
         }
       }}
-      title={file.oldPath ? `${file.oldPath} → ${file.path}` : file.path}
+      title={tip(file.oldPath ? `${file.oldPath} → ${file.path}` : file.path)}
     >
       <span
         data-changes-status={file.status}
         className="flex h-4 w-4 flex-shrink-0 items-center justify-center text-[10px] font-bold"
         style={{ color: badge.color }}
-        title={badge.label}
+        title={tip(badge.label)}
       >
         {file.status}
       </span>
@@ -303,7 +305,7 @@ function FileRow({
             className={iconBtn}
             disabled={busy}
             aria-label={file.group === 'untracked' ? `Move ${file.path} to Trash` : `Discard changes to ${file.path}`}
-            title={file.group === 'untracked' ? 'Move to Trash' : 'Discard changes'}
+            title={tip(file.group === 'untracked' ? 'Move to Trash' : 'Discard changes')}
             onClick={(e) => {
               e.stopPropagation()
               onDiscard([file])
@@ -318,7 +320,7 @@ function FileRow({
             className={iconBtn}
             disabled={busy}
             aria-label={`Stage ${file.path}`}
-            title={file.group === 'conflicted' ? 'Mark resolved (stage)' : 'Stage'}
+            title={tip(file.group === 'conflicted' ? 'Mark resolved (stage)' : 'Stage')}
             onClick={(e) => {
               e.stopPropagation()
               onStage([file])
@@ -333,7 +335,7 @@ function FileRow({
             className={iconBtn}
             disabled={busy}
             aria-label={`Unstage ${file.path}`}
-            title="Unstage"
+            title={tip('Unstage')}
             onClick={(e) => {
               e.stopPropagation()
               onUnstage([file])

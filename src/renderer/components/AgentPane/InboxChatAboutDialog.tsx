@@ -25,6 +25,7 @@ import { saveToStash } from '@/stores/prompt-stash'
 import { isComposeStashChord } from '@/components/PromptStash/composeStash'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 import { useToastStore } from '@/stores/toast'
+import { useTip } from '@/lib/tip'
 
 /** "Save for later" (spec-prompt-stash-v1): the note, with the inbox stamp
  *  as a quote, into the person's stash on this device. Nothing is sent. */
@@ -101,6 +102,7 @@ export function InboxChatAboutDialog({
   workspaceId: string | null
   onClose: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   // Home M4: the dialog writes to the ROOM's server.
   const room = useRoom()
   const [frozen] = useState(stamp)
@@ -227,7 +229,7 @@ export function InboxChatAboutDialog({
             data-testid="inbox-chat-about-save-later"
             onClick={() => { void saveForLater() }}
             disabled={sending}
-            title={`Keep this in your stash to send later (on this device), ${stashChordLabel(isMacPlatform())}`}
+            title={tip(`Keep this in your stash to send later (on this device), ${stashChordLabel(isMacPlatform())}`)}
             className="mr-auto px-3 py-1.5 text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] cursor-pointer disabled:opacity-40"
           >
             Save for later

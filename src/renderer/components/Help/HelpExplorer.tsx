@@ -28,6 +28,7 @@ import {
 } from './cli-explorer'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { isWebClient } from '@/lib/is-web'
+import { useTip } from '@/lib/tip'
 
 const MONO = "'MesloLGM Nerd Font', Menlo, Monaco, monospace"
 const SANS = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', system-ui, sans-serif"
@@ -40,6 +41,7 @@ type GlossaryState =
   | { status: 'error'; message: string }
 
 function CopyButton({ text }: { text: string }): React.JSX.Element {
+  const tip = useTip()
   const [copied, setCopied] = useState(false)
   useEffect(() => {
     if (!copied) return
@@ -51,7 +53,7 @@ function CopyButton({ text }: { text: string }): React.JSX.Element {
       type="button"
       data-testid="help-copy"
       aria-label={`Copy ${text}`}
-      title="Copy"
+      title={tip('Copy')}
       onClick={(e) => {
         e.stopPropagation()
         void navigator.clipboard?.writeText(text).then(() => setCopied(true))

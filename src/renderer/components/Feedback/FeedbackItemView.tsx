@@ -79,6 +79,7 @@ import { briefColumnStyle, readBriefTokens } from './brief-srcdoc'
 import { ResizeEdge } from '@/components/Layout/ResizeEdge'
 import { ProjectStateCard, StateCanvas, StateRetry } from '@/components/Projects/StateCard'
 import { PROJECT_BAR_ROW_HEIGHT } from '@/components/Projects/project-bar-height'
+import { useTip } from '@/lib/tip'
 
 interface FeedbackItemViewProps {
   id: string
@@ -174,6 +175,7 @@ export function FeedbackItemView({
   nextWaiting = null,
   me = null,
 }: FeedbackItemViewProps): React.JSX.Element {
+  const tip = useTip()
   const [item, setItem] = useState<FeedbackShow | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
@@ -455,7 +457,7 @@ export function FeedbackItemView({
               <span
                 data-testid="ticket-detail-title"
                 className="type-heading text-[var(--color-text-primary)] truncate flex-1 selectable-copy"
-                title={view.title}
+                title={tip(view.title)}
               >
                 {view.title}
               </span>
@@ -816,6 +818,7 @@ export function HeaderStatusMenu({
   currentAnswer: string | null
   onChanged: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
   const menu = useAnchoredMenu<HTMLDivElement>({ open, onClose: close, width: 'min', minWidth: 200, estimatedHeight: 240 })
@@ -830,7 +833,7 @@ export function HeaderStatusMenu({
         onClick={() => setOpen((o) => !o)}
         data-status={status}
         className="k2-focus inline-flex items-center cursor-pointer disabled:opacity-50"
-        title="Change status"
+        title={tip('Change status')}
       >
         <StatusMark status={status}>
           <span className={`flex flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}>

@@ -27,6 +27,7 @@ import {
   WORKING_COLOR,
   WorkingGrid,
 } from './StatusGlyphs'
+import { useTip } from '@/lib/tip'
 
 function slotStyle(size: number, color?: string): React.CSSProperties {
   return {
@@ -87,6 +88,7 @@ export function StatusSlot({ view, size = STATUS_SLOT_PX }: { view: AgentStatusV
 /** The number column: a 14px slot, digit centred (so a presence chip on
  *  line 1 sits right above it). */
 export function NumberColumn({ index, className = '' }: { index: number; className?: string }): React.JSX.Element {
+  const tip = useTip()
   const label = shortcutLabel(index)
   const dash = label === '-'
   return (
@@ -99,7 +101,7 @@ export function NumberColumn({ index, className = '' }: { index: number; classNa
         marginLeft: 'calc(var(--num-gap) - var(--clu-gap))',
         opacity: dash ? 0.55 : undefined,
       }}
-      title={dash ? 'No shortcut' : `Shortcut ${label}`}
+      title={tip(dash ? 'No shortcut' : `Shortcut ${label}`)}
     >
       {label}
     </span>

@@ -39,6 +39,7 @@ import { BoardWebStub } from './BoardWebStub'
 import { BoardFileCard } from './BoardFileCard'
 import { BoardFileName, type BoardMenuSource } from './BoardFileName'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export interface BoardFilePaneProps {
   filePath: string
@@ -326,6 +327,7 @@ function BoardFileBanners({ view, session, filePath, onClose }: { view: BoardFil
 
 /** BT-25: nothing resolves itself. The chip says the edit isn't saved; its list shows mine and theirs, field by field. */
 function HeldChip({ held, session }: { held: HeldGroup[]; session: BoardFileSession }): React.JSX.Element | null {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   if (held.length === 0) return null
   const n = held.length
@@ -347,7 +349,7 @@ function HeldChip({ held, session }: { held: HeldGroup[]; session: BoardFileSess
                       <thead><tr><th className="text-left font-normal text-[var(--color-text-muted)]">Field</th><th className="text-left font-normal text-[var(--color-text-muted)]">Mine</th><th className="text-left font-normal text-[var(--color-text-muted)]">Theirs</th></tr></thead>
                       <tbody>
                         {o.fields.map((f) => (
-                          <tr key={f.field}><td className="truncate">{f.field}</td><td className="truncate" title={f.mine}>{f.mine}</td><td className="truncate" title={f.theirs}>{f.theirs}</td></tr>
+                          <tr key={f.field}><td className="truncate">{f.field}</td><td className="truncate" title={tip(f.mine)}>{f.mine}</td><td className="truncate" title={tip(f.theirs)}>{f.theirs}</td></tr>
                         ))}
                       </tbody>
                     </table>

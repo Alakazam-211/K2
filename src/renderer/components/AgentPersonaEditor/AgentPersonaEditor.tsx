@@ -10,6 +10,7 @@ import remarkGfm from 'remark-gfm'
 import { CodeEditor } from '../FileViewerPane/CodeEditor'
 import { primaryScope } from '@/kessel/server-scope'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 // ── Helpers ─────────────────────────────────────────────────────────────
 
@@ -58,6 +59,7 @@ interface AgentPersonaEditorProps {
 // regen pipeline runs → harness files update.
 
 export function AgentPersonaEditor({ agentName, projectPath, onClose }: AgentPersonaEditorProps): React.JSX.Element {
+  const tip = useTip()
   const [agentMdPath, setAgentMdPath] = useState<string | null>(null)
   const [watchDir, setWatchDir] = useState<string | null>(null)
   const [agentContent, setAgentContent] = useState<string>('')
@@ -281,7 +283,7 @@ export function AgentPersonaEditor({ agentName, projectPath, onClose }: AgentPer
                   <button
                     onClick={() => setPreviewScale((s) => Math.max(50, s - 10))}
                     className="w-5 h-5 flex items-center justify-center text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] no-drag cursor-pointer"
-                    title="Zoom out"
+                    title={tip('Zoom out')}
                   >
                     −
                   </button>
@@ -289,7 +291,7 @@ export function AgentPersonaEditor({ agentName, projectPath, onClose }: AgentPer
                   <button
                     onClick={() => setPreviewScale((s) => Math.min(200, s + 10))}
                     className="w-5 h-5 flex items-center justify-center text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] no-drag cursor-pointer"
-                    title="Zoom in"
+                    title={tip('Zoom in')}
                   >
                     +
                   </button>

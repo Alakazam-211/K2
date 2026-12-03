@@ -12,6 +12,7 @@ import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'
 import { DevicePicker, type DevicePickerProps } from './DevicePicker'
 import { THEME_PILL_RADIUS } from './MobileControlRail'
 import type { SimView } from './simApi'
+import { useTip } from '@/lib/tip'
 
 export interface MobileToolbarProps {
   session: SimView | null
@@ -29,6 +30,7 @@ export interface MobileToolbarProps {
 }
 
 export function MobileToolbar(props: MobileToolbarProps): React.JSX.Element {
+  const tip = useTip()
   const { session, canControl, live, tookOver } = props
   const running = session?.state === 'running'
   const changing = session?.state === 'installing' || session?.state === 'booting' || session?.state === 'stopping'
@@ -54,7 +56,7 @@ export function MobileToolbar(props: MobileToolbarProps): React.JSX.Element {
           aria-expanded={open}
           disabled={!canControl}
           onClick={() => setOpen(!open)}
-          title={canControl ? 'Choose a device' : "Your login can't change the device"}
+          title={tip(canControl ? 'Choose a device' : "Your login can't change the device")}
           className="flex h-7 min-w-0 max-w-[18rem] cursor-pointer items-center gap-2 border border-[var(--color-border)] bg-[var(--color-bg)] pl-2.5 pr-2 text-xs text-[var(--color-text-primary)] transition-colors enabled:hover:border-[var(--color-text-muted)] disabled:cursor-default"
           style={{ borderRadius: THEME_PILL_RADIUS }}
           data-mobile-device=""
@@ -115,9 +117,9 @@ export function MobileToolbar(props: MobileToolbarProps): React.JSX.Element {
           onClick={tookOver ? props.onHandBack : props.onTakeOver}
           disabled={!live}
           title={
-            tookOver
+            tip(tookOver
               ? 'Give the device back to the agent'
-              : 'Hold the device: the agent waits until you hand it back (or 10 minutes with no input)'
+              : 'Hold the device: the agent waits until you hand it back (or 10 minutes with no input)')
           }
           data-mobile-tool={tookOver ? 'hand-back' : 'take-over'}
         >
@@ -129,7 +131,7 @@ export function MobileToolbar(props: MobileToolbarProps): React.JSX.Element {
           className="flex-shrink-0 border border-[var(--color-border)] px-2.5 py-0.5 text-[var(--color-text-muted)]"
           style={{ borderRadius: THEME_PILL_RADIUS }}
           data-mobile-watching=""
-          title="You can watch this device; your login can't control it"
+          title={tip('You can watch this device; your login can\'t control it')}
         >
           Watching
         </span>

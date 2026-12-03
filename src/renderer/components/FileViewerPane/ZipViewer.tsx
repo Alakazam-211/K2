@@ -3,6 +3,7 @@ import { daemonCliGet } from '@/lib/daemon-cli'
 import { useRoom } from '@/components/Room/RoomContext'
 import { extractArchive } from '@/lib/fs-transfer'
 import { useDocVersion } from './useDocVersion'
+import { useTip } from '@/lib/tip'
 
 interface ZipListEntry {
   name: string
@@ -35,6 +36,7 @@ function formatBytes(n: number): string {
  * into the code editor.
  */
 export function ZipViewer({ filePath }: ZipViewerProps): React.JSX.Element {
+  const tip = useTip()
   // Home M4: the room's server (extract is a write: off in a view-only room).
   const room = useRoom()
   const scope = room.scope
@@ -172,7 +174,7 @@ export function ZipViewer({ filePath }: ZipViewerProps): React.JSX.Element {
                   key={`${e.name}-${i}`}
                   className="border-b border-[var(--color-border)]/40 text-[var(--color-text-primary)] hover:bg-[var(--color-bg-stripe)]/50"
                 >
-                  <td className="px-4 py-1 truncate max-w-0" title={e.name}>
+                  <td className="px-4 py-1 truncate max-w-0" title={tip(e.name)}>
                     <span className="inline-flex items-center gap-1.5 min-w-0">
                       {e.is_dir ? (
                         <span className="text-[var(--color-text-muted)] flex-shrink-0" aria-hidden>

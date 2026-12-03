@@ -24,6 +24,7 @@ import { LOCAL_HOME_HOST, savedHostForKey } from '@/lib/host-key'
 import { roomFailure, type RoomFailure } from '@/lib/room-failure'
 import { useConnectHostStore } from '@/stores/connect-host'
 import { Button } from '@/components/ui'
+import { useTip } from '@/lib/tip'
 
 export interface RoomFailureActions {
   retry(): void
@@ -109,6 +110,7 @@ export function RoomFailureView({
   failure: RoomFailure
   actions: RoomFailureActions
 }): React.JSX.Element {
+  const tip = useTip()
   const onClick = (): void => {
     if (failure.action === 'retry') actions.retry()
     else if (failure.action === 'sign-in') actions.signIn()
@@ -127,7 +129,7 @@ export function RoomFailureView({
       <div className="min-w-0 flex-1 @max-[32rem]:basis-full">
         <p
           className="type-name text-[var(--color-text-primary)] line-clamp-2 [overflow-wrap:anywhere]"
-          title={failure.title}
+          title={tip(failure.title)}
           data-room-failure-title=""
         >
           {failure.title}

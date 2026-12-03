@@ -20,6 +20,7 @@ import type { ModelStats } from './modelParse'
 import type { ModelViewer as SceneViewer } from './modelScene'
 import { useDocVersion } from './useDocVersion'
 import { ViewerNote } from './ViewerNote'
+import { useTip } from '@/lib/tip'
 
 /** Desktop preview cap (the phone stops at the daemon's 50 MB). */
 export const MODEL_MAX_BYTES = 200 * 1024 * 1024
@@ -59,6 +60,7 @@ type Phase =
   | { k: 'error'; title: string; detail: string }
 
 export function ModelViewer({ filePath }: { filePath: string }): React.JSX.Element {
+  const tip = useTip()
   // Home M4: the room's server (a viewer in B's room reads B's file).
   const scope = useRoom().scope
   const [stats, setStats] = useState<ModelStats | null>(null)
@@ -206,7 +208,7 @@ export function ModelViewer({ filePath }: { filePath: string }): React.JSX.Eleme
               type="button"
               className="px-1.5 py-0.5 text-[10px] font-medium border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors"
               onClick={() => resetRef.current?.()}
-              title="Reset the view (double-click)"
+              title={tip('Reset the view (double-click)')}
               data-testid="model-reset"
             >
               Reset view

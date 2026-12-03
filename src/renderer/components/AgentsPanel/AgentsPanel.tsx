@@ -7,6 +7,7 @@ import { useTabsStore } from '@/stores/tabs'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { primaryScope } from '@/kessel/server-scope'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 interface K2AgentInfo {
   name: string
@@ -19,6 +20,7 @@ interface K2AgentInfo {
 }
 
 export default function AgentsPanel(): React.JSX.Element {
+  const tip = useTip()
   const [agents, setAgents] = useState<K2AgentInfo[]>([])
   const [wsInboxCount, setWsInboxCount] = useState(0)
   const [loading, setLoading] = useState(true)
@@ -163,40 +165,43 @@ export default function AgentsPanel(): React.JSX.Element {
     useTabsStore.getState().openAgentPane(name, activeProject.path)
   }
 
-  const AgentRow = ({ agent }: { agent: K2AgentInfo }) => (
-    <div
-      className="px-3 py-2 border-b border-[var(--color-border)] hover:bg-[var(--color-bg-elevated)] transition-colors cursor-pointer"
-      onClick={() => openAgentPane(agent.name)}
-    >
-      <div className="flex items-center gap-2">
-        <span
-          className="w-1.5 h-1.5 rounded-[var(--radius-badge)] flex-shrink-0"
-          style={{ backgroundColor: statusColor(agent) }}
-          title={
-            agent.activeCount > 0 ? 'Working' :
-            agent.doneCount > 0 ? 'Has completed work' :
-            agent.inboxCount > 0 ? 'Has pending work' : 'Idle'
-          }
-        />
-        <div className="flex-1 min-w-0">
-          <div className="text-xs text-[var(--color-text-primary)] truncate">
-            {agent.name}
-            {agent.isCoordinator && (
-              <span className="ml-1.5 text-[9px] text-[var(--color-accent)] font-medium">MANAGER</span>
-            )}
+  const AgentRow = ({ agent }: { agent: K2AgentInfo }) => {
+    const tip = useTip()
+    return (
+      <div
+        className="px-3 py-2 border-b border-[var(--color-border)] hover:bg-[var(--color-bg-elevated)] transition-colors cursor-pointer"
+        onClick={() => openAgentPane(agent.name)}
+      >
+        <div className="flex items-center gap-2">
+          <span
+            className="w-1.5 h-1.5 rounded-[var(--radius-badge)] flex-shrink-0"
+            style={{ backgroundColor: statusColor(agent) }}
+            title={
+              tip(agent.activeCount > 0 ? 'Working' :
+              agent.doneCount > 0 ? 'Has completed work' :
+              agent.inboxCount > 0 ? 'Has pending work' : 'Idle')
+            }
+          />
+          <div className="flex-1 min-w-0">
+            <div className="text-xs text-[var(--color-text-primary)] truncate">
+              {agent.name}
+              {agent.isCoordinator && (
+                <span className="ml-1.5 text-[9px] text-[var(--color-accent)] font-medium">MANAGER</span>
+              )}
+            </div>
+            <div className="text-[10px] text-[var(--color-text-muted)] truncate">{agent.role}</div>
           </div>
-          <div className="text-[10px] text-[var(--color-text-muted)] truncate">{agent.role}</div>
+          <button
+            onClick={(e) => { e.stopPropagation(); handleLaunch(agent.name) }}
+            className="px-2 py-0.5 text-[10px] font-medium bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:bg-[var(--color-accent)]/90 transition-colors no-drag cursor-pointer flex-shrink-0"
+            title={tip('Launch agent session')}
+          >
+            Launch
+          </button>
         </div>
-        <button
-          onClick={(e) => { e.stopPropagation(); handleLaunch(agent.name) }}
-          className="px-2 py-0.5 text-[10px] font-medium bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:bg-[var(--color-accent)]/90 transition-colors no-drag cursor-pointer flex-shrink-0"
-          title="Launch agent session"
-        >
-          Launch
-        </button>
       </div>
-    </div>
-  )
+    )
+  }
 
   if (agentMode === 'off') {
     return (
@@ -309,14 +314,14 @@ export default function AgentsPanel(): React.JSX.Element {
                 <div className="text-[10px] text-[var(--color-text-muted)] truncate">{manager.role}</div>
               </div>
               <div className="flex items-center gap-1 text-[9px] text-[var(--color-text-muted)] flex-shrink-0">
-                {wsInboxCount > 0 && <span className="text-[var(--color-accent)]" title="Undelegated">{wsInboxCount}u</span>}
-                {totalDelegated > 0 && <span className="text-[var(--color-status-warn-text)]" title="Delegated">{totalDelegated}d</span>}
-                {totalDone > 0 && <span className="text-[var(--color-status-ok-soft)]" title="Done">{totalDone}✓</span>}
+                {wsInboxCount > 0 && <span className="text-[var(--color-accent)]" title={tip('Undelegated')}>{wsInboxCount}u</span>}
+                {totalDelegated > 0 && <span className="text-[var(--color-status-warn-text)]" title={tip('Delegated')}>{totalDelegated}d</span>}
+                {totalDone > 0 && <span className="text-[var(--color-status-ok-soft)]" title={tip('Done')}>{totalDone}✓</span>}
               </div>
               <button
                 onClick={(e) => { e.stopPropagation(); handleLaunch(manager.name) }}
                 className="px-2 py-0.5 text-[10px] font-medium bg-[var(--color-accent)] text-[var(--color-on-accent)] hover:bg-[var(--color-accent)]/90 transition-colors no-drag cursor-pointer flex-shrink-0"
-                title="Launch manager session"
+                title={tip('Launch manager session')}
               >
                 Launch
               </button>

@@ -90,6 +90,7 @@ import { harnessMissingMessage, isMainChatMissing, MAIN_CHAT_MISSING_MESSAGE } f
 import { firstChatChoices, isHarnessNotInstalled, type FirstChatHarness } from '@/lib/first-chat-choice'
 import { FirstChatPicker } from './FirstChatPicker'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 interface AgentChatPaneProps {
   agentName: string
@@ -289,6 +290,7 @@ function ChatHeader({
   onContinueNewChat,
   projectId,
 }: ChatHeaderProps): React.JSX.Element {
+  const tip = useTip()
   const room = useRoom()
   const [historySessions, setHistorySessions] = useState<HistorySession[]>([])
   const [historyOpen, setHistoryOpen] = useState(false)
@@ -510,7 +512,7 @@ function ChatHeader({
         ref={historyButtonRef}
         type="button"
         onClick={() => setHistoryOpen((v) => !v)}
-        title="Switch pinned chat to a different past session (any agent)"
+        title={tip('Switch pinned chat to a different past session (any agent)')}
         aria-label="Switch pinned chat session"
         aria-haspopup="listbox"
         aria-expanded={historyOpen}
@@ -532,7 +534,7 @@ function ChatHeader({
             data-testid="pinned-continue-new-chat"
             {...MENU_ROW}
             disabled={!canContinue}
-            title={canContinue ? undefined : 'No chat to continue.'}
+            title={tip(canContinue ? undefined : 'No chat to continue.')}
             onClick={() => {
               if (!canContinue || !currentSessionId) return
               setHistoryOpen(false)
@@ -564,7 +566,7 @@ function ChatHeader({
                   data-testid={`pinned-move-${h}`}
                   {...MENU_ROW}
                   disabled={moving}
-                  title="Ends this pinned chat and starts a new one on that harness with a summary. Heartbeats, Threads and messages follow; this chat stays in the list below."
+                  title={tip('Ends this pinned chat and starts a new one on that harness with a summary. Heartbeats, Threads and messages follow; this chat stays in the list below.')}
                   onClick={() => { void moveTo(h) }}
                   className="w-full text-left px-3 py-1.5 text-[11px] flex items-center gap-2 text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)] cursor-pointer no-drag disabled:opacity-50"
                 >
@@ -629,7 +631,7 @@ function ChatHeader({
         {...floatProps(floating, 'round')}
         onClick={onRefresh}
         disabled={refreshing}
-        title="Restart chat session — kills the current agent process and spawns a fresh resume. Use after typing `exit` or when the session is unresponsive."
+        title={tip('Restart chat session — kills the current agent process and spawns a fresh resume. Use after typing `exit` or when the session is unresponsive.')}
         aria-label="Refresh chat session"
         className="self-center inline-flex items-center justify-center h-5 w-5 rounded-[var(--radius-field)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)] disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex-shrink-0"
       >
@@ -661,7 +663,7 @@ function ChatHeader({
         type="button"
         data-testid="pinned-move-note"
         onClick={() => setMoveNote('')}
-        title="Dismiss"
+        title={tip('Dismiss')}
         {...floatProps(floating, 'note')}
         className="w-full text-left px-3 pb-1 text-[10px] text-[var(--color-text-muted)] no-drag cursor-pointer"
       >

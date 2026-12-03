@@ -9,6 +9,7 @@
 // and its `load` so the frame host can open its private message port.
 import { useMemo } from 'react'
 import { frameSandbox, frameSrcDoc, type FrameProfile } from '@/lib/frame-csp'
+import { useTip } from '@/lib/tip'
 
 export function HtmlFrame({
   html,
@@ -36,11 +37,12 @@ export function HtmlFrame({
   onLoad?: (el: HTMLIFrameElement) => void
   style?: React.CSSProperties
 }): React.JSX.Element {
+  const tip = useTip()
   const srcDoc = useMemo(() => frameSrcDoc(html, profile, { nonce, prelude }), [html, profile, nonce, prelude])
   return (
     <iframe
       ref={frameRef}
-      title={title}
+      title={tip(title)}
       srcDoc={srcDoc}
       sandbox={frameSandbox(profile)}
       referrerPolicy="no-referrer"

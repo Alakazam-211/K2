@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useState } from 'react'
 import { HelpIcon, TOP_BAR_ICON_ACTIVE_CLASS, TOP_BAR_ICON_REST_CLASS } from '@/components/icons/K2Icons'
 import { useTopBarScope } from '@/components/TopBar/top-bar-scope'
+import { useTip } from '@/lib/tip'
 
 // The explorer and its generated CLI catalog load on first open, not with
 // the top bar.
@@ -13,6 +14,7 @@ const noDrag = {
 /** Top-bar Help: opens the CLI tool explorer (Rosson 2026-10-16; was the
  *  K2 cheat sheet). Rests like the page tabs, brighter while open. */
 export default function HelpButton(): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
   // The glossary is the top bar's server's (a followed room's, else the
@@ -29,7 +31,7 @@ export default function HelpButton(): React.JSX.Element {
         aria-haspopup="dialog"
         className={`flex h-6 w-6 items-center justify-center ${open ? TOP_BAR_ICON_ACTIVE_CLASS : TOP_BAR_ICON_REST_CLASS} transition-colors no-drag`}
         style={noDrag}
-        title="Help"
+        title={tip('Help')}
         aria-label="Help"
       >
         {/* Icon style A3: Lucide `circle-help`, squared. */}

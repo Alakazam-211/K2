@@ -33,6 +33,7 @@ import type { EditSource } from './dxf/edit/edit-source'
 import type { SheetCtx, SheetTool } from './dxf/edit/sheet-tool'
 import { useDxfEdit } from './dxf/edit/useDxfEdit'
 import { framed, viewBounds } from './dxf/view-address'
+import { useTip } from '@/lib/tip'
 
 type Box = { x: number; y: number; w: number; h: number }
 
@@ -150,6 +151,7 @@ export function DxfViewer({ text, filePath, view, changes, model, edits }: {
   /** Where edits go instead of the daemon (tests, shots); null turns editing off. */
   edits?: EditSource | null
 }): React.JSX.Element {
+  const tip = useTip()
   // The model path adds its shapes, what it couldn't draw, and its paper layouts.
   const [drawing, setDrawing] = useState<(DxfDrawing & Partial<Pick<ModelDrawing, 'shapes' | 'notDrawn' | 'paper' | 'header' | 'rows' | 'version'>>) | null>(null)
   // Read again (after an edit lands, or when the drawing changed under one).
@@ -443,7 +445,7 @@ export function DxfViewer({ text, filePath, view, changes, model, edits }: {
           type="button"
           className="px-1.5 py-0.5 text-[10px] font-medium border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors"
           onClick={() => refitRef.current()}
-          title="Fit the drawing (double-click)"
+          title={tip('Fit the drawing (double-click)')}
           data-testid="dxf-fit"
         >
           Fit

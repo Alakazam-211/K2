@@ -33,6 +33,7 @@ import { FileCountBadge, HtmlBriefBadge, StatusMark, statusDotColor } from './ba
 import type { FilterableWorkspace } from './WorkspaceFilterDropdown'
 import { TicketAge } from './ticket-clock'
 import { NavSectionChevron } from '@/components/Sidebar/NavSection'
+import { useTip } from '@/lib/tip'
 
 // The status colours live with the badges; re-exported for callers.
 export { statusDotColor, statusTextClass } from './badges'
@@ -49,6 +50,7 @@ export function CardStatusDropdown({
   row: FeedbackListRow
   onMutated: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
   // The app's anchored menu: portalled and fixed to the chip, it opens
@@ -81,7 +83,7 @@ export function CardStatusDropdown({
         data-status={row.status}
         onClick={() => setOpen((o) => !o)}
         className="inline-flex items-center max-w-full cursor-pointer disabled:opacity-50"
-        title="Change status"
+        title={tip('Change status')}
       >
         <StatusMark status={row.status}>
           {/* The chevron shows on hover or focus, and while the menu is open. */}
@@ -282,6 +284,7 @@ export const FeedbackCard = memo(function FeedbackCard({
   /** Who's looking (assignee names), so their own chip says "You". */
   me?: readonly string[] | null
 }): React.JSX.Element {
+  const tip = useTip()
   const unlinked = isUnlinked(row)
   const details = unlinked ? unlinkedDetails(row) : null
   const summary = cardSummary(row.body)
@@ -315,7 +318,7 @@ export const FeedbackCard = memo(function FeedbackCard({
       <p
         data-testid="card-title"
         className="type-name leading-snug text-[var(--color-text-primary)] line-clamp-2 break-words select-none"
-        title={row.title}
+        title={tip(row.title)}
       >
         {row.title}
       </p>
@@ -331,7 +334,7 @@ export const FeedbackCard = memo(function FeedbackCard({
         <div
           data-testid="unlinked-details"
           className="mt-0.5 flex flex-wrap items-center gap-x-1.5 type-hint text-[var(--color-text-muted)] selectable-copy"
-          title="This ticket’s workspace was removed from this server"
+          title={tip('This ticket’s workspace was removed from this server')}
         >
           <span>Filed by {details.agent}</span>
           <span aria-hidden>·</span>
@@ -377,13 +380,14 @@ export function TicketRailItem({
   selected: boolean
   onSelect: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       data-testid="ticket-rail-item"
       data-ticket-id={row.id}
       onClick={onSelect}
-      title={`${row.title} — ${row.agentName} · ${statusLabel(row.status)}`}
+      title={tip(`${row.title} — ${row.agentName} · ${statusLabel(row.status)}`)}
       aria-label={`${row.title}, ${statusLabel(row.status)}`}
       aria-current={selected ? 'true' : undefined}
       // The Projects rail's item: the nav row's hover band, and selected as

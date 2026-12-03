@@ -78,6 +78,7 @@ import { isHomeChatRow } from '@/lib/home-chat/address'
 import { HomeChatHomeRow } from '@/components/HomeChat/HomeChatRow'
 import { HomesSyncNote } from './HomesSyncNote'
 import { HOME_ICON_ROW_OVERLAP_STYLE, HOME_NAV_FOOT_FADE, HOME_NAV_SCROLL_STYLE } from './home-nav-foot'
+import { useTip } from '@/lib/tip'
 
 /** Avatar color for an agent on another server whose own color this
  *  computer doesn't know yet (`useHomeRowColor` is null). A known color
@@ -124,10 +125,11 @@ function asRole(role: string): 'owner' | 'admin' | 'member' {
 /** "Same server as …" (MS81): one daemon saved at two addresses stays two
  *  rows; this says so. */
 function SameServerNote({ note }: { note: string }): React.JSX.Element {
+  const tip = useTip()
   return (
     <span
       className="truncate text-[9px] leading-none text-[var(--color-text-muted)]"
-      title={`${note}: both addresses answer with the same daemon`}
+      title={tip(`${note}: both addresses answer with the same daemon`)}
       data-same-server=""
     >
       {note.toLowerCase()}
@@ -410,6 +412,7 @@ function HomeRowView({ home, row, index }: { home: Home; row: HomeRow; index: nu
 }
 
 function WorkspaceHomeRowView({ home, row, index }: { home: Home; row: HomeRow; index: number }): React.JSX.Element {
+  const tip = useTip()
   const connectedKey = useConnectHostStore((s) => activeHomeHostKey(s.activeHost))
   const connectionStatus = useConnectHostStore((s) => s.connectionStatus)
   const projects = useProjectsStore((s) => s.projects)
@@ -438,7 +441,7 @@ function WorkspaceHomeRowView({ home, row, index }: { home: Home; row: HomeRow; 
   }
   if (ws && note) {
     return (
-      <div className="relative" title={note} onClickCapture={() => homeRooms.showPrimary()}>
+      <div className="relative" title={tip(note)} onClickCapture={() => homeRooms.showPrimary()}>
         <SingleProjectItem
           project={ws}
           isActive={isActive}

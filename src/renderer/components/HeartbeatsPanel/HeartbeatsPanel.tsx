@@ -9,6 +9,7 @@ import { RemindersList } from './RemindersList'
 import { SectionManageCog } from '@/components/WorkspacePanel/SectionManageCog'
 import { DRAWER_SECTION_HEADER } from '@/components/WorkspacePanel/drawer-section'
 import { scopedKey } from '@/kessel/server-scope'
+import { useTip } from '@/lib/tip'
 
 /**
  * Heartbeats section — workspace-scoped audit surface for scheduled
@@ -28,6 +29,7 @@ import { scopedKey } from '@/kessel/server-scope'
  * section never looks broken.
  */
 export function HeartbeatsPanel(): React.JSX.Element {
+  const tip = useTip()
   // Home M4 (MS14): the room's project, from its own list, and the room's
   // own heartbeat store on its server.
   const room = useRoom()
@@ -144,7 +146,7 @@ export function HeartbeatsPanel(): React.JSX.Element {
       <button
         onClick={toggleSection}
         className={DRAWER_SECTION_HEADER}
-        title={sectionOpen ? 'Collapse Heartbeats' : 'Expand Heartbeats'}
+        title={tip(sectionOpen ? 'Collapse Heartbeats' : 'Expand Heartbeats')}
       >
         <span className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)]">
           <svg
@@ -219,7 +221,7 @@ export function HeartbeatsPanel(): React.JSX.Element {
               <button
                 onClick={toggleArchived}
                 className="w-full flex items-center gap-1.5 px-1 py-1 text-[9px] uppercase tracking-wider text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] cursor-pointer no-drag"
-                title={archivedOpen ? 'Collapse Archived' : 'Expand Archived'}
+                title={tip(archivedOpen ? 'Collapse Archived' : 'Expand Archived')}
               >
                 <svg
                   className={`w-2 h-2 transition-transform ${archivedOpen ? 'rotate-90' : ''}`}

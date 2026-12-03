@@ -18,6 +18,7 @@
 import { SmartphoneIcon } from '@/components/icons/K2Icons'
 import { setupAcceptedLine, type SimDeviceProfile, type SimLaneNeed, type SimLaneSetup, type SimPlatform, type SimState } from './simApi'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export interface DevicePickerGroup {
   platform: SimPlatform
@@ -183,6 +184,7 @@ function NotReady({
 }
 
 export function DevicePicker(props: DevicePickerProps): React.JSX.Element {
+  const tip = useTip()
   const { groups, up, selected, pending, canControl, busy } = props
   return (
     <div className="flex w-full flex-col gap-3" data-mobile-picker="">
@@ -247,7 +249,7 @@ export function DevicePicker(props: DevicePickerProps): React.JSX.Element {
                       className="flex h-6 flex-shrink-0 cursor-pointer items-center gap-1.5 border border-[var(--color-border)] px-2.5 text-xs text-[var(--color-text-primary)] enabled:hover:border-[var(--color-accent)] disabled:cursor-default disabled:opacity-45"
                       style={{ borderRadius: 'var(--radius-field, 0px)' }}
                       disabled={!g.ready || busy || pending !== null}
-                      title={g.ready ? `Start ${d.name}` : `Not yet: ${g.detail ?? 'this platform needs setting up first'}`}
+                      title={tip(g.ready ? `Start ${d.name}` : `Not yet: ${g.detail ?? 'this platform needs setting up first'}`)}
                       onClick={() => props.onStart(g.platform, d.id)}
                       data-mobile-start={d.id}
                     >

@@ -25,6 +25,7 @@ import {
 import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'
 import type { SimLaneId } from './simApi'
 import { REMOTE_FPS_CHOICES, type SimAppearance } from './sim-stream'
+import { useTip } from '@/lib/tip'
 
 /** The rail's width; the phone fits in what is left beside it. */
 export const RAIL_INSET_PX = 56
@@ -92,11 +93,12 @@ export function RailButton({
   children: React.ReactNode
   testId: string
 }): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       aria-label={label}
-      title={title ?? label}
+      title={tip(title ?? label)}
       disabled={disabled}
       onClick={onClick}
       {...(pressed !== undefined ? { 'aria-pressed': pressed } : {})}
@@ -116,6 +118,7 @@ export function RailButton({
 const RailDivider = (): React.JSX.Element => <span className="my-1 h-px w-4 flex-shrink-0 bg-[var(--color-border)]" aria-hidden />
 
 export function MobileControlRail(props: MobileControlRailProps): React.JSX.Element {
+  const tip = useTip()
   const { lane, live, busy, appearance } = props
   const [open, setOpen] = useState(false)
   const [urlOpen, setUrlOpen] = useState(false)
@@ -250,7 +253,7 @@ export function MobileControlRail(props: MobileControlRailProps): React.JSX.Elem
                   role="menuitemcheckbox"
                   aria-checked={props.liveTouch === true}
                   className={item}
-                  title="Drags and long presses follow your pointer on the device. Off: a drag is one swipe when you let go."
+                  title={tip('Drags and long presses follow your pointer on the device. Off: a drag is one swipe when you let go.')}
                   onClick={() => {
                     props.onLiveTouch?.(!props.liveTouch)
                     close()
@@ -267,7 +270,7 @@ export function MobileControlRail(props: MobileControlRailProps): React.JSX.Elem
                   role="menuitemcheckbox"
                   aria-checked={props.latencyHud === true}
                   className={item}
-                  title="Show the time from your input to the first frame after it (median), and frames per second"
+                  title={tip('Show the time from your input to the first frame after it (median), and frames per second')}
                   onClick={() => {
                     props.onLatencyHud?.(!props.latencyHud)
                     close()

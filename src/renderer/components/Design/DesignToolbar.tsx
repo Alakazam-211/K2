@@ -9,6 +9,7 @@
 
 import { K2_ICON_PX } from '@/components/icons/K2Icons'
 import { FEATURE_ICONS } from '@/components/icons/feature-icons'
+import { useTip } from '@/lib/tip'
 
 export interface DesignPaletteButtonProps {
   /** Select (pick an element) is on. */
@@ -20,12 +21,13 @@ export interface DesignPaletteButtonProps {
 
 /** The palette in the chrome bar: the Select toggle. */
 export function DesignPaletteButton({ armed, onToggle, disabled = false }: DesignPaletteButtonProps): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       aria-pressed={armed}
       aria-label="Select an element"
-      title={armed ? 'Selecting: click an element on the page (Esc stops)' : 'Select an element on the page'}
+      title={tip(armed ? 'Selecting: click an element on the page (Esc stops)' : 'Select an element on the page')}
       disabled={disabled}
       onClick={onToggle}
       data-design-palette={armed ? 'on' : 'off'}

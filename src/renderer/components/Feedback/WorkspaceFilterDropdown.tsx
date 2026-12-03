@@ -37,6 +37,7 @@ import {
   type AgentListRow,
   type AgentListSection,
 } from '@/components/ui/SearchableAgentList'
+import { useTip } from '@/lib/tip'
 
 /** The slice of a project row the dropdown needs (a subset of the
  *  projects store's shape, so the page can pass its rows straight in). */
@@ -176,6 +177,7 @@ export function WorkspaceFilterDropdown({
   onChange,
   showUnlinked = false,
 }: WorkspaceFilterDropdownProps): React.JSX.Element {
+  const tip = useTip()
   const focusGroups = useFocusGroupsStore((s) => s.focusGroups)
   const focusGroupsEnabled = useFocusGroupsStore((s) => s.focusGroupsEnabled)
   // Project-group rows for the Projects section (null until the boot
@@ -269,7 +271,7 @@ export function WorkspaceFilterDropdown({
         aria-expanded={open}
         data-k2-chamfer="control"
         className="k2-focus no-drag flex items-center gap-1.5 px-2.5 h-[calc(var(--control-search-height)*var(--density-scale,1))] type-control bg-[var(--color-bg)] text-[var(--color-text-primary)] border border-[var(--color-control-edge)] rounded-[var(--radius-field)] [box-shadow:var(--ring-field)] outline-none cursor-pointer hover:border-[var(--color-text-muted)] transition-colors max-w-[180px]"
-        title="Filter by workspace or project"
+        title={tip('Filter by workspace or project')}
       >
         {selected && (
           <ProjectAvatar

@@ -15,6 +15,7 @@ import { ArrowUpIcon, PencilIcon, TrashIcon } from '@/components/icons/K2Icons'
 import { NAV_SECTION_HOVER_CLASS, NavCountTag, NavSectionChevron, NavSectionLabel } from '@/components/Sidebar/NavSection'
 import { elementChipLabel } from './NotePopover'
 import type { DesignNoteDraft } from './types'
+import { useTip } from '@/lib/tip'
 
 export interface NoteTrayProps {
   notes: readonly DesignNoteDraft[]
@@ -51,6 +52,7 @@ export function NoteTray({
   onRetry,
   defaultCollapsed = false,
 }: NoteTrayProps): React.JSX.Element | null {
+  const tip = useTip()
   const [collapsed, setCollapsed] = useState(defaultCollapsed)
   const [editing, setEditing] = useState<string | null>(null)
   const [draft, setDraft] = useState('')
@@ -102,7 +104,7 @@ export function NoteTray({
             type="button"
             onClick={onSend}
             disabled={sending || notes.length === 0}
-            title="Send every note to the agent and the Thread"
+            title={tip('Send every note to the agent and the Thread')}
             className="flex h-6 items-center px-2 bg-[var(--color-accent)] text-[var(--color-on-accent)] cursor-pointer disabled:opacity-50"
           >
             {sending ? 'Sending…' : 'Send all'}
@@ -123,7 +125,7 @@ export function NoteTray({
               <li
                 key={n.id}
                 data-design-tile=""
-                title={`${label}\n${n.comment}`}
+                title={tip(`${label}\n${n.comment}`)}
                 className="flex min-w-0 items-center gap-1.5 h-7 pl-2 pr-1 border border-[var(--color-border)] rounded-[var(--radius-field)] bg-[var(--color-bg-elevated,var(--color-bg))]"
               >
                 <span className="font-mono text-[var(--color-accent)] flex-shrink-0" data-testid="design-tile-n">
@@ -133,7 +135,7 @@ export function NoteTray({
                   className="flex-shrink-0 text-[9px] font-semibold tracking-wider uppercase text-[var(--color-text-muted)]"
                   data-testid="design-tile-kind"
                   data-kind={n.intent}
-                  title={n.intent === 'question' ? 'Question' : 'Change'}
+                  title={tip(n.intent === 'question' ? 'Question' : 'Change')}
                 >
                   {n.intent === 'question' ? 'Q' : 'C'}
                 </span>
@@ -164,7 +166,7 @@ export function NoteTray({
                 <button
                   type="button"
                   aria-label={`Edit note ${i + 1}`}
-                  title="Edit"
+                  title={tip('Edit')}
                   disabled={sending || locked}
                   onMouseDown={(e) => {
                     // Keep the open editor's blur from committing first.
@@ -186,7 +188,7 @@ export function NoteTray({
                   <button
                     type="button"
                     aria-label={`Send note ${i + 1}`}
-                    title="Send this note"
+                    title={tip('Send this note')}
                     disabled={sending || canRetry || editing === n.id}
                     onClick={() => onSendOne(n.id)}
                     className={ICON_BUTTON}
@@ -197,7 +199,7 @@ export function NoteTray({
                 <button
                   type="button"
                   aria-label={`Delete note ${i + 1}`}
-                  title="Delete"
+                  title={tip('Delete')}
                   disabled={sending}
                   onClick={() => {
                     if (editing === n.id) setEditing(null)

@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import { daemonCliPost } from '@/lib/daemon-cli'
 import { useRoom } from '@/components/Room/RoomContext'
 import { mayRunLocalActions } from '@/lib/local-only-actions'
+import { useTip } from '@/lib/tip'
 
 interface BinaryEmptyStateProps {
   filePath: string
@@ -28,6 +29,7 @@ export function BinaryEmptyState({
   message = "Binary file — can't edit as text",
   detail,
 }: BinaryEmptyStateProps): React.JSX.Element {
+  const tip = useTip()
   const fileName = filePath.split('/').pop() || filePath
   // Home M4 (MS57): `fs/open-finder` opens the daemon machine's file
   // manager: hidden in a room on another server.
@@ -47,7 +49,7 @@ export function BinaryEmptyState({
         {detail ? (
           <span className="text-xs text-[var(--color-text-muted)]">{detail}</span>
         ) : (
-          <span className="text-xs text-[var(--color-text-muted)] font-mono truncate max-w-full" title={filePath}>
+          <span className="text-xs text-[var(--color-text-muted)] font-mono truncate max-w-full" title={tip(filePath)}>
             {fileName}
           </span>
         )}

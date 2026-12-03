@@ -36,6 +36,7 @@ import { useHomeGroups } from './groups/useHomeGroups'
 import { GroupSwipeStrip } from './groups/GroupSwipeSlide'
 import { useHomeRowOnScreen } from './home-row-on-screen'
 import { openHomeRow } from '@/lib/home-open'
+import { useTip } from '@/lib/tip'
 
 const RAIL_WIDTH = 48
 
@@ -43,6 +44,7 @@ const RAIL_WIDTH = 48
  *  agent, a person or channel, a Grok Bot. Lit like `ProjectIcon` while it
  *  is the one on screen (its room or chat). */
 function OtherRowIcon({ home, row, isActive }: { home: Home; row: HomeRow; isActive: boolean }): React.JSX.Element {
+  const tip = useTip()
   const { status, place, onConnected } = useRowStatus(row)
   // As the nav's row: "No access" rows never open a room (MS83).
   const canOpen = !(isWebClient() && !onConnected) && status.kind !== 'not-found' && status.kind !== 'no-access'
@@ -61,7 +63,7 @@ function OtherRowIcon({ home, row, isActive }: { home: Home; row: HomeRow; isAct
         if (canOpen) openOtherHomeRow(row, status.kind)
       }}
       onContextMenu={(e) => void homeRowContextMenu(e, home, row)}
-      title={title}
+      title={tip(title)}
       aria-current={isActive ? 'true' : undefined}
       data-home-rail-row={row.address}
       data-row-status={status.kind}

@@ -129,6 +129,7 @@ import { useSimCanControl } from './useSimCanControl'
 import { useSimStatus } from './useSimStatus'
 import { useSimStream } from './useSimStream'
 import { TouchDot } from './touch-dot'
+import { useTip } from '@/lib/tip'
 
 /** Below this pane width the Thread and the device switch instead of split. */
 const NARROW_PX = 720
@@ -171,6 +172,7 @@ export function MobilePane({
   holdFrame = false,
   toolbarExtra,
 }: MobilePaneProps): React.JSX.Element {
+  const tip = useTip()
   const room = useRoom()
   const tabVisible = useIsTabVisible()
 
@@ -270,7 +272,7 @@ export function MobilePane({
                   role="separator"
                   aria-orientation="vertical"
                   aria-label="Resize Thread and device"
-                  title="Drag to resize · double-click to reset"
+                  title={tip('Drag to resize · double-click to reset')}
                   className="absolute inset-y-0 -left-1 z-10 w-[9px] cursor-col-resize transition-colors hover:bg-[var(--color-accent)]/25"
                   onMouseDown={startSplitDrag}
                   onDoubleClick={resetSplit}

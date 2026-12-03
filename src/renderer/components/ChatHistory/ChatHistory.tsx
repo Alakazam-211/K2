@@ -37,6 +37,7 @@ import { cssViewport } from '@/lib/app-zoom'
 import { sessionIdsTargetedByHeartbeats } from '@/lib/heartbeat-delivery'
 import type { ServerScope } from '@/kessel/server-scope'
 import { sandboxChatLabels, type SandboxChat } from './sandboxChatLabels'
+import { useTip } from '@/lib/tip'
 
 // ── Types ────────────────────────────────────────────────────────────
 
@@ -167,13 +168,14 @@ function DateWithHeartbeat({
   timestamp: number
   heartbeat: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   const old = Date.now() - timestamp >= AGE_ORANGE_MS
   return (
     <span className="flex items-center gap-1 flex-shrink-0">
       {heartbeat && (
         <span
           className="flex-shrink-0 text-[var(--color-text-muted)] opacity-80"
-          title="A heartbeat delivers into this chat"
+          title={tip('A heartbeat delivers into this chat')}
         >
           <IconAutonomous className="w-3.5 h-3.5" />
         </span>
@@ -184,7 +186,7 @@ function DateWithHeartbeat({
           // A 20+ day old chat asks you to tidy it: needs-you orange.
           color: old ? 'var(--color-status-warn-text)' : 'var(--color-text-muted)',
         }}
-        title={old ? 'Session is 20+ days old' : undefined}
+        title={tip(old ? 'Session is 20+ days old' : undefined)}
       >
         {formatTime(timestamp)}
       </span>
@@ -258,6 +260,7 @@ interface ChatHistoryProps {
 }
 
 export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistoryProps = {}): React.JSX.Element {
+  const tip = useTip()
   // Home M3 — chat history reads, resume and continue go to the room's
   // server and open tabs in the room's tabs store.
   const room = useRoom()
@@ -1105,14 +1108,14 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                 setSearchQuery('')
               }
             }}
-            title="Search"
+            title={tip('Search')}
           >
             <SearchIcon />
           </button>
           <button
             className="no-drag p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors"
             onClick={() => fetchSessions(true)}
-            title="Refresh"
+            title={tip('Refresh')}
           >
             <RefreshIcon />
           </button>
@@ -1135,7 +1138,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
             <button
               className="no-drag flex items-center justify-between w-full px-2 py-1 rounded-[var(--radius-field)] text-[11px] font-mono text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-white/[0.06] transition-colors"
               onClick={handleAgenticSearch}
-              title="Search agentically with your default agent (⌘↵)"
+              title={tip('Search agentically with your default agent (⌘↵)')}
             >
               <span>Search Agentically</span>
               <KeyCombo combo="⌘↵" className="text-[10px] opacity-60" />
@@ -1311,7 +1314,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                             key={s.sessionId}
                             type="button"
                             onClick={() => handleApiClick(s)}
-                            title={s.live ? 'Open API session' : 'Resume API session'}
+                            title={tip(s.live ? 'Open API session' : 'Resume API session')}
                             className="no-drag w-full flex items-center gap-2 px-3 h-8 hover:bg-white/[0.04] active:bg-white/[0.06] text-left group transition-colors"
                           >
                             <span

@@ -10,6 +10,7 @@ import React from 'react'
 import { statusLabel, type FeedbackKind, type FeedbackStatus } from './feedback-api'
 import { PaperclipIcon } from '@/components/icons/K2Icons'
 import { Tag } from '@/components/ui/Tag'
+import { useTip } from '@/lib/tip'
 
 /** A status's word colour (waiting = needs you, needs discussion orange,
  *  answered green, planned accent, closed muted). Each reads at 4.5:1 or
@@ -104,12 +105,13 @@ export function HtmlBriefBadge(): React.JSX.Element {
  *  the files across the ticket's messages. Nothing at 0 (or from an older
  *  daemon that sends no count). */
 export function FileCountBadge({ count }: { count: number | null | undefined }): React.JSX.Element | null {
+  const tip = useTip()
   if (typeof count !== 'number' || !Number.isFinite(count) || count <= 0) return null
   const label = count === 1 ? '1 file' : `${count} files`
   return (
     <span
       data-testid="card-file-count"
-      title={label}
+      title={tip(label)}
       aria-label={label}
       className="inline-flex items-center gap-0.5 tabular-nums flex-shrink-0"
     >

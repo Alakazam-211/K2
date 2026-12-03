@@ -10,6 +10,7 @@ import { SettingDropdown } from '@/components/Settings/controls/SettingControls'
 import { subscribeToWorkspaceTabEvents } from '@/stores/session-events'
 import { daemonErrorText } from '@/lib/daemon-error'
 import { calendarLabel, clockLabel } from '@/lib/heartbeat-wait'
+import { useTip } from '@/lib/tip'
 
 export interface ReminderRow {
   name: string
@@ -65,6 +66,7 @@ export function RemindersList({
    *  opening a second subscription. Settings passes nothing and subscribes. */
   refreshKey?: unknown
 }): React.JSX.Element | null {
+  const tip = useTip()
   const [rows, setRows] = useState<ReminderRow[]>([])
   const [error, setError] = useState<string | null>(null)
   const [text, setText] = useState('')
@@ -127,7 +129,7 @@ export function RemindersList({
               <span
                 data-testid="reminder-text"
                 className="min-w-0 flex-1 line-clamp-2 [overflow-wrap:anywhere] text-[var(--color-text-primary)]"
-                title={r.text ?? ''}
+                title={tip(r.text ?? '')}
               >
                 {r.text}
               </span>

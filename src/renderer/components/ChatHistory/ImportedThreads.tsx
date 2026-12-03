@@ -15,6 +15,7 @@ import { daemonCliGet } from '@/lib/daemon-cli'
 import { onChatHistoryChanged } from '@/stores/session-events'
 import { ThreadOverlayColumn } from '@/components/SessionView/ThreadOverlayColumn'
 import type { ServerScope } from '@/kessel/server-scope'
+import { useTip } from '@/lib/tip'
 
 export interface ImportedThread {
   id: string
@@ -90,6 +91,7 @@ export function importedDetail(r: ImportedThread): string {
 }
 
 export function ImportedThreadsSection({ projectPath }: { projectPath: string | null }): React.JSX.Element | null {
+  const tip = useTip()
   const room = useRoom()
   const [rows, setRows] = useState<ImportedThread[]>([])
   const [open, setOpen] = useState(true)
@@ -136,7 +138,7 @@ export function ImportedThreadsSection({ projectPath }: { projectPath: string | 
               data-testid={`imported-thread-${r.id}`}
               disabled={!r.addr}
               onClick={() => setViewing(r)}
-              title={r.addr ? 'Open this imported Thread' : 'This Thread has no address here yet'}
+              title={tip(r.addr ? 'Open this imported Thread' : 'This Thread has no address here yet')}
               className="no-drag w-full flex items-center gap-2 px-3 h-8 hover:bg-white/[0.04] active:bg-white/[0.06] text-left disabled:opacity-50 disabled:cursor-default transition-colors"
             >
               <span className="w-1.5 h-1.5 flex-shrink-0 bg-[var(--color-text-muted)]" aria-hidden="true" />

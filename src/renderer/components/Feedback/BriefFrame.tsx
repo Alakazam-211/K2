@@ -39,6 +39,7 @@ import type { FeedbackBrief } from './feedback-api'
 import { BRIEF_PAD_X_PX, buildBriefSrcDoc, readBriefTokens, type BriefLink, type BriefTokens } from './brief-srcdoc'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
 import { clientToCssPx, cssViewport } from '@/lib/app-zoom'
+import { useTip } from '@/lib/tip'
 
 const THEME_ATTRS = ['data-scheme', 'data-palette', 'data-style']
 
@@ -82,6 +83,7 @@ function openLink(url: string): void {
 export const BRIEF_LINKS_MAX_HEIGHT_CLASS = 'max-h-14'
 
 function BriefLinks({ links }: { links: BriefLink[] }): React.JSX.Element | null {
+  const tip = useTip()
   if (links.length === 0) return null
   return (
     <div data-testid="brief-links" className="mt-1 type-hint flex-none">
@@ -96,7 +98,7 @@ function BriefLinks({ links }: { links: BriefLink[] }): React.JSX.Element | null
               type="button"
               data-testid="brief-link"
               onClick={() => openLink(l.url)}
-              title={`Open in your browser: ${l.url}`}
+              title={tip(`Open in your browser: ${l.url}`)}
               className="min-w-0 truncate text-left text-[var(--color-accent-text)] hover:underline cursor-pointer selectable-copy"
             >
               {l.url}

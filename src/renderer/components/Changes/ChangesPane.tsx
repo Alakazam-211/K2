@@ -41,6 +41,7 @@ import { ChangesDiffSlot } from './ChangesDiffSlot'
 import { ChangesNotesList } from './ChangesNotesList'
 import type { ChangesNotesApi, DiffSidesState } from './diff-slot-types'
 import { buildAiCommitPrompt } from './ai-commit'
+import { useTip } from '@/lib/tip'
 
 export interface ChangesPaneProps {
   tabId: string
@@ -80,6 +81,7 @@ export function discardConfirmCopy(files: ChangesFile[]): { title: string; messa
 }
 
 export function ChangesPane({ tabId, paneGroupId, itemId, data }: ChangesPaneProps): React.JSX.Element {
+  const tip = useTip()
   const room = useRoom()
   const scope = room.scope
   const workspacePath = data.workspacePath
@@ -421,7 +423,7 @@ export function ChangesPane({ tabId, paneGroupId, itemId, data }: ChangesPanePro
               />
             </div>
             {repo.base && (
-              <span className="flex-shrink-0 tabular-nums" title="HEAD vs the base branch">
+              <span className="flex-shrink-0 tabular-nums" title={tip('HEAD vs the base branch')}>
                 ↑{repo.base.ahead} ↓{repo.base.behind}
               </span>
             )}

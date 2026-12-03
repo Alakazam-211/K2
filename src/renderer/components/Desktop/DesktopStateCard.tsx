@@ -5,6 +5,7 @@
 
 import { useState } from 'react'
 import { cardFor, DESKTOP_ENABLE_CARD, type CardAction, type CardSpec, type TabState } from './desktop-state'
+import { useTip } from '@/lib/tip'
 
 export interface DesktopStateCardProps {
   state: Exclude<TabState, 'ready'>
@@ -28,6 +29,7 @@ export interface DesktopStateCardProps {
 }
 
 export function DesktopStateCard(props: DesktopStateCardProps): React.JSX.Element {
+  const tip = useTip()
   const spec = cardFor(props.state, props.mayManage, props.mayControl ?? props.mayManage)
   const [confirming, setConfirming] = useState(false)
   const action = props.action === undefined ? spec.action : (props.action ?? undefined)
@@ -71,7 +73,7 @@ export function DesktopStateCard(props: DesktopStateCardProps): React.JSX.Elemen
             className="h-7 cursor-pointer border border-[var(--color-border)] px-3 text-xs text-[var(--color-text-primary)] transition-colors enabled:hover:border-[var(--color-text-muted)] disabled:cursor-default disabled:opacity-50"
             data-desktop-card-action={action.id}
             disabled={props.busy}
-            title={action.id === 'start' ? 'It opens at the size of this pane' : undefined}
+            title={tip(action.id === 'start' ? 'It opens at the size of this pane' : undefined)}
             onClick={click}
           >
             {action.id === 'turn-on' && confirming ? 'Turn on Remote desktop' : action.label}

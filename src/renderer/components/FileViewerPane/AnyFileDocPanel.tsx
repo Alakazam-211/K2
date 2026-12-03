@@ -34,6 +34,7 @@ import { formatRelativeTime } from '@/lib/format-relative-time'
 import { isEffectivelyHidden } from '@/lib/workspace-switch-focus'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const POLL_MS = 4_000
 /** Versions and approvals at least every this many polls. */
@@ -79,6 +80,7 @@ function Empty({ children }: { children: React.ReactNode }): React.JSX.Element {
 }
 
 export function AnyFileDocPanel({ scope, filePath, hidden = false, onCoreOff }: AnyFileDocPanelProps): React.JSX.Element {
+  const tip = useTip()
   const root = useRef<HTMLElement | null>(null)
   const [status, setStatus] = useState<Tier0Status | null>(null)
   const [people, setPeople] = useState<Tier0Person[]>([])
@@ -405,7 +407,7 @@ export function AnyFileDocPanel({ scope, filePath, hidden = false, onCoreOff }: 
               <ul className="space-y-1" data-testid="any-file-copies">
                 {copies.map((c) => (
                   <li key={c.path}>
-                    <div className="truncate font-mono text-[10px]" title={c.path}>
+                    <div className="truncate font-mono text-[10px]" title={tip(c.path)}>
                       {c.path}
                     </div>
                     <div className={`text-[10px] ${muted}`}>

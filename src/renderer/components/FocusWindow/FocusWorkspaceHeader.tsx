@@ -5,12 +5,14 @@ import { usePanelsStore } from '@/stores/panels'
 import ProjectAvatar from '@/components/Sidebar/ProjectAvatar'
 import { showContextMenu } from '@/lib/context-menu'
 import { useGitInfo } from '@/hooks/useGit'
+import { useTip } from '@/lib/tip'
 
 interface FocusWorkspaceHeaderProps {
   side: 'left' | 'right'
 }
 
 export default function FocusWorkspaceHeader({ side }: FocusWorkspaceHeaderProps): React.JSX.Element | null {
+  const tip = useTip()
   const activeProjectId = useProjectsStore((s) => s.activeProjectId)
   const activeWorkspaceId = useProjectsStore((s) => s.activeWorkspaceId)
   const projects = useProjectsStore((s) => s.projects)
@@ -78,7 +80,7 @@ export default function FocusWorkspaceHeader({ side }: FocusWorkspaceHeaderProps
             {project.name}
           </div>
           {gitInfo?.isRepo && gitInfo.currentBranch && (
-            <div className="text-[10px] text-[var(--color-text-muted)] font-mono truncate" title={gitInfo.currentBranch}>
+            <div className="text-[10px] text-[var(--color-text-muted)] font-mono truncate" title={tip(gitInfo.currentBranch)}>
               {gitInfo.currentBranch}
             </div>
           )}

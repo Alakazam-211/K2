@@ -11,6 +11,7 @@ import type { DesktopFit } from './desktop-serialize'
 import { ESCAPE_CHORD_LABEL, type KeysMenuEntry } from './desktop-keymap'
 import type { Display } from './desktop-wire'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const NEEDS_STREAM_TITLE = 'Waiting for the live picture.'
 export const DISPLAY_CONTROLLER_TITLE = 'Only the person in control can switch the display (it moves everyone watching).'
@@ -86,6 +87,7 @@ const ON = 'border-[var(--color-accent)] text-[var(--color-accent)]'
 const SELECT = 'h-6 flex-shrink-0 border border-[var(--color-border)] bg-[var(--color-bg)] px-1 text-xs text-[var(--color-text-primary)] disabled:opacity-50'
 
 export function DesktopToolbar(props: DesktopToolbarProps): React.JSX.Element {
+  const tip = useTip()
   const streamTitle = props.live ? undefined : NEEDS_STREAM_TITLE
   const controlling = !!props.controlling
   const drives = props.live && controlling && !props.viewOnly
@@ -120,7 +122,7 @@ export function DesktopToolbar(props: DesktopToolbarProps): React.JSX.Element {
         </select>
       ) : null}
       {props.label ? (
-        <span className="flex-shrink-0 text-[var(--color-text-muted)]" data-desktop-separate="" title={SEPARATE_NOT_PRIVATE_TITLE}>
+        <span className="flex-shrink-0 text-[var(--color-text-muted)]" data-desktop-separate="" title={tip(SEPARATE_NOT_PRIVATE_TITLE)}>
           {props.label}
         </span>
       ) : null}
@@ -133,7 +135,7 @@ export function DesktopToolbar(props: DesktopToolbarProps): React.JSX.Element {
         data-desktop-display-picker=""
         value={props.displayId ?? ''}
         disabled={props.displays.length === 0 || (props.live && !controlling)}
-        title={props.live && !controlling ? DISPLAY_CONTROLLER_TITLE : undefined}
+        title={tip(props.live && !controlling ? DISPLAY_CONTROLLER_TITLE : undefined)}
         onChange={(e) => props.onDisplay(e.target.value)}
       >
         {props.displays.length === 0 ? <option value="">No display yet</option> : null}
@@ -148,7 +150,7 @@ export function DesktopToolbar(props: DesktopToolbarProps): React.JSX.Element {
         type="button"
         className={BTN}
         data-desktop-fit={props.fit}
-        title={props.fit === 'fit' ? 'Show at 1:1' : 'Fit the picture to the pane'}
+        title={tip(props.fit === 'fit' ? 'Show at 1:1' : 'Fit the picture to the pane')}
         onClick={() => props.onFit(props.fit === 'fit' ? '1:1' : 'fit')}
       >
         {props.fit === 'fit' ? 'Fit' : '1:1'}
@@ -158,7 +160,7 @@ export function DesktopToolbar(props: DesktopToolbarProps): React.JSX.Element {
         className={`${BTN} ${props.viewOnly ? ON : ''}`}
         data-desktop-view-only={String(props.viewOnly)}
         disabled={!props.mayControl}
-        title={props.mayControl ? 'Only watch: send no input' : 'You can only watch this screen'}
+        title={tip(props.mayControl ? 'Only watch: send no input' : 'You can only watch this screen')}
         onClick={() => props.onViewOnly(!props.viewOnly)}
       >
         View only
@@ -178,7 +180,7 @@ export function DesktopToolbar(props: DesktopToolbarProps): React.JSX.Element {
         className={`${BTN} ${props.flipModifiers ? ON : ''}`}
         data-desktop-flip={String(props.flipModifiers)}
         disabled={!props.mayControl || props.viewOnly}
-        title="Swap ⌘ and Ctrl between a Mac and a PC"
+        title={tip('Swap ⌘ and Ctrl between a Mac and a PC')}
         onClick={() => props.onFlipModifiers(!props.flipModifiers)}
       >
         Mac ↔ PC
@@ -202,10 +204,10 @@ export function DesktopToolbar(props: DesktopToolbarProps): React.JSX.Element {
           </option>
         ))}
       </select>
-      <button type="button" className={BTN} data-desktop-clip-send="" disabled={!drives} title={clipTitle('Send your clipboard text')} onClick={() => props.onClipSend?.()}>
+      <button type="button" className={BTN} data-desktop-clip-send="" disabled={!drives} title={tip(clipTitle('Send your clipboard text'))} onClick={() => props.onClipSend?.()}>
         Send clipboard
       </button>
-      <button type="button" className={BTN} data-desktop-clip-copy="" disabled={!drives} title={clipTitle("Copy the remote desktop's clipboard text")} onClick={() => props.onClipCopy?.()}>
+      <button type="button" className={BTN} data-desktop-clip-copy="" disabled={!drives} title={tip(clipTitle("Copy the remote desktop's clipboard text"))} onClick={() => props.onClipCopy?.()}>
         Copy theirs
       </button>
       <button
@@ -213,7 +215,7 @@ export function DesktopToolbar(props: DesktopToolbarProps): React.JSX.Element {
         className={`${BTN} ${controlling ? ON : ''}`}
         data-desktop-take-control={controlling ? 'hand-back' : 'take'}
         disabled={!props.live || !props.mayControl || props.viewOnly}
-        title={controlTitle}
+        title={tip(controlTitle)}
         onClick={() => (controlling ? props.onHandBack?.() : props.onTakeControl?.())}
       >
         {controlling ? 'Hand back' : 'Take control'}
@@ -231,17 +233,17 @@ export function DesktopToolbar(props: DesktopToolbarProps): React.JSX.Element {
       <span className="flex-shrink-0 text-[var(--color-text-muted)]" data-desktop-viewers="">
         {props.viewers === null ? '' : `${props.viewers} watching`}
       </span>
-      <span className="flex-shrink-0 text-[var(--color-text-muted)]" data-desktop-latency="" title={streamTitle ?? 'Capture to screen (the daemon’s part plus this side’s decode and draw)'}>
+      <span className="flex-shrink-0 text-[var(--color-text-muted)]" data-desktop-latency="" title={tip(streamTitle ?? 'Capture to screen (the daemon’s part plus this side’s decode and draw)')}>
         {props.latencyMs === null ? '— ms' : `${Math.round(props.latencyMs)} ms`}
       </span>
       {props.onCloseDesktop ? (
-        <button type="button" className={BTN} data-desktop-close="" title="Close this desktop" onClick={() => setConfirmClose(true)}>
+        <button type="button" className={BTN} data-desktop-close="" title={tip('Close this desktop')} onClick={() => setConfirmClose(true)}>
           Close desktop
         </button>
       ) : null}
     </div>
     {props.hold ? (
-      <div className="flex flex-shrink-0 items-center gap-2 px-2 pb-1.5 text-[var(--color-text-muted)]" data-desktop-hold="" title={props.hold.address}>
+      <div className="flex flex-shrink-0 items-center gap-2 px-2 pb-1.5 text-[var(--color-text-muted)]" data-desktop-hold="" title={tip(props.hold.address)}>
         <span>
           {props.hold.agent} is working here until {holdUntilText(props.hold.untilMs)}.
         </span>

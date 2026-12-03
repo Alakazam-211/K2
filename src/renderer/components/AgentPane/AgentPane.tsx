@@ -14,6 +14,7 @@ import Markdown from '@/components/Markdown/Markdown'
 import remarkGfm from 'remark-gfm'
 import { scopedKey } from '@/kessel/server-scope'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 interface AgentPaneProps {
   agentName: string
@@ -94,6 +95,7 @@ interface WorktreeReviewItem {
 }
 
 function WorktreeDetailPane({ worktreeId, projectPath }: { worktreeId: string; projectPath: string }): React.JSX.Element {
+  const tip = useTip()
   const room = useRoom()
   const [activeTab, setActiveTab] = useState<'task' | 'chat' | 'review'>(
     worktreeLastTab.get(scopedKey(room.scope, worktreeId)) ?? 'chat'
@@ -297,7 +299,7 @@ function WorktreeDetailPane({ worktreeId, projectPath }: { worktreeId: string; p
               setTimeout(() => setActiveWorkspace(projectId, worktreeId), 50)
             }}
             className="text-[10px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors no-drag cursor-pointer flex-shrink-0 flex items-center gap-1"
-            title="Open this worktree as a full workspace with file tree and changes"
+            title={tip('Open this worktree as a full workspace with file tree and changes')}
           >
             <svg className="w-3 h-3" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round">
               <path d="M7 2H3a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1V9" />

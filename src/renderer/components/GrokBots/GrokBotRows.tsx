@@ -40,6 +40,7 @@ import { moveToGroupItem, runMoveToGroup } from '@/components/Home/groups/move-t
 import ProjectAvatar from '@/components/Sidebar/ProjectAvatar'
 import { useHomeRowAvatar } from '@/lib/home-avatars'
 import { GrokBotTag } from './GrokBotTag'
+import { useTip } from '@/lib/tip'
 
 const FALLBACK_COLOR = 'var(--color-text-muted)'
 
@@ -48,6 +49,7 @@ const FALLBACK_COLOR = 'var(--color-text-muted)'
  *  and "not running" as reach offline on a Grok Bot chip. The state stays on
  *  `data-state` for tests and tooling; the word is the tooltip. */
 function GrokLine({ state, index }: { state: GrokAgentState | null; index: number | null }): React.JSX.Element {
+  const tip = useTip()
   return (
     <>
       <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-hidden">
@@ -57,7 +59,7 @@ function GrokLine({ state, index }: { state: GrokAgentState | null; index: numbe
         className="inline-flex"
         data-testid="grokbot-state"
         data-state={state ?? 'unknown'}
-        title={state ? GROK_STATE_LABEL[state] : undefined}
+        title={tip(state ? GROK_STATE_LABEL[state] : undefined)}
       >
         <AgentStatusCluster view={grokAgentStatus(state)} index={index} />
       </span>

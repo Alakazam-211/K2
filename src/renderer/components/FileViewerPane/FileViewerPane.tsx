@@ -106,6 +106,7 @@ import {
 import { isNewUntitledFile, saveNewUntitledFile, untitledNamesInUse } from '@/lib/untitled-file'
 import { leaveWrite } from '@/lib/editor/save-model/write'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 export { getFileCategory, getDefaultViewMode, type FileCategory, type ViewMode } from './fileCategory'
 
 /** True if the current document selection overlaps `container` and
@@ -211,6 +212,7 @@ export function FileViewerPane(props: FileViewerPaneProps): React.JSX.Element {
 }
 
 function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScrollTop, initialCursorPos, onClose, commandRef, onDirtyChange }: Omit<FileViewerPaneProps, 'mode'>): React.JSX.Element {
+  const tip = useTip()
   // Home M3 — reads, writes and the server-switch guards are the room's
   // (`connectionKey` is the window's connection for the primary room).
   const room = useRoom()
@@ -748,7 +750,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
             <button
               className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-status-error-soft)] transition-colors"
               onClick={onClose}
-              title="Close"
+              title={tip('Close')}
             >
               <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
                 <line x1="18" y1="6" x2="6" y2="18" />
@@ -891,7 +893,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
               setSearchQuery('')
             }
           }}
-          title="Search (Cmd+F)"
+          title={tip('Search (Cmd+F)')}
         >
           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
             <circle cx="11" cy="11" r="8" />
@@ -944,7 +946,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
               const current = useSettingsStore.getState().editor.wordWrap
               useSettingsStore.getState().updateEditorSettings({ wordWrap: !current })
             }}
-            title="Toggle word wrap"
+            title={tip('Toggle word wrap')}
           >
             <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
               <path d="M3 6h18" />
@@ -959,7 +961,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
         <button
           className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors"
           onClick={refusedWords !== null ? reloadLive : loadFile}
-          title="Refresh"
+          title={tip('Refresh')}
         >
           <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
             <path d="M21.5 2v6h-6" />
@@ -980,7 +982,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
                 : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
             }`}
             onClick={handleTogglePin}
-            title={tabPin === 'pinned' ? 'Unpin tab' : 'Pin tab (keeps it at the left)'}
+            title={tip(tabPin === 'pinned' ? 'Unpin tab' : 'Pin tab (keeps it at the left)')}
           >
             <PinIcon size={14} />
           </button>
@@ -991,7 +993,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
           <button
             className="p-1 text-[var(--color-text-muted)] hover:text-[var(--color-status-error-soft)] transition-colors"
             onClick={onClose}
-            title="Close"
+            title={tip('Close')}
           >
             <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
               <line x1="18" y1="6" x2="6" y2="18" />
@@ -1171,7 +1173,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
       {/* Filepath bar (the legacy 'edit' mode guard was provably dead:
           ViewMode is 'rendered' | 'raw'). A live view names the file once, in its header. */}
       {!watchingLive && <div className="flex items-center border-t border-[var(--color-border)] bg-[var(--color-bg-stripe)] px-3 py-0.5 flex-shrink-0">
-        <span className="text-[10px] text-[var(--color-text-muted)] font-mono truncate" title={filePath}>
+        <span className="text-[10px] text-[var(--color-text-muted)] font-mono truncate" title={tip(filePath)}>
           {filePath}
         </span>
       </div>}

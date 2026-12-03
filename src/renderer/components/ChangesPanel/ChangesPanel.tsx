@@ -9,6 +9,7 @@ import { useRoom, useRoomProjects, useRoomTabs } from '@/components/Room/RoomCon
 import { useRoomResolvedAgentCommand } from '@/hooks/useResolvedAgentCommand'
 import { useGitInfo, useGitChanges } from '@/hooks/useGit'
 import { buildAiCommitPrompt } from '@/components/Changes/ai-commit'
+import { useTip } from '@/lib/tip'
 
 // ── Status helpers ───────────────────────────────────────────────────────────
 
@@ -290,6 +291,7 @@ interface FileSectionProps {
 function FileSection({
   title, count, files, action, onToggle, onBulkAction, bulkLabel, onClickFile
 }: FileSectionProps): React.JSX.Element {
+  const tip = useTip()
   return (
     <div className="mb-1">
       {/* Section header */}
@@ -327,7 +329,7 @@ function FileSection({
                 e.stopPropagation()
                 onToggle(file.path)
               }}
-              title={action === 'stage' ? 'Stage file' : 'Unstage file'}
+              title={tip(action === 'stage' ? 'Stage file' : 'Unstage file')}
             >
               {action === 'stage' ? '+' : '-'}
             </button>

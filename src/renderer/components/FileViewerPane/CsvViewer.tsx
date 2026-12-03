@@ -4,6 +4,7 @@
 import { useMemo } from 'react'
 import { parseDelimited, CSV_PREVIEW_MAX_ROWS } from './csvParse'
 import { isTsvPath } from './fileCategory'
+import { useTip } from '@/lib/tip'
 
 interface CsvViewerProps {
   content: string
@@ -11,6 +12,7 @@ interface CsvViewerProps {
 }
 
 export function CsvViewer({ content, filePath }: CsvViewerProps): React.JSX.Element {
+  const tip = useTip()
   const delimiter = isTsvPath(filePath) ? '\t' : ','
   const kind = isTsvPath(filePath) ? 'TSV' : 'CSV'
 
@@ -74,7 +76,7 @@ export function CsvViewer({ content, filePath }: CsvViewerProps): React.JSX.Elem
                   <td
                     key={c}
                     className="border-r border-[var(--color-border)]/50 px-2 py-0.5 text-[var(--color-text-primary)] whitespace-pre max-w-[28rem] truncate"
-                    title={row[c] ?? ''}
+                    title={tip(row[c] ?? '')}
                   >
                     {row[c] ?? ''}
                   </td>

@@ -136,31 +136,56 @@ APPIMAGE_EXTRACT_AND_RUN=1 bunx tauri build --bundles deb,rpm,appimage ${TAURI_B
 k2_assert_no_build_paths "$TARGET_DIR/release/$GUI_BIN"
 # The deb carries them (every bundle takes the same resources).
 DEB_LIST="$(dpkg-deb -c "$B/deb/${K2LN_DEB}")"
-# Another brand's deb carries nothing of K2's own naming: its program
-# /usr/bin/<gui_binary> (never /usr/bin/k2), its icons <gui_binary>.png,
-# the desktop file <product>.desktop naming the program and icon, and a
-# Maintainer line of the brand's company and support address. Its
-# Provides/Replaces/Conflicts stay (linux-brand.py tauri-linux).
-if [ "$K2LN_BRAND_ID" != k2 ]; then
-    DEB_PATHS="$(printf '%s\n' "$DEB_LIST" | awk '{ print $NF }')"
-    printf '%s\n' "$DEB_PATHS" | grep -qx "\./usr/bin/${GUI_BIN}" \
-        || { echo "FATAL: the ${BRAND_PRODUCT} deb has no /usr/bin/${GUI_BIN}" >&2; exit 1; }
-    if printf '%s\n' "$DEB_PATHS" | grep -E '^\./usr/bin/k2$|/apps/k2\.png$|/k2\.desktop$|/K2\.desktop$' >&2; then
-        echo "FATAL: the ${BRAND_PRODUCT} deb still carries K2's program, icon or desktop file (above)" >&2
-        exit 1
+# Another brand's deb, rpm and AppImage carry nothing of K2's own naming,
+# and the same names in all three: the program /usr/bin/<gui_binary>
+# (never /usr/bin/k2, never the brand's command's name: linux-brand.py
+# refuses that), its icons <gui_binary>.png, the desktop file
+# <product>.desktop with Name=<product>, Exec=<gui_binary>,
+# Icon=<gui_binary>, no K2 metainfo; and the deb's Maintainer is the
+# brand's company and support address. Its Provides/Replaces/Conflicts
+# stay (linux-brand.py tauri-linux). Each package is unpacked into a folder
+# and read there (no pipe into grep -q: under pipefail that fails at random).
+brand_pkg_check() { # <what> <unpacked root>
+    local what="$1" r="$2" f n desk
+    [ -f "$r/usr/bin/$GUI_BIN" ] && [ ! -L "$r/usr/bin/$GUI_BIN" ] \
+        || { echo "FATAL: the ${BRAND_PRODUCT} $what has no /usr/bin/${GUI_BIN}" >&2; ls -la "$r/usr/bin" >&2; return 1; }
+    if [ -e "$r/usr/bin/k2" ] || [ -L "$r/usr/bin/k2" ]; then
+        echo "FATAL: the ${BRAND_PRODUCT} $what carries /usr/bin/k2 (K2's program name)" >&2; return 1
     fi
-    printf '%s\n' "$DEB_PATHS" | grep -qE "/icons/hicolor/[0-9x@]+/apps/${GUI_BIN}\.png$" \
-        || { echo "FATAL: the ${BRAND_PRODUCT} deb has no ${GUI_BIN}.png icon" >&2; exit 1; }
+    n="$(find "$r/usr/share/icons" -path "*/apps/${GUI_BIN}.png" 2>/dev/null | wc -l)"
+    [ "$n" -gt 0 ] || { echo "FATAL: the ${BRAND_PRODUCT} $what has no ${GUI_BIN}.png icon" >&2; return 1; }
+    f="$(find "$r" \( -name k2.png -o -name k2.desktop -o -name K2.desktop -o -name 'k2*.metainfo.xml' -o -name 'k2*.appdata.xml' \) 2>/dev/null)"
+    [ -z "$f" ] || { echo "FATAL: the ${BRAND_PRODUCT} $what still carries K2's icon, desktop file or metainfo:" >&2; echo "$f" >&2; return 1; }
+    for f in $(find "$r/usr/share/metainfo" "$r/usr/share/appdata" -type f 2>/dev/null); do
+        if grep -qE '<id>[^<]*k2|k2\.desktop' "$f"; then echo "FATAL: the ${BRAND_PRODUCT} $what's $f names K2" >&2; return 1; fi
+    done
+    desk="$r/usr/share/applications/${BRAND_PRODUCT}.desktop"
+    [ -f "$desk" ] || { echo "FATAL: the ${BRAND_PRODUCT} $what has no ${BRAND_PRODUCT}.desktop" >&2; ls -la "$r/usr/share/applications" >&2; return 1; }
+    for want in "Name=${BRAND_PRODUCT}" "Exec=${GUI_BIN}" "Icon=${GUI_BIN}"; do
+        grep -qx -- "$want" "$desk" \
+            || { echo "FATAL: the ${BRAND_PRODUCT} $what's ${BRAND_PRODUCT}.desktop has no '$want' line" >&2; cat "$desk" >&2; return 1; }
+    done
+    echo "  ${BRAND_PRODUCT} $what: /usr/bin/${GUI_BIN} ($(ls "$r/usr/bin" | tr '\n' ' ')), ${GUI_BIN}.png x$n, ${BRAND_PRODUCT}.desktop"
+}
+if [ "$K2LN_BRAND_ID" != k2 ]; then
+    PK="$(mktemp -d)"
+    dpkg-deb -x "$B/deb/${K2LN_DEB}" "$PK/deb"
+    brand_pkg_check deb "$PK/deb" || { rm -rf "$PK"; exit 1; }
     DEB_MAINT="$(dpkg-deb -f "$B/deb/${K2LN_DEB}" Maintainer)"
     [ "$DEB_MAINT" = "$BRAND_MAINTAINER" ] \
-        || { echo "FATAL: the ${BRAND_PRODUCT} deb's Maintainer is '$DEB_MAINT', not '$BRAND_MAINTAINER'" >&2; exit 1; }
-    DESKTOP="$(dpkg-deb --fsys-tarfile "$B/deb/${K2LN_DEB}" | tar -xO "./usr/share/applications/${BRAND_PRODUCT}.desktop")" \
-        || { echo "FATAL: the ${BRAND_PRODUCT} deb has no ${BRAND_PRODUCT}.desktop" >&2; exit 1; }
-    for want in "Name=${BRAND_PRODUCT}" "Exec=${GUI_BIN}" "Icon=${GUI_BIN}"; do
-        printf '%s\n' "$DESKTOP" | grep -qx -- "$want" \
-            || { echo "FATAL: ${BRAND_PRODUCT}.desktop has no '$want' line" >&2; printf '%s\n' "$DESKTOP" >&2; exit 1; }
-    done
-    echo "  ${BRAND_PRODUCT} deb: /usr/bin/${GUI_BIN}, ${GUI_BIN}.png, ${BRAND_PRODUCT}.desktop, Maintainer ${DEB_MAINT}"
+        || { echo "FATAL: the ${BRAND_PRODUCT} deb's Maintainer is '$DEB_MAINT', not '$BRAND_MAINTAINER'" >&2; rm -rf "$PK"; exit 1; }
+    echo "  ${BRAND_PRODUCT} deb Maintainer: ${DEB_MAINT}"
+    python3 -I "$ROOT/scripts/lib/rpm-read.py" --extract "$PK/rpm" "$B/rpm/${K2LN_RPM}" \
+        || { echo "FATAL: can't unpack the ${BRAND_PRODUCT} rpm" >&2; rm -rf "$PK"; exit 1; }
+    brand_pkg_check rpm "$PK/rpm" || { rm -rf "$PK"; exit 1; }
+    mkdir -p "$PK/ai"
+    (cd "$PK/ai" && "$B/appimage/${K2LN_APPIMAGE}" --appimage-extract >/dev/null) \
+        || { echo "FATAL: can't unpack the ${BRAND_PRODUCT} AppImage" >&2; rm -rf "$PK"; exit 1; }
+    brand_pkg_check AppImage "$PK/ai/squashfs-root" || { rm -rf "$PK"; exit 1; }
+    # The AppImage's own top-level desktop file (what AppImage tools read).
+    [ -e "$PK/ai/squashfs-root/${BRAND_PRODUCT}.desktop" ] && [ -z "$(find "$PK/ai/squashfs-root" -maxdepth 1 -name '*.desktop' ! -name "${BRAND_PRODUCT}.desktop")" ] \
+        || { echo "FATAL: the ${BRAND_PRODUCT} AppImage's top-level desktop file is not ${BRAND_PRODUCT}.desktop alone" >&2; ls -la "$PK/ai/squashfs-root" >&2; rm -rf "$PK"; exit 1; }
+    rm -rf "$PK"
 fi
 if ! printf '%s\n' "$DEB_LIST" | grep '/dfn3/dfn3_ll\.nnef\.tar$' >/dev/null; then
     echo "FATAL: the deb has no dfn3/dfn3_ll.nnef.tar (noise removal's DeepFilterNet3)" >&2

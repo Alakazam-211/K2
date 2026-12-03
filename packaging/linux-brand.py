@@ -609,6 +609,13 @@ def tauri_linux(b):
     (tauri's default)."""
     if b.is_k2:
         return {}
+    # /usr/bin/<gui_binary> sits beside the brand's command (/usr/bin/<cli>)
+    # and K2's (k2, the alias): never the same name as either.
+    if not re.fullmatch(r"[a-z][a-z0-9-]{1,31}", b.gui_binary or ""):
+        fail(f"[package] gui_binary {b.gui_binary!r} is not a program name")
+    if b.gui_binary in (b.cli, b.k2_cli):
+        fail(f"[package] gui_binary {b.gui_binary!r} is a command's name (/usr/bin/{b.gui_binary}): "
+             f"the GUI program and the {b.cli} command can't share it")
     rel = [b.k2_cli]
     if b.takes_k2s_place:
         linux = {

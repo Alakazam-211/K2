@@ -66,6 +66,25 @@ else
     bad "brand file values" "$o"
 fi
 
+echo "The GUI program never takes a command's name (/usr/bin/<cli>, /usr/bin/k2):"
+k5cli="$(sed -n '/^\[cli\]/,/^\[/s/^name = "\(.*\)"$/\1/p' "$ROOT/brand/k5/brand.toml" | head -1)"
+if [ -n "$k5cli" ] && [ "$(field "$(overlay brand/k5)" 'j["mainBinaryName"]')" != "$k5cli" ]; then
+    ok "brand k5: the GUI program (k5-app) and the command ($k5cli) differ"
+else
+    bad "k5 GUI vs command" "cli=$k5cli"
+fi
+for clash in "$k5cli" k2; do
+    mkdir -p "$work/brand/c$clash"
+    sed -e "s/^gui_binary = .*/gui_binary = \"$clash\"/" "$ROOT/brand/k5/brand.toml" > "$work/brand/c$clash/brand.toml"
+    if out="$(overlay "$work/brand/c$clash" 2>&1)"; then
+        bad "gui_binary = $clash taken" "$out"
+    elif printf '%s' "$out" | grep -qF "is a command's name (/usr/bin/$clash)"; then
+        ok "gui_binary = $clash: refused"
+    else
+        bad "gui_binary = $clash: wrong refusal" "$out"
+    fi
+done
+
 echo ""
 echo "linux-brand-tauri: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

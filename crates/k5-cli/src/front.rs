@@ -1099,9 +1099,14 @@ mod tests {
             route(&args(&["agent", "team", "help", "x"])),
             family("agent")
         );
-        // Every captured form is its page.
+        // Every captured form is its page, but `update`'s help in a build
+        // whose releases aren't on GitHub (brand k5): the family's own.
         for form in text::CAPTURED_FORMS {
             let argv: Vec<OsString> = form.argv.iter().map(OsString::from).collect();
+            if crate::families::update::OWN_HELP && form.argv.first() == Some(&"update") {
+                assert_eq!(route(&argv), family("update"), "{:?}", form.argv);
+                continue;
+            }
             assert!(
                 matches!(route(&argv), Route::Help(f) if std::ptr::eq(f, form)),
                 "{:?}: {:?}",

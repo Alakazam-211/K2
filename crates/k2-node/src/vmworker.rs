@@ -269,23 +269,17 @@ mod linux {
 
     use super::*;
 
-    const RET_ALLOW: u32 = 0x7fff_0000;
-    const RET_KILL_PROCESS: u32 = 0x8000_0000;
-    const LD_W_ABS: u16 = 0x20;
-    const JEQ_K: u16 = 0x15;
-    const JGE_K: u16 = 0x35;
-    const JSET_K: u16 = 0x45;
-    const RET_K: u16 = 0x06;
-    const OFF_NR: u32 = 0;
-    const OFF_ARCH: u32 = 4;
+    // The assembler and constants are jobsec's (one to review); the
+    // policy is here.
+    use crate::jobsec::filter::{assemble, Ins, OFF_ARCH, OFF_ARG0_LO, OFF_NR, RET_ALLOW, RET_KILL_PROCESS, X32_SYSCALL_BIT};
+
     /// `mmap`'s third argument (`prot`), its low half.
-    const OFF_ARG2_LO: u32 = 16 + 2 * 8;
-    const X32_SYSCALL_BIT: u32 = 0x4000_0000;
+    const OFF_ARG2_LO: u32 = OFF_ARG0_LO + 2 * 8;
 
     #[cfg(target_arch = "x86_64")]
-    const AUDIT_ARCH: u32 = 0xc000_003e;
+    const AUDIT_ARCH: u32 = crate::jobsec::filter::AUDIT_ARCH_X86_64;
     #[cfg(target_arch = "aarch64")]
-    const AUDIT_ARCH: u32 = 0xc000_00b7;
+    const AUDIT_ARCH: u32 = crate::jobsec::filter::AUDIT_ARCH_AARCH64;
 
     /// The syscalls the worker may make once it has read its first byte.
     pub fn allowed() -> Vec<(&'static str, i64)> {
@@ -311,79 +305,29 @@ mod linux {
     pub type Word = (u16, u8, u8, u32);
     pub type Words = Vec<Word>;
 
-    #[derive(Clone, Copy)]
-    enum Ins {
-        Ld(u32),
-        Jeq(u32, Lbl),
-        Jge(u32, Lbl),
-        /// if A & k goto t else goto f.
-        Jset(u32, Lbl, Lbl),
-        Ret(u32),
-        Label(Lbl),
-    }
+    const L_ALLOW: usize = 0;
+    const L_KILL: usize = 1;
+    const L_MMAP: usize = 2;
 
-    #[derive(Clone, Copy, PartialEq, Eq)]
-    enum Lbl {
-        Allow,
-        Kill,
-        Mmap,
-    }
-
-    /// The allowlist as `sock_filter` words (code, jt, jf, k). The wrong
-    /// ABI (i386 or x32 on x86_64) is killed too.
+    /// The allowlist as `sock_filter` words. The wrong ABI (i386, or x32 on
+    /// x86_64) is killed too.
     pub fn filter_program() -> Result<Words, String> {
-        // `assemble` puts the arch check in front of this.
-        let mut q = vec![Ins::Ld(OFF_NR)];
+        let mut p = vec![Ins::Ld(OFF_ARCH), Ins::Jeq(AUDIT_ARCH, None, Some(L_KILL)), Ins::Ld(OFF_NR)];
         if cfg!(target_arch = "x86_64") {
-            q.push(Ins::Jge(X32_SYSCALL_BIT, Lbl::Kill));
+            p.push(Ins::Jge(X32_SYSCALL_BIT, Some(L_KILL), None));
         }
         for (_, nr) in allowed() {
-            q.push(Ins::Jeq(nr as u32, Lbl::Allow));
+            p.push(Ins::Jeq(nr as u32, Some(L_ALLOW), None));
         }
-        q.push(Ins::Jeq(libc::SYS_mmap as u32, Lbl::Mmap));
-        q.push(Ins::Ret(RET_KILL_PROCESS));
-        q.push(Ins::Label(Lbl::Mmap));
-        q.push(Ins::Ld(OFF_ARG2_LO));
-        q.push(Ins::Jset(libc::PROT_EXEC as u32, Lbl::Kill, Lbl::Allow));
-        q.push(Ins::Label(Lbl::Allow));
-        q.push(Ins::Ret(RET_ALLOW));
-        q.push(Ins::Label(Lbl::Kill));
-        q.push(Ins::Ret(RET_KILL_PROCESS));
-        assemble(&q)
-    }
-
-    fn assemble(body: &[Ins]) -> Result<Words, String> {
-        // Header: load arch; if it isn't ours, kill. Then the body.
-        let mut at = Vec::new();
-        let mut n = 2usize;
-        for i in body {
-            match i {
-                Ins::Label(l) => at.push((*l, n)),
-                _ => n += 1,
-            }
-        }
-        let target = |l: Lbl| at.iter().find(|(x, _)| *x == l).map(|(_, i)| *i).ok_or("missing label");
-        let rel = |pc: usize, l: Lbl| -> Result<u8, String> {
-            let d = target(l)?.checked_sub(pc + 1).ok_or("backward jump")?;
-            u8::try_from(d).map_err(|_| "jump too far".to_string())
-        };
-        let mut out = vec![(LD_W_ABS, 0, 0, OFF_ARCH)];
-        // pc 1: on a match go on (0), else jump to Kill.
-        out.push((JEQ_K, 0, rel(1, Lbl::Kill)?, AUDIT_ARCH));
-        let mut pc = 2usize;
-        for i in body {
-            let w = match *i {
-                Ins::Label(_) => continue,
-                Ins::Ld(k) => (LD_W_ABS, 0, 0, k),
-                Ins::Jeq(k, t) => (JEQ_K, rel(pc, t)?, 0, k),
-                Ins::Jge(k, t) => (JGE_K, rel(pc, t)?, 0, k),
-                Ins::Jset(k, t, f) => (JSET_K, rel(pc, t)?, rel(pc, f)?, k),
-                Ins::Ret(k) => (RET_K, 0, 0, k),
-            };
-            out.push(w);
-            pc += 1;
-        }
-        Ok(out)
+        p.push(Ins::Jeq(libc::SYS_mmap as u32, Some(L_MMAP), Some(L_KILL)));
+        p.push(Ins::Label(L_MMAP));
+        p.push(Ins::Ld(OFF_ARG2_LO));
+        p.push(Ins::Jset(libc::PROT_EXEC as u32, Some(L_KILL), Some(L_ALLOW)));
+        p.push(Ins::Label(L_ALLOW));
+        p.push(Ins::Ret(RET_ALLOW));
+        p.push(Ins::Label(L_KILL));
+        p.push(Ins::Ret(RET_KILL_PROCESS));
+        assemble(&p)
     }
 
     /// `NoNewPrivileges`, then the allowlist, on this process (every

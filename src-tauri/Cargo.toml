@@ -24,7 +24,7 @@ path = "src/main.rs"
 # compiled its whole tree (SQLite, oxc, git2, ngrok, …) a
 # second time in every release build, with different features than the
 # daemon's build.
-k2-client = { path = "../crates/k2-client" }
+k2-client = { path = "../crates/k2-client", features = ["k2-labels"] }
 # The update-signing key list and verify (SS4): app_update_install checks
 # latest.json `k2_signatures` with it. Tiny, verify-only, not k2-core.
 k2-release-keys = { path = "../crates/k2-release-keys" }

@@ -14,6 +14,8 @@ path = "src/lib.rs"
 # developer's real login keychain: `account_session::read_keychain_item`
 # returns None when this is on. Not a runtime feature.
 test-util = []
+# K5's app reads K2's server labels at its first launch (k5_bridge::k2_labels).
+k2-labels = ["dep:rusqlite"]
 
 # Versions match k2-core's so the lockfile keeps one copy of each.
 [dependencies]
@@ -35,6 +37,11 @@ libc = "0.2"
 # The switch to K5 (k5_bridge): secrets held in one locked buffer are wiped
 # on drop. Already in Cargo.lock (k2-daemon, k2-vault).
 zeroize = "1"
+# k5_bridge::k2_labels (feature `k2-labels`, the app only): K5 reads K2's
+# server labels from K2's WebKit localStorage (SQLite), read-only. The
+# same version and features the app and the vault use (in Cargo.lock); the
+# k5 command line never links it.
+rusqlite = { version = "0.41", features = ["bundled"], optional = true }
 
 # k5_bridge's cfgs come from the brand (build.rs).
 [build-dependencies]
@@ -57,6 +64,7 @@ objc2-local-authentication = { version = "0.3", default-features = false, featur
 block2 = "0.6"
 
 [dev-dependencies]
+rusqlite = { version = "0.41", features = ["bundled"] }
 uuid = { version = "1", features = ["v4"] }
 # k5_bridge's frame tests: no secret in the header in any spelling.
 base64 = "0.22"

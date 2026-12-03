@@ -5706,6 +5706,7 @@ dependencies = [
  "objc2-foundation",
  "objc2-local-authentication",
  "parking_lot",
+ "rusqlite",
  "security-framework 3.7.0",
  "security-framework-sys",
  "serde",

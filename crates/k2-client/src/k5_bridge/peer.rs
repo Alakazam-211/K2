@@ -20,6 +20,11 @@
 //!   hand `daemon.lock` to: Developer ID, CS_VALID and CS_RUNTIME, not
 //!   debugged, no `get-task-allow` (it keeps `disable-library-validation`,
 //!   tolerated on that side only), brand mark `k5`, same user.
+//! - **K2's daemon as the handover's sender** (`dev.k2.app.daemon`, what
+//!   K5's helper holds the socket's listener to, v2.1 Q15): K2's daemon's
+//!   rules, plus a signed version at or above the bridge (0.46.20) read
+//!   from the same code that is running (cdhash match). It keeps
+//!   `disable-library-validation` (it loads plugins), tolerated there only.
 //!
 //! There is no other path: no development certificate, no team-only
 //! requirement, no environment variable that names another identity.
@@ -122,6 +127,10 @@ pub enum Identity {
     /// K2's daemon, as K2's app holds the socket's listener to before it
     /// sends its items.
     K2Daemon,
+    /// K2's daemon at or above `floor` (the bridge, 0.46.20), as K5's
+    /// handover helper holds the socket's listener to before it asks for
+    /// anything (PRD 6.4, v2.1 Q15).
+    K2Bridge { floor: Version },
 }
 
 impl Identity {
@@ -131,7 +140,7 @@ impl Identity {
             Identity::Receiver { .. } => RECEIVER_ID,
             Identity::K2App => K2_APP_ID,
             Identity::K5Daemon => K5_DAEMON_ID,
-            Identity::K2Daemon => K2_DAEMON_ID,
+            Identity::K2Daemon | Identity::K2Bridge { .. } => K2_DAEMON_ID,
         }
     }
 
@@ -229,6 +238,24 @@ pub fn check(who: &Identity, facts: &PeerFacts, own_uid: u32) -> Result<(), Refu
                 return refuse("peer-check:brand", format!("the app's brand mark is {:?}, not {K2_MARK}", facts.brand_mark));
             }
         }
+        Identity::K2Bridge { floor } => {
+            if has(LOOSENING_ENTITLEMENTS[0]) {
+                return refuse("peer-check:entitlement", "K2's daemon carries get-task-allow");
+            }
+            let Some(version) = facts.signed_version.as_deref() else {
+                return refuse("k2-too-old", "K2's daemon's signed version can't be read");
+            };
+            if !meets_floor(version, floor) {
+                return refuse("k2-too-old", format!("K2's daemon is {version}, below {floor}"));
+            }
+            match (&facts.running_cdhash, &facts.static_cdhash) {
+                (Some(a), Some(b)) if !a.is_empty() && a == b => {}
+                _ => return refuse("peer-check:cdhash", "the running K2 daemon isn't the code its version was read from"),
+            }
+            if !mark_ok(K2_MARK) {
+                return refuse("peer-check:brand", format!("K2's daemon's brand mark is {:?}, not {K2_MARK}", facts.brand_mark));
+            }
+        }
         Identity::K5Daemon | Identity::K2Daemon => {
             if has(LOOSENING_ENTITLEMENTS[0]) {
                 return refuse("peer-check:entitlement", "the daemon carries get-task-allow");
@@ -248,6 +275,13 @@ pub trait CapturedPeer: Send {
     fn facts(&mut self, who: &Identity) -> Result<PeerFacts, String>;
     /// Check the same code's validity again, right before writing to it.
     fn recheck(&self, who: &Identity) -> Result<(), String>;
+    /// Whether the exact process captured (its pid and pid version) still
+    /// runs. K5's handover helper writes the vault key only once the K2
+    /// daemon it received from is gone (PRD 6.9 step 6). An inspector that
+    /// can't tell answers `Ok(true)`: still running, so nothing is written.
+    fn running(&self) -> Result<bool, String> {
+        Ok(true)
+    }
 }
 
 /// Captures the peer of a connected socket (its audit token).

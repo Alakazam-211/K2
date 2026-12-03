@@ -294,6 +294,22 @@ impl CapturedPeer for MacPeer {
         }
         Ok(())
     }
+
+    /// The kernel answers for the exact process the token names (pid and
+    /// pid version): ESRCH once it is gone, even when its pid was reused.
+    fn running(&self) -> Result<bool, String> {
+        let mut status: u32 = 0;
+        // SAFETY: a 4-byte out buffer; the token is plain data.
+        let rc = unsafe { csops_audittoken(self.token.val[5] as libc::pid_t, CS_OPS_STATUS, (&mut status as *mut u32).cast(), 4, &self.token) };
+        if rc == 0 {
+            return Ok(true);
+        }
+        let e = std::io::Error::last_os_error();
+        match e.raw_os_error() {
+            Some(libc::ESRCH) => Ok(false),
+            _ => Err(format!("csops status: {e}")),
+        }
+    }
 }
 
 /// The real inspector.
@@ -363,12 +379,41 @@ mod tests {
         let (a, _b) = UnixStream::pair().unwrap();
         let mut peer = MacInspector.capture(&a).expect("capture this process");
         let uid = unsafe { libc::getuid() };
-        for who in [Identity::K2App, Identity::K5Daemon] {
+        for who in [Identity::K2App, Identity::K5Daemon, Identity::K2Bridge { floor: crate::k5_bridge::version::Version::parse("0.46.20").unwrap() }] {
             let facts = peer.facts(&who).expect("facts");
             assert_eq!(facts.uid, uid);
             assert!(!facts.satisfies_requirement);
             assert!(check(&who, &facts, uid).is_err());
             assert!(peer.recheck(&who).is_err());
         }
+        // This very process runs.
+        assert_eq!(peer.running(), Ok(true));
+    }
+
+    /// A child captured while it runs is gone once it exited and was
+    /// reaped: the token's pid version, not the pid, decides.
+    #[test]
+    fn a_captured_child_reads_as_gone_after_it_exits() {
+        use std::os::unix::net::UnixListener;
+        let dir = std::path::PathBuf::from("/tmp").join(format!("k5-run-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let sock = dir.join("p.sock");
+        let _ = std::fs::remove_file(&sock);
+        let listener = UnixListener::bind(&sock).unwrap();
+        // A child that connects and then waits for its stdin to close.
+        let mut child = std::process::Command::new("/usr/bin/nc")
+            .args(["-U", sock.to_str().unwrap()])
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .expect("nc runs");
+        let (conn, _) = listener.accept().unwrap();
+        let peer = MacInspector.capture(&conn).expect("capture the child");
+        assert_eq!(peer.running(), Ok(true), "the child runs");
+        drop(child.stdin.take());
+        let _ = child.kill();
+        child.wait().unwrap();
+        assert_eq!(peer.running(), Ok(false), "the child is gone");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

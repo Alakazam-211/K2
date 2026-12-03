@@ -1,0 +1,18 @@
+[package]
+name = "k5-handover"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "K5 Handover.app (dev.k5.app.handover): K5's helper that receives the handover from K2 0.46.20 and writes K5's keychain items (delete, add, check). Its logic is k2-client's k5_bridge::receive; built for brand k5 only (any other brand's binary refuses and holds none of the switch's words)."
+
+[[bin]]
+name = "k5-handover"
+path = "src/main.rs"
+
+[dependencies]
+k2-client = { path = "../k2-client" }
+
+# The brand decides whether this binary does anything (k2_bridge_receive).
+[build-dependencies]
+k2-brand = { path = "../k2-brand" }

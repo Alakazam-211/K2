@@ -12,12 +12,17 @@
 //! Only a move in progress stops a boot (the Steward's M1): a holder still
 //! there after [`WAIT`] (Move back waits on the person's answer, which
 //! Windows Hello gives up on after two minutes) stops this start with
-//! [`EXIT_MOVE_IN_PROGRESS`] so its supervisor starts it again later; the
-//! Windows supervisor itself keeps waiting instead. A lock file that can't
-//! be used at all (a folder or a link at its name, a file this user can't
-//! write, as `sudo k2-daemon` could leave) is logged loudly and the boot
+//! [`EXIT_MOVE_IN_PROGRESS`] so its supervisor starts it again later (the
+//! Windows supervisor reads 76 as "wait"). A lock file that can't be used
+//! at all (a folder or a link at its name, a file this user can't write, as
+//! `sudo k2-daemon` could leave) is logged loudly on stderr and the boot
 //! goes on: every mover refuses through that file, so no move can run
-//! meanwhile. `--version` and `--help` never take it.
+//! meanwhile.
+//!
+//! Only a start that becomes the daemon takes it: `--version` / `--help`
+//! and the helpers `run` dispatches instead (the vault-run helper, the
+//! agent-exec helper, the skin gateway, the Windows keep-alive supervisor)
+//! never take it and never say anything about it ([`skips_lock`]).
 //!
 //! K2 0.46.19 and older never take this lock. They never move a home
 //! either: the mover is always the newer program (K5's move runs inside
@@ -90,6 +95,12 @@ pub fn only_prints(raw_args: &[OsString]) -> bool {
     crate::daemon_main::print_only(raw_args).is_some()
 }
 
+/// Whether this start takes no move lock: it only prints, or it becomes a
+/// helper (`daemon_main::runs_as_helper`), not the daemon.
+pub fn skips_lock(raw_args: &[OsString]) -> bool {
+    only_prints(raw_args) || crate::daemon_main::runs_as_helper(raw_args)
+}
+
 /// What taking the lock for `homes` came to.
 #[derive(Debug)]
 pub enum Taken {
@@ -115,30 +126,24 @@ pub fn take_for(homes: &[PathBuf], wait: Duration) -> Taken {
     Taken::Locked { unusable }
 }
 
-/// The boot's step: take the move lock (see the module docs). A move still
-/// in progress after [`WAIT`] stops this process with
-/// [`EXIT_MOVE_IN_PROGRESS`]; the Windows supervisor (`--keep-alive`) keeps
-/// waiting instead. A lock file that can't be used never stops it.
+/// The boot's step: take the move lock (see the module docs), only for a
+/// start that becomes the daemon ([`skips_lock`]). A move still in progress
+/// after [`WAIT`] stops this process with [`EXIT_MOVE_IN_PROGRESS`]; a lock
+/// file that can't be used never stops it. Everything it says goes to
+/// stderr (the daemon's log), never stdout.
 pub fn take_or_exit(raw_args: &[OsString]) {
-    if only_prints(raw_args) {
+    if skips_lock(raw_args) {
         return;
     }
-    let supervisor = raw_args.iter().skip(1).any(|a| a == crate::keep_alive::ARG);
-    loop {
-        match take_for(&homes(), WAIT) {
-            Taken::Locked { unusable } => {
-                for why in unusable {
-                    eprintln!("[daemon/boot] WARNING: {why}. Starting anyway; no home move can run until it is a plain file this user can write.");
-                }
-                return;
+    match take_for(&homes(), WAIT) {
+        Taken::Locked { unusable } => {
+            for why in unusable {
+                eprintln!("[daemon/boot] WARNING: {why}. Starting anyway; no home move can run until it is a plain file this user can write.");
             }
-            Taken::Busy(why) if supervisor => {
-                eprintln!("[daemon/boot] a home move is in progress ({why}): the supervisor keeps waiting");
-            }
-            Taken::Busy(why) => {
-                eprintln!("[daemon/boot] a home move is in progress ({why}): not starting now; start again later");
-                std::process::exit(EXIT_MOVE_IN_PROGRESS);
-            }
+        }
+        Taken::Busy(why) => {
+            eprintln!("[daemon/boot] a home move is in progress ({why}): not starting now; start again later");
+            std::process::exit(EXIT_MOVE_IN_PROGRESS);
         }
     }
 }
@@ -299,6 +304,37 @@ mod tests {
             let expected = as_strings.iter().skip(1).any(|a| a.as_str() == "--version" || a.as_str() == "-V" || a.as_str() == "--help" || a.as_str() == "-h");
             assert_eq!(dispatch, expected, "{argv:?}: the early dispatch's reading");
             assert_eq!(only_prints(&argv), dispatch, "{argv:?}: the boot's lock and the early dispatch disagree");
+        }
+    }
+
+    /// The release pass's red (12-02): only a start that becomes the daemon
+    /// takes the lock; every helper `run` dispatches, and --version /
+    /// --help, skip it (and so never print about it).
+    #[test]
+    fn only_the_daemon_takes_the_move_lock() {
+        let argv = |v: &[&str]| v.iter().map(OsString::from).collect::<Vec<_>>();
+        let mut helpers = vec![
+            argv(&["k2-daemon", crate::vault::run::ARG, "--secret", "KEY", "--", "/bin/sh"]),
+            argv(&["k2-daemon", crate::vault::run::ARG, "--", "prog", "--version"]),
+            argv(&["k2-daemon", k2_core::agent_fence::ARG, "x"]),
+            argv(&["k2-daemon", "--skin-gateway", "--listen", "127.0.0.1:1"]),
+            argv(&["k2-daemon", "--listen", "127.0.0.1:1", "--skin-gateway"]),
+            argv(&["k2-daemon", "--version"]),
+            argv(&["k2-daemon", "-h"]),
+        ];
+        if cfg!(windows) {
+            helpers.push(argv(&["k2-daemon", crate::keep_alive::ARG]));
+        }
+        for a in &helpers {
+            assert!(skips_lock(a), "{a:?} takes the move lock");
+        }
+        let mut daemons = vec![argv(&["k2-daemon"]), argv(&["k2-daemon", "--k5-move-back-not-a-mode"]), argv(&["k2-daemon", "--vault-runx"])];
+        if !cfg!(windows) {
+            // Off Windows --keep-alive is not a mode: the daemon boots.
+            daemons.push(argv(&["k2-daemon", crate::keep_alive::ARG]));
+        }
+        for a in &daemons {
+            assert!(!skips_lock(a), "{a:?} boots the daemon but skips the move lock");
         }
     }
 

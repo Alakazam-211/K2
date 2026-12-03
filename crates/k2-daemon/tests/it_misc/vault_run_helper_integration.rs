@@ -128,6 +128,24 @@ fn the_childs_output_is_masked() {
     assert_eq!(text(&out.stderr), MASKED);
 }
 
+/// The helper is not the daemon: it never takes the home's move lock, so a
+/// lock file it couldn't use (a folder at its name) leaves its output, its
+/// child's, untouched (the release pass's red, 12-02).
+#[test]
+fn an_unusable_move_lock_leaves_the_output_untouched() {
+    let f = fake_daemon("200 OK", ok_env());
+    let home = Scratch::new();
+    std::fs::create_dir_all(home.path().join(".k2-move.lock")).expect("a folder at the lock's name");
+    let out = helper(&f, &["--secret", "KEY"], &sh(r#"printf %s "$KEY"; printf %s "$KEY" >&2"#))
+        .env("HOME", home.path())
+        .output()
+        .expect("run helper");
+    assert!(out.status.success(), "{}", text(&out.stderr));
+    assert_eq!(text(&out.stdout), MASKED);
+    assert_eq!(text(&out.stderr), MASKED, "nothing about the move lock");
+    assert!(home.path().join(".k2-move.lock").is_dir(), "left as it was");
+}
+
 #[test]
 fn the_env_var_really_is_the_value() {
     let f = fake_daemon("200 OK", ok_env());

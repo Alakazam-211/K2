@@ -222,6 +222,21 @@ mod quiet_error_box_tests {
 ///
 /// Accepts both GNU long form and short form so shell scripts and
 /// `binary --version` (the historical trap) are safe.
+/// Whether this start becomes one of the helpers `run` dispatches instead
+/// of the daemon: the vault-run helper, the agent-exec helper, the skin
+/// gateway, and (Windows) the keep-alive supervisor. A helper never takes
+/// the home's move lock (`boot_move_lock`) nor says anything about it: its
+/// output is its child's, or a protocol. The same conditions as the
+/// dispatch in `run` (raw argv here; a vault-run child's arguments after its
+/// `--` never count, since `--vault-run` is decided first).
+pub(crate) fn runs_as_helper(raw_args: &[std::ffi::OsString]) -> bool {
+    let first = raw_args.get(1);
+    first.is_some_and(|a| a == crate::vault::run::ARG)
+        || first.is_some_and(|a| a == k2_core::agent_fence::ARG)
+        || raw_args.iter().skip(1).any(|a| a == "--skin-gateway")
+        || (cfg!(windows) && raw_args.iter().skip(1).any(|a| a == crate::keep_alive::ARG))
+}
+
 /// What a start asks only to print (`--version` / `-V`, `--help` / `-h`,
 /// as any token after the program name). The one reading of it: the early
 /// dispatch below prints and exits on it, and the boot's move lock

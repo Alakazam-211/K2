@@ -244,6 +244,17 @@ impl<'a> Takeover<'a> {
                         // The receiver's serve: the handoff file names it.
                         let _ = self.handoff(k5_state::SERVING, Some(sha));
                     }
+                    if let Some(rec) = data.get("importRecord") {
+                        // The receiver lane's `ImportRecord::received()`: the
+                        // engine writes it, in K2's home (it lands in ~/.k5
+                        // with the move; a ~/.k5 made now would make the
+                        // move refuse). K5's daemon writes `stored` at its
+                        // commit.
+                        if let Err(e) = self.write_import_record(rec) {
+                            j.note(step, data.clone());
+                            return self.fail(j, step, format!("can't write K5's import record: {e}"));
+                        }
+                    }
                     j.finish(step, self.os.now_secs(), detail, data);
                     if step == AWAIT_MARKER {
                         j.finished = true;
@@ -420,6 +431,18 @@ impl<'a> Takeover<'a> {
                 }
             }
         }
+        if errors.is_empty() {
+            // A `received` import record from this run says `failed` now.
+            let path = self.import_record_path();
+            if import_result(self.os, &self.plan.old_home).as_deref() == Some("received") {
+                if let Some(mut v) = self.os.read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) {
+                    v["result"] = json!("failed");
+                    if let Err(e) = self.os.write_atomic(&path, v.to_string().as_bytes(), 0o600) {
+                        errors.push(format!("mark K5's import record failed: {e}"));
+                    }
+                }
+            }
+        }
         if errors.is_empty() && j.has_begun(PENDING_FLAG) {
             if let Err(e) = self.handoff(k5_state::ABORTED, None) {
                 errors.push(format!("the handoff file: {e}"));
@@ -590,6 +613,20 @@ impl<'a> Takeover<'a> {
                 None => Err(format!("this build can't undo step {other}")),
             },
         }
+    }
+
+    /// K5's import record before the move: K2's home's `app-state` (the
+    /// same file is `~/.k5/app-state/k2-handover.json` after the move).
+    fn import_record_path(&self) -> PathBuf {
+        self.plan.old_home.join("app-state").join(crate::k5_bridge::IMPORT_RECORD)
+    }
+
+    fn write_import_record(&self, rec: &Value) -> Result<(), String> {
+        let path = self.import_record_path();
+        if let Some(dir) = path.parent() {
+            self.os.create_dir_all(dir)?;
+        }
+        self.os.write_atomic(&path, rec.to_string().as_bytes(), 0o600)
     }
 
     /// The handoff file in K5's journal folder (wording for K2 only).

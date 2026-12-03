@@ -134,7 +134,7 @@ impl HandStep for Receive<'_> {
         if !self.0.os.daemon_ready(Path::new(OLD)) {
             return Err("K2's daemon isn't serving".into());
         }
-        Ok(("received".into(), serde_json::json!({"sessionSha256": "c".repeat(64)})))
+        Ok(("received".into(), serde_json::json!({"sessionSha256": "c".repeat(64), "importRecord": {"v": 1, "result": "received", "hosts": 2}})))
     }
     fn undo(&self, _: &Plan, _: &Value) -> Result<(), String> {
         Ok(())
@@ -199,6 +199,9 @@ fn happy_path_takes_over_in_the_v2_order() {
     assert!(os.job_loaded("dev.k5.daemon"));
     assert_eq!(os.node(&format!("{AGENTS}/dev.k2.daemon.plist")), None);
     assert!(*rx.vault_items.borrow());
+    // The import record the engine wrote in K2's home before the move is
+    // in ~/.k5 now (never a ~/.k5 made early).
+    assert!(os.text(&format!("{NEW}/app-state/k2-handover.json")).unwrap().contains("\"received\""));
     // The links (G3).
     assert_eq!(os.node(&format!("{HOME}/.local/bin/k2")), Some(Node::Link(K5_CLI.into())));
     assert_eq!(os.node(&format!("{HOME}/.local/bin/k5")), Some(Node::Link(K5_CLI.into())));
@@ -296,6 +299,7 @@ fn t62_vault_items_go_before_aborted_and_before_the_flag() {
     let out = Takeover::new(plan(), &*os, vec![&r as &dyn HandStep, &w]).with_fail_after(Some("write-vault-key".into())).run();
     assert!(matches!(out, Outcome::RolledBack { .. }), "{out:?}");
     assert!(!*rx.vault_items.borrow());
+    assert!(os.text(&format!("{OLD}/app-state/k2-handover.json")).unwrap().contains("\"failed\""), "the import record says failed");
     let deleted = idx(&os, "delete-k5-vault-items");
     let flag_gone = idx(&os, &format!("remove {FLAG_OLD}"));
     let aborted = os.log.borrow().iter().rposition(|l| l == &format!("write {HANDOFF}")).unwrap();

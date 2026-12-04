@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
-  ctx: { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true },
+  ctx: { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true },
   contextReads: 0,
   tours: new Map<string, unknown>(),
 }))
@@ -82,7 +82,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   calls.length = 0
   h.contextReads = 0
-  h.ctx = { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true }
+  h.ctx = { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true }
   before = vi.fn()
   h.tours = new Map([['tour_app', appTour()]])
   __setTourDepsForTests({ client, zenShown: () => false })
@@ -138,6 +138,24 @@ describe('beginTour', () => {
     expect(stepId()).toBe('d')
   })
 
+  it('the window’s one-server shape comes from its context', async () => {
+    const shaped: Tour = {
+      id: 'tour_app',
+      steps: [
+        { id: 'one', target: 'a', copy: 'One.', advance: 'next', when: (c) => c.oneServer },
+        { id: 'multi', target: 'b', copy: 'Multi.', advance: 'next', when: (c) => !c.oneServer },
+      ],
+    }
+    h.tours.set('tour_app', shaped)
+    await beginTour('tour_app')
+    expect(useTourRunner.getState().steps.map((s) => s.id)).toEqual(['one'])
+    __resetTourRunnerForTests()
+    __setTourDepsForTests({ client, zenShown: () => false })
+    h.ctx = { ...h.ctx, oneServer: false }
+    await beginTour('tour_app')
+    expect(useTourRunner.getState().steps.map((s) => s.id)).toEqual(['multi'])
+  })
+
   it('does nothing for a tour with no steps yet, or an id it doesn’t know', async () => {
     expect(await beginTour('tour_workspace')).toBe(false)
     expect(await beginTour('tour_unknown')).toBe(false)
@@ -158,7 +176,7 @@ describe('another window', () => {
 })
 
 describe('tourEntries', () => {
-  const CTX = { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true } as const
+  const CTX = { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true } as const
 
   it('lists available tours this app has steps for, in the registry’s order', () => {
     h.tours.set('tour_make_agent', { id: 'tour_make_agent', steps: [{ id: 'x', target: 'x', copy: 'X.', advance: 'next' }] })

@@ -55,7 +55,7 @@ vi.mock('@/lib/first-run-openers', () => ({
 vi.mock('@/lib/tours/context', () => ({
   readTourContext: async () => {
     h.contextReads += 1
-    return { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true }
+    return { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true }
   },
 }))
 

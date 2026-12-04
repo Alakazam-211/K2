@@ -15,7 +15,7 @@ const h = vi.hoisted(() => ({ role: 'owner' as string | null }))
 vi.mock('@/lib/zen/zen-view', () => ({ zenShownNow: () => false }))
 vi.mock('@/lib/daemon-cli', () => ({ daemonCliGet: vi.fn(), daemonCliPost: vi.fn() }))
 vi.mock('./context', () => ({
-  readTourContext: async () => ({ role: h.role, web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true }),
+  readTourContext: async () => ({ role: h.role, web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true }),
 }))
 
 import { GUIDE_TUNNEL_COPY, GUIDE_TUNNEL_ID, startTunnelGuide, tunnelGuide } from './guide-tunnel'
@@ -57,7 +57,7 @@ function anchor(id: string, attrs: Record<string, string> = {}): HTMLElement {
 }
 
 const stepId = (): string | null => currentTourStep()?.id ?? null
-const CTX = (role: TourContext['role']): TourContext => ({ role, web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true })
+const CTX = (role: TourContext['role']): TourContext => ({ role, web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true })
 
 beforeEach(() => {
   vi.useFakeTimers()

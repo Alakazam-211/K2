@@ -38,7 +38,7 @@ vi.mock('@/stores/session-events', () => {
 vi.mock('@/lib/open-workspace-thread', () => ({ openWorkspaceThread: () => {} }))
 vi.mock('@/stores/kessel-sheet', () => ({ openKesselSheet: () => {} }))
 vi.mock('@/lib/tours/context', () => ({
-  readTourContext: async () => ({ role: h.role, web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true }),
+  readTourContext: async () => ({ role: h.role, web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true, oneServer: true }),
 }))
 vi.mock('@/lib/tours/registry', () => {
   const step = (id: string, extra: object = {}) => ({ id, target: id, copy: `${id}.`, advance: 'next', ...extra })

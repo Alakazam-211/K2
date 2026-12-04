@@ -86,9 +86,11 @@ import {
 } from '@/stores/first-run'
 import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 import { useTip } from '@/lib/tip'
-import { useTourEntries, type TourEntry, type TourEntryState } from '@/lib/tours/entries'
+import { useTourEntries, type TourEntry } from '@/lib/tours/entries'
 import { beginTour } from '@/lib/tours/begin'
-import type { TourId } from '@/lib/tours/registry'
+import { TOURS_GROUP_TITLE, TOUR_ROW_COPY, tourStateText } from './tour-rows-copy'
+
+export { TOURS_GROUP_TITLE, TOUR_ROW_COPY, tourStateText, tourStepText } from './tour-rows-copy'
 
 /** The contract's copy: what each step is for, never where or how it looks. */
 export const SETUP_CHECKLIST_COPY: Record<FirstRunRowId, { label: string; line: string }> = {
@@ -103,27 +105,6 @@ export const SETUP_CHECKLIST_COPY: Record<FirstRunRowId, { label: string; line: 
   },
   phone: { label: 'Connect your phone', line: 'Talk to your agents from your phone.' },
   own_sign_in: { label: 'Make your own sign-in', line: 'Sign in from your phone and your other devices.' },
-}
-
-/** The tours group's head (purpose only). */
-export const TOURS_GROUP_TITLE = 'Learn your way around'
-
-/** Each guided tour's row: what it's for, never where or how it looks. */
-export const TOUR_ROW_COPY: Record<TourId, { label: string; line: string }> = {
-  tour_app: { label: 'Tour the app', line: 'What the top bar is for, by using it.' },
-  tour_workspace: { label: 'Get around a workspace', line: 'Thread, terminal, tabs and drawers.' },
-  tour_make_agent: { label: 'Make an agent', line: 'Where new agents come from.' },
-}
-
-/** A tour left partway: where it resumes. */
-export function tourStepText(n: number, of: number): string {
-  return `Step ${n} of ${of}`
-}
-
-/** A tour row's state, for screen readers (and "Step N of M" on screen). */
-export function tourStateText(state: TourEntryState): string {
-  if (state.kind === 'partway') return tourStepText(state.n, state.of)
-  return state.kind === 'done' ? 'Done' : 'Not started'
 }
 
 export const NEEDS_TUNNEL_NOTE = 'Away from home, your phone needs your subdomain first.'

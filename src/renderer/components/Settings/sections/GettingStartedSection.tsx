@@ -12,6 +12,11 @@
 // - Open Kessel: its Chat tab (the sheet's helper). Start Kessel's welcome
 //   again: behind a short confirm.
 //
+// - Tours: the guided tours the daemon offers this person, each with Start,
+//   Resume (Step N of M) or Take it again. Every role that reaches this page
+//   (Member and up) sees them, whether or not the setup list is on.
+//   Starting one closes Settings first, so the tour runs on the app itself.
+//
 // Rows and buttons are the Settings ones (SendFeedbackRows); no new look.
 
 import { useCallback, useEffect, useState } from 'react'
@@ -25,6 +30,9 @@ import { openKesselSheet } from '@/stores/kessel-sheet'
 import { useSettingsStore } from '@/stores/settings'
 import type { SettingEntry } from '../searchManifest'
 import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
+import { TOUR_ROW_COPY } from '@/components/SetupChecklist/tour-rows-copy'
+import { useTourEntries, type TourEntryState } from '@/lib/tours/entries'
+import { beginTour } from '@/lib/tours/begin'
 
 export const GETTING_STARTED_MANIFEST: SettingEntry[] = [
   {
@@ -40,6 +48,13 @@ export const GETTING_STARTED_MANIFEST: SettingEntry[] = [
     label: `${LEAD_AGENT_NAME}`,
     description: `Set up ${LEAD_AGENT_NAME}, open it, or start its welcome again`,
     keywords: ['kessel', 'welcome', 'hello', 'orchestrator', 'chief of staff'],
+  },
+  {
+    id: 'getting-started.tours',
+    section: 'getting-started',
+    label: 'Tours',
+    description: 'Learn your way around by using the app: start, resume or take a tour again',
+    keywords: ['tour', 'tours', 'guide', 'walkthrough', 'learn', 'help', 'onboarding'],
   },
 ]
 
@@ -57,7 +72,41 @@ export const GETTING_STARTED_COPY = {
   welcomeAgain: `Start ${LEAD_AGENT_NAME}’s welcome again`,
   welcomeConfirm: `${LEAD_AGENT_NAME} greets you again and asks its first questions. Its notes, chats and permissions stay.`,
   welcomeSent: `${LEAD_AGENT_NAME} is starting its welcome again in its Thread.`,
+  toursHeading: 'Tours',
+  tourStart: 'Start',
+  tourAgain: 'Take it again',
 } as const
+
+/** A tour's button: Start, Resume (Step N of M), or Take it again. */
+export function tourActionText(state: TourEntryState): string {
+  if (state.kind === 'partway') return `Resume (Step ${state.n} of ${state.of})`
+  return state.kind === 'done' ? GETTING_STARTED_COPY.tourAgain : GETTING_STARTED_COPY.tourStart
+}
+
+/** Start or resume a tour from here: Settings closes first, so it runs on
+ *  the app itself. */
+export function startTourFromSettings(id: string): void {
+  useSettingsStore.getState().closeSettings()
+  void beginTour(id)
+}
+
+/** Tours: every tour offered in this window, for every role here. */
+function ToursPart(): React.JSX.Element | null {
+  const entries = useTourEntries()
+  if (entries.length === 0) return null
+  return (
+    <div data-settings-group="getting-started-tours" data-settings-id="getting-started.tours">
+      <h3 className="type-section uppercase tracking-wider text-[var(--color-text-muted)] m-0 mb-1">{GETTING_STARTED_COPY.toursHeading}</h3>
+      {entries.map((entry) => (
+        <Row key={entry.id} id={`getting-started.tour.${entry.id}`} label={TOUR_ROW_COPY[entry.id].label} hint={TOUR_ROW_COPY[entry.id].line}>
+          <ActionButton testId={`getting-started-tour-${entry.id}`} onClick={() => startTourFromSettings(entry.id)}>
+            {tourActionText(entry.state)}
+          </ActionButton>
+        </Row>
+      ))}
+    </div>
+  )
+}
 
 /** The setup list's state line: "Finished", "{n} steps left", or "Off on
  *  this server". */
@@ -207,6 +256,7 @@ export function GettingStartedSection(): React.JSX.Element {
           </ActionButton>
         </Row>
       </div>
+      <ToursPart />
       {manages ? (
         <div data-settings-group="getting-started-kessel">
           <h3 className="type-section uppercase tracking-wider text-[var(--color-text-muted)] m-0 mb-1">{GETTING_STARTED_COPY.kesselHeading}</h3>

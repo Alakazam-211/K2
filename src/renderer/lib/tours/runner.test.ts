@@ -17,6 +17,7 @@ import {
   currentTourStep,
   nextStep,
   startTour,
+  stepSurface,
   stopTour,
   tick,
   useTourRunner,
@@ -378,6 +379,65 @@ describe('untracked guides and a target that goes with its condition', () => {
     expect(client.calls).toEqual(['progress t 0'])
   })
 
+  const tracked: Tour = {
+    id: 't',
+    steps: [
+      { id: 'a', target: 'a', copy: 'A.', advance: 'next' },
+      { id: 'b', target: 'b', copy: 'B.', advance: 'next' },
+      { id: 'c', target: 'c', copy: 'C.', advance: 'next' },
+    ],
+  }
+  const guide: Tour = {
+    id: 'guide_x',
+    steps: [
+      { id: 'a', target: 'a', copy: 'A.', advance: 'next' },
+      { id: 'c', target: 'c', copy: 'C.', advance: 'next' },
+    ],
+  }
+
+  it('a guide run while a tour is stopped partway leaves that tour’s progress alone', async () => {
+    anchor('a')
+    anchor('b')
+    anchor('c')
+    await startTour(tracked, { ctx: CTX })
+    nextStep()
+    stopTour()
+    const kept = windowTour('t')
+    expect(kept).toMatchObject({ step: 1, finished: false })
+    const before = [...client.calls]
+
+    // Stopped partway, then finished.
+    await startTour(guide, { ctx: CTX, track: false })
+    nextStep()
+    stopTour()
+    await startTour(guide, { ctx: CTX, track: false })
+    nextStep()
+    nextStep()
+    expect(state().status).toBe('stopped')
+    expect(windowTour('t')).toEqual(kept)
+    expect(client.calls).toEqual(before)
+
+    // The tour still resumes where it was left.
+    await startTour(tracked, { ctx: CTX })
+    expect(stepId()).toBe('b')
+  })
+
+  it('a guide started while a tour runs stops that tour at its own step, and the guide notes nothing over it', async () => {
+    anchor('a')
+    anchor('b')
+    anchor('c')
+    await startTour(tracked, { ctx: CTX })
+    nextStep()
+    await startTour(guide, { ctx: CTX, track: false })
+    expect(client.calls).toEqual(['progress t 0', 'progress t 1', 'stop t 1'])
+    const kept = windowTour('t')
+    expect(kept).toMatchObject({ step: 1, finished: false })
+    nextStep()
+    nextStep()
+    expect(windowTour('t')).toEqual(kept)
+    expect(client.calls).toEqual(['progress t 0', 'progress t 1', 'stop t 1'])
+  })
+
   it('moves on when its condition comes true in the same moment its target goes', async () => {
     const form = anchor('form')
     anchor('next')
@@ -417,5 +477,39 @@ describe('Zen', () => {
     expect(state().status).toBe('running')
     expect(state().phase).toBe('shown')
     expect(stepId()).toBe('a')
+  })
+})
+
+describe('the step’s own surface', () => {
+  it('is its `opened`, else what its appearsThenGone waits on, else none', () => {
+    expect(stepSurface({ id: 'a', target: 'a', copy: 'A.', advance: 'next', opened: '#m' })).toBe('#m')
+    expect(stepSurface({ id: 'a', target: 'a', copy: 'A.', advance: { appearsThenGone: '#h' } })).toBe('#h')
+    expect(stepSurface({ id: 'a', target: 'a', copy: 'A.', advance: 'click' })).toBeNull()
+  })
+
+  it('surfaceUp follows it on screen, and a new step starts without it', async () => {
+    anchor('a')
+    anchor('b')
+    await startTour(
+      {
+        id: 't',
+        steps: [
+          { id: 'a', target: 'a', copy: 'A.', advance: 'next', opened: '[data-testid="menu"]' },
+          { id: 'b', target: 'b', copy: 'B.', advance: 'next' },
+        ],
+      },
+      { ctx: CTX },
+    )
+    expect(state().surfaceUp).toBe(false)
+    const menu = document.createElement('div')
+    menu.setAttribute('data-testid', 'menu')
+    document.body.appendChild(menu)
+    tick()
+    expect(state().surfaceUp).toBe(true)
+    nextStep()
+    expect(stepId()).toBe('b')
+    expect(state().surfaceUp).toBe(false)
+    tick()
+    expect(state().surfaceUp).toBe(false)
   })
 })

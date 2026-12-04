@@ -152,7 +152,7 @@ pub(crate) static PUBLISH_TRANSFER: ActionSpec = ActionSpec {
 pub(crate) const OPEN: &str = "publish.open";
 pub(crate) const OPEN_ROUTE: &str = "/cli/publish/open";
 
-/// `publish.open` (0.46.20, Rosson): an agent's `publish open <site>` on one
+/// `publish.open` (0.46.20): an agent's `publish open <site>` on one
 /// of its own private (or PIN) sites. The person's Allow records a one-shot
 /// grant for THAT agent session and site, good 10 minutes; the agent's next
 /// `publish open` spends it and gets the one-time link, which signs it in as

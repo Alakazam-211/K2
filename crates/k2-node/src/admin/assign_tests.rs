@@ -22,9 +22,9 @@ fn rig(level: &str) -> (Rig, SigningKey) {
     let pin = crate::identity::Pin {
         controller_fp: r.ctl.fingerprint(),
         controller_public_key_pem: r.ctl.spki_pem(),
-        routes: vec!["https://rosson.k2.dev".into()],
+        routes: vec!["https://rosita.k2.dev".into()],
         node_id: "n0".into(),
-        name: "z13flow".into(),
+        name: "rig7-lx".into(),
         enrolled_at: 1,
         sas: "0".into(),
         revoked: false,
@@ -250,7 +250,7 @@ fn an_offer_is_used_once() {
         controller_public_key_pem: partner.spki_pem(),
         routes: vec!["https://partner.k2.dev".into()],
         node_id: "n1".into(),
-        name: "z13flow".into(),
+        name: "rig7-lx".into(),
         enrolled_at: NOW + share::PENDING_SECS + 1,
         sas: "1".into(),
         revoked: false,
@@ -315,7 +315,7 @@ fn the_cap_lowers_at_once_and_raises_with_approval() {
     // A pre-0.46.20 servers.toml that says 3 (the old default) with no
     // owner cap in queue.toml: no cap.
     std::fs::remove_file(cfg.join(crate::queue_file::QUEUE_FILE)).unwrap();
-    let mut f = k2_node_proto::share::ServersFile::new(&r.ctl.fingerprint(), "rosson.k2.dev", ShareLimits::owner(2, 4, 8, 40, share::Network::On), 3, NOW, "local:t");
+    let mut f = k2_node_proto::share::ServersFile::new(&r.ctl.fingerprint(), "rosita.k2.dev", ShareLimits::owner(2, 4, 8, 40, share::Network::On), 3, NOW, "local:t");
     super::servers::write_file(cfg, &f).unwrap();
     assert_eq!(super::servers::current_cap(cfg).unwrap(), None, "the old 3 is no cap");
     f.max_servers = 5;
@@ -350,7 +350,7 @@ fn every_promotion_spends_the_offer() {
         controller_public_key_pem: partner.spki_pem(),
         routes: vec!["https://partner.k2.dev".into()],
         node_id: "n1".into(),
-        name: "z13flow".into(),
+        name: "rig7-lx".into(),
         enrolled_at: NOW + 1,
         sas: "1".into(),
         revoked: false,

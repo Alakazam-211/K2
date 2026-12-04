@@ -18,7 +18,7 @@ use super::dispatcher::{Ingress, TlsOrigin};
 use super::forwarded::{claims_https, Facts, Voucher};
 use super::http::{cookie_origin_gate, host_is_web_app, origin_allowed};
 
-const SUB: &str = "rosson";
+const SUB: &str = "rosita";
 const LOGIN: &str = "/cli/auth/login";
 const BODY: &[u8] = br#"{"username":"edgeuser","password":"pw"}"#;
 
@@ -137,8 +137,8 @@ fn the_edge_and_a_box_zone_host_are_https_whatever_the_headers_say() {
 #[test]
 fn cookie_secure_follows_the_connections_own_scheme() {
     let none: &[IpAddr] = &[];
-    let plain = req("Host: rosson.k2.dev\r\n");
-    let says_http = req("Host: rosson.k2.dev\r\nX-Forwarded-Proto: http\r\n");
+    let plain = req("Host: rosita.k2.dev\r\n");
+    let says_http = req("Host: rosita.k2.dev\r\nX-Forwarded-Proto: http\r\n");
     // The E2E splice: this daemon ended the TLS, whatever a header says.
     assert!(Facts::new(Ingress::TUNNEL_DAEMON_TLS, lo(), none).secure(&plain));
     assert!(Facts::new(Ingress::TUNNEL_DAEMON_TLS, lo(), none).secure(&says_http));
@@ -185,12 +185,12 @@ fn unknown_or_unsigned_host(facts: &Facts, head: &str) -> String {
 #[test]
 fn origin_gate_on_the_tunnel_ignores_a_forwarded_host() {
     let none: &[IpAddr] = &[];
-    let head = req("Host: rosson.k2.dev\r\nX-Forwarded-Host: evil.example\r\nX-Forwarded-Proto: https\r\nOrigin: https://evil.example\r\n");
+    let head = req("Host: rosita.k2.dev\r\nX-Forwarded-Host: evil.example\r\nX-Forwarded-Proto: https\r\nOrigin: https://evil.example\r\n");
     let unsigned = Facts::new(TUNNEL, lo(), none);
     assert_eq!(gate(&head, &unsigned), "403", "the gate's Facts on the tunnel: judged by its real Host");
     assert!(!origin_allowed("https://other.example", &head, &unsigned, Some(SUB)));
     assert_eq!(unsigned.forwarded_host(&head), None);
-    assert_eq!(unknown_or_unsigned_host(&unsigned, &head), "rosson.k2.dev");
+    assert_eq!(unknown_or_unsigned_host(&unsigned, &head), "rosita.k2.dev");
 
     // The reader's rule after a verified signature (not the gate's case).
     let att = signed("203.0.113.9");
@@ -200,7 +200,7 @@ fn origin_gate_on_the_tunnel_ignores_a_forwarded_host() {
     let other = unknown_kid("203.0.113.9");
     let unknown = Facts::new(TUNNEL, lo(), none).attested(other.as_ref());
     assert_eq!(unknown.forwarded_host(&head), None, "unknown kid: unsigned");
-    assert_eq!(unknown_or_unsigned_host(&unknown, &head), "rosson.k2.dev");
+    assert_eq!(unknown_or_unsigned_host(&unknown, &head), "rosita.k2.dev");
 }
 
 #[test]
@@ -227,9 +227,9 @@ fn origin_gate_unsigned_still_takes_the_real_host_and_the_web_client() {
 #[test]
 fn origin_gate_on_loopback_and_lan_keeps_the_proxy_rule() {
     let none: &[IpAddr] = &[];
-    let head = req("Host: 127.0.0.1:38471\r\nX-Forwarded-Host: rosson.example\r\nOrigin: http://rosson.example\r\n");
+    let head = req("Host: 127.0.0.1:38471\r\nX-Forwarded-Host: rosita.example\r\nOrigin: http://rosita.example\r\n");
     assert_eq!(gate(&head, &Facts::new(Ingress::Loopback, lo(), none)), "pass", "a local proxy, as before");
-    let head = req("Host: 10.0.0.5:38471\r\nX-Forwarded-Host: rosson.example\r\nOrigin: http://rosson.example\r\n");
+    let head = req("Host: 10.0.0.5:38471\r\nX-Forwarded-Host: rosita.example\r\nOrigin: http://rosita.example\r\n");
     assert_eq!(gate(&head, &Facts::new(Ingress::Lan, Some(ip("10.0.0.9")), none)), "403", "an unlisted LAN peer");
     assert_eq!(gate(&head, &Facts::new(Ingress::Lan, Some(ip("10.0.0.9")), &[ip("10.0.0.9")])), "pass", "a listed one");
 }

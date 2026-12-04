@@ -1501,7 +1501,7 @@ pub(crate) const ACCEPT_BOUND_PREFIX: &str = "share-accept:";
 
 /// `POST /cli/compute/shared/accept {offer, workspaces?, workspace?, confirmToken?}`.
 /// Only this server's owner accepts, in person, with a fresh confirm
-/// (Rosson 12-01, card #733): the machine's owner and its admins can see
+/// (card #733): the machine's owner and its admins can see
 /// every job that runs there. An agent with "Allow managing compute nodes"
 /// never accepts: its accept puts the named offer on a card for the owner
 /// and answers `needs_person`. An Admin login: `owner_only`.

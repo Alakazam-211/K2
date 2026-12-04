@@ -1662,7 +1662,7 @@ fn spawn_with_a_command_is_not_refused_and_clears_the_closed_entry() {
     let _ = std::fs::remove_dir_all(&cwd);
 }
 
-/// 0.46.20 (Rosson): a new shell tab needs an Admin or Owner login. A
+/// 0.46.20: a new shell tab needs an Admin or Owner login. A
 /// Member's is refused with what to do and nothing starts; an Admin's
 /// opens; a Member asking for that live tab is refused and it keeps
 /// running; the Admin reattaches it (reused).

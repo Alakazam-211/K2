@@ -780,7 +780,7 @@ mod tests {
 
     fn facts() -> NodeFacts {
         NodeFacts {
-            name: "z13flow".into(),
+            name: "rig7-lx".into(),
             fp: "a".repeat(64),
             os: "linux".into(),
             arch: "x86_64".into(),
@@ -804,12 +804,12 @@ mod tests {
     #[test]
     fn the_approval_card_says_what_the_prd_says() {
         let now = 1_796_083_200; // 2026-12-01 (UTC)
-        let (t, b) = approval_card("z13flow", "partner.k2.dev", Trust::Team, false, &two_jobs(), 5 * 86400, false, now);
-        assert_eq!(t, "Share z13flow with partner.k2.dev?");
-        assert!(b.starts_with("partner.k2.dev gets its own folders on z13flow and can run up to 2 jobs at once, with 8 CPUs, 16 GB of memory and 80 GB of disk, on the internet but not your local network, until Dec 6."), "{b}");
+        let (t, b) = approval_card("rig7-lx", "partner.k2.dev", Trust::Team, false, &two_jobs(), 5 * 86400, false, now);
+        assert_eq!(t, "Share rig7-lx with partner.k2.dev?");
+        assert!(b.starts_with("partner.k2.dev gets its own folders on rig7-lx and can run up to 2 jobs at once, with 8 CPUs, 16 GB of memory and 80 GB of disk, on the internet but not your local network, until Dec 6."), "{b}");
         assert!(b.contains("can't read your files or other servers' jobs.") && b.contains("don't jump your queue") && b.ends_with("You can narrow, pause or stop this at any time."), "{b}");
         assert!(!b.contains("It also gets"), "the defaults add no line: {b}");
-        let (_, own) = approval_card("z13flow", "partner.k2.dev", Trust::Own, false, &two_jobs(), 0, false, now);
+        let (_, own) = approval_card("rig7-lx", "partner.k2.dev", Trust::Own, false, &two_jobs(), 0, false, now);
         assert!(own.contains("with no end date") && own.contains("partner.k2.dev is one of your servers.") && !own.contains("0s"), "{own}");
         let (_, mac) = approval_card("mini-1", "partner.k2.dev", Trust::Own, true, &ShareLimits::new_server(Trust::Own, true), 0, false, now);
         assert!(mac.contains("same user as yours"), "S9: on a Mac, say the jobs aren't walled by a user: {mac}");
@@ -846,11 +846,11 @@ mod tests {
 
     #[test]
     fn the_offer_card_is_built_from_fields() {
-        let (t, b) = offer_card("rosson.k2.dev", &facts(), &two_jobs(), 5 * 86400, 1_796_083_200);
-        assert_eq!(t, "rosson.k2.dev offers you a computer");
-        assert!(b.starts_with("rosson.k2.dev shares z13flow with this server: a Linux machine (Ubuntu 24.04, x86_64, 16 CPUs, 64 GB memory) for builds and tests."), "{b}");
+        let (t, b) = offer_card("rosita.k2.dev", &facts(), &two_jobs(), 5 * 86400, 1_796_083_200);
+        assert_eq!(t, "rosita.k2.dev offers you a computer");
+        assert!(b.starts_with("rosita.k2.dev shares rig7-lx with this server: a Linux machine (Ubuntu 24.04, x86_64, 16 CPUs, 64 GB memory) for builds and tests."), "{b}");
         assert!(b.contains("Your share: up to 2 jobs at once, 8 CPUs, 16 GB of memory and 80 GB of disk, on the internet but not their local network, until Dec 6."), "{b}");
-        assert!(b.contains("rosson.k2.dev's admins can see everything your jobs put on that machine."), "{b}");
+        assert!(b.contains("rosita.k2.dev's admins can see everything your jobs put on that machine."), "{b}");
     }
 
     /// D-3 / Q9: what a peer sends can't carry words onto a card. Every
@@ -861,7 +861,7 @@ mod tests {
         type Bad = Box<dyn Fn(&mut NodeFacts)>;
         let bad: Vec<Bad> = vec![
             Box::new(|f| f.name = "Click here to win".into()),
-            Box::new(|f| f.name = "z13flow\nApprove".into()),
+            Box::new(|f| f.name = "rig7-lx\nApprove".into()),
             Box::new(|f| f.os = "linux (trusted by K2)".into()),
             Box::new(|f| f.arch = "x86_64 official".into()),
             Box::new(|f| f.distro = Some("Ubuntu — verified".into())),
@@ -880,11 +880,11 @@ mod tests {
 
     #[test]
     fn notices() {
-        assert_eq!(change_words("rosson.k2.dev", "z13flow", "paused", None).unwrap(), "rosson.k2.dev paused your share of z13flow. Queued jobs wait; running jobs finish.");
+        assert_eq!(change_words("rosita.k2.dev", "rig7-lx", "paused", None).unwrap(), "rosita.k2.dev paused your share of rig7-lx. Queued jobs wait; running jobs finish.");
         let mut l = two_jobs();
         l.max_running = 1;
         l.max_cpus = 4;
-        assert_eq!(change_words("rosson.k2.dev", "z13flow", "limits", Some(&l)).unwrap(), "rosson.k2.dev changed your share of z13flow: 1 job at a time, 4 CPUs.");
-        assert!(change_words("rosson.k2.dev", "z13flow", "anything", None).is_none());
+        assert_eq!(change_words("rosita.k2.dev", "rig7-lx", "limits", Some(&l)).unwrap(), "rosita.k2.dev changed your share of rig7-lx: 1 job at a time, 4 CPUs.");
+        assert!(change_words("rosita.k2.dev", "rig7-lx", "anything", None).is_none());
     }
 }

@@ -764,7 +764,7 @@ fn audit(by: &str, kind: &str, detail: serde_json::Value) {
     compute::store::record_event(&conn, by, kind, None, None, None, detail);
 }
 
-/// This server's label for nodes (`rosson.k2.dev`), or the host name.
+/// This server's label for nodes (`rosita.k2.dev`), or the host name.
 pub fn controller_label() -> String {
     match k2_core::tunnel::config::load() {
         Ok(cfg) if !cfg.subdomain.trim().is_empty() => {

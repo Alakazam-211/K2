@@ -377,8 +377,8 @@ mod tests {
             (format!("- {n} msg <ws>"), format!("- {NEXT} msg <ws>")),
             // A named value kept, the command after it renamed.
             (
-                format!("--userns: workspace {n} isn't granted user namespaces on 'k2n12-vin'. The node's owner or an Admin grants it: {n} compute grant k2n12-vin --workspace {n} --userns"),
-                format!("--userns: workspace {n} isn't granted user namespaces on 'k2n12-vin'. The node's owner or an Admin grants it: {NEXT} compute grant k2n12-vin --workspace {n} --userns"),
+                format!("--userns: workspace {n} isn't granted user namespaces on 'rig12-box'. The node's owner or an Admin grants it: {n} compute grant rig12-box --workspace {n} --userns"),
+                format!("--userns: workspace {n} isn't granted user namespaces on 'rig12-box'. The node's owner or an Admin grants it: {NEXT} compute grant rig12-box --workspace {n} --userns"),
             ),
             (format!("a workspace named {n}: run {n} compute grant"), format!("a workspace named {n}: run {NEXT} compute grant")),
         ];

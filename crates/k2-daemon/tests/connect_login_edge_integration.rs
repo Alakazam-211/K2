@@ -386,7 +386,7 @@ async fn tunnel_root_carries_only_a_site_label_to_the_web_client() {
     with_temp_home(|| {
         let _s = seed("g1open", "password123", Role::Member);
         let d = futures_block(test_harness::start(OWNER_TOKEN));
-        let base = format!("https://{}/", k2_core::hosts::app_host("rosson"));
+        let base = format!("https://{}/", k2_core::hosts::app_host("rosita"));
         let want = |q: &str, loc: &str| {
             for method in ["GET", "HEAD"] {
                 let r = http(d.tunnel_port, method, &format!("/?{q}"), None, &[]);

@@ -281,7 +281,7 @@ fn futures_block<F: std::future::Future>(fut: F) -> F::Output {
 fn seed_tunnel(token: &str) {
     k2_core::tunnel::config::save(&k2_core::tunnel::config::TunnelConfig {
         token: token.to_string(),
-        subdomain: "rosson".to_string(),
+        subdomain: "rosita".to_string(),
         ..Default::default()
     })
     .expect("seed tunnel config");

@@ -783,7 +783,7 @@ pub async fn app_update_install() -> Result<(), String> {
 
 // ── The successor signal (K5 ships as a new app) ─────────────────────
 //
-// Rosson 2026-11-17: K5 is a NEW app (a new bundle id, a separate
+// K5 is a NEW app (a new bundle id, a separate
 // download), not an in-place update of K2. latest.json may carry a signed
 // `successor` block (k2_release_keys::successor). This app reads it from
 // its own feed (it is about THIS computer's app, whichever server the

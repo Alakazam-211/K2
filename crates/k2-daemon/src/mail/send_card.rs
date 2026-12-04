@@ -1,5 +1,5 @@
 //! The email approval card (prd-permission-card-tiers-v1 §2.5
-//! `send_confirm`, 0.46.20, Rosson 2026-12-01): an agent's email held for
+//! `send_confirm`, 0.46.20): an agent's email held for
 //! approval (`agentSend: approval`) also goes on the agent's main Thread as
 //! a **general** card, beside Settings → Cores → Email Hosting → Approvals.
 //!

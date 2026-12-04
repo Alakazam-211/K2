@@ -543,7 +543,7 @@ fn assert_private_words(body: &str, label: &str, server: Option<&str>) {
 
 #[test]
 fn the_private_answer_says_what_to_do_in_every_form() {
-    let server = Some("rosson.k2.dev");
+    let server = Some("rosita.k2.dev");
     let html = String::from_utf8(pages::private_page("docs", server, None, pages::Answer::Html, false, false)).unwrap();
     assert!(html.starts_with("HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html; charset=utf-8\r\n"), "{html}");
     assert_private_words(&html.replace("<code>", "").replace("</code>", "").replace("&#39;", "'"), "docs", server);
@@ -551,7 +551,7 @@ fn the_private_answer_says_what_to_do_in_every_form() {
     let text = String::from_utf8(pages::private_page("docs", server, None, pages::Answer::Text, false, false)).unwrap();
     assert!(text.starts_with("HTTP/1.1 401 Unauthorized\r\nContent-Type: text/plain; charset=utf-8\r\n"), "{text}");
     let (_, body) = text.split_once("\r\n\r\n").expect("a head and a body");
-    assert!(body.starts_with("This site is private.\nIt's private on rosson.k2.dev"), "{body}");
+    assert!(body.starts_with("This site is private.\nIt's private on rosita.k2.dev"), "{body}");
     assert!(!body.contains('<'), "plain text, no markup: {body}");
     assert_private_words(body, "docs", server);
 
@@ -572,35 +572,35 @@ fn the_private_answer_says_what_to_do_in_every_form() {
 /// only, and the button's text is escaped.
 #[test]
 fn the_private_answer_offers_the_servers_sign_in_when_there_is_one() {
-    let url = "https://rosson.app.k2.dev/?open=docs";
-    let html = String::from_utf8(pages::private_page("docs", Some("rosson.k2.dev"), Some(url), pages::Answer::Html, false, false)).unwrap();
+    let url = "https://rosita.app.k2.dev/?open=docs";
+    let html = String::from_utf8(pages::private_page("docs", Some("rosita.k2.dev"), Some(url), pages::Answer::Html, false, false)).unwrap();
     assert!(
-        html.contains("<p>It&#39;s private on rosson.k2.dev: only its owner and Admins can open it.</p><p><a class=\"b\" href=\"https://rosson.app.k2.dev/?open=docs\">Sign in to rosson.k2.dev</a></p>"),
+        html.contains("<p>It&#39;s private on rosita.k2.dev: only its owner and Admins can open it.</p><p><a class=\"b\" href=\"https://rosita.app.k2.dev/?open=docs\">Sign in to rosita.k2.dev</a></p>"),
         "the button comes right after who may open it: {html}"
     );
-    assert_private_words(&html.replace("<code>", "").replace("</code>", "").replace("&#39;", "'"), "docs", Some("rosson.k2.dev"));
+    assert_private_words(&html.replace("<code>", "").replace("</code>", "").replace("&#39;", "'"), "docs", Some("rosita.k2.dev"));
     // Without a server name, still a button, escaped attribute and text.
     let odd = String::from_utf8(pages::private_page("docs", None, Some("https://x/?open=docs\"><script>"), pages::Answer::Html, false, false)).unwrap();
     assert!(odd.contains("href=\"https://x/?open=docs&quot;&gt;&lt;script&gt;\">Sign in to this server</a>"), "{odd}");
     assert!(!odd.contains("<script>"), "{odd}");
 
-    let text = String::from_utf8(pages::private_page("docs", Some("rosson.k2.dev"), Some(url), pages::Answer::Text, false, false)).unwrap();
+    let text = String::from_utf8(pages::private_page("docs", Some("rosita.k2.dev"), Some(url), pages::Answer::Text, false, false)).unwrap();
     assert!(text.contains(&format!("\nIf that's you, sign in here and it opens: {url}\n")), "{text}");
     let json = String::from_utf8(pages::private_page("docs", None, Some(url), pages::Answer::Json, false, false)).unwrap();
     let v: serde_json::Value = serde_json::from_str(json.split_once("\r\n\r\n").expect("body").1).expect("JSON");
     assert!(v["message"].as_str().expect("message").contains(&format!("sign in here and it opens: {url}")), "{v}");
 
     // No sign-in: no button, no line.
-    let none = String::from_utf8(pages::private_page("docs", Some("rosson.k2.dev"), None, pages::Answer::Html, false, false)).unwrap();
+    let none = String::from_utf8(pages::private_page("docs", Some("rosita.k2.dev"), None, pages::Answer::Html, false, false)).unwrap();
     assert!(!none.contains("Sign in to") && !none.contains("?open="), "{none}");
 }
 
 #[test]
 fn the_server_is_named_only_from_the_sites_own_address() {
-    assert_eq!(server_of("docs.rosson.k2.dev", "docs").as_deref(), Some("rosson.k2.dev"));
-    assert_eq!(server_of("docs.rosson.k2.dev:443", "docs").as_deref(), Some("rosson.k2.dev"));
+    assert_eq!(server_of("docs.rosita.k2.dev", "docs").as_deref(), Some("rosita.k2.dev"));
+    assert_eq!(server_of("docs.rosita.k2.dev:443", "docs").as_deref(), Some("rosita.k2.dev"));
     assert_eq!(server_of("shop.example.com", "docs"), None, "a custom domain names no server");
-    assert_eq!(server_of("docsx.rosson.k2.dev", "docs"), None);
+    assert_eq!(server_of("docsx.rosita.k2.dev", "docs"), None);
     assert_eq!(server_of("docs.", "docs"), None);
     assert_eq!(server_of("docs.ev<il>.com", "docs"), None, "only host characters");
 }
@@ -631,7 +631,7 @@ async fn a_private_sites_visitor_gets_a_page_json_or_text() {
 
 #[test]
 fn the_private_page_is_pinned() {
-    let got = String::from_utf8(pages::private_page("docs", Some("rosson.k2.dev"), None, pages::Answer::Html, false, false)).unwrap();
+    let got = String::from_utf8(pages::private_page("docs", Some("rosita.k2.dev"), None, pages::Answer::Html, false, false)).unwrap();
     let body = private_body();
     let want = format!(
         "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nX-Robots-Tag: noindex\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'\r\nContent-Length: {len}\r\nContent-Security-Policy: frame-ancestors 'self'\r\nX-Frame-Options: SAMEORIGIN\r\nConnection: close\r\n\r\n{body}",
@@ -647,7 +647,7 @@ const PRIVATE_BODY: &str = concat!(
     "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Private site</title><style>",
     "body{font:16px/1.5 system-ui,sans-serif;margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#111;color:#eee;padding:16px;box-sizing:border-box}main{max-width:26rem}h1{font-size:1.25rem;margin:0 0 .5rem}p{margin:.5rem 0}code{background:#222;padding:.1rem .3rem;border-radius:3px}input{font:inherit;padding:.5rem;width:100%;box-sizing:border-box;margin:.5rem 0;background:#222;color:#eee;border:1px solid #555;border-radius:4px}button,a.b{font:inherit;padding:.5rem 1rem;background:#eee;color:#111;border:0;border-radius:4px;text-decoration:none;display:inline-block}.e{color:#f99}",
     "</style></head><body><main><h1>This site is private.</h1>",
-    "<p>It&#39;s private on rosson.k2.dev: only its owner and Admins can open it.</p>",
+    "<p>It&#39;s private on rosita.k2.dev: only its owner and Admins can open it.</p>",
     "<p>If that&#39;s you, open it from K2: Published → Open, or run <code>k2 publish open docs</code>.</p>",
     "<p>If you&#39;re an agent, test it on the server at its local address (<code>k2 publish run</code> prints it), or ask your person to open it for you.</p>",
     "<p>To let people in without signing in, its owner can give it a PIN instead (<code>k2 publish visibility docs pin</code>).</p>",

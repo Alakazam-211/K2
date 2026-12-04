@@ -1,4 +1,4 @@
-//! The successor signal (Rosson 2026-11-17): K5 ships as a NEW app (a new
+//! The successor signal: K5 ships as a NEW app (a new
 //! bundle id, a separate download), not an in-place update of K2. A K2
 //! release says so in its update manifests (`latest.json` for the app,
 //! `daemon-latest.json` for the app's bundled daemon) with an optional

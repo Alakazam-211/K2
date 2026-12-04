@@ -1411,7 +1411,7 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         ptyd_meta: None,
         isolation: None,
     };
-    // 0.46.20 (Rosson): a new shell needs an Admin or Owner login; a Member
+    // 0.46.20: a new shell needs an Admin or Owner login; a Member
     // or Voice & Chat login opens only agent tabs: a known agent CLI by its
     // bare name (or exactly where K2's own path finds it). Checked before a
     // passport is minted or the vault writes a secret; its live sessions

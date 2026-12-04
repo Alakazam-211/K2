@@ -405,7 +405,7 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // 0.46.18: switch a compute node's "pinned jobs only" mode
     // (`k2 compute node pinned-only`, the owner's or an Admin's).
     "compute.node.pinned-only",
-    // 0.46.20 (Rosson): take a compute node off this server's compute list
+    // 0.46.20: take a compute node off this server's compute list
     // (`k2 compute node remove`, the owner's alone).
     "compute.node.remove",
     // 0.47.0 (Rosson 2026-12-05): the server's Antigravity usage switches
@@ -593,7 +593,7 @@ pub(crate) const ROWS: &[Row] = &[
     // agent through. Owner both on and off.
     row(ask("compute.manage", Floor::Owner), code(403, "owner_only"), "/cli/compute/", ANY),
     // `need_owner` only: no switch admits an agent, so compute.manage (the
-    // row above) is no answer. 0.46.20 (Rosson): it asks the owner for its
+    // row above) is no answer. 0.46.20: it asks the owner for its
     // own card with the node it named (it said "It can't be requested."
     // before).
     NODE_REMOVE_ROW,

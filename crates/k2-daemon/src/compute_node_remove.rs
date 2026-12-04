@@ -4,7 +4,7 @@
 //! switch admits an agent, an Admin login or a compute manager.
 //!
 //! An agent asks the owner on a permission card instead
-//! (`compute.node.remove`, 0.46.20, Rosson): with cards on, the refusal
+//! (`compute.node.remove`, 0.46.20): with cards on, the refusal
 //! ends with its Ask with: line, and the owner's Allow runs
 //! [`node_remove_card`], the same removal with the same checks as the
 //! route, recorded with who asked. The route is listed and dispatched in

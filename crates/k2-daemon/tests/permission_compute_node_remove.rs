@@ -1,4 +1,4 @@
-//! Removing a compute node as a permission card (0.46.20, Rosson: an agent
+//! Removing a compute node as a permission card (0.46.20: an agent
 //! asks the owner on a card instead of "It can't be requested.").
 //!
 //! On a real in-process daemon, with "Permission cards (Beta)" on, an agent

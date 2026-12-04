@@ -1580,8 +1580,7 @@ pub fn handle_apply(
         // the delayed shutdown task below, NOT here. Here it ran before this
         // handler returned, so it cut the tunnel carrying THIS request: a
         // remote client never got the apply ack, saw a dropped connection,
-        // and reported "failed" for an update that went on to succeed
-        //.
+        // and reported "failed" for an update that went on to succeed.
     }
     #[cfg(not(target_os = "linux"))]
     if let Err(e) = spawn_swap_helper(&plan) {

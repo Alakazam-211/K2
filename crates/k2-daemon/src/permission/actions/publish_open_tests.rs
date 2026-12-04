@@ -1,4 +1,4 @@
-//! `publish.open` (0.46.20, Rosson): an agent's `publish open <site>` on one
+//! `publish.open` (0.46.20): an agent's `publish open <site>` on one
 //! of its own private sites is refused with no person's yes, and the refusal
 //! asks for this card. A person's Allow records a one-shot grant for THAT
 //! agent session and site, 10 minutes; the agent's next `publish open`
@@ -18,15 +18,15 @@ use super::super::held::tests::{agent, answer_as, ask_ok, ask_refused, below_flo
 use super::*;
 use crate::compute_routes::Who;
 
-/// A box with a public address (`rosson`), as the open route needs.
+/// A box with a public address (`rosita`), as the open route needs.
 fn with_address(_home: &crate::test_support::TempHome) {
     // The brand's home, as the code reads it (`~/.k5` in brand k5).
     std::fs::write(
         k2_core::paths::k2_home().join("tunnel.json"),
-        json!({ "token": "tok_test", "subdomain": "rosson", "e2e": true }).to_string(),
+        json!({ "token": "tok_test", "subdomain": "rosita", "e2e": true }).to_string(),
     )
     .expect("tunnel.json");
-    k2_core::tunnel::subdomains::store(k2_core::tunnel::subdomains::SubdomainMap { primary: "rosson".into(), ..Default::default() });
+    k2_core::tunnel::subdomains::store(k2_core::tunnel::subdomains::SubdomainMap { primary: "rosita".into(), ..Default::default() });
 }
 
 /// A private site of `ws`.

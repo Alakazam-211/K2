@@ -1,4 +1,4 @@
-//! `compute.node.remove node=` (0.46.20, Rosson): an agent asks the owner
+//! `compute.node.remove node=` (0.46.20): an agent asks the owner
 //! on a card to take a compute node off this server's compute list, the
 //! card for `k2 compute node remove <node>`.
 //!

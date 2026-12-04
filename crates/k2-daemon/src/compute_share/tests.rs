@@ -233,13 +233,13 @@ fn routes_agree() {
 fn share_accept_assign_enrol() {
     let _c = compute_on();
     let t = two();
-    let (node, node_key) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    let (node, node_key) = t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
     let ws = t.owner(|| workspace("own", true, false));
 
     // An agent with the operate switch files; it can't approve.
-    let r = t.owner(|| call(SHARE, &agent(&ws), json!({"node": "z13flow", "with": PARTNER}), None)).unwrap();
+    let r = t.owner(|| call(SHARE, &agent(&ws), json!({"node": "rig7-lx", "with": PARTNER}), None)).unwrap();
     assert_eq!(r["held"], true);
-    assert_eq!(r["card"]["title"], format!("Share z13flow with {PARTNER}?"));
+    assert_eq!(r["card"]["title"], format!("Share rig7-lx with {PARTNER}?"));
     assert!(r["card"]["body"].as_str().unwrap().contains("on the internet but not your local network"), "{r}");
     let req = r["request"]["id"].as_str().unwrap().to_string();
     let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &agent(&ws), json!({"request": req}))).unwrap_err();
@@ -261,11 +261,11 @@ fn share_accept_assign_enrol() {
     let shared = t.partner(|| call(SHARED, &Who::Owner, json!({}), None)).unwrap();
     let card = &shared["offers"][0]["card"];
     assert_eq!(card["title"], format!("{OWNER} offers you a computer"));
-    assert!(card["body"].as_str().unwrap().starts_with(&format!("{OWNER} shares z13flow with this server: a Linux machine")), "{card}");
+    assert!(card["body"].as_str().unwrap().starts_with(&format!("{OWNER} shares rig7-lx with this server: a Linux machine")), "{card}");
 
     // A person accepts (decide later).
     let a = t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
-    assert!(a["note"].as_str().unwrap().contains("z13flow is connecting"), "{a}");
+    assert!(a["note"].as_str().unwrap().contains("rig7-lx is connecting"), "{a}");
     assert_eq!(t.owner(|| offer_row(&oid)).state, "accepted");
 
     // The owner sends the assign: a fresh code each time, the statement as
@@ -292,7 +292,7 @@ fn share_accept_assign_enrol() {
     assert!(t.partner(|| share_enrol("not-the-binding", &node_key.fingerprint())).is_none());
     let (row, entry) = t.partner(|| share_enrol(&binding, &node_key.fingerprint())).expect("the offered node with its code");
     let name = entry.name;
-    assert_eq!(name, "z13flow");
+    assert_eq!(name, "rig7-lx");
     let nid = format!("n-{}", crypto::random_id().unwrap());
     t.partner(|| {
         let h = k2_core::db::shared();
@@ -315,7 +315,7 @@ fn nobody_can_ask_us() {
     let _c = compute_on();
     let t = two();
     t.owner(|| {
-        owned_node("z13flow", "policy", FEATURES);
+        owned_node("rig7-lx", "policy", FEATURES);
         let before: Vec<i64> = ["compute_share_offers", "compute_share_inbox", "compute_admin_requests", "compute_trust_requests", "compute_events"].iter().map(|x| count(x)).collect();
         let fake = "0123456789abcdef0123456789abcdef";
         for (kind, p) in [
@@ -348,8 +348,8 @@ fn nobody_can_ask_us() {
 fn only_the_offers_peer_answers_and_the_rate_limit_holds() {
     let _c = compute_on();
     let t = two();
-    t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     let stranger = peer("stranger", "stranger.k2.dev");
     t.owner(|| {
         let e = receive(&stranger.fingerprint, "stranger.k2.dev", KIND_ACCEPT, &json!({"offerId": oid, "controllerFp": t.partner_fp})).unwrap_err();
@@ -371,8 +371,8 @@ fn only_the_offers_peer_answers_and_the_rate_limit_holds() {
 fn a_changed_key_needs_a_new_approval() {
     let _c = compute_on();
     let t = two();
-    t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     t.owner(|| {
         let e = receive(&t.partner_peer.fingerprint, PARTNER, KIND_ACCEPT, &json!({"offerId": oid, "controllerFp": "b".repeat(64)})).unwrap_err();
         assert_eq!(e.code, scodes::KEY_CHANGED);
@@ -392,7 +392,7 @@ fn the_partner_side_holds() {
     let _c = compute_on();
     let t = two();
     let good = |id: &str| {
-        let facts = json!({"name": "z13flow", "fp": "a".repeat(64), "os": "linux", "arch": "x86_64", "distro": "ubuntu", "distroVersion": "24.04", "cpus": 16, "memGb": 64});
+        let facts = json!({"name": "rig7-lx", "fp": "a".repeat(64), "os": "linux", "arch": "x86_64", "distro": "ubuntu", "distroVersion": "24.04", "cpus": 16, "memGb": 64});
         let limits = pshare::ShareLimits::new_server(pshare::Trust::Team, false);
         let st = pa::AssignStatement {
             domain: pa::DOMAIN_ASSIGN.into(),
@@ -447,7 +447,7 @@ fn the_partner_side_holds() {
     assert_eq!(from_owner(&good(&id(7))).unwrap_err().code, scodes::OFFERS_OFF);
 }
 
-/// D-4 (Rosson 12-01, card #733): only this server's owner accepts, in
+/// D-4 (card #733): only this server's owner accepts, in
 /// person. An agent with "Allow managing compute nodes" asks: its accept
 /// answers `needs_person` and puts the named offer on a card for the owner;
 /// the owner's confirmed accept from that card gives the asking workspace
@@ -458,8 +458,8 @@ fn the_partner_side_holds() {
 fn who_may_accept() {
     let _c = compute_on();
     let t = two();
-    t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     let (plain, mgr_ws) = t.partner(|| (workspace("plain", false, false), workspace("mgr", false, true)));
     let e = t.partner(|| call(SHARED_ACCEPT, &agent(&plain), json!({"offer": oid}), None)).unwrap_err();
     assert_eq!((e.0, e.1.as_str()), (403, "manage_off"));
@@ -547,9 +547,9 @@ fn the_switch() {
     let _c = compute_on();
     let t = two();
     t.owner(|| {
-        owned_node("z13flow", "policy", FEATURES);
+        owned_node("rig7-lx", "policy", FEATURES);
         call(SHARE_SETTINGS_SET, &Who::Owner, json!({"byAssign": false}), None).unwrap();
-        assert_eq!(call(SHARE, &Who::Owner, json!({"node": "z13flow", "with": PARTNER}), None).unwrap_err().1, scodes::SHARE_OFF);
+        assert_eq!(call(SHARE, &Who::Owner, json!({"node": "rig7-lx", "with": PARTNER}), None).unwrap_err().1, scodes::SHARE_OFF);
         assert!(sa::seat_requests_in_on(&k2_core::db::shared().lock()), "switch off: seat requests are as before");
         // An Admin login may not turn the feature on; the owner may.
         let ana = Who::Login { username: "ana".into(), role: k2_core::connect_users::Role::Admin };
@@ -571,8 +571,8 @@ fn the_switch() {
 fn offers_expire_on_both_sides() {
     let _c = compute_on();
     let t = two();
-    t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     for db in [&t.odb, &t.pdb] {
         k2_core::db::with_scoped_handle(db.clone(), || {
             let h = k2_core::db::shared();
@@ -593,8 +593,8 @@ fn offers_expire_on_both_sides() {
 fn changes_and_leaving() {
     let _c = compute_on();
     let t = two();
-    let (node, node_key) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    let (node, node_key) = t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
     t.owner(|| try_assign(&oid)).unwrap();
     admin_cmds(&node.id);
@@ -629,7 +629,7 @@ fn changes_and_leaving() {
     let sent = test_seams::take_sent();
     assert!(sent.iter().any(|(_, k, p)| k == KIND_CHANGE && p["what"] == "paused"), "{sent:?}");
     // The partner leaves: its node row goes, the owner revokes the line.
-    let l = t.partner(|| call(SHARED_LEAVE, &Who::Owner, json!({"node": "z13flow"}), None)).unwrap();
+    let l = t.partner(|| call(SHARED_LEAVE, &Who::Owner, json!({"node": "rig7-lx"}), None)).unwrap();
     assert_eq!(l["ownerTold"], true);
     let cmds = admin_cmds(&node.id);
     let ctl = SigningKey::from_pkcs8_pem(&admin_seams::key_pem()).unwrap();
@@ -648,8 +648,8 @@ fn changes_and_leaving() {
 fn a_leave_waits_for_the_owner() {
     let _c = compute_on();
     let t = two();
-    let (node, node_key) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    let (node, node_key) = t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
     t.owner(|| try_assign(&oid)).unwrap();
     // Placement only ever looks at nodes a workspace holds a grant on
@@ -667,7 +667,7 @@ fn a_leave_waits_for_the_owner() {
     let _ = node;
     // The owner is away.
     test_seams::set_fed(Some(Box::new(|_: &str, _: &str, _: &Value| Err(no("peer_unreachable", 502, "away")))));
-    let l = t.partner(|| call(SHARED_LEAVE, &Who::Owner, json!({"node": "z13flow"}), None)).unwrap();
+    let l = t.partner(|| call(SHARED_LEAVE, &Who::Owner, json!({"node": "rig7-lx"}), None)).unwrap();
     assert_eq!(l["ownerTold"], false);
     assert!(t.partner(|| sa::inbox(&k2_core::db::shared().lock(), &oid).unwrap()).notice.is_some(), "kept for the tick");
     assert_eq!(t.partner(|| store::node_by_id(&k2_core::db::shared().lock(), &nid).unwrap()).state, "revoked", "this server stopped using it at once");
@@ -695,7 +695,7 @@ fn offer_payload(t: &Two, n: u32) -> Value {
         valid_until: compute::now() + 86400,
         approved_at: compute::now(),
     };
-    json!({"offerId": id, "node": {"name": "z13flow", "fp": "a".repeat(64), "os": "linux", "arch": "x86_64", "cpus": 16, "memGb": 64},
+    json!({"offerId": id, "node": {"name": "rig7-lx", "fp": "a".repeat(64), "os": "linux", "arch": "x86_64", "cpus": 16, "memGb": 64},
         "trust": "team", "limits": limits, "forSecs": 7 * 86400, "offerExpiresAt": compute::now() + 86400, "statement": st, "sig": "x"})
 }
 
@@ -794,11 +794,11 @@ fn the_switch_off_stops_everything() {
 fn a_held_offer_is_never_node_commands() {
     let _c = compute_on();
     let t = two();
-    let (node, _) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    let (node, _) = t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
     // (a) nobody proposes it by hand.
-    let e = t.owner(|| admin_call(crate::compute_admin::PROPOSE, &Who::Owner, json!({"node": "z13flow", "kind": "command", "verb": admin::SHARE_OFFER_VERB, "args": {}}))).unwrap_err();
+    let e = t.owner(|| admin_call(crate::compute_admin::PROPOSE, &Who::Owner, json!({"node": "rig7-lx", "kind": "command", "verb": admin::SHARE_OFFER_VERB, "args": {}}))).unwrap_err();
     assert_eq!(e.1, admin::codes::VERB_NOT_ALLOWED);
-    let r = t.owner(|| call(SHARE, &Who::Owner, json!({"node": "z13flow", "with": PARTNER}), None)).unwrap();
+    let r = t.owner(|| call(SHARE, &Who::Owner, json!({"node": "rig7-lx", "with": PARTNER}), None)).unwrap();
     let req_id = r["request"]["id"].as_str().unwrap().to_string();
     let oid = r["offer"]["id"].as_str().unwrap().to_string();
     let req = t.owner(|| admin::request_by_id(&k2_core::db::shared().lock(), &req_id).unwrap());
@@ -816,7 +816,7 @@ fn a_held_offer_is_never_node_commands() {
     t.owner(tick);
     assert_eq!(t.owner(|| offer_row(&oid)).state, "denied");
     // Approved through its own path: still never sendable.
-    let oid2 = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    let oid2 = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     assert_eq!(t.owner(|| offer_row(&oid2)).state, "sent");
     assert!(t.owner(|| admin::sendable(&k2_core::db::shared().lock(), &node.id)).is_empty());
 }
@@ -828,9 +828,9 @@ fn a_held_offer_is_never_node_commands() {
 fn every_non_owner_approve_is_refused() {
     let _c = compute_on();
     let t = two();
-    t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
     let ws = t.owner(|| workspace("op", true, true));
-    let r = t.owner(|| call(SHARE, &Who::Owner, json!({"node": "z13flow", "with": PARTNER}), None)).unwrap();
+    let r = t.owner(|| call(SHARE, &Who::Owner, json!({"node": "rig7-lx", "with": PARTNER}), None)).unwrap();
     let req = r["request"]["id"].as_str().unwrap().to_string();
     let oid = r["offer"]["id"].as_str().unwrap().to_string();
     let tok = || admin_seams::vault_handle().confirm.mint(admin::CONFIRM_ACTION, Some(&req), "owner", "local-auth");
@@ -854,8 +854,8 @@ fn every_non_owner_approve_is_refused() {
 fn an_accepted_offer_can_be_withdrawn_before_it_lands() {
     let _c = compute_on();
     let t = two();
-    let (node, _) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    let (node, _) = t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
     t.owner(|| call(SHARE_WITHDRAW, &Who::Owner, json!({"offer": oid}), None)).unwrap();
     assert_eq!(t.owner(|| offer_row(&oid)).state, "withdrawn");
@@ -871,8 +871,8 @@ fn an_accepted_offer_can_be_withdrawn_before_it_lands() {
 fn decide_later_gives_no_workspace_the_node() {
     let _c = compute_on();
     let t = two();
-    let (_, node_key) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    let (_, node_key) = t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     t.partner(|| {
         workspace("a", false, false);
         workspace("b", false, true);
@@ -1002,15 +1002,15 @@ fn offers_off_closes_stored_offers() {
 fn a_withdraw_is_never_undone() {
     let _c = compute_on();
     let t = two();
-    t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
     let o = t.owner(|| offer_row(&oid));
     t.owner(|| call(SHARE_WITHDRAW, &Who::Owner, json!({"offer": oid}), None)).unwrap();
     t.owner(|| next_try(&o, "the node is offline"));
     assert_eq!(t.owner(|| offer_row(&oid)).state, "withdrawn");
     let notes = t.owner(|| notes_with("failed:"));
-    t.owner(|| fail(&o, "z13flow", "gave up"));
+    t.owner(|| fail(&o, "rig7-lx", "gave up"));
     assert_eq!(t.owner(|| offer_row(&oid)).state, "withdrawn");
     assert_eq!(t.owner(|| notes_with("failed:")), notes, "no failed note for a withdrawn offer");
     let moved = t.owner(|| sa::set_offer_try(&k2_core::db::shared().lock(), &oid, "connecting", None, None, compute::now())).unwrap();
@@ -1022,8 +1022,8 @@ fn a_withdraw_is_never_undone() {
 fn a_signed_offer_expires() {
     let _c = compute_on();
     let t = two();
-    t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     t.owner(|| {
         k2_core::db::shared()
             .lock()
@@ -1125,8 +1125,8 @@ fn joined(t: &Two, oid: &str, node_key: &SigningKey) -> String {
 fn a_revoke_retires_the_partners_node_row() {
     let _c = compute_on();
     let t = two();
-    let (node, node_key) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    let (node, node_key) = t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     let nid = joined(&t, &oid, &node_key);
     t.owner(|| notify_change(&node, PARTNER, "revoked", None));
     t.partner(|| {
@@ -1150,8 +1150,8 @@ fn a_revoke_stops_new_jobs_and_lets_the_running_one_finish() {
     let _k5 = k2_core::test_env::EnvVar::remove("K5_HOME_OVERRIDE");
     let _k2 = k2_core::test_env::EnvVar::set("K2_HOME_OVERRIDE", &home);
     let t = two();
-    let (node, node_key) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    let (node, node_key) = t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     let nid = joined(&t, &oid, &node_key);
     let ws = t.partner(|| workspace("w", false, false));
     t.partner(|| {
@@ -1177,7 +1177,7 @@ fn a_revoke_stops_new_jobs_and_lets_the_running_one_finish() {
 fn a_replayed_assign_without_its_line_ends_the_offer() {
     let _c = compute_on();
     let t = two();
-    let (node, _) = t.owner(|| owned_node("z13flow", "policy", FEATURES));
+    let (node, _) = t.owner(|| owned_node("rig7-lx", "policy", FEATURES));
     let replayed = |oid: &str| {
         let cmds = admin_cmds(&node.id);
         let ctl = SigningKey::from_pkcs8_pem(&admin_seams::key_pem()).unwrap();
@@ -1199,7 +1199,7 @@ fn a_replayed_assign_without_its_line_ends_the_offer() {
         added_by: Some(format!("owner-assign:{oid}")),
     };
     // No line of it on the node (an old revoked one only): failed.
-    let oid = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    let oid = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     t.partner(|| owner_accept(&oid, Some("none"))).unwrap();
     admin_cmds(&node.id);
     t.owner(|| try_assign(&oid)).unwrap();
@@ -1208,7 +1208,7 @@ fn a_replayed_assign_without_its_line_ends_the_offer() {
     let o = t.owner(|| offer_row(&oid));
     assert_eq!(o.state, "failed", "a genuine replay ends the offer: {:?}", o.last_error);
     // Its line already active there (an earlier attempt landed): active.
-    let oid2 = t.owner(|| file_and_approve("z13flow", &Who::Owner, json!({})));
+    let oid2 = t.owner(|| file_and_approve("rig7-lx", &Who::Owner, json!({})));
     t.partner(|| owner_accept(&oid2, Some("none"))).unwrap();
     admin_cmds(&node.id);
     t.owner(|| try_assign(&oid2)).unwrap();

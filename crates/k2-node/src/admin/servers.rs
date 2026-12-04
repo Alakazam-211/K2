@@ -586,7 +586,7 @@ pub fn run(ctx: &Ctx, verb: &str, a: &Value) -> Result<Value, AdminRefusal> {
 pub fn add(ctx: &Ctx, a: &AddArgs) -> Result<Value, AdminRefusal> {
     let limits = a.limits.apply(&ShareLimits::new_server(a.trust, ctx.macos));
     let expires_at = match (a.for_secs, a.trust) {
-        // `--for none` (0): no end date, even for `team` (Rosson, Q8).
+        // `--for none` (0): no end date, even for `team` (Q8).
         (Some(0), _) => None,
         (Some(s), _) => Some(ctx.now + s),
         (None, Trust::Team) => Some(ctx.now + 7 * 24 * 3600),

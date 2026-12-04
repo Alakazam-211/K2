@@ -302,7 +302,7 @@ mod app_web_root_location_tests {
         }
     }
 
-    /// A brand that isn't ours (the AgentNSI rehearsal box went to
+    /// A brand that isn't ours (a partner's rehearsal box went to
     /// nwt8cq.app.k2.dev): `GET /` goes to its own host's sign-in page,
     /// never to an address under k2.dev or k5.dev, and `/account` is served
     /// there rather than redirected.

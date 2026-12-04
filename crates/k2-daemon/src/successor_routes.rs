@@ -1,4 +1,4 @@
-//! `/cli/successor`: the successor signal (Rosson 2026-11-17). K5 ships as
+//! `/cli/successor`: the successor signal. K5 ships as
 //! a NEW app (a new bundle id, a separate download), not an in-place update
 //! of K2. A K2 release may say so with a signed `successor` block in its
 //! update manifests; the format and every check are in

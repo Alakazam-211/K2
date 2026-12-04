@@ -88,7 +88,7 @@ pub fn forget(id: &SessionId) {
     }
 }
 
-// ── the person floor for shells (0.46.20, Rosson) ───────────────────
+// ── the person floor for shells (0.46.20) ───────────────────
 //
 // A shell is the server's own OS user, so a new one needs an Admin or
 // Owner login. A Member or Voice & Chat login opens only agent tabs (Chat,

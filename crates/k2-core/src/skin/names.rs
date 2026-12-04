@@ -176,7 +176,7 @@ pub fn reserved_nested_label_error(label: &str) -> String {
     }
 }
 
-/// `https://rosson.k2.dev` → `https://skin.rosson.k2.dev`. Idempotent if
+/// `https://rosita.k2.dev` → `https://skin.rosita.k2.dev`. Idempotent if
 /// the host already starts with `skin.`.
 pub fn skin_url_from_public(public_url: &str) -> Option<String> {
     let rest = public_url.trim().trim_end_matches('/');

@@ -184,6 +184,14 @@ pub mod auth_audit_scrub;
 // 0.46.20: the sign-in lockout for both password doors (per account +
 // address, per account, per address), `~/.k2/signin-guard.json`.
 pub mod signin_guard;
+// 0.47.2 F0 (plan-sso-hydra-mfa): second-step factors shared by Connect
+// logins and App users: TOTP (RFC 6238) and recovery codes, seeds in the
+// vault (engine `auth-factors`), metadata in k2.db (0351). Dark: nothing
+// calls it yet.
+pub mod auth_factors;
+// 0.47.2 S1: the OIDC relying-party core (discovery, JWKS cache, ID-token
+// checks, code + PKCE + state + nonce, RFC 9207 `iss`). Dark.
+pub mod oidc_rp;
 pub mod edge_attest;
 // P3a (sandbox / K2-as-a-server): the first-class, owner-minted, revocable
 // API-key auth tier for the external `/v1/*` surface. Stores SHA-256 key

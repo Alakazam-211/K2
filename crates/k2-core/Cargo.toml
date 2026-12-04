@@ -277,6 +277,15 @@ sha2 = "0.10"
 # OS RNG. Already in the lock tree (the daemon and the shell use the same
 # 0.2).
 getrandom = "0.2"
+# Second-step sign-in factors (auth_factors, 0.47.2 F0): HMAC-SHA1 for
+# TOTP (RFC 6238 on the `sha1` pinned below) and HMAC-SHA256 for recovery
+# code digests. The same hmac 0.12.1 the daemon and k2-vault link.
+hmac = "0.12"
+# The OIDC relying-party core (oidc_rp, 0.47.2 S1): ID-token signatures
+# (RS256 / ES256). The same jsonwebtoken 10.4 the daemon links for chat
+# passes and the Supabase-compat issuers, on the same aws-lc-rs backend
+# (no new crate in the lock).
+jsonwebtoken = { version = "10.4", default-features = false, features = ["use_pem", "aws_lc_rs"] }
 # An App's update feed (0.46.7, app_updates): strict SemVer 2.0.0 versions
 # and minisign verify (Tauri's updater signatures). Both already in the
 # lock tree (the daemon uses minisign-verify 0.2; semver via cargo deps).

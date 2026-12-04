@@ -13,6 +13,8 @@
 
 pub mod actor;
 pub mod adopt;
+// Second-step sign-in factors' seeds and recovery key (0.47.2 F0, dark).
+pub mod auth_factors;
 pub mod human;
 /// The Keychain key store: logic on every platform (tested with the
 /// fake), the real Keychain on macOS only.

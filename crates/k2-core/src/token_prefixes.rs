@@ -64,6 +64,46 @@ pub const ALL: &[&str] = &[
 /// prefixes word by word also checks each piece between these.
 pub const JOINS: &[char] = &['/', '?', '&', '#', '=', ':', ',', ';', '"', '\'', '{', '}', '[', ']', '(', ')', '<', '>', '`'];
 
+/// The short-lived token a correct password earns when a second step is
+/// still owed (M1: `POST /cli/auth/login` → `mfaToken`, then
+/// `POST /cli/auth/mfa/verify`). One use, minutes long, never a session.
+pub const MFA_TOKEN_PREFIX: &str = "k2mfa_";
+
+/// The one-time hand-off id of a single sign-on attempt (S3: the desktop
+/// app holds it while the system browser signs in at the company's IdP).
+pub const SSO_TOKEN_PREFIX: &str = "k2sso_";
+
+/// Random bytes in a token [`mint`] makes (256 bits).
+pub const TOKEN_BODY_BYTES: usize = 32;
+/// The body as base64url without padding: 43 characters.
+pub const TOKEN_BODY_CHARS: usize = 43;
+
+/// The prefixes [`mint`] makes tokens for (0.47.2). Nothing mints them yet:
+/// M1's second step and S3's SSO hand-off are later slices. Each is in
+/// [`ALL`] (a test checks), so every secret list covers them.
+pub const MINTABLE: &[&str] = &[MFA_TOKEN_PREFIX, SSO_TOKEN_PREFIX];
+
+/// A fresh token: `prefix` + 32 random bytes as base64url. `prefix` must
+/// be in [`MINTABLE`].
+pub fn mint(prefix: &'static str) -> Result<String, String> {
+    if !MINTABLE.contains(&prefix) {
+        return Err("that token prefix isn't minted here".into());
+    }
+    let mut b = [0u8; TOKEN_BODY_BYTES];
+    getrandom::getrandom(&mut b).map_err(|e| format!("random: {e}"))?;
+    let out = format!("{prefix}{}", base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, b));
+    zeroize::Zeroize::zeroize(&mut b);
+    Ok(out)
+}
+
+/// Is `t` shaped like a token minted with `prefix` (the prefix and exactly
+/// 43 base64url characters)? A shape check only: the caller still looks
+/// the token up.
+pub fn is_shaped(prefix: &str, t: &str) -> bool {
+    t.strip_prefix(prefix)
+        .is_some_and(|r| r.len() == TOKEN_BODY_CHARS && r.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+}
+
 /// Does `s` start with a K2 secret prefix? Returns it.
 pub fn prefix_of(s: &str) -> Option<&'static str> {
     ALL.iter().copied().find(|p| s.starts_with(p))
@@ -105,6 +145,48 @@ mod tests {
     #[test]
     fn the_coming_sso_and_mfa_prefixes_are_listed() {
         assert!(ALL.contains(&"k2mfa_") && ALL.contains(&"k2sso_"));
+    }
+
+    /// Every prefix minted here is on the one list (so every secret list
+    /// the sweep keeps in step covers it), and appears there once.
+    #[test]
+    fn mintable_is_a_subset_of_all() {
+        for p in MINTABLE {
+            assert_eq!(ALL.iter().filter(|a| *a == p).count(), 1, "{p} is minted: once in ALL");
+        }
+    }
+
+    #[test]
+    fn minted_tokens_have_the_shape_differ_and_are_listed() {
+        for p in MINTABLE {
+            assert!(ALL.contains(p), "{p} is minted but not in ALL");
+            let a = mint(p).expect("mint");
+            let b = mint(p).expect("mint");
+            assert!(is_shaped(p, &a), "{a}");
+            assert_ne!(a, b, "two mints are different tokens");
+            assert_eq!(prefix_of(&a), Some(*p));
+            for other in MINTABLE.iter().filter(|o| *o != p) {
+                assert!(!is_shaped(other, &a), "a {p} token is never a {other} token");
+            }
+        }
+        assert!(mint("k2skn_").is_err(), "a prefix minted elsewhere is refused");
+        assert!(!is_shaped(MFA_TOKEN_PREFIX, "k2mfa_short"));
+        assert!(!is_shaped(MFA_TOKEN_PREFIX, &format!("k2mfa_{}", "a".repeat(42) + "!")));
+    }
+
+    /// A minted second-step or sign-on token never survives the feedback
+    /// scrubber (its text leaves the box).
+    #[test]
+    fn minted_tokens_never_survive_the_feedback_scrubber() {
+        let book = crate::product_feedback::scrub::NameBook::default();
+        for p in MINTABLE {
+            let tok = mint(p).expect("mint");
+            let body = &tok[p.len()..];
+            for text in [format!("got {tok} back"), format!("token={tok}"), format!("https://h.example/x?t={tok}")] {
+                let out = crate::product_feedback::scrub::scrub(&text, &book);
+                assert!(!out.contains(body), "{p}: the token survived: {out}");
+            }
+        }
     }
 
     #[test]

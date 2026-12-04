@@ -102,7 +102,8 @@ HOSTNAME_FULL="$(clip "$(hostname 2>/dev/null || uname -n)")"
 # server adds a short suffix if the name is taken, and says which.
 # BEGIN node_name
 node_name() {
-    printf '%s' "$1" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C tr '_.' '--' | LC_ALL=C tr '[:space:]' '-' \
+    # The domain part goes first, as hostname -s does (Box_A.local = Box_A).
+    printf '%s' "${1%%.*}" | LC_ALL=C tr 'A-Z' 'a-z' | LC_ALL=C tr '_' '-' | LC_ALL=C tr '[:space:]' '-' \
         | LC_ALL=C tr -cd 'a-z0-9-' | sed 's/--*/-/g; s/^-//' | cut -c1-32 | sed 's/-*$//'
 }
 # END node_name

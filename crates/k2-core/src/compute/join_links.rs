@@ -556,8 +556,9 @@ pub fn split_facts(labels: &BTreeMap<String, String>) -> (BTreeMap<String, Strin
 }
 
 /// A node name from what the machine proposed (its hostname, or what
-/// `join.sh` / k2-node made of it): [`names::from_hostname`] (lowercase;
-/// `_ . space` to `-`; the rest dropped; at most 32), `node-<fp8>` when
+/// `join.sh` / k2-node made of it): [`names::from_hostname`] (the domain
+/// part dropped as `hostname -s` does; lowercase; `_ space` to `-`; the
+/// rest dropped; at most 32), `node-<fp8>` when
 /// nothing is left. A taken name gets a short suffix, `-2`, `-3`…, the
 /// base cut so the whole stays within 32 (`None` after 99).
 ///

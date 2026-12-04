@@ -203,8 +203,9 @@ fn names_from_hostnames() {
     let none = |_: &str| false;
     assert_eq!(pick_name("NODE7-Vin", &fp, none).unwrap(), "node7-vin");
     assert_eq!(pick_name("Box_A", &fp, none).unwrap(), "box-a");
-    assert_eq!(pick_name("box_1.local", &fp, none).unwrap(), "box-1-local");
-    assert_eq!(pick_name("Alexs-MacBook_Pro.local", &fp, none).unwrap(), "alexs-macbook-pro-local");
+    assert_eq!(pick_name("box_1.local", &fp, none).unwrap(), "box-1");
+    assert_eq!(pick_name("Box_A.local", &fp, none).unwrap(), pick_name("Box_A", &fp, none).unwrap());
+    assert_eq!(pick_name("Alexs-MacBook_Pro.local", &fp, none).unwrap(), "alexs-macbook-pro");
     assert_eq!(pick_name("DESKTOP-AB12CD", &fp, none).unwrap(), "desktop-ab12cd");
     assert_eq!(pick_name("Alex's MacBook Pro", &fp, none).unwrap(), "alexs-macbook-pro");
     // Empty after stripping: the key's first 8.

@@ -86,6 +86,9 @@ fn the_script_names_machines_by_the_servers_rule() {
     let func = &SCRIPT_TEXT[start..end];
     let hosts = [
         "Box_A",
+        "Box_A.local",
+        "build-01.corp.example.com",
+        ".local",
         "Alexs-MacBook_Pro.local",
         "DESKTOP-AB12CD",
         "Alex's MacBook Pro",
@@ -110,6 +113,7 @@ fn the_script_names_machines_by_the_servers_rule() {
         assert_eq!(got, k2_node_proto::names::from_hostname(h), "join.sh and the server differ on {h:?}");
     }
     assert_eq!(k2_node_proto::names::from_hostname("Box_A"), "box-a");
+    assert_eq!(k2_node_proto::names::from_hostname("Box_A.local"), "box-a");
 }
 
 /// The approve card shows the name the server made next to the hostname

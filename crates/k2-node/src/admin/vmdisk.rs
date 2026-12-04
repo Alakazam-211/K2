@@ -631,6 +631,7 @@ mod tests {
             mac: None,
             vm_config: serde_json::json!({}),
             argv: vec![],
+            runtime_secs: 60,
         }
     }
 

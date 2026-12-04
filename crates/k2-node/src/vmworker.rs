@@ -1,9 +1,12 @@
 //! The per-VM frame worker (`k2-node vm-worker`; pool PRD S2, the
 //! Steward's option a, 12-03). It is the only process that parses a
-//! guest's bytes. It runs as a uid of its own (a sibling of the VM's, from
-//! root's per-VM lease) with exactly two fds:
-//! - fd 3 ([`GUEST_FD`]): the guest's vsock stream, accepted by root;
-//! - fd 4 ([`NODE_FD`]): its channel to k2-node.
+//! guest's bytes. Root starts it in a `k2vmw-<key>` unit (step 8e2) as a
+//! uid of its own (a sibling of the VM's, from root's per-VM lease):
+//! `setpriv` drops to the lease's uid and gid, then execs exactly
+//! `k2-node vm-worker <uid> <gid>`. Its fds:
+//! - fd 0 ([`GUEST_FD`]): the guest's vsock stream, accepted by root;
+//! - fd 1 ([`NODE_FD`]): its channel to k2-node;
+//! - fd 2: stderr, the journal (setup errors only).
 //!
 //! Guest to node: every byte goes through [`Relay`]: k2-guest-proto's
 //! bounded [`Decoder`] and [`GuestSession`] (order, caps, names, nothing
@@ -16,14 +19,28 @@
 //! fixed buffer that is wiped after every write, so the job's secrets
 //! frame is never in a buffer that grows, moves or outlives the write.
 //!
-//! The sandbox, set up by [`worker_main`] before it reads a byte:
-//! - every fd but 3 and 4 is closed (`close_range`), and 3 and 4 must be
-//!   sockets;
+//! The sandbox, set up by [`worker_main`] before it reads a byte. Any
+//! check that fails means exit [`EXIT_SETUP`] with the guest's stream
+//! untouched, and one line on stderr saying which:
+//! - no core and not dumpable ([`no_dumps`]), first;
+//! - root's exact invocation: argv `k2-node vm-worker <uid> <gid>`, and no
+//!   environment name but [`ENV_ALLOWED`] (the unit unsets the rest of
+//!   systemd's; any `LD_*`, `CREDENTIALS_DIRECTORY`, `NOTIFY_SOCKET` or
+//!   `LISTEN_FDS` is refused like any other name);
+//! - nothing open above fd 2 (it refuses rather than closes), and 0 and 1
+//!   are sockets;
+//! - the drop took, read from `/proc/self/status` ([`check_status`]): real,
+//!   effective, saved and fs uid and gid are exactly argv's, the groups
+//!   exactly `[gid]`, every capability set (inheritable, permitted,
+//!   effective, bounding, ambient) empty, and `NoNewPrivs` 1 already (the
+//!   Steward's conditions for the `setpriv` launch, 12-03);
 //! - `NoNewPrivileges`, then a seccomp allowlist ([`filter_program`]):
 //!   read, write, poll/ppoll, memory (`mmap` never executable), signal
 //!   return, the clock, exit. Anything else kills the process. With no
 //!   open, socket, exec or ioctl, it can't reach a file or the network
-//!   even before root's unit adds its own walls (later step).
+//!   even before root's unit adds its own walls. The status is read again
+//!   once the filter is on (a fd opened before it), and `Seccomp: 2` is
+//!   required before the first byte from the guest.
 //!
 //! It holds one job's secrets for as long as they take to pass through,
 //! then they're gone.
@@ -32,10 +49,97 @@ use std::io::{ErrorKind, Read, Write};
 
 use k2_guest_proto::{Caps, Decoder, GuestFrame, GuestSession, ProtoError, PUSH_MAX};
 
-/// The guest's vsock stream.
-pub const GUEST_FD: i32 = 3;
-/// The channel to k2-node.
-pub const NODE_FD: i32 = 4;
+/// The guest's vsock stream (the unit's stdin).
+pub const GUEST_FD: i32 = 0;
+/// The channel to k2-node (the unit's stdout).
+pub const NODE_FD: i32 = 1;
+
+/// The only environment name the worker may start with. Root's unit sets
+/// `SetLoginEnvironment=no` and `MemoryPressureWatch=off` and unsets the
+/// rest of what systemd passes (`PATH LANG INVOCATION_ID SYSTEMD_EXEC_PID
+/// JOURNAL_STREAM USER LOGNAME HOME SHELL`); this one systemd 255 adds after
+/// that (a pool host, 12-03). The worker never reads it.
+pub const ENV_ALLOWED: &[&str] = &["MEMORY_PRESSURE_WATCH"];
+
+/// Is this environment root's: every name on [`ENV_ALLOWED`], none twice?
+pub fn env_ok<I, K>(names: I) -> Result<(), String>
+where
+    I: IntoIterator<Item = K>,
+    K: AsRef<std::ffi::OsStr>,
+{
+    let mut seen: Vec<&str> = Vec::new();
+    for n in names {
+        let n = n.as_ref();
+        match n.to_str().and_then(|t| ENV_ALLOWED.iter().find(|a| **a == t)) {
+            Some(a) if !seen.contains(a) => seen.push(a),
+            // A name only (a value could be anything).
+            _ => return Err(format!("environment name {:?} is not root's", n.to_string_lossy())),
+        }
+    }
+    Ok(())
+}
+
+/// argv after `vm-worker`: the lease's uid and gid, plain decimal, not 0.
+pub fn ids_arg(args: &[std::ffi::OsString]) -> Result<(u32, u32), String> {
+    let id = |a: &std::ffi::OsString| -> Option<u32> {
+        let t = a.to_str()?;
+        let canonical = !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit()) && !t.starts_with('0');
+        canonical.then(|| t.parse().ok()).flatten()
+    };
+    match args {
+        [u, g] => match (id(u), id(g)) {
+            (Some(u), Some(g)) => Ok((u, g)),
+            _ => Err("argv is not `k2-node vm-worker <uid> <gid>` (decimal, not 0)".into()),
+        },
+        _ => Err("argv is not exactly `k2-node vm-worker <uid> <gid>`".into()),
+    }
+}
+
+/// The one line `key` of a `/proc/<pid>/status` text (exactly one).
+fn status_line<'a>(status: &'a str, key: &str) -> Result<&'a str, String> {
+    let mut it = status
+        .lines()
+        .filter_map(|l| l.strip_prefix(key).and_then(|r| r.strip_prefix(':')))
+        .map(str::trim);
+    match (it.next(), it.next()) {
+        (Some(v), None) => Ok(v),
+        _ => Err(format!("status has no single {key} line")),
+    }
+}
+
+/// The drop took (see the module doc): `status` is `/proc/self/status`
+/// before the filter.
+pub fn check_status(status: &str, uid: u32, gid: u32) -> Result<(), String> {
+    for (key, want) in [("Uid", uid), ("Gid", gid)] {
+        let v = status_line(status, key)?;
+        let ids: Vec<&str> = v.split_whitespace().collect();
+        if ids.len() != 4 || ids.iter().any(|i| i.parse::<u32>().ok() != Some(want)) {
+            return Err(format!("{key} is {v:?}, not {want} four times (real, effective, saved, fs)"));
+        }
+    }
+    let groups = status_line(status, "Groups")?;
+    if groups.split_whitespace().collect::<Vec<_>>() != [gid.to_string().as_str()] {
+        return Err(format!("Groups is {groups:?}, not exactly [{gid}]"));
+    }
+    for key in ["CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"] {
+        let v = status_line(status, key)?;
+        if u64::from_str_radix(v, 16).ok() != Some(0) {
+            return Err(format!("{key} is {v}, not empty"));
+        }
+    }
+    if status_line(status, "NoNewPrivs")? != "1" {
+        return Err("NoNewPrivs is not 1 (root's unit sets it)".into());
+    }
+    Ok(())
+}
+
+/// After the filter: `Seccomp: 2` (filter mode) in the status read then.
+pub fn check_filtered(status: &str) -> Result<(), String> {
+    match status_line(status, "Seccomp")? {
+        "2" => Ok(()),
+        v => Err(format!("Seccomp is {v} after the filter, not 2")),
+    }
+}
 
 /// The guest sent `Exit` or `Fail` and the node has every frame.
 pub const EXIT_OK: u8 = 0;
@@ -263,7 +367,7 @@ pub fn set_nonblocking(fd: i32) -> std::io::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-pub use linux::{close_above_node_fd, filter_program, install_filter, no_dumps, worker_main, Word, Words};
+pub use linux::{fds_above_stderr, filter_program, install_filter, no_dumps, worker_main, Word, Words};
 
 #[cfg(target_os = "linux")]
 mod linux {
@@ -382,34 +486,99 @@ mod linux {
         Ok(())
     }
 
-    /// Root starts the worker with exactly `k2-node vm-worker` and an empty
-    /// environment (Steward, 12-03): nothing of k2-node's, root's or the
-    /// job's carries in. Anything else and it sets nothing up.
-    fn check_invocation() -> Result<(), String> {
-        if std::env::args_os().count() != 2 {
-            return Err("argv is not exactly `k2-node vm-worker`".into());
-        }
-        if std::env::vars_os().next().is_some() {
-            return Err("the environment is not empty".into());
-        }
-        Ok(())
+    /// Root starts the worker with exactly `k2-node vm-worker <uid> <gid>`
+    /// and no environment name but [`ENV_ALLOWED`] (Steward, 12-03):
+    /// nothing of k2-node's, root's or the job's carries in. Anything else
+    /// and it sets nothing up.
+    fn check_invocation() -> Result<(u32, u32), String> {
+        let args: Vec<std::ffi::OsString> = std::env::args_os().skip(2).collect();
+        let ids = ids_arg(&args)?;
+        env_ok(std::env::vars_os().map(|(k, _)| k))?;
+        Ok(ids)
     }
 
-    /// Every fd above [`NODE_FD`] is closed (allocation-free, so a forked
-    /// test child can call it).
-    pub fn close_above_node_fd() -> Result<(), i32> {
-        // SAFETY: close_range with integer arguments.
-        if unsafe { libc::syscall(libc::SYS_close_range, (NODE_FD + 1) as libc::c_uint, libc::c_uint::MAX, 0 as libc::c_uint) } != 0 {
-            return Err(std::io::Error::last_os_error().raw_os_error().unwrap_or(0));
+    /// The fds open above stderr, from `/proc/self/fd` (a process can
+    /// always list its own, dumpable or not), the listing's own fd left
+    /// out: how many, the first 16 in `out`. Allocation-free, so a forked
+    /// test child can call it. Unreadable is an error (the caller refuses).
+    pub fn fds_above_stderr(out: &mut [i32; 16]) -> Result<usize, i32> {
+        let err = || std::io::Error::last_os_error().raw_os_error().unwrap_or(0);
+        // SAFETY: opening a directory by a constant path.
+        let dfd = unsafe { libc::open(c"/proc/self/fd".as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC) };
+        if dfd < 0 {
+            return Err(err());
         }
-        Ok(())
+        let mut n = 0usize;
+        let mut buf = [0u8; 4096];
+        let r = loop {
+            // SAFETY: getdents64 into a buffer we own.
+            let got = unsafe { libc::syscall(libc::SYS_getdents64, dfd, buf.as_mut_ptr(), buf.len()) };
+            if got < 0 {
+                break Err(err());
+            }
+            if got == 0 {
+                break Ok(n);
+            }
+            let mut off = 0usize;
+            while off < got as usize {
+                // linux_dirent64: u64 ino, i64 off, u16 reclen, u8 type, name.
+                let reclen = u16::from_ne_bytes([buf[off + 16], buf[off + 17]]) as usize;
+                let name = &buf[off + 19..off + reclen];
+                let name = &name[..name.iter().position(|&b| b == 0).unwrap_or(name.len())];
+                let fd = (!name.is_empty() && name.iter().all(u8::is_ascii_digit))
+                    .then(|| name.iter().try_fold(0i32, |a, &b| a.checked_mul(10)?.checked_add((b - b'0') as i32)))
+                    .flatten();
+                if let Some(fd) = fd.filter(|&fd| fd > 2 && fd != dfd) {
+                    if n < out.len() {
+                        out[n] = fd;
+                    }
+                    n += 1;
+                }
+                off += reclen;
+            }
+        };
+        // SAFETY: our own fd.
+        unsafe { libc::close(dfd) };
+        r
     }
 
-    fn setup() -> Result<(OwnedFd, OwnedFd, Words), String> {
+    /// The setup's last step, with the filter on: the status fd opened
+    /// before it is read once (read is on the list; open isn't).
+    fn read_filtered_status(fd: &mut std::fs::File) -> Result<(), String> {
+        let mut buf = [0u8; 4096];
+        let mut n = 0;
+        loop {
+            match fd.read(&mut buf[n..]) {
+                Ok(0) => break,
+                Ok(k) => n += k,
+                Err(e) if e.kind() == ErrorKind::Interrupted => {}
+                Err(e) => return Err(format!("status after the filter: {e}")),
+            }
+            if n == buf.len() {
+                return Err("status after the filter is over 4 KiB".into());
+            }
+        }
+        check_filtered(std::str::from_utf8(&buf[..n]).map_err(|_| "status is not UTF-8".to_string())?)
+    }
+
+    struct Ready {
+        guest: OwnedFd,
+        node: OwnedFd,
+        status: std::fs::File,
+        words: Words,
+    }
+
+    fn setup() -> Result<Ready, String> {
         no_dumps()?;
-        check_invocation()?;
-        // Exactly fds 3 and 4: everything above goes, then 0-2.
-        close_above_node_fd().map_err(|e| format!("close_range: errno {e}"))?;
+        let (uid, gid) = check_invocation()?;
+        // Exactly fds 0-2: anything more was not root's doing, so refuse.
+        let mut extra = [0i32; 16];
+        let n = fds_above_stderr(&mut extra).map_err(|e| format!("/proc/self/fd: errno {e}"))?;
+        if n > 0 {
+            return Err(format!("{n} fds open past stderr: {:?}", &extra[..n.min(extra.len())]));
+        }
+        let status = std::fs::read_to_string("/proc/self/status").map_err(|e| format!("/proc/self/status: {e}"))?;
+        check_status(&status, uid, gid)?;
         for fd in [GUEST_FD, NODE_FD] {
             if !is_socket(fd) {
                 return Err(format!("fd {fd} is not a socket"));
@@ -417,13 +586,11 @@ mod linux {
             set_nonblocking(fd).map_err(|e| format!("fd {fd}: {e}"))?;
         }
         let words = filter_program()?;
-        for fd in 0..=2 {
-            // SAFETY: closing stdio we don't use; nothing holds them.
-            unsafe { libc::close(fd) };
-        }
-        // SAFETY: 3 and 4 are open sockets (checked above) that only we own.
-        let (g, n) = unsafe { (OwnedFd::from_raw_fd(GUEST_FD), OwnedFd::from_raw_fd(NODE_FD)) };
-        Ok((g, n, words))
+        // Opened now, read once the filter is on.
+        let status = std::fs::File::open("/proc/self/status").map_err(|e| format!("/proc/self/status: {e}"))?;
+        // SAFETY: 0 and 1 are open sockets (checked above) that only we own.
+        let (guest, node) = unsafe { (OwnedFd::from_raw_fd(GUEST_FD), OwnedFd::from_raw_fd(NODE_FD)) };
+        Ok(Ready { guest, node, status, words })
     }
 
     /// `k2-node vm-worker`: sandbox, relay, then `_exit` (no atexit work
@@ -434,16 +601,28 @@ mod linux {
                 eprintln!("k2-node vm-worker: {e}");
                 EXIT_SETUP
             }
-            Ok((g, n, words)) => {
-                let mut guest = std::fs::File::from(g);
-                let mut node = std::fs::File::from(n);
-                let code = match install_filter(&words) {
-                    Err(_) => EXIT_SETUP,
-                    Ok(()) => relay_loop(&mut guest, &mut node, Caps::default()),
+            Ok(r) => {
+                let mut guest = std::fs::File::from(r.guest);
+                let mut node = std::fs::File::from(r.node);
+                let mut status = r.status;
+                let code = match install_filter(&r.words) {
+                    Err(e) => {
+                        eprintln!("k2-node vm-worker: {e}");
+                        EXIT_SETUP
+                    }
+                    Ok(()) => match read_filtered_status(&mut status) {
+                        // write(2) is on the list.
+                        Err(e) => {
+                            eprintln!("k2-node vm-worker: {e}");
+                            EXIT_SETUP
+                        }
+                        Ok(()) => relay_loop(&mut guest, &mut node, Caps::default()),
+                    },
                 };
                 // `close` isn't on the list: the fds go with the process.
                 std::mem::forget(guest);
                 std::mem::forget(node);
+                std::mem::forget(status);
                 code
             }
         };
@@ -499,6 +678,84 @@ mod tests {
         assert!(r.ended());
         r.on_guest_eof().unwrap();
         assert_eq!(r.to_node(), &j[..], "canonical frames re-encode byte for byte");
+    }
+
+    #[test]
+    fn only_root_s_environment_names_pass() {
+        assert!(env_ok(Vec::<&str>::new()).is_ok());
+        assert!(env_ok(["MEMORY_PRESSURE_WATCH"]).is_ok());
+        for bad in [
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "CREDENTIALS_DIRECTORY",
+            "NOTIFY_SOCKET",
+            "LISTEN_FDS",
+            "PATH",
+            "K2_ANYTHING",
+            "memory_pressure_watch",
+        ] {
+            assert!(env_ok(["MEMORY_PRESSURE_WATCH", bad]).is_err(), "{bad}");
+        }
+        assert!(env_ok(["MEMORY_PRESSURE_WATCH", "MEMORY_PRESSURE_WATCH"]).is_err(), "twice");
+    }
+
+    #[test]
+    fn the_ids_come_from_argv_exactly() {
+        let a = |v: &[&str]| v.iter().map(std::ffi::OsString::from).collect::<Vec<_>>();
+        assert_eq!(ids_arg(&a(&["2000000002", "2000000000"])), Ok((2_000_000_002, 2_000_000_000)));
+        let bad: [&[&str]; 10] = [
+            &[],
+            &["1"],
+            &["1", "2", "3"],
+            &["0", "2"],
+            &["1", "0"],
+            &["01", "2"],
+            &["+1", "2"],
+            &["1 ", "2"],
+            &["", "2"],
+            &["4294967296", "2"],
+        ];
+        for b in bad {
+            assert!(ids_arg(&a(b)).is_err(), "{b:?}");
+        }
+    }
+
+    /// `/proc/self/status` as setpriv leaves it (a pool host, 12-03).
+    const GOOD: &str = "Name:\tk2-node\nUmask:\t0022\nUid:\t2000000002\t2000000002\t2000000002\t2000000002\n\
+Gid:\t2000000000\t2000000000\t2000000000\t2000000000\nGroups:\t2000000000 \nNoNewPrivs:\t1\nSeccomp:\t0\n\
+CapInh:\t0000000000000000\nCapPrm:\t0000000000000000\nCapEff:\t0000000000000000\n\
+CapBnd:\t0000000000000000\nCapAmb:\t0000000000000000\n";
+
+    #[test]
+    fn the_status_must_show_the_exact_drop() {
+        let (u, g) = (2_000_000_002, 2_000_000_000);
+        check_status(GOOD, u, g).unwrap();
+        // A planted wrong uid or gid in argv: refused.
+        assert!(check_status(GOOD, u + 1, g).is_err());
+        assert!(check_status(GOOD, u, g + 1).is_err());
+        let swap = |from: &str, to: &str| {
+            assert_eq!(GOOD.matches(from).count(), 1, "{from}");
+            GOOD.replacen(from, to, 1)
+        };
+        for (from, to) in [
+            ("Uid:\t2000000002\t2000000002", "Uid:\t0\t2000000002"),
+            ("2000000002\t2000000002\n", "2000000002\t0\n"),
+            ("Gid:\t2000000000\t2000000000", "Gid:\t2000000000\t0"),
+            ("Groups:\t2000000000 ", "Groups:\t "),
+            ("Groups:\t2000000000 ", "Groups:\t2000000000 27 "),
+            ("CapInh:\t0000000000000000", "CapInh:\t0000000000200100"),
+            ("CapPrm:\t0000000000000000", "CapPrm:\t0000000000000001"),
+            ("CapEff:\t0000000000000000", "CapEff:\t0000000000000001"),
+            ("CapBnd:\t0000000000000000", "CapBnd:\t000001ffffffffff"),
+            ("CapAmb:\t0000000000000000", "CapAmb:\t0000000000000400"),
+            ("NoNewPrivs:\t1", "NoNewPrivs:\t0"),
+            ("NoNewPrivs:\t1\n", ""),
+            ("Umask:\t0022", "Uid:\t1\t1\t1\t1"),
+        ] {
+            assert!(check_status(&swap(from, to), u, g).is_err(), "{from} -> {to}");
+        }
+        assert!(check_filtered(GOOD).is_err(), "Seccomp 0 is not filtered");
+        check_filtered(&GOOD.replace("Seccomp:\t0", "Seccomp:\t2")).unwrap();
     }
 
     #[test]
@@ -661,27 +918,28 @@ mod tests {
             assert!(libc::WIFEXITED(st) && libc::WEXITSTATUS(st) == 0, "status {st}");
         }
 
-        /// After [`close_above_node_fd`] only 0-4 can be open (the worker
-        /// then closes 0-2 itself).
+        /// The fd check sees what a parent left open (a forked child, so
+        /// the test's own fds don't count).
         #[test]
-        fn nothing_above_fd_4_survives() {
-            // SAFETY: the child calls only fcntl, dup2, close_range and _exit.
+        fn an_fd_past_stderr_is_seen() {
+            // SAFETY: the child calls only close_range, open, getdents64,
+            // close, dup2 and _exit.
             let pid = unsafe { libc::fork() };
             assert!(pid >= 0);
             if pid == 0 {
                 unsafe {
-                    for fd in [5, 9, 40] {
-                        if libc::dup2(2, fd) < 0 {
-                            libc::_exit(80);
-                        }
+                    if libc::syscall(libc::SYS_close_range, 3 as libc::c_uint, libc::c_uint::MAX, 0 as libc::c_uint) != 0 {
+                        libc::_exit(80);
                     }
-                    if close_above_node_fd().is_err() {
+                    let mut out = [0i32; 16];
+                    if fds_above_stderr(&mut out) != Ok(0) {
                         libc::_exit(81);
                     }
-                    for fd in 5..1024 {
-                        if libc::fcntl(fd, libc::F_GETFD) >= 0 {
-                            libc::_exit(82);
-                        }
+                    if libc::dup2(2, 9) < 0 || libc::dup2(2, 40) < 0 {
+                        libc::_exit(82);
+                    }
+                    if fds_above_stderr(&mut out) != Ok(2) || !(out[..2] == [9, 40] || out[..2] == [40, 9]) {
+                        libc::_exit(83);
                     }
                     libc::_exit(0)
                 }

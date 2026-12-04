@@ -1439,9 +1439,10 @@ pub fn main() -> ExitCode {
     // The Linux job unit's shim (runs as the job user): exec, or run the
     // command as its child and record its exit (`rc_file`), then end the
     // same way. Before any thread exists, like the holder (it forks).
-    // The per-VM frame worker (pool microVMs): root starts it with the
-    // guest's stream on fd 3 and the node's channel on fd 4, as a uid of
-    // its own. It sandboxes itself before it reads a byte.
+    // The per-VM frame worker (pool microVMs): root's k2vmw unit starts it
+    // as `vm-worker <uid> <gid>` after setpriv drops to those ids, with the
+    // guest's stream on fd 0 and the node's channel on fd 1. It checks all
+    // of that and sandboxes itself before it reads a byte.
     if raw.first().map(String::as_str) == Some("vm-worker") {
         #[cfg(target_os = "linux")]
         k2_node::vmworker::worker_main();

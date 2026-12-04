@@ -31,6 +31,11 @@ use super::vmgrant::VerifiedGrant;
 pub const VM_UNIT_PREFIX: &str = "k2vm-";
 /// The slice all VM units run in.
 pub const VM_SLICE: &str = "k2vm.slice";
+/// The frame worker's unit: `k2vmw-<key>.service` (step 8e2).
+pub const WORKER_UNIT_PREFIX: &str = "k2vmw-";
+/// The worker's launcher, by absolute path (the Steward's condition 1;
+/// Ready checks its owner, folder and version).
+pub const SETPRIV: &str = "/usr/bin/setpriv";
 /// The jailer's `--id` limit (Firecracker: 1-64 of alphanumerics and `-`).
 pub const JAIL_ID_MAX: usize = 64;
 /// Time limits a VM job may ask for: 1 minute to 12 hours (PRD Q14).
@@ -279,7 +284,7 @@ pub struct ReadyMicroVm {
 /// [`ReadyMicroVm`] from root's config and what it sees. Pure.
 /// `quota`: each VM's disks can be held to a project quota on `data_dir`
 /// (the Steward's ruling on disk growth). Fail closed until it can.
-pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>, quota: Result<(), String>) -> ReadyMicroVm {
+pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>, quota: Result<(), String>, launcher: Result<(), String>) -> ReadyMicroVm {
     let mut why = Vec::new();
     if let Err(e) = cfg.check() {
         why.push(e);
@@ -296,6 +301,9 @@ pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>, qu
     }
     if let Err(e) = quota {
         why.push(format!("per-VM disk quota: {e}"));
+    }
+    if let Err(e) = launcher {
+        why.push(format!("the frame worker's launcher: {e}"));
     }
     if !kvm {
         why.push("no /dev/kvm".to_string());
@@ -445,6 +453,8 @@ pub struct VmPlan {
     pub vm_config: Value,
     /// The whole command root runs: systemd-run, then the jailer.
     pub argv: Vec<String>,
+    /// The unit's `RuntimeMaxSec` (the worker's unit gets the same).
+    pub runtime_secs: u64,
 }
 
 /// The tap device for a key: `k2v` and 12 hex digits of its hash (Linux
@@ -607,7 +617,98 @@ pub fn plan(g: &VerifiedGrant, cfg: &MicroVmConfig, image: &VerifiedImage, uids:
         mac,
         vm_config,
         argv,
+        runtime_secs: runtime,
     })
+}
+
+/// The frame worker's unit (step 8e2; the Steward's rulings of 12-03,
+/// launch C): `systemd-run --pipe`, so the worker gets root's two streams
+/// as fds 0 and 1 and root's stderr (the journal) as fd 2. The unit starts
+/// as root only for `setpriv`, which drops to the lease's worker uid and
+/// the VM's gid, empties every capability set and execs exactly
+/// `<binary> vm-worker <uid> <gid>`; the worker then checks all of that
+/// itself ([`crate::vmworker`]). It lives and dies with the VM's unit
+/// (`Requisite=`, `PartOf=`) and never outlasts its runtime.
+pub fn worker_argv(key: &str, uids: VmUids, runtime_secs: u64, binary: &Path) -> Vec<String> {
+    let vm_unit = format!("{VM_UNIT_PREFIX}{key}.service");
+    let mut argv: Vec<String> = vec![
+        "systemd-run".into(),
+        format!("--unit={WORKER_UNIT_PREFIX}{key}.service"),
+        format!("--description=K2 VM frame worker {key}"),
+        "--quiet".into(),
+        "--pipe".into(),
+        "--collect".into(),
+        format!("--slice={VM_SLICE}"),
+    ];
+    for p in [
+        // Started only while the VM's unit runs; stopped with it.
+        format!("Requisite={vm_unit}"),
+        format!("After={vm_unit}"),
+        format!("PartOf={vm_unit}"),
+        format!("RuntimeMaxSec={runtime_secs}"),
+        "KillMode=control-group".into(),
+        // setpriv's three, gone after it (CapBnd 0 in the worker).
+        "NoNewPrivileges=yes".into(),
+        "CapabilityBoundingSet=CAP_SETUID CAP_SETGID CAP_SETPCAP".into(),
+        "AmbientCapabilities=".into(),
+        "SecureBits=noroot-locked".into(),
+        "RestrictSUIDSGID=yes".into(),
+        // The environment: one name left (vmworker::ENV_ALLOWED).
+        "SetLoginEnvironment=no".into(),
+        "MemoryPressureWatch=off".into(),
+        "UnsetEnvironment=PATH LANG INVOCATION_ID SYSTEMD_EXEC_PID JOURNAL_STREAM USER LOGNAME HOME SHELL".into(),
+        // `none` isn't taken for a transient unit (systemd 255); the
+        // worker's own filter has no socket call at all.
+        "RestrictAddressFamilies=AF_UNIX".into(),
+        "SystemCallArchitectures=native".into(),
+        // @system-service for setpriv; `seccomp` so the worker can
+        // install its own, narrower filter.
+        "SystemCallFilter=@system-service seccomp".into(),
+        "SystemCallErrorNumber=EPERM".into(),
+        "LockPersonality=yes".into(),
+        "MemoryDenyWriteExecute=yes".into(),
+        "RestrictNamespaces=yes".into(),
+        "RestrictRealtime=yes".into(),
+        "ProtectKernelTunables=yes".into(),
+        "ProtectKernelModules=yes".into(),
+        "ProtectKernelLogs=yes".into(),
+        "ProtectClock=yes".into(),
+        "ProtectHostname=yes".into(),
+        "ProtectControlGroups=yes".into(),
+        "ProtectSystem=strict".into(),
+        "ProtectHome=yes".into(),
+        "PrivateTmp=yes".into(),
+        "PrivateDevices=yes".into(),
+        "PrivateNetwork=yes".into(),
+        "PrivateIPC=yes".into(),
+        "IPAddressDeny=any".into(),
+        "DevicePolicy=closed".into(),
+        "ProtectProc=invisible".into(),
+        "ProcSubset=pid".into(),
+        "UMask=0077".into(),
+        "MemoryMax=64M".into(),
+        "MemorySwapMax=0".into(),
+        "TasksMax=4".into(),
+        "LimitNOFILE=16".into(),
+        "LimitCORE=0".into(),
+    ] {
+        argv.push("-p".into());
+        argv.push(p);
+    }
+    argv.extend([
+        SETPRIV.to_string(),
+        format!("--reuid={}", uids.worker),
+        format!("--regid={}", uids.gid),
+        format!("--groups={}", uids.gid),
+        "--inh-caps=-all".into(),
+        "--bounding-set=-all".into(),
+        "--".into(),
+        binary.display().to_string(),
+        "vm-worker".into(),
+        uids.worker.to_string(),
+        uids.gid.to_string(),
+    ]);
+    argv
 }
 
 #[cfg(test)]
@@ -639,7 +740,7 @@ mod tests {
 
     #[test]
     fn ready_says_why_not() {
-        let ok = readiness(&cfg(), true, Ok(true), Ok(()));
+        let ok = readiness(&cfg(), true, Ok(true), Ok(()), Ok(()));
         assert!(ok.ready && ok.why.is_none(), "{ok:?}");
         assert_eq!(ok.networks, vec![VmNetwork::None], "public waits for the nft rules");
         assert_eq!(ok.grant_kids, vec!["g1".to_string()]);
@@ -647,10 +748,10 @@ mod tests {
         let mut v = serde_json::to_value(&ok).unwrap();
         v.as_object_mut().unwrap().remove("grant_kids");
         assert!(serde_json::from_value::<ReadyMicroVm>(v).unwrap().grant_kids.is_empty());
-        let no_clock = readiness(&cfg(), true, Ok(false), Ok(()));
+        let no_clock = readiness(&cfg(), true, Ok(false), Ok(()), Ok(()));
         assert!(!no_clock.ready && !no_clock.clock_synced);
         assert!(no_clock.why.unwrap().contains("clock"));
-        let no_kvm = readiness(&cfg(), false, Err("adjtimex: x".into()), Ok(()));
+        let no_kvm = readiness(&cfg(), false, Err("adjtimex: x".into()), Ok(()), Ok(()));
         assert!(!no_kvm.ready);
         let w = no_kvm.why.unwrap();
         assert!(w.contains("/dev/kvm") && w.contains("adjtimex"), "{w}");
@@ -658,22 +759,22 @@ mod tests {
             data_dir: "srv/rel".into(),
             ..cfg()
         };
-        assert!(!readiness(&bad, true, Ok(true), Ok(())).ready);
+        assert!(!readiness(&bad, true, Ok(true), Ok(()), Ok(())).ready);
         let bad = MicroVmConfig {
             jailer: "/usr/../tmp/jailer".into(),
             ..cfg()
         };
-        assert!(!readiness(&bad, true, Ok(true), Ok(())).ready);
+        assert!(!readiness(&bad, true, Ok(true), Ok(()), Ok(())).ready);
         let bad = MicroVmConfig { mem_overhead_mib: 0, ..cfg() };
-        assert!(!readiness(&bad, true, Ok(true), Ok(())).ready);
+        assert!(!readiness(&bad, true, Ok(true), Ok(()), Ok(())).ready);
         let bad = MicroVmConfig {
             ids: super::super::vmlease::VmIdRange { first: 1000, slots: 4 },
             ..cfg()
         };
-        assert!(readiness(&bad, true, Ok(true), Ok(())).why.unwrap().contains("ids"));
+        assert!(readiness(&bad, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("ids"));
         // No grant key pinned: nothing could verify a grant, so not ready.
         let none = MicroVmConfig { grant_keys: vec![], ..cfg() };
-        assert!(readiness(&none, true, Ok(true), Ok(())).why.unwrap().contains("grant key"));
+        assert!(readiness(&none, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("grant key"));
         let junk = MicroVmConfig {
             grant_keys: vec![super::super::vmgrant::GrantKey {
                 kid: "G1".into(),
@@ -681,9 +782,9 @@ mod tests {
             }],
             ..cfg()
         };
-        assert!(readiness(&junk, true, Ok(true), Ok(())).why.unwrap().contains("grant key"));
+        assert!(readiness(&junk, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("grant key"));
         let none = MicroVmConfig { image_keys: vec![], ..cfg() };
-        assert!(readiness(&none, true, Ok(true), Ok(())).why.unwrap().contains("image key"));
+        assert!(readiness(&none, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("image key"));
         let shared = MicroVmConfig {
             image_keys: vec![super::super::vmgrant::GrantKey {
                 kid: "i1".into(),
@@ -699,12 +800,15 @@ mod tests {
                 .collect(),
             ..shared
         };
-        assert!(readiness(&c, true, Ok(true), Ok(())).why.unwrap().contains("also a grant key"));
+        assert!(readiness(&c, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("also a grant key"));
         let no_host = MicroVmConfig { host: String::new(), ..cfg() };
-        assert!(readiness(&no_host, true, Ok(true), Ok(())).why.unwrap().contains("host id"));
+        assert!(readiness(&no_host, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("host id"));
         // No per-VM quota on the data volume: never ready (fail closed).
-        let no_quota = readiness(&cfg(), true, Ok(true), Err("data_dir is not mounted with prjquota".into()));
+        let no_quota = readiness(&cfg(), true, Ok(true), Err("data_dir is not mounted with prjquota".into()), Ok(()));
         assert!(!no_quota.ready && no_quota.why.unwrap().contains("prjquota"));
+        // setpriv not root's, or too old: never ready.
+        let no_launcher = readiness(&cfg(), true, Ok(true), Ok(()), Err("/usr/bin is group-writable".into()));
+        assert!(!no_launcher.ready && no_launcher.why.unwrap().contains("launcher: /usr/bin is group-writable"));
     }
 
     #[test]
@@ -751,7 +855,7 @@ data_dir = "/srv/k2-vm"
             Ok(_) => {}
             Err(e) => {
                 assert!(e.contains("Operation not permitted"), "{e}");
-                assert!(!readiness(&cfg(), true, Err(e), Ok(())).ready);
+                assert!(!readiness(&cfg(), true, Err(e), Ok(()), Ok(())).ready);
             }
         }
     }
@@ -829,6 +933,39 @@ data_dir = "/srv/k2-vm"
             return;
         }
         assert_eq!(got, golden(name), "golden {name}");
+    }
+
+    #[test]
+    fn the_worker_unit_matches_its_golden() {
+        let p = plan(&granted(start()), &cfg(), &image(), uids()).unwrap();
+        let argv = worker_argv(&start().key, uids(), p.runtime_secs, Path::new("/usr/local/libexec/k2-node"));
+        let got = format!("# argv\n{}\n", argv.join("\n"));
+        if std::env::var_os("K2_VM_GOLDEN_PRINT").is_some() {
+            println!("===== vm-worker-unit.txt\n{got}===== end");
+            return;
+        }
+        assert_eq!(got, golden("vm-worker-unit.txt"));
+        // The fixed tail: setpriv by absolute path, then exactly the
+        // worker's argv with the lease's ids (the worker compares them).
+        let tail = &argv[argv.iter().position(|a| a == SETPRIV).unwrap()..];
+        assert_eq!(
+            tail,
+            [
+                "/usr/bin/setpriv",
+                "--reuid=610002",
+                "--regid=610000",
+                "--groups=610000",
+                "--inh-caps=-all",
+                "--bounding-set=-all",
+                "--",
+                "/usr/local/libexec/k2-node",
+                "vm-worker",
+                "610002",
+                "610000"
+            ]
+        );
+        assert!(argv.contains(&format!("RuntimeMaxSec={}", p.runtime_secs)), "the VM's runtime");
+        assert!(argv.contains(&format!("Requisite={}", p.unit)) && argv.contains(&format!("PartOf={}", p.unit)));
     }
 
     #[test]

@@ -108,6 +108,83 @@ pub fn quota_ready(_cfg: &MicroVmConfig) -> Result<(), String> {
     Err("this executor sets no per-VM project quota, so no VM starts here".into())
 }
 
+/// The oldest util-linux whose `setpriv` root uses for the worker: every
+/// flag in [`super::vm::worker_argv`] (`--reuid --regid --groups
+/// --inh-caps --bounding-set`) is older than this; a pool host has 2.39.3.
+pub const SETPRIV_MIN: (u32, u32) = (2, 32);
+
+/// `setpriv --version` (`setpriv from util-linux 2.39.3`): at least
+/// [`SETPRIV_MIN`].
+pub fn setpriv_version_ok(out: &str) -> Result<(), String> {
+    let line = out.lines().next().unwrap_or("").trim();
+    let ver = line
+        .strip_prefix("setpriv from util-linux ")
+        .ok_or_else(|| format!("{} --version said {line:?}", super::vm::SETPRIV))?;
+    let mut it = ver.split(['.', '-']).map(|p| p.parse::<u32>().ok());
+    match (it.next().flatten(), it.next().flatten()) {
+        (Some(maj), Some(min)) if (maj, min) >= SETPRIV_MIN => Ok(()),
+        (Some(_), Some(_)) => Err(format!("util-linux {ver} is older than {}.{}", SETPRIV_MIN.0, SETPRIV_MIN.1)),
+        _ => Err(format!("unreadable version {ver:?}")),
+    }
+}
+
+/// `p` and every folder above it: no symlink, owned by `owner`, not
+/// group or other writable. (A folder above that someone else could
+/// write would let them swap the file.)
+pub fn owned_only_by(p: &Path, owner: u32) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    if !p.is_absolute() {
+        return Err(format!("{} is not absolute", p.display()));
+    }
+    for q in p.ancestors() {
+        let m = std::fs::symlink_metadata(q).map_err(|e| format!("{}: {e}", q.display()))?;
+        if m.file_type().is_symlink() {
+            return Err(format!("{} is a symlink", q.display()));
+        }
+        if m.uid() != owner {
+            return Err(format!("{} is owned by uid {}, not {owner}", q.display(), m.uid()));
+        }
+        if m.mode() & 0o022 != 0 {
+            return Err(format!("{} is group or other writable ({:o})", q.display(), m.mode() & 0o7777));
+        }
+    }
+    Ok(())
+}
+
+/// Ready's check of the worker's launcher (the Steward's condition 1):
+/// [`super::vm::SETPRIV`] is root's all the way up and new enough. The
+/// version is asked once per file identity.
+pub fn launcher_ready() -> Result<(), String> {
+    launcher_ready_at(Path::new(super::vm::SETPRIV), 0)
+}
+
+fn launcher_ready_at(p: &Path, owner: u32) -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    owned_only_by(p, owner)?;
+    let m = std::fs::symlink_metadata(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    if !m.is_file() {
+        return Err(format!("{} is not a file", p.display()));
+    }
+    let id = (m.dev(), m.ino(), m.size(), m.mtime(), m.mtime_nsec(), m.ctime(), m.ctime_nsec());
+    type Memo = Option<((u64, u64, u64, i64, i64, i64, i64), Result<(), String>)>;
+    static MEMO: Mutex<Memo> = Mutex::new(None);
+    let mut memo = MEMO.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((seen, r)) = memo.as_ref() {
+        if *seen == id {
+            return r.clone();
+        }
+    }
+    let mut cmd = std::process::Command::new(p);
+    cmd.arg("--version").env_clear().current_dir("/");
+    let r = match super::fdpass::spawn_output(&mut cmd) {
+        Ok(o) if o.status.success() => setpriv_version_ok(&String::from_utf8_lossy(&o.stdout)),
+        Ok(o) => Err(format!("{} --version: {}", p.display(), o.status)),
+        Err(e) => Err(format!("{} --version: {e}", p.display())),
+    };
+    *memo = Some((id, r.clone()));
+    r
+}
+
 /// What the VM ops run against: root's config and state, the machine.
 pub struct VmHost<'a> {
     pub cfg: &'a MicroVmConfig,
@@ -391,6 +468,49 @@ mod tests {
 
     const NOW: i64 = 1_800_000_000;
     const VER: &str = "2026.12.03-1";
+
+    #[test]
+    fn setpriv_must_be_new_enough() {
+        setpriv_version_ok("setpriv from util-linux 2.39.3\n").unwrap();
+        setpriv_version_ok("setpriv from util-linux 2.42.4").unwrap();
+        setpriv_version_ok("setpriv from util-linux 2.32").unwrap();
+        assert!(setpriv_version_ok("setpriv from util-linux 2.31.1").is_err());
+        assert!(setpriv_version_ok("setpriv from util-linux 1.99").is_err());
+        assert!(setpriv_version_ok("setpriv (busybox) 1.36").is_err());
+        assert!(setpriv_version_ok("").is_err());
+    }
+
+    #[test]
+    fn the_launcher_must_be_root_s_all_the_way_up() {
+        // The host's own setpriv (compute runs Ubuntu: root's, 0755).
+        if Path::new("/usr/bin/setpriv").exists() {
+            launcher_ready().unwrap();
+            // Asked again: the memo answers.
+            launcher_ready().unwrap();
+        }
+        // A copy in a folder that isn't root's: refused before it runs.
+        let d = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("k2-vmops-launcher-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        mkdir(&d, 0o755);
+        let f = d.join("setpriv");
+        std::fs::write(&f, b"#!/bin/sh\necho 'setpriv from util-linux 9.9'\n").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let e = launcher_ready_at(&f, 0).unwrap_err();
+        assert!(e.contains("owned by uid") || e.contains("writable"), "{e}");
+        // A symlink anywhere: refused.
+        let l = d.join("link");
+        std::os::unix::fs::symlink(&f, &l).unwrap();
+        // SAFETY: plain getter.
+        let me = unsafe { libc::geteuid() };
+        assert!(owned_only_by(&l, me).unwrap_err().contains("symlink"));
+        // A group-writable file: refused.
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o775)).unwrap();
+        assert!(owned_only_by(&f, me).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     /// The machine with no VM running: no units, no processes.
     #[derive(Default)]

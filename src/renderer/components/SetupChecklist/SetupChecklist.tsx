@@ -48,6 +48,15 @@
 // copies it, and Check again is there too. Either way the row reads done
 // by itself once git runs.
 //
+// Learn your way around: the guided tours the daemon offers this person
+// (`tours`), as a small group under the setup rows, in the same row style.
+// It shows only while the list itself is shown, isn't counted in "N left",
+// and never holds the list open (the daemon's finish rule leaves tours
+// out). A row starts its tour, or resumes it at the step it was left on
+// ("Step N of M"); a done tour can be taken again. A tour this app has no
+// steps for yet isn't offered. Settings → Getting started → Tours lists the
+// same tours whether or not the list is on.
+//
 // States: nothing until the first answer (the switch may be off, so there is
 // no placeholder to flash); a failed read or gesture after that keeps the
 // last list and says so quietly, with Try again; when the person finishes
@@ -77,6 +86,9 @@ import {
 } from '@/stores/first-run'
 import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 import { useTip } from '@/lib/tip'
+import { useTourEntries, type TourEntry, type TourEntryState } from '@/lib/tours/entries'
+import { beginTour } from '@/lib/tours/begin'
+import type { TourId } from '@/lib/tours/registry'
 
 /** The contract's copy: what each step is for, never where or how it looks. */
 export const SETUP_CHECKLIST_COPY: Record<FirstRunRowId, { label: string; line: string }> = {
@@ -91,6 +103,27 @@ export const SETUP_CHECKLIST_COPY: Record<FirstRunRowId, { label: string; line: 
   },
   phone: { label: 'Connect your phone', line: 'Talk to your agents from your phone.' },
   own_sign_in: { label: 'Make your own sign-in', line: 'Sign in from your phone and your other devices.' },
+}
+
+/** The tours group's head (purpose only). */
+export const TOURS_GROUP_TITLE = 'Learn your way around'
+
+/** Each guided tour's row: what it's for, never where or how it looks. */
+export const TOUR_ROW_COPY: Record<TourId, { label: string; line: string }> = {
+  tour_app: { label: 'Tour the app', line: 'What the top bar is for, by using it.' },
+  tour_workspace: { label: 'Get around a workspace', line: 'Thread, terminal, tabs and drawers.' },
+  tour_make_agent: { label: 'Make an agent', line: 'Where new agents come from.' },
+}
+
+/** A tour left partway: where it resumes. */
+export function tourStepText(n: number, of: number): string {
+  return `Step ${n} of ${of}`
+}
+
+/** A tour row's state, for screen readers (and "Step N of M" on screen). */
+export function tourStateText(state: TourEntryState): string {
+  if (state.kind === 'partway') return tourStepText(state.n, state.of)
+  return state.kind === 'done' ? 'Done' : 'Not started'
 }
 
 export const NEEDS_TUNNEL_NOTE = 'Away from home, your phone needs your subdomain first.'
@@ -389,6 +422,70 @@ function ChecklistRow({ row, current }: { row: FirstRunRow; current: boolean }):
       ) : null}
       {offersCheckAgain(row) ? <CheckAgain /> : null}
     </li>
+  )
+}
+
+/** A tour's row: its mark, its name and line, and "Step N of M" when it was
+ *  left partway. The whole row starts or resumes it; a done tour (its line
+ *  dropped, muted, as a done step) starts again. */
+function TourRow({ entry }: { entry: TourEntry }): React.JSX.Element {
+  const copy = TOUR_ROW_COPY[entry.id]
+  const done = entry.state.kind === 'done'
+  const partway = entry.state.kind === 'partway'
+  const muted = 'text-[var(--color-text-muted)] group-hover/row:text-[var(--color-text-secondary)]'
+  return (
+    <li
+      className="group/row relative hover:bg-[var(--color-wash-2)] transition-colors"
+      data-setup-tour={entry.id}
+      data-state={entry.state.kind}
+    >
+      <button
+        type="button"
+        data-testid={`setup-tour-${entry.id}`}
+        data-setup-tour-button=""
+        data-k2-focus=""
+        className="relative no-drag w-full flex items-start gap-1.5 pl-3 pr-2 py-1.5 text-left cursor-pointer"
+        onClick={() => void beginTour(entry.id)}
+      >
+        <StepMark state={done ? 'done' : 'todo'} lift />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-start gap-2">
+            <span className={cx('min-w-0 flex-1 type-row leading-snug', done ? muted : 'text-[var(--color-text-secondary)]')}>
+              {copy.label}
+            </span>
+            {partway ? (
+              <span
+                className={cx('flex-none mr-1.5 mt-px type-hint leading-snug whitespace-nowrap tabular-nums', muted)}
+                data-testid={`setup-tour-step-${entry.id}`}
+              >
+                {tourStateText(entry.state)}
+              </span>
+            ) : null}
+          </span>
+          {!done && <span className={cx('block type-hint leading-snug text-balance mt-0.5', muted)}>{copy.line}</span>}
+        </span>
+        {!partway && <span className="sr-only">{tourStateText(entry.state)}</span>}
+      </button>
+    </li>
+  )
+}
+
+/** Learn your way around: the tours offered in this window, under the
+ *  setup rows. Nothing when none is offered. */
+function ToursGroup(): React.JSX.Element | null {
+  const entries = useTourEntries()
+  if (entries.length === 0) return null
+  return (
+    <section aria-labelledby="setup-tours-title" data-setup-tours="" className="pt-1.5">
+      <h3 id="setup-tours-title" className="m-0 flex pl-3 pr-2 pt-1 pb-0.5 leading-none whitespace-nowrap">
+        <NavSectionLabel>{TOURS_GROUP_TITLE}</NavSectionLabel>
+      </h3>
+      <ul className="m-0 p-0 list-none">
+        {entries.map((entry) => (
+          <TourRow key={entry.id} entry={entry} />
+        ))}
+      </ul>
+    </section>
   )
 }
 
@@ -735,11 +832,15 @@ const ChecklistList = forwardRef<
           </button>
         </div>
       )}
-      <ul className="m-0 p-0 pb-1 list-none min-h-0 overflow-y-auto">
-        {rows.map((row) => (
-          <ChecklistRow key={row.id} row={row} current={row.id === current} />
-        ))}
-      </ul>
+      {/* The setup rows, then the tours group, scrolling together. */}
+      <div className="min-h-0 overflow-y-auto pb-1" data-setup-scroll="">
+        <ul className="m-0 p-0 list-none">
+          {rows.map((row) => (
+            <ChecklistRow key={row.id} row={row} current={row.id === current} />
+          ))}
+        </ul>
+        <ToursGroup />
+      </div>
     </section>
   )
 })

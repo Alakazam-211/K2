@@ -20,6 +20,7 @@ import { TabBar } from '@/components/TabBar/TabBar'
 import { useTabsStore, type Item, type PaneGroup, type Tab } from '@/stores/tabs'
 import { useProjectsStore } from '@/stores/projects'
 import { renderInPrimaryRoom } from '@/test-utils/primary-room'
+import { useHoverTipsStore } from '@/stores/hover-tips'
 import { primaryScope } from '@/kessel/server-scope'
 import { __resetActivityForTests, __seedActivityForTests, type ActivityRow, type UnseenDone } from '@/stores/activity'
 import type { ActivityDisplay } from '@/stores/session-events'
@@ -93,6 +94,19 @@ afterEach(() => {
 })
 
 describe('Split view pane tabs: status marks', () => {
+  it('hover tips off: the pane close slot has no title but keeps its name', () => {
+    useHoverTipsStore.setState({ shown: false })
+    try {
+      seed([row('s-a', 'tab-t-a', 'working')])
+      renderPane([term('a')], 0)
+      const slot = paneTab('a').querySelector('[data-pane-tab-close-slot]') as HTMLElement
+      expect(slot.hasAttribute('title')).toBe(false)
+      expect(slot.getAttribute('aria-label')).toBe('Close tab')
+    } finally {
+      useHoverTipsStore.setState({ shown: true })
+    }
+  })
+
   it('working: the grid takes the slot and live is its corner badge', () => {
     seed([row('s-a', 'tab-t-a', 'working')])
     renderPane([term('a')])

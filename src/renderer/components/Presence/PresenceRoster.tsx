@@ -56,6 +56,10 @@ export default function PresenceRoster({
   if (!shouldShowRoster(roster, supported)) return trailing ? <>{trailing({ withPipe: true })}</> : null
 
   const { visible, overflow } = rosterDisplay(roster)
+  // The chips' initials are hidden from screen readers: this names the button, tips on or off.
+  const label = following
+    ? `${roster.length} connected on ${target.label} — click for details`
+    : `${roster.length} connected — click for details`
 
   return (
     // Pictures come from the server whose roster this is (0.46.8).
@@ -68,11 +72,8 @@ export default function PresenceRoster({
           // @ts-expect-error -- Electron-specific CSS property
           WebkitAppRegion: 'no-drag',
         }}
-        title={
-          tip(following
-            ? `${roster.length} connected on ${target.label} — click for details`
-            : `${roster.length} connected — click for details`)
-        }
+        aria-label={label}
+        title={tip(label)}
       >
         {/* plan-agent-status-unify-v1 §3.5: chamfered chips, 3px apart (no
             overlap); you get a ring (on the window's own server). */}

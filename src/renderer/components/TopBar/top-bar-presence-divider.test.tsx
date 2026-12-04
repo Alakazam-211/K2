@@ -23,6 +23,7 @@ vi.mock('./AdminProfileButton', () => ({ default: () => <span data-stub="admin-p
 import { cleanup, render } from '@testing-library/react'
 import TopBarUtilities from './TopBarUtilities'
 import { usePresenceStore, type RosterUser } from '@/stores/presence'
+import { useHoverTipsStore } from '@/stores/hover-tips'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -61,6 +62,20 @@ afterEach(() => {
 })
 
 describe('the presence divider in the top bar', () => {
+  it('hover tips off: the roster button has no title but names who is there', () => {
+    useHoverTipsStore.setState({ shown: false })
+    try {
+      usePresenceStore.setState({ roster: TWO_PEOPLE, supported: true })
+      render(<TopBarUtilities />)
+      const roster = document.querySelector('[data-testid="presence-roster"]')
+      if (!(roster instanceof HTMLElement)) throw new Error('no roster')
+      expect(roster.hasAttribute('title')).toBe(false)
+      expect(roster.getAttribute('aria-label')).toBe('2 connected — click for details')
+    } finally {
+      useHoverTipsStore.setState({ shown: true })
+    }
+  })
+
   it('with presence on: a pipe sits between the people and the usage chip', () => {
     usePresenceStore.setState({ roster: TWO_PEOPLE, supported: true })
     render(<TopBarUtilities />)

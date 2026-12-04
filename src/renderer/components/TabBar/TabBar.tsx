@@ -1150,7 +1150,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
                 }}
                 onClick={() => setActiveTabInGroup(groupIndex, tab.id)}
                 onContextMenu={(e) => void handlePinnedFeatureContextMenu(e, kind)}
-                title={tip(kind === 'design' ? 'Design' : 'Mobile')}
+                title={kind === 'design' ? 'Design' : 'Mobile'}
               >
                 {kind === 'design' ? <FEATURE_ICONS.design /> : <FEATURE_ICONS.mobile />}
               </div>

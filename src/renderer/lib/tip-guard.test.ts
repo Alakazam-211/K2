@@ -38,6 +38,7 @@ const ALLOWED: Record<string, string> = {
 const ALLOWED_HOST: Record<string, string> = {
   'components/TabBar/TabBar.tsx: <div title={tab.title}>': "a name, not a hint: an icon-only tab's only readable name",
   'components/TopBar/PageTab.tsx: <button title={tip(title) ?? ariaLabel}>': "a name, not a hint: an icon-only page tab's name when tips are off",
+  "components/TabBar/TabBar.tsx: <div title={kind === 'design' ? 'Design' : 'Mobile'}>": "a name, not a hint: the pinned Design or Mobile tab draws only an icon",
 }
 
 function walk(dir: string, out: string[]): string[] {

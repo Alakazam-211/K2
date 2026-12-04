@@ -69,6 +69,8 @@ function ModeOption({
       onClick={onClick}
       disabled={disabled}
       aria-pressed={selected}
+      // The glyph has no words: the title is its name, tips on or off.
+      aria-label={title}
       title={tip(title)}
       className={`flex h-5 w-5 items-center justify-center no-drag transition-colors ${
         disabled

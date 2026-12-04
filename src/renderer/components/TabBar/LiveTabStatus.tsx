@@ -135,6 +135,16 @@ export const TabCloseSlot = memo(function TabCloseSlot({
   }
   const busy = status?.busy ?? false
   const glyph = minimize ? MINIMIZE_GLYPH : CLOSE_GLYPH
+  // The slot draws only a glyph or a status mark: this is its name, tips on or off.
+  const label = minimize
+    ? busy
+      ? 'Session is working — hide anyway (PTY keeps running)'
+      : 'Hide tab — session keeps running in the background'
+    : busy
+      ? 'Agent is active — close anyway'
+      : status?.status === 'done' || status?.status === 'failed'
+        ? 'Agent finished while you were away — click the tab to review'
+        : 'Close tab'
   return (
     <button
       className="flex flex-shrink-0 items-center justify-center hover:bg-[var(--color-wash-2)] group/close"
@@ -142,17 +152,8 @@ export const TabCloseSlot = memo(function TabCloseSlot({
       data-tab-close-slot="close"
       data-tab-status={status?.status}
       onClick={(e) => onClose(e, tabId)}
-      title={
-        tip(minimize
-          ? busy
-            ? 'Session is working — hide anyway (PTY keeps running)'
-            : 'Hide tab — session keeps running in the background'
-          : busy
-            ? 'Agent is active — close anyway'
-            : status?.status === 'done' || status?.status === 'failed'
-              ? 'Agent finished while you were away — click the tab to review'
-              : 'Close tab')
-      }
+      aria-label={label}
+      title={tip(label)}
     >
       {rest ? (
         <>

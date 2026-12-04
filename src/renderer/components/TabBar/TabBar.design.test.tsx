@@ -37,6 +37,7 @@ import { usePresetsStore } from '@/stores/presets'
 import { useProjectsStore, type ProjectWithWorkspaces } from '@/stores/projects'
 import { useTabsStore, withPinnedDesignTab } from '@/stores/tabs'
 import { renderInPrimaryRoom } from '@/test-utils/primary-room'
+import { useHoverTipsStore } from '@/stores/hover-tips'
 
 const realFetch = usePresetsStore.getState().fetchPresets
 
@@ -165,6 +166,18 @@ describe('pinned Design rail and the Show the Design tab switch', () => {
       fireEvent.click(rail)
     })
     expect(useTabsStore.getState().activeTabId).toBe(useTabsStore.getState().tabs[0].id)
+  })
+
+  it('hover tips off: the pinned Design tab keeps its name (its title is its name)', () => {
+    useHoverTipsStore.setState({ shown: false })
+    try {
+      setProject(1)
+      useTabsStore.setState({ tabs: withPinnedDesignTab([], true, true) })
+      renderBar()
+      expect(document.querySelector('[data-tab-pinned-design]')?.getAttribute('title')).toBe('Design')
+    } finally {
+      useHoverTipsStore.setState({ shown: true })
+    }
   })
 
   it('a + menu Design tab shows the palette in the strip', () => {

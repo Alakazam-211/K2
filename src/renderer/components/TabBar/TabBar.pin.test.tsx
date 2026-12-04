@@ -26,6 +26,7 @@ import { TabBar } from '@/components/TabBar/TabBar'
 import { useContextMenuStore } from '@/stores/context-menu'
 import { useTabsStore, type Item, type PaneGroup, type Tab } from '@/stores/tabs'
 import { renderInPrimaryRoom } from '@/test-utils/primary-room'
+import { useHoverTipsStore } from '@/stores/hover-tips'
 
 function fileTab(id: string, extra?: Partial<Tab>): Tab {
   const item: Item = { id: `${id}-item`, type: 'file-viewer', data: { filePath: `/ws/${id}.md` }, pinned: false }
@@ -94,6 +95,20 @@ afterEach(() => {
 })
 
 describe('the tab pin (no pin on hover — Rosson 2026-10-16)', () => {
+  it('hover tips off: the close slot has no title but keeps its name', () => {
+    useHoverTipsStore.setState({ shown: false })
+    try {
+      setTabs([fileTab('a')])
+      render()
+      const slot = tabEl('a').querySelector('[data-tab-close-slot="close"]')
+      if (!(slot instanceof HTMLElement)) throw new Error('tab has no close slot')
+      expect(slot.hasAttribute('title')).toBe(false)
+      expect(slot.getAttribute('aria-label')).toBe('Close tab')
+    } finally {
+      useHoverTipsStore.setState({ shown: true })
+    }
+  })
+
   it('an unpinned tab has no pin control at all; hover shows only ×', () => {
     setTabs([systemTab('chat', 'chat'), systemTab('inbox', 'inbox'), fileTab('a'), fileTab('b')])
     render()

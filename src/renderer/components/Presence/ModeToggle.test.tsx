@@ -25,6 +25,7 @@ vi.mock('@/stores/connect-host', () => ({
 
 import ModeToggle, { ModeToggleSessionContext, type ModeToggleSession } from './ModeToggle'
 import { useWindowModeStore, __resetWindowModeForTests } from '@/stores/window-mode'
+import { useHoverTipsStore } from '@/stores/hover-tips'
 
 const primary: ModeToggleSession = {
   room: { isPrimary: true, readOnly: false, scope: { label: 'This computer' } as never },
@@ -48,6 +49,18 @@ beforeEach(() => {
   useWindowModeStore.setState({ mode: 'claimer', resolved: true, capable: true })
 })
 afterEach(() => cleanup())
+
+describe('<ModeToggle /> with hover tips off', () => {
+  afterEach(() => useHoverTipsStore.setState({ shown: true }))
+
+  it('the eye and the pencil have no title but keep their names', () => {
+    useHoverTipsStore.setState({ shown: false })
+    renderIn(primary)
+    const buttons = Array.from(toggles()[0].querySelectorAll('button'))
+    expect(buttons.map((b) => b.getAttribute('title'))).toEqual([null, null])
+    expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(["View only — watch, don't type", 'Edit — type and resize'])
+  })
+})
 
 describe('<ModeToggle /> in a session bar', () => {
   it('alone on the pencil: shown, pencil lit, and usable', () => {

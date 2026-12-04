@@ -397,6 +397,7 @@ export function PaneTabBar({
                 style={{ width: TAB_SLOT_PX, height: TAB_SLOT_PX }}
                 data-pane-tab-close-slot=""
                 onClick={(e) => handleClose(e, item.id)}
+                aria-label="Close tab"
                 title={tip('Close tab')}
               >
                 {rest ? (

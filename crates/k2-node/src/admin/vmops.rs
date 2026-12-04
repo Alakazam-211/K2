@@ -13,10 +13,25 @@
 //!    is attached as a throwaway copy instead ([K5-5]); deciding that
 //!    under the same lock is what keeps two VMs from ever holding one
 //!    account cache writable;
-//! 4. the VMM unit is started from the plan.
+//! 4. root listens in the jail for the guest's dial (Firecracker connects
+//!    a guest's vsock dial to port [`JOB_PORT`] to `v.sock_<port>` there),
+//!    then the VMM unit is started from the plan.
 //!
 //! A failure after step 2 undoes the jail and releases the lease. The
 //! grant stays used: one grant, one VM attempt.
+//!
+//! **The guest link** (step 8e2, [`run_link`]) runs on its own thread
+//! once the VM is up: it waits for the guest's dial (at most
+//! [`GUEST_DIAL_SECS`]), takes it only from the VM's own VMM (`SO_PEERCRED`
+//! uid and gid), unlinks the listener, and starts the frame worker's unit
+//! ([`super::vm::worker_argv`]) with the guest's stream as its stdin and
+//! the node's channel (the one fd `VmStart` carries) as its stdout. Any
+//! failure stops the VM. A release before the dial cancels it.
+//!
+//! **Whose VM** (the Steward's binding): the lease records the grant's
+//! account and ws_key, and `VmStop` and `VmRelease` must name both, or
+//! they are refused before anything is stopped ([`VM_NOT_YOURS`]).
+//! `VmStatus` stays key-only: its answer carries no account data.
 //!
 //! **Release** never blocks: it stops the unit (`--no-block`) and answers
 //! "stopping" until the unit is gone and no process runs as the VM's ids;
@@ -29,20 +44,30 @@
 //! Not ready, so every `VmStart` is refused, until each VM's disks can be
 //! held to a project quota ([`quota_ready`], step 8e3).
 
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use k2_node_proto::admin::{code, AdminRefusal};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::vm::{plan, valid_fresh_key, MicroVmConfig, VerifiedImage, VmPlan, VmStart, VmUids, VM_UNIT_PREFIX};
+use super::vm::{plan, valid_fresh_key, worker_argv, MicroVmConfig, VerifiedImage, VmPlan, VmStart, VmUids, JOB_PORT, VM_UNIT_PREFIX};
 use super::vmdisk;
 use super::vmgrant::{read_used, verify_grant, write_used, JobGrant, USED_FILE};
 use super::vmimage::HashMemo;
-use super::vmlease::{lease, read_leases_checked, release, set_kept, write_leases, VmLeaseFile, VmProbe, LEASE_FILE};
+use super::vmlease::{lease, read_leases_checked, release, set_kept, set_owner, worker_unit, write_leases, VmLease, VmLeaseFile, VmProbe, LEASE_FILE};
 
 pub const VM_NOT_READY: &str = "vm_not_ready";
+/// `VmStop`/`VmRelease` named another account or workspace than the VM's.
+pub const VM_NOT_YOURS: &str = "vm_not_yours";
+/// `VmStop` for a key with no live VM.
+pub const VM_UNKNOWN: &str = "vm_unknown";
+/// How long the guest has to dial in once the VMM unit is up.
+pub const GUEST_DIAL_SECS: u64 = 120;
 
 /// `VmStart`: the node's ask and the pool home's grant for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -194,6 +219,242 @@ pub struct VmHost<'a> {
     /// The ids as used: the lease's own in root; tests map them to their
     /// own uid (an unprivileged test can't hand files to another).
     pub ids: fn(VmUids) -> VmUids,
+    /// The installed k2-node, whose `vm-worker` the worker's unit runs.
+    pub worker_bin: &'a Path,
+}
+
+/// The listener's name in the jail: Firecracker connects a guest's dial
+/// to vsock port P to `<uds_path>_P`, and the plan's `uds_path` is
+/// `v.sock`.
+pub fn guest_socket_name() -> String {
+    format!("v.sock_{JOB_PORT}")
+}
+
+/// What the guest link needs once the VM is up ([`run_link`]).
+pub struct GuestLink {
+    pub key: String,
+    pub vm_unit: String,
+    pub worker_unit: String,
+    /// The uid and gid the dial must come from (the VMM's).
+    pub vmm: (u32, u32),
+    /// [`super::vm::worker_argv`].
+    pub argv: Vec<String>,
+    pub listener: UnixListener,
+    /// The jail's `root` (`O_PATH`), which the listener is in: unlinked
+    /// through it, never by path.
+    pub dir: OwnedFd,
+    /// The listener's path, for logs and tests.
+    pub path: PathBuf,
+    /// The node's channel, from `VmStart`.
+    pub node: OwnedFd,
+}
+
+/// Starts the worker's unit: its argv, the guest's stream (stdin) and the
+/// node's channel (stdout).
+pub type LaunchFn = fn(&[String], OwnedFd, OwnedFd) -> Result<std::process::Child, String>;
+/// Stops units (without waiting).
+pub type StopFn = fn(&[String]);
+
+/// Keys whose guest link is still to be made: a release takes its key
+/// out, which cancels the wait.
+fn pending() -> &'static Mutex<BTreeSet<String>> {
+    static P: OnceLock<Mutex<BTreeSet<String>>> = OnceLock::new();
+    P.get_or_init(Default::default)
+}
+
+fn pending_has(key: &str) -> bool {
+    pending().lock().unwrap_or_else(|e| e.into_inner()).contains(key)
+}
+
+fn pending_set(key: &str, on: bool) {
+    let mut p = pending().lock().unwrap_or_else(|e| e.into_inner());
+    if on {
+        p.insert(key.to_string());
+    } else {
+        p.remove(key);
+    }
+}
+
+/// Bind the guest's listener in the jail, the VMM's own (0600): before
+/// the VMM starts, so no process of the VM's ids exists yet to race it.
+/// Fd-relative like [`vmdisk`]: the jail's `root` is opened `O_PATH`
+/// without following a link, the socket is bound through
+/// `/proc/self/fd/<dir>/` (which also keeps the address short of
+/// `sockaddr_un`'s 108 bytes, whatever `data_dir` is), and its owner and
+/// mode are set relative to the folder.
+#[cfg(target_os = "linux")]
+fn bind_guest(jail_root: &Path, uids: VmUids) -> Result<(UnixListener, OwnedFd, PathBuf), String> {
+    use std::os::fd::FromRawFd;
+    use std::os::unix::ffi::OsStrExt;
+    let path = jail_root.join(guest_socket_name());
+    let c = std::ffi::CString::new(jail_root.as_os_str().as_bytes()).map_err(|_| "a NUL in the jail's path".to_string())?;
+    // SAFETY: open with a NUL-terminated path; the fd is owned below.
+    let raw = unsafe { libc::open(c.as_ptr(), libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
+    if raw < 0 {
+        return Err(format!("open {}: {}", jail_root.display(), std::io::Error::last_os_error()));
+    }
+    // SAFETY: a fresh fd that only we hold.
+    let dir = unsafe { OwnedFd::from_raw_fd(raw) };
+    let name = std::ffi::CString::new(guest_socket_name()).expect("no NUL");
+    let l = UnixListener::bind(format!("/proc/self/fd/{raw}/{}", guest_socket_name())).map_err(|e| format!("listen at {}: {e}", path.display()))?;
+    // SAFETY: *at calls on our folder fd with a NUL-terminated name.
+    if unsafe { libc::fchownat(raw, name.as_ptr(), uids.vmm, uids.gid, libc::AT_SYMLINK_NOFOLLOW) } != 0 {
+        return Err(format!("chown {}: {}", path.display(), std::io::Error::last_os_error()));
+    }
+    // SAFETY: as above (the socket was just made; nothing of the VM runs yet).
+    if unsafe { libc::fchmodat(raw, name.as_ptr(), 0o600, 0) } != 0 {
+        return Err(format!("chmod {}: {}", path.display(), std::io::Error::last_os_error()));
+    }
+    l.set_nonblocking(true).map_err(|e| format!("listener: {e}"))?;
+    Ok((l, dir, path))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn bind_guest(_jail_root: &Path, _uids: VmUids) -> Result<(UnixListener, OwnedFd, PathBuf), String> {
+    Err("the guest link is Linux only".into())
+}
+
+/// Unlink the guest's listener through the jail's folder fd.
+fn unlink_guest(dir: &OwnedFd) {
+    let name = std::ffi::CString::new(guest_socket_name()).expect("no NUL");
+    // SAFETY: unlinkat on our folder fd with a NUL-terminated name.
+    unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) };
+}
+
+/// The peer's uid and gid (`SO_PEERCRED`).
+fn peer_ids(s: &UnixStream) -> Result<(u32, u32), String> {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: a zeroed ucred we own, filled by getsockopt.
+        let mut cred: libc::ucred = unsafe { std::mem::zeroed() };
+        let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+        // SAFETY: a live socket; cred and len are valid out-pointers.
+        let rc = unsafe {
+            libc::getsockopt(
+                s.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_PEERCRED,
+                &mut cred as *mut _ as *mut libc::c_void,
+                &mut len,
+            )
+        };
+        if rc != 0 {
+            return Err(format!("SO_PEERCRED: {}", std::io::Error::last_os_error()));
+        }
+        Ok((cred.uid, cred.gid))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = s;
+        Err("the guest link is Linux only".into())
+    }
+}
+
+/// Wait for the guest's dial on `l` (non-blocking) for at most `within`,
+/// or until `cancelled`. Only a dial from `want` (uid, gid) is taken; any
+/// other ends the wait with an error (the caller stops the VM).
+pub fn accept_guest(l: &UnixListener, want: (u32, u32), within: Duration, cancelled: &dyn Fn() -> bool) -> Result<UnixStream, String> {
+    let end = Instant::now() + within;
+    loop {
+        if cancelled() {
+            return Err("the VM was released".into());
+        }
+        let now = Instant::now();
+        if now >= end {
+            return Err(format!("no dial from the guest within {} s", within.as_secs()));
+        }
+        let slice = (end - now).min(Duration::from_millis(250));
+        let mut pfd = libc::pollfd {
+            fd: l.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one pollfd we own, for the call.
+        let r = unsafe { libc::poll(&mut pfd, 1, slice.as_millis() as libc::c_int) };
+        if r < 0 {
+            let e = std::io::Error::last_os_error();
+            if e.kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return Err(format!("poll: {e}"));
+        }
+        if r == 0 {
+            continue;
+        }
+        match l.accept() {
+            Ok((s, _)) => {
+                let got = peer_ids(&s)?;
+                if got != want {
+                    return Err(format!("a dial from uid {} gid {}, not the VMM's {}:{}", got.0, got.1, want.0, want.1));
+                }
+                s.set_nonblocking(false).map_err(|e| format!("guest stream: {e}"))?;
+                return Ok(s);
+            }
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::Interrupted) => {}
+            Err(e) => return Err(format!("accept: {e}")),
+        }
+    }
+}
+
+/// The guest link (see the module doc). Blocks until the worker ends, or
+/// the link fails (then the VM is stopped). Returns a line to log.
+pub fn run_link(link: GuestLink, launch: LaunchFn, stop: StopFn, within: Duration) -> String {
+    let GuestLink {
+        key,
+        vm_unit,
+        worker_unit,
+        vmm,
+        argv,
+        listener,
+        dir,
+        path: _,
+        node,
+    } = link;
+    let r = accept_guest(&listener, vmm, within, &|| !pending_has(&key));
+    // The listener goes once the guest has dialled (or won't).
+    unlink_guest(&dir);
+    drop((listener, dir));
+    let units = [vm_unit, worker_unit.clone()];
+    let line = match r {
+        Err(e) => {
+            stop(&units);
+            format!("no guest link: {e}; the VM is stopped")
+        }
+        Ok(conn) => {
+            // Under the VM lock: a release in between wins.
+            let child = {
+                let _held = vm_lock().lock().unwrap_or_else(|e| e.into_inner());
+                if pending_has(&key) {
+                    launch(&argv, OwnedFd::from(conn), node)
+                } else {
+                    Err("the VM was released".into())
+                }
+            };
+            match child {
+                Err(e) => {
+                    stop(&units);
+                    format!("frame worker not started: {e}; the VM is stopped")
+                }
+                Ok(mut c) => match c.wait() {
+                    Ok(st) => format!("frame worker {worker_unit} ended: {st}"),
+                    Err(e) => format!("frame worker {worker_unit}: wait: {e}"),
+                },
+            }
+        }
+    };
+    pending_set(&key, false);
+    line
+}
+
+/// Is `l` the VM of `account` and `ws_key`? A lease from before the
+/// binding (both empty) is no one's.
+fn owned_by(l: &VmLease, account: &str, ws_key: &str) -> bool {
+    !l.account.is_empty() && l.account == account && l.ws_key == ws_key
+}
+
+fn not_yours(key: &str) -> AdminRefusal {
+    crate::nlog!("admin executor: VM {key}: a stop or release named another account or workspace; refused");
+    refuse(VM_NOT_YOURS, "this VM belongs to another account or workspace")
 }
 
 impl VmHost<'_> {
@@ -221,8 +482,18 @@ fn cache_free(p: &Path, data_dir: &Path) -> Option<u64> {
 }
 
 /// Start a VM (see the module doc). `spawn` starts the VMM unit from the
-/// plan, and stops it again if it can't.
-pub fn start_vm(h: &VmHost, op: &VmStartOp, image: &VerifiedImage, now: i64, spawn: &dyn Fn(&VmPlan) -> Result<(), String>) -> Result<VmStarted, AdminRefusal> {
+/// plan, and stops it again if it can't. `node` is the node's channel;
+/// `link` gets the guest link once the VM is up (it runs [`run_link`] on a
+/// thread of its own).
+pub fn start_vm(
+    h: &VmHost,
+    op: &VmStartOp,
+    image: &VerifiedImage,
+    now: i64,
+    spawn: &dyn Fn(&VmPlan) -> Result<(), String>,
+    node: OwnedFd,
+    link: &dyn Fn(GuestLink),
+) -> Result<VmStarted, AdminRefusal> {
     let _held = vm_lock().lock().unwrap_or_else(|e| e.into_inner());
     // 1. The grant: checked, then recorded before anything else happens.
     let used_path = h.state_dir.join(USED_FILE);
@@ -248,19 +519,40 @@ pub fn start_vm(h: &VmHost, op: &VmStartOp, image: &VerifiedImage, now: i64, spa
         }
     }
     set_kept(&mut leases, &key, kept.clone());
+    set_owner(&mut leases, &key, &g.start().account, &g.start().ws_key);
     write_leases(&lease_path, &leases).map_err(|e| refuse(code::FAILED, format!("record the lease: {e}")))?;
-    // 3, 4. The jail, then the unit; undone on any failure.
+    // 3, 4. The jail, the guest's listener, then the unit; undone on any
+    // failure.
     let r = serde_json::to_vec_pretty(&p.vm_config)
         .map_err(|e| refuse(code::FAILED, format!("vm.json: {e}")))
         .and_then(|vm_json| vmdisk::prepare(&h.cfg.data_dir, &p, image, uids, &vm_json))
-        .and_then(|prep| spawn(&p).map(|()| prep).map_err(|e| refuse(code::FAILED, format!("start {}: {e}", p.unit))));
+        .and_then(|prep| bind_guest(&p.jail_root, uids).map(|l| (prep, l)).map_err(|e| refuse(code::FAILED, e)))
+        .and_then(|(prep, l)| {
+            spawn(&p)
+                .map(|()| (prep, l))
+                .map_err(|e| refuse(code::FAILED, format!("start {}: {e}", p.unit)))
+        });
     match r {
-        Ok(prep) => Ok(VmStarted {
-            unit: p.unit,
-            copied: prep.copied,
-            new_caches: prep.new_caches,
-            throwaway,
-        }),
+        Ok((prep, (listener, dir, path))) => {
+            pending_set(&key, true);
+            link(GuestLink {
+                key: key.clone(),
+                vm_unit: p.unit.clone(),
+                worker_unit: worker_unit(&key),
+                vmm: (uids.vmm, uids.gid),
+                argv: worker_argv(&key, uids, p.runtime_secs, h.worker_bin),
+                listener,
+                dir,
+                path,
+                node,
+            });
+            Ok(VmStarted {
+                unit: p.unit,
+                copied: prep.copied,
+                new_caches: prep.new_caches,
+                throwaway,
+            })
+        }
         Err(e) => {
             if let Err(t) = vmdisk::teardown(&h.cfg.data_dir, &key, &kept) {
                 crate::nlog!("admin executor: VM {key}: undo after a failed start: {t}");
@@ -280,10 +572,12 @@ fn release_locked(h: &VmHost, leases: &mut VmLeaseFile, key: &str) -> Result<VmR
     let Some((i, l)) = leases.live(key) else {
         return Ok(VmRelease::Released { notes: vec![] });
     };
-    if h.probe.unit_live(&l.unit) {
-        return Ok(VmRelease::Stopping {
-            why: format!("{} is still loaded", l.unit),
-        });
+    for unit in [l.unit.clone(), worker_unit(key)] {
+        if h.probe.unit_live(&unit) {
+            return Ok(VmRelease::Stopping {
+                why: format!("{unit} is still loaded"),
+            });
+        }
     }
     let ids = (h.ids)(h.cfg.ids.ids(i));
     for uid in [ids.vmm, ids.worker] {
@@ -302,14 +596,48 @@ fn release_locked(h: &VmHost, leases: &mut VmLeaseFile, key: &str) -> Result<VmR
     Ok(VmRelease::Released { notes })
 }
 
-/// `VmRelease` once the unit was told to stop: see the module doc.
-pub fn release_vm(h: &VmHost, key: &str) -> Result<VmRelease, AdminRefusal> {
+/// The VM's two units.
+fn units_of(key: &str) -> [String; 2] {
+    [format!("{VM_UNIT_PREFIX}{key}.service"), worker_unit(key)]
+}
+
+/// `VmStop`: the VM's units are told to stop, if it is `account`'s and
+/// `ws_key`'s. Returns the VM's unit.
+pub fn stop_vm(h: &VmHost, key: &str, account: &str, ws_key: &str, stop: &dyn Fn(&[String])) -> Result<String, AdminRefusal> {
+    if !valid_fresh_key(key) {
+        return Err(refuse(code::BAD_ARGS, "not a VM job key"));
+    }
+    let _held = vm_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let leases = read_leases_checked(&h.state_dir.join(LEASE_FILE), &h.jail_base(), h.probe)?;
+    let Some((_, l)) = leases.live(key) else {
+        return Err(refuse(VM_UNKNOWN, "no VM runs with this key"));
+    };
+    if !owned_by(l, account, ws_key) {
+        return Err(not_yours(key));
+    }
+    let units = units_of(key);
+    stop(&units);
+    Ok(units[0].clone())
+}
+
+/// `VmRelease`: stop the VM's units, then release it once they are gone
+/// (see the module doc), if it is `account`'s and `ws_key`'s. A key with
+/// no live VM is released already.
+pub fn release_vm(h: &VmHost, key: &str, account: &str, ws_key: &str, stop: &dyn Fn(&[String])) -> Result<VmRelease, AdminRefusal> {
     if !valid_fresh_key(key) {
         return Err(refuse(code::BAD_ARGS, "not a VM job key"));
     }
     let _held = vm_lock().lock().unwrap_or_else(|e| e.into_inner());
     let lease_path = h.state_dir.join(LEASE_FILE);
     let mut leases = read_leases_checked(&lease_path, &h.jail_base(), h.probe)?;
+    match leases.live(key) {
+        None => return Ok(VmRelease::Released { notes: vec![] }),
+        Some((_, l)) if !owned_by(l, account, ws_key) => return Err(not_yours(key)),
+        Some(_) => {}
+    }
+    // A guest link still waiting for the dial gives up.
+    pending_set(key, false);
+    stop(&units_of(key));
     let r = release_locked(h, &mut leases, key)?;
     if matches!(r, VmRelease::Released { .. }) {
         write_leases(&lease_path, &leases).map_err(|e| refuse(code::FAILED, format!("record the release: {e}")))?;
@@ -350,12 +678,72 @@ fn unit_of(key: &str) -> Result<String, AdminRefusal> {
     Ok(format!("{VM_UNIT_PREFIX}{key}.service"))
 }
 
-/// Start the VMM unit: the plan's own systemd-run argv, nothing else.
-fn spawn_vm_unit(p: &VmPlan) -> Result<(), String> {
-    let prog = ["/usr/bin/systemd-run", "/bin/systemd-run"]
+fn systemd_run() -> Result<&'static str, String> {
+    ["/usr/bin/systemd-run", "/bin/systemd-run"]
         .into_iter()
         .find(|p| Path::new(p).exists())
-        .ok_or("systemd-run not found")?;
+        .ok_or_else(|| "systemd-run not found".to_string())
+}
+
+/// Start the worker's unit: [`super::vm::worker_argv`], with the guest's
+/// stream as stdin, the node's channel as stdout, and root's stderr (the
+/// journal). `--pipe` keeps systemd-run running until the worker ends.
+fn launch_worker(argv: &[String], guest: OwnedFd, node: OwnedFd) -> Result<std::process::Child, String> {
+    let mut cmd = std::process::Command::new(systemd_run()?);
+    cmd.args(&argv[1..])
+        .env_clear()
+        .env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin")
+        .current_dir("/")
+        .stdin(std::process::Stdio::from(guest))
+        .stdout(std::process::Stdio::from(node))
+        .stderr(std::process::Stdio::inherit());
+    let _g = super::fdpass::spawn_guard();
+    cmd.spawn().map_err(|e| format!("systemd-run: {e}"))
+}
+
+/// Tell units to stop, without waiting.
+fn stop_units(units: &[String]) {
+    for u in units {
+        let _ = super::jobs::systemctl(&["stop", "--no-block", u]);
+        let _ = super::jobs::systemctl(&["reset-failed", u]);
+    }
+}
+
+/// Run the guest link on a thread of its own; if there can't be one, the
+/// VM stops.
+fn spawn_link(link: GuestLink) {
+    let key = link.key.clone();
+    let units = units_of(&key);
+    let r = std::thread::Builder::new().name("k2-vm-link".into()).spawn(move || {
+        let key = link.key.clone();
+        let line = run_link(link, launch_worker, stop_units, Duration::from_secs(GUEST_DIAL_SECS));
+        crate::nlog!("admin executor: VM {key}: {line}");
+    });
+    if let Err(e) = r {
+        crate::nlog!("admin executor: VM {key}: no guest link thread ({e}); stopping it");
+        pending_set(&key, false);
+        stop_units(&units);
+    }
+}
+
+/// `VmStart`'s fds: exactly one, a socket (the node's channel).
+fn node_channel(mut fds: Vec<OwnedFd>) -> Result<OwnedFd, AdminRefusal> {
+    let bad = || refuse(code::MALFORMED, "a VM start carries the node's channel: exactly one socket");
+    if fds.len() != 1 {
+        return Err(bad());
+    }
+    let fd = fds.pop().expect("one");
+    // SAFETY: fstat into a zeroed stat we own, on a fd we own.
+    let mut st: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe { libc::fstat(fd.as_raw_fd(), &mut st) } != 0 || (st.st_mode & libc::S_IFMT) != libc::S_IFSOCK {
+        return Err(bad());
+    }
+    Ok(fd)
+}
+
+/// Start the VMM unit: the plan's own systemd-run argv, nothing else.
+fn spawn_vm_unit(p: &VmPlan) -> Result<(), String> {
+    let prog = systemd_run()?;
     let out = std::process::Command::new(prog)
         .args(&p.argv[1..])
         .env_clear()
@@ -390,12 +778,15 @@ impl super::exec::Executor {
             probe: &super::vmlease::SystemVmProbe,
             root_started_at: root_started_at(self.now()),
             ids: |u| u,
+            worker_bin: &self.paths.binary,
         };
         f(&h)
     }
 
-    /// `VmStart`: only when Ready would say ready.
-    pub(crate) fn vm_start(&self, op: &VmStartOp) -> Result<VmStarted, AdminRefusal> {
+    /// `VmStart`: only when Ready would say ready. `fds` is what came with
+    /// it: the node's channel, exactly.
+    pub(crate) fn vm_start(&self, op: &VmStartOp, fds: Vec<OwnedFd>) -> Result<VmStarted, AdminRefusal> {
+        let node = node_channel(fds)?;
         let cfg = self.microvm_cfg()?;
         let ready = self.microvm_ready().ok_or_else(|| refuse(code::NOT_CONFIGURED, "no [microvm] in jobs.toml"))?;
         if !ready.ready {
@@ -407,7 +798,7 @@ impl super::exec::Executor {
             super::vmimage::verify_image(&cfg.data_dir, &op.start.image, &cfg.image_keys, &cfg.grant_keys, &mut m)?
         };
         let now = self.now();
-        let r = self.with_vm_host(&cfg, |h| start_vm(h, op, &image, now, &spawn_vm_unit));
+        let r = self.with_vm_host(&cfg, |h| start_vm(h, op, &image, now, &spawn_vm_unit, node, &spawn_link));
         match &r {
             Ok(s) => crate::nlog!("admin executor: VM {} started ({})", op.start.key, s.unit),
             Err(e) => crate::nlog!("admin executor: VM {} refused: {e}", op.start.key),
@@ -420,20 +811,18 @@ impl super::exec::Executor {
         super::jobs::unit_status(&unit_of(key)?).map_err(|e| refuse(code::FAILED, e))
     }
 
-    pub(crate) fn vm_stop(&self, key: &str) -> Result<Value, AdminRefusal> {
-        self.microvm_cfg()?;
-        let unit = unit_of(key)?;
-        super::jobs::systemctl(&["stop", "--no-block", &unit]).map_err(|e| refuse(code::FAILED, e))?;
+    /// `VmStop`: only the VM's own account and workspace.
+    pub(crate) fn vm_stop(&self, key: &str, account: &str, ws_key: &str) -> Result<Value, AdminRefusal> {
+        let cfg = self.microvm_cfg()?;
+        let unit = self.with_vm_host(&cfg, |h| stop_vm(h, key, account, ws_key, &|u: &[String]| stop_units(u)))?;
         Ok(json!({ "stopping": unit }))
     }
 
-    /// `VmRelease`: never blocks (see the module doc).
-    pub(crate) fn vm_release(&self, key: &str) -> Result<VmRelease, AdminRefusal> {
+    /// `VmRelease`: never blocks (see the module doc); only the VM's own
+    /// account and workspace.
+    pub(crate) fn vm_release(&self, key: &str, account: &str, ws_key: &str) -> Result<VmRelease, AdminRefusal> {
         let cfg = self.microvm_cfg()?;
-        let unit = unit_of(key)?;
-        let _ = super::jobs::systemctl(&["stop", "--no-block", &unit]);
-        let _ = super::jobs::systemctl(&["reset-failed", &unit]);
-        let r = self.with_vm_host(&cfg, |h| release_vm(h, key))?;
+        let r = self.with_vm_host(&cfg, |h| release_vm(h, key, account, ws_key, &|u: &[String]| stop_units(u)))?;
         if let VmRelease::Released { notes } = &r {
             for n in notes {
                 crate::nlog!("admin executor: VM {key}: {n}");
@@ -462,6 +851,7 @@ mod tests {
     use crate::admin::vmimage::{FileHash, ImageManifest, GUEST_CMDLINE};
     use k2_node_proto::crypto::{sha256_hex, SigningKey};
     use std::cell::RefCell;
+    use std::io::{Read, Write};
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::path::PathBuf;
     use std::sync::Arc;
@@ -679,11 +1069,28 @@ mod tests {
             probe,
             root_started_at: NOW - 3600,
             ids: own,
+            worker_bin: Path::new("/usr/local/libexec/k2-node"),
         }
     }
 
     fn ok_spawn(_p: &VmPlan) -> Result<(), String> {
         Ok(())
+    }
+
+    const ACCT: &str = "acct-42";
+    const WS: &str = "0123456789abcdef";
+
+    /// A node channel nobody reads (most tests never link the guest).
+    fn node() -> OwnedFd {
+        UnixStream::pair().unwrap().0.into()
+    }
+
+    fn no_link(_l: GuestLink) {}
+
+    fn no_stop(_u: &[String]) {}
+
+    fn rel(h: &VmHost, key: &str) -> Result<VmRelease, AdminRefusal> {
+        release_vm(h, key, ACCT, WS, &no_stop)
     }
 
     fn key(n: u8) -> String {
@@ -709,19 +1116,19 @@ mod tests {
             assert!(p.jail_root.join("vm.json").exists());
             Ok(())
         };
-        let s = start_vm(&h, &o, &f.image, NOW, &spawn).unwrap();
+        let s = start_vm(&h, &o, &f.image, NOW, &spawn, node(), &no_link).unwrap();
         assert_eq!(s.unit, format!("k2vm-{}-g1.service", key(1)));
         assert_eq!(s.new_caches, vec!["cache0".to_string()]);
         assert!(s.throwaway.is_empty());
         // The same grant again: refused, nothing made.
-        assert_eq!(start_vm(&h, &o, &f.image, NOW, &ok_spawn).unwrap_err().code, GRANT_REPLAYED);
+        assert_eq!(start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap_err().code, GRANT_REPLAYED);
         // Released: the jail goes, the cache is root's again, the lease free.
-        let r = release_vm(&h, &o.start.key).unwrap();
+        let r = rel(&h, &o.start.key).unwrap();
         assert!(matches!(r, VmRelease::Released { .. }), "{r:?}");
         assert!(!f.cfg.data_dir.join("jail/firecracker").join(&o.start.key).exists());
         assert_eq!(std::fs::metadata(cache(&f)).unwrap().nlink(), 1);
         // Again: nothing left to do.
-        assert_eq!(release_vm(&h, &o.start.key).unwrap(), VmRelease::Released { notes: vec![] });
+        assert_eq!(rel(&h, &o.start.key).unwrap(), VmRelease::Released { notes: vec![] });
     }
 
     #[test]
@@ -730,13 +1137,13 @@ mod tests {
         let q = Quiet::default();
         let h = host(&f, &q);
         let o = op(&f, &key(2));
-        let e = start_vm(&h, &o, &f.image, NOW, &|_p: &VmPlan| Err("refused".into())).unwrap_err();
+        let e = start_vm(&h, &o, &f.image, NOW, &|_p: &VmPlan| Err("refused".into()), node(), &no_link).unwrap_err();
         assert!(e.message.contains("refused"), "{e:?}");
         assert!(!f.cfg.data_dir.join("jail/firecracker").join(&o.start.key).exists());
         let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
         assert!(leases.live(&o.start.key).is_none());
         assert_eq!(std::fs::metadata(cache(&f)).unwrap().nlink(), 1);
-        assert_eq!(start_vm(&h, &o, &f.image, NOW, &ok_spawn).unwrap_err().code, GRANT_REPLAYED);
+        assert_eq!(start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap_err().code, GRANT_REPLAYED);
     }
 
     #[test]
@@ -753,7 +1160,7 @@ mod tests {
                         let q = Quiet::default();
                         let h = host(&f, &q);
                         b.wait();
-                        start_vm(&h, &o, &f.image, NOW, &ok_spawn).map(|_| ()).map_err(|e| e.code)
+                        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).map(|_| ()).map_err(|e| e.code)
                     })
                 })
                 .collect();
@@ -761,7 +1168,7 @@ mod tests {
             assert_eq!(rs.iter().filter(|r| r.is_ok()).count(), 1, "{rs:?}");
             assert!(rs.iter().any(|r| r.as_ref().err().map(String::as_str) == Some(GRANT_REPLAYED)), "{rs:?}");
             let q = Quiet::default();
-            assert!(matches!(release_vm(&host(&f, &q), &o.start.key).unwrap(), VmRelease::Released { .. }));
+            assert!(matches!(rel(&host(&f, &q), &o.start.key).unwrap(), VmRelease::Released { .. }));
         }
     }
 
@@ -779,7 +1186,7 @@ mod tests {
                         let q = Quiet::default();
                         let h = host(&f, &q);
                         b.wait();
-                        start_vm(&h, &o, &f.image, NOW, &ok_spawn).unwrap()
+                        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap()
                     })
                 })
                 .collect();
@@ -799,7 +1206,7 @@ mod tests {
             assert_eq!(holders, 1);
             let q = Quiet::default();
             for k in &keys {
-                assert!(matches!(release_vm(&host(&f, &q), &format!("{k}-g1")).unwrap(), VmRelease::Released { .. }));
+                assert!(matches!(rel(&host(&f, &q), &format!("{k}-g1")).unwrap(), VmRelease::Released { .. }));
             }
             assert_eq!(std::fs::metadata(cache(&f)).unwrap().nlink(), 1);
         }
@@ -811,10 +1218,10 @@ mod tests {
         let q = Quiet::default();
         let h = host(&f, &q);
         let o = op(&f, &key(4));
-        start_vm(&h, &o, &f.image, NOW, &ok_spawn).unwrap();
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
         let unit = format!("k2vm-{}.service", o.start.key);
         q.live.borrow_mut().push(unit.clone());
-        assert!(matches!(release_vm(&h, &o.start.key).unwrap(), VmRelease::Stopping { .. }));
+        assert!(matches!(rel(&h, &o.start.key).unwrap(), VmRelease::Stopping { .. }));
         // A recovery while it runs leaves it alone.
         assert!(recover(&h).iter().any(|l| l.contains("still running")));
         assert!(f.cfg.data_dir.join("jail/firecracker").join(&o.start.key).exists());
@@ -834,9 +1241,9 @@ mod tests {
         let q = Quiet::default();
         let h = host(&f, &q);
         let o = op(&f, &key(5));
-        start_vm(&h, &o, &f.image, NOW, &ok_spawn).unwrap();
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
         std::fs::OpenOptions::new().write(true).open(cache(&f)).unwrap().set_len(1 << 20).unwrap();
-        let VmRelease::Released { notes } = release_vm(&h, &o.start.key).unwrap() else {
+        let VmRelease::Released { notes } = rel(&h, &o.start.key).unwrap() else {
             panic!()
         };
         assert!(notes.iter().any(|n| n.contains("cut back to 2048")), "{notes:?}");
@@ -848,9 +1255,198 @@ mod tests {
         let f = fx("keys");
         let q = Quiet::default();
         let h = host(&f, &q);
-        assert_eq!(release_vm(&h, "4f2a9c1d0e7b4a55-g1").unwrap_err().code, code::BAD_ARGS);
+        assert_eq!(rel(&h, "4f2a9c1d0e7b4a55-g1").unwrap_err().code, code::BAD_ARGS);
         let mut v = serde_json::to_value(op(&f, &key(6))).unwrap();
         v["uid"] = json!(0);
         assert!(serde_json::from_value::<VmStartOp>(v).is_err());
+    }
+
+    #[test]
+    fn only_the_vm_s_account_and_workspace_may_stop_or_release_it() {
+        let f = fx("owner");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let o = op(&f, &key(7));
+        let k = &o.start.key;
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        let stopped = std::cell::RefCell::new(Vec::<String>::new());
+        let stop = |u: &[String]| stopped.borrow_mut().extend(u.iter().cloned());
+        for (acct, ws) in [("acct-43", WS), (ACCT, "fedcba9876543210"), ("", ""), ("acct-43", "fedcba9876543210")] {
+            assert_eq!(stop_vm(&h, k, acct, ws, &stop).unwrap_err().code, VM_NOT_YOURS, "{acct} {ws}");
+            assert_eq!(release_vm(&h, k, acct, ws, &stop).unwrap_err().code, VM_NOT_YOURS, "{acct} {ws}");
+        }
+        // Refused before anything was stopped; the VM is untouched.
+        assert!(stopped.borrow().is_empty());
+        assert!(f.cfg.data_dir.join("jail/firecracker").join(k).exists());
+        let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
+        let (_, l) = leases.live(k).unwrap();
+        assert_eq!((l.account.as_str(), l.ws_key.as_str()), (ACCT, WS), "the lease records the grant's");
+        // A key with no VM: nothing to stop.
+        assert_eq!(stop_vm(&h, &format!("{}-g1", key(8)), ACCT, WS, &stop).unwrap_err().code, VM_UNKNOWN);
+        // The owner: both units are told to stop, and the release goes through.
+        assert_eq!(stop_vm(&h, k, ACCT, WS, &stop).unwrap(), format!("k2vm-{k}.service"));
+        assert_eq!(*stopped.borrow(), [format!("k2vm-{k}.service"), format!("k2vmw-{k}.service")]);
+        assert!(matches!(release_vm(&h, k, ACCT, WS, &stop).unwrap(), VmRelease::Released { .. }));
+        // A lease from before the binding is no one's.
+        let mut old = crate::admin::vmlease::VmLease {
+            key: k.clone(),
+            unit: String::new(),
+            jail: PathBuf::new(),
+            leased_at: 0,
+            released: false,
+            held: None,
+            kept: vec![],
+            kept_sizes: Default::default(),
+            account: String::new(),
+            ws_key: String::new(),
+        };
+        assert!(!owned_by(&old, "", ""));
+        old.account = ACCT.into();
+        old.ws_key = WS.into();
+        assert!(owned_by(&old, ACCT, WS));
+    }
+
+    static LAUNCHED: Mutex<Vec<Vec<String>>> = Mutex::new(Vec::new());
+    static STOPPED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    /// The worker's unit, stood in by `cat`: the guest's bytes come out on
+    /// the node's channel.
+    fn cat_launch(argv: &[String], guest: OwnedFd, node: OwnedFd) -> Result<std::process::Child, String> {
+        LAUNCHED.lock().unwrap().push(argv.to_vec());
+        std::process::Command::new("/bin/cat")
+            .stdin(std::process::Stdio::from(guest))
+            .stdout(std::process::Stdio::from(node))
+            .spawn()
+            .map_err(|e| e.to_string())
+    }
+
+    fn record_stop(units: &[String]) {
+        STOPPED.lock().unwrap().extend(units.iter().cloned());
+    }
+
+    fn stopped(key: &str) -> bool {
+        STOPPED.lock().unwrap().iter().any(|u| u.contains(key))
+    }
+
+    #[test]
+    fn the_guest_link_takes_the_vmm_s_dial_then_starts_the_worker() {
+        let f = fx("link");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let o = op(&f, &key(9));
+        let (node_near, mut node_far) = UnixStream::pair().unwrap();
+        let got: Mutex<Option<GuestLink>> = Mutex::new(None);
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node_near.into(), &|l| *got.lock().unwrap() = Some(l)).unwrap();
+        let link = got.lock().unwrap().take().unwrap();
+        let path = link.path.clone();
+        let short = format!("/proc/self/fd/{}/v.sock_52", link.dir.as_raw_fd());
+        // The listener is in the jail, the VMM's, 0600, before the VMM runs.
+        assert_eq!(path, f.cfg.data_dir.join("jail/firecracker").join(&o.start.key).join("root/v.sock_52"));
+        let m = std::fs::symlink_metadata(&path).unwrap();
+        assert!(std::os::unix::fs::FileTypeExt::is_socket(&m.file_type()));
+        assert_eq!(m.mode() & 0o777, 0o600);
+        let t = std::thread::spawn(move || run_link(link, cat_launch, record_stop, Duration::from_secs(10)));
+        // The "VMM" (this test's ids, as the lease's are mapped) dials.
+        let mut dial = UnixStream::connect(&short).unwrap();
+        dial.write_all(b"frames").unwrap();
+        let mut buf = [0u8; 6];
+        node_far.read_exact(&mut buf).unwrap();
+        assert_eq!(&buf, b"frames");
+        drop(dial);
+        let line = t.join().unwrap();
+        assert!(line.contains("frame worker k2vmw-") && line.contains("ended"), "{line}");
+        assert!(!path.exists(), "the listener is unlinked after the dial");
+        assert!(!stopped(&o.start.key));
+        let argv = LAUNCHED
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|a| a.iter().any(|x| x.contains(&o.start.key)))
+            .cloned()
+            .unwrap();
+        assert_eq!(
+            argv[argv.len() - 3..],
+            [
+                "vm-worker".to_string(),
+                own(VmUids { vmm: 0, worker: 0, gid: 0 }).worker.to_string(),
+                own(VmUids { vmm: 0, worker: 0, gid: 0 }).gid.to_string()
+            ]
+        );
+        assert!(matches!(rel(&h, &o.start.key).unwrap(), VmRelease::Released { .. }));
+    }
+
+    fn lone_link(tag: &str, k: &str, vmm: (u32, u32)) -> (GuestLink, UnixStream) {
+        let d = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("k2-vmops-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        mkdir(&d, 0o755);
+        let (listener, dir, path) = bind_guest(&d, own(VmUids { vmm: 0, worker: 0, gid: 0 })).unwrap();
+        let (near, far) = UnixStream::pair().unwrap();
+        pending_set(k, true);
+        let link = GuestLink {
+            key: k.into(),
+            vm_unit: format!("k2vm-{k}.service"),
+            worker_unit: format!("k2vmw-{k}.service"),
+            vmm,
+            argv: vec!["systemd-run".into()],
+            listener,
+            dir,
+            path,
+            node: near.into(),
+        };
+        (link, far)
+    }
+
+    #[test]
+    fn a_dial_from_anyone_but_the_vmm_stops_the_vm() {
+        let k = format!("{}-g1", key(20));
+        // SAFETY: plain getters.
+        let (uid, gid) = unsafe { (libc::geteuid(), libc::getegid()) };
+        let (link, mut node_far) = lone_link("wrong-peer", &k, (uid + 1, gid));
+        let short = format!("/proc/self/fd/{}/v.sock_52", link.dir.as_raw_fd());
+        let t = std::thread::spawn(move || run_link(link, cat_launch, record_stop, Duration::from_secs(10)));
+        let _dial = UnixStream::connect(&short).unwrap();
+        let line = t.join().unwrap();
+        assert!(line.contains("not the VMM's") && line.contains("stopped"), "{line}");
+        assert!(stopped(&k));
+        assert!(!LAUNCHED.lock().unwrap().iter().any(|a| a.iter().any(|x| x.contains(&k))));
+        // The node's channel is closed: it sees the end.
+        let mut b = Vec::new();
+        assert_eq!(node_far.read_to_end(&mut b).unwrap(), 0);
+        let (link, _f) = lone_link("wrong-gid", &format!("{}-g1", key(21)), (uid, gid + 1));
+        let short = format!("/proc/self/fd/{}/v.sock_52", link.dir.as_raw_fd());
+        let t = std::thread::spawn(move || run_link(link, cat_launch, record_stop, Duration::from_secs(10)));
+        let _dial = UnixStream::connect(&short).unwrap();
+        assert!(t.join().unwrap().contains("not the VMM's"));
+    }
+
+    #[test]
+    fn no_dial_in_time_stops_the_vm_and_a_release_ends_the_wait() {
+        // SAFETY: plain getters.
+        let ids = unsafe { (libc::geteuid(), libc::getegid()) };
+        let k = format!("{}-g1", key(22));
+        let (link, _f) = lone_link("no-dial", &k, ids);
+        let line = run_link(link, cat_launch, record_stop, Duration::from_millis(300));
+        assert!(line.contains("no dial from the guest"), "{line}");
+        assert!(stopped(&k));
+        let k = format!("{}-g1", key(23));
+        let (link, _f) = lone_link("cancel", &k, ids);
+        let t0 = Instant::now();
+        let t = std::thread::spawn(move || run_link(link, cat_launch, record_stop, Duration::from_secs(30)));
+        std::thread::sleep(Duration::from_millis(100));
+        pending_set(&k, false);
+        assert!(t.join().unwrap().contains("released"));
+        assert!(t0.elapsed() < Duration::from_secs(5), "cancelled, not timed out");
+    }
+
+    #[test]
+    fn a_vm_start_needs_exactly_the_node_s_socket() {
+        assert_eq!(node_channel(vec![]).unwrap_err().code, code::MALFORMED);
+        assert_eq!(node_channel(vec![node(), node()]).unwrap_err().code, code::MALFORMED);
+        let f = std::fs::File::open("/dev/null").unwrap();
+        assert_eq!(node_channel(vec![f.into()]).unwrap_err().code, code::MALFORMED);
+        node_channel(vec![node()]).unwrap();
     }
 }

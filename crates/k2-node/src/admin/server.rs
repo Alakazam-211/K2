@@ -136,11 +136,12 @@ pub fn serve_conn(exec: &Executor, rule: &PeerRule, mut s: UnixStream) {
         return reply(&mut s, refusal(code::PEER_NOT_ALLOWED, "only root at this machine may change the owner here (sudo k2-node servers owner …)"));
     }
     if let LocalRequest::Job { job } = &req {
-        // A start brings the job's stdout/stderr as SCM_RIGHTS.
-        let fds = if matches!(job, super::jobs::JobOp::Start(_)) {
+        // A start brings the job's stdout/stderr as SCM_RIGHTS; a VM start
+        // the node's channel to the VM's frame worker (step 8e2).
+        let fds = if matches!(job, super::jobs::JobOp::Start(_) | super::jobs::JobOp::VmStart(_)) {
             match super::fdpass::recv_fds(&s) {
                 Ok(f) => f,
-                Err(_) => return reply(&mut s, refusal(code::MALFORMED, "a job start carries its stdout and stderr")),
+                Err(_) => return reply(&mut s, refusal(code::MALFORMED, "a job or VM start carries its fds")),
             }
         } else {
             Vec::new()

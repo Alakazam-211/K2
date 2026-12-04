@@ -137,6 +137,16 @@ pub struct VmLease {
     /// that grew back to it (the VMM owns it while it runs).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub kept_sizes: BTreeMap<PathBuf, u64>,
+    /// Whose VM it is, from its grant (step 8e2, the Steward's binding):
+    /// `VmStop` and `VmRelease` must name both. Empty (a lease from before
+    /// the binding) never matches.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub account: String,
+    /// The workspace's cache key: a hash of the server's controller
+    /// fingerprint and its workspace id ([`k2_node_proto::cache::ws_key`]),
+    /// so it names the server too.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub ws_key: String,
 }
 
 impl VmLease {
@@ -193,8 +203,10 @@ pub fn prove_free(range: &VmIdRange, index: u32, l: &VmLease, probe: &dyn VmProb
     if !l.released {
         return Err(format!("{} is not released", l.key));
     }
-    if probe.unit_live(&l.unit) {
-        return Err(format!("its last unit {} is still loaded", l.unit));
+    for unit in [l.unit.clone(), worker_unit(&l.key)] {
+        if probe.unit_live(&unit) {
+            return Err(format!("its last unit {unit} is still loaded"));
+        }
     }
     let ids = range.ids(index);
     for uid in [ids.vmm, ids.worker] {
@@ -279,6 +291,8 @@ pub fn lease(f: &mut VmLeaseFile, range: &VmIdRange, jail_base: &Path, key: &str
                 held: None,
                 kept: Vec::new(),
                 kept_sizes: BTreeMap::new(),
+                account: String::new(),
+                ws_key: String::new(),
             },
         );
         f.cursor = (i + 1) % range.slots;
@@ -302,6 +316,20 @@ pub fn set_kept(f: &mut VmLeaseFile, key: &str, kept: Vec<(PathBuf, u64)>) -> bo
     let l = f.leases.get_mut(&i).expect("present");
     l.kept = kept.iter().map(|(p, _)| p.clone()).collect();
     l.kept_sizes = kept.into_iter().collect();
+    true
+}
+
+/// The frame worker's unit for `key` (it lives and dies with the VM's).
+pub fn worker_unit(key: &str) -> String {
+    format!("{}{key}.service", super::vm::WORKER_UNIT_PREFIX)
+}
+
+/// Record whose VM `key` is (its grant's account and ws_key).
+pub fn set_owner(f: &mut VmLeaseFile, key: &str, account: &str, ws_key: &str) -> bool {
+    let Some((i, _)) = f.live(key) else { return false };
+    let l = f.leases.get_mut(&i).expect("present");
+    l.account = account.to_string();
+    l.ws_key = ws_key.to_string();
     true
 }
 
@@ -384,7 +412,8 @@ impl VmProbe for SystemVmProbe {
     }
 
     fn any_vm_unit_loaded(&self) -> bool {
-        match super::jobs::systemctl(&["list-units", "--all", "--plain", "--no-legend", &format!("{VM_UNIT_PREFIX}*")]) {
+        let (vm, worker) = (format!("{VM_UNIT_PREFIX}*"), format!("{}*", super::vm::WORKER_UNIT_PREFIX));
+        match super::jobs::systemctl(&["list-units", "--all", "--plain", "--no-legend", &vm, &worker]) {
             Ok(out) => out.lines().any(|l| !l.trim().is_empty()),
             Err(_) => true,
         }

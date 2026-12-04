@@ -292,19 +292,27 @@ pub enum JobOp {
     GpuUsage { unit: String },
     /// Pool hosts (pool PRD S2, step 8e1): start a VM from a pool-home
     /// grant ([`super::vmops`]). Asked only when `Ready.microvm.ready`: an
-    /// older executor refuses the op.
+    /// older executor refuses the op. Followed by one `SCM_RIGHTS` message
+    /// with the node's channel to the VM's frame worker (step 8e2).
     VmStart(super::vmops::VmStartOp),
+    /// The VM's unit state. Key only: the answer carries no account data.
     VmStatus {
         key: String,
     },
-    /// Stop the VM's unit (returns at once).
+    /// Stop the VM's units (returns at once). `account` and `ws_key` must
+    /// be the VM's grant's (step 8e2), or it is refused.
     VmStop {
         key: String,
+        account: String,
+        ws_key: String,
     },
     /// Stop, then once it's gone: caches back to root, the jail deleted,
     /// the ids released. Never blocks: ask again while it says `stopping`.
+    /// `account` and `ws_key` as for `VmStop`.
     VmRelease {
         key: String,
+        account: String,
+        ws_key: String,
     },
 }
 
@@ -1880,10 +1888,10 @@ impl Executor {
             JobOp::KeyTaint { node_fp, mark } => self.key_taint(node_fp, mark.as_deref()),
             JobOp::GpuUsage { unit } => self.with_unit(unit, |u| super::gpu::unit_gpu_usage(u).map(JobAnswer::GpuUsage)),
             JobOp::VmStart(_) if super::update::control_held(self) => Err(super::owner::in_progress_refusal("a VM start")),
-            JobOp::VmStart(o) => self.vm_start(o).map(JobAnswer::VmStarted),
+            JobOp::VmStart(o) => self.vm_start(o, fds).map(JobAnswer::VmStarted),
             JobOp::VmStatus { key } => self.vm_status(key).map(JobAnswer::Status),
-            JobOp::VmStop { key } => self.vm_stop(key).map(|detail| JobAnswer::Done { detail }),
-            JobOp::VmRelease { key } => self.vm_release(key).map(JobAnswer::VmRelease),
+            JobOp::VmStop { key, account, ws_key } => self.vm_stop(key, account, ws_key).map(|detail| JobAnswer::Done { detail }),
+            JobOp::VmRelease { key, account, ws_key } => self.vm_release(key, account, ws_key).map(JobAnswer::VmRelease),
         };
         r.unwrap_or_else(JobAnswer::Refused)
     }
@@ -3416,8 +3424,16 @@ mod tests {
             JobOp::Reclaim { path: "/r".into(), slot: 2 },
             JobOp::GpuUsage { unit: "k2job-j-g1.service".into() },
             JobOp::VmStatus { key: "ab".repeat(16) + "-g1" },
-            JobOp::VmStop { key: "ab".repeat(16) + "-g1" },
-            JobOp::VmRelease { key: "ab".repeat(16) + "-g1" },
+            JobOp::VmStop {
+                key: "ab".repeat(16) + "-g1",
+                account: "acct-42".into(),
+                ws_key: "0123456789abcdef".into(),
+            },
+            JobOp::VmRelease {
+                key: "ab".repeat(16) + "-g1",
+                account: "acct-42".into(),
+                ws_key: "0123456789abcdef".into(),
+            },
             JobOp::VmStart(super::super::vmops::VmStartOp {
                 start: super::super::vm::VmStart {
                     key: "ab".repeat(16) + "-g1",

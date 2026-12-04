@@ -59,6 +59,8 @@ mod tests;
 // The kernel checks on a real kernel: root only, `#[ignore]`, for the isolation box.
 #[cfg(all(test, target_os = "linux"))]
 mod badge_root_tests;
+#[cfg(all(test, target_os = "linux"))]
+mod x11_dir_root_tests;
 
 use std::io::Read;
 

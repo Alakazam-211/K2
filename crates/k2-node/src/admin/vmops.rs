@@ -598,17 +598,63 @@ fn release_locked(h: &VmHost, leases: &mut VmLeaseFile, key: &str) -> Result<VmR
     }
     let notes = vmdisk::teardown(&h.cfg.data_dir, key, &l.kept_sized(), ids, h.quota).map_err(|e| refuse(code::FAILED, e))?;
     // The volume frees deleted blocks in the background (see
-    // VmQuota::held): the ids stay leased until it has.
+    // VmQuota::held): the ids stay leased until it has. Never cleared
+    // early: a VM's file left somewhere else keeps them held, and says so.
+    let mut held = Vec::new();
     for (kind, id) in [(QuotaKind::Project, ids.gid), (QuotaKind::User, ids.vmm)] {
         let n = h.quota.used(kind, id).map_err(|e| refuse(code::FAILED, e))?;
         if n != 0 {
-            return Ok(VmRelease::Stopping {
-                why: format!("the data volume is still freeing {n} bytes of {kind:?} {id}"),
-            });
+            held.push(format!("{} {id} holds {n} bytes", if kind == QuotaKind::Project { "project" } else { "uid" }));
         }
     }
+    if !held.is_empty() {
+        let held = held.join(", ");
+        let (secs, loud) = note_freeing(key, &held, Instant::now());
+        if let Some(line) = loud {
+            crate::nlog!("admin executor: {line}");
+        }
+        return Ok(VmRelease::Stopping {
+            why: format!("the data volume still shows {held} ({secs} s after the teardown)"),
+        });
+    }
+    freeing_done(key);
     release(leases, key);
     Ok(VmRelease::Released { notes })
+}
+
+/// How long a torn-down VM's ids may still hold blocks before root says
+/// so loudly (once): longer than any deferred free, so something of the
+/// VM's was left outside its jail.
+pub const FREEING_LOUD_SECS: u64 = 60;
+
+/// Keys whose ids still held blocks after their teardown: since when, and
+/// whether that was logged loudly.
+fn freeing() -> &'static Mutex<std::collections::BTreeMap<String, (Instant, bool)>> {
+    static F: OnceLock<Mutex<std::collections::BTreeMap<String, (Instant, bool)>>> = OnceLock::new();
+    F.get_or_init(Default::default)
+}
+
+/// `key`'s ids still hold `held` at `now`: seconds since that was first
+/// seen, and the loud line, once, past [`FREEING_LOUD_SECS`].
+fn note_freeing(key: &str, held: &str, now: Instant) -> (u64, Option<String>) {
+    let mut f = freeing().lock().unwrap_or_else(|e| e.into_inner());
+    let (since, logged) = f.entry(key.to_string()).or_insert((now, false));
+    let secs = now.saturating_duration_since(*since).as_secs();
+    if secs < FREEING_LOUD_SECS || *logged {
+        return (secs, None);
+    }
+    *logged = true;
+    (
+        secs,
+        Some(format!(
+            "VM {key}: LEFTOVER: {secs} s after its teardown the data volume still shows {held}; \
+             its ids stay leased until that is gone (a file of the VM's outside its jail?)"
+        )),
+    )
+}
+
+fn freeing_done(key: &str) {
+    freeing().lock().unwrap_or_else(|e| e.into_inner()).remove(key);
 }
 
 /// The VM's two units.
@@ -996,10 +1042,11 @@ mod tests {
     }
 
     fn fx(tag: &str) -> Fx {
-        let top = std::env::temp_dir()
-            .canonicalize()
-            .unwrap()
-            .join(format!("k2-vmops-{tag}-{}", std::process::id()));
+        fx_in(&std::env::temp_dir().canonicalize().unwrap(), tag)
+    }
+
+    fn fx_in(base: &Path, tag: &str) -> Fx {
+        let top = base.join(format!("k2-vmops-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&top);
         mkdir(&top, 0o755);
         let data = top.join("srv");
@@ -1314,12 +1361,158 @@ mod tests {
         let VmRelease::Stopping { why } = rel(&h, &o.start.key).unwrap() else {
             panic!("released while blocks were held")
         };
-        assert!(why.contains("still freeing 4096"), "{why}");
+        assert!(why.contains("holds 4096 bytes"), "{why}");
         assert!(!f.cfg.data_dir.join("jail/firecracker").join(&o.start.key).exists(), "torn down already");
         let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
         assert!(leases.live(&o.start.key).is_some());
         q.quota.set_usage(QuotaKind::User, ids.vmm, 0);
         assert!(matches!(rel(&h, &o.start.key).unwrap(), VmRelease::Released { .. }));
+    }
+
+    #[test]
+    fn a_leftover_is_logged_loudly_once_and_the_ids_stay_held() {
+        let k = format!("{}-g1", key(8));
+        let t0 = Instant::now();
+        assert_eq!(note_freeing(&k, "uid 1 holds 4096 bytes", t0), (0, None));
+        assert_eq!(note_freeing(&k, "uid 1 holds 4096 bytes", t0 + Duration::from_secs(59)).1, None);
+        let (secs, loud) = note_freeing(&k, "uid 1 holds 4096 bytes", t0 + Duration::from_secs(61));
+        assert_eq!(secs, 61);
+        let loud = loud.expect("loud past the bound");
+        assert!(
+            loud.contains("LEFTOVER") && loud.contains("uid 1 holds 4096 bytes") && loud.contains(&k),
+            "{loud}"
+        );
+        assert_eq!(note_freeing(&k, "uid 1 holds 4096 bytes", t0 + Duration::from_secs(600)), (600, None), "once");
+        freeing_done(&k);
+        assert_eq!(note_freeing(&k, "x", t0 + Duration::from_secs(700)), (0, None), "a new count");
+        freeing_done(&k);
+    }
+
+    /// A leftover (its usage planted here; a real file in the root test
+    /// below) keeps the ids leased however long it stays.
+    #[test]
+    fn a_vm_s_leftover_keeps_its_ids_leased() {
+        let f = fx("leftover");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let o = op(&f, &key(9));
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        let ids = own(VmUids { vmm: 0, worker: 0, gid: 0 });
+        q.quota.set_usage(QuotaKind::User, ids.vmm, 1 << 20);
+        for _ in 0..3 {
+            let VmRelease::Stopping { why } = rel(&h, &o.start.key).unwrap() else {
+                panic!("released with a leftover")
+            };
+            assert!(why.contains(&format!("uid {} holds 1048576 bytes", ids.vmm)), "{why}");
+        }
+        // Past the bound: logged once, still held.
+        freeing().lock().unwrap().get_mut(&o.start.key).unwrap().0 -= Duration::from_secs(FREEING_LOUD_SECS + 1);
+        assert!(matches!(rel(&h, &o.start.key).unwrap(), VmRelease::Stopping { .. }));
+        assert!(freeing().lock().unwrap()[&o.start.key].1, "logged");
+        assert!(
+            recover(&h).iter().any(|l| l.contains("still running") || l.contains("still shows")),
+            "recover holds it too"
+        );
+        let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
+        assert!(leases.live(&o.start.key).is_some());
+        // Gone: released, and the count forgotten.
+        q.quota.set_usage(QuotaKind::User, ids.vmm, 0);
+        assert!(matches!(rel(&h, &o.start.key).unwrap(), VmRelease::Released { .. }));
+        assert!(!freeing().lock().unwrap().contains_key(&o.start.key));
+    }
+
+    /// The root test's ids (`K2_VMW_TEST_IDS=worker:gid`; the VMM's one
+    /// below; default a pool host's spike ids).
+    fn root_ids(_u: VmUids) -> VmUids {
+        let (w, g) = std::env::var("K2_VMW_TEST_IDS")
+            .ok()
+            .and_then(|v| v.split_once(':').and_then(|(a, b)| Some((a.parse().ok()?, b.parse().ok()?))))
+            .unwrap_or((2_000_000_002u32, 2_000_000_000u32));
+        VmUids { vmm: w - 1, worker: w, gid: g }
+    }
+
+    /// Release on the real volume (`K2_VMQ_DIR`, XFS with prjquota and
+    /// usrquota), as root: run on a pool host. A start and release at once
+    /// (deferred frees), then a planted leftover file of the VMM's uid.
+    #[test]
+    fn as_root_release_waits_for_the_volume_and_holds_a_leftover() {
+        use crate::admin::vmquota::FsQuota;
+        let Some(base) = std::env::var_os("K2_VMQ_DIR").map(PathBuf::from) else {
+            eprintln!("skipped: K2_VMQ_DIR (an XFS with prjquota and usrquota) is not set");
+            return;
+        };
+        // SAFETY: plain getter.
+        assert_eq!(unsafe { libc::geteuid() }, 0, "the root test needs root");
+        let f = fx_in(&base, "root");
+        let fsq = FsQuota::open(&f.cfg.data_dir).unwrap();
+        let q = Quiet::default();
+        let h = VmHost {
+            quota: &fsq,
+            ids: root_ids,
+            ..host(&f, &q)
+        };
+        let ids = root_ids(VmUids { vmm: 0, worker: 0, gid: 0 });
+        let used = || (fsq.used(QuotaKind::Project, ids.gid).unwrap(), fsq.used(QuotaKind::User, ids.vmm).unwrap());
+        assert_eq!(used(), (0, 0), "ids in use on this box");
+        let release_until_done = |k: &str| {
+            let t = Instant::now();
+            let mut stopping = Vec::new();
+            loop {
+                match rel(&h, k).unwrap() {
+                    VmRelease::Released { .. } => return (t.elapsed(), stopping),
+                    VmRelease::Stopping { why } => stopping.push(why),
+                }
+                assert!(t.elapsed() < Duration::from_secs(10), "{stopping:?}");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        };
+
+        // 1. Start, the VMM fills its own file (as the jailer's VMM could),
+        // release at once.
+        let o = op(&f, &key(50));
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        let j = f.cfg.data_dir.join("jail/firecracker").join(&o.start.key).join("root");
+        let x = std::fs::File::create(j.join("x")).unwrap();
+        x.set_len(0).unwrap();
+        std::io::Write::write_all(&mut &x, &vec![7u8; 32 << 20]).unwrap();
+        x.sync_all().unwrap();
+        // SAFETY: fchown on our fd.
+        assert_eq!(unsafe { libc::fchown(x.as_raw_fd(), ids.vmm, ids.gid) }, 0);
+        drop(x);
+        eprintln!("before the release: project/uid hold {:?}", used());
+        let (took, stopping) = release_until_done(&o.start.key);
+        eprintln!("released in {took:?}; stopping answers before it: {}: {:?}", stopping.len(), stopping.first());
+        assert_eq!(used(), (0, 0));
+
+        // 2. A leftover file of the VMM's uid outside the jail.
+        let o = op(&f, &key(51));
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        let left = f.cfg.data_dir.join("leftover");
+        let l = std::fs::File::create(&left).unwrap();
+        std::io::Write::write_all(&mut &l, &vec![7u8; 1 << 20]).unwrap();
+        l.sync_all().unwrap();
+        // SAFETY: fchown on our fd.
+        assert_eq!(unsafe { libc::fchown(l.as_raw_fd(), ids.vmm, ids.gid) }, 0);
+        drop(l);
+        let VmRelease::Stopping { why } = rel(&h, &o.start.key).unwrap() else {
+            panic!("released with a leftover")
+        };
+        eprintln!("with a leftover: {why}");
+        assert!(why.contains(&format!("uid {} holds", ids.vmm)), "{why}");
+        freeing().lock().unwrap().get_mut(&o.start.key).unwrap().0 -= Duration::from_secs(FREEING_LOUD_SECS + 1);
+        let VmRelease::Stopping { why } = rel(&h, &o.start.key).unwrap() else {
+            panic!()
+        };
+        eprintln!("past the bound (logged once, above): {why}");
+        assert!(freeing().lock().unwrap()[&o.start.key].1);
+        assert!(crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE))
+            .unwrap()
+            .live(&o.start.key)
+            .is_some());
+        std::fs::remove_file(&left).unwrap();
+        let (took, _) = release_until_done(&o.start.key);
+        eprintln!("leftover removed: released in {took:?}");
+        assert_eq!(used(), (0, 0));
     }
 
     /// A release that can't give the cache back keeps the lease (and the

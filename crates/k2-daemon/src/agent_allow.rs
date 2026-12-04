@@ -62,7 +62,9 @@ pub(crate) struct Route {
     pub view: View,
     /// Also served on the cell socket (an agent verb).
     pub cell: bool,
-    /// The audit row it comes from.
+    /// The audit row it comes from (for people reading the table; the
+    /// tests check every route names one).
+    #[allow(dead_code)]
     pub row: &'static str,
 }
 

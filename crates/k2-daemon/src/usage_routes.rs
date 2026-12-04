@@ -77,8 +77,10 @@ fn project_path(project_id: &str) -> Option<String> {
     k2_core::db::schema::Project::get(&conn, project_id).ok().map(|p| p.path).filter(|p| !p.is_empty())
 }
 
-/// The gate (Q3). `Err` is the refusal to send.
-pub fn access(who: &Who, path: &str) -> Result<Scope, CliResponse> {
+/// The gate (Q3). `Err` is the refusal to send. Every route of this module
+/// has the same gate since 0.47.1 (an agent refreshes too); the path stays
+/// in the signature for the callers.
+pub fn access(who: &Who, _path: &str) -> Result<Scope, CliResponse> {
     match who {
         Who::Owner => Ok(Scope::Full),
         Who::Login { role, .. } if *role >= Role::Admin => Ok(Scope::Full),

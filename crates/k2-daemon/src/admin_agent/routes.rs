@@ -38,8 +38,11 @@ pub const RULES: &str = "/cli/admin-agent/rules";
 /// A person adds, accepts, rejects or removes a rule (the Owner).
 pub const RULES_EDIT: &str = "/cli/admin-agent/rules/edit";
 
+/// The Owner frees a folder and handle an admin agent's retire held (C-8.4).
+pub const RELEASE: &str = "/cli/admin-agent/release";
+
 /// The people's routes.
-pub const PEOPLE_ROUTES: &[&str] = &[BETA, SWITCH, LIST, SETUP, UNDO, RULES, RULES_EDIT];
+pub const PEOPLE_ROUTES: &[&str] = &[BETA, SWITCH, LIST, SETUP, UNDO, RULES, RULES_EDIT, RELEASE];
 
 /// Every route this family has, the people's and the admin agent's own
 /// (the off-state walk visits each).
@@ -193,7 +196,7 @@ pub fn handle(path: &str, req: Request<'_>) -> CliResponse {
     }
     if !method_ok(path, req.is_post) {
         return match path {
-            SWITCH | SETUP | UNDO | RULES_EDIT => method_not_allowed("this is a POST"),
+            SWITCH | SETUP | UNDO | RULES_EDIT | RELEASE => method_not_allowed("this is a POST"),
             LIST | RULES => method_not_allowed("this is a GET"),
             _ => CliResponse::not_found(),
         };
@@ -225,6 +228,7 @@ pub fn handle(path: &str, req: Request<'_>) -> CliResponse {
         UNDO => undo(&who, &req),
         RULES => rules(&req),
         RULES_EDIT => rules_edit(&who, &req),
+        RELEASE => release(&who, &req),
         _ => list(),
     };
     r.unwrap_or_else(|e| e)
@@ -237,7 +241,7 @@ pub fn method_ok(path: &str, is_post: bool) -> bool {
     }
     match path {
         BETA => true,
-        SWITCH | SETUP | UNDO | RULES_EDIT => is_post,
+        SWITCH | SETUP | UNDO | RULES_EDIT | RELEASE => is_post,
         LIST | RULES => !is_post,
         _ => false,
     }
@@ -324,6 +328,22 @@ fn undo(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
     Ok(ok(json!({ "ok": true, "action": id, "changed": true, "workspace": ws.handle, "switch": switch, "value": !value })))
 }
 
+/// `POST /cli/admin-agent/release {name}`: the Owner (the owner token or an
+/// Owner login; an Admin never) frees a folder and handle an admin agent's
+/// retire held (C-8.4), logged.
+fn release(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
+    let m = body_of(req.body, &["name"]).map_err(|r| r.response())?;
+    owner(who).map_err(|r| r.response())?;
+    let name = str_of(&m, "name").ok_or_else(|| Refusal::new(400, "usage", "name the handle or folder to release").response())?;
+    let freed = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        core::release_name(&conn, name, &who.audit_user(), now()).map_err(|e| CliResponse::internal_error(e.to_string()))?
+    };
+    audit(who, &format!("release {name} freed={freed}"), req.ingress);
+    Ok(ok(json!({ "ok": true, "name": name, "released": freed > 0 })))
+}
+
 /// `GET /cli/admin-agent/rules?workspace=`: an admin agent's learned
 /// policy, every rule with its state (an Owner or Admin reads it).
 fn rules(req: &Request<'_>) -> Result<CliResponse, CliResponse> {
@@ -361,8 +381,21 @@ fn rules_edit(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> 
         Some("remove") => (core::remove_rule(&conn, &ws, need_id()?, &by, at).map_err(bad)?, id),
         other => return Err(Refusal::new(400, "bad_request", format!("op is add, accept, reject or remove (got {other:?})")).response()),
     };
+    let text = rule.and_then(|id| core::rules_of(&conn, &ws, true).ok()?.into_iter().find(|r| r.id == id)).map(|r| r.text);
     drop(conn);
     audit(who, &format!("rules {ws} {} {}", str_of(&m, "op").unwrap_or("-"), rule.unwrap_or(0)), req.ingress);
+    // The admin agent hears it (a message from K2, never its person's
+    // words): an accepted rule is a source it may name from now on.
+    if changed {
+        if let (Some(id), Some(text)) = (rule, text) {
+            let what = match str_of(&m, "op") {
+                Some("add") | Some("accept") => format!("Your person accepted rule {id} for your policy: \u{201c}{text}\u{201d}. Name it as --source policy:{id}."),
+                Some("reject") => format!("Your person rejected the rule you proposed ({id}): \u{201c}{text}\u{201d}. Until they say otherwise, ask them first for that."),
+                _ => format!("Your person removed rule {id} from your policy: \u{201c}{text}\u{201d}. Ask them first for that from now on."),
+            };
+            crate::apps::alerts::notify(&ws, &format!("[{} admin agent policy] {what}", k2_core::brand::PRODUCT_NAME));
+        }
+    }
     Ok(ok(json!({ "ok": true, "workspace": ws, "id": rule, "changed": changed })))
 }
 

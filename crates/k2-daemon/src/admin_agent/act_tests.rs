@@ -136,8 +136,16 @@ fn a_loosening_needs_its_persons_words_or_its_policy_and_is_recorded_and_undoabl
     provenance::set_for_tests(w.me.session_id(), Input::Reader);
     let (s, v) = set_as(&w.me, body(Some(&format!("policy:{rule}"))));
     assert_eq!((s, code(&v)), (409, code::POLICY_UNKNOWN), "{v}");
+    let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::<(String, String)>::new()));
+    let h = heard.clone();
+    crate::apps::alerts::set_sink(Some(Box::new(move |ws: &str, text: &str| h.lock().expect("sink").push((ws.to_string(), text.to_string())))));
     let (s, v) = call(routes::RULES_EDIT, Caller::Owner, true, json!({ "workspace": w.me.workspace_id(), "op": "accept", "id": rule }));
+    crate::apps::alerts::set_sink(None);
     assert_eq!((s, v["changed"].as_bool()), (200, Some(true)), "{v}");
+    let heard = heard.lock().expect("sink").clone();
+    assert_eq!(heard.len(), 1, "the admin agent hears the rule was accepted: {heard:?}");
+    assert_eq!(heard[0].0, w.me.workspace_id());
+    assert!(heard[0].1.contains(&format!("--source policy:{rule}")), "{heard:?}");
     let (s, v) = set_as(&w.me, body(Some(&format!("policy:{rule}"))));
     assert_eq!(s, 200, "{v}");
     assert!(gardens(&w.b));
@@ -342,3 +350,107 @@ fn a_refused_owner_check_turns_nothing_on() {
 }
 
 use crate::vault_routes::presence;
+
+fn act_as(f: fn(&AdminAgentCaller, &[u8]) -> Result<CliResponse, CliResponse>, me: &AdminAgentCaller, body: Value) -> (u16, Value) {
+    let r = match f(me, body.to_string().as_bytes()) {
+        Ok(r) | Err(r) => r,
+    };
+    (r.status[..3].parse().expect("status"), serde_json::from_str(&r.body).unwrap_or_else(|_| panic!("json: {}", r.body)))
+}
+
+fn enabled_heartbeats(path: &str) -> Vec<String> {
+    k2_core::heartbeats::k2_heartbeat_list(path.to_string()).expect("list").into_iter().filter(|h| h.enabled).map(|h| h.name).collect()
+}
+
+/// §3.1 pause: a managed agent's heartbeats go off (a tightening, no
+/// source needed), told to the owner; never another admin agent. Bite:
+/// skip the heartbeat loop and `heartbeatsPaused` stays empty.
+#[test]
+fn pause_turns_a_managed_agents_heartbeats_off() {
+    let w = world();
+    let b_path = crate::sidecar_routes::workspace_by_id(&w.b).expect("b").path;
+    k2_core::heartbeats::k2_heartbeat_add(b_path.clone(), "triage".into(), "heartbeat".into(), r#"{"interval_secs":3600}"#.into()).expect("a heartbeat");
+    assert_eq!(enabled_heartbeats(&b_path), vec!["triage".to_string()]);
+    let (s, v) = act_as(pause, &w.me, json!({ "workspace": w.b, "why": "it keeps failing its builds" }));
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["heartbeatsPaused"], json!(["triage"]));
+    assert!(enabled_heartbeats(&b_path).is_empty(), "off");
+    assert!(notices_for(&w.b).iter().any(|t| t.contains("paused")), "told");
+    let (c, _) = seed(&w._e, "cee");
+    flag(&c, true);
+    let (s, v) = act_as(pause, &w.me, json!({ "workspace": c, "why": "x" }));
+    assert_eq!((s, code(&v)), (403, codes::TARGET_IS_ADMIN), "{v}");
+    let (s, v) = act_as(pause, &w.me, json!({ "workspace": w.b }));
+    assert_eq!((s, code(&v)), (400, "usage"), "a reason is required: {v}");
+}
+
+/// §3.1 hire: needs a source (its person or a rule), never inside or
+/// around another agent's folder, never at a name a retire holds. Made,
+/// it has no switches and is in the admin agent's lineage. Bite: drop the
+/// nested check and the first refusal goes red.
+#[test]
+fn hire_makes_an_agent_with_no_switches_inside_the_guards() {
+    let w = world();
+    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    let inside = std::path::Path::new(&w.kes_path).join("helper").to_string_lossy().to_string();
+    let (s, v) = act_as(hire, &w.me, json!({ "dir": inside, "why": "a helper", "source": "person" }));
+    assert_eq!((s, code(&v)), (409, "admin_hire_nested"), "{v}");
+    let dir = w._e.home.path().join("hired-one").to_string_lossy().to_string();
+    let (s, v) = act_as(hire, &w.me, json!({ "dir": dir, "why": "a helper" }));
+    assert_eq!((s, code(&v)), (400, code::SOURCE_REQUIRED), "{v}");
+    let (s, v) = act_as(hire, &w.me, json!({ "dir": "relative/path", "why": "x", "source": "person" }));
+    assert_eq!(s, 400, "{v}");
+    let (s, v) = act_as(hire, &w.me, json!({ "dir": dir, "why": "a helper for the sales Garden", "source": "person" }));
+    assert_eq!(s, 200, "{v}");
+    let new_id = v["workspace"].as_str().expect("its id").to_string();
+    assert!(!gardens(&new_id) && !k2_core::workspace::settings::agents_can_hire_agents(&new_id), "no switches");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        assert!(core::in_lineage_with(&conn, w.me.workspace_id(), &new_id), "its lineage");
+        assert!(!core::agent_flag(&conn, &new_id).expect("read"), "never an admin agent");
+    }
+}
+
+/// §3.1 retire: never forced; the folder and handle stay held (a hire at
+/// that folder is refused) until the Owner releases them; an Admin login
+/// can't. Bite: skip `reserve_name` and the held-name hire goes through.
+#[test]
+fn retire_holds_the_name_until_the_owner_releases_it() {
+    let w = world();
+    let ws = crate::sidecar_routes::workspace_by_id(&w.b).expect("b");
+    let (s, v) = act_as(retire, &w.me, json!({ "workspace": w.b, "why": "its job is done" }));
+    assert_eq!(s, 200, "{v}");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        assert!(core::name_reserved(&conn, &ws.path, &ws.handle), "held");
+    }
+    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    let (s, v) = act_as(hire, &w.me, json!({ "dir": ws.path, "why": "again", "source": "person" }));
+    assert_eq!((s, code(&v)), (409, "admin_hire_name_held"), "{v}");
+    let admin = login("adm", R::Admin);
+    let (s, v) = call(routes::RELEASE, admin, true, json!({ "name": ws.handle }));
+    assert_eq!((s, code(&v)), (403, codes::OWNER_ONLY), "{v}");
+    let (s, v) = call(routes::RELEASE, Caller::Owner, true, json!({ "name": ws.handle }));
+    assert_eq!((s, v["released"].as_bool()), (200, Some(true)), "{v}");
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    assert!(!core::name_reserved(&conn, &ws.path, &ws.handle), "released");
+}
+
+/// §3.1 refresh: a loosening for the notice, so it needs a source; the
+/// note is at most 200 characters; never another admin agent.
+#[test]
+fn refresh_needs_a_source_and_a_short_note() {
+    let w = world();
+    let (s, v) = act_as(refresh, &w.me, json!({ "workspace": w.b, "why": "it is stuck" }));
+    assert_eq!((s, code(&v)), (400, code::SOURCE_REQUIRED), "{v}");
+    let (s, v) = act_as(refresh, &w.me, json!({ "workspace": w.b, "why": "x", "source": "person", "note": "n".repeat(201) }));
+    assert_eq!((s, code(&v)), (400, "note_too_long"), "{v}");
+    let (c, _) = seed(&w._e, "cee");
+    flag(&c, true);
+    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    let (s, v) = act_as(refresh, &w.me, json!({ "workspace": c, "why": "x", "source": "person" }));
+    assert_eq!((s, code(&v)), (403, codes::TARGET_IS_ADMIN), "{v}");
+}

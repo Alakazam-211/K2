@@ -23,6 +23,11 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/admin-agent/undo", Admin),
     get("/cli/admin-agent/rules", Admin),
     post("/cli/admin-agent/rules/edit", Admin),
+    post("/cli/admin-agent/release", Admin),
+    post("/cli/admin-agent/pause", Admin),
+    post("/cli/admin-agent/hire", Admin),
+    post("/cli/admin-agent/retire", Admin),
+    post("/cli/admin-agent/refresh", Admin),
     // The admin agent's own verbs: its live main session's passport only
     // (`admin_agent::identify`, reached through is_agent_verb); a login is
     // refused in the handler whatever its role.

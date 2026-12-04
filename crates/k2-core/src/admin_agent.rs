@@ -1098,6 +1098,39 @@ pub fn any_admin_agent() -> bool {
     any_admin_agent_with(&conn)
 }
 
+// ── names an admin retire holds (C-8.4) ──────────────────────────────
+
+/// Hold `path` and `handle` after an admin agent retired the agent there,
+/// until a person releases them.
+pub fn reserve_name(conn: &Connection, path: &str, handle: &str, by: &str, at: i64) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO admin_agent_reserved_names (path, handle, reserved_by, reserved_at) VALUES (?1, ?2, ?3, ?4)",
+        params![path.trim_end_matches('/'), handle.trim(), by, at],
+    )
+    .map(|_| ())
+}
+
+/// Is `path` or `handle` held (not yet released)? A read error is held.
+pub fn name_reserved(conn: &Connection, path: &str, handle: &str) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM admin_agent_reserved_names WHERE released_at IS NULL AND (path = ?1 OR (handle <> '' AND handle = ?2))",
+        params![path.trim_end_matches('/'), handle.trim()],
+        |_| Ok(()),
+    )
+    .optional()
+    .map(|v| v.is_some())
+    .unwrap_or(true)
+}
+
+/// A person releases a held handle (or path); how many rows it freed.
+pub fn release_name(conn: &Connection, handle_or_path: &str, by: &str, at: i64) -> rusqlite::Result<usize> {
+    let t = handle_or_path.trim();
+    conn.execute(
+        "UPDATE admin_agent_reserved_names SET released_by = ?1, released_at = ?2 WHERE released_at IS NULL AND (handle = ?3 OR path = ?4)",
+        params![by, at, t, t.trim_end_matches('/')],
+    )
+}
+
 // ── identity: self by path (C-8.3) ───────────────────────────────────
 
 /// Path containment counts as self, both ways: `target` equals, contains

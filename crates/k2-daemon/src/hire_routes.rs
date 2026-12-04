@@ -1130,6 +1130,17 @@ fn cli_converge(who: &Who, body: &[u8]) -> CliResponse {
     crate::agent_access::hire_gate::with_notice(r, &left)
 }
 
+/// A K5 Admin Agent's hire (prd-k5-admin-agent-v3 §3.1, `admin_agent::act`):
+/// the same converge as its passport's `k2 agent hire` (create only, its
+/// own lineage in the ledger, never a raised switch), with every switch of
+/// the new agent made off. Its own "hire agents" switch isn't asked: the
+/// admin agent's policy step decided, and checked its main session.
+pub(crate) fn admin_agent_hire(admin_ws: &str, session_id: &str, body: &[u8]) -> CliResponse {
+    let who = Who::Agent { project_id: admin_ws.to_string(), session_id: session_id.to_string() };
+    let (r, left) = crate::agent_access::hire_gate::with_switches_off(|| cli_converge_steps(&who, body));
+    crate::agent_access::hire_gate::with_notice(r, &left)
+}
+
 fn cli_converge_steps(who: &Who, body: &[u8]) -> CliResponse {
     let caller = match who {
         Who::Owner => HireCaller::Owner,

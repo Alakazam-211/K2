@@ -384,6 +384,9 @@ pub fn handle(body: &[u8], caller: &Caller, ingress: &str) -> CliResponse {
                 }
             }
         }
+        // A K5 Admin Agent's refresh (its policy step decided): the line
+        // says it came from that agent, never from the owner.
+        Caller::AdminAgent(a) => agent_name(a.workspace_id()),
         // 0.46.0 stamp rule: the owner's linked username, else `owner`.
         _ => k2_core::person_name::sender_identity_now(k2_core::person_name::Sender::OwnerToken),
     };

@@ -40,12 +40,20 @@ pub const RECORDS: &str = "/cli/admin-agent/records";
 pub const LIMITS: &str = "/cli/admin-agent/limits";
 pub const POLICY: &str = "/cli/admin-agent/policy";
 pub const POLICY_PROPOSE: &str = "/cli/admin-agent/policy/propose";
+pub const PAUSE: &str = "/cli/admin-agent/pause";
+pub const HIRE: &str = "/cli/admin-agent/hire";
+pub const RETIRE: &str = "/cli/admin-agent/retire";
+pub const REFRESH: &str = "/cli/admin-agent/refresh";
 
 /// The admin agent's routes, and whether each is a POST.
 pub const ROUTES: &[(&str, bool)] = &[
     (AGENTS, false),
     (SHOW, false),
     (SET, true),
+    (PAUSE, true),
+    (HIRE, true),
+    (RETIRE, true),
+    (REFRESH, true),
     (CARDS, false),
     (ANSWER, true),
     (RECORDS, false),
@@ -123,6 +131,10 @@ pub(crate) fn handle(path: &str, caller: &Caller, is_post: bool, body: &[u8], qu
         AGENTS => agents(&me),
         SHOW => show(&me, query),
         SET => set(&me, body),
+        PAUSE => pause(&me, body),
+        HIRE => hire(&me, body),
+        RETIRE => retire(&me, body),
+        REFRESH => refresh(&me, body),
         CARDS => cards(&me),
         ANSWER => answer(&me, body),
         RECORDS => records(&me, query),
@@ -593,3 +605,241 @@ fn propose(me: &AdminAgentCaller, body: &[u8]) -> Result<CliResponse, CliRespons
 #[cfg(test)]
 #[path = "act_tests.rs"]
 mod tests;
+
+// ── pause, hire, retire, refresh (§3.1) ──────────────────────────────
+
+/// The policy step every §3.1 verb takes, as `set` does: the row in `dir`,
+/// the source (required when `needs_source`), the caps. `Ok(source)`; a
+/// refusal is logged and answered. A card row has no card for these
+/// verbs: a person does it.
+#[allow(clippy::too_many_arguments)]
+fn step_policy(me: &AdminAgentCaller, target: &str, writer: &str, kind: &str, needs_source: bool, why: &str, m: &Map<String, Value>, at: i64) -> Result<Option<String>, CliResponse> {
+    let log = |outcome: &str, source: Option<&str>| {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let _ = core::log_action(&conn, &core::NewAction { admin: me.workspace_id(), target, kind, writer, outcome, why, source, at, ..Default::default() });
+    };
+    let ticks = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        core::ticks_of(&conn, me.workspace_id())
+    };
+    match core::may(writer, Dir::On, core::Target::Managed, &ticks) {
+        Decision::Apply => {}
+        Decision::TargetIsAdmin => {
+            log("refused:target_is_admin_agent", None);
+            return Err(super::target_is_admin_refusal());
+        }
+        Decision::PersonOnly | Decision::Card => {
+            log(&format!("refused:{}", codes::PERSON_ONLY), None);
+            return Err(person_only(writer, Dir::On));
+        }
+    }
+    let source = if needs_source {
+        match source_of(me, str_of(m, "source")) {
+            Ok(s) => Some(s),
+            Err(r) => {
+                log(&format!("refused:{}", r.code.unwrap_or("source")), None);
+                return Err(r.response());
+            }
+        }
+    } else {
+        str_of(m, "source").and_then(Source::parse).map(|s| match s {
+            Source::Person => "person".to_string(),
+            Source::Policy(id) => format!("policy:{id}"),
+        })
+    };
+    let check = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        core::check_caps(&conn, me.workspace_id(), target, kind, at)
+    };
+    match check {
+        CapCheck::Burst(lim) => Err(burst(me, lim, target, writer, at)),
+        CapCheck::Over(lim) => {
+            log(&format!("refused:{}", code::CAP), source.as_deref());
+            Err(Refusal::new(429, code::CAP, format!("past your {} cap: wait, or ask your person", lim.name)).response())
+        }
+        CapCheck::Ok => Ok(source),
+    }
+}
+
+fn log_applied(me: &AdminAgentCaller, target: &str, kind: &str, writer: &str, why: &str, source: Option<&str>, at: i64) -> i64 {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    core::log_action(&conn, &core::NewAction { admin: me.workspace_id(), target, kind, writer, outcome: "applied", why, source, at, ..Default::default() }).unwrap_or(0)
+}
+
+fn why_of(m: &Map<String, Value>) -> Result<&str, CliResponse> {
+    str_of(m, "why").ok_or_else(|| Refusal::new(400, "usage", "say why in one line: --why \"…\"").response())
+}
+
+/// `POST /cli/admin-agent/pause {workspace, why, source?}`: a managed
+/// agent's heartbeats off and its main session stopped (a tightening;
+/// the owner is told, C-11.4).
+fn pause(me: &AdminAgentCaller, body: &[u8]) -> Result<CliResponse, CliResponse> {
+    let m = body_of(body, &["workspace", "why", "source"]).map_err(|r| r.response())?;
+    let why = why_of(&m)?;
+    let ws = managed_target(me, str_of(&m, "workspace").unwrap_or(""))?;
+    let at = now();
+    let source = step_policy(me, &ws.id, "heartbeat.pause", core::kind::TIGHTEN, false, why, &m, at)?;
+    let caller = Caller::AdminAgent(me.clone());
+    let mut paused = Vec::new();
+    for hb in k2_core::heartbeats::k2_heartbeat_list(ws.path.clone()).unwrap_or_default().into_iter().filter(|h| h.enabled) {
+        let r = crate::heartbeat_other::handle(None, Some(&ws.id), &hb.name, false, &caller, "admin-agent");
+        if r.status.starts_with("200") {
+            paused.push(hb.name);
+        }
+    }
+    let stopped = match crate::v2_session_map::unregister(&crate::canonical_session::canonical_key_for(&ws.id)) {
+        Some(s) => {
+            s.kill();
+            true
+        }
+        None => false,
+    };
+    let id = log_applied(me, &ws.id, core::kind::TIGHTEN, "heartbeat.pause", why, source.as_deref(), at);
+    let undo = if paused.is_empty() {
+        "Its next message or heartbeat starts it again.".to_string()
+    } else {
+        format!("Resume its heartbeats: `{} heartbeat enable <name> --workspace {}` ({}).", k2_core::brand::CLI_NAME, ws.handle, paused.join(", "))
+    };
+    notice::acted(me, &ws.id, &format!("paused {}", super::name_of(&ws.id)), why, source.as_deref(), &undo);
+    Ok(ok(json!({ "ok": true, "applied": true, "action": id, "workspace": ws.handle, "heartbeatsPaused": paused, "sessionStopped": stopped })))
+}
+
+/// `POST /cli/admin-agent/hire {dir, why, source, template?}`: a new agent
+/// with no switches (its lineage), fenced where this box can fence
+/// (C-3.2), never inside or around another workspace (C-8.3), never at a
+/// name a retire holds (C-8.4), never an admin agent (C-7.5).
+fn hire(me: &AdminAgentCaller, body: &[u8]) -> Result<CliResponse, CliResponse> {
+    let m = body_of(body, &["dir", "why", "source", "template"]).map_err(|r| r.response())?;
+    let why = why_of(&m)?;
+    let dir = str_of(&m, "dir").ok_or_else(|| Refusal::new(400, "usage", "name the new agent's folder: <dir>").response())?;
+    let abs = std::path::Path::new(dir);
+    if !abs.is_absolute() {
+        return Err(Refusal::new(400, "usage", "the folder is an absolute path").response());
+    }
+    let handle = abs.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    // C-8.3: never inside, around or at another workspace (itself included).
+    let (nested, held) = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let paths: Vec<String> = conn
+            .prepare("SELECT path FROM projects")
+            .and_then(|mut st| st.query_map([], |r| r.get::<_, String>(0)).map(|it| it.filter_map(Result::ok).collect()))
+            .unwrap_or_default();
+        (paths.iter().any(|p| core::same_or_nested(std::path::Path::new(p), abs)), core::name_reserved(&conn, dir, &handle))
+    };
+    let at = now();
+    if nested || held {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let outcome = if nested { "refused:nested" } else { "refused:name_held" };
+        let _ = core::log_action(&conn, &core::NewAction { admin: me.workspace_id(), target: dir, kind: core::kind::HIRE, writer: "agent.hire", outcome, why, at, ..Default::default() });
+        return Err(if nested {
+            Refusal::new(409, "admin_hire_nested", "that folder is inside (or around) another agent's folder: pick a folder of its own").response()
+        } else {
+            Refusal::new(409, "admin_hire_name_held", "an agent you retired held that folder or name: a person releases it first").response()
+        });
+    }
+    let source = step_policy(me, dir, "agent.hire", core::kind::HIRE, true, why, &m, at)?;
+    let mut req = json!({ "path": dir });
+    if let Some(t) = str_of(&m, "template") {
+        req["template"] = json!(t);
+    }
+    let r = crate::hire_routes::admin_agent_hire(me.workspace_id(), me.session_id(), req.to_string().as_bytes());
+    if !r.status.starts_with("200") {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let _ = core::log_action(&conn, &core::NewAction { admin: me.workspace_id(), target: dir, kind: core::kind::HIRE, writer: "agent.hire", outcome: "refused:hire", why, source: source.as_deref(), at, ..Default::default() });
+        return Err(r);
+    }
+    let v: Value = serde_json::from_str(&r.body).unwrap_or(Value::Null);
+    let new_id = v["id"].as_str().unwrap_or("").to_string();
+    // C-3.2: fenced where this box can fence; a hire that can't be is
+    // reported (it stays off every switch).
+    let mut fenced = false;
+    if super::box_can_fence() {
+        let ws = crate::sidecar_routes::workspace_by_id(&new_id);
+        let r = ws.as_ref().map(|w| {
+            let t = super::ticket::Ticket { admin: me.workspace_id().into(), toggle: "fence".into(), workspace_id: new_id.clone(), value: true };
+            super::ticket::with_ticket(t, || crate::agent_access::write_switch(&Answerer::AdminAgent(me.clone()), "fence", w, None, true, "admin-agent"))
+        });
+        match r {
+            Some(r) if r.status.starts_with("200") => fenced = true,
+            _ => return Err(Refusal::new(409, "admin_hire_needs_fence", "the agent was made, but this server couldn't fence it: a person fences it (Settings → Workspaces / Agents → <agent> → Permissions) or retires it").response()),
+        }
+    }
+    let id = log_applied(me, &new_id, core::kind::HIRE, "agent.hire", why, source.as_deref(), at);
+    notice::acted(
+        me,
+        &new_id,
+        &format!("hired {} (an agent {} hired), with no permissions", super::name_of(&new_id), me.display_name()),
+        why,
+        source.as_deref(),
+        &format!("Retire it: `{} agent retire {}`.", k2_core::brand::CLI_NAME, v["handle"].as_str().unwrap_or(&handle)),
+    );
+    Ok(ok(json!({ "ok": true, "applied": true, "action": id, "workspace": new_id, "handle": v["handle"], "path": v["path"], "fenced": fenced })))
+}
+
+/// `POST /cli/admin-agent/retire {workspace, why, source?}`: never with
+/// force; its folder and handle stay held until a person releases them
+/// (C-8.4). Can't be undone from here.
+fn retire(me: &AdminAgentCaller, body: &[u8]) -> Result<CliResponse, CliResponse> {
+    let m = body_of(body, &["workspace", "why", "source"]).map_err(|r| r.response())?;
+    let why = why_of(&m)?;
+    let ws = managed_target(me, str_of(&m, "workspace").unwrap_or(""))?;
+    let at = now();
+    let source = step_policy(me, &ws.id, "agent.retire", core::kind::RETIRE, false, why, &m, at)?;
+    let name = super::name_of(&ws.id);
+    let r = crate::agent_retire::handle_agent_retire(json!({ "q": ws.path, "force": false }).to_string().as_bytes());
+    if !r.status.starts_with("200") {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let _ = core::log_action(&conn, &core::NewAction { admin: me.workspace_id(), target: &ws.id, kind: core::kind::RETIRE, writer: "agent.retire", outcome: "refused:retire", why, source: source.as_deref(), at, ..Default::default() });
+        return Err(r);
+    }
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let _ = core::reserve_name(&conn, &ws.path, &ws.handle, &me.stamp(), at);
+    }
+    let id = log_applied(me, &ws.id, core::kind::RETIRE, "agent.retire", why, source.as_deref(), at);
+    notice::acted(
+        me,
+        me.workspace_id(),
+        &format!("retired {name}"),
+        why,
+        source.as_deref(),
+        &format!("This can't be undone from here. Its folder and handle stay held until you release them: `{} admin-agent release {}`.", k2_core::brand::CLI_NAME, ws.handle),
+    );
+    Ok(ok(json!({ "ok": true, "applied": true, "action": id, "workspace": ws.handle, "retired": true, "held": ws.handle })))
+}
+
+/// `POST /cli/admin-agent/refresh {workspace, why, source, note?}`: a
+/// managed agent's pinned chat starts again, the note (≤ 200 characters,
+/// shown as the admin agent's quoted words, G5) in its opening. Counted as
+/// a loosening (it needs a source and tells the owner).
+fn refresh(me: &AdminAgentCaller, body: &[u8]) -> Result<CliResponse, CliResponse> {
+    let m = body_of(body, &["workspace", "why", "source", "note"]).map_err(|r| r.response())?;
+    let why = why_of(&m)?;
+    let note = str_of(&m, "note").unwrap_or("");
+    if note.chars().count() > 200 {
+        return Err(Refusal::new(400, "note_too_long", "the note is at most 200 characters").response());
+    }
+    let ws = managed_target(me, str_of(&m, "workspace").unwrap_or(""))?;
+    let at = now();
+    let source = step_policy(me, &ws.id, "chat.refresh-other", core::kind::LOOSEN, true, why, &m, at)?;
+    let notes = if note.is_empty() { String::new() } else { format!("{} wrote: \u{201c}{note}\u{201d}", me.display_name()) };
+    let r = crate::chat_refresh::handle(json!({ "workspace": ws.id, "notes": notes }).to_string().as_bytes(), &Caller::AdminAgent(me.clone()), "admin-agent");
+    if !r.status.starts_with("200") {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let _ = core::log_action(&conn, &core::NewAction { admin: me.workspace_id(), target: &ws.id, kind: core::kind::LOOSEN, writer: "chat.refresh-other", outcome: "refused:refresh", why, source: source.as_deref(), at, ..Default::default() });
+        return Err(r);
+    }
+    let id = log_applied(me, &ws.id, core::kind::LOOSEN, "chat.refresh-other", why, source.as_deref(), at);
+    notice::acted(me, &ws.id, &format!("refreshed {}'s pinned chat", super::name_of(&ws.id)), why, source.as_deref(), "This can't be undone from here; the old chat is in its Chat history.");
+    Ok(ok(json!({ "ok": true, "applied": true, "action": id, "workspace": ws.handle })))
+}

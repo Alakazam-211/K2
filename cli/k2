@@ -125941,9 +125941,9 @@ cmd_organization() {
 # ── `k2 admin-agent` — the K5 Admin Agent's switches (people) ────────
 # An agent the owner lets manage other agents' permissions, never another
 # admin agent and never itself. The daemon owns every rule; these are the
-# people's verbs (/cli/admin-agent/{beta,switch,list,setup,undo,rules}) and
-# the admin agent's own (/cli/admin-agent/{agents,show,set,cards,answer,
-# records,limits,policy}).
+# people's verbs (/cli/admin-agent/{beta,switch,list,setup,undo,rules,
+# release}) and the admin agent's own (/cli/admin-agent/{agents,show,set,
+# pause,hire,retire,refresh,cards,answer,records,limits,policy}).
 #
 # Hidden while off. With the server switch off (every server today: the
 # rules it needs aren't in this build) every surface prints today's bytes:
@@ -126020,6 +126020,7 @@ People (a terminal outside K2):
   k2 admin-agent setup [--json]                make the server's lead agent its admin agent (the owner)
   k2 admin-agent list [--json]                 the admin agents
   k2 admin-agent undo <change> [--json]        undo one change it made
+  k2 admin-agent release <handle> [--json]     free a folder and handle a retire held (the owner)
   k2 admin-agent policy <workspace> [--json]   its policy, rule by rule
   k2 admin-agent policy add <workspace> "<rule>"
   k2 admin-agent policy accept|reject|remove <workspace> <id>
@@ -126028,6 +126029,10 @@ The admin agent (its own session):
   k2 admin-agent agents [--json]               the agents it manages and their switches
   k2 admin-agent show <workspace> [--json]
   k2 admin-agent set <workspace> <switch> on|off --why "<one line>" [--source person|policy:<id>] [--core <core>]
+  k2 admin-agent pause <workspace> --why "…" [--source …]      its heartbeats off, its session stopped
+  k2 admin-agent hire <dir> --why "…" --source …  [--template <stored>]   a new agent, no permissions
+  k2 admin-agent retire <workspace> --why "…" [--source …]     never forced; its name stays held
+  k2 admin-agent refresh <workspace> --why "…" --source … [--note "…"]   its pinned chat starts again
   k2 admin-agent cards [--json]                open cards from the agents it manages
   k2 admin-agent answer <request id> allow|deny [--reason "…"]
   k2 admin-agent records [--workspace <ws>] [--tail N] [--json]
@@ -126400,6 +126405,70 @@ _admin_agent_setup() {
     echo "Your server's lead agent manages your other agents' permissions now. You can turn this off any time."
 }
 
+# k2 admin-agent pause|retire|refresh <workspace> --why "…" [--source person|policy:<id>] [--note "…"] [--json]
+# k2 admin-agent hire <dir> --why "…" --source person|policy:<id> [--template <stored>] [--json]
+_admin_agent_act() {
+    local verb="$1" target="" why="" src="" note="" tpl="" json_out=0
+    shift
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            --why) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; why="$2"; shift 2 ;;
+            --source) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; src="$2"; shift 2 ;;
+            --note) [ "$verb" = refresh ] && [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; note="$2"; shift 2 ;;
+            --template) [ "$verb" = hire ] && [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; tpl="$2"; shift 2 ;;
+            -*) echo "Unknown flag: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+            *) if [ -z "$target" ]; then target="$1"; else _admin_agent_usage >&2; exit 2; fi; shift ;;
+        esac
+    done
+    [ -n "$target" ] && [ -n "$why" ] || { _admin_agent_usage >&2; exit 2; }
+    local body
+    body="$(K2_AA_VERB="$verb" K2_AA_T="$target" K2_AA_WHY="$why" K2_AA_SRC="$src" K2_AA_NOTE="$note" K2_AA_TPL="$tpl" python3 -c '
+import json, os
+e = os.environ
+v = {("dir" if e["K2_AA_VERB"] == "hire" else "workspace"): e["K2_AA_T"], "why": e["K2_AA_WHY"]}
+for k, n in (("source", "K2_AA_SRC"), ("note", "K2_AA_NOTE"), ("template", "K2_AA_TPL")):
+    if e[n]:
+        v[k] = e[n]
+print(json.dumps(v))')"
+    _compute_call POST "/cli/admin-agent/$verb" "$body"
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    printf '%s' "$_CP_BODY" | K2_AA_VERB="$verb" python3 -c '
+import json, os, sys
+v = json.load(sys.stdin)
+verb = os.environ["K2_AA_VERB"]
+if verb == "pause":
+    print("Paused %s: %d heartbeat(s) off%s (change %s). Your person was told." % (v.get("workspace"), len(v.get("heartbeatsPaused") or []), ", its session stopped" if v.get("sessionStopped") else "", v.get("action")))
+elif verb == "hire":
+    print("Hired %s at %s with no permissions%s (change %s). Your person was told." % (v.get("handle"), v.get("path"), ", fenced" if v.get("fenced") else "", v.get("action")))
+elif verb == "retire":
+    print("Retired %s; its folder and handle stay held until a person releases them (change %s). Your person was told." % (v.get("workspace"), v.get("action")))
+else:
+    print("Refreshed %s pinned chat (change %s). Your person was told." % (v.get("workspace"), v.get("action")))'
+}
+
+# k2 admin-agent release <handle|folder> [--json]   (the owner)
+_admin_agent_release() {
+    local name="" json_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            -*) echo "Unknown flag: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+            *) if [ -z "$name" ]; then name="$1"; else _admin_agent_usage >&2; exit 2; fi; shift ;;
+        esac
+    done
+    [ -n "$name" ] || { _admin_agent_usage >&2; exit 2; }
+    _admin_agent_people_only
+    _compute_call POST /cli/admin-agent/release "$(_compute_json K2_CJ_name="$name")" tcp
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    printf '%s' "$_CP_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+print(("Released %s." if v.get("released") else "%s was not held.") % v.get("name"))'
+}
+
 _study_page_admin_agent() {
     cat <<'EOF'
 k2 study admin-agent — an agent that manages your other agents' permissions
@@ -126526,6 +126595,8 @@ cmd_admin_agent() {
                 agents|cards|limits) shift; _admin_agent_get "$sub" "$@" ;;
                 show) shift; _admin_agent_show_one "$@" ;;
                 set) shift; _admin_agent_set "$@" ;;
+                pause|hire|retire|refresh) shift; _admin_agent_act "$sub" "$@" ;;
+                release) shift; _admin_agent_release "$@" ;;
                 answer) shift; _admin_agent_answer "$@" ;;
                 records) shift; _admin_agent_records "$@" ;;
                 *) echo "Unknown admin-agent command: $sub" >&2; _admin_agent_usage >&2; exit 2 ;;

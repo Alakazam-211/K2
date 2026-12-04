@@ -111,6 +111,26 @@ pub(crate) fn changed(me: &AdminAgentCaller, ws: &crate::sidecar_routes::Workspa
     file(me, &ws.id, &title, &body);
 }
 
+/// The owner's notice of a §3.1 action (pause, hire, retire, refresh):
+/// what it did, its reason in its words, what it acted on, the reverse or
+/// "can't be undone from here" (C-11.3). `target` is the workspace the
+/// notice sits on.
+pub(crate) fn acted(me: &AdminAgentCaller, target: &str, did: &str, why: &str, source: Option<&str>, reverse: &str) {
+    let agent = me.display_name();
+    let from = match source {
+        Some("person") => "your message on its Thread".to_string(),
+        Some(p) if p.starts_with("policy:") => format!("its policy, rule {}", &p["policy:".len()..]),
+        _ => "its own judgement".to_string(),
+    };
+    let title = format!("{agent} {did}");
+    let body = format!(
+        "{PRODUCT_NAME} wrote this, not the agent.\n\n{agent}, your {PRODUCT_NAME} Admin Agent, {did}.\n\nIts reason, in its own words: {}\nWhat it acted on: {from}.\n\n{reverse}",
+        quoted(why)
+    );
+    file(me, target, &title, &body);
+    audit(me, &format!("{did} source={}", source.unwrap_or("-")));
+}
+
 /// The burst shut-off: the server switch went off (C-6.4).
 pub(crate) fn burst(me: &AdminAgentCaller, cap: &str) {
     let agent = me.display_name();

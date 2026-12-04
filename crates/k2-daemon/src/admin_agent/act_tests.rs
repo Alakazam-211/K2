@@ -393,14 +393,14 @@ fn hire_makes_an_agent_with_no_switches_inside_the_guards() {
     let w = world();
     provenance::set_for_tests(w.me.session_id(), Input::Person);
     let inside = std::path::Path::new(&w.kes_path).join("helper").to_string_lossy().to_string();
-    let (s, v) = act_as(hire, &w.me, json!({ "dir": inside, "why": "a helper", "source": "person" }));
+    let (s, v) = act_as(super::hire, &w.me, json!({ "dir": inside, "why": "a helper", "source": "person" }));
     assert_eq!((s, code(&v)), (409, "admin_hire_nested"), "{v}");
     let dir = w._e.home.path().join("hired-one").to_string_lossy().to_string();
-    let (s, v) = act_as(hire, &w.me, json!({ "dir": dir, "why": "a helper" }));
+    let (s, v) = act_as(super::hire, &w.me, json!({ "dir": dir, "why": "a helper" }));
     assert_eq!((s, code(&v)), (400, code::SOURCE_REQUIRED), "{v}");
-    let (s, v) = act_as(hire, &w.me, json!({ "dir": "relative/path", "why": "x", "source": "person" }));
+    let (s, v) = act_as(super::hire, &w.me, json!({ "dir": "relative/path", "why": "x", "source": "person" }));
     assert_eq!(s, 400, "{v}");
-    let (s, v) = act_as(hire, &w.me, json!({ "dir": dir, "why": "a helper for the sales Garden", "source": "person" }));
+    let (s, v) = act_as(super::hire, &w.me, json!({ "dir": dir, "why": "a helper for the sales Garden", "source": "person" }));
     assert_eq!(s, 200, "{v}");
     let new_id = v["workspace"].as_str().expect("its id").to_string();
     assert!(!gardens(&new_id) && !k2_core::workspace::settings::agents_can_hire_agents(&new_id), "no switches");
@@ -427,7 +427,7 @@ fn retire_holds_the_name_until_the_owner_releases_it() {
         assert!(core::name_reserved(&conn, &ws.path, &ws.handle), "held");
     }
     provenance::set_for_tests(w.me.session_id(), Input::Person);
-    let (s, v) = act_as(hire, &w.me, json!({ "dir": ws.path, "why": "again", "source": "person" }));
+    let (s, v) = act_as(super::hire, &w.me, json!({ "dir": ws.path, "why": "again", "source": "person" }));
     assert_eq!((s, code(&v)), (409, "admin_hire_name_held"), "{v}");
     let admin = login("adm", R::Admin);
     let (s, v) = call(routes::RELEASE, admin, true, json!({ "name": ws.handle }));

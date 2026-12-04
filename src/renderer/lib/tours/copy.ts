@@ -100,7 +100,7 @@ export const TOUR_WORKSPACE_COPY = {
   openDrawer: 'The drawers hold this agent’s files, its workspace, its past chats and its profile. Click it to open the drawer.',
   files: 'Files is this agent’s folder. Open Files to go on.',
   chats: 'Chats keeps your past conversations with this agent. Open Chats to go on.',
-  chatsList: 'Search them, or continue any one of them.',
+  chatsList: 'Your past chats. Open any one to continue it.',
   agent: 'Agent is this agent’s name, picture and colour. Open Agent to go on.',
   /** Owners and admins can change the switches; everyone else reads them. */
   permissions: (mayChange: boolean): string =>

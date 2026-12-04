@@ -75,6 +75,14 @@ fn http_through_relay(
     http_on(stream, "POST", path, Some(body), extra)
 }
 
+/// How long the helper waits for a response before it fails the test: on
+/// a loaded compute node a response can take longer than the 10 s this
+/// was; one with no answer in 60 s is stuck and fails loudly, named.
+const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A response slower than this is logged as `SLOW-RESPONSE` (`--nocapture`).
+const SLOW_RESPONSE: std::time::Duration = std::time::Duration::from_secs(5);
+
 fn http_on(
     mut stream: TcpStream,
     method: &str,
@@ -82,8 +90,11 @@ fn http_on(
     body: Option<&str>,
     extra: &[&str],
 ) -> Resp {
+    // The request as named in a failure: method and path, never a query.
+    let what = format!("{method} {}", path.split('?').next().unwrap_or(path));
+    let started = std::time::Instant::now();
     stream
-        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .set_read_timeout(Some(READ_TIMEOUT))
         .expect("set read timeout");
     let mut extra_lines = String::new();
     for h in extra {
@@ -107,6 +118,10 @@ fn http_on(
     loop {
         if let Some((r, complete)) = try_parse(&raw) {
             if complete {
+                let took = started.elapsed();
+                if took > SLOW_RESPONSE {
+                    eprintln!("SLOW-RESPONSE {what} took {took:?}");
+                }
                 return r;
             }
         }
@@ -121,7 +136,11 @@ fn http_on(
             {
                 break
             }
-            Err(e) => panic!("read response: {e:?}"),
+            Err(e) => panic!(
+                "{what}: no complete response after {:?} (read timeout {READ_TIMEOUT:?}, {} bytes read): {e:?}",
+                started.elapsed(),
+                raw.len()
+            ),
         }
     }
     match try_parse(&raw) {

@@ -56,6 +56,12 @@ struct Resp {
 /// status + body. Synchronous + dependency-free; the daemon's accept loop
 /// services it on its own spawned task. `body` is `None` for GET (no
 /// Content-Length / body sent), `Some(json)` for POST.
+/// How long the helper waits for a response before it fails the test.
+const READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// A response slower than this is logged as `SLOW-RESPONSE`.
+const SLOW_RESPONSE: std::time::Duration = std::time::Duration::from_secs(5);
+
 fn http(port: u16, method: &str, path_and_query: &str, body: Option<&str>) -> Resp {
     http_with_headers(port, method, path_and_query, body, &[])
 }
@@ -70,9 +76,18 @@ fn http_with_headers(
     body: Option<&str>,
     extra_headers: &[&str],
 ) -> Resp {
-    let mut stream = TcpStream::connect(("127.0.0.1", port)).expect("connect to test daemon");
+    // The request as named in a failure: the method and path, never the
+    // query (it carries the token).
+    let what = format!("{method} {}", path_and_query.split('?').next().unwrap_or(path_and_query));
+    let started = std::time::Instant::now();
+    let mut stream =
+        TcpStream::connect(("127.0.0.1", port)).unwrap_or_else(|e| panic!("{what}: connect to test daemon: {e}"));
+    // 60 s: on a loaded compute node a response can take longer than the
+    // 10 s this was; a request with no answer in 60 s is stuck and fails
+    // loudly below with its name and the time waited. A response over
+    // SLOW_RESPONSE is logged (`--nocapture`) so a slow run shows how slow.
     stream
-        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .set_read_timeout(Some(READ_TIMEOUT))
         .expect("set read timeout");
 
     // NOTE: we deliberately do NOT send `Connection: close`. Some GET
@@ -115,6 +130,10 @@ fn http_with_headers(
     loop {
         if let Some((status, body, set_cookie, complete)) = try_parse(&raw) {
             if complete {
+                let took = started.elapsed();
+                if took > SLOW_RESPONSE {
+                    eprintln!("SLOW-RESPONSE {what} took {took:?}");
+                }
                 return Resp {
                     status,
                     body,
@@ -133,7 +152,11 @@ fn http_with_headers(
             {
                 break
             }
-            Err(e) => panic!("read response: {e:?}"),
+            Err(e) => panic!(
+                "{what}: no complete response after {:?} (read timeout {READ_TIMEOUT:?}, {} bytes read): {e:?}",
+                started.elapsed(),
+                raw.len()
+            ),
         }
     }
     let text = String::from_utf8_lossy(&raw);

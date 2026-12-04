@@ -318,7 +318,11 @@ fn the_owner_setup_step_turns_kessel_on_once() {
     let admin = login("adm", R::Admin);
     let (s, v) = call(routes::SETUP, admin.clone(), true, json!({}));
     assert_eq!((s, code(&v)), (403, codes::OWNER_ONLY), "{v}");
-    assert_eq!(super::super::routes::kessel_step(&admin, None)["error"]["code"], codes::OWNER_ONLY);
+    // Refused by the setup step itself, before any owner check is asked
+    // (the check's own owner rule is a second wall behind it).
+    let step = super::super::routes::kessel_step(&admin, None);
+    assert_eq!(step["error"]["code"], codes::OWNER_ONLY, "{step}");
+    assert!(step["error"]["hint"].as_str().expect("hint").starts_with("only the server's owner turns"), "refused by the step, not the check: {step}");
     assert!(!stored_server() && !stored_flag(&k));
     let (s, v) = call(routes::SETUP, Caller::Owner, true, json!({}));
     assert_eq!(s, 200, "{v}");

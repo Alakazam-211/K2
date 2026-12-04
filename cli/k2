@@ -2414,7 +2414,8 @@ fi
 # `k2 zen guide` is static pages, and `k2 zen` / `k2 zen help` / any
 # `k2 zen ... --help` only print help (prd-zen-freeform-chrome FC55):
 # none of them talks to the daemon. Neither do `k2 zen widget grant` and
-# `revoke`, which only say there are no widget permissions.
+# `revoke`, which only say there are no widget permissions (Rosson
+# 2026-10-08).
 if [ "${1:-}" = "zen" ]; then
     case "${2:-}" in
         ""|guide|help|--help|-h) _skip_conn_gate=1 ;;

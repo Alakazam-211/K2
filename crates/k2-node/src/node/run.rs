@@ -1549,6 +1549,10 @@ impl Node {
         // hold the slot until the wall clock; a silent fuzzer that works
         // keeps running).
         let stall_ms = a.plan.stall_secs.filter(|s| *s > 0).map(|s| s.saturating_mul(1000));
+        // The disk guard's warning near the budget (disk.rs): this runner
+        // is its journal's one writer, so it takes the line itself.
+        let mut disk_note_tick = tokio::time::interval(super::disk::DISK_NOTE_TICK);
+        disk_note_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut stall_tick = tokio::time::interval(Duration::from_millis(stall_ms.map(|m| (m / 4).clamp(50, 1000)).unwrap_or(1000)));
         stall_tick.tick().await;
         // The usage tick (CE-14, the stall rule's CPU, the macOS cap):
@@ -1592,6 +1596,12 @@ impl Node {
                 _ = tokio::time::sleep_until(deadline) => {
                     ended_by = Some(StopReason { state: JobState::Timeout, reason: "timeout".into() });
                     break;
+                }
+                _ = disk_note_tick.tick() => {
+                    if let Some(w) = self.take_disk_warning(t.slot, &job, gen) {
+                        let _ = journal.lock().unwrap().append(k2_node_proto::frames::LogStream::Sys, format!("[k2-node] {w}\n").as_bytes());
+                        t.ship.notify_one();
+                    }
                 }
                 _ = stall_tick.tick(), if stall_ms.is_some() => {
                     let now_ms = t0.elapsed().as_millis() as u64;

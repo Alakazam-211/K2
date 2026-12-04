@@ -24,7 +24,11 @@
 //!     owner granted) its job stops, `failed / disk_budget`
 //!     ([`DISK_BUDGET`]; the detail names the budget and the size), and
 //!     the slot is evicted when the job ends. Between the cap and the
-//!     budget the job runs on and the slot is evicted when it ends.
+//!     budget the job runs on and the slot is evicted when it ends. The
+//!     first walk at [`NEAR_BUDGET_PERCENT`] of the budget or more puts one
+//!     `[k2-node] disk warning` line in the job's own log (its runner
+//!     writes it, [`Node::take_disk_warning`]), so a build sees it coming
+//!     before it stops.
 //!   - **Job end** ([`Node::after_slot_use`]): a slot over the cap is
 //!     evicted (no second walk when the run already measured it over),
 //!     then idle slots least recently used first.
@@ -154,6 +158,32 @@ pub struct Held {
     pub over_cap: bool,
     /// Stopped for [`DISK_BUDGET`]: the detail for its row.
     pub stopped: Option<String>,
+    /// Walked at [`NEAR_BUDGET_PERCENT`] of the budget or more: said once.
+    pub near_said: bool,
+    /// That warning, until the job's runner takes it into its log.
+    pub near: Option<String>,
+}
+
+/// A held slot this far into the node's whole disk budget gets one warning
+/// line in its job's log (the Kessel Steward's ask, 12-03).
+pub const NEAR_BUDGET_PERCENT: u64 = 85;
+/// How often a running job's runner asks for that warning (a map lookup).
+pub const DISK_NOTE_TICK: Duration = Duration::from_secs(2);
+
+/// Is `bytes` at least [`NEAR_BUDGET_PERCENT`] of `budget`, and not past it?
+pub fn near_budget(bytes: u64, budget: u64) -> bool {
+    budget > 0 && bytes <= budget && (bytes as u128) * 100 >= (budget as u128) * (NEAR_BUDGET_PERCENT as u128)
+}
+
+/// The warning line (without `[k2-node] `).
+pub fn near_budget_detail(bytes: u64, budget: u64) -> String {
+    let pct = ((bytes as u128) * 100 / (budget.max(1) as u128)) as u64;
+    format!(
+        "disk warning: this job's warm target slot is {}, {pct}% of the node's whole disk budget of {}; at {} the node stops the job (failed / disk_budget). If it is still growing, build less in one job (split it with --shards, fewer test binaries, debug info off)",
+        gib(bytes),
+        gib(budget),
+        gib(budget)
+    )
 }
 
 /// What the node keeps beside a warm slot (`.target-<n>.k2meta`,
@@ -523,7 +553,7 @@ impl Node {
         }
         let kept = if gone { 0 } else { bytes };
         write_slot_meta(&project, n, &SlotMeta { server_slot: t.slot, workspace: workspace.to_string(), job: job.to_string(), generation, used_at: self.now(), bytes: kept });
-        self.slot_holds.lock().unwrap().insert(l.dir.clone(), Held { slot: t.slot, job: job.to_string(), generation, measured: None, over_cap: false, stopped: None });
+        self.slot_holds.lock().unwrap().insert(l.dir.clone(), Held { slot: t.slot, job: job.to_string(), generation, measured: None, over_cap: false, stopped: None, near_said: false, near: None });
         lines
     }
 
@@ -560,7 +590,14 @@ impl Node {
 
     /// An adopted job holds its slot again (update continuity).
     pub(crate) fn rehold_slot(&self, dir: PathBuf, server: Slot, job: &str, generation: u32) {
-        self.slot_holds.lock().unwrap().insert(dir, Held { slot: server, job: job.to_string(), generation, measured: None, over_cap: false, stopped: None });
+        self.slot_holds.lock().unwrap().insert(dir, Held { slot: server, job: job.to_string(), generation, measured: None, over_cap: false, stopped: None, near_said: false, near: None });
+    }
+
+    /// The disk warning for this job's log, once ([`NEAR_BUDGET_PERCENT`]):
+    /// its runner asks every few seconds and writes it into its own
+    /// journal (the one writer of that journal).
+    pub(crate) fn take_disk_warning(&self, server: Slot, job: &str, generation: u32) -> Option<String> {
+        self.slot_holds.lock().unwrap().values_mut().find(|h| h.slot == server && h.job == job && h.generation == generation).and_then(|h| h.near.take())
     }
 
     /// The `disk_budget` detail of a job the busy-slot pass stopped.
@@ -602,6 +639,11 @@ impl Node {
                 h.measured = Some(Measured { at: Instant::now(), took, bytes, free });
                 let newly = bytes > cap && !h.over_cap;
                 h.over_cap |= bytes > cap;
+                if near_budget(bytes, budget) && !h.near_said {
+                    h.near_said = true;
+                    h.near = Some(near_budget_detail(bytes, budget));
+                    crate::nlog!("warm slot {}: {}, {}% of the node's whole disk budget of {}: job {} (slot {}) warned", dir.display(), gib(bytes), NEAR_BUDGET_PERCENT, gib(budget), h.job, h.slot);
+                }
                 (h.slot, h.job.clone(), h.generation, newly)
             };
             if bytes > budget {
@@ -1906,6 +1948,64 @@ mod tests {
         let said = b"evicted before this job";
         assert!(log.windows(said.len()).any(|w| w == said), "the job's log says why it builds cold");
         assert!(slot.exists() && !slot.join("old").exists(), "under the cap after it: it stays warm");
+    }
+
+    #[test]
+    fn near_the_budget_is_85_to_100_percent() {
+        assert!(!near_budget(84, 100) && near_budget(85, 100) && near_budget(100, 100) && !near_budget(101, 100));
+        assert!(!near_budget(0, 0), "no budget, no warning");
+        assert!(near_budget(255 * GIB, 300 * GIB) && !near_budget(254 * GIB, 300 * GIB));
+        let d = near_budget_detail(270 * GIB, 300 * GIB);
+        assert!(d.starts_with("disk warning: ") && d.contains("270 GiB, 90%") && d.contains("budget of 300 GiB"), "{d}");
+    }
+
+    /// The disk warning: a running job's slot at 85% of the budget or more
+    /// gets one line in its own log and runs on; under 85% it gets none.
+    #[tokio::test]
+    async fn a_slot_near_the_budget_warns_its_job_once_and_it_runs_on() {
+        let free = Arc::new(AtomicU64::new(500 * GIB));
+        let (n, layout) = node("disk-near", "disk_floor_gb = 0\n", free).await;
+        small_budget(&n);
+        let (repo, _first, second) = crate::sync::tests::repo_with_commits("disk-near-repo");
+        let run = |id: &str, script: &str| {
+            let mut a = crate::ledger::tests::assign(id, 1);
+            a.plan.src = Some(k2_node_proto::frames::Src { project_key: "pk1".into(), remote_url: Some(repo.display().to_string()), commit: second.clone(), dirty: None, slots: 1 });
+            a.plan.argv = vec!["/bin/sh".into(), "-c".into(), script.into()];
+            a.fence.plan_digest = a.plan.digest().unwrap();
+            assert_eq!(n.on_assign(&n.owner(), a), Some((id.to_string(), 1)));
+        };
+        let pc = layout.project_cache("pk1");
+        let slot = pc.join("target-1");
+        let blob_is = |b: usize| {
+            let p = slot.join("blob");
+            move || std::fs::metadata(&p).is_ok_and(|m| m.len() == b as u64)
+        };
+        let log_has = |id: &str, what: &'static str| {
+            let p = layout.job_dir(id, 1).join("log");
+            move || std::fs::read(&p).is_ok_and(|l| l.windows(what.len()).any(|w| w == what.as_bytes()))
+        };
+        // 7 MiB of an 8 MiB budget (87%): warned, never stopped.
+        run("near", "head -c 7340032 /dev/zero > \"$CARGO_TARGET_DIR/blob\" && sleep 8");
+        wait_until("near wrote its blob", blob_is(7 * MIB)).await;
+        assert!(n.busy_slot_pass().await.is_empty(), "under the budget: runs on");
+        wait_until("near's log has the warning", log_has("near", "[k2-node] disk warning: this job's warm target slot is")).await;
+        // Said once: a second walk doesn't arm it again.
+        assert!(n.busy_slot_pass().await.is_empty());
+        assert!(n.slot_holds.lock().unwrap().get(&slot).is_some_and(|h| h.near_said && h.near.is_none()));
+        let r = ended(&n, "near").await;
+        assert_eq!((r.state, r.reason.as_deref()), (JobState::Done, None), "{:?}", r.detail);
+        let log = std::fs::read(layout.job_dir("near", 1).join("log")).unwrap();
+        let said = b"disk warning";
+        assert_eq!(log.windows(said.len()).filter(|w| w == said).count(), 1, "one warning");
+        wait_until("near's slot is evicted (over the cap)", || !slot.exists() && no_evicted_left(&pc)).await;
+        // 5 MiB (62%): no warning.
+        run("low", "head -c 5242880 /dev/zero > \"$CARGO_TARGET_DIR/blob\" && sleep 3");
+        wait_until("low wrote its blob", blob_is(5 * MIB)).await;
+        assert!(n.busy_slot_pass().await.is_empty());
+        assert!(n.slot_holds.lock().unwrap().get(&slot).is_some_and(|h| !h.near_said));
+        let r = ended(&n, "low").await;
+        assert_eq!(r.state, JobState::Done);
+        assert!(!log_has("low", "disk warning")(), "no warning under 85%");
     }
 
     /// Rule 2 touches only the job whose own slot is past the budget:

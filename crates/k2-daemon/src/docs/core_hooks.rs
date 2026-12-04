@@ -131,7 +131,7 @@ pub trait CoreHooks: Send + Sync {
 
     /// The formats [`CoreHooks::render`] draws. Another one is refused
     /// before the render (`422 render_format_unsupported`, naming these),
-    /// so a core that draws SVG only (the CAD core until its rasterizer)
+    /// so a core that draws SVG only (no rasterizer of its own yet)
     /// says so in plain words.
     fn render_formats(&self) -> &'static [RenderFormat] {
         &[RenderFormat::Png, RenderFormat::Svg]

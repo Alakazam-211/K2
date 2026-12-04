@@ -1,16 +1,18 @@
 //! The CAD core's hooks (`.dxf`, 0.47.1): K2's adapter over K2 Cores'
-//! std-only functions, `k2_mpc_dxf::hooks::{empty_doc, render}` (k2-mpc-cad
-//! main 8caa34f, to be vendored as v0.5.0).
+//! std-only functions, `k2_mpc_dxf::hooks::{empty_doc, render_within}`
+//! (k2-mpc-cad main 3ee27ed, to be vendored as v0.5.0).
 //!
 //! - `doc new plan.dxf [--opt units=mm] [--opt layers=WALLS:1,DOORS]`: the
 //!   pack's template (DXF 2018, the units, layer `0` and the starting
 //!   layers; deterministic). Its options are `units` and `layers`; any other
 //!   is its `unknown_option` (400).
-//! - `doc view plan.dxf --out view.svg [--region box:…] [--layers …]`: the
-//!   pack's `draw::view_svg` of model space. **SVG only for now**: the pack
-//!   has no rasterizer yet, so [`CoreHooks::render_formats`] is SVG and a
-//!   `.png` is refused before the render with plain words
-//!   (`render_format_unsupported`: "plan.dxf renders as SVG for now").
+//! - `doc view plan.dxf --out view.svg|view.png [--region box:…] [--layers …]`:
+//!   the pack's picture of model space, SVG (`draw::view_svg`) or PNG (its
+//!   own rasterizer, stroke font and encoder; deterministic; text is
+//!   printable ASCII, other characters draw as a box). The picture is capped
+//!   at K2's [`MAX_RENDER_BYTES`] through `render_within`; past it the pack
+//!   answers `too_large`, a 400 that says to ask for a `--region`, fewer
+//!   `--layers` or a smaller `--max-px` (a 4096 px drawing is about 400 KB).
 //!
 //! The pack's refusals map one to one: `Bad{code,message}` (400, exit 2),
 //! `Unreadable{message}` (422, exit 4); its `Unsupported{message}` is ours
@@ -21,7 +23,7 @@
 //! is listed in `BUILT_IN`. Without it (until the vendor bump), tests build
 //! it against [`pack`], a stand-in with the pack's exact names and shapes.
 
-use super::{CoreHooks, EmptyDocOpts, HookError, RenderFormat, RenderOpts, Rendered};
+use super::{CoreHooks, EmptyDocOpts, HookError, RenderFormat, RenderOpts, Rendered, MAX_RENDER_BYTES};
 
 #[cfg(feature = "cad-hooks")]
 use k2_mpc_dxf::hooks as pack;
@@ -68,7 +70,7 @@ pub mod pack {
         Ok(format!("0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n{units}\n0\nENDSEC\n0\nEOF\n").into_bytes())
     }
 
-    pub fn render(bytes: &[u8], req: &RenderRequest) -> Result<Vec<u8>, HookError> {
+    pub fn render_within(bytes: &[u8], req: &RenderRequest, max_bytes: usize) -> Result<Vec<u8>, HookError> {
         if !bytes.windows(7).any(|w| w == b"SECTION") {
             return Err(HookError::Unreadable { message: "not code/value pairs".into() });
         }
@@ -80,16 +82,31 @@ pub mod pack {
                 return Err(HookError::Bad { code: "bad_region".into(), message: format!("{r:?}") });
             }
         }
-        if req.format == RenderFormat::Png {
-            return Err(HookError::Unsupported { message: "the CAD pack renders SVG; PNG waits for a rasterizer".into() });
+        let out = match req.format {
+            RenderFormat::Svg => format!(
+                "<svg xmlns=\"http://www.w3.org/2000/svg\" data-version=\"{}\" data-region=\"{}\" data-layers=\"{}\"></svg>",
+                req.version,
+                req.region.as_deref().unwrap_or(""),
+                req.layers.join(",")
+            )
+            .into_bytes(),
+            RenderFormat::Png => {
+                let side = req.max_px.min(64);
+                let img = image::RgbaImage::from_pixel(side, side, image::Rgba([255, 255, 255, 255]));
+                let mut out = std::io::Cursor::new(Vec::new());
+                image::DynamicImage::ImageRgba8(img)
+                    .write_to(&mut out, image::ImageFormat::Png)
+                    .map_err(|e| HookError::Unreadable { message: e.to_string() })?;
+                out.into_inner()
+            }
+        };
+        if out.len() > max_bytes {
+            return Err(HookError::Bad {
+                code: "too_large".into(),
+                message: format!("the picture is {} bytes, over {max_bytes}: ask for a region or fewer layers", out.len()),
+            });
         }
-        Ok(format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" data-version=\"{}\" data-region=\"{}\" data-layers=\"{}\"></svg>",
-            req.version,
-            req.region.as_deref().unwrap_or(""),
-            req.layers.join(",")
-        )
-        .into_bytes())
+        Ok(out)
     }
 }
 
@@ -102,6 +119,10 @@ pub static CAD: Cad = Cad;
 /// The pack's refusal as ours (`asked`: the format a render asked for).
 fn error_of(e: pack::HookError, asked: Option<RenderFormat>) -> HookError {
     match e {
+        pack::HookError::Bad { code, message } if code == "too_large" => HookError::Bad {
+            code,
+            message: format!("{message} (a --region, fewer --layers or a smaller --max-px draws less)"),
+        },
         pack::HookError::Bad { code, message } => HookError::Bad { code, message },
         pack::HookError::Unreadable { message } => HookError::Unreadable { message },
         pack::HookError::Unsupported { .. } if asked.is_some_and(|f| !CAD.render_formats().contains(&f)) => HookError::Unsupported,
@@ -113,6 +134,24 @@ fn format_of(f: RenderFormat) -> pack::RenderFormat {
     match f {
         RenderFormat::Png => pack::RenderFormat::Png,
         RenderFormat::Svg => pack::RenderFormat::Svg,
+    }
+}
+
+/// [`CoreHooks::render`] under a byte cap (`MAX_RENDER_BYTES` in use).
+fn render_capped(doc: &[u8], opts: &RenderOpts, max_bytes: usize) -> Result<Rendered, HookError> {
+    let req = pack::RenderRequest {
+        format: format_of(opts.format),
+        region: opts.region.clone(),
+        layers: opts.layers.clone(),
+        max_px: opts.max_px,
+        version: opts.version,
+    };
+    let bytes = pack::render_within(doc, &req, max_bytes).map_err(|e| error_of(e, Some(opts.format)))?;
+    match opts.format {
+        RenderFormat::Png => Ok(Rendered::Png(bytes)),
+        RenderFormat::Svg => String::from_utf8(bytes)
+            .map(Rendered::Svg)
+            .map_err(|_| HookError::Unreadable { message: "the CAD pack's SVG isn't UTF-8".into() }),
     }
 }
 
@@ -130,29 +169,11 @@ impl CoreHooks for Cad {
     }
 
     fn render(&self, doc: &[u8], opts: &RenderOpts) -> Result<Rendered, HookError> {
-        let req = pack::RenderRequest {
-            format: format_of(opts.format),
-            region: opts.region.clone(),
-            layers: opts.layers.clone(),
-            max_px: opts.max_px,
-            version: opts.version,
-        };
-        let bytes = pack::render(doc, &req).map_err(|e| error_of(e, Some(opts.format)))?;
-        match opts.format {
-            RenderFormat::Png => Ok(Rendered::Png(bytes)),
-            RenderFormat::Svg => String::from_utf8(bytes)
-                .map(Rendered::Svg)
-                .map_err(|_| HookError::Unreadable { message: "the CAD pack's SVG isn't UTF-8".into() }),
-        }
+        render_capped(doc, opts, MAX_RENDER_BYTES)
     }
 
     fn renders(&self) -> bool {
         true
-    }
-
-    /// SVG only until the pack has a rasterizer.
-    fn render_formats(&self) -> &'static [RenderFormat] {
-        &[RenderFormat::Svg]
     }
 }
 
@@ -174,10 +195,10 @@ mod tests {
     }
 
     #[test]
-    fn it_serves_dxf_for_the_cad_core_and_draws_svg_only() {
+    fn it_serves_dxf_for_the_cad_core_and_draws_png_and_svg() {
         assert_eq!((CAD.core(), CAD.extensions()), (k2_core::docs_cores::CAD, &["dxf"][..]));
         assert!(CAD.renders());
-        assert_eq!(CAD.render_formats(), &[RenderFormat::Svg], "PNG waits for the pack's rasterizer");
+        assert_eq!(CAD.render_formats(), &[RenderFormat::Png, RenderFormat::Svg], "the pack rasterizes since 3ee27ed");
     }
 
     #[test]
@@ -193,12 +214,14 @@ mod tests {
     }
 
     #[test]
-    fn a_render_is_the_packs_svg_and_png_is_ours_unsupported() {
+    fn a_render_is_the_packs_svg_or_png() {
         let doc = CAD.empty_doc(&new_opts(&[])).expect("an empty drawing");
         let svg = CAD.render(&doc, &view(RenderFormat::Svg, Some("box:0,0,10,5"))).expect("an SVG");
         assert!(super::super::check_rendered(&svg).is_ok(), "{svg:?}");
         assert!(matches!(&svg, Rendered::Svg(s) if s.starts_with("<svg")), "{svg:?}");
-        assert_eq!(CAD.render(&doc, &view(RenderFormat::Png, None)), Err(HookError::Unsupported), "PNG: the format refusal, not a crash");
+        let png = CAD.render(&doc, &view(RenderFormat::Png, None)).expect("a PNG");
+        assert!(matches!(&png, Rendered::Png(_)) && super::super::check_rendered(&png).is_ok(), "a real PNG: {png:?}");
+        assert_eq!(png, CAD.render(&doc, &view(RenderFormat::Png, None)).expect("again"), "deterministic");
         match CAD.render(&doc, &view(RenderFormat::Svg, Some("page 3"))) {
             Err(HookError::Bad { code, .. }) => assert_eq!(code, "bad_region"),
             other => panic!("a region the pack doesn't take: {other:?}"),
@@ -209,14 +232,28 @@ mod tests {
         }
     }
 
+    /// K2's cap goes to the pack (`render_within`); past it, a clear 400.
+    #[test]
+    fn past_the_cap_is_a_clear_too_large() {
+        let doc = CAD.empty_doc(&new_opts(&[])).expect("an empty drawing");
+        match render_capped(&doc, &view(RenderFormat::Png, None), 16) {
+            Err(HookError::Bad { code, message }) => {
+                assert_eq!(code, "too_large");
+                assert!(message.contains("--region") && message.contains("--max-px"), "what to do: {message}");
+            }
+            other => panic!("over the cap: {other:?}"),
+        }
+        assert!(render_capped(&doc, &view(RenderFormat::Png, None), MAX_RENDER_BYTES).is_ok());
+    }
+
     #[test]
     fn the_packs_refusals_map_one_to_one() {
         let bad = pack::HookError::Bad { code: "name_taken".into(), message: "m".into() };
         assert_eq!(error_of(bad, None), HookError::Bad { code: "name_taken".into(), message: "m".into() });
         assert_eq!(error_of(pack::HookError::Unreadable { message: "m".into() }, None), HookError::Unreadable { message: "m".into() });
         let uns = || pack::HookError::Unsupported { message: "binary DXF".into() };
-        assert_eq!(error_of(uns(), Some(RenderFormat::Png)), HookError::Unsupported, "a format it doesn't draw");
-        assert_eq!(error_of(uns(), Some(RenderFormat::Svg)), HookError::Unreadable { message: "binary DXF".into() }, "a file it can't draw");
+        assert_eq!(error_of(uns(), Some(RenderFormat::Png)), HookError::Unreadable { message: "binary DXF".into() }, "a file it can't draw, PNG");
+        assert_eq!(error_of(uns(), Some(RenderFormat::Svg)), HookError::Unreadable { message: "binary DXF".into() }, "a file it can't draw, SVG");
         assert_eq!(error_of(uns(), None), HookError::Unreadable { message: "binary DXF".into() });
     }
 }

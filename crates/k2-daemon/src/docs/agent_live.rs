@@ -644,7 +644,7 @@ fn render(caller: &DocCaller, input: &Input<'_>) -> CliResponse {
 }
 
 /// `422 render_format_unsupported` (exit 4): the file type draws in other
-/// formats for now ("plan.dxf renders as SVG for now").
+/// formats for now ("part.sldprt renders as SVG for now, not PNG").
 fn format_refusal(rel: &str, formats: &[RenderFormat], asked: RenderFormat) -> CliResponse {
     let names: Vec<String> = formats.iter().map(|f| f.as_str().to_ascii_uppercase()).collect();
     let first = formats.first().map_or("svg", |f| f.as_str());

@@ -24,7 +24,7 @@
 //!   5. `doc view --out`: PNG and SVG through the core's render; `--region`
 //!      and `--as <person>` (the region that person's tab published with
 //!      `/cli/docs/view`) reach the core; nobody viewing is 404; a type that
-//!      draws SVG only (the CAD core for now) refuses a PNG with 422
+//!      draws SVG only (a core with no rasterizer yet) refuses a PNG with 422
 //!      `render_format_unsupported` in plain words; a type with no renderer
 //!      is 422 `no_renderer`.
 //!
@@ -106,7 +106,7 @@ impl CoreHooks for ItCore {
     }
 }
 
-/// An SVG-only core (`.sldprt`), as the CAD core is until its rasterizer:
+/// An SVG-only core (`.sldprt`), a core with no rasterizer of its own yet:
 /// a PNG is refused before the render with plain words.
 struct SvgOnly;
 static SVG_ONLY: SvgOnly = SvgOnly;

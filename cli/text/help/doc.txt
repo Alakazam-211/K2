@@ -117,8 +117,7 @@ Build a doc while your person watches (agents: your own workspace only):
                                       draw the doc as it is now with its core's
                                       renderer and write the image (no renderer
                                       for the type, or a format it doesn't
-                                      draw: exit 4; a drawing is SVG for
-                                      now, so use view.svg). --as: exactly what
+                                      draw: exit 4). --as: exactly what
                                       that person has on screen (k2 doc who
                                       shows their region; exit 4 if they don't
                                       have it open)

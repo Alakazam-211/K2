@@ -503,7 +503,14 @@ impl Rig {
             std::fs::remove_dir_all(&dir).unwrap();
         }
         let home = dir.join("home");
-        let k2home = k2_client::paths::k2_home_in(&home);
+        // The home this build's programs resolve in a fresh user home: `~/.k2`
+        // in brand k2; in brand k5 `~/.k5` (k5_bridge::home_choice, F4: with
+        // no `~/.k2` at all K5 uses its own home, and beside a real `~/.k2`
+        // it is undecided and connects to nothing). The shell's run gets
+        // `~/.k2` as a link to it ([`Rig::shell_home`]).
+        let k2home = k2_client::paths::k2_home_from(None, || Some(home.clone()))
+            .expect("the home rule")
+            .expect("a user home");
         let proj = dir.join("proj");
         let secrets = dir.join("secrets");
         for d in [

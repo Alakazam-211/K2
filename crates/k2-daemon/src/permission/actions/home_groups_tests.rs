@@ -111,10 +111,22 @@ async fn the_owner_allows_it_into_their_own_home_and_another_person_cant_answer(
     k2_core::db::init_for_tests();
     let mgr = seed("hgmgr");
     let a = seed("hga");
-    push_groups(OWNER, &[("g-own-team", "Team")]);
+    push_groups(OWNER, &[("g-own-team", "Team Alpha")]);
+    // The agent's display name, apart from its handle.
+    let shown = format!("Scout {}", &a.handle[3..]);
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute(
+            "UPDATE projects SET name = ?1 WHERE id = ?2",
+            rusqlite::params![shown, a.id],
+        )
+        .expect("the display name");
+    }
 
-    // Refused at the route (it didn't hire `a`), naming what to ask with.
-    let (s, v) = as_agent(&mgr, json!({ "workspace": a.handle, "group": "Team" }));
+    // Refused at the route (it didn't hire `a`), naming what to ask with:
+    // the group as the agent typed it (a prefix, any case).
+    let (s, v) = as_agent(&mgr, json!({ "workspace": a.handle, "group": "team" }));
     assert_eq!(
         (
             s.as_str(),
@@ -127,7 +139,7 @@ async fn the_owner_allows_it_into_their_own_home_and_another_person_cant_answer(
             "403 Forbidden",
             Some(NEEDS_PERSON),
             Some(a.handle.as_str()),
-            Some("Team"),
+            Some("team"),
             Some(OWNER)
         ),
         "{v}"
@@ -137,17 +149,30 @@ async fn the_owner_allows_it_into_their_own_home_and_another_person_cant_answer(
     let v = ask_ok(
         &mgr,
         ADD_ACTION,
-        json!({ "target": a.handle, "group": "Team", "person": OWNER }),
+        json!({ "target": a.handle, "group": "team", "person": OWNER }),
     );
     let card = card_of(&v);
     let vw = view(&mgr, &card);
-    assert!(
-        vw["whatChanges"]
-            .as_str()
-            .unwrap_or("")
-            .starts_with(&format!("Put {} in your Home group Team", a.handle)),
+    // The person reads which agent goes where, plainly: the agent's display
+    // name and the group's name, in the card's title and its body.
+    let what = vw["whatChanges"].as_str().expect("whatChanges");
+    let setting = vw["setting"].as_str().expect("setting");
+    assert_eq!(
+        what,
+        format!("Put {shown} in your Home group Team Alpha."),
         "{vw}"
     );
+    assert_eq!(
+        setting,
+        format!("{shown} in your Home group Team Alpha"),
+        "{vw}"
+    );
+    for text in [what, setting] {
+        assert!(
+            !text.contains("g-own-team") && !text.contains(&a.handle),
+            "no ids: {text}"
+        );
+    }
 
     // An Admin who is another person never answers someone's Home.
     let admin = login("hgadm", Role::Admin);

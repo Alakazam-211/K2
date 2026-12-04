@@ -59,15 +59,15 @@ pub(crate) static ADD_TO_HOME_GROUP: ActionSpec = ActionSpec {
     proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
-        setting: "{target} in your Home group {group}",
-        what_changes: "Put {target} in your Home group {group}",
-        consequences: "{target} shows under {group} on your Home, on every computer and phone you use. Only you can allow this: it is your Home. Nothing else about {target} changes, and {ws} gets no other say over your Home.",
-        scope: "{target}",
+        setting: "{agentName} in your Home group {groupName}",
+        what_changes: "Put {agentName} in your Home group {groupName}",
+        consequences: "{agentName} shows under {groupName} on your Home, on every computer and phone you use. Only you can allow this: it is your Home. Nothing else about {agentName} changes, and {ws} gets no other say over your Home.",
+        scope: "{agentName}",
         duration: "once",
         retry: "",
     },
     undo: Undo::None,
-    settings: SettingsRef { page: "workspaces/{target}", path: "Home → right-click {target} → Move to group…" },
+    settings: SettingsRef { page: "workspaces/{target}", path: "Home → right-click {agentName} → Move to group…" },
     walls: &[Wall {
         matches: WallMatch::Code { status: 403, code: NEEDS_PERSON },
         route_prefix: HOME_GROUPS_ADD,
@@ -95,6 +95,46 @@ fn values(ctx: &Ctx) -> Result<(String, String, String), String> {
         get("group", "name the Home group: group=<name>")?,
         get("person", "name whose Home: person=<person>")?,
     ))
+}
+
+/// The names the person reads (Steward, 0.47.1): the agent by its display
+/// name and the group by its name in that Home, never an id or a prefix as
+/// the agent typed it (`{agentName}`, `{groupName}`; the values as asked
+/// stay in the card's list). One that no longer resolves shows as asked.
+pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
+    if action != ADD_ACTION {
+        return None;
+    }
+    let mut out = ctx.clone();
+    let target = text_param(ctx, "target").unwrap_or_default().to_string();
+    let group = text_param(ctx, "group").unwrap_or_default().to_string();
+    let agent = match crate::agent_harness::resolve(&target) {
+        Ok(t) => {
+            let name = k2_core::workspace::display::agent_display_name(&t.path);
+            if name.trim().is_empty() {
+                t.handle
+            } else {
+                name
+            }
+        }
+        Err(_) => target,
+    };
+    let group_name = match text_param(ctx, "person") {
+        Some(person) => {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            match homes_sync::tables_exist(&conn)
+                .then(|| homes_sync::find_group(&conn, person, &group))
+            {
+                Some(Ok(Ok(g))) => g.name,
+                _ => group,
+            }
+        }
+        None => group,
+    };
+    out.params.insert("agentName".into(), json!(agent));
+    out.params.insert("groupName".into(), json!(group_name));
+    Some(out)
 }
 
 fn check_add(ctx: &Ctx) -> Check {

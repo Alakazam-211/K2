@@ -127,7 +127,7 @@ fn setter_of(caller: &Caller) -> Result<Setter, (u16, &'static str, String)> {
         // SB-7: refused even though `admin_human` counts a shell tab as an
         // Admin elsewhere.
         Caller::Shell { .. } => Err((403, "forbidden", PERSON_ONLY.to_string())),
-        Caller::Agent(_) => Err((403, "forbidden", PERSON_ONLY.to_string())),
+        Caller::Agent(_) | Caller::AdminAgent(_) => Err((403, "forbidden", PERSON_ONLY.to_string())),
         Caller::WrongCredential => Err((403, "wrong_credential", PERSON_ONLY.to_string())),
         Caller::Invalid => Err((401, "unauthorized", "the owner token or an owner or admin login".to_string())),
     }

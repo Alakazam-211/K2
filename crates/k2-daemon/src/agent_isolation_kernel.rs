@@ -791,7 +791,7 @@ fn who_of(caller: &Caller) -> Result<Who, CliResponse> {
             Some(k2_core::connect_users::Role::Admin) => Ok(Who::Admin(username.clone())),
             _ => Err(refuse(403, "owner_only", "the kernel checks are the server owner's (an admin may read their status)")),
         },
-        Caller::Shell { .. } | Caller::Agent(_) | Caller::WrongCredential => Ok(Who::NotAPerson),
+        Caller::Shell { .. } | Caller::Agent(_) | Caller::AdminAgent(_) | Caller::WrongCredential => Ok(Who::NotAPerson),
         Caller::Invalid => Err(refuse(401, "unauthorized", "the owner token or an owner or admin Connect login")),
     }
 }

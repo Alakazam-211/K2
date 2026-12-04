@@ -227,6 +227,7 @@ fn apply_open(ctx: &Ctx, who: &Answerer, _token: Option<&str>) -> Applied {
     let approver = match who {
         Answerer::OwnerToken => sv::USER_OWNER_TOKEN.to_string(),
         Answerer::Login { user, .. } => user.clone(),
+        Answerer::AdminAgent(_) => return crate::admin_agent::person_only_applied(),
     };
     let granted = {
         let db = k2_core::db::shared();

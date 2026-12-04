@@ -449,7 +449,7 @@ fn from_caller(c: Caller) -> Viewer {
         Caller::Agent(a) => Viewer::Agent { workspace_id: a.project_id },
         Caller::Shell { project_id } => Viewer::Shell { workspace_id: project_id },
         Caller::WrongCredential => Viewer::ApiPassport,
-        Caller::Owner | Caller::Login { .. } | Caller::Invalid => Viewer::Unrecognised,
+        Caller::Owner | Caller::Login { .. } | Caller::AdminAgent(_) | Caller::Invalid => Viewer::Unrecognised,
     }
 }
 

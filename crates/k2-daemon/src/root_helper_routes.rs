@@ -81,7 +81,7 @@ pub fn admin_floor(caller: &Caller) -> bool {
         Caller::Login { username } => {
             k2_core::connect_users::role_for_user(username).is_some_and(|r| r >= k2_core::connect_users::Role::Admin)
         }
-        Caller::Shell { .. } | Caller::Agent(_) | Caller::WrongCredential | Caller::Invalid => false,
+        Caller::Shell { .. } | Caller::Agent(_) | Caller::AdminAgent(_) | Caller::WrongCredential | Caller::Invalid => false,
     }
 }
 

@@ -9,37 +9,36 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/activity/events", Member),
     // prd-daemon-activity-and-thread-working-v1 RL3: rows + rollups + seq.
     get("/cli/activity/snapshot", Member),
-    // K5 Admin Agent (prd-k5-admin-agent-v3 §6.1): the server switch (GET
-    // status, POST on|off|status), one agent's switch and the list. The
-    // handler refuses an Admin's on/off (Owner only, with the owner check)
-    // and every passport; switched off in this build.
-    both("/cli/admin-agent/beta", Admin),
-    get("/cli/admin-agent/list", Admin),
-    post("/cli/admin-agent/switch", Admin),
-    // The Owner's Kessel setup step (C-16), a person's undo of an admin
-    // agent's change, and its learned policy (read by an Admin, edited by
-    // the Owner in the handler).
-    post("/cli/admin-agent/setup", Admin),
-    post("/cli/admin-agent/undo", Admin),
-    get("/cli/admin-agent/rules", Admin),
-    post("/cli/admin-agent/rules/edit", Admin),
-    post("/cli/admin-agent/release", Admin),
-    post("/cli/admin-agent/pause", Admin),
-    post("/cli/admin-agent/hire", Admin),
-    post("/cli/admin-agent/retire", Admin),
-    post("/cli/admin-agent/refresh", Admin),
-    // The admin agent's own verbs: its live main session's passport only
-    // (`admin_agent::identify`, reached through is_agent_verb); a login is
-    // refused in the handler whatever its role.
+    // K5 Admin Agent (prd-k5-admin-agent-v3 §6.1), in path order. The
+    // people's routes (beta, list, switch, setup, undo, rules, rules/edit,
+    // release): the handler takes the owner token or an Owner login for
+    // every change (an Admin reads), with this computer's owner check for
+    // the switches. The admin agent's own verbs (agents, show, set, pause,
+    // hire, retire, refresh, cards, answer, records, limits, policy,
+    // policy/propose): its live main session's passport only
+    // (`admin_agent::identify`, through is_agent_verb); a login is refused
+    // in the handler whatever its role.
     get("/cli/admin-agent/agents", Admin),
-    get("/cli/admin-agent/show", Admin),
-    post("/cli/admin-agent/set", Admin),
-    get("/cli/admin-agent/cards", Admin),
     post("/cli/admin-agent/answer", Admin),
-    get("/cli/admin-agent/records", Admin),
+    both("/cli/admin-agent/beta", Admin),
+    get("/cli/admin-agent/cards", Admin),
+    post("/cli/admin-agent/hire", Admin),
     get("/cli/admin-agent/limits", Admin),
+    get("/cli/admin-agent/list", Admin),
+    post("/cli/admin-agent/pause", Admin),
     get("/cli/admin-agent/policy", Admin),
     post("/cli/admin-agent/policy/propose", Admin),
+    get("/cli/admin-agent/records", Admin),
+    post("/cli/admin-agent/refresh", Admin),
+    post("/cli/admin-agent/release", Admin),
+    post("/cli/admin-agent/retire", Admin),
+    get("/cli/admin-agent/rules", Admin),
+    post("/cli/admin-agent/rules/edit", Admin),
+    post("/cli/admin-agent/set", Admin),
+    post("/cli/admin-agent/setup", Admin),
+    get("/cli/admin-agent/show", Admin),
+    post("/cli/admin-agent/switch", Admin),
+    post("/cli/admin-agent/undo", Admin),
     // The Agent tab's switches, among them "Let this agent manage its
     // sidecars" (`agents_manage`) and "Let this agent hire agents"
     // (`agents_hire`, 0299).

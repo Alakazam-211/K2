@@ -296,6 +296,7 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
     let owner = match who {
         Answerer::OwnerToken => true,
         Answerer::Login { role, .. } => role == "owner",
+        Answerer::AdminAgent(_) => false,
     };
     if !owner {
         return refused(
@@ -351,6 +352,7 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
     let user = match who {
         Answerer::OwnerToken => "owner".to_string(),
         Answerer::Login { user, .. } => format!("login:{user}"),
+        Answerer::AdminAgent(a) => a.stamp(),
     };
     crate::vault::auth_audit(
         AUDIT_EVENT,

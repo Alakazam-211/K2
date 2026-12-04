@@ -95,6 +95,7 @@ impl Credential {
             (Answerer::Login { .. }, Some(p)) => Credential::Phone(p),
             (Answerer::Login { user, .. }, None) => Credential::Login { username: user.clone() },
             (Answerer::OwnerToken, _) => Credential::OwnerToken,
+            (Answerer::AdminAgent(_), _) => Credential::Other,
         }
     }
 }

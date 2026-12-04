@@ -12,8 +12,6 @@
 // a rectilinear outline traced on the boxes' grid, with its outer corners
 // shaped by the look (rounded in Glass, cut in Terminal).
 
-import { anchoredMenuBox } from '@/hooks/useAnchoredMenu'
-
 export interface Box {
   left: number
   top: number
@@ -237,42 +235,183 @@ export const PANEL_MIN_HEIGHT = 48
 
 export type CalloutSide = 'down' | 'up' | 'right' | 'left' | 'dock'
 
+/** Where the callout goes, and (only when it had to shrink to fit beside
+ *  the ring) the width and height it is held to. */
+export interface CalloutPlacement {
+  left: number
+  top: number
+  side: CalloutSide
+  /** Narrower than its own width, to fit the free band it docks in. */
+  width?: number
+  /** The band's height, when even narrowed it can't fit (it scrolls). */
+  maxHeight?: number
+}
+
+export interface CalloutPlaceOptions {
+  /** Boxes the callout must leave clear as well as the ring (the top bar:
+   *  later steps point at it). */
+  keepClear?: Box[]
+  /** The callout's height when held to `width` (its text wraps more).
+   *  Without it, the height is scaled from its own size. */
+  heightAt?: (width: number) => number
+}
+
+/** A callout narrower than this doesn't dock in a band (its footer wraps
+ *  under its count below about 200). */
+export const CALLOUT_MIN_WIDTH = 160
+/** A ring taller than this share of the window is a tall panel: the
+ *  callout tries beside it before above and below. */
+export const TALL_RING = 0.5
+
+function overlaps(a: Box, b: Box): boolean {
+  return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
+}
+
+function intersect(a: Box, b: Box): Box | null {
+  const l = Math.max(a.left, b.left)
+  const t = Math.max(a.top, b.top)
+  const r = Math.min(a.left + a.width, b.left + b.width)
+  const btm = Math.min(a.top + a.height, b.top + b.height)
+  return r > l && btm > t ? { left: l, top: t, width: r - l, height: btm - t } : null
+}
+
+const clampTo = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(v, Math.max(lo, hi)))
+
 /**
- * Where the callout goes for a ring whose outer edge is `ring`: below,
- * then above (through `anchoredMenuBox`, centred on the ring), then the
- * side with room, else docked bottom centre. All in CSS px.
+ * Where the callout goes for a ring whose outer edge is `ring` (CSS px):
+ * one box, or each piece of a ring joined from several (a button and the
+ * dialog it opened), so the room between the pieces is free.
+ * It never covers the ring, nor anything in `keepClear`:
+ *  1. Beside the ring at its own size, 10 px off it: below, then above,
+ *     then the side with more room. A tall ring (a panel, a column) tries
+ *     its sides first, centred on the ring's visible part.
+ *  2. Else docked in the free band outside the ring (above, below, left or
+ *     right of it) that holds it at its own size, the largest such band.
+ *  3. Else narrowed to the band that keeps it widest (not under
+ *     CALLOUT_MIN_WIDTH), its height as it wraps.
+ *  4. Else the largest band, held to its height (the callout scrolls).
+ * Only when the ring leaves no band at all (it fills the window) does it
+ * dock bottom centre, 24 px up, over the ring.
  */
 export function placeCallout(
-  ring: Box,
+  ring: Box | Box[],
   viewport: { width: number; height: number },
   size: { width: number; height: number },
-): { left: number; top: number; side: CalloutSide } {
+  opts: CalloutPlaceOptions = {},
+): CalloutPlacement {
   const m = CALLOUT_MARGIN
   const g = CALLOUT_GAP
+  const { width: vw, height: vh } = viewport
   const { width: w, height: h } = size
-  const ringBottom = ring.top + ring.height
-  const ringRight = ring.left + ring.width
-  const below = ringBottom + g + h <= viewport.height - m
-  const above = ring.top - g - h >= m
-  if (below || above) {
-    const cx = ring.left + ring.width / 2
-    const box = anchoredMenuBox({ top: ring.top, bottom: ringBottom, left: cx - w / 2, width: w }, viewport, h, {
-      gap: g,
-      width: 'min',
-      minWidth: 0,
-      menuWidth: w,
-      prefer: below ? 'down' : 'up',
-    })
-    const top = box.top ?? viewport.height - (box.bottom ?? 0) - h
-    return { left: box.left, top, side: box.placement }
+  const win: Box = { left: 0, top: 0, width: vw, height: vh }
+  const pieces = (Array.isArray(ring) ? ring : [ring]).map((b) => intersect(b, win) ?? b).filter((b) => b.width > 0 && b.height > 0)
+  const r = boundsOf(pieces) ?? (Array.isArray(ring) ? (boundsOf(ring) ?? win) : ring)
+  const rBottom = r.top + r.height
+  const rRight = r.left + r.width
+  const clear = (opts.keepClear ?? []).filter((b) => b.width > 0 && b.height > 0)
+  const heightAt = (width: number): number =>
+    width >= w ? h : Math.ceil(opts.heightAt ? opts.heightAt(width) : (h * w) / Math.max(1, width))
+
+  const fits = (b: Box): boolean =>
+    b.left >= m - 0.5 &&
+    b.top >= m - 0.5 &&
+    b.left + b.width <= vw - m + 0.5 &&
+    b.top + b.height <= vh - m + 0.5 &&
+    !pieces.some((c) => overlaps(b, c)) &&
+    !clear.some((c) => overlaps(b, c))
+  /** The spot, or the spot slid down past a kept-clear box it meets. */
+  const settle = (b: Box): Box | null => {
+    if (fits(b)) return b
+    for (const c of clear) {
+      if (!overlaps(b, c)) continue
+      const moved = { ...b, top: c.top + c.height + m }
+      if (fits(moved)) return moved
+    }
+    return null
   }
-  const clampTop = (t: number): number => Math.max(m, Math.min(t, viewport.height - m - h))
-  const midTop = clampTop(ring.top + ring.height / 2 - h / 2)
-  if (ringRight + g + w <= viewport.width - m) return { left: ringRight + g, top: midTop, side: 'right' }
-  if (ring.left - g - w >= m) return { left: ring.left - g - w, top: midTop, side: 'left' }
+
+  // 1. Beside the ring.
+  const cx = clampTo(r.left + r.width / 2 - w / 2, m, vw - m - w)
+  const midY = clampTo(r.top + r.height / 2 - h / 2, m, vh - m - h)
+  const spots: Record<'down' | 'up' | 'right' | 'left', Box> = {
+    down: { left: cx, top: rBottom + g, width: w, height: h },
+    up: { left: cx, top: r.top - g - h, width: w, height: h },
+    right: { left: rRight + g, top: midY, width: w, height: h },
+    left: { left: r.left - g - w, top: midY, width: w, height: h },
+  }
+  const sides: ('right' | 'left')[] = vw - rRight >= r.left ? ['right', 'left'] : ['left', 'right']
+  const order = r.height > vh * TALL_RING ? [...sides, 'down' as const, 'up' as const] : ['down' as const, 'up' as const, ...sides]
+  for (const side of order) {
+    const at = settle(spots[side])
+    if (at) return { left: at.left, top: at.top, side }
+  }
+
+  // 2–4. The free bands outside each piece of the ring, each cut back from
+  // the other pieces and from what it must leave clear.
+  type Band = Box & { side: 'down' | 'up' | 'right' | 'left'; by: Box }
+  const area = (b: Box): number => b.width * b.height
+  /** What's left of `b` beside `c`: the largest of its four sides. */
+  const cutBack = (b: Band, c: Box): Band | null => {
+    const parts: Box[] = [
+      { left: b.left, top: b.top, width: b.width, height: c.top - m - b.top },
+      { left: b.left, top: c.top + c.height + m, width: b.width, height: b.top + b.height - (c.top + c.height + m) },
+      { left: b.left, top: b.top, width: c.left - m - b.left, height: b.height },
+      { left: c.left + c.width + m, top: b.top, width: b.left + b.width - (c.left + c.width + m), height: b.height },
+    ].filter((x) => x.width > 0 && x.height > 0)
+    const best = parts.sort((x, y) => area(y) - area(x))[0]
+    return best ? { ...b, ...best } : null
+  }
+  const bands: Band[] = []
+  for (const p of pieces) {
+    const pB = p.top + p.height
+    const pR = p.left + p.width
+    const raw: Band[] = [
+      { side: 'up', by: p, left: m, top: m, width: vw - 2 * m, height: p.top - g - m },
+      { side: 'down', by: p, left: m, top: pB + g, width: vw - 2 * m, height: vh - m - (pB + g) },
+      { side: 'left', by: p, left: m, top: m, width: p.left - g - m, height: vh - 2 * m },
+      { side: 'right', by: p, left: pR + g, top: m, width: vw - m - (pR + g), height: vh - 2 * m },
+    ]
+    for (const b0 of raw) {
+      let b: Band | null = b0.width > 0 && b0.height > 0 ? b0 : null
+      for (const c of [...pieces.filter((x) => x !== p).map((x) => grow(x, g - m)), ...clear]) {
+        if (b && overlaps(b, c)) b = cutBack(b, c)
+      }
+      if (b) bands.push(b)
+    }
+  }
+  /** The callout of `cw` × `ch` in band `b`: against its piece's side,
+   *  centred on that piece along it. */
+  const inBand = (b: Band, cw: number, ch: number): CalloutPlacement => {
+    const p = b.by
+    const left =
+      b.side === 'left' ? b.left + b.width - cw : b.side === 'right' ? b.left : clampTo(p.left + p.width / 2 - cw / 2, b.left, b.left + b.width - cw)
+    const top =
+      b.side === 'up' ? b.top + b.height - ch : b.side === 'down' ? b.top : clampTo(p.top + p.height / 2 - ch / 2, b.top, b.top + b.height - ch)
+    return { left, top, side: b.side }
+  }
+  // 2. At its own size, in the largest band that holds it.
+  const whole = bands.filter((b) => b.width >= w && b.height >= h).sort((a, b) => area(b) - area(a))[0]
+  if (whole) return inBand(whole, w, h)
+  // 3. Narrowed, as wide as a band lets it be.
+  let best: { band: Band; width: number; height: number } | null = null
+  for (const b of bands) {
+    const cw = Math.min(w, b.width)
+    if (cw < CALLOUT_MIN_WIDTH) continue
+    const ch = heightAt(cw)
+    if (ch > b.height) continue
+    if (!best || cw > best.width) best = { band: b, width: cw, height: ch }
+  }
+  if (best) return { ...inBand(best.band, best.width, best.height), ...(best.width < w ? { width: best.width } : {}) }
+  // 4. The largest band, held to it.
+  const last = [...bands].sort((a, b) => area(b) - area(a))[0]
+  if (last) {
+    const cw = Math.min(w, last.width)
+    const ch = Math.min(heightAt(cw), last.height)
+    return { ...inBand(last, cw, ch), ...(cw < w ? { width: cw } : {}), maxHeight: last.height }
+  }
   return {
-    left: Math.max(m, (viewport.width - w) / 2),
-    top: Math.max(m, viewport.height - CALLOUT_DOCK_BOTTOM - h),
+    left: Math.max(m, (vw - w) / 2),
+    top: Math.max(m, vh - CALLOUT_DOCK_BOTTOM - h),
     side: 'dock',
   }
 }

@@ -11,6 +11,10 @@
 //   do the real thing). ← and → are Back and Next.
 // - Material: `floatMaterial('popover')` (not 'menu', which would give its
 //   children menu-row shapes), at most 320 px wide, 10 px off the ring.
+// - It never covers the ring (each piece of it) or the top bar
+//   (`placeCallout`): beside a tall panel first, else docked in the free
+//   band outside the ring, narrowed to it only when no band holds it whole
+//   (its footer then wraps).
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -21,7 +25,7 @@ import { cx } from '@/components/ui/cx'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { clientRectToCss, cssViewport } from '@/lib/app-zoom'
 import { TOUR_CALLOUT_Z } from '@/lib/overlay-layers'
-import { CALLOUT_MAX_WIDTH, CALLOUT_MARGIN, placeCallout, type Box, type CalloutSide } from '@/lib/tours/hole'
+import { CALLOUT_MAX_WIDTH, CALLOUT_MARGIN, placeCallout, type Box, type CalloutPlacement } from '@/lib/tours/hole'
 import { TOUR_LAYER_ATTR } from '@/lib/tours/pick-target'
 import { TOUR_UI_COPY, tourCountText } from '@/lib/tours/copy'
 import { calloutArrival } from './tour-motion'
@@ -41,6 +45,22 @@ function isTabbable(el: Element | null): el is HTMLElement {
   return el instanceof HTMLElement && el.matches(TABBABLE) && !el.closest('[inert]')
 }
 
+/** The top bar's box: the callout never sits over it (later steps point
+ *  at it). Each page draws its own bar (`data-chrome="bar"`; a kept page
+ *  that isn't shown has none on screen), so it's the one at the window's
+ *  top. None when the window has no bar. */
+function topBarBox(): Box[] {
+  const out: Box[] = []
+  for (const bar of document.querySelectorAll('[data-chrome="bar"]')) {
+    const r = clientRectToCss(bar.getBoundingClientRect())
+    if (r.width > 0 && r.height > 0 && r.top < TOP_BAR_REACH) out.push({ left: r.left, top: r.top, width: r.width, height: r.height })
+  }
+  return out
+}
+
+/** A bar starting this near the window's top is the top bar. */
+const TOP_BAR_REACH = 24
+
 /** Quiet text buttons, as the setup list's Hide and Skip. */
 const QUIET_CLASS =
   'k2-focus relative no-drag flex-shrink-0 px-1.5 py-0.5 type-hint text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer'
@@ -54,6 +74,9 @@ export interface TourCalloutProps {
   nextStep: boolean
   /** The ring's outer box, in CSS px. */
   ring: Box
+  /** Each piece of the ring (the target's, an opened surface's), when it
+   *  has more than one: the callout keeps clear of each. */
+  ringPieces?: Box[]
   target: HTMLElement
   stepKey: number
   reduced: boolean
@@ -66,7 +89,7 @@ export interface TourCalloutProps {
 }
 
 export function TourCallout(props: TourCalloutProps): React.JSX.Element {
-  const { copy, n, of, nextStep, ring, target, stepKey, reduced, onNext, onBack, onStop, surfaceUp = false } = props
+  const { copy, n, of, nextStep, ring, ringPieces, target, stepKey, reduced, onNext, onBack, onStop, surfaceUp = false } = props
   const ref = useRef<HTMLDivElement>(null)
   const id = useId()
   const calloutId = `tour-callout-${id}`
@@ -74,7 +97,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
   const [first, rest] = splitFirstSentence(copy)
   const last = n >= of
   const showPrimary = nextStep || last
-  const [pos, setPos] = useState<{ left: number; top: number; side: CalloutSide } | null>(null)
+  const [pos, setPos] = useState<CalloutPlacement | null>(null)
 
   useBrowserOverlay({ active: true, ref, kind: 'popover' })
   // Esc is Stop tour, except while the step's own surface is up: then the
@@ -82,15 +105,39 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
   const cancel = useDialogCancel(surfaceUp ? undefined : onStop, false, { pressOutside: false })
 
   // Place it against the ring, once measured (and again as the ring moves).
+  // It's measured at its own width (at most 320) whatever it is held to
+  // now, so a narrowed callout doesn't feed its own narrowing back.
+  const piecesKey = (ringPieces ?? []).map((b) => `${b.left},${b.top},${b.width},${b.height}`).join(';')
   useLayoutEffect(() => {
     const el = ref.current
     if (!el) return
-    const r = clientRectToCss(el.getBoundingClientRect())
-    const next = placeCallout(ring, cssViewport(), { width: r.width, height: r.height })
+    const vp = cssViewport()
+    const saved = { maxWidth: el.style.maxWidth, maxHeight: el.style.maxHeight }
+    const sizeAt = (cap: number): { width: number; height: number } => {
+      el.style.maxWidth = `${cap}px`
+      el.style.maxHeight = 'none'
+      const r = clientRectToCss(el.getBoundingClientRect())
+      return { width: r.width, height: r.height }
+    }
+    const own = sizeAt(Math.min(CALLOUT_MAX_WIDTH, vp.width - 2 * CALLOUT_MARGIN))
+    const next = placeCallout(ringPieces && ringPieces.length > 1 ? ringPieces : ring, vp, own, {
+      keepClear: topBarBox(),
+      heightAt: (w) => sizeAt(w).height,
+    })
+    el.style.maxWidth = saved.maxWidth
+    el.style.maxHeight = saved.maxHeight
     setPos((prev) =>
-      prev && prev.left === next.left && prev.top === next.top && prev.side === next.side ? prev : next,
+      prev &&
+      prev.left === next.left &&
+      prev.top === next.top &&
+      prev.side === next.side &&
+      prev.width === next.width &&
+      prev.maxHeight === next.maxHeight
+        ? prev
+        : next,
     )
-  }, [ring.left, ring.top, ring.width, ring.height, copy, n, of, showPrimary])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ring.left, ring.top, ring.width, ring.height, piecesKey, copy, n, of, showPrimary])
 
   // Each step: focus the callout, then its arrival.
   const side = pos?.side ?? 'down'
@@ -171,7 +218,10 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
         top: pos?.top ?? 0,
         visibility: pos ? 'visible' : 'hidden',
         width: 'max-content',
-        maxWidth: `min(${CALLOUT_MAX_WIDTH}px, calc(var(--k2-vw) - ${2 * CALLOUT_MARGIN}px))`,
+        maxWidth:
+          pos?.width !== undefined ? `${pos.width}px` : `min(${CALLOUT_MAX_WIDTH}px, calc(var(--k2-vw) - ${2 * CALLOUT_MARGIN}px))`,
+        maxHeight: pos?.maxHeight !== undefined ? `${pos.maxHeight}px` : undefined,
+        overflowY: pos?.maxHeight !== undefined ? 'auto' : undefined,
         padding: '12px 14px',
       }}
     >
@@ -179,7 +229,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
         <span id={labelId}>{first}</span>
         {rest ? ` ${rest}` : null}
       </p>
-      <div className="mt-2.5 flex items-center gap-1">
+      <div className="mt-2.5 flex flex-wrap items-center gap-x-1 gap-y-1.5">
         <span className="type-hint tabular-nums text-[var(--color-text-muted)]" data-testid="tour-count">
           {tourCountText(n, of)}
         </span>

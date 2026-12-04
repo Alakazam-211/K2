@@ -195,12 +195,13 @@ function clampedHole(target: Box, f: TourFrame): Box[] {
  *  The hole is the target's at once; while the ring glides, only its two
  *  edges are drawn on the way (`ringTarget`). `ring` is the ring's outer
  *  box where it lands, for the callout. */
-export function framePaths(f: TourFrame): { dim: string; gap: string; edge: string; ring: Box } {
+export function framePaths(f: TourFrame): { dim: string; gap: string; edge: string; ring: Box; pieces: Box[] } {
   const hole = clampedHole(f.target, f)
   const drawn = f.ringTarget ? clampedHole(f.ringTarget, f) : hole
   const gapAt = RING_GAP / 2
   const edgeAt = RING_GAP + RING_EDGE / 2
-  const ringOuter = boundsOf(hole.map((b) => grow(b, RING_OUTSET))) ?? grow(f.target, HOLE_PAD + RING_OUTSET)
+  const pieces = hole.map((b) => grow(b, RING_OUTSET))
+  const ringOuter = boundsOf(pieces) ?? grow(f.target, HOLE_PAD + RING_OUTSET)
   return {
     dim: dimPath(f.viewport, hole, f.shape),
     gap: outlinePath(
@@ -212,6 +213,7 @@ export function framePaths(f: TourFrame): { dim: string; gap: string; edge: stri
       growCorner(f.shape, edgeAt),
     ),
     ring: ringOuter,
+    pieces,
   }
 }
 
@@ -439,6 +441,7 @@ export default function TourLayer(): React.JSX.Element | null {
           of={count}
           nextStep={step.advance === 'next'}
           ring={paths.ring}
+          ringPieces={paths.pieces}
           target={target}
           stepKey={stepKey}
           reduced={reduced}

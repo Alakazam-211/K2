@@ -7,6 +7,8 @@ import { describe, expect, it } from 'vitest'
 import {
   CALLOUT_DOCK_BOTTOM,
   CALLOUT_GAP,
+  CALLOUT_MARGIN,
+  CALLOUT_MIN_WIDTH,
   clampHole,
   cornerFor,
   dimPath,
@@ -155,6 +157,109 @@ describe('the hole at the window’s edges', () => {
   it('is empty when nothing of it is on screen', () => {
     const b = clampHole({ left: 2000, top: 10, width: 10, height: 10 }, { width: 1440, height: 900 })
     expect(b.width).toBe(0)
+  })
+})
+
+describe('the callout never covers the ring (1440 × 900)', () => {
+  const W = { width: 1440, height: 900 }
+  const callout = { width: 320, height: 118 }
+  const bar: Box = { left: 0, top: 0, width: 1440, height: 46 }
+  const hit = (a: Box, b: Box): boolean =>
+    a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
+  const inWindow = (b: Box): boolean =>
+    b.left >= CALLOUT_MARGIN - 0.5 && b.top >= CALLOUT_MARGIN - 0.5 && b.left + b.width <= W.width - CALLOUT_MARGIN + 0.5 && b.top + b.height <= W.height - CALLOUT_MARGIN + 0.5
+  /** A wrapped height: the same text over fewer px a line. */
+  const heightAt = (w: number): number => Math.ceil(52 + (66 * 320) / w)
+  function box(p: ReturnType<typeof placeCallout>): Box {
+    const width = p.width ?? callout.width
+    const height = p.maxHeight !== undefined ? Math.min(p.maxHeight, heightAt(width)) : p.width ? heightAt(width) : callout.height
+    return { left: p.left, top: p.top, width, height }
+  }
+
+  // Help: its button in the bar's right cluster, joined with the centred
+  // dialog (~900 × 650) it opened.
+  const helpButton: Box = { left: 1324, top: 0, width: 46, height: 41 }
+  const helpDialog: Box = { left: 261, top: 116, width: 918, height: 668 }
+
+  it('a centred dialog (~900 × 650) with Help’s button in the bar: beside the dialog, clear of the bar', () => {
+    const p = placeCallout([helpButton, helpDialog], W, callout, { keepClear: [bar], heightAt })
+    const b = box(p)
+    expect(hit(b, helpButton)).toBe(false)
+    expect(hit(b, helpDialog)).toBe(false)
+    expect(hit(b, bar)).toBe(false)
+    expect(inWindow(b)).toBe(true)
+    expect(p.side).not.toBe('dock')
+    expect(b.width).toBeGreaterThanOrEqual(CALLOUT_MIN_WIDTH)
+  })
+
+  it('the same as one box (the pieces’ bounds) still keeps clear of all of it', () => {
+    const ring: Box = { left: 261, top: 0, width: 1109, height: 784 }
+    const p = placeCallout(ring, W, callout, { keepClear: [bar], heightAt })
+    const b = box(p)
+    expect(hit(b, ring)).toBe(false)
+    expect(hit(b, bar)).toBe(false)
+    expect(inWindow(b)).toBe(true)
+  })
+
+  it('a dialog with a free band below it that holds the callout whole docks there at full size', () => {
+    const ring: Box = { left: 261, top: 116, width: 918, height: 600 }
+    const p = placeCallout(ring, W, callout, { keepClear: [bar], heightAt })
+    expect(p.side).toBe('down')
+    expect(p.width).toBeUndefined()
+    expect(hit(box(p), ring)).toBe(false)
+  })
+
+  it('the profile dialog (wide, the profile button at the top right): narrowed into a band beside it', () => {
+    const button: Box = { left: 1393, top: 0, width: 46, height: 41 }
+    const dialog: Box = { left: 189, top: 89, width: 1062, height: 723 }
+    const p = placeCallout([button, dialog], W, callout, { keepClear: [bar], heightAt })
+    const b = box(p)
+    expect(hit(b, button)).toBe(false)
+    expect(hit(b, dialog)).toBe(false)
+    expect(hit(b, bar)).toBe(false)
+    expect(inWindow(b)).toBe(true)
+    expect(b.width).toBeGreaterThanOrEqual(CALLOUT_MIN_WIDTH)
+    expect(b.width).toBeLessThan(320)
+  })
+
+  it('a full-height right panel: to its left, centred on it, at full size', () => {
+    const ring: Box = { left: 1040, top: 0, width: 400, height: 900 }
+    const p = placeCallout(ring, W, callout, { keepClear: [bar], heightAt })
+    expect(p.side).toBe('left')
+    expect(p.left + callout.width).toBe(1040 - CALLOUT_GAP)
+    expect(p.top).toBe(450 - 59)
+    expect(p.width).toBeUndefined()
+  })
+
+  it('the Chats list (a tall right drawer under the bar): beside it, never in the bar', () => {
+    const ring: Box = { left: 1183, top: 116, width: 254, height: 781 }
+    const p = placeCallout(ring, W, callout, { keepClear: [bar], heightAt })
+    expect(p.side).toBe('left')
+    const b = box(p)
+    expect(hit(b, bar)).toBe(false)
+    expect(hit(b, ring)).toBe(false)
+    // Centred on the visible part of the list.
+    expect(p.top + callout.height / 2).toBeCloseTo(116 + 781 / 2, 0)
+  })
+
+  it('the small window too (1180 × 640): Chats list beside it, clear of the bar', () => {
+    const S = { width: 1180, height: 640 }
+    const ring: Box = { left: 923, top: 116, width: 254, height: 521 }
+    const p = placeCallout(ring, S, callout, { keepClear: [{ left: 0, top: 0, width: 1180, height: 46 }], heightAt })
+    expect(p.side).toBe('left')
+    expect(p.top).toBeGreaterThanOrEqual(46)
+  })
+
+  it('a ring that fills the window leaves only the dock', () => {
+    const p = placeCallout({ left: 0, top: 0, width: 1440, height: 900 }, W, callout, { keepClear: [bar], heightAt })
+    expect(p.side).toBe('dock')
+  })
+
+  it('a top-bar target still gets its callout just below the ring', () => {
+    const ring: Box = { left: 224, top: 0, width: 54, height: 41 }
+    const p = placeCallout(ring, W, callout, { keepClear: [bar], heightAt })
+    expect(p.side).toBe('down')
+    expect(p.top).toBeGreaterThanOrEqual(46)
   })
 })
 

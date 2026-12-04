@@ -12,6 +12,7 @@ import type { FrameView } from '@/lib/editor/frame-view'
 import { cx } from '@/components/ui'
 import { headingAt, outlineOf, type OutlineItem } from '@/lib/editor/outline/outline'
 import { PanelTabs, type PanelTabsValue } from './PanelTabs'
+import { useTip } from '@/lib/tip'
 
 /** The heading index at the top of the view (a little below the edge), -1 above the first. */
 function topHeading(view: EditorView, items: readonly OutlineItem[]): number {
@@ -30,6 +31,7 @@ export function jumpToHeading(view: EditorView, item: OutlineItem): void {
 /** `store`: the frame's; `version` redraws the panel as the view changes. Never
  *  the view itself as a prop (see FindBarProps.store). */
 export function OutlinePanel({ store, version, tabs }: { store: FrameView; version: number; tabs: PanelTabsValue }): React.JSX.Element {
+  const tip = useTip()
   const view = store.get()
   const doc = view?.state.doc ?? null
   const items = useMemo(() => (doc ? outlineOf(doc) : []), [doc])
@@ -64,7 +66,7 @@ export function OutlinePanel({ store, version, tabs }: { store: FrameView; versi
             data-k2-focus=""
             data-slug={h.slug}
             aria-current={i === current ? 'location' : undefined}
-            title={`Line ${h.line}`}
+            title={tip(`Line ${h.line}`)}
             onClick={() => view && jumpToHeading(view, h)}
             style={{ '--oi': h.level - min } as React.CSSProperties}
             className={cx('ed-orow lv-row-btn no-drag type-row', h.level === min ? 'ed-orow-top' : '')}

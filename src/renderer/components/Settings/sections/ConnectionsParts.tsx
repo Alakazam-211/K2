@@ -4,6 +4,7 @@
 import React from 'react'
 import { Callout, cx } from '@/components/ui'
 import { SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SETTING_ROW_LABEL } from '../controls/SettingControls'
+import { useTip } from '@/lib/tip'
 
 export type HealthTone = 'ok' | 'warn' | 'error' | 'neutral'
 
@@ -37,8 +38,9 @@ export function StatusFact({
   title?: string
   children: React.ReactNode
 }): React.JSX.Element {
+  const tip = useTip()
   return (
-    <span data-server-status={kind} data-tone={tone} title={title} className={cx('whitespace-nowrap', FACT_TONE[tone])}>
+    <span data-server-status={kind} data-tone={tone} title={tip(title)} className={cx('whitespace-nowrap', FACT_TONE[tone])}>
       {children}
     </span>
   )

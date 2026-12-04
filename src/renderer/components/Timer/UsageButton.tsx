@@ -27,6 +27,7 @@ import { PRODUCT_NAME } from '@/lib/brand'
 import { useHomeServerNav } from '@/stores/nav-mode'
 import { useNavServerName } from '@/components/TopBar/nav-server-name'
 import { openSubsTokensOn, subsTokensLinkLabel } from './usage-subs-link'
+import { useTip } from '@/lib/tip'
 
 /** How often the chip re-draws its countdowns and "updated X ago". */
 const CHIP_CLOCK_MS = 30_000
@@ -61,6 +62,7 @@ export function chipTitle(rows: HarnessUsage[], nowMs: number, whose: string | n
  * tooltip and menu say whose numbers these are.
  */
 export default function UsageButton(): React.JSX.Element {
+  const tip = useTip()
   const target = useTopBarScope()
   const entry = useSubscriptionUsageStore((s) => s.entries[target.key])
   const doc = entry?.doc ?? null
@@ -193,7 +195,7 @@ export default function UsageButton(): React.JSX.Element {
             return !was
           })
         }}
-        title={chipTitle(rows, now, serverName, readFailed)}
+        title={tip(chipTitle(rows, now, serverName, readFailed))}
       >
         {/* Rosson 2026-10-16: no server name here any more; the top bar's
             centre breadcrumb names a remote room's server. The tooltip and
@@ -292,11 +294,11 @@ export default function UsageButton(): React.JSX.Element {
               className="cursor-pointer text-[11px] font-mono text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] disabled:cursor-default disabled:opacity-60"
               disabled={refreshing || !mayRefresh}
               title={
-                mayRefresh
+                tip(mayRefresh
                   ? undefined
                   : serverState === 'ok'
                     ? `View only: ${roomLabel ?? 'this server'} runs an older ${PRODUCT_NAME}`
-                    : undefined
+                    : undefined)
               }
               onClick={() => {
                 setRefreshAsked(true)

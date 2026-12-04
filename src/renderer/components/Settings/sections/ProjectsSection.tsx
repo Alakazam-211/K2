@@ -2425,6 +2425,11 @@ export function AgentsHireAgentsToggle({
           onChange={toggle}
           disabled={busy || readOnly}
           data-settings-id="projects.agents-can-hire-agents"
+          aria-label={
+            enabled
+              ? 'This workspace\'s main agent may hire new agents'
+              : 'This workspace\'s agent cannot hire new agents'
+          }
           title={
             enabled
               ? 'This workspace\'s main agent may hire new agents'

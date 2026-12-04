@@ -10,6 +10,7 @@
 
 import { useLayoutEffect, useRef, useState, type JSX } from 'react'
 import { modelFamilyLabel, modelLabel } from '@/lib/model-choices'
+import { useTip } from '@/lib/tip'
 
 /** Under this composer width (px) the control names the family alone. */
 export const COMPOSE_MODEL_SHORT_BELOW_PX = 560
@@ -42,6 +43,7 @@ export function ComposeModelButton({
   height: number
   marginBottom?: number
 }): JSX.Element {
+  const tip = useTip()
   const ref = useRef<HTMLButtonElement>(null)
   const [width, setWidth] = useState(0)
   useLayoutEffect(() => {
@@ -61,7 +63,7 @@ export function ComposeModelButton({
       type="button"
       data-testid="compose-model"
       data-compose-model={look}
-      title="Model for this chat (/model)"
+      title={tip('Model for this chat (/model)')}
       aria-label={`Model for this chat: ${name}. Change`}
       aria-haspopup="listbox"
       // Keep the caret in the box.

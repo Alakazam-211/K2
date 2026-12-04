@@ -3,8 +3,10 @@
 
 import type { Actor } from '@/lib/live-view/wording'
 import { K2_ICON_STROKE } from '@/components/icons/K2Icons'
+import { useTip } from '@/lib/tip'
 
 export function Avatar({ actor, size = 18, ring = false, away = false }: { actor: Pick<Actor, 'name' | 'kind' | 'colour'>; size?: number; ring?: boolean; away?: boolean }): React.JSX.Element {
+  const tip = useTip()
   return (
     <span
       className="lv-av"
@@ -12,7 +14,7 @@ export function Avatar({ actor, size = 18, ring = false, away = false }: { actor
       data-ring={ring ? '' : undefined}
       data-away={away ? '' : undefined}
       style={{ ['--c' as string]: actor.colour, width: size, height: size, fontSize: Math.round(size * 0.5) }}
-      title={`${actor.name} (${actor.kind === 'file' ? 'the file' : actor.kind})`}
+      title={tip(`${actor.name} (${actor.kind === 'file' ? 'the file' : actor.kind})`)}
       aria-hidden="true"
     >
       {actor.kind === 'file' ? <DocGlyph size={Math.round(size * 0.62)} /> : (actor.name[0] ?? '?').toUpperCase()}

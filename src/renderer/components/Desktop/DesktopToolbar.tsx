@@ -170,7 +170,7 @@ export function DesktopToolbar(props: DesktopToolbarProps): React.JSX.Element {
         className={`${BTN} ${props.capture ? ON : ''}`}
         data-desktop-capture={String(props.capture)}
         disabled={!props.mayControl || props.viewOnly}
-        title={`Send ${PRODUCT_NAME}'s own shortcuts to the remote desktop too; ${ESCAPE_CHORD_LABEL} leaves`}
+        title={tip(`Send ${PRODUCT_NAME}'s own shortcuts to the remote desktop too; ${ESCAPE_CHORD_LABEL} leaves`)}
         onClick={() => props.onCapture(!props.capture)}
       >
         Capture keys
@@ -191,7 +191,7 @@ export function DesktopToolbar(props: DesktopToolbarProps): React.JSX.Element {
         data-desktop-keys-menu=""
         value=""
         disabled={!drives}
-        title={streamTitle ?? (drives ? `Send a chord ${PRODUCT_NAME} or your computer would take` : 'Take control first')}
+        title={tip(streamTitle ?? (drives ? `Send a chord ${PRODUCT_NAME} or your computer would take` : 'Take control first'))}
         onChange={(e) => {
           const entry = props.keys?.find((k) => k.id === e.target.value)
           if (entry) props.onKeys?.(entry)

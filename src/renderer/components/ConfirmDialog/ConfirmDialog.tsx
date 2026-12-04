@@ -1,8 +1,10 @@
 import { useEffect, useCallback } from 'react'
 import { CONFIRM_DIALOG_CLOSED, useConfirmDialogStore } from '../../stores/confirm-dialog'
 import { Button, DialogFrame, DialogScrim } from '@/components/ui'
+import { useTip } from '@/lib/tip'
 
 export default function ConfirmDialog(): React.JSX.Element | null {
+  const tip = useTip()
   const isOpen = useConfirmDialogStore((s) => s.isOpen)
   const title = useConfirmDialogStore((s) => s.title)
   const message = useConfirmDialogStore((s) => s.message)
@@ -85,7 +87,7 @@ export default function ConfirmDialog(): React.JSX.Element | null {
       >
         {/* Title */}
         <div
-          title={titleTooltip || undefined}
+          title={tip(titleTooltip || undefined)}
           style={{
             fontSize: '14px',
             fontWeight: 600,

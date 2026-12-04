@@ -20,6 +20,7 @@ import {
   type AppStateTone,
   type WorkspaceApp,
 } from './workspace-apps'
+import { useTip } from '@/lib/tip'
 
 // Apps: a collapsible Workspace-drawer section listing the Apps this
 // workspace's agent maintains (Rosson 2026-11-15: "now that agents oversee
@@ -49,6 +50,7 @@ const WORD: Record<AppStateTone, string> = {
 }
 
 export function AppsSection({ projectId }: { projectId: string }): React.JSX.Element {
+  const tip = useTip()
   const room = useRoom()
   const scope = room.scope
 
@@ -150,7 +152,7 @@ export function AppsSection({ projectId }: { projectId: string }): React.JSX.Ele
         onClick={toggle}
         data-testid="apps-section-header"
         className={DRAWER_SECTION_HEADER}
-        title={open ? 'Collapse Apps' : 'Expand Apps'}
+        title={tip(open ? 'Collapse Apps' : 'Expand Apps')}
       >
         <span className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)]">
           <svg
@@ -237,6 +239,7 @@ function AppRow({
   onOpen: (url: string) => void
   onDetails: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const { tone, word } = appStateView(app.state)
   const addr = appAddresses(app)
   const everyAddress = addr.all.join('\n')
@@ -248,7 +251,7 @@ function AppRow({
           data-app-dot={tone}
           className={`w-1.5 h-1.5 rounded-[var(--radius-badge)] flex-shrink-0 ${DOT[tone]}`}
         />
-        <span className="text-[11px] text-[var(--color-text-primary)] truncate flex-1" title={app.appId}>
+        <span className="text-[11px] text-[var(--color-text-primary)] truncate flex-1" title={tip(app.appId)}>
           {app.appId}
         </span>
         <button
@@ -266,14 +269,14 @@ function AppRow({
         <span
           className={`flex-shrink-0 ${WORD[tone]}`}
           data-app-state-word=""
-          title={app.stateReason ?? word}
+          title={tip(app.stateReason ?? word)}
         >
           {word}
         </span>
         {app.label ? (
           <>
             <span aria-hidden className="flex-shrink-0">·</span>
-            <span className="truncate min-w-0" title={app.label}>
+            <span className="truncate min-w-0" title={tip(app.label)}>
               {app.label}
             </span>
           </>
@@ -286,7 +289,7 @@ function AppRow({
             data-k2-focus=""
             data-testid="app-open"
             aria-label={`Open ${app.appId} at ${addr.first}`}
-            title={everyAddress}
+            title={tip(everyAddress)}
             onClick={() => onOpen(addr.openUrl as string)}
             className="min-w-0 truncate text-left px-1 -mx-1 text-[11px] font-mono text-[var(--color-accent)] hover:underline no-drag cursor-pointer outline-none"
           >
@@ -295,7 +298,7 @@ function AppRow({
           {addr.more > 0 ? (
             <span
               className="flex-shrink-0 text-[9px] tabular-nums font-medium px-1 py-0.5 bg-[var(--color-wash-1)] text-[var(--color-text-muted)]"
-              title={everyAddress}
+              title={tip(everyAddress)}
               aria-label={`${addr.more} more ${addr.more === 1 ? 'address' : 'addresses'}: ${addr.all.slice(1).join(', ')}`}
               data-testid="app-more-hosts"
             >

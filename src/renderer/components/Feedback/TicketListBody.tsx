@@ -16,6 +16,7 @@ import React, { useCallback, useId, useRef } from 'react'
 import type { FeedbackListRow, TicketScope } from './feedback-api'
 import { FeedbackCard, SectionHeader } from './TicketCard'
 import { ProjectStateCard, StateRetry } from '@/components/Projects/StateCard'
+import { useTip } from '@/lib/tip'
 
 export interface TicketSection {
   label: string
@@ -95,6 +96,7 @@ export function TicketListBody({
   /** Who's looking (assignee names), for "You" on the cards' people. */
   me?: readonly string[] | null
 }): React.JSX.Element {
+  const tip = useTip()
   const listRef = useRef<HTMLDivElement>(null)
   const idBase = useId()
   const tabStop = ticketTabStopId(ordered, selectedId)
@@ -146,7 +148,7 @@ export function TicketListBody({
           data-testid="ticket-list-stale"
           className="mx-1 mt-2 flex items-center gap-2 type-hint text-[var(--color-status-error-text)]"
         >
-          <span className="min-w-0 flex-1 truncate" title={error}>
+          <span className="min-w-0 flex-1 truncate" title={tip(error)}>
             Couldn’t refresh the list. This is the last one loaded.
           </span>
           <button

@@ -20,6 +20,7 @@ import { AudioGlyph, CheckGlyph, FilmCardGlyph, ImageGlyph, InfoGlyph, NestGlyph
 import { MonitorDetails } from './MonitorDetails'
 import { StageCardView } from './StageCardView'
 import type { CardAction, StageCard } from '@/lib/live-view/timeline/stage-card'
+import { useTip } from '@/lib/tip'
 
 /** The picture's place in a W × H well: 16:9, centred, letterboxed. */
 export function frameRect(W: number, H: number): { x: number; y: number; w: number; h: number } {
@@ -86,6 +87,7 @@ export interface MonitorProps {
 }
 
 export function Monitor(p: MonitorProps): React.JSX.Element {
+  const tip = useTip()
   const v = p.view.v
   const { source } = p
   const [stage, size] = useSize()
@@ -137,13 +139,13 @@ export function Monitor(p: MonitorProps): React.JSX.Element {
         <canvas ref={canvas} aria-hidden="true" />
         {!live ? p.stage ? <StageCardView card={p.stage} onAction={(id) => p.onStageAction?.(id)} /> : <p className="lv-mon-line m-0">The edit’s picture plays here.</p> : null}
         {live && v.label ? (
-          <span className="lv-mon-chip lv-mon-label" data-k2-chamfer="chip" data-testid="lv-mon-label" title={`${v.label.lane} · ${v.label.name}`}>
+          <span className="lv-mon-chip lv-mon-label" data-k2-chamfer="chip" data-testid="lv-mon-label" title={tip(`${v.label.lane} · ${v.label.name}`)}>
             <span className="lv-mon-lane">{v.label.lane}</span>
             <span className="lv-mon-clip">{v.label.name}</span>
           </span>
         ) : null}
         {live && source.sample ? (
-          <span className="lv-mon-chip lv-mon-sample" data-k2-chamfer="chip" data-testid="lv-mon-sample" title="Sample data: no real file and no real footage. Each source is drawn in the app.">
+          <span className="lv-mon-chip lv-mon-sample" data-k2-chamfer="chip" data-testid="lv-mon-sample" title={tip('Sample data: no real file and no real footage. Each source is drawn in the app.')}>
             Sample data
           </span>
         ) : null}
@@ -157,7 +159,7 @@ export function Monitor(p: MonitorProps): React.JSX.Element {
             data-testid="lv-mon-info"
             aria-expanded={det}
             aria-label="Details"
-            title="Details: the file, the player and the numbers behind this view"
+            title={tip('Details: the file, the player and the numbers behind this view')}
             onClick={() => (det ? closeDet() : setDet(true))}
           >
             <InfoGlyph size={14} />
@@ -168,7 +170,7 @@ export function Monitor(p: MonitorProps): React.JSX.Element {
             {v.spots.map((s) => {
               const who = person(s.id)
               return (
-                <span key={s.id} className="lv-mon-chip lv-mon-spot" data-k2-chamfer="chip" data-testid={`lv-mon-spot-${s.id}`} style={{ '--lv-c': s.colour } as CSSProperties} title={`${s.name} is watching here`}>
+                <span key={s.id} className="lv-mon-chip lv-mon-spot" data-k2-chamfer="chip" data-testid={`lv-mon-spot-${s.id}`} style={{ '--lv-c': s.colour } as CSSProperties} title={tip(`${s.name} is watching here`)}>
                   <LiveAvatar person={who ?? { name: s.name, kind: 'person', colour: s.colour, away: false, self: false }} size={16} />
                   {s.name}
                 </span>
@@ -197,7 +199,7 @@ export function Monitor(p: MonitorProps): React.JSX.Element {
           </span>
         ) : null}
         {v.note ? (
-          <div className="lv-mon-chip lv-mon-note" data-k2-chamfer="chip" role="status" data-testid="lv-mon-note" data-late={v.note.late ? '' : undefined} title={v.note.text}>
+          <div className="lv-mon-chip lv-mon-note" data-k2-chamfer="chip" role="status" data-testid="lv-mon-note" data-late={v.note.late ? '' : undefined} title={tip(v.note.text)}>
             {v.note.spin ? <Spinner className="!h-3 !w-3" /> : null}
             <span className="lv-mon-tx">{v.note.text}</span>
             {v.note.restart ? (
@@ -228,7 +230,7 @@ export function Monitor(p: MonitorProps): React.JSX.Element {
                   data-k2-chamfer="control"
                   aria-pressed={showCant}
                   data-testid="lv-mon-cant"
-                  title="Show them on the lanes"
+                  title={tip('Show them on the lanes')}
                   onClick={() => {
                     setCantOpen((o) => !o)
                     if (!showCant) p.onShowCant()

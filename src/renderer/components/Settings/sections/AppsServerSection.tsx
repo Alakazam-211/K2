@@ -66,6 +66,7 @@ import {
 } from './apps-server-api'
 import { OPEN_EVENT as APPS_READY_OPEN_EVENT } from '@/components/AppsReadyOffer/apps-ready-api'
 import { CLI_NAME, PRODUCT_NAME, PRODUCT_NAME_PATTERN } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const APPS_SERVER_MANIFEST: SettingEntry[] = [
   {
@@ -86,6 +87,7 @@ type Notice = { tone: 'ok' | 'error' | 'info' | 'warn'; text: string }
 /** `middle` renders between the Apps switch and the box checks: the page
  *  puts the list of Apps there, so what a person comes for comes first. */
 export function AppsServerSection({ middle }: { middle?: React.ReactNode } = {}): React.JSX.Element {
+  const tip = useTip()
   const apps = useSettingsStore((s) => s.apps)
   const setApps = useSettingsStore((s) => s.setApps)
   const activeHost = useConnectHostStore((s) => s.activeHost)
@@ -579,7 +581,7 @@ export function AppsServerSection({ middle }: { middle?: React.ReactNode } = {})
             <div className={SETTING_ROW_LABEL}>It removes</div>
             <ul className="list-disc ml-5 mt-1 space-y-0.5">
               {unprep.undoes.map((l, i) => (
-                <li key={i} className="type-hint text-[var(--color-text-primary)] break-words" title={l}>
+                <li key={i} className="type-hint text-[var(--color-text-primary)] break-words" title={tip(l)}>
                   {undoWords(l)}
                 </li>
               ))}

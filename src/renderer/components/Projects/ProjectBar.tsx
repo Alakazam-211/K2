@@ -58,6 +58,7 @@ import {
   type ProjectGroupDashboard,
   type ProjectGroupShow,
 } from './projects-api'
+import { useTip } from '@/lib/tip'
 
 /** Below this bar width the right-hand buttons keep only their icons… */
 const COMPACT_BAR_PX = 760
@@ -152,6 +153,7 @@ function TabPicker({
   /** The open dashboard's menu on the picker (right-click, keys). */
   menuProps: TabMenuProps
 }): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const menu = useBarMenu(open, setOpen, { minWidth: 220, align: 'start', estimatedHeight: 60 + dashboards.length * 30 })
   const current =
@@ -165,7 +167,7 @@ function TabPicker({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Dashboards and Feedback: ${current} is open`}
-        title="Dashboards and Feedback"
+        title={tip('Dashboards and Feedback')}
         onClick={() => setOpen(!open)}
         onContextMenu={menuProps.onContextMenu}
         onKeyDown={menuProps.onKeyDown}
@@ -216,6 +218,7 @@ function TabPicker({
  *  project", Pinned, All projects, then New project. Shown while the nav is
  *  a rail or the bar is narrow; `compact` keeps only the chevron. */
 function ProjectSwitcher({ show, compact }: { show: ProjectGroupShow; compact: boolean }): React.JSX.Element {
+  const tip = useTip()
   const groups = useProjectGroupsStore((s) => s.groups)
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
@@ -265,7 +268,7 @@ function ProjectSwitcher({ show, compact }: { show: ProjectGroupShow; compact: b
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={compact ? `Switch project (now ${show.name})` : undefined}
-        title="Switch project"
+        title={tip('Switch project')}
         onClick={() => setOpen(!open)}
         className="relative flex items-center gap-1 min-w-0 max-w-full no-drag outline-none cursor-pointer text-[var(--color-text-primary)] hover:text-[var(--color-accent-text)] rounded-[var(--radius-selector)]"
         data-project-switcher=""
@@ -332,12 +335,13 @@ function Identity({
   /** Only the picture and the switcher's chevron. */
   tiny: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   const summary = projectSummary(show)
   return (
     <div
       className={cx('flex items-center gap-2.5 min-w-0 flex-shrink', tiny ? 'max-w-[6rem]' : switcher ? 'max-w-[12rem]' : 'max-w-[17rem]')}
       data-project-identity=""
-      title={tiny ? `${show.name}: ${summary}` : undefined}
+      title={tip(tiny ? `${show.name}: ${summary}` : undefined)}
     >
       <span className={AVATAR_ROUND}>
         <ProjectGroupAvatar name={show.name} groupId={show.id} size={32} color={show.color} />
@@ -348,7 +352,7 @@ function Identity({
         ) : (
           <h1 className="type-heading text-[var(--color-text-primary)] truncate">{show.name}</h1>
         )}
-        <p className={cx('type-hint text-[var(--color-text-secondary)] truncate', tiny ? 'sr-only' : '')} title={summary} data-project-summary="">
+        <p className={cx('type-hint text-[var(--color-text-secondary)] truncate', tiny ? 'sr-only' : '')} title={tip(summary)} data-project-summary="">
           {summary}
         </p>
       </div>
@@ -441,6 +445,7 @@ function DashboardTabs({
   compact: boolean
   onChanged: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [editing, setEditing] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<ProjectGroupDashboard | null>(null)
@@ -644,7 +649,7 @@ function DashboardTabs({
                     onClick={() => onTab(d.id)}
                     onDoubleClick={() => canEdit && setEditing(d.id)}
                     {...menuProps(d)}
-                    title={canEdit ? `${d.name} · Right-click to rename or delete` : d.name}
+                    title={tip(canEdit ? `${d.name} · Right-click to rename or delete` : d.name)}
                   >
                     {d.name}
                   </button>
@@ -663,7 +668,7 @@ function DashboardTabs({
               data-k2-focus=""
               className={tabClass(activeTab === FEEDBACK_TAB)}
               onClick={() => onTab(FEEDBACK_TAB)}
-              title="Tickets this project’s agents filed"
+              title={tip('Tickets this project’s agents filed')}
               data-feedback-tab=""
             >
               <TicketsIcon size={13} className="flex-shrink-0 mr-1.5" />

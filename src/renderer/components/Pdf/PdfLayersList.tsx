@@ -14,12 +14,14 @@ import { useState } from 'react'
 import { Toggle } from '@/components/ui'
 import { ChevronGlyph } from '@/components/LiveView/shell/glyphs'
 import { itemsWord, type Coverage, type CoveredLayer, type LayerView } from '@/lib/pdf/layer-coverage'
+import { useTip } from '@/lib/tip'
 
 const NOTHING = 'Nothing on this layer'
 
 function Row({ l, empty, onSet }: { l: CoveredLayer; empty?: boolean; onSet: (id: string, visible: boolean) => void }): React.JSX.Element {
+  const tip = useTip()
   return (
-    <li data-testid="pdf-layer-row" data-off={l.visible ? undefined : ''} data-empty={empty ? '' : undefined} title={empty ? NOTHING : undefined} className="pdf-layer-row" style={{ paddingLeft: 14 + l.depth * 14 }}>
+    <li data-testid="pdf-layer-row" data-off={l.visible ? undefined : ''} data-empty={empty ? '' : undefined} title={tip(empty ? NOTHING : undefined)} className="pdf-layer-row" style={{ paddingLeft: 14 + l.depth * 14 }}>
       <span className="pdf-wrap type-row min-w-0 flex-1">{l.name}</span>
       {!empty && l.items > 0 ? (
         <span data-testid="pdf-layer-items" className="pdf-quiet type-hint lv-num flex-none">

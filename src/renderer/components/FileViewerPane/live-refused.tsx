@@ -8,6 +8,7 @@
 import { useState, type ReactNode } from 'react'
 import type { LiveDocClose } from '@/lib/editor/live/live-doc-source'
 import { OTHER_WORKSPACE_WORDS, closedWords, isOtherWorkspace } from '@/lib/editor/live/live-notices'
+import { useTip } from '@/lib/tip'
 
 export function useLiveRefused(
   filePath: string,
@@ -22,6 +23,7 @@ export function useLiveRefused(
   reload: () => void
   refusedBar: ReactNode
 } {
+  const tip = useTip()
   const [liveRefused, setLiveRefused] = useState<{ path: string; words: string; readOnly: boolean } | null>(null)
   const here = liveRefused?.path === filePath ? liveRefused : null
   const refusedWords = here?.words ?? null
@@ -36,7 +38,7 @@ export function useLiveRefused(
         <button
           type="button"
           data-testid="file-viewer-live-reload"
-          title="Read the file again and try live editing again"
+          title={tip('Read the file again and try live editing again')}
           className="shrink-0 rounded-[var(--radius-field)] border border-[var(--color-border)] px-2 py-0.5 text-[var(--color-text-primary)] hover:bg-[var(--color-bg-hover)]"
           onClick={reload}
         >

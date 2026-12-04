@@ -30,6 +30,7 @@ import {
   type ReaderLogRow,
 } from './mail-reader-log-api'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const MAIL_READER_LOG_MANIFEST: SettingEntry[] = [
   {
@@ -48,6 +49,7 @@ const FULL_ADDRESS = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 type View = { kind: 'loading' } | { kind: 'rows'; rows: ReaderLogRow[] } | { kind: 'error'; detail: string; unreadable: boolean }
 
 function ReadRow({ r, open, onToggle }: { r: ReaderLogRow; open: boolean; onToggle: () => void }): React.JSX.Element {
+  const tip = useTip()
   const refused = r.outcome !== 'ok'
   const { phrase, agentTab } = readerActionPhrase(r.action)
   const name = readerActorName(r.actor)
@@ -98,7 +100,7 @@ function ReadRow({ r, open, onToggle }: { r: ReaderLogRow; open: boolean; onTogg
             {r.reason ? ` · “${r.reason}”` : ''}
           </span>
         </span>
-        <span className="type-hint text-[var(--color-text-secondary)] tabular-nums whitespace-nowrap" title={new Date(r.at * 1000).toUTCString()}>
+        <span className="type-hint text-[var(--color-text-secondary)] tabular-nums whitespace-nowrap" title={tip(new Date(r.at * 1000).toUTCString())}>
           {localWhen(r.at * 1000)}
         </span>
         <span aria-hidden="true" className={`type-row text-[var(--color-text-muted)] group-hover:text-[var(--color-text-primary)] transition-transform ${open ? 'rotate-90' : ''}`}>

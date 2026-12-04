@@ -13,6 +13,7 @@ import { slotVar } from '@/lib/live-view/scene/overlay'
 import { WarnGlyph } from '../shell/glyphs'
 import type { HeroRefusal } from '../shell/shell-config'
 import { LockGlyph } from './scene-glyphs'
+import { useTip } from '@/lib/tip'
 
 /** The callout's words: who in bold, then the rest of the shell's sentence. */
 function Words({ r }: { r: HeroRefusal }): React.JSX.Element {
@@ -44,6 +45,7 @@ export function RefusalCallout({
   pane: { width: number; height: number }
   boxRef: (e: HTMLElement | null) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const tint = { ['--lv-c' as string]: spec.slot ? slotVar(spec.slot) : 'var(--color-status-warn)' } as CSSProperties
   const ask = refusal.view.actions.find((a) => a.id === 'ask')
   const cx = (anchor.x0 + anchor.x1) / 2
@@ -70,7 +72,7 @@ export function RefusalCallout({
         data-a={spec.a}
         data-warn={spec.held ? undefined : ''}
         data-k2-chamfer="surface"
-        title={spec.tip}
+        title={tip(spec.tip)}
         style={{ ...tint, ...(pos ? { left: pos.x, top: pos.y } : { left: 0, top: 0, visibility: 'hidden' }) }}
       >
         <span className="lv-lk" aria-hidden="true">

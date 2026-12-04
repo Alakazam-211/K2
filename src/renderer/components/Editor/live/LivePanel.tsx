@@ -25,6 +25,7 @@ import type { LiveDocSnapshot } from '@/lib/editor/live/live-doc-source'
 import type { LiveChange } from '@/lib/live-view/shared/source'
 import { personById, watching, type LivePerson } from '@/lib/live-view/shared/people'
 import { PanelTabs, PanelTabsContext } from '../outline/PanelTabs'
+import { useTip } from '@/lib/tip'
 
 const UNDO_TIP_KEY = 'k2.editor.liveUndoTip.v1'
 export const READ_ALOUD_KEY = 'k2.editor.readEditsAloud.v1'
@@ -90,6 +91,7 @@ export function LivePanel({
   /** A Here row follows its person (none while disconnected). */
   onFollow?: (id: string) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [view, setView] = useState<'here' | 'edits'>('here')
   // A markdown file's panel: Outline and Live share one strip (E3).
   const tabs = useContext(PanelTabsContext)
@@ -104,7 +106,7 @@ export function LivePanel({
       data-k2-chamfer="control"
       data-testid="ed-live-edits-open"
       aria-disabled={down || undefined}
-      title={down ? OFF : 'One line per finished edit'}
+      title={tip(down ? OFF : 'One line per finished edit')}
       onClick={() => (down ? undefined : setView('edits'))}
       className="ed-chip-btn no-drag type-hint flex-none cursor-pointer rounded-[var(--radius-pill)] border border-[var(--color-control-edge)] px-2.5 py-0.5 text-[var(--color-text-primary)]"
     >
@@ -116,7 +118,7 @@ export function LivePanel({
       {tabs ? <PanelTabs {...tabs} /> : <div role="tablist" aria-label="Side panel" className="flex flex-none items-center gap-1 px-3 pb-1 pt-2">
         <span role="tab" aria-selected="true" data-k2-chamfer="control" className="ed-panel-tab type-row inline-flex items-center gap-1.5 rounded-[var(--radius-pill)] border border-[var(--color-control-edge)] px-3 py-1 font-semibold text-[var(--color-text-primary)]">
           Live
-          <span data-testid="ed-live-tab-count" data-stale={down ? '' : undefined} title={down ? 'As you last saw it' : undefined} className={cx('font-normal text-[var(--color-text-secondary)]', down ? 'line-through' : '')}>
+          <span data-testid="ed-live-tab-count" data-stale={down ? '' : undefined} title={tip(down ? 'As you last saw it' : undefined)} className={cx('font-normal text-[var(--color-text-secondary)]', down ? 'line-through' : '')}>
             {here}
           </span>
         </span>
@@ -147,7 +149,7 @@ export function LivePanel({
       ) : !tipGone ? (
         <div data-testid="ed-undo-tip" className="ed-panel-foot type-hint flex flex-none items-center gap-2 border-t border-[var(--color-border)] px-3.5 py-2 text-[var(--color-text-secondary)]">
           <span className="flex-1">{UNDO_TIP}</span>
-          <button type="button" data-k2-focus="" aria-label="Dismiss the tip" title="Dismiss" onClick={() => setTipGone(true)} className="lv-icon-btn no-drag inline-flex h-[22px] w-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-field)]">
+          <button type="button" data-k2-focus="" aria-label="Dismiss the tip" title={tip('Dismiss')} onClick={() => setTipGone(true)} className="lv-icon-btn no-drag inline-flex h-[22px] w-[22px] cursor-pointer items-center justify-center rounded-[var(--radius-field)]">
             <CloseGlyph size={12} />
           </button>
         </div>

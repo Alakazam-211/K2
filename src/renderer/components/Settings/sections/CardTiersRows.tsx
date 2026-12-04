@@ -47,6 +47,7 @@ import {
   type CardTier,
   type ChainCheck,
 } from './card-tiers-api'
+import { useTip } from '@/lib/tip'
 
 type Role = 'owner' | 'admin' | 'member'
 
@@ -267,11 +268,12 @@ function TierTag({ tier }: { tier: string }): React.JSX.Element {
 /** When a row was answered, as the Logs pages write it ("Nov 10, 5:39 PM"),
  *  with the full stamp on hover. `at` is unix seconds. */
 function AnsweredAt({ at }: { at: number }): React.JSX.Element {
+  const tip = useTip()
   const ms = Number.isFinite(at) ? at * 1000 : null
   return (
     <time
       dateTime={ms === null ? undefined : new Date(ms).toISOString()}
-      title={ms === null ? undefined : localWhenFull(ms)}
+      title={tip(ms === null ? undefined : localWhenFull(ms))}
       // A slot at least as wide as the longest stamp ("Nov 25, 11:48 AM"),
       // right-aligned, so the row number beside it stays in one column.
       className="type-hint text-[var(--color-text-secondary)] tabular-nums whitespace-nowrap flex-shrink-0 min-w-36 text-right"
@@ -284,12 +286,13 @@ function AnsweredAt({ at }: { at: number }): React.JSX.Element {
 /** The row's place in the record ("#6"): the number Check the record names
  *  when it finds a broken row. Quiet, a reference rather than a heading. */
 function RowNumber({ seq }: { seq: number }): React.JSX.Element {
+  const tip = useTip()
   return (
     <span
       // Its own fixed slot (room for "#9999"), right-aligned: the numbers
       // line up whatever the time beside them says.
       className="type-hint text-[var(--color-text-muted)] tabular-nums whitespace-nowrap flex-shrink-0 w-12 text-right"
-      title={`Row ${seq} of the record`}
+      title={tip(`Row ${seq} of the record`)}
       data-testid="card-answer-row-number"
     >
       #{seq}

@@ -28,6 +28,7 @@ import type { JobsStore } from '@/stores/jobs'
 import { JobGlyph } from './JobGlyph'
 import { useNow } from './useNow'
 import { useSheetFocus } from './useSheetFocus'
+import { useTip } from '@/lib/tip'
 
 /** Runs the sheet asks for (K2 Design: up to 20). */
 export const SHEET_RUNS = 20
@@ -56,11 +57,12 @@ export function ScheduleWords({
   className?: string
   inline?: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   const cron = rawCron(job.schedule)
   const text = job.scheduleText ?? job.schedule
   const raw = cron !== null && text === cron
   return (
-    <span className={`${raw ? 'font-mono ' : ''}${className ?? ''}`} title={cron ?? undefined} data-job-schedule="">
+    <span className={`${raw ? 'font-mono ' : ''}${className ?? ''}`} title={tip(cron ?? undefined)} data-job-schedule="">
       {inline ? inlineSchedule(text) : text}
     </span>
   )

@@ -3,6 +3,7 @@ import { FeedbackIcon, TOP_BAR_ICON_ACTIVE_CLASS, TOP_BAR_ICON_REST_CLASS } from
 import { useSendFeedbackStore } from '@/stores/send-feedback'
 import { useRepliesBadge } from '@/stores/feedback-replies'
 import { SEND_FEEDBACK_LABEL } from '@/lib/product-feedback'
+import { useTip } from '@/lib/tip'
 
 // The dialog loads on first open, not with the top bar.
 const SendFeedbackDialog = lazy(() => import('./SendFeedbackDialog'))
@@ -20,6 +21,7 @@ const noDrag = {
  *  Replies from K2's team (contract-feedback-replies-v1): a badge counts the
  *  ones this person hasn't read, and a press then opens Your feedback. */
 export default function SendFeedbackButton(): React.JSX.Element {
+  const tip = useTip()
   const open = useSendFeedbackStore((s) => s.open)
   const openDialog = useSendFeedbackStore((s) => s.openDialog)
   const unread = useRepliesBadge()
@@ -34,7 +36,7 @@ export default function SendFeedbackButton(): React.JSX.Element {
       aria-haspopup="dialog"
       className={`relative flex h-6 w-6 items-center justify-center ${open ? TOP_BAR_ICON_ACTIVE_CLASS : TOP_BAR_ICON_REST_CLASS} transition-colors no-drag`}
       style={noDrag}
-      title={label}
+      title={tip(label)}
       aria-label={label}
     >
       <FeedbackIcon />

@@ -58,6 +58,7 @@ import GroupBarTip from './GroupBarTip'
 import GroupEditModal from './GroupEditModal'
 import { GROUPS_LABEL } from './group-copy'
 import './home-groups.css'
+import { useTip } from '@/lib/tip'
 
 export interface GroupBarItem {
   id: string
@@ -181,6 +182,7 @@ export default function HomeGroupBar({
   emptyNameFallback,
   iconPx = GROUP_BAR_ICON_PX,
 }: HomeGroupBarProps): React.JSX.Element {
+  const tip = useTip()
   const [editingOwn, setEditingOwn] = useState<GroupEditing | null>(null)
   const controlled = editingProp !== undefined
   const editing = controlled ? editingProp : editingOwn
@@ -192,7 +194,7 @@ export default function HomeGroupBar({
   const frameRef = useRef<HTMLDivElement>(null)
   const scrollerRef = useRef<HTMLDivElement>(null)
   const pressTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const [tip, setTip] = useState<{ id: string; el: HTMLElement; keyboard: boolean } | null>(null)
+  const [groupTip, setGroupTip] = useState<{ id: string; el: HTMLElement; keyboard: boolean } | null>(null)
   const vertical = orientation === 'vertical'
   const liveSwipe = useGroupSwipeStore((s) => s.swipe)
   const swipe = swipeProp !== undefined ? swipeProp : liveSwipe
@@ -212,7 +214,7 @@ export default function HomeGroupBar({
   useEffect(() => cancelPress, [])
 
   const open = (id: string): void => {
-    setTip(null)
+    setGroupTip(null)
     setEditing({ id, from: 'icon' })
   }
   const close = (): void => {
@@ -236,7 +238,7 @@ export default function HomeGroupBar({
     focusItem(all[Math.min(all.length - 1, Math.max(0, i + delta))])
   }
   const page = (dir: -1 | 1): void => {
-    setTip(null)
+    setGroupTip(null)
     if (frameRef.current && scrollerRef.current) pageBar(frameRef.current, scrollerRef.current, vertical, dir)
   }
   const chevron = (dir: -1 | 1): React.JSX.Element => {
@@ -246,7 +248,8 @@ export default function HomeGroupBar({
         type="button"
         tabIndex={-1}
         aria-hidden="true"
-        title={dir < 0 ? 'Earlier groups' : 'More groups'}
+        aria-label={dir < 0 ? 'Earlier groups' : 'More groups'}
+        title={tip(dir < 0 ? 'Earlier groups' : 'More groups')}
         data-group-bar-chevron={dir < 0 ? 'start' : 'end'}
         className={`${CHEVRON} ${vertical ? 'h-5 w-[var(--k2-group-target)]' : 'h-[var(--k2-group-target)] w-5'}`}
         // Pointer only: a press never takes focus from the group that has it.
@@ -258,7 +261,7 @@ export default function HomeGroupBar({
     )
   }
 
-  const tipGroup = tip && !editing && !swipe ? groups.find((g) => g.id === tip.id) : undefined
+  const tipGroup = groupTip && !editing && !swipe ? groups.find((g) => g.id === groupTip.id) : undefined
 
   return (
     <div
@@ -314,12 +317,12 @@ export default function HomeGroupBar({
                   e.preventDefault()
                   open(g.id)
                 }}
-                onMouseEnter={(e) => setTip({ id: g.id, el: e.currentTarget, keyboard: false })}
-                onMouseLeave={() => setTip((t) => (t && !t.keyboard ? null : t))}
+                onMouseEnter={(e) => setGroupTip({ id: g.id, el: e.currentTarget, keyboard: false })}
+                onMouseLeave={() => setGroupTip((t) => (t && !t.keyboard ? null : t))}
                 onFocus={(e) => {
-                  if (e.currentTarget.matches(':focus-visible')) setTip({ id: g.id, el: e.currentTarget, keyboard: true })
+                  if (e.currentTarget.matches(':focus-visible')) setGroupTip({ id: g.id, el: e.currentTarget, keyboard: true })
                 }}
-                onBlur={() => setTip((t) => (t?.keyboard ? null : t))}
+                onBlur={() => setGroupTip((t) => (t?.keyboard ? null : t))}
                 onPointerDown={(e) => {
                   if (e.pointerType !== 'touch') return
                   cancelPress()
@@ -354,12 +357,12 @@ export default function HomeGroupBar({
       </div>
       {chevron(1)}
 
-      {tip && tipGroup && (
+      {groupTip && tipGroup && (
         <GroupBarTip
-          anchor={tip.el}
+          anchor={groupTip.el}
           name={tipGroup.name}
           chord={shortcutLabel?.(groups.indexOf(tipGroup)) ?? null}
-          keyboard={tip.keyboard}
+          keyboard={groupTip.keyboard}
           vertical={vertical}
         />
       )}

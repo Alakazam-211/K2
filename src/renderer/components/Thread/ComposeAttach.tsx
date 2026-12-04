@@ -17,6 +17,7 @@ import { useDialogCancel } from '@/components/ui/dialog-cancel'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { loadHostImageObjectUrl, revokeObjectUrl } from '@/lib/load-host-binary'
 import { ThreadAttachmentChip, ThreadRoundButton } from './ThreadZenKit'
+import { useTip } from '@/lib/tip'
 
 /** "+" as two bars: ink exactly COMPOSE_TOOL.plusInk wide. */
 export function ComposePlusGlyph(): JSX.Element {
@@ -136,6 +137,7 @@ export function ComposeImageThumb({
   /** An upload on its way (0..1), drawn on the chip. */
   progress?: number | null
 }): JSX.Element {
+  const tip = useTip()
   const scope = useOptionalRoom()?.scope ?? null
   const [url, setUrl] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
@@ -208,7 +210,7 @@ export function ComposeImageThumb({
         <button
           type="button"
           aria-label="Close (Esc)"
-          title="Close (Esc)"
+          title={tip('Close (Esc)')}
           onClick={closePreview}
           className="absolute top-3 right-3 h-7 w-7 flex items-center justify-center bg-[var(--color-media-label-bg)] text-[var(--color-media-label-text)] text-lg leading-none hover:bg-[color-mix(in_srgb,var(--color-media-label-bg)_25%,black)]"
           style={{ borderRadius: 0 }}
@@ -255,7 +257,7 @@ export function ComposeImageThumb({
           <img src={url} alt={name} className="h-full w-full object-cover" />
         </button>
       ) : (
-        <div className="h-full w-full bg-[var(--color-bg-hover)]" title={path} />
+        <div className="h-full w-full bg-[var(--color-bg-hover)]" title={tip(path)} />
       )}
       <button
         type="button"

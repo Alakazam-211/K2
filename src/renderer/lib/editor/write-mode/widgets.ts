@@ -8,6 +8,7 @@ import { EditorView, ViewPlugin, WidgetType } from '@codemirror/view'
 import { syntaxTree } from '@codemirror/language'
 import { isExternal, resolveLinkPath, writeLinks } from './links'
 import { toggleTask } from './tasks'
+import { setTitleTip } from '@/lib/tip'
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag)
@@ -107,15 +108,15 @@ export class FenceHeaderWidget extends WidgetType {
     copy.type = 'button'
     copy.innerHTML = COPY_SVG
     copy.setAttribute('aria-label', 'Copy code')
-    copy.title = 'Copy code'
+    setTitleTip(copy, 'Copy code')
     copy.addEventListener('mousedown', (e) => e.preventDefault())
     copy.addEventListener('click', () => {
       void navigator.clipboard?.writeText(fenceText(view, view.posAtDOM(head))).then(() => {
         copy.dataset.copied = ''
-        copy.title = 'Copied'
+        setTitleTip(copy, 'Copied')
         setTimeout(() => {
           delete copy.dataset.copied
-          copy.title = 'Copy code'
+          setTitleTip(copy, 'Copy code')
         }, 1500)
       })
     })

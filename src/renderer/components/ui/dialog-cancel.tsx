@@ -181,7 +181,7 @@ export const DIALOG_CLOSE_HELD = 'Can’t close until this finishes'
  *  events, so the tooltip and the pointer live on a wrapper around it;
  *  `className` and `style` place that wrapper. */
 export const DialogCloseButton = forwardRef<HTMLButtonElement, DialogCloseButtonProps>(function DialogCloseButton(
-  { size = 14, tone = 'app', placement = 'inline', heldReason, className, style, disabled, ...rest },
+  { size = 14, tone = 'app', placement = 'inline', heldReason, className, style, disabled, title, ...rest },
   ref,
 ) {
   const tip = useTip()
@@ -201,7 +201,7 @@ export const DialogCloseButton = forwardRef<HTMLButtonElement, DialogCloseButton
         ref={ref}
         type="button"
         aria-label="Close (Esc)"
-        title={tip(disabled ? undefined : 'Close (Esc)')}
+        title={tip(title ?? (disabled ? undefined : 'Close (Esc)'))}
         data-k2-dialog-close=""
         data-k2-chamfer={tone === 'app' ? 'control' : undefined}
         disabled={disabled}

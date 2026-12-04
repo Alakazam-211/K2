@@ -6,8 +6,10 @@
 
 import { ArrowUpDownIcon } from 'lucide-react'
 import { K2_ICON_STROKE, PinIcon } from '@/components/icons/K2Icons'
+import { useTip } from '@/lib/tip'
 
 export function HomeRowCaption({ kind, recentFirst = false }: { kind: 'pinned' | 'agents'; recentFirst?: boolean }): React.JSX.Element {
+  const tip = useTip()
   return (
     <div
       className="flex items-center gap-1.5 px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--color-text-muted)] [[data-style=glass]_&]:px-3.5"
@@ -17,7 +19,7 @@ export function HomeRowCaption({ kind, recentFirst = false }: { kind: 'pinned' |
       {kind === 'agents' && recentFirst && (
         <span
           className="inline-flex items-center gap-1 font-medium normal-case tracking-normal text-[var(--color-text-secondary)]"
-          title="The agent you last messaged comes first"
+          title={tip('The agent you last messaged comes first')}
           data-home-recent-first-mark=""
         >
           ·
@@ -31,8 +33,9 @@ export function HomeRowCaption({ kind, recentFirst = false }: { kind: 'pinned' |
 
 /** The pin after a pinned agent's name. */
 export function HomeRowPinMark(): React.JSX.Element {
+  const tip = useTip()
   return (
-    <span className="inline-flex flex-shrink-0 text-[var(--color-text-muted)]" title="Pinned" data-home-row-pin="">
+    <span className="inline-flex flex-shrink-0 text-[var(--color-text-muted)]" title={tip('Pinned')} data-home-row-pin="">
       <PinIcon size={12} />
     </span>
   )

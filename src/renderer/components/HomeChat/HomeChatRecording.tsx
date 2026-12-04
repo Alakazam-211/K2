@@ -35,6 +35,7 @@ import {
 import { usePanelsStore } from '@/stores/panels'
 import { SIDEBAR_MAX_WIDTH } from '../../../shared/constants'
 import { HomeChatPersonAvatar } from './HomeChatGlyphs'
+import { useTip } from '@/lib/tip'
 
 /** "● Recording" by the name in the DM's header: the badge's short form. */
 export function HomeChatRecordingChip({ title }: { title: string }): JSX.Element {
@@ -148,6 +149,7 @@ export function HomeChatTranscriptPanel({
   state: string | null
   onClose: () => void
 }): JSX.Element {
+  const tip = useTip()
   const width = useTranscriptPanelWidth()
   const [query, setQuery] = useState('')
   const [copied, setCopied] = useState(false)
@@ -181,7 +183,7 @@ export function HomeChatTranscriptPanel({
       }}
     >
       <div className="flex items-center gap-2 border-b border-[var(--color-border)] px-3 py-2">
-        <h2 className="type-name min-w-0 flex-1 truncate text-[var(--color-text-primary)]" data-testid="home-chat-transcript-heading" title={heading}>
+        <h2 className="type-name min-w-0 flex-1 truncate text-[var(--color-text-primary)]" data-testid="home-chat-transcript-heading" title={tip(heading)}>
           {heading}
         </h2>
         <DialogCloseButton ref={closeRef} className="-mr-1" data-testid="home-chat-transcript-close" onClick={onClose} />

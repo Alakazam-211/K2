@@ -10,8 +10,10 @@ import { floatMaterial } from '@/components/ui'
 import type { DetailRow } from '@/lib/live-view/timeline/monitor-details'
 import { CloseGlyph } from '../shell/glyphs'
 import { DownGlyph } from './glyphs'
+import { useTip } from '@/lib/tip'
 
 export function MonitorDetails({ rows, sheet, maxH, onClose }: { rows: DetailRow[]; sheet: boolean; maxH: number; onClose: () => void }): React.JSX.Element {
+  const tip = useTip()
   const close = useRef<HTMLButtonElement>(null)
   const scroll = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState(false)
@@ -48,7 +50,7 @@ export function MonitorDetails({ rows, sheet, maxH, onClose }: { rows: DetailRow
           type="button"
           data-k2-focus=""
           aria-label="Close details"
-          title="Close"
+          title={tip('Close')}
           onClick={onClose}
           className="lv-icon-btn inline-flex h-[24px] w-[24px] cursor-pointer items-center justify-center rounded-[var(--radius-field)] border-0 bg-transparent text-[var(--color-text-secondary)]"
         >

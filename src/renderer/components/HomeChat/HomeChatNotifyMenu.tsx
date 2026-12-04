@@ -31,6 +31,7 @@ import {
   refreshHomeChatPushPrefs,
   useHomeChatStore,
 } from '@/stores/home-chat'
+import { useTip } from '@/lib/tip'
 
 export const DM_ALWAYS_NOTIFIES = 'DMs always notify'
 /** Said when the server owner keeps message text off every phone. */
@@ -87,6 +88,7 @@ export function HomeChatNotifyMenu({
    *  Thread header's), the menu's state in its label and tooltip. */
   floating?: boolean
 }): JSX.Element {
+  const tip = useTip()
   const notify = useHomeChatStore((s) => (conv && kind === 'channel' ? (s.byHost[hostKey]?.notify[conv] ?? null) : null))
 
   // Read the level (a channel's) and the prefs as the conversation opens,
@@ -156,7 +158,7 @@ export function HomeChatNotifyMenu({
         data-testid="home-chat-notify-button"
         aria-haspopup="menu"
         aria-label={`Notify: ${label}`}
-        title={`Notify: ${label}`}
+        title={tip(`Notify: ${label}`)}
         disabled={kind === 'channel' && !conv}
         onClick={onClick}
       >
@@ -171,7 +173,7 @@ export function HomeChatNotifyMenu({
       data-testid="home-chat-notify-button"
       aria-haspopup="menu"
       aria-label={`Notify: ${label}`}
-      title={`Notify: ${label}`}
+      title={tip(`Notify: ${label}`)}
       disabled={kind === 'channel' && !conv}
       onClick={onClick}
     >

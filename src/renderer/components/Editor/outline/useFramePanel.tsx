@@ -13,6 +13,7 @@ import type { EditorKind } from '@/lib/editor/preview-switch'
 import type { FrameLive } from '../frameLive'
 import { OutlinePanel } from './OutlinePanel'
 import { PanelTabsContext, type PanelTab, type PanelTabsValue } from './PanelTabs'
+import { useTip } from '@/lib/tip'
 
 const OUTLINE_OPEN_KEY = 'k2.editor.outlineOpen.v1'
 
@@ -25,6 +26,7 @@ export interface FramePanel {
 }
 
 export function useFramePanel(o: { kind: EditorKind; live: FrameLive | null; store: FrameView; version: number; narrow: boolean }): FramePanel {
+  const tip = useTip()
   const { kind, live } = o
   const [wideOpen, setWideOpen] = useLocalFlag(OUTLINE_OPEN_KEY, true)
   const [narrowOpen, setNarrowOpen] = useState(false)
@@ -56,7 +58,7 @@ export function useFramePanel(o: { kind: EditorKind; live: FrameLive | null; sto
     id: 'live',
     label: 'Live',
     count: (
-      <span data-testid="ed-live-tab-count" data-stale={down ? '' : undefined} title={down ? 'As you last saw it' : undefined} className={cx('font-normal text-[var(--color-text-secondary)]', down ? 'line-through' : '')}>
+      <span data-testid="ed-live-tab-count" data-stale={down ? '' : undefined} title={tip(down ? 'As you last saw it' : undefined)} className={cx('font-normal text-[var(--color-text-secondary)]', down ? 'line-through' : '')}>
         {here}
       </span>
     ),

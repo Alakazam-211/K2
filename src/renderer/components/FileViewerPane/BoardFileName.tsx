@@ -13,6 +13,7 @@ import { SearchField } from '@/components/ui/SearchField'
 import { floatMaterial, MENU_LIST, MENU_ROW } from '@/components/ui/float-material'
 import { useAnchoredMenu } from '@/hooks/useAnchoredMenu'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export const BOARD_FILE_EXT = '.k5board'
 
@@ -268,6 +269,7 @@ function BoardMenu(props: {
   onPick(path: string): void
   onRename(): void
 }): React.JSX.Element | null {
+  const tip = useTip()
   const { source, current, onClose, onPick, onRename } = props
   const [list, setList] = useState<MenuList>({ kind: 'loading' })
   const [tries, setTries] = useState(0)
@@ -394,7 +396,7 @@ function BoardMenu(props: {
                   aria-checked={here}
                   data-board-file-menu-row={r.path}
                   {...ROW}
-                  title={r.rel}
+                  title={tip(r.rel)}
                   className={`${ITEM} ${here ? '!text-[var(--color-text-primary)] font-semibold' : ''}`}
                   onClick={() => onPick(r.path)}
                 >

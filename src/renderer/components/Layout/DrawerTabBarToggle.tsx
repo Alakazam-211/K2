@@ -46,12 +46,13 @@ export const DrawerHeaderButton = forwardRef<
   HTMLButtonElement,
   Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title' | 'aria-label'> & { label: string; shape?: 'strip' | 'glyph' }
 >(function DrawerHeaderButton({ label, className, shape = 'strip', children, ...rest }, ref) {
+  const tip = useTip()
   const base = shape === 'glyph' ? GLYPH_HEADER_BUTTON_CLASS : DRAWER_HEADER_BUTTON_CLASS
   return (
     <button
       ref={ref}
       type="button"
-      title={label}
+      title={tip(label)}
       aria-label={label}
       data-drawer-header-button=""
       data-k2-glyph-button={shape === 'glyph' ? '' : undefined}

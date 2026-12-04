@@ -17,6 +17,7 @@ import { EdgeStack } from '../shell/EdgeStack'
 import type { Box } from './box'
 import { markerColour } from './Clip'
 import { FlagShape, HeadShape } from './glyphs'
+import { useTip } from '@/lib/tip'
 
 const HEX = /^#[0-9a-f]{6}$/i
 
@@ -48,6 +49,7 @@ export interface RulerProps {
 }
 
 export function Ruler(p: RulerProps): React.JSX.Element {
+  const tip = useTip()
   const { ppf, timeW, left, tw, headW, monitor } = p
   const M = p.model.v
   const [f0, f1] = p.window
@@ -72,7 +74,7 @@ export function Ruler(p: RulerProps): React.JSX.Element {
     <div className="lv-tl-ruler" data-testid="lv-ruler">
       <div className="lv-tl-corner" style={{ width: headW }}>
         {!p.narrow ? (
-          <span className="lv-tl-counter" data-testid="lv-counter" title="The monitor’s timecode">
+          <span className="lv-tl-counter" data-testid="lv-counter" title={tip('The monitor’s timecode')}>
             {monitor && !M.T.provisional ? M.tcF(monitor.f) : '--:--:--:--'}
           </span>
         ) : null}
@@ -99,7 +101,7 @@ export function Ruler(p: RulerProps): React.JSX.Element {
               className="lv-tl-brk"
               data-testid="lv-bracket"
               data-fresh={b.fresh ? '' : undefined}
-              title={`${b.line}. Click to loop it.`}
+              title={tip(`${b.line}. Click to loop it.`)}
               style={{ left: x0, width: x1 - x0, top: 35 + l * 4, '--lv-c': b.colour } as CSSProperties}
               onClick={p.onBracket ? () => p.onBracket?.(b) : undefined}
             />
@@ -110,14 +112,14 @@ export function Ruler(p: RulerProps): React.JSX.Element {
           {top.flags.map((g) => {
             const m = g.markers[0]
             const names = g.markers.map((x) => x.name)
-            const tip = names.length > 1 ? names.slice(0, 8).join(', ') + (names.length > 8 ? ` and ${names.length - 8} more` : '') : [m.name, M.tcF(m.f), m.note].filter(Boolean).join(' · ')
+            const flagText = names.length > 1 ? names.slice(0, 8).join(', ') + (names.length > 8 ? ` and ${names.length - 8} more` : '') : [m.name, M.tcF(m.f), m.note].filter(Boolean).join(' · ')
             return (
               <span key={m.key}>
-                <i className="lv-tl-flag" data-testid="lv-ruler-flag" title={tip} style={{ left: g.x, '--lv-mc': markerColour(m.color) } as CSSProperties}>
+                <i className="lv-tl-flag" data-testid="lv-ruler-flag" title={tip(flagText)} style={{ left: g.x, '--lv-mc': markerColour(m.color) } as CSSProperties}>
                   <FlagShape />
                 </i>
                 {g.label ? (
-                  <span className="lv-tl-tag lab" data-marker="" data-k2-chamfer="chip" data-testid="lv-ruler-tag" title={`Marker: ${tip}`} style={{ left: g.label.x0, width: g.label.w }}>
+                  <span className="lv-tl-tag lab" data-marker="" data-k2-chamfer="chip" data-testid="lv-ruler-tag" title={tip(`Marker: ${flagText}`)} style={{ left: g.label.x0, width: g.label.w }}>
                     {g.label.text}
                   </span>
                 ) : null}
@@ -132,14 +134,14 @@ export function Ruler(p: RulerProps): React.JSX.Element {
               data-away={t.head.away ? '' : undefined}
               data-k2-chamfer="chip"
               data-testid="lv-ruler-tag"
-              title={`${t.head.name}’s playhead · ${M.tcF(t.head.f)}`}
+              title={tip(`${t.head.name}’s playhead · ${M.tcF(t.head.f)}`)}
               style={{ left: t.x0, width: t.w, '--lv-c': t.head.colour, '--lv-ink': HEX.test(t.head.colour) ? personInk(t.head.colour) : isPresenceToken(t.head.colour) ? 'var(--color-bg)' : 'var(--color-on-accent)' } as CSSProperties}
             >
               {t.head.name}
             </span>
           ))}
           {monitor ? (
-            <i className="lv-tl-mon" title={`The monitor: ${monitor.name} · ${M.tcF(monitor.f)}`} style={{ left: monitor.f * ppf, '--lv-c': monitor.colour } as CSSProperties}>
+            <i className="lv-tl-mon" title={tip(`The monitor: ${monitor.name} · ${M.tcF(monitor.f)}`)} style={{ left: monitor.f * ppf, '--lv-c': monitor.colour } as CSSProperties}>
               <HeadShape />
             </i>
           ) : null}

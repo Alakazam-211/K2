@@ -7,11 +7,13 @@ import { floatMaterial } from '@/components/ui'
 import { CloseGlyph } from '@/components/LiveView/shell/glyphs'
 import type { PdfAnnot } from '@/lib/pdf/annotations'
 import { formatAnnotDate } from './annot-format'
+import { useTip } from '@/lib/tip'
 
 /** Its width, narrower when the desk is (an 800 px window with the panel open). */
 const W = 280
 
 export function AnnotPopover({ annot, box, pageW, pageH, onClose }: { annot: PdfAnnot; box: number[]; pageW: number; pageH: number; onClose: () => void }): React.JSX.Element {
+  const tip = useTip()
   const ref = useRef<HTMLDivElement>(null)
   const [w, setW] = useState(W)
   // As wide as the desk shows, at most W; then scrolled into view whole.
@@ -75,7 +77,7 @@ export function AnnotPopover({ annot, box, pageW, pageH, onClose }: { annot: Pdf
       <div className="pdf-pop-head">
         <b className="type-row font-semibold">{annot.author}</b>
         <span className="flex-1" />
-        <button type="button" data-k2-focus="" aria-label="Close" title="Close (Esc)" onClick={onClose} className="lv-icon-btn no-drag pdf-pop-close">
+        <button type="button" data-k2-focus="" aria-label="Close" title={tip('Close (Esc)')} onClick={onClose} className="lv-icon-btn no-drag pdf-pop-close">
           <CloseGlyph size={13} />
         </button>
       </div>

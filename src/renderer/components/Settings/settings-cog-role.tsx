@@ -32,6 +32,7 @@ import {
   type CogRole,
   type CogRoleRead,
 } from './settings-role-filter'
+import { useTip } from '@/lib/tip'
 
 // The last role the foot read, kept for the next open so the nav doesn't
 // shrink and grow again while the same server is read once more.
@@ -110,6 +111,7 @@ export function CogRoleFoot({ cog }: { cog: CogRole }): React.JSX.Element | null
 
 /** The cog's title: which server these settings are for. */
 export function CogServerTitle(): React.JSX.Element {
+  const tip = useTip()
   const activeHost = useConnectHostStore((s) => s.activeHost)
   const status = useConnectHostStore((s) => s.connectionStatus)
   const recovery = useConnectHostStore((s) => s.recovery)
@@ -119,7 +121,7 @@ export function CogServerTitle(): React.JSX.Element {
     <span
       data-testid="settings-cog-title"
       className="min-w-0 flex items-center gap-1.5 text-[var(--color-text-primary)]"
-      title={`Settings for ${name} — ${ind.title}`}
+      title={tip(`Settings for ${name} — ${ind.title}`)}
     >
       <ServerIcon ledColor={ind.color} size={SERVER_ICON_PX} />
       <span className="type-name truncate" data-testid="settings-cog-title-name">

@@ -26,6 +26,7 @@ import { GROUP_DIALOG_FOOT_CLASS } from './group-bar-look'
 import GroupAgentsPane from './GroupAgentsPane'
 import type { GroupBarItem, GroupRenameResult } from './HomeGroupBar'
 import { GROUP_NAME_LABEL, LAST_GROUP_TEXT } from './group-copy'
+import { useTip } from '@/lib/tip'
 
 /** The right pane's two segments. */
 export type GroupDetailTab = 'agents' | 'icon'
@@ -71,6 +72,7 @@ export default function GroupDetailPane({
   tab = 'icon',
   onTab,
 }: GroupDetailPaneProps): React.JSX.Element {
+  const tip = useTip()
   const [name, setName] = useState(group.name)
   const [confirming, setConfirming] = useState(false)
   const [saved, setSaved] = useState(false)
@@ -220,7 +222,7 @@ export default function GroupDetailPane({
               ref={delRef}
               type="button"
               disabled={!canDelete}
-              title={canDelete ? `Delete “${group.name}”` : LAST_GROUP_TEXT}
+              title={tip(canDelete ? `Delete “${group.name}”` : LAST_GROUP_TEXT)}
               aria-describedby={canDelete ? undefined : `${uid}-why`}
               data-group-delete=""
               data-k2-focus=""

@@ -53,6 +53,7 @@ import { ZEN_TILE_PROPS } from '@/lib/zen/zen-materials'
 import { CHAMFER_CUT, CHAMFER_SCOPE, THREAD_ZEN_SCOPE_ATTR, chamferPolygon, chamferVars } from './chamfer'
 import { THREAD_BUBBLE_PAD, useThreadColumnNarrow } from './ThreadColumn'
 import { useNearViewport, useThreadAttachmentSource } from './ThreadImageObjects'
+import { useTip } from '@/lib/tip'
 
 /** The card's width (it never outgrows the message's column). */
 export const LINK_PREVIEW_CARD_PX = 320
@@ -214,6 +215,7 @@ export function LinkPreviewCard({
   /** Your message: the card sits on the right, with your bubble. */
   mine?: boolean
 }): JSX.Element | null {
+  const tip = useTip()
   const source = useThreadAttachmentSource()
   const narrow = useThreadColumnNarrow()
   const preview = useMemo(() => coerceLinkPreview(raw), [raw])
@@ -253,7 +255,7 @@ export function LinkPreviewCard({
       // Keep the press from starting a selection drag in the list.
       onMouseDown={(e) => e.stopPropagation()}
       aria-label={label}
-      title={href}
+      title={tip(href)}
       rel="noopener noreferrer"
       className="k2-focus"
       data-link-preview-card=""

@@ -15,6 +15,7 @@ import { Button, Input } from '@/components/ui'
 import { CheckIcon } from '@/components/icons/K2Icons'
 import { focusMenuStart, onMenuKeyDown, TICKET_MENU_BOX, TICKET_MENU_ROW } from './ticket-menu'
 import { resolveFeedback, statusLabel, type FeedbackStatus, type TicketStatus } from './feedback-api'
+import { useTip } from '@/lib/tip'
 
 /** The picked row's mark, the same in every ticket menu. */
 export function MenuCheck(): React.JSX.Element {
@@ -57,6 +58,7 @@ export function TicketStatusMenu({
   placement: string
   testId: string
 }): React.JSX.Element {
+  const tip = useTip()
   const [busy, setBusy] = useState(false)
   const [menuError, setMenuError] = useState<string | null>(null)
   const [answering, setAnswering] = useState(false)
@@ -142,7 +144,7 @@ export function TicketStatusMenu({
             data-testid={`ticket-status-option-${s}`}
             disabled={busy}
             onClick={() => choose(s)}
-            title={statusTitle(s)}
+            title={tip(statusTitle(s))}
             data-k2-focus=""
             {...MENU_ROW}
             className={`${TICKET_MENU_ROW} ${

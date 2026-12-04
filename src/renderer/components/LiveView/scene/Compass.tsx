@@ -3,14 +3,16 @@
 // axes draw faded, under the near ones. One small disc in every pane.
 
 import { compassAxes, type StillCamera } from '@/lib/live-view/scene/project'
+import { useTip } from '@/lib/tip'
 
 const L = 15
 const C = 22
 
 export function Compass({ camera }: { camera: StillCamera }): React.JSX.Element {
+  const tip = useTip()
   const ax = compassAxes(camera)
   return (
-    <div className="lv-compass lv-plate" data-k2-chamfer="chip" title="Which way this picture faces: X red, Y green, Z blue (up)" data-testid="lv-scene-compass">
+    <div className="lv-compass lv-plate" data-k2-chamfer="chip" title={tip('Which way this picture faces: X red, Y green, Z blue (up)')} data-testid="lv-scene-compass">
       <svg viewBox="0 0 44 44" aria-hidden="true">
         {ax.map((a) => {
           const x = C + a.dx * L

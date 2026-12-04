@@ -14,6 +14,7 @@ import type { SimState } from '@/lib/live-view/scene/sim'
 import { LiveAvatar } from '../shell/LiveAvatar'
 import { ChevronGlyph } from '../shell/glyphs'
 import { CollGlyph, DrivenGlyph, EyeGlyph, EyeOffGlyph, KindGlyph, LinkedGlyph, LockGlyph, QuatGlyph } from './scene-glyphs'
+import { useTip } from '@/lib/tip'
 
 export const ROW_H = 26
 const OVERSCAN = 6
@@ -42,6 +43,7 @@ export interface OutlinerProps {
 }
 
 function RowView({ r, i, p, base }: { r: OutRow; i: number; p: OutlinerProps; base: string }): React.JSX.Element {
+  const tip = useTip()
   const top = { top: i * ROW_H }
   if (r.t === 'skel')
     return (
@@ -109,7 +111,7 @@ function RowView({ r, i, p, base }: { r: OutRow; i: number; p: OutlinerProps; ba
       data-flash={fresh ? '' : undefined}
       className="lv-orow"
       style={style}
-      title={fresh ? `${info.recent!.who} ${info.recent!.phrase}` : undefined}
+      title={tip(fresh ? `${info.recent!.who} ${info.recent!.phrase}` : undefined)}
       onClick={() => p.live && p.onPick(r.addr)}
     >
       <div className="lv-onm" style={{ paddingLeft: r.depth * 16 + 18 }}>
@@ -118,25 +120,25 @@ function RowView({ r, i, p, base }: { r: OutRow; i: number; p: OutlinerProps; ba
         </span>
         <span className="lv-orow-name">{o.name}</span>
         {B && info.badge ? (
-          <span data-k2-chamfer="chip" className="lv-badge" title={info.badge.tip}>
+          <span data-k2-chamfer="chip" className="lv-badge" title={tip(info.badge.tip)}>
             <B size={10} />
           </span>
         ) : null}
       </div>
       <div className="lv-whos">
         {info.hold ? (
-          <span data-k2-chamfer="chip" data-hold="" className="lv-badge" style={{ ['--lv-c' as string]: info.hold.colour } as CSSProperties} title={`Held by ${info.hold.name}: ${info.hold.label}`}>
+          <span data-k2-chamfer="chip" data-hold="" className="lv-badge" style={{ ['--lv-c' as string]: info.hold.colour } as CSSProperties} title={tip(`Held by ${info.hold.name}: ${info.hold.label}`)}>
             <LockGlyph size={10} />
           </span>
         ) : null}
         {info.on.map((q) => (
-          <span key={q.handle} className="inline-flex" title={`${q.name} is on it${q.away ? ' (away)' : ''}`}>
+          <span key={q.handle} className="inline-flex" title={tip(`${q.name} is on it${q.away ? ' (away)' : ''}`)}>
             <LiveAvatar person={{ name: q.name, kind: q.kind === 'agent' ? 'agent' : 'person', colour: q.colour, away: q.away }} size={14} />
           </span>
         ))}
-        {info.agent ? <i className="lv-adot" data-acting={info.acting ? '' : undefined} style={{ ['--lv-c' as string]: info.agent.colour } as CSSProperties} title={`${info.agent.name} is on this`} /> : null}
+        {info.agent ? <i className="lv-adot" data-acting={info.acting ? '' : undefined} style={{ ['--lv-c' as string]: info.agent.colour } as CSSProperties} title={tip(`${info.agent.name} is on this`)} /> : null}
       </div>
-      <i className="lv-eye" title={o.hidden ? 'Hidden in the viewport' : 'Shown'}>
+      <i className="lv-eye" title={tip(o.hidden ? 'Hidden in the viewport' : 'Shown')}>
         {o.hidden ? <EyeOffGlyph size={12} /> : <EyeGlyph size={12} />}
       </i>
     </div>

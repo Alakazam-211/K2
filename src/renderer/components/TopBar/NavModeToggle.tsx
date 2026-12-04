@@ -17,6 +17,7 @@ import { HomeIcon, MonitorIcon, ServerIcon } from '@/components/icons/K2Icons'
 import { isMacPlatform } from '@/lib/desktop-chrome'
 import type { NavMode } from '@/stores/nav-mode'
 import { NAV_SWAP_ARIA, NAV_SWAP_LABEL, retainNavSwapKey, swapNavMode } from './nav-swap'
+import { useTip } from '@/lib/tip'
 
 /** The grey a server shows until it has its own colour. */
 export const NAV_SERVER_NEUTRAL = 'var(--color-text-muted)'
@@ -51,6 +52,7 @@ export default function NavModeToggle({
    *  swap key do nothing until the server is up. */
   pending?: boolean
 }): React.JSX.Element {
+  const tip = useTip()
   useEffect(() => (pending ? undefined : retainNavSwapKey()), [pending])
   const isMac = isMacPlatform()
   const words = navToggleWords(mode, serverLabel, isMac)
@@ -71,7 +73,7 @@ export default function NavModeToggle({
       data-nav-toggle={mode}
       data-k2-focus=""
       aria-label={words.label}
-      title={pending ? undefined : words.title}
+      title={tip(pending ? undefined : words.title)}
       aria-keyshortcuts={pending ? undefined : isMac ? NAV_SWAP_ARIA.mac : NAV_SWAP_ARIA.other}
       aria-disabled={pending || undefined}
       onClick={pending ? undefined : () => swapNavMode()}

@@ -144,6 +144,7 @@ import { useKeepNewestInView } from './useKeepNewestInView'
 import { useCallTileListInset } from '@/components/Voice/useCallTileListInset'
 import { formerPersonName } from '@/lib/home-chat/known-names'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 const PAGE = 50
 const DELTA = 100
@@ -164,6 +165,7 @@ interface PendingReply {
 }
 
 export default function HomeChatView({ target }: { target: HomeChatTarget }): JSX.Element {
+  const tip = useTip()
   const hostKey = target.hostKey
   const scope = useMemo(() => scopeForChatHost(hostKey), [hostKey])
   const host = useHomeChatHost(hostKey)
@@ -686,7 +688,7 @@ export default function HomeChatView({ target }: { target: HomeChatTarget }): JS
         </span>
         {place !== null && <MachineChip place={place} />}
         {channel && channel.agents.length > 0 && (
-          <span className="inline-flex items-center gap-1 type-hint text-[var(--color-text-secondary)]" data-testid="home-chat-agent-eye" title="Agents with access can read this channel">
+          <span className="inline-flex items-center gap-1 type-hint text-[var(--color-text-secondary)]" data-testid="home-chat-agent-eye" title={tip('Agents with access can read this channel')}>
             <EyeIcon size={13} strokeWidth={K2_ICON_STROKE} aria-hidden="true" />
             {channel.agents.length === 1 ? '1 agent can read' : `${channel.agents.length} agents can read`}
           </span>

@@ -9,6 +9,8 @@
 //   - a "set layers" action (SetOCGState) changes this tab's layers;
 //   - named actions page through (Next, Prev, First, Last).
 
+import { setTitleTip } from '@/lib/tip'
+
 export interface PdfDocForLinks {
   numPages: number
   getDestination(id: string): Promise<unknown[] | null>
@@ -51,7 +53,7 @@ export function makeLinkService(t: PdfLinkTarget) {
     rotation: 0,
     addLinkAttributes(link: HTMLAnchorElement, url: string): void {
       link.href = url
-      link.title = url
+      setTitleTip(link, url)
       link.target = '_blank'
       link.rel = 'noopener noreferrer nofollow'
     },

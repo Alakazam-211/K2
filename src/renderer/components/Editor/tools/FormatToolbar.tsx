@@ -10,6 +10,7 @@ import { forwardRef, useState } from 'react'
 import { FORMAT_IDS, FORMAT_KEYS, FORMAT_NAMES, type FormatId, type FormatState } from '@/lib/editor/md-commands'
 import { floatMaterial } from '@/components/ui'
 import { ToolGlyph } from './glyphs'
+import { useTip } from '@/lib/tip'
 
 export interface FormatToolbarProps {
   active: FormatState
@@ -22,6 +23,7 @@ export interface FormatToolbarProps {
 }
 
 export const FormatToolbar = forwardRef<HTMLDivElement, FormatToolbarProps>(function FormatToolbar({ active, onRun, onEscape, docked = false, style }, ref) {
+  const tip = useTip()
   const [stop, setStop] = useState(0)
   const go = (e: React.KeyboardEvent, i: number): void => {
     const n = FORMAT_IDS.length
@@ -64,7 +66,7 @@ export const FormatToolbar = forwardRef<HTMLDivElement, FormatToolbarProps>(func
             aria-label={FORMAT_NAMES[id]}
             aria-pressed={active[id]}
             aria-keyshortcuts={FORMAT_KEYS[id]?.aria}
-            title={`${FORMAT_NAMES[id]} (${FORMAT_KEYS[id]?.label ?? 'or paste a URL over the words'})`}
+            title={tip(`${FORMAT_NAMES[id]} (${FORMAT_KEYS[id]?.label ?? 'or paste a URL over the words'})`)}
             className="ed-fb"
             onFocus={() => setStop(i)}
             onKeyDown={(e) => go(e, i)}

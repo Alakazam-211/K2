@@ -11,6 +11,7 @@ import { useEffect, useRef } from 'react'
 import { useAnchoredMenu, type AnchoredMenu } from '@/hooks/useAnchoredMenu'
 import { floatMaterial, MENU_LIST, MENU_ROW } from '@/components/ui/float-material'
 import { cx } from '@/components/ui'
+import { useTip } from '@/lib/tip'
 
 export function useBarMenu<A extends HTMLElement = HTMLButtonElement>(
   open: boolean,
@@ -143,13 +144,14 @@ export function BarMenuItem({
   children: React.ReactNode
   testId?: string
 }): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       role="menuitem"
       aria-current={selected ? 'true' : undefined}
       aria-disabled={disabled ? true : undefined}
-      title={title}
+      title={tip(title)}
       data-testid={testId}
       data-k2-focus=""
       {...MENU_ROW}

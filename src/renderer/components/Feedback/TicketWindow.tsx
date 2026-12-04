@@ -14,10 +14,12 @@ import { FeedbackItemView } from './FeedbackItemView'
 import { useTicketMe } from './useTicketMe'
 import { ProjectStateCard, StateCanvas, StateRetry } from '@/components/Projects/StateCard'
 import { TOPBAR_HEIGHT_CSS } from '../../../shared/constants'
+import { useTip } from '@/lib/tip'
 
 const TOPBAR_HEIGHT = TOPBAR_HEIGHT_CSS
 
 export function TicketWindow({ ticketId }: { ticketId: string }): React.JSX.Element {
+  const tip = useTip()
   const revision = useFeedbackStore((s) => s.revision)
   const me = useTicketMe()
   const [row, setRow] = useState<FeedbackListRow | null>(null)
@@ -68,7 +70,7 @@ export function TicketWindow({ ticketId }: { ticketId: string }): React.JSX.Elem
         <span
           data-testid="ticket-window-title"
           className="no-drag min-w-0 truncate type-name text-[var(--color-text-primary)] selectable-copy"
-          title={row?.title}
+          title={tip(row?.title)}
         >
           {row?.title ?? 'Ticket'}
         </span>

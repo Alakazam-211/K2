@@ -13,6 +13,7 @@ import { a1Text, cellShown, formatNumber, gridOf, rangeA1, rangeRect, styleOf, v
 import { actorFrom } from '@/lib/live-view/wording'
 import { IconLock } from '@/components/icons/IconLock'
 import { ArrowGlyph, Avatar } from './parts'
+import { useTip } from '@/lib/tip'
 
 export interface WorkbookGridProps {
   state: LiveWorkbookState
@@ -101,6 +102,7 @@ function show(g: Grid, cell: GridCell, formulas: boolean): Shown {
 }
 
 function CellBox({ g, cell, x, w, h, formulas, merged }: { g: Grid; cell: GridCell; x: number; w: number; h?: number; formulas: boolean; merged?: boolean }): React.JSX.Element {
+  const tip = useTip()
   const st = styleOf(g, cell)
   const sh = show(g, cell, formulas)
   return (
@@ -114,7 +116,7 @@ function CellBox({ g, cell, x, w, h, formulas, merged }: { g: Grid; cell: GridCe
       data-bold={st.bold ? '' : undefined}
       data-merge={merged ? '' : undefined}
       data-testid={`lv-cell-${colLetters(cell.c)}${cell.r}`}
-      title={sh.title}
+      title={tip(sh.title)}
       style={{ left: x, width: w, ...(h != null ? { height: h, bottom: 'auto' } : {}), ...(st.fill ? { background: st.fill, ['--lv-fill' as string]: st.fill } : {}) }}
     >
       {sh.text}
@@ -123,6 +125,7 @@ function CellBox({ g, cell, x, w, h, formulas, merged }: { g: Grid; cell: GridCe
 }
 
 export function WorkbookGrid(props: WorkbookGridProps): React.JSX.Element {
+  const tip = useTip()
   const { state, book, sheet, live, formulas, reduced, current, selfCaret, scrollTarget, onPickCell, onUserMove, onSeen } = props
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const bodyRef = useRef<HTMLDivElement | null>(null)
@@ -212,7 +215,7 @@ export function WorkbookGrid(props: WorkbookGridProps): React.JSX.Element {
         data-cur={current?.r === n ? '' : undefined}
         data-hidden={m?.hidden ? '' : undefined}
         data-renum={moved ? '' : undefined}
-        title={m?.hidden ? `Row ${n} is hidden by the file` : undefined}
+        title={tip(m?.hidden ? `Row ${n} is hidden by the file` : undefined)}
         style={{ top: y, height: Math.max(h, m?.hidden ? 2 : 0), ['--rc' as string]: latest ? actorFrom(latest.frame.actor).colour : undefined }}
       >
         {h > 0 ? n : null}
@@ -368,14 +371,14 @@ export function WorkbookGrid(props: WorkbookGridProps): React.JSX.Element {
         const b = rectPx(G, Math.max(1, R.r0), R.r1, Math.max(1, R.c0), R.c1)
         if (b) {
           const label = `${p.name} sees ${viewportA1(p.viewport)}`
-          vpRows.push(<div key={p.handle} className="lv-vpb" title={label} style={{ ['--c' as string]: p.colour, left: 3 + j * 4, width: 3, top: b.y, height: b.h }} />)
-          vpCols.push(<div key={p.handle} className="lv-vpb" title={label} style={{ ['--c' as string]: p.colour, top: HEADER_PX - 4 - j * 4, height: 3, left: b.x, width: b.w }} />)
+          vpRows.push(<div key={p.handle} className="lv-vpb" title={tip(label)} style={{ ['--c' as string]: p.colour, left: 3 + j * 4, width: 3, top: b.y, height: b.h }} />)
+          vpCols.push(<div key={p.handle} className="lv-vpb" title={tip(label)} style={{ ['--c' as string]: p.colour, top: HEADER_PX - 4 - j * 4, height: 3, left: b.x, width: b.w }} />)
         }
       }
     })
     if (selfCaret) {
       const b = rectPx(G, selfCaret.r, selfCaret.r, selfCaret.c, selfCaret.c)
-      if (b) ovl.push(<div key="self" className="lv-ovl lv-self" title="Your cell" data-testid="lv-self-caret" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />)
+      if (b) ovl.push(<div key="self" className="lv-ovl lv-self" title={tip('Your cell')} data-testid="lv-self-caret" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} />)
     }
     // Changes: the latest flashes and fades; the one before stays faint. Outlines follow the keys.
     for (const r of [...state.recent].reverse()) {
@@ -404,7 +407,7 @@ export function WorkbookGrid(props: WorkbookGridProps): React.JSX.Element {
         const now = fa ?? reg(o.after)
         const who = actorFrom(r.frame.actor)
         const title = `${who.name} · ${cc.letter}${row.n} · rev ${r.frame.rev}\nwas: ${o.before == null ? 'empty (a new cell)' : (was ?? '')}\nnow: ${now ?? ''}${fa != null && reg(o.after) == null ? ' (not calculated)' : ''}`
-        ovl.push(<div key={`ch${r.frame.rev}:${o.key}:${o.field}`} className="lv-ovl lv-chg" data-old={r.age > 0 || reduced ? '' : undefined} data-testid="lv-change" title={title} style={{ ['--c' as string]: col, left: b.x, top: b.y, width: b.w, height: b.h }} />)
+        ovl.push(<div key={`ch${r.frame.rev}:${o.key}:${o.field}`} className="lv-ovl lv-chg" data-old={r.age > 0 || reduced ? '' : undefined} data-testid="lv-change" title={tip(title)} style={{ ['--c' as string]: col, left: b.x, top: b.y, width: b.w, height: b.h }} />)
       }
       if (r.age !== 0) continue
       for (const band of r.frame.derived?.bands ?? []) {
@@ -414,7 +417,7 @@ export function WorkbookGrid(props: WorkbookGridProps): React.JSX.Element {
           if (b) ovl.push(<div key={`bi${r.frame.rev}`} className="lv-ovl lv-band" data-testid="lv-insert-band" style={{ ['--c' as string]: col, left: 0, top: b.y, width: b.w, height: b.h }} />)
         } else {
           // A delete's numbers are before the change: the line goes where row `from` now starts.
-          ovl.push(<div key={`bd${r.frame.rev}`} className="lv-ovl lv-del" data-testid="lv-delete-line" title={`Deleted row${band.from === band.to ? '' : 's'} ${band.from}${band.from === band.to ? '' : `–${band.to}`}`} style={{ left: 0, top: G.rows.start(band.from) - 1, width: G.cols.total }} />)
+          ovl.push(<div key={`bd${r.frame.rev}`} className="lv-ovl lv-del" data-testid="lv-delete-line" title={tip(`Deleted row${band.from === band.to ? '' : 's'} ${band.from}${band.from === band.to ? '' : `–${band.to}`}`)} style={{ left: 0, top: G.rows.start(band.from) - 1, width: G.cols.total }} />)
         }
       }
     }
@@ -489,7 +492,7 @@ export function WorkbookGrid(props: WorkbookGridProps): React.JSX.Element {
             ['--c' as string]: e.who.colour,
             ...(e.dir === 'up' ? { top: HEADER_PX + 6, left: GUTTER_PX + 8 } : e.dir === 'down' ? { bottom: 10, left: GUTTER_PX + 8 } : e.dir === 'right' ? { right: 12, top: HEADER_PX + 8 } : { left: GUTTER_PX + 8, top: HEADER_PX + 8 }),
           }}
-          title={`Scroll to ${e.who.name} at ${colLetters(e.c)}${e.r}`}
+          title={tip(`Scroll to ${e.who.name} at ${colLetters(e.c)}${e.r}`)}
           onClick={() => {
             onUserMove()
             scrollToCell(e.r, e.c, !reduced)

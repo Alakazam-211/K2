@@ -57,6 +57,7 @@ import {
   type AddableAgent,
   type HomeAvatarLookup,
 } from './HomeAddPanels'
+import { useTip } from '@/lib/tip'
 
 /** The kinds a Home holds. */
 export type AddToHomeSection = 'agents' | 'people' | 'channels'
@@ -136,6 +137,7 @@ function AgentRow({
   tabbable: boolean
   onAdd: (a: AddableAgent) => void
 }): JSX.Element {
+  const tip = useTip()
   const taken = agent.inGroup
   return (
     <button
@@ -144,7 +146,7 @@ function AgentRow({
       aria-selected={false}
       aria-disabled={taken ? true : undefined}
       aria-label={taken ? `${agent.name}, already in ${group}` : `${agent.name}, add to ${group}`}
-      title={taken ? `Already in ${group}` : `Add ${agent.name} to ${group}`}
+      title={tip(taken ? `Already in ${group}` : `Add ${agent.name} to ${group}`)}
       tabIndex={tabbable ? 0 : -1}
       data-add-agent={agent.value}
       data-taken={taken ? '' : undefined}

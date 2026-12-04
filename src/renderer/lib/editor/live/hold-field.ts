@@ -12,6 +12,7 @@
 import { EditorState, StateEffect, StateField, type Extension, type Range } from '@codemirror/state'
 import { BlockType, Decoration, EditorView, RectangleMarker, WidgetType, layer, type DecorationSet } from '@codemirror/view'
 import { holdHint, holdLabel, type Hold } from './holds'
+import { setTitleTip } from '@/lib/tip'
 
 export interface HeldRange extends Hold {
   from: number
@@ -81,7 +82,7 @@ class LabelWidget extends WidgetType {
     lab.className = `ed-hold-label ed-pc-${this.hold.slot}`
     lab.dataset.k2Chamfer = 'chip'
     lab.dataset.testid = 'ed-hold-label'
-    lab.title = `${this.text} (${this.hold.first === this.hold.last ? `line ${this.hold.first}` : `lines ${this.hold.first}–${this.hold.last}`}). You can still type there.`
+    setTitleTip(lab, `${this.text} (${this.hold.first === this.hold.last ? `line ${this.hold.first}` : `lines ${this.hold.first}–${this.hold.last}`}). You can still type there.`)
     const av = document.createElement('span')
     av.className = 'ed-hold-av'
     av.dataset.k2Chamfer = 'surface'
@@ -95,7 +96,7 @@ class LabelWidget extends WidgetType {
     msg.className = 'ed-hold-msg'
     msg.dataset.k2Focus = ''
     msg.setAttribute('aria-label', `Message ${this.hold.name}`)
-    msg.title = `Message ${this.hold.name}`
+    setTitleTip(msg, `Message ${this.hold.name}`)
     msg.appendChild(messageIcon())
     msg.addEventListener('mousedown', (e) => e.preventDefault())
     msg.addEventListener('click', (e) => {

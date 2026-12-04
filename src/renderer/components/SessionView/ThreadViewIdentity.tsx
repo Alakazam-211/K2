@@ -333,7 +333,7 @@ export function ThreadViewIdentity({
             data-testid="thread-view-server"
             className="min-w-0 max-w-full truncate text-[var(--color-text-muted)]"
             style={{ fontSize: 'var(--type-xs)', lineHeight: 1.2 }}
-            title={server}
+            title={tip(server)}
           >
             {server}
           </span>

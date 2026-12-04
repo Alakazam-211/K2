@@ -9,6 +9,7 @@ import { KEY_HINT } from '@/lib/live-view/scene/views'
 import type { CardAction, PictureCard as Card, PictureChip } from '@/lib/live-view/scene/picture-words'
 import { InfoGlyph, OkGlyph, RetryGlyph, WarnGlyph } from '../shell/glyphs'
 import { DoneGlyph, PictureGlyph, SceneViewGlyph } from './scene-glyphs'
+import { useTip } from '@/lib/tip'
 
 export function PictureCard({ card, onAction }: { card: Card; onAction: (id: CardAction) => void }): React.JSX.Element {
   if (card.kind === 'opening') {
@@ -52,10 +53,11 @@ export function PictureCard({ card, onAction }: { card: Card; onAction: (id: Car
 }
 
 export function PictureChips({ chips, onRetry }: { chips: PictureChip[]; onRetry: () => void }): React.JSX.Element {
+  const tip = useTip()
   return (
     <div className="lv-chips" data-testid="lv-scene-chips" aria-live="polite">
       {chips.map((c) => (
-        <span key={c.id} className="lv-chip lv-plate" data-k2-chamfer="chip" data-tone={c.tone} title={c.title}>
+        <span key={c.id} className="lv-chip lv-plate" data-k2-chamfer="chip" data-tone={c.tone} title={tip(c.title)}>
           {c.tone === 'busy' ? <span className="lv-spin" aria-hidden="true" /> : c.tone === 'bad' ? <WarnGlyph size={13} /> : c.tone === 'ok' ? <OkGlyph size={13} /> : <InfoGlyph size={13} />}
           {c.text}
           {c.action ? (
@@ -71,8 +73,9 @@ export function PictureChips({ chips, onRetry }: { chips: PictureChip[]; onRetry
 
 /** "Home Scene · 0 Camera · . Frame · Esc Back", on its own plate. */
 export function KeyHint(): React.JSX.Element {
+  const tip = useTip()
   return (
-    <span className="lv-keys lv-plate" data-k2-chamfer="chip" data-testid="lv-scene-keys" title="Keys on the picture">
+    <span className="lv-keys lv-plate" data-k2-chamfer="chip" data-testid="lv-scene-keys" title={tip('Keys on the picture')}>
       {KEY_HINT.map((k) => (
         <span key={k.key} className="contents">
           <kbd>{k.key}</kbd>

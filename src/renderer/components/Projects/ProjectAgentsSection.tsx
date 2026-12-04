@@ -72,6 +72,7 @@ import {
   togglePinnedResource,
 } from './member-pins'
 import { AddAgentPicker } from './ProjectSettings'
+import { useTip } from '@/lib/tip'
 
 /** An agent's name as the page shows it. */
 export function memberDisplayName(m: ProjectGroupMemberInfo): string {
@@ -269,6 +270,7 @@ function AgentRow({
   onMakePoc: () => void
   onRemove: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   // Icon/color come from the workspace-registry row (the member enrichment
   // carries name/path only).
   const workspace = useProjectsStore((s) => s.projects.find((p) => p.id === member.workspaceId))
@@ -290,7 +292,7 @@ function AgentRow({
           className="relative flex-shrink-0 w-6 flex items-center justify-center no-drag outline-none cursor-pointer text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
           aria-expanded={!folded}
           aria-label={`${folded ? 'Show' : 'Hide'} ${name}’s files`}
-          title={`${files} ${files === 1 ? 'file' : 'files'}`}
+          title={tip(`${files} ${files === 1 ? 'file' : 'files'}`)}
           onClick={onFold}
           data-agent-fold=""
         >
@@ -308,7 +310,7 @@ function AgentRow({
           'relative flex-1 min-w-0 flex items-center gap-2 pr-3 py-1.5 text-left no-drag outline-none select-none overflow-hidden',
           readOnly ? 'cursor-default' : 'cursor-pointer',
         )}
-        title={paneNum !== undefined ? `Go to ${name}’s tile (⌘${paneNum})` : `Open ${name} on this dashboard`}
+        title={tip(paneNum !== undefined ? `Go to ${name}’s tile (⌘${paneNum})` : `Open ${name} on this dashboard`)}
         onClick={() => {
           if (suppressClick.current) {
             suppressClick.current = false
@@ -362,7 +364,7 @@ function AgentRow({
         {isPoc && (
           <span
             className="flex-shrink-0 inline-flex text-[var(--color-accent-text)]"
-            title="Point of contact: gets every message in the project chat"
+            title={tip('Point of contact: gets every message in the project chat')}
             data-agent-poc=""
           >
             <svg aria-hidden="true" viewBox="0 0 16 16" fill="currentColor" className="w-3 h-3">
@@ -384,7 +386,7 @@ function AgentRow({
         )}
         <span
           className="flex-shrink-0 inline-flex text-[var(--color-text-secondary)] [&>svg]:w-3 [&>svg]:h-3"
-          title={`Opens in ${VIEW_NAME[view]}`}
+          title={tip(`Opens in ${VIEW_NAME[view]}`)}
           data-agent-view={view}
         >
           <ViewIcon kind={view} />
@@ -393,7 +395,7 @@ function AgentRow({
         {liveness === 'awake' ? (
           <span
             className="flex-shrink-0 w-2 h-2 rounded-[var(--radius-badge)] bg-[var(--color-status-ok)]"
-            title="Awake"
+            title={tip('Awake')}
             data-liveness="awake"
           >
             <span className="sr-only">Awake</span>
@@ -424,6 +426,7 @@ function FileRow({
   onTogglePin: (doc: ProjectGroupHtmlDoc) => void
   onRemoved: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const suppressClick = useRef(false)
   const html = isHtmlFile(doc.filePath)
   const payload: DashDragPayload = { type: 'htmlDoc', workspaceId: doc.workspaceId, filePath: doc.filePath }
@@ -440,7 +443,7 @@ function FileRow({
     <div
       data-file-row={doc.fileName}
       className={cx('group relative flex items-center gap-2 pl-[3.25rem] pr-3 py-1 select-none', SETTING_LIST_ROW_HOVER)}
-      title={html ? `${doc.filePath}\nDouble-click to open on this dashboard` : `${doc.filePath}\nNot an HTML file: only HTML files can show on a dashboard for now`}
+      title={tip(html ? `${doc.filePath}\nDouble-click to open on this dashboard` : `${doc.filePath}\nNot an HTML file: only HTML files can show on a dashboard for now`)}
       onMouseDown={(e) => {
         if (!html || noteViewerInteractionBlocked()) return
         if ((e.target as HTMLElement).closest('button')) return
@@ -509,9 +512,9 @@ function FileRow({
           )}
           aria-label={onDashboard ? `${doc.fileName} is on this dashboard: go to it` : `Show ${doc.fileName} on this dashboard`}
           title={
-            onDashboard
+            tip(onDashboard
               ? `On ${dashboardName ?? 'this dashboard'}: go to it`
-              : `Show on ${dashboardName ?? 'this dashboard'}`
+              : `Show on ${dashboardName ?? 'this dashboard'}`)
           }
           onClick={show}
           data-file-show=""
@@ -875,6 +878,7 @@ export function RailAgents({
   canAddAgents: boolean
   onChanged: () => void
 }): React.JSX.Element | null {
+  const tip = useTip()
   const projects = useProjectsStore((s) => s.projects)
   const readOnly = useWindowModeStore((s) => s.resolved && s.mode === 'viewer')
   const suppressClick = useRef(false)
@@ -899,9 +903,9 @@ export function RailAgents({
               data-k2-focus=""
               data-rail-agent={m.workspaceId}
               aria-label={name}
-              title={[name, m.workspaceId === show.pocWorkspaceId ? 'Point of contact' : null, l === 'asleep' ? 'asleep' : null]
+              title={tip([name, m.workspaceId === show.pocWorkspaceId ? 'Point of contact' : null, l === 'asleep' ? 'asleep' : null]
                 .filter(Boolean)
-                .join(', ')}
+                .join(', '))}
               className={cx(box, SETTING_LIST_ROW_HOVER, readOnly ? 'cursor-default' : 'cursor-pointer')}
               onClick={() => {
                 if (suppressClick.current) {
@@ -942,7 +946,7 @@ export function RailAgents({
             type="button"
             data-k2-focus=""
             aria-label="Add an agent"
-            title="Add an agent"
+            title={tip('Add an agent')}
             className={cx(box, SETTING_LIST_ROW_HOVER, 'cursor-pointer text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]')}
             onClick={() => setAdding(true)}
             data-rail-add-agent=""

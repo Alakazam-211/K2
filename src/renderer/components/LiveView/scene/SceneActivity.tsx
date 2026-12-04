@@ -9,14 +9,16 @@ import type { ActivityItem, PersonRow } from '@/lib/live-view/scene/panel'
 import type { Actor } from '@/lib/live-view/scene/types'
 import { LiveAvatar } from '../shell/LiveAvatar'
 import { CameraGlyph, FramedGlyph, LockGlyph, RefusedGlyph, SceneViewGlyph } from './scene-glyphs'
+import { useTip } from '@/lib/tip'
 
 const person = (a: Actor, self = false): { name: string; kind: 'person' | 'agent'; colour: string; away: boolean; self: boolean } => ({ name: a.name, kind: a.kind === 'agent' ? 'agent' : 'person', colour: a.colour, away: false, self })
 const tint = (c: string | undefined): CSSProperties | undefined => (c ? ({ ['--lv-c' as string]: c } as CSSProperties) : undefined)
 
 function RefChip({ name, address }: { name: string; address: string | null }): React.JSX.Element | null {
+  const tip = useTip()
   if (!address) return null
   return (
-    <span data-k2-chamfer="chip" className="lv-refchip" title={name}>
+    <span data-k2-chamfer="chip" className="lv-refchip" title={tip(name)}>
       {address.startsWith('@obj:') ? <FramedGlyph size={11} /> : address.startsWith('@cam:') ? <CameraGlyph size={11} /> : <SceneViewGlyph size={11} />}
       {name}
     </span>
@@ -24,6 +26,7 @@ function RefChip({ name, address }: { name: string; address: string | null }): R
 }
 
 function Line({ item }: { item: ActivityItem }): React.JSX.Element {
+  const tip = useTip()
   const cur = 'cur' in item && item.cur ? '' : undefined
   switch (item.kind) {
     case 'now':
@@ -38,7 +41,7 @@ function Line({ item }: { item: ActivityItem }): React.JSX.Element {
       )
     case 'refused':
       return (
-        <div data-testid="lv-scene-activity" data-kind="refused" data-cur={cur} className="lv-arow" title={item.detail}>
+        <div data-testid="lv-scene-activity" data-kind="refused" data-cur={cur} className="lv-arow" title={tip(item.detail)}>
           <span className="lv-lk" style={tint(item.holder?.colour)}>
             {item.holder ? <LockGlyph size={12} /> : <RefusedGlyph size={12} />}
           </span>
@@ -83,7 +86,7 @@ function Line({ item }: { item: ActivityItem }): React.JSX.Element {
       return (
         <div data-testid="lv-scene-activity" data-kind={item.kind} data-cur={cur} className="lv-arow">
           <LiveAvatar person={person(item.actor)} size={16} />
-          <span className="lv-at" title={item.kind === 'change' ? `${item.who}${item.text}` : undefined}>
+          <span className="lv-at" title={tip(item.kind === 'change' ? `${item.who}${item.text}` : undefined)}>
             <b>{item.kind === 'let-go' ? item.actor.name : item.who}</b>
             {item.text}
           </span>
@@ -105,6 +108,7 @@ export function ActivityLines({ items, empty }: { items: ActivityItem[]; empty: 
 }
 
 function PersonLine({ r, stale, onFollow }: { r: PersonRow; stale: boolean; onFollow: (id: string) => void }): React.JSX.Element {
+  const tip = useTip()
   const inner = (
     <>
       <LiveAvatar person={{ name: r.name, kind: r.kind === 'agent' ? 'agent' : 'person', colour: r.colour, away: r.away, self: r.self }} size={18} grey={stale} />
@@ -112,7 +116,7 @@ function PersonLine({ r, stale, onFollow }: { r: PersonRow; stale: boolean; onFo
         <span className="lv-pl1">
           <b>{r.name}</b>
           {r.following ? (
-            <span data-k2-chamfer="chip" className="lv-foltag" title={`You’re following ${r.name}: your view is theirs`}>
+            <span data-k2-chamfer="chip" className="lv-foltag" title={tip(`You’re following ${r.name}: your view is theirs`)}>
               You’re following
             </span>
           ) : (
@@ -147,7 +151,7 @@ function PersonLine({ r, stale, onFollow }: { r: PersonRow; stale: boolean; onFo
       data-away={r.away ? '' : undefined}
       aria-pressed={r.following}
       aria-label={`${r.name}${r.kind === 'agent' ? ' (agent)' : ''}, looking at ${r.view}, ${r.what}${r.following ? '. You’re following them' : ''}`}
-      title={r.following ? `Stop following ${r.name}` : `Follow ${r.name}: see what they see`}
+      title={tip(r.following ? `Stop following ${r.name}` : `Follow ${r.name}: see what they see`)}
       onClick={() => onFollow(r.id)}
       className="lv-prow no-drag"
     >

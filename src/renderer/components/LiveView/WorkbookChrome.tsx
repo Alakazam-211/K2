@@ -12,6 +12,7 @@ import { actorFrom, type Actor } from '@/lib/live-view/wording'
 import { LiveEntrySwitch } from './LiveEntrySwitch'
 import { Avatar, EyeOffGlyph, FollowGlyph, InfoGlyph, SheetGlyph } from './parts'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export function WorkbookHeader({
   state,
@@ -30,6 +31,7 @@ export function WorkbookHeader({
   canFollow: boolean
   onFollow: (on: boolean) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const loading = !!state.building || (!book && state.tier === 'live')
   const people = state.tier === 'live' && book ? others(state) : []
   const self = state.welcome?.self ? state.peers[state.welcome.self] : undefined
@@ -72,7 +74,7 @@ export function WorkbookHeader({
           )
         })}
         {self ? (
-          <span className="inline-flex items-center gap-1.5 type-hint text-[var(--color-text-secondary)]" title="You">
+          <span className="inline-flex items-center gap-1.5 type-hint text-[var(--color-text-secondary)]" title={tip('You')}>
             <Avatar actor={{ name: self.name, kind: self.kind, colour: 'var(--color-accent)' }} size={20} />
             You ({self.name})
           </span>
@@ -114,6 +116,7 @@ export function FormulaBar({
   formulas: boolean
   onFormulas: (on: boolean) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const g = book && sheet ? gridOf(book, sheet) : null
   const cell = g && target ? g.cellAt(target.r, target.c) : undefined
   const shown = cell ? cellShown(cell) : null
@@ -138,7 +141,7 @@ export function FormulaBar({
   else value = <span className="text-[var(--color-text-muted)]">Empty cell</span>
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-[var(--color-border)] px-3 py-1" data-testid="lv-formula-bar">
-      <span className="lv-num inline-flex h-6 min-w-[56px] items-center justify-center border border-[var(--color-border)] bg-[var(--color-bg-inset)] px-2 type-hint" data-k2-chamfer="chip" title={target ? `Row ${target.r}, column ${colLetters(target.c)}` : undefined} data-testid="lv-namebox">
+      <span className="lv-num inline-flex h-6 min-w-[56px] items-center justify-center border border-[var(--color-border)] bg-[var(--color-bg-inset)] px-2 type-hint" data-k2-chamfer="chip" title={tip(target ? `Row ${target.r}, column ${colLetters(target.c)}` : undefined)} data-testid="lv-namebox">
         {name || '—'}
       </span>
       <span className="font-[family-name:var(--font-code)] italic text-[var(--color-text-muted)]">fx</span>
@@ -153,7 +156,7 @@ export function FormulaBar({
         </span>
       ) : null}
       {state.firstLiveEdit != null && state.tier === 'live' ? (
-        <span className="inline-flex items-center gap-1 type-hint text-[var(--color-text-muted)]" title={`${PRODUCT_NAME} has no calculator: every cached result stays as the file last calculated it`}>
+        <span className="inline-flex items-center gap-1 type-hint text-[var(--color-text-muted)]" title={tip(`${PRODUCT_NAME} has no calculator: every cached result stays as the file last calculated it`)}>
           <InfoGlyph size={12} />
           Results not recalculated since rev {state.firstLiveEdit}
         </span>
@@ -184,6 +187,7 @@ export function SheetTabs({
   reduced: boolean
   onPick: (key: string) => void
 }): React.JSX.Element {
+  const tip = useTip()
   if (!book) {
     return (
       <nav className="flex h-9 items-center gap-2 border-t border-[var(--color-border)] bg-[var(--color-bg-stripe)] px-3 type-hint text-[var(--color-text-muted)]" aria-label="Sheets">
@@ -233,7 +237,7 @@ export function SheetTabs({
                 </span>
               ) : null}
               {claims.map((c) => (
-                <span key={c.id} style={{ color: actorFrom(c.actor).colour }} title={`${c.actor.name}: ${c.label}`}>
+                <span key={c.id} style={{ color: actorFrom(c.actor).colour }} title={tip(`${c.actor.name}: ${c.label}`)}>
                   <IconLock className="h-3 w-3" />
                 </span>
               ))}

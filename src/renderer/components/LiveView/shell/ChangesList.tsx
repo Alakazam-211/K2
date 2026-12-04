@@ -8,6 +8,7 @@ import { agoText, personById, type LivePerson } from '@/lib/live-view/shared/peo
 import type { LiveChange } from '@/lib/live-view/shared/source'
 import { PanelSection } from './PanelSection'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 const OUTSIDE = { name: `Saved outside ${PRODUCT_NAME}`, colour: 'var(--color-text-muted)' }
 
@@ -42,6 +43,7 @@ export function ChangesList({
   /** The line when there are no rows. */
   empty?: string
 }): React.JSX.Element {
+  const tip = useTip()
   const rows = [...changes].sort((a, b) => b.at_ms - a.at_ms)
   return (
     <PanelSection id="changes" title={title} count={rows.length} countTestId="lv-changes-count">
@@ -66,12 +68,12 @@ export function ChangesList({
                     </button>
                   ) : null}
                   {c.undoable && !c.undone && onUndo ? (
-                    <button type="button" data-k2-focus="" aria-label={`Undo: ${sentence}`} aria-disabled={undoOff ? true : undefined} title={undoOff ?? undoTip} onClick={() => (undoOff ? undefined : onUndo(c))} className="lv-link no-drag cursor-pointer">
+                    <button type="button" data-k2-focus="" aria-label={`Undo: ${sentence}`} aria-disabled={undoOff ? true : undefined} title={tip(undoOff ?? undoTip)} onClick={() => (undoOff ? undefined : onUndo(c))} className="lv-link no-drag cursor-pointer">
                       Undo
                     </button>
                   ) : null}
                   {c.undoable && c.undone && onRedo ? (
-                    <button type="button" data-k2-focus="" aria-label={`Redo: ${sentence}`} aria-disabled={undoOff ? true : undefined} title={undoOff ?? undefined} onClick={() => (undoOff ? undefined : onRedo(c))} className="lv-link no-drag cursor-pointer">
+                    <button type="button" data-k2-focus="" aria-label={`Redo: ${sentence}`} aria-disabled={undoOff ? true : undefined} title={tip(undoOff ?? undefined)} onClick={() => (undoOff ? undefined : onRedo(c))} className="lv-link no-drag cursor-pointer">
                       Redo
                     </button>
                   ) : null}

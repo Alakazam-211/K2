@@ -18,6 +18,7 @@ import { pictureTiles, srcFrameAt, STRIP_MIN, type MediaFacts, type MediaInfo } 
 import { ClipMarkShape, KindIcon, LockGlyph, NoPreviewGlyph, StopGlyph } from './glyphs'
 import type { Box } from './box'
 import { PAINTS } from './measure'
+import { useTip } from '@/lib/tip'
 
 const HEX = /^#[0-9a-f]{6}$/i
 // A presence token (a real file's people) takes the page's background as ink, as the avatars do.
@@ -69,6 +70,7 @@ function pictureBox(p: ClipProps): { kind: 'strip' | 'side' | 'none'; pw: number
 }
 
 export function Clip(p: ClipProps): React.JSX.Element {
+  const tip = useTip()
   const { it, trackKind, x, w, h, a, b, mark, ppf, mi, facts, pending, measure } = p
   const M = p.model.v
   // A sliver (a long edit fitted to the window) draws its colour only.
@@ -183,7 +185,7 @@ export function Clip(p: ClipProps): React.JSX.Element {
       data-hl={p.highlight ? '' : undefined}
       role="img"
       aria-label={words.join(', ')}
-      title={title}
+      title={tip(title)}
       style={style}
     >
       {pic.kind === 'strip' && visW > 0 ? <canvas ref={canvas} className="lv-tl-pic" style={{ left: a, top: NAME_H, width: visW, height: pic.ph }} /> : null}
@@ -194,7 +196,7 @@ export function Clip(p: ClipProps): React.JSX.Element {
       {it.markers
         .filter((m) => m.f != null)
         .map((m) => (
-          <i key={m.key} className="lv-tl-imk" title={m.name} style={{ left: ((m.f as number) - it.f0) * ppf, '--lv-mc': markerColour(m.color) } as CSSProperties}>
+          <i key={m.key} className="lv-tl-imk" title={tip(m.name)} style={{ left: ((m.f as number) - it.f0) * ppf, '--lv-mc': markerColour(m.color) } as CSSProperties}>
             <ClipMarkShape />
           </i>
         ))}

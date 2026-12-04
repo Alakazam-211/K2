@@ -14,10 +14,12 @@ import { THUMB_WIDTH, type PictureSource, type Still } from '@/lib/live-view/sce
 import { turntableView } from '@/lib/live-view/scene/view-address'
 import { LiveAvatar } from '../shell/LiveAvatar'
 import { TwoSideGlyph, TwoStackGlyph } from './scene-glyphs'
+import { useTip } from '@/lib/tip'
 
 const MAX_CHIPS = 3
 
 export function PeerChips({ others, onFollow }: { others: OtherView[]; onFollow: (id: string) => void }): React.JSX.Element | null {
+  const tip = useTip()
   if (!others.length) return null
   const shown = others.slice(0, MAX_CHIPS)
   const more = others.length - shown.length
@@ -26,14 +28,14 @@ export function PeerChips({ others, onFollow }: { others: OtherView[]; onFollow:
       {shown.map((o) => {
         const say = `${o.name} is looking through ${o.label}. Follow ${o.name}`
         return (
-          <button key={o.id} type="button" className="lv-vpeer lv-plate no-drag" data-k2-focus="" data-k2-chamfer="chip" data-away={o.away ? '' : undefined} aria-label={say} title={say} onClick={() => onFollow(o.id)}>
+          <button key={o.id} type="button" className="lv-vpeer lv-plate no-drag" data-k2-focus="" data-k2-chamfer="chip" data-away={o.away ? '' : undefined} aria-label={say} title={tip(say)} onClick={() => onFollow(o.id)}>
             <LiveAvatar person={{ name: o.name, kind: o.kind === 'agent' ? 'agent' : 'person', colour: o.colour, away: o.away }} size={16} />
             <span>{o.label}</span>
           </button>
         )
       })}
       {more > 0 ? (
-        <span className="lv-vpeer lv-plate" data-k2-chamfer="chip" title={others.slice(MAX_CHIPS).map((o) => `${o.name}: ${o.label}`).join(', ')}>
+        <span className="lv-vpeer lv-plate" data-k2-chamfer="chip" title={tip(others.slice(MAX_CHIPS).map((o) => `${o.name}: ${o.label}`).join(', '))}>
           +{more}
         </span>
       ) : null}
@@ -62,9 +64,10 @@ export function FinishedLine({ words, onBack, onAgain }: { words: { text: string
 }
 
 export function TwoViewsButton({ two, stacked, onToggle }: { two: boolean; stacked: boolean; onToggle: () => void }): React.JSX.Element {
+  const tip = useTip()
   const say = two ? 'Show one view' : 'Show two views'
   return (
-    <button type="button" className="lv-twob lv-plate no-drag" data-k2-focus="" data-k2-chamfer="control" aria-pressed={two} aria-label={say} title={say} onClick={onToggle}>
+    <button type="button" className="lv-twob lv-plate no-drag" data-k2-focus="" data-k2-chamfer="control" aria-pressed={two} aria-label={say} title={tip(say)} onClick={onToggle}>
       {stacked ? <TwoStackGlyph size={15} /> : <TwoSideGlyph size={15} />}
     </button>
   )

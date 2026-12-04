@@ -34,12 +34,14 @@ import { PdfPageView, type Mark } from './PdfPageView'
 import { PdfPanel, type PdfPanelTab } from './PdfPanel'
 import { PdfZoomMenu, type ZoomChoice } from './PdfZoomMenu'
 import type { PdfDoc } from './usePdfDocument'
+import { useTip } from '@/lib/tip'
 
 const PANEL_LABEL = 'layers, annotations and pages'
 
 function IconBtn({ label, onClick, disabled, pressed, children }: { label: string; onClick: () => void; disabled?: boolean; pressed?: boolean; children: React.ReactNode }): React.JSX.Element {
+  const tip = useTip()
   return (
-    <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-label={label} title={label} aria-pressed={pressed} disabled={disabled} onClick={onClick} className="lv-icon-btn pdf-head-btn no-drag">
+    <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-label={label} title={tip(label)} aria-pressed={pressed} disabled={disabled} onClick={onClick} className="lv-icon-btn pdf-head-btn no-drag">
       {children}
     </button>
   )

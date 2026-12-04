@@ -6,6 +6,7 @@
 import { Button, Segmented } from '@/components/ui'
 import { SettingDropdown } from '@/components/Settings/controls/SettingControls'
 import { InfoGlyph, PauseGlyph, PlayGlyph, RestartGlyph, StepGlyph } from '../parts'
+import { useTip } from '@/lib/tip'
 
 export const SAMPLE_BANNER_TITLE = 'Sample data, not this file'
 /** More scenarios than this (the scene's 24) go in a grouped menu instead of segments. */
@@ -42,9 +43,10 @@ export function SampleBannerView<T extends string>({
   onStep: () => void
   onRestart: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   return (
     <div className="flex flex-none items-center gap-3 border-b border-[color-mix(in_srgb,var(--color-status-warn)_35%,var(--color-border))] bg-[color-mix(in_srgb,var(--color-status-warn)_8%,var(--color-bg))] px-3 py-1" role="note" aria-label={title} data-testid="lv-sample-banner" data-one-row="">
-      <div className="flex min-w-[112px] flex-1 items-center gap-2" title={`${title}. ${line}`}>
+      <div className="flex min-w-[112px] flex-1 items-center gap-2" title={tip(`${title}. ${line}`)}>
       <span aria-hidden="true" className="inline-flex flex-none text-[var(--color-status-warn-text)]">
         <InfoGlyph size={15} />
       </span>

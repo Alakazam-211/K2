@@ -22,6 +22,7 @@ import {
 } from '@/lib/link-preview-compose'
 import { chamferCutFor, chamferVars } from './chamfer'
 import { ThreadAttachmentChip } from './ThreadZenKit'
+import { useTip } from '@/lib/tip'
 
 type Status = 'idle' | 'loading' | 'shown' | 'failed'
 
@@ -198,6 +199,7 @@ export function ComposeLinkPreviewRow({ state }: { state: ComposeLinkPreviewStat
 /** "Show preview" (and "Loading preview…" while the server fetches). Kept
  *  at full ink while loading: dimmed words would fall under 4.5:1. */
 function ComposeLinkPreviewOffer({ state }: { state: ComposeLinkPreviewState }): JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
@@ -208,7 +210,7 @@ function ComposeLinkPreviewOffer({ state }: { state: ComposeLinkPreviewState }):
       data-chamfer=""
       aria-disabled={state.loading || undefined}
       aria-busy={state.loading || undefined}
-      title={SHOW_PREVIEW_HELP}
+      title={tip(SHOW_PREVIEW_HELP)}
       onClick={state.loading ? undefined : state.request}
       style={{ ...OFFER_STYLE, cursor: state.loading ? 'default' : 'pointer' }}
     >

@@ -27,6 +27,7 @@ import { LiveEntrySwitch } from '../LiveEntrySwitch'
 import { PanelGlyph } from './glyphs'
 import { LiveAvatar } from './LiveAvatar'
 import { StateChip } from './StateChip'
+import { useTip } from '@/lib/tip'
 
 export interface HeaderSentence {
   who: LivePerson | null
@@ -144,6 +145,7 @@ export function LiveHeader({
   /** What the panel holds, for the toggle's words ("Outline and Live"). */
   panelLabel?: string
 }): React.JSX.Element {
+  const tip = useTip()
   const box = useRef<HTMLDivElement>(null)
   const row = useRef<HTMLDivElement>(null)
   const tight = useGiveUp(row, box, !sentenceRow, `${fitKey ?? ''}|${state ?? ''}${stateWhy ?? ''}|${!!sentenceEnd}|${sentenceRow}|${sentence?.who?.id ?? ''} ${sentence?.text ?? ''}`)
@@ -160,7 +162,7 @@ export function LiveHeader({
             {fileGlyph}
           </span>
         ) : null}
-        <span title={fileTitle} data-lv-give="1" className="type-name whitespace-nowrap font-semibold text-[var(--color-text-primary)]">
+        <span title={tip(fileTitle)} data-lv-give="1" className="type-name whitespace-nowrap font-semibold text-[var(--color-text-primary)]">
           {fileName}
         </span>
         {kindLabel ? <span className="type-hint whitespace-nowrap text-[var(--color-text-secondary)]">{kindLabel}</span> : null}
@@ -191,7 +193,7 @@ export function LiveHeader({
             data-k2-chamfer="control"
             aria-pressed={panelOpen}
             aria-label={panelOpen ? (onlyName ? 'Hide the side panel' : `Hide ${panelLabel}`) : onlyName ? 'Show the side panel' : `Show ${panelLabel}`}
-            title={panelOpen ? `Hide ${panelLabel}` : `Show ${panelLabel}`}
+            title={tip(panelOpen ? `Hide ${panelLabel}` : `Show ${panelLabel}`)}
             onClick={onTogglePanel}
             data-testid="lv-panel-toggle"
             className="lv-icon-btn no-drag inline-flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-[var(--radius-field)] text-[var(--color-text-secondary)]"

@@ -22,6 +22,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from 'react'
+import { useTip } from '@/lib/tip'
 
 /** The server's answer for a seq older than everything loaded. */
 export type ThreadRefProbe = (seq: number) => Promise<boolean>
@@ -223,6 +224,7 @@ function selectingText(): boolean {
 
 /** A marked `#N`: a link when its seq is a message or card of this Thread. */
 export function ThreadRef({ seq, children }: { seq: number; children: ReactNode }): JSX.Element {
+  const tip = useTip()
   const ctx = useContext(ThreadRefContext)
   const real = useSyncExternalStore(
     ctx?.resolver.subscribe ?? noopSubscribe,
@@ -241,7 +243,7 @@ export function ThreadRef({ seq, children }: { seq: number; children: ReactNode 
       tabIndex={0}
       className="k2-thread-ref"
       data-k2-thread-ref-link={seq}
-      title={`Show #${seq} in this Thread`}
+      title={tip(`Show #${seq} in this Thread`)}
       style={{ textDecoration: 'underline', textUnderlineOffset: 2, cursor: 'pointer' }}
       onClick={(e: MouseEvent) => {
         if (e.button !== 0 || selectingText()) return

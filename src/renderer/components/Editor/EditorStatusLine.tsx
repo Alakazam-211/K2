@@ -7,6 +7,7 @@
 
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { OfflineGlyph } from '@/components/LiveView/shell/glyphs'
+import { useTip } from '@/lib/tip'
 
 export interface StatusToggle {
   id: string
@@ -56,10 +57,11 @@ export function SaveWord({ word, tone = word === 'Saved' ? 'ok' : 'pending' }: {
 }
 
 function Toggles({ toggles }: { toggles: StatusToggle[] }): React.JSX.Element {
+  const tip = useTip()
   return (
     <>
       {toggles.map((t) => (
-        <button key={t.id} type="button" data-k2-chamfer="chip" aria-pressed={t.on} title={t.label} onClick={t.onToggle} className="ed-tog no-drag">
+        <button key={t.id} type="button" data-k2-chamfer="chip" aria-pressed={t.on} title={tip(t.label)} onClick={t.onToggle} className="ed-tog no-drag">
           {t.on ? <Check /> : null}
           {t.label}
         </button>

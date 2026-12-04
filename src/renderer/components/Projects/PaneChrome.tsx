@@ -114,7 +114,7 @@ export function PaneChrome({
           <span
             role="img"
             aria-label="Asleep"
-            title="Asleep"
+            title={tip('Asleep')}
             className="flex flex-none ml-2 text-[var(--color-text-muted)]"
             data-tile-asleep-icon=""
           >

@@ -103,6 +103,7 @@ import { CI_PREVIEW_ENTRY, CiPreviewRow } from './CiPreviewRow'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { ZONE_SUFFIX } from '@/lib/hosts'
 import { ACCOUNT_NAME } from '@/lib/brand-copy'
+import { useTip } from '@/lib/tip'
 
 export const COMPUTE_MANIFEST: SettingEntry[] = [
   { id: 'compute.preview', section: 'compute', label: 'Let agents use your machines', description: 'Let this server run jobs on your other machines', keywords: ['compute', 'node', 'nodes', 'preview', `${CLI_NAME} compute`, 'offload', 'build'] },
@@ -1193,6 +1194,7 @@ function JobsPart({
   wsName: (id: string | null | undefined) => string | null
   onRetry: () => Promise<void>
 }): React.JSX.Element {
+  const tip = useTip()
   if (hold || !list) return <SettingsGroup card title="Recent jobs" state={hold} />
   const retry = <Button onClick={() => void onRetry()}>Try again</Button>
   return (
@@ -1240,11 +1242,11 @@ function JobsPart({
             </div>
             <div className="flex items-center gap-3 flex-shrink-0">
               {tierWord(j.tier) ? (
-                <span className="type-hint text-[var(--color-text-secondary)]" data-testid="compute-job-tier" title={j.tierAsked ? `Asked for ${j.tierAsked}` : undefined}>
+                <span className="type-hint text-[var(--color-text-secondary)]" data-testid="compute-job-tier" title={tip(j.tierAsked ? `Asked for ${j.tierAsked}` : undefined)}>
                   {tierWord(j.tier)}
                 </span>
               ) : j.tierAsked ? (
-                <span className="type-hint text-[var(--color-text-secondary)]" data-testid="compute-job-tier" title={`Asked for ${j.tierAsked}`}>
+                <span className="type-hint text-[var(--color-text-secondary)]" data-testid="compute-job-tier" title={tip(`Asked for ${j.tierAsked}`)}>
                   asked {j.tierAsked}
                 </span>
               ) : null}

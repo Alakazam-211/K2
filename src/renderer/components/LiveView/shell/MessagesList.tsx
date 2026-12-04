@@ -6,8 +6,10 @@ import { agoText, personById, type LivePerson } from '@/lib/live-view/shared/peo
 import type { LiveMessage } from '@/lib/live-view/shared/source'
 import { AtGlyph } from './glyphs'
 import { PanelSection } from './PanelSection'
+import { useTip } from '@/lib/tip'
 
 export function MessagesList({ messages, people, now, title = 'Messages' }: { messages: readonly LiveMessage[]; people: readonly LivePerson[]; now: number; title?: string }): React.JSX.Element | null {
+  const tip = useTip()
   if (messages.length === 0) return null
   const name = (id: string): string => {
     const p = personById(people, id)
@@ -34,7 +36,7 @@ export function MessagesList({ messages, people, now, title = 'Messages' }: { me
               <span className="type-hint flex items-center gap-2 text-[var(--color-text-secondary)]">
                 <span>{agoText(m.at_ms, Math.max(now, m.at_ms))}</span>
                 {m.address ? (
-                  <span data-k2-chamfer="chip" title={m.address.address} className="inline-flex items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--color-control-edge)] px-1.5 text-[var(--color-text-primary)]">
+                  <span data-k2-chamfer="chip" title={tip(m.address.address)} className="inline-flex items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--color-control-edge)] px-1.5 text-[var(--color-text-primary)]">
                     <AtGlyph size={11} />
                     {m.address.label}
                   </span>

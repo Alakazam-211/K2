@@ -1654,7 +1654,7 @@ export function SkinAccessSection(): React.JSX.Element {
                             <div className="min-w-0 flex-1">
                               <div className="flex items-baseline gap-2 flex-wrap">
                                 <span className="type-name text-[var(--color-text-primary)]">{k.name || 'Unnamed key'}</span>
-                                <span className="type-hint text-[var(--color-text-secondary)]" title={prefixLabel(k.prefix)}>{keyEnding(k.prefix)}</span>
+                                <span className="type-hint text-[var(--color-text-secondary)]" title={tip(prefixLabel(k.prefix))}>{keyEnding(k.prefix)}</span>
                               </div>
                               <p className={SETTING_ROW_HINT}>
                                 {k.caps.length ? k.caps.map((c) => shortCap(c)).join(', ') : 'No permissions'}

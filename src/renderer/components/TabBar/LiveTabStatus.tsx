@@ -23,6 +23,7 @@ import {
 } from '@/stores/activity'
 import { TabSlotRest, terminalsStatus, type StatusTerminal } from '@/components/TabBar/TabStatus'
 import { PinnedTabMark } from '@/components/TabBar/TabPin'
+import { useTip } from '@/lib/tip'
 
 /** What a tab draws: the shared status view, plus whether any of its
  *  sessions is working or waiting (the close button's warning). */
@@ -120,6 +121,7 @@ export const TabCloseSlot = memo(function TabCloseSlot({
   readOnly: boolean
   onClose: (e: React.MouseEvent, tabId: string) => void
 }): React.JSX.Element | null {
+  const tip = useTip()
   perfCount('tabstatus.render')
   const isSessionTab = terminals.length > 0
   const status = useTabStatus(store, { terminals: isSessionTab ? terminals : null })
@@ -141,7 +143,7 @@ export const TabCloseSlot = memo(function TabCloseSlot({
       data-tab-status={status?.status}
       onClick={(e) => onClose(e, tabId)}
       title={
-        minimize
+        tip(minimize
           ? busy
             ? 'Session is working — hide anyway (PTY keeps running)'
             : 'Hide tab — session keeps running in the background'
@@ -149,7 +151,7 @@ export const TabCloseSlot = memo(function TabCloseSlot({
             ? 'Agent is active — close anyway'
             : status?.status === 'done' || status?.status === 'failed'
               ? 'Agent finished while you were away — click the tab to review'
-              : 'Close tab'
+              : 'Close tab')
       }
     >
       {rest ? (

@@ -36,6 +36,7 @@ import { profilePanelNav } from './profile-panel-pages'
 import type { ProfilePanelPage } from './profile-panel-types'
 import type { PanelOpenRequest } from './panel-open'
 import { usePanelSearch } from './PanelSearch'
+import { useTip } from '@/lib/tip'
 
 export interface ProfilePanelProps {
   /** The window's own server, by name. */
@@ -67,6 +68,7 @@ export default function ProfilePanel({
   initialPage,
   request = null,
 }: ProfilePanelProps): React.JSX.Element {
+  const tip = useTip()
   const nav = useMemo(() => profilePanelNav(), [])
   const pages = useMemo(() => nav.flatMap((g) => g.pages), [nav])
   const [pageId, setPageId] = useState(() => pages.find((p) => p.id === initialPage)?.id ?? pages[0]?.id ?? null)
@@ -223,7 +225,7 @@ export default function ProfilePanel({
                   data-testid="profile-panel-search-open"
                   onClick={search.open}
                   aria-label="Search settings"
-                  title="Search settings (⌘F)"
+                  title={tip('Search settings (⌘F)')}
                   className={`flex items-center justify-center w-5 h-5 text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer no-drag ${narrow ? 'mr-9' : ''}`}
                 >
                   <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

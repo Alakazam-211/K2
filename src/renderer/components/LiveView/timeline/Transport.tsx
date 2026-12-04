@@ -18,10 +18,12 @@ import { LiveAvatar } from '../shell/LiveAvatar'
 import type { Box } from './box'
 import { markerColour } from './Clip'
 import { FrameBackGlyph, FrameFwdGlyph, KeysGlyph, LoopGlyph, NextEditGlyph, PauseGlyph, PlayGlyph, PrevEditGlyph } from './glyphs'
+import { useTip } from '@/lib/tip'
 
 const pc = (x: number): string => `${(100 * x).toFixed(3)}%`
 
 export function ScrubBar({ model, marks, loop, onScrub }: { model: Box<TimelineModel>; marks: ScrubMarks; loop: { f0: number; f1: number } | null; onScrub: (f: number) => void }): React.JSX.Element {
+  const tip = useTip()
   const M = model.v
   const at = (f: number): string => pc(scrubAt(M, f))
   const w = (a: number, b: number): string => pc(Math.max(0, scrubAt(M, b) - scrubAt(M, a)))
@@ -36,7 +38,7 @@ export function ScrubBar({ model, marks, loop, onScrub }: { model: Box<TimelineM
       aria-valuemax={Math.max(0, Math.round(M.endF) - 1)}
       aria-valuenow={Math.round(marks.head)}
       aria-valuetext={M.tcF(marks.head)}
-      title="The whole edit: click to move your playhead"
+      title={tip('The whole edit: click to move your playhead')}
       onMouseDown={(e) => {
         const r = e.currentTarget.getBoundingClientRect()
         onScrub(scrubFrame(M, e.clientX - r.left, r.width))
@@ -45,13 +47,13 @@ export function ScrubBar({ model, marks, loop, onScrub }: { model: Box<TimelineM
       <i className="lv-sb" />
       {loop ? <i className="lv-sl" data-testid="lv-scrub-loop" style={{ left: at(loop.f0), width: w(loop.f0, loop.f1) }} /> : null}
       {marks.changes.map((c, i) => (
-        <i key={'c' + i} className="lv-sc" data-testid="lv-scrub-change" title={c.title} style={{ left: at(c.f0), width: w(c.f0, c.f1), '--lv-c': c.colour } as CSSProperties} />
+        <i key={'c' + i} className="lv-sc" data-testid="lv-scrub-change" title={tip(c.title)} style={{ left: at(c.f0), width: w(c.f0, c.f1), '--lv-c': c.colour } as CSSProperties} />
       ))}
       {marks.markers.map((m) => (
-        <i key={m.key} className="lv-sm" data-testid="lv-scrub-marker" title={m.title} style={{ left: at(m.f), '--lv-mc': markerColour(m.color) } as CSSProperties} />
+        <i key={m.key} className="lv-sm" data-testid="lv-scrub-marker" title={tip(m.title)} style={{ left: at(m.f), '--lv-mc': markerColour(m.color) } as CSSProperties} />
       ))}
       {marks.heads.map((h) => (
-        <i key={h.id} className="lv-sp" data-testid={`lv-scrub-head-${h.id}`} title={h.title} style={{ left: at(h.f), '--lv-c': h.colour } as CSSProperties} />
+        <i key={h.id} className="lv-sp" data-testid={`lv-scrub-head-${h.id}`} title={tip(h.title)} style={{ left: at(h.f), '--lv-c': h.colour } as CSSProperties} />
       ))}
       <i className="lv-sh" data-testid="lv-scrub-now" style={{ left: at(marks.head) }} />
     </div>
@@ -104,6 +106,7 @@ function useFold(deps: unknown[]): [React.RefObject<HTMLDivElement | null>, numb
 }
 
 export function Transport(p: TransportProps): React.JSX.Element {
+  const tip = useTip()
   const M = p.model.v
   const v = p.view.v
   const playing = v.playing
@@ -128,11 +131,11 @@ export function Transport(p: TransportProps): React.JSX.Element {
               </span>
             ) : null}
             {p.finished ? (
-              <span className="lv-tl-tpw" role="status" data-testid="lv-finished" title={p.finished.title}>
+              <span className="lv-tl-tpw" role="status" data-testid="lv-finished" title={tip(p.finished.title)}>
                 {p.finished.text}
               </span>
             ) : (
-              <span className="lv-tl-tpw" role="status" data-testid="lv-transport-who" title={p.who}>
+              <span className="lv-tl-tpw" role="status" data-testid="lv-transport-who" title={tip(p.who)}>
                 {p.who}
               </span>
             )}
@@ -188,10 +191,10 @@ export function Transport(p: TransportProps): React.JSX.Element {
           </Button>
           {p.zoom}
           {p.viewMenu}
-          <span className="lv-tl-khint" tabIndex={0} data-k2-focus="" role="note" title={p.keysHint} aria-label={p.keysHint} data-testid="lv-keys-hint">
+          <span className="lv-tl-khint" tabIndex={0} data-k2-focus="" role="note" title={tip(p.keysHint)} aria-label={p.keysHint} data-testid="lv-keys-hint">
             <KeysGlyph size={15} />
           </span>
-          <span className="lv-tl-mode" tabIndex={0} data-k2-focus="" data-k2-chamfer="chip" title={v.mode.title} data-testid="lv-mode">
+          <span className="lv-tl-mode" tabIndex={0} data-k2-focus="" data-k2-chamfer="chip" title={tip(v.mode.title)} data-testid="lv-mode">
             {v.mode.word}
           </span>
         </div>

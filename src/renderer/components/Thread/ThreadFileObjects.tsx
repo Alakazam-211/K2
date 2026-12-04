@@ -841,6 +841,7 @@ export function ThreadVideoCard({
   onDownload?: () => void
   onView?: (from: HTMLElement) => void
 }): JSX.Element {
+  const tip = useTip()
   const actions = useContext(ThreadFileActionsContext)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the file's identity, not each poll's copy
   const imageRef = useMemo(() => mediaRef(source, docId, n, file), [source, docId, n, file.modifiedAt, file.name, file.mime])
@@ -864,7 +865,7 @@ export function ThreadVideoCard({
       <button
         type="button"
         data-thread-video-open=""
-        title={hint ? `${file.path}\n${hint}` : name}
+        title={tip(hint ? `${file.path}\n${hint}` : name)}
         aria-label={`Play ${name}${file.state === 'changed' ? ' (changed since sent)' : ''}${actions ? `. ${fileOpenAriaHint(isMac)}` : ''}`}
         {...mediaClick(file, actions, onView)}
         style={{
@@ -949,6 +950,7 @@ export function ThreadAudioCard({
   onDownload?: () => void
   onView?: (from: HTMLElement) => void
 }): JSX.Element {
+  const tip = useTip()
   const actions = useContext(ThreadFileActionsContext)
   // eslint-disable-next-line react-hooks/exhaustive-deps -- the file's identity, not each poll's copy
   const imageRef = useMemo(() => mediaRef(source, docId, n, file), [source, docId, n, file.modifiedAt, file.name, file.mime])
@@ -971,7 +973,7 @@ export function ThreadAudioCard({
         <button
           type="button"
           data-thread-audio-open=""
-          title={actions ? `${file.path}\nClick to open · ${backgroundClickLabel(isMac)} to open in background` : name}
+          title={tip(actions ? `${file.path}\nClick to open · ${backgroundClickLabel(isMac)} to open in background` : name)}
           aria-label={`Open ${name}${file.state === 'changed' ? ' (changed since sent)' : ''}${actions ? `. ${fileOpenAriaHint(isMac)}` : ''}`}
           {...mediaClick(file, actions, onView)}
           className="min-w-0 flex-1 truncate text-left"

@@ -8,6 +8,7 @@ import { Button, cx, Spinner } from '@/components/ui'
 import { K2_ICON_STROKE } from '@/components/icons/K2Icons'
 import { CloseGlyph, HistoryGlyph, InfoGlyph, OfflineGlyph, OkGlyph, WarnGlyph } from '@/components/LiveView/shell/glyphs'
 import type { SaveActionId, SaveNoticeView } from '@/lib/editor/save-model/notices'
+import { useTip } from '@/lib/tip'
 
 const ICON: Record<SaveNoticeView['icon'], React.ReactNode> = {
   bad: <CircleXIcon size={16} strokeWidth={K2_ICON_STROKE} aria-hidden="true" focusable="false" />,
@@ -21,6 +22,7 @@ const ICON: Record<SaveNoticeView['icon'], React.ReactNode> = {
 const UNDO: readonly string[] = ['undo-restore', 'undo-use-theirs', 'undo-theirs', 'undo', 'confirm-undo-theirs']
 
 export function SaveNoticeBar<A extends string = SaveActionId>({ view, kind, onAction }: { view: SaveNoticeView<A>; kind: string; onAction: (id: NoInfer<A> | 'dismiss') => void }): React.JSX.Element {
+  const tip = useTip()
   return (
     <div role={view.role} data-testid="ed-save-notice" data-kind={kind} data-tone={view.tone} data-k2-chamfer="surface" className="lv-notice ed-save-notice mx-2.5 mt-2 flex flex-none flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--radius-box)] border px-3 py-2">
       <span aria-hidden="true" className="lv-notice-icon inline-flex flex-none">
@@ -50,7 +52,7 @@ export function SaveNoticeBar<A extends string = SaveActionId>({ view, kind, onA
             type="button"
             data-k2-focus=""
             aria-label="Dismiss"
-            title="Dismiss"
+            title={tip('Dismiss')}
             onClick={() => onAction('dismiss')}
             className="lv-icon-btn no-drag inline-flex h-[26px] w-[26px] cursor-pointer items-center justify-center rounded-[var(--radius-field)] text-[var(--color-text-secondary)]"
           >

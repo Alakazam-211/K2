@@ -54,6 +54,7 @@ import {
   projectThreadAddr,
 } from './project-chat-thread-contract'
 import type { ProjectGroupShow } from './projects-api'
+import { useTip } from '@/lib/tip'
 
 export interface ProjectThreadPaneProps {
   show: ProjectGroupShow
@@ -198,6 +199,7 @@ function ProjectThreadBody({ show }: ProjectThreadPaneProps): React.JSX.Element 
 /** The floating header over the project's Thread: search, the point of
  *  contact's picture and name, the mute bell and the chat's close. */
 function ProjectThreadHeader({ groupId, name, addr }: { groupId: string; name: string; addr: string }): React.JSX.Element {
+  const tip = useTip()
   const floatsRef = useThreadFloats(true)
   return (
     <div
@@ -224,7 +226,7 @@ function ProjectThreadHeader({ groupId, name, addr }: { groupId: string; name: s
           className="k2-focus no-drag flex items-center justify-center w-6 h-6 flex-shrink-0 rounded-[var(--radius-field)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-row-hover)] transition-colors"
           data-k2-chamfer="control"
           aria-label="Close the chat"
-          title="Close the chat"
+          title={tip('Close the chat')}
           onClick={() => useProjectGroupsStore.getState().setChatCollapsed(true)}
           data-project-chat-close=""
         >

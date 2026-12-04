@@ -9,8 +9,10 @@ import { cx } from '@/components/ui'
 import { watching, type LivePerson } from '@/lib/live-view/shared/people'
 import { LiveAvatar } from './LiveAvatar'
 import { PanelSection } from './PanelSection'
+import { useTip } from '@/lib/tip'
 
 function Row({ p, following, stale, onFollow }: { p: LivePerson; following: boolean; stale: boolean; onFollow?: (id: string) => void }): React.JSX.Element {
+  const tip = useTip()
   const status = p.doing ?? p.place ?? (p.kind === 'agent' ? 'in the file, not editing' : 'watching')
   const inner = (
     <>
@@ -20,7 +22,7 @@ function Row({ p, following, stale, onFollow }: { p: LivePerson; following: bool
           <span className="whitespace-nowrap">{p.self ? 'You' : p.name}</span>
           {p.kind === 'agent' ? <span className="lv-caption">agent</span> : null}
         </span>
-        <span className={cx('lv-status type-hint text-[var(--color-text-secondary)]', stale ? 'italic' : '')} title={p.doingTip ?? status}>
+        <span className={cx('lv-status type-hint text-[var(--color-text-secondary)]', stale ? 'italic' : '')} title={tip(p.doingTip ?? status)}>
           {status}
         </span>
       </span>
@@ -46,7 +48,7 @@ function Row({ p, following, stale, onFollow }: { p: LivePerson; following: bool
       data-away={p.away ? '' : undefined}
       aria-pressed={following}
       aria-label={`${p.name}${p.kind === 'agent' ? ' agent' : ''}, ${status}${p.away ? ', away' : ''}${following ? '. You’re following them' : ''}`}
-      title={following ? `You’re following ${p.name}` : `Follow ${p.name}`}
+      title={tip(following ? `You’re following ${p.name}` : `Follow ${p.name}`)}
       onClick={() => onFollow(p.id)}
       className={cx(cls, 'lv-row-btn no-drag cursor-pointer rounded-[var(--radius-selector)]', following ? 'lv-row-on' : '')}
       style={{ ['--lv-c' as string]: p.colour }}

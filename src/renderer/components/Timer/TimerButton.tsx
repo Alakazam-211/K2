@@ -2,8 +2,10 @@ import { useState, useEffect } from 'react'
 import { useTimerStore, getElapsedMs, formatElapsed } from '@/stores/timer'
 import { ClockIcon, TOP_BAR_ICON_ACTIVE_CLASS, TOP_BAR_ICON_REST_CLASS } from '@/components/icons/K2Icons'
 import { useNavServerName } from '@/components/TopBar/nav-server-name'
+import { useTip } from '@/lib/tip'
 
 export default function TimerButton(): React.JSX.Element | null {
+  const tip = useTip()
   const status = useTimerStore((s) => s.status)
   const visible = useTimerStore((s) => s.visible)
   const pausedElapsed = useTimerStore((s) => s.pausedElapsed)
@@ -46,7 +48,8 @@ export default function TimerButton(): React.JSX.Element | null {
           onClick={startTimer}
           className={`${btnClass} w-5 ${TOP_BAR_ICON_REST_CLASS}`}
           style={noDrag}
-          title={titled('Start stopwatch')}
+          aria-label={titled('Start stopwatch')}
+          title={tip(titled('Start stopwatch'))}
         >
           {/* Icon style A3: Lucide `clock`, squared. */}
           <ClockIcon className="flex-shrink-0" />
@@ -68,7 +71,8 @@ export default function TimerButton(): React.JSX.Element | null {
           data-timer-active="true"
           className={`${btnClass} w-5 ${TOP_BAR_ICON_ACTIVE_CLASS}`}
           style={noDrag}
-          title={titled('Pause timer')}
+          aria-label={titled('Pause timer')}
+          title={tip(titled('Pause timer'))}
         >
           <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="none">
             <rect x="5" y="3" width="4" height="18" rx="1" />
@@ -80,7 +84,8 @@ export default function TimerButton(): React.JSX.Element | null {
           onClick={resumeTimer}
           className={`${btnClass} w-5 ${TOP_BAR_ICON_REST_CLASS}`}
           style={noDrag}
-          title={titled('Resume timer')}
+          aria-label={titled('Resume timer')}
+          title={tip(titled('Resume timer'))}
         >
           <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="none">
             <polygon points="5,3 19,12 5,21" />
@@ -93,7 +98,8 @@ export default function TimerButton(): React.JSX.Element | null {
         onClick={stopTimer}
         className={`${btnClass} w-5 text-[var(--color-status-error-soft)] hover:text-[var(--color-status-error-bright)]`}
         style={noDrag}
-        title={titled('Stop timer')}
+        aria-label={titled('Stop timer')}
+        title={tip(titled('Stop timer'))}
       >
         <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="none">
           <rect x="4" y="4" width="16" height="16" rx="2" />

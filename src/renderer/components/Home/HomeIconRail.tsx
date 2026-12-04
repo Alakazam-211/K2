@@ -117,6 +117,7 @@ function RailPinRule(): React.JSX.Element {
  *  shows only a + (Add to Home), its title saying the group is empty;
  *  `preview` (a neighbouring group beside the rail) draws it, not live. */
 function RailRows({ home, preview = false }: { home: Home; preview?: boolean }): React.JSX.Element {
+  const tip = useTip()
   const rows = displayRows(home)
   const pinCount = rows.filter(isPinned).length
   if (rows.length === 0) {
@@ -127,7 +128,7 @@ function RailRows({ home, preview = false }: { home: Home; preview?: boolean }):
           data-k2-focus=""
           data-home-add-open="empty"
           className={RAIL_BUTTON_CLASS}
-          title={`${home.name} is empty: add agents`}
+          title={tip(`${home.name} is empty: add agents`)}
           aria-label={`${home.name} is empty. Add to Home`}
           aria-haspopup="dialog"
           aria-hidden={preview ? true : undefined}
@@ -203,6 +204,7 @@ export const RAIL_BUTTON_CLASS =
   'no-drag flex h-8 w-8 flex-shrink-0 items-center justify-center text-[var(--color-text-muted)] transition-colors hover:bg-[var(--color-row-hover)] hover:text-[var(--color-text-secondary)] [[data-style=glass]_&]:rounded-[var(--radius-selector)]'
 
 export default function HomeIconRail(): React.JSX.Element {
+  const tip = useTip()
   // As the nav: the icons draw a switched-to group in the background.
   const home = useDeferredValue(useHomesStore(selectedHome))
   const groups = useHomeGroups()
@@ -224,7 +226,7 @@ export default function HomeIconRail(): React.JSX.Element {
             data-home-rail-open=""
             className={RAIL_BUTTON_CLASS}
             onClick={() => useSidebarStore.getState().expand()}
-            title="Open workspaces sidebar"
+            title={tip('Open workspaces sidebar')}
             aria-label="Open workspaces sidebar"
           >
             <DoubleChevron direction="right" className="h-4 w-4" />
@@ -236,7 +238,7 @@ export default function HomeIconRail(): React.JSX.Element {
           data-group-edit-open=""
           className={`${RAIL_BUTTON_CLASS} mt-2`}
           onClick={() => groups.editCurrent()}
-          title={`Edit groups (${groups.current.name})`}
+          title={tip(`Edit groups (${groups.current.name})`)}
           aria-label={`Edit groups (${groups.current.name})`}
           aria-haspopup="dialog"
         >
@@ -268,7 +270,7 @@ export default function HomeIconRail(): React.JSX.Element {
             data-home-rail-search=""
             className={RAIL_BUTTON_CLASS}
             onClick={() => useCommandPaletteStore.getState().toggle()}
-            title={NAV_PALETTE_LABEL}
+            title={tip(NAV_PALETTE_LABEL)}
             aria-label={NAV_PALETTE_LABEL}
             aria-haspopup="dialog"
             aria-keyshortcuts="Meta+K"
@@ -281,7 +283,7 @@ export default function HomeIconRail(): React.JSX.Element {
             data-home-add-open="rail"
             className={RAIL_BUTTON_CLASS}
             onClick={(e) => useHomeAddPickerStore.getState().setOpen(true, e.currentTarget)}
-            title="Add to Home"
+            title={tip('Add to Home')}
             aria-label="Add to Home"
             aria-haspopup="dialog"
           >

@@ -348,7 +348,7 @@ export default function IconRail(): React.JSX.Element {
               data-frost-shape="round"
               data-nav-control=""
               className="no-drag flex items-center justify-center w-8 h-8 flex-shrink-0 text-[var(--color-text-muted)] hover:text-[var(--color-text-secondary)] hover:bg-white/[0.06] transition-colors"
-              title={ADD_MENU_TITLE}
+              title={tip(ADD_MENU_TITLE)}
               aria-label={ADD_MENU_TITLE}
             >
               <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

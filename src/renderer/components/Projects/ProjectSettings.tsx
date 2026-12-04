@@ -1054,6 +1054,7 @@ function OpensInMenu({
   busy: boolean
   onPick: (next: ProjectDefaultView | null) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const inherited = value.own === null
   const text = (
     <>
@@ -1070,7 +1071,7 @@ function OpensInMenu({
     return (
       <span
         className="inline-flex items-center gap-1.5 type-hint text-[var(--color-text-secondary)]"
-        title={`Opens in ${MEMBER_VIEW_NAME[value.view]}${inherited ? ', the project default' : ''}. ${lockReason}`}
+        title={tip(`Opens in ${MEMBER_VIEW_NAME[value.view]}${inherited ? ', the project default' : ''}. ${lockReason}`)}
         data-testid="agent-opens-in"
         data-locked=""
       >

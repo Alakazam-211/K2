@@ -9,6 +9,7 @@ import { useCloseWhenPageHidden } from '@/contexts/KeptPageContext'
 import { floatMaterial } from '@/components/ui/float-material'
 import type { WikiFocusGroup } from './wiki-api'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { useTip } from '@/lib/tip'
 
 export type FocusGroupFilterOption = {
   id: string
@@ -30,6 +31,7 @@ export function FocusGroupFilterDropdown({
   value,
   onChange,
 }: FocusGroupFilterDropdownProps): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   useCloseWhenPageHidden(open, () => setOpen(false))
   const [query, setQuery] = useState('')
@@ -139,7 +141,7 @@ export function FocusGroupFilterDropdown({
         type="button"
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-1.5 px-2 py-1.5 text-[11px] bg-[var(--color-bg-elevated)] text-[var(--color-text-secondary)] border border-[var(--color-border)] outline-none cursor-pointer hover:text-[var(--color-text-primary)] transition-colors max-w-[180px]"
-        title={`Filter the ${PRODUCT_NAME} map by focus group`}
+        title={tip(`Filter the ${PRODUCT_NAME} map by focus group`)}
       >
         {selected.color && (
           <span

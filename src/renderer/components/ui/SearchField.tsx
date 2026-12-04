@@ -26,7 +26,7 @@ export interface SearchFieldProps extends React.InputHTMLAttributes<HTMLInputEle
  *  plain input. The × sets the value through the native setter and fires an
  *  input event, so a controlled field's own `onChange` sees the empty text. */
 export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(function SearchField(
-  { className, escapeClears = true, onClear, onChange, onKeyDown, value, defaultValue, disabled, readOnly, ...rest },
+  { className, escapeClears = true, onClear, onChange, onKeyDown, value, defaultValue, disabled, readOnly, title, ...rest },
   ref
 ) {
   const tip = useTip()
@@ -72,6 +72,7 @@ export const SearchField = forwardRef<HTMLInputElement, SearchFieldProps>(functi
         defaultValue={defaultValue}
         disabled={disabled}
         readOnly={readOnly}
+        title={tip(title)}
         onChange={(e) => {
           setTyped(e.target.value.length > 0)
           onChange?.(e)

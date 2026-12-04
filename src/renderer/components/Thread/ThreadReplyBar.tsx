@@ -30,6 +30,7 @@ import { ReplyGlyph } from './ThreadMessageMenu'
 import { CHAMFER_CUT, CHAMFER_SCOPE, chamferVars } from './chamfer'
 import { useFittedLine } from './replyFit'
 import { ZEN_TILE_RAISED_PROPS } from '@/lib/zen/zen-materials'
+import { useTip } from '@/lib/tip'
 
 /** The ear's side inset on the desktop Thread's box (px): the activity
  *  bar's and the stash's row (TerminalComposeBar), and this bar's. */
@@ -61,6 +62,7 @@ ${GLASS_DARK} ${B} { border-color: var(--tile-edge); }
 export { fitReplyWords } from './replyFit'
 
 export function ThreadReplyBar({ target, onCancel }: { target: ThreadReplyTarget; onCancel: () => void }): JSX.Element {
+  const tip = useTip()
   const line = threadReplyFirstLine(threadReplyQuote(target))
   const who = `${target.part ? 'Replying to part of' : 'Replying to'} ${target.from}`
   const fitted = useFittedLine(line)
@@ -82,7 +84,7 @@ export function ThreadReplyBar({ target, onCancel }: { target: ThreadReplyTarget
         data-chamfer=""
         role="note"
         aria-label={`${who}: ${line}`}
-        title={`${who}: ${line}\nEsc cancels.`}
+        title={tip(`${who}: ${line}\nEsc cancels.`)}
         style={style}
         onKeyDown={(e) => {
           if (e.key !== 'Escape' || e.nativeEvent.isComposing) return
@@ -99,7 +101,7 @@ export function ThreadReplyBar({ target, onCancel }: { target: ThreadReplyTarget
         <button
           type="button"
           aria-label="Cancel the reply"
-          title="Cancel the reply (Esc)"
+          title={tip('Cancel the reply (Esc)')}
           data-testid="thread-reply-cancel"
           data-reply-cancel=""
           onClick={(e) => {

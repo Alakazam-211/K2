@@ -29,6 +29,7 @@ import { RecordIcon, StopRecordIcon, VoiceRoomsIcon } from '@/components/icons/K
 import { floatProps } from '@/components/SessionView/threadFloats'
 import { RECORD_LABEL, STOP_RECORDING_LABEL } from '@/components/Voice/CallControls'
 import { RecordingBadge } from '@/components/Voice/RecordingBadge'
+import { useTip } from '@/lib/tip'
 
 const BTN =
   'k2-focus rounded-[var(--radius-field)] px-2.5 py-1 text-[12px] text-[var(--color-text-secondary)] hover:bg-[var(--color-row-hover)] disabled:opacity-50'
@@ -208,6 +209,7 @@ export function HomeChatCallStrip({
   onRecord?: () => void
   onStop?: () => void
 }): JSX.Element {
+  const tip = useTip()
   if (elsewhere) {
     return (
       <div className="flex items-center gap-2 border-b border-[var(--color-border)] px-4 py-2 text-[12px]" data-testid="home-chat-call-strip" data-where="elsewhere">
@@ -226,12 +228,12 @@ export function HomeChatCallStrip({
         {muted ? 'Unmute' : 'Mute'}
       </button>
       {recording?.canStop && onStop ? (
-        <button type="button" className={`${BTN} flex items-center gap-1.5`} title={STOP_RECORDING_LABEL} data-testid="home-chat-call-stop-recording" onClick={onStop}>
+        <button type="button" className={`${BTN} flex items-center gap-1.5`} title={tip(STOP_RECORDING_LABEL)} data-testid="home-chat-call-stop-recording" onClick={onStop}>
           <StopRecordIcon size={14} />
           Stop recording
         </button>
       ) : recording?.canRecord && onRecord ? (
-        <button type="button" className={`${BTN} flex items-center gap-1.5`} title={RECORD_LABEL} data-testid="home-chat-call-record" onClick={onRecord}>
+        <button type="button" className={`${BTN} flex items-center gap-1.5`} title={tip(RECORD_LABEL)} data-testid="home-chat-call-record" onClick={onRecord}>
           <RecordIcon size={14} />
           Record
         </button>
@@ -292,6 +294,7 @@ export function HomeChatCallButton({
   state?: CallButtonState
   onCall: () => void
 }): JSX.Element {
+  const tip = useTip()
   // While you call or are in the call it isn't offered again: it shows as
   // pressed, with what is going on, and does nothing.
   if (state !== 'idle') {
@@ -306,7 +309,7 @@ export function HomeChatCallButton({
         aria-pressed="true"
         aria-label={label}
         disabled
-        title={state === 'calling' ? 'You are calling' : 'You are in this call'}
+        title={tip(state === 'calling' ? 'You are calling' : 'You are in this call')}
       >
         <VoiceRoomsIcon size={CALL_GLYPH_PX} live />
         <span data-k2-float-label="">{label}</span>
@@ -320,7 +323,7 @@ export function HomeChatCallButton({
       className="k2-focus text-[var(--color-text-primary)] disabled:opacity-50"
       data-testid="home-chat-call-button"
       disabled={disabledReason !== null}
-      title={disabledReason ?? 'Call'}
+      title={tip(disabledReason ?? 'Call')}
       aria-label={disabledReason ? `Call (${disabledReason})` : 'Call'}
       onClick={onCall}
     >

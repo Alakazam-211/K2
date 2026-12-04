@@ -14,6 +14,7 @@ import { readRecentGroupIcons, rememberGroupIcon } from '@/lib/group-icon-recent
 import { DIALOG_EDGE_TINT, ScrollEdgeFrame } from '@/components/ui/ScrollEdgeFade'
 import { SearchField } from '@/components/ui/SearchField'
 import { GroupDot, GroupIconSvg } from './GroupGlyph'
+import { useTip } from '@/lib/tip'
 
 const CELL =
   'flex h-7 w-7 items-center justify-center rounded-[var(--radius-cell)] text-[var(--color-text-secondary)] hover:bg-[var(--color-row-hover)] hover:text-[var(--color-text-primary)] focus:outline-none cursor-pointer'
@@ -23,6 +24,7 @@ const SUB = 'pb-1 pt-0.5 text-[10px] text-[var(--color-text-muted)]'
 const label = (name: string): string => name.replace(/-\d+$/, '').replace(/-/g, ' ')
 
 function IconCell({ def, selected, stop, onPick }: { def: GroupIconDef; selected: boolean; stop: boolean; onPick(name: string): void }): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
@@ -32,7 +34,7 @@ function IconCell({ def, selected, stop, onPick }: { def: GroupIconDef; selected
       className={CELL}
       aria-label={label(def.name)}
       aria-pressed={selected}
-      title={label(def.name)}
+      title={tip(label(def.name))}
       data-group-icon-pick={def.name}
       onClick={() => onPick(def.name)}
     >
@@ -74,6 +76,7 @@ export interface GroupIconPickerProps {
 }
 
 export default function GroupIconPicker({ groupId, icon, index, onSetIcon, onPicked }: GroupIconPickerProps): React.JSX.Element {
+  const tip = useTip()
   const [query, setQuery] = useState('')
   const [recents, setRecents] = useState<string[]>(() => readRecentGroupIcons())
   const gridRef = useRef<HTMLDivElement>(null)
@@ -106,7 +109,7 @@ export default function GroupIconPicker({ groupId, icon, index, onSetIcon, onPic
       className={CELL}
       aria-label="No icon (numbered dot)"
       aria-pressed={icon === null}
-      title={`No icon: shows ${index + 1}`}
+      title={tip(`No icon: shows ${index + 1}`)}
       data-group-icon-pick=""
       onClick={() => pick(null)}
     >

@@ -8,6 +8,7 @@ import { cx } from '@/components/ui'
 import type { LivePerson } from '@/lib/live-view/shared/people'
 import { EdgeArrow } from './glyphs'
 import { LiveAvatar } from './LiveAvatar'
+import { useTip } from '@/lib/tip'
 
 export type Edge = 'left' | 'right' | 'top' | 'bottom'
 
@@ -24,6 +25,7 @@ export function EdgeStack({
   className?: string
   onJump: (side: Edge, ids: string[]) => void
 }): React.JSX.Element | null {
+  const tip = useTip()
   if (people.length === 0) return null
   const names = people.map((p) => p.name).join(', ')
   const label = `${names}, off screen ${SIDE_WORD[side]}: go there`
@@ -35,7 +37,7 @@ export function EdgeStack({
       data-k2-chamfer="chip"
       data-testid={`lv-edge-${side}`}
       aria-label={label}
-      title={label}
+      title={tip(label)}
       onClick={() => onJump(side, people.map((p) => p.id))}
       className={cx(
         'lv-edge no-drag inline-flex h-[24px] cursor-pointer items-center gap-1 rounded-[var(--radius-pill)] border border-[var(--color-control-edge)] bg-[var(--color-bg-elevated)] px-1 text-[var(--color-text-secondary)]',

@@ -7,8 +7,10 @@
 import { EdgeArrow } from '@/components/LiveView/shell/glyphs'
 import { LiveAvatar } from '@/components/LiveView/shell/LiveAvatar'
 import type { LivePerson } from '@/lib/live-view/shared/people'
+import { useTip } from '@/lib/tip'
 
 export function EdgeBand({ side, people, centre, onJump }: { side: 'top' | 'bottom'; people: readonly LivePerson[]; centre: number; onJump: (id: string) => void }): React.JSX.Element | null {
+  const tip = useTip()
   if (people.length === 0) return null
   const where = side === 'top' ? 'above' : 'below'
   return (
@@ -17,7 +19,7 @@ export function EdgeBand({ side, people, centre, onJump }: { side: 'top' | 'bott
         {people.map((p) => {
           const label = `${p.name} is ${where}${p.place ? `, in ${p.place}` : ''}. Go to ${p.name}`
           return (
-            <button key={p.id} type="button" data-k2-focus="" data-k2-chamfer="chip" data-testid="ed-edge" data-who={p.id} aria-label={label} title={label} onClick={() => onJump(p.id)} className="ed-edge no-drag">
+            <button key={p.id} type="button" data-k2-focus="" data-k2-chamfer="chip" data-testid="ed-edge" data-who={p.id} aria-label={label} title={tip(label)} onClick={() => onJump(p.id)} className="ed-edge no-drag">
               <LiveAvatar person={p} size={16} />
               {p.name}
               <EdgeArrow side={side} />

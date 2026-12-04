@@ -276,7 +276,7 @@ export function ThreadFloatSearch({ bar }: { bar?: FloatButtonLook } = {}): JSX.
           aria-label="Search this Thread"
           aria-expanded={s.open}
           aria-keyshortcuts={mac ? 'Meta+F' : 'Control+F'}
-          title={`Search (${shortcut})`}
+          title={tip(`Search (${shortcut})`)}
           data-testid="thread-search-button"
         >
           <SearchGlyph />

@@ -4,6 +4,7 @@
 
 import { avatarStack, type LivePerson } from '@/lib/live-view/shared/people'
 import { LiveAvatar } from './LiveAvatar'
+import { useTip } from '@/lib/tip'
 
 /** The ring round an avatar in the stack: its colour (hover, whom you follow) is an edge with a band of
  *  the background inside it, so a light presence fill never runs into it. Two nested shapes, so
@@ -37,13 +38,14 @@ export function AvatarStack({
   /** None: the avatars only show who's here (Follow comes with E4b). */
   onFollow?: (id: string) => void
 }): React.JSX.Element | null {
+  const tip = useTip()
   const { shown, more } = avatarStack(people, max, editor)
   if (shown.length === 0) return null
   return (
     <div role="group" aria-label={onFollow ? 'Who’s here: click someone to follow them' : 'Who’s here'} className="lv-stack flex flex-none items-center" data-testid="lv-stack">
       {shown.map((p) =>
         p.self || !onFollow ? (
-          <span key={p.id} data-lv-stack-item="" title={p.self ? 'You' : `${p.name}${p.kind === 'agent' ? ' (agent)' : ''}`} className="inline-flex rounded-[var(--radius-pill)]">
+          <span key={p.id} data-lv-stack-item="" title={tip(p.self ? 'You' : `${p.name}${p.kind === 'agent' ? ' (agent)' : ''}`)} className="inline-flex rounded-[var(--radius-pill)]">
             <Ring>
               <LiveAvatar person={p} size={22} grey={grey} />
             </Ring>
@@ -57,7 +59,7 @@ export function AvatarStack({
           disabled={grey}
           aria-label={`Follow ${p.name}`}
           aria-pressed={followingId === p.id}
-          title={`${p.name}${p.kind === 'agent' ? ' (agent)' : ''}${p.away ? ', away' : ''}: follow ${p.kind === 'agent' ? 'it' : 'them'}`}
+          title={tip(`${p.name}${p.kind === 'agent' ? ' (agent)' : ''}${p.away ? ', away' : ''}: follow ${p.kind === 'agent' ? 'it' : 'them'}`)}
           onClick={() => onFollow(p.id)}
           className="no-drag inline-flex cursor-pointer rounded-[var(--radius-pill)] p-0 disabled:cursor-default"
         >
@@ -73,7 +75,7 @@ export function AvatarStack({
           data-lv-stack-item=""
           data-k2-chamfer="chip"
           style={{ marginLeft: '-2px' }}
-          title={`Also here: ${more.map((p) => p.name).join(', ')}`}
+          title={tip(`Also here: ${more.map((p) => p.name).join(', ')}`)}
           className="type-hint inline-flex h-[22px] min-w-[22px] items-center justify-center rounded-[var(--radius-pill)] border border-[var(--color-control-edge)] bg-[var(--color-bg-elevated)] px-1 font-medium text-[var(--color-text-secondary)]"
         >
           +{more.length}

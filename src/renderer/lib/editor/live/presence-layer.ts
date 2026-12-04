@@ -17,6 +17,7 @@ import { EditorView, ViewPlugin, layer, type LayerMarker, type ViewUpdate } from
 import { placeFlags, TagClock, type Flag, type FlagCaret } from './flags'
 import { bandCentre, offscreen, sameOffscreen, type Offscreen } from './offscreen'
 import type { Slot } from './presence-slots'
+import { setTitleTip } from '@/lib/tip'
 
 export interface PresencePerson {
   id: string
@@ -70,7 +71,7 @@ class FlagMarker implements LayerMarker {
     el.dataset.who = this.f.id
     el.dataset.testid = 'ed-flag'
     el.dataset.k2Chamfer = 'chip'
-    el.title = this.f.name
+    setTitleTip(el, this.f.name)
     el.setAttribute('aria-hidden', 'true')
     el.style.left = `${this.f.left}px`
     el.style.top = `${this.f.top}px`

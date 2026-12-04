@@ -50,6 +50,7 @@ import { HomeChatReactionChips, HomeChatReactionPicker } from './HomeChatReactio
 import { useHoverReveal } from './useHoverReveal'
 import { useReducedMotion } from '@/hooks/useReducedMotion'
 import { homeChatFileObjects } from '@/lib/home-chat/file-objects'
+import { useTip } from '@/lib/tip'
 
 export interface HomeChatRowActions {
   react: (msgId: string, emoji: string) => void
@@ -234,6 +235,7 @@ export const HomeChatMessageRow = memo(function HomeChatMessageRow({
   readOnly: boolean
   actions: HomeChatRowActions
 }): JSX.Element {
+  const tip = useTip()
   const [picker, setPicker] = useState(false)
   const ref = useRef<HTMLDivElement | null>(null)
   const barRef = useRef<HTMLDivElement | null>(null)
@@ -393,7 +395,7 @@ export const HomeChatMessageRow = memo(function HomeChatMessageRow({
                 ref={reactRef}
                 type="button"
                 aria-label="React"
-                title="React"
+                title={tip('React')}
                 data-testid="home-chat-react"
                 className={ACTION_BUTTON_CLASS}
                 style={ACTION_BUTTON_STYLE}
@@ -406,7 +408,7 @@ export const HomeChatMessageRow = memo(function HomeChatMessageRow({
               <button
                 type="button"
                 aria-label="Reply"
-                title="Reply"
+                title={tip('Reply')}
                 data-testid="home-chat-reply"
                 className={ACTION_BUTTON_CLASS}
                 style={ACTION_BUTTON_STYLE}
@@ -418,7 +420,7 @@ export const HomeChatMessageRow = memo(function HomeChatMessageRow({
             <button
               type="button"
               aria-label="More"
-              title="More"
+              title={tip('More')}
               data-testid="home-chat-more"
               className={ACTION_BUTTON_CLASS}
               style={ACTION_BUTTON_STYLE}

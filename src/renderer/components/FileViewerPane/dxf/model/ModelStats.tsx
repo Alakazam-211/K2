@@ -8,6 +8,7 @@ import { useOptionalRoom } from '@/components/Room/RoomContext'
 import type { NotDrawn } from './load'
 import { daemonDrawingSource, type DrawingModelSource } from './source'
 import type { ModelLayout } from './types'
+import { useTip } from '@/lib/tip'
 
 export function useModelSource(given: DrawingModelSource | null | undefined, path: string | undefined): DrawingModelSource | null {
   const scope = useOptionalRoom()?.scope ?? null
@@ -44,9 +45,10 @@ export function NotDrawnNote({ nd }: { nd: NotDrawn }): React.JSX.Element {
 }
 
 export function LayoutsNote({ paper }: { paper: readonly ModelLayout[] }): React.JSX.Element {
+  const tip = useTip()
   const names = paper.map((l, i) => l.name || `Layout ${l.tab ?? i + 1}`)
   return (
-    <span data-testid="dxf-layouts" title={`Model space is shown. Paper layouts (${names.join(', ')}) are coming next.`}>
+    <span data-testid="dxf-layouts" title={tip(`Model space is shown. Paper layouts (${names.join(', ')}) are coming next.`)}>
       {` · ${names.join(', ')} coming next`}
     </span>
   )

@@ -133,7 +133,7 @@ export function RemindersList({
               >
                 {r.text}
               </span>
-              <span data-testid="reminder-when" className={`flex-shrink-0 tabular-nums ${muted}`} title={reminderWhenFull(at)}>
+              <span data-testid="reminder-when" className={`flex-shrink-0 tabular-nums ${muted}`} title={tip(reminderWhenFull(at))}>
                 {r.state === 'pending' ? reminderWhen(r.fireAt) : `${r.state}${r.firedAt ? ` ${reminderWhen(r.firedAt)}` : ''}`}
               </span>
               {manage && r.state === 'pending' && (

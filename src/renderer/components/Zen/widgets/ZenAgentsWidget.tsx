@@ -186,6 +186,7 @@ function HomePicker({
   current: ZenHomeSummary | null
   onPick(id: string): void
 }): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   // Portalled into the Zen root and fixed to the button: the column card's
   // `overflow: hidden` (ZenPage) can't cut it off.
@@ -204,7 +205,7 @@ function HomePicker({
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Show another group here"
+        title={tip('Show another group here')}
         data-zen-home-picker-button=""
         data-zen-soft-button=""
         {...ZEN_GLASS_PILL_PROPS}
@@ -890,6 +891,7 @@ function ZenRowMenu({
 
 /** The list's last row: Add agent (bottom left of the widget). */
 function AddAgentRow({ bridge }: { bridge: ZenWidgetBridge }): React.JSX.Element {
+  const tip = useTip()
   const { ref, onClick } = useZenAddAgentClick(bridge)
   return (
     <div className="flex flex-shrink-0 items-center" data-zen-agents-footer="" style={{ padding: '0 8px 10px' }}>
@@ -897,7 +899,7 @@ function AddAgentRow({ bridge }: { bridge: ZenWidgetBridge }): React.JSX.Element
         ref={ref}
         type="button"
         aria-haspopup="dialog"
-        title="Add an agent to this group"
+        title={tip('Add an agent to this group')}
         onClick={onClick}
         data-zen-add-agent=""
         data-zen-soft-button=""

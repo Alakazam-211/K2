@@ -5,12 +5,14 @@ import { Surface } from '@/components/ui'
 import { caretOn, others, type LiveWorkbookState } from '@/lib/live-view/reducer'
 import { colLetters } from '@k2/mpc-client'
 import { viewportA1, viewportRect, type Book, type Grid } from '@/lib/live-view/workbook'
+import { useTip } from '@/lib/tip'
 
 const W = 150
 const H = 92
 const DOTS_MAX = 2500
 
 export function Minimap({ state, book, g, seen, onGo }: { state: LiveWorkbookState; book: Book; g: Grid; seen: { r0: number; r1: number; c0: number; c1: number } | null; onGo: (r: number, c: number) => void }): React.JSX.Element {
+  const tip = useTip()
   const peers = others(state).filter((p) => p.focus?.key === g.key)
   let Rm = Math.max(g.lastRow, seen?.r1 ?? 0, 24)
   let Cm = Math.max(g.lastCol, seen?.c1 ?? 0, 8)
@@ -51,10 +53,10 @@ export function Minimap({ state, book, g, seen, onGo }: { state: LiveWorkbookSta
         }}
       >
         {g.cells.slice(0, DOTS_MAX).map((c) => (c.r <= Rm && c.c <= Cm ? <i key={`${c.row}:${c.field}`} className="lv-mini-dot" style={box(c.r, c.r, c.c, c.c)} /> : null))}
-        {seen ? <span className="lv-mini-you" title="Your screen" style={box(seen.r0, seen.r1, seen.c0, seen.c1)} /> : null}
+        {seen ? <span className="lv-mini-you" title={tip('Your screen')} style={box(seen.r0, seen.r1, seen.c0, seen.c1)} /> : null}
         {legend.map((p) => {
           const R = viewportRect(p.viewport!)
-          return <span key={p.handle} className="lv-mini-vp" title={`${p.name}: ${viewportA1(p.viewport!)}`} style={{ ['--c' as string]: p.colour, ...box(Math.max(1, R.r0), R.r1, Math.max(1, R.c0), R.c1) }} />
+          return <span key={p.handle} className="lv-mini-vp" title={tip(`${p.name}: ${viewportA1(p.viewport!)}`)} style={{ ['--c' as string]: p.colour, ...box(Math.max(1, R.r0), R.r1, Math.max(1, R.c0), R.c1) }} />
         })}
         {peers.map((p) => {
           const rc = caretOn(book, p, g.key)

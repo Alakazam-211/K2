@@ -1580,7 +1580,7 @@ export function ThreadAttachmentChip({
       <button
         type="button"
         aria-label={removeLabel ?? `Remove ${name}`}
-        title={removeLabel}
+        title={tip(removeLabel)}
         data-testid={removeTestId}
         data-zen-soft-button=""
         onClick={(e) => {

@@ -15,6 +15,7 @@ import { cx } from '@/components/ui'
 import { countWords, findCount, findStep, firstFrom, replaceAllSpec, replaceOneSpec, selectMatch, type FindSpec } from '@/lib/editor/find/find'
 import { hideMatches, showMatches } from '@/lib/editor/find/find-view'
 import { ToolGlyph } from './glyphs'
+import { useTip } from '@/lib/tip'
 
 export interface FindBarProps {
   /** The frame's store; the bar reads the view from it. Never the view itself
@@ -39,14 +40,16 @@ export interface FindBarProps {
 }
 
 function Toggle({ label, title, on, onClick, children }: { label: string; title?: string; on: boolean; onClick: () => void; children: React.ReactNode }): React.JSX.Element {
+  const tip = useTip()
   return (
-    <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-label={label} title={title ?? label} aria-pressed={on} onClick={onClick} className="ed-find-tgl no-drag">
+    <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-label={label} title={tip(title ?? label)} aria-pressed={on} onClick={onClick} className="ed-find-tgl no-drag">
       {children}
     </button>
   )
 }
 
 export function FindBar(p: FindBarProps): React.JSX.Element {
+  const tip = useTip()
   const { spec, setSpec } = p
   const view = p.store.get()
   const field = useRef<HTMLInputElement>(null)
@@ -131,7 +134,7 @@ export function FindBar(p: FindBarProps): React.JSX.Element {
       aria-label={label}
       aria-disabled={none || undefined}
       aria-describedby={none ? 'ed-find-count' : undefined}
-      title={none ? offWhy : `${label} (${dir === 1 ? '⌘G' : '⇧⌘G'})`}
+      title={tip(none ? offWhy : `${label} (${dir === 1 ? '⌘G' : '⇧⌘G'})`)}
       onClick={() => !none && step(dir)}
       className="ed-find-btn lv-icon-btn no-drag"
     >
@@ -179,14 +182,14 @@ export function FindBar(p: FindBarProps): React.JSX.Element {
           aria-label={p.replaceOpen ? 'Hide replace' : 'Show replace'}
           aria-pressed={p.replaceOpen}
           aria-disabled={!canReplace || undefined}
-          title={canReplace ? 'Replace (⌥⌘F)' : roWhy}
+          title={tip(canReplace ? 'Replace (⌥⌘F)' : roWhy)}
           onClick={() => canReplace && p.setReplaceOpen(!p.replaceOpen)}
           className="ed-find-btn lv-icon-btn no-drag"
         >
           <ToolGlyph name="replace" />
         </button>
         <span className="flex-1" />
-        <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-label="Close find" title="Close (Esc)" onClick={close} className="ed-find-btn lv-icon-btn no-drag">
+        <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-label="Close find" title={tip('Close (Esc)')} onClick={close} className="ed-find-btn lv-icon-btn no-drag">
           <ToolGlyph name="close" />
         </button>
       </div>
@@ -215,7 +218,7 @@ export function FindBar(p: FindBarProps): React.JSX.Element {
               data-k2-focus=""
               data-k2-chamfer="control"
               aria-disabled={none || undefined}
-              title={none ? offWhy : label === 'Replace' ? 'Replace this match and go to the next' : 'Replace every match, as one edit you can undo'}
+              title={tip(none ? offWhy : label === 'Replace' ? 'Replace this match and go to the next' : 'Replace every match, as one edit you can undo')}
               onClick={label === 'Replace' ? replaceOne : replaceAll}
               className="ed-find-act no-drag"
             >

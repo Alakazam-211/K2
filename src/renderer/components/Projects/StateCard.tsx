@@ -7,6 +7,7 @@
 
 import React from 'react'
 import { Button, Spinner, Surface } from '@/components/ui'
+import { useTip } from '@/lib/tip'
 
 export type StateCardKind = 'loading' | 'error' | 'empty'
 
@@ -91,11 +92,12 @@ export function StateRetry({ onClick, busy = false }: { onClick: () => void; bus
 /** The server's own reason, quietly, in its inset: the UI face (the code
  *  face in Terminal, the system font in Glass). */
 export function StateReason({ reason }: { reason: string }): React.JSX.Element {
+  const tip = useTip()
   return (
     <p
       data-load-detail=""
       data-k2-chamfer="chip"
-      title="What the server said"
+      title={tip('What the server said')}
       className="mt-1 max-w-full px-2.5 py-1 type-hint text-[var(--color-text-secondary)] bg-[var(--color-wash-1)] rounded-[var(--radius-field)] break-words"
     >
       {reason}

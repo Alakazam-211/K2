@@ -25,6 +25,7 @@ import { capital, kindName, kindsLine } from './kinds'
 import { editReason } from './selection'
 import { RotateBy, ScaleBy } from './TurnBy'
 import type { CadEdit } from './useCadEdit'
+import { useTip } from '@/lib/tip'
 
 type Attrib = { tag: string; value: string; constant?: boolean }
 
@@ -183,6 +184,7 @@ function MoveBy({ edit }: { edit: CadEdit }): React.JSX.Element {
 }
 
 export function SelectionPanel({ edit, header, slots }: { edit: CadEdit; header: ModelHeader; slots: ReadonlyMap<string, PresenceSlot> }): React.JSX.Element {
+  const tip = useTip()
   const rows = edit.selection.map((h) => edit.byHandle.get(h)).filter((r): r is ModelRow => !!r)
   const one = rows.length === 1 ? rows[0] : null
   const layers = [...new Set(rows.map((r) => r.layer))]
@@ -212,7 +214,7 @@ export function SelectionPanel({ edit, header, slots }: { edit: CadEdit; header:
           type="button"
           data-k2-focus=""
           aria-label="Clear the selection (Esc)"
-          title="Clear the selection (Esc)"
+          title={tip('Clear the selection (Esc)')}
           onClick={() => edit.select([])}
           data-testid="dxf-edit-clear"
           className="inline-flex h-[22px] w-[22px] flex-none cursor-pointer items-center justify-center rounded-[var(--radius-field)] text-[var(--color-text-secondary)] hover:bg-[var(--color-control-hover-quiet)] hover:text-[var(--color-text-primary)]"

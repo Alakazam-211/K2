@@ -7,6 +7,7 @@ import { useEffect, useRef } from 'react'
 import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from 'lucide-react'
 import { K2_ICON_STROKE } from '@/components/icons/K2Icons'
 import { CloseGlyph } from '@/components/LiveView/shell/glyphs'
+import { useTip } from '@/lib/tip'
 
 export function PdfFindBar({
   query,
@@ -32,6 +33,7 @@ export function PdfFindBar({
   onPrev: () => void
   onClose: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const input = useRef<HTMLInputElement>(null)
   useEffect(() => {
     input.current?.focus()
@@ -39,7 +41,7 @@ export function PdfFindBar({
   }, [])
   const off = !hasMatches
   const nav = (label: string, onClick: () => void, Icon: typeof ChevronLeftIcon): React.JSX.Element => (
-    <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-label={label} title={off ? 'No matches' : label} aria-disabled={off || undefined} onClick={() => !off && onClick()} className="lv-icon-btn pdf-find-btn no-drag">
+    <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-label={label} title={tip(off ? 'No matches' : label)} aria-disabled={off || undefined} onClick={() => !off && onClick()} className="lv-icon-btn pdf-find-btn no-drag">
       <Icon size={15} strokeWidth={K2_ICON_STROKE} aria-hidden="true" />
     </button>
   )
@@ -73,11 +75,11 @@ export function PdfFindBar({
       </span>
       {nav('Previous match', onPrev, ChevronLeftIcon)}
       {nav('Next match', onNext, ChevronRightIcon)}
-      <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-pressed={matchCase} aria-label="Match case" title="Match case" onClick={onMatchCase} className="lv-icon-btn pdf-find-btn pdf-find-case no-drag">
+      <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-pressed={matchCase} aria-label="Match case" title={tip('Match case')} onClick={onMatchCase} className="lv-icon-btn pdf-find-btn pdf-find-case no-drag">
         Aa
       </button>
       <span className="flex-1" />
-      <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-label="Close find" title="Close find (Esc)" onClick={onClose} className="lv-icon-btn pdf-find-btn no-drag">
+      <button type="button" data-k2-focus="" data-k2-chamfer="control" aria-label="Close find" title={tip('Close find (Esc)')} onClick={onClose} className="lv-icon-btn pdf-find-btn no-drag">
         <CloseGlyph size={15} />
       </button>
     </div>

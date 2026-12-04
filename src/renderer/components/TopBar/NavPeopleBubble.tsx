@@ -15,6 +15,7 @@ import PresenceModal from '@/components/Presence/PresenceModal'
 import { PictureScopeContext } from '@/contexts/PictureScopeContext'
 import { useTopBarScope } from './top-bar-scope'
 import { navNeckStyle } from './top-bar-merge'
+import { useTip } from '@/lib/tip'
 
 /** Faces shown before the +N chip. */
 export const NAV_PEOPLE_FACES = 3
@@ -25,6 +26,7 @@ export function navPeopleLabel(count: number): string {
 }
 
 export default function NavPeopleBubble(): React.JSX.Element | null {
+  const tip = useTip()
   const roster = usePresenceStore((s) => s.roster)
   const supported = usePresenceStore((s) => s.supported)
   const self = useSelfPresenceUser()
@@ -41,7 +43,7 @@ export default function NavPeopleBubble(): React.JSX.Element | null {
           data-testid="nav-people"
           aria-label={navPeopleLabel(roster.length)}
           aria-haspopup="dialog"
-          title={`${roster.length} connected — click for details`}
+          title={tip(`${roster.length} connected — click for details`)}
           onClick={() => setOpen(true)}
           className="flex h-6 items-center px-1 transition-colors hover:bg-[var(--color-bg-elevated)] no-drag"
           style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}

@@ -6,6 +6,7 @@ import AppMenuPanel from './AppMenuPanel'
 import { DASHBOARD_URL } from '@/lib/hosts'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { APP_LOGO } from '@/lib/app-logo'
+import { useTip } from '@/lib/tip'
 
 /**
  * 16×16 app mark (the brand's logo, else K2's: lib/app-logo). Hosted web opens the dashboard.
@@ -21,6 +22,7 @@ export default function K2MarkButton(): React.JSX.Element | null {
 }
 
 function K2Mark({ os }: { os: DesktopOs }): React.JSX.Element {
+  const tip = useTip()
   const opensMenu = logoOpensAppMenu(isWebClient(), os)
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
@@ -48,7 +50,7 @@ function K2Mark({ os }: { os: DesktopOs }): React.JSX.Element {
   // alone, linking nowhere.
   if (!opensMenu && !DASHBOARD_URL) {
     return (
-      <div className="relative flex h-4 w-4 flex-shrink-0 items-center justify-center no-drag" title={PRODUCT_NAME}>
+      <div className="relative flex h-4 w-4 flex-shrink-0 items-center justify-center no-drag" title={tip(PRODUCT_NAME)}>
         <img src={APP_LOGO} alt={PRODUCT_NAME} className="h-4 w-4" />
       </div>
     )
@@ -69,7 +71,7 @@ function K2Mark({ os }: { os: DesktopOs }): React.JSX.Element {
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
         aria-haspopup={opensMenu ? 'menu' : undefined}
         aria-expanded={opensMenu ? open : undefined}
-        title={opensMenu ? 'Menu' : `${PRODUCT_NAME} dashboard`}
+        title={tip(opensMenu ? 'Menu' : `${PRODUCT_NAME} dashboard`)}
         aria-label={opensMenu ? 'Menu' : `Open the ${PRODUCT_NAME} dashboard`}
       >
         <img src={APP_LOGO} alt="" className="h-4 w-4" />

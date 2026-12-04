@@ -12,6 +12,7 @@ import { useEffect, useState } from 'react'
 import { convOfDmRoom } from '@/lib/home-chat/calls'
 import { formatRecordingClock, recordingBadgeTitle } from '@/lib/voice/recording-controls'
 import type { VoiceCall } from '@/stores/voice-core'
+import { useTip } from '@/lib/tip'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const noDrag = { WebkitAppRegion: 'no-drag' } as any
@@ -53,6 +54,7 @@ export interface RecordingBadgeProps {
 }
 
 export function RecordingBadge({ startedAt, title, testId, onMedia = false, short = false, className = '' }: RecordingBadgeProps): React.JSX.Element {
+  const tip = useTip()
   const clock = useRecordingClock(short ? null : startedAt)
   const look = onMedia
     ? 'rounded-[var(--radius-pill)] bg-[var(--color-media-label-bg)] px-1.5 leading-4 text-[var(--color-media-label-text)]'
@@ -61,7 +63,7 @@ export function RecordingBadge({ startedAt, title, testId, onMedia = false, shor
     <span
       role="status"
       data-testid={testId}
-      title={title}
+      title={tip(title)}
       // Stable for screen readers (a status is read again on each change):
       // the clock ticks for the eye only. The tooltip's lines are read as
       // sentences.

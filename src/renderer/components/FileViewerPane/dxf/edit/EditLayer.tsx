@@ -16,6 +16,7 @@ import { ANYWAY } from './holds'
 import type { EditPrompt } from './useCadEdit'
 import type { Ghost, SelectBox } from './sheet-tool'
 import { handlePoints, PAD_PX } from './transform'
+import { useTipsShown } from '@/lib/tip'
 
 const HAIR = 'non-scaling-stroke'
 const SVG_NS = 'http://www.w3.org/2000/svg'
@@ -56,6 +57,7 @@ export function EditMarks(p: {
 
 /** The handles on the selection's box: a round one above it turns the selection, a square on each corner scales it. */
 function Handles({ frame, k }: { frame: Box4; k: number }): React.JSX.Element {
+  const tipsShown = useTipsShown()
   const h = handlePoints(frame, k)
   const top = h.corners[2][1]
   return (
@@ -74,7 +76,7 @@ function Handles({ frame, k }: { frame: Box4; k: number }): React.JSX.Element {
         pointerEvents="all"
         style={{ cursor: 'grab' }}
       >
-        <title>Drag to rotate. Hold Shift for 15° steps.</title>
+        {tipsShown && <title>Drag to rotate. Hold Shift for 15° steps.</title>}
       </circle>
       {h.corners.map(([x, y], i) => (
         <rect
@@ -94,7 +96,7 @@ function Handles({ frame, k }: { frame: Box4; k: number }): React.JSX.Element {
           // Corners 0 and 2 run bottom-left to top-right on screen.
           style={{ cursor: i % 2 === 0 ? 'nesw-resize' : 'nwse-resize' }}
         >
-          <title>Drag to scale. Hold Shift for steps of 0.25.</title>
+          {tipsShown && <title>Drag to scale. Hold Shift for steps of 0.25.</title>}
         </rect>
       ))}
     </g>

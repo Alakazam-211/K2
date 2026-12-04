@@ -46,6 +46,7 @@ import { fetchPersonColor } from '@/components/Presence/person-color-api'
 import { usePersonPicture } from '@/lib/person-pictures'
 import type { PersonNames } from '@/lib/person-name'
 import { HomeChatChannelGlyph, HomeChatPersonAvatar } from './HomeChatGlyphs'
+import { useTip } from '@/lib/tip'
 
 const muted = 'text-[var(--color-text-muted)]'
 const SECTION_HEAD = 'm-0 mb-1 px-2 type-hint font-semibold text-[var(--color-text-secondary)]'
@@ -83,6 +84,7 @@ export function HomeChatMembersSheet({
   onClose: () => void
   onChanged: () => void
 }): JSX.Element {
+  const tip = useTip()
   const hostKey = target.hostKey
   const titleId = useId()
   const scope = useMemo(() => scopeForChatHost(hostKey), [hostKey])
@@ -353,7 +355,7 @@ export function HomeChatMembersSheet({
                 <ul className="m-0 list-none p-0" data-testid="home-chat-agent-list">
                   {members.agents.map((a, i) => (
                     <li key={String(a.agent ?? a.name ?? i)} className={ROW}>
-                      <span className="inline-flex text-[var(--color-text-secondary)]" aria-label="Can read and post" title="Can read and post">
+                      <span className="inline-flex text-[var(--color-text-secondary)]" aria-label="Can read and post" title={tip('Can read and post')}>
                         <EyeIcon size={15} strokeWidth={K2_ICON_STROKE} aria-hidden="true" />
                       </span>
                       <span className="truncate type-name text-[var(--color-text-primary)]">{String(a.name ?? a.agent ?? 'Agent')}</span>

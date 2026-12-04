@@ -17,6 +17,7 @@ import { DoubleChevron } from '@/components/Sidebar/SidebarCollapseButton'
 import { TAB_STRIP_HEIGHT } from '@/lib/tab-strip'
 import { useSidebarStore } from '@/stores/sidebar'
 import { useSetupNotFinished } from '@/stores/first-run'
+import { useTip } from '@/lib/tip'
 
 export interface GroupNameHeaderProps {
   name: string
@@ -51,6 +52,7 @@ export const GROUP_COUNT_TAG_CLASS =
   'flex-shrink-0 rounded-[var(--radius-pill)] border border-transparent bg-[var(--color-wash-2)] px-1.5 type-hint font-medium leading-4 tabular-nums text-[var(--color-text-secondary)]'
 
 export default function GroupNameHeader({ name, count, onEdit }: GroupNameHeaderProps): React.JSX.Element {
+  const tip = useTip()
   return (
     <div
       className={`flex ${TAB_STRIP_HEIGHT} w-full items-stretch gap-2 border-b border-[var(--color-border)] pl-3`}
@@ -59,7 +61,7 @@ export default function GroupNameHeader({ name, count, onEdit }: GroupNameHeader
       {/* The label takes the room; the count tag sits right after the name
           and never shrinks, so a long name truncates first. */}
       <span className="flex min-w-0 flex-1 items-center gap-1.5" data-picker-label="">
-        <span className="min-w-0 truncate type-heading text-[var(--color-text-primary)]" data-group-name="" data-picker-name="" title={name}>
+        <span className="min-w-0 truncate type-heading text-[var(--color-text-primary)]" data-group-name="" data-picker-name="" title={tip(name)}>
           {name}
         </span>
         <span className={GROUP_COUNT_TAG_CLASS} data-k2-chamfer="chip" aria-label={`${count} agents`} data-group-count="" data-picker-count="">

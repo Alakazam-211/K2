@@ -488,7 +488,7 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
           {poc && (
             <p
               className="type-hint text-[var(--color-text-secondary)] truncate"
-              title={`Point of contact: ${poc}. Each message here also goes to ${poc}.`}
+              title={tip(`Point of contact: ${poc}. Each message here also goes to ${poc}.`)}
               data-project-chat-poc=""
             >
               Point of contact: {poc}
@@ -718,13 +718,14 @@ export default function ProjectChatPanel({ show }: { show: ProjectGroupShow }): 
 /** Close the project chat: an × at the right end of the chat's header, the
  *  corner the project bar's Chat button (which opens it) sits by. */
 function CloseChatButton(): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       className="k2-focus no-drag flex items-center justify-center w-6 h-6 flex-shrink-0 rounded-[var(--radius-field)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-row-hover)] transition-colors"
       data-k2-chamfer="control"
       aria-label="Close the chat"
-      title="Close the chat"
+      title={tip('Close the chat')}
       onClick={() => useProjectGroupsStore.getState().setChatCollapsed(true)}
       data-project-chat-close=""
     >

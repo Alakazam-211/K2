@@ -10,10 +10,12 @@ import { Button } from '@/components/ui'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
 import type { Details } from '@/lib/live-view/scene/picture-model'
 import { CopyGlyph, InfoGlyph } from '../shell/glyphs'
+import { useTip } from '@/lib/tip'
 
 export function InfoButton({ open, onToggle }: { open: boolean; onToggle: () => void }): React.JSX.Element {
+  const tip = useTip()
   return (
-    <button type="button" data-k2-focus="" data-k2-chamfer="control" className="lv-infob lv-plate" aria-label="Picture details" title="Picture details" aria-expanded={open} aria-controls="lv-scene-info" onClick={onToggle}>
+    <button type="button" data-k2-focus="" data-k2-chamfer="control" className="lv-infob lv-plate" aria-label="Picture details" title={tip('Picture details')} aria-expanded={open} aria-controls="lv-scene-info" onClick={onToggle}>
       <InfoGlyph size={15} />
     </button>
   )

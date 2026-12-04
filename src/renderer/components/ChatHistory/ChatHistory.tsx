@@ -1380,7 +1380,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                 key={s.sessionId}
                 onClick={() => handleSandboxClick(s)}
                 disabled={reopening === s.sessionId || s.sandboxed === false || s.reopenable === false}
-                title={s.sandboxed === true ? 'Re-launch this chat inside its sandbox' : sbx.line(s)}
+                title={tip(s.sandboxed === true ? 'Re-launch this chat inside its sandbox' : sbx.line(s))}
                 className="no-drag w-full flex items-center gap-2 px-3 h-8 hover:bg-white/[0.04] active:bg-white/[0.06] text-left group disabled:opacity-50 transition-colors"
               >
                 <span className="w-1.5 h-1.5 rounded-[var(--radius-badge)] bg-[#e8843c] flex-shrink-0" />

@@ -21,6 +21,7 @@ import { EdgeArrow } from '../shell/glyphs'
 import type { HeroRefusal } from '../shell/shell-config'
 import { RefusalCallout } from './RefusalCallout'
 import { LockGlyph } from './scene-glyphs'
+import { useTip } from '@/lib/tip'
 
 /** The slide: the mock's 380 ms, easing out. */
 export const SLIDE_MS = 380
@@ -89,6 +90,7 @@ export interface SceneOverlayProps {
 }
 
 export function SceneOverlay({ S, pick, still, lb, bounds, motion, stage, pane, onFrame, quiet = false, chromeKey = '', refusal = null }: SceneOverlayProps): React.JSX.Element | null {
+  const tip = useTip()
   const lc = liveChange(S)
   const animKey = lc && lc.phase === 'live' && motion ? `${lc.f.rev}:${S.i}` : null
   const [anim, setAnim] = useState<{ key: string | null; t: number }>({ key: null, t: 1 })
@@ -206,7 +208,7 @@ export function SceneOverlay({ S, pick, still, lb, bounds, motion, stage, pane, 
               data-side={c.side}
               data-touching={pos[id]?.touching ? '' : undefined}
               aria-label={say}
-              title={say}
+              title={tip(say)}
               style={{ ...tint(c.slot), ...at(id) }}
               onClick={() => onFrame(c.a)}
             >
@@ -229,7 +231,7 @@ export function SceneOverlay({ S, pick, still, lb, bounds, motion, stage, pane, 
             data-away={g.away ? '' : undefined}
             data-fading={g.fading && motion ? '' : undefined}
             data-touching={pos[g.id]?.touching ? '' : undefined}
-            title={g.title}
+            title={tip(g.title)}
             style={{ ...tint(g.slot), ...at(g.id) }}
           >
             <TagBody t={g} />

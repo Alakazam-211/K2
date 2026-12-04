@@ -115,6 +115,7 @@ function GroupRow({
   selected: boolean
   onSelect: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [pinBusy, setPinBusy] = useState(false)
 
   // Pin / Unpin lives in the right-click menu (a keyboard-reachable
@@ -141,7 +142,7 @@ function GroupRow({
     <div className="no-drag" data-group-id={group.id}>
       <button
         type="button"
-        title={`${group.name} · ${agentCountText(group.memberCount)}`}
+        title={tip(`${group.name} · ${agentCountText(group.memberCount)}`)}
         onContextMenu={(e) => void handleContextMenu(e)}
         onClick={onSelect}
         aria-current={selected ? 'true' : undefined}
@@ -292,6 +293,7 @@ function RailIcon({
   selected: boolean
   onSelect: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   // Same menu as the expanded row.
   const handleContextMenu = async (e: React.MouseEvent): Promise<void> => {
     e.preventDefault()
@@ -312,7 +314,7 @@ function RailIcon({
       )}
       onClick={onSelect}
       onContextMenu={(e) => void handleContextMenu(e)}
-      title={`${group.name} · ${agentCountText(group.memberCount)}`}
+      title={tip(`${group.name} · ${agentCountText(group.memberCount)}`)}
     >
       {selected && (
         <span aria-hidden="true" className="absolute -left-1.5 top-1.5 bottom-1.5 w-[3px] bg-[var(--color-accent)]" />
@@ -424,6 +426,7 @@ export default function ProjectNav({
   /** Refetch the selected project after a change made in the nav. */
   onChanged: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const groups = useProjectGroupsStore((s) => s.groups)
   const selectedGroupId = useProjectGroupsStore((s) => s.selectedGroupId)
   const selectGroup = useProjectGroupsStore((s) => s.selectGroup)
@@ -502,7 +505,7 @@ export default function ProjectNav({
             aria-expanded={listOpen}
             aria-controls="projects-nav-list"
             aria-label={listOpen ? 'Fold the project list' : 'Show the project list'}
-            title={listOpen ? 'Fold the list' : 'Show the list'}
+            title={tip(listOpen ? 'Fold the list' : 'Show the list')}
             onClick={() => setListOpen(!listOpen)}
             data-projects-list-toggle=""
           >

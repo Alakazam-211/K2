@@ -9,6 +9,7 @@ import { BellIcon, BellOffIcon } from '@/components/common/BellIcons'
 import { Toggle } from '@/components/ui'
 import { SETTING_ROW_HINT, SETTING_ROW_LABEL, SettingSwitchRow } from '@/components/Settings/controls/SettingControls'
 import { floatProps, type FloatButtonLook } from '@/components/SessionView/threadFloats'
+import { useTip } from '@/lib/tip'
 
 type SoundProject = { id: string; path: string; completionSoundEnabled?: number }
 
@@ -104,6 +105,7 @@ export function WorkspaceCompletionSoundBell({
    *  finishes"); default: the label with "(off)". */
   offLabel?: string
 }): React.JSX.Element {
+  const tip = useTip()
   // Home M4: the drawer's room's server; a view-only room writes nothing.
   const room = useRoom()
   const [busy, setBusy] = useState(false)
@@ -136,13 +138,13 @@ export function WorkspaceCompletionSoundBell({
       })}
       data-bell-off={enabled ? undefined : ''}
       title={
-        label
+        tip(label
           ? enabled
             ? label
             : (offLabel ?? `${label} (off)`)
           : enabled
             ? 'Completion sound on — click to mute this workspace'
-            : 'Completion sound muted for this workspace'
+            : 'Completion sound muted for this workspace')
       }
       aria-label={
         label ??

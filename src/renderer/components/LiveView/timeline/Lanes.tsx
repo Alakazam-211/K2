@@ -44,6 +44,7 @@ import { Overview } from './Overview'
 import { Ruler } from './Ruler'
 import { box as boxed } from './box'
 import { TrackHeader, trackFacts } from './TrackHeader'
+import { useTip } from '@/lib/tip'
 
 export interface LanesProps {
   view: TimelineView
@@ -78,6 +79,7 @@ export interface LanesProps {
 const PROBES = ['lv-tl-name', 'lv-tl-tagfont'] as const
 
 export function Lanes(p: LanesProps): React.JSX.Element {
+  const tip = useTip()
   const { view, facts, narrow, prefs, onMeasure } = p
   const S = view.state
   const M = view.model
@@ -237,7 +239,7 @@ export function Lanes(p: LanesProps): React.JSX.Element {
                       const w = Math.max(2, (it.f1 - it.f0) * ppf)
                       if (it.kind === 'transition')
                         return (
-                          <i key={it.key} className="lv-tl-trx" title={`${it.name || 'A transition'} · ${M.dur(it.f1 - it.f0)} (not in the cuts-only preview)`} style={{ left: x, width: w }}>
+                          <i key={it.key} className="lv-tl-trx" title={tip(`${it.name || 'A transition'} · ${M.dur(it.f1 - it.f0)} (not in the cuts-only preview)`)} style={{ left: x, width: w }}>
                             <TransitionShape />
                           </i>
                         )
@@ -269,7 +271,7 @@ export function Lanes(p: LanesProps): React.JSX.Element {
                     {t.markers
                       .filter((m) => m.f != null && m.f >= f0 && m.f <= f1)
                       .map((m) => (
-                        <i key={m.key} className="lv-tl-tmk" title={`${m.name} (on ${t.label})`} style={{ left: (m.f as number) * ppf, '--lv-mc': markerColour(m.color) } as CSSProperties}>
+                        <i key={m.key} className="lv-tl-tmk" title={tip(`${m.name} (on ${t.label})`)} style={{ left: (m.f as number) * ppf, '--lv-mc': markerColour(m.color) } as CSSProperties}>
                           <TrackMarkShape />
                         </i>
                       ))}
@@ -299,7 +301,7 @@ export function Lanes(p: LanesProps): React.JSX.Element {
             data-k2-focus=""
             data-k2-chamfer="chip"
             data-testid="lv-more-lanes"
-            title="Scroll to the lanes below"
+            title={tip('Scroll to the lanes below')}
             onClick={() => scroller()?.scrollTo({ top: H, behavior: 'smooth' })}
           >
             <DownGlyph size={13} />

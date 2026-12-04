@@ -55,6 +55,7 @@ import { ExpandIcon, PopOutIcon, ScreenShareIcon } from '@/components/icons/K2Ic
 import { TOPBAR_HEIGHT } from '../../../shared/constants'
 import { clientRectToCss, cssViewport } from '@/lib/app-zoom'
 import { callTitle } from '@/lib/home-chat/call-names'
+import { useTip } from '@/lib/tip'
 
 /** The picture's width (px); it is 16:9. The call's bar under it may be
  *  wider (its controls at the call bar's size), and the tile is as wide as
@@ -186,6 +187,7 @@ export interface CallTileProps {
 }
 
 function Card({ call, video, actions, noiseRemoval }: CallTileProps): React.JSX.Element {
+  const tip = useTip()
   const ref = useRef<HTMLDivElement>(null)
   const people = call.participants
   const tiles = useCallTiles(video, people)
@@ -349,7 +351,7 @@ function Card({ call, video, actions, noiseRemoval }: CallTileProps): React.JSX.
               data-testid="call-tile-share-cue"
               data-track={hiddenShare.key}
               aria-label={`Full screen, to see ${hiddenShare.name}`}
-              title={`Full screen, to see ${hiddenShare.name}`}
+              title={tip(`Full screen, to see ${hiddenShare.name}`)}
               data-k2-chamfer="chip"
               className={`k2-focus ${MEDIA_LABEL} max-w-full opacity-90 hover:opacity-100 focus-visible:opacity-100`}
               style={{ WebkitAppRegion: 'no-drag', '--k2-ch-w': '0px' } as React.CSSProperties}

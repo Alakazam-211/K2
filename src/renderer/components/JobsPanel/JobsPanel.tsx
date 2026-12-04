@@ -13,6 +13,7 @@ import { anyJobRunning, jobsStoreFor, type JobsStore } from '@/stores/jobs'
 import { JobGlyph, toneColor } from '@/components/Jobs/JobGlyph'
 import { JobSheet, ScheduleWords } from '@/components/Jobs/JobSheet'
 import { useNow } from '@/components/Jobs/useNow'
+import { useTip } from '@/lib/tip'
 
 /**
  * The drawer's Jobs section (K2 Design, jobs-beside-heartbeats, as placed
@@ -23,6 +24,7 @@ import { useNow } from '@/components/Jobs/useNow'
  * and opens the sheet, with no switch, Run now, ⋯ or Resume all.
  */
 export function JobsPanel(): React.JSX.Element | null {
+  const tip = useTip()
   const room = useRoom()
   const projects = useRoomProjects((p) => p)
   const activeProjectId = useRoomProjects(() => room.activeProjectId())
@@ -60,7 +62,7 @@ export function JobsPanel(): React.JSX.Element | null {
 
   return (
     <div data-section="jobs">
-      <button onClick={toggle} className={DRAWER_SECTION_HEADER} title={open ? 'Collapse Jobs' : 'Expand Jobs'} aria-expanded={open}>
+      <button onClick={toggle} className={DRAWER_SECTION_HEADER} title={tip(open ? 'Collapse Jobs' : 'Expand Jobs')} aria-expanded={open}>
         <span className="flex items-center gap-1.5 text-[11px] text-[var(--color-text-secondary)]">
           <svg
             className={`w-2 h-2 text-[var(--color-text-muted)] transition-transform ${open ? 'rotate-90' : ''}`}
@@ -166,6 +168,7 @@ export function JobRow({
   /** Open the job's sheet (`remove`: with Remove's confirm showing). */
   onOpen: (remove: boolean) => void
 }): React.JSX.Element {
+  const tip = useTip()
   const busy = useStore(store, (s) => !!s.busy[job.id])
   const note = useStore(store, (s) => s.notes[job.id] ?? null)
   const st = jobStatus(job, { allPaused, now })
@@ -232,7 +235,7 @@ export function JobRow({
                 className={XS_BUTTON}
                 data-k2-chamfer="control"
                 disabled={busy || allPaused || !job.enabled}
-                title={runNowBlocked(job, allPaused)}
+                title={tip(runNowBlocked(job, allPaused))}
                 onClick={() => void store.getState().runNow(job)}
               >
                 Run now
@@ -241,7 +244,7 @@ export function JobRow({
             <OverflowMenu
               label={`More for ${job.name}`}
               renderTrigger={(t) => (
-                <button type="button" {...t} className={XS_BUTTON} data-k2-chamfer="control" aria-label={`More for ${job.name}`} title="More">
+                <button type="button" {...t} className={XS_BUTTON} data-k2-chamfer="control" aria-label={`More for ${job.name}`} title={tip('More')}>
                   <svg width="12" height="12" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true">
                     <circle cx="3" cy="7" r="1.2" />
                     <circle cx="7" cy="7" r="1.2" />

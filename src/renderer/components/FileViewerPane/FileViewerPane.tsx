@@ -853,7 +853,7 @@ function FileViewerPaneInner({ filePath, paneId, paneGroupId, tabId, initialScro
           <span
             className="text-[10px] text-[var(--color-accent)] flex-shrink-0"
             data-testid="file-viewer-live-badge"
-            title={`Live: everyone in this file sees each other's edits as they happen; ${PRODUCT_NAME} saves the file.`}
+            title={tip(`Live: everyone in this file sees each other's edits as they happen; ${PRODUCT_NAME} saves the file.`)}
           >
             Live
           </span>

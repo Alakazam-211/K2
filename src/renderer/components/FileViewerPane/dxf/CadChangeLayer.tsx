@@ -16,6 +16,7 @@ import { CloseGlyph } from '@/components/LiveView/shell/glyphs'
 import { PRESENCE_TOKEN, type PresenceSlot } from '@/lib/live-view/shared/presence-slots'
 import type { ChangeMarks } from './cad-change-marks'
 import type { UndoState } from './useCadChanges'
+import { useTip } from '@/lib/tip'
 
 const HAIR = 'non-scaling-stroke'
 
@@ -89,6 +90,7 @@ export function ChangeNote(p: {
   onUndo: () => void
   onDismiss: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const refused = p.undoState.kind === 'refused' ? p.undoState.words : null
   // Undo's refusal is calm: muted, never the error colour.
   const muted = p.quiet || refused !== null
@@ -131,7 +133,7 @@ export function ChangeNote(p: {
         type="button"
         data-k2-focus=""
         aria-label="Dismiss"
-        title="Dismiss"
+        title={tip('Dismiss')}
         onClick={p.onDismiss}
         data-testid="dxf-change-dismiss"
         className="lv-icon-btn inline-flex h-[22px] w-[22px] flex-none cursor-pointer items-center justify-center rounded-[var(--radius-field)] text-[var(--color-text-secondary)]"

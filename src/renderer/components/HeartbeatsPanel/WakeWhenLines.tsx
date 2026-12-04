@@ -9,6 +9,7 @@
 import { JobGlyph } from '@/components/Jobs/JobGlyph'
 import { useNow } from '@/components/Jobs/useNow'
 import { checkJobName, isMissing, wakeWhenStatus, type HeartbeatWhen, type HeartbeatWhenMissing, type WhenTone } from '@/lib/heartbeat-when'
+import { useTip } from '@/lib/tip'
 
 const TONE: Record<WhenTone, string> = {
   ok: 'text-[var(--color-status-ok-soft)]',
@@ -39,6 +40,7 @@ export function WakeWhenLines({
   /** Held for want of instructions: the existing Edit instructions. */
   onEditInstructions?: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const now = useNow(false)
   const text = size === 'drawer' ? 'text-[9px]' : 'type-hint'
   const stop = (e: React.SyntheticEvent): void => e.stopPropagation()
@@ -71,7 +73,7 @@ export function WakeWhenLines({
             }}
             onKeyDown={stop}
             aria-label={`Details for ${heartbeat}`}
-            title="Open its check"
+            title={tip('Open its check')}
             className="relative text-left no-drag cursor-pointer outline-none underline-offset-2 hover:underline hover:text-[var(--color-text-primary)]"
           >
             When {command} finds something

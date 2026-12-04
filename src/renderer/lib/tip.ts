@@ -28,6 +28,14 @@ export function useTipsShown(): boolean {
   return useHoverTipsStore((s) => s.shown)
 }
 
+/** Set an element's hover tip by hand: the title when tips are on, none
+ *  when they are off. */
+export function setTitleTip(el: HTMLElement, text: string): void {
+  const tip = tipNow(text)
+  if (tip === undefined) el.removeAttribute('title')
+  else el.title = tip
+}
+
 /** For code outside React (DOM built by hand, editor widgets): the setting
  *  right now. A change applies the next time the title is set. */
 export function tipNow<T>(text: T): NonNullable<T> | undefined {

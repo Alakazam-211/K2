@@ -11,6 +11,7 @@ export type TrackFacts = Pick<Track, 'label' | 'title' | 'kind' | 'enabled' | 'm
 export const trackFacts = (t: Track): TrackFacts => ({ label: t.label, title: t.title, kind: t.kind, enabled: t.enabled, muted: t.muted, locked: t.locked, clips: t.clips })
 import { plural } from '@/lib/live-view/timeline/wording'
 import { LockGlyph, MutedGlyph, OffGlyph } from './glyphs'
+import { useTip } from '@/lib/tip'
 
 /** The track's name: its own, else "Video 1" from its label. */
 export function trackName(t: TrackFacts): string {
@@ -19,6 +20,7 @@ export function trackName(t: TrackFacts): string {
 }
 
 function Flag({ t }: { t: TrackFacts }): React.JSX.Element | null {
+  const tip = useTip()
   const f = !t.enabled
     ? { label: 'Turned off in the file', tip: 'This track is turned off in the file: the preview passes over it', G: OffGlyph }
     : t.muted
@@ -28,18 +30,19 @@ function Flag({ t }: { t: TrackFacts }): React.JSX.Element | null {
         : null
   if (!f) return null
   return (
-    <span className="lv-tl-hflag" role="img" tabIndex={0} data-k2-focus="" data-k2-chamfer="chip" aria-label={f.label} title={f.tip} data-testid={`lv-lane-flag-${t.label}`}>
+    <span className="lv-tl-hflag" role="img" tabIndex={0} data-k2-focus="" data-k2-chamfer="chip" aria-label={f.label} title={tip(f.tip)} data-testid={`lv-lane-flag-${t.label}`}>
       <f.G size={12} />
     </span>
   )
 }
 
 export function TrackHeader({ t, width, narrow, size, height }: { t: TrackFacts; width: number; narrow: boolean; size: 'S' | 'M' | 'L'; height: number }): React.JSX.Element {
+  const tip = useTip()
   const name = trackName(t)
   const count = plural(t.clips, 'clip')
   if (narrow) {
     return (
-      <div className="lv-tl-head" data-narrow="" role="group" aria-label={`${t.label}, ${name}, ${count}`} title={`${t.label} · ${name} · ${count}`} style={{ width }} data-testid={`lv-lane-head-${t.label}`}>
+      <div className="lv-tl-head" data-narrow="" role="group" aria-label={`${t.label}, ${name}, ${count}`} title={tip(`${t.label} · ${name} · ${count}`)} style={{ width }} data-testid={`lv-lane-head-${t.label}`}>
         <span className="inline-flex items-center gap-1">
           <span className="lv-tl-chip" data-k2-chamfer="chip">
             {t.label}
@@ -51,7 +54,7 @@ export function TrackHeader({ t, width, narrow, size, height }: { t: TrackFacts;
     )
   }
   return (
-    <div className="lv-tl-head" role="group" aria-label={`${t.label}, ${name}`} title={`${t.label} · ${name}`} style={{ width }} data-testid={`lv-lane-head-${t.label}`}>
+    <div className="lv-tl-head" role="group" aria-label={`${t.label}, ${name}`} title={tip(`${t.label} · ${name}`)} style={{ width }} data-testid={`lv-lane-head-${t.label}`}>
       <span className="lv-tl-chip" data-k2-chamfer="chip">
         {t.label}
       </span>

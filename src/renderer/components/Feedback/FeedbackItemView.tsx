@@ -574,7 +574,7 @@ export function FeedbackItemView({
             data-testid="ticket-discussion-tab"
             aria-expanded={false}
             onClick={() => setDrawerOpen(true)}
-            title="Show the discussion"
+            title={tip('Show the discussion')}
             data-k2-chamfer="control"
             className="k2-focus absolute right-2 top-1/2 -translate-y-1/2 z-20 flex items-center justify-center gap-1.5 w-7 py-3 [writing-mode:vertical-rl] type-hint font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)] bg-[var(--color-bg-surface)] border border-[var(--color-border)] rounded-[var(--radius-field)] [box-shadow:var(--shadow-2)] hover:bg-[var(--color-wash-1)] cursor-pointer"
           >
@@ -874,6 +874,7 @@ function ReassignControl({
   label: React.ReactNode
   onSaved: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const close = useCallback(() => setOpen(false), [])
   const menu = useAnchoredMenu<HTMLSpanElement>({ open, onClose: close, width: 'min', minWidth: 200, estimatedHeight: 260 })
@@ -887,7 +888,7 @@ function ReassignControl({
         aria-expanded={open}
         disabled={!item}
         onClick={() => setOpen((o) => !o)}
-        title="Choose who answers this ticket"
+        title={tip('Choose who answers this ticket')}
         data-k2-chamfer="chip"
         className="k2-focus inline-flex items-center gap-1 px-2 rounded-[var(--radius-pill)] bg-[var(--color-wash-2)] text-[var(--color-text-secondary)] hover:bg-[var(--color-wash-1)] hover:text-[var(--color-text-primary)] cursor-pointer disabled:cursor-default transition-colors"
       >

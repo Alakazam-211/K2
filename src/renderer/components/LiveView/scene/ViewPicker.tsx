@@ -12,6 +12,7 @@ import { kindOf, type ViewRow } from '@/lib/live-view/scene/views'
 import { ChevronGlyph } from '../shell/glyphs'
 import { CameraGlyph, FramedGlyph, SceneViewGlyph, TurntableGlyph } from './scene-glyphs'
 import { useStill } from './useStage'
+import { useTip } from '@/lib/tip'
 
 function ViewGlyph({ v, size = 14 }: { v: string; size?: number }): React.JSX.Element {
   const k = kindOf(v)
@@ -59,9 +60,10 @@ export interface ViewPickerProps {
 
 /** Under the cameras: how many the picture can't show; each one's name and why in the tooltip (and read out whole). */
 function LeftOutLine({ words }: { words: { line: string; details: string[] } }): React.JSX.Element {
+  const tip = useTip()
   return (
     <div role="none">
-      <div role="note" className="lv-vleft" data-testid="lv-cameras-left-out" title={words.details.length ? words.details.join('\n') : undefined} aria-label={[words.line, ...words.details].join('. ')}>
+      <div role="note" className="lv-vleft" data-testid="lv-cameras-left-out" title={tip(words.details.length ? words.details.join('\n') : undefined)} aria-label={[words.line, ...words.details].join('. ')}>
         {words.line}
       </div>
     </div>

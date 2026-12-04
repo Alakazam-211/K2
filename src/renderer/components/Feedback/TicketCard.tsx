@@ -145,6 +145,7 @@ function CardAssigneeInitials({
   assignees: readonly string[] | null | undefined
   me?: readonly string[] | null
 }): React.JSX.Element {
+  const tip = useTip()
   const names = cardAssigneeNames(assignees)
   if (names.length === 0) {
     return (
@@ -152,7 +153,7 @@ function CardAssigneeInitials({
         data-testid="card-assignee"
         data-unassigned="true"
         className="flex-shrink-0 type-hint text-[var(--color-text-muted)]"
-        title="No one is assigned. Open the ticket to assign someone."
+        title={tip('No one is assigned. Open the ticket to assign someone.')}
       >
         Unassigned
       </span>
@@ -205,6 +206,7 @@ function AssigneeChips({
   shown: string[]
   me?: readonly string[] | null
 }): React.JSX.Element {
+  const tip = useTip()
   // Only these people's colours and names, as plain values: a roster
   // update about anyone else (it replaces the whole map) leaves the chips
   // alone. 0.46.0: real names ride the tooltip and the initials; the
@@ -227,7 +229,7 @@ function AssigneeChips({
           key={n}
           role="img"
           aria-label={`Assigned to ${label(n)}`}
-          title={`Assigned to ${label(n)}`}
+          title={tip(`Assigned to ${label(n)}`)}
           data-testid="card-assignee-initials"
           className="flex"
         >
@@ -237,7 +239,7 @@ function AssigneeChips({
       {rest.length > 0 && (
         <span
           className="pl-1.5 type-hint tabular-nums"
-          title={`Also assigned to ${rest.map(label).join(', ')}`}
+          title={tip(`Also assigned to ${rest.map(label).join(', ')}`)}
           aria-label={`Also assigned to ${rest.map(label).join(', ')}`}
         >
           +{rest.length}

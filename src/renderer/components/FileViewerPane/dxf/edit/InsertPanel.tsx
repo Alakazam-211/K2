@@ -19,6 +19,7 @@ import { insertLabels, type InsertLabel } from './blocks'
 import { fmtCoord } from './edit-flow'
 import { LABEL, PANEL } from './SelectionPanel'
 import type { CadEdit } from './useCadEdit'
+import { useTip } from '@/lib/tip'
 
 export type InsertStep = { step: 'pick' } | { step: 'place'; block: ModelBlock } | { step: 'form'; block: ModelBlock; at: XY; labels: InsertLabel[] }
 
@@ -64,13 +65,14 @@ export function useInsertFlow(edit: CadEdit, rows: readonly ModelRow[]): InsertF
 
 /** The toolbar's action. */
 export function InsertButton({ onClick, disabled }: { onClick: () => void; disabled: boolean }): React.JSX.Element {
+  const tip = useTip()
   return (
     <button
       type="button"
       className="px-1.5 py-0.5 text-[10px] font-medium border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors disabled:opacity-50"
       onClick={onClick}
       disabled={disabled}
-      title="Place one of this drawing’s blocks"
+      title={tip('Place one of this drawing’s blocks')}
       data-testid="dxf-insert-block"
     >
       Insert block

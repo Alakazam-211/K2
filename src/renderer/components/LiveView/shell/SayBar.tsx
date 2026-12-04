@@ -8,6 +8,7 @@
 import { Button, cx, Input } from '@/components/ui'
 import { sayView, type SayState } from '@/lib/live-view/shared/say'
 import { AtGlyph, CloseGlyph, SendGlyph, WarnGlyph } from './glyphs'
+import { useTip } from '@/lib/tip'
 
 export function SayBar({
   toName,
@@ -32,6 +33,7 @@ export function SayBar({
   /** The row was opened to ask someone (not by following): it can close. */
   onClose?: () => void
 }): React.JSX.Element {
+  const tip = useTip()
   const v = sayView(state, { toName, offline, paused })
   const label = `Say something to ${toName}${address ? ` about ${address.label}` : ''}`
   return (
@@ -75,7 +77,7 @@ export function SayBar({
           <span
             data-testid="lv-say-chip"
             data-k2-chamfer="chip"
-            title={`What your message points at: ${address.title}`}
+            title={tip(`What your message points at: ${address.title}`)}
             className="lv-say-chip type-hint inline-flex h-[24px] w-[160px] flex-none items-center gap-1 overflow-hidden rounded-[var(--radius-pill)] border border-[var(--color-control-edge)] bg-[var(--color-bg-elevated)] px-2 text-[var(--color-text-primary)]"
           >
             <span aria-hidden="true" className="inline-flex flex-none text-[var(--color-text-secondary)]">

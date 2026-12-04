@@ -35,6 +35,7 @@ import GroupDetailPane, { type GroupDetailTab } from './GroupDetailPane'
 import { GROUP_DIALOG_HEIGHT_SHARE, GROUP_DIALOG_LIST_PX, GROUP_DIALOG_MARGIN, GROUP_DIALOG_MAX, GROUP_DIALOG_TWO_PANE_MIN } from './group-bar-look'
 import type { GroupBarItem, GroupRenameResult } from './HomeGroupBar'
 import { GROUPS_LABEL } from './group-copy'
+import { useTip } from '@/lib/tip'
 
 export interface GroupEditModalProps {
   groups: readonly GroupBarItem[]
@@ -104,6 +105,7 @@ export default function GroupEditModal({
   emptyNameFallback,
   onClose,
 }: GroupEditModalProps): React.ReactPortal {
+  const tip = useTip()
   const [selectedId, setSelectedId] = useState(initialId)
   const [justAdded, setJustAdded] = useState<string | null>(null)
   const [view, setView] = useState<'list' | 'group'>(startOn)
@@ -249,7 +251,7 @@ export default function GroupEditModal({
                 <button
                   type="button"
                   aria-label="Back to all groups"
-                  title="All groups"
+                  title={tip('All groups')}
                   data-k2-focus=""
                   data-group-edit-back=""
                   className="-ml-3 flex h-[26px] w-[26px] flex-shrink-0 cursor-pointer items-center justify-center text-[var(--color-text-muted)] hover:bg-[var(--color-row-hover)] hover:text-[var(--color-text-primary)] focus:outline-none [[data-style=glass]_&]:rounded-[var(--radius-pill)]"

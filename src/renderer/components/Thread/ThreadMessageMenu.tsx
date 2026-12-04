@@ -385,12 +385,13 @@ export function ThreadReplyChip({
  *  apart by its line, its glyph and its smaller size. The line is cut in
  *  whole words, then "…", once the bubble is as wide as it goes. */
 export function ThreadReplyQuote({ reply, onJump }: { reply: ParsedThreadReply; onJump?: () => void }): JSX.Element {
+  const tip = useTip()
   const line = threadReplyFirstLine(reply.quote)
   const fitted = useFittedLine(line)
   return (
     <div
       data-thread-reply-quote=""
-      title={onJump ? `${reply.quote}\n\nShow the original` : reply.quote}
+      title={tip(onJump ? `${reply.quote}\n\nShow the original` : reply.quote)}
       role={onJump ? 'button' : undefined}
       tabIndex={onJump ? 0 : undefined}
       data-reply-jump={onJump ? '' : undefined}

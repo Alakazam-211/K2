@@ -124,13 +124,14 @@ export function FileCountBadge({ count }: { count: number | null | undefined }):
 /** A ticket's priority, only when it matters: Urgent (1) and High (2).
  *  3 to 5 are the everyday levels and show nothing. */
 export function PriorityBadge({ priority }: { priority: number }): React.JSX.Element | null {
+  const tip = useTip()
   if (priority > 2) return null
   const urgent = priority <= 1
   return (
     <span
       data-testid="ticket-priority"
       className={`type-hint font-medium ${urgent ? 'text-[var(--color-status-error-text)]' : 'text-[var(--color-status-warn-text)]'}`}
-      title={urgent ? 'Urgent: the agent asked for this first' : 'High priority'}
+      title={tip(urgent ? 'Urgent: the agent asked for this first' : 'High priority')}
     >
       {urgent ? 'Urgent' : 'High'}
     </span>

@@ -13,6 +13,7 @@
 import React, { useCallback, useState } from 'react'
 import { clientToCssPx } from '@/lib/app-zoom'
 import { clearStuckBodyUserSelect } from '@/components/common/SelectableText'
+import { useTip } from '@/lib/tip'
 
 /** The edge's hit width (CSS px), centred on the line between the panes. */
 export const RESIZE_EDGE_HIT_PX = 7
@@ -45,6 +46,7 @@ export function ResizeEdge({
   /** Where the edge sits (left / right offsets in the positioned parent). */
   style: React.CSSProperties
 }): React.JSX.Element {
+  const tip = useTip()
   const [dragging, setDragging] = useState(false)
   const sign = grows === 'right' ? 1 : -1
   const clamp = useCallback((n: number) => Math.round(Math.min(max, Math.max(min, n))), [min, max])
@@ -94,7 +96,7 @@ export function ResizeEdge({
         aria-valuemin={Math.round(min)}
         aria-valuemax={Math.round(max)}
         tabIndex={0}
-        title="Drag to resize"
+        title={tip('Drag to resize')}
         data-resize-edge=""
         data-testid={testId}
         className="k2-focus no-drag absolute top-0 bottom-0 z-10 cursor-col-resize outline-none hover:bg-[var(--color-accent)]/40 transition-colors"

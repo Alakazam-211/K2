@@ -9,6 +9,7 @@ import { CheckIcon } from 'lucide-react'
 import { floatMaterial } from '@/components/ui'
 import { K2_ICON_STROKE } from '@/components/icons/K2Icons'
 import type { ZoomMode } from '@/lib/pdf/zoom'
+import { useTip } from '@/lib/tip'
 
 export type ZoomChoice = 'page' | 'width' | 'actual'
 const ITEMS: { id: ZoomChoice; label: string }[] = [
@@ -18,6 +19,7 @@ const ITEMS: { id: ZoomChoice; label: string }[] = [
 ]
 
 export function PdfZoomMenu({ pct, mode, zoom, onChoose }: { pct: string; mode: ZoomMode; zoom: number; onChoose: (c: ZoomChoice) => void }): React.JSX.Element {
+  const tip = useTip()
   const [open, setOpen] = useState(false)
   const btn = useRef<HTMLButtonElement>(null)
   const menu = useRef<HTMLDivElement>(null)
@@ -62,7 +64,7 @@ export function PdfZoomMenu({ pct, mode, zoom, onChoose }: { pct: string; mode: 
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={`Zoom ${pct}, choose a fit`}
-        title="Fit page, Fit width or 100%"
+        title={tip('Fit page, Fit width or 100%')}
         onClick={() => setOpen((o) => !o)}
         className="lv-icon-btn pdf-zoom-btn type-row lv-num no-drag"
       >

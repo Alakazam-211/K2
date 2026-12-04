@@ -13,7 +13,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { K2App } from "./client.js";
 import { K2Error } from "./errors.js";
-export { K2App } from "./client.js";
+export { GUEST_COOKIES, K2App, LEGACY_COOKIES_UNTIL, legacyCookiesOpen } from "./client.js";
 export { coerceTurn, describe as describeTurn, reduceTurn } from "../../activity/src/core.js";
 export { K2Error, fromResponse } from "./errors.js";
 export * from "./generated/verbs.js";

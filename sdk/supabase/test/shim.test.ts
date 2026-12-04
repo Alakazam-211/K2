@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
-import { type AuthLike, JWT_COOKIE, LEGACY_JWT_COOKIE, LEGACY_SESSION_COOKIE, SESSION_COOKIE, claimsOf, k2BrowserAuth, k2Cookies, passOf, sessionFrom, storageKey } from '../src/index.ts'
+import { type AuthLike, JWT_COOKIE, LEGACY_COOKIES_UNTIL, LEGACY_JWT_COOKIE, LEGACY_SESSION_COOKIE, SESSION_COOKIE, claimsOf, k2BrowserAuth, k2Cookies, legacyCookiesOpen, passOf, sessionFrom, storageKey } from '../src/index.ts'
 
 const b64 = (s: string) => Buffer.from(s).toString('base64url')
 const PASS = 'k2skn_abc123'
@@ -82,6 +82,29 @@ describe('the server cookie adapter', () => {
     const value = JSON.stringify({ access_token: JWT, refresh_token: PASS, expires_at: 1 })
     k2Cookies(s, { supabaseUrl: URL_ }).setAll([{ name: 'sb-shop-auth-token', value }])
     expect([...s.jar.keys()].sort()).toEqual([JWT_COOKIE, SESSION_COOKIE].sort())
+  })
+
+  it('reads the old names only until the window ends, and always clears them', () => {
+    const until = Date.parse(LEGACY_COOKIES_UNTIL)
+    expect(LEGACY_COOKIES_UNTIL).toBe('2027-02-01T00:00:00Z')
+    expect(legacyCookiesOpen(until - 1)).toBe(true)
+    expect(legacyCookiesOpen(until)).toBe(false)
+    const auth = (s: ReturnType<typeof store>) => k2Cookies(s, { supabaseUrl: URL_ }).getAll().find((c) => c.name === 'sb-shop-auth-token')
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(until - 1000)
+      expect(auth(store({ [LEGACY_SESSION_COOKIE]: PASS, [LEGACY_JWT_COOKIE]: JWT }))).toBeDefined()
+      vi.setSystemTime(until)
+      expect(auth(store({ [LEGACY_SESSION_COOKIE]: PASS, [LEGACY_JWT_COOKIE]: JWT }))).toBeUndefined()
+      expect(JSON.parse(auth(store({ [SESSION_COOKIE]: PASS, [LEGACY_SESSION_COOKIE]: 'k2skn_someoneelse' }))!.value).refresh_token).toBe(PASS)
+      // After the window the old names are still cleared when a session is written.
+      const s = store({ [LEGACY_SESSION_COOKIE]: PASS, [LEGACY_JWT_COOKIE]: JWT })
+      const value = JSON.stringify({ access_token: JWT, refresh_token: PASS, expires_at: 1 })
+      k2Cookies(s, { supabaseUrl: URL_ }).setAll([{ name: 'sb-shop-auth-token', value }])
+      expect([...s.jar.keys()].sort()).toEqual([JWT_COOKIE, SESSION_COOKIE].sort())
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('clears both cookies on sign-out', () => {

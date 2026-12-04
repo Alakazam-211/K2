@@ -115,9 +115,16 @@ export interface RequestLike {
 /**
  * K2's App session cookie names, in the order `guestFrom` reads them: the
  * host-only `__Host-` name K2 sets over https (0.47.0), then the name it
- * had before, which K2 still accepts for a while.
+ * had before, read only until LEGACY_COOKIES_UNTIL (legacyCookiesOpen).
  */
 export declare const GUEST_COOKIES: readonly string[];
+/**
+ * When the pre-0.47.0 cookie name stops counting: K2's cookie window
+ * (the daemon carries the same date). After it, only `__Host-` is read.
+ */
+export declare const LEGACY_COOKIES_UNTIL = "2027-02-01T00:00:00Z";
+/** Whether the pre-0.47.0 cookie name still counts at `now` (ms). */
+export declare function legacyCookiesOpen(now?: number): boolean;
 export declare class K2App {
     readonly gatewayUrl: string;
     readonly appId: string | null;
@@ -142,8 +149,9 @@ export declare class K2App {
     /**
      * The guest pass a request carries: `Authorization: Bearer k2skn_…`, or
      * the `cookie` named. Default: K2's App session cookie,
-     * `__Host-k2_skin_session` (host-only, set over https), else its name
-     * before 0.47.0, `k2_skin_session`. Null when none.
+     * `__Host-k2_skin_session` (host-only, set over https), else (until
+     * LEGACY_COOKIES_UNTIL) its name before 0.47.0, `k2_skin_session`.
+     * Null when none.
      */
     guestFrom(req: RequestLike, cookie?: string): string | null;
     /**

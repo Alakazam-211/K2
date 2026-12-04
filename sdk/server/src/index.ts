@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { K2App, type K2Config } from './client.ts'
 import { K2Error } from './errors.ts'
 
-export { K2App, type AppGuestMustChange, type K2Actor, type K2Auth, type K2Config, type RequestLike, type SubscribeOptions } from './client.ts'
+export { GUEST_COOKIES, K2App, LEGACY_COOKIES_UNTIL, legacyCookiesOpen, type AppGuestMustChange, type K2Actor, type K2Auth, type K2Config, type RequestLike, type SubscribeOptions } from './client.ts'
 // 0.46.5 activity SDK: thread.watchActivity's types, and @k2/activity's
 // words for drawing a turn the way K2 does.
 export type { AccessChange, OnAccessChangedOptions, OnGuestAccessChangedOptions } from './access.ts'

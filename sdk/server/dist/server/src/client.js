@@ -79,9 +79,18 @@ function header(req, name) {
 /**
  * K2's App session cookie names, in the order `guestFrom` reads them: the
  * host-only `__Host-` name K2 sets over https (0.47.0), then the name it
- * had before, which K2 still accepts for a while.
+ * had before, read only until LEGACY_COOKIES_UNTIL (legacyCookiesOpen).
  */
 export const GUEST_COOKIES = ['__Host-k2_skin_session', 'k2_skin_session'];
+/**
+ * When the pre-0.47.0 cookie name stops counting: K2's cookie window
+ * (the daemon carries the same date). After it, only `__Host-` is read.
+ */
+export const LEGACY_COOKIES_UNTIL = '2027-02-01T00:00:00Z';
+/** Whether the pre-0.47.0 cookie name still counts at `now` (ms). */
+export function legacyCookiesOpen(now = Date.now()) {
+    return now < Date.parse(LEGACY_COOKIES_UNTIL);
+}
 export class K2App {
     gatewayUrl;
     appId;
@@ -149,8 +158,9 @@ export class K2App {
     /**
      * The guest pass a request carries: `Authorization: Bearer k2skn_…`, or
      * the `cookie` named. Default: K2's App session cookie,
-     * `__Host-k2_skin_session` (host-only, set over https), else its name
-     * before 0.47.0, `k2_skin_session`. Null when none.
+     * `__Host-k2_skin_session` (host-only, set over https), else (until
+     * LEGACY_COOKIES_UNTIL) its name before 0.47.0, `k2_skin_session`.
+     * Null when none.
      */
     guestFrom(req, cookie) {
         const auth = header(req, 'authorization');
@@ -167,7 +177,8 @@ export class K2App {
             if (k && !jar.has(k) && isGuestPass(v))
                 jar.set(k, v);
         }
-        for (const name of cookie === undefined ? GUEST_COOKIES : [cookie]) {
+        const names = cookie !== undefined ? [cookie] : legacyCookiesOpen() ? GUEST_COOKIES : GUEST_COOKIES.slice(0, 1);
+        for (const name of names) {
             const v = jar.get(name);
             if (v)
                 return v;

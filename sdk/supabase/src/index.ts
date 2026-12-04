@@ -9,7 +9,8 @@
 //    the pass; `__Host-k2_skin_jwt`, the same pass in the JWT shape
 //    supabase-js decodes) and hands supabase-js the session it expects
 //    under its own cookie name. Their names before 0.47.0 (no `__Host-`)
-//    are still read when the new ones are absent, and cleared when written.
+//    are read when the new ones are absent until LEGACY_COOKIES_UNTIL, and
+//    cleared when written.
 // 2. Browser: `k2BrowserAuth(supabase)` points getUser, getSession,
 //    updateUser and signOut at the door with the cookie, since supabase-js
 //    in the page holds no token to send.
@@ -21,6 +22,17 @@ export const JWT_COOKIE = '__Host-k2_skin_jwt'
 /** The two cookies' names before 0.47.0: read only without the new ones. */
 export const LEGACY_SESSION_COOKIE = 'k2_skin_session'
 export const LEGACY_JWT_COOKIE = 'k2_skin_jwt'
+
+/**
+ * When the pre-0.47.0 names stop counting: K2's cookie window (the daemon
+ * carries the same date). After it they are only cleared, never read.
+ */
+export const LEGACY_COOKIES_UNTIL = '2027-02-01T00:00:00Z'
+
+/** Whether the pre-0.47.0 names still count at `now` (ms). */
+export function legacyCookiesOpen(now: number = Date.now()): boolean {
+  return now < Date.parse(LEGACY_COOKIES_UNTIL)
+}
 
 export interface Cookie {
   name: string
@@ -104,7 +116,7 @@ export function k2Cookies(store: CookieStore, opts: { supabaseUrl: string }) {
       const all = store.getAll().filter((c) => !AUTH_COOKIE.test(c.name))
       const named = (n: string) => all.find((c) => c.name === n)?.value
       const fresh = named(SESSION_COOKIE)
-      const pass = fresh ?? named(LEGACY_SESSION_COOKIE)
+      const pass = fresh ?? (legacyCookiesOpen() ? named(LEGACY_SESSION_COOKIE) : undefined)
       if (!pass) return all
       const jwt = fresh ? named(JWT_COOKIE) : named(LEGACY_JWT_COOKIE)
       return [...all, { name: key, value: JSON.stringify(sessionFrom(pass, jwt)) }]

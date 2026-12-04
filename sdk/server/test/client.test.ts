@@ -6,9 +6,9 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { APP_VERBS, K2Error, fromEnv, type K2App } from '../src/index.ts'
+import { APP_VERBS, K2Error, LEGACY_COOKIES_UNTIL, fromEnv, legacyCookiesOpen, type K2App } from '../src/index.ts'
 import { MAX_REFUSED } from '../src/socket.ts'
 import { startFake, until, type Answer, type FakeGateway, type Seen } from './fake-gateway.ts'
 
@@ -109,6 +109,27 @@ describe('actors: the guest by default, the App written out', () => {
     expect(k2.guestFrom({ headers: { cookie: `k2_skin_session=${other}; __Host-k2_skin_session=${GUEST}` } })).toBe(GUEST)
     expect(k2.guestFrom({ headers: { cookie: `k2_skin_session=${GUEST}` } })).toBe(GUEST)
     expect(k2.guestFrom({ headers: { cookie: `__Host-k2_skin_session=${GUEST}` } }, 'k2_skin_session')).toBeNull()
+  })
+
+  it('reads the old cookie name only until the window ends, by itself', () => {
+    const k2 = client()
+    const until = Date.parse(LEGACY_COOKIES_UNTIL)
+    expect(LEGACY_COOKIES_UNTIL).toBe('2027-02-01T00:00:00Z')
+    expect(legacyCookiesOpen(until - 1)).toBe(true)
+    expect(legacyCookiesOpen(until)).toBe(false)
+    const other = GUEST.replace('k2skn_', 'k2skn_x')
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(until - 1000)
+      expect(k2.guestFrom({ headers: { cookie: `k2_skin_session=${GUEST}` } })).toBe(GUEST)
+      vi.setSystemTime(until)
+      expect(k2.guestFrom({ headers: { cookie: `k2_skin_session=${other}` } })).toBeNull()
+      expect(k2.guestFrom({ headers: { cookie: `k2_skin_session=${other}; __Host-k2_skin_session=${GUEST}` } })).toBe(GUEST)
+      // A cookie the App names itself is still read by that name.
+      expect(k2.guestFrom({ headers: { cookie: `k2_skin_session=${GUEST}` } }, 'k2_skin_session')).toBe(GUEST)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

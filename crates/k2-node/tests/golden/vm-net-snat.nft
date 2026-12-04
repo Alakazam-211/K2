@@ -1,0 +1,70 @@
+add table inet k2vf29c4549775c
+delete table inet k2vf29c4549775c
+table inet k2vf29c4549775c {
+	set blocked4 {
+		type ipv4_addr
+		flags interval
+		auto-merge
+		elements = {
+			0.0.0.0/8,
+			10.0.0.0/8,
+			10.213.0.0/16,
+			10.213.0.21/32,
+			203.0.113.128/25,
+			203.0.113.154/32,
+			100.64.0.0/10,
+			127.0.0.0/8,
+			127.0.0.1/32,
+			169.254.0.0/16,
+			172.16.0.0/12,
+			192.0.0.0/24,
+			192.0.2.0/24,
+			192.168.0.0/16,
+			198.18.0.0/15,
+			198.51.100.0/24,
+			198.51.100.10/32,
+			203.0.113.0/24,
+			224.0.0.0/4,
+			240.0.0.0/4,
+			255.255.255.255/32
+		}
+	}
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname "k2vf29c4549775c" jump from_vm
+		oifname "k2vf29c4549775c" jump to_vm
+	}
+	chain input {
+		type filter hook input priority filter; policy accept;
+		iifname "k2vf29c4549775c" jump to_host
+	}
+	chain from_vm {
+		meta nfproto ipv6 drop
+		ip saddr != 10.213.0.22 drop
+		ip daddr @blocked4 drop
+		tcp dport { 25, 465, 587 } drop
+		ct state new limit rate over 50/second burst 100 packets jump new_over
+		ct state new ct count over 4096 jump flows_over
+		accept
+	}
+	chain new_over {
+		limit rate 6/minute burst 1 packets log prefix "k2vm 4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1 new flows over: " level warn
+		drop
+	}
+	chain flows_over {
+		limit rate 6/minute burst 1 packets log prefix "k2vm 4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1 flows over: " level warn
+		drop
+	}
+	chain to_vm {
+		meta nfproto ipv6 drop
+		ct state established,related accept
+		drop
+	}
+	chain to_host {
+		drop
+	}
+	chain postrouting {
+		type nat hook postrouting priority srcnat; policy accept;
+		ip saddr 10.213.0.22 snat ip to 198.51.100.20
+	}
+}

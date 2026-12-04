@@ -55,6 +55,8 @@ pub mod vmgrant;
 pub mod vmimage;
 /// The pool VM's ids (two uids and a private gid each), root side.
 pub mod vmlease;
+/// The microVM's nftables rules, root side (pure; pool PRD §7.4, step 8f).
+pub mod vmnet;
 /// The per-VM disk quota (XFS project + VMM user quota), root side.
 pub mod vmquota;
 

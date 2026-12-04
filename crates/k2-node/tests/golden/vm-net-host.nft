@@ -1,0 +1,8 @@
+add table inet k2vm_host
+delete table inet k2vm_host
+table inet k2vm_host {
+	chain forward {
+		type filter hook forward priority filter; policy accept;
+		iifname != "k2v*" oifname != "k2v*" drop
+	}
+}

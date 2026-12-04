@@ -662,12 +662,19 @@ fn confirm_asked(body: &[u8]) -> Option<(String, String)> {
 }
 
 fn resources_send(w: &mut Sent, r: &Resources) -> Exit {
+    // 0.47.0: in an agent's session (its passport, this machine) no
+    // --workspace means the agent's own: none is sent and the daemon takes
+    // it from the passport. Elsewhere it is this folder's workspace.
+    let own = r.ws.is_empty()
+        && w.settings.session
+        && matches!(w.settings.auth, crate::transport::client::Auth::Passport { .. })
+        && !w.client.force_tcp;
     let ws = if r.ws.is_empty() {
         w.settings.project.clone()
     } else {
         r.ws.clone()
     };
-    if ws.is_empty() {
+    if !own && ws.is_empty() {
         out::stderr_line("workspace: missing workspace (name | path | UUID)");
         return Exit::Error;
     }
@@ -681,7 +688,11 @@ fn resources_send(w: &mut Sent, r: &Resources) -> Exit {
             ));
             return Exit::Usage;
         }
-        w.client.send(RESOURCES, Call::Request(&[&wsp]))
+        if own {
+            w.client.send(RESOURCES, Call::Request(&[]))
+        } else {
+            w.client.send(RESOURCES, Call::Request(&[&wsp]))
+        }
     } else {
         if !r.has_file {
             out::stderr_line(&format!(
@@ -696,7 +707,11 @@ fn resources_send(w: &mut Sent, r: &Resources) -> Exit {
         }
         let p = format!("path={}", quote(&r.file));
         let endpoint = format!("{RESOURCES}/{}", r.sub);
-        w.client.send(&endpoint, Call::PostForm(&[&wsp, &p]))
+        if own {
+            w.client.send(&endpoint, Call::PostForm(&[&p]))
+        } else {
+            w.client.send(&endpoint, Call::PostForm(&[&wsp, &p]))
+        }
     };
     let raw = match w.held(result, false) {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),

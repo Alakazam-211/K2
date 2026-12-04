@@ -7039,6 +7039,7 @@ async fn handle_one_request(
             // A `k2skn_` token never reaches `dispatch_post`.
             let skin_presented = super::http::extract_token(&query)
                 .is_some_and(k2_core::skin::is_skin_token);
+            let mut resources_passport: Option<crate::sidecar_routes::Caller> = None;
             let skin_pass = if skin_presented {
                 match super::http::extract_token(&query).and_then(crate::apps::gateway::resolve_pass)
                 {
@@ -7077,15 +7078,31 @@ async fn handle_one_request(
             } else if super::http::token_ok(&query, state.token.as_str()) {
                 None
             } else {
-                let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
-                super::http::send_response(
-                    &mut *stream,
-                    "403 Forbidden",
-                    "application/json",
-                    r#"{"error":"invalid or missing token"}"#,
-                )
-                .await;
-                return DispatchOutcome::Done;
+                // 0.47.0: an agent's (or a K2 shell tab's) passport reaches
+                // its OWN workspace's resources (`handle_passport`).
+                match crate::sidecar_routes::caller_from_tcp(
+                    p,
+                    &query,
+                    bearer_token.as_deref(),
+                    state.token.as_str(),
+                ) {
+                    c @ (crate::sidecar_routes::Caller::Agent(_)
+                    | crate::sidecar_routes::Caller::Shell { .. }) => {
+                        resources_passport = Some(c);
+                        None
+                    }
+                    _ => {
+                        let _ = super::http::read_post_body(&mut *stream, &mut buf).await;
+                        super::http::send_response(
+                            &mut *stream,
+                            "403 Forbidden",
+                            "application/json",
+                            r#"{"error":"invalid or missing token"}"#,
+                        )
+                        .await;
+                        return DispatchOutcome::Done;
+                    }
+                }
             };
             let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
             let mut params = super::http::parse_params(&path, &query);
@@ -7094,15 +7111,18 @@ async fn handle_one_request(
             }
             super::http::merge_json_object_params(&mut params, &body_bytes);
             let p_owned = p.to_string();
-            let result = crate::rt::spawn_blocking(move || match skin_pass {
-                Some(pass) if p_owned == "/cli/workspace/resources/add" => {
+            let result = crate::rt::spawn_blocking(move || match (skin_pass, resources_passport) {
+                (Some(pass), _) if p_owned == "/cli/workspace/resources/add" => {
                     crate::workspace_resources_routes::handle_add_gated(&params, Some(pass))
                 }
-                Some(pass) if p_owned == "/cli/workspace/resources/remove" => {
+                (Some(pass), _) if p_owned == "/cli/workspace/resources/remove" => {
                     crate::workspace_resources_routes::handle_remove_gated(&params, Some(pass))
                 }
-                Some(_) => crate::cli_response::CliResponse::not_found(),
-                None => crate::workspace_resources_routes::dispatch_post(&p_owned, &params),
+                (Some(_), _) => crate::cli_response::CliResponse::not_found(),
+                (None, Some(caller)) => {
+                    crate::workspace_resources_routes::handle_passport(&p_owned, true, &params, &caller)
+                }
+                (None, None) => crate::workspace_resources_routes::dispatch_post(&p_owned, &params),
             })
             .await
             .unwrap_or_else(|e| crate::cli_response::CliResponse {
@@ -16078,6 +16098,7 @@ async fn handle_one_request(
             let _ = stream.read(&mut buf).await;
             let skin_presented = super::http::extract_token(&query)
                 .is_some_and(k2_core::skin::is_skin_token);
+            let mut resources_passport: Option<crate::sidecar_routes::Caller> = None;
             let skin_pass = if skin_presented {
                 match super::http::extract_token(&query).and_then(crate::apps::gateway::resolve_pass)
                 {
@@ -16114,13 +16135,35 @@ async fn handle_one_request(
             } else if super::http::token_ok(&query, state.token.as_str()) {
                 None
             } else {
-                let r = crate::cli::CliResponse::forbidden();
-                super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
-                return DispatchOutcome::Done;
+                // 0.47.0: an agent's (or a K2 shell tab's) passport lists
+                // its OWN workspace's resources (`handle_passport`).
+                match crate::sidecar_routes::caller_from_tcp(
+                    p,
+                    &query,
+                    bearer_token.as_deref(),
+                    state.token.as_str(),
+                ) {
+                    c @ (crate::sidecar_routes::Caller::Agent(_)
+                    | crate::sidecar_routes::Caller::Shell { .. }) => {
+                        resources_passport = Some(c);
+                        None
+                    }
+                    _ => {
+                        let r = crate::cli::CliResponse::forbidden();
+                        super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
+                        return DispatchOutcome::Done;
+                    }
+                }
             };
             let params = super::http::parse_params(&path, &query);
-            let resp = crate::rt::spawn_blocking(move || {
-                crate::workspace_resources_routes::handle_list_gated(&params, skin_pass)
+            let resp = crate::rt::spawn_blocking(move || match resources_passport {
+                Some(caller) => crate::workspace_resources_routes::handle_passport(
+                    crate::workspace_resources_routes::LIST,
+                    is_post,
+                    &params,
+                    &caller,
+                ),
+                None => crate::workspace_resources_routes::handle_list_gated(&params, skin_pass),
             })
             .await
             .unwrap_or_else(|e| {

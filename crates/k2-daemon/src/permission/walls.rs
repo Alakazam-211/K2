@@ -124,6 +124,7 @@ const MAIL_ADDRESS_CAP_PARAMS: &[(&str, &[ParamFrom])] =
 
 const ANY: WallMethod = WallMethod::Any;
 const POST: WallMethod = WallMethod::Post;
+const GET: WallMethod = WallMethod::Get;
 
 const fn row(target: Target, matches: WallMatch, prefix: &'static str, method: WallMethod) -> Row {
     Row {
@@ -259,6 +260,11 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // 0.46.6: pause / resume another workspace's heartbeat.
     "heartbeat.pause-other",
     "heartbeat.resume-other",
+    // 0.47.0 (Rosson 2026-12-04): pin, unpin or list a file in another
+    // workspace's resources (an agent's own are its own, no card).
+    "resources.add-other",
+    "resources.remove-other",
+    "resources.list-other",
     // 0.46.6 (Rosson 2026-10-28): the emergency Sew rollback across a
     // schema change, for the owner (chat since the upgrade leaves the
     // live chat; K2 backs it up first).
@@ -838,6 +844,14 @@ pub(crate) const ROWS: &[Row] = &[
     row(ask("postal.link-p5", Floor::Owner), POSTAL_ASKED, "/cli/postal/link-p5", POST),
     // Another workspace's Postal address and friends: a person's.
     row(Target::Cannot { r#where: POSTAL_OTHER_WHERE }, code(403, "postal_own_workspace_only"), "/cli/postal/", ANY),
+    // 0.47.0: an agent manages its own workspace's resources; another
+    // workspace's are a person's (no card).
+    // `k2 workspace resources add|remove|list --workspace <another>` by an
+    // agent (0.47.0): its own workspace's are its own; another's is a
+    // one-time Admin card. The refusal names the workspace and the file.
+    Row { params: RESOURCES_FILE_PARAMS, ..row(ask("resources.add-other", Floor::Admin), code(403, "own_workspace_only"), "/cli/workspace/resources/add", POST) },
+    Row { params: RESOURCES_FILE_PARAMS, ..row(ask("resources.remove-other", Floor::Admin), code(403, "own_workspace_only"), "/cli/workspace/resources/remove", POST) },
+    Row { params: RESOURCES_LIST_PARAMS, ..row(ask("resources.list-other", Floor::Admin), code(403, "own_workspace_only"), "/cli/workspace/resources", GET) },
     row(ask("projects.manage", Floor::Admin), code(403, "agent_permission_off"), "/cli/", ANY),
     // `k2 agent harness` / `k2 workspace swap-canonical` on the agent's own
     // workspace (0.46.6): the refusal carries the normalized harness.
@@ -1330,6 +1344,16 @@ const POSTAL_ASKED: WallMatch = WallMatch::Held { status: 200, field: "asked", v
 
 /// Another workspace's Postal: a person's, in that workspace's tab.
 const POSTAL_OTHER_WHERE: &str = "a person does this, in that workspace's Postal tab (Settings → Workspaces → <name> → Postal)";
+
+/// Another workspace's pinned resources: a person's, in its Files drawer.
+/// `resources.add-other` / `-remove-other` / `-list-other`: the workspace
+/// and file the refusal names, else what the request named.
+const RESOURCES_FILE_PARAMS: &[(&str, &[ParamFrom])] = &[
+    ("target", &[ParamFrom::Response("/error/workspace"), ParamFrom::Query("workspace")]),
+    ("path", &[ParamFrom::Response("/error/path"), ParamFrom::Query("path")]),
+];
+const RESOURCES_LIST_PARAMS: &[(&str, &[ParamFrom])] =
+    &[("target", &[ParamFrom::Response("/error/workspace"), ParamFrom::Query("workspace")])];
 
 /// The `--why` placeholder in every Ask-with command.
 pub(crate) const WHY_PLACEHOLDER: &str = "<what you need it for>";
@@ -1976,6 +2000,10 @@ mod tests {
             (403, "POST", "/cli/voice/recording/settings", vec![], Some(json!({"startLevel":"member"})), json!({"ok":false,"code":"recording_level_needs_owner","hint":"x","error":{"code":"recording_level_needs_owner","hint":"x"}}), "voice.recording-start-level"),
             (403, "POST", "/cli/sew/recording/policy", vec![], Some(json!({"changes":{"recording.dm_enabled":true}})), json!({"ok":false,"error":{"code":"person_only","hint":"x"}}), "voice.recording-dm"),
             (403, "POST", "/cli/sew/recording/policy", vec![], Some(json!({"changes":{"recording.dm_enabled":false}})), json!({"ok":false,"error":{"code":"person_only","hint":"x"}}), "voice.recording-dm"),
+            // 0.47.0: an agent's resources verbs on another workspace.
+            (403, "POST", "/cli/workspace/resources/add", vec![("workspace", "companion"), ("path", "/w/companion/a.md")], None, json!({"ok":false,"error":{"code":"own_workspace_only","hint":"x","workspace":"companion","op":"add","path":"/w/companion/a.md"}}), "resources.add-other"),
+            (403, "POST", "/cli/workspace/resources/remove", vec![("workspace", "companion"), ("path", "/w/companion/a.md")], None, json!({"ok":false,"error":{"code":"own_workspace_only","hint":"x","workspace":"companion","op":"remove","path":"/w/companion/a.md"}}), "resources.remove-other"),
+            (403, "GET", "/cli/workspace/resources", vec![("workspace", "companion")], None, json!({"ok":false,"error":{"code":"own_workspace_only","hint":"x","workspace":"companion","op":"list"}}), "resources.list-other"),
             // 0.46.6: an agent pausing / resuming another workspace's heartbeat.
             (403, "POST", "/cli/heartbeat/enable", vec![("name", "triage"), ("enabled", "false"), ("workspace", "companion")], None, json!({"error":{"code":"other_workspace","workspace":"companion","heartbeat":"triage","enabled":false}}), "heartbeat.pause-other"),
             (403, "POST", "/cli/heartbeat/enable", vec![("name", "triage"), ("enabled", "true"), ("workspace", "companion")], None, json!({"error":{"code":"other_workspace","workspace":"companion","heartbeat":"triage","enabled":true}}), "heartbeat.resume-other"),
@@ -2140,6 +2168,43 @@ mod tests {
         assert!(teach_of(200, "POST", "/cli/postal/block", &[], None, json!({"ok":true,"asked":true})).is_none(), "block puts no card up");
         let p = teach_of(403, "GET", "/cli/postal/status", &[], None, json!({"ok":false,"error":{"code":"postal_own_workspace_only"}})).unwrap();
         assert_eq!((p["requestable"].as_bool(), p["where"].as_str()), (Some(false), Some(POSTAL_OTHER_WHERE)), "{p}");
+    }
+
+    /// 0.47.0 (Rosson: never "It can't be requested"): another workspace's
+    /// resources are a one-time Admin card, naming the workspace, the op
+    /// and the file; the refusal's names win over what the request typed.
+    #[test]
+    fn another_workspace_s_resources_ask_an_admin_card() {
+        let file = "/w/companion/notes/a b.md";
+        for (method, path, op, want) in [
+            ("POST", "/cli/workspace/resources/add", "add", "resources.add-other"),
+            ("POST", "/cli/workspace/resources/remove", "remove", "resources.remove-other"),
+            ("GET", "/cli/workspace/resources", "list", "resources.list-other"),
+        ] {
+            let mut error = json!({"code":"own_workspace_only","hint":"x","workspace":"companion","op":op});
+            if op != "list" {
+                error["path"] = json!(file);
+            }
+            let p = teach_of(403, method, path, &[("workspace", "comp"), ("path", file)], None, json!({"ok":false,"error":error})).unwrap();
+            assert_eq!(action_of(&p), want, "{path}: {p}");
+            assert_eq!(p["approvers"], "owner or admin", "{path}: {p}");
+            assert_eq!(p["params"]["target"], "companion", "{path}: {p}");
+            if op == "list" {
+                assert!(p["params"].get("path").is_none(), "{path}: {p}");
+            } else {
+                assert_eq!(p["params"]["path"], file, "{path}: {p}");
+            }
+            let file_arg = if op == "list" { String::new() } else { format!("path='{file}' ") };
+            assert_eq!(
+                p["command"].as_str().expect("command"),
+                format!("k2 permission request {want} {file_arg}target=companion --why \"<what you need it for>\""),
+                "{path}: {p}"
+            );
+        }
+        // Another route's own_workspace_only (Postal's is its own code) and
+        // a GET of add are not these cards.
+        assert!(teach_of(403, "GET", "/cli/workspace/resources/add", &[], None, json!({"error":{"code":"own_workspace_only"}}))
+            .is_none_or(|p| p["action"].as_str() != Some("resources.add-other")));
     }
 
     /// The kernel checks: no card turns them on or off.
@@ -2723,7 +2788,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 95);
+        assert_eq!(V1_ACTIONS.len(), 98);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

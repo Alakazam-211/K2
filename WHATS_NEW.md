@@ -15,6 +15,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **You can turn hover tips off:** Settings → General → Server → This computer → Show hover tips. Off, the notes that appear when you rest the pointer on a button, a name or a link stay hidden, everywhere in K2. Screen readers still read every button. On by default; this computer only, and it applies at once.
 - **A name that is cut off shows in full on hover,** even with hover tips off: tab names, the project, workspace and agent names in the nav, and the agent and branch in the top bar. An icon-only agent tab always shows its name.
 
+### Agents
+- An agent can now list, add and remove its own workspace's resources (`k5 workspace resources`).
+
 ### Fixes
 - Dragging to pan or move in a live drawing no longer stops when others edit it at the same time.
 

@@ -42,6 +42,10 @@ pub fn uds_eligible(endpoint: &str) -> bool {
         "/cli/postal/enable",
         "/cli/postal/send",
         "/cli/postal/route",
+        // 0.47.0: the agent's own workspace's resources.
+        "/cli/workspace/resources",
+        "/cli/workspace/resources/add",
+        "/cli/workspace/resources/remove",
     ];
     // Owner-only heartbeat routes, before `/cli/heartbeat/*`.
     const NOT: &[&str] = &[

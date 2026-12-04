@@ -2,6 +2,19 @@
 //!
 //! GET list; POST add/remove. Mutating routes are POST-only (GET twins 405).
 //! `workspace` is name | path | UUID via [`crate::workspace_msg::resolve_workspace`].
+//!
+//! Who may call (0.47.0, Rosson 2026-12-04: managing its own resources is
+//! part of an agent's basics):
+//!
+//! | Credential | Reach |
+//! |---|---|
+//! | owner token, a Connect login (Member+) | any workspace ([`dispatch`], [`dispatch_post`]) |
+//! | an agent's passport, a K2 shell tab's | its OWN workspace only ([`handle_passport`]); none named is its own; another is 403 `own_workspace_only` |
+//! | an App pass (`k2skn_`) | the room jail and caps (`handle_*_gated`) |
+//!
+//! Every add, whoever asks, goes through the same fence
+//! ([`workspace_resources::confine_path`]: an existing file under the
+//! workspace's root or one of its worktrees, symlinks and `..` resolved).
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -86,6 +99,135 @@ fn need_path(params: &HashMap<String, String>) -> Result<String, CliResponse> {
         ));
     }
     Ok(v)
+}
+
+pub const LIST: &str = "/cli/workspace/resources";
+pub const ADD: &str = "/cli/workspace/resources/add";
+pub const REMOVE: &str = "/cli/workspace/resources/remove";
+
+/// One of this module's three routes.
+pub fn is_route(path: &str) -> bool {
+    matches!(path, LIST | ADD | REMOVE)
+}
+
+/// The refusal for an agent naming another workspace.
+pub const OWN_WORKSPACE_ONLY: &str = "own_workspace_only";
+
+/// The route's op word (`list`, `add`, `remove`), as the refusal names it.
+pub fn op_of(path: &str) -> &'static str {
+    match path {
+        ADD => "add",
+        REMOVE => "remove",
+        _ => "list",
+    }
+}
+
+/// 403 [`OWN_WORKSPACE_ONLY`], naming what was asked: the workspace (its
+/// handle when it resolves, else as typed), the op and, for add and
+/// remove, the file as sent. The walls read these for the one-time card
+/// (`resources.add-other`, `-remove-other`, `-list-other`).
+fn own_workspace_only(own_handle: &str, route: &str, requested: &str, file: &str) -> CliResponse {
+    let workspace = crate::sidecar_routes::workspace_by_token(requested)
+        .map(|w| w.handle)
+        .unwrap_or_else(|| requested.to_string());
+    let mut error = serde_json::json!({
+        "code": OWN_WORKSPACE_ONLY,
+        "hint": format!(
+            "an agent manages only its own workspace's resources (yours is {own_handle}): \
+             leave out --workspace, or ask a person to do this in {workspace}"
+        ),
+        "workspace": workspace,
+        "op": op_of(route),
+    });
+    if route != LIST && !file.is_empty() {
+        error["path"] = serde_json::Value::String(file.to_string());
+    }
+    CliResponse {
+        status: "403 Forbidden",
+        content_type: "application/json",
+        body: serde_json::json!({ "ok": false, "error": error }).to_string(),
+    }
+}
+
+/// A person's one-time card ran this op on `workspace_id` as the person
+/// who allowed it (`permission::actions::workspace_resources`): the same
+/// handlers the owner token reaches, so the fence runs again at the click.
+pub(crate) fn run_for_person(route: &str, workspace_id: &str, file: Option<&str>) -> CliResponse {
+    let mut params = HashMap::new();
+    params.insert("workspace".to_string(), workspace_id.to_string());
+    if let Some(f) = file {
+        params.insert("path".to_string(), f.to_string());
+    }
+    match route {
+        LIST => handle_list(&params),
+        ADD => handle_add(&params),
+        REMOVE => handle_remove(&params),
+        _ => CliResponse::not_found(),
+    }
+}
+
+/// Whether `file` (as typed, or its canonical path, as remove matches it)
+/// is pinned in `workspace_id` now (the card's check).
+pub(crate) fn is_pinned(workspace_id: &str, file: &str) -> Result<bool, String> {
+    let raw = file.trim();
+    let canon = dunce::canonicalize(raw).ok().map(|c| c.to_string_lossy().to_string());
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let rows = workspace_resources::list(&conn, workspace_id).map_err(|e| e.to_string())?;
+    Ok(rows.iter().any(|r| r.file_path == raw || canon.as_deref() == Some(r.file_path.as_str())))
+}
+
+/// An agent's passport (or a K2 shell tab's, which counts as its
+/// workspace's agent): list, add and remove on its OWN workspace only.
+/// No `workspace` is its own; one that resolves to another workspace (or
+/// to none) is 403 [`OWN_WORKSPACE_ONLY`]. Only `workspace` names the
+/// target: `project` / `project_path` are the caller's own (the cell
+/// socket stamps them; the TCP CLI sends its folder there).
+pub fn handle_passport(
+    path: &str,
+    is_post: bool,
+    params: &HashMap<String, String>,
+    caller: &crate::sidecar_routes::Caller,
+) -> CliResponse {
+    use crate::sidecar_routes::Caller;
+    if !is_route(path) {
+        return CliResponse::not_found();
+    }
+    if path != LIST && !is_post {
+        return CliResponse::method_not_allowed();
+    }
+    let own_id = match caller {
+        Caller::Agent(_) | Caller::Shell { .. } => match caller.passport_project() {
+            Some(id) if !id.is_empty() => id.to_string(),
+            _ => return CliResponse::forbidden(),
+        },
+        _ => return CliResponse::forbidden(),
+    };
+    let Some(own) = crate::sidecar_routes::workspace_by_id(&own_id) else {
+        return error_response(
+            "404 Not Found",
+            "workspace_not_found",
+            "your workspace is not registered",
+        );
+    };
+    let requested = str_param(params, "workspace");
+    let requested = requested.trim();
+    if !requested.is_empty() {
+        let same = crate::sidecar_routes::workspace_by_token(requested)
+            .is_some_and(|w| w.id == own.id);
+        if !same {
+            return own_workspace_only(&own.handle, path, requested, str_param(params, "path").trim());
+        }
+    }
+    let mut pinned = params.clone();
+    pinned.remove("project");
+    pinned.remove("project_path");
+    pinned.insert("workspace".to_string(), own.id.clone());
+    match path {
+        LIST => handle_list(&pinned),
+        ADD => handle_add(&pinned),
+        _ => handle_remove(&pinned),
+    }
 }
 
 pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliResponse> {
@@ -574,6 +716,153 @@ mod tests {
         let resp = dispatch_post("/cli/workspace/resources/unknown", &p);
         assert_eq!(resp.status, "404 Not Found");
     }
+    fn agent_of(project_id: &str) -> crate::sidecar_routes::Caller {
+        crate::sidecar_routes::Caller::Agent(crate::sidecar_routes::AgentCaller {
+            project_id: project_id.to_string(),
+            map_key: Some(project_id.to_string()),
+            args: Vec::new(),
+            sandboxed: false,
+        })
+    }
+
+    fn code_of(resp: &CliResponse) -> String {
+        let v: serde_json::Value = serde_json::from_str(&resp.body).expect("json");
+        v["error"]["code"].as_str().expect("error.code").to_string()
+    }
+
+    /// 0.47.0: an agent's passport lists, adds and removes on its OWN
+    /// workspace; none named is its own, and naming its own is fine too.
+    #[test]
+    fn agent_passport_round_trip_on_its_own_workspace() {
+        let dir = unique_dir("agent-own");
+        let file = dir.join("play").join("cad-sampler.dxf");
+        touch(&file);
+        let (id, name) = insert_workspace("agent-own", dir.to_str().unwrap());
+        let agent = agent_of(&id);
+        let fp = file.to_str().unwrap();
+        // `project` is the caller's own folder (the TCP CLI sends one); it
+        // never names the target.
+        let added = ok_json(handle_passport(ADD, true, &params(&[("path", fp), ("project", "/elsewhere")]), &agent));
+        assert_eq!(added["workspaceId"], id.as_str());
+        assert_eq!(count_rows(&id), 1);
+        let listed = ok_json(handle_passport(LIST, false, &HashMap::new(), &agent));
+        assert_eq!(listed["workspaceId"], id.as_str());
+        let docs = listed["docs"].as_array().expect("docs");
+        assert_eq!(docs.len(), 1, "{listed}");
+        assert_eq!(docs[0]["filePath"], added["filePath"]);
+        let by_name = ok_json(handle_passport(LIST, false, &params(&[("workspace", name.as_str())]), &agent));
+        assert_eq!(by_name["docs"].as_array().expect("docs").len(), 1);
+        let stored = added["filePath"].as_str().expect("filePath").to_string();
+        let _ = ok_json(handle_passport(REMOVE, true, &params(&[("path", stored.as_str())]), &agent));
+        assert_eq!(count_rows(&id), 0);
+        let shell = crate::sidecar_routes::Caller::Shell { project_id: id.clone() };
+        let _ = ok_json(handle_passport(ADD, true, &params(&[("path", fp), ("workspace", id.as_str())]), &shell));
+        assert_eq!(count_rows(&id), 1, "a K2 shell tab is its workspace's agent");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// Another workspace (by name, id or path, or one that doesn't exist)
+    /// is 403 own_workspace_only for list, add and remove; nothing changes.
+    #[test]
+    fn agent_passport_on_another_workspace_is_403() {
+        let mine = unique_dir("agent-mine");
+        let theirs = unique_dir("agent-theirs");
+        let file = theirs.join("b.txt");
+        touch(&file);
+        let (my_id, _) = insert_workspace("agent-mine", mine.to_str().unwrap());
+        let (their_id, their_name) = insert_workspace("agent-theirs", theirs.to_str().unwrap());
+        let agent = agent_of(&my_id);
+        let fp = file.to_str().unwrap();
+        for target in [their_name.as_str(), their_id.as_str(), theirs.to_str().unwrap(), "no-such-workspace-xyz"] {
+            for (path, is_post) in [(ADD, true), (REMOVE, true), (LIST, false)] {
+                let r = handle_passport(path, is_post, &params(&[("workspace", target), ("path", fp)]), &agent);
+                assert_eq!(r.status, "403 Forbidden", "{path} {target}: {}", r.body);
+                assert_eq!(code_of(&r), OWN_WORKSPACE_ONLY, "{path} {target}");
+                assert!(r.body.contains("only its own workspace"), "{}", r.body);
+                // The refusal names what was asked, for the one-time card:
+                // the workspace (its handle when it resolves), the op and,
+                // for add and remove, the file as sent.
+                let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+                let handle = crate::sidecar_routes::workspace_by_id(&their_id).expect("theirs").handle;
+                let want_ws = if target == "no-such-workspace-xyz" { target } else { handle.as_str() };
+                assert_eq!(v["error"]["workspace"], want_ws, "{path} {target}: {v}");
+                assert_eq!(v["error"]["op"], op_of(path), "{path}: {v}");
+                if path == LIST {
+                    assert!(v["error"].get("path").is_none(), "{v}");
+                } else {
+                    assert_eq!(v["error"]["path"], fp, "{path}: {v}");
+                }
+            }
+        }
+        assert_eq!(count_rows(&their_id), 0);
+        // The person's door still reaches it.
+        let _ = ok_json(dispatch_post(ADD, &params(&[("workspace", their_name.as_str()), ("path", fp)])));
+        assert_eq!(count_rows(&their_id), 1);
+        let r = handle_passport(REMOVE, true, &params(&[("workspace", their_id.as_str()), ("path", fp)]), &agent);
+        assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+        assert_eq!(count_rows(&their_id), 1, "an agent's refused remove changed nothing");
+        let _ = fs::remove_dir_all(&mine);
+        let _ = fs::remove_dir_all(&theirs);
+    }
+
+    /// The person's fence holds for an agent: `..` and a symlink out of the
+    /// workspace are path_escape; nothing is written.
+    #[test]
+    fn agent_passport_path_escape_is_refused() {
+        let dir = unique_dir("agent-esc");
+        let outside = dir.parent().unwrap().join(format!("k2-wsres-agent-outside-{}", uuid::Uuid::new_v4()));
+        touch(&outside);
+        let (id, _) = insert_workspace("agent-esc", dir.to_str().unwrap());
+        let agent = agent_of(&id);
+        let via = dir.join("..").join(outside.file_name().unwrap());
+        let r = handle_passport(ADD, true, &params(&[("path", via.to_str().unwrap())]), &agent);
+        assert_eq!(r.status, "400 Bad Request", "{}", r.body);
+        assert_eq!(code_of(&r), "path_escape");
+        #[cfg(unix)]
+        {
+            let link = dir.join("link.txt");
+            std::os::unix::fs::symlink(&outside, &link).expect("symlink");
+            let r = handle_passport(ADD, true, &params(&[("path", link.to_str().unwrap())]), &agent);
+            assert_eq!(r.status, "400 Bad Request", "{}", r.body);
+            assert_eq!(code_of(&r), "path_escape");
+        }
+        assert_eq!(count_rows(&id), 0);
+        let _ = fs::remove_file(&outside);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// GET on a mutating route is 405 for a passport too; a credential
+    /// that is not a passport never gets through this door.
+    #[test]
+    fn agent_passport_get_on_mutating_routes_is_405_and_others_are_refused() {
+        let dir = unique_dir("agent-405");
+        let file = dir.join("a.csv");
+        touch(&file);
+        let (id, _) = insert_workspace("agent-405", dir.to_str().unwrap());
+        let agent = agent_of(&id);
+        let p = params(&[("path", file.to_str().unwrap())]);
+        for route in [ADD, REMOVE] {
+            let r = handle_passport(route, false, &p, &agent);
+            assert_eq!(r.status, "405 Method Not Allowed", "{route}");
+        }
+        assert_eq!(count_rows(&id), 0);
+        for caller in [
+            crate::sidecar_routes::Caller::Owner,
+            crate::sidecar_routes::Caller::WrongCredential,
+            crate::sidecar_routes::Caller::Invalid,
+            crate::sidecar_routes::Caller::Login { username: "ann".into() },
+        ] {
+            let r = handle_passport(ADD, true, &p, &caller);
+            assert_eq!(r.status, "403 Forbidden", "{caller:?}");
+        }
+        assert_eq!(count_rows(&id), 0);
+        assert_eq!(handle_passport("/cli/workspace/resources/other", true, &p, &agent).status, "404 Not Found");
+        for route in [LIST, ADD, REMOVE] {
+            assert!(crate::session_token::is_agent_verb(route), "{route} is an agent verb");
+        }
+        let _ = fs::remove_dir_all(&dir);
+    }
+
     fn insert_handled(path: &str, name: &str, handle: &str) -> String {
         let id = uuid::Uuid::new_v4().to_string();
         let db = k2_core::db::shared();

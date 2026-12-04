@@ -44,7 +44,7 @@ WORKSPACE
   workspace profile [<path>]            Read workspace agent's AGENT.md
   workspace update --field <f> --value <v>
                                         Edit workspace agent profile
-  workspace resources list|add|remove   Pin an existing file in the Files drawer
+  workspace resources list|add|remove   Pin an existing file in the Files drawer (an agent: its own workspace's)
 
 DOCS (live docs: edit the same file with people and agents; `k2 doc --help`)
   doc cat|head|tail|grep|sed -n <f>     Read the live doc (GNU flags, a subset)

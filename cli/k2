@@ -955,13 +955,16 @@ _cli_apply_auth_for_verb() {
 
 # Open verbs that still act as the caller in an agent's session: the
 # workspace verbs that list, create, open, start or change a workspace and
-# its agent profile (`k2 agent profile|update` are the same commands), and
-# `workspace triage`, which lists an inbox.
+# its agent profile (`k2 agent profile|update` are the same commands),
+# `workspace triage`, which lists an inbox, and `workspace resources`
+# (0.47.0: the agent's own workspace's pinned files).
 # Outside a session they send $TOKEN, as every Open verb does.
 _cli_verb_sends_session_passport() {
     case "${1:-} ${2:-}" in
         "workspace list"|"workspace create"|"workspace open"|"workspace launch"|"workspace profile"|"workspace update"|"workspace triage") return 0 ;;
         "agent profile"|"agent update") return 0 ;;
+        # 0.47.0: an agent manages its own workspace's resources as itself.
+        "workspace resources") return 0 ;;
     esac
     return 1
 }
@@ -3480,6 +3483,8 @@ _uds_eligible() {
         # mail. Never code, settings or owner-link (people only: TCP).
         /cli/postal/status|/cli/postal/friends|/cli/postal/invite|/cli/postal/remove|/cli/postal/block) return 0 ;;
         /cli/postal/link-p5|/cli/postal/claim|/cli/postal/decide|/cli/postal/enable|/cli/postal/send|/cli/postal/route) return 0 ;;
+        # 0.47.0: the agent's own workspace's resources (list/add/remove).
+        /cli/workspace/resources|/cli/workspace/resources/add|/cli/workspace/resources/remove) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -81815,11 +81820,16 @@ FOLDER TRUST (who may start AI tools in a folder; k2 workspace trust --help)
                                     Owner: Trust it / Always / Don't trust
   trust reset <folder>              Owner: back to undecided
 
-WORKSPACE RESOURCES
+WORKSPACE RESOURCES (an agent manages its own workspace's, as itself)
   resources list [--json]           Files pinned in the Files drawer for this workspace
-  resources add <file> [--json]     Pin an existing file (absolute path from this cwd)
+  resources add <file> [--json]     Pin an existing file inside the workspace
+                                    (absolute path from this cwd)
   resources remove <file> [--json]  Unpin that file
-  --workspace / --project <path>    Override the workspace (default: this one)
+  --workspace / --project <path>    Override the workspace (default: this one; in
+                                    an agent's session, the agent's own). An agent
+                                    naming another workspace is refused; with its
+                                    permission cards on, it asks an admin once
+                                    (the refusal's Ask with: line)
 
 API / HOST-SESSIONS
   api-guest-policy get <ws>         Show owner guest policy (default if unset)
@@ -87306,10 +87316,16 @@ cmd_workspace_resources() {
             exit 2
             ;;
     esac
-    if [ -z "$ws" ]; then
+    # 0.47.0: in an agent's session (its passport, this machine) no
+    # --workspace means the agent's own: none is sent and the daemon takes
+    # it from the passport. Elsewhere it is this folder's workspace.
+    local own=0
+    if [ -z "$ws" ] && [ -n "$(_hook_sock)" ] && [ -n "${SCOPED_TOKEN:-}" ] && ! _cli_skip_uds; then
+        own=1
+    elif [ -z "$ws" ]; then
         ws="$PROJECT"
     fi
-    if [ -z "$ws" ]; then
+    if [ "$own" = 0 ] && [ -z "$ws" ]; then
         echo "workspace: missing workspace (name | path | UUID)" >&2
         exit 1
     fi
@@ -87321,7 +87337,11 @@ cmd_workspace_resources() {
                 echo "Usage: k2 workspace resources list [--workspace <path>] [--json]" >&2
                 exit 2
             fi
-            raw=$(cli_send cli_request "/cli/workspace/resources" "workspace=$(urlencode "$ws")")
+            if [ "$own" = 1 ]; then
+                raw=$(cli_send cli_request "/cli/workspace/resources")
+            else
+                raw=$(cli_send cli_request "/cli/workspace/resources" "workspace=$(urlencode "$ws")")
+            fi
             ;;
         add|remove)
             if [ -z "$file" ]; then
@@ -87331,9 +87351,13 @@ cmd_workspace_resources() {
             local abs
             abs="$(_workspace_resources_abs "$file")"
             local endpoint="/cli/workspace/resources/${sub}"
-            raw=$(cli_send cli_post_form "$endpoint" \
-                "workspace=$(urlencode "$ws")" \
-                "path=$(urlencode "$abs")")
+            if [ "$own" = 1 ]; then
+                raw=$(cli_send cli_post_form "$endpoint" "path=$(urlencode "$abs")")
+            else
+                raw=$(cli_send cli_post_form "$endpoint" \
+                    "workspace=$(urlencode "$ws")" \
+                    "path=$(urlencode "$abs")")
+            fi
             ;;
     esac
     printf '%s' "$raw" | MODE="$mode" WANT_JSON="$json" _workspace_resources_emit
@@ -87580,7 +87604,7 @@ WORKSPACE
   workspace profile [<path>]            Read workspace agent's AGENT.md
   workspace update --field <f> --value <v>
                                         Edit workspace agent profile
-  workspace resources list|add|remove   Pin an existing file in the Files drawer
+  workspace resources list|add|remove   Pin an existing file in the Files drawer (an agent: its own workspace's)
 
 DOCS (live docs: edit the same file with people and agents; `k2 doc --help`)
   doc cat|head|tail|grep|sed -n <f>     Read the live doc (GNU flags, a subset)

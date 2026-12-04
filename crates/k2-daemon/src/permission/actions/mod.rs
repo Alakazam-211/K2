@@ -45,6 +45,7 @@
 //! | `llm_refresh.rs` | 0.46.17 | `llm.tokens-refresh` (a person rechecks the server's LLM tokens, as `k2 llm tokens refresh`) |
 //! | `mail_address_cap.rs` | 0.46.18 | `mail.address-cap` (set or clear a workspace's hosted mail address cap, as `k2 hostmail config --address-cap`) |
 //! | `isolation_layout.rs` | Agent Isolation M2 B4 | `agent.isolation-layout` (a root-owned scope for every agent session; the owner's, with this computer's owner check) |
+//! | `workspace_resources.rs` | 0.47.0 | `resources.add-other`, `resources.remove-other`, `resources.list-other` (a person pins, unpins or lists a file in another workspace's resources for the agent, once) |
 //!
 //! Rules for every `apply` (§6.4, C15): call the Settings route's **entry**
 //! with the answerer as the actor, so the route's own floor check runs
@@ -93,6 +94,7 @@ pub(crate) mod vault_grant_compute;
 pub(crate) mod vault_owner_confirm;
 pub(crate) mod vault_send;
 pub(crate) mod workbench;
+pub(crate) mod workspace_resources;
 
 /// The asking side, fixed at request time.
 #[derive(Debug, Clone, PartialEq)]
@@ -239,6 +241,7 @@ pub(crate) fn all() -> Vec<Registered> {
     out.extend(llm_refresh::actions());
     out.extend(mail_address_cap::actions());
     out.extend(isolation_layout::actions());
+    out.extend(workspace_resources::actions());
     out
 }
 
@@ -284,6 +287,7 @@ pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
     out.extend(llm_refresh::not_cardable());
     out.extend(mail_address_cap::not_cardable());
     out.extend(isolation_layout::not_cardable());
+    out.extend(workspace_resources::not_cardable());
     out
 }
 

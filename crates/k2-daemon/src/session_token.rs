@@ -808,6 +808,13 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // and refuses a name. `/cli/agent/handle` is NOT here (people and
         // App passes with agent:handle only).
         "/cli/agent/identity",
+        // 0.47.0 `k2 workspace resources` (Rosson 2026-12-04: part of an
+        // agent's basics): list, add and remove its OWN workspace's pinned
+        // files. The handler pins the workspace to the passport (another
+        // is 403 own_workspace_only) and fences the path as for a person.
+        "/cli/workspace/resources",
+        "/cli/workspace/resources/add",
+        "/cli/workspace/resources/remove",
         // 0.45.7: `k2 publish status` / `subdomain create|target|rm` from
         // an agent — the daemon makes the control-plane call with the
         // token it holds. `connect_proxy` admits a passport for its OWN

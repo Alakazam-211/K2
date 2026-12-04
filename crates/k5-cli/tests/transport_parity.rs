@@ -1267,6 +1267,10 @@ fn the_cell_socket_serves_the_shell_s_routes() {
         "/cli/postal/send/x",
         "/cli/agents/list",
         "/cli/whoami",
+        "/cli/workspace/resources",
+        "/cli/workspace/resources/add",
+        "/cli/workspace/resources/remove",
+        "/cli/workspace/resources/other",
         "",
     ];
     let k2 = common::cli_script();

@@ -25,11 +25,16 @@ FOLDER TRUST (who may start AI tools in a folder; k2 workspace trust --help)
                                     Owner: Trust it / Always / Don't trust
   trust reset <folder>              Owner: back to undecided
 
-WORKSPACE RESOURCES
+WORKSPACE RESOURCES (an agent manages its own workspace's, as itself)
   resources list [--json]           Files pinned in the Files drawer for this workspace
-  resources add <file> [--json]     Pin an existing file (absolute path from this cwd)
+  resources add <file> [--json]     Pin an existing file inside the workspace
+                                    (absolute path from this cwd)
   resources remove <file> [--json]  Unpin that file
-  --workspace / --project <path>    Override the workspace (default: this one)
+  --workspace / --project <path>    Override the workspace (default: this one; in
+                                    an agent's session, the agent's own). An agent
+                                    naming another workspace is refused; with its
+                                    permission cards on, it asks an admin once
+                                    (the refusal's Ask with: line)
 
 API / HOST-SESSIONS
   api-guest-policy get <ws>         Show owner guest policy (default if unset)

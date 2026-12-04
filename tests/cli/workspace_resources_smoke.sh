@@ -126,15 +126,24 @@ fi
 
 # shellcheck disable=SC1090
 eval "$(sed -n '/^_uds_eligible()/,/^}/p' "$K2_CLI")"
+# 0.47.0: an agent manages its own workspace's resources over its cell
+# socket, as itself (its passport, never the owner token from disk).
 for endpoint in /cli/workspace/resources /cli/workspace/resources/add /cli/workspace/resources/remove; do
     if _uds_eligible "$endpoint"; then
-        echo "  FAIL: $endpoint must not be UDS-eligible" >&2
-        fail=$((fail + 1))
-    else
-        echo "  PASS: $endpoint not UDS-eligible"
+        echo "  PASS: $endpoint is UDS-eligible"
         pass=$((pass + 1))
+    else
+        echo "  FAIL: $endpoint must be UDS-eligible" >&2
+        fail=$((fail + 1))
     fi
 done
+if _cli_verb_sends_session_passport workspace resources; then
+    echo "  PASS: workspace resources sends the session's passport"
+    pass=$((pass + 1))
+else
+    echo "  FAIL: workspace resources must send the session's passport in a session" >&2
+    fail=$((fail + 1))
+fi
 
 echo "== abs =="
 # shellcheck disable=SC1090

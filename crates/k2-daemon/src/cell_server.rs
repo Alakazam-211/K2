@@ -913,6 +913,13 @@ mod unix_impl {
                     Err(r) => from_cli(r),
                 }
             }
+            // 0.47.0 `k2 workspace resources`: this passport's own
+            // workspace's pinned files (another workspace is 403
+            // own_workspace_only; the path fence is the person's).
+            p if crate::workspace_resources_routes::is_route(p) => {
+                let caller = crate::sidecar_routes::caller_from_session(this_session_id, principal);
+                from_cli(crate::workspace_resources_routes::handle_passport(p, is_post, params, &caller))
+            }
             // Changes tab v1 (`k2 changes`): git status/diff/stage/commit/
             // discard on THIS passport's own workspace only. The workspace
             // comes from the passport, never the request; the handler

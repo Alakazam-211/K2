@@ -1024,6 +1024,49 @@ fn triage_remove_resources_preview() {
             1,
             1,
         ),
+        // 0.47.0: an agent's own workspace's resources, over its cell
+        // socket with its passport; no --workspace sends none (the daemon
+        // takes the passport's own).
+        with(
+            with_passport(&[("K2_HOOK_SOCK", "{sock}")]),
+            case(
+                "resources list: the cell socket, the agent's own",
+                &["resources", "list"],
+                &[],
+                vec![ok(r#"{"ok":true,"docs":[{"fileName":"a.md","filePath":"/p/a.md"}]}"#)],
+                port_only,
+                0,
+                1,
+            ),
+        ),
+        with(
+            with_passport(&[("K2_HOOK_SOCK", "{sock}")]),
+            case(
+                "resources add: the cell socket, the agent's own",
+                &["resources", "add", "/srv/ws1/notes.md"],
+                &[],
+                vec![ok(r#"{"ok":true,"filePath":"/srv/ws1/notes.md"}"#)],
+                port_only,
+                0,
+                1,
+            ),
+        ),
+        with(
+            with_passport(&[("K2_HOOK_SOCK", "{sock}")]),
+            case(
+                "resources remove --workspace: another workspace, refused",
+                &["resources", "remove", "/srv/ws2/b.md", "--workspace", "ws2"],
+                &[],
+                vec![Reply::Answer(
+                    403,
+                    r#"{"ok":false,"error":{"code":"own_workspace_only","hint":"an agent manages only its own workspace's resources (yours is ws1)"}}"#
+                        .into(),
+                )],
+                port_only,
+                1,
+                1,
+            ),
+        ),
         stop("resources: no verb", &["resources"], 2),
         stop("resources: a verb it doesn't know", &["resources", "move"], 2),
         stop("resources list: a file", &["resources", "list", "a.md"], 2),

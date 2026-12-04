@@ -1056,10 +1056,16 @@ cmd_workspace_resources() {
             exit 2
             ;;
     esac
-    if [ -z "$ws" ]; then
+    # 0.47.0: in an agent's session (its passport, this machine) no
+    # --workspace means the agent's own: none is sent and the daemon takes
+    # it from the passport. Elsewhere it is this folder's workspace.
+    local own=0
+    if [ -z "$ws" ] && [ -n "$(_hook_sock)" ] && [ -n "${SCOPED_TOKEN:-}" ] && ! _cli_skip_uds; then
+        own=1
+    elif [ -z "$ws" ]; then
         ws="$PROJECT"
     fi
-    if [ -z "$ws" ]; then
+    if [ "$own" = 0 ] && [ -z "$ws" ]; then
         echo "workspace: missing workspace (name | path | UUID)" >&2
         exit 1
     fi
@@ -1071,7 +1077,11 @@ cmd_workspace_resources() {
                 echo "Usage: k2 workspace resources list [--workspace <path>] [--json]" >&2
                 exit 2
             fi
-            raw=$(cli_send cli_request "/cli/workspace/resources" "workspace=$(urlencode "$ws")")
+            if [ "$own" = 1 ]; then
+                raw=$(cli_send cli_request "/cli/workspace/resources")
+            else
+                raw=$(cli_send cli_request "/cli/workspace/resources" "workspace=$(urlencode "$ws")")
+            fi
             ;;
         add|remove)
             if [ -z "$file" ]; then
@@ -1081,9 +1091,13 @@ cmd_workspace_resources() {
             local abs
             abs="$(_workspace_resources_abs "$file")"
             local endpoint="/cli/workspace/resources/${sub}"
-            raw=$(cli_send cli_post_form "$endpoint" \
-                "workspace=$(urlencode "$ws")" \
-                "path=$(urlencode "$abs")")
+            if [ "$own" = 1 ]; then
+                raw=$(cli_send cli_post_form "$endpoint" "path=$(urlencode "$abs")")
+            else
+                raw=$(cli_send cli_post_form "$endpoint" \
+                    "workspace=$(urlencode "$ws")" \
+                    "path=$(urlencode "$abs")")
+            fi
             ;;
     esac
     printf '%s' "$raw" | MODE="$mode" WANT_JSON="$json" _workspace_resources_emit

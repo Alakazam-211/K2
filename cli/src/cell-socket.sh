@@ -134,6 +134,8 @@ _uds_eligible() {
         # mail. Never code, settings or owner-link (people only: TCP).
         /cli/postal/status|/cli/postal/friends|/cli/postal/invite|/cli/postal/remove|/cli/postal/block) return 0 ;;
         /cli/postal/link-p5|/cli/postal/claim|/cli/postal/decide|/cli/postal/enable|/cli/postal/send|/cli/postal/route) return 0 ;;
+        # 0.47.0: the agent's own workspace's resources (list/add/remove).
+        /cli/workspace/resources|/cli/workspace/resources/add|/cli/workspace/resources/remove) return 0 ;;
         *) return 1 ;;
     esac
 }

@@ -32,7 +32,9 @@ export interface ConfirmStepProps {
    *  setup, the server switch, one agent's): the person's own sign-in
    *  password, never the vault one.
    *  `agents-nopasswd`: turning on "Agents can use sudo without a password"
-   *  (Settings → General → Advanced; secretId `agents-nopasswd:on`). */
+   *  (Settings → General → Advanced; secretId `agents-nopasswd:on`).
+   *  `sudo-run`: a `sudo.run` permission card's Allow (one root command,
+   *  once; secretId = the request's display id). */
   action:
     | 'source-secret'
     | 'source-batch'
@@ -56,6 +58,7 @@ export interface ConfirmStepProps {
     | 'admin-agents'
     | 'admin-agent'
     | 'agents-nopasswd'
+    | 'sudo-run'
   /** The source id, the batch hash, or the guest-rooms change's id. */
   secretId: string
   /** Shown in the Mac's sheet ("source secret deploys"). */

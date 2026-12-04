@@ -36,12 +36,21 @@ command -v python3 >/dev/null || { echo "FAIL: python3 is required" >&2; exit 1;
 
 WORK="$(mktemp -d -t k2-sudo-cli-XXXXXX)"
 STUB_PID=""
+DONE=0
 cleanup() {
+    local rc=$?
+    # Every way out but the end of the script (a set -e or set -u stop, a
+    # stub that never started) is a failure, whatever $? the shell left.
+    if [ "$DONE" != 1 ] && [ "$rc" = 0 ]; then
+        echo "FAIL: sudo_cli stopped early" >&2
+        rc=1
+    fi
     if [ -n "$STUB_PID" ]; then
         kill "$STUB_PID" 2>/dev/null || true
         wait "$STUB_PID" 2>/dev/null || true
     fi
     rm -rf "$WORK"
+    exit "$rc"
 }
 trap cleanup EXIT
 mkdir -p "$WORK/home/.k2"
@@ -58,7 +67,7 @@ def done(exit=0, out="", err="", **kw):
          "exit": exit, "timedOut": False, "stopped": False, "stdout": cap(out), "stderr": cap(err), "notices": []}
     d.update(kw)
     return d
-RUNNING = {"longinstall": "rr_0000000000000001", "hang": "rr_0000000000000003"}
+RUNNING = {"longinstall": "rr_0000000000000001", "hang": "rr_0000000000000003", "brokeninstall": "rr_0000000000000004"}
 polls = {}
 class H(BaseHTTPRequestHandler):
     def _reply(self, code, obj):
@@ -84,7 +93,9 @@ class H(BaseHTTPRequestHandler):
             time.sleep(0.2)
             if rid == RUNNING["longinstall"] and n >= 1:
                 return self._reply(200, done(0, "installed\n"))
-            return self._reply(202, {"status": "running", "id": rid})
+            if rid == RUNNING["brokeninstall"]:
+                return self._reply(502, {"status": "refused", "code": "root_run_failed", "message": "the root helper refused it"})
+            return self._reply(200, {"status": "running", "id": rid, "kind": "packages", "approval": "install"})
         if path == "/cli/sudo/log":
             # auth_audit rows, as the daemon keeps them.
             return self._reply(200, {"rows": [
@@ -112,12 +123,13 @@ class H(BaseHTTPRequestHandler):
             if w == "-V":
                 return self._reply(200, {"status": "passthrough", "notices": ["sudo: the owner turned on sudo without a password; logged"]})
             if w in RUNNING:
-                return self._reply(202, {"status": "running", "id": RUNNING[w]})
+                return self._reply(200, {"status": "running", "id": RUNNING[w], "kind": "packages", "approval": "install"})
             if w == "useradd":
                 return self._reply(403, {"status": "refused", "code": "sudo_needs_person", "message": "useradd isn\u0027t an install, so it needs a person",
                                          "permission": {"requestable": True, "tail": "permission request sudo.run argv=\u0027useradd bob\u0027 --why WHY"}})
             if w == "fenced":
-                return self._reply(403, {"status": "refused", "code": "no_root_fenced", "message": "This agent is fenced; root is off"})
+                return self._reply(403, {"status": "refused", "code": "no_root_fenced", "message": "This agent is fenced; root is off",
+                                         "permission": {"rule": True, "where": "the owner turns this agent\u0027s fence off"}})
             if w == "false7":
                 return self._reply(200, done(7, "", "it failed\n"))
             if w == "slow":
@@ -204,7 +216,7 @@ k2s sudo fenced >/dev/null 2>"$WORK/err"; rc=$?
 set -e
 [ "$rc" = 3 ] && pass "fenced exits 3" || bad "fenced exit $rc"
 case "$(cat "$WORK/err")" in *"This agent is fenced; root is off"*"[no_root_fenced]"*) pass "fenced says why" ;; *) bad "fenced: $(cat "$WORK/err")" ;; esac
-case "$(cat "$WORK/err")" in *"Ask with"*) bad "fenced has a line to ask with" ;; *) pass "fenced: nothing to ask" ;; esac
+[ "$(cat "$WORK/err")" = "sudo: This agent is fenced; root is off [no_root_fenced]" ] && pass "fenced: the message only (no Ask with, no It can't be requested)" || bad "fenced stderr: $(cat "$WORK/err")"
 set +e
 k2s sudo useradd bob >/dev/null 2>"$WORK/err"; rc=$?
 set -e
@@ -225,6 +237,11 @@ out="$(k2s sudo longinstall 2>"$WORK/err")"; rc=$?
 set -e
 [ "$rc" = 0 ] && [ "$out" = "installed" ] && pass "running, then its output and exit" || bad "longinstall exit $rc: $out $(cat "$WORK/err")"
 case "$(grep -c 'GET /cli/sudo/status?id=rr_0000000000000001&wait=25' "$WORK/requests.log")" in 2) pass "long-polls status with wait=25" ;; *) bad "status polls: $(grep -c 'sudo/status' "$WORK/requests.log")" ;; esac
+grep -q 'sudo/cancel' "$WORK/requests.log" && bad "a run that ended was cancelled" || pass "a run that ends is never cancelled"
+set +e
+k2s sudo brokeninstall >/dev/null 2>"$WORK/err"; rc=$?
+set -e
+[ "$rc" = 1 ] && [ "$(cat "$WORK/err")" = "sudo: the root helper refused it [root_run_failed]" ] && pass "a 502 from status: its words, exit 1" || bad "brokeninstall exit $rc: $(cat "$WORK/err")"
 
 # TERM while it runs: it is stopped.
 # exec: $! is the CLI itself, not a subshell around it.
@@ -302,6 +319,7 @@ k2s server-login setup >/dev/null 2>&1
 set -e
 [ "$(last_tok)" = "Bearer passport-9f1" ] && pass "server-login in a session sends the passport (the daemon refuses an agent)" || bad "server-login credential: $(last_tok)"
 
+DONE=1
 if [ "$fail" != 0 ]; then
     echo "FAIL: sudo_cli" >&2
     exit 1

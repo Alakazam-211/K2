@@ -90,6 +90,7 @@ import { AgentsManageOrgChartToggle } from './AgentsManageOrgChartToggle'
 import { ADMIN_AGENTS_FEATURE, ADMIN_AGENT_LABEL, AgentAdminAgentToggle } from './AgentAdminAgentToggle'
 import { AgentsReadTranscriptsToggle } from './AgentsReadTranscriptsToggle'
 import { AgentsVirtualDesktopToggle } from './AgentsVirtualDesktopToggle'
+import { AgentRootRow } from './AgentRootRow'
 import { useGardenAccessSwitchStore } from '@/lib/zen/garden-access-api'
 import { modelSuggestionsForAgent } from '@/lib/model-choices'
 import { WorkspaceSettingsPage } from './WorkspaceSettingsPage'
@@ -1862,6 +1863,9 @@ function ProjectDetail({
                   <AgentsOperateComputeToggle project={project} />
                   <AgentsManageComputeToggle project={project} />
                 </SettingsGroup>
+                {/* 0.47.1 (prd-agent-toolchains-v1): read-only; "No root: fenced"
+                    when its fence is on. Hides itself where it can't be read. */}
+                <AgentRootRow workspaceId={project.id} scope={primaryScope()} />
                 {/* Virtual desktops (prd-linux-virtual-desktop-v1 LD-38): only on a
                     Linux server that has them; the row hides itself elsewhere. */}
                 {primaryScope().serverSupports(VIRTUAL_DESKTOP_FEATURE) ? (

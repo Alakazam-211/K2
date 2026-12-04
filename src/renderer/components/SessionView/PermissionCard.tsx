@@ -385,6 +385,8 @@ type CardConfirmAction =
   | 'voice-recording-dm'
   | 'vault-owner-confirm'
   | 'agent-access-on'
+  /** 0.47.1: a `sudo.run` card (one root command, once; secretId = the request). */
+  | 'sudo-run'
 
 /** The password-reset card's Allow, by the mode the agent asked for. */
 const REVEAL_ALLOW_LABEL: Record<RevealMode, string> = {
@@ -417,7 +419,8 @@ function confirmActionOf(action: string | undefined): CardConfirmAction | null {
     action === 'voice-recording-start-level' ||
     action === 'voice-recording-dm' ||
     action === 'vault-owner-confirm' ||
-    action === 'agent-access-on'
+    action === 'agent-access-on' ||
+    action === 'sudo-run'
     ? action
     : null
 }

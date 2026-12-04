@@ -145,7 +145,11 @@ export default function UsageButton(): React.JSX.Element {
       if (!rootRef.current?.contains(ev.target as Node)) setOpen(false)
     }
     function onKey(ev: KeyboardEvent) {
-      if (ev.key === 'Escape') setOpen(false)
+      if (ev.key !== 'Escape') return
+      // Claimed, like the anchored menu's: only the menu closes.
+      ev.preventDefault()
+      ev.stopPropagation()
+      setOpen(false)
     }
     document.addEventListener('mousedown', onPointer)
     document.addEventListener('keydown', onKey)

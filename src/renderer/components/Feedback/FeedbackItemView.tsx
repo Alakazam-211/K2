@@ -79,6 +79,7 @@ import { briefColumnStyle, readBriefTokens } from './brief-srcdoc'
 import { ResizeEdge } from '@/components/Layout/ResizeEdge'
 import { ProjectStateCard, StateCanvas, StateRetry } from '@/components/Projects/StateCard'
 import { PROJECT_BAR_ROW_HEIGHT } from '@/components/Projects/project-bar-height'
+import { anchoredMenuOpen } from '@/hooks/anchored-menu-open'
 import { useTip } from '@/lib/tip'
 
 interface FeedbackItemViewProps {
@@ -366,12 +367,14 @@ export function FeedbackItemView({
   }
 
   // Esc closes the drawer first (the board's Esc then closes the ticket).
-  // Not while the kept page is hidden: the drawer stays as it was.
+  // Not while the kept page is hidden: the drawer stays as it was. An open
+  // menu takes the Esc first, and an Esc already claimed is left be.
   const pageHidden = useKeptPageHidden()
   useEffect(() => {
     if (pageHidden || !(asDrawer && drawerOpen)) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      if (document.querySelector('[data-k2-menu]') || anchoredMenuOpen()) return
       if ((e.target as HTMLElement | null)?.tagName === 'TEXTAREA') return
       e.preventDefault()
       e.stopPropagation()

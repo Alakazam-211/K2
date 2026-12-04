@@ -290,6 +290,9 @@ function ServerSwitcherBody({
     const releaseOutsideClick = retainServerSwitcherOutsideClick()
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
+        // Claimed, so the page under it (Library, Settings) stays open.
+        e.preventDefault()
+        e.stopPropagation()
         closeServerSwitcherRestoringFocus()
       }
     }

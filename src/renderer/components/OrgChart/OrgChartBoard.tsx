@@ -219,11 +219,11 @@ export function OrgChartBoard({
       })
   }
 
-  // Esc closes the org view.
+  // Esc closes the org view, unless a menu over it already took that Esc.
   useEffect(() => {
     if (!openOrg) return
     const key = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setOpenOrg(null)
+      if (e.key === 'Escape' && !e.defaultPrevented) setOpenOrg(null)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)

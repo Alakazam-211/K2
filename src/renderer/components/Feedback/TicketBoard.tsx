@@ -67,6 +67,7 @@ import { useTicketMe } from './useTicketMe'
 import { initialTicketScope, writeLastTicketTab } from '@/lib/ticket-open-pref'
 import { DrawerToggleButton } from '@/components/Layout/DrawerTabBarToggle'
 import { useKeptPageHidden } from '@/contexts/KeptPageContext'
+import { anchoredMenuOpen } from '@/hooks/anchored-menu-open'
 import { TicketClockContext, TicketNow, useTicketClock } from './ticket-clock'
 
 export interface TicketBoardProps {
@@ -167,12 +168,12 @@ export function TicketBoard({
     if (pageHidden) return
     if (selectedId === null && !listOverlay) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.defaultPrevented) return
       if (document.querySelector('[data-testid="brief-overlay"]')) return
       if (document.querySelector('[data-ticket-discussion-drawer]')) return
-      // An open menu (a status menu, the assignees, the workspace filter)
-      // closes on this Esc, not the ticket.
-      if (document.querySelector('[data-k2-menu]')) return
+      // An open menu (a status menu, the assignees, the workspace filter,
+      // a top-bar menu) closes on this Esc, not the ticket.
+      if (document.querySelector('[data-k2-menu]') || anchoredMenuOpen()) return
       // The answer box closes itself on Esc; keep the ticket open.
       if ((e.target as HTMLElement | null)?.tagName === 'TEXTAREA') return
       // The search field clears its text on Esc first (SearchField).

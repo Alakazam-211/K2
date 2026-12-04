@@ -9,8 +9,9 @@
 //   click. A popover rendered in a portal is inside when its ref is passed.
 // - pointerdown, not click: it covers mouse, pen and touch, and fires
 //   before the trigger's click.
-// - Esc is caught on window in the capture phase and stopped, so one press
-//   closes the popover and not what it sits on (an open ticket, Settings).
+// - Esc is caught on window in the capture phase and claimed (stopped and
+//   default-prevented), so one press closes the popover and not what it
+//   sits on (an open ticket, Settings).
 // - `onClose` gets why it closed: on 'escape' a caller can hand focus back
 //   to its trigger; on 'outside' the press already put focus where it went.
 //
@@ -43,6 +44,7 @@ export function useDismiss(
     }
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
+      e.preventDefault()
       e.stopPropagation()
       onCloseRef.current('escape')
     }

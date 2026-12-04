@@ -17,6 +17,8 @@ export function useDismissOnOutside(target: Target | readonly Target[], open: bo
     }
     const onKey = (e: KeyboardEvent): void => {
       if (e.key !== 'Escape') return
+      // Claimed: what the menu sits on doesn't close on the same press.
+      e.preventDefault()
       e.stopPropagation()
       close()
     }

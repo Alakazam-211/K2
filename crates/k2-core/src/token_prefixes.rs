@@ -1,6 +1,9 @@
-//! Every prefix of a K2-issued secret: the one list each redaction and
-//! secret check reads (tool lines, App request paths, App refusal lines,
-//! the product-feedback scrub, secret paths, permission cards).
+//! Every prefix of a secret K2 issues or carries: the one list each
+//! redaction and secret check reads (tool lines, App request paths, App
+//! refusal lines, the product-feedback scrub, secret paths, permission
+//! cards). Lists that *accept* or *allow* a token (the voice signalling
+//! door's bearers, what a vault handoff refuses to carry) stay narrow and
+//! are checked against this one in their tests.
 //!
 //! A new kind of token gets its prefix here, and every one of those lists
 //! covers it at once. Not here: prefixes that name something public or
@@ -48,7 +51,18 @@ pub const ALL: &[&str] = &[
     // already covers them.
     "k2mfa_",
     "k2sso_",
+    // Sew, K2's chat engine: a member's session and a call credential.
+    // Sew mints them; K2 holds them and passes them on (Home chat, the
+    // voice signalling door).
+    "sews_",
+    "sewcc_",
 ];
+
+/// The characters a secret sits behind inside one word: a path or query
+/// (`/x?t=<tok>&u=…#<tok>`), a `key:value` or list (`id:<tok>`,
+/// `a,<tok>`), JSON with no spaces (`{"t":"<tok>"}`). A list that matches
+/// prefixes word by word also checks each piece between these.
+pub const JOINS: &[char] = &['/', '?', '&', '#', '=', ':', ',', ';', '"', '\'', '{', '}', '[', ']', '(', ')', '<', '>', '`'];
 
 /// Does `s` start with a K2 secret prefix? Returns it.
 pub fn prefix_of(s: &str) -> Option<&'static str> {
@@ -76,8 +90,10 @@ mod tests {
     #[test]
     fn each_prefix_once_shaped_k2_and_none_starts_another() {
         for (i, p) in ALL.iter().enumerate() {
-            assert!(p.starts_with("k2") && p.ends_with('_') && p.len() >= 4, "{p}");
-            assert!(p[2..p.len() - 1].bytes().all(|b| b.is_ascii_lowercase()), "{p}: lowercase letters between k2 and _");
+            let head = if p.starts_with("k2") { "k2" } else { "sew" };
+            assert!(p.starts_with(head) && p.ends_with('_') && p.len() > head.len() + 1, "{p}: k2… or Sew's sew…");
+            assert!(p[head.len()..p.len() - 1].bytes().all(|b| b.is_ascii_lowercase()), "{p}: lowercase letters before _");
+            assert!(!p.contains(JOINS), "{p}: a join character would split the token");
             for (j, q) in ALL.iter().enumerate() {
                 if i != j {
                     assert!(!q.starts_with(p), "{p} starts {q}: a list matching the first would miss the rest");

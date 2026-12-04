@@ -180,3 +180,12 @@ async fn an_unreachable_engine_is_a_502_without_the_token() {
     assert!(out.starts_with("HTTP/1.1 502") && out.contains("voice_unavailable"), "{out}");
     assert!(!out.contains(JWT) && !out.contains("join_request"), "{out}");
 }
+
+/// Every bearer prefix this door keeps off the native engine is in the
+/// redaction registry, so a token it handles is redacted everywhere else.
+#[test]
+fn every_door_prefix_is_in_the_redaction_registry() {
+    for p in K2_PREFIXES {
+        assert!(k2_core::token_prefixes::ALL.contains(p), "{p} is a bearer this door knows, but redaction lists don't cover it");
+    }
+}

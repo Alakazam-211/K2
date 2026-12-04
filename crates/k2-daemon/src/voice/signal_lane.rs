@@ -53,6 +53,9 @@ pub const PATH: &str = "/rtc/v1";
 /// Longest token K2 passes on.
 const MAX_TOKEN: usize = 8 * 1024;
 /// K2's own bearer prefixes: an App pass, a Sew session, a call credential.
+/// Kept narrow on purpose: it decides which heads stay off the native
+/// engine. Redaction never reads this list; it reads
+/// `k2_core::token_prefixes::ALL`, and a test checks each entry is there.
 pub const K2_PREFIXES: &[&str] = &["k2skn_", "sews_", "sewcc_"];
 /// The headers that cross besides the bearer, the upgrade and K2's XFF.
 const FORWARD: &[&str] = &["sec-websocket-key", "sec-websocket-version", "sec-websocket-extensions", "user-agent"];

@@ -213,17 +213,31 @@ fn k2_credential(w: &str) -> bool {
     crate::token_prefixes::prefix_of(w).is_some_and(|p| w.len() >= p.len() + 6)
 }
 
-/// `w` with each K2 secret in it replaced: `w` itself, or a segment of a
-/// path or URL (`/_k2/transfers/<token>`). `None` when it holds none.
+/// `w` with each K2 secret in it replaced: `w` itself, or any piece of it
+/// between [`crate::token_prefixes::JOINS`] (a path segment
+/// `/_k2/transfers/<token>`, a query or fragment `?t=<token>`, `#<token>`,
+/// `id:<token>`, `a,<token>`, JSON `{"t":"<token>"}`). `None` when it
+/// holds none.
 fn k2_swept(w: &str) -> Option<String> {
     if k2_credential(w) {
         return Some("[k2-credential]".into());
     }
-    if !w.contains('/') {
-        return None;
+    let mut out = String::with_capacity(w.len());
+    let mut hit = false;
+    for piece in w.split_inclusive(crate::token_prefixes::JOINS) {
+        let (seg, join) = match piece.char_indices().last() {
+            Some((i, c)) if crate::token_prefixes::JOINS.contains(&c) => piece.split_at(i),
+            _ => (piece, ""),
+        };
+        if k2_credential(seg) {
+            hit = true;
+            out.push_str("[k2-credential]");
+        } else {
+            out.push_str(seg);
+        }
+        out.push_str(join);
     }
-    let swept = w.split('/').map(|seg| if k2_credential(seg) { "[k2-credential]" } else { seg }).collect::<Vec<_>>().join("/");
-    (swept != w).then_some(swept)
+    hit.then_some(out)
 }
 
 /// One word's core → its replacement, or `None` to keep it.
@@ -480,7 +494,9 @@ mod tests {
     }
 
     /// This text leaves the box: every K2 token prefix in the registry is
-    /// scrubbed, alone, after `=` and inside a URL's path.
+    /// scrubbed wherever it sits in a word: alone, after `=`, in a URL's
+    /// path, query or fragment, after `:` or `,`, and in JSON with no
+    /// spaces.
     #[test]
     fn every_k2_token_prefix_is_scrubbed() {
         for p in crate::token_prefixes::ALL {
@@ -492,6 +508,15 @@ mod tests {
                 format!("GET /a/{t}/b?x=1 200"),
                 format!("fetch https://h.example/_k2/transfers/{t} failed"),
                 format!("\"{t}\""),
+                format!("fetch https://h.example/x?t={t} failed"),
+                format!("fetch https://h.example/x?a=1&t={t} failed"),
+                format!("query &t={t} next"),
+                format!("fragment #{t} next"),
+                format!("fetch https://h.example/x#{t} failed"),
+                format!("id:{t} next"),
+                format!("list a,{t} next"),
+                format!("body {{\"t\":\"{t}\"}} sent"),
+                format!("body {{\"a\":1,\"t\":\"{t}\"}}"),
             ] {
                 let out = s(&input);
                 assert!(!out.contains("deadbeef1234") && !out.contains(p), "{p} survives: {input} -> {out}");

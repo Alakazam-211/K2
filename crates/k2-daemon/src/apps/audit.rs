@@ -251,9 +251,11 @@ struct Refused {
 /// part of it after `=`, `:` or `?` (`token=…`), is shaped like a K2
 /// secret (any prefix in `k2_core::token_prefixes::ALL`), a JWT (`eyJ…`),
 /// or a long opaque token: 32+ characters of letters, digits, `_`, `-` or
-/// `.` (security review, 0.46.4: JWT-shaped tokens carry `.` and `-`). A
-/// path segment with a K2 secret prefix (`/_k2/transfers/<token>`) is one
-/// too.
+/// `.` (security review, 0.46.4: JWT-shaped tokens carry `.` and `-`). Any
+/// piece of a word between `k2_core::token_prefixes::JOINS` that starts
+/// with a K2 secret prefix is one too: a path segment
+/// (`/_k2/transfers/<token>`), a query or fragment, `id:<token>`,
+/// `a,<token>`, JSON `{"t":"<token>"}`.
 pub fn log_safe(raw: &str) -> String {
     log_safe_cut(raw, HINT_MAX)
 }
@@ -278,7 +280,7 @@ fn log_safe_cut(raw: &str, max: usize) -> String {
     let flat: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
     let mut out: Vec<String> = Vec::new();
     for w in flat.split_whitespace() {
-        let secret = secret_shaped(w) || w.split(['=', ':', '?', '&']).any(secret_shaped) || w.split('/').any(k2_prefixed);
+        let secret = secret_shaped(w) || w.split(['=', ':', '?', '&']).any(secret_shaped) || w.split(k2_core::token_prefixes::JOINS).any(k2_prefixed);
         out.push(if secret { "[redacted]".to_string() } else { w.to_string() });
     }
     let mut s = out.join(" ");
@@ -815,7 +817,8 @@ mod tests {
     }
 
     /// Every K2 token prefix in the registry is redacted from the App's log
-    /// line: as a word, after `=`, and as a path segment of the verb.
+    /// line: as a word, after `=`, as a path segment of the verb, and in a
+    /// query, fragment, `:` or `,` join, or JSON with no spaces.
     #[test]
     fn every_k2_token_prefix_is_redacted_from_the_log_line() {
         for p in k2_core::token_prefixes::ALL {
@@ -824,6 +827,13 @@ mod tests {
                 ("hint word", refused_line("GET /gw/me", "pass_invalid", Some(&format!("the pass {t} is bad")))),
                 ("hint query", refused_line("GET /gw/me", "pass_invalid", Some(&format!("token={t}")))),
                 ("verb path", refused_line(&format!("GET /_k2/transfers/{t}"), "not_found", None)),
+                ("verb query", refused_line(&format!("GET /x?t={t}"), "not_found", None)),
+                ("verb second query", refused_line(&format!("GET /x?a=1&t={t}"), "not_found", None)),
+                ("verb fragment", refused_line(&format!("GET /x#{t}"), "not_found", None)),
+                ("hint colon", refused_line("GET /gw/me", "pass_invalid", Some(&format!("id:{t}")))),
+                ("hint comma", refused_line("GET /gw/me", "pass_invalid", Some(&format!("a,{t}")))),
+                ("hint json", refused_line("GET /gw/me", "pass_invalid", Some(&format!("{{\"t\":\"{t}\"}}")))),
+                ("hint json list", refused_line("GET /gw/me", "pass_invalid", Some(&format!("{{\"a\":1,\"t\":\"{t}\"}}")))),
             ] {
                 assert!(!l.contains("deadbeef1234") && !l.contains(p) && l.contains("[redacted]"), "{p} {what}: {l}");
             }

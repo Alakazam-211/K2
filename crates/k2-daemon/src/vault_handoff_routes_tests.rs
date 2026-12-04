@@ -1000,3 +1000,21 @@ fn an_accepted_cli_code_is_usable_and_every_answer_says_how() {
         assert!(!surfaces(&v, &[&sew, &web, &other]).contains(&code_value), "the value never reached a K2 surface");
     });
 }
+
+/// The handoff's never-travels list (`k2_vault::handoff::CREDENTIAL_PREFIXES`)
+/// stays narrow: each entry is a K2 secret prefix from the redaction
+/// registry (or the vault's own placeholder prefix, which isn't a secret),
+/// and the coming SSO and MFA tokens aren't on it until someone decides
+/// they are.
+#[test]
+fn the_handoff_credential_list_is_a_narrow_subset_of_the_registry() {
+    for p in k2_vault::handoff::CREDENTIAL_PREFIXES {
+        assert!(
+            k2_core::token_prefixes::ALL.contains(p) || *p == k2_vault::refs::PLACEHOLDER_PREFIX,
+            "{p} is on the handoff list but not in k2_core::token_prefixes::ALL"
+        );
+    }
+    for p in ["k2mfa_", "k2sso_"] {
+        assert!(!k2_vault::handoff::CREDENTIAL_PREFIXES.contains(&p), "{p} joined the handoff list: that's a ruling, not a sweep");
+    }
+}

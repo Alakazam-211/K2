@@ -31,16 +31,8 @@ describe('tour target walk', () => {
     expect(missingTourTargets(tour)).toEqual(['no-such-anchor-anywhere'])
   })
 
-  it('counts the drawer branch’s anchors as present until it lands', () => {
-    expect(EXTERNAL_TOUR_ANCHORS).toEqual([
-      'drawer-tab-files',
-      'drawer-tab-workspace',
-      'drawer-tab-history',
-      'drawer-tab-agent',
-      'agent-panel',
-      'agent-panel-permissions',
-      'chats-list',
-    ])
+  it('counts only the drawer tabs’ template-built anchors as external', () => {
+    expect(EXTERNAL_TOUR_ANCHORS).toEqual(['drawer-tab-files', 'drawer-tab-workspace', 'drawer-tab-history', 'drawer-tab-agent'])
     const tour: Tour = { id: 'x', steps: EXTERNAL_TOUR_ANCHORS.map((t) => ({ id: t, target: t, copy: 'A.', advance: 'next' as const })) }
     expect(missingTourTargets(tour)).toEqual([])
     expect(missingTourTargets(tour, { external: [] })).toEqual([...EXTERNAL_TOUR_ANCHORS])

@@ -1,0 +1,109 @@
+// What the tours read from the window itself (not the server): which page
+// and bar mode it's on, where the drawers are, the person's shortcuts, and
+// the readers a step's advance watches. A step's `when` reads these once,
+// when the tour starts; an `until` reads them on every tick. Tests mock
+// this file.
+
+import type { PanelTab } from '@/stores/panels'
+import { usePanelsStore } from '@/stores/panels'
+import { usePageViewStore, type AppPage } from '@/stores/page-view'
+import { useSettingsStore } from '@/stores/settings'
+import { modeForSpot, useNavModeStore, type NavMode, type NavSpot } from '@/stores/nav-mode'
+import { useServerSwitcherStore } from '@/stores/server-switcher'
+import { useAgentTemplatesStore } from '@/stores/agent-templates'
+import { useProjectsStore } from '@/stores/projects'
+import { primaryScope } from '@/kessel/server-scope'
+import { isMacPlatform } from '@/lib/desktop-chrome'
+import { pageComboLabel } from '@/lib/page-shortcuts'
+import { effectiveKeybinding } from '@shared/hotkeys'
+import { openWorkspaceView } from '@/lib/open-workspace-thread'
+import { leadAgentNow } from './first-agent'
+import { pickTourTarget } from './pick-target'
+
+export type DrawerSide = 'left' | 'right'
+
+/** Where the window is: a page, or Settings over it (NavLeft's spot). */
+export function spotNow(): NavSpot {
+  const pending = useNavModeStore.getState().pending
+  if (pending) return pending
+  return useSettingsStore.getState().settingsOpen ? 'settings' : usePageViewStore.getState().page
+}
+
+/** The Home | Server bar's mode, as the bar shows it now. */
+export function navModeNow(): NavMode {
+  return modeForSpot(spotNow(), useNavModeStore.getState().mode)
+}
+
+/** The page the window shows (Settings counts as not on it). */
+export function onPage(page: AppPage): boolean {
+  return spotNow() === page
+}
+
+/** The drawer side holding `tab`, or null when neither does. */
+export function drawerSideOf(tab: PanelTab): DrawerSide | null {
+  const p = usePanelsStore.getState()
+  if (p.leftPanelTabs.includes(tab)) return 'left'
+  if (p.rightPanelTabs.includes(tab)) return 'right'
+  return null
+}
+
+export function drawerOpen(side: DrawerSide): boolean {
+  const p = usePanelsStore.getState()
+  return side === 'left' ? p.leftPanelOpen : p.rightPanelOpen
+}
+
+/** `tab`'s drawer is open (and so its tab is drawn). */
+export function drawerOpenFor(tab: PanelTab): boolean {
+  const side = drawerSideOf(tab)
+  return side !== null && drawerOpen(side)
+}
+
+/** The Switch Home / Server chord (⌃⌘0 unless rebound), or null. */
+export function navToggleChord(): string | null {
+  const isMac = isMacPlatform()
+  const bound = effectiveKeybinding(useSettingsStore.getState().keybindings ?? {}, 'toggleNavMode', isMac)
+  return bound ? pageComboLabel(bound, isMac) : null
+}
+
+/** The lead agent's name, when the window's server has one. */
+export function leadAgentName(): string | null {
+  return leadAgentNow()?.name ?? null
+}
+
+/** The window's server can run a simulated phone (the pinned Mobile tab). */
+export function serverRunsPhones(): boolean {
+  try {
+    return primaryScope().serverSupports('mobile-sim-v1')
+  } catch {
+    return false
+  }
+}
+
+/** The server switcher's list is open. */
+export function serverSwitcherOpen(): boolean {
+  return useServerSwitcherStore.getState().open
+}
+
+/** The Create an agent sheet is open. */
+export function createAgentSheetOpen(): boolean {
+  return useAgentTemplatesStore.getState().createOpen
+}
+
+/** The view the pinned Chat shows (its view menu's own `data-view`). */
+export function pinnedChatView(): string | null {
+  const pick = pickTourTarget('session-view-menu')
+  if (pick.kind !== 'found') return null
+  return pick.element.closest('[data-view]')?.getAttribute('data-view') ?? null
+}
+
+/** An element matching `selector` is drawn. */
+export function shown(selector: string): boolean {
+  return typeof document !== 'undefined' && document.querySelector(selector) !== null
+}
+
+/** Open the agent the person just picked in Split view (terminal and
+ *  Thread side by side), as the workspace tour's next steps need. */
+export function openPickedAgentInSplit(): void {
+  const id = useProjectsStore.getState().activeProjectId
+  if (id) void openWorkspaceView(id, 'split')
+}

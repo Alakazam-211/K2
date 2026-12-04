@@ -12,7 +12,7 @@ import { LEAD_AGENT_NAME } from '@/lib/brand-copy'
 import { INTERNAL_TOUR_COPY, TOUR_UI_COPY } from './copy'
 
 /** The files that hold tour words. */
-const COPY_FILES = ['copy.ts']
+const COPY_FILES = ['copy.ts', 'tour-app.ts', 'tour-workspace.ts', 'tour-make-agent.ts']
 
 const src = (f: string): string => readFileSync(join(__dirname, f), 'utf8')
 

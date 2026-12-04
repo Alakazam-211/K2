@@ -137,6 +137,19 @@ pub fn valid_vm_key(k: &str) -> bool {
     (1..=JAIL_ID_MAX).contains(&k.len()) && k.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
 }
 
+/// A pool job's key as the pool home mints it, fresh for every grant
+/// (PRD §7.2, the Steward's ruling): exactly 32 lowercase hex (128 random
+/// bits), `-g`, and a generation of 1-9 digits without a leading zero.
+/// One use per grant rests on it, so root refuses any other shape.
+pub fn valid_fresh_key(k: &str) -> bool {
+    let Some((id, g)) = k.split_once("-g") else { return false };
+    id.len() == 32
+        && id.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        && (1..=9).contains(&g.len())
+        && g.bytes().all(|c| c.is_ascii_digit())
+        && !g.starts_with('0')
+}
+
 pub(crate) fn valid_image_ver(v: &str) -> bool {
     (1..=IMAGE_VER_MAX).contains(&v.len())
         && v.as_bytes()[0].is_ascii_digit()
@@ -151,8 +164,8 @@ fn valid_account(a: &str) -> bool {
 impl VmStart {
     /// Every bound, before root does anything with the ask.
     pub fn check(&self) -> Result<(), AdminRefusal> {
-        if !valid_vm_key(&self.key) {
-            return Err(bad("vm key: 1-64 of letters, digits and -"));
+        if !valid_fresh_key(&self.key) {
+            return Err(bad("vm key: 32 lowercase hex, -g and a generation"));
         }
         if !valid_image_ver(&self.image) {
             return Err(bad("image: not an image version"));
@@ -209,6 +222,10 @@ pub struct MicroVmConfig {
     /// grant key. None pinned: no VM starts.
     #[serde(default)]
     pub image_keys: Vec<super::vmgrant::GrantKey>,
+    /// This host's id as the pool home names it in grants. Empty: no VM
+    /// starts.
+    #[serde(default)]
+    pub host: String,
 }
 
 /// Overhead root accepts for the VMM beside guest RAM.
@@ -228,6 +245,9 @@ impl MicroVmConfig {
         }
         super::vmgrant::check_keys(&self.grant_keys).map_err(|e| format!("[microvm] {}", e.message))?;
         super::vmimage::check_image_keys(&self.image_keys, &self.grant_keys).map_err(|e| format!("[microvm] {}", e.message))?;
+        if !self.host.is_empty() && !super::vmgrant::valid_host(&self.host) {
+            return Err("[microvm] host: 1-128 of A-Z a-z 0-9 . _ : -".into());
+        }
         self.ids.check().map_err(|e| e.message)
     }
 }
@@ -257,7 +277,9 @@ pub struct ReadyMicroVm {
 }
 
 /// [`ReadyMicroVm`] from root's config and what it sees. Pure.
-pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>) -> ReadyMicroVm {
+/// `quota`: each VM's disks can be held to a project quota on `data_dir`
+/// (the Steward's ruling on disk growth). Fail closed until it can.
+pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>, quota: Result<(), String>) -> ReadyMicroVm {
     let mut why = Vec::new();
     if let Err(e) = cfg.check() {
         why.push(e);
@@ -268,6 +290,12 @@ pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>) ->
         if cfg.image_keys.is_empty() {
             why.push("no image key is pinned".to_string());
         }
+        if cfg.host.is_empty() {
+            why.push("no host id".to_string());
+        }
+    }
+    if let Err(e) = quota {
+        why.push(format!("per-VM disk quota: {e}"));
     }
     if !kvm {
         why.push("no /dev/kvm".to_string());
@@ -601,6 +629,7 @@ mod tests {
                 kid: "i1".into(),
                 public_key: k2_node_proto::crypto::SigningKey::generate().unwrap().spki_pem(),
             }],
+            host: "pool-host-1".into(),
         }
     }
 
@@ -610,7 +639,7 @@ mod tests {
 
     #[test]
     fn ready_says_why_not() {
-        let ok = readiness(&cfg(), true, Ok(true));
+        let ok = readiness(&cfg(), true, Ok(true), Ok(()));
         assert!(ok.ready && ok.why.is_none(), "{ok:?}");
         assert_eq!(ok.networks, vec![VmNetwork::None], "public waits for the nft rules");
         assert_eq!(ok.grant_kids, vec!["g1".to_string()]);
@@ -618,10 +647,10 @@ mod tests {
         let mut v = serde_json::to_value(&ok).unwrap();
         v.as_object_mut().unwrap().remove("grant_kids");
         assert!(serde_json::from_value::<ReadyMicroVm>(v).unwrap().grant_kids.is_empty());
-        let no_clock = readiness(&cfg(), true, Ok(false));
+        let no_clock = readiness(&cfg(), true, Ok(false), Ok(()));
         assert!(!no_clock.ready && !no_clock.clock_synced);
         assert!(no_clock.why.unwrap().contains("clock"));
-        let no_kvm = readiness(&cfg(), false, Err("adjtimex: x".into()));
+        let no_kvm = readiness(&cfg(), false, Err("adjtimex: x".into()), Ok(()));
         assert!(!no_kvm.ready);
         let w = no_kvm.why.unwrap();
         assert!(w.contains("/dev/kvm") && w.contains("adjtimex"), "{w}");
@@ -629,22 +658,22 @@ mod tests {
             data_dir: "srv/rel".into(),
             ..cfg()
         };
-        assert!(!readiness(&bad, true, Ok(true)).ready);
+        assert!(!readiness(&bad, true, Ok(true), Ok(())).ready);
         let bad = MicroVmConfig {
             jailer: "/usr/../tmp/jailer".into(),
             ..cfg()
         };
-        assert!(!readiness(&bad, true, Ok(true)).ready);
+        assert!(!readiness(&bad, true, Ok(true), Ok(())).ready);
         let bad = MicroVmConfig { mem_overhead_mib: 0, ..cfg() };
-        assert!(!readiness(&bad, true, Ok(true)).ready);
+        assert!(!readiness(&bad, true, Ok(true), Ok(())).ready);
         let bad = MicroVmConfig {
             ids: super::super::vmlease::VmIdRange { first: 1000, slots: 4 },
             ..cfg()
         };
-        assert!(readiness(&bad, true, Ok(true)).why.unwrap().contains("ids"));
+        assert!(readiness(&bad, true, Ok(true), Ok(())).why.unwrap().contains("ids"));
         // No grant key pinned: nothing could verify a grant, so not ready.
         let none = MicroVmConfig { grant_keys: vec![], ..cfg() };
-        assert!(readiness(&none, true, Ok(true)).why.unwrap().contains("grant key"));
+        assert!(readiness(&none, true, Ok(true), Ok(())).why.unwrap().contains("grant key"));
         let junk = MicroVmConfig {
             grant_keys: vec![super::super::vmgrant::GrantKey {
                 kid: "G1".into(),
@@ -652,9 +681,9 @@ mod tests {
             }],
             ..cfg()
         };
-        assert!(readiness(&junk, true, Ok(true)).why.unwrap().contains("grant key"));
+        assert!(readiness(&junk, true, Ok(true), Ok(())).why.unwrap().contains("grant key"));
         let none = MicroVmConfig { image_keys: vec![], ..cfg() };
-        assert!(readiness(&none, true, Ok(true)).why.unwrap().contains("image key"));
+        assert!(readiness(&none, true, Ok(true), Ok(())).why.unwrap().contains("image key"));
         let shared = MicroVmConfig {
             image_keys: vec![super::super::vmgrant::GrantKey {
                 kid: "i1".into(),
@@ -670,7 +699,12 @@ mod tests {
                 .collect(),
             ..shared
         };
-        assert!(readiness(&c, true, Ok(true)).why.unwrap().contains("also a grant key"));
+        assert!(readiness(&c, true, Ok(true), Ok(())).why.unwrap().contains("also a grant key"));
+        let no_host = MicroVmConfig { host: String::new(), ..cfg() };
+        assert!(readiness(&no_host, true, Ok(true), Ok(())).why.unwrap().contains("host id"));
+        // No per-VM quota on the data volume: never ready (fail closed).
+        let no_quota = readiness(&cfg(), true, Ok(true), Err("data_dir is not mounted with prjquota".into()));
+        assert!(!no_quota.ready && no_quota.why.unwrap().contains("prjquota"));
     }
 
     #[test]
@@ -717,7 +751,7 @@ data_dir = "/srv/k2-vm"
             Ok(_) => {}
             Err(e) => {
                 assert!(e.contains("Operation not permitted"), "{e}");
-                assert!(!readiness(&cfg(), true, Err(e)).ready);
+                assert!(!readiness(&cfg(), true, Err(e), Ok(())).ready);
             }
         }
     }
@@ -741,7 +775,7 @@ data_dir = "/srv/k2-vm"
 
     fn start() -> VmStart {
         VmStart {
-            key: "4f2a9c1d0e7b4a55-g1".into(),
+            key: "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1".into(),
             size: VmSize::M,
             image: "2026.12.03-1".into(),
             network: VmNetwork::Public,
@@ -938,6 +972,27 @@ data_dir = "/srv/k2-vm"
     }
 
     #[test]
+    fn only_a_fresh_128_bit_key_is_taken() {
+        assert!(valid_fresh_key("4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1"));
+        assert!(valid_fresh_key("00000000000000000000000000000000-g123456789"));
+        for k in [
+            "4f2a9c1d0e7b4a55-g1",                    // 64 bits
+            "4F2A9C1D0E7B4A55C3D8E9F0A1B2C3D4-g1",    // upper case
+            "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4",       // no generation
+            "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g0",    // generation 0
+            "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g01",   // leading zero
+            "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1x",   // trailing junk
+            "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3dz-g1",    // not hex
+            "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4e-g1",   // 33 hex
+            "t1-4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1", // a tenant job key
+            "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1234567890",
+        ] {
+            assert!(!valid_fresh_key(k), "{k}");
+            assert!(VmStart { key: k.into(), ..start() }.check().is_err(), "{k}");
+        }
+    }
+
+    #[test]
     fn unknown_fields_and_sizes_are_refused_by_the_parser() {
         let mut v = serde_json::to_value(start()).unwrap();
         v["uid"] = json!(0);
@@ -963,7 +1018,7 @@ data_dir = "/srv/k2-vm"
     #[test]
     fn every_path_stays_under_roots_dirs() {
         let p = plan(&granted(start()), &cfg(), &image(), uids()).unwrap();
-        assert!(p.jail_root.starts_with("/srv/k2-vm/jail/firecracker/4f2a9c1d0e7b4a55-g1"));
+        assert!(p.jail_root.starts_with("/srv/k2-vm/jail/firecracker/4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1"));
         for d in &p.disks {
             assert!(d.source.starts_with("/srv/k2-vm/"), "{}", d.source.display());
             assert!(!d.jail_name.contains('/'));
@@ -980,9 +1035,9 @@ data_dir = "/srv/k2-vm"
         assert_eq!(after("--uid"), "610001");
         assert_eq!(after("--gid"), "610000");
         assert_ne!(after("--uid"), "0");
-        assert_eq!(after("--id"), "4f2a9c1d0e7b4a55-g1");
+        assert_eq!(after("--id"), "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1");
         assert_eq!(after("--exec-file"), "/usr/local/libexec/k2-vm/firecracker");
-        assert_eq!(after("--parent-cgroup"), "k2vm.slice/k2vm-4f2a9c1d0e7b4a55-g1.service");
+        assert_eq!(after("--parent-cgroup"), "k2vm.slice/k2vm-4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1.service");
         // The worker's uid is never the VMM's (Steward, 12-03).
         assert_ne!(uids().vmm, uids().worker);
         // No API socket: the VM is configured once, from root's file.
@@ -1013,11 +1068,11 @@ data_dir = "/srv/k2-vm"
 
     #[test]
     fn tap_and_mac_are_stable_valid_and_distinct() {
-        let t = tap_name("4f2a9c1d0e7b4a55-g1");
+        let t = tap_name("4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1");
         assert!(t.len() <= 15 && t.starts_with("k2v"));
-        assert_eq!(t, tap_name("4f2a9c1d0e7b4a55-g1"));
-        assert_ne!(t, tap_name("4f2a9c1d0e7b4a55-g2"));
-        let m = guest_mac("4f2a9c1d0e7b4a55-g1");
+        assert_eq!(t, tap_name("4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1"));
+        assert_ne!(t, tap_name("4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g2"));
+        let m = guest_mac("4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1");
         assert_eq!(m.len(), 17);
         // Locally administered (bit 1) and unicast (bit 0 clear).
         let first = u8::from_str_radix(&m[..2], 16).unwrap();

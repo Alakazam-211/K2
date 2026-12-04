@@ -475,22 +475,40 @@ fn empty(dir: &OwnedFd, depth: usize, count: &mut usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Release (and a failed [`prepare`]): give `kept` back to root, then
-/// delete `key`'s jail (see the module doc). Call it only once the VM's
-/// unit is gone and no process runs as its ids.
-pub fn teardown(data_dir: &Path, key: &str, kept: &[PathBuf]) -> Result<(), String> {
+/// Release (and a failed [`prepare`]): give `kept` back to root, each cut
+/// back to its attach-time size if the VMM grew it, then delete `key`'s
+/// jail (see the module doc). Call it only once the VM's unit is gone and
+/// no process runs as its ids. Says what it did to each kept file.
+pub fn teardown(data_dir: &Path, key: &str, kept: &[(PathBuf, u64)]) -> Result<Vec<String>, String> {
     let mut errs = Vec::new();
-    for k in kept {
+    let mut notes = Vec::new();
+    for (k, size) in kept {
         let r = (|| -> Result<(), AdminRefusal> {
             let (dir, name) = split_under(k, &data_dir.join("caches"))?;
             let f = match open_at(&dir, &name, libc::O_RDONLY, 0) {
                 Err(e) if e.code == VM_DISK_MISSING => return Ok(()),
                 r => r?,
             };
-            if !meta(&f, &name)?.is_file() {
+            let m = meta(&f, &name)?;
+            if !m.is_file() {
                 return Err(bad(format!("{name}: not a regular file")));
             }
-            fchown(&f, me(), my_gid(), 0o600, &name)
+            let was = (m.uid(), m.gid());
+            fchown(&f, me(), my_gid(), 0o600, &name)?;
+            if m.size() > *size {
+                // Now root's 0600: open it again for writing, through the
+                // same folder fd.
+                let w = open_at(&dir, &name, libc::O_WRONLY, 0)?;
+                // SAFETY: a valid fd.
+                if unsafe { libc::ftruncate(w.as_raw_fd(), *size as libc::off_t) } != 0 {
+                    return Err(err("truncate", &name));
+                }
+                notes.push(format!("{}: grew to {} bytes during the VM, cut back to {size}", k.display(), m.size()));
+            }
+            if was != (me(), my_gid()) {
+                notes.push(format!("{}: given back to root (was {}:{})", k.display(), was.0, was.1));
+            }
+            Ok(())
         })();
         if let Err(e) = r {
             errs.push(format!("give back {}: {}", k.display(), e.message));
@@ -518,7 +536,7 @@ pub fn teardown(data_dir: &Path, key: &str, kept: &[PathBuf]) -> Result<(), Stri
         errs.push(format!("delete the jail: {e}"));
     }
     if errs.is_empty() {
-        Ok(())
+        Ok(notes)
     } else {
         Err(errs.join("; "))
     }
@@ -531,7 +549,7 @@ mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
 
-    const KEY: &str = "4f2a9c1d0e7b4a55-g1";
+    const KEY: &str = "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1";
 
     struct Fx {
         data: PathBuf,
@@ -616,6 +634,11 @@ mod tests {
         }
     }
 
+    /// The kept caches at the template's size (2048).
+    fn sized(p: &VmPlan) -> Vec<(PathBuf, u64)> {
+        kept_paths(p).into_iter().map(|k| (k, 2048)).collect()
+    }
+
     fn mode(p: &Path) -> u32 {
         std::fs::symlink_metadata(p).unwrap().mode() & 0o7777
     }
@@ -669,7 +692,11 @@ mod tests {
         let fifo = CString::new(j.join("a/fifo").to_str().unwrap()).unwrap();
         // SAFETY: a valid C string.
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
-        teardown(&f.data, KEY, &kept_paths(&p)).unwrap();
+        // And it grew its cache past the end (it owns it while it runs).
+        std::fs::OpenOptions::new().append(true).open(&c0).unwrap().set_len(1 << 20).unwrap();
+        let notes = teardown(&f.data, KEY, &sized(&p)).unwrap();
+        assert!(notes.iter().any(|n| n.contains("cut back to 2048")), "{notes:?}");
+        assert_eq!(std::fs::metadata(&cache).unwrap().len(), 2048);
         assert!(!j.parent().unwrap().exists());
         assert_eq!(mode(&cache), 0o600, "given back, the set-id bit gone");
         assert_eq!(std::fs::read(&cache).unwrap(), vec![0u8; 2048], "kept");
@@ -678,11 +705,11 @@ mod tests {
             "nothing a link pointed at was touched"
         );
         // Again: nothing to do.
-        teardown(&f.data, KEY, &kept_paths(&p)).unwrap();
+        teardown(&f.data, KEY, &sized(&p)).unwrap();
         // The next job of the account gets the same cache back.
         let got = prepare(&f.data, &p, &f.image, f.uids, b"{}").unwrap();
         assert!(got.new_caches.is_empty());
-        teardown(&f.data, KEY, &kept_paths(&p)).unwrap();
+        teardown(&f.data, KEY, &sized(&p)).unwrap();
     }
 
     #[test]
@@ -691,7 +718,7 @@ mod tests {
         let p = plan(&f);
         prepare(&f.data, &p, &f.image, f.uids, b"{}").unwrap();
         assert_eq!(prepare(&f.data, &p, &f.image, f.uids, b"{}").unwrap_err().code, VM_KEY_IN_USE);
-        teardown(&f.data, KEY, &kept_paths(&p)).unwrap();
+        teardown(&f.data, KEY, &sized(&p)).unwrap();
     }
 
     #[test]
@@ -761,7 +788,7 @@ mod tests {
         let j2 = &p2.jail_root;
         assert_ne!(ino(&j2.join("cache0.ext4")), ino(&p.disks[3].source));
         teardown(&f.data, "other-g1", &[]).unwrap();
-        teardown(&f.data, KEY, &kept_paths(&p)).unwrap();
+        teardown(&f.data, KEY, &sized(&p)).unwrap();
     }
 
     #[test]
@@ -774,7 +801,7 @@ mod tests {
             d = d.join("d");
         }
         mkdir(&d, 0o700);
-        let e = teardown(&f.data, KEY, &kept_paths(&p)).unwrap_err();
+        let e = teardown(&f.data, KEY, &sized(&p)).unwrap_err();
         assert!(e.contains("deep"), "{e}");
         assert_eq!(mode(&p.disks[3].source), 0o600, "the cache is given back even so");
     }

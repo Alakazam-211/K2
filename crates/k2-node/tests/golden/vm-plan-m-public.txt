@@ -1,7 +1,7 @@
 # argv
 systemd-run
---unit=k2vm-4f2a9c1d0e7b4a55-g1.service
---description=K2 compute VM 4f2a9c1d0e7b4a55-g1
+--unit=k2vm-4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1.service
+--description=K2 compute VM 4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1
 --quiet
 --slice=k2vm.slice
 -p
@@ -30,7 +30,7 @@ StandardError=null
 LimitCORE=0
 /usr/local/libexec/k2-vm/jailer
 --id
-4f2a9c1d0e7b4a55-g1
+4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1
 --exec-file
 /usr/local/libexec/k2-vm/firecracker
 --uid
@@ -42,7 +42,7 @@ LimitCORE=0
 --cgroup-version
 2
 --parent-cgroup
-k2vm.slice/k2vm-4f2a9c1d0e7b4a55-g1.service
+k2vm.slice/k2vm-4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1.service
 --new-pid-ns
 --
 --config-file
@@ -53,8 +53,8 @@ rootfs /srv/k2-vm/images/2026.12.03-1/rootfs.ext4 -> rootfs.ext4 ro=false keep=f
 toolchain /srv/k2-vm/images/2026.12.03-1/toolchain.ext4 -> toolchain.ext4 ro=true keep=false
 scratch /srv/k2-vm/templates/scratch-m.ext4 -> scratch.ext4 ro=false keep=false
 cache0 /srv/k2-vm/caches/acct-42/0123456789abcdef/cargo.ext4 -> cache0.ext4 ro=false keep=true
-# jail_root /srv/k2-vm/jail/firecracker/4f2a9c1d0e7b4a55-g1/root
-# tap Some("k2v96d9ea480455") mac Some("06:74:db:3f:87:8f")
+# jail_root /srv/k2-vm/jail/firecracker/4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1/root
+# tap Some("k2vf29c4549775c") mac Some("06:d1:c8:f0:c6:48")
 # vm.json
 {
   "boot-source": {
@@ -118,8 +118,8 @@ cache0 /srv/k2-vm/caches/acct-42/0123456789abcdef/cargo.ext4 -> cache0.ext4 ro=f
   },
   "network-interfaces": [
     {
-      "guest_mac": "06:74:db:3f:87:8f",
-      "host_dev_name": "k2v96d9ea480455",
+      "guest_mac": "06:d1:c8:f0:c6:48",
+      "host_dev_name": "k2vf29c4549775c",
       "iface_id": "eth0",
       "rx_rate_limiter": {
         "bandwidth": {

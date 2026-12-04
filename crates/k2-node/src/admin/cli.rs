@@ -64,6 +64,9 @@ pub fn serve(paths: ExecPaths, socket: &Path) -> Result<(), String> {
             Err(e) => crate::nlog!("admin executor: needrestart drop-in: {e}"),
         }
     }
+    // Pool hosts: a VM a crash or a reboot left behind is released, and
+    // its account caches go back to root (logged).
+    super::vmops::recover_on_start(&exec);
     // TODO(0.46.5): drop with the legacy mark read.
     super::update::remove_legacy_mark(&exec.paths.config_dir);
     crate::nlog!("admin executor {} serving (peers: root, {node_user})", crate::PRODUCT_VERSION);

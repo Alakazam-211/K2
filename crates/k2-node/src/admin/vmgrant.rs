@@ -73,7 +73,7 @@ fn valid_kid(k: &str) -> bool {
     (1..=KID_MAX).contains(&k.len()) && k.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
 }
 
-fn valid_host(h: &str) -> bool {
+pub fn valid_host(h: &str) -> bool {
     (1..=HOST_MAX).contains(&h.len()) && h.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b':' | b'-'))
 }
 
@@ -295,7 +295,7 @@ mod tests {
 
     fn start() -> VmStart {
         VmStart {
-            key: "4f2a9c1d0e7b4a55-g1".into(),
+            key: "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1".into(),
             size: VmSize::M,
             image: "2026.12.03-1".into(),
             network: VmNetwork::None,
@@ -479,7 +479,7 @@ mod tests {
             (
                 "another key",
                 VmStart {
-                    key: "4f2a9c1d0e7b4a55-g2".into(),
+                    key: "4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g2".into(),
                     ..start()
                 },
             ),

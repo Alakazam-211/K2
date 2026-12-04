@@ -290,6 +290,22 @@ pub enum JobOp {
     /// [`crate::gpu::unit_gpu_mem`]). Read-only. Asked only when `Ready`
     /// said `gpu_usage`: an older executor refuses the op.
     GpuUsage { unit: String },
+    /// Pool hosts (pool PRD S2, step 8e1): start a VM from a pool-home
+    /// grant ([`super::vmops`]). Asked only when `Ready.microvm.ready`: an
+    /// older executor refuses the op.
+    VmStart(super::vmops::VmStartOp),
+    VmStatus {
+        key: String,
+    },
+    /// Stop the VM's unit (returns at once).
+    VmStop {
+        key: String,
+    },
+    /// Stop, then once it's gone: caches back to root, the jail deleted,
+    /// the ids released. Never blocks: ask again while it says `stopping`.
+    VmRelease {
+        key: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -499,6 +515,10 @@ pub enum JobAnswer {
     KeyTaint { tainted: bool },
     /// [`JobOp::GpuUsage`].
     GpuUsage(k2_node_proto::gpu::GpuMemUsage),
+    /// [`JobOp::VmStart`].
+    VmStarted(super::vmops::VmStarted),
+    /// [`JobOp::VmRelease`].
+    VmRelease(super::vmops::VmRelease),
 }
 
 /// What `systemctl show` says about a job unit.
@@ -1799,7 +1819,7 @@ impl Executor {
         let f = read_jobs_file(&self.paths.config_dir).ok().flatten()?;
         let cfg = f.microvm?;
         let kvm = cfg!(target_os = "linux") && Path::new("/dev/kvm").exists();
-        Some(super::vm::readiness(&cfg, kvm, super::vm::clock_synced()))
+        Some(super::vm::readiness(&cfg, kvm, super::vm::clock_synced(), super::vmops::quota_ready(&cfg)))
     }
 
     /// The job ops (the server checked the peer: root or the node user).
@@ -1859,6 +1879,11 @@ impl Executor {
             JobOp::TenantWipe(w) => self.tenant_wipe(w).map(|detail| JobAnswer::Done { detail }),
             JobOp::KeyTaint { node_fp, mark } => self.key_taint(node_fp, mark.as_deref()),
             JobOp::GpuUsage { unit } => self.with_unit(unit, |u| super::gpu::unit_gpu_usage(u).map(JobAnswer::GpuUsage)),
+            JobOp::VmStart(_) if super::update::control_held(self) => Err(super::owner::in_progress_refusal("a VM start")),
+            JobOp::VmStart(o) => self.vm_start(o).map(JobAnswer::VmStarted),
+            JobOp::VmStatus { key } => self.vm_status(key).map(JobAnswer::Status),
+            JobOp::VmStop { key } => self.vm_stop(key).map(|detail| JobAnswer::Done { detail }),
+            JobOp::VmRelease { key } => self.vm_release(key).map(JobAnswer::VmRelease),
         };
         r.unwrap_or_else(JobAnswer::Refused)
     }
@@ -3390,6 +3415,37 @@ mod tests {
             JobOp::Status { unit: "k2job-j-g1.service".into() },
             JobOp::Reclaim { path: "/r".into(), slot: 2 },
             JobOp::GpuUsage { unit: "k2job-j-g1.service".into() },
+            JobOp::VmStatus { key: "ab".repeat(16) + "-g1" },
+            JobOp::VmStop { key: "ab".repeat(16) + "-g1" },
+            JobOp::VmRelease { key: "ab".repeat(16) + "-g1" },
+            JobOp::VmStart(super::super::vmops::VmStartOp {
+                start: super::super::vm::VmStart {
+                    key: "ab".repeat(16) + "-g1",
+                    size: super::super::vm::VmSize::S,
+                    image: "2026.12.03-1".into(),
+                    network: super::super::vm::VmNetwork::None,
+                    account: "acct-42".into(),
+                    ws_key: "0123456789abcdef".into(),
+                    caches: vec!["cargo".into()],
+                    max_secs: 600,
+                    secrets: false,
+                },
+                grant: super::super::vmgrant::JobGrant {
+                    key: "ab".repeat(16) + "-g1",
+                    host: "pool-host-1".into(),
+                    account: "acct-42".into(),
+                    ws_key: "0123456789abcdef".into(),
+                    caches: vec!["cargo".into()],
+                    size: super::super::vm::VmSize::S,
+                    image: "2026.12.03-1".into(),
+                    network: super::super::vm::VmNetwork::None,
+                    max_secs: 600,
+                    issued_at: 1,
+                    expires_at: 2,
+                    kid: "g1".into(),
+                    sig: "c2ln".into(),
+                },
+            }),
         ];
         for op in ops {
             let s = serde_json::to_string(&op).unwrap();

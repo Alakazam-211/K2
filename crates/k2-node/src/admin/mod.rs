@@ -47,6 +47,8 @@ pub mod update;
 pub mod vm;
 /// A pool VM's jail and disks, root side (no-follow, fd-relative).
 pub mod vmdisk;
+/// The `microvm` wall's job ops, root side (one VM lock; release; recovery).
+pub mod vmops;
 /// The pool home's signed job grant, root side (PRD §7.2 [K5-15]).
 pub mod vmgrant;
 /// The signed guest image, root side (T12).

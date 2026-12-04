@@ -133,6 +133,20 @@ pub struct VmLease {
     /// cache images): none may stay owned by its ids.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept: Vec<PathBuf>,
+    /// Each kept file's size when it was attached: Release truncates one
+    /// that grew back to it (the VMM owns it while it runs).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub kept_sizes: BTreeMap<PathBuf, u64>,
+}
+
+impl VmLease {
+    /// The kept files with their attach-time sizes.
+    pub fn kept_sized(&self) -> Vec<(PathBuf, u64)> {
+        self.kept
+            .iter()
+            .map(|k| (k.clone(), self.kept_sizes.get(k).copied().unwrap_or(u64::MAX)))
+            .collect()
+    }
 }
 
 /// [`LEASE_FILE`].
@@ -264,6 +278,7 @@ pub fn lease(f: &mut VmLeaseFile, range: &VmIdRange, jail_base: &Path, key: &str
                 released: false,
                 held: None,
                 kept: Vec::new(),
+                kept_sizes: BTreeMap::new(),
             },
         );
         f.cursor = (i + 1) % range.slots;
@@ -281,10 +296,12 @@ pub fn release(f: &mut VmLeaseFile, key: &str) -> Option<u32> {
 }
 
 /// The files `key`'s VM keeps outside its jail (from its plan's kept
-/// disks), recorded before the VM starts.
-pub fn set_kept(f: &mut VmLeaseFile, key: &str, kept: Vec<PathBuf>) -> bool {
+/// disks) and their sizes, recorded before the VM starts.
+pub fn set_kept(f: &mut VmLeaseFile, key: &str, kept: Vec<(PathBuf, u64)>) -> bool {
     let Some((i, _)) = f.live(key) else { return false };
-    f.leases.get_mut(&i).expect("present").kept = kept;
+    let l = f.leases.get_mut(&i).expect("present");
+    l.kept = kept.iter().map(|(p, _)| p.clone()).collect();
+    l.kept_sizes = kept.into_iter().collect();
     true
 }
 
@@ -484,7 +501,8 @@ mod tests {
         let mut p = Fake::default();
         let (_, ids) = lease(&mut f, &r, base(), "a-g1", 1, &p).unwrap();
         let cache = PathBuf::from("/srv/k2-vm/caches/acct-1/0123456789abcdef/cargo.ext4");
-        assert!(set_kept(&mut f, "a-g1", vec![cache.clone()]));
+        assert!(set_kept(&mut f, "a-g1", vec![(cache.clone(), 2048)]));
+        assert_eq!(f.live("a-g1").unwrap().1.kept_sized(), vec![(cache.clone(), 2048)]);
         release(&mut f, "a-g1");
         for (uid, gid) in [(ids.vmm, 0), (ids.worker, 0), (0, ids.gid)] {
             p.owners.insert(cache.clone(), (uid, gid));

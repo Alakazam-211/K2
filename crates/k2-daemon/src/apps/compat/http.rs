@@ -295,6 +295,17 @@ mod tests {
         assert_eq!(percent_decode("%E2%9C%93"), "✓");
     }
 
+    #[test]
+    fn every_method_but_get_head_and_options_is_a_write() {
+        let write = |m: &str| parse_head(&format!("{m} / HTTP/1.1\r\n\r\n")).unwrap().is_write();
+        for m in ["GET", "HEAD", "OPTIONS", "get", "Options"] {
+            assert!(!write(m), "{m}");
+        }
+        for m in ["POST", "PUT", "PATCH", "DELETE", "PROPFIND", "MKCOL", "FOO", "post"] {
+            assert!(write(m), "{m}");
+        }
+    }
+
     #[tokio::test]
     async fn a_request_is_consumed_exactly_and_the_next_one_is_left() {
         let raw = b"POST /rest/v1/t HTTP/1.1\r\nContent-Length: 5\r\n\r\nhelloGET /next HTTP/1.1\r\n\r\n".to_vec();

@@ -277,6 +277,26 @@ function intersect(a: Box, b: Box): Box | null {
 
 const clampTo = (v: number, lo: number, hi: number): number => Math.max(lo, Math.min(v, Math.max(lo, hi)))
 
+/** Whether a callout at `b` is a good place: inside the window's margin,
+ *  clear of every piece of the ring and of everything kept clear. */
+export function calloutSpotOk(
+  b: Box,
+  ring: Box | Box[],
+  viewport: { width: number; height: number },
+  keepClear: Box[] = [],
+): boolean {
+  const m = CALLOUT_MARGIN
+  const pieces = Array.isArray(ring) ? ring : [ring]
+  return (
+    b.left >= m - 0.5 &&
+    b.top >= m - 0.5 &&
+    b.left + b.width <= viewport.width - m + 0.5 &&
+    b.top + b.height <= viewport.height - m + 0.5 &&
+    !pieces.some((c) => c.width > 0 && c.height > 0 && overlaps(b, c)) &&
+    !keepClear.some((c) => c.width > 0 && c.height > 0 && overlaps(b, c))
+  )
+}
+
 /**
  * Where the callout goes for a ring whose outer edge is `ring` (CSS px):
  * one box, or each piece of a ring joined from several (a button and the
@@ -312,13 +332,7 @@ export function placeCallout(
   const heightAt = (width: number): number =>
     width >= w ? h : Math.ceil(opts.heightAt ? opts.heightAt(width) : (h * w) / Math.max(1, width))
 
-  const fits = (b: Box): boolean =>
-    b.left >= m - 0.5 &&
-    b.top >= m - 0.5 &&
-    b.left + b.width <= vw - m + 0.5 &&
-    b.top + b.height <= vh - m + 0.5 &&
-    !pieces.some((c) => overlaps(b, c)) &&
-    !clear.some((c) => overlaps(b, c))
+  const fits = (b: Box): boolean => calloutSpotOk(b, pieces, viewport, clear)
   /** The spot, or the spot slid down past a kept-clear box it meets. */
   const settle = (b: Box): Box | null => {
     if (fits(b)) return b
@@ -348,7 +362,7 @@ export function placeCallout(
 
   // 2–4. The free bands outside each piece of the ring, each cut back from
   // the other pieces and from what it must leave clear.
-  type Band = Box & { side: 'down' | 'up' | 'right' | 'left'; by: Box }
+  type Band = Box & { side: 'down' | 'up' | 'right' | 'left' }
   const area = (b: Box): number => b.width * b.height
   /** What's left of `b` beside `c`: the largest of its four sides. */
   const cutBack = (b: Band, c: Box): Band | null => {
@@ -366,10 +380,10 @@ export function placeCallout(
     const pB = p.top + p.height
     const pR = p.left + p.width
     const raw: Band[] = [
-      { side: 'up', by: p, left: m, top: m, width: vw - 2 * m, height: p.top - g - m },
-      { side: 'down', by: p, left: m, top: pB + g, width: vw - 2 * m, height: vh - m - (pB + g) },
-      { side: 'left', by: p, left: m, top: m, width: p.left - g - m, height: vh - 2 * m },
-      { side: 'right', by: p, left: pR + g, top: m, width: vw - m - (pR + g), height: vh - 2 * m },
+      { side: 'up', left: m, top: m, width: vw - 2 * m, height: p.top - g - m },
+      { side: 'down', left: m, top: pB + g, width: vw - 2 * m, height: vh - m - (pB + g) },
+      { side: 'left', left: m, top: m, width: p.left - g - m, height: vh - 2 * m },
+      { side: 'right', left: pR + g, top: m, width: vw - m - (pR + g), height: vh - 2 * m },
     ]
     for (const b0 of raw) {
       let b: Band | null = b0.width > 0 && b0.height > 0 ? b0 : null
@@ -379,15 +393,15 @@ export function placeCallout(
       if (b) bands.push(b)
     }
   }
-  /** The callout of `cw` × `ch` in band `b`: against its piece's side,
-   *  centred on that piece along it. */
+  /** The callout of `cw` × `ch` in band `b` (free of the ring, so any spot
+   *  in it is clear), as near the ring's centre as the band allows: it
+   *  hugs the ring's side and is centred on the ring along it. */
   const inBand = (b: Band, cw: number, ch: number): CalloutPlacement => {
-    const p = b.by
-    const left =
-      b.side === 'left' ? b.left + b.width - cw : b.side === 'right' ? b.left : clampTo(p.left + p.width / 2 - cw / 2, b.left, b.left + b.width - cw)
-    const top =
-      b.side === 'up' ? b.top + b.height - ch : b.side === 'down' ? b.top : clampTo(p.top + p.height / 2 - ch / 2, b.top, b.top + b.height - ch)
-    return { left, top, side: b.side }
+    const left = clampTo(r.left + r.width / 2 - cw / 2, b.left, b.left + b.width - cw)
+    const top = clampTo(r.top + r.height / 2 - ch / 2, b.top, b.top + b.height - ch)
+    const side: CalloutSide =
+      top >= rBottom ? 'down' : top + ch <= r.top ? 'up' : left + cw <= r.left ? 'left' : left >= rRight ? 'right' : b.side
+    return { left, top, side }
   }
   // 2. At its own size, in the largest band that holds it.
   const whole = bands.filter((b) => b.width >= w && b.height >= h).sort((a, b) => area(b) - area(a))[0]

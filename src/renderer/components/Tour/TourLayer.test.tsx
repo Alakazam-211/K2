@@ -20,6 +20,7 @@ vi.mock('@/lib/tours/context', () => ({ readTourContext: async () => CTX }))
 vi.mock('@/lib/daemon-cli', () => ({ daemonCliGet: vi.fn(), daemonCliPost: vi.fn() }))
 
 import TourLayer, { framePaths, revealDelta, type TourFrame } from './TourLayer'
+import { TourCallout } from './TourCallout'
 import type { Box } from '@/lib/tours/hole'
 import {
   __resetTourRunnerForTests,
@@ -638,5 +639,49 @@ describe('bringing the target into view', () => {
   it('shows the top of a target taller than the view', () => {
     expect(revealDelta({ start: 438, end: 1279 }, { start: 74, end: 900 })).toBe(364)
     expect(revealDelta({ start: -200, end: 1000 }, { start: 74, end: 900 })).toBe(-274)
+  })
+})
+
+describe('the callout holds its place', () => {
+  it('moves off a menu the step opened, and stays put when the menu closes (a press on Next lands)', () => {
+    const real = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.getAttribute('data-testid') === 'tour-callout') {
+        return { left: 0, top: 0, width: 300, height: 100, right: 300, bottom: 100, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+      }
+      return real.call(this)
+    }
+    try {
+      const target = anchor('t', { left: 400, top: 40, width: 30, height: 30 })
+      const tab: Box = { left: 391, top: 31, width: 48, height: 48 }
+      const menu: Box = { left: 391, top: 70, width: 200, height: 180 }
+      const props = {
+        copy: 'New tabs.',
+        n: 2,
+        of: 5,
+        nextStep: true,
+        target,
+        stepKey: 1,
+        reduced: true,
+        onNext: () => {},
+        onBack: () => {},
+        onStop: () => {},
+      }
+      const { rerender } = render(<TourCallout {...props} ring={tab} ringPieces={[tab]} />)
+      const el = screen.getByTestId('tour-callout')
+      const first = el.style.top
+      expect(first).toBe(`${31 + 48 + 10}px`)
+      rerender(<TourCallout {...props} ring={{ left: 391, top: 31, width: 200, height: 219 }} ringPieces={[tab, menu]} />)
+      const open = el.style.top
+      expect(open).toBe(`${70 + 180 + 10}px`)
+      rerender(<TourCallout {...props} ring={tab} ringPieces={[tab]} />)
+      expect(el.style.top).toBe(open)
+      // The target moving (a scroll) places it afresh.
+      const moved: Box = { left: 391, top: 131, width: 48, height: 48 }
+      rerender(<TourCallout {...props} ring={moved} ringPieces={[moved]} />)
+      expect(el.style.top).toBe(`${131 + 48 + 10}px`)
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = real
+    }
   })
 })

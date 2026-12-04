@@ -25,7 +25,14 @@ import { cx } from '@/components/ui/cx'
 import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { clientRectToCss, cssViewport } from '@/lib/app-zoom'
 import { TOUR_CALLOUT_Z } from '@/lib/overlay-layers'
-import { CALLOUT_MAX_WIDTH, CALLOUT_MARGIN, placeCallout, type Box, type CalloutPlacement } from '@/lib/tours/hole'
+import {
+  CALLOUT_MAX_WIDTH,
+  CALLOUT_MARGIN,
+  calloutSpotOk,
+  placeCallout,
+  type Box,
+  type CalloutPlacement,
+} from '@/lib/tours/hole'
 import { TOUR_LAYER_ATTR } from '@/lib/tours/pick-target'
 import { TOUR_UI_COPY, tourCountText } from '@/lib/tours/copy'
 import { calloutArrival } from './tour-motion'
@@ -57,6 +64,9 @@ function topBarBox(): Box[] {
   }
   return out
 }
+
+const sameBox = (a: Box, b: Box): boolean =>
+  Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1 && Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1
 
 /** A bar starting this near the window's top is the top bar. */
 const TOP_BAR_REACH = 24
@@ -98,6 +108,8 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
   const last = n >= of
   const showPrimary = nextStep || last
   const [pos, setPos] = useState<CalloutPlacement | null>(null)
+  /** The target's piece of the ring the current spot was chosen for. */
+  const placedFor = useRef<Box | null>(null)
 
   useBrowserOverlay({ active: true, ref, kind: 'popover' })
   // Esc is Stop tour, except while the step's own surface is up: then the
@@ -120,21 +132,36 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       return { width: r.width, height: r.height }
     }
     const own = sizeAt(Math.min(CALLOUT_MAX_WIDTH, vp.width - 2 * CALLOUT_MARGIN))
-    const next = placeCallout(ringPieces && ringPieces.length > 1 ? ringPieces : ring, vp, own, {
-      keepClear: topBarBox(),
-      heightAt: (w) => sizeAt(w).height,
-    })
+    const rings = ringPieces && ringPieces.length > 1 ? ringPieces : ring
+    const keepClear = topBarBox()
+    // It stays put while the target does and its spot is still clear: a
+    // menu the step opened closing under the press on Next (the hole
+    // shrinks back) must not pull Next away before the press lands.
+    const targetPiece = ringPieces?.[0] ?? ring
+    const held = placedFor.current
+    let next: CalloutPlacement | null = null
+    if (pos && held && sameBox(held, targetPiece)) {
+      const w = pos.width ?? own.width
+      const h = pos.width !== undefined ? sizeAt(pos.width).height : own.height
+      const spot = { left: pos.left, top: pos.top, width: w, height: pos.maxHeight !== undefined ? Math.min(h, pos.maxHeight) : h }
+      if (calloutSpotOk(spot, rings, vp, keepClear)) next = pos
+    }
+    if (!next) {
+      next = placeCallout(rings, vp, own, { keepClear, heightAt: (w) => sizeAt(w).height })
+      placedFor.current = targetPiece
+    }
     el.style.maxWidth = saved.maxWidth
     el.style.maxHeight = saved.maxHeight
+    const placed = next
     setPos((prev) =>
       prev &&
-      prev.left === next.left &&
-      prev.top === next.top &&
-      prev.side === next.side &&
-      prev.width === next.width &&
-      prev.maxHeight === next.maxHeight
+      prev.left === placed.left &&
+      prev.top === placed.top &&
+      prev.side === placed.side &&
+      prev.width === placed.width &&
+      prev.maxHeight === placed.maxHeight
         ? prev
-        : next,
+        : placed,
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ring.left, ring.top, ring.width, ring.height, piecesKey, copy, n, of, showPrimary])

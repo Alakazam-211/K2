@@ -190,6 +190,8 @@ describe('the callout never covers the ring (1440 × 900)', () => {
     expect(inWindow(b)).toBe(true)
     expect(p.side).not.toBe('dock')
     expect(b.width).toBeGreaterThanOrEqual(CALLOUT_MIN_WIDTH)
+    // Beside the dialog, centred on the ring, not up in a corner.
+    expect(Math.abs(b.top + b.height / 2 - 784 / 2)).toBeLessThan(2)
   })
 
   it('the same as one box (the pieces’ bounds) still keeps clear of all of it', () => {

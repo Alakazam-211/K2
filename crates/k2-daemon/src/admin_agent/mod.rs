@@ -275,12 +275,15 @@ pub(crate) mod identity_box {
     }
 }
 
+/// The text a computer that can't fence answers.
+pub const CANT_FENCE_HINT: &str = "an admin agent runs fenced, so the owner's keys are out of its reach, and this computer can't fence an agent's folders yet (Linux with Landlock can): no agent here can be an admin agent";
+
 /// The fence rule for an admin agent `ws` whose live main session is
-/// `session` (C-3.1, C-3.4): on a box that can fence, its fence is on and
-/// that session itself started fenced. Elsewhere it holds (D-3).
+/// `session` (C-3.1, C-3.4; the Steward, 12-04: always): this box can
+/// fence, its fence is on, and that session itself started fenced.
 pub fn fence_refusal(ws: &str, session: Option<&k2_core::session::SessionId>) -> Option<Refusal> {
     if !box_can_fence() {
-        return None;
+        return Some(Refusal::new(409, codes::CANT_FENCE, CANT_FENCE_HINT));
     }
     if !crate::agent_isolation::is_fenced(ws) {
         return Some(Refusal::new(

@@ -541,7 +541,7 @@ fn only_an_admin_agent_is_taught_and_only_while_on() {
         sync_admin_agent_teaching(&path);
         let text = std::fs::read_to_string(&skill).expect("the skill while on");
         assert!(text.contains("WHAT ONLY A PERSON DOES"), "{text}");
-        assert!(text.contains("On a Mac, agents aren't fenced yet"), "{text}");
+        assert!(text.contains("An admin agent always runs fenced"), "{text}");
         let db = crate::db::shared();
         set_agent(&db.lock(), "w-kes", false, "test", 2, &[]).expect("off");
     }
@@ -558,7 +558,8 @@ fn only_an_admin_agent_is_taught_and_only_while_on() {
 fn the_study_page_says_what_it_must_once() {
     let page = crate::skills::content::K2_ADMIN_AGENT_SKILL_BODY;
     let flat = page.split_whitespace().collect::<Vec<_>>().join(" ");
-    assert_eq!(flat.matches("On a Mac, agents aren't fenced yet, so these limits are kept by").count(), 1);
+    assert_eq!(flat.matches("An admin agent always runs fenced, so the owner's keys are out of its reach").count(), 1);
+    assert!(flat.contains("A computer that can't fence an agent's folders (every Mac today) can't have an admin agent."), "{flat}");
     assert!(flat.contains("It can still message agents that hold secrets."), "{flat}");
     assert!(flat.contains("self-reported unless the agent is fenced"), "{flat}");
     assert!(!flat.to_lowercase().contains("tamper-proof"));

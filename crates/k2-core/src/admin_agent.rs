@@ -36,24 +36,61 @@ use rusqlite::{params, Connection, OptionalExtension};
 /// until it lands, the stub here returns `false`, and that rule's landing
 /// commit replaces the stub with a call to it. Never a version string.
 pub mod prereqs {
-    /// C-0.4: owner-only verbs in agent sessions refuse with the card line
-    /// and never send the owner token. STUB until that rule lands.
+    /// C-0.4: agent sessions never read or send the owner token (the
+    /// passport-only sessions lane). STUB until that lane lands: its
+    /// commit replaces this body with a call to the rule's own check.
     pub fn owner_only_verbs_refuse_in_sessions() -> bool {
         false
     }
 
-    /// C-0.3: a fenced hirer's hires are fenced. STUB until that rule lands.
+    /// C-0.3: a fenced hirer's hires are fenced. STUB until that rule
+    /// lands. It gates only the admin agent's `hire` (the Steward, 12-04:
+    /// the feature ships with hire off and turns it on with this rule).
     pub fn fenced_hirer_rule() -> bool {
+        #[cfg(any(test, feature = "test-util"))]
+        if let Some(v) = forced_hire::get() {
+            return v;
+        }
         false
     }
 
-    /// Both rules are in this build.
+    /// The feature can be turned on in this build: C-0.4 is in it. (The
+    /// admin agent's own fence is checked per agent, at turn-on and on
+    /// every verb.)
     pub fn met() -> bool {
         #[cfg(any(test, feature = "test-util"))]
         if let Some(v) = forced::get() {
             return v;
         }
-        owner_only_verbs_refuse_in_sessions() && fenced_hirer_rule()
+        owner_only_verbs_refuse_in_sessions()
+    }
+
+    /// Tests only: read C-0.3 as present (or not) on this thread.
+    #[cfg(any(test, feature = "test-util"))]
+    pub mod forced_hire {
+        use std::cell::Cell;
+
+        thread_local! {
+            static FORCED: Cell<Option<bool>> = const { Cell::new(None) };
+        }
+
+        pub fn get() -> Option<bool> {
+            FORCED.with(Cell::get)
+        }
+
+        pub fn set(on: bool) -> Guard {
+            Guard { before: FORCED.with(|f| f.replace(Some(on))) }
+        }
+
+        pub struct Guard {
+            before: Option<bool>,
+        }
+
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                FORCED.with(|f| f.set(self.before));
+            }
+        }
     }
 
     /// Tests only: read the rules as present (or not) on this thread, so
@@ -109,6 +146,13 @@ pub mod codes {
     pub const NEEDS_FENCE: &str = "admin_agent_needs_fence";
     /// Its live main session started before the fence went on (C-3.4).
     pub const SESSION_UNFENCED: &str = "admin_agent_session_unfenced";
+    /// This computer can't fence an agent's folders, so no agent here can
+    /// be an admin agent (the Steward, 12-04: it runs fenced, so the
+    /// owner's keys are out of its reach).
+    pub const CANT_FENCE: &str = "admin_agent_cant_fence";
+    /// The admin agent's hire waits for C-0.3 (a fenced hirer's hires are
+    /// fenced).
+    pub const HIRE_NOT_YET: &str = "admin_agent_hire_not_yet";
     /// Its passport isn't bound to its agent identity (C-8.6).
     pub const NEEDS_IDENTITY: &str = "admin_agent_needs_identity";
     /// It holds "Manage the org chart" (C-5.4).

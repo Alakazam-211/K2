@@ -128,3 +128,11 @@ pub(super) fn test_vault() -> (k2_vault::fsutil::TestDir, std::sync::Arc<k2_vaul
 pub(super) fn owner_vc() -> crate::vault::actor::VaultCaller {
     crate::vault::actor::VaultCaller { actor: k2_vault::Actor::Owner, channel: crate::vault::actor::Channel::Plain, session_id: None }
 }
+
+/// Turn workspace `ws`'s folder fence on or off in the database (the
+/// admin-agent rules read `projects.isolation_mode`).
+pub(super) fn set_fence(ws: &str, on: bool) {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.execute("UPDATE projects SET isolation_mode = ?1 WHERE id = ?2", rusqlite::params![if on { "fence" } else { "off" }, ws]).expect("fence");
+}

@@ -85,7 +85,7 @@ fn refused(r: Result<AdminAgentCaller, Refusal>) -> Option<&'static str> {
 async fn only_an_admin_agents_live_main_session_is_identified() {
     let e = env();
     let _shim = shims(&e);
-    let _f = fence_box::set(false);
+    let _f = fence_box::set(true);
     let _i = identity_box::set(false);
     let (a, path) = seed(&e, "ida");
     {
@@ -125,9 +125,17 @@ async fn only_an_admin_agents_live_main_session_is_identified() {
         assert_eq!(refused(identify(&agent(&a), Ingress::Loopback)), Some(codes::NEEDS_IDENTITY), "an unbound passport");
     }
     {
-        let _f = fence_box::set(true);
-        assert_eq!(refused(identify(&agent(&a), Ingress::Loopback)), Some(codes::NEEDS_FENCE));
+        // The Steward (12-04): a computer that can't fence has no admin agent.
+        let _f = fence_box::set(false);
+        assert_eq!(refused(identify(&agent(&a), Ingress::Loopback)), Some(codes::CANT_FENCE));
     }
+    set_fence(&a, false);
+    assert_eq!(refused(identify(&agent(&a), Ingress::Loopback)), Some(codes::NEEDS_FENCE), "its fence off");
+    set_fence(&a, true);
+    let main_sid = k2_core::session::SessionId::parse(&main).expect("session id");
+    crate::session_fence::record(main_sid, false);
+    assert_eq!(refused(identify(&agent(&a), Ingress::Loopback)), Some(codes::SESSION_UNFENCED), "its chat started unfenced");
+    crate::session_fence::record(main_sid, true);
     assert_eq!(constructed(), before, "no caller made for any refusal");
     let me = identify(&agent(&a), Ingress::Loopback).expect("its live main session");
     assert_eq!((me.workspace_id(), me.session_id()), (a.as_str(), main.as_str()));

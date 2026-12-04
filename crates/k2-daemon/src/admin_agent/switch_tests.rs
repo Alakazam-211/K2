@@ -226,9 +226,10 @@ fn one_agents_switch_is_the_owners_with_its_rules() {
     let e = env();
     let _on = core::prereqs::forced::set(true);
     let _c = Check::offers(true);
-    let _f = fence_box::set(false);
+    let _f = fence_box::set(true);
     check::reset_for_tests();
     let (a, _) = seed(&e, "kes");
+    set_fence(&a, true);
     let on = json!({ "workspace": a, "mode": "on" });
     let (s, v) = call(routes::SWITCH, Caller::Owner, true, on.clone());
     assert_eq!((s, code(&v)), (409, codes::OFF), "the server switch first: {v}");

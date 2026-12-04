@@ -275,10 +275,11 @@ fn layer_count(path: &str) -> usize {
 fn turning_the_switch_on_adds_the_oversight_layer_once() {
     let e = env();
     let _on = core::prereqs::forced::set(true);
-    let _fence = fence_box::set(false);
+    let _fence = fence_box::set(true);
     let _check = Check::offers(true);
     server(true);
     let (a, path) = seed(&e, "ova");
+    set_fence(&a, true);
     let (s, v) = call(routes::SWITCH, Caller::Owner, true, json!({ "workspace": a, "mode": "on" }));
     assert_eq!((s, v["contextLayerAdded"].as_bool()), (200, Some(true)), "{v}");
     assert_eq!(layer_count(&path), 1);
@@ -301,7 +302,7 @@ fn turning_the_switch_on_adds_the_oversight_layer_once() {
 fn the_owner_setup_step_turns_kessel_on_once() {
     let e = env();
     let _on = core::prereqs::forced::set(true);
-    let _fence = fence_box::set(false);
+    let _fence = fence_box::set(true);
     let _check = Check::offers(true);
     // No Kessel: nothing turns on.
     let (s, v) = call(routes::SETUP, Caller::Owner, true, json!({}));
@@ -328,6 +329,9 @@ fn the_owner_setup_step_turns_kessel_on_once() {
     assert_eq!(s, 200, "{v}");
     assert_eq!((v["adminAgent"]["on"].as_bool(), v["adminAgent"]["orgChartTurnedOff"].as_bool()), (Some(true), Some(true)), "{v}");
     assert!(stored_server() && stored_flag(&k), "both switches on");
+    // The Steward (12-04): Kessel's fence is turned on in the same step.
+    assert_eq!(v["adminAgent"]["fenced"], true, "{v}");
+    assert!(crate::agent_isolation::is_fenced(&k), "Kessel is fenced");
     assert_eq!(layer_count(&path), 1, "the layer, once");
     let (s, _) = call(routes::SETUP, Caller::Owner, true, json!({}));
     assert_eq!(s, 200);
@@ -340,7 +344,7 @@ fn the_owner_setup_step_turns_kessel_on_once() {
 fn a_refused_owner_check_turns_nothing_on() {
     let e = env();
     let _on = core::prereqs::forced::set(true);
-    let _fence = fence_box::set(false);
+    let _fence = fence_box::set(true);
     let _check = Check::offers(false);
     let (k, _) = seed(&e, "kessel");
     {
@@ -395,6 +399,8 @@ fn pause_turns_a_managed_agents_heartbeats_off() {
 fn hire_makes_an_agent_with_no_switches_inside_the_guards() {
     let w = world();
     provenance::set_for_tests(w.me.session_id(), Input::Person);
+    let _hire = core::prereqs::forced_hire::set(true);
+    let _f = fence_box::set(true);
     let inside = std::path::Path::new(&w.kes_path).join("helper").to_string_lossy().to_string();
     let (s, v) = act_as(super::hire, &w.me, json!({ "dir": inside, "why": "a helper", "source": "person" }));
     assert_eq!((s, code(&v)), (409, "admin_hire_nested"), "{v}");
@@ -430,6 +436,8 @@ fn retire_holds_the_name_until_the_owner_releases_it() {
         assert!(core::name_reserved(&conn, &ws.path, &ws.handle), "held");
     }
     provenance::set_for_tests(w.me.session_id(), Input::Person);
+    let _hire = core::prereqs::forced_hire::set(true);
+    let _f = fence_box::set(true);
     let (s, v) = act_as(super::hire, &w.me, json!({ "dir": ws.path, "why": "again", "source": "person" }));
     assert_eq!((s, code(&v)), (409, "admin_hire_name_held"), "{v}");
     let admin = login("adm", R::Admin);
@@ -480,4 +488,42 @@ fn the_org_charts_people_stay_with_a_person() {
         assert!(v.get("card").is_none() && v.get("filed").is_none(), "no card: {v}");
     }
     assert_eq!(core::may("access:org_chart_manage", Dir::On, core::Target::Managed, &[]), Decision::Apply, "the chart's switch is the table's");
+}
+
+/// The Steward (12-04): on a computer that can't fence, Kessel's setup
+/// step is refused with the reason, before anything changes. Bite: let
+/// `turn_on` go on without the fence check and this goes red.
+#[test]
+fn kessel_setup_is_refused_where_the_computer_cant_fence() {
+    let e = env();
+    let _on = core::prereqs::forced::set(true);
+    let _fence = fence_box::set(false);
+    let _check = Check::offers(true);
+    let (k, path) = seed(&e, "kessel");
+    {
+        let db = k2_core::db::shared();
+        k2_core::orchestrator::record_kessel(&db.lock(), &k, "Kessel", "owner", 1).expect("seat");
+    }
+    let (s, v) = call(routes::SETUP, Caller::Owner, true, json!({}));
+    assert_eq!((s, code(&v)), (409, codes::CANT_FENCE), "{v}");
+    assert!(v["error"]["hint"].as_str().expect("hint").contains("can't fence"), "it says why: {v}");
+    assert!(!stored_server() && !stored_flag(&k), "nothing on");
+    assert_eq!(layer_count(&path), 0, "no layer");
+}
+
+/// The Steward (12-04): until a fenced hirer's hires are fenced (C-0.3),
+/// the admin agent's hire is refused with a plain reason, before anything
+/// is read or made. Bite: drop the C-0.3 check in `hire` and this goes red.
+#[test]
+fn hire_is_refused_until_a_fenced_hirers_hires_are_fenced() {
+    let w = world();
+    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    let _hire = core::prereqs::forced_hire::set(false);
+    let dir = w._e.home.path().join("k2-agents").join("not-yet").to_string_lossy().to_string();
+    let before = records(&w.me).len();
+    let (s, v) = act_as(super::hire, &w.me, json!({ "dir": dir, "why": "a helper", "source": "person" }));
+    assert_eq!((s, code(&v)), (409, codes::HIRE_NOT_YET), "{v}");
+    assert!(v["error"]["hint"].as_str().expect("hint").contains("ask your person to hire it"), "{v}");
+    assert!(!std::path::Path::new(&dir).exists(), "nothing made");
+    assert_eq!(records(&w.me).len(), before, "refused before anything");
 }

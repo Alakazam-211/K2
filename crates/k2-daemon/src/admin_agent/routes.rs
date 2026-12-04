@@ -261,7 +261,7 @@ fn setup(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
             audit(who, &format!("setup {} on", done.workspace_id), req.ingress);
             Ok(ok(json!({ "ok": true, "adminAgent": done.json() })))
         }
-        Err(e) => Err(Refusal::new(409, "admin_agent_setup_failed", e).response()),
+        Err((code, hint)) => Err(Refusal::new(409, code, hint).response()),
     }
 }
 
@@ -285,7 +285,7 @@ pub(crate) fn kessel_step(caller: &Caller, token: Option<&str>) -> Value {
     }
     match super::setup::turn_on(&who.audit_user(), &who.answerer()) {
         Ok(done) => done.json(),
-        Err(e) => fail("admin_agent_setup_failed", e),
+        Err((code, hint)) => fail(code, hint),
     }
 }
 
@@ -400,7 +400,20 @@ fn rules_edit(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> 
 }
 
 fn beta_status() -> CliResponse {
-    ok(json!({ "ok": true, "on": core::server_on(), "available": core::prereqs::met() }))
+    ok(json!({ "ok": true, "on": core::server_on(), "available": core::prereqs::met(), "ready": not_ready().is_empty(), "notReady": not_ready(), "hire": core::prereqs::fenced_hirer_rule() }))
+}
+
+/// Why this server can't have an admin agent now, in plain words (empty:
+/// it can). Each agent's own fence is checked when it is turned on.
+pub(crate) fn not_ready() -> Vec<&'static str> {
+    let mut why = Vec::new();
+    if !core::prereqs::met() {
+        why.push("agent sessions on this server can still reach the owner's token");
+    }
+    if !super::box_can_fence() {
+        why.push(super::CANT_FENCE_HINT);
+    }
+    why
 }
 
 fn beta(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {

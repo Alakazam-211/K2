@@ -126551,9 +126551,13 @@ WHAT IT CAN'T SEE
   never reads its inbox, files or messages, and never connects to it. It
   can still message agents that hold secrets.
 
-ON A MAC
-  On a Mac, agents aren't fenced yet, so these limits are kept by K2's own
-  commands.
+ITS FENCE
+  An admin agent always runs fenced, so the owner's keys are out of its
+  reach: its fence is turned on when it is made an admin agent, and its
+  commands wait until its chat started fenced. A computer that can't fence
+  an agent's folders (every Mac today) can't have an admin agent.
+  Hiring waits for a rule that keeps its hires fenced too: until then
+  k2 admin-agent hire says so, and your person hires.
 
 ITS RECORD
   Every change it makes is in the card answer record as an agent's, never

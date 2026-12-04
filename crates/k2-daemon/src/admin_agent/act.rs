@@ -714,6 +714,21 @@ fn pause(me: &AdminAgentCaller, body: &[u8]) -> Result<CliResponse, CliResponse>
 /// name a retire holds (C-8.4), never an admin agent (C-7.5).
 fn hire(me: &AdminAgentCaller, body: &[u8]) -> Result<CliResponse, CliResponse> {
     let m = body_of(body, &["dir", "why", "source", "template"]).map_err(|r| r.response())?;
+    // The Steward (12-04): until a fenced hirer's hires are fenced (C-0.3),
+    // an admin agent doesn't hire. Refused before anything else.
+    if !core::prereqs::fenced_hirer_rule() {
+        return Err(Refusal::new(
+            409,
+            codes::HIRE_NOT_YET,
+            "an admin agent can't hire agents on this server yet (an agent it hired couldn't be held to its fence): ask your person to hire it",
+        )
+        .response());
+    }
+    // C-3.2: a hire is fenced; a computer that can't fence has no admin
+    // agent hiring.
+    if !super::box_can_fence() {
+        return Err(Refusal::new(409, codes::CANT_FENCE, super::CANT_FENCE_HINT).response());
+    }
     let why = why_of(&m)?;
     let dir = str_of(&m, "dir").ok_or_else(|| Refusal::new(400, "usage", "name the new agent's folder: <dir>").response())?;
     let abs = std::path::Path::new(dir);

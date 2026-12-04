@@ -15,11 +15,14 @@ use super::*;
 use crate::sidecar_routes::{AgentCaller, Caller};
 use crate::vault_routes::presence;
 
-/// T-C3 (Linux): on a box that can fence, the switch refuses an unfenced
-/// agent; turning a person-owned fence off turns the admin switch off.
-/// Mac (no fence): allowed, with no warning in the answer.
+/// T-C3 and the Steward (12-04): turn-on needs the agent itself fenced.
+/// A computer that can't fence refuses it with the reason (every Mac
+/// today); a box that can fence refuses an unfenced agent; a fenced one is
+/// turned on; turning its fence off turns the admin switch off. Bite: let
+/// `fence_refusal` pass a box that can't fence and the first refusal goes
+/// green-to-200 (red).
 #[test]
-fn the_fence_rule_where_the_box_can_fence() {
+fn turn_on_needs_the_agent_fenced_and_says_why() {
     let e = env();
     let _on = core::prereqs::forced::set(true);
     let _c = Check::offers(true);
@@ -27,21 +30,21 @@ fn the_fence_rule_where_the_box_can_fence() {
     server(true);
     let (a, _) = seed(&e, "fen");
     {
-        let _f = fence_box::set(true);
+        let _f = fence_box::set(false);
         let (s, v) = call(routes::SWITCH, Caller::Owner, true, json!({ "workspace": a, "mode": "on" }));
-        assert_eq!((s, code(&v)), (409, codes::NEEDS_FENCE), "{v}");
+        assert_eq!((s, code(&v)), (409, codes::CANT_FENCE), "{v}");
+        assert!(v["error"]["hint"].as_str().expect("hint").contains("can't fence"), "it says why: {v}");
+        assert!(!stored_flag(&a));
     }
-    let _f = fence_box::set(false);
+    let _f = fence_box::set(true);
+    let (s, v) = call(routes::SWITCH, Caller::Owner, true, json!({ "workspace": a, "mode": "on" }));
+    assert_eq!((s, code(&v)), (409, codes::NEEDS_FENCE), "{v}");
+    assert!(!stored_flag(&a), "refused before anything");
+    set_fence(&a, true);
     let (s, v) = call(routes::SWITCH, Caller::Owner, true, json!({ "workspace": a, "mode": "on" }));
     assert_eq!(s, 200, "{v}");
-    let text = v.to_string().to_lowercase();
-    assert!(!text.contains("warn") && !text.contains("fence"), "no warning on a box that can't fence: {v}");
-    // C-3.1: the owner turns its fence off (it was never on here; set it).
-    {
-        let db = k2_core::db::shared();
-        let conn = db.lock();
-        conn.execute("UPDATE projects SET isolation_mode = 'fence' WHERE id = ?1", [&a]).expect("fence");
-    }
+    assert!(stored_flag(&a));
+    // C-3.1: the owner turns its fence off: its admin switch goes off too.
     let body = json!({ "toggle": "fence", "workspace": a, "value": false }).to_string();
     let r = crate::sidecar_routes::handle("/cli/agent-access/set", Caller::Owner, body.as_bytes(), &HashMap::new(), "test");
     assert_eq!(r.status, "200 OK", "{}", r.body);

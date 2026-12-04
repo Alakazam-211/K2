@@ -7906,6 +7906,18 @@ exit: 0
       ]
     },
     {
+      "name": "doc new",
+      "usage": "k2 doc new <f> [--type dxf|md|...] [--opt key=value]...",
+      "description": "Make the file and its live doc together: its core's empty doc (a .dxf: an empty drawing), else an empty file. Agents: in your own workspace. Exit: 2 bad usage or an option the core doesn't take; 3 the file exists, or refused (core_off, another workspace); 4 the folder isn't there.",
+      "args": [{"name": "f", "required": true, "description": "The new file's path (its folder must exist)."}],
+      "flags": [
+        {"name": "--type", "arg": "T", "description": "The file type (adds the extension when the name has none)."},
+        {"name": "--opt", "arg": "key=value", "description": "An option for the core's empty doc (repeat it)."},
+        {"name": "-w", "arg": "ws", "description": "Workspace (also --workspace); a relative path is then inside it."},
+        {"name": "--json", "arg": null, "description": "The whole answer: path, abs, workspace, core, tier, bytes, fromHook, version."}
+      ]
+    },
+    {
       "name": "doc cat",
       "usage": "k2 doc cat [-n|-b] [--for-edit [--ttl 30s]] <f>",
       "description": "The doc now (exact bytes). An any-file doc: its bytes; pipe them.",
@@ -7996,12 +8008,16 @@ exit: 0
     },
     {
       "name": "doc view",
-      "usage": "k2 doc view --lines a,b [--for-edit [--ttl 30s]] <f> | k2 doc view --region \"page 3\" <f>",
-      "description": "Print lines of a text doc, or (any-file docs) say what you're looking at.",
+      "usage": "k2 doc view --lines a,b [--for-edit [--ttl 30s]] <f> | k2 doc view --region \"page 3\" <f> | k2 doc view <f> --out view.png|view.svg [--region R | --as <person>] [--layers a,b] [--max-px N]",
+      "description": "Print lines of a text doc, or (any-file docs) say what you're looking at. With --out: draw the doc as it is now with its core's renderer and write the image (PNG or SVG, by the name); --as draws exactly what that person has on screen. Exit: 2 bad usage; 3 refused; 4 no renderer for the type, or the person doesn't have it open.",
       "args": [{"name": "f", "required": true, "description": "The doc's path; it is the last argument."}],
       "flags": [
         {"name": "--lines", "arg": "a,b", "description": "The lines to show."},
-        {"name": "--region", "arg": "text", "description": "Any-file docs: what you're looking at."},
+        {"name": "--region", "arg": "text", "description": "Any-file docs: what you're looking at. With --out: the part to draw."},
+        {"name": "--out", "arg": "file", "description": "Write the drawn doc here: a .png or .svg name."},
+        {"name": "--as", "arg": "person", "description": "With --out: draw the region that person's app shows (k2 doc who)."},
+        {"name": "--layers", "arg": "a,b", "description": "With --out: only these layers."},
+        {"name": "--max-px", "arg": "N", "description": "With --out: the longest side in pixels (16 to 4096; default 1600)."},
         {"name": "--for-edit", "arg": null, "description": "Also claim the lines shown."},
         {"name": "--ttl", "arg": "30s", "description": "With --for-edit: how long the claim lasts: milliseconds, or Nms, Ns, Nm."}
       ]
@@ -8212,10 +8228,13 @@ exit: 0
     },
     {
       "name": "doc open",
-      "usage": "k2 doc open <f>",
-      "description": "Stay present in the doc until k2 doc leave.",
+      "usage": "k2 doc open <f> | k2 doc open <f> --for <person>",
+      "description": "Stay present in the doc until k2 doc leave. With --for: open it as a tab in that person's app, in the background (never taking focus), and post a line with its link in your Thread. Agents: your own workspace; your own person (owner) at once, anyone else is a permission card. Exit: 3 refused (another person: the docs.open-for card); 4 no such person or file.",
       "args": [{"name": "f", "required": true, "description": "The doc's path; it is the last argument."}],
-      "flags": []
+      "flags": [
+        {"name": "--for", "arg": "person", "description": "Open it in this person's app (a login, or owner)."},
+        {"name": "--json", "arg": null, "description": "The whole answer: opened, for, path, workspace, focus, threadLine."}
+      ]
     },
     {
       "name": "doc leave",

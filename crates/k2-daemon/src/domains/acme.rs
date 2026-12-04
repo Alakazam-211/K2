@@ -1813,6 +1813,7 @@ mod tests {
             ("mail/cert_names.rs", include_str!("../mail/cert_names.rs")),
             ("mail/cert_owner.rs", include_str!("../mail/cert_owner.rs")),
             ("mail/jmap.rs", include_str!("../mail/jmap.rs")),
+            ("mail/jmap_registry_wire.rs", include_str!("../mail/jmap_registry_wire.rs")),
             ("mail/routes_server.rs", include_str!("../mail/routes_server.rs")),
             ("mail/supervisor.rs", include_str!("../mail/supervisor.rs")),
         ] {

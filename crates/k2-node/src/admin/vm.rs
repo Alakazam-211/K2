@@ -3,8 +3,9 @@
 //! the Firecracker config, the jailer's argv, the systemd unit around it,
 //! and the disks (prd-compute-pool-v1 §7.2; the Steward's design read,
 //! 12-03). Pure: no I/O here, so every rule is unit- and golden-tested.
-//! Wiring it into the executor ([`super::jobs::JobOp`]), the uid lease, the
-//! image signature check and the disk work come in later steps.
+//! A plan needs a checked grant ([`super::vmgrant`]), a checked image
+//! ([`super::vmimage`]) and leased ids ([`super::vmlease`]). The executor
+//! op ([`super::jobs::JobOp`]) and the disk work come in later steps.
 //!
 //! Who decides what (the Steward's conditions):
 //! - The node only **asks**: a job key, a size, an image version, the
@@ -136,7 +137,7 @@ pub fn valid_vm_key(k: &str) -> bool {
     (1..=JAIL_ID_MAX).contains(&k.len()) && k.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
 }
 
-fn valid_image_ver(v: &str) -> bool {
+pub(crate) fn valid_image_ver(v: &str) -> bool {
     (1..=IMAGE_VER_MAX).contains(&v.len())
         && v.as_bytes()[0].is_ascii_digit()
         && v.bytes().all(|c| c.is_ascii_digit() || c.is_ascii_lowercase() || c == b'.' || c == b'-')
@@ -204,6 +205,10 @@ pub struct MicroVmConfig {
     /// and, during a rotation, the next. None pinned: no VM starts.
     #[serde(default)]
     pub grant_keys: Vec<super::vmgrant::GrantKey>,
+    /// The image build's keys ([`super::vmimage`]): at most two, never a
+    /// grant key. None pinned: no VM starts.
+    #[serde(default)]
+    pub image_keys: Vec<super::vmgrant::GrantKey>,
 }
 
 /// Overhead root accepts for the VMM beside guest RAM.
@@ -222,6 +227,7 @@ impl MicroVmConfig {
             return Err(format!("[microvm] mem_overhead_mib: {OVERHEAD_MIB_MIN}-{OVERHEAD_MIB_MAX}"));
         }
         super::vmgrant::check_keys(&self.grant_keys).map_err(|e| format!("[microvm] {}", e.message))?;
+        super::vmimage::check_image_keys(&self.image_keys, &self.grant_keys).map_err(|e| format!("[microvm] {}", e.message))?;
         self.ids.check().map_err(|e| e.message)
     }
 }
@@ -255,8 +261,13 @@ pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>) ->
     let mut why = Vec::new();
     if let Err(e) = cfg.check() {
         why.push(e);
-    } else if cfg.grant_keys.is_empty() {
-        why.push("no grant key is pinned".to_string());
+    } else {
+        if cfg.grant_keys.is_empty() {
+            why.push("no grant key is pinned".to_string());
+        }
+        if cfg.image_keys.is_empty() {
+            why.push("no image key is pinned".to_string());
+        }
     }
     if !kvm {
         why.push("no /dev/kvm".to_string());
@@ -309,9 +320,20 @@ fn default_overhead_mib() -> u32 {
     128
 }
 
+/// A file as root checked it: the disk work (8d) opens each image file
+/// again by fd and refuses one whose identity moved.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct FileId {
+    pub dev: u64,
+    pub ino: u64,
+    pub size: u64,
+    pub mtime_ns: i128,
+    pub ctime_ns: i128,
+}
+
 /// An image root has checked against our signed manifest: the only way
-/// to name a kernel, its command line and the disks. Made only by root's
-/// signature check (a later step); the plan can't be handed a path from
+/// to name a kernel, its command line and the disks. Made only by
+/// [`super::vmimage::verify_image`]; the plan can't be handed a path from
 /// anywhere else.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VerifiedImage {
@@ -320,23 +342,40 @@ pub struct VerifiedImage {
     rootfs: PathBuf,
     toolchain: PathBuf,
     cmdline: String,
+    /// Kernel, rootfs, toolchain.
+    ids: [FileId; 3],
 }
 
 impl VerifiedImage {
-    /// For root's manifest check only (and tests). Its caller, the
-    /// signature check, is the next step.
-    #[cfg_attr(not(test), allow(dead_code))]
-    pub(crate) fn from_checked_manifest(ver: &str, dir: &Path, cmdline: &str) -> Self {
+    /// For root's manifest check only (and tests).
+    pub(crate) fn from_checked_manifest(ver: &str, dir: &Path, cmdline: &str, ids: [FileId; 3]) -> Self {
         VerifiedImage {
             ver: ver.to_string(),
-            kernel: dir.join("vmlinux"),
-            rootfs: dir.join("rootfs.ext4"),
-            toolchain: dir.join("toolchain.ext4"),
+            kernel: dir.join(super::vmimage::KERNEL_FILE),
+            rootfs: dir.join(super::vmimage::ROOTFS_FILE),
+            toolchain: dir.join(super::vmimage::TOOLCHAIN_FILE),
             cmdline: cmdline.to_string(),
+            ids,
         }
     }
     pub fn ver(&self) -> &str {
         &self.ver
+    }
+    pub fn cmdline(&self) -> &str {
+        &self.cmdline
+    }
+    pub fn kernel(&self) -> &Path {
+        &self.kernel
+    }
+    pub fn rootfs(&self) -> &Path {
+        &self.rootfs
+    }
+    pub fn toolchain(&self) -> &Path {
+        &self.toolchain
+    }
+    /// Kernel, rootfs, toolchain, as root hashed them.
+    pub fn file_ids(&self) -> [FileId; 3] {
+        self.ids
     }
 }
 
@@ -558,6 +597,10 @@ mod tests {
                 kid: "g1".into(),
                 public_key: k2_node_proto::crypto::SigningKey::generate().unwrap().spki_pem(),
             }],
+            image_keys: vec![super::super::vmgrant::GrantKey {
+                kid: "i1".into(),
+                public_key: k2_node_proto::crypto::SigningKey::generate().unwrap().spki_pem(),
+            }],
         }
     }
 
@@ -610,6 +653,24 @@ mod tests {
             ..cfg()
         };
         assert!(readiness(&junk, true, Ok(true)).why.unwrap().contains("grant key"));
+        let none = MicroVmConfig { image_keys: vec![], ..cfg() };
+        assert!(readiness(&none, true, Ok(true)).why.unwrap().contains("image key"));
+        let shared = MicroVmConfig {
+            image_keys: vec![super::super::vmgrant::GrantKey {
+                kid: "i1".into(),
+                ..cfg().grant_keys[0].clone()
+            }],
+            ..cfg()
+        };
+        let c = MicroVmConfig {
+            grant_keys: shared
+                .image_keys
+                .iter()
+                .map(|k| super::super::vmgrant::GrantKey { kid: "g1".into(), ..k.clone() })
+                .collect(),
+            ..shared
+        };
+        assert!(readiness(&c, true, Ok(true)).why.unwrap().contains("also a grant key"));
     }
 
     #[test]
@@ -633,6 +694,12 @@ data_dir = "/srv/k2-vm"
             toml::from_str::<super::super::jobs::JobsFile>(&format!("{t}uid = 0\n")).is_err(),
             "unknown keys refused"
         );
+        let k = k2_node_proto::crypto::SigningKey::generate().unwrap().spki_pem();
+        let with_keys = format!("{t}\n[[microvm.image_keys]]\nkid = \"i1\"\npublic_key = '''\n{k}'''\n");
+        let f: super::super::jobs::JobsFile = toml::from_str(&with_keys).unwrap();
+        let m = f.microvm.unwrap();
+        assert_eq!(m.image_keys[0].kid, "i1");
+        assert!(m.check().is_ok());
         // Without the section, a jobs.toml is what it was.
         let plain: super::super::jobs::JobsFile = toml::from_str("job_user = \"k2job\"\n").unwrap();
         assert!(plain.microvm.is_none());
@@ -659,7 +726,8 @@ data_dir = "/srv/k2-vm"
         VerifiedImage::from_checked_manifest(
             "2026.12.03-1",
             Path::new("/srv/k2-vm/images/2026.12.03-1"),
-            "console=none reboot=k panic=-1 pci=off init=/sbin/k2-guest-init",
+            super::super::vmimage::GUEST_CMDLINE,
+            Default::default(),
         )
     }
 

@@ -59,7 +59,8 @@ pub const GRANT_MISMATCH: &str = "grant_mismatch";
 pub const GRANT_REPLAYED: &str = "grant_replayed";
 pub const GRANT_KEYS_BAD: &str = "grant_keys_bad";
 
-/// One pinned grant key (`[[microvm.grant_keys]]`).
+/// One pinned key: `[[microvm.grant_keys]]`, and the image keys
+/// (`[[microvm.image_keys]]`, [`super::vmimage`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GrantKey {
@@ -76,22 +77,28 @@ fn valid_host(h: &str) -> bool {
     (1..=HOST_MAX).contains(&h.len()) && h.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b':' | b'-'))
 }
 
-/// The pinned keys, each parsed: at most [`GRANT_KEYS_MAX`], distinct kids.
+/// The pinned grant keys, each parsed: at most [`GRANT_KEYS_MAX`],
+/// distinct kids.
 pub fn check_keys(keys: &[GrantKey]) -> Result<Vec<(String, Vec<u8>)>, AdminRefusal> {
+    check_pinned(keys, "grant", GRANT_KEYS_BAD)
+}
+
+/// Pinned P-256 keys (grant or image), each parsed: at most
+/// [`GRANT_KEYS_MAX`], distinct kids; refused with `code`.
+pub fn check_pinned(keys: &[GrantKey], what: &str, code: &str) -> Result<Vec<(String, Vec<u8>)>, AdminRefusal> {
     if keys.len() > GRANT_KEYS_MAX {
-        return Err(AdminRefusal::new(GRANT_KEYS_BAD, format!("at most {GRANT_KEYS_MAX} grant keys")));
+        return Err(AdminRefusal::new(code, format!("at most {GRANT_KEYS_MAX} {what} keys")));
     }
     let mut out: Vec<(String, Vec<u8>)> = Vec::new();
     for k in keys {
         if !valid_kid(&k.kid) || out.iter().any(|(kid, _)| *kid == k.kid) {
             return Err(AdminRefusal::new(
-                GRANT_KEYS_BAD,
-                format!("grant key id {:?}: 1-{KID_MAX} of a-z 0-9 -, no repeats", k.kid),
+                code,
+                format!("{what} key id {:?}: 1-{KID_MAX} of a-z 0-9 -, no repeats", k.kid),
             ));
         }
-        let der = k2_node_proto::crypto::pem_decode("PUBLIC KEY", &k.public_key)
-            .map_err(|e| AdminRefusal::new(GRANT_KEYS_BAD, format!("grant key {}: {e}", k.kid)))?;
-        k2_node_proto::crypto::p256_point_from_spki(&der).map_err(|e| AdminRefusal::new(GRANT_KEYS_BAD, format!("grant key {}: {e}", k.kid)))?;
+        let der = k2_node_proto::crypto::pem_decode("PUBLIC KEY", &k.public_key).map_err(|e| AdminRefusal::new(code, format!("{what} key {}: {e}", k.kid)))?;
+        k2_node_proto::crypto::p256_point_from_spki(&der).map_err(|e| AdminRefusal::new(code, format!("{what} key {}: {e}", k.kid)))?;
         out.push((k.kid.clone(), der));
     }
     Ok(out)

@@ -93,6 +93,7 @@ pub(crate) mod vault_grant_server;
 pub(crate) mod vault_grant_compute;
 pub(crate) mod vault_owner_confirm;
 pub(crate) mod vault_send;
+pub(crate) mod own_workspace;
 pub(crate) mod workbench;
 pub(crate) mod workspace_resources;
 
@@ -242,6 +243,7 @@ pub(crate) fn all() -> Vec<Registered> {
     out.extend(mail_address_cap::actions());
     out.extend(isolation_layout::actions());
     out.extend(workspace_resources::actions());
+    out.extend(own_workspace::actions());
     out
 }
 
@@ -288,6 +290,7 @@ pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
     out.extend(mail_address_cap::not_cardable());
     out.extend(isolation_layout::not_cardable());
     out.extend(workspace_resources::not_cardable());
+    out.extend(own_workspace::not_cardable());
     out
 }
 

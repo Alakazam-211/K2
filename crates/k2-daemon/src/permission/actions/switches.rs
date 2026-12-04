@@ -290,6 +290,14 @@ const COMPUTE_USE_WALLS: &[Wall] = &[
     },
 ];
 
+/// `remote.instruct`'s walls: the switch's own route (`/cli/remote-instruct`,
+/// a person's step: `own_workspace_routes::PERSON_ROUTES`), and the agent's
+/// own `k2 agent access set remote_instruct on` (`forbidden`, as compute's).
+const REMOTE_INSTRUCT_WALLS: &[Wall] = &[
+    Wall { matches: WallMatch::Code { status: 403, code: "owner_only" }, route_prefix: "/cli/remote-instruct", method: WallMethod::Post, params: &[] },
+    Wall { matches: WallMatch::Code { status: 403, code: "forbidden" }, route_prefix: "/cli/agent-access/set", method: WallMethod::Post, params: &[] },
+];
+
 const CORE: &[ParamSpec] = &[ParamSpec { key: "core", kind: ParamKind::Core, required: true, list: false, choices: &[] }];
 /// `chat.manage`'s walls: its own refusal, and (0.46.8) a `k2 chat` read
 /// with no chat account while the switch is off (the walls map reads
@@ -321,7 +329,7 @@ const LEVEL: &[ParamSpec] =
 
 /// The Agent tab's switches, in Settings order. Index = the const generic
 /// of [`check_on`] / [`apply_on`] and their twins.
-pub(crate) static SWITCHES: [Switch; 21] = [
+pub(crate) static SWITCHES: [Switch; 22] = [
     Switch {
         on: on_spec(
             "compute.use",
@@ -639,6 +647,30 @@ pub(crate) static SWITCHES: [Switch; 21] = [
         ),
         writer: Writer::Dns,
     },
+    // 0.47.0 (Rosson 2026-12-04, audit 2c-3): "Let agents on other servers
+    // message this agent", the one Agent-tab switch that had no card.
+    Switch {
+        on: on_spec(
+            "remote.instruct",
+            "remote.instruct-off",
+            Floor::Admin,
+            &[],
+            "Let agents on other servers message this agent",
+            "Let agents on other servers message {ws}",
+            "Federated agents see {ws} on this server's roster and their messages reach it. People who sign in here can always message it.",
+            REMOTE_INSTRUCT_WALLS,
+            WallCoverage::Code,
+        ),
+        off: off_spec(
+            "remote.instruct-off",
+            Floor::Admin,
+            &[],
+            "Let agents on other servers message this agent",
+            "Stop agents on other servers messaging {ws}",
+            "It leaves the roster other servers see. People who sign in here can still message it.",
+        ),
+        writer: Writer::Access("remote_instruct"),
+    },
     Switch {
         on: on_spec(
             "mail.manage",
@@ -834,6 +866,7 @@ fn is_on(sw: &Switch, ctx: &Ctx, want_on: bool) -> Result<bool, String> {
         Writer::Access("chat_manage") => path().map(|_| k2_core::workspace::settings::agents_can_manage_chat(ws)),
         Writer::Access("vault_manage") => path().map(|_| k2_core::workspace::settings::agents_can_manage_vault(ws)),
         Writer::Access("gardens_manage") => path().map(|_| k2_core::workspace::settings::agents_can_manage_gardens(ws)),
+        Writer::Access("remote_instruct") => path().map(|p| k2_core::workspace::settings::get_allow_remote_instruct(&p)),
         Writer::Access("apps_build") => {
             path()?;
             Ok(crate::apps::access::level(ws) >= crate::apps::access::Level::Build)
@@ -917,6 +950,12 @@ fn write(sw: &Switch, ctx: &Ctx, who: &Answerer, on: bool) -> CliResponse {
     let ws = ctx.workspace_id.as_str();
     let path = || ws_path(ws);
     match sw.writer {
+        // A switch with its own old route (remote_instruct): that route's
+        // entry, floor and rules, as the agent-access door does it.
+        Writer::Access(toggle) if crate::agent_access::ROUTE_TOGGLES.contains(&toggle) => match path() {
+            Some(p) => crate::agent_access::write_route_toggle(who, toggle, &p, on),
+            None => CliResponse::bad_request(GONE),
+        },
         Writer::Access(toggle) => {
             crate::sidecar_routes::access_entry(who, &json!({ "toggle": toggle, "workspace": ws, "value": on }))
         }
@@ -1011,7 +1050,7 @@ macro_rules! register {
 }
 
 pub(crate) fn actions() -> Vec<Registered> {
-    register!(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20)
+    register!(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21)
 }
 
 // ── not card-able (§5.4, §9) ────────────────────────────────────────

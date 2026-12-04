@@ -57837,7 +57837,7 @@ cmd_wiki_location() {
         esac
     done
     if [ "$approve" = 1 ] && { _compute_in_session || _envn_any HOOK_TOKEN; }; then
-        _wiki_err "owner_only" "the owner approves a wiki location from their own terminal or in Settings, not from an agent's session"
+        _wiki_err "owner_only" "the owner approves a wiki location, not an agent's session. Ask with: k2 permission request wiki.location-approve --why \"<what you need it for>\""
         exit 3
     fi
     _wiki_apply_project "$project_sel"
@@ -120821,11 +120821,12 @@ k2 changes notes — review notes people left on changed lines (the Changes tab)
   k2 changes notes resolve <id>...    mark notes fixed (agents: the notes left for you)
   k2 changes notes reopen <id>...     people only: open a resolved note again
   k2 changes notes add <path> --line <n>[-<m>] [--old] -m "comment"
-                                      people only: a note on lines of a changed file
+                                      a note on lines of a changed file (an agent's
+                                      is signed as the agent)
                                       (--old = the text before the change)
-  k2 changes notes edit <id> -m "comment"     people only (author or Admin)
-  k2 changes notes delete <id>...             people only (author or Admin)
-  k2 changes notes send [<id>...] [--no-wake] people only: send the open unsent
+  k2 changes notes edit <id> -m "comment"     its author or an Admin
+  k2 changes notes delete <id>...             its author or an Admin
+  k2 changes notes send [<id>...] [--no-wake] send the open unsent
                                       notes to this workspace's agent as one message
 
 The loop for an agent: notes arrive as one message (File / Line / Comment /

@@ -459,7 +459,7 @@ cmd_wiki_location() {
         esac
     done
     if [ "$approve" = 1 ] && { _compute_in_session || _envn_any HOOK_TOKEN; }; then
-        _wiki_err "owner_only" "the owner approves a wiki location from their own terminal or in Settings, not from an agent's session"
+        _wiki_err "owner_only" "the owner approves a wiki location, not an agent's session. Ask with: k2 permission request wiki.location-approve --why \"<what you need it for>\""
         exit 3
     fi
     _wiki_apply_project "$project_sel"

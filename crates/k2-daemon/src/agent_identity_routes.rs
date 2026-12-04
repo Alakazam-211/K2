@@ -161,7 +161,7 @@ fn not_your_agent() -> CliResponse {
 pub fn agent_cannot_rename() -> CliResponse {
     forbidden(
         "agent_cannot_rename",
-        concat!("an agent's handle is changed by a person (other agents and servers reach it by it); ask with ", cli_name!(), " workspace set-handle <new-handle>, which puts up a card"),
+        concat!("an agent's handle is changed by a person (other agents and servers reach it by it); ask with ", cli_name!(), " workspace set-handle <workspace> <new-handle> --i-know-this-breaks-federation, which puts up a card"),
     )
 }
 

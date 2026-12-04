@@ -382,6 +382,20 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     "focus-groups.create",
     "focus-groups.rename",
     "focus-groups.assign",
+    // 0.47.0 (Rosson 2026-12-04): the changes to an agent's own workspace a
+    // person makes: its handle, removing or turning off a context layer,
+    // and starting its wiki's site.
+    "workspace.set-handle",
+    "context.remove",
+    "context.off",
+    "wiki.serve",
+    // 0.47.0 (audit 2c): a person's steps for the agent's own workspace.
+    "agent.retire",
+    "workspace.remove",
+    "wiki.location-approve",
+    "remote.instruct",
+    "team.link",
+    "team.unlink",
     // 0.46.18: a person sets or clears a workspace's hosted mail address
     // cap for an agent (`k2 hostmail config --address-cap <n>|none`).
     "mail.address-cap",
@@ -504,6 +518,9 @@ pub(crate) const SETTINGS_TCP_REFUSAL_BODY: &str = r#"{"error":"invalid or missi
 
 /// `k2 compute access on`'s body: the compute toggle, turned on.
 const COMPUTE_ACCESS_ON: &[(&str, &str)] = &[("/toggle", "compute"), ("/value", "true")];
+
+/// `k2 agent access set remote_instruct on`'s body (0.47.0).
+const REMOTE_INSTRUCT_ON: &[(&str, &str)] = &[("/toggle", "remote_instruct"), ("/value", "true")];
 
 /// The walls map (PRD §5.2 walls column, Appendix A, checked against the
 /// off-goldens' captured refusals).
@@ -806,6 +823,55 @@ pub(crate) const ROWS: &[Row] = &[
     Row {
         params: &[("target", &[ParamFrom::Response("/error/target")]), ("group", &[ParamFrom::Response("/error/group")])],
         ..row(ask("focus-groups.assign", Floor::Admin), code(403, "focus_group_needs_person"), "/cli/focus-groups/assign", POST)
+    },
+    // 0.47.0: an agent's own workspace, the changes a person makes. The
+    // refusal names the value (`own_workspace_routes::needs_person`); an
+    // identity body that names a handle teaches the same card.
+    Row {
+        params: &[("handle", &[ParamFrom::Response("/error/handle")])],
+        ..row(ask("workspace.set-handle", Floor::Admin), code(403, "handle_needs_person"), "/cli/workspace/set-handle", POST)
+    },
+    Row {
+        body_has: Some(("/handle", true)),
+        params: &[("handle", &[ParamFrom::Body("/handle")])],
+        ..row(ask("workspace.set-handle", Floor::Admin), code(403, "agent_cannot_rename"), "/cli/agent/identity", POST)
+    },
+    Row {
+        params: &[("layer", &[ParamFrom::Response("/error/layer")])],
+        ..row(ask("context.remove", Floor::Admin), code(403, "context_needs_person"), "/cli/context/remove", POST)
+    },
+    Row {
+        params: &[("layer", &[ParamFrom::Response("/error/layer")])],
+        ..row(ask("context.off", Floor::Admin), code(403, "context_needs_person"), "/cli/context/set-enabled", POST)
+    },
+    row(ask("wiki.serve", Floor::Admin), code(403, "wiki_serve_needs_person"), "/cli/wiki/serve", POST),
+    // 0.47.0 (audit 2c): a person's steps for the agent's own workspace.
+    // The routes refuse a passport with `owner_only`
+    // (`own_workspace_routes::PERSON_ROUTES`; the cell socket's gate says
+    // the same), and only for its own workspace: naming another one is
+    // `own_workspace_only`, never a card.
+    row(ask("agent.retire", Floor::Admin), code(403, "owner_only"), "/cli/agent/retire", POST),
+    row(ask("workspace.remove", Floor::Admin), code(403, "owner_only"), "/cli/workspace/remove", POST),
+    row(ask("wiki.location-approve", Floor::Owner), code(403, "owner_only"), "/cli/wiki/location/approve", POST),
+    Row { when: &[("enable", "1")], ..row(ask("remote.instruct", Floor::Admin), code(403, "owner_only"), "/cli/remote-instruct", POST) },
+    Row {
+        body_eq: REMOTE_INSTRUCT_ON,
+        own_ws: Some("/workspace"),
+        ..row(ask("remote.instruct", Floor::Admin), code(403, "forbidden"), "/cli/agent-access/set", POST)
+    },
+    // "Build and run Apps" by its own door (the owner raises it).
+    Row { body_eq: &[("/enable", "true")], ..row(ask("apps.build", Floor::Owner), code(403, "owner_only"), "/cli/agents-manage-skin", POST) },
+    // Team links (hire_routes refuses every passport with `owner_only`):
+    // linking a team to the agent's own workspace, or removing one of its
+    // links.
+    Row {
+        own_ws: Some("/workspace"),
+        params: &[("team", &[ParamFrom::Body("/team")])],
+        ..row(ask("team.link", Floor::Admin), code(403, "owner_only"), "/cli/agent-teams/link", POST)
+    },
+    Row {
+        params: &[("link", &[ParamFrom::Body("/link")])],
+        ..row(ask("team.unlink", Floor::Admin), code(403, "owner_only"), "/cli/agent-teams/unlink", POST)
     },
     // D1 (0.46.17): an agent's plain commit starts a person's agent preset.
     Row {
@@ -1824,6 +1890,11 @@ pub(crate) fn cell_gated_body(
     if !k2_core::permission::gate::enabled_for(workspace_id) {
         return None;
     }
+    // A person's step for ANOTHER workspace: never a card for the agent's
+    // own (`own_workspace_routes::PERSON_ROUTES`, 0.47.0).
+    if let Some(other) = crate::own_workspace_routes::cell_names_other(path, params, req_body, workspace_id) {
+        return Some(other);
+    }
     let mut body = serde_json::json!({"error": {"code": "owner_only", "hint": CELL_GATED_HINT}});
     let json = json_body(req_body);
     let empty = Value::Object(Map::new());
@@ -2017,6 +2088,18 @@ mod tests {
             (403, "POST", "/cli/focus-groups/update", vec![], Some(json!({"id":"g1","name":"Ops"})), json!({"error":{"code":"focus_group_needs_person","hint":"x","group":"Infra","to":"Ops"}}), "focus-groups.rename"),
             (403, "POST", "/cli/focus-groups/assign", vec![], Some(json!({"projectId":"w","focusGroupId":null})), json!({"error":{"code":"focus_group_needs_person","hint":"x","target":"sales","group":"none"}}), "focus-groups.assign"),
             (403, "POST", "/cli/commit", vec![("message", "wip")], None, json!({"error":{"code":"commit_needs_person","hint":"x"}}), "git.commit"),
+            // 0.47.0: an agent's own workspace, the changes a person makes.
+            (403, "POST", "/cli/workspace/set-handle", vec![], Some(json!({"handle":"newname"})), json!({"error":{"code":"handle_needs_person","hint":"x","handle":"newname","workspace":"acme"}}), "workspace.set-handle"),
+            (403, "POST", "/cli/agent/identity", vec![], Some(json!({"handle":"newname"})), json!({"error":{"code":"agent_cannot_rename","hint":"x"}}), "workspace.set-handle"),
+            (403, "POST", "/cli/context/remove", vec![], Some(json!({"id":"l1"})), json!({"error":{"code":"context_needs_person","hint":"x","layer":"l1","change":"remove"}}), "context.remove"),
+            (403, "POST", "/cli/context/set-enabled", vec![], Some(json!({"id":"l1","enabled":false})), json!({"error":{"code":"context_needs_person","hint":"x","layer":"l1","change":"off"}}), "context.off"),
+            (403, "POST", "/cli/wiki/serve/on", vec![], None, json!({"error":{"code":"wiki_serve_needs_person","hint":"x","workspace":"acme"}}), "wiki.serve"),
+            (403, "POST", "/cli/agent/retire", vec![], Some(json!({"q":"acme"})), json!({"error":{"code":"owner_only","hint":"x","workspace":"acme"}}), "agent.retire"),
+            (403, "POST", "/cli/workspace/remove", vec![], Some(json!({})), json!({"error":{"code":"owner_only","hint":"x","workspace":"acme"}}), "workspace.remove"),
+            (403, "POST", "/cli/wiki/location/approve", vec![], None, json!({"error":{"code":"owner_only","hint":"x","workspace":"acme"}}), "wiki.location-approve"),
+            (403, "POST", "/cli/remote-instruct", vec![("enable", "1")], None, json!({"error":{"code":"owner_only","hint":"x","workspace":"acme"}}), "remote.instruct"),
+            (403, "POST", "/cli/agents-manage-skin", vec![], Some(json!({"enable":true})), json!({"error":{"code":"owner_only","hint":"x","workspace":"acme"}}), "apps.build"),
+            (403, "POST", "/cli/agent-teams/unlink", vec![], Some(json!({"link":"lnk_1"})), json!({"error":{"code":"owner_only","hint":"x"}}), "team.unlink"),
             // 0.46.6: an agent's own reset (the owner's route) and a password
             // it may not set (a box login).
             (403, "POST", "/cli/skin/users/reset-link", vec![], Some(json!({"username":"adam","app":"agents.acme","code":true})), json!({"ok":false,"error":{"code":"owner_only","hint":"x"}}), "apps.user-password-reset"),
@@ -2078,7 +2161,9 @@ mod tests {
         // (K2-presented) — PRD §5.2 walls column — and apps.user-grant-box
         // (asked; `app.login-grant` and the box-login refusal name it).
         for &a in V1_ACTIONS {
-            if matches!(a, "apps.manage-full" | "apps.core" | "garden.keep-mine" | "garden.access-off" | "zen.sign-off" | "publish.pin" | "apps.user-grant-box") {
+            // team.link names its own workspace in the body (own_ws): its
+            // own test, `own_workspace_tests::team_link_teaches_only_for_its_own_workspace`.
+            if matches!(a, "apps.manage-full" | "apps.core" | "garden.keep-mine" | "garden.access-off" | "zen.sign-off" | "publish.pin" | "apps.user-grant-box" | "team.link") {
                 continue;
             }
             assert!(asked.contains(&a), "{a}: no captured wall teaches it");
@@ -2787,7 +2872,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 98);
+        assert_eq!(V1_ACTIONS.len(), 108);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

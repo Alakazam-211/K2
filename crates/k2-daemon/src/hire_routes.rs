@@ -1032,6 +1032,27 @@ fn human_caller(who: &Who) -> Option<HireCaller> {
     }
 }
 
+/// The person answering a card, as the team routes' caller.
+fn answerer_caller(who: &crate::permission::actions::Answerer) -> HireCaller {
+    match who {
+        crate::permission::actions::Answerer::OwnerToken => HireCaller::Owner,
+        crate::permission::actions::Answerer::Login { user, .. } => HireCaller::Login { username: user.clone() },
+    }
+}
+
+/// `POST /cli/agent-teams/link {team, workspace}` as the person answering
+/// the agent's `team.link` card (0.47.0). The route's Admin floor is the
+/// card's (`permission::actions::held::route_floor`, at the click).
+pub(crate) fn link_as(who: &crate::permission::actions::Answerer, body: &[u8]) -> CliResponse {
+    link(body, &answerer_caller(who), None)
+}
+
+/// `POST /cli/agent-teams/unlink {link}` as the person answering the
+/// agent's `team.unlink` card (0.47.0).
+pub(crate) fn unlink_as(who: &crate::permission::actions::Answerer, body: &[u8]) -> CliResponse {
+    unlink(body, &answerer_caller(who), None)
+}
+
 /// `/cli/*` hire routes. `who` is the classified caller.
 pub fn handle_cli(
     path: &str,

@@ -235,7 +235,7 @@ fn local_entry(key: &str, sandboxed: bool, agent_address: &str) -> bool {
 /// (GET `/cli/tickets/settings`). Every other request keeps its route's arm.
 pub(crate) fn takes(path: &str, is_post: bool, query: &str, bearer: Option<&str>, owner_token: &str) -> bool {
     let tickets = if is_post { is_ticket_write(path) } else { path == crate::ticket_settings_routes::PATH };
-    if tickets || crate::own_workspace_routes::is_route(path) {
+    if tickets || crate::own_workspace_routes::takes_passport(path) {
         return local_passport(query, bearer, owner_token).is_some();
     }
     tcp_passport(path, query, bearer, owner_token).is_some()
@@ -255,7 +255,7 @@ pub(crate) async fn serve_tcp(
     bearer: Option<&str>,
     owner_token: &str,
 ) -> bool {
-    if crate::own_workspace_routes::is_route(path) {
+    if crate::own_workspace_routes::takes_passport(path) {
         return serve_own_workspace(stream, buf, is_post, path, query, bearer, owner_token).await;
     }
     if !is_route(path) {

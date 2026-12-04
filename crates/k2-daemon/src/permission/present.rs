@@ -425,6 +425,7 @@ pub(crate) fn batchable(r: &Registered) -> bool {
         && r.spec.id != super::actions::chat_refresh::REFRESH.id
         && r.spec.id != super::actions::chat_refresh_other::REFRESH_OTHER.id
         && !super::actions::compute::never_batched(r.spec.id)
+        && !super::actions::own_workspace::never_batched(r.spec.id)
 }
 
 /// The `view` JSON for the requests on one card: a `permission` view for

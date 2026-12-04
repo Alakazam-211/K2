@@ -329,6 +329,29 @@ async fn an_agent_manages_its_own_workspace_and_no_other() {
     };
     assert_ne!(handle, "renamed-own", "the handle is a person's");
 
+    // Audit 2c, a person's steps (`own_workspace_routes::PERSON_ROUTES`):
+    // its own workspace is `owner_only` (the card's wall), another one is
+    // `own_workspace_only`; no handler runs, a GET is 405.
+    for (path, own_b, other_b) in [
+        ("/cli/agent/retire", json!({ "q": own_s }), json!({ "q": other_s })),
+        ("/cli/workspace/remove", json!({ "path": own_s }), json!({ "path": other_s })),
+        ("/cli/wiki/location/approve", json!({}), json!({ "project": other_s })),
+        ("/cli/remote-instruct", json!({ "enable": "1" }), json!({ "project": other_s, "enable": "1" })),
+        ("/cli/agents-manage-skin", json!({ "enable": true }), json!({ "project": other_id, "enable": true })),
+    ] {
+        let r = http(port, "POST", path, &passport, Some((&own_b.to_string(), Kind::Json)));
+        assert_eq!((r.status, r.code()), (403, "owner_only".to_string()), "{path}, its own: {}", r.raw);
+        assert!(!r.raw.contains("Settings"), "{path}: {}", r.raw);
+        let r = http(port, "POST", path, &passport, Some((&other_b.to_string(), Kind::Json)));
+        assert_eq!((r.status, r.code()), (403, "own_workspace_only".to_string()), "{path}, another: {}", r.raw);
+        let r = http(port, "POST", &format!("{path}?project={}", enc(&other_s)), &passport, Some(("{}", Kind::Json)));
+        assert_eq!((r.status, r.code()), (403, "own_workspace_only".to_string()), "{path}, another in the query: {}", r.raw);
+        let r = http(port, "GET", path, &passport, None);
+        assert_eq!(r.status, 405, "GET {path}: {}", r.raw);
+    }
+    assert!(k2_daemon::workspace_msg::resolve_workspace(&project_id_for(&own)).is_some(), "still registered");
+    assert!(own.is_dir(), "never retired");
+
     // The cell socket: the same routes, the same rule.
     #[cfg(unix)]
     {

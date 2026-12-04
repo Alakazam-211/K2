@@ -265,10 +265,12 @@ impl Own {
         if trimmed == own || v == self.id || (!self.handle.is_empty() && v.eq_ignore_ascii_case(&self.handle)) {
             return true;
         }
-        if Path::new(trimmed).is_absolute() && !trimmed.contains("/../") && !trimmed.ends_with("/..") {
-            if trimmed.starts_with(&format!("{own}/")) {
-                return true;
-            }
+        if Path::new(trimmed).is_absolute()
+            && !trimmed.contains("/../")
+            && !trimmed.ends_with("/..")
+            && trimmed.starts_with(&format!("{own}/"))
+        {
+            return true;
         }
         matches!(resolve_workspace_detailed(v), WorkspaceResolve::Found(p) if p.trim_end_matches('/') == own)
     }
@@ -599,6 +601,9 @@ pub(crate) fn serve(
     body: &[u8],
     principal: &HookPrincipal,
 ) -> CliResponse {
+    if is_person_route(path) {
+        return person_refusal(is_post, params, body, principal);
+    }
     let Some(route) = lookup(path) else { return CliResponse::not_found() };
     match (route.method, is_post) {
         (Method::Post, false) => return CliResponse::method_not_allowed(),
@@ -637,6 +642,95 @@ pub(crate) fn serve(
     }
     let resp = crate::caller_workspace::with_request_principal(Some(principal.clone()), || run(path, &params, &body));
     narrow(path, resp, &own)
+}
+
+// ── 2c: the steps a person makes for the agent's own workspace ──────
+
+/// Audit rows 2c-1/2c-3 (the remote-instruct and Apps doors), 2c-8 (remove
+/// or retire itself) and 2c-10 (approve its wiki's location): a person's
+/// steps (Rosson 2026-12-04). A passport reaches these routes only to be
+/// refused, never their handler: naming another workspace is
+/// `own_workspace_only`; its own workspace (or none) is `owner_only`,
+/// which the walls teach as the card a person approves
+/// (`crate::permission::actions::own_workspace`, and the switch cards).
+/// Never on [`ROUTES`] or the agent verbs. Sorted.
+pub(crate) const PERSON_ROUTES: &[&str] = &[
+    "/cli/agent/retire",
+    "/cli/agents-manage-skin",
+    "/cli/remote-instruct",
+    "/cli/wiki/location/approve",
+    "/cli/workspace/remove",
+];
+
+/// The keys these routes name a workspace with, beside [`WORKSPACE_KEYS`]
+/// (`agent/retire {q}`, `workspace/remove ?path=`).
+const PERSON_KEYS: &[&str] = &["q", "path"];
+
+/// The hint of a [`PERSON_ROUTES`] refusal. The Ask line under it names
+/// the card.
+pub(crate) const PERSON_HINT: &str = "a person does this for this workspace (the owner, or an admin): ask with the card below";
+
+pub fn is_person_route(path: &str) -> bool {
+    PERSON_ROUTES.contains(&path)
+}
+
+/// The routes a passport's own-workspace door takes: [`ROUTES`] and
+/// [`PERSON_ROUTES`].
+pub fn takes_passport(path: &str) -> bool {
+    is_route(path) || is_person_route(path)
+}
+
+/// Does the request (query or form `params`, JSON `body`) name a
+/// workspace other than `own`?
+fn person_names_other(params: &HashMap<String, String>, body: &[u8], own: &Own) -> bool {
+    let keys = || WORKSPACE_KEYS.iter().chain(PERSON_KEYS);
+    // What the request itself sent: the keys as they came (the cell
+    // socket, before the stamp), and the claims [`keep_claims`] kept (TCP,
+    // after it).
+    let claimed = params
+        .iter()
+        .filter(|(k, _)| k.starts_with(CLAIM_PREFIX) || k.as_str() == CLIENT_PROJECT_KEY)
+        .map(|(_, v)| v);
+    if keys().filter_map(|k| params.get(*k)).chain(claimed).any(|v| !own.named_by(v)) {
+        return true;
+    }
+    match serde_json::from_slice::<Value>(body) {
+        Ok(Value::Object(o)) => keys().filter_map(|k| o.get(*k)).any(|v| match v {
+            Value::Null => false,
+            Value::String(s) => !own.named_by(s),
+            _ => true,
+        }),
+        _ => false,
+    }
+}
+
+/// A passport on a [`PERSON_ROUTES`] route: refused, with the card when it
+/// names its own workspace.
+fn person_refusal(is_post: bool, params: &HashMap<String, String>, body: &[u8], principal: &HookPrincipal) -> CliResponse {
+    if !is_post {
+        return CliResponse::method_not_allowed();
+    }
+    let Some(own) = Own::of(principal) else {
+        return own_only("this session's workspace is not known");
+    };
+    if person_names_other(params, body, &own) {
+        return own_only(OTHER_WORKSPACE);
+    }
+    refused("owner_only", PERSON_HINT, serde_json::json!({ "workspace": own.handle }))
+}
+
+/// The cell socket's half: a [`PERSON_ROUTES`] request that names another
+/// workspace than the passport's gets `own_workspace_only` (its body),
+/// never a card for its own.
+pub(crate) fn cell_names_other(path: &str, params: &HashMap<String, String>, body: &[u8], workspace_id: &str) -> Option<String> {
+    if !is_person_route(path) {
+        return None;
+    }
+    let principal = HookPrincipal { workspace_uuid: workspace_id.to_string(), agent_address: String::new() };
+    let Some(own) = Own::of(&principal) else {
+        return Some(own_only("this session's workspace is not known").body);
+    };
+    person_names_other(params, body, &own).then(|| own_only(OTHER_WORKSPACE).body)
 }
 
 #[cfg(test)]

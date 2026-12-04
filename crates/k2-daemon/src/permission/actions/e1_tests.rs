@@ -208,6 +208,7 @@ fn state(w: Writer, ws: &Ws) -> bool {
             k2_core::org_chart::store::agents_can_manage(&conn, &ws.id)
         }
         Writer::Access("voice_transcripts") => k2_core::voice_transcripts::can_read(&ws.id),
+        Writer::Access("remote_instruct") => k2_core::workspace::settings::get_allow_remote_instruct(&ws.path),
         Writer::Access(other) => panic!("no state reader for {other}"),
         Writer::AppCore => crate::apps::cores::ticked(&ws.id).iter().any(|c| c == "db"),
         Writer::Dns => k2_core::workspace::settings::get_dns_manage_enabled(&ws.path),
@@ -226,7 +227,7 @@ fn prerequisite(w: Writer, ws: &Ws) {
 
 // ── the registry ────────────────────────────────────────────────────
 
-const SWITCH_IDS: [&str; 19] = [
+const SWITCH_IDS: [&str; 20] = [
     "compute.use",
     "compute.operate",
     "compute.manage",
@@ -249,6 +250,8 @@ const SWITCH_IDS: [&str; 19] = [
     "organization.manage",
     // 0.46.11: "Read call transcripts" (the Owner raises, an Admin lowers).
     "voice.transcripts-read",
+    // 0.47.0: "Let agents on other servers message this agent".
+    "remote.instruct",
 ];
 
 #[test]
@@ -271,7 +274,8 @@ fn e1_registers_17_switch_actions_their_off_twins_and_keep_as_mine() {
     let e1: Vec<&str> = ids.iter().copied().filter(|i| want.iter().any(|w| w == i)).collect();
     // 0.46.11: + organization.manage and its twin, + voice.transcripts-read
     // and its twin. 0.46.12: + agents.hire and its twin.
-    assert_eq!(e1.len(), 21 + 20 + 1, "{e1:?}");
+    // 0.47.0: + remote.instruct and its twin.
+    assert_eq!(e1.len(), 22 + 21 + 1, "{e1:?}");
     for r in &all {
         k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
     }
@@ -311,7 +315,7 @@ fn the_floors_are_the_codes() {
     for id in ["apps.build-off", "apps.manage-full-off", "apps.core-off", "connections.add", "connections.create", "mail.send-mode"] {
         assert_eq!(floor(id), Floor::Admin, "{id}");
     }
-    for id in ["compute.use", "compute.operate", "agents.manage", "agents.hire", "projects.manage", "chat.manage", "vault.manage", "gardens.manage", "dns.manage", "mail.manage", "db.agent-access"] {
+    for id in ["compute.use", "compute.operate", "agents.manage", "agents.hire", "projects.manage", "chat.manage", "vault.manage", "gardens.manage", "dns.manage", "mail.manage", "db.agent-access", "remote.instruct"] {
         assert_eq!((floor(id), floor(&format!("{id}-off"))), (Floor::Admin, Floor::Admin), "{id}");
     }
     assert_eq!(floor("garden.keep-mine"), Floor::GardenOwner);
@@ -357,6 +361,8 @@ fn the_walls_match_the_refusals() {
     assert_eq!(code("vault.manage"), ["vault_manage_required"]);
     assert_eq!(code("gardens.manage"), ["person_only", "person_only"]);
     assert_eq!(code("dns.manage"), ["dns_manage_disabled"]);
+    // 0.47.0: the agent's own `/cli/remote-instruct` (a person's step).
+    assert_eq!(code("remote.instruct"), ["owner_only", "forbidden"]);
     assert_eq!(code("connections.create"), ["agents_create_connections_disabled"]);
     assert_eq!(code("connections.add"), ["agents_create_connections_disabled", "not_connected"]);
     assert_eq!(code("mail.manage"), ["owner_only"]);
@@ -537,6 +543,12 @@ fn the_card_and_the_settings_route_store_the_same_state() {
 fn settings_door(w: Writer, user: &str, ws: &Ws, on: bool) -> crate::cli_response::CliResponse {
     let login = Caller::Login { username: user.to_string() };
     match w {
+        // Its own old route (Settings → the agent's Permissions).
+        Writer::Access("remote_instruct") => {
+            let p: HashMap<String, String> =
+                [("project", ws.path.as_str()), ("enable", if on { "1" } else { "0" })].iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+            crate::misc_routes::dispatch("/cli/remote-instruct", &p).expect("remote-instruct arm")
+        }
         Writer::Access(toggle) => crate::sidecar_routes::handle(
             "/cli/agent-access/set",
             login,

@@ -335,7 +335,10 @@ fn approve_guard(settings: &Settings, json: bool) -> Option<Exit> {
     wiki_err(
         json,
         "owner_only",
-        "the owner approves a wiki location from their own terminal or in Settings, not from an agent's session",
+        &format!(
+            "the owner approves a wiki location, not an agent's session. Ask with: {} permission request wiki.location-approve --why \"<what you need it for>\"",
+            cli_name!()
+        ),
     );
     Some(Exit::Refused)
 }

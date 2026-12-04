@@ -24,6 +24,8 @@ use k2_node_proto::admin::{code, AdminRefusal};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use super::vmgrant::VerifiedGrant;
+
 /// Every VM unit's name starts with this (never a job unit's prefix).
 pub const VM_UNIT_PREFIX: &str = "k2vm-";
 /// The slice all VM units run in.
@@ -34,8 +36,8 @@ pub const JAIL_ID_MAX: usize = 64;
 pub const MAX_SECS_MIN: u64 = 60;
 pub const MAX_SECS_MAX: u64 = 12 * 3600;
 /// The unit outlives the guest's own limit by this much, then systemd
-/// ends it whatever the guest does.
-pub const RUNTIME_SLACK_SECS: u64 = 300;
+/// ends it whatever the guest does (PRD §7.2: `max_secs` + 60).
+pub const RUNTIME_SLACK_SECS: u64 = 60;
 /// Caches one job may attach.
 pub const CACHES_MAX: usize = 4;
 /// The image version's charset and length (`2026.12.03-1`).
@@ -198,6 +200,10 @@ pub struct MicroVmConfig {
     /// The VMs' own id range ([`super::vmlease`]).
     #[serde(default)]
     pub ids: super::vmlease::VmIdRange,
+    /// The pool home's grant keys ([`super::vmgrant`]): the current one
+    /// and, during a rotation, the next. None pinned: no VM starts.
+    #[serde(default)]
+    pub grant_keys: Vec<super::vmgrant::GrantKey>,
 }
 
 /// Overhead root accepts for the VMM beside guest RAM.
@@ -215,6 +221,7 @@ impl MicroVmConfig {
         if !(OVERHEAD_MIB_MIN..=OVERHEAD_MIB_MAX).contains(&self.mem_overhead_mib) {
             return Err(format!("[microvm] mem_overhead_mib: {OVERHEAD_MIB_MIN}-{OVERHEAD_MIB_MAX}"));
         }
+        super::vmgrant::check_keys(&self.grant_keys).map_err(|e| format!("[microvm] {}", e.message))?;
         self.ids.check().map_err(|e| e.message)
     }
 }
@@ -244,6 +251,8 @@ pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>) ->
     let mut why = Vec::new();
     if let Err(e) = cfg.check() {
         why.push(e);
+    } else if cfg.grant_keys.is_empty() {
+        why.push("no grant key is pinned".to_string());
     }
     if !kvm {
         why.push("no /dev/kvm".to_string());
@@ -385,9 +394,11 @@ fn limiter(mbyte_per_sec: u64) -> Value {
     json!({ "bandwidth": { "size": mbyte_per_sec * 1_000_000 / 10, "refill_time": 100 } })
 }
 
-/// The plan for a checked ask. Refuses what [`VmStart::check`] refuses,
-/// and an image other than the one root verified.
-pub fn plan(s: &VmStart, cfg: &MicroVmConfig, image: &VerifiedImage, uids: VmUids) -> Result<VmPlan, AdminRefusal> {
+/// The plan for a granted ask ([`super::vmgrant::verify_grant`] makes the
+/// only [`VerifiedGrant`]). Refuses what [`VmStart::check`] refuses, and an
+/// image other than the one root verified.
+pub fn plan(g: &VerifiedGrant, cfg: &MicroVmConfig, image: &VerifiedImage, uids: VmUids) -> Result<VmPlan, AdminRefusal> {
+    let s = g.start();
     s.check()?;
     if image.ver != s.image {
         return Err(bad("image: not the verified image"));
@@ -538,7 +549,15 @@ mod tests {
             data_dir: "/srv/k2-vm".into(),
             mem_overhead_mib: 128,
             ids: Default::default(),
+            grant_keys: vec![super::super::vmgrant::GrantKey {
+                kid: "g1".into(),
+                public_key: k2_node_proto::crypto::SigningKey::generate().unwrap().spki_pem(),
+            }],
         }
+    }
+
+    fn granted(s: VmStart) -> VerifiedGrant {
+        VerifiedGrant::for_test(s)
     }
 
     #[test]
@@ -570,6 +589,17 @@ mod tests {
             ..cfg()
         };
         assert!(readiness(&bad, true, Ok(true)).why.unwrap().contains("ids"));
+        // No grant key pinned: nothing could verify a grant, so not ready.
+        let none = MicroVmConfig { grant_keys: vec![], ..cfg() };
+        assert!(readiness(&none, true, Ok(true)).why.unwrap().contains("grant key"));
+        let junk = MicroVmConfig {
+            grant_keys: vec![super::super::vmgrant::GrantKey {
+                kid: "G1".into(),
+                public_key: "x".into(),
+            }],
+            ..cfg()
+        };
+        assert!(readiness(&junk, true, Ok(true)).why.unwrap().contains("grant key"));
     }
 
     #[test]
@@ -691,7 +721,7 @@ data_dir = "/srv/k2-vm"
 
     #[test]
     fn plans_match_goldens() {
-        check_golden("vm-plan-m-public.txt", &plan(&start(), &cfg(), &image(), uids()).unwrap());
+        check_golden("vm-plan-m-public.txt", &plan(&granted(start()), &cfg(), &image(), uids()).unwrap());
         let s = VmStart {
             size: VmSize::S,
             network: VmNetwork::None,
@@ -700,7 +730,7 @@ data_dir = "/srv/k2-vm"
             max_secs: 60,
             ..start()
         };
-        check_golden("vm-plan-s-none-secret.txt", &plan(&s, &cfg(), &image(), uids()).unwrap());
+        check_golden("vm-plan-s-none-secret.txt", &plan(&granted(s), &cfg(), &image(), uids()).unwrap());
     }
 
     #[test]
@@ -709,7 +739,7 @@ data_dir = "/srv/k2-vm"
         assert_eq!((VmSize::M.vcpus(), VmSize::M.mem_mib(), VmSize::M.scratch_gib()), (4, 8192, 40));
         assert_eq!((VmSize::L.vcpus(), VmSize::L.mem_mib(), VmSize::L.scratch_gib()), (8, 16384, 80));
         assert_eq!(VmSize::M.net_mbit(), 200);
-        let p = plan(&start(), &cfg(), &image(), uids()).unwrap();
+        let p = plan(&granted(start()), &cfg(), &image(), uids()).unwrap();
         assert!(p.argv.contains(&format!("MemoryMax={}", (8192u64 + 128) << 20)));
     }
 
@@ -825,7 +855,7 @@ data_dir = "/srv/k2-vm"
         ];
         for (what, s) in cases {
             assert!(s.check().is_err(), "{what}");
-            assert!(plan(&s, &cfg(), &image(), uids()).is_err(), "{what}");
+            assert!(plan(&granted(s), &cfg(), &image(), uids()).is_err(), "{what}");
         }
     }
 
@@ -849,12 +879,12 @@ data_dir = "/srv/k2-vm"
             ..start()
         };
         assert!(s.check().is_ok());
-        assert!(plan(&s, &cfg(), &image(), uids()).is_err());
+        assert!(plan(&granted(s), &cfg(), &image(), uids()).is_err());
     }
 
     #[test]
     fn every_path_stays_under_roots_dirs() {
-        let p = plan(&start(), &cfg(), &image(), uids()).unwrap();
+        let p = plan(&granted(start()), &cfg(), &image(), uids()).unwrap();
         assert!(p.jail_root.starts_with("/srv/k2-vm/jail/firecracker/4f2a9c1d0e7b4a55-g1"));
         for d in &p.disks {
             assert!(d.source.starts_with("/srv/k2-vm/"), "{}", d.source.display());
@@ -866,7 +896,7 @@ data_dir = "/srv/k2-vm"
 
     #[test]
     fn the_jailer_gets_roots_values_and_the_vmm_never_runs_as_root() {
-        let p = plan(&start(), &cfg(), &image(), uids()).unwrap();
+        let p = plan(&granted(start()), &cfg(), &image(), uids()).unwrap();
         let a = &p.argv;
         let after = |flag: &str| a[a.iter().position(|x| x == flag).unwrap() + 1].clone();
         assert_eq!(after("--uid"), "610001");
@@ -885,10 +915,10 @@ data_dir = "/srv/k2-vm"
     #[test]
     fn network_none_has_no_device_and_public_has_its_limits() {
         let none = plan(
-            &VmStart {
+            &granted(VmStart {
                 network: VmNetwork::None,
                 ..start()
-            },
+            }),
             &cfg(),
             &image(),
             uids(),
@@ -896,7 +926,7 @@ data_dir = "/srv/k2-vm"
         .unwrap();
         assert!(none.vm_config.get("network-interfaces").is_none());
         assert_eq!((none.tap, none.mac), (None, None));
-        let p = plan(&start(), &cfg(), &image(), uids()).unwrap();
+        let p = plan(&granted(start()), &cfg(), &image(), uids()).unwrap();
         let nic = &p.vm_config["network-interfaces"][0];
         assert_eq!(nic["host_dev_name"], json!(p.tap.clone().unwrap()));
         assert!(nic["rx_rate_limiter"]["bandwidth"]["size"].as_u64().unwrap() > 0);
@@ -918,7 +948,7 @@ data_dir = "/srv/k2-vm"
 
     #[test]
     fn the_unit_ends_after_the_guests_own_limit() {
-        let p = plan(&start(), &cfg(), &image(), uids()).unwrap();
+        let p = plan(&granted(start()), &cfg(), &image(), uids()).unwrap();
         assert!(p.argv.contains(&format!("RuntimeMaxSec={}", 7200 + RUNTIME_SLACK_SECS)));
         assert!(p.argv.contains(&"StandardOutput=null".to_string()));
         assert!(p.unit.starts_with(VM_UNIT_PREFIX) && !p.unit.starts_with(super::super::jobs::UNIT_PREFIX));

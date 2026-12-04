@@ -21,7 +21,7 @@ CPUWeight=400
 -p
 TasksMax=64
 -p
-RuntimeMaxSec=7500
+RuntimeMaxSec=7260
 -p
 StandardOutput=null
 -p

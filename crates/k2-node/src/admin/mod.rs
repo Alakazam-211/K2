@@ -45,6 +45,8 @@ pub mod units;
 pub mod update;
 /// The `microvm` wall's ask and plan, root side (pool PRD S2; no KVM yet).
 pub mod vm;
+/// The pool home's signed job grant, root side (PRD §7.2 [K5-15]).
+pub mod vmgrant;
 /// The pool VM's ids (two uids and a private gid each), root side.
 pub mod vmlease;
 

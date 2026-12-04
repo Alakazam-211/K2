@@ -257,7 +257,7 @@ describe('AddConnectionPicker: search and keyboard', () => {
   it('matches every token across name, handle, alias and server', async () => {
     render(<Harness />)
     await screen.findByText('RPM')
-    fireEvent.change(search(), { target: { value: 'rpm cort' } })
+    fireEvent.change(search(), { target: { value: 'rpm corv' } })
     expect(sectionKeys()).toEqual(['peer:fp-rpm'])
     expect(rowLabels('peer:fp-rpm')).toEqual(['Corvina'])
 
@@ -554,7 +554,7 @@ describe('Connections panel: the + picker closes like a popover', () => {
   it('a press in the search box, the list or a row keeps it open', async () => {
     const el = await openPanel()
     press(search())
-    fireEvent.change(search(), { target: { value: 'cort' } })
+    fireEvent.change(search(), { target: { value: 'corv' } })
     expect(picker()).toBe(el)
     const list = el.querySelector('[role="listbox"]')
     if (!list) throw new Error('no listbox in the picker')

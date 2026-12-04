@@ -216,11 +216,11 @@ describe('SearchableAgentList: the Connections picker additions (0.46.1)', () =>
   it('tokenAndMatch needs every token somewhere, in any order, ignoring case', () => {
     const r = row('corvina', 'pickable', { label: 'Corvina', keywords: ['corvina', 'RPM', 'rpm.k2.dev'] })
     expect(tokenAndMatch(r, '')).toBe(true)
-    expect(tokenAndMatch(r, 'rpm cort')).toBe(true)
-    expect(tokenAndMatch(r, '  CORT   rpm.K2 ')).toBe(true)
+    expect(tokenAndMatch(r, 'rpm corv')).toBe(true)
+    expect(tokenAndMatch(r, '  CORV   rpm.K2 ')).toBe(true)
     expect(tokenAndMatch(r, 'rpm argus')).toBe(false)
     // The old whole-string match would miss a two-word query across fields.
-    expect(matchesAgentRow(r, 'rpm cort')).toBe(false)
+    expect(matchesAgentRow(r, 'rpm corv')).toBe(false)
   })
 
   it('a dim section greys its header and rows but not its status; sub and headerExtra sit in the header', () => {

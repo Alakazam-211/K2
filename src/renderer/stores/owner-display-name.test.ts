@@ -42,7 +42,7 @@ describe('sanitizeOwnerDisplayName', () => {
   })
 
   it('strips a raw ESC (0x1b) — anti-splice, mirrors the daemon', () => {
-    const out = sanitizeOwnerDisplayName(`ro${ESC}sson`)
+    const out = sanitizeOwnerDisplayName(`ros${ESC}ita`)
     expect(out).toBe('rosita')
     expect(out).not.toContain(ESC)
   })

@@ -2069,9 +2069,11 @@ async fn anonymous_app_spray_closes_only_anonymous_app_logins() {
 
 // ─────────────────────────────────────────────────────────────────────
 // 0.46.20: a forwarded host counts on the tunnel only with a verified edge
-// signature (`routes::forwarded`); an https claim always counts for the
-// sign-in cookie's Secure (it can only make the cookie stricter). End to
-// end, through the real dispatcher.
+// signature (`routes::forwarded`). 0.47.0 (edge E5, ruling 4): https comes
+// from facts, never from an unsigned claim: any request on the tunnel is
+// https (the edge serves https only), and so is a `Host` under a box zone;
+// a claim counts only from a hop this daemon vouches for (a local proxy).
+// End to end, through the real dispatcher.
 // ─────────────────────────────────────────────────────────────────────
 
 fn login_cookie(r: &Resp, what: &str) -> String {
@@ -2080,7 +2082,7 @@ fn login_cookie(r: &Resp, what: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_https_claim_marks_the_sign_in_cookie_secure_signed_or_not() {
+async fn the_sign_in_cookie_is_secure_on_the_tunnel_whatever_the_headers_say() {
     let _g = lock();
     with_temp_home(|| {
         let signer = seed("fwduser", "password123", Role::Member);
@@ -2091,15 +2093,19 @@ async fn an_https_claim_marks_the_sign_in_cookie_secure_signed_or_not() {
         let web = ["X-K2-Client: web", "X-Forwarded-Proto: https", "Forwarded: proto=https"];
         let host = format!("Host: {SUB}{}", k2_core::hosts::ZONE_SUFFIX);
 
-        // No claim: plain http, no Secure.
-        let cookie = login_cookie(&http(d.tunnel_port, "POST", LOGIN, Some(body), &["X-K2-Client: web", &host]), "no claim");
-        assert!(!cookie.contains("Secure"), "plain http on the tunnel: {cookie}");
+        let host_prefixed = |cookie: &str, what: &str| {
+            assert!(cookie.starts_with("__Host-k2_session=") && cookie.contains("Secure"), "{what}: {cookie}");
+        };
 
-        // Unsigned: the claim can only make the cookie stricter, so it counts.
+        // No claim at all: the tunnel is https (the edge serves https only).
+        let cookie = login_cookie(&http(d.tunnel_port, "POST", LOGIN, Some(body), &["X-K2-Client: web", &host]), "no claim");
+        host_prefixed(&cookie, "no claim on the tunnel");
+
+        // An unsigned claim changes nothing (it is not read).
         let mut headers: Vec<&str> = web.to_vec();
         headers.push(&host);
         let cookie = login_cookie(&http(d.tunnel_port, "POST", LOGIN, Some(body), &headers), "unsigned");
-        assert!(cookie.contains("Secure"), "an unsigned https claim on the tunnel: {cookie}");
+        host_prefixed(&cookie, "an unsigned https claim on the tunnel");
 
         // Signed by a kid this server doesn't trust: unsigned.
         let other = EdgeSigner::generate("k2-edge-not-ours").expect("other key");
@@ -2108,16 +2114,19 @@ async fn an_https_claim_marks_the_sign_in_cookie_secure_signed_or_not() {
         headers.push(&host);
         headers.push(&sig);
         let cookie = login_cookie(&http(d.tunnel_port, "POST", LOGIN, Some(body), &headers), "unknown kid");
-        assert!(cookie.contains("Secure"), "an unknown kid's signature, with an https claim: {cookie}");
+        host_prefixed(&cookie, "an unknown kid's signature, with an https claim");
 
         // Validly signed: the edge's https claim counts.
         let r = attested_login(&d, &signer, body, now(), &random_nonce(), "203.0.113.9", SUB, &web);
         let cookie = login_cookie(&r, "signed");
-        assert!(cookie.contains("Secure"), "a signed https claim: {cookie}");
+        host_prefixed(&cookie, "a signed https claim");
 
-        // Loopback (a local reverse proxy) is as before.
+        // Loopback: a local reverse proxy is vouched for, so its https
+        // claim counts; with no claim and no box-zone Host it is plain http.
         let cookie = login_cookie(&http(d.port, "POST", LOGIN, Some(body), &web), "loopback");
-        assert!(cookie.contains("Secure"), "a local proxy's https claim: {cookie}");
+        host_prefixed(&cookie, "a local proxy's https claim");
+        let cookie = login_cookie(&http(d.port, "POST", LOGIN, Some(body), &["X-K2-Client: web"]), "loopback, plain");
+        assert!(cookie.starts_with("k2_session=") && !cookie.contains("Secure"), "plain http on loopback: {cookie}");
     });
 }
 

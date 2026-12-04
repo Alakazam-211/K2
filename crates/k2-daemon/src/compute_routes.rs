@@ -857,8 +857,8 @@ fn node_confirm(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<serde_json::
     let n = node_or_404(s(&v, "node"))?;
     // A machine that joined by a join link is the owner's to approve
     // (prd-compute-join-links-v1 §5.2): never a manager agent's, digits or not.
-    if mgr.is_some() && k2_core::compute::join_links::link_of(n.enrolled_by.as_deref()).is_some() {
-        return Err(owner_only());
+    if let Some(r) = crate::compute_join_links::confirm_refusal(&n, mgr) {
+        return Err(r);
     }
     let typed = s(&v, "sas").ok_or_else(|| no(codes::BAD_REQUEST, 400, "pass the 6-digit code the node shows"))?;
     if n.state != "pending" {

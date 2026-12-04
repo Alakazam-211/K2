@@ -20,12 +20,14 @@
 //! - `GET  /cli/compute/join/node?os=&arch=` (Public): the k2-node build
 //!   for that platform, its release URL and the SHA-256 this server
 //!   checked (`compute_admin::load_build`: the release signature with the
-//!   root-helper key).
+//!   root-helper key). Answers only while a live link exists, and checks a
+//!   build once per (version, OS, CPU) (Steward S3).
 //!
 //! The enroll socket's side is [`take_for_enroll`] and [`joined`], called
 //! from `compute_ws::serve_enroll`.
 
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 use k2_core::compute::join_links::{self as jl, LinkRow, NewLink};
@@ -86,11 +88,13 @@ pub(crate) fn script_response() -> CliResponse {
     CliResponse { status: "200 OK", content_type: "text/x-shellscript; charset=utf-8", body: script_for(&crate::compute_routes::controller_url(None)) }
 }
 
-/// The line a person pastes on a machine: the code is the script's
-/// argument (never in a URL, so no proxy or relay log sees it).
-pub(crate) fn line_for(server: &str, code: &str, home: jl::Home) -> String {
-    let leave = if home == jl::Home::Leave { " --leave-homes" } else { "" };
-    format!("curl -fsSL {server}{SCRIPT} | sudo sh -s -- {code}{leave}")
+/// The line a person pastes on a machine. It holds no code (Steward M1):
+/// the script asks for it on the terminal with echo off, so the code is
+/// never in a URL, an argv (`/proc/<pid>/cmdline`), sudo's log or the
+/// shell's history. https only (`--proto '=https'`).
+pub(crate) fn line_for(server: &str, home: jl::Home) -> String {
+    let leave = if home == jl::Home::Leave { " -s -- --leave-homes" } else { "" };
+    format!("curl -fsSL --proto '=https' '{server}{SCRIPT}' | sudo sh{leave}")
 }
 
 fn node_build(params: &HashMap<String, String>) -> R<Value> {
@@ -107,9 +111,48 @@ fn node_build(params: &HashMap<String, String>) -> R<Value> {
     if os == "macos" && arch == "x86_64" {
         return Err(no("join_no_build", 409, "no k2-node build for Intel Macs; Macs with Apple silicon can join"));
     }
-    let b = crate::compute_admin::load_build(os, arch).map_err(|r| no("join_no_build", 503, format!("this server can't offer a checked k2-node for {os}-{arch} right now: {}", r.hint)))?;
+    // Public, so only while a link can be used (Steward S3).
+    if !any_live_link() {
+        return Err(no("join_no_link", 409, "this server has no live join link; ask the owner for a new one"));
+    }
+    let (version, sha256) = checked_build(os, arch)?;
     let asset = k2_root_proto::node_build::asset_name(os, arch);
-    Ok(json!({"os": os, "arch": arch, "asset": asset, "version": b.version, "sha256": b.sha256, "url": crate::compute_admin::release_url(&asset, &b.version)}))
+    Ok(json!({"os": os, "arch": arch, "asset": asset, "version": version, "sha256": sha256, "url": crate::compute_admin::release_url(&asset, &version)}))
+}
+
+/// A live join link exists (not revoked, not expired, uses left).
+fn any_live_link() -> bool {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    jl::live_count(&conn, compute::now()) > 0
+}
+
+/// The build checked for (OS, CPU) at this server's version, once: the
+/// public lookup never re-reads, re-verifies or re-fetches the whole
+/// binary per request (Steward S3). `(version, sha256)`.
+static CHECKED: Mutex<Option<HashMap<(String, String, String), (String, String)>>> = Mutex::new(None);
+
+pub(crate) fn checked_build(os: &str, arch: &str) -> R<(String, String)> {
+    let key = (crate::compute_admin::server_version(), os.to_string(), arch.to_string());
+    if let Some(hit) = CHECKED.lock().unwrap_or_else(|p| p.into_inner()).as_ref().and_then(|m| m.get(&key).cloned()) {
+        return Ok(hit);
+    }
+    let b = crate::compute_admin::load_build(os, arch).map_err(|r| no("join_no_build", 503, format!("this server can't offer a checked k2-node for {os}-{arch} right now: {}", r.hint)))?;
+    let v = (b.version, b.sha256);
+    CHECKED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(key, v.clone());
+    Ok(v)
+}
+
+/// Tests: forget every checked build.
+#[cfg(test)]
+pub(crate) fn forget_checked_builds() {
+    *CHECKED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+}
+
+#[cfg(test)]
+pub(crate) fn remember_checked_build(os: &str, arch: &str, version: &str, sha: &str) {
+    let key = (crate::compute_admin::server_version(), os.to_string(), arch.to_string());
+    CHECKED.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(HashMap::new).insert(key, (version.to_string(), sha.to_string()));
 }
 
 // ── list ─────────────────────────────────────────────────────────────
@@ -134,8 +177,10 @@ pub(crate) fn pending_json(conn: &rusqlite::Connection, n: &store::NodeRow, show
         "route": u.as_ref().map(|u| u.route.clone()),
         "nodeVersion": u.as_ref().and_then(|u| u.node_version.clone()),
         "says": u.as_ref().map(|u| { let mut f = u.facts.clone(); f.remove(ASKED_NAME); f }).unwrap_or_default(),
-        "verified": ["name", "fingerprint", "joinedAt", "linkId", "route"],
-        "unverified": ["says", "nodeVersion"],
+        // `name` is the server's rule applied to the machine's own claim
+        // (its hostname): never verified.
+        "verified": ["fingerprint", "joinedAt", "linkId", "route"],
+        "unverified": ["name", "askedName", "says", "nodeVersion"],
     });
     if show_sas {
         v["sas"] = n.sas.as_deref().map(pairing::display_sas).into();
@@ -146,6 +191,12 @@ pub(crate) fn pending_json(conn: &rusqlite::Connection, n: &store::NodeRow, show
 /// Machines that joined by a link and still wait.
 fn pending_nodes(conn: &rusqlite::Connection) -> Vec<store::NodeRow> {
     store::list_nodes(conn, false).into_iter().filter(|n| n.state == "pending" && jl::link_of(n.enrolled_by.as_deref()).is_some()).collect()
+}
+
+/// Machines a pre-approved link approved that the owner hasn't confirmed
+/// (Steward S4: limited until then).
+fn unconfirmed_nodes(conn: &rusqlite::Connection) -> Vec<store::NodeRow> {
+    store::list_nodes(conn, false).into_iter().filter(store::NodeRow::awaits_owner_confirm).collect()
 }
 
 fn list(who: &Who, mgr: Option<&Manager>) -> R<Value> {
@@ -169,9 +220,13 @@ fn list(who: &Who, mgr: Option<&Manager>) -> R<Value> {
         })
         .collect();
     let pending: Vec<Value> = pending_nodes(&conn).iter().map(|n| pending_json(&conn, n, who.is_owner())).collect();
+    let unconfirmed: Vec<Value> = unconfirmed_nodes(&conn).iter().map(|n| pending_json(&conn, n, false)).collect();
     Ok(json!({
         "links": links,
         "pending": pending,
+        // Taking jobs sent to them by name only, until the owner confirms.
+        "unconfirmed": unconfirmed,
+        "unconfirmedNote": UNCONFIRMED_WORDS,
         "throttledUntil": jl::throttled_until(),
         // Who is asking, as `revokedBy` / `createdBy` name people.
         "viewer": who.label(),
@@ -184,6 +239,11 @@ fn list(who: &Who, mgr: Option<&Manager>) -> R<Value> {
 
 /// A join's own words about the name it asked for (kept beside the facts).
 pub(crate) const ASKED_NAME: &str = "asked_name";
+
+/// What a machine a pre-approved link approved may do until the owner
+/// confirms it (Steward S4), in the words every surface uses.
+pub(crate) const UNCONFIRMED_WORDS: &str =
+    "Added by a pre-approved link: it runs jobs sent to it by name, but gets no secrets or git access meant for every machine, and no automatically placed jobs, until you confirm it.";
 
 /// Per link, the joins it turned away since `since`, by reason:
 /// `[{code, count, lastAt}]`, newest reason first.
@@ -275,11 +335,12 @@ pub(crate) fn create_card(who: &Who, body: &[u8], asked_by: &str) -> R<Value> {
 
 fn create_as(who: &Who, n: &NewLink, via: &str, asked_by: Option<&str>) -> R<Value> {
     let key = compute::controller_key().map_err(|e| no("controller_key", 500, e))?;
+    let pepper = jl::pepper().map_err(|e| no("controller_key", 500, e))?;
     let now = compute::now();
     let (code, row) = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        let (code, row) = jl::create(&conn, n, &who.label(), now).map_err(|m| {
+        let (code, row) = jl::create(&conn, &pepper, n, &who.label(), now).map_err(|m| {
             if m.contains("live already") {
                 no("join_links_full", 409, m)
             } else {
@@ -315,7 +376,8 @@ fn create_as(who: &Who, n: &NewLink, via: &str, asked_by: Option<&str>) -> R<Val
     Ok(json!({
         "link": row.view(now),
         "code": enroll,
-        "line": line_for(&server, &enroll, home),
+        "line": line_for(&server, home),
+        "codeNote": "The line holds no code: each machine asks for it (hidden as you paste). Headless: put it in a file only root can read and run the line with sudo K2_JOIN_CODE_FILE=<file> sh.",
         "server": server,
         "windows": "Windows machines and Intel Macs can’t join yet.",
         "shownOnce": true,
@@ -325,9 +387,9 @@ fn create_as(who: &Who, n: &NewLink, via: &str, asked_by: Option<&str>) -> R<Val
             row.uses,
             if row.uses == 1 { "" } else { "s" },
             if let (true, Some(max)) = (row.pre_approve, row.auto_approve_max) {
-                format!("This link is PRE-APPROVED for the first {max} machine{}: they take jobs at once; the rest wait for your approval.", if max == 1 { "" } else { "s" })
+                format!("This link is PRE-APPROVED for the first {max} machine{}: they take jobs sent to them by name at once (secrets for every machine and automatically placed jobs wait until you confirm them); the rest wait for your approval.", if max == 1 { "" } else { "s" })
             } else if row.pre_approve {
-                "This link is PRE-APPROVED: machines that join take jobs at once.".to_string()
+                "This link is PRE-APPROVED: machines that join take jobs sent to them by name at once; secrets for every machine and automatically placed jobs wait until you confirm them.".to_string()
             } else {
                 format!("Machines wait for your approval: {CLI_NAME} compute node approve --all")
             }
@@ -360,13 +422,19 @@ fn revoke(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
 
 // ── approve / reject ─────────────────────────────────────────────────
 
-/// The asked machines: `{nodes:[name|id…]}` or `{all:true}` (every machine
-/// waiting right now).
+/// The asked machines: `{nodes:[name|id…]}` or `{all:true, joinedBefore:
+/// <unix secs>}`: every machine waiting (or waiting for the owner's
+/// confirm) that joined at or before that time, so a machine that joins
+/// after the person looked at the list is never approved with it
+/// (Steward S5). `joinedBefore` is required with `all`.
 fn asked_nodes(v: &Value) -> R<Vec<store::NodeRow>> {
     let db = k2_core::db::shared();
     let conn = db.lock();
     if v.get("all").and_then(Value::as_bool) == Some(true) {
-        return Ok(pending_nodes(&conn));
+        let before = v.get("joinedBefore").and_then(Value::as_i64).ok_or_else(|| {
+            no(codes::BAD_REQUEST, 400, format!("all: true needs joinedBefore (the newest join you saw, unix seconds); {CLI_NAME} compute node approve --all lists them first"))
+        })?;
+        return Ok(pending_nodes(&conn).into_iter().chain(unconfirmed_nodes(&conn)).filter(|n| n.enrolled_at <= before).collect());
     }
     let list = v.get("nodes").and_then(Value::as_array).ok_or_else(|| no(codes::BAD_REQUEST, 400, "name the machines (nodes: [...]) or all: true"))?;
     if list.is_empty() {
@@ -418,6 +486,7 @@ pub(crate) fn approve_card(who: &Who, node_ids: &[String], asked_by: &str) -> R<
 /// `approved` | `removed` | `one_time_code`.
 pub(crate) fn skip_reason(n: &store::NodeRow) -> &'static str {
     match n.state.as_str() {
+        _ if n.awaits_owner_confirm() => "unconfirmed",
         "revoked" => "removed",
         "pending" => "one_time_code",
         _ => "approved",
@@ -426,6 +495,10 @@ pub(crate) fn skip_reason(n: &store::NodeRow) -> &'static str {
 
 /// Why a machine can't be approved by link approval, or `None`.
 pub(crate) fn not_approvable(n: &store::NodeRow) -> Option<String> {
+    // A pre-approved link's machine: approving it is the owner's confirm.
+    if n.awaits_owner_confirm() {
+        return None;
+    }
     if n.state != "pending" {
         return Some(format!("{} is {} already", n.name, if n.state == "revoked" { "removed" } else { "approved" }));
     }
@@ -457,6 +530,18 @@ fn approve_as(who: &Who, nodes: &[store::NodeRow], asked_by: Option<&str>) -> R<
         }
         let db = k2_core::db::shared();
         let conn = db.lock();
+        if n.awaits_owner_confirm() {
+            // Already active (a pre-approved link): the owner's confirm
+            // lifts its limits; its grants are in place already.
+            if let Err(e) = store::owner_confirm_node(&conn, &n.id, &by, compute::now()) {
+                skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "reason": "error", "why": e}));
+                continue;
+            }
+            store::record_event(&conn, &by, "join_confirm", Some(&n.id), None, None, json!({"name": n.name, "link": jl::link_of(n.enrolled_by.as_deref()), "via": if asked_by.is_some() { "permission-card" } else { "cli" }, "askedBy": asked_by}));
+            approved.push(n.name.clone());
+            approved_ids.push(n.id.clone());
+            continue;
+        }
         if let Err(e) = store::confirm_node(&conn, &n.id, &by, compute::now()) {
             skipped.push(json!({"id": n.id, "name": n.name, "node": n.name, "reason": "error", "why": e}));
             continue;
@@ -509,6 +594,9 @@ fn reject(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     admin_or_manager(who, mgr)?;
     let v = json_body(body)?;
     let nodes = asked_nodes(&v)?;
+    // A reject usually means the line got out: optionally turn off the
+    // links the rejected machines joined with, in the same call.
+    let revoke_links = v.get("revokeLink").and_then(Value::as_bool) == Some(true);
     let by = mgr.map(|m| m.label.clone()).unwrap_or_else(|| who.label());
     let mut rejected = Vec::new();
     let mut rejected_ids: Vec<String> = Vec::new();
@@ -533,10 +621,25 @@ fn reject(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
             crate::compute_manage::audit(m, "join-reject", &n.name, &[]);
         }
     }
+    let mut revoked_links: Vec<String> = Vec::new();
+    if revoke_links {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        for n in nodes.iter().filter(|n| rejected_ids.contains(&n.id)) {
+            let Some(id) = jl::link_of(n.enrolled_by.as_deref()) else { continue };
+            if revoked_links.iter().any(|x| x == id) {
+                continue;
+            }
+            if let Ok(row) = jl::revoke(&conn, id, &by, compute::now()) {
+                store::record_event(&conn, &by, "join_link_revoke", None, None, None, json!({"id": row.id, "used": row.used, "uses": row.uses, "via": "reject"}));
+                revoked_links.push(row.id);
+            }
+        }
+    }
     if !rejected.is_empty() {
         k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncSettings, json!({"compute": "node_removed"}));
     }
-    Ok(json!({"ok": true, "rejected": rejected, "rejectedIds": rejected_ids, "skipped": skipped}))
+    Ok(json!({"ok": true, "rejected": rejected, "rejectedIds": rejected_ids, "skipped": skipped, "revokedLinks": revoked_links}))
 }
 
 // ── the enroll socket ────────────────────────────────────────────────
@@ -549,16 +652,61 @@ pub(crate) enum LinkJoin {
     /// the link's id)`.
     Refused(&'static str, String, String),
     /// One use taken: the name this machine gets, the link and the facts.
-    Taken { name: String, link: LinkRow, facts: BTreeMap<String, String> },
+    /// `slot` holds this join's place under the waiting cap until dropped.
+    Taken { name: String, link: LinkRow, facts: BTreeMap<String, String>, slot: InFlight },
 }
 
-/// Too many wrong codes recently (links and one-time codes together).
-pub(crate) fn throttled() -> bool {
-    jl::throttled()
+/// Joins past their use but not yet a row: counted with the waiting
+/// machines under [`jl::MAX_PENDING_BY_LINK`], so the cap holds while
+/// several joins race (checked and taken under the database lock).
+static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
+
+/// One join's place under the waiting cap, given up when dropped (after
+/// its row is in, or when it fails).
+pub(crate) struct InFlight(());
+
+impl InFlight {
+    fn take() -> InFlight {
+        IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
+        InFlight(())
+    }
 }
 
-pub(crate) fn note_miss() {
-    jl::note_miss()
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Too many wrong codes recently from this source, or from everyone
+/// (links and one-time codes together).
+pub(crate) fn throttled(source: &str) -> bool {
+    jl::throttled(source)
+}
+
+pub(crate) fn note_miss(source: &str) {
+    jl::note_miss(source)
+}
+
+/// The throttle's key for one enroll connection: the client the K2 edge
+/// reported for the tunnel, the socket's own peer otherwise. Never a
+/// forwarded header (anyone can type one).
+pub(crate) fn join_source(tunnel: bool, peer: Option<std::net::SocketAddr>) -> String {
+    match (tunnel, peer) {
+        (true, Some(p)) => match crate::client_ip::hop_client_ip(p) {
+            Some(ip) => format!("relay:{ip}"),
+            None => "relay:unknown".into(),
+        },
+        (true, None) => "relay:unknown".into(),
+        (false, Some(p)) => format!("peer:{}", p.ip().to_canonical()),
+        (false, None) => "peer:unknown".into(),
+    }
+}
+
+/// A manager agent confirming a machine that joined by a link: refused
+/// (it is the owner's to approve, digits or not; prd §5.2).
+pub(crate) fn confirm_refusal(n: &store::NodeRow, mgr: Option<&Manager>) -> Option<crate::compute_routes::Refusal> {
+    (mgr.is_some() && jl::link_of(n.enrolled_by.as_deref()).is_some()).then(crate::compute_routes::owner_only)
 }
 
 /// Take one use of the link whose code this binding is, if any, and pick
@@ -566,19 +714,23 @@ pub(crate) fn note_miss() {
 /// back.
 pub(crate) fn take_for_enroll(binding: &str, proposed: &str, node_fp: &str, labels: &BTreeMap<String, String>) -> LinkJoin {
     let now = compute::now();
+    let Ok(pepper) = jl::pepper() else {
+        // No controller key, so no link can have been made.
+        return LinkJoin::NotALink;
+    };
     let db = k2_core::db::shared();
     let conn = db.lock();
-    let link = match jl::take_use(&conn, binding, now) {
+    let link = match jl::take_use(&conn, &pepper, binding, now) {
         None => return LinkJoin::NotALink,
         Some(Err(r)) => {
             // Which link turned it away (K2 Design G1): the same lookup.
-            let id = jl::lookup(&conn, binding).map(|l| l.id).unwrap_or_default();
+            let id = jl::lookup(&conn, &pepper, binding).map(|l| l.id).unwrap_or_default();
             return LinkJoin::Refused(r.code(), r.message(), id);
         }
         Some(Ok(l)) => l,
     };
     let (_, mut facts) = jl::split_facts(labels);
-    facts.insert(ASKED_NAME.to_string(), proposed.chars().take(64).collect());
+    facts.insert(ASKED_NAME.to_string(), jl::asked_name(proposed));
     let give_back = |code: &'static str, msg: String| {
         jl::give_back(&conn, &link.id);
         LinkJoin::Refused(code, msg, link.id.clone())
@@ -588,7 +740,10 @@ pub(crate) fn take_for_enroll(binding: &str, proposed: &str, node_fp: &str, labe
             return give_back("join_link_os", format!("this join link is for {} machines", jl::os_word(want)));
         }
     }
-    if !link.pre_approve && jl::pending_by_link_count(&conn) >= jl::MAX_PENDING_BY_LINK {
+    // Every link, pre-approved too (past its cap a machine waits), and
+    // joins in flight: checked and taken under this lock, so racing joins
+    // can't pass the cap together.
+    if jl::pending_by_link_count(&conn) + IN_FLIGHT.load(Ordering::SeqCst) >= jl::MAX_PENDING_BY_LINK {
         return give_back(
             "join_pending_full",
             format!("{} machines are waiting for approval; ask the owner to approve or remove some first", jl::MAX_PENDING_BY_LINK),
@@ -597,7 +752,7 @@ pub(crate) fn take_for_enroll(binding: &str, proposed: &str, node_fp: &str, labe
     let Some(name) = jl::pick_name(proposed, node_fp, |n| store::live_node_by_name(&conn, n).is_some()) else {
         return give_back("name_taken", "no free name for this machine; rename it or remove old machines".into());
     };
-    LinkJoin::Taken { name, link, facts }
+    LinkJoin::Taken { name, link, facts, slot: InFlight::take() }
 }
 
 /// The `compute::enroll::CodeEntry` a link join stands in for.
@@ -671,7 +826,7 @@ fn owner_notice(link: &LinkRow, state: &str) {
     let (title, text) = if state == "active" {
         (
             format!("A machine joined compute with the pre-approved link{label}"),
-            format!("It takes jobs now. Links: {CLI_NAME} compute join-link list. To remove a machine: {CLI_NAME} compute node remove <name>."),
+            format!("It takes jobs sent to it by name now. Secrets for every machine and automatically placed jobs wait until you confirm it: {CLI_NAME} compute node approve <name>. To remove it: {CLI_NAME} compute node remove <name>."),
         )
     } else {
         (

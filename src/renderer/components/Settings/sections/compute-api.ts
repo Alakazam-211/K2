@@ -478,6 +478,11 @@ export interface JoinLinkLimits {
 export interface JoinLinksList {
   links: JoinLinkListed[]
   pending: PendingMachine[]
+  /** Machines a pre-approved link let in, limited until the owner confirms
+   *  them (Approve): jobs sent by name only, no `*` secrets or git. */
+  unconfirmed: PendingMachine[]
+  /** The daemon's words for those limits. */
+  unconfirmedNote?: string
   /** Every join is turned away until then (unix secs), or null. */
   throttledUntil: number | null
   /** Who is asking, in `revokedBy`'s words (`owner`, `login:<name>`, `agent:<handle>`), or null. */
@@ -503,7 +508,8 @@ export interface JoinLinkCreate {
   autoApproveMax?: number
 }
 
-/** `create`'s answer. `line` is the whole command to paste: shown once. */
+/** `create`'s answer, shown once. `line` is the command to paste; it holds
+ *  no code: each machine asks for `code` at a hidden prompt. */
 export interface JoinLinkMade {
   link: JoinLink
   code: string
@@ -511,6 +517,8 @@ export interface JoinLinkMade {
   server: string
   windows?: string
   shownOnce: true
+  /** How the code reaches a machine (the prompt, or a root-only file). */
+  codeNote?: string
   note?: string
 }
 
@@ -536,6 +544,8 @@ export interface NodesRejectResult {
   rejected: string[]
   rejectedIds: string[]
   skipped: NodesDecisionSkip[]
+  /** Links turned off with the reject (`revokeLink`). */
+  revokedLinks: string[]
 }
 
 /** `k2-node`'s own status file (snake_case — written by the node binary). */
@@ -802,6 +812,8 @@ export async function fetchJoinLinks(): Promise<JoinLinksList> {
   return {
     links: Array.isArray(res?.links) ? res.links : [],
     pending: Array.isArray(res?.pending) ? res.pending : [],
+    unconfirmed: Array.isArray(res?.unconfirmed) ? res.unconfirmed : [],
+    unconfirmedNote: typeof res?.unconfirmedNote === 'string' ? res.unconfirmedNote : undefined,
     throttledUntil: typeof res?.throttledUntil === 'number' ? res.throttledUntil : null,
     viewer: typeof res?.viewer === 'string' ? res.viewer : null,
     canCreate: res?.canCreate === true,
@@ -840,14 +852,17 @@ export async function approveComputeNodes(ids: string[]): Promise<NodesApproveRe
 }
 
 /** Reject (remove) machines that joined by a link: owner, Admin or a
- *  managing agent. */
-export async function rejectComputeNodes(ids: string[]): Promise<NodesRejectResult> {
-  const res = await daemonCliPost<Partial<NodesRejectResult>>(primaryScope(), 'compute/nodes/reject', { nodes: ids })
+ *  managing agent. `revokeLink` also turns off the links they joined with. */
+export async function rejectComputeNodes(ids: string[], revokeLink = false): Promise<NodesRejectResult> {
+  const body: Record<string, unknown> = { nodes: ids }
+  if (revokeLink) body.revokeLink = true
+  const res = await daemonCliPost<Partial<NodesRejectResult>>(primaryScope(), 'compute/nodes/reject', body)
   return {
     ok: res?.ok === true,
     rejected: Array.isArray(res?.rejected) ? res.rejected : [],
     rejectedIds: Array.isArray(res?.rejectedIds) ? res.rejectedIds : [],
     skipped: Array.isArray(res?.skipped) ? res.skipped : [],
+    revokedLinks: Array.isArray(res?.revokedLinks) ? res.revokedLinks : [],
   }
 }
 

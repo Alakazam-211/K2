@@ -246,7 +246,9 @@ async fn join_links_end_to_end_with_the_real_node_client() {
 
     // ── The owner makes one: shown once, never stored, never listed.
     let (code_a, link_a, made) = make_link(port, json!({"uses": 2, "expires": "1h", "label": "ryzen pool", "os": "linux"})).await;
-    assert!(made["line"].as_str().unwrap().ends_with(&format!("/cli/compute/join.sh | sudo sh -s -- {code_a}")), "{made}");
+    let line = made["line"].as_str().unwrap();
+    assert!(line.starts_with("curl -fsSL --proto '=https' '") && line.ends_with("/cli/compute/join.sh' | sudo sh"), "{made}");
+    assert!(!line.contains(&code_a), "the line never holds the code (Steward M1): {line}");
     assert_eq!(made["link"]["usesLeft"], 2);
     assert_eq!(made["link"]["state"], "live");
     assert_eq!(made["shownOnce"], true);
@@ -381,8 +383,6 @@ async fn join_links_end_to_end_with_the_real_node_client() {
         let r = req(p, "GET", "/cli/compute/join.sh".into(), None).await;
         assert_eq!(r.status, 200, "{}", r.body);
         assert!(r.body.starts_with("#!/bin/sh") && !r.body.contains("@@") && !r.body.contains(&normalized), "{}", &r.body[..200.min(r.body.len())]);
-        let r = req(p, "GET", "/cli/compute/join/node?os=linux&arch=x86_64".into(), None).await;
-        assert_eq!((r.status, code(&r).as_str()), (503, "join_no_build"), "fails closed with no checked build: {}", r.body);
     }
     let r = req(port, "GET", "/cli/compute/join/node?os=macos&arch=x86_64".into(), None).await;
     assert_eq!((r.status, code(&r).as_str()), (409, "join_no_build"), "{}", r.body);
@@ -416,12 +416,35 @@ async fn join_links_end_to_end_with_the_real_node_client() {
     let r = post(port, "/cli/compute/join-links/create", OWNER, json!({"uses": 3, "autoApproveMax": 1})).await;
     assert_eq!(r.status, 400, "a cap needs automatic approval: {}", r.body);
 
+    // ── The build lookup with a live link (link K has a use left): no
+    // checked build in this test, so it fails closed.
+    for p in [port, d.tunnel_port] {
+        let r = req(p, "GET", "/cli/compute/join/node?os=linux&arch=x86_64".into(), None).await;
+        assert_eq!((r.status, code(&r).as_str()), (503, "join_no_build"), "fails closed with no checked build: {}", r.body);
+    }
+
+    // ── Machines a pre-approved link approved are limited until the owner
+    // confirms them (Steward S4); the owner's approve is that confirm.
+    let r = get(port, "/cli/compute/join-links", OWNER, "").await;
+    let unconfirmed: Vec<String> = j(&r)["unconfirmed"].as_array().unwrap().iter().map(|m| m["name"].as_str().unwrap().to_string()).collect();
+    assert!(unconfirmed.contains(&name_p) && unconfirmed.contains(&k1), "{unconfirmed:?}");
+    assert!(!unconfirmed.contains(&k2), "a waiting machine isn't active yet");
+    let r = post(port, "/cli/compute/nodes/approve", OWNER, json!({"nodes": [name_p]})).await;
+    assert_eq!((r.status, j(&r)["approved"].clone()), (200, json!([name_p])), "{}", r.body);
+    let r = get(port, "/cli/compute/join-links", OWNER, "").await;
+    assert!(!j(&r)["unconfirmed"].as_array().unwrap().iter().any(|m| m["name"] == name_p), "confirmed: {}", r.body);
+    assert_eq!(events("join_confirm").len(), 1);
+    // `all` needs the time the person looked (Steward S5).
+    let r = post(port, "/cli/compute/nodes/approve", OWNER, json!({"all": true})).await;
+    assert_eq!((r.status, code(&r).as_str()), (400, "bad_request"), "{}", r.body);
+
     runner_a.abort();
     drop(env);
 }
 
-/// Wrong codes are throttled per server: past 60 in 10 minutes every
-/// join is refused, a good link's too, until the window drains.
+/// Wrong codes are throttled per source (here every join comes from the
+/// same loopback peer): past 60 in 10 minutes that source's joins are
+/// refused, a good link's too, until the window drains.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn wrong_codes_are_throttled() {
     let env = setup();

@@ -2,9 +2,10 @@
 --
 -- `compute_join_links`: one reusable link many machines can join with,
 -- until it is used up, expires or is revoked. `at_rest` is
--- SHA-256("k2-compute-join-link-at-rest-v1" || code binding): never the
--- code and never the binding the enroll socket takes, so a copy of this
--- table can't join. `uses`/`used` count machines that joined (pending or
+-- HMAC-SHA256(pepper, "k2-compute-join-link-at-rest-v2" || code binding),
+-- the pepper derived from the controller key (tunnel-key.pem), never kept
+-- here: never the code and never the binding the enroll socket takes, so
+-- a copy of this table can't join, nor be searched for the code. `uses`/`used` count machines that joined (pending or
 -- pre-approved). `pre_approve` 1 = joins become active at once (the
 -- owner's explicit opt-in, off by default). `home` is `private` | `leave`
 -- (the setup's home question, answered on the link).

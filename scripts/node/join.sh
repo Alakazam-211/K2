@@ -3,14 +3,23 @@
 # (prd-compute-join-links-v1 §4.1). The server serves this file at
 # /cli/compute/join.sh with its own address filled in; it holds no secret.
 #
-#   curl -fsSL @@SERVER@@/cli/compute/join.sh | sudo sh -s -- XXXXX-XXXXX.0123456789abcdef [--leave-homes]
+#   curl -fsSL --proto '=https' '@@SERVER@@/cli/compute/join.sh' | sudo sh [-s -- --leave-homes]
+#
+# The join code is never on a command line (sh's argv is world-readable in
+# /proc, sudo logs its COMMAND=, shells keep history). It comes from, in
+# order:
+#   - K2_JOIN_CODE_FILE: a file only its owner can read (chmod 600), for
+#     headless installs: sudo K2_JOIN_CODE_FILE=/root/join-code sh
+#   - K2_JOIN_CODE, kept through sudo by name:
+#     sudo --preserve-env=K2_JOIN_CODE sh
+#   - otherwise the terminal (/dev/tty), with echo off: stdin is this script.
 #
 # --leave-homes (the link's "home folders: leave as they are") answers the
 # setup's home question with --no-private-home; without it, --private-home
 # (chmod 700 the people's home folders, so jobs can't read them).
 #
 # What it does, as root:
-#   1. checks the join code's shape;
+#   1. reads the join code (above) and checks its shape;
 #   2. asks the server which k2-node build to use for this OS and CPU, and
 #      the SHA-256 the server checked (the release signature, with the
 #      root-helper key);
@@ -23,7 +32,7 @@
 # The machine then waits for the owner's approval.
 set -eu
 
-SERVER="@@SERVER@@"
+SERVER='@@SERVER@@'
 TOOLS="cc gcc make cmake cargo rustc python3 pkg-config clang git"
 
 say() { printf '%s\n' "$*"; }
@@ -32,17 +41,40 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 CANT="This machine can't join yet"
 EVERY_OS="Linux, and Macs with Apple silicon, can join."
 
-CODE="${1:-}"
 HOME_FLAG="--private-home"
-case "${2:-}" in
+case "${1:-}" in
     "") ;;
     --leave-homes) HOME_FLAG="--no-private-home" ;;
-    *) die "Unknown option: $2. Copy the line again from the Compute page." ;;
+    # A join code on the command line is refused, never used: it would sit
+    # in argv, sudo's log and the shell's history.
+    *-*.*) die "The join code doesn't go on the command line. Run the line as it is; it asks for the code." ;;
+    *) die "Unknown option: $1. Copy the line again from the Compute page." ;;
 esac
-[ -n "$CODE" ] || die "That isn't a whole join code. Copy the line again from the Compute page."
+[ "$#" -le 1 ] || die "Unknown option: $2. Copy the line again from the Compute page."
+CODE=""
+if [ -n "${K2_JOIN_CODE_FILE:-}" ]; then
+    [ -f "$K2_JOIN_CODE_FILE" ] || die "K2_JOIN_CODE_FILE names no file: $K2_JOIN_CODE_FILE"
+    # Group or others may read it: refused (chmod 600 first).
+    [ -z "$(find "$K2_JOIN_CODE_FILE" -prune \( -perm -040 -o -perm -004 \) 2>/dev/null)" ] \
+        || die "Others can read $K2_JOIN_CODE_FILE: chmod 600 it first."
+    CODE="$(head -n 1 "$K2_JOIN_CODE_FILE" | tr -d ' \r\n')"
+elif [ -n "${K2_JOIN_CODE:-}" ]; then
+    CODE="$(printf '%s' "$K2_JOIN_CODE" | tr -d ' \r\n')"
+elif (: < /dev/tty) 2>/dev/null; then
+    printf 'Join code (from the Compute page; it stays hidden as you paste): ' > /dev/tty
+    stty -echo < /dev/tty 2>/dev/null || true
+    IFS= read -r CODE < /dev/tty || CODE=""
+    stty echo < /dev/tty 2>/dev/null || true
+    printf '\n' > /dev/tty
+    CODE="$(printf '%s' "$CODE" | tr -d ' \r\n')"
+else
+    die "No terminal to ask for the join code. Put it in a file only root can read and run: sudo K2_JOIN_CODE_FILE=/root/join-code sh"
+fi
+unset K2_JOIN_CODE
+[ -n "$CODE" ] || die "That isn't a whole join code. Copy it again from the Compute page."
 case "$CODE" in
     [0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z]-[0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z][0-9A-Za-z].[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
-    *) die "That isn't a whole join code. Copy the line again from the Compute page." ;;
+    *) die "That isn't a whole join code. Copy it again from the Compute page." ;;
 esac
 [ "$(id -u)" = "0" ] || die "Run it with sudo: joining sets the machine up as root."
 
@@ -75,7 +107,7 @@ chmod 700 "$TMP"
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
 # 2. Which build, and the SHA-256 the server checked.
-INFO="$(curl -fsS "$SERVER/cli/compute/join/node?os=$OS&arch=$ARCH")" \
+INFO="$(curl -fsS --proto '=https' "$SERVER/cli/compute/join/node?os=$OS&arch=$ARCH")" \
     || die "Couldn't join $SERVER: it can't offer the job runner for this machine right now (above). Try again later."
 field() { printf '%s' "$INFO" | tr ',{}' '\n\n\n' | sed -n "s/^ *\"$1\" *: *\"\\([^\"]*\\)\".*/\\1/p" | head -n 1; }
 URL="$(field url)"
@@ -85,7 +117,7 @@ VERSION="$(field version)"
 case "$URL" in https://*) ;; *) die "Couldn't join $SERVER: it named a download that isn't https, so nothing was installed." ;; esac
 
 # 3. Download and check.
-curl -fsSL -o "$TMP/k2-node" "$URL" || die "The download didn't finish, so nothing was installed. Try again later."
+curl -fsSL --proto '=https' -o "$TMP/k2-node" "$URL" || die "The download didn't finish, so nothing was installed. Try again later."
 GOT="$(sha "$TMP/k2-node")"
 # The SHA-256 must be the one the server checked (its release signature).
 [ "$GOT" = "$WANT" ] || die "The download didn't match the server's checksum, so nothing was installed. Try again later."
@@ -97,8 +129,9 @@ chmod 755 "$TMP/k2-node"
 clip() { printf '%s' "$1" | tr -d '\n\r' | cut -c1-64; }
 HOSTNAME_FULL="$(clip "$(hostname 2>/dev/null || uname -n)")"
 # The node name from the hostname, by the server's own rule
-# (k2_node_proto::names::from_hostname): lowercase; _ . and spaces to -;
-# the rest dropped; one - at a time, none at the ends; at most 32. The
+# (k2_node_proto::names::from_hostname): the domain part dropped (as
+# hostname -s does); lowercase; _ and spaces to -; the rest dropped; one -
+# at a time, none at the ends; at most 32. The
 # server adds a short suffix if the name is taken, and says which.
 # BEGIN node_name
 node_name() {

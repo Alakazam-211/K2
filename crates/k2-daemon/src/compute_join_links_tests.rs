@@ -2,12 +2,15 @@
 //! line, what a card may ask for, and who may approve what.
 
 use super::*;
+use k2_core::compute::proto::pairing;
 
 #[test]
 fn the_script_names_this_server_and_holds_no_secret() {
     let s = script_for("https://acme.k2.dev");
     assert!(s.starts_with("#!/bin/sh\n"), "a POSIX sh script");
-    assert!(s.contains("SERVER=\"https://acme.k2.dev\""), "this server's address is baked in");
+    assert!(s.contains("SERVER='https://acme.k2.dev'"), "this server's address is baked in, single-quoted");
+    assert!(s.contains("curl -fsS --proto '=https' \"$SERVER/cli/compute/join/node"), "the build lookup is https only");
+    assert!(s.contains("curl -fsSL --proto '=https' -o"), "the download is https only");
     assert!(!s.contains("@@"), "every placeholder is filled: {}", s.lines().filter(|l| l.contains("@@")).collect::<Vec<_>>().join("\n"));
     assert!(s.contains("/cli/compute/join/node?os=$OS&arch=$ARCH"), "asks this server which build");
     assert!(s.contains("didn't match the server's checksum, so nothing was installed"), "refuses a download whose SHA-256 differs");
@@ -26,14 +29,69 @@ fn regex_like_code(s: &str) -> bool {
     })
 }
 
+/// The line holds no code (Steward M1): never in a URL, an argv
+/// (`/proc/<pid>/cmdline`), sudo's log or the shell's history. The script
+/// asks for it on the terminal.
 #[test]
-fn the_line_puts_the_code_after_the_script_never_in_the_url() {
-    let l = line_for("https://acme.k2.dev", "ABCDE-FGHJK.0123456789abcdef", jl::Home::Private);
-    assert_eq!(l, "curl -fsSL https://acme.k2.dev/cli/compute/join.sh | sudo sh -s -- ABCDE-FGHJK.0123456789abcdef");
-    let l = line_for("https://acme.k2.dev", "ABCDE-FGHJK.0123456789abcdef", jl::Home::Leave);
-    assert!(l.ends_with(" -- ABCDE-FGHJK.0123456789abcdef --leave-homes"), "{l}");
-    let (url, _) = l.split_once(" | ").unwrap();
-    assert!(!url.contains("ABCDE"), "the code is never in the URL (proxy and relay logs)");
+fn the_line_holds_no_code() {
+    let l = line_for("https://acme.k2.dev", jl::Home::Private);
+    assert_eq!(l, "curl -fsSL --proto '=https' 'https://acme.k2.dev/cli/compute/join.sh' | sudo sh");
+    let l = line_for("https://acme.k2.dev", jl::Home::Leave);
+    assert_eq!(l, "curl -fsSL --proto '=https' 'https://acme.k2.dev/cli/compute/join.sh' | sudo sh -s -- --leave-homes");
+    for w in l.split_whitespace() {
+        assert!(k2_core::compute::proto::pairing::EnrollString::parse(w.trim_matches('\'')).is_none(), "no code in the line: {w}");
+    }
+}
+
+/// Run the served script under `sh` with `env` and `args` (no root, so a
+/// code it accepts stops at "Run it with sudo"). `(status, stderr)`.
+fn run_script(env: &[(&str, &str)], args: &[&str]) -> (bool, String) {
+    let script = script_for("https://acme.k2.dev");
+    let mut cmd = std::process::Command::new("sh");
+    cmd.arg("-c").arg(&script).arg("sh").args(args).stdin(std::process::Stdio::null());
+    cmd.env_remove("K2_JOIN_CODE").env_remove("K2_JOIN_CODE_FILE");
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    let out = cmd.output().expect("run sh");
+    (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+}
+
+/// The script takes the code from a private file or a named env var,
+/// never from its arguments; a file others can read is refused.
+#[test]
+fn the_script_never_takes_the_code_from_argv() {
+    assert!(!is_root(), "these checks need a non-root test user (the script stops at the root check)");
+    let code = "ABCDE-FGHJK.0123456789abcdef";
+    let (ok, err) = run_script(&[], &[code]);
+    assert!(!ok && err.contains("doesn't go on the command line"), "{err}");
+    let (ok, err) = run_script(&[], &["--leave-homes", code]);
+    assert!(!ok && err.contains("Unknown option"), "{err}");
+    // A named env var: accepted (stops at the root check, past the code).
+    let (ok, err) = run_script(&[("K2_JOIN_CODE", code)], &[]);
+    assert!(!ok && err.contains("Run it with sudo"), "{err}");
+    let (ok, err) = run_script(&[("K2_JOIN_CODE", "nope")], &[]);
+    assert!(!ok && err.contains("isn't a whole join code"), "{err}");
+    // A file: 0600 accepted, readable by others refused.
+    let dir = std::env::temp_dir().join(format!("k2-join-code-{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let f = dir.join("join-code");
+    std::fs::write(&f, format!("{code}\n")).unwrap();
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let (ok, err) = run_script(&[("K2_JOIN_CODE_FILE", f.to_str().unwrap())], &[]);
+    assert!(!ok && err.contains("chmod 600"), "{err}");
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o640)).unwrap();
+    let (ok, err) = run_script(&[("K2_JOIN_CODE_FILE", f.to_str().unwrap())], &[]);
+    assert!(!ok && err.contains("chmod 600"), "group-readable too: {err}");
+    std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let (ok, err) = run_script(&[("K2_JOIN_CODE_FILE", f.to_str().unwrap())], &[]);
+    assert!(!ok && err.contains("Run it with sudo"), "{err}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+fn is_root() -> bool {
+    std::process::Command::new("id").arg("-u").output().map(|o| String::from_utf8_lossy(&o.stdout).trim() == "0").unwrap_or(false)
 }
 
 #[test]
@@ -123,7 +181,7 @@ fn the_approve_card_shows_the_name_beside_the_reported_hostname() {
     let _db = k2_core::db::scoped_for_test();
     let db = k2_core::db::shared();
     let c = db.lock();
-    let (_, link) = jl::create(&c, &NewLink::default(), "owner", 100).unwrap();
+    let (_, link) = jl::create(&c, b"test-pepper", &NewLink::default(), "owner", 100).unwrap();
     let name = jl::pick_name("Alexs-MacBook_Pro", "abcdef0123456789", |_| false).unwrap();
     assert_eq!(name, "alexs-macbook-pro");
     store::insert_pending_node_via(&c, "n1", &name, "fp", "pem", &Default::default(), &format!("link:{}", link.id), "123456", 101, "code").unwrap();
@@ -157,6 +215,155 @@ fn only_machines_that_joined_by_link_and_wait_are_approvable() {
     let mut gone = node("pending", "link:jl-1");
     gone.state = "revoked".into();
     assert_eq!(skip_reason(&gone), "removed");
+    // A pre-approved link's machine: approving it is the owner's confirm.
+    let mut limited = node("active", "link:jl-1");
+    limited.confirmed_by = Some("link:jl-1 (pre-approved)".into());
+    assert!(limited.awaits_owner_confirm());
+    assert_eq!(not_approvable(&limited), None);
+    assert_eq!(skip_reason(&limited), "unconfirmed");
+}
+
+/// A manager agent never confirms a machine that joined by a link, digits
+/// or not (prd §5.2); a one-time code's machine stays the manager's to
+/// confirm.
+#[test]
+fn a_managing_agent_never_confirms_a_link_machine() {
+    let mgr = Manager { project_id: "p".into(), session_id: "s".into(), label: "agent:ops".into(), handle: "ops".into() };
+    let r = confirm_refusal(&node("pending", "link:jl-1"), Some(&mgr)).expect("refused");
+    assert_eq!((r.code, r.status), (codes::OWNER_ONLY, 403));
+    assert!(confirm_refusal(&node("pending", "link:jl-1"), None).is_none(), "the owner (no manager) confirms");
+    assert!(confirm_refusal(&node("pending", "owner"), Some(&mgr)).is_none(), "a one-time code's machine");
+}
+
+fn pending_link_node(c: &rusqlite::Connection, id: &str, link: &str, at: i64) {
+    store::insert_pending_node_via(c, id, id, &format!("fp-{id}"), "pem", &Default::default(), &format!("link:{link}"), "123456", at, "code").unwrap();
+}
+
+/// `approve --all` approves only what joined by the time the person looked
+/// (Steward S5): `joinedBefore` is required, and a later join waits.
+#[test]
+fn approve_all_is_bound_to_what_the_person_saw() {
+    let _db = k2_core::db::scoped_for_test();
+    {
+        let db = k2_core::db::shared();
+        let c = db.lock();
+        pending_link_node(&c, "m-early", "jl-1", 100);
+        pending_link_node(&c, "m-late", "jl-1", 200);
+        pending_link_node(&c, "m-code", "x", 50);
+        c.execute("UPDATE compute_nodes SET enrolled_by = 'owner' WHERE id = 'm-code'", []).unwrap();
+    }
+    let e = asked_nodes(&json!({"all": true})).unwrap_err();
+    assert_eq!(e.status, 400);
+    assert!(e.hint.contains("joinedBefore"), "{}", e.hint);
+    let got: Vec<String> = asked_nodes(&json!({"all": true, "joinedBefore": 150})).unwrap().into_iter().map(|n| n.id).collect();
+    assert_eq!(got, vec!["m-early".to_string()], "the later join waits");
+    let got: Vec<String> = asked_nodes(&json!({"all": true, "joinedBefore": 200})).unwrap().into_iter().map(|n| n.id).collect();
+    assert_eq!(got.len(), 2, "{got:?}");
+    assert!(!got.contains(&"m-code".to_string()), "never a one-time code's machine");
+}
+
+/// The waiting cap holds for every link (pre-approved too) and for joins
+/// in flight: checked and taken under the database lock.
+#[test]
+fn the_waiting_cap_counts_every_link_and_joins_in_flight() {
+    let _db = k2_core::db::scoped_for_test();
+    let _home = crate::test_support::TempHome::new();
+    let pepper = jl::pepper().expect("pepper");
+    let (code_plain, code_pre) = {
+        let db = k2_core::db::shared();
+        let c = db.lock();
+        for i in 0..(jl::MAX_PENDING_BY_LINK - 1) {
+            pending_link_node(&c, &format!("w{i:02}"), "jl-old", 10 + i as i64);
+        }
+        let (a, _) = jl::create(&c, &pepper, &NewLink { uses: 5, ..NewLink::default() }, "owner", compute::now()).unwrap();
+        let (b, _) = jl::create(&c, &pepper, &NewLink { uses: 5, pre_approve: true, ..NewLink::default() }, "owner", compute::now()).unwrap();
+        (a, b)
+    };
+    let b = |code: &str| pairing::code_binding(&pairing::normalize_code(code).unwrap());
+    let labels = BTreeMap::new();
+    // 49 waiting: one more may join, and holds its place while in flight.
+    let first = take_for_enroll(&b(&code_plain), "box-a", "fp-a", &labels);
+    let LinkJoin::Taken { slot, .. } = first else { panic!("the 50th place is free") };
+    let refused = |j: LinkJoin| match j {
+        LinkJoin::Refused(code, _, _) => code,
+        LinkJoin::Taken { .. } => "taken",
+        LinkJoin::NotALink => "not_a_link",
+    };
+    assert_eq!(refused(take_for_enroll(&b(&code_plain), "box-b", "fp-b", &labels)), "join_pending_full", "the one in flight counts");
+    assert_eq!(refused(take_for_enroll(&b(&code_pre), "box-c", "fp-c", &labels)), "join_pending_full", "a pre-approved link counts too");
+    drop(slot);
+    assert_eq!(refused(take_for_enroll(&b(&code_pre), "box-d", "fp-d", &labels)), "taken", "its place is free again");
+}
+
+/// The public build lookup answers only while a live link exists, and
+/// checks a build once per (version, OS, CPU) (Steward S3).
+#[test]
+fn the_build_lookup_needs_a_live_link_and_checks_once() {
+    let _db = k2_core::db::scoped_for_test();
+    forget_checked_builds();
+    let q = |os: &str, arch: &str| HashMap::from([("os".to_string(), os.to_string()), ("arch".to_string(), arch.to_string())]);
+    let e = node_build(&q("linux", "x86_64")).unwrap_err();
+    assert_eq!((e.code, e.status), ("join_no_link", 409), "{}", e.hint);
+    let id = {
+        let db = k2_core::db::shared();
+        let c = db.lock();
+        jl::create(&c, b"test-pepper", &NewLink::default(), "owner", compute::now()).unwrap().1.id
+    };
+    let sha = "ab".repeat(32);
+    remember_checked_build("linux", "x86_64", "0.47.1-test", &sha);
+    let v = node_build(&q("linux", "x86_64")).unwrap();
+    assert_eq!((v["sha256"].as_str(), v["version"].as_str(), v["asset"].as_str()), (Some(sha.as_str()), Some("0.47.1-test"), Some("k2-node-linux-x86_64")), "the checked build, not checked again: {v}");
+    assert_eq!(node_build(&q("macos", "x86_64")).unwrap_err().code, "join_no_build", "Intel Macs");
+    {
+        let db = k2_core::db::shared();
+        let c = db.lock();
+        jl::revoke(&c, &id, "owner", compute::now()).unwrap();
+    }
+    assert_eq!(node_build(&q("linux", "x86_64")).unwrap_err().code, "join_no_link", "no live link: nothing public");
+    forget_checked_builds();
+}
+
+/// A reject can turn off the link the machine joined with (the line
+/// probably got out).
+#[test]
+fn reject_can_revoke_the_link_too() {
+    let _db = k2_core::db::scoped_for_test();
+    let id = {
+        let db = k2_core::db::shared();
+        let c = db.lock();
+        let id = jl::create(&c, b"test-pepper", &NewLink::default(), "owner", compute::now()).unwrap().1.id;
+        pending_link_node(&c, "r1", &id, 100);
+        pending_link_node(&c, "r2", &id, 101);
+        id
+    };
+    let v = reject(&Who::Owner, br#"{"nodes":["r1"]}"#, None).unwrap();
+    assert_eq!(v["revokedLinks"], json!([]), "only when asked");
+    let v = reject(&Who::Owner, br#"{"nodes":["r2"],"revokeLink":true}"#, None).unwrap();
+    assert_eq!(v["rejected"], json!(["r2"]));
+    assert_eq!(v["revokedLinks"], json!([id]));
+    let db = k2_core::db::shared();
+    let c = db.lock();
+    assert!(jl::get(&c, &id).unwrap().revoked_at.is_some(), "the link is off");
+}
+
+/// The owner's approve on a pre-approved link's machine is its confirm:
+/// its limits lift.
+#[test]
+fn approving_a_pre_approved_machine_confirms_it() {
+    let _db = k2_core::db::scoped_for_test();
+    {
+        let db = k2_core::db::shared();
+        let c = db.lock();
+        pending_link_node(&c, "p1", "jl-9", 100);
+        store::confirm_node(&c, "p1", "link:jl-9 (pre-approved)", 101).unwrap();
+    }
+    let v = approve(&Who::Owner, br#"{"nodes":["p1"]}"#).unwrap();
+    assert_eq!(v["approved"], json!(["p1"]), "{v}");
+    let db = k2_core::db::shared();
+    let c = db.lock();
+    let n = store::node_by_id(&c, "p1").unwrap();
+    assert_eq!(n.confirmed_by.as_deref(), Some("owner"));
+    assert!(!n.awaits_owner_confirm() && n.covered_by_star());
 }
 
 #[test]

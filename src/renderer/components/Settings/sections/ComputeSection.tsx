@@ -103,7 +103,7 @@ import { LocalPackagesSummary, NodePackagesSummary, PackageRequestsPanel } from 
 import { findLocalNode, onComputeSync } from './compute-packages-api'
 import { touchIdOrPassword } from '@/lib/desktop-words'
 import { ActionError, CopyBox, NodeStatus, OK_INK, SettingsLink, failureFor, hardwareLine, osLine, tierWord, tierWords, type ActionFailure } from './ComputeBits'
-import { AddMachinesGroup, WaitingForJoins } from './ComputeJoinLinks'
+import { AddMachinesGroup, UnconfirmedMachines, WaitingForJoins } from './ComputeJoinLinks'
 import { CI_PREVIEW_ENTRY, CiPreviewRow } from './CiPreviewRow'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { ZONE_SUFFIX } from '@/lib/hosts'
@@ -419,6 +419,10 @@ export function ComputeSection(): React.JSX.Element {
 
             {!disabled && nodesList && joinLinks && joinLinks.pending.length > 0 ? (
               <WaitingForJoins data={joinLinks} onChanged={refresh} onApproved={(names) => setJustAdded(names)} />
+            ) : null}
+
+            {!disabled && nodesList && joinLinks && joinLinks.unconfirmed.length > 0 ? (
+              <UnconfirmedMachines data={joinLinks} onChanged={refresh} />
             ) : null}
 
             {disabled ? (

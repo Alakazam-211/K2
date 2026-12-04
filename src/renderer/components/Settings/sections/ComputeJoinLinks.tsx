@@ -9,10 +9,15 @@
 //                     for the owner: Approve all sends exactly the ids the
 //                     card shows; Reject asks first.
 //
+//   Limited until you confirm   machines a pre-approved link let in: they
+//                     run jobs sent to them by name only (no `*` secrets or
+//                     git, no placed jobs) until the owner confirms them.
+//
 // Thin client: the daemon owns links, uses, refusals, the throttle and the
-// pending machines (`/cli/compute/join-links`). The line `create` returns is
-// shown once and lives only in the open sheet's state: never a store,
-// storage, log, title attribute or URL. Closing the sheet drops it.
+// pending machines (`/cli/compute/join-links`). The line `create` returns
+// holds no code; the code is shown once and lives only in the open sheet's
+// state: never a store, storage, log, title attribute or URL. Closing the
+// sheet drops it, and a copied code leaves the clipboard after a minute.
 
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { SettingsGroup, SettingDropdown, SETTING_ROW_HINT, SETTING_ROW_LABEL, SETTING_SERVER_REASON } from '../controls/SettingControls'
@@ -46,6 +51,29 @@ export const JOIN_CARD_ROWS = 8
 const WARN_INK = 'text-[var(--color-status-warn-text)]'
 const ERROR_INK = 'text-[var(--color-status-error-text)]'
 const OS_NOTE = 'Works on Linux and on Macs with Apple silicon. Windows machines and Intel Macs can’t join yet.'
+/** How long a copied join code stays on the clipboard. */
+export const CLIPBOARD_FORGET_MS = 60_000
+
+/** After `ms`, take `secret` off the clipboard: cleared if the clipboard
+ *  still holds it (or can't be read back); anything copied since stays. */
+export function forgetFromClipboard(secret: string, ms = CLIPBOARD_FORGET_MS): void {
+  window.setTimeout(() => {
+    void (async () => {
+      let now: string | null = null
+      try {
+        now = await navigator.clipboard.readText()
+      } catch {
+        now = null
+      }
+      if (now !== null && now !== secret) return
+      try {
+        await navigator.clipboard.writeText('')
+      } catch {
+        // Nothing more a page can do; the code is good only until the link ends.
+      }
+    })()
+  }, ms)
+}
 
 function nowSec(): number {
   return Math.floor(Date.now() / 1000)
@@ -654,7 +682,9 @@ export function JoinLinkSheet({
               ]}
               data-testid="compute-join-kind"
             />
-            <p className={`${DIALOG_MUTED} mt-1`}>The line is the same for both. Pick one to turn the other kind away.</p>
+            <p className={`${DIALOG_MUTED} mt-1`} data-testid="compute-join-kind-hint">
+              The line is the same for both. Pick one to turn the other kind away, by what the machine says it runs.
+            </p>
           </div>
         </div>
         <div role="radiogroup" aria-labelledby={ids.home}>
@@ -681,7 +711,10 @@ export function JoinLinkSheet({
               <span id={ids.auto} className="type-row text-[var(--color-text-primary)]">
                 Approve machines automatically
               </span>
-              <span className={`block ${DIALOG_MUTED}`}>Machines join and get jobs at once, with no approval card.</span>
+              <span className={`block ${DIALOG_MUTED}`}>
+                Machines join with no approval card. Until you confirm each one, it runs only jobs sent to it by name: no secrets
+                or GitHub access meant for every machine.
+              </span>
             </span>
             <Toggle checked={auto} onChange={setAuto} aria-labelledby={ids.auto} className="flex-shrink-0" />
           </div>
@@ -716,7 +749,7 @@ export function JoinLinkSheet({
             {auto ? (
               <Callout tone="warn" className="mt-2 type-hint" data-testid="compute-link-auto-warning">
                 <span className="font-medium">
-                  Anyone with this line can add a machine that receives your jobs, their code and their secrets.
+                  Anyone with this line and its code can add a machine that receives jobs sent to it, their code and their secrets.
                 </span>{' '}
                 Keep the link short and its uses few.
               </Callout>
@@ -732,6 +765,7 @@ export function JoinLinkSheet({
 /** The line, shown once (spec §5). Held here only: closing drops it. */
 function MadeLine({ made, onClose }: { made: JoinLinkMade; onClose: () => void }): React.JSX.Element {
   const [copy, setCopy] = useState<CopyState>('idle')
+  const [codeCopy, setCodeCopy] = useState<CopyState>('idle')
   const [showTerm, setShowTerm] = useState(false)
   const copyRef = useRef<HTMLButtonElement>(null)
   const link = made.link
@@ -742,14 +776,19 @@ function MadeLine({ made, onClose }: { made: JoinLinkMade; onClose: () => void }
     copyRef.current?.focus()
   }, [])
 
+  const copiedCode = (state: Exclude<CopyState, 'idle'>): void => {
+    setCodeCopy(state)
+    if (state === 'copied') forgetFromClipboard(made.code)
+  }
+
   const close = async (): Promise<void> => {
-    if (copy === 'copied') {
+    if (copy === 'copied' && codeCopy === 'copied') {
       onClose()
       return
     }
     const ok = await useConfirmDialogStore.getState().confirm({
-      title: 'Close without copying the line?',
-      message: 'It won’t be shown again. To add machines later, you’d revoke this link and make a new one.',
+      title: codeCopy === 'copied' ? 'Close without copying the line?' : 'Close without copying the code?',
+      message: 'The code won’t be shown again. To add machines later, you’d revoke this link and make a new one.',
       confirmLabel: 'Close',
       cancelLabel: 'Go back',
       safeDefault: true,
@@ -758,11 +797,11 @@ function MadeLine({ made, onClose }: { made: JoinLinkMade; onClose: () => void }
     else copyRef.current?.focus()
   }
 
-  // The sample's first line is the real command with the code cut: the code
-  // itself is never in the page twice.
-  const sampleCmd = made.code && made.line.includes(made.code) ? made.line.split(made.code).join('ABCDE-…') : null
+  // The sample's first line is the real command (it holds no code); the
+  // code is typed at a prompt that hides it.
   const sample = [
-    ...(sampleCmd ? [`$ ${sampleCmd}`] : []),
+    `$ ${made.line}`,
+    'Join code (from the Compute page; it stays hidden as you paste):',
     `Checking this machine: ${link.os === 'macos' ? 'macOS, arm64' : 'Linux, x86_64'}`,
     `Getting the job runner from ${server}… checksum matches`,
     'Asking to join…',
@@ -783,7 +822,10 @@ function MadeLine({ made, onClose }: { made: JoinLinkMade; onClose: () => void }
         </Button>
       }
     >
-      <p className={DIALOG_MUTED}>Paste this line in a terminal on each machine. It uses sudo, so it may ask for that machine’s password.</p>
+      <p className={DIALOG_MUTED}>
+        Paste this line in a terminal on each machine. It uses sudo, so it may ask for that machine’s password, then it asks for the
+        join code below. The line holds no secret.
+      </p>
       <div>
         <CopyBox
           text={made.line}
@@ -804,16 +846,36 @@ function MadeLine({ made, onClose }: { made: JoinLinkMade; onClose: () => void }
           <p className="text-[var(--color-text-secondary)]">{OS_NOTE}</p>
         </div>
       </div>
+      <div>
+        <CopyBox
+          text={made.code}
+          label="Join code"
+          ariaLabel="Copy the join code"
+          sticky
+          selectOnFail
+          onCopy={copiedCode}
+          testId="compute-join-code"
+        />
+        <div role="status" className="type-hint mt-1.5 space-y-0.5" data-testid="compute-join-code-status">
+          {codeCopy === 'copied' ? (
+            <p className={OK_INK}>Copied. Paste it when the machine asks; it leaves the clipboard in a minute.</p>
+          ) : null}
+          {codeCopy === 'failed' ? (
+            <p className={ERROR_INK}>Couldn’t copy. The code is selected: press {isMacPlatform() ? '⌘C' : 'Ctrl+C'} to copy it.</p>
+          ) : null}
+          {made.codeNote ? <p className="text-[var(--color-text-secondary)]">{made.codeNote}</p> : null}
+        </div>
+      </div>
       <Surface role2="inset" chamfer className="px-3 py-2.5" data-testid="compute-join-key-note">
         <div className="flex items-center gap-2">
           <p className="type-row font-medium text-[var(--color-text-primary)]">Shown only this once</p>
           {auto ? <Tag tone="warn">Auto-approve</Tag> : null}
         </div>
         <p className={SETTING_ROW_HINT}>
-          Treat it like a password.{' '}
+          Treat the code like a password.{' '}
           {auto
-            ? `Anyone with this line can add a machine that gets your jobs at once, until ${dayTimeWords(link.expiresAt)}, up to ${plural(link.uses, 'machine')}.`
-            : `Anyone with this line can ask to add a machine until ${dayTimeWords(link.expiresAt)}, up to ${plural(link.uses, 'machine')}. Each one waits for your approval.`}{' '}
+            ? `Anyone with it can add a machine that runs jobs sent to it at once, until ${dayTimeWords(link.expiresAt)}, up to ${plural(link.uses, 'machine')}. Each one is limited until you confirm it.`
+            : `Anyone with it can ask to add a machine until ${dayTimeWords(link.expiresAt)}, up to ${plural(link.uses, 'machine')}. Each one waits for your approval.`}{' '}
           If it gets out, revoke it in the list.
         </p>
       </Surface>
@@ -975,19 +1037,25 @@ function JoinCard({
   const reject = async (ms: PendingMachine[]): Promise<void> => {
     if (ms.length === 0) return
     const one = ms.length === 1
-    const ok = await useConfirmDialogStore.getState().confirm({
+    const live = link?.state === 'live'
+    const answer = await useConfirmDialogStore.getState().choose({
       title: one ? `Reject ${ms[0].name}?` : `Reject ${ms.length} machines?`,
       message: one
         ? `It’s removed from this server and gets no jobs. The use it took from “${name}” isn’t given back.`
         : `${andList(ms.map((m) => m.name))} are removed from this server and get no jobs. The uses they took from “${name}” aren’t given back.`,
-      confirmLabel: 'Reject',
-      destructive: true,
+      choices: [
+        { id: 'reject', label: 'Reject', hint: 'The link keeps working for other machines.' },
+        ...(live ? [{ id: 'reject-revoke', label: 'Reject and turn off the link', hint: 'If the line and code got out: no other machine can join with them.' }] : []),
+      ],
     })
-    if (!ok) return
+    if (answer !== 'reject' && answer !== 'reject-revoke') return
     setBusy('reject')
     setFailure(null)
     try {
-      await rejectComputeNodes(ms.map((m) => m.id))
+      await rejectComputeNodes(
+        ms.map((m) => m.id),
+        answer === 'reject-revoke',
+      )
       decided()
     } catch (err) {
       setFailure(failureFor('Couldn’t reject.', 'reject a machine', err))
@@ -1244,5 +1312,68 @@ function JoinRow({
         Reject…
       </Button>
     </div>
+  )
+}
+
+// ── Limited until you confirm ────────────────────────────────────────
+
+/** Machines a pre-approved link let in: they run only jobs sent to them by
+ *  name until the owner confirms them (Approve). */
+export function UnconfirmedMachines({
+  data,
+  onChanged,
+}: {
+  data: JoinLinksList
+  onChanged: () => Promise<void>
+}): React.JSX.Element | null {
+  const [busy, setBusy] = useState<string | null>(null)
+  const [failure, setFailure] = useState<ActionFailure | null>(null)
+  if (data.unconfirmed.length === 0) return null
+  const confirmOne = async (m: PendingMachine): Promise<void> => {
+    setBusy(m.id)
+    setFailure(null)
+    try {
+      const out = await approveComputeNodes([m.id])
+      if (out.skipped.length) useToastStore.getState().addToast(`${m.name} wasn’t confirmed: ${out.skipped[0].why.replace(/[.\s]+$/, '')}.`, 'warning')
+    } catch (err) {
+      setFailure(failureFor(`Couldn’t confirm ${m.name}.`, 'approve a machine', err))
+    } finally {
+      setBusy(null)
+      void onChanged()
+    }
+  }
+  return (
+    <SettingsGroup
+      card
+      title="Limited until you confirm"
+      hint={
+        data.unconfirmedNote ??
+        'Added by a pre-approved link: it runs jobs sent to it by name, but gets no secrets or GitHub access meant for every machine, and no automatically placed jobs, until you confirm it.'
+      }
+      testId="compute-join-unconfirmed"
+    >
+      <div className="divide-y divide-[var(--color-border)]">
+        {data.unconfirmed.map((m) => (
+          <div key={m.id} className="px-4 py-2.5 flex items-center justify-between gap-4" data-testid={`compute-join-unconfirmed-${m.id}`}>
+            <div className="min-w-0">
+              <p className="type-row font-medium text-[var(--color-text-primary)] truncate">{m.name}</p>
+              <p className={SETTING_ROW_HINT}>
+                via {m.linkLabel ? `“${m.linkLabel}”` : `join link ${m.linkId}`} · joined {agoWords(m.joinedAt, nowSec())}
+              </p>
+            </div>
+            {data.canApprove ? (
+              <Button variant="accent" disabled={busy !== null} onClick={() => void confirmOne(m)} aria-label={`Confirm ${m.name}`}>
+                {busy === m.id ? 'Confirming…' : 'Confirm'}
+              </Button>
+            ) : (
+              <span className="type-hint text-[var(--color-text-secondary)]">The owner confirms</span>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="px-4 pb-2">
+        <ActionError failure={failure} />
+      </div>
+    </SettingsGroup>
   )
 }

@@ -534,34 +534,37 @@
     },
     {
       "name": "compute node approve",
-      "usage": "k2 compute node approve <node>... | --all",
-      "description": "Approve machines that joined with a join link and wait (--all: every one waiting now). The owner's alone; an agent asks on a card (compute.join.approve).",
+      "usage": "k2 compute node approve <node>... | --all [--yes]",
+      "description": "Approve machines that joined with a join link and wait, or confirm one a pre-approved link let in (its limits lift). The owner's alone; an agent asks on a card (compute.join.approve).",
       "args": [{"name": "node", "required": false}],
       "flags": [
-        {"name": "--all", "arg": null, "description": "Every machine waiting for approval now."}
+        {"name": "--all", "arg": null, "description": "Lists every machine waiting or unconfirmed now, asks y/N, then approves only those (a later join still waits)."},
+        {"name": "--yes", "arg": null, "description": "Don't ask (with --all; needed when there's no terminal)."}
       ]
     },
     {
       "name": "compute node reject",
-      "usage": "k2 compute node reject <node>... | --all",
-      "description": "Remove machines that joined with a join link and still wait. Owner, Admin, or an agent that may manage compute nodes.",
+      "usage": "k2 compute node reject <node>... | --all [--yes] [--revoke-link]",
+      "description": "Remove machines that joined with a join link and still wait (or aren't confirmed yet). Owner, Admin, or an agent that may manage compute nodes.",
       "args": [{"name": "node", "required": false}],
       "flags": [
-        {"name": "--all", "arg": null, "description": "Every machine waiting for approval now."}
+        {"name": "--all", "arg": null, "description": "Lists every machine waiting or unconfirmed now, asks y/N, then removes only those."},
+        {"name": "--yes", "arg": null, "description": "Don't ask (with --all; needed when there's no terminal)."},
+        {"name": "--revoke-link", "arg": null, "description": "Also turn off the links those machines joined with."}
       ]
     },
     {
       "name": "compute join-link create",
       "usage": "k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--pre-approve-max N] [--json]",
-      "description": "Make one reusable join link: each machine runs one pasted line and waits for your approval. Shown once. The owner's alone; an agent asks on a card (compute.join-link.create) and never sees the line.",
+      "description": "Make one reusable join link: each machine runs one pasted line, types the join code at its hidden prompt, and waits for your approval. Line and code shown once; the line holds no code. The owner's alone; an agent asks on a card (compute.join-link.create) and never sees either.",
       "args": [],
       "flags": [
         {"name": "--uses", "arg": "N", "description": "How many machines may join with it (1 to 100, default 10)."},
         {"name": "--expires", "arg": "DURATION", "description": "How long it works: 30m, 24h, 7d (10 minutes to 30 days, default 7d)."},
         {"name": "--label", "arg": "TEXT", "description": "A name for the link, shown on the approval card."},
-        {"name": "--os", "arg": "linux|macos", "description": "Only machines of this system may join with it."},
+        {"name": "--os", "arg": "linux|macos", "description": "Only machines that say they run this system may join with it (advisory: what the machine says, not proof)."},
         {"name": "--leave-homes", "arg": null, "description": "Don't make the machine's human home folder private (the default makes it private)."},
-        {"name": "--pre-approve", "arg": null, "description": "Machines that join take jobs at once, with no approval. Off by default."},
+        {"name": "--pre-approve", "arg": null, "description": "Machines that join take jobs sent to them by name at once, with no approval; no * secrets, no git for every machine and no placed jobs until you confirm them (node approve). Off by default."},
         {"name": "--pre-approve-max", "arg": "N", "description": "Pre-approve only the first N machines (implies --pre-approve); the rest wait for your approval. No cap by default."},
         {"name": "--json", "arg": null, "description": "JSON output."}
       ]

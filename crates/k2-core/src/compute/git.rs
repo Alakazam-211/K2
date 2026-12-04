@@ -99,12 +99,13 @@ pub fn grants_of(conn: &Connection, ws: &str) -> Vec<GrantRow> {
     st.query_map(params![ws], grant_of).map(|rows| rows.filter_map(Result::ok).collect()).unwrap_or_default()
 }
 
-/// Does `g` cover `node`? `*` covers every node this server owns; a row
-/// naming the node covers it when this server owns it, or when it is
-/// another server's and the row says `shared`.
+/// Does `g` cover `node`? `*` covers every node this server owns and the
+/// owner confirmed (never one only a pre-approved join link approved,
+/// 0.47.1); a row naming the node covers it when this server owns it, or
+/// when it is another server's and the row says `shared`.
 pub fn covers(g: &GrantRow, node: &NodeRow) -> bool {
     if g.nodes == ALL_NODES {
-        return node.owned_for_secrets();
+        return node.covered_by_star();
     }
     g.nodes == node.id && (node.owned_for_secrets() || g.shared)
 }

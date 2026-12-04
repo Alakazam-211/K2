@@ -542,11 +542,14 @@ export interface RevealedSecret {
   mode: 'password' | 'link' | 'join-link'
   username: string
   app: string
-  /** The password, the link or the code. */
+  /** The password, the link or the code (a join link's: its join code). */
   value: string
   /** `code`: the box has no front door page, so the person enters a code.
-   *  `join-line`: a compute join link's line (`compute.join-link.create`). */
+   *  `join-line`: a compute join link (`compute.join-link.create`): `line`
+   *  is what each machine pastes (no secret), `value` the code it asks for. */
   kind: 'password' | 'link' | 'code' | 'join-line'
+  /** A join link's line (holds no code). */
+  line?: string
   /** How long the card shows it (seconds). */
   secs: number
 }
@@ -556,17 +559,21 @@ export function forYouSecret(answer: unknown): RevealedSecret | null {
   const f = (answer as { forYou?: unknown } | null)?.forYou
   if (!isObj(f)) return null
   if (f.kind === 'compute.join-link.create') {
-    // The line a machine pastes (0.47.1). `username` carries the link's
-    // label, `app` its uses, for the title.
+    // The line a machine pastes (0.47.1; it holds no code) and the join
+    // code it asks for. `username` carries the link's label, `app` its
+    // uses, for the title.
     const line = str(f.line)
-    if (!/^curl -fsSL https?:\/\/\S+ \| sudo sh -s -- \S+/.test(line)) return null
+    const code = str(f.code)
+    if (!/^curl -fsSL --proto '=https' 'https?:\/\/[^'\s]+\/cli\/compute\/join\.sh' \| sudo sh( -s -- --leave-homes)?$/.test(line)) return null
+    if (!/^[A-Z0-9]+-[A-Z0-9]+\.[0-9a-f]+$/i.test(code) || line.includes(code)) return null
     const uses = num(f.uses)
     return {
       mode: 'join-link',
       kind: 'join-line',
       username: str(f.label),
       app: uses ? `${uses} use${uses === 1 ? '' : 's'}` : '',
-      value: line,
+      value: code,
+      line,
       secs: Math.max(5, Math.min(300, num(f.revealSecs) ?? 120)),
     }
   }

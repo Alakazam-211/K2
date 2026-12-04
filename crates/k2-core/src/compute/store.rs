@@ -75,6 +75,20 @@ impl NodeRow {
         !self.is_tenant() && self.owner_label.is_none()
     }
 
+    /// Approved by a pre-approved join link, not yet by the owner (0.47.1,
+    /// Steward S4): it takes jobs sent to it by name, but no
+    /// `compute:<ws>/*` secret or git access and no auto-placed (`--any`)
+    /// job until the owner confirms it (`compute node approve <name>`).
+    pub fn awaits_owner_confirm(&self) -> bool {
+        self.state == "active" && self.confirmed_by.as_deref().is_some_and(|b| b.starts_with(super::join_links::ENROLLED_BY_PREFIX))
+    }
+
+    /// `compute:<ws>/*` (secrets, git access) covers this node: one this
+    /// server owns ([`Self::owned_for_secrets`]) that the owner confirmed.
+    pub fn covered_by_star(&self) -> bool {
+        self.owned_for_secrets() && !self.awaits_owner_confirm()
+    }
+
     /// The node says this server is its owner now while this server still
     /// has it as a tenant (an owner change on the node, prd-macos-tenant-
     /// compute-v1 §6.3): its last offer's share view says `owner`, or (an
@@ -265,6 +279,22 @@ pub fn confirm_node(conn: &Connection, id: &str, by: &str, at: i64) -> Result<()
         .map_err(|e| e.to_string())?;
     if n == 0 {
         return Err("node is not pending".to_string());
+    }
+    Ok(())
+}
+
+/// The owner confirms a node a pre-approved join link approved
+/// ([`NodeRow::awaits_owner_confirm`]): its confirmer becomes `by`.
+pub fn owner_confirm_node(conn: &Connection, id: &str, by: &str, at: i64) -> Result<(), String> {
+    let n = conn
+        .execute(
+            "UPDATE compute_nodes SET confirmed_by = ?2, confirmed_at = ?3 \
+             WHERE id = ?1 AND state = 'active' AND confirmed_by LIKE 'link:%'",
+            params![id, by, at],
+        )
+        .map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err("node isn't waiting for the owner's confirm".to_string());
     }
     Ok(())
 }

@@ -5,15 +5,22 @@
 //! - **The code** is an ordinary enroll string (`XXXXX-XXXXX.<fp16>`), so
 //!   every shipped k2-node takes it and pins this server's key as it does
 //!   for a one-time code. The node sends only `pairing::code_binding`.
-//! - **Hashed at rest** ([`at_rest`]): the table holds neither the code
+//! - **Keyed at rest** ([`at_rest`]): the table holds neither the code
 //!   nor the binding (the binding is what the enroll socket takes, so
-//!   storing it would be storing the credential). The code is shown once.
+//!   storing it would be storing the credential), only an HMAC-SHA256 of
+//!   the binding under [`pepper`], a key derived from the controller key
+//!   (`tunnel-key.pem`, 0600), never kept in k2.db: a copy of the database
+//!   alone can't be searched for the code (Steward S1). The code is shown
+//!   once.
 //! - **Limited**: a use count, an expiry, revoke. One use is taken
 //!   atomically per machine that joins ([`take_use`]); a join that can't
 //!   finish gives it back ([`give_back`]).
-//! - **Throttled**: wrong codes are counted per server ([`note_miss`]);
-//!   past [`THROTTLE_MAX_MISSES`] in [`THROTTLE_WINDOW_SECS`] every link
-//!   and one-time code join is refused until the window drains.
+//! - **Throttled**: wrong codes are counted per source ([`note_miss`]: the
+//!   address the K2 edge or the socket itself reports, never a forwarded
+//!   header); past [`THROTTLE_MAX_MISSES`] in [`THROTTLE_WINDOW_SECS`] that
+//!   source's joins are refused until its window drains, and past
+//!   [`THROTTLE_GLOBAL_MAX_MISSES`] from everyone, every join is (Steward
+//!   S2: one noisy source no longer turns everyone away).
 //! - **Facts**: the join script sends what the machine says about itself
 //!   as `join.*` labels; [`split_facts`] moves them out of the node's
 //!   labels into the use row, so they never become placement labels.
@@ -30,7 +37,9 @@ use serde::Serialize;
 use super::proto::{crypto, pairing};
 
 /// Domain of [`at_rest`].
-pub const AT_REST_DOMAIN: &str = "k2-compute-join-link-at-rest-v1";
+pub const AT_REST_DOMAIN: &str = "k2-compute-join-link-at-rest-v2";
+/// Domain of [`pepper`]'s derivation from the controller key.
+pub const PEPPER_DOMAIN: &str = "k2-compute-join-link-pepper-v1";
 /// Uses when the owner names none.
 pub const DEFAULT_USES: u32 = 10;
 pub const MAX_USES: u32 = 100;
@@ -47,9 +56,13 @@ pub const LABEL_MAX: usize = 64;
 pub const FACT_PREFIX: &str = "join.";
 /// At most this many facts from one machine.
 pub const FACTS_MAX: usize = 16;
-/// The throttle on wrong codes (links and one-time codes together).
+/// The throttle on wrong codes (links and one-time codes together): per
+/// source, and a higher ceiling for the whole server.
 pub const THROTTLE_WINDOW_SECS: i64 = 600;
 pub const THROTTLE_MAX_MISSES: usize = 60;
+pub const THROTTLE_GLOBAL_MAX_MISSES: usize = 600;
+/// Sources the throttle remembers at once (the oldest go first).
+const THROTTLE_MAX_SOURCES: usize = 4096;
 /// `enrolled_by` of a node that joined by a link: `link:<id>`.
 pub const ENROLLED_BY_PREFIX: &str = "link:";
 
@@ -228,11 +241,23 @@ pub fn fmt_day(at: i64) -> String {
         .unwrap_or_else(|| at.to_string())
 }
 
-/// What the table keeps for a code: a domain-separated SHA-256 of its
-/// binding, never the code or the binding.
-pub fn at_rest(binding: &str) -> String {
+/// What the table keeps for a code: HMAC-SHA256 under `pepper` of its
+/// binding (domain-separated), never the code or the binding.
+pub fn at_rest(pepper: &[u8], binding: &str) -> String {
+    use aws_lc_rs::hmac;
     let b = binding.trim().to_ascii_lowercase();
-    crypto::hex(&crypto::sha256(&crypto::signed_bytes(AT_REST_DOMAIN, &[b.as_bytes()])))
+    let key = hmac::Key::new(hmac::HMAC_SHA256, pepper);
+    crypto::hex(hmac::sign(&key, &crypto::signed_bytes(AT_REST_DOMAIN, &[b.as_bytes()])).as_ref())
+}
+
+/// The key [`at_rest`] is keyed with: derived from this server's controller
+/// key (`tunnel-key.pem`, 0600, beside k2.db but never in it), so a copy of
+/// the database alone can't test guesses. Made with the key when there is
+/// none yet (as making a link does anyway). A new controller key ends every
+/// link (their codes pin the old key too).
+pub fn pepper() -> Result<Vec<u8>, String> {
+    let kp = crate::tunnel::tls::load_or_generate_keypair()?;
+    Ok(crypto::sha256(&crypto::signed_bytes(PEPPER_DOMAIN, &[&kp.serialize_der()])).to_vec())
 }
 
 /// `30m`, `24h`, `7d`, `2w`, or plain seconds.
@@ -335,7 +360,7 @@ pub fn live_count(conn: &Connection, now: i64) -> usize {
 
 /// Make a link. Returns the display code (`XXXXX-XXXXX`, shown once; the
 /// caller adds the controller pin) and the row.
-pub fn create(conn: &Connection, n: &NewLink, by: &str, now: i64) -> Result<(String, LinkRow), String> {
+pub fn create(conn: &Connection, pepper: &[u8], n: &NewLink, by: &str, now: i64) -> Result<(String, LinkRow), String> {
     validate(n)?;
     if live_count(conn, now) >= MAX_LIVE_LINKS {
         return Err(format!("{MAX_LIVE_LINKS} join links are live already; revoke one first"));
@@ -348,7 +373,7 @@ pub fn create(conn: &Connection, n: &NewLink, by: &str, now: i64) -> Result<(Str
          VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             id,
-            at_rest(&pairing::code_binding(&normalized)),
+            at_rest(pepper, &pairing::code_binding(&normalized)),
             n.label.as_deref().map(str::trim).filter(|l| !l.is_empty()),
             n.os,
             n.uses as i64,
@@ -383,8 +408,8 @@ pub fn revoke(conn: &Connection, id: &str, by: &str, now: i64) -> Result<LinkRow
 }
 
 /// The link whose code has this binding, if any.
-pub fn lookup(conn: &Connection, binding: &str) -> Option<LinkRow> {
-    let h = at_rest(binding);
+pub fn lookup(conn: &Connection, pepper: &[u8], binding: &str) -> Option<LinkRow> {
+    let h = at_rest(pepper, binding);
     let (id, stored): (String, String) = conn
         .query_row("SELECT id, at_rest FROM compute_join_links WHERE at_rest = ?1", params![h], |r| Ok((r.get(0)?, r.get(1)?)))
         .optional()
@@ -400,8 +425,8 @@ pub fn lookup(conn: &Connection, binding: &str) -> Option<LinkRow> {
 /// Take one use of the link this binding names. `None`: no link has
 /// this code (the caller tries the one-time code book). `Some(Err)`: the
 /// link matched but is used up, expired or revoked.
-pub fn take_use(conn: &Connection, binding: &str, now: i64) -> Option<Result<LinkRow, JoinRefusal>> {
-    let link = lookup(conn, binding)?;
+pub fn take_use(conn: &Connection, pepper: &[u8], binding: &str, now: i64) -> Option<Result<LinkRow, JoinRefusal>> {
+    let link = lookup(conn, pepper, binding)?;
     let n = conn
         .execute(
             "UPDATE compute_join_links SET used = used + 1 \
@@ -540,9 +565,10 @@ pub fn split_facts(labels: &BTreeMap<String, String>) -> (BTreeMap<String, Strin
     for (k, v) in labels {
         match k.strip_prefix(FACT_PREFIX) {
             // Bounded like node labels: a machine's own words, never a way
-            // to fill the table (at most FACTS_MAX, key 32, value 64).
+            // to fill the table (at most FACTS_MAX, key 32 of a-z 0-9 _ . -,
+            // value 64 with no control characters).
             Some(f) if !f.is_empty() => {
-                if facts.len() < FACTS_MAX && f.len() <= 32 {
+                if facts.len() < FACTS_MAX && f.len() <= 32 && f.chars().all(fact_key_char) {
                     facts.insert(f.to_string(), v.chars().filter(|c| !c.is_control()).take(64).collect());
                 }
             }
@@ -553,6 +579,17 @@ pub fn split_facts(labels: &BTreeMap<String, String>) -> (BTreeMap<String, Strin
         }
     }
     (keep, facts)
+}
+
+/// A fact key's characters: `a-z 0-9 _ . -` (never a control character).
+fn fact_key_char(c: char) -> bool {
+    c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | '-')
+}
+
+/// What a machine asked to be called, as kept beside its facts: at most
+/// 64 characters, no control characters.
+pub fn asked_name(proposed: &str) -> String {
+    proposed.chars().filter(|c| !c.is_control()).take(64).collect()
 }
 
 /// A node name from what the machine proposed (its hostname, or what
@@ -580,34 +617,64 @@ pub fn pick_name(proposed: &str, node_fp: &str, taken: impl Fn(&str) -> bool) ->
 
 // ── the throttle ─────────────────────────────────────────────────────
 
-/// Wrong codes in the last [`THROTTLE_WINDOW_SECS`].
+/// Wrong codes in the last [`THROTTLE_WINDOW_SECS`]: per source, and all
+/// of them.
 #[derive(Debug, Default)]
 pub struct Throttle {
-    misses: VecDeque<i64>,
+    by_source: std::collections::HashMap<String, VecDeque<i64>>,
+    all: VecDeque<i64>,
+}
+
+fn sweep_q(q: &mut VecDeque<i64>, now: i64) {
+    while q.front().is_some_and(|t| *t <= now - THROTTLE_WINDOW_SECS) {
+        q.pop_front();
+    }
+}
+
+/// When enough of `q`'s misses age out to go under `max` again.
+fn until_q(q: &VecDeque<i64>, max: usize) -> Option<i64> {
+    if q.len() < max {
+        return None;
+    }
+    let k = q.len() + 1 - max;
+    q.get(k - 1).map(|t| t + THROTTLE_WINDOW_SECS)
 }
 
 impl Throttle {
     fn sweep(&mut self, now: i64) {
-        while self.misses.front().is_some_and(|t| *t <= now - THROTTLE_WINDOW_SECS) {
-            self.misses.pop_front();
+        sweep_q(&mut self.all, now);
+        self.by_source.retain(|_, q| {
+            sweep_q(q, now);
+            !q.is_empty()
+        });
+    }
+    pub fn note_miss(&mut self, source: &str, now: i64) {
+        self.sweep(now);
+        if !self.by_source.contains_key(source) && self.by_source.len() >= THROTTLE_MAX_SOURCES {
+            // The source whose last miss is oldest goes.
+            if let Some(old) = self.by_source.iter().min_by_key(|(_, q)| q.back().copied().unwrap_or(0)).map(|(k, _)| k.clone()) {
+                self.by_source.remove(&old);
+            }
         }
+        self.by_source.entry(source.to_string()).or_default().push_back(now);
+        self.all.push_back(now);
     }
-    pub fn note_miss(&mut self, now: i64) {
+    /// Too many wrong codes from `source`, or from everyone.
+    pub fn throttled(&mut self, source: &str, now: i64) -> bool {
         self.sweep(now);
-        self.misses.push_back(now);
+        self.all.len() >= THROTTLE_GLOBAL_MAX_MISSES || self.by_source.get(source).is_some_and(|q| q.len() >= THROTTLE_MAX_MISSES)
     }
-    pub fn throttled(&mut self, now: i64) -> bool {
-        self.sweep(now);
-        self.misses.len() >= THROTTLE_MAX_MISSES
-    }
-    /// When enough misses age out of the window to let joins in again.
+    /// While the whole server is throttled: when it lets joins in again.
     pub fn until(&mut self, now: i64) -> Option<i64> {
-        if !self.throttled(now) {
-            return None;
-        }
-        // The miss that must leave: the (len - MAX + 1)th oldest.
-        let k = self.misses.len() + 1 - THROTTLE_MAX_MISSES;
-        self.misses.get(k - 1).map(|t| t + THROTTLE_WINDOW_SECS)
+        self.sweep(now);
+        until_q(&self.all, THROTTLE_GLOBAL_MAX_MISSES)
+    }
+    /// While `source` is throttled (its own or the server's): when it may
+    /// try again.
+    pub fn until_for(&mut self, source: &str, now: i64) -> Option<i64> {
+        self.sweep(now);
+        let own = self.by_source.get(source).and_then(|q| until_q(q, THROTTLE_MAX_MISSES));
+        own.into_iter().chain(until_q(&self.all, THROTTLE_GLOBAL_MAX_MISSES)).max()
     }
 }
 
@@ -618,15 +685,18 @@ fn with_throttle<T>(f: impl FnOnce(&mut Throttle) -> T) -> T {
     f(g.get_or_insert_with(Throttle::default))
 }
 
-pub fn note_miss() {
-    with_throttle(|t| t.note_miss(super::now()))
+/// A wrong code from `source` (the address the edge or the socket
+/// reported; never a forwarded header).
+pub fn note_miss(source: &str) {
+    with_throttle(|t| t.note_miss(source, super::now()))
 }
 
-pub fn throttled() -> bool {
-    with_throttle(|t| t.throttled(super::now()))
+pub fn throttled(source: &str) -> bool {
+    with_throttle(|t| t.throttled(source, super::now()))
 }
 
-/// While throttled: when the window lets joins in again.
+/// While the whole server is throttled: when the window lets joins in
+/// again (one source past its own limit doesn't show here).
 pub fn throttled_until() -> Option<i64> {
     with_throttle(|t| t.until(super::now()))
 }

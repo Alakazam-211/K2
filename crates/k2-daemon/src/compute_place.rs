@@ -1180,6 +1180,9 @@ pub mod skip {
     pub const NOT_ALLOWED: &str = crate::compute_allow::SKIP;
     /// Granted, but the job says `--avoid` it (0.46.8).
     pub const AVOIDED: &str = "avoided";
+    /// Approved by a pre-approved join link, not yet by the owner: it
+    /// takes jobs sent to it by name only (0.47.1, Steward S4).
+    pub const UNCONFIRMED: &str = "unconfirmed";
     /// A soak (Batch, or over 2 h) on a node labelled `release` (0.46.18,
     /// [`crate::compute_displace::kept_off`]).
     pub const RELEASE_NODE: &str = "release_node";
@@ -1346,6 +1349,12 @@ pub fn candidates_report_raw(w: &Want, exclude: &[String], now: i64) -> CandRepo
             continue;
         }
         out.visible += 1;
+        // A machine only a pre-approved join link approved: never
+        // auto-placed until the owner confirms it (0.47.1, Steward S4).
+        if w.auto && n.awaits_owner_confirm() {
+            skipped(&mut out, skip::UNCONFIRMED);
+            continue;
+        }
         // `--avoid` (0.46.8): never this node, for this job, in any move.
         if w.auto && w.filter.avoids(&n.id, &n.name) {
             skipped(&mut out, skip::AVOIDED);
@@ -1962,6 +1971,7 @@ pub fn skip_words(code: &str, n: u32, w: &Want) -> String {
         skip::UNAVAILABLE => "unavailable now (paused, draining, window, disk or lock)".to_string(),
         skip::NOT_ALLOWED => "off this workspace's node list".to_string(),
         skip::AVOIDED => "you avoid (--avoid)".to_string(),
+        skip::UNCONFIRMED => format!("waiting for the owner to confirm (a pre-approved join link added it; {} compute node approve <name>)", k2_core::brand::CLI_NAME),
         skip::RELEASE_NODE => "kept for releases (a soak: Batch, or over 2 h, never goes on a node labelled release)".to_string(),
         skip::DISTRO => format!("of another --distro{}", w.filter.distro.as_deref().map(|d| format!(" than {d}")).unwrap_or_default()),
         skip::NO_PACKAGE_MAPPING => concat!("that can't install a sys: package you need (no name for their distro, or ", product_name!(), " never installs it)").to_string(),

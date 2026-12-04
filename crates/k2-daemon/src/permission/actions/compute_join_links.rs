@@ -355,3 +355,7 @@ pub(crate) fn actions() -> Vec<Registered> {
 pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
     Vec::new()
 }
+
+#[cfg(test)]
+#[path = "compute_join_links_tests.rs"]
+mod tests;

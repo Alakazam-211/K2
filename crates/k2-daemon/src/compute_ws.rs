@@ -411,6 +411,9 @@ fn audit(actor: &str, kind: &str, node: Option<&str>, detail: serde_json::Value)
 
 /// `GET /cli/compute/enroll`. Caller already checked `compute::enabled()`.
 pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
+    // The throttle's key (join links, one-time codes): the client the K2
+    // edge reported, or the socket's own peer; read before the upgrade.
+    let join_source = crate::compute_join_links::join_source(ingress.is_tunnel(), stream.peer_addr().ok());
     let mut ws = match tokio_tungstenite::accept_async(&mut *stream).await {
         Ok(ws) => ws,
         Err(e) => {
@@ -439,6 +442,8 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
     // A join link (prd-compute-join-links-v1 §4.3): the use it took, given
     // back by the guard on every way out before the pending row is in.
     let mut link_join: Option<(LinkUse, BTreeMap<String, String>)> = None;
+    // A link join's place under the waiting cap, held to the end.
+    let mut _link_slot: Option<crate::compute_join_links::InFlight> = None;
     let (entry, via) = if let Some(ticket) = req.ticket.as_deref() {
         // One-click (same Connect account): the control plane's signed
         // ticket stands in for the code. Still only `pending`.
@@ -487,14 +492,15 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
         )
     } else {
         // Join links and one-time codes share one throttle on wrong codes.
-        if crate::compute_join_links::throttled() {
+        if crate::compute_join_links::throttled(&join_source) {
             audit("node", "join_refused", None, serde_json::json!({"reason": "join_throttled", "route": route_label(ingress), "fp": node_fp}));
             return refuse(&mut ws, "join_throttled", "too many wrong join codes recently; try again in a few minutes").await;
         }
         match crate::compute_join_links::take_for_enroll(&binding, &req.name, &node_fp, &req.labels) {
-            crate::compute_join_links::LinkJoin::Taken { name, link, facts } => {
+            crate::compute_join_links::LinkJoin::Taken { name, link, facts, slot } => {
                 let entry = crate::compute_join_links::entry_for(&binding, &name, &link);
                 link_join = Some((LinkUse(Some(link)), facts));
+                _link_slot = Some(slot);
                 (entry, "code")
             }
             crate::compute_join_links::LinkJoin::Refused(code, msg, link) => {
@@ -504,7 +510,7 @@ pub async fn serve_enroll(stream: &mut TcpStream, ingress: Ingress) {
             crate::compute_join_links::LinkJoin::NotALink => match compute::enroll::take(&binding) {
                 Ok(e) => (e, "code"),
                 Err(r) => {
-                    crate::compute_join_links::note_miss();
+                    crate::compute_join_links::note_miss(&join_source);
                     audit("node", "enroll_refused", None, serde_json::json!({"reason": r.code(), "route": route_label(ingress), "fp": node_fp}));
                     let msg = match r {
                         compute::enroll::CodeRefusal::LockedOut => "too many wrong codes: every waiting code was voided; ask the owner for a new one",

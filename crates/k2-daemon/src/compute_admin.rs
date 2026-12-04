@@ -1415,7 +1415,7 @@ pub(crate) fn load_build(os: &str, arch: &str) -> R<NodeBuild> {
 }
 
 /// This server's version (the node build it offers matches it).
-fn server_version() -> String {
+pub(crate) fn server_version() -> String {
     #[cfg(test)]
     if let Some(v) = test_seams::server_version() {
         return v;

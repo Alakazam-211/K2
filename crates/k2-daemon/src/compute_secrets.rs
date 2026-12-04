@@ -266,7 +266,9 @@ pub enum Via {
 pub fn covering(ws_id: &str, node: &NodeRow, secret_id: &str) -> Option<(k2_vault::Grant, Via)> {
     let vault = crate::vault::get().ok()?;
     let mut consumers = vec![(Consumer::compute(ws_id, &node.id), Via::Node)];
-    if node.owned_for_secrets() {
+    // `*` never covers a machine only a pre-approved join link approved
+    // (0.47.1, Steward S4): the owner confirms it first.
+    if node.covered_by_star() {
         consumers.push((Consumer::compute(ws_id, "*"), Via::Star));
     }
     // Lane grants count only while CI on compute is on (0.46.10, dark):
@@ -741,7 +743,7 @@ pub fn running_with(secret_id: &str, consumer: &Consumer) -> Vec<serde_json::Val
         } else if node != "*" && n.id != node {
             continue;
         }
-        if seat_nodes.is_none() && node == "*" && !n.owned_for_secrets() {
+        if seat_nodes.is_none() && node == "*" && !n.covered_by_star() {
             continue;
         }
         for j in store::jobs_in_states(&conn, &n.id, &["preparing", "running", "finishing"]) {

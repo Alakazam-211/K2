@@ -36186,10 +36186,12 @@ Owner / admin (refused for agents and inside K2 terminals, except where
   k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos]
                    one reusable link: each machine runs ONE pasted line and
                    waits for approval (the owner only; shown once)
-                   --pre-approve[-max N]: no approval (for the first N)
+                   --pre-approve[-max N]: no approval (for the first N);
+                   limited until you confirm them with node approve
   k2 compute join-link list|revoke <id>        links, uses left, machines waiting
-  k2 compute node approve <node>…|--all        approve machines that joined by link
-                   (the owner only)   k2 compute node reject <node>… removes one
+  k2 compute node approve <node>…|--all [--yes]  approve (or confirm) machines that
+                   joined by link (the owner only; --all lists them, asks y/N)
+                   k2 compute node reject <node>… [--revoke-link] removes one
   k2 compute node remove <name>                k2 compute node rename <old> <new>
   k2 compute node retire <name>                drain, then remove once its jobs end
   k2 compute node pause|drain|resume <name>    this server stops/starts assigning
@@ -39351,19 +39353,53 @@ print(json.dumps({"code": v["enroll"], "expiresAt": v["expiresAt"], "name": v["n
             # cards on that refusal ends with the daemon's Ask with: line
             # (k2 permission request compute.join.approve nodes=<n,…>).
             # Reject: the owner, an Admin or a managing agent.
-            local ap_all=0 ap_nodes=()
+            # Approving a machine a pre-approved link let in is the owner's
+            # confirm: its limits lift (no * secrets or git, no placed jobs
+            # until then). --all lists the machines first and asks y/N (or
+            # --yes), and approves only those: the server gets the newest
+            # join shown (joinedBefore), so a later join still waits.
+            # reject --revoke-link also turns off the links they used.
+            local ap_all=0 ap_yes=0 ap_revoke="" ap_nodes=()
+            local ap_usage="usage: k2 compute node $sub <node>… | --all [--yes]"
+            [ "$sub" = "reject" ] && ap_usage="$ap_usage [--revoke-link]"
             while [ $# -gt 0 ]; do
                 case "$1" in
                     --all) ap_all=1; shift ;;
-                    -*) echo "usage: k2 compute node $sub <node>… | --all" >&2; exit 2 ;;
+                    --yes|-y) ap_yes=1; shift ;;
+                    --revoke-link) [ "$sub" = "reject" ] || { echo "$ap_usage" >&2; exit 2; }; ap_revoke=1; shift ;;
+                    -*) echo "$ap_usage" >&2; exit 2 ;;
                     *) ap_nodes+=("$1"); shift ;;
                 esac
             done
-            { [ "$ap_all" = "1" ] || [ ${#ap_nodes[@]} -gt 0 ]; } || { echo "usage: k2 compute node $sub <node>… | --all (k2 compute join-link list shows who waits)" >&2; exit 2; }
+            { [ "$ap_all" = "1" ] || [ ${#ap_nodes[@]} -gt 0 ]; } || { echo "$ap_usage (k2 compute join-link list shows who waits)" >&2; exit 2; }
+            if [ "$ap_all" = "1" ] && [ ${#ap_nodes[@]} -gt 0 ]; then echo "$ap_usage: name machines or --all, not both" >&2; exit 2; fi
             if [ "$ap_all" = "1" ]; then
-                body="$(_compute_json K2_CJ_all_b=1)"
+                _compute_call GET /cli/compute/join-links ""
+                local ap_before
+                ap_before="$(printf '%s' "$_CP_BODY" | K2_AP_SUB="$sub" python3 -c 'import json,os,sys
+v = json.load(sys.stdin)
+ms = [(n, "waits") for n in v.get("pending") or []] + [(n, "limited until you confirm it") for n in v.get("unconfirmed") or []]
+if not ms:
+    sys.stderr.write("no machine is waiting\n")
+    sys.exit(0)
+verb = "Approve" if os.environ["K2_AP_SUB"] == "approve" else "Reject (remove)"
+sys.stderr.write("%s these %d machine%s?\n" % (verb, len(ms), "" if len(ms) == 1 else "s"))
+for n, st in ms:
+    s = n.get("says") or {}
+    facts = " ".join(x for x in [s.get("os"), s.get("arch")] if x)
+    sys.stderr.write("  %-20s %-14s via %s, %s\n" % (n["name"], facts, n.get("linkLabel") or n.get("linkId") or "?", st))
+print(max(int(n["joinedAt"]) for n, _ in ms))')"
+                [ -n "$ap_before" ] || exit 0
+                if [ "$ap_yes" != "1" ]; then
+                    { [ -r /dev/tty ] && [ -t 1 ]; } || { echo "$sub --all asks first; with no terminal to ask, add --yes" >&2; exit 2; }
+                    local ap_ans=""
+                    printf '[y/N] ' >/dev/tty
+                    IFS= read -r ap_ans </dev/tty || ap_ans=""
+                    case "$ap_ans" in y|Y|yes|YES) ;; *) echo "nothing changed" >&2; exit 1 ;; esac
+                fi
+                body="$(_compute_json K2_CJ_all_b=1 K2_CJ_joinedBefore_n="$ap_before" K2_CJ_revokeLink_b="$ap_revoke")"
             else
-                body="$(_compute_json K2_CJ_nodes_j="$(printf '%s\n' "${ap_nodes[@]}" | python3 -c 'import json,sys; print(json.dumps([l for l in sys.stdin.read().split("\n") if l]))')")"
+                body="$(_compute_json K2_CJ_nodes_j="$(printf '%s\n' "${ap_nodes[@]}" | python3 -c 'import json,sys; print(json.dumps([l for l in sys.stdin.read().split("\n") if l]))')" K2_CJ_revokeLink_b="$ap_revoke")"
             fi
             local ap_path=/cli/compute/nodes/approve
             [ "$sub" = "reject" ] && ap_path=/cli/compute/nodes/reject
@@ -39375,7 +39411,8 @@ verb = "approved" if os.environ["K2_AP_SUB"] == "approve" else "rejected (remove
 if done: print("%s: %s" % (verb, ", ".join(done)))
 for s in v.get("skipped") or []: print("skipped %s: %s" % (s["node"], s["why"]))
 if not done and not (v.get("skipped") or []): print("no machine is waiting")
-if v.get("autoGranted"): print("granted to: %s" % ", ".join(v["autoGranted"]))'
+if v.get("autoGranted"): print("granted to: %s" % ", ".join(v["autoGranted"]))
+if v.get("revokedLinks"): print("links turned off: %s" % ", ".join(v["revokedLinks"]))'
             ;;
         remove|rm)
             # The owner's alone: the daemon refuses an agent, a managing one
@@ -40671,10 +40708,15 @@ v = json.load(sys.stdin)
 l = v["link"]
 print("Join link %s%s: %d use%s, until %s." % (l["id"], " (%s)" % l["label"] if l.get("label") else "", l["uses"], "" if l["uses"] == 1 else "s", __import__("time").strftime("%Y-%m-%d %H:%M", __import__("time").localtime(l["expiresAt"]))))
 print("")
-print("On each machine (Linux, or a Mac with Apple silicon), paste:")
+print("On each machine (Linux, or a Mac with Apple silicon), paste this line:")
 print("")
 print("    " + v["line"])
 print("")
+print("It asks for the join code (hidden as you paste). The code, shown only this once:")
+print("")
+print("    " + v["code"])
+print("")
+print(v["codeNote"])
 print(v["note"])'
             ;;
         list|ls|"")
@@ -40706,7 +40748,15 @@ if p:
         sas = "  code %s" % n["sas"] if n.get("sas") else ""
         print("  %-20s %s  %s  via %s (%s)%s" % (n["name"], facts, " · ".join(extra), n.get("linkLabel") or n.get("linkId"), n.get("route") or "?", sas))
     print("")
-    print("Approve: k2 compute node approve --all   (or name them)   Reject: k2 compute node reject <name>")'
+    print("Approve: k2 compute node approve --all   (or name them)   Reject: k2 compute node reject <name> [--revoke-link]")
+u = v.get("unconfirmed") or []
+if u:
+    print("")
+    print("Limited until you confirm them: " + v.get("unconfirmedNote", ""))
+    for n in u:
+        print("  %-20s via %s" % (n["name"], n.get("linkLabel") or n.get("linkId")))
+    print("")
+    print("Confirm: k2 compute node approve <name>   (or --all)")'
             ;;
         revoke|off)
             [ -n "${1:-}" ] || { echo "usage: k2 compute join-link revoke <id> (k2 compute join-link list)" >&2; exit 2; }
@@ -65913,34 +65963,37 @@ cmd_schema() {
     },
     {
       "name": "compute node approve",
-      "usage": "k2 compute node approve <node>... | --all",
-      "description": "Approve machines that joined with a join link and wait (--all: every one waiting now). The owner's alone; an agent asks on a card (compute.join.approve).",
+      "usage": "k2 compute node approve <node>... | --all [--yes]",
+      "description": "Approve machines that joined with a join link and wait, or confirm one a pre-approved link let in (its limits lift). The owner's alone; an agent asks on a card (compute.join.approve).",
       "args": [{"name": "node", "required": false}],
       "flags": [
-        {"name": "--all", "arg": null, "description": "Every machine waiting for approval now."}
+        {"name": "--all", "arg": null, "description": "Lists every machine waiting or unconfirmed now, asks y/N, then approves only those (a later join still waits)."},
+        {"name": "--yes", "arg": null, "description": "Don't ask (with --all; needed when there's no terminal)."}
       ]
     },
     {
       "name": "compute node reject",
-      "usage": "k2 compute node reject <node>... | --all",
-      "description": "Remove machines that joined with a join link and still wait. Owner, Admin, or an agent that may manage compute nodes.",
+      "usage": "k2 compute node reject <node>... | --all [--yes] [--revoke-link]",
+      "description": "Remove machines that joined with a join link and still wait (or aren't confirmed yet). Owner, Admin, or an agent that may manage compute nodes.",
       "args": [{"name": "node", "required": false}],
       "flags": [
-        {"name": "--all", "arg": null, "description": "Every machine waiting for approval now."}
+        {"name": "--all", "arg": null, "description": "Lists every machine waiting or unconfirmed now, asks y/N, then removes only those."},
+        {"name": "--yes", "arg": null, "description": "Don't ask (with --all; needed when there's no terminal)."},
+        {"name": "--revoke-link", "arg": null, "description": "Also turn off the links those machines joined with."}
       ]
     },
     {
       "name": "compute join-link create",
       "usage": "k2 compute join-link create [--uses N] [--expires 7d] [--label TEXT] [--os linux|macos] [--leave-homes] [--pre-approve] [--pre-approve-max N] [--json]",
-      "description": "Make one reusable join link: each machine runs one pasted line and waits for your approval. Shown once. The owner's alone; an agent asks on a card (compute.join-link.create) and never sees the line.",
+      "description": "Make one reusable join link: each machine runs one pasted line, types the join code at its hidden prompt, and waits for your approval. Line and code shown once; the line holds no code. The owner's alone; an agent asks on a card (compute.join-link.create) and never sees either.",
       "args": [],
       "flags": [
         {"name": "--uses", "arg": "N", "description": "How many machines may join with it (1 to 100, default 10)."},
         {"name": "--expires", "arg": "DURATION", "description": "How long it works: 30m, 24h, 7d (10 minutes to 30 days, default 7d)."},
         {"name": "--label", "arg": "TEXT", "description": "A name for the link, shown on the approval card."},
-        {"name": "--os", "arg": "linux|macos", "description": "Only machines of this system may join with it."},
+        {"name": "--os", "arg": "linux|macos", "description": "Only machines that say they run this system may join with it (advisory: what the machine says, not proof)."},
         {"name": "--leave-homes", "arg": null, "description": "Don't make the machine's human home folder private (the default makes it private)."},
-        {"name": "--pre-approve", "arg": null, "description": "Machines that join take jobs at once, with no approval. Off by default."},
+        {"name": "--pre-approve", "arg": null, "description": "Machines that join take jobs sent to them by name at once, with no approval; no * secrets, no git for every machine and no placed jobs until you confirm them (node approve). Off by default."},
         {"name": "--pre-approve-max", "arg": "N", "description": "Pre-approve only the first N machines (implies --pre-approve); the rest wait for your approval. No cap by default."},
         {"name": "--json", "arg": null, "description": "JSON output."}
       ]
@@ -82283,22 +82336,35 @@ ADDING A MACHINE (owner, or an agent with "Let this agent manage compute nodes")
 ADDING MACHINES WITH A JOIN LINK (0.47.1; making a link: the owner only)
   One reusable link for many machines. On the controller, outside K2:
     k2 compute join-link create --uses 10 --expires 7d --label "ryzen pool"
-  It prints ONE line, shown once (the code is stored only as a hash):
-    curl -fsSL https://you.k2.dev/cli/compute/join.sh | sudo sh -s -- CODE
+  It prints a line and a join code, both shown once (the server keeps
+  only a keyed hash of the code). The line holds no code:
+    curl -fsSL --proto '=https' 'https://you.k2.dev/cli/compute/join.sh' | sudo sh
   Paste it on each machine (Linux, or a Mac with Apple silicon; not
-  Windows yet). The script downloads the k2-node build this server
-  checked, compares its SHA-256, and runs k2-node setup with the code on
-  stdin. Append --leave-homes to keep the human's home folder as it is.
-  Each machine takes one use and arrives PENDING. Then, once:
+  Windows yet); it asks for the join code, hidden as you paste. The code
+  is never on a command line (ps, sudo's log, shell history). Headless:
+  put the code in a file only root can read (chmod 600) and run
+    curl … | sudo K2_JOIN_CODE_FILE=/root/join-code sh
+  (or K2_JOIN_CODE already in root's environment). The script downloads
+  the k2-node build this server checked, compares its SHA-256, and runs
+  k2-node setup with the code on stdin. Add -s -- --leave-homes after sh
+  to keep the human's home folder as it is. Each machine takes one use
+  and arrives PENDING. Then, once:
     k2 compute join-link list        who waits, and what each says about
                                      itself (unverified until it attaches)
-    k2 compute node approve --all    (or name them; the owner only)
-    k2 compute node reject <name>    remove one that shouldn't be there
+    k2 compute node approve --all    lists them and asks y/N (--yes), then
+                                     approves only those (the owner only)
+    k2 compute node reject <name>    remove one; --revoke-link also turns
+                                     off the link it used
   Turn a link off any time: k2 compute join-link revoke <id>. A used-up,
-  expired or revoked link tells the machine so in plain words.
+  expired or revoked link tells the machine so in plain words. --os is
+  advisory: it checks what the machine says it runs, not proof.
   --pre-approve makes machines take jobs at once with no approval: off by
   default, and never on a card. --pre-approve-max N pre-approves only the
   first N machines; the rest wait for your approval (no cap by default).
+  A pre-approved machine is limited until you confirm it: it runs jobs
+  sent to it by name, but gets no compute:<ws>/* secrets, no git access
+  granted to every machine, and no automatically placed jobs. Confirm:
+  k2 compute node approve <name> (join-link list shows which).
   An agent: `k2 compute join-link create` is refused with owner_only; with
   permission cards on, the refusal ends with its Ask with: line
   (compute.join-link.create). The line is shown to the person who
@@ -115735,7 +115801,7 @@ A join link lets many machines ask to become this server's compute nodes with on
 
     k2 permission request compute.join-link.create uses=<n> expires=<7d> --why "<what you need it for>"
 
-Run it as printed. The owner sees the uses, the expiry and your reason, and taps Allow on a screen that can show the line (the desktop app or the web; not the phone or a terminal answer). The line is shown to them once, never to you: ask them to paste it on the machines. A card never makes a pre-approved link.
+Run it as printed. The owner sees the uses, the expiry and your reason, and taps Allow on a screen that can show the line (the desktop app or the web; not the phone or a terminal answer). The line and the join code are shown to them once, never to you: ask them to paste the line on the machines and type the code at its hidden prompt (the line holds no code). A card never makes a pre-approved link.
 
 Each machine that joins waits for approval. Approving is the owner's alone too: `k2 compute node approve <node>…` is refused with `owner_only` and ends with:
 

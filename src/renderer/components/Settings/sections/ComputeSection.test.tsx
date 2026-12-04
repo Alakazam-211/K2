@@ -176,6 +176,7 @@ const LOCAL_OFF: LocalStatus = {
 const NO_JOIN_LINKS: JoinLinksList = {
   links: [],
   pending: [],
+  unconfirmed: [],
   throttledUntil: null,
   viewer: 'owner',
   canCreate: true,

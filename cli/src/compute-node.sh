@@ -38,19 +38,53 @@ print(json.dumps({"code": v["enroll"], "expiresAt": v["expiresAt"], "name": v["n
             # cards on that refusal ends with the daemon's Ask with: line
             # (k2 permission request compute.join.approve nodes=<n,…>).
             # Reject: the owner, an Admin or a managing agent.
-            local ap_all=0 ap_nodes=()
+            # Approving a machine a pre-approved link let in is the owner's
+            # confirm: its limits lift (no * secrets or git, no placed jobs
+            # until then). --all lists the machines first and asks y/N (or
+            # --yes), and approves only those: the server gets the newest
+            # join shown (joinedBefore), so a later join still waits.
+            # reject --revoke-link also turns off the links they used.
+            local ap_all=0 ap_yes=0 ap_revoke="" ap_nodes=()
+            local ap_usage="usage: k2 compute node $sub <node>… | --all [--yes]"
+            [ "$sub" = "reject" ] && ap_usage="$ap_usage [--revoke-link]"
             while [ $# -gt 0 ]; do
                 case "$1" in
                     --all) ap_all=1; shift ;;
-                    -*) echo "usage: k2 compute node $sub <node>… | --all" >&2; exit 2 ;;
+                    --yes|-y) ap_yes=1; shift ;;
+                    --revoke-link) [ "$sub" = "reject" ] || { echo "$ap_usage" >&2; exit 2; }; ap_revoke=1; shift ;;
+                    -*) echo "$ap_usage" >&2; exit 2 ;;
                     *) ap_nodes+=("$1"); shift ;;
                 esac
             done
-            { [ "$ap_all" = "1" ] || [ ${#ap_nodes[@]} -gt 0 ]; } || { echo "usage: k2 compute node $sub <node>… | --all (k2 compute join-link list shows who waits)" >&2; exit 2; }
+            { [ "$ap_all" = "1" ] || [ ${#ap_nodes[@]} -gt 0 ]; } || { echo "$ap_usage (k2 compute join-link list shows who waits)" >&2; exit 2; }
+            if [ "$ap_all" = "1" ] && [ ${#ap_nodes[@]} -gt 0 ]; then echo "$ap_usage: name machines or --all, not both" >&2; exit 2; fi
             if [ "$ap_all" = "1" ]; then
-                body="$(_compute_json K2_CJ_all_b=1)"
+                _compute_call GET /cli/compute/join-links ""
+                local ap_before
+                ap_before="$(printf '%s' "$_CP_BODY" | K2_AP_SUB="$sub" python3 -c 'import json,os,sys
+v = json.load(sys.stdin)
+ms = [(n, "waits") for n in v.get("pending") or []] + [(n, "limited until you confirm it") for n in v.get("unconfirmed") or []]
+if not ms:
+    sys.stderr.write("no machine is waiting\n")
+    sys.exit(0)
+verb = "Approve" if os.environ["K2_AP_SUB"] == "approve" else "Reject (remove)"
+sys.stderr.write("%s these %d machine%s?\n" % (verb, len(ms), "" if len(ms) == 1 else "s"))
+for n, st in ms:
+    s = n.get("says") or {}
+    facts = " ".join(x for x in [s.get("os"), s.get("arch")] if x)
+    sys.stderr.write("  %-20s %-14s via %s, %s\n" % (n["name"], facts, n.get("linkLabel") or n.get("linkId") or "?", st))
+print(max(int(n["joinedAt"]) for n, _ in ms))')"
+                [ -n "$ap_before" ] || exit 0
+                if [ "$ap_yes" != "1" ]; then
+                    { [ -r /dev/tty ] && [ -t 1 ]; } || { echo "$sub --all asks first; with no terminal to ask, add --yes" >&2; exit 2; }
+                    local ap_ans=""
+                    printf '[y/N] ' >/dev/tty
+                    IFS= read -r ap_ans </dev/tty || ap_ans=""
+                    case "$ap_ans" in y|Y|yes|YES) ;; *) echo "nothing changed" >&2; exit 1 ;; esac
+                fi
+                body="$(_compute_json K2_CJ_all_b=1 K2_CJ_joinedBefore_n="$ap_before" K2_CJ_revokeLink_b="$ap_revoke")"
             else
-                body="$(_compute_json K2_CJ_nodes_j="$(printf '%s\n' "${ap_nodes[@]}" | python3 -c 'import json,sys; print(json.dumps([l for l in sys.stdin.read().split("\n") if l]))')")"
+                body="$(_compute_json K2_CJ_nodes_j="$(printf '%s\n' "${ap_nodes[@]}" | python3 -c 'import json,sys; print(json.dumps([l for l in sys.stdin.read().split("\n") if l]))')" K2_CJ_revokeLink_b="$ap_revoke")"
             fi
             local ap_path=/cli/compute/nodes/approve
             [ "$sub" = "reject" ] && ap_path=/cli/compute/nodes/reject
@@ -62,7 +96,8 @@ verb = "approved" if os.environ["K2_AP_SUB"] == "approve" else "rejected (remove
 if done: print("%s: %s" % (verb, ", ".join(done)))
 for s in v.get("skipped") or []: print("skipped %s: %s" % (s["node"], s["why"]))
 if not done and not (v.get("skipped") or []): print("no machine is waiting")
-if v.get("autoGranted"): print("granted to: %s" % ", ".join(v["autoGranted"]))'
+if v.get("autoGranted"): print("granted to: %s" % ", ".join(v["autoGranted"]))
+if v.get("revokedLinks"): print("links turned off: %s" % ", ".join(v["revokedLinks"]))'
             ;;
         remove|rm)
             # The owner's alone: the daemon refuses an agent, a managing one
@@ -1318,10 +1353,15 @@ v = json.load(sys.stdin)
 l = v["link"]
 print("Join link %s%s: %d use%s, until %s." % (l["id"], " (%s)" % l["label"] if l.get("label") else "", l["uses"], "" if l["uses"] == 1 else "s", __import__("time").strftime("%Y-%m-%d %H:%M", __import__("time").localtime(l["expiresAt"]))))
 print("")
-print("On each machine (Linux, or a Mac with Apple silicon), paste:")
+print("On each machine (Linux, or a Mac with Apple silicon), paste this line:")
 print("")
 print("    " + v["line"])
 print("")
+print("It asks for the join code (hidden as you paste). The code, shown only this once:")
+print("")
+print("    " + v["code"])
+print("")
+print(v["codeNote"])
 print(v["note"])'
             ;;
         list|ls|"")
@@ -1353,7 +1393,15 @@ if p:
         sas = "  code %s" % n["sas"] if n.get("sas") else ""
         print("  %-20s %s  %s  via %s (%s)%s" % (n["name"], facts, " · ".join(extra), n.get("linkLabel") or n.get("linkId"), n.get("route") or "?", sas))
     print("")
-    print("Approve: k2 compute node approve --all   (or name them)   Reject: k2 compute node reject <name>")'
+    print("Approve: k2 compute node approve --all   (or name them)   Reject: k2 compute node reject <name> [--revoke-link]")
+u = v.get("unconfirmed") or []
+if u:
+    print("")
+    print("Limited until you confirm them: " + v.get("unconfirmedNote", ""))
+    for n in u:
+        print("  %-20s via %s" % (n["name"], n.get("linkLabel") or n.get("linkId")))
+    print("")
+    print("Confirm: k2 compute node approve <name>   (or --all)")'
             ;;
         revoke|off)
             [ -n "${1:-}" ] || { echo "usage: k2 compute join-link revoke <id> (k2 compute join-link list)" >&2; exit 2; }

@@ -22,7 +22,7 @@ vi.mock('./compute-api', async (importOriginal) => {
 
 import * as api from './compute-api'
 import type { JoinLinkListed, JoinLinkMade, JoinLinksList, PendingMachine } from './compute-api'
-import { AddMachinesGroup, WaitingForJoins, JOIN_CARD_ROWS } from './ComputeJoinLinks'
+import { AddMachinesGroup, UnconfirmedMachines, WaitingForJoins, JOIN_CARD_ROWS, CLIPBOARD_FORGET_MS } from './ComputeJoinLinks'
 import { useConfirmDialogStore } from '@/stores/confirm-dialog'
 import { useToastStore } from '@/stores/toast'
 
@@ -55,6 +55,7 @@ function list(over: Partial<JoinLinksList> = {}): JoinLinksList {
   return {
     links: [],
     pending: [],
+    unconfirmed: [],
     throttledUntil: null,
     viewer: 'owner',
     canCreate: true,
@@ -88,12 +89,15 @@ function machine(id: string, name: string, over: Partial<PendingMachine> = {}): 
 const MADE: JoinLinkMade = {
   link: link({ used: 0, usesLeft: 10, uses: 10 }),
   code: 'ABCDE-FGHJK.0123456789abcdef',
-  line: 'curl -fsSL https://alex.k2.dev/cli/compute/join.sh | sudo sh -s -- ABCDE-FGHJK.0123456789abcdef',
+  line: "curl -fsSL --proto '=https' 'https://alex.k2.dev/cli/compute/join.sh' | sudo sh",
   server: 'alex.k2.dev',
   shownOnce: true,
+  codeNote: 'The line holds no code: each machine asks for it (hidden as you paste).',
 }
 
 let confirm: ReturnType<typeof vi.fn>
+let choose: ReturnType<typeof vi.fn>
+let readText: ReturnType<typeof vi.fn>
 let addToast: ReturnType<typeof vi.fn>
 let writeText: ReturnType<typeof vi.fn>
 const onChanged = vi.fn(async () => {})
@@ -102,15 +106,17 @@ beforeEach(() => {
   cleanup()
   vi.clearAllMocks()
   confirm = vi.fn(async () => true)
-  useConfirmDialogStore.setState({ confirm } as never)
+  choose = vi.fn(async () => 'reject')
+  useConfirmDialogStore.setState({ confirm, choose } as never)
   addToast = vi.fn()
   useToastStore.setState({ addToast } as never)
   writeText = vi.fn(async () => {})
-  Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true })
+  readText = vi.fn(async () => '')
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText, readText }, configurable: true })
   m.revokeJoinLink.mockResolvedValue({ ok: true, link: link({ state: 'revoked' }) })
   m.createJoinLink.mockResolvedValue(MADE)
   m.approveComputeNodes.mockResolvedValue({ ok: true, approved: [], approvedIds: [], skipped: [], autoGranted: [] })
-  m.rejectComputeNodes.mockResolvedValue({ ok: true, rejected: [], rejectedIds: [], skipped: [] })
+  m.rejectComputeNodes.mockResolvedValue({ ok: true, rejected: [], rejectedIds: [], skipped: [], revokedLinks: [] })
   m.renameComputeNode.mockResolvedValue({ ok: true, node: 'renamed' })
 })
 
@@ -296,7 +302,9 @@ describe('the link sheet', () => {
     fireEvent.click(within(sheet).getByRole('radio', { name: 'Leave them as they are' }))
     fireEvent.click(within(sheet).getByRole('switch', { name: 'Approve machines automatically' }))
     const warn = within(sheet).getByTestId('compute-link-auto-warning')
-    expect(warn.textContent).toContain('Anyone with this line can add a machine that receives your jobs, their code and their secrets.')
+    expect(warn.textContent).toContain('Anyone with this line and its code can add a machine that receives jobs sent to it, their code and their secrets.')
+    expect(within(sheet).getByText(/Until you confirm each one, it runs only jobs sent to it by name/)).toBeTruthy()
+    expect(within(sheet).getByTestId('compute-join-kind-hint').textContent).toContain('by what the machine says it runs')
     expect(warn.parentElement?.getAttribute('role')).toBe('status')
     fireEvent.click(within(sheet).getByRole('button', { name: 'Make link' }))
     await waitFor(() => expect(m.createJoinLink).toHaveBeenCalledWith({ uses: 3, expires: '7d', os: 'linux', home: 'leave', preApprove: true }))
@@ -390,8 +398,11 @@ describe('the line, shown once', () => {
     const copy = within(made).getByRole('button', { name: 'Copy the join line' })
     await waitFor(() => expect(document.activeElement).toBe(copy))
     expect(within(made).getByTestId('compute-join-line').textContent).toContain(MADE.line)
-    // The code is in the page exactly once (the line), never in a title.
+    expect(within(made).getByTestId('compute-join-line').textContent).not.toContain(MADE.code.slice(0, 5))
+    // The code is in the page exactly once (its own box), never in a title.
+    expect(within(made).getByTestId('compute-join-code').textContent).toContain(MADE.code)
     expect(document.body.innerHTML.split(MADE.code).length - 1).toBe(1)
+    expect(within(made).getByTestId('compute-join-code-status').textContent).toContain('The line holds no code')
     expect(document.body.querySelector(`[title*="${MADE.code.slice(0, 5)}"]`)).toBeNull()
     expect(within(made).getByTestId('compute-join-copy-status').textContent).toContain(
       'Works on Linux and on Macs with Apple silicon. Windows machines and Intel Macs can’t join yet.',
@@ -408,6 +419,9 @@ describe('the line, shown once', () => {
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(MADE.line))
     expect((await within(made).findByRole('button', { name: 'Copy the join line' })).textContent).toBe('✓ Copied')
     expect(within(made).getByTestId('compute-join-copy-status').textContent).toContain('Copied. Paste it on each machine.')
+    fireEvent.click(within(made).getByRole('button', { name: 'Copy the join code' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(MADE.code))
+    expect((await within(made).findByTestId('compute-join-code-status')).textContent).toContain('it leaves the clipboard in a minute')
     fireEvent.click(within(made).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(screen.queryByTestId('compute-join-made')).toBeNull())
     expect(confirm).not.toHaveBeenCalled()
@@ -427,8 +441,8 @@ describe('the line, shown once', () => {
     const made = await makeLine()
     fireEvent.click(within(made).getByRole('button', { name: 'Done' }))
     await waitFor(() => expect(confirm).toHaveBeenCalledWith({
-      title: 'Close without copying the line?',
-      message: 'It won’t be shown again. To add machines later, you’d revoke this link and make a new one.',
+      title: 'Close without copying the code?',
+      message: 'The code won’t be shown again. To add machines later, you’d revoke this link and make a new one.',
       confirmLabel: 'Close',
       cancelLabel: 'Go back',
       safeDefault: true,
@@ -446,7 +460,8 @@ describe('the line, shown once', () => {
     fireEvent.click(toggle)
     expect(toggle.getAttribute('aria-expanded')).toBe('true')
     const sample = within(made).getByTestId('compute-join-sample').textContent ?? ''
-    expect(sample).toContain('$ curl -fsSL https://alex.k2.dev/cli/compute/join.sh | sudo sh -s -- ABCDE-…')
+    expect(sample).toContain(`$ ${MADE.line}`)
+    expect(sample).toContain('Join code (from the Compute page; it stays hidden as you paste):')
     expect(sample).toContain('Joined alex.k2.dev as build-01 (waiting for the owner’s approval)')
     expect(sample).not.toContain('FGHJK')
   })
@@ -457,7 +472,34 @@ describe('the line, shown once', () => {
     expect(within(made).getByRole('heading', { name: 'Your join link' })).toBeTruthy()
     const note = within(made).getByTestId('compute-join-key-note')
     expect(note.textContent).toContain('Auto-approve')
-    expect(note.textContent).toContain('Anyone with this line can add a machine that gets your jobs at once')
+    expect(note.textContent).toContain('Anyone with it can add a machine that runs jobs sent to it at once')
+    expect(note.textContent).toContain('Each one is limited until you confirm it.')
+  })
+
+  it('a copied code leaves the clipboard after a minute, unless something else was copied since', async () => {
+    const made = await makeLine()
+    vi.useFakeTimers()
+    try {
+      readText.mockResolvedValue(MADE.code)
+      fireEvent.click(within(made).getByRole('button', { name: 'Copy the join code' }))
+      await act(async () => {})
+      expect(writeText).toHaveBeenCalledWith(MADE.code)
+      expect(writeText).not.toHaveBeenCalledWith('')
+      await act(async () => {
+        vi.advanceTimersByTime(CLIPBOARD_FORGET_MS)
+      })
+      expect(writeText).toHaveBeenLastCalledWith('')
+      // Something else on the clipboard: left alone.
+      writeText.mockClear()
+      readText.mockResolvedValue('the person copied this since')
+      fireEvent.click(within(made).getByRole('button', { name: 'Copy the join code' }))
+      await act(async () => {
+        vi.advanceTimersByTime(CLIPBOARD_FORGET_MS)
+      })
+      expect(writeText).not.toHaveBeenCalledWith('')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 
@@ -580,17 +622,26 @@ describe('Waiting for you: the join card', () => {
 
   it('Reject… asks first (one machine), then rejects it; Cancel sends nothing', async () => {
     renderWaiting(list({ pending: THREE }))
-    confirm.mockResolvedValueOnce(false)
+    choose.mockResolvedValueOnce(null)
     fireEvent.click(screen.getByRole('button', { name: 'Reject build-01' }))
-    await waitFor(() => expect(confirm).toHaveBeenCalledWith({
+    await waitFor(() => expect(choose).toHaveBeenCalledWith({
       title: 'Reject build-01?',
       message: 'It’s removed from this server and gets no jobs. The use it took from “ci pool” isn’t given back.',
-      confirmLabel: 'Reject',
-      destructive: true,
+      choices: [
+        { id: 'reject', label: 'Reject', hint: 'The link keeps working for other machines.' },
+        { id: 'reject-revoke', label: 'Reject and turn off the link', hint: 'If the line and code got out: no other machine can join with them.' },
+      ],
     }))
     expect(m.rejectComputeNodes).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Reject build-01' }))
-    await waitFor(() => expect(m.rejectComputeNodes).toHaveBeenCalledWith(['n-1']))
+    await waitFor(() => expect(m.rejectComputeNodes).toHaveBeenCalledWith(['n-1'], false))
+  })
+
+  it('Reject and turn off the link sends revokeLink', async () => {
+    renderWaiting(list({ pending: THREE }))
+    choose.mockResolvedValueOnce('reject-revoke')
+    fireEvent.click(screen.getByRole('button', { name: 'Reject build-01' }))
+    await waitFor(() => expect(m.rejectComputeNodes).toHaveBeenCalledWith(['n-1'], true))
   })
 
   it('Reject 2… names both', async () => {
@@ -598,8 +649,8 @@ describe('Waiting for you: the join card', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Pick build-01' }))
     fireEvent.click(screen.getByRole('checkbox', { name: 'Pick build-02' }))
     fireEvent.click(screen.getByRole('button', { name: 'Reject 2…' }))
-    await waitFor(() => expect(m.rejectComputeNodes).toHaveBeenCalledWith(['n-2', 'n-1']))
-    expect(confirm.mock.calls[0][0]).toMatchObject({
+    await waitFor(() => expect(m.rejectComputeNodes).toHaveBeenCalledWith(['n-2', 'n-1'], false))
+    expect(choose.mock.calls[0][0]).toMatchObject({
       title: 'Reject 2 machines?',
       message: 'build-02 and build-01 are removed from this server and get no jobs. The uses they took from “ci pool” aren’t given back.',
     })
@@ -668,5 +719,29 @@ describe('Waiting for you: the join card', () => {
     await waitFor(() => expect(m.rejectComputeNodes).toHaveBeenCalled())
     await act(async () => {})
     expect(screen.queryByText('New')).toBeNull()
+  })
+})
+
+// ── Limited until you confirm ────────────────────────────────────────
+
+describe('limited until you confirm', () => {
+  it('lists machines a pre-approved link let in, with the limits, and Confirm approves exactly that one', async () => {
+    const u = [machine('n-7', 'rack-07')]
+    render(<UnconfirmedMachines data={list({ unconfirmed: u, unconfirmedNote: 'Added by a pre-approved link: it runs jobs sent to it by name.' })} onChanged={onChanged} />)
+    const g = screen.getByTestId('compute-join-unconfirmed')
+    expect(g.textContent).toContain('Limited until you confirm')
+    expect(g.textContent).toContain('Added by a pre-approved link: it runs jobs sent to it by name.')
+    fireEvent.click(within(g).getByRole('button', { name: 'Confirm rack-07' }))
+    await waitFor(() => expect(m.approveComputeNodes).toHaveBeenCalledWith(['n-7']))
+    expect(onChanged).toHaveBeenCalled()
+  })
+
+  it('an Admin sees them but can’t confirm; nothing shows when there are none', () => {
+    const { unmount } = render(<UnconfirmedMachines data={list({ unconfirmed: [machine('n-7', 'rack-07')], canApprove: false })} onChanged={onChanged} />)
+    expect(screen.queryByRole('button', { name: 'Confirm rack-07' })).toBeNull()
+    expect(screen.getByText('The owner confirms')).toBeTruthy()
+    unmount()
+    render(<UnconfirmedMachines data={list()} onChanged={onChanged} />)
+    expect(screen.queryByTestId('compute-join-unconfirmed')).toBeNull()
   })
 })

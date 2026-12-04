@@ -48,7 +48,7 @@ export function tourApp(): Tour {
 
   const steps: TourStep[] = [
     // One server: one list.
-    { id: 'one-picker', target: 'nav-picker', copy: C.picker, advance: 'next', opened: PICKER_MENU, close: closeTourServerSwitcher, when: (c) => one(c) && picker(c) },
+    { id: 'one-picker', target: 'nav-picker', copy: C.picker, compact: C.pickerCompact, advance: 'next', opened: PICKER_MENU, close: closeTourServerSwitcher, when: (c) => one(c) && picker(c) },
     { id: 'one-chats', target: 'nav-tab-home', copy: C.chats, advance: 'click', when: one },
     { id: 'one-agents', target: 'nav-tab-agents', copy: C.agents, advance: 'click', when: one },
     { id: 'one-projects', target: 'nav-tab-projects', copy: C.projects, advance: 'click', when: one },
@@ -69,7 +69,7 @@ export function tourApp(): Tour {
     { id: 'home-mail-own', target: 'nav-tab-mail', copy: C.mail(true), advance: 'next', when: (c) => multi(c) && c.mail && !admin(c) },
     { id: 'home-gardens', target: 'nav-tab-gardens', copy: C.gardens, advance: 'next', when: multi },
     { id: 'to-server', target: 'nav-toggle', copy: C.toServer(chord), advance: { until: () => navModeNow() === 'server' }, when: multi },
-    { id: 'server-picker', target: 'nav-picker', copy: C.picker, advance: 'next', opened: PICKER_MENU, close: closeTourServerSwitcher, when: (c) => multi(c) && picker(c) },
+    { id: 'server-picker', target: 'nav-picker', copy: C.picker, compact: C.pickerCompact, advance: 'next', opened: PICKER_MENU, close: closeTourServerSwitcher, when: (c) => multi(c) && picker(c) },
     { id: 'server-agents', target: 'nav-tab-agents', copy: C.agents, advance: 'click', when: multi },
     { id: 'server-library', target: 'nav-tab-wiki', copy: C.library, advance: 'click', when: multi },
     { id: 'server-org', target: 'nav-tab-orgChart', copy: C.org, advance: 'next', when: (c) => multi(c) && c.orgChart },

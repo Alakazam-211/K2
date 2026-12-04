@@ -63,6 +63,9 @@ export interface TourStep {
   /** Closes what the step opened, for surfaces the tour can close (a
    *  ContextMenu, the server switcher). Called when the tour moves on. */
   close?: () => void
+  /** The one-line bar's sentence while the step's own surface is open
+   *  ("Choose Thread to go on."). Default: `TOUR_UI_COPY.closeToGoOn`. */
+  compact?: string
 }
 
 export interface Tour {

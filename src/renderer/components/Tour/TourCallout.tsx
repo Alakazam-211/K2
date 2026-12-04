@@ -111,10 +111,14 @@ export interface TourCalloutProps {
   /** The step's own surface is up (a menu, Help, the profile panel): Esc
    *  is that surface's, so the callout leaves the Esc stack meanwhile. */
   surfaceUp?: boolean
+  /** The one-line bar's sentence for this step (default "Close it to go
+   *  on."). */
+  compactLine?: string
 }
 
 export function TourCallout(props: TourCalloutProps): React.JSX.Element {
   const { copy, n, of, nextStep, ring, ringPieces, target, stepKey, reduced, onNext, onBack, onStop, surfaceUp = false } = props
+  const compactLine = props.compactLine ?? TOUR_UI_COPY.closeToGoOn
   const ref = useRef<HTMLDivElement>(null)
   const id = useId()
   const calloutId = `tour-callout-${id}`
@@ -292,8 +296,17 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
         {TOUR_UI_COPY.back}
       </button>
     ) : null
+  // Next (Done on the last step), after Back, in both forms. On the bar it
+  // does what → does: the step's close shuts the surface and the tour moves
+  // on (the bar holds under the press, so Next stays put for the click).
+  const nextButton = showPrimary ? (
+    <Button variant="accent" size="sm" className={cx('ml-1 whitespace-nowrap')} data-testid="tour-next" onClick={onNext}>
+      {last ? TOUR_UI_COPY.done : TOUR_UI_COPY.next}
+    </Button>
+  ) : null
   // One polite live region, kept in both forms (the same node, by its key),
-  // so the switch to the bar is heard once: "Close it to go on." It's the
+  // so the switch to the bar is heard once: the step's own line ("Close it
+  // to go on.", "Choose Thread to go on."). It's the
   // bar's own visible line, and empty (and unseen) in the full callout,
   // whose text the dialog's label already gives.
   const statusLine = (
@@ -304,7 +317,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       data-testid="tour-status"
       className={compact ? 'type-row whitespace-nowrap text-[var(--color-text-primary)]' : 'sr-only'}
     >
-      {compact ? TOUR_UI_COPY.closeToGoOn : ''}
+      {compact ? compactLine : ''}
     </span>
   )
 
@@ -356,6 +369,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
           <span key="buttons" className="ml-auto flex flex-shrink-0 items-center gap-1" data-testid="tour-buttons">
             {stopButton}
             {backButton}
+            {nextButton}
           </span>,
         ]
       ) : (
@@ -384,11 +398,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
             <span className="ml-auto flex flex-shrink-0 items-center gap-1 pl-3 group-data-[tour-footer=stacked]/tour:pl-0" data-testid="tour-buttons">
               {stopButton}
               {backButton}
-              {showPrimary && (
-                <Button variant="accent" size="sm" className={cx('ml-1 whitespace-nowrap')} data-testid="tour-next" onClick={onNext}>
-                  {last ? TOUR_UI_COPY.done : TOUR_UI_COPY.next}
-                </Button>
-              )}
+              {nextButton}
             </span>
           </div>,
         ]

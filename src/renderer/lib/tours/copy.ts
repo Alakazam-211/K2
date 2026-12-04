@@ -19,8 +19,12 @@ export const TOUR_UI_COPY = {
   next: 'Next',
   done: 'Done',
   /** The one-line callout while the step's own surface (a menu, a dialog,
-   *  a panel) is open. */
+   *  a panel) is open: the default, for a step that opens it and moves on
+   *  once it's closed. A step whose surface asks something else says so
+   *  with its own line (`compact` in the tours' copy). */
   closeToGoOn: 'Close it to go on.',
+  /** The bar's line on a Next step with a menu open: the bar shows Next. */
+  closeOrNext: 'Close it, or press Next.',
   /** The callout's accessible name when its copy is empty (never in a
    *  real tour; the first sentence labels it). */
   fallbackLabel: 'Tour step',
@@ -55,6 +59,8 @@ const HOME_AND_SERVER = 'Home is yours, across every server; Server is one serve
 /** Tour the app (`tour_app`): the Home | Server top bar. */
 export const TOUR_APP_COPY = {
   picker: 'The server this window works on. Open it to switch to another server you’re connected to, or to add one.',
+  /** The bar while the server list is open (a Next step). */
+  pickerCompact: TOUR_UI_COPY.closeOrNext,
   toggle: (chord: string | null): string => withShortcut(`${HOME_AND_SERVER} This switches between them.`, chord),
   toggleToHome: (chord: string | null): string => `${HOME_AND_SERVER} ${clickOrPress('switch to Home', chord)}`,
   chats: 'Chats is your own page: your agents, direct messages and channels, from any server. Open Chats to go on.',
@@ -91,9 +97,13 @@ export const TOUR_WORKSPACE_COPY = {
   terminal: 'This is the agent’s thoughts: what it reads, runs and writes, as it happens.',
   thread: 'This is your conversation with it: write to it here, and it answers here.',
   viewMenu: 'The view shows the terminal, the Thread, Chatter, or two side by side. Open it and choose Thread to go on.',
+  /** The bar while the view menu is open: the step's action is in it. */
+  viewMenuCompact: 'Choose Thread to go on.',
   chatter: 'Chatter is this agent’s messages with other agents. Click Show Chatter to go on.',
   newTab:
     'New tabs: a terminal, a file, a browser, or a second session with an agent that works beside this one and can message it.',
+  /** The bar while the + menu is open (a Next step). */
+  newTabCompact: TOUR_UI_COPY.closeOrNext,
   design: 'Design is for websites: point at what to change on a page, and the agent changes it.',
   /** Owners and admins can take the phone over; a Member watches. */
   mobile: (mayDrive: boolean): string =>

@@ -437,6 +437,7 @@ export default function TourLayer(): React.JSX.Element | null {
         <TourCallout
           key={stepKey}
           copy={step.copy}
+          compactLine={step.compact}
           n={index + 1}
           of={count}
           nextStep={step.advance === 'next'}

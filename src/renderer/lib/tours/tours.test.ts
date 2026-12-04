@@ -351,3 +351,25 @@ describe('the registry', () => {
     }
   })
 })
+
+describe('the one-line bar’s line, per step', () => {
+  it('every step whose own surface can be open says what to do while it is', async () => {
+    const { tourApp } = await import('./tour-app')
+    const { tourWorkspace } = await import('./tour-workspace')
+    const { TOUR_UI_COPY } = await import('./copy')
+    const { stepSurface } = await import('./runner')
+    const lines: Record<string, string> = {}
+    for (const tour of [tourApp(), tourWorkspace()]) {
+      for (const st of tour.steps) if (stepSurface(st)) lines[st.id] = st.compact ?? TOUR_UI_COPY.closeToGoOn
+    }
+    expect(lines).toEqual({
+      'one-picker': 'Close it, or press Next.',
+      'server-picker': 'Close it, or press Next.',
+      usage: 'Close it to go on.',
+      help: 'Close it to go on.',
+      profile: 'Close it to go on.',
+      'view-menu': 'Choose Thread to go on.',
+      'new-tab': 'Close it, or press Next.',
+    })
+  })
+})

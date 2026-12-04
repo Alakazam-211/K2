@@ -886,3 +886,87 @@ describe('while the step’s own surface is open: the one-line bar', () => {
     }
   })
 })
+
+describe('the bar’s line and its Next', () => {
+  const MENU = '[data-testid="a-menu"]'
+  function openMenu(): HTMLElement {
+    const menu = document.createElement('div')
+    menu.setAttribute('data-testid', 'a-menu')
+    place(menu, { left: 90, top: 40, width: 200, height: 100 })
+    document.body.appendChild(menu)
+    return menu
+  }
+
+  it('says the step’s own line, and announces that line', async () => {
+    anchor('v')
+    anchor('z')
+    render(<TourLayer />)
+    await begin({
+      id: 't',
+      steps: [
+        { id: 'v', target: 'v', copy: 'The view. Open it and choose Thread to go on.', compact: 'Choose Thread to go on.', advance: { until: () => false }, opened: MENU },
+        { id: 'z', target: 'z', copy: 'Last.', advance: 'next' },
+      ],
+    })
+    const status = screen.getByTestId('tour-status')
+    openMenu()
+    act(() => tick())
+    expect(screen.getByTestId('tour-callout').hasAttribute('data-tour-compact')).toBe(true)
+    expect(screen.getByTestId('tour-status')).toBe(status)
+    expect(status.textContent).toBe('Choose Thread to go on.')
+    expect(status.getAttribute('aria-live')).toBe('polite')
+    // Not a Next step: no Next on the bar.
+    expect(screen.queryByTestId('tour-next')).toBeNull()
+  })
+
+  it('a Next step: Stop tour, Back, Next on the bar; Next closes the surface and moves on', async () => {
+    anchor('x')
+    anchor('n')
+    anchor('z')
+    const close = vi.fn(() => document.querySelector(MENU)?.remove())
+    render(<TourLayer />)
+    await begin({
+      id: 't',
+      steps: [
+        { id: 'x', target: 'x', copy: 'First.', advance: 'next' },
+        { id: 'n', target: 'n', copy: 'New tabs.', compact: 'Close it, or press Next.', advance: 'next', opened: MENU, close },
+        { id: 'z', target: 'z', copy: 'Last.', advance: 'next' },
+      ],
+    })
+    act(() => screen.getByTestId('tour-next').click())
+    act(() => tick())
+    openMenu()
+    act(() => tick())
+    expect(screen.getByTestId('tour-callout').hasAttribute('data-tour-compact')).toBe(true)
+    expect(screen.getByTestId('tour-status').textContent).toBe('Close it, or press Next.')
+    const order = [...screen.getByTestId('tour-buttons').querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))
+    expect(order).toEqual(['tour-stop', 'tour-back', 'tour-next'])
+    expect(screen.getByTestId('tour-next').textContent).toBe('Next')
+    act(() => screen.getByTestId('tour-next').click())
+    expect(close).toHaveBeenCalled()
+    expect(document.querySelector(MENU)).toBeNull()
+    expect(currentTourStep()?.id).toBe('z')
+  })
+
+  it('Done on the bar of a last step finishes the tour', async () => {
+    anchor('x')
+    anchor('n')
+    render(<TourLayer />)
+    await begin({
+      id: 't',
+      steps: [
+        { id: 'x', target: 'x', copy: 'First.', advance: 'next' },
+        { id: 'n', target: 'n', copy: 'New tabs.', compact: 'Close it, or press Next.', advance: 'next', opened: MENU },
+      ],
+    })
+    act(() => screen.getByTestId('tour-next').click())
+    act(() => tick())
+    openMenu()
+    act(() => tick())
+    const done = screen.getByTestId('tour-next')
+    expect(done.textContent).toBe('Done')
+    act(() => done.click())
+    expect(useTourRunner.getState().status).toBe('stopped')
+    expect(client.finish).toHaveBeenCalled()
+  })
+})

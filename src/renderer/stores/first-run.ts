@@ -141,6 +141,29 @@ export interface FirstRunDoc {
   kesselSeat?: KesselSeatInfo | null
   /** Cards to offer this person (`offers`); empty from an older daemon. */
   offers?: FirstRunCardOffer[]
+  /** This person's guided tours (`tours`), beside the rows and never part
+   *  of `finished`; empty from an older daemon. */
+  tours?: TourProgress[]
+}
+
+/** One guided tour in the status's `tours[]`: how far this person got. The
+ *  daemon keeps it per person (`first_run_tour`); the tours' steps live in
+ *  the app (`lib/tours/registry`). */
+export interface TourProgress {
+  id: string
+  /** The daemon offers it to this person now. */
+  available: boolean
+  /** Where it was left: an index in the tour's full definition (not among
+   *  the steps one window shows), so every window resumes at the same
+   *  place. 0 before the first start and after a finish. */
+  step: number
+  /** Taken to the end at least once since the last Start setup again. */
+  finished: boolean
+  /** When it was first started (unix seconds). */
+  startedAt?: number
+  /** When it was last stopped (unix seconds); cleared when it goes on or
+   *  finishes. */
+  stoppedAt?: number
 }
 
 export interface FirstRunEntry {
@@ -179,6 +202,48 @@ function parseKesselDefaults(raw: unknown): KesselDefaults | null {
   const handle = str(o.handle)
   if (!name || !handle) return null
   return { name, handle, path: str(o.path) ?? '' }
+}
+
+function unixSeconds(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined
+}
+
+/** The status's `tours[]` (any first-run answer carries it); [] when it has
+ *  none (an older daemon) or isn't one. Entries without an id, and repeats,
+ *  are dropped. The one parser for tour progress: the setup list, Settings
+ *  and the tour runner all read what this returns. */
+export function parseTours(status: unknown): TourProgress[] {
+  if (typeof status !== 'object' || status === null) return []
+  const raw = (status as { tours?: unknown }).tours
+  if (!Array.isArray(raw)) return []
+  const out: TourProgress[] = []
+  const seen = new Set<string>()
+  for (const t of raw) {
+    if (typeof t !== 'object' || t === null) continue
+    const r = t as Record<string, unknown>
+    if (typeof r.id !== 'string' || r.id === '' || seen.has(r.id)) continue
+    seen.add(r.id)
+    const entry: TourProgress = {
+      id: r.id,
+      available: r.available !== false,
+      step: typeof r.step === 'number' && Number.isInteger(r.step) && r.step >= 0 ? r.step : 0,
+      finished: r.finished === true,
+    }
+    const startedAt = unixSeconds(r.startedAt)
+    const stoppedAt = unixSeconds(r.stoppedAt)
+    if (startedAt !== undefined) entry.startedAt = startedAt
+    if (stoppedAt !== undefined) entry.stoppedAt = stoppedAt
+    out.push(entry)
+  }
+  return out
+}
+
+/** Stopped partway (or still going somewhere): a click resumes it at
+ *  `step`. A tour taken to the end and not stopped since starts again. */
+export function tourPartway(p: TourProgress | null | undefined): boolean {
+  if (!p) return false
+  if (p.stoppedAt !== undefined) return true
+  return !p.finished && (p.startedAt !== undefined || p.step > 0)
 }
 
 /** Parse the route's body defensively: unknown row ids, `opens` values,
@@ -221,6 +286,7 @@ export function parseFirstRunDoc(raw: unknown): FirstRunDoc {
     offers: Array.isArray(o.offers)
       ? FIRST_RUN_CARD_OFFERS.filter((id) => (o.offers as unknown[]).includes(id))
       : [],
+    tours: parseTours(o),
   }
 }
 
@@ -285,6 +351,44 @@ export function isSetupNotFinished(): boolean {
 /** `isSetupNotFinished`, as a hook. */
 export function useSetupNotFinished(): boolean {
   return useFirstRunStore((s) => setupNotFinishedIn(s.entries))
+}
+
+const NO_TOURS: TourProgress[] = []
+
+function toursIn(entries: Record<string, FirstRunEntry>): TourProgress[] {
+  return entries[primaryScope().id]?.doc?.tours ?? NO_TOURS
+}
+
+/** This person's tours on the window's server, as last heard ([] before
+ *  the first answer, and from an older daemon). For the runner. */
+export function windowTours(): TourProgress[] {
+  return toursIn(useFirstRunStore.getState().entries)
+}
+
+/** One tour's progress on the window's server, or null. */
+export function windowTour(id: string): TourProgress | null {
+  return windowTours().find((t) => t.id === id) ?? null
+}
+
+/** `windowTours`, as a hook (the tours group, Settings → Tours). */
+export function useWindowTours(): TourProgress[] {
+  return useFirstRunStore((s) => toursIn(s.entries))
+}
+
+/** Put `tours` in the window's server's answer as the daemon (or the
+ *  runner, ahead of it) now has them; each entry replaces the one with its
+ *  id, the rest stay. Nothing before the first answer: the status read
+ *  that follows brings them. */
+export function mergeWindowTours(tours: readonly TourProgress[]): void {
+  if (tours.length === 0) return
+  const key = primaryScope().id
+  useFirstRunStore.setState((s) => {
+    const entry = s.entries[key]
+    if (!entry?.doc) return s
+    const byId = new Map((entry.doc.tours ?? []).map((t) => [t.id, t]))
+    for (const t of tours) byId.set(t.id, t)
+    return { entries: { ...s.entries, [key]: { ...entry, doc: { ...entry.doc, tours: [...byId.values()] } } } }
+  })
 }
 
 /** Rows still to do (not done, not skipped). */

@@ -23,6 +23,13 @@ import {
 } from './runner'
 import type { Tour, TourContext } from './types'
 import type { TourClient } from './tour-client'
+import { parseFirstRunDoc, resetFirstRunForTests, useFirstRunStore, windowTour } from '@/stores/first-run'
+import { primaryScope } from '@/kessel/server-scope'
+
+/** The window's first-run answer, carrying `tours` (the runner's one copy). */
+function seedTours(tours: unknown[] = []): void {
+  useFirstRunStore.setState({ entries: { [primaryScope().id]: { doc: parseFirstRunDoc({ tours }), error: null } } })
+}
 
 const CTX: TourContext = { role: 'member', web: false, multiHost: true, mail: false, orgChart: false, homeServerNav: true }
 
@@ -62,10 +69,12 @@ beforeEach(() => {
   client = fakeClient()
   zen = false
   __setTourDepsForTests({ client, zenShown: () => zen, now: () => Date.now() })
+  seedTours()
 })
 
 afterEach(() => {
   __resetTourRunnerForTests()
+  resetFirstRunForTests()
   document.body.innerHTML = ''
   vi.useRealTimers()
 })
@@ -117,7 +126,7 @@ describe('starting and filtering', () => {
     nextStep()
     expect(client.calls).toEqual(['progress t 0', 'progress t 2', 'finish t'])
     expect(state().status).toBe('stopped')
-    expect(state().progress.t.finished).toBe(true)
+    expect(windowTour('t')?.finished).toBe(true)
   })
 })
 
@@ -307,7 +316,8 @@ describe('Stop and resume', () => {
     stopTour()
     expect(state().status).toBe('stopped')
     expect(client.calls).toContain('stop t 1')
-    expect(state().progress.t).toMatchObject({ step: 1, finished: false })
+    expect(windowTour('t')).toMatchObject({ step: 1, finished: false })
+    expect(windowTour('t')?.stoppedAt).toEqual(expect.any(Number))
 
     await startTour(tour, { ctx: CTX })
     expect(stepId()).toBe('b')
@@ -319,11 +329,11 @@ describe('Stop and resume', () => {
     anchor('a')
     anchor('b')
     anchor('c')
-    useTourRunner.setState({ progress: { t: { id: 't', available: true, step: 2, finished: false } } })
+    seedTours([{ id: 't', available: true, step: 2, finished: false, startedAt: 5 }])
     await startTour(tour, { ctx: CTX })
     expect(stepId()).toBe('c')
     nextStep()
-    expect(state().progress.t.finished).toBe(true)
+    expect(windowTour('t')?.finished).toBe(true)
     await startTour(tour, { ctx: CTX })
     expect(stepId()).toBe('a')
   })
@@ -331,9 +341,63 @@ describe('Stop and resume', () => {
   it('a step left out in this window resumes at the next one shown', async () => {
     anchor('a')
     anchor('c')
-    useTourRunner.setState({ progress: { t: { id: 't', available: true, step: 1, finished: false } } })
+    seedTours([{ id: 't', available: true, step: 1, finished: false, startedAt: 5 }])
     await startTour({ ...tour, steps: tour.steps.map((s) => (s.id === 'b' ? { ...s, when: () => false } : s)) }, { ctx: CTX })
     expect(stepId()).toBe('c')
+  })
+})
+
+describe('untracked guides and a target that goes with its condition', () => {
+  it('a guide (track: false) makes no progress calls and notes nothing', async () => {
+    anchor('a')
+    anchor('b')
+    const guide: Tour = {
+      id: 'guide_x',
+      steps: [
+        { id: 'a', target: 'a', copy: 'A.', advance: 'next' },
+        { id: 'b', target: 'b', copy: 'B.', advance: 'next' },
+      ],
+    }
+    await startTour(guide, { ctx: CTX, track: false })
+    expect(stepId()).toBe('a')
+    nextStep()
+    stopTour()
+    await startTour(guide, { ctx: CTX, track: false })
+    nextStep()
+    nextStep()
+    expect(state().status).toBe('stopped')
+    expect(client.calls).toEqual([])
+    expect(windowTour('guide_x')).toBeNull()
+  })
+
+  it('a tracked tour after a guide reports again', async () => {
+    anchor('a')
+    await startTour({ id: 'g', steps: [{ id: 'a', target: 'a', copy: 'A.', advance: 'next' }] }, { ctx: CTX, track: false })
+    stopTour()
+    await startTour({ id: 't', steps: [{ id: 'a', target: 'a', copy: 'A.', advance: 'next' }] }, { ctx: CTX })
+    expect(client.calls).toEqual(['progress t 0'])
+  })
+
+  it('moves on when its condition comes true in the same moment its target goes', async () => {
+    const form = anchor('form')
+    anchor('next')
+    let signedIn = false
+    await startTour(
+      {
+        id: 't',
+        steps: [
+          { id: 'sign-in', target: 'form', copy: 'Sign in.', advance: { until: () => signedIn } },
+          { id: 'next', target: 'next', copy: 'Next.', advance: 'next' },
+        ],
+      },
+      { ctx: CTX },
+    )
+    expect(stepId()).toBe('sign-in')
+    form.remove()
+    signedIn = true
+    vi.advanceTimersByTime(150)
+    expect(stepId()).toBe('next')
+    expect(state().phase).toBe('shown')
   })
 })
 

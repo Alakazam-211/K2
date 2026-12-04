@@ -22,18 +22,24 @@ describe('parseTours', () => {
       parseTours({
         rows: [],
         tours: [
-          { id: 'tour_app', available: true, step: 3, steps: 10, finished: false, stoppedAt: '2026-12-03T10:00:00Z' },
-          { id: 'tour_workspace', available: false, step: 0, finished: true },
+          { id: 'tour_app', available: true, step: 3, finished: false, startedAt: 1700000000, stoppedAt: 1700000100 },
+          { id: 'tour_workspace', available: false, step: 0, finished: true, startedAt: 'soon' },
           { id: '', step: 1 },
           'junk',
           { id: 'x', step: -2 },
+          { id: 'x', step: 4 },
         ],
       }),
     ).toEqual([
-      { id: 'tour_app', available: true, step: 3, steps: 10, finished: false, stoppedAt: '2026-12-03T10:00:00Z' },
+      { id: 'tour_app', available: true, step: 3, finished: false, startedAt: 1700000000, stoppedAt: 1700000100 },
       { id: 'tour_workspace', available: false, step: 0, finished: true },
       { id: 'x', available: true, step: 0, finished: false },
     ])
+  })
+
+  it('is the setup list’s parser (one parser for tours[])', async () => {
+    const store = await import('@/stores/first-run')
+    expect(parseTours).toBe(store.parseTours)
   })
 
   it('an older daemon’s Status (no tours) is no tours', () => {

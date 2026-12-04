@@ -3,7 +3,15 @@
 //
 // Per window on purpose: the window that started a tour draws it. The
 // daemon keeps how far the person got (`tour-client.ts`), so another window
-// or device can resume it, but it never starts drawing there by itself.
+// or device can resume it, but it never starts drawing there by itself:
+// only `startTour` draws, and nothing calls it from a status update.
+//
+// How far each tour got is read from, and noted ahead of the daemon into,
+// the setup list's store (`stores/first-run` `tours`), the one copy the
+// tours group, Settings and this runner share.
+//
+// A short guide on a setup row (`guide-*.ts`) runs here too, untracked: it
+// has no daemon id, so no progress call is made for it.
 //
 // A step's life:
 //   1. seeking: look for its `data-tour` target (`pick-target.ts`) every
@@ -18,6 +26,7 @@
 import { create } from 'zustand'
 import type { Tour, TourContext, TourStatus, TourStep } from './types'
 import { daemonTourClient, type TourClient, type TourProgress } from './tour-client'
+import { mergeWindowTours, tourPartway, windowTour } from '@/stores/first-run'
 import { readTourContext } from './context'
 import { TOUR_LAYER_ATTR, pickTourTarget, targetStillShown } from './pick-target'
 import { zenShownNow } from '@/lib/zen/zen-view'
@@ -55,11 +64,9 @@ export interface TourRunnerState {
   target: HTMLElement | null
   /** Bumped each time a step opens (the overlay's arrival motion). */
   stepKey: number
-  /** The daemon's `tours[]`, by id, as last heard (or as this window left it). */
-  progress: Record<string, TourProgress>
 }
 
-const IDLE: Omit<TourRunnerState, 'progress' | 'stepKey'> = {
+const IDLE: Omit<TourRunnerState, 'stepKey'> = {
   tour: null,
   steps: [],
   index: 0,
@@ -68,7 +75,7 @@ const IDLE: Omit<TourRunnerState, 'progress' | 'stepKey'> = {
   target: null,
 }
 
-export const useTourRunner = create<TourRunnerState>(() => ({ ...IDLE, stepKey: 0, progress: {} }))
+export const useTourRunner = create<TourRunnerState>(() => ({ ...IDLE, stepKey: 0 }))
 
 const get = useTourRunner.getState
 const set = useTourRunner.setState
@@ -84,6 +91,9 @@ let shownAny = false
  *  when focus is still in the tour's callout (not when the last click took
  *  the person somewhere new). */
 let focusBefore: Element | null = null
+/** The running tour reports its progress to the daemon (false for a row
+ *  guide, which has no daemon id). */
+let tracked = true
 /** Bumped by every start and stop: a start still reading its context when
  *  another begins (or the tour stops) lands nowhere. */
 let generation = 0
@@ -100,15 +110,19 @@ function fullIndex(s: TourRunnerState, step: TourStep | null): number {
 }
 
 function mergeProgress(list: TourProgress[] | null): void {
-  if (!list) return
-  const next = { ...get().progress }
-  for (const t of list) next[t.id] = t
-  set({ progress: next })
+  if (list) mergeWindowTours(list)
 }
 
+const nowSeconds = (): number => Math.floor(deps.now() / 1000)
+
+/** Note progress in this window ahead of the daemon's answer, as the
+ *  daemon will keep it. Untracked guides note nothing. */
 function noteLocal(id: string, patch: Partial<TourProgress>): void {
-  const prev = get().progress[id] ?? { id, available: true, step: 0, finished: false }
-  set({ progress: { ...get().progress, [id]: { ...prev, ...patch } } })
+  if (!tracked) return
+  const prev = windowTour(id) ?? { id, available: true, step: 0, finished: false }
+  const next: TourProgress = { ...prev, ...patch }
+  for (const k of ['startedAt', 'stoppedAt'] as const) if (next[k] === undefined) delete next[k]
+  mergeWindowTours([next])
 }
 
 function safeWhen(step: TourStep, ctx: TourContext): boolean {
@@ -188,15 +202,24 @@ export function tick(): void {
       shownAny = true
       set({ phase: 'shown', target: pick.element })
       const tour = s.tour
-      void deps.client.progress(tour.id, fullIndex(s, step)).then(mergeProgress)
-      noteLocal(tour.id, { step: fullIndex(s, step), finished: false })
+      if (tracked) {
+        const at = fullIndex(s, step)
+        noteLocal(tour.id, { step: at, stoppedAt: undefined, startedAt: windowTour(tour.id)?.startedAt ?? nowSeconds() })
+        void deps.client.progress(tour.id, at).then(mergeProgress)
+      }
       if (conditionMet(step)) advanceFrom(get().stepKey)
       return
     }
     if (deps.now() - seekStartedAt >= TARGET_WAIT_MS) dropStep()
     return
   }
-  // Shown: keep hold of the target (a re-render may replace it).
+  // Shown. The step's condition first: what it waits for may take the
+  // target away with it (a sign-in form that gives way to what it unlocks).
+  if (conditionMet(step)) {
+    advanceFrom(s.stepKey)
+    return
+  }
+  // Keep hold of the target (a re-render may replace it).
   if (!targetStillShown(s.target)) {
     const again = pickTourTarget(step.target)
     if (again.kind === 'found') {
@@ -207,7 +230,6 @@ export function tick(): void {
       return
     }
   }
-  if (conditionMet(step)) advanceFrom(s.stepKey)
 }
 
 function dropStep(): void {
@@ -244,6 +266,7 @@ function teardown(): void {
   uninstall()
   shownAny = false
   appeared = false
+  tracked = true
   set({ ...IDLE })
 }
 
@@ -284,9 +307,10 @@ export function stopTour(): void {
   if (!s.tour) return
   const id = s.tour.id
   const step = fullIndex(s, currentTourStep(s))
-  noteLocal(id, { step, finished: false })
+  const report = tracked
+  noteLocal(id, { step, stoppedAt: nowSeconds() })
   teardown()
-  void deps.client.stop(id, step).then(mergeProgress)
+  if (report) void deps.client.stop(id, step).then(mergeProgress)
 }
 
 /** Done on the last step. */
@@ -294,23 +318,29 @@ export function finishTour(): void {
   const s = get()
   if (!s.tour) return
   const id = s.tour.id
-  noteLocal(id, { finished: true })
+  const report = tracked
+  noteLocal(id, { finished: true, step: 0, stoppedAt: undefined })
   teardown()
-  void deps.client.finish(id).then(mergeProgress)
+  if (report) void deps.client.finish(id).then(mergeProgress)
 }
 
 /** Start `tour` in this window. Resumes at the step the daemon (or this
- *  window) last kept, unless `step` says where; a finished tour starts
- *  again from the top. */
-export async function startTour(tour: Tour, opts: { ctx?: TourContext; step?: number } = {}): Promise<void> {
+ *  window) last kept when it was left partway, unless `step` says where; a
+ *  finished tour starts again from the top. `track: false` (a row guide)
+ *  makes no progress calls and notes nothing. */
+export async function startTour(
+  tour: Tour,
+  opts: { ctx?: TourContext; step?: number; track?: boolean } = {},
+): Promise<void> {
   if (get().tour) stopTour()
   const mine = ++generation
   const ctx = opts.ctx ?? (await deps.context())
   if (mine !== generation) return
   const steps = tour.steps.filter((st) => safeWhen(st, ctx))
   if (steps.length === 0) return
-  const kept = get().progress[tour.id]
-  const from = opts.step ?? (kept && !kept.finished ? kept.step : 0)
+  tracked = opts.track !== false
+  const kept = tracked ? windowTour(tour.id) : null
+  const from = opts.step ?? (kept && tourPartway(kept) ? kept.step : 0)
   let index = steps.findIndex((st) => tour.steps.indexOf(st) >= from)
   if (index < 0) index = 0
   shownAny = false
@@ -329,7 +359,7 @@ export async function startTour(tour: Tour, opts: { ctx?: TourContext; step?: nu
   enterStep()
 }
 
-/** Read the daemon's `tours[]` (the Getting started group calls this). */
+/** Read the daemon's `tours[]` again (the setup list's status read). */
 export async function loadTourProgress(): Promise<void> {
   mergeProgress(await deps.client.load())
 }
@@ -343,5 +373,5 @@ export function __setTourDepsForTests(patch: Partial<TourRunnerDeps>): void {
 export function __resetTourRunnerForTests(): void {
   teardown()
   deps = DEFAULT_DEPS
-  set({ stepKey: 0, progress: {} })
+  set({ stepKey: 0 })
 }

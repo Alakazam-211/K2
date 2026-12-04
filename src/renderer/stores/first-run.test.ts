@@ -43,12 +43,16 @@ vi.mock('@/stores/session-events', () => ({
 
 import { primaryScope } from '@/kessel/server-scope'
 import {
+  mergeWindowTours,
   parseFirstRunDoc,
   resetFirstRunForTests,
   rowsLeft,
+  tourPartway,
   useFirstRunStore,
   visibleRows,
   watchFirstRun,
+  windowTour,
+  windowTours,
 } from './first-run'
 
 const BODY = {
@@ -242,6 +246,7 @@ describe('parseFirstRunDoc', () => {
       kesselFirstRun: false,
       kesselSeat: null,
       offers: [],
+      tours: [],
     }
     expect(parseFirstRunDoc(null)).toEqual(off)
     expect(
@@ -342,5 +347,94 @@ describe('parseFirstRunDoc', () => {
     expect(visibleRows({ ...base, hidden: true })).toBeNull()
     expect(visibleRows({ ...base, finished: true })).toBeNull()
     expect(rowsLeft(base.rows)).toBe(4)
+  })
+})
+
+describe('guided tours in the status (tours[])', () => {
+  const TOURS = [
+    { id: 'tour_app', available: true, step: 3, finished: false, startedAt: 100, stoppedAt: 160 },
+    { id: 'tour_workspace', available: false, step: 0, finished: false },
+    { id: 'tour_make_agent', available: true, step: 0, finished: true, startedAt: 90 },
+  ]
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    h.daemonCliGet.mockReset()
+    h.daemonCliPost.mockReset()
+    h.handlers.clear()
+    resetFirstRunForTests()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('parses tours[] beside the rows', () => {
+    const doc = parseFirstRunDoc({ ...BODY, tours: TOURS })
+    expect(doc.tours).toEqual(TOURS)
+    expect(doc.rows).toHaveLength(5)
+  })
+
+  it('an older daemon (no tours) is no tours, and the rest reads as before', () => {
+    const doc = parseFirstRunDoc(BODY)
+    expect(doc.tours).toEqual([])
+    expect(doc.rows.map((r) => r.id)).toEqual(['llm_sign_in', 'first_agent', 'tunnel', 'phone', 'own_sign_in'])
+    expect(parseFirstRunDoc({ ...BODY, tours: 'x' }).tours).toEqual([])
+  })
+
+  it('reads tours leniently: unknown fields and bad times dropped, a repeat id ignored', () => {
+    const doc = parseFirstRunDoc({
+      tours: [
+        { id: 'tour_app', step: 2.5, startedAt: '2026', stoppedAt: -1, steps: 9 },
+        { id: 'tour_app', step: 7 },
+        { step: 1 },
+        null,
+      ],
+    })
+    expect(doc.tours).toEqual([{ id: 'tour_app', available: true, step: 0, finished: false }])
+  })
+
+  it('tours never change whether the list is finished or what is left', () => {
+    const doc = parseFirstRunDoc({ ...BODY, tours: TOURS })
+    expect(doc.finished).toBe(false)
+    expect(rowsLeft(doc.rows)).toBe(4)
+    const done = parseFirstRunDoc({ ...BODY, finished: true, tours: [{ id: 'tour_app', step: 0, finished: false }] })
+    expect(visibleRows(done)).toBeNull()
+  })
+
+  it('first_run_changed reads the tours again', async () => {
+    h.daemonCliGet.mockResolvedValueOnce({ ...BODY, tours: [] }).mockResolvedValueOnce({ ...BODY, tours: TOURS })
+    const stop = watchFirstRun(primaryScope())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(windowTours()).toEqual([])
+    emit('first_run_changed')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(windowTour('tour_app')).toEqual(TOURS[0])
+    stop()
+  })
+
+  it('a gesture’s answer carries the tours too', async () => {
+    h.daemonCliPost.mockResolvedValue({ ...BODY, hidden: true, tours: TOURS })
+    await useFirstRunStore.getState().hide()
+    expect(windowTours().map((t) => t.id)).toEqual(['tour_app', 'tour_workspace', 'tour_make_agent'])
+  })
+
+  it('mergeWindowTours replaces by id and keeps the rest; nothing before the first answer', async () => {
+    mergeWindowTours([{ id: 'tour_app', available: true, step: 1, finished: false }])
+    expect(windowTours()).toEqual([])
+    h.daemonCliGet.mockResolvedValue({ ...BODY, tours: TOURS })
+    await useFirstRunStore.getState().load()
+    mergeWindowTours([{ id: 'tour_app', available: true, step: 5, finished: false, startedAt: 100 }])
+    expect(windowTour('tour_app')).toEqual({ id: 'tour_app', available: true, step: 5, finished: false, startedAt: 100 })
+    expect(windowTour('tour_make_agent')).toEqual(TOURS[2])
+  })
+
+  it('partway: stopped, or started and not finished; a finished tour not stopped since starts over', () => {
+    expect(tourPartway(null)).toBe(false)
+    expect(tourPartway({ id: 't', available: true, step: 0, finished: false })).toBe(false)
+    expect(tourPartway({ id: 't', available: true, step: 2, finished: false })).toBe(true)
+    expect(tourPartway({ id: 't', available: true, step: 0, finished: false, startedAt: 5 })).toBe(true)
+    expect(tourPartway({ id: 't', available: true, step: 0, finished: true, startedAt: 5 })).toBe(false)
+    expect(tourPartway({ id: 't', available: true, step: 3, finished: true, startedAt: 5, stoppedAt: 9 })).toBe(true)
   })
 })

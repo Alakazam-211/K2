@@ -847,7 +847,7 @@ mod tests {
         touch(&file);
         let outside_dir = unique_dir("swap-outside");
         let secret = dunce::canonicalize(&outside_dir).expect("canon").join("id_ed25519");
-        touch(&secret);
+        fs::write(&secret, "SECRET-KEY-BODY").expect("secret");
         let handle = format!("rswap{}", &uuid::Uuid::new_v4().to_string()[..8]);
         let name = format!("rswap-name-{handle}");
         let id = insert_handled(&canon.to_string_lossy(), &name, &handle);
@@ -871,6 +871,13 @@ mod tests {
             assert_eq!((doc["missing"].as_bool(), doc.get("error")), (Some(false), None), "{doc}");
         }
         assert_eq!(one(guest())["filePath"], "notes/a.md");
+        // An App guest reads the pinned file by its room path through the
+        // room jail (`fs/read-file` with a pass; `fs_routes::jail_rel_path`).
+        let guest_read = || {
+            let q = params(&[("workspace", handle.as_str()), ("path", "notes/a.md")]);
+            crate::fs_routes::handle_read_file_gated(&q, Some(session_pass(&id, &[k2_core::skin::CAP_FILES_READ])))
+        };
+        assert_eq!(guest_read().status, "200 OK", "{}", guest_read().body);
 
         // The swap: the pinned file becomes a link to a file outside.
         fs::remove_file(&file).expect("rm");
@@ -885,6 +892,11 @@ mod tests {
         }
         let g = guest();
         assert_eq!(g["docs"].as_array().expect("docs").len(), 0, "a guest never sees an escaped pin: {g}");
+        // Nor reads it by its old room path: the jail resolves the link and
+        // refuses it, and the body never carries the target's bytes.
+        let r = guest_read();
+        assert_eq!(r.status, "400 Bad Request", "{}", r.body);
+        assert!(r.body.contains("escapes the workspace") && !r.body.contains("SECRET-KEY-BODY"), "{}", r.body);
         assert!(!g.to_string().contains("id_ed25519"), "{g}");
 
         // A dangling link: only missing, nothing about where it pointed.

@@ -3,7 +3,10 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
-## 0.47.0
+## 0.47.0 — K5
+
+### Home
+- Answering a card from another server's agent in Home (a Postal friend request, a permission card …) now goes through to that server.
 
 ### Vault
 - **Agents can use `k5 vault run` now.** Since it arrived in 0.46.11, an agent that ran it was refused with "owner_only: a person does this … It can't be requested." before K2 looked at the secret, because its two requests weren't on the list of what an agent may ask for. Now the command gets the secrets its workspace is granted, as designed: the passport still reaches K2's run helper on a pipe and never the command, each secret is checked as `k5 vault env-file` and `k5 vault file` check it, and a name that isn't there answers "no such secret" (exit 4). A sandboxed session is still refused, with `k5 vault fetch` to use instead, and the vault's steps for people (reveal, recovery, rekey, backups and the like) stay theirs.

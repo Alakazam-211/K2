@@ -24,6 +24,14 @@
 //
 // Adding a route: say why a room needs it, and make sure the code that sends
 // it uses the ROOM's scope (`room.scope`), never `primaryScope()`.
+//
+// Thread cards (0.47.0 audit): every answer a card in a room sends to a
+// person on B is here (`thread/answer`, `thread/void`, the permission
+// note / undo, the confirm, a secret handoff's decide, Postal's decide). Two
+// card steps post a server setting first and stay off: the PIN card's
+// `publish/visibility` (any site's visibility) and the GitHub access card's
+// `compute/git-access/setup` (a credential into B's vault). Those cards say
+// "Answer this on B" with an Open link (`CardAnswerOnServer`) instead.
 
 /** route → why a remote room sends it to its own server. */
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -167,6 +175,14 @@ export const ROOM_WRITES: Readonly<Record<string, string>> = Object.freeze({
   // off this list: that is server management.
   'vault/incoming/decide':
     'Accept / Decline on a secret handoff card waiting on B; B checks a person (a login, never a passport) and the card’s workspace',
+  // A Postal friend request card (`postal.pair.accept`, 0.46.16): "Type
+  // their code" posts the code from the other side's screen to B's decide
+  // route as this login, before the card's Allow (0.47.0; refused here
+  // before, so a room's Accept never reached B). B checks the login (the
+  // Owner, or an Admin when the Owner lets Admins answer) and the code.
+  // Postal's settings, invites, blocks and removals stay off this list.
+  'postal/decide':
+    'Accept on a Postal friend request card waiting on B, with the code from the other side; B checks the Owner (or Admins if allowed) and the code',
   'thread/read':
     'reading the room’s Thread marks it read for your login on B (thread-read-v1), so B’s own clients and phone stop counting it',
   'thread/read-all':

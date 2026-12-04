@@ -89,6 +89,9 @@ const ABOVE_MEMBER_ROOM_WRITES = new Map([
   ['agent/harness', 'Admin'],
   // Ask at the Mac on a Desktop tab: the switch's floor (Owner) on B.
   ['desktop/ask', 'Owner'],
+  // A Postal friend request's Accept with the code (0.47.0): the Owner, or
+  // Admins when the Owner allows it; B checks it (postal_routes.rs).
+  ['postal/decide', 'Admin'],
 ])
 
 describe('the room write allowlist', () => {
@@ -147,6 +150,46 @@ describe('the room write allowlist', () => {
       'desktop/kick',
     ]) {
       expect([route, ROOM_WRITE_ROUTES.has(route)]).toEqual([route, false])
+    }
+  })
+
+  it('a Thread card in a room answers on its server; the settings routes those cards touch stay refused (0.47.0)', () => {
+    const room = remoteRoomScope(scopeForHost(B))
+    // Every answer a card in a room sends to the person's own login on B.
+    for (const route of [
+      'postal/decide',
+      'thread/answer',
+      'thread/void',
+      'thread/permission-note',
+      'thread/permission-undo',
+      'vault/confirm/start',
+      'vault/confirm/finish',
+      'vault/incoming/decide',
+    ]) {
+      expect([route, ROOM_WRITE_ROUTES.has(route)]).toEqual([route, true])
+      expect(() => assertScopeMayWrite(room, route)).not.toThrow()
+      expect([route, scopeMayWrite(room, route)]).toEqual([route, true])
+    }
+    // Not card answers: server management, Postal's own settings, and the
+    // two card steps that post a server setting (the PIN card's site
+    // visibility, the GitHub access card's vault credential).
+    for (const route of [
+      'projects/delete',
+      'postal/settings',
+      'postal/invite',
+      'postal/claim',
+      'postal/block',
+      'postal/remove',
+      'publish/visibility',
+      'compute/git-access/setup',
+      'vault/accept-from',
+      'vault/send-allow',
+      'feedback/resolve',
+      'mail/approvals/approve',
+      'app/approve',
+    ]) {
+      expect([route, ROOM_WRITE_ROUTES.has(route)]).toEqual([route, false])
+      expect(() => assertScopeMayWrite(room, route)).toThrow(RoomWriteRefusedError)
     }
   })
 

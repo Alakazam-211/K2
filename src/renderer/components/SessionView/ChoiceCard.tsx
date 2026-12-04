@@ -19,6 +19,7 @@ import { useEffect, useRef, useState, type JSX } from 'react'
 import { daemonErrorText } from '@/lib/daemon-error'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { CardDismiss } from './CardDismiss'
+import { CardAnswerOnServer, cardStepBlocked } from './CardAnswerOnServer'
 import { cardExpiryLabel, closedCardLine, type CardClosedAs } from './overlayThread'
 import { CardWordTag, PermissionBatchCard, PermissionCard } from './PermissionCard'
 import type { PermissionCardActions, PermissionCardData } from './permissionCardView'
@@ -259,7 +260,13 @@ function PlainChoiceCard({
           )
       })}
       {openPinForm && pinScope && !pinClosed && (
-        <SitePinForm scope={pinScope} label={openPinForm} onDone={() => setPinClosed(true)} onCancel={() => setPinClosed(true)} />
+        // A Home room doesn't send a site's visibility to its server
+        // (server management): the PIN is set on that server itself.
+        cardStepBlocked(pinScope, 'publish/visibility') ? (
+          <CardAnswerOnServer scope={pinScope} />
+        ) : (
+          <SitePinForm scope={pinScope} label={openPinForm} onDone={() => setPinClosed(true)} onCancel={() => setPinClosed(true)} />
+        )
       )}
       {optimistic && !options.some((o) => o.label === optimistic.label) ? (
         // A custom answer: no chip to mark, so the words show here.

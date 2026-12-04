@@ -16,7 +16,7 @@
 
 import { openOwnerLink } from '@/lib/owner-link'
 import { daemonCliPost } from '@/lib/daemon-cli'
-import { daemonErrorOf } from '@/lib/daemon-error'
+import { daemonErrorOf, roomRefusalText } from '@/lib/daemon-error'
 import { isWebClient } from '@/lib/is-web'
 import type { ServerScope } from '@/kessel/server-scope'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -446,6 +446,8 @@ export function settingsSectionFor(page: string): string | null {
 
 /** A person-readable line for a refused answer, note or undo. */
 export function permissionErrorText(e: unknown): string {
+  const room = roomRefusalText(e)
+  if (room) return room
   const info = daemonErrorOf(e)
   if (!info) return e instanceof Error ? e.message : String(e)
   switch (info.code) {

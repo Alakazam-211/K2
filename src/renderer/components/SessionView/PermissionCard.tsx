@@ -32,6 +32,7 @@ import { CHAMFER_CUT, chamferCutFor, chamferVars } from '@/components/Thread/cha
 import { cardExpiryLabel } from './overlayThread'
 import { PermissionReveal } from './PermissionReveal'
 import { CardDismiss } from './CardDismiss'
+import { CardAnswerOnServer, cardStepBlocked } from './CardAnswerOnServer'
 import {
   CARD_CONTROL_CORNER,
   CARD_CONTROL_RADIUS,
@@ -84,6 +85,7 @@ import {
   type RevealMode,
 } from './permissionCardView'
 import { PRODUCT_NAME } from '@/lib/brand'
+import type { ServerScope } from '@/kessel/server-scope'
 import { Tag, type TagTone } from '@/components/ui'
 
 const EDGE = CARD_EDGE
@@ -112,6 +114,37 @@ function CardFrame({ testId, children, attrs }: { testId: string; children: Reac
       className={`mt-1 w-full box-border flex flex-col gap-1.5 ${RADIUS} border border-[var(--thread-card-border,var(--color-border))] bg-[var(--thread-card-bg,var(--color-bg))] px-2 py-1.5 text-[11px]`}
     >
       {children}
+    </div>
+  )
+}
+
+/** A card step this room can't send to its server: "Answer this on B"
+ *  with Open B; Deny still goes (`thread/answer` is a room write). */
+function OnServerAnswer({
+  scope,
+  locked,
+  denyLabel,
+  onDeny,
+  chosen,
+  error,
+}: {
+  scope: ServerScope
+  locked: boolean
+  denyLabel: string
+  onDeny: () => void
+  chosen: Chosen | null
+  error: string | null
+}): JSX.Element {
+  return (
+    <div className="flex flex-col gap-1">
+      <CardAnswerOnServer scope={scope} />
+      {cardStepBlocked(scope, 'thread/answer') ? null : (
+        <div className="flex flex-wrap gap-1.5">
+          <CardButton label={denyLabel} testId="permission-deny" disabled={locked} onClick={onDeny} />
+        </div>
+      )}
+      <ChosenLine chosen={chosen} />
+      <ErrorLine text={error} />
     </div>
   )
 }
@@ -526,6 +559,13 @@ function AnswerControls({
   // passes through the card, the Thread or the agent.
   if (item.action === PUBLISH_PIN_ACTION && actions.confirmScope) {
     const site = item.values.find((v) => v.key === 'label')?.value ?? ''
+    // A Home room on another server doesn't send a site's visibility
+    // (server management): the PIN is set on that server itself.
+    if (cardStepBlocked(actions.confirmScope, 'publish/visibility')) {
+      return (
+        <OnServerAnswer scope={actions.confirmScope} locked={locked} denyLabel={denyLabel} onDeny={() => setStep({ kind: 'deny' })} chosen={chosen} error={error} />
+      )
+    }
     if (step.kind === 'pin') {
       return (
         <div className="flex flex-col gap-1">
@@ -558,6 +598,12 @@ function AnswerControls({
   // (into the vault); only then is Allow sent, so the value never passes
   // through the card, the Thread or the agent.
   if (item.action === GIT_ACCESS_SETUP_ACTION && actions.confirmScope) {
+    // The credential goes into that server's vault: set up on that server.
+    if (cardStepBlocked(actions.confirmScope, 'compute/git-access/setup')) {
+      return (
+        <OnServerAnswer scope={actions.confirmScope} locked={locked} denyLabel={denyLabel} onDeny={() => setStep({ kind: 'deny' })} chosen={chosen} error={error} />
+      )
+    }
     if (step.kind === 'git') {
       return (
         <div className="flex flex-col gap-1">
@@ -588,6 +634,12 @@ function AnswerControls({
   // is Allow sent. Neither code passes through the card, the Thread or the
   // agent.
   if (postalPairWantsCode(item) && actions.confirmScope) {
+    // A room sends `postal/decide` (0.47.0); a view-only room doesn't.
+    if (cardStepBlocked(actions.confirmScope, 'postal/decide')) {
+      return (
+        <OnServerAnswer scope={actions.confirmScope} locked={locked} denyLabel={denyLabel} onDeny={() => setStep({ kind: 'deny' })} chosen={chosen} error={error} />
+      )
+    }
     return (
       <div className="flex flex-col gap-1">
         <PostalPairCodeAnswer

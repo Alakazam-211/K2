@@ -231,6 +231,10 @@ pub struct MicroVmConfig {
     /// starts.
     #[serde(default)]
     pub host: String,
+    /// `[microvm.net]`: the VMs' network ([`super::vmnethost`]). Absent:
+    /// VMs get network `none` only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net: Option<super::vmnethost::VmNetConfig>,
 }
 
 /// Overhead root accepts for the VMM beside guest RAM.
@@ -278,9 +282,12 @@ pub struct ReadyMicroVm {
     /// The pool home places nothing on a host that says false.
     pub clock_synced: bool,
     pub sizes: Vec<VmSize>,
-    /// The networks a VM may ask for here. Only `none` until root writes
-    /// the per-VM nft rules (fail closed).
+    /// The networks a VM may ask for here: `none`, and `public` only when
+    /// [`super::vmnethost::net_ready`] holds (fail closed).
     pub networks: Vec<VmNetwork>,
+    /// Why `public` isn't offered, when it isn't.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub net_why: Option<String>,
     /// The grant keys pinned here (PRD §7.2): the pool home signs with
     /// one of these or the host refuses.
     #[serde(default)]
@@ -292,7 +299,16 @@ pub struct ReadyMicroVm {
 /// [`ReadyMicroVm`] from root's config and what it sees. Pure.
 /// `quota`: each VM's disks can be held to a project quota on `data_dir`
 /// (the Steward's ruling on disk growth). Fail closed until it can.
-pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>, quota: Result<(), String>, launcher: Result<(), String>) -> ReadyMicroVm {
+/// `net`: may VMs get `public` ([`super::vmnethost::net_ready`])? Its
+/// failure doesn't stop VMs with network `none`.
+pub fn readiness(
+    cfg: &MicroVmConfig,
+    kvm: bool,
+    clock: Result<bool, String>,
+    quota: Result<(), String>,
+    launcher: Result<(), String>,
+    net: Result<(), String>,
+) -> ReadyMicroVm {
     let mut why = Vec::new();
     if let Err(e) = cfg.check() {
         why.push(e);
@@ -332,7 +348,12 @@ pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>, qu
         kvm,
         clock_synced,
         sizes: vec![VmSize::S, VmSize::M, VmSize::L],
-        networks: vec![VmNetwork::None],
+        networks: if net.is_ok() {
+            vec![VmNetwork::None, VmNetwork::Public]
+        } else {
+            vec![VmNetwork::None]
+        },
+        net_why: net.err(),
         grant_kids: cfg.grant_keys.iter().map(|k| k.kid.clone()).collect(),
         why: (!why.is_empty()).then(|| why.join("; ")),
     }
@@ -743,7 +764,12 @@ mod tests {
                 public_key: k2_node_proto::crypto::SigningKey::generate().unwrap().spki_pem(),
             }],
             host: "pool-host-1".into(),
+            net: None,
         }
+    }
+
+    fn no_net() -> Result<(), String> {
+        Err("no [microvm.net]".into())
     }
 
     fn granted(s: VmStart) -> VerifiedGrant {
@@ -752,18 +778,21 @@ mod tests {
 
     #[test]
     fn ready_says_why_not() {
-        let ok = readiness(&cfg(), true, Ok(true), Ok(()), Ok(()));
+        let ok = readiness(&cfg(), true, Ok(true), Ok(()), Ok(()), no_net());
         assert!(ok.ready && ok.why.is_none(), "{ok:?}");
-        assert_eq!(ok.networks, vec![VmNetwork::None], "public waits for the nft rules");
+        assert_eq!(ok.networks, vec![VmNetwork::None], "public waits for [microvm.net] and its checks");
+        assert_eq!(ok.net_why.as_deref(), Some("no [microvm.net]"));
+        let public = readiness(&cfg(), true, Ok(true), Ok(()), Ok(()), Ok(()));
+        assert_eq!((public.networks, public.net_why), (vec![VmNetwork::None, VmNetwork::Public], None));
         assert_eq!(ok.grant_kids, vec!["g1".to_string()]);
         // An older pool home's Ready without the field still parses.
         let mut v = serde_json::to_value(&ok).unwrap();
         v.as_object_mut().unwrap().remove("grant_kids");
         assert!(serde_json::from_value::<ReadyMicroVm>(v).unwrap().grant_kids.is_empty());
-        let no_clock = readiness(&cfg(), true, Ok(false), Ok(()), Ok(()));
+        let no_clock = readiness(&cfg(), true, Ok(false), Ok(()), Ok(()), no_net());
         assert!(!no_clock.ready && !no_clock.clock_synced);
         assert!(no_clock.why.unwrap().contains("clock"));
-        let no_kvm = readiness(&cfg(), false, Err("adjtimex: x".into()), Ok(()), Ok(()));
+        let no_kvm = readiness(&cfg(), false, Err("adjtimex: x".into()), Ok(()), Ok(()), no_net());
         assert!(!no_kvm.ready);
         let w = no_kvm.why.unwrap();
         assert!(w.contains("/dev/kvm") && w.contains("adjtimex"), "{w}");
@@ -771,22 +800,22 @@ mod tests {
             data_dir: "srv/rel".into(),
             ..cfg()
         };
-        assert!(!readiness(&bad, true, Ok(true), Ok(()), Ok(())).ready);
+        assert!(!readiness(&bad, true, Ok(true), Ok(()), Ok(()), no_net()).ready);
         let bad = MicroVmConfig {
             jailer: "/usr/../tmp/jailer".into(),
             ..cfg()
         };
-        assert!(!readiness(&bad, true, Ok(true), Ok(()), Ok(())).ready);
+        assert!(!readiness(&bad, true, Ok(true), Ok(()), Ok(()), no_net()).ready);
         let bad = MicroVmConfig { mem_overhead_mib: 0, ..cfg() };
-        assert!(!readiness(&bad, true, Ok(true), Ok(()), Ok(())).ready);
+        assert!(!readiness(&bad, true, Ok(true), Ok(()), Ok(()), no_net()).ready);
         let bad = MicroVmConfig {
             ids: super::super::vmlease::VmIdRange { first: 1000, slots: 4 },
             ..cfg()
         };
-        assert!(readiness(&bad, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("ids"));
+        assert!(readiness(&bad, true, Ok(true), Ok(()), Ok(()), no_net()).why.unwrap().contains("ids"));
         // No grant key pinned: nothing could verify a grant, so not ready.
         let none = MicroVmConfig { grant_keys: vec![], ..cfg() };
-        assert!(readiness(&none, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("grant key"));
+        assert!(readiness(&none, true, Ok(true), Ok(()), Ok(()), no_net()).why.unwrap().contains("grant key"));
         let junk = MicroVmConfig {
             grant_keys: vec![super::super::vmgrant::GrantKey {
                 kid: "G1".into(),
@@ -794,9 +823,9 @@ mod tests {
             }],
             ..cfg()
         };
-        assert!(readiness(&junk, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("grant key"));
+        assert!(readiness(&junk, true, Ok(true), Ok(()), Ok(()), no_net()).why.unwrap().contains("grant key"));
         let none = MicroVmConfig { image_keys: vec![], ..cfg() };
-        assert!(readiness(&none, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("image key"));
+        assert!(readiness(&none, true, Ok(true), Ok(()), Ok(()), no_net()).why.unwrap().contains("image key"));
         let shared = MicroVmConfig {
             image_keys: vec![super::super::vmgrant::GrantKey {
                 kid: "i1".into(),
@@ -812,11 +841,14 @@ mod tests {
                 .collect(),
             ..shared
         };
-        assert!(readiness(&c, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("also a grant key"));
+        assert!(readiness(&c, true, Ok(true), Ok(()), Ok(()), no_net())
+            .why
+            .unwrap()
+            .contains("also a grant key"));
         let no_host = MicroVmConfig { host: String::new(), ..cfg() };
-        assert!(readiness(&no_host, true, Ok(true), Ok(()), Ok(())).why.unwrap().contains("host id"));
+        assert!(readiness(&no_host, true, Ok(true), Ok(()), Ok(()), no_net()).why.unwrap().contains("host id"));
         // No per-VM quota on the data volume: never ready (fail closed).
-        let no_quota = readiness(&cfg(), true, Ok(true), Err("data_dir is not mounted with prjquota".into()), Ok(()));
+        let no_quota = readiness(&cfg(), true, Ok(true), Err("data_dir is not mounted with prjquota".into()), Ok(()), Ok(()));
         assert!(!no_quota.ready && no_quota.why.unwrap().contains("prjquota"));
         // No data volume at all: Status says so plainly.
         let gone = readiness(
@@ -825,10 +857,11 @@ mod tests {
             Ok(true),
             Err(format!("{}: /srv/k2-vm is not there", super::super::vmquota::NOT_MOUNTED)),
             Ok(()),
+            Ok(()),
         );
         assert!(!gone.ready && gone.why.unwrap().contains("VM data volume not mounted"));
         // setpriv not root's, or too old: never ready.
-        let no_launcher = readiness(&cfg(), true, Ok(true), Ok(()), Err("/usr/bin is group-writable".into()));
+        let no_launcher = readiness(&cfg(), true, Ok(true), Ok(()), Err("/usr/bin is group-writable".into()), Ok(()));
         assert!(!no_launcher.ready && no_launcher.why.unwrap().contains("launcher: /usr/bin is group-writable"));
     }
 
@@ -859,6 +892,11 @@ data_dir = "/srv/k2-vm"
         let m = f.microvm.unwrap();
         assert_eq!(m.image_keys[0].kid, "i1");
         assert!(m.check().is_ok());
+        let with_net =
+            format!("{t}\n[microvm.net]\nuplink = \"eno1\"\nvm_range = \"10.213.0.0/16\"\ninfra = [\"198.51.100.10\"]\npool_home = [\"198.51.100.10\"]\n");
+        let f: super::super::jobs::JobsFile = toml::from_str(&with_net).unwrap();
+        let n = f.microvm.unwrap().net.unwrap();
+        assert_eq!((n.uplink.as_str(), n.max_flows), ("eno1", 4096));
         // Without the section, a jobs.toml is what it was.
         let plain: super::super::jobs::JobsFile = toml::from_str("job_user = \"k2job\"\n").unwrap();
         assert!(plain.microvm.is_none());
@@ -876,7 +914,7 @@ data_dir = "/srv/k2-vm"
             Ok(_) => {}
             Err(e) => {
                 assert!(e.contains("Operation not permitted"), "{e}");
-                assert!(!readiness(&cfg(), true, Err(e), Ok(()), Ok(())).ready);
+                assert!(!readiness(&cfg(), true, Err(e), Ok(()), Ok(()), no_net()).ready);
             }
         }
     }

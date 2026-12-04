@@ -47,6 +47,13 @@
 //! Not ready, so every `VmStart` is refused, unless the data volume's live
 //! mount has project and user quotas accounted and enforced
 //! ([`quota_ready`], step 8e3; [`super::vmquota`]).
+//!
+//! **Network** (step 8f, [`super::vmnethost`]): a `public` VM's tap, its
+//! table and forwarding come up after its jail and before its unit, under
+//! the same lock, and a start whose tap name another live VM has is
+//! refused. Release takes them down before the jail goes; recovery sweeps
+//! VM taps and tables with no live lease. `public` is refused unless Ready
+//! offers it.
 
 use std::collections::BTreeSet;
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -59,11 +66,15 @@ use k2_node_proto::admin::{code, AdminRefusal};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::vm::{plan, valid_fresh_key, worker_argv, MicroVmConfig, VerifiedImage, VmPlan, VmStart, VmUids, JOB_PORT, VM_UNIT_PREFIX};
+use super::vm::{plan, valid_fresh_key, worker_argv, MicroVmConfig, VerifiedImage, VmNetwork, VmPlan, VmStart, VmUids, JOB_PORT, VM_UNIT_PREFIX};
 use super::vmdisk;
 use super::vmgrant::{read_used, verify_grant, write_used, JobGrant, USED_FILE};
 use super::vmimage::HashMemo;
-use super::vmlease::{lease, read_leases_checked, release, set_kept, set_owner, worker_unit, write_leases, VmLease, VmLeaseFile, VmProbe, LEASE_FILE};
+use super::vmlease::{
+    lease, read_leases_checked, release, set_kept, set_owner, worker_unit, write_leases, VmLease, VmLeaseFile, VmProbe, LEASE_FILE, VM_KEY_IN_USE,
+};
+use super::vmnet::name_taken;
+use super::vmnethost::{SystemNet, VmNetHost};
 use super::vmquota::{FsQuota, NoQuota, QuotaKind, VmQuota};
 
 pub const VM_NOT_READY: &str = "vm_not_ready";
@@ -232,6 +243,8 @@ pub struct VmHost<'a> {
     /// If not, no start, and Release and recovery touch nothing under it:
     /// no creates, no deletes, no lease changes (the Steward, m_Thtmo1WcKw).
     pub volume: fn(&Path) -> Result<(), String>,
+    /// The VMs' network ([`super::vmnethost`]).
+    pub net: &'a dyn VmNetHost,
 }
 
 /// The listener's name in the jail: Firecracker connects a guest's dial
@@ -516,7 +529,14 @@ pub fn start_vm(
     let key = g.start().key.clone();
     let lease_path = h.state_dir.join(LEASE_FILE);
     let mut leases = read_leases_checked(&lease_path, &h.jail_base(), h.probe)?;
-    let (_, uids) = lease(&mut leases, &h.cfg.ids, &h.jail_base(), &key, now, h.probe)?;
+    if g.start().network == VmNetwork::Public {
+        let live = leases.leases.values().filter(|l| !l.released).map(|l| l.key.as_str());
+        if let Some(other) = name_taken(&key, live) {
+            crate::nlog!("admin executor: VM {key}: its tap name is live VM {other}'s; refused");
+            return Err(refuse(VM_KEY_IN_USE, "another live VM has this VM's tap and table name"));
+        }
+    }
+    let (index, uids) = lease(&mut leases, &h.cfg.ids, &h.jail_base(), &key, now, h.probe)?;
     let uids = (h.ids)(uids);
     let mut p = plan(&g, h.cfg, image, uids)?;
     let (mut kept, mut throwaway) = (Vec::new(), Vec::new());
@@ -532,11 +552,20 @@ pub fn start_vm(
     set_kept(&mut leases, &key, kept.clone());
     set_owner(&mut leases, &key, &g.start().account, &g.start().ws_key);
     write_leases(&lease_path, &leases).map_err(|e| refuse(code::FAILED, format!("record the lease: {e}")))?;
-    // 3, 4. The jail, the guest's listener, then the unit; undone on any
-    // failure.
+    // 3, 4. The jail, the network, the guest's listener, then the unit;
+    // undone on any failure.
+    let public = p.tap.is_some();
     let r = serde_json::to_vec_pretty(&p.vm_config)
         .map_err(|e| refuse(code::FAILED, format!("vm.json: {e}")))
         .and_then(|vm_json| vmdisk::prepare(&h.cfg.data_dir, &p, image, uids, &vm_json, h.quota))
+        .and_then(|prep| {
+            if public {
+                h.net
+                    .up(&key, index, uids)
+                    .map_err(|e| refuse(code::FAILED, format!("the VM's network: {e}")))?;
+            }
+            Ok(prep)
+        })
         .and_then(|prep| bind_guest(&p.jail_root, uids).map(|l| (prep, l)).map_err(|e| refuse(code::FAILED, e)))
         .and_then(|(prep, l)| {
             spawn(&p)
@@ -567,6 +596,14 @@ pub fn start_vm(
         Err(e) => {
             if let Err(t) = vmdisk::teardown(&h.cfg.data_dir, &key, &kept, uids, h.quota) {
                 crate::nlog!("admin executor: VM {key}: undo after a failed start: {t}");
+            }
+            if public {
+                if let Err(d) = h.net.down(&key) {
+                    // Its tap or table may be left: the lease stays, so a
+                    // release or root's next start takes them down.
+                    crate::nlog!("admin executor: VM {key}: undo its network after a failed start: {d}; the lease stays");
+                    return Err(e);
+                }
             }
             release(&mut leases, &key);
             if let Err(w) = write_leases(&lease_path, &leases) {
@@ -607,6 +644,7 @@ fn release_locked(h: &VmHost, leases: &mut VmLeaseFile, key: &str) -> Result<VmR
             });
         }
     }
+    h.net.down(key).map_err(|e| refuse(code::FAILED, format!("the VM's network: {e}")))?;
     let notes = vmdisk::teardown(&h.cfg.data_dir, key, &l.kept_sized(), ids, h.quota).map_err(|e| refuse(code::FAILED, e))?;
     // The volume frees deleted blocks in the background (see
     // VmQuota::held): the ids stay leased until it has. Never cleared
@@ -791,7 +829,21 @@ pub fn recover(h: &VmHost) -> Vec<String> {
     if let Err(e) = write_leases(&lease_path, &leases) {
         out.push(format!("VM leases: {e}"));
     }
+    let live: Vec<String> = leases.leases.values().filter(|l| !l.released).map(|l| l.key.clone()).collect();
+    out.extend(h.net.sweep(&live));
     out
+}
+
+/// The network watch's tick: reload lost tables (forwarding off first),
+/// re-render on address changes ([`super::vmnethost::refresh`]).
+pub fn refresh_net(h: &VmHost, net: &SystemNet) -> Vec<String> {
+    let _held = vm_lock().lock().unwrap_or_else(|e| e.into_inner());
+    let leases = match read_leases_checked(&h.state_dir.join(LEASE_FILE), &h.jail_base(), h.probe) {
+        Ok(l) => l,
+        Err(e) => return vec![format!("VM leases: {e}")],
+    };
+    let live: Vec<(String, u32)> = leases.leases.iter().filter(|(_, l)| !l.released).map(|(i, l)| (l.key.clone(), *i)).collect();
+    super::vmnethost::refresh(net, &live)
 }
 
 fn unit_of(key: &str) -> Result<String, AdminRefusal> {
@@ -894,7 +946,25 @@ impl super::exec::Executor {
             .ok_or_else(|| refuse(code::NOT_CONFIGURED, "no [microvm] in jobs.toml"))
     }
 
+    /// The VMs' network on this machine, from `[microvm.net]` if it is valid.
+    fn system_net(&self, cfg: &MicroVmConfig) -> SystemNet {
+        SystemNet {
+            plan: cfg.net.as_ref().and_then(|n| n.check(cfg.ids.slots).ok()),
+            state_dir: self.paths.state_dir.clone(),
+            link: super::vmnethost::tap_argvs,
+        }
+    }
+
+    /// May VMs here get `public` now?
+    pub(crate) fn vm_net_ready(&self, cfg: &MicroVmConfig) -> Result<(), String> {
+        if !cfg!(target_os = "linux") {
+            return Err("Linux only".into());
+        }
+        super::vmnethost::net_ready(cfg.net.as_ref(), cfg.ids.slots, &super::vmnethost::facts_now()).map(|_| ())
+    }
+
     fn with_vm_host<T>(&self, cfg: &MicroVmConfig, f: impl FnOnce(&VmHost) -> T) -> T {
+        let net = self.system_net(cfg);
         let fs;
         let none;
         let quota: &dyn VmQuota = match FsQuota::open(&cfg.data_dir) {
@@ -916,6 +986,7 @@ impl super::exec::Executor {
             worker_bin: &self.paths.binary,
             quota,
             volume: super::vmquota::mount_ready,
+            net: &net,
         };
         for line in recover_if_waiting(&h) {
             crate::nlog!("admin executor: {line}");
@@ -931,6 +1002,9 @@ impl super::exec::Executor {
         let ready = self.microvm_ready().ok_or_else(|| refuse(code::NOT_CONFIGURED, "no [microvm] in jobs.toml"))?;
         if !ready.ready {
             return Err(refuse(VM_NOT_READY, ready.why.unwrap_or_default()));
+        }
+        if op.start.network == VmNetwork::Public && !ready.networks.contains(&VmNetwork::Public) {
+            return Err(refuse(VM_NOT_READY, format!("network public: {}", ready.net_why.unwrap_or_default())));
         }
         // Hashing a new image can take a while: outside the VM lock.
         let image = {
@@ -977,8 +1051,18 @@ impl super::exec::Executor {
 pub fn recover_on_start(e: &super::exec::Executor) {
     root_started_at(e.now());
     let Ok(cfg) = e.microvm_cfg() else { return };
+    // The host table before anything could turn forwarding on.
+    let uplink = e.system_net(&cfg).plan.map(|p| p.uplink);
+    if let Some(u) = &uplink {
+        for line in super::vmnethost::at_root_start(u) {
+            crate::nlog!("admin executor: {line}");
+        }
+    }
     for line in e.with_vm_host(&cfg, recover) {
         crate::nlog!("admin executor: {line}");
+    }
+    if uplink.is_some() {
+        spawn_net_watch(e);
     }
     if !recovery_waiting(&cfg.data_dir) {
         return;
@@ -999,6 +1083,26 @@ pub fn recover_on_start(e: &super::exec::Executor) {
     }
 }
 
+/// The network watch ([`super::vmnethost`]): wakes on nftables and
+/// address changes, and every [`super::vmnethost::WATCH_SECS`].
+fn spawn_net_watch(e: &super::exec::Executor) {
+    let e = e.bg_handle();
+    let spawned = std::thread::Builder::new().name("k2vm-net-watch".into()).spawn(move || {
+        let events = super::vmnethost::NetEvents::open();
+        loop {
+            events.wait(Duration::from_secs(super::vmnethost::WATCH_SECS));
+            let Ok(cfg) = e.microvm_cfg() else { continue };
+            let net = e.system_net(&cfg);
+            for line in e.with_vm_host(&cfg, |h| refresh_net(h, &net)) {
+                crate::nlog!("admin executor: {line}");
+            }
+        }
+    });
+    if let Err(err) = spawned {
+        crate::nlog!("admin executor: VM network watch: {err}");
+    }
+}
+
 // Linux only, like vmdisk's: they fill real jails.
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
@@ -1006,6 +1110,7 @@ mod tests {
     use crate::admin::vm::{VmNetwork, VmSize};
     use crate::admin::vmgrant::{GrantKey, GRANT_REPLAYED};
     use crate::admin::vmimage::{FileHash, ImageManifest, GUEST_CMDLINE};
+    use crate::admin::vmnethost::testing::RecordedNet;
     use crate::admin::vmquota::testing::Recorded;
     use k2_node_proto::crypto::{sha256_hex, SigningKey};
     use std::cell::RefCell;
@@ -1066,6 +1171,7 @@ mod tests {
     struct Quiet {
         live: RefCell<Vec<String>>,
         quota: Recorded,
+        net: RecordedNet,
     }
 
     impl VmProbe for Quiet {
@@ -1179,6 +1285,7 @@ mod tests {
                 public_key: image_key.spki_pem(),
             }],
             host: "pool-host-1".into(),
+            net: None,
         };
         let image = crate::admin::vmimage::verify_image(&data, VER, &cfg.image_keys, &cfg.grant_keys, &mut HashMemo::default()).unwrap();
         let state = top.join("state");
@@ -1193,11 +1300,15 @@ mod tests {
     }
 
     fn op(f: &Fx, id: &str) -> VmStartOp {
+        op_net(f, id, VmNetwork::None)
+    }
+
+    fn op_net(f: &Fx, id: &str, network: VmNetwork) -> VmStartOp {
         let start = VmStart {
             key: format!("{id}-g1"),
             size: VmSize::S,
             image: VER.into(),
-            network: VmNetwork::None,
+            network,
             account: "acct-42".into(),
             ws_key: "0123456789abcdef".into(),
             caches: vec!["cargo".into()],
@@ -1233,6 +1344,7 @@ mod tests {
             worker_bin: Path::new("/usr/local/libexec/k2-node"),
             quota: &probe.quota,
             volume: |_| Ok(()),
+            net: &probe.net,
         }
     }
 
@@ -1307,6 +1419,67 @@ mod tests {
         assert!(leases.live(&o.start.key).is_none());
         assert_eq!(std::fs::metadata(cache(&f)).unwrap().nlink(), 1);
         assert_eq!(start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap_err().code, GRANT_REPLAYED);
+    }
+
+    #[test]
+    fn a_public_vm_s_network_comes_up_after_its_jail_and_goes_before_it() {
+        let f = fx("net");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let o = op_net(&f, &key(30), VmNetwork::Public);
+        let tap = crate::admin::vm::tap_name(&o.start.key);
+        let spawn = |p: &VmPlan| {
+            // The unit starts only once the network is up, the jail made.
+            assert_eq!(q.net.log.borrow().len(), 1, "{:?}", q.net.log.borrow());
+            assert!(q.net.log.borrow()[0].starts_with(&format!("up {tap} 0 ")));
+            assert!(p.jail_root.join("vm.json").exists());
+            Ok(())
+        };
+        start_vm(&h, &o, &f.image, NOW, &spawn, node(), &no_link).unwrap();
+        // Release: down before the jail goes; recovery sweeps with what is live.
+        assert!(matches!(rel(&h, &o.start.key).unwrap(), VmRelease::Released { .. }));
+        assert_eq!(q.net.log.borrow()[1], format!("down {tap}"));
+        recover(&h);
+        assert_eq!(q.net.log.borrow().last().unwrap(), "sweep ");
+        // A VM with network none never touches the network on start.
+        q.net.log.borrow_mut().clear();
+        let s31 = start_vm(&h, &op(&f, &key(31)), &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        assert!(q.net.log.borrow().is_empty(), "{:?}", q.net.log.borrow());
+        // Still running: recovery leaves it, and the sweep keeps its name.
+        q.live.borrow_mut().push(s31.unit);
+        recover(&h);
+        assert_eq!(
+            q.net.log.borrow().last().unwrap(),
+            &format!("sweep {}", crate::admin::vm::tap_name(&format!("{}-g1", key(31))))
+        );
+    }
+
+    #[test]
+    fn a_failed_network_undoes_the_start_and_a_failed_undo_keeps_the_lease() {
+        let f = fx("net-undo");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        *q.net.fail_up.borrow_mut() = true;
+        let o = op_net(&f, &key(32), VmNetwork::Public);
+        let e = start_vm(&h, &o, &f.image, NOW, &|_p: &VmPlan| panic!("no unit without its network"), node(), &no_link).unwrap_err();
+        assert!(e.message.contains("the VM's network: planted up failure"), "{e:?}");
+        assert!(!f.cfg.data_dir.join("jail/firecracker").join(&o.start.key).exists());
+        let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
+        assert!(leases.live(&o.start.key).is_none());
+        // The undo itself fails: the lease stays for the release to finish.
+        *q.net.fail_down.borrow_mut() = true;
+        let o = op_net(&f, &key(33), VmNetwork::Public);
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap_err();
+        let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
+        assert!(leases.live(&o.start.key).is_some());
+        let e = rel(&h, &o.start.key).unwrap_err();
+        assert!(e.message.contains("planted down failure"), "{e:?}");
+        assert!(crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE))
+            .unwrap()
+            .live(&o.start.key)
+            .is_some());
+        *q.net.fail_down.borrow_mut() = false;
+        assert!(matches!(rel(&h, &o.start.key).unwrap(), VmRelease::Released { .. }));
     }
 
     #[test]

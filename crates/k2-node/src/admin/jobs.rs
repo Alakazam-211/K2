@@ -1827,7 +1827,14 @@ impl Executor {
         let f = read_jobs_file(&self.paths.config_dir).ok().flatten()?;
         let cfg = f.microvm?;
         let kvm = cfg!(target_os = "linux") && Path::new("/dev/kvm").exists();
-        Some(super::vm::readiness(&cfg, kvm, super::vm::clock_synced(), super::vmops::quota_ready(&cfg), super::vmops::launcher_ready()))
+        Some(super::vm::readiness(
+            &cfg,
+            kvm,
+            super::vm::clock_synced(),
+            super::vmops::quota_ready(&cfg),
+            super::vmops::launcher_ready(),
+            self.vm_net_ready(&cfg),
+        ))
     }
 
     /// The job ops (the server checked the peer: root or the node user).

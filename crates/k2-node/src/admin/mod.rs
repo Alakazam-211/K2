@@ -57,6 +57,8 @@ pub mod vmimage;
 pub mod vmlease;
 /// The microVM's nftables rules, root side (pure; pool PRD §7.4, step 8f).
 pub mod vmnet;
+/// The microVM's network, root wiring (tap, tables, forwarding, Ready).
+pub mod vmnethost;
 /// The per-VM disk quota (XFS project + VMM user quota), root side.
 pub mod vmquota;
 

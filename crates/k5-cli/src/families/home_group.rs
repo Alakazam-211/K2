@@ -538,7 +538,10 @@ mod tests {
             }
         );
         assert_eq!(parse(&[""]).unwrap_err().why, "list takes no arguments");
-        assert_eq!(parse(&["add", "Work"]).unwrap_err().why, "add takes a group and a workspace");
+        assert_eq!(
+            parse(&["add", "Work"]).unwrap_err().why,
+            "add takes a group and a workspace"
+        );
         assert_eq!(parse(&["nope"]).unwrap_err().why, "unknown verb 'nope'");
     }
 
@@ -569,16 +572,28 @@ mod tests {
             false,
         )
         .unwrap_err();
-        assert_eq!((e.stderr.as_str(), e.exit), ("Error (ambiguous): two\n", Exit::NotFound));
+        assert_eq!(
+            (e.stderr.as_str(), e.exit),
+            ("Error (ambiguous): two\n", Exit::NotFound)
+        );
         let e = check(&raw(r#"{"error":"no"}"#, 403), ADD, true).unwrap_err();
-        assert_eq!((e.stderr.as_str(), e.exit), ("{\"error\": \"no\"}\n", Exit::Refused));
+        assert_eq!(
+            (e.stderr.as_str(), e.exit),
+            ("{\"error\": \"no\"}\n", Exit::Refused)
+        );
         assert_eq!(
             list_text(r#"{"groups":[{"id":"h1","name":"Work"},3]}"#, false).stdout,
             "  Work                     h1\n"
         );
-        assert!(list_text(r#"{"groups":5}"#, false).stdout.starts_with("No Home groups yet."));
+        assert!(list_text(r#"{"groups":5}"#, false)
+            .stdout
+            .starts_with("No Home groups yet."));
         assert_eq!(
-            add_text(r#"{"ok":true,"changed":false,"group":{"name":"Work"}}"#, false).stdout,
+            add_text(
+                r#"{"ok":true,"changed":false,"group":{"name":"Work"}}"#,
+                false
+            )
+            .stdout,
             "it is in Home group Work already.\n"
         );
     }

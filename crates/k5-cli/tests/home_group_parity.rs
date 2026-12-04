@@ -60,15 +60,47 @@ fn home_group_lists_as_the_shell_does() {
     let rig = Rig::new(VERB, "list");
     let v = vec![
         // covers: home-group
-        case("the bare noun", &[], &[], vec![ok(GROUPS)], owner_and_port, 0, 1),
+        case(
+            "the bare noun",
+            &[],
+            &[],
+            vec![ok(GROUPS)],
+            owner_and_port,
+            0,
+            1,
+        ),
         // covers: home-group --json
-        case("--json alone", &["--json"], &[], vec![ok(GROUPS)], owner_and_port, 0, 1),
+        case(
+            "--json alone",
+            &["--json"],
+            &[],
+            vec![ok(GROUPS)],
+            owner_and_port,
+            0,
+            1,
+        ),
         // native: home-group list
-        case("list", &["list"], &[], vec![ok(GROUPS)], owner_and_port, 0, 1),
+        case(
+            "list",
+            &["list"],
+            &[],
+            vec![ok(GROUPS)],
+            owner_and_port,
+            0,
+            1,
+        ),
         // native: home-group ls
         case("ls", &["ls"], &[], vec![ok(GROUPS)], owner_and_port, 0, 1),
         // native: home-group list --json
-        case("list --json", &["list", "--json"], &[], vec![ok(GROUPS)], owner_and_port, 0, 1),
+        case(
+            "list --json",
+            &["list", "--json"],
+            &[],
+            vec![ok(GROUPS)],
+            owner_and_port,
+            0,
+            1,
+        ),
         case(
             "none yet",
             &["list"],
@@ -82,7 +114,9 @@ fn home_group_lists_as_the_shell_does() {
             "groups that are no list, rows that are no dict, odd names",
             &[],
             &[],
-            vec![ok(r#"{"ok":true,"groups":[3,{"name":12.5,"id":7},{"name":"","id":null},{"name":"a very long Home group name indeed"}]}"#)],
+            vec![ok(
+                r#"{"ok":true,"groups":[3,{"name":12.5,"id":7},{"name":"","id":null},{"name":"a very long Home group name indeed"}]}"#,
+            )],
             owner_and_port,
             0,
             1,
@@ -96,14 +130,30 @@ fn home_group_lists_as_the_shell_does() {
             0,
             1,
         ),
-        case("an answer that is a list", &["list"], &[], vec![ok("[1,2]")], owner_and_port, 0, 1),
+        case(
+            "an answer that is a list",
+            &["list"],
+            &[],
+            vec![ok("[1,2]")],
+            owner_and_port,
+            0,
+            1,
+        ),
     ];
     for c in v {
         rig.check(&c);
     }
     let rig = Rig::new("home-groups", "alias");
     // native: home-groups
-    rig.check(&case("the alias", &[], &[], vec![ok(GROUPS)], owner_and_port, 0, 1));
+    rig.check(&case(
+        "the alias",
+        &[],
+        &[],
+        vec![ok(GROUPS)],
+        owner_and_port,
+        0,
+        1,
+    ));
 }
 
 #[test]
@@ -111,7 +161,15 @@ fn home_group_adds_as_the_shell_does() {
     let rig = Rig::new(VERB, "add");
     let v = vec![
         // native: home-group add
-        case("add", &["add", "Work", "scout"], &[], vec![ok(ADDED)], owner_and_port, 0, 1),
+        case(
+            "add",
+            &["add", "Work", "scout"],
+            &[],
+            vec![ok(ADDED)],
+            owner_and_port,
+            0,
+            1,
+        ),
         // native: home-group add --json
         case(
             "add --json",
@@ -158,7 +216,15 @@ fn home_group_adds_as_the_shell_does() {
             0,
             1,
         ),
-        case("the folder itself", &["add", "Work", "."], &[], vec![ok(ADDED)], owner_and_port, 0, 1),
+        case(
+            "the folder itself",
+            &["add", "Work", "."],
+            &[],
+            vec![ok(ADDED)],
+            owner_and_port,
+            0,
+            1,
+        ),
         case(
             "a path from HOME",
             &["add", "Work", "~/agents/scout/"],
@@ -168,7 +234,15 @@ fn home_group_adds_as_the_shell_does() {
             0,
             1,
         ),
-        case("~ alone is a word", &["add", "Work", "~"], &[], vec![ok(ADDED)], owner_and_port, 0, 1),
+        case(
+            "~ alone is a word",
+            &["add", "Work", "~"],
+            &[],
+            vec![ok(ADDED)],
+            owner_and_port,
+            0,
+            1,
+        ),
         case(
             "after --, a name",
             &["add", "--", "-odd", "--json"],
@@ -275,11 +349,27 @@ fn home_group_with_a_passport() {
     let v = vec![
         with(
             h(&[]),
-            case("the list over TCP", &["list"], &[], vec![ok(GROUPS)], port_only, 0, 1),
+            case(
+                "the list over TCP",
+                &["list"],
+                &[],
+                vec![ok(GROUPS)],
+                port_only,
+                0,
+                1,
+            ),
         ),
         with(
             h(&[]),
-            case("an add over TCP", &["add", "Work", "scout"], &[], vec![ok(ADDED)], port_only, 0, 1),
+            case(
+                "an add over TCP",
+                &["add", "Work", "scout"],
+                &[],
+                vec![ok(ADDED)],
+                port_only,
+                0,
+                1,
+            ),
         ),
         with(
             h(&[]),
@@ -306,7 +396,15 @@ fn home_group_help_never_acts() {
     let rig = Rig::new(VERB, "help");
     // native: home-group --help
     for args in [&["-h"][..], &["--help"]] {
-        rig.check(&case("the help page", leak(args), &[], vec![], owner_and_port, 0, 0));
+        rig.check(&case(
+            "the help page",
+            leak(args),
+            &[],
+            vec![],
+            owner_and_port,
+            0,
+            0,
+        ));
     }
     // native: home-group list --help
     // native: home-group add --help
@@ -319,7 +417,15 @@ fn home_group_help_never_acts() {
     ] {
         rig.check(&compared(
             Compare::Shell,
-            case("help on the line", leak(args), &[], vec![], owner_and_port, 0, 0),
+            case(
+                "help on the line",
+                leak(args),
+                &[],
+                vec![],
+                owner_and_port,
+                0,
+                0,
+            ),
         ));
     }
 }

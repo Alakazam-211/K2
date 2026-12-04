@@ -75,7 +75,8 @@ pub fn resolve(h: &mut Hire) -> R<()> {
     let mut hits: Vec<&Value> = homes
         .iter()
         .filter(|g| {
-            act::get(g, "id").is_some_and(|v| ops::py_eq(v, &s(&sel))) || nm(*g).to_lowercase() == low
+            act::get(g, "id").is_some_and(|v| ops::py_eq(v, &s(&sel)))
+                || nm(*g).to_lowercase() == low
         })
         .collect();
     if hits.is_empty() {
@@ -182,13 +183,19 @@ pub fn ask_line(h: &Hire) -> Option<String> {
         return None;
     }
     let word = |w: &str| match w {
-        "focus-group" if h.focus_groups_on.is_none() => "which focus group (if focus groups are on)",
+        "focus-group" if h.focus_groups_on.is_none() => {
+            "which focus group (if focus groups are on)"
+        }
         "focus-group" => "which focus group",
         _ => "which Home group",
     };
     Some(format!(
         "  ask your person: {}? Then {}.\n",
-        which.iter().map(|w| word(*w)).collect::<Vec<_>>().join(" and "),
+        which
+            .iter()
+            .map(|w| word(*w))
+            .collect::<Vec<_>>()
+            .join(" and "),
         which
             .iter()
             .map(|w| format!("--{w} <group>"))
@@ -199,10 +206,15 @@ pub fn ask_line(h: &Hire) -> Option<String> {
 
 /// `hire_place_apply()`: after the focus group, before the connections.
 pub fn apply(h: &mut Hire) -> R<()> {
-    let Some(i) = h.one("place-home-group").filter(|&i| act::pending(&h.actions[i])) else {
+    let Some(i) = h
+        .one("place-home-group")
+        .filter(|&i| act::pending(&h.actions[i]))
+    else {
         return Ok(());
     };
-    let group = act::get(&h.actions[i], "homeGroupId").cloned().unwrap_or(Value::Null);
+    let group = act::get(&h.actions[i], "homeGroupId")
+        .cloned()
+        .unwrap_or(Value::Null);
     let mut resp = h.post_json(
         "/cli/agents/home-groups/add",
         &obj(vec![("workspace", s(&h.path)), ("group", group)]),
@@ -210,7 +222,9 @@ pub fn apply(h: &mut Hire) -> R<()> {
     if !matches!(resp, Value::Object(_)) {
         resp = obj(vec![("error", s("unexpected response"))]);
     }
-    if act::get(&resp, "error").is_some_and(py::truthy) || !act::get(&resp, "ok").is_some_and(py::truthy) {
+    if act::get(&resp, "error").is_some_and(py::truthy)
+        || !act::get(&resp, "ok").is_some_and(py::truthy)
+    {
         h.note_permission(&resp);
         let (code, hint) = core_error(&resp, LINE)?;
         let exit = if ops::py_eq(&code, &s("home_group_needs_person")) {

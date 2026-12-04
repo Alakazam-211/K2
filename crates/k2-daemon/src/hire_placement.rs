@@ -79,17 +79,33 @@ pub(crate) fn own_hire(hirer: &str, target: &str) -> Option<String> {
 /// One placement on the hire's record (`hire_events`, read with the
 /// instance) and one audit line.
 pub(crate) fn record(hirer: &str, instance: &str, action: &str, what: &str) {
-    let caller = HireCaller::Agent { workspace_id: hirer.to_string() };
+    let caller = HireCaller::Agent {
+        workspace_id: hirer.to_string(),
+    };
     {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        ledger::event(&conn, action, &caller, Some(instance), None, None, "ok", Some(what), None);
+        ledger::event(
+            &conn,
+            action,
+            &caller,
+            Some(instance),
+            None,
+            None,
+            "ok",
+            Some(what),
+            None,
+        );
     }
     crate::hire_routes::audit(action, &caller.actor(), &format!("ok {instance} {what}"));
 }
 
 fn text(v: &Value, key: &str) -> Option<String> {
-    v.get(key).and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
+    v.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
 }
 
 /// `POST /cli/focus-groups/assign` from an agent's passport: the answer
@@ -109,7 +125,16 @@ pub(crate) fn focus_assign(agent_ws: &str, body: &[u8]) -> Option<CliResponse> {
     let instance = own_hire(agent_ws, &target)?;
     let r = crate::db_routes::dispatch_unit4_post(crate::focus_group_routes::ASSIGN, body);
     if r.status.starts_with('2') {
-        record(agent_ws, &instance, EVENT_FOCUS, &format!("{} in focus group '{}'", crate::focus_group_routes::workspace_handle(&target), group.name));
+        record(
+            agent_ws,
+            &instance,
+            EVENT_FOCUS,
+            &format!(
+                "{} in focus group '{}'",
+                crate::focus_group_routes::workspace_handle(&target),
+                group.name
+            ),
+        );
     }
     Some(r)
 }
@@ -155,7 +180,9 @@ pub(crate) fn connections_source(
         )
         .ok()
     };
-    let Some((named_id, named_path)) = named else { return Ok(None) };
+    let Some((named_id, named_path)) = named else {
+        return Ok(None);
+    };
     if named_id == caller {
         return Ok(None);
     }
@@ -166,7 +193,12 @@ pub(crate) fn connections_source(
                 .and_then(|t| k2_core::connections::resolve_connect_target(t).ok())
                 .is_some_and(|t| matches!(t, k2_core::connections::ConnectTarget::Local { ref project_id, .. } if *project_id == caller));
             let caller_path = params.get("project").cloned().unwrap_or_default();
-            if to_itself || (!caller_path.is_empty() && k2_core::workspace::settings::agents_can_create_connections_for_path(&caller_path)) {
+            if to_itself
+                || (!caller_path.is_empty()
+                    && k2_core::workspace::settings::agents_can_create_connections_for_path(
+                        &caller_path,
+                    ))
+            {
                 return Ok(Some((named_path, instance)));
             }
             return Err(refused(
@@ -204,7 +236,9 @@ fn refused(status: &'static str, code: &str, hint: impl Into<String>) -> CliResp
 fn person_of(who: &Who) -> Result<String, CliResponse> {
     match who {
         Who::Owner => Ok(k2_core::notify_prefs::OWNER.to_string()),
-        Who::Login { username, .. } => crate::homes_routes::person_for(&crate::notify_routes::Actor::login(username)),
+        Who::Login { username, .. } => {
+            crate::homes_routes::person_for(&crate::notify_routes::Actor::login(username))
+        }
         Who::Agent { .. } => Ok(k2_core::notify_prefs::OWNER.to_string()),
         Who::Shell { .. } | Who::Wrong | Who::Invalid => Err(CliResponse::forbidden()),
     }
@@ -235,7 +269,9 @@ pub fn handle(path: &str, who: &Who, is_post: bool, body: &[u8]) -> CliResponse 
 /// An agent reads its person's group names only while it may hire.
 fn agent_may_read(who: &Who) -> bool {
     match who {
-        Who::Agent { project_id, .. } => k2_core::workspace::settings::agents_can_hire_agents(project_id),
+        Who::Agent { project_id, .. } => {
+            k2_core::workspace::settings::agents_can_hire_agents(project_id)
+        }
         _ => true,
     }
 }
@@ -268,27 +304,50 @@ fn list(who: &Who) -> CliResponse {
 
 fn read_groups(person: &str) -> Result<Vec<homes_sync::Group>, CliResponse> {
     let Some(db) = k2_core::db::try_shared() else {
-        return Err(refused("503 Service Unavailable", "store", "the database isn't open"));
+        return Err(refused(
+            "503 Service Unavailable",
+            "store",
+            "the database isn't open",
+        ));
     };
     let conn = db.lock();
     if !homes_sync::tables_exist(&conn) {
         return Ok(Vec::new());
     }
-    homes_sync::live_groups(&conn, person).map_err(|e| refused("500 Internal Server Error", "store", e.to_string()))
+    homes_sync::live_groups(&conn, person)
+        .map_err(|e| refused("500 Internal Server Error", "store", e.to_string()))
 }
 
 fn add(who: &Who, body: &[u8]) -> CliResponse {
     let req: Value = match serde_json::from_slice(body) {
         Ok(v) => v,
-        Err(e) => return refused("400 Bad Request", "usage", format!("invalid JSON body: {e}")),
+        Err(e) => {
+            return refused(
+                "400 Bad Request",
+                "usage",
+                format!("invalid JSON body: {e}"),
+            )
+        }
     };
     let dry_run = req.get("dryRun").and_then(Value::as_bool).unwrap_or(false);
     let Some(sel) = text(&req, "group") else {
-        return refused("400 Bad Request", "usage", concat!("name the Home group: {\"group\": \"<name or id>\"} (", cli_name!(), " agent hire --home-group <group>)"));
+        return refused(
+            "400 Bad Request",
+            "usage",
+            concat!(
+                "name the Home group: {\"group\": \"<name or id>\"} (",
+                cli_name!(),
+                " agent hire --home-group <group>)"
+            ),
+        );
     };
     let workspace = text(&req, "workspace");
     if workspace.is_none() && !dry_run {
-        return refused("400 Bad Request", "usage", "name the workspace: {\"workspace\": \"<handle, id or path>\"}");
+        return refused(
+            "400 Bad Request",
+            "usage",
+            "name the workspace: {\"workspace\": \"<handle, id or path>\"}",
+        );
     }
     if matches!(who, Who::Shell { .. }) {
         return needs_person("Putting an agent in a Home group from a shell tab");
@@ -315,7 +374,11 @@ fn add(who: &Who, body: &[u8]) -> CliResponse {
         }
     }
     let Some(db) = k2_core::db::try_shared() else {
-        return refused("503 Service Unavailable", "store", "the database isn't open");
+        return refused(
+            "503 Service Unavailable",
+            "store",
+            "the database isn't open",
+        );
     };
     let group = {
         let conn = db.lock();
@@ -355,26 +418,59 @@ fn add(who: &Who, body: &[u8]) -> CliResponse {
         return CliResponse::ok_json(v.to_string());
     };
     let Some(server_id) = crate::boot_status::server_id() else {
-        return refused("503 Service Unavailable", "no_server_id", "this server has no server id yet, so Home rows can't name it");
+        return refused(
+            "503 Service Unavailable",
+            "no_server_id",
+            "this server has no server id yet, so Home rows can't name it",
+        );
     };
     let address = format!("{}::{server_id}", t.handle);
     let label = k2_core::workspace::display::agent_display_name(&t.path);
-    let label = if label.trim().is_empty() { t.handle.clone() } else { label };
+    let label = if label.trim().is_empty() {
+        t.handle.clone()
+    } else {
+        label
+    };
     let now = chrono::Utc::now().timestamp_millis();
     let placed = {
         let conn = db.lock();
-        homes_sync::place_agent_row(&conn, &person, &group.id, &address, &label, Some(&t.id), now)
+        homes_sync::place_agent_row(
+            &conn,
+            &person,
+            &group.id,
+            &address,
+            &label,
+            Some(&t.id),
+            now,
+        )
     };
     match placed {
         Err(e) => refused("500 Internal Server Error", "store", e),
-        Ok(Placement::NoSuchGroup) => refused("404 Not Found", "not_found", format!("the Home group '{}' is gone", group.name)),
-        Ok(Placement::AlreadyThere) => CliResponse::ok_json(json!({ "ok": true, "changed": false, "group": gv, "workspace": t.handle }).to_string()),
+        Ok(Placement::NoSuchGroup) => refused(
+            "404 Not Found",
+            "not_found",
+            format!("the Home group '{}' is gone", group.name),
+        ),
+        Ok(Placement::AlreadyThere) => CliResponse::ok_json(
+            json!({ "ok": true, "changed": false, "group": gv, "workspace": t.handle }).to_string(),
+        ),
         Ok(Placement::Placed { cursor }) => {
-            let _ = crate::session_events::emit(SessionEvent::HomesChanged { person: person.clone(), cursor });
+            let _ = crate::session_events::emit(SessionEvent::HomesChanged {
+                person: person.clone(),
+                cursor,
+            });
             if let (Who::Agent { project_id, .. }, Some(i)) = (who, instance.as_deref()) {
-                record(project_id, i, EVENT_HOME, &format!("{} in Home group '{}'", t.handle, group.name));
+                record(
+                    project_id,
+                    i,
+                    EVENT_HOME,
+                    &format!("{} in Home group '{}'", t.handle, group.name),
+                );
             }
-            CliResponse::ok_json(json!({ "ok": true, "changed": true, "group": gv, "workspace": t.handle }).to_string())
+            CliResponse::ok_json(
+                json!({ "ok": true, "changed": true, "group": gv, "workspace": t.handle })
+                    .to_string(),
+            )
         }
     }
 }

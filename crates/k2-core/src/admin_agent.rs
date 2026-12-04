@@ -220,7 +220,10 @@ pub const TABLE: &[Row] = &[
     direct("access:gardens_manage", &["gardens.manage", "gardens.manage-off"]),
     direct("access:compute_operate", &["compute.operate", "compute.operate-off"]),
     direct("access:apps_build", &["apps.build", "apps.build-off"]),
-    direct("access:apps_manage_full", &["apps.manage-full", "apps.manage-full-off"]),
+    // "…and manage them end to end" lets the agent raise its Apps' budgets,
+    // quotas and egress itself: money and quota (the Steward's 5), so an
+    // owner card. Off is direct.
+    row("access:apps_manage_full", CardOnly, Direct, &["apps.manage-full", "apps.manage-full-off"]),
     direct("access:app_users", &["apps.manage-users", "apps.manage-users-off"]),
     direct("access:app_core", &["apps.core", "apps.core-off"]),
     // Steward 12-04 (5): managing nodes spends money (grants, budgets,

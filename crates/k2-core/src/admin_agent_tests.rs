@@ -140,7 +140,6 @@ fn the_default_policy_is_direct_with_the_stewards_owner_cards() {
         "access:gardens_manage",
         "access:compute_operate",
         "access:apps_build",
-        "access:apps_manage_full",
         "access:app_users",
         "access:app_core",
         "access:org_chart_manage",
@@ -166,6 +165,7 @@ fn the_default_policy_is_direct_with_the_stewards_owner_cards() {
         "access:vault_manage",
         "access:compute",
         "access:compute_manage",
+        "access:apps_manage_full",
         "access:apps_open",
         "dns-manage",
         "mail-manage",
@@ -470,7 +470,7 @@ fn dump(conn: &Connection) -> std::collections::BTreeMap<String, Vec<String>> {
 fn migration_0341_changes_no_existing_row() {
     let conn = Connection::open(":memory:").expect("memory db");
     conn.execute_batch("PRAGMA foreign_keys = ON;").expect("fk");
-    crate::db::run_migrations_through(&conn, Some("0339_card_tiers")).expect("through 0339");
+    crate::db::run_migrations_through(&conn, Some("0347_mail_send_cards")).expect("through 0347, the migration before 0341");
     for (id, fence) in [("w1", "fence"), ("w2", "off")] {
         conn.execute(
             "INSERT INTO projects (id, name, path, handle, isolation_mode, agents_can_request_permissions, agents_can_manage_org_chart) VALUES (?1, ?1, ?2, ?1, ?3, 1, 1)",

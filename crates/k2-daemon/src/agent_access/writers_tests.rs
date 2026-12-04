@@ -16,6 +16,7 @@ const REVIEWED: &[(&str, usize, &str)] = &[
     ("sql/ops.rs", 1, "persist_db_access: /cli/db/create (db_create_door), /v1/w/<ws>/db (db_access_raise), an App's db connect (below)"),
     ("sql/versions_access.rs", 1, "db_upgrade through /cli/agent-access/set (sidecar_routes)"),
     ("agent_access/hire_gate.rs", 1, "a hire's dbAccess, after the gate in the hire step"),
+    ("admin_agent/setup.rs", 1, "the Owner's checked setup step turns Kessel's \"Manage the org chart\" OFF (a tightening, C-5.4); it never turns a switch on"),
     ("first_run_grants.rs", 8, "write_on: Kessel passing on what it holds to its Chief of Staff (an agent's pass-on); a person's grants go through person_on's gate"),
     ("permission/actions/postal.rs", 1, "postal.link-p5: the gate on the card's confirm before anything is linked"),
     ("apps/access.rs", 2, "the one App switch writer (set_switches) itself"),

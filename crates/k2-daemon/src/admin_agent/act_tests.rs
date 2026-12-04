@@ -14,10 +14,9 @@ use serde_json::{json, Value};
 
 use super::super::fixture_tests::*;
 use super::super::provenance::{self, Input};
-use super::super::routes::{self, Request};
+use super::super::routes;
 use super::super::{fence_box, AdminAgentCaller};
 use super::*;
-use crate::routes::dispatcher::Ingress;
 use crate::sidecar_routes::Caller;
 
 struct World {
@@ -369,7 +368,7 @@ fn enabled_heartbeats(path: &str) -> Vec<String> {
 fn pause_turns_a_managed_agents_heartbeats_off() {
     let w = world();
     let b_path = crate::sidecar_routes::workspace_by_id(&w.b).expect("b").path;
-    k2_core::heartbeats::k2_heartbeat_add(b_path.clone(), "triage".into(), "heartbeat".into(), r#"{"interval_secs":3600}"#.into()).expect("a heartbeat");
+    k2_core::heartbeats::k2_heartbeat_add(b_path.clone(), "triage".into(), "daily".into(), r#"{"time":"07:00"}"#.into()).expect("a heartbeat");
     assert_eq!(enabled_heartbeats(&b_path), vec!["triage".to_string()]);
     let (s, v) = act_as(pause, &w.me, json!({ "workspace": w.b, "why": "it keeps failing its builds" }));
     assert_eq!(s, 200, "{v}");
@@ -395,7 +394,7 @@ fn hire_makes_an_agent_with_no_switches_inside_the_guards() {
     let inside = std::path::Path::new(&w.kes_path).join("helper").to_string_lossy().to_string();
     let (s, v) = act_as(super::hire, &w.me, json!({ "dir": inside, "why": "a helper", "source": "person" }));
     assert_eq!((s, code(&v)), (409, "admin_hire_nested"), "{v}");
-    let dir = w._e.home.path().join("hired-one").to_string_lossy().to_string();
+    let dir = w._e.home.path().join("k2-agents").join("hired-one").to_string_lossy().to_string();
     let (s, v) = act_as(super::hire, &w.me, json!({ "dir": dir, "why": "a helper" }));
     assert_eq!((s, code(&v)), (400, code::SOURCE_REQUIRED), "{v}");
     let (s, v) = act_as(super::hire, &w.me, json!({ "dir": "relative/path", "why": "x", "source": "person" }));

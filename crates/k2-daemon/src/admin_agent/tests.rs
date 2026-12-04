@@ -239,6 +239,15 @@ fn nothing_it_does_itself_is_about_money() {
                 continue;
             }
             let Some(id) = r.catalog.get(i) else { continue };
+            // Words that name money only to say it stays with the owner
+            // ("New caps, open services and bigger budgets still wait for
+            // the owner"): not a grant of it.
+            if *id == "apps.build" {
+                let ws = &crate::permission::actions::find(id).expect("apps.build").spec.words;
+                let w = format!("{} {} {}", ws.setting, ws.what_changes, ws.consequences);
+                assert!(w.contains("bigger budgets still wait for the owner"), "apps.build's words changed: read them again for money: {w}");
+                continue;
+            }
             let reg = crate::permission::actions::find(id).unwrap_or_else(|| panic!("{} names {id}, which isn't in the catalog", r.writer));
             let w = &reg.spec.words;
             let walls: Vec<&str> = reg.spec.walls.iter().map(|w| w.route_prefix).collect();

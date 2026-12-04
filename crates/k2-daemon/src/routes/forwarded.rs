@@ -10,11 +10,15 @@
 //! this daemon trusts put it there. Otherwise the request is answered as
 //! what its own connection says: its own `Host` header, its own peer.
 //!
-//! An https claim is the exception, because it can only make an answer
-//! stricter: it marks the sign-in cookie `Secure` ([`Facts::secure`]) and
-//! narrows which Origin the cookie gate accepts. A browser never adds
-//! `X-Forwarded-Proto`, so a false claim on plain http only costs the
-//! claimant their own cookie. It counts whoever sent it.
+//! An https claim (`X-Forwarded-Proto` / `Forwarded: proto=`) counts only
+//! when vouched for too (0.47.0, Kessel Steward ruling 4): it decides the
+//! cookie's name (`__Host-` or plain), its `Secure`, which cookie name is
+//! read and the Origin scheme the cookie gate accepts, so an unsigned one
+//! decides nothing. Where nobody vouches, [`Facts::secure`] takes the
+//! stricter answer from what the daemon knows itself: every request on the
+//! tunnel came through the edge, which serves https only, and a `Host`
+//! under one of the box zones is an https name (Steward S3). No redirect
+//! or URL the daemon builds reads the scheme claim.
 //!
 //! Who counts ([`Facts::voucher`]):
 //!
@@ -118,12 +122,17 @@ impl<'a> Facts<'a> {
         self.ingress == Ingress::Tunnel { tls: TlsOrigin::Daemon }
     }
 
-    /// Whether to treat the request as https: the connection's own TLS, or
-    /// an https claim from anyone (it can only make the answer stricter;
-    /// module doc). Drives the cookie's `Secure` attribute (and so its
-    /// `__Host-` name) and narrows the cookie gate's Origins.
+    /// Whether to treat the request as https (module doc): the connection's
+    /// own TLS, any request on the tunnel (the edge serves https only), a
+    /// `Host` under one of the box zones, or an https claim from a hop this
+    /// daemon vouches for. Drives the session cookie's name and `Secure`,
+    /// which name is read, and the cookie gate's Origin scheme. An unsigned
+    /// claim decides none of them; without one, the stricter answer.
     pub(crate) fn secure(&self, headers_blob: &str) -> bool {
-        self.own_tls() || claims_https(headers_blob)
+        self.own_tls()
+            || matches!(self.ingress, Ingress::Tunnel { .. })
+            || host_under_box_zone(headers_blob)
+            || (self.vouched() && claims_https(headers_blob))
     }
 
     /// The first `X-Forwarded-Host` value (lowercase), only when vouched
@@ -180,6 +189,14 @@ pub(crate) fn claims_https(headers_blob: &str) -> bool {
         }
     }
     false
+}
+
+/// Whether the request's own `Host` (port dropped, any case, a trailing
+/// dot ignored) is a box zone or a name under one: an https-only name.
+fn host_under_box_zone(headers_blob: &str) -> bool {
+    let Some(h) = super::http::extract_host(head(headers_blob)) else { return false };
+    let h = super::http::host_no_port(h.trim()).trim_end_matches('.').to_ascii_lowercase();
+    !h.is_empty() && k2_core::hosts::BOX_NAME_ZONES.iter().any(|z| h == *z || h.ends_with(&format!(".{z}")))
 }
 
 /// The first `X-Forwarded-Host` value, lowercase, first entry of a list.

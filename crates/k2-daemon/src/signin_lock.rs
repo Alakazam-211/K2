@@ -271,7 +271,7 @@ pub fn app_login_headers(r: &crate::skin_routes::SkinLoginReply, account: Option
     }
     if let Some(t) = r.token.as_deref().filter(|t| !t.is_empty()) {
         let max_age = k2_core::connect_users::session_ttl_days().saturating_mul(86_400);
-        extra.push_str(&format!("Set-Cookie: {}\r\n", crate::routes::http::skin_session_cookie_set_value(t, secure, max_age)));
+        extra.push_str(&crate::routes::http::skin_session_cookie_set_lines(t, secure, max_age, crate::routes::http::legacy_names_open()));
         if let Some(a) = account {
             extra.push_str(&set_cookie_line(Door::App, a, secure));
         }

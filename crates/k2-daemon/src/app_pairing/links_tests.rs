@@ -112,17 +112,21 @@ fn an_edge_name_in_either_host_list_never_gets_a_link_file() {
     let zone = k2_core::hosts::BOX_NAME_ZONES[0];
     let edge = format!("jobs.app.{zone}");
     let own = format!("jobs.box.{zone}");
+    let bare = format!("app.{zone}");
     let files = LinkFiles {
         ios: vec!["ABCDE12345.com.jobs.app".into()],
-        android: Vec::new(),
+        android: sample("links-edge-android", &own).android,
         paths: Vec::new(),
-        hosts: vec![edge.clone(), own.clone()],
+        hosts: vec![edge.clone(), own.clone(), bare.clone()],
     };
     set_files(id, Some(files));
     let ok = |h: &str| answer_on(true, id, "GET", AASA, Some(h));
+    let assets = |h: &str| answer_on(true, id, "GET", ASSETLINKS, Some(h));
     assert!(ok(&own).is_some(), "the App's own host gets the link-file setting's AASA");
-    for h in [edge.clone(), edge.to_ascii_uppercase(), format!("{edge}."), format!("{edge}:443")] {
+    assert!(assets(&own).is_some(), "and its assetlinks.json");
+    for h in [edge.clone(), edge.to_ascii_uppercase(), format!("{edge}."), format!("{edge}:443"), bare.clone()] {
         assert!(ok(&h).is_none(), "files.hosts lists {h}, an edge name");
+        assert!(assets(&h).is_none(), "no assetlinks.json on {h}, an edge name");
     }
     set_files(id, None);
     let mut pair = sample(id, &edge);

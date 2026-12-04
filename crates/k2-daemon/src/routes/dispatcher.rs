@@ -1270,8 +1270,8 @@ async fn handle_one_request(
     // header detection must run while the request head is still borrowed.
     // 0.46.20: one reader for forwarded headers (`super::forwarded`): a
     // forwarded host or client address counts only from a proxy this daemon
-    // trusts (on the tunnel, a verified edge signature); an https claim can
-    // only make the cookie stricter and always counts.
+    // trusts (on the tunnel, a verified edge signature), and so does an
+    // https claim (0.47.0); without one, the stricter answer (forwarded.rs).
     let trusted_proxies = trusted_proxies_from_env();
     let forwarded = super::forwarded::Facts::new(ingress, peer_ip(stream), &trusted_proxies);
     let request_secure = forwarded.secure(&req);

@@ -121,16 +121,20 @@ pub struct Ctx {
 /// the server SDK's `guestFrom` and `@k2/supabase` read it first).
 pub const SESSION_COOKIE: &str = "__Host-k2_skin_session";
 
-/// The App session cookie's name before 0.47.0, still read while
-/// `routes::http::LEGACY_NAMES_ON_HTTPS` is on, and only when the request
-/// has no [`SESSION_COOKIE`]. Never set any more.
+/// The App session cookie's name before 0.47.0: while the window is open
+/// (`k2_core::cookie_window`) it is set beside [`SESSION_COOKIE`] and read
+/// only when the request has no [`SESSION_COOKIE`].
 pub const PLAIN_SESSION_COOKIE: &str = "k2_skin_session";
 
-/// The App session cookie's value: [`SESSION_COOKIE`], else (the legacy
-/// window open) [`PLAIN_SESSION_COOKIE`].
+/// The App session cookie's value: [`SESSION_COOKIE`], else (the window
+/// open) [`PLAIN_SESSION_COOKIE`].
 pub fn session_cookie(req: &DoorRequest) -> Option<String> {
-    req.cookie(SESSION_COOKIE)
-        .or_else(|| crate::routes::http::LEGACY_NAMES_ON_HTTPS.then(|| req.cookie(PLAIN_SESSION_COOKIE)).flatten())
+    session_cookie_in(req, crate::routes::http::legacy_names_open())
+}
+
+/// [`session_cookie`] with the window given (`legacy_open`).
+pub fn session_cookie_in(req: &DoorRequest, legacy_open: bool) -> Option<String> {
+    req.cookie(SESSION_COOKIE).or_else(|| legacy_open.then(|| req.cookie(PLAIN_SESSION_COOKIE)).flatten())
 }
 
 /// The publishable key's prefix (PRD §4): not a secret, it names the App
@@ -650,15 +654,18 @@ fn norm_origin(o: &str) -> String {
     o.trim().trim_end_matches('/').to_ascii_lowercase()
 }
 
-/// May a browser at `origin` call this App's doors? Its own host (the
-/// request's `Host`, either scheme) or a listed origin. `Some(true)`: a
-/// listed origin (the answer echoes it for CORS).
+/// May a browser at `origin` call this App's doors? Its own exact host
+/// (the request's `Host`) over https, over http only when that host is a
+/// local or LAN one ([`local_or_lan_host`]: an App on a box with no TLS),
+/// or a listed origin. `Some(_)`: a listed origin (the answer echoes it
+/// for CORS). An http Origin for a public host is refused: the public host
+/// is https, so such a page is not the App's (Kessel Steward ruling 6).
 pub fn origin_allowed(cfg: &DoorConfig, req: &DoorRequest) -> Result<Option<String>, DoorAnswer> {
     let Some(origin) = req.header("origin") else { return Ok(None) };
     let o = norm_origin(origin);
     if let Some(host) = req.header("host") {
         let h = host.trim().to_ascii_lowercase();
-        if o == format!("https://{h}") || o == format!("http://{h}") {
+        if o == format!("https://{h}") || (o == format!("http://{h}") && local_or_lan_host(&h)) {
             return Ok(None);
         }
     }
@@ -666,6 +673,32 @@ pub fn origin_allowed(cfg: &DoorConfig, req: &DoorRequest) -> Result<Option<Stri
         return Ok(Some(origin.trim().to_string()));
     }
     Err(refuse(403, "origin_not_allowed", format!("{origin} may not call this App's data doors"), Some(concat!("the owner lists it: ", k2_core::cli_name!(), " app compat set <app> origins add <origin>"))))
+}
+
+/// A `Host` (with or without a port) that only a local or LAN browser
+/// reaches over plain http: `localhost`, a `.local` name, or an IP literal
+/// that is loopback, private (RFC 1918 / unique local) or link-local.
+pub fn local_or_lan_host(host: &str) -> bool {
+    let h = host.trim().to_ascii_lowercase();
+    let bare = if let Some(rest) = h.strip_prefix('[') {
+        rest.split(']').next().unwrap_or("").to_string()
+    } else {
+        match h.rsplit_once(':') {
+            Some((name, port)) if !name.contains(':') && port.bytes().all(|b| b.is_ascii_digit()) => name.to_string(),
+            _ => h.clone(),
+        }
+    };
+    if bare == "localhost" || bare.ends_with(".localhost") || bare.ends_with(".local") {
+        return true;
+    }
+    match bare.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V4(v4)) => v4.is_loopback() || v4.is_private() || v4.is_link_local(),
+        Ok(std::net::IpAddr::V6(v6)) => {
+            let first = v6.segments()[0];
+            v6.is_loopback() || (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80
+        }
+        Err(_) => false,
+    }
 }
 
 fn cors(a: DoorAnswer, origin: &Option<String>) -> DoorAnswer {

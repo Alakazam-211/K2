@@ -732,15 +732,14 @@ enum OriginRefusal {
 ///    `Origin: null` on POST, and `Sec-Fetch-Site: same-origin` vouches for
 ///    it; sandboxed frames, `data:` URLs and cross-site redirects (the
 ///    other sources of `null`) get `cross-site` and fail rule 2.
-/// 5. **Neither header present: allowed.** This is the server-caller
-///    rule. Every current browser sends `Origin` on every non-GET/HEAD
-///    request and on every WebSocket handshake, so a request with neither
-///    signal is not a browser and cannot be carrying a victim's cookie. A
-///    customer's own backend (BFF) that logs in through `/login` and
-///    replays the `k2_skin_ui` cookie server-side, or `curl`, keeps
-///    working, cookie or not. (The helper never accepts a browser
-///    `Authorization` header, so "Bearer-only" callers have nothing to
-///    reach here; BYO backends call the daemon directly with their pass.)
+/// 5. **Neither header present:** allowed only without this helper's
+///    session cookie (a server caller, `curl`, a `/login` POST). A request
+///    that carries the cookie is cookie-authenticated, and one of those
+///    with no `Origin` is refused (0.47.0, Kessel Steward ruling 2), with
+///    or without fetch headers. A customer's own backend (BFF) that replays
+///    the cookie server-side sends this App's own `Origin` with it. No SDK
+///    replays it (the server SDK sends the person's pass to the daemon as
+///    a bearer), so no window allowance is kept for it.
 fn check_request_origin(head: &str) -> Result<(), OriginRefusal> {
     let origins = header_values(head, "origin");
     let sec_fetch = header_values(head, "sec-fetch-site");
@@ -757,9 +756,10 @@ fn check_request_origin(head: &str) -> Result<(), OriginRefusal> {
         }
     }
     let Some(origin) = origins.first() else {
-        // Rule 5 (no browser signal at all: a server caller) passes; a
-        // browser's request with no Origin doesn't (rule 2).
-        return if sec_fetch.is_empty() { Ok(()) } else { Err(OriginRefusal::MissingOrigin) };
+        // Rule 5: no browser signal at all and no session cookie (a server
+        // caller) passes; a browser's request (rule 2) or one riding the
+        // session cookie with no Origin doesn't.
+        return if sec_fetch.is_empty() && !carries_session_cookie(head) { Ok(()) } else { Err(OriginRefusal::MissingOrigin) };
     };
     if origin.eq_ignore_ascii_case("null") {
         return if sec_fetch.is_empty() {
@@ -777,6 +777,12 @@ fn check_request_origin(head: &str) -> Result<(), OriginRefusal> {
     } else {
         Err(OriginRefusal::ForeignOrigin)
     }
+}
+
+/// Whether the request carries this helper's session cookie, under either
+/// name: it is then cookie-authenticated, whatever scheme it came in on.
+fn carries_session_cookie(head: &str) -> bool {
+    [SECURE_COOKIE_NAME, COOKIE_NAME].iter().any(|n| extract_cookie(head, n).is_some())
 }
 
 /// True when `origin` is exactly `<scheme>://<host>` for this request.
@@ -2532,6 +2538,15 @@ mod tests {
             Err(OriginRefusal::MissingOrigin)
         );
         assert_eq!(ok(&format!("{h}Origin: https://a.b.k2.dev\r\nSec-Fetch-Site: same-origin\r\n")), Ok(()));
+        // Ruling 2: a write riding the session cookie with no Origin is
+        // refused even with no fetch headers at all; without the cookie (a
+        // server caller, /login) it still passes.
+        for cookie in ["Cookie: __Host-k2_skin_ui=abc\r\n", "Cookie: k2_skin_ui=abc\r\n", "Cookie: a=1; __Host-k2_skin_ui=abc; b=2\r\n"] {
+            assert_eq!(ok(&format!("{h}{cookie}")), Err(OriginRefusal::MissingOrigin), "{cookie:?}");
+            assert_eq!(ok(&format!("{h}{cookie}Origin: https://a.b.k2.dev\r\n")), Ok(()), "{cookie:?} with its Origin");
+        }
+        assert_eq!(ok(h), Ok(()), "no cookie, no browser headers: a server caller");
+        assert_eq!(ok(&format!("{h}Cookie: other=1\r\n")), Ok(()), "another cookie is not this helper's session");
         assert_eq!(
             ok(&format!("{h}Sec-Fetch-Site: same-site\r\n")),
             Err(OriginRefusal::SecFetchSiteForeign)
@@ -2564,9 +2579,10 @@ mod tests {
             Err(OriginRefusal::SecFetchSiteForeign)
         );
         assert_eq!(ok(&format!("{h}Origin: null\r\nSec-Fetch-Site: same-origin\r\n")), Ok(()));
-        // Server-caller rule: no browser signal at all → allowed.
+        // Server-caller rule: no browser signal and no session cookie → allowed;
+        // with the cookie, an Origin is needed (ruling 2).
         assert_eq!(ok(h), Ok(()));
-        assert_eq!(ok(&format!("{h}Cookie: k2_skin_ui=abc\r\n")), Ok(()));
+        assert_eq!(ok(&format!("{h}Cookie: k2_skin_ui=abc\r\n")), Err(OriginRefusal::MissingOrigin));
     }
 
     #[test]
@@ -2690,8 +2706,11 @@ mod tests {
                         } else {
                             r#"{"ok":true}"#.to_string()
                         };
+                        // A request naming `passthrough` gets an upstream
+                        // `__Host-` cookie to carry back unchanged.
+                        let upstream_cookie = if line.contains("passthrough") { STUB_HOST_COOKIE_LINE } else { "" };
                         format!(
-                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: *\r\nAccess-Control-Allow-Credentials: true\r\nX-Stub: yes\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Expose-Headers: *\r\nAccess-Control-Allow-Credentials: true\r\nX-Stub: yes\r\n{upstream_cookie}{}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                             k2_core::frame_policy::CONNECT_HEADER_LINES,
                             body.len()
                         )
@@ -2829,6 +2848,9 @@ mod tests {
             "Origin: http://app.acme.k2.dev\r\n",
             // A browser's write with no Origin (0.47.0, E5).
             "Sec-Fetch-Site: same-origin\r\n",
+            // A write riding the session cookie with no Origin and no fetch
+            // headers at all (ruling 2).
+            "",
         ];
         for (m, p) in &routes {
             for bad in foreign_cases {
@@ -2877,6 +2899,31 @@ mod tests {
         assert_eq!(unknown.body, CROSS_ORIGIN_REFUSED_JSON);
     }
 
+    /// An upstream `__Host-` Set-Cookie line, for the pass-through test.
+    const STUB_HOST_COOKIE_LINE: &str = "Set-Cookie: __Host-k2_skin_session=k2skn_up.v; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=600\r\n";
+
+    /// Ruling 3, the seam in this repo: the helper hands an upstream
+    /// `__Host-` Set-Cookie to the browser byte for byte (no `Domain`
+    /// added, `Path=/` kept). The edge in front of it is another repo's.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn an_upstream_host_cookie_passes_through_unchanged() {
+        let stub = start_stub().await;
+        let helper = start_helper(stub.port).await;
+        let cookie = login(helper).await;
+        let r = send(
+            helper,
+            "POST",
+            "/cli/thread/post?addr=room&passthrough=1",
+            &format!("Host: {APP}\r\n{cookie}{SAME}"),
+            r#"{"addr":"room","text":"hi"}"#,
+        )
+        .await;
+        assert_eq!(r.status, 200, "{}", r.body);
+        let want = STUB_HOST_COOKIE_LINE.trim_end_matches("\r\n");
+        let lines: Vec<&str> = r.head.split("\r\n").filter(|l| l.to_ascii_lowercase().starts_with("set-cookie:")).collect();
+        assert_eq!(lines, [want], "{}", r.head);
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn skin_gateway_same_origin_writes_reach_upstream_without_cors() {
         let stub = start_stub().await;
@@ -2885,8 +2932,6 @@ mod tests {
             SAME.to_string(),
             "Origin: https://app.acme.k2.dev:443\r\nSec-Fetch-Site: same-origin\r\n".to_string(),
             "Origin: null\r\nSec-Fetch-Site: same-origin\r\n".to_string(),
-            // Server-caller rule: no Origin and no Sec-Fetch-Site.
-            String::new(),
         ];
         for (m, p) in mutating_routes() {
             if p == "/login" || p == "/logout" || p == "/cli/skin/password/change" {

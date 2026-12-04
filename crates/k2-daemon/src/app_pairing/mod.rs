@@ -169,8 +169,9 @@ pub fn pairing_hosts(service_id: &str) -> Vec<String> {
 /// only holds that line if either rule ever changes.
 pub(crate) fn under_an_app_edge(host: &str) -> bool {
     let h = host.trim().trim_end_matches('.').to_ascii_lowercase();
-    h.ends_with(k2_core::hosts::WEB_APP_HOST_SUFFIX)
-        || k2_core::hosts::BOX_NAME_ZONES.iter().any(|z| h.ends_with(&format!(".app.{z}")))
+    h == k2_core::hosts::APP_ZONE
+        || h.ends_with(k2_core::hosts::WEB_APP_HOST_SUFFIX)
+        || k2_core::hosts::BOX_NAME_ZONES.iter().any(|z| h == format!("app.{z}") || h.ends_with(&format!(".app.{z}")))
 }
 
 /// The hosts pairing serves on for `cfg`: its `hosts` (when set) that are
@@ -388,6 +389,12 @@ mod tests {
             }
         }
         assert!(under_an_app_edge(&format!("rosson.{app}")));
+        // The bare edge zone itself is an edge name too.
+        assert!(under_an_app_edge(app), "{app}");
+        for z in k2_core::hosts::BOX_NAME_ZONES {
+            assert!(under_an_app_edge(&format!("app.{z}")), "app.{z}");
+            assert!(under_an_app_edge(&format!("APP.{z}.")), "APP.{z}.");
+        }
         assert!(!under_an_app_edge("shop.example.com"));
         assert!(!under_an_app_edge("app.example.com"));
     }

@@ -81,6 +81,12 @@ fn is_write(method: &str) -> bool {
     !matches!(method, "GET" | "HEAD" | "OPTIONS")
 }
 
+/// The App session pass in a `Cookie` header: [`SESSION_COOKIE`], else
+/// (the window open, `legacy_open`) [`PLAIN_SESSION_COOKIE`].
+pub fn session_in_cookie(cookie: &str, legacy_open: bool) -> Option<&str> {
+    cookie_value(cookie, SESSION_COOKIE).or_else(|| legacy_open.then(|| cookie_value(cookie, PLAIN_SESSION_COOKIE)).flatten())
+}
+
 /// Does `origin` match the host the request was sent to, or a listed one?
 pub fn origin_ok(origin: &str, host: Option<&str>, listed: &[String]) -> bool {
     let o = origin.trim().trim_end_matches('/');
@@ -159,10 +165,7 @@ pub fn resolve(app: &AppFacts, b: &DoorConfig, via: Via, r: &ReqAuth, look: &Loo
         return Err(StorageError::invalid_jwt("invalid credential"));
     }
     // 3. The session cookie (the public host only: the link carries none).
-    let session = r.cookie.as_deref().and_then(|c| {
-        cookie_value(c, SESSION_COOKIE)
-            .or_else(|| crate::routes::http::LEGACY_NAMES_ON_HTTPS.then(|| cookie_value(c, PLAIN_SESSION_COOKIE)).flatten())
-    });
+    let session = r.cookie.as_deref().and_then(|c| session_in_cookie(c, crate::routes::http::legacy_names_open()));
     if let Some(pass) = session {
         if via == Via::Public && is_write(&r.method) {
             let ok = r.origin.as_deref().is_some_and(|o| origin_ok(o, r.host.as_deref(), &b.origins));
@@ -460,6 +463,16 @@ mod tests {
             let e = run(&bind(), via, r, Some(pass("svc-jobs")), Some(key_row("svc-jobs", &["service"]))).expect_err("forged claims");
             assert_eq!(e.code, "InvalidJWT", "{via:?}: {e}");
         }
+    }
+
+    #[test]
+    fn storage_reads_the_plain_cookie_only_while_the_window_is_open() {
+        let plain = "a=1; k2_skin_session=k2skn_old";
+        let both = "k2_skin_session=k2skn_old; __Host-k2_skin_session=k2skn_new";
+        assert_eq!(session_in_cookie(plain, true), Some("k2skn_old"));
+        assert_eq!(session_in_cookie(plain, false), None, "window closed: never the plain name");
+        assert_eq!(session_in_cookie(both, true), Some("k2skn_new"));
+        assert_eq!(session_in_cookie(both, false), Some("k2skn_new"));
     }
 
     #[test]

@@ -346,6 +346,38 @@ fn origins_are_the_host_itself_or_listed() {
     assert_eq!(origin_allowed(&cfg, &r(Some("https://admin.example.com"))).unwrap().as_deref(), Some("https://admin.example.com"));
     let a = origin_allowed(&cfg, &r(Some("https://evil.example"))).unwrap_err();
     assert_eq!((a.status, code(&a)), (403, "origin_not_allowed".into()));
+    // Ruling 6: the public host is https, so an http Origin for it is not
+    // the App's page.
+    let a = origin_allowed(&cfg, &r(Some("http://shop.example"))).unwrap_err();
+    assert_eq!((a.status, code(&a)), (403, "origin_not_allowed".into()), "http Origin for a public host");
+}
+
+#[test]
+fn an_http_origin_counts_only_for_a_local_or_lan_host() {
+    let cfg = cfg_for("o", "shop");
+    let at = |host: &str, origin: &str| origin_allowed(&cfg, &req("GET", &[("host", host), ("origin", origin)]));
+    for host in ["192.168.1.20:8080", "10.0.0.5", "127.0.0.1:38480", "localhost:5173", "shop.local", "[fd00::5]:8080", "[::1]:80"] {
+        assert_eq!(at(host, &format!("http://{host}")).unwrap(), None, "{host}: an App on a box with no TLS");
+        assert_eq!(at(host, &format!("https://{host}")).unwrap(), None, "{host} over https");
+    }
+    for host in ["shop.example", "jobs.box.k2.dev", "8.8.8.8", "172.32.0.1", "shop.example:8080"] {
+        assert!(at(host, &format!("http://{host}")).is_err(), "{host}: public, so https only");
+        assert_eq!(at(host, &format!("https://{host}")).unwrap(), None, "{host} over https");
+    }
+    // Only the exact host: another LAN host is not this App.
+    assert!(at("192.168.1.20:8080", "http://192.168.1.21:8080").is_err());
+    assert!(at("192.168.1.20:8080", "http://192.168.1.20:8081").is_err());
+}
+
+#[test]
+fn the_plain_session_cookie_counts_only_while_the_window_is_open() {
+    let both = req("GET", &[("cookie", "k2_skin_session=k2skn_old; __Host-k2_skin_session=k2skn_new")]);
+    let plain = req("GET", &[("cookie", "k2_skin_session=k2skn_old")]);
+    for open in [true, false] {
+        assert_eq!(session_cookie_in(&both, open).as_deref(), Some("k2skn_new"), "the __Host- name wins (open: {open})");
+    }
+    assert_eq!(session_cookie_in(&plain, true).as_deref(), Some("k2skn_old"), "window open: the plain name is read");
+    assert_eq!(session_cookie_in(&plain, false), None, "window closed: the plain name is never read");
 }
 
 /// On an App's public host the door serves its requests one after another

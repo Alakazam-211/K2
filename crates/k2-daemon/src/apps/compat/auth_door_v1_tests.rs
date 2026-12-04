@@ -669,3 +669,28 @@ fn a_key_set_password_works_as_given_only_when_the_owner_says_so() {
     assert_eq!(a.status, 200, "{}", body(&a));
     assert_eq!(body(&sign_in("m@example.com", &must))["code"], "password_change_required", "and back to must-change");
 }
+
+/// Ruling 1: while the window is open a sign-in sets the pre-0.47.0 names
+/// too (an App on an older SDK reads only those), host-only like the
+/// `__Host-` ones; once it closes, only the `__Host-` names.
+#[test]
+fn sign_in_sets_the_plain_names_too_only_while_the_window_is_open() {
+    let names = |a: &DoorAnswer| -> Vec<String> {
+        a.headers
+            .iter()
+            .filter(|(k, _)| k.eq_ignore_ascii_case("set-cookie"))
+            .map(|(_, v)| {
+                let l = v.to_ascii_lowercase();
+                assert!(v.contains("; Path=/;") && v.contains("HttpOnly") && v.contains("Secure") && v.contains("SameSite=Lax"), "{v}");
+                assert!(!l.contains("domain="), "host-only: {v}");
+                v.split('=').next().unwrap_or("").to_string()
+            })
+            .collect()
+    };
+    let open = with_cookies_in(DoorAnswer::new(200), Some(("k2skn_p", "a.b.c", 600, 60)), true);
+    assert_eq!(names(&open), [SESSION_COOKIE, JWT_COOKIE, PLAIN_SESSION_COOKIE, PLAIN_JWT_COOKIE]);
+    assert!(open.headers.iter().any(|(_, v)| v.starts_with("k2_skin_session=k2skn_p;")), "{:?}", open.headers);
+    assert!(open.headers.iter().any(|(_, v)| v.starts_with("k2_skin_jwt=a.b.c;")), "{:?}", open.headers);
+    let closed = with_cookies_in(DoorAnswer::new(200), Some(("k2skn_p", "a.b.c", 600, 60)), false);
+    assert_eq!(names(&closed), [SESSION_COOKIE, JWT_COOKIE]);
+}

@@ -51,8 +51,10 @@ impl DoorRequest {
         })
     }
 
+    /// Anything but GET, HEAD and OPTIONS may change state (the daemon's
+    /// own rule, `routes::http::method_may_mutate`).
     pub fn is_write(&self) -> bool {
-        matches!(self.method.as_str(), "POST" | "PUT" | "PATCH" | "DELETE")
+        !matches!(self.method.to_ascii_uppercase().as_str(), "GET" | "HEAD" | "OPTIONS")
     }
 
     /// The query's pairs, percent-decoded (`+` is a space, as in a form).

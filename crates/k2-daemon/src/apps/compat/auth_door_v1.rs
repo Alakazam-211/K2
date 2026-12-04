@@ -136,16 +136,28 @@ fn principal_by_id(id: &str) -> Option<SkinPrincipal> {
 /// Host-only, like [`SESSION_COOKIE`] (0.47.0).
 pub const JWT_COOKIE: &str = "__Host-k2_skin_jwt";
 
-/// [`JWT_COOKIE`]'s name before 0.47.0: never set any more, only cleared.
+/// [`JWT_COOKIE`]'s name before 0.47.0: set beside it while the window is
+/// open (`k2_core::cookie_window`), and cleared with it.
 pub const PLAIN_JWT_COOKIE: &str = "k2_skin_jwt";
 
 /// Both session cookies on an answer: the pass (for the pass's life) and
 /// its JWT shape (for the token's, at most an hour) (`None`: clear both,
-/// and their pre-0.47.0 names with them).
+/// and their pre-0.47.0 names with them). While the window is open the
+/// pre-0.47.0 names are set too, the same values and attributes, for an
+/// App on an older SDK (Kessel Steward ruling 1).
 fn with_cookies(a: DoorAnswer, value: Option<(&str, &str, i64, i64)>) -> DoorAnswer {
+    with_cookies_in(a, value, crate::routes::http::legacy_names_open())
+}
+
+/// [`with_cookies`] with the window given (`legacy_open`).
+fn with_cookies_in(a: DoorAnswer, value: Option<(&str, &str, i64, i64)>, legacy_open: bool) -> DoorAnswer {
     match value {
         Some((pass, jwt, pass_age, jwt_age)) => {
-            a.header("Set-Cookie", cookie(SESSION_COOKIE, pass, pass_age)).header("Set-Cookie", cookie(JWT_COOKIE, jwt, jwt_age))
+            let a = a.header("Set-Cookie", cookie(SESSION_COOKIE, pass, pass_age)).header("Set-Cookie", cookie(JWT_COOKIE, jwt, jwt_age));
+            if !legacy_open {
+                return a;
+            }
+            a.header("Set-Cookie", cookie(PLAIN_SESSION_COOKIE, pass, pass_age)).header("Set-Cookie", cookie(PLAIN_JWT_COOKIE, jwt, jwt_age))
         }
         None => [SESSION_COOKIE, JWT_COOKIE, PLAIN_SESSION_COOKIE, PLAIN_JWT_COOKIE]
             .iter()

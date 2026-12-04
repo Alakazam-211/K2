@@ -188,9 +188,9 @@ pub(crate) fn extract_bearer(headers_blob: &str) -> Option<&str> {
 // Cookie value is the raw connect-users session token (same store as login).
 // CSRF: when the request authenticates ONLY via cookie, mutating methods
 // under /cli/* require `X-K2-Client: web` (or `X-K2-CSRF: web`). WebSocket
-// upgrades are GET and are exempt. Secure attribute is set only when the
-// request is HTTPS / X-Forwarded-Proto: https — omitted for local HTTP
-// Caddy (http://127.0.0.1) so phase 1–2 laptop dev can set the cookie.
+// upgrades are GET and are exempt. Secure (and the `__Host-` name) is set
+// only when the request is https by `forwarded::Facts::secure` — omitted
+// for local HTTP Caddy (http://127.0.0.1) so laptop dev can set the cookie.
 
 // ── Cookie names (0.47.0 edge go-live E5) ───────────────────────────────
 //
@@ -203,7 +203,7 @@ pub(crate) fn extract_bearer(headers_blob: &str) -> Option<&str> {
 //
 // Reading: the `__Host-` name first; the plain name only when the request
 // has no `__Host-` one. The plain name stays accepted on https for the
-// cookies set before 0.47.0 (see [`LEGACY_NAMES_ON_HTTPS`] for how long).
+// cookies set before 0.47.0, while [`legacy_names_open`] says so.
 // Either name is a cookie credential: the same CSRF and Origin gates run on
 // it (`cookie_only`), so an old name is accepted only behind the same rules.
 
@@ -212,7 +212,7 @@ pub(crate) fn extract_bearer(headers_blob: &str) -> Option<&str> {
 pub(crate) const SESSION_COOKIE_NAME: &str = "__Host-k2_session";
 
 /// The same session's cookie name over plain http, and its name before
-/// 0.47.0 on https ([`LEGACY_NAMES_ON_HTTPS`]).
+/// 0.47.0 on https ([`legacy_names_open`]).
 pub(crate) const PLAIN_SESSION_COOKIE_NAME: &str = "k2_session";
 
 /// App (skin) guest session cookie over https. Distinct from
@@ -223,16 +223,16 @@ pub(crate) const SKIN_SESSION_COOKIE_NAME: &str = "__Host-k2_skin_session";
 /// The App session cookie's name over plain http, and before 0.47.0.
 pub(crate) const PLAIN_SKIN_SESSION_COOKIE_NAME: &str = "k2_skin_session";
 
-/// Whether an https request may still sign in with a plain-named session
-/// cookie (one set before 0.47.0). Window: until the first release after
-/// every such cookie has expired. Nothing sets a plain name on https from
-/// 0.47.0 on, and a cookie's Max-Age is the session's life
-/// (`connect_users::session_ttl_days`, 7 days), so every plain
-/// cookie set by 0.46.x is gone that many days after its box upgrades.
-/// Closing it: set this to `false` in the release named in the retirement
-/// ledger (planned: 0.47.2, or the first 0.47.x at least 30 days after
-/// 0.47.0, whichever is later). Plain http keeps the plain name for good.
-pub(crate) const LEGACY_NAMES_ON_HTTPS: bool = true;
+/// Whether the plain (pre-0.47.0) session cookie names still count over
+/// https: read when the request has no `__Host-` one, and the App session
+/// cookie also set under its plain name ([`skin_session_cookie_set_lines`])
+/// for Apps on an older server SDK. One window for the daemon, the App
+/// door, its storage and both SDKs (`k2_core::cookie_window`): it ends by
+/// itself, the later of 0.47.2 and its date. Plain http keeps the plain
+/// name for good.
+pub(crate) fn legacy_names_open() -> bool {
+    k2_core::cookie_window::open()
+}
 
 /// The cookie name a session cookie is set under for a request that is
 /// (`secure`) or isn't https.
@@ -599,13 +599,13 @@ pub(crate) fn extract_cookie<'a>(headers_blob: &'a str, name: &str) -> Option<&'
 /// `Cookie: __Host-k2_session=<session_token>` (or the plain name; see
 /// [`read_session_cookie`]): the web SPA auth transport.
 pub(crate) fn extract_session_cookie(headers_blob: &str, secure: bool) -> Option<&str> {
-    read_session_cookie(headers_blob, SESSION_COOKIE_NAME, PLAIN_SESSION_COOKIE_NAME, secure, LEGACY_NAMES_ON_HTTPS)
+    read_session_cookie(headers_blob, SESSION_COOKIE_NAME, PLAIN_SESSION_COOKIE_NAME, secure, legacy_names_open())
 }
 
 /// `Cookie: __Host-k2_skin_session=<k2skn_…>` (or the plain name): Skin
 /// Host only (folded in [`effective_auth_query`], never via [`extract_token`]).
 pub(crate) fn extract_skin_session_cookie(headers_blob: &str, secure: bool) -> Option<&str> {
-    read_session_cookie(headers_blob, SKIN_SESSION_COOKIE_NAME, PLAIN_SKIN_SESSION_COOKIE_NAME, secure, LEGACY_NAMES_ON_HTTPS)
+    read_session_cookie(headers_blob, SKIN_SESSION_COOKIE_NAME, PLAIN_SKIN_SESSION_COOKIE_NAME, secure, legacy_names_open())
 }
 
 /// Every session cookie value the request carries, under any of the four
@@ -643,10 +643,10 @@ fn header_value_eq(headers_blob: &str, want_name: &str, want_value: &str) -> boo
 }
 
 // Whether a request is https is `super::forwarded::Facts::secure`: the
-// connection's own TLS, or an https claim (`X-Forwarded-Proto` /
-// `Forwarded: proto=`), which can only make the cookie stricter. Local
-// `http://127.0.0.1` dev gets no `Secure` cookie; the E2E splice and
-// anything behind a proxy that says https does.
+// connection's own TLS, the tunnel (the edge serves https only), a Host
+// under a box zone, or an https claim from a hop the daemon vouches for
+// (an unsigned claim decides nothing, 0.47.0). Local `http://127.0.0.1`
+// dev gets no `Secure` cookie.
 
 /// Build the `Set-Cookie` header **value** (no `Set-Cookie:` prefix) for a
 /// successful web login. `token` is the connect-user session token.
@@ -672,6 +672,24 @@ pub(crate) fn session_cookie_clear_lines(secure: bool) -> String {
 /// https, `k2_skin_session` over plain http.
 pub(crate) fn skin_session_cookie_set_value(token: &str, secure: bool, max_age_secs: i64) -> String {
     cookie_set_value(skin_session_cookie_name(secure), token, "Lax", secure, max_age_secs)
+}
+
+/// The `Set-Cookie:` lines (each with its CRLF) a sign-in to an App sends:
+/// [`skin_session_cookie_set_value`], and over https while `legacy_open`
+/// (the window, [`legacy_names_open`]) the same session under its plain
+/// name too, for an App whose server SDK reads only that name (Kessel
+/// Steward ruling 1). The plain one is host-only too: `Path=/`, no
+/// `Domain`, HttpOnly, `Secure`, SameSite=Lax. Readers take the `__Host-`
+/// one whenever it is there.
+pub(crate) fn skin_session_cookie_set_lines(token: &str, secure: bool, max_age_secs: i64, legacy_open: bool) -> String {
+    let mut out = format!("Set-Cookie: {}\r\n", skin_session_cookie_set_value(token, secure, max_age_secs));
+    if secure && legacy_open {
+        out.push_str(&format!(
+            "Set-Cookie: {}\r\n",
+            cookie_set_value(PLAIN_SKIN_SESSION_COOKIE_NAME, token, "Lax", true, max_age_secs)
+        ));
+    }
+    out
 }
 
 /// [`session_cookie_clear_lines`] for the App (skin) session cookie.
@@ -926,9 +944,9 @@ pub(crate) fn origin_allowed(
     if scheme != "http" && scheme != "https" {
         return false;
     }
-    // A request that reached us over TLS, or claims it did (a claim can
-    // only refuse here), accepts only an https Origin; so does any
-    // `*.k2.dev` host (HSTS-preloaded `.dev`).
+    // A request that is https by `Facts::secure` (its own TLS, the tunnel,
+    // a box-zone Host, a vouched https claim) accepts only an https Origin;
+    // so does any `*.k2.dev` host (HSTS-preloaded `.dev`).
     let https_only = facts.secure(headers_blob);
     let origin_authority = fold_default_port(&scheme, &authority);
     // The daemon's own host names for this request: Host, plus the first
@@ -953,23 +971,38 @@ pub(crate) fn origin_allowed(
         {
             return true;
         }
-        // 2. Hosted web client: Host `<label>.<zones.label>` ↔ `https://<label>.<zones.app>`
-        //    (brand k2: `<label>.k2.dev` ↔ `<label>.app.k2.dev`; brand k5: k5.dev ↔ app.k5.dev).
-        if scheme == "https" {
-            if let Some(label) = bare.strip_suffix(k2_core::hosts::ZONE_SUFFIX) {
-                let own = own_label.is_some_and(|o| o.trim().eq_ignore_ascii_case(label));
-                if own && !label.is_empty() && !label.contains('.') {
-                    if let Some(loc) = super::dispatcher::app_web_root_location(label) {
-                        let want = loc.trim_end_matches('/').trim_start_matches("https://");
-                        if origin_authority == want {
-                            return true;
-                        }
-                    }
-                }
-            }
+        // 2. Hosted web client: Host `<label>.<zone>` ↔ `https://<label>.app.<zone>`
+        //    for this box's own label, in any zone a box's name may be under
+        //    ([`own_edge_authority`]).
+        if scheme == "https" && own_edge_authority(&bare, own_label).is_some_and(|want| origin_authority == want) {
+            return true;
         }
     }
     false
+}
+
+/// The sign-in edge's authority for a request whose bare `Host` is this
+/// box's own name, `<own_label>.<zone>`, in any zone a box's name may be
+/// under (`hosts::BOX_NAME_ZONES`: in our brands k2.dev and k5.dev, since a
+/// K5 box taken over from K2 keeps its k2.dev name): the brand's own edge
+/// (`hosts::app_host`) for its box zone, else `<label>.app.<zone>`, the
+/// edge `cross_brand_clients::edge_for_host` advertises for that name.
+/// `None` for another label, a nested one, or a host in no box zone.
+pub(crate) fn own_edge_authority(bare_host: &str, own_label: Option<&str>) -> Option<String> {
+    let own = own_label?.trim().to_ascii_lowercase();
+    let host = bare_host.trim().trim_end_matches('.').to_ascii_lowercase();
+    for zone in k2_core::hosts::BOX_NAME_ZONES {
+        let Some(label) = host.strip_suffix(&format!(".{zone}")) else { continue };
+        if label.is_empty() || label.contains('.') || label != own {
+            return None;
+        }
+        if *zone == k2_core::hosts::PRIMARY_ZONE {
+            let loc = super::dispatcher::app_web_root_location(label)?;
+            return Some(loc.trim_end_matches('/').trim_start_matches("https://").to_string());
+        }
+        return super::dispatcher::app_web_root_location(label).map(|_| format!("{label}.app.{zone}"));
+    }
+    None
 }
 
 /// Origin gate for cookie-only credentials (0.44.4). Runs on EVERY
@@ -2886,11 +2919,13 @@ mod tests {
         assert_eq!(origin_gate_for(true, &same, None), "pass");
     }
 
-    /// The hosted web client's origin follows the brand's own zones: Host
-    /// `<label>.<zones.label>` takes Origin `https://<label>.<zones.app>`
-    /// only. Brand k2: rosson.k2.dev ↔ rosson.app.k2.dev, as before; brand
-    /// k5: rosson.k5.dev ↔ rosson.app.k5.dev, and a k2.dev app origin or a
-    /// sibling's app origin is refused; a partner, its own zones.
+    /// The hosted web client's origin follows the Host's own zone: Host
+    /// `<label>.<zone>` takes Origin `https://<label>.app.<zone>` only (the
+    /// brand's `zones.app` for its box zone). Brand k2: rosson.k2.dev ↔
+    /// rosson.app.k2.dev, as before; brand k5: rosson.k5.dev ↔
+    /// rosson.app.k5.dev, and a box taken over from K2 that keeps its k2.dev
+    /// name: rosson.k2.dev ↔ rosson.app.k2.dev. Another zone's edge, or a
+    /// sibling's, is refused; a partner, its own zones.
     #[test]
     fn brand_rule_the_web_client_origin_is_the_brand_s_own_app_zone() {
         let (zone, app) = (k2_core::hosts::ZONE, k2_core::hosts::APP_ZONE);
@@ -2908,12 +2943,16 @@ mod tests {
             ("Host: rosson.k5.dev\r\n", "https://rosson.app.k5.dev", "pass"),
             ("Host: rosson.k5.dev\r\n", "https://rosson.app.k2.dev", "403"),
             ("Host: rosson.k5.dev\r\n", "https://mallory.app.k5.dev", "403"),
-            ("Host: rosson.k2.dev\r\n", "https://rosson.app.k2.dev", "403"),
+            ("Host: rosson.k2.dev\r\n", "https://rosson.app.k2.dev", "pass"),
+            ("Host: rosson.k2.dev\r\n", "https://rosson.app.k5.dev", "403"),
+            ("Host: rosson.k2.dev\r\n", "https://mallory.app.k2.dev", "403"),
         ];
         let k2: &[(&str, &str, &str)] = &[
             ("Host: rosson.k2.dev\r\n", "https://rosson.app.k2.dev", "pass"),
             ("Host: rosson.k2.dev\r\n", "https://rosson.app.k5.dev", "403"),
-            ("Host: rosson.k5.dev\r\n", "https://rosson.app.k5.dev", "403"),
+            ("Host: rosson.k5.dev\r\n", "https://rosson.app.k5.dev", "pass"),
+            ("Host: rosson.k5.dev\r\n", "https://rosson.app.k2.dev", "403"),
+            ("Host: rosson.k5.dev\r\n", "https://mallory.app.k5.dev", "403"),
         ];
         let pinned = match k2_core::brand::BRAND_ID {
             "k5" => k5,
@@ -2923,6 +2962,59 @@ mod tests {
         for (host, origin, want) in pinned {
             let head = format!("POST /cli/thread/post HTTP/1.1\r\n{host}Origin: {origin}\r\n");
             assert_eq!(origin_gate(true, &head), *want, "Origin {origin:?} with {host:?}");
+        }
+    }
+
+    /// The own-label edge rule takes the zone from the Host, never a fixed
+    /// k5.dev or k2.dev: every box zone of this brand, own label only.
+    #[test]
+    fn the_own_edge_follows_the_hosts_zone() {
+        for zone in k2_core::hosts::BOX_NAME_ZONES {
+            let want = if *zone == k2_core::hosts::PRIMARY_ZONE {
+                format!("rosson.{}", k2_core::hosts::APP_ZONE)
+            } else {
+                format!("rosson.app.{zone}")
+            };
+            assert_eq!(own_edge_authority(&format!("rosson.{zone}"), Some("rosson")).as_deref(), Some(want.as_str()), "{zone}");
+            assert_eq!(own_edge_authority(&format!("Rosson.{}.", zone.to_ascii_uppercase()), Some(" ROSSON ")).as_deref(), Some(want.as_str()));
+            assert_eq!(own_edge_authority(&format!("mallory.{zone}"), Some("rosson")), None, "another label in {zone}");
+            assert_eq!(own_edge_authority(&format!("a.rosson.{zone}"), Some("rosson")), None, "nested");
+            assert_eq!(own_edge_authority(&format!("rosson.{zone}"), None), None, "no tunnel label");
+            assert_eq!(own_edge_authority(&format!("app.{zone}"), Some("app")), None, "the edge's own name");
+            let head = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosson.{zone}\r\nOrigin: https://{want}\r\n");
+            assert_eq!(origin_gate(true, &head), "pass", "{head}");
+            let http = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosson.{zone}\r\nOrigin: http://{want}\r\n");
+            assert_eq!(origin_gate(true, &http), "403", "{http}");
+            let theirs = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosson.{zone}\r\nOrigin: https://rosson.app.{zone}.example.com\r\n");
+            assert_eq!(origin_gate(true, &theirs), "403", "{theirs}");
+        }
+        assert_eq!(own_edge_authority("rosson.example.com", Some("rosson")), None, "no box zone");
+    }
+
+    /// Ruling 6: the desktop app's origins are an exact list, never a
+    /// pattern: a longer, shorter or other-port spelling is not one of them.
+    #[test]
+    fn the_desktop_origins_are_an_exact_list() {
+        let at = |origin: &str| {
+            let head = format!("POST /cli/thread/post HTTP/1.1\r\nHost: 127.0.0.1:45123\r\nOrigin: {origin}\r\n");
+            origin_gate(true, &head)
+        };
+        for o in TAURI_ORIGINS {
+            assert_eq!(at(o), "pass", "{o}");
+        }
+        for o in [
+            "tauri://localhost.example.com",
+            "tauri://localhost:1420",
+            "tauri://localhost/",
+            "tauri://a.localhost",
+            "tauri://localhos",
+            "http://tauri.localhost:8080",
+            "https://a.tauri.localhost",
+            "https://tauri.localhost.example.com",
+            "http://tauri.localhost.",
+            "capacitor://localhost",
+        ] {
+            assert_eq!(at(o), "403", "{o}");
         }
     }
 
@@ -3163,6 +3255,29 @@ mod tests {
         let (q, cookie_only) = effective_auth_query("", op_skin_only, true);
         assert_eq!(q, "");
         assert!(!cookie_only);
+    }
+
+    #[test]
+    fn app_sign_in_sets_the_plain_name_too_only_over_https_in_the_window() {
+        let lines = |secure: bool, open: bool| -> Vec<String> {
+            skin_session_cookie_set_lines("k2skn_t", secure, 60, open)
+                .split("\r\n")
+                .filter(|l| !l.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        let open = lines(true, true);
+        assert_eq!(open.len(), 2, "{open:?}");
+        assert!(open[0].starts_with("Set-Cookie: __Host-k2_skin_session=k2skn_t;"), "{open:?}");
+        assert!(open[1].starts_with("Set-Cookie: k2_skin_session=k2skn_t;"), "{open:?}");
+        for l in &open {
+            assert!(l.contains("HttpOnly") && l.contains("SameSite=Lax") && l.contains("Path=/") && l.ends_with("; Secure"), "{l}");
+            assert!(!l.to_ascii_lowercase().contains("domain="), "{l}");
+        }
+        assert_eq!(lines(true, false).len(), 1, "window closed: the __Host- name alone");
+        let http = lines(false, true);
+        assert_eq!(http.len(), 1, "plain http: the plain name alone");
+        assert!(http[0].starts_with("Set-Cookie: k2_skin_session=k2skn_t;") && !http[0].contains("Secure"), "{http:?}");
     }
 
     #[test]

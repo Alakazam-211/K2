@@ -93,23 +93,44 @@ fn only_a_verified_signature_vouches_on_the_tunnel() {
 
 // ── Family 1: the sign-in cookie's Secure (X-Forwarded-Proto) ───────
 
-/// An https claim only ever adds `Secure` (and with it the `__Host-`
-/// name), so it counts from anyone: unsigned, signed, an unknown kid, an
-/// unlisted LAN proxy, an App link. A false claim on plain http costs only
-/// the claimant their own cookie.
+/// Ruling 4: an https claim counts only from a hop this daemon vouches
+/// for (a local proxy, a listed LAN proxy). An unsigned one decides
+/// nothing: not on an unlisted LAN peer, not on an App link.
 #[test]
-fn cookie_secure_takes_any_https_claim_signed_or_not() {
+fn an_https_claim_counts_only_when_vouched_for() {
     let none: &[IpAddr] = &[];
+    let listed = [ip("10.0.0.9")];
     for claim in ["X-Forwarded-Proto: https\r\n", "Forwarded: for=198.51.100.7;proto=https\r\n"] {
         let r = req(&format!("Host: shop.customer.example\r\n{claim}"));
         assert!(claims_https(&r), "{claim:?}");
-        assert!(Facts::new(TUNNEL, lo(), none).secure(&r), "unsigned tunnel {claim:?}");
+        assert!(Facts::new(Ingress::Loopback, lo(), none).secure(&r), "local proxy {claim:?}");
+        assert!(Facts::new(Ingress::Lan, Some(ip("10.0.0.9")), &listed).secure(&r), "listed LAN proxy {claim:?}");
+        assert!(!Facts::new(Ingress::Lan, Some(ip("10.0.0.7")), &listed).secure(&r), "unlisted LAN peer {claim:?}");
+        assert!(!Facts::new(Ingress::App, lo(), none).secure(&r), "App link {claim:?}");
+    }
+}
+
+/// Ruling 4 / S3: over the edge, an absent or contrary scheme header never
+/// makes the answer looser: every tunnel request is https, signed or not,
+/// and a box-zone `Host` is https on any listener.
+#[test]
+fn the_edge_and_a_box_zone_host_are_https_whatever_the_headers_say() {
+    let none: &[IpAddr] = &[];
+    let zone = k2_core::hosts::BOX_NAME_ZONES[0];
+    for extra in ["", "X-Forwarded-Proto: http\r\n", "Forwarded: proto=http\r\n"] {
+        let custom = req(&format!("Host: shop.customer.example\r\n{extra}"));
+        assert!(Facts::new(TUNNEL, lo(), none).secure(&custom), "unsigned tunnel {extra:?}");
         let att = signed("203.0.113.9");
-        assert!(Facts::new(TUNNEL, lo(), none).attested(Some(&att)).secure(&r), "signed {claim:?}");
-        let other = unknown_kid("203.0.113.9");
-        assert!(Facts::new(TUNNEL, lo(), none).attested(other.as_ref()).secure(&r), "unknown kid {claim:?}");
-        assert!(Facts::new(Ingress::Lan, Some(ip("10.0.0.7")), none).secure(&r), "unlisted LAN proxy {claim:?}");
-        assert!(Facts::new(Ingress::App, lo(), none).secure(&r), "App link {claim:?}");
+        assert!(Facts::new(TUNNEL, lo(), none).attested(Some(&att)).secure(&custom), "signed tunnel {extra:?}");
+        for host in [format!("rosson.{zone}"), format!("ROSSON.{}:8443", zone.to_ascii_uppercase()), format!("a.b.{zone}."), zone.to_string()] {
+            let r = req(&format!("Host: {host}\r\n{extra}"));
+            assert!(Facts::new(Ingress::Loopback, lo(), none).secure(&r), "{host} {extra:?}");
+            assert!(Facts::new(Ingress::Lan, Some(ip("10.0.0.7")), none).secure(&r), "{host} {extra:?}");
+        }
+    }
+    for host in [format!("rosson.{zone}.example.com"), format!("x{zone}"), "127.0.0.1:45123".to_string()] {
+        let r = req(&format!("Host: {host}\r\n"));
+        assert!(!Facts::new(Ingress::Loopback, lo(), none).secure(&r), "{host}");
     }
 }
 
@@ -121,10 +142,12 @@ fn cookie_secure_follows_the_connections_own_scheme() {
     // The E2E splice: this daemon ended the TLS, whatever a header says.
     assert!(Facts::new(Ingress::TUNNEL_DAEMON_TLS, lo(), none).secure(&plain));
     assert!(Facts::new(Ingress::TUNNEL_DAEMON_TLS, lo(), none).secure(&says_http));
-    assert!(!Facts::new(TUNNEL, lo(), none).secure(&plain));
-    // No TLS here and no claim: plain http, on every listener.
-    assert!(!Facts::new(Ingress::Loopback, lo(), none).secure(&plain));
-    assert!(!Facts::new(Ingress::Lan, Some(ip("10.0.0.7")), none).secure(&says_http));
+    assert!(Facts::new(TUNNEL, lo(), none).secure(&plain), "the edge serves https only");
+    // No TLS here and no claim, on a name that isn't a box zone's: plain http.
+    let local = req("Host: 127.0.0.1:45123\r\n");
+    assert!(!Facts::new(Ingress::Loopback, lo(), none).secure(&local));
+    assert!(!Facts::new(Ingress::Lan, Some(ip("10.0.0.7")), none).secure(&req("Host: 10.0.0.5:45123\r\nX-Forwarded-Proto: http\r\n")));
+    let _ = says_http;
     // A claim in the body is not a header.
     let in_body = "POST / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\nX-Forwarded-Proto: https\r\n";
     assert!(!claims_https(in_body));

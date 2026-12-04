@@ -337,6 +337,9 @@ const PRIMARY_SCOPE_CALLERS: readonly string[] = [
   // Guided tours: how far this person got is kept by the window's own
   // server (first-run/tour*), as the setup list is.
   'lib/tours/tour-client.ts',
+  // Guided tours: the window's own server's lead agent (the workspace tour's
+  // copy) and whether it runs phones (its Mobile step).
+  'lib/tours/live.ts',
   'stores/active-agents.ts',
   // 0.46.4 Settings → App Approvals badge: the window's server's held App
   // requests (its push on that server's events bus; a server switch reloads).

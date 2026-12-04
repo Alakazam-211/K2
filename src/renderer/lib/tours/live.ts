@@ -17,7 +17,8 @@ import { isMacPlatform } from '@/lib/desktop-chrome'
 import { pageComboLabel } from '@/lib/page-shortcuts'
 import { effectiveKeybinding } from '@shared/hotkeys'
 import { openWorkspaceView } from '@/lib/open-workspace-thread'
-import { leadAgentNow } from './first-agent'
+import { useFirstRunStore } from '@/stores/first-run'
+import { leadAgentOf } from './first-agent'
 import { pickTourTarget } from './pick-target'
 
 export type DrawerSide = 'left' | 'right'
@@ -65,9 +66,10 @@ export function navToggleChord(): string | null {
   return bound ? pageComboLabel(bound, isMac) : null
 }
 
-/** The lead agent's name, when the window's server has one. */
+/** The lead agent's name, when the window's server has one (as the setup
+ *  list last heard it). */
 export function leadAgentName(): string | null {
-  return leadAgentNow()?.name ?? null
+  return leadAgentOf(useFirstRunStore.getState().entries[primaryScope().id]?.doc)?.name ?? null
 }
 
 /** The window's server can run a simulated phone (the pinned Mobile tab). */

@@ -558,6 +558,9 @@ fn render(caller: &DocCaller, input: &Input<'_>) -> CliResponse {
             .to_string(),
         };
     };
+    if !hook.render_formats().contains(&format) {
+        return format_refusal(&t.rel, hook.render_formats(), format);
+    }
     let rt = match runtime() {
         Ok(rt) => rt,
         Err(r) => return r,
@@ -608,7 +611,14 @@ fn render(caller: &DocCaller, input: &Input<'_>) -> CliResponse {
     let opts = RenderOpts { format, region: region.clone(), layers: layers.clone(), max_px, version };
     let out = match hook.render(&bytes, &opts) {
         Ok(o) => o,
-        Err(HookError::Unsupported) => return hook_refusal(HookError::Unsupported, "renderer"),
+        // A format the core can't draw after all: the same plain words.
+        Err(HookError::Unsupported) => {
+            let others: Vec<RenderFormat> = hook.render_formats().iter().copied().filter(|f| *f != format).collect();
+            if others.is_empty() {
+                return hook_refusal(HookError::Unsupported, "renderer");
+            }
+            return format_refusal(&t.rel, &others, format);
+        }
         Err(e) => return hook_refusal(e, "renderer"),
     };
     if let Err(why) = core_hooks::check_rendered(&out) {
@@ -631,6 +641,31 @@ fn render(caller: &DocCaller, input: &Input<'_>) -> CliResponse {
         "bytes": data.len(),
         "bytesB64": routes::b64(&data),
     }))
+}
+
+/// `422 render_format_unsupported` (exit 4): the file type draws in other
+/// formats for now ("plan.dxf renders as SVG for now").
+fn format_refusal(rel: &str, formats: &[RenderFormat], asked: RenderFormat) -> CliResponse {
+    let names: Vec<String> = formats.iter().map(|f| f.as_str().to_ascii_uppercase()).collect();
+    let first = formats.first().map_or("svg", |f| f.as_str());
+    CliResponse {
+        status: "422 Unprocessable Entity",
+        content_type: "application/json",
+        body: json!({
+            "ok": false,
+            "error": {
+                "code": "render_format_unsupported",
+                "hint": format!(
+                    "{rel} renders as {} for now, not {}: {CLI_NAME} doc view {rel} --out view.{first}",
+                    names.join(" or "),
+                    asked.as_str().to_ascii_uppercase()
+                ),
+                "formats": formats.iter().map(|f| f.as_str()).collect::<Vec<_>>(),
+                "exit": exit::NOT_FOUND,
+            },
+        })
+        .to_string(),
+    }
 }
 
 #[cfg(test)]

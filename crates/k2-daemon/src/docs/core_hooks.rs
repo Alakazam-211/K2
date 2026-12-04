@@ -2,8 +2,9 @@
 //! multiplayer core gives `k5 doc new` and `k5 doc view`.
 //!
 //! A core that wants either verb implements [`CoreHooks`] and is listed in
-//! [`BUILT_IN`] (K2 Cores writes the CAD one; this file has the hook point
-//! and, under `cfg(test)`, a test core). Both hooks are **pure**: bytes in,
+//! [`BUILT_IN`]. K2 Cores gives std-only functions (the CAD pack's
+//! `k2_mpc_dxf::hooks`) and K2 writes the adapter ([`cad`]); this file has
+//! the hook point and, under `cfg(test)`, a test core. Both hooks are **pure**: bytes in,
 //! bytes out, no I/O, no clock, no randomness, and the same input gives the
 //! same output (the daemon may cache by input). They run on the daemon's
 //! request thread under [`RENDER_BUDGET`]-sized inputs; a hook that needs
@@ -127,6 +128,14 @@ pub trait CoreHooks: Send + Sync {
     fn renders(&self) -> bool {
         false
     }
+
+    /// The formats [`CoreHooks::render`] draws. Another one is refused
+    /// before the render (`422 render_format_unsupported`, naming these),
+    /// so a core that draws SVG only (the CAD core until its rasterizer)
+    /// says so in plain words.
+    fn render_formats(&self) -> &'static [RenderFormat] {
+        &[RenderFormat::Png, RenderFormat::Svg]
+    }
 }
 
 /// The PNG's longer side when `--max-px` isn't given.
@@ -142,7 +151,16 @@ pub const RENDER_BUDGET: u64 = super::BLOB_MAX_BYTES;
 /// model units): `box:<minX>,<minY>,<maxX>,<maxY>`.
 pub const VIEWPORT_BOX: &str = "box:";
 
-/// The cores K2 ships hooks for. K2 Cores' CAD hooks go here.
+/// The CAD core's hooks (`.dxf`): K2 Cores' `k2_mpc_dxf::hooks`, with the
+/// `cad-hooks` feature (on once the vendored pack has them); under test,
+/// against a stand-in with the same functions.
+#[cfg(any(test, feature = "cad-hooks"))]
+pub mod cad;
+
+/// The cores K2 ships hooks for.
+#[cfg(feature = "cad-hooks")]
+static BUILT_IN: &[&dyn CoreHooks] = &[&cad::CAD];
+#[cfg(not(feature = "cad-hooks"))]
 static BUILT_IN: &[&dyn CoreHooks] = &[];
 
 fn extra() -> &'static Mutex<Vec<&'static dyn CoreHooks>> {

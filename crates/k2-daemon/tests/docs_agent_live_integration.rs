@@ -19,8 +19,10 @@
 //!      nothing is opened.
 //!   5. `doc view --out`: PNG and SVG through the core's render; `--region`
 //!      and `--as <person>` (the region that person's tab published with
-//!      `/cli/docs/view`) reach the core; nobody viewing is 404; a type with
-//!      no renderer is 422 `no_renderer`.
+//!      `/cli/docs/view`) reach the core; nobody viewing is 404; a type that
+//!      draws SVG only (the CAD core for now) refuses a PNG with 422
+//!      `render_format_unsupported` in plain words; a type with no renderer
+//!      is 422 `no_renderer`.
 //!
 //! ISOLATION: one test (the docs runtime is process-wide), temp HOME.
 
@@ -97,6 +99,35 @@ impl CoreHooks for ItCore {
     }
     fn renders(&self) -> bool {
         true
+    }
+}
+
+/// An SVG-only core (`.sldprt`), as the CAD core is until its rasterizer:
+/// a PNG is refused before the render with plain words.
+struct SvgOnly;
+static SVG_ONLY: SvgOnly = SvgOnly;
+
+impl CoreHooks for SvgOnly {
+    fn core(&self) -> &'static str {
+        k2_core::docs_cores::ANY_FILE
+    }
+    fn extensions(&self) -> &'static [&'static str] {
+        &["sldprt"]
+    }
+    fn empty_doc(&self, opts: &EmptyDocOpts) -> Result<Vec<u8>, HookError> {
+        IT_CORE.empty_doc(opts)
+    }
+    fn render(&self, doc: &[u8], opts: &RenderOpts) -> Result<Rendered, HookError> {
+        match opts.format {
+            RenderFormat::Png => Err(HookError::Unsupported),
+            RenderFormat::Svg => IT_CORE.render(doc, opts),
+        }
+    }
+    fn renders(&self) -> bool {
+        true
+    }
+    fn render_formats(&self) -> &'static [RenderFormat] {
+        &[RenderFormat::Svg]
     }
 }
 
@@ -212,6 +243,7 @@ async fn an_agent_builds_a_live_doc_its_person_watches() {
     tokio::task::spawn_blocking(k2_daemon::docs::start).await.expect("docs start");
     assert!(k2_daemon::docs::live_ready(), "the docs runtime is up: {}", k2_daemon::docs::pool_json());
     core_hooks::register(&IT_CORE);
+    core_hooks::register(&SVG_ONLY);
     let on = tokio::task::spawn_blocking(|| {
         let after: std::collections::BTreeMap<String, bool> = [("any-file".to_string(), true)].into_iter().collect();
         k2_daemon::docs::cores::sync_multiplayer_cores(&after, "owner-token")
@@ -330,6 +362,18 @@ async fn an_agent_builds_a_live_doc_its_person_watches() {
 
     let (st, both) = call(port, "GET", "/cli/docs/render", agent, &format!("&path=drawing.skp&as=owner&region={}", enc("box:0,0,1,1")), None);
     assert_eq!(st, 400, "--region and --as: {both}");
+
+    // An SVG-only type: SVG draws; PNG is refused in plain words, no crash.
+    let (st, made) = call(port, "POST", "/cli/docs/new", agent, "", Some(json!({"path": "bracket.sldprt"})));
+    assert_eq!((st, made["fromHook"].as_bool()), (200, Some(true)), "{made}");
+    let (st, svg) = call(port, "GET", "/cli/docs/render", agent, "&path=bracket.sldprt&format=svg", None);
+    assert_eq!(st, 200, "svg-only, svg: {svg}");
+    assert!(String::from_utf8(b64(&svg)).expect("svg").starts_with("<svg"), "{svg}");
+    let (st, png) = call(port, "GET", "/cli/docs/render", agent, "&path=bracket.sldprt&format=png", None);
+    assert_eq!((st, code(&png)), (422, "render_format_unsupported"), "svg-only, png: {png}");
+    let hint = png["error"]["hint"].as_str().unwrap_or_default();
+    assert!(hint.contains("renders as SVG for now") && hint.contains("--out view.svg"), "plain words: {hint}");
+    assert_eq!((png["error"]["formats"].clone(), png["error"]["exit"].as_u64()), (json!(["svg"]), Some(4)), "{png}");
 
     let (st, none) = call(port, "GET", "/cli/docs/render", agent, "&path=part.stl", None);
     assert_eq!((st, code(&none)), (422, "no_renderer"), "{none}");

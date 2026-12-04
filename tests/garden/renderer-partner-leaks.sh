@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Compute only: this suite builds with cargo. Run it on K2 Compute, never on a
+# developer's machine (see tests/README.md, "Garden suites that build").
+#
 # A partner brand's web bundle names that brand only: brand/xy's web build
 # with its own Help explorer catalog (scripts/brand/partner-web-build.sh,
 # which builds xy's k5 and k2-node for it), scanned by

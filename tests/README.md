@@ -193,3 +193,18 @@ a test module grows to a large share of its file, move it to a sibling
 `#[cfg(test)] #[path = "<name>_tests.rs"] mod tests;` (see
 `crates/k2-core/src/first_run_tests.rs`). The tests keep their access
 to the module's private items either way.
+
+## Garden suites that build
+
+Most of `tests/garden/*.sh` are shell checks that run anywhere. Two build
+with cargo through helper scripts, so they run on K2 Compute only, never on
+a developer's machine:
+
+- `tests/garden/renderer-partner-leaks.sh` (builds a partner brand's k5 and
+  k2-node through `scripts/brand/partner-web-build.sh`)
+- `tests/garden/k2-same-self.sh` (builds the head fresh through
+  `scripts/brand/k2-same.sh`)
+
+When you run the garden suites locally, put a `cargo` that fails first on
+PATH, so a suite that builds stops with an error instead of starting a
+build.

@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# Compute only: this suite builds with cargo. Run it on K2 Compute, never on a
+# developer's machine (see tests/README.md, "Garden suites that build").
+#
 # A self-test for scripts/brand/k2-same.sh: it builds the head fresh.
 #
 # 1. k2-same against HEAD, with one kept target folder: 0 forms differ.

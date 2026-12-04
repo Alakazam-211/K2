@@ -462,6 +462,7 @@ export default function WhatsNewModal({
                   goPrev()
                 }}
                 disabled={isFirst}
+                aria-label="Previous version"
                 title={tip('Previous version (←)')}
               >
                 ←
@@ -473,6 +474,7 @@ export default function WhatsNewModal({
                   goNext()
                 }}
                 disabled={isLast}
+                aria-label="Next version"
                 title={tip('Next version (→)')}
               >
                 →

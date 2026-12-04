@@ -1152,6 +1152,7 @@ function OptionalRow({
           onClick={onRemove}
           disabled={busy}
           className="px-1.5 h-5 type-control text-[var(--color-status-error-soft)] hover:bg-[color-mix(in_srgb,var(--color-status-error)_10%,transparent)] disabled:opacity-30 no-drag cursor-pointer disabled:cursor-not-allowed"
+          aria-label="Remove from stack"
           title={tip('Remove from stack (file stays on disk)')}
         >
           ✕

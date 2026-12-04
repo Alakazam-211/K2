@@ -1135,6 +1135,7 @@ export function HeartbeatsPanel({
         </div>
         <button
           onClick={() => setShowAdd(true)}
+          aria-label="Add heartbeat"
           title={tip('Add heartbeat')}
           className="w-6 h-6 flex items-center justify-center type-control leading-none bg-[var(--color-accent-fill)] text-[var(--color-on-accent)] cursor-pointer no-drag"
         >

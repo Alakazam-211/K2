@@ -353,6 +353,7 @@ function FileSection(props: {
             e.stopPropagation()
             setHidden((h) => !h)
           }}
+          aria-label={hidden ? 'Show diff' : 'Hide diff'}
           title={tip(hidden ? 'Show diff' : 'Hide diff')}
           aria-expanded={!hidden}
         >

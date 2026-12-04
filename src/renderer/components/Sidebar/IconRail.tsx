@@ -96,6 +96,7 @@ export function ProjectIcon({
       }
       onClick={onClick}
       onContextMenu={onContextMenu}
+      aria-label={tooltip}
       title={tip(tooltip)}
       aria-current={isActive ? 'true' : undefined}
       data-home-rail-row={homeRailRow}

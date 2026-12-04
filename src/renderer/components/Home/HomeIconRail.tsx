@@ -63,6 +63,7 @@ function OtherRowIcon({ home, row, isActive }: { home: Home; row: HomeRow; isAct
         if (canOpen) openOtherHomeRow(row, status.kind)
       }}
       onContextMenu={(e) => void homeRowContextMenu(e, home, row)}
+      aria-label={title}
       title={tip(title)}
       aria-current={isActive ? 'true' : undefined}
       data-home-rail-row={row.address}

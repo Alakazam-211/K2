@@ -337,6 +337,7 @@ export function PresetsBar({ cwd }: PresetsBarProps): React.JSX.Element | null {
           ;(e.currentTarget as HTMLButtonElement).style.color = '#505050'
           ;(e.currentTarget as HTMLButtonElement).style.backgroundColor = 'transparent'
         }}
+        aria-label="Add agent preset"
         title={tip('Add agent preset')}
         style={{
           display: 'flex',

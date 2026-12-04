@@ -283,6 +283,7 @@ export function AgentPersonaEditor({ agentName, projectPath, onClose }: AgentPer
                   <button
                     onClick={() => setPreviewScale((s) => Math.max(50, s - 10))}
                     className="w-5 h-5 flex items-center justify-center text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] no-drag cursor-pointer"
+                    aria-label="Zoom out"
                     title={tip('Zoom out')}
                   >
                     −
@@ -291,6 +292,7 @@ export function AgentPersonaEditor({ agentName, projectPath, onClose }: AgentPer
                   <button
                     onClick={() => setPreviewScale((s) => Math.min(200, s + 10))}
                     className="w-5 h-5 flex items-center justify-center text-[11px] text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] bg-[var(--color-bg-elevated)] border border-[var(--color-border)] no-drag cursor-pointer"
+                    aria-label="Zoom in"
                     title={tip('Zoom in')}
                   >
                     +

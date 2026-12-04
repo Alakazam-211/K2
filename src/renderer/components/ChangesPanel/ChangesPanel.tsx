@@ -329,6 +329,7 @@ function FileSection({
                 e.stopPropagation()
                 onToggle(file.path)
               }}
+              aria-label={action === 'stage' ? 'Stage file' : 'Unstage file'}
               title={tip(action === 'stage' ? 'Stage file' : 'Unstage file')}
             >
               {action === 'stage' ? '+' : '-'}

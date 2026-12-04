@@ -36,6 +36,7 @@
 #   onboarding      person-only
 #   api             person-only
 #   permission      beta
+#   admin-agent     beta
 # END_SCHEMA_LEFT_OUT
 cmd_schema() {
     # The manifest body is a QUOTED heredoc (<<'EOF'), so nothing in it is

@@ -225,6 +225,22 @@ export default function TourLayer(): React.JSX.Element | null {
   // owns Esc otherwise, isn't up then).
   useDialogCancel(active && !ready && !surfaceUp ? stopTour : undefined, false, { pressOutside: false })
 
+  // While the step's own surface is up (the Usage menu, Help, the profile
+  // panel), Esc is that surface's alone. Menus close on a `document`
+  // keydown, and some pages also take a bare Esc on `window` as "leave"
+  // (the Library closes back to the last page), so one press would close
+  // the menu and change the page under the tour. Stopping it at `document`
+  // still lets every `document` listener run (the menu closes), but it
+  // never reaches the page's `window` listener.
+  useEffect(() => {
+    if (!active || !surfaceUp) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && !e.isComposing) e.stopPropagation()
+    }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [active, surfaceUp])
+
   // The tour ended (Stop, Done, Zen): fade the dim out from its last frame.
   useEffect(() => {
     if (active) return

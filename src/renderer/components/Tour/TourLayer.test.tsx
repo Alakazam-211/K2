@@ -287,8 +287,8 @@ describe('the callout', () => {
         { id: 'b', target: 'b', copy: 'Next part.', advance: 'next' },
       ],
     }
-    /** A popover that closes on its own Esc (a bubble listener, as the
-     *  Usage menu's anchored-menu hook has). */
+    /** A popover that closes on its own Esc (a `document` bubble
+     *  listener, as the Usage menu's anchored-menu hook has). */
     function openMenu(): () => void {
       const menu = document.createElement('div')
       menu.setAttribute('data-testid', 'usage-menu')
@@ -297,9 +297,44 @@ describe('the callout', () => {
       const onKey = (e: KeyboardEvent): void => {
         if (e.key === 'Escape') menu.remove()
       }
-      window.addEventListener('keydown', onKey)
-      return () => window.removeEventListener('keydown', onKey)
+      document.addEventListener('keydown', onKey)
+      return () => document.removeEventListener('keydown', onKey)
     }
+
+    it('closes the surface only: a page’s own Esc on window (the Library’s “leave”) never hears it', async () => {
+      anchor('u')
+      anchor('b')
+      const pageEsc = vi.fn()
+      const onPage = (e: KeyboardEvent): void => {
+        if (e.key === 'Escape') pageEsc()
+      }
+      window.addEventListener('keydown', onPage)
+      try {
+        render(<TourLayer />)
+        await begin(SURFACE)
+        const off = openMenu()
+        act(() => tick())
+        expect(useTourRunner.getState().surfaceUp).toBe(true)
+        act(() => {
+          fireEvent.keyDown(document.body, { key: 'Escape' })
+        })
+        off()
+        expect(document.querySelector(MENU)).toBeNull()
+        expect(pageEsc).not.toHaveBeenCalled()
+        expect(useTourRunner.getState().status).toBe('running')
+        act(() => tick())
+        expect(currentTourStep()?.id).toBe('b')
+        expect(useTourRunner.getState().surfaceUp).toBe(false)
+        // With no surface up, the page hears Esc as before (the callout's
+        // own Esc stops the tour first).
+        act(() => {
+          fireEvent.keyDown(document.body, { key: 'Escape' })
+        })
+        expect(useTourRunner.getState().status).toBe('stopped')
+      } finally {
+        window.removeEventListener('keydown', onPage)
+      }
+    })
 
     it('goes to the surface, which closes; the step then moves on and the tour keeps running', async () => {
       anchor('u')

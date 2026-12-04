@@ -242,6 +242,10 @@ pub struct ReadyMicroVm {
     /// The networks a VM may ask for here. Only `none` until root writes
     /// the per-VM nft rules (fail closed).
     pub networks: Vec<VmNetwork>,
+    /// The grant keys pinned here (PRD §7.2): the pool home signs with
+    /// one of these or the host refuses.
+    #[serde(default)]
+    pub grant_kids: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
 }
@@ -274,6 +278,7 @@ pub fn readiness(cfg: &MicroVmConfig, kvm: bool, clock: Result<bool, String>) ->
         clock_synced,
         sizes: vec![VmSize::S, VmSize::M, VmSize::L],
         networks: vec![VmNetwork::None],
+        grant_kids: cfg.grant_keys.iter().map(|k| k.kid.clone()).collect(),
         why: (!why.is_empty()).then(|| why.join("; ")),
     }
 }
@@ -565,6 +570,11 @@ mod tests {
         let ok = readiness(&cfg(), true, Ok(true));
         assert!(ok.ready && ok.why.is_none(), "{ok:?}");
         assert_eq!(ok.networks, vec![VmNetwork::None], "public waits for the nft rules");
+        assert_eq!(ok.grant_kids, vec!["g1".to_string()]);
+        // An older pool home's Ready without the field still parses.
+        let mut v = serde_json::to_value(&ok).unwrap();
+        v.as_object_mut().unwrap().remove("grant_kids");
+        assert!(serde_json::from_value::<ReadyMicroVm>(v).unwrap().grant_kids.is_empty());
         let no_clock = readiness(&cfg(), true, Ok(false));
         assert!(!no_clock.ready && !no_clock.clock_synced);
         assert!(no_clock.why.unwrap().contains("clock"));

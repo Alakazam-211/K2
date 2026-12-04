@@ -755,7 +755,9 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                             let v: serde_json::Value = serde_json::from_str(&body).unwrap_or(serde_json::Value::Null);
                             if v["success"] == serde_json::Value::Bool(true) && v.get("noop").is_none() {
                                 if let Some(id) = v["id"].as_str() {
-                                    crate::connection_note::deliver_for_relation(id, n, is_agent, actor_is_privileged);
+                                    // A hirer's add for an agent it hired names the hirer.
+                                    let hirer = hired.as_ref().and_then(|_| params.get("project_id")).map(String::as_str);
+                                    crate::connection_note::deliver_for_relation_by(id, n, hirer, is_agent, actor_is_privileged);
                                 }
                             }
                         }

@@ -506,6 +506,7 @@ pub fn apply(h: &mut Hire) -> R<()> {
             );
         } else {
             act::set(&mut h.actions[i], "status", s("done"));
+            h.changed = true;
         }
     }
     // 5c (0.47.1): the Home group.

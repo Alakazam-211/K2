@@ -69,6 +69,13 @@ pub fn by_words(source_id: &str, agent: bool, privileged: bool) -> String {
 /// [`deliver`] for the relation row `relation_id` (the `id` a `/cli/connections`
 /// add answers), `agent`/`privileged` as [`by_words`] reads them.
 pub fn deliver_for_relation(relation_id: &str, note: &str, agent: bool, privileged: bool) {
+    deliver_for_relation_by(relation_id, note, None, agent, privileged)
+}
+
+/// [`deliver_for_relation`], naming the agent that made the add when it
+/// isn't the source's own (0.47.1: an agent connecting an agent it hired,
+/// `hire_placement::connections_source`, is named, not the hired agent).
+pub fn deliver_for_relation_by(relation_id: &str, note: &str, made_by: Option<&str>, agent: bool, privileged: bool) {
     let ends: Option<(String, String)> = {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -80,7 +87,7 @@ pub fn deliver_for_relation(relation_id: &str, note: &str, agent: bool, privileg
         .ok()
     };
     if let Some((s, t)) = ends {
-        deliver(&s, &t, note, &by_words(&s, agent, privileged));
+        deliver(&s, &t, note, &by_words(made_by.unwrap_or(&s), agent, privileged));
     }
 }
 

@@ -78,8 +78,11 @@ class H(BaseHTTPRequestHandler):
             body = json.loads(raw or "{}")
             g, ws = body.get("group"), body.get("workspace")
             if ws == "not-mine":
+                # What the daemon's walls map adds for an agent with cards on.
+                cmd = "k2 permission request home-groups.add target=not-mine group=%s person=owner --why \"<what you need it for>\"" % g
                 status, out = 403, {"ok": False, "error": {"code": "home_group_needs_person",
-                                    "hint": "only an agent you hired yourself"}}
+                                    "hint": "only an agent you hired yourself", "target": "not-mine", "group": g, "person": "owner"},
+                                    "permission": {"action": "home-groups.add", "command": cmd, "approvers": "owner"}}
             elif empty:
                 status, out = 409, {"ok": False, "error": {"code": "no_home_groups", "hint": "no Home groups yet"}}
             elif g == "W":
@@ -177,6 +180,8 @@ echo "== refusals and look-ups =="
 run agent home-group add Work not-mine
 check_eq "not its hire: exit 3" "$RC" 3
 check_has "not its hire: the code" "$ERR" "Error (home_group_needs_person): only an agent you hired yourself"
+check_has "not its hire: the Ask line" "$ERR" "Ask with: k2 permission request home-groups.add target=not-mine group=Work person=owner"
+check_eq "the Ask line once" "$(grep -c '^Ask with: ' <<<"$ERR")" 1
 run person home-group add Nope scout
 check_eq "no such group: exit 4" "$RC" 4
 check_has "no such group: the hint" "$ERR" "no Home group matches 'Nope'"

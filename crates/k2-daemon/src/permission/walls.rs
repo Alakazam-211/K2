@@ -398,6 +398,9 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     "remote.instruct",
     "team.link",
     "team.unlink",
+    // 0.47.1: the person whose Home it is puts an agent in one of their
+    // Home groups for an agent (only an agent it hired needs no card).
+    "home-groups.add",
     // 0.46.18: a person sets or clears a workspace's hosted mail address
     // cap for an agent (`k2 hostmail config --address-cap <n>|none`).
     "mail.address-cap",
@@ -903,6 +906,18 @@ pub(crate) const ROWS: &[Row] = &[
     Row {
         params: &[("link", &[ParamFrom::Body("/link")])],
         ..row(ask("team.unlink", Floor::Admin), code(403, "owner_only"), "/cli/agent-teams/unlink", POST)
+    },
+    // 0.47.1: a Home group placement the agent's hire doesn't cover; the
+    // refusal names the workspace, the group and whose Home it is. One
+    // with no workspace (a dry run with the switch off) teaches nothing.
+    Row {
+        needs: Some("/error/person"),
+        params: &[
+            ("target", &[ParamFrom::Response("/error/target")]),
+            ("group", &[ParamFrom::Response("/error/group")]),
+            ("person", &[ParamFrom::Response("/error/person")]),
+        ],
+        ..row(ask("home-groups.add", Floor::GardenOwner), code(403, "home_group_needs_person"), "/cli/agents/home-groups/add", POST)
     },
     // D1 (0.46.17): an agent's plain commit starts a person's agent preset.
     Row {
@@ -2168,6 +2183,7 @@ mod tests {
             (403, "POST", "/cli/focus-groups/create", vec![], Some(json!({"name":"Client work"})), json!({"error":{"code":"focus_group_needs_person","hint":"x","name":"Client work"}}), "focus-groups.create"),
             (403, "POST", "/cli/focus-groups/update", vec![], Some(json!({"id":"g1","name":"Ops"})), json!({"error":{"code":"focus_group_needs_person","hint":"x","group":"Infra","to":"Ops"}}), "focus-groups.rename"),
             (403, "POST", "/cli/focus-groups/assign", vec![], Some(json!({"projectId":"w","focusGroupId":null})), json!({"error":{"code":"focus_group_needs_person","hint":"x","target":"sales","group":"none"}}), "focus-groups.assign"),
+            (403, "POST", "/cli/agents/home-groups/add", vec![], Some(json!({"group":"Work","workspace":"sales"})), json!({"error":{"code":"home_group_needs_person","hint":"x","target":"sales","group":"Work","person":"owner"}}), "home-groups.add"),
             (403, "POST", "/cli/commit", vec![("message", "wip")], None, json!({"error":{"code":"commit_needs_person","hint":"x"}}), "git.commit"),
             // 0.47.0: an agent's own workspace, the changes a person makes.
             (403, "POST", "/cli/workspace/set-handle", vec![], Some(json!({"handle":"newname"})), json!({"error":{"code":"handle_needs_person","hint":"x","handle":"newname","workspace":"acme"}}), "workspace.set-handle"),
@@ -2959,7 +2975,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 113);
+        assert_eq!(V1_ACTIONS.len(), 114);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

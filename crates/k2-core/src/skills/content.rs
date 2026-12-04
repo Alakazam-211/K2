@@ -1691,6 +1691,14 @@ One exception: an agent you hired yourself (`"#,
     cli_name!(),
     r#" home-group add <group> <it>`. Ask your person which first. Making or renaming a group, and taking an agent out of every group, stay a person's.
 
+Any other Home group placement (an agent you didn't hire, or with the switch off) is refused `home_group_needs_person` (exit 3) and ends with:
+
+    "#,
+    cli_name!(),
+    r#" permission request home-groups.add target=<workspace> group=<group> person=<person> --why "<what you need it for>"
+
+Run it as printed. The card goes only to the person whose Home it is (yours: the server owner), and their Allow puts the agent in their own Home group, once.
+
 ## LLM tokens
 
 `"#,
@@ -3081,6 +3089,7 @@ mod tests {
             "focus_group_needs_person",
             // 0.47.1: an agent's own hire goes in a group with no card.
             concat!(cli_name!(), " home-group add <group> <it>"),
+            concat!(cli_name!(), " permission request home-groups.add target=<workspace> group=<group> person=<person> --why"),
             // 0.46.17: a person rechecks the LLM tokens; an expired access
             // token needs nothing.
             concat!(cli_name!(), " permission request llm.tokens-refresh token=<id> --why"),

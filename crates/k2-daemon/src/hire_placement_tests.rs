@@ -220,7 +220,7 @@ fn a_hire_connect_leaves_a_connection_msg_can_use() {
     let _db = k2_core::db::scoped_for_test();
     let (boss, boss_handle, boss_path) = seed(home.path(), "boss");
     let (dev, dev_handle, dev_path) = seed(home.path(), "dev");
-    let (peer, peer_handle, _) = seed(home.path(), "peer");
+    let (peer, peer_handle, peer_path) = seed(home.path(), "peer");
     let inst = hired(&agent_hire(&boss), &dev, &dev_handle, &dev_path);
     switch(&boss, true);
     assert!(!k2_core::connections::are_local_peers(&dev, &boss));
@@ -259,12 +259,30 @@ fn a_hire_connect_leaves_a_connection_msg_can_use() {
         )
         .expect("\"Let this agent add connections\" on");
     }
-    let (st, v) = connect(&stamped(&boss, &boss_path, &dev_path, &peer_handle));
+    let mut with_note = stamped(&boss, &boss_path, &dev_path, &peer_handle);
+    with_note.insert("note".into(), "be brief".into());
+    let (st, v) = connect(&with_note);
     assert_eq!(st, "200 OK", "{v}");
     assert!(
         k2_core::connections::are_local_peers(&dev, &peer),
         "msg from {dev_handle} to {peer_handle} works"
     );
+    // The note names the hirer that connected them, not the hired agent.
+    for (path, other) in [(&dev_path, &peer_handle), (&peer_path, &dev_handle)] {
+        let at = std::path::Path::new(path);
+        let items: Vec<_> = k2_core::inbox::list_root(at)
+            .into_iter()
+            .filter(|i| i.title == format!("Connected to @{other}"))
+            .collect();
+        assert_eq!(items.len(), 1, "one note at {path}");
+        let body = k2_core::inbox::read_by_id(at, &items[0].id).expect("read");
+        assert!(
+            body.contains(&format!(
+                "Connected to @{other} by agent @{boss_handle}. Note: be brief"
+            )),
+            "{body}"
+        );
+    }
     assert!(
         !k2_core::connections::are_local_peers(&boss, &peer),
         "still nothing from the hirer's own"
@@ -434,11 +452,24 @@ fn a_hiring_agent_puts_an_agent_it_hired_in_its_persons_home_group() {
         "{v}"
     );
 
-    // One the owner hired: a person's step.
+    // One the owner hired: a person's step, naming what its card asks
+    // with (`home-groups.add target= group= person=`).
     let (st, v) = home_add(&me, json!({ "workspace": owners_handle, "group": "Home" }));
     assert_eq!(
-        (st.as_str(), v["error"]["code"].as_str()),
-        ("403 Forbidden", Some(NEEDS_PERSON)),
+        (
+            st.as_str(),
+            v["error"]["code"].as_str(),
+            v["error"]["target"].as_str(),
+            v["error"]["group"].as_str(),
+            v["error"]["person"].as_str()
+        ),
+        (
+            "403 Forbidden",
+            Some(NEEDS_PERSON),
+            Some(owners_handle.as_str()),
+            Some("Home"),
+            Some(k2_core::notify_prefs::OWNER)
+        ),
         "{v}"
     );
     assert!(owner_rows_in("g-home").is_empty());

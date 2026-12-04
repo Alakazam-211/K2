@@ -49,6 +49,9 @@ pub const PATHS: &[&str] = &[HOME_GROUPS, HOME_GROUPS_ADD];
 pub const NEEDS_PERSON: &str = "home_group_needs_person";
 /// The person has no Home groups on this server yet.
 pub const NO_GROUPS: &str = "no_home_groups";
+/// The permission card a person answers for an agent's placement it may not
+/// make itself (`permission::actions::home_groups`).
+pub const ADD_ACTION: &str = "home-groups.add";
 
 /// The hire-record actions placements are recorded under.
 pub const EVENT_FOCUS: &str = "hire-place-focus-group";
@@ -233,7 +236,7 @@ fn refused(status: &'static str, code: &str, hint: impl Into<String>) -> CliResp
 // ── the Home group routes ─────────────────────────────────────────────
 
 /// Whose groups: the person a credential is, or the owner for an agent.
-fn person_of(who: &Who) -> Result<String, CliResponse> {
+pub(crate) fn person_of(who: &Who) -> Result<String, CliResponse> {
     match who {
         Who::Owner => Ok(k2_core::notify_prefs::OWNER.to_string()),
         Who::Login { username, .. } => {
@@ -253,6 +256,22 @@ fn needs_person(what: &str) -> CliResponse {
             cli_name!()
         ),
     )
+}
+
+/// An agent's placement it may not make itself, naming the values its
+/// card asks with (`home-groups.add target= group= person=`, the walls map):
+/// the workspace, the group as the agent named it, and the person whose
+/// Home it is. Only that person's Allow places it.
+fn needs_card(target: &str, group: &str, person: &str) -> CliResponse {
+    let mut r = needs_person(&format!("Putting {target} in a Home group"));
+    let mut v: Value = serde_json::from_str(&r.body).unwrap_or(Value::Null);
+    if let Some(e) = v.get_mut("error").and_then(Value::as_object_mut) {
+        e.insert("target".into(), json!(target));
+        e.insert("group".into(), json!(group));
+        e.insert("person".into(), json!(person));
+    }
+    r.body = v.to_string();
+    r
 }
 
 /// The Home group routes, by who asks.
@@ -369,7 +388,7 @@ fn add(who: &Who, body: &[u8]) -> CliResponse {
             None => return needs_person("Putting an agent in a Home group"),
             Some(t) => match own_hire(project_id, &t.id) {
                 Some(i) => instance = Some(i),
-                None => return needs_person(&format!("Putting {} in a Home group", t.handle)),
+                None => return needs_card(&t.handle, &sel, &person),
             },
         }
     }

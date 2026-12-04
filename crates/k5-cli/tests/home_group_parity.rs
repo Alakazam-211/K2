@@ -39,6 +39,9 @@ const DRY: &str =
 
 const REFUSED: &str = r#"{"ok":false,"error":{"code":"home_group_needs_person","hint":"Putting scout in a Home group is a person's step."},"permission":{"requestable":false,"hint":"A person does it on Home."}}"#;
 
+/// An agent's refusal with cards on: the `home-groups.add` card to ask with.
+const CARD: &str = r#"{"ok":false,"error":{"code":"home_group_needs_person","hint":"Putting scout in a Home group is a person's step.","target":"scout","group":"Work","person":"owner"},"permission":{"action":"home-groups.add","command":"k2 permission request home-groups.add target=scout group=Work person=owner --why \"<what you need it for>\"","approvers":"owner"}}"#;
+
 fn usage(args: &'static [&'static str]) -> Case {
     case("a usage line", args, &[], vec![], owner_and_port, 2, 0)
 }
@@ -300,6 +303,7 @@ fn home_group_answers_as_the_shell_does() {
     let v = vec![
         one("refused", &["add", "Work", "scout"], Reply::Answer(403, REFUSED.into()), 3),
         one("refused --json", &["add", "Work", "scout", "--json"], Reply::Answer(403, REFUSED.into()), 3),
+        one("refused, the card to ask with", &["add", "Work", "scout"], Reply::Answer(403, CARD.into()), 3),
         one(
             "a 401",
             &["list"],

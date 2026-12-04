@@ -21,8 +21,10 @@ WHO
   "Let this agent hire agents" is on, and only for an agent it hired
   itself (k2 agent hire from its own session); each placement is on that
   hire's record (k2 agent instances --instance <id>). Anything else is
-  refused home_group_needs_person (exit 3): a person does it on Home.
-  Ask your person which group before you place an agent.
+  refused home_group_needs_person (exit 3) and ends with the card to ask
+  with (k2 permission request home-groups.add target= group= person=):
+  only the person whose Home it is answers it, and their Allow puts the
+  agent in their own Home group. Ask your person which group first.
 
 EXAMPLES
   k2 home-group

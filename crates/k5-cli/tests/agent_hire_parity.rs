@@ -797,6 +797,17 @@ fn hire_an_agent_already_there() {
             0,
             2,
         ),
+        // Only the focus group set on an agent already there: a change
+        // (`changed` true in the JSON, as the shell's).
+        case(
+            "only the focus group set, as JSON",
+            &["hire", ".", "--json", "--focus-group", "Team"],
+            &[],
+            vec![ok(GROUPS), ok(CONF_THERE), ok(layers), ok(r#"{"ok":true}"#)],
+            files,
+            0,
+            4,
+        ),
         case(
             "the handover filed on its own, with its card",
             &["hire", ".", "--take-app", "app1", "--brief", "brief.txt"],

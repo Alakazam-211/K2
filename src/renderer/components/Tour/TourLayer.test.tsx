@@ -20,7 +20,7 @@ vi.mock('@/lib/tours/context', () => ({ readTourContext: async () => CTX }))
 vi.mock('@/lib/daemon-cli', () => ({ daemonCliGet: vi.fn(), daemonCliPost: vi.fn() }))
 
 import TourLayer, { framePaths, revealDelta, type TourFrame } from './TourLayer'
-import { TourCallout } from './TourCallout'
+import { CALLOUT_FOOTER_SPLIT, TourCallout, calloutFooterStacked } from './TourCallout'
 import type { Box } from '@/lib/tours/hole'
 import {
   __resetTourRunnerForTests,
@@ -683,5 +683,75 @@ describe('the callout holds its place', () => {
     } finally {
       HTMLElement.prototype.getBoundingClientRect = real
     }
+  })
+})
+
+describe('the callout’s footer', () => {
+  it('stacks under 240 px: the count alone, then the buttons on one line', () => {
+    expect(CALLOUT_FOOTER_SPLIT).toBe(240)
+    expect(calloutFooterStacked(200)).toBe(true)
+    expect(calloutFooterStacked(239)).toBe(true)
+    expect(calloutFooterStacked(240)).toBe(false)
+    expect(calloutFooterStacked(320)).toBe(false)
+  })
+
+  function renderHeld(ringPieces: Box[], ring: Box): HTMLElement {
+    const real = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.getAttribute('data-testid') === 'tour-callout') {
+        // Its own width up to 320; narrower when held (its text wraps).
+        const cap = parseFloat(this.style.maxWidth) || 320
+        const w = Math.min(320, cap)
+        const h = Math.ceil(60 + (40 * 320) / w)
+        return { left: 0, top: 0, width: w, height: h, right: w, bottom: h, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+      }
+      return real.call(this)
+    }
+    try {
+      const target = anchor('t', { left: 990, top: 3, width: 30, height: 30 })
+      render(
+        <TourCallout
+          copy="Your profile and this device’s settings. Open it, then close it to go on."
+          n={11}
+          of={12}
+          nextStep={false}
+          ring={ring}
+          ringPieces={ringPieces}
+          target={target}
+          stepKey={1}
+          reduced
+          onNext={() => {}}
+          onBack={() => {}}
+          onStop={() => {}}
+        />,
+      )
+      return screen.getByTestId('tour-callout')
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = real
+    }
+  }
+
+  it('beside a wide dialog it narrows (not under 200) and its footer stacks, buttons in order and unwrapped', () => {
+    // jsdom's window is 1024 × 768: a dialog leaving 220 px to its left.
+    const button: Box = { left: 987, top: 0, width: 36, height: 36 }
+    const dialog: Box = { left: 236, top: 60, width: 770, height: 680 }
+    const el = renderHeld([button, dialog], { left: 236, top: 0, width: 787, height: 740 })
+    const w = parseFloat(el.style.maxWidth)
+    expect(w).toBeGreaterThanOrEqual(200)
+    expect(w).toBeLessThan(240)
+    expect(el.getAttribute('data-tour-footer')).toBe('stacked')
+    const footer = screen.getByTestId('tour-footer')
+    // The count first, alone; then one group of buttons: Stop tour, Back.
+    expect(footer.children[0]).toBe(screen.getByTestId('tour-count'))
+    const buttons = screen.getByTestId('tour-buttons')
+    expect([...buttons.querySelectorAll('button')].map((b) => b.getAttribute('data-testid'))).toEqual(['tour-stop', 'tour-back'])
+    for (const b of buttons.querySelectorAll('button')) expect(b.className).toContain('whitespace-nowrap')
+  })
+
+  it('at its own width (240 and over) the footer is one line', () => {
+    const tab: Box = { left: 391, top: 31, width: 48, height: 48 }
+    const el = renderHeld([tab], tab)
+    expect(el.style.maxWidth).not.toMatch(/^\d+px$/)
+    expect(el.getAttribute('data-tour-footer')).toBe('row')
   })
 })

@@ -243,8 +243,6 @@ export interface CalloutPlacement {
   side: CalloutSide
   /** Narrower than its own width, to fit the free band it docks in. */
   width?: number
-  /** The band's height, when even narrowed it can't fit (it scrolls). */
-  maxHeight?: number
 }
 
 export interface CalloutPlaceOptions {
@@ -256,9 +254,9 @@ export interface CalloutPlaceOptions {
   heightAt?: (width: number) => number
 }
 
-/** A callout narrower than this doesn't dock in a band (its footer wraps
- *  under its count below about 200). */
-export const CALLOUT_MIN_WIDTH = 160
+/** The narrowest a callout gets beside the ring (K2 Design's floor): a
+ *  band narrower than this (after the 10 px gap) is no place for it. */
+export const CALLOUT_MIN_WIDTH = 200
 /** A ring taller than this share of the window is a tall panel: the
  *  callout tries beside it before above and below. */
 export const TALL_RING = 0.5
@@ -307,11 +305,11 @@ export function calloutSpotOk(
  *     its sides first, centred on the ring's visible part.
  *  2. Else docked in the free band outside the ring (above, below, left or
  *     right of it) that holds it at its own size, the largest such band.
- *  3. Else narrowed to the band that keeps it widest (not under
+ *  3. Else narrowed to the band that keeps it widest (never under
  *     CALLOUT_MIN_WIDTH), its height as it wraps.
- *  4. Else the largest band, held to its height (the callout scrolls).
- * Only when the ring leaves no band at all (it fills the window) does it
- * dock bottom centre, 24 px up, over the ring.
+ * When no band holds it even narrowed to the floor (the ring fills the
+ * window, or leaves only slivers), it docks bottom centre, 24 px up, over
+ * the ring: the look spec's last resort.
  */
 export function placeCallout(
   ring: Box | Box[],
@@ -416,13 +414,6 @@ export function placeCallout(
     if (!best || cw > best.width) best = { band: b, width: cw, height: ch }
   }
   if (best) return { ...inBand(best.band, best.width, best.height), ...(best.width < w ? { width: best.width } : {}) }
-  // 4. The largest band, held to it.
-  const last = [...bands].sort((a, b) => area(b) - area(a))[0]
-  if (last) {
-    const cw = Math.min(w, last.width)
-    const ch = Math.min(heightAt(cw), last.height)
-    return { ...inBand(last, cw, ch), ...(cw < w ? { width: cw } : {}), maxHeight: last.height }
-  }
   return {
     left: Math.max(m, (vw - w) / 2),
     top: Math.max(m, vh - CALLOUT_DOCK_BOTTOM - h),

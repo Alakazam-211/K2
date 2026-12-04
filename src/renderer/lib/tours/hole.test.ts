@@ -172,7 +172,7 @@ describe('the callout never covers the ring (1440 × 900)', () => {
   const heightAt = (w: number): number => Math.ceil(52 + (66 * 320) / w)
   function box(p: ReturnType<typeof placeCallout>): Box {
     const width = p.width ?? callout.width
-    const height = p.maxHeight !== undefined ? Math.min(p.maxHeight, heightAt(width)) : p.width ? heightAt(width) : callout.height
+    const height = p.width ? heightAt(width) : callout.height
     return { left: p.left, top: p.top, width, height }
   }
 
@@ -211,18 +211,6 @@ describe('the callout never covers the ring (1440 × 900)', () => {
     expect(hit(box(p), ring)).toBe(false)
   })
 
-  it('the profile dialog (wide, the profile button at the top right): narrowed into a band beside it', () => {
-    const button: Box = { left: 1393, top: 0, width: 46, height: 41 }
-    const dialog: Box = { left: 189, top: 89, width: 1062, height: 723 }
-    const p = placeCallout([button, dialog], W, callout, { keepClear: [bar], heightAt })
-    const b = box(p)
-    expect(hit(b, button)).toBe(false)
-    expect(hit(b, dialog)).toBe(false)
-    expect(hit(b, bar)).toBe(false)
-    expect(inWindow(b)).toBe(true)
-    expect(b.width).toBeGreaterThanOrEqual(CALLOUT_MIN_WIDTH)
-    expect(b.width).toBeLessThan(320)
-  })
 
   it('a full-height right panel: to its left, centred on it, at full size', () => {
     const ring: Box = { left: 1040, top: 0, width: 400, height: 900 }
@@ -250,6 +238,26 @@ describe('the callout never covers the ring (1440 × 900)', () => {
     const p = placeCallout(ring, S, callout, { keepClear: [{ left: 0, top: 0, width: 1180, height: 46 }], heightAt })
     expect(p.side).toBe('left')
     expect(p.top).toBeGreaterThanOrEqual(46)
+  })
+
+  it('never narrows under 200 px: a 199 px band beside the ring is no place, a 200 px one is', () => {
+    // A dialog leaving exactly 200 px (after the 10 px gap and the 8 px
+    // margin) on its left, and nothing anywhere else.
+    const at = (left: number): Box => ({ left, top: 0, width: W.width - left, height: W.height })
+    const fits = placeCallout(at(8 + 200 + CALLOUT_GAP), W, callout, { heightAt })
+    expect(fits.side).toBe('left')
+    expect(fits.width).toBe(200)
+    const tooNarrow = placeCallout(at(8 + 199 + CALLOUT_GAP), W, callout, { heightAt })
+    expect(tooNarrow.side).toBe('dock')
+    expect(CALLOUT_MIN_WIDTH).toBe(200)
+  })
+
+  it('a band under the floor is not used even as a last resort (it docks instead)', () => {
+    const button: Box = { left: 1393, top: 0, width: 46, height: 41 }
+    const dialog: Box = { left: 191, top: 89, width: 1058, height: 722 }
+    const p = placeCallout([button, dialog], W, callout, { keepClear: [bar], heightAt })
+    expect(p.side).toBe('dock')
+    expect(p.width).toBeUndefined()
   })
 
   it('a ring that fills the window leaves only the dock', () => {

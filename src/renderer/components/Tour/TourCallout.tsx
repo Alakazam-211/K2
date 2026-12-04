@@ -68,12 +68,21 @@ function topBarBox(): Box[] {
 const sameBox = (a: Box, b: Box): boolean =>
   Math.abs(a.left - b.left) < 1 && Math.abs(a.top - b.top) < 1 && Math.abs(a.width - b.width) < 1 && Math.abs(a.height - b.height) < 1
 
+/** Narrower than this, the footer is two lines: the count, then the
+ *  buttons (K2 Design's look spec). */
+export const CALLOUT_FOOTER_SPLIT = 240
+
+/** Whether a callout held to `width` stacks its footer. */
+export function calloutFooterStacked(width: number): boolean {
+  return width < CALLOUT_FOOTER_SPLIT
+}
+
 /** A bar starting this near the window's top is the top bar. */
 const TOP_BAR_REACH = 24
 
 /** Quiet text buttons, as the setup list's Hide and Skip. */
 const QUIET_CLASS =
-  'k2-focus relative no-drag flex-shrink-0 px-1.5 py-0.5 type-hint text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer'
+  'k2-focus relative no-drag flex-shrink-0 whitespace-nowrap px-1.5 py-0.5 type-hint text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] transition-colors cursor-pointer'
 
 export interface TourCalloutProps {
   copy: string
@@ -124,10 +133,10 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
     const el = ref.current
     if (!el) return
     const vp = cssViewport()
-    const saved = { maxWidth: el.style.maxWidth, maxHeight: el.style.maxHeight }
+    const saved = { maxWidth: el.style.maxWidth, footer: el.getAttribute('data-tour-footer') }
     const sizeAt = (cap: number): { width: number; height: number } => {
       el.style.maxWidth = `${cap}px`
-      el.style.maxHeight = 'none'
+      el.setAttribute('data-tour-footer', calloutFooterStacked(cap) ? 'stacked' : 'row')
       const r = clientRectToCss(el.getBoundingClientRect())
       return { width: r.width, height: r.height }
     }
@@ -143,7 +152,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
     if (pos && held && sameBox(held, targetPiece)) {
       const w = pos.width ?? own.width
       const h = pos.width !== undefined ? sizeAt(pos.width).height : own.height
-      const spot = { left: pos.left, top: pos.top, width: w, height: pos.maxHeight !== undefined ? Math.min(h, pos.maxHeight) : h }
+      const spot = { left: pos.left, top: pos.top, width: w, height: h }
       if (calloutSpotOk(spot, rings, vp, keepClear)) next = pos
     }
     if (!next) {
@@ -151,15 +160,15 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       placedFor.current = targetPiece
     }
     el.style.maxWidth = saved.maxWidth
-    el.style.maxHeight = saved.maxHeight
+    if (saved.footer === null) el.removeAttribute('data-tour-footer')
+    else el.setAttribute('data-tour-footer', saved.footer)
     const placed = next
     setPos((prev) =>
       prev &&
       prev.left === placed.left &&
       prev.top === placed.top &&
       prev.side === placed.side &&
-      prev.width === placed.width &&
-      prev.maxHeight === placed.maxHeight
+      prev.width === placed.width
         ? prev
         : placed,
     )
@@ -168,6 +177,8 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
 
   // Each step: focus the callout, then its arrival.
   const side = pos?.side ?? 'down'
+  /** The widest the callout may be now: held to a band, or its own cap. */
+  const capWidth = pos?.width ?? Math.min(CALLOUT_MAX_WIDTH, cssViewport().width - 2 * CALLOUT_MARGIN)
   useLayoutEffect(() => {
     ref.current?.focus({ preventScroll: true })
     calloutArrival(ref.current, side, reduced)
@@ -238,7 +249,8 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       {...floatMaterial('popover')}
       data-k2-chamfer="surface"
       onPointerDownCapture={cancel.onPointerDownCapture}
-      className="fixed border border-[var(--color-border)] bg-[var(--color-bg)] shadow-lg outline-none"
+      data-tour-footer={calloutFooterStacked(capWidth) ? 'stacked' : 'row'}
+      className="group/tour fixed border border-[var(--color-border)] bg-[var(--color-bg)] shadow-lg outline-none"
       style={{
         zIndex: TOUR_CALLOUT_Z,
         left: pos?.left ?? 0,
@@ -247,8 +259,6 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
         width: 'max-content',
         maxWidth:
           pos?.width !== undefined ? `${pos.width}px` : `min(${CALLOUT_MAX_WIDTH}px, calc(var(--k2-vw) - ${2 * CALLOUT_MARGIN}px))`,
-        maxHeight: pos?.maxHeight !== undefined ? `${pos.maxHeight}px` : undefined,
-        overflowY: pos?.maxHeight !== undefined ? 'auto' : undefined,
         padding: '12px 14px',
       }}
     >
@@ -256,24 +266,33 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
         <span id={labelId}>{first}</span>
         {rest ? ` ${rest}` : null}
       </p>
-      <div className="mt-2.5 flex flex-wrap items-center gap-x-1 gap-y-1.5">
-        <span className="type-hint tabular-nums text-[var(--color-text-muted)]" data-testid="tour-count">
+      {/* One line: count, then the buttons on the right. Narrower than
+          CALLOUT_FOOTER_SPLIT (the root's data-tour-footer="stacked"): the
+          count alone, then the buttons on one line, right-aligned. The
+          layout follows the attribute in CSS, so a measure at a trial
+          width (sizeAt) sees the footer it would get. */}
+      <div className="mt-2.5 flex items-center gap-x-1 gap-y-1.5 group-data-[tour-footer=stacked]/tour:flex-wrap" data-testid="tour-footer">
+        <span
+          className="type-hint tabular-nums whitespace-nowrap text-[var(--color-text-muted)] group-data-[tour-footer=stacked]/tour:basis-full"
+          data-testid="tour-count"
+        >
           {tourCountText(n, of)}
         </span>
-        <span className="flex-1 min-w-3" />
-        <button type="button" data-k2-focus="" className={QUIET_CLASS} data-testid="tour-stop" onClick={onStop}>
-          {TOUR_UI_COPY.stop}
-        </button>
-        {n > 1 && (
-          <button type="button" data-k2-focus="" className={QUIET_CLASS} data-testid="tour-back" onClick={onBack}>
-            {TOUR_UI_COPY.back}
+        <span className="ml-auto flex flex-shrink-0 items-center gap-1 pl-3 group-data-[tour-footer=stacked]/tour:pl-0" data-testid="tour-buttons">
+          <button type="button" data-k2-focus="" className={QUIET_CLASS} data-testid="tour-stop" onClick={onStop}>
+            {TOUR_UI_COPY.stop}
           </button>
-        )}
-        {showPrimary && (
-          <Button variant="accent" size="sm" className={cx('ml-1')} data-testid="tour-next" onClick={onNext}>
-            {last ? TOUR_UI_COPY.done : TOUR_UI_COPY.next}
-          </Button>
-        )}
+          {n > 1 && (
+            <button type="button" data-k2-focus="" className={QUIET_CLASS} data-testid="tour-back" onClick={onBack}>
+              {TOUR_UI_COPY.back}
+            </button>
+          )}
+          {showPrimary && (
+            <Button variant="accent" size="sm" className={cx('ml-1 whitespace-nowrap')} data-testid="tour-next" onClick={onNext}>
+              {last ? TOUR_UI_COPY.done : TOUR_UI_COPY.next}
+            </Button>
+          )}
+        </span>
       </div>
     </div>,
     document.body,

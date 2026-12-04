@@ -670,7 +670,13 @@ fn is_agent_verb_when(path: &str, permission_cards_on: bool) -> bool {
     if DENY_PREFIXES.iter().any(|p| path.starts_with(p)) {
         return false;
     }
+    on_agent_allow_list(path)
+}
 
+/// The allowlist alone, without the denylist in front of it. Tests check
+/// that no owner-only route is named here either, so the denylist is never
+/// the only thing keeping one out.
+pub(crate) fn on_agent_allow_list(path: &str) -> bool {
     // Allowlist — agent verbs only.
     const ALLOW_EXACT: &[&str] = &[
         "/hook/complete",
@@ -852,6 +858,14 @@ fn is_agent_verb_when(path: &str, permission_cards_on: bool) -> bool {
         "/cli/vault/doctor",
         "/cli/vault/fetch",
         "/cli/vault/env-file",
+        // `k2 vault run` (prd-vault-for-agents-v1 A1): the CLI asks where
+        // the run helper is, then the helper asks for the command's secrets,
+        // both with the session's passport (the helper reads it from a pipe,
+        // never its environment). The handler serves agent passports only,
+        // checks each secret as env-file and file do, and refuses a
+        // sandboxed session. Missing here since the verb shipped (0.46.11).
+        "/cli/vault/run",
+        "/cli/vault/run-helper",
         // 2026-10-28: one secret delivered as file (or env), in a 0600 file.
         "/cli/vault/file",
         // A3: a placeholder and base URL for the caller's own session.

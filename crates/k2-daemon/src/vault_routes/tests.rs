@@ -221,6 +221,92 @@ fn passports_are_refused_on_every_person_route() {
     }
 }
 
+/// The vault routes an agent's passport is designed to use (prd-k2-vault-v1
+/// KV14, prd-vault-for-agents-v1, prd-vault-gaps-v1, the handoff PRD). Each
+/// handler decides what the agent may do there; the agent-verb gate in front
+/// of the cell socket and TCP must let the passport reach it. `k2 vault run`
+/// missed the gate from 0.46.11 to 0.46.20 (`owner_only`, "It can't be
+/// requested."): its route tests called the handler directly.
+const AGENT_VAULT_ROUTES: &[&str] = &[
+    STATUS,
+    LIST,
+    SHOW,
+    PRESETS,
+    PUBLIC_KEY,
+    AGENT_POLICY,
+    SET,
+    ROTATE,
+    POLICY,
+    GRANT,
+    REVOKE,
+    DISABLE,
+    ENABLE,
+    DESTROY,
+    GET,
+    AUDIT,
+    REQUESTS,
+    DOCTOR,
+    "/cli/vault/fetch",
+    "/cli/vault/env-file",
+    "/cli/vault/file",
+    "/cli/vault/proxy-url",
+    "/cli/vault/sync",
+    "/cli/vault/import",
+    "/cli/vault/service",
+    "/cli/vault/run",
+    "/cli/vault/run-helper",
+    "/cli/vault/placements",
+    "/cli/vault/placement/add",
+    "/cli/vault/placement/done",
+    "/cli/vault/placement/remove",
+    "/cli/vault/recipient",
+    "/cli/vault/carry/import",
+    "/cli/vault/send",
+    "/cli/vault/incoming",
+    "/cli/vault/sent",
+    "/cli/vault/accept-from",
+    "/cli/vault/ask",
+    "/cli/vault/asks",
+    "/cli/vault/unsend",
+    "/cli/vault/send-allow",
+];
+
+/// A person's vault routes: [`PASSPORT_DENIED`], plus the two whose handlers
+/// refuse every passport (carry export, deciding an incoming secret).
+fn owner_only_vault_routes() -> Vec<&'static str> {
+    let mut v = PASSPORT_DENIED.to_vec();
+    v.extend(["/cli/vault/carry/export", "/cli/vault/incoming/decide", "/cli/vault/legacy-export"]);
+    v
+}
+
+#[test]
+fn every_vault_route_meant_for_agents_passes_the_agent_verb_gate() {
+    let missing: Vec<&str> = AGENT_VAULT_ROUTES.iter().copied().filter(|p| !crate::session_token::is_agent_verb(p)).collect();
+    assert!(missing.is_empty(), "agent vault routes an agent's passport can't reach (owner_only at the gate): {missing:?}");
+    for p in AGENT_VAULT_ROUTES {
+        assert!(is_route(p), "{p} is not a vault route");
+    }
+}
+
+#[test]
+fn owner_only_vault_routes_are_on_neither_list() {
+    let owner_only = owner_only_vault_routes();
+    for p in &owner_only {
+        assert!(!crate::session_token::is_agent_verb(p), "{p} must not be an agent verb");
+        // The allowlist on its own: the denylist must never be the only
+        // thing keeping a person's route from an agent.
+        assert!(!crate::session_token::on_agent_allow_list(p), "{p} is named on the agent allowlist");
+    }
+    // Every vault route is placed: meant for agents, or a person's. A new
+    // one that is neither fails here before it ships unreachable.
+    let unplaced: Vec<&str> = crate::routes::route_policy::ROUTES
+        .iter()
+        .map(|r| r.path)
+        .filter(|p| p.starts_with("/cli/vault/") && !AGENT_VAULT_ROUTES.contains(p) && !owner_only.contains(p))
+        .collect();
+    assert!(unplaced.is_empty(), "vault routes neither meant for agents nor a person's: {unplaced:?}");
+}
+
 #[test]
 fn reveal_needs_a_single_use_confirm_bound_to_the_secret() {
     let t = vault();

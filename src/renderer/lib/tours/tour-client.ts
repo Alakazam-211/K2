@@ -18,12 +18,12 @@
 
 import { daemonCliPost } from '@/lib/daemon-cli'
 import { primaryScope } from '@/kessel/server-scope'
-import { FIRST_RUN_STATUS_PATH, parseTours, useFirstRunStore, type TourProgress } from '@/stores/first-run'
+import { parseTours, useFirstRunStore, type TourProgress } from '@/stores/first-run'
 
 export const TOUR_PROGRESS_PATH = 'first-run/tour'
 export const TOUR_FINISH_PATH = 'first-run/tour/finish'
 export const TOUR_STOP_PATH = 'first-run/tour/stop'
-export const TOUR_STATUS_PATH = FIRST_RUN_STATUS_PATH
+export const TOUR_STATUS_PATH = 'first-run/status'
 
 // The one parser for `tours[]` is the setup list's (stores/first-run), so
 // the tours group, Settings and the runner never read it two ways.

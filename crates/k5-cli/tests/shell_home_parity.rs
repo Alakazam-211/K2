@@ -184,17 +184,22 @@ const SHELL_HOME: &str = k5_cli::called_as::SHELL_HOME_VAR;
 /// same home is its own, the line is never said and exit 77 never comes.
 #[test]
 fn a_home_on_hold_hands_nothing_over_and_writes_nothing() {
-    use k2_client::k5_bridge::home_choice::{HELD_PENDING_LINE, HELD_UNDECIDED_LINE};
+    // Brand k5's lines (home_choice exists in a brand k5 build only); in
+    // brand k2 the words no run there may say.
+    #[cfg(k2_bridge_receive)]
+    let (undecided, pending_line) = {
+        use k2_client::k5_bridge::home_choice as hc;
+        (hc::HELD_UNDECIDED_LINE, hc::HELD_PENDING_LINE)
+    };
+    #[cfg(not(k2_bridge_receive))]
+    let (undecided, pending_line) = ("K5 isn't set up yet", "Finishing the switch to K5");
     let h = Home::new("held");
     let k2 = h.home.join(".k2");
     std::fs::create_dir_all(&k2).unwrap();
     std::fs::write(k2.join("heartbeat.port"), "1").unwrap();
     std::fs::write(k2.join("heartbeat.token"), "k2-own").unwrap();
     let pending = k2.join(k2_client::k5_bridge::pending::PENDING_FILE);
-    for (state, line) in [
-        ("undecided", HELD_UNDECIDED_LINE),
-        ("pending", HELD_PENDING_LINE),
-    ] {
+    for (state, line) in [("undecided", undecided), ("pending", pending_line)] {
         if state == "pending" {
             std::fs::write(&pending, "{}").unwrap();
         }
@@ -306,14 +311,22 @@ fn the_handed_home_stays_inside_the_user_s_home() {
 #[test]
 fn the_script_rule_is_the_binary_s() {
     let script = std::fs::read_to_string(shell_cli()).expect("the shell CLI");
-    if !K5 {
+    #[cfg(not(k2_bridge_receive))]
+    {
         assert!(
             !script.contains("\n_k5_home_rule() {"),
             "brand k2's shell has K5's home rule"
         );
         assert!(!script.contains("\n_k5_shell_home; export K2_HOME"));
-        return;
     }
+    #[cfg(k2_bridge_receive)]
+    script_rule_against_the_binary_s(&script);
+}
+
+/// [`the_script_rule_is_the_binary_s`] in brand k5: each state's home and
+/// hold, from the stand-in's `_k5_home_rule` and from `home_choice`.
+#[cfg(k2_bridge_receive)]
+fn script_rule_against_the_binary_s(script: &str) {
     let from = script
         .find("\n_k5_dir() {")
         .expect("the stand-in's functions")

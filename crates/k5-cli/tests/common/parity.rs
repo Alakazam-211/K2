@@ -270,7 +270,9 @@ pub struct Rig {
     /// (the binary's templates), where the shell spells K2's: on a row the
     /// binary answers itself, the shell's stdout and stderr are compared in
     /// this brand's names ([`as_this_brand`]); on one it hands to the shell,
-    /// as they are. Off: compared as they are.
+    /// as they are. Off: compared as they are. On by default in every brand
+    /// but k2 (whose words are the shell's own): the binary names the
+    /// product and the command by its brand everywhere.
     pub brand_words: bool,
     /// Each side's last run's stdout and stderr as bytes, in
     /// [`Side::ALL`]'s order ([`Rig::raw`]).
@@ -558,7 +560,7 @@ impl Rig {
             no_python3: OnceCell::new(),
             path_first: None,
             tool_log: None,
-            brand_words: false,
+            brand_words: SHELL_FINDS_ITS_HOME,
             raw: RefCell::new([None, None, None]),
             tty: RefCell::new([None, None, None]),
         }

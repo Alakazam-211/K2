@@ -821,7 +821,7 @@ mod tests {
                 assert_eq!(shell_home_here(), None, "an override: none");
             }
         }
-        let line = k2_client::k5_bridge::home_choice::HELD_UNDECIDED_LINE;
+        let line = "a held home's line";
         let held = FrontError::HomeHeld { line };
         assert_eq!(held.exit_code(), 77);
         assert_eq!(held.line(), line);

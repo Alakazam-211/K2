@@ -10,6 +10,7 @@
 
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { asArray } from '@/lib/as-array'
+import { readFileText } from '@/lib/read-file-text'
 import type { ServerScope } from '@/kessel/server-scope'
 
 /** The views a project can open its agents in (prd-projects-threads-v1 §4;
@@ -386,6 +387,8 @@ export interface ProjectGroupHtmlDoc {
   filePath: string
   fileName: string
   missing?: boolean
+  /** `path_escape`: the pin now leads outside its workspace ({@link pinEscaped}). */
+  error?: string
 }
 
 /** One row from `GET /cli/workspace/resources`. */
@@ -394,6 +397,35 @@ export interface WorkspaceResource {
   fileName: string
   addedAt?: number
   missing?: boolean
+  /** `path_escape`: the pin now leads outside its workspace ({@link pinEscaped}). */
+  error?: string
+}
+
+/** The daemon's read-time refusal for a pinned row (0.47.0): the file was
+ *  replaced, after it was pinned, by a link out of its workspace. */
+export const PIN_ESCAPED = 'path_escape'
+
+/** The words a person sees when an escaped pin is refused. */
+export const PIN_ESCAPED_TEXT =
+  'This pinned file now leads outside its workspace (path_escape), so it is not opened. Unpin it, or pin the real file again.'
+
+/** A list row the daemon marked escaped: never open it. */
+export function pinEscaped(row: { error?: string } | null | undefined): boolean {
+  return row?.error === PIN_ESCAPED
+}
+
+/** Whether the pin `(workspace, filePath)` leads outside its workspace now,
+ *  from a fresh list (the daemon re-checks every row when it lists). */
+export async function pinnedRowEscaped(scope: ServerScope, workspace: string, filePath: string): Promise<boolean> {
+  const rows = await fetchWorkspaceResources(scope, workspace)
+  return pinEscaped(rows.find((r) => r.filePath === filePath))
+}
+
+/** A pinned file's text, read only after the daemon's read-time check:
+ *  an escaped pin throws {@link PIN_ESCAPED} and is never read. */
+export async function readPinnedText(scope: ServerScope, workspace: string, filePath: string): Promise<string> {
+  if (await pinnedRowEscaped(scope, workspace, filePath)) throw new Error(PIN_ESCAPED_TEXT)
+  return readFileText(scope, filePath)
 }
 
 /** GET /cli/workspace/resources?workspace= name|path|UUID. */

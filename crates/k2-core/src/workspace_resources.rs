@@ -147,6 +147,54 @@ pub fn confine_path(
     Ok(canon)
 }
 
+/// What a pinned row is now, checked when it is read (0.47.0). The pin went
+/// through [`confine_path`] when it was added, but whoever can write in
+/// the workspace (its agent, a person) can replace the file afterwards: a
+/// symlink out of the tree (`~/.ssh/…`, another workspace), or a folder
+/// link above it. Every reader of a pinned row (the resources list, an
+/// App guest's list, a K2 project's list, a client opening it) checks the
+/// row again through [`pinned_now`] / [`pinned_now_in`] first.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PinnedNow {
+    /// A file inside the workspace's tree now: its canonical path.
+    Ok(PathBuf),
+    /// Nothing there (a dangling link counts: its target is never
+    /// reported).
+    Missing,
+    /// It now resolves outside the tree: refuse it (`path_escape`).
+    Escaped,
+}
+
+impl PinnedNow {
+    /// The wire code a reader refuses an escaped pin with.
+    pub const ESCAPED_CODE: &'static str = "path_escape";
+}
+
+/// [`pinned_now_in`] with the workspace's tree roots read now.
+pub fn pinned_now(conn: &Connection, workspace_id: &str, stored: &str) -> Result<PinnedNow, ResourceError> {
+    let roots = tree_roots(conn, workspace_id)?;
+    Ok(pinned_now_in(&roots, stored))
+}
+
+/// The read-time check against `roots` ([`tree_roots`], read once for a
+/// whole list): links and `..` resolved, then the tree check BEFORE the
+/// file check, so an escaped pin never says whether its target exists.
+pub fn pinned_now_in(roots: &[PathBuf], stored: &str) -> PinnedNow {
+    let raw = stored.trim();
+    if raw.is_empty() {
+        return PinnedNow::Missing;
+    }
+    let path = Path::new(raw);
+    let canon = dunce::canonicalize(path).unwrap_or_else(|_| lexical_abs(path));
+    if !roots.iter().any(|r| is_under(&canon, r)) {
+        return PinnedNow::Escaped;
+    }
+    if !canon.is_file() {
+        return PinnedNow::Missing;
+    }
+    PinnedNow::Ok(canon)
+}
+
 pub fn list(conn: &Connection, workspace_id: &str) -> Result<Vec<WorkspaceResource>, ResourceError> {
     let mut stmt = conn.prepare(
         "SELECT workspace_id, file_path, added_at FROM workspace_resources \
@@ -231,13 +279,48 @@ pub fn remove(
     Err(ResourceError::NotFound)
 }
 
-pub fn file_missing(file_path: &str) -> bool {
-    !Path::new(file_path).is_file()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The read-time check (0.47.0): a file inside is `Ok` (its canonical
+    /// path); a link out, or a folder link above it, is `Escaped` whether
+    /// or not the target exists; a dangling link that stays inside is
+    /// `Missing`; an empty row is `Missing`.
+    #[cfg(unix)]
+    #[test]
+    fn pinned_now_follows_links_and_refuses_what_leads_out() {
+        let base = std::env::temp_dir().join(format!("k2-pinned-now-{}", uuid::Uuid::new_v4()));
+        let ws = base.join("ws");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(ws.join("notes")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let ws = dunce::canonicalize(&ws).unwrap();
+        let outside = dunce::canonicalize(&outside).unwrap();
+        let roots = vec![ws.clone()];
+        let file = ws.join("notes").join("a.md");
+        std::fs::write(&file, "x").unwrap();
+        let fs_ = file.to_string_lossy().to_string();
+        assert_eq!(pinned_now_in(&roots, &fs_), PinnedNow::Ok(file.clone()));
+
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(outside.join("id_ed25519"), &file).unwrap();
+        assert_eq!(pinned_now_in(&roots, &fs_), PinnedNow::Missing, "a dangling link: missing, its target unread");
+        std::fs::write(outside.join("id_ed25519"), "k").unwrap();
+        assert_eq!(pinned_now_in(&roots, &fs_), PinnedNow::Escaped, "a link to a file outside");
+
+        std::fs::remove_file(&file).unwrap();
+        std::os::unix::fs::symlink(ws.join("notes").join("b.md"), &file).unwrap();
+        std::fs::write(ws.join("notes").join("b.md"), "y").unwrap();
+        assert_eq!(pinned_now_in(&roots, &fs_), PinnedNow::Ok(ws.join("notes").join("b.md")), "a link inside is fine");
+
+        std::fs::remove_dir_all(ws.join("notes")).unwrap();
+        std::fs::write(outside.join("a.md"), "z").unwrap();
+        std::os::unix::fs::symlink(&outside, ws.join("notes")).unwrap();
+        assert_eq!(pinned_now_in(&roots, &fs_), PinnedNow::Escaped, "a folder link above it");
+        assert_eq!(pinned_now_in(&roots, "  "), PinnedNow::Missing);
+        let _ = std::fs::remove_dir_all(&base);
+    }
     use crate::db::isolated_test_connection;
     use std::fs;
     use std::io::Write;

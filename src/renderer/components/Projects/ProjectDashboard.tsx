@@ -59,7 +59,6 @@
 import { PrimaryRoom } from '@/components/Room/PrimaryRoom'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { daemonCliGet } from '@/lib/daemon-cli'
-import { readFileText } from '@/lib/read-file-text'
 import { tryFocusPreferredInputInDashboardPane } from '@/lib/workspace-switch-focus'
 import { startHostFileTextPoll } from '@/lib/host-file-text-poll'
 import { HtmlFrame } from '@/components/HtmlFrame/HtmlFrame'
@@ -137,6 +136,7 @@ import {
   type ProjectGroupMemberInfo,
   type ProjectGroupShow,
 } from './projects-api'
+import { PIN_ESCAPED_TEXT, pinnedRowEscaped, readPinnedText } from './projects-api'
 import { primaryScope } from '@/kessel/server-scope'
 import { fitToTile } from './doc-tile-fit'
 import { PRODUCT_NAME } from '@/lib/brand'
@@ -252,17 +252,46 @@ export function HtmlDocPane({
   if (getFileCategory(filePath) !== 'html') {
     const id = `dash-fv:${workspaceId}:${filePath}`
     return (
-      <div className="h-full min-h-0 overflow-hidden">
-        <PrimaryRoom>
-          <FileViewerPane filePath={filePath} paneId={id} tabId={id} />
-        </PrimaryRoom>
-      </div>
+      <PinGate filePath={filePath} workspaceId={workspaceId}>
+        <div className="h-full min-h-0 overflow-hidden">
+          <PrimaryRoom>
+            <FileViewerPane filePath={filePath} paneId={id} tabId={id} />
+          </PrimaryRoom>
+        </div>
+      </PinGate>
     )
   }
-  return <HtmlIframePane filePath={filePath} />
+  return <HtmlIframePane filePath={filePath} workspaceId={workspaceId} />
 }
 
-function HtmlIframePane({ filePath }: { filePath: string }): React.JSX.Element {
+/** A pinned file's tile is shown only while the daemon's read-time check
+ *  passes (0.47.0): checked on open and on the file poll's beat, so a pin
+ *  replaced by a link out of its workspace is never shown. The HTML tile
+ *  checks on every read instead ({@link readPinnedText}). */
+function PinGate({ filePath, workspaceId, children }: { filePath: string; workspaceId: string; children: React.ReactNode }): React.JSX.Element {
+  const [escaped, setEscaped] = useState<boolean | null>(null)
+  useEffect(() => {
+    let cancelled = false
+    const check = (): void => {
+      pinnedRowEscaped(primaryScope(), workspaceId, filePath).then(
+        (e) => { if (!cancelled) setEscaped(e) },
+        () => { if (!cancelled) setEscaped((prev) => prev ?? false) },
+      )
+    }
+    check()
+    const t = setInterval(check, FILE_POLL_INTERVAL)
+    return () => {
+      cancelled = true
+      clearInterval(t)
+    }
+  }, [filePath, workspaceId])
+  const fileName = filePath.split('/').pop() || filePath
+  if (escaped === null) return <TileState busy title={`Opening ${fileName}…`} />
+  if (escaped) return <TileState error title={`Couldn’t open ${fileName}`} detail={PIN_ESCAPED_TEXT} testId="doc-tile-error" />
+  return <>{children}</>
+}
+
+function HtmlIframePane({ filePath, workspaceId }: { filePath: string; workspaceId: string }): React.JSX.Element {
   const rootRef = useRef<HTMLDivElement>(null)
   const [phase, setPhase] = useState<DocPhase>({ kind: 'loading' })
   const fileName = filePath.split('/').pop() || filePath
@@ -283,7 +312,8 @@ function HtmlIframePane({ filePath }: { filePath: string }): React.JSX.Element {
       intervalMs: FILE_POLL_INTERVAL,
       immediate: true,
       // Checked: a read that isn't the file's text is the error tile, never "undefined".
-      read: () => readFileText(primaryScope(), filePath),
+      // The daemon's read-time check first: an escaped pin is never read.
+      read: () => readPinnedText(primaryScope(), workspaceId, filePath),
       apply: (content) => {
         if (cancelled) return
         setRetrying(false)
@@ -305,7 +335,7 @@ function HtmlIframePane({ filePath }: { filePath: string }): React.JSX.Element {
       cancelled = true
       stop()
     }
-  }, [filePath, attempt])
+  }, [filePath, workspaceId, attempt])
 
   if (phase.kind === 'loading') return <TileState busy title={`Opening ${fileName}…`} />
   if (phase.kind === 'missing') {

@@ -54,6 +54,8 @@ import {
   PROJECT_DEFAULT_VIEWS,
   projectDefaultView,
   removeProjectGroupMember,
+  PIN_ESCAPED_TEXT,
+  pinEscaped,
   removeWorkspaceResource,
   setProjectGroupPoc,
   type ProjectDefaultView,
@@ -436,6 +438,11 @@ function FileRow({
       return
     }
     if (noteViewerInteractionBlocked()) return
+    // An escaped pin (the daemon's read-time check) is never opened.
+    if (pinEscaped(doc)) {
+      useToastStore.getState().addToast(PIN_ESCAPED_TEXT, 'error')
+      return
+    }
     useProjectGroupsStore.getState().requestFileDocPane(doc.workspaceId, doc.filePath)
   }
 

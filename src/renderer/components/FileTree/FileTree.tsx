@@ -26,6 +26,8 @@ import { onFsChanged, onWorkspaceResourcesChanged } from '@/stores/session-event
 import {
   addWorkspaceResource,
   fetchWorkspaceResources,
+  PIN_ESCAPED_TEXT,
+  pinEscaped,
   removeWorkspaceResource,
   type WorkspaceResource,
 } from '@/components/Projects/projects-api'
@@ -1694,6 +1696,12 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
                   key={row.filePath}
                   className="w-full flex items-center gap-1.5 px-2 py-1 text-[11px] text-left text-[var(--color-text-secondary)] hover:bg-white/[0.06] hover:text-[var(--color-text-primary)] transition-colors"
                   onClick={() => {
+                    // The daemon re-checked this pin when it listed it: one
+                    // that now leads outside the workspace is never opened.
+                    if (pinEscaped(row)) {
+                      useToastStore.getState().addToast(PIN_ESCAPED_TEXT, 'error')
+                      return
+                    }
                     useFileSelectionStore.getState().select(row.filePath)
                     room.tabs.getState().openFileAsTab(row.filePath)
                   }}

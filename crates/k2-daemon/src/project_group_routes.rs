@@ -963,12 +963,12 @@ fn build_resources_json(group_id: &str) -> Result<serde_json::Value, CliResponse
         let agent_name = path
             .as_deref()
             .map(k2_core::workspace::display::agent_display_name);
-        let rows = {
+        let (rows, roots) = {
             let db = k2_core::db::shared();
             let conn = db.lock();
-            k2_core::workspace_resources::list(&conn, &m.workspace_id).map_err(|e| {
-                CliResponse::internal_error(format!("workspace_resources list: {e}"))
-            })?
+            k2_core::workspace_resources::list(&conn, &m.workspace_id)
+                .and_then(|r| k2_core::workspace_resources::tree_roots(&conn, &m.workspace_id).map(|t| (r, t)))
+                .map_err(|e| CliResponse::internal_error(format!("workspace_resources list: {e}")))?
         };
         for row in rows {
             let file_name = row
@@ -977,14 +977,19 @@ fn build_resources_json(group_id: &str) -> Result<serde_json::Value, CliResponse
                 .next()
                 .unwrap_or(&row.file_path)
                 .to_string();
-            docs.push(serde_json::json!({
+            let mut doc = serde_json::json!({
                 "workspaceId": m.workspace_id,
                 "workspaceName": name,
                 "agentName": agent_name,
                 "filePath": row.file_path,
                 "fileName": file_name,
-                "missing": k2_core::workspace_resources::file_missing(&row.file_path),
-            }));
+            });
+            // Read time: `missing` / `error: path_escape` from the one check.
+            crate::workspace_resources_routes::mark_pinned_now(
+                &mut doc,
+                &k2_core::workspace_resources::pinned_now_in(&roots, &row.file_path),
+            );
+            docs.push(doc);
         }
     }
     Ok(serde_json::json!({ "ok": true, "groupId": group_id, "docs": docs }))
@@ -3584,6 +3589,47 @@ mod tests {
             serde_json::json!({ "group": unknown, "order": ["x"] }),
         );
         assert_eq!(resp.status, "404 Not Found", "body={}", resp.body);
+    }
+
+    /// Read time (0.47.0): a member's pin swapped for a link out of its
+    /// workspace after it was pinned is `path_escape` (and `missing`) in a
+    /// K2 project's list, which other members and their agents read; the
+    /// link's target is never named. The html-docs alias says the same.
+    #[cfg(unix)]
+    #[test]
+    fn project_group_resources_mark_a_pin_swapped_for_a_link_out() {
+        let g = create_group_via_route(&gname("resources-swap"));
+        let gid = g["id"].as_str().expect("id").to_string();
+        let (member_id, _name, path) = insert_workspace("res-swap");
+        std::fs::create_dir_all(&path).expect("member dir");
+        let file = std::path::Path::new(&path).join("status.html");
+        std::fs::write(&file, "<h1>ok</h1>").expect("file");
+        let outside = std::env::temp_dir().join(format!("pgr-swap-outside-{}", uuid::Uuid::new_v4()));
+        std::fs::write(&outside, "secret").expect("outside");
+        ok_json(post_json(
+            "/cli/project-group/add-member",
+            serde_json::json!({ "group": gid, "workspace": member_id }),
+        ));
+        let stored = {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            k2_core::workspace_resources::add(&conn, &member_id, file.to_str().expect("utf8")).expect("pin")
+        };
+        let list = |route: &str| ok_json(dispatch(route, &get_params(&[("group", &gid)])).expect("claimed"));
+        let doc = list("/cli/project-group/resources")["docs"][0].clone();
+        assert_eq!((doc["missing"].as_bool(), doc.get("error")), (Some(false), None), "{doc}");
+
+        std::fs::remove_file(&file).expect("rm");
+        std::os::unix::fs::symlink(&outside, &file).expect("symlink out");
+        for route in ["/cli/project-group/resources", "/cli/project-group/html-docs"] {
+            let v = list(route);
+            let doc = v["docs"][0].clone();
+            assert_eq!((doc["error"].as_str(), doc["missing"].as_bool()), (Some("path_escape"), Some(true)), "{route}: {doc}");
+            assert_eq!(doc["filePath"], stored.as_str(), "{route}");
+            assert!(!v.to_string().contains(&*outside.to_string_lossy()), "{route} leaked the target: {v}");
+        }
+        let _ = std::fs::remove_file(&outside);
+        let _ = std::fs::remove_dir_all(&path);
     }
 
     /// Project GET unions Workspace Resources from MEMBER workspaces

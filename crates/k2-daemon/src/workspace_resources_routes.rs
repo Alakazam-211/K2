@@ -57,6 +57,19 @@ fn file_name(path: &str) -> String {
         .unwrap_or_else(|| path.to_string())
 }
 
+/// A list row's read-time state ([`workspace_resources::pinned_now_in`]):
+/// `missing` unless it is a file inside the workspace now, and an escaped
+/// pin (a link out of the workspace since it was pinned) also carries
+/// `"error": "path_escape"`, so no client opens it. Its target is never
+/// reported. Every list of pinned rows marks its rows here.
+pub(crate) fn mark_pinned_now(doc: &mut serde_json::Value, now: &workspace_resources::PinnedNow) {
+    use workspace_resources::PinnedNow;
+    doc["missing"] = serde_json::Value::Bool(!matches!(now, PinnedNow::Ok(_)));
+    if *now == PinnedNow::Escaped {
+        doc["error"] = serde_json::Value::String(PinnedNow::ESCAPED_CODE.to_string());
+    }
+}
+
 fn emit_changed(workspace_id: &str) {
     let _ = crate::session_events::emit(crate::session_events::SessionEvent::WorkspaceResourcesChanged {
         workspace_id: workspace_id.to_string(),
@@ -258,23 +271,26 @@ fn handle_list(params: &HashMap<String, String>) -> CliResponse {
         Ok(v) => v,
         Err(r) => return r,
     };
-    let rows = {
+    let (rows, roots) = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        match workspace_resources::list(&conn, &workspace_id) {
-            Ok(r) => r,
+        match workspace_resources::list(&conn, &workspace_id)
+            .and_then(|r| workspace_resources::tree_roots(&conn, &workspace_id).map(|t| (r, t)))
+        {
+            Ok(v) => v,
             Err(e) => return resource_error(e),
         }
     };
     let docs: Vec<serde_json::Value> = rows
         .iter()
         .map(|r| {
-            serde_json::json!({
+            let mut doc = serde_json::json!({
                 "filePath": r.file_path,
                 "fileName": file_name(&r.file_path),
                 "addedAt": r.added_at,
-                "missing": workspace_resources::file_missing(&r.file_path),
-            })
+            });
+            mark_pinned_now(&mut doc, &workspace_resources::pinned_now_in(&roots, &r.file_path));
+            doc
         })
         .collect();
     CliResponse::ok_json(
@@ -395,27 +411,36 @@ fn handle_skin_list(params: &HashMap<String, String>, pass: &SkinPass) -> CliRes
         Ok(s) => s,
         Err(r) => return r,
     };
-    let rows = {
+    let (rows, roots) = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        match workspace_resources::list(&conn, &resolved.project_id) {
-            Ok(r) => r,
+        match workspace_resources::list(&conn, &resolved.project_id)
+            .and_then(|r| workspace_resources::tree_roots(&conn, &resolved.project_id).map(|t| (r, t)))
+        {
+            Ok(v) => v,
             Err(e) => return resource_error(e),
         }
     };
     let docs: Vec<serde_json::Value> = rows
         .iter()
         .filter_map(|r| {
+            // Read time: a pin that now leads out of the workspace is never
+            // shown to a guest, nor whether its target exists.
+            let now = workspace_resources::pinned_now_in(&roots, &r.file_path);
+            if now == workspace_resources::PinnedNow::Escaped {
+                return None;
+            }
             let rel = guest_file_path(&resolved.path, &r.file_path)?;
             if !k2_core::skin::paths::allows_rel(&scope, &rel, PathNeed::Read).unwrap_or(false) {
                 return None;
             }
-            Some(serde_json::json!({
+            let mut doc = serde_json::json!({
                 "filePath": rel,
                 "fileName": file_name(&r.file_path),
                 "addedAt": r.added_at,
-                "missing": workspace_resources::file_missing(&r.file_path),
-            }))
+            });
+            mark_pinned_now(&mut doc, &now);
+            Some(doc)
         })
         .collect();
     CliResponse::ok_json(
@@ -803,6 +828,87 @@ mod tests {
         assert_eq!(count_rows(&their_id), 1, "an agent's refused remove changed nothing");
         let _ = fs::remove_dir_all(&mine);
         let _ = fs::remove_dir_all(&theirs);
+    }
+
+    /// Read time (0.47.0, the Steward's hold): an agent may pin a file and
+    /// then write in its own workspace, so it can swap the pinned file for a
+    /// link out (`~/.ssh/…`, another workspace) after the add's fence ran.
+    /// Every reader of the pinned row checks it again: the owner's list and
+    /// the agent's own mark it `path_escape` (and `missing`, never whether
+    /// the target exists, never its path); an App guest's list leaves it
+    /// out. A folder link above it is the same; a dangling link is only
+    /// missing; the real file back is listed as before.
+    #[cfg(unix)]
+    #[test]
+    fn a_pin_swapped_for_a_link_out_is_path_escape_for_every_reader() {
+        let dir = unique_dir("swap");
+        let canon = dunce::canonicalize(&dir).expect("canon");
+        let file = canon.join("notes").join("a.md");
+        touch(&file);
+        let outside_dir = unique_dir("swap-outside");
+        let secret = dunce::canonicalize(&outside_dir).expect("canon").join("id_ed25519");
+        touch(&secret);
+        let handle = format!("rswap{}", &uuid::Uuid::new_v4().to_string()[..8]);
+        let name = format!("rswap-name-{handle}");
+        let id = insert_handled(&canon.to_string_lossy(), &name, &handle);
+        let agent = agent_of(&id);
+        let fp = file.to_str().expect("utf8").to_string();
+        let added = handle_passport(ADD, true, &params(&[("path", fp.as_str())]), &agent);
+        assert_eq!(added.status, "200 OK", "{}", added.body);
+        let guest = || {
+            let pass = session_pass(&id, &[k2_core::skin::CAP_FILES_READ]);
+            ok_json(handle_list_gated(&params(&[("workspace", handle.as_str())]), Some(pass)))
+        };
+        let owner = || ok_json(handle_list(&params(&[("workspace", name.as_str())])));
+        let own = || ok_json(handle_passport(LIST, false, &params(&[]), &agent));
+        let one = |v: serde_json::Value| -> serde_json::Value {
+            let docs = v["docs"].as_array().expect("docs").clone();
+            assert_eq!(docs.len(), 1, "{v}");
+            docs[0].clone()
+        };
+        // Before the swap: a file inside, listed to all three.
+        for doc in [one(owner()), one(own())] {
+            assert_eq!((doc["missing"].as_bool(), doc.get("error")), (Some(false), None), "{doc}");
+        }
+        assert_eq!(one(guest())["filePath"], "notes/a.md");
+
+        // The swap: the pinned file becomes a link to a file outside.
+        fs::remove_file(&file).expect("rm");
+        std::os::unix::fs::symlink(&secret, &file).expect("symlink out");
+        let secret_s = secret.to_string_lossy().to_string();
+        for (who, v) in [("owner", owner()), ("agent", own())] {
+            let body = v.to_string();
+            let doc = one(v);
+            assert_eq!((doc["error"].as_str(), doc["missing"].as_bool()), (Some("path_escape"), Some(true)), "{who}: {doc}");
+            assert_eq!(doc["filePath"], fp.as_str(), "{who}: the row is the pinned path, never its target");
+            assert!(!body.contains(&secret_s) && !body.contains("id_ed25519"), "{who} leaked the link's target: {body}");
+        }
+        let g = guest();
+        assert_eq!(g["docs"].as_array().expect("docs").len(), 0, "a guest never sees an escaped pin: {g}");
+        assert!(!g.to_string().contains("id_ed25519"), "{g}");
+
+        // A dangling link: only missing, nothing about where it pointed.
+        fs::remove_file(&file).expect("rm link");
+        std::os::unix::fs::symlink(outside_dir.join("gone.txt"), &file).expect("dangling");
+        let doc = one(owner());
+        assert_eq!((doc["missing"].as_bool(), doc.get("error")), (Some(true), None), "{doc}");
+
+        // A folder link above the pinned file: escaped too.
+        fs::remove_file(&file).expect("rm dangling");
+        fs::remove_dir(canon.join("notes")).expect("rm notes");
+        touch(&outside_dir.join("a.md"));
+        std::os::unix::fs::symlink(&outside_dir, canon.join("notes")).expect("folder link out");
+        assert_eq!(one(owner())["error"], "path_escape");
+        assert_eq!(guest()["docs"].as_array().expect("docs").len(), 0);
+
+        // The real file back: listed as before (the check runs on every read).
+        fs::remove_file(canon.join("notes")).expect("rm folder link");
+        touch(&file);
+        let doc = one(owner());
+        assert_eq!((doc["missing"].as_bool(), doc.get("error")), (Some(false), None), "{doc}");
+        assert_eq!(one(guest())["filePath"], "notes/a.md");
+        let _ = fs::remove_dir_all(&dir);
+        let _ = fs::remove_dir_all(&outside_dir);
     }
 
     /// The person's fence holds for an agent: `..` and a symlink out of the

@@ -100,8 +100,8 @@ features:
   companion-pairing-v1
   device-pair-check-v1
   companion-password-ticket-v1
-  sessionEndReason
-  loginAsDevice
+  session-end-reason-v1
+  login-as-device-v1
   files-download-v1
   transfers-v1
   product-feedback-v1

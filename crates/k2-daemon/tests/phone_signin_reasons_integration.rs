@@ -1,12 +1,12 @@
 //! 0.47.1: phones that stay signed in, and why a phone was signed out.
 //!
-//! - `loginAsDevice`: `POST /cli/auth/login {username, password, device}`
+//! - `login-as-device-v1`: `POST /cli/auth/login {username, password, device}`
 //!   mints a device session in the pair reply's shape; without `device` the
 //!   answer is today's; a bad `device` is a 400 and a browser page's device
 //!   login a 403, before any password check; the same device id replaces
 //!   its earlier session; the 21st phone ends the least recently used; a
 //!   device login never sets the `k2_session` cookie.
-//! - `sessionEndReason`: an ended session's token keeps today's status and
+//! - `session-end-reason-v1`: an ended session's token keeps today's status and
 //!   error text and gains `details: {reason, endedAt}`, whoami included; a
 //!   token never issued gets nothing added.
 //!
@@ -376,6 +376,6 @@ async fn boot_status_advertises_both_keys() {
     assert_eq!(r.status, 200, "{}", r.body);
     let v = r.json();
     let features: Vec<&str> = v["features"].as_array().unwrap_or_else(|| panic!("no features: {}", r.body)).iter().filter_map(Value::as_str).collect();
-    assert!(features.contains(&"sessionEndReason"), "{features:?}");
-    assert!(features.contains(&"loginAsDevice"), "{features:?}");
+    assert!(features.contains(&"session-end-reason-v1"), "{features:?}");
+    assert!(features.contains(&"login-as-device-v1"), "{features:?}");
 }

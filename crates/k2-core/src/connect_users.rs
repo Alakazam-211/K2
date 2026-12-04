@@ -2187,7 +2187,7 @@ struct SessionStore {
     /// 0.46.20: [`review_owner_token_phones`] ran on this store (once).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     owner_phones_reviewed: bool,
-    /// 0.47.1 (sessionEndReason): why each session this update removes
+    /// 0.47.1 (session-end-reason-v1): why each session this update removes
     /// ended, by token digest ([`SessionStore::mark_ended`]). Never on
     /// disk; [`update_sessions_locked`] writes the tombstones
     /// ([`SessionEndRow`]) from it. A removal with no mark is `revoked`.
@@ -2371,7 +2371,7 @@ fn update_sessions_locked<R>(
         ended = digests_before.into_iter().filter(|d| !live.contains(d.as_str())).collect();
     }
     if !ended.is_empty() {
-        // 0.47.1 (sessionEndReason): one tombstone per ended session, with
+        // 0.47.1 (session-end-reason-v1): one tombstone per ended session, with
         // the reason its end site noted (`revoked` when none did).
         let now = Utc::now();
         let rows: Vec<SessionEndRow> = ended
@@ -2415,7 +2415,7 @@ fn note_ended_devices(store: &mut SessionStore, devices_before: &[String]) {
 }
 
 // ─────────────────────────────────────────────────────────────────────
-// Why a session ended (sessionEndReason, 0.47.1)
+// Why a session ended (session-end-reason-v1, 0.47.1)
 // ─────────────────────────────────────────────────────────────────────
 //
 // Every Connect session (a password login's or a paired phone's) that ends
@@ -3407,7 +3407,7 @@ pub fn create_device_session_from(
     Ok(token)
 }
 
-/// A device session minted by a password sign-in (0.47.1, loginAsDevice).
+/// A device session minted by a password sign-in (0.47.1, login-as-device-v1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginDevice {
     pub token: String,
@@ -3416,7 +3416,7 @@ pub struct LoginDevice {
     pub session_id: String,
 }
 
-/// 0.47.1 (loginAsDevice): `POST /cli/auth/login` with `device` mints the
+/// 0.47.1 (login-as-device-v1): `POST /cli/auth/login` with `device` mints the
 /// same device session a pairing code's redeem does
 /// ([`create_device_session_from`]): the same install id ends its earlier
 /// session (`repaired`), and it counts toward
@@ -3661,7 +3661,7 @@ pub fn revoke_user_sessions(username: &str) -> usize {
 }
 
 /// [`revoke_user_sessions`] that records `reason` as why they ended (0.47.1,
-/// sessionEndReason).
+/// session-end-reason-v1).
 pub fn revoke_user_sessions_because(username: &str, reason: EndReason) -> usize {
     revoke_user_sessions_of(username, None, reason)
 }

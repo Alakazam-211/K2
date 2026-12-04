@@ -1488,7 +1488,7 @@ async fn handle_one_request(
     // a signature change. Preference: Bearer > ?token= > k2_session cookie.
     // `cookie_only` drives the CSRF gate below.
     let (query, cookie_only) = super::http::effective_auth_query(query, &req, request_secure);
-    // 0.47.1 (sessionEndReason): every answer from here on to an ended
+    // 0.47.1 (session-end-reason-v1): every answer from here on to an ended
     // session's token can say why it ended.
     crate::session_end_stamp::note(&query);
     // Own the header blob for the CSRF gate (needs header re-check after
@@ -5106,7 +5106,7 @@ async fn handle_one_request(
                 .and_then(|v| v.get("web").and_then(|w| w.as_bool()))
                 .unwrap_or(false);
             let web_mode = web_client_header || web_from_body;
-            // 0.47.1 (loginAsDevice): a device login never sets the
+            // 0.47.1 (login-as-device-v1): a device login never sets the
             // `k2_session` cookie (a phone's credential is a Bearer, as a
             // pair's), and a browser page's one is refused (F5).
             let device_login = peeked.as_ref().and_then(|v| v.get("device")).is_some_and(|d| !d.is_null());

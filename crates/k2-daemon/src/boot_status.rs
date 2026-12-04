@@ -47,7 +47,8 @@ pub const PROTOCOL_MIN: u32 = 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     /// No valid credential, non-loopback, `bootStatusPublic = ghost`:
-    /// phase + protocol range + instanceId only.
+    /// phase + protocol range + instanceId, and (0.47.1) the two sign-in
+    /// features in [`PUBLIC_FEATURES`] only.
     Public,
     /// No valid credential, non-loopback, `bootStatusPublic = compat` (the
     /// 0.46.3 default): the public view plus the five fields old phones and
@@ -151,6 +152,9 @@ struct PublicBody<'a> {
     protocol: u32,
     protocol_min: u32,
     instance_id: &'a str,
+    /// 0.47.1: only the sign-in keys a signed-out phone needs before its
+    /// first login ([`PUBLIC_FEATURES`]); nothing else is advertised here.
+    features: [&'static str; 2],
     /// 0.46.20: where another brand's app signs in, only while the Owner's
     /// "Let other brands' apps sign in" is on (`cross_brand_clients`);
     /// absent otherwise, so the body is byte for byte as before.
@@ -193,6 +197,7 @@ pub(crate) fn body_for(view: View, settings: &k2_core::app_settings::AppSettings
             protocol: PROTOCOL,
             protocol_min: PROTOCOL_MIN,
             instance_id: instance_id(),
+            features: PUBLIC_FEATURES,
             sign_in: crate::cross_brand_clients::advert(settings),
         })
         .expect("serialize public boot-status"),
@@ -1158,13 +1163,19 @@ pub const FEATURE_COMPANION_PASSWORD_TICKET: &str = "companion-password-ticket-v
 /// `owner_keep_required` pair-again refusal). Kept 30 days; a token never
 /// issued, or older, gets none. No SQL migration
 /// (`~/.k2/connect-session-ends.json`).
-pub const FEATURE_SESSION_END_REASON: &str = "sessionEndReason";
+pub const FEATURE_SESSION_END_REASON: &str = "session-end-reason-v1";
 
 /// 0.47.1: `POST /cli/auth/login {username, password, device: {id, name}}`
 /// mints a device session as a pairing code's redeem would (30 days from
 /// last use, 180 at most, 20 per person, the same id replaces its earlier
 /// one) and answers in the pair reply's shape. Without `device`, unchanged.
-pub const FEATURE_LOGIN_AS_DEVICE: &str = "loginAsDevice";
+pub const FEATURE_LOGIN_AS_DEVICE: &str = "login-as-device-v1";
+
+/// 0.47.1: the only features the public (ghost) `/boot-status` view lists,
+/// so a signed-out phone knows before its first sign-in that it may ask
+/// for a device session and will be told why a session ended. Every other
+/// feature stays on the compat and full views only.
+pub const PUBLIC_FEATURES: [&str; 2] = [FEATURE_SESSION_END_REASON, FEATURE_LOGIN_AS_DEVICE];
 
 /// One live Thread stream across rooms (app-room-stream, 0.46.3):
 /// `WS /cli/thread/stream?rooms=all|<ids>` for an App pass (helper, link,
@@ -1823,8 +1834,8 @@ mod tests {
                 "device-pair-check-v1",
                 "companion-password-ticket-v1",
                 // 0.47.1: why a session ended; a password sign-in as a phone.
-                "sessionEndReason",
-                "loginAsDevice",
+                "session-end-reason-v1",
+                "login-as-device-v1",
                 "files-download-v1",
                 "transfers-v1",
                 "product-feedback-v1",
@@ -1954,6 +1965,55 @@ mod tests {
         assert!(!is_session_shaped(&"0a".repeat(31)));
     }
 
+    /// 0.47.1: the public view lists exactly the two sign-in features (and
+    /// both are in the full list too); a reader of the old shape (no
+    /// `features`) parses the new body, and a reader of the new shape parses
+    /// an old server's body as "no features".
+    #[test]
+    fn the_public_view_lists_exactly_the_two_sign_in_features() {
+        let s = k2_core::app_settings::AppSettings::default();
+        let public: serde_json::Value = serde_json::from_str(&body_for(View::Public, &s)).expect("public json");
+        assert_eq!(public["features"], serde_json::json!(["session-end-reason-v1", "login-as-device-v1"]), "{public}");
+        let all = features();
+        for k in PUBLIC_FEATURES {
+            assert!(all.contains(&k), "{k} is in the full list too");
+        }
+        let compat: serde_json::Value = serde_json::from_str(&body_for(View::Compat, &s)).expect("compat json");
+        let compat_list: Vec<&str> = compat["features"].as_array().expect("compat features").iter().filter_map(|v| v.as_str()).collect();
+        assert_eq!(compat_list, all, "the compat view keeps the whole list");
+
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        #[allow(dead_code)]
+        struct OldPhoneView {
+            view: String,
+            phase: String,
+            protocol: u32,
+            protocol_min: u32,
+            instance_id: String,
+        }
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        #[allow(dead_code)]
+        struct NewPhoneView {
+            view: String,
+            phase: String,
+            protocol: u32,
+            protocol_min: u32,
+            instance_id: String,
+            #[serde(default)]
+            features: Vec<String>,
+        }
+        let new_body = body_for(View::Public, &s);
+        let old: OldPhoneView = serde_json::from_str(&new_body).expect("an old reader parses the new public body");
+        assert_eq!(old.view, "public");
+        let old_body = r#"{"view":"public","phase":"ready","protocol":1,"protocolMin":1,"instanceId":"abc"}"#;
+        let read: NewPhoneView = serde_json::from_str(old_body).expect("a new reader parses an old public body");
+        assert!(read.features.is_empty(), "an old server advertises nothing");
+        let read: NewPhoneView = serde_json::from_str(&new_body).expect("new body");
+        assert_eq!(read.features, vec!["session-end-reason-v1", "login-as-device-v1"]);
+    }
+
     /// The exact public bytes and the compat key order (§2.2), whatever
     /// serde_json's map features are.
     #[test]
@@ -1963,7 +2023,7 @@ mod tests {
         assert_eq!(
             public,
             format!(
-                r#"{{"view":"public","phase":"{}","protocol":1,"protocolMin":1,"instanceId":"{}"}}"#,
+                r#"{{"view":"public","phase":"{}","protocol":1,"protocolMin":1,"instanceId":"{}","features":["session-end-reason-v1","login-as-device-v1"]}}"#,
                 phase_str(),
                 instance_id()
             )

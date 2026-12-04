@@ -1,4 +1,4 @@
-//! 0.47.1 (sessionEndReason): a refusal to a request whose credential is a
+//! 0.47.1 (session-end-reason-v1): a refusal to a request whose credential is a
 //! Connect session that ended says why.
 //!
 //! An ended session's token keeps today's answer on every route (the

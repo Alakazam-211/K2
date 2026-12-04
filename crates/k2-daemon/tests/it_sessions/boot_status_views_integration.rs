@@ -122,9 +122,12 @@ fn boot(port: u16, extra: &[&str]) -> Resp {
     r
 }
 
-/// The exact bytes of the ghost body (§2.2 key order).
+/// The exact bytes of the ghost body (§2.2 key order; 0.47.1 adds the two
+/// sign-in features a signed-out phone reads, and nothing else).
 fn public_bytes(instance_id: &str) -> String {
-    format!(r#"{{"view":"public","phase":"ready","protocol":1,"protocolMin":1,"instanceId":"{instance_id}"}}"#)
+    format!(
+        r#"{{"view":"public","phase":"ready","protocol":1,"protocolMin":1,"instanceId":"{instance_id}","features":["session-end-reason-v1","login-as-device-v1"]}}"#
+    )
 }
 
 /// Every view carries `Cache-Control: no-store` + `Vary: Authorization, Cookie`.

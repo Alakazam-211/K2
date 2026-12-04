@@ -902,14 +902,14 @@ struct LoginReq {
     /// (`cross_brand_clients::login_gate`).
     #[serde(default)]
     app: Option<String>,
-    /// 0.47.1 (loginAsDevice): `{id, name}` makes this sign-in a device
+    /// 0.47.1 (login-as-device-v1): `{id, name}` makes this sign-in a device
     /// session, as a pairing code's redeem would. Kept raw so a malformed
     /// one is a 400 (never the generic 401 a malformed body gets).
     #[serde(default)]
     device: Option<serde_json::Value>,
 }
 
-/// The phone a device login names, checked (0.47.1, loginAsDevice).
+/// The phone a device login names, checked (0.47.1, login-as-device-v1).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoginDeviceField {
     pub id: String,
@@ -983,7 +983,7 @@ fn login_failed() -> CliResponse {
 /// connect-users session token as the JSON `token` field; never the
 /// owner daemon token. See PRD hosted-web-client §2.3 / §9.2.
 ///
-/// 0.47.1 (loginAsDevice): with `device: {id, name}` the login mints a
+/// 0.47.1 (login-as-device-v1): with `device: {id, name}` the login mints a
 /// phone's device session instead (the pair redeem's rules and answer
 /// shape; never a cookie). Without it, the answer is byte-identical.
 ///
@@ -1054,7 +1054,7 @@ pub fn handle_login_at(body: &[u8], ip: Option<&str>, known_for: Option<&str>, v
 /// [`handle_login_at`] that also knows whether the request is shaped like
 /// a browser page's (`browser_shaped`: an `Origin` other than the Tauri
 /// webview's, or `Sec-Fetch-*` with no `Origin`; the edge's own markers
-/// are not). Only a login with `device` (0.47.1, loginAsDevice) reads it:
+/// are not). Only a login with `device` (0.47.1, login-as-device-v1) reads it:
 /// like a pairing code's redeem (F5), it is refused from a browser page.
 /// A login that owes the second step (M1) gets `mfaRequired` whether or
 /// not it names a device: no device session is minted before the second
@@ -1072,7 +1072,7 @@ pub fn handle_login_full(body: &[u8], ip: Option<&str>, known_for: Option<&str>,
             }
         }
     };
-    // 0.47.1 (loginAsDevice): a bad `device` is a 400 and a browser page's
+    // 0.47.1 (login-as-device-v1): a bad `device` is a 400 and a browser page's
     // device login a 403, both before any password check (neither counts
     // toward the lockout; the dispatcher's throttle already counted it).
     let device = match parse_login_device(req.device.as_ref()) {
@@ -1197,7 +1197,7 @@ pub fn signed_in_reply(username: &str, other: Option<&str>) -> CliResponse {
     CliResponse::ok_json(body.to_string())
 }
 
-/// 0.47.1 (loginAsDevice): mint the device session for a login whose
+/// 0.47.1 (login-as-device-v1): mint the device session for a login whose
 /// password just checked out, and answer in the pair redeem's shape
 /// (`connect_device_routes::handle_pair`). A login that must change its
 /// password gets its device session anyway, restricted like today's login

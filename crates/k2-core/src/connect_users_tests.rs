@@ -2418,7 +2418,7 @@ fn two_concurrent_demotions_leave_one_owner() {
     });
 }
 
-// ── 0.47.1 sessionEndReason: every end site records its reason ─────────
+// ── 0.47.1 session-end-reason-v1: every end site records its reason ─────────
 
 /// The recorded reason for `tok`'s session (it must have ended).
 fn end_reason(tok: &str) -> String {

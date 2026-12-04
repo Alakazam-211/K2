@@ -399,13 +399,11 @@ async fn owner_only_routes_still_refuse_a_passport() {
     let t = k2_core::test_env::TempHome::new();
     let (e, _d) = env(&t).await;
     let own = enc(&e.own);
+    // 0.47.1: `/cli/tunnel/subdomains`, `/cli/companion/projects` and
+    // `/cli/projects/list` answer a passport now (`agent_allow`; see
+    // `agent_allow_answers_a_passport_on_its_own_workspace_only`).
     for (method, path) in [
-        ("GET", "/cli/tunnel/subdomains".to_string()),
-        ("GET", "/cli/companion/projects".to_string()),
         ("GET", "/cli/tunnel/status".to_string()),
-        ("GET", "/cli/projects/list".to_string()),
-        // workspace/set, set-agent-display-name and context/add are the
-        // agent's own since 2026-12-04 (own_workspace_routes_integration).
         ("POST", format!("/cli/trust-folders?project={own}")),
         ("POST", "/cli/feedback/answer".to_string()),
         ("POST", "/cli/agents/hire-root".to_string()),
@@ -417,6 +415,41 @@ async fn owner_only_routes_still_refuse_a_passport() {
     }
     let r = http(e.port, "GET", "/cli/zen/history", Some(e.passport.as_str()));
     assert_eq!(r.status, 403, "{}", r.raw);
+}
+
+/// 0.47.1 (`agent_allow`): through the real dispatcher, a passport reads
+/// the "Let agent" routes for its own workspace (the workspace list narrowed
+/// to its own and its connected one), and naming another workspace in the
+/// query or the body is 403 `own_workspace_only`. The owner's writes next
+/// to them still refuse it, and none of it works through the tunnel.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_allow_answers_a_passport_on_its_own_workspace_only() {
+    let t = k2_core::test_env::TempHome::new();
+    let (e, _d) = env(&t).await;
+    let own = enc(&e.own);
+    let other = enc(&e.other);
+    let r = http(e.port, "GET", &format!("/cli/projects/list?project={own}"), Some(e.passport.as_str()));
+    assert_eq!(r.status, 200, "{}", r.raw);
+    let ids: Vec<String> = r.json("projects/list").as_array().expect("rows").iter().filter_map(|w| w["id"].as_str().map(str::to_string)).collect();
+    assert!(ids.contains(&e.own_id) && ids.contains(&e.peer_id), "own and connected: {ids:?}");
+    assert!(!ids.contains(&e.other_id), "never another workspace: {ids:?}");
+    for path in ["/cli/users/policy", "/cli/users", "/cli/tunnel/subdomains", "/cli/companion/projects", "/cli/presence/roster", "/cli/hooks/status"] {
+        let r = http(e.port, "GET", &format!("{path}?project={own}"), Some(e.passport.as_str()));
+        assert_eq!(r.status, 200, "{path}: {}", r.raw);
+        let r = http(e.port, "GET", &format!("{path}?project={other}"), Some(e.passport.as_str()));
+        assert_eq!((r.status, r.json(path)["error"]["code"].as_str()), (403, Some("own_workspace_only")), "{path} naming another: {}", r.raw);
+    }
+    let body = serde_json::json!({ "workspace": e.other_id }).to_string();
+    let r = http_body(e.port, "POST", "/cli/tunnel/subdomains/refresh", Some(e.passport.as_str()), &body);
+    assert_eq!((r.status, r.json("refresh")["error"]["code"].as_str()), (403, Some("own_workspace_only")), "a body naming another: {}", r.raw);
+    for path in ["/cli/users/add", "/cli/users/policy", "/cli/tunnel/config"] {
+        let r = http_body(e.port, "POST", path, Some(e.passport.as_str()), "{}");
+        assert_eq!(r.status, 403, "POST {path} stays the owner's: {}", r.raw);
+    }
+    let r = http(e.port, "GET", "/cli/federation/outbox", Some(e.passport.as_str()));
+    assert_eq!(r.status, 403, "every workspace's federated traffic stays the owner's: {}", r.raw);
+    let r = http(e.tunnel_port, "GET", "/cli/users/policy", Some(e.passport.as_str()));
+    assert_ne!(r.status, 200, "never through the tunnel: {}", r.raw);
 }
 
 /// Never through the tunnel: the same passport that is admitted locally

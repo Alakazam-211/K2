@@ -1151,11 +1151,11 @@ pub fn handle(
             }
         }
         FOR => crate::llm_account_for::handle_get(params),
+        // 0.47.1 (C-127): where saved logins live is a read for agents too,
+        // without the per-login rows (as the list keeps their emails to
+        // people); changing it stays a person's.
         STORAGE => {
-            if !human {
-                return refuse(403, "owner_only", "where saved logins live is shown to people only (Settings → Language Models)");
-            }
-            let items = params.get("items").map(String::as_str) != Some("0");
+            let items = human && params.get("items").map(String::as_str) != Some("0");
             ok(rt::storage_status(items))
         }
         AUTO_NEXT => {
@@ -1983,15 +1983,16 @@ mod tests {
         let member = login("llmsto_member", Role::Member);
         let admin = login("llmsto_admin", Role::Admin);
 
-        // Who may: Admin and Owner flip it; a Member and a passport can't;
-        // a passport can't even read it.
+        // Who may: Admin and Owner flip it; a Member and a passport can't.
+        // 0.47.1 (C-127): a passport reads it, without the per-login rows.
         let (st, v) = call(STORAGE_SET, member.clone(), r#"{"storage":"vault"}"#);
         assert_eq!((st.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!("admin_required")), "{v}");
         assert_eq!(v["error"]["hint"], STORAGE_ADMIN_REASON);
-        for path in [STORAGE, STORAGE_SET] {
-            let (st, v) = call(path, agent(), r#"{"storage":"vault"}"#);
-            assert_eq!((st.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!("owner_only")), "{path}: {v}");
-        }
+        let (st, v) = call(STORAGE_SET, agent(), r#"{"storage":"vault"}"#);
+        assert_eq!((st.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!("owner_only")), "{v}");
+        let (st, v) = call(STORAGE, agent(), "");
+        assert_eq!((st.as_str(), &v["storage"]), ("200 OK", &json!("files")), "an agent reads where logins live: {v}");
+        assert!(crate::session_token::is_agent_verb(STORAGE) && crate::session_token::is_agent_verb(WARNINGS), "the cell socket admits both reads");
         let (st, v) = call(STORAGE_SET, admin.clone(), r#"{"storage":"both"}"#);
         assert_eq!(st, "400 Bad Request", "{v}");
         let (st, v) = call(STORAGE, member, "");

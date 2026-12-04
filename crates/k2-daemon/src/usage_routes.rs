@@ -15,7 +15,8 @@
 //! logins see everything; Members are refused (route floor `admin` plus
 //! this handler). An agent passport (harness session or K2 shell tab, TCP
 //! or the cell socket) reads its **own workspace's** tokens and turns and
-//! the limits, read only; it may not refresh. App passes and API keys are
+//! the limits, and (0.47.1, C-25) starts their single-flight re-check, which
+//! changes nothing a person decides. App passes and API keys are
 //! refused. The TCP dispatcher and the cell socket both build a
 //! [`Who`] and call [`handle`].
 
@@ -27,7 +28,6 @@ use serde_json::{json, Value};
 
 use crate::cli_response::CliResponse;
 use crate::compute_routes::Who;
-use k2_core::{cli_name, product_name};
 
 pub const TOKENS: &str = "/cli/usage/tokens";
 pub const TURNS: &str = "/cli/usage/turns";
@@ -90,12 +90,8 @@ pub fn access(who: &Who, path: &str) -> Result<Scope, CliResponse> {
                     "only the server's owner turns Antigravity usage on or off; an agent asks with a permission card",
                 ));
             }
-            if path == LIMITS_REFRESH {
-                return Err(forbidden(
-                    "owner_only",
-                    concat!("an agent reads limits but can't start a check; run `", cli_name!(), " usage limits --refresh` in a terminal outside ", product_name!()),
-                ));
-            }
+            // 0.47.1 (C-25): the limits' re-check is single-flight and
+            // changes nothing a person decides, so an agent starts it too.
             match project_path(project_id) {
                 Some(p) => Ok(Scope::Workspace(p)),
                 None => Err(forbidden("own_workspace_only", "this session's workspace is not known")),
@@ -447,7 +443,7 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_is_scoped_to_its_own_workspace_and_cannot_refresh() {
+    fn an_agent_is_scoped_to_its_own_workspace() {
         let own = std::env::temp_dir().join(format!("k2-usage-agent-{}", std::process::id()));
         std::fs::create_dir_all(&own).expect("ws");
         let own_s = own.to_string_lossy().into_owned();
@@ -461,10 +457,27 @@ mod tests {
         let mut params = HashMap::new();
         params.insert("outside".to_string(), "1".to_string());
         assert_eq!(body(&errv(filter_from(&params, &scope), "outside"))["code"], json!("own_workspace_only"));
-        let agent = Who::Agent { project_id: "p".into(), session_id: "s".into() };
-        let r = errv(access(&agent, LIMITS_REFRESH), "agents don't refresh");
-        assert_eq!(body(&r)["code"], json!("owner_only"));
         let _ = std::fs::remove_dir_all(&own);
+    }
+
+    /// 0.47.1 (C-25): an agent starts the limits' re-check for itself; a
+    /// passport whose workspace isn't known is still refused.
+    #[test]
+    fn an_agent_starts_the_limits_refresh() {
+        let _db = k2_core::db::scoped_for_test();
+        let id = uuid::Uuid::new_v4().to_string();
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            conn.execute("INSERT INTO projects (id, name, path) VALUES (?1, ?2, ?3)", rusqlite::params![id, "usage-refresh", format!("/fixture/{id}")])
+                .expect("project");
+        }
+        for who in [Who::Agent { project_id: id.clone(), session_id: "s".into() }, Who::Shell { project_id: id.clone(), session_id: "s".into() }] {
+            assert_eq!(okv(access(&who, LIMITS_REFRESH), "its own workspace"), Scope::Workspace(format!("/fixture/{id}")));
+        }
+        let stranger = Who::Agent { project_id: "no-such-workspace".into(), session_id: "s".into() };
+        assert_eq!(body(&errv(access(&stranger, LIMITS_REFRESH), "unknown workspace"))["code"], json!("own_workspace_only"));
+        assert!(crate::session_token::is_agent_verb(LIMITS_REFRESH), "the cell socket admits it too");
     }
 
     #[test]

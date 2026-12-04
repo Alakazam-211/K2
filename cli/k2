@@ -25939,7 +25939,7 @@ cmd_app_guest() {
 
 # Agent Isolation M1 (plan-agent-isolation-build-v1): `k2 agent isolation`
 # (an agent's folder fence, owner-controlled) and `k2 agent whois` (which
-# agent owns a process; owner only). The identity itself (each agent's
+# agent owns a process; an agent asks about its own). The identity itself (each agent's
 # terminals in their own cgroup) has no switch here: it is on wherever the
 # box has it; `k2 app doctor` and /boot-status say whether it does.
 
@@ -26050,7 +26050,7 @@ EOF
 
 cmd_help_agent_whois() {
     cat <<'EOF'
-k2 agent whois — which agent owns a process (owner only)
+k2 agent whois — which agent owns a process
 
 USAGE
   k2 agent whois <pid> [--json]
@@ -26069,8 +26069,10 @@ WHAT IT SAYS
   your tmux, which can move it.
 
 WHO MAY
-  The server's owner, from a terminal outside K2 (an agent's passport is
-  refused). Linux only; elsewhere it says identity is unavailable.
+  The server's owner, about any process. An agent, about its own
+  workspace's processes only: any other answers own_workspace_only and
+  says nothing about it. Linux only; elsewhere it says identity is
+  unavailable.
 
 SEE ALSO
   k2 study isolation · k2 app doctor (agentIdentity)
@@ -50192,8 +50194,8 @@ Times: 7d, 24h, 90m, an RFC3339 time, or unix ms. --tz defaults to this
 computer's zone. Input is uncached input; output includes reasoning; one
 request is one model call (Grok: one prompt). Cost is an estimate at API
 list prices, not your bill.
-In a K2 terminal (an agent) you see your own workspace only, and limits are
-read-only (--refresh needs a terminal outside K2).
+In a K2 terminal (an agent) you see your own workspace only; the limits
+are read and re-checked (--refresh) there too.
 EOF
 }
 
@@ -83049,7 +83051,7 @@ COMMANDS
   isolation <ws> fence|off  The agent's folder fence (Linux; off by default; the owner's switch)
   isolation layout on|off|status  A root-owned scope for every agent session (Linux; the owner's)
   isolation kernel on|off|status  Kernel checks for fenced agents (Linux; on by default where supported)
-  whois <pid>             Which agent owns a process (owner only; Linux)
+  whois <pid>             Which agent owns a process (an agent: its own; Linux)
   context <subcommand>    Manage the always-on AGENTS.md context stack (layers)
   team [served|link|unlink]  Team links: who serves this agent, who it serves (agents read their own)
   instances [show|hire|retire]  Hires made from an inline recipe (owner/admin; v1 API keys hire too)
@@ -119141,8 +119143,8 @@ print("Only the person changes these, in Zen. Agents can read them, never set th
 
 # `k2 zen links [<garden>] [--json]` and `k2 zen links forget <garden>
 # <site>` (0.46.4): the sites a Garden's widgets open in the person's
-# browser without asking (k2.open). Agents read; forget is the person's
-# (the daemon refuses a passport with owner_only).
+# browser without asking (k2.open). Agents read and may forget a site (it
+# only narrows, 0.47.1); adding one is the person's, on K2's own card.
 cmd_zen_links() {
     local as_json=false raw
     local -a pos=()
@@ -119165,13 +119167,13 @@ the Garden's file, Garden sync or any other computer.
 
   (no args)   every Garden that keeps a site: "<garden id>: site, site"
   <garden>    one Garden's sites (a Garden id: k2 zen garden list)
-  forget      the person only: drop one site, so K2 asks again next time
+  forget      drop one site, so K2 asks the person again next time
 
 A site is an origin: https://host[:port], lower case, no path. Deleting a
 Garden drops its sites.
 
-Agents can read the list, never add to it or forget a site: forget is
-refused inside a K2 terminal (owner_only, exit 3); run it outside K2.
+Agents read the list and may forget a site (it only narrows); only the
+person adds one, on K2's own card.
 
 --json   the daemon's answer: {ok, gardens: {<id>: [sites]}}; with a
          Garden {ok, garden, sites}; forget {ok, garden, site, removed}.
@@ -127731,7 +127733,7 @@ case "${1:-help}" in
             # (`k2 agent access set <ws> chat_manage on`), owner/admin only.
             access) shift 2; cmd_agent_access "$@" ;;
             # 0.46.17 Agent Isolation M1: the per-agent folder fence (owner)
-            # and which agent owns a process (owner only).
+            # and which agent owns a process (an agent: its own).
             isolation) shift 2; cmd_agent_isolation "$@" ;;
             whois) shift 2; cmd_agent_whois "$@" ;;
             # 0.45.6 agent hire: team links, hire instances, the hire root.

@@ -350,14 +350,43 @@ fn relay_test(who: &Who, v: &J) -> Result<J, CliResponse> {
 
 fn log(who: &Who, params: &HashMap<String, String>) -> R<J> {
     admin(who)?;
-    let limit = params.get("limit").and_then(|l| l.parse::<usize>().ok()).unwrap_or(50).clamp(1, 500);
+    log_items(params, None)
+}
+
+/// The reads an agent may make (0.47.1, C-24): the setup (without the
+/// owner's own address), the senders, the system sender, the relays (never
+/// a password), the agents' notice switches, and the log of its own
+/// workspace's Apps only. The suppressions (people's addresses, box-wide)
+/// and every change stay the owner's and Admins'.
+pub const AGENT_READS: &[&str] = &[STATUS, SENDERS, SYSTEM, RELAYS, LOG, AGENTS];
+
+/// The passport's workspace when `who` is an agent (or a K2 shell tab) on
+/// one of [`AGENT_READS`] by GET.
+fn agent_reader<'a>(who: &'a Who, path: &str, is_post: bool) -> Option<&'a str> {
+    match who {
+        Who::Agent { project_id, .. } | Who::Shell { project_id, .. } if !is_post && AGENT_READS.contains(&path) => {
+            Some(project_id.as_str()).filter(|w| !w.trim().is_empty())
+        }
+        _ => None,
+    }
+}
+
+/// The send log, or (`own`) only the rows of that workspace's own Apps.
+fn log_items(params: &HashMap<String, String>, own: Option<&str>) -> R<J> {
+    let want = params.get("limit").and_then(|l| l.parse::<usize>().ok()).unwrap_or(50).clamp(1, 500);
+    // Narrowed after the read, so an agent's page reads the most rows first.
+    let limit = if own.is_some() { 500 } else { want };
     let app = params.get("app").map(|a| a.trim()).filter(|a| !a.is_empty());
     let status = params.get("status").map(|a| a.trim()).filter(|a| !a.is_empty());
-    let rows = {
+    let mut rows = {
         let db = k2_core::db::shared();
         let conn = db.lock();
         store::list_log(&conn, &store::LogFilter { app, status, tag: None, before: None, limit, without_system: false }).map_err(db_fail)?
     };
+    if let Some(ws) = own {
+        rows.retain(|r| r.app_service_id.as_deref().and_then(k2_core::skin::ties::app_workspace).as_deref() == Some(ws));
+        rows.truncate(want);
+    }
     let items: Vec<J> = rows
         .iter()
         .map(|r| {
@@ -378,6 +407,26 @@ fn log(who: &Who, params: &HashMap<String, String>) -> R<J> {
         })
         .collect();
     Ok(json!({ "ok": true, "items": items }))
+}
+
+/// The plain reads of [`AGENT_READS`] for an agent (the same answers
+/// people get; nothing in them names a caller).
+fn handle_read(path: &str, params: &HashMap<String, String>) -> CliResponse {
+    match path {
+        SENDERS => respond(super::senders::list(params.get("all").is_some_and(|a| a == "1" || a == "true")).map(|l| json!({ "ok": true, "senders": l.iter().map(with_pause).collect::<Vec<_>>() }))),
+        SYSTEM => respond(super::senders::system().map(|s| json!({ "ok": true, "systemSender": s.as_ref().map(sender_json) }))),
+        RELAYS => respond(super::relay::list().map(|l| json!({ "ok": true, "relays": l.iter().map(super::relay::relay_json).collect::<Vec<_>>() }))),
+        AGENTS => respond(super::agent_notices::list()),
+        _ => super::fail_response(&fail(404, "not_found", "no such Email Notifications route")),
+    }
+}
+
+/// The setup an agent reads: the owner's own notice address stays theirs.
+fn without_owner_email(mut v: J) -> J {
+    if let Some(s) = v.get_mut("settings").and_then(J::as_object_mut) {
+        s.remove("ownerEmail");
+    }
+    v
 }
 
 fn settings(who: &Who, v: &J) -> R<J> {
@@ -507,6 +556,13 @@ fn either(r: Result<J, CliResponse>) -> CliResponse {
 pub fn handle(path: &str, who: Who, is_post: bool, body_bytes: &[u8], params: &HashMap<String, String>) -> CliResponse {
     if is_post_route(path) && !is_post {
         return CliResponse::method_not_allowed();
+    }
+    if let Some(ws) = agent_reader(&who, path, is_post) {
+        return match path {
+            STATUS => respond(status().map(without_owner_email)),
+            LOG => respond(log_items(params, Some(ws))),
+            _ => handle_read(path, params),
+        };
     }
     if let Err(f) = admin(&who) {
         return super::fail_response(&f);

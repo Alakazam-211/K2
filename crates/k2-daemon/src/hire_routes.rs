@@ -815,6 +815,29 @@ fn list_instances(caller: &HireCaller, params: &HashMap<String, String>) -> CliR
     ok(serde_json::json!({ "ok": true, "instances": list }))
 }
 
+/// `GET /cli/agent-instances` for a passport (C-145): only the hires whose
+/// actor is its own workspace (`agent:<workspace id>`). Another's, or an
+/// id that isn't one, answers as an unknown id does.
+fn own_instances(ws: &str, params: &HashMap<String, String>) -> CliResponse {
+    let actor = format!("agent:{}", ws.trim());
+    let mine = |i: &ledger::Instance| !ws.trim().is_empty() && i.actor == actor;
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    if let Some(id) = params.get("instance").map(|s| s.trim()).filter(|s| !s.is_empty()) {
+        return match ledger::get(&conn, id).filter(|i| mine(i)) {
+            Some(inst) => {
+                let events = ledger::events_for_instance(&conn, &inst.id);
+                let links = links::links_of_instance(&conn, &inst.id);
+                ok(serde_json::json!({ "ok": true, "instance": inst, "links": links, "events": events }))
+            }
+            None => err(404, "not_found", format!("no hire instance {id}")),
+        };
+    }
+    let limit = params.get("limit").and_then(|s| s.parse::<usize>().ok()).unwrap_or(100).clamp(1, 500);
+    let list: Vec<ledger::Instance> = ledger::list(&conn, None, 5000).into_iter().filter(|i| mine(i)).take(limit).collect();
+    ok(serde_json::json!({ "ok": true, "instances": list }))
+}
+
 fn retire_member(path: &str, force: bool) -> RetireOutcome {
     let body = serde_json::json!({ "q": path, "force": force }).to_string();
     let r = crate::agent_retire::handle_agent_retire(body.as_bytes());
@@ -1142,6 +1165,17 @@ pub fn handle_cli(
                     }
                 }
                 None => links_for(&HireCaller::Owner, None, params),
+            }
+        }
+        // 0.47.1 (C-145): an agent reads the hires its own workspace made
+        // (`agent:<its workspace id>`), never another's (as `CLI_LINKS`).
+        CLI_INSTANCES if who.passport().is_some() => {
+            if is_post {
+                return CliResponse::method_not_allowed();
+            }
+            match who.passport() {
+                Some((ws, _)) => own_instances(ws, params),
+                None => owner_only(),
             }
         }
         _ => {
@@ -1571,9 +1605,9 @@ fn queue_hello(path: &str, handle: &str, hello: String, onboard: Option<String>,
 
 fn hire_root(who: &Who, is_post: bool, body: &[u8]) -> CliResponse {
     if !is_post {
-        if who.passport().is_some() {
-            return owner_only();
-        }
+        // 0.47.1 (C-26): an agent may hire (`agents.hire`), so it reads
+        // where to; a plain path, and no doctor lines about other
+        // workspaces (those are an owner's or admin's).
         let stored = {
             let db = k2_core::db::shared();
             let conn = db.lock();

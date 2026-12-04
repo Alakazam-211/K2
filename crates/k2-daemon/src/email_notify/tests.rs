@@ -450,10 +450,31 @@ fn notifications_routes_are_the_owners_and_admins() {
     let f = fx("n1routes");
     let agent = Who::Agent { project_id: f.ws.clone(), session_id: "s".into() };
     let shell = Who::Shell { project_id: f.ws.clone(), session_id: "s".into() };
-    for who in [agent, shell, Who::Login { username: "m".into(), role: Role::Member }] {
-        let r = owner_routes::handle(owner_routes::STATUS, who, false, b"", &HashMap::new());
+    let r = owner_routes::handle(owner_routes::STATUS, Who::Login { username: "m".into(), role: Role::Member }, false, b"", &HashMap::new());
+    assert_eq!(status_of(&r), 403, "{}", r.body);
+    // 0.47.1 (C-24): an agent (or its shell tab) reads the setup, without
+    // the owner's own address, and its own Apps' log; the suppressions and
+    // every change stay people's.
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        store::set_owner_email(&conn, Some("owner@brand.test"), now()).expect("owner email");
+    }
+    for who in [agent.clone(), shell.clone()] {
+        let r = owner_routes::handle(owner_routes::STATUS, who.clone(), false, b"", &HashMap::new());
+        assert_eq!(status_of(&r), 200, "{}", r.body);
+        assert!(!r.body.contains("owner@brand.test"), "the owner's address stays theirs: {}", r.body);
+        for p in [owner_routes::SENDERS, owner_routes::SYSTEM, owner_routes::RELAYS, owner_routes::AGENTS, owner_routes::LOG] {
+            let r = owner_routes::handle(p, who.clone(), false, b"", &HashMap::new());
+            assert_eq!(status_of(&r), 200, "{p}: {}", r.body);
+        }
+        let r = owner_routes::handle(owner_routes::SUPPRESSIONS, who.clone(), false, b"", &HashMap::new());
+        assert_eq!(status_of(&r), 403, "{}", r.body);
+        let r = owner_routes::handle(owner_routes::SENDER_RM, who, true, br#"{"sender":"x"}"#, &HashMap::new());
         assert_eq!(status_of(&r), 403, "{}", r.body);
     }
+    let r = owner_routes::handle(owner_routes::STATUS, Who::Owner, false, b"", &HashMap::new());
+    assert!(r.body.contains("owner@brand.test"), "the owner still sees it: {}", r.body);
     assert!(!crate::session_token::is_agent_verb(owner_routes::SENDER_ADD), "never an agent verb");
     // GET on a mutation → 405.
     let r = owner_routes::handle(owner_routes::SENDER_ADD, Who::Owner, false, b"", &HashMap::new());

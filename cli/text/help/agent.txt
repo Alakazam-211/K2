@@ -26,7 +26,7 @@ COMMANDS
   isolation <ws> fence|off  The agent's folder fence (Linux; off by default; the owner's switch)
   isolation layout on|off|status  A root-owned scope for every agent session (Linux; the owner's)
   isolation kernel on|off|status  Kernel checks for fenced agents (Linux; on by default where supported)
-  whois <pid>             Which agent owns a process (owner only; Linux)
+  whois <pid>             Which agent owns a process (an agent: its own; Linux)
   context <subcommand>    Manage the always-on AGENTS.md context stack (layers)
   team [served|link|unlink]  Team links: who serves this agent, who it serves (agents read their own)
   instances [show|hire|retire]  Hires made from an inline recipe (owner/admin; v1 API keys hire too)

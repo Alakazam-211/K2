@@ -61,8 +61,10 @@ pub const POST_ROUTES: &[&str] = &[BOOT, STOP, ERASE, INSTALL, LAUNCH, TERMINATE
 /// GET reads, POST writes.
 pub const BOTH_ROUTES: &[&str] = &[SETTINGS];
 /// What an agent passport may call (`session_token::is_agent_verb`).
+/// 0.47.1 (C-132): LICENCE and SETTINGS for their reads (the handler keeps
+/// the settings' POST people's).
 pub const AGENT_ROUTES: &[&str] =
-    &[STATUS, DEVICES, BOOT, STOP, ERASE, INSTALL, LAUNCH, TERMINATE, TREE, ACT, SCREENSHOT, LOGS, WAIT];
+    &[STATUS, DEVICES, BOOT, STOP, ERASE, INSTALL, LAUNCH, TERMINATE, TREE, ACT, SCREENSHOT, LOGS, WAIT, LICENCE, SETTINGS];
 
 /// Request bodies are small JSON objects (a 4096-character `type` fits).
 pub const MAX_BODY: usize = 64 * 1024;
@@ -472,15 +474,16 @@ fn route(path: &str, c: &Caller, is_post: bool, body: &[u8], params: &HashMap<St
             m.start_setup(req.lane, &accept, &by)?;
             Ok(ok(&json!({ "ok": true, "lane": req.lane, "lanes": m.probes_with_setup(false) })))
         }
+        // 0.47.1 (C-132): a licence's text and the limits are reads an agent
+        // makes too; accepting a licence and changing the limits stay people's.
         LICENCE => {
-            people_only(c)?;
             let lane = param(params, "lane").and_then(LaneKind::parse).ok_or_else(|| SimError::new(400, "bad_request", "lane=android|ios"))?;
             let id = param(params, "id").ok_or_else(|| SimError::new(400, "bad_request", "id=<licence id>"))?;
             Ok(ok(&m.licence(lane, id)?))
         }
         SETTINGS => {
-            people_only(c)?;
             if is_post {
+                people_only(c)?;
                 let by = admin_or_owner(c)?;
                 let mut s: k2_core::sim::limits::SimSettings = parse(body)?;
                 s.updated_at = Some(chrono::Utc::now().timestamp());

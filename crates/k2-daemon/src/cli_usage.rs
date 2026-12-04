@@ -346,9 +346,15 @@ pub fn handle(auth_query: &str, owner_token: &str) -> CliResponse {
         return CliResponse {
             status: "403 Forbidden",
             content_type: "application/json",
-            body: r#"{"error":"only the owner can read the CLI usage counts"}"#.to_string(),
+            body: r#"{"error":"the CLI usage counts are read with the owner token, an Owner login, or an agent's passport on this computer"}"#.to_string(),
         };
     }
+    rows()
+}
+
+/// The counts themselves (one row per kind and key, nothing else): the
+/// owner's answer, and an agent's on this computer (`agent_allow`, C-140).
+pub fn rows() -> CliResponse {
     let db = k2_core::db::shared();
     let conn = db.lock();
     if let Err(e) = COUNTER.flush_to(&conn) {

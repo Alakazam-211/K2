@@ -24,5 +24,5 @@ Times: 7d, 24h, 90m, an RFC3339 time, or unix ms. --tz defaults to this
 computer's zone. Input is uncached input; output includes reasoning; one
 request is one model call (Grok: one prompt). Cost is an estimate at API
 list prices, not your bill.
-In a K2 terminal (an agent) you see your own workspace only, and limits are
-read-only (--refresh needs a terminal outside K2).
+In a K2 terminal (an agent) you see your own workspace only; the limits
+are read and re-checked (--refresh) there too.

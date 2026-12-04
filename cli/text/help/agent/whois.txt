@@ -1,4 +1,4 @@
-k2 agent whois — which agent owns a process (owner only)
+k2 agent whois — which agent owns a process
 
 USAGE
   k2 agent whois <pid> [--json]
@@ -17,8 +17,10 @@ WHAT IT SAYS
   your tmux, which can move it.
 
 WHO MAY
-  The server's owner, from a terminal outside K2 (an agent's passport is
-  refused). Linux only; elsewhere it says identity is unavailable.
+  The server's owner, about any process. An agent, about its own
+  workspace's processes only: any other answers own_workspace_only and
+  says nothing about it. Linux only; elsewhere it says identity is
+  unavailable.
 
 SEE ALSO
   k2 study isolation · k2 app doctor (agentIdentity)

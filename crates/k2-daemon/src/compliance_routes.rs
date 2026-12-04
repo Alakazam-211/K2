@@ -97,8 +97,11 @@ pub const ROUTES: &[&str] = &[
 /// The POST-only routes (each handler starts `if !is_post { 405 }`).
 pub const POST_ROUTES: &[&str] = &[ROUTE_RUN, ROUTE_SETTINGS, ROUTE_PURGE];
 
-/// The agent verbs: exactly these three reads (`ALLOW_EXACT`, cell arms).
-pub const AGENT_ROUTES: &[&str] = &[ROUTE_CARD, ROUTE_CHECK, ROUTE_EVIDENCE];
+/// The agent verbs: exactly these reads (`ALLOW_EXACT`, cell arms). 0.47.1
+/// (C-257): the three views not built yet answer an agent `{available:
+/// false}` as they answer people. The run log, a run, the settings and a
+/// purge never are.
+pub const AGENT_ROUTES: &[&str] = &[ROUTE_CARD, ROUTE_CHECK, ROUTE_EVIDENCE, ROUTE_LEDGER, ROUTE_AUDITORS, ROUTE_DEVICES];
 
 /// The vault confirm action a purge needs (in `vault_routes`'
 /// `CONFIRM_ACTIONS`); the token is bound to the purge id.
@@ -1555,11 +1558,11 @@ fn purge_confirm(ctx: &Ctx, viewer: &Viewer, obj: &Map<String, Value>, vault: &k
 
 // ── not in this version ─────────────────────────────────────────────────
 
-/// `GET /cli/compliance/{ledger,auditors,devices}`: people only.
+/// `GET /cli/compliance/{ledger,auditors,devices}`: not built yet, so the
+/// same `{available: false}` for every viewer (0.47.1, C-257: an agent too).
 fn not_available(viewer: &Viewer) -> CliResponse {
     match scope_for(viewer) {
-        Ok(Scope::Server { .. }) | Ok(Scope::Member { .. }) => answer(200, json!({ "available": false })),
-        Ok(Scope::Workspace { .. }) => refuse(403, "person_only", "these views are for the server's people"),
+        Ok(_) => answer(200, json!({ "available": false })),
         Err(r) => r,
     }
 }

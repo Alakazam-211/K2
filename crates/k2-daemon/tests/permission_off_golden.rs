@@ -783,8 +783,8 @@ const WALLS: &[Wall] = &[
     Wall { id: "a10_users_set_can_clone", action: "(never: users/set-can-clone)", method: "POST", path_q: "/cli/users/set-can-clone", body: None },
     // A11 · Gardens and sources
     Wall { id: "a11_garden_keep_mine", action: "garden.keep-mine widget= version=", method: "POST", path_q: "/cli/zen/widget/claim", body: Some("{}") },
-    // A12 · misc
-    Wall { id: "a12_usage_limits_refresh", action: "usage.limits-refresh", method: "POST", path_q: "/cli/usage/limits/refresh", body: None },
+    // A12 · misc (0.47.1: an agent starts the limits' re-check itself, C-25;
+    // `a12_usage_limits_refresh` is no longer a wall)
     Wall { id: "a12_tickets_settings", action: "(never: tickets settings)", method: "POST", path_q: "/cli/tickets/settings", body: Some("{}") },
     // A13 · box-level (all never)
     Wall { id: "a13_tunnel_start", action: "(never: tunnel start)", method: "POST", path_q: "/cli/tunnel/start", body: None },

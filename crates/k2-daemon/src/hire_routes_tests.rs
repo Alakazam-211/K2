@@ -817,6 +817,47 @@ fn people_only_routes_refuse_passports_and_members() {
     assert_eq!(r.status, "403 Forbidden", "only the owner sets the root: {}", r.body);
 }
 
+/// 0.47.1 (C-26, C-145): an agent reads where it hires into and the hires
+/// its own workspace made; another's is an unknown id; setting the root,
+/// hiring a team and retiring stay people's.
+#[test]
+fn an_agent_reads_the_hire_root_and_only_its_own_hires() {
+    let _home = k2_core::test_env::TempHome::new();
+    ensure_test_root();
+    let (mine, theirs) = (uniq("allow-own"), uniq("allow-other"));
+    let (own_inst, other_inst) = (uniq("inst-own"), uniq("inst-other"));
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        ledger::insert_applying(&conn, &own_inst, &HireCaller::Agent { workspace_id: mine.clone() }, None, "h1", None, None, 1).expect("own hire");
+        ledger::insert_applying(&conn, &other_inst, &HireCaller::Agent { workspace_id: theirs.clone() }, None, "h2", None, None, 1).expect("other hire");
+    }
+    let agent = Who::Agent { project_id: mine.clone(), session_id: "s".into() };
+    let r = handle_cli(CLI_HIRE_ROOT, agent.clone(), false, b"", &HashMap::new(), None);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert!(serde_json::from_str::<Value>(&r.body).unwrap()["root"].is_string(), "{}", r.body);
+    let r = handle_cli(CLI_INSTANCES, agent.clone(), false, b"", &HashMap::new(), None);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let ids: Vec<String> = serde_json::from_str::<Value>(&r.body).unwrap()["instances"]
+        .as_array()
+        .expect("instances")
+        .iter()
+        .filter_map(|i| i["id"].as_str().map(str::to_string))
+        .collect();
+    assert!(ids.contains(&own_inst) && !ids.contains(&other_inst), "its own hires only: {ids:?}");
+    let one = |id: &str| handle_cli(CLI_INSTANCES, agent.clone(), false, b"", &HashMap::from([("instance".to_string(), id.to_string())]), None);
+    assert_eq!(one(&own_inst).status, "200 OK");
+    assert_eq!(one(&other_inst).status, "404 Not Found", "another workspace's hire is an unknown id");
+    assert_eq!(handle_cli(CLI_INSTANCES, agent.clone(), true, b"{}", &HashMap::new(), None).status, "405 Method Not Allowed");
+    for (p, body) in [(CLI_HIRE_ROOT, r#"{"root":"/tmp/x"}"#), (CLI_INSTANCES_HIRE, "{}"), (CLI_INSTANCES_RETIRE, "{}")] {
+        assert_eq!(handle_cli(p, agent.clone(), true, body.as_bytes(), &HashMap::new(), None).status, "403 Forbidden", "{p}");
+    }
+    for p in [CLI_HIRE_ROOT, CLI_INSTANCES] {
+        assert!(crate::session_token::is_agent_verb(p), "{p}: the cell socket admits it");
+    }
+    assert!(!crate::session_token::is_agent_verb(CLI_INSTANCES_HIRE));
+}
+
 // ── hire-key mint ────────────────────────────────────────────────────
 
 #[test]

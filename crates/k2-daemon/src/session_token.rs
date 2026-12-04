@@ -854,7 +854,10 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // Mobile dev (prd-mobile-dev-v1 §4, 0.46.6): `k2 sim` on the
         // agent's OWN workspace's device, gated in `sim_routes` by
         // "Allow mobile devices" (0233, default off). Not here (people
-        // only): /cli/sim/hold, /setup, /settings, /licence, /stream.
+        // only): /cli/sim/hold, /setup, /stream. 0.47.1 (C-132): /licence
+        // and /settings for their reads (the settings' POST stays people's).
+        "/cli/sim/licence",
+        "/cli/sim/settings",
         "/cli/sim/status",
         "/cli/sim/devices",
         "/cli/sim/boot",
@@ -873,12 +876,19 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // always bypasses; agents need the effective toggle ON). List is
         // free for any authenticated agent principal.
         "/cli/connections",
+        // 0.47.1 (C-31): `k2 workspace list` asks the socket first; the
+        // cell serves its own and its connected workspaces (`agent_allow`).
+        "/cli/projects/list",
         // Agent hire (0.45.6): `k2 agent hire <dir>` in a cell sends the
         // passport (the handler refuses a DB-access raise, HT14); `k2 agent
         // team` reads its own workspace's links; `k2 msg who` checks the
         // sender of a delivery to or from its own workspace. Team hire,
         // link, unlink and retire are NOT here (people only).
         "/cli/agents/hire",
+        // 0.47.1: where it hires into (C-26) and its own workspace's hires
+        // (C-145, the handler keeps it to them). Their writes stay people's.
+        "/cli/agents/hire-root",
+        "/cli/agent-instances",
         "/cli/agent-teams/links",
         "/cli/msg/who",
         // 0.46.16 `k2 msg verify` (Postal S2): the same rule as msg who.
@@ -936,12 +946,17 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // The token one chat runs on and its chip number (read-only; its
         // refresh POST is people-only, refused in the handler).
         "/cli/llm/accounts/for",
+        // 0.47.1 (C-127): where logins live, and the sign-in warnings (an
+        // agent gets none: they are an owner's). Dismissing stays people's.
+        "/cli/llm/accounts/storage",
+        "/cli/llm/accounts/warnings",
         // Usage v2 (prd-usage-v2 §1): an agent reads its OWN workspace's
         // tokens and turns, and the limits; the handler forces the
-        // workspace. `/cli/usage/limits/refresh` is NOT here (people only).
+        // workspace. 0.47.1 (C-25): it starts the limits' re-check too.
         "/cli/usage/tokens",
         "/cli/usage/turns",
         "/cli/usage/limits",
+        "/cli/usage/limits/refresh",
         // Antigravity usage: an agent reads the status; its set is refused
         // in the handler (`owner_only`), and that refusal is the agent's
         // `usage.antigravity-*` card.
@@ -1311,6 +1326,10 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         "/cli/compliance/card",
         "/cli/compliance/check",
         "/cli/compliance/evidence",
+        // 0.47.1 (C-257): the views not built yet, `{available: false}`.
+        "/cli/compliance/ledger",
+        "/cli/compliance/auditors",
+        "/cli/compliance/devices",
         // 0.46.17: `k2 explain <kit id>`, the Markdown kit's page for one of
         // its error ids. Documentation: a read, no file, no workspace.
         "/cli/kit/explain",

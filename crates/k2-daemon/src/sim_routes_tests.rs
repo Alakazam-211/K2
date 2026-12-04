@@ -69,7 +69,7 @@ fn agent_verbs_are_exactly_the_agent_routes() {
     for p in AGENT_ROUTES {
         assert!(crate::session_token::is_agent_verb(p), "{p} should be an agent verb");
     }
-    for p in [HOLD, SETUP, SETTINGS, LICENCE, STREAM] {
+    for p in [HOLD, SETUP, STREAM] {
         assert!(!crate::session_token::is_agent_verb(p), "{p} is for people only");
     }
     for p in READ_ROUTES.iter().chain(POST_ROUTES).chain(BOTH_ROUTES).chain(std::iter::once(&STREAM)) {
@@ -195,6 +195,11 @@ fn sim_routes_end_to_end_on_a_fake_lane() {
     assert_eq!(body(&r)["effective"]["maxDevices"], json!(2), "{}", r.body);
     let r = post(SETTINGS, Caller::Owner, json!({ "maxDevices": 0 }));
     assert_eq!(r.status, "400 Bad Request", "{}", r.body);
+    // 0.47.1 (C-132): an agent reads the limits too; it never sets them.
+    let r = get(SETTINGS, agent(&mine), &[]);
+    assert_eq!((r.status, body(&r)["effective"]["maxDevices"].clone()), ("200 OK", json!(2)), "{}", r.body);
+    let r = post(SETTINGS, agent(&mine), json!({ "maxDevices": 1 }));
+    assert_eq!(r.status, "403 Forbidden", "{}", r.body);
 
     let r = post(STOP, agent(&mine), json!({}));
     assert_eq!(body(&r)["state"], json!("stopped"), "{}", r.body);

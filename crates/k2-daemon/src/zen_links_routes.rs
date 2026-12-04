@@ -12,9 +12,11 @@
 //! - **Read:** this computer's owner token (the app, a terminal outside K2)
 //!   and passports on this computer (agents and K2 terminals): an agent may
 //!   see what the person allowed.
-//! - **Write:** this computer's owner token only. "Always open" is the
-//!   person's answer on K2's own card; a widget can't reach these routes and
-//!   an agent gets 403 `owner_only`, so nothing but the person adds a site.
+//! - **Write:** adding a site is this computer's owner token only: "Always
+//!   open" is the person's answer on K2's own card; a widget can't reach
+//!   these routes and an agent gets 403 `owner_only`, so nothing but the
+//!   person adds a site. Forgetting one only narrows (K2 asks the person
+//!   again next time), so a local passport may too (0.47.1, C-317).
 //!   A Connect login, an App pass or an API key gets 403 `zen_local_only`.
 //!
 //! Routing: `zen_routes::handle` calls [`handle`] first (one hook line);
@@ -37,7 +39,7 @@ pub const GET_ROUTES: &[&str] = &["/cli/zen/links"];
 pub const POST_ROUTES: &[&str] = &["/cli/zen/links/allow", "/cli/zen/links/forget"];
 
 /// What an agent hears on a write.
-pub const OWNER_ONLY: &str = concat!("Only the person opens a site for a Garden: ", product_name!(), " asks them on its own card the first time a widget opens a link there. Agents can read the list (", cli_name!(), " zen links) but can't change it.");
+pub const OWNER_ONLY: &str = concat!("Only the person opens a site for a Garden: ", product_name!(), " asks them on its own card the first time a widget opens a link there. Agents read the list (", cli_name!(), " zen links) and may forget a site; they never add one.");
 
 pub fn is_route(path: &str) -> bool {
     GET_ROUTES.contains(&path) || POST_ROUTES.contains(&path)
@@ -80,7 +82,9 @@ pub fn run(zen_dir: &Path, path: &str, owner: bool, caller: &Caller, params: &Ha
     if !reader {
         return crate::zen_routes::local_only();
     }
-    if POST_ROUTES.contains(&path) && !owner_token {
+    // 0.47.1 (C-317): forgetting a site only narrows (K2 asks the person
+    // again next time), so a local passport may; adding one stays theirs.
+    if path == "/cli/zen/links/allow" && !owner_token {
         return refuse("403 Forbidden", "owner_only", OWNER_ONLY);
     }
     match path {
@@ -154,10 +158,15 @@ mod tests {
         assert_eq!((s.as_str(), v["sites"].clone()), ("200 OK", json!(["https://example.com"])), "an agent reads: {v}");
         let (_, v) = call(&d, "/cli/zen/links", true, &Caller::Owner, &[], J::Null);
         assert_eq!(v["gardens"], json!({"g-1": ["https://example.com"]}));
+        // 0.47.1 (C-317): forgetting only narrows, so the agent may.
         let (s, v) = call(&d, "/cli/zen/links/forget", false, &agent(), &[], site.clone());
-        assert_eq!((s.as_str(), v["error"].as_str()), ("403 Forbidden", Some("owner_only")), "an agent can't forget either: {v}");
+        assert_eq!((s.as_str(), v["removed"].as_bool()), ("200 OK", Some(true)), "an agent forgets a site: {v}");
+        let (_, v) = call(&d, "/cli/zen/links", false, &agent(), &[("garden", "g-1")], J::Null);
+        assert_eq!(v["sites"], json!([]), "K2 asks the person again: {v}");
+        let (s, v) = call(&d, "/cli/zen/links/allow", false, &agent(), &[], site.clone());
+        assert_eq!((s.as_str(), v["error"].as_str()), ("403 Forbidden", Some("owner_only")), "it never adds one back: {v}");
         let (_, v) = call(&d, "/cli/zen/links/forget", true, &Caller::Owner, &[], site);
-        assert_eq!(v["removed"].as_bool(), Some(true), "{v}");
+        assert_eq!(v["removed"].as_bool(), Some(false), "already gone: {v}");
         let _ = std::fs::remove_dir_all(&d);
     }
 

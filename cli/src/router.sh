@@ -52,7 +52,7 @@ case "${1:-help}" in
             # (`k2 agent access set <ws> chat_manage on`), owner/admin only.
             access) shift 2; cmd_agent_access "$@" ;;
             # 0.46.17 Agent Isolation M1: the per-agent folder fence (owner)
-            # and which agent owns a process (owner only).
+            # and which agent owns a process (an agent: its own).
             isolation) shift 2; cmd_agent_isolation "$@" ;;
             whois) shift 2; cmd_agent_whois "$@" ;;
             # 0.45.6 agent hire: team links, hire instances, the hire root.

@@ -1,6 +1,6 @@
 # Agent Isolation M1 (plan-agent-isolation-build-v1): `k2 agent isolation`
 # (an agent's folder fence, owner-controlled) and `k2 agent whois` (which
-# agent owns a process; owner only). The identity itself (each agent's
+# agent owns a process; an agent asks about its own). The identity itself (each agent's
 # terminals in their own cgroup) has no switch here: it is on wherever the
 # box has it; `k2 app doctor` and /boot-status say whether it does.
 

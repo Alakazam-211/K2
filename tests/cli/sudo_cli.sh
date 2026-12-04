@@ -23,8 +23,9 @@
 #     {"on":true,"confirm":"yes"}; off names files K2 didn't write; status
 #     prints "on (set outside K2: …)".
 # Hermetic: HOME is a temp dir; no real daemon, no ~/.k2.
-# bash-only: the stub reads requests the bash CLI sends; the k5 binary hands
-# sudo and server-login to it whole.
+# Not bash-only: the k5 binary hands sudo and server-login to the shell
+# whole (exec), so scripts/cli-parity.sh runs this on both and every
+# request and exit here is the same.
 
 set -euo pipefail
 
@@ -181,6 +182,7 @@ last_tok() { tail -1 "$WORK/tokens.log"; }
 # ── help never sends ────────────────────────────────────────────────
 before="$(nreq)"
 out="$(k2 sudo --help)"; case "$out" in *"run a command as root, for an agent"*) pass "--help prints the page" ;; *) bad "--help: $out" ;; esac
+# covers: sudo
 out="$(k2 sudo)"; case "$out" in *"run a command as root"*) pass "bare prints the page" ;; *) bad "bare: $out" ;; esac
 out="$(k2shim -h)"; case "$out" in *"run a command as root"*) pass "sudo -h through the shim prints the page" ;; *) bad "shim -h: $out" ;; esac
 out="$(k2 server-login --help)"; case "$out" in *"this server's own user login"*) pass "server-login --help" ;; *) bad "server-login --help: $out" ;; esac
@@ -275,6 +277,7 @@ k2s sudo apt-get update < <(sleep 6) >/dev/null 2>&1
 # ── the shim's words ─────────────────────────────────────────────────
 k2shim log >/dev/null 2>&1
 case "$(last_req)" in 'POST /cli/sudo/run? {"args": ["log"], "shim": true,'*) pass "through the shim, log is a command to run" ;; *) bad "shim log: $(last_req)" ;; esac
+# covers: sudo log
 out="$(k2s sudo log)"
 case "$(last_req)" in "GET /cli/sudo/log?limit=50 ") pass "k2 sudo log reads the log" ;; *) bad "sudo log: $(last_req)" ;; esac
 want="2026-12-03T10:00:00.000Z  scientist  packages  exit 0  apt-get install -y gcc
@@ -283,8 +286,36 @@ want="2026-12-03T10:00:00.000Z  scientist  packages  exit 0  apt-get install -y 
 [ "$out" = "$want" ] && pass "the log's rows, from the audit detail" || bad "log rows: $out"
 k2s sudo -- log >/dev/null 2>&1
 case "$(last_req)" in 'POST /cli/sudo/run? {"args": ["--", "log"]'*) pass "k2 sudo -- log runs a command named log" ;; *) bad "-- log: $(last_req)" ;; esac
+# covers: sudo whoami
 out="$(k2s sudo whoami)"
 case "$out" in *"no root (this agent is fenced"*) pass "whoami says fenced: no root" ;; *) bad "whoami: $out" ;; esac
+
+# ── --json prints the daemon's answer as it came ─────────────────────
+# covers: sudo log --json
+out="$(k2s sudo log --json)"
+[ "$(last_req)" = "GET /cli/sudo/log?limit=50 " ] && pass "log --json reads the log" || bad "log --json request: $(last_req)"
+case "$out" in '{"rows": [{"ts": "2026-12-03T10:00:00.000Z", "event": "agent-sudo"'*) pass "log --json: the body" ;; *) bad "log --json: $out" ;; esac
+# covers: sudo whoami --json
+out="$(k2s sudo whoami --json)"
+[ "$out" = '{"fenced": true, "root": "none", "nopasswd": "off", "helper": true}' ] && pass "whoami --json: the body" || bad "whoami --json: $out"
+# covers: server-login status --json
+out="$(k2 server-login status --json)"
+case "$out" in '{"user": "k2", "passwordSet": true,'*'"nopasswdOutside": ["/etc/sudoers.d/90-cloud-init-users"]'*) pass "status --json: the body" ;; *) bad "status --json: $out" ;; esac
+# covers: server-login setup --json
+out="$(k2 server-login setup --json)"
+[ "$(last_req)" = 'POST /cli/server-login/setup? {"sudoRule":false}' ] && pass "setup with no rule sends sudoRule false" || bad "setup --json request: $(last_req)"
+case "$out" in '{"user": "k2", "passwordSet": true, "inVault": true, "sudoRule": false,'*) pass "setup --json: the body" ;; *) bad "setup --json: $out" ;; esac
+# covers: server-login rotate
+out="$(k2 server-login rotate)"
+[ "$(last_req)" = 'POST /cli/server-login/rotate? {}' ] && pass "rotate sends {}" || bad "rotate request: $(last_req)"
+case "$out" in *"A new password for k2 is in your vault as SERVER_LOGIN."*) pass "rotate says where the password is" ;; *) bad "rotate: $out" ;; esac
+# covers: server-login rotate --json
+out="$(k2 server-login rotate --json)"
+case "$out" in '{"user": "k2",'*'"message": "A new password for k2 is in your vault as SERVER_LOGIN."}') pass "rotate --json: the body" ;; *) bad "rotate --json: $out" ;; esac
+# covers: server-login agents-nopasswd --json
+out="$(k2 server-login agents-nopasswd off --json)"
+[ "$(last_req)" = 'POST /cli/server-login/agents-nopasswd? {"on":false}' ] && pass "off --json sends on false" || bad "off --json request: $(last_req)"
+case "$out" in '{'*'"stillGrantedBy": ["/etc/sudoers.d/90-cloud-init-users"]'*) pass "off --json: the body, stillGrantedBy in it" ;; *) bad "off --json: $out" ;; esac
 
 # ── pass-through ─────────────────────────────────────────────────────
 set +e
@@ -296,6 +327,7 @@ case "$(cat "$WORK/err")" in *"logged"*) pass "pass-through prints the notice" ;
 # ── server-login ─────────────────────────────────────────────────────
 before="$(nreq)"
 set +e
+# covers: server-login agents-nopasswd
 k2 server-login agents-nopasswd on >/dev/null 2>"$WORK/err"; rc=$?
 set -e
 [ "$rc" = 1 ] && [ "$(nreq)" = "$before" ] && pass "on without --yes: the warning, nothing sent" || bad "on without --yes: exit $rc"
@@ -305,9 +337,11 @@ case "$(last_req)" in 'POST /cli/server-login/agents-nopasswd? {"on":true,"confi
 [ "$(last_tok)" = "Bearer owner-tok-77aa" ] && pass "outside a session: the owner token" || bad "owner credential: $(last_tok)"
 out="$(k2 server-login agents-nopasswd off)"
 case "$out" in *"Still on: /etc/sudoers.d/90-cloud-init-users gives k2 sudo without a password. K2 didn't write it and won't change it"*) pass "off names a file K2 didn't write" ;; *) bad "off: $out" ;; esac
+# covers: server-login status
 out="$(k2 server-login status)"
 case "$out" in *"agents' sudo  : on (set outside K2: /etc/sudoers.d/90-cloud-init-users)"*) pass "status: on (set outside K2)" ;; *) bad "status: $out" ;; esac
 case "$out" in *"set, kept in the owner's vault (SERVER_LOGIN)"*) pass "status: the password is in the vault" ;; *) bad "status password: $out" ;; esac
+# covers: server-login setup
 k2 server-login setup --sudo-rule >/dev/null
 case "$(last_req)" in 'POST /cli/server-login/setup? {"sudoRule":true}') pass "setup --sudo-rule" ;; *) bad "setup: $(last_req)" ;; esac
 set +e

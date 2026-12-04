@@ -458,7 +458,8 @@ pub const SKILL_VERSION_WORKSPACE: u32 = 71;
 /// v33 = 0.47.1: "Focus groups": an agent you hired yourself goes in an
 /// existing group with no card while "Let this agent hire agents" is on;
 /// any other Home group placement is the `home-groups.add` card.
-pub const SKILL_VERSION_PERMISSIONS: u32 = 33;
+/// v34 = 0.47.1: "Root commands (sudo)" (`sudo.run`).
+pub const SKILL_VERSION_PERMISSIONS: u32 = 34;
 
 /// The `k2-admin-agent` skill (the K5 Admin Agent): its own constant, so no
 /// other skill moves when it changes. Written only for an admin agent while

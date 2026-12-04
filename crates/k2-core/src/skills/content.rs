@@ -1568,6 +1568,14 @@ Run it as printed. `"#, cli_name!(), r#" compute node packages request <node> <n
 
 What a node installs without asking is its package policy, and only the owner sets it. Without "operate compute nodes", `"#, cli_name!(), r#" compute node packages policy <node> <server> level=list|profiles|official` ends with `"#, cli_name!(), r#" permission request compute.packages-policy node=<node> server=<server> level=<level> --why "..."`. Narrowing applies at once; widening waits as a node request for the owner in Settings → Cores → Compute → Machine settings → Waiting for you.
 
+## Root commands (sudo)
+
+On a Linux server, plain `sudo` in your session comes to "#, product_name!(), r#". If you are not fenced, installs run with no card. Any other root command is refused with `sudo_needs_person` (exit 3) and ends with the card for that exact command:
+
+    "#, cli_name!(), r#" permission request sudo.run argv=<the exact command> --why "<what you need it for>"
+
+For example, `sudo systemctl restart nginx` ends with a line like `Ask with: "#, cli_name!(), r#" permission request sudo.run argv=... --why "..."`. Run it as printed, filling in only `--why`. The owner sees the exact command, its folder and what you piped in. Allowed, "#, product_name!(), r#" runs it once, exactly as asked, and the `[permission:]` answer carries its output and exit code. There is no "from now on": every root command is its own card. A fenced agent has no root and nothing to ask: only the owner turning its fence off gives it root. `"#, cli_name!(), r#" study sudo`.
+
 ## Your compute node list
 
 With a node list (`"#, cli_name!(), r#" compute allow-nodes`), your jobs run only on the nodes on it. Narrowing it (`--remove`) is yours. Adding a node is a person's: `"#, cli_name!(), r#" compute allow-nodes --add <node>[,<node>…]` is refused with `allow_nodes_needs_person` (exit 3) and ends with:

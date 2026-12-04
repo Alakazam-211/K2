@@ -324,7 +324,9 @@ use k2_brand::brand_text;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use k2_client::brand::{COMPANY_NAME, CONTACT_EMAIL, LOGIN_NAME, REPO_URL};
+    use k2_client::brand::{
+        COMPANY_NAME, CONTACT_EMAIL, LOGIN_NAME, RELEASE_DOWNLOAD_BASE, REPO_URL,
+    };
     use std::collections::{BTreeMap, BTreeSet};
     use std::path::{Path, PathBuf};
     use std::sync::OnceLock;
@@ -362,6 +364,7 @@ mod tests {
             login: LOGIN_NAME,
             contact_email: CONTACT_EMAIL,
             repo: REPO_URL,
+            downloads: RELEASE_DOWNLOAD_BASE,
         }
     }
 
@@ -739,6 +742,55 @@ mod tests {
         assert!(slotted > 5, "only {slotted} study files hold a slot");
     }
 
+    /// The root helper's install line on the pages that print it (`help
+    /// hostmail enable`, `help hostmail status` and the hostmail entry in
+    /// `--schema`) is the line the daemon's own 409 hint prints
+    /// (`mail_helper_missing`, `k2_client::brand::root_helper_install_fetch`):
+    /// this brand's release downloads (`feeds.downloads`). In brand k5 that
+    /// is K5's own `https://dl.k5.dev/k5/releases/download`, never K2's
+    /// GitHub releases; in brand k2 it is those, as before.
+    #[test]
+    fn the_root_helper_line_is_the_daemon_s() {
+        let url = format!("{RELEASE_DOWNLOAD_BASE}/v<version>/install-root-helper.sh");
+        let daemon = k2_client::brand::root_helper_install_fetch("<version>");
+        assert!(daemon.ends_with(&format!(" {url}")), "{daemon}");
+        let pages = [
+            (
+                "help hostmail enable",
+                page("hostmail/enable").expect("help hostmail enable is embedded"),
+            ),
+            (
+                "help hostmail status",
+                page("hostmail/status").expect("help hostmail status is embedded"),
+            ),
+            ("--schema", crate::families::schema::BODY),
+        ];
+        for (what, text) in pages {
+            assert!(text.contains(&url), "{what} does not name {url}");
+            assert!(
+                !text.contains(brand_text::DOWNLOADS_SLOT),
+                "{what} holds the slot"
+            );
+            if k2_client::brand::IS_OURS {
+                // Ours prints the very fetch the daemon prints.
+                assert!(text.contains(&daemon), "{what} does not print {daemon}");
+            }
+            match k2_client::brand::BRAND_ID {
+                "k2" => assert!(text.contains(
+                    "https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh"
+                )),
+                "k5" => {
+                    assert!(
+                        text.contains("https://dl.k5.dev/k5/releases/download/v<version>/install-root-helper.sh"),
+                        "{what} in brand k5"
+                    );
+                    assert!(!text.contains("Alakazam-211/K2/releases"), "{what} names K2's releases in brand k5");
+                }
+                _ => assert!(!text.contains("Alakazam-211/K2/releases"), "{what} names K2's releases"),
+            }
+        }
+    }
+
     /// The pages a partner's build prints name its company, its sign-in
     /// service and its contact address, never ours (rebrand B7):
     /// `study send-feedback`, `help setup`, `help send-feedback` (the file
@@ -747,12 +799,11 @@ mod tests {
     /// sources hold the slots, and in another brand's build none of the
     /// default brand's, nor its company's first word alone, nor our repo
     /// (`links.repo`, its `owner/name`). Holds for any brand
-    /// (`K2_BRAND_DIR`). `--schema` is not held to the repo: its one repo
-    /// URL is the root helper's install line, ours in every brand (partner
-    /// builds ship our root helper, and the daemon's real 409 names ours),
-    /// and no other line of it prints a repo. It also names our Sew
-    /// release repo (`<owner>/sew-releases`, which is not the word alone):
-    /// partner builds ship our Sew.
+    /// (`K2_BRAND_DIR`). `--schema` is held to it too: its root helper
+    /// install line names the brand's own release downloads (the
+    /// `{downloads}` slot, [`the_root_helper_line_is_the_daemon_s`]). It
+    /// still names our Sew release repo (`<owner>/sew-releases`, which is
+    /// not the word alone): partner builds ship our Sew.
     #[test]
     fn brand_free_pages_name_this_brands_company() {
         let ours = brand_text::Values {
@@ -760,6 +811,7 @@ mod tests {
             login: &default_name("login"),
             contact_email: &default_value("links", "contact_email"),
             repo: &default_value("links", "repo"),
+            downloads: &default_value("feeds", "downloads"),
         };
         let our_repo_name = ours
             .repo
@@ -800,11 +852,13 @@ mod tests {
         let json = |v: &str| brand_text::json_escaped(v);
         let (company, login) = (json(mine.company), json(mine.login));
         let (contact, repo) = (json(mine.contact_email), json(mine.repo));
+        let downloads = json(mine.downloads);
         let schema = brand_text::Values {
             company: &company,
             login: &login,
             contact_email: &contact,
             repo: &repo,
+            downloads: &downloads,
         };
         let captured = captured_form(&["send-feedback", "help"])
             .and_then(|f| f.captured)
@@ -815,7 +869,8 @@ mod tests {
                 .to_string()
         };
         // Each page, what it must name of this brand's, and whether our
-        // repo may be in it (the root helper's line, ours in every brand).
+        // repo may be in it (none may: the root helper's line is the
+        // brand's own downloads).
         let pages: [(&str, String, Vec<&str>, bool); 5] = [
             (
                 "study send-feedback",
@@ -845,7 +900,7 @@ mod tests {
                 "--schema",
                 crate::families::schema::BODY.to_string(),
                 vec![schema.company, schema.login],
-                true,
+                false,
             ),
         ];
         // `word` alone: no letter or digit before it, none after it, and

@@ -52,7 +52,7 @@ CLI_PAGE_PYTHON="$(command -v python3 || true)"
 unset _cut_root _cut_prog
 
 cli_page() {
-    if grep -qF -e '{company}' -e '{login}' -e '{contact_email}' -e '{repo}' "$1"; then
+    if grep -qF -e '{company}' -e '{login}' -e '{contact_email}' -e '{repo}' -e '{downloads}' "$1"; then
         [ -n "$CLI_PAGE_PYTHON" ] || { echo "FAIL: cli_page needs python3 for $1" >&2; return 1; }
         "$CLI_PAGE_PYTHON" "$CLI_PAGE_SLOTS" < "$1"
     else

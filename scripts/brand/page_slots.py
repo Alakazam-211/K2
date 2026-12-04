@@ -11,6 +11,10 @@ by name:
                    can't send feedback (hello@alakazamlabs.com in ours)
   {repo}           links.repo, the public source repo's page
                    (https://github.com/Alakazam-211/K2 in ours)
+  {downloads}      feeds.downloads, where a release's files are
+                   (<this>/v<version>/<file>: the root helper's installer;
+                   https://github.com/Alakazam-211/K2/releases/download in
+                   ours, https://dl.k5.dev/k5/releases/download in brand k5)
 
 Each build fills them before the text reaches anyone: the k5 binary in
 crates/k5-cli/build.rs (brand_text::fill, with this build's brand), the
@@ -22,7 +26,7 @@ binary print the very bytes they printed before the slots.
     python3 scripts/brand/page_slots.py < page > filled    fill with ours (brand/k2)
     python3 scripts/brand/page_slots.py --brand DIR < page > filled
 
-The brand file's [names] and [links] tables are read with a small reader
+The brand file's [names], [links] and [feeds] tables are read with a small reader
 of its own (`key = "value"` lines), not tomllib, so this runs on any
 Python 3: build-cli.sh runs it on every machine that builds cli/k2.
 """
@@ -34,13 +38,14 @@ import sys
 HERE = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 OURS = os.path.join(HERE, "brand", "k2")
 # Each slot, and the table and key whose value fills it. A value is named
-# by its key (`names()["contact_email"]`): the keys are unique across both
+# by its key (`names()["contact_email"]`): the keys are unique across the
 # tables.
 SLOTS = (
     ("{company}", "names", "company"),
     ("{login}", "names", "login"),
     ("{contact_email}", "links", "contact_email"),
     ("{repo}", "links", "repo"),
+    ("{downloads}", "feeds", "downloads"),
 )
 _TABLE = re.compile(r"^\s*\[([^\]]*)\]\s*(?:#.*)?$")
 _KEY = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*("(?:[^"\\]|\\.)*")\s*(?:#.*)?$')

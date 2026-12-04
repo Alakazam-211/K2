@@ -120,8 +120,9 @@ pub const CONTACT_EMAIL: &str = k2_brand::links::CONTACT_EMAIL;
 /// `links.repo` is the one place the repo's URL is written for text, and
 /// `release_repo!()` (with its bash, release and signer copies) is held
 /// equal to it by `brand_repo_link_is_the_release_repo` and brand.test.ts.
-/// A partner's build names its own here, while every release URL stays
-/// ours (partner builds ship our root helper).
+/// A partner's build names its own here; a release's files, the root
+/// helper's installer among them, come from the brand's own
+/// [`RELEASE_DOWNLOAD_BASE`] (a page's `{downloads}` slot).
 pub const REPO_URL: &str = k2_brand::links::REPO;
 
 /// The brand's terms of service page (`links.terms`); None: the brand

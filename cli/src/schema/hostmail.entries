@@ -8,7 +8,7 @@
     {
       "name": "hostmail enable",
       "usage": "k2 hostmail enable --hostname <name> [--json]",
-      "description": "Provision / start the hosted mail server. POSTs {\"hostname\":...} to /cli/mail/server/enable. Empty body is 400. Not k2 db enable (that POSTs {}). Healthy second enable is a no-op — it does not rotate leftover recovery admin (use k2 hostmail rotate-admin). Needs the root helper /usr/local/libexec/k2-root-helper: without it enable stops with 409 mail_helper_missing whose hint is the one root command (curl -fsSL --proto '=https' --proto-redir '=https' https://github.com/Alakazam-211/K2/releases/download/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>). k2 hostmail status prints helper: installed | missing | not allowed by sudoers.",
+      "description": "Provision / start the hosted mail server. POSTs {\"hostname\":...} to /cli/mail/server/enable. Empty body is 400. Not k2 db enable (that POSTs {}). Healthy second enable is a no-op — it does not rotate leftover recovery admin (use k2 hostmail rotate-admin). Needs the root helper /usr/local/libexec/k2-root-helper: without it enable stops with 409 mail_helper_missing whose hint is the one root command (curl -fsSL --proto '=https' --proto-redir '=https' {downloads}/v<version>/install-root-helper.sh | sudo bash -s -- --version <version>). k2 hostmail status prints helper: installed | missing | not allowed by sudoers.",
       "args": [],
       "flags": [
         {"name": "--hostname", "arg": "name", "description": "Mail hostname (e.g. mail.acme.dev). Required."},

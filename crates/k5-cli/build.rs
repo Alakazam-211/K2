@@ -47,7 +47,7 @@
 //! the captured help pages too, `rename_prose_escaped`; the default brand's
 //! text is never touched, and its build fails if its names drift from the
 //! sources'). Then, in every build, their
-//! `{company}`, `{login}`, `{contact_email}` and `{repo}` slots are filled
+//! `{company}`, `{login}`, `{contact_email}`, `{repo}` and `{downloads}` slots are filled
 //! with the brand's `names.company`, `names.login`, `links.contact_email`
 //! and `links.repo` (`brand_text::fill`; in the manifest, escaped for its
 //! JSON strings), so no slot reaches a person. A page that changes is
@@ -112,6 +112,7 @@ impl Brand {
                 login: k2_brand::LOGIN_NAME,
                 contact_email: k2_brand::links::CONTACT_EMAIL,
                 repo: k2_brand::links::REPO,
+                downloads: k2_brand::feeds::DOWNLOADS,
             },
             rename: Rename::of_this_build(manifest),
             prose: brand_text::Prose::of_this_build(),
@@ -140,11 +141,13 @@ impl Brand {
         let login = brand_text::json_escaped(v.login);
         let contact_email = brand_text::json_escaped(v.contact_email);
         let repo = brand_text::json_escaped(v.repo);
+        let downloads = brand_text::json_escaped(v.downloads);
         let escaped = brand_text::Values {
             company: &company,
             login: &login,
             contact_email: &contact_email,
             repo: &repo,
+            downloads: &downloads,
         };
         let text = brand_text::rename_prose(&self.rewrite(text), &self.prose.escaped_for_json());
         filled(brand_text::fill(&text, &escaped), at)

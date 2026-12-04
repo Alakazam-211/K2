@@ -352,8 +352,14 @@ pub const CONTACT_EMAIL_SLOT: &str = "{contact_email}";
 /// The slot for the source repo's page (`links.repo`).
 pub const REPO_SLOT: &str = "{repo}";
 
+/// The slot for where a release's files are (`feeds.downloads`:
+/// `<this>/v<version>/<file>`), as the root helper's install line names
+/// them: the same base the daemon's own line uses
+/// (`k2_client::brand::RELEASE_DOWNLOAD_BASE`).
+pub const DOWNLOADS_SLOT: &str = "{downloads}";
+
 /// Every slot, in the order [`fill`] fills them.
-pub const SLOTS: [&str; 4] = [COMPANY_SLOT, LOGIN_SLOT, CONTACT_EMAIL_SLOT, REPO_SLOT];
+pub const SLOTS: [&str; 5] = [COMPANY_SLOT, LOGIN_SLOT, CONTACT_EMAIL_SLOT, REPO_SLOT, DOWNLOADS_SLOT];
 
 /// What a build fills the slots with: its brand's values.
 #[derive(Clone, Copy, Debug)]
@@ -366,16 +372,19 @@ pub struct Values<'a> {
     pub contact_email: &'a str,
     /// For [`REPO_SLOT`].
     pub repo: &'a str,
+    /// For [`DOWNLOADS_SLOT`].
+    pub downloads: &'a str,
 }
 
 impl<'a> Values<'a> {
     /// Each slot of [`SLOTS`] with its value, in that order.
-    fn pairs(&self) -> [(&'static str, &'a str); 4] {
+    fn pairs(&self) -> [(&'static str, &'a str); 5] {
         [
             (COMPANY_SLOT, self.company),
             (LOGIN_SLOT, self.login),
             (CONTACT_EMAIL_SLOT, self.contact_email),
             (REPO_SLOT, self.repo),
+            (DOWNLOADS_SLOT, self.downloads),
         ]
     }
 }
@@ -965,6 +974,7 @@ mod tests {
         login: "Acme ID",
         contact_email: "hello@acme.example",
         repo: "https://acme.example/source",
+        downloads: "https://dl.acme.example/download",
     };
 
     /// A program's run-time text (k2-node's): in our default brand the text
@@ -991,7 +1001,11 @@ mod tests {
             ),
             "email hello@acme.example; curl https://acme.example/source/releases/x.sh (https://acme.example/source)"
         );
-        let other = "{cli} {product} {Company} {company {contact} {repos} {Repo}";
+        assert_eq!(
+            fill("curl {downloads}/v<version>/install-root-helper.sh", &ACME),
+            "curl https://dl.acme.example/download/v<version>/install-root-helper.sh"
+        );
+        let other = "{cli} {product} {Company} {company {contact} {repos} {Repo} {download}";
         assert_eq!(fill(other, &ACME), other);
         let filled = fill(&SLOTS.join(" "), &ACME);
         assert!(SLOTS.iter().all(|s| !filled.contains(s)), "{filled}");

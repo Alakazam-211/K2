@@ -245,6 +245,14 @@ impl MicroVmConfig {
                 return Err(format!("[microvm] {what}: an absolute path without .."));
             }
         }
+        // It goes in a unit property as is (the worker's InaccessiblePaths=).
+        if !self
+            .data_dir
+            .to_str()
+            .is_some_and(|d| d.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b)))
+        {
+            return Err("[microvm] data_dir: only A-Z a-z 0-9 / . _ -".into());
+        }
         if !(OVERHEAD_MIB_MIN..=OVERHEAD_MIB_MAX).contains(&self.mem_overhead_mib) {
             return Err(format!("[microvm] mem_overhead_mib: {OVERHEAD_MIB_MIN}-{OVERHEAD_MIB_MAX}"));
         }
@@ -628,8 +636,10 @@ pub fn plan(g: &VerifiedGrant, cfg: &MicroVmConfig, image: &VerifiedImage, uids:
 /// the VM's gid, empties every capability set and execs exactly
 /// `<binary> vm-worker <uid> <gid>`; the worker then checks all of that
 /// itself ([`crate::vmworker`]). It lives and dies with the VM's unit
-/// (`Requisite=`, `PartOf=`) and never outlasts its runtime.
-pub fn worker_argv(key: &str, uids: VmUids, runtime_secs: u64, binary: &Path) -> Vec<String> {
+/// (`Requisite=`, `PartOf=`) and never outlasts its runtime. Root's
+/// `data_dir` is out of its sight (`InaccessiblePaths=`): the VM's disks
+/// are `root:<gid>` 0660, and the worker is in that group (step 8e3).
+pub fn worker_argv(key: &str, uids: VmUids, runtime_secs: u64, binary: &Path, data_dir: &Path) -> Vec<String> {
     let vm_unit = format!("{VM_UNIT_PREFIX}{key}.service");
     let mut argv: Vec<String> = vec![
         "systemd-run".into(),
@@ -677,6 +687,8 @@ pub fn worker_argv(key: &str, uids: VmUids, runtime_secs: u64, binary: &Path) ->
         "ProtectControlGroups=yes".into(),
         "ProtectSystem=strict".into(),
         "ProtectHome=yes".into(),
+        // The VM's disks are its group's to write: not the worker's to see.
+        format!("InaccessiblePaths={}", data_dir.display()),
         "PrivateTmp=yes".into(),
         "PrivateDevices=yes".into(),
         "PrivateNetwork=yes".into(),
@@ -938,7 +950,7 @@ data_dir = "/srv/k2-vm"
     #[test]
     fn the_worker_unit_matches_its_golden() {
         let p = plan(&granted(start()), &cfg(), &image(), uids()).unwrap();
-        let argv = worker_argv(&start().key, uids(), p.runtime_secs, Path::new("/usr/local/libexec/k2-node"));
+        let argv = worker_argv(&start().key, uids(), p.runtime_secs, Path::new("/usr/local/libexec/k2-node"), &cfg().data_dir);
         let got = format!("# argv\n{}\n", argv.join("\n"));
         if std::env::var_os("K2_VM_GOLDEN_PRINT").is_some() {
             println!("===== vm-worker-unit.txt\n{got}===== end");

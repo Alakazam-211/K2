@@ -65,6 +65,8 @@ ProtectSystem=strict
 -p
 ProtectHome=yes
 -p
+InaccessiblePaths=/srv/k2-vm
+-p
 PrivateTmp=yes
 -p
 PrivateDevices=yes

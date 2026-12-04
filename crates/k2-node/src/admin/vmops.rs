@@ -35,14 +35,18 @@
 //!
 //! **Release** never blocks: it stops the unit (`--no-block`) and answers
 //! "stopping" until the unit is gone and no process runs as the VM's ids;
-//! then it gives the kept caches back to root (cut back to their
-//! attach-time size if they grew) and deletes the jail ([`vmdisk::teardown`]),
-//! and releases the lease. **At root start**, every unreleased lease whose
+//! then it deletes the jail, puts the kept caches back in project 0, cuts
+//! them back to their attach-time size if they grew, gives them back to
+//! root, and clears the VM's two quota limits ([`vmdisk::teardown`]); it
+//! releases the lease once the volume shows nothing held by the VM's
+//! project or VMM uid (XFS frees deleted blocks in the background). A failure part way keeps the lease, so the next
+//! release, or root's next start, does it all again. **At root start**, every unreleased lease whose
 //! unit is gone (a root crash, a host reboot, a lost VM) is released the
 //! same way, and each cache handed back is logged.
 //!
-//! Not ready, so every `VmStart` is refused, until each VM's disks can be
-//! held to a project quota ([`quota_ready`], step 8e3).
+//! Not ready, so every `VmStart` is refused, unless the data volume's live
+//! mount has project and user quotas accounted and enforced
+//! ([`quota_ready`], step 8e3; [`super::vmquota`]).
 
 use std::collections::BTreeSet;
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -60,6 +64,7 @@ use super::vmdisk;
 use super::vmgrant::{read_used, verify_grant, write_used, JobGrant, USED_FILE};
 use super::vmimage::HashMemo;
 use super::vmlease::{lease, read_leases_checked, release, set_kept, set_owner, worker_unit, write_leases, VmLease, VmLeaseFile, VmProbe, LEASE_FILE};
+use super::vmquota::{FsQuota, NoQuota, QuotaKind, VmQuota};
 
 pub const VM_NOT_READY: &str = "vm_not_ready";
 /// `VmStop`/`VmRelease` named another account or workspace than the VM's.
@@ -126,11 +131,11 @@ fn root_started_at(now: i64) -> i64 {
     *T.get_or_init(|| now)
 }
 
-/// Can each VM's disks be held to a project quota on `data_dir`? Not by
-/// this executor: until it sets one per VM (step 8e3, and prjquota proven
-/// on the data volume), no VM starts (the Steward's ruling).
-pub fn quota_ready(_cfg: &MicroVmConfig) -> Result<(), String> {
-    Err("this executor sets no per-VM project quota, so no VM starts here".into())
+/// Can each VM's disks be held to its quotas on `data_dir`? Read from the
+/// live mount and the kernel's quota state, never from config (the
+/// Steward's ruling): see [`super::vmquota::mount_ready`].
+pub fn quota_ready(cfg: &MicroVmConfig) -> Result<(), String> {
+    super::vmquota::mount_ready(&cfg.data_dir)
 }
 
 /// The oldest util-linux whose `setpriv` root uses for the worker: every
@@ -221,6 +226,8 @@ pub struct VmHost<'a> {
     pub ids: fn(VmUids) -> VmUids,
     /// The installed k2-node, whose `vm-worker` the worker's unit runs.
     pub worker_bin: &'a Path,
+    /// The data volume's quotas ([`super::vmquota`]).
+    pub quota: &'a dyn VmQuota,
 }
 
 /// The listener's name in the jail: Firecracker connects a guest's dial
@@ -463,15 +470,13 @@ impl VmHost<'_> {
     }
 }
 
-/// Is the account cache at `p` free to attach (root's, one name), and its
-/// size; `None`: another VM holds it. A missing cache starts from the
-/// template.
+/// Is the account cache at `p` free to attach (handed back to root:
+/// [`vmdisk::handed_back`]), and its size; `None`: another VM holds it,
+/// or a release didn't finish. A missing cache starts from the template.
 fn cache_free(p: &Path, data_dir: &Path) -> Option<u64> {
     use std::os::unix::fs::MetadataExt;
-    // SAFETY: plain getter.
-    let me = unsafe { libc::geteuid() };
     match std::fs::symlink_metadata(p) {
-        Ok(m) => (m.is_file() && m.uid() == me && m.nlink() == 1).then_some(m.size()),
+        Ok(m) => (m.is_file() && vmdisk::handed_back(&m)).then_some(m.size()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(
             std::fs::metadata(data_dir.join("templates").join(vmdisk::CACHE_TEMPLATE))
                 .map(|m| m.size())
@@ -525,7 +530,7 @@ pub fn start_vm(
     // failure.
     let r = serde_json::to_vec_pretty(&p.vm_config)
         .map_err(|e| refuse(code::FAILED, format!("vm.json: {e}")))
-        .and_then(|vm_json| vmdisk::prepare(&h.cfg.data_dir, &p, image, uids, &vm_json))
+        .and_then(|vm_json| vmdisk::prepare(&h.cfg.data_dir, &p, image, uids, &vm_json, h.quota))
         .and_then(|prep| bind_guest(&p.jail_root, uids).map(|l| (prep, l)).map_err(|e| refuse(code::FAILED, e)))
         .and_then(|(prep, l)| {
             spawn(&p)
@@ -540,7 +545,7 @@ pub fn start_vm(
                 vm_unit: p.unit.clone(),
                 worker_unit: worker_unit(&key),
                 vmm: (uids.vmm, uids.gid),
-                argv: worker_argv(&key, uids, p.runtime_secs, h.worker_bin),
+                argv: worker_argv(&key, uids, p.runtime_secs, h.worker_bin, &h.cfg.data_dir),
                 listener,
                 dir,
                 path,
@@ -554,7 +559,7 @@ pub fn start_vm(
             })
         }
         Err(e) => {
-            if let Err(t) = vmdisk::teardown(&h.cfg.data_dir, &key, &kept) {
+            if let Err(t) = vmdisk::teardown(&h.cfg.data_dir, &key, &kept, uids, h.quota) {
                 crate::nlog!("admin executor: VM {key}: undo after a failed start: {t}");
             }
             release(&mut leases, &key);
@@ -591,7 +596,17 @@ fn release_locked(h: &VmHost, leases: &mut VmLeaseFile, key: &str) -> Result<VmR
             });
         }
     }
-    let notes = vmdisk::teardown(&h.cfg.data_dir, key, &l.kept_sized()).map_err(|e| refuse(code::FAILED, e))?;
+    let notes = vmdisk::teardown(&h.cfg.data_dir, key, &l.kept_sized(), ids, h.quota).map_err(|e| refuse(code::FAILED, e))?;
+    // The volume frees deleted blocks in the background (see
+    // VmQuota::held): the ids stay leased until it has.
+    for (kind, id) in [(QuotaKind::Project, ids.gid), (QuotaKind::User, ids.vmm)] {
+        let n = h.quota.used(kind, id).map_err(|e| refuse(code::FAILED, e))?;
+        if n != 0 {
+            return Ok(VmRelease::Stopping {
+                why: format!("the data volume is still freeing {n} bytes of {kind:?} {id}"),
+            });
+        }
+    }
     release(leases, key);
     Ok(VmRelease::Released { notes })
 }
@@ -772,6 +787,18 @@ impl super::exec::Executor {
     }
 
     fn with_vm_host<T>(&self, cfg: &MicroVmConfig, f: impl FnOnce(&VmHost) -> T) -> T {
+        let fs;
+        let none;
+        let quota: &dyn VmQuota = match FsQuota::open(&cfg.data_dir) {
+            Ok(q) => {
+                fs = q;
+                &fs
+            }
+            Err(e) => {
+                none = NoQuota(e);
+                &none
+            }
+        };
         let h = VmHost {
             cfg,
             state_dir: &self.paths.state_dir,
@@ -779,6 +806,7 @@ impl super::exec::Executor {
             root_started_at: root_started_at(self.now()),
             ids: |u| u,
             worker_bin: &self.paths.binary,
+            quota,
         };
         f(&h)
     }
@@ -849,6 +877,7 @@ mod tests {
     use crate::admin::vm::{VmNetwork, VmSize};
     use crate::admin::vmgrant::{GrantKey, GRANT_REPLAYED};
     use crate::admin::vmimage::{FileHash, ImageManifest, GUEST_CMDLINE};
+    use crate::admin::vmquota::testing::Recorded;
     use k2_node_proto::crypto::{sha256_hex, SigningKey};
     use std::cell::RefCell;
     use std::io::{Read, Write};
@@ -902,10 +931,12 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// The machine with no VM running: no units, no processes.
+    /// The machine with no VM running: no units, no processes; its
+    /// quotas recorded.
     #[derive(Default)]
     struct Quiet {
         live: RefCell<Vec<String>>,
+        quota: Recorded,
     }
 
     impl VmProbe for Quiet {
@@ -1070,6 +1101,7 @@ mod tests {
             root_started_at: NOW - 3600,
             ids: own,
             worker_bin: Path::new("/usr/local/libexec/k2-node"),
+            quota: &probe.quota,
         }
     }
 
@@ -1233,6 +1265,90 @@ mod tests {
         assert_eq!(std::fs::metadata(cache(&f)).unwrap().nlink(), 1);
         let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
         assert!(leases.live(&o.start.key).is_none());
+    }
+
+    /// The Steward's release order, broken by a crash after each step:
+    /// root's next start finishes it.
+    #[test]
+    fn a_crash_part_way_through_a_release_is_finished_at_root_start() {
+        let f = fx("crash");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let ids = own(VmUids { vmm: 0, worker: 0, gid: 0 });
+        let c = cache(&f);
+        for (n, step) in ["tree gone", "cache back in project 0", "cache given back"].into_iter().enumerate() {
+            let o = op(&f, &key(40 + n as u8));
+            start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+            assert_eq!(q.quota.project_of(std::fs::metadata(&c).unwrap().ino()), Some(ids.gid));
+            assert_ne!(q.quota.limit_of(QuotaKind::Project, ids.gid), Some(0));
+            // The crash: the steps up to `step` done, nothing after.
+            std::fs::remove_dir_all(f.cfg.data_dir.join("jail/firecracker").join(&o.start.key)).unwrap();
+            if n >= 1 {
+                q.quota.set_project(&std::fs::File::open(&c).unwrap(), 0).unwrap();
+            }
+            if n >= 2 {
+                std::fs::set_permissions(&c, std::fs::Permissions::from_mode(0o600)).unwrap();
+            }
+            let lines = recover(&h);
+            assert!(lines.iter().any(|l| l.contains("released")), "{step}: {lines:?}");
+            let m = std::fs::metadata(&c).unwrap();
+            assert_eq!((m.mode() & 0o7777, m.nlink()), (0o600, 1), "{step}: given back");
+            assert_eq!(q.quota.project_of(m.ino()), Some(0), "{step}: project 0");
+            assert_eq!(q.quota.limit_of(QuotaKind::Project, ids.gid), Some(0), "{step}: cleared");
+            assert_eq!(q.quota.limit_of(QuotaKind::User, ids.vmm), Some(0), "{step}: cleared");
+            let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
+            assert!(leases.live(&o.start.key).is_none(), "{step}");
+        }
+    }
+
+    /// The ids stay leased until the volume has freed the VM's blocks.
+    #[test]
+    fn the_lease_is_held_until_the_volume_has_freed_the_vm_s_blocks() {
+        let f = fx("freeing");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let o = op(&f, &key(7));
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        let ids = own(VmUids { vmm: 0, worker: 0, gid: 0 });
+        q.quota.set_usage(QuotaKind::User, ids.vmm, 4096);
+        let VmRelease::Stopping { why } = rel(&h, &o.start.key).unwrap() else {
+            panic!("released while blocks were held")
+        };
+        assert!(why.contains("still freeing 4096"), "{why}");
+        assert!(!f.cfg.data_dir.join("jail/firecracker").join(&o.start.key).exists(), "torn down already");
+        let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
+        assert!(leases.live(&o.start.key).is_some());
+        q.quota.set_usage(QuotaKind::User, ids.vmm, 0);
+        assert!(matches!(rel(&h, &o.start.key).unwrap(), VmRelease::Released { .. }));
+    }
+
+    /// A release that can't give the cache back keeps the lease (and the
+    /// limits), so the ids aren't leased again; the next release finishes.
+    #[test]
+    fn a_release_that_fails_part_way_keeps_the_lease() {
+        let f = fx("halfway");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let o = op(&f, &key(6));
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        let broken = Quiet {
+            quota: Recorded {
+                fail_project: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let e = rel(&host(&f, &broken), &o.start.key).unwrap_err();
+        assert!(e.message.contains("give back"), "{e:?}");
+        assert!(broken.quota.limits.borrow().is_empty(), "no limit cleared");
+        let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
+        assert!(leases.live(&o.start.key).is_some());
+        // The cache isn't free for the account's next VM meanwhile.
+        assert!(cache_free(&cache(&f), &f.cfg.data_dir).is_none());
+        assert!(matches!(rel(&h, &o.start.key).unwrap(), VmRelease::Released { .. }));
+        let ids = own(VmUids { vmm: 0, worker: 0, gid: 0 });
+        assert_eq!(q.quota.limit_of(QuotaKind::Project, ids.gid), Some(0));
+        assert!(cache_free(&cache(&f), &f.cfg.data_dir).is_some());
     }
 
     #[test]

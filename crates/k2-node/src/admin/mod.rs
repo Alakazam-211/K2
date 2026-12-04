@@ -55,6 +55,8 @@ pub mod vmgrant;
 pub mod vmimage;
 /// The pool VM's ids (two uids and a private gid each), root side.
 pub mod vmlease;
+/// The per-VM disk quota (XFS project + VMM user quota), root side.
+pub mod vmquota;
 
 #[cfg(test)]
 pub mod tests;

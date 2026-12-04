@@ -161,7 +161,7 @@ if (roomFrameProbe) {
       return
     }
     ReactDOM.createRoot(root).render(
-      <div role="status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
+      <div role="status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: 'var(--k2-vh)' }}>
         {SWITCH_UNFINISHED_TEXT}
       </div>
     )

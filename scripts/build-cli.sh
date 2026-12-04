@@ -41,14 +41,30 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # The slots' filler and our brand file are this script's own, for any --root.
 SLOTS_PY="$ROOT/scripts/brand/page_slots.py"
 CHECK=0
+BRAND=""
+BRAND_OUT=""
 while [ $# -gt 0 ]; do
     case "$1" in
         --check) CHECK=1 ;;
         --root) ROOT="$2"; shift ;;
+        --brand) BRAND="${2:-}"; shift ;;
+        --out) BRAND_OUT="${2:-}"; shift ;;
         *) echo "build-cli: unknown argument: $1" >&2; exit 2 ;;
     esac
     shift
 done
+# --brand ID --out FILE: write the join as brand ID's programs carry it to
+# FILE, and leave cli/k2 alone. Brand k2's is the join itself. Every other
+# brand's has the `# >>> k5-bridge` ... `# <<< k5-bridge` section (from
+# cli/src/prelude.sh) replaced by the one-line stand-in it names, the rule
+# crates/k5-cli/build.rs (strip_k5_bridge) applies to the copy the k5
+# program embeds, and scripts/brand/check-no-bash.py looks for. A test
+# runs that copy (tests/cli/k5_shell_refuses_k2_feeds.sh).
+if [ -n "$BRAND$BRAND_OUT" ]; then
+    [ -n "$BRAND" ] && [ -n "$BRAND_OUT" ] || { echo "build-cli: --brand and --out go together" >&2; exit 2; }
+    [ "$CHECK" = 0 ] || { echo "build-cli: --check takes no --brand" >&2; exit 2; }
+    [ -f "$ROOT/brand/$BRAND/brand.toml" ] || { echo "build-cli: no brand $BRAND (brand/$BRAND/brand.toml)" >&2; exit 2; }
+fi
 SRC="$ROOT/cli/src"
 OUT="$ROOT/cli/k2"
 [ -f "$SRC/ORDER" ] || { echo "build-cli: no $SRC/ORDER" >&2; exit 2; }
@@ -313,6 +329,28 @@ PY
 tmp="$(mktemp)"
 trap 'rm -f "$tmp"' EXIT
 join_parts "$tmp" || exit $?
+
+if [ -n "$BRAND" ]; then
+    python3 - "$tmp" "$BRAND" "$BRAND_OUT" <<'PY' || exit $?
+import sys
+src, brand, out = sys.argv[1:4]
+text = open(src, "rb").read().decode("utf-8")
+if brand != "k2":
+    opening, closing = "\n# >>> k5-bridge", "\n# <<< k5-bridge\n"
+    a, b = text.find(opening), text.find(closing)
+    if a < 0 or b < 0 or a > b or text.count(opening) != 1 or text.count(closing) != 1:
+        sys.exit("build-cli: the join's k5-bridge section must appear once")
+    stand_in = [l[len("# k5-bridge stand-in: "):] for l in text[a:b].split("\n") if l.startswith("# k5-bridge stand-in: ")]
+    if len(stand_in) != 1:
+        sys.exit("build-cli: the k5-bridge section names its stand-in once")
+    text = text[:a] + "\n" + stand_in[0] + "\n" + text[b + len(closing):]
+with open(out, "wb") as f:
+    f.write(text.encode("utf-8"))
+PY
+    chmod +x "$BRAND_OUT"
+    echo "build-cli: wrote brand $BRAND's copy to $BRAND_OUT"
+    exit 0
+fi
 
 if [ "$CHECK" = 1 ]; then
     if [ -f "$OUT" ] && cmp -s "$tmp" "$OUT"; then

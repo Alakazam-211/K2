@@ -258,7 +258,9 @@ K2_HOME="${HOME}/.k2"
 
 # >>> k5-bridge: brand k2 only. crates/k5-cli/build.rs puts the one-line
 # stand-in at the end of this section in its place for every other brand,
-# so their builds carry none of it.
+# so their builds carry none of it (scripts/build-cli.sh --brand writes
+# that copy). Two things here are brand k2's: the guard for the switch to
+# K5, and the downloads from K2's feeds (_k2_feed_guard, at the end).
 #
 # The switch to K5 (K2 0.46.20): the shell twin of k2_client::k5_bridge's
 # first check, for the verbs that start a daemon here.
@@ -324,7 +326,16 @@ _k5_home_guard() {
     fi
     return 0
 }
-# k5-bridge stand-in: _k5_home_guard() { return 0; }
+
+# K2's feeds: the shell's `daemon install` and `update` (--app, --list)
+# download from K2's release repo (_DAEMON_DEFAULT_LATEST_URL, update.sh).
+# That is brand k2's alone: every other brand's copy (k5's) gets the
+# stand-in below, which refuses them before any request, so a fallback to
+# the shell never puts K2's daemon on another product's computer (K5
+# shares K2's update keys, so a signature can't tell them apart). The
+# shell's own feed is branded in 0.48.0 (the Steward, 12-03).
+_k2_feed_guard() { return 0; }
+# k5-bridge stand-in: _k5_home_guard() { return 0; }; _k2_feed_guard() { echo "Use the k5 command to install or update K5: this shell CLI doesn't download K5 or its daemon." >&2; exit 1; }
 # <<< k5-bridge
 
 # Air-gap: same polarity as k2_core::airgap (env wins; garbage → on;

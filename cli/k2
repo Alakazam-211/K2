@@ -258,7 +258,9 @@ K2_HOME="${HOME}/.k2"
 
 # >>> k5-bridge: brand k2 only. crates/k5-cli/build.rs puts the one-line
 # stand-in at the end of this section in its place for every other brand,
-# so their builds carry none of it.
+# so their builds carry none of it (scripts/build-cli.sh --brand writes
+# that copy). Two things here are brand k2's: the guard for the switch to
+# K5, and the downloads from K2's feeds (_k2_feed_guard, at the end).
 #
 # The switch to K5 (K2 0.46.20): the shell twin of k2_client::k5_bridge's
 # first check, for the verbs that start a daemon here.
@@ -324,7 +326,16 @@ _k5_home_guard() {
     fi
     return 0
 }
-# k5-bridge stand-in: _k5_home_guard() { return 0; }
+
+# K2's feeds: the shell's `daemon install` and `update` (--app, --list)
+# download from K2's release repo (_DAEMON_DEFAULT_LATEST_URL, update.sh).
+# That is brand k2's alone: every other brand's copy (k5's) gets the
+# stand-in below, which refuses them before any request, so a fallback to
+# the shell never puts K2's daemon on another product's computer (K5
+# shares K2's update keys, so a signature can't tell them apart). The
+# shell's own feed is branded in 0.48.0 (the Steward, 12-03).
+_k2_feed_guard() { return 0; }
+# k5-bridge stand-in: _k5_home_guard() { return 0; }; _k2_feed_guard() { echo "Use the k5 command to install or update K5: this shell CLI doesn't download K5 or its daemon." >&2; exit 1; }
 # <<< k5-bridge
 
 # Air-gap: same polarity as k2_core::airgap (env wins; garbage → on;
@@ -126346,7 +126357,7 @@ case "${1:-help}" in
             restart)   shift 2; case " $* " in *" --host "*) ;; *) _k5_home_guard ;; esac; cmd_daemon_restart "$@" ;;
             survive)   shift 2; cmd_daemon_survive "$@" ;;
             log|logs)  shift 2; cmd_daemon_log "$@" ;;
-            install)   shift 2; _wants_help "$@" || _k5_home_guard; cmd_daemon_install "$@" ;;
+            install)   shift 2; _wants_help "$@" || { _k5_home_guard; _k2_feed_guard; }; cmd_daemon_install "$@" ;;
             uninstall) shift 2; cmd_daemon_uninstall "$@" ;;
             *)
                 _daemon_usage >&2
@@ -126793,8 +126804,11 @@ case "${1:-help}" in
         fail_deprecated "app-update" "k2 update --app"
         ;;
     update)
-        # Phase 2.1: update --app / --cli flag handler.
-        shift; cmd_update_v2 "$@"
+        # Phase 2.1: update --app / --cli flag handler. The forms that ask
+        # K2's release repo are brand k2's (_k2_feed_guard, prelude.sh).
+        shift
+        case "$(_k2_update_form "$@")" in app|list) _k2_feed_guard ;; esac
+        cmd_update_v2 "$@"
         ;;
     version|--version|-v)
         echo "k2 $K2_CLI_VERSION"

@@ -533,7 +533,7 @@ case "${1:-help}" in
             restart)   shift 2; case " $* " in *" --host "*) ;; *) _k5_home_guard ;; esac; cmd_daemon_restart "$@" ;;
             survive)   shift 2; cmd_daemon_survive "$@" ;;
             log|logs)  shift 2; cmd_daemon_log "$@" ;;
-            install)   shift 2; _wants_help "$@" || _k5_home_guard; cmd_daemon_install "$@" ;;
+            install)   shift 2; _wants_help "$@" || { _k5_home_guard; _k2_feed_guard; }; cmd_daemon_install "$@" ;;
             uninstall) shift 2; cmd_daemon_uninstall "$@" ;;
             *)
                 _daemon_usage >&2
@@ -980,8 +980,11 @@ case "${1:-help}" in
         fail_deprecated "app-update" "k2 update --app"
         ;;
     update)
-        # Phase 2.1: update --app / --cli flag handler.
-        shift; cmd_update_v2 "$@"
+        # Phase 2.1: update --app / --cli flag handler. The forms that ask
+        # K2's release repo are brand k2's (_k2_feed_guard, prelude.sh).
+        shift
+        case "$(_k2_update_form "$@")" in app|list) _k2_feed_guard ;; esac
+        cmd_update_v2 "$@"
         ;;
     version|--version|-v)
         echo "k2 $K2_CLI_VERSION"

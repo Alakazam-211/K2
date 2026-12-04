@@ -11,12 +11,9 @@ import { useSettingsStore } from '@/stores/settings'
 import { modeForSpot, useNavModeStore, type NavMode, type NavSpot } from '@/stores/nav-mode'
 import { useServerSwitcherStore } from '@/stores/server-switcher'
 import { useAgentTemplatesStore } from '@/stores/agent-templates'
-import { useProjectsStore } from '@/stores/projects'
 import { primaryScope } from '@/kessel/server-scope'
 import { isMacPlatform } from '@/lib/desktop-chrome'
-import { pageComboLabel } from '@/lib/page-shortcuts'
-import { effectiveKeybinding } from '@shared/hotkeys'
-import { openWorkspaceView } from '@/lib/open-workspace-thread'
+import { effectiveKeybinding, formatKeyCombo } from '@shared/hotkeys'
 import { useFirstRunStore } from '@/stores/first-run'
 import { leadAgentOf } from './first-agent'
 import { pickTourTarget } from './pick-target'
@@ -63,7 +60,11 @@ export function drawerOpenFor(tab: PanelTab): boolean {
 export function navToggleChord(): string | null {
   const isMac = isMacPlatform()
   const bound = effectiveKeybinding(useSettingsStore.getState().keybindings ?? {}, 'toggleNavMode', isMac)
-  return bound ? pageComboLabel(bound, isMac) : null
+  if (!bound) return null
+  // As `pageComboLabel` (lib/page-shortcuts) writes it, the toggle's own
+  // tooltip; that module pulls in the Wiki and workspace stores, which the
+  // tour definitions (listed by the setup list and Settings) must not.
+  return isMac ? formatKeyCombo(bound, true) : bound.replace(/Meta\+/g, 'Super+')
 }
 
 /** The lead agent's name, when the window's server has one (as the setup
@@ -104,8 +105,12 @@ export function shown(selector: string): boolean {
 }
 
 /** Open the agent the person just picked in Split view (terminal and
- *  Thread side by side), as the workspace tour's next steps need. */
+ *  Thread side by side), as the workspace tour's next steps need. Loaded
+ *  when called: the tour definitions (and everything that lists them, the
+ *  setup list and Settings) don't pull in the workspace stores. */
 export function openPickedAgentInSplit(): void {
-  const id = useProjectsStore.getState().activeProjectId
-  if (id) void openWorkspaceView(id, 'split')
+  void Promise.all([import('@/stores/projects'), import('@/lib/open-workspace-thread')]).then(([projects, open]) => {
+    const id = projects.useProjectsStore.getState().activeProjectId
+    if (id) void open.openWorkspaceView(id, 'split')
+  })
 }

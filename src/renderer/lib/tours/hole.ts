@@ -188,6 +188,25 @@ export function holeBoxes(target: Box, opened: Box | null): Box[] {
   return out
 }
 
+/** How far outside the hole the ring reaches: its gap and its edge. */
+export const RING_OUTSET = RING_GAP + RING_EDGE
+
+/**
+ * A hole box pulled in from any window edge it would cross, so the whole
+ * ring (gap and edge) outside it stays inside the window. Only the side
+ * that crosses pulls in; there the ring hugs the target (or overlaps its
+ * outer pixels when the target itself meets the edge). Empty when nothing
+ * of it is on screen.
+ */
+export function clampHole(b: Box, viewport: { width: number; height: number }): Box {
+  const e = RING_OUTSET
+  const l = Math.max(b.left, e)
+  const t = Math.max(b.top, e)
+  const r = Math.min(b.left + b.width, viewport.width - e)
+  const btm = Math.min(b.top + b.height, viewport.height - e)
+  return { left: l, top: t, width: Math.max(0, r - l), height: Math.max(0, btm - t) }
+}
+
 /** The look's corner for a target, from what the look draws.
  *  - Terminal: a cut of `--chamfer-control`, or `--chamfer-surface` on a
  *    panel (an element marked `data-k2-chamfer="surface"`, or one taller

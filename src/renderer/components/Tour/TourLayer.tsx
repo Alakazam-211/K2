@@ -13,6 +13,12 @@
 // - The ring is a 1 px `--color-bg-canvas` gap and a 2 px `--color-accent`
 //   edge just outside the hole. It follows scroll, resize and the app zoom
 //   (measured every frame, through `clientRectToCss` / `cssViewport`).
+//   Where target + 6 px would cross a window edge, that side of the hole
+//   pulls in so the whole ring stays inside the window (`clampHole`); a
+//   target its scroller cuts is ringed where it shows (`visibleBox`), and
+//   it's scrolled into view when its step arrives (`revealTarget`).
+// - Between steps only the drawn ring glides; the hole is cut at the new
+//   target at once, so a press on it goes through straight away.
 // - Layer: TOUR_DIM_Z, above every dialog, menu, panel and toast. It claims
 //   the window in the Browser overlay arbiter, so a native Browser or
 //   Design page freezes under it for the length of the tour.
@@ -21,9 +27,12 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { createPortal } from 'react-dom'
 import { useTourRunner, currentTourStep, nextStep, backStep, stopTour } from '@/lib/tours/runner'
 import {
+  HOLE_PAD,
   RING_EDGE,
   RING_GAP,
+  RING_OUTSET,
   boundsOf,
+  clampHole,
   cornerFor,
   dimPath,
   easingFn,
@@ -47,8 +56,12 @@ import { fadeIn, fadeOut, pulseRing } from './tour-motion'
 
 export interface TourFrame {
   viewport: { width: number; height: number }
-  /** The target's own box (CSS px). */
+  /** The target's own box (CSS px): the part of it its scroll containers
+   *  show. The hole (what presses go through) is always cut here. */
   target: Box
+  /** Where the drawn ring is while it glides from the last step's target;
+   *  the hole has already jumped to `target`. */
+  ringTarget?: Box
   /** The opened surface's box while it's up. */
   opened: Box | null
   shape: CornerShape
@@ -57,6 +70,64 @@ export interface TourFrame {
 function cssBox(el: Element): Box {
   const r = clientRectToCss(el.getBoundingClientRect())
   return { left: r.left, top: r.top, width: r.width, height: r.height }
+}
+
+const CLIPS = /^(auto|scroll|overlay|hidden|clip)$/
+
+/** The part of `el` its ancestors show: its box cut by each ancestor that
+ *  clips it (a scrolling list, a drawer). The whole box when nothing is
+ *  shown (it is scrolled away), so the ring still has somewhere to be. */
+export function visibleBox(el: Element): Box {
+  const box = cssBox(el)
+  let l = box.left
+  let t = box.top
+  let r = box.left + box.width
+  let b = box.top + box.height
+  for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+    const cs = getComputedStyle(p)
+    const x = CLIPS.test(cs.overflowX)
+    const y = CLIPS.test(cs.overflowY)
+    if (!x && !y) continue
+    const c = cssBox(p)
+    if (c.width <= 0 || c.height <= 0) continue
+    if (x) {
+      l = Math.max(l, c.left)
+      r = Math.min(r, c.left + c.width)
+    }
+    if (y) {
+      t = Math.max(t, c.top)
+      b = Math.min(b, c.top + c.height)
+    }
+  }
+  return r > l && b > t ? { left: l, top: t, width: r - l, height: b - t } : box
+}
+
+/** How far a scroller moves to show a span (`t`) within its view (`v`),
+ *  along one axis: none when it's in view; else the nearest edge, and the
+ *  span's start when it's longer than the view. */
+export function revealDelta(t: { start: number; end: number }, v: { start: number; end: number }): number {
+  const fitsIn = t.end - t.start <= v.end - v.start
+  if (t.start >= v.start && t.end <= v.end) return 0
+  if (!fitsIn || t.start < v.start) return t.start - v.start
+  return t.end - v.end
+}
+
+/** Scroll the step's target into view in its nearest scrolling ancestor
+ *  (only that one: never the window, never a clipped box that isn't a
+ *  scroller). A target taller than the scroller shows its top. */
+export function revealTarget(el: HTMLElement): void {
+  for (let p = el.parentElement; p && p !== document.body && p !== document.documentElement; p = p.parentElement) {
+    const cs = getComputedStyle(p)
+    const scrolls = /^(auto|scroll|overlay)$/.test(cs.overflowY) && p.scrollHeight > p.clientHeight + 1
+    if (!scrolls) continue
+    const t = cssBox(el)
+    const c = cssBox(p)
+    const vp = cssViewport()
+    const view = { start: Math.max(c.top, 0), end: Math.min(c.top + c.height, vp.height) }
+    const d = revealDelta({ start: t.top, end: t.top + t.height }, view)
+    if (Math.abs(d) >= 1) p.scrollTop += d
+    return
+  }
 }
 
 function px(raw: string): number {
@@ -82,7 +153,7 @@ function openedBox(selector: string | undefined): Box | null {
 
 /** Everything the layer draws for `target` right now. */
 export function measureFrame(target: HTMLElement, opened: string | undefined): TourFrame {
-  const box = cssBox(target)
+  const box = visibleBox(target)
   const cs = getComputedStyle(target)
   const radiusRaw = cs.borderTopLeftRadius ?? ''
   const radius = radiusRaw.trim().endsWith('%') ? Infinity : px(radiusRaw)
@@ -105,27 +176,39 @@ function frameKey(f: TourFrame | null): string {
   if (!f) return ''
   const b = (x: Box | null): string => (x ? `${x.left},${x.top},${x.width},${x.height}` : '-')
   const s = f.shape.kind === 'round' ? `r${f.shape.r}` : `c${f.shape.c}`
-  return `${f.viewport.width}x${f.viewport.height}|${b(f.target)}|${b(f.opened)}|${s}`
+  return `${f.viewport.width}x${f.viewport.height}|${b(f.target)}|${b(f.ringTarget ?? null)}|${b(f.opened)}|${s}`
 }
 
 function onScreen(b: Box, vp: { width: number; height: number }): boolean {
   return b.left + b.width > 0 && b.top + b.height > 0 && b.left < vp.width && b.top < vp.height
 }
 
-/** The paths for a frame: the dim with its hole, and the ring's two edges. */
+/** The hole's boxes for `target`, each pulled in from the window's edges
+ *  so its ring is whole (`clampHole`). */
+function clampedHole(target: Box, f: TourFrame): Box[] {
+  return holeBoxes(target, f.opened)
+    .map((b) => clampHole(b, f.viewport))
+    .filter((b) => b.width > 0 && b.height > 0)
+}
+
+/** The paths for a frame: the dim with its hole, and the ring's two edges.
+ *  The hole is the target's at once; while the ring glides, only its two
+ *  edges are drawn on the way (`ringTarget`). `ring` is the ring's outer
+ *  box where it lands, for the callout. */
 export function framePaths(f: TourFrame): { dim: string; gap: string; edge: string; ring: Box } {
-  const hole = holeBoxes(f.target, f.opened)
+  const hole = clampedHole(f.target, f)
+  const drawn = f.ringTarget ? clampedHole(f.ringTarget, f) : hole
   const gapAt = RING_GAP / 2
   const edgeAt = RING_GAP + RING_EDGE / 2
-  const ringOuter = boundsOf(hole.map((b) => grow(b, RING_GAP + RING_EDGE))) ?? grow(f.target, 9)
+  const ringOuter = boundsOf(hole.map((b) => grow(b, RING_OUTSET))) ?? grow(f.target, HOLE_PAD + RING_OUTSET)
   return {
     dim: dimPath(f.viewport, hole, f.shape),
     gap: outlinePath(
-      hole.map((b) => grow(b, gapAt)),
+      drawn.map((b) => grow(b, gapAt)),
       growCorner(f.shape, gapAt),
     ),
     edge: outlinePath(
-      hole.map((b) => grow(b, edgeAt)),
+      drawn.map((b) => grow(b, edgeAt)),
       growCorner(f.shape, edgeAt),
     ),
     ring: ringOuter,
@@ -161,10 +244,13 @@ export default function TourLayer(): React.JSX.Element | null {
 
   useBrowserOverlay({ active, fullscreen: true, kind: 'modal', ref: layerRef })
 
-  // A new target for a new step: glide from the last one when both are on
-  // screen (and motion is allowed); otherwise it just arrives.
+  // A new target for a new step: brought into view in its own scroller,
+  // then the ring glides from the last one when both are on screen (and
+  // motion is allowed); otherwise it just arrives. The hole never glides:
+  // a press on the new target goes through from the step's first frame.
   useLayoutEffect(() => {
     if (!shown || !target) return
+    revealTarget(target)
     const before = prev.current
     glide.current = null
     if (!reduced && before && before.el !== target && targetStillShown(before.el) && onScreen(before.box, cssViewport())) {
@@ -185,8 +271,8 @@ export default function TourLayer(): React.JSX.Element | null {
       const g = glide.current
       if (g) {
         const t = Math.min(1, (performance.now() - g.start) / Math.max(1, g.duration))
-        drawn = { ...measured, target: lerpBox(g.from, measured.target, g.ease(t)) }
-        if (t >= 1) glide.current = null
+        if (t < 1) drawn = { ...measured, ringTarget: lerpBox(g.from, measured.target, g.ease(t)) }
+        else glide.current = null
       }
       prev.current = { el: target, box: measured.target }
       const k = frameKey(drawn)
@@ -300,7 +386,8 @@ export default function TourLayer(): React.JSX.Element | null {
   if (!paths && !dimUp.current) return null
   const width = vp?.width ?? cssViewport().width
   const height = vp?.height ?? cssViewport().height
-  const centre = drawn ? { x: drawn.target.left + drawn.target.width / 2, y: drawn.target.top + drawn.target.height / 2 } : null
+  const ringAt = drawn ? (drawn.ringTarget ?? drawn.target) : null
+  const centre = ringAt ? { x: ringAt.left + ringAt.width / 2, y: ringAt.top + ringAt.height / 2 } : null
 
   return (
     <>

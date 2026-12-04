@@ -19,7 +19,8 @@ vi.mock('@/lib/zen/zen-view', () => ({ zenShownNow: () => false }))
 vi.mock('@/lib/tours/context', () => ({ readTourContext: async () => CTX }))
 vi.mock('@/lib/daemon-cli', () => ({ daemonCliGet: vi.fn(), daemonCliPost: vi.fn() }))
 
-import TourLayer, { framePaths, type TourFrame } from './TourLayer'
+import TourLayer, { framePaths, revealDelta, type TourFrame } from './TourLayer'
+import type { Box } from '@/lib/tours/hole'
 import {
   __resetTourRunnerForTests,
   __setTourDepsForTests,
@@ -167,6 +168,95 @@ describe('the dim and the ring', () => {
     }
     expect(framePaths(f).dim).not.toContain('A')
     expect(framePaths({ ...f, shape: { kind: 'round', r: 12 } }).dim).toContain('A')
+  })
+
+  /** Every coordinate an SVG path names (pairs after M, L, and the end
+   *  point of each A). */
+  function pathPoints(d: string): [number, number][] {
+    const out: [number, number][] = []
+    for (const m of d.matchAll(/([MLA])([^MLAZ]+)/g)) {
+      const nums = m[2].trim().split(/[\s,]+/).map(Number)
+      const xy = m[1] === 'A' ? nums.slice(5, 7) : nums.slice(0, 2)
+      out.push([xy[0], xy[1]])
+    }
+    return out
+  }
+
+  /** The farthest any part of a stroke of `width` along `d` reaches. */
+  function strokeReach(d: string, width: number): { minX: number; minY: number; maxX: number; maxY: number } {
+    const pts = pathPoints(d)
+    const xs = pts.map((p) => p[0])
+    const ys = pts.map((p) => p[1])
+    return {
+      minX: Math.min(...xs) - width / 2,
+      minY: Math.min(...ys) - width / 2,
+      maxX: Math.max(...xs) + width / 2,
+      maxY: Math.max(...ys) + width / 2,
+    }
+  }
+
+  describe('at the window’s edges the whole ring stays inside it, in both looks', () => {
+    const VPE = { width: 1440, height: 900 }
+    const cases: [string, Box][] = [
+      ['a top-bar tab 8 px from the top', { left: 233, top: 8, width: 36, height: 24 }],
+      ['the sidebar row at the left edge', { left: 1, top: 79, width: 258, height: 46 }],
+      ['the right drawer’s tab at the right edge', { left: 1334, top: 36, width: 106, height: 39 }],
+      ['a column down to the bottom edge', { left: 502, top: 107, width: 347, height: 793 }],
+      ['a section taller than the window', { left: 1200, top: 74, width: 240, height: 932 }],
+    ]
+    for (const shape of [
+      { kind: 'round', r: 14 },
+      { kind: 'chamfer', c: 7 },
+    ] as const) {
+      for (const [what, target] of cases) {
+        it(`${shape.kind}: ${what}`, () => {
+          const f: TourFrame = { viewport: VPE, target, opened: null, shape }
+          const p = framePaths(f)
+          const edge = strokeReach(p.edge, 2)
+          expect(edge.minX).toBeGreaterThanOrEqual(-0.01)
+          expect(edge.minY).toBeGreaterThanOrEqual(-0.01)
+          expect(edge.maxX).toBeLessThanOrEqual(VPE.width + 0.01)
+          expect(edge.maxY).toBeLessThanOrEqual(VPE.height + 0.01)
+          // The ring's box (the callout's) is inside the window too.
+          expect(p.ring.left).toBeGreaterThanOrEqual(0)
+          expect(p.ring.top).toBeGreaterThanOrEqual(0)
+          expect(p.ring.left + p.ring.width).toBeLessThanOrEqual(VPE.width)
+          expect(p.ring.top + p.ring.height).toBeLessThanOrEqual(VPE.height)
+          // The hole is cut where the ring is: 3 px inside the ring's box.
+          const hole = strokeReach(p.dim.slice(p.dim.indexOf('Z') + 1), 0)
+          expect(hole.minX).toBeCloseTo(p.ring.left + 3)
+          expect(hole.minY).toBeCloseTo(p.ring.top + 3)
+          expect(hole.maxX).toBeCloseTo(p.ring.left + p.ring.width - 3)
+          expect(hole.maxY).toBeCloseTo(p.ring.top + p.ring.height - 3)
+          // Sides that cross no edge keep their 6 px.
+          if (target.left - 9 >= 0) expect(p.ring.left).toBe(target.left - 9)
+          if (target.top - 9 >= 0) expect(p.ring.top).toBe(target.top - 9)
+        })
+      }
+    }
+
+    it('a target clear of every edge keeps target + 6 on all four sides', () => {
+      const p = framePaths({ viewport: VPE, target: { left: 400, top: 300, width: 100, height: 40 }, opened: null, shape: { kind: 'round', r: 12 } })
+      expect(p.ring).toEqual({ left: 391, top: 291, width: 118, height: 58 })
+    })
+  })
+
+  it('rings the part of a target its scroller shows', async () => {
+    const scroller = document.createElement('div')
+    scroller.style.overflowY = 'auto'
+    document.body.appendChild(scroller)
+    // jsdom's window is 1024 × 768; the scroller ends at 700.
+    place(scroller, { left: 700, top: 74, width: 240, height: 626 })
+    const t = document.createElement('section')
+    t.setAttribute('data-tour', 'a')
+    scroller.appendChild(t)
+    place(t, { left: 700, top: 74, width: 240, height: 932 })
+    render(<TourLayer />)
+    await begin({ id: 't', steps: [{ id: 'a', target: 'a', copy: 'A.', advance: 'next' }] })
+    const d = screen.getByTestId('tour-dim').getAttribute('d') ?? ''
+    // The hole is the shown part plus 6 (to 706), not the whole (to 1012).
+    expect(d).toContain('706')
+    expect(d).not.toContain('1012')
   })
 
   it('reads the look from <html data-style>', async () => {
@@ -429,7 +519,7 @@ describe('motion', () => {
     expect(String(callout?.frames[0].transform)).toMatch(/translate/)
   })
 
-  it('glides the hole between targets on screen together; reduced motion jumps', async () => {
+  it('glides the ring between targets on screen together; the hole is at the new target at once', async () => {
     let now = 1000
     vi.spyOn(performance, 'now').mockImplementation(() => now)
     anchor('a', { left: 100, top: 10, width: 24, height: 24 })
@@ -437,16 +527,22 @@ describe('motion', () => {
     render(<TourLayer />)
     await begin()
     act(() => screen.getByTestId('tour-next').click())
-    // At the glide's start the hole is still where the last one was.
+    // At the glide's start the drawn ring is still where the last one was…
+    let edge = screen.getByTestId('tour-ring-edge').getAttribute('d') ?? ''
+    expect(edge).toMatch(/M9\d(\.\d+)? /)
+    expect(edge).not.toMatch(/M49\d/)
+    // …but the hole (what presses go through) is already at the new one.
     let d = screen.getByTestId('tour-dim').getAttribute('d') ?? ''
-    expect(d).toContain('M94 10')
-    expect(d).not.toContain('494')
+    expect(d).toContain('M494 10')
+    expect(d).not.toContain('M94 10')
     now += 1000
     await act(async () => {
       await new Promise((r) => requestAnimationFrame(() => r(null)))
     })
+    edge = screen.getByTestId('tour-ring-edge').getAttribute('d') ?? ''
+    expect(edge).toMatch(/M49\d/)
     d = screen.getByTestId('tour-dim').getAttribute('d') ?? ''
-    expect(d).toContain('494')
+    expect(d).toContain('M494 10')
     vi.mocked(performance.now).mockRestore()
   })
 
@@ -528,5 +624,19 @@ describe('layers', () => {
     await begin()
     expect(document.querySelector('[data-scrim]')).toBeNull()
     expect(document.querySelector('[aria-modal="true"]')).toBeNull()
+  })
+})
+
+describe('bringing the target into view', () => {
+  it('leaves a target in view alone', () => {
+    expect(revealDelta({ start: 100, end: 200 }, { start: 50, end: 800 })).toBe(0)
+  })
+  it('scrolls the least that shows it: up to its top, down to its bottom', () => {
+    expect(revealDelta({ start: 20, end: 120 }, { start: 50, end: 800 })).toBe(-30)
+    expect(revealDelta({ start: 700, end: 900 }, { start: 50, end: 800 })).toBe(100)
+  })
+  it('shows the top of a target taller than the view', () => {
+    expect(revealDelta({ start: 438, end: 1279 }, { start: 74, end: 900 })).toBe(364)
+    expect(revealDelta({ start: -200, end: 1000 }, { start: 74, end: 900 })).toBe(-274)
   })
 })

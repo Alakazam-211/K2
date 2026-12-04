@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
 import {
   CALLOUT_DOCK_BOTTOM,
   CALLOUT_GAP,
+  clampHole,
   cornerFor,
   dimPath,
   easingFn,
@@ -136,6 +137,24 @@ describe('the callout’s place', () => {
   it('stays inside the window at the edges', () => {
     const p = placeCallout({ left: 0, top: 20, width: 20, height: 20 }, VP, size)
     expect(p.left).toBe(8)
+  })
+})
+
+describe('the hole at the window’s edges', () => {
+  it('pulls in only the side that would put the ring past an edge', () => {
+    const vp = { width: 1440, height: 900 }
+    // Top: 2 → 3 (the ring's 3 px fit above it); the other sides keep theirs.
+    expect(clampHole({ left: 227, top: 2, width: 48, height: 36 }, vp)).toEqual({ left: 227, top: 3, width: 48, height: 35 })
+    // Left past the edge, right past the edge, bottom past the edge.
+    expect(clampHole({ left: -5, top: 73, width: 270, height: 58 }, vp)).toEqual({ left: 3, top: 73, width: 262, height: 58 })
+    expect(clampHole({ left: 1328, top: 30, width: 118, height: 51 }, vp)).toEqual({ left: 1328, top: 30, width: 109, height: 51 })
+    expect(clampHole({ left: 1194, top: 68, width: 252, height: 944 }, vp)).toEqual({ left: 1194, top: 68, width: 243, height: 829 })
+    // Clear of the edges: unchanged.
+    expect(clampHole({ left: 10, top: 10, width: 10, height: 10 }, vp)).toEqual({ left: 10, top: 10, width: 10, height: 10 })
+  })
+  it('is empty when nothing of it is on screen', () => {
+    const b = clampHole({ left: 2000, top: 10, width: 10, height: 10 }, { width: 1440, height: 900 })
+    expect(b.width).toBe(0)
   })
 })
 

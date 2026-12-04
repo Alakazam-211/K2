@@ -199,8 +199,55 @@ fn shell(c: Case) -> Case {
 /// Whether this brand's shell refuses `c`: every brand but k2's shell
 /// refuses the App and list forms, which download from K2's feeds
 /// (`_k2_feed_guard`, the k5-bridge section's stand-in).
+/// A row a gate answers before the router (exit 2: a port setting that
+/// is no port; exit 3: the virtual desktop's guard) is the gate's answer
+/// on both sides, in every brand.
 fn shell_refuses(c: &Case) -> bool {
-    SHELL_REFUSES_FEEDS && matches!(update::form(c.args), update::Form::App | update::Form::List)
+    SHELL_REFUSES_FEEDS
+        && matches!(update::form(c.args), update::Form::App | update::Form::List)
+        && !matches!(c.code, 2 | 3)
+}
+
+/// Whether `c` is the help in a brand whose binary has its own page for it
+/// (`update::OWN_HELP`: releases not on GitHub, brand k5): the shell's
+/// usage names GitHub, the binary's names its own feed
+/// (`update::feed_usage`), so there is no shell text to match.
+fn own_help(c: &Case) -> bool {
+    update::OWN_HELP && update::form(c.args) == update::Form::Help
+}
+
+/// The help in a brand with its own page ([`own_help`]): the binary prints
+/// `update::feed_usage()` and nothing else, exit 0, with nothing sent and
+/// no program run; the shell still prints its own usage (exit 0, nothing
+/// sent: help never refuses).
+fn check_own_help(rig: &Rig, c: &Case) {
+    let name = c.name;
+    rig.prepare(Side::Bash, c);
+    let shell = rig.run(true, c);
+    let sent = rig.read(Side::Bash, false, name);
+    assert_eq!(shell.code, Some(0), "{name}: the shell's help: {shell:?}");
+    assert!(
+        shell.stdout.starts_with("Usage: k2 update "),
+        "{name}: the shell's help: {shell:?}"
+    );
+    assert!(sent.is_empty(), "{name}: the shell's help sent a request");
+    rig.take_tool_log();
+    let (out, sent) = rig.binary(c, false);
+    assert_eq!(
+        (out.code, out.stdout.as_str(), out.stderr.as_str()),
+        (Some(0), update::feed_usage().as_str(), ""),
+        "{name}: the binary's own help"
+    );
+    assert!(sent.is_empty(), "{name}: the binary's help sent {sent:?}");
+    assert_eq!(
+        rig.take_tool_log(),
+        "",
+        "{name}: the binary's help ran a program"
+    );
+    assert!(
+        !update::feed_usage().contains("GitHub"),
+        "this brand's help names GitHub"
+    );
 }
 
 /// The binary's run of a form this brand's shell refuses: it answers it
@@ -238,11 +285,14 @@ fn binary_keeps_to_its_feed(rig: &Rig, c: &Case) -> String {
 /// `c` in this brand: brand k2's shell and the binary answer alike
 /// ([`Rig::check`]); in every other brand a form the shell refuses is the
 /// shell's refusal ([`Rig::check_shell_refuses_feed`]) and the binary
-/// keeping to its own feed ([`binary_keeps_to_its_feed`]).
+/// keeping to its own feed ([`binary_keeps_to_its_feed`]), and the help is
+/// the binary's own page ([`check_own_help`]).
 fn check(rig: &Rig, c: &Case) {
     if shell_refuses(c) {
         rig.check_shell_refuses_feed(c);
         binary_keeps_to_its_feed(rig, c);
+    } else if own_help(c) {
+        check_own_help(rig, c);
     } else {
         rig.check(c);
     }

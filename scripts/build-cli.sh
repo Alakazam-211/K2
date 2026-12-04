@@ -56,14 +56,22 @@ done
 # --brand ID --out FILE: write the join as brand ID's programs carry it to
 # FILE, and leave cli/k2 alone. Brand k2's is the join itself. Every other
 # brand's has the `# >>> k5-bridge` ... `# <<< k5-bridge` section (from
-# cli/src/prelude.sh) replaced by the one-line stand-in it names, the rule
-# crates/k5-cli/build.rs (strip_k5_bridge) applies to the copy the k5
-# program embeds, and scripts/brand/check-no-bash.py looks for. A test
-# runs that copy (tests/cli/k5_shell_refuses_k2_feeds.sh).
+# cli/src/prelude.sh) replaced by the one-line stand-in it names: the rule
+# k2_brand::bridge::shell_for applies to the copies the k5 program and the
+# daemon embed, and scripts/brand/check-no-bash.py looks for. The app
+# bundle and the Arch package ship this copy (scripts/brand-values.mjs
+# tauri, scripts/brand/shell-copy.sh). A test runs it
+# (tests/cli/k5_shell_refuses_k2_feeds.sh). ID is a folder under brand/, or
+# the id of the brand K2_BRAND_DIR names (a partner's folder elsewhere).
 if [ -n "$BRAND$BRAND_OUT" ]; then
     [ -n "$BRAND" ] && [ -n "$BRAND_OUT" ] || { echo "build-cli: --brand and --out go together" >&2; exit 2; }
     [ "$CHECK" = 0 ] || { echo "build-cli: --check takes no --brand" >&2; exit 2; }
-    [ -f "$ROOT/brand/$BRAND/brand.toml" ] || { echo "build-cli: no brand $BRAND (brand/$BRAND/brand.toml)" >&2; exit 2; }
+    if [ ! -f "$ROOT/brand/$BRAND/brand.toml" ]; then
+        named="${K2_BRAND_DIR:-}"
+        case "$named" in ''|/*) ;; *) named="$ROOT/$named" ;; esac
+        [ -n "$named" ] && [ -f "$named/brand.toml" ] && grep -qx "id = \"$BRAND\"" "$named/brand.toml" \
+            || { echo "build-cli: no brand $BRAND (brand/$BRAND/brand.toml, or K2_BRAND_DIR's)" >&2; exit 2; }
+    fi
 fi
 SRC="$ROOT/cli/src"
 OUT="$ROOT/cli/k2"
@@ -331,6 +339,7 @@ trap 'rm -f "$tmp"' EXIT
 join_parts "$tmp" || exit $?
 
 if [ -n "$BRAND" ]; then
+    mkdir -p "$(dirname "$BRAND_OUT")"
     python3 - "$tmp" "$BRAND" "$BRAND_OUT" <<'PY' || exit $?
 import sys
 src, brand, out = sys.argv[1:4]

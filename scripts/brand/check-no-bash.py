@@ -26,7 +26,7 @@ shell CLI could be there these ways, and each is looked for:
     case) is refused on its own, with no copy beside it.
   - the copy a brand other than k2 embeds: k5's build replaces the
     script's `# >>> k5-bridge` ... `# <<< k5-bridge` section with its
-    one-line stand-in (crates/k5-cli/build.rs, strip_k5_bridge), so that
+    one-line stand-in (k2_brand::bridge::shell_for, which the k5 program and the daemon apply), so that
     copy and its hashes count as the shell CLI too, byte for byte.
   - packed: every packed stream in a file is unpacked, and it counts when
     it is <cli/k2> byte for byte, when it is any bash script that carries
@@ -185,8 +185,8 @@ def blake3_hex(data):
 
 def without_k5_bridge(cli):
     """<cli/k2> as a brand other than k2 embeds it: the k5-bridge section
-    replaced by the stand-in it names (crates/k5-cli/build.rs,
-    strip_k5_bridge), or None when the script has no such section."""
+    replaced by the stand-in it names (the rule of
+    k2_brand::bridge::shell_for), or None when the script has no such section."""
     text = cli.decode("utf-8", "surrogateescape")
     opening, closing = "\n# >>> k5-bridge", "\n# <<< k5-bridge\n"
     a, b = text.find(opening), text.find(closing)

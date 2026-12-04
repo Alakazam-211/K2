@@ -86,6 +86,8 @@ fn no_port_file(r: &Rig) {
 fn rig(tag: &str) -> Rig {
     let mut rig = Rig::new(VERB, tag);
     rig.path_first = Some(stand_ins(&rig));
+    // The lines name the product and the command by the brand.
+    rig.brand_words = true;
     rig
 }
 
@@ -119,10 +121,12 @@ fn check_on_own_port(rig: &Rig, c: &Case) {
         .iter()
         .map(|r| mask(Side::Bash, &normalise(r, false, VERB, c.name)))
         .collect();
+    // The shell's words in this brand's names (`K2 Daemon` is `K5
+    // Daemon` in brand k5's build), as the binary words them.
     let bash = (
         out.code,
-        mask(Side::Bash, &out.stdout),
-        mask(Side::Bash, &out.stderr),
+        as_this_brand(&mask(Side::Bash, &out.stdout)),
+        as_this_brand(&mask(Side::Bash, &out.stderr)),
         log,
     );
     assert_eq!(bash.0, Some(c.code), "{}: bash's exit", c.name);
@@ -402,4 +406,50 @@ fn daemon_lines_say_the_brand_s_name() {
         "{}",
         out.stdout
     );
+}
+
+/// The rule the brand-word rows compare by ([`as_this_brand`]): the word
+/// `K2` is the product, the word `k2` the command; names a program reads
+/// (`K2_AIRGAP`, `k2-daemon.service`, `k2-ptyd`, `~/.k2/`, `k2.dev`) and
+/// the shell CLI's version line keep their spelling; brand k2's text is
+/// the text itself.
+#[test]
+fn the_shell_s_words_in_this_brand() {
+    let (p, c) = (k2_client::brand::PRODUCT_NAME, k2_client::brand::CLI_NAME);
+    for (shell, want) in [
+        ("K2 Daemon\n", format!("{p} Daemon\n")),
+        (
+            "Agents survive: on now  (k2-ptyd; k2 daemon survive status)",
+            format!("Agents survive: on now  (k2-ptyd; {c} daemon survive status)"),
+        ),
+        (
+            "Unit: k2-daemon.service (user)",
+            "Unit: k2-daemon.service (user)".to_string(),
+        ),
+        (
+            "Error: Cannot connect to K2.\n(Connection details: ~/.k2/heartbeat.port)",
+            format!("Error: Cannot connect to {p}.\n(Connection details: ~/.k2/heartbeat.port)"),
+        ),
+        ("Run 'k2 help-deprecated'", format!("Run '{c} help-deprecated'")),
+        (
+            "k2 CLI 0.46.19\nK2 daemon: 0.46.19",
+            format!("k2 CLI 0.46.19\n{p} daemon: 0.46.19"),
+        ),
+        (
+            "air-gap is on (K2_AIRGAP=1)",
+            "air-gap is on (K2_AIRGAP=1)".to_string(),
+        ),
+        (
+            "see k2.dev and K2s and xk2",
+            "see k2.dev and K2s and xk2".to_string(),
+        ),
+        ("é K2", format!("é {p}")),
+        ("", String::new()),
+    ] {
+        assert_eq!(as_this_brand(shell), want, "{shell:?}");
+    }
+    if k2_client::brand::BRAND_ID == "k2" {
+        let text = "K2 Daemon: k2 daemon status, ~/.k2";
+        assert_eq!(as_this_brand(text), text);
+    }
 }

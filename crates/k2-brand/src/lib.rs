@@ -145,9 +145,62 @@ pub mod bridge {
         }
     }
 
+    /// The shell CLI (`cli/k2`'s bytes) as this build carries it: brand
+    /// k2's ([`SERVE`]) is `cli/k2` byte for byte; every other brand's has
+    /// the `# >>> k5-bridge` ... `# <<< k5-bridge` section (from
+    /// `cli/src/prelude.sh`) replaced by the one-line stand-in the section
+    /// names on its `# k5-bridge stand-in: ` line. The one rule for every
+    /// copy a build ships: the k5 program's (crates/k5-cli/build.rs), the
+    /// daemon's self-staged one (crates/k2-core/build.rs) and the app
+    /// bundle's (`scripts/build-cli.sh --brand`, its twin in Python, which
+    /// the tests hold to the same bytes). Err when the markers or the
+    /// stand-in are missing or appear twice.
+    pub fn shell_for_this_brand(bytes: &[u8]) -> Result<Vec<u8>, String> {
+        shell_for(SERVE, bytes)
+    }
+
+    /// [`shell_for_this_brand`] for a build that does (`serve`) or doesn't
+    /// serve the handover.
+    pub fn shell_for(serve: bool, bytes: &[u8]) -> Result<Vec<u8>, String> {
+        if serve {
+            return Ok(bytes.to_vec());
+        }
+        let text = std::str::from_utf8(bytes).map_err(|e| format!("cli/k2 is not UTF-8: {e}"))?;
+        let (open, close) = ("\n# >>> k5-bridge", "\n# <<< k5-bridge\n");
+        let (Some(a), Some(b)) = (text.find(open), text.find(close)) else {
+            return Err("cli/k2 has no k5-bridge section to leave out of this brand".to_string());
+        };
+        if text.matches(open).count() != 1 || text.matches(close).count() != 1 || a > b {
+            return Err("cli/k2's k5-bridge section must appear once".to_string());
+        }
+        let stand_ins: Vec<&str> = text[a..b].lines().filter_map(|l| l.strip_prefix("# k5-bridge stand-in: ")).collect();
+        let [stand_in] = stand_ins[..] else {
+            return Err("the k5-bridge section names its stand-in once".to_string());
+        };
+        Ok(format!("{}\n{stand_in}\n{}", &text[..a], &text[b + close.len()..]).into_bytes())
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        /// Brand k2's copy is the script; another brand's has the section
+        /// swapped for its stand-in, and a broken section is refused.
+        #[test]
+        fn the_shell_for_a_brand() {
+            let script = b"#!/bin/bash\nhead\n# >>> k5-bridge: k2 only\nguard() { exit 77; }\n# k5-bridge stand-in: guard() { return 0; }\n# <<< k5-bridge\ntail\n";
+            assert_eq!(shell_for(true, script).expect("k2"), script.to_vec());
+            assert_eq!(
+                String::from_utf8(shell_for(false, script).expect("other")).expect("utf8"),
+                "#!/bin/bash\nhead\nguard() { return 0; }\ntail\n"
+            );
+            assert!(shell_for(false, b"#!/bin/bash\nno section\n").is_err());
+            let twice = [&script[..], &script[11..]].concat();
+            assert!(shell_for(false, &twice).is_err(), "two sections");
+            let no_stand_in = b"x\n# >>> k5-bridge\nguard\n# <<< k5-bridge\n";
+            assert!(shell_for(false, no_stand_in).is_err(), "no stand-in");
+            assert_eq!(shell_for_this_brand(script).expect("this"), shell_for(SERVE, script).expect("same"));
+        }
 
         #[test]
         fn at_most_one_half_and_only_ours() {

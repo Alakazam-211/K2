@@ -48,9 +48,11 @@ use k2_client::cli_install::Choice;
 /// the daemon binary is self-contained (same reasoning as the SQL
 /// migrations' and the k2-open shim's `include_str!`). `None` in a build
 /// with no shell CLI: a `cfg`, so the bytes never reach that binary.
-// The repo's script file, not the command's name: a brand build of the bash CLI is a later step (C7).
+// The brand's copy of the repo's script (build.rs, shell_cli): brand k2's
+// is cli/k2 byte for byte; another brand's has the k5-bridge section
+// swapped for its stand-in, as the k5 program's copy has.
 #[cfg(not(k2_no_bash))]
-pub const CLI_CONTENT: Option<&str> = Some(include_str!("../../../cli/k2"));
+pub const CLI_CONTENT: Option<&str> = Some(include_str!(concat!(env!("OUT_DIR"), "/cli-k2")));
 /// The CLI script: none in a build with no shell CLI.
 #[cfg(k2_no_bash)]
 pub const CLI_CONTENT: Option<&str> = None;
@@ -448,6 +450,40 @@ mod tests {
     fn mode_of(path: &Path) -> u32 {
         use std::os::unix::fs::PermissionsExt;
         std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    /// The copy the daemon stages is this brand's own: what
+    /// `scripts/build-cli.sh --brand <this brand> --out <file>` writes, byte
+    /// for byte. Brand k2's is `cli/k2`; brand k5's has the k5-bridge
+    /// section's stand-in, so it refuses K2's feeds and carries no K2 home
+    /// guard.
+    #[cfg(unix)]
+    #[test]
+    fn the_staged_copy_is_this_brand_s_build_of_the_script() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = tmp_dir("brand-copy");
+        let out = dir.join("k2");
+        let brand = k2_client::brand::BRAND_ID;
+        let run = std::process::Command::new("bash")
+            .arg(root.join("scripts/build-cli.sh"))
+            .args(["--brand", brand, "--out"])
+            .arg(&out)
+            .output()
+            .expect("run scripts/build-cli.sh");
+        assert!(run.status.success(), "build-cli --brand {brand}: {}", String::from_utf8_lossy(&run.stderr));
+        let want = std::fs::read_to_string(&out).expect("the brand copy");
+        assert!(CLI == want, "the staged copy is not build-cli --brand {brand}'s");
+        let repo = std::fs::read_to_string(root.join("cli/k2")).expect("cli/k2");
+        let refuses = "_k2_feed_guard() { echo \"Use the k5 command";
+        if brand == "k2" {
+            assert!(CLI == repo, "brand k2 stages cli/k2 byte for byte");
+            assert!(!CLI.contains(&format!("\n{refuses}")), "brand k2's feeds stay open");
+        } else {
+            assert!(CLI != repo, "brand {brand} stages its own copy, not cli/k2");
+            assert!(CLI.contains(&format!("\n_k5_home_guard() {{ return 0; }}; {refuses}")), "brand {brand}'s copy refuses K2's feeds");
+            assert!(!CLI.contains("# >>> k5-bridge"), "no K2 handover section");
+        }
+        std::fs::remove_dir_all(&dir).expect("clean up");
     }
 
     #[test]

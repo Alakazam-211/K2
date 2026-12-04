@@ -169,7 +169,11 @@ package() {
     local tree="${srcdir}/${pkgname}"
     local gui=""
 
-    install -Dm755 "${tree}/cli/k2" "${pkgdir}/usr/bin/k2"
+    # The shell CLI as this build's brand ships it (K2_BRAND_DIR): brand
+    # k2's is cli/k2 byte for byte; another brand's has no K2 handover
+    # section and refuses K2's feeds (scripts/brand/shell-copy.sh).
+    (cd "${tree}" && bash scripts/brand/shell-copy.sh "${srcdir}/shell-cli")
+    install -Dm755 "${srcdir}/shell-cli" "${pkgdir}/usr/bin/k2"
     install -Dm755 "${target}/release/k2-daemon" "${pkgdir}/usr/bin/k2-daemon"
     # Not enabled: the owner turns this machine into a node from Settings →
     # Compute or `k2 compute local enable` (root once, via k2-node setup).

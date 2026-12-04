@@ -87,6 +87,107 @@ pub fn cli_k2() -> PathBuf {
     p
 }
 
+/// The shell CLI as this brand ships it, which a [`Rig`]'s shell side
+/// runs: brand k2's is `cli/k2` itself; every other brand's is
+/// `scripts/build-cli.sh --brand <id>`'s copy (the k5-bridge section
+/// swapped for its stand-in, as the k5 program, the daemon and the app
+/// bundle carry it), written once per test program. So a brand k5 build's
+/// k5 is held to K5's own shell, never to K2's.
+pub fn shell_cli() -> PathBuf {
+    static COPY: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    COPY.get_or_init(|| {
+        let repo = cli_k2();
+        let brand = k2_client::brand::BRAND_ID;
+        if brand == "k2" {
+            return repo;
+        }
+        let dir = std::env::temp_dir().join(format!(
+            "k5-parity-shell-{brand}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+        let out = dir.join("k2");
+        let run = Command::new("bash")
+            .arg(super::cli_src().join("../../scripts/build-cli.sh"))
+            .args(["--brand", brand, "--out"])
+            .arg(&out)
+            .output()
+            .expect("run scripts/build-cli.sh");
+        assert!(
+            run.status.success(),
+            "build-cli --brand {brand}: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let copy = std::fs::read(&out).unwrap_or_else(|e| panic!("{}: {e}", out.display()));
+        let repo_bytes = std::fs::read(&repo).unwrap_or_else(|e| panic!("{}: {e}", repo.display()));
+        assert!(copy != repo_bytes, "brand {brand}'s shell is cli/k2 itself");
+        out
+    })
+    .clone()
+}
+
+/// The one line brand k5's shell answers a verb that downloads from a
+/// feed with (exit 1): `daemon install`, `update` (the App, and `--list`).
+/// The k5-bridge section's stand-in in `cli/src/prelude.sh`.
+pub const SHELL_FEED_REFUSAL: &str =
+    "Use the k5 command to install or update K5: this shell CLI doesn't download K5 or its daemon.";
+
+/// Whether this build's shell refuses the feed verbs: every brand but k2.
+pub const SHELL_REFUSES_FEEDS: bool = !cfg!(k2_bridge_serve);
+
+/// The shell's text in this brand's names, for a verb whose lines the
+/// binary words from its templates (`{product}`, `{CLI_NAME}`): the word
+/// `K2` is the product's name and the word `k2` the command's, where a
+/// word is not part of a longer name (no letter, digit, `_`, `-`, `.`,
+/// `/` or `~` beside it: `K2_AIRGAP`, `k2-daemon.service`, `k2-ptyd` and
+/// `~/.k2/` keep their spelling, as names a program reads do in every
+/// brand; a `.` after the word only when a letter or digit follows it:
+/// `k2.dev`). `k2 CLI <version>`, the shell CLI's own version line, keeps
+/// it too. In brand k2 the text itself.
+pub fn as_this_brand(text: &str) -> String {
+    let (product, cli) = (k2_client::brand::PRODUCT_NAME, k2_client::brand::CLI_NAME);
+    if product == "K2" && cli == "k2" {
+        return text.to_string();
+    }
+    let part = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || "_-./~".contains(c));
+    let mut out = String::with_capacity(text.len());
+    let mut i = 0;
+    while i < text.len() {
+        let rest = &text[i..];
+        let word = if rest.starts_with("K2") {
+            Some(product)
+        } else if rest.starts_with("k2") && !rest.starts_with("k2 CLI ") {
+            Some(cli)
+        } else {
+            None
+        };
+        // A word found starts with two ASCII bytes, so `rest[2..]` is a
+        // char boundary. A `.` after it ends a sentence (`to K2.`) unless a
+        // letter or digit follows (`k2.dev`).
+        let alone = || {
+            let mut next = rest[2..].chars();
+            let after = match next.next() {
+                Some('.') => next.next().is_some_and(|c| c.is_ascii_alphanumeric()),
+                c => part(c),
+            };
+            !part(text[..i].chars().next_back()) && !after
+        };
+        match word {
+            Some(to) if alone() => {
+                out.push_str(to);
+                i += 2;
+            }
+            _ => {
+                let c = rest.chars().next().expect("a char");
+                out.push(c);
+                i += c.len_utf8();
+            }
+        }
+    }
+    out
+}
+
 static N: AtomicUsize = AtomicUsize::new(0);
 
 /// A run's stdout and stderr as the bytes it wrote.
@@ -160,6 +261,11 @@ pub struct Rig {
     pub path_first: Option<PathBuf>,
     /// The file the stub programs in [`Rig::path_first`] log to.
     pub tool_log: Option<PathBuf>,
+    /// The verb's lines name the product and the command by the brand
+    /// (the binary's templates), where the shell spells K2's: the shell's
+    /// stdout and stderr are compared in this brand's names
+    /// ([`as_this_brand`]). Off: compared as they are.
+    pub brand_words: bool,
     /// Each side's last run's stdout and stderr as bytes, in
     /// [`Side::ALL`]'s order ([`Rig::raw`]).
     raw: RefCell<[Option<Bytes>; 3]>,
@@ -439,6 +545,7 @@ impl Rig {
             no_python3: OnceCell::new(),
             path_first: None,
             tool_log: None,
+            brand_words: false,
             raw: RefCell::new([None, None, None]),
             tty: RefCell::new([None, None, None]),
         }
@@ -585,7 +692,7 @@ impl Rig {
         self.shell_home(bash);
         let mut cmd = if bash {
             let mut c = Command::new("bash");
-            c.arg(cli_k2());
+            c.arg(shell_cli());
             c
         } else {
             Command::new(self.bin)
@@ -802,6 +909,32 @@ impl Rig {
 
     /// Runs both sides of `c` and compares them, then the binary with no
     /// `python3` ([`NoPython3`]).
+    /// The shell side of `c` in a brand whose shell refuses the feed verbs
+    /// ([`SHELL_REFUSES_FEEDS`]): [`SHELL_FEED_REFUSAL`] on stderr and
+    /// nothing else, exit 1, no request to the daemon and no program run
+    /// (curl least of all). The binary's side is the caller's: it answers
+    /// from its own brand's feed, so there is no shell answer to match.
+    pub fn check_shell_refuses_feed(&self, c: &Case) -> Out {
+        let name = c.name;
+        assert!(
+            SHELL_REFUSES_FEEDS,
+            "{name}: brand k2's shell downloads from K2's feeds"
+        );
+        let side = Side::of(true, None);
+        self.prepare(side, c);
+        let out = self.run(true, c);
+        let tools = self.take_tool_log();
+        let sent = self.read(side, false, name);
+        println!("== {name} (the shell refuses the feed)\n-- bash: {out:?}");
+        assert_eq!(out.code, Some(1), "{name}: {out:?}");
+        assert_eq!(out.stdout, "", "{name}: {out:?}");
+        assert_eq!(out.stderr, format!("{SHELL_FEED_REFUSAL}\n"), "{name}: {out:?}");
+        assert!(sent.is_empty(), "{name}: the shell sent {} request(s)", sent.len());
+        assert_eq!(tools, "", "{name}: the shell ran a program");
+        self.settle(name);
+        out
+    }
+
     pub fn check(&self, c: &Case) {
         self.mirror_tmp();
         let (with, log, handed, tools) = self.check_parity(c);
@@ -947,7 +1080,12 @@ impl Rig {
             );
             outs.push(out);
         }
-        let (b, r) = (outs[0].clone(), &outs[1]);
+        let (mut b, r) = (outs[0].clone(), &outs[1]);
+        // A row the shell answers for both sides keeps the shell's words.
+        if self.brand_words && c.compare != Compare::Shell {
+            b.stdout = as_this_brand(&b.stdout);
+            b.stderr = as_this_brand(&b.stderr);
+        }
         let (mut bl, rl) = (logs[0].clone(), logs[1].clone());
         assert_eq!(
             tools[1], tools[0],
@@ -1062,7 +1200,7 @@ impl Rig {
                 b.stderr
             );
         } else if c.compare == Compare::NulInAnswer {
-            let head = format!("{}: line ", cli_k2().display());
+            let head = format!("{}: line ", shell_cli().display());
             let warning = |l: &str| {
                 l.strip_prefix(&head)
                     .is_some_and(|after| after.ends_with(NUL_WARNING))
@@ -1103,7 +1241,7 @@ impl Rig {
                 "{name}: stderr (mktemp's name masked)"
             );
         } else if c.compare == Compare::CdOptionPrefix {
-            let head = format!("{}: line ", cli_k2().display());
+            let head = format!("{}: line ", shell_cli().display());
             let after = b
                 .stderr
                 .strip_prefix(&head)
@@ -1121,7 +1259,7 @@ impl Rig {
                 r.stderr
             );
         } else if c.compare == Compare::HomeUnset {
-            let head = format!("{}: line ", cli_k2().display());
+            let head = format!("{}: line ", shell_cli().display());
             let bash_said = b.stderr.strip_prefix(&head).and_then(|t| {
                 t.trim_start_matches(|ch: char| ch.is_ascii_digit())
                     .strip_prefix(": ")

@@ -77,6 +77,8 @@ const LOGGED: &[&str] = &[
 /// A rig whose `PATH` starts with the stub curl.
 fn rig(tag: &str) -> Rig {
     let mut rig = Rig::new(VERB, tag);
+    // The --cli form's lines name the product and the command by the brand.
+    rig.brand_words = true;
     let shim = rig.dir.join("shim");
     std::fs::create_dir_all(&shim).unwrap();
     let path = std::env::var_os("PATH").expect("a PATH to run the tests with");
@@ -191,6 +193,58 @@ fn shell(c: Case) -> Case {
     Case {
         compare: Compare::Shell,
         ..c
+    }
+}
+
+/// Whether this brand's shell refuses `c`: every brand but k2's shell
+/// refuses the App and list forms, which download from K2's feeds
+/// (`_k2_feed_guard`, the k5-bridge section's stand-in).
+fn shell_refuses(c: &Case) -> bool {
+    SHELL_REFUSES_FEEDS && matches!(update::form(c.args), update::Form::App | update::Form::List)
+}
+
+/// The binary's run of a form this brand's shell refuses: it answers it
+/// itself (never the shell's refusal), and asks only this brand's own feed
+/// (`update::LATEST_URL` or `LIST_URL`, which the stub curl doesn't
+/// answer: `UNEXPECTED`), never GitHub. Its answers from its own feed are
+/// the update family's tests' (src/families/update.rs).
+fn binary_keeps_to_its_feed(rig: &Rig, c: &Case) -> String {
+    let (out, _) = rig.binary(c, false);
+    let log = rig.take_tool_log();
+    let name = c.name;
+    assert_ne!(
+        out.stderr,
+        format!("{SHELL_FEED_REFUSAL}\n"),
+        "{name}: the binary handed it to the shell"
+    );
+    assert_ne!(out.code, Some(69), "{name}: handed to the shell: {out:?}");
+    for line in log.lines() {
+        let url = line
+            .strip_prefix("UNEXPECTED ")
+            .unwrap_or_else(|| panic!("{name}: the binary asked GitHub: {line}\n{log}"));
+        assert!(
+            url == update::LATEST_URL || url == update::LIST_URL,
+            "{name}: the binary asked {url}, not its own feed\n{log}"
+        );
+    }
+    assert!(
+        !update::LATEST_URL.contains("github") && !update::LATEST_URL.contains("k2-feed"),
+        "this brand's feed is K2's: {}",
+        update::LATEST_URL
+    );
+    log
+}
+
+/// `c` in this brand: brand k2's shell and the binary answer alike
+/// ([`Rig::check`]); in every other brand a form the shell refuses is the
+/// shell's refusal ([`Rig::check_shell_refuses_feed`]) and the binary
+/// keeping to its own feed ([`binary_keeps_to_its_feed`]).
+fn check(rig: &Rig, c: &Case) {
+    if shell_refuses(c) {
+        rig.check_shell_refuses_feed(c);
+        binary_keeps_to_its_feed(rig, c);
+    } else {
+        rig.check(c);
     }
 }
 
@@ -441,7 +495,7 @@ fn update_cli_answers_as_the_shell_does() {
         )),
     ];
     for c in &v {
-        rig.check(c);
+        check(&rig, c);
     }
     assert_native(&rig, &v[0]);
 }
@@ -688,7 +742,7 @@ fn update_app_answers_as_the_shell_does() {
         )),
     ];
     for c in &v {
-        rig.check(c);
+        check(&rig, c);
     }
     assert_native(&rig, &v[0]);
 }
@@ -856,7 +910,7 @@ fn update_list_answers_as_the_shell_does() {
         ),
     ];
     for c in &v {
-        rig.check(c);
+        check(&rig, c);
     }
     assert_native(&rig, &v[0]);
 }
@@ -1143,7 +1197,7 @@ fn update_under_air_gap_answers_as_the_shell_does() {
         )),
     ];
     for c in &v {
-        rig.check(c);
+        check(&rig, c);
     }
     assert_native(&rig, &v[0]);
 }
@@ -1337,6 +1391,12 @@ fn update_follows_github_s_redirects_only() {
         ));
     }
     for (c, calls, never) in &v {
+        if shell_refuses(c) {
+            // Every row is the App or list form: GitHub's hops are brand
+            // k2's alone, and this brand never asks GitHub.
+            check(&rig, c);
+            continue;
+        }
         rig.check(c);
         let (out, _) = rig.binary(c, false);
         let log = rig.take_tool_log();
@@ -1367,6 +1427,19 @@ fn the_stub_curl_answers_for_github() {
         case("stub", &["--app"], &[], vec![], owner_and_port, 0, 0),
     );
     (c.setup)(&rig);
+    if shell_refuses(&c) {
+        // This brand's shell runs no curl for GitHub (it refuses the form)
+        // and the binary asks its own feed: the stub sees that call too.
+        rig.check_shell_refuses_feed(&c);
+        let log = binary_keeps_to_its_feed(&rig, &c);
+        assert_eq!(log, format!("UNEXPECTED {}\n", update::LATEST_URL), "{log}");
+        let left: Vec<_> = std::fs::read_dir(rig.dir.join("tmp-rust"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(left.is_empty(), "tmp-rust: {left:?}");
+        return;
+    }
     for (bash, tmp) in [(true, "tmp-bash"), (false, "tmp-rust")] {
         let out = rig.run(bash, &c);
         assert_eq!(out.code, Some(0), "{out:?}");

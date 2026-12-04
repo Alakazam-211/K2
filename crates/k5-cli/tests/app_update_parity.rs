@@ -24,7 +24,9 @@ fn answered_here(rig: &Rig, c: &Case) {
 
 #[test]
 fn app_update_answers_as_the_shell_does() {
-    let rig = Rig::new("app-update", "all");
+    let mut rig = Rig::new("app-update", "all");
+    // The lines name the command by the brand (`k5 update --app` in brand k5).
+    rig.brand_words = true;
     for c in [
         // native: app-update
         case("alone", &[], &[], vec![], owner_and_port, 1, 0),

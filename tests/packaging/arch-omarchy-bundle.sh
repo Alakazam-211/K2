@@ -113,7 +113,8 @@ done
 absent "PKGBUILD does not depend gtk4" "$ARCH/PKGBUILD" "gtk4"
 
 # O14 / O26 — PATH k2 is the CLI; GUI is k2-gui
-matches "PKGBUILD installs cli/k2 as /usr/bin/k2" "$ARCH/PKGBUILD" 'cli/k2" "\$\{pkgdir\}/usr/bin/k2"'
+matches "PKGBUILD writes the brand's shell copy" "$ARCH/PKGBUILD" 'bash scripts/brand/shell-copy.sh "\$\{srcdir\}/shell-cli"'
+matches "PKGBUILD installs the shell copy as /usr/bin/k2" "$ARCH/PKGBUILD" 'shell-cli" "\$\{pkgdir\}/usr/bin/k2"'
 matches "PKGBUILD installs /usr/bin/k2-gui" "$ARCH/PKGBUILD" '\$\{pkgdir\}/usr/bin/k2-gui"'
 matches "PKGBUILD installs /usr/lib/k2/k2-gui" "$ARCH/PKGBUILD" '\$\{pkgdir\}/usr/lib/k2/k2-gui"'
 # The k5 command's program beside the daemon, under its own name (off by

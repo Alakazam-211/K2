@@ -61,7 +61,25 @@ fn no_bash() {
     println!("cargo::rustc-check-cfg=cfg(k2_no_bash)");
     if k2_brand::CLI_NO_BASH {
         println!("cargo::rustc-cfg=k2_no_bash");
+    } else {
+        shell_cli();
     }
+}
+
+/// `$OUT_DIR/cli-k2`: the shell CLI as this brand carries it, which
+/// `cli_stage` compiles in. Brand k2's is `cli/k2` byte for byte; every
+/// other brand's has the k5-bridge section swapped for its stand-in
+/// (`k2_brand::bridge::shell_for_this_brand`, the k5 program's rule), so
+/// the daemon never stages K2's own guard or K2's feeds on another
+/// product's computer.
+fn shell_cli() {
+    let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    let script = manifest.join("../../cli/k2");
+    println!("cargo:rerun-if-changed={}", script.display());
+    let bytes = std::fs::read(&script).unwrap_or_else(|e| panic!("{}: {e} (build it with scripts/build-cli.sh)", script.display()));
+    let bytes = k2_brand::bridge::shell_for_this_brand(&bytes).unwrap_or_else(|e| panic!("{e}"));
+    let dest = PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("cli-k2");
+    std::fs::write(&dest, bytes).unwrap_or_else(|e| panic!("{}: {e}", dest.display()));
 }
 
 /// The migrations as `MIGRATIONS: &[(name, SQL)]`, in the order of

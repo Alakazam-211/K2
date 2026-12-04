@@ -739,21 +739,51 @@ mod tests {
         assert_eq!(cache_dir(Path::new("/h/.k2")), Path::new("/h/.k2/run/cli"));
     }
 
-    /// The binary's own copy is this checkout's `cli/k2`, byte for byte;
-    /// a build with no shell CLI carries none.
+    /// This checkout's shell CLI as this brand ships it: what
+    /// `scripts/build-cli.sh --brand <brand> --out <file>` writes (brand
+    /// k2's is `cli/k2` byte for byte; another brand's has the k5-bridge
+    /// section swapped for its stand-in).
+    fn brand_copy() -> Vec<u8> {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let dir = scratch("brand-copy");
+        let out = dir.join("k2");
+        let brand = k2_client::brand::BRAND_ID;
+        let run = std::process::Command::new("bash")
+            .arg(root.join("scripts/build-cli.sh"))
+            .args(["--brand", brand, "--out"])
+            .arg(&out)
+            .output()
+            .expect("run scripts/build-cli.sh");
+        assert!(
+            run.status.success(),
+            "build-cli --brand {brand}: {}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        let bytes = fs::read(&out).expect("the brand copy");
+        fs::remove_dir_all(&dir).unwrap();
+        let repo = fs::read(root.join("cli/k2")).expect("cli/k2");
+        assert_eq!(
+            bytes == repo,
+            brand == "k2",
+            "brand {brand}'s copy is cli/k2 byte for byte only in brand k2"
+        );
+        bytes
+    }
+
+    /// The binary's own copy is this checkout's shell CLI as this brand
+    /// ships it (`build-cli.sh --brand`), byte for byte; a build with no
+    /// shell CLI carries none.
     #[test]
     fn the_embedded_copy_is_cli_k2() {
         match (embedded(), k2_client::brand::CLI_NO_BASH) {
             (None, true) => {}
             (Some(packed), false) => {
-                let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../cli/k2");
-                let want =
-                    fs::read(&repo).unwrap_or_else(|e| panic!("read {}: {e}", repo.display()));
+                let want = brand_copy();
                 let got = packed.unpack().expect("the embedded copy unpacks");
                 assert!(
                     got == want,
-                    "the embedded copy differs from {}",
-                    repo.display()
+                    "the embedded copy differs from build-cli --brand {}",
+                    k2_client::brand::BRAND_ID
                 );
                 assert_eq!(packed.blake3, blake3_hex(&want));
             }
@@ -789,8 +819,7 @@ mod tests {
             assert_eq!(embedded::SCRIPT_BLAKE3, None);
             (SCRIPT.to_vec(), Some(Fixture::new(SCRIPT)))
         } else {
-            let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../cli/k2");
-            let real = fs::read(&repo).unwrap_or_else(|e| panic!("read {}: {e}", repo.display()));
+            let real = brand_copy();
             assert_eq!(
                 embedded::SCRIPT_BLAKE3,
                 Some(blake3::hash(&real).to_hex().as_str())

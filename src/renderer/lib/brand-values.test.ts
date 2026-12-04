@@ -303,8 +303,10 @@ describe('the packaging values', () => {
   })
 
   // cli.no_bash: left out it is true (a partner never ships the shell CLI
-  // by forgetting a line); brand/k2 and brand/k5 say false.
-  it('a no-bash overlay drops only the script and its alias shim; a brand that says false keeps the base list', () => {
+  // by forgetting a line); brand/k2 and brand/k5 say false. A brand with
+  // the shell other than k2 ships its own copy at the script's place
+  // (tests/packaging/brand-shell-copy.sh runs the copy and the bundle).
+  it('a no-bash overlay drops only the script and its alias shim; brand k2 keeps the base list; another shell brand swaps in its own copy', () => {
     const conf = JSON.parse(readFileSync(join(ROOT, 'src-tauri/tauri.conf.json'), 'utf8'))
     const own = JSON.parse(run(['tauri', '--brand', brandFolder('nb-own', GOOD)]))
     expect(own.bundle.resources).not.toContain('../cli/k2')
@@ -314,8 +316,26 @@ describe('the packaging values', () => {
     const xy = JSON.parse(run(['tauri', '--brand', join(ROOT, 'brand/xy')]))
     expect(xy.bundle.resources).toEqual(own.bundle.resources)
     const keeps = brandFolder('nb-false', GOOD.replace('name = "ab"\n', 'name = "ab"\nno_bash = false\n'))
-    expect(JSON.parse(run(['tauri', '--brand', keeps])).bundle).not.toHaveProperty('resources')
-    expect(JSON.parse(run(['tauri'])).bundle).not.toHaveProperty('resources')
+    const kept = JSON.parse(run(['tauri', '--brand', keeps]))
+    const want: Record<string, string> = {}
+    for (const r of conf.bundle.resources as string[]) {
+      if (r === '../cli/k2') want['../target/brand-shell/ab/k2'] = '_up_/cli/k2'
+      else if (r === 'dfn3/*') want[r] = 'dfn3'
+      else want[r] = r.replace(/^\.\.\//, '_up_/')
+    }
+    expect(kept.bundle.resources).toEqual(want)
+    expect(kept.build).toEqual({
+      beforeBuildCommand: `bash scripts/build-cli.sh --brand ab --out target/brand-shell/ab/k2 && ${conf.build.beforeBuildCommand}`,
+      beforeDevCommand: `bash scripts/build-cli.sh --brand ab --out target/brand-shell/ab/k2 && ${conf.build.beforeDevCommand}`,
+    })
+    const k5 = JSON.parse(run(['tauri', '--brand', join(ROOT, 'brand/k5')]))
+    expect(k5.bundle.resources['../target/brand-shell/k5/k2']).toBe('_up_/cli/k2')
+    expect(k5.bundle.resources).not.toHaveProperty('../cli/k2')
+    const k2 = JSON.parse(run(['tauri']))
+    expect(k2.bundle).not.toHaveProperty('resources')
+    expect(k2).not.toHaveProperty('build')
+    // The JS rule's brand is the Rust rule's (k2_brand::bridge::SERVE_BRAND).
+    expect(readFileSync(join(ROOT, 'crates/k2-brand/src/lib.rs'), 'utf8')).toContain('pub const SERVE_BRAND: &str = "k2";')
   })
 
   it('the shell values say whether the build carries the shell CLI', () => {

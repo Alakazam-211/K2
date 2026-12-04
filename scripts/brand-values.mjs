@@ -28,8 +28,10 @@
 //       (the site). A brand build passes the file to
 //       `tauri build --config <file>`, which merges it over
 //       src-tauri/tauri.conf.json. A brand with cli.no_bash true also gets
-//       bundle.resources without the shell CLI (cli/k2, cli/k2so). For
-//       brand/k2 it changes nothing: that
+//       bundle.resources without the shell CLI (cli/k2, cli/k2so). Any
+//       other brand but k2 gets bundle.resources with its own copy of the
+//       shell CLI at the script's place (build-cli.sh --brand, which its
+//       build commands run first). For brand/k2 it changes nothing: that
 //       file already holds the same values, and
 //       src/renderer/lib/brand-values.test.ts fails when they drift.
 //   node scripts/brand-values.mjs web-loader --out DIR
@@ -881,6 +883,62 @@ export function resourcesWithoutShell(conf) {
   return list.filter((r) => !SHELL_CLI_RESOURCES.includes(r))
 }
 
+/** The brand that serves the handover from K2 to K5, whose shell CLI is
+ *  `cli/k2` byte for byte: k2_brand::bridge::SERVE_BRAND, which a test
+ *  holds this to. */
+export const BRIDGE_SERVE_BRAND = 'k2'
+
+/** Where a brand other than k2 writes its own copy of the shell CLI for
+ *  the bundle (from the repo root), and the command that writes it:
+ *  `scripts/build-cli.sh --brand <id>`, the k5-bridge section swapped for
+ *  its stand-in, so the bundle never carries K2's home guard or the
+ *  shell's install and update from K2's feeds. */
+export function brandShellFile(brand) {
+  if (!/^[a-z][a-z0-9-]*$/.test(brand.id)) throw new Error(`brand id "${brand.id}" can't name a file`)
+  return `target/brand-shell/${brand.id}/k2`
+}
+export function brandShellCommand(brand) {
+  return `bash scripts/build-cli.sh --brand ${brand.id} --out ${brandShellFile(brand)}`
+}
+
+/** Where tauri puts a resource the list form names (tauri-utils'
+ *  resource_relpath): `..` becomes `_up_`, `.` drops out. */
+export function bundlePath(entry) {
+  if (entry.startsWith('/')) throw new Error(`${shown(TAURI_CONF)}: resource ${entry} is an absolute path`)
+  return entry.split('/').filter((p) => p !== '' && p !== '.').map((p) => (p === '..' ? '_up_' : p)).join('/')
+}
+
+/** The app's resources for a brand that ships the shell CLI but isn't
+ *  k2: the same files at the same places in the bundle, except that
+ *  `_up_/cli/k2` comes from the brand's own copy ([brandShellFile]). A
+ *  list names the source and the place together, so this is tauri's map
+ *  form (source to place): a file maps to its list-form place, and a glob
+ *  (wildcards in its last part only, tauri's `*` test) maps to its folder,
+ *  where tauri puts each match under its own name, as the list form does.
+ *  Any other glob stops the build. */
+export function resourcesWithBrandShell(conf, brand) {
+  const list = conf?.bundle?.resources
+  if (!Array.isArray(list)) throw new Error(`${shown(TAURI_CONF)}: bundle.resources is not a list`)
+  const script = SHELL_CLI_RESOURCES[0]
+  if (!list.includes(script)) throw new Error(`${shown(TAURI_CONF)}: bundle.resources has no ${script}; update SHELL_CLI_RESOURCES`)
+  const map = {}
+  for (const r of list) {
+    if (r === script) {
+      map[`../${brandShellFile(brand)}`] = bundlePath(r)
+    } else if (r.includes('*')) {
+      const parts = r.split('/')
+      const last = parts.pop()
+      if (parts.some((p) => p.includes('*')) || last.includes('**') || parts.length === 0) {
+        throw new Error(`${shown(TAURI_CONF)}: resource ${r}: only a glob in a folder's last part can move to the map form`)
+      }
+      map[r] = bundlePath(parts.join('/'))
+    } else {
+      map[r] = bundlePath(r)
+    }
+  }
+  return map
+}
+
 /** `conf`'s app.windows with each title `<product> | <rest>` for this
  *  brand's product, or null when every title already is (brand/k2). Each
  *  title must have that form: another stops the build rather than ship a
@@ -903,7 +961,9 @@ export function windowsWithTitles(conf, product) {
 /** The Tauri config overlay (a JSON merge patch onto tauri.conf.json). A
  *  merge patch replaces a list whole, so a no-bash brand's overlay restates
  *  the base's resources less the shell CLI's files, beside the bundle's
- *  other keys. */
+ *  other keys; a brand with a shell other than k2 restates them in the
+ *  map form with its own copy of the script, and its build commands
+ *  write that copy first. */
 export function tauriOverlay(brand, conf = null) {
   const keys = updateKeys(brand)
   const p = packageValues(brand)
@@ -919,7 +979,19 @@ export function tauriOverlay(brand, conf = null) {
     plugins,
   }
   const base = conf ?? JSON.parse(readFileSync(TAURI_CONF, 'utf8'))
-  if (brand.noBash) overlay.bundle.resources = resourcesWithoutShell(base)
+  if (brand.noBash) {
+    overlay.bundle.resources = resourcesWithoutShell(base)
+  } else if (brand.id !== BRIDGE_SERVE_BRAND) {
+    // The brand's own copy of the shell CLI at the script's place, written
+    // first by each build (and dev run), so it is never older than cli/k2.
+    overlay.bundle.resources = resourcesWithBrandShell(base, brand)
+    const build = base?.build ?? {}
+    overlay.build = {}
+    for (const key of ['beforeBuildCommand', 'beforeDevCommand']) {
+      if (typeof build[key] !== 'string' || build[key] === '') throw new Error(`${shown(TAURI_CONF)}: build.${key} is not a command`)
+      overlay.build[key] = `${brandShellCommand(brand)} && ${build[key]}`
+    }
+  }
   // The windows' titles (`<product> | local`). A merge patch replaces the
   // list whole, so a brand whose title differs restates it; brand/k2's is
   // the file's, and its overlay has no windows key.

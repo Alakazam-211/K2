@@ -23,6 +23,7 @@ import { usePageViewStore } from '@/stores/page-view'
 import { useSettingsStore } from '@/stores/settings'
 import { useToastStore } from '@/stores/toast'
 import { settingMenuOpen } from '@/components/Settings/settings-esc'
+import { anchoredMenuOpen } from '@/hooks/anchored-menu-open'
 import { SettingsLoadState } from '@/components/Settings/controls/SettingControls'
 import { Button, DialogCloseButton, DialogFrame, DialogScrim } from '@/components/ui'
 import { ProjectSettingsDetail, useProjectSettingsData } from './ProjectSettings'
@@ -193,6 +194,7 @@ function SheetFrame({
       e.isComposing ||
       (e.target instanceof Element && e.target.closest(OWNS_ESCAPE) !== null) ||
       settingMenuOpen() ||
+      anchoredMenuOpen() ||
       otherModal()
     const onCapture = (e: KeyboardEvent): void => {
       if (blocked(e) || isEditable(e.target)) return

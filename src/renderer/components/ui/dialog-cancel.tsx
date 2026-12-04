@@ -11,8 +11,8 @@
 // - Esc: one keydown listener on the window, capture phase, so it fires
 //   wherever focus is (a Garden sheet over a sealed widget frame has no
 //   focus inside it). It leaves Esc to an open drop-down, menu or combobox
-//   (focus in it, or a Settings drop-down list open), and to an IME
-//   composition.
+//   (focus in it, a Settings drop-down list open, or any anchored menu
+//   open), and to an IME composition.
 // - Outside: a primary press (pointerdown) that is not inside the popup in
 //   the React tree. The tree, not the DOM: a menu or option list the popup
 //   portals to <body> is still inside it. The top popup is read when the
@@ -25,6 +25,7 @@ import { forwardRef, useCallback, useLayoutEffect, useRef } from 'react'
 import { CloseIcon } from '@/components/icons/K2Icons'
 import { cx } from './cx'
 import { useTip } from '@/lib/tip'
+import { anchoredMenuOpen } from '@/hooks/anchored-menu-open'
 
 interface Entry {
   id: number
@@ -60,6 +61,9 @@ function onKeyDown(e: KeyboardEvent): void {
   const target = e.target
   if (target instanceof Element && target.closest(OWNS_ESCAPE)) return
   if (document.querySelector(OPEN_SETTING_MENU)) return
+  // An anchored menu open anywhere (useAnchoredMenu) closes first, even with
+  // focus elsewhere in the popup: its own Esc listener claims this press.
+  if (anchoredMenuOpen()) return
   e.preventDefault()
   e.stopImmediatePropagation()
   if (top.escape()) return

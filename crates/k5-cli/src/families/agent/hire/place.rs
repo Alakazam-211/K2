@@ -76,13 +76,13 @@ pub fn resolve(h: &mut Hire) -> R<()> {
         .iter()
         .filter(|g| {
             act::get(g, "id").is_some_and(|v| ops::py_eq(v, &s(&sel)))
-                || nm(*g).to_lowercase() == low
+                || nm(g).to_lowercase() == low
         })
         .collect();
     if hits.is_empty() {
         hits = homes
             .iter()
-            .filter(|g| nm(*g).to_lowercase().starts_with(&low))
+            .filter(|g| nm(g).to_lowercase().starts_with(&low))
             .collect();
     }
     let named = |g: &Value| {
@@ -106,7 +106,7 @@ pub fn resolve(h: &mut Hire) -> R<()> {
         ));
     }
     if hits.len() > 1 {
-        let mut names: Vec<String> = hits.iter().map(|g| named(*g)).collect();
+        let mut names: Vec<String> = hits.iter().map(|g| named(g)).collect();
         names.sort();
         return Err(h.fail(
             s("ambiguous"),
@@ -193,7 +193,7 @@ pub fn ask_line(h: &Hire) -> Option<String> {
         "  ask your person: {}? Then {}.\n",
         which
             .iter()
-            .map(|w| word(*w))
+            .map(|w| word(w))
             .collect::<Vec<_>>()
             .join(" and "),
         which

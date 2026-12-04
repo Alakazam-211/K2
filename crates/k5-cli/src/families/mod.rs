@@ -72,6 +72,7 @@ use crate::transport::{Call, Channel, Client, Error, Response};
 use std::path::Path;
 
 pub mod activity;
+pub mod admin_agent;
 pub mod agent;
 pub mod api;
 pub mod api_key;

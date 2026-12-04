@@ -353,6 +353,7 @@ pub static TABLE: &[Noun] = &[
     family!(send_feedback),
     family!(approve),
     family!(permission),
+    family!(admin_agent),
     family!(help),
     family!(help_advanced),
 ];
@@ -542,6 +543,7 @@ mod tests {
             &["send-feedback"],
             &["approve"],
             &["permission"],
+            &["admin-agent"],
             &["help", "--help", "-h"],
             &["help-advanced"],
         ];

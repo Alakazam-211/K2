@@ -1584,7 +1584,11 @@ mod tests {
         for (key, _) in text::STUDY {
             // `_permissions-tiers` is the permissions page's second part
             // (the shell adds it while the card tiers are on), not a topic.
-            if ["_catalog", "_usage", CARDS_ONLY, "_permissions-tiers"].contains(key) {
+            // `_admin-agent` is `study admin-agent`'s page, a topic only in
+            // a K2 cell while the admin-agent switch reads on: the shell's
+            // (`_admin_agent_study_on`), and the binary hands that topic to
+            // it as an unknown one.
+            if ["_catalog", "_usage", CARDS_ONLY, "_permissions-tiers", "_admin-agent"].contains(key) {
                 continue;
             }
             assert!(ids.contains(key), "cli/text/study/{key}.txt is not a topic");

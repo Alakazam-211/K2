@@ -126501,15 +126501,17 @@ WHAT IT DOES ITSELF (each one recorded, the owner told, with an undo)
     other agents' messages, whatever they say.
   - Turns an agent's folder fence on.
 
-WHAT GOES TO A PERSON AS A CARD
-  These turn into a card a person approves with one tap, whatever your
-  policy says: giving an agent a secret, DNS, mail and sending mail
-  without approval, anything public, compute that costs money (new
-  compute grants, managing nodes), and call transcripts (the person's own
-  consent). So does a change past your caps. You file it and keep
-  working; you never wait. An answer you give on another agent's card is
-  a note on it ("recommends Allow" or "recommends Deny"), and the card
-  stays open for a person.
+WHAT ALWAYS COMES TO YOUR PERSON
+  These turn into a card the owner approves with one tap, whatever your
+  policy says: giving an agent a secret, DNS, mail (managing it, or
+  sending without approval), anything public, and compute that costs
+  money (new compute grants, managing compute nodes). So does a change
+  past your caps. set answers "Filed a card for a person"; you keep
+  working, you never wait, and you tell your person why you asked.
+  Call transcripts need the person's own consent: set answers that a
+  person does it. An answer you give on another agent's card is a note on
+  it ("recommends Allow" or "recommends Deny"), and the card stays open
+  for a person.
 
 WORDS
   fence             an agent's folder fence: its sessions reach only its own

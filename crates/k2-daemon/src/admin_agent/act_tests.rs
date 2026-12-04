@@ -454,3 +454,27 @@ fn refresh_needs_a_source_and_a_short_note() {
     let (s, v) = act_as(refresh, &w.me, json!({ "workspace": c, "why": "x", "source": "person" }));
     assert_eq!((s, code(&v)), (403, codes::TARGET_IS_ADMIN), "{v}");
 }
+
+/// The Steward (12-04): the org chart's people (membership, roles,
+/// invites) are the hard-coded "never people" rule, outside the table:
+/// refused with "that stays with your person", never a card, whatever the
+/// table says; the chart's switch itself stays the table's. Bite: route one
+/// of them to the table (drop it from `NEVER_PEOPLE_AND_SERVER` and add a
+/// direct row) and this goes red.
+#[test]
+fn the_org_charts_people_stay_with_a_person() {
+    for w in ["organization.membership", "organization.roles", "organization.invites"] {
+        for dir in [Dir::On, Dir::Off] {
+            assert_eq!(core::never(w, dir), Some(core::Never::PeopleAndServer), "{w} {dir:?}");
+            assert_eq!(core::may(w, dir, core::Target::Managed, &[w.to_string()]), Decision::PersonOnly, "{w} {dir:?}");
+            assert!(core::row_of(w).is_none(), "{w} is never a table row");
+        }
+        let r = person_only(w, Dir::On);
+        assert_eq!(r.status, "403 Forbidden");
+        let v: Value = serde_json::from_str(&r.body).expect("json");
+        assert_eq!(v["error"]["code"], codes::PERSON_ONLY);
+        assert!(v["error"]["hint"].as_str().expect("hint").starts_with("that stays with your person"), "{v}");
+        assert!(v.get("card").is_none() && v.get("filed").is_none(), "no card: {v}");
+    }
+    assert_eq!(core::may("access:org_chart_manage", Dir::On, core::Target::Managed, &[]), Decision::Apply, "the chart's switch is the table's");
+}

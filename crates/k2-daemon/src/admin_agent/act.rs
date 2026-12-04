@@ -386,7 +386,7 @@ fn person_only(writer: &str, dir: Dir) -> CliResponse {
     let why = match core::never(writer, dir) {
         Some(core::Never::FenceOff) => "an admin agent never turns a fence off",
         Some(core::Never::VaultValue) => "an admin agent never reads or receives a secret",
-        Some(core::Never::PeopleAndServer) => "people's logins, roles, passwords, phones, money and the server's settings are a person's",
+        Some(core::Never::PeopleAndServer) => "that stays with your person: people (who is in the org, their logins, roles, invites, passwords and phones), money and the server's settings",
         Some(core::Never::AdminSwitch) => "only an Owner turns an admin agent's switch on or off",
         Some(core::Never::SelfOrAdmin) => "an admin agent never changes itself or another admin agent",
         None => "this one is a person's on this server",

@@ -397,7 +397,8 @@ pub const SKILL_VERSION_ZEN: u32 = 50;
 /// Bumped to 70 (0.46.20): two kinds of card on by default; a
 /// `cards_general_off` answer to `k2 thread ask|secret` means write to the
 /// person in the Thread instead.
-pub const SKILL_VERSION_WORKSPACE: u32 = 70;
+/// Bumped to 71 (0.47.1): the Study topics list names sudo.
+pub const SKILL_VERSION_WORKSPACE: u32 = 71;
 
 /// The `k2-permissions` skill (permission cards, Beta; PRD rev 3.1 §11.4,
 /// vs-live C8): its own constant, so the k2-cli skill (`_WORKSPACE`) and

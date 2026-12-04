@@ -132,6 +132,10 @@ pub const PLAIN_HTTP_OK: &[&str] = &["K5_PLAIN_HTTP_OK", "K2_PLAIN_HTTP_OK", "K2
 /// The mark the daemon sets in a session it placed in its agent's cgroup
 /// (Agent Isolation M1): the passport then goes over the session socket.
 pub const AGENT_CGROUP: &[&str] = &["K5_AGENT_CGROUP", "K2_AGENT_CGROUP", "K2SO_AGENT_CGROUP"];
+/// `1`: `k2 sudo` was reached through the agents' sudo shim (plain `sudo`
+/// in an agent's session, `scripts/k2-sudo`), so `log`, `whoami` and `help`
+/// are commands to run as root, never the CLI's own verbs (0.47.1).
+pub const SUDO_SHIM: &[&str] = &["K5_SUDO_SHIM", "K2_SUDO_SHIM", "K2SO_SUDO_SHIM"];
 
 /// The command line's section of the registry.
 pub const CLI: &[&[&str]] = &[
@@ -169,6 +173,7 @@ pub const CLI: &[&[&str]] = &[
     HOSTMAIL_UPGRADE_LOST_SECS,
     PLAIN_HTTP_OK,
     AGENT_CGROUP,
+    SUDO_SHIM,
 ];
 
 /// Every entry of the registry.
@@ -223,6 +228,7 @@ pub const ALL: &[&[&str]] = &[
     HOSTMAIL_UPGRADE_LOST_SECS,
     PLAIN_HTTP_OK,
     AGENT_CGROUP,
+    SUDO_SHIM,
 ];
 
 /// The prefixes a name can have, newest first.

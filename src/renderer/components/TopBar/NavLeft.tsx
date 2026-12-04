@@ -52,12 +52,25 @@ import './nav-home-server.css'
 
 export type NavTab = NavSpot | 'gardens'
 
-/** Guided-tour anchors (`data-tour`) on this bar's tabs. Tours are written
- *  for this bar only; only the tabs a tour circles have one. */
-export const NAV_TAB_TOUR_IDS: Partial<Record<NavTab, string>> = {
+/** Guided-tour anchors (`data-tour`) on this bar's tabs, `nav-tab-<page
+ *  id>`. Tours are written for this bar. Home's cog (with two servers) has
+ *  none: it flips the bar and may switch server, so a tour never rings it
+ *  (`navTabTourId`). */
+export const NAV_TAB_TOUR_IDS: Record<NavTab, string> = {
   home: 'nav-tab-home',
   agents: 'nav-tab-agents',
+  projects: 'nav-tab-projects',
+  feedback: 'nav-tab-feedback',
+  mail: 'nav-tab-mail',
+  wiki: 'nav-tab-wiki',
+  orgChart: 'nav-tab-orgChart',
+  gardens: 'nav-tab-gardens',
   settings: 'nav-tab-settings',
+}
+
+/** A tab's tour anchor in this bar: none on Home's cog. */
+export function navTabTourId(tab: NavTab, homeNow: boolean): string | undefined {
+  return tab === 'settings' && homeNow ? undefined : NAV_TAB_TOUR_IDS[tab]
 }
 
 /** The tabs' names (the accessible name) and tooltips. Page ids are today's;
@@ -204,7 +217,7 @@ export default function NavLeft({ projectsBadge, tickets, mailShown, orgChartOn,
             <PageTab
               key={tab}
               data-nav-tab={tab}
-              data-tour={NAV_TAB_TOUR_IDS[tab]}
+              data-tour={navTabTourId(tab, homeNow)}
               selected={tab !== 'gardens' && spot === tab}
               onMouseDown={(e) => {
                 if (tab === 'gardens') gardensSafe.current = e.shiftKey

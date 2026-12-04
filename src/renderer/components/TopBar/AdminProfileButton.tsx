@@ -735,6 +735,7 @@ export default function AdminProfileButton(): React.JSX.Element {
         ref={buttonRef}
         type="button"
         data-admin-profile=""
+        data-tour="topbar-profile"
         aria-label="Admin profile"
         aria-haspopup="dialog"
         aria-expanded={open || profileMenu.shown}

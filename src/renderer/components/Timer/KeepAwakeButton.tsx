@@ -172,6 +172,7 @@ export default function KeepAwakeButton(): React.JSX.Element | null {
           aria-expanded={open}
           aria-haspopup="dialog"
           data-testid="keep-awake"
+          data-tour="topbar-keep-awake"
           data-state={unavailable ? 'unavailable' : 'unknown'}
           data-tone="off"
           className={`flex h-6 w-5 items-center justify-center opacity-60 transition-colors ${TONE_CLASS.off}`}
@@ -228,6 +229,7 @@ export default function KeepAwakeButton(): React.JSX.Element | null {
         aria-expanded={open}
         aria-haspopup="dialog"
         data-testid="keep-awake"
+        data-tour="topbar-keep-awake"
         data-state={status.state}
         data-tone={tone}
         className={`flex h-6 w-5 items-center justify-center transition-colors ${TONE_CLASS[tone]}`}

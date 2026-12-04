@@ -521,3 +521,46 @@ describe('the people bubble (in place of ⋯)', () => {
     expect(home.container.querySelector('[data-nav-people]')).toBeNull()
   })
 })
+
+describe('the guided tours’ anchors', () => {
+  const count = (root: ParentNode, id: string): number => root.querySelectorAll(`[data-tour="${id}"]`).length
+  const TABS = ['home', 'agents', 'projects', 'feedback', 'mail', 'wiki', 'orgChart', 'gardens', 'settings']
+
+  it('one server: the picker and every tab once, and no toggle', () => {
+    setup('agents', [])
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(count(container, 'nav-toggle')).toBe(0)
+    expect(count(container, 'nav-picker')).toBe(1)
+    for (const tab of TABS) expect([tab, count(container, `nav-tab-${tab}`)]).toEqual([tab, 1])
+  })
+
+  it('two servers in Home: the toggle; Home’s tabs; no anchor on Home’s cog or its hidden picker', () => {
+    setup('home')
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(count(container, 'nav-toggle')).toBe(1)
+    expect(count(container, 'nav-picker')).toBe(0)
+    for (const tab of ['home', 'projects', 'feedback', 'mail', 'gardens']) expect([tab, count(container, `nav-tab-${tab}`)]).toEqual([tab, 1])
+    expect(container.querySelector('[data-nav-tab="settings"]')?.hasAttribute('data-tour')).toBe(false)
+    expect(count(container, 'nav-tab-settings')).toBe(0)
+  })
+
+  it('two servers in Server: the toggle, the picker and Server’s tabs, with its cog', () => {
+    setup('agents')
+    const { container } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
+    expect(count(container, 'nav-toggle')).toBe(1)
+    expect(count(container, 'nav-picker')).toBe(1)
+    for (const tab of ['agents', 'projects', 'feedback', 'wiki', 'orgChart', 'settings']) expect([tab, count(container, `nav-tab-${tab}`)]).toEqual([tab, 1])
+    act(() => useServerSwitcherStore.setState({ open: true }))
+    expect(count(container, 'nav-picker-menu')).toBe(1)
+  })
+
+  it('the old bar keeps only Agents and the cog, for the workspace and make-an-agent tours', () => {
+    localStorage.setItem(NAV_HOME_SERVER_KEY, '0')
+    setup('agents', [])
+    const { container } = render(<PageTabs />)
+    expect(Array.from(container.querySelectorAll('[data-tour]')).map((e) => e.getAttribute('data-tour'))).toEqual([
+      'nav-tab-agents',
+      'nav-tab-settings',
+    ])
+  })
+})

@@ -250,6 +250,9 @@ export default function PageTabs(): React.JSX.Element {
         return (
           <PageTab
             key={p}
+            // Guided tours: the old bar keeps only the anchors the workspace
+            // and make-an-agent tours need (tour A is the Home | Server bar's).
+            data-tour={p === 'agents' ? 'nav-tab-agents' : undefined}
             selected={!settingsOpen && page === p}
             onSelect={() => select(p)}
             title={pageTabTitle(p, keybindings, isMacPlatform())}
@@ -273,6 +276,7 @@ export default function PageTabs(): React.JSX.Element {
       {/* 0.46.3: the cog is last, right of the Wiki
           (library) tab, so DOM, Tab-key and visual order all agree. */}
       <PageTab
+        data-tour="nav-tab-settings"
         selected={settingsOpen}
         onSelect={() => {
           if (!useSettingsStore.getState().settingsOpen) {

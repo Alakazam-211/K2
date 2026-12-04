@@ -26,6 +26,7 @@ export default function HelpButton(): React.JSX.Element {
       <button
         type="button"
         data-testid="help-button"
+        data-tour="topbar-help"
         onClick={() => setOpen(true)}
         aria-pressed={open}
         aria-haspopup="dialog"

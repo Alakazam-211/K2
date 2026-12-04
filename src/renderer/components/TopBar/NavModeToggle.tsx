@@ -89,6 +89,9 @@ export default function NavModeToggle({
     <button
       type="button"
       data-nav-toggle={mode}
+      // Guided tours ring it; the pending bar's copy (a server connecting)
+      // is not the one to click.
+      data-tour={pending ? undefined : 'nav-toggle'}
       data-k2-focus=""
       aria-label={words.label}
       title={tip(pending ? undefined : words.title)}

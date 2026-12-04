@@ -252,15 +252,18 @@ export default function ServerSwitcher({
   // aside. Off, every bar is today's.
   const homeServerNav = useHomeServerNav()
   if (homeServerNav && !navSlot && !standalone) return null
-  return <ServerSwitcherBody {...props} />
+  return <ServerSwitcherBody {...props} navSlot={navSlot} />
 }
 
 function ServerSwitcherBody({
   followRoom = false,
   triggerHidden = false,
+  navSlot = false,
 }: {
   followRoom?: boolean
   triggerHidden?: boolean
+  /** The Home | Server bar's picker: it carries the guided tours' anchors. */
+  navSlot?: boolean
 }): React.JSX.Element | null {
   const tip = useTip()
   const followed = useTopBarScope(followRoom)
@@ -500,6 +503,8 @@ function ServerSwitcherBody({
           data-material="frost"
           data-frost-shape="pill"
           data-nav-picker=""
+          // Guided tours ring the bar's picker, never Home's hidden one.
+          data-tour={navSlot && !triggerHidden ? 'nav-picker' : undefined}
           data-follows-room={roomServer !== null ? 'true' : undefined}
           aria-expanded={open}
           data-server-switcher=""
@@ -521,6 +526,7 @@ function ServerSwitcherBody({
       {open && (
         <div
           ref={popoverRef}
+          data-tour={navSlot ? 'nav-picker-menu' : undefined}
           {...floatMaterial('menu')} {...MENU_LIST} className="absolute left-0 top-7 z-50 w-[260px] rounded-[var(--radius-box)] border border-[var(--color-border)] bg-[var(--color-bg)] shadow-lg text-[12px] flex flex-col"
         >
           {roomServer !== null && (

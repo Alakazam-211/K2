@@ -192,6 +192,7 @@ export default function UsageButton(): React.JSX.Element {
         aria-expanded={open}
         aria-haspopup="dialog"
         data-testid="subscription-usage"
+        data-tour="topbar-usage"
         className="flex h-6 cursor-pointer items-center gap-[13px] px-1.5 text-[11px] font-mono tabular-nums text-[var(--color-text-secondary)] hover:bg-[var(--color-bg-elevated)] hover:text-[var(--color-text-primary)] transition-colors"
         style={noDrag}
         onClick={() => {

@@ -84,6 +84,7 @@ while [ $# -gt 0 ]; do
     esac
 done
 case "$NAME" in ''|x11_dir_root_*) ;; *) echo "FATAL: --test takes an x11_dir_root_* row" >&2; exit 2 ;; esac
+MOD=x11_dir_root_tests
 
 tmp="$(mktemp -d "${TMPDIR:-/tmp}/k2-x11-dir-root.XXXXXX")"
 trap 'rm -rf "$tmp"' EXIT
@@ -145,11 +146,21 @@ mount --make-rprivate /
 mount -t tmpfs -o mode=1777,uid=0,gid=0,size=16m k2x11e2e /tmp
 : > '"$MARKER"'
 cd /
+# One row, by its full path (--exact); a run that matches no row fails.
+row() {
+    env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin K2_X11_ROOT_E2E=1 '"$REMOTE/$BIN"' --ignored --exact '"$MOD"'::"$1" --test-threads=1 --nocapture > /tmp/k2x-row.log 2>&1 || { cat /tmp/k2x-row.log; return 1; }
+    cat /tmp/k2x-row.log
+    grep -q "^test result: ok. 1 passed" /tmp/k2x-row.log || { echo "FAIL: no row named $1 ran"; return 1; }
+}
 if [ -n "$1" ]; then
-    exec env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin K2_X11_ROOT_E2E=1 '"$REMOTE/$BIN"' --ignored --exact "$1" --test-threads=1 --nocapture
+    row "$1"
+    exit
 fi
 env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin K2_X11_ROOT_E2E=1 '"$REMOTE/$BIN"' --ignored x11_dir_root_ --skip x11_dir_root_make_for_xvfb --test-threads=1 --nocapture
-env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin K2_X11_ROOT_E2E=1 '"$REMOTE/$BIN"' --ignored --exact x11_dir_root_make_for_xvfb --test-threads=1 --nocapture
+row x11_dir_root_make_for_xvfb
+[ "$(stat -c "%F %u:%g %a" /tmp/.X11-unix)" = "directory 0:0 1777" ] \
+    || { echo "FAIL: /tmp/.X11-unix is not the root:root 1777 folder the helper makes before Xvfb: $(stat -c "%F %u:%g %a" /tmp/.X11-unix 2>&1)"; exit 1; }
+echo "ok: the helper made /tmp/.X11-unix root:root 1777"
 echo "== Xvfb as nobody, the daemon'"'"'s arguments, in the folder the helper made"
 cookie=/tmp/k2x-cookie
 head -c 16 /dev/urandom > /tmp/k2x-rand

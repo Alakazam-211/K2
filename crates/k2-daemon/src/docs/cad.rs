@@ -652,6 +652,8 @@ mod tests {
         let ok = |argv: &[&str], kind| split_verb(&s(argv), kind).unwrap_or_else(|r| panic!("{argv:?}: {}", r.body));
         assert_eq!(ok(&["layer", "list", "--unused"], BlobKind::Dxf), ("layer list".into(), s(&["--unused"])));
         assert_eq!(ok(&["check", "--writeback"], BlobKind::Dxf), ("check".into(), s(&["--writeback"])));
+        // a one-word verb alone: its two first words are that word, never a reason to skip two
+        assert_eq!(ok(&["check"], BlobKind::Dxf), ("check".into(), Vec::new()));
         assert_eq!(ok(&["draw", "page", "--space", "model"], BlobKind::Dwg), ("draw page".into(), s(&["--space", "model"])));
         assert_eq!(ok(&["entity", "find", "--layer", "0"], BlobKind::Dwg).0, "entity find");
         for (argv, kind) in [(&["check"][..], BlobKind::Dwg), (&["header", "get", "$ACADVER"], BlobKind::Dwg), (&["layer"], BlobKind::Dxf), (&["entity", "list"], BlobKind::Dxf)] {

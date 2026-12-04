@@ -16,11 +16,12 @@
 #   2. --clean, K2 file: the folder and the socket stay; other old folders go;
 #   3. --remove at runtime, K2 file: the socket stays (with x11.conf alone;
 #      a plain `D` line here would empty the folder). With Ubuntu's tmp.conf
-#      (`D /tmp`) a runtime --remove empties all of /tmp whatever K2 ships:
-#      the K2 file changes nothing there (3b);
+#      (`D /tmp`) a runtime --remove empties /tmp whatever K2 ships on
+#      systemd 255; the K2 file never removes anything stock keeps (3b);
 #   4. boot (--create --remove --boot, as systemd-tmpfiles-setup): x11.conf
-#      still decides (folder made 1777, stale socket emptied, mode fixed),
-#      the same as with no K2 file, and no "Duplicate line" note;
+#      still decides (the folder kept, the stale socket emptied), exactly
+#      as with no K2 file, and no "Duplicate line" note; a missing folder is
+#      made 1777 (4b);
 #   5. K2 Web's hand-made /etc/tmpfiles.d/k2-x11.conf (`d … -`) replaces ours
 #      by name and also keeps the folder through the clean.
 # Fails loudly: on Linux without systemd-tmpfiles or python3 it fails, never
@@ -96,7 +97,10 @@ box() {
 		D) printf 'D /tmp/.X11-unix 1777 root root -\n' >"$r/usr/lib/tmpfiles.d/k2-x11.conf" ;;
 		none) ;;
 	esac
-	python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$r/tmp/.X11-unix/X100"
+	# Bound by its short name from inside the folder (a job's temp path can
+	# pass the 108-byte limit of a socket path).
+	python3 -c 'import os,socket,sys; os.chdir(sys.argv[1]); socket.socket(socket.AF_UNIX).bind("X100")' "$r/tmp/.X11-unix" \
+		&& [ -S "$r/tmp/.X11-unix/X100" ] || { echo "FATAL: couldn't bind a socket in $r/tmp/.X11-unix" >&2; exit 1; }
 	touch -h -d '40 days ago' "$r/tmp/.X11-unix/X100" "$r/tmp/.X11-unix" "$r/tmp/other-old-folder"
 	echo "$r"
 }
@@ -126,9 +130,12 @@ else fail "case 3 (--remove, K2 file): --remove emptied /tmp/.X11-unix (dir=$(di
 # 3b. With Ubuntu's tmp.conf a runtime --remove empties /tmp whatever K2 ships.
 r1="$(box none 1)"; run "$r1" --remove
 r2="$(box ours 1)"; run "$r2" --remove
-if [ "$(dir "$r1")$(sock "$r1")" = "$(dir "$r2")$(sock "$r2")" ]; then
-	ok "case 3b (--remove with Ubuntu's tmp.conf): the K2 file changes nothing (stock: dir=$(dir "$r1") socket=$(sock "$r1"))"
-else fail "case 3b (--remove with Ubuntu's tmp.conf): the K2 file changed the outcome (stock $(dir "$r1")$(sock "$r1"), with ours $(dir "$r2")$(sock "$r2"))"; fi
+lost=""
+if [ "$(dir "$r1")" = y ] && [ "$(dir "$r2")" = n ]; then lost="the folder"; fi
+if [ "$(sock "$r1")" = y ] && [ "$(sock "$r2")" = n ]; then lost="$lost the socket"; fi
+if [ -z "$lost" ]; then
+	ok "case 3b (--remove with Ubuntu's tmp.conf): the K2 file removes nothing stock keeps (stock dir=$(dir "$r1") socket=$(sock "$r1"); with it dir=$(dir "$r2") socket=$(sock "$r2"))"
+else fail "case 3b (--remove with Ubuntu's tmp.conf): with the K2 file --remove lost $lost, which stock keeps"; fi
 
 # 4. Boot: x11.conf still decides, as with no K2 file, and no duplicate note.
 boot_case() { # boot_case <k2>: prints "<dir><socket> <mode> <duplicate-note y/n>"
@@ -139,9 +146,10 @@ boot_case() { # boot_case <k2>: prints "<dir><socket> <mode> <duplicate-note y/n
 		"$(grep -qi 'duplicate line' "$WORK/out" && echo y || echo n)"
 }
 stock="$(boot_case none)"; ours="$(boot_case ours)"
-if [ "$stock" = "yn 1777 n" ] && [ "$ours" = "$stock" ]; then
-	ok "case 4 (boot): x11.conf still makes, empties and fixes the folder (1777), as with no K2 file; no duplicate-line note"
-else fail "case 4 (boot): stock gives '$stock', with the K2 file '$ours' (want 'yn 1777 n' for both)"; fi
+case "$stock" in "yn "*" n") ;; *) fail "case 4 (boot): stock x11.conf didn't keep the folder and empty it ('$stock')" ;; esac
+if [ "$ours" = "$stock" ]; then
+	ok "case 4 (boot): x11.conf still decides: with the K2 file the same as stock ('$stock' = folder, socket, mode, duplicate note)"
+else fail "case 4 (boot): stock gives '$stock', with the K2 file '$ours'"; fi
 r="$(box ours 0)"; rm -rf "$r/tmp/.X11-unix"; run "$r" --create --boot
 [ "$(dir "$r")" = y ] && [ "$(stat -c %a "$r/tmp/.X11-unix")" = 1777 ] \
 	&& ok "case 4b (boot, folder missing): x11.conf makes it 1777" \

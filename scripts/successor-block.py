@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """successor-block.py: the release side of the successor signal.
 
-K5 ships as a new app, not an in-place update of K2 (Rosson 2026-11-17). A
+K5 ships as a new app, not an in-place update of K2. A
 K2 release can say so with an optional, signed `successor` block in
 latest.json and daemon-latest.json (K2 Onboarding's shape). The format and
 what verifiers check: crates/k2-release-keys/src/successor.rs.

@@ -1389,6 +1389,7 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/sudo/cancel", NoLogin),
     get("/cli/sudo/log", Admin),
     post("/cli/sudo/run", NoLogin),
+    get("/cli/sudo/status", NoLogin),
     get("/cli/sudo/whoami", Member),
     get("/cli/terminal/active-count", Member),
     get("/cli/terminal/classify", Member),

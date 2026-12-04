@@ -1390,6 +1390,7 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // change it; an agent's change is `owner_only` there).
         "/cli/sudo/run",
         "/cli/sudo/cancel",
+        "/cli/sudo/status",
         "/cli/sudo/whoami",
         "/cli/sudo/log",
         "/cli/server-login/status",

@@ -235,6 +235,15 @@ pub enum PermissionRefusal {
         #[serde(default, skip_serializing_if = "is_false")]
         feedback: bool,
     },
+    /// A rule, not a wall (0.47.1, a fenced agent's root): the refusal's
+    /// own message is the whole answer. No `command` and no `requestable`,
+    /// so neither CLI prints a closing line (no "Ask with", no "It can't
+    /// be requested."). `rule` is always `true`.
+    Rule {
+        rule: bool,
+        #[serde(rename = "where")]
+        where_: String,
+    },
 }
 
 fn is_false(b: &bool) -> bool {
@@ -276,6 +285,11 @@ impl PermissionRefusal {
             hint: None,
             feedback: crate::product_feedback::settings::agents_may_report(),
         }
+    }
+
+    /// A rule the refusal's message states in full ([`PermissionRefusal::Rule`]).
+    pub fn rule(where_: impl Into<String>) -> Self {
+        PermissionRefusal::Rule { rule: true, where_: where_.into() }
     }
 
     /// A machine-only refusal (§5.5): `where:"at the machine"` plus the hint.
@@ -481,6 +495,11 @@ mod tests {
         assert!(matches!(&old, PermissionRefusal::Requestable { tail, .. } if tail.is_empty()), "{old:?}");
         let n = PermissionRefusal::not_requestable(WHERE_AT_MACHINE);
         assert_eq!(serde_json::to_value(&n).unwrap(), json!({"requestable": false, "where": "at the machine"}));
+        // A rule: no command, no requestable (no closing line), and it reads back.
+        let r = PermissionRefusal::rule("the owner's fence switch");
+        assert_eq!(serde_json::to_value(&r).unwrap(), json!({"rule": true, "where": "the owner's fence switch"}));
+        let back: PermissionRefusal = serde_json::from_value(json!({"rule": true, "where": "x"})).unwrap();
+        assert!(matches!(back, PermissionRefusal::Rule { rule: true, .. }), "{back:?}");
         let m = PermissionRefusal::at_the_machine("At mac-q, run: sudo k2-node admin level policy");
         assert_eq!(
             serde_json::to_value(&m).unwrap(),

@@ -3,7 +3,8 @@
 //! the `sudo.run` wall, the switch's pass-through, POST-only, the audit).
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
 
 use k2_root_proto::login::{LoginVerb, OnOff, Status as LoginStatus};
 use k2_root_proto::rootexec::{self, Approval, Captured, RunRequest, RunResult};
@@ -25,6 +26,10 @@ pub(crate) struct FakeHost {
     pub logins: Mutex<Vec<(LoginVerb, Option<String>)>>,
     /// What `login nopasswd off` names as still granting it.
     pub still: Mutex<Vec<String>>,
+    /// While true, `exec_run` waits (a long install) until `exec_stop` or
+    /// [`FakeHost::release`].
+    pub hold: Mutex<bool>,
+    pub hold_cv: Condvar,
 }
 
 impl FakeHost {
@@ -37,7 +42,19 @@ impl FakeHost {
             stops: Mutex::new(Vec::new()),
             logins: Mutex::new(Vec::new()),
             still: Mutex::new(Vec::new()),
+            hold: Mutex::new(false),
+            hold_cv: Condvar::new(),
         }
+    }
+    pub(crate) fn holding() -> FakeHost {
+        FakeHost { hold: Mutex::new(true), ..FakeHost::new() }
+    }
+    pub(crate) fn release(&self) {
+        *self.hold.lock().unwrap() = false;
+        self.hold_cv.notify_all();
+    }
+    pub(crate) fn stopped(&self, id: &str) -> bool {
+        self.stops.lock().unwrap().iter().any(|s| s == id)
     }
     pub(crate) fn runs(&self) -> Vec<RunRequest> {
         self.runs.lock().unwrap().clone()
@@ -57,12 +74,18 @@ impl Host for FakeHost {
     }
     fn exec_run(&self, req: &RunRequest) -> Result<RunResult, String> {
         self.runs.lock().unwrap().push(req.clone());
+        let mut held = self.hold.lock().unwrap();
+        while *held {
+            held = self.hold_cv.wait(held).unwrap();
+        }
+        drop(held);
+        let stopped = self.stopped(&req.id);
         Ok(RunResult {
             ok: true,
             id: req.id.clone(),
-            exit: Some(0),
+            exit: if stopped { None } else { Some(0) },
             timed_out: false,
-            stopped: false,
+            stopped,
             stdout: Captured { head: "ran it\n".into(), ..Captured::default() },
             stderr: Captured::default(),
             millis: 5,
@@ -70,6 +93,7 @@ impl Host for FakeHost {
     }
     fn exec_stop(&self, id: &str) -> Result<(), String> {
         self.stops.lock().unwrap().push(id.to_string());
+        self.release();
         Ok(())
     }
     fn login(&self, verb: LoginVerb, stdin: Option<&[u8]>) -> Result<String, String> {
@@ -179,10 +203,10 @@ fn a_fenced_agent_has_no_root_even_with_the_switch_on_and_even_for_installs() {
     for args in [INSTALL, &["systemctl", "restart", "nginx"][..]] {
         let (s, v) = sudo(&agent(&ws), args);
         assert_eq!((s, &v["code"], &v["message"]), (403, &json!(NO_ROOT_FENCED), &json!(FENCED_MESSAGE)), "{v}");
-        // No Ask-with line: it can't be requested.
+        // The message is the rule: no Ask-with line, and no "It can't be
+        // requested." either (no `requestable:false`).
         let p = ask_line(&ws, &json!({ "args": args }), &v);
-        assert_eq!(p["requestable"], json!(false), "{p}");
-        assert!(p.get("command").is_none(), "{p}");
+        assert_eq!(p, json!({ "rule": true, "where": crate::permission::walls::SUDO_FENCED_WHERE }), "{p}");
     }
     assert!(h.runs().is_empty(), "nothing ran");
     assert!(!may_install(&ws.id));
@@ -333,6 +357,7 @@ fn no_refusal_tells_an_agent_to_use_a_terminal_or_type_sudo() {
     texts.extend([FENCED_MESSAGE, TEACH_MESSAGE, CARDS_OFF_MESSAGE].map(str::to_string));
     texts.extend(["x".repeat(CARD_ARGV_MAX + 1), "a\nb".into(), "k2skn_abcdefghijklmnop".into()].iter().map(|l| not_cardable_why(l).expect("not cardable").to_string()));
     texts.push(whoami_text(&json!({ "root": "none", "fenced": false })));
+    texts.push(helper_failure("busy").1.to_string());
     texts.push(whoami_text(&json!({ "root": "installs+cards", "fenced": false })));
     for t in &texts {
         let l = t.to_lowercase();
@@ -386,17 +411,144 @@ fn post_only_routes_answer_405_and_the_log_is_the_owners() {
     assert!(v["rows"].as_array().unwrap().iter().any(|r| r["detail"]["argv"] == json!("apt-get install -y jq")), "{v}");
 }
 
+// ── long installs: running, status, cancel, the lease ───────────────
+
+/// A short clock for this thread: `running` after 50 ms, and the leases.
+struct TimingGuard;
+
+impl Drop for TimingGuard {
+    fn drop(&mut self) {
+        set_timing_for_test(None);
+    }
+}
+
+fn quick(lease_unpolled_ms: u64, lease_polled_ms: u64) -> TimingGuard {
+    set_timing_for_test(Some(Timing {
+        first_wait: Duration::from_millis(50),
+        lease_unpolled: Duration::from_millis(lease_unpolled_ms),
+        lease_polled: Duration::from_millis(lease_polled_ms),
+    }));
+    TimingGuard
+}
+
+fn get(who: &Who, path: &str, q: &[(&str, &str)]) -> (u16, Value) {
+    let params: HashMap<String, String> = q.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+    let r = handle(path, who, false, b"", &params, "cell");
+    let code: u16 = r.status[..3].parse().expect("status");
+    (code, serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body)))
+}
+
+fn status_of(who: &Who, id: &str, wait: &str) -> (u16, Value) {
+    get(who, STATUS, &[("id", id), ("wait", wait)])
+}
+
+/// Wait (at most 5 s) for `f`.
+fn until(what: &str, f: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(5);
+    while !f() {
+        assert!(Instant::now() < end, "never: {what}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_long_install_answers_running_and_status_gives_its_end() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let _t = quick(60_000, 60_000);
+    let (h, _g) = use_host(FakeHost::holding());
+    let (me, other) = (seed("sl"), seed("sm"));
+    let (s, v) = sudo(&agent(&me), INSTALL);
+    assert_eq!((s, &v["status"], &v["approval"]), (200, &json!("running"), &json!("install")), "{v}");
+    let id = v["id"].as_str().expect("id").to_string();
+    assert!(rootexec::run_id_ok(&id), "{id}");
+    until("the helper has it", || !h.runs().is_empty());
+    assert_eq!(h.runs()[0].id, id, "the id is the helper's run");
+    // Still running; another workspace never sees it.
+    let (s, v) = status_of(&agent(&me), &id, "0");
+    assert_eq!((s, &v["status"]), (200, &json!("running")), "{v}");
+    assert_eq!(status_of(&agent(&other), &id, "0").0, 404);
+    assert_eq!(status_of(&agent(&me), "rr_00000000000000ff", "0").0, 404, "an unknown id");
+    assert_eq!(status_of(&agent(&me), &id, "soon").0, 400, "wait is whole seconds");
+    assert!(rows(AUDIT_EVENT).iter().all(|r| r["outcome"] != json!("done")), "no done row while it runs");
+    h.release();
+    // The long-poll returns as soon as it's done: the same answer `run` gives.
+    let (s, v) = status_of(&agent(&me), &id, "5");
+    assert_eq!((s, &v["status"], &v["exit"], &v["clientGone"]), (200, &json!("done"), &json!(0), &json!(false)), "{v}");
+    assert_eq!(status_of(&agent(&me), &id, "0").1["status"], json!("done"), "kept for a second read");
+    // Done: nothing to cancel.
+    assert_eq!(post(&agent(&me), CANCEL, json!({ "id": id })).0, 404);
+    let done: Vec<Value> = rows(AUDIT_EVENT).into_iter().filter(|r| r["outcome"] == json!("done")).collect();
+    assert_eq!(done.len(), 1, "{done:?}");
+    assert_eq!(done[0]["detail"]["id"], json!(id));
+    assert!(h.stops.lock().unwrap().is_empty(), "nothing was stopped");
+}
+
 #[test]
 fn cancel_stops_only_its_own_running_install() {
     let _db = k2_core::db::scoped_for_test();
     let _e = env();
-    let (h, _g) = use_host(FakeHost::new());
+    let _t = quick(60_000, 60_000);
+    let (h, _g) = use_host(FakeHost::holding());
     let (me, other) = (seed("sx"), seed("sy"));
-    running().lock().unwrap().insert("rr_0123456789abcdef".into(), me.id.clone());
-    let (s, _) = post(&agent(&other), CANCEL, json!({ "id": "rr_0123456789abcdef" }));
+    let (_, v) = sudo(&agent(&me), INSTALL);
+    let id = v["id"].as_str().unwrap_or_else(|| panic!("running: {v}")).to_string();
+    let (s, _) = post(&agent(&other), CANCEL, json!({ "id": id }));
     assert_eq!(s, 404, "another workspace's run is not found");
-    let (s, v) = post(&agent(&me), CANCEL, json!({ "id": "rr_0123456789abcdef" }));
+    assert!(!h.stopped(&id));
+    let (s, v) = post(&agent(&me), CANCEL, json!({ "id": id }));
     assert_eq!((s, &v["status"]), (200, &json!("stopping")), "{v}");
-    assert_eq!(*h.stops.lock().unwrap(), vec!["rr_0123456789abcdef".to_string()]);
-    running().lock().unwrap().remove("rr_0123456789abcdef");
+    assert!(h.stopped(&id));
+    let (s, v) = status_of(&agent(&me), &id, "5");
+    assert_eq!((s, &v["status"], &v["stopped"]), (200, &json!("done"), &json!(true)), "{v}");
+}
+
+#[test]
+fn a_client_gone_before_the_id_or_between_polls_is_stopped_by_its_lease() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let _t = quick(300, 900);
+    let ws = seed("sn");
+    // Never asked about again (Ctrl-C before the id reached the client).
+    let (h, _g) = use_host(FakeHost::holding());
+    let (_, v) = sudo(&agent(&ws), INSTALL);
+    let id = v["id"].as_str().unwrap_or_else(|| panic!("running: {v}")).to_string();
+    until("the unpolled run is stopped", || h.stopped(&id));
+    until("its answer is in", || status_of(&agent(&ws), &id, "0").1["status"] == json!("done"));
+    let (_, v) = status_of(&agent(&ws), &id, "0");
+    assert_eq!((&v["stopped"], &v["clientGone"]), (&json!(true), &json!(true)), "{v}");
+    let stopped: Vec<Value> = rows(AUDIT_EVENT).into_iter().filter(|r| r["outcome"] == json!("stopped")).collect();
+    assert_eq!(stopped.len(), 1, "{stopped:?}");
+    assert_eq!(stopped[0]["detail"]["clientGone"], json!(true));
+    // A client that polls keeps it past the short lease, then loses it
+    // when the polls stop.
+    let (h2, _g2) = use_host(FakeHost::holding());
+    let (_, v) = sudo(&agent(&ws), INSTALL);
+    let id2 = v["id"].as_str().unwrap_or_else(|| panic!("running: {v}")).to_string();
+    assert_eq!(status_of(&agent(&ws), &id2, "0").1["status"], json!("running"));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(!h2.stopped(&id2), "polled: the short lease doesn't apply");
+    assert_eq!(status_of(&agent(&ws), &id2, "0").1["status"], json!("running"));
+    until("the polls stopped, so the run is stopped", || h2.stopped(&id2));
+    until("its answer is in", || status_of(&agent(&ws), &id2, "0").1["status"] == json!("done"));
+}
+
+// ── the fence state for Settings ────────────────────────────────────
+
+#[test]
+fn a_person_reads_any_workspaces_fence_and_an_agent_only_its_own() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = env();
+    let (_h, _g) = use_host(FakeHost::new());
+    let (fenced, open) = (seed("sq"), seed("sr"));
+    set_fence(&fenced, "fence");
+    let (s, v) = get(&Who::Owner, WHOAMI, &[("workspace", &fenced.id)]);
+    assert_eq!(s, 200, "{v}");
+    assert_eq!((&v["workspace"], &v["fenced"], &v["isolationMode"], &v["root"]), (&json!(fenced.id), &json!(true), &json!("fence"), &json!("none")), "{v}");
+    let (_, v) = get(&Who::Owner, WHOAMI, &[("workspace", &open.id)]);
+    assert_eq!((&v["fenced"], &v["isolationMode"], &v["root"]), (&json!(false), &json!("off"), &json!("installs+cards")), "{v}");
+    assert_eq!(get(&Who::Owner, WHOAMI, &[("workspace", "no-such-workspace")]).0, 404);
+    // An agent names another workspace: it reads its own, never that one.
+    let (_, v) = get(&agent(&open), WHOAMI, &[("workspace", &fenced.id)]);
+    assert_eq!((v.get("workspace"), &v["fenced"]), (None, &json!(false)), "{v}");
 }

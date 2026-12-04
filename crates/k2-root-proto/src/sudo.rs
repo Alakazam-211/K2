@@ -261,7 +261,7 @@ pub fn parse_sudo(args: &[String]) -> Result<Parsed, Refusal> {
                 "background" => return Err(refuse("no_background", "sudo -b isn't available here: run the command in the background yourself")),
                 "edit" => return Err(no_edit()),
                 "group" => return Err(refuse("not_root", "sudo -g isn't available here: root commands run as root only")),
-                _ => return Err(refuse("unknown_option", format!("sudo {a} isn't an option K5's sudo takes"))),
+                _ => return Err(refuse("unknown_option", format!("sudo {a} isn't an option this sudo takes"))),
             }
             i += 1;
             continue;
@@ -306,7 +306,7 @@ pub fn parse_sudo(args: &[String]) -> Result<Parsed, Refusal> {
                 'b' => return Err(refuse("no_background", "sudo -b isn't available here: run the command in the background yourself")),
                 'e' => return Err(no_edit()),
                 'g' => return Err(refuse("not_root", "sudo -g isn't available here: root commands run as root only")),
-                _ => return Err(refuse("unknown_option", format!("sudo -{c} isn't an option K5's sudo takes"))),
+                _ => return Err(refuse("unknown_option", format!("sudo -{c} isn't an option this sudo takes"))),
             }
             j += 1;
         }

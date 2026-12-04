@@ -58,6 +58,9 @@ pub(crate) enum Target {
     Ask { action: &'static str, floor: Floor },
     /// Not requestable: a person does it, here.
     Cannot { r#where: &'static str },
+    /// A rule the refusal's own message states (`{rule:true, where}`): no
+    /// closing line at all, neither "Ask with" nor "It can't be requested."
+    Rule { r#where: &'static str },
 }
 
 /// One wall.
@@ -783,7 +786,8 @@ pub(crate) const ROWS: &[Row] = &[
     // points at a terminal: a fenced agent's root is its fence (the owner's
     // switch), and a cwd or a command no card carries is the agent's to
     // change.
-    row(Target::Cannot { r#where: SUDO_FENCED_WHERE }, code(403, crate::agent_sudo::NO_ROOT_FENCED), crate::agent_sudo::RUN, POST),
+    // Fenced: the message is the rule (no card, no closing line).
+    row(Target::Rule { r#where: SUDO_FENCED_WHERE }, code(403, crate::agent_sudo::NO_ROOT_FENCED), crate::agent_sudo::RUN, POST),
     row(Target::Cannot { r#where: SUDO_AGENT_WHERE }, code(403, crate::agent_sudo::CWD_IN_FENCED), crate::agent_sudo::RUN, POST),
     row(Target::Cannot { r#where: SUDO_AGENT_WHERE }, code(403, crate::agent_sudo::NOT_CARDABLE), crate::agent_sudo::RUN, POST),
     // The server login's changes are the owner's, in Settings → General.
@@ -1507,7 +1511,7 @@ const RESOURCES_FILE_PARAMS: &[(&str, &[ParamFrom])] = &[
 const RESOURCES_LIST_PARAMS: &[(&str, &[ParamFrom])] =
     &[("target", &[ParamFrom::Response("/error/workspace"), ParamFrom::Query("workspace")])];
 /// Agent sudo (0.47.1): a fenced agent's root is the owner's fence switch.
-const SUDO_FENCED_WHERE: &str = "the owner turns this agent's fence off (Settings → Workspaces → <name> → Agent); there is no card for root while it is fenced";
+pub(crate) const SUDO_FENCED_WHERE: &str = "the owner turns this agent's fence off (Settings → Workspaces → <name> → Agent); there is no card for root while it is fenced";
 /// A cwd in a fenced agent's folder, or a command no card carries.
 const SUDO_AGENT_WHERE: &str = "change the command or its folder (the message says how); no person's OK changes this";
 /// The server login and "Agents can use sudo without a password".
@@ -1720,6 +1724,7 @@ pub(crate) fn permission_for(req: &Refused<'_>) -> Option<Value> {
                 to_value(PermissionRefusal::requestable(action, params, floor.label(), tail))
             }
             Target::Cannot { r#where } => to_value(PermissionRefusal::not_requestable(r#where)),
+            Target::Rule { r#where } => to_value(PermissionRefusal::rule(r#where)),
         });
     }
     if !matches!(req.status, 401 | 403) {
@@ -3751,7 +3756,7 @@ mod tests {
                     texts.push((format!("wall {} {:?}: the Ask line", row.prefix, row.method), cmd));
                     asks += 1;
                 }
-                Target::Cannot { r#where } => texts.push((format!("wall {} {:?}: where", row.prefix, row.method), r#where.to_string())),
+                Target::Cannot { r#where } | Target::Rule { r#where } => texts.push((format!("wall {} {:?}: where", row.prefix, row.method), r#where.to_string())),
             }
         }
         assert!(asks > 50, "the walls map's actions: {asks}");

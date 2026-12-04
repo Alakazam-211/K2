@@ -18,7 +18,13 @@
 //! - **The switch on** (K5's drop-in, or a NOPASSWD:ALL drop-in set outside
 //!   K5): `passthrough`; the shim then runs the real sudo. Audited first.
 //! - **A package install** ([`k2_root_proto::sudo::classify`]): the root
-//!   helper runs it (`exec run`, approval `install`), no card.
+//!   helper runs it (`exec run`, approval `install`), no card. The answer
+//!   comes when it's done, or after [`Timing::first_wait`] as
+//!   `{"status":"running","id":"rr_…"}`; the CLI then long-polls
+//!   `GET /cli/sudo/status?id=&wait=25` and, on Ctrl-C, posts
+//!   `/cli/sudo/cancel`. A run whose client stops asking about it is
+//!   stopped (the lease, [`Timing`]): a client gone before the id reached it
+//!   never asks.
 //! - **Anything else**: refused at once with the standard permission wall
 //!   (`sudo_needs_person`), whose last line is the `sudo.run` Ask-with
 //!   line carrying the exact argv ([`k2_root_proto::rootexec::argv_line`]).
@@ -29,16 +35,16 @@
 //! exact argv line, the agent, the kind and the result. Never stdin, never
 //! the output. The owner reads them at `GET /cli/sudo/log`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 use k2_core::{log_debug, product_name};
 use k2_root_proto::login::{LoginVerb, Status as LoginStatus};
 use k2_root_proto::rootexec::{self, Approval, RunRequest, RunResult};
 use k2_root_proto::sudo::{self, Invocation, Parsed, Use};
-use k2_root_proto::version::{EXEC_MIN_PROTOCOL, LOGIN_MIN_PROTOCOL};
 use serde_json::{json, Value};
 
 use crate::cli_response::CliResponse;
@@ -46,9 +52,11 @@ use crate::compute_routes::Who;
 
 pub const RUN: &str = "/cli/sudo/run";
 pub const CANCEL: &str = "/cli/sudo/cancel";
+/// `GET ?id=rr_…&wait=<secs>`: a running install's answer (long-poll).
+pub const STATUS: &str = "/cli/sudo/status";
 pub const WHOAMI: &str = "/cli/sudo/whoami";
 pub const LOG: &str = "/cli/sudo/log";
-pub const ROUTES: &[&str] = &[RUN, CANCEL, WHOAMI, LOG];
+pub const ROUTES: &[&str] = &[RUN, CANCEL, STATUS, WHOAMI, LOG];
 pub const POST_ROUTES: &[&str] = &[RUN, CANCEL];
 /// Raw words (32 KiB of argv at most) and up to 64 KiB of stdin, JSON-escaped.
 pub const MAX_BODY: usize = 512 * 1024;
@@ -94,7 +102,9 @@ pub fn may_install(ws: &str) -> bool {
 
 /// What the routes need from the root helper (tests swap it).
 pub(crate) trait Host: Send + Sync {
-    /// `Ok` when the helper offers `namespaces.<ns>` at protocol ≥ 25.
+    /// `Ok` when the root helper offers this feature: its own flag,
+    /// `namespaces.exec` or `namespaces.login`, never a protocol number
+    /// (protocol 25 carries other lanes' features too).
     fn gate(&self, ns: &'static str) -> Result<(), String>;
     fn exec_run(&self, req: &RunRequest) -> Result<RunResult, String>;
     fn exec_stop(&self, id: &str) -> Result<(), String>;
@@ -112,10 +122,9 @@ impl Host for RealHost {
         if let Some(e) = crate::root_helper::system_helpers_off() {
             return Err(e);
         }
-        let min = if ns == "login" { LOGIN_MIN_PROTOCOL } else { EXEC_MIN_PROTOCOL };
         let st = crate::root_helper::state();
-        if !st.usable(min) {
-            return Err(format!("this server's root helper is missing or older than protocol {min}"));
+        if !st.usable(0) {
+            return Err("this server has no root helper".into());
         }
         let on = st.version_json.as_ref().and_then(|v| v.pointer(&format!("/namespaces/{ns}"))).and_then(Value::as_bool) == Some(true);
         if on {
@@ -238,11 +247,100 @@ pub fn fenced_workspace_holding(cwd: &str) -> Option<String> {
     }
 }
 
-// ── runs in flight (for `cancel`) ───────────────────────────────────
+// ── runs in flight (`status`, `cancel`) ─────────────────────────────
 
-fn running() -> &'static Mutex<HashMap<String, String>> {
-    static R: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
-    R.get_or_init(|| Mutex::new(HashMap::new()))
+/// The install's clock.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Timing {
+    /// How long `run` waits before it answers `running` with the id.
+    pub first_wait: Duration,
+    /// A run nobody asked about since the `running` answer (its client went
+    /// away before the id reached it) is stopped after this.
+    pub lease_unpolled: Duration,
+    /// A run whose `status` polls stopped is stopped after this (longer
+    /// than a poll's longest wait).
+    pub lease_polled: Duration,
+}
+
+pub(crate) const TIMING: Timing =
+    Timing { first_wait: Duration::from_secs(3), lease_unpolled: Duration::from_secs(10), lease_polled: Duration::from_secs(40) };
+/// `status`'s longest wait.
+pub const STATUS_WAIT_MAX_SECS: u64 = 25;
+/// A finished run's answer stays readable this long.
+const KEEP_DONE: Duration = Duration::from_secs(600);
+
+thread_local! {
+    static TEST_TIMING: Cell<Option<Timing>> = const { Cell::new(None) };
+}
+
+fn timing() -> Timing {
+    TEST_TIMING.with(Cell::get).unwrap_or(TIMING)
+}
+
+/// This thread's clock (tests); `None` puts the real one back.
+#[cfg(test)]
+pub(crate) fn set_timing_for_test(t: Option<Timing>) {
+    TEST_TIMING.with(|c| c.set(t));
+}
+
+struct Run {
+    ws: String,
+    /// An install run for a client: when it last had word of the run.
+    /// `None`: the card's run (no lease).
+    seen: Option<Instant>,
+    /// It has polled `status`.
+    polled: bool,
+    /// The final answer: HTTP status and body.
+    done: Option<(u16, Value)>,
+    done_at: Option<Instant>,
+    /// The lease ran out and the run was stopped.
+    client_gone: bool,
+}
+
+impl Run {
+    fn new(ws: &str, leased: bool) -> Run {
+        Run { ws: ws.to_string(), seen: leased.then(Instant::now), polled: false, done: None, done_at: None, client_gone: false }
+    }
+}
+
+struct Runs {
+    map: Mutex<HashMap<String, Run>>,
+    cv: Condvar,
+}
+
+fn runs() -> &'static Runs {
+    static R: OnceLock<Runs> = OnceLock::new();
+    R.get_or_init(|| Runs { map: Mutex::new(HashMap::new()), cv: Condvar::new() })
+}
+
+fn lock_runs() -> MutexGuard<'static, HashMap<String, Run>> {
+    runs().map.lock().unwrap_or_else(|p| p.into_inner())
+}
+
+fn prune(m: &mut HashMap<String, Run>) {
+    m.retain(|_, r| r.done_at.is_none_or(|t| t.elapsed() < KEEP_DONE));
+}
+
+/// The run's answer within `max`: `None` when there is no such run,
+/// `Some(None)` while it still runs. Each look renews the lease.
+fn wait_done(id: &str, max: Duration, poll: bool) -> Option<Option<(u16, Value)>> {
+    let deadline = Instant::now() + max;
+    let mut m = lock_runs();
+    loop {
+        let r = m.get_mut(id)?;
+        if r.seen.is_some() {
+            r.seen = Some(Instant::now());
+        }
+        r.polled |= poll;
+        if let Some(d) = &r.done {
+            return Some(Some(d.clone()));
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return Some(None);
+        }
+        m = runs().cv.wait_timeout(m, deadline - now).unwrap_or_else(|p| p.into_inner()).0;
+    }
 }
 
 fn hex(n: usize) -> String {
@@ -267,9 +365,7 @@ pub(crate) struct RunSpec<'a> {
     pub approval_ref: String,
 }
 
-/// Run one root command through the helper (`exec run`), tracked for
-/// `cancel` while it runs.
-pub(crate) fn exec(h: &dyn Host, s: RunSpec<'_>) -> Result<RunResult, String> {
+fn request_of(s: RunSpec<'_>) -> Result<RunRequest, String> {
     let issued = now_secs();
     let req = RunRequest {
         v: rootexec::WIRE_V,
@@ -287,10 +383,77 @@ pub(crate) fn exec(h: &dyn Host, s: RunSpec<'_>) -> Result<RunResult, String> {
         approval_ref: s.approval_ref,
     };
     req.check()?;
-    running().lock().unwrap_or_else(|p| p.into_inner()).insert(req.id.clone(), s.workspace.to_string());
+    Ok(req)
+}
+
+/// Run one root command through the helper (`exec run`) and wait for it
+/// (the card's run), tracked for `cancel` while it runs.
+pub(crate) fn exec(h: &dyn Host, s: RunSpec<'_>) -> Result<RunResult, String> {
+    let req = request_of(s)?;
+    lock_runs().insert(req.id.clone(), Run::new(&req.workspace, false));
     let r = h.exec_run(&req);
-    running().lock().unwrap_or_else(|p| p.into_inner()).remove(&req.id);
+    lock_runs().remove(&req.id);
+    runs().cv.notify_all();
     r
+}
+
+/// Start one root command on its own thread, with a watcher that stops it
+/// when its client's lease runs out. `finish` turns the outcome (and
+/// whether the lease ran out) into the final answer and writes its audit
+/// row. The run's id.
+fn start<F>(h: Arc<dyn Host>, req: RunRequest, t: Timing, finish: F) -> Result<String, String>
+where
+    F: FnOnce(Result<RunResult, String>, bool) -> (u16, Value) + Send + 'static,
+{
+    let id = req.id.clone();
+    {
+        let mut m = lock_runs();
+        prune(&mut m);
+        m.insert(id.clone(), Run::new(&req.workspace, true));
+    }
+    let (hr, idr) = (h.clone(), id.clone());
+    let spawned = std::thread::Builder::new().name("k2-sudo-run".into()).spawn(move || {
+        let r = hr.exec_run(&req);
+        let gone = lock_runs().get(&idr).is_some_and(|r| r.client_gone);
+        let out = finish(r, gone);
+        if let Some(run) = lock_runs().get_mut(&idr) {
+            run.done = Some(out);
+            run.done_at = Some(Instant::now());
+        }
+        runs().cv.notify_all();
+    });
+    if let Err(e) = spawned {
+        lock_runs().remove(&id);
+        return Err(format!("no thread for the run: {e}"));
+    }
+    let idw = id.clone();
+    let watcher = std::thread::Builder::new().name("k2-sudo-lease".into()).spawn(move || loop {
+        let m = lock_runs();
+        let mut m = runs().cv.wait_timeout(m, Duration::from_millis(200)).unwrap_or_else(|p| p.into_inner()).0;
+        let Some(r) = m.get_mut(&idw) else { return };
+        if r.done.is_some() {
+            return;
+        }
+        let lease = if r.polled { t.lease_polled } else { t.lease_unpolled };
+        if r.seen.is_some_and(|s| s.elapsed() > lease) {
+            r.client_gone = true;
+            drop(m);
+            log_debug!("[sudo] run {idw}: its client stopped asking; stopping it");
+            if let Err(e) = h.exec_stop(&idw) {
+                log_debug!("[sudo] exec stop {idw}: {e}");
+            }
+            return;
+        }
+    });
+    if let Err(e) = watcher {
+        // The run still answers `status` and `cancel`; it has no lease.
+        log_debug!("[sudo] WARN run {id}: no lease watcher ({e})");
+    }
+    Ok(id)
+}
+
+fn running_json(id: &str, kind: &str, notices: &[String]) -> Value {
+    json!({ "status": "running", "id": id, "kind": kind, "approval": Approval::Install.as_str(), "notices": notices })
 }
 
 // ── audit ───────────────────────────────────────────────────────────
@@ -395,9 +558,10 @@ pub fn handle(path: &str, who: &Who, is_post: bool, body: &[u8], params: &HashMa
     }
     let h = host();
     match path {
-        RUN => run(h.as_ref(), who, body, ingress),
+        RUN => run(&h, who, body, ingress),
         CANCEL => cancel(h.as_ref(), who, body),
-        WHOAMI => whoami(h.as_ref(), who),
+        STATUS => status(who, params),
+        WHOAMI => whoami(h.as_ref(), who, params),
         LOG => log(who, params),
         _ => CliResponse::not_found(),
     }
@@ -409,9 +573,10 @@ fn str_field<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 
 // ── POST /cli/sudo/run ──────────────────────────────────────────────
 
-fn run(h: &dyn Host, who: &Who, body: &[u8], ingress: &str) -> CliResponse {
+fn run(ha: &Arc<dyn Host>, who: &Who, body: &[u8], ingress: &str) -> CliResponse {
+    let h = ha.as_ref();
     let Some(asker) = asker(who) else {
-        return refused("forbidden", "an agent session, a K2 shell tab or the owner token");
+        return refused("forbidden", format!("an agent session, a {} shell tab or the owner token", k2_core::brand::PRODUCT_NAME));
     };
     let v: Value = match serde_json::from_slice(body) {
         Ok(v @ Value::Object(_)) => v,
@@ -504,16 +669,52 @@ fn run(h: &dyn Host, who: &Who, body: &[u8], ingress: &str) -> CliResponse {
             approval: Approval::Install,
             approval_ref: String::new(),
         };
-        return match exec(h, spec) {
-            Ok(r) => {
-                row("done", json!({ "kind": kind.as_str(), "approval": "install", "id": r.id, "exit": r.exit, "timedOut": r.timed_out, "stopped": r.stopped }));
-                answer(200, result_json(&r, kind.as_str(), Approval::Install, &inv.notices))
-            }
+        let req = match request_of(spec) {
+            Ok(r) => r,
             Err(e) => {
                 let (code, why) = helper_failure(&e);
                 row("failed", json!({ "kind": kind.as_str(), "approval": "install", "code": code }));
-                answer(502, json!({ "status": "refused", "code": "root_run_failed", "helperCode": code, "message": format!("Nothing ran: {why}.") }))
+                return answer(502, json!({ "status": "refused", "code": "root_run_failed", "helperCode": code, "message": format!("Nothing ran: {why}.") }));
             }
+        };
+        // The outcome's row and answer, on the run's own thread.
+        let (kind_s, notices) = (kind.as_str().to_string(), inv.notices.clone());
+        let (who_r, ingress_r, base_r) = (who_user.clone(), ingress.to_string(), base.clone());
+        let finish = move |r: Result<RunResult, String>, gone: bool| {
+            let row = |outcome: &str, extra: Value| {
+                let mut d = base_r.clone();
+                if let (Some(o), Some(e)) = (d.as_object_mut(), extra.as_object()) {
+                    o.extend(e.clone());
+                }
+                audit(&who_r, outcome, &ingress_r, d);
+            };
+            match r {
+                Ok(r) => {
+                    let outcome = if gone { "stopped" } else { "done" };
+                    row(outcome, json!({ "kind": kind_s, "approval": "install", "id": r.id, "exit": r.exit, "timedOut": r.timed_out, "stopped": r.stopped, "clientGone": gone }));
+                    let mut v = result_json(&r, &kind_s, Approval::Install, &notices);
+                    v["clientGone"] = json!(gone);
+                    (200, v)
+                }
+                Err(e) => {
+                    let (code, why) = helper_failure(&e);
+                    row("failed", json!({ "kind": kind_s, "approval": "install", "code": code, "clientGone": gone }));
+                    (502, json!({ "status": "refused", "code": "root_run_failed", "helperCode": code, "message": format!("Nothing ran: {why}.") }))
+                }
+            }
+        };
+        let t = timing();
+        let id = match start(ha.clone(), req, t, finish) {
+            Ok(id) => id,
+            Err(e) => {
+                log_debug!("[sudo] {e}");
+                row("failed", json!({ "kind": kind.as_str(), "approval": "install", "code": "root_run_failed" }));
+                return answer(502, json!({ "status": "refused", "code": "root_run_failed", "message": "Nothing ran: the server couldn't start it." }));
+            }
+        };
+        return match wait_done(&id, t.first_wait, false) {
+            Some(Some((code, v))) => answer(code, v),
+            _ => answer(200, running_json(&id, kind.as_str(), &inv.notices)),
         };
     }
 
@@ -598,7 +799,7 @@ fn local_answer(h: &dyn Host, who: &Who, local: &Parsed) -> CliResponse {
             )
             .to_string(),
         ),
-        Parsed::Version => ("version", format!("{} sudo (root helper protocol {EXEC_MIN_PROTOCOL})", product_name!())),
+        Parsed::Version => ("version", format!("{} sudo", product_name!())),
         Parsed::List => ("list", whoami_text(&whoami_value(h, who))),
         Parsed::Validate => ("validate", "There is no sudo ticket to refresh here: each command is decided on its own.".into()),
         Parsed::Reset => ("reset", String::new()),
@@ -611,21 +812,17 @@ fn local_answer(h: &dyn Host, who: &Who, local: &Parsed) -> CliResponse {
 
 fn cancel(h: &dyn Host, who: &Who, body: &[u8]) -> CliResponse {
     let Some(asker) = asker(who) else {
-        return refused("forbidden", "an agent session, a K2 shell tab or the owner token");
+        return refused("forbidden", format!("an agent session, a {} shell tab or the owner token", k2_core::brand::PRODUCT_NAME));
     };
     let v: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
     let Some(id) = str_field(&v, "id").filter(|i| rootexec::run_id_ok(i)) else {
         return bad("id: the run's rr_ id");
     };
-    let owner_ws = running().lock().unwrap_or_else(|p| p.into_inner()).get(id).cloned();
+    let owner_ws = lock_runs().get(id).filter(|r| r.done.is_none()).map(|r| r.ws.clone());
     let Some(owner_ws) = owner_ws else {
         return answer(404, json!({ "status": "refused", "code": "not_running", "message": "no such run is running" }));
     };
-    let mine = match asker {
-        Asker::Agent { ws } | Asker::Shell { ws } => ws == owner_ws,
-        Asker::Owner => true,
-    };
-    if !mine {
+    if !mine(&asker, &owner_ws) {
         return answer(404, json!({ "status": "refused", "code": "not_running", "message": "no such run is running" }));
     }
     match h.exec_stop(id) {
@@ -637,6 +834,44 @@ fn cancel(h: &dyn Host, who: &Who, body: &[u8]) -> CliResponse {
     }
 }
 
+fn mine(asker: &Asker<'_>, run_ws: &str) -> bool {
+    match asker {
+        Asker::Agent { ws } | Asker::Shell { ws } => *ws == run_ws,
+        Asker::Owner => true,
+    }
+}
+
+// ── GET /cli/sudo/status ────────────────────────────────────────────
+
+/// A run's answer: the final one when it's done (the same status and body
+/// `run` would have given), else `running`, after waiting up to `wait`
+/// seconds (at most [`STATUS_WAIT_MAX_SECS`]). Its own workspace's runs
+/// only (the owner token: any). Each call renews the run's lease.
+fn status(who: &Who, params: &HashMap<String, String>) -> CliResponse {
+    let Some(asker) = asker(who) else {
+        return refused("forbidden", format!("an agent session, a {} shell tab or the owner token", k2_core::brand::PRODUCT_NAME));
+    };
+    let Some(id) = params.get("id").map(String::as_str).filter(|i| rootexec::run_id_ok(i)) else {
+        return bad("id: the run's rr_ id");
+    };
+    let wait = match params.get("wait").map(|w| w.parse::<u64>()) {
+        None => 0,
+        Some(Ok(w)) => w.min(STATUS_WAIT_MAX_SECS),
+        Some(Err(_)) => return bad(format!("wait: whole seconds, 0 to {STATUS_WAIT_MAX_SECS}")),
+    };
+    let none = || answer(404, json!({ "status": "refused", "code": "no_such_run", "message": "no such run (a finished run's answer is kept for 10 minutes)" }));
+    let run_ws = lock_runs().get(id).map(|r| r.ws.clone());
+    match run_ws {
+        Some(ws) if mine(&asker, &ws) => {}
+        _ => return none(),
+    }
+    match wait_done(id, Duration::from_secs(wait), true) {
+        None => none(),
+        Some(Some((code, v))) => answer(code, v),
+        Some(None) => answer(200, json!({ "status": "running", "id": id })),
+    }
+}
+
 // ── GET /cli/sudo/whoami ────────────────────────────────────────────
 
 fn whoami_value(h: &dyn Host, who: &Who) -> Value {
@@ -645,6 +880,11 @@ fn whoami_value(h: &dyn Host, who: &Who) -> Value {
         Some(Asker::Shell { ws }) => (crate::agent_isolation::is_fenced(ws), true),
         _ => (false, true),
     };
+    root_value(h, fenced, person)
+}
+
+/// What root an agent (`person` false) or a person has, given the fence.
+fn root_value(h: &dyn Host, fenced: bool, person: bool) -> Value {
     let helper = h.gate("exec").is_ok();
     let nopasswd = nopasswd_word(login_status(h).as_ref());
     let root = if fenced {
@@ -668,11 +908,41 @@ fn whoami_text(v: &Value) -> String {
     }
 }
 
-fn whoami(h: &dyn Host, who: &Who) -> CliResponse {
+/// `?workspace=<id>` from a person (the owner token or a login): that
+/// workspace's agent, for Settings' "No root: fenced" (`fenced`, the
+/// fence's `isolationMode`, and the agent's `root`). An agent or a shell
+/// tab always reads its own.
+fn whoami(h: &dyn Host, who: &Who, params: &HashMap<String, String>) -> CliResponse {
     if asker(who).is_none() && !matches!(who, Who::Login { .. }) {
-        return refused("forbidden", "an agent session, a K2 shell tab or a person");
+        return refused("forbidden", format!("an agent session, a {} shell tab or a person", k2_core::brand::PRODUCT_NAME));
     }
-    answer(200, whoami_value(h, who))
+    let person = matches!(who, Who::Owner | Who::Login { .. });
+    match params.get("workspace").map(|w| w.trim()).filter(|w| !w.is_empty()) {
+        Some(ws) if person => {
+            let mode = {
+                let db = k2_core::db::shared();
+                let conn = db.lock();
+                conn.query_row("SELECT isolation_mode FROM projects WHERE id = ?1", [ws], |r| r.get::<_, String>(0))
+            };
+            let mode = match mode {
+                Ok(m) => m.trim().to_string(),
+                Err(rusqlite::Error::QueryReturnedNoRows) => {
+                    return answer(404, json!({ "status": "refused", "code": "no_workspace", "message": "no such workspace" }));
+                }
+                // Unreadable: fenced below (never read as no fence).
+                Err(e) => {
+                    log_debug!("[sudo] WARN workspace {ws}: its fence can't be read ({e})");
+                    "?".to_string()
+                }
+            };
+            let fenced = crate::agent_isolation::is_fenced(ws);
+            let mut v = root_value(h, fenced, false);
+            v["workspace"] = json!(ws);
+            v["isolationMode"] = json!(mode);
+            answer(200, v)
+        }
+        _ => answer(200, whoami_value(h, who)),
+    }
 }
 
 // ── GET /cli/sudo/log ───────────────────────────────────────────────

@@ -733,6 +733,27 @@ fn set_recovery_waits(data_dir: &Path, on: bool) {
     }
 }
 
+/// Does a recovery wait for `data_dir`'s volume?
+pub fn recovery_waiting(data_dir: &Path) -> bool {
+    recovery_waits().lock().unwrap_or_else(|e| e.into_inner()).contains(data_dir)
+}
+
+/// How often root looks again for a data volume a held-back recovery
+/// waits for.
+pub const VOLUME_WATCH_SECS: u64 = 60;
+
+/// Every `every`, `tick` (it runs a held-back recovery if the volume is
+/// there, and says whether one still waits) until nothing waits: a quiet
+/// box keeps no stale leases (the Steward, m_yySxvlBzvs).
+pub fn watch_volume(every: Duration, mut tick: impl FnMut() -> bool) {
+    loop {
+        std::thread::sleep(every);
+        if !tick() {
+            return;
+        }
+    }
+}
+
 /// Run the recovery a missing data volume held back, if it's there now.
 pub fn recover_if_waiting(h: &VmHost) -> Vec<String> {
     let waits = recovery_waits().lock().unwrap_or_else(|e| e.into_inner()).contains(&h.cfg.data_dir);
@@ -958,6 +979,23 @@ pub fn recover_on_start(e: &super::exec::Executor) {
     let Ok(cfg) = e.microvm_cfg() else { return };
     for line in e.with_vm_host(&cfg, recover) {
         crate::nlog!("admin executor: {line}");
+    }
+    if !recovery_waiting(&cfg.data_dir) {
+        return;
+    }
+    // The volume wasn't there: look again until it is (a fresh host each
+    // time, so the quota fd is the mounted volume's).
+    let e = e.bg_handle();
+    let spawned = std::thread::Builder::new().name("k2vm-volume-watch".into()).spawn(move || {
+        watch_volume(Duration::from_secs(VOLUME_WATCH_SECS), || {
+            let Ok(cfg) = e.microvm_cfg() else { return false };
+            // with_vm_host runs (and logs) a held-back recovery first.
+            e.with_vm_host(&cfg, |_| ());
+            recovery_waiting(&cfg.data_dir)
+        })
+    });
+    if let Err(err) = spawned {
+        crate::nlog!("admin executor: VM data volume watch: {err}");
     }
 }
 
@@ -1626,6 +1664,45 @@ mod tests {
         let lines = recover_if_waiting(&h);
         assert!(lines.iter().any(|l| l.contains("released")), "{lines:?}");
         assert!(recover_if_waiting(&h).is_empty(), "once");
+    }
+
+    /// The volume comes back while the box is quiet: the watch runs the
+    /// held-back recovery on its own, then stops.
+    #[test]
+    fn the_volume_watch_recovers_a_quiet_box_once_the_volume_is_back() {
+        static LOOKS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        fn back_on_the_third_look(_d: &Path) -> Result<(), String> {
+            match LOOKS.fetch_add(1, std::sync::atomic::Ordering::SeqCst) {
+                0..=2 => Err(format!("{}: not yet", crate::admin::vmquota::NOT_MOUNTED)),
+                _ => Ok(()),
+            }
+        }
+        let f = fx("watch");
+        let q = Quiet::default();
+        let o = op(&f, &key(14));
+        start_vm(&host(&f, &q), &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        let gone = VmHost {
+            volume: not_mounted,
+            ..host(&f, &q)
+        };
+        recover(&gone);
+        assert!(recovery_waiting(&f.cfg.data_dir));
+        let mut ticks = 0;
+        let mut lines = Vec::new();
+        watch_volume(Duration::from_millis(1), || {
+            ticks += 1;
+            let h = VmHost {
+                volume: back_on_the_third_look,
+                ..host(&f, &q)
+            };
+            lines.extend(recover_if_waiting(&h));
+            recovery_waiting(&f.cfg.data_dir)
+        });
+        assert!(ticks >= 2, "it waited for the volume: {ticks} looks");
+        assert!(lines.iter().any(|l| l.contains("released")), "{lines:?}");
+        assert!(!recovery_waiting(&f.cfg.data_dir), "the watch stops");
+        let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
+        assert!(leases.live(&o.start.key).is_none(), "no stale lease");
     }
 
     /// A release that can't give the cache back keeps the lease (and the

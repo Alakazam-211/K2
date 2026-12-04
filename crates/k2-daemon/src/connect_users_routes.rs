@@ -982,6 +982,17 @@ pub fn handle_login_from(body: &[u8], ip: Option<&str>, known_for: Option<&str>)
 /// before this, counts it like any login. A login the gate lets through
 /// meets the lockout exactly as any other.
 pub fn handle_login_via(body: &[u8], ip: Option<&str>, known_for: Option<&str>, via_edge: bool) -> LoginReply {
+    handle_login_at(body, ip, known_for, via_edge, "local")
+}
+
+/// [`handle_login_via`] with the ingress the request came in on (`edge`,
+/// `tunnel`, `lan`, `loopback`): with two-step sign-in on
+/// ([`crate::connect_mfa`], 0.47.2 M1, dark) a login with an authenticator
+/// gets `{mfaRequired, mfaToken}` instead of a session, and the token is
+/// good only on the same ingress. The order is fixed: password, then the
+/// second step, then the session (restricted when the password must
+/// change).
+pub fn handle_login_at(body: &[u8], ip: Option<&str>, known_for: Option<&str>, via_edge: bool, ingress: &str) -> LoginReply {
     let req: LoginReq = match serde_json::from_slice(body) {
         // A malformed body is an auth failure, not a 400 — don't help an
         // attacker probe the parser separately from the credential check.
@@ -1063,6 +1074,18 @@ pub fn handle_login_via(body: &[u8], ip: Option<&str>, known_for: Option<&str>, 
         crate::cross_brand_clients::LoginGate::Other(brand) => Some(brand.as_str()),
         _ => None,
     };
+    if let Some(r) = crate::connect_mfa::login_second_step(&username, other, ingress, k2_core::signin_guard::now_secs()) {
+        let outcome = if r.status.starts_with("200") { "mfa_required" } else { "mfa_unavailable" };
+        return LoginReply { response: r, user: req.username, outcome };
+    }
+    LoginReply { response: signed_in_reply(&username, other), user: req.username, outcome: "ok" }
+}
+
+/// The answer to a finished sign-in (the password, and the second step
+/// when one is owed): a new session for `username` and
+/// `{token, username, expiresAt, mustChangePassword[, hint]}`.
+pub fn signed_in_reply(username: &str, other: Option<&str>) -> CliResponse {
+    let username = username.to_string();
     let token = connect_users::create_session_for(&username, other);
     // Read the canonical TTL from core (not a duplicated route constant)
     // so the wire `expiresAt` can't drift from the persisted record's
@@ -1083,12 +1106,7 @@ pub fn handle_login_via(body: &[u8], ip: Option<&str>, known_for: Option<&str>, 
     if must_change {
         body["hint"] = serde_json::Value::String(TEMPORARY_PASSWORD_HINT.to_string());
     }
-    let response = CliResponse::ok_json(body.to_string());
-    LoginReply {
-        response,
-        user: req.username,
-        outcome: "ok",
-    }
+    CliResponse::ok_json(body.to_string())
 }
 
 /// Render the self-service account HTML page. Self-contained: inline CSS

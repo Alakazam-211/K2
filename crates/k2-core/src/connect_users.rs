@@ -1723,6 +1723,25 @@ pub fn shares_by_user() -> Result<HashMap<String, Shares>, String> {
     Ok(store.users.iter().map(|u| (u.username.clone(), u.shares.clone())).collect())
 }
 
+/// A login's second step changed (an authenticator set up or replaced,
+/// 0.47.2 M1): bump its durable token epoch and end its sessions, as a
+/// password change does. Every session and paired phone minted before is
+/// dead, and so is a second-step token stamped with the old epoch.
+/// Returns how many sessions were ended.
+pub fn end_sessions_for_factor_change(username: &str) -> Result<usize, String> {
+    let username = normalize_username(username)?;
+    update_store(|store| {
+        let user = store
+            .users
+            .iter_mut()
+            .find(|u| u.username == username)
+            .ok_or_else(|| format!("user '{username}' not found"))?;
+        user.token_epoch = user.token_epoch.wrapping_add(1);
+        Ok(())
+    })?;
+    Ok(revoke_user_sessions(&username))
+}
+
 /// End every paired phone (device session) of `username`; password
 /// sessions stay. Returns how many ended.
 pub fn revoke_user_device_sessions(username: &str) -> usize {

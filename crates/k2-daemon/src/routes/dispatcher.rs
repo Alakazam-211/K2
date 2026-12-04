@@ -1838,8 +1838,12 @@ async fn handle_one_request(
                 }
             }
         }
-        if path == "/cli/auth/login" && is_post {
+        if (path == "/cli/auth/login" || path == crate::connect_mfa::VERIFY) && is_post {
             use k2_core::app_settings::ConnectLoginIngress as Mode;
+            // 0.47.2 M1: the second step of a sign-in meets the same
+            // ingress rule as its password (`edge`: only with an edge
+            // signature over its body).
+            let gate_event = if path == crate::connect_mfa::VERIFY { "mfa-verify" } else { "login" };
             let mode = k2_core::app_settings::load().connect_login_ingress();
             match mode {
                 Mode::Any => {
@@ -1878,7 +1882,7 @@ async fn handle_one_request(
                     let body = super::http::read_post_body(&mut *stream, &mut buf).await;
                     let user = crate::connect_users_routes::login_body_username(&body);
                     k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
-                        "login",
+                        gate_event,
                         &user,
                         "blocked_ingress",
                         ingress.as_str(),
@@ -1934,7 +1938,7 @@ async fn handle_one_request(
                                 other => format!("bad_attest:{}", other.reason()),
                             };
                             k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
-                                "login",
+                                gate_event,
                                 &user,
                                 outcome,
                                 ingress.as_str(),
@@ -5165,10 +5169,12 @@ async fn handle_one_request(
             // address); a known-device cookie passes the all-address lock.
             let (lock_ip, via_edge): (Option<String>, bool) = (throttle_key.connect_bucket().map(|(_, _, ip)| ip.to_string()), attested.is_some());
             let known = crate::signin_lock::known_for(k2_core::signin_guard::Door::Connect, &headers_blob);
+            // 0.47.2 M1: a second-step token is good only on this ingress.
+            let login_ingress = if attested.is_some() { "edge".to_string() } else { ingress.as_str().to_string() };
             // argon2 verify is slow + happens regardless of outcome
             // (anti-enumeration) — spawn_blocking off the accept loop.
             let reply = crate::rt::spawn_blocking(move || {
-                crate::connect_users_routes::handle_login_via(&body_bytes, lock_ip.as_deref(), known.as_deref(), via_edge)
+                crate::connect_users_routes::handle_login_at(&body_bytes, lock_ip.as_deref(), known.as_deref(), via_edge, &login_ingress)
             })
             .await
             .unwrap_or_else(|e| crate::connect_users_routes::LoginReply {
@@ -5726,6 +5732,130 @@ async fn handle_one_request(
         // a client confirm its session + learn whether it's the owner.
         // We resolve identity here: owner token first, then a live
         // connect-user session. An unrecognized token is rejected.
+        // POST /cli/auth/mfa/verify — PUBLIC (the second step of a
+        // sign-in, 0.47.2 M1, dark: 404 while `connectMfa` is off). The same
+        // ingress rule, per-address throttle, global ceiling and failure
+        // delay as /cli/auth/login; the code counts in the sign-in lockout.
+        p if p == crate::connect_mfa::VERIFY => {
+            if !super::http::require_post(&mut *stream, &mut buf, is_post).await { return DispatchOutcome::Done; }
+            let body_bytes = match pre_read_body.take() {
+                Some(b) => b,
+                None => super::http::read_post_body(&mut *stream, &mut buf).await,
+            };
+            let web_mode = web_client_header
+                || serde_json::from_slice::<serde_json::Value>(&body_bytes)
+                    .ok()
+                    .and_then(|v| v.get("web").and_then(|w| w.as_bool()))
+                    .unwrap_or(false);
+            let limiter = &state.login_limiter;
+            let trusted_proxies = trusted_proxies_from_env();
+            let relay_ip = relay_client_ip(ingress, stream);
+            let throttle_key = login_throttle_key(ingress, attested.as_ref().map(|a| a.ip.as_str()), peer_ip(stream), &headers_blob, &trusted_proxies, relay_ip);
+            let anonymous = login_client_trust(ingress, attested.as_ref().map(|a| a.ip.as_str()), peer_ip(stream), &headers_blob, &trusted_proxies, relay_ip)
+                .under_global_ceiling();
+            let (audit_ingress, audit_ip) = match &attested {
+                Some(att) => (format!("edge:{}", att.kid), att.ip.clone()),
+                None => (ingress.as_str().to_string(), relay_ip.map(|ip| ip.to_string()).unwrap_or_else(|| "-".to_string())),
+            };
+            let limited = throttle_key.connect_bucket().is_some_and(|(bucket, limit, _)| {
+                limiter.check_and_record_with_limit(&bucket, limit, limiter.now()) == crate::login_throttle::Verdict::Limited
+            }) || (anonymous && limiter.global_ceiling_reached(crate::login_throttle::Door::Connect, limiter.now()));
+            if limited {
+                k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new("mfa-verify", "", "rate_limited", audit_ingress, audit_ip, if web_mode { "web" } else { "api" }));
+                super::http::send_login_rate_limited(&mut *stream).await;
+                return DispatchOutcome::Done;
+            }
+            let lock_ip = throttle_key.connect_bucket().map(|(_, _, ip)| ip.to_string());
+            let known = crate::signin_lock::known_for(k2_core::signin_guard::Door::Connect, &headers_blob);
+            let mfa_ingress = if attested.is_some() { "edge".to_string() } else { ingress.as_str().to_string() };
+            let reply = crate::rt::spawn_blocking(move || {
+                let secrets = crate::vault::auth_factors::VaultFactorSecrets::default();
+                let server_name = crate::boot_status::public_host().unwrap_or_else(|| "this server".to_string());
+                let cx = crate::connect_mfa::Cx {
+                    secrets: &secrets,
+                    now: k2_core::signin_guard::now_secs(),
+                    ip: lock_ip.as_deref(),
+                    known_for: known.as_deref(),
+                    ingress: &mfa_ingress,
+                    server_name: &server_name,
+                };
+                crate::connect_mfa::handle_verify(&body_bytes, &cx)
+            })
+            .await
+            .unwrap_or_else(|e| crate::connect_mfa::Reply {
+                response: crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")),
+                user: String::new(),
+                outcome: "error",
+            });
+            k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new("mfa-verify", &reply.user, reply.outcome, audit_ingress, audit_ip, if web_mode { "web" } else { "api" }));
+            let r = reply.response;
+            let refused = r.status.starts_with("401") || r.status.starts_with("423");
+            if anonymous && refused {
+                limiter.record_global_failure(crate::login_throttle::Door::Connect, limiter.now());
+            }
+            if refused {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            let extra = crate::signin_lock::connect_login_headers(&r, web_mode, request_secure);
+            super::http::send_response_with_headers(&mut *stream, r.status, r.content_type, &r.body, &extra).await;
+        }
+        // POST /cli/auth/mfa/begin and /cli/auth/mfa/confirm — a login's
+        // own session (the owner token is refused by the handler) plus a
+        // fresh password, and at begin the current authenticator's code
+        // when one is set up (0.47.2 M1, dark). Every wrong password or
+        // code counts in the sign-in lockout.
+        p if p == crate::connect_mfa::BEGIN || p == crate::connect_mfa::CONFIRM => {
+            if !super::http::require_post(&mut *stream, &mut buf, is_post).await { return DispatchOutcome::Done; }
+            let body_bytes = super::http::read_post_body(&mut *stream, &mut buf).await;
+            let tok = super::http::extract_token(&query).unwrap_or("").to_string();
+            let username = if tok.is_empty() || super::http::ct_eq_token(&tok, state.token.as_str()) {
+                None
+            } else {
+                k2_core::connect_users::validate_session(&tok)
+            };
+            let relay_ip = relay_client_ip(ingress, stream);
+            let trusted_proxies = trusted_proxies_from_env();
+            let throttle_key = login_throttle_key(ingress, None, peer_ip(stream), &headers_blob, &trusted_proxies, relay_ip);
+            let lock_ip = throttle_key.connect_bucket().map(|(_, _, ip)| ip.to_string());
+            let known = crate::signin_lock::known_for(k2_core::signin_guard::Door::Connect, &headers_blob);
+            let kind = ingress.as_str().to_string();
+            let confirm = p == crate::connect_mfa::CONFIRM;
+            let reply = crate::rt::spawn_blocking(move || {
+                let secrets = crate::vault::auth_factors::VaultFactorSecrets::default();
+                let server_name = crate::boot_status::public_host().unwrap_or_else(|| "this server".to_string());
+                let cx = crate::connect_mfa::Cx {
+                    secrets: &secrets,
+                    now: k2_core::signin_guard::now_secs(),
+                    ip: lock_ip.as_deref(),
+                    known_for: known.as_deref(),
+                    ingress: &kind,
+                    server_name: &server_name,
+                };
+                if confirm {
+                    crate::connect_mfa::handle_confirm(username, &body_bytes, &cx)
+                } else {
+                    crate::connect_mfa::handle_begin(username, &body_bytes, &cx)
+                }
+            })
+            .await
+            .unwrap_or_else(|e| crate::connect_mfa::Reply {
+                response: crate::cli_response::CliResponse::internal_error(format!("worker join: {e}")),
+                user: String::new(),
+                outcome: "error",
+            });
+            k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
+                if confirm { "mfa-confirm" } else { "mfa-begin" },
+                &reply.user,
+                reply.outcome,
+                ingress.as_str(),
+                relay_ip.map(|ip| ip.to_string()).unwrap_or_else(|| "-".to_string()),
+                if web_client_header { "web" } else { "api" },
+            ));
+            if reply.response.status.starts_with("401") || reply.response.status.starts_with("423") {
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            send_with_retry_after(&mut *stream, &reply.response).await;
+        }
         "/cli/auth/whoami" => {
             let _ = stream.read(&mut buf).await;
             let tok = super::http::extract_token(&query).unwrap_or("");

@@ -1054,6 +1054,14 @@ pub struct AppSettings {
     /// (`settings_routes::OWNER_ONLY_KEYS`, k2-daemon `cross_brand_clients`).
     #[serde(default)]
     pub cross_brand_clients: bool,
+    /// Two-step sign-in for Connect logins (0.47.2 M1, dark). Off (the
+    /// default): sign-in is as before and the `/cli/auth/mfa/*` routes
+    /// answer 404. On: a login with an authenticator set up gets a second
+    /// step after its password, and a login may set one up. Owner only
+    /// (`settings_routes::OWNER_ONLY_KEYS`). Not to be turned on until the
+    /// gates in `prd-sso-mfa-m1-0472.md` §7 are met.
+    #[serde(default)]
+    pub connect_mfa: bool,
     /// Doc exports (`k2 doc export`, vs-live §2 step 7, §3.3): each export
     /// worker's wall time in seconds (0 = the default, 300).
     #[serde(default)]
@@ -1607,6 +1615,7 @@ impl Default for AppSettings {
             docs_memory_budget_mib: default_docs_memory_budget_mib(),
             docs_save_immediately: false,
             cross_brand_clients: false,
+            connect_mfa: false,
             docs_export_wall_secs: 0,
             docs_export_memory_mib: 0,
             docs_export_max_output_mib: 0,

@@ -3230,6 +3230,8 @@ pub fn skin_host_forbidden(path: &str) -> Option<CliResponse> {
         || path == "/cli/sessions/bytes"
         || path.starts_with("/cli/terminal/")
         || path == "/cli/auth/login"
+        // 0.47.2 M1: the second step and authenticator set-up too.
+        || path.starts_with("/cli/auth/mfa/")
         // Sew S28 §17 item 5: no chat pass or key route on a skin Host.
         || path.starts_with("/cli/sew/")
         || path.starts_with("/v1/");

@@ -356,6 +356,9 @@ pub fn never_proxy(path: &str) -> bool {
             | "/cli/auth/login"
             | "/events"
     ) || p.starts_with("/cli/terminal/")
+        // 0.47.2 M1: a Connect login's second step and authenticator
+        // set-up, like its password, never through an App's gateway.
+        || p.starts_with("/cli/auth/mfa/")
         || p == "/cli/terminal"
         // Sew S28 §15.3: the pass mint and key routes are never reachable
         // from a browser through the gateway.
@@ -1909,6 +1912,8 @@ mod tests {
             "/cli/pty",
             "/cli/terminal/foo",
             "/cli/auth/login",
+            "/cli/auth/mfa/verify",
+            "/cli/auth/mfa/begin",
             "/v1/w",
             "/events",
         ] {

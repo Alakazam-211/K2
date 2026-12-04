@@ -77,6 +77,8 @@ pub mod clone_proposal_routes;
 pub mod thread_transfer_routes;
 pub mod companion_routes;
 pub mod connect_users_routes;
+/// Two-step sign-in for Connect logins (0.47.2 M1, dark).
+pub mod connect_mfa;
 /// The root owner reset's socket (0.46.20, root helper protocol 24).
 #[cfg(unix)]
 pub mod owner_reset_door;

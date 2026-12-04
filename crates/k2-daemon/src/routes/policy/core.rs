@@ -214,6 +214,13 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/auth/devices", Member),
     post("/cli/auth/login", Public),
     post("/cli/auth/logout", VoiceChat),
+    // 0.47.2 M1 (dark, `connectMfa`): setting up an authenticator takes a
+    // login's own session plus a fresh password (the handler refuses the
+    // owner token); the second step of a sign-in is Public (its one-time
+    // token is the credential, as the password is for login).
+    post("/cli/auth/mfa/begin", Member),
+    post("/cli/auth/mfa/confirm", Member),
+    post("/cli/auth/mfa/verify", Public),
     // 0.46.20 reset links: the page a link opens and its one use (the link
     // is the credential; the reset door's budget applies).
     get("/cli/auth/password/link", Public),

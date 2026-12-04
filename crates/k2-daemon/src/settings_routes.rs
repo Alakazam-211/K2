@@ -287,6 +287,9 @@ const OWNER_ONLY_KEYS: &[&str] = &[
     // 0.46.20: "Let other brands' apps sign in" (`cross_brand_clients`).
     // Owner only; on also needs the desktop confirm (its own check).
     "crossBrandClients",
+    // 0.47.2 M1 (dark): two-step sign-in for Connect logins
+    // (`connect_mfa`). Owner only.
+    "connectMfa",
     // The owner's old display name (legacy since 0.46.0): it still names
     // the owner in Tickets "Waiting on me" matching and the owner-account
     // prompt's pre-select, so only the Owner sets it.

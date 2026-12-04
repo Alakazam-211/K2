@@ -13,6 +13,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Look and feel
 - **You can turn hover tips off:** Settings → General → This computer → Show hover tips. Off, the notes that appear when you rest the pointer on a button, a name or a link stay hidden, everywhere in K2. Screen readers still read every button. On by default; this computer only, and it applies at once.
+- **A tab whose name is cut off shows the full name on hover,** even with hover tips off.
 
 ### Fixes
 - Dragging to pan or move in a live drawing no longer stops when others edit it at the same time.

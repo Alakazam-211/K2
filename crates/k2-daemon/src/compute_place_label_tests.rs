@@ -136,3 +136,31 @@ fn a_shared_node_without_a_grant_is_never_a_candidate() {
     }
     assert_eq!(names(&candidates_report_raw(&want(&[]), &[], now)), ["node-a", "node-b", "node-c", "node-s"], "a grant opens it");
 }
+
+/// A machine only a pre-approved join link approved (0.47.1, Steward S4):
+/// never placed automatically until the owner confirms it; a job that
+/// names it may still run there.
+#[test]
+fn an_unconfirmed_join_link_machine_is_never_placed_automatically() {
+    let _db = k2_core::db::scoped_for_test();
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        seed(&conn);
+        conn.execute("UPDATE compute_nodes SET confirmed_by = 'link:jl-1 (pre-approved)' WHERE id = 'node-b'", []).expect("limit node-b");
+    }
+    let now = compute::now();
+    let r = candidates_report_raw(&want(&[]), &[], now);
+    assert_eq!(names(&r), ["node-a", "node-c"]);
+    assert_eq!(r.skipped.get(skip::UNCONFIRMED), Some(&1), "{:?}", r.skipped);
+    assert!(skip_words(skip::UNCONFIRMED, 1, &want(&[])).contains("compute node approve"));
+    let mut named = want(&[]);
+    named.auto = false;
+    assert!(names(&candidates_report_raw(&named, &[], now)).contains(&"node-b".to_string()), "a job that names it may run there");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        store::owner_confirm_node(&conn, "node-b", "owner", now).expect("confirm");
+    }
+    assert_eq!(names(&candidates_report_raw(&want(&[]), &[], now)), ["node-a", "node-b", "node-c"], "confirmed: placed again");
+}

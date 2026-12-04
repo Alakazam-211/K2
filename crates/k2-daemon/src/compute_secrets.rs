@@ -813,3 +813,7 @@ pub fn star_grants_text(g: &Option<Vec<(String, String)>>) -> String {
 pub fn job_secret_names(j: &JobRow) -> Vec<String> {
     j.plan().map(|p| p.secret_env).unwrap_or_default()
 }
+
+#[cfg(test)]
+#[path = "compute_secrets_join_tests.rs"]
+mod join_tests;

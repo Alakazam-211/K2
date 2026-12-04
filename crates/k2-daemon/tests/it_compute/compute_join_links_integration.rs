@@ -261,7 +261,8 @@ async fn join_links_end_to_end_with_the_real_node_client() {
             .query_row("SELECT group_concat(id || at_rest || COALESCE(label,'') || created_by, '|') FROM compute_join_links", [], |r| r.get(0))
             .unwrap();
         assert!(!dump.contains(&normalized) && !dump.contains(&binding), "the code or its binding is stored: {dump}");
-        assert!(dump.contains(&k2_core::compute::join_links::at_rest(&binding)), "only the hash: {dump}");
+        let pepper = k2_core::compute::join_links::pepper().expect("pepper");
+        assert!(dump.contains(&k2_core::compute::join_links::at_rest(&pepper, &binding)), "only the keyed hash: {dump}");
     }
     let r = get(port, "/cli/compute/join-links", OWNER, "").await;
     assert_eq!(r.status, 200, "{}", r.body);
@@ -415,6 +416,14 @@ async fn join_links_end_to_end_with_the_real_node_client() {
     assert_eq!((k["autoApproved"].as_u64(), k["usesLeft"].as_u64()), (Some(1), Some(1)), "{k}");
     let r = post(port, "/cli/compute/join-links/create", OWNER, json!({"uses": 3, "autoApproveMax": 1})).await;
     assert_eq!(r.status, 400, "a cap needs automatic approval: {}", r.body);
+
+    // ── The give-back guard: a machine already here (its key's row is in
+    // the way) is refused after its use was taken, and the use goes back.
+    let e = join(&base, &node_layout(&env.home, "k1"), &code_k, "k1", &[]).await.expect_err("a key already here");
+    assert!(e.contains("already_enrolled"), "{e}");
+    let r = get(port, "/cli/compute/join-links", OWNER, "").await;
+    let k = j(&r)["links"].as_array().unwrap().iter().find(|l| l["id"] == link_k).cloned().unwrap();
+    assert_eq!(k["usesLeft"].as_u64(), Some(1), "the use went back: {k}");
 
     // ── The build lookup with a live link (link K has a use left): no
     // checked build in this test, so it fails closed.

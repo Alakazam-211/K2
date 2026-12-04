@@ -16,7 +16,8 @@
 // its trigger and inside the window at any app zoom (`lib/app-zoom`). It
 // follows the trigger on scroll and resize, and closes on a mousedown
 // outside both the trigger and the menu (a pick in a dropdown the menu
-// opened, itself portalled, is not outside), or on Escape.
+// opened, itself portalled, is not outside), or on Escape, which it claims
+// (preventDefault + stopPropagation) so the page under it stays open.
 // `tabOrder: true` keeps the menu where it was in the Tab order before it
 // moved to <body>: Tab from the trigger goes into the menu, Shift+Tab from
 // its first stop goes back to the trigger, and Tab past its last stop goes on
@@ -39,6 +40,7 @@ import { menuLayerForTrigger } from '@/components/Settings/controls/SettingContr
 import { useBrowserOverlay } from '@/lib/browser-overlay'
 import { clientRectToCss, cssViewport } from '@/lib/app-zoom'
 import { useCloseWhenPageHidden } from '@/contexts/KeptPageContext'
+import { noteAnchoredMenuOpen } from './anchored-menu-open'
 
 /** Above every Zen layer (cluster 3, content 1, Add agent picker 30). */
 export const ZEN_ANCHORED_MENU_LAYER = 40
@@ -209,12 +211,19 @@ export function useAnchoredMenu<A extends HTMLElement = HTMLElement>({
       if (t instanceof Element && t.closest('[data-setting-dropdown-menu]')) return
       onCloseRef.current()
     }
+    // The menu claims the Esc it closes on, so the page under it (Library,
+    // Settings) doesn't close on the same press.
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') onCloseRef.current()
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      onCloseRef.current()
     }
+    const released = noteAnchoredMenuOpen()
     document.addEventListener('mousedown', onDown)
     document.addEventListener('keydown', onKey)
     return () => {
+      released()
       document.removeEventListener('mousedown', onDown)
       document.removeEventListener('keydown', onKey)
     }

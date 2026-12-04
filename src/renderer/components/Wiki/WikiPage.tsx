@@ -371,11 +371,12 @@ export default function WikiPage(): React.JSX.Element | null {
 
   // Esc → back to Home; on Home (or nothing selected) → close (W6). Clearing
   // the selection used to be step one, but the auto-select above re-picks
-  // Home at once, so Esc never closed a wiki that had notes.
+  // Home at once, so Esc never closed a wiki that had notes. An Esc a menu
+  // already claimed (the top bar's Usage menu) is left be.
   useEffect(() => {
     if (!live) return
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape') return
+      if (e.key !== 'Escape' || e.defaultPrevented) return
       e.preventDefault()
       const home = index && index.nodes.length > 0 ? findWikiHomeNode(index.nodes) : null
       if (selectedId !== null && home && selectedId !== home.id) {

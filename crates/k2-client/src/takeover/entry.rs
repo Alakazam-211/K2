@@ -111,6 +111,32 @@ pub fn run_on_mac(ctx: &FirstLaunch<'_>, hooks: Vec<&dyn HandStep>) -> Report {
 /// undone (K2 back), with no K2 socket needed. `None`: no takeover is in
 /// progress. The app calls it before anything reads a home or starts a
 /// daemon, so K5's daemon never boots on K2's home with a switch half done.
+/// After the launch's recovery (the Steward's round-2 fix 2): why K5's app
+/// must hold its home (write nothing under `~/.k2`, start no daemon, show
+/// "Finishing the switch to K5. Open K5 again."), or `None` to go on.
+/// Only a recovery that ended `Done` or `RolledBack` with the pending flag
+/// down goes on; with nothing to recover (or the recovery skipped: no
+/// install, no plan), the flag alone decides. `home_override`: a dev run
+/// on another home, which writes nowhere near `~/.k2`.
+pub fn hold_after_recovery(home_override: bool, outcome: Option<&super::Outcome>, flag: &crate::k5_bridge::pending::Pending) -> Option<String> {
+    use super::Outcome;
+    if home_override {
+        return None;
+    }
+    match outcome {
+        None | Some(Outcome::Done(_)) | Some(Outcome::RolledBack { .. }) => {}
+        Some(other) => return Some(format!("the recovery didn't finish: {other:?}")),
+    }
+    match flag {
+        crate::k5_bridge::pending::Pending::No => None,
+        crate::k5_bridge::pending::Pending::Yes { path, why, .. } => Some(format!(
+            "a switch is still pending ({}{})",
+            path.display(),
+            why.as_deref().map(|w| format!(": {w}")).unwrap_or_default()
+        )),
+    }
+}
+
 pub fn recover_with(t: &super::Takeover<'_>) -> Option<Report> {
     let outcome = t.recover()?;
     crate::log_debug!("[takeover] recovery at launch: {outcome:?}");

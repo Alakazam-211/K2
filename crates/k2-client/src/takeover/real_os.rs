@@ -246,6 +246,16 @@ impl Os for RealOs {
         }
     }
 
+    fn kind_checked(&self, path: &Path) -> Result<Kind, String> {
+        match std::fs::symlink_metadata(path) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Kind::Missing),
+            Err(e) => Err(format!("can't look at {}: {e}", path.display())),
+            Ok(m) if m.file_type().is_symlink() => std::fs::read_link(path).map(Kind::Link).map_err(|e| format!("can't read the link {}: {e}", path.display())),
+            Ok(m) if m.is_dir() => Ok(Kind::Dir),
+            Ok(_) => Ok(Kind::File),
+        }
+    }
+
     fn read(&self, path: &Path) -> Result<Vec<u8>, String> {
         std::fs::read(path).map_err(|e| format!("read {}: {e}", path.display()))
     }

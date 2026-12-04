@@ -360,17 +360,25 @@ impl<'a> Takeover<'a> {
     /// marker's name in the real new home; L4's move journal at `done` (in
     /// either home) or unreadable; K5's import record `stored` (in either
     /// home's `app-state`) or unreadable. The receiver's `committed_in` and
-    /// more, through [`Os`] so the fake machine answers it too.
+    /// more, through [`Os`] so the fake machine answers it too. Every
+    /// look goes through [`Os::kind_checked`]: any error but "not there"
+    /// (EACCES, EIO, ELOOP; an unreadable link) counts as committed, for
+    /// the new home itself and all three facts (the Steward's round-2
+    /// fix 1: a stat error never reads as "no commit").
     pub fn committed(&self) -> bool {
-        let real = marker::real_home(self.os, &self.plan.new_home);
-        if self.os.kind(&real.join(marker::FILE_NAME)) != Kind::Missing {
+        if self.os.kind_checked(&self.plan.new_home).is_err() {
             return true;
         }
+        let real = marker::real_home(self.os, &self.plan.new_home);
+        match self.os.kind_checked(&real.join(marker::FILE_NAME)) {
+            Ok(Kind::Missing) => {}
+            Ok(_) | Err(_) => return true,
+        }
         let read = |p: &Path| -> Option<Option<Value>> {
-            match self.os.kind(p) {
-                Kind::Missing => None,
-                Kind::File => Some(self.os.read(p).ok().filter(|b| b.len() <= 1 << 20).and_then(|b| serde_json::from_slice::<Value>(&b).ok())),
-                _ => Some(None),
+            match self.os.kind_checked(p) {
+                Ok(Kind::Missing) => None,
+                Ok(Kind::File) => Some(self.os.read(p).ok().filter(|b| b.len() <= 1 << 20).and_then(|b| serde_json::from_slice::<Value>(&b).ok())),
+                Ok(_) | Err(_) => Some(None),
             }
         };
         for home in [&self.plan.old_home, &real] {
@@ -473,8 +481,12 @@ impl<'a> Takeover<'a> {
     /// (the person can switch again from K2). No K2 socket is needed for
     /// either. `None`: no takeover is in progress here.
     pub fn recover(&self) -> Option<Outcome> {
-        if self.os.kind(&self.plan.journal) == Kind::Missing {
-            return None;
+        // A journal that can't be looked at is no "nothing in progress":
+        // refused, and the app holds K5's home (fix 2).
+        match self.os.kind_checked(&self.plan.journal) {
+            Ok(Kind::Missing) => return None,
+            Ok(_) => {}
+            Err(e) => return Some(Outcome::Refused(e)),
         }
         let _held = match self.run_lock_if_there() {
             Ok(h) => h,

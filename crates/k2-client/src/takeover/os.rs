@@ -38,6 +38,10 @@ pub struct OtherUser {
 pub trait Os {
     // ── files ────────────────────────────────────────────────────────
     fn kind(&self, path: &Path) -> Kind;
+    /// [`Os::kind`], failing closed: `Err` for anything but "not there"
+    /// (EACCES, EIO, ELOOP on the path or a parent, an unreadable link).
+    /// The commit check reads through this (the Steward's round-2 fix 1).
+    fn kind_checked(&self, path: &Path) -> Result<Kind, String>;
     fn read(&self, path: &Path) -> Result<Vec<u8>, String>;
     /// Write through a temporary file in the same folder, flushed, then
     /// renamed over `path` (a reader sees the old file or the new one).
@@ -160,11 +164,11 @@ pub fn wait_until(os: &dyn Os, secs: u64, step_ms: u64, mut cond: impl FnMut() -
 pub fn home_uses_k2(home: &Path) -> Result<bool, String> {
     let k2 = home.join(super::plan::predecessor::HOME_DIR);
     match std::fs::symlink_metadata(&k2) {
+        // Switched only when the link resolves to that account's own
+        // ~/.k5 and that ~/.k5 is a real folder (M3; N1: a ~/.k5 that is
+        // itself a link counts as K2 in use).
         Ok(m) if m.file_type().is_symlink() => {
-            let taken_over = match (std::fs::canonicalize(&k2), std::fs::canonicalize(crate::paths::k5_home_in(home))) {
-                (Ok(a), Ok(b)) => a == b,
-                _ => false,
-            };
+            let taken_over = crate::k5_bridge::home_choice::links_into_k5(&k2, home);
             Ok(!taken_over)
         }
         Ok(_) => Ok(true),

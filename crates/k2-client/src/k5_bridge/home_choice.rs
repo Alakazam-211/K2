@@ -49,9 +49,21 @@ pub fn fresh_chosen(user_home: &Path) -> bool {
 
 /// `~/.k2` is a link that a move left: its target is this home's own
 /// `~/.k5` (compared canonically). The Steward's M3: any other link (K2's
-/// home on another disk, say) is K2's, never K5's.
+/// home on another disk, say) is K2's, never K5's. N1 (round 2): `~/.k5`
+/// must be a real folder; a `~/.k5` that is itself a link (it could
+/// resolve to K2's home) is never K5's.
 pub fn k2_links_to_k5(user_home: &Path) -> bool {
-    match (std::fs::canonicalize(user_home.join(crate::paths::HOME_DIR_NAME)), std::fs::canonicalize(crate::paths::k5_home_in(user_home))) {
+    links_into_k5(&user_home.join(crate::paths::HOME_DIR_NAME), user_home)
+}
+
+/// [`k2_links_to_k5`] for an explicit link path (the engine's guard names
+/// K2's home itself).
+pub fn links_into_k5(link: &Path, user_home: &Path) -> bool {
+    let k5 = crate::paths::k5_home_in(user_home);
+    if !std::fs::symlink_metadata(&k5).is_ok_and(|m| m.is_dir()) {
+        return false;
+    }
+    match (std::fs::canonicalize(link), std::fs::canonicalize(&k5)) {
         (Ok(a), Ok(b)) => a == b,
         _ => false,
     }
@@ -103,9 +115,34 @@ pub fn writes_held_in(user_home: &Path) -> bool {
 }
 
 /// [`writes_held_in`] for this process's home (as `paths::k2_home`
-/// resolves it: the same user home every K5 process uses).
+/// resolves it: the same user home every K5 process uses), or a switch the
+/// launch's recovery didn't finish ([`hold_unfinished_switch`]).
 pub fn writes_held() -> bool {
-    crate::paths::home_override().is_none() && crate::paths::home_dir().is_some_and(|h| writes_held_in(&h))
+    match crate::paths::home_dir() {
+        Some(h) => writes_held_with(switch_unfinished(), &h),
+        None => switch_unfinished(),
+    }
+}
+
+/// [`writes_held`] over explicit inputs: `unfinished`, the launch's hold.
+pub fn writes_held_with(unfinished: bool, user_home: &Path) -> bool {
+    unfinished || (crate::paths::home_override().is_none() && writes_held_in(user_home))
+}
+
+static SWITCH_UNFINISHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The Steward's round-2 fix 2: the launch's recovery didn't finish (or a
+/// switch is still pending). For the rest of this process K5's app writes
+/// nothing to any home and starts no daemon; its window says "Finishing
+/// the switch to K5. Open K5 again." The next launch recovers again.
+pub fn hold_unfinished_switch(why: &str) {
+    eprintln!("[k5-takeover] holding K5's home: {why}");
+    SWITCH_UNFINISHED.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Whether [`hold_unfinished_switch`] holds this process.
+pub fn switch_unfinished() -> bool {
+    SWITCH_UNFINISHED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 static HELD: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());

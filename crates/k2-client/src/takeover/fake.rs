@@ -344,6 +344,13 @@ impl FakeOs {
 }
 
 impl Os for FakeOs {
+    /// `fail("stat", part)`: a stat error (EACCES, EIO, ELOOP) on any path
+    /// holding `part`.
+    fn kind_checked(&self, path: &Path) -> Result<Kind, String> {
+        self.check("stat", path)?;
+        Ok(self.kind(path))
+    }
+
     fn kind(&self, path: &Path) -> Kind {
         let parent = path.parent().map(|p| self.resolve(p)).unwrap_or_default();
         let key = match path.file_name() {

@@ -47,12 +47,20 @@ pub enum Gate {
 /// bundle id, and how to ask the engine (tests pass a fake).
 pub fn decide(real_home: Option<&Path>, own_app_id: &str, ask: &dyn Fn(&Path) -> Result<(), String>) -> Gate {
     let Some(home) = real_home else { return Gate::NoTakeover };
+    let pending = pending_in(home);
     // Committed already: a flag left after the commit is a leftover (the
-    // engine removes it); the home is K5's.
-    if k2_core::k5_bridge::receive::committed_in(home) {
-        return Gate::NoTakeover;
+    // engine removes it); the home is K5's. N3 (round 2): only a marker
+    // that reads as one or the move journal at done count, and a stat
+    // error on either stops the boot while a switch is pending (never
+    // NoTakeover). With no flag the error is moot (pending_in already
+    // counts a flag it can't look at as up).
+    match committed_for_boot(home) {
+        Ok(true) => return Gate::NoTakeover,
+        Ok(false) => {}
+        Err(e) if pending.is_pending() => return Gate::Stop(e),
+        Err(_) => {}
     }
-    match pending_in(home) {
+    match pending {
         // F4 (12-03): K5 never moves K2's home without K2's switch. A real
         // ~/.k2 with no pending flag is K2's: no move, ever, at this start.
         Pending::No if k2_core::k5_bridge::home_choice::decide(home) != k2_core::k5_bridge::home_choice::HomeChoice::K2Name => {
@@ -99,6 +107,29 @@ pub fn after_go(real_home: Option<&Path>, moved: &Result<k2_core::home_rewrite::
         Ok(m) if m.file_type().is_symlink() && k2_core::k5_bridge::home_choice::k2_links_to_k5(home) => None,
         Ok(_) => Some(format!("{} is still K2's home after the move", k2.display())),
         Err(e) => Some(format!("{} can't be read after the move ({e})", k2.display())),
+    }
+}
+
+/// N3 (round 2): what the boot counts as K5's commit, in K5's home: a
+/// marker that reads as one (`read_marker_at`), or L4's move journal at
+/// `done`. `Err`: either can't be looked at or read (a stat error, an
+/// unreadable marker or journal): the boot stops.
+pub fn committed_for_boot(real_home: &Path) -> Result<bool, String> {
+    let k5 = k2_core::paths::k5_home_in(real_home);
+    let marker = k5.join(k2_core::takeover_marker::MARKER_FILE);
+    match std::fs::symlink_metadata(&marker) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(format!("can't look at {}: {e}", marker.display())),
+        Ok(_) => match k2_core::takeover_marker::read_marker_at(&marker) {
+            Ok(Some(_)) => return Ok(true),
+            Ok(None) => {}
+            Err(e) => return Err(format!("{} can't be read as K5's marker: {e}", marker.display())),
+        },
+    }
+    match k2_core::home_move::read_record(&k5) {
+        Ok(Some(r)) => Ok(r.phase == k2_core::home_move::Phase::Done),
+        Ok(None) => Ok(false),
+        Err(e) => Err(format!("the move journal in {} can't be read: {e}", k5.display())),
     }
 }
 
@@ -163,14 +194,23 @@ fn owner() -> (&'static str, String) {
 /// pending flag is there). An item it can't read writes no marker: the
 /// move stays uncommitted, the engine's wait ends and it undoes.
 pub fn reads_before_commit(real_home: &Path, kc: &dyn k2_core::k5_bridge::keychain::Keychain, names: &k2_core::k5_bridge::receive::K5Names) -> std::io::Result<()> {
-    let flag = real_home.join(k2_core::k5_bridge::pending::PENDING_FILE);
-    if std::fs::symlink_metadata(&flag).is_err() {
+    if !flag_maybe_there(real_home) {
         return Ok(());
     }
     use k2_core::takeover::reads::{daemon_services, read_all};
     match read_all(kc, &daemon_services(names)) {
         Ok(_) => Ok(()),
         Err(e) => Err(std::io::Error::other(format!("no commit: K5's daemon can't read what the handover wrote for it: {e}"))),
+    }
+}
+
+/// Whether the pending flag in `real_home` may be there: `false` only when
+/// it isn't (NotFound). Any other error looking at it counts as there
+/// (N2, round 2: fail closed, the takeover's gate and reads apply).
+pub fn flag_maybe_there(real_home: &Path) -> bool {
+    match std::fs::symlink_metadata(real_home.join(k2_core::k5_bridge::pending::PENDING_FILE)) {
+        Ok(_) => true,
+        Err(e) => e.kind() != std::io::ErrorKind::NotFound,
     }
 }
 
@@ -206,7 +246,9 @@ pub fn commit(real_home: &Path, journal_dir: Option<&Path>, record: &MoveRecord)
     if std::fs::symlink_metadata(real_home.join(k2_core::takeover_marker::MARKER_FILE)).is_ok() {
         return Ok(false);
     }
-    if std::fs::symlink_metadata(real_home.join(k2_core::k5_bridge::pending::PENDING_FILE)).is_err() {
+    // N2 (round 2): only a flag that isn't there skips the gate; a flag
+    // this daemon can't look at counts as a takeover.
+    if !flag_maybe_there(real_home) {
         return write_commit_marker(real_home, record);
     }
     #[cfg(target_os = "macos")]
@@ -514,7 +556,7 @@ mod tests {
         assert!(matches!(decide(Some(&h), "dev.k5.app", &gone), Gate::Stop(w) if w.contains("isn't running")));
         // Committed already: a leftover flag is no switch in progress.
         std::fs::create_dir_all(h.join(".k5")).unwrap();
-        std::fs::write(h.join(".k5").join(k2_core::takeover_marker::MARKER_FILE), b"{}").unwrap();
+        write_test_marker(&h);
         let ask = |_: &Path| -> Result<(), String> { panic!("asked after the commit") };
         assert_eq!(decide(Some(&h), "dev.k5.app", &ask), Gate::NoTakeover);
         std::fs::remove_dir_all(&h).unwrap();
@@ -659,5 +701,76 @@ mod tests {
         let arm = &body[check..check + 500];
         assert!(arm.contains("std::process::exit(crate::k5_home::stop_for_good())"), "{arm}");
         assert!(body[..check].contains("if k5_went {"), "only after the engine's go");
+    }
+
+    /// A real commit marker in `h/.k5`, as K5's daemon writes it.
+    fn write_test_marker(h: &Path) {
+        let rec = k2_core::takeover_marker::MarkerRecord {
+            owner_binary: "/Applications/K5.app/Contents/MacOS/k5-daemon".into(),
+            owner_kind: "macos-app".into(),
+            owner_id: "dev.k5.app".into(),
+            moved_from: h.join(".k2"),
+            moved_at: 1_800_000_000,
+            by_version: "0.47.0".into(),
+        };
+        assert!(k2_core::takeover_marker::write_marker_once(&h.join(".k5"), &rec).unwrap());
+    }
+
+    /// N3 (round 2): with a switch pending, the boot counts as committed
+    /// only a marker that reads as one or the move journal at done; a
+    /// marker or journal it can't read, or a stat error under `~/.k5`,
+    /// stops the boot (never NoTakeover).
+    #[test]
+    fn n3_only_a_readable_commit_counts_and_a_stat_error_stops() {
+        use std::os::unix::fs::PermissionsExt;
+        let h = home();
+        flag(&h, "dev.k5.app");
+        let k5 = h.join(".k5");
+        std::fs::create_dir_all(&k5).unwrap();
+        let gone = |_: &Path| -> Result<(), String> { Err("no takeover socket (the engine isn't running)".into()) };
+        let marker = k5.join(k2_core::takeover_marker::MARKER_FILE);
+        std::fs::write(&marker, b"{}").unwrap();
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &gone), Gate::Stop(w) if w.contains("can't be read as K5's marker")), "anything at the name is no commit here");
+        std::fs::remove_file(&marker).unwrap();
+        write_test_marker(&h);
+        assert_eq!(decide(Some(&h), "dev.k5.app", &gone), Gate::NoTakeover, "a readable marker");
+        std::fs::remove_file(&marker).unwrap();
+        let mut rec = k2_core::home_move::MoveRecord { schema: 1, phase: k2_core::home_move::Phase::Rewritten, from: h.join(".k2"), to: k5.clone(), by: "K5 0.47.0".into(), started_ms: 1, updated_ms: 2, fresh: false };
+        k2_core::home_move::write_record(&k5, &rec).unwrap();
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &gone), Gate::Stop(w) if w.contains("isn't running")), "rewritten is no commit");
+        rec.phase = k2_core::home_move::Phase::Done;
+        k2_core::home_move::write_record(&k5, &rec).unwrap();
+        assert_eq!(decide(Some(&h), "dev.k5.app", &gone), Gate::NoTakeover, "the journal at done");
+        std::fs::set_permissions(&k5, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let unreadable = decide(Some(&h), "dev.k5.app", &gone);
+        std::fs::set_permissions(&k5, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&h).unwrap();
+        assert!(matches!(&unreadable, Gate::Stop(w) if w.contains("can't look at")), "a stat error stops (not root): {unreadable:?}");
+    }
+
+    /// N2 (round 2): only a pending flag that isn't there skips the commit
+    /// gate. One the daemon can't look at counts as a takeover: the gate
+    /// applies, and with no journal folder there is no commit.
+    #[test]
+    fn n2_a_flag_that_cant_be_looked_at_is_a_takeover() {
+        use std::os::unix::fs::PermissionsExt;
+        let h = home();
+        let k2 = h.join(".k2");
+        assert!(!flag_maybe_there(&k2), "no flag");
+        flag(&h, "dev.k5.app");
+        assert!(flag_maybe_there(&k2), "a flag");
+        std::fs::remove_file(k2.join(k2_core::k5_bridge::pending::PENDING_FILE)).unwrap();
+        std::fs::set_permissions(&k2, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let unreadable = flag_maybe_there(&k2);
+        #[cfg(target_os = "linux")]
+        let committed = {
+            let rec = k2_core::home_move::MoveRecord { schema: 1, phase: k2_core::home_move::Phase::Rewritten, from: k2.clone(), to: h.join(".k5"), by: "K5 0.47.0".into(), started_ms: 1, updated_ms: 2, fresh: false };
+            commit(&k2, None, &rec)
+        };
+        std::fs::set_permissions(&k2, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::remove_dir_all(&h).unwrap();
+        assert!(unreadable, "a stat error counts as a flag (not root)");
+        #[cfg(target_os = "linux")]
+        assert!(matches!(&committed, Err(e) if e.to_string().contains("journal folder")), "the gate applies: {committed:?}");
     }
 }

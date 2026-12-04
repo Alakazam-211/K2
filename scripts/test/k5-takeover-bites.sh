@@ -153,5 +153,55 @@ bite "pin: any K5 daemon program" crates/k2-client/src/takeover/real_os.rs \
     "    if got != want {" "    if false && got != want {" \
     k2-client --lib -- the_daemon_checked_in_is_the_planned_program
 
+# The Steward's round 2 (12-03): two fail-open fixes and N1-N3.
+R2=takeover::tests::review2
+bite "r2 fix1: the marker's stat error reads as missing" "$E" \
+    "        match self.os.kind_checked(&real.join(marker::FILE_NAME)) {" "        match Ok::<Kind, String>(self.os.kind(&real.join(marker::FILE_NAME))) {" \
+    k2-client --lib -- $R2::r2_a_stat_error
+bite "r2 fix1: a journal or record stat error reads as missing" "$E" \
+    "            match self.os.kind_checked(p) {" "            match Ok::<Kind, String>(self.os.kind(p)) {" \
+    k2-client --lib -- $R2::r2_a_stat_error_counts_as_committed
+bite "r2 fix1: the real layer maps errors to missing" crates/k2-client/src/takeover/real_os.rs \
+    "            Err(e) => Err(format!(\"can't look at {}: {e}\", path.display()))," "            Err(_) => Ok(Kind::Missing)," \
+    k2-client --lib -- a_stat_error_counts_as_committed_on_the_real_layer
+bite "r2 fix1: a journal that can't be looked at is nothing" "$E" \
+    "            Err(e) => return Some(Outcome::Refused(e)),
+        }
+        let _held" "            Err(_) => return None,
+        }
+        let _held" \
+    k2-client --lib -- $R2::r2_a_journal_that_cant_be_looked_at_is_refused
+bite "r2 fix2: any outcome goes on" crates/k2-client/src/takeover/entry.rs \
+    "        Some(other) => return Some(format!(\"the recovery didn't finish: {other:?}\"))," "        Some(_) => {}" \
+    k2-client --lib -- $R2::r2_the_app_holds_unless_recovery_finished
+bite "r2 fix2: the flag is ignored" crates/k2-client/src/takeover/entry.rs \
+    "    match flag {
+        crate::k5_bridge::pending::Pending::No => None," "    match &crate::k5_bridge::pending::Pending::No {
+        crate::k5_bridge::pending::Pending::No => None," \
+    k2-client --lib -- $R2::r2_the_app_holds_unless_recovery_finished
+bite "r2 fix2: the hold doesn't hold the writers" crates/k2-client/src/k5_bridge/home_choice.rs \
+    "    unfinished || (crate::paths::home_override().is_none() && writes_held_in(user_home))" "    let _ = unfinished;
+    crate::paths::home_override().is_none() && writes_held_in(user_home)" \
+    k2-client --lib -- $R2::r2_an_unfinished_switch_holds_every_home_write
+bite "r2 fix2: the app's launch never holds" src-tauri/src/commands/k5_takeover.rs \
+    "        k2_client::k5_bridge::home_choice::hold_unfinished_switch(&why);" "        let _ = why;" \
+    k2-client --lib -- $R2::r2_the_app_holds_after_an_unfinished_recovery
+bite "r2 fix2: the hold doesn't stop the app" src-tauri/src/lib.rs \
+    "    if k5_home_held() {
+        K5_BRIDGE_STOP.store(true, std::sync::atomic::Ordering::SeqCst);" "    if k5_home_held() {" \
+    k2-client --lib -- $R2::r2_the_app_holds_after_an_unfinished_recovery
+bite "r2 N1: a linked ~/.k5 counts" crates/k2-client/src/k5_bridge/home_choice.rs \
+    "    if !std::fs::symlink_metadata(&k5).is_ok_and(|m| m.is_dir()) {" "    if false {" \
+    k2-client --lib -- $R2::r2_n1_a_k5_that_is_itself_a_link_is_never_k5s
+bite "r2 N2: any flag stat error skips the gate" "$D" \
+    "        Err(e) => e.kind() != std::io::ErrorKind::NotFound," "        Err(_) => false," \
+    k2-daemon --lib -- n2_a_flag_that_cant_be_looked_at_is_a_takeover
+bite "r2 N3: anything at the marker's name is a commit" "$D" \
+    "            Err(e) => return Err(format!(\"{} can't be read as K5's marker: {e}\", marker.display()))," "            Err(_) => return Ok(true)," \
+    k2-daemon --lib -- n3_only_a_readable_commit_counts_and_a_stat_error_stops
+bite "r2 N3: a stat error is no takeover" "$D" \
+    "        Err(e) if pending.is_pending() => return Gate::Stop(e)," "        Err(_) if pending.is_pending() => return Gate::NoTakeover," \
+    k2-daemon --lib -- n3_only_a_readable_commit_counts_and_a_stat_error_stops
+
 echo "k5-takeover-bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

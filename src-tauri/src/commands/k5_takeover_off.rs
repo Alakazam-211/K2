@@ -25,6 +25,11 @@ pub fn k5_home_waiting() -> bool {
 }
 
 #[tauri::command]
+pub fn k5_switch_unfinished() -> bool {
+    false
+}
+
+#[tauri::command]
 pub fn k5_home_choose(_choice: String) -> Result<(), String> {
     Err(OFF.into())
 }

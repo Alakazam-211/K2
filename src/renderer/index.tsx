@@ -5,6 +5,7 @@ import ReactDOM from 'react-dom/client'
 import { Suspense } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { bridgeBootStatus, K5BridgeScreenLazy } from './lib/k5-bridge/entry'
+import { SWITCH_UNFINISHED_TEXT, switchUnfinished } from './lib/k5-k2-import-apply'
 import { ConnectionGate } from './components/ConnectionGate'
 import { installExternalLinkHandler } from './lib/external-link-handler'
 import { installRandomUUIDPolyfill } from './lib/random-uuid'
@@ -135,19 +136,34 @@ if (roomFrameProbe) {
   // owns (5). The app started no daemon then; this window shows that
   // state's screen instead of the gate.
   const Screen = K5BridgeScreenLazy
-  if (Screen) {
-    void bridgeBootStatus().then((status) => {
-      if (!status) {
-        renderApp()
-        return
-      }
-      ReactDOM.createRoot(root).render(
-        <Suspense fallback={null}>
-          <Screen status={status} />
-        </Suspense>
-      )
-    })
-  } else {
-    renderApp()
+  const start = (): void => {
+    if (Screen) {
+      void bridgeBootStatus().then((status) => {
+        if (!status) {
+          renderApp()
+          return
+        }
+        ReactDOM.createRoot(root).render(
+          <Suspense fallback={null}>
+            <Screen status={status} />
+          </Suspense>
+        )
+      })
+    } else {
+      renderApp()
+    }
   }
+  // K5 (brand k5): a switch from K2 this launch didn't finish. The app
+  // holds its home and started nothing; the window says only that.
+  void switchUnfinished().then((unfinished) => {
+    if (!unfinished) {
+      start()
+      return
+    }
+    ReactDOM.createRoot(root).render(
+      <div role="status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
+        {SWITCH_UNFINISHED_TEXT}
+      </div>
+    )
+  })
 }

@@ -967,10 +967,12 @@ pub fn run() {
     commands::k5_takeover::recover_at_launch();
     // K5 beside an idle K2 home, nothing chosen yet: start nothing and write
     // nothing to any home; the first screen asks (Switch from K2 / Start
-    // fresh), and the app starts again after the choice.
+    // fresh), and the app starts again after the choice. Also a switch the
+    // recovery above didn't finish (the Steward's round-2 fix 2): the same
+    // hold, and the window says "Finishing the switch to K5. Open K5 again."
     if k5_home_held() {
-        eprintln!("[boot] K2's home is here and nothing is chosen yet: starting nothing; the first screen asks");
         K5_BRIDGE_STOP.store(true, std::sync::atomic::Ordering::SeqCst);
+        eprintln!("[boot] K5's home is held (an idle K2 home and nothing chosen yet, or an unfinished switch): starting nothing");
     }
 
     // Before any window exists: a caught ObjC exception or panic in tao's
@@ -1691,6 +1693,7 @@ pub fn run() {
             commands::k5_takeover::k5_takeover_start,
             commands::k5_takeover::k5_takeover_trash,
             commands::k5_takeover::k5_home_waiting,
+            commands::k5_takeover::k5_switch_unfinished,
             commands::k5_takeover::k5_home_choose,
             commands::k5_takeover::k5_switch_wait,
             commands::k5_download::k5_package_command,

@@ -108,3 +108,29 @@ fn the_daemon_checked_in_is_the_planned_program() {
     assert_eq!(same_program(None, &want).unwrap_err().code, "peer-check:path");
     std::fs::remove_dir_all(&d).unwrap();
 }
+
+/// The Steward's round-2 fix 1 on the real file layer: a folder nobody may
+/// search (chmod 000) as `~/.k5` makes every look inside fail with EACCES.
+/// The engine's commit check counts that as committed, never "no commit"
+/// (the old look read it as missing).
+#[test]
+fn a_stat_error_counts_as_committed_on_the_real_layer() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = fake_user_home();
+    let os = RealOs::new();
+    let t = super::Takeover::new(plan_for(&home), &os, Vec::new());
+    assert!(!t.committed(), "nothing there");
+    let k5 = home.join(".k5");
+    std::fs::create_dir_all(&k5).unwrap();
+    assert!(!t.committed(), "an empty ~/.k5");
+    let marker = k5.join(crate::takeover_marker::MARKER_FILE);
+    std::fs::set_permissions(&k5, std::fs::Permissions::from_mode(0o000)).unwrap();
+    let looked = os.kind_checked(&marker);
+    let old_look = os.kind(&marker);
+    let committed = t.committed();
+    std::fs::set_permissions(&k5, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
+    assert!(looked.is_err(), "EACCES under a 000 folder (not root): {looked:?}");
+    assert_eq!(old_look, super::os::Kind::Missing, "the old look reads it as missing");
+    assert!(committed, "a stat error is a commit");
+}

@@ -108,23 +108,49 @@ fn flush_held_after_switch() {
 /// before anything reads a home or starts the daemon: an earlier takeover
 /// that a kill, crash or reboot stopped is finished (K5 committed) or
 /// undone (K2 back), with no K2 socket needed. Nothing in progress: nothing
-/// happens.
+/// happens. The Steward's round-2 fix 2: unless the recovery ended Done or
+/// RolledBack with the pending flag down (or there was nothing to recover
+/// and no flag), the app holds K5's home for this process: `run()` sees
+/// `k5_home_held()` and starts nothing, nothing is written under `~/.k2`,
+/// and the window says "Finishing the switch to K5. Open K5 again."
 pub fn recover_at_launch() {
-    let Ok((app, daemon, cli)) = this_install() else { return };
-    let ctx = k2_client::takeover::entry::FirstLaunch { this_app: &app, this_daemon: &daemon, this_cli: &cli, version: env!("CARGO_PKG_VERSION") };
-    #[cfg(target_os = "macos")]
-    let report = k2_client::takeover::entry::recover_on_mac_at_launch(&ctx);
-    #[cfg(target_os = "linux")]
-    let report = k2_client::takeover::entry::recover_on_linux_at_launch(&ctx, &format!("{}-daemon.service", k2_client::brand::machine::UNIT_PREFIX));
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
-    let report: Option<k2_client::takeover::entry::Report> = {
-        let _ = ctx;
-        None
+    let report = match this_install() {
+        Ok((app, daemon, cli)) => {
+            let ctx = k2_client::takeover::entry::FirstLaunch { this_app: &app, this_daemon: &daemon, this_cli: &cli, version: env!("CARGO_PKG_VERSION") };
+            #[cfg(target_os = "macos")]
+            let report = k2_client::takeover::entry::recover_on_mac_at_launch(&ctx);
+            #[cfg(target_os = "linux")]
+            let report = k2_client::takeover::entry::recover_on_linux_at_launch(&ctx, &format!("{}-daemon.service", k2_client::brand::machine::UNIT_PREFIX));
+            #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+            let report: Option<k2_client::takeover::entry::Report> = {
+                let _ = ctx;
+                None
+            };
+            report
+        }
+        Err(e) => {
+            eprintln!("[boot] the switch to K5's recovery was skipped: {e}");
+            None
+        }
     };
-    if let Some(r) = report {
+    if let Some(r) = &report {
         let a = answer(&r.outcome);
         eprintln!("[boot] an interrupted switch to K5 was recovered: {} {}", a.outcome, a.detail);
     }
+    let flag = match k2_client::k5_bridge::real_home::real_user_home() {
+        Some(home) => k2_client::k5_bridge::pending::pending_in(&home),
+        None => k2_client::k5_bridge::pending::Pending::No,
+    };
+    if let Some(why) = k2_client::takeover::entry::hold_after_recovery(k2_client::paths::home_override().is_some(), report.as_ref().map(|r| &r.outcome), &flag) {
+        k2_client::k5_bridge::home_choice::hold_unfinished_switch(&why);
+    }
+}
+
+/// Fix 2's window: the switch didn't finish at this launch; the window
+/// shows only "Finishing the switch to K5. Open K5 again."
+#[tauri::command]
+pub fn k5_switch_unfinished() -> bool {
+    k2_client::k5_bridge::home_choice::switch_unfinished()
 }
 
 #[cfg(target_os = "macos")]
@@ -147,7 +173,8 @@ fn trash_now() -> Result<Option<String>, String> {
 /// home and starts no daemon.
 #[tauri::command]
 pub fn k5_home_waiting() -> bool {
-    crate::k5_home_held()
+    // An unfinished switch shows its own state, never the choice.
+    crate::k5_home_held() && !k2_client::k5_bridge::home_choice::switch_unfinished()
 }
 
 /// The first screen's two buttons, and nothing else.

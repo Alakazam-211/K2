@@ -87,6 +87,27 @@ export function homeWaiting(): Promise<boolean> {
   return invoke<boolean>('k5_home_waiting')
 }
 
+/** What the window says when the switch to K5 didn't finish at this
+ *  launch (the app holds its home and starts nothing). */
+export const SWITCH_UNFINISHED_TEXT = 'Finishing the switch to K5. Open K5 again.'
+
+/**
+ * The switch to K5 didn't finish at this launch (its recovery was refused
+ * or incomplete, or a switch is still pending): the app writes nothing
+ * and starts no daemon, and the window shows only
+ * {@link SWITCH_UNFINISHED_TEXT}. The next launch recovers again. Never
+ * throws: a build without the command answers false (the hold itself is
+ * the app's, not this window's).
+ */
+export async function switchUnfinished(): Promise<boolean> {
+  if (BRAND_ID !== 'k5') return false
+  try {
+    return await invoke<boolean>('k5_switch_unfinished')
+  } catch {
+    return false
+  }
+}
+
 /** The first screen's two buttons: `fresh` starts K5 on its own home (the
  *  app restarts); `switch` opens K2's own switch. */
 export function chooseHome(choice: 'fresh' | 'switch'): Promise<void> {

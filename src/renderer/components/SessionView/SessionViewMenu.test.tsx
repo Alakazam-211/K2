@@ -6,6 +6,7 @@ import ContextMenu from '@/components/ContextMenu/ContextMenu'
 import { useContextMenuStore } from '@/stores/context-menu'
 import { SessionViewMenu } from './SessionViewMenu'
 import type { SessionViewTab, SplitPaneView } from './sessionViewTab'
+import { TourAnchorScope } from '@/lib/tours/anchor-scope'
 
 function viewButtonLabel(): string {
   return (screen.getByTestId('session-view-button').textContent ?? '').replace(/\s+/g, ' ').trim()
@@ -259,5 +260,21 @@ describe('View menu', () => {
     }
     expect(screen.getByTestId('session-view-menu').getAttribute('data-split-left')).toBe('terminal')
     expect(screen.getByTestId('session-view-menu').getAttribute('data-split-right')).toBe('thread')
+  })
+})
+
+describe('the workspace tour’s anchor', () => {
+  afterEach(() => cleanup())
+
+  it('is on the pinned Chat’s View button only', () => {
+    render(
+      <TourAnchorScope.Provider value={true}>
+        <Harness initial="split" />
+      </TourAnchorScope.Provider>,
+    )
+    expect(document.querySelector('[data-tour="session-view-menu"]')).toBe(screen.getByTestId('session-view-button'))
+    cleanup()
+    render(<Harness initial="split" />)
+    expect(document.querySelector('[data-tour]')).toBeNull()
   })
 })

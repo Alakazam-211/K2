@@ -73,6 +73,7 @@ export function DrawerToggleButton({
   size = 'fill',
   divider = placement === 'room' && size === 'fill',
   children,
+  tourId,
 }: {
   side: Side
   /** 'room': in the room-side strip (drawer closed). 'drawer': in the drawer's own strip (open). */
@@ -95,6 +96,8 @@ export function DrawerToggleButton({
   divider?: boolean
   /** Extra marks drawn on the button (e.g. an unread dot). */
   children?: ReactNode
+  /** A guided tour's anchor (`data-tour`). */
+  tourId?: string
 }): React.JSX.Element {
   const tip = useTip()
   const opening = placement === 'room'
@@ -114,6 +117,7 @@ export function DrawerToggleButton({
       aria-expanded={!opening}
       data-testid={testId}
       data-drawer-tabbar-toggle={side}
+      data-tour={tourId}
       data-placement={placement}
       data-size={size}
       data-divider={divider ? (side === 'left' ? 'right' : 'left') : undefined}
@@ -140,7 +144,16 @@ export default function DrawerTabBarToggle({
   placement: 'room' | 'drawer'
 }): React.JSX.Element {
   const toggle = usePanelsStore((s) => (side === 'left' ? s.toggleLeftPanel : s.toggleRightPanel))
-  return <DrawerToggleButton side={side} placement={placement} onToggle={toggle} />
+  // The workspace tour rings a closed drawer's toggle (an open drawer's tab
+  // is rung instead).
+  const tourId = placement === 'room' ? DRAWER_TOGGLE_TOUR_IDS[side] : undefined
+  return <DrawerToggleButton side={side} placement={placement} onToggle={toggle} tourId={tourId} />
+}
+
+/** The tour anchors on a closed workspace drawer's toggle. */
+export const DRAWER_TOGGLE_TOUR_IDS: Record<Side, string> = {
+  left: 'drawer-toggle-left',
+  right: 'drawer-toggle-right',
 }
 
 /** For a main area with no tab bar (no workspace yet, a Focus window still

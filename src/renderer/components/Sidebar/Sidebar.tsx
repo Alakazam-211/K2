@@ -46,6 +46,8 @@ import { ShortcutRangeHint } from './ShortcutRangeHint'
 import { NavProjectTags } from './NavProjectTags'
 import { KeyCombo } from '@/components/KeySymbol'
 import { primaryScope } from '@/kessel/server-scope'
+import { useFirstRunStore } from '@/stores/first-run'
+import { leadAgentOf, tourAgentRowId } from '@/lib/tours/first-agent'
 import { GrokBotSidebarSection } from '@/components/GrokBots/GrokBotRows'
 import { closeGrokChat } from '@/stores/grokbots'
 import { closeHomeChat } from '@/stores/home-chat'
@@ -499,6 +501,14 @@ export default function Sidebar(): React.JSX.Element {
     [projects, focusGroupsEnabled, activeFocusGroupId],
   )
 
+  // The row the workspace tour opens (`data-tour="sidebar-agent"`): the lead
+  // agent's when it's listed, else the first row shown (lib/tours/first-agent).
+  const leadAgentId = useFirstRunStore((s) => leadAgentOf(s.entries[primaryScope().id]?.doc)?.id ?? null)
+  const tourRowId = tourAgentRowId(
+    [...(agentsPinnedCollapsed ? [] : pinnedProjects), ...filteredProjects].map((p) => p.id),
+    leadAgentId,
+  )
+
   // ── Nudge to enable focus groups at 10+ workspaces (every 3 hours) ──
   useEffect(() => {
     if (focusGroupsEnabled || projects.length < 10) return
@@ -772,6 +782,7 @@ export default function Sidebar(): React.JSX.Element {
                 key={project.id}
                 data-project-id={project.id}
                 data-nav-row=""
+                data-tour={project.id === tourRowId ? 'sidebar-agent' : undefined}
                 style={{ opacity: rowDrag.isDragging('pinned', idx) ? 0.4 : 1 }}
                 onMouseDown={(e) => handleProjectMouseDown(e, project.id, 'pinned', idx)}
                 onClickCapture={rowDrag.onRowClickCapture}
@@ -813,6 +824,7 @@ export default function Sidebar(): React.JSX.Element {
               key={project.id}
               data-project-id={project.id}
               data-nav-row=""
+              data-tour={project.id === tourRowId ? 'sidebar-agent' : undefined}
               style={{ opacity: rowDrag.isDragging('unpinned', idx) ? 0.4 : 1 }}
               onMouseDown={(e) => handleProjectMouseDown(e, project.id, 'unpinned', idx)}
               onClickCapture={rowDrag.onRowClickCapture}
@@ -870,6 +882,7 @@ export default function Sidebar(): React.JSX.Element {
             addWorkspace={() => void handleAddProject()}
             trigger={(t) => (
               <NavFooterButton
+                data-tour="sidebar-add"
                 label={ADD_MENU_LABEL}
                 title={ADD_MENU_TITLE}
                 icon={<NavFooterPlus />}

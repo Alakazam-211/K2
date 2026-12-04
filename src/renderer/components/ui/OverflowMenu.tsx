@@ -24,6 +24,8 @@ export interface OverflowMenuItem {
   /** One of a set to pick from (a view): the item is a `menuitemradio`,
    *  checked or not, with a check mark on the checked one. */
   checked?: boolean
+  /** A guided tour's anchor on the row (`data-tour`). */
+  dataTour?: string
 }
 
 /** What a custom trigger gets: its ref (the menu anchors to it), the menu
@@ -171,6 +173,7 @@ export function OverflowMenu({ items, label, triggerProps, className, renderTrig
                     aria-disabled={item.disabled ? true : undefined}
                     data-menu-item={item.id}
                     data-testid={item.testId}
+                    data-tour={item.dataTour}
                     title={tip(item.title)}
                     onClick={() => {
                       if (item.disabled) return

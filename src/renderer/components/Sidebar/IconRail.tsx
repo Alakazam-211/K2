@@ -345,6 +345,7 @@ export default function IconRail(): React.JSX.Element {
             <button
               {...t}
               type="button"
+              data-tour="sidebar-add"
               data-material="frost"
               data-frost-shape="round"
               data-nav-control=""

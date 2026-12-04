@@ -102,6 +102,7 @@ export const HomeAddButton = forwardRef<
       data-frost-shape="round"
       data-nav-control=""
       data-home-add-open={place}
+      data-tour={place === 'footer' ? 'home-add' : undefined}
       aria-label={label}
       title={title}
       aria-haspopup="dialog"

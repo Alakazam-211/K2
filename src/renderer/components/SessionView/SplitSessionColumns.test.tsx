@@ -7,6 +7,7 @@ import { SplitSessionColumns } from './SplitSessionColumns'
 vi.mock('./ThreadViewIdentity', () => ({ ThreadViewIdentity: () => <span data-testid="thread-view-identity" /> }))
 import { SplitColumnFloatsContext } from './splitChrome'
 import type { SplitPaneView } from './sessionViewTab'
+import { TourAnchorScope } from '@/lib/tours/anchor-scope'
 
 function Frame({
   showSplit,
@@ -113,5 +114,42 @@ describe('SplitSessionColumns', () => {
   it('draws none outside a session chrome', () => {
     render(<Frame showSplit left="thread" right="terminal" />)
     expect(document.querySelector('[data-thread-floats]')).toBeNull()
+  })
+})
+
+describe('the workspace tour’s anchors', () => {
+  afterEach(() => cleanup())
+  const tour = (id: string): Element[] => Array.from(document.querySelectorAll(`[data-tour="${id}"]`))
+
+  it('in the pinned Chat: the terminal column and the Thread column, once each', () => {
+    render(
+      <TourAnchorScope.Provider value={true}>
+        <Frame showSplit left="thread" right="terminal" />
+      </TourAnchorScope.Provider>,
+    )
+    expect(tour('session-split-terminal')).toHaveLength(1)
+    expect(tour('session-split-terminal')[0].contains(screen.getByTestId('pty'))).toBe(true)
+    expect(tour('session-split-thread')).toEqual([screen.getByTestId('session-split-left')])
+  })
+
+  it('two Thread columns: only the first is rung', () => {
+    render(
+      <TourAnchorScope.Provider value={true}>
+        <Frame showSplit left="thread" right="thread" />
+      </TourAnchorScope.Provider>,
+    )
+    expect(tour('session-split-thread')).toEqual([screen.getByTestId('session-split-left')])
+  })
+
+  it('outside the pinned Chat (a sidecar, a tile), or not split: none', () => {
+    render(<Frame showSplit left="terminal" right="thread" />)
+    expect(document.querySelectorAll('[data-tour]')).toHaveLength(0)
+    cleanup()
+    render(
+      <TourAnchorScope.Provider value={true}>
+        <Frame showSplit={false} left="terminal" right="thread" />
+      </TourAnchorScope.Provider>,
+    )
+    expect(document.querySelectorAll('[data-tour]')).toHaveLength(0)
   })
 })

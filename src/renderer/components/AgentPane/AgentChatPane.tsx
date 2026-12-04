@@ -2,6 +2,7 @@ import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useDismissOnOutside } from '@/hooks/useDismissOnOutside'
 import { floatMaterial, MENU_LIST, MENU_ROW } from '@/components/ui/float-material'
 import { ProgressiveHeaderBlur } from '@/components/ui'
+import { TourAnchorScope } from '@/lib/tours/anchor-scope'
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { terminalExists } from '@/lib/terminal-daemon'
@@ -187,7 +188,11 @@ export function AgentChatPane({ agentName, projectPath, restoredSessionId, onDae
   // capability flip remounts cleanly into the other implementation
   // (no shared-hook-order hazard between the two component bodies).
   const key = `${projectId}:${daemonOwnsChat ? 'daemon' : 'legacy'}`
-  return daemonOwnsChat ? (
+  // The workspace tour rings this Chat's view menu, columns and Show
+  // Chatter, never a sidecar's (lib/tours/anchor-scope).
+  return (
+    <TourAnchorScope.Provider value={true}>
+    {daemonOwnsChat ? (
     <AgentChatTerminalDaemon
       key={key}
       agentName={agentName}
@@ -204,6 +209,8 @@ export function AgentChatPane({ agentName, projectPath, restoredSessionId, onDae
       projectPath={projectPath}
       restoredSessionId={restoredSessionId}
     />
+    )}
+    </TourAnchorScope.Provider>
   )
 }
 

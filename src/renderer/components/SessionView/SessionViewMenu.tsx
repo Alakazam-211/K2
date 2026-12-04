@@ -1,6 +1,7 @@
 import { useState, type JSX, type MouseEvent } from 'react'
 import { useContextMenuStore, type ContextMenuItemDef } from '@/stores/context-menu'
 import type { SessionViewTab, SplitPaneView } from './sessionViewTab'
+import { useTourAnchors } from '@/lib/tours/anchor-scope'
 import type { ServerScope } from '@/kessel/server-scope'
 import { unreadSupported, useUnreadEntry } from '@/stores/unread'
 import { muteMenuState, toggleMute } from '@/components/common/UnreadBadge'
@@ -97,6 +98,8 @@ export function SessionViewMenu({
   floating?: boolean
 }): JSX.Element {
   const [openKind, setOpenKind] = useState<'view' | 'left' | 'right' | null>(null)
+  // The workspace tour rings the pinned Chat's view menu.
+  const tourAnchors = useTourAnchors()
   const threadEntry = useUnreadEntry('thread', threadConversationId, threadScope)
   const canMute =
     Boolean(threadConversationId) &&
@@ -128,6 +131,7 @@ export function SessionViewMenu({
       <button
         type="button"
         data-testid="session-view-button"
+        data-tour={tourAnchors ? 'session-view-menu' : undefined}
         aria-haspopup="menu"
         aria-expanded={openKind === 'view'}
         className={BUTTON_CLASS}

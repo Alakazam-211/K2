@@ -6,6 +6,7 @@ import { isMacPlatform } from '@/lib/desktop-chrome'
 import { effectiveKeybinding, formatKeyCombo } from '@shared/hotkeys'
 import { TILE_VIEWS, type TileView } from '@/components/Projects/tile-view'
 import { registerRevealTarget } from './threadReveal'
+import { useTourAnchors } from '@/lib/tours/anchor-scope'
 import { floatProps } from './threadFloats'
 import {
   THREAD_PANEL_KINDS,
@@ -131,6 +132,8 @@ export function ThreadDrawerSelector(props: ThreadDrawerSelectorProps): JSX.Elem
   }, [room, switching])
 
   const key = combo ? ` (${formatKeyCombo(combo, isMacPlatform())})` : ''
+  // The workspace tour rings the pinned Chat's Show Chatter.
+  const tourAnchors = useTourAnchors()
   let segments: Segment[]
   let choose: (kind: SegmentKind) => void
   if (props.mode === 'switch') {
@@ -238,6 +241,7 @@ export function ThreadDrawerSelector(props: ThreadDrawerSelectorProps): JSX.Elem
           onMouseDown={!switching && s.kind === 'terminal' ? (e) => e.preventDefault() : undefined}
           {...(switching ? { role: 'radio', 'aria-checked': s.on } : {})}
           data-thread-drawer-segment={s.kind}
+          data-tour={tourAnchors && !switching && s.kind === 'chatter' ? 'thread-show-chatter' : undefined}
           // Terminal cuts each drawer cell, so its focus ring follows the
           // cut like every cut button's (globals.css); Glass ignores it.
           {...(switching ? {} : { 'data-k2-chamfer': 'control' })}

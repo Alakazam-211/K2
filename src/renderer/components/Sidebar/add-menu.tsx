@@ -20,7 +20,14 @@ export const ADD_MENU_TITLE = 'Create an agent or add a workspace'
 /** The menu's rows, in order. */
 export function addMenuItems(addWorkspace: () => void): OverflowMenuItem[] {
   return [
-    { id: ADD_MENU_CREATE_AGENT, label: 'Create an agent', icon: <AgentsIcon size={14} />, onSelect: () => openCreateAgentSheet() },
+    {
+      id: ADD_MENU_CREATE_AGENT,
+      label: 'Create an agent',
+      icon: <AgentsIcon size={14} />,
+      onSelect: () => openCreateAgentSheet(),
+      // The make-an-agent tour rings it; the tour ends when the sheet opens.
+      dataTour: 'sidebar-add-create',
+    },
     { id: ADD_MENU_ADD_WORKSPACE, label: 'Add Workspace', icon: <FolderIcon size={14} />, onSelect: addWorkspace },
   ]
 }

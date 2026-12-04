@@ -1,6 +1,7 @@
 import { useMemo, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react'
 import type { SplitPaneView } from './sessionViewTab'
 import { useTerminalRevealLayout, type TerminalReveal } from './threadReveal'
+import { useTourAnchors } from '@/lib/tours/anchor-scope'
 import { useThreadFloatsClearOfTerminal } from './threadFloats'
 import { splitFloatsSide, useSplitColumnFloatsSource } from './splitChrome'
 import { SplitColumnFloats } from './SplitColumnFloats'
@@ -53,6 +54,10 @@ export function SplitSessionColumns({
   panel?: ReactNode
 }): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null)
+  // The workspace tour rings the pinned Chat's split columns: the terminal
+  // (the agent's thoughts) and the first Thread column.
+  const tourAnchors = useTourAnchors()
+  const threadTourSide: 'left' | 'right' | null = !tourAnchors || !showSplit ? null : left === 'thread' ? 'left' : right === 'thread' ? 'right' : null
   const terminalRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
   const singleRef = useRef<HTMLDivElement>(null)
@@ -151,6 +156,7 @@ export function SplitSessionColumns({
         style={terminalStyle}
         data-testid={terminalSide ? `session-split-${terminalSide}` : reveal ? 'session-reveal-terminal' : undefined}
         data-split-view={terminalSide ? 'terminal' : undefined}
+        data-tour={tourAnchors && terminalSide ? 'session-split-terminal' : undefined}
       >
         {terminal}
       </div>
@@ -170,6 +176,7 @@ export function SplitSessionColumns({
           style={{ gridColumn: 1, gridRow: 1 }}
           data-testid="session-split-left"
           data-split-view={left}
+          data-tour={threadTourSide === 'left' ? 'session-split-thread' : undefined}
         >
           {floats('left', left)}
           {renderView(left)}
@@ -181,6 +188,7 @@ export function SplitSessionColumns({
           style={{ gridColumn: 2, gridRow: 1 }}
           data-testid="session-split-right"
           data-split-view={right}
+          data-tour={threadTourSide === 'right' ? 'session-split-thread' : undefined}
         >
           {floats('right', right)}
           {renderView(right)}

@@ -1133,6 +1133,7 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
                 data-tab-rail=""
                 data-tab-pinned-design={kind === 'design' ? '' : undefined}
                 data-tab-pinned-mobile={kind === 'mobile' ? '' : undefined}
+                data-tour={kind === 'mobile' ? 'tab-mobile' : 'tab-design'}
                 data-selected={isActive ? '' : undefined}
                 className={`group sticky z-20 flex h-full w-9 flex-shrink-0 items-center justify-center border-r border-[var(--color-border)] transition-colors select-none cursor-pointer ${
                   isActive
@@ -1462,6 +1463,8 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
       {!room.readOnly && <button
         type="button"
         data-tab-add=""
+        // The workspace tour rings the first column's +.
+        data-tour={groupIndex === 0 ? 'tab-add' : undefined}
         data-tabs-overflow={tabsOverflow ? 'true' : 'false'}
         aria-haspopup="menu"
         // The side lines are always there (border-box, so no width change);

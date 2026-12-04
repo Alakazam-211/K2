@@ -103,19 +103,23 @@ fn script_to_binary_and_back_for_k2_and_k5() {
 fn turning_off_reaches_a_link_left_at_the_other_place() {
     let dir = Dir::new("other");
     let bin = put_binary(&dir.0);
+    // The command's own name, as the boot stages it (`/usr/local/bin/k5`
+    // in brand k5, where it is also the `k5` beside it): turning off puts
+    // back the links by the brand's names, so the test uses them.
+    let name = CLI_NAME;
     // The primary can't be written (its folder is a file): the binary goes
     // to the fallback.
     let blocker = dir.0.join("ro-bin");
     fs::write(&blocker, b"not a directory").unwrap();
-    let primary = blocker.join("k2");
-    let fallback = dir.0.join("home-local-bin").join("k2");
+    let primary = blocker.join(name);
+    let fallback = dir.0.join("home-local-bin").join(name);
     let out = stage_cli_with_fallback_as(&primary, Some(&fallback), StageAs::Binary(&bin)).unwrap();
     assert_eq!(out, Some(fallback.clone()));
     assert_eq!(target_of(&fallback), bin);
 
     // Later the primary is writable and holds today's copy; off, the stage
     // lands there and still puts the fallback's links back to the copy.
-    let primary2 = dir.0.join("usr-local-bin").join("k2");
+    let primary2 = dir.0.join("usr-local-bin").join(name);
     stage_cli_at(&primary2).unwrap();
     let out = stage_cli_with_fallback_as(&primary2, Some(&fallback), StageAs::Script).unwrap();
     assert_eq!(out, Some(primary2.clone()));
@@ -181,9 +185,18 @@ fn an_interrupted_swap_leaves_a_working_command() {
 }
 
 #[test]
-fn the_switch_is_off_by_default() {
+fn the_switch_is_off_by_default_and_on_in_brand_k5() {
     let _home = crate::test_env::TempHome::new();
-    assert!(!k2_client::cli_install::switch_on());
+    // Off in brand k2 (and a partner's); on in brand k5 from 0.47.0
+    // (Rosson 12-02: part of the rebrand), the brand whose command is `k5`
+    // and that still carries the shell CLI to switch back to.
+    let brand_k5 = k2_client::brand::BRAND_ID == "k5";
+    assert_eq!(
+        k2_client::app_settings_view::K5_CLI_BETA_DEFAULT,
+        brand_k5 && !NO_BASH,
+        "the k5 command is on by default in brand k5 only"
+    );
+    assert_eq!(k2_client::cli_install::switch_on(), brand_k5 && !NO_BASH);
     let got = current_choice();
     if NO_BASH {
         // On by build, and never the script: the test binary's folder has
@@ -192,6 +205,24 @@ fn the_switch_is_off_by_default() {
             Choice::None { note } => assert!(note.contains("is missing"), "{note}"),
             other => panic!("a build with no shell CLI and no binary: {other:?}"),
         }
+    } else if brand_k5 {
+        // On, with no k5 program beside this test binary: the script,
+        // saying why the binary isn't run.
+        match &got {
+            Choice::Script { note: Some(why) } => {
+                if cfg!(target_os = "linux") {
+                    assert!(why.contains("is missing"), "{why}");
+                }
+            }
+            other => panic!("brand k5, on, no binary here: {other:?}"),
+        }
+        // The owner's switch back to the plain script is kept: a stored
+        // off reads off, and the commands run the script with no note.
+        let file = k2_client::app_settings_view::settings_file();
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, r#"{"k5CliBeta": false}"#).unwrap();
+        assert!(!k2_client::cli_install::switch_on(), "the owner's off is kept");
+        assert_eq!(current_choice(), Choice::Script { note: None });
     } else {
         assert_eq!(got, Choice::Script { note: None });
     }

@@ -266,12 +266,15 @@ pub fn mount_of(mountinfo: &str, id: u64) -> Option<(String, String)> {
     })
 }
 
+/// What Ready and Release say when `data_dir` isn't on the quota'd XFS.
+pub const NOT_MOUNTED: &str = "VM data volume not mounted";
+
 /// The data volume's live mount allows both quotas: XFS, `prjquota` and
 /// `usrquota` (the kernel's spellings; `pquota`/`uquota` accepted), not
 /// the accounting-only `*noenforce` forms.
 pub fn mount_opts_ok(fstype: &str, opts: &str) -> Result<(), String> {
     if fstype != "xfs" {
-        return Err(format!("the data volume is {fstype}, not XFS"));
+        return Err(format!("{NOT_MOUNTED}: the data folder is on {fstype}, not the quota'd XFS"));
     }
     let has = |names: &[&str]| opts.split(',').any(|o| names.contains(&o));
     let mut missing = Vec::new();
@@ -312,6 +315,9 @@ pub fn stat_ok(flags: u16) -> Result<(), String> {
 /// Ready's quota check, from the live mount (see the module doc).
 #[cfg(target_os = "linux")]
 pub fn mount_ready(data_dir: &Path) -> Result<(), String> {
+    if !data_dir.is_dir() {
+        return Err(format!("{NOT_MOUNTED}: {} is not there", data_dir.display()));
+    }
     let q = FsQuota::open(data_dir)?;
     // SAFETY: statx into a zeroed struct we own, on our fd.
     let mut sx: libc::statx = unsafe { std::mem::zeroed() };
@@ -415,7 +421,7 @@ mod tests {
         let (t, o) = mount_of(INFO, 612).unwrap();
         mount_opts_ok(&t, &o).unwrap();
         let (t, o) = mount_of(INFO, 29).unwrap();
-        assert!(mount_opts_ok(&t, &o).unwrap_err().contains("not XFS"));
+        assert!(mount_opts_ok(&t, &o).unwrap_err().contains("not the quota'd XFS"));
         // Accounting only: not enough.
         let (t, o) = mount_of(INFO, 613).unwrap();
         let e = mount_opts_ok(&t, &o).unwrap_err();
@@ -442,6 +448,21 @@ mod tests {
     #[test]
     fn a_volume_without_quotas_is_not_ready() {
         let e = mount_ready(&std::env::temp_dir()).unwrap_err();
-        assert!(e.contains("not XFS") || e.contains("not mounted with") || e.contains("off on"), "{e}");
+        assert!(e.contains(NOT_MOUNTED) || e.contains("not mounted with") || e.contains("off on"), "{e}");
+    }
+
+    /// Status says it plainly (the Steward, m_Thtmo1WcKw).
+    #[test]
+    fn a_data_folder_off_the_xfs_says_not_mounted() {
+        for fs in ["ext4", "tmpfs", "overlay"] {
+            assert!(
+                mount_opts_ok(fs, "rw,usrquota,prjquota").unwrap_err().starts_with("VM data volume not mounted"),
+                "{fs}"
+            );
+        }
+        let gone = std::env::temp_dir().join(format!("k2-vmq-gone-{}", std::process::id()));
+        if cfg!(target_os = "linux") {
+            assert!(mount_ready(&gone).unwrap_err().starts_with("VM data volume not mounted"));
+        }
     }
 }

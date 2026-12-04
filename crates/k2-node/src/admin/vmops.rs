@@ -228,6 +228,10 @@ pub struct VmHost<'a> {
     pub worker_bin: &'a Path,
     /// The data volume's quotas ([`super::vmquota`]).
     pub quota: &'a dyn VmQuota,
+    /// Is `data_dir` the quota'd XFS mount ([`super::vmquota::mount_ready`])?
+    /// If not, no start, and Release and recovery touch nothing under it:
+    /// no creates, no deletes, no lease changes (the Steward, m_Thtmo1WcKw).
+    pub volume: fn(&Path) -> Result<(), String>,
 }
 
 /// The listener's name in the jail: Firecracker connects a guest's dial
@@ -500,6 +504,8 @@ pub fn start_vm(
     link: &dyn Fn(GuestLink),
 ) -> Result<VmStarted, AdminRefusal> {
     let _held = vm_lock().lock().unwrap_or_else(|e| e.into_inner());
+    // 0. The data volume, before the grant is spent.
+    (h.volume)(&h.cfg.data_dir).map_err(|e| refuse(VM_NOT_READY, e))?;
     // 1. The grant: checked, then recorded before anything else happens.
     let used_path = h.state_dir.join(USED_FILE);
     let mut used = read_used(&used_path, h.root_started_at);
@@ -577,6 +583,11 @@ fn release_locked(h: &VmHost, leases: &mut VmLeaseFile, key: &str) -> Result<VmR
     let Some((i, l)) = leases.live(key) else {
         return Ok(VmRelease::Released { notes: vec![] });
     };
+    if let Err(e) = (h.volume)(&h.cfg.data_dir) {
+        return Ok(VmRelease::Stopping {
+            why: format!("{e}; nothing under it is touched until it is"),
+        });
+    }
     for unit in [l.unit.clone(), worker_unit(key)] {
         if h.probe.unit_live(&unit) {
             return Ok(VmRelease::Stopping {
@@ -706,9 +717,39 @@ pub fn release_vm(h: &VmHost, key: &str, account: &str, ws_key: &str, stop: &dyn
     Ok(r)
 }
 
+/// A recovery skipped because the data volume wasn't mounted: run by the
+/// next VM op once it is ([`recover_if_waiting`]).
+fn recovery_waits() -> &'static Mutex<BTreeSet<PathBuf>> {
+    static W: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
+    W.get_or_init(Default::default)
+}
+
+fn set_recovery_waits(data_dir: &Path, on: bool) {
+    let mut w = recovery_waits().lock().unwrap_or_else(|e| e.into_inner());
+    if on {
+        w.insert(data_dir.to_path_buf());
+    } else {
+        w.remove(data_dir);
+    }
+}
+
+/// Run the recovery a missing data volume held back, if it's there now.
+pub fn recover_if_waiting(h: &VmHost) -> Vec<String> {
+    let waits = recovery_waits().lock().unwrap_or_else(|e| e.into_inner()).contains(&h.cfg.data_dir);
+    if !waits || (h.volume)(&h.cfg.data_dir).is_err() {
+        return vec![];
+    }
+    recover(h)
+}
+
 /// At root start: release every lease whose VM is gone. Lines to log.
 pub fn recover(h: &VmHost) -> Vec<String> {
     let _held = vm_lock().lock().unwrap_or_else(|e| e.into_inner());
+    if let Err(e) = (h.volume)(&h.cfg.data_dir) {
+        set_recovery_waits(&h.cfg.data_dir, true);
+        return vec![format!("{e}: recovery waits; nothing under {} is touched", h.cfg.data_dir.display())];
+    }
+    set_recovery_waits(&h.cfg.data_dir, false);
     let lease_path = h.state_dir.join(LEASE_FILE);
     let mut leases = match read_leases_checked(&lease_path, &h.jail_base(), h.probe) {
         Ok(l) => l,
@@ -853,7 +894,11 @@ impl super::exec::Executor {
             ids: |u| u,
             worker_bin: &self.paths.binary,
             quota,
+            volume: super::vmquota::mount_ready,
         };
+        for line in recover_if_waiting(&h) {
+            crate::nlog!("admin executor: {line}");
+        }
         f(&h)
     }
 
@@ -1149,6 +1194,7 @@ mod tests {
             ids: own,
             worker_bin: Path::new("/usr/local/libexec/k2-node"),
             quota: &probe.quota,
+            volume: |_| Ok(()),
         }
     }
 
@@ -1513,6 +1559,73 @@ mod tests {
         let (took, _) = release_until_done(&o.start.key);
         eprintln!("leftover removed: released in {took:?}");
         assert_eq!(used(), (0, 0));
+    }
+
+    fn not_mounted(_d: &Path) -> Result<(), String> {
+        Err(format!(
+            "{}: the data folder is on ext4, not the quota'd XFS",
+            crate::admin::vmquota::NOT_MOUNTED
+        ))
+    }
+
+    /// Without the quota'd XFS at data_dir: no start, and Release and
+    /// recovery touch nothing under it, nor the lease; once it's back, the
+    /// held-back recovery runs (the Steward, m_Thtmo1WcKw).
+    #[test]
+    fn without_the_data_volume_nothing_under_it_is_touched() {
+        let f = fx("unmounted");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let o = op(&f, &key(12));
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        let gone = VmHost {
+            volume: not_mounted,
+            ..host(&f, &q)
+        };
+        let snap = || {
+            let mut v = Vec::new();
+            let mut stack = vec![f.cfg.data_dir.clone()];
+            while let Some(d) = stack.pop() {
+                for e in std::fs::read_dir(&d).unwrap().flatten() {
+                    let m = std::fs::symlink_metadata(e.path()).unwrap();
+                    v.push((e.path(), m.ino(), m.mode(), m.nlink(), m.len()));
+                    if m.is_dir() {
+                        stack.push(e.path());
+                    }
+                }
+            }
+            v.sort();
+            (
+                v,
+                std::fs::read(f.state.join(LEASE_FILE)).unwrap(),
+                q.quota.projects.borrow().len(),
+                q.quota.limits.borrow().len(),
+            )
+        };
+        let before = snap();
+        let VmRelease::Stopping { why } = rel(&gone, &o.start.key).unwrap() else {
+            panic!("released without the volume")
+        };
+        assert!(why.starts_with("VM data volume not mounted"), "{why}");
+        let lines = recover(&gone);
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.starts_with("VM data volume not mounted") && l.contains("recovery waits")),
+            "{lines:?}"
+        );
+        let o2 = op(&f, &key(13));
+        assert_eq!(start_vm(&gone, &o2, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap_err().code, VM_NOT_READY);
+        assert_eq!(snap(), before, "no create, no delete, no lease change, no quota call");
+        assert!(
+            !std::fs::read_to_string(f.state.join(USED_FILE)).unwrap_or_default().contains(&key(13)),
+            "the grant isn't spent"
+        );
+        // Mounted again: the held-back recovery runs (the unit is gone).
+        assert!(recover_if_waiting(&gone).is_empty(), "still not there");
+        let lines = recover_if_waiting(&h);
+        assert!(lines.iter().any(|l| l.contains("released")), "{lines:?}");
+        assert!(recover_if_waiting(&h).is_empty(), "once");
     }
 
     /// A release that can't give the cache back keeps the lease (and the

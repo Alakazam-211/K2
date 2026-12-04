@@ -236,7 +236,7 @@ fn install_files_writes_the_service_and_default_config() {
     assert!(unit.contains("User=k2node") && unit.contains("Delegate=yes"), "{unit}");
 }
 
-/// A microVM pool host's executor unit needs its data volume mounted
+/// A microVM pool host's executor unit waits for its data volume's mount
 /// (`--vm-data-dir`); a path the unit can't carry as is is refused.
 #[test]
 fn admin_install_files_carry_the_pool_s_data_mount() {
@@ -256,7 +256,9 @@ fn admin_install_files_carry_the_pool_s_data_mount() {
     let (ok, _, err) = run(&a.iter().map(String::as_str).collect::<Vec<_>>());
     assert!(ok, "{err}");
     let unit = std::fs::read_to_string(out.join("k2-node-admin.service")).unwrap();
-    assert_eq!(unit.lines().filter(|l| *l == "RequiresMountsFor=/srv/jailer").count(), 1, "{unit}");
+    for l in ["Wants=srv-jailer.mount", "After=srv-jailer.mount"] {
+        assert_eq!(unit.lines().filter(|x| *x == l).count(), 1, "{l}: {unit}");
+    }
     let bad_out = d.join("bad");
     let a = args("/srv/x\nExecStartPre=/bin/sh", bad_out.to_str().unwrap());
     let (ok, _, err) = run(&a.iter().map(String::as_str).collect::<Vec<_>>());

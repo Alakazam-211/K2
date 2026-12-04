@@ -5,7 +5,7 @@
 #        [--allow-packages "libssl-dev pkg-config"] [--package-policy list|profiles|official] [--tools "node@22 rust@stable"]
 #        [--remote-admin off|policy|full] [--no-job-wall]
 #        [--vm-data-dir /srv/jailer]   (a microVM pool host: the root
-#        executor starts only with that volume mounted, RequiresMountsFor=)
+#        executor waits for that volume's mount at boot, Wants= + After=)
 #        [--controller https://you.k2.dev --enroll - --name NAME < code-file]
 #        (--enroll - reads the code from stdin; K2_NODE_ENROLL_CODE works too)
 #   (or: sudo scripts/node/install-node-linux.sh --binary ./k2-node …)

@@ -11,22 +11,41 @@ pub struct AdminUnitParams<'a> {
     pub socket: &'a str,
     /// Linux: group name; macOS: numeric gid as a string.
     pub group: &'a str,
-    /// A pool host's `[microvm] data_dir` (Linux): the executor starts
-    /// only with it mounted (`RequiresMountsFor=`). The fstab line keeps
-    /// `nofail`, so a failed data mount can't stop the box from booting;
-    /// it stops the executor instead.
+    /// A pool host's `[microvm] data_dir` (Linux): the executor waits for
+    /// its mount at boot (`Wants=` + `After=` the mount unit) but starts
+    /// without it, so the box stays reachable for remote repair (the
+    /// Steward, m_Thtmo1WcKw). Without the quota'd XFS there, Ready
+    /// refuses every VM and Release and recovery touch nothing under it.
     pub vm_data_dir: Option<&'a str>,
+}
+
+/// The mount unit for path `d` (as `systemd-escape --path --suffix=mount`
+/// for the paths [`check_vm_data_dir`] allows): `/srv/k2-vm` is
+/// `srv-k2\x2dvm.mount`.
+pub fn mount_unit(d: &str) -> String {
+    let mut out = String::new();
+    for (i, b) in d.trim_matches('/').bytes().enumerate() {
+        match b {
+            b'/' => out.push('-'),
+            b'.' if i == 0 => out.push_str("\\x2e"),
+            b'-' => out.push_str("\\x2d"),
+            b => out.push(b as char),
+        }
+    }
+    out + ".mount"
 }
 
 /// A `--vm-data-dir` the unit can carry as is: absolute, no `..`, only
 /// `A-Z a-z 0-9 / . _ -` (as `[microvm] data_dir`).
 pub fn check_vm_data_dir(d: &str) -> Result<(), String> {
-    let p = std::path::Path::new(d);
-    if !p.is_absolute()
-        || p.components().any(|c| matches!(c, std::path::Component::ParentDir))
+    let parts: Vec<&str> = d.strip_prefix('/').map(|r| r.split('/').collect()).unwrap_or_default();
+    if parts.is_empty()
+        || parts.iter().any(|c| c.is_empty() || *c == "." || *c == "..")
         || !d.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
     {
-        return Err(format!("--vm-data-dir {d:?}: an absolute path of A-Z a-z 0-9 / . _ - without .."));
+        return Err(format!(
+            "--vm-data-dir {d:?}: an absolute path of A-Z a-z 0-9 / . _ - (not /, no . or .. or empty parts)"
+        ));
     }
     Ok(())
 }
@@ -83,7 +102,13 @@ Also={sock}\n",
         sock = LINUX_SOCKET_UNIT,
         mounts = p
             .vm_data_dir
-            .map(|d| format!("# The microVM pool's data volume (quota'd XFS): never start on the root disk.\nRequiresMountsFor={d}\n"))
+            .map(|d| {
+                let m = mount_unit(d);
+                format!(
+                    "# The microVM pool's data volume (quota'd XFS): waited for, not required, so the\n\
+                     # executor stays reachable without it (Ready then refuses every VM).\nWants={m}\nAfter={m}\n"
+                )
+            })
             .unwrap_or_default(),
         binary = p.binary,
         config = p.config,
@@ -187,16 +212,29 @@ mod tests {
         };
         assert_eq!(render_socket_unit(&l), golden("linux-k2-node-admin.socket"));
         assert_eq!(render_service_unit(&l), golden("linux-k2-node-admin.service"));
-        assert!(!render_service_unit(&l).contains("RequiresMountsFor"), "only a pool host's");
+        assert!(!render_service_unit(&l).contains(".mount"), "only a pool host's");
         // A microVM pool host: the executor waits for, and needs, its data volume.
         let pool = AdminUnitParams {
             vm_data_dir: Some("/srv/jailer"),
             ..l
         };
         assert_eq!(render_service_unit(&pool), golden("linux-k2-node-admin-vm.service"));
-        assert_eq!(render_service_unit(&pool).lines().filter(|x| *x == "RequiresMountsFor=/srv/jailer").count(), 1);
+        assert_eq!(render_service_unit(&pool).matches("Requires=").count(), 1, "the socket's only, never the mount");
+        assert_eq!(mount_unit("/srv/jailer"), "srv-jailer.mount");
+        // systemd-escape --path --suffix=mount (a pool host, 12-04), kept as is by a unit file.
+        assert_eq!(mount_unit("/srv/k2-vm"), "srv-k2\\x2dvm.mount");
+        assert_eq!(mount_unit("/srv/k2_vm/data.1"), "srv-k2_vm-data.1.mount");
         check_vm_data_dir("/srv/jailer").unwrap();
-        for bad in ["srv/jailer", "/srv/../etc", "/srv/a b", "/srv/x\nExecStartPre=/bin/sh"] {
+        for bad in [
+            "srv/jailer",
+            "/",
+            "/srv/../etc",
+            "/srv//x",
+            "/srv/./x",
+            "/srv/x/",
+            "/srv/a b",
+            "/srv/x\nExecStartPre=/bin/sh",
+        ] {
             assert!(check_vm_data_dir(bad).is_err(), "{bad:?}");
         }
         let m = AdminUnitParams {

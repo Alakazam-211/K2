@@ -5,8 +5,10 @@
 Description=K2 node admin executor (checks signed commands itself)
 Requires=k2-node-admin.socket
 After=k2-node-admin.socket
-# The microVM pool's data volume (quota'd XFS): never start on the root disk.
-RequiresMountsFor=/srv/jailer
+# The microVM pool's data volume (quota'd XFS): waited for, not required, so the
+# executor stays reachable without it (Ready then refuses every VM).
+Wants=srv-jailer.mount
+After=srv-jailer.mount
 
 [Service]
 Type=simple

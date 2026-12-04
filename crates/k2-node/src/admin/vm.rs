@@ -818,6 +818,15 @@ mod tests {
         // No per-VM quota on the data volume: never ready (fail closed).
         let no_quota = readiness(&cfg(), true, Ok(true), Err("data_dir is not mounted with prjquota".into()), Ok(()));
         assert!(!no_quota.ready && no_quota.why.unwrap().contains("prjquota"));
+        // No data volume at all: Status says so plainly.
+        let gone = readiness(
+            &cfg(),
+            true,
+            Ok(true),
+            Err(format!("{}: /srv/k2-vm is not there", super::super::vmquota::NOT_MOUNTED)),
+            Ok(()),
+        );
+        assert!(!gone.ready && gone.why.unwrap().contains("VM data volume not mounted"));
         // setpriv not root's, or too old: never ready.
         let no_launcher = readiness(&cfg(), true, Ok(true), Ok(()), Err("/usr/bin is group-writable".into()));
         assert!(!no_launcher.ready && no_launcher.why.unwrap().contains("launcher: /usr/bin is group-writable"));

@@ -75,19 +75,6 @@ export function useDxfEdit(p: {
   )
   const box = useMemo(() => ({ show: (...a: Parameters<ReturnType<typeof domBox>['show']>) => domBox(boxEl.current).show(...a), clear: () => domBox(boxEl.current).clear() }), [])
 
-  // A landed move's ghost stays until the drawing is read again.
-  useEffect(() => {
-    ghostApi.clear()
-  }, [p.drawing, ghostApi])
-
-  // A block being placed: its ghost waits for the pointer; it stays where it was placed while the form asks for labels, and goes when placing stops.
-  const placing = flow.step?.step === 'place' ? flow.step.block : null
-  const inserting = !!flow.step
-  // (Shown again when the drawing is read again mid-placing.)
-  useEffect(() => {
-    if (placing) ghostApi.block(placing.handle, placing.base, placing.bbox)
-    else if (!inserting) ghostApi.clear()
-  }, [placing, inserting, ghostApi, p.drawing])
   // Selecting something stops placing a block.
   const cancelFlow = flow.cancel
   useEffect(() => {
@@ -96,8 +83,11 @@ export function useDxfEdit(p: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [edit.selection])
 
+  // One tool while a drawing is shown: it reads the drawing through `state`,
+  // so a new version (someone else's edit) never drops a drag in progress.
+  const hasDrawing = p.drawing !== null
   const tool = useMemo<SheetTool | null>(() => {
-    if (!p.drawing) return null
+    if (!hasDrawing) return null
     return editTool(() => {
       const e = state.current.edit
       return {
@@ -118,7 +108,25 @@ export function useDxfEdit(p: {
         box,
       }
     })
-  }, [p.drawing, ghostApi, box])
+  }, [hasDrawing, ghostApi, box])
+
+  // A landed move's ghost stays until the drawing is read again; one being
+  // dragged is drawn again from the new shapes and stays.
+  useEffect(() => {
+    if (!tool?.redraw()) ghostApi.clear()
+  }, [p.drawing, ghostApi, tool])
+
+  // A block being placed: its ghost waits for the pointer; it stays where it was placed while the form asks for labels, and goes when placing stops.
+  const placing = flow.step?.step === 'place' ? flow.step.block : null
+  const inserting = !!flow.step
+  // (Shown again when the drawing is read again mid-placing.)
+  useEffect(() => {
+    if (placing) ghostApi.block(placing.handle, placing.base, placing.bbox)
+  }, [placing, ghostApi, p.drawing])
+  // Not on a new drawing: the effect above it has the ghost then (a drag's stays).
+  useEffect(() => {
+    if (!placing && !inserting) ghostApi.clear()
+  }, [placing, inserting, ghostApi])
 
   const held = useMemo(() => (p.drawing ? heldHandles(edit.holds, edit.rows, p.drawing.header) : new Map<string, string>()), [edit.holds, edit.rows, p.drawing])
 

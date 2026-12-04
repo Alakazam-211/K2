@@ -36,6 +36,21 @@ import { framed, viewBounds } from './dxf/view-address'
 
 type Box = { x: number; y: number; w: number; h: number }
 
+/**
+ * A gesture on the sheet: the press being dragged, Space held, a pinch.
+ * Kept outside the listeners so it outlives their re-binding: each new
+ * version of the drawing (another writer's edit) binds them again, and a
+ * drag, Space or a pinch in progress carries on through it.
+ */
+type Gesture = {
+  /** The sheet the gesture is on; a new sheet element starts afresh. */
+  el: HTMLElement | null
+  drag: { id: number; x: number; y: number; moved: boolean; tool?: boolean } | null
+  space: boolean
+  gesturing: boolean
+  lastScale: number
+}
+
 /** Largest DXF read as bytes (past the daemon's 10 MB text cap). */
 export const DXF_MAX_BYTES = 200 * 1024 * 1024
 
@@ -149,6 +164,7 @@ export function DxfViewer({ text, filePath, view, changes, model, edits }: {
   const viewRef = useRef<Box | null>(null)
   const refitRef = useRef<() => void>(() => {})
   const frameRef = useRef<(b: Bounds) => void>(() => {})
+  const gestureRef = useRef<Gesture>({ el: null, drag: null, space: false, gesturing: false, lastScale: 1 })
 
   useEffect(() => {
     let cancelled = false
@@ -213,6 +229,9 @@ export function DxfViewer({ text, filePath, view, changes, model, edits }: {
     const el = boxRef.current
     const svg = svgRef.current
     if (!el || !svg || !fit) return
+    // A gesture in progress outlives this re-binding (a new version of the drawing): never reset it here.
+    const g = gestureRef.current
+    if (g.el !== el) Object.assign(g, { el, drag: null, space: false, gesturing: false, lastScale: 1 })
     // Dashes are in drawing units: a drawing with linetype patterns is told its zoom (lines.ts).
     const dashed = svg.querySelector('[data-dashed]') !== null
     const apply = (v: Box): void => {
@@ -262,29 +281,28 @@ export function DxfViewer({ text, filePath, view, changes, model, edits }: {
       },
       unitsPerPx: () => unitsPerPx(viewRef.current ?? fit).k,
     }
-    // Space held: the left button pans too.
-    let space = false
+    // Space held (g.space): the left button pans too.
     const typing = (t: EventTarget | null) => t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
     const onKey = (e: KeyboardEvent): void => {
       if (e.code !== 'Space' || typing(e.target)) return
-      space = e.type === 'keydown'
+      g.space = e.type === 'keydown'
       if (e.target === el) e.preventDefault()
-      el.style.cursor = space ? 'grab' : ''
+      el.style.cursor = g.space ? 'grab' : ''
     }
     const noMenu = (e: Event): void => {
       if (toolRef.current) e.preventDefault()
     }
 
-    // Drag to pan (pointer capture keeps it going outside the pane).
-    let drag: { id: number; x: number; y: number; moved: boolean; tool?: boolean } | null = null
+    // Drag to pan (pointer capture keeps it going outside the pane). The
+    // press lives in g.drag, so a new version mid-drag doesn't end it.
     const onDown = (e: PointerEvent): void => {
-      if (drag) return
+      if (g.drag) return
       const tool = toolRef.current
-      if (tool && e.button === 0 && !space) {
+      if (tool && e.button === 0 && !g.space) {
         el.focus({ preventScroll: true })
-        if (tool.down(e, ctx)) drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, tool: true }
+        if (tool.down(e, ctx)) g.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false, tool: true }
       }
-      drag ??= { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
+      g.drag ??= { id: e.pointerId, x: e.clientX, y: e.clientY, moved: false }
       try {
         el.setPointerCapture(e.pointerId)
       } catch {
@@ -293,6 +311,7 @@ export function DxfViewer({ text, filePath, view, changes, model, edits }: {
     }
     const onMove = (e: PointerEvent): void => {
       const v = viewRef.current
+      const drag = g.drag
       // No button down: a block being placed follows the pointer.
       if (!drag) return toolRef.current?.hover(e, ctx)
       if (e.pointerId !== drag.id || !v) return
@@ -308,18 +327,18 @@ export function DxfViewer({ text, filePath, view, changes, model, edits }: {
       drag.y = e.clientY
     }
     const onUp = (e: PointerEvent): void => {
+      const drag = g.drag
       if (!drag || e.pointerId !== drag.id) return
       if (drag.tool && e.type === 'pointerup') toolRef.current?.up(e, ctx)
       else if (drag.tool) toolRef.current?.cancel()
-      drag = null
+      g.drag = null
       el.style.cursor = ''
     }
 
     // Wheel (mouse) and trackpad pinch (Chromium/WebKitGTK send ctrl+wheel).
-    let gesturing = false
     const onWheel = (e: WheelEvent): void => {
       e.preventDefault()
-      if (gesturing) return
+      if (g.gesturing) return
       const v = viewRef.current
       if (!v) return
       const px = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY
@@ -328,26 +347,25 @@ export function DxfViewer({ text, filePath, view, changes, model, edits }: {
     }
     // WKWebView trackpad pinch arrives as Safari gesture events.
     type GestureLike = Event & { scale?: number; clientX?: number; clientY?: number }
-    let lastScale = 1
     const onGestureStart = (e: Event): void => {
       e.preventDefault()
-      gesturing = true
-      lastScale = 1
+      g.gesturing = true
+      g.lastScale = 1
     }
     const onGestureChange = (e: Event): void => {
       e.preventDefault()
-      const g = e as GestureLike
+      const ge = e as GestureLike
       const v = viewRef.current
-      if (!v || typeof g.scale !== 'number' || g.scale <= 0) return
+      if (!v || typeof ge.scale !== 'number' || ge.scale <= 0) return
       const r = el.getBoundingClientRect()
-      const cx = typeof g.clientX === 'number' ? g.clientX : r.left + r.width / 2
-      const cy = typeof g.clientY === 'number' ? g.clientY : r.top + r.height / 2
-      apply(zoomAt(v, g.scale / lastScale, cx, cy))
-      lastScale = g.scale
+      const cx = typeof ge.clientX === 'number' ? ge.clientX : r.left + r.width / 2
+      const cy = typeof ge.clientY === 'number' ? ge.clientY : r.top + r.height / 2
+      apply(zoomAt(v, ge.scale / g.lastScale, cx, cy))
+      g.lastScale = ge.scale
     }
     const onGestureEnd = (e: Event): void => {
       e.preventDefault()
-      gesturing = false
+      g.gesturing = false
     }
     const onDbl = (): void => apply(fit)
 

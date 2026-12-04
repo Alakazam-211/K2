@@ -33,6 +33,13 @@ export interface SheetTool {
   hover(e: PointerEvent, c: SheetCtx): void
   /** Esc mid-drag: put everything back. True when there was a drag to stop. */
   cancel(): boolean
+  /**
+   * The drawing was read again (a new version, often someone else's) while
+   * the tool is in use: a move, turn or scale being dragged draws its ghost
+   * again from the new shapes, where the pointer has it, and carries on.
+   * True when it did (the ghost must stay); false when there's no such drag.
+   */
+  redraw(): boolean
 }
 
 export interface Ghost {
@@ -252,6 +259,21 @@ export function editTool(get: () => ToolState): SheetTool {
       })
     },
     hover,
+    redraw() {
+      const s = get()
+      if (!drag || !('moving' in drag) || !drag.moving) return false
+      if (drag.kind === 'press') {
+        s.ghost.show(drag.sel)
+        s.ghost.at(drag.d[0], drag.d[1])
+      } else if (drag.kind === 'turn') {
+        s.ghost.show(s.selection)
+        s.ghost.turn(drag.deg, drag.about)
+      } else {
+        s.ghost.show(s.selection)
+        s.ghost.size(drag.factor, drag.about)
+      }
+      return true
+    },
     cancel() {
       const s = get()
       const had = !!drag && drag.kind !== 'none' && drag.kind !== 'place' && (drag.kind === 'box' ? drag.showing : drag.moving)

@@ -1,4 +1,5 @@
 import { useMemo, useCallback, useState, useEffect, useRef } from 'react'
+import { showTitleIfCutOff } from '@/lib/cut-off-title'
 import { useProjectsStore } from '@/stores/projects'
 import { useTabsStore } from '@/stores/tabs'
 import { useActiveStore } from '@/stores/active'
@@ -333,7 +334,8 @@ function sortPinnedFirst(items: ProjectWithWorkspaces[]): ProjectWithWorkspaces[
   return [...pinned, ...items.filter((p) => !p.manuallyActive)]
 }
 
-function ActiveBarItem({
+/** Exported for tests. */
+export function ActiveBarItem({
   project,
   index,
   isCurrentProject,
@@ -382,7 +384,8 @@ function ActiveBarItem({
         iconUrl={project.iconUrl}
         size={18}
       />
-      <span className="text-[11px] truncate flex-1">{project.name}</span>
+      {/* The full name on hover when it is cut off, tips on or off. */}
+      <span className="text-[11px] truncate flex-1" onMouseEnter={showTitleIfCutOff}>{project.name}</span>
       <AgentStatusCluster view={view} index={index} />
     </button>
   )

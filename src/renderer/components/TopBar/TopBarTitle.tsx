@@ -24,6 +24,7 @@ import { roomServerState, usePoolHostStatus, type RoomServerState } from './top-
 import { useHomeServerNav } from '@/stores/nav-mode'
 import NavTitle from './NavTitle'
 import { useTip } from '@/lib/tip'
+import { showTitleIfCutOff } from '@/lib/cut-off-title'
 
 /** The other server a Home room is on, for the centre title. */
 export interface TopBarRemoteServer {
@@ -137,7 +138,13 @@ export default function TopBarTitle({
               <Slash />
             </>
           )}
-          <span className="truncate text-[var(--color-text-secondary)]" data-testid="top-bar-title-agent">
+          {/* Agent and workspace: the full name on hover when it is cut
+              off, tips on or off. */}
+          <span
+            className="truncate text-[var(--color-text-secondary)]"
+            data-testid="top-bar-title-agent"
+            onMouseEnter={showTitleIfCutOff}
+          >
             {agent}
           </span>
           {branch && (
@@ -146,6 +153,7 @@ export default function TopBarTitle({
               <span
                 className="truncate text-[var(--color-text-primary)] font-medium"
                 data-testid="top-bar-title-branch"
+                onMouseEnter={showTitleIfCutOff}
               >
                 {branch}
               </span>

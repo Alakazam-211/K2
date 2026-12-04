@@ -57,6 +57,7 @@ import { revealInFileManagerLabel } from '@/lib/reveal-label'
 import { copyPathWithToast } from '@/lib/copy-path'
 import { installedEditorsDefaultFirst } from '@/lib/installed-editors'
 import { useTip } from '@/lib/tip'
+import { showTitleIfCutOff } from '@/lib/cut-off-title'
 
 // ── Nav-visible worktrees (DB-backed via workspace.navVisible field) ─────────
 
@@ -106,7 +107,8 @@ export function AgentRowStatus({
 
 // ── Single Workspace Item (worktreeMode === 0) ─────────────────────────────────
 
-const NavWorktreeRow = React.memo(function NavWorktreeRow({
+/** Exported for tests. */
+export const NavWorktreeRow = React.memo(function NavWorktreeRow({
   worktreeId,
   projectId,
   branchName,
@@ -148,7 +150,8 @@ const NavWorktreeRow = React.memo(function NavWorktreeRow({
           <circle cx="4" cy="12" r="1.5" />
           <path d="M4 5.5v5M4 8h6c1.1 0 2-.9 2-2v-.5" />
         </svg>
-        <span className="truncate flex-1">{branchName}</span>
+        {/* The full name on hover when it is cut off, tips on or off. */}
+        <span className="truncate flex-1" onMouseEnter={showTitleIfCutOff}>{branchName}</span>
         {hovered && (
           <button
             className="flex-shrink-0 flex h-4 w-4 items-center justify-center text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)] hover:bg-[var(--color-wash-2)] transition-colors"
@@ -238,6 +241,10 @@ export function AgentRowButton({
   dimmed?: boolean
 }): React.JSX.Element {
   const tip = useTip()
+  // The row's own tip, when it shows (the name's title steps aside for it).
+  const rowTip = tip(title)
+  const onNameEnter = (e: React.MouseEvent<HTMLElement>): void =>
+    rowTip === undefined ? showTitleIfCutOff(e) : e.currentTarget.removeAttribute('title')
   return (
     <button
       className={`w-full flex items-stretch gap-2.5 px-3 py-2 text-left text-sm text-[var(--color-text-primary)] transition-colors ${
@@ -256,13 +263,16 @@ export function AgentRowButton({
       <div className="flex items-center flex-shrink-0">{avatar}</div>
       <div className="flex flex-col justify-center min-w-0 flex-1">
         <div className="flex items-center gap-2 w-full leading-4">
+          {/* The full name on hover when it is cut off, tips on or off,
+              unless the row shows its own tip: that one says what a click
+              does or why it can't, so it is not hidden by the name. */}
           {nameMark ? (
             <span className="flex min-w-0 flex-1 items-center gap-1 leading-4">
-              <span className="truncate leading-4">{name}</span>
+              <span className="truncate leading-4" onMouseEnter={onNameEnter}>{name}</span>
               {nameMark}
             </span>
           ) : (
-            <span className="truncate flex-1 leading-4">{name}</span>
+            <span className="truncate flex-1 leading-4" onMouseEnter={onNameEnter}>{name}</span>
           )}
           <span className="flex items-center">{nameAside}</span>
         </div>

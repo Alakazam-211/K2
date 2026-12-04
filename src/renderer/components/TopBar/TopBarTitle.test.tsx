@@ -6,7 +6,7 @@
 // the switcher draws one (picker label, ellipsis, full name in the tooltip).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createStore } from 'zustand/vanilla'
 
 vi.mock('@/stores/settings', () => ({
@@ -22,6 +22,7 @@ import type { ProjectWithWorkspaces } from '@/stores/projects'
 import type { Room } from '@/stores/room'
 import TopBarTitle, { remoteServerIndicator, roomWorkspaceName, useRoomWorkspaceName } from './TopBarTitle'
 import { SERVER_ICON_PX } from './ServerSwitcher'
+import { useHoverTipsStore } from '@/stores/hover-tips'
 
 const LONG = 'a-really-long-customer-server-name.example.k2.dev'
 const B: ConnectHost = {
@@ -62,6 +63,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  useHoverTipsStore.setState({ shown: true })
   setPoolStatusSource(null)
   useConnectHostStore.setState({ hosts: [], activeHost: 'local' } as never)
 })
@@ -87,6 +89,23 @@ describe('local agent (the window’s server)', () => {
   it('a DM or channel open on Home: nothing, not "No workspace selected"', () => {
     render(<TopBarTitle homeChatOpen />)
     expect(screen.getByTestId('top-bar-title').textContent).toBe('')
+  })
+
+  it('a cut-off agent or branch name shows in full on hover, tips off; a name that fits gets no title', () => {
+    useHoverTipsStore.setState({ shown: false })
+    const agent = 'planning-agent-for-the-acme-and-globex-accounts'
+    const branch = 'feat/a-very-long-branch-name-that-does-not-fit'
+    render(<TopBarTitle agent={agent} branch={branch} />)
+    const hover = (el: HTMLElement, cutOff: boolean): string | null => {
+      Object.defineProperty(el, 'scrollWidth', { configurable: true, value: cutOff ? 400 : 60 })
+      Object.defineProperty(el, 'clientWidth', { configurable: true, value: cutOff ? 120 : 60 })
+      fireEvent.mouseEnter(el)
+      return el.getAttribute('title')
+    }
+    expect(hover(screen.getByTestId('top-bar-title-agent'), true)).toBe(agent)
+    expect(hover(screen.getByTestId('top-bar-title-branch'), true)).toBe(branch)
+    expect(hover(screen.getByTestId('top-bar-title-agent'), false)).toBeNull()
+    expect(hover(screen.getByTestId('top-bar-title-branch'), false)).toBeNull()
   })
 })
 

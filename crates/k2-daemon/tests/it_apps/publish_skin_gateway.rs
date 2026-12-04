@@ -49,8 +49,43 @@ fn http_ex(
     http_host(port, "127.0.0.1", method, path_and_query, body, extra_headers)
 }
 
-/// [`http_ex`] with an explicit `Host` (the published app's host name).
+/// What a page on the App's own origin sends with `extra`: its `Origin`
+/// (`http://<host>` on a loopback Host, else `https://<host>`), added when
+/// `extra` carries the helper's session cookie and names no `Origin` or
+/// `Sec-Fetch-Site` of its own. A browser sends `Origin` on every write and
+/// WebSocket upgrade, and the helper refuses a cookie request without one
+/// (0.47.0). Tests of the refusals pass their own headers, or use
+/// [`http_host_raw`] to send the cookie with nothing else.
+fn with_page_origin(host: &str, extra: &str) -> String {
+    let lines: Vec<&str> = extra.split("\r\n").filter(|l| !l.is_empty()).collect();
+    let has = |name: &str| lines.iter().any(|l| l.to_ascii_lowercase().starts_with(name));
+    let cookie = lines.iter().any(|l| l.to_ascii_lowercase().starts_with("cookie:") && l.contains("k2_skin_ui="));
+    if !cookie || has("origin:") || has("sec-fetch-site:") {
+        return extra.to_string();
+    }
+    let loopback = host.starts_with("127.") || host.starts_with("localhost") || host.starts_with("[::1]");
+    let scheme = if loopback { "http" } else { "https" };
+    format!("{}\r\nOrigin: {scheme}://{host}", lines.join("\r\n"))
+}
+
+/// [`http_ex`] with an explicit `Host` (the published app's host name). A
+/// write carrying the session cookie gets the page's `Origin`
+/// ([`with_page_origin`]), as a browser sends it.
 fn http_host(
+    port: u16,
+    host: &str,
+    method: &str,
+    path_and_query: &str,
+    body: Option<&str>,
+    extra_headers: &str,
+) -> Resp {
+    let write = !matches!(method.to_ascii_uppercase().as_str(), "GET" | "HEAD");
+    let extra = if write { with_page_origin(host, extra_headers) } else { extra_headers.to_string() };
+    http_host_raw(port, host, method, path_and_query, body, &extra)
+}
+
+/// [`http_host`] sending exactly `extra_headers` (no `Origin` added).
+fn http_host_raw(
     port: u16,
     host: &str,
     method: &str,
@@ -912,7 +947,8 @@ async fn publish_run_skin_gateway_login_proxy_stop_boot() {
         let mut ws = StdTcpStream::connect(("127.0.0.1", gport)).expect("ws connect");
         ws.set_read_timeout(Some(Duration::from_secs(5))).ok();
         let up = format!(
-            "GET /cli/sessions/grid HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{cookie}\r\n\r\n"
+            "GET /cli/sessions/grid HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{}\r\n\r\n",
+            with_page_origin("127.0.0.1", &cookie)
         );
         ws.write_all(up.as_bytes()).unwrap();
         ws.flush().ok();
@@ -1105,6 +1141,7 @@ fn try_read_ws_text(stream: &mut StdTcpStream, wait: Duration) -> Option<String>
 
 /// Open the room socket through the helper; returns the stream after 101.
 fn open_room_socket(gport: u16, workspace: &str, cookie: &str) -> StdTcpStream {
+    let cookie = &with_page_origin("127.0.0.1", cookie);
     let mut sock = StdTcpStream::connect(("127.0.0.1", gport)).expect("ws connect");
     sock.set_read_timeout(Some(Duration::from_secs(10)))
         .expect("read timeout");
@@ -1349,6 +1386,7 @@ fn ws_upgrade(port: u16, path_and_query: &str, extra_headers: &str) -> Resp {
     stream
         .set_read_timeout(Some(Duration::from_secs(8)))
         .expect("read timeout");
+    let extra_headers = &with_page_origin("127.0.0.1", extra_headers);
     let extra = if extra_headers.is_empty() {
         String::new()
     } else if extra_headers.ends_with("\r\n") {
@@ -3494,6 +3532,8 @@ async fn publish_run_skin_gateway_me_events_page_recipe() {
             futures_block(async move {
                 let mut req = format!("ws://127.0.0.1:{gport}{pq}").into_client_request().expect("request");
                 req.headers_mut().insert("Cookie", c.parse().expect("header"));
+                // A browser page on the helper's own origin sends it (0.47.0).
+                req.headers_mut().insert("Origin", format!("http://127.0.0.1:{gport}").parse().expect("header"));
                 tokio_tungstenite::connect_async(req).await.expect("through the helper").0
             })
         };
@@ -3767,7 +3807,8 @@ async fn publish_run_skin_gateway_heartbeats_and_socket() {
         sock.set_read_timeout(Some(Duration::from_secs(10)))
             .expect("read timeout");
         let req = format!(
-            "GET /cli/activity/events?workspace={docs} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{cookie}\r\n\r\n"
+            "GET /cli/activity/events?workspace={docs} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{}\r\n\r\n",
+            with_page_origin("127.0.0.1", &cookie)
         );
         sock.write_all(req.as_bytes()).expect("ws write");
         let mut head = Vec::new();
@@ -3812,8 +3853,9 @@ async fn publish_run_skin_gateway_heartbeats_and_socket() {
 /// security-review-app-cookie-csrf-v1 §7 against a real temp daemon: a
 /// state-changing request or socket from another origin is refused by the
 /// helper and the side effect does not happen; the same request from the
-/// app's own origin (or from a non-browser caller with no Origin and no
-/// Sec-Fetch-Site) lands; daemon CORS headers never reach the browser; the
+/// app's own origin lands; one carrying the cookie with no Origin is
+/// refused, while a caller with no cookie passes the origin rule (0.47.0);
+/// daemon CORS headers never reach the browser; the
 /// cookie is Secure with the pass TTL on a non-loopback Host.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn publish_run_skin_gateway_refuses_cross_origin() {
@@ -3974,25 +4016,23 @@ async fn publish_run_skin_gateway_refuses_cross_origin() {
             after.headers
         );
 
-        // Server-caller rule: no Origin and no Sec-Fetch-Site → allowed.
-        let marker2 = format!("server-{}", uuid::Uuid::new_v4());
-        let server = http_host(
-            gport,
-            host,
-            "POST",
-            "/cli/thread/post",
-            Some(&format!(r#"{{"addr":"{handle}","text":"{marker2}"}}"#)),
-            &cookie,
-        );
-        assert_eq!(server.status, 200, "server caller; {}", server.body);
-        let server_conv = json(&server.body)["conversation_id"]
-            .as_str()
-            .expect("server conversation_id")
-            .to_string();
-        assert!(
-            bodies(&server_conv).iter().any(|b| b == &marker2),
-            "server-caller post lands in {server_conv}"
-        );
+        // Rule 5 (0.47.0): a write carrying the session cookie with no
+        // Origin and no Sec-Fetch-Site is refused, and nothing is posted.
+        let marker2 = format!("bare-{}", uuid::Uuid::new_v4());
+        let bare_body = format!(r#"{{"addr":"{handle}","text":"{marker2}"}}"#);
+        let bare = http_host_raw(gport, host, "POST", "/cli/thread/post", Some(&bare_body), &cookie);
+        assert_eq!(bare.status, 403, "cookie with no Origin; {}", bare.body);
+        assert!(bare.body.contains("cross_origin_refused"), "{}", bare.body);
+        for c in [conv.as_str(), before_conv.as_str(), posted_conv.as_str()] {
+            assert!(!bodies(c).iter().any(|b| b.contains(&marker2)), "a refused post must not land in {c}");
+        }
+        // A caller with no cookie and no browser headers (a server caller,
+        // which uses its own token, never the browser's cookie) passes the
+        // origin rule: the helper answers it as not signed in.
+        let server = http_host_raw(gport, host, "POST", "/cli/thread/post", Some(&bare_body), "");
+        assert_eq!(server.status, 401, "cookie-less caller; {}", server.body);
+        assert!(server.body.contains("not logged in") && !server.body.contains("cross_origin"), "{}", server.body);
+        let server_conv = posted_conv.clone();
 
         // Sockets: foreign Origin refused by the helper; own origin 101.
         // The address's current conversation (a skin post may have moved it).
@@ -4145,6 +4185,7 @@ fn guest_frame_until(
 
 /// Open any WebSocket on `port`; returns the stream after 101.
 fn open_socket(port: u16, path_and_query: &str, extra_headers: &str) -> StdTcpStream {
+    let extra_headers = &with_page_origin("127.0.0.1", extra_headers);
     let mut sock = StdTcpStream::connect(("127.0.0.1", port)).expect("ws connect");
     sock.set_read_timeout(Some(Duration::from_secs(10))).expect("read timeout");
     let extra = if extra_headers.is_empty() { String::new() } else { format!("{extra_headers}\r\n") };
@@ -5515,7 +5556,8 @@ async fn publish_run_skin_gateway_hidden_paths() {
         let mut sock = StdTcpStream::connect(("127.0.0.1", gport)).expect("ws connect");
         sock.set_read_timeout(Some(Duration::from_secs(10))).expect("read timeout");
         let req = format!(
-            "GET /cli/fs/events?workspace={docs} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{cookie}\r\n\r\n"
+            "GET /cli/fs/events?workspace={docs} HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{}\r\n\r\n",
+            with_page_origin("127.0.0.1", &cookie)
         );
         sock.write_all(req.as_bytes()).expect("ws write");
         let mut head = Vec::new();

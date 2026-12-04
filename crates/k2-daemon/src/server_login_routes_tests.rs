@@ -79,7 +79,7 @@ fn turning_the_switch_on_needs_the_owners_yes_per_caller() {
     }
     let before = h.changes().len();
     // An Owner login: the body's yes is not enough; it takes the fresh owner
-    // confirm, bound to this switch.
+    // confirm (its own sign-in password), bound to this switch.
     let owner = login_who(Role::Owner);
     let (s, v) = call(&owner, AGENTS_NOPASSWD, json!({ "on": true, "confirm": "yes", "confirmToken": "not-a-token" }));
     assert_eq!(s, 403, "{v}");
@@ -87,7 +87,7 @@ fn turning_the_switch_on_needs_the_owners_yes_per_caller() {
     assert_eq!(h.changes().len(), before, "nothing changed");
     let Who::Login { username, .. } = &owner else { unreachable!() };
     let stamp = Actor::Login { username: username.clone(), role: k2_vault::Role::Owner }.stamp();
-    let tok = vault.confirm.mint(crate::vault_routes::presence::AGENTS_NOPASSWD, Some(crate::vault_routes::presence::AGENTS_NOPASSWD_BINDING), &stamp, "local-auth");
+    let tok = vault.confirm.mint(crate::vault_routes::presence::AGENTS_NOPASSWD, Some(crate::vault_routes::presence::AGENTS_NOPASSWD_BINDING), &stamp, crate::vault_routes::presence::CONNECT_PASSWORD);
     let (s, v) = call(&owner, AGENTS_NOPASSWD, json!({ "on": true, "confirmToken": tok }));
     assert_eq!((s, &v["nopasswd"]), (200, &json!("on")), "{v}");
     // Every change is a row.

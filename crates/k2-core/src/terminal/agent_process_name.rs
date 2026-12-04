@@ -372,7 +372,7 @@ mod tests {
     fn names_are_the_agent_cut_to_sixteen_bytes() {
         assert_eq!(process_name("corvina", None).as_deref(), Some("corvina"));
         assert_eq!(process_name("k2-dexter", Some("review")).as_deref(), Some("k2-dexter.review"));
-        assert_eq!(process_name("K2 Onboarding", None).as_deref(), Some("K2-Onboarders"));
+        assert_eq!(process_name("K2 Onboarders", None).as_deref(), Some("K2-Onboarders"));
         assert_eq!(process_name("k2-onboarders", Some("review")).as_deref(), Some("k2-onboarders.re"));
         assert_eq!(process_name("a/b\\c:d", None).as_deref(), Some("a-b-c-d"));
         assert_eq!(process_name("..hidden", None).as_deref(), Some("hidden"));

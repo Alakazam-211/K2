@@ -1664,6 +1664,9 @@ pub(crate) async fn send_response_with_cookie_and_location(
     // bulletin); the same bytes while the Org Chart is off.
     let fed = crate::org_chart::feed::stamp_tcp(status, body);
     let body: &str = &fed;
+    // 0.47.1: an ended Connect session's refusal says why (`details`).
+    let ended = crate::session_end_stamp::stamp_tcp(status, body);
+    let body: &str = &ended;
     // CORS headers on every response so the Tauri WebView (cross-
     // origin from tauri://localhost or http://localhost:5173 to
     // http://127.0.0.1:<port>) can read the body. Token auth
@@ -1736,6 +1739,8 @@ pub(crate) async fn send_response_with_headers(
     // bulletin); the same bytes while the Org Chart is off.
     let fed = crate::org_chart::feed::stamp_tcp(status, body);
     let body: &str = &fed;
+    let ended = crate::session_end_stamp::stamp_tcp(status, body);
+    let body: &str = &ended;
     let (status, resp) = wire_response(status, ct, body, extra);
     crate::apps::audit::note_response(&status, if status.starts_with("304") { "" } else { body });
     crate::slow_request::note_status(&status);

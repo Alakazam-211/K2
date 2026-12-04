@@ -2417,3 +2417,234 @@ fn two_concurrent_demotions_leave_one_owner() {
         assert_eq!(results.iter().filter(|r| matches!(r, Err(e) if is_last_owner_err(e))).count(), 1, "{results:?}");
     });
 }
+
+// ── 0.47.1 sessionEndReason: every end site records its reason ─────────
+
+/// The recorded reason for `tok`'s session (it must have ended).
+fn end_reason(tok: &str) -> String {
+    match session_end(tok) {
+        Some(e) => e.reason,
+        None => panic!("no session end recorded for this token"),
+    }
+}
+
+/// The recorded kind for `tok`'s session (it must have ended).
+fn end_kind(tok: &str) -> String {
+    match session_end(tok) {
+        Some(e) => e.kind,
+        None => panic!("no session end recorded for this token"),
+    }
+}
+
+/// A phone paired to `user` with install id `device`.
+fn phone(user: &str, device: &str) -> String {
+    let epoch = live_user_epoch(user).expect("live user");
+    create_device_session(user, epoch, device, "Phone", &format!("user:{user}"), true).expect("device session")
+}
+
+/// Set `tok`'s record's creation `created_days_ago` days back and its
+/// expiry `expires_in` from now.
+fn set_times(tok: &str, created_days_ago: i64, expires_in: Duration) {
+    let d = token_digest(tok);
+    update_sessions(|store| {
+        let rec = store.sessions.iter_mut().find(|s| s.token_digest == d).expect("record to move");
+        rec.created_at = Utc::now() - Duration::days(created_days_ago);
+        rec.expires_at = Utc::now() + expires_in;
+        Ok(())
+    })
+    .expect("move record");
+}
+
+#[test]
+fn end_reason_logout_and_unknown_tokens() {
+    with_temp_home(|| {
+        add_user("endlo", "password1").expect("add");
+        let s = create_session("endlo");
+        assert_eq!(session_end(&s), None, "a live session has no end");
+        assert_eq!(logout_session(&s).as_deref(), Some("endlo"));
+        assert_eq!(end_reason(&s), "logged_out");
+        assert_eq!(end_kind(&s), SESSION_KIND_PASSWORD);
+        // Never issued, and not session-shaped: nothing.
+        assert_eq!(session_end(&new_token()), None);
+        assert_eq!(session_end("owner-token"), None);
+        // The file holds the digest, never the token.
+        let raw = std::fs::read_to_string(session_ends_path()).expect("ends file");
+        assert!(!raw.contains(&s), "the token is never written");
+        assert!(raw.contains(&token_digest(&s)), "{raw}");
+    });
+}
+
+#[test]
+fn end_reason_password_changes_end_password_and_device_sessions() {
+    with_temp_home(|| {
+        add_user("endpw", "password1").expect("add");
+        let s = create_session("endpw");
+        let p = phone("endpw", "ios-a");
+        set_password("endpw", "password2").expect("set");
+        assert_eq!(end_reason(&s), "password_changed");
+        assert_eq!((end_reason(&p), end_kind(&p)), ("password_changed".to_string(), SESSION_KIND_DEVICE.to_string()));
+        let s2 = create_session("endpw");
+        let p2 = phone("endpw", "ios-b");
+        assert_eq!(reset_password_vouched("endpw", "password3", true, |_, _| true, "no").expect("reset"), 2);
+        assert_eq!(end_reason(&s2), "password_changed");
+        assert_eq!(end_reason(&p2), "password_changed");
+    });
+}
+
+#[test]
+fn end_reason_role_changes_disable_and_removal() {
+    with_temp_home(|| {
+        add_user("endrole", "password1").expect("add");
+        let s = create_session("endrole");
+        set_role("endrole", Role::Admin).expect("role");
+        assert_eq!(end_reason(&s), "role_changed");
+        // Into Voice & Chat only: the password session stays, phones end.
+        set_role("endrole", Role::Member).expect("role back");
+        let live = create_session("endrole");
+        let p = phone("endrole", "ios-vc");
+        set_role("endrole", Role::VoiceChat).expect("voice chat");
+        assert_eq!(validate_session(&live), Some("endrole".to_string()), "a live role change keeps it");
+        assert_eq!(end_reason(&p), "role_changed");
+
+        add_user("enddis", "password1").expect("add");
+        let d = create_session("enddis");
+        set_disabled("enddis", true).expect("disable");
+        assert_eq!(end_reason(&d), "disabled");
+
+        add_user("endrm", "password1").expect("add");
+        let r = create_session("endrm");
+        let rp = phone("endrm", "ios-rm");
+        remove_user("endrm").expect("remove");
+        assert_eq!(end_reason(&r), "removed");
+        assert_eq!(end_reason(&rp), "removed");
+    });
+}
+
+#[test]
+fn end_reason_kick_unpair_and_other_app_are_revoked() {
+    with_temp_home(|| {
+        add_user("endkick", "password1").expect("add");
+        let s = create_session("endkick");
+        assert_eq!(revoke_user_sessions("endkick"), 1);
+        assert_eq!(end_reason(&s), "revoked");
+        let p = phone("endkick", "ios-k");
+        let id = device_sessions(Some("endkick")).expect("list")[0].id.clone();
+        assert_eq!(revoke_device_session(&id, None).expect("unpair").as_deref(), Some("endkick"));
+        assert_eq!(end_reason(&p), "revoked");
+        let o = create_session_for("endkick", Some("other-brand"));
+        assert_eq!(revoke_other_app_sessions(), 1);
+        assert_eq!(end_reason(&o), "revoked");
+    });
+}
+
+#[test]
+fn end_reason_repair_and_the_twenty_phone_limit() {
+    with_temp_home(|| {
+        add_user("endrep", "password1").expect("add");
+        let first = phone("endrep", "ios-same");
+        let second = phone("endrep", "ios-same");
+        assert_eq!(end_reason(&first), "repaired");
+        assert_eq!(session_end(&second), None, "the new one is live");
+        // 19 more phones fill the 20; the 21st ends the least recently used.
+        for i in 0..19 {
+            phone("endrep", &format!("ios-{i}"));
+        }
+        assert_eq!(device_sessions(Some("endrep")).expect("list").len(), MAX_DEVICE_SESSIONS_PER_USER);
+        // Make `second` the least recently used.
+        set_times(&second, 10, Duration::days(5));
+        let extra = phone("endrep", "ios-extra");
+        assert_eq!(end_reason(&second), "evicted");
+        assert_eq!(session_end(&extra), None);
+        assert_eq!(device_sessions(Some("endrep")).expect("list").len(), MAX_DEVICE_SESSIONS_PER_USER);
+    });
+}
+
+#[test]
+fn end_reason_expiry_tells_expired_unused_and_max_age_apart() {
+    with_temp_home(|| {
+        add_user("endexp", "password1").expect("add");
+        // Presented after expiry (validate reaps it).
+        let s = create_session("endexp");
+        set_times(&s, 8, Duration::seconds(-1));
+        assert_eq!(validate_session(&s), None);
+        assert_eq!(end_reason(&s), "expired");
+        // A phone unused for 30 days, found by the reaper.
+        let unused = phone("endexp", "ios-unused");
+        set_times(&unused, 40, Duration::seconds(-1));
+        // A phone used to its last day: its expiry is 180 days from pairing.
+        let old = phone("endexp", "ios-old");
+        let d = token_digest(&old);
+        update_sessions(|store| {
+            let rec = store.sessions.iter_mut().find(|r| r.token_digest == d).expect("old phone");
+            rec.created_at = Utc::now() - Duration::days(DEVICE_SESSION_MAX_DAYS) - Duration::seconds(5);
+            rec.expires_at = rec.created_at + Duration::days(DEVICE_SESSION_MAX_DAYS);
+            Ok(())
+        })
+        .expect("age phone");
+        let pw = create_session("endexp");
+        set_times(&pw, 8, Duration::seconds(-1));
+        assert_eq!(reap_expired_sessions(), 3);
+        assert_eq!(end_reason(&unused), "unused");
+        assert_eq!(end_reason(&old), "max_age");
+        assert_eq!(end_reason(&pw), "expired");
+    });
+}
+
+#[test]
+fn end_reason_a_stale_record_found_at_use_is_revoked() {
+    with_temp_home(|| {
+        add_user("endstale", "password1").expect("add");
+        let s = create_session("endstale");
+        // An epoch bump with no revoke (the daemon went down in between).
+        update_store(|store| {
+            let u = store.users.iter_mut().find(|u| u.username == "endstale").expect("user");
+            u.token_epoch = u.token_epoch.wrapping_add(1);
+            Ok(())
+        })
+        .expect("bump");
+        assert_eq!(validate_session(&s), None);
+        assert_eq!(end_reason(&s), "revoked");
+    });
+}
+
+#[test]
+fn end_reasons_are_pruned_after_thirty_days() {
+    with_temp_home(|| {
+        add_user("endprune", "password1").expect("add");
+        let a = create_session("endprune");
+        logout_session(&a).expect("logout");
+        assert_eq!(prune_session_ends(), 0, "nothing old yet");
+        assert_eq!(end_reason(&a), "logged_out");
+        age_session_ends_for_test(SESSION_END_KEEP_DAYS + 1);
+        assert_eq!(session_end(&a), None, "past the keep window reads as unknown");
+        assert_eq!(prune_session_ends(), 1);
+        let raw = std::fs::read_to_string(session_ends_path()).expect("ends file");
+        assert!(!raw.contains(&token_digest(&a)), "{raw}");
+    });
+}
+
+#[test]
+fn a_password_sign_in_as_a_phone_is_the_persons_own_pairing() {
+    with_temp_home(|| {
+        add_user("selfphone", "password1").expect("add");
+        let made = create_login_device_session("SelfPhone", "ios-self", "My phone", None).expect("device login");
+        assert_eq!(made.username, "selfphone");
+        let list = device_sessions(Some("selfphone")).expect("list");
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id, made.session_id);
+        assert_eq!(list[0].device_id, "ios-self");
+        assert_eq!(list[0].paired_by.as_deref(), Some("user:selfphone"));
+        assert!(list[0].paired_with_presence, "its own sign-in: no Keep needed");
+        assert!(!list[0].grandfathered);
+        assert!(!device_session_needs_own_pairing(&made.token));
+        assert_eq!(validate_device_session(&made.token), Some(("selfphone".to_string(), made.session_id.clone())));
+        // Signing in again on the same phone replaces it.
+        let again = create_login_device_session("selfphone", "ios-self", "My phone", None).expect("again");
+        assert_eq!(end_reason(&made.token), "repaired");
+        assert_eq!(device_sessions(Some("selfphone")).expect("list").len(), 1);
+        assert_eq!(validate_device_session(&again.token).map(|v| v.0), Some("selfphone".to_string()));
+        // A login that is off gets none.
+        set_disabled("selfphone", true).expect("disable");
+        assert!(create_login_device_session("selfphone", "ios-x", "x", None).is_err());
+    });
+}

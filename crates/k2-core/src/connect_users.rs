@@ -1285,7 +1285,7 @@ fn remove_user_with(username: &str, keep_an_owner: bool) -> Result<(), String> {
         }
         Ok(())
     })?;
-    revoke_user_sessions_of(&username, Some(gone_id.clone()).filter(|i| !i.is_empty()));
+    revoke_user_sessions_of(&username, Some(gone_id.clone()).filter(|i| !i.is_empty()), EndReason::Removed);
     // 0.46.20 (S5): the removed login's lockout counts and known-device
     // passes go with it.
     if let Err(e) = clear_lockout(&username) {
@@ -1343,7 +1343,7 @@ pub fn set_password(username: &str, password: &str) -> Result<(), String> {
         user.must_change_password = false;
         Ok(())
     })?;
-    revoke_user_sessions(&username);
+    revoke_user_sessions_because(&username, EndReason::PasswordChanged);
     // K2SO #620: an owner reset must immediately UNLOCK a stuck user —
     // clear any lockout (failed_count/locked_until) so a correct login
     // succeeds right away. (change_password already clears on success via
@@ -1392,7 +1392,7 @@ pub fn reset_password_vouched(
         }
         Ok(())
     })?;
-    let ended = revoke_user_sessions(&username) + revoke_user_device_sessions(&username);
+    let ended = revoke_user_sessions_because(&username, EndReason::PasswordChanged) + revoke_user_device_sessions_because(&username, EndReason::PasswordChanged);
     let _ = clear_lockout(&username);
     Ok(ended)
 }
@@ -1440,7 +1440,7 @@ fn set_disabled_with(username: &str, disabled: bool, keep_an_owner: bool) -> Res
         Ok(())
     })?;
     if disabled {
-        revoke_user_sessions(&username);
+        revoke_user_sessions_because(&username, EndReason::Disabled);
     }
     // Voice rooms: a disabled login leaves the K2 Admin Space; enabled, it
     // comes back.
@@ -1613,9 +1613,9 @@ pub fn set_role_from(username: &str, role: Role) -> Result<Role, String> {
         Ok(before)
     })?;
     if !role_change_is_live(before, role) {
-        revoke_user_sessions(&username);
+        revoke_user_sessions_because(&username, EndReason::RoleChanged);
     } else if role == Role::VoiceChat && before != Role::VoiceChat {
-        let ended = revoke_user_device_sessions(&username);
+        let ended = revoke_user_device_sessions_because(&username, EndReason::RoleChanged);
         if ended > 0 {
             crate::log_debug!("[connect_users] {username} is Voice & Chat only: {ended} paired phone(s) ended");
         }
@@ -1664,9 +1664,9 @@ pub fn set_role_checked(actor: Role, username: &str, role: Role) -> Result<Role,
 
 fn after_role_change(username: &str, before: Role, role: Role) {
     if !role_change_is_live(before, role) {
-        revoke_user_sessions(username);
+        revoke_user_sessions_because(username, EndReason::RoleChanged);
     } else if role == Role::VoiceChat && before != Role::VoiceChat {
-        let ended = revoke_user_device_sessions(username);
+        let ended = revoke_user_device_sessions_because(username, EndReason::RoleChanged);
         if ended > 0 {
             crate::log_debug!("[connect_users] {username} is Voice & Chat only: {ended} paired phone(s) ended");
         }
@@ -1745,6 +1745,11 @@ pub fn end_sessions_for_factor_change(username: &str) -> Result<usize, String> {
 /// End every paired phone (device session) of `username`; password
 /// sessions stay. Returns how many ended.
 pub fn revoke_user_device_sessions(username: &str) -> usize {
+    revoke_user_device_sessions_because(username, EndReason::Revoked)
+}
+
+/// [`revoke_user_device_sessions`] that records `reason` as why they ended.
+pub fn revoke_user_device_sessions_because(username: &str, reason: EndReason) -> usize {
     let Ok(username) = normalize_username(username) else { return 0 };
     let ids: Vec<String> = match device_sessions(Some(&username)) {
         Ok(v) => v.into_iter().map(|d| d.id).collect(),
@@ -1755,7 +1760,7 @@ pub fn revoke_user_device_sessions(username: &str) -> usize {
     };
     let mut n = 0;
     for id in ids {
-        match revoke_device_session(&id, Some(&username)) {
+        match revoke_device_session_because(&id, Some(&username), reason) {
             Ok(Some(_)) => n += 1,
             Ok(None) => {}
             Err(e) => crate::log_debug!("[connect_users] end device {id} of {username}: {e}"),
@@ -1800,7 +1805,7 @@ pub fn migrate_removed_viewers() -> Result<Vec<String>, String> {
         names
     };
     for name in &migrated {
-        revoke_user_sessions(name);
+        revoke_user_sessions_because(name, EndReason::Disabled);
         crate::auth_audit::record(&crate::auth_audit::AuditEvent::new(
             "role-removed",
             name,
@@ -2182,6 +2187,27 @@ struct SessionStore {
     /// 0.46.20: [`review_owner_token_phones`] ran on this store (once).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     owner_phones_reviewed: bool,
+    /// 0.47.1 (sessionEndReason): why each session this update removes
+    /// ended, by token digest ([`SessionStore::mark_ended`]). Never on
+    /// disk; [`update_sessions_locked`] writes the tombstones
+    /// ([`SessionEndRow`]) from it. A removal with no mark is `revoked`.
+    #[serde(skip)]
+    end_reasons: HashMap<String, EndReason>,
+}
+
+impl SessionStore {
+    /// Note why the session with this digest ended (the first reason
+    /// noted in one update wins).
+    fn mark_ended(&mut self, digest: &str, reason: EndReason) {
+        self.end_reasons.entry(digest.to_string()).or_insert(reason);
+    }
+
+    /// Remove the record at `idx`, noting why it ended.
+    fn end_at(&mut self, idx: usize, reason: EndReason) -> SessionRecord {
+        let rec = self.sessions.remove(idx);
+        self.mark_ended(&rec.token_digest, reason);
+        rec
+    }
 }
 
 impl Default for SessionStore {
@@ -2192,6 +2218,7 @@ impl Default for SessionStore {
             locks: HashMap::new(),
             ended_devices: Vec::new(),
             owner_phones_reviewed: false,
+            end_reasons: HashMap::new(),
         }
     }
 }
@@ -2336,12 +2363,27 @@ fn update_sessions_locked<R>(
     let r = f(&mut store)?;
     note_ended_devices(&mut store, &devices_before);
     let after = serde_json::to_vec(&store).map_err(|e| format!("serialize store: {e}"))?;
-    let mut ended = Vec::new();
+    let mut ended: Vec<String> = Vec::new();
     if before != after {
         save_sessions(&store)?;
         let live: std::collections::HashSet<&str> =
             store.sessions.iter().map(|s| s.token_digest.as_str()).collect();
         ended = digests_before.into_iter().filter(|d| !live.contains(d.as_str())).collect();
+    }
+    if !ended.is_empty() {
+        // 0.47.1 (sessionEndReason): one tombstone per ended session, with
+        // the reason its end site noted (`revoked` when none did).
+        let now = Utc::now();
+        let rows: Vec<SessionEndRow> = ended
+            .iter()
+            .map(|d| SessionEndRow {
+                digest: d.clone(),
+                reason: store.end_reasons.get(d).copied().unwrap_or(EndReason::Revoked).as_wire().to_string(),
+                ended_at: now,
+                kind: if devices_before.contains(d) { SESSION_KIND_DEVICE } else { SESSION_KIND_PASSWORD }.to_string(),
+            })
+            .collect();
+        record_session_ends(rows);
     }
     Ok((r, ended))
 }
@@ -2369,6 +2411,247 @@ fn note_ended_devices(store: &mut SessionStore, devices_before: &[String]) {
         store.ended_devices.sort_by_key(|e| e.ended_at);
         let extra = store.ended_devices.len() - MAX_ENDED_DEVICES;
         store.ended_devices.drain(..extra);
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────
+// Why a session ended (sessionEndReason, 0.47.1)
+// ─────────────────────────────────────────────────────────────────────
+//
+// Every Connect session (a password login's or a paired phone's) that ends
+// leaves a tombstone in `~/.k2/connect-session-ends.json`: the token's
+// SHA-256 digest (never the token), the reason, when, and the kind. A
+// request that presents the ended token keeps today's refusal and gains
+// `details: {reason, endedAt}` (the daemon's `session_end_stamp`). Kept
+// [`SESSION_END_KEEP_DAYS`]; the session reaper prunes it
+// ([`prune_session_ends`]). Its own file, so a downgrade that rewrites
+// `connect-sessions.json` leaves it alone.
+
+/// Why a Connect session ended. The wire words are the phone's contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndReason {
+    /// A password login's session reached its fixed 7 days.
+    Expired,
+    /// A paired phone's session reached 180 days from pairing.
+    MaxAge,
+    /// A paired phone's session went 30 days unused.
+    Unused,
+    PasswordChanged,
+    RoleChanged,
+    Disabled,
+    Removed,
+    /// Ended by someone (a kick, an unpair, the other-brand switch turned
+    /// off), or found stale when used.
+    Revoked,
+    /// The same phone (device id) paired or signed in again.
+    Repaired,
+    /// A person's 21st phone ended their least recently used one.
+    Evicted,
+    LoggedOut,
+    /// Not an end: the pair-again refusal for a phone paired from the owner
+    /// token without the check (the session stays live). Listed so phones
+    /// read one enum; never written as a tombstone.
+    OwnerKeepRequired,
+}
+
+impl EndReason {
+    pub fn as_wire(self) -> &'static str {
+        match self {
+            EndReason::Expired => "expired",
+            EndReason::MaxAge => "max_age",
+            EndReason::Unused => "unused",
+            EndReason::PasswordChanged => "password_changed",
+            EndReason::RoleChanged => "role_changed",
+            EndReason::Disabled => "disabled",
+            EndReason::Removed => "removed",
+            EndReason::Revoked => "revoked",
+            EndReason::Repaired => "repaired",
+            EndReason::Evicted => "evicted",
+            EndReason::LoggedOut => "logged_out",
+            EndReason::OwnerKeepRequired => "owner_keep_required",
+        }
+    }
+}
+
+/// Tombstones are kept this long, then the reaper drops them and the
+/// token answers like one never issued.
+pub const SESSION_END_KEEP_DAYS: i64 = 30;
+/// At most this many tombstones (oldest dropped first).
+pub const MAX_SESSION_ENDS: usize = 4096;
+/// [`SessionEnd::kind`] of a password login's session.
+pub const SESSION_KIND_PASSWORD: &str = "password";
+/// [`SessionEnd::kind`] of a paired phone's (device) session.
+pub const SESSION_KIND_DEVICE: &str = "device";
+const SESSION_ENDS_VERSION: u32 = 1;
+
+/// One ended session on disk. The reason and kind are kept as words so a
+/// newer daemon's reason never makes an older one fail to read the file.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct SessionEndRow {
+    digest: String,
+    reason: String,
+    ended_at: DateTime<Utc>,
+    kind: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SessionEndsFile {
+    version: u32,
+    #[serde(default)]
+    ends: Vec<SessionEndRow>,
+}
+
+/// Why and when a presented token's session ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionEnd {
+    /// An [`EndReason`] wire word.
+    pub reason: String,
+    pub ended_at: DateTime<Utc>,
+    /// [`SESSION_KIND_PASSWORD`] or [`SESSION_KIND_DEVICE`].
+    pub kind: String,
+}
+
+/// Path to `~/.k2/connect-session-ends.json`.
+pub fn session_ends_path() -> PathBuf {
+    config_dir().join("connect-session-ends.json")
+}
+
+fn session_ends_lock() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(())).lock().unwrap_or_else(|p| p.into_inner())
+}
+
+/// Read the tombstones. Missing or empty: none. An unknown version or a
+/// file that won't parse reads as none (a token then just gets no reason).
+fn load_session_ends() -> Vec<SessionEndRow> {
+    let file = session_ends_path();
+    let Ok(raw) = fs::read_to_string(&file) else { return Vec::new() };
+    if raw.trim().is_empty() {
+        return Vec::new();
+    }
+    match serde_json::from_str::<SessionEndsFile>(&raw) {
+        Ok(f) if f.version == SESSION_ENDS_VERSION => f.ends,
+        Ok(f) => {
+            crate::log_debug!("[connect_users] session ends file version {} unknown; ignored", f.version);
+            Vec::new()
+        }
+        Err(e) => {
+            crate::log_debug!("[connect_users] WARN session ends file unreadable: {e}");
+            Vec::new()
+        }
+    }
+}
+
+/// Write the tombstones: temp file + rename, 0600 (as the session store).
+fn save_session_ends(ends: Vec<SessionEndRow>) -> Result<(), String> {
+    let dir = config_dir();
+    fs::create_dir_all(&dir).map_err(|e| format!("mkdir {}: {e}", dir.display()))?;
+    let file = session_ends_path();
+    let tmp = dir.join(format!("connect-session-ends.json.tmp.{}", std::process::id()));
+    let body = serde_json::to_string_pretty(&SessionEndsFile { version: SESSION_ENDS_VERSION, ends })
+        .map_err(|e| format!("serialize session ends: {e}"))?;
+    fs::write(&tmp, body.as_bytes()).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    restrict_mode(&tmp);
+    fs::rename(&tmp, &file).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("rename into place {}: {e}", file.display())
+    })?;
+    restrict_mode(&file);
+    Ok(())
+}
+
+/// Drop rows past [`SESSION_END_KEEP_DAYS`] and over [`MAX_SESSION_ENDS`]
+/// (oldest first). Returns how many went.
+fn trim_session_ends(ends: &mut Vec<SessionEndRow>, now: DateTime<Utc>) -> usize {
+    let before = ends.len();
+    let cutoff = now - Duration::days(SESSION_END_KEEP_DAYS);
+    ends.retain(|e| e.ended_at > cutoff);
+    if ends.len() > MAX_SESSION_ENDS {
+        ends.sort_by_key(|e| e.ended_at);
+        let extra = ends.len() - MAX_SESSION_ENDS;
+        ends.drain(..extra);
+    }
+    before - ends.len()
+}
+
+/// Add tombstones (a digest already there keeps its first reason). Never
+/// fatal to the session change that ended them: a write failure is logged.
+fn record_session_ends(rows: Vec<SessionEndRow>) {
+    if rows.is_empty() {
+        return;
+    }
+    let _g = session_ends_lock();
+    let mut ends = load_session_ends();
+    for row in rows {
+        if !ends.iter().any(|e| e.digest == row.digest) {
+            ends.push(row);
+        }
+    }
+    trim_session_ends(&mut ends, Utc::now());
+    if let Err(e) = save_session_ends(ends) {
+        crate::log_debug!("[connect_users] WARN session end reasons not saved: {e}");
+    }
+}
+
+/// The session reaper's step: drop tombstones older than
+/// [`SESSION_END_KEEP_DAYS`]. Returns how many went; rewrites the file only
+/// when one did.
+pub fn prune_session_ends() -> usize {
+    let _g = session_ends_lock();
+    let mut ends = load_session_ends();
+    let gone = trim_session_ends(&mut ends, Utc::now());
+    if gone > 0 {
+        if let Err(e) = save_session_ends(ends) {
+            crate::log_debug!("[connect_users] WARN session end reasons not pruned: {e}");
+            return 0;
+        }
+    }
+    gone
+}
+
+/// Why and when `token`'s session ended, when it is a session token that
+/// ended within [`SESSION_END_KEEP_DAYS`]. `None` for anything else: a live
+/// session, a token never issued, a pruned tombstone, any other credential.
+/// Read-only.
+pub fn session_end(token: &str) -> Option<SessionEnd> {
+    if !looks_like_session_token(token) {
+        return None;
+    }
+    let presented = token_digest(token);
+    let cutoff = Utc::now() - Duration::days(SESSION_END_KEEP_DAYS);
+    let mut found = None;
+    for e in load_session_ends() {
+        let eq: bool = e.digest.as_bytes().ct_eq(presented.as_bytes()).into();
+        if eq && e.ended_at > cutoff {
+            found = Some(SessionEnd { reason: e.reason, ended_at: e.ended_at, kind: e.kind });
+        }
+    }
+    found
+}
+
+/// Test seam: move every tombstone's end time back `days` (to reach the
+/// reaper's keep window in tests).
+#[cfg(any(test, feature = "test-util"))]
+pub fn age_session_ends_for_test(days: i64) {
+    let _g = session_ends_lock();
+    let mut ends = load_session_ends();
+    for e in ends.iter_mut() {
+        e.ended_at -= Duration::days(days);
+    }
+    save_session_ends(ends).expect("save aged session ends");
+}
+
+/// The reason an expired record ended: a password login's fixed days
+/// (`expired`), or for a phone, 180 days from pairing (`max_age`) or 30 days
+/// unused (`unused`).
+fn expiry_reason(rec: &SessionRecord) -> EndReason {
+    if rec.device.is_none() {
+        EndReason::Expired
+    } else if rec.expires_at >= rec.created_at + Duration::days(DEVICE_SESSION_MAX_DAYS) {
+        EndReason::MaxAge
+    } else {
+        EndReason::Unused
     }
 }
 
@@ -2861,7 +3144,8 @@ fn lookup_session(token: &str) -> Lookup {
 
         // Expired? Reap + reject.
         if store.sessions[idx].expires_at <= now {
-            store.sessions.remove(idx);
+            let reason = expiry_reason(&store.sessions[idx]);
+            store.end_at(idx, reason);
             *why = PushReason::SessionExpired;
             return Ok(gone);
         }
@@ -2873,7 +3157,8 @@ fn lookup_session(token: &str) -> Lookup {
         // (None), disabled, or whose epoch advanced (password/role/disable
         // change, or an explicit logout-everywhere) — EVEN while the daemon
         // was down — is rejected and the stale record deleted.
-        match user_auth_state_role(&username) {
+        let state = user_auth_state_role(&username);
+        match state {
             Some((disabled, current_epoch, role)) if !disabled && current_epoch == record_epoch => {
                 let rec = &mut store.sessions[idx];
                 if rec.device.is_some() {
@@ -2890,7 +3175,15 @@ fn lookup_session(token: &str) -> Lookup {
                 }))
             }
             _ => {
-                store.sessions.remove(idx);
+                // Normally the end site (password change, disable, removal…)
+                // already ended the record with its own reason; this is the
+                // boot-race backstop, which can only tell these apart.
+                let reason = match state {
+                    None => EndReason::Removed,
+                    Some((true, _, _)) => EndReason::Disabled,
+                    Some(_) => EndReason::Revoked,
+                };
+                store.end_at(idx, reason);
                 *why = PushReason::Revoked;
                 Ok(gone)
             }
@@ -3090,6 +3383,9 @@ pub fn create_device_session_from(
             }
             !same
         });
+        for d in &ended {
+            store.mark_ended(d, EndReason::Repaired);
+        }
         loop {
             let oldest = store
                 .sessions
@@ -3102,13 +3398,46 @@ pub fn create_device_session_from(
                 break;
             }
             let Some(&(idx, _)) = oldest.iter().min_by_key(|(_, e)| *e) else { break };
-            ended.push(store.sessions.remove(idx).token_digest);
+            ended.push(store.end_at(idx, EndReason::Evicted).token_digest);
         }
         store.sessions.push(record);
         Ok(ended)
     })?;
     logins_ended(&ended, (!ended.is_empty()).then(|| ended_person(&username, None)));
     Ok(token)
+}
+
+/// A device session minted by a password sign-in (0.47.1, loginAsDevice).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginDevice {
+    pub token: String,
+    pub username: String,
+    /// The device session's id (what revoke takes).
+    pub session_id: String,
+}
+
+/// 0.47.1 (loginAsDevice): `POST /cli/auth/login` with `device` mints the
+/// same device session a pairing code's redeem does
+/// ([`create_device_session_from`]): the same install id ends its earlier
+/// session (`repaired`), and it counts toward
+/// [`MAX_DEVICE_SESSIONS_PER_USER`] (`evicted`). The caller has just checked
+/// the password, so it is the person's own sign-in: `paired_by` is
+/// `user:<login>` with the person's own check, and the owner never has to
+/// Keep it. `device_id` and `device_name` are already validated.
+pub fn create_login_device_session(
+    username: &str,
+    device_id: &str,
+    device_name: &str,
+    other_app: Option<&str>,
+) -> Result<LoginDevice, String> {
+    let username = normalize_username(username)?;
+    let epoch = live_user_epoch(&username).ok_or_else(|| format!("the login '{username}' is gone or turned off"))?;
+    let from = PairedFrom { with_presence: true, other_app: other_app.map(str::to_string) };
+    let token = create_device_session_from(&username, epoch, device_id, device_name, &format!("user:{username}"), &from)?;
+    match validate_device_session(&token) {
+        Some((username, session_id)) => Ok(LoginDevice { token, username, session_id }),
+        None => Err("the new device session did not validate".to_string()),
+    }
 }
 
 /// The live device session `token` names: `(username, session id)`.
@@ -3295,6 +3624,11 @@ pub fn device_sessions(username: Option<&str>) -> Result<Vec<DeviceSessionView>,
 /// session ended, `None` when there is no such device session (or it is
 /// someone else's).
 pub fn revoke_device_session(id: &str, only_user: Option<&str>) -> Result<Option<String>, String> {
+    revoke_device_session_because(id, only_user, EndReason::Revoked)
+}
+
+/// [`revoke_device_session`] that records `reason` as why it ended.
+fn revoke_device_session_because(id: &str, only_user: Option<&str>, reason: EndReason) -> Result<Option<String>, String> {
     let id = id.trim();
     if id.is_empty() {
         return Ok(None);
@@ -3307,7 +3641,7 @@ pub fn revoke_device_session(id: &str, only_user: Option<&str>) -> Result<Option
         let pos = store.sessions.iter().position(|s| {
             s.device.is_some() && s.session_id == id && only.as_ref().is_none_or(|u| *u == s.username)
         });
-        Ok(pos.map(|i| store.sessions.remove(i)))
+        Ok(pos.map(|i| store.end_at(i, reason)))
     })?;
     Ok(removed.map(|rec| {
         logins_ended(std::slice::from_ref(&rec.token_digest), Some(ended_person(&rec.username, None)));
@@ -3323,12 +3657,18 @@ pub fn revoke_device_session(id: &str, only_user: Option<&str>) -> Result<Option
 /// delete is ever raced). Returns how many records were deleted (the
 /// kick route reports it as `revokedSessions`).
 pub fn revoke_user_sessions(username: &str) -> usize {
-    revoke_user_sessions_of(username, None)
+    revoke_user_sessions_because(username, EndReason::Revoked)
 }
 
-/// [`revoke_user_sessions`] with the account's id when the caller knows it
-/// (a removed account's row is already gone).
-fn revoke_user_sessions_of(username: &str, user_id: Option<String>) -> usize {
+/// [`revoke_user_sessions`] that records `reason` as why they ended (0.47.1,
+/// sessionEndReason).
+pub fn revoke_user_sessions_because(username: &str, reason: EndReason) -> usize {
+    revoke_user_sessions_of(username, None, reason)
+}
+
+/// [`revoke_user_sessions_because`] with the account's id when the caller
+/// knows it (a removed account's row is already gone).
+fn revoke_user_sessions_of(username: &str, user_id: Option<String>, reason: EndReason) -> usize {
     let target = normalize_username(username).unwrap_or_else(|_| username.to_string());
     let removed: Vec<String> = update_sessions_because(PushReason::Revoked, |store, _| {
         let mut gone = Vec::new();
@@ -3340,6 +3680,9 @@ fn revoke_user_sessions_of(username: &str, user_id: Option<String>) -> usize {
                 true
             }
         });
+        for d in &gone {
+            store.mark_ended(d, reason);
+        }
         Ok(gone)
     })
     .unwrap_or_default();
@@ -3495,7 +3838,7 @@ pub fn logout_session(token: &str) -> Option<String> {
         }
         match found {
             Some((idx, username)) => {
-                store.sessions.remove(idx);
+                store.end_at(idx, EndReason::LoggedOut);
                 Ok(Some(username))
             }
             None => Ok(None),
@@ -3517,7 +3860,17 @@ pub fn reap_expired_sessions() -> usize {
     let now = Utc::now();
     update_sessions_because(PushReason::SessionExpired, |store, _| {
         let before = store.sessions.len();
-        store.sessions.retain(|s| s.expires_at > now);
+        let mut gone = Vec::new();
+        store.sessions.retain(|s| {
+            let live = s.expires_at > now;
+            if !live {
+                gone.push((s.token_digest.clone(), expiry_reason(s)));
+            }
+            live
+        });
+        for (d, reason) in gone {
+            store.mark_ended(&d, reason);
+        }
         Ok(before - store.sessions.len())
     })
     .unwrap_or(0)

@@ -1149,6 +1149,23 @@ pub const FEATURE_DEVICE_PAIR_CHECK: &str = "device-pair-check-v1";
 /// `retryAfterSecs`) and `password_unchanged` (400). No SQL migration.
 pub const FEATURE_COMPANION_PASSWORD_TICKET: &str = "companion-password-ticket-v1";
 
+/// 0.47.1: a request with a Connect session token that ended (a password
+/// login's or a paired phone's) keeps its status and error text and gains
+/// `details: {reason, endedAt}` (also in `error.details` when `error` is an
+/// object), `/cli/auth/whoami` included. Reasons: `expired`, `max_age`,
+/// `unused`, `password_changed`, `role_changed`, `disabled`, `removed`,
+/// `revoked`, `repaired`, `evicted`, `logged_out` (and the existing
+/// `owner_keep_required` pair-again refusal). Kept 30 days; a token never
+/// issued, or older, gets none. No SQL migration
+/// (`~/.k2/connect-session-ends.json`).
+pub const FEATURE_SESSION_END_REASON: &str = "sessionEndReason";
+
+/// 0.47.1: `POST /cli/auth/login {username, password, device: {id, name}}`
+/// mints a device session as a pairing code's redeem would (30 days from
+/// last use, 180 at most, 20 per person, the same id replaces its earlier
+/// one) and answers in the pair reply's shape. Without `device`, unchanged.
+pub const FEATURE_LOGIN_AS_DEVICE: &str = "loginAsDevice";
+
 /// One live Thread stream across rooms (app-room-stream, 0.46.3):
 /// `WS /cli/thread/stream?rooms=all|<ids>` for an App pass (helper, link,
 /// main port) or a login, frames in the inbox stream format
@@ -1468,6 +1485,9 @@ pub fn features() -> Vec<&'static str> {
     out.push(FEATURE_COMPANION_PAIRING);
     out.push(FEATURE_DEVICE_PAIR_CHECK);
     out.push(FEATURE_COMPANION_PASSWORD_TICKET);
+    // 0.47.1: why a session ended, and a password sign-in as a phone.
+    out.push(FEATURE_SESSION_END_REASON);
+    out.push(FEATURE_LOGIN_AS_DEVICE);
     out.push(FEATURE_FILES_DOWNLOAD);
     // 0.46.9: resumable uploads, download tokens and the transfer door.
     out.push(crate::transfer_routes::FEATURE);
@@ -1802,6 +1822,9 @@ mod tests {
                 // 0.46.20: a phone paired without the check, and Keep.
                 "device-pair-check-v1",
                 "companion-password-ticket-v1",
+                // 0.47.1: why a session ended; a password sign-in as a phone.
+                "sessionEndReason",
+                "loginAsDevice",
                 "files-download-v1",
                 "transfers-v1",
                 "product-feedback-v1",

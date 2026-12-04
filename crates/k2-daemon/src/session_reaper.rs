@@ -56,6 +56,13 @@ async fn run() {
         if reaped > 0 {
             log_debug!("[session-reaper] evicted {reaped} expired connect session(s)");
         }
+        // 0.47.1 (sessionEndReason): why-ended tombstones go after 30 days.
+        let pruned = tokio::task::spawn_blocking(k2_core::connect_users::prune_session_ends)
+            .await
+            .unwrap_or(0);
+        if pruned > 0 {
+            log_debug!("[session-reaper] dropped {pruned} session end reason(s) past 30 days");
+        }
         // 0.46.3: a phone push registration ends with its login. Ending a
         // session already drops its rows; this sweep is the backstop for
         // logins that ended without an end event (a reset session file, an

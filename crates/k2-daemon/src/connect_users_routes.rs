@@ -902,6 +902,57 @@ struct LoginReq {
     /// (`cross_brand_clients::login_gate`).
     #[serde(default)]
     app: Option<String>,
+    /// 0.47.1 (loginAsDevice): `{id, name}` makes this sign-in a device
+    /// session, as a pairing code's redeem would. Kept raw so a malformed
+    /// one is a 400 (never the generic 401 a malformed body gets).
+    #[serde(default)]
+    device: Option<serde_json::Value>,
+}
+
+/// The phone a device login names, checked (0.47.1, loginAsDevice).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoginDeviceField {
+    pub id: String,
+    pub name: String,
+}
+
+/// `device` from a login body: absent or `null` = `Ok(None)` (today's
+/// login). `id`: 1 to 128 of `[A-Za-z0-9._:-]` (pairing's rule); `name`: a
+/// string of at most 80 characters once trimmed, cleaned of control and
+/// bidi characters (pairing's F7 rule; empty or absent = `Phone`). `Err` is
+/// the 400's text.
+pub fn parse_login_device(v: Option<&serde_json::Value>) -> Result<Option<LoginDeviceField>, String> {
+    let Some(v) = v.filter(|v| !v.is_null()) else { return Ok(None) };
+    let Some(o) = v.as_object() else {
+        return Err("device must be an object {id, name}".to_string());
+    };
+    let name = match o.get("name") {
+        None | Some(serde_json::Value::Null) => "",
+        Some(serde_json::Value::String(s)) => s.trim(),
+        Some(_) => return Err("device.name must be a string".to_string()),
+    };
+    let max = k2_core::connect_device_pairing::MAX_NAME_CHARS;
+    if name.chars().count() > max {
+        return Err(format!("device.name must be at most {max} characters"));
+    }
+    let id = match o.get("id") {
+        Some(serde_json::Value::String(s)) => s.trim(),
+        Some(serde_json::Value::Null) | None => "",
+        Some(_) => return Err("device.id must be a string".to_string()),
+    };
+    let max_id = k2_core::skin::app_login::MAX_DEVICE_ID_LEN;
+    if id.is_empty() || id.len() > max_id {
+        return Err(format!("device.id must be 1 to {max_id} characters"));
+    }
+    if !id.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-')) {
+        return Err("device.id may contain only letters, digits, '.', '_', ':' and '-'".to_string());
+    }
+    Ok(Some(LoginDeviceField { id: id.to_string(), name: k2_core::connect_device_pairing::clean_device_name(name) }))
+}
+
+/// 400 for a bad `device` on a login (before any password check).
+fn bad_login_device(e: &str) -> CliResponse {
+    crate::connect_device_routes::refusal("400 Bad Request", "usage", &format!("{e}: send device {{id, name}} with id 1 to 128 of letters, digits, '.', '_', ':' or '-' and a name of at most 80 characters"))
 }
 
 /// Generic 401 for a failed login. Deliberately does NOT distinguish
@@ -931,6 +982,10 @@ fn login_failed() -> CliResponse {
 /// the dispatcher to also set the HttpOnly `k2_session` cookie — same
 /// connect-users session token as the JSON `token` field; never the
 /// owner daemon token. See PRD hosted-web-client §2.3 / §9.2.
+///
+/// 0.47.1 (loginAsDevice): with `device: {id, name}` the login mints a
+/// phone's device session instead (the pair redeem's rules and answer
+/// shape; never a cookie). Without it, the answer is byte-identical.
 ///
 /// The dispatcher adds a small fixed delay before returning THIS response
 /// when it's a 401, to blunt online brute force (richer rate-limiting is
@@ -982,7 +1037,7 @@ pub fn handle_login_from(body: &[u8], ip: Option<&str>, known_for: Option<&str>)
 /// before this, counts it like any login. A login the gate lets through
 /// meets the lockout exactly as any other.
 pub fn handle_login_via(body: &[u8], ip: Option<&str>, known_for: Option<&str>, via_edge: bool) -> LoginReply {
-    handle_login_at(body, ip, known_for, via_edge, "local")
+    handle_login_full(body, ip, known_for, via_edge, false, "local")
 }
 
 /// [`handle_login_via`] with the ingress the request came in on (`edge`,
@@ -993,6 +1048,18 @@ pub fn handle_login_via(body: &[u8], ip: Option<&str>, known_for: Option<&str>, 
 /// second step, then the session (restricted when the password must
 /// change).
 pub fn handle_login_at(body: &[u8], ip: Option<&str>, known_for: Option<&str>, via_edge: bool, ingress: &str) -> LoginReply {
+    handle_login_full(body, ip, known_for, via_edge, false, ingress)
+}
+
+/// [`handle_login_at`] that also knows whether the request is shaped like
+/// a browser page's (`browser_shaped`: an `Origin` other than the Tauri
+/// webview's, or `Sec-Fetch-*` with no `Origin`; the edge's own markers
+/// are not). Only a login with `device` (0.47.1, loginAsDevice) reads it:
+/// like a pairing code's redeem (F5), it is refused from a browser page.
+/// A login that owes the second step (M1) gets `mfaRequired` whether or
+/// not it names a device: no device session is minted before the second
+/// step, and the verify answers with an ordinary session.
+pub fn handle_login_full(body: &[u8], ip: Option<&str>, known_for: Option<&str>, via_edge: bool, browser_shaped: bool, ingress: &str) -> LoginReply {
     let req: LoginReq = match serde_json::from_slice(body) {
         // A malformed body is an auth failure, not a 400 — don't help an
         // attacker probe the parser separately from the credential check.
@@ -1005,6 +1072,24 @@ pub fn handle_login_at(body: &[u8], ip: Option<&str>, known_for: Option<&str>, v
             }
         }
     };
+    // 0.47.1 (loginAsDevice): a bad `device` is a 400 and a browser page's
+    // device login a 403, both before any password check (neither counts
+    // toward the lockout; the dispatcher's throttle already counted it).
+    let device = match parse_login_device(req.device.as_ref()) {
+        Ok(d) => d,
+        Err(e) => return LoginReply { response: bad_login_device(&e), user: req.username, outcome: "rejected" },
+    };
+    if device.is_some() && browser_shaped {
+        return LoginReply {
+            response: crate::connect_device_routes::refusal(
+                "403 Forbidden",
+                "device_pairing_not_from_browser",
+                "a phone's device sign-in is made by the Companion app, not a web page: sign in without device, or from the app",
+            ),
+            user: req.username,
+            outcome: "rejected",
+        };
+    }
     // Route every credential check through the brute-force lockout gate
     // (k2_core::signin_guard: 5 wrong tries per login and address in 15
     // minutes, 20 per login from anywhere, 30 per address). A name with
@@ -1078,6 +1163,9 @@ pub fn handle_login_at(body: &[u8], ip: Option<&str>, known_for: Option<&str>, v
         let outcome = if r.status.starts_with("200") { "mfa_required" } else { "mfa_unavailable" };
         return LoginReply { response: r, user: req.username, outcome };
     }
+    if let Some(device) = device {
+        return LoginReply { response: device_login_response(&username, &device, other), user: req.username, outcome: "ok" };
+    }
     LoginReply { response: signed_in_reply(&username, other), user: req.username, outcome: "ok" }
 }
 
@@ -1103,6 +1191,40 @@ pub fn signed_in_reply(username: &str, other: Option<&str>) -> CliResponse {
         "mustChangePassword": must_change,
     });
     // 0.46.18: a temporary password's restricted session says what to do.
+    if must_change {
+        body["hint"] = serde_json::Value::String(TEMPORARY_PASSWORD_HINT.to_string());
+    }
+    CliResponse::ok_json(body.to_string())
+}
+
+/// 0.47.1 (loginAsDevice): mint the device session for a login whose
+/// password just checked out, and answer in the pair redeem's shape
+/// (`connect_device_routes::handle_pair`). A login that must change its
+/// password gets its device session anyway, restricted like today's login
+/// session (`session_password_gate`), with `mustChangePassword: true` and
+/// the same `hint`; the change ends it (`password_changed`), and the phone
+/// signs in again. A store write failure is a 500: a phone credential that
+/// would not survive a restart is not handed out.
+fn device_login_response(username: &str, device: &LoginDeviceField, other_app: Option<&str>) -> CliResponse {
+    let made = match connect_users::create_login_device_session(username, &device.id, &device.name, other_app) {
+        Ok(m) => m,
+        Err(e) => return CliResponse::internal_error(e),
+    };
+    let now = chrono::Utc::now();
+    let role = connect_users::role_for_user(&made.username).map(|r| r.as_wire()).unwrap_or("member");
+    let must_change = connect_users::must_change_password(&made.username);
+    let mut body = serde_json::json!({
+        "ok": true,
+        "token": made.token,
+        "username": made.username,
+        "role": role,
+        "expiresAt": (now + chrono::Duration::days(connect_users::DEVICE_SESSION_TTL_DAYS)).to_rfc3339(),
+        "maxExpiresAt": (now + chrono::Duration::days(connect_users::DEVICE_SESSION_MAX_DAYS)).to_rfc3339(),
+        "slidingDays": connect_users::DEVICE_SESSION_TTL_DAYS,
+        "maxDays": connect_users::DEVICE_SESSION_MAX_DAYS,
+        "mustChangePassword": must_change,
+        "device": { "sessionId": made.session_id, "id": device.id, "name": device.name },
+    });
     if must_change {
         body["hint"] = serde_json::Value::String(TEMPORARY_PASSWORD_HINT.to_string());
     }

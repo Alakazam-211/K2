@@ -1068,7 +1068,9 @@ pub async fn dispatch(mut stream: TcpStream, state: crate::DaemonState, ingress:
     };
     // A′: each request's pass fence lives in this connection's scope; the
     // unread-request probe ([`super::answer_probe`]) lives in it too.
-    super::pass_gate::scope(crate::fs_scope::scope(crate::slow_request::scope(crate::response_wire::scope(crate::agent_walls_owner_token::conn_scope(super::answer_probe::scope(async move {
+    // 0.47.1: and the request's session token, for an ended session's
+    // refusal details ([`crate::session_end_stamp`]).
+    super::pass_gate::scope(crate::fs_scope::scope(crate::slow_request::scope(crate::response_wire::scope(crate::agent_walls_owner_token::conn_scope(super::answer_probe::scope(crate::session_end_stamp::scope(async move {
         let mut requests_served: u32 = 0;
         loop {
             // Idle keep-alive wait: not request time (slow_request).
@@ -1078,6 +1080,7 @@ pub async fn dispatch(mut stream: TcpStream, state: crate::DaemonState, ingress:
             super::pass_gate::set_fenced(false);
             crate::fs_scope::reset();
             crate::response_wire::reset();
+            crate::session_end_stamp::reset();
             super::answer_probe::start(&[]);
             let mut answered_head = Vec::new();
             // The request's future is boxed before the session writer's scope
@@ -1119,7 +1122,7 @@ pub async fn dispatch(mut stream: TcpStream, state: crate::DaemonState, ingress:
                 }
             }
         }
-    }))))))
+    })))))))
     .await
 }
 
@@ -1485,6 +1488,9 @@ async fn handle_one_request(
     // a signature change. Preference: Bearer > ?token= > k2_session cookie.
     // `cookie_only` drives the CSRF gate below.
     let (query, cookie_only) = super::http::effective_auth_query(query, &req, request_secure);
+    // 0.47.1 (sessionEndReason): every answer from here on to an ended
+    // session's token can say why it ended.
+    crate::session_end_stamp::note(&query);
     // Own the header blob for the CSRF gate (needs header re-check after
     // path is known) and for login web-mode detection.
     let headers_blob = req.to_string();
@@ -5094,11 +5100,17 @@ async fn handle_one_request(
             };
             // Peek the optional body `web: true` flag before the body is
             // moved into spawn_blocking (header already captured above).
-            let web_from_body = serde_json::from_slice::<serde_json::Value>(&body_bytes)
-                .ok()
+            let peeked = serde_json::from_slice::<serde_json::Value>(&body_bytes).ok();
+            let web_from_body = peeked
+                .as_ref()
                 .and_then(|v| v.get("web").and_then(|w| w.as_bool()))
                 .unwrap_or(false);
             let web_mode = web_client_header || web_from_body;
+            // 0.47.1 (loginAsDevice): a device login never sets the
+            // `k2_session` cookie (a phone's credential is a Bearer, as a
+            // pair's), and a browser page's one is refused (F5).
+            let device_login = peeked.as_ref().and_then(|v| v.get("device")).is_some_and(|d| !d.is_null());
+            let browser_shaped = super::http::pair_request_is_browser_shaped(&headers_blob);
             // T1 — per-IP cap AFTER the 144 unsigned-tunnel 404, BEFORE
             // argon2. Loopback is skipped (T3). LAN keys on the peer;
             // attested tunnel on the edge-signed IP; `any`-mode unattested
@@ -5174,7 +5186,7 @@ async fn handle_one_request(
             // argon2 verify is slow + happens regardless of outcome
             // (anti-enumeration) — spawn_blocking off the accept loop.
             let reply = crate::rt::spawn_blocking(move || {
-                crate::connect_users_routes::handle_login_at(&body_bytes, lock_ip.as_deref(), known.as_deref(), via_edge, &login_ingress)
+                crate::connect_users_routes::handle_login_full(&body_bytes, lock_ip.as_deref(), known.as_deref(), via_edge, browser_shaped, &login_ingress)
             })
             .await
             .unwrap_or_else(|e| crate::connect_users_routes::LoginReply {
@@ -5219,7 +5231,7 @@ async fn handle_one_request(
             }
             // Retry-After on a lock; on a 200 the known-device cookie, and
             // in web mode the k2_session cookie (the JSON `token`).
-            let extra = crate::signin_lock::connect_login_headers(&r, web_mode, request_secure);
+            let extra = crate::signin_lock::connect_login_headers(&r, web_mode && !device_login, request_secure);
             super::http::send_response_with_headers(
                 &mut *stream,
                 r.status,

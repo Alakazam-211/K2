@@ -321,7 +321,13 @@ case "$out" in '{'*'"stillGrantedBy": ["/etc/sudoers.d/90-cloud-init-users"]'*) 
 set +e
 out="$(k2s sudo -V 2>"$WORK/err")"; rc=$?
 set -e
-case "$out" in *"Sudo version"*) pass "pass-through runs /usr/bin/sudo with the same words" ;; *) bad "pass-through ($rc): $out $(cat "$WORK/err")" ;; esac
+# Under no_new_privs (a K2 Compute job) the real sudo refuses before it
+# reads its words, with its own line: that line proves it ran just as well.
+if grep -qE '^NoNewPrivs:[[:space:]]+1$' /proc/self/status 2>/dev/null; then
+    case "$(cat "$WORK/err")" in *'sudo: The "no new privileges" flag is set'*) pass "pass-through runs /usr/bin/sudo (no_new_privs here: sudo's own refusal)" ;; *) bad "pass-through under no_new_privs ($rc): $out $(cat "$WORK/err")" ;; esac
+else
+    case "$out" in *"Sudo version"*) pass "pass-through runs /usr/bin/sudo with the same words" ;; *) bad "pass-through ($rc): $out $(cat "$WORK/err")" ;; esac
+fi
 case "$(cat "$WORK/err")" in *"logged"*) pass "pass-through prints the notice" ;; *) bad "pass-through notice: $(cat "$WORK/err")" ;; esac
 
 # ── server-login ─────────────────────────────────────────────────────

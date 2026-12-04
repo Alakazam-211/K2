@@ -17,6 +17,10 @@
 //!      takes focus, and a Thread line with the file's link; another person
 //!      is 403 `doc_open_for_other_person` (the `docs.open-for` card) and
 //!      nothing is opened.
+//!   4b. The `docs.open-for` card is Admin tier: no card while the agent's
+//!      Admin-permission-cards toggle is off; on, the refusal teaches it, the
+//!      card shows `cardTier: admin`, the owner's Allow opens the tab for that
+//!      person, and the answer's audit row is `tier: admin`.
 //!   5. `doc view --out`: PNG and SVG through the core's render; `--region`
 //!      and `--as <person>` (the region that person's tab published with
 //!      `/cli/docs/view`) reach the core; nobody viewing is 404; a type that
@@ -188,6 +192,16 @@ fn b64(v: &J) -> Vec<u8> {
     base64::engine::general_purpose::STANDARD.decode(s).unwrap_or_else(|e| panic!("bytesB64: {e}: {v}"))
 }
 
+/// The object with `"id": id` that carries `cardTier`, anywhere in `v`.
+fn find_card<'a>(v: &'a J, id: &str) -> Option<&'a J> {
+    match v {
+        J::Object(o) if o.get("id").and_then(J::as_str) == Some(id) && o.contains_key("cardTier") => Some(v),
+        J::Object(o) => o.values().find_map(|x| find_card(x, id)),
+        J::Array(a) => a.iter().find_map(|x| find_card(x, id)),
+        _ => None,
+    }
+}
+
 /// A PNG's width and height from its IHDR.
 fn png_size(b: &[u8]) -> (u32, u32) {
     assert!(b.starts_with(b"\x89PNG\r\n\x1a\n"), "a PNG: {:?}", &b[..b.len().min(8)]);
@@ -332,6 +346,53 @@ async fn an_agent_builds_a_live_doc_its_person_watches() {
     assert_eq!((st, code(&refused)), (403, "doc_open_for_other_person"), "another person is a card: {refused}");
     assert_eq!(refused["error"]["person"].as_str(), Some("alice"), "{refused}");
     assert!(open_docs(&mut rx, 800).await.is_empty(), "nothing opened for alice");
+    assert!(refused.get("permission").is_none(), "cards off: no card taught: {refused}");
+
+    // ── 4b. The docs.open-for card is an Admin-tier card (the owner, 12-04) ──
+    // Gated by the agent's Admin-permission-cards toggle, shown with tier
+    // admin, and its answer audited as admin.
+    k2_core::permission::gate::set_tiers_switch(true);
+    k2_core::permission::gate::set_server_switch(true);
+    let ask = json!({"action": "docs.open-for", "params": {"person": "alice", "path": "drawing.skp"}, "why": "Show Alice the floor plan"});
+    k2_core::workspace::settings::set_agents_can_request_permissions(&ws_id, false).expect("admin toggle off");
+    let (st, off) = call(port, "POST", "/cli/permission/request", agent, "", Some(ask.clone()));
+    assert!(matches!(st, 403 | 405) && off.get("card").is_none(), "the agent's Admin toggle off: no card: {st} {off}");
+    let (_, still) = call(port, "POST", "/cli/docs/open-for", agent, "", Some(json!({"path": "drawing.skp", "for": "alice"})));
+    assert!(still.get("permission").is_none(), "Admin toggle off: not taught: {still}");
+
+    k2_core::workspace::settings::set_agents_can_request_permissions(&ws_id, true).expect("admin toggle on");
+    let (st, taught) = call(port, "POST", "/cli/docs/open-for", agent, "", Some(json!({"path": "drawing.skp", "for": "alice"})));
+    assert_eq!((st, code(&taught)), (403, "doc_open_for_other_person"), "{taught}");
+    assert_eq!(taught["permission"]["action"].as_str(), Some("docs.open-for"), "the refusal teaches the card: {taught}");
+    assert!(
+        taught["permission"]["command"].as_str().is_some_and(|c| c.contains("permission request docs.open-for") && c.contains("person=alice") && c.contains("path=drawing.skp")),
+        "{taught}"
+    );
+    let (st, asked) = call(port, "POST", "/cli/permission/request", agent, "", Some(ask));
+    assert_eq!((st, asked["status"].as_str()), (200, Some("pending")), "{asked}");
+    let card = asked["card"].as_str().unwrap_or_else(|| panic!("no card: {asked}")).to_string();
+
+    let (st, page) = call(port, "GET", "/cli/thread", OWNER, "&addr=agentws&limit=50&cards=3", None);
+    assert_eq!(st, 200, "{page}");
+    let shown = find_card(&page, &card).unwrap_or_else(|| panic!("card {card} not on the Thread: {page}"));
+    assert_eq!((shown["cardTier"].as_str(), shown["cardKind"].as_str()), (Some("admin"), Some("permission")), "an Admin-tier card: {shown}");
+    assert_eq!(shown["choice"]["action"]["view"]["tier"].as_str(), Some("admin"), "{shown}");
+
+    let (st, allowed) = call(port, "POST", "/cli/thread/answer", OWNER, "", Some(json!({"addr": "agentws", "id": card, "answer": "Allow"})));
+    assert_eq!(st, 200, "the owner allows it: {allowed}");
+    let evs = open_docs(&mut rx, 1_500).await;
+    assert!(
+        evs.iter().any(|e| matches!(e, SessionEvent::OpenDoc { person, rel, focus: false, .. } if person == "alice" && rel == "drawing.skp")),
+        "Allow opened it for alice, in the background: {evs:?}"
+    );
+    let (st, audit) = call(port, "GET", "/cli/cards/answers", OWNER, "&tier=admin&limit=500", None);
+    assert_eq!(st, 200, "{audit}");
+    let rows = audit["rows"].as_array().unwrap_or_else(|| panic!("no rows: {audit}"));
+    assert!(
+        rows.iter().any(|r| r["action"].as_str() == Some("docs.open-for") && r["tier"].as_str() == Some("admin")),
+        "the answer is audited as admin tier: {audit}"
+    );
+    k2_core::permission::gate::set_server_switch(false);
 
     // ── 5. doc view --out ──
     let (st, svg) = call(port, "GET", "/cli/docs/render", agent, "&path=drawing.skp&format=svg&layers=walls,doors", None);

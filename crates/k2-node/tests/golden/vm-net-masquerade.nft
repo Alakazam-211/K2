@@ -48,11 +48,11 @@ table inet k2vf29c4549775c {
 		accept
 	}
 	chain new_over {
-		limit rate 6/minute burst 1 packets log prefix "k2vm 4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1 new flows over: " level warn
+		limit rate 6/minute burst 1 packets log prefix "k2vm k2vf29c4549775c new flows over: " level warn
 		drop
 	}
 	chain flows_over {
-		limit rate 6/minute burst 1 packets log prefix "k2vm 4f2a9c1d0e7b4a55c3d8e9f0a1b2c3d4-g1 flows over: " level warn
+		limit rate 6/minute burst 1 packets log prefix "k2vm k2vf29c4549775c flows over: " level warn
 		drop
 	}
 	chain to_vm {

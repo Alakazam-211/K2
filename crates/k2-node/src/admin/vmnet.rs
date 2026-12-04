@@ -14,8 +14,9 @@
 //!   address, CGNAT, TEST-NETs, multicast, broadcast, reserved, every
 //!   address of the host, the infra ranges, the VM range); mail ports
 //!   25/465/587 dropped; new flows (TCP and UDP) over a per-VM rate, and
-//!   more live flows than a per-VM cap, dropped and logged with the key
-//!   (rate-limited logs); the rest accepted.
+//!   more live flows than a per-VM cap, dropped and logged with the tap
+//!   name, which the lease maps back to the job (rate-limited logs); the
+//!   rest accepted.
 //! - `forward`, to the tap: only established and related flows. No
 //!   inbound, no DNAT.
 //! - `input`, from the tap: everything dropped (the host, any address of
@@ -26,9 +27,10 @@
 //!   there's no extra IP (phase 1: every VM behind the host's address,
 //!   traced by the logged trips and the abuse log).
 //!
-//! The host table ([`HOST_TABLE`]) drops any forwarded packet that
-//! neither enters nor leaves a `k2v*` interface, so `ip_forward=1` never
-//! makes the host a router for anything else.
+//! The host table ([`HOST_TABLE`], [`host_table`]) carries the forward
+//! hook's default drop: only a VM tap out of the uplink, and replies back,
+//! pass. Root loads it before any forwarding is on, so the host never
+//! routes anything else.
 //!
 //! netfilter runs every base chain at a hook: a drop in any table wins,
 //! and an accept in one never overrides another's drop. So these tables
@@ -227,10 +229,14 @@ impl VmNet {
     }
 }
 
-/// The nft log prefix for a VM's trips: its key, so a report traces to a
-/// job (the Steward's point 8).
-fn log_prefix(key: &str, what: &str) -> String {
-    format!("k2vm {key} {what}: ")
+/// The nft log prefix for a VM's trips (the Steward's point 8): its tap
+/// name, never the key (the kernel log reaches the journal and the `adm`
+/// group, and the key is what VmStatus takes; m_cZJ0Fq1Tfg). The tap name
+/// is a hash of the key: unique among live VMs ([`name_taken`]), and the
+/// lease record maps it back (`tap_name(lease.key)`), so a report still
+/// traces to a job.
+fn log_prefix(tap: &str, what: &str) -> String {
+    format!("k2vm {tap} {what}: ")
 }
 
 fn set_lines(name: &str, ty: &str, elems: &[String]) -> String {
@@ -251,7 +257,6 @@ fn set_lines(name: &str, ty: &str, elems: &[String]) -> String {
 /// the whole table), for one `nft -f -`.
 pub fn vm_table(n: &VmNet) -> Result<String, String> {
     let VmNetNames { table, tap, guest, .. } = n.names()?;
-    let key = &n.key;
     let mail = MAIL_PORTS.map(|p| p.to_string()).join(", ");
     let nat = match n.egress {
         Egress::Ip(ip) => format!("ip saddr {guest} snat ip to {ip}"),
@@ -302,8 +307,8 @@ pub fn vm_table(n: &VmNet) -> Result<String, String> {
         per = n.new_per_sec,
         burst = n.new_burst,
         flows = n.max_flows,
-        p_new = log_prefix(key, "new flows over"),
-        p_flows = log_prefix(key, "flows over"),
+        p_new = log_prefix(&tap, "new flows over"),
+        p_flows = log_prefix(&tap, "flows over"),
     ));
     Ok(s)
 }
@@ -317,18 +322,34 @@ pub fn remove_vm_table(key: &str) -> Result<String, String> {
     Ok(format!("add table inet {t}\ndelete table inet {t}\n"))
 }
 
-/// The host's own table: forwarding only to and from VM taps.
-pub fn host_table() -> String {
-    format!(
+/// Is `name` an interface name the rules can carry as is: 1 to 15 of
+/// `a-z A-Z 0-9 . _ -`, no wildcard.
+pub fn valid_ifname(name: &str) -> bool {
+    (1..=IFNAME_MAX).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+}
+
+/// The host's own table (K2 Web and the Steward, m_aUi3sXAQtf,
+/// m_Ff10oSMWHM): the forward hook's default drop, which no other table
+/// carries (k2_host_fw has no forward chain; today's gate is
+/// ip_forward=0). Only a VM tap out of the uplink, and replies back to a
+/// tap, pass it; each VM's own table narrows those further. Root loads it
+/// before any forwarding is turned on, so a box with forwarding on routes
+/// nothing else.
+pub fn host_table(uplink: &str) -> Result<String, String> {
+    if !valid_ifname(uplink) || uplink.starts_with("k2v") {
+        return Err(format!("uplink {uplink:?}: not an interface name"));
+    }
+    Ok(format!(
         "add table inet {HOST_TABLE}\n\
          delete table inet {HOST_TABLE}\n\
          table inet {HOST_TABLE} {{\n\
          \tchain forward {{\n\
-         \t\ttype filter hook forward priority filter; policy accept;\n\
-         \t\tiifname != \"k2v*\" oifname != \"k2v*\" drop\n\
+         \t\ttype filter hook forward priority filter; policy drop;\n\
+         \t\tiifname \"k2v*\" oifname \"{uplink}\" accept\n\
+         \t\tiifname \"{uplink}\" oifname \"k2v*\" ct state established,related accept\n\
          \t}}\n\
          }}\n"
-    )
+    ))
 }
 
 /// Is `table` a VM's table name (`k2v` + 12 hex), for the sweep of
@@ -390,7 +411,7 @@ mod tests {
             ..net()
         };
         check_golden("vm-net-snat.nft", &vm_table(&snat).unwrap());
-        check_golden("vm-net-host.nft", &host_table());
+        check_golden("vm-net-host.nft", &host_table("eno1").unwrap());
         check_golden("vm-net-remove.nft", &remove_vm_table(KEY).unwrap());
     }
 
@@ -440,7 +461,9 @@ mod tests {
         let t = vm_table(&net()).unwrap();
         assert!(t.contains("meta nfproto ipv6 drop"), "v6 is never offered");
         assert!(t.contains("tcp dport { 25, 465, 587 } drop"));
-        assert!(t.contains(&format!("log prefix \"k2vm {KEY} new flows over: \"")), "trips name the key");
+        let tap = tap_name(KEY);
+        assert!(t.contains(&format!("log prefix \"k2vm {tap} new flows over: \"")), "trips name the tap");
+        assert!(!t.contains(KEY) && !t.contains(&KEY[..16]), "never the key (the kernel log is readable by adm)");
         assert!(!t.contains("dnat") && !t.contains("redirect"), "nothing reaches in");
     }
 
@@ -456,6 +479,11 @@ mod tests {
         assert!(VmNet { new_per_sec: 0, ..net() }.names().is_err());
         assert!(VmNet { max_flows: 1 << 20, ..net() }.names().is_err());
         assert!(remove_vm_table("../x").is_err());
+        for bad in ["", "k2v*", "eno1\" accept", "a-very-long-ifname", "k2vf29c4549775c"] {
+            assert!(host_table(bad).is_err(), "{bad:?}");
+        }
+        let h = host_table("eno1").unwrap();
+        assert!(h.contains("policy drop;") && !h.contains("dnat"), "{h}");
         assert!(Cidr::parse("10.0.0.1/8").unwrap_err().contains("host bits"));
         assert!(Cidr::parse("10.0.0.0/33").is_err());
         assert!(Cidr::parse("x").is_err());

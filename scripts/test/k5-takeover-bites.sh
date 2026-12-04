@@ -4,7 +4,7 @@
 # pins it, and expects it to FAIL; then the file is put back. Run on a
 # compute node from a clean checkout of the branch, brand k5:
 #   K2_BRAND_DIR=$PWD/brand/k5 bash scripts/test/k5-takeover-bites.sh
-#   (BITES=<words>: only those)
+#   (BITES='<words>|<words>': only the bites whose names hold one of them)
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
@@ -14,7 +14,11 @@ bak="$(mktemp)"; log="$(mktemp)"
 # bite <name> <file> <old> <new> <crate> <cargo test args...>
 bite() {
     local name="$1" file="$2" old="$3" new="$4" crate="$5"; shift 5
-    case "$name" in *"${BITES:-}"*) ;; *) return ;; esac
+    local want=0 pat
+    IFS='|' read -ra pats <<< "${BITES:-}"
+    [ "${#pats[@]}" -eq 0 ] && want=1
+    for pat in "${pats[@]}"; do case "$name" in *"$pat"*) want=1 ;; esac; done
+    [ "$want" = 1 ] || return
     cp "$file" "$bak"
     if ! python3 - "$file" "$old" "$new" <<'PY'
 import sys

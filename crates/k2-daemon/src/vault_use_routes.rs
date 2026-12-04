@@ -113,26 +113,65 @@ thread_local! {
 /// routes can't be used to guess names (V20). Everything else (the
 /// caller's own secrets, one it was granted and can see, a person's call,
 /// a vault fault) is unchanged.
-fn out_of_reach(vault: &LocalVault, c: &VaultCaller, sel: &Selector, name: &str, want: k2_vault::Delivery, e: VaultError) -> VaultError {
-    let Some(agent) = c.actor.agent() else { return e };
-    let Selector::Name { namespace: Namespace::User, scope, .. } = sel else { return e };
-    let from = match scope.kind {
-        k2_vault::ScopeKind::Server => "server".to_string(),
-        k2_vault::ScopeKind::Workspace if scope.id != agent.workspace_id => format!("ws:{}", crate::vault::workspace_label(&scope.id)),
-        _ => return e,
-    };
+pub(crate) fn out_of_reach(vault: &LocalVault, c: &VaultCaller, sel: &Selector, name: &str, want: k2_vault::Delivery, e: VaultError) -> VaultError {
+    let Some(from) = other_scope(c, sel) else { return e };
     match vault.meta(sel, &c.actor) {
         Err(seen) if seen.code == "not_found" => {}
         _ => return e,
     }
+    out_of_reach_error(name, from, want)
+}
+
+/// `--scope server|ws:<another>` as the refusal names it, when `sel` names
+/// a user secret outside the calling agent's own workspace and session.
+fn other_scope(c: &VaultCaller, sel: &Selector) -> Option<String> {
+    let agent = c.actor.agent()?;
+    let Selector::Name { namespace: Namespace::User, scope, .. } = sel else { return None };
+    match scope.kind {
+        k2_vault::ScopeKind::Server => Some("server".to_string()),
+        k2_vault::ScopeKind::Workspace if scope.id != agent.workspace_id => Some(format!("ws:{}", crate::vault::workspace_label(&scope.id))),
+        _ => None,
+    }
+}
+
+/// The one answer for a name in another scope the caller can't see. It is
+/// built from what the caller sent (the name, the scope it named, the use)
+/// and nothing the vault holds.
+fn out_of_reach_error(name: &str, from: String, want: k2_vault::Delivery) -> VaultError {
     let hint = format!("you can't use {name} from {from}: it wasn't shared with you, or there is no secret by that name. A person can let you use it for a while");
     OUT_OF_REACH_NAMES.with(|n| *n.borrow_mut() = Some((name.to_string(), from, want.as_str())));
     VaultError::forbidden(OUT_OF_REACH, hint)
 }
 
+/// Before any use (fetch, env-file, file, run): a name in another scope
+/// the caller can't see is refused with [`out_of_reach_error`] before the
+/// vault is asked for its value, so nothing about the secret (disabled,
+/// expired, the wrong delivery, a one-time code, a host it isn't for) shapes
+/// the answer, and a missing name and a hidden one take the same work
+/// ([`k2_vault::LocalVault::can_reach`]: the lookup, the grant check and one
+/// refused-use audit row, with no early return on a miss). Its own scope,
+/// and a secret it was granted and can see, go on to the use as before.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn refuse_unreachable(
+    vault: &LocalVault,
+    c: &VaultCaller,
+    sel: &Selector,
+    name: &str,
+    want: k2_vault::Delivery,
+    use_: Use<'_>,
+    who: &k2_vault::Requester,
+    consumer: Option<&str>,
+) -> Result<(), VaultError> {
+    let Some(from) = other_scope(c, sel) else { return Ok(()) };
+    if vault.can_reach(sel, &c.actor, use_, who, consumer)? {
+        return Ok(());
+    }
+    Err(out_of_reach_error(name, from, want))
+}
+
 /// [`refuse`], with the names the permission-card wrapper needs to teach
 /// `k2 permission request vault.use …`.
-fn refuse_out_of_reach(e: &VaultError) -> CliResponse {
+pub(crate) fn refuse_out_of_reach(e: &VaultError) -> CliResponse {
     let Some((secret, from, how)) = OUT_OF_REACH_NAMES.with(|n| n.borrow_mut().take()) else {
         return refuse(e);
     };
@@ -306,6 +345,7 @@ pub(crate) fn fetch_with(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8], 
     for w in &wanted {
         let sel = use_selector(vault, c, &w.sel)?;
         let wanted_name = w.sel.name.as_deref().unwrap_or_default();
+        refuse_unreachable(vault, c, &sel, wanted_name, k2_vault::Delivery::Fetch, Use::Fetch(&origin), &who, None)?;
         let r = vault.resolve(&sel, Use::Fetch(&origin), &who).map_err(|e| out_of_reach(vault, c, &sel, wanted_name, k2_vault::Delivery::Fetch, e))?;
         let (dst, fmt) = r.inject.choose(w.dst.as_deref(), w.fmt.as_deref())?;
         let allowed: Vec<OriginPattern> = k2_vault::hosts::parse_stored(&r.meta.hosts);
@@ -492,6 +532,7 @@ fn env_file(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result<Val
         let mut lines = String::new();
         for n in &b.secrets {
             let sel = use_selector(vault, c, &Sel { name: Some(n.clone()), scope: b.scope.clone(), workspace: b.workspace.clone(), ..Default::default() })?;
+            refuse_unreachable(vault, c, &sel, n, k2_vault::Delivery::Env, Use::Env, &who, None)?;
             let r = vault
                 .resolve(&sel, Use::Env, &who)
                 .map_err(|e| out_of_reach(vault, c, &sel, n, k2_vault::Delivery::Env, use_refusal(vault, c, &sel, &who, n, e, k2_vault::Delivery::Env)))?;
@@ -984,6 +1025,7 @@ fn use_file(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result<Val
     };
     with_wait(vault, c, b.wait.as_ref(), b.wait_card.as_deref(), &names, || {
         let sel = use_selector(vault, c, &Sel { name: Some(n.to_string()), scope: b.scope.clone(), workspace: b.workspace.clone(), ..Default::default() })?;
+        refuse_unreachable(vault, c, &sel, n, k2_vault::Delivery::File, Use::File, &who, None)?;
         if vault.meta(&sel, &c.actor).is_ok_and(|m| vault.is_once(&m.id)) {
             return vault.take_once(&sel, &who, &write).map_err(|e| use_refusal(vault, c, &sel, &who, n, e, k2_vault::Delivery::File));
         }

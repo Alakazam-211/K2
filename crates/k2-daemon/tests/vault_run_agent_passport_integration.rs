@@ -14,7 +14,7 @@
 //! - another workspace's passport is refused on this socket, this passport
 //!   on the other's, and the other workspace's agent can't read the secret
 //!   by name (no such secret) or by `--scope ws:<this workspace>`
-//!   (delivery_not_granted);
+//!   (secret_out_of_reach, as for a name that isn't there);
 //! - the owner-only vault routes stay refused for the passport.
 
 #![cfg(unix)]
@@ -184,10 +184,10 @@ async fn an_agent_passport_runs_its_own_secrets_and_nothing_more() {
     assert_no_value("the other agent by name", &r);
     let scoped = json!({ "secrets": [{ "name": "PROBE_KEY" }], "scope": format!("ws:{}", mine.handle), "cmd": "true" });
     let r = on_cell(&b.sock, "POST", "/cli/vault/run", &b.passport, Some(scoped)).await;
-    // Named by its scope, the vault finds the row and refuses its use, as it
-    // does for env-file and file (the same resolve): refused, never served.
+    // Named by its scope: the one answer fetch, env-file and file give for
+    // another workspace's name it can't reach. Refused, never served.
     assert_eq!(r.status, 403, "the other agent naming this workspace: {}", r.body);
-    assert_eq!(r.code(), "delivery_not_granted", "{}", r.body);
+    assert_eq!(r.code(), "secret_out_of_reach", "{}", r.body);
     assert!(r.json().get("items").is_none(), "{}", r.body);
     assert_no_value("the other agent by scope", &r);
     let r = post(d.port, "/cli/vault/run", &b.passport, run_body("PROBE_KEY")).await;

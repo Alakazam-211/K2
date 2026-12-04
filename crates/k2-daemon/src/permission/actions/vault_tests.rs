@@ -749,6 +749,127 @@ async fn a_use_route_refuses_a_name_it_cant_see_the_same_whether_or_not_it_exist
     assert_eq!(p["command"], format!("{CLI_NAME} permission request vault.use as=file for=1h from=server secret={name} --why \"<what you need it for>\""), "{p}");
 }
 
+/// The caller for the cross-workspace tests: its own session id, so its
+/// audit rows (actor `session:<ws>/<sid>`) are its own.
+fn agent_in(ws: &Ws, session: &str) -> VaultCaller {
+    VaultCaller {
+        actor: Actor::Agent(AgentActor { workspace_id: ws.id.clone(), session_id: Some(session.to_string()), shell: false, vault_manage: false }),
+        channel: Channel::Plain,
+        session_id: Some(session.to_string()),
+    }
+}
+
+/// An env secret of `ws` for api.example.com: delivered as env, so a caller
+/// that reached it without a grant would hear `delivery_not_granted`.
+fn env_secret_of(v: &k2_vault::LocalVault, ws: &Ws, name: &str) {
+    let mut r = PutRequest::new(Namespace::User, Scope::workspace(ws.id.clone()), name, Kind::Generic);
+    r.hosts = vec!["api.example.com".to_string()];
+    r.default_delivery = Some(Delivery::Env);
+    r.delivery_ceiling = Some(Delivery::Env);
+    v.put(r, SecretBytes::from_slice(SHARED_VALUE), &Actor::Owner).expect("put");
+}
+
+/// Refused-use rows this caller's session wrote.
+fn refused_rows(v: &k2_vault::LocalVault, ws: &Ws, session: &str) -> Vec<(Option<String>, String)> {
+    v.flush_rollups();
+    let me = format!("session:{}/{session}", ws.id);
+    v.audit(&AuditQuery::default(), &Actor::Owner)
+        .expect("audit")
+        .into_iter()
+        .filter(|r| r.actor == me && r.outcome.starts_with("deny:"))
+        .map(|r| (r.secret_id, r.outcome))
+        .collect()
+}
+
+/// A name in another workspace the agent wasn't given answers the same,
+/// byte for byte, whether that secret exists or not, on fetch, env-file,
+/// file and run: the same code, status and words, and the same work (one
+/// refused-use row each time). Its own workspace keeps its own answers.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn another_workspaces_missing_and_hidden_secret_answer_alike_on_every_use() {
+    let _db = k2_core::db::scoped_for_test();
+    let _home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let v = crate::vault::ensure_test_vault();
+    let (ws, other) = (seed("xwa"), seed("xwb"));
+    let session = format!("sess-xw-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+    let caller = agent_in(&ws, &session);
+    let name = uniq("XW_KEY");
+    let call = |path: &str, body: &Value| {
+        let r = if path == crate::vault_run_routes::RUN {
+            crate::vault_run_routes::handle(&v, path, &caller, body.to_string().as_bytes())
+        } else {
+            crate::vault_use_routes::handle(&v, path, &caller, body.to_string().as_bytes(), &HashMap::new(), "test", None)
+        };
+        (r.status.to_string(), r.body)
+    };
+    let uses = [
+        (crate::vault_use_routes::FETCH, json!({ "url": "https://api.example.com/v1", "secrets": [{ "name": name, "scope": "workspace", "workspace": other.handle }] }), "fetch"),
+        (crate::vault_use_routes::ENV_FILE, json!({ "secrets": [name], "scope": "workspace", "workspace": other.handle }), "env"),
+        (crate::vault_use_routes::FILE, json!({ "secret": name, "scope": "workspace", "workspace": other.handle }), "file"),
+        (crate::vault_run_routes::RUN, json!({ "secrets": [{ "name": name }], "scope": format!("ws:{}", other.handle), "cmd": "x" }), "env"),
+    ];
+    let missing: Vec<(String, String)> = uses.iter().map(|(p, b, _)| call(p, b)).collect();
+    let rows_missing = refused_rows(&v, &ws, &session);
+    env_secret_of(&v, &other, &name);
+    let hidden: Vec<(String, String)> = uses.iter().map(|(p, b, _)| call(p, b)).collect();
+    let rows_all = refused_rows(&v, &ws, &session);
+    for (((path, _, how), m), h) in uses.iter().zip(&missing).zip(&hidden) {
+        assert_eq!(m, h, "{path}: a missing secret and one it wasn't given must answer alike");
+        assert_eq!(m.0, "403 Forbidden", "{path}: {}", m.1);
+        let e: Value = serde_json::from_str(&m.1).expect("json");
+        assert_eq!(e["error"]["code"], crate::vault_use_routes::OUT_OF_REACH, "{path}: {e}");
+        let from = format!("ws:{}", other.handle);
+        assert_eq!((e["error"]["secret"].as_str(), e["error"]["from"].as_str(), e["error"]["as"].as_str()), (Some(name.as_str()), Some(from.as_str()), Some(*how)), "{path}: {e}");
+        assert!(!m.1.contains("k2test-share-pin"), "{path}: {}", m.1);
+    }
+    // The same work both times: one refused-use row per call, and no other.
+    assert_eq!(rows_missing.len(), uses.len(), "{rows_missing:?}");
+    assert_eq!(rows_all.len(), 2 * uses.len(), "{rows_all:?}");
+    assert!(rows_all.iter().all(|(_, o)| o == "deny:secret_out_of_reach"), "{rows_all:?}");
+    // The owner's audit names the secret once it exists.
+    let id = v.meta(&Selector::user(Scope::workspace(other.id.clone()), &name), &Actor::Owner).expect("meta").id;
+    assert_eq!(rows_all.iter().filter(|(s, _)| s.as_deref() == Some(id.as_str())).count(), uses.len(), "{rows_all:?}");
+
+    // Its own workspace: today's answers stay.
+    let own = uniq("XW_OWN");
+    let (s, b) = call(crate::vault_run_routes::RUN, &json!({ "secrets": [{ "name": own }], "cmd": "x" }));
+    let e: Value = serde_json::from_str(&b).expect("json");
+    assert_eq!((s.as_str(), &e["error"]["code"]), ("404 Not Found", &json!("not_found")), "{e}");
+    let (s, b) = call(crate::vault_use_routes::FILE, &json!({ "secret": own }));
+    let e: Value = serde_json::from_str(&b).expect("json");
+    assert_eq!((s.as_str(), &e["error"]["code"]), ("404 Not Found", &json!("not_found")), "{e}");
+}
+
+/// The card the refusal teaches: asking for another workspace's secret is
+/// answered alike whether or not it exists (`pending`, the same words); only
+/// a person answering it learns more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn asking_for_another_workspaces_secret_answers_alike_whether_or_not_it_exists() {
+    let _db = k2_core::db::scoped_for_test();
+    let _home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    let v = crate::vault::ensure_test_vault();
+    let (first, second, other) = (seed("xca"), seed("xcb"), seed("xcc"));
+    let name = uniq("XC_KEY");
+    let from = format!("ws:{}", other.handle);
+    let missing = ask_ok(&first, USE_ACTION, use_params(&name, &from, "env", "1h"));
+    env_secret_of(&v, &other, &name);
+    let hidden = ask_ok(&second, USE_ACTION, use_params(&name, &from, "env", "1h"));
+    // What differs between any two asks: their ids, cards, times and the
+    // asking workspace.
+    let plain = |a: &Value, ws: &Ws| -> String {
+        let mut a = a.clone();
+        let o = a.as_object_mut().expect("object");
+        for k in ["id", "card", "expiresAt", "batch", "addr"] {
+            o.remove(k);
+        }
+        a.to_string().replace(&ws.handle, "<asker>").replace(&ws.id, "<asker-id>")
+    };
+    assert_eq!(plain(&missing, &first), plain(&hidden, &second), "the ask must not say whether the secret exists");
+    assert_eq!(missing["status"], "pending", "{missing}");
+}
+
 /// A card can't widen what the agent gets by asking: `from` is checked for
 /// shape only, and never names its own workspace.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

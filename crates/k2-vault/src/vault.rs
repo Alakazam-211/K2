@@ -2696,6 +2696,60 @@ impl LocalVault {
         Ok(row.meta)
     }
 
+    /// Whether `actor` can see the secret `sel` names, for a refusal that
+    /// must read the same whether or not that secret exists (V20: an agent
+    /// naming another scope). The same work runs either way, with no early
+    /// return when there is no row: the row lookup, the grants lookup (on an
+    /// id no secret has when there is no row), the policy check, and, when
+    /// the answer is no, one refused-use audit row under `use_`, `who` and
+    /// `consumer` (the secret's id on it when there is one: the owner's
+    /// audit; an agent's audit only shows its own workspace's secrets).
+    pub fn can_reach(&self, sel: &Selector, actor: &Actor, use_: Use<'_>, who: &Requester, consumer: Option<&str>) -> Result<bool> {
+        let keys = self.keys.read();
+        let conn = self.conn.lock();
+        let row = match self.find_row(&conn, &keys, sel) {
+            Ok(r) => Some(r),
+            Err(e) if e.code == "not_found" => None,
+            Err(e) => return Err(e),
+        };
+        let id = row.as_ref().map_or(String::new(), |r| r.meta.id.clone());
+        let grants = self.grants_for(&conn, &keys, &id)?;
+        let (own_ws_has_grant, granted) = match actor.agent() {
+            Some(a) => (
+                grants.iter().any(|g| g.consumer.kind == ConsumerKind::Workspace && (g.consumer.id == a.workspace_id || g.consumer.id == "*")),
+                grants.iter().any(|g| match g.consumer.kind {
+                    ConsumerKind::Workspace => g.consumer.id == a.workspace_id || g.consumer.id == "*",
+                    ConsumerKind::Session => a.session_id.as_deref() == Some(g.consumer.id.as_str()),
+                    _ => false,
+                }),
+            ),
+            None => (false, false),
+        };
+        let seen = row.as_ref().is_some_and(|r| {
+            let handoff_ceiling = actor.agent().and_then(|_| self.accepted_handoff_ceiling(&conn, &keys, &r.meta));
+            let f = Facts {
+                namespace: r.meta.namespace,
+                scope: &r.meta.scope,
+                created_by: &r.meta.created_by,
+                human_given: r.meta.human_given,
+                own_ws_has_grant,
+                handoff_ceiling,
+            };
+            policy::can_see(actor, &f, granted)
+        });
+        drop(conn);
+        drop(keys);
+        if !seen {
+            let label = who.label();
+            let mut entry = Entry::new(use_.action(), &label, "deny").consumer(consumer.map_or_else(|| label.clone(), str::to_string));
+            if !id.is_empty() {
+                entry = entry.secret(&id, None);
+            }
+            let _ = self.deny(entry, VaultError::forbidden("secret_out_of_reach", "out of reach"));
+        }
+        Ok(seen)
+    }
+
     fn audit_inner(&self, q: &AuditQuery, actor: &Actor) -> Result<Vec<AuditRow>> {
         let agent_ws = actor.agent().map(|a| a.workspace_id.clone());
         if agent_ws.is_none() && !actor.is_admin_human() && !actor.is_system() {

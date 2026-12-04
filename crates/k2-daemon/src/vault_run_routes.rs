@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use base64::Engine as _;
-use k2_vault::{Delivery, LocalVault, SecretStore, Selector, VaultError};
+use k2_vault::{Delivery, LocalVault, SecretStore, Selector, Use, VaultError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -23,7 +23,7 @@ use crate::vault::actor::VaultCaller;
 use crate::vault::oauth_refresh;
 use crate::vault::proxy::{self, ReconnectCard};
 use crate::vault_routes::{not_found_elsewhere, refuse, Sel};
-use crate::vault_use_routes::{jailed_path, use_refusal, use_selector};
+use crate::vault_use_routes::{jailed_path, refuse_unreachable, use_refusal, use_selector};
 use k2_core::brand::CLI_NAME;
 use k2_core::{cli_name, product_name};
 
@@ -89,6 +89,7 @@ pub fn handle(vault: &Arc<LocalVault>, path: &str, c: &VaultCaller, body: &[u8])
     };
     match r {
         Ok(v) => CliResponse::ok_json(v.to_string()),
+        Err(e) if e.code == crate::vault_use_routes::OUT_OF_REACH => crate::vault_use_routes::refuse_out_of_reach(&e),
         Err(e) => refuse(&e),
     }
 }
@@ -300,6 +301,9 @@ fn run(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8], ctx: &RunCtx) -> R
     // (secret name, env name, value): placeholders and base URLs, not secrets.
     let mut sign_in_env: Vec<(String, String, String)> = Vec::new();
     for w in wants {
+        // Another scope's name the caller can't see: one answer whether or
+        // not it exists, as fetch, env-file and file give it.
+        refuse_unreachable(vault, c, &w.sel, &w.name, Delivery::Env, Use::Env, &who, Some(consumer.as_str()))?;
         if is_sign_in(vault, c, &w.sel) {
             let minted = sign_in_placeholder(vault, c, &w.sel, ctx).map_err(|e| not_found_elsewhere(vault, c, &w.asked, e))?;
             let field = |k: &str| minted[k].as_str().map(str::to_string).ok_or_else(|| VaultError::internal(format!("proxy answer has no {k}")));

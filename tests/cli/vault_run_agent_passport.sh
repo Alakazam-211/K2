@@ -15,7 +15,7 @@
 #   3. a name that isn't there: exit 4, "no such secret", no owner_only and
 #      no "It can't be requested.";
 #   4. the other workspace's agent can't run it: by name it isn't there
-#      (exit 4), by its scope it isn't delivered to it (exit 3).
+#      (exit 4), by its scope it is out of its reach (exit 3).
 #
 # Build first: cargo build -p k2-ptyd -p k2-daemon (CARGO_TARGET_DIR honoured).
 # Both CLIs: bash scripts/cli-parity.sh <k5-cli> -- vault_run_agent_passport.sh
@@ -163,10 +163,10 @@ run agent_k2 "$SANDBOX/b.env" "$OTHER" vault run --secret PROBE_KEY -- sh -c "$C
 [ "$rc" = 4 ] || fail "the other agent by name: exit $rc (want 4): $out $err"
 [ ! -e "$SANDBOX/child.value" ] || fail "the other agent's command ran"
 run agent_k2 "$SANDBOX/b.env" "$OTHER" vault run --secret PROBE_KEY --scope "ws:$HA" -- sh -c "$CHILD"
-# Named by its scope the vault finds the row and refuses its use, as
-# env-file and file do: exit 3, never the value.
+# Named by its scope: the one answer for another workspace's name it
+# can't reach, as fetch, env-file and file give it. Exit 3, never the value.
 [ "$rc" = 3 ] || fail "the other agent by scope: exit $rc (want 3): $out $err"
-has "$err" "delivery_not_granted"
+has "$err" "secret_out_of_reach"
 [ ! -e "$SANDBOX/child.value" ] || fail "the other agent's command ran"
 hasnt "$out$err" "$VALUE"
 ok "refused by name and by --scope ws:$HA; nothing ran"

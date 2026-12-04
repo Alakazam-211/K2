@@ -35,6 +35,7 @@ const ALLOWED: Record<string, string> = {
  *  tip, so it shows whatever the setting. */
 const ALLOWED_HOST: Record<string, string> = {
   'components/TabBar/TabBar.tsx: <div title={tab.title}>': "a name, not a hint: an icon-only tab's only readable name",
+  'components/TopBar/PageTab.tsx: <button title={tip(title) ?? ariaLabel}>': "a name, not a hint: an icon-only page tab's name when tips are off",
 }
 
 function walk(dir: string, out: string[]): string[] {
@@ -143,6 +144,9 @@ describe('every hover tip goes through tip()', () => {
     expect(bare('const a = <div title={tab.title}>x</div>')).toBe(1)
     expect(bare('const a = <span title={tab.title}>x</span>', 'components/TabBar/TabBar.tsx')).toBe(1)
     expect(bare('const a = <div title={tab.name}>x</div>', 'components/TabBar/TabBar.tsx')).toBe(1)
+    // A tip with a fallback name is always-on text: allowed only by entry.
+    expect(bare('const a = <button title={tip(title) ?? ariaLabel}>x</button>', 'components/TopBar/PageTab.tsx')).toBe(0)
+    expect(bare('const a = <button title={tip(title) ?? ariaLabel}>x</button>')).toBe(1)
   })
 
   it('no bare title in src/renderer, and every allow list entry is still used', () => {

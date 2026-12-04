@@ -40,8 +40,10 @@ export function PageTab({
   badgeStale?: boolean
   /** Tooltip on the badge saying why it is dimmed. */
   badgeTitle?: string
+  /** The hover tip: the name and more (what it does, its shortcut). */
   title: string
-  /** Accessible name when the tab shows only an icon. */
+  /** Accessible name when the tab shows only an icon. With "Show hover
+   *  tips" off it is also the title: a name, not a hint. */
   ariaLabel?: string
   children: ReactNode
 }): React.JSX.Element {
@@ -63,7 +65,9 @@ export function PageTab({
         // @ts-expect-error -- Electron-specific CSS property
         WebkitAppRegion: 'no-drag'
       }}
-      title={tip(title)}
+      // Tips on: the longer tip. Off: the bare name, the only way to read an
+      // icon-only tab.
+      title={tip(title) ?? ariaLabel}
       aria-label={ariaLabel}
       role={role}
       // A radio (a view switch, ThreadDrawerSelector's `switch` mode) says

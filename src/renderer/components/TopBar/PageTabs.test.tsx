@@ -70,12 +70,14 @@ vi.mock('@/components/Mail/mail-tab', () => ({
 
 import PageTabs, { ORG_CHART_TAB, PAGE_TAB_ICON_PX, PAGE_TAB_ITEMS, PageTabsFootprint, pageTabsInOrder, settingsTabTitle } from './PageTabs'
 import { DEFAULT_PAGE_TABS_SHAPE, lastPageTabsShape } from './page-tabs-shape'
+import { useHoverTipsStore } from '@/stores/hover-tips'
 import { currentShortcutOs } from '@/lib/shortcut-label'
 import { usePageViewStore, isRoomPage, type AppPage } from '@/stores/page-view'
 import { INITIAL_STATUS, useHomesSyncStatus } from '@/lib/homes-sync/runner'
 
 afterEach(() => {
   cleanup()
+  useHoverTipsStore.setState({ shown: true })
   h.settings.settingsOpen = false
   h.feedback.waitingCount = 0
   h.unread.byKey = {}
@@ -89,6 +91,22 @@ afterEach(() => {
 function tabs(container: HTMLElement): HTMLButtonElement[] {
   return Array.from(container.querySelectorAll('button'))
 }
+
+describe('PageTabs: the hover text is a name, then a hint', () => {
+  it('tips on: the longer tip, which starts with the name', () => {
+    render(<PageTabs />)
+    expect(screen.getByRole('button', { name: 'My Home' }).getAttribute('title')).toMatch(/^My Home — your own page on this computer/)
+    expect(screen.getByRole('button', { name: 'Tickets' }).getAttribute('title')).toMatch(/^Tickets — agents waiting on a human/)
+  })
+
+  it('tips off: the bare name, the only way to read an icon-only tab', () => {
+    useHoverTipsStore.setState({ shown: false })
+    render(<PageTabs />)
+    for (const name of ['My Home', 'Agents', 'Tickets', 'Settings']) {
+      expect(screen.getByRole('button', { name }).getAttribute('title')).toBe(name)
+    }
+  })
+})
 
 describe('PageTabs — Home tab', () => {
   it('order is My Home, Agents, Projects, Tickets, Wiki, gear (0.46.3: cog last, right of the library)', () => {

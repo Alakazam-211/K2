@@ -19,6 +19,7 @@ import type { Room } from '@/stores/room'
 import { renderInRoom, testRoom } from '@/test-utils/room'
 import { primaryScope } from '@/kessel/server-scope'
 import { ThreadDrawerSelector } from './ThreadDrawerSelector'
+import { useHoverTipsStore } from '@/stores/hover-tips'
 import type { ThreadPanelKind } from './threadPanels'
 import type { TileView } from '@/components/Projects/tile-view'
 import { registerRevealTarget, revealTargetsForTests } from './threadReveal'
@@ -34,6 +35,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   revealTargetsForTests().clear()
+  useHoverTipsStore.setState({ shown: true })
 })
 
 describe('the Ctrl+` binding', () => {
@@ -174,6 +176,18 @@ describe('ThreadDrawerSelector', () => {
       expect(b.getAttribute('type')).toBe('button')
       expect(b.getAttribute('aria-pressed')).toBe('false')
     }
+  })
+
+  it('with "Show hover tips" off each segment shows its name, not its tip', () => {
+    useHoverTipsStore.setState({ shown: false })
+    renderInRoom(room, <Selector />)
+    expect(seg('thread-terminal-toggle').title).toBe('Reveal terminal')
+    expect(seg('thread-panel-toggle-chatter').title).toBe('Show Chatter')
+    expect(seg('thread-panel-toggle-heartbeats').title).toBe('Show Heartbeats')
+    cleanup()
+    renderInRoom(room, <ThreadDrawerSelector mode="switch" view="thread" onView={() => {}} />)
+    expect(screen.getByRole('radio', { name: 'Chatter' }).title).toBe('Chatter')
+    expect(screen.getByRole('radio', { name: 'Thread' }).title).toBe('Thread')
   })
 
   it('labels each segment, with a tooltip', () => {

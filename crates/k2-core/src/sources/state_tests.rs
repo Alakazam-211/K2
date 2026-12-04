@@ -297,7 +297,7 @@ fn fleet_ops() -> SourceSpec {
 fn fleet_ops_fixture_stale_behind_target_and_crit_after_n() {
     let spec = fleet_ops();
     let mut r = Run::new(spec);
-    let body = |now: i64, ts_age: i64, ohlan: &str, larkspur_seen_age: i64, past_due: usize| {
+    let body = |now: i64, ts_age: i64, ohlan: &str, larchbox_seen_age: i64, past_due: usize| {
         ok(json!({
             "ts": now - ts_age,
             "target_version": "0.46.0",

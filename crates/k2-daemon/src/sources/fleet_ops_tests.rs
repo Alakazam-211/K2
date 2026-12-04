@@ -43,7 +43,7 @@ struct Web {
     now: i64,
     ts_age: i64,
     ohlan: &'static str,
-    larkspur_online: bool,
+    larchbox_online: bool,
     k2e02_push_age: i64,
     canceled: Vec<&'static str>,
     cert_days: i64,
@@ -139,7 +139,7 @@ fn every_fleet_ops_source_validates_and_reads_k2_webs_shapes_end_to_end() {
         now: T0,
         ts_age: 10,
         ohlan: "0.44.4",
-        larkspur_online: true,
+        larchbox_online: true,
         k2e02_push_age: 20,
         canceled: vec!["quahog"],
         cert_days: 10,
@@ -263,12 +263,12 @@ fn every_fleet_ops_source_validates_and_reads_k2_webs_shapes_end_to_end() {
     assert_eq!(cert(), "warn", "certs' legacy wait ends on the 3rd check");
     // The boxes block goes old while K2 Web still serves it.
     web.lock().unwrap().ts_age = 1000;
-    let larkspur_before = item(&read("k2-ops-boxes"), "larchbox")["soft"]["count"].clone();
+    let larchbox_before = item(&read("k2-ops-boxes"), "larchbox")["soft"]["count"].clone();
     check(&mut h, "k2-ops-boxes");
     let boxes = read("k2-ops-boxes");
     assert_eq!(boxes["health"], "crit", "the block's own ts is 1000 s old");
     assert_eq!(boxes["phase"], "live", "an old block is crit on its ts, not a stale fetch");
-    if larkspur_before == json!(1) {
+    if larchbox_before == json!(1) {
         assert_eq!(item(&boxes, "larchbox")["health"], "warn", "2 checks offline: still warn");
         check(&mut h, "k2-ops-boxes");
     }

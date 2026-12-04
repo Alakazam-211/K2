@@ -18,6 +18,9 @@ export const TOUR_UI_COPY = {
   back: 'Back',
   next: 'Next',
   done: 'Done',
+  /** The one-line callout while the step's own surface (a menu, a dialog,
+   *  a panel) is open. */
+  closeToGoOn: 'Close it to go on.',
   /** The callout's accessible name when its copy is empty (never in a
    *  real tour; the first sentence labels it). */
   fallbackLabel: 'Tour step',

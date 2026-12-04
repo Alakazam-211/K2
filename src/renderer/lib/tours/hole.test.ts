@@ -18,6 +18,7 @@ import {
   holeBoxes,
   outlinePath,
   placeCallout,
+  placeCompactBar,
   unionLoops,
   type Box,
 } from './hole'
@@ -270,6 +271,55 @@ describe('the callout never covers the ring (1440 × 900)', () => {
     const p = placeCallout(ring, W, callout, { keepClear: [bar], heightAt })
     expect(p.side).toBe('down')
     expect(p.top).toBeGreaterThanOrEqual(46)
+  })
+})
+
+describe('the one-line bar while the step’s surface is open', () => {
+  const W = { width: 1440, height: 900 }
+  const S = { width: 1180, height: 640 }
+  const bar = { width: 330, height: 40 }
+  const topBar: Box = { left: 0, top: 0, width: 1440, height: 46 }
+  const hit = (a: Box, b: Box): boolean =>
+    a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
+
+  it('a. in the band below the ring when it holds the bar and the gap (the profile panel at 1440 × 900)', () => {
+    const button: Box = { left: 1395, top: 3, width: 42, height: 42 }
+    const dialog: Box = { left: 191, top: 89, width: 1058, height: 722 }
+    const p = placeCompactBar([button, dialog], W, bar, { keepClear: [topBar] })
+    expect(p.side).toBe('down')
+    expect(p.top).toBe(811 + CALLOUT_GAP)
+    const b = { ...p, ...bar }
+    expect(hit(b, dialog) || hit(b, button)).toBe(false)
+    expect(p.top + bar.height).toBeLessThanOrEqual(900 - CALLOUT_MARGIN)
+  })
+
+  it('b. else beside the surface, at its own width, centred on it', () => {
+    // A tall surface leaving no band below, but 400 px on its left.
+    const button: Box = { left: 1395, top: 3, width: 42, height: 42 }
+    const panel: Box = { left: 420, top: 60, width: 1000, height: 832 }
+    const p = placeCompactBar([button, panel], W, bar, { keepClear: [topBar] })
+    expect(p.side).toBe('left')
+    expect(p.left + bar.width).toBe(420 - CALLOUT_GAP)
+    expect(p.top + bar.height / 2).toBeCloseTo(60 + 832 / 2, 0)
+  })
+
+  it('c. else bottom centre, 24 px up, over the surface (Help and the profile at 1180 × 640)', () => {
+    const helpButton: Box = { left: 1021, top: 3, width: 42, height: 42 }
+    const help: Box = { left: 141, top: 23, width: 898, height: 594 }
+    const p = placeCompactBar([helpButton, help], S, bar, { keepClear: [{ left: 0, top: 0, width: 1180, height: 46 }] })
+    expect(p).toEqual({ side: 'dock', left: (1180 - 330) / 2, top: 640 - CALLOUT_DOCK_BOTTOM - 40 })
+    const profile: Box = { left: 61, top: 23, width: 1058, height: 594 }
+    expect(placeCompactBar([{ left: 1135, top: 3, width: 42, height: 42 }, profile], S, bar).side).toBe('dock')
+  })
+
+  it('never the bottom-left corner, and never in the top bar', () => {
+    const button: Box = { left: 1395, top: 3, width: 42, height: 42 }
+    // A menu just under its button: the band below holds it.
+    const menu: Box = { left: 1180, top: 40, width: 260, height: 200 }
+    const p = placeCompactBar([button, menu], W, bar, { keepClear: [topBar] })
+    expect(p.side).toBe('down')
+    expect(hit({ ...p, ...bar }, topBar)).toBe(false)
+    expect(p.left).toBeGreaterThan(CALLOUT_MARGIN)
   })
 })
 

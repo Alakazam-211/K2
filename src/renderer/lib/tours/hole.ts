@@ -421,6 +421,52 @@ export function placeCallout(
   }
 }
 
+/**
+ * Where the one-line bar goes while the step's own surface is open (K2
+ * Design's look spec, 12-03). `ring` is each piece of the ring (the
+ * target's, the surface's), and `size` the bar's own size:
+ *  a. the band below the ring, when it holds the bar plus the 10 px gap;
+ *  b. else beside the surface, when a side band holds it at its own width;
+ *  c. else bottom centre, 24 px up, over the surface's bottom edge: the one
+ *     place the callout covers the ring, and only as this bar (`dock`).
+ * Never in the top bar (`keepClear`).
+ */
+export function placeCompactBar(
+  ring: Box | Box[],
+  viewport: { width: number; height: number },
+  size: { width: number; height: number },
+  opts: { keepClear?: Box[] } = {},
+): CalloutPlacement {
+  const m = CALLOUT_MARGIN
+  const g = CALLOUT_GAP
+  const { width: vw, height: vh } = viewport
+  const { width: w, height: h } = size
+  const win: Box = { left: 0, top: 0, width: vw, height: vh }
+  const pieces = (Array.isArray(ring) ? ring : [ring]).map((b) => intersect(b, win) ?? b).filter((b) => b.width > 0 && b.height > 0)
+  const r = boundsOf(pieces) ?? (Array.isArray(ring) ? (boundsOf(ring) ?? win) : ring)
+  const clear = (opts.keepClear ?? []).filter((b) => b.width > 0 && b.height > 0)
+  const ok = (b: Box): boolean => calloutSpotOk(b, pieces, viewport, clear)
+  // a. Below the ring.
+  const below: Box = { left: clampTo(r.left + r.width / 2 - w / 2, m, vw - m - w), top: r.top + r.height + g, width: w, height: h }
+  if (ok(below)) return { left: below.left, top: below.top, side: 'down' }
+  // b. Beside the surface (the last piece: what the step opened), centred
+  // on it, below anything kept clear; the side with more room first.
+  const surface = pieces[pieces.length - 1] ?? r
+  const midY = clampTo(surface.top + surface.height / 2 - h / 2, m, vh - m - h)
+  const sides: ('right' | 'left')[] = vw - (r.left + r.width) >= r.left ? ['right', 'left'] : ['left', 'right']
+  for (const side of sides) {
+    const left = side === 'right' ? r.left + r.width + g : r.left - g - w
+    const spot: Box = { left, top: midY, width: w, height: h }
+    if (ok(spot)) return { left, top: midY, side }
+    for (const c of clear) {
+      const moved = { ...spot, top: c.top + c.height + m }
+      if (overlaps(spot, c) && ok(moved)) return { left, top: moved.top, side }
+    }
+  }
+  // c. Bottom centre, over the surface's bottom edge.
+  return { left: Math.max(m, (vw - w) / 2), top: Math.max(m, vh - CALLOUT_DOCK_BOTTOM - h), side: 'dock' }
+}
+
 /** A CSS easing (`linear`, `ease-out`, `cubic-bezier(…)`) as a function of
  *  t in [0, 1], for the ring's glide (drawn frame by frame). */
 export function easingFn(css: string): (t: number) => number {

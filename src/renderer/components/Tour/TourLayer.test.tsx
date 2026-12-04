@@ -755,3 +755,134 @@ describe('the callout’s footer', () => {
     expect(el.getAttribute('data-tour-footer')).toBe('row')
   })
 })
+
+describe('while the step’s own surface is open: the one-line bar', () => {
+  const MENU = '[data-testid="usage-menu"]'
+  const SURFACE: Tour = {
+    id: 't',
+    steps: [
+      { id: 'x', target: 'x', copy: 'First.', advance: 'next' },
+      { id: 'u', target: 'u', copy: 'Usage is what your plans have left. Open it, then close it to go on.', advance: { appearsThenGone: MENU }, opened: MENU },
+      { id: 'b', target: 'b', copy: 'Next part.', advance: 'next' },
+    ],
+  }
+  function openMenu(): HTMLElement {
+    const menu = document.createElement('div')
+    menu.setAttribute('data-testid', 'usage-menu')
+    place(menu, { left: 90, top: 40, width: 200, height: 100 })
+    document.body.appendChild(menu)
+    return menu
+  }
+
+  it('shows only while the surface is open: count, “Close it to go on.”, Stop tour and Back; the full callout comes back when it closes', async () => {
+    anchor('x')
+    anchor('u')
+    anchor('b')
+    render(<TourLayer />)
+    await begin(SURFACE)
+    act(() => screen.getByTestId('tour-next').click())
+    act(() => tick())
+    const callout = screen.getByTestId('tour-callout')
+    expect(callout.hasAttribute('data-tour-compact')).toBe(false)
+    expect(screen.getByTestId('tour-copy').textContent).toContain('Usage is what')
+    const menu = openMenu()
+    act(() => tick())
+    expect(callout.hasAttribute('data-tour-compact')).toBe(true)
+    expect(screen.queryByTestId('tour-copy')).toBeNull()
+    expect(screen.getByTestId('tour-count').textContent).toBe('2 of 3')
+    expect(screen.getByTestId('tour-status').textContent).toBe('Close it to go on.')
+    expect(screen.getByTestId('tour-stop')).toBeTruthy()
+    expect(screen.getByTestId('tour-back')).toBeTruthy()
+    expect(screen.queryByTestId('tour-next')).toBeNull()
+    // Back does what Back does.
+    // (Closing the surface instead:)
+    menu.remove()
+    act(() => tick())
+    // The step moved on (appears then gone) to the next one, in full.
+    expect(currentTourStep()?.id).toBe('b')
+    const again = screen.getByTestId('tour-callout')
+    expect(again.hasAttribute('data-tour-compact')).toBe(false)
+    expect(screen.getByTestId('tour-copy').textContent).toBe('Next part.')
+  })
+
+  it('a Next step with a menu: the bar while it’s open, the full callout (with Next) once it’s closed', async () => {
+    anchor('x')
+    anchor('n')
+    const steps: Tour = {
+      id: 't',
+      steps: [
+        { id: 'x', target: 'x', copy: 'First.', advance: 'next' },
+        { id: 'n', target: 'n', copy: 'New tabs.', advance: 'next', opened: MENU },
+      ],
+    }
+    render(<TourLayer />)
+    await begin(steps)
+    act(() => screen.getByTestId('tour-next').click())
+    act(() => tick())
+    const menu = openMenu()
+    act(() => tick())
+    const callout = screen.getByTestId('tour-callout')
+    expect(callout.hasAttribute('data-tour-compact')).toBe(true)
+    menu.remove()
+    act(() => tick())
+    expect(callout.hasAttribute('data-tour-compact')).toBe(false)
+    expect(screen.getByTestId('tour-next').textContent).toBe('Done')
+    act(() => screen.getByTestId('tour-back').click())
+    expect(currentTourStep()?.id).toBe('x')
+  })
+
+  it('announces the switch once, through one polite live region that stays in place', async () => {
+    anchor('x')
+    anchor('u')
+    anchor('b')
+    render(<TourLayer />)
+    await begin(SURFACE)
+    act(() => screen.getByTestId('tour-next').click())
+    act(() => tick())
+    const status = screen.getByTestId('tour-status')
+    expect(status.getAttribute('role')).toBe('status')
+    expect(status.getAttribute('aria-live')).toBe('polite')
+    expect(status.textContent).toBe('')
+    openMenu()
+    act(() => tick())
+    // The same node (a live region must be there before its text changes).
+    expect(screen.getByTestId('tour-status')).toBe(status)
+    expect(status.textContent).toBe('Close it to go on.')
+    expect(document.querySelectorAll('[aria-live]').length).toBe(1)
+    // The dialog keeps its name from the step's first sentence.
+    const callout = screen.getByTestId('tour-callout')
+    expect(document.getElementById(callout.getAttribute('aria-labelledby') ?? '')?.textContent).toBe('Usage is what your plans have left.')
+  })
+
+  it('a press on the bar holds it as a bar until the press ends, even if the surface closes meanwhile', async () => {
+    vi.useFakeTimers()
+    try {
+      anchor('x')
+      anchor('n')
+      render(<TourLayer />)
+      await begin({
+        id: 't',
+        steps: [
+          { id: 'x', target: 'x', copy: 'First.', advance: 'next' },
+          { id: 'n', target: 'n', copy: 'New tabs.', advance: 'next', opened: MENU },
+        ],
+      })
+      act(() => screen.getByTestId('tour-next').click())
+      act(() => tick())
+      const menu = openMenu()
+      act(() => tick())
+      const callout = screen.getByTestId('tour-callout')
+      fireEvent.pointerDown(screen.getByTestId('tour-back'))
+      menu.remove()
+      act(() => tick())
+      expect(callout.hasAttribute('data-tour-compact')).toBe(true)
+      fireEvent.pointerUp(window)
+      act(() => {
+        vi.runOnlyPendingTimers()
+      })
+      expect(callout.hasAttribute('data-tour-compact')).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})

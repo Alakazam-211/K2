@@ -15,6 +15,11 @@
 //   (`placeCallout`): beside a tall panel first, else docked in the free
 //   band outside the ring, narrowed to it only when no band holds it whole
 //   (its footer then wraps).
+// - While the step's own surface is open (a menu, Help, the profile panel)
+//   it's one line: `11 of 12`, "Close it to go on.", Stop tour, Back
+//   (`placeCompactBar`: below the ring, else beside the surface, else
+//   bottom centre over the surface's edge). The switch is heard once,
+//   through one polite live region.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
@@ -30,6 +35,7 @@ import {
   CALLOUT_MARGIN,
   calloutSpotOk,
   placeCallout,
+  placeCompactBar,
   type Box,
   type CalloutPlacement,
 } from '@/lib/tours/hole'
@@ -119,6 +125,38 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
   const [pos, setPos] = useState<CalloutPlacement | null>(null)
   /** The target's piece of the ring the current spot was chosen for. */
   const placedFor = useRef<Box | null>(null)
+  /** Whether the spot was chosen for the bar or the full callout. */
+  const placedMode = useRef<boolean | null>(null)
+
+  // One line while the step's own surface is open ("11 of 12 · Close it to
+  // go on. · Stop tour · Back"). When it closes, the full callout comes
+  // back, but not under a press on the bar: a press on Back can close a
+  // menu on its way down, and the bar must not turn into the callout (and
+  // move Back) before the press lands.
+  const [compact, setCompact] = useState(surfaceUp)
+  const pressing = useRef(false)
+  const surfaceNow = useRef(surfaceUp)
+  surfaceNow.current = surfaceUp
+  useLayoutEffect(() => {
+    if (surfaceUp) setCompact(true)
+    else if (!pressing.current) setCompact(false)
+  }, [surfaceUp])
+  useEffect(() => {
+    const release = (): void => {
+      if (!pressing.current) return
+      // After the click this press makes.
+      setTimeout(() => {
+        pressing.current = false
+        if (!surfaceNow.current) setCompact(false)
+      }, 0)
+    }
+    window.addEventListener('pointerup', release, true)
+    window.addEventListener('pointercancel', release, true)
+    return () => {
+      window.removeEventListener('pointerup', release, true)
+      window.removeEventListener('pointercancel', release, true)
+    }
+  }, [])
 
   useBrowserOverlay({ active: true, ref, kind: 'popover' })
   // Esc is Stop tour, except while the step's own surface is up: then the
@@ -140,9 +178,14 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       const r = clientRectToCss(el.getBoundingClientRect())
       return { width: r.width, height: r.height }
     }
-    const own = sizeAt(Math.min(CALLOUT_MAX_WIDTH, vp.width - 2 * CALLOUT_MARGIN))
+    const own = sizeAt(compact ? vp.width - 2 * CALLOUT_MARGIN : Math.min(CALLOUT_MAX_WIDTH, vp.width - 2 * CALLOUT_MARGIN))
     const rings = ringPieces && ringPieces.length > 1 ? ringPieces : ring
     const keepClear = topBarBox()
+    // A switch between the bar and the full callout places it afresh.
+    if (placedMode.current !== compact) {
+      placedMode.current = compact
+      placedFor.current = null
+    }
     // It stays put while the target does and its spot is still clear: a
     // menu the step opened closing under the press on Next (the hole
     // shrinks back) must not pull Next away before the press lands.
@@ -156,7 +199,9 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       if (calloutSpotOk(spot, rings, vp, keepClear)) next = pos
     }
     if (!next) {
-      next = placeCallout(rings, vp, own, { keepClear, heightAt: (w) => sizeAt(w).height })
+      next = compact
+        ? placeCompactBar(rings, vp, own, { keepClear })
+        : placeCallout(rings, vp, own, { keepClear, heightAt: (w) => sizeAt(w).height })
       placedFor.current = targetPiece
     }
     el.style.maxWidth = saved.maxWidth
@@ -173,7 +218,7 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
         : placed,
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ring.left, ring.top, ring.width, ring.height, piecesKey, copy, n, of, showPrimary])
+  }, [ring.left, ring.top, ring.width, ring.height, piecesKey, copy, n, of, showPrimary, compact])
 
   // Each step: focus the callout, then its arrival.
   const side = pos?.side ?? 'down'
@@ -236,6 +281,33 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey, true)
   }, [target, n, showPrimary, onBack, onNext])
 
+  const stopButton = (
+    <button type="button" data-k2-focus="" className={QUIET_CLASS} data-testid="tour-stop" onClick={onStop}>
+      {TOUR_UI_COPY.stop}
+    </button>
+  )
+  const backButton =
+    n > 1 ? (
+      <button type="button" data-k2-focus="" className={QUIET_CLASS} data-testid="tour-back" onClick={onBack}>
+        {TOUR_UI_COPY.back}
+      </button>
+    ) : null
+  // One polite live region, kept in both forms (the same node, by its key),
+  // so the switch to the bar is heard once: "Close it to go on." It's the
+  // bar's own visible line, and empty (and unseen) in the full callout,
+  // whose text the dialog's label already gives.
+  const statusLine = (
+    <span
+      key="status"
+      role="status"
+      aria-live="polite"
+      data-testid="tour-status"
+      className={compact ? 'type-row whitespace-nowrap text-[var(--color-text-primary)]' : 'sr-only'}
+    >
+      {compact ? TOUR_UI_COPY.closeToGoOn : ''}
+    </span>
+  )
+
   return createPortal(
     <div
       ref={ref}
@@ -248,52 +320,79 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
       {...{ [TOUR_LAYER_ATTR]: '' }}
       {...floatMaterial('popover')}
       data-k2-chamfer="surface"
-      onPointerDownCapture={cancel.onPointerDownCapture}
-      data-tour-footer={calloutFooterStacked(capWidth) ? 'stacked' : 'row'}
-      className="group/tour fixed border border-[var(--color-border)] bg-[var(--color-bg)] shadow-lg outline-none"
+      onPointerDownCapture={(e) => {
+        pressing.current = true
+        cancel.onPointerDownCapture(e)
+      }}
+      data-tour-footer={compact ? undefined : calloutFooterStacked(capWidth) ? 'stacked' : 'row'}
+      data-tour-compact={compact ? '' : undefined}
+      className={cx(
+        'group/tour fixed border border-[var(--color-border)] bg-[var(--color-bg)] shadow-lg outline-none',
+        compact && 'flex items-center gap-3 whitespace-nowrap',
+      )}
       style={{
         zIndex: TOUR_CALLOUT_Z,
         left: pos?.left ?? 0,
         top: pos?.top ?? 0,
         visibility: pos ? 'visible' : 'hidden',
         width: 'max-content',
-        maxWidth:
-          pos?.width !== undefined ? `${pos.width}px` : `min(${CALLOUT_MAX_WIDTH}px, calc(var(--k2-vw) - ${2 * CALLOUT_MARGIN}px))`,
-        padding: '12px 14px',
+        maxWidth: compact
+          ? `calc(var(--k2-vw) - ${2 * CALLOUT_MARGIN}px)`
+          : pos?.width !== undefined
+            ? `${pos.width}px`
+            : `min(${CALLOUT_MAX_WIDTH}px, calc(var(--k2-vw) - ${2 * CALLOUT_MARGIN}px))`,
+        padding: compact ? '7px 10px 7px 14px' : '12px 14px',
       }}
     >
-      <p className="type-row text-[var(--color-text-primary)]" data-testid="tour-copy">
-        <span id={labelId}>{first}</span>
-        {rest ? ` ${rest}` : null}
-      </p>
-      {/* One line: count, then the buttons on the right. Narrower than
-          CALLOUT_FOOTER_SPLIT (the root's data-tour-footer="stacked"): the
-          count alone, then the buttons on one line, right-aligned. The
-          layout follows the attribute in CSS, so a measure at a trial
-          width (sizeAt) sees the footer it would get. */}
-      <div className="mt-2.5 flex items-center gap-x-1 gap-y-1.5 group-data-[tour-footer=stacked]/tour:flex-wrap" data-testid="tour-footer">
-        <span
-          className="type-hint tabular-nums whitespace-nowrap text-[var(--color-text-muted)] group-data-[tour-footer=stacked]/tour:basis-full"
-          data-testid="tour-count"
-        >
-          {tourCountText(n, of)}
-        </span>
-        <span className="ml-auto flex flex-shrink-0 items-center gap-1 pl-3 group-data-[tour-footer=stacked]/tour:pl-0" data-testid="tour-buttons">
-          <button type="button" data-k2-focus="" className={QUIET_CLASS} data-testid="tour-stop" onClick={onStop}>
-            {TOUR_UI_COPY.stop}
-          </button>
-          {n > 1 && (
-            <button type="button" data-k2-focus="" className={QUIET_CLASS} data-testid="tour-back" onClick={onBack}>
-              {TOUR_UI_COPY.back}
-            </button>
-          )}
-          {showPrimary && (
-            <Button variant="accent" size="sm" className={cx('ml-1 whitespace-nowrap')} data-testid="tour-next" onClick={onNext}>
-              {last ? TOUR_UI_COPY.done : TOUR_UI_COPY.next}
-            </Button>
-          )}
-        </span>
-      </div>
+      {compact ? (
+        [
+          <span key="label" id={labelId} className="sr-only">
+            {first}
+          </span>,
+          <span key="count" className="type-hint tabular-nums whitespace-nowrap text-[var(--color-text-muted)]" data-testid="tour-count">
+            {tourCountText(n, of)}
+          </span>,
+          statusLine,
+          <span key="buttons" className="ml-auto flex flex-shrink-0 items-center gap-1" data-testid="tour-buttons">
+            {stopButton}
+            {backButton}
+          </span>,
+        ]
+      ) : (
+        [
+          <p key="copy" className="type-row text-[var(--color-text-primary)]" data-testid="tour-copy">
+            <span id={labelId}>{first}</span>
+            {rest ? ` ${rest}` : null}
+          </p>,
+          statusLine,
+          /* One line: count, then the buttons on the right. Narrower than
+             CALLOUT_FOOTER_SPLIT (the root's data-tour-footer="stacked"): the
+             count alone, then the buttons on one line, right-aligned. The
+             layout follows the attribute in CSS, so a measure at a trial
+             width (sizeAt) sees the footer it would get. */
+          <div
+            key="footer"
+            className="mt-2.5 flex items-center gap-x-1 gap-y-1.5 group-data-[tour-footer=stacked]/tour:flex-wrap"
+            data-testid="tour-footer"
+          >
+            <span
+              className="type-hint tabular-nums whitespace-nowrap text-[var(--color-text-muted)] group-data-[tour-footer=stacked]/tour:basis-full"
+              data-testid="tour-count"
+            >
+              {tourCountText(n, of)}
+            </span>
+            <span className="ml-auto flex flex-shrink-0 items-center gap-1 pl-3 group-data-[tour-footer=stacked]/tour:pl-0" data-testid="tour-buttons">
+              {stopButton}
+              {backButton}
+              {showPrimary && (
+                <Button variant="accent" size="sm" className={cx('ml-1 whitespace-nowrap')} data-testid="tour-next" onClick={onNext}>
+                  {last ? TOUR_UI_COPY.done : TOUR_UI_COPY.next}
+                </Button>
+              )}
+            </span>
+          </div>,
+        ]
+      )}
     </div>,
     document.body,
   )

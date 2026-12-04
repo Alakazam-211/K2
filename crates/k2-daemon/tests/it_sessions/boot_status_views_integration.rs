@@ -654,7 +654,10 @@ fn update_flow_handshake_survives_a_real_restart_in_compat_and_ghost() {
     let r = post(b.port, &format!("/cli/settings/update?token={owner_b}"), r#"{"bootStatusPublic":"ghost"}"#);
     assert_eq!(r.status, 200, "{}", r.body);
     let ghost_before = remote_poll(b.port, None).expect("ghost poll");
-    assert_eq!(ghost_before.as_object().map(|o| o.len()), Some(5), "public view: {ghost_before}");
+    // 0.47.1: five fields plus `signInFeatures`, and never `features`.
+    assert_eq!(ghost_before.as_object().map(|o| o.len()), Some(6), "public view: {ghost_before}");
+    assert!(ghost_before.get("features").is_none(), "public view: {ghost_before}");
+    assert_eq!(ghost_before["signInFeatures"], serde_json::json!(["session-end-reason-v1", "login-as-device-v1"]));
     assert_eq!(ghost_before["instanceId"], iid_b.as_str());
     drop(b);
 

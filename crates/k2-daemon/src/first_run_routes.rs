@@ -1640,3 +1640,7 @@ mod agent_reports_tests;
 #[cfg(test)]
 #[path = "first_run_tours_tests.rs"]
 mod tours_tests;
+
+#[cfg(test)]
+#[path = "first_run_tours_e2e_tests.rs"]
+mod tours_e2e_tests;

@@ -56,11 +56,21 @@
     {
       "name": "sessions main set",
       "usage": "k2 sessions main set <id> [--thread keep-main|adopt-sidecar] [--json]",
-      "description": "Choose the main chat: a conversation from k2 sessions --past, such as a sidecar's. People only (agents get main_chat_needs_person). Takes effect the next time the chat starts. Nothing is deleted: the Thread that is not the main one stays at an address of its own (<ws>/<n>), printed after the switch.",
+      "description": "Choose the main chat: a conversation from k2 sessions --past, such as a sidecar's. A person, or the workspace's own agent for its own workspace. Takes effect the next time the chat starts. Nothing is deleted: the Thread that is not the main one stays at an address of its own (<ws>/<n>), printed after the switch.",
       "args": [{"name": "id", "required": true, "description": "Short id from --past (6+ characters), full id, or an address."}],
       "flags": [
         {"name": "--thread", "arg": "keep-main|adopt-sidecar", "description": "keep-main (default): the main chat keeps its Thread. adopt-sidecar: the chosen chat's Thread becomes the main Thread."},
         {"name": "--json", "arg": null, "description": "JSON (POST /cli/sessions/main/set)."}
+      ]
+    },
+    {
+      "name": "sessions model",
+      "usage": "k2 sessions model <model> [--session <id>] [--json]",
+      "description": "Switch a live Claude session's model at its prompt: this terminal's session, or --session <id>. Nobody's default changes. An agent switches its own workspace's sessions; another workspace's is refused (exit 3).",
+      "args": [{"name": "model", "required": true, "description": "A model id, for example opus or sonnet."}],
+      "flags": [
+        {"name": "--session", "arg": "<id>", "description": "The session's full id (default: this terminal's)."},
+        {"name": "--json", "arg": null, "description": "JSON (POST /cli/sessions/model)."}
       ]
     },
     {

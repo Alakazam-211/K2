@@ -481,17 +481,9 @@ fn handle_main(caller: &Caller, params: &HashMap<String, String>) -> Result<Valu
 
 fn handle_main_set(caller: &Caller, body: &Value) -> Result<Value, SidecarError> {
     sc::require_credential(caller)?;
+    // An agent chooses its own workspace's main chat (2026-12-04, audit
+    // 3.2): `target_workspace` refuses another workspace with 403.
     let ws = sc::target_workspace(caller, body.get("workspace").and_then(Value::as_str))?;
-    if matches!(caller, Caller::Agent(_)) {
-        return Err(err(
-            "main_chat_needs_person",
-            403,
-            format!(
-                "only a person chooses the pinned main chat. Ask your human to run {CLI_NAME} sessions main set <id> in a {PRODUCT_NAME} terminal (or choose it from this chat's menu); {} can run {CLI_NAME} sessions main to see what is pinned",
-                ws.handle
-            ),
-        ));
-    }
     let id = body
         .get("id")
         .and_then(Value::as_str)

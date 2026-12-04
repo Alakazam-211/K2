@@ -125,7 +125,7 @@ _uds_eligible() {
         # Named heartbeat schedule CRUD + fire/status (agent-owned workspace
         # schedules). OS tick install + fleet-wide list stay TCP owner-only.
         /cli/heartbeat/install-launchd|/cli/heartbeat/uninstall-launchd|/cli/heartbeat/apply-wake-scheduler) return 1 ;;
-        /cli/heartbeat/list-all|/cli/heartbeat/fires-list-all|/cli/heartbeat/set-show-sessions) return 1 ;;
+        /cli/heartbeat/list-all|/cli/heartbeat/fires-list-all) return 1 ;;
         /cli/heartbeat/*|/cli/heartbeat-log) return 0 ;;
         /cli/thread|/cli/thread/*) return 0 ;;
         # Design mode notes (agent passport, own workspace only).
@@ -136,6 +136,16 @@ _uds_eligible() {
         /cli/postal/link-p5|/cli/postal/claim|/cli/postal/decide|/cli/postal/enable|/cli/postal/send|/cli/postal/route) return 0 ;;
         # 0.47.0: the agent's own workspace's resources (list/add/remove).
         /cli/workspace/resources|/cli/workspace/resources/add|/cli/workspace/resources/remove) return 0 ;;
+        # An agent's own workspace (0.47.0): the daemon pins each to the
+        # session's workspace and refuses another (own_workspace_routes).
+        /cli/workspace/handle|/cli/workspace/set|/cli/workspace/set-handle|/cli/workspace/set-agent-display-name) return 0 ;;
+        /cli/agent/update|/cli/agents/create|/cli/agents/save-agent-md|/cli/agents/running) return 0 ;;
+        /cli/context/add|/cli/context/move|/cli/context/regen|/cli/context/remove|/cli/context/set-enabled) return 0 ;;
+        /cli/skills/create|/cli/skills/remove|/cli/skills/write-opt-in) return 0 ;;
+        /cli/sessions/label|/cli/sessions/list-for-workspace|/cli/sessions/model|/cli/sessions/main/set) return 0 ;;
+        /cli/wiki/seed|/cli/wiki/chat|/cli/wiki/serve|/cli/wiki/serve/status) return 0 ;;
+        /cli/onboarding/adopt|/cli/onboarding/skip|/cli/onboarding/start-fresh|/cli/mode) return 0 ;;
+        /cli/reserve|/cli/release) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -474,8 +484,7 @@ _org_bulletin_flush() {
 }
 # The closing line belongs to the request whose answer the command reports.
 # A send calls this right before it goes out, so a refusal a lookup met on
-# the way (the sender's own name: `/cli/workspace/handle` refuses a
-# passport over TCP) never closes the send's output. 0.46.15 field report:
+# the way never closes the send's output. 0.46.15 field report:
 # `k2 msg` and `k2 thread ask` ended with "It can't be requested." under a
 # delivery that waited on folder trust, a timeout and a not_found address.
 _permission_note_reset() {

@@ -732,21 +732,20 @@ fn wiki_with_a_passport() {
                 1,
             ),
         ),
-        Case {
-            compare: Compare::OwnerTokenWithPassport,
-            ..with(
-                with_passport(&[("K2_HOOK_SOCK", "{sock}")]),
-                case(
-                    "a session, the owner on disk (PRD 13.9 #4)",
-                    &["serve", "on"],
-                    &[],
-                    vec![ok(STATUS)],
-                    owner_and_port,
-                    0,
-                    1,
-                ),
-            )
-        },
+        // 0.47.0: serving its own wiki is a card, asked with the passport
+        // (both send it, the owner token on disk or not).
+        with(
+            with_passport(&[("K2_HOOK_SOCK", "{sock}")]),
+            case(
+                "a session, the owner on disk: the passport",
+                &["serve", "on"],
+                &[],
+                vec![ok(STATUS)],
+                owner_and_port,
+                0,
+                1,
+            ),
+        ),
         with(
             with_passport(&[("K2_PROJECT_PATH", "/set")]),
             case(

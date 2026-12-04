@@ -309,13 +309,21 @@ _cli_apply_auth_for_verb() {
 # its agent profile (`k2 agent profile|update` are the same commands),
 # `workspace triage`, which lists an inbox, and `workspace resources`
 # (0.47.0: the agent's own workspace's pinned files).
+# Since 0.47.0 also the verbs on an agent's own workspace: its skills,
+# context layers, handle and agent name, and its wiki's seed, chat and
+# site. The daemon keeps each to the session's own workspace, and the steps
+# a person makes (the handle, removing a layer, publishing the wiki) come
+# back as a card.
 # Outside a session they send $TOKEN, as every Open verb does.
 _cli_verb_sends_session_passport() {
     case "${1:-} ${2:-}" in
         "workspace list"|"workspace create"|"workspace open"|"workspace launch"|"workspace profile"|"workspace update"|"workspace triage") return 0 ;;
-        "agent profile"|"agent update") return 0 ;;
+        "workspace set-handle"|"workspace set-agent-name") return 0 ;;
+        "agent profile"|"agent update"|"agent context") return 0 ;;
         # 0.47.0: an agent manages its own workspace's resources as itself.
         "workspace resources") return 0 ;;
+        "skills "*) return 0 ;;
+        "wiki seed"|"wiki serve"|"wiki chat"|"wiki publish"|"wiki unpublish") return 0 ;;
     esac
     return 1
 }

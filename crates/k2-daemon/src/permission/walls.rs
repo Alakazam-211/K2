@@ -1805,8 +1805,7 @@ fn json_body(raw: &[u8]) -> Option<Value> {
 }
 
 /// The teaching hint on the cell's gated body.
-pub(crate) const CELL_GATED_HINT: &str = concat!("a person does this (the owner, or an admin where Settings allows), \
-     not an agent: this route isn't open to agents. Use Settings or a terminal outside ", product_name!(), ".");
+pub(crate) const CELL_GATED_HINT: &str = "a person does this (the owner, or an admin), not an agent: this route isn't open to agents";
 
 /// Cell socket, a route that isn't an agent verb (`:488-495`; vs-live C3):
 /// with the gate on for this **valid** passport, the codeless 403 becomes a

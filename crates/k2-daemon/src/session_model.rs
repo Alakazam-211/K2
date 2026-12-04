@@ -11,11 +11,11 @@
 //!   (Settings → Providers / Models), else to what it was. Then a K2 note on
 //!   the Thread: "Model: … for this chat; your default stays …".
 //!   Only at the agent's prompt: mid-turn (or waiting on a person) is
-//!   refused, nothing sent. A person's move: the owner token, or a Connect
-//!   Owner or Admin login (the route floor). Any passport is refused,
-//!   whatever its harness or tab kind: an agent whose harness is a plain
-//!   shell holds a passport that looks like a K2 shell tab's. App guests
-//!   are refused too.
+//!   refused, nothing sent. A person: the owner token, or a Connect Owner
+//!   or Admin login (the route floor), any session. Since 2026-12-04 an
+//!   agent's passport too, for its own workspace's sessions only (another
+//!   workspace's is 403 `own_workspace_only`, [`own_session`]). App guests
+//!   are refused.
 //! - `GET /cli/sessions/model/options?session_id=`: the session's harness,
 //!   whether it can switch, the model it is on (when K2 knows), and the
 //!   server and workspace defaults, for the Thread's `/model` menu.
@@ -88,19 +88,15 @@ fn claude_home(session_id: &SessionId, map_key: Option<&str>) -> PathBuf {
 }
 
 /// Who may switch an agent's model: a person with no passport (the owner
-/// token, a Connect login past the route's Admin floor). Every passport is
-/// refused, a person's shell tab's too (0.46.13 rollback test: an agent
-/// whose harness is a plain shell must not switch another agent's model;
-/// since 0.46.18 that agent classes as [`Caller::Agent`] by how K2 started
-/// its session). App guests no.
+/// token, a Connect login past the route's Admin floor), and since
+/// 2026-12-04 (audit 3.1) an agent's passport for a session of its OWN
+/// workspace ([`own_session`]): a session of another workspace stays
+/// refused, a shell harness's too (0.46.13 rollback test: an agent whose
+/// harness is a plain shell must not switch another agent's model). App
+/// guests no.
 pub(crate) fn gate(caller: &Caller) -> Result<(), SidecarError> {
     match caller {
-        Caller::Owner | Caller::Login { .. } => Ok(()),
-        Caller::Agent(_) | Caller::Shell { .. } => Err(err(
-            "model_switch_needs_person",
-            403,
-            "only a person switches an agent's model: from the Thread's / menu (/model), or the owner from a terminal",
-        )),
+        Caller::Owner | Caller::Login { .. } | Caller::Agent(_) | Caller::Shell { .. } => Ok(()),
         Caller::WrongCredential => Err(err(
             "wrong_credential",
             403,
@@ -185,10 +181,18 @@ struct Live {
 
 fn live_session(raw: Option<&str>) -> Result<Live, SidecarError> {
     let raw = raw.map(str::trim).filter(|s| !s.is_empty()).ok_or_else(|| err("bad_request", 400, "session_id required"))?;
-    let sid = SessionId::parse(raw).ok_or_else(|| err("bad_request", 400, "session_id is not a session id"))?;
-    let session = crate::v2_session_map::lookup_by_session_id(&sid)
+    let parsed = SessionId::parse(raw).ok_or_else(|| err("bad_request", 400, "session_id is not a session id"))?;
+    // The daemon's session id, or the conversation id a session's own
+    // terminal sees as K2_SESSION_ID (the harness's --session-id/--resume).
+    let session = crate::v2_session_map::lookup_by_session_id(&parsed)
+        .or_else(|| {
+            crate::v2_session_map::snapshot().into_iter().map(|(_, s)| s).find(|s| {
+                s.args.windows(2).any(|w| matches!(w[0].as_str(), "--session-id" | "--resume") && w[1] == raw)
+            })
+        })
         .filter(|s| s.is_child_alive())
         .ok_or_else(|| err("no_session", 404, format!("no live agent session {raw}")))?;
+    let sid = session.session_id;
     let map_key = crate::v2_session_map::snapshot()
         .into_iter()
         .find(|(_, s)| s.session_id == sid)
@@ -228,10 +232,32 @@ fn project_of(cwd: &str) -> Option<(String, String)> {
     Some((id, cwd.to_string()))
 }
 
+/// A passport reaches only its own workspace's sessions: a session it
+/// can't name as its own is one 403 (never whether it exists).
+fn own_session(caller: &Caller, session_id: Option<&str>) -> Result<Live, SidecarError> {
+    let passport = match caller {
+        Caller::Agent(_) | Caller::Shell { .. } => caller.passport_project().map(str::to_string),
+        _ => None,
+    };
+    let Some(own) = passport else { return live_session(session_id) };
+    let refused = || {
+        err(
+            "own_workspace_only",
+            403,
+            "an agent switches the model of its own workspace's sessions only; a person can do it for another",
+        )
+    };
+    let live = live_session(session_id).map_err(|_| refused())?;
+    match project_of(&live.cwd) {
+        Some((id, _)) if id == own => Ok(live),
+        _ => Err(refused()),
+    }
+}
+
 /// `GET /cli/sessions/model/options`.
 pub(crate) fn handle_options(caller: &Caller, params: &HashMap<String, String>) -> Result<Value, SidecarError> {
     gate(caller)?;
-    let live = live_session(params.get("session_id").map(String::as_str))?;
+    let live = own_session(caller, params.get("session_id").map(String::as_str))?;
     let harness = harness_of(&live.program).to_string();
     let workspace_default = {
         let db = k2_core::db::shared();
@@ -262,7 +288,7 @@ pub(crate) fn handle_switch(caller: &Caller, body: &Value) -> Result<Value, Side
     if !k2_core::app_settings::valid_model_id(&pick) {
         return Err(err("bad_model", 400, format!("{pick:?} is not a model id")));
     }
-    let live = live_session(body.get("session_id").and_then(Value::as_str))?;
+    let live = own_session(caller, body.get("session_id").and_then(Value::as_str))?;
     if harness_of(&live.program) != "claude" {
         return Err(err(
             "harness_unsupported",
@@ -407,23 +433,22 @@ mod tests {
     }
 
     #[test]
-    fn only_people_may_switch() {
+    fn people_and_an_agent_on_its_own_sessions_may_switch() {
         assert!(gate(&Caller::Owner).is_ok());
         assert!(gate(&Caller::Login { username: "anna".into() }).is_ok());
-        // A shell tab's passport is a passport: refused like an agent's.
-        assert_eq!(gate(&Caller::Shell { project_id: "p".into() }).unwrap_err().code, "model_switch_needs_person");
+        assert!(gate(&Caller::Shell { project_id: "p".into() }).is_ok());
         let agent = Caller::Agent(crate::sidecar_routes::AgentCaller {
             project_id: "p".into(),
             map_key: None,
             args: vec![],
             sandboxed: false,
         });
-        assert_eq!(gate(&agent).unwrap_err().code, "model_switch_needs_person");
+        assert!(gate(&agent).is_ok());
         assert_eq!(gate(&Caller::WrongCredential).unwrap_err().code, "wrong_credential");
         assert_eq!(gate(&Caller::Invalid).unwrap_err().code, "forbidden");
-        // The agent is refused before anything is looked up or sent.
+        // A session the agent can't name as its own (here: none) is one 403.
         let e = handle_switch(&agent, &json!({"session_id": "x", "model": "opus"})).unwrap_err();
-        assert_eq!(e.code, "model_switch_needs_person");
+        assert_eq!((e.code, e.status), ("own_workspace_only", 403));
     }
 
     /// The passport of a live session whose harness is bash (an agent on a
@@ -470,9 +495,9 @@ mod tests {
         crate::v2_session_map::unregister(&key);
         session.kill();
         assert!(matches!(caller, Caller::Agent(_)), "a bash session K2 didn't open as a person's tab is an agent: {caller:?}");
-        let e = switched.expect_err("a passport never switches a model");
-        assert_eq!((e.code, e.status), ("model_switch_needs_person", 403));
-        assert_eq!(menu.expect_err("nor reads the menu").code, "model_switch_needs_person");
+        let e = switched.expect_err("a passport never switches another workspace's session");
+        assert_eq!((e.code, e.status), ("own_workspace_only", 403));
+        assert_eq!(menu.expect_err("nor reads its menu").code, "own_workspace_only");
     }
 
     #[test]

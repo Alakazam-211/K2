@@ -279,17 +279,25 @@ fn agents_list_and_resolve_their_own_notes_only() {
     p.insert("path".to_string(), other.clone());
     assert_eq!(handle_list(&p, &a).status, "403 Forbidden");
 
-    // Agents never write or send notes.
+    // A person's note is never the agent's to edit or delete (2026-12-04).
     for (route, body) in [
-        ("/cli/git/notes/add", serde_json::json!({ "path": ws, "filePath": "a.txt", "startLine": 1, "body": "x" })),
         ("/cli/git/notes/update", serde_json::json!({ "id": mine, "body": "x" })),
         ("/cli/git/notes/delete", serde_json::json!({ "id": mine })),
-        ("/cli/git/notes/send", serde_json::json!({ "path": ws })),
     ] {
         let r = post(route, body, &a);
         assert_eq!(r.status, "403 Forbidden", "{route}: {}", r.body);
-        assert_eq!(json(&r)["code"], "forbidden");
+        assert_eq!(json(&r)["code"], "not_author", "{route}");
     }
+    assert_eq!(list(&ws, &o, &[])["notes"][0]["body"], "fix this", "the person's note is unchanged");
+    // Another workspace: no note added there, none sent from there.
+    for (route, body) in [
+        ("/cli/git/notes/add", serde_json::json!({ "path": other, "filePath": "a.txt", "startLine": 1, "body": "x" })),
+        ("/cli/git/notes/send", serde_json::json!({ "path": other })),
+    ] {
+        let r = post(route, body, &a);
+        assert_eq!(r.status, "403 Forbidden", "{route}: {}", r.body);
+    }
+    assert_eq!(list(&other, &o, &[])["counts"]["open"], 1, "nothing added to another workspace");
     // Resolve: own yes, another workspace's no (all-or-nothing), reopen no.
     let r = post("/cli/git/notes/resolve", serde_json::json!({ "ids": [mine, theirs] }), &a);
     assert_eq!(r.status, "403 Forbidden", "{}", r.body);
@@ -306,13 +314,66 @@ fn agents_list_and_resolve_their_own_notes_only() {
     let r = crate::git_routes::handle_agent_route_as("/cli/git/notes/resolve", false, &HashMap::new(), b"", &ws, "agent:k2");
     assert_eq!(r.status, "405 Method Not Allowed");
     let r = crate::git_routes::handle_agent_route_as("/cli/git/notes/add", true, &HashMap::new(), b"{}", &ws, "agent:k2");
-    assert_eq!(r.status, "404 Not Found", "add is not an agent route");
-    for p in ["/cli/git/notes", "/cli/git/notes/resolve", "/cli/git/open-changes"] {
+    assert_eq!(r.status, "400 Bad Request", "add reaches its handler: {}", r.body);
+    for p in [
+        "/cli/git/notes",
+        "/cli/git/notes/resolve",
+        "/cli/git/open-changes",
+        "/cli/git/notes/add",
+        "/cli/git/notes/send",
+        "/cli/git/notes/update",
+        "/cli/git/notes/delete",
+    ] {
         assert!(crate::session_token::is_agent_verb(p), "{p}");
+        assert!(crate::git_routes::is_agent_route(p), "{p}");
     }
-    for p in ["/cli/git/notes/add", "/cli/git/notes/send", "/cli/git/notes/update", "/cli/git/notes/delete"] {
-        assert!(!crate::session_token::is_agent_verb(p), "{p}");
-    }
+}
+
+/// 2026-12-04 (Rosson): agents leave review notes for each other. An agent
+/// adds a note on its own workspace stamped as itself (never a person),
+/// edits and deletes only its own, and sends them as itself.
+#[test]
+fn agents_add_edit_delete_and_send_their_own_notes_as_themselves() {
+    let _db = k2_core::db::scoped_for_test();
+    let (_d, ws) = workspace("agent-notes");
+    let o = owner();
+    let a = agent(&ws);
+    let r = post(
+        "/cli/git/notes/add",
+        serde_json::json!({ "path": ws, "filePath": "a.txt", "startLine": 2, "body": "please rename", "author": "user:ana", "authorName": "Ana" }),
+        &a,
+    );
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let note = json(&r)["note"].clone();
+    let id = note["id"].as_str().expect("id").to_string();
+    assert_eq!(note["author"], "agent:k2", "stamped as the agent, never what the body says: {note}");
+    assert_eq!(note["authorName"], "k2", "{note}");
+    // A second agent of the team can't change it; the person (Admin) can.
+    let b = Caller::Agent { actor: "agent:other".into(), own_workspace: ws.clone() };
+    assert_eq!(json(&post("/cli/git/notes/update", serde_json::json!({ "id": id, "body": "x" }), &b))["code"], "not_author");
+    let r = post("/cli/git/notes/update", serde_json::json!({ "id": id, "body": "please rename it" }), &a);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(json(&r)["note"]["body"], "please rename it");
+
+    let seen = Arc::new(Mutex::new(Vec::<(String, String, Option<String>)>::new()));
+    let s = seen.clone();
+    let fake = move |req: &DeliverRequest<'_>| -> DeliverResult {
+        s.lock().expect("seen").push((req.from.to_string(), req.actor.to_string(), req.agent_workspace.map(str::to_string)));
+        DeliverResult { success: true, delivery_id: Some("m_agent1".into()), reason: None, hint: None }
+    };
+    let r = dispatch_post("/cli/git/notes/send", serde_json::json!({ "path": ws }).to_string().as_bytes(), &a, &fake);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let seen = seen.lock().expect("seen").clone();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    let ws_id = owning_project(&ws).expect("workspace").0;
+    assert_eq!(seen[0], ("k2".to_string(), "agent:k2".to_string(), Some(ws_id)), "sent as the agent");
+
+    let theirs = add(&ws, "a.txt", 3, "a person's note", &o);
+    let r = post("/cli/git/notes/delete", serde_json::json!({ "ids": [id, theirs] }), &a);
+    assert_eq!(r.status, "403 Forbidden", "all or nothing: a person's note is in the batch: {}", r.body);
+    let r = post("/cli/git/notes/delete", serde_json::json!({ "id": id }), &a);
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    assert_eq!(list(&ws, &o, &[])["notes"].as_array().expect("notes").len(), 1, "only the person's note is left");
 }
 
 #[test]

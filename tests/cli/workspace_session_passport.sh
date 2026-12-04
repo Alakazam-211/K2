@@ -72,7 +72,7 @@ REFUSED = '{"error":"Invalid or missing auth token"}'
 VIA = os.environ.get("VIA", "tcp")
 # The cell socket's refusal of a route that isn't an agent verb, cards on.
 CARD = json.dumps({
-    "error": {"code": "owner_only", "hint": "a person does this (the owner, or an admin where Settings allows), not an agent: this route isn't open to agents. Use Settings or a terminal outside K2."},
+    "error": {"code": "owner_only", "hint": "a person does this (the owner, or an admin), not an agent: this route isn't open to agents"},
     "permission": {"requestable": False, "where": "a person does this, in Settings or from a terminal outside K2"},
 })
 OTHER_WS = json.dumps({"error": {"code": "own_workspace_only", "hint": "an agent reads its own workspace's profile only; a person can read another's"}})
@@ -250,7 +250,7 @@ LOG_FILE="$LOG_FILE" OWNER="$OWNER" PASSPORT="$PASSPORT" WS="$WS" VIA=uds SOCK_P
 UDS_PID=$!
 for _i in $(seq 1 50); do [ -S "$LIVE_SOCK" ] && break; sleep 0.1; done
 [ -S "$LIVE_SOCK" ] || { echo "FAIL: the cell socket stub did not start" >&2; exit 1; }
-CARD_LINES="Error: a person does this (the owner, or an admin where Settings allows), not an agent: this route isn't open to agents. Use Settings or a terminal outside K2.
+CARD_LINES="Error: a person does this (the owner, or an admin), not an agent: this route isn't open to agents
 It can't be requested."
 # "label|args" for every verb the socket refuses.
 REFUSED_VERBS=(

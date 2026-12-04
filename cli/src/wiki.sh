@@ -853,13 +853,24 @@ print(json.dumps({
 }
 
 _skills_usage() {
-    echo "Usage: k2 skills <list|create|profile|remove|regenerate> [options]"
+    echo "Usage: k2 skills <list|create|profile|remove|write-opt-in|regenerate> [options]"
     echo "  list                              Skill profiles in this workspace"
     echo "  create <name> [--template <src>]  Create a new skill profile"
     echo "                                    (optionally seeded from another skill)"
     echo "  profile <name>                    Print the skill's SKILL.md body"
     echo "  remove <name>                     Trash the skill profile"
+    echo "  write-opt-in <skill>              Write one of K2's skills: workspace-manager,"
+    echo "                                    k2-agent or k2-canonical-agent"
     echo "  regenerate                        Refresh every skill's SKILL.md"
+}
+
+# The JSON body of a skills route: this workspace's path and one pair.
+_skills_body() {
+    P="$PROJECT" K="$1" V="$2" F="${3:-}" python3 -c 'import json, os
+d = {"project_path": os.environ["P"], os.environ["K"]: os.environ["V"]}
+if os.environ["F"]:
+    d["from_skill"] = os.environ["F"]
+print(json.dumps(d))'
 }
 
 cmd_skills() {
@@ -913,10 +924,8 @@ except Exception as e:
                 echo "  --role \"...\"        Frontmatter role/description for the new skill." >&2
                 exit 1
             fi
-            local params="agent=$(urlencode "$name")"
-            [ -n "$role" ] && params="$params&role=$(urlencode "$role")"
-            [ -n "$source_skill" ] && params="$params&template=$(urlencode "$source_skill")"
-            cli_request_post "/cli/agents/create" "$params" | python3 -c "
+            # --role is taken for older scripts; a skill has no role.
+            cli_post_json "/cli/skills/create" "$(_skills_body name "$name" "$source_skill")" | python3 -c "
 import json, sys
 try:
     d = json.loads(sys.stdin.read())
@@ -953,13 +962,30 @@ except Exception as e:
                 echo "Usage: k2 skills remove <name>" >&2
                 exit 1
             fi
-            cli_request_post "/cli/agents/delete" "agent=$(urlencode "$name")" | python3 -c "
+            cli_post_json "/cli/skills/remove" "$(_skills_body name "$name")" | python3 -c "
 import json, sys
 try:
     d = json.loads(sys.stdin.read())
     if isinstance(d, dict) and 'error' in d:
         sys.stderr.write('Error: %s\n' % d['error']); sys.exit(1)
     print('Removed skill (sent to recycle bin).')
+except Exception as e:
+    sys.stderr.write('Error: %s\n' % e); sys.exit(1)
+" 2>/dev/null
+            ;;
+        write-opt-in)
+            local skill="${1:-}"
+            if [ -z "$skill" ]; then
+                echo "Usage: k2 skills write-opt-in <workspace-manager|k2-agent|k2-canonical-agent>" >&2
+                exit 1
+            fi
+            cli_post_json "/cli/skills/write-opt-in" "$(_skills_body skill "$skill")" | python3 -c "
+import json, sys
+try:
+    d = json.loads(sys.stdin.read())
+    if isinstance(d, dict) and 'error' in d:
+        sys.stderr.write('Error: %s\n' % d['error']); sys.exit(1)
+    print('Wrote %s' % d['path'])
 except Exception as e:
     sys.stderr.write('Error: %s\n' % e); sys.exit(1)
 " 2>/dev/null

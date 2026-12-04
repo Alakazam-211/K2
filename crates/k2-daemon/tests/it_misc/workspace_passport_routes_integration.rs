@@ -160,8 +160,24 @@ async fn workspace_routes_refuse_an_agent_passport_for_every_workspace() {
     assert!(who.status != 403 && !who.raw.contains(REFUSED), "the passport passes auth on an agent verb: {} {}", who.status, who.raw);
 
     // The passport, on its own workspace and on the other: refused, plain 403.
+    // Since 2026-12-04 ensure-canonical-session and agent/update are the
+    // agent's own workspace's (`own_workspace_routes`): another workspace
+    // is 403 `own_workspace_only`, its own reaches the handler.
     for (label, ws, fresh) in [("own", &own, home.join("ws-new-own")), ("other", &other, home.join("ws-new-other"))] {
         for (method, path) in routes_for(ws, &fresh) {
+            let route = path.split('?').next().expect("path");
+            if k2_daemon::own_workspace_routes::is_route(route) {
+                assert!(session_token::is_agent_verb(route), "{route}");
+                if label == "other" {
+                    let r = http(port, method, &path, Some(passport.as_str()));
+                    assert_eq!(r.status, 403, "passport, other workspace, {path}: {}", r.raw);
+                    assert!(r.raw.contains("own_workspace_only"), "{path}: {}", r.raw);
+                } else if route == "/cli/agent/update" {
+                    let r = http(port, method, &path, Some(passport.as_str()));
+                    assert!(r.status != 403 && !r.raw.contains(REFUSED), "passport, own workspace, {path}: {} {}", r.status, r.raw);
+                }
+                continue;
+            }
             assert!(!session_token::is_agent_verb(path.split('?').next().expect("path")), "{path} is an agent verb");
             let r = http(port, method, &path, Some(passport.as_str()));
             assert_eq!(r.status, 403, "passport, {label} workspace, {method} {path}: {}", r.raw);

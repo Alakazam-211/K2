@@ -107,7 +107,9 @@ fn sidecar_stop(caller: Caller, ws: &Ws) -> (String, String) {
     status_and_code(k2_daemon::sidecar_routes::handle("/cli/sidecar/stop", caller, body.as_bytes(), &HashMap::new(), "cli"))
 }
 
-/// A person-only gate (`k2 sessions model`).
+/// `k2 sessions model` on a session that isn't the caller's workspace's
+/// (none here): a passport is refused, 403 `own_workspace_only`
+/// (2026-12-04: an agent switches its own workspace's sessions only).
 fn model_switch(caller: Caller) -> (String, String) {
     let body = json!({ "session_id": SessionId::new().to_string(), "model": "opus" }).to_string();
     status_and_code(k2_daemon::workspace_sessions_routes::handle(
@@ -124,7 +126,7 @@ fn gated() -> (String, String) {
 }
 
 fn needs_person() -> (String, String) {
-    ("403 Forbidden".to_string(), "model_switch_needs_person".to_string())
+    ("403 Forbidden".to_string(), "own_workspace_only".to_string())
 }
 
 /// The agent's gates hold, the person-only one too.
@@ -132,7 +134,7 @@ fn assert_agent(ws: &Ws, key: &str, sid: &SessionId, what: &str) {
     let c = class_of(ws, key, sid);
     assert!(matches!(c, Caller::Agent(_)), "{what}: an agent's session, got {c:?}");
     assert_eq!(sidecar_stop(c.clone(), ws), gated(), "{what}: the agent gate still applies");
-    assert_eq!(model_switch(c), needs_person(), "{what}: the person-only gate is unchanged");
+    assert_eq!(model_switch(c), needs_person(), "{what}: another workspace's session stays refused");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -172,7 +174,7 @@ async fn a_persons_own_shell_tab_is_a_shell() {
     assert_eq!(c, Caller::Shell { project_id: ws.id.clone() }, "a person's own shell tab");
     // It skips the agent gate (the person is typing) and reaches the route.
     assert_eq!(sidecar_stop(c.clone(), &ws), ("404 Not Found".to_string(), "no_such_sidecar".to_string()));
-    // A person-only gate still refuses its passport.
+    // Another workspace's session still refuses its passport.
     assert_eq!(model_switch(c), needs_person());
 }
 

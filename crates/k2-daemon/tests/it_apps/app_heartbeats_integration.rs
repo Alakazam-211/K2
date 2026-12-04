@@ -614,14 +614,18 @@ async fn app_heartbeats_jail_caps_projection_writes_and_actors() {
         assert!(!list.body.contains("to-archive"), "archived rows are not listed: {}", list.body);
         let r = app_post(port, &bob, "/cli/heartbeat/archive", serde_json::json!({"workspace": a.handle, "name": "to-archive"}));
         assert_status(&r, 404, "no_such_heartbeat", "archived looks unknown to an app");
-        // The agent cannot hard delete (R1); the owner can.
+        // Since 2026-12-04 the agent removes its own workspace's heartbeat
+        // (the WAKEUP.md folder goes to the Trash); so does the owner.
         let r = http(port, "POST", &format!("/cli/heartbeat/remove?token={passport}&name=to-archive"), Some(""));
-        assert_status(&r, 403, "owner_only", "agent remove");
-        assert!(row(&a, "to-archive").is_some(), "agent remove refused");
-        let r = owner_write(port, "/cli/heartbeat/remove", &a, "name=to-archive");
+        assert_eq!(r.status, 200, "agent remove; {}", r.body);
+        assert!(row(&a, "to-archive").is_none(), "agent remove");
+        assert_eq!(last_change(&a, "to-archive").0, "removed".to_string());
+        let r = app_post(port, &bob, "/cli/heartbeat/add", serde_json::json!({"workspace": a.handle, "name": "owner-del", "frequency": "daily", "spec": {"time": "07:00"}, "instructions": "x"}));
+        assert_eq!(r.status, 200, "{}", r.body);
+        let r = owner_write(port, "/cli/heartbeat/remove", &a, "name=owner-del");
         assert_eq!(r.status, 200, "owner remove; {}", r.body);
-        assert!(row(&a, "to-archive").is_none(), "owner hard delete");
-        assert_eq!(last_change(&a, "to-archive"), ("removed".to_string(), Some("owner-token".to_string())));
+        assert!(row(&a, "owner-del").is_none(), "owner hard delete");
+        assert_eq!(last_change(&a, "owner-del"), ("removed".to_string(), Some("owner-token".to_string())));
 
         // Rename keeps its history pointer on the new name.
         let r = app_post(port, &bob, "/cli/heartbeat/rename", serde_json::json!({"workspace": a.handle, "from": "inbox-sweep", "to": "inbox-check"}));

@@ -169,6 +169,8 @@ elif verb == "main_set":
         if other.get("address"):
             print("The old main Thread is kept at %s (read it: k2 thread %s)" % (other["address"], other["address"]))
     print("It takes effect the next time the chat starts. Restart it now: %s" % v.get("restartWith"))
+elif verb == "model":
+    print(v.get("note"))
 '
     exit $?
 }
@@ -245,6 +247,35 @@ cmd_sessions_main() {
     fi
     raw="$(_sidecar_send GET /cli/sessions/main "workspace=$(urlencode "$workspace")")" || true
     _sessions_render main "$as_json" "$raw"
+}
+
+# Switch a live Claude session's model (0.46.13 route; agents their own
+# workspace's sessions since 0.47.0). The session is --session, else this
+# terminal's own.
+cmd_sessions_model() {
+    local model="" session="" as_json=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --session) _need_value "$@"; session="${2:-}"; shift 2 ;;
+            --json) as_json=1; shift ;;
+            -*) echo "usage: unknown flag '$1' (k2 sessions --help)" >&2; exit 2 ;;
+            *)
+                if [ -z "$model" ]; then model="$1"; shift; else
+                    echo "usage: k2 sessions model <model> [--session <id>] [--json]" >&2; exit 2
+                fi ;;
+        esac
+    done
+    if [ -z "$model" ]; then
+        echo "usage: k2 sessions model <model> [--session <id>] [--json]" >&2; exit 2
+    fi
+    [ -z "$session" ] && _envn_into session SESSION_ID
+    if [ -z "$session" ]; then
+        echo "usage: k2 sessions model <model> --session <id>  (this terminal is not a K2 session)" >&2; exit 2
+    fi
+    local body raw
+    body="$(K2_SS_ID="$session" K2_SS_MODEL="$model" python3 -c 'import json, os; print(json.dumps({"session_id": os.environ["K2_SS_ID"], "model": os.environ["K2_SS_MODEL"]}))')"
+    raw="$(_sidecar_send POST /cli/sessions/model "$body")" || true
+    _sessions_render model "$as_json" "$raw"
 }
 
 cmd_sessions_show() {

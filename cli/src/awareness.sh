@@ -410,7 +410,7 @@ cmd_sessions() {
     # asked for a workspace named --help, `compact --help` looked for its
     # archive, `archives --help` listed the archives).
     case "$sub" in
-        list|ls|past|show|open|new|stop|main|archives|live|compact|set-label)
+        list|ls|past|show|open|new|stop|main|model|archives|live|compact|set-label)
             if _wants_help "$@"; then
                 _sessions_usage
                 return 0
@@ -418,6 +418,7 @@ cmd_sessions() {
     esac
     case "$sub" in
         main)      cmd_sessions_main "$@" ;;
+        model)     cmd_sessions_model "$@" ;;
         list|ls)   cmd_sessions_roster "$@" ;;
         past)      cmd_sessions_roster --past "$@" ;;
         show)      cmd_sessions_show "$@" ;;

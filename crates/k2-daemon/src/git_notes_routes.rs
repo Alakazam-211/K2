@@ -5,15 +5,19 @@
 //! | Route | Method | Humans (owner / Member+) | Agent passport (cell) |
 //! |---|---|---|---|
 //! | `/cli/git/notes` | GET | list | list, own workspace |
-//! | `/cli/git/notes/add` | POST | yes | no |
-//! | `/cli/git/notes/update` | POST | author or Admin+ | no |
+//! | `/cli/git/notes/add` | POST | yes | own workspace, as itself |
+//! | `/cli/git/notes/update` | POST | author or Admin+ | its own notes |
 //! | `/cli/git/notes/resolve` | POST | yes | own workspace |
-//! | `/cli/git/notes/delete` | POST | author or Admin+ | no |
-//! | `/cli/git/notes/send` | POST | yes | no |
+//! | `/cli/git/notes/delete` | POST | author or Admin+ | its own notes |
+//! | `/cli/git/notes/send` | POST | yes | own workspace, as itself |
 //!
-//! Agents only read the notes left for them and resolve them when fixed:
-//! a note is a person's review, so an agent never writes one or sends
-//! notes on a person's behalf. Every change emits `git_notes_changed`.
+//! Agents own the whole git process and leave review notes for each other
+//! on the team (Rosson 2026-12-04): an agent adds notes on its own
+//! workspace and sends them, always stamped with the agent as the author
+//! (`agent:<handle>`), never as a person. It edits or deletes only the
+//! notes it wrote; a person's note stays its author's or an Admin's. It
+//! resolves the notes on its own workspace; reopening one is a person's.
+//! Every change emits `git_notes_changed`.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
@@ -34,7 +38,14 @@ pub const POST_ROUTES: &[&str] = &[
     "/cli/git/notes/update",
 ];
 /// What an agent passport may call (cell socket, own workspace).
-pub const AGENT_ROUTES: &[&str] = &["/cli/git/notes", "/cli/git/notes/resolve"];
+pub const AGENT_ROUTES: &[&str] = &[
+    "/cli/git/notes",
+    "/cli/git/notes/add",
+    "/cli/git/notes/delete",
+    "/cli/git/notes/resolve",
+    "/cli/git/notes/send",
+    "/cli/git/notes/update",
+];
 
 pub fn is_route(path: &str) -> bool {
     path == LIST_ROUTE || POST_ROUTES.contains(&path)
@@ -65,6 +76,25 @@ impl Caller {
     fn actor(&self) -> &str {
         match self {
             Caller::Human { actor, .. } | Caller::Agent { actor, .. } => actor,
+        }
+    }
+
+    /// What notes and the sent message show: the person's name, or the
+    /// agent's handle.
+    fn name(&self) -> &str {
+        match self {
+            Caller::Human { name, .. } => name,
+            Caller::Agent { actor, .. } => actor.strip_prefix("agent:").unwrap_or(actor),
+        }
+    }
+
+    /// An agent's workspace folder, which `path` must be in. `None` for a
+    /// person.
+    fn outside_own(&self, path: &str) -> Option<CliResponse> {
+        match self {
+            Caller::Human { .. } => None,
+            Caller::Agent { own_workspace, .. } => (!inside(path, own_workspace))
+                .then(|| forbidden(format!("{path} is outside your workspace ({own_workspace}); an agent leaves notes on its own workspace"))),
         }
     }
 }
@@ -321,19 +351,12 @@ fn send_target(to: &str, project_id: &str) -> Result<String, CliResponse> {
     }
 }
 
-fn humans_only(caller: &Caller) -> Option<CliResponse> {
-    match caller {
-        Caller::Human { .. } => None,
-        Caller::Agent { .. } => Some(forbidden(
-            "agents can list review notes and resolve them; notes are written and sent by people",
-        )),
-    }
-}
-
+/// A person: the author or an Admin. An agent: only a note it wrote, on
+/// its own workspace (a person's note is never an agent's to change).
 fn may_edit(caller: &Caller, n: &ReviewNote) -> bool {
     match caller {
         Caller::Human { actor, admin, .. } => *admin || &n.author == actor,
-        Caller::Agent { .. } => false,
+        Caller::Agent { actor, own_workspace } => &n.author == actor && inside(&n.workspace_path, own_workspace),
     }
 }
 
@@ -351,10 +374,7 @@ pub fn dispatch_post(path: &str, body: &[u8], caller: &Caller, deliver: &Deliver
 }
 
 fn handle_add(body: &[u8], caller: &Caller) -> CliResponse {
-    if let Some(r) = humans_only(caller) {
-        return r;
-    }
-    let Caller::Human { actor, name, .. } = caller else { unreachable!("checked above") };
+    let (actor, name) = (caller.actor().to_string(), caller.name().to_string());
     let b: AddBody = match parse(body) {
         Ok(b) => b,
         Err(r) => return r,
@@ -362,6 +382,9 @@ fn handle_add(body: &[u8], caller: &Caller) -> CliResponse {
     let ws = trim_ws(&b.path);
     if ws.is_empty() {
         return bad_request("Missing 'path'");
+    }
+    if let Some(r) = caller.outside_own(&ws) {
+        return r;
     }
     let Some((project_id, _)) = owning_project(&ws) else {
         return not_found(format!("no {PRODUCT_NAME} workspace holds {ws}"));
@@ -418,8 +441,8 @@ fn handle_add(body: &[u8], caller: &Caller) -> CliResponse {
         start_line: start,
         end_line: end,
         body: text,
-        author: actor.clone(),
-        author_name: name.clone(),
+        author: actor,
+        author_name: name,
         created_at: now,
         updated_at: now,
         sent_at: None,
@@ -465,9 +488,6 @@ fn load(id: &str) -> Result<ReviewNote, CliResponse> {
 }
 
 fn handle_update(body: &[u8], caller: &Caller) -> CliResponse {
-    if let Some(r) = humans_only(caller) {
-        return r;
-    }
     let b: UpdateBody = match parse(body) {
         Ok(b) => b,
         Err(r) => return r,
@@ -555,9 +575,6 @@ fn handle_resolve(body: &[u8], caller: &Caller) -> CliResponse {
 }
 
 fn handle_delete(body: &[u8], caller: &Caller) -> CliResponse {
-    if let Some(r) = humans_only(caller) {
-        return r;
-    }
     let b: IdsBody = match parse(body) {
         Ok(b) => b,
         Err(r) => return r,
@@ -601,6 +618,10 @@ pub struct DeliverRequest<'a> {
     /// Credential-derived actor for the delivery record.
     pub actor: &'a str,
     pub wake: bool,
+    /// The sending agent's workspace id when an agent sends (its passport;
+    /// the delivery is recorded as the agent's, never a person's). `None`:
+    /// a person.
+    pub agent_workspace: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -618,8 +639,8 @@ pub type Deliver = dyn Fn(&DeliverRequest<'_>) -> DeliverResult + Send + Sync;
 /// wake a dormant agent unless `wake` is false).
 pub fn deliver_to_agent(req: &DeliverRequest<'_>) -> DeliverResult {
     let sender = crate::hire_routes::Sender {
-        workspace_id: None,
-        via: "owner",
+        workspace_id: req.agent_workspace.map(str::to_string),
+        via: if req.agent_workspace.is_some() { "passport" } else { "owner" },
         actor: req.actor.to_string(),
         on_behalf_of: None,
     };
@@ -649,10 +670,7 @@ impl Drop for SendGuard {
 }
 
 fn handle_send(body: &[u8], caller: &Caller, deliver: &Deliver) -> CliResponse {
-    if let Some(r) = humans_only(caller) {
-        return r;
-    }
-    let Caller::Human { actor, name, .. } = caller else { unreachable!("checked above") };
+    let (actor, name) = (caller.actor(), caller.name());
     let b: SendBody = match parse(body) {
         Ok(b) => b,
         Err(r) => return r,
@@ -661,9 +679,13 @@ fn handle_send(body: &[u8], caller: &Caller, deliver: &Deliver) -> CliResponse {
     if ws.is_empty() {
         return bad_request("Missing 'path'");
     }
+    if let Some(r) = caller.outside_own(&ws) {
+        return r;
+    }
     let Some((project_id, project_root)) = owning_project(&ws) else {
         return not_found(format!("no {PRODUCT_NAME} workspace holds {ws}"));
     };
+    let agent_workspace = matches!(caller, Caller::Agent { .. }).then(|| project_id.clone());
     let target = match b.to.as_deref().filter(|t| !t.trim().is_empty()) {
         Some(to) => match send_target(to, &project_id) {
             Ok(t) => t,
@@ -690,7 +712,14 @@ fn handle_send(body: &[u8], caller: &Caller, deliver: &Deliver) -> CliResponse {
         return err("409 Conflict", "nothing_to_send", "no open notes waiting to be sent");
     }
     let (text, take) = git_notes::format_message(&pending, &ws);
-    let res = deliver(&DeliverRequest { target: &target, text: &text, from: name, actor, wake: b.wake.unwrap_or(true) });
+    let res = deliver(&DeliverRequest {
+        target: &target,
+        text: &text,
+        from: name,
+        actor,
+        wake: b.wake.unwrap_or(true),
+        agent_workspace: agent_workspace.as_deref(),
+    });
     if !res.success {
         let reason = res.reason.clone().unwrap_or_else(|| "not_delivered".to_string());
         let hint = res.hint.clone().unwrap_or_else(|| format!("the message did not reach the agent ({reason})"));

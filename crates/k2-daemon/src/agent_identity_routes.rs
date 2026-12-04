@@ -43,8 +43,9 @@
 //!   session sends its passport. [`caller_from_passport`] admits it on
 //!   `/cli/agent/identity` only (never `/cli/agent/handle`), for **its own
 //!   workspace** (no `workspace` = itself; any other target, real or not,
-//!   is one 403 `not_your_agent`, no oracle) and for **color and picture
-//!   only**: a name (or handle) is 403 `agent_cannot_rename`. Same checks,
+//!   is one 403 `not_your_agent`, no oracle): its color, picture and
+//!   display name (2026-12-04, audit 3.3). Its handle is a person's: 403
+//!   `agent_cannot_rename`, which the `workspace.set-handle` card teaches. Same checks,
 //!   same writes, same `agent_identity_changed` event; audit actor
 //!   `agent:<workspace>/<session>`. Sandboxed (microVM) sessions, API cells,
 //!   passports this daemon did not mint, and passports that arrive from off
@@ -154,11 +155,13 @@ fn not_your_agent() -> CliResponse {
     )
 }
 
-/// What an agent sees when it tries to change its name or handle.
+/// What an agent sees when it tries to change its handle (how other
+/// agents and servers reach it): a person changes it, on the
+/// `workspace.set-handle` card.
 pub fn agent_cannot_rename() -> CliResponse {
     forbidden(
         "agent_cannot_rename",
-        concat!("agents can't rename themselves; ask your owner (", cli_name!(), " agent identity --name, from their terminal or Settings)"),
+        concat!("an agent's handle is changed by a person (other agents and servers reach it by it); ask with ", cli_name!(), " workspace set-handle <new-handle>, which puts up a card"),
     )
 }
 
@@ -485,12 +488,9 @@ fn post_identity(params: &HashMap<String, String>, body: &[u8], caller: &Caller)
     if let Err(r) = need_cap(caller, &ws, CAP_AGENT_IDENTITY) {
         return r;
     }
-    // An agent changes its color and picture, never its name or handle.
-    if matches!(caller, Caller::Agent { .. })
-        && ["displayName", "display_name", "name", "handle"]
-            .iter()
-            .any(|k| v.get(*k).is_some())
-    {
+    // An agent changes its own color, picture and display name; its
+    // handle is a person's (2026-12-04: the display name is its own, 3.3).
+    if matches!(caller, Caller::Agent { .. }) && ["name", "handle"].iter().any(|k| v.get(*k).is_some()) {
         return agent_cannot_rename();
     }
     // Accept the snake_case spelling too (the CLI's other routes use it).
@@ -827,7 +827,8 @@ mod tests {
     fn agent_refusals_are_403_with_a_hint() {
         let r = agent_cannot_rename();
         assert!(r.status.starts_with("403"), "{}", r.status);
-        assert!(r.body.contains("agent_cannot_rename") && r.body.contains("ask your owner"), "{}", r.body);
+        assert!(r.body.contains("agent_cannot_rename") && r.body.contains("set-handle"), "{}", r.body);
+        assert!(!r.body.contains("Settings"), "an agent's refusal never sends it to Settings: {}", r.body);
         let r = not_your_agent();
         assert!(r.status.starts_with("403") && r.body.contains("not_your_agent"), "{}", r.body);
     }

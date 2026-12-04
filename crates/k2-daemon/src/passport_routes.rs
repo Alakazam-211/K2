@@ -103,9 +103,9 @@ pub(crate) const ROUTES: &[Route] = &[
     // `k2 agent conf|get|set|retire|restart` and `k2 agent hire` read it first.
     route("/cli/agent/conf", Scope::Named),
     route("/cli/agent/list", Scope::AgentList),
-    // `k2 skills remove|list|profile`: the workspace's own skills. Never
-    // `agents/create`: it always writes the workspace's own agent folder,
-    // a person's ([`own_agent_folder`]).
+    // `k2 skills remove|list|profile`: the workspace's own skills (its own
+    // agent folder is never removed, [`own_agent_folder`]). `agents/create`
+    // is `own_workspace_routes`'s (2026-12-04, audit 2b-7).
     named("/cli/agents/delete", Scope::Own, &["name"]),
     route("/cli/agents/list", Scope::Own),
     named("/cli/agents/profile", Scope::Own, &["agent"]),
@@ -235,7 +235,7 @@ fn local_entry(key: &str, sandboxed: bool, agent_address: &str) -> bool {
 /// (GET `/cli/tickets/settings`). Every other request keeps its route's arm.
 pub(crate) fn takes(path: &str, is_post: bool, query: &str, bearer: Option<&str>, owner_token: &str) -> bool {
     let tickets = if is_post { is_ticket_write(path) } else { path == crate::ticket_settings_routes::PATH };
-    if tickets {
+    if tickets || crate::own_workspace_routes::is_route(path) {
         return local_passport(query, bearer, owner_token).is_some();
     }
     tcp_passport(path, query, bearer, owner_token).is_some()
@@ -255,6 +255,9 @@ pub(crate) async fn serve_tcp(
     bearer: Option<&str>,
     owner_token: &str,
 ) -> bool {
+    if crate::own_workspace_routes::is_route(path) {
+        return serve_own_workspace(stream, buf, is_post, path, query, bearer, owner_token).await;
+    }
     if !is_route(path) {
         return serve_tickets(stream, buf, is_post, path, query, bearer, owner_token).await;
     }
@@ -288,6 +291,48 @@ pub(crate) async fn serve_tcp(
         }
         r
     });
+    http::send_response(stream, r.status, r.content_type, &r.body).await;
+    true
+}
+
+/// From [`serve_tcp`]: an agent's own-workspace route
+/// ([`crate::own_workspace_routes`]). The query and a form body are its
+/// params, a JSON body stays the body; the identity keys are the server's
+/// (what the request named is kept, so another workspace is refused).
+async fn serve_own_workspace(
+    stream: &mut TcpStream,
+    buf: &mut [u8],
+    is_post: bool,
+    path: &str,
+    query: &str,
+    bearer: Option<&str>,
+    owner_token: &str,
+) -> bool {
+    let body = if is_post {
+        http::read_post_body(stream, buf).await
+    } else {
+        let _ = http::read_request_params(stream, buf, false, path, query).await;
+        Vec::new()
+    };
+    let Some(v) = local_passport(query, bearer, owner_token) else {
+        let r = CliResponse::forbidden();
+        http::send_response(stream, r.status, r.content_type, &r.body).await;
+        return true;
+    };
+    let mut params = http::parse_params(path, query);
+    let text = String::from_utf8_lossy(&body);
+    let t = text.trim_start();
+    if is_post && !t.is_empty() && !t.starts_with('{') && !t.starts_with('[') {
+        params.extend(http::parse_form_body(&body));
+    }
+    params.remove("token");
+    crate::caller_workspace::strip_request_stamps(&mut params);
+    crate::caller_workspace::keep_client_project(&mut params);
+    crate::own_workspace_routes::keep_claims(&mut params);
+    params.insert(crate::caller_workspace::CELL_SESSION_KEY.to_string(), v.session_id.clone());
+    crate::caller_workspace::stamp_principal(&mut params, &v.principal);
+    let path = path.to_string();
+    let r = crate::rt::blocking(move || crate::own_workspace_routes::serve(&path, is_post, &params, &body, &v.principal));
     http::send_response(stream, r.status, r.content_type, &r.body).await;
     true
 }
@@ -817,16 +862,15 @@ fn is_agent_name(v: &str) -> bool {
     !v.is_empty() && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// Removing or reading a skill never reaches the workspace's own agent
-/// folder (`.k2/agent/`): `agents/delete` / `profile` resolve to it
-/// whenever the workspace has a persona (`agent_identity::agent_dir`). A
-/// person does those. (`agents/create` always writes there, so it is not
-/// one of [`ROUTES`] at all.)
+/// Removing a skill never reaches the workspace's own agent folder
+/// (`.k2/agent/`): `agents/delete` resolves to it whenever the workspace
+/// has a persona (`agent_identity::agent_dir`). A person does that.
+/// Reading it (`agents/profile`) is the agent's own (2026-12-04 audit 3.4:
+/// its persona is already in its context and on its disk).
 fn own_agent_folder(path: &str, params: &HashMap<String, String>) -> Option<CliResponse> {
     use k2_core::workspace::agent_identity::{agent_dir, workspace_agent_path};
     let key = match path {
         "/cli/agents/delete" => "name",
-        "/cli/agents/profile" => "agent",
         _ => return None,
     };
     let project = params.get("project").map(String::as_str).unwrap_or("");

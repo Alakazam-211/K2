@@ -191,17 +191,11 @@ fn msg_sends_as_the_shell_does() {
             3,
         ),
         plain(
-            "the display name, then the folder",
+            "no handle, then the folder (0.47.0: no display-name lookup)",
             &["ws", "hi", "--idempotency-key", KEY],
-            vec![
-                ok(ON),
-                ok("{}"),
-                ok(r#"{"handle":5}"#),
-                ok(r#"{"path":"/a/b/proj/"}"#),
-                ok(SENT),
-            ],
+            vec![ok(ON), ok(r#"{"handle":5}"#), ok(r#"{"path":"/a/b/proj/"}"#), ok(SENT)],
             0,
-            5,
+            4,
         ),
         plain(
             "external, and a lookup's refusal is quiet",
@@ -209,12 +203,11 @@ fn msg_sends_as_the_shell_does() {
             vec![
                 ok(ON),
                 Reply::Answer(403, PERMISSION_ASK.into()),
-                ok("[]"),
                 ok("{}"),
                 ok(NOT_SENT),
             ],
             2,
-            5,
+            4,
         ),
         // No answer on the left of the pipe into the handle's reader: the
         // line, then SIGPIPE, on every bash.

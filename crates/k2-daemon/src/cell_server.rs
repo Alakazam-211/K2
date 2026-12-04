@@ -710,6 +710,11 @@ mod unix_impl {
         // server-only key (heartbeat pause / resume refuses an agent naming
         // another workspace this way, as with `workspace=`).
         crate::caller_workspace::keep_client_project(&mut params);
+        // An agent's own-workspace routes: what the request named, kept so
+        // naming another workspace is refused, never retargeted.
+        if crate::own_workspace_routes::is_route(path) {
+            crate::own_workspace_routes::keep_claims(&mut params);
+        }
         stamp_principal(&mut params, &principal);
         if let Some(t) = inbox_target {
             params.insert("project".to_string(), t.clone());
@@ -832,6 +837,12 @@ mod unix_impl {
             );
         }
         match path {
+            // An agent's own workspace (Rosson 2026-12-04): pinned to the
+            // passport's workspace, another workspace refused with 403
+            // (`own_workspace_routes`). Ahead of every other arm.
+            p if crate::own_workspace_routes::is_route(p) => {
+                from_cli(crate::own_workspace_routes::serve(p, is_post, params, body, principal))
+            }
             // 0.44.4: formerly GET-shaped agent verbs (heartbeat CRUD/fire,
             // connections add/remove, mail attachment write) arrive as POST
             // with query/form params — same handler, same stamped params as
@@ -2285,7 +2296,11 @@ mod unix_impl {
             assert_eq!(status, "403 Forbidden", "{out}");
             assert!(out.contains("not_your_agent"), "{out}");
             assert_eq!(color(&other), before, "nothing written to another workspace");
+            // Its own display name is its own (2026-12-04, audit 3.3); its
+            // handle is a person's.
             let (status, _, out) = call("POST", r#"{"displayName":"Renamed"}"#);
+            assert_eq!(status, "200 OK", "{out}");
+            let (status, _, out) = call("POST", r#"{"handle":"renamed"}"#);
             assert_eq!(status, "403 Forbidden", "{out}");
             assert!(out.contains("agent_cannot_rename"), "{out}");
 

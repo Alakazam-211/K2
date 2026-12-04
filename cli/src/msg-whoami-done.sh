@@ -329,18 +329,6 @@ try:
 except Exception:
     pass' 2>/dev/null)
             if [[ -z "$sender_name" ]]; then
-                sender_name=$(_K2_PERMISSION_QUIET=1 cli_request "/cli/workspace/agent-display-name" \
-                    "project=$(urlencode "$sender_path")" 2>/dev/null \
-                    | python3 -c 'import json,sys
-try:
-    d = json.load(sys.stdin)
-    name = (d.get("handle") or "").strip()
-    if name:
-        print(name)
-except Exception:
-    pass' 2>/dev/null)
-            fi
-            if [[ -z "$sender_name" ]]; then
                 sender_name=$(_K2_PERMISSION_QUIET=1 cli_request "/cli/workspace/resolve" "q=$(urlencode "$sender_path")" 2>/dev/null \
                     | python3 -c 'import json,sys,os
 try:

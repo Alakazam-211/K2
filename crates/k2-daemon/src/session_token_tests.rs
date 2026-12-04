@@ -445,8 +445,11 @@ fn is_agent_verb_allows_agent_routes() {
     assert!(!is_agent_verb("/cli/heartbeat/apply-wake-scheduler"));
     assert!(!is_agent_verb("/cli/heartbeat/list-all"));
     assert!(!is_agent_verb("/cli/heartbeat/fires-list-all"));
-    assert!(!is_agent_verb("/cli/heartbeat/set-show-sessions"));
     assert!(!is_agent_verb("/cli/heartbeat/active-projects"));
+    // 2026-12-04 (Rosson): its own workspace's (`own_workspace_routes`
+    // pins the body), and remove trashes.
+    assert!(is_agent_verb("/cli/heartbeat/set-show-sessions"));
+    assert!(is_agent_verb("/cli/heartbeat/remove"));
     // PR1: federation agent send surface under passports.
     assert!(is_agent_verb("/cli/federation/peers"));
     assert!(is_agent_verb("/cli/federation/peer-roster"));
@@ -883,14 +886,16 @@ fn is_agent_verb_admits_own_identity_not_handle() {
 }
 
 #[test]
-fn is_agent_verb_denies_review_checklist_after_p1_drop() {
-    // Sandbox P1 (Finding-1 follow-on): review-checklist verbs were
-    // DROPPED from the scoped allowlist — they take the raw body (not the
-    // principal-pinned params) so they fall back to TCP+owner, never the
-    // scoped cell UDS. Re-admitted in P2 with a body-restamp.
-    assert!(!is_agent_verb("/cli/review-checklist/toggle"));
-    assert!(!is_agent_verb("/cli/review-checklist/write"));
-    assert!(!is_agent_verb("/cli/review-checklist/init"));
+fn review_checklist_is_readmitted_with_the_body_restamp() {
+    // Sandbox P1 dropped these (the raw body wasn't pinned); the P2
+    // body-restamp is `own_workspace_routes::pin_body` (2026-12-04): the
+    // body's `workspace_path` is the passport's workspace, another one 403.
+    for p in ["/cli/review-checklist/toggle", "/cli/review-checklist/write", "/cli/review-checklist/init", "/cli/review-checklist/read"] {
+        assert!(is_agent_verb(p), "{p}");
+        assert!(crate::own_workspace_routes::is_route(p), "{p} is pinned by own_workspace_routes");
+    }
+    // Only the exact routes: no prefix came back.
+    assert!(!is_agent_verb("/cli/review-checklist/other"));
 }
 
 #[test]
@@ -924,11 +929,13 @@ fn is_agent_verb_allows_awareness_publish_only() {
     for p in [
         "/cli/awareness/subscribe",
         "/cli/workspace/resolve",
-        "/cli/sessions/list-for-workspace",
         "/cli/terminal/write",
     ] {
         assert!(!is_agent_verb(p), "scoped token must NOT reach {p}");
     }
+    // 2026-12-04 (audit 2c-11): its own workspace's sessions list, pinned
+    // to its own workspace by own_workspace_routes.
+    assert!(is_agent_verb("/cli/sessions/list-for-workspace"));
 }
 
 // ── mint stamps far-future expires_at (informational only) ─────────

@@ -1534,20 +1534,19 @@ fn context_reads() {
             1,
             1,
         ),
+        // 0.47.0: its own workspace's context is the agent's (both send
+        // the passport, the owner token on disk or not).
         Case {
-            compare: Compare::OwnerTokenWithPassport,
-            ..Case {
-                env: with_passport(&[("K2_HOOK_SOCK", "{nosock}")]),
-                ..case(
-                    "a session with a passport, the owner on disk (PRD 13.9 #4)",
-                    &["context", "list"],
-                    &[],
-                    vec![ok(LAYERS)],
-                    owner_and_port,
-                    0,
-                    1,
-                )
-            }
+            env: with_passport(&[("K2_HOOK_SOCK", "{nosock}")]),
+            ..case(
+                "a session with a passport, the owner on disk: the passport",
+                &["context", "list"],
+                &[],
+                vec![ok(LAYERS)],
+                owner_and_port,
+                0,
+                1,
+            )
         },
     ];
     check(&rig, v);

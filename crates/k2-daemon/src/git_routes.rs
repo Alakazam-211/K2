@@ -791,9 +791,14 @@ pub const AGENT_ROUTES: &[&str] = &[
     "/cli/git/discard",
     // C5 scope add: `k2 changes init` on the agent's own workspace root.
     "/cli/git/init",
-    // C5: read the review notes left for you, resolve them when fixed.
+    // C5: read the review notes left for you, resolve them when fixed;
+    // since 2026-12-04 add, edit, delete (its own) and send them too.
     "/cli/git/notes",
+    "/cli/git/notes/add",
+    "/cli/git/notes/delete",
     "/cli/git/notes/resolve",
+    "/cli/git/notes/send",
+    "/cli/git/notes/update",
     // C5: `k2 changes open` — ask the human's window to show the tab.
     "/cli/git/open-changes",
     "/cli/git/snapshot",
@@ -806,7 +811,11 @@ const AGENT_POST_ROUTES: &[&str] = &[
     "/cli/git/commit",
     "/cli/git/discard",
     "/cli/git/init",
+    "/cli/git/notes/add",
+    "/cli/git/notes/delete",
     "/cli/git/notes/resolve",
+    "/cli/git/notes/send",
+    "/cli/git/notes/update",
     "/cli/git/open-changes",
     "/cli/git/stage",
     "/cli/git/stage-all",

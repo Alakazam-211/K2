@@ -16663,7 +16663,7 @@ fn auth_scope_failure(
                     "ok": false,
                     "error": {
                         "code": "owner_only",
-                        "hint": concat!("requires owner/admin — ask your human (OS schedule install, fleet-wide heartbeat list, set-show-sessions, and hard delete are owner surfaces; use ", cli_name!(), " heartbeat schedule/list/fire for workspace schedules, and ", cli_name!(), " heartbeat archive instead of remove)"),
+                        "hint": concat!("the owner or an admin does this: the OS schedule install and the heartbeat list of every workspace are theirs. Your own workspace's heartbeats are yours: ", cli_name!(), " heartbeat schedule/list/fire/archive/remove"),
                     },
                 })
                 .to_string(),

@@ -1,6 +1,7 @@
 //! The `k5 sessions` verbs that change something, as the shell's
 //! `cmd_sessions_open`, `cmd_sessions_new`, `cmd_sessions_stop` and
-//! `cmd_sessions_main … set` (`cli/src/sessions.sh`) do them.
+//! `cmd_sessions_main … set` and `cmd_sessions_model` (`cli/src/sessions.sh`)
+//! do them.
 //!
 //! After the gates ([`super`]), in the shell's order:
 //!
@@ -15,11 +16,11 @@
 //!    `_sidecar_send POST` ([`crate::confirm::sidecar_call`]): the cell
 //!    socket in a session, else TCP; a POST the socket may have run is
 //!    its line and exit 1.
-//! 4. `open` and `main set` are `_sessions_render`'s: a 404 that names no
+//! 4. `open`, `main set` and `model` are `_sessions_render`'s: a 404 that names no
 //!    route is `daemon_too_old`, any other status but 200 `_sidecar_fail`'s
 //!    line with its exit and the refusal's closing line; `--json` prints
 //!    the body as it came; else the shell's Python lays it out
-//!    ([`open_lines`], [`main_set_lines`]). `new` and `stop` are
+//!    ([`open_lines`], [`main_set_lines`], [`model_lines`]). `new` and `stop` are
 //!    `_sidecar_render`'s ([`super::super::sidecar::lay_out`]).
 //! 5. The EXIT trap's lines ([`crate::prelude::Closing`]).
 //!
@@ -41,6 +42,7 @@ use std::path::Path;
 
 pub const OPEN: &str = "/cli/sessions/open";
 pub const MAIN_SET: &str = "/cli/sessions/main/set";
+pub const MODEL: &str = "/cli/sessions/model";
 pub const NEW: &str = "/cli/sidecar/new";
 pub const STOP: &str = "/cli/sidecar/stop";
 
@@ -80,6 +82,13 @@ pub enum Write {
         thread: String,
         json: bool,
     },
+    /// `model <model> [--session <id>]`: an empty session is this
+    /// terminal's own (`SESSION_ID`), read when the body is made.
+    Model {
+        model: String,
+        session: String,
+        json: bool,
+    },
     /// `live` ([`super::live`]): a read, but the owner's raw view.
     Live {
         path: String,
@@ -105,6 +114,16 @@ pub fn new_usage() -> String {
     format!(
         "usage: {CLI} sessions new <name> [--cli <cli>] [--brief <file>|-] [--brief-text \"\u{2026}\"]"
     )
+}
+
+/// `model` with no model, or a second one.
+pub fn model_usage() -> String {
+    format!("usage: {CLI} sessions model <model> [--session <id>] [--json]")
+}
+
+/// `model` with no session: not in a K2 terminal and no `--session`.
+pub fn model_session_usage() -> String {
+    format!("usage: {CLI} sessions model <model> --session <id>  (this terminal is not a K2 session)")
 }
 
 /// `main set` with no id.
@@ -146,6 +165,7 @@ pub fn parse(words: &[&str]) -> Option<Plan> {
             })
         }
         "main" if rest.contains(&"set") => main_set(rest),
+        "model" => Some(model(rest)),
         "live" => Some(match super::live::parse(rest) {
             (path, _) if path.is_empty() => {
                 Plan::Stop(super::live::usage().trim_end().to_string(), Exit::Error)
@@ -306,6 +326,38 @@ fn new(words: &[&str]) -> Plan {
         workspace,
         model,
         brief,
+        json,
+    })
+}
+
+/// `cmd_sessions_model`'s loop.
+fn model(words: &[&str]) -> Plan {
+    let (mut model, mut session, mut json) = (String::new(), String::new(), false);
+    let mut i = 0;
+    while i < words.len() {
+        let a = words[i];
+        match a {
+            "--session" => {
+                let Some(v) = words.get(i + 1) else {
+                    return shift(a);
+                };
+                session = v.to_string();
+                i += 2;
+                continue;
+            }
+            "--json" => json = true,
+            _ if a.starts_with('-') => return unknown_flag(a),
+            _ if model.is_empty() => model = a.to_string(),
+            _ => return usage(model_usage()),
+        }
+        i += 1;
+    }
+    if model.is_empty() {
+        return usage(model_usage());
+    }
+    Plan::Do(Write::Model {
+        model,
+        session,
         json,
     })
 }
@@ -483,6 +535,17 @@ pub fn body(w: &Write, project: &str) -> Result<String, String> {
             ("id", s(id)),
             ("thread", s(thread)),
         ]),
+        Write::Model { model, session, .. } => {
+            let session = if session.is_empty() {
+                super::super::msg::envn(k2_client::env_names::SESSION_ID).unwrap_or_default()
+            } else {
+                session.clone()
+            };
+            if session.is_empty() {
+                return Err(format!("{}\n", model_session_usage()));
+            }
+            confirm::object(vec![("session_id", s(&session)), ("model", s(model))])
+        }
     };
     Ok(confirm::dumps(&v))
 }
@@ -505,6 +568,7 @@ pub fn run(w: &Write, client: &mut Client, closing: &mut Closing, project: &str)
         Write::New { .. } => NEW,
         Write::Stop(_) => STOP,
         Write::MainSet { .. } => MAIN_SET,
+        Write::Model { .. } => MODEL,
         Write::Live { .. } => return Exit::Error,
     };
     let split = match confirm::sidecar_call(client, true, path, &body) {
@@ -512,11 +576,14 @@ pub fn run(w: &Write, client: &mut Client, closing: &mut Closing, project: &str)
         Err(exit) => return exit,
     };
     let json = match w {
-        Write::Open { json, .. } | Write::New { json, .. } | Write::MainSet { json, .. } => *json,
+        Write::Open { json, .. }
+        | Write::New { json, .. }
+        | Write::MainSet { json, .. }
+        | Write::Model { json, .. } => *json,
         Write::Stop(n) => n.json,
         Write::Live { .. } => false,
     };
-    let sessions = matches!(w, Write::Open { .. } | Write::MainSet { .. });
+    let sessions = matches!(w, Write::Open { .. } | Write::MainSet { .. } | Write::Model { .. });
     if !split.ok() {
         let route_gone = split.status == "404"
             && (contains(&split.body, "route not found") || contains(&split.body, "Not Found"));
@@ -537,6 +604,7 @@ pub fn run(w: &Write, client: &mut Client, closing: &mut Closing, project: &str)
     match w {
         Write::Open { .. } => lay_out(&split.body, open_lines).print(),
         Write::MainSet { .. } => lay_out(&split.body, main_set_lines).print(),
+        Write::Model { .. } => lay_out(&split.body, model_lines).print(),
         Write::New { .. } => sidecar::lay_out(Reader::New, &split.body).print(),
         Write::Stop(_) => sidecar::lay_out(Reader::Stop, &split.body).print(),
         Write::Live { .. } => Exit::Error,
@@ -607,6 +675,7 @@ pub mod line {
     pub const S_ADOPT_ADDR: u32 = 141;
     pub const S_ADOPT_LINE: u32 = 142;
     pub const S_RESTART: u32 = 143;
+    pub const M_NOTE: u32 = 145;
 }
 
 /// `x.get(key)` at `line`: `None` (Python's) for a missing key.
@@ -669,6 +738,14 @@ pub fn open_lines(v: &Value, o: &mut Lines) -> Result<Exit, Raise> {
             "{addr} is the main session (asleep). Wake it: {wake}\n"
         ));
     }
+    Ok(Exit::Ok)
+}
+
+/// `_sessions_render model`: `print(v.get("note"))`.
+pub fn model_lines(v: &Value, o: &mut Lines) -> Result<Exit, Raise> {
+    let note = get(v, "note", line::M_NOTE)?;
+    o.stdout.push_str(&str_of(&note));
+    o.stdout.push('\n');
     Ok(Exit::Ok)
 }
 

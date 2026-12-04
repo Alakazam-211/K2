@@ -969,13 +969,21 @@ _cli_apply_auth_for_verb() {
 # its agent profile (`k2 agent profile|update` are the same commands),
 # `workspace triage`, which lists an inbox, and `workspace resources`
 # (0.47.0: the agent's own workspace's pinned files).
+# Since 0.47.0 also the verbs on an agent's own workspace: its skills,
+# context layers, handle and agent name, and its wiki's seed, chat and
+# site. The daemon keeps each to the session's own workspace, and the steps
+# a person makes (the handle, removing a layer, publishing the wiki) come
+# back as a card.
 # Outside a session they send $TOKEN, as every Open verb does.
 _cli_verb_sends_session_passport() {
     case "${1:-} ${2:-}" in
         "workspace list"|"workspace create"|"workspace open"|"workspace launch"|"workspace profile"|"workspace update"|"workspace triage") return 0 ;;
-        "agent profile"|"agent update") return 0 ;;
+        "workspace set-handle"|"workspace set-agent-name") return 0 ;;
+        "agent profile"|"agent update"|"agent context") return 0 ;;
         # 0.47.0: an agent manages its own workspace's resources as itself.
         "workspace resources") return 0 ;;
+        "skills "*) return 0 ;;
+        "wiki seed"|"wiki serve"|"wiki chat"|"wiki publish"|"wiki unpublish") return 0 ;;
     esac
     return 1
 }
@@ -3485,7 +3493,7 @@ _uds_eligible() {
         # Named heartbeat schedule CRUD + fire/status (agent-owned workspace
         # schedules). OS tick install + fleet-wide list stay TCP owner-only.
         /cli/heartbeat/install-launchd|/cli/heartbeat/uninstall-launchd|/cli/heartbeat/apply-wake-scheduler) return 1 ;;
-        /cli/heartbeat/list-all|/cli/heartbeat/fires-list-all|/cli/heartbeat/set-show-sessions) return 1 ;;
+        /cli/heartbeat/list-all|/cli/heartbeat/fires-list-all) return 1 ;;
         /cli/heartbeat/*|/cli/heartbeat-log) return 0 ;;
         /cli/thread|/cli/thread/*) return 0 ;;
         # Design mode notes (agent passport, own workspace only).
@@ -3496,6 +3504,16 @@ _uds_eligible() {
         /cli/postal/link-p5|/cli/postal/claim|/cli/postal/decide|/cli/postal/enable|/cli/postal/send|/cli/postal/route) return 0 ;;
         # 0.47.0: the agent's own workspace's resources (list/add/remove).
         /cli/workspace/resources|/cli/workspace/resources/add|/cli/workspace/resources/remove) return 0 ;;
+        # An agent's own workspace (0.47.0): the daemon pins each to the
+        # session's workspace and refuses another (own_workspace_routes).
+        /cli/workspace/handle|/cli/workspace/set|/cli/workspace/set-handle|/cli/workspace/set-agent-display-name) return 0 ;;
+        /cli/agent/update|/cli/agents/create|/cli/agents/save-agent-md|/cli/agents/running) return 0 ;;
+        /cli/context/add|/cli/context/move|/cli/context/regen|/cli/context/remove|/cli/context/set-enabled) return 0 ;;
+        /cli/skills/create|/cli/skills/remove|/cli/skills/write-opt-in) return 0 ;;
+        /cli/sessions/label|/cli/sessions/list-for-workspace|/cli/sessions/model|/cli/sessions/main/set) return 0 ;;
+        /cli/wiki/seed|/cli/wiki/chat|/cli/wiki/serve|/cli/wiki/serve/status) return 0 ;;
+        /cli/onboarding/adopt|/cli/onboarding/skip|/cli/onboarding/start-fresh|/cli/mode) return 0 ;;
+        /cli/reserve|/cli/release) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -3834,8 +3852,7 @@ _org_bulletin_flush() {
 }
 # The closing line belongs to the request whose answer the command reports.
 # A send calls this right before it goes out, so a refusal a lookup met on
-# the way (the sender's own name: `/cli/workspace/handle` refuses a
-# passport over TCP) never closes the send's output. 0.46.15 field report:
+# the way never closes the send's output. 0.46.15 field report:
 # `k2 msg` and `k2 thread ask` ended with "It can't be requested." under a
 # delivery that waited on folder trust, a timeout and a not_found address.
 _permission_note_reset() {
@@ -29462,18 +29479,6 @@ try:
 except Exception:
     pass' 2>/dev/null)
             if [[ -z "$sender_name" ]]; then
-                sender_name=$(_K2_PERMISSION_QUIET=1 cli_request "/cli/workspace/agent-display-name" \
-                    "project=$(urlencode "$sender_path")" 2>/dev/null \
-                    | python3 -c 'import json,sys
-try:
-    d = json.load(sys.stdin)
-    name = (d.get("handle") or "").strip()
-    if name:
-        print(name)
-except Exception:
-    pass' 2>/dev/null)
-            fi
-            if [[ -z "$sender_name" ]]; then
                 sender_name=$(_K2_PERMISSION_QUIET=1 cli_request "/cli/workspace/resolve" "q=$(urlencode "$sender_path")" 2>/dev/null \
                     | python3 -c 'import json,sys,os
 try:
@@ -32286,7 +32291,7 @@ cmd_sessions() {
     # asked for a workspace named --help, `compact --help` looked for its
     # archive, `archives --help` listed the archives).
     case "$sub" in
-        list|ls|past|show|open|new|stop|main|archives|live|compact|set-label)
+        list|ls|past|show|open|new|stop|main|model|archives|live|compact|set-label)
             if _wants_help "$@"; then
                 _sessions_usage
                 return 0
@@ -32294,6 +32299,7 @@ cmd_sessions() {
     esac
     case "$sub" in
         main)      cmd_sessions_main "$@" ;;
+        model)     cmd_sessions_model "$@" ;;
         list|ls)   cmd_sessions_roster "$@" ;;
         past)      cmd_sessions_roster --past "$@" ;;
         show)      cmd_sessions_show "$@" ;;
@@ -32335,10 +32341,13 @@ k2 sessions — who is working in this workspace, and past conversations to reop
   k2 sessions stop <name|address> [--force]    stop is sleep: its history stays (open or msg wakes it)
   k2 sessions main [--json]                    which chat is pinned as this workspace's main chat, and whether K2 can find it
   k2 sessions main set <id> [--thread keep-main|adopt-sidecar] [--json]
-                                               choose the main chat, an <id> from --past (people only); takes effect the next time it starts.
+                                               choose the main chat, an <id> from --past (an agent: its own workspace); takes effect the next time it starts.
                                                --thread keep-main (default): the main chat keeps its Thread; the other chat's
                                                Thread stays at an address of its own. adopt-sidecar: the other chat's Thread
                                                becomes the main Thread; the old one stays at an address. Nothing is deleted.
+  k2 sessions model <model> [--session <id>] [--json]
+                                               switch a live Claude session's model (this one, or --session <id>),
+                                               at its prompt; your defaults stay as they are
 
 Talk to any of them: k2 msg <address> "…"      (a sleeping one wakes)
                      k2 msg --session <id> "…" (delivers to whoever holds it; a past one is reopened first)
@@ -32512,6 +32521,8 @@ elif verb == "main_set":
         if other.get("address"):
             print("The old main Thread is kept at %s (read it: k2 thread %s)" % (other["address"], other["address"]))
     print("It takes effect the next time the chat starts. Restart it now: %s" % v.get("restartWith"))
+elif verb == "model":
+    print(v.get("note"))
 '
     exit $?
 }
@@ -32588,6 +32599,35 @@ cmd_sessions_main() {
     fi
     raw="$(_sidecar_send GET /cli/sessions/main "workspace=$(urlencode "$workspace")")" || true
     _sessions_render main "$as_json" "$raw"
+}
+
+# Switch a live Claude session's model (0.46.13 route; agents their own
+# workspace's sessions since 0.47.0). The session is --session, else this
+# terminal's own.
+cmd_sessions_model() {
+    local model="" session="" as_json=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --session) _need_value "$@"; session="${2:-}"; shift 2 ;;
+            --json) as_json=1; shift ;;
+            -*) echo "usage: unknown flag '$1' (k2 sessions --help)" >&2; exit 2 ;;
+            *)
+                if [ -z "$model" ]; then model="$1"; shift; else
+                    echo "usage: k2 sessions model <model> [--session <id>] [--json]" >&2; exit 2
+                fi ;;
+        esac
+    done
+    if [ -z "$model" ]; then
+        echo "usage: k2 sessions model <model> [--session <id>] [--json]" >&2; exit 2
+    fi
+    [ -z "$session" ] && _envn_into session SESSION_ID
+    if [ -z "$session" ]; then
+        echo "usage: k2 sessions model <model> --session <id>  (this terminal is not a K2 session)" >&2; exit 2
+    fi
+    local body raw
+    body="$(K2_SS_ID="$session" K2_SS_MODEL="$model" python3 -c 'import json, os; print(json.dumps({"session_id": os.environ["K2_SS_ID"], "model": os.environ["K2_SS_MODEL"]}))')"
+    raw="$(_sidecar_send POST /cli/sessions/model "$body")" || true
+    _sessions_render model "$as_json" "$raw"
 }
 
 cmd_sessions_show() {
@@ -58201,13 +58241,24 @@ print(json.dumps({
 }
 
 _skills_usage() {
-    echo "Usage: k2 skills <list|create|profile|remove|regenerate> [options]"
+    echo "Usage: k2 skills <list|create|profile|remove|write-opt-in|regenerate> [options]"
     echo "  list                              Skill profiles in this workspace"
     echo "  create <name> [--template <src>]  Create a new skill profile"
     echo "                                    (optionally seeded from another skill)"
     echo "  profile <name>                    Print the skill's SKILL.md body"
     echo "  remove <name>                     Trash the skill profile"
+    echo "  write-opt-in <skill>              Write one of K2's skills: workspace-manager,"
+    echo "                                    k2-agent or k2-canonical-agent"
     echo "  regenerate                        Refresh every skill's SKILL.md"
+}
+
+# The JSON body of a skills route: this workspace's path and one pair.
+_skills_body() {
+    P="$PROJECT" K="$1" V="$2" F="${3:-}" python3 -c 'import json, os
+d = {"project_path": os.environ["P"], os.environ["K"]: os.environ["V"]}
+if os.environ["F"]:
+    d["from_skill"] = os.environ["F"]
+print(json.dumps(d))'
 }
 
 cmd_skills() {
@@ -58261,10 +58312,8 @@ except Exception as e:
                 echo "  --role \"...\"        Frontmatter role/description for the new skill." >&2
                 exit 1
             fi
-            local params="agent=$(urlencode "$name")"
-            [ -n "$role" ] && params="$params&role=$(urlencode "$role")"
-            [ -n "$source_skill" ] && params="$params&template=$(urlencode "$source_skill")"
-            cli_request_post "/cli/agents/create" "$params" | python3 -c "
+            # --role is taken for older scripts; a skill has no role.
+            cli_post_json "/cli/skills/create" "$(_skills_body name "$name" "$source_skill")" | python3 -c "
 import json, sys
 try:
     d = json.loads(sys.stdin.read())
@@ -58301,13 +58350,30 @@ except Exception as e:
                 echo "Usage: k2 skills remove <name>" >&2
                 exit 1
             fi
-            cli_request_post "/cli/agents/delete" "agent=$(urlencode "$name")" | python3 -c "
+            cli_post_json "/cli/skills/remove" "$(_skills_body name "$name")" | python3 -c "
 import json, sys
 try:
     d = json.loads(sys.stdin.read())
     if isinstance(d, dict) and 'error' in d:
         sys.stderr.write('Error: %s\n' % d['error']); sys.exit(1)
     print('Removed skill (sent to recycle bin).')
+except Exception as e:
+    sys.stderr.write('Error: %s\n' % e); sys.exit(1)
+" 2>/dev/null
+            ;;
+        write-opt-in)
+            local skill="${1:-}"
+            if [ -z "$skill" ]; then
+                echo "Usage: k2 skills write-opt-in <workspace-manager|k2-agent|k2-canonical-agent>" >&2
+                exit 1
+            fi
+            cli_post_json "/cli/skills/write-opt-in" "$(_skills_body skill "$skill")" | python3 -c "
+import json, sys
+try:
+    d = json.loads(sys.stdin.read())
+    if isinstance(d, dict) and 'error' in d:
+        sys.stderr.write('Error: %s\n' % d['error']); sys.exit(1)
+    print('Wrote %s' % d['path'])
 except Exception as e:
     sys.stderr.write('Error: %s\n' % e); sys.exit(1)
 " 2>/dev/null
@@ -59932,11 +59998,21 @@ cmd_schema() {
     {
       "name": "sessions main set",
       "usage": "k2 sessions main set <id> [--thread keep-main|adopt-sidecar] [--json]",
-      "description": "Choose the main chat: a conversation from k2 sessions --past, such as a sidecar's. People only (agents get main_chat_needs_person). Takes effect the next time the chat starts. Nothing is deleted: the Thread that is not the main one stays at an address of its own (<ws>/<n>), printed after the switch.",
+      "description": "Choose the main chat: a conversation from k2 sessions --past, such as a sidecar's. A person, or the workspace's own agent for its own workspace. Takes effect the next time the chat starts. Nothing is deleted: the Thread that is not the main one stays at an address of its own (<ws>/<n>), printed after the switch.",
       "args": [{"name": "id", "required": true, "description": "Short id from --past (6+ characters), full id, or an address."}],
       "flags": [
         {"name": "--thread", "arg": "keep-main|adopt-sidecar", "description": "keep-main (default): the main chat keeps its Thread. adopt-sidecar: the chosen chat's Thread becomes the main Thread."},
         {"name": "--json", "arg": null, "description": "JSON (POST /cli/sessions/main/set)."}
+      ]
+    },
+    {
+      "name": "sessions model",
+      "usage": "k2 sessions model <model> [--session <id>] [--json]",
+      "description": "Switch a live Claude session's model at its prompt: this terminal's session, or --session <id>. Nobody's default changes. An agent switches its own workspace's sessions; another workspace's is refused (exit 3).",
+      "args": [{"name": "model", "required": true, "description": "A model id, for example opus or sonnet."}],
+      "flags": [
+        {"name": "--session", "arg": "<id>", "description": "The session's full id (default: this terminal's)."},
+        {"name": "--json", "arg": null, "description": "JSON (POST /cli/sessions/model)."}
       ]
     },
     {
@@ -68359,7 +68435,7 @@ cmd_schema() {
     },
     {
       "name": "skills",
-      "usage": "k2 skills <list|create|remove|profile|...> [...]",
+      "usage": "k2 skills <list|create|remove|profile|write-opt-in|regenerate> [...]",
       "description": "Manage skill profiles (SKILL.md) for workspaces/agents.",
       "args": [],
       "flags": []
@@ -78637,11 +78713,11 @@ THE MAIN CHAT
   k2 sessions main set <id>      choose it: an <id> from k2 sessions --past (past
                                  chats are read from every LLM account's folder,
                                  so a chat run on a pinned token is listed too).
-                                 A person runs it, in a K2 terminal or from the
-                                 chat's menu; agents only read it (refused:
-                                 main_chat_needs_person; ask your human with
-                                 k2 thread). Takes effect the next time the chat
-                                 starts: k2 agent restart <ws>, or the next k2 msg.
+                                 A person, or the workspace's own agent (its own
+                                 workspace only), runs it, in a K2 terminal or
+                                 from the chat's menu. Takes effect the next
+                                 time the chat starts: k2 agent restart <ws>, or
+                                 the next k2 msg.
     --thread keep-main           (default) the main chat keeps its Thread; the
                                  chosen chat's own Thread stays at <ws>/<n>
     --thread adopt-sidecar       the chosen chat's Thread becomes the main
@@ -78650,6 +78726,14 @@ THE MAIN CHAT
   If the pinned chat cannot be found anywhere, K2 keeps the pin, starts nothing
   and says so (main_chat_missing) instead of picking another chat. Fix it with
   main set. To give up on it and start over: k2 agent refresh <ws>.
+
+A SESSION'S MODEL
+  k2 sessions model <model> [--session <id>]   switch a live Claude session's
+                                 model (this one, or --session <full id>) at its
+                                 prompt; nobody's default changes. An agent
+                                 switches its own workspace's sessions only.
+                                 Mid-turn it is refused: switch a helper's, or
+                                 ask from the chat's /model menu.
 
 WHO MAY
   Reading (list, past, show): any session, its own workspace only. A

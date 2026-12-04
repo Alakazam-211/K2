@@ -777,7 +777,7 @@ const WALLS: &[Wall] = &[
         body: Some(r#"{"node":"pog-n1","on":true}"#),
     },
     // ── dropped / covered / later rows (§5.4) ──
-    Wall { id: "dropped_agent_rename", action: "(dropped: agent.rename)", method: "POST", path_q: "/cli/agent/identity", body: Some(r#"{"displayName":"Pog"}"#) },
+    Wall { id: "dropped_agent_rename", action: "(dropped: agent.rename)", method: "POST", path_q: "/cli/agent/identity", body: Some(r#"{"handle":"pog"}"#) },
     Wall { id: "dropped_publish_frame", action: "(dropped: publish.frame)", method: "POST", path_q: "/cli/publish/frame", body: Some("{}") },
     Wall { id: "dropped_app_resume", action: "(dropped: app.resume)", method: "POST", path_q: "/cli/app/resume", body: Some("{}") },
     Wall { id: "dropped_app_remote_pass_rotate", action: "(dropped: app.remote-pass.rotate)", method: "POST", path_q: "/cli/app/remote-pass/rotate", body: Some("{}") },

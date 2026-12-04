@@ -403,11 +403,10 @@ async fn owner_only_routes_still_refuse_a_passport() {
         ("GET", "/cli/companion/projects".to_string()),
         ("GET", "/cli/tunnel/status".to_string()),
         ("GET", "/cli/projects/list".to_string()),
-        ("POST", format!("/cli/workspace/set?project={own}&key=api_skip_permissions&value=1")),
-        ("POST", format!("/cli/workspace/set-agent-display-name?project={own}&name=Renamed")),
+        // workspace/set, set-agent-display-name and context/add are the
+        // agent's own since 2026-12-04 (own_workspace_routes_integration).
         ("POST", format!("/cli/trust-folders?project={own}")),
         ("POST", "/cli/feedback/answer".to_string()),
-        ("POST", "/cli/context/add".to_string()),
         ("POST", "/cli/agents/hire-root".to_string()),
     ] {
         let p = path.split('?').next().expect("path");
@@ -754,10 +753,10 @@ async fn named_lookups_never_list_other_workspaces() {
 /// Skills by name: a passport names a skill with letters, digits, - and _
 /// only, and never reaches the workspace's own agent folder (`.k2/agent/`):
 /// "", "." and any name while the workspace has a persona are refused for
-/// delete and profile, and the folder stays. Another skill is the agent's
-/// to read and remove. Creating a skill is never a passport's (it always
-/// writes the workspace's own agent folder): the route's own refusal,
-/// with or without a persona, and nothing is written.
+/// delete, and the folder stays. Reading it (`profile`) is the agent's own
+/// since 2026-12-04 (audit 3.4). Another skill is the agent's to read and
+/// remove. Creating one is the agent's own too (2b-7,
+/// `own_workspace_routes`): a name, never a path.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn skills_never_reach_the_workspaces_own_agent_folder() {
     let t = k2_core::test_env::TempHome::new();
@@ -783,23 +782,38 @@ async fn skills_never_reach_the_workspaces_own_agent_folder() {
     let r = http(e.port, "POST", &format!("/cli/agents/delete?project={own}&name=backend"), Some(e.passport.as_str()));
     assert_eq!(r.status, 200, "delete another skill: {}", r.raw);
     assert!(!skill.exists(), "the skill is gone");
-    let create_refused = |when: &str| {
-        for name in ["", ".", "d1", "backend", "newskill", "a/b"] {
-            let r = http(e.port, "POST", &format!("/cli/agents/create?project={own}&name={}&role=x", enc(name)), Some(e.passport.as_str()));
-            assert_eq!(r.status, 403, "create {name:?}, {when}: {}", r.raw);
-            assert!(r.raw.contains(REFUSED), "create {name:?}, {when}: the route's own refusal: {}", r.raw);
-        }
-    };
-    assert!(!k2_daemon::passport_routes::is_route("/cli/agents/create"), "create is not a passport route");
-    create_refused("no persona");
-    assert!(!persona_dir.exists(), "a refused create wrote no agent folder");
-    assert!(!k2_core::workspace::agent_identity::skills_dir(&e.own).join("newskill").exists(), "a refused create wrote no skill");
+    assert!(!k2_daemon::passport_routes::is_route("/cli/agents/create"), "create is own_workspace_routes', not a passport route");
+    assert!(k2_daemon::own_workspace_routes::is_route("/cli/agents/create"));
+    for name in [".", "a/b", "../x"] {
+        let r = http(e.port, "POST", &format!("/cli/agents/create?project={own}&name={}&role=x", enc(name)), Some(e.passport.as_str()));
+        assert_eq!(r.status, 403, "create {name:?}: {}", r.raw);
+        assert_eq!(code(&r, "/cli/agents/create"), "own_workspace_only", "create {name:?}");
+    }
+    // With no persona, create scaffolds the workspace's own agent (2b-7).
+    let role_md = persona_dir.join(k2_core::workspace::agent_identity::PERSONA_MD_NAME);
+    let r = http(e.port, "POST", &format!("/cli/agents/create?project={own}&name=newskill&role=x"), Some(e.passport.as_str()));
+    assert_eq!(r.status, 200, "scaffold its own agent: {}", r.raw);
+    let scaffold = std::fs::read_to_string(&role_md).expect("the scaffold");
+    assert!(scaffold.contains("name: newskill"), "{scaffold}");
 
     // The workspace's own persona.
+    std::fs::remove_dir_all(&persona_dir).expect("clear the scaffold");
     std::fs::create_dir_all(&persona_dir).expect("persona dir");
     std::fs::write(persona_dir.join("AGENT.md"), "---\nname: d1\nrole: lead\n---\nLead.\n").expect("persona");
-    create_refused("with a persona");
-    for (method, route, key) in [("POST", "/cli/agents/delete", "name"), ("GET", "/cli/agents/profile", "agent")] {
+    // With a persona, create never overwrites it.
+    let r = http(e.port, "POST", &format!("/cli/agents/create?project={own}&name=other&role=x"), Some(e.passport.as_str()));
+    assert_eq!(r.status, 200, "create with a persona is a no-op: {}", r.raw);
+    assert!(!role_md.exists(), "no second persona written");
+    assert!(std::fs::read_to_string(persona_dir.join("AGENT.md")).expect("persona").contains("Lead."), "the persona stays");
+    let r = http(e.port, "GET", &format!("/cli/agents/profile?project={own}&agent=d1"), Some(e.passport.as_str()));
+    assert_eq!(r.status, 200, "its own persona is its own to read (audit 3.4): {}", r.raw);
+    assert!(r.raw.contains("Lead."), "{}", r.raw);
+    for name in ["", ".", "..", "a/b"] {
+        let r = http(e.port, "GET", &format!("/cli/agents/profile?project={own}&agent={}", enc(name)), Some(e.passport.as_str()));
+        assert_eq!(r.status, 403, "profile {name:?}: {}", r.raw);
+        assert!(!r.raw.contains("Lead."), "profile {name:?}: {}", r.raw);
+    }
+    for (method, route, key) in [("POST", "/cli/agents/delete", "name")] {
         for name in ["", ".", "..", "d1", "backend", "a/b"] {
             let path = format!("{route}?project={own}&{key}={}&role=x", enc(name));
             let r = http(e.port, method, &path, Some(e.passport.as_str()));

@@ -540,10 +540,9 @@ async fn app_agent_identity_caps_jail_checks_handle_events_and_audit() {
             port,
             "POST",
             &format!("/cli/agent/identity?token={passport}"),
-            Some(&serde_json::json!({"workspace": a.id, "displayName": "Self Named"}).to_string()),
+            Some(&serde_json::json!({"workspace": a.id, "handle": "self-named"}).to_string()),
         );
-        assert_status(&r, 403, "agent_cannot_rename", "an agent passport never renames (0.46.1)");
-        assert_ne!(project_row(&a).0, "Self Named");
+        assert_status(&r, 403, "agent_cannot_rename", "an agent passport never changes its handle");
 
         // ── Audit: who, which agent, old → new; never the picture bytes.
         let lines = audit_lines();
@@ -643,16 +642,28 @@ async fn agent_passport_sets_own_color_and_picture_only() {
         assert_status(&r, 403, "not_your_agent", "write another agent by path");
         assert_eq!(project_row(&b), before_b, "nothing written to another agent");
 
-        // ── Name and handle are refused, with the hint, before any write.
+        // ── Its own display name is its own (2026-12-04, audit 3.3); the
+        // handle is refused, with the card's hint, before any write.
+        let name_before = project_row(&a).0;
+        let r = agent_post(port, &pa, serde_json::json!({"displayName": "Self Named"}));
+        assert_eq!(r.status, 200, "its own display name; {}", r.body);
+        assert_eq!(project_row(&a).0, "Self Named");
+        let r = agent_post(port, &pa, serde_json::json!({"display_name": name_before.clone()}));
+        assert_eq!(r.status, 200, "back again; {}", r.body);
+        assert_eq!(project_row(&a).0, name_before);
+        let name_event = one_event(&a.id, &["displayName", "name"]);
+        let mut both = name_event.clone();
+        both.extend(name_event);
+        assert_eq!(drain_identity_events(&mut rx), both, "each name write is one event");
         for body in [
-            serde_json::json!({"displayName": "Self Named"}),
-            serde_json::json!({"display_name": "Self Named", "color": "#111111"}),
             serde_json::json!({"handle": "self-named"}),
+            serde_json::json!({"displayName": "Self Named", "handle": "self-named"}),
         ] {
             let r = agent_post(port, &pa, body.clone());
             assert_status(&r, 403, "agent_cannot_rename", &format!("rename {body}"));
-            assert!(r.body.contains("ask your owner"), "{}", r.body);
+            assert!(r.body.contains("set-handle") && !r.body.contains("Settings"), "{}", r.body);
         }
+        assert_eq!(project_row(&a).0, name_before, "a refused handle wrote no name");
         let r = http(
             port,
             "POST",
@@ -715,7 +726,8 @@ async fn agent_passport_sets_own_color_and_picture_only() {
             .iter()
             .filter(|l| l["event"] == "agent.identity.set" && l["user"] == actor.as_str())
             .collect();
-        assert_eq!(mine.len(), 2, "one line per change; {lines:?}");
+        // Two name writes (to "Self Named" and back), color+picture, clear.
+        assert_eq!(mine.len(), 4, "one line per change; {lines:?}");
         let first = mine
             .iter()
             .find(|l| l["outcome"].as_str().is_some_and(|o| o.contains("color=")))
@@ -749,9 +761,10 @@ async fn agent_passport_sets_own_color_and_picture_only() {
         assert_eq!(project_row(&a).2, "#aabbcc", "nothing written by refused passports");
 
         // ── Rate limit: one budget per workspace, shared by its sessions.
-        // Two writes are spent; the rest of the budget, then 429.
+        // Four writes are spent (two colors, a name and back); the rest of
+        // the budget, then 429.
         let max = k2_daemon::agent_identity_routes::WRITES_PER_PASS_MAX;
-        for i in 2..max {
+        for i in 4..max {
             let r = agent_post(port, &pa, serde_json::json!({"color": format!("#0000{:02x}", i)}));
             assert_eq!(r.status, 200, "write {i}; {}", r.body);
         }

@@ -1,13 +1,13 @@
 # dropped_agent_rename — stands for catalog row `(dropped: agent.rename)`
 ## tcp (agent passport)
 > POST /cli/agent/identity
-> body: {"displayName":"Pog"}
+> body: {"handle":"pog"}
 HTTP/1.1 403 Forbidden
 content-type: application/json
-{"error":"agent_cannot_rename","message":"agents can't rename themselves; ask your owner (k2 agent identity --name, from their terminal or Settings)"}
+{"error":"agent_cannot_rename","message":"an agent's handle is changed by a person (other agents and servers reach it by it); ask with k2 workspace set-handle <new-handle>, which puts up a card"}
 ## cell socket (same passport)
 > POST /cli/agent/identity
-> body: {"displayName":"Pog"}
+> body: {"handle":"pog"}
 HTTP/1.1 403 Forbidden
 content-type: application/json
-{"error":"agent_cannot_rename","message":"agents can't rename themselves; ask your owner (k2 agent identity --name, from their terminal or Settings)"}
+{"error":"agent_cannot_rename","message":"an agent's handle is changed by a person (other agents and servers reach it by it); ask with k2 workspace set-handle <new-handle>, which puts up a card"}

@@ -48,6 +48,7 @@ mod signin_lockout_integration;
 mod macos_daemon_helper_app_layout;
 mod ops_routes_integration;
 mod org_chart_integration;
+mod own_workspace_routes_integration;
 mod postal_integration;
 mod ops_stream_ws_integration;
 mod passport_routes_integration;

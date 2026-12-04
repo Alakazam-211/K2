@@ -1,4 +1,4 @@
-//! `k5-cli sessions open|new|stop|main set|live` against the shell CLI's
+//! `k5-cli sessions open|new|stop|main set|model|live` against the shell CLI's
 //! `cli/k2 sessions …`, on the parity rig ([`common::parity`]): the same
 //! requests, stdout, stderr and exit code.
 //!
@@ -8,6 +8,8 @@
 //!   route, the cell socket in a session.
 //! - `main set`: the lines with a previous chat and each Thread choice,
 //!   `--json`, `--thread` spelled both ways.
+//! - `model`: the note, `--json`, a refusal, no note, a list, and the
+//!   usage lines (no model, no session outside a K2 terminal).
 //! - `new` and `stop`: the sidecar's lines and bodies under `sessions`.
 //! - `live`: a folder, a name resolved, the table, `--count`, `--json`, an
 //!   older daemon's fallback, a refusal, an answer that is not JSON, and
@@ -311,6 +313,60 @@ fn sessions_main_set_as_the_shell_does() {
             2,
             0,
         ),
+    ];
+    for c in v {
+        rig.check(&c);
+    }
+}
+
+const SWITCHED: &str = r#"{"ok":true,"sessionId":"5f0c","model":"opus","note":"Model: opus for this chat; your default stays sonnet \u00e9"}"#;
+
+#[test]
+fn sessions_model_as_the_shell_does() {
+    let rig = Rig::new(VERB, "model");
+    let v = vec![
+        // covers: sessions model
+        row(
+            "model: --session",
+            &["model", "opus", "--session", "5f0c"],
+            vec![ok(SWITCHED)],
+            0,
+            1,
+        ),
+        // covers: sessions model --json
+        row(
+            "model --json",
+            &["model", "--json", "opus", "--session", "5f0c"],
+            vec![ok(SWITCHED)],
+            0,
+            1,
+        ),
+        row(
+            "model: refused (another workspace's session)",
+            &["model", "opus", "--session", "5f0c"],
+            vec![Reply::Answer(403, PERMISSION_ASK.into())],
+            3,
+            1,
+        ),
+        row(
+            "model: no note",
+            &["model", "opus", "--session", "5f0c"],
+            vec![ok(r#"{"ok":true}"#)],
+            0,
+            1,
+        ),
+        traceback(row(
+            "model: an answer that is a list",
+            &["model", "opus", "--session", "5f0c"],
+            vec![ok("[1]")],
+            1,
+            1,
+        )),
+        row("model: no model", &["model"], vec![], 2, 0),
+        row("model: no session here", &["model", "opus"], vec![], 2, 0),
+        row("model: a word too many", &["model", "opus", "haiku"], vec![], 2, 0),
+        row("model: an unknown flag", &["model", "opus", "--x"], vec![], 2, 0),
+        row("model: --session last", &["model", "opus", "--session"], vec![], 2, 0),
     ];
     for c in v {
         rig.check(&c);

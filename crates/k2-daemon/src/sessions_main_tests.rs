@@ -88,7 +88,7 @@ fn the_set_route_is_post_only() {
 }
 
 #[test]
-fn an_agent_reads_the_main_chat_but_may_not_choose_it() {
+fn an_agent_reads_and_chooses_its_own_main_chat_only() {
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
     let (id, path, handle) = workspace(&home, "ma");
@@ -103,10 +103,16 @@ fn an_agent_reads_the_main_chat_but_may_not_choose_it() {
 
     let other = uuid::Uuid::new_v4().to_string();
     write_transcript(home.path(), &path, &other);
-    let (s, v) = call(&main_session(&id), MAIN_SET, &handle, json!({"id": other}));
+    // Another workspace's main chat is a person's: 403, nothing moves.
+    let (other_id, _other_path, other_handle) = workspace(&home, "mb");
+    let (s, v) = call(&main_session(&id), MAIN_SET, &other_handle, json!({"id": other}));
     assert_eq!(s, "403 Forbidden", "{v}");
-    assert_eq!(v["error"]["code"], "main_chat_needs_person", "{v}");
     assert_eq!(pinned(&id).as_deref(), Some(real.as_str()), "nothing moved");
+    assert_eq!(pinned(&other_id), None, "nothing moved there either");
+    // Its own (2026-12-04, audit 3.2).
+    let (s, v) = call(&main_session(&id), MAIN_SET, &handle, json!({"id": other}));
+    assert_eq!(s, "200 OK", "{v}");
+    assert_eq!(pinned(&id).as_deref(), Some(other.as_str()), "its own main chat moved");
 }
 
 #[test]

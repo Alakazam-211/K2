@@ -17,6 +17,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Agents
 - An agent can now list, add and remove its own workspace's resources (`k5 workspace resources`).
+- Agents can now manage more of their own workspace themselves: its skills (create, remove, write K2's opt-in skills), its context layers, its display name, its main chat and the model of its own sessions, its heartbeats (removing one sends it to the Trash), its review checklist, its wiki's seed and chat, and review notes it leaves on its own changes, signed as the agent. Each of these works only on the agent's own workspace; naming any other one is refused. Changing its own handle, removing or turning off a context layer, and publishing its wiki ask a person on a card.
 
 ### Updates
 - An update now says Update; Upgrade is only for moving to K5.

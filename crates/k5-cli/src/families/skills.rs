@@ -1,4 +1,4 @@
-//! `k5 skills [list|create|profile|remove|regenerate]`: the workspace's
+//! `k5 skills [list|create|profile|remove|write-opt-in|regenerate]`: the workspace's
 //! skill profiles, as the shell CLI's `cmd_skills` (`cli/src/wiki.sh`).
 //!
 //! 1. The settings ([`crate::daemon`]) and the two gates
@@ -10,10 +10,14 @@
 //!    whose stderr is thrown away (`2>/dev/null`): an error, or anything
 //!    the reader can't read, is exit 1 with nothing more on stderr
 //!    (`regenerate`'s reader then ends with 0). `list`: `cli_request
-//!    /cli/agents/list`, one line per skill. `create`: `cli_request_post
-//!    /cli/agents/create`. `profile`: `cli_request /cli/agents/profile`.
-//!    `remove` (`delete`): `cli_request_post /cli/agents/delete`.
+//!    /cli/agents/list`, one line per skill. `create`: `cli_post_json
+//!    /cli/skills/create` (`_skills_body`: the workspace's path, the name
+//!    and `from_skill`). `profile`: `cli_request /cli/agents/profile`.
+//!    `remove` (`delete`): `cli_post_json /cli/skills/remove`.
+//!    `write-opt-in`: `cli_post_json /cli/skills/write-opt-in`.
 //!    `regenerate`: `cli_request_post /cli/skills/regenerate`.
+//!    In a session with no passport nothing goes with the request, never
+//!    the owner token (`_cli_verb_sends_session_passport`).
 //! 4. The EXIT trap's lines ([`crate::prelude::Closing`]).
 //!
 //! A request with no answer is the transport's line, then the command
@@ -33,7 +37,7 @@ use crate::passport;
 use crate::prelude::{self, Closing};
 use crate::python;
 use crate::transport::encode::quote;
-use crate::transport::{Call, Channel};
+use crate::transport::{Auth, Call, Channel};
 use k2_client::cli_name;
 use std::ffi::OsString;
 
@@ -46,22 +50,25 @@ pub const OWNER: crate::route::Owner = crate::route::Owner::Native;
 pub const VERBS: &[crate::route::Verb] = &[];
 
 pub const LIST: &str = "/cli/agents/list";
-pub const CREATE: &str = "/cli/agents/create";
+pub const CREATE: &str = "/cli/skills/create";
 pub const PROFILE: &str = "/cli/agents/profile";
-pub const DELETE: &str = "/cli/agents/delete";
+pub const DELETE: &str = "/cli/skills/remove";
+pub const WRITE_OPT_IN: &str = "/cli/skills/write-opt-in";
 pub const REGENERATE: &str = "/cli/skills/regenerate";
 
-const USAGE: [&str; 7] = [
+const USAGE: [&str; 9] = [
     concat!(
         "Usage: ",
         cli_name!(),
-        " skills <list|create|profile|remove|regenerate> [options]"
+        " skills <list|create|profile|remove|write-opt-in|regenerate> [options]"
     ),
     "  list                              Skill profiles in this workspace",
     "  create <name> [--template <src>]  Create a new skill profile",
     "                                    (optionally seeded from another skill)",
     "  profile <name>                    Print the skill's SKILL.md body",
     "  remove <name>                     Trash the skill profile",
+    "  write-opt-in <skill>              Write one of K2's skills: workspace-manager,",
+    "                                    k2-agent or k2-canonical-agent",
     "  regenerate                        Refresh every skill's SKILL.md",
 ];
 
@@ -83,13 +90,31 @@ pub enum Verb {
     Create,
     Profile,
     Remove,
+    WriteOptIn,
     Regenerate,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
     Send(Verb, Option<String>),
+    /// A skills route's JSON body (`_skills_body`): the key, its value
+    /// and `from_skill` (empty: none); the workspace's path is the
+    /// client's.
+    Json(Verb, &'static str, String, String),
     Stop(Vec<&'static str>),
+}
+
+/// `_skills_body <key> <value> [<from>]`: `json.dumps` of the workspace's
+/// path, the pair and `from_skill` when there is one.
+pub fn body(project: &str, key: &str, value: &str, from: &str) -> String {
+    let mut d: Vec<(json::Text, Value)> = vec![
+        (json::Text::from("project_path"), super::s(project)),
+        (json::Text::from(key), super::s(value)),
+    ];
+    if !from.is_empty() {
+        d.push((json::Text::from("from_skill"), super::s(from)));
+    }
+    json::to_string(&Value::Object(d), &Options::default()).unwrap_or_default()
 }
 
 /// The words after `skills`. `None`: the shell's.
@@ -114,12 +139,21 @@ pub fn parse(words: &[&str]) -> Option<Ask> {
             Verb::Profile,
             concat!("Usage: ", cli_name!(), " skills profile <name>"),
         ),
-        "remove" | "delete" => named(
-            Verb::Remove,
-            concat!("Usage: ", cli_name!(), " skills remove <name>"),
-        ),
+        "remove" | "delete" if name.is_empty() => Ask::Stop(vec![concat!(
+            "Usage: ",
+            cli_name!(),
+            " skills remove <name>"
+        )]),
+        "remove" | "delete" => Ask::Json(Verb::Remove, "name", name.to_string(), String::new()),
+        "write-opt-in" if name.is_empty() => Ask::Stop(vec![concat!(
+            "Usage: ",
+            cli_name!(),
+            " skills write-opt-in <workspace-manager|k2-agent|k2-canonical-agent>"
+        )]),
+        "write-opt-in" => Ask::Json(Verb::WriteOptIn, "skill", name.to_string(), String::new()),
         "create" => {
-            let (mut name, mut source, mut role) = (String::new(), String::new(), String::new());
+            // --role is taken for older scripts; a skill has no role.
+            let (mut name, mut source) = (String::new(), String::new());
             let mut i = 0;
             while i < rest.len() {
                 match rest[i] {
@@ -128,7 +162,7 @@ pub fn parse(words: &[&str]) -> Option<Ask> {
                         i += 2;
                     }
                     "--role" => {
-                        role = rest.get(i + 1)?.to_string();
+                        rest.get(i + 1)?;
                         i += 2;
                     }
                     w if w.starts_with("--") => i += 1,
@@ -143,14 +177,7 @@ pub fn parse(words: &[&str]) -> Option<Ask> {
             if name.is_empty() {
                 return Some(Ask::Stop(CREATE_USAGE.to_vec()));
             }
-            let mut p = format!("agent={}", quote(&name));
-            if !role.is_empty() {
-                p.push_str(&format!("&role={}", quote(&role)));
-            }
-            if !source.is_empty() {
-                p.push_str(&format!("&template={}", quote(&source)));
-            }
-            Ask::Send(Verb::Create, Some(p))
+            Ask::Json(Verb::Create, "name", name, source)
         }
         _ => Ask::Stop(USAGE.to_vec()),
     })
@@ -179,18 +206,26 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         return Some(gate.stop());
     }
     settings.port = Some(settings.port_text.as_deref().and_then(curl_port)?);
-    let (verb, param) = match ask {
+    let (verb, param, json_body) = match ask {
         Ask::Stop(lines) => {
             for l in lines {
                 out::stderr_line(l);
             }
             return Some(Exit::Error);
         }
-        Ask::Send(v, p) => (v, p),
+        Ask::Send(v, p) => (v, p, None),
+        Ask::Json(v, key, value, from) => (v, None, Some((key, value, from))),
     };
     let would_refuse = passport::current(args).would_refuse();
     let mut client = match settings.client(would_refuse) {
-        Ok(c) => c,
+        Ok(mut c) => {
+            // `_cli_verb_sends_session_passport`: never the owner token.
+            if settings.session && matches!(c.auth, Auth::Owner(_)) {
+                c.auth = Auth::None;
+                c.no_token = true;
+            }
+            c
+        }
         Err(e) => {
             out::stderr_line(&format!("Error: {e}"));
             return Some(Exit::Error);
@@ -198,11 +233,14 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     };
     let mut closing = Closing::default();
     let params: Vec<&str> = param.iter().map(String::as_str).collect();
+    let json_body = json_body.map(|(k, v, f)| body(&client.project, k, &v, &f));
+    let posted = json_body.as_deref().unwrap_or("").as_bytes();
     let (endpoint, call) = match verb {
         Verb::List => (LIST, Call::Request(&params)),
         Verb::Profile => (PROFILE, Call::Request(&params)),
-        Verb::Create => (CREATE, Call::RequestPost(&params)),
-        Verb::Remove => (DELETE, Call::RequestPost(&params)),
+        Verb::Create => (CREATE, Call::PostJson(posted)),
+        Verb::Remove => (DELETE, Call::PostJson(posted)),
+        Verb::WriteOptIn => (WRITE_OPT_IN, Call::PostJson(posted)),
         Verb::Regenerate => (REGENERATE, Call::RequestPost(&params)),
     };
     let r = client.call(Channel::Tcp, endpoint, call);
@@ -276,6 +314,14 @@ pub fn reader(verb: Verb, raw: &str) -> Shown {
             out.push_str("Removed skill (sent to recycle bin).\n");
             shown(out, Exit::Ok)
         }
+        // `print('Wrote %s' % d['path'])`: a missing key raises.
+        Verb::WriteOptIn => match py_get(&d, "path") {
+            Ok(Some(path)) => {
+                out.push_str(&format!("Wrote {}\n", py::str_of(path)));
+                shown(out, Exit::Ok)
+            }
+            _ => shown(out, Exit::Error),
+        },
         Verb::Create => match py_get(&d, "name") {
             Ok(nm) => {
                 let nm = nm.map_or_else(|| "?".to_string(), py::str_of);
@@ -388,11 +434,18 @@ mod tests {
         assert_eq!(parse(&["create", "a", "--role"]), None);
         assert_eq!(
             parse(&["create", "--x", "a b", "c", "--from", "t", "--role", "r"]),
-            Some(Ask::Send(
-                Verb::Create,
-                Some("agent=a%20b&role=r&template=t".into())
-            ))
+            Some(Ask::Json(Verb::Create, "name", "a b".into(), "t".into()))
         );
+        assert_eq!(
+            parse(&["write-opt-in", "k2-agent"]),
+            Some(Ask::Json(Verb::WriteOptIn, "skill", "k2-agent".into(), String::new()))
+        );
+        assert!(matches!(parse(&["write-opt-in"]), Some(Ask::Stop(l)) if l.len() == 1));
+        assert_eq!(
+            body("/w/é", "name", "a", "t"),
+            r#"{"project_path": "/w/\u00e9", "name": "a", "from_skill": "t"}"#
+        );
+        assert_eq!(body("/w", "skill", "k2-agent", ""), r#"{"project_path": "/w", "skill": "k2-agent"}"#);
         assert_eq!(parse(&["create"]), Some(Ask::Stop(CREATE_USAGE.to_vec())));
         assert_eq!(parse(&["nope"]), Some(Ask::Stop(USAGE.to_vec())));
         assert!(matches!(parse(&["delete"]), Some(Ask::Stop(l)) if l.len() == 1));

@@ -25,7 +25,8 @@
 //!    exit 2.
 //! 9. The sender, when `--from` named none: a sidecar cell's
 //!    `<primary>/<sidecar>`, else the folder's handle
-//!    (`/cli/workspace/handle`, then `/cli/workspace/agent-display-name`),
+//!    (`/cli/workspace/handle`, which answers an agent for its own
+//!    workspace since 0.47.0),
 //!    else its folder name (`/cli/workspace/resolve`), else `external`.
 //!    Each is a `cli_request` over TCP whose refusal is no refusal of the
 //!    command (`_K2_PERMISSION_QUIET`) and whose errors are hidden; a
@@ -80,7 +81,6 @@ pub const ENDPOINT: &str = "/cli/workspace/msg";
 /// The sender's handle.
 pub const HANDLE: &str = "/cli/workspace/handle";
 /// The sender's handle, the older route.
-pub const DISPLAY_NAME: &str = "/cli/workspace/agent-display-name";
 /// The sender's folder.
 pub const RESOLVE: &str = "/cli/workspace/resolve";
 
@@ -673,12 +673,9 @@ fn sender(client: &mut Client, closing: &mut Closing) -> Result<String, Exit> {
         return Ok("external".to_string());
     }
     let project = format!("project={}", quote(&path));
-    for endpoint in [HANDLE, DISPLAY_NAME] {
-        let raw = lookup(client, closing, endpoint, &project)?;
-        let name = handle_of(&raw);
-        if !name.is_empty() {
-            return Ok(name);
-        }
+    let name = handle_of(&lookup(client, closing, HANDLE, &project)?);
+    if !name.is_empty() {
+        return Ok(name);
     }
     let raw = lookup(client, closing, RESOLVE, &format!("q={}", quote(&path)))?;
     let name = basename_of(&raw);

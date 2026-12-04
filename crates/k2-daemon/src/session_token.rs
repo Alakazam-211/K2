@@ -526,6 +526,76 @@ pub fn is_agent_verb(path: &str) -> bool {
 }
 
 /// [`is_agent_verb`] with the permission-cards switch given (pure; tests).
+/// The routes `crate::own_workspace_routes` serves: an agent's passport
+/// on its own workspace (2026-12-04 audit rows 2a, 2b and 2c-11; the
+/// steps a person makes answer with a card). Sorted.
+pub(crate) const OWN_WORKSPACE_VERBS: &[&str] = &[
+    "/cli/agent/update",
+    "/cli/agents/create",
+    "/cli/agents/disable-workspace-claude-md",
+    "/cli/agents/generate-claude-md",
+    "/cli/agents/launch",
+    "/cli/agents/regenerate-workspace-skill",
+    "/cli/agents/run-workspace-ingest",
+    "/cli/agents/running",
+    "/cli/agents/save-agent-md",
+    "/cli/canonical/detect-state",
+    "/cli/chat/archive",
+    "/cli/chat/custom-names",
+    "/cli/chat/list",
+    "/cli/chat/pinned",
+    "/cli/chat/release-names",
+    "/cli/chat/rename",
+    "/cli/chat/restore",
+    "/cli/chat/toggle-pin",
+    "/cli/context/add",
+    "/cli/context/move",
+    "/cli/context/regen",
+    "/cli/context/remove",
+    "/cli/context/set-enabled",
+    "/cli/heartbeat/set-show-sessions",
+    "/cli/mode",
+    "/cli/onboarding/adopt",
+    "/cli/onboarding/agents-md-generate-enabled",
+    "/cli/onboarding/harness-fanout-enabled",
+    "/cli/onboarding/set-agents-md-generate-enabled",
+    "/cli/onboarding/set-harness-fanout-enabled",
+    "/cli/onboarding/skip",
+    "/cli/onboarding/start-fresh",
+    "/cli/project-config/get",
+    "/cli/project-config/has-run-command",
+    "/cli/project-config/run-command",
+    "/cli/release",
+    "/cli/reserve",
+    "/cli/review-checklist/init",
+    "/cli/review-checklist/read",
+    "/cli/review-checklist/toggle",
+    "/cli/review-checklist/write",
+    "/cli/sessions/label",
+    "/cli/sessions/list-for-workspace",
+    "/cli/skills/create",
+    "/cli/skills/remove",
+    "/cli/skills/write-opt-in",
+    "/cli/status",
+    "/cli/wiki/chat",
+    "/cli/wiki/chat/off",
+    "/cli/wiki/seed",
+    "/cli/wiki/serve",
+    "/cli/wiki/serve/off",
+    "/cli/wiki/serve/on",
+    "/cli/wiki/serve/status",
+    "/cli/workspace/ensure-canonical-session",
+    "/cli/workspace/ensure-pinned-chat",
+    "/cli/workspace/handle",
+    "/cli/workspace/set",
+    "/cli/workspace/set-agent-display-name",
+    "/cli/workspace/set-chat-session",
+    "/cli/workspace/set-handle",
+    "/cli/workspace/set-tab-title",
+    "/cli/workspace/tab-titles",
+    "/cli/worktree",
+];
+
 fn is_agent_verb_when(path: &str, permission_cards_on: bool) -> bool {
     if k2_core::permission::gate::agent_verb_gated(path) {
         return permission_cards_on;
@@ -617,11 +687,10 @@ fn is_agent_verb_when(path: &str, permission_cards_on: bool) -> bool {
         "/cli/heartbeat/apply-wake-scheduler",
         "/cli/heartbeat/list-all",
         "/cli/heartbeat/fires-list-all",
-        "/cli/heartbeat/set-show-sessions",
         "/cli/heartbeat/active-projects",
-        // Rosson R1 (prd-app-heartbeats-surface-v1): hard delete trashes
-        // the WAKEUP.md folder and is owner-only. Agents archive instead.
-        "/cli/heartbeat/remove",
+        // 2026-12-04 (Rosson): `set-show-sessions` and `remove` are the
+        // agent's own workspace's now (`remove` trashes the WAKEUP.md
+        // folder, never deletes it).
         // K2 vault: people only (KV14 DENY, VS2).
         "/cli/vault/confirm/",
         "/cli/vault/confirm-password/",
@@ -677,6 +746,13 @@ fn is_agent_verb_when(path: &str, permission_cards_on: bool) -> bool {
 /// that no owner-only route is named here either, so the denylist is never
 /// the only thing keeping one out.
 pub(crate) fn on_agent_allow_list(path: &str) -> bool {
+    // An agent's own workspace (Rosson 2026-12-04): every route
+    // `own_workspace_routes` pins to the passport's workspace. Listed here
+    // by name, so the allowlist reads whole (a test pins the two together).
+    if OWN_WORKSPACE_VERBS.contains(&path) {
+        return true;
+    }
+
     // Allowlist — agent verbs only.
     const ALLOW_EXACT: &[&str] = &[
         "/hook/complete",
@@ -700,10 +776,15 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         "/cli/people/picture/clear",
         "/cli/git/diff-file",
         "/cli/git/discard",
-        // C5: review notes (list + resolve only) and `k2 changes open`.
+        // C5: review notes (list, resolve and, since 2026-12-04, add, edit
+        // and delete its own, send) and `k2 changes open`.
         "/cli/git/init",
         "/cli/git/notes",
+        "/cli/git/notes/add",
+        "/cli/git/notes/delete",
         "/cli/git/notes/resolve",
+        "/cli/git/notes/send",
+        "/cli/git/notes/update",
         "/cli/git/open-changes",
         "/cli/git/snapshot",
         "/cli/git/stage",
@@ -1526,15 +1607,13 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         "/cli/sessions/past",
         "/cli/sessions/show",
         "/cli/sessions/open",
-        // `k2 sessions main`: an agent reads its own workspace's pinned
-        // main chat; choosing one is a person's (the handler refuses a
-        // harness passport `main_chat_needs_person`, a shell tab is a person).
+        // `k2 sessions main`: an agent reads and (2026-12-04) chooses its
+        // own workspace's pinned main chat; another workspace's is 403.
         "/cli/sessions/main",
         "/cli/sessions/main/set",
-        // Switch a session's model (0.46.13): here so a passport gets the
-        // handler's clear refusal: it refuses EVERY passport, a shell tab's
-        // too (a bash-harness agent's looks the same),
-        // `model_switch_needs_person`.
+        // Switch a session's model (0.46.13): since 2026-12-04 a passport
+        // switches its own workspace's sessions; another workspace's session
+        // is 403 `own_workspace_only` (`session_model::own_session`).
         "/cli/sessions/model",
         "/cli/sessions/model/options",
         // Root helper status (read-only): agents see whether the helper is
@@ -1719,7 +1798,8 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // resolves the passport, jails the path and checks rights per file.
         "/cli/board/file/",
         // Sandbox P1 (Finding-1 follow-on): `/cli/review-checklist/` was
-        // DROPPED from the scoped allowlist. Its handlers take the raw `body`
+        // DROPPED from the scoped allowlist (its exact routes came back on
+        // 2026-12-04 through `OWN_WORKSPACE_VERBS`, body pinned). Its handlers take the raw `body`
         // (not the params map) and so are NOT reached by the principal-pin in
         // `cell_server::stamp_principal` — a sealed cell could drive them at
         // another workspace. With the prefix removed these verbs fall back to

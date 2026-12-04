@@ -205,6 +205,20 @@ fn skills_answer_as_the_shell_does() {
         ),
         one("remove", &["remove", "a"], r#"{"ok":true}"#, 0),
         one(
+            "write-opt-in",
+            &["write-opt-in", "k2-agent"],
+            r#"{"success":true,"path":"/w/.k2/skills/k2-agent/SKILL.md"}"#,
+            0,
+        ),
+        one(
+            "write-opt-in: an error",
+            &["write-opt-in", "nope"],
+            r#"{"error":"unknown opt-in skill: nope"}"#,
+            1,
+        ),
+        one("write-opt-in: no path", &["write-opt-in", "k2-agent"], r#"{"success":true}"#, 1),
+        stop("write-opt-in: no skill", &["write-opt-in"], 1),
+        one(
             "delete: an error",
             &["delete", "a"],
             r#"{"error":"no such skill"}"#,

@@ -1,6 +1,6 @@
     {
       "name": "skills",
-      "usage": "k2 skills <list|create|remove|profile|...> [...]",
+      "usage": "k2 skills <list|create|remove|profile|write-opt-in|regenerate> [...]",
       "description": "Manage skill profiles (SKILL.md) for workspaces/agents.",
       "args": [],
       "flags": []

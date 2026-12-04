@@ -366,15 +366,28 @@ if verb == "log":
     rows = d.get("rows") or d.get("entries") or []
     if not rows:
         print("No root commands yet.")
+    # auth_audit rows: ts, event, user, outcome, and the run in detail
+    # (workspace, argv as one line, cwd, kind, approval, exit, code).
     for r in rows:
-        when = r.get("at") or r.get("time") or ""
-        who = r.get("agent") or r.get("workspace") or "?"
-        how = r.get("kind") or r.get("approval") or ""
-        res = r.get("result")
-        if isinstance(res, dict):
-            res = "exit %s" % res.get("exit") if res.get("exit") is not None else ("timed out" if res.get("timedOut") else "")
-        res = res or r.get("outcome") or r.get("code") or ""
-        print("%s  %s  %s  %s  %s" % (when, who, how, res, r.get("argvLine") or " ".join(r.get("argv") or [])))
+        det = r.get("detail") if isinstance(r.get("detail"), dict) else {}
+        when = r.get("ts") or ""
+        who = det.get("workspace") or r.get("user") or "?"
+        if r.get("event") == "server-login":
+            print("%s  %s  server-login %s  %s" % (when, r.get("user") or "?", det.get("change") or "", r.get("outcome") or ""))
+            continue
+        how = det.get("kind") or det.get("approval") or ""
+        if det.get("timedOut"):
+            res = "timed out"
+        elif det.get("stopped"):
+            res = "stopped"
+        elif isinstance(det.get("exit"), int):
+            res = "exit %d" % det["exit"]
+        else:
+            res = r.get("outcome") or ""
+            if det.get("code") or det.get("why"):
+                res += " (%s)" % (det.get("code") or det.get("why"))
+        argv = det.get("argv")
+        print("%s  %s  %s  %s  %s" % (when, who, how, res, argv if isinstance(argv, str) else " ".join(argv or [])))
     sys.exit(0)
 
 # server-login status, setup, rotate, agents-nopasswd.

@@ -86,7 +86,14 @@ class H(BaseHTTPRequestHandler):
                 return self._reply(200, done(0, "installed\n"))
             return self._reply(202, {"status": "running", "id": rid})
         if path == "/cli/sudo/log":
-            return self._reply(200, {"rows": [{"at": "2026-12-03 10:00", "agent": "scientist", "kind": "packages", "result": {"exit": 0}, "argvLine": "apt-get install -y gcc"}]})
+            # auth_audit rows, as the daemon keeps them.
+            return self._reply(200, {"rows": [
+                {"ts": "2026-12-03T10:00:00.000Z", "event": "agent-sudo", "user": "agent:scientist", "outcome": "done",
+                 "detail": {"workspace": "scientist", "argv": "apt-get install -y gcc", "cwd": "/", "kind": "packages", "approval": "install", "exit": 0}},
+                {"ts": "2026-12-03T10:01:00.000Z", "event": "agent-sudo", "user": "agent:scientist", "outcome": "refused",
+                 "detail": {"workspace": "scientist", "argv": "systemctl restart nginx", "cwd": "/", "why": "sudo_needs_person"}},
+                {"ts": "2026-12-03T10:02:00.000Z", "event": "server-login", "user": "owner-token", "outcome": "ok",
+                 "detail": {"change": "agents-nopasswd", "on": False}}]})
         if path == "/cli/sudo/whoami":
             return self._reply(200, {"fenced": True, "root": "none", "nopasswd": "off", "helper": True})
         if path == "/cli/server-login/status":
@@ -251,8 +258,12 @@ k2s sudo apt-get update < <(sleep 6) >/dev/null 2>&1
 # ── the shim's words ─────────────────────────────────────────────────
 k2shim log >/dev/null 2>&1
 case "$(last_req)" in 'POST /cli/sudo/run? {"args": ["log"], "shim": true,'*) pass "through the shim, log is a command to run" ;; *) bad "shim log: $(last_req)" ;; esac
-k2s sudo log >/dev/null
+out="$(k2s sudo log)"
 case "$(last_req)" in "GET /cli/sudo/log?limit=50 ") pass "k2 sudo log reads the log" ;; *) bad "sudo log: $(last_req)" ;; esac
+want="2026-12-03T10:00:00.000Z  scientist  packages  exit 0  apt-get install -y gcc
+2026-12-03T10:01:00.000Z  scientist    refused (sudo_needs_person)  systemctl restart nginx
+2026-12-03T10:02:00.000Z  owner-token  server-login agents-nopasswd  ok"
+[ "$out" = "$want" ] && pass "the log's rows, from the audit detail" || bad "log rows: $out"
 k2s sudo -- log >/dev/null 2>&1
 case "$(last_req)" in 'POST /cli/sudo/run? {"args": ["--", "log"]'*) pass "k2 sudo -- log runs a command named log" ;; *) bad "-- log: $(last_req)" ;; esac
 out="$(k2s sudo whoami)"

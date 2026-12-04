@@ -5,8 +5,9 @@
 #
 #   scripts/ci/clippy-changed-lines.sh <base> <package>...
 #
-# Every finding is listed, per brand, at HEAD and at <base> (the base in a
-# throwaway `git worktree` beside this checkout), so a lint that predates
+# Every finding is listed, per brand, at HEAD and at <base> (the base tree
+# unpacked with `git archive` into a temp dir, since a Compute job's checkout
+# is read-only, with its own target dir), so a lint that predates
 # the branch is named as old. Exit 1 if any finding at HEAD sits on a line
 # `git diff -U0 <base> HEAD` added or changed; else 0. Meant for a K2
 # Compute job (no cargo on the Mac):
@@ -24,8 +25,10 @@ cd "$ROOT"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-4}"
 out="$(mktemp -d "${TMPDIR:-/tmp}/clippy-changed.XXXXXX")"
 basedir="$out/base"
+# HEAD keeps the job's target dir (warm) when it has one; base builds apart.
+head_target="${CARGO_TARGET_DIR:-$out/target-head}"
+base_target="$out/target-base"
 cleanup() {
-    git -C "$ROOT" worktree remove --force "$basedir" >/dev/null 2>&1 || true
     rm -rf "$out"
 }
 trap cleanup EXIT
@@ -33,11 +36,11 @@ trap cleanup EXIT
 pkg_args=()
 for p in "${PKGS[@]}"; do pkg_args+=(-p "$p"); done
 
-# findings <dir> <brand> <file>: "path:line:col: warning|error: msg", sorted.
+# findings <dir> <target> <brand> <file>: "path:line:col: warning|error: msg", sorted.
 findings() {
-    local dir="$1" brand="$2" file="$3" rc
+    local dir="$1" target="$2" brand="$3" file="$4" rc
     set +e
-    (cd "$dir" && K2_BRAND_DIR="brand/$brand" cargo clippy --locked "${pkg_args[@]}" --all-targets --no-deps \
+    (cd "$dir" && CARGO_TARGET_DIR="$target" K2_BRAND_DIR="brand/$brand" cargo clippy --locked "${pkg_args[@]}" --all-targets --no-deps \
         --message-format short -- -W warnings) > "$file.raw" 2>&1
     rc=$?
     set -e
@@ -50,12 +53,14 @@ findings() {
     fi
 }
 
-git worktree add --detach "$basedir" "$BASE" >/dev/null
+git -C "$ROOT" cat-file -e "$BASE^{commit}" 2>/dev/null || { echo "FATAL: base $BASE is not in this checkout (shallow?)" >&2; exit 1; }
+mkdir -p "$basedir"
+git -C "$ROOT" archive "$BASE" | tar -x -C "$basedir"
 for brand in k2 k5; do
     [ -f "brand/$brand/brand.toml" ] || { echo "FATAL: no brand/$brand/brand.toml" >&2; exit 1; }
-    findings "$ROOT" "$brand" "$out/head-$brand.txt"
+    findings "$ROOT" "$head_target" "$brand" "$out/head-$brand.txt"
     if [ -f "$basedir/brand/$brand/brand.toml" ]; then
-        findings "$basedir" "$brand" "$out/base-$brand.txt"
+        findings "$basedir" "$base_target" "$brand" "$out/base-$brand.txt"
     else
         : > "$out/base-$brand.txt"
     fi

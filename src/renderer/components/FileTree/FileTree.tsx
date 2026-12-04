@@ -1912,7 +1912,8 @@ export default function FileTree({ rootPath }: FileTreeProps): React.JSX.Element
                 className="flex items-start gap-2 px-2.5 py-2 rounded-[var(--radius-box)] border border-[color-mix(in_srgb,var(--color-status-error-soft)_40%,var(--color-border))] bg-[var(--color-bg-elevated)] shadow-lg text-[11px] font-mono"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="text-[var(--color-status-error-soft)] truncate" title={tip(dirPath)}>
+                  {/* `short` holds part of the path: the full path shows on hover whatever the setting. */}
+                  <div className="text-[var(--color-status-error-soft)] truncate" title={short !== dirPath ? dirPath : tip(dirPath)}>
                     {short}
                   </div>
                   <div className="text-[var(--color-text-secondary)] break-words leading-snug mt-0.5">

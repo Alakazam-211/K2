@@ -235,7 +235,7 @@ describe('FileTree call sites', () => {
       '<span className="truncate">{entry.path.startsWith(rootPath) ? entry.path.slice(rootPath.length + 1) : entry.name}</span>',
     )
     expect(src).toContain('<span className="truncate">{entry.name}</span>')
-    expect(src).toContain('className="text-[var(--color-status-error-soft)] truncate" title={tip(dirPath)}')
+    expect(src).toContain('className="text-[var(--color-status-error-soft)] truncate" title={short !== dirPath ? dirPath : tip(dirPath)}')
     expect(src).toContain('toast.addToast(`Create failed: ${err}`, \'error\')')
     expect(src).toContain('title={tip(entry.path)}')
   })

@@ -39,6 +39,10 @@ const ALLOWED_HOST: Record<string, string> = {
   'components/TabBar/TabBar.tsx: <div title={tab.title}>': "a name, not a hint: an icon-only tab's only readable name",
   'components/TopBar/PageTab.tsx: <button title={tip(title) ?? ariaLabel}>': "a name, not a hint: an icon-only page tab's name when tips are off",
   "components/TabBar/TabBar.tsx: <div title={kind === 'design' ? 'Design' : 'Mobile'}>": "a name, not a hint: the pinned Design or Mobile tab draws only an icon",
+  'components/FileTree/MiddleEllipsisName.tsx: <span title={fullName}>': 'a name cut down in code: the full name, whatever the setting, while the text shows only part of it',
+  'components/FileTree/FileTree.tsx: <div title={short !== dirPath ? dirPath : tip(dirPath)}>': 'a path cut down in code: the full path, whatever the setting, while the text shows only part of it',
+  'components/Settings/sections/ProjectsSection.tsx: <div title={wt.path.length > 50 ? wt.path : tip(wt.path)}>': 'a path cut down in code: the full path, whatever the setting, while the text shows only its end',
+  'components/Projects/ProjectSettings.tsx: <span title={short !== path ? path : tip(path)}>': 'a path cut down in code (~ for home): the full path, whatever the setting',
 }
 
 function walk(dir: string, out: string[]): string[] {

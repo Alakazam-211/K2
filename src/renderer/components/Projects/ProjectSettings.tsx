@@ -829,9 +829,11 @@ export function shortFolder(path: string): string {
  *  must be, the full path on hover. */
 function FolderLine({ path }: { path: string }): React.JSX.Element {
   const tip = useTip()
+  const short = shortFolder(path)
+  // `~` stands for the home folder: the full path shows on hover whatever the setting.
   return (
-    <span className="block truncate" title={tip(path)}>
-      {shortFolder(path)}
+    <span className="block truncate" title={short !== path ? path : tip(path)}>
+      {short}
     </span>
   )
 }

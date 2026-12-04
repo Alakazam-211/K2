@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
 import { MiddleEllipsisName } from './MiddleEllipsisName'
 import { ELLIPSIS, middleEllipsis } from './middleEllipsis'
+import { useHoverTipsStore } from '@/stores/hover-tips'
 
 // Review glyph width at 13px Meslo. Test-only.
 const GLYPH = 7.83
@@ -46,5 +47,25 @@ describe('MiddleEllipsisName', () => {
     )
     expect(document.querySelector('[title]')).toBeNull()
     expect(document.body.textContent).toContain(ELLIPSIS)
+  })
+})
+
+describe('MiddleEllipsisName with hover tips off', () => {
+  afterEach(() => {
+    cleanup()
+    useHoverTipsStore.setState({ shown: true })
+  })
+
+  it('a name cut down here still shows in full on hover; one that fits gets no title', () => {
+    cleanup()
+    useHoverTipsStore.setState({ shown: false })
+    const narrow = measure(ELLIPSIS + PREFERRED_TAIL)
+    const { rerender } = render(<MiddleEllipsisName name={MEETING} maxWidthPx={narrow} measure={measure} title={MEETING} />)
+    expect(screen.getByTitle(MEETING).textContent).toContain(ELLIPSIS)
+    // No title asked for (a parent holds the path): the full name still shows while cut down.
+    rerender(<MiddleEllipsisName name={MEETING} maxWidthPx={narrow} measure={measure} />)
+    expect(screen.getByTitle(MEETING).textContent).toContain(ELLIPSIS)
+    rerender(<MiddleEllipsisName name={MEETING} maxWidthPx={measure(MEETING) + 10} measure={measure} title={MEETING} />)
+    expect(document.querySelector('[title]')).toBeNull()
   })
 })

@@ -1348,7 +1348,8 @@ function WorktreeFoldersOnDisk({
           <div key={wt.path} className="flex items-center justify-between gap-6 px-4 py-3">
             <div className="flex-1 min-w-0">
               <div className={`${SETTING_ROW_LABEL} truncate`}>{wt.branch}</div>
-              <div className={`${SETTING_ROW_HINT} truncate`} title={tip(wt.path)}>
+              {/* A long path shows only its end: the full path shows on hover whatever the setting. */}
+              <div className={`${SETTING_ROW_HINT} truncate`} title={wt.path.length > 50 ? wt.path : tip(wt.path)}>
                 {wt.path.length > 50 ? '…' + wt.path.slice(-47) : wt.path}
               </div>
               {reopenError?.path === wt.path && (

@@ -15,6 +15,11 @@ _DOC_FENCE=""
 _DOC_TEXT=""
 _DOC_TEXT_SET=0
 _DOC_FILE=""
+# --wait[=SECS] (0.47.1): on 429 rate_limited, wait the daemon's retryAfterMs
+# and send again, for at most SECS in all (default 60, at most 600).
+_DOC_WAIT=0
+_DOC_WAITED_MS=0
+_DOC_WAIT_TRIES=0
 
 _doc_usage() {
     cat <<'EOF'
@@ -93,6 +98,34 @@ sys.exit(rc)
     exit $?
 }
 
+# _doc_wait_retry STATUS BODY → 0 after sleeping the daemon's retryAfterMs
+# (send again); 1 when this is no rate limit to wait out (or --wait is off).
+# Over --wait's budget it gives up loudly: exit 2, code rate_limited.
+_doc_wait_retry() {
+    [ "${_DOC_WAIT:-0}" -gt 0 ] && [ "$1" = 429 ] || return 1
+    local ms
+    ms="$(printf '%s' "$2" | python3 -c 'import json, sys
+try:
+    v = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+e = v.get("error") if isinstance(v, dict) else None
+ms = e.get("retryAfterMs") if isinstance(e, dict) else None
+if ms is None and isinstance(v, dict):
+    ms = v.get("retryAfterMs")
+if not isinstance(ms, int) or isinstance(ms, bool) or ms < 0:
+    sys.exit(1)
+print(max(ms, 50))')" || return 1
+    if [ $((_DOC_WAITED_MS + ms)) -gt $((_DOC_WAIT * 1000)) ]; then
+        _doc_die rate_limited "still rate-limited after $((_DOC_WAIT_TRIES + 1)) tries: gave up waiting (--wait=${_DOC_WAIT}s; the daemon asked for $((ms / 1000)).$(printf '%03d' $((ms % 1000)))s more). Send fewer edits at once, or a longer --wait" 2
+    fi
+    _DOC_WAIT_TRIES=$((_DOC_WAIT_TRIES + 1))
+    _DOC_WAITED_MS=$((_DOC_WAITED_MS + ms))
+    [ "${_DOC_JSON:-0}" = "1" ] || echo "note: rate-limited; sending again in $((ms / 1000)).$(printf '%03d' $((ms % 1000)))s (--wait)" >&2
+    sleep "$((ms / 1000)).$(printf '%03d' $((ms % 1000)))"
+    return 0
+}
+
 # _doc_call METHOD ROUTE PAYLOAD → _DOC_STATUS/_DOC_BODY; exits on non-200.
 # A POST's PAYLOAD is _doc_body's output, never empty: empty means the body
 # builder refused (it said why on stderr), so nothing is sent.
@@ -101,11 +134,14 @@ _doc_call() {
         exit 2
     fi
     local raw
-    raw="$(cli_send_json "$1" "$2" "${3:-}")"
-    _DOC_STATUS="${raw##*$'\n'}"
-    _DOC_BODY="${raw%$'\n'*}"
-    [ "$_DOC_STATUS" = "$raw" ] && _DOC_BODY=""
-    [ -n "$_DOC_STATUS" ] || _DOC_STATUS="000"
+    while :; do
+        raw="$(cli_send_json "$1" "$2" "${3:-}")"
+        _DOC_STATUS="${raw##*$'\n'}"
+        _DOC_BODY="${raw%$'\n'*}"
+        [ "$_DOC_STATUS" = "$raw" ] && _DOC_BODY=""
+        [ -n "$_DOC_STATUS" ] || _DOC_STATUS="000"
+        _doc_wait_retry "$_DOC_STATUS" "$_DOC_BODY" || break
+    done
     if [ "$_DOC_STATUS" != "200" ]; then
         _doc_fail "$_DOC_STATUS" "$_DOC_BODY"
     fi
@@ -192,7 +228,10 @@ _doc_xfer() {
 _doc_call_file() {
     _doc_tmp
     _DOC_OUT="$_DOC_TMPD/answer.json"
-    _doc_xfer "$1" "$2" "$3" "$4" "$_DOC_OUT"
+    while :; do
+        _doc_xfer "$1" "$2" "$3" "$4" "$_DOC_OUT"
+        _doc_wait_retry "$_DOC_STATUS" "$(cat "$_DOC_OUT")" || break
+    done
     if [ "$_DOC_STATUS" != "200" ]; then
         _doc_fail "$_DOC_STATUS" "$(cat "$_DOC_OUT")"
     fi
@@ -240,7 +279,7 @@ def body_text():
         refuse("the text is not valid UTF-8")
 for i in range(0, len(rest), 2):
     k, v = rest[i], rest[i + 1]
-    if k == "argv":
+    if k in ("argv", "options"):
         v = json.loads(v)
     elif k.startswith("@"):
         k = k[1:]
@@ -436,6 +475,13 @@ _doc_token_stdin() {
     fi
 }
 
+# --wait=SECS: whole seconds, 1 to 600.
+_doc_wait_secs() {
+    case "$1" in ''|*[!0-9]*) _doc_die usage "--wait takes whole seconds (1 to 600): --wait=120" ;; esac
+    [ "$1" -ge 1 ] && [ "$1" -le 600 ] || _doc_die usage "--wait takes whole seconds (1 to 600): --wait=120"
+    _DOC_WAIT="$1"
+}
+
 # Parse the common flags out of "$@" into _DOC_* and _DOC_ARGS (the rest).
 _doc_parse() {
     _DOC_ARGS=()
@@ -443,6 +489,8 @@ _doc_parse() {
     while [ $# -gt 0 ]; do
         case "$1" in
             --json) _DOC_JSON=1; shift ;;
+            --wait) _DOC_WAIT=60; shift ;;
+            --wait=*) _doc_wait_secs "${1#*=}"; shift ;;
             -w|--workspace) [ $# -ge 2 ] || _doc_die usage "$1 needs a workspace"; _DOC_WS="$2"; shift 2 ;;
             --workspace=*) _DOC_WS="${1#*=}"; shift ;;
             --on-behalf-of) [ $# -ge 2 ] || _doc_die usage "--on-behalf-of needs a person"; _DOC_OB="$2"; shift 2 ;;
@@ -506,7 +554,7 @@ _doc_blob_tool() {
                 [ $# -ge 2 ] || _doc_die usage "$1 needs a value"
                 k2args+=("$1" "$2"); shift 2 ;;
             --token-stdin) k2args+=("$1"); shift ;;
-            --workspace=*|--on-behalf-of=*|--host=*|--fence|--no-fence) k2args+=("$1"); shift ;;
+            --workspace=*|--on-behalf-of=*|--host=*|--fence|--no-fence|--wait|--wait=*) k2args+=("$1"); shift ;;
             --read-budget)
                 [ $# -ge 2 ] || _doc_die usage "--read-budget needs a number of bytes"
                 budget="$2"; shift 2 ;;
@@ -539,6 +587,134 @@ _doc_blob_tool() {
     fi
     _doc_call_file POST /cli/docs/tool "" "$_DOC_TMPD/tool.json"
     _doc_print_tool
+}
+
+# ── agent live docs (0.47.1): new, open --for, view --out ─────────────
+
+# _doc_new_path P → absolute when P's folder is here and no --workspace /
+# --host names where it lives (the file itself doesn't exist yet).
+_doc_new_path() {
+    local p="$1"
+    if [ -z "$_DOC_WS" ] && [ "${_K2_FORCE_TCP:-0}" != "1" ] && [ -d "$(dirname -- "$p")" ]; then
+        python3 -c 'import os,sys; print(os.path.abspath(sys.argv[1]))' "$p"
+    else
+        printf '%s\n' "$p"
+    fi
+}
+
+# k2 doc new <file> [--type T] [--opt key=value]...: the file and its live
+# doc, made together (its core's empty doc, else an empty file).
+_doc_new() {
+    local type=""
+    local -a opts=() rest=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --type) _need_value "$@"; type="${2:-}"; shift 2 ;;
+            --type=*) type="${1#*=}"; shift ;;
+            --opt) _need_value "$@"; opts+=("${2:-}"); shift 2 ;;
+            --opt=*) opts+=("${1#*=}"); shift ;;
+            *) rest+=("$1"); shift ;;
+        esac
+    done
+    _doc_parse ${rest[@]+"${rest[@]}"}
+    [ ${#_DOC_ARGS[@]} -eq 1 ] || _doc_die usage "k2 doc new <file> [--type dxf] [--opt key=value]"
+    local path options
+    path="$(_doc_new_path "${_DOC_ARGS[0]}")"
+    options="$(python3 -c '
+import json, sys
+d = {}
+for o in sys.argv[1:]:
+    k, eq, v = o.partition("=")
+    if not eq or not k.strip():
+        print("--opt takes key=value, not %r" % o, file=sys.stderr)
+        sys.exit(2)
+    d[k.strip()] = v
+print(json.dumps(d))' ${opts[@]+"${opts[@]}"})" || _doc_die usage "--opt takes key=value (k2 doc new --help)"
+    _doc_call POST /cli/docs/new "$(_doc_body "$path" type "$type" options "$options")"
+    _doc_print_json_or '
+import json, sys
+v = json.load(sys.stdin)
+how = "its core'"'"'s empty doc" if v.get("fromHook") else "an empty file"
+print("made %s (%s bytes, %s) · a live doc at v%s" % (v["path"], v.get("bytes"), how, v.get("version")))
+'
+}
+
+# k2 doc open <file> --for <person>: a tab in that person's app, in the
+# background (never focus), and a Thread line with the file's link.
+_doc_open_for() {
+    local for_p=""
+    local -a rest=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --for) _need_value "$@"; for_p="${2:-}"; shift 2 ;;
+            --for=*) for_p="${1#*=}"; shift ;;
+            *) rest+=("$1"); shift ;;
+        esac
+    done
+    [ -n "$for_p" ] || _doc_die usage "k2 doc open <file> --for <person> (a login, or owner)"
+    _doc_parse ${rest[@]+"${rest[@]}"}
+    _doc_one_path open; local path="$_DOC_PATH"
+    _doc_call POST /cli/docs/open-for "$(_doc_body "$path" for "$for_p")"
+    _doc_print_json_or '
+import json, sys
+v = json.load(sys.stdin)
+print("opened %s in %s'"'"'s app, in the background%s" % (v["path"], v.get("for"), " · a line with its link is in the Thread" if v.get("threadLine") else ""))
+'
+}
+
+# k2 doc view <file> --out view.png|view.svg [--region R | --as <person>]
+# [--layers a,b] [--max-px N]: the doc's current version, drawn by its
+# core's renderer, written to --out.
+_doc_view_out() {
+    local out="" region="" as_p="" layers="" maxpx=""
+    local -a rest=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --out) _need_value "$@"; out="${2:-}"; shift 2 ;;
+            --out=*) out="${1#*=}"; shift ;;
+            --region) _need_value "$@"; region="${2:-}"; shift 2 ;;
+            --region=*) region="${1#*=}"; shift ;;
+            --as) _need_value "$@"; as_p="${2:-}"; shift 2 ;;
+            --as=*) as_p="${1#*=}"; shift ;;
+            --layers) _need_value "$@"; layers="${2:-}"; shift 2 ;;
+            --layers=*) layers="${1#*=}"; shift ;;
+            --max-px) _need_value "$@"; maxpx="${2:-}"; shift 2 ;;
+            --max-px=*) maxpx="${1#*=}"; shift ;;
+            *) rest+=("$1"); shift ;;
+        esac
+    done
+    local fmt
+    case "$out" in
+        *.[pP][nN][gG]) fmt=png ;;
+        *.[sS][vV][gG]) fmt=svg ;;
+        *) _doc_die usage "--out names a .png or .svg file: k2 doc view <file> --out view.png" ;;
+    esac
+    case "$maxpx" in *[!0-9]*) _doc_die usage "--max-px takes a number of pixels" ;; esac
+    [ -z "$region" ] || [ -z "$as_p" ] || _doc_die usage "--region or --as, not both: --as draws that person's region"
+    _doc_parse ${rest[@]+"${rest[@]}"}
+    _doc_one_path view; local path="$_DOC_PATH"
+    _doc_call_file GET /cli/docs/render "$(_doc_query "$path" format "$fmt" region "$region" as "$as_p" layers "$layers" maxPx "$maxpx")" ""
+    python3 -c '
+import base64, json, os, sys
+src, out = sys.argv[1], sys.argv[2]
+v = json.load(open(src))
+data = base64.b64decode(v["bytesB64"])
+tmp = out + ".k2tmp"
+with open(tmp, "wb") as f:
+    f.write(data)
+os.replace(tmp, out)
+' "$_DOC_OUT" "$out" || _doc_die disk_error "could not write $out" 1
+    _DOC_BODY="$(cat "$_DOC_OUT")"
+    _doc_print_json_or '
+import json, sys
+v = json.load(sys.stdin)
+how = ""
+if v.get("as"):
+    how = " as %s sees it (%s)" % (v["as"], v.get("region"))
+elif v.get("region"):
+    how = " (%s)" % v["region"]
+print("wrote %s: %s v%s%s, %s, %s bytes" % (sys.argv[1], v["path"], v.get("version"), how, v.get("format"), v.get("bytes")))
+' "$out"
 }
 
 # `claim` on a .psd/.psb file, or with --node: a claim by layer through the
@@ -1480,6 +1656,9 @@ cmd_doc() {
         return $?
     fi
     case "$verb" in
+        new)
+            # Agent live docs (0.47.1): the file and its live doc, together.
+            _doc_new "$@" ;;
         cores)
             # Settings → Cores → Multiplayer: which kinds of file are live
             # docs on this server (k2 doc cores --help).
@@ -1512,7 +1691,11 @@ cmd_doc() {
         view)
             # `view --region "page 3"`: what you look at in an any-file doc
             # (tier 0); otherwise the text tool (`view --lines a,b`).
+            # `view --out view.png`: the doc drawn by its core (0.47.1).
             local a reg="" has_reg=0
+            for a in "$@"; do
+                case "$a" in --out|--out=*) _doc_view_out "$@"; return $? ;; esac
+            done
             local -a rest=()
             while [ $# -gt 0 ]; do
                 case "$1" in
@@ -1905,6 +2088,13 @@ if v.get("declined"):
     print("live editing is off: %s" % v["declined"])
 ' ;;
         flush|open|leave)
+            # `open --for <person>` (0.47.1): a tab in that person's app.
+            if [ "$verb" = open ]; then
+                local a
+                for a in "$@"; do
+                    case "$a" in --for|--for=*) _doc_open_for "$@"; return $? ;; esac
+                done
+            fi
             _doc_parse "$@"
             _doc_one_path "$verb"; local path="$_DOC_PATH"
             _doc_call POST "/cli/docs/$verb" "$(_doc_body "$path")"

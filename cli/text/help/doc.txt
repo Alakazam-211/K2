@@ -102,6 +102,27 @@ Presence:
                                       at most 1024 bytes, 5 at once then 1 / 3 s
   k2 doc open <f> · leave <f>         stay present / leave now
   k2 doc watch <f>                    print each change as it lands (also: tail -f)
+Build a doc while your person watches (agents: your own workspace only):
+  k2 doc new <f> [--type dxf|md|...] [--opt key=value]...   make the file and
+                                      its live doc together: its core's empty
+                                      doc (a .dxf: an empty drawing), else an
+                                      empty file; --type adds the extension;
+                                      an existing file is refused (exit 3)
+  k2 doc open <f> --for <person>      a tab in that person's app, in the
+                                      background (it never takes focus), and a
+                                      line with its link in your Thread. Your
+                                      own person (owner) opens at once; anyone
+                                      else is a permission card (exit 3)
+  k2 doc view <f> --out view.png|view.svg [--region R | --as <person>] [--layers a,b] [--max-px N]
+                                      draw the doc as it is now with its core's
+                                      renderer and write the image (no renderer
+                                      for the type: exit 4). --as: exactly what
+                                      that person has on screen (k2 doc who
+                                      shows their region; exit 4 if they don't
+                                      have it open)
+  --wait[=SECS] on any edit verb: when the doc says you are editing too fast
+  (rate_limited), wait as long as it asks and send again, for up to SECS in
+  all (default 60, at most 600); then it gives up (exit 2, rate_limited)
 State and history:
   k2 doc status [<f>] · flush <f>     disk state; write back now
 History (needs the history right):

@@ -594,6 +594,12 @@ pub fn workspace_root(token: &str) -> Result<(String, String), Refusal> {
     workspace_by_token(token)
 }
 
+/// A workspace by its project id: `(id, root)` (agent live docs: an
+/// agent's own workspace).
+pub fn workspace_of_id(id: &str) -> Result<(String, String), Refusal> {
+    workspace_by_id(id)
+}
+
 /// The workspace-relative path a share names (MI25): `""` or `.` is the
 /// whole workspace (a folder share). With `must_exist`, the path must be an
 /// existing folder, or a file that could be a live doc (the deny list

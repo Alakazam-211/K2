@@ -45,6 +45,7 @@ import {
   onOpenChanges,
   onOpenMobile,
   onOpenDesktop,
+  onOpenDoc,
   onceRecovered,
   type SessionAddedEvent,
   type SessionRemovedEvent,
@@ -5697,6 +5698,27 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
     })
   }
 
+  /** 0.47.1 `k5 doc open --for`: an agent opened a doc for this person.
+   *  The tab opens in the background in the doc's own workspace (parked in
+   *  its layout when another workspace is showing): never activated, never
+   *  focused, no switch. `openFileInBackground` says so in a short toast.
+   *  Loaded lazily: that module reaches the room store, which imports this
+   *  one. */
+  function initOpenDocTabs(): UnsubscribeFn {
+    return onOpenDoc(scope, (e) => {
+      const workspace = typeof e.workspace === 'string' ? e.workspace.replace(/\/+$/, '') : ''
+      const rel = typeof e.rel === 'string' ? e.rel.replace(/^\/+/, '') : ''
+      if (!workspace || !rel) return
+      const path = `${workspace}/${rel}`
+      const tabs = store as unknown as TabsStore
+      void import('@/lib/thread-file-link-open')
+        .then(({ openFileInBackground }) =>
+          openFileInBackground({ scope, tabs, isPrimary }, { input: rel, linkable: true, kind: 'file', path, root: workspace }),
+        )
+        .catch((err) => console.warn('[tabs] open_doc background open failed:', err))
+    })
+  }
+
   /** Fetch the daemon-canonical tab titles for a project and apply them to
    *  the surfaced tabs (hydrate labels from the daemon on workspace load +
    *  on reconnect). No-op for tab ids not currently surfaced. Best-effort:
@@ -6109,6 +6131,7 @@ export function createTabsStore(binding: TabsRoomBinding): TabsStore {
     initOpenChangesTabs,
     initOpenMobileTabs,
     initOpenDesktopTabs,
+    initOpenDocTabs,
     parkFileTab,
     resetForHostSwitch,
     open,
@@ -6187,6 +6210,12 @@ export function initOpenMobileTabs(): UnsubscribeFn {
 /** Primary room: `open_desktop` → the Desktop tab (App.tsx, at boot). */
 export function initOpenDesktopTabs(): UnsubscribeFn {
   return useTabsStore.room.initOpenDesktopTabs()
+}
+
+/** Primary room: `open_doc` (`k5 doc open --for`) → a background file tab
+ *  (App.tsx, at boot). */
+export function initOpenDocTabs(): UnsubscribeFn {
+  return useTabsStore.room.initOpenDocTabs()
 }
 
 /** Primary room: #625 server-switch reset (tests drive it directly). */

@@ -462,6 +462,11 @@ export interface TabsRoomApi {
    *  or `owner` for this computer's app). The primary room is wired from
    *  App.tsx. */
   initOpenDesktopTabs(): UnsubscribeFn
+  /** 0.47.1 `k5 doc open --for`: the daemon's person-scoped `open_doc`
+   *  opens `${workspace}/${rel}` as a tab in the background, never focused
+   *  and with no workspace switch (`openFileInBackground`, a short toast).
+   *  The primary room is wired from App.tsx. */
+  initOpenDocTabs(): UnsubscribeFn
   /** Primary only: add a file tab to another workspace's layout without
    *  showing it (a Thread link's Option/Alt-click). Daemon-first: reads the
    *  stored layout with its revision, appends the tab, saves it with that

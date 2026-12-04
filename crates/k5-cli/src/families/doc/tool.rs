@@ -210,7 +210,7 @@ pub fn blob(ctx: &mut Ctx, verb: &str, words: &[String]) -> Step {
                 i += 2;
                 continue;
             }
-            "--fence" | "--no-fence" => k2args.push(a.to_string()),
+            "--fence" | "--no-fence" | "--wait" => k2args.push(a.to_string()),
             "--read-budget" => {
                 let Some(v) = words.get(i + 1) else {
                     return Err(ctx.usage("--read-budget needs a number of bytes"));
@@ -229,7 +229,8 @@ pub fn blob(ctx: &mut Ctx, verb: &str, words: &[String]) -> Step {
             "--token-stdin" => k2args.push(a.to_string()),
             _ if a.starts_with("--workspace=")
                 || a.starts_with("--on-behalf-of=")
-                || a.starts_with("--host=") =>
+                || a.starts_with("--host=")
+                || a.starts_with("--wait=") =>
             {
                 k2args.push(a.to_string())
             }

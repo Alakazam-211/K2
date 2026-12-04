@@ -108,11 +108,83 @@ fn apply_share(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
     applied(&r, format!("Shared {path} in {from} with {}.", ctx.workspace_handle))
 }
 
-pub(crate) fn actions() -> Vec<Registered> {
-    vec![Registered { spec: &SHARE, check: check_share, apply: apply_share }]
+/// `docs.open-for` (0.47.1, agent live docs): open one of the agent's own
+/// docs as a background tab in another person's app, with a Thread line.
+/// An agent opens docs for its own person (v1: the server's owner) without
+/// asking; anyone else's app takes this card.
+pub(crate) static OPEN_FOR: ActionSpec = ActionSpec {
+    id: "docs.open-for",
+    area: Area::Misc,
+    params: &[
+        ParamSpec { key: "person", kind: ParamKind::Text, required: true, list: false, choices: &[] },
+        ParamSpec { key: "path", kind: ParamKind::Path, required: true, list: false, choices: &[] },
+    ],
+    floor: Floor::Admin,
+    direction: Direction::Loosen,
+    grant: Grant::OneTime,
+    proof: Proof::Click,
+    expiry: Expiry::STANDARD,
+    words: Words {
+        setting: "Open a live doc in someone's app",
+        what_changes: "Let {ws} open {path} as a tab in {person}'s app",
+        consequences: "The tab opens in the background (it never takes focus), and their Thread gets a line with the file's link.",
+        scope: "{person}: {path}",
+        duration: "once",
+        retry: "nothing: the tab opens when you allow it",
+    },
+    undo: Undo::None,
+    settings: PERMISSIONS_TAB,
+    walls: &[Wall {
+        matches: WallMatch::Code { status: 403, code: "doc_open_for_other_person" },
+        route_prefix: "/cli/docs/open-for",
+        method: WallMethod::Post,
+        params: &[],
+    }],
+    coverage: WallCoverage::Code,
+    form: None,
+    machine_hints: &[],
+};
+
+fn open_for_target(ctx: &Ctx) -> Result<(String, crate::docs::target::Target), String> {
+    let (Some(person), Some(path)) = (param(ctx, "person"), param(ctx, "path")) else {
+        return Err("name the person and the file: person=<login> path=<file>".into());
+    };
+    let key = k2_core::notify_prefs::People::load().map(|p| p.person_key(person.trim())).unwrap_or_else(|_| person.trim().to_ascii_lowercase());
+    if !crate::docs::host::person_exists(&key) {
+        return Err(format!("no person '{person}' on this server"));
+    }
+    let t = crate::docs::target::resolve(None, path, Some(&ctx.workspace_id)).map_err(|r| r.message)?;
+    if t.project_id != ctx.workspace_id {
+        return Err(format!("{path} isn't in {}", ctx.workspace_handle));
+    }
+    Ok((key, t))
 }
 
-/// None: the one docs row is a card.
+fn check_open_for(ctx: &Ctx) -> Check {
+    match open_for_target(ctx) {
+        Ok(_) => Check::Needed,
+        Err(why) => Check::Moved(why),
+    }
+}
+
+fn apply_open_for(ctx: &Ctx, _who: &Answerer, _confirm: Option<&str>) -> Applied {
+    let (key, t) = match open_for_target(ctx) {
+        Ok(x) => x,
+        Err(message) => return Applied::Refused { code: "stale".into(), message },
+    };
+    let agent = crate::docs::caller::DocCaller::Agent { project_id: ctx.workspace_id.clone(), session: None };
+    let r = crate::docs::agent_live::open_tab_for(&agent, &t, &key);
+    applied(&r, format!("Opened {} in {key}'s app.", t.rel))
+}
+
+pub(crate) fn actions() -> Vec<Registered> {
+    vec![
+        Registered { spec: &SHARE, check: check_share, apply: apply_share },
+        Registered { spec: &OPEN_FOR, check: check_open_for, apply: apply_open_for },
+    ]
+}
+
+/// None: every docs row is a card.
 pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
     Vec::new()
 }

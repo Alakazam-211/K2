@@ -509,12 +509,17 @@ pub(super) const ROWS: &[Route] = &[
     get("/cli/docs/log", Member),
     post("/cli/docs/mv", Member),
     post("/cli/docs/name", Member),
+    // Agent live docs (0.47.1, `docs/agent_live.rs`): make a doc, open it
+    // in a person's app (a login for itself; the owner for anyone), draw it.
+    post("/cli/docs/new", Member),
     post("/cli/docs/open", Member),
+    post("/cli/docs/open-for", Member),
     // Previews of a live deck (`docs/preview/route.rs`): the doc's read right
     // (history for a version).
     get("/cli/docs/preview", Member),
     get("/cli/docs/read", Member),
     post("/cli/docs/redo", Member),
+    get("/cli/docs/render", Member),
     post("/cli/docs/restore", Member),
     post("/cli/docs/revert", Member),
     // Say something in a live doc's room (`docs/say.rs`): the doc's read

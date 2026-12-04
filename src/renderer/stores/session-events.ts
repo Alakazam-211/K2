@@ -875,6 +875,20 @@ export interface OpenDesktopEvent {
   owners?: string[]
 }
 
+/** PERSON-SCOPED (0.47.1, `k5 doc open --for`) — an agent opened a doc for
+ *  this client's person: the file `${workspace}/${rel}` opens as a tab in
+ *  the background (never focused, no workspace switch). The daemon sends it
+ *  only to that person's sockets. `focus` is always false. */
+export interface OpenDocEvent {
+  kind: 'open_doc'
+  projectId: string
+  workspace: string
+  rel: string
+  by: string
+  byName?: string
+  focus: false
+}
+
 /** APP-LEVEL — this computer's Zen files changed (prd-zen-mode-v1 Z12).
  *  Payload-free: the Zen store re-reads `GET /cli/zen/get` from the LOCAL
  *  daemon. Nothing about the file rides the frame. */
@@ -1129,6 +1143,7 @@ export type SessionEventMessage =
   | OpenMobileEvent
   | DesktopStateEvent
   | OpenDesktopEvent
+  | OpenDocEvent
   | SimStateEvent
   | SimHoldEvent
   | ZenChangedEvent
@@ -1651,6 +1666,7 @@ type OpenChangesHandler = (e: OpenChangesEvent) => void
 type OpenMobileHandler = (e: OpenMobileEvent) => void
 type DesktopStateHandler = (e: DesktopStateEvent) => void
 type OpenDesktopHandler = (e: OpenDesktopEvent) => void
+type OpenDocHandler = (e: OpenDocEvent) => void
 type SimChangedHandler = (e: SimStateEvent | SimHoldEvent) => void
 // Home 0.43.2 (Q7) — Settings → Email's refetch signal (`reason` unwrapped,
 // the onFeedbackChanged idiom).
@@ -1738,6 +1754,7 @@ interface AppBusHandlers {
   openMobile: Set<OpenMobileHandler>
   desktopState: Set<DesktopStateHandler>
   openDesktop: Set<OpenDesktopHandler>
+  openDoc: Set<OpenDocHandler>
   simChanged: Set<SimChangedHandler>
   mailChanged: Set<MailChangedHandler>
   jobsChanged: Set<JobsChangedHandler>
@@ -1812,6 +1829,7 @@ function createBusState(scopeId: string): BusState {
       openMobile: new Set(),
       desktopState: new Set(),
       openDesktop: new Set(),
+      openDoc: new Set(),
       simChanged: new Set(),
       mailChanged: new Set(),
       jobsChanged: new Set(),
@@ -2193,6 +2211,12 @@ export function onOpenDesktop(scope: ServerScope, fn: OpenDesktopHandler): Unsub
   return addHandler(busFor(scope).handlers.openDesktop, fn)
 }
 
+/** 0.47.1 `k5 doc open --for` — subscribe to the PERSON-SCOPED `open_doc`
+ *  on `scope`'s server (an agent opened a doc for this client's person). */
+export function onOpenDoc(scope: ServerScope, fn: OpenDocHandler): UnsubscribeFn {
+  return addHandler(busFor(scope).handlers.openDoc, fn)
+}
+
 /** prd-mobile-dev-v1 — subscribe to APP-LEVEL `sim_state` and `sim_hold` on
  *  `scope`'s server (the Mobile tab re-reads its device's status). */
 export function onSimChanged(scope: ServerScope, fn: SimChangedHandler): UnsubscribeFn {
@@ -2481,6 +2505,9 @@ const APP_SOCKET_DISPATCH: DispatchTable<'app', AppBusHandlers> = {
   },
   open_desktop: (h, m) => {
     for (const fn of h.openDesktop) fn(m)
+  },
+  open_doc: (h, m) => {
+    for (const fn of h.openDoc) fn(m)
   },
   sim_state: (h, m) => {
     for (const fn of h.simChanged) fn(m)

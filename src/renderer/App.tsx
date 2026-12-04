@@ -83,7 +83,7 @@ import { startChatCatchup } from './components/SessionView/chatCatchupRun'
 import { PageLiveContext } from './contexts/TabVisibilityContext'
 import { useTerminalSettingsStore } from './stores/terminal-settings'
 import { applyCmdL } from './stores/server-switcher'
-import { useTabsStore, initApiSandboxTabAdoption, initOpenUrlBrowserTabs, initOpenChangesTabs, initOpenMobileTabs, initOpenDesktopTabs } from './stores/tabs'
+import { useTabsStore, initApiSandboxTabAdoption, initOpenUrlBrowserTabs, initOpenChangesTabs, initOpenMobileTabs, initOpenDesktopTabs, initOpenDocTabs } from './stores/tabs'
 import { menuNewTab } from './lib/menu-new-tab'
 import { listenOwnWindow } from './lib/own-window-listen'
 import { primaryRoom } from './stores/room'
@@ -523,6 +523,9 @@ function AppRoot(): React.JSX.Element {
     // prd-remote-desktop-tab-v1 §5 `k2 desktop open`: the client it names
     // opens (or focuses) its Desktop tab.
     const offOpenDesktop = initOpenDesktopTabs()
+    // 0.47.1 `k5 doc open --for`: an agent opened a doc for this person: a
+    // background tab, never focused.
+    const offOpenDoc = initOpenDocTabs()
     const offHostChange = onActiveHostChange(() => {
       // Host flipped: tear down the old host's WS, open one against the
       // new host, and pull its snapshot. onActiveHostChange fires AFTER
@@ -539,6 +542,7 @@ function AppRoot(): React.JSX.Element {
       offOpenChanges()
       offOpenMobile()
       offOpenDesktop()
+      offOpenDoc()
       unsub()
     }
   }, [])

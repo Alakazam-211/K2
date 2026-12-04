@@ -32,6 +32,8 @@
 //! | `/cli/docs/cad/draw`, `/cli/docs/cad/read` | GET | read | none: the CAD packs' reads of the current version, no join ([`super::cad`]) | CAD core |
 //! | `/cli/docs/av/read` | GET | read (each drawing and the configuration) | none: the AV reading of a set ([`super::cad`]) | CAD core |
 //! | `/cli/docs/erase` | POST | owner | tier 0: `erase_participant` | K-PURGE-7 |
+//! | `/cli/docs/new`, `/cli/docs/open-for` | POST | edit / read (an agent: own workspace, own person) | `open_file` / `join_shared` ([`super::agent_live`]) | 0.47.1 |
+//! | `/cli/docs/render` | GET | read (an agent: own workspace) | the core's `render` hook ([`super::core_hooks`]) | 0.47.1 |
 //!
 //! Comments and claims by layer ride `/cli/docs/tool` (POST): every verb
 //! the file's registry runs through `BlobSession::run_tool` (`comment`,
@@ -149,6 +151,7 @@ pub const ROUTES: &[&str] = &[
     super::export::EXPORT, super::export::TARGETS, super::export::STATUS, super::export::CANCEL, super::export::FETCH,
     super::annotations::PURGE, super::annotations::ERASE, super::preview::route::PREVIEW, super::say::SAY, USE_THEIRS,
     super::cad::DRAW, super::cad::READ, super::cad::AV, super::cad::REVERT,
+    super::agent_live::NEW, super::agent_live::OPEN_FOR, super::agent_live::RENDER,
 ];
 
 /// Tier 0's lease (K-T0-2): acquire, renew, release, break.
@@ -196,6 +199,7 @@ fn is_post_route(path: &str) -> bool {
             | "/cli/docs/use-theirs"
             | "/cli/docs/cad/revert"
     ) || is_edit_route(path)
+        || super::agent_live::is_post(path)
 }
 
 fn is_edit_route(path: &str) -> bool {
@@ -349,7 +353,12 @@ pub fn handle(method: &str, path: &str, params: &HashMap<String, String>, body: 
     if super::export::JOB_ROUTES.contains(&path) {
         return super::export::job_route(path, caller, &input);
     }
-    // Settings → Cores → Multiplayer: the switches (read-only, any caller).
+    // Agent live docs (0.47.1): new, open --for, view --out. The agent's
+    // workspace is pinned there from the query and the body each.
+    if super::agent_live::ROUTES.contains(&path) {
+        return super::agent_live::handle(path, caller, params, &input);
+    }
+        // Settings → Cores → Multiplayer: the switches (read-only, any caller).
     if path == super::cores::CORES_ROUTE {
         return super::cores::cores_route_for(caller, input.str("path").as_deref());
     }

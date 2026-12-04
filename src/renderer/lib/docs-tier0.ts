@@ -177,6 +177,13 @@ export async function fetchTier0Approvals(scope: ServerScope, path: string): Pro
   return { pending: parseApprovalRows(all), mine: new Set(parseApprovalRows(mine).map((a) => a.change)) }
 }
 
+/** What this person looks at in the doc (`region`, e.g. a drawing's
+ *  `box:minX,minY,maxX,maxY`): presence, so `k5 doc who` shows it and
+ *  `k5 doc view --as` renders it. An empty region clears it. */
+export async function postTier0View(scope: ServerScope, path: string, region: string): Promise<void> {
+  await daemonCliPost<unknown>(scope, 'docs/view', { path, region })
+}
+
 export type Tier0LeaseAction = 'acquire' | 'renew' | 'release'
 
 /** Take, renew or let go of the lock. The daemon's default term (5 minutes). */

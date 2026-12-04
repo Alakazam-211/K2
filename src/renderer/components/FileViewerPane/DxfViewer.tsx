@@ -34,6 +34,7 @@ import type { SheetCtx, SheetTool } from './dxf/edit/sheet-tool'
 import { useDxfEdit } from './dxf/edit/useDxfEdit'
 import { framed, viewBounds } from './dxf/view-address'
 import { useTip } from '@/lib/tip'
+import { useViewportPresence } from './dxf/useViewportPresence'
 
 type Box = { x: number; y: number; w: number; h: number }
 
@@ -167,6 +168,11 @@ export function DxfViewer({ text, filePath, view, changes, model, edits }: {
   const refitRef = useRef<() => void>(() => {})
   const frameRef = useRef<(b: Bounds) => void>(() => {})
   const gestureRef = useRef<Gesture>({ el: null, drag: null, space: false, gesturing: false, lastScale: 1 })
+  // 0.47.1: what this person sees goes to the doc's presence (`k5 doc who`,
+  // `k5 doc view --as`), throttled, only while this tab is shown.
+  const publishView = useViewportPresence(filePath)
+  const publishRef = useRef(publishView)
+  publishRef.current = publishView
 
   useEffect(() => {
     let cancelled = false
@@ -240,6 +246,7 @@ export function DxfViewer({ text, filePath, view, changes, model, edits }: {
       viewRef.current = v
       svg.setAttribute('viewBox', `${v.x} ${v.y} ${v.w} ${v.h}`)
       if (dashed) setPxPerUnit(svg, el, v)
+      publishRef.current(v, el)
     }
     const ro = dashed && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(() => viewRef.current && setPxPerUnit(svg, el, viewRef.current)) : null
     ro?.observe(el)

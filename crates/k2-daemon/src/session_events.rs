@@ -1169,6 +1169,26 @@ pub enum SessionEvent {
         cursor: i64,
     },
 
+    /// Agent live docs (0.47.1, `k5 doc open <file> --for <person>`): open
+    /// a doc as a tab in that person's app, in the background (never
+    /// focus, never a workspace switch). PERSON-SCOPED like
+    /// `homes_changed`: only that person's sockets get it.
+    ///
+    /// Wire: `{ "kind": "open_doc", "projectId", "workspace" (absolute
+    /// root), "rel", "by" (pid), "byName", "focus": false }`.
+    OpenDoc {
+        #[serde(skip)]
+        person: String,
+        #[serde(rename = "projectId")]
+        project_id: String,
+        workspace: String,
+        rel: String,
+        by: String,
+        #[serde(rename = "byName")]
+        by_name: String,
+        focus: bool,
+    },
+
     /// homes-sync-v1: a device was removed from this person's Homes sync
     /// (Server settings). Person-scoped like `homes_changed`. The removed
     /// device stops syncing (its pulls and pushes now answer 410).
@@ -1329,6 +1349,7 @@ impl SessionEvent {
             SessionEvent::HomesChanged { person, .. }
             | SessionEvent::HomesDeviceRemoved { person, .. }
             | SessionEvent::StashChanged { person, .. }
+            | SessionEvent::OpenDoc { person, .. }
             | SessionEvent::PairCodeChanged { person, .. } => Some(person.as_str()),
             SessionEvent::FirstRunChanged { person } | SessionEvent::SuccessorChanged { person } => person.as_deref(),
             _ => None,
@@ -1426,6 +1447,7 @@ impl SessionEvent {
             SessionEvent::HomesChanged { .. } => "homes_changed",
             SessionEvent::HomesDeviceRemoved { .. } => "homes_device_removed",
             SessionEvent::StashChanged { .. } => "stash_changed",
+            SessionEvent::OpenDoc { .. } => "open_doc",
             SessionEvent::PairCodeChanged { .. } => "pair_code_changed",
             SessionEvent::VoiceRoomsChanged { .. } => "voice_rooms_changed",
             SessionEvent::FirstRunChanged { .. } => "first_run_changed",

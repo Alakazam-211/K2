@@ -13,6 +13,7 @@
 //! | [`caller`] | who is calling, and the participant K2 stamps for them (K2) |
 //! | [`target`] | workspace + path → a jailed doc key, and the deny list (K2) |
 //! | [`shares`] | cross-workspace shares on the kit's host table (MI25) |
+//! | [`agent_live`] | `k5 doc new`, `doc open --for`, `doc view --out`: the agent's own-workspace routes (0.47.1) |
 //! | [`core_hooks`] | the pack hooks for agent live docs: `empty_doc` (`k5 doc new`) and `render` (`k5 doc view`), per core (0.47.1) |
 //! | [`cores`] | Settings → Cores → Multiplayer: the per-core switches, the `core_off` gate, turning a core on or off |
 //! | [`routes`] | `/cli/docs/*` (K2) |
@@ -46,6 +47,7 @@
 //! and, when a workspace is removed, destroys its blob key with its docs
 //! (`purge_space_key`).
 
+pub mod agent_live;
 pub mod annotations;
 #[cfg(test)]
 mod blob_flow_tests;

@@ -299,6 +299,8 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // Markdown multiplayer v1 (MI25): share a file or folder with another
     // workspace as live docs.
     "docs.share",
+    // 0.47.1 agent live docs: open a doc in another person's app.
+    "docs.open-for",
     // 0.46.8: add nodes to the agent's own compute node list, or remove
     // the list (narrowing it is the agent's own; widening is a person's).
     "compute.allow-nodes",
@@ -1343,6 +1345,15 @@ pub(crate) const ROWS: &[Row] = &[
             ("path", &[ParamFrom::Response("/error/path")]),
         ],
         ..row(ask("docs.share", Floor::Admin), code(403, "doc_not_shared"), "/cli/docs/", ANY)
+    },
+    // 0.47.1: a doc opened in another person's app (`k5 doc open --for`);
+    // the refusal names the person and the workspace-relative path.
+    Row {
+        params: &[
+            ("person", &[ParamFrom::Response("/error/person")]),
+            ("path", &[ParamFrom::Response("/error/path")]),
+        ],
+        ..row(ask("docs.open-for", Floor::Admin), code(403, "doc_open_for_other_person"), "/cli/docs/open-for", POST)
     },
     // A board file in another workspace: the same share, the same refusal.
     Row {

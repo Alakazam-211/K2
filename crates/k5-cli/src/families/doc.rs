@@ -47,6 +47,7 @@
 //! doc's gate, as the shell runs `cmd_board` there ([`board`]).
 
 pub mod board;
+pub mod live;
 pub mod more;
 pub mod print;
 pub mod py;
@@ -193,6 +194,9 @@ fn run_with(
         passport,
         tmp_made: false,
         home: settings.home.clone(),
+        wait: 0,
+        waited_ms: 0,
+        wait_tries: 0,
     };
     let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
     let exit = match ctx.dispatch(&words) {
@@ -202,6 +206,37 @@ fn run_with(
         ctx.closing.flush(&mut client, exit);
     }
     exit
+}
+
+/// `--wait` with no seconds.
+pub const DEFAULT_WAIT_SECS: u64 = 60;
+/// The longest `--wait`.
+pub const MAX_WAIT_SECS: u64 = 600;
+const WAIT_USAGE: &str = "--wait takes whole seconds (1 to 600): --wait=120";
+
+/// `--wait=SECS`: whole seconds, 1 to [`MAX_WAIT_SECS`].
+pub fn wait_secs(v: &str) -> Option<u64> {
+    if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    v.parse::<u64>().ok().filter(|n| (1..=MAX_WAIT_SECS).contains(n))
+}
+
+/// A refusal's `error.retryAfterMs` (else the top-level one): a whole,
+/// non-negative number of milliseconds.
+pub fn retry_after_ms(body: &[u8]) -> Option<u64> {
+    let text = std::str::from_utf8(body).ok()?;
+    let Ok(Value::Object(top)) = crate::out::pylib::json::loads(text) else {
+        return None;
+    };
+    let in_error = match get(&top, "error") {
+        Some(Value::Object(e)) => get(e, "retryAfterMs").cloned(),
+        _ => None,
+    };
+    match in_error.or_else(|| get(&top, "retryAfterMs").cloned()) {
+        Some(Value::Int(n)) => n.parse::<u64>().ok(),
+        _ => None,
+    }
 }
 
 /// A step's end: the exit, everything already printed.
@@ -232,6 +267,14 @@ pub struct Ctx {
     pub tmp_made: bool,
     /// The K2 home, where another server's token may be kept.
     pub home: PathBuf,
+    /// `--wait[=SECS]` (`_DOC_WAIT`): on `429 rate_limited`, wait the
+    /// daemon's `retryAfterMs` and send again, for at most this many
+    /// seconds in all; 0 is off.
+    pub wait: u64,
+    /// `_DOC_WAITED_MS`: what `--wait` has slept so far.
+    pub waited_ms: u64,
+    /// `_DOC_WAIT_TRIES`.
+    pub wait_tries: u64,
 }
 
 /// The other server's flags (`--host`, `--token`, `--token-stdin`), as
@@ -323,6 +366,8 @@ pub enum B {
     M(String),
     /// `argv`: a JSON list.
     Argv(Vec<String>),
+    /// `options`: a JSON object of strings the CLI built (`--opt k=v`).
+    Obj(Vec<(String, String)>),
 }
 
 pub fn w(t: impl Into<String>) -> B {
@@ -404,7 +449,7 @@ impl Ctx {
         if post && payload.is_empty() {
             return Err(Exit::Usage);
         }
-        let (status, body) = self.send(post, route, payload)?;
+        let (status, body) = self.waiting(|c| c.send(post, route, payload))?;
         if status != "200" {
             return Err(fail(&status, &body, self.json));
         }
@@ -453,11 +498,59 @@ impl Ctx {
 
     /// `_doc_call_file`: the answer's bytes on a 200.
     pub fn xfer(&mut self, post: bool, route: &str, payload: &str) -> Result<Vec<u8>, Exit> {
-        let (status, body) = self.xfer_raw(post, route, payload)?;
+        let (status, body) = self.waiting(|c| c.xfer_raw(post, route, payload))?;
         if status != "200" {
             return Err(fail(&status, &substituted(&body), self.json));
         }
         Ok(body)
+    }
+
+    /// `send` once, and again for as long as [`Ctx::wait_retry`] says
+    /// (the `while :` loops of `_doc_call` and `_doc_call_file`).
+    pub fn waiting(
+        &mut self,
+        mut send: impl FnMut(&mut Self) -> Result<(String, Vec<u8>), Exit>,
+    ) -> Result<(String, Vec<u8>), Exit> {
+        loop {
+            let (status, body) = send(self)?;
+            if !self.wait_retry(&status, &body)? {
+                return Ok((status, body));
+            }
+        }
+    }
+
+    /// `_doc_wait_retry STATUS BODY`: with `--wait`, a `429` whose
+    /// refusal names `retryAfterMs` sleeps that long (at least 50 ms) and
+    /// says send again (`true`); past `--wait`'s budget it gives up loudly
+    /// (`rate_limited`, exit 2). Anything else: `false`.
+    pub fn wait_retry(&mut self, status: &str, body: &[u8]) -> Result<bool, Exit> {
+        if self.wait == 0 || status != "429" {
+            return Ok(false);
+        }
+        let Some(ms) = retry_after_ms(body) else {
+            return Ok(false);
+        };
+        let ms = ms.max(50);
+        let secs = |ms: u64| format!("{}.{:03}", ms / 1000, ms % 1000);
+        if self.waited_ms + ms > self.wait * 1000 {
+            return Err(self.die(
+                "rate_limited",
+                format!(
+                    "still rate-limited after {} tries: gave up waiting (--wait={}s; the daemon asked for {}s more). Send fewer edits at once, or a longer --wait",
+                    self.wait_tries + 1,
+                    self.wait,
+                    secs(ms)
+                ),
+                Exit::Usage,
+            ));
+        }
+        self.wait_tries += 1;
+        self.waited_ms += ms;
+        if !self.json {
+            out::stderr_line(&format!("note: rate-limited; sending again in {}s (--wait)", secs(ms)));
+        }
+        std::thread::sleep(Duration::from_millis(ms));
+        Ok(true)
     }
 
     /// `_doc_path P`.
@@ -533,6 +626,7 @@ impl Ctx {
             let a = words[i].as_str();
             match a {
                 "--json" => self.json = true,
+                "--wait" => self.wait = DEFAULT_WAIT_SECS,
                 "-w" | "--workspace" => {
                     self.ws = self.need(words, i, &format!("{a} needs a workspace"))?;
                     i += 1;
@@ -552,7 +646,9 @@ impl Ctx {
                     break;
                 }
                 _ => {
-                    if let Some(v) = a.strip_prefix("--workspace=") {
+                    if let Some(v) = a.strip_prefix("--wait=") {
+                        self.wait = wait_secs(v).ok_or_else(|| self.usage(WAIT_USAGE))?;
+                    } else if let Some(v) = a.strip_prefix("--workspace=") {
                         self.ws = v.to_string();
                     } else if let Some(v) = a.strip_prefix("--on-behalf-of=") {
                         self.ob = v.to_string();
@@ -668,6 +764,16 @@ impl Ctx {
         for (k, v) in kv {
             let v = match v {
                 B::Argv(list) => Value::Array(list.iter().map(|x| s(x)).collect()),
+                B::Obj(pairs) => {
+                    let mut o: Vec<(Text, Value)> = Vec::new();
+                    for (k, v) in pairs {
+                        match o.iter_mut().find(|(t, _)| t.as_str() == Some(k.as_str())) {
+                            Some(slot) => slot.1 = s(v),
+                            None => o.push((Text::from(k.as_str()), s(v))),
+                        }
+                    }
+                    Value::Object(o)
+                }
                 B::W(v) => s(v),
                 B::M(v) if v == "@text" => {
                     let b = self.body_bytes().map_err(NoBody::Raise)?;
@@ -777,6 +883,9 @@ impl Ctx {
             return board::run(self, verb, rest);
         }
         match verb {
+            "new" => live::new_doc(self, rest),
+            "open" if rest.iter().any(|a| a == "--for" || a.starts_with("--for=")) => live::open_for(self, rest),
+            "view" if rest.iter().any(|a| a == "--out" || a.starts_with("--out=")) => live::view_out(self, rest),
             "diff" => {
                 if rest
                     .iter()

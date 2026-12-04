@@ -138,6 +138,29 @@ function safeWhen(step: TourStep, ctx: TourContext): boolean {
   }
 }
 
+/** The steps of `tour` this window shows in `ctx` (`when` applied): what
+ *  a start draws, and what the tours group counts when no run is live. */
+export function shownSteps(tour: Tour, ctx: TourContext): TourStep[] {
+  return tour.steps.filter((st) => safeWhen(st, ctx))
+}
+
+/** The tour running (or paused under Zen) in this window, as its callout
+ *  counts it: `n of of`, among the steps the run still has. Null when
+ *  none runs. A row for this tour reads this while it's live, so the row
+ *  and the callout never disagree (a step's `when` can read live state that
+ *  has moved on since the start, and a step that dropped out counts no
+ *  more). */
+export interface LiveTourCount {
+  id: string
+  n: number
+  of: number
+}
+
+export function liveTourCount(s: TourRunnerState = get()): LiveTourCount | null {
+  if (!s.tour || s.status === 'stopped' || s.steps.length === 0) return null
+  return { id: s.tour.id, n: Math.min(s.index, s.steps.length - 1) + 1, of: s.steps.length }
+}
+
 function onDocumentClick(e: MouseEvent): void {
   const s = get()
   const step = currentTourStep(s)
@@ -360,7 +383,7 @@ export async function startTour(
   const mine = ++generation
   const ctx = opts.ctx ?? (await deps.context())
   if (mine !== generation) return
-  const steps = tour.steps.filter((st) => safeWhen(st, ctx))
+  const steps = shownSteps(tour, ctx)
   if (steps.length === 0) return
   tracked = opts.track !== false
   const kept = tracked ? windowTour(tour.id) : null

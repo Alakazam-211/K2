@@ -30,7 +30,7 @@ vi.mock('./registry', () => ({
 
 import { beginTour } from './begin'
 import { tourEntries } from './entries'
-import { __resetTourRunnerForTests, __setTourDepsForTests, currentTourStep, useTourRunner } from './runner'
+import { __resetTourRunnerForTests, __setTourDepsForTests, currentTourStep, liveTourCount, useTourRunner } from './runner'
 import type { Tour, TourContext } from './types'
 import type { TourClient } from './tour-client'
 import { parseFirstRunDoc, resetFirstRunForTests, useFirstRunStore } from '@/stores/first-run'
@@ -210,5 +210,45 @@ describe('tourEntries', () => {
     expect(one({ step: 0, startedAt: 1 }).state).toEqual({ kind: 'partway', n: 1, of: 3 })
     expect(one({ finished: true, startedAt: 1 }).state).toEqual({ kind: 'done' })
     expect(one({}).of).toBe(3)
+  })
+
+  it('a live run’s row reads the callout’s count, even when a step’s live `when` has moved on', async () => {
+    // As the workspace tour's "open Agents" step: shown when the run
+    // starts off the page, false once the person is there.
+    let onAgents = false
+    h.tours.set('tour_workspace', {
+      id: 'tour_workspace',
+      steps: [
+        { id: 'to-agents', target: 'to-agents', copy: 'A.', advance: 'click', when: () => !onAgents },
+        { id: 'row', target: 'row', copy: 'B.', advance: 'next' },
+        { id: 'c', target: 'c', copy: 'C.', advance: 'next' },
+      ],
+    })
+    anchor('to-agents')
+    anchor('row')
+    seedTours([{ id: 'tour_workspace', available: true, step: 0, finished: false }])
+    await beginTour('tour_workspace')
+    useTourRunner.setState({ index: 1 })
+    onAgents = true
+    const build = (id: string): Tour | null => (h.tours.get(id) as Tour | undefined) ?? null
+    const progress = [{ id: 'tour_workspace', available: true, step: 1, finished: false, startedAt: 1 }]
+    // Counted afresh, the row would say 1 of 2; the callout says 2 of 3.
+    expect(tourEntries(progress, CTX, build)[0].state).toEqual({ kind: 'partway', n: 1, of: 2 })
+    const live = liveTourCount()
+    const s = useTourRunner.getState()
+    expect(live).toEqual({ id: 'tour_workspace', n: s.index + 1, of: s.steps.length })
+    expect(tourEntries(progress, CTX, build, live)[0]).toEqual({ id: 'tour_workspace', state: { kind: 'partway', n: 2, of: 3 }, of: 3 })
+    // Another tour's row is not touched by this run.
+    expect(tourEntries(progress, CTX, build, { id: 'tour_app', n: 5, of: 9 })[0].state).toEqual({ kind: 'partway', n: 1, of: 2 })
+  })
+
+  it('no live count once the run stops', async () => {
+    h.tours.set('tour_app', { id: 'tour_app', steps: [{ id: 'a', target: 'a', copy: 'A.', advance: 'next' }] })
+    anchor('a')
+    seedTours([{ id: 'tour_app', available: true, step: 0, finished: false }])
+    await beginTour('tour_app')
+    expect(liveTourCount()).toEqual({ id: 'tour_app', n: 1, of: 1 })
+    __resetTourRunnerForTests()
+    expect(liveTourCount()).toBeNull()
   })
 })

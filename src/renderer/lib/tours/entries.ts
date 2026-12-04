@@ -8,11 +8,17 @@
 // `when` is false here is left out, as the runner leaves it out, and a tour
 // with no step left for this window (the top-bar tour on the old bar) isn't
 // offered at all.
+//
+// While a tour runs in this window, its row reads the runner's own count
+// (`liveTourCount`), the one the callout shows: a step's `when` may read
+// live state that has moved on since the start (the person is on Agents
+// now), and a step whose target never came has dropped out of the run.
 
 import { useEffect, useMemo, useState } from 'react'
 import type { Tour, TourContext } from './types'
 import { TOUR_IDS, tourById, type TourId } from './registry'
 import { readTourContext } from './context'
+import { liveTourCount, shownSteps, useTourRunner, type LiveTourCount } from './runner'
 import { tourPartway, useWindowTours, type TourProgress } from '@/stores/first-run'
 
 export type TourEntryState =
@@ -28,26 +34,21 @@ export interface TourEntry {
   of: number
 }
 
+/** Indices (in the full definition) of the steps this window shows: the
+ *  runner's own list (`shownSteps`), so a start and the row agree. */
 function shown(tour: Tour, ctx: TourContext): number[] {
-  const out: number[] = []
-  tour.steps.forEach((st, i) => {
-    let keep = true
-    try {
-      keep = st.when ? st.when(ctx) : true
-    } catch {
-      keep = false
-    }
-    if (keep) out.push(i)
-  })
-  return out
+  return shownSteps(tour, ctx).map((st) => tour.steps.indexOf(st))
 }
 
 /** The entries for `tours` in this window's context, in the registry's
- *  order. `build` is the registry's lookup (tests pass their own). */
+ *  order. `build` is the registry's lookup (tests pass their own). `live`
+ *  is the tour running in this window (`liveTourCount`): its row reads the
+ *  callout's own count while it runs. */
 export function tourEntries(
   tours: readonly TourProgress[],
   ctx: TourContext,
   build: (id: string) => Tour | null = tourById,
+  live: LiveTourCount | null = null,
 ): TourEntry[] {
   const out: TourEntry[] = []
   for (const id of TOUR_IDS) {
@@ -58,6 +59,10 @@ export function tourEntries(
     const steps = shown(tour, ctx)
     if (steps.length === 0) continue
     let state: TourEntryState
+    if (live && live.id === id) {
+      out.push({ id, state: { kind: 'partway', n: live.n, of: live.of }, of: live.of })
+      continue
+    }
     if (tourPartway(p)) {
       // The runner resumes at the first shown step at or after the kept one.
       const at = steps.findIndex((i) => i >= p.step)
@@ -83,6 +88,11 @@ function anyCandidate(tours: readonly TourProgress[]): boolean {
 export function useTourEntries(): TourEntry[] {
   const tours = useWindowTours()
   const wanted = anyCandidate(tours)
+  // The live run's count, as one string so the selector stays stable.
+  const liveKey = useTourRunner((s) => {
+    const c = liveTourCount(s)
+    return c ? `${c.id}\u0000${c.n}\u0000${c.of}` : ''
+  })
   const [ctx, setCtx] = useState<TourContext | null>(null)
   useEffect(() => {
     if (!wanted || ctx) return
@@ -97,5 +107,10 @@ export function useTourEntries(): TourEntry[] {
       live = false
     }
   }, [wanted, ctx])
-  return useMemo(() => (ctx && wanted ? tourEntries(tours, ctx) : []), [tours, ctx, wanted])
+  return useMemo(() => {
+    if (!ctx || !wanted) return []
+    const [id, n, of] = liveKey ? liveKey.split('\u0000') : []
+    const live = id ? { id, n: Number(n), of: Number(of) } : null
+    return tourEntries(tours, ctx, tourById, live)
+  }, [tours, ctx, wanted, liveKey])
 }

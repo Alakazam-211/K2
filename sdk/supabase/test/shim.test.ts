@@ -73,8 +73,8 @@ describe('the server cookie adapter', () => {
     const old = store({ [LEGACY_SESSION_COOKIE]: PASS, [LEGACY_JWT_COOKIE]: JWT })
     const sess = JSON.parse(k2Cookies(old, { supabaseUrl: URL_ }).getAll().find((c) => c.name === 'sb-shop-auth-token')!.value)
     expect(sess.refresh_token).toBe(PASS)
-    const sibling = 'k2skn_someoneelse'
-    const both = store({ [SESSION_COOKIE]: PASS, [LEGACY_SESSION_COOKIE]: sibling })
+    const oldPass = 'k2skn_oldname'
+    const both = store({ [SESSION_COOKIE]: PASS, [LEGACY_SESSION_COOKIE]: oldPass })
     const mine = JSON.parse(k2Cookies(both, { supabaseUrl: URL_ }).getAll().find((c) => c.name === 'sb-shop-auth-token')!.value)
     expect(mine.refresh_token).toBe(PASS)
     // Writing a session drops the old names the browser still holds.

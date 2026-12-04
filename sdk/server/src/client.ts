@@ -203,8 +203,8 @@ function header(req: RequestLike, name: string): string | null {
 export const GUEST_COOKIES: readonly string[] = ['__Host-k2_skin_session', 'k2_skin_session']
 
 /**
- * When the pre-0.47.0 cookie name stops counting: K2's cookie window
- * (the daemon carries the same date). After it, only `__Host-` is read.
+ * The old cookie name is read until this date (the daemon carries the
+ * same date). After it, only `__Host-` is read.
  */
 export const LEGACY_COOKIES_UNTIL = '2027-02-01T00:00:00Z'
 

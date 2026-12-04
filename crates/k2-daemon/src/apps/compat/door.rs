@@ -117,8 +117,8 @@ pub struct Ctx {
 }
 
 /// The App session cookie a browser carries on the App's public host
-/// (https only): host-only, so no sibling site can set or read it (0.47.0;
-/// the server SDK's `guestFrom` and `@k2/supabase` read it first).
+/// (https only), host-only (0.47.0; the server SDK's `guestFrom` and
+/// `@k2/supabase` read it first).
 pub const SESSION_COOKIE: &str = "__Host-k2_skin_session";
 
 /// The App session cookie's name before 0.47.0: while the window is open

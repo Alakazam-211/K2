@@ -119,8 +119,8 @@ export interface RequestLike {
  */
 export declare const GUEST_COOKIES: readonly string[];
 /**
- * When the pre-0.47.0 cookie name stops counting: K2's cookie window
- * (the daemon carries the same date). After it, only `__Host-` is read.
+ * The old cookie name is read until this date (the daemon carries the
+ * same date). After it, only `__Host-` is read.
  */
 export declare const LEGACY_COOKIES_UNTIL = "2027-02-01T00:00:00Z";
 /** Whether the pre-0.47.0 cookie name still counts at `now` (ms). */

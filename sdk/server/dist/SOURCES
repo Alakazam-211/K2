@@ -5,7 +5,7 @@
 94afdf21fd3a89dc5c996672f42bdf0b566b884045672549e732b82bd025e867  sdk/server/src/activity.ts
 b2e4c9e8c3618af82a5bcf2cdddf1e298e5f19817f74187c4e517059d6dbcb91  sdk/server/src/auth.ts
 2033a0b1bef92e1edd96fcbb9be3feead61c43a78d5208441245303275f25436  sdk/server/src/chat.ts
-3e9619eef76c8d3ba69b0b2ddb6a07a8a4217115fd996b81fddd96d707162fa5  sdk/server/src/client.ts
+413e680a854ed425f34434d618d0ee3d087ade1ea5ea654f68f4d781961f2a1b  sdk/server/src/client.ts
 b11130af85eca99bef24c5cb208a5f2e78c4c1bf19c71694f5b8b670aa2bfc30  sdk/server/src/errors.ts
 c485cbd59a4b76775cac34c45a365c3d03a17e7f1d8b303a3a14151901e1615e  sdk/server/src/generated/verbs.ts
 90c06241530ebc2b59441c535534d1373e6278959b2857ec6b9aa512b69af4c6  sdk/server/src/index.ts

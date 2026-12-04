@@ -24,8 +24,8 @@ export const LEGACY_SESSION_COOKIE = 'k2_skin_session'
 export const LEGACY_JWT_COOKIE = 'k2_skin_jwt'
 
 /**
- * When the pre-0.47.0 names stop counting: K2's cookie window (the daemon
- * carries the same date). After it they are only cleared, never read.
+ * Old cookie names are read until this date (the daemon carries the same
+ * date). After it they are only cleared, never read.
  */
 export const LEGACY_COOKIES_UNTIL = '2027-02-01T00:00:00Z'
 

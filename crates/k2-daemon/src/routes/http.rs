@@ -192,12 +192,11 @@ pub(crate) fn extract_bearer(headers_blob: &str) -> Option<&str> {
 // only when the request is https by `forwarded::Facts::secure` — omitted
 // for local HTTP Caddy (http://127.0.0.1) so laptop dev can set the cookie.
 
-// ── Cookie names (0.47.0 edge go-live E5) ───────────────────────────────
+// ── Cookie names (0.47.0) ───────────────────────────────────────────────
 //
 // Over https a session cookie is named with the `__Host-` prefix and set
-// `Secure; Path=/` with no `Domain`. A browser then keeps it for the exact
-// host that set it, and refuses one with that name from any other host:
-// no sibling `*.<zone>` page can set, replace or shadow it. Over plain http
+// `Secure; Path=/` with no `Domain`: a browser keeps it for the exact host
+// that set it. Over plain http
 // (loopback dev, a LAN box without TLS) a browser refuses a `__Host-`
 // cookie, so there the plain name is set, as before.
 //
@@ -2681,7 +2680,7 @@ mod tests {
     /// window is open. A body line never passes for a Cookie header.
     #[test]
     fn host_prefixed_session_cookie_wins_and_the_plain_name_is_the_fallback() {
-        let both = "GET / HTTP/1.1\r\nCookie: k2_session=sibling; __Host-k2_session=mine\r\n\r\n";
+        let both = "GET / HTTP/1.1\r\nCookie: k2_session=old; __Host-k2_session=mine\r\n\r\n";
         for secure in [false, true] {
             for window in [false, true] {
                 assert_eq!(
@@ -2699,7 +2698,7 @@ mod tests {
         assert_eq!(read(true, false), None, "https, window closed: the plain name is ignored");
         let body = "POST / HTTP/1.1\r\nHost: x\r\n\r\nCookie: __Host-k2_session=from-the-body\r\n";
         assert_eq!(extract_session_cookie(body, true), None, "a body line is not a header");
-        let skin = "GET / HTTP/1.1\r\nCookie: k2_skin_session=sibling; __Host-k2_skin_session=k2skn_mine\r\n\r\n";
+        let skin = "GET / HTTP/1.1\r\nCookie: k2_skin_session=old; __Host-k2_skin_session=k2skn_mine\r\n\r\n";
         assert_eq!(extract_skin_session_cookie(skin, true), Some("k2skn_mine"));
     }
 
@@ -2796,7 +2795,7 @@ mod tests {
         // The `__Host-` cookie wins over a plain-named one beside it.
         let (q, cookie_only) = effective_auth_query(
             "",
-            "GET / HTTP/1.1\r\nCookie: k2_session=SIBLING; __Host-k2_session=MINE\r\n",
+            "GET / HTTP/1.1\r\nCookie: k2_session=OLD; __Host-k2_session=MINE\r\n",
             true,
         );
         assert_eq!(q, "token=MINE");
@@ -2925,7 +2924,7 @@ mod tests {
     /// rosson.app.k2.dev, as before; brand k5: rosson.k5.dev ↔
     /// rosson.app.k5.dev, and a box taken over from K2 that keeps its k2.dev
     /// name: rosson.k2.dev ↔ rosson.app.k2.dev. Another zone's edge, or a
-    /// sibling's, is refused; a partner, its own zones.
+    /// another label's, is refused; a partner, its own zones.
     #[test]
     fn brand_rule_the_web_client_origin_is_the_brand_s_own_app_zone() {
         let (zone, app) = (k2_core::hosts::ZONE, k2_core::hosts::APP_ZONE);

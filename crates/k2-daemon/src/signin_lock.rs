@@ -39,8 +39,7 @@ pub const CONNECT_COOKIE: &str = "__Host-k2_known_device";
 pub const APP_COOKIE: &str = "__Host-k2_app_known_device";
 /// The Connect door's known-device cookie over plain http, and its name
 /// before 0.47.0. Still read on https: a known-device token is signed by
-/// this server for one login, so one under this name that a sibling site
-/// could set proves nothing it couldn't prove under the other name.
+/// this server for one login, whichever name carries it.
 pub const PLAIN_CONNECT_COOKIE: &str = "k2_known_device";
 /// The App-user door's known-device cookie over plain http (and before 0.47.0).
 pub const PLAIN_APP_COOKIE: &str = "k2_app_known_device";

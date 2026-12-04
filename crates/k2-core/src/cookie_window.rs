@@ -1,13 +1,12 @@
-//! The window in which a session cookie's pre-0.47.0 plain name still
-//! counts over https (edge go-live E5, Kessel Steward ruling 1).
+//! Until when the old (pre-0.47.0) session cookie names are read over
+//! https.
 //!
 //! From 0.47.0 a session cookie over https is named `__Host-…`. While this
-//! window is open, the App session cookies are also set under their plain
-//! names (an App on an older server SDK reads only those), and a plain
-//! name is read when the request has no `__Host-` one. Every reader and
-//! writer asks this one module: the daemon's cookie readers
-//! (`routes::http`), the App door and its storage, and both SDKs, which
-//! carry [`UNTIL_ISO`] (a test here checks their copies).
+//! window is open, the App session cookies are also set under their old
+//! names, and an old name is read when the request has no `__Host-` one.
+//! Every reader and writer asks this one module: the daemon's cookie
+//! readers (`routes::http`), the App door and its storage, and both SDKs,
+//! which carry [`UNTIL_ISO`] (a test here checks their copies).
 //!
 //! It ends by itself, with nothing to switch off: it is open while this
 //! build's version is before [`CLOSES_AT`] (0.47.2) OR the date is before
@@ -19,7 +18,7 @@
 /// The first version in which the window can close (with the date past).
 pub const CLOSES_AT: (u64, u64, u64) = (0, 47, 2);
 
-/// The date after which the window can close (with the version reached):
+/// Old cookie names are read until this date (and until [`CLOSES_AT`]):
 /// 2027-02-01T00:00:00Z.
 pub const UNTIL_UNIX: i64 = 1_801_440_000;
 
@@ -99,7 +98,7 @@ mod tests {
         assert_eq!((era * 146_097 + doe - 719_468) * DAY, UNTIL_UNIX);
     }
 
-    /// Ruling 1 "in code, not memory": a build at or past 0.47.2 on or
+    /// A build at or past 0.47.2 on or
     /// after the date has the window closed, with no constant to flip.
     #[test]
     fn a_build_past_both_ends_has_it_closed() {

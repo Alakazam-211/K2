@@ -16,11 +16,10 @@
 //!   4. `doc open --for owner`: one person-scoped `open_doc` event that never
 //!      takes focus, and a Thread line with the file's link; another person
 //!      is 403 `doc_open_for_other_person` (the `docs.open-for` card) and
-//!      nothing is opened.
-//!   4b. The `docs.open-for` card is Admin tier: no card while the agent's
-//!      Admin-permission-cards toggle is off; on, the refusal teaches it, the
-//!      card shows `cardTier: admin`, the owner's Allow opens the tab for that
-//!      person, and the answer's audit row is `tier: admin`.
+//!      nothing is opened. That card is Admin tier: no card while the
+//!      agent's Admin-permission-cards toggle is off; on, the refusal teaches
+//!      it, the card shows `cardTier: admin`, the owner's Allow opens the tab
+//!      for that person, and the answer's audit row is `tier: admin`.
 //!   5. `doc view --out`: PNG and SVG through the core's render; `--region`
 //!      and `--as <person>` (the region that person's tab published with
 //!      `/cli/docs/view`) reach the core; nobody viewing is 404; a type that
@@ -348,7 +347,7 @@ async fn an_agent_builds_a_live_doc_its_person_watches() {
     assert!(open_docs(&mut rx, 800).await.is_empty(), "nothing opened for alice");
     assert!(refused.get("permission").is_none(), "cards off: no card taught: {refused}");
 
-    // ── 4b. The docs.open-for card is an Admin-tier card (the owner, 12-04) ──
+    // ── 4, the card: docs.open-for is an Admin-tier card (the owner, 12-04) ──
     // Gated by the agent's Admin-permission-cards toggle, shown with tier
     // admin, and its answer audited as admin.
     k2_core::permission::gate::set_tiers_switch(true);

@@ -86,6 +86,7 @@ import { AgentHandoffSendAllow } from './HandoffSendAllow'
 import { AgentAppsAccess } from './AgentAppsAccess'
 import { AgentPermissionCardsRow, AskedChip, PermissionAsksProvider } from './PermissionCardsSection'
 import { AgentsManageOrgChartToggle } from './AgentsManageOrgChartToggle'
+import { ADMIN_AGENTS_FEATURE, ADMIN_AGENT_LABEL, AgentAdminAgentToggle } from './AgentAdminAgentToggle'
 import { AgentsReadTranscriptsToggle } from './AgentsReadTranscriptsToggle'
 import { AgentsVirtualDesktopToggle } from './AgentsVirtualDesktopToggle'
 import { useGardenAccessSwitchStore } from '@/lib/zen/garden-access-api'
@@ -147,6 +148,7 @@ export const PROJECTS_MANIFEST: SettingEntry[] = [
   { id: 'projects.agents-can-manage-projects', section: 'projects', label: `Let this agent manage ${PRODUCT_NAME} projects`, description: `It can create, rename and delete ${PRODUCT_NAME} projects and change their members. Off: it can still read them and post in its project chat`, keywords: [`manage ${CLI_NAME} projects`, 'agents_can_manage_projects', 'projects_manage', 'project', 'projects', `${CLI_NAME} project`, 'members', 'project chat', 'passport', 'agent'] },
   { id: 'projects.agents-can-use-desktop', section: 'projects', label: 'Allow a virtual desktop', description: 'On a Linux server: it can start a desktop of its own and put windows on it, such as a browser, so you can watch and help in a Desktop tab. Separate, not private', keywords: ['allow a virtual desktop', 'virtual desktop', 'desktop', 'xvfb', 'screen', 'browser', 'windows', 'agents_can_use_desktop', 'desktop.use', `${CLI_NAME} desktop env`, 'linux', 'agent'] },
   { id: 'projects.agents-can-read-transcripts', section: 'projects', label: 'Read call transcripts', description: "It can read the transcripts of recorded calls in this server's voice rooms; every read is logged and each person's notice says agents may read it. Only the owner turns it on; shown while voice rooms are on", keywords: ['read call transcripts', 'transcripts', 'recording', 'recordings', 'voice', 'calls', 'voice_transcripts', 'voice.transcripts-read', `${CLI_NAME} voice transcript`, 'agent'] },
+  { id: 'projects.admin-agent', section: 'projects', label: `${PRODUCT_NAME} Admin Agent`, description: "It manages your other agents' permissions with its own judgement and what you tell it; you're told of every change and can undo it. Only the owner turns it on or off; shown while the server's Admin Agents are on", keywords: ['admin agent', 'admin agents', 'manage other agents', 'permissions', 'oversight', `${CLI_NAME} admin-agent`, 'agent'] },
   { id: 'projects.agents-can-manage-org-chart', section: 'projects', label: 'Manage the org chart', description: 'It can make and change orgs, members, heads and lines on the Org Chart; it can make itself an org head. Only the owner turns it on; shown while the Org Chart is on', keywords: ['manage the org chart', 'org chart', 'organization', 'orgs', 'org head', 'bulletin', 'org_chart_manage', 'organization.manage', `${CLI_NAME} organization`, 'passport', 'agent'] },
   { id: 'projects.agents-can-manage-gardens', section: 'projects', label: 'Let this agent manage Gardens and data sources', description: 'It can approve and pause data sources, turn on triggers and edit Gardens without asking; every act is logged', keywords: ['manage gardens and data sources', 'agents_can_manage_gardens', 'gardens_manage', 'gardens', 'garden', 'zen', 'widgets', 'data sources', 'sources', 'triggers', 'approve', `${CLI_NAME} sources`, `${CLI_NAME} zen`, 'passport', 'agent'] },
   { id: 'projects.mail-agent-send', section: 'projects', label: 'Let this agent send email', description: 'Whether this agent can send email: never, after you approve each one, or on its own', keywords: ['mail_agent_send', 'agent send', 'sending', 'send', 'email', 'mail', 'gmail', 'linked', 'gated', 'approval', 'outbound'] },
@@ -1835,6 +1837,13 @@ function ProjectDetail({
 
             {settingsTab === 'permissions' && (
               <PermissionAsksProvider project={project}>
+                {/* The admin-agent switch (prd-k5-admin-agent-v3 §6.2): the top
+                    row, only while the server lists admin-agents-v1. */}
+                {primaryScope().serverSupports(ADMIN_AGENTS_FEATURE) ? (
+                  <SettingsGroup title={ADMIN_AGENT_LABEL} card>
+                    <AgentAdminAgentToggle project={project} scope={primaryScope()} />
+                  </SettingsGroup>
+                ) : null}
                 <SettingsGroup title="Agents and secrets" card>
                   {/* First (Rosson 2026-11-10): the switch that lets this
                       agent ask for every other one on a card. */}

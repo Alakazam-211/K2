@@ -301,6 +301,10 @@ export const REPORTED_FEATURES = {
    *  `show?runs=`, the log's `capped`, and the `jobs_changed` event. The
    *  drawer's Jobs section and Settings → Logs → Jobs show only then. */
   'jobs-ui-v1': 'jobs-ui-v1',
+  /** prd-k5-admin-agent-v3 §6.3: listed only while the server's Admin
+   *  Agents switch reads on (fail closed). The Agent tab's admin-agent row
+   *  is drawn only then. */
+  'admin-agents-v1': 'admin-agents-v1',
 } as const
 
 export type ReportedFeatureKey = keyof typeof REPORTED_FEATURES

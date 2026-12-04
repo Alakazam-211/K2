@@ -2035,6 +2035,9 @@ fn inject_framed_locked(live: &session_lookup::LiveSession, payload: &str, untru
     } else {
         sanitize_inject_text(payload)
     };
+    // What this session read last (a K5 Admin Agent's loosenings need its
+    // person's own words or its policy, never reader content).
+    crate::admin_agent::provenance::note(&live.session_id().to_string(), untrusted);
     let body: Vec<u8> = if live.bracketed_paste_active() {
         let mut b = Vec::with_capacity(clean.len() + 12);
         b.extend_from_slice(b"\x1b[200~");

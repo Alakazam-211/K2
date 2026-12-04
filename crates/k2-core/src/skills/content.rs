@@ -1777,7 +1777,7 @@ pub fn generate_k2_permissions_skill() -> String {
 
 /// Frontmatter description of the `k2-admin-agent` skill.
 pub const K2_ADMIN_AGENT_SKILL_DESCRIPTION: &str =
-    "You are an admin agent: what you do yourself, what you recommend on a card, and what only a person does";
+    "You are an admin agent: what you do yourself, what goes to a person as a card, and what only a person does";
 
 /// The `k2-admin-agent` skill body: the same file as `k2 study
 /// admin-agent` (`cli/text/study/_admin-agent.txt`), so the two are one

@@ -29,16 +29,30 @@ use crate::vault_routes::presence;
 pub const BETA: &str = "/cli/admin-agent/beta";
 pub const SWITCH: &str = "/cli/admin-agent/switch";
 pub const LIST: &str = "/cli/admin-agent/list";
+/// The Owner's setup step for the server's Kessel (C-16).
+pub const SETUP: &str = "/cli/admin-agent/setup";
+/// A person undoes one of an admin agent's direct changes.
+pub const UNDO: &str = "/cli/admin-agent/undo";
+/// An admin agent's learned policy, as people read it (`?workspace=`).
+pub const RULES: &str = "/cli/admin-agent/rules";
+/// A person adds, accepts, rejects or removes a rule (the Owner).
+pub const RULES_EDIT: &str = "/cli/admin-agent/rules/edit";
 
-/// Every route this family has (the off-state walk visits each).
-pub const ROUTES: &[&str] = &[BETA, SWITCH, LIST];
+/// The people's routes.
+pub const PEOPLE_ROUTES: &[&str] = &[BETA, SWITCH, LIST, SETUP, UNDO, RULES, RULES_EDIT];
+
+/// Every route this family has, the people's and the admin agent's own
+/// (the off-state walk visits each).
+pub fn routes() -> Vec<&'static str> {
+    PEOPLE_ROUTES.iter().copied().chain(super::act::ROUTES.iter().map(|(p, _)| *p)).collect()
+}
 
 pub const MAX_BODY: usize = 4 * 1024;
 
 const AUDIT_EVENT: &str = "admin_agent.switch";
 
 pub fn is_route(path: &str) -> bool {
-    ROUTES.contains(&path)
+    PEOPLE_ROUTES.contains(&path) || super::act::is_route(path)
 }
 
 /// One request, as the dispatcher hands it over.
@@ -46,6 +60,8 @@ pub struct Request<'a> {
     pub caller: Caller,
     pub is_post: bool,
     pub body: &'a [u8],
+    /// The query string (the GET routes' fields).
+    pub query: &'a str,
     pub ingress: Ingress,
     /// The login's session is a phone paired without its own check
     /// (`connect_users::device_session_needs_own_pairing`, C-9.3).
@@ -66,6 +82,18 @@ impl Who {
             Who::Owner => "owner".into(),
             Who::OwnerLogin(u) => format!("owner:{u}"),
             Who::Admin(u) => format!("admin:{u}"),
+        }
+    }
+
+    /// The person as the switch writers take them (`undo`, the fence at
+    /// setup): never the admin agent.
+    fn answerer(&self) -> crate::permission::actions::Answerer {
+        use crate::permission::actions::Answerer;
+        use k2_core::connect_users::Role as R;
+        match self {
+            Who::Owner => Answerer::OwnerToken,
+            Who::OwnerLogin(u) => Answerer::Login { user: u.clone(), role: R::Owner.as_wire().to_string() },
+            Who::Admin(u) => Answerer::Login { user: u.clone(), role: R::Admin.as_wire().to_string() },
         }
     }
 
@@ -157,14 +185,20 @@ fn owner_check(who: &Who, action: &str, binding: &str, token: Option<&str>, ingr
 
 /// The route: the method, then [`super::gate`], then the caller.
 pub fn handle(path: &str, req: Request<'_>) -> CliResponse {
-    let write = match path {
-        BETA => req.is_post,
-        SWITCH if !req.is_post => return method_not_allowed("turning an agent's switch on or off is a POST"),
-        SWITCH => true,
-        LIST if req.is_post => return method_not_allowed("the list is a GET"),
-        LIST => false,
-        _ => return CliResponse::not_found(),
-    };
+    if super::act::is_route(path) {
+        if req.body.len() > MAX_BODY {
+            return Refusal::new(413, "body_too_large", "request bodies here are at most 4 KiB").response();
+        }
+        return super::act::handle(path, &req.caller, req.is_post, req.body, req.query, req.ingress);
+    }
+    if !method_ok(path, req.is_post) {
+        return match path {
+            SWITCH | SETUP | UNDO | RULES_EDIT => method_not_allowed("this is a POST"),
+            LIST | RULES => method_not_allowed("this is a GET"),
+            _ => CliResponse::not_found(),
+        };
+    }
+    let write = req.is_post;
     if req.body.len() > MAX_BODY {
         return Refusal::new(413, "body_too_large", "request bodies here are at most 4 KiB").response();
     }
@@ -187,9 +221,149 @@ pub fn handle(path: &str, req: Request<'_>) -> CliResponse {
         BETA if write => beta(&who, &req),
         BETA => Ok(beta_status()),
         SWITCH => switch(&who, &req),
+        SETUP => setup(&who, &req),
+        UNDO => undo(&who, &req),
+        RULES => rules(&req),
+        RULES_EDIT => rules_edit(&who, &req),
         _ => list(),
     };
     r.unwrap_or_else(|e| e)
+}
+
+/// Does `path` take this method (a route of this family)?
+pub fn method_ok(path: &str, is_post: bool) -> bool {
+    if let Some((_, post)) = super::act::ROUTES.iter().find(|(p, _)| *p == path) {
+        return *post == is_post;
+    }
+    match path {
+        BETA => true,
+        SWITCH | SETUP | UNDO | RULES_EDIT => is_post,
+        LIST | RULES => !is_post,
+        _ => false,
+    }
+}
+
+/// `POST /cli/admin-agent/setup {confirmToken?}`: the Owner's step that
+/// makes the server's Kessel its admin agent (C-16), one check for both
+/// switches. The Kessel sheet takes the same step inside
+/// `POST /cli/first-run/kessel` ([`kessel_step`]).
+fn setup(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
+    let m = body_of(req.body, &["confirmToken"]).map_err(|r| r.response())?;
+    owner(who).map_err(|r| r.response())?;
+    owner_check(who, presence::ADMIN_AGENTS, super::setup::SETUP_BINDING, str_of(&m, "confirmToken"), req.ingress)?;
+    let person = who.answerer();
+    match super::setup::turn_on(&who.audit_user(), &person) {
+        Ok(done) => {
+            audit(who, &format!("setup {} on", done.workspace_id), req.ingress);
+            Ok(ok(json!({ "ok": true, "adminAgent": done.json() })))
+        }
+        Err(e) => Err(Refusal::new(409, "admin_agent_setup_failed", e).response()),
+    }
+}
+
+/// The Kessel sheet's line (C-16): after `POST /cli/first-run/kessel` made
+/// Kessel, the same request's `adminAgent: true` runs the setup step for
+/// `caller` (the owner token or an Owner login; an Admin never), with the
+/// Owner's check (`confirmToken`, or this computer's own prompt). The
+/// answer's `adminAgent` field says what happened; Kessel is made either way.
+pub(crate) fn kessel_step(caller: &Caller, token: Option<&str>) -> Value {
+    let fail = |code: &str, hint: String| json!({ "on": false, "error": { "code": code, "hint": hint } });
+    if super::gate(false).is_err() {
+        return fail(codes::NOT_AVAILABLE, core::NOT_AVAILABLE_HINT.to_string());
+    }
+    let who = match who_of(caller).and_then(|w| owner(&w).map(|()| w)) {
+        Ok(w) => w,
+        Err(r) => return fail(r.code.unwrap_or(codes::OWNER_ONLY), r.hint),
+    };
+    if let Err(r) = owner_check(&who, presence::ADMIN_AGENTS, super::setup::SETUP_BINDING, token, Ingress::Loopback) {
+        let v: Value = serde_json::from_str(&r.body).unwrap_or(Value::Null);
+        return json!({ "on": false, "error": v["error"], "confirm": v["confirm"] });
+    }
+    match super::setup::turn_on(&who.audit_user(), &who.answerer()) {
+        Ok(done) => done.json(),
+        Err(e) => fail("admin_agent_setup_failed", e),
+    }
+}
+
+/// `POST /cli/admin-agent/undo {action}`: a person reverses one of an
+/// admin agent's direct switch changes (the Steward's condition d), as
+/// themselves, through the same writer (its floor and Owner-only rules).
+fn undo(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
+    let m = body_of(req.body, &["action"]).map_err(|r| r.response())?;
+    let Some(id) = m.get("action").and_then(Value::as_i64) else {
+        return Err(Refusal::new(400, "bad_request", "action is the change's number (records list them)").response());
+    };
+    let step = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        core::action_by_id(&conn, id).map_err(|e| CliResponse::internal_error(e.to_string()))?
+    };
+    let Some(step) = step.filter(|s| s.outcome == "applied") else {
+        return Err(Refusal::new(404, "not_found", format!("no change {id} to undo")).response());
+    };
+    if step.undone_by.is_some() {
+        return Ok(ok(json!({ "ok": true, "action": id, "changed": false, "undoneBy": step.undone_by })));
+    }
+    let Some(value) = step.value else {
+        return Err(Refusal::new(409, "cant_undo", "this change can't be undone from here").response());
+    };
+    let switch = core::SET_SWITCHES.iter().find(|(_, w)| *w == step.writer).map(|(s, _)| (*s).to_string()).or_else(|| step.writer.strip_prefix("access:").map(str::to_string));
+    let (Some(switch), Some(ws)) = (switch, crate::sidecar_routes::workspace_by_id(&step.target)) else {
+        return Err(Refusal::new(409, "cant_undo", "this change can't be undone from here").response());
+    };
+    let r = crate::agent_access::write_switch(&who.answerer(), &switch, &ws, None, !value, "admin-agent-undo");
+    if !r.status.starts_with("200") {
+        return Err(r);
+    }
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let _ = core::mark_undone(&conn, id, &who.audit_user(), now());
+    }
+    audit(who, &format!("undo {id} {} {switch}={}", step.target, !value), req.ingress);
+    Ok(ok(json!({ "ok": true, "action": id, "changed": true, "workspace": ws.handle, "switch": switch, "value": !value })))
+}
+
+/// `GET /cli/admin-agent/rules?workspace=`: an admin agent's learned
+/// policy, every rule with its state (an Owner or Admin reads it).
+fn rules(req: &Request<'_>) -> Result<CliResponse, CliResponse> {
+    let token = crate::routes::http::parse_params("/", req.query).remove("workspace").unwrap_or_default();
+    let Some((_, ws)) = crate::comms::resolve_target_project(token.trim()) else {
+        return Err(Refusal::new(404, "workspace_not_found", format!("no workspace {token:?} on this server")).response());
+    };
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let rules = core::rules_of(&conn, &ws, true).map_err(|e| CliResponse::internal_error(e.to_string()))?;
+    Ok(ok(json!({ "ok": true, "workspace": ws, "rules": rules })))
+}
+
+/// `POST /cli/admin-agent/rules/edit {workspace, op, id?, text?}`: the
+/// Owner adds a rule, accepts or rejects a proposed one, or removes one
+/// (the Steward's condition c: the agent never edits its own policy).
+fn rules_edit(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
+    let m = body_of(req.body, &["workspace", "op", "id", "text"]).map_err(|r| r.response())?;
+    owner(who).map_err(|r| r.response())?;
+    let token = str_of(&m, "workspace").unwrap_or("");
+    let Some((_, ws)) = crate::comms::resolve_target_project(token) else {
+        return Err(Refusal::new(404, "workspace_not_found", format!("no workspace {token:?} on this server")).response());
+    };
+    let id = m.get("id").and_then(Value::as_i64);
+    let by = who.audit_user();
+    let at = now();
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let bad = |e: String| Refusal::new(400, "bad_request", e).response();
+    let need_id = || id.ok_or_else(|| Refusal::new(400, "bad_request", "id names the rule").response());
+    let (changed, rule) = match str_of(&m, "op") {
+        Some("add") => (true, Some(core::add_rule(&conn, &ws, str_of(&m, "text").unwrap_or(""), &by, at).map_err(bad)?)),
+        Some("accept") => (core::decide_rule(&conn, &ws, need_id()?, true, &by, at).map_err(bad)?, id),
+        Some("reject") => (core::decide_rule(&conn, &ws, need_id()?, false, &by, at).map_err(bad)?, id),
+        Some("remove") => (core::remove_rule(&conn, &ws, need_id()?, &by, at).map_err(bad)?, id),
+        other => return Err(Refusal::new(400, "bad_request", format!("op is add, accept, reject or remove (got {other:?})")).response()),
+    };
+    drop(conn);
+    audit(who, &format!("rules {ws} {} {}", str_of(&m, "op").unwrap_or("-"), rule.unwrap_or(0)), req.ingress);
+    Ok(ok(json!({ "ok": true, "workspace": ws, "id": rule, "changed": changed })))
 }
 
 fn beta_status() -> CliResponse {
@@ -303,8 +477,25 @@ fn set_agent(who: &Who, ws: &str, on: bool, ticks: &[String], ingress: Ingress) 
         core::set_agent(&conn, ws, on, &who.audit_user(), now(), ticks).map_err(|e| CliResponse::internal_error(format!("the switch can't be written: {e}")))?;
     }
     audit(who, &format!("agent {ws} {}", if on { "on" } else { "off" }), ingress);
+    // Turning it on adds the "Overseeing the agents on this server"
+    // context layer once (never again after a person removes it); off
+    // leaves the layer and a person's edits alone.
+    let mut layer_added = false;
+    if on {
+        let path = {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            conn.query_row("SELECT path FROM projects WHERE id = ?1", [ws], |r| r.get::<_, String>(0)).ok()
+        };
+        if let Some(path) = path {
+            match core::ensure_oversight_layer(ws, &path, &super::name_of(ws), now()) {
+                Ok(added) => layer_added = added,
+                Err(e) => k2_core::log_debug!("ERROR [admin-agent] the oversight layer for {ws}: {e}"),
+            }
+        }
+    }
     teach(ws);
-    Ok(ok(json!({ "ok": true, "workspace": ws, "on": on, "changed": true, "direct": ticks })))
+    Ok(ok(json!({ "ok": true, "workspace": ws, "on": on, "changed": true, "direct": ticks, "contextLayerAdded": layer_added })))
 }
 
 /// The agent's AGENTS.md pointer and skill follow its switch, off the
@@ -370,9 +561,10 @@ pub(crate) async fn serve_tcp(
     let caller = crate::sidecar_routes::caller_from_tcp(path, query, bearer, owner_token);
     let presented = crate::routes::http::extract_token(query).filter(|s| !s.is_empty()).or_else(|| bearer.map(str::trim).filter(|s| !s.is_empty())).map(str::to_string);
     let p = path.split('?').next().unwrap_or(path).to_string();
+    let q = query.to_string();
     let r = tokio::task::spawn_blocking(move || {
         let unchecked_phone = presented.as_deref().is_some_and(k2_core::connect_users::device_session_needs_own_pairing);
-        handle(&p, Request { caller, is_post, body: &body, ingress, unchecked_phone })
+        handle(&p, Request { caller, is_post, body: &body, query: &q, ingress, unchecked_phone })
     })
     .await
     .unwrap_or_else(|e| CliResponse::internal_error(format!("worker join: {e}")));

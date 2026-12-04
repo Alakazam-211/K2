@@ -79,6 +79,10 @@ pub(crate) fn as_caller(who: &Answerer) -> Caller {
 /// (`role_required`), so card and Settings stay one door (§6.4).
 pub(crate) fn route_floor(who: &Answerer, path: &str) -> Result<Caller, CliResponse> {
     let user = match who {
+        // A K5 Admin Agent passes only with the one-shot ticket its policy
+        // step holds for this route's toggle (`admin_agent::ticket`),
+        // and runs as itself, never as a person.
+        Answerer::AdminAgent(a) if crate::admin_agent::ticket::admits_route(a, path) => return Ok(Caller::AdminAgent(a.clone())),
         Answerer::AdminAgent(_) => return Err(CliResponse::forbidden()),
         Answerer::OwnerToken => return Ok(Caller::Owner),
         Answerer::Login { user, .. } => user,

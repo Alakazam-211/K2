@@ -24,7 +24,7 @@ fn count(table: &str) -> i64 {
 
 /// Everything the walk must leave as it found it.
 fn snapshot() -> (Vec<(&'static str, i64)>, Vec<u8>) {
-    let tables = ["admin_agent_server", "admin_agents", "admin_agent_reserved_names", "card_answers", "agent_instances", "hire_events"];
+    let tables = ["admin_agent_server", "admin_agents", "admin_agent_reserved_names", "admin_agent_actions", "admin_agent_policy", "admin_agent_onboarding", "card_answers", "agent_instances", "hire_events"];
     let rows = tables.iter().map(|t| (*t, count(t))).collect();
     let audit = std::fs::read(k2_core::auth_audit::path()).unwrap_or_default();
     (rows, audit)
@@ -72,15 +72,15 @@ fn every_new_route_refuses_before_anything_with_the_feature_off() {
     let before = snapshot();
     let made = constructed();
     let mut walked = 0;
-    for path in routes::ROUTES {
+    for path in &routes::routes() {
         for is_post in [true, false] {
             for caller in &callers {
                 for body in &bodies {
                     for unchecked_phone in [false, true] {
                         for ingress in [Ingress::Loopback, Ingress::Lan, Ingress::TUNNEL_UPSTREAM] {
-                            let r = routes::handle(path, Request { caller: caller.clone(), is_post, body, ingress, unchecked_phone });
+                            let r = routes::handle(path, Request { caller: caller.clone(), is_post, body, query: "", ingress, unchecked_phone });
                             let v: Value = serde_json::from_str(&r.body).unwrap_or_else(|_| panic!("{path}: {}", r.body));
-                            let method_wrong = (*path == routes::SWITCH && !is_post) || (*path == routes::LIST && is_post);
+                            let method_wrong = !routes::method_ok(path, is_post);
                             if method_wrong {
                                 assert_eq!(r.status, "405 Method Not Allowed", "{path} {is_post} {caller:?}: {v}");
                             } else {

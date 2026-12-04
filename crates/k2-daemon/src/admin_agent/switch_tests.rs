@@ -52,7 +52,7 @@ fn no_setting_env_var_or_api_key_turns_it_on() {
     let _env = k2_core::test_env::EnvVar::set("K2_ADMIN_AGENTS", "1");
     assert!(!core::server_on(), "the env var is never read");
     assert!(!crate::boot_status::features().contains(&crate::boot_status::ADMIN_AGENTS_FEATURE));
-    for path in routes::ROUTES {
+    for path in &routes::routes() {
         for is_post in [true, false] {
             let (s, v) = call(path, Caller::WrongCredential, is_post, json!({ "mode": "on" }));
             assert!(s == 405 || (s == 409 && code(&v) == codes::NOT_AVAILABLE), "{path} {is_post}: {s} {v}");

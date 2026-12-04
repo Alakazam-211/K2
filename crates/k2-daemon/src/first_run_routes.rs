@@ -1013,6 +1013,16 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
         Ok(g) => g,
         Err(r) => return r,
     };
+    // The sheet's "Let Kessel manage your other agents' permissions" line
+    // (prd-k5-admin-agent-v3 C-16): the Owner's own ticked step, never a
+    // default here (absent is off). Its owner check is
+    // `adminAgentConfirmToken`, or this computer's own prompt.
+    let admin_agent = match v.get("adminAgent") {
+        None | Some(Value::Null) | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => return error("400 Bad Request", "usage", "adminAgent is true or false"),
+    };
+    let admin_agent_token = v.get("adminAgentConfirmToken").and_then(Value::as_str).map(str::to_string);
     let _made = MAKE_LOCK.lock();
     match seat_kessel() {
         Ok(Some(kessel)) => {
@@ -1096,10 +1106,47 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
         (cards, crate::first_run_grants::grant_set(&set, &target, &grantor))
     });
     audit("first-run-kessel", &created_by, format!("ok {} {tool} granted={}", report.handle, granted.granted.join(",")));
+    // C-16: the admin step runs before Kessel's session starts, so where
+    // this box can fence, its first session starts fenced (C-16.6).
+    let admin_step = admin_agent.then(|| {
+        let person = if actor.owner_token {
+            crate::sidecar_routes::Caller::Owner
+        } else {
+            crate::sidecar_routes::Caller::Login { username: actor.login.clone() }
+        };
+        crate::admin_agent::routes::kessel_step(&person, admin_agent_token.as_deref())
+    });
     emit_changed(None);
     crate::v1_hire::emit_hire_watches();
     launch(report.path.clone(), report.handle.clone(), &tool, report.hello.clone(), from, crate::hire_routes::Sender::from_hire_caller(&caller, None));
-    crate::agent_access::hire_gate::with_notice(made(&report, group, &granted, &cards, text.then_some(k2_core::first_run_text::Made::Kessel)), &left)
+    let r = crate::agent_access::hire_gate::with_notice(made(&report, group, &granted, &cards, text.then_some(k2_core::first_run_text::Made::Kessel)), &left);
+    match admin_step {
+        Some(step) => with_admin_step(r, step, text),
+        None => r,
+    }
+}
+
+/// The Kessel answer with what the admin step did (`adminAgent`), or, for
+/// `k2 setup`'s plain lines, one line more.
+fn with_admin_step(r: CliResponse, step: Value, text: bool) -> CliResponse {
+    if !r.status.starts_with("200") {
+        return r;
+    }
+    if text {
+        let line = if step["on"].as_bool() == Some(true) {
+            format!("{AGENT} manages your other agents' permissions now. You can turn this off any time.")
+        } else {
+            format!("{AGENT} wasn't given your other agents' permissions: {}", step["error"]["hint"].as_str().unwrap_or("the owner check didn't pass"))
+        };
+        return CliResponse { body: format!("{}{line}\n", r.body), ..r };
+    }
+    match serde_json::from_str::<Value>(&r.body) {
+        Ok(Value::Object(mut o)) => {
+            o.insert("adminAgent".into(), step);
+            CliResponse { body: Value::Object(o).to_string(), ..r }
+        }
+        _ => r,
+    }
 }
 
 /// Pinned chat on, for any new agent the first-run routes make (the

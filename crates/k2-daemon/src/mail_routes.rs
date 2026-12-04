@@ -983,7 +983,10 @@ pub(crate) fn mail_manage_entry(
     if let Err(r) = crate::permission::actions::switches::route_floor(who, "/cli/mail-manage") {
         return r;
     }
-    if !crate::permission::actions::switches::owner_or_admin(who) {
+    // A K5 Admin Agent got past the floor only with its ticket for this
+    // route (`route_floor`); it is never an owner or an admin.
+    let ticketed = matches!(who, crate::permission::actions::Answerer::AdminAgent(a) if crate::admin_agent::ticket::admits_route(a, "/cli/mail-manage"));
+    if !ticketed && !crate::permission::actions::switches::owner_or_admin(who) {
         // The dispatcher's answer to a person below owner-or-admin.
         return crate::cli_response::CliResponse::forbidden();
     }

@@ -14,9 +14,24 @@
 //!   switch, the list), Owner only, with this computer's owner check.
 //! - [`check`]: the direction-bound owner check and the turn-on throttle.
 
+pub mod act;
 pub mod check;
+pub mod notice;
 pub mod ordinary;
+pub mod provenance;
 pub mod routes;
+pub mod setup;
+pub mod ticket;
+
+/// A workspace's name as people see it (its name, else its handle).
+pub(crate) fn name_of(ws: &str) -> String {
+    let name = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.query_row("SELECT name FROM projects WHERE id = ?1", [ws], |r| r.get::<_, String>(0)).ok()
+    };
+    name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| crate::permission::present::workspace_handle(ws))
+}
 
 #[cfg(not(test))]
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -60,6 +75,18 @@ impl AdminAgentCaller {
     /// The audit and stamp form.
     pub fn stamp(&self) -> String {
         format!("admin-agent:{}", self.workspace_id)
+    }
+
+    /// Its name as people see it (the workspace's name, else its handle).
+    pub fn display_name(&self) -> String {
+        name_of(&self.workspace_id)
+    }
+
+    /// Tests: an admin-agent caller without a live session (the identity
+    /// rules have their own tests).
+    #[cfg(test)]
+    pub(crate) fn for_tests(workspace_id: &str, session_id: &str) -> Self {
+        Self::mint(workspace_id.to_string(), session_id.to_string())
     }
 
     fn mint(workspace_id: String, session_id: String) -> Self {

@@ -755,6 +755,19 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
 
     // Allowlist — agent verbs only.
     const ALLOW_EXACT: &[&str] = &[
+        // K5 Admin Agent (prd-k5-admin-agent-v3 §6.1): the admin agent's own
+        // verbs. The handler's `identify` admits only an admin agent's live
+        // main session (every other passport gets today's codeless 403);
+        // the people's admin-agent routes stay out of this list.
+        "/cli/admin-agent/agents",
+        "/cli/admin-agent/show",
+        "/cli/admin-agent/set",
+        "/cli/admin-agent/cards",
+        "/cli/admin-agent/answer",
+        "/cli/admin-agent/records",
+        "/cli/admin-agent/limits",
+        "/cli/admin-agent/policy",
+        "/cli/admin-agent/policy/propose",
         "/hook/complete",
         // prd-daemon-activity-and-thread-working-v1 DA12 (A4): the full-
         // payload hook ingest. The cell server pins the pane to the token.

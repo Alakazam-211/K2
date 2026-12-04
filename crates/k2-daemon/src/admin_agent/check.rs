@@ -170,7 +170,10 @@ pub fn check_beta_binding(sid: &str) -> Result<String, VaultError> {
     match sid.trim() {
         BETA_ON => Ok(BETA_ON.to_string()),
         BETA_OFF => Ok(BETA_OFF.to_string()),
-        _ => Err(bad("secretId is beta-on or beta-off")),
+        // C-16: the Owner's setup step for the server's Kessel (both
+        // switches on, one check).
+        super::setup::SETUP_BINDING => Ok(super::setup::SETUP_BINDING.to_string()),
+        _ => Err(bad("secretId is beta-on, beta-off or setup:kessel")),
     }
 }
 

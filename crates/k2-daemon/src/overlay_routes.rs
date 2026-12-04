@@ -4897,15 +4897,17 @@ fn deliver_thread_to_pty(
         crate::shared_routes::turn_started(t.conversation_id);
     }
     let t0 = std::time::Instant::now();
-    let resp = crate::workspace_msg::deliver_live_as(
-        target.unwrap_or(addr),
-        payload,
-        from,
-        command,
-        true,
-        crate::workspace_msg::DEFAULT_WAKE_TIMEOUT,
-        via,
-    );
+    let deliver = || {
+        crate::workspace_msg::deliver_live_as(target.unwrap_or(addr), payload, from, command, true, crate::workspace_msg::DEFAULT_WAKE_TIMEOUT, via)
+    };
+    // A person's own words on the agent's own Thread (a post or a card
+    // answer; never a guest's or a Postal sender's): what a K5 Admin
+    // Agent may act on (`admin_agent::provenance`).
+    let resp = if matches!(from, workspace_msg::Sender::Named(_)) && (via == "compose" || via == "thread") {
+        crate::admin_agent::provenance::as_person(deliver)
+    } else {
+        deliver()
+    };
     k2_core::log_debug!("{}", thread_delivery_log_line(addr, via, &resp, t0.elapsed().as_millis(), retry));
     // Typed-in text wakes no title or keystroke, so wake the transcript reader.
     crate::activity_transcript::note_delivered(resp.success, resp.target_session_id.as_deref());

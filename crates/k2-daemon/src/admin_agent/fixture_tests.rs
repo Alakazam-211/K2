@@ -91,7 +91,7 @@ pub(super) fn call(path: &str, caller: Caller, is_post: bool, body: Value) -> (u
 
 pub(super) fn call_phone(path: &str, caller: Caller, is_post: bool, body: Value, unchecked_phone: bool) -> (u16, Value) {
     let b = if body.is_null() { Vec::new() } else { body.to_string().into_bytes() };
-    let r = routes::handle(path, Request { caller, is_post, body: &b, ingress: Ingress::Loopback, unchecked_phone });
+    let r = routes::handle(path, Request { caller, is_post, body: &b, query: "", ingress: Ingress::Loopback, unchecked_phone });
     let code: u16 = r.status[..3].parse().expect("status");
     let v: Value = serde_json::from_str(&r.body).unwrap_or_else(|_| panic!("json body for {path}: {}", r.body));
     (code, v)

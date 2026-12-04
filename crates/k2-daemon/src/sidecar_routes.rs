@@ -1767,6 +1767,7 @@ fn handle_app_core(
     caller: &Caller,
     v: &serde_json::Value,
     toggle: &str,
+    owner_like: bool,
 ) -> Result<(serde_json::Value, String), SidecarError> {
     let ws = target_workspace(caller, str_field(v, "workspace"))?;
     if toggle == "app_review" {
@@ -1798,7 +1799,7 @@ fn handle_app_core(
         let on = v.get("value").and_then(as_bool).ok_or_else(|| err("bad_request", 400, "value must be true or false"))?;
         changes.push((core.to_string(), on));
     }
-    let out = crate::apps::cores::set_cores(&ws.id, &changes, caller_is_owner(caller), &access_by(caller))
+    let out = crate::apps::cores::set_cores(&ws.id, &changes, owner_like, &access_by(caller))
         .map_err(|r| err(r.code, r.status, r.hint))?;
     let summary: Vec<String> = changes.iter().map(|(c, on)| format!("{c}={}", if *on { "on" } else { "off" })).collect();
     let mut out = out;
@@ -1924,8 +1925,11 @@ fn handle_access(
     caller: &Caller,
     body: &[u8],
 ) -> Result<(serde_json::Value, String), SidecarError> {
-    match caller {
-        Caller::Owner | Caller::Login { .. } => {}
+    let admin_agent = match caller {
+        Caller::Owner | Caller::Login { .. } => None,
+        // A K5 Admin Agent: only for the one change its policy step holds a
+        // ticket for (checked below, once the toggle and value are read).
+        Caller::AdminAgent(a) => Some(a),
         Caller::Invalid => return Err(err("forbidden", 403, "invalid or missing token")),
         _ => {
             return Err(err(
@@ -1934,7 +1938,7 @@ fn handle_access(
                 "only the owner or an admin login may change agent access",
             ))
         }
-    }
+    };
     let v = json_body(body)?;
     let toggle = str_field(&v, "toggle").unwrap_or("");
     if !AGENT_ACCESS_TOGGLES.contains(&toggle) {
@@ -1944,10 +1948,23 @@ fn handle_access(
             "toggle must be 'agents_hire', 'agents_manage', 'app_core', 'app_review', 'apps_build', 'apps_manage_full', 'chat_manage', 'chat_refresh', 'compute', 'compute_manage', 'compute_operate', 'db_upgrade', 'desktop', 'app_users', 'fence', 'gardens_manage', 'org_chart_manage', 'permission_cards', 'general_cards', 'projects_manage', 'sim', 'vault_manage' or 'voice_transcripts'",
         ));
     }
-    if toggle == "app_core" || toggle == "app_review" {
-        return handle_app_core(caller, &v, toggle);
+    // C-4.2: the writer checks the admin agent explicitly, per toggle: the
+    // ticket names this exact toggle, workspace and value (a fence off
+    // never). Admitted, it may do what the policy allowed, which the
+    // Owner-only checks below read as `owner_like`; it is still never the
+    // owner (`caller_is_owner` stays false for it).
+    if let Some(a) = admin_agent {
+        let value = v.get("value").and_then(serde_json::Value::as_bool);
+        let ws = str_field(&v, "workspace").unwrap_or("");
+        if !value.is_some_and(|val| crate::admin_agent::ticket::admits(a, toggle, ws, val)) {
+            return Err(err("forbidden", 403, "only the owner or an admin login may change agent access"));
+        }
     }
-    if toggle == "app_users" && !caller_is_owner(caller) {
+    let owner_like = caller_is_owner(caller) || admin_agent.is_some();
+    if toggle == "app_core" || toggle == "app_review" {
+        return handle_app_core(caller, &v, toggle, owner_like);
+    }
+    if toggle == "app_users" && !owner_like {
         // "Let this agent manage its Apps' users" (0225, Rosson
         // 2026-10-26): the owner flips it, both ways (an Admin login
         // can't, a passport never reaches here).
@@ -1957,7 +1974,7 @@ fn handle_access(
             "only the server's owner turns \"Let this agent manage its Apps' users\" on or off (Settings → Workspaces / Agents → <agent> → Permissions → Apps)",
         ));
     }
-    if toggle == "compute_manage" && !caller_is_owner(caller) {
+    if toggle == "compute_manage" && !owner_like {
         // "Allow managing compute nodes" hands an agent owner verbs (node
         // add/confirm/retire), so only the owner flips it: the owner token
         // or an Owner login. An Admin login can't (it would hand out more
@@ -1983,7 +2000,7 @@ fn handle_access(
         // default, the Owner turns it on). The owner raises; the owner or an
         // Admin lowers. A passport never reaches here (`/cli/agent-access/set`
         // is not an agent verb). Off also drops the agent's room notes.
-        if value && !caller_is_owner(caller) {
+        if value && !owner_like {
             return Err(err(
                 "owner_only",
                 403,
@@ -2010,7 +2027,7 @@ fn handle_access(
         // 2026-11-10: off by default, the Owner turns it on). The owner
         // raises; the owner or an Admin lowers. A passport never reaches
         // here (`/cli/agent-access/set` is not an agent verb).
-        if value && !caller_is_owner(caller) {
+        if value && !owner_like {
             return Err(err(
                 "owner_only",
                 403,
@@ -2111,7 +2128,7 @@ fn handle_access(
         // never sets it. `versions_access::set_switch` is the one writer
         // (its own audit line, the agent's note); the caller writes the
         // `agent-access-set` line.
-        let out = crate::sql::versions_access::set_switch(&ws.id, value, caller_is_owner(caller), &access_by(caller))
+        let out = crate::sql::versions_access::set_switch(&ws.id, value, owner_like, &access_by(caller))
             .map_err(|r| err(r.code, r.status, r.hint))?;
         return Ok((out, format!("ok {} db_upgrade={value}", ws.handle)));
     }
@@ -2275,7 +2292,7 @@ fn handle_access(
         let before = crate::apps::access::level(&ws.id);
         // The agent's note names who changed it: `owner:<u>` / `admin:<u>`.
         let by = access_by(caller);
-        let mut out = crate::apps::access::set_switches(&ws.id, change, caller_is_owner(caller), &by)
+        let mut out = crate::apps::access::set_switches(&ws.id, change, owner_like, &by)
             .map_err(|r| err(r.code, r.status, r.hint))?;
         out["toggle"] = serde_json::json!(toggle);
         if toggle == "apps_manage" {

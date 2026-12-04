@@ -2341,8 +2341,8 @@ const MIGRATIONS_BY_HAND: &[(&str, &str)] = &[
         // `k2_daemon::mail::send_card`.
         ("0347_mail_send_cards", include_str!("../../drizzle_sql/0347_mail_send_cards.sql")),
         // 0341 — the K5 Admin Agent switches (prd-k5-admin-agent-v3 §7):
-        // three new tables that start empty (the server switch, one row
-        // per admin agent, reserved names); no existing row changes, so
+        // six new tables that start empty (the server switch, one row
+        // per admin agent, reserved names, actions, policy, onboarding); no existing row changes, so
         // everything reads off. Store: `crate::admin_agent`.
         ("0341_admin_agents", include_str!("../../drizzle_sql/0341_admin_agents.sql")),
     ];

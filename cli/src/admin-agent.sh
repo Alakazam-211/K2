@@ -2,7 +2,9 @@
 # ── `k2 admin-agent` — the K5 Admin Agent's switches (people) ────────
 # An agent the owner lets manage other agents' permissions, never another
 # admin agent and never itself. The daemon owns every rule; these are the
-# people's verbs, over /cli/admin-agent/{beta,switch,list}.
+# people's verbs (/cli/admin-agent/{beta,switch,list,setup,undo,rules}) and
+# the admin agent's own (/cli/admin-agent/{agents,show,set,cards,answer,
+# records,limits,policy}).
 #
 # Hidden while off. With the server switch off (every server today: the
 # rules it needs aren't in this build) every surface prints today's bytes:
@@ -66,16 +68,33 @@ _admin_agent_usage() {
     cat <<'EOF'
 Usage: k2 admin-agent <command>
 
-An admin agent manages your other agents' permissions: it tightens on its
-own and recommends each loosening on a card you approve with one tap. It
-never acts on itself or on another admin agent. Only the owner turns it on
-or off, with this computer's own check, from a terminal outside K2.
+An admin agent manages your other agents' permissions with its own
+judgement and what its person tells it. It never acts on itself or on
+another admin agent, never reads or receives a secret, never touches
+people's logins, roles, phones or money, and never turns a fence off.
+Only the owner turns it on or off, with this computer's own check.
 
-People (the owner, a terminal outside K2):
+People (a terminal outside K2):
   k2 admin-agent beta on|off|status [--json]   the server switch; off is never held back
-  k2 admin-agent on <workspace> [--json]       make an agent an admin agent
-  k2 admin-agent off <workspace> [--json]      turn one agent's switch off
-  k2 admin-agent list [--json]                 the admin agents (an admin may read it)
+  k2 admin-agent on <workspace> [--json]       make an agent an admin agent (the owner)
+  k2 admin-agent off <workspace> [--json]      turn one agent's switch off (the owner)
+  k2 admin-agent setup [--json]                make the server's lead agent its admin agent (the owner)
+  k2 admin-agent list [--json]                 the admin agents
+  k2 admin-agent undo <change> [--json]        undo one change it made
+  k2 admin-agent policy <workspace> [--json]   its policy, rule by rule
+  k2 admin-agent policy add <workspace> "<rule>"
+  k2 admin-agent policy accept|reject|remove <workspace> <id>
+
+The admin agent (its own session):
+  k2 admin-agent agents [--json]               the agents it manages and their switches
+  k2 admin-agent show <workspace> [--json]
+  k2 admin-agent set <workspace> <switch> on|off --why "<one line>" [--source person|policy:<id>] [--core <core>]
+  k2 admin-agent cards [--json]                open cards from the agents it manages
+  k2 admin-agent answer <request id> allow|deny [--reason "…"]
+  k2 admin-agent records [--workspace <ws>] [--tail N] [--json]
+  k2 admin-agent limits [--json]
+  k2 admin-agent policy [--json]               its accepted and proposed rules
+  k2 admin-agent policy propose "<rule>"       a rule for its person to accept
 
 Rules: k2 study admin-agent
 EOF
@@ -173,7 +192,7 @@ ws = os.environ["K2_AA_WS"]
 if not v.get("changed"):
     print("%s was already %s." % (ws, "an admin agent" if v.get("on") else "not an admin agent"))
 elif v.get("on"):
-    print("%s is an admin agent now. It recommends every loosening on a card you approve." % ws)
+    print("%s is an admin agent now. It manages your other agents’ permissions; you are told of every change." % ws)
 else:
     print("%s is not an admin agent any more." % ws)'
 }
@@ -197,6 +216,249 @@ agents = v.get("agents") or []
 print("Admin agents: %s on this server; %d agent(s)." % ("on" if v.get("on") else "off", len(agents)))
 for a in agents:
     print("  %s" % a.get("workspace"))'
+}
+
+# ── the admin agent's own verbs (its live main session) ─────────────
+# The daemon checks it is an admin agent's live main session; any other
+# caller gets a plain 403. Sent the session's own way (the cell socket,
+# else TCP with the passport), never with the owner token.
+
+# A GET's query: each `key value` pair, URL-encoded.
+_admin_agent_query() {
+    python3 -c '
+import sys, urllib.parse
+a = sys.argv[1:]
+print(urllib.parse.urlencode([(a[i], a[i + 1]) for i in range(0, len(a) - 1, 2) if a[i + 1]]))' "$@"
+}
+
+# Print the answer: --json as it came, else the reader's lines.
+_admin_agent_show() {
+    local json_out="$1" mode="$2"
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    printf '%s' "$_CP_BODY" | K2_AA_MODE="$mode" python3 -c '
+import json, os, sys
+v = json.load(sys.stdin)
+m = os.environ["K2_AA_MODE"]
+def sw(s):
+    on = sorted(k for k, x in (s or {}).items() if x is True)
+    return ", ".join(on) if on else "none on"
+if m == "agents":
+    a = v.get("agents") or []
+    print("%d agent(s) you manage:" % len(a))
+    for x in a:
+        print("  %s: %s" % (x.get("handle"), sw(x.get("switches"))))
+elif m == "show":
+    print("%s: %s" % (v.get("handle"), sw(v.get("switches"))))
+    for c in v.get("openCards") or []:
+        print("  open card %s: %s" % (c.get("id"), c.get("action")))
+elif m == "set":
+    if v.get("filed"):
+        print("Filed a card for a person: %s (%s). Keep working; they answer it." % (v.get("card"), v.get("action")))
+    else:
+        print("Done: %s is %s for %s (change %s). Your person was told and can undo it." % (v.get("switch"), "on" if v.get("value") else "off", v.get("workspace"), v.get("action")))
+elif m == "cards":
+    c = v.get("cards") or []
+    print("%d open card(s) from agents you manage:" % len(c))
+    for x in c:
+        print("  %s  %s  %s: %s" % (x.get("id"), x.get("workspace"), x.get("action"), x.get("why")))
+elif m == "answer":
+    print("Added to the card, which stays open for a person: %s" % v.get("note"))
+elif m == "records":
+    r = v.get("records") or []
+    print("%d change(s), %s:" % (len(r), v.get("note")))
+    for x in r:
+        print("  %s  %s %s %s=%s  %s" % (x.get("id"), x.get("kind"), x.get("target"), x.get("writer"), x.get("value"), x.get("outcome")))
+elif m == "limits":
+    for x in v.get("limits") or []:
+        left = x.get("left")
+        print("  %s: %s%s" % (x.get("cap"), x.get("max"), "" if left is None else " (%s left)" % left))
+elif m == "policy":
+    r = v.get("rules") or []
+    print("%d rule(s):" % len(r))
+    for x in r:
+        print("  %s [%s] %s" % (x.get("id"), x.get("state"), x.get("text")))
+elif m == "propose":
+    print("Proposed as rule %s. It is your policy once your person accepts it." % v.get("id"))
+else:
+    print(json.dumps(v))'
+}
+
+# k2 admin-agent agents|cards|limits|policy [--json]
+_admin_agent_get() {
+    local verb="$1" json_out=0
+    shift
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            *) echo "Unknown argument: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+        esac
+    done
+    _compute_call GET "/cli/admin-agent/$verb" ""
+    _admin_agent_show "$json_out" "$verb"
+}
+
+# k2 admin-agent show <workspace> [--json]
+_admin_agent_show_one() {
+    local ws="" json_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            -*) echo "Unknown flag: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+            *) if [ -z "$ws" ]; then ws="$1"; else _admin_agent_usage >&2; exit 2; fi; shift ;;
+        esac
+    done
+    [ -n "$ws" ] || { _admin_agent_usage >&2; exit 2; }
+    _compute_call GET /cli/admin-agent/show "$(_admin_agent_query workspace "$ws")"
+    _admin_agent_show "$json_out" show
+}
+
+# k2 admin-agent set <workspace> <switch> on|off --why "…" [--source person|policy:<id>] [--core <core>] [--json]
+_admin_agent_set() {
+    local ws="" sw="" val="" why="" src="" core="" json_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            --why) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; why="$2"; shift 2 ;;
+            --source) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; src="$2"; shift 2 ;;
+            --core) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; core="$2"; shift 2 ;;
+            -*) echo "Unknown flag: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+            *) if [ -z "$ws" ]; then ws="$1"; elif [ -z "$sw" ]; then sw="$1"; elif [ -z "$val" ]; then val="$1"; else _admin_agent_usage >&2; exit 2; fi; shift ;;
+        esac
+    done
+    case "$val" in on) val=true ;; off) val=false ;; *) echo "Error: the switch goes on or off (got '$val')" >&2; exit 2 ;; esac
+    [ -n "$ws" ] && [ -n "$sw" ] && [ -n "$why" ] || { _admin_agent_usage >&2; exit 2; }
+    local body
+    body="$(K2_AA_WS="$ws" K2_AA_SW="$sw" K2_AA_VAL="$val" K2_AA_WHY="$why" K2_AA_SRC="$src" K2_AA_CORE="$core" python3 -c '
+import json, os
+e = os.environ
+v = {"workspace": e["K2_AA_WS"], "switch": e["K2_AA_SW"], "value": e["K2_AA_VAL"] == "true", "why": e["K2_AA_WHY"]}
+if e["K2_AA_SRC"]:
+    v["source"] = e["K2_AA_SRC"]
+if e["K2_AA_CORE"]:
+    v["core"] = e["K2_AA_CORE"]
+print(json.dumps(v))')"
+    _compute_call POST /cli/admin-agent/set "$body"
+    _admin_agent_show "$json_out" set
+}
+
+# k2 admin-agent answer <request id> allow|deny [--reason "…"] [--json]
+_admin_agent_answer() {
+    local id="" dec="" reason="" json_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            --reason) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; reason="$2"; shift 2 ;;
+            -*) echo "Unknown flag: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+            *) if [ -z "$id" ]; then id="$1"; elif [ -z "$dec" ]; then dec="$1"; else _admin_agent_usage >&2; exit 2; fi; shift ;;
+        esac
+    done
+    [ -n "$id" ] && [ -n "$dec" ] || { _admin_agent_usage >&2; exit 2; }
+    _compute_call POST /cli/admin-agent/answer "$(_compute_json K2_CJ_id="$id" K2_CJ_decision="$dec" K2_CJ_reason="$reason")"
+    _admin_agent_show "$json_out" answer
+}
+
+# k2 admin-agent records [--workspace <ws>] [--tail N] [--json]
+_admin_agent_records() {
+    local ws="" tail="" json_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            --workspace) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; ws="$2"; shift 2 ;;
+            --tail) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; tail="$2"; shift 2 ;;
+            *) echo "Unknown argument: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+        esac
+    done
+    _compute_call GET /cli/admin-agent/records "$(_admin_agent_query workspace "$ws" tail "$tail")"
+    _admin_agent_show "$json_out" records
+}
+
+# k2 admin-agent policy [propose "<rule>"]            (the admin agent)
+# k2 admin-agent policy <workspace> [--json]          (a person)
+# k2 admin-agent policy add <workspace> "<rule>"      (the owner)
+# k2 admin-agent policy accept|reject|remove <workspace> <id>
+_admin_agent_policy() {
+    local json_out=0 args=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            *) args+=("$1"); shift ;;
+        esac
+    done
+    set -- ${args[@]+"${args[@]}"}
+    if [ -n "${SCOPED_TOKEN:-}" ]; then
+        case "${1:-}" in
+            '') _compute_call GET /cli/admin-agent/policy ""; _admin_agent_show "$json_out" policy ;;
+            propose) [ $# -eq 2 ] || { _admin_agent_usage >&2; exit 2; }
+                _compute_call POST /cli/admin-agent/policy/propose "$(_compute_json K2_CJ_text="$2")"
+                _admin_agent_show "$json_out" propose ;;
+            *) echo "admin_agent_person_only: only a person changes an admin agent's policy; propose a rule instead (k2 admin-agent policy propose \"…\")" >&2; exit 3 ;;
+        esac
+        return 0
+    fi
+    case "${1:-}" in
+        add) [ $# -eq 3 ] || { _admin_agent_usage >&2; exit 2; }
+            _compute_call POST /cli/admin-agent/rules/edit "$(_compute_json K2_CJ_workspace="$2" K2_CJ_op=add K2_CJ_text="$3")" tcp ;;
+        accept|reject|remove) [ $# -eq 3 ] || { _admin_agent_usage >&2; exit 2; }
+            case "$3" in *[!0-9]*|'') echo "Error: the rule's id is a number (got '$3')" >&2; exit 2 ;; esac
+            _compute_call POST /cli/admin-agent/rules/edit "$(K2_AA_WS="$2" K2_AA_OP="$1" K2_AA_ID="$3" python3 -c '
+import json, os
+print(json.dumps({"workspace": os.environ["K2_AA_WS"], "op": os.environ["K2_AA_OP"], "id": int(os.environ["K2_AA_ID"])}))')" tcp ;;
+        '') _admin_agent_usage >&2; exit 2 ;;
+        *) [ $# -eq 1 ] || { _admin_agent_usage >&2; exit 2; }
+            _compute_call GET /cli/admin-agent/rules "$(_admin_agent_query workspace "$1")" tcp
+            _admin_agent_show "$json_out" policy; return 0 ;;
+    esac
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    printf '%s' "$_CP_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+print("Rule %s: %s." % (v.get("id"), "changed" if v.get("changed") else "nothing to change"))'
+}
+
+# k2 admin-agent undo <change id> [--json]   (a person)
+_admin_agent_undo() {
+    local id="" json_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            -*) echo "Unknown flag: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+            *) if [ -z "$id" ]; then id="$1"; else _admin_agent_usage >&2; exit 2; fi; shift ;;
+        esac
+    done
+    case "$id" in *[!0-9]*|'') echo "Error: the change's id is a number (got '$id')" >&2; exit 2 ;; esac
+    _admin_agent_people_only
+    _compute_call POST /cli/admin-agent/undo "$(K2_AA_ID="$id" python3 -c 'import json, os; print(json.dumps({"action": int(os.environ["K2_AA_ID"])}))')" tcp
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    printf '%s' "$_CP_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+if v.get("changed"):
+    print("Undone: %s is %s for %s again." % (v.get("switch"), "on" if v.get("value") else "off", v.get("workspace")))
+else:
+    print("Change %s was already undone." % v.get("action"))'
+}
+
+# k2 admin-agent setup [--json]   (the owner: the server's Kessel, both switches, one check)
+_admin_agent_setup() {
+    local json_out=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -h|--help) _admin_agent_usage; return 0 ;;
+            --json) json_out=1; shift ;;
+            *) echo "Unknown argument: $1" >&2; _admin_agent_usage >&2; exit 2 ;;
+        esac
+    done
+    _admin_agent_people_only
+    _admin_agent_send_checked /cli/admin-agent/setup "{}"
+    if [ "$json_out" = 1 ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
+    echo "Your server's lead agent manages your other agents' permissions now. You can turn this off any time."
 }
 
 _study_page_admin_agent() {
@@ -234,6 +496,14 @@ cmd_admin_agent() {
                 ''|-h|--help|help) _admin_agent_usage ;;
                 on|off) shift; _admin_agent_switch "$sub" "$@" ;;
                 list) shift; _admin_agent_list "$@" ;;
+                setup) shift; _admin_agent_setup "$@" ;;
+                undo) shift; _admin_agent_undo "$@" ;;
+                policy) shift; _admin_agent_policy "$@" ;;
+                agents|cards|limits) shift; _admin_agent_get "$sub" "$@" ;;
+                show) shift; _admin_agent_show_one "$@" ;;
+                set) shift; _admin_agent_set "$@" ;;
+                answer) shift; _admin_agent_answer "$@" ;;
+                records) shift; _admin_agent_records "$@" ;;
                 *) echo "Unknown admin-agent command: $sub" >&2; _admin_agent_usage >&2; exit 2 ;;
             esac
             ;;

@@ -123,99 +123,263 @@ fn an_unlisted_writer_is_person_only_both_ways() {
     }
 }
 
-/// T-C1: every §3.3 row is person only (both ways for the switches).
+/// The default policy (Rosson 2026-12-04, with the Steward's owner cards):
+/// other agents' switches are direct both ways, except the owner-card
+/// rows, whose on is a card; every tightening is direct.
 #[test]
-fn the_person_only_list_is_person_only() {
-    let both = [
-        "access:apps_build",
-        "access:apps_manage_full",
-        "access:app_users",
-        "access:app_core",
-        "access:compute_manage",
-        "access:org_chart_manage",
-        "access:voice_transcripts",
-        "access:chat_manage",
-        "access:vault_manage",
-        "access:apps_manage",
-        "access:apps_open",
-        "access:app_review",
-        "access:db_upgrade",
-        "dns-manage",
-        "mail-manage",
-        "mail-send-mode:on",
-        "agent.retire-force",
-        "connection.self",
-        "workspace.skip-permissions",
-        "workspace.api-keys",
-        "agents-manage-skin",
-        "agent.principal",
-        "agent.folder-grants",
-        "agent.it-tier",
-        "agent.port-grants",
-        "workspace.remote-instruct",
-        "mail.bcc",
-        "mail.address-caps",
-        "agent.quotas",
-        "db.caps",
-        "dns.manage-server",
-        "agent.instructions",
-        "agent.admin-agent",
-    ];
-    for w in both {
-        for dir in [Dir::On, Dir::Off] {
-            assert_eq!(may(w, dir, Target::Managed, &[w.to_string()]), Decision::PersonOnly, "{w} {dir:?}");
-        }
-    }
-    assert_eq!(may("access:general_cards", Dir::On, Target::Managed, &[]), Decision::PersonOnly, "general cards on");
-    assert_eq!(may("access:fence", Dir::Off, Target::Managed, &[]), Decision::PersonOnly, "fence off");
-}
-
-/// T-C1: every §3.2 loosening is a card in the default mode; the matching
-/// tightenings are direct.
-#[test]
-fn every_loosening_is_a_card_by_default_and_every_tightening_is_direct() {
-    let loosen = [
+fn the_default_policy_is_direct_with_the_stewards_owner_cards() {
+    let direct_both = [
         "access:permission_cards",
-        "access:compute",
+        "access:general_cards",
         "access:sim",
         "access:desktop",
         "access:chat_refresh",
         "access:agents_manage",
-        "heartbeat.resume-other",
-        "agent.harness-switch",
-        "connection.two-managed",
         "access:agents_hire",
         "access:projects_manage",
         "access:gardens_manage",
-        "db-agent-access",
         "access:compute_operate",
-        "agents-create-connections",
+        "access:apps_build",
+        "access:apps_manage_full",
+        "access:app_users",
+        "access:app_core",
+        "access:org_chart_manage",
+        "access:chat_manage",
+        "access:apps_manage",
+        "access:app_review",
+        "access:db_upgrade",
         "mail-send-mode",
-        "card.allow",
-        "card.always",
-        "card.deny",
+        "db-agent-access",
+        "agents-create-connections",
+        "workspace.remote-instruct",
+        "heartbeat.resume-other",
+        "agent.harness-switch",
+        "connection.two-managed",
     ];
-    for w in loosen {
-        assert_eq!(may(w, Dir::On, Target::Managed, &[]), Decision::Card, "{w}");
+    for w in direct_both {
+        for dir in [Dir::On, Dir::Off] {
+            assert_eq!(may(w, dir, Target::Managed, &[]), Decision::Apply, "{w} {dir:?}");
+        }
     }
-    for w in ["access:permission_cards", "access:general_cards", "access:compute", "access:agents_hire", "mail-send-mode", "db-agent-access"] {
+    // The Steward's owner cards (12-04): a card on, direct off.
+    for w in [
+        "access:vault_manage",
+        "access:compute",
+        "access:compute_manage",
+        "access:apps_open",
+        "dns-manage",
+        "mail-manage",
+        "mail-send-mode:on",
+        "apps.publish-public",
+        "apps.guest-door",
+        "compute.network-public",
+    ] {
+        assert_eq!(may(w, Dir::On, Target::Managed, &[w.to_string()]), Decision::Card, "{w} on");
         assert_eq!(may(w, Dir::Off, Target::Managed, &[]), Decision::Apply, "{w} off");
     }
-    for w in ["access:fence", "heartbeat.pause", "session.stop", "agent.retire", "agent.hire", "chat.refresh-other"] {
+    for w in ["vault.use", "vault.send", "vault.delivery", "vault.share-service", "vault.grant-server", "vault.accept-from"] {
+        assert_eq!(may(w, Dir::On, Target::Managed, &[]), Decision::Card, "{w}");
+    }
+    // Call transcripts: the person's own consent, not built: a person's.
+    assert_eq!(may("access:voice_transcripts", Dir::On, Target::Managed, &[]), Decision::PersonOnly);
+    assert_eq!(may("access:voice_transcripts", Dir::Off, Target::Managed, &[]), Decision::Apply);
+    // Card answers stay recommendations; "Always" a card.
+    assert_eq!(may("card.allow", Dir::On, Target::Managed, &[]), Decision::Card);
+    assert_eq!(may("card.deny", Dir::On, Target::Managed, &[]), Decision::Card);
+    assert_eq!(may("card.always", Dir::On, Target::Managed, &["card.always".into()]), Decision::Card);
+    // Every tightening and §3.1 action is direct.
+    assert_eq!(may("access:fence", Dir::On, Target::Managed, &[]), Decision::Apply, "fence on");
+    for w in ["heartbeat.pause", "session.stop", "agent.retire", "agent.hire", "chat.refresh-other"] {
         assert_eq!(may(w, Dir::On, Target::Managed, &[]), Decision::Apply, "{w}");
+    }
+    for r in TABLE {
+        if r.off != Class::PersonOnly {
+            continue;
+        }
+        assert!(
+            r.on == Class::PersonOnly || r.writer.starts_with("card."),
+            "{}: a row that loosens but can't be tightened directly",
+            r.writer
+        );
+    }
+    // Still a person's (per-agent state outside the switches).
+    for w in ["workspace.skip-permissions", "workspace.api-keys", "agents-manage-skin", "agent.folder-grants", "agent.it-tier", "agent.port-grants", "mail.bcc", "agent.instructions", "agent.retire-force"] {
+        for dir in [Dir::On, Dir::Off] {
+            assert_eq!(may(w, dir, Target::Managed, &[w.to_string()]), Decision::PersonOnly, "{w} {dir:?}");
+        }
     }
 }
 
-/// C-6.14: the ask switch is never direct, whatever is ticked; nothing is
-/// tickable until the Steward clears it (D-6).
+/// Rosson 2026-12-04: the hard limits live outside the table. A policy
+/// that makes every row (and a row for every hard-limit writer) direct
+/// both ways still refuses each of them. Bite: move a `never` writer into
+/// the table as direct and drop it from `never`, and this goes red.
 #[test]
-fn the_ask_switch_is_never_direct_and_nothing_is_tickable_yet() {
-    let all: Vec<String> = TABLE.iter().map(|r| r.writer.to_string()).collect();
-    assert_eq!(may("access:permission_cards", Dir::On, Target::Managed, &all), Decision::Card);
-    for r in TABLE {
-        assert!(!tickable(r.writer), "{} is tickable before the Steward cleared it", r.writer);
+fn no_policy_lifts_the_hard_limits() {
+    let mut open: Vec<Row> = TABLE.iter().map(|r| Row { on: Class::Direct, off: Class::Direct, tick: true, ..*r }).collect();
+    let nevers: Vec<&'static str> = never_writers().collect();
+    for w in &nevers {
+        open.push(Row { writer: w, on: Class::Direct, off: Class::Direct, tick: true, catalog: &[] });
     }
-    assert_eq!(may("access:compute", Dir::On, Target::Managed, &all), Decision::Card, "a tick that isn't cleared does nothing");
+    open.push(Row { writer: "access:fence", on: Class::Direct, off: Class::Direct, tick: true, catalog: &[] });
+    let all: Vec<String> = open.iter().map(|r| r.writer.to_string()).collect();
+    for w in &nevers {
+        for dir in [Dir::On, Dir::Off] {
+            assert_eq!(may_in(&open, w, dir, Target::Managed, &all), Decision::PersonOnly, "{w} {dir:?}");
+            assert!(!tickable_in(&open, w), "{w} is never tickable");
+        }
+    }
+    for w in ["vault.read", "vault.receive", "people.logins", "people.roles", "people.passwords", "people.phones", "agent.principal", "server.settings", "agent.admin-agent"] {
+        assert!(nevers.contains(&w), "{w} is a hard limit");
+    }
+    assert_eq!(may_in(&open, "access:fence", Dir::Off, Target::Managed, &all), Decision::PersonOnly, "never a fence off");
+    assert_eq!(may_in(&open, "an.invoice.writer", Dir::On, Target::Managed, &all), Decision::PersonOnly, "money by its words");
+    for r in &open {
+        for dir in [Dir::On, Dir::Off] {
+            assert_eq!(may_in(&open, r.writer, dir, Target::Itself, &all), Decision::PersonOnly, "{} on itself", r.writer);
+            assert_eq!(may_in(&open, r.writer, dir, Target::AdminAgent, &all), Decision::TargetIsAdmin, "{} on an admin agent", r.writer);
+        }
+    }
+}
+
+/// The policy really lives in the table: one changed row flips what
+/// `may_in` answers, and nothing else does. Bite: hard-code a writer's
+/// answer in `may_in` and one of these stays put.
+#[test]
+fn a_changed_table_row_flips_the_behaviour() {
+    let flip = |writer: &str, on: Class| -> Vec<Row> {
+        TABLE.iter().map(|r| if r.writer == writer { Row { on, ..*r } } else { *r }).collect()
+    };
+    assert_eq!(may("access:compute", Dir::On, Target::Managed, &[]), Decision::Card);
+    assert_eq!(may_in(&flip("access:compute", Class::Direct), "access:compute", Dir::On, Target::Managed, &[]), Decision::Apply);
+    assert_eq!(may("access:chat_manage", Dir::On, Target::Managed, &[]), Decision::Apply);
+    assert_eq!(may_in(&flip("access:chat_manage", Class::PersonOnly), "access:chat_manage", Dir::On, Target::Managed, &[]), Decision::PersonOnly);
+    assert_eq!(may_in(&flip("access:chat_manage", Class::CardOnly), "access:chat_manage", Dir::On, Target::Managed, &[]), Decision::Card);
+    // A tickable card-or-tick row applies only when the Owner ticked it.
+    let tickable: Vec<Row> = TABLE.iter().map(|r| if r.writer == "card.allow" { Row { tick: true, ..*r } } else { *r }).collect();
+    assert_eq!(may_in(&tickable, "card.allow", Dir::On, Target::Managed, &[]), Decision::Card);
+    assert_eq!(may_in(&tickable, "card.allow", Dir::On, Target::Managed, &["card.allow".into()]), Decision::Apply);
+    assert_eq!(may("card.allow", Dir::On, Target::Managed, &["card.allow".into()]), Decision::Card, "not tickable by default");
+    // A writer the table doesn't name is a person's.
+    let without: Vec<Row> = TABLE.iter().filter(|r| r.writer != "access:sim").copied().collect();
+    assert_eq!(may_in(&without, "access:sim", Dir::On, Target::Managed, &[]), Decision::PersonOnly);
+}
+
+#[test]
+fn nothing_is_tickable_by_default() {
+    for r in TABLE {
+        assert!(!tickable(r.writer), "{} is tickable", r.writer);
+    }
+}
+
+#[test]
+fn every_switch_set_names_maps_to_a_row() {
+    for (s, w) in SET_SWITCHES {
+        assert_eq!(writer_for_switch(s), *w);
+        assert!(row_of(w).is_some(), "{w}");
+    }
+    assert_eq!(writer_for_switch("compute"), "access:compute");
+}
+
+// ── caps and the burst (C-6.3, C-6.4) ───────────────────────────────
+
+fn log_n(conn: &Connection, admin: &str, target: &str, kind: &str, outcome: &str, n: usize, at: i64) {
+    for _ in 0..n {
+        log_action(conn, &NewAction { admin, target, kind, writer: "access:sim", value: Some(true), outcome, why: "w", at, ..Default::default() }).expect("log");
+    }
+}
+
+/// Past a cap: over; three times a cap of tries in its window: a burst.
+/// Bite: drop the burst arm in `check_caps` and the last assert goes red.
+#[test]
+fn caps_count_applied_steps_and_three_times_a_cap_is_a_burst() {
+    let conn = db();
+    let c = Caps::default();
+    assert_eq!(check_caps(&conn, "k", "t1", kind::LOOSEN, 10_000), CapCheck::Ok);
+    log_n(&conn, "k", "t1", kind::LOOSEN, "applied", c.loosen_per_target_hour as usize, 10_000);
+    match check_caps(&conn, "k", "t1", kind::LOOSEN, 10_000) {
+        CapCheck::Over(l) => assert_eq!(l.name, "loosenPerTargetHour"),
+        other => panic!("{other:?}"),
+    }
+    assert_eq!(check_caps(&conn, "k", "t2", kind::LOOSEN, 10_000), CapCheck::Ok, "another agent");
+    assert_eq!(check_caps(&conn, "k", "t1", kind::LOOSEN, 10_000 + 3601), CapCheck::Ok, "an hour later");
+    log_n(&conn, "k", "t2", kind::LOOSEN, "refused:x", 3 * c.loosen_per_target_hour as usize, 20_000);
+    match check_caps(&conn, "k", "t2", kind::LOOSEN, 20_000) {
+        CapCheck::Burst(l) => assert_eq!(l.name, "loosenPerTargetHour"),
+        other => panic!("tries count toward a burst: {other:?}"),
+    }
+}
+
+#[test]
+fn stored_caps_never_read_above_the_defaults() {
+    let conn = db();
+    ws(&conn, "k");
+    set_agent(&conn, "k", true, "test", 1, &[]).expect("on");
+    conn.execute("UPDATE admin_agents SET caps_json = ?1 WHERE workspace_id = 'k'", params![r#"{"loosenPerHour": 2, "hiresPerDay": 999}"#]).expect("caps");
+    let caps = caps_of(&conn, "k");
+    assert_eq!(caps.loosen_per_hour, 2, "lowered");
+    assert_eq!(caps.hires_per_day, Caps::default().hires_per_day, "never raised past the default");
+    assert_eq!(caps_of(&conn, "nobody"), Caps::default());
+}
+
+// ── the learned policy (the Steward's condition c) ──────────────────
+
+#[test]
+fn a_proposed_rule_is_policy_only_once_a_person_accepts_it() {
+    let conn = db();
+    let id = propose_rule(&conn, "k", "Compute only for the build agents", 1).expect("propose");
+    assert!(!rule_accepted(&conn, "k", id), "proposed is not policy");
+    assert!(decide_rule(&conn, "k", id, true, "owner", 2).expect("accept"));
+    assert!(rule_accepted(&conn, "k", id));
+    assert!(!rule_accepted(&conn, "other", id), "never another admin agent's rule");
+    assert!(!decide_rule(&conn, "k", id, false, "owner", 3).expect("decided once"), "only a proposed rule is decided");
+    assert!(remove_rule(&conn, "k", id, "owner", 4).expect("remove"));
+    assert!(!rule_accepted(&conn, "k", id), "removed");
+    assert_eq!(rules_of(&conn, "k", false).expect("rules").len(), 0);
+    assert_eq!(rules_of(&conn, "k", true).expect("all").len(), 1);
+    assert!(propose_rule(&conn, "k", "  ", 5).is_err(), "empty");
+    assert!(propose_rule(&conn, "k", &"x".repeat(RULE_MAX + 1), 5).is_err(), "too long");
+    assert_eq!(Source::parse("person"), Some(Source::Person));
+    assert_eq!(Source::parse("policy:7"), Some(Source::Policy(7)));
+    for bad in ["", "policy:", "policy:0", "policy:x", "mail", "guest"] {
+        assert_eq!(Source::parse(bad), None, "{bad}");
+    }
+}
+
+// ── the oversight context layer ─────────────────────────────────────
+
+/// Turning the switch on adds the layer exactly once; a person's edits
+/// stay; a layer the person removed is never added back. Bite: drop the
+/// `admin_agent_onboarding` mark and the re-add half goes red.
+#[test]
+fn the_oversight_layer_is_added_once_and_a_persons_edits_stay() {
+    use crate::workspace::context_layers::{list_layers, remove_layer};
+    let _db = crate::db::scoped_for_test();
+    let home = crate::test_env::TempHome::new();
+    crate::db::init_for_tests();
+    let dir = home.path().join("kes");
+    std::fs::create_dir_all(dir.join(".k2")).expect("workspace");
+    let path = dir.to_string_lossy().to_string();
+    {
+        let db = crate::db::shared();
+        db.lock().execute("INSERT INTO projects (id, name, path) VALUES ('w-ov', 'kes', ?1)", params![path]).expect("project");
+    }
+    let ours = |p: &str| list_layers(p).expect("layers").into_iter().filter(|l| l.path == OVERSIGHT_LAYER_PATH).count();
+    assert!(ensure_oversight_layer("w-ov", &path, "Kessel", 1).expect("first"));
+    assert_eq!(ours(&path), 1);
+    let file = dir.join(OVERSIGHT_LAYER_PATH);
+    let text = std::fs::read_to_string(&file).expect("the layer's file");
+    assert!(text.starts_with("# Overseeing the agents on this server"), "{text}");
+    assert!(text.contains("Hi, I'm Kessel."), "{text}");
+    assert!(!text.contains("{product}") && !text.contains("{cli}") && !text.contains("{name}"), "{text}");
+    assert_eq!(text.matches("\n1. ").count() + text.matches("\n6. ").count(), 2, "six questions: {text}");
+    std::fs::write(&file, "my own rules").expect("a person edits it");
+    assert!(!ensure_oversight_layer("w-ov", &path, "Kessel", 2).expect("again"), "never twice");
+    assert_eq!(ours(&path), 1, "one layer");
+    assert_eq!(std::fs::read_to_string(&file).expect("kept"), "my own rules", "the person's edit stays");
+    remove_layer(&path, OVERSIGHT_LAYER_PATH).expect("the person removes it");
+    assert!(!ensure_oversight_layer("w-ov", &path, "Kessel", 3).expect("after removal"));
+    assert_eq!(ours(&path), 0, "never added back");
 }
 
 /// C-7.2 / D-4: the only exclusions are itself and other admin agents.
@@ -298,7 +462,7 @@ fn dump(conn: &Connection) -> std::collections::BTreeMap<String, Vec<String>> {
 
 /// T-L4: a real-shaped database (projects with switches set, a hire, a
 /// card answer table) upgraded through 0341 keeps every table and every
-/// row byte for byte; the only change is three new, empty tables.
+/// row byte for byte; the only change is six new, empty tables.
 #[test]
 fn migration_0341_changes_no_existing_row() {
     let conn = Connection::open(":memory:").expect("memory db");
@@ -315,7 +479,7 @@ fn migration_0341_changes_no_existing_row() {
     let before = dump(&conn);
     crate::db::run_migrations(&conn).expect("through 0341");
     let mut after = dump(&conn);
-    for t in ["admin_agent_server", "admin_agents", "admin_agent_reserved_names"] {
+    for t in ["admin_agent_server", "admin_agents", "admin_agent_reserved_names", "admin_agent_actions", "admin_agent_policy", "admin_agent_onboarding"] {
         let rows = after.remove(t).unwrap_or_else(|| panic!("{t} made"));
         assert_eq!(rows.len(), 1, "{t} starts empty (header only): {rows:?}");
         assert!(!before.contains_key(t), "{t} is new");

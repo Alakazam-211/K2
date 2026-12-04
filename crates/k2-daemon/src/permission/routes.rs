@@ -634,6 +634,21 @@ pub(crate) fn raise_hire_card(workspace_id: &str, action: &str, why: &str, hirer
     (status, serde_json::from_str(&r.body).unwrap_or(Value::Null))
 }
 
+/// A "Kessel recommends" card (prd-k5-admin-agent-v3 §5): K2 files the
+/// card for `action` on the managed agent `workspace_id`'s Thread, for a
+/// person to answer (the catalog's floor, never the admin agent); the
+/// change runs with the person who taps as the caller. The audit names the
+/// admin agent (`admin-agent:<id>`), and the card's `why` is its quoted
+/// reason. The caller checks the policy and the caps.
+pub(crate) fn raise_admin_agent_card(workspace_id: &str, action: &str, why: &str, admin_stamp: &str) -> (u16, Value) {
+    let mut body = Map::new();
+    body.insert("action".into(), json!(action));
+    body.insert("why".into(), json!(why));
+    let r = request_as(workspace_id, "", &body, Some((admin_stamp, "admin-agent")));
+    let status = r.status.split_whitespace().next().and_then(|c| c.parse().ok()).unwrap_or(500);
+    (status, serde_json::from_str(&r.body).unwrap_or(Value::Null))
+}
+
 /// The same ask as `POST /cli/permission/request`, for a passport its door
 /// already classified (`k2 db request-read`, 0.46.17,
 /// `db_read_routes`). The caller checks the gate first.

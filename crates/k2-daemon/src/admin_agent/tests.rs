@@ -155,16 +155,18 @@ async fn only_an_admin_agents_live_main_session_is_identified() {
 
 // ── T-C2 / T-C1: the writer table ───────────────────────────────────
 
-/// T-C2: every per-agent writer the daemon has is in the table: the
-/// agent-access toggles, the Agent-tab switch writers and the named
-/// writers. Bite: drop a row and this goes red.
+/// T-C2 (the walker): every per-agent writer the daemon has is classified,
+/// either a row of the policy table or a hard-coded limit: the
+/// agent-access toggles, the route toggles, the Agent-tab switch writers
+/// and their catalog actions, and the named writers. Bite: drop a row
+/// (or a `never` writer) and this goes red.
 #[test]
 fn the_writer_table_covers_every_per_agent_writer() {
     use crate::permission::actions::switches::{Writer, SWITCHES};
     let mut missing = Vec::new();
-    for t in crate::sidecar_routes::AGENT_ACCESS_TOGGLES {
-        let w = format!("access:{t}");
-        if core::row_of(&w).is_none() {
+    for t in crate::sidecar_routes::AGENT_ACCESS_TOGGLES.iter().chain(crate::agent_access::ROUTE_TOGGLES.iter()) {
+        let w = core::writer_for_switch(t);
+        if !core::classified(&w) {
             missing.push(w);
         }
     }
@@ -177,7 +179,7 @@ fn the_writer_table_covers_every_per_agent_writer() {
             Writer::MailSendMode => "mail-send-mode".to_string(),
             Writer::DbAccess => "db-agent-access".to_string(),
         };
-        if core::row_of(&w).is_none() {
+        if !core::classified(&w) {
             missing.push(w);
         }
         for id in [s.on.id, s.off.id] {
@@ -188,6 +190,7 @@ fn the_writer_table_covers_every_per_agent_writer() {
     }
     for w in [
         "agents-create-connections",
+        "mail-send-mode:on",
         "workspace.skip-permissions",
         "workspace.api-keys",
         "agents-manage-skin",
@@ -202,26 +205,44 @@ fn the_writer_table_covers_every_per_agent_writer() {
         "db.caps",
         "dns.manage-server",
         "agent.instructions",
+        "agent.admin-agent",
+        "connection.self",
+        "vault.use",
+        "vault.send",
+        "vault.delivery",
+        "vault.share-service",
+        "vault.grant-server",
+        "vault.accept-from",
+        "people.logins",
+        "people.roles",
+        "people.passwords",
+        "people.phones",
+        "server.settings",
     ] {
-        if core::row_of(w).is_none() {
+        if !core::classified(w) {
             missing.push(w.to_string());
         }
     }
-    assert!(missing.is_empty(), "writers missing from the admin-agent table: {missing:?}");
+    assert!(missing.is_empty(), "writers missing from the admin-agent policy: {missing:?}");
 }
 
-/// T-C1 (C-1.3): the money scan reads the catalog's words and walls, not
-/// only ids: no action an admin agent may do or recommend carries budget,
-/// quota, egress, purchase, payment, billing or invoice.
+/// T-C1 (C-1.3): what an admin agent does itself is never about money:
+/// the catalog's words and walls of every direct direction carry no
+/// budget, quota, egress, purchase, payment, billing or invoice (those
+/// are owner cards or a person's).
 #[test]
-fn no_action_it_may_do_or_recommend_is_about_money() {
+fn nothing_it_does_itself_is_about_money() {
     let mut hits = Vec::new();
-    for r in core::TABLE.iter().filter(|r| r.on != core::Class::PersonOnly || r.off != core::Class::PersonOnly) {
-        for id in r.catalog {
+    for r in core::TABLE {
+        for (i, class) in [r.on, r.off].into_iter().enumerate() {
+            if class != core::Class::Direct {
+                continue;
+            }
+            let Some(id) = r.catalog.get(i) else { continue };
             let reg = crate::permission::actions::find(id).unwrap_or_else(|| panic!("{} names {id}, which isn't in the catalog", r.writer));
             let w = &reg.spec.words;
             let walls: Vec<&str> = reg.spec.walls.iter().map(|w| w.route_prefix).collect();
-            for text in [id, w.setting, w.what_changes, w.consequences].into_iter().chain(walls) {
+            for text in [*id, w.setting, w.what_changes, w.consequences].into_iter().chain(walls) {
                 if let Some(m) = core::money_hit(text) {
                     hits.push(format!("{} / {id}: {m} in {text:?}", r.writer));
                 }

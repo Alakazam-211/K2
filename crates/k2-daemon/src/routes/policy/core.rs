@@ -16,6 +16,25 @@ pub(super) const ROWS: &[Route] = &[
     both("/cli/admin-agent/beta", Admin),
     get("/cli/admin-agent/list", Admin),
     post("/cli/admin-agent/switch", Admin),
+    // The Owner's Kessel setup step (C-16), a person's undo of an admin
+    // agent's change, and its learned policy (read by an Admin, edited by
+    // the Owner in the handler).
+    post("/cli/admin-agent/setup", Admin),
+    post("/cli/admin-agent/undo", Admin),
+    get("/cli/admin-agent/rules", Admin),
+    post("/cli/admin-agent/rules/edit", Admin),
+    // The admin agent's own verbs: its live main session's passport only
+    // (`admin_agent::identify`, reached through is_agent_verb); a login is
+    // refused in the handler whatever its role.
+    get("/cli/admin-agent/agents", Admin),
+    get("/cli/admin-agent/show", Admin),
+    post("/cli/admin-agent/set", Admin),
+    get("/cli/admin-agent/cards", Admin),
+    post("/cli/admin-agent/answer", Admin),
+    get("/cli/admin-agent/records", Admin),
+    get("/cli/admin-agent/limits", Admin),
+    get("/cli/admin-agent/policy", Admin),
+    post("/cli/admin-agent/policy/propose", Admin),
     // The Agent tab's switches, among them "Let this agent manage its
     // sidecars" (`agents_manage`) and "Let this agent hire agents"
     // (`agents_hire`, 0299).

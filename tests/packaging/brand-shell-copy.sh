@@ -14,7 +14,8 @@
 #   The file at `_up_/cli/k2` must be the brand's copy, and every other
 #   place must hold the same file as brand k2's bundle.
 #
-# Hermetic: a temp folder for the copies, no network. Needs node and
+# Hermetic: a temp folder for the copies, no network, and each brand named
+# here (a K2_BRAND_DIR in the caller's environment is not read). Needs node and
 # python3. Loud. The k5 copy's own behaviour (it refuses K2's feeds) is
 # tests/cli/k5_shell_refuses_k2_feeds.sh's.
 # Run with: bash tests/packaging/brand-shell-copy.sh
@@ -41,10 +42,10 @@ trap cleanup EXIT
 STAND_IN='_k5_home_guard() { return 0; }; _k2_feed_guard() { echo "Use the k5 command'
 
 bash scripts/build-cli.sh --check >/dev/null || { echo "cli/k2 is not current: run scripts/build-cli.sh" >&2; exit 1; }
-bash scripts/build-cli.sh --brand k5 --out "$WORK/want-k5" >/dev/null
+env -u K2_BRAND_DIR bash scripts/build-cli.sh --brand k5 --out "$WORK/want-k5" >/dev/null
 
 echo "── shell-copy.sh, per brand ──"
-K2_BRAND_DIR= bash scripts/brand/shell-copy.sh "$WORK/copy-k2" >/dev/null
+env -u K2_BRAND_DIR bash scripts/brand/shell-copy.sh "$WORK/copy-k2" >/dev/null
 if cmp -s "$WORK/copy-k2" cli/k2; then ok "brand k2's copy is cli/k2 byte for byte"; else bad "brand k2's copy is not cli/k2"; fi
 [ -x "$WORK/copy-k2" ] && ok "brand k2's copy is runnable" || bad "brand k2's copy is not runnable"
 K2_BRAND_DIR=brand/k5 bash scripts/brand/shell-copy.sh "$WORK/copy-k5" >/dev/null
@@ -67,9 +68,9 @@ echo "── the app bundle, per brand ──"
 places() {
     local brand="$1" overlay="$WORK/overlay-$2.json"
     if [ -n "$brand" ]; then
-        node scripts/brand-values.mjs tauri --brand "$brand" --out "$overlay" >/dev/null
+        env -u K2_BRAND_DIR node scripts/brand-values.mjs tauri --brand "$brand" --out "$overlay" >/dev/null
     else
-        node scripts/brand-values.mjs tauri --out "$overlay" >/dev/null
+        env -u K2_BRAND_DIR node scripts/brand-values.mjs tauri --out "$overlay" >/dev/null
     fi
     python3 -I - "$ROOT" "$overlay" <<'PY'
 import glob, json, os, sys
@@ -111,7 +112,7 @@ for b in k2 k5 xy; do
     if [ "$b" = k5 ]; then
         case "$cmd" in "$want_prefix"*) ok "brand k5's build writes its copy first" ;; *) bad "brand k5's beforeBuildCommand: $cmd" ;; esac
         # The build's first step, as tauri runs it (from the repo root).
-        bash -c "${want_prefix% && }" >/dev/null
+        env -u K2_BRAND_DIR bash -c "${want_prefix% && }" >/dev/null
     else
         case "$cmd" in *build-cli.sh*) bad "brand $b's build writes a shell copy: $cmd" ;; *) ok "brand $b's build writes no shell copy" ;; esac
     fi

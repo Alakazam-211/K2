@@ -918,10 +918,9 @@ impl Rig {
     /// from its own brand's feed, so there is no shell answer to match.
     pub fn check_shell_refuses_feed(&self, c: &Case) -> Out {
         let name = c.name;
-        assert!(
-            SHELL_REFUSES_FEEDS,
-            "{name}: brand k2's shell downloads from K2's feeds"
-        );
+        if !SHELL_REFUSES_FEEDS {
+            panic!("{name}: brand k2's shell downloads from K2's feeds");
+        }
         let side = Side::of(true, None);
         self.prepare(side, c);
         let out = self.run(true, c);

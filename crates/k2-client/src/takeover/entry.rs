@@ -106,11 +106,6 @@ pub fn run_on_mac(ctx: &FirstLaunch<'_>, hooks: Vec<&dyn HandStep>) -> Report {
     Report { outcome, trash }
 }
 
-/// The recovery at every launch (the Steward's M2), on any engine: an
-/// earlier run a kill, crash or reboot stopped is finished (committed) or
-/// undone (K2 back), with no K2 socket needed. `None`: no takeover is in
-/// progress. The app calls it before anything reads a home or starts a
-/// daemon, so K5's daemon never boots on K2's home with a switch half done.
 /// After the launch's recovery (the Steward's round-2 fix 2): why K5's app
 /// must hold its home (write nothing under `~/.k2`, start no daemon, show
 /// "Finishing the switch to K5. Open K5 again."), or `None` to go on.
@@ -137,6 +132,11 @@ pub fn hold_after_recovery(home_override: bool, outcome: Option<&super::Outcome>
     }
 }
 
+/// The recovery at every launch (the Steward's M2), on any engine: an
+/// earlier run a kill, crash or reboot stopped is finished (committed) or
+/// undone (K2 back), with no K2 socket needed. `None`: no takeover is in
+/// progress. The app calls it before anything reads a home or starts a
+/// daemon, so K5's daemon never boots on K2's home with a switch half done.
 pub fn recover_with(t: &super::Takeover<'_>) -> Option<Report> {
     let outcome = t.recover()?;
     crate::log_debug!("[takeover] recovery at launch: {outcome:?}");

@@ -1381,6 +1381,15 @@ mod tests {
             SessionEvent::SimHold { payload: Default::default() },
             SessionEvent::DesktopState { payload: Default::default() },
             SessionEvent::OpenDesktop { payload: Default::default() },
+            SessionEvent::OpenDoc {
+                person: "owner".into(),
+                project_id: "p".into(),
+                workspace: "/w".into(),
+                rel: "plan.dxf".into(),
+                by: "agent:p".into(),
+                by_name: "p".into(),
+                focus: false,
+            },
             SessionEvent::RoomMembersChanged { room: None },
             SessionEvent::AppDeployed {
                 app_id: "jobs".into(),

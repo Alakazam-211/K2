@@ -1,7 +1,8 @@
 // Every hover tip goes through "Show hover tips" (lib/tip.ts). A guard on the
 // renderer's source, with TypeScript's parser, over every non-test .ts and
 // .tsx under src/renderer:
-// - a `title` on a host element (a lowercase JSX tag) must be `tip(...)`;
+// - a `title` on a host element (a lowercase JSX tag) must be `tip(...)`,
+//   or be on the host allow list below with its reason;
 // - an SVG `<title>` element must sit behind `tipsShown && ...`;
 // - code that sets a title by hand (`x.title = ...`, `setAttribute('title',
 //   ...)`, a CodeMirror `attributes: { title }`) must pass a `tip` read
@@ -28,6 +29,12 @@ const ALLOWED: Record<string, string> = {
   'dev/room-frame-probe.ts: f.title': "a dev-only probe frame's name",
   'dev/zen-spike-s0.ts: frame.title': "a dev-only spike frame's name",
   'lib/cut-off-title.ts: el.title': "a cut-off label's full text, shown whatever the setting: information, not a hint",
+}
+
+/** `file: <tag title={...}>` of a host element's title that is not a hover
+ *  tip, so it shows whatever the setting. */
+const ALLOWED_HOST: Record<string, string> = {
+  'components/TabBar/TabBar.tsx: <div title={tab.title}>': "a name, not a hint: an icon-only tab's only readable name",
 }
 
 function walk(dir: string, out: string[]): string[] {
@@ -62,7 +69,8 @@ function behindTipsShown(node: ts.Node): boolean {
   )
 }
 
-function findBareTips(file: string, text: string): string[] {
+/** The bare titles in one file. Host allow list entries it matches go in `used`. */
+function findBareTips(file: string, text: string, used: Set<string> = new Set()): string[] {
   const src = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, file.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS)
   const found: string[] = []
   const at = (n: ts.Node, what: string): void => {
@@ -75,7 +83,9 @@ function findBareTips(file: string, text: string): string[] {
       if (/^[a-z]/.test(tag) && !tag.includes('.')) {
         const init = node.initializer
         const ok = !!init && ts.isJsxExpression(init) && isTipCall(init.expression)
-        if (!ok) at(node, `<${tag} ${node.getText(src).slice(0, 60)}> needs tip(...)`)
+        const key = `${file}: <${tag} ${node.getText(src)}>`
+        if (!ok && key in ALLOWED_HOST) used.add(key)
+        else if (!ok) at(node, `<${tag} ${node.getText(src).slice(0, 60)}> needs tip(...)`)
       }
     } else if ((ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node))) {
       const open = ts.isJsxElement(node) ? node.openingElement : node
@@ -128,6 +138,11 @@ describe('every hover tip goes through tip()', () => {
     expect(bare('if (tip !== undefined) el.title = tip', 'x.ts')).toBe(0)
     expect(bare('el.setAttribute("title", "Open")', 'x.ts')).toBe(1)
     expect(bare('Decoration.mark({ attributes: { title: name } })', 'x.ts')).toBe(1)
+    // The host allow list: that file, that tag, that exact title.
+    expect(bare('const a = <div title={tab.title}>x</div>', 'components/TabBar/TabBar.tsx')).toBe(0)
+    expect(bare('const a = <div title={tab.title}>x</div>')).toBe(1)
+    expect(bare('const a = <span title={tab.title}>x</span>', 'components/TabBar/TabBar.tsx')).toBe(1)
+    expect(bare('const a = <div title={tab.name}>x</div>', 'components/TabBar/TabBar.tsx')).toBe(1)
   })
 
   it('no bare title in src/renderer, and every allow list entry is still used', () => {
@@ -137,10 +152,10 @@ describe('every hover tip goes through tip()', () => {
       const rel = relative(RENDERER, path).split(sep).join('/')
       const text = readFileSync(path, 'utf8')
       if (!text.includes('title')) continue
-      found.push(...findBareTips(rel, text))
+      found.push(...findBareTips(rel, text, used))
       for (const key of Object.keys(ALLOWED)) if (key.startsWith(`${rel}: `) && text.includes(`${key.slice(rel.length + 2)} =`)) used.add(key)
     }
     expect(found, 'hover tips that skip "Show hover tips" (wrap in tip(), see lib/tip.ts)').toEqual([])
-    expect(Object.keys(ALLOWED).filter((k) => !used.has(k)), 'allow list entries with nothing left to allow').toEqual([])
+    expect([...Object.keys(ALLOWED), ...Object.keys(ALLOWED_HOST)].filter((k) => !used.has(k)), 'allow list entries with nothing left to allow').toEqual([])
   })
 })

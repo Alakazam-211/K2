@@ -1243,7 +1243,9 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
                     ? (e) => void handleSystemTabContextMenu(e, pinSessionId)
                     : undefined
                 }
-                title={tip(tab.title)}
+                // Its name, not a hint: the tab is icon-only, so this is the
+                // only way to read it. Shown whatever "Show hover tips" says.
+                title={tab.title}
               >
                 {/* Chat: the working grid takes the icon's place, the status
                     (else live / reaped) is a corner badge; no underline. */}

@@ -105,6 +105,20 @@ describe('room tab strip: a cut-off name shows in full on hover', () => {
   })
 })
 
+describe('the compact system-agent tab: its name is its title', () => {
+  it('shows with "Show hover tips" off: the tab is icon-only', () => {
+    useHoverTipsStore.setState({ shown: false })
+    const item = { id: 'chat-item', type: 'agent', data: { agentName: 'manager', projectPath: '/ws', section: 'chat' } } as unknown as Item
+    const pg: PaneGroup = { id: 'chat-pg', items: [item], activeItemIndex: 0 }
+    const tab: Tab = { id: 'chat', title: 'Chat', mosaicTree: pg.id, paneGroups: new Map([[pg.id, pg]]), isSystemAgent: true }
+    useTabsStore.setState({ tabs: [tab], activeTabId: 'chat', splitCount: 1, extraGroups: [], activeGroupIndex: 0 })
+    renderInPrimaryRoom(<TabBar cwd="/ws" />)
+    const el = document.querySelector('[data-tab-id="chat"][data-tab-rail]')
+    if (!(el instanceof HTMLElement)) throw new Error('the system-agent tab did not render')
+    expect(el.getAttribute('title')).toBe('Chat')
+  })
+})
+
 describe('Split view pane tab strip: a cut-off name shows in full on hover', () => {
   it('cut off: the full name; fits: no title; tips off: still shown', () => {
     useHoverTipsStore.setState({ shown: false })

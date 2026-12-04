@@ -12,7 +12,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 - **Agents can use `k5 vault run` now.** Since it arrived in 0.46.11, an agent that ran it was refused with "owner_only: a person does this … It can't be requested." before K2 looked at the secret, because its two requests weren't on the list of what an agent may ask for. Now the command gets the secrets its workspace is granted, as designed: the passport still reaches K2's run helper on a pipe and never the command, each secret is checked as `k5 vault env-file` and `k5 vault file` check it, and a name that isn't there answers "no such secret" (exit 4). A sandboxed session is still refused, with `k5 vault fetch` to use instead, and the vault's steps for people (reveal, recovery, rekey, backups and the like) stay theirs.
 
 ### Look and feel
-- **You can turn hover tips off:** Settings → General → This computer → Show hover tips. Off, the notes that appear when you rest the pointer on a button, a name or a link stay hidden, everywhere in K2. Screen readers still read every button. On by default; this computer only, and it applies at once.
+- **You can turn hover tips off:** Settings → General → Server → This computer → Show hover tips. Off, the notes that appear when you rest the pointer on a button, a name or a link stay hidden, everywhere in K2. Screen readers still read every button. On by default; this computer only, and it applies at once.
 - **A name that is cut off shows in full on hover,** even with hover tips off: tab names, the project, workspace and agent names in the nav, and the agent and branch in the top bar. An icon-only agent tab always shows its name.
 
 ### Fixes

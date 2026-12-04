@@ -1,7 +1,7 @@
 #!/bin/sh
 # k2-sudo — the sudo shim for K2 sessions (staged by the K2 daemon as
 # ~/.k2/bin/sudo; do not edit).
-# K2_SUDO_SHIM_VERSION: 1
+# K2_SUDO_SHIM_VERSION: 2
 #
 # 0.47.1 (agent sudo): inside a K2 session (an agent's harness or a K2 shell
 # tab: K2_HOOK_TOKEN or K2_HOOK_SOCK is set) `sudo …` goes to `k2 sudo …`,
@@ -56,7 +56,7 @@ fi
 
 for cli in k5 k2; do
   if command -v "$cli" >/dev/null 2>&1; then
-    exec "$cli" sudo "$@"
+    K2_SUDO_SHIM=1 exec "$cli" sudo "$@"
   fi
 done
 echo "sudo: K2's command (k5 or k2) isn't on PATH, so root can't be asked for from here" >&2

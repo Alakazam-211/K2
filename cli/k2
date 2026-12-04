@@ -70272,14 +70272,14 @@ k2 server-login — this server's own user login and its sudo (Owner)
                                           "Agents can use sudo without a password"
 
 The password
-  K2 makes it and keeps it only in your vault. Nobody types it in or sees
-  it on the way. Read it with the vault's Copy when you need it.
+  K2 makes it and keeps it only in your vault. Nobody enters it or sees
+  it on the way.
 
-  Agents run as the same user. If you type the password into a terminal
-  where agents also run, an agent could read what you type there. So the
-  owner's sudo rule remembers nothing (timestamp_timeout=0): each sudo asks
-  again, and a password typed once never lets a later sudo pass. Use the
-  vault's Copy and paste it, in a terminal of your own.
+  When sudo asks for it, take it from the vault (its Copy) and paste it at
+  sudo's password prompt. Agents run as the same user, so a password left
+  in a message, a file or a chat could reach them. The owner's sudo rule
+  remembers nothing (timestamp_timeout=0): each sudo asks again, and one
+  entered password never lets a later sudo pass.
 
 The agents' switch
   On: agents that aren't fenced run real sudo with no password and no card

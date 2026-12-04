@@ -1,38 +1,52 @@
 #!/usr/bin/env bash
 # x11-tmpfiles.sh: /tmp/.X11-unix's tmpfiles entry (packaging/linux/k2-x11.conf)
-# is one line, and every installer ships those exact bytes:
+# is one `x` line, and every installer ships those exact bytes:
 #   - the k2-daemon .deb (scripts/package-daemon-deb.sh) installs it to
-#     /usr/lib/tmpfiles.d and its postinst runs systemd-tmpfiles --create;
-#   - the Arch package (packaging/arch/PKGBUILD) installs it there (pacman's
-#     tmpfiles hook makes the folder);
+#     /usr/lib/tmpfiles.d;
+#   - the Arch package (packaging/arch/PKGBUILD) installs it there;
 #   - scripts/install-root-helper.sh carries the same bytes inline (it is
-#     fetched alone) and runs systemd-tmpfiles --create.
-# On Linux it then proves the line with the real systemd-tmpfiles in a temp
-# root, as the runner (no root): systemd's own `D! /tmp/.X11-unix` line plus
-# an age on /tmp (Ubuntu 24.04's 30 days) lets the daily clean remove an
-# empty, old /tmp/.X11-unix (what happened on the fleet, 12-03); with
-# k2-x11.conf beside them the clean keeps it and what is inside it. Fails
-# loudly: on Linux without systemd-tmpfiles it fails, never skips.
+#     fetched alone) and writes them there.
+# On Linux it then proves the line with the real systemd-tmpfiles in temp
+# roots, as the runner (no root; `root` in each temp root's passwd is the
+# runner, so tmpfiles' chowns are no-ops). Each root has Ubuntu 24.04's
+# x11.conf (D! … 10d) and, where said, its tmp.conf age on /tmp (2 s here
+# for 30 days), and /tmp/.X11-unix holds a bound UNIX socket (an X server's)
+# aged 40 days:
+#   1. --clean, no K2 file: the folder is removed (the fleet's bug, 12-03);
+#   2. --clean, K2 file: the folder and the socket stay; other old folders go;
+#   3. --remove at runtime, K2 file: the socket stays (with x11.conf alone;
+#      a plain `D` line here would empty the folder). With Ubuntu's tmp.conf
+#      (`D /tmp`) a runtime --remove empties all of /tmp whatever K2 ships:
+#      the K2 file changes nothing there (3b);
+#   4. boot (--create --remove --boot, as systemd-tmpfiles-setup): x11.conf
+#      still decides (folder made 1777, stale socket emptied, mode fixed),
+#      the same as with no K2 file, and no "Duplicate line" note;
+#   5. K2 Web's hand-made /etc/tmpfiles.d/k2-x11.conf (`d … -`) replaces ours
+#      by name and also keeps the folder through the clean.
+# Fails loudly: on Linux without systemd-tmpfiles or python3 it fails, never
+# skips.
 #
 # Run with: bash tests/packaging/x11-tmpfiles.sh
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 CONF="$ROOT/packaging/linux/k2-x11.conf"
-LINE='D /tmp/.X11-unix 1777 root root -'
+LINE='x /tmp/.X11-unix'
 
 fails=0
 fail() { echo "FAIL: $*" >&2; fails=$((fails + 1)); }
 ok() { echo "ok: $*"; }
 
-# ── the file: exactly one entry ────────────────────────────────────────
+# ── the file: exactly one `x` line ─────────────────────────────────────
 entries="$(grep -v '^[[:space:]]*#' "$CONF" | grep -v '^[[:space:]]*$' || true)"
 if [ "$entries" = "$LINE" ]; then
 	ok "k2-x11.conf has the one line: $LINE"
 else
 	fail "k2-x11.conf entries are not exactly '$LINE': $entries"
 fi
-case "$entries" in *'!'*) fail "a '!' line counts only at boot: the daily clean would remove the folder again" ;; esac
+if printf '%s\n' "$entries" | grep -Eq '^[^xX#[:space:]][^[:space:]]*[[:space:]]+/tmp/\.X11-unix([[:space:]]|$)'; then
+	fail "k2-x11.conf has a create/remove line for /tmp/.X11-unix: it would replace x11.conf's own line (first file wins) and empty the folder on any --remove"
+fi
 
 # ── the installer carries the same bytes ───────────────────────────────
 inline="$(awk "/<<'K2_X11_CONF'\$/{on=1; next} /^K2_X11_CONF\$/{on=0} on" "$ROOT/scripts/install-root-helper.sh")"
@@ -43,16 +57,10 @@ else
 fi
 grep -q 'X11_TMPFILES="/usr/lib/tmpfiles.d/k2-x11.conf"' "$ROOT/scripts/install-root-helper.sh" \
 	|| fail "install-root-helper.sh doesn't write /usr/lib/tmpfiles.d/k2-x11.conf"
-grep -q 'systemd-tmpfiles --create "\$X11_TMPFILES"' "$ROOT/scripts/install-root-helper.sh" \
-	|| fail "install-root-helper.sh doesn't run systemd-tmpfiles --create on it"
 
 # ── the .deb and the Arch package install it ───────────────────────────
 grep -q 'packaging/linux/k2-x11.conf" "\$PKGROOT/usr/lib/tmpfiles.d/k2-x11.conf"' "$ROOT/scripts/package-daemon-deb.sh" \
 	|| fail "the .deb doesn't install packaging/linux/k2-x11.conf to /usr/lib/tmpfiles.d"
-grep -q 'systemd-tmpfiles --create /usr/lib/tmpfiles.d/k2-x11.conf' "$ROOT/scripts/package-daemon-deb.sh" \
-	|| fail "the .deb's postinst doesn't run systemd-tmpfiles --create on it"
-grep -q 'cat > "\$PKGROOT/DEBIAN/postinst"' "$ROOT/scripts/package-daemon-deb.sh" \
-	|| fail "the .deb has no postinst"
 grep -q 'packaging/linux/k2-x11.conf" \\' "$ROOT/packaging/arch/PKGBUILD" \
 	&& grep -q '"${pkgdir}/usr/lib/tmpfiles.d/k2-x11.conf"' "$ROOT/packaging/arch/PKGBUILD" \
 	|| fail "the Arch package doesn't install packaging/linux/k2-x11.conf to /usr/lib/tmpfiles.d"
@@ -65,66 +73,86 @@ if [ "$(uname -s)" != "Linux" ]; then
 	exit 0
 fi
 command -v systemd-tmpfiles >/dev/null 2>&1 || { fail "systemd-tmpfiles is not installed on this Linux box"; exit 1; }
+command -v python3 >/dev/null 2>&1 || { fail "python3 (to bind a UNIX socket) is not installed on this Linux box"; exit 1; }
+systemd-tmpfiles --version | head -1
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/k2-x11-tmpfiles.XXXXXX")"
 trap 'rm -rf "$WORK"' EXIT
 
-# A root with Ubuntu 24.04's shape: tmp.conf ages /tmp (2 s here, for
-# the test, instead of 30 days), and systemd's x11.conf.
+# box <k2: none|ours|D> <tmp.conf: 1|0>: a temp root; prints its path.
 box() {
-	local r="$1"
+	local r; r="$(mktemp -d "$WORK/r.XXXXXX")"
 	mkdir -p "$r/usr/lib/tmpfiles.d" "$r/etc/tmpfiles.d" "$r/tmp/.X11-unix" "$r/tmp/other-old-folder"
 	chmod 1777 "$r/tmp" "$r/tmp/.X11-unix"
-	# `root` resolved inside the temp root, never through this box's NSS.
-	printf 'root:x:0:0:root:/root:/bin/sh\n' >"$r/etc/passwd"
-	printf 'root:x:0:\n' >"$r/etc/group"
-	printf 'D /tmp 1777 root root 2s\n' >"$r/usr/lib/tmpfiles.d/tmp.conf"
-	printf 'D! /tmp/.X11-unix 1777 root root 10d\n' >"$r/usr/lib/tmpfiles.d/x11.conf"
+	printf 'root:x:%s:%s:root:/root:/bin/sh\n' "$(id -u)" "$(id -g)" >"$r/etc/passwd"
+	printf 'root:x:%s:\n' "$(id -g)" >"$r/etc/group"
+	[ "$2" = 1 ] && printf 'D /tmp 1777 root root 2s\n' >"$r/usr/lib/tmpfiles.d/tmp.conf"
+	# Ubuntu 24.04's /usr/lib/tmpfiles.d/x11.conf (systemd 255), its lines.
+	printf '%s\n' 'D! /tmp/.X11-unix 1777 root root 10d' 'D! /tmp/.ICE-unix 1777 root root 10d' \
+		'D! /tmp/.XIM-unix 1777 root root 10d' 'D! /tmp/.font-unix 1777 root root 10d' \
+		'r! /tmp/.X[0-9]*-lock' >"$r/usr/lib/tmpfiles.d/x11.conf"
+	case "$1" in
+		ours) cp "$CONF" "$r/usr/lib/tmpfiles.d/k2-x11.conf" ;;
+		D) printf 'D /tmp/.X11-unix 1777 root root -\n' >"$r/usr/lib/tmpfiles.d/k2-x11.conf" ;;
+		none) ;;
+	esac
+	python3 -c 'import socket,sys; socket.socket(socket.AF_UNIX).bind(sys.argv[1])' "$r/tmp/.X11-unix/X100"
+	touch -h -d '40 days ago' "$r/tmp/.X11-unix/X100" "$r/tmp/.X11-unix" "$r/tmp/other-old-folder"
+	echo "$r"
 }
-
-clean() {
-	# Past the age, then the daily clean (systemd-tmpfiles-clean.service).
-	sleep 4
-	systemd-tmpfiles --root="$1" --clean >"$WORK/clean.log" 2>&1 || {
-		cat "$WORK/clean.log" >&2
-		fail "systemd-tmpfiles --clean exited non-zero"
-	}
+run() { # run <root> <tmpfiles args…>: output kept in $WORK/out
+	local r="$1"; shift
+	systemd-tmpfiles --root="$r" "$@" >"$WORK/out" 2>&1 || true
 }
+dir() { [ -d "$1/tmp/.X11-unix" ] && echo y || echo n; }
+sock() { [ -S "$1/tmp/.X11-unix/X100" ] && echo y || echo n; }
 
-# 1. Without k2-x11.conf: the clean removes the empty, old folder.
-A="$WORK/without"
-box "$A"
-clean "$A"
-if [ -e "$A/tmp/.X11-unix" ]; then
-	fail "the reproduction failed: /tmp/.X11-unix survived the clean without k2-x11.conf (is this systemd's behaviour still?)"
-else
-	ok "without k2-x11.conf the daily clean removes /tmp/.X11-unix (the fleet's bug)"
-fi
-[ ! -e "$A/tmp/other-old-folder" ] || fail "the clean didn't run (another old folder is still there)"
+# 1. --clean, no K2 file: the folder is removed (the reproduction).
+r="$(box none 1)"; sleep 3; run "$r" --clean
+if [ "$(dir "$r")" = n ]; then ok "case 1 (--clean, no K2 file): the daily clean removes /tmp/.X11-unix (the fleet's bug)"
+else fail "case 1 (--clean, no K2 file): the reproduction failed: /tmp/.X11-unix survived (is this systemd's behaviour still?)"; fi
+[ ! -e "$r/tmp/other-old-folder" ] || fail "case 1: the clean didn't run (another old folder is still there)"
 
-# 2. With k2-x11.conf: the folder and an old socket file in it stay.
-B="$WORK/with"
-box "$B"
-cp "$CONF" "$B/usr/lib/tmpfiles.d/k2-x11.conf"
-: >"$B/tmp/.X11-unix/X100"
-touch -d '40 days ago' "$B/tmp/.X11-unix/X100" "$B/tmp/.X11-unix"
-clean "$B"
-if [ -d "$B/tmp/.X11-unix" ] && [ -e "$B/tmp/.X11-unix/X100" ]; then
-	ok "with k2-x11.conf the daily clean keeps /tmp/.X11-unix and what is in it"
-else
-	fail "with k2-x11.conf the clean still removed /tmp/.X11-unix (or its contents)"
-fi
-[ ! -e "$B/tmp/other-old-folder" ] || fail "the clean didn't run (another old folder is still there)"
+# 2. --clean, K2 file: the folder and its socket stay.
+r="$(box ours 1)"; sleep 3; run "$r" --clean
+if [ "$(dir "$r")$(sock "$r")" = yy ]; then ok "case 2 (--clean, K2 file): /tmp/.X11-unix and its socket stay"
+else fail "case 2 (--clean, K2 file): the clean removed /tmp/.X11-unix or its socket (dir=$(dir "$r") socket=$(sock "$r"))"; fi
+[ ! -e "$r/tmp/other-old-folder" ] || fail "case 2: the clean didn't run (another old folder is still there)"
 
-# 3. An administrator's /etc copy with the same name (K2 Web's hand fix,
-# `d … -`) overrides ours and also keeps it.
-C="$WORK/etc-copy"
-box "$C"
-cp "$CONF" "$C/usr/lib/tmpfiles.d/k2-x11.conf"
-printf 'd /tmp/.X11-unix 1777 root root -\n' >"$C/etc/tmpfiles.d/k2-x11.conf"
-clean "$C"
-[ -d "$C/tmp/.X11-unix" ] && ok "an /etc/tmpfiles.d/k2-x11.conf override keeps it too" \
-	|| fail "with K2 Web's /etc override the clean removed /tmp/.X11-unix"
+# 3. --remove at runtime (no --boot), K2 file, x11.conf alone: the socket stays.
+r="$(box ours 0)"; run "$r" --remove
+if [ "$(dir "$r")$(sock "$r")" = yy ]; then ok "case 3 (--remove, K2 file): a live X socket stays"
+else fail "case 3 (--remove, K2 file): --remove emptied /tmp/.X11-unix (dir=$(dir "$r") socket=$(sock "$r")): a create line in k2-x11.conf deletes live X sockets"; fi
+# 3b. With Ubuntu's tmp.conf a runtime --remove empties /tmp whatever K2 ships.
+r1="$(box none 1)"; run "$r1" --remove
+r2="$(box ours 1)"; run "$r2" --remove
+if [ "$(dir "$r1")$(sock "$r1")" = "$(dir "$r2")$(sock "$r2")" ]; then
+	ok "case 3b (--remove with Ubuntu's tmp.conf): the K2 file changes nothing (stock: dir=$(dir "$r1") socket=$(sock "$r1"))"
+else fail "case 3b (--remove with Ubuntu's tmp.conf): the K2 file changed the outcome (stock $(dir "$r1")$(sock "$r1"), with ours $(dir "$r2")$(sock "$r2"))"; fi
+
+# 4. Boot: x11.conf still decides, as with no K2 file, and no duplicate note.
+boot_case() { # boot_case <k2>: prints "<dir><socket> <mode> <duplicate-note y/n>"
+	local r; r="$(box "$1" 0)"
+	chmod 0755 "$r/tmp/.X11-unix"
+	run "$r" --create --remove --boot
+	printf '%s%s %s %s\n' "$(dir "$r")" "$(sock "$r")" "$(stat -c %a "$r/tmp/.X11-unix" 2>/dev/null || echo -)" \
+		"$(grep -qi 'duplicate line' "$WORK/out" && echo y || echo n)"
+}
+stock="$(boot_case none)"; ours="$(boot_case ours)"
+if [ "$stock" = "yn 1777 n" ] && [ "$ours" = "$stock" ]; then
+	ok "case 4 (boot): x11.conf still makes, empties and fixes the folder (1777), as with no K2 file; no duplicate-line note"
+else fail "case 4 (boot): stock gives '$stock', with the K2 file '$ours' (want 'yn 1777 n' for both)"; fi
+r="$(box ours 0)"; rm -rf "$r/tmp/.X11-unix"; run "$r" --create --boot
+[ "$(dir "$r")" = y ] && [ "$(stat -c %a "$r/tmp/.X11-unix")" = 1777 ] \
+	&& ok "case 4b (boot, folder missing): x11.conf makes it 1777" \
+	|| fail "case 4b (boot, folder missing): x11.conf didn't make /tmp/.X11-unix 1777"
+
+# 5. K2 Web's /etc copy with the same name (`d … -`) replaces ours and keeps it too.
+r="$(box ours 1)"
+printf 'd /tmp/.X11-unix 1777 root root -\n' >"$r/etc/tmpfiles.d/k2-x11.conf"
+sleep 3; run "$r" --clean
+[ "$(dir "$r")" = y ] && ok "case 5: an /etc/tmpfiles.d/k2-x11.conf override (K2 Web's) keeps it too" \
+	|| fail "case 5: with K2 Web's /etc override the clean removed /tmp/.X11-unix"
 
 [ "$fails" -eq 0 ] || { echo "$fails failure(s)" >&2; exit 1; }
 echo "x11-tmpfiles: all passed"

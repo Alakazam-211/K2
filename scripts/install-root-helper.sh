@@ -45,11 +45,11 @@
 #      `visudo -c`. A daemon rolled back below 0.45.4 loses mail restarts
 #      and `k2 db` until it updates again.
 #  4c. Writes /usr/lib/tmpfiles.d/k2-x11.conf (root:root 0644, fixed
-#      bytes, the same as packaging/linux/k2-x11.conf) and runs
-#      `systemd-tmpfiles --create` on it: /tmp/.X11-unix (root's, 1777) for
-#      the virtual desktop's Xvfb, made from boot and kept through the
-#      daily tmp clean. A box without systemd-tmpfiles skips the create;
-#      the daemon asks the root helper for the folder at desktop start.
+#      bytes, the same as packaging/linux/k2-x11.conf): one `x` line that
+#      keeps /tmp/.X11-unix out of the daily tmp clean. It makes nothing;
+#      systemd's x11.conf makes the folder at boot, and the daemon asks the
+#      root helper for it (desktop x11-dir) when a desktop starts and it is
+#      missing.
 #   0. Before any of that: a daemon older than 0.45.4 (asked for with
 #      --version, or the running one's /boot-status) does not know the
 #      root helper — the install refuses and changes nothing.
@@ -487,24 +487,24 @@ X11_TMPFILES="/usr/lib/tmpfiles.d/k2-x11.conf"
 X11_TMPFILES_DEST="${DEST_ROOT}${X11_TMPFILES}"
 X11_CANDIDATE="$TMP/k2-x11.conf"
 cat >"$X11_CANDIDATE" <<'K2_X11_CONF'
-# /usr/lib/tmpfiles.d/k2-x11.conf: the folder every X server makes its
-# socket in, for K2's virtual desktops on a Linux server (Xvfb runs as the
-# daemon's own user and can't make it).
+# /usr/lib/tmpfiles.d/k2-x11.conf: keep /tmp/.X11-unix, the folder every X
+# server makes its socket in (K2's virtual desktops on a Linux server), out
+# of systemd-tmpfiles' age-based clean. Nothing else.
 #
-# systemd's own x11.conf has `D! /tmp/.X11-unix ...`. The `!` makes that
-# line count only at boot, so the daily systemd-tmpfiles-clean (on Ubuntu
-# 24.04: /tmp entries unused for 30 days) treats the folder as any other
-# old, empty folder in /tmp and removes it. This line has no `!` and no
-# age: the folder is made at boot (and emptied then, as systemd's line
-# does), and the daily clean leaves it and what is in it alone. It sorts
-# before x11.conf, so systemd logs a duplicate-line note for x11.conf's
-# entry at boot; that is expected.
+# systemd's own x11.conf stays in charge of the folder: its
+# `D! /tmp/.X11-unix 1777 root root 10d` makes it, and empties it, at boot
+# only. Because of the `!`, the daily clean doesn't count that line, so on
+# Ubuntu 24.04 (tmp.conf: `D /tmp 1777 root root 30d`) the folder is aged
+# like any other in /tmp and removed once it has sat unused for 30 days.
+# An `x` line only excludes the path from cleaning: no create, no remove,
+# no mode or owner, and no duplicate of x11.conf's line. When the folder is
+# missing at runtime, the daemon asks the root helper for it
+# (desktop x11-dir) when a desktop starts.
 #
-# A copy in /etc/tmpfiles.d with the same name wins over this one.
-# Installed by the k2-daemon .deb (postinst runs systemd-tmpfiles --create
-# on it), the Arch package (pacman's tmpfiles hook) and
+# A copy in /etc/tmpfiles.d with the same name replaces this one.
+# Installed by the k2-daemon .deb, the Arch package and
 # install-root-helper.sh. tests/packaging/x11-tmpfiles.sh keeps them equal.
-D /tmp/.X11-unix 1777 root root -
+x /tmp/.X11-unix
 K2_X11_CONF
 X11_RESULT="unchanged"
 [ ! -L "$X11_TMPFILES_DEST" ] || die "$X11_TMPFILES is a symlink — refusing"
@@ -515,13 +515,6 @@ if ! { [ -f "$X11_TMPFILES_DEST" ] && cmp -s "$X11_CANDIDATE" "$X11_TMPFILES_DES
 	install -m 0644 -o root -g root "$X11_CANDIDATE" "$STAGE"
 	mv -f "$STAGE" "$X11_TMPFILES_DEST"
 	X11_RESULT="written"
-fi
-if [ -z "$DEST_ROOT" ] && command -v systemd-tmpfiles >/dev/null 2>&1; then
-	if systemd-tmpfiles --create "$X11_TMPFILES" >/dev/null 2>&1; then
-		X11_RESULT="$X11_RESULT; /tmp/.X11-unix made"
-	else
-		X11_RESULT="$X11_RESULT; WARNING: systemd-tmpfiles --create failed (the daemon asks the root helper for /tmp/.X11-unix when a desktop starts)"
-	fi
 fi
 
 # ── 5. /etc/sudoers.d/k2-root-helper (0440, visudo-checked) ─────────

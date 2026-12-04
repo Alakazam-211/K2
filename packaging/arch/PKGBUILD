@@ -215,9 +215,8 @@ package() {
         "${pkgdir}/usr/lib/systemd/user/k2-daemon-home.service"
     install -Dm644 "${srcdir}/k2.desktop" \
         "${pkgdir}/usr/share/applications/k2.desktop"
-    # /tmp/.X11-unix for the virtual desktop, kept through the daily tmp
-    # clean (packaging/linux/k2-x11.conf says why). pacman's systemd-tmpfiles
-    # hook makes it at install.
+    # Keeps /tmp/.X11-unix (the virtual desktop's) out of the daily tmp
+    # clean (packaging/linux/k2-x11.conf says why). It makes nothing.
     install -Dm644 "${tree}/packaging/linux/k2-x11.conf" \
         "${pkgdir}/usr/lib/tmpfiles.d/k2-x11.conf"
 

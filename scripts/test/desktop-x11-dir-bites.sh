@@ -43,9 +43,10 @@ bite() {
     cp "$TMP/bite.bak" "$file"
 }
 
-# shbite <name> <file> <old> <new> <script>: the same for a shell test.
+# shbite <name> <file> <old> <new> <script> [must-say]: the same for a shell
+# test; with must-say, it is caught only if the failing run prints that.
 shbite() {
-    local name="$1" file="$2" old="$3" new="$4" script="$5"
+    local name="$1" file="$2" old="$3" new="$4" script="$5" must="${6:-}"
     case "$name" in *"${BITES:-}"*) ;; *) return ;; esac
     cp "$file" "$TMP/bite.bak"
     if ! break_line "$file" "$old" "$new"; then
@@ -53,6 +54,8 @@ shbite() {
     fi
     if bash "$script" >"$TMP/bite.log" 2>&1; then
         echo "BITE $name: NOT caught (the test still passes)"; fail=$((fail + 1))
+    elif [ -n "$must" ] && ! grep -qF -- "$must" "$TMP/bite.log"; then
+        echo "BITE $name: NOT caught by '$must' (it failed elsewhere)"; grep -E "FAIL" "$TMP/bite.log" | head -3 | sed 's/^/    /'; fail=$((fail + 1))
     else
         echo "BITE $name: caught"; grep -E "FAIL|fail" "$TMP/bite.log" | head -3 | sed 's/^/    /'; pass=$((pass + 1))
     fi
@@ -140,20 +143,18 @@ bite "daemon: a 24 helper is asked" "$D" \
     "the_x11_folder_is_asked_for_only_from_a_25_helper" k2-daemon
 
 # ── packaging (packaging/linux/k2-x11.conf and its installers) ─────────
-shbite "pkg: the entry counts only at boot (D!)" packaging/linux/k2-x11.conf \
-    "D /tmp/.X11-unix 1777 root root -" "D! /tmp/.X11-unix 1777 root root -" tests/packaging/x11-tmpfiles.sh
-shbite "pkg: the entry ages its folder (10d)" packaging/linux/k2-x11.conf \
-    "D /tmp/.X11-unix 1777 root root -" "D /tmp/.X11-unix 1777 root root 10d" tests/packaging/x11-tmpfiles.sh
+shbite "pkg: the old D line (empties live X sockets on --remove)" packaging/linux/k2-x11.conf \
+    "x /tmp/.X11-unix" "D /tmp/.X11-unix 1777 root root -" tests/packaging/x11-tmpfiles.sh "FAIL: case 3 (--remove, K2 file)"
+shbite "pkg: no exclusion line (the clean removes the folder)" packaging/linux/k2-x11.conf \
+    "x /tmp/.X11-unix" "# x /tmp/.X11-unix" tests/packaging/x11-tmpfiles.sh "FAIL: case 2 (--clean, K2 file)"
 shbite "pkg: the .deb doesn't ship it" scripts/package-daemon-deb.sh \
     "install -D -m 0644 \"\$PROJECT_DIR/packaging/linux/k2-x11.conf\" \"\$PKGROOT/usr/lib/tmpfiles.d/k2-x11.conf\"" "" tests/packaging/x11-tmpfiles.sh
-shbite "pkg: the .deb doesn't make it at install" scripts/package-daemon-deb.sh \
-    "    systemd-tmpfiles --create /usr/lib/tmpfiles.d/k2-x11.conf || true" "    true" tests/packaging/x11-tmpfiles.sh
 shbite "pkg: the Arch package doesn't ship it" packaging/arch/PKGBUILD \
     "        \"\${pkgdir}/usr/lib/tmpfiles.d/k2-x11.conf\"" "        \"\${pkgdir}/usr/lib/k2/k2-x11.conf\"" tests/packaging/x11-tmpfiles.sh
 shbite "pkg: the installer's copy drifts" scripts/install-root-helper.sh \
-    "D /tmp/.X11-unix 1777 root root -
-K2_X11_CONF" "D! /tmp/.X11-unix 1777 root root -
-K2_X11_CONF" tests/packaging/x11-tmpfiles.sh
+    "x /tmp/.X11-unix
+K2_X11_CONF" "D /tmp/.X11-unix 1777 root root -
+K2_X11_CONF" tests/packaging/x11-tmpfiles.sh "differs from packaging/linux/k2-x11.conf"
 shbite "pkg: the installer doesn't write it" scripts/install-root-helper.sh \
     "	mv -f \"\$STAGE\" \"\$X11_TMPFILES_DEST\"" "	rm -f \"\$STAGE\"" tests/cli/install_root_helper.sh
 

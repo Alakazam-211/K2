@@ -145,6 +145,7 @@ export default function TourLayer(): React.JSX.Element | null {
   const index = useTourRunner((s) => s.index)
   const count = useTourRunner((s) => s.steps.length)
   const step = useTourRunner((s) => currentTourStep(s))
+  const surfaceUp = useTourRunner((s) => s.surfaceUp)
   const reduced = useReducedMotion()
   const active = status === 'running' && step !== null
   const shown = active && phase === 'shown' && target !== null
@@ -222,7 +223,7 @@ export default function TourLayer(): React.JSX.Element | null {
 
   // Esc while a step is still looking for its target (the callout, which
   // owns Esc otherwise, isn't up then).
-  useDialogCancel(active && !ready ? stopTour : undefined, false, { pressOutside: false })
+  useDialogCancel(active && !ready && !surfaceUp ? stopTour : undefined, false, { pressOutside: false })
 
   // The tour ended (Stop, Done, Zen): fade the dim out from its last frame.
   useEffect(() => {
@@ -341,6 +342,7 @@ export default function TourLayer(): React.JSX.Element | null {
           onNext={onNext}
           onBack={onBack}
           onStop={onStop}
+          surfaceUp={surfaceUp}
         />
       )}
     </>

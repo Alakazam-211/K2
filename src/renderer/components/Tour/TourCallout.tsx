@@ -60,10 +60,13 @@ export interface TourCalloutProps {
   onNext: () => void
   onBack: () => void
   onStop: () => void
+  /** The step's own surface is up (a menu, Help, the profile panel): Esc
+   *  is that surface's, so the callout leaves the Esc stack meanwhile. */
+  surfaceUp?: boolean
 }
 
 export function TourCallout(props: TourCalloutProps): React.JSX.Element {
-  const { copy, n, of, nextStep, ring, target, stepKey, reduced, onNext, onBack, onStop } = props
+  const { copy, n, of, nextStep, ring, target, stepKey, reduced, onNext, onBack, onStop, surfaceUp = false } = props
   const ref = useRef<HTMLDivElement>(null)
   const id = useId()
   const calloutId = `tour-callout-${id}`
@@ -74,7 +77,9 @@ export function TourCallout(props: TourCalloutProps): React.JSX.Element {
   const [pos, setPos] = useState<{ left: number; top: number; side: CalloutSide } | null>(null)
 
   useBrowserOverlay({ active: true, ref, kind: 'popover' })
-  const cancel = useDialogCancel(onStop, false, { pressOutside: false })
+  // Esc is Stop tour, except while the step's own surface is up: then the
+  // surface's Esc closes it and the step moves on as designed.
+  const cancel = useDialogCancel(surfaceUp ? undefined : onStop, false, { pressOutside: false })
 
   // Place it against the ring, once measured (and again as the ring moves).
   useLayoutEffect(() => {

@@ -25,6 +25,7 @@ import {
   __setTourDepsForTests,
   currentTourStep,
   startTour,
+  tick,
   useTourRunner,
 } from '@/lib/tours/runner'
 import type { Tour, TourContext } from '@/lib/tours/types'
@@ -275,6 +276,64 @@ describe('the callout', () => {
     expect(useTourRunner.getState().status).toBe('stopped')
     expect(client.stop).toHaveBeenCalledWith('t', 0)
     expect(screen.queryByTestId('tour-callout')).toBeNull()
+  })
+
+  describe('Esc while the step’s own surface is open', () => {
+    const MENU = '[data-testid="usage-menu"]'
+    const SURFACE: Tour = {
+      id: 't',
+      steps: [
+        { id: 'u', target: 'u', copy: 'Usage. Open it, then close it to go on.', advance: { appearsThenGone: MENU }, opened: MENU },
+        { id: 'b', target: 'b', copy: 'Next part.', advance: 'next' },
+      ],
+    }
+    /** A popover that closes on its own Esc (a bubble listener, as the
+     *  Usage menu's anchored-menu hook has). */
+    function openMenu(): () => void {
+      const menu = document.createElement('div')
+      menu.setAttribute('data-testid', 'usage-menu')
+      place(menu, { left: 90, top: 40, width: 200, height: 100 })
+      document.body.appendChild(menu)
+      const onKey = (e: KeyboardEvent): void => {
+        if (e.key === 'Escape') menu.remove()
+      }
+      window.addEventListener('keydown', onKey)
+      return () => window.removeEventListener('keydown', onKey)
+    }
+
+    it('goes to the surface, which closes; the step then moves on and the tour keeps running', async () => {
+      anchor('u')
+      anchor('b')
+      render(<TourLayer />)
+      await begin(SURFACE)
+      const off = openMenu()
+      act(() => tick())
+      expect(useTourRunner.getState().surfaceUp).toBe(true)
+      act(() => {
+        fireEvent.keyDown(screen.getByTestId('tour-callout'), { key: 'Escape' })
+      })
+      off()
+      expect(document.querySelector(MENU)).toBeNull()
+      expect(useTourRunner.getState().status).toBe('running')
+      expect(client.stop).not.toHaveBeenCalled()
+      act(() => tick())
+      expect(currentTourStep()?.id).toBe('b')
+      expect(useTourRunner.getState().surfaceUp).toBe(false)
+    })
+
+    it('with the surface closed, Esc is Stop tour again', async () => {
+      anchor('u')
+      anchor('b')
+      render(<TourLayer />)
+      await begin(SURFACE)
+      act(() => tick())
+      expect(useTourRunner.getState().surfaceUp).toBe(false)
+      act(() => {
+        fireEvent.keyDown(screen.getByTestId('tour-callout'), { key: 'Escape' })
+      })
+      expect(useTourRunner.getState().status).toBe('stopped')
+      expect(client.stop).toHaveBeenCalledWith('t', 0)
+    })
   })
 
   it('a press on the ringed control does not stop the tour', async () => {

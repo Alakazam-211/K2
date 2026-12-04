@@ -64,6 +64,9 @@ export interface TourRunnerState {
   target: HTMLElement | null
   /** Bumped each time a step opens (the overlay's arrival motion). */
   stepKey: number
+  /** The step's own surface (a menu, Help, the profile panel) is on screen:
+   *  Esc is that surface's to close, not Stop tour (`stepSurface`). */
+  surfaceUp: boolean
 }
 
 const IDLE: Omit<TourRunnerState, 'stepKey'> = {
@@ -73,6 +76,7 @@ const IDLE: Omit<TourRunnerState, 'stepKey'> = {
   status: 'stopped',
   phase: 'seeking',
   target: null,
+  surfaceUp: false,
 }
 
 export const useTourRunner = create<TourRunnerState>(() => ({ ...IDLE, stepKey: 0 }))
@@ -159,8 +163,27 @@ function uninstall(): void {
 function enterStep(): void {
   seekStartedAt = deps.now()
   appeared = false
-  set((s) => ({ phase: 'seeking', target: null, stepKey: s.stepKey + 1 }))
+  set((s) => ({ phase: 'seeking', target: null, stepKey: s.stepKey + 1, surfaceUp: false }))
   tick()
+}
+
+/** The surface a step opens, by selector: its `opened`, else what its
+ *  `appearsThenGone` waits on. Null for a step that opens nothing. */
+export function stepSurface(step: TourStep): string | null {
+  if (step.opened) return step.opened
+  const a = step.advance
+  return typeof a === 'object' && 'appearsThenGone' in a ? a.appearsThenGone : null
+}
+
+function noteSurface(step: TourStep): void {
+  const sel = stepSurface(step)
+  let up = false
+  try {
+    up = sel !== null && document.querySelector(sel) !== null
+  } catch {
+    up = false
+  }
+  if (get().surfaceUp !== up) set({ surfaceUp: up })
 }
 
 function conditionMet(step: TourStep): boolean {
@@ -196,6 +219,7 @@ export function tick(): void {
   }
   const step = currentTourStep(s)
   if (!step) return
+  noteSurface(step)
   if (s.phase === 'seeking') {
     const pick = pickTourTarget(step.target)
     if (pick.kind === 'found') {

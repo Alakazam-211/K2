@@ -47,8 +47,8 @@ pub const PROTOCOL_MIN: u32 = 1;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum View {
     /// No valid credential, non-loopback, `bootStatusPublic = ghost`:
-    /// phase + protocol range + instanceId, and (0.47.1) the two sign-in
-    /// features in [`PUBLIC_FEATURES`] only.
+    /// phase + protocol range + instanceId, and (0.47.1) `signInFeatures`
+    /// ([`SIGN_IN_FEATURES`]); never `features`.
     Public,
     /// No valid credential, non-loopback, `bootStatusPublic = compat` (the
     /// 0.46.3 default): the public view plus the five fields old phones and
@@ -152,9 +152,11 @@ struct PublicBody<'a> {
     protocol: u32,
     protocol_min: u32,
     instance_id: &'a str,
-    /// 0.47.1: only the sign-in keys a signed-out phone needs before its
-    /// first login ([`PUBLIC_FEATURES`]); nothing else is advertised here.
-    features: [&'static str; 2],
+    /// 0.47.1: the sign-in keys a signed-out phone needs before its first
+    /// login ([`SIGN_IN_FEATURES`]). Never `features`: a shipped phone keeps
+    /// its previous feature list only when this view has no `features`, and
+    /// would read two keys there as the server's whole list.
+    sign_in_features: [&'static str; 2],
     /// 0.46.20: where another brand's app signs in, only while the Owner's
     /// "Let other brands' apps sign in" is on (`cross_brand_clients`);
     /// absent otherwise, so the body is byte for byte as before.
@@ -182,6 +184,8 @@ struct CompatBody<'a> {
     server_id: Option<String>,
     public_host: Option<String>,
     airgap: AirgapEnabled,
+    /// 0.47.1: as in [`PublicBody`]; `features` above is unchanged.
+    sign_in_features: [&'static str; 2],
     /// 0.46.20: as in [`PublicBody`].
     #[serde(skip_serializing_if = "Option::is_none")]
     sign_in: Option<crate::cross_brand_clients::SignInAdvert>,
@@ -197,7 +201,7 @@ pub(crate) fn body_for(view: View, settings: &k2_core::app_settings::AppSettings
             protocol: PROTOCOL,
             protocol_min: PROTOCOL_MIN,
             instance_id: instance_id(),
-            features: PUBLIC_FEATURES,
+            sign_in_features: SIGN_IN_FEATURES,
             sign_in: crate::cross_brand_clients::advert(settings),
         })
         .expect("serialize public boot-status"),
@@ -212,6 +216,7 @@ pub(crate) fn body_for(view: View, settings: &k2_core::app_settings::AppSettings
             server_id: server_id(),
             public_host: public_host(),
             airgap: AirgapEnabled { enabled: k2_core::airgap::enabled() },
+            sign_in_features: SIGN_IN_FEATURES,
             sign_in: crate::cross_brand_clients::advert(settings),
         })
         .expect("serialize compat boot-status"),
@@ -1171,11 +1176,12 @@ pub const FEATURE_SESSION_END_REASON: &str = "session-end-reason-v1";
 /// one) and answers in the pair reply's shape. Without `device`, unchanged.
 pub const FEATURE_LOGIN_AS_DEVICE: &str = "login-as-device-v1";
 
-/// 0.47.1: the only features the public (ghost) `/boot-status` view lists,
-/// so a signed-out phone knows before its first sign-in that it may ask
-/// for a device session and will be told why a session ended. Every other
-/// feature stays on the compat and full views only.
-pub const PUBLIC_FEATURES: [&str; 2] = [FEATURE_SESSION_END_REASON, FEATURE_LOGIN_AS_DEVICE];
+/// 0.47.1: `signInFeatures` on the public (ghost) and compat `/boot-status`
+/// views, so a signed-out phone knows before its first sign-in that it may
+/// ask for a device session and will be told why a session ended. A field
+/// of its own: those views' `features` stays as before (absent on public,
+/// the whole list on compat), and the full view lists both in `features`.
+pub const SIGN_IN_FEATURES: [&str; 2] = [FEATURE_SESSION_END_REASON, FEATURE_LOGIN_AS_DEVICE];
 
 /// One live Thread stream across rooms (app-room-stream, 0.46.3):
 /// `WS /cli/thread/stream?rooms=all|<ids>` for an App pass (helper, link,
@@ -1965,22 +1971,31 @@ mod tests {
         assert!(!is_session_shaped(&"0a".repeat(31)));
     }
 
-    /// 0.47.1: the public view lists exactly the two sign-in features (and
-    /// both are in the full list too); a reader of the old shape (no
-    /// `features`) parses the new body, and a reader of the new shape parses
-    /// an old server's body as "no features".
+    /// 0.47.1: a signed-out phone learns the two sign-in keys from
+    /// `signInFeatures`, never `features`: a shipped phone (4.3.3, 5.0.0)
+    /// keeps its previous list only when the public view has no `features`,
+    /// and would take two keys there as the server's whole list. The compat
+    /// view's `features` is unchanged (the whole list); the full view lists
+    /// both keys in `features`. A reader of the old shape parses the new
+    /// body, and a reader of the new shape parses an old server's body as
+    /// "no sign-in features".
     #[test]
     fn the_public_view_lists_exactly_the_two_sign_in_features() {
         let s = k2_core::app_settings::AppSettings::default();
         let public: serde_json::Value = serde_json::from_str(&body_for(View::Public, &s)).expect("public json");
-        assert_eq!(public["features"], serde_json::json!(["session-end-reason-v1", "login-as-device-v1"]), "{public}");
+        assert!(public.get("features").is_none(), "no features on the public view: {public}");
+        assert_eq!(public["signInFeatures"], serde_json::json!(["session-end-reason-v1", "login-as-device-v1"]), "{public}");
         let all = features();
-        for k in PUBLIC_FEATURES {
+        for k in SIGN_IN_FEATURES {
             assert!(all.contains(&k), "{k} is in the full list too");
         }
+        let full: serde_json::Value = serde_json::from_str(&body_for(View::Full, &s)).expect("full json");
+        let full_list: Vec<&str> = full["features"].as_array().expect("full features").iter().filter_map(|v| v.as_str()).collect();
+        assert!(full_list.contains(&"session-end-reason-v1") && full_list.contains(&"login-as-device-v1"), "{full_list:?}");
         let compat: serde_json::Value = serde_json::from_str(&body_for(View::Compat, &s)).expect("compat json");
         let compat_list: Vec<&str> = compat["features"].as_array().expect("compat features").iter().filter_map(|v| v.as_str()).collect();
         assert_eq!(compat_list, all, "the compat view keeps the whole list");
+        assert_eq!(compat["signInFeatures"], serde_json::json!(["session-end-reason-v1", "login-as-device-v1"]), "{compat}");
 
         #[derive(serde::Deserialize)]
         #[serde(rename_all = "camelCase")]
@@ -2002,16 +2017,16 @@ mod tests {
             protocol_min: u32,
             instance_id: String,
             #[serde(default)]
-            features: Vec<String>,
+            sign_in_features: Vec<String>,
         }
         let new_body = body_for(View::Public, &s);
         let old: OldPhoneView = serde_json::from_str(&new_body).expect("an old reader parses the new public body");
         assert_eq!(old.view, "public");
         let old_body = r#"{"view":"public","phase":"ready","protocol":1,"protocolMin":1,"instanceId":"abc"}"#;
         let read: NewPhoneView = serde_json::from_str(old_body).expect("a new reader parses an old public body");
-        assert!(read.features.is_empty(), "an old server advertises nothing");
+        assert!(read.sign_in_features.is_empty(), "an old server advertises nothing");
         let read: NewPhoneView = serde_json::from_str(&new_body).expect("new body");
-        assert_eq!(read.features, vec!["session-end-reason-v1", "login-as-device-v1"]);
+        assert_eq!(read.sign_in_features, vec!["session-end-reason-v1", "login-as-device-v1"]);
     }
 
     /// The exact public bytes and the compat key order (§2.2), whatever
@@ -2023,7 +2038,7 @@ mod tests {
         assert_eq!(
             public,
             format!(
-                r#"{{"view":"public","phase":"{}","protocol":1,"protocolMin":1,"instanceId":"{}","features":["session-end-reason-v1","login-as-device-v1"]}}"#,
+                r#"{{"view":"public","phase":"{}","protocol":1,"protocolMin":1,"instanceId":"{}","signInFeatures":["session-end-reason-v1","login-as-device-v1"]}}"#,
                 phase_str(),
                 instance_id()
             )
@@ -2032,13 +2047,14 @@ mod tests {
         let raw = body_for(View::Compat, &s);
         let order: Vec<usize> = [
             "\"view\"", "\"phase\"", "\"protocol\"", "\"protocolMin\"", "\"instanceId\"", "\"version\"",
-            "\"features\"", "\"serverId\"", "\"publicHost\"", "\"airgap\"",
+            "\"features\"", "\"serverId\"", "\"publicHost\"", "\"airgap\"", "\"signInFeatures\"",
         ]
         .iter()
         .map(|k| raw.find(k).unwrap_or_else(|| panic!("{k} missing from {raw}")))
         .collect();
         assert!(order.windows(2).all(|w| w[0] < w[1]), "compat key order: {raw}");
-        assert_eq!(compat.as_object().unwrap().len(), 10, "{raw}");
+        // 0.47.1: the ten keys before it, plus `signInFeatures`.
+        assert_eq!(compat.as_object().unwrap().len(), 11, "{raw}");
         assert_eq!(compat["airgap"].as_object().unwrap().len(), 1, "only airgap.enabled: {raw}");
         assert_eq!(compat["version"], env!("CARGO_PKG_VERSION"));
 

@@ -240,10 +240,13 @@ fn boot_status_says_nothing_while_off_and_names_the_edge_while_on() {
     with_temp_home(|| {
         seed_tunnel("acme");
         let off = k2_core::app_settings::load();
-        let public = body_for(View::Public, &off);
-        assert!(!public.contains("signIn"), "{public}");
-        assert!(!body_for(View::Compat, &off).contains("signIn"));
-        assert!(!body_for(View::Full, &off).contains("signIn"));
+        // The `signIn` key itself (0.47.1's `signInFeatures` is another key).
+        for view in [View::Public, View::Compat, View::Full] {
+            let body = body_for(view, &off);
+            let v: serde_json::Value = serde_json::from_str(&body).expect("json");
+            assert!(v.get("signIn").is_none(), "{view:?}: {body}");
+            assert!(!body.contains("\"signIn\""), "{view:?}: {body}");
+        }
 
         turn_on();
         let on = k2_core::app_settings::load();

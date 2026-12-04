@@ -67,6 +67,20 @@ fn setup() -> Env {
     env
 }
 
+/// The tests in this binary share one database: start each join-link test
+/// from no links, no uses, no join events and no link-joined machine (the
+/// other test's would otherwise show in this one's lists and counts).
+fn forget_join_state() {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    conn.execute_batch(
+        "DELETE FROM compute_join_uses; DELETE FROM compute_join_links; \
+         DELETE FROM compute_events WHERE kind LIKE 'join%'; \
+         UPDATE compute_nodes SET state = 'revoked' WHERE enrolled_by LIKE 'link:%';",
+    )
+    .expect("forget join-link state");
+}
+
 struct Resp {
     status: u16,
     body: String,
@@ -221,6 +235,7 @@ async fn join_links_end_to_end_with_the_real_node_client() {
     // No release to fetch in a test: the build lookup must fail closed.
     std::env::set_var("K2_NODE_RELEASE_BASE", "http://127.0.0.1:9/none");
     let d = test_harness::start(OWNER).await;
+    forget_join_state();
     let port = d.port;
     let base = format!("http://127.0.0.1:{port}");
 
@@ -459,6 +474,7 @@ async fn wrong_codes_are_throttled() {
     let env = setup();
     std::env::set_var("K2_COMPUTE", "1");
     let d = test_harness::start(OWNER).await;
+    forget_join_state();
     let port = d.port;
     let base = format!("http://127.0.0.1:{port}");
     let (good, _, _) = make_link(port, json!({"uses": 5})).await;

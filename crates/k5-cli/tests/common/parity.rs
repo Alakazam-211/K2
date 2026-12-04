@@ -150,7 +150,8 @@ pub fn as_this_brand(text: &str) -> String {
     if product == "K2" && cli == "k2" {
         return text.to_string();
     }
-    let part = |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || "_-./~".contains(c));
+    let part =
+        |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || "_-./~".contains(c));
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
     while i < text.len() {
@@ -929,8 +930,16 @@ impl Rig {
         println!("== {name} (the shell refuses the feed)\n-- bash: {out:?}");
         assert_eq!(out.code, Some(1), "{name}: {out:?}");
         assert_eq!(out.stdout, "", "{name}: {out:?}");
-        assert_eq!(out.stderr, format!("{SHELL_FEED_REFUSAL}\n"), "{name}: {out:?}");
-        assert!(sent.is_empty(), "{name}: the shell sent {} request(s)", sent.len());
+        assert_eq!(
+            out.stderr,
+            format!("{SHELL_FEED_REFUSAL}\n"),
+            "{name}: {out:?}"
+        );
+        assert!(
+            sent.is_empty(),
+            "{name}: the shell sent {} request(s)",
+            sent.len()
+        );
         assert_eq!(tools, "", "{name}: the shell ran a program");
         self.settle(name);
         out

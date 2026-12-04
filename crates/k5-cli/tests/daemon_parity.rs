@@ -430,7 +430,10 @@ fn the_shell_s_words_in_this_brand() {
             "Error: Cannot connect to K2.\n(Connection details: ~/.k2/heartbeat.port)",
             format!("Error: Cannot connect to {p}.\n(Connection details: ~/.k2/heartbeat.port)"),
         ),
-        ("Run 'k2 help-deprecated'", format!("Run '{c} help-deprecated'")),
+        (
+            "Run 'k2 help-deprecated'",
+            format!("Run '{c} help-deprecated'"),
+        ),
         (
             "k2 CLI 0.46.19\nK2 daemon: 0.46.19",
             format!("k2 CLI 0.46.19\n{p} daemon: 0.46.19"),

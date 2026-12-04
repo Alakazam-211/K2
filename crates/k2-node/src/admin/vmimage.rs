@@ -199,7 +199,11 @@ fn dir_at(dir: Option<&OwnedFd>, name: &str) -> Result<OwnedFd, AdminRefusal> {
     Ok(OwnedFd::from(f))
 }
 
-fn id_of(m: &std::fs::Metadata) -> FileId {
+/// A file's identity. Times come from the kernel's coarse clock, so a
+/// file deleted and made again within one tick, the same size, can reuse
+/// the inode number and match. Root never rewrites an image in place
+/// (a new image is a new version folder), and only root writes there.
+pub(crate) fn id_of(m: &std::fs::Metadata) -> FileId {
     FileId {
         dev: m.dev(),
         ino: m.ino(),

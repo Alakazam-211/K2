@@ -45,6 +45,8 @@ pub mod units;
 pub mod update;
 /// The `microvm` wall's ask and plan, root side (pool PRD S2; no KVM yet).
 pub mod vm;
+/// A pool VM's jail and disks, root side (no-follow, fd-relative).
+pub mod vmdisk;
 /// The pool home's signed job grant, root side (PRD §7.2 [K5-15]).
 pub mod vmgrant;
 /// The signed guest image, root side (T12).

@@ -86,7 +86,7 @@ pub(crate) fn turn_on(by: &str, person: &crate::permission::actions::Answerer) -
         core::set_server(&conn, true, by, at).map_err(|e| e.to_string())?;
         core::set_agent(&conn, &ws, true, by, at, &[]).map_err(|e| e.to_string())?;
     }
-    let layer_added = core::ensure_oversight_layer(&ws, &kessel.path, &kessel.name, at)?;
+    let layer_added = core::ensure_oversight_layer(&ws, &kessel.path, &kessel.name, &crate::permission::present::workspace_handle(&ws), at)?;
     k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new("admin_agent.switch", by, format!("setup {ws} on (server on)"), "-", "-", "first-run"));
     super::routes::teach(&ws);
     Ok(Done { workspace_id: ws, org_chart_turned_off, fenced, layer_added })

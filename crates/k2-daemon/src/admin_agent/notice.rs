@@ -165,3 +165,75 @@ pub(crate) fn rule_proposed(me: &AdminAgentCaller, id: i64, text: &str) {
     file(me, me.workspace_id(), &title, &body);
     audit(me, &format!("policy propose {id}"));
 }
+
+// ── the daily summary (C-11.6) ───────────────────────────────────────
+
+/// How often the summary runs, at most.
+pub const DIGEST_EVERY_SECS: i64 = 86_400;
+
+/// One summary for each admin agent that changed anything since its last
+/// one (and at least a day after it): counts by kind and outcome, every
+/// step in `records`. Logged as a `digest` step so the next one starts
+/// there. Off while the server switch is off. Returns how many it filed.
+pub fn digest_once(now: i64) -> usize {
+    if !k2_core::admin_agent::server_on() {
+        return 0;
+    }
+    let admins = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::admin_agent::stored_admin_agents(&conn).unwrap_or_default()
+    };
+    let mut filed = 0;
+    for admin in admins {
+        let steps = {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            k2_core::admin_agent::actions_of(&conn, &admin, None, 500).unwrap_or_default()
+        };
+        let last = steps.iter().find(|s| s.kind == "digest").map(|s| s.at);
+        if last.is_some_and(|at| now - at < DIGEST_EVERY_SECS) {
+            continue;
+        }
+        let since: Vec<&k2_core::admin_agent::Action> = steps.iter().take_while(|s| s.kind != "digest").collect();
+        if since.is_empty() {
+            continue;
+        }
+        let mut counts: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+        for s in &since {
+            let outcome = s.outcome.split(':').next().unwrap_or("");
+            *counts.entry(format!("{} ({outcome})", s.kind)).or_default() += 1;
+        }
+        let agent = super::name_of(&admin);
+        let lines: Vec<String> = counts.iter().map(|(k, n)| format!("- {k}: {n}")).collect();
+        let title = format!("{agent}'s changes since its last summary: {}", since.len());
+        let body = format!(
+            "{PRODUCT_NAME} wrote this, not the agent.\n\nWhat {agent} did or tried since its last summary:\n{}\n\nEvery change, with its reason and what it acted on: `{CLI_NAME} admin-agent records` from its session, or Settings → Workspaces / Agents → {agent} → Permissions. Undo one: `{CLI_NAME} admin-agent undo <change>`.",
+            lines.join("\n")
+        );
+        if let Err(e) = crate::feedback_routes::file_people_notice(&admin, &agent, &title, &body, &[]) {
+            k2_core::log_debug!("ERROR [admin-agent] the daily summary for {admin}: {e}");
+            continue;
+        }
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let _ = k2_core::admin_agent::log_action(&conn, &k2_core::admin_agent::NewAction { admin: &admin, target: &admin, kind: "digest", writer: "digest", outcome: "sent", at: now, ..Default::default() });
+        filed += 1;
+    }
+    filed
+}
+
+/// The daemon's hourly look for a summary that is due, headless.
+pub fn spawn_digest() {
+    std::thread::Builder::new()
+        .name("admin-agent-digest".into())
+        .spawn(|| loop {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+            if k2_core::db::try_shared().is_some() {
+                let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+                digest_once(now);
+            }
+        })
+        .map(|_| ())
+        .unwrap_or_else(|e| k2_core::log_debug!("[admin-agent] could not start the daily summary: {e}"));
+}

@@ -700,6 +700,9 @@ async fn async_main() {
     k2_core::zen::garden_access::set_switch(true);
     // Garden History: the daily 2-year sweep (G29a), headless.
     crate::garden_access::spawn_sweep();
+    // K5 Admin Agent: the owner's daily summary of each admin agent's
+    // changes (off while the server switch is off), headless.
+    crate::admin_agent::notice::spawn_digest();
     // Machines you can use (Settings → Cores → Compute): a node machine tells K2
     // Connect it offers compute and applies one-click enroll offers.
     crate::compute_advertise::spawn();

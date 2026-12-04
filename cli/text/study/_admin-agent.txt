@@ -38,6 +38,23 @@ WHAT GOES TO A PERSON AS A CARD
   a note on it ("recommends Allow" or "recommends Deny"), and the card
   stays open for a person.
 
+WORDS
+  fence             an agent's folder fence: its sessions reach only its own
+                    folder. On is a tightening you may make; off is a person's.
+  call transcripts  "Read call transcripts": an agent reads what was said on
+                    calls. Turning it on needs the person's own consent.
+  anything public   what people outside this server can reach: an App made
+                    public, a guest or public door on an App, a job's network
+                    set public.
+  switches          set takes: permission_cards, general_cards, compute, sim,
+                    desktop, chat_refresh, agents_manage, agents_hire,
+                    projects_manage, gardens_manage, compute_operate,
+                    compute_manage, apps_build, apps_manage_full, app_users,
+                    app_core (--core <core>), org_chart_manage, chat_manage,
+                    vault_manage, voice_transcripts, fence, dns_manage,
+                    mail_manage, db_agent_create, create_connections,
+                    remote_instruct.
+
 WHAT ONLY A PERSON DOES
   - Anything on the admin agent itself, or on another admin agent.
   - Reading or receiving a secret's value.

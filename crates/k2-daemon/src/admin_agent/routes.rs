@@ -488,7 +488,7 @@ fn set_agent(who: &Who, ws: &str, on: bool, ticks: &[String], ingress: Ingress) 
             conn.query_row("SELECT path FROM projects WHERE id = ?1", [ws], |r| r.get::<_, String>(0)).ok()
         };
         if let Some(path) = path {
-            match core::ensure_oversight_layer(ws, &path, &super::name_of(ws), now()) {
+            match core::ensure_oversight_layer(ws, &path, &super::name_of(ws), &crate::permission::present::workspace_handle(ws), now()) {
                 Ok(added) => layer_added = added,
                 Err(e) => k2_core::log_debug!("ERROR [admin-agent] the oversight layer for {ws}: {e}"),
             }

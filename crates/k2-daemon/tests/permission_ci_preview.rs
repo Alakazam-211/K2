@@ -254,16 +254,18 @@ async fn the_ci_preview_card_turns_ci_on_for_the_owner_only() {
     let r = post(port, "/cli/settings/update", &agent, json!({ "ciPreview": true })).await;
     assert_eq!(r.status, 403, "{}", r.body);
     assert_eq!(r.json()["permission"]["command"], ASK, "{}", r.body);
+    // Anything else on the route: the generic card (0.47.1), never "It
+    // can't be requested".
     let r = post(port, "/cli/settings/update", &agent, json!({ "ciPreview": false })).await;
     assert_eq!(r.status, 403, "{}", r.body);
-    assert_eq!(r.json()["permission"]["requestable"], false, "{}", r.body);
+    assert_eq!(r.json()["permission"]["action"], "request.once", "{}", r.body);
     // The cell socket (what an agent's `k2` uses first): the same lines.
     let r = cell(&sock, "POST", "/cli/settings/update", &agent, Some(json!({ "ciPreview": true }))).await;
     assert_eq!((r.status, r.code().as_str()), (403, "owner_only"), "{}", r.body);
     assert_eq!(r.json()["permission"]["command"], ASK, "{}", r.body);
     let r = cell(&sock, "POST", "/cli/settings/update", &agent, Some(json!({ "computePreview": true }))).await;
     assert_eq!(r.status, 403, "{}", r.body);
-    assert_eq!(r.json()["permission"]["requestable"], false, "{}", r.body);
+    assert_eq!(r.json()["permission"]["action"], "request.once", "{}", r.body);
     let r = cell(&sock, "POST", "/cli/ci/run", &agent, Some(json!({}))).await;
     assert_eq!((r.status, r.code().as_str()), (409, "ci_preview_off"), "{}", r.body);
     assert_eq!(r.json()["permission"]["command"], ASK, "{}", r.body);

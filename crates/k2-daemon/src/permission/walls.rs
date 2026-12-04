@@ -11,7 +11,9 @@
 //!   command}`;
 //! - a machine-only refusal (a [`MACHINE_HINTS`] code): `{requestable:false,
 //!   where:"at the machine", hint}` — a plain-text hint, never a card;
-//! - any other 401/403 to a passport: `{requestable:false, where}`.
+//! - any other 401/403 to a passport (0.47.1, [`permission_on_wire`]): the
+//!   generic card `request.once`, or a never row's reason
+//!   (`permission::generic`).
 //!
 //! **Off is today, byte for byte.** Nothing here runs unless
 //! `gate::server_on()`; then only for a valid agent passport whose
@@ -1583,7 +1585,7 @@ fn param_value(from: &ParamFrom, req: &Refused<'_>) -> Option<String> {
 
 /// One `key=value` for the command line: shell-safe words as is, anything
 /// else single-quoted (the CLI prints this verbatim for the agent to run).
-fn shell_word(s: &str) -> String {
+pub(crate) fn shell_word(s: &str) -> String {
     let safe = !s.is_empty()
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'/' | b':' | b'@' | b',' | b'+'));
     if safe {
@@ -1663,7 +1665,27 @@ pub(crate) fn permission_for(req: &Refused<'_>) -> Option<Value> {
         }
         return Some(v);
     }
+    // The map's own view of an unmapped refusal. The wire never sends it
+    // since 0.47.1: [`permission_on_wire`] answers it with the generic card
+    // or a never row's reason.
     Some(to_value(PermissionRefusal::not_requestable(WHERE_DEFAULT)))
+}
+
+/// A machine-only refusal code ([`MACHINE_HINTS`]).
+fn machine_hint(req: &Refused<'_>) -> bool {
+    let code = refusal_code(req.response);
+    MACHINE_HINTS.iter().any(|(c, _)| Some(*c) == code)
+}
+
+/// What the wire sends (0.47.1, the owner 12-04: never "It can't be
+/// requested." by default): a mapped wall or a machine hint as
+/// [`permission_for`] teaches it (specific cards win); any other 401/403 is
+/// `permission::generic`'s: a never row's reason, or the generic card.
+pub(crate) fn permission_on_wire(req: &Refused<'_>) -> Option<Value> {
+    if find_row(req).is_some() || !matches!(req.status, 401 | 403) || machine_hint(req) {
+        return permission_for(req);
+    }
+    Some(super::generic::fallthrough(req))
 }
 
 fn to_value(p: PermissionRefusal) -> Value {
@@ -1713,7 +1735,10 @@ pub(crate) fn teach(
     if !candidate || !body.trim_start().starts_with('{') {
         return None;
     }
-    if !k2_core::permission::gate::enabled_for(workspace_id) {
+    // Admin cards off: today's answer, except (card tiers on) where the
+    // generic card would have been: that one asks to turn them on (0.47.1).
+    let admin_on = k2_core::permission::gate::enabled_for(workspace_id);
+    if !admin_on && !k2_core::permission::gate::tiers_on() {
         return None;
     }
     let response: Value = serde_json::from_str(body).ok()?;
@@ -1732,7 +1757,11 @@ pub(crate) fn teach(
         return None;
     }
     let req = Refused { status: code, method, path, params, body: req_body, response: &response, workspace_id };
-    let p = permission_for(&req)?;
+    if !admin_on {
+        let p = super::generic::admin_off(&req, machine_hint(&req), find_row(&req).is_some())?;
+        return add_permission(body, &p);
+    }
+    let p = permission_on_wire(&req)?;
     add_permission(body, &p)
 }
 
@@ -1902,7 +1931,10 @@ pub(crate) fn cell_gated_body(
     req_body: &[u8],
     workspace_id: &str,
 ) -> Option<String> {
-    if !k2_core::permission::gate::enabled_for(workspace_id) {
+    // Admin cards off: today's text, except (card tiers on) where the
+    // generic card would have been (0.47.1, below).
+    let admin_on = k2_core::permission::gate::enabled_for(workspace_id);
+    if !admin_on && !k2_core::permission::gate::tiers_on() {
         return None;
     }
     // A person's step for ANOTHER workspace: never a card for the agent's
@@ -1927,15 +1959,23 @@ pub(crate) fn cell_gated_body(
                 && own_ws_ok(r, json.as_ref(), workspace_id)
         })
         .max_by_key(|r| r.prefix.len());
+    // No row: the refusal is the body's own `owner_only` (0.47.1: the
+    // generic card's, or a never row's reason).
+    let owner_only = serde_json::json!({"error": {"code": "owner_only"}});
+    if !admin_on {
+        let req = Refused { response: &owner_only, ..req };
+        body["permission"] = super::generic::admin_off(&req, false, row.is_some())?;
+        return Some(body.to_string());
+    }
     let permission = match row {
         Some(r) => {
             // Re-run the generic builder with this row's code as the refusal.
             let WallMatch::Code { code, .. } = r.matches else { unreachable!("filtered to Code rows") };
             let synthetic = serde_json::json!({"error": {"code": code}});
             let req = Refused { response: &synthetic, ..req };
-            permission_for(&req).unwrap_or_else(|| to_value(PermissionRefusal::not_requestable(WHERE_DEFAULT)))
+            permission_on_wire(&req).unwrap_or_else(|| super::generic::fallthrough(&req))
         }
-        None => to_value(PermissionRefusal::not_requestable(WHERE_DEFAULT)),
+        None => super::generic::fallthrough(&Refused { response: &owner_only, ..req }),
     };
     body["permission"] = permission;
     Some(body.to_string())

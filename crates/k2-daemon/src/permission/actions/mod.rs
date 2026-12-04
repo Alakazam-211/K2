@@ -47,6 +47,7 @@
 //! | `isolation_layout.rs` | Agent Isolation M2 B4 | `agent.isolation-layout` (a root-owned scope for every agent session; the owner's, with this computer's owner check) |
 //! | `antigravity_usage.rs` | 0.47.0 | `usage.antigravity-tokens` (+ `-off`), `usage.antigravity-limits` (+ `-on`): the server's two Antigravity usage switches (the owner's) |
 //! | `workspace_resources.rs` | 0.47.0 | `resources.add-other`, `resources.remove-other`, `resources.list-other` (a person pins, unpins or lists a file in another workspace's resources for the agent, once) |
+//! | `request_once.rs` | 0.47.1 | `request.once` (the generic card: a person runs one exact refused request once, as themselves; `permission::generic`) |
 //!
 //! Rules for every `apply` (§6.4, C15): call the Settings route's **entry**
 //! with the answerer as the actor, so the route's own floor check runs
@@ -85,6 +86,7 @@ pub(crate) mod permission_approvers;
 pub(crate) mod postal;
 pub(crate) mod publish;
 pub(crate) mod recording;
+pub(crate) mod request_once;
 pub(crate) mod sew;
 pub(crate) mod switches;
 pub(crate) mod test_guest_rooms;
@@ -253,6 +255,7 @@ pub(crate) fn all() -> Vec<Registered> {
     out.extend(workspace_resources::actions());
     out.extend(antigravity_usage::actions());
     out.extend(own_workspace::actions());
+    out.extend(request_once::actions());
     out
 }
 
@@ -301,6 +304,7 @@ pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
     out.extend(workspace_resources::not_cardable());
     out.extend(antigravity_usage::not_cardable());
     out.extend(own_workspace::not_cardable());
+    out.extend(request_once::not_cardable());
     out
 }
 

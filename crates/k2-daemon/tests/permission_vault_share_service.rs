@@ -87,12 +87,12 @@ async fn the_refusal_teaches_the_card_only_while_both_switches_are_on() {
     let r = post(port, GRANT, &agent, json!({ "name": "PREVIEW_PIN", "to": "service:preview", "envName": "THE_PIN" })).await;
     assert_eq!(r.json()["permission"]["command"], format!("{CLI_NAME} permission request vault.share-service as=env env_name=THE_PIN secret=PREVIEW_PIN service=preview --why \"<what you need it for>\""), "{}", r.body);
 
-    // What a card can't do stays "It can't be requested": a delivery that
-    // never reaches a service, a share with another workspace.
+    // What vault.share-service can't do is the generic card's (0.47.1): a
+    // delivery that never reaches a service, a share with another workspace.
     let r = post(port, GRANT, &agent, json!({ "name": "PREVIEW_PIN", "to": "service:preview", "as": "fetch" })).await;
-    assert_eq!((r.status, r.json()["permission"]["requestable"].clone()), (403, json!(false)), "{}", r.body);
+    assert_eq!((r.status, r.json()["permission"]["action"].clone()), (403, json!("request.once")), "{}", r.body);
     let r = post(port, GRANT, &agent, json!({ "name": "PREVIEW_PIN", "to": format!("ws:{}", other.handle), "as": "env" })).await;
-    assert_eq!((r.status, r.json()["permission"]["requestable"].clone()), (403, json!(false)), "{}", r.body);
+    assert_eq!((r.status, r.json()["permission"]["action"].clone()), (403, json!("request.once")), "{}", r.body);
     // A person is never taught a card.
     let r = post(port, GRANT, OWNER, json!({ "name": "PREVIEW_PIN", "scope": "workspace", "workspace": ws.handle, "to": "service:preview", "as": "file" })).await;
     assert!(r.json().get("permission").is_none(), "{}", r.body);

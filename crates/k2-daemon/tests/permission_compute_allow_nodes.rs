@@ -283,13 +283,13 @@ async fn an_agent_asks_to_add_nodes_to_its_own_list_and_only_those_are_added() {
     }
     assert_eq!(list_of(&a), sorted(&[&la]), "a refusal changes nothing");
 
-    // Not granted to A: refused before any card, and not requestable.
+    // Not granted to A: refused before any allow-nodes card; a person may
+    // run it once for A (the generic card, 0.47.1).
     let r = post(port, SET, &pa, json!({ "add": "pcan-ld" })).await;
     assert_eq!((r.status, r.code()), (403, "allow_nodes_not_granted".to_string()), "{}", r.body);
     let v = r.json();
     assert!(v["error"]["hint"].as_str().unwrap_or("").contains("pcan-ld is not granted to workspace pcan-engine"), "{v}");
-    assert_eq!(v["permission"]["requestable"], false, "{v}");
-    assert!(v["permission"].get("command").is_none(), "{v}");
+    assert_eq!(v["permission"]["action"], "request.once", "{v}");
     // Unknown: a plain not-found, no card.
     let r = post(port, SET, &pa, json!({ "add": "no-such-node" })).await;
     assert_eq!((r.status, r.code()), (404, "node_not_found".to_string()), "{}", r.body);

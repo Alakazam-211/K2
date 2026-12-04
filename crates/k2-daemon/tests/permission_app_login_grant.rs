@@ -70,9 +70,9 @@ async fn the_refusal_teaches_the_login_card_and_the_agent_reads_its_own_apps_log
     assert_eq!(v["permission"]["command"], format!("{CLI_NAME} permission request app.login-grant app=jobs op=add role=viewer user=dana --why \"<what you need it for>\""), "{v}");
     let r = post(port, "/cli/skin/grants/delete", &agent, json!({ "subjectKind": "principal", "subjectId": "dana", "kind": "app", "targetId": "jobs" })).await;
     assert_eq!(r.json()["permission"]["command"], format!("{CLI_NAME} permission request app.login-grant app=jobs op=remove user=dana --why \"<what you need it for>\""), "{}", r.body);
-    // Another kind of grant: not this card.
+    // Another kind of grant: not this card; the generic one (0.47.1).
     let r = post(port, GRANTS, &agent, json!({ "subjectKind": "principal", "subjectId": "dana", "kind": "mailbox", "targetId": "x", "scope": "y" })).await;
-    assert_eq!(r.json()["permission"]["requestable"], json!(false), "{}", r.body);
+    assert_eq!(r.json()["permission"]["action"], json!("request.once"), "{}", r.body);
 
     // The read: its own workspace's Apps only; the owner's list stays the owner's.
     let r = get(port, "/cli/skin/grants/own", &agent, "").await;

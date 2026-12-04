@@ -121,11 +121,12 @@ async fn its_own_apps_login_moves_role_in_place_with_the_switch_and_asks_for_it_
     assert_eq!(r.status, 403, "{}", r.body);
     assert_eq!(login(&finn, &jobs).role_id.as_deref(), Some(editor.as_str()));
 
-    // Another workspace's App's login: still refused, and no card opens it.
+    // Another workspace's App's login: still refused; no App card opens it,
+    // only the generic card a person runs once (0.47.1).
     let theirs_login = login(&erin, &theirs);
     let r = post(port, ROLE, &agent, json!({ "id": theirs_login.id, "role": their_role })).await;
     assert_eq!((r.status, r.code()), (403, "owner_only".to_string()), "{}", r.body);
-    assert_eq!(r.json()["permission"]["requestable"], json!(false), "not requestable: {}", r.body);
+    assert_eq!(r.json()["permission"]["action"], json!("request.once"), "only the generic card: {}", r.body);
 
     // A box login on its own App stays the owner's.
     let boxed = format!("boxed{t}");

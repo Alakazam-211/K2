@@ -70,3 +70,5 @@ pub(crate) mod waiting;
 
 // C · teach
 pub(crate) mod walls;
+/// 0.47.1: the generic card behind the never-list (the walls' fallthrough).
+pub(crate) mod generic;

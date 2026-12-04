@@ -269,6 +269,11 @@ pub(crate) fn answer(
     if reqs.is_empty() {
         return err(409, code::REQUEST_NOT_PENDING, "this card has no open request");
     }
+    // 0.47.1: an agent never approves a card, least of all one its own
+    // workspace raised; nothing is decided.
+    if let Err(r) = super::actions::request_once::refuse_self_approval(params, &reqs) {
+        return r;
+    }
     // The card answer record (prd-permission-card-tiers-v1 §7.4, §9.3): a
     // client that echoes `shownSha256` must have drawn exactly these bytes;
     // a mismatch decides nothing and writes no row.

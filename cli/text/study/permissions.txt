@@ -36,6 +36,17 @@ A hold (exit 2) already made a request the approvers can see in Settings. Asking
 - Each action shows its keys and its approvers.
 - Exactly one match: ask for it. Zero or several: tell your human.
 
+## Any other refusal
+
+A refusal no other card covers ends with the line for the generic card:
+
+    Ask with: k2 permission request request.once ref=rq_… hash=<sha256> --why "<what you need it for>"
+
+- Run it as printed, within 15 minutes. The card shows the person your exact request (method, route, query, body); Allow runs it once, as them. The `[permission:]` turn brings you its answer, with secrets taken out: don't run your command again.
+- A changed request, a second run or a late Allow is refused: run your command again for a new `ref`.
+- A request that carries a secret never becomes a card. Keep the secret in the vault and name it instead.
+- Some things are never cards: a secret you must never hold, a step at a machine, a safety deny list, a person's own tools, or something that isn't a permission at all. That refusal says why in one line.
+
 ## Ask
 
 - `k2 permission request <action> [key=value ...] --why "<one line, at most 200 characters>"`

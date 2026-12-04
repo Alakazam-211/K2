@@ -413,7 +413,10 @@ fn request_as(workspace_id: &str, session_id: &str, body: &Map<String, Value>, a
     };
     let w = present::words(spec, &ctx);
     // A password reset for a box login is the owner's alone (0.46.6).
-    let floor = super::actions::password_reset::floor_for(spec.id, &ctx).unwrap_or(spec.floor);
+    // The generic card (0.47.1) asks the refused route's own floor.
+    let floor = super::actions::password_reset::floor_for(spec.id, &ctx)
+        .or_else(|| super::actions::request_once::floor_for(spec.id, &ctx))
+        .unwrap_or(spec.floor);
     // 0.46.16: who it asks. `--to` names them (each must be able to answer);
     // else the owner's default; else everyone who may answer.
     let named = match super::approvers::parse(body.get("to")) {

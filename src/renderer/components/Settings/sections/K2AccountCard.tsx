@@ -149,6 +149,7 @@ export function K2AccountCard({
       {!session ? (
         <form
           data-settings-id="k2-connect.account-login"
+          data-tour="tunnel-sign-in"
           aria-label={`Sign in to ${ACCOUNT_NAME}`}
           className="divide-y divide-[var(--color-border)]"
           onSubmit={(e) => {

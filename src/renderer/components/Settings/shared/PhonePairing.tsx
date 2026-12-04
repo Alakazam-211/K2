@@ -436,7 +436,7 @@ function PairAgainNote({ username }: { username: string }): React.JSX.Element {
 /** The code on screen: QR, the code, its countdown and the link. */
 function CodePanel({ code, left, onHide }: { code: PairCode; left: number; onHide: () => void }): React.JSX.Element {
   return (
-    <div className="px-4 py-4" data-pair-code="">
+    <div className="px-4 py-4" data-pair-code="" data-tour="phone-pair-code">
       <div className="flex flex-wrap items-start gap-6">
         {code.pairUrl && <PairQr url={code.pairUrl} />}
         <div className="flex-1 min-w-[16rem] space-y-3">
@@ -654,7 +654,7 @@ function PairingCards({ p }: { p: Pairing }): React.JSX.Element {
             ) : undefined
           }
         >
-          <Button variant="accent" className="flex-shrink-0" disabled={!p.canPair} onClick={() => void p.pair()}>
+          <Button variant="accent" className="flex-shrink-0" data-tour="phone-pair" disabled={!p.canPair} onClick={() => void p.pair()}>
             {p.busy ? (p.asksHere ? 'Confirm on this computer…' : 'Making a code…') : 'Pair a phone'}
           </Button>
         </SettingRow>
@@ -980,7 +980,7 @@ function PairingCompact({ p }: { p: Pairing }): React.JSX.Element {
             </p>
           )}
           {target !== '' && (
-            <Button variant="accent" disabled={!p.canPair} onClick={() => void p.pair()}>
+            <Button variant="accent" data-tour="phone-pair" disabled={!p.canPair} onClick={() => void p.pair()}>
               {p.busy ? (p.asksHere ? 'Confirm on this computer…' : 'Making a code…') : 'Pair a phone'}
             </Button>
           )}
@@ -994,7 +994,7 @@ function PairingCompact({ p }: { p: Pairing }): React.JSX.Element {
       )}
 
       {code && (
-        <div className="space-y-2" data-pair-code="">
+        <div className="space-y-2" data-pair-code="" data-tour="phone-pair-code">
           <p className="m-0 type-hint text-[var(--color-text-secondary)]">
             Scan with the phone&apos;s camera, or type the code on the {PRODUCT_NAME} app&apos;s Pair screen. Pairs as{' '}
             <span className="font-mono">{code.user}</span>.

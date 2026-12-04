@@ -18,6 +18,8 @@ import { installGitTools, recheckGitTools } from '@/lib/git-tools'
 import { copyToClipboard } from '@/components/common/chat-copy'
 import { openAgentReportsCard } from '@/stores/agent-reports-card'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { startTunnelGuide } from '@/lib/tours/guide-tunnel'
+import { startPhoneGuide } from '@/lib/tours/guide-phone'
 
 /** `kessel_thread_cos` failed to start the hire; the daemon's reason follows. */
 export const COS_START_FAILED_TEXT = "Couldn't start hiring your Chief of Staff"
@@ -109,10 +111,16 @@ const OPENERS: Record<FirstRunOpens, () => void> = {
   llm_sign_in: () => requestLlmSignIn(),
   agent_reports: () => openAgentReportsCard('row'),
   add_workspace: () => void startAddWorkspace(),
-  tunnel: () => useSettingsStore.getState().openSettings('k2-connect'),
+  // Tunnel and phone: the page, then its short guide once the page draws
+  // (lib/tours/guides).
+  tunnel: () => {
+    useSettingsStore.getState().openSettings('k2-connect')
+    void startTunnelGuide()
+  },
   phone: () => {
     usePhonePairingFocusStore.getState().requestPhonePairingFocus()
     useSettingsStore.getState().openSettings('companion')
+    void startPhoneGuide()
   },
   owner_account_prompt: () => {
     // The prompt shows only in this computer's main window; anywhere else

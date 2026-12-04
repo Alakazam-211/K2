@@ -1058,44 +1058,47 @@ export function K2ConnectSection({
           configured={configured}
           onSignOut={handleSignOut}
           address={
-            <SettingRow
-              settingId="k2-connect.subdomain-list"
-              label="Address"
-              hint={
-                managedByProvider ? (
-                  MANAGED_BY_PROVIDER_HINT
-                ) : subdomains.length === 0 ? (
-                  <>
-                    Your account has no addresses yet. Buy one at{' '}
-                    <a href={ACCOUNT_SITE_URL} target="_blank" rel="noreferrer" data-k2-focus="" className="relative px-0.5 -mx-0.5 text-[var(--color-accent-text)] hover:underline no-drag">
-                      {ACCOUNT_SITE}
-                    </a>
-                    , then come back.
-                  </>
-                ) : running ? (
-                  'The address this server uses. Choosing another moves the tunnel in one step.'
-                ) : (
-                  'The address this server uses on the internet.'
-                )
-              }
-              field={subdomains.length > 0 && !managedByProvider}
-              below={addressBelow}
-            >
-              {subdomains.length > 0 && !managedByProvider ? (
-                <SettingDropdown
-                  value={selectedLabel ?? subdomain ?? ''}
-                  options={subdomainOptions}
-                  // Start EMPTY after sign-in — never pre-fill a default the
-                  // user didn't choose. Picking is what binds the subdomain's
-                  // token into config; a phantom "selected" default let users
-                  // hit Start with no token bound ("tunnel not configured").
-                  placeholder="Choose an address…"
-                  ariaLabel="Address"
-                  fullWidth
-                  onChange={(v) => void handleSubdomainPick(v)}
-                />
-              ) : null}
-            </SettingRow>
+            // The setup row's guide rings this (lib/tours/guide-tunnel).
+            <div data-tour="tunnel-address">
+              <SettingRow
+                settingId="k2-connect.subdomain-list"
+                label="Address"
+                hint={
+                  managedByProvider ? (
+                    MANAGED_BY_PROVIDER_HINT
+                  ) : subdomains.length === 0 ? (
+                    <>
+                      Your account has no addresses yet. Buy one at{' '}
+                      <a href={ACCOUNT_SITE_URL} target="_blank" rel="noreferrer" data-k2-focus="" className="relative px-0.5 -mx-0.5 text-[var(--color-accent-text)] hover:underline no-drag">
+                        {ACCOUNT_SITE}
+                      </a>
+                      , then come back.
+                    </>
+                  ) : running ? (
+                    'The address this server uses. Choosing another moves the tunnel in one step.'
+                  ) : (
+                    'The address this server uses on the internet.'
+                  )
+                }
+                field={subdomains.length > 0 && !managedByProvider}
+                below={addressBelow}
+              >
+                {subdomains.length > 0 && !managedByProvider ? (
+                  <SettingDropdown
+                    value={selectedLabel ?? subdomain ?? ''}
+                    options={subdomainOptions}
+                    // Start EMPTY after sign-in — never pre-fill a default the
+                    // user didn't choose. Picking is what binds the subdomain's
+                    // token into config; a phantom "selected" default let users
+                    // hit Start with no token bound ("tunnel not configured").
+                    placeholder="Choose an address…"
+                    ariaLabel="Address"
+                    fullWidth
+                    onChange={(v) => void handleSubdomainPick(v)}
+                  />
+                ) : null}
+              </SettingRow>
+            </div>
           }
         />
           </>

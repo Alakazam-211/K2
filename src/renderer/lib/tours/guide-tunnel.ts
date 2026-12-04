@@ -1,0 +1,49 @@
+// The guide on the "Link your subdomain" row (Settings → Tunnel), for the
+// owner, as the row is.
+//
+// The page has no free name to pick: the server's address is one bought on
+// the account. So the guide rings the account's sign-in first, then the
+// Address choice it unlocks. Signed in already (the page shows Address),
+// it starts at Address.
+
+import type { Tour, TourContext } from './types'
+import { anyPresent, startGuideWhenReady, tourAnchor } from './guides'
+import { ACCOUNT_NAME } from '@/lib/brand-copy'
+
+export const GUIDE_TUNNEL_ID = 'guide_tunnel'
+
+/** The anchors (K2AccountCard's sign-in form; the Address row). */
+export const TUNNEL_SIGN_IN_ANCHOR = 'tunnel-sign-in'
+export const TUNNEL_ADDRESS_ANCHOR = 'tunnel-address'
+
+/** Every word the guide shows (purpose only; names from the brand). */
+export const GUIDE_TUNNEL_COPY = {
+  signIn: `Your ${ACCOUNT_NAME} account holds the addresses you’ve bought. Sign in to choose this server’s address.`,
+  address:
+    'Choose the address this server uses, from the ones you’ve bought. Your phone and other people reach the server there once the tunnel is on.',
+} as const
+
+const ownerOnly = (ctx: TourContext): boolean => ctx.role === 'owner'
+const addressShown = (): boolean => anyPresent([tourAnchor(TUNNEL_ADDRESS_ANCHOR)])
+
+export function tunnelGuide(): Tour {
+  return {
+    id: GUIDE_TUNNEL_ID,
+    steps: [
+      {
+        id: 'sign-in',
+        target: TUNNEL_SIGN_IN_ANCHOR,
+        copy: GUIDE_TUNNEL_COPY.signIn,
+        // Moves on when the sign-in lands and the Address choice shows.
+        advance: { until: addressShown },
+        when: (ctx) => ownerOnly(ctx) && !addressShown(),
+      },
+      { id: 'address', target: TUNNEL_ADDRESS_ANCHOR, copy: GUIDE_TUNNEL_COPY.address, advance: 'next', when: ownerOnly },
+    ],
+  }
+}
+
+/** Start it once the Tunnel page shows its account part. */
+export function startTunnelGuide(): Promise<boolean> {
+  return startGuideWhenReady(tunnelGuide, [tourAnchor(TUNNEL_SIGN_IN_ANCHOR), tourAnchor(TUNNEL_ADDRESS_ANCHOR)])
+}

@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   load: vi.fn(async () => {}),
   copy: vi.fn(async (_text: string) => {}),
   setAlwaysOnTop: vi.fn(async (_on: boolean) => {}),
+  tunnelGuide: vi.fn(async () => true),
+  phoneGuide: vi.fn(async () => true),
 }))
 
 vi.mock('@tauri-apps/api/window', () => ({
@@ -38,6 +40,8 @@ vi.mock('@/stores/toast', () => ({ useToastStore: { getState: () => ({ addToast:
 vi.mock('@/stores/first-run', () => ({
   useFirstRunStore: { getState: () => ({ startChiefOfStaff: h.startChiefOfStaff, load: h.load }) },
 }))
+vi.mock('@/lib/tours/guide-tunnel', () => ({ startTunnelGuide: () => h.tunnelGuide() }))
+vi.mock('@/lib/tours/guide-phone', () => ({ startPhoneGuide: () => h.phoneGuide() }))
 vi.mock('@/components/common/chat-copy', () => ({ copyToClipboard: (t: string) => h.copy(t) }))
 vi.mock('@/lib/daemon-cli', () => ({
   daemonCliGet: vi.fn(),
@@ -63,6 +67,8 @@ import { useOwnerAccountPromptReopenStore } from '@/stores/owner-account-prompt-
 
 beforeEach(() => {
   h.openSettings.mockReset()
+  h.tunnelGuide.mockClear()
+  h.phoneGuide.mockClear()
   h.startAddWorkspace.mockClear()
   h.eligible = true
   useLlmSignInRequestStore.setState({ pending: null })
@@ -165,14 +171,20 @@ describe('openFirstRunTarget', () => {
     expect(h.openSettings).not.toHaveBeenCalled()
   })
 
-  it('tunnel opens Settings on the tunnel', () => {
+  it('tunnel opens Settings on the tunnel, then its guide', () => {
     expect(openFirstRunTarget('tunnel')).toBe(true)
     expect(h.openSettings).toHaveBeenCalledWith('k2-connect')
+    expect(h.tunnelGuide).toHaveBeenCalledTimes(1)
+    expect(h.openSettings.mock.invocationCallOrder[0]).toBeLessThan(h.tunnelGuide.mock.invocationCallOrder[0])
+    expect(h.phoneGuide).not.toHaveBeenCalled()
   })
 
   it('phone opens K2 Companion and asks for pairing, once per click', () => {
     expect(openFirstRunTarget('phone')).toBe(true)
     expect(h.openSettings).toHaveBeenCalledWith('companion')
+    expect(h.phoneGuide).toHaveBeenCalledTimes(1)
+    expect(h.openSettings.mock.invocationCallOrder[0]).toBeLessThan(h.phoneGuide.mock.invocationCallOrder[0])
+    expect(h.tunnelGuide).not.toHaveBeenCalled()
     expect(usePhonePairingFocusStore.getState().takeRequest()).toBe(true)
     expect(usePhonePairingFocusStore.getState().takeRequest()).toBe(false)
     openFirstRunTarget('phone')

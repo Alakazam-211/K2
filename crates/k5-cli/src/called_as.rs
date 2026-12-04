@@ -62,6 +62,16 @@ pub const WOULD_REFUSE_VAR: &str = "K5_CLI_WOULD_REFUSE";
 /// path, so it is not in [`fallthrough_env`]; the front sets it beside the
 /// two fixed ones ([`crate::fallthrough::command`]).
 pub const SCRIPT_DIR_VAR: &str = "K5_CLI_SCRIPT_DIR";
+/// The variable that hands a brand other than k2's shell CLI the home the
+/// front resolved (`k2_client::paths::k2_home`: `~/.k5` on a fresh K5
+/// machine, `~/.k2` after a move), so the shell reads the same settings,
+/// port, token and database as the front. Set on every hand-off in such a
+/// brand when no home override is set (the home is then inside the user's
+/// home), and taken away otherwise. The shell takes it only inside the
+/// user's home with links resolved, and takes it out of its environment
+/// (the k5-bridge section's stand-in, `cli/src/prelude.sh`). Brand k2's
+/// front never sets or touches it, and brand k2's shell never reads it.
+pub const SHELL_HOME_VAR: &str = "K5_SHELL_HOME";
 /// Every variable the shell takes as the front's and out of its
 /// environment (`cli/src/prelude.sh`), so the native verbs keep them from
 /// the programs they start too: [`CALLED_AS_VAR`], the two of

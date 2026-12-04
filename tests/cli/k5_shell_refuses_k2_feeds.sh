@@ -30,8 +30,11 @@ WORK="$(mktemp -d -t k5-shell-feeds-XXXXXX)"
 trap 'rm -rf "$WORK"' EXIT
 STUBS="$WORK/stubs"
 H="$WORK/home"
+# Brand k5's runs get a fresh K5 machine's home (no ~/.k2: beside K2's home
+# an undecided K5 holds every verb: crates/k5-cli/tests/shell_home_parity.rs).
+H5="$WORK/home-k5"
 LOG="$WORK/curl.log"
-mkdir -p "$STUBS" "$H/.k2"
+mkdir -p "$STUBS" "$H/.k2" "$H5"
 cat >"$STUBS/curl" <<'EOF'
 #!/bin/sh
 printf 'curl %s\n' "$*" >>"$STUB_LOG"
@@ -55,7 +58,9 @@ run() {
     local shell="$1"; shift
     : >"$LOG"
     set +e
-    OUT="$(env -i PATH="$STUBS:/usr/bin:/bin" HOME="$H" STUB_LOG="$LOG" bash "$shell" "$@" 2>&1)"
+    local home="$H"
+    [ "$shell" = "$K5_SHELL" ] && home="$H5"
+    OUT="$(env -i PATH="$STUBS:/usr/bin:/bin" HOME="$home" STUB_LOG="$LOG" bash "$shell" "$@" 2>&1)"
     RC=$?
     set -e
 }

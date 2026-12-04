@@ -66,7 +66,7 @@
 //! it starts don't inherit it; bash reads the script through its own
 //! descriptor.
 
-use crate::called_as::{fallthrough_env, SCRIPT_DIR_VAR};
+use crate::called_as::{fallthrough_env, SCRIPT_DIR_VAR, SHELL_HOME_VAR};
 use crate::embedded;
 use crate::exit::Exit;
 use crate::home::HomeError;
@@ -173,9 +173,16 @@ fn open_matching(path: &Path, want: &str, follow_links: bool) -> Option<fs::File
 
 /// The front's own failures. Each is one line on stderr and exit 1;
 /// no Python 3 is exit 69, a command not built into k5 for Windows is
-/// exit 9009, and a build with no shell CLI is exit 70.
+/// exit 9009, a build with no shell CLI is exit 70, and a home on hold is
+/// exit 77.
 #[derive(Debug)]
 pub enum FrontError {
+    /// Brand k5: this home is on hold (a switch to K5 still pending, or
+    /// K2's home here with nothing chosen,
+    /// `k2_client::k5_bridge::home_choice::command_line_hold_in`). Nothing
+    /// is handed to the shell and nothing is written; the line is the one
+    /// brand k5's shell CLI says in the same state.
+    HomeHeld { line: &'static str },
     /// The K2 home can't be found, so the cache has nowhere to go.
     Home(HomeError),
     /// The cache folder or file can't be made.
@@ -211,6 +218,7 @@ impl FrontError {
             FrontError::NoPython { .. } => Exit::NoPython,
             FrontError::NotOnWindows { .. } => Exit::NotOnWindows,
             FrontError::NoShellCli { .. } | FrontError::IsolatedNoShell { .. } => Exit::NoShellCli,
+            FrontError::HomeHeld { .. } => Exit::HomeIsK5s,
             _ => Exit::Error,
         }
     }
@@ -228,7 +236,8 @@ impl FrontError {
             FrontError::NoPython { .. }
             | FrontError::NotOnWindows { .. }
             | FrontError::NoShellCli { .. }
-            | FrontError::IsolatedNoShell { .. } => self.to_string(),
+            | FrontError::IsolatedNoShell { .. }
+            | FrontError::HomeHeld { .. } => self.to_string(),
             _ => format!("{}: {self}", k2_client::brand::CLI_NAME),
         }
     }
@@ -264,6 +273,7 @@ impl fmt::Display for FrontError {
                 k2_client::brand::CLI_NAME
             ),
             FrontError::Run { bash, err } => write!(f, "can't run {}: {err}", bash.display()),
+            FrontError::HomeHeld { line } => f.write_str(line),
         }
     }
 }
@@ -485,13 +495,16 @@ pub fn interpreter() -> Result<PathBuf, FrontError> {
 /// `args` as they came, and the front's variables for the shell: the two
 /// of [`fallthrough_env`], and [`SCRIPT_DIR_VAR`] set to
 /// `script_dir`, or taken away when there is none (so a value left by
-/// another call is never read as this one's). The rest of the environment
-/// is this process's own.
+/// another call is never read as this one's). In a brand other than k2,
+/// [`SHELL_HOME_VAR`] the same way with `shell_home` (the front's home,
+/// [`shell_home_here`]); brand k2's front never touches it. The rest of
+/// the environment is this process's own.
 pub fn command(
     bash: &Path,
     script: &OsStr,
     args: &[OsString],
     script_dir: Option<&Path>,
+    shell_home: Option<&Path>,
 ) -> Command {
     let mut cmd = Command::new(bash);
     cmd.arg(script).args(args).envs(fallthrough_env());
@@ -499,7 +512,48 @@ pub fn command(
         Some(dir) => cmd.env(SCRIPT_DIR_VAR, dir),
         None => cmd.env_remove(SCRIPT_DIR_VAR),
     };
+    if !k2_brand_serves() {
+        match shell_home {
+            Some(home) => cmd.env(SHELL_HOME_VAR, home),
+            None => cmd.env_remove(SHELL_HOME_VAR),
+        };
+    }
     cmd
+}
+
+/// This build serves the switch to K5 (brand k2): its shell is `cli/k2`
+/// as it always was, with its own home, and reads no [`SHELL_HOME_VAR`].
+fn k2_brand_serves() -> bool {
+    cfg!(k2_bridge_serve)
+}
+
+/// No home override is set: the front's home is then inside the user's
+/// home (`<home>/.k2` or `<home>/.k5`).
+fn no_home_override() -> bool {
+    k2_client::env_names::first_set_os(k2_client::env_names::HOME_OVERRIDE).is_none()
+}
+
+/// The home handed to a brand other than k2's shell ([`SHELL_HOME_VAR`]):
+/// the front's own ([`crate::home::k2_home`]) when no override is set,
+/// else none (the shell keeps its own rule over `$HOME`, as brand k2's
+/// shell ignores an override). Brand k2: none.
+pub fn shell_home_here() -> Option<PathBuf> {
+    if k2_brand_serves() || !no_home_override() {
+        return None;
+    }
+    crate::home::k2_home().ok()
+}
+
+/// Brand k5: the line this home is on hold with
+/// (`home_choice::command_line_hold_in` over the user home), when no
+/// override is set. Every other brand: none.
+pub fn held_here() -> Option<&'static str> {
+    #[cfg(k2_bridge_receive)]
+    if no_home_override() {
+        return k2_client::paths::home_dir()
+            .and_then(|h| k2_client::k5_bridge::home_choice::command_line_hold_in(&h));
+    }
+    None
 }
 
 /// A copy of `file`'s descriptor that bash inherits: numbered 3 or above
@@ -637,6 +691,11 @@ pub fn run(args: &[OsString]) -> FrontError {
     if !cfg!(unix) {
         return FrontError::NotOnWindows { noun: noun(args) };
     }
+    // Brand k5 on hold: nothing handed over, nothing written (not even the
+    // cache under the home).
+    if let Some(line) = held_here() {
+        return FrontError::HomeHeld { line };
+    }
     let ready = prepare(
         embedded(),
         args,
@@ -656,7 +715,8 @@ pub fn run(args: &[OsString]) -> FrontError {
             Ok(fd) => fd,
             Err(err) => return FrontError::Run { bash, err },
         };
-        let mut cmd = command(&bash, &dev_fd(&fd), args, dir.as_deref());
+        let home = shell_home_here();
+        let mut cmd = command(&bash, &dev_fd(&fd), args, dir.as_deref(), home.as_deref());
         trace::finish("descriptor and command");
         let err = cmd.exec();
         FrontError::Run { bash, err }
@@ -730,6 +790,41 @@ mod tests {
     fn mode(path: &Path) -> u32 {
         use std::os::unix::fs::PermissionsExt;
         fs::symlink_metadata(path).unwrap().permissions().mode() & 0o777
+    }
+
+    /// Outside brand k2 the shell is handed the front's home
+    /// ([`SHELL_HOME_VAR`]: set to it, or taken away when there is none);
+    /// brand k2's front never touches the variable. The front's own value
+    /// is its home when no override is set. A home on hold is exit 77 with
+    /// its line as it is.
+    #[test]
+    fn the_shell_is_handed_the_front_s_home_outside_brand_k2() {
+        let home = Path::new("/h/.k5");
+        let handed = |c: &Command| {
+            c.get_envs()
+                .find(|(k, _)| *k == OsStr::new(SHELL_HOME_VAR))
+                .map(|(_, v)| v.map(OsStr::to_os_string))
+        };
+        let (bash, fd) = (Path::new("/bin/bash"), OsStr::new("/dev/fd/3"));
+        let cmd = |h| command(bash, fd, &[], None, h);
+        let (with, without) = (cmd(Some(home)), cmd(None));
+        if cfg!(k2_bridge_serve) {
+            assert_eq!(handed(&with), None);
+            assert_eq!(handed(&without), None);
+            assert_eq!(shell_home_here(), None);
+        } else {
+            assert_eq!(handed(&with), Some(Some(home.as_os_str().to_os_string())));
+            assert_eq!(handed(&without), Some(None), "taken away");
+            if no_home_override() {
+                assert_eq!(shell_home_here(), crate::home::k2_home().ok());
+            } else {
+                assert_eq!(shell_home_here(), None, "an override: none");
+            }
+        }
+        let line = k2_client::k5_bridge::home_choice::HELD_UNDECIDED_LINE;
+        let held = FrontError::HomeHeld { line };
+        assert_eq!(held.exit_code(), 77);
+        assert_eq!(held.line(), line);
     }
 
     #[test]

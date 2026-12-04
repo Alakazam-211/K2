@@ -192,10 +192,10 @@ def without_k5_bridge(cli):
     a, b = text.find(opening), text.find(closing)
     if a < 0 or b < 0 or a > b or text.count(opening) != 1 or text.count(closing) != 1:
         return None
-    stand_in = next((l[len("# k5-bridge stand-in: "):] for l in text[a:b].split("\n") if l.startswith("# k5-bridge stand-in: ")), None)
-    if stand_in is None:
+    lines = [l[len("# k5-bridge stand-in: "):] for l in text[a:b].split("\n") if l.startswith("# k5-bridge stand-in: ")]
+    if not lines:
         return None
-    return (text[:a] + "\n" + stand_in + "\n" + text[b + len(closing):]).encode("utf-8", "surrogateescape")
+    return (text[:a] + "\n" + "\n".join(lines) + "\n" + text[b + len(closing):]).encode("utf-8", "surrogateescape")
 
 
 @functools.lru_cache(maxsize=4)

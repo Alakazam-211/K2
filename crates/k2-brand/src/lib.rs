@@ -148,13 +148,14 @@ pub mod bridge {
     /// The shell CLI (`cli/k2`'s bytes) as this build carries it: brand
     /// k2's ([`SERVE`]) is `cli/k2` byte for byte; every other brand's has
     /// the `# >>> k5-bridge` ... `# <<< k5-bridge` section (from
-    /// `cli/src/prelude.sh`) replaced by the one-line stand-in the section
-    /// names on its `# k5-bridge stand-in: ` line. The one rule for every
+    /// `cli/src/prelude.sh`) replaced by the stand-in the section names:
+    /// its `# k5-bridge stand-in: ` lines without the prefix, in order (in
+    /// brand k2 they are comments). The one rule for every
     /// copy a build ships: the k5 program's (crates/k5-cli/build.rs), the
     /// daemon's self-staged one (crates/k2-core/build.rs) and the app
     /// bundle's (`scripts/build-cli.sh --brand`, its twin in Python, which
-    /// the tests hold to the same bytes). Err when the markers or the
-    /// stand-in are missing or appear twice.
+    /// the tests hold to the same bytes). Err when the markers are missing
+    /// or appear twice, or the section names no stand-in.
     pub fn shell_for_this_brand(bytes: &[u8]) -> Result<Vec<u8>, String> {
         shell_for(SERVE, bytes)
     }
@@ -173,11 +174,11 @@ pub mod bridge {
         if text.matches(open).count() != 1 || text.matches(close).count() != 1 || a > b {
             return Err("cli/k2's k5-bridge section must appear once".to_string());
         }
-        let stand_ins: Vec<&str> = text[a..b].lines().filter_map(|l| l.strip_prefix("# k5-bridge stand-in: ")).collect();
-        let [stand_in] = stand_ins[..] else {
-            return Err("the k5-bridge section names its stand-in once".to_string());
-        };
-        Ok(format!("{}\n{stand_in}\n{}", &text[..a], &text[b + close.len()..]).into_bytes())
+        let stand_in: Vec<&str> = text[a..b].lines().filter_map(|l| l.strip_prefix("# k5-bridge stand-in: ")).collect();
+        if stand_in.is_empty() {
+            return Err("the k5-bridge section names no stand-in".to_string());
+        }
+        Ok(format!("{}\n{}\n{}", &text[..a], stand_in.join("\n"), &text[b + close.len()..]).into_bytes())
     }
 
     #[cfg(test)]
@@ -199,6 +200,10 @@ pub mod bridge {
             assert!(shell_for(false, &twice).is_err(), "two sections");
             let no_stand_in = b"x\n# >>> k5-bridge\nguard\n# <<< k5-bridge\n";
             assert!(shell_for(false, no_stand_in).is_err(), "no stand-in");
+            // Several stand-in lines: all of them, in order, without the prefix.
+            let two = b"a\n# >>> k5-bridge\nguard\n# k5-bridge stand-in: one\nx\n# k5-bridge stand-in: two\n# <<< k5-bridge\nb\n";
+            assert_eq!(String::from_utf8(shell_for(false, two).expect("two")).expect("utf8"), "a\none\ntwo\nb\n");
+            assert_eq!(shell_for(true, two).expect("k2"), two.to_vec());
             assert_eq!(shell_for_this_brand(script).expect("this"), shell_for(SERVE, script).expect("same"));
         }
 

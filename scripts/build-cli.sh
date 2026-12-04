@@ -56,7 +56,8 @@ done
 # --brand ID --out FILE: write the join as brand ID's programs carry it to
 # FILE, and leave cli/k2 alone. Brand k2's is the join itself. Every other
 # brand's has the `# >>> k5-bridge` ... `# <<< k5-bridge` section (from
-# cli/src/prelude.sh) replaced by the one-line stand-in it names: the rule
+# cli/src/prelude.sh) replaced by the stand-in it names (its
+# `# k5-bridge stand-in: ` lines, in order): the rule
 # k2_brand::bridge::shell_for applies to the copies the k5 program and the
 # daemon embed, and scripts/brand/check-no-bash.py looks for. The app
 # bundle and the Arch package ship this copy (scripts/brand-values.mjs
@@ -350,9 +351,9 @@ if brand != "k2":
     if a < 0 or b < 0 or a > b or text.count(opening) != 1 or text.count(closing) != 1:
         sys.exit("build-cli: the join's k5-bridge section must appear once")
     stand_in = [l[len("# k5-bridge stand-in: "):] for l in text[a:b].split("\n") if l.startswith("# k5-bridge stand-in: ")]
-    if len(stand_in) != 1:
-        sys.exit("build-cli: the k5-bridge section names its stand-in once")
-    text = text[:a] + "\n" + stand_in[0] + "\n" + text[b + len(closing):]
+    if not stand_in:
+        sys.exit("build-cli: the k5-bridge section names no stand-in")
+    text = text[:a] + "\n" + "\n".join(stand_in) + "\n" + text[b + len(closing):]
 with open(out, "wb") as f:
     f.write(text.encode("utf-8"))
 PY

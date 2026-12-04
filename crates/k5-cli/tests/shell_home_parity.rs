@@ -1,0 +1,422 @@
+//! The shell CLI's home is the k5 command's (the 0.47.0 blocker, 12-04).
+//! Brand k5 resolves `~/.k5` on a fresh machine and holds a home beside
+//! K2's (`k2_client::k5_bridge::home_choice`); the shell it carries used to
+//! spell `~/.k2` whatever the binary resolved. Now brand k5's shell takes
+//! the binary's answer on every hand-off (`K5_SHELL_HOME`, inside the
+//! user's home after links are resolved), runs the same rule as a script,
+//! and on a home on hold says the binary's line and writes nothing.
+//!
+//! - A fresh K5 machine (only `~/.k5`): a verb the binary hands to the
+//!   shell reaches the daemon, from both sides, and no `~/.k2` appears.
+//! - Air-gap reads the brand's home's `settings.json`.
+//! - A home on hold (K2's home here with nothing chosen, or a switch
+//!   pending): the binary hands nothing over and the shell run as a
+//!   script refuses, each with the same line and exit 77, writing nothing.
+//! - The handed home is refused outside the user's home, links resolved.
+//! - The script-mode rule is the binary's, state by state.
+//!
+//! Brand k2's shell has none of it (its home is `~/.k2`, as before): each
+//! test says what holds there.
+
+#![cfg(unix)]
+
+mod common;
+
+use common::parity::*;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+/// This build receives the switch to K5 (brand k5): its home follows
+/// `home_choice`, and its shell finds that home itself.
+const K5: bool = cfg!(k2_bridge_receive);
+
+static N: AtomicUsize = AtomicUsize::new(0);
+
+/// A temporary user home, removed after.
+struct Home {
+    dir: PathBuf,
+    home: PathBuf,
+}
+
+impl Home {
+    fn new(tag: &str) -> Home {
+        let dir = std::env::temp_dir().join(format!(
+            "k5-shell-home-{tag}-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+        let home = dir.join("home");
+        std::fs::create_dir_all(&home).unwrap();
+        Home { dir, home }
+    }
+
+    /// Every path under the home, sorted: what a run must leave as it was.
+    fn tree(&self) -> Vec<String> {
+        fn walk(d: &Path, root: &Path, out: &mut Vec<String>) {
+            let Ok(rd) = std::fs::read_dir(d) else { return };
+            for e in rd {
+                let p = e.unwrap().path();
+                out.push(p.strip_prefix(root).unwrap().display().to_string());
+                if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir()) {
+                    walk(&p, root, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        walk(&self.home, &self.home, &mut out);
+        out.sort();
+        out
+    }
+}
+
+impl Drop for Home {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn env(cmd: &mut Command, home: &Path, extra: &[(&str, &str)]) {
+    cmd.env_clear()
+        .env("PATH", std::env::var_os("PATH").expect("a PATH"))
+        .env("HOME", home)
+        .env("LANG", "C.UTF-8");
+    for (k, v) in extra {
+        cmd.env(k, v);
+    }
+}
+
+/// The brand's shell CLI run as a script (no k5 command in the call).
+fn shell(home: &Path, args: &[&str], extra: &[(&str, &str)]) -> Output {
+    let mut cmd = Command::new("bash");
+    cmd.arg(shell_cli()).args(args);
+    env(&mut cmd, home, extra);
+    cmd.output().expect("run the shell CLI")
+}
+
+/// The k5 command.
+fn front(home: &Path, args: &[&str]) -> Output {
+    let mut cmd = Command::new(BIN);
+    cmd.args(args);
+    env(&mut cmd, home, &[]);
+    cmd.output().expect("run the k5 command")
+}
+
+fn text(b: &[u8]) -> String {
+    String::from_utf8_lossy(b).into_owned()
+}
+
+/// A verb the binary hands to the shell, and the one request it sends.
+const VERB: &str = "domain";
+
+/// A fresh K5 machine (the rig's user home holds only the brand's home,
+/// `~/.k5` in brand k5): `domain list`, which the binary hands to the
+/// shell, sends its one request and answers alike from both sides, the
+/// shell's own run finding `~/.k5` by the rule and the binary's hand-off
+/// passing it. No `~/.k2` is ever made (the rig fails a run that finds
+/// one). Brand k2: the same, over `~/.k2`.
+#[test]
+fn a_fresh_machine_reaches_the_daemon_from_both_sides() {
+    let rig = Rig::new(VERB, "fresh");
+    let want = if K5 { ".k5" } else { ".k2" };
+    assert_eq!(rig.k2home, rig.home.join(want));
+    rig.check(&case(
+        "list on a fresh machine",
+        &["list"],
+        &[],
+        vec![ok(r#"{"ok":true,"domains":[]}"#)],
+        owner_and_port,
+        0,
+        1,
+    ));
+    if K5 {
+        assert!(
+            std::fs::symlink_metadata(rig.home.join(".k2")).is_err(),
+            "a ~/.k2 was made"
+        );
+    }
+}
+
+/// Air-gap reads the brand's home's settings.json: `connect login` (which
+/// refuses under air-gap before anything else) is refused with the file
+/// in `~/.k5` alone in brand k5 (`~/.k2` in brand k2), from the script and
+/// from a hand-off (the binary's answer), and not with air-gap off there.
+#[test]
+fn air_gap_reads_the_brand_s_home() {
+    let h = Home::new("airgap");
+    let brand = h.home.join(if K5 { ".k5" } else { ".k2" });
+    std::fs::create_dir_all(&brand).unwrap();
+    let handed = brand.to_str().unwrap().to_string();
+    let says_airgap = |o: &Output| text(&o.stderr).contains("air-gap is on");
+    std::fs::write(brand.join("settings.json"), r#"{"airgap": true}"#).unwrap();
+    for (how, out) in [
+        ("script", shell(&h.home, &["connect", "login"], &[])),
+        (
+            "hand-off",
+            shell(&h.home, &["connect", "login"], &[(SHELL_HOME, &handed)]),
+        ),
+    ] {
+        assert_eq!(out.status.code(), Some(1), "{how}: {out:?}");
+        assert!(says_airgap(&out), "{how}: {}", text(&out.stderr));
+    }
+    std::fs::write(brand.join("settings.json"), r#"{"airgap": false}"#).unwrap();
+    let out = shell(&h.home, &["connect", "login"], &[]);
+    assert!(!says_airgap(&out), "air-gap off: {}", text(&out.stderr));
+    if K5 {
+        assert!(
+            std::fs::symlink_metadata(h.home.join(".k2")).is_err(),
+            "a ~/.k2 was made"
+        );
+    }
+}
+
+/// The variable a hand-off names the home in.
+const SHELL_HOME: &str = k5_cli::called_as::SHELL_HOME_VAR;
+
+/// A home on hold (brand k5): K2's home here with nothing chosen, then a
+/// switch pending. The k5 command hands nothing to its shell and the shell
+/// run as a script refuses, each with the same line on stderr, nothing on
+/// stdout and exit 77; neither writes anything under the user home (no
+/// `~/.k5` appears, K2's home is as it was). Brand k2 holds nothing: the
+/// same home is its own, the line is never said and exit 77 never comes.
+#[test]
+fn a_home_on_hold_hands_nothing_over_and_writes_nothing() {
+    use k2_client::k5_bridge::home_choice::{HELD_PENDING_LINE, HELD_UNDECIDED_LINE};
+    let h = Home::new("held");
+    let k2 = h.home.join(".k2");
+    std::fs::create_dir_all(&k2).unwrap();
+    std::fs::write(k2.join("heartbeat.port"), "1").unwrap();
+    std::fs::write(k2.join("heartbeat.token"), "k2-own").unwrap();
+    let pending = k2.join(k2_client::k5_bridge::pending::PENDING_FILE);
+    for (state, line) in [
+        ("undecided", HELD_UNDECIDED_LINE),
+        ("pending", HELD_PENDING_LINE),
+    ] {
+        if state == "pending" {
+            std::fs::write(&pending, "{}").unwrap();
+        }
+        let before = h.tree();
+        for (side, out) in [
+            ("k5 command", front(&h.home, &[VERB, "list"])),
+            ("shell script", shell(&h.home, &[VERB, "list"], &[])),
+        ] {
+            if K5 {
+                assert_eq!(out.status.code(), Some(77), "{state}, {side}: {out:?}");
+                assert_eq!(text(&out.stdout), "", "{state}, {side}");
+                assert_eq!(text(&out.stderr), format!("{line}\n"), "{state}, {side}");
+            } else {
+                assert_ne!(
+                    out.status.code(),
+                    Some(77),
+                    "{state}, {side} in brand k2: {out:?}"
+                );
+                assert!(
+                    !text(&out.stderr).contains(line),
+                    "{state}, {side} in brand k2"
+                );
+            }
+            if K5 {
+                assert_eq!(
+                    h.tree(),
+                    before,
+                    "{state}, {side} wrote under the user home"
+                );
+            }
+        }
+    }
+}
+
+/// The handed home is taken only inside the user's home, links resolved
+/// (brand k5): outside it, through a link out of it, relative or empty,
+/// it is refused with one line and exit 1, before anything is read. A home
+/// inside it is used as handed, even where the script's rule would pick
+/// another (the shell takes the binary's answer, never its own guess): an
+/// air-gap file there is read. Brand k2's shell never reads the variable.
+#[test]
+fn the_handed_home_stays_inside_the_user_s_home() {
+    let h = Home::new("bound");
+    let outside = h.dir.join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    std::fs::write(outside.join("settings.json"), r#"{"airgap": true}"#).unwrap();
+    let link = h.home.join(".k5");
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+    let refused = |o: &Output| text(&o.stderr).contains(&format!("{SHELL_HOME} ("));
+    let bad = [
+        "/".to_string(),
+        outside.display().to_string(),
+        link.display().to_string(),
+        link.join("..")
+            .join("..")
+            .join("outside")
+            .display()
+            .to_string(),
+        ".k5".to_string(),
+        String::new(),
+    ];
+    for value in &bad {
+        let out = shell(&h.home, &["connect", "login"], &[(SHELL_HOME, value)]);
+        if K5 {
+            assert_eq!(out.status.code(), Some(1), "{value:?}: {out:?}");
+            assert!(refused(&out), "{value:?}: {}", text(&out.stderr));
+            assert!(!text(&out.stderr).contains("air-gap"), "{value:?} was read");
+        } else {
+            assert!(
+                !refused(&out),
+                "brand k2 read {SHELL_HOME}: {}",
+                text(&out.stderr)
+            );
+        }
+    }
+    // Inside: a folder of its own, not the rule's ~/.k5.
+    std::fs::remove_file(&link).unwrap();
+    let alt = h.home.join("alt");
+    std::fs::create_dir_all(&alt).unwrap();
+    std::fs::write(alt.join("settings.json"), r#"{"airgap": true}"#).unwrap();
+    let out = shell(
+        &h.home,
+        &["connect", "login"],
+        &[(SHELL_HOME, alt.to_str().unwrap())],
+    );
+    if K5 {
+        assert!(
+            text(&out.stderr).contains("air-gap is on"),
+            "the handed home wasn't read: {out:?}"
+        );
+    } else {
+        assert!(
+            !text(&out.stderr).contains("air-gap is on"),
+            "brand k2 read {SHELL_HOME}"
+        );
+    }
+    // Inside and not there yet (a fresh machine's ~/.k5): taken.
+    let out = shell(
+        &h.home,
+        &["connect", "login"],
+        &[(SHELL_HOME, h.home.join(".k5").to_str().unwrap())],
+    );
+    assert!(!refused(&out), "{}", text(&out.stderr));
+}
+
+/// The script-mode rule (brand k5's stand-in, `_k5_home_rule`) is the
+/// binary's (`home_choice::home_in` and `command_line_hold_in`) in every
+/// state of a user home. Brand k2's shell carries none of it.
+#[test]
+fn the_script_rule_is_the_binary_s() {
+    let script = std::fs::read_to_string(shell_cli()).expect("the shell CLI");
+    if !K5 {
+        assert!(
+            !script.contains("\n_k5_home_rule() {"),
+            "brand k2's shell has K5's home rule"
+        );
+        assert!(!script.contains("\n_k5_shell_home; export K2_HOME"));
+        return;
+    }
+    let from = script
+        .find("\n_k5_dir() {")
+        .expect("the stand-in's functions")
+        + 1;
+    let to = script
+        .find("\n_k5_shell_home; export K2_HOME")
+        .expect("the stand-in's call");
+    let functions = &script[from..to];
+    use k2_client::k5_bridge::home_choice as hc;
+    let pending = k2_client::k5_bridge::pending::PENDING_FILE;
+    type Setup = fn(&Path);
+    let fresh_choice: Setup = |h| {
+        let p = hc::start_fresh_path(h).expect("a journal folder");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"{}").unwrap();
+    };
+    let states: Vec<(&str, Box<dyn Fn(&Path)>)> = vec![
+        ("nothing", Box::new(|_| {})),
+        (
+            "K2's home",
+            Box::new(|h| std::fs::create_dir_all(h.join(".k2")).unwrap()),
+        ),
+        (
+            "K2's home, pending",
+            Box::new(move |h| {
+                std::fs::create_dir_all(h.join(".k2")).unwrap();
+                std::fs::write(h.join(".k2").join(pending), b"{}").unwrap();
+            }),
+        ),
+        (
+            "K2's home, Start fresh",
+            Box::new(move |h| {
+                std::fs::create_dir_all(h.join(".k2")).unwrap();
+                fresh_choice(h);
+            }),
+        ),
+        (
+            "moved",
+            Box::new(|h| {
+                std::fs::create_dir_all(h.join(".k5")).unwrap();
+                std::os::unix::fs::symlink(".k5", h.join(".k2")).unwrap();
+            }),
+        ),
+        (
+            "a link elsewhere",
+            Box::new(|h| {
+                std::fs::create_dir_all(h.join("disk")).unwrap();
+                std::os::unix::fs::symlink(h.join("disk"), h.join(".k2")).unwrap();
+            }),
+        ),
+        (
+            "a link elsewhere, Start fresh",
+            Box::new(move |h| {
+                std::fs::create_dir_all(h.join("disk")).unwrap();
+                std::os::unix::fs::symlink(h.join("disk"), h.join(".k2")).unwrap();
+                fresh_choice(h);
+            }),
+        ),
+        (
+            "a file at ~/.k2",
+            Box::new(|h| std::fs::write(h.join(".k2"), b"x").unwrap()),
+        ),
+        (
+            "pending in ~/.k5 alone",
+            Box::new(move |h| {
+                std::fs::create_dir_all(h.join(".k5")).unwrap();
+                std::fs::write(h.join(".k5").join(pending), b"{}").unwrap();
+            }),
+        ),
+        (
+            "~/.k5 a link, ~/.k2 into it",
+            Box::new(|h| {
+                std::fs::create_dir_all(h.join("real5")).unwrap();
+                std::os::unix::fs::symlink(h.join("real5"), h.join(".k5")).unwrap();
+                std::os::unix::fs::symlink(".k5", h.join(".k2")).unwrap();
+            }),
+        ),
+    ];
+    for (name, setup) in states {
+        let h = Home::new("rule");
+        setup(&h.home);
+        let want_home = hc::home_in(&h.home);
+        let want_hold = match hc::command_line_hold_in(&h.home) {
+            Some(l) if l == hc::HELD_PENDING_LINE => "pending",
+            Some(l) if l == hc::HELD_UNDECIDED_LINE => "undecided",
+            Some(l) => panic!("{name}: an unknown line {l}"),
+            None => "",
+        };
+        let probe = format!(
+            "{functions}\n_k5_home_rule \"$1\"; printf '%s|%s' \"$K2_HOME\" \"$_K5_HOLD\"\n"
+        );
+        let out = Command::new("bash")
+            .arg("-c")
+            .arg(&probe)
+            .arg("probe")
+            .arg(&h.home)
+            .output()
+            .expect("run the rule");
+        assert!(out.status.success(), "{name}: {out:?}");
+        assert_eq!(
+            text(&out.stdout),
+            format!("{}|{want_hold}", want_home.display()),
+            "{name}: the shell's rule against the binary's"
+        );
+    }
+}

@@ -133,6 +133,10 @@ pub fn shell_cli() -> PathBuf {
 pub const SHELL_FEED_REFUSAL: &str =
     "Use the k5 command to install or update K5: this shell CLI doesn't download K5 or its daemon.";
 
+/// Whether this build's shell finds the brand's home itself, as its binary
+/// resolves it: every brand but k2 (the k5-bridge section's stand-in).
+pub const SHELL_FINDS_ITS_HOME: bool = !cfg!(k2_bridge_serve);
+
 /// Whether this build's shell refuses the feed verbs: every brand but k2.
 pub const SHELL_REFUSES_FEEDS: bool = !cfg!(k2_bridge_serve);
 
@@ -506,8 +510,8 @@ impl Rig {
         // The home this build's programs resolve in a fresh user home: `~/.k2`
         // in brand k2; in brand k5 `~/.k5` (k5_bridge::home_choice, F4: with
         // no `~/.k2` at all K5 uses its own home, and beside a real `~/.k2`
-        // it is undecided and connects to nothing). The shell's run gets
-        // `~/.k2` as a link to it ([`Rig::shell_home`]).
+        // it is undecided and connects to nothing). Brand k5's shell finds
+        // the same home itself ([`Rig::shell_home`]).
         let k2home = k2_client::paths::k2_home_from(None, || Some(home.clone()))
             .expect("the home rule")
             .expect("a user home");
@@ -665,16 +669,27 @@ impl Rig {
         self.run_on(bash, case, None)
     }
 
-    /// The shell CLI's home is always `~/.k2` (cli/k2 spells it), while the
-    /// binary reads the brand's own home ([`Rig::k2home`], the build's
-    /// `[machine] home`). In a build whose home is not `.k2`, the shell's
-    /// run gets `~/.k2` as a link to the brand's home, so both sides see
-    /// the same token, port and files; the binary's run gets no `~/.k2` at
-    /// all, so a binary that read `~/.k2` would find nothing there. In our
-    /// own build the two are one folder and nothing is linked.
+    /// Brand k2's shell CLI's home is `~/.k2` (cli/k2 spells it), and so is
+    /// its binary's. Every other brand's shell finds the home its binary
+    /// resolves ([`Rig::k2home`]) itself (the k5-bridge section's stand-in:
+    /// the binary's answer on a hand-off, the same rule run as a script), so
+    /// nothing is linked and the machine has only that home: a `~/.k2` the
+    /// shell made beside brand k5's `~/.k5` fails the next run. In a build
+    /// whose home is not `.k2` and whose shell still spells `~/.k2`, the
+    /// shell's run would get `~/.k2` as a link to the brand's home, and the
+    /// binary's run none.
     fn shell_home(&self, bash: bool) {
         let link = self.home.join(".k2");
         if link == self.k2home {
+            return;
+        }
+        if SHELL_FINDS_ITS_HOME {
+            assert!(
+                std::fs::symlink_metadata(&link).is_err(),
+                "{}: a ~/.k2 beside the brand's home {}",
+                self.verb,
+                self.k2home.display()
+            );
             return;
         }
         let linked = std::fs::symlink_metadata(&link).is_ok_and(|m| m.file_type().is_symlink());

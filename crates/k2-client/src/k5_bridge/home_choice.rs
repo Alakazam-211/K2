@@ -105,6 +105,29 @@ pub fn home_in(user_home: &Path) -> PathBuf {
     }
 }
 
+/// The line a command line says, and exits 77 with, while a switch to K5
+/// is still pending in this home (the app's "Finishing the switch" state).
+pub const HELD_PENDING_LINE: &str = "Finishing the switch to K5. Open K5 again.";
+
+/// The line a command line says, and exits 77 with, while K2's home is
+/// here and the person hasn't chosen "Switch from K2" or "Start fresh".
+pub const HELD_UNDECIDED_LINE: &str =
+    "K2 is on this computer and K5 isn't set up yet: open K5 and choose Switch from K2 or Start fresh.";
+
+/// Whether a command line must hold in `user_home` (the Steward, 12-04),
+/// and its one line: a switch to K5 still pending here
+/// ([`HELD_PENDING_LINE`]), or K2's home here with nothing chosen
+/// ([`HELD_UNDECIDED_LINE`]). The k5 command says it instead of handing a
+/// line to its shell CLI, so the shell writes nothing under `~/.k2` or
+/// `~/.k5`; brand k5's shell CLI, run as a script, says the same
+/// (`cli/src/prelude.sh`, the k5-bridge section's stand-in).
+pub fn command_line_hold_in(user_home: &Path) -> Option<&'static str> {
+    if super::pending::pending_in(user_home).is_pending() {
+        return Some(HELD_PENDING_LINE);
+    }
+    (decide(user_home) == HomeChoice::Undecided).then_some(HELD_UNDECIDED_LINE)
+}
+
 /// Whether K5 must write nothing to any home in `user_home` yet (the
 /// coordinator's ruling (a), 12-03): K2's home is here and the person
 /// hasn't picked "Switch from K2" or "Start fresh". Until then the app's
@@ -331,6 +354,32 @@ mod tests {
         std::fs::remove_file(h.join(".k2")).unwrap();
         std::os::unix::fs::symlink(".k5", h.join(".k2")).unwrap();
         assert_eq!(decide(&h), HomeChoice::K2Name);
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// A command line holds on K2's undecided home and on a pending
+    /// switch, with the line for each; never on a fresh machine, after
+    /// "Start fresh" or after a move. A pending flag holds wherever it is.
+    #[test]
+    fn a_command_line_holds_on_an_undecided_home_and_a_pending_switch() {
+        let pending = super::super::pending::PENDING_FILE;
+        let h = home();
+        assert_eq!(command_line_hold_in(&h), None, "no K2: a fresh machine");
+        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        assert_eq!(command_line_hold_in(&h), Some(HELD_UNDECIDED_LINE));
+        std::fs::write(h.join(".k2").join(pending), b"{}").unwrap();
+        assert_eq!(command_line_hold_in(&h), Some(HELD_PENDING_LINE));
+        std::fs::remove_file(h.join(".k2").join(pending)).unwrap();
+        choose_fresh(&h, uid()).unwrap();
+        assert_eq!(command_line_hold_in(&h), None, "Start fresh");
+        std::fs::remove_dir_all(&h).unwrap();
+
+        let h = home();
+        std::fs::create_dir_all(h.join(".k5")).unwrap();
+        std::os::unix::fs::symlink(h.join(".k5"), h.join(".k2")).unwrap();
+        assert_eq!(command_line_hold_in(&h), None, "moved");
+        std::fs::write(h.join(".k5").join(pending), b"{}").unwrap();
+        assert_eq!(command_line_hold_in(&h), Some(HELD_PENDING_LINE), "a flag in ~/.k5");
         std::fs::remove_dir_all(&h).unwrap();
     }
 }

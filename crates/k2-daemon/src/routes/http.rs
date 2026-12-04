@@ -823,16 +823,11 @@ pub(crate) fn cookie_csrf_gate(
     })
 }
 
-// ── Cookie Origin gate (security patch 0.44.4) ─────────────────────────
+// ── Cookie Origin gate (0.44.4) ────────────────────────────────────────
 //
-// `k2.dev` is not on the Public Suffix List, so every `*.k2.dev` host is
-// the same *site*: SameSite (Lax or Strict) still sends the Connect
-// `k2_session` / app `k2_skin_session` cookie on requests a page on any
-// other customer's `*.k2.dev` host makes. Browsers apply no CORS to the
-// WebSocket handshake, and the hosted edge Worker adds `X-K2-Client: web`
-// to every request it proxies, so neither SameSite nor the CSRF header
-// stops a sibling-subdomain page. `Origin` / `Sec-Fetch-Site` do: the
-// browser sets them and a page cannot forge them.
+// A cookie-only request is judged by where it comes from: its `Origin`
+// (or, with none, `Sec-Fetch-Site`), which the browser sets. SameSite and
+// the `X-K2-Client` header play no part in this decision.
 //
 // The gate runs on EVERY cookie-only request — every method, GET and
 // WebSocket upgrades included — once, at the dispatcher chokepoint, before

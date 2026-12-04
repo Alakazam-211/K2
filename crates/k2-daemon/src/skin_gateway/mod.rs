@@ -18,12 +18,10 @@ use k2_core::frame_policy::FramePolicy;
 
 /// Session cookie on a loopback / plain-http dev origin (no `Secure`).
 pub const COOKIE_NAME: &str = "k2_skin_ui";
-/// Session cookie whenever it is `Secure` (S24-14, SR14). The `__Host-`
-/// prefix means the browser only accepts it host-only, `Path=/`, `Secure`
-/// and with no `Domain`, so a sibling `*.k2.dev` site (k2.dev is not on the
-/// PSL) can't plant a `Domain=k2.dev` cookie to sign a victim in as the
-/// attacker (login fixation). Sids live in this helper's memory only, so a
-/// restarted helper had no sessions to keep: the rename costs nobody a login.
+/// Session cookie whenever it is `Secure` (S24-14, SR14): `__Host-` named,
+/// so the browser keeps it host-only, `Path=/`, `Secure`, with no `Domain`.
+/// Sids live in this helper's memory only, so a restarted helper had no
+/// sessions to keep: the rename costs nobody a login.
 pub const SECURE_COOKIE_NAME: &str = "__Host-k2_skin_ui";
 
 /// The cookie this request's scheme uses ([`request_is_secure`]).
@@ -598,8 +596,8 @@ async fn handle_conn(gw: Arc<Gateway>, mut stream: TcpStream) -> Result<(), ()> 
     }
     let upgrade = header_has_upgrade(&head);
     let secure = request_is_secure(&head);
-    // S24-14: a Secure request only reads `__Host-k2_skin_ui`; a plain
-    // `k2_skin_ui` there (maybe planted by a sibling site) is ignored.
+    // S24-14: a Secure request reads only `__Host-k2_skin_ui`; a plain
+    // `k2_skin_ui` there is ignored.
     let cookie = extract_cookie(&head, cookie_name(secure));
 
     // CSRF / cross-site WebSocket hijack guard. Every state-changing

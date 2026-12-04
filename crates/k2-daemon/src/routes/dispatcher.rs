@@ -1632,11 +1632,10 @@ async fn handle_one_request(
     // `<label>.<zones.label>` when `<label>` is this box's own tunnel label
     // (app.k2.dev/k2.dev in brand k2, app.k5.dev/k5.dev in brand k5), or the Tauri webview).
     // A read with no Origin passes with `Sec-Fetch-Site: same-origin|none`
-    // or none; a state-changing method with no Origin is refused (0.47.0,
-    // E5: browsers send Origin on every POST/PUT/PATCH/DELETE). `k2.dev` is
-    // not a public suffix, so SameSite does not stop a sibling `*.k2.dev`
-    // page, and `X-K2-Client` is forged by the edge Worker. Refused BEFORE
-    // any upgrade or handler.
+    // or none; a state-changing method with no Origin is refused (0.47.0:
+    // browsers send Origin on every POST/PUT/PATCH/DELETE). Judged by
+    // `Origin` / `Sec-Fetch-Site`, never by SameSite or `X-K2-Client`.
+    // Refused BEFORE any upgrade or handler.
     // Rule 2 (the hosted web client's edge host) counts only this box's own
     // label; read only when the gate has a cookie to judge.
     let own_label = cookie_gated

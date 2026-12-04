@@ -24,6 +24,10 @@ export interface TourContext {
   orgChart: boolean
   /** The top bar is the Home | Server bar (tours are written for it). */
   homeServerNav: boolean
+  /** One server saved (no other server to switch to): the bar is one list,
+   *  with no Home | Server toggle. The bar's own `oneServer` input
+   *  (NavLeft, `navTabsInOrder`). */
+  oneServer: boolean
 }
 
 /** How a step moves on.

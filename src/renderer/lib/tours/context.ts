@@ -12,6 +12,8 @@
 //    reads.
 //  - homeServerNav: `homeServerNavOn()` (stores/nav-mode), the bar switch
 //    (off in Focus and ticket windows and on the hosted web).
+//  - oneServer: no other server saved (`openableHosts(hosts)` is empty), the
+//    same test NavLeft makes to draw one list with no Home | Server toggle.
 
 import type { TourContext } from './types'
 import { fetchViewerRole } from '@/components/Presence/PresenceKickButton'
@@ -20,6 +22,8 @@ import { isWebClient } from '@/lib/is-web'
 import { webFeatures } from '@/web/features'
 import { useSettingsStore } from '@/stores/settings'
 import { homeServerNavOn } from '@/stores/nav-mode'
+import { useConnectHostStore } from '@/stores/connect-host'
+import { openableHosts } from '@/lib/voice-chat-only'
 
 export async function readTourContext(): Promise<TourContext> {
   const role = await fetchViewerRole().catch(() => null)
@@ -31,5 +35,6 @@ export async function readTourContext(): Promise<TourContext> {
     mail,
     orgChart: useSettingsStore.getState().orgChart === true,
     homeServerNav: homeServerNavOn(),
+    oneServer: openableHosts(useConnectHostStore.getState().hosts).length === 0,
   }
 }

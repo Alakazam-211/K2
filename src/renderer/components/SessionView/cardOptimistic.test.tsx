@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Cards respond optimistically (0.46.20, Rosson 11-30): a person's pick on a
+// Cards respond optimistically (0.46.20): a person's pick on a
 // Thread ask card, a permission card or a secret card shows at once, stays
 // when the daemon takes it, and rolls back with the daemon's words when it
 // refuses. The daemon's doc stays the truth (each answer is a promise this
@@ -80,10 +80,10 @@ describe('a Thread ask card answers optimistically', () => {
     const d = deferred()
     plainCard(() => d.promise)
     fireEvent.click(chip('Ship it'))
-    await act(async () => d.reject(refusal('card_not_pending', 'Already answered: “Hold” by baden')))
+    await act(async () => d.reject(refusal('card_not_pending', 'Already answered: “Hold” by bixby')))
     expect(chip('Ship it').getAttribute('data-selected')).toBeNull()
     expect(screen.queryByTestId('thread-choice-sending')).toBeNull()
-    expect(text('thread-choice-error')).toBe('Already answered: “Hold” by baden')
+    expect(text('thread-choice-error')).toBe('Already answered: “Hold” by bixby')
     // Back to waiting: the person may pick again.
     for (const c of screen.getAllByTestId('thread-choice-chip')) expect((c as HTMLButtonElement).disabled).toBe(false)
   })

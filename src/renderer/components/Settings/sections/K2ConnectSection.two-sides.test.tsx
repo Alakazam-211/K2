@@ -116,7 +116,7 @@ describe('Tunnel: two sides', () => {
     const ids = Array.from(policies.querySelectorAll('[data-settings-id]')).map((e) => e.getAttribute('data-settings-id'))
     expect(ids).toEqual([
       'k2-connect.federation',
-      // 0.46.20: beside the server connections (Rosson).
+      // 0.46.20: beside the server connections.
       'k2-connect.cross-brand-clients',
       'k2-connect.allow-remote-instruct',
       'k2-connect.public-api',

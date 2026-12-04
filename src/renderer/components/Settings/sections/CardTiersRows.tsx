@@ -7,7 +7,7 @@
 //     everyone else sees it read-only).
 //   - AgentGeneralCardsRow: "General cards" on an agent's Permissions tab,
 //     above "Admin permission cards" (owner or admin): each agent's two
-//     toggles (0.46.20, Rosson).
+//     toggles (0.46.20).
 //   - CardAnswerRecord: the card answer record, its All / General / Admin
 //     filter and "Check the record" (owner or admin).
 //

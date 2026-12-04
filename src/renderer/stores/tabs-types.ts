@@ -436,7 +436,7 @@ export interface Tab {
    *  Present only while the workspace's "Show the Design tab" setting is on
    *  (`ensurePinnedDesignTab`). */
   isPinnedDesign?: boolean
-  /** The workspace's pinned Mobile tab (Rosson 2026-10-29): one per room,
+  /** The workspace's pinned Mobile tab: one per room,
    *  after the pinned Design tab. Fixed the same way. Present only while
    *  "Show the Mobile tab" resolves to shown (`ensurePinnedMobileTab`). A
    *  Mobile tab opened from + / ⌘⇧M while it is off is an ordinary tab. */

@@ -125,7 +125,7 @@ describe('the profile button on the Home | Server bar', () => {
     switchOn(true)
     pictures('ok')
     usePresenceStore.setState({
-      roster: [user('owner', 'owner', { color: '#c45a86', firstName: 'Rosson', lastName: 'Long' }), user('sam', 'member')],
+      roster: [user('owner', 'owner', { color: '#c45a86', firstName: 'Rosita', lastName: 'Long' }), user('sam', 'member')],
     })
     render(
       <>

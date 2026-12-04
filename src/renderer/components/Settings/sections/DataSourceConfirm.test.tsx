@@ -39,7 +39,7 @@ describe('ConfirmStep: what the confirm approves', () => {
   it('shows the daemon’s words before the password', async () => {
     h.daemonCliPost.mockImplementation(async (route: string) => {
       if (route === 'vault/confirm/start') {
-        return { methods: ['connect-password'], confirmText: 'turn on "Let this agent hire agents", "Let this agent use compute nodes" for ops', login: 'rosson' }
+        return { methods: ['connect-password'], confirmText: 'turn on "Let this agent hire agents", "Let this agent use compute nodes" for ops', login: 'rosita' }
       }
       throw new Error(`unexpected ${route}`)
     })

@@ -1,5 +1,5 @@
-// Which Thread attachments open in the pop-up viewer (0.46.20, Rosson
-// 2026-12-01), and the streaming link of a video or a sound. Fail loud.
+// Which Thread attachments open in the pop-up viewer (0.46.20),
+// and the streaming link of a video or a sound. Fail loud.
 //
 //   1. Each extension → image / video / sound, by extension AND content
 //      type; a type of another kind is never media; an unknown type lets the

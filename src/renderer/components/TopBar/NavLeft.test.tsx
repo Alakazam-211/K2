@@ -429,7 +429,7 @@ describe('the people bubble (in place of ⋯)', () => {
 
   it('Server, with someone else here: the faces in their own bubble after the tabs, no ⋯; a click opens the people', () => {
     setup('agents')
-    act(() => usePresenceStore.setState({ roster: [person('rosson', 'owner'), person('alice'), person('bo'), person('cy'), person('di')], supported: true }))
+    act(() => usePresenceStore.setState({ roster: [person('rosita', 'owner'), person('alice'), person('bo'), person('cy'), person('di')], supported: true }))
     const { container, getByText } = render(<TopBar projectName="atlas" workspaceName="living-room" />)
     expect(container.querySelector('[data-nav-more]')).toBeNull()
     const bubble = container.querySelector('[data-nav-people]') as HTMLElement
@@ -449,12 +449,12 @@ describe('the people bubble (in place of ⋯)', () => {
 
   it('alone, or in Home: no bubble', () => {
     setup('agents')
-    act(() => usePresenceStore.setState({ roster: [person('rosson', 'owner')], supported: true }))
+    act(() => usePresenceStore.setState({ roster: [person('rosita', 'owner')], supported: true }))
     const alone = render(<TopBar projectName="atlas" workspaceName="living-room" />)
     expect(alone.container.querySelector('[data-nav-people]')).toBeNull()
     alone.unmount()
     setup('home')
-    act(() => usePresenceStore.setState({ roster: [person('rosson', 'owner'), person('alice')], supported: true }))
+    act(() => usePresenceStore.setState({ roster: [person('rosita', 'owner'), person('alice')], supported: true }))
     const home = render(<TopBar projectName="atlas" workspaceName="living-room" />)
     expect(home.container.querySelector('[data-nav-people]')).toBeNull()
   })

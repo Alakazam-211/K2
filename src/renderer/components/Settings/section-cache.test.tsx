@@ -72,8 +72,8 @@ const CONN = {
   host: 'rpm.k2.dev',
   agent: 'ai',
   gone: false,
-  sourceWorkspace: 'Cortana',
-  sourcePath: '/srv/cortana',
+  sourceWorkspace: 'Corvina',
+  sourcePath: '/srv/corvina',
 }
 
 type Case = {
@@ -108,7 +108,7 @@ const CASES: Case[] = [
     answer: [CONN],
     view: () => <FederationOverview />,
     loading: () => screen.queryByText('Loading agents…'),
-    shown: () => screen.queryByRole('button', { name: 'Remove ai::rpm.k2.dev from Cortana' }),
+    shown: () => screen.queryByRole('button', { name: 'Remove ai::partner.k2.dev from Corvina' }),
   },
 ]
 

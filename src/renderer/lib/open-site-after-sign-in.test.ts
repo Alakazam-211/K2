@@ -9,8 +9,8 @@ import { isSiteOpenLink, openParamOf, openPrivateSite, siteHostsFor, takeOpenPar
 
 vi.mock('@/lib/daemon-cli', () => ({ daemonCliPost: vi.fn() }))
 
-const EDGE = `rosson.${APP_ZONE}`
-const BOX = `rosson.${ZONE}`
+const EDGE = `rosita.${APP_ZONE}`
+const BOX = `rosita.${ZONE}`
 
 function scopeAt(host: string): ServerScope {
   return { httpBase: async () => `https://${host}` } as unknown as ServerScope

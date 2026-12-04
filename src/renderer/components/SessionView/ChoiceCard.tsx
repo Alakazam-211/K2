@@ -7,7 +7,7 @@
 // `PermissionCard` / `PermissionBatchCard`. Without a view (the fallback, an
 // older daemon) it stays this card.
 //
-// Optimistic picks (0.46.20, Rosson 11-30): a tapped option shows as chosen
+// Optimistic picks (0.46.20): a tapped option shows as chosen
 // at once ("Sending…") while `onPick`'s promise runs; it stays chosen when
 // the daemon takes it, and rolls back with the daemon's words when it
 // refuses. The daemon's doc stays the truth: once the card isn't pending,

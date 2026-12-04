@@ -25,12 +25,12 @@ describe('OpenPrivateSitePrompt', () => {
 
   it('asks first, then follows only the link it was given', async () => {
     const go = vi.fn()
-    openPrivateSite.mockResolvedValue({ ok: true, url: 'https://docs.rosson.example/_k2/site/open?code=abc' })
+    openPrivateSite.mockResolvedValue({ ok: true, url: 'https://docs.rosita.example/_k2/site/open?code=abc' })
     render(<OpenPrivateSitePrompt initial="docs" go={go} />)
     expect(screen.getByTestId('open-private-site').textContent).toContain('the private site docs')
     expect(openPrivateSite).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('button', { name: 'Open docs' }))
-    await waitFor(() => expect(go).toHaveBeenCalledWith('https://docs.rosson.example/_k2/site/open?code=abc'))
+    await waitFor(() => expect(go).toHaveBeenCalledWith('https://docs.rosita.example/_k2/site/open?code=abc'))
     expect(openPrivateSite).toHaveBeenCalledWith({ id: 'primary' }, 'docs')
   })
 

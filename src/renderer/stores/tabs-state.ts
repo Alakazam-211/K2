@@ -316,7 +316,7 @@ export interface TabsState {
    *  column and the source shows its pinned tab (else its neighbour).
    *  Otherwise (on the pinned tab, an empty column, or the column's only
    *  tab) the new column starts EMPTY. A split never makes a terminal
-   *  (Rosson 2026-11-09: the third column opened with a fresh terminal).
+   *  (the third column opened with a fresh terminal).
    *  `cwd` is unused; kept for the callers. */
   splitTerminalArea: (cwd: string, fromGroup?: number) => void
   unsplitTerminalArea: () => void              // remove rightmost column

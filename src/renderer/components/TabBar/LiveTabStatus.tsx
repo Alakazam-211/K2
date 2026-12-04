@@ -98,7 +98,7 @@ const SLOT_STYLE: React.CSSProperties = { width: 14, height: 14, marginLeft: 'va
 
 /** A room tab's status / close slot (S5). At rest it shows the tab's status
  *  (else live / reaped), or the working grid with the status as a
- *  bottom-left badge (Rosson 2026-10-16, 0.46.0); hovering ANYWHERE on the
+ *  bottom-left badge (0.46.0); hovering ANYWHERE on the
  *  tab swaps it for the close glyph: × for a regular tab, – (minimize) for
  *  a heartbeat / API tab. A pinned tab shows its status or working, else a
  *  static pin where the live / reaped square would be (TabPin.tsx). A

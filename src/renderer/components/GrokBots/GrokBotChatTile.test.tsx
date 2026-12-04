@@ -29,7 +29,7 @@ vi.mock('@/lib/daemon-cli', async (orig) => ({
         sendEnabled: cli.sendEnabled,
         installed: true,
         status: { reachable: true, busy: false },
-        agents: [{ id: ID, kind: 'grokbot', name: 'Cortana', title: 'Assistant', source: 'gateway', working: false, needsYou: false, unreadCount: 0 }],
+        agents: [{ id: ID, kind: 'grokbot', name: 'Corvina', title: 'Assistant', source: 'gateway', working: false, needsYou: false, unreadCount: 0 }],
       }
     }
     if (route === 'grokbots/thread') {

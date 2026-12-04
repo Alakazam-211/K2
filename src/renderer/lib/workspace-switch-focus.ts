@@ -185,7 +185,7 @@ export function composeBarMayTakeFocus(textarea: HTMLTextAreaElement): boolean {
   if (bar && active instanceof HTMLElement && active !== textarea && bar.contains(active)) return false
   // Another message box on screen that the person is in keeps the caret:
   // a Thread box, or any box with words in it. A bar whose session arrives
-  // (the terminal finishing loading under the Thread, Rosson 2026-12-02)
+  // (the terminal finishing loading under the Thread)
   // never takes the caret from the words being typed.
   if (
     active instanceof HTMLTextAreaElement &&

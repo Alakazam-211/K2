@@ -42,7 +42,7 @@ export function TunnelPolicies({ isRemote, myRole }: { isRemote: boolean; myRole
               aria-label="Connect agents across servers"
             />
           </SettingRow>
-          {/* 0.46.20 (Rosson: beside the server connections): which other
+          {/* 0.46.20 (beside the server connections): which other
               brands' apps may sign in. The Owner's alone (the daemon refuses
               anyone else); it asks to confirm both ways. */}
           {myRole === 'owner' || myRole === null ? <CrossBrandClientsRow /> : null}

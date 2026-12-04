@@ -1,5 +1,5 @@
 /**
- * The words of the K2 → K5 handover (K2 Design, k2-design/.k2/prds/
+ * The words of the K2 → K5 handover (K2 Design, k2-dexter/.k2/prds/
  * k5-bridge/design.md, with the 11-28 "servers don't move" wording and the
  * v2 additions G–J). One place, so the Steward reads them together.
  *

@@ -118,7 +118,7 @@ describe('shipped Tauri media-src', () => {
     for (const url of [
       'http://127.0.0.1:47291/_k2/transfers/downloads/abc?token=k2dn_x',
       'http://localhost:47291/_k2/transfers/downloads/abc?token=k2dn_x',
-      'https://rosson.k2.dev/_k2/transfers/downloads/abc?token=k2dn_x',
+      'https://rosita.k2.dev/_k2/transfers/downloads/abc?token=k2dn_x',
       'https://acme.k5.dev/_k2/transfers/downloads/abc?token=k2dn_x',
     ]) {
       expect(connectSrcAllows(sources, url), url).toBe(true)

@@ -18,7 +18,7 @@
 // Every state line is the phone contract's (§17.2.4). The daemon re-checks
 // the floor and the confirm at the click; nothing here decides who may.
 //
-// Optimistic answers (0.46.20, Rosson 11-30): a click shows the choice at
+// Optimistic answers (0.46.20): a click shows the choice at
 // once (its button marked, the rest locked, "Sending…"); it stays when the
 // daemon takes it ("Sent", until the card's own state line replaces it) and
 // rolls back with the daemon's words when it refuses.

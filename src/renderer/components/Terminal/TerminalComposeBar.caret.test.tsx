@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The Thread's message box: the caret never jumps to the start of the text
-// (Rosson 2026-12-02: "there is a little bit of lag, I'll start typing and
+// ("there is a little bit of lag, I'll start typing and
 // then my cursor will jump to the beginning"). Study:
 // .k2/prds/research-thread-compose-cursor-jump-v1.md.
 //

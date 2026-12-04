@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Rosson 2026-12-02, the exact timing of the caret jump: the Thread loads
-// first and he starts typing in its message box while the agent's terminal
+// The exact timing of the caret jump: the Thread loads
+// first and the person starts typing in its message box while the agent's terminal
 // is still loading; when the terminal finishes loading, the Thread box is
 // "reselected" and the caret jumps to the very front.
 //

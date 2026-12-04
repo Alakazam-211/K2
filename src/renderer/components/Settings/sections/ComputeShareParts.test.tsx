@@ -109,14 +109,14 @@ describe('Shared with you', () => {
   const offer = {
     id: 'a'.repeat(32),
     ownerHost: 'owner.example',
-    node: { name: 'z13flow', os: 'linux', arch: 'x86_64', cpus: 16, memGb: 64 },
+    node: { name: 'rig7-lx', os: 'linux', arch: 'x86_64', cpus: 16, memGb: 64 },
     state: 'offered',
-    card: { title: 'owner.example offers you a computer', body: 'owner.example shares z13flow with this server.\nYour share: 1 job at a time.' },
+    card: { title: 'owner.example offers you a computer', body: 'owner.example shares rig7-lx with this server.\nYour share: 1 job at a time.' },
   }
   it('shows the daemon’s card words and accepts with the choice', async () => {
     m.fetchShared.mockResolvedValue({ offers: [offer], shared: [], offersIn: true, byAssign: true })
     m.fetchShareSettings.mockResolvedValue({ byAssign: true, offersIn: true, seatRequestsIn: false })
-    m.acceptShared.mockResolvedValue({ note: 'z13flow is connecting.' })
+    m.acceptShared.mockResolvedValue({ note: 'rig7-lx is connecting.' })
     render(<SharedWithYou />)
     await screen.findByText('owner.example offers you a computer')
     expect(screen.getByText('Your share: 1 job at a time.')).toBeTruthy()
@@ -130,7 +130,7 @@ describe('Shared with you', () => {
     const asked = { ...offer, workspaces: 'asked', workspaceId: 'ws-agent' }
     m.fetchShared.mockResolvedValue({ offers: [asked], shared: [], offersIn: true, byAssign: true })
     m.fetchShareSettings.mockResolvedValue({ byAssign: true, offersIn: true, seatRequestsIn: false })
-    m.acceptShared.mockResolvedValue({ note: 'z13flow is connecting.' })
+    m.acceptShared.mockResolvedValue({ note: 'rig7-lx is connecting.' })
     render(<SharedWithYou />)
     expect((await screen.findByTestId(`compute-shared-asked-${offer.id}`)).textContent).toContain('ws-agent')
     fireEvent.click(screen.getByRole('button', { name: 'Accept' }))
@@ -148,7 +148,7 @@ describe('Shared with you', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Decline' }))
     await waitFor(() => expect(m.declineShared).toHaveBeenCalledWith(offer.id))
     fireEvent.click(screen.getByRole('button', { name: 'Leave' }))
-    await waitFor(() => expect(m.leaveShared).toHaveBeenCalledWith('z13flow'))
+    await waitFor(() => expect(m.leaveShared).toHaveBeenCalledWith('rig7-lx'))
     fireEvent.click(screen.getByLabelText('Let other servers offer you machines'))
     await waitFor(() => expect(m.setShareSettings).toHaveBeenCalledWith({ offersIn: false }))
     expect(m.turnOnShareSwitch).not.toHaveBeenCalled()

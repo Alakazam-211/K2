@@ -5,7 +5,7 @@ import { settingsGet, settingsUpdate } from '@/lib/daemon-settings'
 
 // ── 0.46.20 — "Let other brands’ apps sign in here" (cross-brand sign-in) ──
 // Settings → K2 Connect → Policies, beside "Connect agents across servers"
-// (Rosson's place; the Steward's wording: it isn't a lock).
+// (the Steward's wording: it isn't a lock).
 // The daemon owns the switch (`crossBrandClients`, k2-daemon
 // cross_brand_clients.rs): Owner only, off by default, audited. On, the
 // server's /boot-status tells another brand's app where its own sign-in

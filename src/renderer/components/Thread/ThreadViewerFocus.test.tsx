@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Where focus goes when the Thread's pop-up viewer closes (Rosson
-// 2026-12-01: "after closing the image modal, the Thread's message box
+// Where focus goes when the Thread's pop-up viewer closes
+// ("after closing the image modal, the Thread's message box
 // isn't focused"). Fail loud.
 //
 //   1. Esc, the × and a press outside each put focus in the Thread's

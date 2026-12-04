@@ -113,8 +113,8 @@ export function PinnedChatGate({
   // The exemption's inputs (capability, project id, Active) can land a
   // moment after the agent opens. Flipping to the slot then swaps the
   // inline pane for the retained one, a new message box under the person
-  // who has started typing (the caret jumped to the start under lag, Rosson
-  // 2026-12-02). Once the inline box has the caret or words, this visit
+  // who has started typing (the caret jumped to the start under lag).
+  // Once the inline box has the caret or words, this visit
   // stays inline (today's fallback path); the next visit gets the slot.
   const inlineRef = useRef<HTMLDivElement | null>(null)
   const [holdInline, setHoldInline] = useState(false)

@@ -150,7 +150,7 @@ export function useNearViewport(ref: RefObject<Element | null>, margin = '300px'
 // thumbnail (the card's, from the cache) shows meanwhile, and stays if the
 // whole picture can't come. The viewer lets its preview URLs go on close.
 //
-// Video and sound (0.46.20, Rosson: "open everything from a Thread in a
+// Video and sound (0.46.20: "open everything from a Thread in a
 // pop-up first"): the same viewer, the same steps between the message's
 // items, with the webview's own `<video controls>` / `<audio controls>`
 // (`preload="metadata"`, never autoplay), streamed with Range from the

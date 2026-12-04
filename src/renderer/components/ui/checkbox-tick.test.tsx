@@ -2,7 +2,7 @@
 // The checkbox tick (and every mark on a checked checkbox or radio) is the
 // on-accent ink: dark on a light accent like Yellow, white on a dark one.
 // It was a white SVG, which showed white on Yellow (Send feedback's "What may
-// they attach?" list, Rosson 12-01).
+// they attach?" list).
 import { readFileSync, readdirSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Thread media in the pop-up viewer (0.46.20, Rosson 2026-12-01: "open
+// Thread media in the pop-up viewer (0.46.20: "open
 // everything from a Thread in a pop-up first"; this step: every image type,
 // video and sound). Fail loud.
 //

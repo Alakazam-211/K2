@@ -245,8 +245,8 @@ function makeFileTab(filePath: string): Tab {
 /** The column a NEW file tab opens in (`openFileAsTab`): the focused column
  *  (`activeGroupIndex`, where new tabs go), unless that column is showing the
  *  workspace's pinned Chat/Inbox tab and another column isn't. Then the first
- *  such column: the Chat pinned on the left stays on screen (Rosson
- *  2026-11-09: a file opened from the Thread or the Files drawer covered it).
+ *  such column: the Chat pinned on the left stays on screen
+ *  (a file opened from the Thread or the Files drawer covered it).
  *  One column: column 0. */
 export function fileTabColumn(
   s: Pick<TabsState, 'tabs' | 'activeTabId' | 'extraGroups' | 'splitCount' | 'activeGroupIndex'>,

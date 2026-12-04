@@ -1,5 +1,5 @@
 // Which Thread attachments open in the Thread's pop-up viewer, and how a
-// video or a sound reaches its player (Rosson 2026-12-01: "open everything
+// video or a sound reaches its player ("open everything
 // from a Thread in a pop-up first"; this step: every image type, video and
 // sound. A click in the Files drawer still opens a tab).
 //

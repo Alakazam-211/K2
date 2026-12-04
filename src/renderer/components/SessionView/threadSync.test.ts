@@ -603,7 +603,7 @@ describe('Thread sync: the working strip turn (S7)', () => {
   }
 
   it('ten activity frames inside one frame land as one turn, the newest', async () => {
-    write('a1', 'rosson', 'run the tests', 'compose')
+    write('a1', 'rosita', 'run the tests', 'compose')
     const counted: string[] = []
     setPerfCountSink((name) => counted.push(name))
     try {
@@ -631,7 +631,7 @@ describe('Thread sync: the working strip turn (S7)', () => {
   })
 
   it('a reset lands at once, and the frame pending before it never brings the old turn back', async () => {
-    write('a1', 'rosson', 'run the tests', 'compose')
+    write('a1', 'rosita', 'run the tests', 'compose')
     const { view, sock } = await mountCounting('conv-1')
     act(() => sock.activity(body({ rev: 3 })))
     act(() => sock.onmessage?.({ data: JSON.stringify({ collection: 'activity_reset', seq: 0, id: null, activity: null }) }))
@@ -644,7 +644,7 @@ describe('Thread sync: the working strip turn (S7)', () => {
   })
 
   it('a room switch with a frame pending: the old room\'s turn never lands in the new one', async () => {
-    write('a1', 'rosson', 'run the tests', 'compose')
+    write('a1', 'rosita', 'run the tests', 'compose')
     const { view, sock, turns } = await mountCounting('conv-1')
     act(() => sock.activity(body({ rev: 3, turnId: 'old-room' })))
     view.rerender({ conv: 'conv-2' })

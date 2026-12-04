@@ -1,5 +1,5 @@
 // Where focus goes when the Thread's pop-up viewer closes (Esc, the ×, a
-// press outside; Rosson 2026-12-01: "after closing the image modal, the
+// press outside: "after closing the image modal, the
 // Thread's message box isn't focused").
 //
 //   - The Thread's own message box (the compose box to the agent), with

@@ -262,9 +262,10 @@ pub struct Rig {
     /// The file the stub programs in [`Rig::path_first`] log to.
     pub tool_log: Option<PathBuf>,
     /// The verb's lines name the product and the command by the brand
-    /// (the binary's templates), where the shell spells K2's: the shell's
-    /// stdout and stderr are compared in this brand's names
-    /// ([`as_this_brand`]). Off: compared as they are.
+    /// (the binary's templates), where the shell spells K2's: on a row the
+    /// binary answers itself, the shell's stdout and stderr are compared in
+    /// this brand's names ([`as_this_brand`]); on one it hands to the shell,
+    /// as they are. Off: compared as they are.
     pub brand_words: bool,
     /// Each side's last run's stdout and stderr as bytes, in
     /// [`Side::ALL`]'s order ([`Rig::raw`]).
@@ -1081,8 +1082,10 @@ impl Rig {
             outs.push(out);
         }
         let (mut b, r) = (outs[0].clone(), &outs[1]);
-        // A row the shell answers for both sides keeps the shell's words.
-        if self.brand_words && c.compare != Compare::Shell {
+        // A row the binary handed to the shell is the shell's words on both
+        // sides; one it answered itself (a captured page included) is in
+        // this brand's names.
+        if self.brand_words && !handed {
             b.stdout = as_this_brand(&b.stdout);
             b.stderr = as_this_brand(&b.stderr);
         }

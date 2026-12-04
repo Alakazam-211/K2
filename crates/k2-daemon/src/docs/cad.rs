@@ -400,7 +400,8 @@ fn split_verb(argv: &[String], kind: BlobKind) -> Result<(String, Vec<String>), 
         _ => k2_mpc_dxf::verbs::NAMES.to_vec(),
     };
     let two = argv.iter().take(2).map(String::as_str).collect::<Vec<_>>().join(" ");
-    let (verb, n) = if names.contains(&two.as_str()) {
+    // two words only when argv has two: `check` alone joins to `check`, a one-word verb
+    let (verb, n) = if argv.len() >= 2 && names.contains(&two.as_str()) {
         (two, 2)
     } else if let Some(one) = argv.first().filter(|w| names.contains(&w.as_str())) {
         (one.clone(), 1)

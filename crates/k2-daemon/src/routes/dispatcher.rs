@@ -1609,7 +1609,13 @@ async fn handle_one_request(
         } else {
             let _ = stream.read(&mut buf).await;
         }
-        let r = super::http::web_client_disabled_response();
+        // 0.47.1: a password sign-in (a phone's, with or without `device`)
+        // also gets plain words and where the pairing code is.
+        let r = if is_post && path == "/cli/auth/login" {
+            super::http::web_signin_disabled_response()
+        } else {
+            super::http::web_client_disabled_response()
+        };
         super::http::send_response(&mut *stream, r.status, r.content_type, &r.body).await;
         return DispatchOutcome::Done;
     }
@@ -5240,6 +5246,15 @@ async fn handle_one_request(
                 &extra,
             )
             .await;
+            // 0.47.1 (login-as-device-v1): a phone that signed in with the
+            // password gets the same notice a pairing does (after the reply,
+            // so the phone never waits on it).
+            if device_login {
+                if let Some((user, name)) = crate::connect_device_routes::device_login_notice_target(r.status, &r.body) {
+                    let at = chrono::Utc::now();
+                    let _ = crate::rt::spawn_blocking(move || crate::connect_device_routes::notify_signed_in_as_phone(&user, &name, at)).await;
+                }
+            }
         }
         // POST /cli/skin/auth/exchange (0.46.9, catalog auth.exchange): an
         // App's server swaps a sign-in door code for the person's pass on

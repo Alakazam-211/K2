@@ -2648,3 +2648,133 @@ fn a_password_sign_in_as_a_phone_is_the_persons_own_pairing() {
         assert!(create_login_device_session("selfphone", "ios-x", "x", None).is_err());
     });
 }
+
+// ── 0.47.1: a phone signed in with a password ends at every access change ───
+//
+// A password alone now mints a long-lived device session, so each event
+// that ends a password holder's access must end that phone too, with its
+// own reason, at the end site (not only later, when the phone is used and
+// the epoch check finds it stale).
+
+/// A phone that signed in to `user` with the password (login-as-device-v1).
+fn password_phone(user: &str, device: &str) -> String {
+    create_login_device_session(user, device, "Phone", None).expect("device login").token
+}
+
+/// `tok` (a password-signed-in phone of `user`) ended at the change with
+/// `reason`, as a device session, before anyone used it again.
+fn assert_phone_ended(user: &str, tok: &str, reason: &str) {
+    assert_eq!(end_reason(tok), reason, "recorded at the end site");
+    assert_eq!(end_kind(tok), SESSION_KIND_DEVICE);
+    let left = device_sessions(Some(user)).expect("list");
+    assert!(left.is_empty(), "no phone left for {user}: {}", left.len());
+    assert_eq!(validate_device_session(tok), None);
+}
+
+#[test]
+fn an_owner_password_reset_ends_a_password_signed_in_phone() {
+    with_temp_home(|| {
+        add_user("pwreset", "password1").expect("add");
+        let p = password_phone("pwreset", "ios-r");
+        set_password("pwreset", "password2").expect("owner sets a new password");
+        assert_phone_ended("pwreset", &p, "password_changed");
+    });
+}
+
+#[test]
+fn a_vouched_reset_ends_a_password_signed_in_phone() {
+    with_temp_home(|| {
+        add_user("pwvouch", "password1").expect("add");
+        let p = password_phone("pwvouch", "ios-v");
+        reset_password_vouched("pwvouch", "password3", true, |_, _| true, "no").expect("reset");
+        assert_phone_ended("pwvouch", &p, "password_changed");
+    });
+}
+
+#[test]
+fn disabling_a_login_ends_its_password_signed_in_phone() {
+    with_temp_home(|| {
+        add_user("offphone", "password1").expect("add");
+        let p = password_phone("offphone", "ios-d");
+        set_disabled("offphone", true).expect("disable");
+        assert_phone_ended("offphone", &p, "disabled");
+    });
+}
+
+#[test]
+fn a_role_change_ends_a_password_signed_in_phone_on_both_role_paths() {
+    with_temp_home(|| {
+        // set_role / set_role_from (the owner's route).
+        add_user("rolephone", "password1").expect("add");
+        let p = password_phone("rolephone", "ios-a");
+        set_role("rolephone", Role::Admin).expect("role");
+        assert_phone_ended("rolephone", &p, "role_changed");
+        // set_role_checked (a managing session's route, after_role_change).
+        add_user("rolechk", "password1").expect("add");
+        let q = password_phone("rolechk", "ios-b");
+        set_role_checked(Role::Owner, "rolechk", Role::Admin).expect("checked role");
+        assert_phone_ended("rolechk", &q, "role_changed");
+        // Into Voice & Chat only (a live change): phones end all the same.
+        add_user("rolevc", "password1").expect("add");
+        let v = password_phone("rolevc", "ios-c");
+        set_role("rolevc", Role::VoiceChat).expect("voice chat");
+        assert_phone_ended("rolevc", &v, "role_changed");
+    });
+}
+
+#[test]
+fn the_viewer_migration_ends_a_password_signed_in_phone() {
+    with_temp_home(|| {
+        add_user("vera", "password1").expect("add");
+        let p = password_phone("vera", "ios-vw");
+        // The same login as a stored Viewer (an older store), then the boot
+        // migration that disables it.
+        write_legacy_store_with_viewer("vera", "mel");
+        assert_eq!(migrate_removed_viewers().expect("migrate"), vec!["vera".to_string()]);
+        assert_phone_ended("vera", &p, "disabled");
+    });
+}
+
+#[test]
+fn removing_a_login_ends_its_password_signed_in_phone() {
+    with_temp_home(|| {
+        add_user("gonephone", "password1").expect("add");
+        let p = password_phone("gonephone", "ios-g");
+        remove_user("gonephone").expect("remove");
+        assert_phone_ended("gonephone", &p, "removed");
+    });
+}
+
+#[test]
+fn a_session_found_stale_while_the_login_store_is_unreadable_ends_as_unknown() {
+    with_temp_home(|| {
+        add_user("blind", "password1").expect("add");
+        let s = create_session("blind");
+        let p = password_phone("blind", "ios-u");
+        std::fs::write(store_path(), b"{ not json").expect("break the login store");
+        assert!(store_unreadable());
+        assert_eq!(validate_session(&s), None, "fails closed");
+        assert_eq!(validate_device_session(&p), None, "fails closed");
+        assert_eq!(end_reason(&s), "unknown", "not 'removed': the account may still be there");
+        assert_eq!(end_reason(&p), "unknown");
+        assert_eq!(end_kind(&p), SESSION_KIND_DEVICE);
+    });
+}
+
+#[test]
+fn a_password_signed_in_phone_is_listed_with_its_device_and_last_use_and_can_be_ended() {
+    with_temp_home(|| {
+        add_user("listed", "password1").expect("add");
+        let made = create_login_device_session("listed", "ios-l", "Work phone", None).expect("device login");
+        let list = device_sessions(Some("listed")).expect("list");
+        assert_eq!(list.len(), 1);
+        assert_eq!(
+            (list[0].id.as_str(), list[0].device_id.as_str(), list[0].name.as_str()),
+            (made.session_id.as_str(), "ios-l", "Work phone")
+        );
+        assert!(!list[0].last_used_at.is_empty(), "last use is shown");
+        assert!(revoke_device_session(&made.session_id, Some("listed")).expect("unpair").is_some());
+        assert_eq!(end_reason(&made.token), "revoked");
+        assert!(device_sessions(Some("listed")).expect("list").is_empty());
+    });
+}

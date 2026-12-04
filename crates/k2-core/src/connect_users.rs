@@ -2445,9 +2445,13 @@ pub enum EndReason {
     Revoked,
     /// The same phone (device id) paired or signed in again.
     Repaired,
-    /// A person's 21st phone ended their least recently used one.
+    /// A person's 21st phone ended their least recently used one: replaced
+    /// by a newer sign-in or pairing.
     Evicted,
     LoggedOut,
+    /// Found stale when used while the login store couldn't be read, so
+    /// which change ended it isn't known (the session ends all the same).
+    Unknown,
     /// Not an end: the pair-again refusal for a phone paired from the owner
     /// token without the check (the session stays live). Listed so phones
     /// read one enum; never written as a tombstone.
@@ -2468,6 +2472,7 @@ impl EndReason {
             EndReason::Repaired => "repaired",
             EndReason::Evicted => "evicted",
             EndReason::LoggedOut => "logged_out",
+            EndReason::Unknown => "unknown",
             EndReason::OwnerKeepRequired => "owner_keep_required",
         }
     }
@@ -3177,8 +3182,10 @@ fn lookup_session(token: &str) -> Lookup {
             _ => {
                 // Normally the end site (password change, disable, removal…)
                 // already ended the record with its own reason; this is the
-                // boot-race backstop, which can only tell these apart.
+                // boot-race backstop, which can only tell these apart. An
+                // unreadable store says nothing about the account: unknown.
                 let reason = match state {
+                    None if store_unreadable() => EndReason::Unknown,
                     None => EndReason::Removed,
                     Some((true, _, _)) => EndReason::Disabled,
                     Some(_) => EndReason::Revoked,
@@ -3656,6 +3663,12 @@ fn revoke_device_session_because(id: &str, only_user: Option<&str>, reason: EndR
 /// `token_epoch` bump is the restart-surviving backstop in case this
 /// delete is ever raced). Returns how many records were deleted (the
 /// kick route reports it as `revokedSessions`).
+///
+/// Every record means every kind: password sessions AND device sessions
+/// (paired phones and phones signed in with a password, login-as-device-v1)
+/// live in the same list and all end here, each with the caller's reason.
+/// So an owner's password reset, a disable, a non-live role change and the
+/// Viewer migration end a phone that signed in with the old password too.
 pub fn revoke_user_sessions(username: &str) -> usize {
     revoke_user_sessions_because(username, EndReason::Revoked)
 }

@@ -1022,6 +1022,50 @@ pub fn notify_paired(username: &str, device_name: &str, minted_by: &str) {
     }
 }
 
+/// 0.47.1 (login-as-device-v1): tell the person and the owner a phone
+/// signed in with the login's password, as [`notify_paired`] does for a
+/// pairing: the phone's name and when (UTC).
+pub fn notify_signed_in_as_phone(username: &str, device_name: &str, at: chrono::DateTime<chrono::Utc>) {
+    let (title, body) = signed_in_as_phone_notice(username, device_name, at);
+    if let Err(e) = crate::feedback_routes::file_people_notice(
+        k2_core::db::AUDIT_SENTINEL_IDS[0],
+        "k2-security",
+        &title,
+        &body,
+        &[username.to_string()],
+    ) {
+        k2_core::log_debug!("[pairing] phone sign-in notice for {username}: {e}");
+    }
+}
+
+/// The title and Markdown body of [`notify_signed_in_as_phone`]'s notice.
+pub fn signed_in_as_phone_notice(username: &str, device_name: &str, at: chrono::DateTime<chrono::Utc>) -> (String, String) {
+    let when = at.format("%Y-%m-%d %H:%M UTC");
+    // The title is plain text (the name is already free of control/bidi
+    // characters); only the Markdown body escapes the name.
+    let title = format!("Phone \"{device_name}\" signed in to {username}");
+    let name = notice_safe(device_name);
+    let body = format!(
+        "A phone named \"{name}\" signed in to the login **{username}** with its password at {when}.\n\n\
+         Not you? Revoke it: Settings → Network → Companion → Paired phones, or `{CLI_NAME} users phones` then `{CLI_NAME} users unpair-phone <id>`, \
+         and change the login's password (that also ends every phone signed in or paired to it)."
+    );
+    (title, body)
+}
+
+/// The person and phone name a successful device login's answer carries
+/// (`username`, `device.name`), for [`notify_signed_in_as_phone`]. `None`
+/// for anything else.
+pub fn device_login_notice_target(status: &str, body: &str) -> Option<(String, String)> {
+    if !status.starts_with("200") {
+        return None;
+    }
+    let v: serde_json::Value = serde_json::from_str(body).ok()?;
+    let user = v.get("username")?.as_str()?.to_string();
+    let name = v.get("device")?.get("name")?.as_str()?.to_string();
+    Some((user, name))
+}
+
 /// `GET /cli/auth/devices`. `current` = the caller's own session id (to
 /// mark "this phone").
 pub fn handle_devices(caller: &Caller, current: Option<&str>, mine: bool) -> CliResponse {
@@ -1178,6 +1222,22 @@ mod tests {
         assert_eq!(notice_safe("[x](http://e)"), "\\[x\\]\\(http://e\\)");
         assert_eq!(notice_safe("Rosita's iPhone"), "Rosita's iPhone");
         assert_eq!(notice_safe("<img>"), "\\<img\\>");
+    }
+
+    /// 0.47.1: a phone's password sign-in notice names the phone, the login
+    /// and the time, and the body escapes the name.
+    #[test]
+    fn a_phone_sign_in_notice_names_the_phone_and_the_time() {
+        let at = chrono::DateTime::parse_from_rfc3339("2026-12-04T09:07:30Z").expect("time").with_timezone(&chrono::Utc);
+        let (title, body) = signed_in_as_phone_notice("oona", "Oona's [Pixel]", at);
+        assert_eq!(title, "Phone \"Oona's [Pixel]\" signed in to oona");
+        assert!(body.starts_with("A phone named \"Oona's \\[Pixel\\]\" signed in to the login **oona** with its password at 2026-12-04 09:07 UTC.\n\n"), "{body}");
+        assert!(body.contains("unpair-phone"), "{body}");
+        // Only a successful device login's answer names someone to tell.
+        let ok = r#"{"ok":true,"username":"oona","device":{"sessionId":"s","id":"i","name":"Oona's Pixel"}}"#;
+        assert_eq!(device_login_notice_target("200 OK", ok), Some(("oona".to_string(), "Oona's Pixel".to_string())));
+        assert_eq!(device_login_notice_target("401 Unauthorized", ok), None);
+        assert_eq!(device_login_notice_target("200 OK", r#"{"username":"oona","token":"t"}"#), None, "a password login");
     }
 
     #[test]

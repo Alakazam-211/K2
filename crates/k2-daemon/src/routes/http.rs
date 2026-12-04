@@ -568,6 +568,39 @@ pub(crate) fn web_client_disabled_response() -> crate::cli_response::CliResponse
     }
 }
 
+/// 0.47.1: the plain words a phone shows when the wall refuses its password
+/// sign-in (`error.message` on [`web_signin_disabled_response`]).
+pub(crate) const MESSAGE_WEB_SIGNIN_OFF: &str = "Web sign-in is off on this server.";
+
+/// 0.47.1: where the pairing code is, for the same refusal
+/// (`error.pairHint`).
+pub(crate) const PAIR_HINT_WEB_SIGNIN_OFF: &str = concat!(
+    "Pair this phone instead: on the computer, open Settings → Companion → Pair a phone (or run `",
+    cli_name!(),
+    " users pair-phone`), then scan or type the code in the app."
+);
+
+/// The wall's answer to a password sign-in (`POST /cli/auth/login`) when web
+/// access is off: [`web_client_disabled_response`] with two plain fields
+/// added inside `error` (0.47.1), so a phone can say why and where the
+/// pairing code is. Same status, code and hint as before.
+pub(crate) fn web_signin_disabled_response() -> crate::cli_response::CliResponse {
+    crate::cli_response::CliResponse {
+        status: "403 Forbidden",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "ok": false,
+            "error": {
+                "code": CODE_WEB_CLIENT_DISABLED,
+                "hint": HINT_WEB_CLIENT_DISABLED,
+                "message": MESSAGE_WEB_SIGNIN_OFF,
+                "pairHint": PAIR_HINT_WEB_SIGNIN_OFF,
+            },
+        })
+        .to_string(),
+    }
+}
+
 
 /// Extract a single cookie value from a `Cookie:` header blob.
 /// Matches `name=value` case-sensitively on the name (cookie names are

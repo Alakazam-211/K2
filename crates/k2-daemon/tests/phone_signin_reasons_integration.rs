@@ -367,6 +367,69 @@ async fn a_device_login_that_must_change_its_password_is_restricted_like_todays(
     assert_eq!((w.status, details(&w).0), (403, "password_changed".to_string()), "{}", w.body);
 }
 
+/// The owner's tickets list (notices included).
+fn tickets(port: u16) -> String {
+    let r = http(port, "GET", &format!("/cli/feedback/list-all?token={OWNER_TOKEN}"), None, &[]);
+    assert_eq!(r.status, 200, "{}", r.body);
+    r.body
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_sign_in_is_announced_and_web_off_says_where_to_pair() {
+    let _g = lock();
+    let _home = HomeEnv::set();
+    let d = test_harness::start(OWNER_TOKEN).await;
+    let port = d.port;
+    connect_users::add_user("nova", PW).expect("add nova");
+
+    // A plain password login files no phone notice; a device login does,
+    // naming the phone (filed after the reply, so wait for it briefly).
+    let r = login(port, &json!({ "username": "nova", "password": PW }), &[]);
+    assert_eq!(r.status, 200, "{}", r.body);
+    device_login(port, "nova", "ios-nova", "Nova Pixel");
+    let want = "Phone \\\"Nova Pixel\\\" signed in to nova";
+    let mut seen = String::new();
+    for _ in 0..100 {
+        seen = tickets(port);
+        if seen.contains(want) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert_eq!(seen.matches(want).count(), 1, "one notice for the one phone sign-in: {seen}");
+    assert!(!seen.contains("paired for nova"), "not a pairing notice: {seen}");
+
+    // Web access off: the wall still refuses a sign-in through the edge,
+    // with the same code and hint, plus plain words and where to pair.
+    let r = http(
+        port,
+        "POST",
+        &format!("/cli/settings/update?token={OWNER_TOKEN}"),
+        Some(r#"{"webClientEnabled":false}"#),
+        &[],
+    );
+    assert_eq!(r.status, 200, "settings update: {}", r.body);
+    for body in [
+        json!({ "username": "nova", "password": PW, "device": { "id": "ios-off", "name": "Off" } }),
+        json!({ "username": "nova", "password": PW }),
+    ] {
+        let r = login(port, &body, EDGE);
+        assert_eq!(r.status, 403, "{}", r.body);
+        let e = &r.json()["error"];
+        assert_eq!(keys(e), vec!["code", "hint", "message", "pairHint"], "{}", r.body);
+        assert_eq!(e["code"], "WEB_CLIENT_DISABLED", "{}", r.body);
+        assert!(e["hint"].as_str().is_some_and(|h| h.starts_with("Hosted web access is OFF")), "today's hint: {}", r.body);
+        assert_eq!(e["message"], "Web sign-in is off on this server.", "{}", r.body);
+        let pair = e["pairHint"].as_str().unwrap_or_else(|| panic!("no pairHint: {}", r.body));
+        assert!(pair.contains("Settings → Companion → Pair a phone") && pair.contains("users pair-phone"), "{pair}");
+    }
+    assert_eq!(connect_users::device_sessions(Some("nova")).expect("list").len(), 1, "the wall minted nothing");
+    // Any other walled request keeps today's body exactly.
+    let r = http(port, "GET", "/cli/auth/whoami", None, EDGE);
+    assert_eq!(r.status, 403, "{}", r.body);
+    assert_eq!(keys(&r.json()["error"]), vec!["code", "hint"], "{}", r.body);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn boot_status_advertises_both_keys() {
     let _g = lock();

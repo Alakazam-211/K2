@@ -1257,6 +1257,10 @@ fn cmd_admin(a: &Args) -> Result<(), String> {
         Some("status") => cli::status(&socket),
         Some("install-files") => {
             let gid = a.get("group").unwrap_or("k2node").to_string();
+            let vm_data_dir = a.get("vm-data-dir");
+            if let Some(d) = vm_data_dir {
+                k2_node::admin::units::check_vm_data_dir(d)?;
+            }
             let p = AdminUnitParams {
                 binary: a.need("binary")?,
                 home: a.need("home")?,
@@ -1264,6 +1268,7 @@ fn cmd_admin(a: &Args) -> Result<(), String> {
                 state: a.need("state-dir")?,
                 socket: a.need("socket")?,
                 group: &gid,
+                vm_data_dir,
             };
             for f in cli::install_files(a.need("os")?, &p, std::path::Path::new(a.need("out")?))? {
                 println!("{}", f.display());

@@ -11,6 +11,24 @@ pub struct AdminUnitParams<'a> {
     pub socket: &'a str,
     /// Linux: group name; macOS: numeric gid as a string.
     pub group: &'a str,
+    /// A pool host's `[microvm] data_dir` (Linux): the executor starts
+    /// only with it mounted (`RequiresMountsFor=`). The fstab line keeps
+    /// `nofail`, so a failed data mount can't stop the box from booting;
+    /// it stops the executor instead.
+    pub vm_data_dir: Option<&'a str>,
+}
+
+/// A `--vm-data-dir` the unit can carry as is: absolute, no `..`, only
+/// `A-Z a-z 0-9 / . _ -` (as `[microvm] data_dir`).
+pub fn check_vm_data_dir(d: &str) -> Result<(), String> {
+    let p = std::path::Path::new(d);
+    if !p.is_absolute()
+        || p.components().any(|c| matches!(c, std::path::Component::ParentDir))
+        || !d.bytes().all(|b| b.is_ascii_alphanumeric() || b"/._-".contains(&b))
+    {
+        return Err(format!("--vm-data-dir {d:?}: an absolute path of A-Z a-z 0-9 / . _ - without .."));
+    }
+    Ok(())
 }
 
 pub const LINUX_SOCKET_UNIT: &str = "k2-node-admin.socket";
@@ -46,6 +64,7 @@ pub fn render_service_unit(p: &AdminUnitParams<'_>) -> String {
 Description=K2 node admin executor (checks signed commands itself)\n\
 Requires={sock}\n\
 After={sock}\n\
+{mounts}\
 \n\
 [Service]\n\
 Type=simple\n\
@@ -62,6 +81,10 @@ WorkingDirectory=/\n\
 [Install]\n\
 Also={sock}\n",
         sock = LINUX_SOCKET_UNIT,
+        mounts = p
+            .vm_data_dir
+            .map(|d| format!("# The microVM pool's data volume (quota'd XFS): never start on the root disk.\nRequiresMountsFor={d}\n"))
+            .unwrap_or_default(),
         binary = p.binary,
         config = p.config,
         state = p.state,
@@ -77,7 +100,19 @@ fn xml(s: &str) -> String {
 /// launchd owns the socket (0660 = 432, root, the node group) and starts
 /// the executor on demand.
 pub fn render_plist(p: &AdminUnitParams<'_>) -> String {
-    let args = [p.binary, "admin", "serve", "--config-dir", p.config, "--state-dir", p.state, "--home", p.home, "--binary", p.binary];
+    let args = [
+        p.binary,
+        "admin",
+        "serve",
+        "--config-dir",
+        p.config,
+        "--state-dir",
+        p.state,
+        "--home",
+        p.home,
+        "--binary",
+        p.binary,
+    ];
     let mut argv = String::new();
     for a in args {
         argv.push_str(&format!("\t\t<string>{}</string>\n", xml(a)));
@@ -148,9 +183,22 @@ mod tests {
             state: "/var/lib/k2-node-admin",
             socket: "/run/k2-node-admin.sock",
             group: "k2node",
+            vm_data_dir: None,
         };
         assert_eq!(render_socket_unit(&l), golden("linux-k2-node-admin.socket"));
         assert_eq!(render_service_unit(&l), golden("linux-k2-node-admin.service"));
+        assert!(!render_service_unit(&l).contains("RequiresMountsFor"), "only a pool host's");
+        // A microVM pool host: the executor waits for, and needs, its data volume.
+        let pool = AdminUnitParams {
+            vm_data_dir: Some("/srv/jailer"),
+            ..l
+        };
+        assert_eq!(render_service_unit(&pool), golden("linux-k2-node-admin-vm.service"));
+        assert_eq!(render_service_unit(&pool).lines().filter(|x| *x == "RequiresMountsFor=/srv/jailer").count(), 1);
+        check_vm_data_dir("/srv/jailer").unwrap();
+        for bad in ["srv/jailer", "/srv/../etc", "/srv/a b", "/srv/x\nExecStartPre=/bin/sh"] {
+            assert!(check_vm_data_dir(bad).is_err(), "{bad:?}");
+        }
         let m = AdminUnitParams {
             binary: "/Library/Application Support/K2/node/k2-node",
             home: "/var/k2node",
@@ -158,6 +206,7 @@ mod tests {
             state: "/var/db/k2-node-admin",
             socket: "/var/run/k2-node-admin.sock",
             group: "399",
+            vm_data_dir: None,
         };
         assert_eq!(render_plist(&m), golden("macos-dev.k2.node-admin.plist"));
         assert!(!render_service_unit(&l).contains("User="), "the executor is root by design; jobs never are");

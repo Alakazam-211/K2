@@ -4,6 +4,8 @@
 #   sudo k2-node setup [--private-home | --no-private-home] [--human USER]
 #        [--allow-packages "libssl-dev pkg-config"] [--package-policy list|profiles|official] [--tools "node@22 rust@stable"]
 #        [--remote-admin off|policy|full] [--no-job-wall]
+#        [--vm-data-dir /srv/jailer]   (a microVM pool host: the root
+#        executor starts only with that volume mounted, RequiresMountsFor=)
 #        [--controller https://you.k2.dev --enroll - --name NAME < code-file]
 #        (--enroll - reads the code from stdin; K2_NODE_ENROLL_CODE works too)
 #   (or: sudo scripts/node/install-node-linux.sh --binary ./k2-node …)
@@ -50,6 +52,7 @@ PACKAGE_RULE=1
 TOOLS=""
 REMOTE_ADMIN=""
 NO_JOB_WALL=0
+VM_DATA_DIR=""
 ADMIN_STATE="/var/lib/k2-node-admin"
 ADMIN_SOCKET="/run/k2-node-admin.sock"
 ADMIN_SOCKET_UNIT="/etc/systemd/system/k2-node-admin.socket"
@@ -76,6 +79,7 @@ while [ $# -gt 0 ]; do
         --tools) TOOLS="${2:-}"; shift 2 ;;
         --remote-admin) REMOTE_ADMIN="${2:-}"; shift 2 ;;
         --no-job-wall) NO_JOB_WALL=1; shift ;;
+        --vm-data-dir) VM_DATA_DIR="${2:-}"; shift 2 ;;
         -h|--help) usage ;;
         *) die "unknown argument: $1 (see --help)" ;;
     esac
@@ -366,11 +370,13 @@ fi
 install -d -m 0700 -o root -g root "$ADMIN_STATE"
 level_args=()
 [ -n "$REMOTE_ADMIN" ] && level_args=(--level "$REMOTE_ADMIN")
+vm_args=()
+[ -n "$VM_DATA_DIR" ] && vm_args=(--vm-data-dir "$VM_DATA_DIR")
 "$BIN" admin init --config-dir "$CONFIG_DIR" --home "$HOME_DIR" ${level_args[@]+"${level_args[@]}"} >/dev/null
 chown root:root "$CONFIG_DIR/admin.toml"
 chmod 0644 "$CONFIG_DIR/admin.toml"
 "$BIN" admin install-files --os linux --binary "$BIN" --home "$HOME_DIR" --config-dir "$CONFIG_DIR" \
-    --state-dir "$ADMIN_STATE" --socket "$ADMIN_SOCKET" --group "$NODE_USER" --out "$tmp" >/dev/null
+    --state-dir "$ADMIN_STATE" --socket "$ADMIN_SOCKET" --group "$NODE_USER" ${vm_args[@]+"${vm_args[@]}"} --out "$tmp" >/dev/null
 install -m 0644 -o root -g root "$tmp/k2-node-admin.socket" "$ADMIN_SOCKET_UNIT"
 install -m 0644 -o root -g root "$tmp/k2-node-admin.service" "$ADMIN_SERVICE_UNIT"
 

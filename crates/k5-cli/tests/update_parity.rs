@@ -1467,6 +1467,53 @@ fn update_follows_github_s_redirects_only() {
     }
 }
 
+/// `update --cli` reads this machine's daemon and nothing else, in every
+/// brand and on both sides: no curl runs (the stub curl writes down every
+/// https call, GitHub's and any other), and the one request is the local
+/// daemon's `/boot-status`. So the shell's --cli form needs no feed guard:
+/// it never asks K2's release repo, in brand k5 or anywhere.
+#[test]
+fn update_cli_asks_only_this_machine_s_daemon() {
+    let rig = rig("cli-no-feed");
+    let forms: [&'static [&'static str]; 3] =
+        [&["--cli"], &["--cli", "--check"], &["--app", "--cli"]];
+    for args in forms {
+        assert!(
+            matches!(update::form(args), update::Form::Cli { .. }),
+            "{args:?} is the --cli form"
+        );
+        let c = case(
+            "--cli asks no feed",
+            args,
+            &[],
+            vec![version("0.0.9")],
+            owner_and_port,
+            0,
+            1,
+        );
+        for (bash, side) in [(true, Side::Bash), (false, Side::Rust)] {
+            rig.prepare(side, &c);
+            let out = rig.run(bash, &c);
+            let tools = rig.take_tool_log();
+            let sent = rig.read(side, !bash, c.name);
+            assert_eq!(out.code, Some(0), "{args:?} ({side:?}): {out:?}");
+            assert_eq!(tools, "", "{args:?} ({side:?}) ran curl for a feed");
+            assert_eq!(
+                sent.len(),
+                1,
+                "{args:?} ({side:?}) sent {} requests",
+                sent.len()
+            );
+            let request = String::from_utf8_lossy(&sent[0].bytes).into_owned();
+            assert!(
+                request.starts_with("GET /boot-status HTTP/1.1\r\n")
+                    && request.contains("\r\nHost: 127.0.0.1:"),
+                "{args:?} ({side:?}): {request:?}"
+            );
+        }
+    }
+}
+
 /// The stub curl is the one both sides run: a GitHub call reaches it,
 /// and logs what it was given. Neither side leaves its temp file.
 #[test]

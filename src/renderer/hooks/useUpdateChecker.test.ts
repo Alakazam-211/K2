@@ -378,6 +378,9 @@ describe('the update offer across a reload', () => {
     expect(state.notes).toBe(FOUND.notes)
     const toasts = second.useToastStore.getState().toasts
     expect(toasts.map((t) => t.message)).toEqual([`K2 v${FOUND.version} is available`])
+    // A normal update's toast says Update; Upgrade is only for moving to K5
+    // (Rosson 12-04).
+    expect(toasts.map((t) => t.action?.label)).toEqual(['Update'])
   })
 
   it('Download after a reload fetches once, then downloads, and never fails on an empty Rust slot', async () => {

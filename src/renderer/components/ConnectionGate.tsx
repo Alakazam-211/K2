@@ -1974,7 +1974,7 @@ function ConnectingOverlay({
               : updateCopy?.forceReload
                 ? 'After fixing it, reload to connect.'
               : migrating
-                ? `${PRODUCT_NAME} is still applying updates. This can take a minute on a large upgrade — you can keep waiting, or reload below.`
+                ? `${PRODUCT_NAME} is still applying updates. This can take a minute on a large update — you can keep waiting, or reload below.`
                 : `Your ${PRODUCT_NAME} daemon may still be loading. If you're unsure, quit and relaunch the app, or try reloading with the button below.`}
           </div>
           <button

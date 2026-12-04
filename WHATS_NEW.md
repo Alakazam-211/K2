@@ -18,6 +18,9 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 ### Agents
 - An agent can now list, add and remove its own workspace's resources (`k5 workspace resources`).
 
+### Updates
+- An update now says Update; Upgrade is only for moving to K5.
+
 ### Fixes
 - Dragging to pan or move in a live drawing no longer stops when others edit it at the same time.
 

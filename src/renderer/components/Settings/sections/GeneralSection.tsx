@@ -43,7 +43,7 @@ import {
   type UpdateCheckResult,
   type UpdateStatusResult,
   type UpdatePhase,
-  UPGRADE_LABELS,
+  UPDATE_LABELS,
 } from './update-host'
 // Comeback watcher (0.40.48 remote-update ergonomics): after the update
 // job reaches `restarting`, poll the host's /boot-status (host token) until it's
@@ -449,7 +449,7 @@ function AppVersionRow({ isRemote }: { isRemote: boolean }): React.JSX.Element {
                 <span data-testid="linux-package-update-hint">
                   {linuxCanInstall
                     ? `${PRODUCT_NAME} downloads the package, checks it, and asks for your password to install it. Then ${PRODUCT_NAME} restarts.`
-                    : `On Linux, updates come from your package (deb, rpm or Arch). ${UPGRADE_LABELS.app} opens the new version on GitHub.`}
+                    : `On Linux, updates come from your package (deb, rpm or Arch). ${UPDATE_LABELS.app} opens the new version on GitHub.`}
                 </span>
               ) : (
                 `You're on ${currentVersion || 'an older version'}. Download it, then install and restart.`
@@ -461,7 +461,7 @@ function AppVersionRow({ isRemote }: { isRemote: boolean }): React.JSX.Element {
             className="flex-shrink-0"
             onClick={() => void useUpdateStore.getState().openAvailableDownload()}
           >
-            {linuxInstall ? 'Install and restart' : UPGRADE_LABELS.app}
+            {linuxInstall ? 'Install and restart' : UPDATE_LABELS.app}
           </Button>
         </Callout>
       )
@@ -1574,7 +1574,7 @@ function RestartHostRow(): React.JSX.Element | null {
 // Flow (against the P3 daemon update routes, host-aware):
 //   1. "Check for updates" → POST daemon/update/check → {current, latest,
 //      available, …}. If available, show "Update available — c → l".
-//   2. "Upgrade server" → POST daemon/update/start {} → {job_id}, then poll
+//   2. "Update server" → POST daemon/update/start {} → {job_id}, then poll
 //      GET daemon/update/status?job_id every ~1.5s, surfacing phase +
 //      download progress.
 //   3. phase==staged → "Install & restart <host>" → confirm (NAMES host) →
@@ -1983,7 +1983,7 @@ export function UpdateHostRow(): React.JSX.Element | null {
 
   // Decide the action-area content from the current state. A job whose
   // phase isn't known yet (picked up after leaving the page, or replies
-  // that can't be read) is in progress: never the idle Upgrade server button,
+  // that can't be read) is in progress: never the idle Update server button,
   // which would start a second download.
   const inProgress =
     hostGoneInstalling ||
@@ -1995,7 +1995,7 @@ export function UpdateHostRow(): React.JSX.Element | null {
   const idle = !inProgress && !staged
   const progressPct = typeof status?.progress === 'number' ? status.progress * 100 : undefined
 
-  // The one control on the right: Check → Upgrade server → Install &
+  // The one control on the right: Check → Update server → Install &
   // restart (bundled-app hosts skip that last step). A job in flight shows
   // its phase below instead.
   let control: React.ReactNode = null
@@ -2013,7 +2013,7 @@ export function UpdateHostRow(): React.JSX.Element | null {
             installs and relaunches, with no staged "Install & restart"
             step. Standalone (Shape B) hosts download first, then offer
             Install & restart. */}
-        {UPGRADE_LABELS.server}
+        {UPDATE_LABELS.server}
       </Button>
     ) : (
       <Button

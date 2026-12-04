@@ -64,6 +64,7 @@ import DrawerTabBarToggle from '@/components/Layout/DrawerTabBarToggle'
 import { TAB_STRIP_HEIGHT } from '@/lib/tab-strip'
 import { useRoomTabBarDrawerToggle } from '@/components/Layout/drawer-toggles'
 import { useTip } from '@/lib/tip'
+import { showTitleIfCutOff } from '@/lib/cut-off-title'
 
 interface TabBarProps {
   cwd: string
@@ -1396,6 +1397,8 @@ export function TabBar({ cwd, groupIndex = 0 }: TabBarProps): React.JSX.Element 
                 <span
                   data-tab-title=""
                   className="min-w-0 flex-auto truncate"
+                  // The full name on hover when it is cut off, tips on or off.
+                  onMouseEnter={showTitleIfCutOff}
                   // Double-click to rename (regular tabs; system-agent tabs render in their own branch above).
                   onDoubleClick={(e) => {
                     e.stopPropagation()

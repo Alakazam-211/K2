@@ -27,6 +27,7 @@ const ALLOWED: Record<string, string> = {
   'components/Wiki/wiki-graph-data.ts: node.title': 'graph node data; the graph draws its own labels and its hover label is off',
   'dev/room-frame-probe.ts: f.title': "a dev-only probe frame's name",
   'dev/zen-spike-s0.ts: frame.title': "a dev-only spike frame's name",
+  'lib/cut-off-title.ts: el.title': "a cut-off label's full text, shown whatever the setting: information, not a hint",
 }
 
 function walk(dir: string, out: string[]): string[] {

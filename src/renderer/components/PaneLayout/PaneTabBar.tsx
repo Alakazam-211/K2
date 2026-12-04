@@ -20,6 +20,7 @@ import { perfCount } from '@/lib/perf/perf-count'
 import { TAB_SLOT_PX, TabSlotRest, type StatusTerminal } from '@/components/TabBar/TabStatus'
 import { LiveTabStatus } from '@/components/TabBar/LiveTabStatus'
 import { useTip } from '@/lib/tip'
+import { showTitleIfCutOff } from '@/lib/cut-off-title'
 
 // ── Types (from tabs store — will be available after store refactor) ──
 
@@ -383,7 +384,8 @@ export function PaneTabBar({
               {glyph && (
                 <span className="mr-1.5 flex h-full flex-shrink-0 items-center self-stretch">{glyph}</span>
               )}
-              <span className="truncate self-center" style={{ lineHeight: '1' }}>
+              {/* The full name on hover when it is cut off, tips on or off. */}
+              <span className="truncate self-center" style={{ lineHeight: '1' }} onMouseEnter={showTitleIfCutOff}>
                 {getTabLabel(item)}
               </span>
 

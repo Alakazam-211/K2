@@ -462,6 +462,25 @@ mod tests {
     fn the_file_is_the_shell_s_k2_home_s() {
         let d = scratch("home");
         let env = Env::of(&[("HOME", d.to_str().unwrap())]);
+        if !cfg!(k2_bridge_serve) {
+            // Every brand but k2: the shell's home is the one this binary
+            // resolves (brand k5: `~/.k5` on a fresh machine), and its
+            // settings file is read there.
+            let home = k2_client::paths::k2_home_from(None, || Some(d.clone()))
+                .expect("the home rule")
+                .expect("a user home");
+            let file = settings_file(&env).unwrap();
+            assert_eq!(file, home.join("settings.json"));
+            if cfg!(k2_bridge_receive) {
+                assert!(file.ends_with(".k5/settings.json"), "{file:?}");
+            }
+            std::fs::create_dir_all(&home).unwrap();
+            std::fs::write(&file, r#"{"airgap":true}"#).unwrap();
+            assert_eq!(state(&env), Some((State::On, file)));
+            assert_eq!(settings_file(&Env::of(&[])), None);
+            let _ = std::fs::remove_dir_all(&d);
+            return;
+        }
         // No `.k2` folder: the old name, as the shell falls back.
         let old = settings_file(&env).unwrap();
         assert!(old.ends_with(".k2so/settings.json"), "{old:?}");

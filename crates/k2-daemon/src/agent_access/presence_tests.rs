@@ -102,8 +102,15 @@ fn a_member_below_the_floor_is_refused() {
     let member = login("pmem", Role::Member);
     let ws = seed("pmem");
     set_hire(&ws, false);
+    // The dispatcher's floor for the route is Admin…
+    let row = crate::routes::route_policy::lookup("/cli/agent-access/set").expect("a policy row");
+    let floor = row.post.expect("a POST floor");
+    assert!(!floor.admits(Role::Member) && floor.admits(Role::Admin), "/cli/agent-access/set is Admin and above");
+    // …and the gate checks the role again. Bite: let any login through the
+    // gate and the Member's raise lands.
     let r = set(Caller::Login { username: member }, hire(&ws, json!({})));
     assert_eq!(r.status, "403 Forbidden", "a Member is below the floor: {}", r.body);
+    assert!(r.body.contains(presence::BELOW_THE_FLOOR), "{}", r.body);
     assert_eq!(hire_on(&ws), 0);
 }
 
@@ -283,7 +290,8 @@ fn a_server_wide_master_goes_on_by_role_from_any_client() {
             handle_settings_update_as(clean, SettingsActor::Owner, "owner-token")
         })
     };
-    let phone = super::Phone { username: "own".into(), session_id: "s".into(), device_id: "d".into() };
+    let phone = super::Phone { username: login("own", Role::Owner), session_id: "s".into(), device_id: "d".into() };
+    let member_phone = super::Phone { username: login("mem", Role::Member), session_id: "s".into(), device_id: "d".into() };
     for key in presence::MASTERS {
         let on = if *key == "mailAgentSend" { json!("on") } else { json!(true) };
         let off = if *key == "mailAgentSend" { json!("off") } else { json!(false) };
@@ -293,9 +301,11 @@ fn a_server_wide_master_goes_on_by_role_from_any_client() {
             let r = update(&cred, json!({ (*key): off }));
             assert_eq!(r.status, "200 OK", "{key} off: {}", r.body);
         }
-        // An agent never.
+        // An agent never, and a Member's phone is below the floor.
         let r = update(&Credential::Other, json!({ (*key): on }));
         assert_refused(&r, "403 Forbidden", presence::NOT_A_PERSON);
+        let r = update(&Credential::Phone(member_phone.clone()), json!({ (*key): on }));
+        assert_refused(&r, "403 Forbidden", presence::BELOW_THE_FLOOR);
     }
     let r = update(&Credential::OwnerToken, json!({ "dnsManageEnabled": true, "allowRemoteInstruct": true }));
     assert_refused(&r, "400 Bad Request", "one_loosening_per_request");

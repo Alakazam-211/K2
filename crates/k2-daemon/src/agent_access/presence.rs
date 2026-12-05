@@ -257,9 +257,22 @@ fn gate(cred: &Credential, _act: &Loosening, _proof: Proof<'_>) -> Result<String
             NOT_A_PERSON,
             "only a person turns an agent's permissions on, in Settings or from their own phone; an agent asks with a permission card",
         )),
-        Credential::OwnerToken | Credential::Login { .. } | Credential::Phone(_) => Ok(ROLE.into()),
+        Credential::OwnerToken => Ok(ROLE.into()),
+        Credential::Login { username } | Credential::Phone(super::Phone { username, .. }) => {
+            // The role floor, here as well as at the dispatcher: a Member or
+            // a Voice & Chat login never turns an agent's switch on.
+            let role = k2_core::connect_users::role_for_user(username);
+            if role.is_some_and(|r| r >= k2_core::connect_users::Role::Admin) {
+                Ok(ROLE.into())
+            } else {
+                Err(refuse(403, BELOW_THE_FLOOR, "only the owner or an Admin turns an agent's permissions on"))
+            }
+        }
     }
 }
+
+/// A login below Admin asked to turn a switch on.
+pub(crate) const BELOW_THE_FLOOR: &str = "role_required";
 
 /// How the gate passed a person: by their role (each door's own floor).
 pub(crate) const ROLE: &str = "role";

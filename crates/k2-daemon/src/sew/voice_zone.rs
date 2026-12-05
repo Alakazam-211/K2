@@ -177,6 +177,8 @@ fn dns_label_ok(l: &str) -> bool {
     l.len() <= 63 && l.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-') && !l.ends_with('-')
 }
 
-#[cfg(test)]
+// Sew is hosted on Linux servers only; the tests enable it through the real staging
+// step with Unix paths (`/…/sew-….tar.gz`, which Windows calls relative and refuses).
+#[cfg(all(test, unix))]
 #[path = "voice_zone_tests.rs"]
 mod tests;

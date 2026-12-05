@@ -107,6 +107,14 @@ impl Throttle {
         Ok(())
     }
 
+    /// Seconds left on a live lockout (`None` when checks are open).
+    pub fn locked_secs(&self) -> Option<u64> {
+        let g = self.inner.lock();
+        let t = g.locked_until?;
+        let now = Instant::now();
+        (now < t).then(|| t.saturating_duration_since(now).as_secs().max(1))
+    }
+
     /// Record a result. Returns true when this failure started a lockout.
     pub fn record(&self, ok: bool) -> bool {
         let mut g = self.inner.lock();

@@ -705,11 +705,7 @@ pub fn handle_on(
             // 0.47.0: what the vault setup form shows (`setupForm`): Owners
             // only; `ownerLogins` = this server's Owner logins (empty on a
             // brand-new server: the form then makes one).
-            s["setupForm"] = if !c.is_passport() && c.actor.is_owner_human() {
-                json!({ "mayAnswer": true, "ownerLogins": presence::owner_logins() })
-            } else {
-                json!({ "mayAnswer": false, "why": ONLY_AN_OWNER })
-            };
+            s["setupForm"] = setup_form(vault, &c);
             Ok(s)
         }
         LIST => list(vault, &c, params),
@@ -3368,6 +3364,48 @@ fn confirm_password_set(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingres
         out["ownerLoginCreated"] = json!(u);
     }
     Ok(out)
+}
+
+/// What the vault setup form shows (`vault status`'s `setupForm`, 0.47.0):
+/// - An Owner: `mayAnswer: true`; `ownerLogins` (an Owner login gets only
+///   itself, since it always answers with its own password, so no picker;
+///   the owner token gets every Owner login, none on a brand-new server);
+///   `minPasswordLen` (the sign-in password rule) and
+///   `minVaultPasswordLen`; `lockoutSeconds` while the password check is
+///   locked for this caller.
+/// - Anyone else: `mayAnswer: false` and `why`. A signed-in Admin login
+///   also gets `whyOwnerNames` (who to ask; Admins already see usernames
+///   and roles in Admin access). Members, agents and anonymous callers
+///   never get names.
+fn setup_form(vault: &LocalVault, c: &VaultCaller) -> Value {
+    if c.is_passport() || !c.actor.is_owner_human() {
+        let mut f = json!({ "mayAnswer": false, "why": ONLY_AN_OWNER });
+        if matches!(c.actor, Actor::Login { role: k2_vault::Role::Admin, .. }) && !c.is_passport() {
+            f["whyOwnerNames"] = json!(presence::owner_logins());
+        }
+        return f;
+    }
+    let owners = presence::owner_logins();
+    let logins: Vec<String> = match &c.actor {
+        Actor::Login { username, .. } => vec![username.clone()],
+        _ => owners,
+    };
+    let mut f = json!({
+        "mayAnswer": true,
+        "ownerLogins": logins,
+        "minPasswordLen": k2_core::connect_users::get_policy().min_length,
+        "minVaultPasswordLen": k2_vault::confirm::MIN_PASSWORD_LEN,
+    });
+    // Locked: the vault's own counter, or the one login this caller
+    // answers for (itself, or the server's only Owner login).
+    let login_lock = match logins.as_slice() {
+        [one] => k2_core::connect_users::lock_retry_after_secs(one).map(|s| s.max(1) as u64),
+        _ => None,
+    };
+    if let Some(secs) = vault.throttle.locked_secs().into_iter().chain(login_lock).max() {
+        f["lockoutSeconds"] = json!(secs);
+    }
+    f
 }
 
 /// The Owner's own password, from the vault setup form. `Ok(Some(name))`

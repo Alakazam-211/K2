@@ -1944,9 +1944,14 @@ fn a_brand_new_server_sets_up_the_vault_and_its_owner_login_in_one_form() {
     // The status tells the form what to show: no Owner login yet.
     let (s, v) = call(&t, STATUS, &owner_tty(), json!({}));
     assert_eq!(s, 200, "{v}");
-    assert_eq!(v["setupForm"], json!({ "mayAnswer": true, "ownerLogins": [] }), "{v}");
+    let min = k2_core::connect_users::get_policy().min_length;
+    assert_eq!(
+        v["setupForm"],
+        json!({ "mayAnswer": true, "ownerLogins": [], "minPasswordLen": min, "minVaultPasswordLen": k2_vault::confirm::MIN_PASSWORD_LEN }),
+        "{v}"
+    );
     let (_, v) = call(&t, STATUS, &login(Role::Admin), json!({}));
-    assert_eq!(v["setupForm"], json!({ "mayAnswer": false, "why": ONLY_AN_OWNER }), "{v}");
+    assert_eq!(v["setupForm"], json!({ "mayAnswer": false, "why": ONLY_AN_OWNER, "whyOwnerNames": [] }), "{v}");
     let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "correct horse battery", "ownerPassword": "my sign-in pw 1" }));
     assert_eq!((s, code(&v)), (400, "owner_login_needed"), "{v}");
     assert!(!t.v.has_confirm_password());
@@ -1966,6 +1971,51 @@ fn a_brand_new_server_sets_up_the_vault_and_its_owner_login_in_one_form() {
     let (_, v) = call(&t, STATUS, &owner(), json!({}));
     assert_eq!(v["setupForm"]["ownerLogins"], json!(["rosa"]), "{v}");
     assert!(matches!(k2_core::connect_users::check_and_record("rosa", "my sign-in pw 1"), k2_core::connect_users::LoginOutcome::Ok));
+}
+
+/// `setupForm` (0.47.0): an Owner login is listed alone (it answers with
+/// its own password, so the web app shows no picker); a signed-in Admin is
+/// told which Owners to ask, a Member and an agent never get names; while
+/// the password check is locked the form gets `lockoutSeconds`. Bite: list
+/// every Owner for a login, give names to a Member, or drop the lock read,
+/// and this fails.
+#[test]
+fn the_setup_form_names_the_signed_in_owner_and_who_to_ask() {
+    let _home = crate::test_support::TempHome::new();
+    let t = vault();
+    let rosa = owner_login("rosa", "rosas sign-in pw");
+    owner_login("sam", "sams sign-in pw");
+    let adam = admin_login("adam", "adams sign-in pw");
+    let form = |c: &VaultCaller| {
+        let (s, v) = call(&t, STATUS, c, json!({}));
+        assert_eq!(s, 200, "{v}");
+        v["setupForm"].clone()
+    };
+    // The web app (an Owner login): only itself.
+    assert_eq!(form(&rosa)["ownerLogins"], json!(["rosa"]));
+    // The app's owner token: every Owner login.
+    assert_eq!(form(&owner())["ownerLogins"], json!(["rosa", "sam"]));
+    // A signed-in Admin: who to ask.
+    let f = form(&adam);
+    assert_eq!((f["mayAnswer"].as_bool(), f["whyOwnerNames"].clone()), (Some(false), json!(["rosa", "sam"])), "{f}");
+    // A Member and an agent: the line, never names.
+    for c in [login(Role::Member), agent("ws-1", true)] {
+        let (s, v) = call(&t, STATUS, &c, json!({}));
+        if s == 200 {
+            assert!(v["setupForm"].get("whyOwnerNames").is_none(), "{c:?}: {v}");
+            assert_eq!(v["setupForm"]["mayAnswer"], json!(false), "{c:?}: {v}");
+        }
+    }
+    // No lock: no lockoutSeconds. Five wrong passwords lock rosa's sign-in.
+    assert!(form(&rosa).get("lockoutSeconds").is_none());
+    for _ in 0..k2_core::connect_users::LOCKOUT_THRESHOLD {
+        let _ = call(&t, CONFIRM_PASSWORD_SET, &rosa, json!({ "password": "correct horse battery", "ownerPassword": "wrong password!!" }));
+    }
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &rosa, json!({ "password": "correct horse battery", "ownerPassword": "rosas sign-in pw" }));
+    assert_eq!((s, code(&v)), (429, "confirm_locked"), "{v}");
+    let secs = form(&rosa)["lockoutSeconds"].as_u64().expect("lockoutSeconds while locked");
+    assert!(secs >= 1, "{secs}");
+    assert!(!t.v.has_confirm_password());
 }
 
 /// 0.47.0: no confirm takes the vault password, for any action and any

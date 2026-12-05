@@ -101,6 +101,10 @@ pub(crate) fn turn_on(by: &str, person: &crate::permission::actions::Answerer) -
     {
         let db = k2_core::db::shared();
         let conn = db.lock();
+        // Rules accepted in an earlier turn go back to proposed, as the one
+        // agent switch does: a setup run again never brings an old rule
+        // back live unseen (the Steward, 12-05). Before the switch.
+        core::reshow_rules(&conn, &ws).map_err(|e| failed(e.to_string()))?;
         core::set_server(&conn, true, by, at).map_err(|e| failed(e.to_string()))?;
         core::set_agent(&conn, &ws, true, by, at, &[]).map_err(|e| failed(e.to_string()))?;
     }

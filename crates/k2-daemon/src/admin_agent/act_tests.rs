@@ -636,3 +636,33 @@ fn a_system_row_never_authorises_a_loosening() {
     assert_eq!((s, code(&v)), (409, code::SOURCE_NOT_PERSON), "{v}");
     assert!(!gardens(&w.b), "nothing changed");
 }
+
+/// The Steward (12-05): Kessel's setup, like the one-agent switch, puts a
+/// rule accepted in an earlier turn back to proposed, so running setup
+/// again never brings an old broad rule back live unseen. Bite: drop the
+/// reshow in `setup::turn_on` and this goes red.
+#[test]
+fn kessel_setup_puts_earlier_accepted_rules_back_to_proposed() {
+    let e = env();
+    let _on = core::prereqs::forced::set(true);
+    let _fence = fence_box::set(true);
+    crate::admin_agent::check::reset_for_tests();
+    let (k, _path) = seed(&e, "kessel");
+    let id = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        k2_core::orchestrator::record_kessel(&conn, &k, "Kessel", "owner", 1).expect("seat");
+        let broad = core::Scope { effect: "allow".into(), switches: vec!["*".into()], agents: vec!["*".into()], direction: "on".into() };
+        let id = core::add_rule(&conn, &k, "Anything for anyone", &broad, "owner", 2).expect("an accepted rule");
+        assert!(core::rule_accepted(&conn, &k, id), "accepted before setup");
+        id
+    };
+    let done = super::super::setup::turn_on("owner", &crate::permission::actions::Answerer::OwnerToken).expect("setup");
+    assert_eq!(done.workspace_id, k);
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    assert!(!core::rule_accepted(&conn, &k, id), "back to proposed: a person sees it again");
+    assert!(!core::rule_allows(&conn, &k, id, "sim", "w-any", true), "it allows nothing until accepted again");
+    let rule = core::rules_of(&conn, &k, true).expect("rules").into_iter().find(|r| r.id == id).expect("the rule");
+    assert_eq!(rule.state, "proposed");
+}

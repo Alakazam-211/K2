@@ -8,7 +8,8 @@ Exit 0 and a summary line when all of it holds; else exit 1, one line per proble
 Checks:
   - the installer and every program inside it are signed, whole, by exactly <publisher>,
     timestamped, chained to <roots>;
-  - the programs inside are exactly the 12 K2 ships, found by content (MZ), whatever
+  - the programs inside are exactly the ones the brand ships (12 for K2; 13 for K5, with
+    k5-cli.exe and the app named k5-app.exe), the brand read from the setup's name, found by content (MZ), whatever
     their file names end in;
   - every one is an output of THIS release's signing session (the status JSON from
     `k2sign status`), so a file signed for an older release doesn't pass;
@@ -30,13 +31,21 @@ SETUP_NAME = os.path.basename(setup)
 PLUGINS = ("System.dll", "nsDialogs.dll", "StartMenu.dll", "NSISdl.dll", "nsis_tauri_utils.dll")
 # What 7-Zip shows inside a Tauri 2.12 NSIS installer -> the signer's role for it.
 WORKERS = ("k2-export", "k2-deckrender", "k2-scenerender")
-EXPECTED = {"k2.exe": "gui", "k2-daemon.exe": "daemon", "frpc.exe": "frpc", "uninstall.exe": "uninstaller"}
+# The brand, from the setup's name (the signer decides it the same way, from the approval).
+if SETUP_NAME.startswith("K5_"):
+    EXPECTED = {"k5-app.exe": "gui", "k5-cli.exe": "cli"}
+elif SETUP_NAME.startswith("K2_"):
+    EXPECTED = {"k2.exe": "gui"}
+else:
+    print("%s is neither brand's setup (K2_ or K5_)" % SETUP_NAME, file=sys.stderr)
+    sys.exit(1)
+EXPECTED.update({"k2-daemon.exe": "daemon", "frpc.exe": "frpc", "uninstall.exe": "uninstaller"})
 for _w in WORKERS:
     EXPECTED[_w + ".exe"] = "worker:" + _w
 for _p in PLUGINS:
     EXPECTED["$PLUGINSDIR/" + _p] = "nsis-plugin:" + _p
 # Every key with no independent check: a signature of one that didn't ship raises the alarm.
-UNPINNED = ("gui", "daemon", "uninstaller", "installer") + tuple("worker:" + _w for _w in WORKERS)
+UNPINNED = ("gui", "daemon", "cli", "uninstaller", "installer") + tuple("worker:" + _w for _w in WORKERS)
 problems = []
 
 

@@ -288,6 +288,14 @@ flow FLOW_AC=true FLOW_PREPARE_FAILS=1
 rc_is "the box can't be prepared: exit 1" 1
 not_called "no build" "build"
 
+echo "== brand k5: the setup's name and the app's program from the brand =="
+flow FLOW_AC=true FLOW_BRAND=k5 FLOW_FILE=k5-app.exe
+rc_is "k5: exit 0" 0
+grep -qF -- '-SetupExe K5_9.9.9_x64-setup.exe' "$FLOW/build-cmd" && pass "k5: the box is told the K5 setup's name" || fail "k5: no -SetupExe" "$(cat "$FLOW/build-cmd")"
+called "k5: the signer is asked for k5-app.exe as the app" "signer gui 9.9.9 k5-app.exe"
+called "k5: the gate runs on the K5 setup" "gate K5_9.9.9_x64-setup.exe"
+[ -s "$TREE/dist-windows/K5_9.9.9_x64-setup.exe" ] && [ ! -e "$SETUP" ] && pass "k5: dist-windows holds the K5 setup, no K2 one" || fail "k5 dist" "$(ls "$TREE/dist-windows" 2>&1)"
+
 echo "== a request left from an earlier run is never answered =="
 # Put a request in the outbox on the very first ssh, and see it's gone before the broker
 # looks.

@@ -443,4 +443,50 @@ if r="$(open_session 0.46.79 "${MAC_ASSETS[@]}" "$WN1" "$WN2" --windows)"; then 
 mk "$tmp/gui-noise-only.exe" x64 --pv-noise
 refuses "noise and no version" "$tmp/gui-noise-only.exe" "k2.exe's ProductVersion is missing, the session is 0.46.79" gui 0.46.79
 
+echo "== the k5 brand: one release is one brand, decided by the setup the approval names =="
+VK=0.46.90
+mk "$tmp/k5gui.exe" x64 --version "$VK"
+mk "$tmp/k2gui-k.exe" x64 --version "$VK" --salt k2name
+# k5-cli's build.rs writes K5_CLI_VERSION=<v> NUL-ended: a placeholder byte becomes the NUL.
+k5cli() { # <out> <mark version>
+    mk "$1" x64 --marker "K5_CLI_VERSION=$2@" --salt "cli$2"
+    python3 -I - "$1" "$2" <<'PY'
+import sys
+p, v = sys.argv[1:3]
+b = open(p, "rb").read()
+m = ("K5_CLI_VERSION=%s@" % v).encode()
+assert b.count(m) == 1
+open(p, "wb").write(b.replace(m, m[:-1] + b"\0"))
+PY
+}
+k5cli "$tmp/k5cli.exe" "$VK"
+k5cli "$tmp/k5cli-old.exe" 0.46.1
+mk "$tmp/k5cli-none.exe" x64 --salt nomark
+mk "$tmp/setupK.exe" x86 --nsis --salt k5setup
+check "an approval naming both brands' setups can't open Windows signing" 3 "names more than one Windows setup" \
+    "$K" challenge "$VK" "$B1" setup.exe "K2_${VK}_x64-setup.exe" "K5_${VK}_x64-setup.exe" --windows
+if r="$(open_session "$VK" setup.exe "K5_${VK}_x64-setup.exe" --windows)"; then pass "a K5 session"; else fail "K5 session" "$r"; fi
+python3 -I - "$tmp/c.json" <<'PY' && pass "a K5 challenge: 14 files, k5-app.exe and k5-cli.exe on the sheet" || fail "K5 challenge" "$(cat "$tmp/c.json")"
+import json, sys
+c = json.load(open(sys.argv[1]))
+assert c["ac_files"] == 14, c["ac_files"]
+assert c["ac_unchecked"] == "k5-app.exe, k2-daemon.exe, k5-cli.exe, the 3 document workers, the uninstaller and the installer", c["ac_unchecked"]
+assert c["max_signatures"] == 2 * 2 + 4 + 14 * 2, c["max_signatures"]
+PY
+refuses "a K5 release won't sign k2.exe" "$tmp/k2gui-k.exe" "the app of a K5 release is k5-app.exe, not k2.exe" gui "$VK" k2.exe
+ac_ok "a K5 release signs k5-app.exe (the default name)" "$tmp/k5gui.exe" "$tmp/k5gui.signed" gui "$VK"
+refuses "k5-cli with another release's mark" "$tmp/k5cli-old.exe" "k5-cli.exe carries K5_CLI_VERSION 0.46.1, the session is $VK" cli "$VK" k5-cli-x86_64-pc-windows-msvc.exe
+refuses "k5-cli with no mark" "$tmp/k5cli-none.exe" "k5-cli.exe carries K5_CLI_VERSION none, the session is $VK" cli "$VK"
+refuses "cli under another name" "$tmp/k5cli.exe" "evil.exe is not the k5 command's program (k5-cli.exe)" cli "$VK" evil.exe
+ac_ok "k5-cli signs, under Tauri's staged name" "$tmp/k5cli.exe" "$tmp/k5cli.signed" cli "$VK" k5-cli-x86_64-pc-windows-msvc.exe
+refuses "a K5 release won't sign a K2-named installer" "$tmp/setupK.exe" "the installer is named K2_${VK}_x64-setup.exe, the session is $VK" installer "$VK" "K2_${VK}_x64-setup.exe"
+ac_ok "a K5 release signs its K5 installer (the default name)" "$tmp/setupK.exe" "$tmp/setupK.signed" installer "$VK"
+check_in "u2 of the K5 setup this signer signed" "$tmp/setupK.signed" 0 "" "$K" sign u2 "K5_${VK}_x64-setup.exe" "$VK" raw
+VK2=0.46.91
+mk "$tmp/k5gui2.exe" x64 --version "$VK2"
+k5cli "$tmp/k5cli2.exe" "$VK2"
+if r="$(open_session "$VK2" setup.exe "K2_${VK2}_x64-setup.exe" --windows)"; then pass "a K2 session"; else fail "K2 session" "$r"; fi
+refuses "a K2 release won't sign k5-app.exe" "$tmp/k5gui2.exe" "the app of a K2 release is k2.exe, not k5-app.exe" gui "$VK2" k5-app.exe
+refuses "a K2 release ships no k5-cli" "$tmp/k5cli2.exe" "a K2 release ships no k5-cli.exe" cli "$VK2" k5-cli-x86_64-pc-windows-msvc.exe
+
 finish

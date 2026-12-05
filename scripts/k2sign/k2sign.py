@@ -4317,15 +4317,25 @@ def verb_sign(ctx, args):
 # jsign a 0600 file. Off until the policy says on (ac.enabled), so the unsigned
 # Alpha path keeps working exactly as before.
 
-AC_ROLES = ("frpc", "daemon", "worker", "nsis-plugin", "gui", "uninstaller", "installer")
+AC_ROLES = ("frpc", "daemon", "worker", "cli", "nsis-plugin", "gui", "uninstaller", "installer")
 # The daemon's document workers, Tauri externalBins beside it (src-tauri/tauri.windows.conf.json):
 # each is its own key (worker:<name>), so each may be signed ac.max_per_role times.
 AC_WORKERS = ("k2-export", "k2-deckrender", "k2-scenerender")
 WIN_TRIPLE = "x86_64-pc-windows-msvc"
-# frpc, daemon, the three workers, the five NSIS plugins, k2.exe, the uninstaller, the installer.
-AC_FILES = 13
-# What the approval sheet says has no independent check (every unpinned file).
-AC_UNCHECKED = "k2.exe, k2-daemon.exe, the 3 document workers, the uninstaller and the installer"
+# The Windows brands. A release is one brand: the setup the approval names decides which
+# (its stem, K2_ or K5_), so a K2 release can't get k5-app.exe signed, nor the other way.
+#   setup:  the setup's name prefix (policy windows_assets / k5_windows_assets)
+#   gui:    the app's program (Tauri's mainBinaryName: the brand's [package] gui_binary, k5-app,
+#           for k5, so it is never confused with the k5.exe command in bin; k2.exe for k2)
+#   cli:    whether the build ships the k5 command's program (k5-cli.exe, an externalBin)
+#   files:  the files a build hands to the sign command: frpc, the daemon, the 3 workers,
+#           the 5 NSIS plugins, the app, the uninstaller, the installer (+ k5-cli)
+AC_BRANDS = {
+    "k2": {"setup": "K2_", "gui": "k2.exe", "cli": False, "files": 13,
+           "unchecked": "k2.exe, k2-daemon.exe, the 3 document workers, the uninstaller and the installer"},
+    "k5": {"setup": "K5_", "gui": "k5-app.exe", "cli": True, "files": 14,
+           "unchecked": "k5-app.exe, k2-daemon.exe, k5-cli.exe, the 3 document workers, the uninstaller and the installer"},
+}
 AC_SCOPE = "https://codesigning.azure.net/.default"
 # jsign's whole run, retries to Azure and the timestamp server included.
 JSIGN_TIMEOUT = 300
@@ -4342,17 +4352,33 @@ def ac_on(pol):
     return pol["ac.enabled"] == "on"
 
 
+def ac_brand(version, assets):
+    """The Windows brand of a release: the one whose setup (<stem><version>_x64-setup.exe)
+    the approval names. Refused when it names none, or both brands' setups."""
+    found = [b for b, v in sorted(AC_BRANDS.items()) if "%s%s_x64-setup.exe" % (v["setup"], version) in assets]
+    if len(found) != 1:
+        raise Refused("this approval names %s Windows setup; Windows code signing needs exactly one brand's (%s)"
+                      % ("no" if not found else "more than one", ", ".join(
+                          "%s%s_x64-setup.exe" % (v["setup"], version) for _, v in sorted(AC_BRANDS.items()))))
+    return found[0]
+
+
+def ac_setup_name(brand, version):
+    return "%s%s_x64-setup.exe" % (AC_BRANDS[brand]["setup"], version)
+
+
 def add_ac_to_challenge(pol, challenge):
     """One approval covers both kinds of Windows signature. Each file may be signed
     ac.max_per_role times, so the cap grows by that much; the approval sheet names
-    the publisher."""
+    the publisher, and the brand's count and unchecked files."""
     if ac_on(pol) and challenge["windows"]:
+        b = AC_BRANDS[ac_brand(challenge["version"], challenge["assets"])]
         challenge["slots"] = ["u1", "u2", "ac"]
-        challenge["max_signatures"] += AC_FILES * int(pol["ac.max_per_role"])
+        challenge["max_signatures"] += b["files"] * int(pol["ac.max_per_role"])
         challenge["ac_subject"] = pol["ac.subject_o"]
         # The sheet's numbers come from here, so the approver can't drift from the signer.
-        challenge["ac_files"] = AC_FILES
-        challenge["ac_unchecked"] = AC_UNCHECKED
+        challenge["ac_files"] = b["files"]
+        challenge["ac_unchecked"] = b["unchecked"]
 
 
 def ac_pinned_frpc(pol):
@@ -4593,6 +4619,12 @@ def ac_check_pin(pol, role, name, path):
             raise Refused("%s does not match a pinned NSIS plugin" % name)
 
 
+def ac_cli_name(name):
+    """The k5 command's program: k5-cli.exe, or Tauri's staged
+    k5-cli-x86_64-pc-windows-msvc.exe."""
+    return name in ("k5-cli.exe", "k5-cli-%s.exe" % WIN_TRIPLE)
+
+
 def ac_worker(name):
     """The worker a file name stands for: k2-export.exe or Tauri's staged
     k2-export-x86_64-pc-windows-msvc.exe -> k2-export. None for anything else."""
@@ -4602,12 +4634,12 @@ def ac_worker(name):
     return None
 
 
-def ac_evidence(ctx, pol, role, name, version, path, machine):
+def ac_evidence(ctx, pol, role, name, version, path, machine, brand="k2"):
     """What the signer can say about the unpinned files by itself. All of it is weak: a
     compromised build box can write a marker, a version resource or an NSIS header into
     any program. That leaves 7 keys at 2 sets of bytes each (gui, daemon, the 3 workers,
-    uninstaller, installer): up to 14 arbitrary programs per release can be signed in the
-    publisher's name, during an approved session. The
+    uninstaller, installer), 8 for the k5 brand (k5-cli too): up to 16 arbitrary programs
+    per release can be signed in the publisher's name, during an approved session. The
     cap bounds that, the audit log records it, and the release gate's check that every
     signature ended up in the shipped installer is what raises the alarm."""
     if role == "daemon":
@@ -4618,23 +4650,37 @@ def ac_evidence(ctx, pol, role, name, version, path, machine):
         if markers != [want]:
             raise Refused("expected exactly one K2_DAEMON_BUILD marker for %s os=windows, found %d"
                           % (version, markers.count(want)))
+    elif role == "cli":
+        if not AC_BRANDS[brand]["cli"]:
+            raise Refused("a %s release ships no k5-cli.exe" % brand.upper())
+        if not ac_cli_name(name):
+            raise Refused("%s is not the k5 command's program (k5-cli.exe)" % name)
+        if machine != "x64":
+            raise Refused("%s is a %s PE, not x64" % (name, machine))
+        with open(path, "rb") as f:
+            marks = sorted({m.decode() for m in K5_MARK_RE.findall(f.read())})
+        if marks != [version]:
+            raise Refused("k5-cli.exe carries K5_CLI_VERSION %s, the session is %s" % (", ".join(marks) or "none", version))
     elif role == "worker":
         if ac_worker(name) is None:
             raise Refused("%s is not one of the daemon's workers (%s)" % (name, ", ".join(AC_WORKERS)))
         if machine != "x64":
             raise Refused("%s is a %s PE, not x64" % (name, machine))
     elif role == "gui":
+        gui = AC_BRANDS[brand]["gui"]
+        if name != gui:
+            raise Refused("the app of a %s release is %s, not %s" % (brand.upper(), gui, name))
         if machine != "x64":
-            raise Refused("k2.exe is a %s PE, not x64" % machine)
+            raise Refused("%s is a %s PE, not x64" % (gui, machine))
         # The bytes after that key elsewhere in a real k2.exe aren't versions, so only
         # what reads as a version counts.
         got = [v for v in product_version(path) if re.match(r"^[0-9]+(\.[0-9]+){1,3}$", v)]
         if not got or any(v not in (version, version + ".0") for v in got):
-            raise Refused("k2.exe's ProductVersion is %s, the session is %s" % (", ".join(got) or "missing", version))
+            raise Refused("%s's ProductVersion is %s, the session is %s" % (gui, ", ".join(got) or "missing", version))
     elif role in ("uninstaller", "installer"):
         if machine != "x86":
             raise Refused("the %s is a %s PE, not the x86 NSIS stub" % (role, machine))
-        if role == "installer" and name != "K2_%s_x64-setup.exe" % version:
+        if role == "installer" and name != ac_setup_name(brand, version):
             raise Refused("the installer is named %s, the session is %s" % (name, version))
         pe_evidence(name, path)
 
@@ -4677,14 +4723,14 @@ def verb_ac(ctx, args):
     role, version = args[0], check_version(args[1])
     if role not in AC_ROLES:
         raise Usage("role must be one of: %s" % " ".join(AC_ROLES))
-    defaults = {"frpc": "frpc.exe", "daemon": "k2-daemon.exe", "gui": "k2.exe", "uninstaller": "uninstall.exe",
-                "installer": "K2_%s_x64-setup.exe" % version}
+    # gui and installer default to the brand's names once the session is known.
+    defaults = {"frpc": "frpc.exe", "daemon": "k2-daemon.exe", "uninstaller": "uninstall.exe", "cli": "k5-cli.exe"}
     if len(args) == 3:
         name = check_asset_name(args[2])
     elif role in ("nsis-plugin", "worker"):
         raise Usage("ac %s <version> <file name>" % role)
     else:
-        name = defaults[role]
+        name = defaults.get(role)
     if role == "worker" and ac_worker(name) is None:
         raise Refused("%s is not one of the daemon's workers (%s)" % (name, ", ".join(AC_WORKERS)))
     check_pins(ctx)
@@ -4705,6 +4751,9 @@ def verb_ac(ctx, args):
             raise Refused("Windows not approved for %s (this session's approval doesn't cover Windows code signing; it needs a new approval, with Windows on)" % version)
         if sess["count"] >= sess["max_signatures"]:
             raise Refused("the session for %s reached its %d signatures" % (version, sess["max_signatures"]))
+        brand = ac_brand(version, sess["assets"])
+        if name is None:
+            name = AC_BRANDS[brand]["gui"] if role == "gui" else ac_setup_name(brand, version)
         # jsign goes by the file's extension, whatever name makensis gave its temp file.
         inp = os.path.join(d, "in.exe")
         read_stdin_to(ctx, inp, int(pol["max_stdin_mb"]) << 20)
@@ -4723,7 +4772,7 @@ def verb_ac(ctx, args):
             head = ac_header(ctx, inp)
             if head["signed"]:
                 raise Refused("%s already has an Authenticode signature; this signer signs only unsigned files" % name)
-            ac_evidence(ctx, pol, role, name, version, inp, head["machine"])
+            ac_evidence(ctx, pol, role, name, version, inp, head["machine"], brand)
         except Refused as e:
             audit(ctx, version, "REFUSED-EVIDENCE", "ac", akey, sha, detail=str(e))
             raise

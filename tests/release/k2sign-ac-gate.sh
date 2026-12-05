@@ -76,7 +76,7 @@ status_of() {
 import hashlib, json, os, sys
 inner, setup = sys.argv[1:3]
 sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
-m = {"k2.exe": "gui", "k2-daemon.exe": "daemon", "frpc.exe": "frpc", "uninstall.exe": "uninstaller"}
+m = {"k2.exe": "gui", "k5-app.exe": "gui", "k5-cli.exe": "cli", "k2-daemon.exe": "daemon", "frpc.exe": "frpc", "uninstall.exe": "uninstaller"}
 for w in ("k2-export", "k2-deckrender", "k2-scenerender"):
     m["%s.exe" % w] = "worker:%s" % w
 for p in ("System", "nsDialogs", "StartMenu", "NSISdl", "nsis_tauri_utils"):
@@ -165,6 +165,28 @@ gate "an unsigned program with a .txt name is found by its content" 1 "_up_/cli/
 rc=0
 K2_TEST_7ZZ_FAIL=1 K2_TEST_INNER="$INNER" k2_ac_gate "$C" "$PKI/ca-root.pem" "$tmp/status.json" > "$tmp/out" 2>&1 || rc=$?
 [ "$rc" = 1 ] && grep -qF "7zz could not read $NAME" "$tmp/out" && pass "7zz can't read it: fails, not skipped" || fail "7zz failure" "exit $rc: $(cat "$tmp/out")"
+
+echo "== the K5 brand's installer =="
+K5NAME="K5_${V}_x64-setup.exe"
+mkdir -p "$tmp/k5good"
+sign "$tmp/setup-unsigned.exe" "$tmp/k5good/$K5NAME"
+K5C="$tmp/k5good/$K5NAME"
+rm -rf "$tmp/k5inner"; cp -R "$INNER" "$tmp/k5inner"; rm "$tmp/k5inner/k2.exe"
+mk "$tmp/in/k5-app.exe" x64 --salt k5gui
+mk "$tmp/in/k5-cli.exe" x64 --salt k5cli
+sign "$tmp/in/k5-app.exe" "$tmp/k5inner/k5-app.exe"
+sign "$tmp/in/k5-cli.exe" "$tmp/k5inner/k5-cli.exe"
+status_of "$tmp/k5inner" "$K5C" > "$tmp/st-k5.json"
+gate "a K5 installer with k5-app.exe and k5-cli.exe passes" 0 "$K5NAME and the 13 programs inside it are signed by O=LZTEK, LLC" "$K5C" "$tmp/k5inner" "$tmp/st-k5.json"
+rm -rf "$tmp/k5i2"; cp -R "$tmp/k5inner" "$tmp/k5i2"; rm "$tmp/k5i2/k5-cli.exe"
+gate "a K5 installer without k5-cli.exe" 1 "k5-cli.exe is missing from the installer" "$K5C" "$tmp/k5i2" "$tmp/st-k5.json"
+rm -rf "$tmp/k5i3"; cp -R "$tmp/k5inner" "$tmp/k5i3"; cp "$tmp/inner/k2.exe" "$tmp/k5i3/k2.exe"
+gate "a K5 installer carrying K2's k2.exe" 1 "k2.exe inside the installer is not a program K2 ships" "$K5C" "$tmp/k5i3" "$tmp/st-k5.json"
+gate "a K2 installer carrying k5-app.exe" 1 "k5-app.exe inside the installer is not a program K2 ships" "$C" "$tmp/k5inner"
+mkdir -p "$tmp/other"; cp "$C" "$tmp/other/Other_${V}_x64-setup.exe"
+gate "a setup that is neither brand's" 1 "is neither brand's setup" "$tmp/other/Other_${V}_x64-setup.exe" "$INNER"
+status_of "$tmp/k5inner" "$K5C" "cli=$(printf 'c%.0s' $(seq 64))" > "$tmp/st-k5cli.json"
+gate "ALARM: a k5-cli signature that didn't ship" 1 "ALARM: a cli signature that did not ship" "$K5C" "$tmp/k5inner" "$tmp/st-k5cli.json"
 
 echo "== every program is from THIS session, and every signature shipped =="
 inner_copy o1

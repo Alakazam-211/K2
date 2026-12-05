@@ -45,11 +45,14 @@ role_is() {
     if got="$(k2wsb_role "$1")" && [ "$got" = "$2" ]; then pass "$1 is $2"; else fail "$1" "got '${got:-refused}', wanted $2"; fi
 }
 role_is k2.exe gui
+role_is k5-app.exe gui
+role_is k5-cli-x86_64-pc-windows-msvc.exe cli
 role_is k2-daemon-x86_64-pc-windows-msvc.exe daemon
 role_is frpc-x86_64-pc-windows-msvc.exe frpc
 for w in k2-export k2-deckrender k2-scenerender; do role_is "$w-x86_64-pc-windows-msvc.exe" worker; done
 for p in System.dll nsDialogs.dll StartMenu.dll NSISdl.dll nsis_tauri_utils.dll; do role_is "$p" nsis-plugin; done
 role_is K2_0.46.7_x64-setup.exe installer
+role_is K5_0.47.0_x64-setup.exe installer
 role_is nst17CC.tmp uninstaller
 for bad in evil.exe k2-gui.exe frpc.exe kernel32.dll 'K2_0.46.7_x64-setup.exe.bak' K2_x64-setup.dll evil.tmp nsExec.dll; do
     if k2wsb_role "$bad" >/dev/null; then fail "$bad has a role" "$(k2wsb_role "$bad")"; else pass "$bad has no role"; fi

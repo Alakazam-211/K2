@@ -103,8 +103,10 @@ $standIn = Start-StandIn
 $u = Start-Process -FilePath $uninstall -ArgumentList '/S' -Wait -PassThru
 if ($u.ExitCode -ne 0) { Write-Output "FATAL: the silent uninstall exited $($u.ExitCode)"; exit 1 }
 # The uninstaller re-runs itself from TEMP and returns early; give it a moment.
-for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath (Join-Path $Dir 'k2.exe')); $i++) { Start-Sleep -Seconds 1 }
-if (Test-Path -LiteralPath (Join-Path $Dir 'k2.exe')) { Write-Output "FATAL: k2.exe is still there after the uninstall"; exit 1 }
+# The app's program: k5-app.exe in a K5 setup (its mainBinaryName), k2.exe in K2's.
+$app = if ([IO.Path]::GetFileName($Setup) -like 'K5_*') { 'k5-app.exe' } else { 'k2.exe' }
+for ($i = 0; $i -lt 60 -and (Test-Path -LiteralPath (Join-Path $Dir $app)); $i++) { Start-Sleep -Seconds 1 }
+if (Test-Path -LiteralPath (Join-Path $Dir $app)) { Write-Output "FATAL: $app is still there after the uninstall"; exit 1 }
 $hookBad2 = Assert-Gone $standIn 'on uninstall'
 Remove-Item -LiteralPath (Join-Path $env:TEMP "k2-smoke-standin-$PID") -Recurse -Force -ErrorAction SilentlyContinue
 

@@ -223,6 +223,7 @@ pub mod bridge {
         ("host \u{2014} ", ""),
         ("a ", " noun"),
         ("certificate: ", " (mail host"),
+        ("", ": K2 issues"),
     ];
     /// A marker other programs write and the shell looks for (`GENERATED
     /// by K2`, AGENTS.md's banner): the text just before the `K2`, which

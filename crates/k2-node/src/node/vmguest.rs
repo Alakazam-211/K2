@@ -198,7 +198,7 @@ impl Write for GuestWriter<'_> {
                 self.stopped = Some(codes::VM_GUEST_TIMEOUT);
                 return Err(std::io::Error::new(ErrorKind::TimedOut, "the job's deadline passed during the send"));
             }
-            self.s.set_write_timeout(Some((self.deadline - now).min(POLL)))?;
+            timeout_set(self.s.set_write_timeout(Some((self.deadline - now).min(POLL))))?;
             match (&mut &*self.s).write(buf) {
                 Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => continue,
                 r => return r,
@@ -260,6 +260,17 @@ const READ_CHUNK: usize = 64 * 1024;
 /// How often the loop looks at `cancel` while the guest is quiet.
 const POLL: Duration = Duration::from_millis(200);
 
+/// A socket timeout's result. macOS refuses `SO_RCVTIMEO`/`SO_SNDTIMEO`
+/// with EINVAL once the peer has closed; the read or write that follows
+/// sees the close itself (the end of the stream, or a broken pipe), and
+/// can't block on a closed peer, so that one isn't an error here.
+fn timeout_set(r: std::io::Result<()>) -> std::io::Result<()> {
+    match r {
+        Err(e) if cfg!(target_os = "macos") && e.raw_os_error() == Some(libc::EINVAL) => Ok(()),
+        r => r,
+    }
+}
+
 /// Read the guest's session from the worker's channel until it ends, the
 /// `deadline` passes or `cancel` is set. Checked events go to `sink`.
 pub fn read_guest(s: &mut UnixStream, caps: Caps, deadline: Instant, cancel: &AtomicBool, sink: &mut dyn Sink) -> End {
@@ -274,7 +285,7 @@ pub fn read_guest(s: &mut UnixStream, caps: Caps, deadline: Instant, cancel: &At
         if now >= deadline {
             return End::TimedOut;
         }
-        if let Err(e) = s.set_read_timeout(Some((deadline - now).min(POLL))) {
+        if let Err(e) = timeout_set(s.set_read_timeout(Some((deadline - now).min(POLL)))) {
             return End::Io(e.to_string());
         }
         let n = match s.read(&mut buf) {

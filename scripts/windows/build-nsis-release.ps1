@@ -219,7 +219,19 @@ if ($k5Dir) {
     $cliArgs = @($Matches[1], '--brand', $Matches[2], '--out', $Matches[3])
     $gitBash = 'C:\Program Files\Git\bin\bash.exe'
     if (-not (Test-Path -LiteralPath $gitBash)) { Fail "no Git Bash at $gitBash (the brand's shell CLI copy needs it)" }
+    # build-cli.sh runs `python3`. A Windows Python is python.exe (python3 is the Store's
+    # stub), so Git Bash gets a python3 that runs the real one, found by the py launcher.
+    $realPy = (& py -3 -c 'import sys; print(sys.executable)' 2>$null)
+    if ($LASTEXITCODE -ne 0 -or -not $realPy -or -not (Test-Path -LiteralPath $realPy.Trim())) { Fail 'no Python 3 (py -3) for the shell CLI build' }
+    $shim = Join-Path $Temp 'k2-py3-shim'
+    New-Item -ItemType Directory -Force $shim | Out-Null
+    $realPy = $realPy.Trim()
+    $unixPy = '/' + $realPy.Substring(0, 1).ToLower() + $realPy.Substring(2).Replace('\', '/')
+    [IO.File]::WriteAllText((Join-Path $shim 'python3'), "#!/bin/sh`nexec `"$unixPy`" `"`$@`"`n")
+    $savedPath = $env:Path
+    $env:Path = "$shim;$env:Path"
     Run "brand shell CLI ($($Matches[3]))" { & $gitBash @cliArgs }
+    $env:Path = $savedPath
     Run 'k5 stage' { & (Join-Path $k5Dir 'stage.ps1') -Target $Target -Bin $bin -Triple $Triple -Version $Version }
     $mainConf = Join-Path $Temp 'k2-nsis-main-binary.json'
     [IO.File]::WriteAllText($mainConf, (@{ mainBinaryName = $GuiBinary } | ConvertTo-Json))

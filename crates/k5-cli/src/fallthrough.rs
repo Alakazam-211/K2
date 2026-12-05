@@ -1388,6 +1388,7 @@ mod tests {
             OsStr::new("/dev/fd/4"),
             &args,
             Some(Path::new("/opt/k 2")),
+            None,
         );
         assert_eq!(cmd.get_program(), "/bin/bash");
         let got: Vec<&std::ffi::OsStr> = cmd.get_args().collect();
@@ -1408,6 +1409,11 @@ mod tests {
             .map(|(k, v)| (k.to_string(), Some(v.to_string())))
             .collect();
         want.push((SCRIPT_DIR_VAR.to_string(), Some("/opt/k 2".to_string())));
+        // Outside brand k2, no home to hand over: an inherited one is
+        // taken away.
+        if !cfg!(k2_bridge_serve) {
+            want.push((SHELL_HOME_VAR.to_string(), None));
+        }
         want.sort();
         let mut envs = envs;
         envs.sort();
@@ -1417,7 +1423,7 @@ mod tests {
         );
         // No folder: the variable is taken away, so an inherited one is
         // never read as this call's.
-        let cmd = command(Path::new("/bin/bash"), OsStr::new("/dev/fd/4"), &[], None);
+        let cmd = command(Path::new("/bin/bash"), OsStr::new("/dev/fd/4"), &[], None, None);
         let dir: Vec<_> = cmd
             .get_envs()
             .filter(|(k, _)| *k == SCRIPT_DIR_VAR)

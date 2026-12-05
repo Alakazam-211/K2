@@ -109,17 +109,48 @@ fn text(b: &[u8]) -> String {
     String::from_utf8_lossy(b).into_owned()
 }
 
-/// A verb the binary hands to the shell, and the one request it sends.
+/// A verb with a request the parity rig compares (the binary answers it).
 const VERB: &str = "domain";
 
-/// A fresh K5 machine (the rig's user home holds only the brand's home,
-/// `~/.k5` in brand k5): `domain list`, which the binary hands to the
-/// shell, sends its one request and answers alike from both sides, the
-/// shell's own run finding `~/.k5` by the rule and the binary's hand-off
-/// passing it. No `~/.k2` is ever made (the rig fails a run that finds
-/// one). Brand k2: the same, over `~/.k2`.
+/// A verb the binary always hands to the shell: the shell's connection
+/// gate reads the port and token in its home, then it says the command is
+/// unknown (exit 1). Read from the wrong home, it says it can't connect.
+const HANDED: &str = "nosuchverb";
+
+/// The shell's line for [`HANDED`] once its gate passed.
+const UNKNOWN: &str = "Unknown command: nosuchverb\n";
+
+/// A fresh K5 machine (the user home holds only the brand's home, `~/.k5`
+/// in brand k5) with the daemon's port and token there: a verb the binary
+/// hands to the shell gets past the shell's connection gate, from the k5
+/// command (its hand-off passes the home) and from the shell run as a
+/// script (the rule finds it), and `domain list` sends its one request
+/// alike from both sides of the parity rig. No `~/.k2` is ever made (the
+/// rig fails a run that finds one). Brand k2: the same, over `~/.k2`.
 #[test]
 fn a_fresh_machine_reaches_the_daemon_from_both_sides() {
+    let h = Home::new("fresh");
+    let brand = h.home.join(if K5 { ".k5" } else { ".k2" });
+    std::fs::create_dir_all(&brand).unwrap();
+    std::fs::write(brand.join("heartbeat.port"), "1").unwrap();
+    std::fs::write(brand.join("heartbeat.token"), "tok").unwrap();
+    for (side, out) in [
+        ("k5 command", front(&h.home, &[HANDED])),
+        ("shell script", shell(&h.home, &[HANDED], &[])),
+    ] {
+        assert_eq!(out.status.code(), Some(1), "{side}: {out:?}");
+        assert!(
+            text(&out.stderr).starts_with(UNKNOWN),
+            "{side} didn't get past the gate: {}",
+            text(&out.stderr)
+        );
+    }
+    if K5 {
+        assert!(
+            std::fs::symlink_metadata(h.home.join(".k2")).is_err(),
+            "a ~/.k2 was made"
+        );
+    }
     let rig = Rig::new(VERB, "fresh");
     let want = if K5 { ".k5" } else { ".k2" };
     assert_eq!(rig.k2home, rig.home.join(want));
@@ -205,8 +236,8 @@ fn a_home_on_hold_hands_nothing_over_and_writes_nothing() {
         }
         let before = h.tree();
         for (side, out) in [
-            ("k5 command", front(&h.home, &[VERB, "list"])),
-            ("shell script", shell(&h.home, &[VERB, "list"], &[])),
+            ("k5 command", front(&h.home, &[HANDED])),
+            ("shell script", shell(&h.home, &[HANDED], &[])),
         ] {
             if K5 {
                 assert_eq!(out.status.code(), Some(77), "{state}, {side}: {out:?}");

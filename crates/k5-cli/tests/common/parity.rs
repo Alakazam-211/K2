@@ -1113,14 +1113,19 @@ impl Rig {
             );
             outs.push(out);
         }
-        let (mut b, r) = (outs[0].clone(), &outs[1]);
+        let (mut b, mut r) = (outs[0].clone(), outs[1].clone());
         // A row the binary handed to the shell is the shell's words on both
-        // sides; one it answered itself (a captured page included) is in
-        // this brand's names.
+        // sides; one it answered itself (a captured page included) is
+        // compared with both sides in this brand's names, so a line both
+        // print as the daemon sent it (`k2 permission request ...`) still
+        // matches.
         if self.brand_words && !handed {
             b.stdout = as_this_brand(&b.stdout);
             b.stderr = as_this_brand(&b.stderr);
+            r.stdout = as_this_brand(&r.stdout);
+            r.stderr = as_this_brand(&r.stderr);
         }
+        let r = &r;
         let (mut bl, rl) = (logs[0].clone(), logs[1].clone());
         assert_eq!(
             tools[1], tools[0],
@@ -1192,7 +1197,7 @@ impl Rig {
             if !literal_fails && be.is_ascii() && re.is_ascii() {
                 assert_eq!(re, be, "{name}: stderr (ASCII on both sides)");
             }
-            return (r.clone(), rl, handed, rt);
+            return (outs[1].clone(), rl, handed, rt);
         }
         assert_eq!(
             r.code, b.code,
@@ -1348,7 +1353,7 @@ impl Rig {
             settle_waited(&mut got, &b.stderr);
             assert_eq!(got, b.stderr, "{name}: stderr");
         }
-        (r.clone(), rl, handed, rt)
+        (outs[1].clone(), rl, handed, rt)
     }
 }
 

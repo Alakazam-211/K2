@@ -207,6 +207,7 @@ pub mod bridge {
         ("manager | ", " ("),
         ("Default ", "; standalone"),
         ("(default ", "; standalone"),
+        ("(default): ", " once"),
         ("identity: ", "\""),
         ("", ": K2 applies it"),
         ("(", " = K2 logins"),
@@ -260,7 +261,7 @@ pub mod bridge {
     ///   every host is left alone (`k2.dev`, `acme.k2.dev`);
     /// - values and code keep it: `|` beside it (an alternative, a case
     ///   label's list), `[` or `(` after it; and for `k2`, a case label of
-    ///   its own, `=` before or after it, ` = `/` == `/` != `/` !== ` after
+    ///   its own, `=` before or after it, `.` after it, ` = `/` == `/` != `/` !== ` after
     ///   it, the whole of a quoted string, `k2:<more>` (a chat id), two
     ///   spaces or more after it (a table's value column), and the
     ///   [`VALUE_PHRASES`]; a `K2:<more>` too (`K2:MANAGED`), and the
@@ -334,6 +335,7 @@ pub mod bridge {
         a == Some(')') && line[..s].trim().is_empty()
             || b == Some('=')
             || a == Some('=')
+            || a == Some('.')
             || after.starts_with("  ")
             || [" = ", " == ", " != ", " !== "].iter().any(|op| after.starts_with(op))
             || matches!(b, Some(q @ ('"' | '\'')) if a == Some(q))
@@ -422,6 +424,7 @@ pub mod bridge {
                 // Text: the product and the command.
                 ("echo \"Error: Cannot connect to K2.\" >&2", "echo \"Error: Cannot connect to K5.\" >&2"),
                 ("Usage: k2 mail send <to> (run k2 mail --help)", "Usage: k5 mail send <to> (run k5 mail --help)"),
+                ("lines without k2. are counted; Default --label is k2.", "same"),
                 ("print('K2\\x27s server: %s; k2 daemon status')", "print('K5\\x27s server: %s; k5 daemon status')"),
                 ("'...in its folders.\\nK2 kept it\\tk2 sessions'", "'...in its folders.\\nK5 kept it\\tk5 sessions'"),
                 ("the k2 CLI binary (K2 Connect, K2 Web)", "the k5 CLI binary (K5 Connect, K5 Web)"),

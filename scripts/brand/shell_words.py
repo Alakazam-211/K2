@@ -75,6 +75,7 @@ VALUE_PHRASES = (
     ("manager | ", " ("),
     ("Default ", "; standalone"),
     ("(default ", "; standalone"),
+    ("(default): ", " once"),
     ("identity: ", "\""),
     ("", ": K2 applies it"),
     ("(", " = K2 logins"),
@@ -158,7 +159,9 @@ def _kept(line, s, word):
     if word == "k2":
         if a == ")" and not line[:s].strip():
             return True
-        if b == "=" or a == "=":
+        # `=` before or after it; `.` after it (`k2.` is never the command
+        # in the binary's pages either: a value, `k2.<member>`).
+        if b == "=" or a == "=" or a == ".":
             return True
         # A table's value column: two spaces or more after it.
         if line.startswith("  ", e):

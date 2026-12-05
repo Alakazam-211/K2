@@ -14,7 +14,15 @@
 #   inline      ... --settings '{"skipDangerousModePermissionPrompt":true}' -> no menu, still running
 #   unreadable  ... --settings <a mode-000 file>                       -> exits 1 (skipped as root)
 #   missing     ... --settings <a file that doesn't exist>             -> exits 1
+#   policy      the inline row, with the temp HOME's own ~/.claude/settings.json saying
+#               permissions.disableBypassPermissionsMode "disable"  -> recorded, not judged
 #   home        ~/.claude/settings.json's sha256 is the same before and after every run
+# The policy row answers plan v6's "a policy file in the temp HOME, if Claude
+# honours one there": Claude's managed policy lives at a system path
+# (/etc/claude-code/managed-settings.json), which this probe never writes, so
+# the same key goes in the temp HOME's user settings instead. Its POLICY line
+# says whether Claude honoured it (stopped by itself, or said so on screen),
+# and the words it used, which the stop-at-start notice would quote.
 # The two file rows record why the spawn passes the JSON inline, never a
 # file: Claude refuses to start on a file it can't read.
 # Prints one ROW line per run and RC lines; exits 1 if any row is not as
@@ -64,7 +72,9 @@ LAST20=${DUMMY: -20}
 run_row() { # mode -> sets MENU, IDENT, RC
   local mode=$1 home wd before after log scr rc
   home=$(mktemp -d "$W/home.XXXX"); wd=$(mktemp -d "$W/work.XXXX")
-  mkdir -p "$home/.claude"; printf '%s' '{"theme":"dark"}' > "$home/.claude/settings.json"
+  local base='{"theme":"dark"}'
+  [ "$mode" = policy ] && base='{"theme":"dark","permissions":{"disableBypassPermissionsMode":"disable"}}'
+  mkdir -p "$home/.claude"; printf '%s' "$base" > "$home/.claude/settings.json"
   cat > "$home/.claude.json" <<J
 {"hasCompletedOnboarding":true,"theme":"dark","lastOnboardingVersion":"$VER","lastReleaseNotesSeen":"$VER","numStartups":5,
  "customApiKeyResponses":{"approved":["$LAST20"],"rejected":[]},
@@ -73,7 +83,7 @@ J
   before=$(sha256sum "$home/.claude/settings.json" | cut -d' ' -f1)
   local extra=""
   case "$mode" in
-    inline) extra="--settings '$SETTINGS'" ;;
+    inline|policy) extra="--settings '$SETTINGS'" ;;
     unreadable) printf '%s' "$SETTINGS" > "$W/locked.json"; chmod 000 "$W/locked.json"; extra="--settings '$W/locked.json'" ;;
     missing) extra="--settings '$W/no-such-file.json'" ;;
   esac
@@ -113,5 +123,11 @@ fi
 run_row missing
 [ "$RC" = 1 ] || { echo "RC missing=1 (expected exit 1, got rc=$RC)"; FAIL=1; }
 [ "$IDENT" = yes ] || { echo "RC home-missing=1 (~/.claude/settings.json changed)"; FAIL=1; }
+# Recorded, not judged: whether a policy in the temp HOME stops Claude, and its words.
+run_row policy
+SAID=$(grep -iE 'disabl|not allowed|managed|polic|organi[sz]ation' "$W/screen-policy.txt" | tr -s ' ' | head -2 | tr '\n' ' ' | cut -c1-240)
+HONOURED=no; { [ "$RC" != 124 ] || [ -n "$SAID" ]; } && HONOURED=yes
+echo "POLICY ver=$VER honoured=$HONOURED rc=$RC menu=$MENU said=\"$SAID\""
+[ "$IDENT" = yes ] || { echo "RC home-policy=1 (~/.claude/settings.json changed)"; FAIL=1; }
 echo "RC overall=$FAIL"
 exit $FAIL

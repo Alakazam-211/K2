@@ -46,7 +46,8 @@ fn heredoc() -> String {
 #[test]
 fn the_joined_manifest_is_cli_k2_s() {
     let ours = k5_cli::families::schema::BODY;
-    let theirs = heredoc();
+    // The copy keeps K2's hosts; the binary's manifest spells the brand's.
+    let theirs = common::parity::as_this_brand(&heredoc());
     assert!(theirs.len() > 100_000, "a short heredoc: {}", theirs.len());
     if ours != theirs {
         let at = ours

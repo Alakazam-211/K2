@@ -1530,10 +1530,18 @@ fn the_native_bar_ceiling_holds() {
         .map(|p| format!("{}\t{}\t{}", p.class, p.family, p.form))
         .collect();
     let rose: Vec<&String> = now.difference(&ceiling).collect();
-    let fell_off: Vec<&String> = ceiling
-        .difference(&now)
-        .filter(|r| names.contains(*r))
-        .collect();
+    // The ceiling is brand k2's measure (NATIVE_BAR_WRITE writes it there).
+    // Another brand's binary may answer more of it itself (brand k5: the
+    // update family from its own feed, a status on its own home), never
+    // less: there only a row that rises fails.
+    let fell_off: Vec<&String> = if cfg!(k2_bridge_serve) {
+        ceiling
+            .difference(&now)
+            .filter(|r| names.contains(*r))
+            .collect()
+    } else {
+        Vec::new()
+    };
     let stray: Vec<&String> = ceiling.iter().filter(|r| !names.contains(*r)).collect();
     let mut problems = String::new();
     let allowed_native: Vec<&String> = allowed

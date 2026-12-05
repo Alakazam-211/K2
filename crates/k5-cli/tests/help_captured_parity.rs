@@ -170,11 +170,23 @@ fn differs(argv: &[String], page: &Page, got: &Out) -> Option<String> {
     // itself in brand k2.
     let prose = k2_brand::brand_text::Prose::of_this_build();
     let named = |t: &str| k2_brand::brand_text::rename_prose_escaped(t, &prose);
-    let want = Out {
+    let mut want = Out {
         code: Some(page.code),
         stdout: render(&named(&page.out)),
         stderr: render(&named(&page.err)),
     };
+    // `update`'s help in a brand with its own page for it (brand k5,
+    // whose releases aren't on GitHub: `update::OWN_HELP`) is that page.
+    if k5_cli::families::update::OWN_HELP
+        && argv.first().is_some_and(|w| w == "update")
+        && argv.iter().any(|w| w == "-h" || w == "--help")
+    {
+        want = Out {
+            code: Some(0),
+            stdout: k5_cli::families::update::feed_usage(),
+            stderr: String::new(),
+        };
+    }
     (*got != want).then(|| format!("{argv:?}:\n  want {want:?}\n  got  {got:?}"))
 }
 

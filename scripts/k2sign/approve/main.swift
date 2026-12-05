@@ -133,6 +133,12 @@ final class Flag {
 }
 
 /// What the Touch ID sheet says for a challenge; nil when it isn't one.
+/// Printable ASCII only (0x20-0x7e): a control character (an escape, a newline, a bell)
+/// from a challenge field is dropped, never rendered on the sheet.
+func printable(_ s: String) -> String {
+    String(s.unicodeScalars.filter { $0.value >= 0x20 && $0.value < 0x7f }.map(Character.init))
+}
+
 func challengeReason(_ data: Data) -> String? {
     // Two kinds: k2sign's K2 release, and k2-signer's client project release
     // (prd-ci-on-compute-for-clients-v1 C4, V29), which names its project so
@@ -188,9 +194,10 @@ func challengeReason(_ data: Data) -> String? {
             // A challenge with the ac slot but without what to say about it is refused.
             return nil
         }
-        let clean = unchecked.filter { $0.isASCII && !$0.isNewline && $0 != "\u{1b}" }
+        let clean = printable(unchecked)
+        let shownSubject = printable(subject)
         let each = perRole == 1 ? "once" : (perRole == 2 ? "twice" : "\(perRole) times")
-        reason += ", and up to \(files) Windows programs signed as \(subject), each at most \(each) (\(clean) have no independent check)"
+        reason += ", and up to \(files) Windows programs signed as \(shownSubject), each at most \(each) (\(clean) have no independent check)"
     }
     return reason
 }

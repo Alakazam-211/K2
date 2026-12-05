@@ -285,6 +285,8 @@ def invalid_payloads(ids):
         ("release-v2-missing-ac-files", o(kind_v=2, body=body(slots=["u1", "u2", "ac"], **{k: v for k, v in AC.items() if k != "ac_files"})), "shape"),
         ("release-v2-ac-files-zero", o(kind_v=2, body=body(slots=["u1", "u2", "ac"], **dict(AC, ac_files=0))), "shape"),
         ("release-v2-ac-max-per-role-ten", o(kind_v=2, body=body(slots=["u1", "u2", "ac"], **dict(AC, ac_max_per_role=10))), "shape"),
+        ("release-v2-ac-subject-control", o(kind_v=2, body=body(slots=["u1", "u2", "ac"], **dict(AC, ac_subject="LZTEK\u001b[31m, LLC"))), "forbidden_char"),
+        ("release-v2-ac-unchecked-newline", o(kind_v=2, body=body(slots=["u1", "u2", "ac"], **dict(AC, ac_unchecked="k5-app.exe\nand more"))), "forbidden_char"),
         ("release-v2-ac-subject-empty", o(kind_v=2, body=body(slots=["u1", "u2", "ac"], **dict(AC, ac_subject=""))), "shape"),
         ("release-extra-field", o(body=body(project="other")), "shape"),
         ("release-missing-session-until", o(body={k: v for k, v in body().items() if k != "session_until"}), "shape"),

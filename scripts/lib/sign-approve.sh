@@ -72,7 +72,8 @@ k2sa_fail() { printf '\033[1;31m[sign-approve] ERROR: %s\033[0m\n' "$*" >&2; ret
 
 # The publisher a challenge will sign Windows files as; empty when it won't.
 k2sa_challenge_ac_subject() {
-    python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("ac_subject") or "")' "$1"
+    # Printable characters only, as on the sheet: never a terminal escape.
+    python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1])).get("ac_subject") or ""; print("".join(c for c in str(v) if c.isprintable()))' "$1"
 }
 
 # A plain field of the challenge (empty when absent), on one line, control characters dropped.

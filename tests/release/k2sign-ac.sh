@@ -581,4 +581,27 @@ phone_record "$tmp/pp1.bin" "$tmp/pp1.json"
 check_in "the phone approves the v1 release" "$tmp/pp1.json" 0 "approved until" "$K" approve "$(python3 -I -c 'import json,sys; b=open(sys.argv[1],"rb").read(); print(json.loads(b[b.index(b"\0")+1:])["nonce"])' "$tmp/pp1.bin")" --record
 mk "$tmp/guiP1.exe" x64 --version "$VP1"
 refuses "a v1 phone approval never grants Windows code signing" "$tmp/guiP1.exe" "Windows not approved for $VP1" gui "$VP1"
+
+echo "== the sheet and the terminal never render a control character from the challenge =="
+APPBIN="$tmp/approve-bin"
+/usr/bin/swiftc -O "$REPO/scripts/k2sign/approve/main.swift" -o "$APPBIN" 2>"$tmp/swift.err" \
+    || { fail "swiftc could not build K2 Release Approve" "$(head -5 "$tmp/swift.err")"; }
+python3 -I - "$tmp/c.json" "$tmp/c-ctl.json" <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1]))
+c["ac_subject"] = "LZTEK\u001b[31m, LLC\nX\u0007"
+c["ac_unchecked"] = "k2.exe\u001b]0;evil\u0007 and\rmore"
+open(sys.argv[2], "w").write(json.dumps(c, sort_keys=True, separators=(",", ":")))
+PY
+"$APPBIN" --describe "$tmp/c-ctl.json" > "$tmp/sheet.txt" 2>&1 || true
+if LC_ALL=C grep -q "$(printf '\033')" "$tmp/sheet.txt" || [ "$(LC_ALL=C tr -d '\n' < "$tmp/sheet.txt" | wc -c)" != "$(LC_ALL=C tr -d '\n\a\r' < "$tmp/sheet.txt" | wc -c)" ]; then
+    fail "the sheet rendered a control character" "$(od -c "$tmp/sheet.txt" | head -5)"
+elif grep -qF "signed as LZTEK[31m, LLCX, each at most twice (k2.exe]0;evil andmore have no independent check)" "$tmp/sheet.txt"; then
+    pass "the sheet drops control characters from ac_subject and ac_unchecked"
+else
+    fail "sheet text" "$(cat "$tmp/sheet.txt")"
+fi
+( source "$REPO/scripts/lib/sign-approve.sh"
+  out="$(k2sa_challenge_ac_subject "$tmp/c-ctl.json")$(k2sa_challenge_field "$tmp/c-ctl.json" ac_unchecked)"
+  [ "$out" = "LZTEK[31m, LLCXk2.exe]0;evil andmore" ] ) && pass "the terminal line drops them too" || fail "terminal control characters"
 finish

@@ -343,6 +343,16 @@
    "code": "shape"
   },
   {
+   "name": "release-v2-ac-subject-control",
+   "payload": "payloads/invalid/release-v2-ac-subject-control.bin",
+   "code": "forbidden_char"
+  },
+  {
+   "name": "release-v2-ac-unchecked-newline",
+   "payload": "payloads/invalid/release-v2-ac-unchecked-newline.bin",
+   "code": "forbidden_char"
+  },
+  {
    "name": "release-v2-ac-subject-empty",
    "payload": "payloads/invalid/release-v2-ac-subject-empty.bin",
    "code": "shape"

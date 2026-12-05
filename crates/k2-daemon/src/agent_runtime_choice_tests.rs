@@ -136,3 +136,25 @@ fn a_bad_default_model_is_refused_for_everyone() {
     let r = crate::workspace_routes::handle_workspace_set(body.as_bytes());
     assert_eq!(r.status, "200 OK", "{}", r.body);
 }
+
+/// The record is written owner-only (0600) through a temp file and a
+/// rename: no temp file is left beside it.
+#[cfg(unix)]
+#[test]
+fn the_record_is_owner_only_and_written_whole() {
+    use std::os::unix::fs::PermissionsExt;
+    let _home = crate::test_support::TempHome::new();
+    as_agent("ws-mode", || note("ws-mode"));
+    let path = file();
+    let mode = std::fs::metadata(&path).expect("the record").permissions().mode() & 0o777;
+    assert_eq!(mode, 0o600, "owner-only");
+    let dir = path.parent().expect("parent");
+    let name = path.file_name().expect("name").to_string_lossy().to_string();
+    let strays: Vec<String> = std::fs::read_dir(dir)
+        .expect("read dir")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().to_string())
+        .filter(|n| n != &name && n.contains(&name))
+        .collect();
+    assert!(strays.is_empty(), "no temp file left: {strays:?}");
+    assert!(!owner_chose("ws-mode"));
+}

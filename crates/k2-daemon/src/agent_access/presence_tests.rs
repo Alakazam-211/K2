@@ -367,12 +367,6 @@ fn every_permission_card_that_loosens_takes_the_confirm_and_keeps_the_desktop_on
             continue;
         }
         n += 1;
-        // Rosson 2026-12-05: no person-present step on the cards added in
-        // 0.47.0; the Owner's or an Admin's role decides (remote.instruct).
-        if r.spec.id == "remote.instruct" {
-            assert_eq!(r.spec.proof, CardProof::Click, "{}", r.spec.id);
-            continue;
-        }
         assert_eq!(r.spec.proof, CardProof::SettingsConfirm { action: ConfirmAction::AgentAccessOn }, "{}", r.spec.id);
         let mut params = serde_json::Map::new();
         params.insert("core".into(), json!("db"));

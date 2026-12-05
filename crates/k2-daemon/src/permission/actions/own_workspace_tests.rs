@@ -88,7 +88,15 @@ fn every_new_card_is_admin_tier() {
         let r = super::super::find(id).unwrap_or_else(|| panic!("{id} is not registered"));
         assert!(matches!(r.spec.floor, Floor::Admin | Floor::Owner), "{id}: an admin-tier card is answered by an Owner or Admin");
         // Rosson 2026-12-05: the role decides; no person-present confirm.
-        assert_eq!(r.spec.proof, Proof::Click, "{id}: Allow is a click");
+        // The one-time cards are clicks; remote.instruct is a switch card
+        // and takes exactly every switch card's proof (made a click for all
+        // of them by the vault-password lane, k5-0470-vault-password-setup).
+        let want = if id.starts_with("remote.instruct") {
+            super::super::switches::SWITCHES.iter().find(|s| s.on.id == "compute.use").map(|s| if id.ends_with("-off") { s.off.proof } else { s.on.proof }).expect("compute.use")
+        } else {
+            Proof::Click
+        };
+        assert_eq!(r.spec.proof, want, "{id}");
     }
     assert_eq!(super::super::find(WIKI_LOCATION_ACTION).expect("registered").spec.floor, Floor::Owner);
 }

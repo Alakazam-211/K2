@@ -14,8 +14,9 @@
 //! in it needs a grant the agent already holds.
 //!
 //! Kept in `<K2 home>/agent-runtime-choices.json` (workspace ids), written
-//! only when the mark changes. An unreadable record fails closed: every
-//! workspace reads as agent-chosen.
+//! only when the mark changes, atomically (temp file then rename) and
+//! owner-only (0600). An unreadable record fails closed: every workspace
+//! reads as agent-chosen.
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -61,7 +62,8 @@ pub fn set(workspace_id: &str, by_agent: bool) {
         return;
     }
     let body = serde_json::to_string(&set).unwrap_or_else(|_| "[]".into());
-    if let Err(e) = k2_core::fs_atomic::atomic_write_str(&file(), &body) {
+    // Temp file then rename, 0600 from the first byte (owner-only).
+    if let Err(e) = k2_core::fs_atomic::atomic_write_private(&file(), body.as_bytes()) {
         k2_core::log_debug!("[agent-runtime-choice] write failed: {e}");
     }
 }

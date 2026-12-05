@@ -131,45 +131,26 @@ fn the_login_gate_only_looks_at_edge_logins() {
     assert_eq!(login_gate(Some(k2_core::brand::BRAND_ID), true, false), LoginGate::Own);
 }
 
+/// 0.47.0 (Rosson 12-05): turning it on takes no confirm; a person's write
+/// (the owner token, the owner, a login) goes through, a token from an older
+/// client is taken out and never kept, and a writer that is no person (an
+/// agent) is still answered with the usage answer.
 #[test]
-fn turning_it_on_needs_a_fresh_vault_confirm_and_the_confirm_is_never_kept() {
-    let refused = |r: Result<(), crate::cli_response::CliResponse>, why: &str| {
-        let r = r.expect_err(why);
-        assert_eq!(r.status, "400 Bad Request", "{why}: {}", r.body);
-        let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
-        assert_eq!(v["error"]["code"], CONFIRM_REQUIRED, "{why}: {}", r.body);
-        assert_eq!(v["error"]["action"], CONFIRM_ACTION, "{why}: names the vault step to start: {}", r.body);
-        // The CLIs read these words as a refusal (exit 3); this answer is exit 2.
-        let low = r.body.to_ascii_lowercase();
-        for w in ["owner", "admin", "forbidden", "not allowed", "refused", "passport"] {
-            assert!(!low.contains(w), "{why}: {w:?} in {}", r.body);
-        }
-    };
-    // The owner token alone (and so an agent that holds it) never turns it on.
-    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true }), false, "owner-token"), "no confirm");
-    // The old boolean is no confirm.
-    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, "crossBrandClientsConfirmed": true }), false, "owner-token"), "a boolean");
-    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: true }), false, "owner-token"), "not a token");
-    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: "k2vc_made-up" }), false, "owner-token"), "a made-up token");
-    // A confirm for another step, or minted for someone else, doesn't count.
-    let other_step = crate::apps::egress_routes::test_seams::vault_handle().confirm.mint(crate::apps::access::PURGE_CONFIRM, None, "owner", "local-auth");
-    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: other_step }), false, "owner-token"), "another step's confirm");
-    let anas = confirm_for("connect:ana");
-    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: anas }), false, "owner-token"), "ana's confirm, the owner token's write");
-    let owners = confirm_for("owner");
-    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: owners }), false, "agent:w-1"), "an agent's write");
-    // A fresh confirm for this writer: on, once; the token is taken out.
-    let tok = confirm_for("owner");
-    let mut p = serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: tok.clone() });
-    ok(check_write(&mut p, false, "owner-token"), "confirmed");
+fn turning_it_on_needs_no_confirm_and_a_stray_confirm_is_never_kept() {
+    for by in ["owner-token", "owner", "user:rosson"] {
+        ok(check_write(&mut serde_json::json!({ SETTING_KEY: true }), false, by), by);
+    }
+    let mut p = serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: confirm_for("owner") });
+    ok(check_write(&mut p, false, "owner-token"), "an older client's confirm");
     assert_eq!(p, serde_json::json!({ SETTING_KEY: true }), "the confirm key is taken out");
-    refused(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: tok }), false, "owner-token"), "a confirm works once");
-    let rossons = confirm_for("connect:rosson");
-    ok(check_write(&mut serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: rossons }), false, "user:rosson"), "an Owner login's own confirm");
+    let r = check_write(&mut serde_json::json!({ SETTING_KEY: true }), false, "agent:w-1").expect_err("an agent's write");
+    assert_eq!(r.status, "400 Bad Request", "{}", r.body);
+    let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!(v["error"]["code"], CONFIRM_REQUIRED, "{}", r.body);
     // Already on, and off, need nothing.
-    ok(check_write(&mut serde_json::json!({ SETTING_KEY: true }), true, "owner-token"), "already on: nothing to confirm");
-    ok(check_write(&mut serde_json::json!({ SETTING_KEY: false }), true, "owner-token"), "off needs no confirm");
-    let mut p = serde_json::json!({ SETTING_KEY: "yes", CONFIRM_KEY: confirm_for("owner") });
+    ok(check_write(&mut serde_json::json!({ SETTING_KEY: true }), true, "owner-token"), "already on");
+    ok(check_write(&mut serde_json::json!({ SETTING_KEY: false }), true, "owner-token"), "off");
+    let mut p = serde_json::json!({ SETTING_KEY: "yes" });
     assert_eq!(check_write(&mut p, false, "owner-token").expect_err("not a bool").status, "400 Bad Request");
     let mut p = serde_json::json!({ CONFIRM_KEY: "k2vc_x", "defaultAgent": "codex" });
     ok(check_write(&mut p, false, "owner-token"), "a stray confirm is dropped");
@@ -223,21 +204,20 @@ fn it_is_off_by_default() {
     assert!(!s.cross_brand_clients, "an old settings file reads as off");
 }
 
+/// 0.47.0 (Rosson 12-05): the switch is the Owner's by role, with no
+/// confirm; each flip is audited.
 #[test]
-fn the_switch_is_owner_only_confirmed_and_audited() {
+fn the_switch_is_owner_only_and_audited() {
     with_temp_home(|| {
         let admin = session_actor("cbadmin", connect_users::Role::Admin);
         let member = session_actor("cbmember", connect_users::Role::Member);
-        let body = format!(r#"{{"{SETTING_KEY}":true,"{CONFIRM_KEY}":"{}"}}"#, confirm_for("owner"));
+        let body = format!(r#"{{"{SETTING_KEY}":true}}"#);
         for actor in [admin, member] {
             let r = handle_settings_update(body.as_bytes(), actor);
             assert_eq!(r.status, "403 Forbidden", "{actor:?}: {}", r.body);
             assert!(r.body.contains(SETTING_KEY) && r.body.contains("requires the Owner role"), "{}", r.body);
         }
-        let r = handle_settings_update(format!(r#"{{"{SETTING_KEY}":true}}"#).as_bytes(), SettingsActor::Owner);
-        assert_eq!(r.status, "400 Bad Request", "{}", r.body);
-        assert!(r.body.contains(CONFIRM_REQUIRED), "{}", r.body);
-        assert!(!k2_core::app_settings::load().cross_brand_clients, "nothing written without the confirm");
+        assert!(!k2_core::app_settings::load().cross_brand_clients, "nothing written");
         assert!(audit_lines().is_empty(), "no flip, no audit line");
 
         turn_on();

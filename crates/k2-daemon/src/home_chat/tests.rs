@@ -352,14 +352,11 @@ fn typing_only_for_viewed_conversations() {
     assert!(st.apply_event("typing_started", &json!({"channel_id": "900", "member_id": "41"}), false).is_empty());
 }
 
-/// 0.46.20: a phone paired from the owner token without this computer's own
-/// check is no proof of its person: Home chat, calls (the voice BFF's
-/// person rule) and the chat pass refuse it, phones paired before the
-/// check existed included (their record carries no marker, as this one
-/// doesn't); the same login's phone paired from its own sign-in is its
-/// person.
+/// 0.47.0: no phone waits for a person's check: a phone paired from the
+/// owner token is its login for Home chat, calls (the voice BFF's person
+/// rule) and the chat pass, like one paired from the login's own sign-in.
 #[test]
-fn a_phone_paired_without_a_persons_check_is_nobody_for_home_chat_and_calls() {
+fn a_phone_paired_from_the_owner_token_is_its_login_for_home_chat_and_calls() {
     let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let _home = k2_core::test_env::TempHome::new();
     const OWNER: &str = "owner-token-for-the-pairing-check";
@@ -371,38 +368,19 @@ fn a_phone_paired_without_a_persons_check_is_nobody_for_home_chat_and_calls() {
             .expect("the code pairs")
             .token
     };
-    let unchecked = pair("owner-token");
-    let stored = std::fs::read_to_string(k2_core::connect_users::sessions_store_path()).expect("the session store");
-    assert!(stored.contains("owner-token") && !stored.contains("paired_with_presence"), "stored as an older phone is: {stored}");
-    let want = (403, crate::connect_device_routes::PAIR_AGAIN);
-    let r = people::caller(&format!("token={unchecked}"), None, OWNER).expect_err("Home chat refuses it");
-    assert_eq!((r.status, r.code.as_str()), want, "{}", r.hint);
-    assert_eq!(r.code, "device_session_ended", "the code every phone already handles");
-    assert_eq!(r.details, Some(json!({ "reason": "owner_keep_required" })), "the reason a newer phone reads");
-    assert!(r.hint.contains("Pair it again from your own sign-in"), "{}", r.hint);
-    let r = crate::voice::bff::person_of_login(&unchecked, "hcphone", Role::Member, OWNER).expect_err("calls refuse it");
-    assert_eq!((r.status, r.code.as_str()), want, "{}", r.hint);
-    assert_eq!(r.details, Some(json!({ "reason": "owner_keep_required" })));
-    assert!(
-        matches!(crate::chat_pass::identity::classify(&unchecked, OWNER), Err(crate::chat_pass::identity::Refusal::PairAgain { .. })),
-        "no chat pass for it either"
-    );
-    // The person pairs again from their own sign-in: that phone is them.
-    let own = pair("user:hcphone");
-    let c = people::caller(&format!("token={own}"), None, OWNER).unwrap_or_else(|r| panic!("caller refused: {} {}", r.code, r.hint));
-    assert_eq!(c.login, "hcphone");
-    crate::voice::bff::person_of_login(&own, "hcphone", Role::Member, OWNER).unwrap_or_else(|r| panic!("calls refused: {} {}", r.code, r.hint));
-    // The older phone stays refused until it is paired again itself.
-    let r = people::caller(&format!("token={unchecked}"), None, OWNER).expect_err("still refused");
-    assert_eq!((r.status, r.code.as_str()), want);
+    for by in ["owner-token", "user:hcphone"] {
+        let tok = pair(by);
+        let c = people::caller(&format!("token={tok}"), None, OWNER).unwrap_or_else(|r| panic!("{by}: home chat refused: {} {}", r.code, r.hint));
+        assert_eq!(c.login, "hcphone", "{by}");
+        crate::voice::bff::person_of_login(&tok, "hcphone", Role::Member, OWNER).unwrap_or_else(|r| panic!("{by}: calls refused: {} {}", r.code, r.hint));
+        assert!(crate::chat_pass::identity::classify(&tok, OWNER).is_ok(), "{by}: the chat pass");
+    }
 }
 
-/// 0.46.20 update: after the first start's review, the owner's own linked
-/// login's phone paired from the owner token (a v0.46.18 store) keeps Home
-/// chat, calls and the chat pass; another login's owner-token phone is
-/// refused for all three until the owner keeps it.
+/// 0.47.0: after the update every owner-token phone keeps Home chat, calls
+/// and the chat pass, the owner's own and another login's alike, with no Keep.
 #[test]
-fn after_the_update_the_owners_phone_keeps_chat_calls_and_the_pass_and_another_waits_for_keep() {
+fn after_the_update_every_phone_keeps_chat_calls_and_the_pass() {
     let _g = SERIAL.lock().unwrap_or_else(|p| p.into_inner());
     let _home = k2_core::test_env::TempHome::new();
     const OWNER: &str = "owner-token-for-the-update-review";
@@ -417,7 +395,7 @@ fn after_the_update_the_owners_phone_keeps_chat_calls_and_the_pass_and_another_w
     let boss = pair("upboss", "boss-phone");
     let mate = pair("upmate", "mate-phone");
     crate::connect_device_routes::review_at_boot();
-    let ok = |tok: &str, login: &str, role: Role| -> Vec<String> {
+    let refused = |tok: &str, login: &str, role: Role| -> Vec<String> {
         let mut refused = Vec::new();
         if let Err(r) = people::caller(&format!("token={tok}"), None, OWNER) {
             refused.push(format!("home chat: {}", r.code));
@@ -430,18 +408,8 @@ fn after_the_update_the_owners_phone_keeps_chat_calls_and_the_pass_and_another_w
         }
         refused
     };
-    assert_eq!(ok(&boss, "upboss", Role::Admin), Vec::<String>::new(), "the owner's own phone keeps everything");
-    assert_eq!(
-        ok(&mate, "upmate", Role::Member),
-        vec![
-            format!("home chat: {}", crate::connect_device_routes::PAIR_AGAIN),
-            format!("calls: {}", crate::connect_device_routes::PAIR_AGAIN),
-            "chat pass".to_string()
-        ]
-    );
-    let id = k2_core::connect_users::device_sessions(Some("upmate")).expect("list")[0].id.clone();
-    k2_core::connect_users::keep_device_session(&id).expect("keep");
-    assert_eq!(ok(&mate, "upmate", Role::Member), Vec::<String>::new(), "kept: everything again");
+    assert_eq!(refused(&boss, "upboss", Role::Admin), Vec::<String>::new(), "the owner's own phone keeps everything");
+    assert_eq!(refused(&mate, "upmate", Role::Member), Vec::<String>::new(), "another login's phone too, no Keep");
 }
 
 /// §13: the owner token, agents and App sessions are refused with exact codes.

@@ -157,13 +157,14 @@ fn login(name: &str, role: k2_core::connect_users::Role) -> Caller {
     Caller::Login { username: name.to_string() }
 }
 
-/// The owner with this computer's check: `agents setup`, then `agents
+/// 0.47.0 (Rosson 12-05): the owner turns scopes on by role, with no check
+/// on this computer (none offered here): `agents setup`, then `agents
 /// layout` (ready), the setting on, and placement started with that layout;
 /// running sessions are listed, not adopted.
 #[test]
-fn the_owner_turns_scopes_on_with_this_computers_check() {
+fn the_owner_turns_scopes_on_with_no_check() {
     let _home = crate::test_support::TempHome::new();
-    let _p = Presence::offers(Some(presence::LOCAL_AUTH), true);
+    let _p = Presence::offers(None, false);
     let layout = ready_layout(json!([]), json!([{ "ws": WS_O, "cgroup": "/u/agents/a-x", "pids": 2, "owner": 0, "adoptable": true }]));
     let host = Stub::new(&[("setup", json!({ "ok": true, "changed": true })), ("layout", layout.clone())]);
     assert_eq!(agent_scope::owner_choice(), OwnerChoice::NotSet);
@@ -175,51 +176,23 @@ fn the_owner_turns_scopes_on_with_this_computers_check() {
     assert_eq!(agent_scope::owner_choice(), OwnerChoice::On, "the owner's setting is kept");
     assert_eq!((v["changed"].as_bool(), v["placing"].as_bool(), v["agentsInOldLayout"].as_u64()), (Some(true), Some(true), Some(1)), "{v}");
     assert!(v["appliesTo"].as_str().expect("appliesTo").contains("Running sessions keep their place"), "{v}");
-    assert_eq!(
-        seam::last_prompt().as_deref(),
-        Some("turn on a root-owned scope for every agent session on this server"),
-        "this computer's prompt names the step"
-    );
     assert!(audit_outcomes().iter().any(|o| o.starts_with("ok on")), "{:?}", audit_outcomes());
-    // Again: already on, nothing asked or run.
-    seam::set(Some(seam::Fake { method: Some(presence::LOCAL_AUTH), approve: false }));
+    // Again: already on, nothing run.
     let (s, v) = post(&host, Caller::Owner, json!({ "mode": "on" }));
     assert_eq!((s, v["changed"].as_bool()), (200, Some(false)), "{v}");
     assert_eq!(host.calls(), ["setup", "layout"]);
 }
 
-/// The owner without the check: refused with the confirm the CLI asks for,
-/// and nothing ran. A declined prompt is refused too. A layout that isn't
-/// ready after setup is refused with the reason, and nothing is turned on.
+/// 0.47.0: turning on takes no check, but still a ready layout and a new
+/// enough helper: a layout that isn't ready after setup is refused with the
+/// reason and nothing is turned on; an old helper is refused before anything
+/// runs; a stray confirm token from an older client is ignored.
 #[test]
-fn turning_on_needs_the_check_and_a_ready_layout() {
+fn turning_on_needs_a_ready_layout_and_no_check() {
     let _home = crate::test_support::TempHome::new();
+    let _p = Presence::offers(None, false);
     let layout = ready_layout(json!([]), json!([]));
     {
-        // No prompt here (a Linux server): the token is required.
-        let _p = Presence::offers(None, false);
-        let host = Stub::new(&[("setup", json!({ "ok": true })), ("layout", layout.clone())]);
-        let (s, v) = post(&host, Caller::Owner, json!({ "mode": "on" }));
-        assert_eq!((s, code_of(&v)), (403, presence::CODE), "{v}");
-        assert_eq!((v["confirm"]["action"].as_str(), v["confirm"]["secretId"].as_str()), (Some(presence::ISOLATION_LAYOUT), Some(presence::ISOLATION_LAYOUT_BINDING)), "{v}");
-        assert!(v.pointer("/error/hint").and_then(Value::as_str).expect("hint").contains("k2 agent isolation layout on"), "{v}");
-        assert!(host.calls().is_empty(), "no setup without the owner check");
-        assert!(host.started.borrow().is_none());
-        // A token that no check minted: refused (by the vault's confirm
-        // store, or because this test process has no vault open).
-        let (s, v) = post(&host, Caller::Owner, json!({ "mode": "on", "confirmToken": "not-a-token" }));
-        assert!(matches!((s, code_of(&v)), (403, presence::CODE) | (503, "vault_not_open")), "{s} {v}");
-        assert!(host.calls().is_empty());
-    }
-    {
-        let _p = Presence::offers(Some(presence::LOCAL_AUTH), false);
-        let host = Stub::new(&[("setup", json!({ "ok": true })), ("layout", layout.clone())]);
-        let (s, v) = post(&host, Caller::Owner, json!({ "mode": "on" }));
-        assert_eq!((s, code_of(&v)), (403, "confirm_failed"), "{v}");
-        assert!(host.calls().is_empty());
-    }
-    {
-        let _p = Presence::offers(Some(presence::LOCAL_AUTH), true);
         let mut bad = layout.clone();
         bad["p1"] = json!("ALLOWED");
         let host = Stub::new(&[("setup", json!({ "ok": true })), ("layout", bad)]);
@@ -231,16 +204,21 @@ fn turning_on_needs_the_check_and_a_ready_layout() {
         assert_eq!(agent_scope::owner_choice(), OwnerChoice::NotSet, "the setting isn't kept");
     }
     {
-        // An old helper: refused before any prompt.
-        let _p = Presence::offers(Some(presence::LOCAL_AUTH), true);
         let mut host = Stub::new(&[]);
         host.helper = Err("the root helper is protocol 18; scopes need 19".into());
         let (s, v) = post(&host, Caller::Owner, json!({ "mode": "on" }));
         assert_eq!((s, code_of(&v)), (409, "helper_needed"), "{v}");
         assert!(host.calls().is_empty());
     }
-    assert!(audit_outcomes().iter().all(|o| o.starts_with("refused on")), "every refusal is audited: {:?}", audit_outcomes());
-    assert_eq!(audit_outcomes().len(), 5, "{:?}", audit_outcomes());
+    let outcomes = audit_outcomes();
+    assert!(outcomes.iter().all(|o| o.starts_with("refused on")), "every refusal is audited: {outcomes:?}");
+    assert_eq!(outcomes.len(), 2, "{outcomes:?}");
+    {
+        let host = Stub::new(&[("setup", json!({ "ok": true })), ("layout", layout.clone())]);
+        let (s, v) = post(&host, Caller::Owner, json!({ "mode": "on", "confirmToken": "not-a-token" }));
+        assert_eq!(s, 200, "a stray token is ignored: {v}");
+        assert_eq!(agent_scope::owner_choice(), OwnerChoice::On);
+    }
 }
 
 /// An agent's passport (TCP answers a passport on this route as

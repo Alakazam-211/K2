@@ -138,13 +138,14 @@ fn login(name: &str, role: k2_core::connect_users::Role) -> Caller {
     Caller::Login { username: name.to_string() }
 }
 
-/// T-S5: on with this computer's check: enable, then load (scopes placed);
-/// the setting kept; the cost said; audited.
+/// T-S5, 0.47.0 (Rosson 12-05): the owner turns the checks on by role, with
+/// no check on this computer (none offered here): enable, then load (scopes
+/// placed); the setting kept; the cost said; audited.
 #[test]
-fn the_owner_turns_the_checks_on_with_this_computers_check() {
+fn the_owner_turns_the_checks_on_with_no_check() {
     let _serial = serial();
     let _home = crate::test_support::TempHome::new();
-    let _p = Presence::offers(Some(presence::LOCAL_AUTH), true);
+    let _p = Presence::offers(None, false);
     let host = Stub::new();
     let (s, v) = post(&host, Caller::Owner, json!({ "mode": "on" }));
     assert_eq!(s, 200, "{v}");
@@ -153,43 +154,32 @@ fn the_owner_turns_the_checks_on_with_this_computers_check() {
     assert_eq!(v["cost"], COST_LINE);
     assert_eq!(v["changed"], true);
     assert!(kc::asking(), "loaded and on: new fenced sessions are asked for");
-    assert_eq!(
-        seam::last_prompt().as_deref(),
-        Some("turn the kernel checks for agent sessions on or off on this server"),
-        "this computer's prompt names the step"
-    );
     assert!(audit_outcomes().iter().any(|o| o == "off->on"), "{:?}", audit_outcomes());
     forget();
 }
 
-/// T-S5: off needs the same check (its own action and binding); a token
-/// minted for the layout is never taken; without the check nothing runs.
+/// T-S5, 0.47.0: on and off both go by the owner's role, no check; a stray
+/// confirm token from an older client is ignored.
 #[test]
-fn on_and_off_both_need_the_check_and_a_layout_token_is_refused() {
+fn on_and_off_need_no_check_and_a_stray_token_is_ignored() {
     let _serial = serial();
     let _home = crate::test_support::TempHome::new();
+    let _p = Presence::offers(None, false);
+    let host = Stub::new();
+    let (s, v) = post(&host, Caller::Owner, json!({ "mode": "on", "confirmToken": "layout-token" }));
+    assert_eq!(s, 200, "on: {v}");
+    assert!(kc::owner_on());
+    let host = Stub::new();
     kc::set_owner_on(true, "test").unwrap();
-    for mode in ["on", "off"] {
-        let _p = Presence::offers(None, false);
-        let host = Stub::new();
-        let (s, v) = post(&host, Caller::Owner, json!({ "mode": mode }));
-        assert_eq!((s, code_of(&v)), (403, presence::CODE), "{mode}: {v}");
-        assert_eq!((v["confirm"]["action"].as_str(), v["confirm"]["secretId"].as_str()), (Some(presence::KERNEL_CHECKS), Some(presence::KERNEL_CHECKS_BINDING)), "{v}");
-        assert!(host.calls().is_empty(), "{mode}: nothing ran without the check");
-        // A token that no kernel-checks check minted (a layout one, or junk).
-        let (s, v) = post(&host, Caller::Owner, json!({ "mode": mode, "confirmToken": "layout-token" }));
-        assert!(matches!((s, code_of(&v)), (403, presence::CODE) | (503, "vault_not_open")), "{s} {v}");
-        assert!(host.calls().is_empty());
-        // A declined prompt.
-        let _q = Presence::offers(Some(presence::LOCAL_AUTH), false);
-        let (s, v) = post(&host, Caller::Owner, json!({ "mode": mode }));
-        assert_eq!((s, code_of(&v)), (403, "confirm_failed"), "{v}");
-        assert!(host.calls().is_empty());
-    }
-    assert!(kc::owner_on(), "the setting is unchanged");
+    let (s, v) = post(&host, Caller::Owner, json!({ "mode": "off", "confirmToken": "layout-token" }));
+    assert_eq!(s, 200, "off: {v}");
+    assert_eq!(host.calls(), ["disable"]);
+    assert!(!kc::owner_on());
     assert_ne!(presence::KERNEL_CHECKS, presence::ISOLATION_LAYOUT);
     assert_ne!(presence::KERNEL_CHECKS_BINDING, presence::ISOLATION_LAYOUT_BINDING);
-    assert!(audit_outcomes().iter().all(|o| o.starts_with("refused")), "{:?}", audit_outcomes());
+    let outcomes = audit_outcomes();
+    assert!(!outcomes.iter().any(|o| o.starts_with("refused")), "{outcomes:?}");
+    forget();
 }
 
 /// T-S5: off with the check: disable first, then the setting off; audited.

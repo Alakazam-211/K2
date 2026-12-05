@@ -106,27 +106,24 @@ fn no_link_for_an_owner_and_no_admin_for_an_admin() {
     make_ok(&login("ada"), "mia", serde_json::json!({ "confirmPassword": "old-password-1" }));
 }
 
-/// The maker's presence: the owner token takes this computer's own check
-/// (declined: refused); a login types its own password again.
+/// 0.47.0 (Rosson 12-05): making one takes no confirm and no password typed
+/// again: the owner token is never asked this computer's check (declined or
+/// none here), and a login's `confirmPassword` (none, or a wrong one from an
+/// older client) is ignored. A link still needs the sign-in address.
 #[test]
-fn making_one_needs_the_makers_presence() {
+fn making_one_needs_no_confirm() {
     let _home = TempHome::new();
     add("ada", Role::Admin);
     add("mia", Role::Member);
     approve_presence(false);
-    let r = handle_make(&owner_token(), br#"{"username":"mia"}"#, Some(ORIGIN), "loopback");
-    assert!(r.status.starts_with("403"), "{} {}", r.status, r.body);
-    assert!(links::live(Utc::now()).expect("live").is_empty());
+    make_ok(&owner_token(), "mia", serde_json::json!({}));
     fake::set(Some(fake::Fake { method: None, approve: false }));
-    let r = handle_make(&owner_token(), br#"{"username":"mia"}"#, Some(ORIGIN), "loopback");
-    assert!(r.body.contains("vault_presence_required"), "{}", r.body);
-    let r = handle_make(&login("ada"), br#"{"username":"mia"}"#, Some(ORIGIN), "loopback");
-    assert_eq!(code(&r), "confirm_required");
-    let r = handle_make(&login("ada"), br#"{"username":"mia","confirmPassword":"wrong-one-1"}"#, Some(ORIGIN), "loopback");
-    assert_eq!(code(&r), "confirm_failed");
-    assert!(links::live(Utc::now()).expect("live").is_empty());
+    make_ok(&owner_token(), "mia", serde_json::json!({}));
+    make_ok(&login("ada"), "mia", serde_json::json!({}));
+    make_ok(&login("ada"), "mia", serde_json::json!({ "confirmPassword": "wrong-one-1" }));
+    assert_eq!(links::live(Utc::now()).expect("live").len(), 1, "each new link cancels the one before");
     // No sign-in address: no link.
-    let r = handle_make(&login("ada"), br#"{"username":"mia","confirmPassword":"old-password-1"}"#, None, "loopback");
+    let r = handle_make(&login("ada"), br#"{"username":"mia"}"#, None, "loopback");
     assert_eq!(code(&r), "no_sign_in_address");
 }
 

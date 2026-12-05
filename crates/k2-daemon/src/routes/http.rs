@@ -3948,15 +3948,19 @@ mod tests {
         );
     }
 
-    // ── 0.46.20 (M3): a phone waiting for Keep is limited everywhere ──────
+    // ── 0.47.0: no phone waits for Keep ─────────────────────────────────
 
+    /// A phone paired from the owner token is never limited to its sign-in
+    /// routes (0.46.20's Keep wait is gone): the gate lets every route
+    /// through, like a password sign-in of the same login.
     #[test]
-    fn a_phone_waiting_for_keep_reaches_only_its_own_sign_in_routes() {
+    fn a_phone_paired_from_the_owner_token_reaches_every_route() {
         with_temp_home(|| {
             k2_core::connect_users::add_user("lim_owner", "password123").expect("add");
             k2_core::connect_users::set_role("lim_owner", k2_core::connect_users::Role::Owner).expect("owner");
             let code = k2_core::connect_device_pairing::mint("lim_owner", "owner-token").expect("mint");
             let phone = k2_core::connect_device_pairing::redeem(&code.code, "lim-phone", "Phone").expect("store").expect("pairs").token;
+            assert!(!k2_core::connect_users::device_session_needs_own_pairing(&phone), "no phone waits for Keep");
             let q = format!("token={phone}");
             for (path, post) in [
                 ("/cli/users/set-password", true),
@@ -3969,20 +3973,14 @@ mod tests {
                 ("/cli/approve/rule", true),
                 ("/cli/projects/list", false),
                 ("/events", false),
+                ("/cli/auth/whoami", false),
+                ("/cli/auth/devices", false),
+                ("/boot-status", false),
             ] {
-                let r = session_password_gate(path, &q, "owner-tok", post).unwrap_or_else(|| panic!("{path} let through"));
-                assert!(r.status.starts_with("403"), "{path}: {}", r.status);
-                let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
-                assert_eq!((v["error"]["code"].as_str(), v["error"]["details"]["reason"].as_str()), (Some("device_session_ended"), Some("owner_keep_required")), "{path}: {v}");
-                assert_eq!((v["code"].as_str(), v["reason"].as_str()), (Some("device_session_ended"), Some("owner_keep_required")), "{path}: {v}");
+                if let Some(r) = session_password_gate(path, &q, "owner-tok", post) {
+                    panic!("{path} refused: {} {}", r.status, r.body);
+                }
             }
-            for (path, post) in [("/cli/auth/whoami", false), ("/cli/auth/logout", true), ("/cli/auth/devices", false), ("/cli/auth/device/pair-code", true), ("/boot-status", false)] {
-                assert!(session_password_gate(path, &q, "owner-tok", post).is_none(), "{path} stays open");
-            }
-            // The owner keeps it: every route again.
-            let id = k2_core::connect_users::device_sessions(Some("lim_owner")).expect("list")[0].id.clone();
-            k2_core::connect_users::keep_device_session(&id).expect("keep");
-            assert!(session_password_gate("/cli/users/set-password", &q, "owner-tok", true).is_none(), "kept");
             // A password sign-in of the same login was never limited.
             let plain = k2_core::connect_users::create_session("lim_owner");
             assert!(session_password_gate("/cli/users/set-password", &format!("token={plain}"), "owner-tok", true).is_none());

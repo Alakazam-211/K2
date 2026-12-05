@@ -79,6 +79,7 @@ fn code(v: &Value) -> &str {
     v["error"]["code"].as_str().unwrap_or_else(|| panic!("no error code in {v}"))
 }
 
+#[allow(dead_code)]
 fn mint(secret: &str, stamp: &str) -> String {
     crate::compute_admin::test_seams::vault_handle().confirm.mint(END_CONFIRM_ACTION, Some(secret), stamp, "vault-password")
 }
@@ -125,29 +126,19 @@ fn the_list_shows_what_k2_recorded_and_hides_entries_30_days_old() {
     assert_eq!(s, 200, "an admin sees them: {v}");
 }
 
+/// 0.47.0 (Rosson 12-05): ending the owner's chat sessions takes no confirm;
+/// the person's role decides (agents, shells and Members are refused below).
 #[test]
-fn ending_one_session_queues_its_k2_sid_after_a_confirm_bound_to_it() {
+fn ending_one_session_queues_its_k2_sid_with_no_confirm() {
     let e = env(true);
     record(SID_A, 10);
     record(SID_B, 20);
-    // No token: the daemon names the action and the sid; nothing queued.
     let (s, v) = post(&Who::Owner, json!({"sid": SID_A}));
-    assert_eq!((s, code(&v)), (403, "confirm_required"), "{v}");
-    assert_eq!(v["error"]["details"]["action"], "chat-owner-sessions-end");
-    assert_eq!(v["error"]["details"]["secretId"], SID_A);
-    assert!(e.seen().is_empty());
-    // A confirm for another sid, or for all, doesn't end this one.
-    let (s, v) = post(&Who::Owner, json!({"sid": SID_A, "confirmToken": mint(SID_B, "owner")}));
-    assert_eq!((s, code(&v)), (403, "confirm_required"), "{v}");
-    let (s, v) = post(&Who::Owner, json!({"sid": SID_A, "confirmToken": mint("all", "owner")}));
-    assert_eq!((s, code(&v)), (403, "confirm_required"), "{v}");
-    assert!(e.seen().is_empty());
-    let (s, v) = post(&Who::Owner, json!({"sid": SID_A, "confirmToken": mint(SID_A, "owner")}));
-    assert_eq!(s, 200, "{v}");
+    assert_eq!(s, 200, "no confirm: {v}");
     assert_eq!(e.seen(), vec![SewSessionRevoke::K2Sid(SID_A.into())]);
     assert_eq!(v["queued"], format!("k2_sid={SID_A}"));
     assert_eq!(v["ended"], json!([SID_A]));
-    assert_eq!(v["confirmedBy"], "vault-password");
+    assert_eq!(v["confirmedBy"], "person-role");
     let (_, v) = list(&Who::Owner);
     let a = session(&v, SID_A);
     assert_eq!(a["endQueued"], true, "{v}");
@@ -169,16 +160,9 @@ fn ending_all_queues_external_id_k2_owner_and_marks_every_unended_session() {
     let e = env(true);
     record(SID_A, 10);
     record(SID_B, 20);
-    let (s, v) = post(&admin(), json!({"sid": SID_A, "confirmToken": mint(SID_A, "connect:ada")}));
+    let (s, v) = post(&admin(), json!({"sid": SID_A}));
     assert_eq!(s, 200, "an admin ends one: {v}");
-    // A sid's confirm is not --all's.
-    let (s, v) = post(&admin(), json!({"all": true, "confirmToken": mint(SID_B, "connect:ada")}));
-    assert_eq!((s, code(&v)), (403, "confirm_required"), "{v}");
-    assert_eq!(v["error"]["details"]["secretId"], "all");
-    // Another person's confirm is not this caller's.
-    let (s, v) = post(&admin(), json!({"all": true, "confirmToken": mint("all", "owner")}));
-    assert_eq!((s, code(&v)), (403, "confirm_required"), "{v}");
-    let (s, v) = post(&admin(), json!({"all": true, "confirmToken": mint("all", "connect:ada")}));
+    let (s, v) = post(&admin(), json!({"all": true}));
     assert_eq!(s, 200, "{v}");
     assert_eq!(e.seen(), vec![SewSessionRevoke::K2Sid(SID_A.into()), SewSessionRevoke::ExternalId("k2:owner".into())]);
     assert_eq!(v["queued"], "external_id=k2:owner");
@@ -189,7 +173,7 @@ fn ending_all_queues_external_id_k2_owner_and_marks_every_unended_session() {
     assert_eq!(session(&v, SID_A)["end"]["via"], "sid", "{v}");
     // With nothing recorded, --all still queues (an unlisted session ends too).
     std::fs::remove_file(owner_sessions::path()).expect("forget the record");
-    let (s, v) = post(&Who::Owner, json!({"all": true, "confirmToken": mint("all", "owner")}));
+    let (s, v) = post(&Who::Owner, json!({"all": true}));
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["ended"], json!([]));
     assert_eq!(e.seen().last(), Some(&SewSessionRevoke::ExternalId("k2:owner".into())));

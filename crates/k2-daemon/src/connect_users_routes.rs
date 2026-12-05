@@ -2007,115 +2007,59 @@ mod tests {
         }
     }
 
-    /// 0.46.20: the owner token setting ANY login's password (a Member's, an
-    /// Admin's, the owner's own linked login's) takes this computer's own
-    /// user check: refused with nothing changed when it is declined or
-    /// unavailable, applied when it is approved.
+    /// 0.47.0 (Rosson 12-05): the owner token sets ANY login's password (a
+    /// Member's, an Admin's) by role, with no check on this computer (none
+    /// here, or a prompt that would be declined: never asked).
     #[test]
-    fn owner_token_reset_of_any_login_needs_this_computers_check() {
+    fn owner_token_reset_of_any_login_needs_no_check() {
         use crate::vault_routes::presence;
         with_temp_home(|| {
             connect_users::add_user("chk_mem", "password1").expect("add");
             connect_users::add_user("chk_adm", "password1").expect("add");
             connect_users::set_role("chk_adm", connect_users::Role::Admin).expect("admin");
             let status = |r: &CliResponse| r.status[..3].parse::<u16>().expect("status");
-            let v = |r: &CliResponse| serde_json::from_str::<serde_json::Value>(&r.body).expect("json");
-            for (who, declined_or_none) in [("chk_mem", Some(presence::LOCAL_AUTH)), ("chk_adm", None)] {
-                let _c = Check::answers(declined_or_none, false);
+            for (who, offered) in [("chk_mem", Some(presence::LOCAL_AUTH)), ("chk_adm", None)] {
+                let _c = Check::answers(offered, false);
                 let body = format!(r#"{{"username":"{who}","password":"another pw 123","mustChangePassword":false}}"#);
                 let r = handle_set_password_as(&SetPasswordActor::OwnerToken, body.as_bytes());
-                assert_eq!(status(&r), 403, "{who}: {}", r.body);
-                let code = v(&r)["error"]["code"].as_str().unwrap_or_default().to_string();
-                assert!(code == presence::CODE || code == "confirm_failed", "{who}: {}", r.body);
-                if declined_or_none.is_none() {
-                    assert_eq!(v(&r)["confirm"]["action"], presence::OWNER_LOGIN, "{}", r.body);
-                    assert_eq!(v(&r)["confirm"]["secretId"], format!("password:{who}"), "{}", r.body);
-                    assert!(v(&r)["error"]["hint"].as_str().unwrap_or_default().contains("Agents: don't run it"), "{}", r.body);
-                }
-                assert!(matches!(connect_users::check_and_record(who, "password1"), connect_users::LoginOutcome::Ok), "{who}'s password is unchanged");
+                assert_eq!(status(&r), 200, "{who}: {}", r.body);
+                assert!(matches!(connect_users::check_and_record(who, "another pw 123"), connect_users::LoginOutcome::Ok), "{who}'s password is set");
             }
-            let _c = Check::answers(Some(presence::LOCAL_AUTH), true);
-            let r = handle_set_password_as(
-                &SetPasswordActor::OwnerToken,
-                br#"{"username":"chk_mem","password":"another pw 123","mustChangePassword":false}"#,
-            );
-            assert_eq!(status(&r), 200, "{}", r.body);
-            assert!(matches!(connect_users::check_and_record("chk_mem", "another pw 123"), connect_users::LoginOutcome::Ok));
-            assert_eq!(
-                presence::fake::last_prompt().as_deref(),
-                Some(format!("set a new password for login chk_mem{}", presence::ASKED_BY_OWNER_KEY).as_str())
-            );
         });
     }
 
-    /// 0.46.20: with the owner token, raising a login to Admin (as to
-    /// Owner) and turning a disabled Owner or Admin login back on take this
-    /// computer's own user check, bound to that login and step. Member and
-    /// Voice & Chat only changes, lowering, disabling, and an Owner login's
-    /// own session don't.
+    /// 0.47.0 (Rosson 12-05): with the owner token, raising a login to Admin
+    /// and turning a disabled Admin login back on go by role, with no check
+    /// on this computer, like Member and Voice & Chat only changes,
+    /// lowering and disabling.
     #[test]
-    fn owner_token_admin_steps_need_this_computers_check() {
-        use crate::vault_routes::presence;
+    fn owner_token_admin_steps_need_no_check() {
         with_temp_home(|| {
             for u in ["adm_new", "adm_low", "adm_off", "mem_off"] {
                 connect_users::add_user(u, "password1").expect("add");
             }
             let status = |r: &CliResponse| r.status[..3].parse::<u16>().expect("status");
-            let v = |r: &CliResponse| serde_json::from_str::<serde_json::Value>(&r.body).expect("json");
-            {
-                let _c = Check::answers(None, false);
-                let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_new","role":"admin"}"#);
-                assert_eq!((status(&r), v(&r)["error"]["code"].clone()), (403, serde_json::json!(presence::CODE)), "{}", r.body);
-                assert_eq!(v(&r)["confirm"]["secretId"], "admin:adm_new", "{}", r.body);
-                assert_eq!(connect_users::role_for_user("adm_new"), Some(connect_users::Role::Member), "not raised");
-                // Member <-> Voice & Chat only: no check.
-                let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_low","role":"voice_chat"}"#);
-                assert_eq!(status(&r), 200, "{}", r.body);
-                // An Owner login's own session (it signed in with its password): no check.
-                let r = handle_set_role(connect_users::Role::Owner, false, br#"{"username":"adm_new","role":"admin"}"#);
-                assert_eq!(status(&r), 200, "{}", r.body);
-                // Lowering: no check.
-                let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_new","role":"member"}"#);
-                assert_eq!(status(&r), 200, "{}", r.body);
-            }
-            {
-                let _c = Check::answers(Some(presence::LOCAL_AUTH), false);
-                let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_new","role":"admin"}"#);
-                assert_eq!(status(&r), 403, "declined: {}", r.body);
-                assert_eq!(connect_users::role_for_user("adm_new"), Some(connect_users::Role::Member));
-            }
-            {
-                let _c = Check::answers(Some(presence::LOCAL_AUTH), true);
-                let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_new","role":"admin"}"#);
-                assert_eq!(status(&r), 200, "approved: {}", r.body);
-                assert_eq!(connect_users::role_for_user("adm_new"), Some(connect_users::Role::Admin));
-                assert_eq!(
-                    presence::fake::last_prompt().as_deref(),
-                    Some(format!("make login adm_new an admin of this server{}", presence::ASKED_BY_OWNER_KEY).as_str())
-                );
-            }
-            // Turning a disabled Admin login back on.
+            let _c = Check::answers(None, false);
+            let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_new","role":"admin"}"#);
+            assert_eq!(status(&r), 200, "raised, no check: {}", r.body);
+            assert_eq!(connect_users::role_for_user("adm_new"), Some(connect_users::Role::Admin));
+            let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_low","role":"voice_chat"}"#);
+            assert_eq!(status(&r), 200, "{}", r.body);
+            let r = handle_set_role(connect_users::Role::Owner, true, br#"{"username":"adm_new","role":"member"}"#);
+            assert_eq!(status(&r), 200, "lowered: {}", r.body);
+            assert_eq!(connect_users::role_for_user("adm_new"), Some(connect_users::Role::Member));
+            // Turning a disabled Admin login back on, and a Member; disabling.
             connect_users::set_role("adm_off", connect_users::Role::Admin).expect("admin");
             connect_users::set_disabled("adm_off", true).expect("disable");
             connect_users::set_disabled("mem_off", true).expect("disable");
-            {
-                let _c = Check::answers(None, false);
-                let r = handle_set_disabled_as(connect_users::Role::Owner, true, br#"{"username":"adm_off","disabled":false}"#);
-                assert_eq!(status(&r), 403, "{}", r.body);
-                assert_eq!(v(&r)["confirm"]["secretId"], "enable:adm_off", "{}", r.body);
-                assert!(login_is_disabled("adm_off"), "still off");
-                // A Member: no check. Disabling: no check.
-                let r = handle_set_disabled_as(connect_users::Role::Owner, true, br#"{"username":"mem_off","disabled":false}"#);
-                assert_eq!(status(&r), 200, "{}", r.body);
-                let r = handle_set_disabled_as(connect_users::Role::Owner, true, br#"{"username":"adm_new","disabled":true}"#);
-                assert_eq!(status(&r), 200, "{}", r.body);
-            }
-            {
-                let _c = Check::answers(Some(presence::LOCAL_AUTH), true);
-                let r = handle_set_disabled_as(connect_users::Role::Owner, true, br#"{"username":"adm_off","disabled":false}"#);
-                assert_eq!(status(&r), 200, "{}", r.body);
-                assert!(!login_is_disabled("adm_off"));
-            }
+            let r = handle_set_disabled_as(connect_users::Role::Owner, true, br#"{"username":"adm_off","disabled":false}"#);
+            assert_eq!(status(&r), 200, "{}", r.body);
+            assert!(!login_is_disabled("adm_off"), "back on, no check");
+            let r = handle_set_disabled_as(connect_users::Role::Owner, true, br#"{"username":"mem_off","disabled":false}"#);
+            assert_eq!(status(&r), 200, "{}", r.body);
+            let r = handle_set_disabled_as(connect_users::Role::Owner, true, br#"{"username":"adm_new","disabled":true}"#);
+            assert_eq!(status(&r), 200, "{}", r.body);
+            assert!(login_is_disabled("adm_new"));
         });
     }
 

@@ -1167,40 +1167,25 @@ mod tests {
         assert_eq!(r.status, "400 Bad Request", "{}", r.body);
     }
 
-    /// 0.46.20 (M2): linking a login to the owner takes this computer's own
-    /// check, bound to that login (`link:<login>`): no check, or declined,
-    /// and nothing is linked (the refusal is audited); approved, it is.
-    /// Unlinking takes none. A Member on the list is never the owner person.
+    /// 0.47.0 (Rosson 12-05): linking a login to the owner goes by role (the
+    /// owner token), with no check on this computer (none here, or a prompt
+    /// that would be declined: never asked); unlinking takes none either. A
+    /// Member on the list is never the owner person.
     #[test]
-    fn linking_a_login_to_the_owner_needs_this_computers_check_and_an_admin_login() {
+    fn linking_a_login_to_the_owner_needs_no_check_and_an_admin_login() {
         use crate::vault_routes::presence;
         let _f = fixture();
         add("lnk_adm", Role::Admin);
         add("lnk_mem", Role::Member);
-        for (method, code) in [(None, presence::CODE), (Some(presence::LOCAL_AUTH), "confirm_failed")] {
+        for method in [None, Some(presence::LOCAL_AUTH)] {
             let _c = Check::answers(method, false);
-            let r = post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["lnk_adm"] }), &Actor::owner_token());
-            assert_eq!(r.status, "403 Forbidden", "{}", r.body);
-            let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
-            assert_eq!(v["error"]["code"], code, "{v}");
-            if method.is_none() {
-                assert_eq!(v["confirm"]["secretId"], "link:lnk_adm", "{v}");
-            }
-            assert!(k2_core::app_settings::load().owner_accounts.is_empty(), "nothing linked");
-        }
-        // A dropped guard clears the fake, so each step sets its own answer.
-        let _approve = Check::answers(Some(presence::LOCAL_AUTH), true);
-        let v = ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["lnk_adm"] }), &Actor::owner_token()));
-        assert_eq!(v["accounts"], serde_json::json!(["lnk_adm"]));
-        assert!(presence::fake::last_prompt().is_some_and(|p| p.contains("treat login lnk_adm as you, the owner")), "{:?}", presence::fake::last_prompt());
-        // Unlinking: no check.
-        {
-            let _c = Check::answers(None, false);
+            let v = ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["lnk_adm"] }), &Actor::owner_token()));
+            assert_eq!(v["accounts"], serde_json::json!(["lnk_adm"]), "{method:?}");
             let v = ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": [] }), &Actor::owner_token()));
-            assert_eq!(v["accounts"], serde_json::json!([]));
+            assert_eq!(v["accounts"], serde_json::json!([]), "{method:?}: unlinked");
         }
-        // A Member on the list (approved) is listed but never the owner.
-        let _approve = Check::answers(Some(presence::LOCAL_AUTH), true);
+        // A Member on the list is listed but never the owner.
+        let _c = Check::answers(None, false);
         ok(post(OWNER_ACCOUNTS_PATH, serde_json::json!({ "accounts": ["lnk_mem"] }), &Actor::owner_token()));
         let people = People::load().expect("people");
         assert!(!people.is_linked("lnk_mem"), "a Member is never linked");
@@ -1208,8 +1193,8 @@ mod tests {
         assert_eq!(ok(get(PREFS_PATH, &Actor::login("lnk_mem")))["principal"], "lnk_mem");
         let rows = k2_core::auth_audit::tail(50).expect("audit");
         assert!(
-            rows.iter().any(|e| e["outcome"].as_str().is_some_and(|o| o.contains("refused link=lnk_adm"))),
-            "the refusal is audited: {rows:?}"
+            !rows.iter().any(|e| e["outcome"].as_str().is_some_and(|o| o.contains("refused link="))),
+            "no refusal: {rows:?}"
         );
     }
 

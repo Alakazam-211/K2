@@ -798,7 +798,8 @@ fn app_space_bind_needs_a_running_k2_identity_sew() {
 // ── floors: every S32 route ─────────────────────────────────────────────
 
 /// Sew 0.6.0 (AG-7): Manage Sew lets an agent reach the governance switch,
-/// but only a person (owner or Admin, with a fresh confirm) flips it.
+/// but only a person (owner or Admin) flips it; since 0.47.0 by role, with
+/// no confirm (the switch then meets the Space's own checks: unbound here).
 #[test]
 fn governance_needs_manage_sew_and_then_a_person() {
     let t = t();
@@ -810,7 +811,8 @@ fn governance_needs_manage_sew_and_then_a_person() {
     }
     for who in [Who::Owner, login(Role::Admin)] {
         let (st, v) = t.call(&who, APP_SPACES_GOVERNANCE, body.clone());
-        assert_eq!((st.as_str(), code(&v)), ("403 Forbidden", "owner_confirm_required"), "{who:?}: {v}");
+        assert_ne!(st.as_str(), "403 Forbidden", "{who:?}: the role passes, no confirm: {v}");
+        assert_ne!(code(&v), "owner_confirm_required", "{who:?}: {v}");
     }
     assert!(t.ops.effects().is_empty(), "no refused call reached the helper: {:?}", t.ops.effects());
 }

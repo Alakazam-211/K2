@@ -581,48 +581,30 @@ fn the_agent_cancels_its_own_queued_post_only() {
     assert!(e.fake.writes().is_empty());
 }
 
+/// 0.47.0 (Rosson 12-05): a person's Approve is the decision, no confirm;
+/// an Admin login approves too, a Member never.
 #[test]
-fn a_person_approves_with_a_single_use_confirm_bound_to_the_item() {
+fn a_person_approves_with_a_click() {
     let e = env();
     hearth(WA, Level::Send, ApprovalMode::Required);
     let id = queue_one(&e, "ship it");
     let other = queue_one(&e, "and this");
-    let approve = |who: &Who, id: &str, tok: Option<&str>| {
-        let mut b = json!({"id": id});
-        if let Some(t) = tok {
-            b["confirmToken"] = t.into();
-        }
-        post("/cli/sew/approvals/approve", who, b)
-    };
-    let (s, v) = approve(&Who::Owner, &id, None);
-    assert_eq!((s, code(&v)), (403, "confirm_required"), "{v}");
-    assert_eq!((v["error"]["details"]["action"].clone(), v["error"]["details"]["secretId"].clone()), (json!("chat-approve"), json!(id)));
-    let wrong_item = mint("chat-approve", &other, "owner");
-    let (s, v) = approve(&Who::Owner, &id, Some(&wrong_item));
-    assert_eq!((s, code(&v)), (403, "confirm_required"), "a confirm is bound to its item: {v}");
-    let wrong_person = mint("chat-approve", &id, "connect:ada");
-    let (s, v) = approve(&Who::Owner, &id, Some(&wrong_person));
-    assert_eq!((s, code(&v)), (403, "confirm_required"), "and to its person: {v}");
-    assert!(e.fake.writes().is_empty());
-    let tok = mint("chat-approve", &id, "owner");
-    let (s, v) = approve(&Who::Owner, &id, Some(&tok));
+    let approve = |who: &Who, id: &str| post("/cli/sew/approvals/approve", who, json!({"id": id}));
+    let (s, v) = approve(&Who::Owner, &id);
     assert_eq!(s, 200, "{v}");
     assert_eq!((v["status"].as_str(), v["delivery"].as_str(), v["decidedKind"].as_str()), (Some("approved"), Some("posted"), Some("person")));
-    assert_eq!(v["confirmMethod"], "vault-password");
+    assert_eq!(v["confirmMethod"], "person-role");
     let w = e.fake.writes();
     assert_eq!(w.len(), 1, "exactly one post");
     assert_eq!(w[0].external_id, format!("k2:workspace:{WA}"), "posted AS the agent");
-    assert_eq!(w[0].actor.as_deref(), Some("person:owner via vault-password"), "Sew-Actor names the approver");
+    assert_eq!(w[0].actor.as_deref(), Some("person:owner via person-role"), "Sew-Actor names the approver");
     assert_eq!(e.fake.body_of(v["messageId"].as_str().unwrap().trim_start_matches("msg_")).as_deref(), Some("ship it"));
     assert_eq!(outbox_row(&id).body, None, "no chat text kept after a decision");
-    // Single use: the same token can't approve again (and the item is decided).
-    let (s, v) = approve(&Who::Owner, &id, Some(&tok));
+    // Decided once: approving again is refused.
+    let (s, v) = approve(&Who::Owner, &id);
     assert_eq!((s, code(&v)), (409, "not_queued"), "{v}");
-    let (s, v) = approve(&Who::Owner, &other, Some(&tok));
-    assert_eq!((s, code(&v)), (403, "confirm_required"), "a spent token is refused: {v}");
-    // An admin login approves with their own confirm.
-    let tok = mint("chat-approve", &other, "connect:ada");
-    let (s, v) = approve(&admin(), &other, Some(&tok));
+    // An admin login approves too.
+    let (s, v) = approve(&admin(), &other);
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["decidedBy"], "login:ada");
     // A member login never decides (the route floor stops it on TCP; the
@@ -719,25 +701,14 @@ fn queued_posts_expire_after_24h_into_a_denial() {
     assert_eq!((decided[0].1["status"].clone(), decided[0].1["decidedKind"].clone()), (json!("denied"), json!("system")));
 }
 
+/// 0.47.0: a batch is one click too, no confirm.
 #[test]
-fn a_batch_approval_takes_one_confirm_bound_to_the_exact_list() {
+fn a_batch_approval_needs_no_confirm() {
     let e = env();
     hearth(WA, Level::Send, ApprovalMode::Required);
     let a = queue_one(&e, "one");
     let b = queue_one(&e, "two");
-    let ids = vec![a.clone(), b.clone()];
-    let (s, v) = post("/cli/sew/approvals/approve-batch", &Who::Owner, json!({"ids": ids}));
-    assert_eq!((s, code(&v)), (403, "confirm_required"));
-    assert_eq!(v["error"]["details"]["secretId"], core::batch_hash(&ids).as_str());
-    let narrow = mint("chat-approve-batch", &core::batch_hash(&[a.clone()]), "owner");
-    let (s, v) = post("/cli/sew/approvals/approve-batch", &Who::Owner, json!({"ids": ids, "confirmToken": narrow}));
-    assert_eq!((s, code(&v)), (403, "confirm_required"), "{v}");
-    let single = mint("chat-approve", &a, "owner");
-    let (s, _) = post("/cli/sew/approvals/approve-batch", &Who::Owner, json!({"ids": ids, "confirmToken": single}));
-    assert_eq!(s, 403, "a single-item confirm can't approve a batch");
-    assert!(e.fake.writes().is_empty());
-    let tok = mint("chat-approve-batch", &core::batch_hash(&ids), "owner");
-    let (s, v) = post("/cli/sew/approvals/approve-batch", &Who::Owner, json!({"ids": [b.clone(), a.clone()], "confirmToken": tok}));
+    let (s, v) = post("/cli/sew/approvals/approve-batch", &Who::Owner, json!({"ids": [b.clone(), a.clone()]}));
     assert_eq!(s, 200, "{v}");
     let st: Vec<&str> = v["results"].as_array().unwrap().iter().map(|r| r["delivery"].as_str().unwrap()).collect();
     assert_eq!(st, vec!["posted", "posted"]);
@@ -877,18 +848,12 @@ fn on_behalf_posts_go_out_at_once_and_the_person_reviews_them_later() {
     assert_eq!((s, code(&v)), (403, "person_only"), "an agent never reviews: {v}");
     let (s, v) = post("/cli/sew/on-behalf/review", &admin(), json!({"id": msg, "decision": "approve"}));
     assert_eq!((s, code(&v)), (403, "person_only"), "an admin can't review for the owner: {v}");
-    // Approving is person proof: a confirm bound to this write.
+    // 0.47.0: approving is the person's click, no confirm.
     let (s, v) = post("/cli/sew/on-behalf/review", &Who::Owner, json!({"id": msg, "decision": "approve"}));
-    assert_eq!((s, code(&v)), (403, "confirm_required"), "{v}");
-    let write = v["error"]["details"]["secretId"].as_str().unwrap().to_string();
-    assert!(write.starts_with("act_"), "{v}");
-    assert_eq!(v["error"]["details"]["action"], "chat-behalf-approve");
-    let wrong = mint("chat-behalf-approve", "act_other", "owner");
-    let (s, _) = post("/cli/sew/on-behalf/review", &Who::Owner, json!({"id": msg, "decision": "approve", "confirmToken": wrong}));
-    assert_eq!(s, 403, "a confirm for another write doesn't count");
-    let tok = mint("chat-behalf-approve", &write, "owner");
-    let (s, v) = post("/cli/sew/on-behalf/review", &Who::Owner, json!({"id": msg, "decision": "approve", "confirmToken": tok}));
     assert_eq!((s, v["onBehalf"]["state"].as_str(), v["onBehalf"]["decidedBy"].as_str()), (200, Some("approved"), Some("owner")), "{v}");
+    let write = v["onBehalf"]["write"].as_str().expect("the write id").to_string();
+    assert!(write.starts_with("act_"), "{v}");
+    assert_eq!(v["onBehalf"]["confirmMethod"], "person-role", "{v}");
     assert!(v["onBehalf"]["decidedAt"].as_i64().is_some(), "{v}");
     let (_, v) = get("/cli/sew/on-behalf", &Who::Owner, &[]);
     assert_eq!((v["items"][0]["state"].as_str(), v["items"][0]["workspace"].as_str()), (Some("approved"), Some("alpha")), "{v}");
@@ -911,8 +876,7 @@ fn on_behalf_posts_go_out_at_once_and_the_person_reviews_them_later() {
     assert_eq!((r.on_behalf_of.as_deref(), r.on_behalf_person.as_deref()), (Some("rosson"), Some("k2:owner")));
     let (s, v) = post("/cli/sew/on-behalf/review", &Who::Owner, json!({"id": r.action_id, "decision": "decline"}));
     assert_eq!((s, code(&v)), (409, "not_posted"), "reviewed once it posts: {v}");
-    let tok = mint("chat-approve", &id, "owner");
-    let (s, v) = post("/cli/sew/approvals/approve", &Who::Owner, json!({"id": id, "confirmToken": tok}));
+    let (s, v) = post("/cli/sew/approvals/approve", &Who::Owner, json!({"id": id}));
     assert_eq!((s, v["delivery"].as_str()), (200, Some("posted")), "the person it speaks for may approve it: {v}");
     let (_, v) = get("/cli/sew/on-behalf", &Who::Owner, &[("state", "pending")]);
     assert_eq!(v["items"].as_array().unwrap().len(), 1, "it now waits for their review: {v}");

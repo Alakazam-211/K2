@@ -218,25 +218,18 @@ fn an_agent_gets_person_only_and_the_card_line_never_an_install() {
     assert!(t.recording_calls().is_empty() && t.policy_posts().is_empty());
 }
 
-/// An Owner or Admin, in person: a fresh confirm bound to this install.
+/// 0.47.0 (Rosson 12-05): an Owner or Admin turns the recorder on by role,
+/// no confirm; a Member and an agent never.
 #[test]
-fn enable_needs_a_fresh_confirm_bound_to_this_install() {
+fn enable_goes_by_role_with_no_confirm() {
     let t = t();
-    let (st, v) = t.call(&Who::Owner, ENABLE_ROUTE, files());
-    assert_eq!((st.as_str(), code(&v)), ("403 Forbidden", "owner_confirm_required"), "{v}");
-    let vault = crate::vault::ensure_test_vault();
-    let mut b = files();
-    b["confirmToken"] = json!(vault.confirm.mint(CONFIRM_ENABLE, Some("123"), "owner", "vault-password"));
-    assert_eq!(code(&t.call(&Who::Owner, ENABLE_ROUTE, b).1), "owner_confirm_required", "another install");
-    let mut b = files();
-    b["confirmToken"] = json!(vault.confirm.mint(crate::sew::routes::CONFIRM_PURGE, Some(INSTALL_ID), "owner", "vault-password"));
-    assert_eq!(code(&t.call(&Who::Owner, ENABLE_ROUTE, b).1), "owner_confirm_required", "another action");
+    let (st, v) = t.call(&login(Role::Member), ENABLE_ROUTE, files());
+    assert_eq!(st, "403 Forbidden", "a Member: {v}");
+    let (st, v) = t.call(&Who::Agent { project_id: "w".into(), session_id: "s".into() }, ENABLE_ROUTE, files());
+    assert_eq!(st, "403 Forbidden", "an agent: {v}");
     assert!(t.recording_calls().is_empty());
-    // An Admin login's own confirm works.
-    let mut b = files();
-    b["confirmToken"] = json!(vault.confirm.mint(CONFIRM_ENABLE, Some(INSTALL_ID), "connect:ana", "connect-password"));
-    let (st, v) = t.call(&login(Role::Admin), ENABLE_ROUTE, b);
-    assert_eq!(st, "200 OK", "{v}");
+    let (st, v) = t.call(&login(Role::Admin), ENABLE_ROUTE, files());
+    assert_eq!(st, "200 OK", "an Admin, no confirm: {v}");
     assert_eq!(v["enabled"], true);
 }
 

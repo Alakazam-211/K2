@@ -18,9 +18,10 @@ use crate::vault_routes::presence::{self, fake as seam};
 struct Presence;
 
 impl Presence {
-    /// The person at this computer approves its prompt.
-    fn approving() -> Self {
-        seam::set(Some(seam::Fake { method: Some(presence::LOCAL_AUTH), approve: true }));
+    /// This computer offers `method` (none: no check of its own) and the
+    /// person answers `approve`.
+    fn offers(method: Option<&'static str>, approve: bool) -> Self {
+        seam::set(Some(seam::Fake { method, approve }));
         Presence
     }
 }
@@ -908,14 +909,12 @@ fn compliance_setting_is_owner_only_and_audited() {
     assert_eq!((s.enabled, s.retention_days, s.os_patch_days), (true, 400, 7));
 }
 
-/// Steward F-2: the owner token changes the setting only after this
-/// computer's own user check (`owner_login_gate`, kind
-/// `compliance-setting`, bound to the exact change). Without it the answer
-/// is exactly the gate's 403 and nothing changes; a token minted for
-/// another change is refused; with the check it goes through and is
-/// audited as `owner-token+presence`.
+/// 0.47.0 (Rosson 12-05): the owner token changes the compliance settings
+/// by role, with no check on this computer (none here, or a declined
+/// prompt, changes nothing; a stray confirm token is ignored); each change
+/// is audited as `owner-token+presence`.
 #[test]
-fn compliance_setting_with_the_owner_token_takes_this_computers_check() {
+fn compliance_setting_with_the_owner_token_needs_no_check() {
     let e = Env::new();
     let ctx = e.ctx();
     let change = |v: Value| setting_change(v.as_object().expect("an object"));
@@ -924,32 +923,9 @@ fn compliance_setting_with_the_owner_token_takes_this_computers_check() {
     assert_eq!(presence::compliance_setting_pairs("retentionDays=365,enabled=false"), Ok("enabled=false,retentionDays=365".to_string()));
     assert_eq!(presence::compliance_setting_pairs(&change(json!({ "osPatchDays": 7, "enabled": true }))).as_deref(), Ok("enabled=true,osPatchDays=7"));
 
-    // No check on this computer and no token: the gate's own refusal.
-    let body = json!({ "retentionDays": 400, "enabled": true });
-    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, body.clone());
-    let gate = crate::connect_users_routes::owner_login_gate(presence::COMPLIANCE_SETTING, "retentionDays=400,enabled=true", None).expect_err("no check here");
-    assert_eq!(status_of(&r), 403, "{}", r.body);
-    assert_eq!((r.status, r.content_type, r.body.clone()), (gate.status, gate.content_type, gate.body.clone()), "exactly the gate's answer");
-    let v = json_of(&r);
-    assert_eq!(v["error"]["code"], presence::CODE);
-    assert_eq!(v["confirm"], json!({ "action": presence::OWNER_LOGIN, "secretId": "compliance-setting:enabled=true,retentionDays=400" }));
-    assert_eq!(k2_core::app_settings::load().compliance, ComplianceSettings::default(), "nothing changed");
-    assert_eq!(
-        setting_lines(),
-        vec![("owner-token".to_string(), "refused: vault_presence_required compliance-setting:enabled=true,retentionDays=400".to_string())]
-    );
-
-    // A token from this computer's check is bound to the exact change.
-    let vault = crate::vault::ensure_test_vault();
-    let token_for = |binding: &str| vault.confirm.mint(presence::OWNER_LOGIN, Some(binding), "owner", presence::TERMINAL);
-    let mut with_token = body.clone();
-    with_token["confirmToken"] = json!(token_for("compliance-setting:enabled=true,retentionDays=401"));
-    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, with_token);
-    assert_eq!((status_of(&r), json_of(&r)["error"]["code"].clone()), (403, json!(presence::CODE)), "{}", r.body);
-    assert_eq!(k2_core::app_settings::load().compliance, ComplianceSettings::default(), "nothing changed");
-    let mut with_token = body.clone();
-    with_token["confirmToken"] = json!(token_for("compliance-setting:enabled=true,retentionDays=400"));
-    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, with_token);
+    // No check on this computer: the role decides.
+    let _p = Presence::offers(None, false);
+    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "retentionDays": 400, "enabled": true }));
     assert_eq!(status_of(&r), 200, "{}", r.body);
     let s = k2_core::app_settings::load().compliance;
     assert_eq!((s.enabled, s.retention_days), (true, 400));
@@ -957,22 +933,18 @@ fn compliance_setting_with_the_owner_token_takes_this_computers_check() {
         setting_lines().last(),
         Some(&("owner-token+presence".to_string(), "ok enabled false -> true, retentionDays 365 -> 400".to_string()))
     );
+    drop(_p);
 
-    // This computer's prompt, approved: through, audited as
-    // owner-token+presence, and the prompt names the change.
-    let _p = Presence::approving();
-    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "enabled": false, "retentionDays": 365 }));
+    // A prompt that would be declined, and a stray token: never asked.
+    let _p = Presence::offers(Some(presence::LOCAL_AUTH), false);
+    let r = post(&ctx, ROUTE_SETTINGS, Viewer::OwnerToken, json!({ "enabled": false, "retentionDays": 365, "confirmToken": "not-a-token" }));
     assert_eq!(status_of(&r), 200, "{}", r.body);
     assert_eq!(k2_core::app_settings::load().compliance, ComplianceSettings::default());
-    assert_eq!(
-        seam::last_prompt().as_deref(),
-        Some(format!("change the compliance settings: enabled=false,retentionDays=365{}", presence::ASKED_BY_OWNER_KEY).as_str())
-    );
     assert_eq!(
         setting_lines().last(),
         Some(&("owner-token+presence".to_string(), "ok enabled true -> false, retentionDays 400 -> 365".to_string()))
     );
-    assert!(setting_lines().iter().all(|(u, o)| u != "owner-token" || o.starts_with("refused: ")), "the owner token's changes all read owner-token+presence: {:?}", setting_lines());
+    assert!(setting_lines().iter().all(|(_, o)| !o.starts_with("refused: ")), "no refusal: {:?}", setting_lines());
 }
 
 /// §1.4: the scheduler doesn't run by default, starts when the Owner turns

@@ -1248,79 +1248,48 @@ fn call_tok(who: &Who, path: &str, body: Value, token: &str) -> (u16, Value) {
     (code, serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{path}: body is not JSON ({e}): {}", r.body)))
 }
 
-/// Turning Remote desktop on with the owner token takes this computer's own
-/// user check, bound to `desktop:console`: none here, or declined, and the
-/// switch stays off (the refusal is in the access log); approved, it turns
-/// on. On already, off, or from an Owner login: no check.
+/// 0.47.0 (Rosson 12-05): the owner token turns Remote desktop on by role,
+/// with no check on this computer (none is asked even where there is none);
+/// the step is in the access log. Off and an Owner login need none either.
 #[test]
-fn the_owner_token_turns_it_on_only_after_this_computers_check() {
-    use crate::vault_routes::presence;
-    let e = env();
-    {
-        let _c = Check::answers(None, false);
-        let (s, v) = call_at(&Who::Owner, "/cli/desktop/enable", json!({}), "loopback");
-        assert_eq!((s, code(&v)), (403, presence::CODE), "{v}");
-        assert_eq!((v["confirm"]["action"].as_str(), v["confirm"]["secretId"].as_str()), (Some(presence::OWNER_LOGIN), Some("desktop:console")), "{v}");
-        assert!(v["error"]["hint"].as_str().is_some_and(|h| h.contains("Agents: don't run it")), "{v}");
-        assert!(!store::is_enabled(CONSOLE).unwrap(), "still off");
-        assert!(e.fake.calls.lock().unwrap().is_empty(), "K2 Screen never started");
-        let lines = audit::read(None, 10).unwrap();
-        assert_eq!((lines[0]["event"].as_str(), lines[0]["outcome"].as_str()), (Some("enable"), Some("refused_confirm")), "{lines:?}");
-    }
-    {
-        let _c = Check::answers(Some(presence::LOCAL_AUTH), false);
-        let (s, v) = call_at(&Who::Owner, "/cli/desktop/enable", json!({}), "loopback");
-        assert_eq!((s, code(&v)), (403, "confirm_failed"), "{v}");
-        assert!(!store::is_enabled(CONSOLE).unwrap(), "declined: still off");
-    }
-    {
-        let _c = Check::answers(Some(presence::LOCAL_AUTH), true);
-        let (s, v) = call_at(&Who::Owner, "/cli/desktop/enable", json!({}), "loopback");
-        assert_eq!(s, 200, "{v}");
-        assert!(store::is_enabled(CONSOLE).unwrap());
-        assert!(presence::fake::last_prompt().is_some_and(|p| p.contains("turn on Remote desktop")), "{:?}", presence::fake::last_prompt());
-    }
-    {
-        let _c = Check::answers(None, false);
-        let (s, v) = call_at(&Who::Owner, "/cli/desktop/enable", json!({}), "loopback");
-        assert_eq!((s, v["changed"].as_bool()), (200, Some(false)), "already on: no check: {v}");
-        let (s, v) = call_at(&Who::Owner, "/cli/desktop/disable", json!({}), "loopback");
-        assert_eq!(s, 200, "off needs no check: {v}");
-        let owner = login("oona", Role::Owner);
-        let (s, v) = call(&owner, "/cli/desktop/enable", json!({}));
-        assert_eq!(s, 200, "an Owner login signed in with its password: {v}");
-    }
+fn the_owner_token_turns_it_on_with_no_check() {
+    let _e = env();
+    let _c = Check::answers(None, false);
+    let (s, v) = call_at(&Who::Owner, "/cli/desktop/enable", json!({}), "loopback");
+    assert_eq!(s, 200, "no check: {v}");
+    assert!(store::is_enabled(CONSOLE).unwrap());
+    let lines = audit::read(None, 10).unwrap();
+    assert_eq!((lines[0]["event"].as_str(), lines[0]["outcome"].as_str()), (Some("enable"), Some("ok")), "{lines:?}");
+    let (s, v) = call_at(&Who::Owner, "/cli/desktop/enable", json!({}), "loopback");
+    assert_eq!((s, v["changed"].as_bool()), (200, Some(false)), "already on: {v}");
+    let (s, v) = call_at(&Who::Owner, "/cli/desktop/disable", json!({}), "loopback");
+    assert_eq!(s, 200, "off: {v}");
+    let owner = login("oona", Role::Owner);
+    let (s, v) = call(&owner, "/cli/desktop/enable", json!({}));
+    assert_eq!(s, 200, "an Owner login: {v}");
 }
 
-/// A phone paired from the owner token without this computer's own check
-/// gets no ticket and manages nothing, phones paired before the check
-/// existed included (their record has no marker); the same login's phone
-/// paired from its own sign-in gets its ticket.
+/// 0.47.0: no phone waits for a person's check or the owner's Keep. A phone
+/// paired from the owner token gets its ticket like one paired from the
+/// login's own sign-in.
 #[test]
-fn a_phone_paired_without_a_persons_check_gets_no_ticket_until_it_pairs_again() {
+fn a_phone_paired_from_the_owner_token_gets_its_ticket() {
     let _e = env();
     let owner = login("oona", Role::Owner);
     store::enable(CONSOLE, true, "owner").unwrap();
-    let unchecked = paired_phone("oona", "owner-token");
-    for path in ["/cli/desktop/ticket", "/cli/desktop/status", "/cli/desktop/disable"] {
-        let (s, v) = call_tok(&owner, path, json!({}), &unchecked);
-        assert_eq!((s, code(&v)), (403, "device_session_ended"), "{path}: {v}");
-        assert_eq!(v["error"]["details"]["reason"], "owner_keep_required", "{path}: {v}");
-        assert!(v["error"]["hint"].as_str().is_some_and(|h| h.contains("Pair it again from your own sign-in")), "{v}");
+    for by in ["owner-token", "user:oona"] {
+        let phone = paired_phone("oona", by);
+        let (s, v) = call_tok(&owner, "/cli/desktop/ticket", json!({}), &phone);
+        assert_eq!(s, 200, "{by}: {v}");
+        let claim = ticket::redeem(v["ticket"].as_str().expect("ticket")).expect("redeems");
+        assert_eq!(claim.session_token, phone, "{by}");
     }
-    assert!(store::is_enabled(CONSOLE).unwrap(), "nothing changed");
-    let own = paired_phone("oona", "user:oona");
-    let (s, v) = call_tok(&owner, "/cli/desktop/ticket", json!({}), &own);
-    assert_eq!(s, 200, "the person's own pairing: {v}");
-    let claim = ticket::redeem(v["ticket"].as_str().expect("ticket")).expect("redeems");
-    assert_eq!(claim.session_token, own);
 }
 
-/// 0.46.20 update: after the first start's review the owner's own linked
-/// login's phone paired from the owner token keeps its desktop ticket;
-/// another login's (an Admin the owner didn't link) gets none until kept.
+/// 0.47.0: after the update every phone keeps its desktop ticket, the
+/// owner's own and an Admin's alike, with no Keep.
 #[test]
-fn after_the_update_the_owners_phone_keeps_its_desktop_ticket() {
+fn after_the_update_every_phone_keeps_its_desktop_ticket() {
     let _e = env();
     let boss = login("upboss", Role::Owner);
     let ada = login("upada", Role::Admin);
@@ -1332,49 +1301,28 @@ fn after_the_update_the_owners_phone_keeps_its_desktop_ticket() {
     let (s, v) = call_tok(&boss, "/cli/desktop/ticket", json!({}), &boss_phone);
     assert_eq!(s, 200, "the owner's own phone: {v}");
     let (s, v) = call_tok(&ada, "/cli/desktop/ticket", json!({}), &ada_phone);
-    assert_eq!((s, code(&v)), (403, crate::connect_device_routes::PAIR_AGAIN), "{v}");
-    let id = connect_users::device_sessions(Some("upada")).expect("list")[0].id.clone();
-    connect_users::keep_device_session(&id).expect("keep");
-    let (s, v) = call_tok(&ada, "/cli/desktop/ticket", json!({}), &ada_phone);
-    assert_eq!(s, 200, "kept: {v}");
+    assert_eq!(s, 200, "an Admin's phone, no Keep: {v}");
 }
 
-/// 0.46.20 (M1): letting a login watch this computer's screen from the owner
-/// token or a K2 shell tab takes this computer's own check, bound to that
-/// login: no check here, or declined, and no grant is made (the refusal is
-/// in the access log); approved, it is. An Owner login signed in with its
-/// password needs none.
+/// 0.47.0 (Rosson 12-05): letting a login watch this computer's screen is the
+/// owner's by role (the owner token, a K2 shell tab or an Owner login), with
+/// no check on this computer; each grant is in the access log.
 #[test]
-fn a_desktop_grant_from_the_owner_token_or_a_shell_tab_needs_this_computers_check() {
-    use crate::vault_routes::presence;
+fn a_desktop_grant_from_the_owner_token_or_a_shell_tab_needs_no_check() {
     let _e = env();
     login("mel", Role::Member);
     let owner = login("oona", Role::Owner);
-    for (who, ingress) in [(Who::Owner, "loopback"), (shell(), "cell")] {
-        {
-            let _c = Check::answers(None, false);
-            let (s, v) = call_at(&who, "/cli/desktop/grant", json!({"user": "mel"}), ingress);
-            assert_eq!((s, code(&v)), (403, presence::CODE), "{who:?}: {v}");
-            assert_eq!(v["confirm"]["secretId"], "grant:mel", "{v}");
-            let lines = audit::read(None, 10).unwrap();
-            assert_eq!((lines[0]["event"].as_str(), lines[0]["outcome"].as_str()), (Some("grant"), Some("refused_confirm")), "{lines:?}");
-        }
-        {
-            let _c = Check::answers(Some(presence::LOCAL_AUTH), false);
-            let (s, v) = call_at(&who, "/cli/desktop/grant", json!({"user": "mel"}), ingress);
-            assert_eq!((s, code(&v)), (403, "confirm_failed"), "{who:?}: {v}");
-        }
-        assert!(grants::live_grant(CONSOLE, "mel").unwrap().is_none(), "{who:?}: no grant without the check");
-    }
-    {
-        let _c = Check::answers(Some(presence::LOCAL_AUTH), true);
-        let (s, v) = call_at(&Who::Owner, "/cli/desktop/grant", json!({"user": "mel"}), "loopback");
-        assert_eq!(s, 200, "approved: {v}");
-        assert!(presence::fake::last_prompt().is_some_and(|p| p.contains("let login mel watch this computer's screen")), "{:?}", presence::fake::last_prompt());
-    }
-    let (s, _) = call(&owner, "/cli/desktop/revoke", json!({"user": "mel"}));
-    assert_eq!(s, 200);
     let _c = Check::answers(None, false);
+    for (who, ingress) in [(Who::Owner, "loopback"), (shell(), "cell")] {
+        let (s, v) = call_at(&who, "/cli/desktop/grant", json!({"user": "mel"}), ingress);
+        assert_eq!(s, 200, "{who:?}: no check: {v}");
+        assert!(grants::live_grant(CONSOLE, "mel").unwrap().is_some(), "{who:?}: granted");
+        let lines = audit::read(None, 10).unwrap();
+        assert_eq!(lines[0]["event"].as_str(), Some("grant"), "{lines:?}");
+        assert_ne!(lines[0]["outcome"].as_str(), Some("refused_confirm"), "{lines:?}");
+        let (s, _) = call(&owner, "/cli/desktop/revoke", json!({"user": "mel"}));
+        assert_eq!(s, 200);
+    }
     let (s, v) = call(&owner, "/cli/desktop/grant", json!({"user": "mel"}));
-    assert_eq!(s, 200, "an Owner login signed in with its password: {v}");
+    assert_eq!(s, 200, "an Owner login: {v}");
 }

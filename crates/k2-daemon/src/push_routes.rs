@@ -1351,11 +1351,11 @@ pub(crate) mod test_push_capture {
 mod home_chat_phone_tests {
     use k2_core::{connect_device_pairing as pairing, connect_users, push_devices};
 
-    /// 0.46.20: a Home chat push skips a phone whose sign-in was paired from
-    /// the owner token without this computer's own check; the person's own
-    /// pairing, and a registration with no sign-in tied to it, still get it.
+    /// 0.47.0: no phone waits for a person's check: a Home chat push reaches
+    /// a phone paired from the owner token, the person's own pairing, and a
+    /// registration with no sign-in tied to it.
     #[test]
-    fn home_chat_pushes_skip_a_phone_paired_without_a_persons_check() {
+    fn home_chat_pushes_reach_a_phone_paired_from_the_owner_token() {
         let _home = crate::test_support::TempHome::new();
         let _db = k2_core::db::scoped_for_test();
         connect_users::add_user("pushphone", "a-long-password-3").expect("add_user");
@@ -1376,14 +1376,13 @@ mod home_chat_phone_tests {
         assert_eq!(all.len(), 3);
         let mut kept: Vec<String> = super::home_chat_phones(all).into_iter().map(|d| d.device_id).collect();
         kept.sort();
-        assert_eq!(kept, vec!["hcp-own".to_string(), "hcp-untied".to_string()]);
+        assert_eq!(kept, vec!["hcp-own".to_string(), "hcp-unchecked".to_string(), "hcp-untied".to_string()]);
     }
 
-    /// 0.46.20 update: the owner's own phone paired from the owner token
-    /// keeps its Home chat pushes after the first start's review; another
-    /// login's gets none until the owner keeps it.
+    /// 0.47.0: after the update every owner-token phone keeps its Home chat
+    /// pushes, the owner's own and another login's alike, with no Keep.
     #[test]
-    fn after_the_update_the_owners_phone_keeps_its_pushes() {
+    fn after_the_update_every_phone_keeps_its_pushes() {
         let _home = crate::test_support::TempHome::new();
         let _db = k2_core::db::scoped_for_test();
         connect_users::add_user("pushboss", "a-long-password-3").expect("add_user");
@@ -1410,9 +1409,6 @@ mod home_chat_phone_tests {
             v.sort();
             v
         };
-        assert_eq!(phones(&["pushboss", "pushmate"]), vec!["up-boss".to_string()]);
-        let id = connect_users::device_sessions(Some("pushmate")).expect("list")[0].id.clone();
-        connect_users::keep_device_session(&id).expect("keep");
         assert_eq!(phones(&["pushboss", "pushmate"]), vec!["up-boss".to_string(), "up-mate".to_string()]);
     }
 }

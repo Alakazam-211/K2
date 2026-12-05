@@ -458,23 +458,14 @@ fn notifications_routes_are_the_owners_and_admins() {
     // GET on a mutation → 405.
     let r = owner_routes::handle(owner_routes::SENDER_ADD, Who::Owner, false, b"", &HashMap::new());
     assert_eq!(status_of(&r), 405);
-    // The owner token alone can't add a sender: a fresh confirm, bound to the address.
+    // 0.47.0 (Rosson 12-05): the owner adds a sender by role, no confirm;
+    // an Admin reads and narrows, never adds.
     let body = json!({"address": "noreply@notify.brand.test"}).to_string();
-    let r = owner_routes::handle(owner_routes::SENDER_ADD, Who::Owner, true, body.as_bytes(), &HashMap::new());
-    let v = body_of(&r);
-    assert_eq!((status_of(&r), v["error"]["code"].clone(), v["error"]["action"].clone()), (403, json!("vault_confirm_required"), json!(CONFIRM_SENDER)), "{v}");
-    assert_eq!(v["error"]["secretId"], "noreply@notify.brand.test");
     let admin = Who::Login { username: "ada".into(), role: Role::Admin };
     let r = owner_routes::handle(owner_routes::SENDER_ADD, admin.clone(), true, body.as_bytes(), &HashMap::new());
     assert_eq!(body_of(&r)["error"]["code"], "owner_only", "an Admin reads and narrows, never adds");
-    let vault = crate::vault::ensure_test_vault();
-    let wrong = vault.confirm.mint(CONFIRM_SENDER, Some("other@notify.brand.test"), "owner", "local-auth");
-    let b = json!({"address": "noreply@notify.brand.test", "confirmToken": wrong}).to_string();
-    assert_eq!(status_of(&owner_routes::handle(owner_routes::SENDER_ADD, Who::Owner, true, b.as_bytes(), &HashMap::new())), 403);
-    let tok = vault.confirm.mint(CONFIRM_SENDER, Some("noreply@notify.brand.test"), "owner", "local-auth");
-    let b = json!({"address": "noreply@notify.brand.test", "confirmToken": tok}).to_string();
-    let r = owner_routes::handle(owner_routes::SENDER_ADD, Who::Owner, true, b.as_bytes(), &HashMap::new());
-    assert_eq!(status_of(&r), 200, "{}", r.body);
+    let r = owner_routes::handle(owner_routes::SENDER_ADD, Who::Owner, true, body.as_bytes(), &HashMap::new());
+    assert_eq!(status_of(&r), 200, "the owner, no confirm: {}", r.body);
     let r = owner_routes::handle(owner_routes::STATUS, admin, false, b"", &HashMap::new());
     let v = body_of(&r);
     assert_eq!(v["senders"].as_array().expect("senders").len(), 1);
@@ -1087,32 +1078,18 @@ fn app_post(path: &str, who: &Who, body: J) -> (u16, J) {
     (status_of(&r), body_of(&r))
 }
 
+/// 0.47.0 (Rosson 12-05): an App's email on (and the any-address scope) is
+/// the owner's, by role, with no confirm; the App's agent never turns it on.
 #[test]
-fn on_is_the_owners_with_a_confirm_and_any_needs_a_second() {
+fn on_is_the_owners_with_no_confirm() {
     let f = fx("n4on");
     let s = add_hosted("noreply@notify.brand.test");
     agent_switches(&f.ws, true, true);
     let agent = Who::Agent { project_id: f.ws.clone(), session_id: "s".into() };
     let (st, v) = app_post(app_routes::ON, &agent, json!({"app": f.app, "sender": s.address}));
     assert_eq!((st, v["error"]["code"].clone()), (403, json!("owner_only")), "{v}");
-    let (st, v) = app_post(app_routes::ON, &Who::Owner, json!({"app": f.app, "sender": s.address}));
     let bind = app_binding(&f.app, &s.address);
-    assert_eq!((st, v["error"]["action"].clone(), v["error"]["serviceId"].clone()), (403, json!(CONFIRM_APP_ON), json!(f.app)), "{v}");
-    assert_eq!(v["error"]["secretId"], json!(bind), "L11: the confirm binds the App and the sender");
-    let vault = crate::vault::ensure_test_vault();
-    // L11: a confirm for the App alone, or for another sender, never turns it on.
-    let other = add_hosted("other@notify.brand.test");
-    for wrong in [f.app.clone(), app_binding(&f.app, &other.address)] {
-        let tok = vault.confirm.mint(CONFIRM_APP_ON, Some(&wrong), "owner", "local-auth");
-        let (st, v) = app_post(app_routes::ON, &Who::Owner, json!({"app": f.app, "sender": s.address, "confirmToken": tok}));
-        assert_eq!((st, v["error"]["code"].clone()), (403, json!("vault_confirm_required")), "{wrong}: {v}");
-    }
-    let tok = vault.confirm.mint(CONFIRM_APP_ON, Some(&bind), "owner", "local-auth");
-    let (st, v) = app_post(app_routes::ON, &Who::Owner, json!({"app": f.app, "sender": s.address, "scope": "any", "confirmToken": tok}));
-    assert_eq!((st, v["error"]["action"].clone()), (403, json!(CONFIRM_APP_ANY)), "any asks again: {v}");
-    let tok = vault.confirm.mint(CONFIRM_APP_ON, Some(&bind), "owner", "local-auth");
-    let any = vault.confirm.mint(CONFIRM_APP_ANY, Some(&bind), "owner", "local-auth");
-    let (st, v) = app_post(app_routes::ON, &Who::Owner, json!({"app": f.app, "sender": s.address, "scope": "any", "confirmToken": tok, "confirmAnyToken": any}));
+    let (st, v) = app_post(app_routes::ON, &Who::Owner, json!({"app": f.app, "sender": s.address, "scope": "any"}));
     assert_eq!((st, v["on"].clone(), v["recipientScope"].clone()), (200, json!(true), json!("any")), "{v}");
     // The App's agent may turn it off, never on.
     let (st, v) = app_post(app_routes::OFF, &agent, json!({"app": f.app}));
@@ -1120,8 +1097,7 @@ fn on_is_the_owners_with_a_confirm_and_any_needs_a_second() {
     // The system sender is never granted.
     let sys = add_hosted("system@notify.brand.test");
     senders::set_system(&sys.id, "owner", now()).expect("system");
-    let tok = vault.confirm.mint(CONFIRM_APP_ON, Some(&app_binding(&f.other_app, &sys.address)), "owner", "local-auth");
-    let (st, v) = app_post(app_routes::ON, &Who::Owner, json!({"app": f.other_app, "sender": sys.address, "confirmToken": tok}));
+    let (st, v) = app_post(app_routes::ON, &Who::Owner, json!({"app": f.other_app, "sender": sys.address}));
     assert_eq!((st, v["error"]["code"].clone()), (409, json!("system_sender")), "{v}");
     // The confirm sheet names the App from the daemon's record.
     let reason = confirm_reason(CONFIRM_APP_ANY, Some(&bind)).expect("ours").expect("an App");
@@ -1559,18 +1535,14 @@ fn l4_mail_manage_agents_cant_reach_a_senders_domain_or_its_apps_gate() {
 }
 
 #[test]
-fn l5_sender_set_needs_a_fresh_confirm() {
+fn l5_sender_set_needs_no_confirm() {
     let _f = fx("l5");
     let s = add_hosted("noreply@notify.brand.test");
     let post = |b: J| owner_routes::handle(owner_routes::SENDER_SET, Who::Owner, true, b.to_string().as_bytes(), &HashMap::new());
-    let r = post(json!({"sender": s.id, "replyTo": "attacker@evil.test"}));
-    let v = body_of(&r);
-    assert_eq!((status_of(&r), v["error"]["code"].clone(), v["error"]["action"].clone()), (403, json!("vault_confirm_required"), json!(CONFIRM_SENDER)), "{v}");
-    assert!(senders::find_live(&s.id).expect("s").reply_to.is_empty(), "nothing changed");
-    let vault = crate::vault::ensure_test_vault();
-    let tok = vault.confirm.mint(CONFIRM_SENDER, Some(&s.address), "owner", "local-auth");
-    let r = post(json!({"sender": s.id, "replyTo": "help@brand.test", "confirmToken": tok}));
+    // 0.47.0: the owner changes a sender by role, no confirm.
+    let r = post(json!({"sender": s.id, "replyTo": "help@brand.test"}));
     assert_eq!(status_of(&r), 200, "{}", r.body);
+    assert!(senders::find_live(&s.id).expect("s").reply_to.iter().any(|r| r == "help@brand.test"), "the reply-to is set");
     assert_eq!(status_of(&post(json!({"sender": s.id}))), 200, "no change, no confirm");
     assert_eq!(body_of(&post(json!({"sender": s.id, "name": "=?utf-8?B?eA==?="})))["error"]["code"], "usage");
 }
@@ -1991,7 +1963,7 @@ fn n6_over_five_percent_hard_bounces_pauses_an_apps_sender_never_the_system_send
     let sys = system_sender_on();
     assert_eq!(send::sender_for(Some(&f.app)).expect("ok").expect("a sender").id, sys.id);
     assert!(send::app_sender_if_on(&f.app).is_none());
-    // Owner listings show it; resume needs the owner in person and a confirm bound to the address.
+    // Owner listings show it; resume is the owner's, by role, no confirm (0.47.0).
     let r = owner_routes::handle(owner_routes::SENDERS, Who::Owner, false, b"", &HashMap::new());
     let listed = body_of(&r)["senders"].as_array().expect("senders").iter().find(|x| x["id"] == s.id).cloned().expect("listed");
     assert_eq!(listed["paused"]["reason"], "hard_bounces", "{listed}");
@@ -1999,13 +1971,7 @@ fn n6_over_five_percent_hard_bounces_pauses_an_apps_sender_never_the_system_send
     let body = json!({"sender": s.address}).to_string();
     assert_eq!(body_of(&owner_routes::handle(owner_routes::SENDER_RESUME, admin, true, body.as_bytes(), &HashMap::new()))["error"]["code"], "owner_only");
     let r = owner_routes::handle(owner_routes::SENDER_RESUME, Who::Owner, true, body.as_bytes(), &HashMap::new());
-    let v = body_of(&r);
-    assert_eq!((v["error"]["action"].clone(), v["error"]["secretId"].clone()), (json!(CONFIRM_RESUME), json!(s.address)), "{v}");
-    let vault = crate::vault::ensure_test_vault();
-    let tok = vault.confirm.mint(CONFIRM_RESUME, Some(&s.address), "owner", "local-auth");
-    let b = json!({"sender": s.address, "confirmToken": tok}).to_string();
-    let r = owner_routes::handle(owner_routes::SENDER_RESUME, Who::Owner, true, b.as_bytes(), &HashMap::new());
-    assert_eq!(status_of(&r), 200, "{}", r.body);
+    assert_eq!(status_of(&r), 200, "the owner, no confirm: {}", r.body);
     send::send(&app_caller(&f.app), &json!({"to": "z@x.test", "subject": "x", "text": "t"}), now()).expect("sends again");
     assert_eq!(outcomes::evaluate(&s, now()), None, "a resume starts a new window");
     // The system sender is never paused, however bad its rate.
@@ -2087,34 +2053,24 @@ fn n7_a_bare_domain_sends_through_its_hosted_bounce_subdomain_and_k2_stamps_the_
     assert!(fence::domain_carries_sender(DOMAIN));
 }
 
+/// 0.47.0 (Rosson 12-05): adding a send-only sender (address and bounce
+/// subdomain) is the owner's, by role, no confirm.
 #[test]
-fn n7_the_owners_confirm_covers_the_bounce_subdomain_and_an_apex_only_confirm_is_refused() {
-    let f = fx("n7bind");
+fn n7_the_owner_adds_a_send_only_sender_with_no_confirm() {
+    let _f = fx("n7bind");
     let add = |body: J| {
         let r = owner_routes::handle(owner_routes::SENDER_ADD, Who::Owner, true, body.to_string().as_bytes(), &HashMap::new());
         (status_of(&r), body_of(&r))
     };
-    // Without a confirm: the CLI is told to confirm the address AND the bounce subdomain.
-    let (st, v) = add(json!({"address": "noreply@brand.test", "via": "Notify.Brand.test."}));
     let bind = sender_binding("noreply@brand.test", Some(DOMAIN));
     assert_eq!(bind, format!("noreply@brand.test|{DOMAIN}"));
-    assert_eq!((st, v["error"]["action"].clone(), v["error"]["secretId"].clone()), (403, json!(CONFIRM_SENDER), json!(bind)), "{v}");
-    // The sheet names both.
+    // The sheet words still name both (an older client's confirm).
     let sheet = confirm_reason(CONFIRM_SENDER, Some(&bind)).expect("ours").expect("text");
     assert!(sheet.contains("noreply@brand.test") && sheet.contains(DOMAIN), "{sheet}");
-    // An old apex-only confirm doesn't add a send-only sender, nor one for another subdomain.
-    let vault = crate::vault::ensure_test_vault();
-    for wrong in ["noreply@brand.test".to_string(), sender_binding("noreply@brand.test", Some("bounce.brand.test"))] {
-        let tok = vault.confirm.mint(CONFIRM_SENDER, Some(&wrong), "owner", "local-auth");
-        let (st, v) = add(json!({"address": "noreply@brand.test", "via": DOMAIN, "confirmToken": tok}));
-        assert_eq!((st, v["error"]["code"].clone()), (403, json!("vault_confirm_required")), "{wrong}: {v}");
-    }
-    assert!(f.engine.created.lock().unwrap().is_empty(), "nothing created");
-    let tok = vault.confirm.mint(CONFIRM_SENDER, Some(&bind), "owner", "local-auth");
-    let (st, v) = add(json!({"address": "noreply@brand.test", "via": DOMAIN, "confirmToken": tok}));
+    let (st, v) = add(json!({"address": "noreply@brand.test", "via": "Notify.Brand.test."}));
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["sender"]["envelope"], "noreply@notify.brand.test");
-    // A hosted sender's confirm is still the address alone.
+    // A hosted sender's binding is still the address alone.
     assert_eq!(sender_binding("a@notify.brand.test", None), "a@notify.brand.test");
     assert_eq!(sender_binding_parts("a@b.test"), Some(("a@b.test", None)));
     assert_eq!(sender_binding_parts("a@b.test|x.b.test"), Some(("a@b.test", Some("x.b.test"))));
@@ -2165,22 +2121,16 @@ fn n10_an_agent_emails_a_confirmed_person_from_its_own_sender_once_the_owner_tur
     // Off by default.
     let (st, v) = agent_send(&agent, note.clone());
     assert_eq!((st, v["error"]["code"].clone()), (403, json!("agent_email_off")), "{v}");
-    // The owner grants a sender of the workspace's own, with a confirm bound to both.
+    // The owner grants a sender of the workspace's own, by role, no confirm
+    // (0.47.0); an Admin never.
     let s = add_hosted("notices@notify.brand.test");
     let body = json!({"workspace": f.ws, "sender": s.address}).to_string();
-    let r = owner_routes::handle(owner_routes::AGENT_ON, Who::Owner, true, body.as_bytes(), &HashMap::new());
-    let v = body_of(&r);
-    let bind = agent_notices::on_binding(&f.ws, &s.address);
-    assert_eq!((v["error"]["action"].clone(), v["error"]["secretId"].clone()), (json!(CONFIRM_AGENT_ON), json!(bind)), "{v}");
     let admin = Who::Login { username: "ada".into(), role: Role::Admin };
     assert_eq!(body_of(&owner_routes::handle(owner_routes::AGENT_ON, admin, true, body.as_bytes(), &HashMap::new()))["error"]["code"], "owner_only");
-    let tok = crate::vault::ensure_test_vault().confirm.mint(CONFIRM_AGENT_ON, Some(&bind), "owner", "local-auth");
-    let b = json!({"workspace": f.ws, "sender": s.address, "confirmToken": tok}).to_string();
-    let r = owner_routes::handle(owner_routes::AGENT_ON, Who::Owner, true, b.as_bytes(), &HashMap::new());
+    let r = owner_routes::handle(owner_routes::AGENT_ON, Who::Owner, true, body.as_bytes(), &HashMap::new());
     assert_eq!(status_of(&r), 200, "{}", r.body);
     // The workspace's sender can't also be an App's or the system's.
-    let tok = crate::vault::ensure_test_vault().confirm.mint(CONFIRM_APP_ON, Some(&app_binding(&f.app, &s.address)), "owner", "local-auth");
-    let (st, v) = app_post(app_routes::ON, &Who::Owner, json!({"app": f.app, "sender": s.address, "confirmToken": tok}));
+    let (st, v) = app_post(app_routes::ON, &Who::Owner, json!({"app": f.app, "sender": s.address}));
     assert_eq!((st, v["error"]["code"].clone()), (409, json!("sender_in_use")), "{v}");
     assert_eq!(code(&senders::set_system(&s.id, "owner", now())), "sender_in_use");
     // No confirmed notice address yet.

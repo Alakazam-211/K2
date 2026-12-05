@@ -877,11 +877,11 @@ fn the_vp8_rate_follows_the_displays_height() {
 #[path = "stream_live_tests.rs"]
 mod live;
 
-/// 0.46.20: a phone paired from the owner token without this computer's own
-/// check never opens the stream, even with a ticket made for it; the same
-/// login's phone paired from its own sign-in does.
+/// 0.47.0: no phone waits for a person's check or the owner's Keep: a phone
+/// paired from the owner token opens the stream with its ticket, like one
+/// paired from the login's own sign-in.
 #[test]
-fn a_phone_paired_without_a_persons_check_never_opens_the_stream() {
+fn a_phone_paired_from_the_owner_token_opens_the_stream() {
     let _e = env();
     let _ = login("olive", Role::Owner);
     let pair = |by: &str| {
@@ -891,20 +891,9 @@ fn a_phone_paired_without_a_persons_check_never_opens_the_stream() {
             .expect("the code pairs")
             .token
     };
-    let unchecked = pair("owner-token");
-    match admit(&tk(&ticket_for("olive", &unchecked)), "lan") {
-        Ok(a) => panic!("let in: {}", a.username),
-        Err(r) => {
-            assert_eq!((r.status, r.code), (403, "device_session_ended"));
-            // The upgrade's HTTP answer (refuse_http sends exactly this).
-            assert_eq!(r.status_line(), "403 Forbidden");
-            let body: Value = serde_json::from_str(&r.body()).expect("json");
-            assert_eq!(body["error"]["code"], "device_session_ended", "{body}");
-            assert_eq!(body["error"]["details"]["reason"], "owner_keep_required", "{body}");
-            assert_eq!((body["code"].clone(), body["reason"].clone()), (json!("device_session_ended"), json!("owner_keep_required")), "{body}");
-        }
+    for by in ["owner-token", "user:olive"] {
+        let phone = pair(by);
+        let a = admit(&tk(&ticket_for("olive", &phone)), "lan").unwrap_or_else(|r| panic!("{by}: refused {} {}", r.status, r.code));
+        assert_eq!(a.username, "olive", "{by}");
     }
-    let own = pair("user:olive");
-    let a = admit(&tk(&ticket_for("olive", &own)), "lan").expect("the person's own pairing is let in");
-    assert_eq!(a.username, "olive");
 }

@@ -290,10 +290,13 @@ mod tests {
             }
             let f = lock(&Who::Login { username: "ada".into(), role: Role::Admin }, &body).expect_err("an Admin");
             assert_eq!((f.code, f.status), ("owner_only", 403));
-            let f = lock(&Who::Owner, &body).expect_err("no confirm");
-            assert_eq!((f.code, f.status), ("owner_confirm_required", 403));
+            // 0.47.0 (Rosson 12-05): the owner, by role, with no confirm.
+            let v = lock(&Who::Owner, &body).unwrap_or_else(|f| panic!("the owner, no confirm: {} {}", f.code, f.hint));
+            assert_eq!(v["locked"], json!(on), "{v}");
+            let locked = !k2_core::tool_hook::recording_locks().unwrap().is_empty();
+            assert_eq!(locked, on, "the lock follows the owner's click");
         }
-        assert!(k2_core::tool_hook::recording_locks().unwrap().is_empty(), "nothing stored");
+        assert!(k2_core::tool_hook::recording_locks().unwrap().is_empty(), "lifted again");
         let f = lock(&Who::Owner, &json!({"spaceId": "5101"})).expect_err("no side");
         assert_eq!(f.status, 400);
     }

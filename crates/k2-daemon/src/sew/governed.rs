@@ -233,13 +233,18 @@ mod tests {
     }
 
     #[test]
-    fn a_member_login_is_refused_and_the_owner_needs_a_fresh_confirm() {
+    /// 0.47.0 (Rosson 12-05): a Member is refused by role; the owner and an
+    /// Admin need no confirm (the switch goes on to the Space's own checks:
+    /// here the Space is bound to no App).
+    fn a_member_login_is_refused_and_the_owner_needs_no_confirm() {
+        let _home = k2_core::test_env::TempHome::new();
         let _db = k2_core::db::scoped_for_test();
         let f = governance(&Who::Login { username: "ana".into(), role: Role::Member }, &body("app")).expect_err("member");
         assert_eq!((f.code, f.status), ("owner_only", 403));
         for who in [Who::Owner, Who::Login { username: "ada".into(), role: Role::Admin }] {
-            let f = governance(&who, &body("sew")).expect_err("no confirm token");
-            assert_eq!((f.code, f.status), ("owner_confirm_required", 403), "{who:?}");
+            let f = governance(&who, &body("sew")).expect_err("an unbound Space");
+            assert_ne!(f.code, "owner_confirm_required", "{who:?}: no confirm since 0.47.0");
+            assert_ne!(f.status, 403, "{who:?}: the role passed: {}", f.hint);
         }
         let f = governance(&Who::Owner, &body("maybe")).expect_err("bad value");
         assert_eq!((f.code, f.status), ("bad_request", 400));
@@ -263,10 +268,12 @@ mod tests {
         }
         let f = governance(&Who::Login { username: "ana".into(), role: Role::Member }, &hearth("app")).expect_err("member");
         assert_eq!((f.code, f.status), ("owner_only", 403), "a Member gets the floor's refusal, not the home-client fact");
-        let f = governance(&Who::Owner, &hearth("sew")).expect_err("no confirm token");
-        assert_eq!((f.code, f.status), ("owner_confirm_required", 403), "sew is not refused for the home client");
+        let f = governance(&Who::Owner, &hearth("sew")).expect_err("an unbound Space");
+        assert_ne!(f.code, "home_client_cannot_govern", "sew is not refused for the home client");
+        assert_ne!(f.status, 403, "no confirm since 0.47.0: {}", f.hint);
         assert!(hook::set_home_client(None, "owner").expect("clear"));
-        let f = governance(&Who::Owner, &hearth("app")).expect_err("no confirm token");
-        assert_eq!((f.code, f.status), ("owner_confirm_required", 403), "another App: the confirm, as before");
+        let f = governance(&Who::Owner, &hearth("app")).expect_err("an unbound Space");
+        assert_ne!(f.code, "home_client_cannot_govern", "another App goes on to the Space's own checks");
+        assert_ne!(f.status, 403, "{}", f.hint);
     }
 }

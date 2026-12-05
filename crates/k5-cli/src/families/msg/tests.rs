@@ -1355,8 +1355,8 @@ fn remote_addresses_and_readers() {
     );
 
     // The shell's lines, pinned: as the shell's `echo "..."` spells them.
-    // As this brand's copy of the shell says it.
-    let src = crate::shell_words::of(&source("remote-msg.sh"));
+    // As this brand's binary says the shell's lines (its words; hosts in its zone).
+    let src = crate::shell_words::named(&source("remote-msg.sh"));
     let esc = |t: &str| t.replace('"', "\\\"").replace('`', "\\`");
     let mut parts = vec![
         esc(&remote::empty_agent()),

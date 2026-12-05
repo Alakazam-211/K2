@@ -68,11 +68,8 @@ _HELD = "\ue000"
 # Where text names the value `k2` (a mode, a variant, a username, a
 # default): the text just before it and just after it. The `k2` stays.
 VALUE_PHRASES = (
-    ("manager, ", ")"),
-    ("manager, ", "\""),
-    ("manager, ", "'"),
-    ("manager | ", ")"),
-    ("manager | ", " ("),
+    ("manager, ", ""),
+    ("manager | ", ""),
     ("Default ", "; standalone"),
     ("(default ", "; standalone"),
     ("(default): ", " once"),

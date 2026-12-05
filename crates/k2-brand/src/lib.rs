@@ -200,11 +200,8 @@ pub mod bridge {
     /// stays. `scripts/brand/shell_words.py`'s `VALUE_PHRASES`, row for
     /// row.
     pub const VALUE_PHRASES: &[(&str, &str)] = &[
-        ("manager, ", ")"),
-        ("manager, ", "\""),
-        ("manager, ", "'"),
-        ("manager | ", ")"),
-        ("manager | ", " ("),
+        ("manager, ", ""),
+        ("manager | ", ""),
         ("Default ", "; standalone"),
         ("(default ", "; standalone"),
         ("(default): ", " once"),

@@ -12,6 +12,8 @@ use k2_node_proto::crypto::Sha256Stream;
 use k2_node_proto::frames::{LogStream, MAX_LOG_CHUNK};
 
 const HEADER: usize = 13;
+/// Bytes a record stores beside its data (seq, stream, length).
+pub const RECORD_HEADER: usize = HEADER;
 /// A record whose stream byte is none of ours: the journal is damaged there.
 const BAD_STREAM: &str = "journal: bad stream byte";
 

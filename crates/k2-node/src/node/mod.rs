@@ -63,6 +63,7 @@ pub mod provenance;
 pub mod roster;
 mod run;
 mod sim_glue;
+pub mod vmexec;
 pub mod vmguest;
 pub mod vmrun;
 mod sync_src;

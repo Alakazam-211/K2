@@ -757,6 +757,11 @@ impl Node {
     }
 
     pub(super) async fn run_job(self: Arc<Self>, t: Arc<Tenant>, a: Assign, mut stop: watch::Receiver<Option<StopReason>>) {
+        // Protocol 12: a pool job runs in a microVM or not at all (module
+        // `vmexec`). Reached only past `may_run` at the assign.
+        if a.plan.vm.is_some() {
+            return self.run_vm_job(t, a, stop).await;
+        }
         let job = a.fence.job_id.clone();
         let gen = a.fence.generation;
         let dirs = JobDirs::new(t.paths.job_dir(&job, gen));

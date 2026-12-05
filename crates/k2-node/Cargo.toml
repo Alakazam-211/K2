@@ -58,6 +58,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "0.8"
 libc = "0.2"
+# A pool microVM job's source goes to its guest as a tar (node::vmexec);
+# also simhost's tests' hostile `.app` uploads. Already in the tree (k2-core,
+# k2-daemon, k2-root-helper).
+tar = "0.4"
 
 [dev-dependencies]
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
@@ -67,5 +71,3 @@ zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
 flate2 = "1.1.9"
 tokio = { version = "1", features = ["full", "test-util"] }
 k2-root-proto = { path = "../k2-root-proto", features = ["test-signer"] }
-# Hostile `.app` uploads in simhost's tests (k2-node-proto already uses it).
-tar = "0.4"

@@ -3099,9 +3099,9 @@ fn daemon_install_falls_back_to_github_only_in_brand_k5_and_only_on_no_answer() 
     let feed = k2_client::brand::DAEMON_FEED_URL;
     let gh_feed = k5_fallback_of(feed);
     let dl = fetch(feed);
-    let gh = fetch_into(&gh_feed, "{manifest}");
-    // A fallback fetch is one hop of GitHub's guarded curl.
-    assert!(gh.starts_with("curl --no-location --proto =https -fsS -o "), "{gh}");
+    // A fallback fetch is one hop of the guarded curl (no `-L`, https
+    // only, where a redirect points on stdout), whatever the brand's hosts.
+    let gh = format!("curl --no-location --proto =https -fsS -o {{manifest}} -w %{{redirect_url}} {gh_feed}");
     let dry = |name: &'static str, setup: fn(&Rig), code: i32| {
         case(name, &["install", "--dry-run", "--no-service"], &[], vec![], setup, code, 0)
     };

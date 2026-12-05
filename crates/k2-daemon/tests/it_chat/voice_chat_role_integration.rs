@@ -281,11 +281,11 @@ async fn a_reviewer_login_reaches_voice_one_agent_and_one_garden_and_nothing_els
         assert_role_required(&get(port, "/events", &tok), "/events");
         assert_role_required(&get(port, "/status", &tok), "/status");
 
-        // A phone pairing for the role is refused, the owner token's
-        // included (0.46.20: the owner token pairs no other person's login).
+        // A phone pairing for the role is refused, the owner's included
+        // (0.47.0: pairing is back to 0.46.19, so the role's own rule answers).
         let r = post(port, "/cli/auth/device/pair-code", OWNER_TOKEN, json!({"user": "reviewer"}));
-        assert_eq!(r.status, 403, "{}", r.body);
-        assert_eq!(r.json()["error"]["code"], "own_sign_in_required");
+        assert_eq!(r.status, 400, "{}", r.body);
+        assert_eq!(r.json()["error"]["code"], "voice_chat_no_phone");
 
         // ── live: no sign-out either way ──
         let r = post(port, "/cli/users/set-role", OWNER_TOKEN, json!({"username": "reviewer", "role": "member"}));

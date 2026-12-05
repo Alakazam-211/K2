@@ -157,21 +157,11 @@ fn http_as(d: &Daemon, token: &str, method: &str, path: &str, body: Option<serde
 }
 
 /// The owner's "Let agents on other servers message agents here" switch on
-/// for `d`. 0.46.20: turning this server-wide master on through
-/// settings/update takes the person present (refused here without the
-/// confirm; its own tests cover the confirm); these tests are about
-/// federation, so the switch is set on disk, as the owner set it.
+/// for `d`. 0.47.0 (Rosson 12-05): the owner turns this server-wide master
+/// on through settings/update by role, with no confirm.
 fn remote_instruct_on(d: &Daemon) {
     let (st, v) = http(d, "POST", "/cli/settings/update", Some(serde_json::json!({ "allowRemoteInstruct": true })));
-    assert_eq!((st, v["error"]["code"].as_str()), (403, Some("vault_confirm_required")), "settings: {v}");
-    let file = k2_core::paths::k2_home_in(&d.home).join("settings.json");
-    let mut s: serde_json::Value = match std::fs::read_to_string(&file) {
-        Ok(text) => serde_json::from_str(&text).expect("settings json"),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
-        Err(e) => panic!("settings.json: {e}"),
-    };
-    s["allowRemoteInstruct"] = serde_json::json!(true);
-    std::fs::write(&file, s.to_string()).expect("write settings.json");
+    assert_eq!(st, 200, "settings: {v}");
     let (st, v) = http(d, "GET", "/cli/settings/get", None);
     assert_eq!((st, v["allowRemoteInstruct"].as_bool()), (200, Some(true)), "settings: {v}");
 }

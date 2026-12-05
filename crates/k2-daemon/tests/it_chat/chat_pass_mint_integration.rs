@@ -396,9 +396,6 @@ async fn owner_handoff_needs_a_person_and_redeems_once_for_k2_owner() {
     let _g = k2_core::test_env::serial(&TEST_LOCK);
     let (env, d) = boot().await;
     let auth = format!("Bearer {OWNER_TOKEN}");
-    // The owner token alone is not a person.
-    let r = http_with(d.port, "POST", "/cli/sew/owner-handoff", &[("Authorization", &auth)], Some("{}"));
-    assert_eq!((r.status, err_code(&r).as_str()), (403, "vault_confirm_required"));
     // An Admin Connect login can't open Sew as owner, even confirmed.
     let admin = login("adam", Role::Admin);
     let r = http_with(d.port, "POST", "/cli/sew/owner-handoff", &[("Authorization", &format!("Bearer {admin}"))], Some("{}"));
@@ -406,17 +403,13 @@ async fn owner_handoff_needs_a_person_and_redeems_once_for_k2_owner() {
     // Tunnel → 403.
     let r = http_with(d.tunnel_port, "POST", "/cli/sew/owner-handoff", &[("Authorization", &auth)], Some("{}"));
     assert_eq!(r.status, 403, "{}", r.raw_body);
-    // With a person's confirm (Touch ID / vault password stand-in).
-    let confirm = k2_daemon::vault::get().expect("vault").confirm.mint("chat-owner-handoff", None, "owner", "local-auth");
-    let b = json!({ "confirmToken": confirm }).to_string();
-    let r = http_with(d.port, "POST", "/cli/sew/owner-handoff", &[("Authorization", &auth)], Some(&b));
+    // 0.47.0 (Rosson 12-05): the owner token on loopback mints by role,
+    // with no confirm. Bite: put the confirm back and this is 403.
+    let r = http_with(d.port, "POST", "/cli/sew/owner-handoff", &[("Authorization", &auth)], Some("{}"));
     assert_eq!(r.status, 200, "{}", r.raw_body);
     assert_eq!(header(&r, "Cache-Control"), Some("no-store"));
     let code = r.body["code"].as_str().expect("code").to_string();
     assert!(code.starts_with("k2sho_") && code.len() == 49, "{code}");
-    // The confirm is single use.
-    let r = http_with(d.port, "POST", "/cli/sew/owner-handoff", &[("Authorization", &auth)], Some(&b));
-    assert_eq!(r.status, 403, "{}", r.raw_body);
 
     // Redeem: no bearer → k2:owner, own_ sid of the code.
     let hb = json!({ "handoff": code }).to_string();

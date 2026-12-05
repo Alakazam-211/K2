@@ -40,6 +40,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 # The slots' filler and our brand file are this script's own, for any --root.
 SLOTS_PY="$ROOT/scripts/brand/page_slots.py"
+# The brand's words in its copy of the shell (--brand), this script's own too.
+WORDS_PY="$ROOT/scripts/brand/shell_words.py"
 CHECK=0
 BRAND=""
 BRAND_OUT=""
@@ -57,9 +59,12 @@ done
 # FILE, and leave cli/k2 alone. Brand k2's is the join itself. Every other
 # brand's has the `# >>> k5-bridge` ... `# <<< k5-bridge` section (from
 # cli/src/prelude.sh) replaced by the stand-in it names (its
-# `# k5-bridge stand-in: ` lines, in order): the rule
-# k2_brand::bridge::shell_for applies to the copies the k5 program and the
-# daemon embed, and scripts/brand/check-no-bash.py looks for. The app
+# `# k5-bridge stand-in: ` lines, in order), then says the brand's words:
+# K2 its product and k2 its command where a person reads them
+# (scripts/brand/shell_words.py, with the brand file's names.product and
+# cli.name): the rule k2_brand::bridge::shell_for applies to the copies the
+# k5 program and the daemon embed, and scripts/brand/check-no-bash.py looks
+# for. The app
 # bundle and the Arch package ship this copy (scripts/brand-values.mjs
 # tauri, scripts/brand/shell-copy.sh). A test runs it
 # (tests/cli/k5_shell_refuses_k2_feeds.sh). ID is a folder under brand/, or
@@ -341,9 +346,18 @@ join_parts "$tmp" || exit $?
 
 if [ -n "$BRAND" ]; then
     mkdir -p "$(dirname "$BRAND_OUT")"
-    python3 - "$tmp" "$BRAND" "$BRAND_OUT" <<'PY' || exit $?
-import sys
-src, brand, out = sys.argv[1:4]
+    BRAND_DIR="$ROOT/brand/$BRAND"
+    if [ ! -f "$BRAND_DIR/brand.toml" ]; then
+        BRAND_DIR="${K2_BRAND_DIR:-}"
+        case "$BRAND_DIR" in /*) ;; *) BRAND_DIR="$ROOT/$BRAND_DIR" ;; esac
+    fi
+    python3 - "$tmp" "$BRAND" "$BRAND_OUT" "$WORDS_PY" "$BRAND_DIR" <<'PY' || exit $?
+import importlib.util, sys
+src, brand, out, words_py, brand_dir = sys.argv[1:6]
+sys.dont_write_bytecode = True
+_spec = importlib.util.spec_from_file_location("shell_words", words_py)
+words = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(words)
 text = open(src, "rb").read().decode("utf-8")
 if brand != "k2":
     opening, closing = "\n# >>> k5-bridge", "\n# <<< k5-bridge\n"
@@ -354,6 +368,9 @@ if brand != "k2":
     if not stand_in:
         sys.exit("build-cli: the k5-bridge section names no stand-in")
     text = text[:a] + "\n" + "\n".join(stand_in) + "\n" + text[b + len(closing):]
+    # Then the brand's words (shell_words.py): K2 its product, k2 its command.
+    product, cli = words.brand_names(brand_dir)
+    text = words.shell_words(text, product, cli)
 with open(out, "wb") as f:
     f.write(text.encode("utf-8"))
 PY

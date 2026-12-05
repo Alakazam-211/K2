@@ -26,8 +26,11 @@ shell CLI could be there these ways, and each is looked for:
     case) is refused on its own, with no copy beside it.
   - the copy a brand other than k2 embeds: k5's build replaces the
     script's `# >>> k5-bridge` ... `# <<< k5-bridge` section with its
-    one-line stand-in (k2_brand::bridge::shell_for, which the k5 program and the daemon apply), so that
-    copy and its hashes count as the shell CLI too, byte for byte.
+    one-line stand-in, then puts the brand's words in it (K2 its product,
+    k2 its command: scripts/brand/shell_words.py, with each brand/<id>'s
+    names and K2_BRAND_DIR's; k2_brand::bridge::shell_for, which the k5
+    program and the daemon apply), so that copy and its hashes count as
+    the shell CLI too, byte for byte.
   - packed: every packed stream in a file is unpacked, and it counts when
     it is <cli/k2> byte for byte, when it is any bash script that carries
     a K2_CLI_VERSION line in its first 40 lines (another release's copy),
@@ -198,11 +201,57 @@ def without_k5_bridge(cli):
     return (text[:a] + "\n" + "\n".join(lines) + "\n" + text[b + len(closing):]).encode("utf-8", "surrogateescape")
 
 
+def _shell_words():
+    """scripts/brand/shell_words.py, beside this file: the brand's words in
+    its copy of the shell."""
+    import importlib.util
+    path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "shell_words.py")
+    spec = importlib.util.spec_from_file_location("shell_words", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def brand_names():
+    """The (product, command) of every brand a copy could be built for
+    other than k2: each brand/<id>/brand.toml of this repo, and the brand
+    K2_BRAND_DIR names (a partner's folder elsewhere)."""
+    words = _shell_words()
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
+    dirs = []
+    brands = os.path.join(root, "brand")
+    if os.path.isdir(brands):
+        dirs += [os.path.join(brands, d) for d in sorted(os.listdir(brands))]
+    named = os.environ.get("K2_BRAND_DIR", "")
+    if named:
+        dirs.append(named if os.path.isabs(named) else os.path.join(root, named))
+    out = []
+    for d in dirs:
+        if not os.path.isfile(os.path.join(d, "brand.toml")):
+            continue
+        names = words.brand_names(d)
+        if names != ("K2", "k2") and names not in out:
+            out.append(names)
+    return out
+
+
 @functools.lru_cache(maxsize=4)
 def copies(cli):
-    """The byte-for-byte forms of the shell CLI a build can carry."""
+    """The byte-for-byte forms of the shell CLI a build can carry: brand
+    k2's (<cli/k2> itself), and every other brand's (the k5-bridge section
+    swapped for its stand-in, then the brand's words: shell_words.py, the
+    rule of k2_brand::bridge::shell_for)."""
     other = without_k5_bridge(cli)
-    return (cli,) if other is None else (cli, other)
+    if other is None:
+        return (cli,)
+    words = _shell_words()
+    text = other.decode("utf-8", "surrogateescape")
+    forms = [cli]
+    for product, name in brand_names():
+        form = words.shell_words(text, product, name).encode("utf-8", "surrogateescape")
+        if form not in forms:
+            forms.append(form)
+    return tuple(forms)
 
 
 def markers(cli):

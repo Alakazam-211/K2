@@ -156,13 +156,19 @@ pub mod bridge {
     /// bundle's (`scripts/build-cli.sh --brand`, its twin in Python, which
     /// the tests hold to the same bytes). Err when the markers are missing
     /// or appear twice, or the section names no stand-in.
+    ///
+    /// Then every other brand's copy says its own words ([`shell_words`]:
+    /// `K2` its product, `k2` its command, where a person reads them), so
+    /// a K5 user who meets the shell (a help page it prints, a verb the k5
+    /// program hands it) reads K5 and k5.
     pub fn shell_for_this_brand(bytes: &[u8]) -> Result<Vec<u8>, String> {
-        shell_for(SERVE, bytes)
+        shell_for(SERVE, crate::PRODUCT_NAME, crate::CLI_NAME, bytes)
     }
 
     /// [`shell_for_this_brand`] for a build that does (`serve`) or doesn't
-    /// serve the handover.
-    pub fn shell_for(serve: bool, bytes: &[u8]) -> Result<Vec<u8>, String> {
+    /// serve the handover, of the brand whose product and command are
+    /// `product` and `cli`.
+    pub fn shell_for(serve: bool, product: &str, cli: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
         if serve {
             return Ok(bytes.to_vec());
         }
@@ -178,7 +184,157 @@ pub mod bridge {
         if stand_in.is_empty() {
             return Err("the k5-bridge section names no stand-in".to_string());
         }
-        Ok(format!("{}\n{}\n{}", &text[..a], stand_in.join("\n"), &text[b + close.len()..]).into_bytes())
+        let copy = format!("{}\n{}\n{}", &text[..a], stand_in.join("\n"), &text[b + close.len()..]);
+        Ok(shell_words(&copy, product, cli).into_bytes())
+    }
+
+    /// The licence line every study page ends with, as the sources spell
+    /// it, and the credits: where `K2` is the upstream, which every
+    /// brand's text keeps (`brand_text::LICENCE`, `brand_text::CREDITS`).
+    const LICENCE: &str = crate::brand_text::LICENCE;
+    /// Stands in for a credited `K2` while the words change (never in
+    /// `cli/k2`).
+    const HELD: char = '\u{E000}';
+    /// Where text names the value `k2` (a mode, a variant, a username, a
+    /// default): the text just before it and just after it. The `k2`
+    /// stays. `scripts/brand/shell_words.py`'s `VALUE_PHRASES`, row for
+    /// row.
+    pub const VALUE_PHRASES: &[(&str, &str)] = &[
+        ("manager, ", ")"),
+        ("manager, ", "\""),
+        ("manager, ", "'"),
+        ("manager | ", ")"),
+        ("(default ", ")."),
+        ("Default ", "; standalone"),
+        ("identity: ", "\""),
+        ("", ": K2 applies it"),
+        ("(", " = K2 logins"),
+        ("system, ", ", and anyone"),
+        ("for t in ", ":"),
+    ];
+    /// Sew's names that start with K5 (the box's own voice rooms): a line
+    /// with one of them alone doesn't speak of the move.
+    const SEW_K5_NAMES: [&str; 3] = ["K5 Space", "K5 rooms", "K5 ROOMS"];
+    /// The shell's own command name, for the lines it builds in code: the
+    /// one `=k2` that takes the brand's name.
+    const CLI_NAME_LINE: &str = "_K2_CLI_NAME=k2";
+
+    /// The shell CLI's text (`cli/k2` or a part of it) in the words of the
+    /// brand whose product is `product` and command `cli`: `K2` becomes
+    /// the product and `k2` the command where a person reads them, line by
+    /// line. `scripts/brand/shell_words.py` is its twin (its doc says the
+    /// rule in full); the tests hold the copies the two make to the same
+    /// bytes. In short:
+    ///
+    /// - a word stands alone (no letter, digit, `_ - / ~` beside it, no `.`
+    ///   or `$` before it, a `.` after it only at a sentence's end; an
+    ///   escape `\n` or `\t` before it ends a word), so names programs read
+    ///   keep their spelling (`K2_TOKEN`, `~/.k2`, `k2-daemon`, `$k2`) and
+    ///   every host is left alone (`k2.dev`, `acme.k2.dev`);
+    /// - values and code keep it: `|` beside it (an alternative, a case
+    ///   label's list), `[` or `(` after it; and for `k2`, a case label of
+    ///   its own, `=` before or after it, ` = `/` == `/` != `/` !== ` after
+    ///   it, the whole of a quoted string, `k2:<more>` (a chat id), and the
+    ///   [`VALUE_PHRASES`];
+    /// - a line that names K5 keeps its `K2` (with `K5`) or `k2` (with
+    ///   `k5`): it speaks of the move;
+    /// - the credits keep K2 (the licence line becomes `<product> is built
+    ///   on K2, ...`, as `brand_text::rename_prose` writes it);
+    /// - `_K2_CLI_NAME=k2` takes the brand's command.
+    ///
+    /// The default brand's names give the text itself.
+    pub fn shell_words(text: &str, product: &str, cli: &str) -> String {
+        if product == "K2" && cli == "k2" {
+            return text.to_string();
+        }
+        text.split('\n').map(|l| words_line(l, product, cli)).collect::<Vec<_>>().join("\n")
+    }
+
+    fn standalone(line: &str, s: usize, e: usize) -> bool {
+        const BEFORE: &str = "_-./~$";
+        const AFTER: &str = "_-/~";
+        let mut back = line[..s].chars().rev();
+        if let Some(b) = back.next() {
+            if b.is_ascii_alphanumeric() || BEFORE.contains(b) {
+                // `\n` and `\t` escapes end a word as a newline or a tab would.
+                if !(matches!(b, 'n' | 't') && back.next() == Some('\\')) {
+                    return false;
+                }
+            }
+        }
+        let mut fwd = line[e..].chars();
+        match fwd.next() {
+            None => true,
+            Some('.') => !fwd.next().is_some_and(char::is_alphanumeric),
+            Some(a) => !(a.is_ascii_alphanumeric() || AFTER.contains(a)),
+        }
+    }
+
+    fn names(line: &str, word: &str) -> bool {
+        line.match_indices(word).any(|(s, _)| standalone(line, s, s + word.len()))
+    }
+
+    fn kept(line: &str, s: usize, lower: bool) -> bool {
+        let e = s + 2;
+        let b = line[..s].chars().next_back();
+        let mut fwd = line[e..].chars();
+        let a = fwd.next();
+        let a2 = fwd.next();
+        if a == Some('|') || (b == Some('|') && a != Some(' ')) || matches!(a, Some('[' | '(')) {
+            return true;
+        }
+        if !lower {
+            return false;
+        }
+        let after = &line[e..];
+        a == Some(')') && line[..s].trim().is_empty()
+            || b == Some('=')
+            || a == Some('=')
+            || [" = ", " == ", " != ", " !== "].iter().any(|op| after.starts_with(op))
+            || matches!(b, Some(q @ ('"' | '\'')) if a == Some(q))
+            || a == Some(':') && a2.is_some_and(|c| !c.is_whitespace() && c != '"' && c != '\'')
+            || VALUE_PHRASES.iter().any(|(x, y)| line[..s].ends_with(x) && after.starts_with(y))
+    }
+
+    fn words_line(line: &str, product: &str, cli: &str) -> String {
+        if line == CLI_NAME_LINE {
+            return format!("_K2_CLI_NAME={cli}");
+        }
+        if !line.contains("K2") && !line.contains("k2") {
+            return line.to_string();
+        }
+        let mut no_sew = line.to_string();
+        for name in SEW_K5_NAMES {
+            no_sew = no_sew.replace(name, "");
+        }
+        let keep_product = names(&no_sew, "K5");
+        let keep_cli = names(line, "k5");
+        let mut line = line.replace(LICENCE, &format!("{product} is built on {HELD}, which is MIT-licensed open source"));
+        for c in crate::brand_text::CREDITS {
+            line = line.replace(c, &c.replace("K2", &HELD.to_string()));
+        }
+        let bytes = line.as_bytes();
+        let mut out = String::with_capacity(line.len());
+        let (mut last, mut i) = (0, 0);
+        while i + 1 < bytes.len() {
+            let lower = bytes[i] == b'k';
+            if !((bytes[i] == b'K' || lower) && bytes[i + 1] == b'2') {
+                i += 1;
+                continue;
+            }
+            let s = i;
+            i += 1;
+            let keep = if lower { keep_cli } else { keep_product };
+            if keep || !standalone(&line, s, s + 2) || kept(&line, s, lower) {
+                continue;
+            }
+            out.push_str(&line[last..s]);
+            out.push_str(if lower { cli } else { product });
+            last = s + 2;
+            i = last;
+        }
+        out.push_str(&line[last..]);
+        out.replace(HELD, "K2")
     }
 
     #[cfg(test)]
@@ -190,21 +346,121 @@ pub mod bridge {
         #[test]
         fn the_shell_for_a_brand() {
             let script = b"#!/bin/bash\nhead\n# >>> k5-bridge: k2 only\nguard() { exit 77; }\n# k5-bridge stand-in: guard() { return 0; }\n# <<< k5-bridge\ntail\n";
-            assert_eq!(shell_for(true, script).expect("k2"), script.to_vec());
+            assert_eq!(shell_for(true, "K5", "k5", script).expect("k2"), script.to_vec());
             assert_eq!(
-                String::from_utf8(shell_for(false, script).expect("other")).expect("utf8"),
+                String::from_utf8(shell_for(false, "K2", "k2", script).expect("other")).expect("utf8"),
                 "#!/bin/bash\nhead\nguard() { return 0; }\ntail\n"
             );
-            assert!(shell_for(false, b"#!/bin/bash\nno section\n").is_err());
+            assert!(shell_for(false, "K5", "k5", b"#!/bin/bash\nno section\n").is_err());
             let twice = [&script[..], &script[11..]].concat();
-            assert!(shell_for(false, &twice).is_err(), "two sections");
+            assert!(shell_for(false, "K5", "k5", &twice).is_err(), "two sections");
             let no_stand_in = b"x\n# >>> k5-bridge\nguard\n# <<< k5-bridge\n";
-            assert!(shell_for(false, no_stand_in).is_err(), "no stand-in");
+            assert!(shell_for(false, "K5", "k5", no_stand_in).is_err(), "no stand-in");
             // Several stand-in lines: all of them, in order, without the prefix.
             let two = b"a\n# >>> k5-bridge\nguard\n# k5-bridge stand-in: one\nx\n# k5-bridge stand-in: two\n# <<< k5-bridge\nb\n";
-            assert_eq!(String::from_utf8(shell_for(false, two).expect("two")).expect("utf8"), "a\none\ntwo\nb\n");
-            assert_eq!(shell_for(true, two).expect("k2"), two.to_vec());
-            assert_eq!(shell_for_this_brand(script).expect("this"), shell_for(SERVE, script).expect("same"));
+            assert_eq!(String::from_utf8(shell_for(false, "K2", "k2", two).expect("two")).expect("utf8"), "a\none\ntwo\nb\n");
+            assert_eq!(shell_for(true, "K5", "k5", two).expect("k2"), two.to_vec());
+            assert_eq!(
+                shell_for_this_brand(script).expect("this"),
+                shell_for(SERVE, crate::PRODUCT_NAME, crate::CLI_NAME, script).expect("same")
+            );
+        }
+
+        /// Each rule of the shell's words, line by line: the words a
+        /// person reads change, values, code, names and hosts stay.
+        #[test]
+        fn the_shell_s_words_in_a_brand() {
+            let w = |l: &str| shell_words(l, "K5", "k5");
+            for (from, to) in [
+                // Text: the product and the command.
+                ("echo \"Error: Cannot connect to K2.\" >&2", "echo \"Error: Cannot connect to K5.\" >&2"),
+                ("Usage: k2 mail send <to> (run k2 mail --help)", "Usage: k5 mail send <to> (run k5 mail --help)"),
+                ("print('K2\\x27s server: %s; k2 daemon status')", "print('K5\\x27s server: %s; k5 daemon status')"),
+                ("'...in its folders.\\nK2 kept it\\tk2 sessions'", "'...in its folders.\\nK5 kept it\\tk5 sessions'"),
+                ("the k2 CLI binary (K2 Connect, K2 Web)", "the k5 CLI binary (K5 Connect, K5 Web)"),
+                ("`k2` with sudo; agents create|k2 skills create", "`k5` with sudo; agents create|k5 skills create"),
+                ("_K2_CLI_NAME=k2", "_K2_CLI_NAME=k5"),
+                ("_K2_PRODUCT_NAME=K2", "_K2_PRODUCT_NAME=K5"),
+                ("_SF_PRODUCT=\"K2\"", "_SF_PRODUCT=\"K5\""),
+                ("[k2 compute] queued; done in K2.", "[k5 compute] queued; done in K5."),
+                // Names programs read, and hosts: left alone.
+                ("K2_TOKEN X-K2-Brand ~/.k2 .k2/ k2-daemon K2SO $k2 k2.dev acme.k2.dev", "same"),
+                // Values and code.
+                ("        off|custom|manager|k2|k2so) ;;", "same"),
+                ("    k2) shift ;;", "same"),
+                ("[--identity k2|standalone] --kind k1,k2|changes", "same"),
+                ("RuntimeDirectory=k2; scope=k2/host; local k2=\"$1/.k2\"", "same"),
+                ("const k2 = fromEnv(); if kind == \"k2\" or x == 'k2'", "same"),
+                ("chat id k2:principal:<id>, k2:owner, k2:<name>", "same"),
+                ("sed -n \"s/^\\(K2[A-Z0-9_]*\\)=.*/\\1/p\"; grep -E '^K2(SO)?_'", "same"),
+                ("echo \"Error: invalid mode '$m' (valid: off, custom, manager, k2)\" >&2", "same"),
+                // A line about the move keeps K2's names.
+                ("K2 is on this computer and K5 isn't set up yet", "same"),
+                ("k2 <verb>          also     k5 <verb>  (k2 keeps working)", "same"),
+                // ... but Sew's K5 Space is not the product.
+                ("Sew can lose the K5 Space and its rooms while K2", "Sew can lose the K5 Space and its rooms while K5"),
+                // The credits.
+                ("K2 is MIT-licensed open source. Ask K2.", "K5 is built on K2, which is MIT-licensed open source. Ask K5."),
+                ("Tauri with K2's patched wry; It is in K2's public repo", "same"),
+            ] {
+                let to = if to == "same" { from } else { to };
+                assert_eq!(w(from), to, "{from:?}");
+            }
+            // Line by line, every other byte kept; the default brand's names
+            // give the text itself.
+            let text = "#!/bin/bash\n# K2 CLI\n\necho k2\n";
+            assert_eq!(w(text), "#!/bin/bash\n# K5 CLI\n\necho k5\n");
+            assert_eq!(shell_words(text, "K2", "k2"), text);
+            // A brand's own names, whatever they are.
+            assert_eq!(shell_words("run k2 help in K2", "Globex Desk", "xy"), "run xy help in Globex Desk");
+            // shell_for: the stand-in, then the words.
+            let script = b"#!/bin/bash\n# K2 CLI\n# >>> k5-bridge\nguard\n# k5-bridge stand-in: echo \"K2 is here; use K5\"\n# <<< k5-bridge\necho k2\n";
+            assert_eq!(
+                String::from_utf8(shell_for(false, "K5", "k5", script).expect("k5")).expect("utf8"),
+                "#!/bin/bash\n# K5 CLI\necho \"K2 is here; use K5\"\necho k5\n"
+            );
+        }
+
+        /// The bite: a word the rule should change, left as it was, or a
+        /// value it should keep, changed, fails the check above.
+        #[test]
+        fn the_shell_s_words_bite() {
+            assert_ne!(shell_words("Usage: k2 mail", "K5", "k5"), "Usage: k2 mail");
+            assert_ne!(shell_words("off|custom|manager|k2)", "K5", "k5"), "off|custom|manager|k5)");
+        }
+
+        /// The Python twin (`scripts/brand/shell_words.py`, which
+        /// `scripts/build-cli.sh --brand` and `check-no-bash.py` use) makes
+        /// the same bytes from all of `cli/k2`, in any brand's build.
+        #[test]
+        fn the_shell_s_words_are_the_python_s() {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+            let cli = std::fs::read_to_string(root.join("cli/k2")).expect("cli/k2");
+            for (product, cli_name) in [("K5", "k5"), ("Globex Desk", "xy")] {
+                let mut py = std::process::Command::new("python3")
+                    .arg(root.join("scripts/brand/shell_words.py"))
+                    .args(["--names", product, cli_name])
+                    .stdin(std::process::Stdio::piped())
+                    .stdout(std::process::Stdio::piped())
+                    .spawn()
+                    .expect("run python3 scripts/brand/shell_words.py");
+                let mut stdin = py.stdin.take().expect("stdin");
+                let text = cli.clone();
+                let writer = std::thread::spawn(move || {
+                    use std::io::Write as _;
+                    stdin.write_all(text.as_bytes()).expect("write cli/k2");
+                });
+                let out = py.wait_with_output().expect("shell_words.py");
+                writer.join().expect("writer");
+                assert!(out.status.success(), "shell_words.py --names {product} {cli_name}");
+                let got = shell_words(&cli, product, cli_name);
+                let want = String::from_utf8(out.stdout).expect("utf8");
+                if got != want {
+                    let line = got.lines().zip(want.lines()).position(|(a, b)| a != b);
+                    panic!("Rust and Python differ for {product}/{cli_name}, first at line {line:?}");
+                }
+                assert_ne!(got, cli, "{product}: no word changed");
+            }
         }
 
         #[test]

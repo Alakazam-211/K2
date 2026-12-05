@@ -617,6 +617,10 @@ pub fn start_vm(
 /// Release `key`'s VM once its unit and processes are gone (under the VM
 /// lock; the caller writes the lease file).
 fn release_locked(h: &VmHost, leases: &mut VmLeaseFile, key: &str) -> Result<VmRelease, AdminRefusal> {
+    // Another live VM with this VM's tap name (a hash clash; that start was
+    // refused, but a `none` VM may share it): its network is not ours to
+    // take down.
+    let shared = name_taken(key, leases.leases.values().filter(|o| !o.released).map(|o| o.key.as_str())).is_some();
     let Some((i, l)) = leases.live(key) else {
         return Ok(VmRelease::Released { notes: vec![] });
     };
@@ -644,7 +648,9 @@ fn release_locked(h: &VmHost, leases: &mut VmLeaseFile, key: &str) -> Result<VmR
             });
         }
     }
-    h.net.down(key).map_err(|e| refuse(code::FAILED, format!("the VM's network: {e}")))?;
+    if !shared {
+        h.net.down(key).map_err(|e| refuse(code::FAILED, format!("the VM's network: {e}")))?;
+    }
     let notes = vmdisk::teardown(&h.cfg.data_dir, key, &l.kept_sized(), ids, h.quota).map_err(|e| refuse(code::FAILED, e))?;
     // The volume frees deleted blocks in the background (see
     // VmQuota::held): the ids stay leased until it has. Never cleared
@@ -840,7 +846,8 @@ pub fn refresh_net(h: &VmHost, net: &SystemNet) -> Vec<String> {
     let _held = vm_lock().lock().unwrap_or_else(|e| e.into_inner());
     let leases = match read_leases_checked(&h.state_dir.join(LEASE_FILE), &h.jail_base(), h.probe) {
         Ok(l) => l,
-        Err(e) => return vec![format!("VM leases: {e}")],
+        // Blind: close everything until the leases can be read.
+        Err(e) => return super::vmnethost::close_all(&net.state_dir, net.plan.as_ref().map(|p| p.uplink.as_str()), &format!("the VM leases: {e}")),
     };
     let live: Vec<(String, u32)> = leases.leases.iter().filter(|(_, l)| !l.released).map(|(i, l)| (l.key.clone(), *i)).collect();
     super::vmnethost::refresh(net, &live)
@@ -955,6 +962,15 @@ impl super::exec::Executor {
         }
     }
 
+    /// The VMs' network with no usable config: it can still close.
+    fn system_net_none(&self) -> SystemNet {
+        SystemNet {
+            plan: None,
+            state_dir: self.paths.state_dir.clone(),
+            link: super::vmnethost::tap_argvs,
+        }
+    }
+
     /// May VMs here get `public` now?
     pub(crate) fn vm_net_ready(&self, cfg: &MicroVmConfig) -> Result<(), String> {
         if !cfg!(target_os = "linux") {
@@ -1050,9 +1066,19 @@ impl super::exec::Executor {
 /// crash or a reboot left behind. Logs every line.
 pub fn recover_on_start(e: &super::exec::Executor) {
     root_started_at(e.now());
-    let Ok(cfg) = e.microvm_cfg() else { return };
+    // Closed first (the Steward on 8f): what a root before this one left
+    // open routes nothing until its tables are vouched for again.
+    let cfg = e.microvm_cfg();
+    let net = match &cfg {
+        Ok(c) => e.system_net(c),
+        Err(_) => e.system_net_none(),
+    };
+    for line in super::vmnethost::close_all(&net.state_dir, net.plan.as_ref().map(|p| p.uplink.as_str()), "root start") {
+        crate::nlog!("admin executor: {line}");
+    }
+    let Ok(cfg) = cfg else { return };
     // The host table before anything could turn forwarding on.
-    let uplink = e.system_net(&cfg).plan.map(|p| p.uplink);
+    let uplink = net.plan.as_ref().map(|p| p.uplink.clone());
     if let Some(u) = &uplink {
         for line in super::vmnethost::at_root_start(u) {
             crate::nlog!("admin executor: {line}");
@@ -1062,6 +1088,10 @@ pub fn recover_on_start(e: &super::exec::Executor) {
         crate::nlog!("admin executor: {line}");
     }
     if uplink.is_some() {
+        // Reopen each live VM's network after a good reload, then watch.
+        for line in e.with_vm_host(&cfg, |h| refresh_net(h, &net)) {
+            crate::nlog!("admin executor: {line}");
+        }
         spawn_net_watch(e);
     }
     if !recovery_waiting(&cfg.data_dir) {
@@ -1091,8 +1121,18 @@ fn spawn_net_watch(e: &super::exec::Executor) {
         let events = super::vmnethost::NetEvents::open();
         loop {
             events.wait(Duration::from_secs(super::vmnethost::WATCH_SECS));
-            let Ok(cfg) = e.microvm_cfg() else { continue };
-            let net = e.system_net(&cfg);
+            // First, without the VM lock (a start can hold it through a
+            // long disk prepare): close everything if a VM tap can't be
+            // vouched for, the config unreadable included.
+            let cfg = e.microvm_cfg();
+            let net = match &cfg {
+                Ok(c) => e.system_net(c),
+                Err(_) => e.system_net_none(),
+            };
+            for line in super::vmnethost::guard(&net) {
+                crate::nlog!("admin executor: {line}");
+            }
+            let Ok(cfg) = cfg else { continue };
             for line in e.with_vm_host(&cfg, |h| refresh_net(h, &net)) {
                 crate::nlog!("admin executor: {line}");
             }

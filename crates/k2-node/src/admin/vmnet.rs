@@ -323,9 +323,13 @@ pub fn remove_vm_table(key: &str) -> Result<String, String> {
 }
 
 /// Is `name` an interface name the rules can carry as is: 1 to 15 of
-/// `a-z A-Z 0-9 . _ -`, no wildcard.
+/// `a-z A-Z 0-9 . _ -`, no wildcard, and not a name `/proc/sys/net/*/conf`
+/// keeps for something else (`all` would turn on every interface's
+/// forwarding; `.` and `..` are paths).
 pub fn valid_ifname(name: &str) -> bool {
-    (1..=IFNAME_MAX).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+    (1..=IFNAME_MAX).contains(&name.len())
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+        && ![".", "..", "all", "default"].contains(&name)
 }
 
 /// The host's own table (K2 Web and the Steward, m_aUi3sXAQtf,
@@ -479,7 +483,17 @@ mod tests {
         assert!(VmNet { new_per_sec: 0, ..net() }.names().is_err());
         assert!(VmNet { max_flows: 1 << 20, ..net() }.names().is_err());
         assert!(remove_vm_table("../x").is_err());
-        for bad in ["", "k2v*", "eno1\" accept", "a-very-long-ifname", "k2vf29c4549775c"] {
+        for bad in [
+            "",
+            "k2v*",
+            "eno1\" accept",
+            "a-very-long-ifname",
+            "k2vf29c4549775c",
+            ".",
+            "..",
+            "all",
+            "default",
+        ] {
             assert!(host_table(bad).is_err(), "{bad:?}");
         }
         let h = host_table("eno1").unwrap();

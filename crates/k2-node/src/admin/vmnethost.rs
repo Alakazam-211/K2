@@ -14,14 +14,24 @@
 //! the kernel forwards what arrives on an interface with it on), never
 //! the global `ip_forward`, which stays 0.
 //!
-//! **Fail closed.** If a table of ours disappears while forwarding is on
-//! (a `flush ruleset`: Ubuntu's own `nftables.service` starts with one), a
-//! VM's packets would meet no rules of ours. The watch ([`NetEvents`],
-//! [`refresh`]) wakes on every nftables table change and every address
-//! change (netlink), and every [`WATCH_SECS`] regardless: a missing table
-//! turns forwarding off on the uplink and every VM tap first, says so
-//! loudly, reloads the tables, then turns forwarding back on. A changed
-//! host address re-renders every VM table (each an atomic replace).
+//! **Fail closed** (the Steward on 8f, m_CvPIoCojEX). If a table of
+//! ours disappears (a `flush ruleset`: Ubuntu's own `nftables.service`
+//! starts with one), a VM's packets would meet no rules of ours, and with
+//! its `to_host` drop gone the guest could reach the host itself by its
+//! gateway. So [`close_all`] turns forwarding off on the uplink and every
+//! VM tap AND takes every VM tap's link down; a tap comes back up only
+//! after a good reload of the host table and its own. The watch
+//! ([`NetEvents`]) wakes on every nftables table change and address
+//! change (netlink), and every [`WATCH_SECS`] regardless. Each tick first
+//! runs [`guard`] without the VM lock, so a start's long disk prepare
+//! can't blind it: a missing table, unreadable tables or no valid config
+//! closes everything. Then [`refresh`] under the lock reloads and reopens
+//! (an unreadable lease file closes everything too). Root start closes
+//! everything before its recovery, then reopens each live VM. A VM tap
+//! with no live lease stays down until the sweep. A changed host address
+//! re-renders every VM table (each an atomic replace). The VM range's own
+//! addresses (the taps' gateways) don't count as a change, so one VM's
+//! start or stop leaves the others' rate and flow state alone.
 //!
 //! **Ready** ([`net_ready`]) offers `public` only with a valid
 //! `[microvm.net]` (infra required, the pinned pool home inside it), the
@@ -306,18 +316,21 @@ fn strs(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
 }
 
-/// `ip` argv: a persistent tap the VM's VMM (uid and gid) may attach to.
+/// `ip` argv: a persistent tap only the VM's VMM uid may attach to (no
+/// group: the frame worker shares the VM's gid).
 pub fn tap_argvs(tap: &str, uids: VmUids) -> Vec<Vec<String>> {
-    let (u, g) = (uids.vmm.to_string(), uids.gid.to_string());
-    vec![strs(&["tuntap", "add", "dev", tap, "mode", "tap", "user", &u, "group", &g])]
+    let u = uids.vmm.to_string();
+    vec![strs(&["tuntap", "add", "dev", tap, "mode", "tap", "user", &u])]
 }
 
-/// `ip` argv: the tap's gateway address (its /30), then link up.
-pub fn addr_argvs(tap: &str, gateway: Ipv4Addr) -> Vec<Vec<String>> {
-    vec![
-        strs(&["addr", "add", &format!("{gateway}/30"), "dev", tap]),
-        strs(&["link", "set", "dev", tap, "up"]),
-    ]
+/// `ip` argv: the tap's gateway address (its /30).
+pub fn addr_argv(tap: &str, gateway: Ipv4Addr) -> Vec<String> {
+    strs(&["addr", "add", &format!("{gateway}/30"), "dev", tap])
+}
+
+/// `ip` argv: a link up or down.
+pub fn link_argv(tap: &str, up: bool) -> Vec<String> {
+    strs(&["link", "set", "dev", tap, if up { "up" } else { "down" }])
 }
 
 /// `ip` argv: the tap gone.
@@ -332,7 +345,8 @@ fn conf(v: &str, ifname: &str, what: &str) -> PathBuf {
 
 /// The tap's sysctls, set before its address and link up (the Steward's
 /// point 4): no IPv6 on it at all (so no link-local address either), no
-/// proxy ARP, no redirects either way, no source routes. Its forwarding
+/// proxy ARP, no redirects either way, no source routes, and ARP answers
+/// and announcements only for the tap's own address. Its forwarding
 /// is turned on last, after its table.
 pub fn tap_sysctls(tap: &str) -> Vec<(PathBuf, &'static str)> {
     vec![
@@ -341,6 +355,8 @@ pub fn tap_sysctls(tap: &str) -> Vec<(PathBuf, &'static str)> {
         (conf("ipv4", tap, "accept_redirects"), "0"),
         (conf("ipv4", tap, "send_redirects"), "0"),
         (conf("ipv4", tap, "accept_source_route"), "0"),
+        (conf("ipv4", tap, "arp_ignore"), "1"),
+        (conf("ipv4", tap, "arp_announce"), "2"),
         (conf("ipv4", tap, "forwarding"), "0"),
     ]
 }
@@ -530,7 +546,10 @@ pub fn at_root_start(uplink: &str) -> Vec<String> {
         Ok(_) => {}
     }
     match host_table(uplink).and_then(|s| nft_load(&s)) {
-        Ok(()) => vec![format!("VM network: {HOST_TABLE} loaded (forward policy drop; only k2v* <-> {uplink})")],
+        Ok(()) => vec![format!(
+            "VM network: {HOST_TABLE} loaded (forward policy drop; only k2v* <-> {uplink}). Any other forwarding added later \
+             (Docker, libvirt, WireGuard) is dropped by it too"
+        )],
         Err(e) => vec![format!("VM network: {HOST_TABLE}: {e}; VMs get network none")],
     }
 }
@@ -560,15 +579,9 @@ impl SystemNet {
         if !vm_taps_now().is_empty() {
             return Ok(());
         }
-        let mut ups = BTreeSet::new();
-        if let Ok(u) = std::fs::read_to_string(self.uplink_file()) {
-            ups.insert(u.trim().to_string());
-        }
-        if let Some(p) = &self.plan {
-            ups.insert(p.uplink.clone());
-        }
+        let ups = uplinks(&self.state_dir, self.plan.as_ref().map(|p| p.uplink.as_str()));
         let mut errs = Vec::new();
-        for u in ups.iter().filter(|u| valid_ifname(u) && !u.starts_with("k2v")) {
+        for u in &ups {
             if forwarding_path(u).exists() {
                 if let Err(e) = write_sysctl(&forwarding_path(u), "0") {
                     errs.push(e);
@@ -585,7 +598,7 @@ impl SystemNet {
 
     fn up_steps(&self, key: &str, index: u32, uids: VmUids) -> Result<(), String> {
         let p = self.plan()?;
-        let n = p.vm(key, index, host_addrs_now());
+        let n = p.vm(key, index, blockable_addrs(p));
         let names = n.names()?;
         let script = vm_table(&n)?;
         if links_now().contains(&names.tap) {
@@ -597,10 +610,10 @@ impl SystemNet {
         for (path, v) in tap_sysctls(&names.tap) {
             write_sysctl(&path, v)?;
         }
-        for a in addr_argvs(&names.tap, names.gateway) {
-            ip(&a)?;
-        }
+        ip(&addr_argv(&names.tap, names.gateway))?;
+        // Its table before its link is up: never a moment without its rules.
         nft_load(&script)?;
+        ip(&link_argv(&names.tap, true))?;
         self.uplink_on(&p.uplink)?;
         write_sysctl(&forwarding_path(&names.tap), "1")
     }
@@ -621,11 +634,15 @@ impl VmNetHost for SystemNet {
         if links_now().contains(&tap) {
             let _ = write_sysctl(&forwarding_path(&tap), "0");
             if let Err(e) = ip(&del_argv(&tap)) {
+                // The tap stays, so its table stays too (and its link down).
+                let _ = ip(&link_argv(&tap, false));
                 errs.push(e);
             }
         }
-        if let Err(e) = remove_vm_table(key).and_then(|s| nft_load(&s)) {
-            errs.push(e);
+        if !links_now().contains(&tap) {
+            if let Err(e) = remove_vm_table(key).and_then(|s| nft_load(&s)) {
+                errs.push(e);
+            }
         }
         if let Err(e) = self.uplink_off_if_idle() {
             errs.push(e);
@@ -672,30 +689,140 @@ fn rendered() -> &'static Mutex<Option<Vec<IpAddr>>> {
     R.get_or_init(Default::default)
 }
 
+/// Is interface `name` administratively up?
+fn link_up_now(name: &str) -> bool {
+    std::fs::read_to_string(Path::new("/sys/class/net").join(name).join("flags"))
+        .ok()
+        .and_then(|f| u32::from_str_radix(f.trim().trim_start_matches("0x"), 16).ok())
+        .is_some_and(|f| f & 1 != 0)
+}
+
+fn forwarding_on(name: &str) -> bool {
+    read_sysctl(&forwarding_path(name)).is_ok_and(|v| v == "1")
+}
+
+/// The uplinks root may have turned forwarding on for: the noted one and
+/// the config's.
+fn uplinks(state_dir: &Path, plan_uplink: Option<&str>) -> BTreeSet<String> {
+    let mut ups = BTreeSet::new();
+    if let Ok(u) = std::fs::read_to_string(state_dir.join(UPLINK_FILE)) {
+        ups.insert(u.trim().to_string());
+    }
+    if let Some(u) = plan_uplink {
+        ups.insert(u.to_string());
+    }
+    ups.retain(|u| valid_ifname(u) && !u.starts_with("k2v"));
+    ups
+}
+
+/// Fail closed (the Steward on 8f, m_CvPIoCojEX): forwarding off on the
+/// uplink and every VM tap, and every VM tap's link down, so a guest
+/// reaches nothing, not even the host by its gateway, while its table
+/// can't be vouched for. Lines to log, only if something was open.
+pub fn close_all(state_dir: &Path, plan_uplink: Option<&str>, why: &str) -> Vec<String> {
+    let taps = vm_taps_now();
+    let ups = uplinks(state_dir, plan_uplink);
+    let was_open = taps.iter().any(|t| link_up_now(t) || forwarding_on(t)) || ups.iter().any(|u| forwarding_on(u));
+    let mut errs = Vec::new();
+    for u in &ups {
+        if forwarding_path(u).exists() {
+            if let Err(e) = write_sysctl(&forwarding_path(u), "0") {
+                errs.push(e);
+            }
+        }
+    }
+    for t in &taps {
+        let _ = write_sysctl(&forwarding_path(t), "0");
+        if let Err(e) = ip(&link_argv(t, false)) {
+            errs.push(e);
+        }
+    }
+    let mut out = Vec::new();
+    if was_open {
+        let ups = if ups.is_empty() {
+            "no uplink".to_string()
+        } else {
+            ups.into_iter().collect::<Vec<_>>().join(", ")
+        };
+        out.push(format!(
+            "VM network: CLOSED ({why}): forwarding off on {ups} and {} VM tap(s) down until a good reload",
+            taps.len()
+        ));
+    }
+    if !errs.is_empty() {
+        out.push(format!("VM network: closing: {}", errs.join("; ")));
+    }
+    out
+}
+
+/// Tables a set of VM taps needs and `tables` lacks (the host table too).
+fn missing_tables<'a>(taps: impl IntoIterator<Item = &'a String>, tables: &BTreeSet<String>) -> Vec<String> {
+    let mut m: Vec<String> = std::iter::once(HOST_TABLE.to_string())
+        .chain(taps.into_iter().cloned())
+        .filter(|t| !tables.contains(t))
+        .collect();
+    m.sort();
+    m
+}
+
+/// The watch's first look, before the VM lock (so a long start can't
+/// blind it): is every VM tap there covered by its table and the host
+/// table? If that can't be checked or isn't so, close everything.
+pub fn guard(net: &SystemNet) -> Vec<String> {
+    let taps = vm_taps_now();
+    if taps.is_empty() {
+        return vec![];
+    }
+    let why = match (&net.plan, tables_now()) {
+        (None, _) => Some("no valid [microvm.net]".to_string()),
+        (_, Err(e)) => Some(format!("the tables can't be read: {e}")),
+        (Some(_), Ok(t)) => {
+            let m = missing_tables(&taps, &t);
+            (!m.is_empty()).then(|| format!("LOST: table(s) {} gone (a flush ruleset?)", m.join(", ")))
+        }
+    };
+    match why {
+        Some(w) => close_all(&net.state_dir, net.plan.as_ref().map(|p| p.uplink.as_str()), &w),
+        None => vec![],
+    }
+}
+
+/// A live VM's network as the watch finds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TapState {
+    pub tap: String,
+    pub table: bool,
+    pub up: bool,
+    pub forwarding: bool,
+}
+
 /// What the watch must do. Pure.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Fix {
     Nothing,
-    /// A table is gone: forwarding off first, reload, forwarding on.
-    Reload {
+    /// A table is gone: close everything, reload, then reopen.
+    CloseAndReload {
         missing: Vec<String>,
     },
+    /// Closed (a root start, an earlier failure): reload, then reopen.
+    Reopen,
     /// The host's addresses changed: re-render the VM tables.
     Rerender,
 }
 
-/// `taps`: the live VMs' taps that exist; `tables`: the inet tables now.
-pub fn fix_for(taps: &[String], tables: &BTreeSet<String>, addrs_changed: bool) -> Fix {
-    if taps.is_empty() {
+pub fn fix_for(vms: &[TapState], host_table: bool, uplink_forwarding: bool, addrs_changed: bool) -> Fix {
+    if vms.is_empty() {
         return Fix::Nothing;
     }
-    let mut missing: Vec<String> = std::iter::once(HOST_TABLE.to_string())
-        .chain(taps.iter().cloned())
-        .filter(|t| !tables.contains(t))
-        .collect();
+    let mut missing: Vec<String> = vms.iter().filter(|v| !v.table).map(|v| v.tap.clone()).collect();
+    if !host_table {
+        missing.push(HOST_TABLE.to_string());
+    }
     missing.sort();
     if !missing.is_empty() {
-        Fix::Reload { missing }
+        Fix::CloseAndReload { missing }
+    } else if !uplink_forwarding || vms.iter().any(|v| !v.up || !v.forwarding) {
+        Fix::Reopen
     } else if addrs_changed {
         Fix::Rerender
     } else {
@@ -703,30 +830,63 @@ pub fn fix_for(taps: &[String], tables: &BTreeSet<String>, addrs_changed: bool) 
     }
 }
 
-/// The watch's tick (under the VM lock): `live` is every live lease's key
+/// The host's addresses the VM tables block: all but the VM range's (the
+/// taps' gateways, blocked as the range already), so a VM's start or stop
+/// doesn't re-render (and reset the limits of) every other VM's table.
+fn blockable_addrs(p: &NetPlan) -> Vec<IpAddr> {
+    host_addrs_now().into_iter().filter(|a| !p.vm_range.contains(*a)).collect()
+}
+
+/// The watch's tick under the VM lock: `live` is every live lease's key
 /// and index. Lines to log.
 pub fn refresh(net: &SystemNet, live: &[(String, u32)]) -> Vec<String> {
-    let Some(p) = &net.plan else { return vec![] };
+    let Some(p) = &net.plan else {
+        return close_all(&net.state_dir, None, "no valid [microvm.net]");
+    };
+    let mut out = Vec::new();
     let links = links_now();
     let vms: Vec<(String, u32, String)> = live
         .iter()
         .map(|(k, i)| (k.clone(), *i, tap_name(k)))
         .filter(|(_, _, t)| links.contains(t))
         .collect();
-    if vms.is_empty() {
-        return match net.uplink_off_if_idle() {
-            Ok(()) => vec![],
-            Err(e) => vec![format!("VM network: the uplink's forwarding: {e}")],
-        };
+    // A VM tap with no live lease routes nothing until the sweep takes it.
+    for t in vm_taps_now().iter().filter(|t| !vms.iter().any(|v| &v.2 == *t)) {
+        if link_up_now(t) || forwarding_on(t) {
+            let _ = write_sysctl(&forwarding_path(t), "0");
+            let _ = ip(&link_argv(t, false));
+            out.push(format!("VM network: tap {t} has no live VM; down until the sweep"));
+        }
     }
-    let addrs = host_addrs_now();
-    let changed = rendered().lock().unwrap_or_else(|e| e.into_inner()).as_ref() != Some(&addrs);
+    if vms.is_empty() {
+        for u in uplinks(&net.state_dir, Some(&p.uplink)) {
+            if forwarding_on(&u) {
+                match write_sysctl(&forwarding_path(&u), "0") {
+                    Ok(()) => out.push(format!("VM network: no live VM tap; forwarding off on {u}")),
+                    Err(e) => out.push(format!("VM network: {e}")),
+                }
+            }
+        }
+        return out;
+    }
     let tables = match tables_now() {
         Ok(t) => t,
-        Err(e) => return vec![format!("VM network: {e}")],
+        Err(e) => {
+            out.extend(close_all(&net.state_dir, Some(&p.uplink), &format!("the tables can't be read: {e}")));
+            return out;
+        }
     };
-    let taps: Vec<String> = vms.iter().map(|v| v.2.clone()).collect();
-    let mut out = Vec::new();
+    let addrs = blockable_addrs(p);
+    let changed = rendered().lock().unwrap_or_else(|e| e.into_inner()).as_ref() != Some(&addrs);
+    let states: Vec<TapState> = vms
+        .iter()
+        .map(|(_, _, t)| TapState {
+            tap: t.clone(),
+            table: tables.contains(t),
+            up: link_up_now(t),
+            forwarding: forwarding_on(t),
+        })
+        .collect();
     let load_all = |out: &mut Vec<String>| {
         let mut ok = true;
         for (k, i, _) in &vms {
@@ -737,7 +897,32 @@ pub fn refresh(net: &SystemNet, live: &[(String, u32)]) -> Vec<String> {
         }
         ok
     };
-    match fix_for(&taps, &tables, changed) {
+    let reopen = |out: &mut Vec<String>| {
+        if let Err(e) = host_table(&p.uplink).and_then(|s| nft_load(&s)) {
+            out.push(format!("VM network: reload {HOST_TABLE}: {e}"));
+            out.extend(close_all(&net.state_dir, Some(&p.uplink), "a reload failed"));
+            return;
+        }
+        if !load_all(out) {
+            out.extend(close_all(&net.state_dir, Some(&p.uplink), "a reload failed"));
+            return;
+        }
+        *rendered().lock().unwrap_or_else(|e| e.into_inner()) = Some(addrs.clone());
+        // Only now: links up, the uplink's forwarding, each tap's.
+        let on = vms
+            .iter()
+            .try_for_each(|(_, _, t)| ip(&link_argv(t, true)))
+            .and_then(|()| net.uplink_on(&p.uplink))
+            .and_then(|()| vms.iter().try_for_each(|(_, _, t)| write_sysctl(&forwarding_path(t), "1")));
+        match on {
+            Ok(()) => out.push(format!("VM network: tables loaded; {} VM tap(s) up, forwarding on via {}", vms.len(), p.uplink)),
+            Err(e) => {
+                out.push(format!("VM network: reopening: {e}"));
+                out.extend(close_all(&net.state_dir, Some(&p.uplink), "reopening failed"));
+            }
+        }
+    };
+    match fix_for(&states, tables.contains(HOST_TABLE), forwarding_on(&p.uplink), changed) {
         Fix::Nothing => {}
         Fix::Rerender => {
             if load_all(&mut out) {
@@ -745,37 +930,14 @@ pub fn refresh(net: &SystemNet, live: &[(String, u32)]) -> Vec<String> {
                 out.push(format!("VM network: the host's addresses changed; {} VM table(s) re-rendered", vms.len()));
             }
         }
-        Fix::Reload { missing } => {
-            // Forwarding off first: until the tables are back, nothing routes.
-            for t in std::iter::once(p.uplink.as_str()).chain(taps.iter().map(String::as_str)) {
-                let _ = write_sysctl(&forwarding_path(t), "0");
-            }
-            out.push(format!(
-                "VM network: LOST: table(s) {} disappeared while forwarding was on (a flush ruleset?); forwarding is off on {} and every VM tap until they are reloaded",
-                missing.join(", "),
-                p.uplink
-            ));
-            let host = host_table(&p.uplink).and_then(|s| nft_load(&s));
-            if let Err(e) = &host {
-                out.push(format!("VM network: reload {HOST_TABLE}: {e}; forwarding stays off"));
-            } else if load_all(&mut out) {
-                *rendered().lock().unwrap_or_else(|e| e.into_inner()) = Some(addrs.clone());
-                let on = write_sysctl(&forwarding_path(&p.uplink), "1").and_then(|()| taps.iter().try_for_each(|t| write_sysctl(&forwarding_path(t), "1")));
-                match on {
-                    Ok(()) => out.push("VM network: tables reloaded; forwarding back on".into()),
-                    Err(e) => out.push(format!("VM network: forwarding back on: {e}")),
-                }
-            } else {
-                out.push("VM network: a VM table didn't reload; forwarding stays off".into());
-            }
+        Fix::CloseAndReload { missing } => {
+            let why = format!("LOST: table(s) {} gone (a flush ruleset?)", missing.join(", "));
+            out.extend(close_all(&net.state_dir, Some(&p.uplink), &why));
+            reopen(&mut out);
         }
+        Fix::Reopen => reopen(&mut out),
     }
     out
-}
-
-/// Note the addresses VM tables were rendered with at a start.
-pub fn note_rendered(addrs: Vec<IpAddr>) {
-    *rendered().lock().unwrap_or_else(|e| e.into_inner()) = Some(addrs);
 }
 
 /// Wakes the watch on nftables table changes and address changes
@@ -947,6 +1109,9 @@ mod tests {
                     .unwrap_or_default(),
             ),
             "refresh" => refresh(&net, &[(key.clone(), index)]),
+            "guard" => guard(&net),
+            "guard-blind" => guard(&SystemNet { plan: None, ..net }),
+            "close" => close_all(&net.state_dir, Some(&plan.uplink), "root start"),
             "ready" => vec![format!("{:?}", net_ready(Some(&cfg), slots, &facts_now()).map(|_| "public offered"))],
             "wake" => {
                 let ev = NetEvents::open();
@@ -1141,26 +1306,14 @@ mod tests {
         };
         assert_eq!(
             tap_argvs("k2vf29c4549775c", u),
-            vec![strs(&[
-                "tuntap",
-                "add",
-                "dev",
-                "k2vf29c4549775c",
-                "mode",
-                "tap",
-                "user",
-                "2000000001",
-                "group",
-                "2000000000"
-            ])]
+            vec![strs(&["tuntap", "add", "dev", "k2vf29c4549775c", "mode", "tap", "user", "2000000001"])]
         );
         assert_eq!(
-            addr_argvs("k2vf29c4549775c", "10.213.0.21".parse().unwrap()),
-            vec![
-                strs(&["addr", "add", "10.213.0.21/30", "dev", "k2vf29c4549775c"]),
-                strs(&["link", "set", "dev", "k2vf29c4549775c", "up"])
-            ]
+            addr_argv("k2vf29c4549775c", "10.213.0.21".parse().unwrap()),
+            strs(&["addr", "add", "10.213.0.21/30", "dev", "k2vf29c4549775c"])
         );
+        assert_eq!(link_argv("k2vf29c4549775c", true), strs(&["link", "set", "dev", "k2vf29c4549775c", "up"]));
+        assert_eq!(link_argv("k2vf29c4549775c", false), strs(&["link", "set", "dev", "k2vf29c4549775c", "down"]));
         assert_eq!(del_argv("k2vf29c4549775c"), strs(&["link", "del", "dev", "k2vf29c4549775c"]));
         let s: Vec<String> = tap_sysctls("k2vf29c4549775c").iter().map(|(p, v)| format!("{}={v}", p.display())).collect();
         assert_eq!(
@@ -1171,6 +1324,8 @@ mod tests {
                 "/proc/sys/net/ipv4/conf/k2vf29c4549775c/accept_redirects=0",
                 "/proc/sys/net/ipv4/conf/k2vf29c4549775c/send_redirects=0",
                 "/proc/sys/net/ipv4/conf/k2vf29c4549775c/accept_source_route=0",
+                "/proc/sys/net/ipv4/conf/k2vf29c4549775c/arp_ignore=1",
+                "/proc/sys/net/ipv4/conf/k2vf29c4549775c/arp_announce=2",
                 "/proc/sys/net/ipv4/conf/k2vf29c4549775c/forwarding=0",
             ]
         );
@@ -1178,23 +1333,32 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_table_turns_forwarding_off_before_anything_else() {
-        let t = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<BTreeSet<String>>();
-        let taps = vec!["k2vf29c4549775c".to_string()];
-        assert_eq!(fix_for(&[], &t(&[]), true), Fix::Nothing, "no VM: nothing to guard");
-        assert_eq!(fix_for(&taps, &t(&[HOST_TABLE, "k2vf29c4549775c"]), false), Fix::Nothing);
-        assert_eq!(fix_for(&taps, &t(&[HOST_TABLE, "k2vf29c4549775c"]), true), Fix::Rerender);
+    fn a_lost_table_closes_everything_and_a_closed_vm_reopens_only_by_a_reload() {
+        let ok = |t: &str| TapState {
+            tap: t.into(),
+            table: true,
+            up: true,
+            forwarding: true,
+        };
+        let a = "k2vf29c4549775c";
+        assert_eq!(fix_for(&[], false, false, true), Fix::Nothing, "no VM: nothing to guard");
+        assert_eq!(fix_for(&[ok(a)], true, true, false), Fix::Nothing);
+        assert_eq!(fix_for(&[ok(a)], true, true, true), Fix::Rerender);
         assert_eq!(
-            fix_for(&taps, &t(&["k2_host_fw"]), false),
-            Fix::Reload {
-                missing: vec!["k2vf29c4549775c".into(), HOST_TABLE.into()]
+            fix_for(&[TapState { table: false, ..ok(a) }], false, true, false),
+            Fix::CloseAndReload {
+                missing: vec![a.into(), HOST_TABLE.into()]
             }
         );
         assert_eq!(
-            fix_for(&taps, &t(&["k2vf29c4549775c"]), true),
-            Fix::Reload {
+            fix_for(&[ok(a)], false, true, true),
+            Fix::CloseAndReload {
                 missing: vec![HOST_TABLE.into()]
             }
         );
+        // Closed (a root start; a failed reload): tables there, links down.
+        assert_eq!(fix_for(&[TapState { up: false, ..ok(a) }], true, true, false), Fix::Reopen);
+        assert_eq!(fix_for(&[TapState { forwarding: false, ..ok(a) }], true, true, false), Fix::Reopen);
+        assert_eq!(fix_for(&[ok(a)], true, false, false), Fix::Reopen);
     }
 }

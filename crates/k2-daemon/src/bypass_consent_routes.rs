@@ -3,7 +3,9 @@
 //!
 //! - `GET /cli/agent-access/bypass-consent?workspace=<w>`: the workspace's
 //!   accept (`accepted`, `by`, `at`), its tool, and whether this caller may
-//!   change it (`canDecide`). A Member login reads it (the route floor).
+//!   change it (`canDecide`). The owner token or a Member, Admin or Owner
+//!   login reads it (the route floor, checked here again with the login's
+//!   current role); a Voice & Chat only login is 403 `role_required`.
 //! - `POST /cli/agent-access/bypass-consent/accept {workspace}`: record the
 //!   caller's accept (Claude). Its next Claude spawn carries
 //!   `--settings <const>` (`k2_core::cli_folder_trust::bypass_consent`).
@@ -88,6 +90,23 @@ fn person_at_floor(caller: &Caller) -> Result<String, CliResponse> {
     }
 }
 
+/// A login at the state's floor: Member, Admin or Owner, by its current
+/// role. A Voice & Chat only login (or one gone): 403 `role_required`.
+fn member_or_above(username: &str) -> Result<(), CliResponse> {
+    use k2_core::connect_users::Role;
+    match k2_core::connect_users::role_for_user(username) {
+        Some(r) if r >= Role::Member => Ok(()),
+        other => Err(refused(
+            "403 Forbidden",
+            "role_required",
+            format!(
+                "this needs a member login on this server; you are signed in as {}",
+                other.map(|r| r.as_wire()).unwrap_or("unknown")
+            ),
+        )),
+    }
+}
+
 fn wrong_credential() -> CliResponse {
     refused(
         "403 Forbidden",
@@ -150,7 +169,19 @@ pub fn handle(is_post: bool, path: &str, caller: &Caller, body: &[u8], params: &
                 return CliResponse::method_not_allowed();
             }
             match caller {
-                Caller::Owner | Caller::Login { .. } => {}
+                Caller::Owner => {}
+                // Who sees a workspace: K2 has no per-workspace rule for
+                // logins; a Member and above reaches every workspace through
+                // the Member routes (the workspace list, the Agent tab's
+                // switches in `projects/list`), and a Voice & Chat only login
+                // reaches none of them (`route_policy`'s Member floor;
+                // `connect_users::Shares`). The same floor again here, with
+                // the login's current role.
+                Caller::Login { username } => {
+                    if let Err(r) = member_or_above(username) {
+                        return r;
+                    }
+                }
                 Caller::Invalid => return refused("403 Forbidden", "invalid_token", "invalid or missing token"),
                 _ => return wrong_credential(),
             }

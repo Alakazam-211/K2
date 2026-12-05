@@ -165,3 +165,33 @@ fn the_writes_are_post_only_and_need_a_workspace() {
     assert_eq!((s.as_str(), v["error"]["code"].as_str()), ("404 Not Found", Some("workspace_not_found")), "{v}");
     let _ = handle;
 }
+
+/// Who may read a workspace's who-accepted line: the logins that see the
+/// workspace. K2 has no per-workspace rule for logins (a Member and above
+/// reaches every workspace), so the one login that can't see it is a Voice
+/// & Chat only one: refused by the route's Member floor and again here,
+/// and its body says nothing of the accept.
+#[test]
+fn a_login_that_cant_see_the_workspace_never_reads_who_accepted() {
+    let e = env();
+    let (id, handle) = workspace(&e, "bpv");
+    bypass_consent::accept(&id, "rosa").expect("accept");
+    let voice = login("bpvoice", Role::VoiceChat);
+    let (s, v) = call(STATE_PATH, &voice, &handle);
+    assert_eq!((s.as_str(), v["error"]["code"].as_str()), ("403 Forbidden", Some("role_required")), "{v}");
+    let body = v.to_string();
+    assert!(!body.contains("rosa") && v.get("accepted").is_none() && v.get("by").is_none(), "nothing of the accept: {v}");
+    for path in [ACCEPT_PATH, ASK_AGAIN_PATH] {
+        let (s, _) = call(path, &voice, &handle);
+        assert_eq!(s, "403 Forbidden", "{path}");
+    }
+    assert_eq!(bypass_consent::read(&id).unwrap().map(|r| r.by), Some("rosa".to_string()), "unchanged");
+    // The route's floor refuses that login before the handler, too.
+    let row = crate::routes::route_policy::lookup(STATE_PATH).expect("classified");
+    assert_eq!(row.get, Some(crate::routes::route_policy::Floor::Member));
+    assert!(!crate::routes::route_policy::Floor::Member.admits(Role::VoiceChat));
+    // A login that is gone reads nothing either.
+    let gone = Caller::Login { username: "bpgone".into() };
+    let (s, v) = call(STATE_PATH, &gone, &handle);
+    assert_eq!((s.as_str(), v["error"]["code"].as_str()), ("403 Forbidden", Some("role_required")), "{v}");
+}

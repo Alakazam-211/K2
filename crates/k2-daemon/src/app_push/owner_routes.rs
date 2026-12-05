@@ -19,12 +19,10 @@
 //! POST /cli/app/push/devices/remove {app, id}      Admin
 //! ```
 //!
-//! Keys (CP13, CP17, CP45): the owner token is readable by agents, so it is
-//! not enough: every set or remove needs a fresh owner confirm (Touch ID,
-//! the login or the vault password; vault action `app-push-keys`, bound to
-//! the App's service id). An agent never sets, replaces, removes or reads a
-//! key: it asks the owner with a permission card. Values are checked before
-//! the confirm is spent, and never echoed.
+//! Keys (CP13, CP17, CP45): 0.47.0 (Rosson 12-05) the owner's role decides,
+//! with no confirm (a token from an older client is ignored). An agent
+//! never sets, replaces, removes or reads a key, whatever it holds: it asks
+//! the owner with a permission card. Values are checked, and never echoed.
 
 use std::collections::HashMap;
 

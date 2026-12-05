@@ -1702,10 +1702,10 @@ pub(crate) const SWITCH_BOUND_PREFIX: &str = "share-switch:";
 pub(crate) const PERSON_SWITCHES: [&str; 2] = ["byAssign", "offersIn"];
 
 /// `POST /cli/compute/share/settings/set {byAssign?, offersIn?, seatRequestsIn?, confirmToken?}`.
-/// Turning sharing by offer or offers to this server ON is the owner's, in
-/// person: the owner token or login plus a fresh confirm (Touch ID, the
-/// login or the vault password). Turning either OFF is a plain tap by the
-/// owner or an Admin. Never a passport or an app pass.
+/// Turning sharing by offer or offers to this server ON is the owner's
+/// (0.47.0, Rosson 12-05: the owner token or an Owner login, by role, no
+/// confirm; a token from an older client is ignored). Turning either OFF is
+/// a plain tap by the owner or an Admin. Never a passport or an app pass.
 fn settings_set(who: &Who, body: &[u8]) -> R<Value> {
     crate::compute_routes::need_admin(who)?;
     if who.passport().is_some() {

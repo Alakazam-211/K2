@@ -60,3 +60,9 @@ crates/k2-core/src/home_rewrite/mod.rs :: if old_name == ".k2" { :: K5 home move
 crates/k2-core/src/home_rewrite/mod.rs :: let old_names: Vec<String> = [".k2", ".k2so"] :: K5 home move: names the old K2 folder it moves from (and the older .k2so); the path helpers give the new home, not the old one
 crates/k2-daemon/src/docs/home_move.rs :: std::os::unix::fs::symlink(ws.join(".k5"), ws.join(".k2")).unwrap(); :: test fixture for the K5 home move: the old folder name is the input
 crates/k2-daemon/src/docs/home_move.rs :: old_names: vec![".k2".into()], new_name: ".k5".into() :: test fixture for the K5 home move: the old folder name is the input
+
+# ── K2's own names, pinned for the K5 switch (takeover, receiver, brand file):
+# the folder K2 0.46.20 has, spelled as K2 serves it; never a new path.
+crates/k2-client/src/k5_bridge/receive.rs :: pub const HOME_DIR: &str = ".k2"; :: K5 Handover's k2:: names, exactly as K2 0.46.20 serves them (the receiver reads K2's home by its name)
+crates/k2-client/src/takeover/plan.rs :: pub const HOME_DIR: &str = ".k2"; :: the takeover engine's K2 names (the home the move renames to ~/.k5 and links back); the path helpers give the brand's home, not K2's
+crates/k2-brand/src/brand_file_takeover.rs :: pub const TAKEOVER_HOME: &str = ".k2"; :: the brand-file rule: install.takeover = true needs machine.home = ".k2" (the name the move leaves as a link); a value the brand lint compares, never a path

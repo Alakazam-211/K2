@@ -1906,7 +1906,7 @@ mod tests {
         let f = fx("leftover");
         let q = Quiet::default();
         let h = host(&f, &q);
-        let o = op(&f, &key(9));
+        let o = op(&f, &key(83));
         start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
         let ids = own(VmUids { vmm: 0, worker: 0, gid: 0 });
         q.quota.set_usage(QuotaKind::User, ids.vmm, 1 << 20);
@@ -2182,7 +2182,7 @@ mod tests {
         let q = Quiet::default();
         let h = host(&f, &q);
         assert_eq!(rel(&h, "4f2a9c1d0e7b4a55-g1").unwrap_err().code, code::BAD_ARGS);
-        let mut v = serde_json::to_value(op(&f, &key(6))).unwrap();
+        let mut v = serde_json::to_value(op(&f, &key(80))).unwrap();
         v["uid"] = json!(0);
         assert!(serde_json::from_value::<VmStartOp>(v).is_err());
     }
@@ -2192,7 +2192,7 @@ mod tests {
         let f = fx("owner");
         let q = Quiet::default();
         let h = host(&f, &q);
-        let o = op(&f, &key(7));
+        let o = op(&f, &key(81));
         let k = &o.start.key;
         start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
         let stopped = std::cell::RefCell::new(Vec::<String>::new());
@@ -2208,7 +2208,7 @@ mod tests {
         let (_, l) = leases.live(k).unwrap();
         assert_eq!((l.account.as_str(), l.ws_key.as_str()), (ACCT, WS), "the lease records the grant's");
         // A key with no VM: nothing to stop.
-        assert_eq!(stop_vm(&h, &format!("{}-g1", key(8)), ACCT, WS, &stop).unwrap_err().code, VM_UNKNOWN);
+        assert_eq!(stop_vm(&h, &format!("{}-g1", key(82)), ACCT, WS, &stop).unwrap_err().code, VM_UNKNOWN);
         // The owner: both units are told to stop, and the release goes through.
         assert_eq!(stop_vm(&h, k, ACCT, WS, &stop).unwrap(), format!("k2vm-{k}.service"));
         assert_eq!(*stopped.borrow(), [format!("k2vm-{k}.service"), format!("k2vmw-{k}.service")]);

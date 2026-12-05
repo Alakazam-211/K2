@@ -567,8 +567,8 @@ fn publish_reads_the_relayed_answer() {
     assert_eq!(created("201"), None);
     assert_eq!(created("201\n[1]"), None);
     assert_eq!(
-        created("201\nnot json").unwrap().lines().next(),
-        Some("Published ?.k2.dev")
+        created("201\nnot json").unwrap().lines().next().map(str::to_string),
+        Some(crate::shell_words::named("Published ?.k2.dev"))
     );
 }
 

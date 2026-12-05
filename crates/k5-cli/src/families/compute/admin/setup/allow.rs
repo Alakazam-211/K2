@@ -324,7 +324,7 @@ mod tests {
         );
         let r = reader(br#"{"list":true,"workspace":"acme","nodes":[{"name":"mini","granted":true}],"fixed":true}"#);
         assert!(
-            r.stdout.ends_with("  fixed: a node newly added to this server does not join it (k2 compute allow-nodes --fixed off lets new nodes join)\n"),
+            r.stdout.ends_with(&crate::shell_words::of("  fixed: a node newly added to this server does not join it (k2 compute allow-nodes --fixed off lets new nodes join)\n")),
             "{}",
             r.stdout
         );

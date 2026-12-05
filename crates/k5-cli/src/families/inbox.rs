@@ -758,7 +758,7 @@ mod tests {
             line(10),
             format!(
                 "sys.stderr.write('{}%r\\n' % raw[:200])",
-                READ_UNUSABLE.replace(k2_client::brand::PRODUCT_NAME, "K2")
+                READ_UNUSABLE
             )
         );
         assert_eq!(

@@ -105,9 +105,10 @@ fn the_registry_is_cli_k2_s() {
     let script = std::fs::read_to_string(shell_cli()).expect("read the brand's cli/k2");
     let start = script.find(OPEN).expect("cli/k2 defines _k2_refusals_json") + OPEN.len();
     let end = script[start..].find("\nEOF\n").expect("the heredoc's end");
+    // The copy keeps K2's hosts; the binary's registry spells the brand's.
     assert_eq!(
         k5_cli::families::explain::registry(),
-        &script[start..start + end]
+        as_this_brand(&script[start..start + end])
     );
     assert!(rows().len() > 100);
 }

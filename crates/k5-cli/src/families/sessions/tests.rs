@@ -572,7 +572,7 @@ fn the_roster() {
     let r = rendered(&[], r#"{"asleep":3}"#);
     assert_eq!(
         r.stdout,
-        "? \u{2014} 0 live (cap 0 sidecars; 0 in use)\n(nobody is running here)\n3 asleep (k2 sessions --all) \u{b7} past conversations: k2 sessions --past\n"
+        crate::shell_words::of("? \u{2014} 0 live (cap 0 sidecars; 0 in use)\n(nobody is running here)\n3 asleep (k2 sessions --all) \u{b7} past conversations: k2 sessions --past\n")
     );
     let r = rendered(
         &[],
@@ -718,7 +718,7 @@ fn the_show() {
     let r = rendered(&["show", "x"], r#"{"unsupported":"no logs for pi"}"#);
     assert_eq!(
         r.stdout,
-        "None  None  \"\"   last active - ago \u{b7} root\n(no logs for pi)\nReopen: k2 sessions open None   (or k2 msg --session None \"\u{2026}\")\n"
+        crate::shell_words::of("None  None  \"\"   last active - ago \u{b7} root\n(no logs for pi)\nReopen: k2 sessions open None   (or k2 msg --session None \"\u{2026}\")\n")
     );
     let r = rendered(&["show", "x"], r#"{"messages":5}"#);
     assert_eq!(

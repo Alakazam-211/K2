@@ -473,8 +473,8 @@ mod tests {
             ok("workspace: \nrole:      None\naddress:   \nprimary:   1.0\nsession:   [1, 'a']\n")
         );
         assert_eq!(
-            shown(r#"{"siblings":{"live":true}}"#).stdout.lines().last(),
-            Some("others:    1 live here (k2 sessions)")
+            shown(r#"{"siblings":{"live":true}}"#).stdout.lines().last().map(str::to_string),
+            Some(crate::shell_words::of("others:    1 live here (k2 sessions)"))
         );
         assert_eq!(
             shown(r#"{"siblings":{"live":2.7}}"#).stdout.lines().last(),

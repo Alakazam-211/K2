@@ -301,14 +301,12 @@ fn the_words() {
     );
     assert_eq!(
         words(&["list", "x", "--bogus"]),
-        usage("unexpected argument 'x' \\u2014 usage: k2 tickets list [--all] [--status <s>] [--json]")
+        usage(&crate::shell_words::of("unexpected argument 'x' \\u2014 usage: k2 tickets list [--all] [--status <s>] [--json]"))
     );
     // A bad word comes first, the status after the loop.
     assert_eq!(
         words(&["list", "--status", "nope", "--bogus"]),
-        usage(
-            "unknown flag '--bogus' \\u2014 usage: k2 tickets list [--all] [--status <s>] [--json]"
-        )
+        usage(&crate::shell_words::of("unknown flag '--bogus' \\u2014 usage: k2 tickets list [--all] [--status <s>] [--json]"))
     );
     assert_eq!(
         words(&["list", "--status", "nope"]),
@@ -341,16 +339,16 @@ fn the_words() {
     );
     assert_eq!(
         words(&["show", "a", "b"]),
-        usage("unexpected extra argument 'b' \\u2014 usage: k2 tickets show <id>")
+        usage(&crate::shell_words::of("unexpected extra argument 'b' \\u2014 usage: k2 tickets show <id>"))
     );
     assert_eq!(
         words(&["show", "a", "-x"]),
-        usage("unknown flag '-x' \\u2014 usage: k2 tickets show <id> [--html] [--json]")
+        usage(&crate::shell_words::of("unknown flag '-x' \\u2014 usage: k2 tickets show <id> [--html] [--json]"))
     );
     // A non-ASCII word is escaped, as json.dumps writes it.
     assert_eq!(
         words(&["show", "a", "é"]),
-        usage("unexpected extra argument '\\u00e9' \\u2014 usage: k2 tickets show <id>")
+        usage(&crate::shell_words::of("unexpected extra argument '\\u00e9' \\u2014 usage: k2 tickets show <id>"))
     );
     for help in [&["list", "--help"][..], &["show", "x", "-h"], &["ask"], &[]] {
         assert_eq!(words(help), None, "{help:?}");
@@ -700,7 +698,7 @@ fn show_s_reader() {
     );
     assert!(long
         .stdout
-        .contains("brief    : HTML, 5 B  (k2 tickets show  --html > brief.html)\n  t0\n"));
+        .contains(&crate::shell_words::of("brief    : HTML, 5 B  (k2 tickets show  --html > brief.html)\n  t0\n")));
     assert!(long
         .stdout
         .contains("\n  t39\n  \u{2026} 5 more lines (open the ticket, or use --html)\n"));

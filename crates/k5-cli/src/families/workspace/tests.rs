@@ -720,7 +720,7 @@ fn agent_s_lines() {
         5,
         "cmd_workspace_profile grew"
     );
-    let update = function("agent-context.sh", "cmd_workspace_update");
+    let update = crate::shell_words::of(&function("agent-context.sh", "cmd_workspace_update"));
     for line in [
         format!(r#"    local usage="{}""#, agent::UPDATE_USAGE),
         "            --field|--value)".to_string(),

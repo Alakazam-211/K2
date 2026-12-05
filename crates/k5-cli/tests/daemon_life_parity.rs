@@ -2515,7 +2515,8 @@ fn check_install(r: &Rig, c: &Case, want: &[String]) {
     bash.1 = as_this_brand(&bash.1);
     bash.2 = as_this_brand(&bash.2);
     println!("-- bash: {bash:?}");
-    if SHELL_REFUSES_FEEDS {
+    // A gate before the router (air-gap) answers the same in every brand.
+    if SHELL_REFUSES_FEEDS && !bash.2.starts_with("Error: air-gap is on") {
         refused_install(r, c, &bash, &want);
         return;
     }

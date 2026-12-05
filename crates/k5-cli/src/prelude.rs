@@ -512,11 +512,7 @@ mod tests {
         echoed("cell-socket.sh", DEAD_PASSPORT);
         let cell = source("cell-socket.sh");
         assert!(
-            cell.contains(concat!(
-                "echo \"",
-                k2_client::product_name!(),
-                " bulletin for ${day} is unread: k2 organization bulletin\" >&2"
-            )),
+            cell.contains("echo \"K2 bulletin for ${day} is unread: k2 organization bulletin\" >&2"),
             "the bulletin line moved"
         );
         assert!(

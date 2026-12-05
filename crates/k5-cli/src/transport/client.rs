@@ -2071,7 +2071,10 @@ mod tests {
             waited: 0,
             empty: true,
         };
-        assert_eq!(n.to_string(), "Error: K2's server gave an empty answer to /cli/inbox/list after 0 s; run k2 daemon status");
+        assert_eq!(
+            n.to_string(),
+            crate::shell_words::of("Error: K2's server gave an empty answer to /cli/inbox/list after 0 s; run k2 daemon status")
+        );
     }
 
     #[test]

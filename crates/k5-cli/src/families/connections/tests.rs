@@ -146,7 +146,8 @@ fn the_python() {
         (141, "print('%s  %s  %s  %s' % ('USERNAME'.ljust(w_user), 'NAME'.ljust(w_name), 'ROLE'.ljust(w_role), 'DISABLED'))"),
         (145, "print('These are workspace-agents you can k2 msg. Humans on this box are not listed — k2 connections list --users (do not k2 msg those names).')"),
     ] {
-        assert_eq!(at(n), text, "line {n}");
+        // The shell's line as this brand's copy says it.
+        assert_eq!(at(n), crate::shell_words::of(text), "line {n}");
     }
     assert!(at(109).ends_with("'  [older pairing code: messages still work; re-pair recommended]' if c.get('repairRecommended') else ''"));
     assert!(at(111).ends_with("'  [GONE: that workspace is no longer on the host; handles are never reused, so this connection stays closed until your human adds it again]' if c.get('remoteWorkspaceGone') else ''"));

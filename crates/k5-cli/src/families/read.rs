@@ -589,7 +589,7 @@ mod tests {
         assert_eq!(line(22), "sys.stdout.flush()");
         assert_eq!(
             line(23),
-            "sys.stderr.write('k2 read: ' + data['note'] + '\\n')"
+            crate::shell_words::of("sys.stderr.write('k2 read: ' + data['note'] + '\\n')")
         );
         assert_eq!(lines.len(), 23);
     }

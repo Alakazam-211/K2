@@ -1562,7 +1562,9 @@ mod tests {
         assert_eq!(have, want);
         let (cli, product) = (k2_client::brand::CLI_NAME, k2_client::brand::PRODUCT_NAME);
         for (id, title) in STUDY_TITLES {
-            let as_k2 = title.replace(product, "K2").replace(cli, "k2");
+            // [`src`] is this brand's copy of the shell: its own words.
+            let _ = product;
+            let as_k2 = title.to_string();
             let line = format!("        {id}) echo \"{as_k2}\" ;;\n");
             assert!(sh.contains(&line), "_study_title has no {line:?}");
             if cli != "k2" {

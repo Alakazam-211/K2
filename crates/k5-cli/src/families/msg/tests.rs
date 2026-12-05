@@ -1355,7 +1355,8 @@ fn remote_addresses_and_readers() {
     );
 
     // The shell's lines, pinned: as the shell's `echo "..."` spells them.
-    let src = source("remote-msg.sh");
+    // As this brand's copy of the shell says it.
+    let src = crate::shell_words::of(&source("remote-msg.sh"));
     let esc = |t: &str| {
         as_shell(t)
             .replace(&format!("{PRODUCT_NAME} retries"), "K2 retries")

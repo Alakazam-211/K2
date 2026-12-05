@@ -253,6 +253,7 @@ fn job(conn: &rusqlite::Connection, id: &str, node: &str, ws: &str, tier: &str, 
         network: None,
         userns: false,
         no_addr_filter: false,
+        vm: None,
         with: Vec::new(),
     };
     let ctl = store::JobCtl { any: auto.then(Default::default), timeout_secs: timeout, retries: 1, ..Default::default() };

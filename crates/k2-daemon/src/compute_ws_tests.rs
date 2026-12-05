@@ -33,6 +33,7 @@ pub(crate) fn job_on(conn: &rusqlite::Connection, id: &str, node: &str) -> store
         network: None,
         userns: false,
         no_addr_filter: false,
+        vm: None,
         with: Vec::new(),
     };
     store::insert_job(

@@ -683,6 +683,7 @@ pub mod tests {
             network: None,
             userns: false,
             no_addr_filter: false,
+            vm: None,
             with: Vec::new(),
         };
         Assign { fence: Fence { job_id: job.into(), attempt: generation, generation, plan_digest: plan.digest().unwrap() }, plan }

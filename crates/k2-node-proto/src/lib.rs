@@ -58,6 +58,8 @@
 //! - [`sim`]: iPhone on a Mac node (protocol 7): sim session frames, the
 //!   encrypted stream, the node's run policy, upload rules, leases, and
 //!   the Simulator helper's source.
+//! - [`vmjob`]: a pool job's microVM block (protocol 12): `Plan.vm`, the
+//!   pool home's signed grant, and the gates on who may send and run it.
 
 pub mod admin;
 pub mod assign;
@@ -96,5 +98,6 @@ pub mod stall;
 pub mod ticket;
 pub mod tiers;
 pub mod userns;
+pub mod vmjob;
 
 pub use frames::PROTOCOL;

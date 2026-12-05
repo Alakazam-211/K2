@@ -116,7 +116,20 @@ use crate::crypto::{self, SigningKey};
 /// only to a server that said protocol ≥ 11 and whose slot turned sim on,
 /// and a server sends sim frames only to a node offering it. A protocol-10
 /// peer sees exactly its own release's frames.
-pub const PROTOCOL: u32 = PROTOCOL_SIM;
+///
+/// 12 = pool microVM jobs (prd-compute-pool-v1 S2; [`crate::vmjob`]):
+/// `Plan.vm`, the pool home's signed job grant. Defined as [`PROTOCOL_VM`].
+/// Additive: a node offers `microvm` only to a server that said protocol
+/// ≥ 12 (and only while its root's Ready offers the microvm wall), and a
+/// server writes `Plan.vm` only to a node offering it
+/// ([`crate::vmjob::may_send`]). A plan without it is byte for byte the
+/// protocol-11 plan, so a protocol-11 peer sees exactly its own release's
+/// frames; one with it never reaches an older node, and if it did, that
+/// node would drop the field, compute another digest and refuse the assign.
+pub const PROTOCOL: u32 = PROTOCOL_VM;
+
+/// The first protocol with `Plan.vm` (pool microVM jobs).
+pub const PROTOCOL_VM: u32 = crate::vmjob::PROTOCOL_VM;
 
 /// The first server protocol that gets sim sessions.
 pub const PROTOCOL_SIM: u32 = crate::sim::PROTOCOL_SIM;
@@ -950,6 +963,12 @@ pub struct Plan {
     /// [`crate::userns::FEATURE_NO_ADDR_FILTER`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_addr_filter: bool,
+    /// Protocol 12, a pool job's microVM block ([`crate::vmjob`]): the pool
+    /// home's signed job grant. Absent unless it is a pool job, so every
+    /// other plan and digest is unchanged; sent only to nodes whose offer
+    /// says protocol ≥ 12 and lists [`crate::vmjob::FEATURE_MICROVM`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vm: Option<crate::vmjob::VmBlock>,
 }
 
 impl Plan {
@@ -1979,7 +1998,67 @@ mod tests {
             network: None,
             userns: false,
             no_addr_filter: false,
+            vm: None,
         }
+    }
+
+    /// Protocol 12: `Plan.vm` round-trips inside an assign and is bound by
+    /// the fence's digest; a plan without it is the protocol-11 plan byte for
+    /// byte (the digest `with_is_absent_when_unset_and_bound_by_the_digest`
+    /// pins).
+    #[test]
+    fn vm_round_trips_in_an_assign_and_is_absent_when_unset() {
+        let p = plan();
+        let text = crate::canonical::to_string(&p).unwrap();
+        assert!(!text.contains("\"vm\""), "{text}");
+        assert_eq!(p.digest().unwrap(), "sha256:31d079662290d8b6e10bc3595162f277743d060a50046b1be2f020e99d948e14");
+        let mut q = p.clone();
+        q.vm = Some(crate::vmjob::VmBlock { grant: r#"{"key":"0123456789abcdef0123456789abcdef-g1","sig":"AAAA"}"#.into() });
+        assert_ne!(q.digest().unwrap(), p.digest().unwrap(), "the digest covers the block");
+        let mut r = q.clone();
+        r.vm = Some(crate::vmjob::VmBlock { grant: r#"{"key":"0123456789abcdef0123456789abcdef-g2","sig":"AAAA"}"#.into() });
+        assert_ne!(r.digest().unwrap(), q.digest().unwrap(), "and every byte of the grant");
+        let a = Assign { fence: Fence { job_id: "j1".into(), attempt: 1, generation: 1, plan_digest: q.digest().unwrap() }, plan: q };
+        assert!(a.consistent());
+        let wire = serde_json::to_string(&Frame::Assign(a.clone())).unwrap();
+        assert!(wire.contains(r#""vm":{"grant":"#), "{wire}");
+        let back: Frame = serde_json::from_str(&wire).unwrap();
+        assert_eq!(back, Frame::Assign(a.clone()));
+        let Frame::Assign(b) = back else { unreachable!() };
+        assert!(b.consistent());
+    }
+
+    /// Protocol 12: a node below it never receives `Plan.vm`. The server's
+    /// gate refuses to send it there (it never strips the block to place the
+    /// job anyway), and should one arrive regardless, an older node's Plan
+    /// has no `vm` to keep: what it parses has another digest than the
+    /// fence's, so it refuses the assign instead of running a pool job
+    /// outside a microVM.
+    #[test]
+    fn a_node_below_protocol_12_never_gets_vm() {
+        use crate::vmjob::{codes, may_run, may_send, FEATURE_MICROVM, PROTOCOL_VM};
+        let f = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let plain = plan();
+        let mut pool = plan();
+        pool.vm = Some(crate::vmjob::VmBlock { grant: r#"{"key":"k"}"#.into() });
+        for proto in [MIN_PROTOCOL, JOBS_MIN_PROTOCOL, PROTOCOL_SHARED, PROTOCOL_CI, PROTOCOL_GENS, PROTOCOL_SIM] {
+            assert_eq!(may_send(&pool, proto, &f(&[FEATURE_MICROVM])), Err(codes::VM_NOT_OFFERED), "protocol {proto}");
+            assert_eq!(may_send(&plain, proto, &f(&[])), Ok(()), "a plain plan still goes to protocol {proto}");
+        }
+        assert_eq!(may_send(&pool, PROTOCOL_VM, &f(&["needs"])), Err(codes::VM_NOT_OFFERED), "12 without the feature");
+        assert_eq!(may_send(&pool, PROTOCOL_VM, &f(&["needs", FEATURE_MICROVM])), Ok(()));
+        let mut bad = pool.clone();
+        bad.vm = Some(crate::vmjob::VmBlock { grant: "[]".into() });
+        assert_eq!(may_send(&bad, PROTOCOL_VM, &f(&[FEATURE_MICROVM])), Err(codes::VM_BAD));
+        assert_eq!(may_run(&pool, false), Err(codes::VM_NOT_OFFERED), "a node that didn't offer it refuses");
+        assert_eq!(may_run(&pool, true), Ok(()));
+        assert_eq!(may_run(&plain, false), Ok(()));
+        // What an older node does with an assign that carries the block anyway.
+        let a = Assign { fence: Fence { job_id: "j1".into(), attempt: 1, generation: 1, plan_digest: pool.digest().unwrap() }, plan: pool };
+        let mut wire: serde_json::Value = serde_json::to_value(Frame::Assign(a)).unwrap();
+        wire["plan"].as_object_mut().unwrap().remove("vm").expect("the block was on the wire");
+        let Frame::Assign(old) = serde_json::from_value::<Frame>(wire).unwrap() else { unreachable!() };
+        assert!(!old.consistent(), "an older node's plan without vm doesn't match the fence: it refuses the assign");
     }
 
     /// GH#80: `artifact-flow` is additive. A get without `offset` and
@@ -2464,7 +2543,7 @@ mod tests {
             assert_eq!(f.direction(), Direction::ControllerToNode, "{}", f.kind());
             assert!(f.kind().starts_with("sim_"));
         }
-        const { assert!(PROTOCOL == PROTOCOL_SIM && PROTOCOL_SIM == PROTOCOL_GENS + 1) };
+        const { assert!(PROTOCOL >= PROTOCOL_SIM && PROTOCOL_SIM == PROTOCOL_GENS + 1) };
     }
 
     /// `--with`: absent when unused (the 0.46.5 digest), bound when used.

@@ -53,6 +53,7 @@ fn plan(id: &str, env: &[(&str, &str)], created_at: i64) -> Plan {
         network: None,
         userns: false,
         no_addr_filter: false,
+        vm: None,
         with: Vec::new(),
     }
 }

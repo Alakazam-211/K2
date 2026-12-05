@@ -274,6 +274,7 @@ fn store_job(conn: &Connection, id: &str, parent: Option<&str>) {
         network: None,
         userns: false,
         no_addr_filter: false,
+        vm: None,
         with: Vec::new(),
     };
     let ctl = JobCtl { shard: parent.map(|p| ShardRef { parent: p.into(), index: 1, of: 2 }), ..JobCtl::default() };

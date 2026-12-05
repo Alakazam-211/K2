@@ -483,6 +483,7 @@ pub fn plan(job: &str, argv: &[&str]) -> Plan {
         network: None,
         userns: false,
         no_addr_filter: false,
+        vm: None,
         with: Vec::new(),
     }
 }

@@ -941,6 +941,7 @@ fn running_job(job: &str, node: &str, ws: &str) {
         network: None,
         userns: false,
         no_addr_filter: false,
+        vm: None,
         with: Vec::new(),
     };
     let client = format!("client-{job:0>16}");

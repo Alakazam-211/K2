@@ -63,6 +63,7 @@ fn job(conn: &rusqlite::Connection, id: &str, node_id: &str, ended_ago: Option<i
         network: None,
         userns: false,
         no_addr_filter: false,
+        vm: None,
         with: Vec::new(),
     };
     store::insert_job(

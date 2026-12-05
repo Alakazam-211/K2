@@ -2614,6 +2614,7 @@ fn submit_one(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reques
         network: want.network.clone(),
         userns: want.userns, // 0.46.18: only ever placed where it may have it
         no_addr_filter: want.no_addr_filter,
+        vm: None,
     };
     let job = {
         let db = k2_core::db::shared();
@@ -3900,6 +3901,7 @@ fn run_sharded(who: &Who, v: &serde_json::Value, ws: &Ws, client_id: &str, reque
         network: None,
         userns: false,
         no_addr_filter: false,
+        vm: None,
         with: Vec::new(),
     };
     let session = who.passport().map(|(_, sid)| sid.to_string());

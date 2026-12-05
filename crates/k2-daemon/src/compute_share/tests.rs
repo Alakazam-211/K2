@@ -1094,6 +1094,7 @@ fn a_job(conn: &rusqlite::Connection, id: &str, node: &str, ws: &str, state: &st
         network: None,
         userns: false,
         no_addr_filter: false,
+        vm: None,
         with: Vec::new(),
     };
     store::insert_job(conn, &store::NewJob { plan: &plan, client_job_id: id, session_id: None, request_sha256: "h", detach: false, retry_interrupted: false, ctl: Default::default() })

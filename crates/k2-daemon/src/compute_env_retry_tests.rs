@@ -48,6 +48,7 @@ fn plan(id: &str) -> Plan {
         network: None,
         userns: false,
         no_addr_filter: false,
+        vm: None,
         with: Vec::new(),
     }
 }

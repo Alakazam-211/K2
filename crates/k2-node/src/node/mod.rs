@@ -1829,6 +1829,7 @@ mod wall_tests {
             network: None,
             userns: false,
             no_addr_filter: false,
+            vm: None,
             with: Vec::new(),
         };
         let fence = k2_node_proto::frames::Fence { job_id: job.into(), attempt: 1, generation: 1, plan_digest: plan.digest().unwrap() };

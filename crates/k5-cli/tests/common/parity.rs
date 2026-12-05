@@ -148,14 +148,36 @@ pub const SHELL_REFUSES_FEEDS: bool = !cfg!(k2_bridge_serve);
 /// `~/.k2/` keep their spelling, as names a program reads do in every
 /// brand; a `.` after the word only when a letter or digit follows it:
 /// `k2.dev`). `k2 CLI <version>`, the shell CLI's own version line, keeps
-/// it too. Then the build's own prose rename (`brand_text::rename_prose`:
-/// the product, sign-in service, company, zones and hosts, as the binary's
-/// pages are renamed). In brand k2 the text itself.
+/// it too. The build's own prose rename runs first
+/// (`brand_text::rename_prose`: the product, sign-in service, company,
+/// zones and hosts, as the binary's pages are renamed), and the credits it
+/// keeps as K2 (the licence line's `<product> is built on K2`,
+/// `brand_text::CREDITS`) stay K2. In brand k2 the text itself.
 pub fn as_this_brand(text: &str) -> String {
     let (product, cli) = (k2_client::brand::PRODUCT_NAME, k2_client::brand::CLI_NAME);
     if product == "K2" && cli == "k2" {
         return text.to_string();
     }
+    // The build's own prose rename first (product, sign-in service,
+    // company, zones and hosts), which keeps the credits: the licence
+    // line's `<product> is built on K2` and K2's own facts
+    // (`brand_text::CREDITS`) stay K2 in every brand.
+    let prose = k2_brand::brand_text::Prose::of_this_build();
+    let renamed = if prose.is_source() {
+        text.to_string()
+    } else {
+        k2_brand::brand_text::rename_prose(text, &prose)
+    };
+    // Then the word rule, with those credits held aside.
+    const HELD: char = '\u{E001}';
+    let built_on = format!("{product} is built on K2");
+    let mut credits: Vec<String> = vec![built_on.clone()];
+    credits.extend(k2_brand::brand_text::CREDITS.iter().map(|c| c.to_string()));
+    let mut text = renamed;
+    for (n, c) in credits.iter().enumerate() {
+        text = text.replace(c.as_str(), &format!("{HELD}{n}{HELD}"));
+    }
+    let text = text.as_str();
     let part =
         |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || "_-./~".contains(c));
     let mut out = String::with_capacity(text.len());
@@ -192,15 +214,10 @@ pub fn as_this_brand(text: &str) -> String {
             }
         }
     }
-    // Then the names the build renames in the binary's own pages: the
-    // product, the sign-in service, the company, the zones and hosts
-    // (`acme.k2.dev` is `acme.k5.dev` in brand k5).
-    let prose = k2_brand::brand_text::Prose::of_this_build();
-    if prose.is_source() {
-        out
-    } else {
-        k2_brand::brand_text::rename_prose(&out, &prose)
+    for (n, c) in credits.iter().enumerate() {
+        out = out.replace(&format!("{HELD}{n}{HELD}"), c);
     }
+    out
 }
 
 static N: AtomicUsize = AtomicUsize::new(0);

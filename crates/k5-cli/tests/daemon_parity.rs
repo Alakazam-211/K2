@@ -451,5 +451,11 @@ fn the_shell_s_words_in_this_brand() {
     if k2_client::brand::BRAND_ID == "k2" {
         let text = "K2 Daemon: k2 daemon status, ~/.k2";
         assert_eq!(as_this_brand(text), text);
+    } else {
+        // The credit stays K2 in every brand (brand_text's licence line),
+        // and K2's own line becomes the brand's, as its pages say it.
+        let credit = format!("{p} is built on K2, which is MIT-licensed open source");
+        assert_eq!(as_this_brand(&credit), credit);
+        assert_eq!(as_this_brand("K2 is MIT-licensed open source"), credit);
     }
 }

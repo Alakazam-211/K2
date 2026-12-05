@@ -743,7 +743,7 @@ const CREDIT: char = '\u{E000}';
 /// Where `K2` is the upstream's name, a fact the same in every brand: the
 /// patched wry and the public repo the signer and the voice check live in.
 /// The `K2` in each stays.
-const CREDITS: &[&str] = &["K2's patched wry", "K2's public", "It is in K2's"];
+pub const CREDITS: &[&str] = &["K2's patched wry", "K2's public", "It is in K2's"];
 
 fn rename_line(line: &str, prose: &Prose) -> String {
     let mut line = rename_hosts(&rename_home(line, prose), prose);

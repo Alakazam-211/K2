@@ -1258,7 +1258,7 @@ fn a_large_body() {
     );
     assert_eq!(
         out.stdout,
-        "queued for approval (out_9) — track with 'k2 mail outbox out_9'\n"
+        common::shell_words("queued for approval (out_9) — track with 'k2 mail outbox out_9'\n")
     );
     rig.prepare(Side::Bash, &c);
     let bash = rig.run(true, &c);

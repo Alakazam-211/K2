@@ -1238,10 +1238,8 @@ fn apw_add_py(py_: &mut Py) -> R<()> {
     let l = line::APW_ADD_CALL + 4;
     py_.print(&format!("created app password for {}", addr(py_, &d, l)?));
     py_.print(&format!("id     : {}", or_s(g(&d, "id", l + 1)?, "?")));
-    py_.print(&format!(
-        "label  : {}",
-        or_s(g(&d, "label", l + 2)?, CLI_NAME)
-    ));
+    // The daemon's default label, `k2`, a value (the help: "(default k2)").
+    py_.print(&format!("label  : {}", or_s(g(&d, "label", l + 2)?, "k2")));
     if let Some(s) = g(&d, "secret", l + 3)?.filter(py::truthy) {
         py_.print(&format!(
             "secret : {}  (shown once — save it for Mail.app / IMAP)",

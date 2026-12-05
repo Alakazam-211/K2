@@ -346,7 +346,7 @@ pub fn cli_lines(ours: &str, theirs: Option<&str>, check: bool) -> String {
         Some(v) => format!("{product} daemon: {v} (differs from the CLI's {ours})"),
     };
     let mut s = format!(
-        "k2 CLI {ours}\n{daemon}\n\n\
+        "{CLI_NAME} CLI {ours}\n{daemon}\n\n\
          The CLI updates together with {product}; {CLI_NAME} never downloads itself.\n  \
          Desktop: {CLI_NAME} update --app, or the app's own updater.\n  \
          Linux:   your {product} package, or the install script.\n  \

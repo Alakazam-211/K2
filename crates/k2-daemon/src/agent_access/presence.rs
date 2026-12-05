@@ -27,7 +27,6 @@ use super::{refuse, Phone};
 use crate::cli_response::CliResponse;
 use crate::permission::actions::Answerer;
 use crate::sidecar_routes::Caller;
-use k2_core::brand::PRODUCT_NAME;
 
 /// The vault confirm action a loosening takes.
 pub const CONFIRM_ACTION: &str = "agent-access-on";
@@ -98,15 +97,6 @@ impl Credential {
             (Answerer::OwnerToken, _) => Credential::OwnerToken,
         }
     }
-
-    /// The vault's stamp for a person's confirm.
-    pub(super) fn stamp(&self) -> Option<String> {
-        match self {
-            Credential::OwnerToken => Some("owner".into()),
-            Credential::Login { username } => Some(format!("connect:{username}")),
-            _ => None,
-        }
-    }
 }
 
 /// One loosening: which agent, which switch (and App core).
@@ -147,7 +137,9 @@ impl SignedApproval {
     }
 }
 
-/// What the caller brings.
+/// What the caller brings. Since 0.47.0 the gate decides by credential and
+/// never reads it (an older client's confirm token is carried, unread).
+#[allow(dead_code)]
 pub(crate) enum Proof<'a> {
     None,
     /// A confirm token minted for [`CONFIRM_ACTION`] and [`Loosening::bound`].
@@ -166,8 +158,8 @@ impl<'a> Proof<'a> {
     }
 }
 
-/// The confirm a loosening takes is missing or spent: names the action and
-/// the binding, so the client confirms and sends it again.
+/// An in-process write of a switch that never passed the gate
+/// ([`writer_check`]): refused, naming the switch.
 pub(crate) fn confirm_required(act: &Loosening) -> CliResponse {
     let label = super::label(&act.toggle, act.core.as_deref()).unwrap_or_else(|| act.toggle.clone());
     let what = if act.on() { format!("turning on \"{label}\"") } else { "turning an agent's folder fence off".to_string() };
@@ -177,27 +169,11 @@ pub(crate) fn confirm_required(act: &Loosening) -> CliResponse {
         body: json!({
             "ok": false,
             "error": {
-                "code": CONFIRM_REQUIRED,
-                "hint": format!(
-                    "{what} needs you present: confirm it's you (Touch ID, your login password or the vault password; a confirm works once, for this change, within 60 seconds), then send it again with confirmToken (the confirm's action {CONFIRM_ACTION}, bound to {}). Settings and the {PRODUCT_NAME} app ask for it",
-                    act.bound()
-                ),
-                "action": CONFIRM_ACTION,
-                "secretId": act.bound(),
+                "code": NOT_A_PERSON,
+                "hint": format!("{what} is a person's change (the owner, an Owner or Admin login, in Settings or on a card); an agent asks with a permission card"),
             }
         })
         .to_string(),
-    }
-}
-
-/// Take a person's one-use confirm for `action` bound to `bound`: the
-/// method they confirmed with. Shared by every area that needs a person
-/// present (the owner token included).
-pub(crate) fn take_confirm(stamp: &str, action: &str, bound: &str, token: &str) -> Result<String, CliResponse> {
-    let vault = crate::vault::get().map_err(|e| refuse(503, "vault_closed", format!("the vault isn't open ({}): {}", e.code, e.hint)))?;
-    match vault.confirm.take(token, action, Some(bound), stamp) {
-        Ok(k2_vault::HumanProof::Confirmed { method }) => Ok(method),
-        _ => Err(refuse(403, CONFIRM_REQUIRED, "confirm again: a confirm works once, for this change, within 60 seconds")),
     }
 }
 

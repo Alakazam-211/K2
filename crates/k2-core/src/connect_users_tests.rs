@@ -659,14 +659,19 @@ fn voice_chat_parses_both_spellings_and_serializes_snake_case() {
 }
 
 #[test]
-fn admin_may_only_move_people_between_member_and_voice_chat() {
+fn admin_makes_members_voice_chat_and_admins_never_owners() {
     use Role::*;
     assert!(can_set_role(Admin, Member, VoiceChat));
     assert!(can_set_role(Admin, VoiceChat, Member));
-    assert!(!can_set_role(Admin, Member, Admin), "an Admin never makes an Admin");
-    assert!(!can_set_role(Admin, VoiceChat, Admin));
+    // 0.47.0 (Rosson 12-05): an Admin adds or makes Admins.
+    assert!(can_set_role(Admin, Member, Admin), "an Admin makes an Admin");
+    assert!(can_set_role(Admin, VoiceChat, Admin));
+    assert!(!can_set_role(Admin, Member, Owner), "an Admin never makes an Owner");
+    assert!(!can_set_role(Admin, Admin, Owner));
     assert!(!can_set_role(Admin, Admin, VoiceChat), "an Admin can't demote an Admin");
     assert!(!can_set_role(Admin, Owner, VoiceChat));
+    assert!(can_set_role(Owner, Member, Owner), "an Owner makes an Owner");
+    assert!(can_set_role(Owner, Member, Admin));
     assert!(!can_set_role(Member, VoiceChat, Member));
     assert!(!can_set_role(VoiceChat, VoiceChat, Member));
     assert!(can_set_role(Owner, Admin, VoiceChat));

@@ -523,11 +523,13 @@ fn review_extras() -> ReviewExtras {
     ReviewExtras { grants, links }
 }
 
-/// 0.46.20, at the daemon's start: the one-time review
-/// ([`connect_users::review_owner_token_phones`]) and, when it listed any
-/// phone, the owner's notice (Tickets, owners only). A second start does
-/// nothing.
-pub fn review_at_boot() {
+/// 0.46.20, at the daemon's start: the one-time review of phones paired
+/// from the owner token. Since 0.47.0 no phone waits for the owner's Keep
+/// (Rosson 12-05), so nothing is reviewed and no notice is filed.
+pub fn review_at_boot() {}
+
+/// The 0.46.20 review and its notice, kept for a later look (not run).
+pub fn review_at_boot_0_46_20() {
     let review = match connect_users::review_owner_token_phones(&owner_linked_admin_logins()) {
         Ok(Some(r)) => r,
         Ok(None) => return,
@@ -679,19 +681,15 @@ fn password_change_required(user: &str) -> CliResponse {
 
 /// What a new code from `caller` pairs as. `Err` is the refusal.
 ///
-/// 0.46.20: the owner token pairs only the owner's own linked login (the
-/// one Settings → General → Your account names; `asked` may name it). Any
-/// other login pairs from its own sign-in ([`own_sign_in_required`]).
+/// The owner token pairs `asked`, any login (0.47.0, as in 0.46.19), or
+/// with none the owner's own linked login. A login pairs only itself
+/// ([`own_sign_in_required`] for anyone else's).
 pub fn pair_target(caller: &Caller, asked: Option<&str>) -> Result<String, CliResponse> {
     match (caller, asked) {
         (Caller::OwnerToken, None) => owner_linked_login().map_err(not_linked),
-        (Caller::OwnerToken, Some(u)) => {
-            let n = connect_users::normalize_username(u).map_err(|e| refusal("400 Bad Request", "no_such_login", &e))?;
-            match owner_linked_login() {
-                Ok(linked) if linked == n => Ok(linked),
-                _ => Err(own_sign_in_required()),
-            }
-        }
+        // 0.47.0 (Rosson 12-05), as in 0.46.19: the owner token pairs a
+        // phone for any login, with no extra check.
+        (Caller::OwnerToken, Some(u)) => connect_users::normalize_username(u).map_err(|e| refusal("400 Bad Request", "no_such_login", &e)),
         (Caller::Login { username, .. }, None) => Ok(username.clone()),
         (Caller::Login { username, .. }, Some(u)) => match connect_users::normalize_username(u) {
             Ok(n) if n == *username => Ok(username.clone()),
@@ -1039,24 +1037,10 @@ pub fn handle_devices(caller: &Caller, current: Option<&str>, mine: bool) -> Cli
             json!({ "user": Value::Null, "needsPassword": caller.login().is_some(), "error": err["error"].clone() })
         }
     };
-    // 0.46.20: the owner token pairs only its own linked login, after this
-    // computer's own user check; the client shows which check it asks for
-    // (`local-auth` / `windows-hello`: right on the request; an owner
-    // login's password on a Linux server, sent to /cli/vault/confirm/finish
-    // first). Nobody picks another person's login any more.
-    pair_as["needsConfirm"] = json!(*caller == Caller::OwnerToken);
-    if *caller == Caller::OwnerToken {
-        let methods = crate::vault_routes::presence::owner_token_methods();
-        let owners = crate::vault_routes::presence::owner_logins();
-        let login = (owners.len() == 1).then(|| owners[0].clone());
-        pair_as["confirm"] = json!({
-            "action": crate::vault_routes::presence::OWNER_LOGIN,
-            "secretId": target.as_deref().ok().map(pair_binding),
-            "methods": methods,
-            "login": login,
-            "ownerLogins": owners.len(),
-        });
-    }
+    // 0.47.0 (Rosson 12-05), as in 0.46.19: the owner token pairs a phone
+    // for any login with no extra check (`needsConfirm` false for a client
+    // that still reads it).
+    pair_as["needsConfirm"] = json!(false);
     // `mine=1` (the profile modal): only the phones of the login a new code
     // from this caller pairs as (a login: itself; the owner token: its
     // linked login, or none).

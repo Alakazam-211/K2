@@ -325,21 +325,6 @@ pub(crate) fn add(door: &Door, body: &Value, verify: Verifier) -> CliResponse {
     }
 }
 
-/// The enrolment's confirm is missing or spent.
-fn enrol_confirm_required(username: &str, device_id: &str) -> CliResponse {
-    CliResponse {
-        status: "403 Forbidden",
-        content_type: "application/json",
-        body: json!({ "ok": false, "error": {
-            "code": super::presence::CONFIRM_REQUIRED,
-            "hint": "enrolling a phone's approver keys needs you present: confirm it's you (your login password; a confirm works once, for this phone, within 60 seconds), then send it again with confirmToken",
-            "action": ENROL_CONFIRM,
-            "secretId": format!("{username}:{device_id}"),
-        }})
-        .to_string(),
-    }
-}
-
 fn add_inner(door: &Door, body: &Value, verify: Verifier, now: i64) -> Result<Value, CliResponse> {
     let (username, session_id) = desktop_admin(door)?;
     let bundle = bundle_of(body)?;
@@ -352,13 +337,9 @@ fn add_inner(door: &Door, body: &Value, verify: Verifier, now: i64) -> Result<Va
             "deviceId must name one of your paired phones (the challenge's phones list); pair the phone first",
         ));
     };
-    // The person present: a fresh confirm bound to this login and phone.
-    let token = body.get("confirmToken").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty());
-    let Some(token) = token else {
-        return Err(enrol_confirm_required(username, device_id));
-    };
-    super::presence::take_confirm(&format!("connect:{username}"), ENROL_CONFIRM, &format!("{username}:{device_id}"), token)
-        .map_err(|_| enrol_confirm_required(username, device_id))?;
+    // 0.47.0 (Rosson 12-05): no confirm; the signed-in Owner or Admin's
+    // own session and their own paired phone decide (a token from an older
+    // phone is ignored).
     let (challenge, _, _) = k2_approve::attest::parse_enrol_client_data(&bundle.client_data)
         .map_err(|e| refuse(400, attestation_code(&e), e))?;
     take_challenge(&challenge, session_id, username, device_id, now).map_err(|(c, h)| refuse(403, c, h))?;

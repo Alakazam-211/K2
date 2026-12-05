@@ -198,7 +198,7 @@ pub fn handle_add_as(actor: connect_users::Role, by_owner_token: bool, body: &[u
             content_type: "application/json",
             body: serde_json::json!({
                 "error": "role_change_not_allowed",
-                "message": format!("An Admin adds people as Member or Voice & Chat only. Adding an {} is the Owner's.", role.as_wire()),
+                "message": ADMIN_ROLE_RULE,
             })
             .to_string(),
         };
@@ -234,16 +234,9 @@ pub fn handle_add_as(actor: connect_users::Role, by_owner_token: bool, body: &[u
     ) {
         return CliResponse::bad_request(e);
     }
-    // The owner token making an Admin or an Owner login: this computer's
-    // own user check, the same one set-role takes to raise a Member to that
-    // role (`admin:<username>` / `role:<username>`), before the write.
-    if by_owner_token {
-        if let Some(kind) = owner_check_to_raise(connect_users::Role::Member, role) {
-            if let Err(r) = owner_login_gate(kind, &req.username, req.confirm_token.as_deref()) {
-                return r;
-            }
-        }
-    }
+    // 0.47.0: making an Admin or an Owner login takes no confirm; the role
+    // rule above decides (Rosson 12-05).
+    let _ = (by_owner_token, &req.confirm_token);
     match connect_users::add_user_with_role(
         &req.username,
         &req.password,
@@ -378,15 +371,13 @@ struct SetPasswordReq {
     confirm_token: Option<String>,
 }
 
-/// With the owner token, a change that makes an owner login, sets a
-/// login's password, pairs a phone for the owner's own login or turns
-/// remote desktop on takes this computer's own user check
-/// (`presence::OWNER_LOGIN`, bound to `<kind>:<username>` or
-/// `desktop:<switch>`): its token, or this computer's prompt right now.
-/// Logins' passwords are then always ones a person chose or approved at
-/// this computer, which is what the vault's own checks rely on. An owner
-/// login's own session (a person who signed in with its password) doesn't
-/// need it. Agents can't pass it and can't request it.
+/// The owner-login steps' gate (making an Owner or Admin, a login's
+/// password or reset link, phones, remote desktop and its grants, the
+/// person an agent acts for, the compliance settings). 0.46.20 asked this
+/// computer's own user check here; since 0.47.0 (Rosson 12-05) the role
+/// decides at each route and this only audits the step (a token from an
+/// older client is ignored). Agents never reach it: each route refuses a
+/// passport first.
 ///
 /// Kind `compliance-setting` (`/cli/compliance/settings`) binds the check to
 /// the change itself: `username` is then its `key=value` pairs, kept in the
@@ -412,23 +403,14 @@ pub fn owner_login_gate(kind: &str, username: &str, token: Option<&str>) -> Resu
     })
 }
 
+/// The role rule's refusal, for `users add` and `users set-role` (0.47.0).
+pub const ADMIN_ROLE_RULE: &str = "An Admin adds or makes Members, Voice & Chat only logins and Admins, and never changes an Admin or an Owner. Making an Owner is the Owner's.";
+
 /// The login exists and is disabled now.
+#[cfg(test)]
 fn login_is_disabled(username: &str) -> bool {
     let Ok(u) = connect_users::normalize_username(username) else { return false };
     connect_users::list_users().unwrap_or_default().into_iter().any(|v| v.username == u && v.disabled)
-}
-
-/// The binding kind of this computer's own user check the owner token
-/// takes to raise a login from `from` to `to` (0.46.20): to Owner `role`,
-/// to Admin `admin`; lowering, and Member <-> Voice & Chat only, none.
-/// `/cli/users/set-role` and `/cli/users/add` (a new login rises from
-/// Member) both ask it, so the two can't drift apart.
-pub fn owner_check_to_raise(from: connect_users::Role, to: connect_users::Role) -> Option<&'static str> {
-    match to {
-        connect_users::Role::Owner if from != connect_users::Role::Owner => Some("role"),
-        connect_users::Role::Admin if from < connect_users::Role::Admin => Some("admin"),
-        _ => None,
-    }
 }
 
 /// Who is calling `POST /cli/users/set-password` (R1). Resolved by the
@@ -523,14 +505,9 @@ pub fn set_password_reply(actor: &SetPasswordActor, body: &[u8]) -> SetPasswordR
             .to_string(),
         });
     }
-    // 0.46.20: every login, not only an owner login: a login's password
-    // passes the vault's own checks and pairs that login's phone, so a new
-    // one is set only after this computer's own user check.
-    if matches!(actor, SetPasswordActor::OwnerToken) {
-        if let Err(r) = owner_login_gate("password", &target, req.confirm_token.as_deref()) {
-            return refused(r);
-        }
-    }
+    // 0.47.0 (Rosson 12-05): no confirm; `can_act_on` and the route floor
+    // decide (an Admin never sets an Owner's password).
+    let _ = &req.confirm_token;
     if let Err(e) = connect_users::set_password(&target, &req.password) {
         return refused(CliResponse::bad_request(e));
     }
@@ -645,11 +622,9 @@ pub fn handle_set_disabled_as(actor_role: connect_users::Role, by_owner_token: b
         if !connect_users::can_act_on(actor_role, target_role) {
             return CliResponse::forbidden();
         }
-        if by_owner_token && !req.disabled && target_role >= connect_users::Role::Admin && login_is_disabled(&req.username) {
-            if let Err(r) = owner_login_gate("enable", &req.username, req.confirm_token.as_deref()) {
-                return r;
-            }
-        }
+        // 0.47.0: turning an Admin or Owner login back on takes no confirm;
+        // `can_act_on` decides (an Admin never touches an Owner).
+        let _ = (by_owner_token, &req.confirm_token);
     }
     // Turning off the last active Owner login is refused (in the write).
     match connect_users::set_disabled_keeping_an_owner(&req.username, req.disabled) {
@@ -711,8 +686,10 @@ pub fn handle_set_role_audited(
     let Some(from) = connect_users::role_for_user(&req.username) else {
         return (CliResponse::bad_request(format!("user '{}' not found", req.username.trim())), None);
     };
-    // Q1/V8: the Owner changes any role; an Admin only Member <-> Voice &
-    // Chat only, for a target below Admin.
+    // Q1/V8 and 0.47.0: the Owner changes any role; an Admin makes a Member
+    // or Voice & Chat only login Member, Voice & Chat only or Admin, never
+    // an Owner, and never changes an Admin or an Owner. The role decides:
+    // no confirm (Rosson 12-05).
     if !connect_users::can_set_role(actor_role, from, role) {
         return (
             CliResponse {
@@ -720,29 +697,19 @@ pub fn handle_set_role_audited(
                 content_type: "application/json",
                 body: serde_json::json!({
                     "error": "role_change_not_allowed",
-                    "message": "An Admin moves people only between Member and Voice & Chat only. Other role changes are the Owner's.",
+                    "message": ADMIN_ROLE_RULE,
                 })
                 .to_string(),
             },
             None,
         );
     }
+    let _ = (by_owner_token, &req.confirm_token);
     if role == connect_users::Role::VoiceChat && is_owner_linked_login(&req.username) {
         return (
             CliResponse::bad_request(format!("'{}' is one of the owner's own logins; it can't be Voice & Chat only", req.username.trim())),
             None,
         );
-    }
-    // With the owner token, raising a login to Owner (`role:<login>`) or,
-    // since 0.46.20, to Admin (`admin:<login>`) takes this computer's own
-    // user check, bound to that login and that role. Lowering, and Member
-    // <-> Voice & Chat only, don't.
-    if by_owner_token {
-        if let Some(kind) = owner_check_to_raise(from, role) {
-            if let Err(r) = owner_login_gate(kind, &req.username, req.confirm_token.as_deref()) {
-                return (r, None);
-            }
-        }
     }
     // L9: the rule is checked again inside the store write, against the
     // role as it is there (a concurrent change can't slip past it).

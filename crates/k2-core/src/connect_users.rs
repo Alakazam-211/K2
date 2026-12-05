@@ -174,14 +174,17 @@ pub fn can_act_on(actor: Role, target: Role) -> bool {
 
 /// Whether an actor of `actor` role may change a login from `from` to `to`
 /// (prd-voice-chat-only-members-v1 §5.3, Q1, V8). The Owner changes any
-/// role. An Admin changes only between Member and Voice & Chat only, for a
-/// target below Admin: lowering the route floor alone would let an Admin
-/// make another Admin.
+/// role. An Admin changes a Member or Voice & Chat only login to Member,
+/// Voice & Chat only or Admin (0.47.0); never an Owner, never an existing
+/// Admin or Owner.
 pub fn can_set_role(actor: Role, from: Role, to: Role) -> bool {
     match actor {
         Role::Owner => true,
+        // 0.47.0 (Rosson 12-05): an Admin adds or makes Admins too, from a
+        // Member or Voice & Chat only login; never an Owner, and never a
+        // change to an existing Admin or Owner.
         Role::Admin => {
-            matches!(from, Role::Member | Role::VoiceChat) && matches!(to, Role::Member | Role::VoiceChat)
+            matches!(from, Role::Member | Role::VoiceChat) && matches!(to, Role::Member | Role::VoiceChat | Role::Admin)
         }
         Role::Member | Role::VoiceChat => false,
     }
@@ -3098,18 +3101,14 @@ pub fn validate_device_session(token: &str) -> Option<(String, String)> {
     v.device.map(|_| (v.username, v.session_id))
 }
 
-/// 0.46.20: `true` when `token` is a live device session whose pairing was
-/// made without a person's own check (the owner token with no confirm,
-/// phones paired before the check existed included). Home chat, calls and
-/// remote desktop refuse such a phone until it pairs again from the
-/// person's own sign-in. `false` for every other credential (a password
-/// login's session, a phone paired with the check, the owner token, an
-/// unknown token).
-pub fn device_session_needs_own_pairing(token: &str) -> bool {
-    if !looks_like_session_token(token) {
-        return false;
-    }
-    validate_session_record(token).and_then(|v| v.device).is_some_and(|d| !d.with_presence())
+/// Whether a phone must pair again before Home chat, calls and remote
+/// desktop serve it. 0.46.20 said yes for a phone paired from the owner
+/// token without a person's own check; 0.47.0 goes back to 0.46.19
+/// (Rosson 12-05): every paired phone works, so this is always `false`.
+/// The pairing's own record still says how it was made
+/// (`paired_with_presence`, for the review list).
+pub fn device_session_needs_own_pairing(_token: &str) -> bool {
+    false
 }
 
 /// What [`review_owner_token_phones`] did: `None` when it had run on this
@@ -3189,12 +3188,8 @@ pub fn device_session_in_review(id: &str) -> bool {
 /// sid (`cu_…`, [`session_sid`]): a push registration keeps the sid, never
 /// the token. `false` for a sid no live device session has (a password
 /// login's, a registration from the owner token, an ended phone).
-pub fn device_sid_needs_own_pairing(sid: &str) -> bool {
-    let Ok(store) = load_sessions() else { return false };
-    store
-        .sessions
-        .iter()
-        .any(|s| sid_from_digest(&s.token_digest) == sid && s.device.as_ref().is_some_and(|d| !d.with_presence()))
+pub fn device_sid_needs_own_pairing(_sid: &str) -> bool {
+    false
 }
 
 /// [`validate_device_session`] with the phone's install id, for audit

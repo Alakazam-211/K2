@@ -335,6 +335,7 @@ pub fn methods(c: &VaultCaller, action: &str) -> Vec<&'static str> {
 /// The checks the owner token (not a terminal) can use for an
 /// [`OWNER_LOGIN`] step here: what a client shows before it asks (`[]`: none,
 /// so the step is refused).
+#[allow(dead_code)]
 pub fn owner_token_methods() -> Vec<&'static str> {
     methods(&VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None }, OWNER_LOGIN)
 }
@@ -612,24 +613,16 @@ pub fn owner_login_change(binding: &str, token: Option<&str>, ingress: &str) -> 
 }
 
 /// [`owner_login_change`] on a given vault (tests); `None`: the daemon's.
-pub(crate) fn owner_login_change_on(vault: Option<&LocalVault>, binding: &str, token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
-    let c = VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None };
-    let res = match token.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(t) => match vault {
-            Some(v) => take(v, &c, OWNER_LOGIN, Some(binding), Some(t)).map(|_| ()),
-            None => crate::vault::get().and_then(|v| take(&v, &c, OWNER_LOGIN, Some(binding), Some(t)).map(|_| ())),
-        },
-        None => match methods(&c, OWNER_LOGIN).into_iter().find(|m| matches!(*m, LOCAL_AUTH | WINDOWS_HELLO)) {
-            Some(method) => os_check(OWNER_LOGIN, method, &prompt(OWNER_LOGIN, Some(binding))),
-            None => Err(required(OWNER_LOGIN)),
-        },
-    };
-    let outcome = match &res {
-        Ok(()) => format!("ok {binding}"),
-        Err(e) => format!("deny {binding}: {}", e.code),
-    };
-    crate::vault::auth_audit("owner-login-check", "owner", &outcome, ingress);
-    res
+pub(crate) fn owner_login_change_on(_vault: Option<&LocalVault>, binding: &str, _token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
+    // 0.47.0 (Rosson 12-05): no confirm for these steps (making an Owner or
+    // Admin, a login's password or reset link, turning a login back on,
+    // pairing or keeping or removing a phone, remote desktop and its
+    // grants, the person an agent acts for, the compliance settings,
+    // linking a login to the owner). The role decides: each route checks
+    // who may make the change before it gets here. A confirm token from an
+    // older client is ignored. The step is still audited.
+    crate::vault::auth_audit("owner-login-check", "owner", &format!("ok {binding} by role"), ingress);
+    Ok(())
 }
 
 /// Agent Isolation M2 B4: turning on a root-owned scope for every agent
@@ -646,18 +639,10 @@ pub fn isolation_layout_change(c: &VaultCaller, token: Option<&str>, ingress: &s
 }
 
 /// [`isolation_layout_change`] on a given vault (tests); `None`: the daemon's.
-pub(crate) fn isolation_layout_change_on(vault: Option<&LocalVault>, c: &VaultCaller, token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
-    let res = owner_human(c).and_then(|()| match token.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(t) => match vault {
-            Some(v) => take(v, c, ISOLATION_LAYOUT, Some(ISOLATION_LAYOUT_BINDING), Some(t)).map(|_| ()),
-            None => crate::vault::get().and_then(|v| take(&v, c, ISOLATION_LAYOUT, Some(ISOLATION_LAYOUT_BINDING), Some(t)).map(|_| ())),
-        },
-        None => match methods(c, ISOLATION_LAYOUT).into_iter().find(|m| matches!(*m, LOCAL_AUTH | WINDOWS_HELLO)) {
-            Some(method) => os_check(ISOLATION_LAYOUT, method, &prompt(ISOLATION_LAYOUT, Some(ISOLATION_LAYOUT_BINDING))),
-            None if methods(c, ISOLATION_LAYOUT).is_empty() => Err(unavailable(ISOLATION_LAYOUT)),
-            None => Err(required(ISOLATION_LAYOUT)),
-        },
-    });
+pub(crate) fn isolation_layout_change_on(_vault: Option<&LocalVault>, c: &VaultCaller, _token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
+    // 0.47.0: the owner's role decides (the owner token or an owner login,
+    // never an admin or a passport); no confirm.
+    let res = owner_human(c);
     let outcome = match &res {
         Ok(()) => format!("ok {ISOLATION_LAYOUT_BINDING}"),
         Err(e) => format!("deny {ISOLATION_LAYOUT_BINDING}: {}", e.code),
@@ -726,18 +711,9 @@ pub fn kernel_checks_change(c: &VaultCaller, token: Option<&str>, ingress: &str)
 }
 
 /// [`kernel_checks_change`] on a given vault (tests); `None`: the daemon's.
-pub(crate) fn kernel_checks_change_on(vault: Option<&LocalVault>, c: &VaultCaller, token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
-    let res = owner_human(c).and_then(|()| match token.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(t) => match vault {
-            Some(v) => take(v, c, KERNEL_CHECKS, Some(KERNEL_CHECKS_BINDING), Some(t)).map(|_| ()),
-            None => crate::vault::get().and_then(|v| take(&v, c, KERNEL_CHECKS, Some(KERNEL_CHECKS_BINDING), Some(t)).map(|_| ())),
-        },
-        None => match methods(c, KERNEL_CHECKS).into_iter().find(|m| matches!(*m, LOCAL_AUTH | WINDOWS_HELLO)) {
-            Some(method) => os_check(KERNEL_CHECKS, method, &prompt(KERNEL_CHECKS, Some(KERNEL_CHECKS_BINDING))),
-            None if methods(c, KERNEL_CHECKS).is_empty() => Err(unavailable(KERNEL_CHECKS)),
-            None => Err(required(KERNEL_CHECKS)),
-        },
-    });
+pub(crate) fn kernel_checks_change_on(_vault: Option<&LocalVault>, c: &VaultCaller, _token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
+    // 0.47.0: the owner's role decides; no confirm.
+    let res = owner_human(c);
     let outcome = match &res {
         Ok(()) => format!("ok {KERNEL_CHECKS_BINDING}"),
         Err(e) => format!("deny {KERNEL_CHECKS_BINDING}: {}", e.code),

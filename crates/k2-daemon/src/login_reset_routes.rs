@@ -137,29 +137,12 @@ pub fn handle_make(maker: &Maker, body: &[u8], origin: Option<&str>, ingress: &s
         audit("refused:not_allowed", serde_json::json!({ "makerRole": maker.role.as_wire(), "targetRole": target_role.as_wire() }));
         return refusal("403 Forbidden", "not_allowed", links::refusal(maker.role, target_role));
     }
-    // The maker's presence: this computer's own check for the owner token,
-    // the login's own password for a login.
-    match &maker.login {
-        None => {
-            if let Err(r) = crate::connect_users_routes::owner_login_gate("reset-link", &target, req.confirm_token.as_deref()) {
-                return r;
-            }
-        }
-        Some(login) => {
-            let pw = req.confirm_password.as_deref().unwrap_or("");
-            if pw.is_empty() {
-                return refusal("403 Forbidden", "confirm_required", "type your own password again (confirmPassword) to make a reset link");
-            }
-            match cu::check_and_record(login, pw) {
-                cu::LoginOutcome::Ok => {}
-                cu::LoginOutcome::LockedOut => return refusal("429 Too Many Requests", "confirm_locked", "this login is locked for now"),
-                cu::LoginOutcome::BadCreds => {
-                    audit("refused:confirm_failed", serde_json::json!({}));
-                    return refusal("403 Forbidden", "confirm_failed", "that isn't your password");
-                }
-            }
-        }
-    }
+    // 0.47.0 (Rosson 12-05): no confirm and no password typed again. The
+    // role decides (`links::may_make`: an Owner for an Admin, Member or
+    // Voice & Chat only login; an Admin for a Member or Voice & Chat only
+    // login; nobody for an Owner). A confirm sent by an older client is
+    // ignored.
+    let _ = (&req.confirm_token, &req.confirm_password);
     let Some(origin) = origin else {
         audit("refused:no_sign_in_address", serde_json::json!({}));
         return refusal(

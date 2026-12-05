@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react'
 import { Button, Toggle } from '@/components/ui'
 import { SettingRow } from '../controls/SettingControls'
 import { settingsGet, settingsUpdate } from '@/lib/daemon-settings'
-import { usePersonConfirm } from '../sections/sew-ui'
 
 // ── 0.46.20 — "Let other brands’ apps sign in here" (cross-brand sign-in) ──
 // Settings → K2 Connect → Policies, beside "Connect agents across servers"
@@ -11,11 +10,9 @@ import { usePersonConfirm } from '../sections/sew-ui'
 // cross_brand_clients.rs): Owner only, off by default, audited. On, the
 // server's /boot-status tells another brand's app where its own sign-in
 // address is, and logins through it from another brand's app are let in.
-// Turning it ON needs the person in person: a fresh, one-time vault confirm
-// (`cross-brand-clients-on`: Touch ID, the sign-in password or the vault
-// password, as purges), its token sent with the write
-// (`crossBrandClientsConfirmToken`); the CLI can't. Turning it OFF signs
-// those apps (and phones paired from them) out; it asks first too.
+// Turning it on or off asks first (one line, Cancel / Turn on); the role
+// decides, with no password (0.47.0, Rosson 12-05). Turning it OFF signs
+// those apps (and phones paired from them) out.
 // Thin client: it reads and writes the daemon setting only (host-aware, so
 // on a remote server it changes that server).
 
@@ -26,7 +23,7 @@ export const CROSS_BRAND_LABEL = 'Let other brands\u2019 apps sign in here'
 export const CROSS_BRAND_HINT =
   'Lets people use their login here from another brand\u2019s app of the same family, through this server\u2019s own sign-in address. It isn\u2019t a lock: this server\u2019s own apps, its browser app and other clients with a valid login here are unaffected either way, and your logins and roles still decide what anyone can do. Off by default.'
 export const CROSS_BRAND_CONFIRM_ON =
-  'Turn on sign-in from other brands\u2019 apps? Anyone with a login on this server can then sign in from those apps, through this server\u2019s own sign-in address. You\u2019ll confirm it\u2019s you next.'
+  'Turn on sign-in from other brands\u2019 apps? Anyone with a login on this server can then sign in from those apps, through this server\u2019s own sign-in address.'
 export const CROSS_BRAND_CONFIRM_OFF =
   'Turn off sign-in from other brands\u2019 apps? People signed in from those apps, and phones paired from them, are signed out now.'
 
@@ -37,7 +34,6 @@ export function CrossBrandClientsRow(): React.JSX.Element {
   const [pending, setPending] = useState<Pending>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const { confirm, ui: confirmUi } = usePersonConfirm()
 
   useEffect(() => {
     let live = true
@@ -58,12 +54,6 @@ export function CrossBrandClientsRow(): React.JSX.Element {
     setError(null)
     try {
       const body: Record<string, unknown> = { [CROSS_BRAND_KEY]: want }
-      if (want) {
-        // The person, in person: the daemon takes this token once.
-        const token = await confirm(CROSS_BRAND_CONFIRM_ACTION, undefined, 'let other brands\u2019 apps sign in here')
-        if (token === null) return
-        body[CROSS_BRAND_CONFIRM_KEY] = token
-      }
       const res = (await settingsUpdate(body)) as unknown as Record<string, unknown>
       if (res[CROSS_BRAND_KEY] !== want) {
         throw new Error(`the server answered ${String(res[CROSS_BRAND_KEY])}`)
@@ -101,7 +91,6 @@ export function CrossBrandClientsRow(): React.JSX.Element {
             </div>
           </div>
         ) : null}
-        {confirmUi}
         {error ? (
           <span className="max-w-[320px] text-right text-xs text-[var(--color-status-error-text)]" role="alert">
             {error}

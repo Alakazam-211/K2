@@ -205,7 +205,7 @@ fn confirm_required() -> crate::cli_response::CliResponse {
         body: serde_json::json!({ "error": {
             "code": CONFIRM_REQUIRED,
             "action": CONFIRM_ACTION,
-            "hint": concat!("turning this on needs a fresh confirm in person (Touch ID, your sign-in password or the vault password), in the ", product_name!(), " app: Settings → Policies → Let other brands’ apps sign in here. A confirm works once, within 60 seconds"),
+            "hint": concat!("this is turned on by a person, in the ", product_name!(), " app (Settings → Policies → Let other brands’ apps sign in here) or from your own terminal"),
         } })
         .to_string(),
     }
@@ -223,15 +223,13 @@ pub fn check_write(partial: &mut serde_json::Value, currently_on: bool, by: &str
     let Some(want) = v.as_bool() else {
         return Err(crate::cli_response::CliResponse::bad_request(format!("{SETTING_KEY} is true or false")));
     };
-    if !want || currently_on {
-        return Ok(());
-    }
-    let token = token.as_ref().and_then(serde_json::Value::as_str).map(str::trim).filter(|t| !t.is_empty());
-    let (Some(token), Some(stamp)) = (token, confirm_stamp(by)) else {
+    // 0.47.0 (Rosson 12-05): turning it on takes no confirm; the settings
+    // route's own floor decides who writes it (a token from an older client
+    // is dropped above, never stored). A writer must still be a person.
+    let _ = token;
+    if want && !currently_on && confirm_stamp(by).is_none() {
         return Err(confirm_required());
-    };
-    let vault = crate::apps::approvals::vault().map_err(|_| confirm_required())?;
-    vault.confirm.take(token, CONFIRM_ACTION, None, &stamp).map_err(|_| confirm_required())?;
+    }
     Ok(())
 }
 

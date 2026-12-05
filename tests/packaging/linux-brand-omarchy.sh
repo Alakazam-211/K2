@@ -20,7 +20,10 @@ ok() { pass=$((pass + 1)); echo "  PASS: $1"; }
 bad() { fail=$((fail + 1)); echo "  FAIL: $1"; [ -n "${2:-}" ] && printf '        %s\n' "$2"; }
 python3 -c 'import tomllib' 2>/dev/null || { echo "FAIL: needs python3 3.11+ (packaging/linux-brand.py reads the brand with tomllib)"; exit 1; }
 
-work="$(mktemp -d -t k2-omarchy-k5)"
+# A template GNU and BSD mktemp both take (GNU refuses -t without X's);
+# a failed mktemp stops here, never an empty $work (so never a write to /).
+work="$(mktemp -d "${TMPDIR:-/tmp}/k2-omarchy-k5.XXXXXX")" || { echo "FAIL: mktemp" >&2; exit 1; }
+[ -n "$work" ] && [ -d "$work" ] || { echo "FAIL: no scratch folder" >&2; exit 1; }
 trap 'rm -rf "$work"' EXIT
 SUM="$(printf 'k5 package bytes' | shasum -a 256 | awk '{print $1}')"
 gen() { K2_BRAND_DIR="$1" python3 -I "$ROOT/packaging/linux-brand.py" omarchy --version "$2" --sha256 "$3" --out "$4" > "$work/gen.out" 2>&1; }

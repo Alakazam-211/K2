@@ -246,9 +246,10 @@ $override = Join-Path $Temp 'k2-nsis-build-override.json'
 # Tauri signs k2.exe in place, and cargo doesn't relink a file it thinks is fresh. So
 # a re-run could hand an already-signed k2.exe to the signer (refused), or put an
 # earlier run's signature in an unsigned build. Always start from a fresh link.
+# (PowerShell names are case-blind: the path never reuses $MainExe's name.)
 foreach ($m in @('k2.exe', $MainExe) | Select-Object -Unique) {
-    $mainExe = Join-Path $Target "release\$m"
-    if (Test-Path -LiteralPath $mainExe) { Remove-Item -LiteralPath $mainExe -Force }
+    $staleApp = Join-Path $Target "release\$m"
+    if (Test-Path -LiteralPath $staleApp) { Remove-Item -LiteralPath $staleApp -Force }
 }
 
 $config = @{ build = @{ beforeBuildCommand = '' } }

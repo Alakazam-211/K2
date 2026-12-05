@@ -221,10 +221,18 @@ pub fn default_tmpdir() -> String {
     }
 }
 
-/// The shell's K2 home: `K2_HOME="${HOME}/.k2"; [ -d "$K2_HOME" ] ||
-/// K2_HOME="${HOME}/.k2so"`. The binary's home override doesn't count:
-/// the shell never reads it.
+/// The shell's K2 home. Brand k2's: `K2_HOME="${HOME}/.k2"; [ -d
+/// "$K2_HOME" ] || K2_HOME="${HOME}/.k2so"`. Every other brand's shell
+/// finds the home this binary resolves over `$HOME` (the k5-bridge
+/// section's stand-in: the binary's answer on a hand-off, the same rule
+/// run as a script; `~/.k5` on a fresh K5 machine). The binary's home
+/// override doesn't count: the shell never reads it.
 fn home_in(home: &OsStr) -> PathBuf {
+    if !cfg!(k2_bridge_serve) {
+        if let Ok(Some(h)) = k2_client::paths::k2_home_from(None, || Some(PathBuf::from(home))) {
+            return h;
+        }
+    }
     let k2_home = cat_path(home, NEW_NAME);
     if k2_home.is_dir() {
         k2_home
@@ -941,6 +949,31 @@ mod windows_tests {
                 .iter()
                 .map(|(k, v)| (OsString::from(k), v.to_os_string()))
                 .collect(),
+        }
+    }
+
+    /// The shell's home in each brand: brand k2's `${HOME}/.k2` (`.k2so`
+    /// when there is no `.k2` folder); every other brand's the home this
+    /// binary resolves over `$HOME` (brand k5: `~/.k5` on a fresh machine,
+    /// `~/.k2` after a move), which its shell takes too.
+    #[cfg(unix)]
+    #[test]
+    fn the_shell_s_home_is_the_brand_s() {
+        let user = scratch("shell-home");
+        let brand = k2_client::paths::k2_home_from(None, || Some(user.clone()))
+            .expect("the home rule")
+            .expect("a user home");
+        let got = shell_k2_home(&Env::of(&[("HOME", user.to_str().unwrap())]));
+        if cfg!(k2_bridge_serve) {
+            assert_eq!(got, Some(user.join(".k2so")), "no .k2 folder: .k2so");
+            std::fs::create_dir_all(user.join(".k2")).unwrap();
+            let got = shell_k2_home(&Env::of(&[("HOME", user.to_str().unwrap())]));
+            assert_eq!(got, Some(user.join(".k2")));
+        } else {
+            assert_eq!(got, Some(brand));
+            if cfg!(k2_bridge_receive) {
+                assert_eq!(got, Some(user.join(".k5")), "a fresh K5 machine");
+            }
         }
     }
 

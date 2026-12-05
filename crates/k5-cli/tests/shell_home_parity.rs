@@ -90,7 +90,7 @@ fn env(cmd: &mut Command, home: &Path, extra: &[(&str, &str)]) {
 }
 
 /// The brand's shell CLI run as a script (no k5 command in the call).
-fn shell(home: &Path, args: &[&str], extra: &[(&str, &str)]) -> Output {
+fn shell<S: AsRef<std::ffi::OsStr>>(home: &Path, args: &[S], extra: &[(&str, &str)]) -> Output {
     let mut cmd = Command::new("bash");
     cmd.arg(shell_cli()).args(args);
     env(&mut cmd, home, extra);
@@ -98,7 +98,7 @@ fn shell(home: &Path, args: &[&str], extra: &[(&str, &str)]) -> Output {
 }
 
 /// The k5 command.
-fn front(home: &Path, args: &[&str]) -> Output {
+fn front<S: AsRef<std::ffi::OsStr>>(home: &Path, args: &[S]) -> Output {
     let mut cmd = Command::new(BIN);
     cmd.args(args);
     env(&mut cmd, home, &[]);
@@ -112,12 +112,26 @@ fn text(b: &[u8]) -> String {
 /// A verb with a request the parity rig compares (the binary answers it).
 const VERB: &str = "domain";
 
-/// A verb the binary always hands to the shell: the shell's connection
-/// gate reads the port and token in its home, then it says the command is
-/// unknown (exit 1). Read from the wrong home, it says it can't connect.
-const HANDED: &str = "nosuchverb";
+/// A line the binary always hands to the shell: an unknown verb with a
+/// word that is not UTF-8 (the binary answers UTF-8 lines only; the same
+/// line front_binary.rs hands over). The shell's connection gate reads the
+/// port and token in its home, then it says the command is unknown (exit
+/// 1); read from the wrong home, it says it can't connect.
+fn handed() -> Vec<std::ffi::OsString> {
+    use std::os::unix::ffi::OsStringExt;
+    let line = vec![
+        std::ffi::OsString::from("nosuchverb"),
+        std::ffi::OsString::from_vec(b"x\xff".to_vec()),
+    ];
+    assert_eq!(
+        k5_cli::front::route(&line),
+        k5_cli::front::Route::Fallthrough,
+        "the binary answers {line:?} itself now: pick another fall-through line"
+    );
+    line
+}
 
-/// The shell's line for [`HANDED`] once its gate passed.
+/// The shell's line for [`handed`] once its gate passed.
 const UNKNOWN: &str = "Unknown command: nosuchverb\n";
 
 /// A fresh K5 machine (the user home holds only the brand's home, `~/.k5`
@@ -135,8 +149,8 @@ fn a_fresh_machine_reaches_the_daemon_from_both_sides() {
     std::fs::write(brand.join("heartbeat.port"), "1").unwrap();
     std::fs::write(brand.join("heartbeat.token"), "tok").unwrap();
     for (side, out) in [
-        ("k5 command", front(&h.home, &[HANDED])),
-        ("shell script", shell(&h.home, &[HANDED], &[])),
+        ("k5 command", front(&h.home, &handed())),
+        ("shell script", shell(&h.home, &handed(), &[])),
     ] {
         assert_eq!(out.status.code(), Some(1), "{side}: {out:?}");
         assert!(
@@ -236,8 +250,8 @@ fn a_home_on_hold_hands_nothing_over_and_writes_nothing() {
         }
         let before = h.tree();
         for (side, out) in [
-            ("k5 command", front(&h.home, &[HANDED])),
-            ("shell script", shell(&h.home, &[HANDED], &[])),
+            ("k5 command", front(&h.home, &handed())),
+            ("shell script", shell(&h.home, &handed(), &[])),
         ] {
             if K5 {
                 assert_eq!(out.status.code(), Some(77), "{state}, {side}: {out:?}");

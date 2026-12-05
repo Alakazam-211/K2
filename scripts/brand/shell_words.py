@@ -38,8 +38,9 @@ A word is kept as it is where it is a value or code, not text:
   - the credits: K2 as the upstream (`<product> is built on K2`, the
     licence line every study page ends with, as brand_text::rename_prose
     writes it, and brand_text::CREDITS).
-The shell's own name lines take the brand's names: `_K2_CLI_NAME=k2`
-(its command, for lines built in code) is the one `=k2` that changes.
+The shell's own names take the brand's: `_K2_CLI_NAME=k2` (its command,
+for lines built in code) is the one `=k2` that changes, and the quoted
+`"k2"` of NAME_PHRASES (the --schema manifest's "tool") the ones that do.
 
     python3 scripts/brand/shell_words.py --names PRODUCT CLI < cli > copy
     python3 scripts/brand/shell_words.py --brand DIR < cli > copy
@@ -57,7 +58,7 @@ _AFTER = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-/~
 LICENCE = "K2 is MIT-licensed open source"
 CREDITS = ("K2's patched wry", "K2's public", "It is in K2's")
 # Stands in for a credited K2 while the words change (never in cli/k2).
-_HELD = ""
+_HELD = "\ue000"
 # Where text names the value `k2` (a mode, a variant, a username, a
 # default): the text just before it and just after it. The `k2` stays.
 VALUE_PHRASES = (
@@ -72,6 +73,12 @@ VALUE_PHRASES = (
     ("(", " = K2 logins"),
     ("system, ", ", and anyone"),
     ("for t in ", ":"),
+)
+# Where the shell names itself with a quoted `k2` (the --schema manifest's
+# "tool"): the text just before it and just after it. That `k2` takes the
+# brand's command, as `_K2_CLI_NAME=k2` does.
+NAME_PHRASES = (
+    ("\"tool\": \"", "\""),
 )
 # Sew's names that start with K5 (the box's own voice rooms): a line
 # with one of them alone doesn't speak of the move.
@@ -113,6 +120,8 @@ def _kept(line, s, word):
     if a == "|" or (b == "|" and a != " ") or a in ("[", "("):
         return True
     if word == "k2":
+        if any(line[:s].endswith(x) and line.startswith(y, e) for x, y in NAME_PHRASES):
+            return False
         if a == ")" and not line[:s].strip():
             return True
         if b == "=" or a == "=":

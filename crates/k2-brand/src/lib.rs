@@ -212,6 +212,11 @@ pub mod bridge {
         ("system, ", ", and anyone"),
         ("for t in ", ":"),
     ];
+    /// Where the shell names itself with a quoted `k2` (the `--schema`
+    /// manifest's `"tool"`): the text just before it and just after it.
+    /// That `k2` takes the brand's command, as `_K2_CLI_NAME=k2` does.
+    /// `shell_words.py`'s `NAME_PHRASES`, row for row.
+    pub const NAME_PHRASES: &[(&str, &str)] = &[("\"tool\": \"", "\"")];
     /// Sew's names that start with K5 (the box's own voice rooms): a line
     /// with one of them alone doesn't speak of the move.
     const SEW_K5_NAMES: [&str; 3] = ["K5 Space", "K5 rooms", "K5 ROOMS"];
@@ -235,7 +240,8 @@ pub mod bridge {
     ///   label's list), `[` or `(` after it; and for `k2`, a case label of
     ///   its own, `=` before or after it, ` = `/` == `/` != `/` !== ` after
     ///   it, the whole of a quoted string, `k2:<more>` (a chat id), and the
-    ///   [`VALUE_PHRASES`];
+    ///   [`VALUE_PHRASES`] (but the shell's own name in [`NAME_PHRASES`]
+    ///   takes the brand's command);
     /// - a line that names K5 keeps its `K2` (with `K5`) or `k2` (with
     ///   `k5`): it speaks of the move;
     /// - the credits keep K2 (the licence line becomes `<product> is built
@@ -287,6 +293,9 @@ pub mod bridge {
             return false;
         }
         let after = &line[e..];
+        if NAME_PHRASES.iter().any(|(x, y)| line[..s].ends_with(x) && after.starts_with(y)) {
+            return false;
+        }
         a == Some(')') && line[..s].trim().is_empty()
             || b == Some('=')
             || a == Some('=')
@@ -382,6 +391,7 @@ pub mod bridge {
                 ("_K2_CLI_NAME=k2", "_K2_CLI_NAME=k5"),
                 ("_K2_PRODUCT_NAME=K2", "_K2_PRODUCT_NAME=K5"),
                 ("_SF_PRODUCT=\"K2\"", "_SF_PRODUCT=\"K5\""),
+                ("printf '{\\n  \"tool\": \"k2\",\\n'", "printf '{\\n  \"tool\": \"k5\",\\n'"),
                 ("[k2 compute] queued; done in K2.", "[k5 compute] queued; done in K5."),
                 // Names programs read, and hosts: left alone.
                 ("K2_TOKEN X-K2-Brand ~/.k2 .k2/ k2-daemon K2SO $k2 k2.dev acme.k2.dev", "same"),

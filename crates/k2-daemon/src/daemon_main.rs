@@ -81,6 +81,14 @@ pub fn run() {
     // its `--` is another program's arguments, which may be "--skin-gateway"
     // or "--version", or not UTF-8 (`std::env::args` panics on that).
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    // A command line this build doesn't take is refused before anything
+    // else, and before any home is read (crate::daemon_argv): an unknown
+    // argument once booted a real daemon (a K5 daemon given brand k2's
+    // --k5-person-check took over the person's ~/.k2).
+    if let Err(usage) = crate::daemon_argv::check(&raw_args) {
+        eprintln!("{usage}");
+        std::process::exit(crate::daemon_argv::EXIT_USAGE);
+    }
     // The switch to K5 (K2 0.46.20, PRD 11.2): before anything else, a
     // pending switch stops this daemon (77), whatever the arguments or the
     // environment say; then the vault retire mode; then K5's marker.
@@ -296,10 +304,13 @@ fn print_daemon_help() {
            k2-daemon --keep-alive    Windows: run the daemon and start it again after a crash or restart\n\
            k2-daemon --skin-gateway --listen 127.0.0.1:N --upstream http://127.0.0.1:DAEMON [--root DIR]\n\
                                      Internal: official skin site helper (published kind=skin)\n\n\
+         Every mode this build takes (any other argument is refused, exit 2):\n\
+         {}\n\
          Do not run a second bare `k2-daemon` next to the supervised service —\n\
          a singleton lock refuses a concurrent boot (see ~/.k2/daemon.lock).",
         env!("CARGO_PKG_VERSION"),
-        PRODUCT_NAME
+        PRODUCT_NAME,
+        crate::daemon_argv::help_lines().trim_end()
     );
 }
 

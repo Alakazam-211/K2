@@ -742,6 +742,8 @@ pub mod static_files;
 // The daemon's Tokio runtime for plain std threads (wakes off the runtime).
 pub mod rt;
 // The boot sequence (was the body of `main.rs`).
+/// What the daemon's command line may be: one list per build, checked first.
+pub mod daemon_argv;
 pub mod daemon_main;
 
 #[cfg(test)]

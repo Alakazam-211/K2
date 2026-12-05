@@ -25,6 +25,7 @@ mod connect_gap_routes_integration;
 mod connect_proxy_integration;
 mod context_catalog_create_integration;
 mod custom_preset_agent_integration;
+mod daemon_argv_integration;
 mod db_upgrade_switch_integration;
 mod federation_peer_rosters_integration;
 mod desktop_routes_integration;

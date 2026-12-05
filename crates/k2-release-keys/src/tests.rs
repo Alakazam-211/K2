@@ -145,11 +145,14 @@ fn old_app_accepts(u1_tauri_pubkey: &str, raw: &serde_json::Value, data: &[u8]) 
 fn a_dual_signed_app_update_installs_on_old_and_new_apps() {
     let (u1, u2, u3) = (new_key(), new_key(), new_key());
     let keys = [u2.trusted("primary"), u3.trusted("backup")];
-    let url = "https://github.com/Alakazam-211/K2/releases/download/v0.46.4/K2.app.tar.gz";
+    // This build's brand's names (K2.app.tar.gz for brand k2, K5.app.tar.gz
+    // for brand k5): the check is the same in every brand.
+    let app = format!("{APP_STEM}.app.tar.gz");
+    let url = &format!("https://dl.invalid/releases/download/v0.46.4/{app}");
     let data = b"app bundle";
     // U1 exactly as release.sh makes it (no version), U2 with version.
-    let u1_sig = u1.sign(data, "timestamp:1792800000\tfile:K2.app.tar.gz");
-    let u2_sig = u2.sign(data, &tc("K2.app.tar.gz", "0.46.4"));
+    let u1_sig = u1.sign(data, &format!("timestamp:1792800000\tfile:{app}"));
+    let u2_sig = u2.sign(data, &tc(&app, "0.46.4"));
     let id2 = key_id_of(&u2.line).expect("id");
     let raw = latest_json("0.46.4", url, &u1_sig, Some((&id2, &u2_sig)));
 
@@ -168,30 +171,30 @@ fn a_dual_signed_app_update_installs_on_old_and_new_apps() {
     assert!(verify_app_update_with(&keys, &raw, url, "0.46.4", b"evil bundle").is_err());
     let e = verify_app_update_with(&keys, &raw, url, "0.46.5", data).unwrap_err();
     assert!(e.contains("for version"), "{e}");
-    let other_url = url.replace("K2.app.tar.gz", "K2-old.app.tar.gz");
+    let other_url = url.replace(&app, &format!("{APP_STEM}-old.app.tar.gz"));
     let mut moved = raw.clone();
     moved["platforms"]["darwin-aarch64"]["url"] = serde_json::json!(other_url);
     let e = verify_app_update_with(&keys, &moved, &other_url, "0.46.4", data).unwrap_err();
-    assert!(e.contains("is not K2.app.tar.gz"), "the asset is pinned per platform, not taken from the URL: {e}");
+    assert!(e.contains(&format!("is not {app}")), "the asset is pinned per platform, not taken from the URL: {e}");
     // A platform K2 doesn't publish: refused even with a good signature.
     let mut odd = raw.clone();
     let entry = odd["platforms"]["darwin-aarch64"].clone();
     odd["platforms"] = serde_json::json!({ "linux-x86_64": entry });
     assert!(verify_app_update_with(&keys, &odd, url, "0.46.4", data).unwrap_err().contains("no app update for platform"));
     // Windows: the setup name carries the version.
-    let win_url = "https://dl.invalid/v0.46.4/K2_0.46.4_x64-setup.exe";
-    let win_sig = u2.sign(data, &tc("K2_0.46.4_x64-setup.exe", "0.46.4"));
+    let win_url = &format!("https://dl.invalid/v0.46.4/{APP_STEM}_0.46.4_x64-setup.exe");
+    let win_sig = u2.sign(data, &tc(&format!("{APP_STEM}_0.46.4_x64-setup.exe"), "0.46.4"));
     let win = serde_json::json!({ "version": "0.46.4", "platforms": { "windows-x86_64": {
         "signature": b64(&u1_sig), "url": win_url, "k2_signatures": { id2.clone(): b64(&win_sig) } } } });
     verify_app_update_with(&keys, &win, win_url, "0.46.4", data).expect("windows setup verifies");
     let e = verify_app_update_with(&keys, &win, win_url, "0.46.5", data).unwrap_err();
-    assert!(e.contains("is not K2_0.46.5_x64-setup.exe"), "{e}");
+    assert!(e.contains(&format!("is not {APP_STEM}_0.46.5_x64-setup.exe")), "{e}");
     assert!(verify_app_update_with(&keys, &raw, &other_url, "0.46.4", data).unwrap_err().contains("no platform"));
     let unknown = latest_json("0.46.4", url, &u1_sig, Some(("0123456789ABCDEF", &u2_sig)));
     assert!(verify_app_update_with(&keys, &unknown, url, "0.46.4", data).unwrap_err().contains("trusts"));
     // The backup key alone (after losing U2) still installs.
     let id3 = key_id_of(&u3.line).expect("id");
-    let backup = latest_json("0.46.4", url, &u1_sig, Some((&id3, &u3.sign(data, &tc("K2.app.tar.gz", "0.46.4")))));
+    let backup = latest_json("0.46.4", url, &u1_sig, Some((&id3, &u3.sign(data, &tc(&app, "0.46.4")))));
     assert_eq!(verify_app_update_with(&keys, &backup, url, "0.46.4", data).expect("U3").role, "backup");
 }
 
@@ -437,11 +440,13 @@ fn real_minisign_app_signatures_satisfy_old_and_new_apps() {
         "url": url,
         "k2_signatures": { fixture_text("u2.id"): b64(&String::from_utf8(fixture("K2.app.tar.gz.sig2")).expect("utf8")) },
     } } });
-    let v = verify_app_update_with(&keys, &raw, url, "9.9.9", &bundle).expect("a 0.46.5 app accepts the real U2 signature");
+    // The fixture is a K2 release (its real signatures name K2.app.tar.gz),
+    // so it is checked as K2's app, whatever this build's brand.
+    let v = verify_app_update_as("K2", &keys, &raw, url, "9.9.9", &bundle).expect("a 0.46.5 app accepts the real U2 signature");
     assert_eq!(v.role, "primary");
     assert!(old_app_accepts(&fixture_text("u1.tauri.pub"), &raw, &bundle), "a 0.46.4 app (plugin, U1) accepts the real bridge signature");
-    assert!(verify_app_update_with(&keys, &raw, url, "9.9.10", &bundle).is_err(), "version is bound");
-    assert!(verify_app_update_with(&keys, &raw, url, "9.9.9", b"other bytes").is_err());
+    assert!(verify_app_update_as("K2", &keys, &raw, url, "9.9.10", &bundle).is_err(), "version is bound");
+    assert!(verify_app_update_as("K2", &keys, &raw, url, "9.9.9", b"other bytes").is_err());
 }
 
 /// One primary per signing Mac (U2 on z3mbpZ, U2b on z3mbp) plus the backup
@@ -462,11 +467,13 @@ fn two_primaries_one_per_mac_and_the_backup() {
     assert_eq!(verify_updater_sig_with(&keys, data, &u3.sign(data, &tc(a, "0.46.6")), a, "0.46.6").expect("U3").role, "backup");
     assert!(verify_updater_sig_with(&keys, data, &u1.sign(data, &tc(a, "0.46.6")), a, "0.46.6").is_err(), "U1 is never trusted");
     // The app: a release made on z3mbp files its signature under U2b's id.
-    let url = "https://github.com/Alakazam-211/K2/releases/download/v0.46.6/K2.app.tar.gz";
+    // This build's brand's app name (the check is the same in every brand).
+    let name = format!("{APP_STEM}.app.tar.gz");
+    let url = &format!("https://dl.invalid/releases/download/v0.46.6/{name}");
     let app = b"app bundle";
     let id2b = key_id_of(&u2b.line).expect("id");
-    let u2b_sig = u2b.sign(app, &tc("K2.app.tar.gz", "0.46.6"));
-    let raw = latest_json("0.46.6", url, &u1.sign(app, "timestamp:1\tfile:K2.app.tar.gz"), Some((&id2b, &u2b_sig)));
+    let u2b_sig = u2b.sign(app, &tc(&name, "0.46.6"));
+    let raw = latest_json("0.46.6", url, &u1.sign(app, &format!("timestamp:1\tfile:{name}")), Some((&id2b, &u2b_sig)));
     assert_eq!(verify_app_update_with(&keys, &raw, url, "0.46.6", app).expect("U2b app").key_id, id2b);
     // A lost z3mbp: U2b dropped from the list, its releases are refused; U2's still verify.
     let revoked = [u2.trusted("primary"), u3.trusted("backup")];

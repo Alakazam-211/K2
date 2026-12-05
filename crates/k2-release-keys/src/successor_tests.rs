@@ -273,11 +273,13 @@ fn successor_download_is_checked_with_the_update_keys() {
 fn successor_block_leaves_the_app_update_verify_unchanged() {
     let u2 = new_key();
     let keys = [u2.trusted("primary")];
-    let url = "https://github.com/Alakazam-211/K2/releases/download/v0.46.16/K2.app.tar.gz";
+    // This build's brand's app name (K2.app.tar.gz for brand k2).
+    let name = format!("{APP_STEM}.app.tar.gz");
+    let url = &format!("https://dl.invalid/releases/download/v0.46.16/{name}");
     let data = b"app bundle";
     let mut raw = json!({ "version": "0.46.16", "platforms": { "darwin-aarch64": {
         "signature": "u1", "url": url,
-        "k2_signatures": { u2.id(): b64(&u2.sign(data, "K2.app.tar.gz", "0.46.16")) } } } });
+        "k2_signatures": { u2.id(): b64(&u2.sign(data, &name, "0.46.16")) } } } });
     verify_app_update_with(&keys, &raw, url, "0.46.16", data).expect("without the block");
     raw["successor"] = signed(&u2, block(&u2), "0.46.16");
     verify_app_update_with(&keys, &raw, url, "0.46.16", data).expect("with the block");

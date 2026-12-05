@@ -39,6 +39,12 @@ cp "$SCRIPT" "$R/scripts/k5-feed.sh"
 cp "$ROOT/scripts/lib/release-repo.sh" "$ROOT/scripts/lib/sign-updater.sh" "$ROOT/scripts/lib/k2-signer.sh" "$R/scripts/lib/"
 cp "$ROOT/scripts/brand-values.mjs" "$R/scripts/"
 cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" "$R/brand/"
+# Brand k5's root-helper installer (check_local compares the release's
+# with the copy this checkout makes): the real maker and its source.
+mkdir -p "$R/scripts/brand"
+cp "$ROOT/scripts/install-root-helper.sh" "$R/scripts/"
+cp "$ROOT/scripts/brand/root-helper-copy.sh" "$R/scripts/brand/"
+K2_BRAND_DIR=brand/k5 bash "$ROOT/scripts/brand/root-helper-copy.sh" "$WORK/k5-rh/install-root-helper.sh" >/dev/null
 minisign -G -W -p "$WORK/u2.pub" -s "$WORK/u2.key" >/dev/null 2>&1
 PUB="$(sed -n 2p "$WORK/u2.pub")"
 KID="$(python3 -I -c 'import base64,sys; print(base64.b64decode(sys.argv[1])[2:10][::-1].hex().upper())' "$PUB")"
@@ -154,6 +160,7 @@ release() {
     echo "dmg $v" >"$d/K5_${v}_aarch64.dmg"
     echo "daemon $v" >"$d/k2-daemon-linux-x86_64"; echo "sig2" >"$d/k2-daemon-linux-x86_64.sig2"
     printf '%064d  K5_%s_amd64.deb\n' 0 "$v" >"$d/SHA256SUMS-linux-x86_64.txt"
+    cp "$WORK/k5-rh/install-root-helper.sh" "$d/"
     printf '{"version":"%s","platforms":{"darwin-aarch64":{"url":"%s/v%s/K5.app.tar.gz","signature":"s"}}}\n' "$v" "$GH" "$v" >"$d/latest.json"
     printf '{"version":"%s","artifacts":{"linux-x86_64":{"url":"%s/v%s/k2-daemon-linux-x86_64","sig2":"%s/v%s/k2-daemon-linux-x86_64.sig2"}}}\n' "$v" "$GH" "$v" "$GH2" "$v" >"$d/daemon-latest.json"
 }
@@ -188,8 +195,9 @@ echo "== local and files: the per-release list =="
 run "${K5[@]}" -- local "$FAKE/v$V" "$V"
 [ "$RC" -eq 0 ] && ok "local: K5 v$V's files" || { bad "local: exit $RC"; show "$OUT"; }
 run "${K5[@]}" -- files "$V" --repo "$REPO"
-[ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c .)" = 8 ] && printf '%s\n' "$OUT" | grep -qx latest.json \
-    && ok "files: the release's 8 files, listed" || { bad "files"; show "$OUT"; }
+[ "$RC" -eq 0 ] && [ "$(printf '%s\n' "$OUT" | grep -c .)" = 9 ] && printf '%s\n' "$OUT" | grep -qx latest.json \
+    && printf '%s\n' "$OUT" | grep -qx install-root-helper.sh \
+    && ok "files: the release's 9 files, listed" || { bad "files"; show "$OUT"; }
 release 0.46.20
 run "${K5[@]}" -- local "$FAKE/v0.46.20" 0.46.20
 refused "a K2 version is refused" "is a K2 version"
@@ -205,6 +213,13 @@ release "$V"
 python3 -I -c 'import json,sys; m=json.load(open(sys.argv[1])); m["version"]="0.47.1"; json.dump(m,open(sys.argv[1],"w"))' "$FAKE/v$V/daemon-latest.json"
 run "${K5[@]}" -- local "$FAKE/v$V" "$V"
 refused "a manifest naming another version is refused" "names version '0.47.1'"
+release "$V"
+rm "$FAKE/v$V/install-root-helper.sh"
+run "${K5[@]}" -- local "$FAKE/v$V" "$V"
+refused "a release without install-root-helper.sh is refused" "install-root-helper.sh is missing from v$V"
+cp "$ROOT/scripts/install-root-helper.sh" "$FAKE/v$V/"
+run "${K5[@]}" -- local "$FAKE/v$V" "$V"
+refused "brand k2's install-root-helper.sh (GitHub only) on a K5 release is refused" "is not brand k5's copy"
 release "$V"
 
 echo "== dl: upload, then read every file back over the public URLs =="
@@ -230,7 +245,10 @@ assert ra == a, (ra, a)
 PY
 cmp -s "$FAKE/v$V/latest.json" "$WEB/dl.k5.dev/k5/releases/download/v$V/latest.json" \
     && ok "the versioned latest.json is the release's own file" || bad "the versioned latest.json"
-[ "$(puts)" = 10 ] && ok "8 files + 2 pointers uploaded" || { bad "uploads: $(puts)"; show "$(cat "$LOG")"; }
+cmp -s "$WORK/k5-rh/install-root-helper.sh" "$WEB/dl.k5.dev/k5/releases/download/v$V/install-root-helper.sh" \
+    && grep -q '^curl GET https://dl.k5.dev/k5/releases/download/v0.47.0/install-root-helper.sh$' "$LOG" \
+    && ok "dl.k5.dev serves brand k5's install-root-helper.sh (read back)" || bad "install-root-helper.sh on dl.k5.dev"
+[ "$(puts)" = 11 ] && ok "9 files + 2 pointers uploaded" || { bad "uploads: $(puts)"; show "$(cat "$LOG")"; }
 last_file="$(grep -n '^curl PUT .*/download/' "$LOG" | tail -n1 | cut -d: -f1)"
 first_ptr="$(grep -n '^curl PUT https://api.dl.test/feeds/k5/[a-z-]*latest.json$' "$LOG" | head -n1 | cut -d: -f1)"
 [ -n "$last_file" ] && [ -n "$first_ptr" ] && [ "$last_file" -lt "$first_ptr" ] \
@@ -298,11 +316,11 @@ echo "== release order: K5's pointers wait for K2's successor note =="
 rm -rf "$WEB"; mkdir -p "$WEB"
 for st in dark none; do
     run "${K5[@]}" "${TOK[@]}" NOTE_STATE="$WORK/note.$st" -- dl "$V" --repo "$REPO"
-    [ "$RC" -eq 4 ] && printf '%s' "$OUT" | grep -q "held: v$V's 8 files are on dl.k5.dev" \
+    [ "$RC" -eq 4 ] && printf '%s' "$OUT" | grep -q "held: v$V's 9 files are on dl.k5.dev" \
         && ok "dl with the note $st: exit 4 (held), the files up" || { bad "dl, note $st: exit $RC"; show "$OUT"; }
-    [ "$(puts)" = 8 ] && ! grep -q '^curl PUT https://api.dl.test/feeds/k5/[a-z-]*latest.json' "$LOG" \
+    [ "$(puts)" = 9 ] && ! grep -q '^curl PUT https://api.dl.test/feeds/k5/[a-z-]*latest.json' "$LOG" \
         && [ ! -e "$WEB/dl.k5.dev/k5/releases/latest/download/latest.json" ] \
-        && ok "  (8 versioned files, no pointer moved)" || { bad "  pointers moved with the note $st"; show "$(cat "$LOG")"; }
+        && ok "  (9 versioned files, no pointer moved)" || { bad "  pointers moved with the note $st"; show "$(cat "$LOG")"; }
 done
 grep -qxF "successor live --k5-version $V" "$LOG" && ok "the guard asks k2-successor.sh live for this K5 version" || { bad "the guard's call"; show "$(cat "$LOG")"; }
 l_check="$(grep -n '^successor live' "$LOG" | cut -d: -f1)"; l_file="$(grep -n '^curl PUT .*/download/' "$LOG" | tail -n1 | cut -d: -f1)"

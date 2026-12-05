@@ -376,6 +376,18 @@ jobs:
           # A dispatch input is user text: env only, never spliced into the
           # script (security review), and it must look like a release tag.
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "not a release tag: $TAG" >&2; exit 1; }
+          # 0.47.0 and above is K5 (K2's last release is 0.46.20): its
+          # install-root-helper.sh is brand k5's copy (dl.k5.dev first, the
+          # GitHub release as the fallback), the same bytes release.sh
+          # attached at Step 9 (scripts/brand/root-helper-copy.sh), never
+          # brand k2's file; scripts/k5-feed.sh refuses any other copy.
+          if python3 -c 'import sys; v = tuple(int(x) for x in sys.argv[1].split(".")); sys.exit(0 if v >= (0, 47, 0) else 1)' "${TAG#v}"; then
+            K5_RH="$RUNNER_TEMP/k5-root-helper/install-root-helper.sh"
+            K2_BRAND_DIR=brand/k5 bash scripts/brand/root-helper-copy.sh "$K5_RH"
+            bash -n "$K5_RH"
+            gh release upload "$TAG" scripts/install-mail-helper.sh "$K5_RH" --clobber
+            exit 0
+          fi
           gh release upload "$TAG" scripts/install-mail-helper.sh scripts/install-root-helper.sh --clobber
 
   # No manifest merge here any more (SS1): mac-b signs the Linux daemons

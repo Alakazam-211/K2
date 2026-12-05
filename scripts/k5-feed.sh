@@ -41,7 +41,9 @@
 #           brand whose feeds are its own (not GitHub), <version> is 0.47.0
 #           or above, both manifests name it, and every file the manifests
 #           point at is in <dir> under the name the URL ends in, at the
-#           brand's download base (feeds.downloads + /v<version>/).
+#           brand's download base (feeds.downloads + /v<version>/),
+#           and install-root-helper.sh is brand k5's copy (made by
+#           scripts/brand/root-helper-copy.sh from this checkout).
 #
 # The k2dl upload token: K5_DL_TOKEN_FILE names a file holding it (the
 # vault delivers it to the release lane on the release Mac; the token is
@@ -86,6 +88,8 @@ FIRST_K5="0.47.0"
 FEED_TAG="k5-feed"
 POINTERS="latest.json daemon-latest.json"
 MARKER="release-complete.json"
+# The root helper's installer: brand k5's own copy (check_local).
+ROOT_HELPER_INSTALLER="install-root-helper.sh"
 
 die() { echo "k5-feed: $*" >&2; exit 1; }
 usage() { sed -n '25,30p' "$0" | sed 's/^# //' >&2; exit 2; }
@@ -208,6 +212,16 @@ check_local() {
             || die "$f is not JSON"
         [ "$got" = "$v" ] || die "$f names version '$got', not $v"
     done
+    # The root helper's installer, which the daemon's install line fetches
+    # from the brand's download base: brand k5's own copy (dl.k5.dev first,
+    # the GitHub release as the fallback), the bytes this checkout's
+    # scripts/brand/root-helper-copy.sh makes, never brand k2's file (which
+    # fetches from GitHub only).
+    [ -f "$dir/$ROOT_HELPER_INSTALLER" ] || die "$ROOT_HELPER_INSTALLER is missing from v$v (release.sh Step 9 attaches brand k5's copy)"
+    bash "$ROOT/scripts/brand/root-helper-copy.sh" "$WORK/rh-copy/$ROOT_HELPER_INSTALLER" >/dev/null \
+        || die "can't make brand k5's $ROOT_HELPER_INSTALLER (scripts/brand/root-helper-copy.sh, above)"
+    cmp -s "$dir/$ROOT_HELPER_INSTALLER" "$WORK/rh-copy/$ROOT_HELPER_INSTALLER" \
+        || die "v$v's $ROOT_HELPER_INSTALLER is not brand k5's copy (scripts/brand/root-helper-copy.sh with K2_BRAND_DIR=${K2_BRAND_DIR:-brand/k2}); re-attach it: bash scripts/brand/root-helper-copy.sh <file>, gh release upload v$v <file> --clobber"
     # Every https URL in the manifests: at the brand's download base for
     # this version, and the file is here.
     py - "$dir" "$DOWNLOADS/v$v/" "$mdir" $POINTERS <<'PY' || die "the manifests point outside v$v's files at the brand's download base (above)"

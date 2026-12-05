@@ -6,6 +6,7 @@ k2-daemon-macos-aarch64
 k2-daemon-macos-aarch64.sig
 k2-daemon-macos-aarch64.sig2
 daemon-latest.json
+install-root-helper.sh
 k2-node-linux-x86_64
 k2-node-linux-x86_64.sha256
 k2-root-helper-linux-x86_64

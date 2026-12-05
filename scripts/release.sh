@@ -2293,6 +2293,18 @@ ASSETS+=(
     "$DIST_DIR/${MAC_ASSET}.sig2"
     "$DIST_DIR/daemon-latest.json"
 )
+# Brand k5: its own copy of the root helper's installer, which fetches the
+# helper from dl.k5.dev first and from this GitHub release only when
+# dl.k5.dev gives no answer (scripts/brand/root-helper-copy.sh; the minisign
+# and sha256 checks are the script's own). daemon-binaries.yml uploads the
+# same bytes for a K5 tag, and Step 10.8 (k5-feed.sh) puts it on dl.k5.dev
+# and refuses any other copy. Brand k2's stays daemon-binaries.yml's upload
+# of the committed scripts/install-root-helper.sh, unchanged.
+if [ "$RELEASE_BRAND_ID" = k5 ]; then
+    bash "$PROJECT_DIR/scripts/brand/root-helper-copy.sh" "$DIST_DIR/install-root-helper.sh" \
+        || { echo "FATAL: brand k5's install-root-helper.sh could not be made (above)" >&2; exit 1; }
+    ASSETS+=("$DIST_DIR/install-root-helper.sh")
+fi
 # Compute mode: every staged file (node, root helper and engine with their
 # .sha256, x86_64 and, unless it fell back, aarch64; deb/rpm/AppImage,
 # SHA256SUMS-linux-x86_64.txt) but the daemons and k5-cli (the update key

@@ -310,6 +310,8 @@ krun="$(ls -td "$work/dry/runs/$V-"* | head -1)"
 K5GOLD="$ROOT/tests/packaging/fixtures/release-names-k5"
 same_as "$K5GOLD/release-assets.txt" "$krun/release-assets.txt" "brand k5: the release assets (K5's app files; the K2 machine names): as in fixtures/release-names-k5"
 same_as "$K5GOLD/sign-assets.txt" "$krun/sign-assets.txt" "brand k5: the assets the signing approval lists: as in fixtures/release-names-k5"
+check 'k5has "root-helper-copy: wrote brand k5'"'"'s copy (https://dl.k5.dev/k5/releases/download first, the GitHub release Alakazam-211/K2 as the fallback)"' \
+    "brand k5: Step 9 attaches its own install-root-helper.sh (dl.k5.dev first, GitHub as the fallback)" "$(grep -n "root-helper-copy" "$work/k5.out")"
 norm "$T_LOG/xcrun.log" > "$work/xcrun.k5"; same_as "$K5GOLD/xcrun.txt" "$work/xcrun.k5" "brand k5: the notarizations and staples (K5_<v>.zip, K5.app, the K5 DMG): as in fixtures/release-names-k5"
 norm "$T_LOG/codesign.log" > "$work/codesign.k5"; same_as "$K5GOLD/codesign.txt" "$work/codesign.k5" "brand k5: the Developer ID signings (inside K5.app): as in fixtures/release-names-k5"
 norm "$T_LOG/hdiutil.log" > "$work/hdiutil.k5"; same_as "$K5GOLD/hdiutil.txt" "$work/hdiutil.k5" "brand k5: the DMG (volume K5): as in fixtures/release-names-k5"

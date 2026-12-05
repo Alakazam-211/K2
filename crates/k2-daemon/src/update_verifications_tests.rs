@@ -202,10 +202,21 @@ fn h7_a_github_fallback_download_gets_the_primarys_checks() {
     };
     let gh_bin = format!("https://github.com/Alakazam-211/K2/releases/download/v{version}/{asset}");
     let gh_sig = format!("{gh_bin}.sig2");
+    // On Linux the download stage also asks for the k5 program beside the
+    // daemon (k5_cli_update::stage: the same release folder, the same fetch,
+    // so the same fallback). This GitHub release has none: a 404, which
+    // never blocks the daemon's update. Any other URL is still a failure.
+    let gh_k5: Vec<String> = ur::platform_key()
+        .strip_prefix("linux-")
+        .map(|arch| {
+            let k5 = format!("https://github.com/Alakazam-211/K2/releases/download/v{version}/{}", crate::k5_cli_update::asset_name(arch));
+            vec![format!("{k5}.sig2"), k5]
+        })
+        .unwrap_or_default();
 
     // dl.k5.dev down; GitHub serves `sig`.
     let via_github = |sig: Vec<u8>| {
-        let (gh_bin, gh_sig, bin) = (gh_bin.clone(), gh_sig.clone(), bin.clone());
+        let (gh_bin, gh_sig, gh_k5, bin) = (gh_bin.clone(), gh_sig.clone(), gh_k5.clone(), bin.clone());
         move |url: &str| -> Result<Vec<u8>, String> {
             fetch_with_fallback(
                 url,
@@ -214,6 +225,7 @@ fn h7_a_github_fallback_download_gets_the_primarys_checks() {
                 |g| match g {
                     g if g == gh_bin => Ok(bin.clone()),
                     g if g == gh_sig => Ok(sig.clone()),
+                    g if gh_k5.iter().any(|k| k == g) => Err(FetchFail::Unanswered(format!("http status 404 for {g}"))),
                     other => panic!("the fallback fetched {other}"),
                 },
             )
@@ -231,7 +243,10 @@ fn h7_a_github_fallback_download_gets_the_primarys_checks() {
         ur::run_download_stage_with(&keys, &via_github(sig), &id, &art, version);
         let j = ur::get_job(&id).expect("job");
         match refused {
-            None => assert_eq!(j.phase, Phase::Staged, "{what}: {:?}", j.error),
+            None => {
+                assert_eq!(j.phase, Phase::Staged, "{what}: {:?}", j.error);
+                assert!(j.k5_cli_staged.is_none(), "{what}: no k5 program on this release, none staged");
+            }
             Some(result) => {
                 assert_eq!(j.phase, Phase::Failed, "{what}: refused");
                 assert!(j.staged_path.is_none(), "{what}: nothing staged");

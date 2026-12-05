@@ -755,23 +755,12 @@ fn approve(who: &Who, body: &[u8]) -> R<Value> {
     }
     let v = json_body(body)?;
     let req = request_or_404(s(&v, "request"))?;
-    let Some(token) = s(&v, "confirmToken") else {
-        return Err(no(
-            acodes::VAULT_CONFIRM_REQUIRED,
-            403,
-            concat!("approving needs a fresh owner confirm (Touch ID, your login or vault password): ", cli_name!(), " compute node admin approve <id> asks for it"),
-        ));
-    };
-    let stamp = confirm_stamp(who).ok_or_else(owner_only)?;
+    // 0.47.0 (Rosson 12-05): the Owner's Approve is the decision; no
+    // confirm. The Owner-only floor above, the one-time decide and the
+    // request's expiry stay. A token from an older client is ignored.
+    confirm_stamp(who).ok_or_else(owner_only)?;
     let vault = vault()?;
-    let proof = vault
-        .confirm
-        .take(token, admin::CONFIRM_ACTION, Some(&req.id), &stamp)
-        .map_err(|_| no(acodes::VAULT_CONFIRM_REQUIRED, 403, "confirm again: a confirm works once, for this request, within 60 seconds"))?;
-    let via = match proof {
-        k2_vault::HumanProof::Confirmed { method } => method,
-        k2_vault::HumanProof::None => return Err(no(acodes::VAULT_CONFIRM_REQUIRED, 403, "no owner confirm")),
-    };
+    let via = "owner-role".to_string();
     // Share by assign (prd-compute-share-by-assign-v1 §5.7): the owner's
     // in-person approval signs the offer statement with the approval key
     // (its own domain); nothing is sent to the node now.

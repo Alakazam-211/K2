@@ -1724,8 +1724,8 @@ fn settings_set(who: &Who, body: &[u8]) -> R<Value> {
         if !who.is_owner() {
             return Err(crate::compute_routes::owner_only());
         }
-        let bound = format!("{SWITCH_BOUND_PREFIX}{}", turning_on.join(","));
-        Some(crate::compute_trust::take_confirm(who, &v, k2_core::compute::trust::CONFIRM_TRUST, &bound)?)
+        // 0.47.0 (Rosson 12-05): the Owner's role decides; no confirm.
+        Some(crate::compute_trust::person_role(who)?)
     };
     let t = now();
     let db = k2_core::db::shared();

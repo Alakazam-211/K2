@@ -22,7 +22,7 @@ use std::collections::HashMap;
 
 use k2_core::compute::admin as cadmin;
 use k2_core::permission::catalog::{
-    ActionSpec, Area, CardForm, ConfirmAction, Direction, Expiry, Floor, Grant, MachineHint, NeverReason, NotCardable, NotCardableSpec,
+    ActionSpec, Area, CardForm, Direction, Expiry, Floor, Grant, MachineHint, NeverReason, NotCardable, NotCardableSpec,
     ParamFrom, ParamKind, ParamSpec, Proof, SettingsRef, Undo, Wall, WallCoverage, WallMatch, WallMethod, Words, MAX_EXPIRY_SECS,
 };
 use serde_json::json;
@@ -39,7 +39,8 @@ pub(crate) static ADMIN_APPROVE: ActionSpec = ActionSpec {
     floor: Floor::Owner,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    proof: Proof::SettingsConfirm { action: ConfirmAction::NodeAdmin },
+    // 0.47.0: the Owner's Approve click is the decision (Rosson 12-05).
+    proof: Proof::Click,
     // The node admin request itself lives 24 h.
     expiry: Expiry { default_secs: cadmin::REQUEST_TTL_SECS, max_secs: MAX_EXPIRY_SECS },
     // 0.46.9 (Rosson 2026-11-05): the card names the exact change (the

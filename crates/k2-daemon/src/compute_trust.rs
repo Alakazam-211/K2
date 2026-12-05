@@ -222,15 +222,26 @@ fn operator(who: &Who) -> R<(String, Option<String>)> {
     Ok((who.label(), who.passport().map(|(ws, _)| ws.to_string())))
 }
 
-/// Take a person's confirm token (`action`, bound to `bound`). Returns how
-/// they confirmed.
+/// A person's decision by role, with no confirm (0.47.0, Rosson 12-05):
+/// approving a held trust request, a node owner's secrets consent, and
+/// turning compute sharing on. The caller checked the Owner or Admin floor;
+/// this refuses anything that isn't a person. A token from an older client
+/// is ignored. Returns how it was decided.
+pub(crate) fn person_role(who: &Who) -> R<String> {
+    crate::compute_admin::person_stamp(who).ok_or_else(crate::compute_routes::owner_only)?;
+    Ok("person-role".to_string())
+}
+
+/// Take a person's confirm token (`action`, bound to `bound`): their own
+/// sign-in password (or Touch ID / Windows Hello on their own computer).
+/// Returns how they confirmed.
 pub(crate) fn take_confirm(who: &Who, v: &Value, action: &str, bound: &str) -> R<String> {
     crate::agent_access::presence::share_switch_desk(who, bound, None)?;
     let token = s(v, "confirmToken").ok_or_else(|| {
         no(
             "vault_confirm_required",
             403,
-            concat!("this needs a fresh confirm from a person (Touch ID, your login or the vault password): the ", cli_name!(), " command asks for it"),
+            concat!("this needs a fresh confirm with your password (or Touch ID on your own computer): the ", cli_name!(), " command asks for it"),
         )
     })?;
     let stamp = crate::compute_admin::person_stamp(who).ok_or_else(crate::compute_routes::owner_only)?;
@@ -1002,7 +1013,7 @@ fn approve(who: &Who, body: &[u8]) -> R<Value> {
             format!("{} changed since you were shown it (now: {}): look again ({CLI_NAME} compute trust requests) and approve what it says now", req.id, req.summary),
         ));
     }
-    let via = take_confirm(who, &v, trust::CONFIRM_TRUST, &req.id)?;
+    let via = person_role(who)?;
     let by = who.label();
     let result = match req.kind.as_str() {
         "roster" => approve_roster(&req, &by, &via)?,
@@ -1433,7 +1444,7 @@ fn owners_consent(who: &Who, body: &[u8]) -> R<Value> {
         return Ok(json!({"preview": true, "owner": t.owner_id, "keyFp": t.key_fp, "text": k2_core::compute::lane_secrets::consent_text(&t.owner_id),
             "confirm": {"action": trust::CONFIRM_TRUST, "subject": format!("consent:{}", t.key_fp)}}));
     }
-    let via = take_confirm(who, &v, trust::CONFIRM_TRUST, &format!("consent:{}", t.key_fp))?;
+    let via = person_role(who)?;
     let db = k2_core::db::shared();
     let conn = db.lock();
     trust::give_consent(&conn, &t.key_fp, &who.label(), now()).map_err(db_err)?;

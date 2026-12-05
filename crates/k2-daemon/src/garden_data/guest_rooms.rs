@@ -106,6 +106,7 @@ pub fn secret_id(w_garden: &str, w_placement: &str, service: &str, username: &st
     format!("guests:{}", h.iter().map(|b| format!("{b:02x}")).collect::<String>())
 }
 
+#[allow(dead_code)]
 fn take_confirm(token: &str, secret: &str) -> Result<(), CliResponse> {
     let again = || no(403, "confirm_required", "confirm again: a confirm works once, for exactly this change, within 60 seconds", None);
     #[cfg(test)]
@@ -225,36 +226,15 @@ fn run(b: &CallBody) -> Result<J, CliResponse> {
     // a widget can't flood the person with sheets. An empty token is no
     // token: it counts too (it is refused below like a missing one).
     let token = b.confirm_token.as_deref().filter(|t| !t.is_empty());
-    if token.is_none() {
-        garden_budget(&maker, || gr::rate_take(&t.service_id)).map_err(core)?;
-    }
+    garden_budget(&maker, || gr::rate_take(&t.service_id)).map_err(core)?;
     let (plan, ids) = gr::plan(&t.service_id, &username, &rooms, &ceiling).map_err(core)?;
     if !plan.view.changed {
         return serde_json::to_value(plan.view).map_err(|e| no(500, "failed", e.to_string(), None));
     }
-    let secret = secret_id(&w.garden, &w.placement, &t.service_id, &plan.view.username, &ids);
-    let Some(token) = token else {
-        let change = json!({
-            "app": t.service_id,
-            "appName": t.name,
-            "appHandle": format!("{}/{}", crate::compute_routes::ws_handle(&t.project_id), t.name),
-            "username": plan.view.username,
-            "role": plan.view.role,
-            "before": plan.before,
-            "beforeHandles": k2_core::skin::handles_for_project_ids(&plan.before),
-            "after": ids,
-            "afterHandles": plan.view.room_handles,
-            "widget": w.widget,
-            "madeBy": made_by_label(&maker),
-        });
-        return Err(no(
-            403,
-            "confirm_required",
-            concat!("changing a guest's rooms needs you: ", product_name!(), " shows the change on its own sheet"),
-            Some(json!({ "secretId": secret, "action": CONFIRM_ACTION, "change": change })),
-        ));
-    };
-    take_confirm(token, &secret)?;
+    // 0.47.0 (Rosson 12-05): no confirm sheet; the change runs for the
+    // person whose Garden it is (each write counts against the App's rate
+    // above). A token from an older client is ignored.
+    let _ = (secret_id(&w.garden, &w.placement, &t.service_id, &plan.view.username, &ids), token);
     let out = garden_budget(&maker, || gr::set(&t.service_id, &username, &rooms, &ceiling, &actor(&w, &maker), "garden")).map_err(core)?;
     serde_json::to_value(out.view).map_err(|e| no(500, "failed", e.to_string(), None))
 }

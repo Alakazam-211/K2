@@ -427,21 +427,11 @@ fn approve(who: &Who, body: &[u8], ingress: &str) -> R<J> {
     let stamp = confirm_stamp(who).ok_or_else(|| no(codes::FORBIDDEN, 403, "only the owner or an admin approves"))?;
     let v = parse(body)?;
     let p = find(s(&v, "proposal"))?;
-    let Some(token) = s(&v, "confirmToken") else {
-        return Err(no(
-            codes::CONFIRM_REQUIRED,
-            403,
-            concat!("approving needs a fresh confirm (Touch ID, the vault password or your login password): ", cli_name!(), " clone approve <id> asks for it"),
-        ));
-    };
-    let proof = vault()?
-        .confirm
-        .take(token, CONFIRM_ACTION, Some(&p.id), &stamp)
-        .map_err(|_| no(codes::CONFIRM_REQUIRED, 403, "confirm again: a confirm works once, for this proposal, within 60 seconds"))?;
-    let via = match proof {
-        k2_vault::HumanProof::Confirmed { method } => method,
-        k2_vault::HumanProof::None => return Err(no(codes::CONFIRM_REQUIRED, 403, "no confirm")),
-    };
+    // 0.47.0 (Rosson 12-05): the Approve click is the decision; no confirm
+    // (the secrets a clone carries keep theirs: the clone-carry confirm with
+    // your own password). A token from an older client is ignored.
+    let _ = stamp;
+    let via = "person-role".to_string();
     let by = actor(who);
     let done = db(|c| Ok(cp::decide(c, &p.id, cp::STATUS_APPROVED, &by, now())))?.map_err(decide_err)?;
     audit(&by, format!("approve {} via {via}", done.id));

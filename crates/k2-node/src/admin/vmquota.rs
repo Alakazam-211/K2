@@ -122,6 +122,7 @@ const Q_XGETQUOTA: u32 = (b'X' as u32) << 8 | 3;
 const Q_XSETQLIM: u32 = (b'X' as u32) << 8 | 4;
 const Q_XGETQSTAT: u32 = (b'X' as u32) << 8 | 5;
 /// `quotactl_fd` (Linux 5.14): the same number on x86_64 and aarch64.
+#[cfg(target_os = "linux")]
 const SYS_QUOTACTL_FD: libc::c_long = 443;
 
 /// `fs_quota_stat.qs_flags`.
@@ -134,6 +135,7 @@ fn qcmd(cmd: u32, kind: QuotaKind) -> u32 {
     cmd << 8 | (if kind == QuotaKind::Project { PRJQUOTA } else { USRQUOTA } & 0xff)
 }
 
+#[cfg(target_os = "linux")]
 fn quotactl_fd(fs: &OwnedFd, cmd: u32, id: u32, addr: *mut libc::c_void) -> std::io::Result<()> {
     // SAFETY: quotactl_fd with a fd we own and a buffer the caller sized
     // for `cmd`.
@@ -142,6 +144,13 @@ fn quotactl_fd(fs: &OwnedFd, cmd: u32, id: u32, addr: *mut libc::c_void) -> std:
         return Err(std::io::Error::last_os_error());
     }
     Ok(())
+}
+
+/// Linux only (`quotactl_fd` is a Linux syscall): elsewhere every call
+/// fails, so no quota is ever reported as set (fail closed).
+#[cfg(not(target_os = "linux"))]
+fn quotactl_fd(_fs: &OwnedFd, _cmd: u32, _id: u32, _addr: *mut libc::c_void) -> std::io::Result<()> {
+    Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "quotactl_fd is Linux only"))
 }
 
 /// The real quotas, through an fd on the data volume.

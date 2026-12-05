@@ -58,10 +58,22 @@ New-ItemProperty $run -Name 'K2 Daemon' -Value "`"$want\k2-daemon.exe`" --keep-a
 [Environment]::SetEnvironmentVariable('Path', "$savedPath;$la\K2\bin", 'User')
 Check 'K2 bin on the user PATH before' ([bool](PathHas "$la\K2\bin"))
 
-# 2. K5 over it.
-Start-Process -Wait -FilePath $K5Setup -ArgumentList '/S'
+# 2. K5 over it, run as K2 0.46.20 runs it (Download K5): the setup is a child of a
+# running k2.exe. A stand-in k2.exe (cmd.exe under that name) starts it and waits. The
+# setup's hooks stop k2.exe, and must not take their own process down with it (/T on
+# k2.exe killed the whole tree, this setup included).
+$parentDir = 'D:\tmp\k5-rig-parent'
+New-Item -ItemType Directory -Force $parentDir | Out-Null
+Copy-Item -Force (Join-Path $env:WINDIR 'System32\cmd.exe') "$parentDir\k2.exe"
+$parent = Start-Process -FilePath "$parentDir\k2.exe" -ArgumentList '/c', "start `"`" /wait `"$K5Setup`" /S" -PassThru -WindowStyle Hidden
+$setupProc = [IO.Path]::GetFileNameWithoutExtension($K5Setup)
+for ($i = 0; $i -lt 20 -and -not (Get-Process -Name $setupProc -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 500 }
+for ($i = 0; $i -lt 600 -and (Get-Process -Name $setupProc -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Seconds 1 }
 Start-Sleep -Seconds 2
-Check 'K5 installed in LOCALAPPDATA\K5 (its own folder)' (Test-Path "$la\K5\k2.exe")
+Check 'the setup stopped its parent, the stand-in K2 app (k2.exe)' ($parent.HasExited)
+Remove-Item -Recurse -Force $parentDir -ErrorAction SilentlyContinue
+Check 'K5 installed in LOCALAPPDATA\K5 (its own folder), the app k5-app.exe' (Test-Path "$la\K5\k5-app.exe")
+Check 'K5 has no k2.exe app (the commands k5.exe / k2.exe live in bin)' (-not (Test-Path "$la\K5\k2.exe"))
 Check 'K5 ships the k5 program' (Test-Path "$la\K5\k5-cli.exe")
 Check 'K5 uninstall entry' (Test-Path "$uninst\K5")
 Check "K2's program gone from $want" (-not (Test-Path "$want\k2.exe"))

@@ -122,3 +122,72 @@ pub mod text;
 pub mod tools;
 pub mod trace;
 pub mod transport;
+
+/// The tests' view of the shell CLI in this brand: since 0.47.0 the copy
+/// every brand but k2 ships says the brand's words (`K2` its product, `k2`
+/// its command: `k2_brand::bridge::shell_words`), so a test that holds a
+/// line of the binary to the shell's holds it to the line as this brand's
+/// copy says it. Brand k2's: the text itself.
+#[cfg(test)]
+pub(crate) mod shell_words {
+    use k2_client::brand::{CLI_NAME, PRODUCT_NAME};
+
+    /// `text` (the shell's source, a line of it, or what it prints) as
+    /// this brand's copy of the shell says it.
+    pub fn of(text: &str) -> String {
+        k2_brand::bridge::shell_words(text, PRODUCT_NAME, CLI_NAME)
+    }
+
+    /// `cli/src/<file>` as this brand's copy of the shell says it.
+    pub fn part(file: &str) -> String {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../cli/src")
+            .join(file);
+        let text = std::fs::read_to_string(&path)
+            .unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+        of(&text)
+    }
+
+    /// `text` as this brand's binary says what the shell says: the shell's
+    /// words ([`of`]), and the hosts its copy leaves as K2's (`acme.k2.dev`)
+    /// in the brand's zones, as the binary's pages spell them
+    /// (`brand_text::rename_prose`, the credits kept). Brand k2's: the text
+    /// itself.
+    pub fn named(text: &str) -> String {
+        let text = of(text);
+        let prose = k2_brand::brand_text::Prose::of_this_build();
+        if prose.is_source() {
+            return text;
+        }
+        const HELD: char = '\u{E001}';
+        let mut credits = vec![format!("{PRODUCT_NAME} is built on K2")];
+        credits.extend(k2_brand::brand_text::CREDITS.iter().map(|c| c.to_string()));
+        let mut text = text;
+        for (n, c) in credits.iter().enumerate() {
+            text = text.replace(c.as_str(), &format!("{HELD}{n}{HELD}"));
+        }
+        let mut out = k2_brand::brand_text::rename_prose(&text, &prose);
+        for (n, c) in credits.iter().enumerate() {
+            out = out.replace(&format!("{HELD}{n}{HELD}"), c);
+        }
+        out
+    }
+
+    /// Whether `text` names no command but this build's: neither `k2 `
+    /// nor `k5 ` unless it is this build's own name.
+    pub fn no_other_command(text: &str) -> bool {
+        ["k2", "k5"]
+            .iter()
+            .all(|n| *n == CLI_NAME || !text.contains(&format!("{n} ")))
+    }
+
+    /// The names in `names` that are no name of this build's (neither its
+    /// command nor its product is in them): what its lines must not say.
+    pub fn other_names(names: &[&'static str]) -> Vec<&'static str> {
+        names
+            .iter()
+            .copied()
+            .filter(|n| !n.contains(CLI_NAME) && !n.contains(PRODUCT_NAME))
+            .collect()
+    }
+}

@@ -736,9 +736,12 @@ pub fn both_logged(
 /// requests came from the side that ran (the binary's own, not the
 /// shell's after a hand-off).
 pub fn assert_same(name: &str, b: &SideRun, r: &SideRun) {
+    // Both in the brand's names: the shell's copy leaves K2's hosts
+    // (`acme.k2.dev`) where the binary spells the brand's.
+    let named = |s: &str| super::parity::as_this_brand(s);
     assert_eq!(
-        (b.out.code, &b.out.stdout, &b.out.stderr),
-        (r.out.code, &r.out.stdout, &r.out.stderr),
+        (b.out.code, named(&b.out.stdout), named(&b.out.stderr)),
+        (r.out.code, named(&r.out.stdout), named(&r.out.stderr)),
         "{name}: bash, then the binary"
     );
     assert_eq!(b.daemon, r.daemon, "{name}: the daemon's requests");
@@ -887,9 +890,12 @@ pub fn bash_has(line_start: &str) -> bool {
 /// same CONNECT heads byte for byte, as `http.client` writes them (no
 /// `User-Agent` on either side).
 pub fn assert_same_python(name: &str, b: &SideRun, r: &SideRun) {
+    // Both in the brand's names: the shell's copy leaves K2's hosts
+    // (`acme.k2.dev`) where the binary spells the brand's.
+    let named = |s: &str| super::parity::as_this_brand(s);
     assert_eq!(
-        (b.out.code, &b.out.stdout, &b.out.stderr),
-        (r.out.code, &r.out.stdout, &r.out.stderr),
+        (b.out.code, named(&b.out.stdout), named(&b.out.stderr)),
+        (r.out.code, named(&r.out.stdout), named(&r.out.stderr)),
         "{name}: bash, then the binary"
     );
     assert_eq!(b.daemon, r.daemon, "{name}: the daemon's requests");

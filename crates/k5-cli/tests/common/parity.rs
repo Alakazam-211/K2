@@ -140,80 +140,31 @@ pub const SHELL_FINDS_ITS_HOME: bool = !cfg!(k2_bridge_serve);
 /// Whether this build's shell refuses the feed verbs: every brand but k2.
 pub const SHELL_REFUSES_FEEDS: bool = !cfg!(k2_bridge_serve);
 
-/// The shell's text in this brand's names, for a verb whose lines the
-/// binary words from its templates (`{product}`, `{CLI_NAME}`): the word
-/// `K2` is the product's name and the word `k2` the command's, where a
-/// word is not part of a longer name (no letter, digit, `_`, `-`, `.`,
-/// `/` or `~` beside it: `K2_AIRGAP`, `k2-daemon.service`, `k2-ptyd` and
-/// `~/.k2/` keep their spelling, as names a program reads do in every
-/// brand; a `.` after the word only when a letter or digit follows it:
-/// `k2.dev`). `k2 CLI <version>`, the shell CLI's own version line, keeps
-/// it too. The build's own prose rename runs first
-/// (`brand_text::rename_prose`: the product, sign-in service, company,
-/// zones and hosts, as the binary's pages are renamed), and the credits it
-/// keeps as K2 (the licence line's `<product> is built on K2`,
-/// `brand_text::CREDITS`) stay K2. In brand k2 the text itself.
+/// The shell's text in this brand's names, where its copy keeps K2's on
+/// purpose. Since 0.47.0 the copy every brand but k2 ships says the
+/// brand's own words (`k2_brand::bridge::shell_words`: `K2` its product,
+/// `k2` its command, as the binary's templates say them), so nothing here
+/// changes a word; but it leaves every host alone (`acme.k2.dev`, `k2.dev`,
+/// `ns1.k2.dev`), where the binary's pages spell the brand's zones and
+/// services. So this is the build's own prose rename
+/// (`brand_text::rename_prose`: the zones and hosts, as the binary's pages
+/// are renamed), with the credits it must keep as K2 held aside (the
+/// licence line's `<product> is built on K2`, `brand_text::CREDITS`). In
+/// brand k2 the text itself.
 pub fn as_this_brand(text: &str) -> String {
-    let (product, cli) = (k2_client::brand::PRODUCT_NAME, k2_client::brand::CLI_NAME);
-    if product == "K2" && cli == "k2" {
+    let prose = k2_brand::brand_text::Prose::of_this_build();
+    if prose.is_source() {
         return text.to_string();
     }
-    // The build's own prose rename first (product, sign-in service,
-    // company, zones and hosts), which keeps the credits: the licence
-    // line's `<product> is built on K2` and K2's own facts
-    // (`brand_text::CREDITS`) stay K2 in every brand.
-    let prose = k2_brand::brand_text::Prose::of_this_build();
-    let renamed = if prose.is_source() {
-        text.to_string()
-    } else {
-        k2_brand::brand_text::rename_prose(text, &prose)
-    };
-    // Then the word rule, with those credits held aside.
     const HELD: char = '\u{E001}';
-    let built_on = format!("{product} is built on K2");
-    let mut credits: Vec<String> = vec![built_on.clone()];
+    let built_on = format!("{} is built on K2", k2_client::brand::PRODUCT_NAME);
+    let mut credits: Vec<String> = vec![built_on];
     credits.extend(k2_brand::brand_text::CREDITS.iter().map(|c| c.to_string()));
-    let mut text = renamed;
+    let mut text = text.to_string();
     for (n, c) in credits.iter().enumerate() {
         text = text.replace(c.as_str(), &format!("{HELD}{n}{HELD}"));
     }
-    let text = text.as_str();
-    let part =
-        |c: Option<char>| c.is_some_and(|c| c.is_ascii_alphanumeric() || "_-./~".contains(c));
-    let mut out = String::with_capacity(text.len());
-    let mut i = 0;
-    while i < text.len() {
-        let rest = &text[i..];
-        let word = if rest.starts_with("K2") {
-            Some(product)
-        } else if rest.starts_with("k2") && !rest.starts_with("k2 CLI ") {
-            Some(cli)
-        } else {
-            None
-        };
-        // A word found starts with two ASCII bytes, so `rest[2..]` is a
-        // char boundary. A `.` after it ends a sentence (`to K2.`) unless a
-        // letter or digit follows (`k2.dev`).
-        let alone = || {
-            let mut next = rest[2..].chars();
-            let after = match next.next() {
-                Some('.') => next.next().is_some_and(|c| c.is_ascii_alphanumeric()),
-                c => part(c),
-            };
-            !part(text[..i].chars().next_back()) && !after
-        };
-        match word {
-            Some(to) if alone() => {
-                out.push_str(to);
-                i += 2;
-            }
-            _ => {
-                let c = rest.chars().next().expect("a char");
-                out.push(c);
-                i += c.len_utf8();
-            }
-        }
-    }
+    let mut out = k2_brand::brand_text::rename_prose(&text, &prose);
     for (n, c) in credits.iter().enumerate() {
         out = out.replace(&format!("{HELD}{n}{HELD}"), c);
     }
@@ -293,13 +244,12 @@ pub struct Rig {
     pub path_first: Option<PathBuf>,
     /// The file the stub programs in [`Rig::path_first`] log to.
     pub tool_log: Option<PathBuf>,
-    /// The verb's lines name the product and the command by the brand
-    /// (the binary's templates), where the shell spells K2's: on a row the
-    /// binary answers itself, the shell's stdout and stderr are compared in
+    /// The binary's pages spell the brand's zones and hosts, where the
+    /// shell's copy keeps K2's (its words are the brand's own): on a row the
+    /// binary answers itself, both sides' stdout and stderr are compared in
     /// this brand's names ([`as_this_brand`]); on one it hands to the shell,
     /// as they are. Off: compared as they are. On by default in every brand
-    /// but k2 (whose words are the shell's own): the binary names the
-    /// product and the command by its brand everywhere.
+    /// but k2 (whose names are the shell's own).
     pub brand_words: bool,
     /// Each side's last run's stdout and stderr as bytes, in
     /// [`Side::ALL`]'s order ([`Rig::raw`]).
@@ -1139,11 +1089,9 @@ impl Rig {
             outs.push(out);
         }
         let (mut b, mut r) = (outs[0].clone(), outs[1].clone());
-        // A row the binary handed to the shell is the shell's words on both
+        // A row the binary handed to the shell is the shell's text on both
         // sides; one it answered itself (a captured page included) is
-        // compared with both sides in this brand's names, so a line both
-        // print as the daemon sent it (`k2 permission request ...`) still
-        // matches.
+        // compared with both sides' hosts in this brand's names.
         if self.brand_words && !handed {
             b.stdout = as_this_brand(&b.stdout);
             b.stderr = as_this_brand(&b.stderr);
@@ -1216,11 +1164,19 @@ impl Rig {
             let raw = |side| self.raw(side);
             let (bo, be) = raw(Side::Bash);
             let (ro, re) = raw(Side::Rust);
+            // In the brand's names as the text is ([`as_this_brand`]).
+            let named = |v: Vec<u8>| -> Vec<u8> {
+                if self.brand_words && !handed {
+                    as_this_brand(&String::from_utf8_lossy(&v)).into_bytes()
+                } else {
+                    v
+                }
+            };
             if bo.is_ascii() && ro.is_ascii() {
-                assert_eq!(ro, bo, "{name}: stdout (ASCII on both sides)");
+                assert_eq!(named(ro), named(bo), "{name}: stdout (ASCII on both sides)");
             }
             if !literal_fails && be.is_ascii() && re.is_ascii() {
-                assert_eq!(re, be, "{name}: stderr (ASCII on both sides)");
+                assert_eq!(named(re), named(be), "{name}: stderr (ASCII on both sides)");
             }
             return (outs[1].clone(), rl, handed, rt);
         }
@@ -1236,6 +1192,18 @@ impl Rig {
         if c.tty.is_some() {
             let (bt, rt) = (self.tty_run(Side::Bash), self.tty_run(Side::Rust));
             assert!(bt.restored, "{name}: bash left the terminal changed");
+            // The screens in the brand's names too ([`as_this_brand`]).
+            let named = |t: TtyRun| -> TtyRun {
+                if self.brand_words && !handed {
+                    TtyRun {
+                        screen: as_this_brand(&String::from_utf8_lossy(&t.screen)).into_bytes(),
+                        restored: t.restored,
+                    }
+                } else {
+                    t
+                }
+            };
+            let (bt, rt) = (named(bt), named(rt));
             assert_eq!(
                 String::from_utf8_lossy(&rt.screen),
                 String::from_utf8_lossy(&bt.screen),

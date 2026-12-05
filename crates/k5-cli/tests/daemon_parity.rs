@@ -408,54 +408,37 @@ fn daemon_lines_say_the_brand_s_name() {
     );
 }
 
-/// The rule the brand-word rows compare by ([`as_this_brand`]): the word
-/// `K2` is the product, the word `k2` the command; names a program reads
-/// (`K2_AIRGAP`, `k2-daemon.service`, `k2-ptyd`, `~/.k2/`) and
-/// the shell CLI's version line keep their spelling; brand k2's text is
+/// The rule the brand-word rows compare by ([`as_this_brand`]): the
+/// shell's copy says the brand's words itself, so the command keeps its
+/// spelling here (a K2 left is the product, as the binary's pages rename
+/// it); its hosts (which the copy leaves alone) take the brand's zones, as
+/// the binary's pages spell them; the credits stay K2; brand k2's text is
 /// the text itself.
 #[test]
 fn the_shell_s_words_in_this_brand() {
-    let (p, c) = (k2_client::brand::PRODUCT_NAME, k2_client::brand::CLI_NAME);
+    let p = k2_client::brand::PRODUCT_NAME;
+    let zone = k2_brand::zones::LABEL;
     for (shell, want) in [
         ("K2 Daemon\n", format!("{p} Daemon\n")),
+        ("Run 'k2 help-deprecated'", "Run 'k2 help-deprecated'".to_string()),
         (
-            "Agents survive: on now  (k2-ptyd; k2 daemon survive status)",
-            format!("Agents survive: on now  (k2-ptyd; {c} daemon survive status)"),
+            "Unit: k2-daemon.service (user); air-gap is on (K2_AIRGAP=1); ~/.k2/heartbeat.port",
+            "Unit: k2-daemon.service (user); air-gap is on (K2_AIRGAP=1); ~/.k2/heartbeat.port"
+                .to_string(),
         ),
-        (
-            "Unit: k2-daemon.service (user)",
-            "Unit: k2-daemon.service (user)".to_string(),
-        ),
-        (
-            "Error: Cannot connect to K2.\n(Connection details: ~/.k2/heartbeat.port)",
-            format!("Error: Cannot connect to {p}.\n(Connection details: ~/.k2/heartbeat.port)"),
-        ),
-        (
-            "Run 'k2 help-deprecated'",
-            format!("Run '{c} help-deprecated'"),
-        ),
-        (
-            "k2 CLI 0.46.19\nK2 daemon: 0.46.19",
-            format!("k2 CLI 0.46.19\n{p} daemon: 0.46.19"),
-        ),
-        (
-            "air-gap is on (K2_AIRGAP=1)",
-            "air-gap is on (K2_AIRGAP=1)".to_string(),
-        ),
-        ("see K2s and xk2", "see K2s and xk2".to_string()),
-        ("é K2", format!("é {p}")),
+        ("Published acme.k2.dev", format!("Published acme.{zone}")),
         ("", String::new()),
     ] {
+        let want = if k2_client::brand::BRAND_ID == "k2" {
+            shell.to_string()
+        } else {
+            want
+        };
         assert_eq!(as_this_brand(shell), want, "{shell:?}");
     }
-    if k2_client::brand::BRAND_ID == "k2" {
-        let text = "K2 Daemon: k2 daemon status, ~/.k2";
-        assert_eq!(as_this_brand(text), text);
-    } else {
-        // The credit stays K2 in every brand (brand_text's licence line),
-        // and K2's own line becomes the brand's, as its pages say it.
+    // The credit stays K2 in every brand (brand_text's licence line).
+    if k2_client::brand::BRAND_ID != "k2" {
         let credit = format!("{p} is built on K2, which is MIT-licensed open source");
         assert_eq!(as_this_brand(&credit), credit);
-        assert_eq!(as_this_brand("K2 is MIT-licensed open source"), credit);
     }
 }

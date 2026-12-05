@@ -70,9 +70,11 @@ pub fn shell_sources() -> Vec<(String, String)> {
     out
 }
 
-/// `cli/k2`, the built shell CLI (what the binary carries).
+/// The built shell CLI as this brand's binary carries it: `cli/k2` in
+/// brand k2, the brand's copy (its own words) elsewhere
+/// ([`parity::shell_cli`]).
 pub fn cli_script() -> String {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../cli/k2");
+    let path = parity::shell_cli();
     std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
 }
 
@@ -195,4 +197,39 @@ pub fn path_without_python3(scratch: &std::path::Path) -> String {
         "python3 is still on {joined}"
     );
     joined
+}
+
+/// `text` (the shell's source, a line of it, or what it prints) as this
+/// brand's copy of the shell says it: since 0.47.0 every brand but k2
+/// ships one in its own words (`K2` its product, `k2` its command:
+/// `k2_brand::bridge::shell_words`). Brand k2's: the text itself.
+pub fn shell_words(text: &str) -> String {
+    k2_brand::bridge::shell_words(
+        text,
+        k2_client::brand::PRODUCT_NAME,
+        k2_client::brand::CLI_NAME,
+    )
+}
+
+/// The line the binary called as `name` writes on stderr first: the
+/// alias's notice, with its newline, when `name` is one this brand retires
+/// with a notice (brand k5's `k2`: `note: k2 is now k5 ...`); else
+/// nothing.
+pub fn alias_notice(name: &str) -> String {
+    let notice = k2_client::brand::CLI_ALIAS_MODES
+        .iter()
+        .any(|(alias, mode)| *alias == name && *mode == k2_client::brand::AliasMode::Notice);
+    if notice {
+        format!("{}\n", k5_cli::notice::text(name, k2_client::brand::CLI_NAME))
+    } else {
+        String::new()
+    }
+}
+
+/// Whether `text` names no command but this build's: neither `k2 ` nor
+/// `k5 ` unless it is this build's own name.
+pub fn no_other_command(text: &str) -> bool {
+    ["k2", "k5"]
+        .iter()
+        .all(|n| *n == k2_client::brand::CLI_NAME || !text.contains(&format!("{n} ")))
 }

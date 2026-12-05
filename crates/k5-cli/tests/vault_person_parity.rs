@@ -67,8 +67,9 @@ fn secrets(mut c: VCase, s: &[&'static str]) -> VCase {
 }
 
 fn methods(m: &str) -> Reply {
+    let (m, login) = match m.split_once(':') { Some((m, l)) => (m, format!(r#","login":"{l}""#)), None => (m, String::new()) };
     ok(&format!(
-        r#"{{"methods":["{m}"],"confirmText":"a person's step"}}"#
+        r#"{{"methods":["{m}"]{login},"confirmText":"a person's step"}}"#
     ))
 }
 
@@ -127,7 +128,7 @@ fn recovery_show_once_and_rotate() {
                 &["recovery", "rotate"],
                 vec![
                     ok(r#"{"recovery":"confirmed"}"#),
-                    methods("vault-password"),
+                    methods("owner-login-password:amy"),
                     ok(r#"{"token":"tk-rr-2"}"#),
                     shown.clone(),
                     ok("{}"),
@@ -194,53 +195,37 @@ fn recovery_show_once_and_rotate() {
 
 #[test]
 fn rollback() {
+    // 0.47.0 (Rosson 12-05): a rollback takes no confirm, the owner's role
+    // decides, placed or not (the plan's confirm went too): the vault
+    // socket gets the secret, then the rollback, nothing typed. Bite: put
+    // the rollback confirm back and the rollback's answer is read as the
+    // confirm's.
     let rig = VRig::new();
     let shown = ok(r#"{"secret":{"id":"sec-7"},"placements":[{"target":"file","version":3}]}"#);
     let placed =
         ok(r#"{"secret":{"id":"sec-8"},"placements":[{"target":"systemd_cred","version":2}]}"#);
     for c in [
-        secrets(
-            person(
-                "rollback",
-                // covers: vault rollback
-                &["rollback", "API", "--to", "2", "--scope", "server"],
-                vec![
-                    shown.clone(),
-                    methods("vault-password"),
-                    ok(r#"{"token":"tk-rb-1"}"#),
-                    ok("{}"),
-                ],
-                b"pw-rollback-1\n",
-                0,
-            ),
-            &["pw-rollback-1", "tk-rb-1"],
+        person(
+            "rollback",
+            // covers: vault rollback
+            &["rollback", "API", "--to", "2", "--scope", "server"],
+            vec![shown.clone(), ok("{}")],
+            b"",
+            0,
         ),
         person(
             "rollback: --to as Python's int() reads it",
             &["rollback", "API", "--to", " 0_2", "--accept-agent-value"],
-            vec![
-                shown.clone(),
-                methods("local-auth"),
-                ok(r#"{"token":"t"}"#),
-                ok("{}"),
-            ],
+            vec![shown.clone(), ok("{}")],
             b"",
             0,
         ),
-        secrets(
-            person(
-                "rollback: root units load it, the plan's confirm",
-                &["rollback", "API", "--to", "1", "--accept-agent-value"],
-                vec![
-                    placed,
-                    methods("vault-password"),
-                    ok(r#"{"token":"tk-plan-3"}"#),
-                    ok("{}"),
-                ],
-                b"pw-plan-3\n",
-                0,
-            ),
-            &["pw-plan-3", "tk-plan-3"],
+        person(
+            "rollback: root units load it, no plan confirm",
+            &["rollback", "API", "--to", "1", "--accept-agent-value"],
+            vec![placed, ok("{}")],
+            b"",
+            0,
         ),
         traceback(person(
             "rollback: a version Python can't compare",
@@ -249,8 +234,6 @@ fn rollback() {
                 ok(
                     r#"{"secret":{"id":"s"},"placements":[{"target":"systemd_cred","version":"2"}]}"#,
                 ),
-                methods("local-auth"),
-                ok(r#"{"token":"t"}"#),
                 ok("{}"),
             ],
             b"",
@@ -261,8 +244,6 @@ fn rollback() {
             &["rollback", "API", "--to", "9"],
             vec![
                 shown.clone(),
-                methods("local-auth"),
-                ok(r#"{"token":"t"}"#),
                 Reply::Answer(
                     404,
                     r#"{"error":{"code":"not_found","hint":"no v9"}}"#.into(),
@@ -280,13 +261,6 @@ fn rollback() {
             )],
             b"",
             4,
-        ),
-        person(
-            "rollback: confirm cancelled",
-            &["rollback", "API", "--to", "1"],
-            vec![shown.clone(), ok(r#"{"methods":[]}"#)],
-            b"",
-            3,
         ),
         refused("rollback with no --to", &["rollback", "API"]),
         refused("rollback with no name", &["rollback", "--to", "1"]),
@@ -314,15 +288,13 @@ fn backup_and_its_key() {
             b"",
             0,
         ),
+        // 0.47.0 (Rosson 12-05): the first backup takes no check either,
+        // the owner's role decides. Bite: put the backup-export-initial
+        // confirm back and the write's answer is read as the confirm's.
         person(
-            "backup, a folder by its relative name, the first time",
+            "backup, a folder by its relative name, the first time: no check",
             &["backup", "rel"],
-            vec![
-                ok(r#"{"recovery":"none"}"#),
-                methods("local-auth"),
-                ok(r#"{"token":"t"}"#),
-                wrote.clone(),
-            ],
+            vec![ok(r#"{"recovery":"none"}"#), wrote.clone()],
             b"",
             0,
         ),
@@ -349,7 +321,7 @@ fn backup_and_its_key() {
                 &["backup", "key", "age1example"],
                 vec![
                     ok(r#"{"recovery":"confirmed"}"#),
-                    methods("vault-password"),
+                    methods("owner-login-password:amy"),
                     ok(r#"{"token":"tk-bk-1"}"#),
                     ok(r#"{"fingerprint":"fp-new","replaced":"fp-old"}"#),
                 ],
@@ -566,7 +538,7 @@ fn carry_export_and_import() {
                 "--out",
                 "carry.age",
             ],
-            vec![methods("vault-password"), ok(r#"{"token":"tk-cx-1"}"#), reply],
+            vec![methods("owner-login-password:amy"), ok(r#"{"token":"tk-cx-1"}"#), reply],
             b"pw-carry-1\n",
             code,
         );
@@ -721,7 +693,7 @@ fn systemd_cred() {
                 &place,
                 vec![
                     ready.clone(),
-                    methods("vault-password"),
+                    methods("owner-login-password:amy"),
                     ok(r#"{"token":"tk-sd-1"}"#),
                     sealed.clone(),
                 ],
@@ -736,7 +708,7 @@ fn systemd_cred() {
             &["systemd-cred", "API", "--unit", "web.service", "--json"],
             vec![
                 ready.clone(),
-                methods("vault-password"),
+                methods("owner-login-password:amy"),
                 ok(r#"{"token":"t"}"#),
                 sealed.clone(),
             ],
@@ -792,7 +764,7 @@ fn systemd_cred() {
             ],
             vec![
                 agent.clone(),
-                methods("vault-password"),
+                methods("owner-login-password:amy"),
                 ok(r#"{"token":"t"}"#),
                 sealed.clone(),
             ],
@@ -815,7 +787,7 @@ fn systemd_cred() {
                 ok(
                     r#"{"confirmText":"re-place v4","behind":1,"rows":[{"id":"p1","version":3}],"version":4,"helperReady":true}"#,
                 ),
-                methods("vault-password"),
+                methods("owner-login-password:amy"),
                 ok(r#"{"token":"t"}"#),
                 ok(
                     r#"{"ok":false,"replaced":[{"ok":true,"version":4,"unit":"a.service","restarted":true},{"ok":true,"version":4,"unit":"b.service","restartError":"busy"},{"ok":false,"unit":"c.service","error":{"code":"gone","hint":"unit removed"}}]}"#,
@@ -829,7 +801,7 @@ fn systemd_cred() {
             &["systemd-cred", "API", "--unit", "web.service", "--remove"],
             vec![
                 ok(r#"{"confirmText":"take api off web.service"}"#),
-                methods("vault-password"),
+                methods("owner-login-password:amy"),
                 ok(r#"{"token":"t"}"#),
                 ok(r#"{"credRemoved":false,"credName":"api","unit":"web.service"}"#),
             ],

@@ -253,14 +253,16 @@ fn pairing_writes_answer_as_the_shell_does() {
             3,
             1,
         ),
+        // 0.47.0: pairing setup takes no confirm; an older server that
+        // still asks gets the same request again, no vault socket needed.
         case(
-            "pairing setup: a confirm, no vault socket",
+            "pairing setup: an older server's confirm, no vault socket: sent again",
             &["pairing", "setup", "acme", "--ios", "T"],
             &[],
-            vec![Reply::Answer(403, CONFIRM.into())],
+            vec![Reply::Answer(403, CONFIRM.into()), ok(PAIRING)],
             owner_and_port,
-            3,
-            1,
+            0,
+            2,
         ),
         Case {
             env: with_passport(&[]),
@@ -682,14 +684,16 @@ fn email_writes_answer_as_the_shell_does() {
             2,
         ),
         refused("email test: a refusal", &["email", "test", "acme"]),
+        // 0.47.0: email on takes no confirm; an older server that still
+        // asks gets the same request again, no vault socket needed.
         case(
-            "email on: a confirm, no vault socket",
+            "email on: an older server's confirm, no vault socket: sent again",
             &["email", "on", "acme", "--sender", "s"],
             &[],
-            vec![Reply::Answer(403, CONFIRM.into())],
+            vec![Reply::Answer(403, CONFIRM.into()), ok(EMAIL)],
             owner_and_port,
-            3,
-            1,
+            0,
+            2,
         ),
         case(
             "email on: a confirm with no action",

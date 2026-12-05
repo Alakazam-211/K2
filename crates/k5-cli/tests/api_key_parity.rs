@@ -1130,8 +1130,9 @@ fn secrets(mut c: VCase, s: &[&'static str]) -> VCase {
 }
 
 fn methods(m: &str) -> Reply {
+    let (m, login) = match m.split_once(':') { Some((m, l)) => (m, format!(r#","login":"{l}""#)), None => (m, String::new()) };
     ok(&format!(
-        r#"{{"methods":["{m}"],"confirmText":"an API key that can hire"}}"#
+        r#"{{"methods":["{m}"]{login},"confirmText":"an API key that can hire"}}"#
     ))
 }
 
@@ -1184,7 +1185,7 @@ fn api_key_hire_asks_for_the_owner_s_confirm() {
                     "globex",
                 ],
                 vec![ok(CREATED)],
-                vec![methods("vault-password"), token("tk-hire-1")],
+                vec![methods("owner-login-password:amy"), token("tk-hire-1")],
                 b"pw-hire-1\n",
                 0,
             ),
@@ -1196,7 +1197,7 @@ fn api_key_hire_asks_for_the_owner_s_confirm() {
                 "create --hire --key-stdin: the key, then the password",
                 &["create", "--hire", "--key-stdin", "--workspaces", "*"],
                 vec![ok(CREATED)],
-                vec![methods("vault-password"), token("tk-hire-2")],
+                vec![methods("owner-login-password:amy"), token("tk-hire-2")],
                 b"sk-llm-hire-2\npw-hire-2\n",
                 0,
             ),
@@ -1259,7 +1260,7 @@ fn api_key_hire_asks_for_the_owner_s_confirm() {
                 "*",
             ],
             vec![Reply::Answer(400, r#"{"error":"bad body"}"#.into())],
-            vec![methods("vault-password"), token("tk-hire-4")],
+            vec![methods("owner-login-password:amy"), token("tk-hire-4")],
             b"pw\n",
             1,
         ),
@@ -1275,7 +1276,7 @@ fn api_key_hire_asks_for_the_owner_s_confirm() {
                 "*",
             ],
             vec![ok(CREATED)],
-            vec![methods("vault-password"), token("tk-hire-5")],
+            vec![methods("owner-login-password:amy"), token("tk-hire-5")],
             b"pw\n",
             2,
         ),
@@ -1287,7 +1288,7 @@ fn api_key_hire_asks_for_the_owner_s_confirm() {
                 403,
                 r#"{"error":{"code":"hire_off","hint":"turn hiring on first"}}"#.into(),
             )],
-            vec![methods("vault-password"), token("tk-hire-6")],
+            vec![methods("owner-login-password:amy"), token("tk-hire-6")],
             b"pw\n",
             1,
         ),
@@ -1304,7 +1305,7 @@ fn api_key_hire_asks_for_the_owner_s_confirm() {
                     "globex",
                 ],
                 vec![confirm_required(), ok(WIDENED)],
-                vec![methods("vault-password"), token("tk-widen-1")],
+                vec![methods("owner-login-password:amy"), token("tk-widen-1")],
                 b"pw-widen-1\n",
                 0,
             ),

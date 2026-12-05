@@ -603,13 +603,26 @@ fn person(name: &'static str, args: &[&'static str], daemon: Vec<Reply>, code: i
     c.daemon_requests = daemon.len();
     c.daemon = daemon;
     c.vault = Some(vec![
-        ok(r#"{"methods":["vault-password"]}"#),
+        ok(r#"{"methods":["owner-login-password"],"login":"amy"}"#),
         ok(r#"{"token":"ctok-5150"}"#),
     ]);
     c.vault_requests = 2;
     c.stdin = b"pass-9191\n".to_vec();
     c.code = code;
     c.secrets = vec!["ctok-5150", "pass-9191"];
+    c
+}
+
+/// A person's step the role decides (0.47.0): the vault socket is there
+/// and never asked, nothing typed. Bite: put its confirm back and the
+/// vault socket gets a request.
+fn by_role(name: &'static str, args: &[&'static str], daemon: Vec<Reply>, code: i32) -> VCase {
+    let mut c = vcase(name, args);
+    c.daemon_requests = daemon.len();
+    c.daemon = daemon;
+    c.vault = Some(vec![]);
+    c.vault_requests = 0;
+    c.code = code;
     c
 }
 
@@ -641,7 +654,9 @@ fn compute_trust_a_person_s_steps() {
             vec![daemon_error()],
             3,
         ),
-        person(
+        // 0.47.0 (Rosson 12-05): approving a trust request and the owners'
+        // consent take no confirm, the role decides (seats keep theirs).
+        by_role(
             "trust approve",
             &["trust", "approve", "ctr_abc"],
             vec![
@@ -650,13 +665,13 @@ fn compute_trust_a_person_s_steps() {
             ],
             0,
         ),
-        person(
+        by_role(
             "trust approve, no next",
             &["trust", "approve", "ctr_abc123"],
             vec![ok(REQUESTS), ok(r#"{"result":null}"#)],
             0,
         ),
-        person(
+        by_role(
             "owners consent on",
             &["owners", "consent", "globex", "on"],
             vec![
@@ -669,7 +684,7 @@ fn compute_trust_a_person_s_steps() {
             0,
         ),
     ];
-    let mut raised = person(
+    let mut raised = by_role(
         "trust approve, an answer that is a list",
         &["trust", "approve", "ctr_abc"],
         vec![ok(REQUESTS), ok("[1]")],
@@ -683,7 +698,7 @@ fn compute_trust_a_person_s_steps() {
         &["seats", "end", "seat_1"],
     );
     refused.vault = Some(vec![
-        ok(r#"{"methods":["vault-password"]}"#),
+        ok(r#"{"methods":["owner-login-password"],"login":"amy"}"#),
         Reply::Answer(
             403,
             r#"{"error":{"code":"bad_password","hint":"wrong"}}"#.into(),

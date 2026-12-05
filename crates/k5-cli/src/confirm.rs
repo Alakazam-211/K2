@@ -954,7 +954,7 @@ fn read_tab_pair(out: &str) -> (String, String) {
 /// `tok="$(_vault_confirm_token_plan <action> <plan> <key>)" || exit 3`:
 /// a token bound to a plan the daemon rebuilds and words itself (the
 /// `systemdCred` or `rollbackPlan` key holds `plan`, a JSON text). Only
-/// the vault password or the K2 Connect password, typed here. `None`: the
+/// an owner login's or your own sign-in password, typed here. `None`: the
 /// caller ends the command with exit 3.
 pub fn confirm_token_plan(
     c: &mut Confirm<'_>,
@@ -962,6 +962,12 @@ pub fn confirm_token_plan(
     plan: &str,
     key: &str,
 ) -> Option<String> {
+    // 0.47.0 (Rosson 12-05): a step that takes no confirm (rollback): no
+    // prompt, an empty token (the daemon ignores it), as
+    // `_vault_confirm_token_plan`.
+    if removed(action, "") {
+        return Some(String::new());
+    }
     let plan_v = match json::parse(plan) {
         Ok(v) => v,
         Err(_) => return None,
@@ -1236,7 +1242,6 @@ mod tests {
                     "Confirming from this terminal (this server has no owner login yet)…",
                     "Which owner login on this server (k2 users lists them): ",
                     "_k2_read_hidden pw \"Sign-in password for owner login $login: \"",
-                    "_k2_read_hidden pw 'Vault password: '",
                     "isn't there (is the ",
                 ]
                 .iter(),
@@ -1251,11 +1256,17 @@ mod tests {
         for action in FIRST_SETUP {
             assert!(src.contains(action), "{action}");
         }
+        // 0.47.0: the vault password is never a confirm method, on either side.
+        assert!(!src.contains("'Vault password: '"), "vault.sh asks for the vault password again");
+        assert!(!src.contains("\"method\": \"vault-password\""), "vault.sh sends the vault password again");
         let job = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cli/src/job.sh"),
         )
         .unwrap();
-        assert!(job.contains("ask='Your K2 Connect password: '"));
+        assert!(job.contains("ask='Your sign-in password: '"));
+        // 0.47.0: the plan confirm skips a step the role decides, as
+        // confirm_token_plan does.
+        assert!(job.contains("if _vault_confirm_removed \"$action\" \"\"; then"));
         assert!(job.contains("_k2_read_hidden pw \"$ask\""));
         // Both confirms read the token with the one reader.
         assert!(job.contains("printf '%s' \"$_SC_BODY\" | _vault_token_out\n}"));

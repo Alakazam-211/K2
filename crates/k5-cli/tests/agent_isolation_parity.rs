@@ -748,39 +748,33 @@ fn layout_on(name: &'static str, daemon: Vec<Reply>, vault: Vec<Reply>, code: i3
     c
 }
 
-const TOKEN: &str = "ctok-layout-8181";
-
 #[test]
 fn layout_on_asks_the_owner_check_over_the_vault_socket() {
+    // 0.47.0 (Rosson 12-05): turning agent scopes on takes no check, the
+    // owner's role decides. An older server that still answers
+    // vault_presence_required gets the same request again with no token,
+    // and nothing is asked on the vault socket. Bite: put the
+    // isolation-layout check back and the vault socket is asked.
     let rig = VRig::new();
     let applied = ok(
         r#"{"ok":true,"changed":true,"placing":true,"appliesTo":"new sessions get a scope at their next start"}"#,
     );
-    let mut asked = layout_on(
-        "the check over the vault socket, then on with its token",
+    let direct = layout_on("on: the role decides, no check", vec![applied.clone()], vec![], 0);
+    let old_server = layout_on(
+        "an older server asks: on again, no check asked",
         vec![Reply::Answer(403, PRESENCE.into()), applied.clone()],
-        vec![
-            ok(
-                r#"{"methods":["terminal"],"confirmText":"turn on a root-owned scope for every agent session on this server"}"#,
-            ),
-            ok(&format!(r#"{{"token":"{TOKEN}","expiresIn":60}}"#)),
-        ],
+        vec![],
         0,
     );
-    asked.secrets = vec![TOKEN];
     let mut json = layout_on(
-        "--json after the check",
+        "--json from an older server",
         vec![Reply::Answer(403, PRESENCE.into()), applied.clone()],
-        vec![
-            ok(r#"{"methods":["terminal"]}"#),
-            ok(&format!(r#"{{"token":"{TOKEN}"}}"#)),
-        ],
+        vec![],
         0,
     );
     json.args = vec!["isolation", "layout", "on", "--json"];
-    json.secrets = vec![TOKEN];
     let refused_again = layout_on(
-        "the token refused: the second answer's line",
+        "refused again: the second answer's line",
         vec![
             Reply::Answer(403, PRESENCE.into()),
             Reply::Answer(
@@ -788,25 +782,7 @@ fn layout_on_asks_the_owner_check_over_the_vault_socket() {
                 r#"{"error":{"code":"confirm_invalid","hint":"try again"}}"#.into(),
             ),
         ],
-        vec![
-            ok(r#"{"methods":["terminal"]}"#),
-            ok(&format!(r#"{{"token":"{TOKEN}"}}"#)),
-        ],
-        3,
-    );
-    let check_refused = layout_on(
-        "the check refused: exit 3, on not sent again",
-        vec![Reply::Answer(403, PRESENCE.into())],
-        vec![Reply::Answer(
-            403,
-            r#"{"error":{"code":"owner_only","hint":"a person"}}"#.into(),
-        )],
-        3,
-    );
-    let no_method = layout_on(
-        "no check this computer can ask",
-        vec![Reply::Answer(403, PRESENCE.into())],
-        vec![ok(r#"{"methods":["none"]}"#)],
+        vec![],
         3,
     );
     let mut k2_terminal = layout_on(
@@ -819,14 +795,7 @@ fn layout_on_asks_the_owner_check_over_the_vault_socket() {
         ("K2_HOOK_SOCK", "{sock}".to_string()),
         ("K2_HOOK_TOKEN", PASSPORT.to_string()),
     ];
-    for c in [
-        asked,
-        json,
-        refused_again,
-        check_refused,
-        no_method,
-        k2_terminal,
-    ] {
+    for c in [direct, old_server, json, refused_again, k2_terminal] {
         rig.check(&c);
     }
 }

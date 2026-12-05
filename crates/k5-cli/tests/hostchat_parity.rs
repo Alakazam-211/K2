@@ -1105,13 +1105,26 @@ fn person(name: &'static str, args: &[&'static str], daemon: Vec<Reply>, code: i
     c.daemon_requests = daemon.len();
     c.daemon = daemon;
     c.vault = Some(vec![
-        ok(r#"{"methods":["vault-password"]}"#),
+        ok(r#"{"methods":["owner-login-password"],"login":"amy"}"#),
         ok(r#"{"token":"ctok-5150"}"#),
     ]);
     c.vault_requests = 2;
     c.stdin = b"pass-9191\n".to_vec();
     c.code = code;
     c.secrets = vec!["ctok-5150", "pass-9191"];
+    c
+}
+
+/// 0.47.0 (Rosson 12-05): a person's step the role decides: the vault
+/// socket is there and never asked, nothing typed. Bite: put its confirm
+/// back and the vault socket gets a request.
+fn by_role(name: &'static str, args: &[&'static str], daemon: Vec<Reply>, code: i32) -> VCase {
+    let mut c = vcase(name, args);
+    c.daemon_requests = daemon.len();
+    c.daemon = daemon;
+    c.vault = Some(vec![]);
+    c.vault_requests = 0;
+    c.code = code;
     c
 }
 
@@ -1187,7 +1200,8 @@ fn hostchat_a_person_s_steps() {
             3,
         ),
         // covers: hostchat open
-        person(
+        // 0.47.0: opening chat as its owner takes no confirm.
+        by_role(
             "open --print",
             &["open", "--print"],
             vec![
@@ -1196,7 +1210,7 @@ fn hostchat_a_person_s_steps() {
             ],
             0,
         ),
-        person(
+        by_role(
             "open --print: no code",
             &["open", "--print"],
             vec![
@@ -1318,8 +1332,9 @@ fn hostchat_open_through_a_private_page() {
     let rig = VRig::new();
     let (ok_path, ok_rec) = openers(&rig, "opener-ok", 0);
     let (fail_path, fail_rec) = openers(&rig, "opener-fails", 1);
+    // 0.47.0: opening chat as its owner takes no confirm (the role decides).
     let opened = |name: &'static str, app: &str, path: &str, rec: &Path, code: i32| {
-        let mut c = person(
+        let mut c = by_role(
             name,
             &["open"],
             vec![
@@ -1668,7 +1683,7 @@ fn hostchat_recording_as_the_shell_does() {
 fn hostchat_recording_a_person_s_steps() {
     let rig = VRig::new();
     let mut v = vec![
-        person(
+        by_role(
             "recording enable",
             &["recording", "enable", "--model-file", "m.bin"],
             vec![
@@ -1678,8 +1693,8 @@ fn hostchat_recording_a_person_s_steps() {
             ],
             0,
         ),
-        person(
-            "recording policy set: held for a confirm",
+        by_role(
+            "recording policy set: an older server holds it, sent again with no confirm",
             &["recording", "policy", "set", "required", "multi_person"],
             vec![
                 Reply::Answer(
@@ -2076,8 +2091,10 @@ fn hostchat_chat_administration_as_the_shell_does() {
 fn hostchat_chat_administration_a_person_s_steps() {
     let rig = VRig::new();
     let v = vec![
-        person(
-            "approvals approve: held, then confirmed",
+        // 0.47.0: approvals take no confirm (the role decides); an older
+        // server that holds one gets the same request again.
+        by_role(
+            "approvals approve: held by an older server, sent again with no confirm",
             &["approvals", "approve", "out_1", "--note", "ok"],
             vec![
                 Reply::Answer(403, HELD.into()),
@@ -2085,8 +2102,8 @@ fn hostchat_chat_administration_a_person_s_steps() {
             ],
             0,
         ),
-        person(
-            "on-behalf approve: held, then confirmed",
+        by_role(
+            "on-behalf approve: held by an older server, sent again with no confirm",
             &["on-behalf", "approve", "act_1"],
             vec![
                 Reply::Answer(403, HELD.into()),
@@ -2184,7 +2201,7 @@ fn hostchat_owner_sessions_as_the_shell_does() {
             "{cli} hostchat owner-sessions end <own_\\u2026> | end --all"
         ))
     };
-    let person_only = format!("{{\"error\":\"person_only\",\"hint\":\"a person ends the owner's chat sessions, from a terminal outside {product} (Touch ID or the vault password)\"}}\n");
+    let person_only = format!("{{\"error\":\"person_only\",\"hint\":\"a person ends the owner's chat sessions, from a terminal outside {product} (Touch ID or your password)\"}}\n");
     let mut raise = want("", "TypeError: 'int' object is not iterable\n", &[get]);
     raise.traceback = true;
     let rows: Vec<(Case, Want)> = vec![
@@ -2565,19 +2582,21 @@ fn hostchat_owner_sessions_large() {
     ));
 }
 
-const HELD_OWNER_SESSION: &str = r#"{"error":{"code":"confirm_required","hint":"in person","details":{"action":"chat-owner-session-end","secretId":"own_a"}}}"#;
+const HELD_OWNER_SESSION: &str = r#"{"error":{"code":"confirm_required","hint":"in person","details":{"action":"chat-owner-sessions-end","secretId":"own_a"}}}"#;
 
-/// `owner-sessions end` as a person: the daemon holds it for a confirm,
-/// the vault gives the token (the vault password typed on stdin, the
-/// house rig), the same body goes again with it.
+/// `owner-sessions end` as a person. 0.47.0 (Rosson 12-05): ending takes
+/// no confirm, the role decides. An older server that still holds it gets
+/// the same body again with no token, and the vault socket is never asked.
+/// Bite: put the chat-owner-sessions-end confirm back and each row asks the
+/// vault socket (and types a password).
 #[test]
 fn hostchat_owner_sessions_a_person_s_steps() {
     let rig = VRig::new();
     let post = "POST /cli/sew/owner-sessions/revoke HTTP/1.1";
     let mut rows: Vec<(VCase, Want)> = vec![
         (
-            person(
-                "end own_a: held, then confirmed",
+            by_role(
+                "end own_a: held by an older server, sent again",
                 &["owner-sessions", "end", "own_a"],
                 vec![
                     Reply::Answer(403, HELD_OWNER_SESSION.into()),
@@ -2589,16 +2608,16 @@ fn hostchat_owner_sessions_a_person_s_steps() {
             ),
             want(
                 "end queued: own_a\nmarked: own_a, own_b\nas soon as Sew receives it\n",
-                "Vault password: \n",
+                "",
                 &[
                     (post, r#"{"sid": "own_a"}"#),
-                    (post, r#"{"sid": "own_a", "confirmToken": "ctok-5150"}"#),
+                    (post, r#"{"sid": "own_a", "confirmToken": null}"#),
                 ],
             ),
         ),
         (
-            person(
-                "end --all --json: held, then confirmed",
+            by_role(
+                "end --all --json: held by an older server, sent again",
                 &["owner-sessions", "end", "--all", "--json"],
                 vec![
                     Reply::Answer(403, HELD_OWNER_SESSION.replace("own_a", "all")),
@@ -2608,16 +2627,16 @@ fn hostchat_owner_sessions_a_person_s_steps() {
             ),
             want(
                 "{\"queued\":\"all\"}\n",
-                "Vault password: \n",
+                "",
                 &[
                     (post, r#"{"all": true}"#),
-                    (post, r#"{"all": true, "confirmToken": "ctok-5150"}"#),
+                    (post, r#"{"all": true, "confirmToken": null}"#),
                 ],
             ),
         ),
         (
-            person(
-                "owner-session revoke own_a: confirmed, then refused",
+            by_role(
+                "owner-session revoke own_a: sent again, then refused",
                 &["owner-session", "revoke", "own_a"],
                 vec![
                     Reply::Answer(403, HELD_OWNER_SESSION.into()),
@@ -2630,10 +2649,10 @@ fn hostchat_owner_sessions_a_person_s_steps() {
             ),
             want(
                 "",
-                "Vault password: \n{\"error\": \"confirm_required\", \"hint\": \"wrong confirm\"}\n",
+                "{\"error\": \"confirm_required\", \"hint\": \"wrong confirm\"}\n",
                 &[
                     (post, r#"{"sid": "own_a"}"#),
-                    (post, r#"{"sid": "own_a", "confirmToken": "ctok-5150"}"#),
+                    (post, r#"{"sid": "own_a", "confirmToken": null}"#),
                 ],
             ),
         ),
@@ -2644,6 +2663,7 @@ fn hostchat_owner_sessions_a_person_s_steps() {
     );
     at_once.daemon = vec![ok(r#"{"queued":true,"ended":[]}"#)];
     at_once.daemon_requests = 1;
+    at_once.vault = Some(vec![]);
     rows.push((
         at_once,
         want("end queued: True\n\n", "", &[(post, r#"{"sid": "own_a"}"#)]),
@@ -2666,22 +2686,6 @@ fn hostchat_owner_sessions_a_person_s_steps() {
             &[(post, r#"{"sid": "own_a"}"#)],
         ),
     ));
-    let mut refused = vcase(
-        "end --all: the vault refuses the confirm",
-        &["owner-sessions", "end", "--all"],
-    );
-    refused.daemon = vec![Reply::Answer(
-        403,
-        HELD_OWNER_SESSION.replace("own_a", "all"),
-    )];
-    refused.daemon_requests = 1;
-    refused.vault = Some(vec![Reply::Answer(
-        403,
-        r#"{"error":{"code":"denied","hint":"no"}}"#.into(),
-    )]);
-    refused.vault_requests = 1;
-    refused.code = 3;
-    rig.check(&refused);
     for (c, w) in &rows {
         rig.check(c);
         let r = rig.run(false, false, c);
@@ -2959,17 +2963,18 @@ fn hostchat_apps_a_person_s_steps() {
             r#"{"error":{"code":"vault_confirm_required","hint":"in person"}}"#.into(),
         )
     };
-    let mut gov = person(
+    // 0.47.0: governance and the recording settings take no confirm (the
+    // role decides); an older server that holds one gets it sent again.
+    let gov = by_role(
         "app-space governance",
         &["app-space", "governance", "acme", "s1", "sew"],
         vec![ok(r#"{"spaceId":"s1","governance":"sew","changed":false}"#)],
         0,
     );
-    gov.daemon_requests = 1;
     let v = vec![
         gov,
-        person(
-            "app-space recording: up, held for a confirm",
+        by_role(
+            "app-space recording: up, held by an older server",
             &[
                 "app-space",
                 "recording",
@@ -2985,8 +2990,8 @@ fn hostchat_apps_a_person_s_steps() {
             ],
             0,
         ),
-        person(
-            "app-space recording-lock: held for a confirm",
+        by_role(
+            "app-space recording-lock: held by an older server",
             &["app-space", "recording-lock", "s1", "on", "--json"],
             vec![
                 held(),

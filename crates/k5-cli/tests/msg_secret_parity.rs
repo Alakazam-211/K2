@@ -67,7 +67,7 @@ fn msg_secret_is_one_handoff() {
                 403,
                 r#"{"error":{"code":"confirm_required"},"secretId":"s1"}"#.into(),
             ),
-            ok(r#"{"methods":["vault-password"]}"#),
+            ok(r#"{"methods":["owner-login-password"],"login":"amy"}"#),
             ok(r#"{"token":"tok-3141"}"#),
             ok(LANDED),
         ],

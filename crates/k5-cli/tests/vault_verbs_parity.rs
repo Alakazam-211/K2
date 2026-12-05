@@ -567,7 +567,7 @@ fn file_env_file_grant_and_service() {
     );
     confirm.vault = Some(vec![
         ok(r#"{"secret":{"id":"sec-1"}}"#),
-        ok(r#"{"methods":["vault-password"]}"#),
+        ok(r#"{"methods":["owner-login-password"],"login":"amy"}"#),
         ok(r#"{"token":"ctok-7788"}"#),
         ok(r#"{"grant":{"id":"g9"}}"#),
     ]);
@@ -858,8 +858,9 @@ fn person(
 fn the_person_verbs() {
     let rig = VRig::new();
     let pw = |m: &str| {
+        let (m, login) = match m.split_once(':') { Some((m, l)) => (m, format!(r#","login":"{l}""#)), None => (m, String::new()) };
         ok(&format!(
-            r#"{{"methods":["{m}"],"confirmText":"rotate the key"}}"#
+            r#"{{"methods":["{m}"]{login},"confirmText":"rotate the key"}}"#
         ))
     };
     let mut reveal = person(
@@ -868,7 +869,7 @@ fn the_person_verbs() {
         &["reveal", "API", "--scope", "server"],
         vec![
             ok(r#"{"secret":{"id":"sec-9"}}"#),
-            pw("vault-password"),
+            pw("owner-login-password:amy"),
             ok(r#"{"token":"tk-4242"}"#),
             ok(r#"{"valueB64":"cmV2ZWFsZWQtdmFsdWU="}"#),
         ],
@@ -900,7 +901,7 @@ fn the_person_verbs() {
             &["reveal", "API"],
             vec![
                 ok(r#"{"secret":{"id":"s"}}"#),
-                pw("vault-password"),
+                pw("owner-login-password:amy"),
                 Reply::Answer(
                     403,
                     r#"{"error":{"code":"bad_password","hint":"try again"}}"#.into(),
@@ -933,11 +934,22 @@ fn the_person_verbs() {
             b"amy\npw-login-77\n",
             0,
         ),
+        // 0.47.0: the vault password is never a confirm method. A server
+        // that offers only it (an old one) is refused, with nothing typed
+        // and no finish sent. Bite: put the vault-password arm back and
+        // this asks for it and exits 0.
+        person(
+            "reveal: only the vault password offered: refused",
+            &["reveal", "API"],
+            vec![ok(r#"{"secret":{"id":"s"}}"#), pw("vault-password")],
+            b"pw-vault-1\n",
+            3,
+        ),
         person(
             "kek rotate",
             // covers: vault kek rotate
             &["kek", "rotate"],
-            vec![pw("vault-password"), ok(r#"{"token":"t"}"#), ok("{}")],
+            vec![pw("owner-login-password:amy"), ok(r#"{"token":"t"}"#), ok("{}")],
             b"pw\n",
             0,
         ),
@@ -991,20 +1003,19 @@ fn the_person_verbs() {
 #[test]
 fn confirm_password_set() {
     let rig = VRig::new();
+    // 0.47.0: setting up the first vault password never asks for the vault
+    // password or any other check: the sign-in is enough. Bite: put the
+    // vault-password-set confirm back and the set's answer is read as the
+    // confirm's.
     let mut set = person(
-        "confirm-password set, the first",
+        "confirm-password set, the first: no confirm",
         // covers: vault confirm-password set
         &["confirm-password", "set"],
-        vec![
-            ok(r#"{"confirmPassword":false}"#),
-            ok(r#"{"methods":["local-auth"],"confirmText":"set a vault password"}"#),
-            ok(r#"{"token":"tk-1"}"#),
-            ok("{}"),
-        ],
+        vec![ok(r#"{"confirmPassword":false}"#), ok("{}")],
         b"new-password-123\nnew-password-123\n",
         0,
     );
-    set.secrets = vec!["new-password-123", "tk-1"];
+    set.secrets = vec!["new-password-123"];
     for c in [
         set,
         person(
@@ -1012,7 +1023,7 @@ fn confirm_password_set() {
             &["confirm-password", "set"],
             vec![
                 ok(r#"{"confirmPassword":true}"#),
-                ok(r#"{"methods":["vault-password"]}"#),
+                ok(r#"{"methods":["owner-login-password"],"login":"amy"}"#),
                 ok(r#"{"token":"t"}"#),
                 ok("{}"),
             ],
@@ -1022,11 +1033,7 @@ fn confirm_password_set() {
         person(
             "confirm-password set, they differ",
             &["confirm-password", "set"],
-            vec![
-                ok("{}"),
-                ok(r#"{"methods":["terminal"]}"#),
-                ok(r#"{"token":"t"}"#),
-            ],
+            vec![ok("{}")],
             b"aaaaaaaaaa\nbbbbbbbbbb\n",
             2,
         ),
@@ -1035,8 +1042,6 @@ fn confirm_password_set() {
             &["confirm-password", "set"],
             vec![
                 ok("{}"),
-                ok(r#"{"methods":["terminal"]}"#),
-                ok(r#"{"token":"t"}"#),
                 Reply::Answer(422, r#"{"error":{"code":"too_short","hint":"10+"}}"#.into()),
             ],
             b"short\nshort\n",

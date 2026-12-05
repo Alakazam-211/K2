@@ -48088,6 +48088,12 @@ _vault_confirm_token_plan() {
     # confirm/start answers the daemon's own words for the plan; they are
     # shown before the person types.
     local action="$1" plan="$2" key="${3:-systemdCred}"
+    # 0.47.0 (Rosson 12-05): a step that takes no confirm (rollback): no
+    # prompt, an empty token (the daemon ignores it).
+    if _vault_confirm_removed "$action" ""; then
+        printf ''
+        return 0
+    fi
     _vault_sock_call POST "confirm/start" "$(python3 -c 'import json,sys; print(json.dumps({"action": sys.argv[1], sys.argv[3]: json.loads(sys.argv[2])}))' "$action" "$plan" "$key")"
     [ "$_SC_STATUS" = "200" ] || _vault_fail "$_SC_STATUS" "$_SC_BODY"
     local methods body text

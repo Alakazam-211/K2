@@ -417,11 +417,16 @@ fn grant_kinds() {
                 2,
             ),
             // covers: app grant chat-key
-            one(
-                "chat-key: a confirm, no vault socket",
+            // 0.47.0: the chat key takes no confirm; an older server that
+            // still asks gets the same request again, no vault socket needed.
+            case(
+                "chat-key: an older server's confirm, no vault socket: sent again",
                 &["grant", "acme", "--kind", "chat-key"],
-                Reply::Answer(403, CONFIRM.into()),
-                3,
+                &[],
+                vec![Reply::Answer(403, CONFIRM.into()), ok(CHAT_KEY)],
+                owner_and_port,
+                0,
+                2,
             ),
             // covers: app grant chat-key
             one(

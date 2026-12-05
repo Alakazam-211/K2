@@ -68,13 +68,6 @@ const CONFIRM_403: &str = r#"{"error":{"code":"vault_confirm_required","hint":"c
 
 const EXPORT_403: &str = r#"{"error":{"code":"vault_presence_required","hint":"a person"},"confirm":{"secretId":"mv-bind-2","label":"the export","action":"box-move-export"}}"#;
 
-const PASSWORD: &str = "pw-migrate-5151";
-const TOKEN: &str = "ctok-migrate-6161";
-
-fn methods(m: &str) -> Reply {
-    ok(&format!(r#"{{"methods":["{m}"]}}"#))
-}
-
 #[test]
 fn help_and_usage() {
     let rig = VRig::new();
@@ -335,43 +328,29 @@ fn begin_and_the_dry_run() {
 #[test]
 fn the_steps_and_their_confirm() {
     let rig = VRig::new();
-    let mut apply = sock(
-        "import --apply: the confirm, the vault password",
+    // 0.47.0 (Rosson 12-05): the vault move's steps take no confirm, the
+    // owner's role decides. An older server that still asks gets the same
+    // step again with no token: no confirm start, nothing typed. Bite: put
+    // the vault-move or box-move-export confirm back and the next answer
+    // (the step's) is read as the confirm's.
+    let apply = sock(
+        "import --apply: an older server's confirm, sent again with none",
         &["import-secrets", "m.k2mv", "--apply"],
-        vec![
-            Reply::Answer(403, CONFIRM_403.into()),
-            methods("vault-password"),
-            ok(&format!(r#"{{"token":"{TOKEN}"}}"#)),
-            ok(IMPORT),
-        ],
+        vec![Reply::Answer(403, CONFIRM_403.into()), ok(IMPORT)],
         0,
     );
-    apply.stdin = format!("{PASSWORD}\n").into_bytes();
-    apply.secrets = vec![PASSWORD, TOKEN];
-    let mut export = sock(
-        "export: the box-move-export confirm",
+    let export = sock(
+        "export: an older server's box-move-export check, sent again with none",
         &["export-secrets", "--to", "age1new", "--out", "move.k2mv"],
-        vec![
-            Reply::Answer(403, EXPORT_403.into()),
-            ok(r#"{"methods":["terminal"],"confirmText":"export the vault"}"#),
-            ok(&format!(r#"{{"token":"{TOKEN}"}}"#)),
-            ok(EXPORT),
-        ],
+        vec![Reply::Answer(403, EXPORT_403.into()), ok(EXPORT)],
         0,
     );
-    export.secrets = vec![TOKEN];
-    let mut export_json = sock(
+    let export_json = sock(
         "export --json",
         &["export-secrets", "--json", "-o", "/m", "--to", "age1new"],
-        vec![
-            Reply::Answer(403, EXPORT_403.into()),
-            methods("terminal"),
-            ok(&format!(r#"{{"token":"{TOKEN}"}}"#)),
-            ok(EXPORT),
-        ],
+        vec![Reply::Answer(403, EXPORT_403.into()), ok(EXPORT)],
         0,
     );
-    export_json.secrets = vec![TOKEN];
     for c in [
         apply,
         // covers: migrate export-secrets
@@ -385,7 +364,7 @@ fn the_steps_and_their_confirm() {
             0,
         ),
         sock(
-            "the confirm refused",
+            "an older server's confirm, then the step refused",
             &["import-secrets", "m.k2mv", "--apply"],
             vec![
                 Reply::Answer(403, CONFIRM_403.into()),
@@ -394,12 +373,6 @@ fn the_steps_and_their_confirm() {
                     r#"{"error":{"code":"owner_only","hint":"a person"}}"#.into(),
                 ),
             ],
-            3,
-        ),
-        sock(
-            "no confirm method",
-            &["import-secrets", "m.k2mv", "--apply"],
-            vec![Reply::Answer(403, CONFIRM_403.into()), methods("none")],
             3,
         ),
         sock(
@@ -490,19 +463,14 @@ fn the_steps_and_their_confirm() {
 #[test]
 fn approve() {
     let rig = VRig::new();
-    let mut confirmed = sock(
-        "approve: confirmed, then the export it held",
+    // 0.47.0: an older server's confirm, then the export it held, with no
+    // confirm asked.
+    let confirmed = sock(
+        "approve: an older server's confirm, then the export it held",
         &["approve", "mv_1"],
-        vec![
-            Reply::Answer(403, CONFIRM_403.into()),
-            methods("vault-password"),
-            ok(&format!(r#"{{"token":"{TOKEN}"}}"#)),
-            ok(EXPORT),
-        ],
+        vec![Reply::Answer(403, CONFIRM_403.into()), ok(EXPORT)],
         0,
     );
-    confirmed.stdin = format!("{PASSWORD}\n").into_bytes();
-    confirmed.secrets = vec![PASSWORD, TOKEN];
     for c in [
         // covers: migrate approve
         confirmed,

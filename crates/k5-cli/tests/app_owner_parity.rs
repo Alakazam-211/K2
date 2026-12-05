@@ -438,11 +438,16 @@ fn handover_answers_as_the_shell_does() {
                 3,
             ),
             // native: app handover
-            one(
-                "a confirm, no vault socket",
+            // 0.47.0: a handover takes no confirm; an older server that
+            // still asks gets the same request again, no vault socket needed.
+            case(
+                "an older server's confirm, no vault socket: sent again",
                 &["handover", "acme", "--to", "bob"],
-                answer(403, CONFIRM),
-                3,
+                &[],
+                vec![answer(403, CONFIRM), ok(r#"{"app":"acme","workspace":"bob"}"#)],
+                files,
+                0,
+                2,
             ),
             // native: app handover
             traceback(one(
@@ -566,8 +571,9 @@ fn release_and_exception_answer_as_the_shell_does() {
                 3,
             ),
             // native: app exception
+            // 0.47.0: the owner's role decides; no vault socket needed.
             case(
-                "exception on, no vault socket",
+                "exception on, no vault socket: the role decides",
                 &[
                     "exception",
                     "acme",
@@ -578,10 +584,10 @@ fn release_and_exception_answer_as_the_shell_does() {
                     "x",
                 ],
                 &[],
-                vec![],
+                vec![ok(r#"{"app":"acme","label":"process exception","changed":true}"#)],
                 files,
-                3,
                 0,
+                1,
             ),
             // native: app exception
             words("exception, no mode", &["exception", "acme"], 2),
@@ -596,8 +602,9 @@ fn release_and_exception_answer_as_the_shell_does() {
 }
 
 fn methods(m: &str) -> Reply {
+    let (m, login) = match m.split_once(':') { Some((m, l)) => (m, format!(r#","login":"{l}""#)), None => (m, String::new()) };
     ok(&format!(
-        r#"{{"methods":["{m}"],"confirmText":"the owner in person"}}"#
+        r#"{{"methods":["{m}"]{login},"confirmText":"the owner in person"}}"#
     ))
 }
 
@@ -610,7 +617,7 @@ fn confirming(name: &'static str, args: &[&'static str], daemon: Vec<Reply>, cod
     c.noun = VERB;
     c.daemon_requests = daemon.len();
     c.daemon = daemon;
-    c.vault = Some(vec![methods("vault-password"), token("tk-own-1")]);
+    c.vault = Some(vec![methods("owner-login-password:amy"), token("tk-own-1")]);
     c.vault_requests = 2;
     c.stdin = b"pw-own-1\n".to_vec();
     c.code = code;
@@ -618,8 +625,23 @@ fn confirming(name: &'static str, args: &[&'static str], daemon: Vec<Reply>, cod
     c
 }
 
-/// The owner confirms in person: the vault password typed, the token in
-/// the body, no secret to a child.
+/// 0.47.0 (Rosson 12-05): a step the role decides (the process exception,
+/// a handover): the vault socket is there and never asked. Bite: put the
+/// confirm back and the vault socket gets a request.
+fn by_role(name: &'static str, args: &[&'static str], daemon: Vec<Reply>, code: i32) -> VCase {
+    let mut c = VCase::new(name, args);
+    c.noun = VERB;
+    c.daemon_requests = daemon.len();
+    c.daemon = daemon;
+    c.vault = Some(vec![]);
+    c.vault_requests = 0;
+    c.code = code;
+    c
+}
+
+/// The owner confirms in person (a step that keeps its confirm): the
+/// owner login's own password typed, the token in the body, no secret to
+/// a child. A step the role decides asks nothing.
 #[test]
 fn the_owner_confirms_in_person() {
     let rig = VRig::new();
@@ -632,7 +654,7 @@ fn the_owner_confirms_in_person() {
             0,
         ),
         // native: app exception
-        confirming(
+        by_role(
             "exception on, two devices",
             &[
                 "exception",
@@ -651,8 +673,8 @@ fn the_owner_confirms_in_person() {
             0,
         ),
         // native: app handover
-        confirming(
-            "handover: the confirm the daemon asks for",
+        by_role(
+            "handover: an older server's confirm, sent again with none",
             &["handover", "acme", "--to", "bob"],
             vec![answer(403, CONFIRM), answer(202, OFFER)],
             2,

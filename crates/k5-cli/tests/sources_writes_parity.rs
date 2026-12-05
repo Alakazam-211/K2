@@ -6,8 +6,8 @@
 //! - The flags parser (`_sources_spec_json`): every flag, its errors, and
 //!   `--from` with a file, a missing file, a file that is not one object.
 //! - Each verb with `--json` and without; `approve` and `secret` inside a
-//!   K2 terminal (no confirm) and outside it (the source id, then the
-//!   vault confirm, which fails here: no vault socket).
+//!   K2 terminal and outside it (the source id, then the step: no confirm
+//!   since 0.47.0, so no vault socket is needed).
 //! - `trigger`: every sub-verb, a short id matched from the list, and
 //!   thousands of triggers (above 256 KiB).
 //!
@@ -584,14 +584,17 @@ fn sources_approve_and_secret() {
             2,
             1,
         ),
+        // 0.47.0 (Rosson 12-05): a secret-bound approve takes no confirm,
+        // the role decides: no vault socket needed. Bite: put the
+        // source-secret confirm back and this exits 3 after one request.
         case(
-            "approve outside K2: the confirm fails with no vault",
+            "approve outside K2 with a secret: no confirm, no vault needed",
             &["approve", "web", "--secret", "S"],
             &[],
-            vec![ok(pending)],
+            vec![ok(pending), ok(r#"{"name":"web"}"#)],
             owner_and_port,
-            3,
-            1,
+            0,
+            2,
         ),
         case(
             "approve db outside K2: no secret, no confirm",
@@ -708,13 +711,16 @@ fn sources_approve_and_secret() {
             1,
         ),
         case(
-            "secret outside K2: the confirm fails with no vault",
+            "secret outside K2: no confirm, no vault needed",
             &["secret", "web", "API"],
             &[],
-            vec![ok(r#"{"source":{"id":"s1"}}"#)],
+            vec![
+                ok(r#"{"source":{"id":"s1"}}"#),
+                ok(r#"{"name":"web","secretBound":true,"secret":"API"}"#),
+            ],
             owner_and_port,
-            3,
-            1,
+            0,
+            2,
         ),
         case(
             "secret two outside K2: the second has no id",

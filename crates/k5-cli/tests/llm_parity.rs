@@ -614,8 +614,6 @@ fn writes() {
 
 const KEY: &str = "sk-llm-secret-4242";
 const CODE: &str = "PASTED-CODE-3131";
-const PASSWORD: &str = "pw-llm-5151";
-const TOKEN: &str = "ctok-llm-6161";
 
 #[test]
 fn secrets_from_stdin() {
@@ -694,31 +692,31 @@ fn secrets_from_stdin() {
     );
     cancel_refused.stdin = Vec::new();
     // covers: llm tokens auto-next
+    // 0.47.0 (Rosson 12-05): turning auto-next on takes no password, a
+    // person's role decides: the vault socket is there and never asked.
+    // Bite: put the llm-auto-next confirm back and the vault gets a request.
     let mut on = daemon(
-        "auto-next on: the confirm",
+        "auto-next on: no confirm",
         &["tokens", "auto-next", "claude", "on"],
         vec![ok(
             r#"{"tools":[{"tool":"claude","on":true,"by":"owner-token","byCanAct":true}]}"#,
         )],
         0,
     );
-    on.vault = Some(vec![
-        ok(r#"{"methods":["vault-password"]}"#),
-        ok(&format!(r#"{{"token":"{TOKEN}"}}"#)),
-    ]);
-    on.vault_requests = 2;
-    on.stdin = format!("{PASSWORD}\n").into_bytes();
-    on.secrets = vec![PASSWORD, TOKEN];
-    let mut on_refused = case(
-        "auto-next on: the confirm refused",
+    on.vault = Some(vec![]);
+    on.vault_requests = 0;
+    // The daemon still refuses below the floor (an agent, a Member).
+    let mut on_refused = daemon(
+        "auto-next on: the daemon refuses",
         &["tokens", "auto-next", "grok", "on"],
+        vec![Reply::Answer(
+            403,
+            r#"{"error":{"code":"owner_only","hint":"a person"}}"#.into(),
+        )],
         3,
     );
-    on_refused.vault = Some(vec![Reply::Answer(
-        403,
-        r#"{"error":{"code":"owner_only","hint":"a person"}}"#.into(),
-    )]);
-    on_refused.vault_requests = 1;
+    on_refused.vault = Some(vec![]);
+    on_refused.vault_requests = 0;
     for c in [
         add_key,
         add_key_json,

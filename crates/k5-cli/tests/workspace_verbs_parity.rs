@@ -1856,17 +1856,6 @@ const APPROVED_1: &str =
     r#"{"request":{"id":"r_1","summary":"Hand acme to ws2"},"status":"approved"}"#;
 const APPROVED_2: &str = r#"{"request":{"id":"r_2","summary":"Hand globex to ws2"},"status":"approved","note":"handed over"}"#;
 const APPROVE_FAILED: &str = r#"{"request":{"id":"r_1","summary":"s"},"status":"failed","error":{"hint":"the App is gone"}}"#;
-const DECLINED: &str =
-    r#"{"error":{"code":"confirm_declined","hint":"The vault password was not right."}}"#;
-
-fn vault_methods() -> Reply {
-    ok(r#"{"methods":["vault-password"]}"#)
-}
-
-fn vault_token(t: &str) -> Reply {
-    ok(&format!(r#"{{"token":"{t}"}}"#))
-}
-
 /// One row of [`remove_with_apps_at_a_terminal`]: the case, and the vault
 /// socket's answers (one request each).
 struct AtVault {
@@ -1960,25 +1949,16 @@ fn check_at_vault(rig: &Rig, row: &AtVault) {
 /// `remove --apps <way>` with stdin a terminal (not its controlling
 /// one), the owner, `NO_APPROVE` unset (the native bar's `tty` row): a
 /// release held for the owner (202) prints its hint, then each card is
-/// approved here as `k2 app approve` does it (the request's lines, the
-/// vault password asked on stderr with no echo, the confirm, the
-/// approval), and only when every card was approved does the removal go.
-/// A card that ends the command (the confirm declined, not pending, an
-/// approval with an error) ends it with its exit, and nothing is
-/// removed: a later card is not asked. `NO_APPROVE=1` keeps the held
-/// answer (exit 2).
+/// approved here as `k2 app approve` does it (the request's lines, then
+/// the approval: since 0.47.0 no confirm and no password, the owner's
+/// role decides), and only when every card was approved does the removal
+/// go. A card that ends the command (not pending, an approval with an
+/// error) ends it with its exit, and nothing is removed: a later card is
+/// not asked. `NO_APPROVE=1` keeps the held answer (exit 2). Bite: put
+/// the app-approve confirm back and the empty vault socket fails the
+/// approval.
 #[test]
 fn remove_with_apps_at_a_terminal() {
-    const ONE_PASSWORD: &[TtyStep] = &[
-        TtyStep::Err("Vault password: "),
-        TtyStep::Type(b"pw-4242\n"),
-    ];
-    const TWO_PASSWORDS: &[TtyStep] = &[
-        TtyStep::Err("Vault password: "),
-        TtyStep::Type(b"pw-4242\n"),
-        TtyStep::Err("Vault password: "),
-        TtyStep::Type(b"pw-4343\n"),
-    ];
     let rig = Rig::new(VERB, "at");
     let handover: &'static [&'static str] = &["remove", "ws1", "--apps", "handover:ws2"];
     let row = |name: &'static str,
@@ -2015,44 +1995,20 @@ fn remove_with_apps_at_a_terminal() {
             vec![],
         ),
         row(
-            "one card approved here: removed",
+            "one card approved here, no password: removed",
             vec![RESOLVED, HELD, PENDING, APPROVED_1, REMOVED],
             0,
-            ONE_PASSWORD,
-            vec![vault_methods(), vault_token("ctok-1")],
+            &[],
+            vec![],
         ),
         row(
-            "one card, the confirm declined: nothing removed",
-            vec![RESOLVED, HELD, PENDING],
-            3,
-            ONE_PASSWORD,
-            vec![vault_methods(), Reply::Answer(403, DECLINED.into())],
-        ),
-        row(
-            "two cards approved here: removed",
+            "two cards approved here, no password: removed",
             vec![
                 RESOLVED, HELD_TWO, PENDING, APPROVED_1, PENDING, APPROVED_2, REMOVED,
             ],
             0,
-            TWO_PASSWORDS,
-            vec![
-                vault_methods(),
-                vault_token("ctok-1"),
-                vault_methods(),
-                vault_token("ctok-2"),
-            ],
-        ),
-        row(
-            "two cards, the second declined: the first approved, nothing removed",
-            vec![RESOLVED, HELD_TWO, PENDING, APPROVED_1, PENDING],
-            3,
-            TWO_PASSWORDS,
-            vec![
-                vault_methods(),
-                vault_token("ctok-1"),
-                vault_methods(),
-                Reply::Answer(403, DECLINED.into()),
-            ],
+            &[],
+            vec![],
         ),
         row(
             "a card no longer pending: nothing removed, nothing asked",
@@ -2065,8 +2021,8 @@ fn remove_with_apps_at_a_terminal() {
             "an approval that answers an error: nothing removed",
             vec![RESOLVED, HELD, PENDING, APPROVE_FAILED],
             1,
-            ONE_PASSWORD,
-            vec![vault_methods(), vault_token("ctok-1")],
+            &[],
+            vec![],
         ),
         row(
             "held with no card: removed",
@@ -2080,8 +2036,8 @@ fn remove_with_apps_at_a_terminal() {
         check_at_vault(&rig, r);
         let screen = String::from_utf8_lossy(&rig.tty_run(Side::Rust).screen).into_owned();
         assert!(
-            !screen.contains("pw-4"),
-            "{}: the vault password was echoed: {screen:?}",
+            !screen.contains("password"),
+            "{}: a password was asked: {screen:?}",
             r.case.name
         );
     }

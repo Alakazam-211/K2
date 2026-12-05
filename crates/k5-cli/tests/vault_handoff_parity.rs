@@ -74,7 +74,7 @@ fn send_and_its_answers() {
                 403,
                 r#"{"error":{"code":"confirm_required"},"secretId":"s1"}"#.into(),
             ),
-            ok(r#"{"methods":["vault-password"]}"#),
+            ok(r#"{"methods":["owner-login-password"],"login":"amy"}"#),
             ok(r#"{"token":"tok-3141"}"#),
             ok(LANDED),
         ],
@@ -494,7 +494,7 @@ fn send_a_typed_value_and_send_allow_add() {
                         r#"{"error":{"code":"confirm_required","hint":"confirm"},"secretId":"s-9"}"#
                             .into(),
                     ),
-                    ok(r#"{"methods":["vault-password"]}"#),
+                    ok(r#"{"methods":["owner-login-password"],"login":"amy"}"#),
                     ok(r#"{"token":"tk-st-1"}"#),
                     ok(LANDED),
                 ],
@@ -580,7 +580,7 @@ fn send_a_typed_value_and_send_allow_add() {
                 ],
                 vec![
                     allowed.clone(),
-                    ok(r#"{"methods":["vault-password"]}"#),
+                    ok(r#"{"methods":["owner-login-password"],"login":"amy"}"#),
                     ok(r#"{"token":"tk-sa-1"}"#),
                     added.clone(),
                 ],

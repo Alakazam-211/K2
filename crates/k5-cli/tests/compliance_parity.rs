@@ -311,8 +311,9 @@ fn confirming(
 }
 
 fn methods(m: &str) -> Reply {
+    let (m, login) = match m.split_once(':') { Some((m, l)) => (m, format!(r#","login":"{l}""#)), None => (m, String::new()) };
     ok(&format!(
-        r#"{{"methods":["{m}"],"confirmText":"Remove 1 evidence item"}}"#
+        r#"{{"methods":["{m}"]{login},"confirmText":"Remove 1 evidence item"}}"#
     ))
 }
 
@@ -334,7 +335,7 @@ fn purge_asks_for_the_owner_in_person() {
             "found in a login record",
         ],
         vec![asked(), ok(PURGE_DONE)],
-        vec![methods("vault-password"), ok(r#"{"token":"tk-purge-1"}"#)],
+        vec![methods("owner-login-password:amy"), ok(r#"{"token":"tk-purge-1"}"#)],
         b"pw-purge-1\n",
         0,
     );
@@ -355,7 +356,7 @@ fn purge_asks_for_the_owner_in_person() {
             &["purge", "--collector", "c", "--reason-code", "secret_value"],
             vec![asked()],
             vec![
-                methods("vault-password"),
+                methods("owner-login-password:amy"),
                 Reply::Answer(403, r#"{"error":{"code":"vault_confirm_failed","hint":"x"}}"#.into()),
             ],
             b"wrong\n",
@@ -389,7 +390,7 @@ fn purge_asks_for_the_owner_in_person() {
             "purge: the confirm call refused",
             &["purge", "--collector", "c", "--reason-code", "other"],
             vec![asked(), Reply::Answer(410, r#"{"error":{"code":"expired","hint":"x"}}"#.into())],
-            vec![methods("vault-password"), ok(r#"{"token":"tk-purge-3"}"#)],
+            vec![methods("owner-login-password:amy"), ok(r#"{"token":"tk-purge-3"}"#)],
             b"pw\n",
             3,
         ),

@@ -44,11 +44,9 @@ THE ORDER (both boxes on 0.46.6+)
 
 WHO DOES WHAT
   begin, status and the dry run: the owner, an admin, or an agent.
-  export, import --apply, --undo, --unfreeze: the box OWNER, as a person,
-  with the vault confirm. From your own terminal or SSH login K2 asks for it
-  (Touch ID, the vault password; a K2 Connect owner login uses its own
-  password). An agent, a script or an SSH session without a terminal never
-  runs these: the step is HELD as mv_… (exit 2) for the owner, who runs
+  export, import --apply, --undo, --unfreeze: the box OWNER, by role, with
+  no confirm (0.47.0). An agent never runs these: the step is HELD as mv_…
+  (exit 2) for the owner, who runs
   k2 migrate approve mv_… or taps the Thread card an agent asks for with
   k2 permission request vault.move-approve request=mv_…
   Once approved, the step runs as it was asked; k2 migrate status shows it.

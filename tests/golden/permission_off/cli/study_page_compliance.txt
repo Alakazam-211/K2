@@ -64,8 +64,8 @@ PURGE (the Owner)
   password, customer data.
     k2 compliance purge --evidence ev_01JDX6VA11 --reason-code typed_password --note "found in a login record"
   The server stores the purge and prints what it will remove. Nothing is
-  removed until the Owner confirms in person (Touch ID, the login or the
-  vault password) from a terminal outside an agent session, within 10
+  removed until the Owner confirms in person (Touch ID or your own
+  password) from a terminal outside an agent session, within 10
   minutes. The record keeps the ids, hashes, counts and reason, never the
   content. Backups and daemon logs are not reached: check those copies
   yourself.

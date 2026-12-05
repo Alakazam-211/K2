@@ -36,7 +36,7 @@ fn rig(level: &str) -> (Rig, SigningKey) {
     let wall = if cfg!(target_os = "macos") {
         k2_node_proto::health::WALL_SEATBELT
     } else {
-        super::jobs::write_jobs(&layout.config, &super::jobs::JobsFile { job_user: "k2job".into(), tenants: Default::default() }).unwrap();
+        super::jobs::write_jobs(&layout.config, &super::jobs::JobsFile { job_user: "k2job".into(), tenants: Default::default(), microvm: None }).unwrap();
         k2_node_proto::health::WALL_JOB_USER
     };
     crate::status::write(&layout.status(), &crate::status::Status { wall: wall.into(), ..Default::default() }).unwrap();

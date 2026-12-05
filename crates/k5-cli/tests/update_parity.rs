@@ -1637,7 +1637,8 @@ fn app_and_list_fall_back_to_github_only_in_brand_k5_and_only_on_no_answer() {
         let c = with(env, case("fb: the feed answers", form, &[], vec![], owner_and_port, 0, 0));
         let (out, _) = rig.binary(&c, false);
         assert_eq!(out.code, Some(0), "{form:?}: {out:?}");
-        assert_eq!(calls(&rig), vec![feed.to_string()], "{form:?}");
+        let asked = if form == LIST { update::LIST_URL } else { feed };
+        assert_eq!(calls(&rig), vec![asked.to_string()], "{form:?}");
     }
     let Some(gh_feed) = mapped else {
         // Every other brand: a feed that doesn't answer is the old error,

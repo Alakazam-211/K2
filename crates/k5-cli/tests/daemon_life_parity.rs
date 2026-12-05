@@ -3078,7 +3078,12 @@ fn fx_fb_dl_bad_sig(r: &Rig) {
     publish(r, &bad);
     let asset = asset_url("linux-x86_64");
     for u in [asset.clone(), format!("{asset}.sig2")] {
-        serve(r, &k5_fallback_of(&u), "from github");
+        // Brand k2's release files are on GitHub already: the same URL,
+        // left as published.
+        let fb = k5_fallback_of(&u);
+        if fb != u {
+            serve(r, &fb, "from github");
+        }
     }
     serve(r, &k5_fallback_of(k2_client::brand::DAEMON_FEED_URL), "{}");
 }

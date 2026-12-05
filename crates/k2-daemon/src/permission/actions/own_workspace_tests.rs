@@ -328,6 +328,9 @@ async fn retire_and_remove_a_person_allows_and_the_agent_never_answers_its_own()
     assert!(!std::path::Path::new(&path).exists(), "its folder moved to the archive");
 }
 
+// A wiki kept elsewhere is a symlinked .k2/wiki: made here with a Unix symlink (on
+// Windows a symlink needs Developer Mode or admin), so this test is Unix's.
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wiki_location_only_the_owner_approves() {
     let home = crate::test_support::TempHome::new();

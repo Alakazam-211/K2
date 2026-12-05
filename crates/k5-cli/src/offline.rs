@@ -689,19 +689,24 @@ mod tests {
             (p.port, p.token, p.passport, p.hook_sock),
             (false, false, false, false)
         );
-        // No .k2 folder: the old name is the hd.
+        // No .k2 folder: in brand k2 the old name is the hd. Every other
+        // brand's home is the one it resolves (a fresh K5 machine's ~/.k5),
+        // never K2's old name.
+        let k2 = cfg!(k2_bridge_serve);
         std::fs::write(hd.join(".k2so/heartbeat.port"), "\n\n").unwrap();
         std::fs::write(hd.join(".k2so/daemon.token"), "tok\n").unwrap();
         let p = prelude(&env, &d).unwrap();
         assert_eq!(
             (p.port, p.token),
-            (false, true),
+            (false, k2),
             "a port file of newlines is no port"
         );
         std::fs::write(hd.join(".k2so/heartbeat.port"), "4100\n").unwrap();
-        assert!(prelude(&env, &d).unwrap().port);
-        // With .k2 a folder, its files count, not the old name's.
-        std::fs::create_dir_all(hd.join(".k2")).unwrap();
+        assert_eq!(prelude(&env, &d).unwrap().port, k2);
+        // With the home a folder (brand k2's .k2), its files count, not the
+        // old name's.
+        let home = if k2 { ".k2" } else { ".k5" };
+        std::fs::create_dir_all(hd.join(home)).unwrap();
         let p = prelude(&env, &d).unwrap();
         assert_eq!((p.port, p.token), (false, false));
         let env2 = Env::of(&[
@@ -717,7 +722,7 @@ mod tests {
             (true, true, true, true)
         );
         // The virtual desktop reads no token file.
-        std::fs::write(hd.join(".k2/heartbeat.token"), "t").unwrap();
+        std::fs::write(hd.join(home).join("heartbeat.token"), "t").unwrap();
         assert!(prelude(&env, &d).unwrap().token);
         let vd = Env::of(&[
             ("HOME", s(&hd)),
@@ -726,11 +731,11 @@ mod tests {
         ]);
         assert!(!prelude(&vd, &d).unwrap().token);
         // A file the shell can't read stops it; a NUL is a warning.
-        std::fs::remove_file(hd.join(".k2/heartbeat.token")).unwrap();
-        std::fs::create_dir_all(hd.join(".k2/heartbeat.token")).unwrap();
+        std::fs::remove_file(hd.join(home).join("heartbeat.token")).unwrap();
+        std::fs::create_dir_all(hd.join(home).join("heartbeat.token")).unwrap();
         assert!(matches!(prelude(&env, &d), Err(Handoff::Unreadable(_))));
-        std::fs::remove_dir(hd.join(".k2/heartbeat.token")).unwrap();
-        std::fs::write(hd.join(".k2/heartbeat.port"), "41\x0000").unwrap();
+        std::fs::remove_dir(hd.join(home).join("heartbeat.token")).unwrap();
+        std::fs::write(hd.join(home).join("heartbeat.port"), "41\x0000").unwrap();
         assert!(matches!(prelude(&env, &d), Err(Handoff::Nul(_))));
     }
 

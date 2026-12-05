@@ -586,7 +586,7 @@ fn the_lines_say_the_brand_s_name() {
     );
     if cli != "k2" {
         for s in [&ran.out.stdout, &ran.out.stderr] {
-            assert!(!s.contains("k2 ") && !s.contains("k5 "), "{s}");
+            assert!(crate::common::no_other_command(&s), "{s}");
         }
     }
 }

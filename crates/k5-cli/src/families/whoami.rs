@@ -388,7 +388,7 @@ mod tests {
         );
         assert_eq!(
             unknown_flag("--x"),
-            "Error: unknown flag '--x' (try 'k2 whoami --help')"
+            crate::shell_words::of("Error: unknown flag '--x' (try 'k2 whoami --help')")
         );
         assert!(
             text.contains(r#"resp=$(cli_send cli_request "/cli/whoami" "${q%&}")"#),
@@ -465,7 +465,7 @@ mod tests {
         let full = r#"{"workspace":"sales","role":"sidecar","address":"sales/reviewer","primary":"sales","session":"s1","siblings":{"live":3}}"#;
         assert_eq!(
             shown(full),
-            ok("workspace: sales\nrole:      sidecar\naddress:   sales/reviewer\nprimary:   sales\nsession:   s1\nothers:    3 live here (k2 sessions)\n")
+            ok(&crate::shell_words::of("workspace: sales\nrole:      sidecar\naddress:   sales/reviewer\nprimary:   sales\nsession:   s1\nothers:    3 live here (k2 sessions)\n"))
         );
         // Missing keys are empty, others are Python's str().
         assert_eq!(

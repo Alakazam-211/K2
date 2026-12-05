@@ -118,11 +118,18 @@ impl Rig {
         if dir.exists() {
             std::fs::remove_dir_all(&dir).unwrap();
         }
-        for sub in ["bin", "home/.k2", "proj", "run"] {
+        for sub in ["bin", "home", "proj", "run"] {
             std::fs::create_dir_all(dir.join(sub)).unwrap();
         }
-        std::os::unix::fs::symlink(BIN, dir.join("bin/k2")).unwrap();
-        std::fs::write(dir.join("home/.k2/heartbeat.token"), "owner-test-token\n").unwrap();
+        // The home this build uses in a fresh user home (brand k2's ~/.k2,
+        // a fresh K5 machine's ~/.k5), and the binary by this brand's own
+        // name (no alias's notice).
+        let home = k2_client::paths::k2_home_from(None, || Some(dir.join("home")))
+            .expect("the home rule")
+            .expect("a user home");
+        std::fs::create_dir_all(&home).unwrap();
+        std::os::unix::fs::symlink(BIN, dir.join("bin").join(k2_client::brand::CLI_NAME)).unwrap();
+        std::fs::write(home.join("heartbeat.token"), "owner-test-token\n").unwrap();
         Rig {
             dir,
             stub: Stub::start(),
@@ -150,7 +157,7 @@ impl Rig {
             .arg(r#"o="$1"; shift; ( "$@" >"$o/out" 2>"$o/err" </dev/null; echo $? >"$o/rc.tmp"; mv "$o/rc.tmp" "$o/rc" ) & exit 0"#)
             .arg("sh")
             .arg(&run)
-            .arg(self.dir.join("bin/k2"))
+            .arg(self.dir.join("bin").join(k2_client::brand::CLI_NAME))
             .args(args);
         let status = cmd.status().expect("run sh");
         assert!(status.success(), "{status}");
@@ -331,7 +338,10 @@ fn offline_verbs_and_the_version_never_count() {
     let rig = Rig::new("offline");
     let out = rig.run(&["--version"], &[("CLAUDECODE", "1")]);
     assert_eq!(out.code, "0", "{out:?}");
-    assert!(out.stdout.starts_with("k2 "), "{out:?}");
+    assert!(
+        out.stdout.starts_with(&format!("{} ", k2_client::brand::CLI_NAME)),
+        "{out:?}"
+    );
     // help runs in the shell: its trace shows the variable never came.
     for args in [&["help"][..], &["msg", "--help"], &[]] {
         let out = rig.run(args, &[("CLAUDECODE", "1"), ("SHELLOPTS", "xtrace")]);

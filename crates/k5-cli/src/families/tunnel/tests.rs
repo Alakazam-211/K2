@@ -454,8 +454,8 @@ fn the_small_readers() {
         .ends_with("AttributeError: 'str' object has no attribute 'get'\n"));
     let r = release_reader(br#"{"subdomain":" a ","localOnly":1,"queued":1,"note":"n"}"#);
     assert_eq!(
-        r.stdout.lines().next(),
-        Some("Forgotten on this device: a.k2.dev no longer routes here.")
+        r.stdout.lines().next().map(str::to_string),
+        Some(crate::shell_words::named("Forgotten on this device: a.k2.dev no longer routes here."))
     );
     assert!(release_reader(br#"{"subdomain":3}"#)
         .stderr
@@ -524,10 +524,10 @@ fn the_subdomains_reader() {
         r.stdout.lines().skip(1).collect::<Vec<_>>(),
         [
             row("HOST", "TARGET", "WORKSPACE"),
-            row("acme.k2.dev", "daemon (primary)", "-"),
-            row("a.acme.k2.dev", "x", "-"),
-            row("b.acme.k2.dev", "127.0.0.1:3000", "Shop"),
-            row("c.acme.k2.dev", "?", "p9"),
+            row(&crate::shell_words::named("acme.k2.dev"), "daemon (primary)", "-"),
+            row(&crate::shell_words::named("a.acme.k2.dev"), "x", "-"),
+            row(&crate::shell_words::named("b.acme.k2.dev"), "127.0.0.1:3000", "Shop"),
+            row(&crate::shell_words::named("c.acme.k2.dev"), "?", "p9"),
         ]
     );
     let r = status::subdomains_reader(br#"{}"#, b"");

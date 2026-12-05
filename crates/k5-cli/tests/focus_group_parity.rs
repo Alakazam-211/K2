@@ -1512,10 +1512,7 @@ fn focus_group_lines_say_the_brand_s_name() {
         format!("{{\"error\": {{\"code\": \"not_found\", \"hint\": \"no focus group matches 'zz' (see: {cli} focus-group list)\"}}}}\n")
     );
     for text in [&out.stdout, &out.stderr] {
-        if cli != "k2" {
-            assert!(!text.contains("k2 "), "{text}");
-        }
-        assert!(!text.contains("k5 "), "{text}");
+        assert!(crate::common::no_other_command(text), "{text}");
     }
 }
 

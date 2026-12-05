@@ -237,7 +237,8 @@ fn peers_in_order() {
     assert_eq!(r.exit, Exit::Ok);
     assert_eq!(
         r.stdout,
-        format!("Peers (3):\n  https://a.example/x  trust=?  fp=\u{2026}\n      older pairing code: messages still work; pairing again recommended (Settings \u{2192} Network \u{2192} Connected Servers \u{2192} Pair again, or {cli} fed pair-start)\n      address notice: pending -> new (attempts 2; last error: down)\n  \u{2014}  trust=?  fp=ffff\u{2026}\n      address notice: FAILED -> http://b (?): \n  z.k2.dev  trust=pinned  fp=0123456789abcdef\u{2026}  label=zeta\n")
+        // The peer's label in this brand's zone.
+        crate::shell_words::named(&format!("Peers (3):\n  https://a.example/x  trust=?  fp=\u{2026}\n      older pairing code: messages still work; pairing again recommended (Settings \u{2192} Network \u{2192} Connected Servers \u{2192} Pair again, or {cli} fed pair-start)\n      address notice: pending -> new (attempts 2; last error: down)\n  \u{2014}  trust=?  fp=ffff\u{2026}\n      address notice: FAILED -> http://b (?): \n  z.k2.dev  trust=pinned  fp=0123456789abcdef\u{2026}  label=zeta\n"))
     );
     let r = peers_reader(br#"{"peers":[]}"#);
     assert!(r.stdout.starts_with("No paired servers yet.\n"));

@@ -3169,7 +3169,7 @@ mod reads_words {
             let h = hint(verb, words);
             assert!(h.contains(&format!("{CLI_NAME} mail ")), "{verb}: {h}");
             if CLI_NAME != "k2" {
-                assert!(!h.contains("k2 ") && !h.contains("k5 "), "{verb}: {h}");
+                assert!(crate::shell_words::no_other_command(&h), "{verb}: {h}");
             }
         }
     }
@@ -3307,7 +3307,7 @@ mod forward_words {
         for h in lines {
             assert!(h.contains(&format!("{CLI_NAME} ")), "{h}");
             if CLI_NAME != "k2" {
-                assert!(!h.contains("k2 ") && !h.contains("k5 "), "{h}");
+                assert!(crate::shell_words::no_other_command(&h), "{h}");
             }
         }
     }
@@ -3415,7 +3415,7 @@ mod hostmail_words {
             };
             assert!(h.contains(&format!("{CLI_NAME} hostmail ")), "{verb}: {h}");
             if CLI_NAME != "k2" {
-                assert!(!h.contains("k2 ") && !h.contains("k5 "), "{verb}: {h}");
+                assert!(crate::shell_words::no_other_command(&h), "{verb}: {h}");
             }
         }
         // status and delete name `mail` verbs in their lines, as bash's do.
@@ -3426,7 +3426,7 @@ mod hostmail_words {
             };
             assert!(h.contains(&format!("{CLI_NAME} mail ")), "{verb}: {h}");
             if CLI_NAME != "k2" {
-                assert!(!h.contains("k2 ") && !h.contains("k5 "), "{verb}: {h}");
+                assert!(crate::shell_words::no_other_command(&h), "{verb}: {h}");
             }
         }
     }

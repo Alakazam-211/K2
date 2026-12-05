@@ -598,7 +598,7 @@ fn the_lines_say_the_brand_s_name() {
     let named = |line: &str| {
         assert!(line.contains(&format!("{CLI_NAME} ")), "{line}");
         if CLI_NAME != "k2" {
-            assert!(!line.contains("k2 ") && !line.contains("k5 "), "{line}");
+            assert!(crate::shell_words::no_other_command(&line), "{line}");
         }
     };
     for plan in [

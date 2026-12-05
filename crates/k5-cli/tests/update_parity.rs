@@ -227,7 +227,7 @@ fn check_own_help(rig: &Rig, c: &Case) {
     let sent = rig.read(Side::Bash, false, name);
     assert_eq!(shell.code, Some(0), "{name}: the shell's help: {shell:?}");
     assert!(
-        shell.stdout.starts_with("Usage: k2 update "),
+        shell.stdout.starts_with(&format!("Usage: {} update ", k2_client::brand::CLI_NAME)),
         "{name}: the shell's help: {shell:?}"
     );
     assert!(sent.is_empty(), "{name}: the shell's help sent a request");

@@ -2062,7 +2062,9 @@ mod tests {
         };
         assert_eq!(
             n.to_string(),
-            "Error: K2's server didn't answer /cli/inbox/list within 30 s; run k2 daemon status"
+            crate::shell_words::of(
+                "Error: K2's server didn't answer /cli/inbox/list within 30 s; run k2 daemon status"
+            )
         );
         let n = NoAnswer {
             endpoint: "/cli/inbox/list".into(),

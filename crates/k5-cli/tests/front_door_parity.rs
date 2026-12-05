@@ -64,10 +64,11 @@ fn cli_status_is_the_binary_own_verb() {
         let b = rig.run(true, c);
         assert_eq!(b.code, Some(2), "{name}: bash's exit: {b:?}");
         assert_eq!(b.stdout, "", "{name}: bash's stdout");
-        // The shell's line, in the brand's names (the parity rig's rule).
+        // The shell's line, in the brand's words (its copy says them).
+        let n = k2_client::brand::CLI_NAME;
         assert_eq!(
-            as_this_brand(&b.stderr),
-            as_this_brand("k2 cli status is answered by the k2 CLI binary: run k2 cli status\n"),
+            b.stderr,
+            format!("{n} cli status is answered by the {n} CLI binary: run {n} cli status\n"),
             "{name}: bash's line"
         );
         assert!(
@@ -161,8 +162,9 @@ fn cli_word_line_says_the_brand_s_name() {
     assert_eq!(out.stderr, want);
     assert_eq!(out.code, Some(2));
     assert!(log.is_empty(), "{log:?}");
-    if n != "k2" {
-        assert!(!out.stderr.contains("k2"), "{:?}", out.stderr);
-        assert!(!out.stderr.contains("k5"), "{:?}", out.stderr);
-    }
+    assert!(
+        crate::common::no_other_command(&out.stderr),
+        "{:?}",
+        out.stderr
+    );
 }

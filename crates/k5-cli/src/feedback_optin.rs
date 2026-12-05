@@ -182,7 +182,8 @@ mod tests {
     /// shell sets it.
     #[test]
     fn the_off_line_is_the_shell_s() {
-        let sf = src("send-feedback.sh");
+        // As this brand's copy of the shell says it.
+        let sf = crate::shell_words::of(&src("send-feedback.sh"));
         let product = sf
             .lines()
             .find_map(|l| l.strip_prefix("_SF_PRODUCT=\""))

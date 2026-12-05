@@ -2515,6 +2515,10 @@ fn check_install(r: &Rig, c: &Case, want: &[String]) {
     bash.1 = as_this_brand(&bash.1);
     bash.2 = as_this_brand(&bash.2);
     println!("-- bash: {bash:?}");
+    if SHELL_REFUSES_FEEDS {
+        refused_install(r, c, &bash, &want);
+        return;
+    }
     assert_eq!(bash.0, Some(c.code), "{}: bash's exit", c.name);
     assert!(bash.3.is_empty(), "{}: bash asked a daemon", c.name);
     assert_eq!(bash.4, want, "{}: bash's calls", c.name);
@@ -2540,6 +2544,36 @@ fn check_install(r: &Rig, c: &Case, want: &[String]) {
         got.2 = as_this_brand(&got.2);
         settle_waited(&mut got.2, &bash.2);
         assert_eq!(got, bash, "{}: {side:?} against bash", c.name);
+        assert_no_scratch(r, c.name);
+    }
+}
+
+/// `daemon install` in a brand whose shell refuses it (every brand but
+/// k2: the shell's copy downloads from K2's feed, `_k2_feed_guard`): the
+/// shell says its one line, exit 1, and runs and asks nothing; the binary
+/// answers the row itself, from this brand's feed, with the row's exit and
+/// the calls the shell makes in brand k2 (its words are its own, so there
+/// is no shell text to hold them to).
+fn refused_install(r: &Rig, c: &Case, bash: &InstallSeen, want: &[String]) {
+    assert_eq!(
+        (bash.0, bash.1.as_str(), bash.2.as_str()),
+        (Some(1), "", format!("{SHELL_FEED_REFUSAL}\n").as_str()),
+        "{}: this brand's shell refuses daemon install",
+        c.name
+    );
+    assert!(bash.3.is_empty(), "{}: the shell asked a daemon", c.name);
+    assert!(bash.4.is_empty(), "{}: the shell ran {:?}", c.name, bash.4);
+    assert_no_scratch(r, c.name);
+    for (side, python) in [(Side::Rust, true), (Side::NoPython3, false)] {
+        let run = side_case(r, c, python);
+        let (out, _) = r.binary(&run, !python);
+        assert!(
+            !k5_cli::fallthrough::cache_dir(&r.k2home).exists(),
+            "{}: {side:?} handed it to the shell",
+            c.name
+        );
+        assert_eq!(out.code, Some(c.code), "{}: {side:?}'s exit: {out:?}", c.name);
+        assert_eq!(install_calls(r, c.name), want, "{}: {side:?}'s calls", c.name);
         assert_no_scratch(r, c.name);
     }
 }

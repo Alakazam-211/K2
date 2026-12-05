@@ -234,11 +234,11 @@ fn the_tunnel_s_status() {
     );
     assert_eq!(
         status_lines(br#"{"released":true,"enabled":false}"#),
-        "  Tunnel running:  no\n  State:           RELEASED \u{2014} re-pair with: k2 connect login\n"
+        crate::shell_words::named("  Tunnel running:  no\n  State:           RELEASED \u{2014} re-pair with: k2 connect login\n")
     );
     assert_eq!(
         status_lines(br#"{"enabled":false}"#),
-        "  Tunnel running:  no\n  State:           DISABLED \u{2014} re-enable with: k2 tunnel enable\n"
+        crate::shell_words::named("  Tunnel running:  no\n  State:           DISABLED \u{2014} re-enable with: k2 tunnel enable\n")
     );
     assert_eq!(
         status_lines(br#"{"enabled":0}"#),
@@ -257,7 +257,7 @@ fn the_four_lines() {
     };
     assert_eq!(
         account_lines(&f, "yes"),
-        "K2 Connect account\n  Account session: yes  (me@x.example)\n  Paired subdomain: acme \u{2192} https://acme.k2.dev\n  Tunnel token:     yes\n"
+        crate::shell_words::named("K2 Connect account\n  Account session: yes  (me@x.example)\n  Paired subdomain: acme \u{2192} https://acme.k2.dev\n  Tunnel token:     yes\n")
     );
     let none = Facts {
         account: false,
@@ -267,6 +267,6 @@ fn the_four_lines() {
     };
     assert_eq!(
         account_lines(&none, "no"),
-        "K2 Connect account\n  Account session: no\n  Paired subdomain: (none)\n  Tunnel token:     no\n"
+        crate::shell_words::named("K2 Connect account\n  Account session: no\n  Paired subdomain: (none)\n  Tunnel token:     no\n")
     );
 }

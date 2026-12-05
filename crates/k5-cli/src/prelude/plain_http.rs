@@ -396,7 +396,7 @@ mod tests {
         );
         if cli != "k2" {
             for l in [line, refusal_line("http://10.0.0.5:4711")] {
-                assert!(!l.contains("k2 ") && !l.contains("k5 "), "{l}");
+                assert!(crate::shell_words::no_other_command(&l), "{l}");
             }
         }
     }

@@ -1633,7 +1633,7 @@ mod tests {
                 "{words:?}: {h}"
             );
             if CLI_NAME != "k2" {
-                assert!(!h.contains("k2 ") && !h.contains("k5 "), "{words:?}: {h}");
+                assert!(crate::shell_words::no_other_command(&h), "{words:?}: {h}");
             }
         }
     }

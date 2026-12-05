@@ -287,7 +287,7 @@ fn the_text_form() {
         "  - ?::?   (remote)".to_string(),
         "These are workspace-agents you can k2 msg. Humans on this box are not listed \u{2014} k2 connections list --users (do not k2 msg those names).".to_string(),
     ];
-    assert_eq!(r.stdout, want.join("\n") + "\n");
+    assert_eq!(r.stdout, crate::shell_words::named(&(want.join("\n") + "\n")));
     let r = text(r#"{"thisWorkspace":{"error":"nope"}}"#);
     assert_eq!(
         r.stderr,
@@ -340,9 +340,9 @@ fn the_users() {
         "bob       -        member  yes",
         "?         -        ?       no",
     ];
-    assert_eq!(r.stdout, want.join("\n") + "\n");
+    assert_eq!(r.stdout, crate::shell_words::named(&(want.join("\n") + "\n")));
     let r = reader(br#"{"users":[]}"#, users);
-    assert!(r.stdout.ends_with("do not k2 msg):\n  (none)\n"));
+    assert!(r.stdout.ends_with(&crate::shell_words::named("do not k2 msg):\n  (none)\n")));
     let r = reader(br#"{"users":{}}"#, users);
     assert_eq!(r.exit, Exit::Error);
     assert!(r.stdout.ends_with(&format!("  (none)\n{NO_USERS}\n")));

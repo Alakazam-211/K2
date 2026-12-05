@@ -212,7 +212,11 @@ mod tests {
 
     #[test]
     fn the_table_is_the_shell_s_row_for_row() {
-        let shell = shell_rows();
+        // Each new form as this brand's copy of the shell says it.
+        let shell: Vec<(String, String)> = shell_rows()
+            .into_iter()
+            .map(|(k, v)| (k, crate::shell_words::of(&v)))
+            .collect();
         let ours: Vec<(String, String)> = TABLE
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -255,34 +259,37 @@ mod tests {
         );
         assert_eq!(
             line("agentic", "(agentic mode is always on)"),
-            "Error: 'agentic' is retired (agentic mode is always on). Run 'k2 help-deprecated' for the full map.\n"
+            crate::shell_words::of("Error: 'agentic' is retired (agentic mode is always on). Run 'k2 help-deprecated' for the full map.\n")
         );
         let first = map().lines().next().unwrap().to_string();
         assert_eq!(
             first,
-            "  agents create                   \u{2192} k2 skills create <name> --role \"...\""
+            crate::shell_words::of("  agents create                   \u{2192} k2 skills create <name> --role \"...\"")
         );
         assert_eq!(map().lines().count(), TABLE.len());
     }
 
     #[test]
     fn two_words_first_then_one() {
+        // The new forms as this brand's copy of the shell says them.
+        let look = |v: &str, s: &str| lookup(v, s).map(|(k, n)| (k, n.to_string()));
+        let w = crate::shell_words::of;
         assert_eq!(
-            lookup("agents", "create"),
+            look("agents", "create"),
             Some((
                 "agents create".to_string(),
-                "k2 skills create <name> --role \"...\""
+                w("k2 skills create <name> --role \"...\"")
             ))
         );
         assert_eq!(lookup("agents", ""), None);
         assert_eq!(lookup("agents", "nope"), None);
         assert_eq!(
-            lookup("who", "x"),
-            Some(("who".to_string(), "k2 connections list"))
+            look("who", "x"),
+            Some(("who".to_string(), w("k2 connections list")))
         );
         assert_eq!(
-            lookup("who", ""),
-            Some(("who".to_string(), "k2 connections list"))
+            look("who", ""),
+            Some(("who".to_string(), w("k2 connections list")))
         );
         assert_eq!(lookup("Who", ""), None);
         assert_eq!(lookup("nope", "who"), None);

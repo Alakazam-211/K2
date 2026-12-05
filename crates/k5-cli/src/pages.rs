@@ -1444,26 +1444,15 @@ mod tests {
         Env::of(&refs)
     }
 
+    /// `cli/src/<file>` as this brand's copy of the shell says it.
     fn src(file: &str) -> String {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../cli/src")
-            .join(file);
-        std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
+        crate::shell_words::part(file)
     }
 
-    /// `line` as the shell CLI's source spells it: the shell is built in
-    /// the default brand (`brand/k2`), so under another brand
-    /// (`K2_BRAND_DIR`) this build's product name goes back to that one.
+    /// `line` as this brand's copy of the shell spells it ([`src`]): its
+    /// own words since 0.47.0, so the line itself.
     fn as_the_shell_spells(line: &str) -> String {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../brand/k2/brand.toml");
-        let toml =
-            std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()));
-        let product = toml
-            .lines()
-            .find_map(|l| l.strip_prefix("product = \""))
-            .and_then(|l| l.strip_suffix('"'))
-            .expect("brand/k2/brand.toml names the product");
-        line.replace(k2_client::brand::PRODUCT_NAME, product)
+        line.to_string()
     }
 
     fn page(topic: &'static str, json: bool) -> Option<Study> {
@@ -2613,7 +2602,7 @@ mod tests {
             assert_eq!(
                 retired,
                 Some(Page {
-                    text: "Error: 'who' is retired. Use instead: k2 connections list\n".into(),
+                    text: crate::shell_words::of("Error: 'who' is retired. Use instead: k2 connections list\n"),
                     stderr: true,
                     exit: Exit::Error,
                     lead: None,

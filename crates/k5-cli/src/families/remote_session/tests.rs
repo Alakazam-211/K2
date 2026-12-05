@@ -57,7 +57,8 @@ fn the_grants_width_line_is_the_readers() {
 
 #[test]
 fn the_lines_are_the_shell_s() {
-    let text = script();
+    // As this brand's copy of the shell says it.
+    let text = crate::shell_words::of(&script());
     for l in [
         BOTH,
         NO_TOKEN,
@@ -190,13 +191,13 @@ fn the_error_printer() {
         )),
         (
             String::new(),
-            "Error: Remote Sessions are OFF. Enable with: k2 remote-session enable\n  \u{2192} k2 remote-session enable\n".into(),
+            crate::shell_words::of("Error: Remote Sessions are OFF. Enable with: k2 remote-session enable\n  \u{2192} k2 remote-session enable\n"),
             Exit::Refused
         )
     );
     assert_eq!(
         shown(print_err(br#"{"error":{"code":"REMOTE_SESSIONS_DISABLED","hint":"Off here"}}"#)).1,
-        "Error: Off here\n  \u{2192} Remote Sessions are OFF. Enable with: k2 remote-session enable\n  \u{2192} k2 remote-session enable\n"
+        crate::shell_words::of("Error: Off here\n  \u{2192} Remote Sessions are OFF. Enable with: k2 remote-session enable\n  \u{2192} k2 remote-session enable\n")
     );
     assert_eq!(
         shown(print_err(br#"{"ok":false,"code":"usage","message":"bad"}"#)),

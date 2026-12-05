@@ -519,9 +519,11 @@ mod tests {
     #[test]
     fn the_shell_s_lines() {
         let text = source();
+        // The lines as this brand's copy of the shell says them.
+        let words = crate::shell_words::of(&text);
         for line in [AGENT_NEEDS_A_NAME, BLOCKED_NEEDS_A_REASON, AGENT_REQUIRED] {
             assert!(
-                text.contains(&format!("echo \"{line}\" >&2")),
+                words.contains(&format!("echo \"{line}\" >&2")),
                 "{line:?} moved"
             );
         }
@@ -529,7 +531,7 @@ mod tests {
             text.contains(r#"-*) echo "k2 done: unknown flag '$1'. k2 done takes --blocked \"reason\" and --agent <name> (k2 done --help)." >&2; exit 2 ;;"#),
             "the unknown-flag line moved"
         );
-        assert_eq!(unknown_flag("-x"), "k2 done: unknown flag '-x'. k2 done takes --blocked \"reason\" and --agent <name> (k2 done --help).");
+        assert_eq!(unknown_flag("-x"), crate::shell_words::of("k2 done: unknown flag '-x'. k2 done takes --blocked \"reason\" and --agent <name> (k2 done --help)."));
         for shell in [
             r#"[[ $# -ge 2 && "$2" != -* ]] || { echo "k2 done: '--agent' needs a name." >&2; exit 2; }"#,
             r#"[[ $# -ge 2 ]] || { echo "k2 done: '--blocked' needs a reason." >&2; exit 2; }"#,

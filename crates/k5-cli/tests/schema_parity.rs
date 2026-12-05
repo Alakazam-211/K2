@@ -29,7 +29,7 @@ fn with(env: Vec<(&'static str, String)>, c: Case) -> Case {
 /// `cmd_schema`'s heredoc in `cli/k2`: the lines after its
 /// `    cat <<'EOF'` up to the `EOF` line.
 fn heredoc() -> String {
-    let script = std::fs::read_to_string(common::parity::cli_k2()).expect("read cli/k2");
+    let script = std::fs::read_to_string(common::parity::shell_cli()).expect("read the brand's cli/k2");
     let start = script
         .find("\ncmd_schema() {\n")
         .expect("cli/k2 defines cmd_schema");

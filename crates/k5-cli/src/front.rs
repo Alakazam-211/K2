@@ -770,7 +770,9 @@ mod tests {
     }
 
     /// `update`, likewise: `-h` or `--help` anywhere is the shell's
-    /// usage (`_k2_update_form`), so the line goes to the shell.
+    /// usage (`_k2_update_form`), so the line goes to the shell; in a
+    /// brand with its own page for it (`update::OWN_HELP`: brand k5, whose
+    /// releases aren't on GitHub) the family answers it.
     #[test]
     fn the_update_forms() {
         let row = route::TABLE
@@ -793,11 +795,12 @@ mod tests {
             &["update", "--cli", "--help"],
             &["update", "--list", "-h"],
         ] {
-            assert_eq!(
-                native(row, &args(line)),
-                captured_or(line, Route::Fallthrough),
-                "{line:?}"
-            );
+            let want = if crate::families::update::OWN_HELP {
+                family("update")
+            } else {
+                captured_or(line, Route::Fallthrough)
+            };
+            assert_eq!(native(row, &args(line)), want, "{line:?}");
         }
     }
 

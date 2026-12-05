@@ -831,6 +831,6 @@ fn the_lines_say_the_brand_s_name() {
         "{ran:#?}"
     );
     if cli != "k2" {
-        assert!(!ran.out.stdout.contains("k2 ") && !ran.out.stdout.contains("k5 "));
+        assert!(crate::common::no_other_command(&ran.out.stdout));
     }
 }

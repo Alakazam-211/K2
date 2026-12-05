@@ -102,7 +102,7 @@ fn rows() -> Vec<(String, Vec<String>)> {
 #[test]
 fn the_registry_is_cli_k2_s() {
     const OPEN: &str = "\n_k2_refusals_json() {\n    cat <<'EOF'\n";
-    let script = std::fs::read_to_string(cli_k2()).expect("read cli/k2");
+    let script = std::fs::read_to_string(shell_cli()).expect("read the brand's cli/k2");
     let start = script.find(OPEN).expect("cli/k2 defines _k2_refusals_json") + OPEN.len();
     let end = script[start..].find("\nEOF\n").expect("the heredoc's end");
     assert_eq!(
@@ -733,7 +733,7 @@ fn explain_lines_say_the_brand_s_name() {
     let (out, log) = rig.binary(&c, false);
     assert_eq!(out.code, Some(4), "{out:?}");
     assert!(
-        !out.stderr.contains("k5 ") && !out.stderr.contains("k2 "),
+        crate::common::no_other_command(&out.stderr),
         "{}",
         out.stderr
     );

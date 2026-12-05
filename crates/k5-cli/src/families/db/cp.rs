@@ -2089,7 +2089,7 @@ mod tests {
         }
         if CLI_NAME != "k2" {
             for l in &lines {
-                for name in ["k2 ", "k5 ", "'k2", "K2", "K5"] {
+                for name in crate::shell_words::other_names(&["k2 ", "k5 ", "'k2", "K2", "K5"]) {
                     assert!(!l.contains(name), "{name:?} in {l:?}");
                 }
             }

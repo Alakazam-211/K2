@@ -751,9 +751,7 @@ mod tests {
             line(5),
             format!(
                 "sys.stderr.write('{}\\n')",
-                READ_NO_ANSWER
-                    .replace(k2_client::brand::PRODUCT_NAME, "K2")
-                    .replace('\'', "\\'")
+                READ_NO_ANSWER.replace('\'', "\\'")
             )
         );
         assert_eq!(
@@ -992,7 +990,7 @@ mod tests {
     fn folders_prints_what_python_does() {
         let f = |s: &str| folders(s.as_bytes());
         let none = Shown::out(
-            "No folders yet. Create one by moving an item:\n  k2 inbox move <id> projects\n",
+            &crate::shell_words::of("No folders yet. Create one by moving an item:\n  k2 inbox move <id> projects\n"),
         );
         for empty in ["", "[]", "not json", "{}", "null", "0"] {
             assert_eq!(f(empty), none, "{empty}");

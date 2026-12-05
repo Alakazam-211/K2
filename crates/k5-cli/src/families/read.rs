@@ -530,7 +530,7 @@ mod tests {
             );
         }
         assert!(
-            body.contains(&format!(
+            crate::shell_words::of(body).contains(&format!(
                 "        echo \"{}\" >&2\n        echo \"{}\" >&2\n        exit 1",
                 USAGE[0], USAGE[1]
             )),

@@ -37,7 +37,7 @@ fn function(text: &str, name: &str) -> String {
 }
 
 fn cli_text() -> String {
-    let p = common::parity::cli_k2();
+    let p = common::parity::shell_cli();
     std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
 }
 

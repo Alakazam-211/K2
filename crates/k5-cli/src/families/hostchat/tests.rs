@@ -90,7 +90,7 @@ fn the_lines_say_the_brand_s_name() {
     let named = |line: &str| {
         assert!(line.contains(&format!("{CLI_NAME} ")), "{line}");
         if CLI_NAME != "k2" {
-            assert!(!line.contains("k2 ") && !line.contains("k5 "), "{line}");
+            assert!(crate::shell_words::no_other_command(&line), "{line}");
         }
     };
     let lines: &[&[&str]] = &[
@@ -164,7 +164,7 @@ fn recording_policy_lines_say_the_brand_s_name() {
             "{words:?}"
         );
         if CLI_NAME != "k2" {
-            assert!(!line.contains("k2 ") && !line.contains("k5 "), "{line}");
+            assert!(crate::shell_words::no_other_command(&line), "{line}");
         }
     }
     // A key error names no command: the same in every brand.
@@ -287,7 +287,7 @@ fn owner_sessions_lines_say_the_brand_s_name() {
             unreachable!()
         };
         if c != "k2" {
-            assert!(!line.contains("k2 ") && !line.contains("k5 "), "{line}");
+            assert!(crate::shell_words::no_other_command(&line), "{line}");
         }
     }
     let line = admin::owner_sessions_person_only();

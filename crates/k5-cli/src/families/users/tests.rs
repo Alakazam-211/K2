@@ -5,11 +5,9 @@ use crate::families::tunnel::Out;
 use crate::families::Shown;
 use crate::out::json;
 
+/// `cli/src/<file>` as this brand's copy of the shell says it.
 fn shell(file: &str) -> String {
-    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../cli/src")
-        .join(file);
-    std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
+    crate::shell_words::part(file)
 }
 
 /// Each line this prints is the shell's (in the default brand, `k2`).
@@ -54,7 +52,7 @@ fn the_words_as_the_shell_reads_them() {
     assert_eq!(stop(parse(&["list", "x"])).0, vec![LIST_USAGE]);
     assert_eq!(stop(parse(&["help"])), (vec![], true, Exit::Ok));
     let (l, page, exit) = stop(parse(&["nope"]));
-    assert_eq!(l, vec!["Unknown 'k2 users' subcommand: nope"]);
+    assert_eq!(l, vec![crate::shell_words::of("Unknown 'k2 users' subcommand: nope")]);
     assert!(page);
     assert_eq!(exit, Exit::Usage);
 
@@ -235,7 +233,7 @@ fn list_reads_as_its_python() {
         false,
         true,
     ));
-    assert!(e.starts_with("Error: owner_only: Owner/admin only; agents use `k2 connections"));
+    assert!(e.starts_with(&crate::shell_words::of("Error: owner_only: Owner/admin only; agents use `k2 connections")));
     assert_eq!(x, Exit::Refused);
     let (_, e, x) = shown(read::list(br#"{"error":{"code":5}}"#, false, false));
     assert!(

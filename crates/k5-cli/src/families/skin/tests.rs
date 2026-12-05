@@ -390,7 +390,7 @@ fn the_lines_say_the_brand_s_name() {
     for l in &lines {
         assert!(l.contains(&format!("{cli} ")), "{l}");
         if cli != "k2" {
-            assert!(!l.contains("k2 ") && !l.contains("k5 "), "{l}");
+            assert!(crate::shell_words::no_other_command(&l), "{l}");
         }
     }
 }

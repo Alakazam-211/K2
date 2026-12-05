@@ -553,7 +553,7 @@ fn publish_reads_the_relayed_answer() {
 {"label":"acme","target":"127.0.0.1:7","status":"ok"}"#
         )
         .unwrap(),
-        "Published acme.k2.dev\n  target:    127.0.0.1:7\n  status:    ok\n  effective: ?\n"
+        crate::shell_words::named("Published acme.k2.dev\n  target:    127.0.0.1:7\n  status:    ok\n  effective: ?\n")
     );
     assert_eq!(
         pointed(

@@ -255,7 +255,7 @@ mod tests {
                 "cmd_respond no longer has {shell:?}"
             );
         }
-        assert_eq!(USAGE, "Usage: k2 respond [--final] <message>");
+        assert_eq!(USAGE, crate::shell_words::of("Usage: k2 respond [--final] <message>"));
         let policy = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
                 .join("../../cli/src/cli-tools-policy.sh"),

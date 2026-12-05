@@ -352,7 +352,7 @@ mod tests {
         }
         assert_eq!(
             AGENT_NEEDS_A_NAME,
-            "Error: --agent needs a name (k2 activity --help)"
+            crate::shell_words::of("Error: --agent needs a name (k2 activity --help)")
         );
         let activity = std::fs::read_to_string(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cli/src/activity.sh"),

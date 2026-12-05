@@ -203,7 +203,7 @@ fn the_lines_say_the_brand_s_name() {
         .stdout
         .contains(&format!("Scripts: {cli} compute node add n --json")));
     if cli != "k2" {
-        assert!(!enrolled.stdout.contains("k2 ") && !enrolled.stdout.contains("k5 "));
+        assert!(crate::shell_words::no_other_command(&enrolled.stdout));
     }
     let moved = moves::reader(br#"{"warnings":["w"],"matched":0,"moved":[]}"#);
     lines.push(moved.stderr.clone());
@@ -212,8 +212,13 @@ fn the_lines_say_the_brand_s_name() {
     for line in &lines {
         assert!(line.contains(&format!("{cli} compute")), "{line:?}");
         if cli != "k2" {
-            assert!(!line.contains("k2 ") && !line.contains("k5 "), "{line:?}");
-            assert!(!line.contains("[k2 ") && !line.contains("[k5 "), "{line:?}");
+            assert!(crate::shell_words::no_other_command(&line), "{line:?}");
+            assert!(
+                crate::shell_words::other_names(&["[k2 ", "[k5 "])
+                    .iter()
+                    .all(|n| !line.contains(n)),
+                "{line:?}"
+            );
         }
     }
 }

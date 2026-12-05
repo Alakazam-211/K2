@@ -214,7 +214,7 @@ fn the_lines_say_the_brand_s_name() {
         assert_eq!(ran.out.stderr, want, "{args:?}");
         assert_eq!(ran.out.code, Some(2), "{args:?}");
         if cli != "k2" {
-            assert!(!ran.out.stderr.contains("k2 ") && !ran.out.stderr.contains("k5 "));
+            assert!(crate::common::no_other_command(&ran.out.stderr));
         }
     }
 }

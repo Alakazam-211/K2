@@ -464,11 +464,12 @@ mod tests {
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()))
     }
 
-    /// `echo "<line>" >&2` is in the file, as one line of its own.
+    /// `echo "<line>" >&2` is in the file, as one line of its own, as
+    /// this brand's copy of the shell says it.
     fn echoed(file: &str, line: &str) {
         let want = format!("echo \"{}\" >&2", line.replace('"', "\\\""));
         assert!(
-            source(file).lines().any(|l| l.trim() == want),
+            crate::shell_words::of(&source(file)).lines().any(|l| l.trim() == want),
             "no `{want}` in cli/src/{file}"
         );
     }

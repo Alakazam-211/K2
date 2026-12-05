@@ -590,7 +590,7 @@ fn the_held_card_lines_say_the_brand_s_name() {
     assert_eq!(ran.code, Some(0));
     if cli != "k2" {
         for text in [&ran.stdout, &ran.stderr] {
-            assert!(!text.contains("k2 ") && !text.contains("k5 "), "{text}");
+            assert!(crate::common::no_other_command(&text), "{text}");
         }
     }
 }

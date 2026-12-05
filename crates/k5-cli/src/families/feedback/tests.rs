@@ -297,7 +297,7 @@ fn the_words() {
     );
     assert_eq!(
         words(&["list", "-"]),
-        usage("unknown flag '-' \\u2014 usage: k2 tickets list [--all] [--status <s>] [--json]")
+        usage(&crate::shell_words::of("unknown flag '-' \\u2014 usage: k2 tickets list [--all] [--status <s>] [--json]"))
     );
     assert_eq!(
         words(&["list", "x", "--bogus"]),
@@ -637,7 +637,7 @@ fn show_s_reader() {
     let r = show_reader(body, false, false, now);
     assert_eq!(
         r.stdout,
-        "feedback : fb_12345  (waiting)\n\
+        crate::shell_words::of("feedback : fb_12345  (waiting)\n\
          title    : Pick one\n\
          kind     : question \u{b7} priority 1\n\
          asked by : acme \u{b7} session sess-abc \u{b7} 5m ago\n\
@@ -652,7 +652,7 @@ fn show_s_reader() {
          thread:\n\
          \x20 ann      (1h ago)  ok\n\
          \x20                    second\n\
-         \x20                    [file] /srv/acme/a.png (2.0 KB)\n"
+         \x20                    [file] /srv/acme/a.png (2.0 KB)\n")
     );
     assert_eq!((r.stderr.as_str(), r.exit), ("", Exit::Ok));
     let html = show_reader(body, false, true, now);

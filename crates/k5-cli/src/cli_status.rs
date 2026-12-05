@@ -408,9 +408,9 @@ mod tests {
         ] {
             assert_eq!(
                 counts(ok(200, bad)),
-                Counts::Unavailable(
-                    "K2's server's answer to /cli/cli-usage is not its rows".into()
-                ),
+                Counts::Unavailable(crate::shell_words::of(
+                    "K2's server's answer to /cli/cli-usage is not its rows"
+                )),
                 "{bad}"
             );
         }
@@ -433,7 +433,7 @@ mod tests {
         );
         assert_eq!(
             counts(ok(500, "")),
-            Counts::Unavailable("K2's server answered /cli/cli-usage with 500".into())
+            Counts::Unavailable(crate::shell_words::of("K2's server answered /cli/cli-usage with 500"))
         );
         let mut c = Client::new("127.0.0.1", 1, "/p", Auth::None);
         assert_eq!(fetch(&mut c), Counts::OwnerOnly);

@@ -10,7 +10,8 @@ fn source(file: &str) -> String {
 /// The Python of a `python3 - <<'PYEOF'` heredoc in `file`, after `after`,
 /// its lines as `python3 -` numbers them (line 1 is the heredoc's first).
 pub fn heredoc(file: &str, after: &str) -> Vec<String> {
-    let text = source(file);
+    // As this brand's copy of the shell says it.
+    let text = crate::shell_words::of(&source(file));
     let body = text
         .split_once(after)
         .unwrap_or_else(|| panic!("no {after:?} in {file}"))
@@ -483,7 +484,7 @@ fn the_lines_name_the_brand_s_command() {
     for line in &shown {
         assert!(line.contains(&format!("{CLI_NAME} ")), "{line:?}");
         if CLI_NAME != "k2" {
-            assert!(!line.contains("k2 ") && !line.contains("k5 "), "{line:?}");
+            assert!(crate::shell_words::no_other_command(&line), "{line:?}");
         }
     }
 }

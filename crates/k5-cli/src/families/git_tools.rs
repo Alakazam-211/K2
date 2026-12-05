@@ -237,7 +237,7 @@ mod tests {
         assert_eq!(parse(&["help"]), Form::Help);
         assert_eq!(
             parse(&["nope", "x"]),
-            Form::Usage("usage: unknown argument 'x' (k2 git-tools --help)".into())
+            Form::Usage(crate::shell_words::of("usage: unknown argument 'x' (k2 git-tools --help)"))
         );
         assert_eq!(
             parse(&["nope"]),
@@ -253,7 +253,7 @@ mod tests {
         };
         assert_eq!(
             render(false, None).stderr,
-            "k2 git-tools: daemon unreachable\n"
+            crate::shell_words::of("k2 git-tools: daemon unreachable\n")
         );
         assert_eq!(
             r(false, 200, "git: ok\n"),
@@ -271,14 +271,15 @@ mod tests {
             ),
             (
                 String::new(),
-                "k2 git-tools: error: owner_only\n  Ask the owner\n".into(),
+                crate::shell_words::of("k2 git-tools: error: owner_only\n  Ask the owner\n"),
                 Exit::Refused
             )
         );
-        assert_eq!(r(false, 500, "x").1, "k2 git-tools: error: HTTP 500\n");
+        assert_eq!(r(false, 500, "x").1, crate::shell_words::of("k2 git-tools: error: HTTP 500\n"));
+        // The daemon's own text starts with the brand's command.
         assert_eq!(
-            r(false, 409, "k2 git-tools: busy\n").1,
-            "k2 git-tools: busy\n"
+            r(false, 409, &crate::shell_words::of("k2 git-tools: busy\n")).1,
+            crate::shell_words::of("k2 git-tools: busy\n")
         );
         assert_eq!(
             quoted_after(r#""error":1, "error": "b""#, "error"),
@@ -289,7 +290,7 @@ mod tests {
     #[test]
     fn the_lines_are_the_shell_s() {
         let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cli/src/git-tools.sh");
-        let text = std::fs::read_to_string(p).unwrap();
+        let text = crate::shell_words::of(&std::fs::read_to_string(p).unwrap());
         assert!(text.contains(UNREACHABLE));
         assert!(text.contains(&format!("\"{DAEMON_TEXT}\"*)")));
     }

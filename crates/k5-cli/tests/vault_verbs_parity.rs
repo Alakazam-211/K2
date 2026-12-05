@@ -1554,6 +1554,6 @@ fn the_phone_lines_say_the_brand_s_name() {
         "no_phone_confirm: this step can't be confirmed from a phone here (the owner's own terminal, permission cards on, and not an owner-login change); unset K2_VAULT_CONFIRM_METHOD to confirm at this computer\n"
     );
     if cli != "k2" {
-        assert!(!ran.out.stderr.contains("k2 ") && !ran.out.stderr.contains("k5 "));
+        assert!(crate::common::no_other_command(&ran.out.stderr));
     }
 }

@@ -91,10 +91,10 @@ fn the_shell_s_lines() {
             "k2 sessions no longer has {shell:?}"
         );
     }
-    // The shell's words in the default brand.
+    // The shell's words, as this brand's copy says them.
     assert_eq!(
-        TOO_OLD.replace(k2_client::brand::PRODUCT_NAME, "K2"),
-        "daemon_too_old: this K2 daemon has no k2 sessions routes yet (update K2: k2 update --app)"
+        TOO_OLD,
+        crate::shell_words::of("daemon_too_old: this K2 daemon has no k2 sessions routes yet (update K2: k2 update --app)")
     );
     let sidecar = source("sidecar.sh");
     for shell in [
@@ -568,7 +568,7 @@ fn the_roster() {
         "* = you.  Message one: k2 msg acme/r \"\u{2026}\"".to_string(),
         "past conversations: k2 sessions --past".to_string(),
     ];
-    assert_eq!(r.stdout, want.join("\n") + "\n");
+    assert_eq!(r.stdout, crate::shell_words::of(&(want.join("\n") + "\n")));
     let r = rendered(&[], r#"{"asleep":3}"#);
     assert_eq!(
         r.stdout,
@@ -661,7 +661,7 @@ fn the_past() {
         "Open one: k2 sessions open ef34 --name <name>   \u{b7}   Read first: k2 sessions show ef34".to_string(),
         "(search stopped after 12 files; narrow with --days or --cli)".to_string(),
     ];
-    assert_eq!(r.stdout, want.join("\n") + "\n");
+    assert_eq!(r.stdout, crate::shell_words::of(&(want.join("\n") + "\n")));
     let r = rendered(&["--past"], r#"{"conversations":[]}"#);
     assert_eq!(r.stdout, "Past conversations in ? (last 14 days):\n  (none found; try --days 90, or another --search)\n");
     let r = rendered(
@@ -714,7 +714,7 @@ fn the_show() {
         "(2 tool calls not shown)",
         "It is live as acme/x. Message it: k2 msg acme/x \"\u{2026}\"",
     ];
-    assert_eq!(r.stdout, want.join("\n") + "\n");
+    assert_eq!(r.stdout, crate::shell_words::of(&(want.join("\n") + "\n")));
     let r = rendered(&["show", "x"], r#"{"unsupported":"no logs for pi"}"#);
     assert_eq!(
         r.stdout,
@@ -748,8 +748,8 @@ fn the_main() {
     assert_eq!(r.exit, Exit::Error);
     assert_eq!(r.stdout, "");
     assert_eq!(
-        r.stderr.replace(k2_client::brand::PRODUCT_NAME, "K2"),
-        "acme main chat c1 (codex) CANNOT BE FOUND: no conversation on disk in any of its folders.\nK2 kept it pinned and did not start or switch to another chat.\nChoose one: k2 sessions --past, then k2 sessions main set <id>\n"
+        r.stderr,
+        crate::shell_words::of("acme main chat c1 (codex) CANNOT BE FOUND: no conversation on disk in any of its folders.\nK2 kept it pinned and did not start or switch to another chat.\nChoose one: k2 sessions --past, then k2 sessions main set <id>\n")
     );
     let r = rendered(
         &["main"],

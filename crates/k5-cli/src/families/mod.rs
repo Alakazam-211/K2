@@ -574,14 +574,11 @@ pub fn py_space(c: char) -> bool {
 
 /// The shell's Python as `python3 -c` numbers its lines: the text between
 /// the `-c "` that follows `after` in `file` (under `cli/src`) and the
-/// next line that is only `"`. Line 1 is the empty one after `-c "`.
+/// next line that is only `"`. Line 1 is the empty one after `-c "`. As
+/// this brand's copy of the shell says it ([`crate::shell_words`]).
 #[cfg(test)]
 pub fn shell_python(file: &str, after: &str) -> Vec<String> {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../cli/src")
-        .join(file);
-    let text =
-        std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("read {}: {e}", path.display()));
+    let text = crate::shell_words::part(file);
     let body = text
         .split_once(after)
         .unwrap_or_else(|| panic!("no {after:?} in {file}"))

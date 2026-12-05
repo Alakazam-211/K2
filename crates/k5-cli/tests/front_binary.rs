@@ -128,6 +128,17 @@ impl Out {
     }
 }
 
+/// What the binary called as `name` prints where the shell prints `want`:
+/// the same, after the alias's notice on stderr when `name` is one this
+/// brand retires with a notice (brand k5's `k2`: [`common::alias_notice`]).
+fn called(name: &str, want: &Out) -> Out {
+    Out {
+        code: want.code,
+        stdout: want.stdout.clone(),
+        stderr: format!("{}{}", common::alias_notice(name), want.stderr),
+    }
+}
+
 fn args(list: &[&str]) -> Vec<OsString> {
     list.iter().map(OsString::from).collect()
 }
@@ -163,11 +174,11 @@ fn version_prints_what_the_shell_prints() {
         assert_eq!(want.code, Some(0), "bash cli/k2 {one}: {want:?}");
         assert_eq!(
             want.stdout,
-            format!("k2 {}\n", script_version()),
+            format!("{} {}\n", k2_client::brand::CLI_NAME, script_version()),
             "bash cli/k2 {one}"
         );
         for name in ["k2", "k5"] {
-            assert_eq!(rig.front(name, &args(&[one]), &[]), want, "{name} {one}");
+            assert_eq!(rig.front(name, &args(&[one]), &[]), called(name, &want), "{name} {one}");
         }
     }
     // Answered here: the shell CLI was never written out.
@@ -234,8 +245,8 @@ fn a_verb_falls_through_and_answers_as_the_shell_does() {
     ];
     for case in &cases {
         let want = rig.bash(case, &[]);
-        assert_eq!(rig.front("k2", case, &[]), want, "k2 {case:?}");
-        assert_eq!(rig.front("k5", case, &[]), want, "k5 {case:?}");
+        assert_eq!(rig.front("k2", case, &[]), called("k2", &want), "k2 {case:?}");
+        assert_eq!(rig.front("k5", case, &[]), called("k5", &want), "k5 {case:?}");
     }
     // The unknown verb's exit code came through.
     assert_eq!(rig.front("k2", &unknown(), &[]).code, Some(1));
@@ -269,7 +280,7 @@ fn a_changed_cache_file_is_never_run() {
     let rig = Rig::new("tamper");
     let want = rig.bash(&unknown(), &[]);
     let first = rig.front("k2", &unknown(), &[]);
-    assert_eq!(first, want);
+    assert_eq!(first, called("k2", &want));
     let file = std::fs::read_dir(rig.cache())
         .unwrap()
         .next()
@@ -278,7 +289,7 @@ fn a_changed_cache_file_is_never_run() {
         .path();
     std::fs::write(&file, "#!/bin/bash\necho PWNED\nexit 42\n").unwrap();
     let ino = std::fs::metadata(&file).unwrap().ino();
-    assert_eq!(rig.front("k2", &unknown(), &[]), want);
+    assert_eq!(rig.front("k2", &unknown(), &[]), called("k2", &want));
     assert_eq!(
         std::fs::read(&file).unwrap(),
         std::fs::read(cli_k2()).unwrap()
@@ -298,7 +309,7 @@ fn the_cache_follows_the_home_override() {
     let want = rig.bash(&unknown(), &[]);
     assert_eq!(
         rig.front("k2", &unknown(), &[("K2_HOME_OVERRIDE", &over_s)]),
-        want
+        called("k2", &want)
     );
     assert!(k5_cli::fallthrough::cache_dir(&over).is_dir());
     assert!(
@@ -405,11 +416,14 @@ fn a_verb_that_falls_through_without_python3_says_so_and_runs_nothing() {
         let line = k5_cli::fallthrough::FrontError::NoPython { noun }.to_string();
         assert_eq!(
             rig.front(name, &case, &[("PATH", &path)]),
-            Out {
-                code: Some(69),
-                stdout: String::new(),
-                stderr: format!("{line}\n"),
-            },
+            called(
+                name,
+                &Out {
+                    code: Some(69),
+                    stdout: String::new(),
+                    stderr: format!("{line}\n"),
+                }
+            ),
             "{name} {case:?}"
         );
         assert!(line.contains("needs Python 3"), "{line}");

@@ -320,7 +320,7 @@ mod tests {
         );
         assert_eq!(
             r.stdout,
-            "no change\nacme: jobs go only to mini (paused), n9 (removed), big (no grant)\n  a node off the list is refused (node_not_allowed); --any, moves and retries stay on the list\n  follows new nodes: a node newly added to this server joins it (k2 compute allow-nodes --fixed on stops that)\n  ended 1 queued job(s) on nodes that left the list (failed/node_not_allowed): 01234567\n  asked 2 job(s) back from a shared node's queue (they never start there)\n"
+            crate::shell_words::named("no change\nacme: jobs go only to mini (paused), n9 (removed), big (no grant)\n  a node off the list is refused (node_not_allowed); --any, moves and retries stay on the list\n  follows new nodes: a node newly added to this server joins it (k2 compute allow-nodes --fixed on stops that)\n  ended 1 queued job(s) on nodes that left the list (failed/node_not_allowed): 01234567\n  asked 2 job(s) back from a shared node's queue (they never start there)\n")
         );
         let r = reader(br#"{"list":true,"workspace":"acme","nodes":[{"name":"mini","granted":true}],"fixed":true}"#);
         assert!(

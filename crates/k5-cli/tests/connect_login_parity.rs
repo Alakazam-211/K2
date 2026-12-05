@@ -355,9 +355,16 @@ fn check(r: &Rig, acct: &Stub, row: &Row) {
             let bt = r.tty_run(Side::Bash);
             assert!(bt.restored, "{}: bash left the terminal changed", c.name);
             let side = if *nopy { Side::NoPython3 } else { Side::Rust };
+            // The screens in the brand's names too: the prompt names the
+            // site (`k2.dev password:`), which the shell's copy leaves as
+            // K2's host.
+            let named = |t: TtyRun| TtyRun {
+                screen: as_this_brand(&String::from_utf8_lossy(&t.screen)).into_bytes(),
+                restored: t.restored,
+            };
             assert_eq!(
-                r.tty_run(side),
-                bt,
+                named(r.tty_run(side)),
+                named(bt),
                 "{}: the screen and the terminal after (no python3: {nopy})",
                 c.name
             );

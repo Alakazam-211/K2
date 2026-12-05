@@ -62,7 +62,7 @@ impl Rig {
 
     fn bash(&self) -> Command {
         let mut cmd = self.cmd(PathBuf::from("bash"));
-        cmd.arg(common::cli_src().join("../k2"));
+        cmd.arg(common::parity::shell_cli());
         cmd
     }
 }
@@ -124,13 +124,19 @@ fn a_broken_pipe_on_version_ends_by_sigpipe_as_bash_does() {
                 Some(libc::SIGPIPE),
                 "{name} {one}: {front:?}"
             );
-            assert_eq!(String::from_utf8_lossy(&front.stderr), "", "{name} {one}");
+            // Nothing but the alias's notice, where this brand prints one.
+            assert_eq!(
+                String::from_utf8_lossy(&front.stderr),
+                common::alias_notice(name),
+                "{name} {one}"
+            );
         }
     }
 }
 
-/// No notice: called as `k2` or `k5`, nothing on stderr for `--version`,
-/// and no notice when a verb falls through.
+/// No notice but a retired alias's: called as `k2` or `k5`, nothing on
+/// stderr for `--version` but the notice of a name this brand retires with
+/// one (brand k5's `k2`), and no other notice when a verb falls through.
 #[test]
 fn the_notice_is_not_printed_today() {
     let rig = Rig::new("notice");
@@ -139,7 +145,7 @@ fn the_notice_is_not_printed_today() {
         assert_eq!(out.status.code(), Some(0), "{name}: {out:?}");
         assert_eq!(
             String::from_utf8_lossy(&out.stderr),
-            "",
+            common::alias_notice(name),
             "{name} --version wrote to stderr"
         );
         // An unknown verb with a word that is not UTF-8: the shell's.
@@ -155,6 +161,9 @@ fn the_notice_is_not_printed_today() {
         let out = rig.front(name).args(&line).output().unwrap();
         assert_eq!(out.status.code(), Some(1), "{name}: {out:?}");
         let said = String::from_utf8_lossy(&out.stderr);
+        let said = said
+            .strip_prefix(common::alias_notice(name).as_str())
+            .unwrap_or_else(|| panic!("{name} nosuchverb: no notice first: {said}"));
         assert!(!said.is_empty(), "{name} nosuchverb said nothing on stderr");
         assert!(!said.contains(" is now "), "{name} nosuchverb: {said}");
     }

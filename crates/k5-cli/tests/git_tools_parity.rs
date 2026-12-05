@@ -94,7 +94,11 @@ fn git_tools_answers_as_the_shell_does() {
             "the daemon's own text, on an error",
             &["install"],
             &[],
-            vec![Reply::Answer(409, "k2 git-tools: already running\n".into())],
+            // The daemon starts its text with the brand's command.
+            vec![Reply::Answer(
+                409,
+                format!("{} git-tools: already running\n", k2_client::brand::CLI_NAME),
+            )],
             owner_and_port,
             1,
             1,

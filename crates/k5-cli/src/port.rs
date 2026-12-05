@@ -194,7 +194,10 @@ mod tests {
     fn the_setting_then_the_saved_port() {
         let dir = std::env::temp_dir().join(format!("k5-port-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(dir.join(".k2")).unwrap();
+        // The home the shell reads: brand k2's ~/.k2; every other brand's
+        // the one it resolves (~/.k5 on a fresh K5 machine).
+        let k2_home = dir.join(if cfg!(k2_bridge_serve) { ".k2" } else { ".k5" });
+        std::fs::create_dir_all(&k2_home).unwrap();
         let home = dir.to_str().unwrap();
         let path = std::env::var("PATH").unwrap();
         let env = |pairs: &[(&str, &str)]| {
@@ -225,14 +228,15 @@ mod tests {
             check(&env(&[("K2_PORT", "70000"), ("BASH_ENV", "/x")]), cwd),
             Check::Shell
         );
-        let file = dir.join(".k2/heartbeat.port");
+        let file = k2_home.join("heartbeat.port");
         std::fs::write(&file, "4100\n").unwrap();
         assert_eq!(check(&env(&[]), cwd), Check::Go);
         std::fs::write(&file, "\n\n").unwrap();
         assert_eq!(check(&env(&[]), cwd), Check::Go, "empty is no port");
         std::fs::write(&file, "70000\n").unwrap();
         let want = format!(
-            "Error: the port in {home}/.k2/heartbeat.port must be a number from 1 to 65535 (got: 70000)\n"
+            "Error: the port in {} must be a number from 1 to 65535 (got: 70000)\n",
+            file.display()
         );
         assert_eq!(check(&env(&[]), cwd), Check::Refuse(want.into_bytes()));
         assert_eq!(

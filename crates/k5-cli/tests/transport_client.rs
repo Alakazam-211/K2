@@ -661,7 +661,8 @@ fn a_post_the_cell_socket_read_is_never_sent_again_over_tcp() {
     };
     assert_eq!(
         err.to_string(),
-        "Error: K2's server didn't answer /cli/workspace/msg (0 s); the request may have been applied. Check before running it again."
+        // The shell's line, as this brand's copy says it.
+        crate::common::shell_words("Error: K2's server didn't answer /cli/workspace/msg (0 s); the request may have been applied. Check before running it again.")
     );
     let r = c.send("/cli/inbox/list", Call::Request(&[])).unwrap();
     assert_eq!((r.status, r.channel), (200, Channel::Tcp));
@@ -685,7 +686,7 @@ fn compute_send_keeps_the_send_once_rule() {
         .compute_send(true, "/cli/compute/cancel", "{}", false)
         .unwrap_err();
     assert!(matches!(err, Error::MaybeApplied { .. }), "{err:?}");
-    assert_eq!(err.to_string(), "Error: K2's server didn't answer /cli/compute/cancel (0 s); the request may have been applied. Check before running it again.");
+    assert_eq!(err.to_string(), crate::common::shell_words("Error: K2's server didn't answer /cli/compute/cancel (0 s); the request may have been applied. Check before running it again."));
     assert_eq!(d.counts(), (1, 0), "(cell socket, TCP) requests");
     let r = c
         .compute_send(false, "/cli/compute/stats", "job=abcd", false)

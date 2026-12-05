@@ -234,7 +234,10 @@ fn version_check_with_the_daemon_down_is_one_line_and_exit_7() {
     assert_eq!(out.stderr.lines().count(), 1, "{out:?}");
     assert!(
         out.stderr
-            .starts_with("can't reach K2's server for /boot-status: "),
+            .starts_with(&format!(
+                "can't reach {}'s server for /boot-status: ",
+                k2_client::brand::PRODUCT_NAME
+            )),
         "{out:?}"
     );
     // No port anywhere: the same exit, a line that says where it looked.
@@ -594,7 +597,10 @@ fn cli_status_with_the_daemon_down_is_the_table_and_one_line() {
     assert_eq!(out.stderr.lines().count(), 1, "{out:?}");
     assert!(
         out.stderr
-            .starts_with("can't reach K2's server for /cli/cli-usage: "),
+            .starts_with(&format!(
+                "can't reach {}'s server for /cli/cli-usage: ",
+                k2_client::brand::PRODUCT_NAME
+            )),
         "{out:?}"
     );
     assert_eq!(table_families(&out.stdout).len(), TABLE.len());
@@ -658,7 +664,7 @@ fn cli_help_and_the_shell_s_line_for_other_words_are_answered_here() {
         .env("K2_PORT", "1")
         .env("K2_HOOK_TOKEN", "test-token");
     let o = cmd
-        .arg(common::cli_src().join("../k2"))
+        .arg(common::parity::shell_cli())
         .args(["cli", "status"])
         .output()
         .unwrap();

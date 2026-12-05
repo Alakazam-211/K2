@@ -13,6 +13,8 @@ fn the_shell_s_lines() {
     let text = source("usage.sh");
     for verb in [Verb::Add, Verb::Remove] {
         let w = verb.word();
+        // The usage as this brand's copy of the shell says it.
+        let text = crate::shell_words::of(&text);
         for shell in [
             format!("        {w})"),
             r#"            local target="${1:-}""#.to_string(),
@@ -339,11 +341,11 @@ fn the_target_and_its_usage() {
     assert_eq!(target(Verb::Add, &["beta", "x"]), Ok("beta"));
     assert_eq!(
         target(Verb::Add, &[]),
-        Err("Usage: k2 connections add <workspace-name>".into())
+        Err(crate::shell_words::of("Usage: k2 connections add <workspace-name>"))
     );
     assert_eq!(
         target(Verb::Remove, &[""]),
-        Err("Usage: k2 connections remove <workspace-name>".into())
+        Err(crate::shell_words::of("Usage: k2 connections remove <workspace-name>"))
     );
     assert_eq!(Verb::of("add"), Some(Verb::Add));
     assert_eq!(Verb::of("remove"), Some(Verb::Remove));

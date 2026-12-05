@@ -277,18 +277,40 @@ mod tests {
         );
     }
 
-    /// The compiled brand turns neither on: no alias in mode notice or
-    /// tombstone, so whatever the name, nothing prints and the command
-    /// runs. This fails on purpose at the switch, when the brand file
-    /// gives an alias one of those modes.
+    /// The compiled brand turns on only the aliases its brand file
+    /// retires: brand k5's `k2` (mode notice, the switch); none in any
+    /// other of ours. Every other name prints nothing and the command
+    /// runs. This fails on purpose when a brand file gives another alias
+    /// one of those modes.
     #[test]
     fn the_compiled_brand_shows_neither() {
         let names = Names::COMPILED;
-        for (alias, mode) in names.aliases {
-            assert_eq!(*mode, AliasMode::Silent, "alias {alias}");
+        let retiring: Vec<(&str, AliasMode)> = names
+            .aliases
+            .iter()
+            .filter(|(_, mode)| *mode != AliasMode::Silent)
+            .map(|(alias, mode)| (*alias, *mode))
+            .collect();
+        let want: &[(&str, AliasMode)] = match k2_client::brand::BRAND_ID {
+            "k5" => &[("k2", AliasMode::Notice)],
+            _ => &[],
+        };
+        assert_eq!(retiring, want, "the aliases this brand retires");
+        for (alias, _) in &retiring {
+            assert_eq!(
+                before_for(&names, alias),
+                Before::Notice(text(alias, names.name)),
+                "{alias:?}"
+            );
         }
         let mut argv0s = vec![names.name, "some-copy", ""];
-        argv0s.extend(names.aliases.iter().map(|(alias, _)| *alias));
+        argv0s.extend(
+            names
+                .aliases
+                .iter()
+                .filter(|(_, mode)| *mode == AliasMode::Silent)
+                .map(|(alias, _)| *alias),
+        );
         for argv0 in &argv0s {
             assert_eq!(before_for(&names, argv0), Before::Run, "{argv0:?}");
             for value in &argv0s {

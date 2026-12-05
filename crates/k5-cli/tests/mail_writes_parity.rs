@@ -1446,7 +1446,7 @@ fn the_lines_say_the_brand_s_name() {
         out.stderr
     );
     assert!(
-        !out.stderr.contains("k2 ") && !out.stderr.contains("k5 "),
+        crate::common::no_other_command(&out.stderr),
         "{}",
         out.stderr
     );

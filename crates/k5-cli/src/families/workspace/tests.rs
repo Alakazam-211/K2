@@ -123,8 +123,9 @@ fn list_s_lines() {
 /// session's passport (or nothing) in a session.
 #[test]
 fn ws_request_s_lines() {
-    let body = function("agent-context.sh", "_ws_request");
-    let p = |l: &str| l.replace(PRODUCT_NAME, "K2");
+    // As this brand's copy of the shell says it.
+    let body = crate::shell_words::of(&function("agent-context.sh", "_ws_request"));
+    let p = |l: &str| l.to_string();
     let line = |e: Error| p(&failed_line(&e, "${endpoint}", "${BASE_URL}"));
     let broken = Error::Broken {
         endpoint: "x".into(),
@@ -361,7 +362,9 @@ fn the_json_form() {
 #[test]
 fn register_s_lines() {
     for verb in [register::Verb::Create, register::Verb::Open] {
-        let body = function("wiki.sh", &format!("cmd_workspace_{}", verb.word()));
+        // As this brand's copy of the shell says it.
+        let body =
+            crate::shell_words::of(&function("wiki.sh", &format!("cmd_workspace_{}", verb.word())));
         let usage = verb.usage();
         for line in [
             "            --no-wiki) no_wiki=true; shift ;;".to_string(),
@@ -658,8 +661,9 @@ fn print_or_fail_s_verdicts() {
 }
 #[test]
 fn agent_s_lines() {
-    let k2 = |l: &str| l.replace(PRODUCT_NAME, "K2");
-    let launch = function("agent-context.sh", "cmd_workspace_launch");
+    // As this brand's copy of the shell says it.
+    let k2 = |l: &str| l.to_string();
+    let launch = crate::shell_words::of(&function("agent-context.sh", "cmd_workspace_launch"));
     for line in [
         r#"            --json) shift ;;"#.to_string(),
         r#"            --no-attach)"#.to_string(),

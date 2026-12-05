@@ -507,7 +507,7 @@ fn preset_lines_say_the_brand_s_name() {
             "{args:?}: {}",
             out.stderr
         );
-        assert!(!out.stderr.contains("k5 "), "{args:?}");
+        assert!(crate::common::no_other_command(&out.stderr), "{args:?}");
         assert_eq!(out.code, Some(2), "{args:?}");
         assert!(log.is_empty(), "{args:?}");
     }

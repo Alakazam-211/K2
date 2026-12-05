@@ -164,10 +164,16 @@ struct Out {
 
 /// Where the binary's answer differs from `page`, if it does.
 fn differs(argv: &[String], page: &Page, got: &Out) -> Option<String> {
+    // Our names in the page's prose as this brand spells them, as the
+    // binary's build renames the captured pages (`rename_prose_escaped`:
+    // the product, the sign-in service, the zones and hosts); the text
+    // itself in brand k2.
+    let prose = k2_brand::brand_text::Prose::of_this_build();
+    let named = |t: &str| k2_brand::brand_text::rename_prose_escaped(t, &prose);
     let want = Out {
         code: Some(page.code),
-        stdout: render(&page.out),
-        stderr: render(&page.err),
+        stdout: render(&named(&page.out)),
+        stderr: render(&named(&page.err)),
     };
     (*got != want).then(|| format!("{argv:?}:\n  want {want:?}\n  got  {got:?}"))
 }

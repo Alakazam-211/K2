@@ -1097,7 +1097,7 @@ fn the_lines_name_the_brand() {
         .contains(&format!("({product} uses its first line otherwise)")));
     if cli != "k2" {
         for line in &lines {
-            for name in ["k2 ", "k5 ", "'k2", "K2", "K5"] {
+            for name in crate::shell_words::other_names(&["k2 ", "k5 ", "'k2", "K2", "K5"]) {
                 assert!(!line.contains(name), "{name:?} in {line:?}");
             }
         }
@@ -1247,12 +1247,14 @@ fn remote_addresses_and_readers() {
         peers(r#"{"error":{"code":"x"}}"#, "h").unwrap(),
         "NOFED\t{'code': 'x'}"
     );
+    // A peer's subdomain is a label in this brand's box zone.
+    let z = k2_client::hosts::ZONE_SUFFIX;
     let list = r#"{"peers":[{"subdomain":"other","label":"L"},{"subdomain":"box","fingerprint":"fp1","trust":"Trusted"}]}"#;
-    assert_eq!(peers(list, "box.k2.dev").unwrap(), "OK\tfp1\tTrusted");
+    assert_eq!(peers(list, &format!("box{z}")).unwrap(), "OK\tfp1\tTrusted");
     assert_eq!(peers(list, "BOX").unwrap(), "OK\tfp1\tTrusted");
     assert_eq!(
         peers(list, "nope.example").unwrap(),
-        "NONE\tother.k2.dev, box.k2.dev"
+        format!("NONE\tother{z}, box{z}")
     );
     assert_eq!(
         peers(

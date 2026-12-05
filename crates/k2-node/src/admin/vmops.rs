@@ -840,6 +840,93 @@ pub fn recover(h: &VmHost) -> Vec<String> {
     out
 }
 
+/// A lease younger than this is a VM still starting: root's sweep leaves
+/// it alone whatever its units say (a start holds the VM lock until its
+/// unit is up; this is the margin on top).
+pub const SWEEP_START_GRACE_SECS: i64 = 300;
+/// How often root's sweep looks.
+pub const SWEEP_SECS: u64 = 60;
+
+/// Root's timer (the node-restart gap): release every lease whose VM root
+/// itself sees has ended, that is, both its units read as not loaded. No
+/// input from the node: a node that restarted has no record of its VMs,
+/// and one that never comes back never asks. Left alone, each with a line
+/// when it isn't plainly running:
+/// - a lease younger than [`SWEEP_START_GRACE_SECS`] (still starting);
+/// - a unit that is loaded (running);
+/// - a unit whose state root can't read (logged);
+/// - a release that fails or can't finish yet (the lease stays; logged).
+///
+/// The same release as [`release_vm`] and [`recover`], under the VM lock.
+/// Nothing under the data volume is touched while it isn't mounted.
+pub fn sweep(h: &VmHost, now: i64) -> Vec<String> {
+    let _held = vm_lock().lock().unwrap_or_else(|e| e.into_inner());
+    if (h.volume)(&h.cfg.data_dir).is_err() {
+        return vec![];
+    }
+    let lease_path = h.state_dir.join(LEASE_FILE);
+    let mut leases = match read_leases_checked(&lease_path, &h.jail_base(), h.probe) {
+        Ok(l) => l,
+        Err(e) => return vec![format!("VM sweep: leases: {e}")],
+    };
+    let left: Vec<(String, String, i64)> = leases.leases.values().filter(|l| !l.released).map(|l| (l.key.clone(), l.unit.clone(), l.leased_at)).collect();
+    let mut out = Vec::new();
+    let mut released = false;
+    'each: for (key, unit, leased_at) in left {
+        if now < leased_at.saturating_add(SWEEP_START_GRACE_SECS) {
+            continue;
+        }
+        for u in [unit, worker_unit(&key)] {
+            match h.probe.unit_state(&u) {
+                Ok(true) => continue 'each,
+                Ok(false) => {}
+                Err(e) => {
+                    out.push(format!("VM {key}: the sweep can't read {u}'s state ({e}); left alone"));
+                    continue 'each;
+                }
+            }
+        }
+        match release_locked(h, &mut leases, &key) {
+            Ok(VmRelease::Released { notes }) => {
+                released = true;
+                out.push(format!("VM {key}: its units ended; released by the sweep"));
+                out.extend(notes.into_iter().map(|n| format!("VM {key}: {n}")));
+            }
+            Ok(VmRelease::Stopping { why }) => out.push(format!("VM {key}: its units ended, not released yet ({why}); the lease stays")),
+            Err(e) => out.push(format!("VM {key}: the sweep's release failed ({e}); the lease stays")),
+        }
+    }
+    if released {
+        if let Err(e) = write_leases(&lease_path, &leases) {
+            out.push(format!("VM sweep: record the releases: {e}"));
+        }
+    }
+    out
+}
+
+/// Root's sweep thread: [`sweep`] every [`SWEEP_SECS`], logging a line
+/// only when it is new (a unit root can't read says so once, not every
+/// minute, until something changes).
+fn spawn_sweep(e: &super::exec::Executor) {
+    let e = e.bg_handle();
+    let spawned = std::thread::Builder::new().name("k2vm-sweep".into()).spawn(move || {
+        let mut last = BTreeSet::new();
+        loop {
+            std::thread::sleep(Duration::from_secs(SWEEP_SECS));
+            let Ok(cfg) = e.microvm_cfg() else { continue };
+            let now = e.now();
+            let lines: BTreeSet<String> = e.with_vm_host(&cfg, |h| sweep(h, now)).into_iter().collect();
+            for line in lines.difference(&last) {
+                crate::nlog!("admin executor: {line}");
+            }
+            last = lines;
+        }
+    });
+    if let Err(err) = spawned {
+        crate::nlog!("admin executor: VM sweep: {err}");
+    }
+}
+
 /// The network watch's tick: reload lost tables (forwarding off first),
 /// re-render on address changes ([`super::vmnethost::refresh`]).
 pub fn refresh_net(h: &VmHost, net: &SystemNet) -> Vec<String> {
@@ -1087,6 +1174,9 @@ pub fn recover_on_start(e: &super::exec::Executor) {
     for line in e.with_vm_host(&cfg, recover) {
         crate::nlog!("admin executor: {line}");
     }
+    // What a node restart leaves (its VMs, no record): released once root
+    // sees their units end.
+    spawn_sweep(e);
     if uplink.is_some() {
         // Reopen each live VM's network after a good reload, then watch.
         for line in e.with_vm_host(&cfg, |h| refresh_net(h, &net)) {
@@ -1210,13 +1300,21 @@ mod tests {
     #[derive(Default)]
     struct Quiet {
         live: RefCell<Vec<String>>,
+        /// Units whose state can't be read.
+        unreadable: RefCell<Vec<String>>,
         quota: Recorded,
         net: RecordedNet,
     }
 
     impl VmProbe for Quiet {
         fn unit_live(&self, unit: &str) -> bool {
-            self.live.borrow().iter().any(|u| u == unit)
+            self.live.borrow().iter().any(|u| u == unit) || self.unreadable.borrow().iter().any(|u| u == unit)
+        }
+        fn unit_state(&self, unit: &str) -> Result<bool, String> {
+            if self.unreadable.borrow().iter().any(|u| u == unit) {
+                return Err("planted: systemctl show failed".into());
+            }
+            Ok(self.live.borrow().iter().any(|u| u == unit))
         }
         fn pids(&self, _uid: u32) -> Vec<i32> {
             vec![]
@@ -1609,6 +1707,122 @@ mod tests {
         assert_eq!(std::fs::metadata(cache(&f)).unwrap().nlink(), 1);
         let leases = crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap();
         assert!(leases.live(&o.start.key).is_none());
+    }
+
+    fn leased(f: &Fx, key: &str) -> bool {
+        crate::admin::vmlease::read_leases(&f.state.join(LEASE_FILE)).unwrap().live(key).is_some()
+    }
+
+    const PAST_GRACE: i64 = NOW + SWEEP_START_GRACE_SECS + 1;
+
+    /// The node-restart gap: a VM whose units root sees ended is released
+    /// by the sweep, with no ask from the node; one still running is
+    /// untouched.
+    #[test]
+    fn the_sweep_releases_an_ended_vm_and_leaves_a_running_one() {
+        let f = fx("sweep-ended");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let (ended, running) = (op(&f, &key(70)), op(&f, &key(71)));
+        for o in [&ended, &running] {
+            start_vm(&h, o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        }
+        q.live.borrow_mut().push(format!("k2vm-{}.service", running.start.key));
+        let lines = sweep(&h, PAST_GRACE);
+        assert!(lines.iter().any(|l| l.contains(&ended.start.key) && l.contains("released by the sweep")), "{lines:?}");
+        assert!(!lines.iter().any(|l| l.contains(&running.start.key)), "a running VM says nothing: {lines:?}");
+        assert!(!leased(&f, &ended.start.key), "the ended VM's lease is released");
+        assert!(!f.cfg.data_dir.join("jail/firecracker").join(&ended.start.key).exists());
+        assert!(leased(&f, &running.start.key), "the running VM's lease stays");
+        assert!(f.cfg.data_dir.join("jail/firecracker").join(&running.start.key).exists());
+        // A running worker alone keeps it too.
+        q.live.borrow_mut().clear();
+        q.live.borrow_mut().push(worker_unit(&running.start.key));
+        sweep(&h, PAST_GRACE);
+        assert!(leased(&f, &running.start.key), "its worker still runs");
+        // Once both have ended, the next sweep releases it; then nothing to say.
+        q.live.borrow_mut().clear();
+        assert!(sweep(&h, PAST_GRACE).iter().any(|l| l.contains("released by the sweep")));
+        assert!(!leased(&f, &running.start.key));
+        assert!(sweep(&h, PAST_GRACE).is_empty());
+    }
+
+    /// The Steward: a VM still starting isn't released, whatever its units
+    /// read as.
+    #[test]
+    fn the_sweep_leaves_a_starting_vm_alone() {
+        let f = fx("sweep-starting");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let o = op(&f, &key(72));
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        // No unit loaded yet, inside the grace: untouched, nothing logged.
+        for now in [NOW, NOW + 1, NOW + SWEEP_START_GRACE_SECS - 1] {
+            assert!(sweep(&h, now).is_empty(), "{now}");
+            assert!(leased(&f, &o.start.key), "{now}: still starting");
+            assert!(f.cfg.data_dir.join("jail/firecracker").join(&o.start.key).exists());
+        }
+        // A clock that went back keeps it too.
+        assert!(sweep(&h, NOW - 1000).is_empty());
+        assert!(leased(&f, &o.start.key));
+    }
+
+    /// The Steward: a unit whose state root can't read isn't released,
+    /// and the sweep says so.
+    #[test]
+    fn the_sweep_leaves_an_unreadable_unit_alone_and_logs_it() {
+        let f = fx("sweep-unreadable");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let o = op(&f, &key(73));
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        for unit in [format!("k2vm-{}.service", o.start.key), worker_unit(&o.start.key)] {
+            q.unreadable.borrow_mut().clear();
+            q.unreadable.borrow_mut().push(unit.clone());
+            let lines = sweep(&h, PAST_GRACE);
+            assert!(lines.iter().any(|l| l.contains(&o.start.key) && l.contains("can't read") && l.contains(&unit) && l.contains("left alone")), "{unit}: {lines:?}");
+            assert!(leased(&f, &o.start.key), "{unit}: the lease stays");
+            assert!(f.cfg.data_dir.join("jail/firecracker").join(&o.start.key).exists(), "{unit}: the jail stays");
+        }
+        q.unreadable.borrow_mut().clear();
+        assert!(sweep(&h, PAST_GRACE).iter().any(|l| l.contains("released by the sweep")));
+    }
+
+    /// A release that fails keeps the lease and says so; the next sweep
+    /// finishes it.
+    #[test]
+    fn a_failed_sweep_release_keeps_the_lease_and_logs() {
+        let f = fx("sweep-fail");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let o = op(&f, &key(74));
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        let broken = Quiet {
+            quota: Recorded {
+                fail_project: true,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let lines = sweep(&host(&f, &broken), PAST_GRACE);
+        assert!(lines.iter().any(|l| l.contains(&o.start.key) && l.contains("release failed") && l.contains("the lease stays")), "{lines:?}");
+        assert!(leased(&f, &o.start.key));
+        assert!(sweep(&h, PAST_GRACE).iter().any(|l| l.contains("released by the sweep")));
+        assert!(!leased(&f, &o.start.key));
+    }
+
+    /// No data volume: the sweep touches nothing and says nothing (the
+    /// held-back recovery owns that case).
+    #[test]
+    fn the_sweep_touches_nothing_without_the_volume() {
+        let f = fx("sweep-novol");
+        let q = Quiet::default();
+        let h = host(&f, &q);
+        let o = op(&f, &key(75));
+        start_vm(&h, &o, &f.image, NOW, &ok_spawn, node(), &no_link).unwrap();
+        let gone = VmHost { volume: |_| Err("not mounted".into()), ..host(&f, &q) };
+        assert!(sweep(&gone, PAST_GRACE).is_empty());
+        assert!(leased(&f, &o.start.key));
     }
 
     /// The Steward's release order, broken by a crash after each step:

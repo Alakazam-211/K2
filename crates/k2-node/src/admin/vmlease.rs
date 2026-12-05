@@ -182,6 +182,12 @@ impl VmLeaseFile {
 pub trait VmProbe {
     /// The unit is loaded, in any state (unknown = live).
     fn unit_live(&self, unit: &str) -> bool;
+    /// The unit is loaded (`Ok(true)`), or root saw it isn't (`Ok(false)`);
+    /// `Err` when root can't read its state. Root's sweep releases a VM
+    /// only on `Ok(false)` for both its units.
+    fn unit_state(&self, unit: &str) -> Result<bool, String> {
+        Ok(self.unit_live(unit))
+    }
     /// Every process running as `uid`.
     fn pids(&self, uid: u32) -> Vec<i32>;
     /// SIGKILL `pid` if it still runs as `uid`.
@@ -383,6 +389,10 @@ impl VmProbe for SystemVmProbe {
             Ok(s) => s.loaded,
             Err(_) => true,
         }
+    }
+
+    fn unit_state(&self, unit: &str) -> Result<bool, String> {
+        super::jobs::unit_status(unit).map(|s| s.loaded)
     }
 
     fn pids(&self, uid: u32) -> Vec<i32> {

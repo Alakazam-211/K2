@@ -748,6 +748,8 @@ printf 'setup bytes' > "$tmp/K2_${V}_x64-setup.exe"
 mkdir -p "$STUB_REL/v$V"
 printf '{"version":"%s","platforms":{"darwin-aarch64":{"signature":"x","url":"u"}}}' "$V" > "$tmp/latest.json"
 export STUB_CURL_FILE="$tmp/latest.json"
+# The setup's name, as release.sh exports it from the brand (release-names.sh).
+export K2RN_SETUP_EXE="K2_${V}_x64-setup.exe"
 wroot="$tmp/wroot"; mkdir -p "$wroot/scripts/lib"
 cp "$ROOT/scripts/windows-patch-latest-json.sh" "$wroot/scripts/"
 cp "$LIB" "$ROOT/scripts/lib/k2-signer.sh" "$ROOT/scripts/lib/release-repo.sh" "$wroot/scripts/lib/"

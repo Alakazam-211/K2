@@ -18,8 +18,8 @@
 #  - a product, bundle id or feed that can't name a release file, and a
 #    brand folder that isn't there, are refused, naming the field;
 #  - k2rn_release_check: k2 always passes; another brand with K2's id never
-#    does; a real (not dry) run needs K2_RELEASE_ALLOW_BRAND=<id> and
-#    K2_SKIP_WINDOWS_NSIS=1;
+#    does; a real (not dry) run needs K2_RELEASE_ALLOW_BRAND=<id> (Windows
+#    builds under the brand since E1);
 #  - k2rn_check_app refuses an app whose folder or bundle id isn't the brand's.
 # Needs bun (the brand reader) and macOS's PlistBuddy (k2rn_check_app).
 # Run with: bash tests/packaging/release-names.sh
@@ -232,7 +232,7 @@ check_rc "a brand carrying K2's bundle id dev.k2.app: refused, even rehearsed" 1
 check_rc "K5: a rehearsal with Windows left out is fine" 0 "" K2_BRAND_DIR=brand/k5 K2_RELEASE_DRY=1 K2_SKIP_WINDOWS_NSIS=1
 check_rc "K5: a real run without the switch is refused" 1 "is dark until the K5 debut lanes land" K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1
 check_rc "K5: the switch must name the brand" 1 "K2_RELEASE_ALLOW_BRAND=k5" K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 K2_RELEASE_ALLOW_BRAND=k2
-check_rc "K5: Windows on is refused" 1 "the Windows build still names" K2_BRAND_DIR=brand/k5 K2_RELEASE_ALLOW_BRAND=k5
+check_rc "K5: Windows on is allowed (the Windows build names the brand's setup: E1)" 0 "" K2_BRAND_DIR=brand/k5 K2_RELEASE_ALLOW_BRAND=k5
 check_rc "K5: the switch and Windows off" 0 "" K2_BRAND_DIR=brand/k5 K2_RELEASE_ALLOW_BRAND=k5 K2_SKIP_WINDOWS_NSIS=1
 
 echo "k2rn_check_app:"

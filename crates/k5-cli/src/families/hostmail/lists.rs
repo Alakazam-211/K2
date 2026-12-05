@@ -976,8 +976,10 @@ fn audit_py(py_: &mut Py) -> R<()> {
         "user scripts     : {}",
         q(&s, "userScripts", l + 2)?
     ));
+    // `k2-named`: Sieve scripts named k2/k2-forward, a name the mail
+    // server reads, the same in every brand.
     py_.print(&format!(
-        "{k2}-named, other  : {}",
+        "k2-named, other  : {}",
         q(&s, "unrecognisedK2Scripts", l + 3)?
     ));
     py_.print(&format!(

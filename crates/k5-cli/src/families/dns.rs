@@ -439,8 +439,11 @@ fn read_into(o: &mut Out, raw: &str, as_json: bool, verb: &str) -> Result<Exit, 
             if !py::truthy(&zones) {
                 o.line("(no DNS zones)");
                 o.line(&format!(
-                    "hint: add a zone in the {} Connect dashboard ({PUBLIC_SITE}), then delegate NS to ns1.{ZONE} / ns2.{ZONE} \u{2014} agents cannot create zones",
-                    k2_client::brand::PRODUCT_NAME
+                    "hint: add a zone in the {} Connect dashboard ({PUBLIC_SITE}), then delegate NS to {} \u{2014} agents cannot create zones",
+                    k2_client::brand::PRODUCT_NAME,
+                    // The brand's nameservers (brand k5's are K2's: ours
+                    // serve both zones).
+                    k2_client::hosts::NAMESERVERS.join(" / ")
                 ));
                 return Ok(Exit::Ok);
             }

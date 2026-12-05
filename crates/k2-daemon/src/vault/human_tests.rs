@@ -431,7 +431,8 @@ async fn a_process_inside_the_daemon_tree_is_not_a_person() {
 /// steps (reveal, the key operations, rollback, restore, the recovery
 /// words). Not the confirm itself, nor the first vault password (0.47.0):
 /// a confirm takes the person's own sign-in password, a proof whatever the
-/// socket can tell, and a sign-in is enough for the first vault password.
+/// socket can tell, and the vault setup form carries the Owner's own
+/// password whatever the socket can tell.
 /// Bite: put CONFIRM_START, CONFIRM_FINISH or CONFIRM_PASSWORD_SET back in
 /// `person_step_route` → this fails.
 #[test]

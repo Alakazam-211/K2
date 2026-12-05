@@ -3300,38 +3300,107 @@ fn recovery_confirm(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ConfirmPasswordBody {
+    /// The new vault password.
     password: Option<String>,
+    /// The Owner's own sign-in password, typed in the same form (0.47.0).
+    owner_password: Option<String>,
+    /// Which Owner login `owner_password` is for: needed only when the
+    /// owner token sets it up on a server with several Owner logins, or
+    /// with none yet (then this login is made, as an Owner, with that
+    /// password).
+    owner_login: Option<String>,
+    /// An older client's confirm token (changing the password only).
     confirm_token: Option<String>,
 }
 
+/// The one refusal for anyone but an Owner (Rosson 12-05).
+pub(crate) const ONLY_AN_OWNER: &str = "Only an Owner can set up the vault.";
+
+/// Setting up the vault, or changing its password (0.47.0, Rosson 12-05):
+/// an Owner only, in one form: the new vault password and the Owner's own
+/// sign-in password together, one submit. Never the vault password as the
+/// check.
+/// - An Owner login: its own password.
+/// - The owner token (the app, `k2 vault` on the server): an Owner login's
+///   password (name it with `ownerLogin` when there are several). On a
+///   brand-new server with no Owner login yet, `ownerLogin` and
+///   `ownerPassword` make that Owner login in the same step, so setup
+///   never dead-ends.
+/// - Admins, Members, agents and shell tabs: `owner_only`, "Only an Owner
+///   can set up the vault."
 fn confirm_password_set(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str, not_person: Option<&'static str>) -> Result<Value, VaultError> {
+    let _ = not_person;
     let stamp = c.actor.stamp();
-    let changing = vault.has_confirm_password();
-    // The first one (0.47.0, Rosson 12-05): a person's own sign-in is
-    // enough (the owner token, an Owner or Admin login; never an agent's
-    // passport), with no confirm and from the app too: a confirm never
-    // needs the vault password, so setting it unlocks nothing. Changing it
-    // takes the person's own sign-in confirm and a person's channel.
-    if changing {
-        if let Err(e) = require_person(c, not_person) {
-            crate::vault::auth_audit("vault-confirm-password", &stamp, &format!("deny: {}", e.code), ingress);
-            return Err(e);
-        }
-    } else if c.is_passport() {
-        crate::vault::auth_audit("vault-confirm-password", &stamp, "deny: owner_only", ingress);
-        return Err(err("owner_only", 403, "agents can't do this; tell your owner"));
+    let deny = |e: VaultError| {
+        crate::vault::auth_audit("vault-confirm-password", &stamp, &format!("deny: {}", e.code), ingress);
+        e
+    };
+    if c.is_passport() || !c.actor.is_owner_human() {
+        return Err(deny(err("owner_only", 403, ONLY_AN_OWNER)));
     }
-    human_admin(c)?;
     let b: ConfirmPasswordBody = parse(body)?;
-    if changing {
-        // Changing it: the person's own sign-in confirm first (never the
-        // old vault password). Reset otherwise needs the recovery key (VS16).
-        take_proof(vault, c, "confirm-password-change", None, b.confirm_token.as_deref())?;
+    let pw = b.password.as_deref().filter(|p| !p.is_empty()).ok_or_else(|| err("password_required", 400, "type the new vault password"))?;
+    let changing = vault.has_confirm_password();
+    // An older client changing it with a confirm token (the person's own
+    // sign-in confirm, never the old vault password) still works.
+    let old_client_change = changing && b.owner_password.is_none() && b.confirm_token.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let mut made = None;
+    if old_client_change {
+        take_proof(vault, c, "confirm-password-change", None, b.confirm_token.as_deref()).map_err(deny)?;
+    } else {
+        let own = b.owner_password.as_deref().filter(|p| !p.is_empty()).ok_or_else(|| {
+            err("owner_password_required", 400, "type your own sign-in password (your Owner login's) next to the new vault password")
+        })?;
+        made = owner_password_check(vault, c, b.owner_login.as_deref(), own, pw).map_err(deny)?;
     }
-    let pw = b.password.as_deref().ok_or_else(|| err("password_required", 400, "type the new vault password"))?;
     vault.set_confirm_password(pw, &c.actor)?;
-    crate::vault::auth_audit("vault-confirm-password", &stamp, "ok set", ingress);
-    Ok(json!({ "ok": true, "note": concat!(product_name!(), " only asks for your vault password inside the ", product_name!(), " window or your own terminal.") }))
+    crate::vault::auth_audit("vault-confirm-password", &stamp, if changing { "ok change" } else { "ok set" }, ingress);
+    let mut out = json!({ "ok": true, "note": concat!(product_name!(), " only asks for your vault password inside the ", product_name!(), " window or your own terminal.") });
+    if let Some(u) = made {
+        out["ownerLoginCreated"] = json!(u);
+    }
+    Ok(out)
+}
+
+/// The Owner's own password, from the vault setup form. `Ok(Some(name))`
+/// when a brand-new server's first Owner login was made with it.
+fn owner_password_check(vault: &LocalVault, c: &VaultCaller, login: Option<&str>, own: &str, vault_pw: &str) -> Result<Option<String>, VaultError> {
+    let login = login.map(str::trim).filter(|u| !u.is_empty());
+    if let Actor::Login { username, .. } = &c.actor {
+        // An Owner login: its own password (never someone else's).
+        return check_connect_password(vault, username, own).map(|()| None);
+    }
+    let owners = presence::owner_logins();
+    if owners.is_empty() {
+        // A brand-new server: this form makes the first Owner login.
+        let Some(name) = login else {
+            return Err(err(
+                "owner_login_needed",
+                400,
+                "this server has no Owner login yet: choose your name and your own password in the same form; they become your Owner login",
+            ));
+        };
+        if own == vault_pw {
+            return Err(err("bad_request", 400, "your sign-in password and the vault password must differ"));
+        }
+        let name = k2_core::connect_users::normalize_username(name).map_err(|e| err("bad_request", 400, e))?;
+        let new = k2_core::connect_users::NewLogin { role: Some(k2_core::connect_users::Role::Owner), ..Default::default() };
+        k2_core::connect_users::add_user_with_role(&name, own, None, None, &new).map_err(|e| err("bad_request", 400, e))?;
+        crate::vault::auth_audit("users-add", &c.actor.stamp(), &format!("ok {name} owner (vault setup)"), "vault");
+        return Ok(Some(name));
+    }
+    let user = match login {
+        Some(u) => {
+            let u = k2_core::connect_users::normalize_username(u).unwrap_or_else(|_| u.to_lowercase());
+            if !owners.contains(&u) {
+                return Err(err("confirm_failed", 403, format!("{u} isn't an Owner login on this server")));
+            }
+            u
+        }
+        None if owners.len() == 1 => owners[0].clone(),
+        None => return Err(err("owner_login_required", 400, "this server has more than one Owner login: say which one is yours")),
+    };
+    check_connect_password(vault, &user, own).map(|()| None)
 }
 
 #[derive(Debug, Default, Deserialize)]

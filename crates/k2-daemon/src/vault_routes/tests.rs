@@ -116,11 +116,10 @@ fn presence_token(t: &T, c: &VaultCaller, action: &str, secret: Option<&str>) ->
     v["token"].as_str().expect("token").to_string()
 }
 
-/// The first vault password (0.47.0): a person's own sign-in is enough,
-/// with no confirm.
+/// A vault password, set straight on the vault (the setup route's own
+/// tests are below: the Owner's own password in the same form).
 fn set_vault_password(t: &T, pw: &str) {
-    let (s, v) = call(t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": pw }));
-    assert_eq!(s, 200, "{v}");
+    t.v.set_confirm_password(pw, &Actor::Owner).expect("vault password");
 }
 
 /// This computer's own check for the owner token's confirms (Touch ID or
@@ -351,10 +350,8 @@ fn reveal_needs_a_single_use_confirm_bound_to_the_secret() {
     } else {
         assert_eq!(code(&v), "no_confirm_method");
     }
-    // 0.47.0: the first vault password takes only a sign-in, from the app
-    // too, and it never confirms anything.
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner(), json!({ "password": "correct horse battery" }));
-    assert_eq!(s, 200, "the first vault password from the app: {v}");
+    // 0.47.0: a vault password never confirms anything.
+    set_vault_password(&t, "correct horse battery");
     let a_id = t.v.meta(&k2_vault::Selector::user(k2_vault::Scope::server(), "A"), &Actor::Owner).expect("meta").id;
     let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "reveal", "secretId": a_id, "method": "vault-password", "password": "correct horse battery" }));
     assert_eq!((s, code(&v)), (400, "bad_method"), "{v}");
@@ -1849,53 +1846,113 @@ fn assert_presence_required(s: u16, v: &Value, what: &str) {
     assert_eq!((s, code(v)), (403, presence::CODE), "{what}: {v}");
 }
 
-/// 0.47.0 (Rosson 12-05): a fresh server sets its first vault password with
-/// the person's sign-in alone: no confirm, no terminal, from the app (the
-/// owner token over TCP) or an Owner or Admin login. Never an agent.
-/// Changing it then takes the person's own sign-in confirm. Bite: put the
-/// presence check back in `confirm_password_set` → the app and the logins
-/// get 403 here.
-#[test]
-fn the_first_vault_password_needs_only_a_sign_in() {
-    // The app: the owner token over TCP, no token, no check of any kind.
-    let t = vault();
-    assert!(!t.v.has_confirm_password());
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner(), json!({ "password": "correct horse battery" }));
-    assert_eq!(s, 200, "the app sets the first vault password: {v}");
-    assert!(t.v.has_confirm_password());
-    // An Owner and an Admin login, on fresh vaults.
-    for role in [Role::Owner, Role::Admin] {
-        let t = vault();
-        let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &login(role), json!({ "password": "correct horse battery" }));
-        assert_eq!(s, 200, "{role:?}: {v}");
-        assert!(t.v.has_confirm_password(), "{role:?}");
-    }
-    // A Member login and an agent: refused, nothing set.
-    let t = vault();
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &login(Role::Member), json!({ "password": "correct horse battery" }));
-    assert_eq!((s, code(&v)), (403, "owner_only"), "a Member: {v}");
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &agent("ws-1", true), json!({ "password": "correct horse battery" }));
-    assert_eq!((s, code(&v)), (403, "owner_only"), "an agent: {v}");
-    assert!(!t.v.has_confirm_password());
+/// The Owner logins a test makes (a fresh connect store per test).
+fn owner_login(name: &str, pw: &str) -> VaultCaller {
+    k2_core::connect_users::add_user(name, pw).expect("add_user");
+    k2_core::connect_users::set_role(name, k2_core::connect_users::Role::Owner).expect("owner");
+    VaultCaller { actor: Actor::Login { username: name.into(), role: Role::Owner }, channel: Channel::Login, session_id: None }
 }
 
-/// Changing the vault password once set: the person's own sign-in confirm
-/// (never the old vault password), at a person's channel.
+fn admin_login(name: &str, pw: &str) -> VaultCaller {
+    k2_core::connect_users::add_user(name, pw).expect("add_user");
+    k2_core::connect_users::set_role(name, k2_core::connect_users::Role::Admin).expect("admin");
+    VaultCaller { actor: Actor::Login { username: name.into(), role: Role::Admin }, channel: Channel::Login, session_id: None }
+}
+
+/// 0.47.0 (Rosson 12-05): only an Owner sets up the vault, in one form:
+/// the new vault password and the Owner's own sign-in password together,
+/// one call, no confirm sheet. An Owner login uses its own password; the
+/// owner token (the app, `k2 vault` on the server) an Owner login's; a
+/// wrong one is refused and sets nothing. Admins, Members and agents get
+/// "Only an Owner can set up the vault." Bite: drop the Owner check or the
+/// password check in `confirm_password_set` and an Admin, or a wrong
+/// password, sets it here.
 #[test]
-fn changing_the_vault_password_takes_the_persons_own_confirm() {
+fn only_an_owner_sets_up_the_vault_with_their_own_password_in_one_form() {
+    let _home = crate::test_support::TempHome::new();
+    let rosa = owner_login("rosa", "rosas sign-in pw");
+    let adam = admin_login("adam", "adams sign-in pw");
+    // Admins, Members and agents: the one plain line, nothing set, even
+    // with a right password.
     let t = vault();
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "correct horse battery" }));
+    for c in [adam.clone(), login(Role::Member), agent("ws-1", true), shell("ws-1")] {
+        let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &c, json!({ "password": "correct horse battery", "ownerPassword": "adams sign-in pw" }));
+        assert_eq!((s, code(&v)), (403, "owner_only"), "{c:?}: {v}");
+        assert_eq!(v["error"]["hint"], json!(ONLY_AN_OWNER), "{v}");
+    }
+    assert!(!t.v.has_confirm_password());
+    // An Owner login: no password, a wrong one, then its own.
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &rosa, json!({ "password": "correct horse battery" }));
+    assert_eq!((s, code(&v)), (400, "owner_password_required"), "{v}");
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &rosa, json!({ "password": "correct horse battery", "ownerPassword": "wrong password!!" }));
+    assert_eq!((s, code(&v)), (403, "confirm_failed"), "{v}");
+    assert!(!t.v.has_confirm_password(), "a wrong password sets nothing");
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &rosa, json!({ "password": "correct horse battery", "ownerPassword": "rosas sign-in pw" }));
     assert_eq!(s, 200, "{v}");
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "another horse battery" }));
-    assert_eq!((s, code(&v)), (403, "vault_confirm_required"), "{v}");
-    // The old vault password is no confirm.
+    assert!(t.v.has_confirm_password());
+    // The owner token (the app, or the CLI on the vault socket): the Owner
+    // login's password in the same form; a wrong one is refused.
+    // (Wrong passwords count toward rosa's sign-in lockout: they are tried
+    // once, from the owner token over TCP.)
+    for (i, c) in [owner(), owner_tty()].into_iter().enumerate() {
+        let t = vault();
+        let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &c, json!({ "password": "correct horse battery" }));
+        assert_eq!((s, code(&v)), (400, "owner_password_required"), "{c:?} alone: {v}");
+        if i == 0 {
+            let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &c, json!({ "password": "correct horse battery", "ownerPassword": "wrong password!!" }));
+            assert_eq!((s, code(&v)), (403, "confirm_failed"), "{c:?}: {v}");
+            assert!(!t.v.has_confirm_password());
+        }
+        let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &c, json!({ "password": "correct horse battery", "ownerPassword": "rosas sign-in pw" }));
+        assert_eq!(s, 200, "{c:?}: {v}");
+        assert!(t.v.has_confirm_password());
+        assert!(v.get("ownerLoginCreated").is_none(), "{v}");
+        // Changing it: the same one form, never the old vault password.
+        if i == 0 {
+            let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &c, json!({ "password": "another horse battery", "ownerPassword": "correct horse battery" }));
+            assert_eq!((s, code(&v)), (403, "confirm_failed"), "the vault password is no check: {v}");
+        }
+        let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &c, json!({ "password": "another horse battery", "ownerPassword": "rosas sign-in pw" }));
+        assert_eq!(s, 200, "{v}");
+    }
+    // Two Owner logins: the owner token names which one.
+    owner_login("lee", "lees sign-in pw");
+    let t = vault();
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner(), json!({ "password": "correct horse battery", "ownerPassword": "lees sign-in pw" }));
+    assert_eq!((s, code(&v)), (400, "owner_login_required"), "{v}");
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner(), json!({ "password": "correct horse battery", "ownerPassword": "lees sign-in pw", "ownerLogin": "rosa" }));
+    assert_eq!((s, code(&v)), (403, "confirm_failed"), "rosa's password, not lee's: {v}");
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner(), json!({ "password": "correct horse battery", "ownerPassword": "lees sign-in pw", "ownerLogin": "lee" }));
+    assert_eq!(s, 200, "{v}");
+}
+
+/// A brand-new server (no Owner login yet, e.g. a headless Linux box): the
+/// same one form makes the Owner login with the sign-in password the person
+/// types, and sets the vault password, so setup never dead-ends. Bite: drop
+/// the no-Owner branch in `owner_password_check` and this answers 400 with
+/// nothing set.
+#[test]
+fn a_brand_new_server_sets_up_the_vault_and_its_owner_login_in_one_form() {
+    let _home = crate::test_support::TempHome::new();
+    assert!(presence::owner_logins().is_empty());
+    let t = vault();
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "correct horse battery", "ownerPassword": "my sign-in pw 1" }));
+    assert_eq!((s, code(&v)), (400, "owner_login_needed"), "{v}");
+    assert!(!t.v.has_confirm_password());
     let (s, v) = call(
         &t,
-        CONFIRM_FINISH,
+        CONFIRM_PASSWORD_SET,
         &owner_tty(),
-        json!({ "action": "confirm-password-change", "method": "vault-password", "password": "correct horse battery" }),
+        json!({ "password": "correct horse battery", "ownerPassword": "correct horse battery", "ownerLogin": "rosa" }),
     );
-    assert_eq!((s, code(&v)), (400, "bad_method"), "{v}");
+    assert_eq!((s, code(&v)), (400, "bad_request"), "the two passwords must differ: {v}");
+    assert!(presence::owner_logins().is_empty());
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "correct horse battery", "ownerPassword": "my sign-in pw 1", "ownerLogin": "rosa" }));
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["ownerLoginCreated"], json!("rosa"), "{v}");
+    assert!(t.v.has_confirm_password());
+    assert_eq!(presence::owner_logins(), vec!["rosa".to_string()]);
+    assert!(matches!(k2_core::connect_users::check_and_record("rosa", "my sign-in pw 1"), k2_core::connect_users::LoginOutcome::Ok));
 }
 
 /// 0.47.0: no confirm takes the vault password, for any action and any
@@ -2033,9 +2090,8 @@ fn presence_steps_refuse_when_this_computer_has_no_check() {
     let key = k2_vault::agefmt::Identity::generate().recipient().encode();
     let (s, v) = call(&t, BACKUP_RECIPIENT, &owner_tty(), json!({ "recipient": key }));
     assert_eq!((s, code(&v)), (409, presence::CODE), "{v}");
-    // 0.47.0: the first vault password and a backup take no check at all.
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "correct horse battery" }));
-    assert_eq!(s, 200, "{v}");
+    // 0.47.0: a backup takes no check at all.
+    set_vault_password(&t, "correct horse battery");
     let (s, v) = call(&t, BACKUP, &owner_tty(), json!({ "destDir": dir }));
     assert_eq!(s, 200, "{v}");
     // The vault password doesn't stand in: refused as a method (0.47.0).
@@ -2139,7 +2195,9 @@ fn owner_login_password_is_the_check_on_a_linux_server() {
     assert_eq!((s, code(&v)), (403, "confirm_failed"), "{v}");
     let (s, v) = finish(Some("rosa"), "rosas sign-in pw");
     assert_eq!(s, 200, "{v}");
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "correct horse battery", "confirmToken": v["token"] }));
+    let _ = v;
+    // The vault setup form takes rosa's own password (lee's is not hers).
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "correct horse battery", "ownerPassword": "rosas sign-in pw", "ownerLogin": "rosa" }));
     assert_eq!(s, 200, "{v}");
     // A Connect owner login confirms with its own password.
     let lee = VaultCaller { actor: Actor::Login { username: "lee".into(), role: Role::Owner }, channel: Channel::Login, session_id: None };
@@ -2163,8 +2221,7 @@ fn changing_a_set_password_and_rotating_a_confirmed_key_keep_their_confirms() {
     let _p = Presence::offers(None, false);
     // The person's own confirm (this computer's check, faked; 0.47.0).
     let _la = LocalAuth::approving();
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "another horse battery" }));
-    assert_eq!((s, code(&v)), (403, "vault_confirm_required"), "{v}");
+    // An older client changing it with its confirm token still works.
     let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": "confirm-password-change", "method": "local-auth" }));
     assert_eq!(s, 200, "{v}");
     let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "another horse battery", "confirmToken": v["token"] }));
@@ -2226,12 +2283,11 @@ fn an_admin_login_is_refused_at_every_presence_step() {
     assert_eq!(t.v.status().recovery, "unconfirmed");
     assert!(!out.path().join("vault.db").exists());
     assert!(!t.v.status().holders.iter().any(|h| h.kind == "backup"));
-    // 0.47.0: the first vault password takes only a sign-in, an Admin's
-    // too (it confirms nothing).
+    // 0.47.0 (Rosson 12-05): only an Owner sets up the vault.
     assert!(!t.v.has_confirm_password());
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &admin, json!({ "password": "correct horse battery" }));
-    assert_eq!(s, 200, "the first vault password from an Admin login: {v}");
-    assert!(t.v.has_confirm_password());
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &admin, json!({ "password": "correct horse battery", "ownerPassword": "lees sign-in pw" }));
+    assert_eq!((s, code(&v)), (403, "owner_only"), "an Admin login: {v}");
+    assert!(!t.v.has_confirm_password());
 }
 
 /// A check made from one terminal is spent from that terminal only (its

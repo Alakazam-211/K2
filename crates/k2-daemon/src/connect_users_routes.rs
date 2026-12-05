@@ -376,8 +376,10 @@ struct SetPasswordReq {
 /// person an agent acts for, the compliance settings). 0.46.20 asked this
 /// computer's own user check here; since 0.47.0 (Rosson 12-05) the role
 /// decides at each route and this only audits the step (a token from an
-/// older client is ignored). Agents never reach it: each route refuses a
-/// passport first.
+/// older client is ignored). Since it no longer checks anything, each
+/// caller refuses passports before it: an agent's at every route, and a
+/// K2 shell tab's wherever the step is a person's act in the app (Remote
+/// desktop's grant to watch or control the screen refuses it first).
 ///
 /// Kind `compliance-setting` (`/cli/compliance/settings`) binds the check to
 /// the change itself: `username` is then its `key=value` pairs, kept in the

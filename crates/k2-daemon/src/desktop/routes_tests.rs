@@ -390,17 +390,19 @@ fn a_ticket_is_for_a_remote_login_that_may_watch_and_works_once() {
     assert_eq!((s, code(&v)), (403, "not_allowed"), "{v}");
 }
 
-/// A shell tab is a person: it manages (switch, grants), like the owner.
+/// A shell tab manages the switch like the owner, but never grants a login
+/// a view of the screen (0.47.0: a passport, even a shell tab's, never
+/// grants; the refusal is in the access log). An agent does neither.
 #[test]
 fn a_shell_tab_manages_and_an_agent_doesnt() {
     let _e = env();
-    // 0.46.20: a shell tab's grant asks this computer's own check (approved).
     let _c = Check::answers(Some(crate::vault_routes::presence::LOCAL_AUTH), true);
     login("mel", Role::Member);
     let (s, v) = call_at(&shell(), "/cli/desktop/enable", json!({}), "cell");
     assert_eq!(s, 200, "{v}");
     let (s, v) = call_at(&shell(), "/cli/desktop/grant", json!({"user": "mel"}), "cell");
-    assert_eq!(s, 200, "{v}");
+    assert_eq!((s, code(&v)), (403, "person_only"), "{v}");
+    assert!(grants::live_grant(CONSOLE, "mel").unwrap().is_none(), "nothing granted");
     let (s, v) = call_at(&agent(), "/cli/desktop/disable", json!({}), "cell");
     assert_eq!((s, code(&v)), (403, PEOPLE_ONLY), "{v}");
     assert!(store::is_enabled(CONSOLE).unwrap(), "the agent's disable changed nothing");
@@ -408,6 +410,7 @@ fn a_shell_tab_manages_and_an_agent_doesnt() {
     assert_eq!(lines[0]["who"], "shell");
     assert_eq!(lines[0]["event"], "grant");
     assert_eq!(lines[0]["target"], "mel");
+    assert_eq!(lines[0]["outcome"], "refused_passport");
 }
 
 /// R33: when the access log can't be written, nothing changes.
@@ -1304,16 +1307,26 @@ fn after_the_update_every_phone_keeps_its_desktop_ticket() {
     assert_eq!(s, 200, "an Admin's phone, no Keep: {v}");
 }
 
-/// 0.47.0 (Rosson 12-05): letting a login watch this computer's screen is the
-/// owner's by role (the owner token, a K2 shell tab or an Owner login), with
-/// no check on this computer; each grant is in the access log.
+/// 0.47.0 (Rosson 12-05): letting a login watch this computer's screen is a
+/// person's act by role (the owner token, i.e. the app, or an Owner login),
+/// with no check on this computer; each grant is in the access log. A K2
+/// shell tab's passport and an agent's are refused, and nothing is stored.
+/// Bite: drop the shell-tab refusal in `grant` and the shell tab's grant
+/// lands.
 #[test]
-fn a_desktop_grant_from_the_owner_token_or_a_shell_tab_needs_no_check() {
+fn a_desktop_grant_from_the_owner_token_needs_no_check_and_never_a_passport() {
     let _e = env();
     login("mel", Role::Member);
     let owner = login("oona", Role::Owner);
     let _c = Check::answers(None, false);
-    for (who, ingress) in [(Who::Owner, "loopback"), (shell(), "cell")] {
+    for (who, ingress) in [(shell(), "cell"), (shell(), "loopback"), (agent(), "cell")] {
+        let (s, v) = call_at(&who, "/cli/desktop/grant", json!({"user": "mel"}), ingress);
+        assert_eq!(s, 403, "{who:?}: {v}");
+        assert!(grants::live_grant(CONSOLE, "mel").unwrap().is_none(), "{who:?}: nothing granted");
+        let (s, v) = call_at(&who, "/cli/desktop/grant", json!({"user": "oona", "mode": "control"}), ingress);
+        assert_eq!(s, 403, "{who:?} control: {v}");
+    }
+    for (who, ingress) in [(Who::Owner, "loopback")] {
         let (s, v) = call_at(&who, "/cli/desktop/grant", json!({"user": "mel"}), ingress);
         assert_eq!(s, 200, "{who:?}: no check: {v}");
         assert!(grants::live_grant(CONSOLE, "mel").unwrap().is_some(), "{who:?}: granted");

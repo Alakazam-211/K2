@@ -740,6 +740,25 @@ fn grant(p: &Principal, body: &Value, req: &Req<'_>, desktop: &str) -> CliRespon
     let Some(user) = str_field(body, "user") else {
         return refuse(400, "bad_request", "send {\"user\": \"<login>\", \"mode\": \"view\"}");
     };
+    // 0.47.0 (Rosson 12-05): letting a login watch or control this
+    // computer's screen is a person's act in the app: the owner token (the
+    // app) or an Owner login, by role, with no check. Never a passport: a K2
+    // shell tab's passport (an agent CLI started in the person's shell tab
+    // carries one) is refused first, as an agent's is in `principal`.
+    if matches!(p, Principal::Shell) {
+        if let Err(a) = audit_first(&line(Event::Grant, desktop, p, req).target(user).outcome("refused_passport")) {
+            return a;
+        }
+        return refuse(
+            403,
+            "person_only",
+            concat!(
+                "letting someone see this computer's screen is a person's act: use Settings → Remote Desktop in the app, or sign in as an Owner. A ",
+                product_name!(),
+                " terminal's or an agent's passport never grants it."
+            ),
+        );
+    }
     let mode = match body.get("mode").map(|m| m.as_str().and_then(Mode::parse)) {
         None => Mode::View,
         Some(Some(m)) => m,
@@ -753,11 +772,7 @@ fn grant(p: &Principal, body: &Value, req: &Req<'_>, desktop: &str) -> CliRespon
     if let Err(e) = grants::check(&facts, mode) {
         return grant_error(&e);
     }
-    // 0.46.20: letting a login watch this computer's screen, from the owner
-    // token or a K2 shell tab, takes this computer's own user check, bound
-    // to that login (`grant:<login>`). An Owner login signed in with its
-    // password needs none.
-    if matches!(p, Principal::OwnerToken | Principal::Shell) {
+    if matches!(p, Principal::OwnerToken) {
         if let Err(r) = crate::connect_users_routes::owner_login_gate("grant", &facts.username, str_field(body, "confirmToken")) {
             if let Err(a) = audit_first(&line(Event::Grant, desktop, p, req).target(&facts.username).mode(mode.as_str()).outcome("refused_confirm")) {
                 return a;

@@ -40,6 +40,7 @@ import {
   withCurrent,
 } from './vault-copy'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { NO_CONFIRM_YET, passwordMethodOf } from '@/lib/confirm-methods'
 
 /** A dropdown with its label above and a hint under it. */
 function Pick({ label, hint, children }: { label: string; hint?: React.ReactNode; children: React.ReactNode }): React.JSX.Element {
@@ -220,7 +221,7 @@ function useVaultConfirm(action: string, secretId: string | undefined, label: st
         setAsk({ step: 'idle' })
         return token
       }
-      const pw = methods.find((m) => m === 'connect-password' || m === 'owner-login-password' || m === 'vault-password')
+      const pw = passwordMethodOf(methods)
       setAsk(pw ? { step: 'password', method: pw, who: readConfirmIdentity(started) } : { step: 'none' })
       return null
     } catch (e) {

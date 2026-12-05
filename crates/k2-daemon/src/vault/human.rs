@@ -619,20 +619,18 @@ pub struct Person {
 /// person steps are off: only what K2 knows.
 pub const FROM_THIS_COMPUTER: &str = "a request from this computer";
 
-/// The vault socket's routes that are steps only a person may take, and
-/// the confirm that leads to the steps behind a confirm (reveal, the key
-/// operations, rollback, systemd credentials), and the box move's steps
-/// (an export moves every secret): refused outright while person steps
-/// are off ([`Person::person_steps`]).
+/// The vault socket's routes that are steps only a person may take (reveal,
+/// the key operations, rollback, systemd credentials, the box move's steps:
+/// an export moves every secret): refused outright while person steps are
+/// off ([`Person::person_steps`]). Not the confirm itself (0.47.0): it takes
+/// the person's own sign-in password, a proof whatever the socket can
+/// tell; and not the first vault password (a sign-in is enough).
 pub fn person_step_route(path: &str) -> bool {
     use crate::migrate_secrets_routes as m;
     use crate::vault_routes as v;
     use crate::vault_systemd_routes as sd;
     use crate::vault_use_routes as u;
     [
-        v::CONFIRM_START,
-        v::CONFIRM_FINISH,
-        v::CONFIRM_PASSWORD_SET,
         v::REVEAL,
         v::RECOVERY_SHOW_ONCE,
         v::RECOVERY_CONFIRM,

@@ -374,14 +374,14 @@ _vault_confirm_token() {
     local text
     text="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("confirmText") or "")')"
     [ "$first_setup" = 1 ] && [ -n "$text" ] && echo "You are approving: $text" >&2
-    # K2_VAULT_CONFIRM_METHOD=vault-password: use the vault password even on
-    # a Mac with Touch ID (a headless run, e.g. the two-server harness). The
-    # same check as always: the daemon verifies the vault password. Not for
-    # the first-setup steps (the vault password isn't their check).
-    if [ "$first_setup" = 0 ] && [ "$(_envn VAULT_CONFIRM_METHOD)" = "vault-password" ]; then
+    # K2_VAULT_CONFIRM_METHOD=password (or the older name vault-password): a
+    # typed password even on a Mac with Touch ID (a headless run, e.g. the
+    # two-server harness). Since 0.47.0 that is an owner login's own sign-in
+    # password, never the vault password. Not for the first-setup steps.
+    if [ "$first_setup" = 0 ] && { [ "$(_envn VAULT_CONFIRM_METHOD)" = "vault-password" ] || [ "$(_envn VAULT_CONFIRM_METHOD)" = "password" ]; }; then
         case " $methods " in
-            *" vault-password "*) methods="vault-password" ;;
-            *) echo "no_confirm_method: K2_VAULT_CONFIRM_METHOD=vault-password, but no vault password is set (k2 vault confirm-password set)" >&2; exit 3 ;;
+            *" owner-login-password "*) methods="owner-login-password" ;;
+            *) echo "no_confirm_method: a typed confirm takes an owner login's own sign-in password, and this server has no owner login (k2 users add <your-name> --role owner --keep-password)" >&2; exit 3 ;;
         esac
     fi
     local phone_ok phone_only want_m maxt=180 over_ssh=""
@@ -442,14 +442,8 @@ print(json.dumps(o))' "$action" "$secret_id" "$label" "$lm" "$_VPC_REQ")"
             body="$(printf '%s' "$pw" | python3 -c 'import json,sys; print(json.dumps({"action": sys.argv[1], "secretId": sys.argv[2] or None, "method": "owner-login-password", "username": sys.argv[3], "password": sys.stdin.read()}))' "$action" "$secret_id" "$login")"
             pw=""
             ;;
-        *" vault-password "*)
-            local pw=""
-            _k2_read_hidden pw 'Vault password: '
-            body="$(printf '%s' "$pw" | python3 -c 'import json,sys; print(json.dumps({"action": sys.argv[1], "secretId": sys.argv[2] or None, "method": "vault-password", "password": sys.stdin.read()}))' "$action" "$secret_id")"
-            pw=""
-            ;;
         *)
-            echo "no_confirm_method: set a vault password first: k2 vault confirm-password set" >&2
+            echo "no_confirm_method: this needs your own sign-in password, and this server has no owner login yet: k2 users add <your-name> --role owner --keep-password (from your own terminal on this server), or sign in with your own login" >&2
             exit 3
             ;;
     esac

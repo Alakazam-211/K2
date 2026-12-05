@@ -707,7 +707,7 @@ pub(super) fn card_finish(vault: &LocalVault, c: &VaultCaller, b: &ConfirmBody, 
             Actor::Login { username, .. } => super::check_connect_password(vault, username, pw),
             _ => Err(err("bad_method", 400, "connect-password is for a Connect login")),
         },
-        "vault-password" => vault.check_confirm_password(pw, &stamp),
+        super::VAULT_PASSWORD_METHOD => Err(super::vault_password_refused()),
         presence::OWNER_LOGIN_PASSWORD => presence::owner_login_check(vault, &p.action, b.username.as_deref(), pw),
         m => match local_check(&p.action, m, &p.reason, p.secret.as_deref())(&AtomicBool::new(false)) {
             Local::Approved => Ok(()),
@@ -770,7 +770,7 @@ pub(crate) fn strong_enough(action: &str, method: &str, owner_token: bool) -> bo
             method == presence::CONNECT_PASSWORD
         }
     } else {
-        matches!(method, presence::CONNECT_PASSWORD | "vault-password" | presence::LOCAL_AUTH | presence::WINDOWS_HELLO)
+        matches!(method, presence::CONNECT_PASSWORD | presence::OWNER_LOGIN_PASSWORD | presence::LOCAL_AUTH | presence::WINDOWS_HELLO)
     }
 }
 

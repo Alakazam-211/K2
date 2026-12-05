@@ -212,7 +212,7 @@ export function PasswordPromptBlock(): React.JSX.Element | null {
   return (
     <div className="border border-[var(--color-border)] px-3 py-2 space-y-1.5" data-testid="clone-password-prompt">
       <p className="text-[11px] text-[var(--color-text-secondary)]">
-        {prompt.method === 'connect-password' ? 'Your login password' : 'Vault password'} to confirm: {prompt.label}
+        {prompt.method === 'vault-password' ? 'Vault password' : 'Your sign-in password'} to confirm: {prompt.label}
       </p>
       <div className="flex gap-2">
         <Input

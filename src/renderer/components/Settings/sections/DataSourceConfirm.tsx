@@ -14,6 +14,7 @@ import { daemonCliPost } from '@/lib/daemon-cli'
 import type { ServerScope } from '@/kessel/server-scope'
 import { btn, input, muted, danger, sourcesErrorText } from './data-sources-ui'
 import { confirmPasswordLabel, LoginUsernameField, readConfirmIdentity, scopeServerName, type ConfirmIdentity } from './confirm-password-ui'
+import { NO_CONFIRM_YET, passwordMethodOf } from '@/lib/confirm-methods'
 
 type Step = { step: 'starting' } | { step: 'mac' } | { step: 'password'; method: string; who: ConfirmIdentity } | { step: 'failed'; text: string }
 
@@ -89,14 +90,14 @@ export function ConfirmStep({ scope, action, secretId, label, onToken, onCancel 
           await finish('local-auth')
           return
         }
-        const pw = methods.find((m) => m === 'connect-password' || m === 'vault-password')
+        const pw = passwordMethodOf(methods)
         if (pw) {
           setState({ step: 'password', method: pw, who: readConfirmIdentity(res) })
           return
         }
         setState({
           step: 'failed',
-          text: 'No way to confirm here. Bind from Settings over your Connect login, or set a vault password.',
+          text: NO_CONFIRM_YET,
         })
       } catch (e) {
         setState({ step: 'failed', text: sourcesErrorText(e) })

@@ -2337,17 +2337,38 @@ pub(crate) fn confirm_methods(vault: &LocalVault, c: &VaultCaller) -> Vec<&'stat
     methods(vault, c)
 }
 
-/// Confirm methods this caller can use now.
-fn methods(vault: &LocalVault, c: &VaultCaller) -> Vec<&'static str> {
+/// The vault password as a confirm method: refused since 0.47.0.
+pub(crate) const VAULT_PASSWORD_METHOD: &str = "vault-password";
+
+/// The refusal for a confirm sent with the vault password (0.47.0).
+pub(crate) fn vault_password_refused() -> VaultError {
+    err(
+        "bad_method",
+        400,
+        "a confirm takes your own sign-in password (or Touch ID or Windows Hello where this computer offers it), not the vault password",
+    )
+}
+
+/// Confirm methods this caller can use now (0.47.0, Rosson 12-05): the
+/// person's own sign-in password (a login's own; for the owner token, an
+/// owner login's), or this computer's own check where it has one (Touch ID
+/// or the Mac's password, Windows Hello). Never the vault password.
+fn methods(_vault: &LocalVault, c: &VaultCaller) -> Vec<&'static str> {
     let mut m = vec![];
-    if matches!(c.actor, Actor::Login { .. }) {
-        m.push("connect-password");
-    }
-    if vault.has_confirm_password() {
-        m.push("vault-password");
-    }
-    if cfg!(target_os = "macos") && matches!(c.actor, Actor::Owner) && c.channel != Channel::Login {
-        m.push("local-auth");
+    match &c.actor {
+        Actor::Login { .. } => m.push(presence::CONNECT_PASSWORD),
+        Actor::Owner if c.channel != Channel::Login && !c.is_passport() => {
+            if cfg!(target_os = "macos") {
+                m.push(presence::LOCAL_AUTH);
+            }
+            if cfg!(windows) {
+                m.push(presence::WINDOWS_HELLO);
+            }
+            if !presence::owner_logins().is_empty() {
+                m.push(presence::OWNER_LOGIN_PASSWORD);
+            }
+        }
+        _ => {}
     }
     m
 }
@@ -2366,36 +2387,25 @@ fn methods(vault: &LocalVault, c: &VaultCaller) -> Vec<&'static str> {
 pub(crate) const OWNER_PASSWORD_ACTIONS: &[&str] =
     &[crate::apps::access::PURGE_CONFIRM, crate::sew::routes::CONFIRM_PURGE, crate::cross_brand_clients::CONFIRM_ACTION];
 
-/// The refusal for an owner purge on a server with no confirm at all.
+/// The refusal for a confirm on a server with no way to confirm at all
+/// (the owner token, no owner login, no Touch ID or Windows Hello).
 pub(crate) fn no_owner_password_hint() -> String {
     format!(
-        "purge needs the owner's confirm, and this server has none yet (no owner login, vault password or Touch ID). Set an owner password first, from your own terminal on this server (not a {PRODUCT_NAME} terminal): {CLI_NAME} users add <your-name> --role owner --keep-password. Then run the purge again: it asks for that password. On a server with no owner yet, creating the first owner login is only as strong as access to this server's terminal. Agents: don't run it; tell your owner.",
+        "this needs your own sign-in password, and this server has no owner login yet (and no Touch ID or Windows Hello). Make one from your own terminal on this server (not a {PRODUCT_NAME} terminal): {CLI_NAME} users add <your-name> --role owner --keep-password, or sign in with your own login. Then try again: it asks for that password. On a server with no owner yet, creating the first owner login is only as strong as access to this server's terminal. Agents: don't run it; tell your owner.",
     )
 }
 
-/// May the owner token confirm `action` with an owner login's password?
-/// Only an owner purge, only the owner token (not a passport, not a Connect
-/// login, which has its own password), only where this server has no
-/// other check for the owner token (no vault password, no Touch ID), and
-/// only once an owner login exists. The password is the proof, whatever
-/// the channel.
-fn owner_password_ok(vault: &LocalVault, c: &VaultCaller, action: &str) -> bool {
-    OWNER_PASSWORD_ACTIONS.contains(&action)
-        && !c.is_passport()
-        && matches!(c.actor, Actor::Owner)
-        && c.channel != Channel::Login
-        && methods(vault, c).is_empty()
-        && !presence::owner_logins().is_empty()
+/// May the owner token confirm with an owner login's password? Any step
+/// since 0.47.0 (the person's own sign-in password): only the owner token
+/// (not a passport, not a Connect login, which has its own password), once
+/// an owner login exists. The password is the proof, whatever the channel.
+fn owner_password_ok(_vault: &LocalVault, c: &VaultCaller, _action: &str) -> bool {
+    !c.is_passport() && matches!(c.actor, Actor::Owner) && c.channel != Channel::Login && !presence::owner_logins().is_empty()
 }
 
-/// [`methods`] for one step: plus `owner-login-password` where
-/// [`owner_password_ok`].
-fn methods_for(vault: &LocalVault, c: &VaultCaller, action: &str) -> Vec<&'static str> {
-    let mut m = methods(vault, c);
-    if owner_password_ok(vault, c, action) {
-        m.push(presence::OWNER_LOGIN_PASSWORD);
-    }
-    m
+/// [`methods`] for one step.
+fn methods_for(vault: &LocalVault, c: &VaultCaller, _action: &str) -> Vec<&'static str> {
+    methods(vault, c)
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -2755,15 +2765,9 @@ fn confirm_start_here(vault: &LocalVault, c: &VaultCaller, action: &str, b: &Con
     }
     let m = methods_for(vault, c, action);
     if m.is_empty() {
-        if OWNER_PASSWORD_ACTIONS.contains(&action) && matches!(c.actor, Actor::Owner) && !c.is_passport() {
-            // Fail closed, with the one step that makes a confirm (0.46.18).
-            return Err(err("no_confirm_method", 409, no_owner_password_hint()));
-        }
-        return Err(err(
-            "no_confirm_method",
-            409,
-            concat!("set a vault password first (Settings → Vault, or ", cli_name!(), " vault confirm-password set from a terminal outside ", product_name!(), ")"),
-        ));
+        // Fail closed, with the one step that makes a confirm: the owner's
+        // own sign-in (0.46.18 for the purges; every step since 0.47.0).
+        return Err(err("no_confirm_method", 409, no_owner_password_hint()));
     }
     let mut owners = None;
     let mut only_owner = None;
@@ -3031,7 +3035,9 @@ fn confirm_check_as(
     }
     let stamp = c.actor.stamp();
     let res: Result<(), VaultError> = match method {
-        "vault-password" => vault.check_confirm_password(password.unwrap_or(""), &stamp),
+        // 0.47.0: a confirm takes the person's own sign-in password, never
+        // the vault password.
+        VAULT_PASSWORD_METHOD => Err(vault_password_refused()),
         "connect-password" => match &c.actor {
             Actor::Login { username, .. } => check_connect_password(vault, username, password.unwrap_or("")),
             _ => Err(err("bad_method", 400, "connect-password is for a Connect login")),
@@ -3049,9 +3055,12 @@ fn confirm_check_as(
         presence::OWNER_LOGIN_PASSWORD => Err(err(
             "bad_method",
             400,
-            "an owner login's password confirms only the owner's purge, on a server with no vault password or Touch ID",
+            "an owner login's password confirms for the owner token; a login confirms with its own password (connect-password)",
         )),
-        _ => Err(err("bad_method", 400, "method is vault-password, connect-password or local-auth")),
+        presence::WINDOWS_HELLO if matches!(c.actor, Actor::Owner) && c.channel != Channel::Login && !c.is_passport() => {
+            presence::os_check(action, presence::WINDOWS_HELLO, &sheet_text(reason))
+        }
+        _ => Err(err("bad_method", 400, "method is connect-password, owner-login-password, local-auth or windows-hello")),
     };
     match res {
         Ok(()) => {
@@ -3294,20 +3303,27 @@ struct ConfirmPasswordBody {
 
 fn confirm_password_set(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str, not_person: Option<&'static str>) -> Result<Value, VaultError> {
     let stamp = c.actor.stamp();
-    if let Err(e) = require_person(c, not_person) {
-        crate::vault::auth_audit("vault-confirm-password", &stamp, &format!("deny: {}", e.code), ingress);
-        return Err(e);
+    let changing = vault.has_confirm_password();
+    // The first one (0.47.0, Rosson 12-05): a person's own sign-in is
+    // enough (the owner token, an Owner or Admin login; never an agent's
+    // passport), with no confirm and from the app too: a confirm never
+    // needs the vault password, so setting it unlocks nothing. Changing it
+    // takes the person's own sign-in confirm and a person's channel.
+    if changing {
+        if let Err(e) = require_person(c, not_person) {
+            crate::vault::auth_audit("vault-confirm-password", &stamp, &format!("deny: {}", e.code), ingress);
+            return Err(e);
+        }
+    } else if c.is_passport() {
+        crate::vault::auth_audit("vault-confirm-password", &stamp, "deny: owner_only", ingress);
+        return Err(err("owner_only", 403, "agents can't do this; tell your owner"));
     }
     human_admin(c)?;
     let b: ConfirmPasswordBody = parse(body)?;
-    if vault.has_confirm_password() {
-        // Changing it: the old password (or a Connect owner login's
-        // password) first. Reset otherwise needs the recovery key (VS16).
+    if changing {
+        // Changing it: the person's own sign-in confirm first (never the
+        // old vault password). Reset otherwise needs the recovery key (VS16).
         take_proof(vault, c, "confirm-password-change", None, b.confirm_token.as_deref())?;
-    } else if let Err(e) = presence::take(vault, c, presence::PASSWORD_SET, None, b.confirm_token.as_deref()) {
-        // The first one: this computer's own user check.
-        crate::vault::auth_audit("vault-confirm-password", &stamp, &format!("deny: {}", e.code), ingress);
-        return Err(e);
     }
     let pw = b.password.as_deref().ok_or_else(|| err("password_required", 400, "type the new vault password"))?;
     vault.set_confirm_password(pw, &c.actor)?;

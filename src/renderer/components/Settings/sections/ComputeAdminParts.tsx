@@ -34,6 +34,7 @@ import {
 import { touchIdOrPassword } from '@/lib/desktop-words'
 import { confirmPasswordLabel, LoginUsernameField, readConfirmIdentity, type ConfirmIdentity } from './confirm-password-ui'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { NO_CONFIRM_YET, passwordMethodOf } from '@/lib/confirm-methods'
 
 const POLL_MS = 5000
 const muted = 'text-[var(--color-text-muted)]'
@@ -157,13 +158,13 @@ function RequestCard({
         await finish('local-auth')
         return
       }
-      const pw = methods.find((m) => m === 'connect-password' || m === 'vault-password')
+      const pw = passwordMethodOf(methods)
       if (pw) {
         setConfirm({ step: 'password', method: pw, who: readConfirmIdentity(started) })
         return
       }
       setConfirm({ step: 'idle' })
-      setError(`No way to confirm here yet. Set a vault password from a terminal outside ${PRODUCT_NAME}: ${CLI_NAME} vault confirm-password set.`)
+      setError(NO_CONFIRM_YET)
     } catch (e) {
       setConfirm({ step: 'idle' })
       setError(daemonErrorText(e))

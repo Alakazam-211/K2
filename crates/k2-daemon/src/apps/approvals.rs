@@ -1138,22 +1138,18 @@ pub(crate) fn owner_confirm_status() -> J {
     if cfg!(target_os = "macos") {
         return json!({ "available": true, "methods": ["touch-id", "login-password"] });
     }
-    let vault_pw = crate::vault::get().map(|v| v.has_confirm_password()).unwrap_or(false);
+    // 0.47.0: the person's own sign-in password, never the vault password.
     let owner_login = k2_core::connect_users::list_users()
         .map(|u| u.iter().any(|u| !u.disabled && u.role == k2_core::connect_users::Role::Owner))
         .unwrap_or(false);
-    let mut methods = Vec::new();
-    if vault_pw {
-        methods.push("vault-password");
-    }
-    if owner_login {
-        methods.push("connect-password");
-    }
-    let mut v = json!({ "available": vault_pw || owner_login, "methods": methods });
-    if !vault_pw && !owner_login {
-        v["hint"] = json!(
-            concat!("no vault password and no Owner Connect login on this box: App approvals stay held until one is set (", cli_name!(), " vault password set)")
-        );
+    let methods: Vec<&str> = if owner_login { vec!["connect-password"] } else { Vec::new() };
+    let mut v = json!({ "available": owner_login, "methods": methods });
+    if !owner_login {
+        v["hint"] = json!(concat!(
+            "no Owner login on this box yet: make one from a terminal on the server (",
+            cli_name!(),
+            " users add <your-name> --role owner --keep-password), then confirm with its password"
+        ));
     }
     v
 }

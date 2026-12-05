@@ -1002,12 +1002,11 @@ print()' >&2
             [ "$_SC_STATUS" = "200" ] || _vault_fail "$_SC_STATUS" "$_SC_BODY"
             local tok
             if printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("confirmPassword") else 1)'; then
+                # Changing it: your own sign-in confirm first.
                 tok="$(_vault_confirm_token confirm-password-change "" "vault password")" || exit 3
-            else
-                # The first one: this computer's own user check.
-                tok="$(_vault_confirm_token vault-password-set "" "vault password")" || exit 3
+                tokj="$(_with_confirm_token '{}' "$tok")"
             fi
-            tokj="$(_with_confirm_token '{}' "$tok")"
+            # The first one: your sign-in is enough (no confirm).
             local p1="" p2=""
             _k2_read_hidden p1 'New vault password (10+ characters): '
             _k2_read_hidden p2 'Again: '

@@ -34,6 +34,7 @@ import {
   type KeyDoor,
 } from './api-keys-api'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import { NO_CONFIRM_YET, passwordMethodOf } from '@/lib/confirm-methods'
 
 /** The hire-key confirm, in the create form. Touch ID (`local-auth`) exists
  *  only for the owner on a Mac; Linux and Windows confirm with a password
@@ -131,7 +132,7 @@ function useOwnerConfirm(finish: (method: string, password?: string) => Promise<
         await then(token)
         return
       }
-      const pw = methods.find((m) => m === 'connect-password' || m === 'vault-password')
+      const pw = passwordMethodOf(methods)
       if (pw) {
         pending.current = then
         setPwMethod(pw)
@@ -167,7 +168,7 @@ function confirmProblem(confirm: OwnerConfirm, e: unknown): Problem | null {
   if (e instanceof NoConfirmMethod) {
     return {
       what: `${PRODUCT_NAME} can’t confirm it’s you on this computer yet.`,
-      next: `There’s no Touch ID or password to confirm with. Set a vault password from a terminal outside ${PRODUCT_NAME} (${CLI_NAME} vault confirm-password set), then try again.`,
+      next: NO_CONFIRM_YET,
       detail: null,
     }
   }
@@ -193,7 +194,7 @@ function ConfirmStep({ confirm, onSubmit }: { confirm: OwnerConfirm; onSubmit: (
   if (confirm.step !== 'password') return null
   return (
     <Field
-      label={confirm.pwMethod === 'connect-password' ? 'Your login password' : 'Your vault password'}
+      label={confirm.pwMethod === 'vault-password' ? 'Your vault password' : 'Your sign-in password'}
       htmlFor={id}
       hint={`${PRODUCT_NAME} asks because this key can hire agents.`}
     >

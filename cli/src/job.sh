@@ -367,15 +367,19 @@ _vault_confirm_token_plan() {
     methods="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin).get("methods") or []))')"
     text="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("confirmText") or "")')"
     [ -n "$text" ] && echo "You are approving: $text" >&2
-    local m="" ask=""
+    local m="" ask="" login=""
+    login="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("login") or "")')"
     case " $methods " in
-        *" vault-password "*) m="vault-password"; ask='Vault password: ' ;;
-        *" connect-password "*) m="connect-password"; ask='Your K2 Connect password: ' ;;
-        *) echo "no_confirm_method: set a vault password first: k2 vault confirm-password set" >&2; exit 3 ;;
+        *" owner-login-password "*) m="owner-login-password"; ask="Sign-in password for owner login ${login:-?}: " ;;
+        *" connect-password "*) m="connect-password"; ask='Your sign-in password: ' ;;
+        *) echo "no_confirm_method: this needs your own sign-in password, and this server has no owner login yet: k2 users add <your-name> --role owner --keep-password (from your own terminal on this server), or sign in with your own login" >&2; exit 3 ;;
     esac
     local pw=""
     _k2_read_hidden pw "$ask"
-    body="$(printf '%s' "$pw" | python3 -c 'import json,sys; print(json.dumps({"action": sys.argv[1], "method": sys.argv[4], "password": sys.stdin.read(), sys.argv[3]: json.loads(sys.argv[2])}))' "$action" "$plan" "$key" "$m")"
+    body="$(printf '%s' "$pw" | python3 -c 'import json,sys
+o = {"action": sys.argv[1], "method": sys.argv[4], "password": sys.stdin.read(), sys.argv[3]: json.loads(sys.argv[2])}
+if sys.argv[5]: o["username"] = sys.argv[5]
+print(json.dumps(o))' "$action" "$plan" "$key" "$m" "$login")"
     pw=""
     _vault_sock_call POST "confirm/finish" "$body"
     body=""

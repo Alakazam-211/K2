@@ -357,9 +357,9 @@ pub const FIRST_SETUP: &[&str] = &[
 ];
 
 pub const NO_METHOD: &str = concat!(
-    "no_confirm_method: set a vault password first: ",
+    "no_confirm_method: this needs your own sign-in password, and this server has no owner login yet: ",
     k2_client::cli_name!(),
-    " vault confirm-password set"
+    " users add <your-name> --role owner --keep-password (from your own terminal on this server), or sign in with your own login"
 );
 
 /// `_vault_token_out`'s line: a confirm answer with no token in it.
@@ -368,9 +368,9 @@ pub const NO_TOKEN: &str = "no_confirm_token: the confirm answer had no token, s
 /// The setting's name is the one the shell reads (a stored name, not the
 /// brand's).
 pub const NO_PASSWORD_FOR_METHOD: &str = concat!(
-    "no_confirm_method: K2_VAULT_CONFIRM_METHOD=vault-password, but no vault password is set (",
+    "no_confirm_method: a typed confirm takes an owner login's own sign-in password, and this server has no owner login (",
     k2_client::cli_name!(),
-    " vault confirm-password set)"
+    " users add <your-name> --role owner --keep-password)"
 );
 
 /// One field of a 200's JSON, as the shell's one-line Pythons read it
@@ -518,9 +518,9 @@ pub fn confirm_token_with(
         out::stderr_line(&format!("You are approving: {text}"));
     }
     let want_m = env_value(k2_client::env_names::VAULT_CONFIRM_METHOD);
-    if !first_setup && want_m == "vault-password" {
-        if has_word(&methods, "vault-password") {
-            methods = "vault-password".into();
+    if !first_setup && (want_m == "vault-password" || want_m == "password") {
+        if has_word(&methods, "owner-login-password") {
+            methods = "owner-login-password".into();
         } else {
             out::stderr_line(NO_PASSWORD_FOR_METHOD);
             return None;
@@ -616,14 +616,6 @@ pub fn confirm_token_with(
             ("secretId", id()),
             ("method", Value::Str(Text::from("owner-login-password"))),
             ("username", Value::Str(Text::from(login.as_str()))),
-            ("password", text_of_bytes(pw.expose())),
-        ])
-    } else if has_word(&methods, "vault-password") {
-        let pw = prompt::ask_hidden("Vault password: ");
-        object(vec![
-            ("action", a()),
-            ("secretId", id()),
-            ("method", Value::Str(Text::from("vault-password"))),
             ("password", text_of_bytes(pw.expose())),
         ])
     } else {
@@ -920,24 +912,32 @@ pub fn confirm_token_plan(
     if !text.is_empty() {
         out::stderr_line(&format!("You are approving: {text}"));
     }
-    let (method, ask) = if has_word(&methods, "vault-password") {
-        ("vault-password", "Vault password: ")
-    } else if has_word(&methods, "connect-password") {
+    let login = text_field(&v, "login", false);
+    let (method, ask) = if has_word(&methods, "owner-login-password") {
         (
-            "connect-password",
-            concat!("Your ", k2_client::product_name!(), " Connect password: "),
+            "owner-login-password",
+            format!(
+                "Sign-in password for owner login {}: ",
+                if login.is_empty() { "?" } else { login.as_str() }
+            ),
         )
+    } else if has_word(&methods, "connect-password") {
+        ("connect-password", "Your sign-in password: ".to_string())
     } else {
         out::stderr_line(NO_METHOD);
         return None;
     };
-    let pw = prompt::ask_hidden(ask);
-    let finish = object(vec![
+    let pw = prompt::ask_hidden(&ask);
+    let mut fields = vec![
         ("action", Value::Str(Text::from(action))),
         ("method", Value::Str(Text::from(method))),
         ("password", text_of_bytes(pw.expose())),
         (key, plan_v),
-    ]);
+    ];
+    if !login.is_empty() {
+        fields.push(("username", Value::Str(Text::from(login.as_str()))));
+    }
+    let finish = object(fields);
     drop(pw);
     let body = Secret::new(dumps(&finish).into_bytes());
     drop(finish);

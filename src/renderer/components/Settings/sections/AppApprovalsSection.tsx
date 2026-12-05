@@ -50,6 +50,7 @@ import { AccessSheet, DIALOG_FIELD, Field } from './AccessDialogs'
 import { AppMonogram, StatusDot, type DotTone } from './apps-ui'
 import { confirmPasswordLabel, LoginUsernameField, readConfirmIdentity, scopeServerName, type ConfirmIdentity } from './confirm-password-ui'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { NO_CONFIRM_YET, passwordMethodOf } from '@/lib/confirm-methods'
 
 export const APP_APPROVALS_MANIFEST: SettingEntry[] = [
   {
@@ -63,7 +64,7 @@ export const APP_APPROVALS_MANIFEST: SettingEntry[] = [
 
 const DENY_MAX = 500
 const NO_CONFIRM_HINT =
-  `You can’t approve yet: this server has no way to confirm it’s you. Set a vault password on the Vault page, then come back. An owner or admin can also approve from their own ${PRODUCT_NAME} Connect login, with its password.`
+  `You can’t approve yet. ${NO_CONFIRM_YET}`
 /** A login that may read and deny but not approve (a Member). */
 const APPROVERS_ONLY_HINT = 'Only the server’s owner or an admin approves App requests.'
 
@@ -408,7 +409,7 @@ function RequestCard({
   const [badPassword, setBadPassword] = useState(false)
   const [note, setNote] = useState('')
   const [who, setWho] = useState<ConfirmIdentity>(identity ?? {})
-  const pwFirst = methods.includes('local-auth') ? undefined : methods.find((m) => m === 'connect-password' || m === 'vault-password')
+  const pwFirst = methods.includes('local-auth') ? undefined : passwordMethodOf(methods)
   const firstStep = (): ConfirmStep => (pwFirst ? { step: 'password', method: pwFirst, started: false } : { step: 'review' })
   const pwRef = useRef<HTMLInputElement>(null)
   const [hasPw, setHasPw] = useState(false)
@@ -457,7 +458,7 @@ function RequestCard({
         await finish('local-auth')
         return
       }
-      const pw = methods.find((m) => m === 'connect-password' || m === 'vault-password')
+      const pw = passwordMethodOf(methods)
       if (pw) {
         setConfirm({ step: 'password', method: pw, started: true })
         return

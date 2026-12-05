@@ -10,6 +10,7 @@ import { AccessSheet, ConfirmSheet, CopyLine, DIALOG_FIELD, DIALOG_LABEL, DIALOG
 import { finishSewConfirm, sewStateChip, startSewConfirm, type SewConfirmAction, type SewFailure } from './sew-api'
 import { confirmPasswordLabel, LoginUsernameField, type ConfirmIdentity } from './confirm-password-ui'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { NO_CONFIRM_YET, passwordMethodOf } from '@/lib/confirm-methods'
 
 export const muted = 'text-[var(--color-text-muted)]'
 export const secondary = 'text-[var(--color-text-secondary)]'
@@ -217,12 +218,12 @@ export function usePersonConfirm(): {
               resolve(token)
               return
             }
-            const pw = methods.find((m) => m === 'connect-password' || m === 'vault-password')
+            const pw = passwordMethodOf(methods)
             if (pw) {
               setState({ step: 'password', method: pw, who })
               return
             }
-            throw new Error(`This server has no way to confirm it’s you yet. Set a vault password from a terminal outside ${PRODUCT_NAME} first`)
+            throw new Error(NO_CONFIRM_YET)
           } catch (e) {
             setState({ step: 'idle' })
             pending.current = null
@@ -272,7 +273,7 @@ export function usePersonConfirm(): {
     ui = (
       <AccessSheet
         title="Confirm it’s you"
-        intro={`${PRODUCT_NAME} asks for ${method === 'connect-password' ? 'your sign-in password for this server' : 'your vault password'} before this step.`}
+        intro={`${PRODUCT_NAME} asks for ${method === 'vault-password' ? 'your vault password' : 'your sign-in password for this server'} before this step.`}
         onClose={cancel}
         testId="sew-person-confirm"
         footer={

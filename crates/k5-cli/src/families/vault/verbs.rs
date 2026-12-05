@@ -1091,17 +1091,21 @@ fn verb(ctx: &mut Ctx, sub: &str, rest: &[&str]) -> Result<Exit, Exit> {
                     false
                 }
             };
-            let action = if has {
-                "confirm-password-change"
+            // Changing it: your own sign-in confirm first. The first one:
+            // your sign-in is enough, no confirm (0.47.0).
+            let tokj = if has {
+                let Some(tok) = confirm::confirm_token(
+                    &mut ctx.confirm(),
+                    "confirm-password-change",
+                    "",
+                    "vault password",
+                ) else {
+                    return Err(Exit::Refused);
+                };
+                confirm::with_confirm_token("{}", &tok, None).unwrap_or_default()
             } else {
-                "vault-password-set"
+                "{}".to_string()
             };
-            let Some(tok) =
-                confirm::confirm_token(&mut ctx.confirm(), action, "", "vault password")
-            else {
-                return Err(Exit::Refused);
-            };
-            let tokj = confirm::with_confirm_token("{}", &tok, None).unwrap_or_default();
             let p1 = prompt::ask_hidden("New vault password (10+ characters): ");
             let p2 = prompt::ask_hidden("Again: ");
             if p1.is_empty() || p1 != p2 {

@@ -766,7 +766,7 @@ pub(super) fn owner_login_check(vault: &LocalVault, action: &str, username: Opti
 }
 
 /// Run this computer's own prompt for `action`.
-fn os_check(action: &str, method: &str, shown: &str) -> Result<(), VaultError> {
+pub(super) fn os_check(action: &str, method: &str, shown: &str) -> Result<(), VaultError> {
     #[cfg(test)]
     {
         let _ = (action, method);

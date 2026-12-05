@@ -427,10 +427,10 @@ def confirm(side, action, secret_id, label):
             body["phoneRequest"], wait = req, 330
     elif "connect-password" in methods:
         body.update(method="connect-password", password=password("Your password on %s (%s): " % (side[1], label)))
-    elif "vault-password" in methods:
-        body.update(method="vault-password", password=password("Vault password (%s): " % label))
+    elif "owner-login-password" in methods:
+        body.update(method="owner-login-password", password=password("Sign-in password for your owner login (%s): " % label))
     else:
-        raise Fail("no_confirm_method", "set a vault password first: k2 vault confirm-password set (from a terminal outside K2)", 3)
+        raise Fail("no_confirm_method", "this needs your own sign-in password, and this server has no owner login yet: k2 users add <your-name> --role owner --keep-password (from your own terminal on this server)", 3)
     if local:
         tok = finish_or_phone(started, {"action": action, "secretId": secret_id, "label": label}, body, wait)["token"]
     else:
@@ -490,10 +490,10 @@ def carry_confirm_call(side, ask, pv, proposal=None):
             req = None if proposal else phone_card(started, {"action": "clone-carry", "clonePlan": ask})
             if req:
                 body["phoneRequest"], wait = req, 330
-        elif "vault-password" in methods:
-            body.update(method="vault-password", password=password("Vault password (%s): " % reason))
+        elif "owner-login-password" in methods:
+            body.update(method="owner-login-password", password=password("Sign-in password for your owner login (%s): " % reason))
         else:
-            raise Fail("no_confirm_method", "set a vault password first: k2 vault confirm-password set (from a terminal outside K2)", 3)
+            raise Fail("no_confirm_method", "this needs your own sign-in password, and this server has no owner login yet: k2 users add <your-name> --role owner --keep-password (from your own terminal on this server)", 3)
         r = finish_or_phone(started, {"action": "clone-carry", "clonePlan": ask}, body, wait)
         body.pop("password", None)
         return r
@@ -504,10 +504,10 @@ def carry_confirm_call(side, ask, pv, proposal=None):
         body["proposal"] = proposal
     if "connect-password" in methods:
         body.update(method="connect-password", password=password("Your password on %s (%s): " % (side[1], reason)))
-    elif "vault-password" in methods:
-        body.update(method="vault-password", password=password("Vault password on %s (%s): " % (side[1], reason)))
+    elif "owner-login-password" in methods:
+        body.update(method="owner-login-password", password=password("Sign-in password for your owner login on %s (%s): " % (side[1], reason)))
     else:
-        raise Fail("no_confirm_method", "%s offers no password confirm for you (an Owner or Admin login, or a vault password, is needed)" % side[1], 3)
+        raise Fail("no_confirm_method", "%s offers no password confirm for you (an Owner or Admin login is needed)" % side[1], 3)
     r = call(side, "POST", "/cli/clone/vault/confirm", body)
     body.pop("password", None)
     return r

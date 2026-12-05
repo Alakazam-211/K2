@@ -559,9 +559,8 @@ impl Engine {
         Stop::fail(
             "no_confirm_method",
             format!(
-                "set a vault password first: {} vault confirm-password set (from a terminal outside {})",
-                cli_name!(),
-                product_name!()
+                "this needs your own sign-in password, and this server has no owner login yet: {} users add <your-name> --role owner --keep-password (from your own terminal on this server)",
+                cli_name!()
             ),
             3,
         )
@@ -597,9 +596,9 @@ impl Engine {
         } else if py_in("connect-password", &methods)? {
             set(&mut body, "method", s("connect-password"));
             Some(self.password(&format!("Your password on {} ({label}): ", self.local_url))?)
-        } else if py_in("vault-password", &methods)? {
-            set(&mut body, "method", s("vault-password"));
-            Some(self.password(&format!("Vault password ({label}): "))?)
+        } else if py_in("owner-login-password", &methods)? {
+            set(&mut body, "method", s("owner-login-password"));
+            Some(self.password(&format!("Sign-in password for your owner login ({label}): "))?)
         } else {
             return Err(Self::no_method_local());
         };
@@ -811,9 +810,9 @@ impl Engine {
                     }
                 }
                 None
-            } else if py_in("vault-password", &methods)? {
-                set(&mut body, "method", s("vault-password"));
-                Some(self.password(&format!("Vault password ({reason}): "))?)
+            } else if py_in("owner-login-password", &methods)? {
+                set(&mut body, "method", s("owner-login-password"));
+                Some(self.password(&format!("Sign-in password for your owner login ({reason}): "))?)
             } else {
                 return Err(Self::no_method_local());
             };
@@ -830,14 +829,14 @@ impl Engine {
             set(&mut body, "method", s("connect-password"));
             let pw = self.password(&format!("Your password on {url} ({reason}): "))?;
             with_password(&body, &pw)
-        } else if py_in("vault-password", &methods)? {
-            set(&mut body, "method", s("vault-password"));
-            let pw = self.password(&format!("Vault password on {url} ({reason}): "))?;
+        } else if py_in("owner-login-password", &methods)? {
+            set(&mut body, "method", s("owner-login-password"));
+            let pw = self.password(&format!("Sign-in password for your owner login on {url} ({reason}): "))?;
             with_password(&body, &pw)
         } else {
             return Err(Stop::fail(
                 "no_confirm_method",
-                format!("{url} offers no password confirm for you (an Owner or Admin login, or a vault password, is needed)"),
+                format!("{url} offers no password confirm for you (an Owner or Admin login is needed)"),
                 3,
             ));
         };

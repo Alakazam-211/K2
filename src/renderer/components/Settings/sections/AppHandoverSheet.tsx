@@ -20,6 +20,7 @@ import { vaultApi } from './vault-api'
 import { SettingDropdown } from '../controls/SettingControls'
 import { AccessSheet, DIALOG_FIELD, DIALOG_LABEL, DIALOG_MUTED, Field } from './AccessDialogs'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { NO_CONFIRM_YET, passwordMethodOf } from '@/lib/confirm-methods'
 
 type Step =
   | { kind: 'pick' }
@@ -96,12 +97,12 @@ export function AppHandoverSheet({
         await onDone(`${appId} is handed over. You can undo it for 72 hours.`)
         return
       }
-      const pw = methods.find((m) => m === 'connect-password' || m === 'vault-password')
+      const pw = passwordMethodOf(methods)
       if (pw) {
         setStep({ kind: 'password', request, method: pw })
         return
       }
-      setError('there is no way to confirm it’s you on this server yet. Set a vault password on the Vault page; the request waits in App Approvals')
+      setError(`${NO_CONFIRM_YET} The request waits in App Approvals.`)
     } catch (e) {
       setError(daemonErrorText(e))
       if (to) await loadPlan(to, opts, true)

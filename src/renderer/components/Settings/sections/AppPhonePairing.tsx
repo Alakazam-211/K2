@@ -26,13 +26,14 @@ import {
 } from './app-pairing-api'
 import { confirmWays } from '@/lib/desktop-words'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { NO_CONFIRM_YET, passwordMethodOf } from '@/lib/confirm-methods'
 
 const muted = 'type-hint text-[var(--color-text-muted)]'
 const secondary = 'type-hint text-[var(--color-text-secondary)]'
 const field = 'w-full type-control font-mono'
 
 const NO_CONFIRM_HINT =
-  'This server has no way to confirm it’s you yet, so the phone apps can’t be set. Set a vault password on the Vault page, then try again.'
+  `The phone apps can’t be set yet. ${NO_CONFIRM_YET}`
 
 type Confirm = { step: 'idle' } | { step: 'starting' } | { step: 'mac' } | { step: 'password'; method: string }
 
@@ -112,7 +113,7 @@ export function AppPhonePairing({ app }: { app: string }): React.JSX.Element {
         await finish('local-auth')
         return
       }
-      const pw = methods.find((m) => m === 'connect-password' || m === 'vault-password')
+      const pw = passwordMethodOf(methods)
       if (pw) {
         setConfirm({ step: 'password', method: pw })
         return

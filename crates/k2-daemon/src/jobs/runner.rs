@@ -204,7 +204,7 @@ pub fn job_path(daemon_path: Option<&str>, home: Option<&Path>) -> String {
 }
 
 /// Windows: `;`-separated (`:` is in every drive letter). The CLI's homes
-/// first (`%LOCALAPPDATA%\K2\cli`, where Install CLI puts `k2`, and
+/// first (`%LOCALAPPDATA%\<product>\cli`, where Install CLI puts the command, and
 /// `~\.local\bin`), then the daemon's PATH, then the system folders.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn job_path_windows(daemon_path: Option<&str>, home: Option<&Path>, local_app_data: Option<&str>, system_root: Option<&str>) -> String {
@@ -215,7 +215,7 @@ fn job_path_windows(daemon_path: Option<&str>, home: Option<&Path>, local_app_da
         }
     };
     if let Some(l) = local_app_data {
-        add(format!(r"{l}\K2\cli"));
+        add(format!(r"{l}\{}\cli", k2_core::brand::PRODUCT_NAME));
     }
     if let Some(h) = home {
         add(format!(r"{}\.local\bin", h.display()));
@@ -706,7 +706,7 @@ mod tests {
             Some(r"C:\WINDOWS"),
         );
         let parts: Vec<&str> = p.split(';').collect();
-        assert_eq!(parts[0], r"C:\Users\a\AppData\Local\K2\cli");
+        assert_eq!(parts[0], format!(r"C:\Users\a\AppData\Local\{}\cli", k2_core::brand::PRODUCT_NAME));
         assert_eq!(parts[1], r"C:\Users\a\.local\bin");
         assert_eq!(parts[2], r"C:\Program Files\nodejs", "drive letters survive: {p}");
         assert_eq!(parts.iter().filter(|x| x.eq_ignore_ascii_case(r"C:\WINDOWS\System32")).count(), 1, "{p}");

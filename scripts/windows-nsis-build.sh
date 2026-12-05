@@ -72,7 +72,7 @@ k2rn_load "$PROJECT_DIR" "$VERSION" || exit 1
 INSTALLER_NAME="$K2RN_SETUP_EXE"
 SETUP_EXE_ARG=""
 if [ "$K2RN_BRAND_ID" != k2 ]; then
-    SETUP_EXE_ARG=" -SetupExe ${K2RN_SETUP_EXE}"
+    SETUP_EXE_ARG=" -Brand ${K2RN_BRAND_ID} -SetupExe ${K2RN_SETUP_EXE}"
 fi
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=20 -o ServerAliveInterval=30 -o ServerAliveCountMax=240)
 SCP=(scp -q -o BatchMode=yes -o ConnectTimeout=60)

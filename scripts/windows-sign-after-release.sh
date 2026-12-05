@@ -38,7 +38,14 @@ PROJECT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 source "$PROJECT_DIR/scripts/lib/release-repo.sh"
 RELEASE_REPO="${K2_RELEASE_REPO:-$K2_RELEASE_REPO_DEFAULT}"
 TAG="v${VERSION}"
-WIN_ASSET="K2_${VERSION}_x64-setup.exe"
+# The setup's name from the brand (K2_<v>_x64-setup.exe for k2, K5_... for k5):
+# release.sh exports K2RN_SETUP_EXE; run by hand, the brand file says it.
+if [ -z "${K2RN_SETUP_EXE:-}" ]; then
+    # shellcheck source=lib/release-names.sh
+    source "$PROJECT_DIR/scripts/lib/release-names.sh"
+    k2rn_load "$PROJECT_DIR" "$VERSION" || exit 1
+fi
+WIN_ASSET="$K2RN_SETUP_EXE"
 SETUP="${2:-$PROJECT_DIR/dist-windows/$WIN_ASSET}"
 SUMS="$(dirname "$SETUP")/SHA256SUMS-windows-x86_64.txt"
 # The Windows (Alpha) notes' "Known issues", per version (public text: no
@@ -181,7 +188,7 @@ if gh release view "$TAG" --repo "$RELEASE_REPO" --json body --jq .body > "$note
             else
                 SIGN_NOTE="It is not code-signed yet, so Windows SmartScreen will ask before it runs."
             fi
-            printf '\n\n### Windows (Alpha)\n\n`K2_%s_x64-setup.exe` is an Alpha build for Windows 10/11 (x64). %s\n' "$VERSION" "$SIGN_NOTE"
+            printf '\n\n### Windows (Alpha)\n\n`%s` is an Alpha build for Windows 10/11 (x64). %s\n' "$WIN_ASSET" "$SIGN_NOTE"
             if [ "${#KNOWN_ISSUES[@]}" -gt 0 ]; then
                 printf '\n**Known issues**\n\n'
                 printf -- '- %s\n' "${KNOWN_ISSUES[@]}"

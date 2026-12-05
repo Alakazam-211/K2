@@ -429,6 +429,9 @@ fi
 source "$PROJECT_DIR/scripts/lib/release-names.sh"
 k2rn_load "$PROJECT_DIR" "$VERSION" || exit 1
 k2rn_release_check || exit 1
+# The Windows scripts (windows-nsis-build.sh, windows-patch-latest-json.sh) take the
+# setup's name from here rather than reading the brand again.
+export K2RN_SETUP_EXE K2RN_BRAND_ID
 if [ "$K2RN_BRAND_ID" != k2 ]; then
     echo "Brand ${K2RN_BRAND_ID} (${K2RN_BRAND_DIR}): ${K2RN_APP} (${K2RN_BUNDLE_ID}), ${K2RN_APP_TARBALL}, ${K2RN_DMG}, ${K2RN_APP_MANIFEST}"
 fi
@@ -2554,7 +2557,7 @@ if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         fi
         if gh release view "$TAG" --repo "$RELEASE_REPO" --json body --jq .body > "$WIN_NOTES"; then
             if ! grep -q "Windows (Alpha)" "$WIN_NOTES"; then
-                printf '\n\n### Windows (Alpha)\n\n`K2_%s_x64-setup.exe` is an Alpha build for Windows 10/11 (x64). %s\n' "$VERSION" "$WIN_SIGN_NOTE" >> "$WIN_NOTES"
+                printf '\n\n### Windows (Alpha)\n\n`%s` is an Alpha build for Windows 10/11 (x64). %s\n' "$K2RN_SETUP_EXE" "$WIN_SIGN_NOTE" >> "$WIN_NOTES"
                 gh release edit "$TAG" --repo "$RELEASE_REPO" --notes-file "$WIN_NOTES" ${GH_LATEST_FLAG[@]+"${GH_LATEST_FLAG[@]}"} \
                     || echo "  WARNING: could not add the Windows (Alpha) note to ${TAG}'s release notes." >&2
             fi
@@ -2959,7 +2962,7 @@ echo "  Release ${TAG} complete!"
 echo "  https://github.com/${RELEASE_REPO}/releases/tag/${TAG}"
 fi
 [ -n "$VERIFY_FAILED" ] && echo "  ⚠  UPDATER MANIFEST CHECK FAILED — see Step 10 above (updater may 'Could not fetch a valid release JSON' until it clears)"
-[ -n "$WIN_PATCH_FAILED" ] && echo "  ⚠  WINDOWS latest.json NOT PATCHED — bash scripts/windows-patch-latest-json.sh ${VERSION} dist-windows/K2_${VERSION}_x64-setup.exe"
+[ -n "$WIN_PATCH_FAILED" ] && echo "  ⚠  WINDOWS latest.json NOT PATCHED — bash scripts/windows-patch-latest-json.sh ${VERSION} dist-windows/${K2RN_SETUP_EXE}"
 [ -n "$U2_VERIFY_FAILED" ] && echo "  ⚠  U2 OR U1 SIGNATURES MISSING OR BAD IN THE PUBLISHED MANIFESTS — some installs can't update (Step 10)"
 [ -n "$DAEMON_SIGN_FAILED" ] && echo "  ⚠  LINUX DAEMONS NOT SIGNED — bash scripts/sign-daemon.sh ${DAEMON_SIGN_ARGS[*]}"
 [ -n "$ROOT_HELPER_SIGN_FAILED" ] && echo "  ⚠  ROOT HELPER NOT SIGNED — bash scripts/sign-root-helper.sh ${VERSION}"

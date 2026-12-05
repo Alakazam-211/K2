@@ -122,9 +122,16 @@ FunctionEnd
   RMDir "${DIR}"
 !macroend
 
+; The apps and the k2.exe / k5.exe commands are stopped WITHOUT /T: K2 0.46.20 runs
+; this setup as its child (Download K5), and K5's updater runs the next one as the
+; app's, so /T on k2.exe or the app would kill this setup itself. Their own children
+; are the daemon's tree (stopped with /T below) and WebView2, which ends with its host.
+; K2's uninstaller, run from POSTINSTALL, still says /T on k2.exe: by then no k2.exe
+; is running, so it reaches nothing of ours.
 !macro K5_KILL_ALL
-  ExecShellWait "open" "taskkill.exe" "/F /IM k2.exe /T" SW_HIDE
-  ExecShellWait "open" "taskkill.exe" "/F /IM k5.exe /T" SW_HIDE
+  ExecShellWait "open" "taskkill.exe" "/F /IM k2.exe" SW_HIDE
+  ExecShellWait "open" "taskkill.exe" "/F /IM k5.exe" SW_HIDE
+  ExecShellWait "open" "taskkill.exe" "/F /IM ${MAINBINARYNAME}.exe" SW_HIDE
   ExecShellWait "open" "taskkill.exe" "/F /IM k2-daemon.exe /T" SW_HIDE
   ExecShellWait "open" "taskkill.exe" "/F /IM frpc.exe /T" SW_HIDE
   ExecShellWait "open" "taskkill.exe" "/F /IM k2-export.exe /T" SW_HIDE

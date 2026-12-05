@@ -632,9 +632,11 @@ pub fn classify_install_kind(exe: Option<&std::path::Path>) -> &'static str {
     "standalone"
 }
 
-/// The K2 app (`k2.exe`) sits in the same folder as `exe`.
+/// The desktop app sits in the same folder as `exe`: K2's `k2.exe`, or any brand's
+/// install, which Tauri's NSIS installer always gives an `uninstall.exe` there (the
+/// app's program is named by the brand: K5's is `k5-app.exe`).
 fn is_beside_windows_app(exe: &std::path::Path) -> bool {
-    exe.parent().is_some_and(|dir| dir.join("k2.exe").is_file())
+    exe.parent().is_some_and(|dir| dir.join("k2.exe").is_file() || dir.join("uninstall.exe").is_file())
 }
 
 /// `installKind` of a package-manager install (0.46.3).

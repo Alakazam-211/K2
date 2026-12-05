@@ -134,6 +134,20 @@ $Stem = $Product.Replace(' ', '.')
 if ($Stem -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._-]*$') { Fail "the product name '$Product' ($brandFile) can't name a release file" }
 $SetupName = "${Stem}_${Version}_x64-setup.exe"
 if ($SetupExe -and $SetupExe -ne $SetupName) { Fail "-SetupExe $SetupExe, but the brand names the setup $SetupName" }
+# The app's program. k2: k2.exe, as always (cargo bin k2, no mainBinaryName). Another
+# brand: its [package] gui_binary (k5-app for k5), Tauri's mainBinaryName, so the app is
+# never confused with the k5.exe / k2.exe commands the CLI install puts in bin, and the
+# installer's and K2's taskkills name one or the other.
+$GuiBinary = 'k2'
+if ($Brand -ne 'k2') {
+    $inPackage = $false
+    foreach ($line in Get-Content $brandFile) {
+        if ($line -match '^\s*\[([^\]]+)\]') { $inPackage = ($Matches[1] -eq 'package'); continue }
+        if ($inPackage -and $line -match '^gui_binary = "([a-z][a-z0-9-]*)"\s*$') { $GuiBinary = $Matches[1] }
+    }
+    if ($GuiBinary -eq 'k2') { Fail "$brandFile has no [package] gui_binary (the app's program name)" }
+}
+$MainExe = "$GuiBinary.exe"
 
 Stop-EarlierBuild
 $self = Get-CimInstance Win32_Process -Filter "ProcessId = $PID"
@@ -186,11 +200,31 @@ foreach ($side in 'k2-daemon', 'k2-export', 'k2-deckrender', 'k2-scenerender') {
     # Tauri externalBin: binaries/<name>-<triple>.exe, installed as <name>.exe.
     Copy-Item -Force $exe (Join-Path $bin "$side-$Triple.exe")
 }
-# k5: the k5 command's program too, and the k5 installer's Tauri overlay.
+# Another brand: the app's identity from the brand file (scripts/brand-values.mjs tauri:
+# product, identifier, the updater's feed and keys, the shell CLI's copy), then the
+# Windows file again (the overlay carries app.windows, and a JSON merge patch replaces a
+# list whole: without it a K5 build gets native frames over our own title bar), then the
+# k5 installer's overlay (its externalBin list with k5-cli, its hooks: after the Windows
+# file, whose lists it replaces), then the app's program name. k2: none of it.
 $configs = @()
 if ($k5Dir) {
+    $brandConf = Join-Path $Temp 'k2-nsis-brand.json'
+    Run 'brand overlay' { bun scripts/brand-values.mjs tauri --out $brandConf }
+    $overlay = Get-Content -Raw $brandConf | ConvertFrom-Json
+    if ($overlay.productName -ne $Product) { Fail "the brand overlay names the product '$($overlay.productName)', the brand file '$Product'" }
+    # The release override empties beforeBuildCommand (vite ran above), so the brand's copy
+    # of the shell CLI, which the overlay's command writes first, is written here.
+    $before = [string]$overlay.build.beforeBuildCommand
+    if ($before -notmatch '^bash (scripts/build-cli\.sh) --brand ([a-z0-9-]+) --out (\S+) && ') { Fail "the brand overlay's beforeBuildCommand doesn't start with the shell CLI's copy: $before" }
+    $cliArgs = @($Matches[1], '--brand', $Matches[2], '--out', $Matches[3])
+    $gitBash = 'C:\Program Files\Git\bin\bash.exe'
+    if (-not (Test-Path -LiteralPath $gitBash)) { Fail "no Git Bash at $gitBash (the brand's shell CLI copy needs it)" }
+    Run "brand shell CLI ($($Matches[3]))" { & $gitBash @cliArgs }
     Run 'k5 stage' { & (Join-Path $k5Dir 'stage.ps1') -Target $Target -Bin $bin -Triple $Triple -Version $Version }
-    $configs += @('--config', (Join-Path $k5Dir 'tauri.conf.json'))
+    $mainConf = Join-Path $Temp 'k2-nsis-main-binary.json'
+    [IO.File]::WriteAllText($mainConf, (@{ mainBinaryName = $GuiBinary } | ConvertTo-Json))
+    $configs += @('--config', $brandConf, '--config', (Join-Path $Tree 'src-tauri\tauri.windows.conf.json'),
+        '--config', (Join-Path $k5Dir 'tauri.conf.json'), '--config', $mainConf)
 }
 foreach ($c in $ExtraConfig) { $configs += @('--config', $c) }
 
@@ -200,8 +234,10 @@ $override = Join-Path $Temp 'k2-nsis-build-override.json'
 # Tauri signs k2.exe in place, and cargo doesn't relink a file it thinks is fresh. So
 # a re-run could hand an already-signed k2.exe to the signer (refused), or put an
 # earlier run's signature in an unsigned build. Always start from a fresh link.
-$mainExe = Join-Path $Target 'release\k2.exe'
-if (Test-Path -LiteralPath $mainExe) { Remove-Item -LiteralPath $mainExe -Force }
+foreach ($m in @('k2.exe', $MainExe) | Select-Object -Unique) {
+    $mainExe = Join-Path $Target "release\$m"
+    if (Test-Path -LiteralPath $mainExe) { Remove-Item -LiteralPath $mainExe -Force }
+}
 
 $config = @{ build = @{ beforeBuildCommand = '' } }
 if ($Sign) {
@@ -218,7 +254,9 @@ if ($Sign) {
 # The release override goes last, so no brand overlay can drop the sign command.
 Run 'tauri build nsis' { bunx tauri build --bundles nsis @configs --config $override }
 
-foreach ($peer in 'k2.exe', 'k2-daemon.exe', 'frpc.exe', 'k2-export.exe', 'k2-deckrender.exe', 'k2-scenerender.exe') {
+$peers = @($MainExe, 'k2-daemon.exe', 'frpc.exe', 'k2-export.exe', 'k2-deckrender.exe', 'k2-scenerender.exe')
+if ($k5Dir) { $peers += 'k5-cli.exe' }
+foreach ($peer in $peers) {
     if (-not (Test-Path (Join-Path $Target "release\$peer"))) { Fail "$peer missing from $Target\release after tauri build" }
 }
 if (-not (Test-Path $setup)) {

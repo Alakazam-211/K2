@@ -37,8 +37,15 @@ if [ -z "$VERSION" ]; then
     exit 1
 fi
 
+# The setup's name from the brand (K2_<v>_x64-setup.exe for k2, K5_... for k5):
+# release.sh exports K2RN_SETUP_EXE; run by hand, the brand file says it.
+if [ -z "${K2RN_SETUP_EXE:-}" ]; then
+    # shellcheck source=lib/release-names.sh
+    source "$PROJECT_DIR/scripts/lib/release-names.sh"
+    k2rn_load "$PROJECT_DIR" "$VERSION" || exit 1
+fi
 if [ -z "$SETUP" ]; then
-    SETUP="$PROJECT_DIR/dist-windows/K2_${VERSION}_x64-setup.exe"
+    SETUP="$PROJECT_DIR/dist-windows/$K2RN_SETUP_EXE"
 fi
 if [ ! -f "$SETUP" ]; then
     echo "ERROR: setup not found: $SETUP" >&2
@@ -54,7 +61,7 @@ cleanup() { rm -rf "$STAGE"; }
 trap cleanup EXIT
 
 cp "$SETUP" "$STAGE/setup.exe"
-WIN_ASSET="K2_${VERSION}_x64-setup.exe"
+WIN_ASSET="$K2RN_SETUP_EXE"
 SIGNED_DIR="$PROJECT_DIR/dist-windows/.signed-$VERSION"
 if [ "$STAGE_MODE" = --from-signed ]; then
     # The signatures --sign-only made, for exactly these bytes.
@@ -85,7 +92,7 @@ if [ ! -f "$STAGE/setup.exe.sig" ]; then
     exit 1
 fi
 SIG_CONTENT="$(tr -d '\n\r' < "$STAGE/setup.exe.sig")"
-SETUP_URL="https://github.com/${RELEASE_REPO}/releases/download/${TAG}/K2_${VERSION}_x64-setup.exe"
+SETUP_URL="https://github.com/${RELEASE_REPO}/releases/download/${TAG}/${WIN_ASSET}"
 
 # This release's own latest.json, never the `latest` alias: patching some
 # other release's manifest and stamping this version on it would publish a
@@ -117,6 +124,6 @@ gh release upload "$TAG" "$STAGE/latest.json" \
 # Also keep a local copy next to the setup for auditing
 mkdir -p "$PROJECT_DIR/dist-windows"
 cp "$STAGE/latest.json" "$PROJECT_DIR/dist-windows/latest.json"
-cp "$STAGE/setup.exe.sig" "$PROJECT_DIR/dist-windows/K2_${VERSION}_x64-setup.exe.sig"
+cp "$STAGE/setup.exe.sig" "$PROJECT_DIR/dist-windows/${WIN_ASSET}.sig"
 
 echo "OK: latest.json now includes windows-x86_64 → $SETUP_URL"

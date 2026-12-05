@@ -52,9 +52,8 @@
 #       k2rn_load and skips the update steps when K2RN_UPDATES is 0);
 #       a brand other than k2 must not carry K2's bundle id (K5 is a new
 #       app, Rosson 2026-11-17), and, until the K5 debut lanes land, a real
-#       (not dry) release under it needs K2_RELEASE_ALLOW_BRAND=<brand id>
-#       and K2_SKIP_WINDOWS_NSIS=1 (the Windows build still names
-#       K2_<v>_x64-setup.exe: lane L7 / C6).
+#       (not dry) release under it needs K2_RELEASE_ALLOW_BRAND=<brand id>.
+#       Windows builds under the brand (-Brand, -SetupExe: lane L7 / E1).
 #
 # The file-name form of the product: a space becomes "." (what GitHub does
 # to an uploaded file's name, so the asset is called what the file was);
@@ -216,14 +215,6 @@ k2rn_release_check() {
     fi
     if [ "${K2_RELEASE_DRY:-0}" != 1 ] && [ "${K2_RELEASE_ALLOW_BRAND:-}" != "$K2RN_BRAND_ID" ]; then
         echo "FATAL: a release under brand $K2RN_BRAND_ID is dark until the K5 debut lanes land: rehearse it (--dry-run), or set K2_RELEASE_ALLOW_BRAND=$K2RN_BRAND_ID to publish one on purpose" >&2
-        return 1
-    fi
-    # Removed at the merge with k5-l7-windows: its build-nsis-release.ps1
-    # names the setup from the brand (-SetupExe, which windows-nsis-build.sh
-    # passes for any brand but k2). windows-patch-latest-json.sh and
-    # windows-sign-after-release.sh must take K2RN_SETUP_EXE too by then.
-    if [ "${K2_SKIP_WINDOWS_NSIS:-0}" != 1 ]; then
-        echo "FATAL: brand $K2RN_BRAND_ID: the Windows build still names K2_<v>_x64-setup.exe (lane L7 / C6); set K2_SKIP_WINDOWS_NSIS=1" >&2
         return 1
     fi
     return 0

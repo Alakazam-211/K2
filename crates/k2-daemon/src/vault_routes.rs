@@ -2384,6 +2384,7 @@ fn methods(_vault: &LocalVault, c: &VaultCaller) -> Vec<&'static str> {
 /// the owner-login change with this computer's own check
 /// (`connect_users_routes::owner_login_gate`), which no agent passport can
 /// reach.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) const OWNER_PASSWORD_ACTIONS: &[&str] =
     &[crate::apps::access::PURGE_CONFIRM, crate::sew::routes::CONFIRM_PURGE, crate::cross_brand_clients::CONFIRM_ACTION];
 

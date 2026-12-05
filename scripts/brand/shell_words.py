@@ -46,7 +46,13 @@ for lines built in code) is the one `=k2` that changes. And the bridge's
 `k2 study k5-move` page is brand k2's: `_K5_BRIDGE_NOTICES_DEFAULT=1` is
 `=0` in every other brand's copy.
 
-    python3 scripts/brand/shell_words.py --names PRODUCT CLI < cli > copy
+Its machine names follow the brand too (shell_ids, k2_brand::bridge::
+shell_ids): the launchd labels and keychain services the shell names as
+brand k2's (dev.k2.<part>, the K2SO-era com.k2so.* where the brand doesn't
+own them) are the brand's, and the zone suffixes its code quotes whole
+(".k2.dev") are the brand's as its k5 program resolves a bare box label.
+
+    python3 scripts/brand/shell_words.py --names PRODUCT CLI [PREFIX ZONE] < cli > copy
     python3 scripts/brand/shell_words.py --brand DIR < cli > copy
 """
 import json
@@ -212,6 +218,87 @@ def shell_words(text, product, cli):
     return "\n".join(words_line(l, product, cli) for l in text.split("\n"))
 
 
+# The launchd jobs' and the keychain services' parts (`<prefix>.<part>`):
+# k2_brand::bridge::LAUNCHD_PARTS and KEYCHAIN_PARTS (brand_file's).
+LAUNCHD_PARTS = ("daemon", "menubar", "heartbeat", "deskd", "claude-auth")
+KEYCHAIN_PARTS = ("vault", "connect.account", "connect.host-token", "connect.host-password", "voice.device")
+_HOLD = "\ue002"
+
+
+def id_pairs(prefix):
+    """The machine names the shell spells as brand k2's and the brand's
+    (k2_brand::bridge::id_pairs, which says how the k5 program names them):
+    dev.k2.<part> is <prefix>.<part>; and where the brand doesn't own the
+    K2SO-era names (only the prefix dev.k2 does), com.k2so.<service> and
+    the old daemon label com.k2so.k2so-daemon are its own. Longest first."""
+    out = []
+    if prefix == "dev.k2":
+        return out
+    for p in LAUNCHD_PARTS + KEYCHAIN_PARTS:
+        out.append(("dev.k2." + p, prefix + "." + p))
+    for p in KEYCHAIN_PARTS:
+        out.append(("com.k2so." + p, prefix + "." + p))
+    out.append(("com.k2so.k2so-daemon", prefix + ".daemon"))
+    out.sort(key=lambda x: (-len(x[0]), x[0]))
+    return out
+
+
+def zone_pairs(zone):
+    """The zone suffixes the shell's code quotes whole and the brand's
+    (k2_brand::bridge::zone_pairs): brand k5 swaps .k2.dev and .k5.dev; a
+    brand that isn't ours has its own zone alone."""
+    if zone == "k2.dev":
+        pairs = []
+    elif zone == "k5.dev":
+        pairs = [(".k2.dev", ".k5.dev"), (".k5.dev", ".k2.dev")]
+    else:
+        pairs = [(".k2.dev", "." + zone), (".k5.dev", "." + zone)]
+    out = []
+    for a, b in pairs:
+        out.append((a, b))
+        out.append((a.upper(), b.upper()))
+    return out
+
+
+def _ids_line(line, ids, zones):
+    if "dev.k2." in line or "com.k2so." in line:
+        out, i = [], 0
+        while i < len(line):
+            for a, b in ids:
+                if not line.startswith(a, i):
+                    continue
+                before = line[i - 1] if i > 0 else ""
+                e = i + len(a)
+                after = line[e] if e < len(line) else ""
+                jb = bool(before) and (before.isascii() and before.isalnum() or before in "_-.")
+                ja = bool(after) and (after.isascii() and after.isalnum() or after in "_-")
+                if not jb and not ja:
+                    out.append(b)
+                    i = e
+                    break
+            else:
+                out.append(line[i])
+                i += 1
+        line = "".join(out)
+    if zones:
+        for n, (a, _) in enumerate(zones):
+            for q in ("\"", "'"):
+                line = line.replace(q + a + q, q + _HOLD + str(n) + _HOLD + q)
+        for n, (_, b) in enumerate(zones):
+            line = line.replace(_HOLD + str(n) + _HOLD, b)
+    return line
+
+
+def shell_ids(text, prefix, zone):
+    """`text` with its machine names the brand's (k2_brand::bridge::shell_ids):
+    the launchd labels and keychain services as whole names, the zone
+    suffixes where the code quotes one whole. Line by line."""
+    ids, zones = id_pairs(prefix), zone_pairs(zone)
+    if not ids and not zones:
+        return text
+    return "\n".join(_ids_line(l, ids, zones) for l in text.split("\n"))
+
+
 _TABLE = re.compile(r"^\s*\[([^\]]*)\]\s*(?:#.*)?$")
 _KEY = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_-]*)\s*=\s*("(?:[^"\\]|\\.)*")\s*(?:#.*)?$')
 
@@ -234,15 +321,45 @@ def brand_names(brand_dir):
     return product, cli
 
 
+def brand_ids(brand_dir):
+    """(ids prefix, box zone) from the brand file in `brand_dir`: [package]
+    bundle_id less a last `.app`, and [zones] label; brand/k2's where it
+    leaves one out."""
+    def read(d):
+        found, table = {}, None
+        with open(os.path.join(d, "brand.toml"), encoding="utf-8") as f:
+            for line in f:
+                t = _TABLE.match(line)
+                if t:
+                    table = t.group(1).strip()
+                    continue
+                m = _KEY.match(line)
+                if m and (table, m.group(1)) in (("package", "bundle_id"), ("zones", "label")):
+                    found[(table, m.group(1))] = json.loads(m.group(2))
+        return found
+    ours = read(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "brand", "k2"))
+    theirs = read(brand_dir)
+    bundle = theirs.get(("package", "bundle_id"), ours.get(("package", "bundle_id")))
+    zone = theirs.get(("zones", "label"), ours.get(("zones", "label")))
+    if not bundle or not zone:
+        sys.exit(f"shell_words: no [package] bundle_id or [zones] label for {brand_dir}")
+    prefix = bundle[: -len(".app")] if bundle.endswith(".app") else bundle
+    return prefix, zone
+
+
 def main(argv):
-    if argv[:1] == ["--names"] and len(argv) == 3:
+    prefix, zone = "dev.k2", "k2.dev"
+    if argv[:1] == ["--names"] and len(argv) in (3, 5):
         product, cli = argv[1], argv[2]
+        if len(argv) == 5:
+            prefix, zone = argv[3], argv[4]
     elif argv[:1] == ["--brand"] and len(argv) == 2:
         product, cli = brand_names(argv[1])
+        prefix, zone = brand_ids(argv[1])
     else:
-        sys.exit("usage: shell_words.py --names PRODUCT CLI | --brand DIR  < text > text")
+        sys.exit("usage: shell_words.py --names PRODUCT CLI [PREFIX ZONE] | --brand DIR  < text > text")
     text = sys.stdin.buffer.read().decode("utf-8")
-    sys.stdout.buffer.write(shell_words(text, product, cli).encode("utf-8"))
+    sys.stdout.buffer.write(shell_ids(shell_words(text, product, cli), prefix, zone).encode("utf-8"))
     return 0
 
 

@@ -213,8 +213,8 @@ def _shell_words():
 
 
 def brand_names():
-    """The (product, command) of every brand a copy could be built for
-    other than k2: each brand/<id>/brand.toml of this repo, and the brand
+    """The (product, command, ids prefix, zone) of every brand a copy
+    could be built for other than k2: each brand/<id>/brand.toml of this repo, and the brand
     K2_BRAND_DIR names (a partner's folder elsewhere)."""
     words = _shell_words()
     root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
@@ -229,8 +229,8 @@ def brand_names():
     for d in dirs:
         if not os.path.isfile(os.path.join(d, "brand.toml")):
             continue
-        names = words.brand_names(d)
-        if names != ("K2", "k2") and names not in out:
+        names = words.brand_names(d) + words.brand_ids(d)
+        if names != ("K2", "k2", "dev.k2", "k2.dev") and names not in out:
             out.append(names)
     return out
 
@@ -247,8 +247,8 @@ def copies(cli):
     words = _shell_words()
     text = other.decode("utf-8", "surrogateescape")
     forms = [cli]
-    for product, name in brand_names():
-        form = words.shell_words(text, product, name).encode("utf-8", "surrogateescape")
+    for product, name, prefix, zone in brand_names():
+        form = words.shell_ids(words.shell_words(text, product, name), prefix, zone).encode("utf-8", "surrogateescape")
         if form not in forms:
             forms.append(form)
     return tuple(forms)

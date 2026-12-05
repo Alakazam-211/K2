@@ -371,6 +371,9 @@ if brand != "k2":
     # Then the brand's words (shell_words.py): K2 its product, k2 its command.
     product, cli = words.brand_names(brand_dir)
     text = words.shell_words(text, product, cli)
+    # And its machine names (launchd labels, keychain services, the zone).
+    prefix, zone = words.brand_ids(brand_dir)
+    text = words.shell_ids(text, prefix, zone)
 with open(out, "wb") as f:
     f.write(text.encode("utf-8"))
 PY

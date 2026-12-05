@@ -161,14 +161,44 @@ pub mod bridge {
     /// `K2` its product, `k2` its command, where a person reads them), so
     /// a K5 user who meets the shell (a help page it prints, a verb the k5
     /// program hands it) reads K5 and k5.
+    ///
+    /// And its machine names are the brand's ([`shell_ids`]): the launchd
+    /// labels, the keychain services and the zone a bare box label is
+    /// under, as the brand's k5 program names them.
     pub fn shell_for_this_brand(bytes: &[u8]) -> Result<Vec<u8>, String> {
-        shell_for(SERVE, crate::PRODUCT_NAME, crate::CLI_NAME, bytes)
+        shell_for(SERVE, &Shell::THIS_BRAND, bytes)
+    }
+
+    /// The names a brand's copy of the shell takes: its words' (the
+    /// product and the command) and its machine names' (the ids prefix,
+    /// `[package] bundle_id` less a last `.app`, and the box zone,
+    /// `zones.label`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Shell<'a> {
+        /// `names.product`.
+        pub product: &'a str,
+        /// `cli.name`.
+        pub cli: &'a str,
+        /// `ids::PREFIX` (`dev.k2` in brand k2, `dev.k5` in brand k5).
+        pub prefix: &'a str,
+        /// `zones::LABEL` (`k2.dev` in brand k2, `k5.dev` in brand k5).
+        pub zone: &'a str,
+    }
+
+    impl Shell<'static> {
+        /// This build's brand.
+        pub const THIS_BRAND: Shell<'static> = Shell {
+            product: crate::PRODUCT_NAME,
+            cli: crate::CLI_NAME,
+            prefix: crate::ids::PREFIX,
+            zone: crate::zones::LABEL,
+        };
     }
 
     /// [`shell_for_this_brand`] for a build that does (`serve`) or doesn't
     /// serve the handover, of the brand whose product and command are
     /// `product` and `cli`.
-    pub fn shell_for(serve: bool, product: &str, cli: &str, bytes: &[u8]) -> Result<Vec<u8>, String> {
+    pub fn shell_for(serve: bool, names: &Shell, bytes: &[u8]) -> Result<Vec<u8>, String> {
         if serve {
             return Ok(bytes.to_vec());
         }
@@ -185,7 +215,119 @@ pub mod bridge {
             return Err("the k5-bridge section names no stand-in".to_string());
         }
         let copy = format!("{}\n{}\n{}", &text[..a], stand_in.join("\n"), &text[b + close.len()..]);
-        Ok(shell_words(&copy, product, cli).into_bytes())
+        let words = shell_words(&copy, names.product, names.cli);
+        Ok(shell_ids(&words, names.prefix, names.zone).into_bytes())
+    }
+
+    /// The launchd jobs' parts (`<prefix>.<part>`): `brand_file::LAUNCHD_PARTS`.
+    pub const LAUNCHD_PARTS: [&str; 5] = ["daemon", "menubar", "heartbeat", "deskd", "claude-auth"];
+    /// The keychain services' parts: `brand_file::KEYCHAIN_PARTS`.
+    pub const KEYCHAIN_PARTS: [&str; 5] =
+        ["vault", "connect.account", "connect.host-token", "connect.host-password", "voice.device"];
+
+    /// The machine names the shell spells as brand k2's and what the
+    /// brand whose ids prefix is `prefix` names instead, as its k5 program
+    /// does: `dev.k2.<part>` is `<prefix>.<part>` for every launchd job
+    /// and keychain service (`ids::LAUNCHD_*`, `ids::KEYCHAIN_*`, made from
+    /// the bundle id by `brand_file::Ids::from_bundle`); and where the
+    /// brand doesn't own the K2SO-era names (`ids::K2SO_LEGACY`: only the
+    /// prefix `dev.k2` does) a `com.k2so.<service>` is its own service
+    /// (`k2_client::brand::keychain_service`, `k2so_legacy_or`) and the
+    /// old daemon label `com.k2so.k2so-daemon` its own daemon's, so the
+    /// shell's fallback to it never fires (the k5 program's
+    /// `daemon::life::launchd` reads the old label only under
+    /// `K2SO_LEGACY`). Longest first. Brand k2's: none.
+    pub fn id_pairs(prefix: &str) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        if prefix == "dev.k2" {
+            return out;
+        }
+        for p in LAUNCHD_PARTS.iter().chain(KEYCHAIN_PARTS.iter()) {
+            out.push((format!("dev.k2.{p}"), format!("{prefix}.{p}")));
+        }
+        for p in KEYCHAIN_PARTS {
+            out.push((format!("com.k2so.{p}"), format!("{prefix}.{p}")));
+        }
+        out.push(("com.k2so.k2so-daemon".to_string(), format!("{prefix}.daemon")));
+        out.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.0.cmp(&b.0)));
+        out
+    }
+
+    /// The zone suffixes the shell's code spells as whole quoted strings
+    /// (`".k2.dev"`, `'.k5.dev'`, `".K2.DEV"`) and what the brand whose box
+    /// zone is `zone` spells there, as its k5 program resolves a host:
+    /// `transport::remote::zone_of` gives the box zone a host ends with
+    /// (`hosts::BOX_NAME_ZONE_SUFFIXES`: k2.dev and k5.dev in our brands),
+    /// else this build's (`hosts::ZONE_SUFFIX`), and a bare label is under
+    /// this build's. The shell writes this build's as `.k2.dev` and our
+    /// other as `.k5.dev`, so brand k5's copy swaps the two; a brand that
+    /// isn't ours has one zone, its own. Brand k2's: none.
+    pub fn zone_pairs(zone: &str) -> Vec<(String, String)> {
+        let pairs: Vec<(&str, String)> = match zone {
+            "k2.dev" => Vec::new(),
+            "k5.dev" => vec![(".k2.dev", ".k5.dev".into()), (".k5.dev", ".k2.dev".into())],
+            z => vec![(".k2.dev", format!(".{z}")), (".k5.dev", format!(".{z}"))],
+        };
+        let mut out = Vec::new();
+        for (from, to) in pairs {
+            out.push((from.to_string(), to.clone()));
+            out.push((from.to_uppercase(), to.to_uppercase()));
+        }
+        out
+    }
+
+    /// The shell's text with its machine names the brand's ([`id_pairs`],
+    /// each a whole name: no letter, digit, `_`, `-` or `.` before it, no
+    /// letter, digit, `_` or `-` after it; and [`zone_pairs`], each the
+    /// whole of a quoted string), line by line. Hosts in text stay as they
+    /// are. `scripts/brand/shell_words.py`'s `shell_ids` is its twin.
+    pub fn shell_ids(text: &str, prefix: &str, zone: &str) -> String {
+        let ids = id_pairs(prefix);
+        let zones = zone_pairs(zone);
+        if ids.is_empty() && zones.is_empty() {
+            return text.to_string();
+        }
+        text.split('\n').map(|l| ids_line(l, &ids, &zones)).collect::<Vec<_>>().join("\n")
+    }
+
+    fn ids_line(line: &str, ids: &[(String, String)], zones: &[(String, String)]) -> String {
+        const HOLD: char = '\u{E002}';
+        let mut line = line.to_string();
+        if line.contains("dev.k2.") || line.contains("com.k2so.") {
+            let mut out = String::with_capacity(line.len());
+            let mut i = 0;
+            'scan: while i < line.len() {
+                for (from, to) in ids {
+                    if !line[i..].starts_with(from.as_str()) {
+                        continue;
+                    }
+                    let b = line[..i].chars().next_back();
+                    let a = line[i + from.len()..].chars().next();
+                    let joins_b = b.is_some_and(|c| c.is_ascii_alphanumeric() || "_-.".contains(c));
+                    let joins_a = a.is_some_and(|c| c.is_ascii_alphanumeric() || "_-".contains(c));
+                    if !joins_b && !joins_a {
+                        out.push_str(to);
+                        i += from.len();
+                        continue 'scan;
+                    }
+                }
+                let c = line[i..].chars().next().expect("a char");
+                out.push(c);
+                i += c.len_utf8();
+            }
+            line = out;
+        }
+        if !zones.is_empty() {
+            for (n, (from, _)) in zones.iter().enumerate() {
+                for q in ['"', '\''] {
+                    line = line.replace(&format!("{q}{from}{q}"), &format!("{q}{HOLD}{n}{HOLD}{q}"));
+                }
+            }
+            for (n, (_, to)) in zones.iter().enumerate() {
+                line = line.replace(&format!("{HOLD}{n}{HOLD}"), to);
+            }
+        }
+        line
     }
 
     /// The licence line every study page ends with, as the sources spell
@@ -387,28 +529,87 @@ pub mod bridge {
     mod tests {
         use super::*;
 
+        /// Words only: brand k2's machine names.
+        fn n<'a>(product: &'a str, cli: &'a str) -> Shell<'a> {
+            Shell { product, cli, prefix: "dev.k2", zone: "k2.dev" }
+        }
+
+        /// The machine names of the copy: brand k5's launchd labels and
+        /// keychain services (as `ids` makes them from `dev.k5.app`), the
+        /// K2SO-era names as its own, and its zone where the shell's code
+        /// quotes one; names in text, hosts and other names stay; brand
+        /// k2's text is the text itself.
+        #[test]
+        fn the_shell_s_machine_names_in_a_brand() {
+            let k5 = |l: &str| shell_ids(l, "dev.k5", "k5.dev");
+            for (from, to) in [
+                ("_daemon_label=\"dev.k2.daemon\"", "_daemon_label=\"dev.k5.daemon\""),
+                ("$HOME/Library/LaunchAgents/dev.k2.menubar.plist", "$HOME/Library/LaunchAgents/dev.k5.menubar.plist"),
+                ("for svc in dev.k2.connect.host-token com.k2so.connect.host-token; do", "for svc in dev.k5.connect.host-token dev.k5.connect.host-token; do"),
+                ("[ -f \"$A/com.k2so.k2so-daemon.plist\" ]; _daemon_label=\"com.k2so.k2so-daemon\"", "[ -f \"$A/dev.k5.daemon.plist\" ]; _daemon_label=\"dev.k5.daemon\""),
+                ("z = \".k5.dev\" if h.endswith(\".k5.dev\") else \".k2.dev\"", "z = \".k2.dev\" if h.endswith(\".k2.dev\") else \".k5.dev\""),
+                ("{b + \".k2.dev\", b + \".K2.DEV\"}; host = sub + '.k2.dev'", "{b + \".k5.dev\", b + \".K5.DEV\"}; host = sub + '.k5.dev'"),
+                ("the App or box name can't form dev.k2.<box>.<app>; acme.k2.dev; \"acme.k2.dev\"", "same"),
+                ("dev.k2.daemonx x.dev.k2.daemon dev.k2.app com.k2so.other", "same"),
+            ] {
+                let to = if to == "same" { from } else { to };
+                assert_eq!(k5(from), to, "{from:?}");
+            }
+            let text = "_daemon_label=\"dev.k2.daemon\"\nz = \".k2.dev\"\n";
+            assert_eq!(shell_ids(text, "dev.k2", "k2.dev"), text);
+            // A partner's prefix and its one zone.
+            assert_eq!(
+                shell_ids("dev.k2.vault \".k5.dev\" \".k2.dev\"", "com.example.hub.desk", "box.desk.example.invalid"),
+                "com.example.hub.desk.vault \".box.desk.example.invalid\" \".box.desk.example.invalid\""
+            );
+            // The parts are the brand file's.
+            assert_eq!(LAUNCHD_PARTS.as_slice(), crate::brand_file::LAUNCHD_PARTS);
+            assert_eq!(KEYCHAIN_PARTS.as_slice(), crate::brand_file::KEYCHAIN_PARTS);
+            // This build's names are its ids: every launchd label and
+            // keychain service brand k2's would name.
+            for (from, to) in id_pairs(crate::ids::PREFIX) {
+                if from.starts_with("dev.k2.") {
+                    assert!(
+                        crate::ids::LAUNCHD_LABELS.contains(&to.as_str()) || crate::ids::KEYCHAIN_SERVICES.contains(&to.as_str()),
+                        "{to}"
+                    );
+                }
+            }
+            assert_eq!(id_pairs(crate::ids::PREFIX).is_empty(), crate::ids::K2SO_LEGACY);
+        }
+
+        /// The bite: a K2 name left in brand k5's copy, or a name turned
+        /// that is no launchd job's or keychain service's, fails the check
+        /// above.
+        #[test]
+        fn the_shell_s_machine_names_bite() {
+            assert_ne!(shell_ids("dev.k2.daemon", "dev.k5", "k5.dev"), "dev.k2.daemon");
+            assert_ne!(shell_ids("z = \".k2.dev\"", "dev.k5", "k5.dev"), "z = \".k2.dev\"");
+            assert_eq!(shell_ids("dev.k2.app", "dev.k5", "k5.dev"), "dev.k2.app");
+        }
+
         /// Brand k2's copy is the script; another brand's has the section
         /// swapped for its stand-in, and a broken section is refused.
         #[test]
         fn the_shell_for_a_brand() {
             let script = b"#!/bin/bash\nhead\n# >>> k5-bridge: k2 only\nguard() { exit 77; }\n# k5-bridge stand-in: guard() { return 0; }\n# <<< k5-bridge\ntail\n";
-            assert_eq!(shell_for(true, "K5", "k5", script).expect("k2"), script.to_vec());
+            assert_eq!(shell_for(true, &n("K5", "k5"), script).expect("k2"), script.to_vec());
             assert_eq!(
-                String::from_utf8(shell_for(false, "K2", "k2", script).expect("other")).expect("utf8"),
+                String::from_utf8(shell_for(false, &n("K2", "k2"), script).expect("other")).expect("utf8"),
                 "#!/bin/bash\nhead\nguard() { return 0; }\ntail\n"
             );
-            assert!(shell_for(false, "K5", "k5", b"#!/bin/bash\nno section\n").is_err());
+            assert!(shell_for(false, &n("K5", "k5"), b"#!/bin/bash\nno section\n").is_err());
             let twice = [&script[..], &script[11..]].concat();
-            assert!(shell_for(false, "K5", "k5", &twice).is_err(), "two sections");
+            assert!(shell_for(false, &n("K5", "k5"), &twice).is_err(), "two sections");
             let no_stand_in = b"x\n# >>> k5-bridge\nguard\n# <<< k5-bridge\n";
-            assert!(shell_for(false, "K5", "k5", no_stand_in).is_err(), "no stand-in");
+            assert!(shell_for(false, &n("K5", "k5"), no_stand_in).is_err(), "no stand-in");
             // Several stand-in lines: all of them, in order, without the prefix.
             let two = b"a\n# >>> k5-bridge\nguard\n# k5-bridge stand-in: one\nx\n# k5-bridge stand-in: two\n# <<< k5-bridge\nb\n";
-            assert_eq!(String::from_utf8(shell_for(false, "K2", "k2", two).expect("two")).expect("utf8"), "a\none\ntwo\nb\n");
-            assert_eq!(shell_for(true, "K5", "k5", two).expect("k2"), two.to_vec());
+            assert_eq!(String::from_utf8(shell_for(false, &n("K2", "k2"), two).expect("two")).expect("utf8"), "a\none\ntwo\nb\n");
+            assert_eq!(shell_for(true, &n("K5", "k5"), two).expect("k2"), two.to_vec());
             assert_eq!(
                 shell_for_this_brand(script).expect("this"),
-                shell_for(SERVE, crate::PRODUCT_NAME, crate::CLI_NAME, script).expect("same")
+                shell_for(SERVE, &Shell::THIS_BRAND, script).expect("same")
             );
         }
 
@@ -469,7 +670,7 @@ pub mod bridge {
             // shell_for: the stand-in, then the words.
             let script = b"#!/bin/bash\n# K2 CLI\n# >>> k5-bridge\nguard\n# k5-bridge stand-in: echo \"K2 is here; use K5\"\n# <<< k5-bridge\necho k2\n";
             assert_eq!(
-                String::from_utf8(shell_for(false, "K5", "k5", script).expect("k5")).expect("utf8"),
+                String::from_utf8(shell_for(false, &n("K5", "k5"), script).expect("k5")).expect("utf8"),
                 "#!/bin/bash\n# K5 CLI\necho \"K2 is here; use K5\"\necho k5\n"
             );
         }
@@ -489,10 +690,13 @@ pub mod bridge {
         fn the_shell_s_words_are_the_python_s() {
             let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
             let cli = std::fs::read_to_string(root.join("cli/k2")).expect("cli/k2");
-            for (product, cli_name) in [("K5", "k5"), ("Globex Desk", "xy")] {
+            for (product, cli_name, prefix, zone) in [
+                ("K5", "k5", "dev.k5", "k5.dev"),
+                ("Globex Desk", "xy", "example.globex.desk", "box.desk.example.invalid"),
+            ] {
                 let mut py = std::process::Command::new("python3")
                     .arg(root.join("scripts/brand/shell_words.py"))
-                    .args(["--names", product, cli_name])
+                    .args(["--names", product, cli_name, prefix, zone])
                     .stdin(std::process::Stdio::piped())
                     .stdout(std::process::Stdio::piped())
                     .spawn()
@@ -506,7 +710,7 @@ pub mod bridge {
                 let out = py.wait_with_output().expect("shell_words.py");
                 writer.join().expect("writer");
                 assert!(out.status.success(), "shell_words.py --names {product} {cli_name}");
-                let got = shell_words(&cli, product, cli_name);
+                let got = shell_ids(&shell_words(&cli, product, cli_name), prefix, zone);
                 let want = String::from_utf8(out.stdout).expect("utf8");
                 if got != want {
                     let line = got.lines().zip(want.lines()).position(|(a, b)| a != b);

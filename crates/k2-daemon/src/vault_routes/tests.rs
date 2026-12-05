@@ -116,25 +116,54 @@ fn presence_token(t: &T, c: &VaultCaller, action: &str, secret: Option<&str>) ->
     v["token"].as_str().expect("token").to_string()
 }
 
-/// The first vault password, set by a person at this computer.
+/// The first vault password (0.47.0): a person's own sign-in is enough,
+/// with no confirm.
 fn set_vault_password(t: &T, pw: &str) {
-    let _p = Presence::approving();
-    let tok = presence_token(t, &owner_tty(), presence::PASSWORD_SET, None);
-    let (s, v) = call(t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": pw, "confirmToken": tok }));
+    let (s, v) = call(t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": pw }));
     assert_eq!(s, 200, "{v}");
 }
 
-const CARRY_PW: &str = "correct horse battery";
+/// This computer's own check for the owner token's confirms (Touch ID or
+/// the Mac's password), faked as approved on every OS. The fake it found
+/// is put back on drop.
+struct LocalAuth(Option<test_hooks::LaFake>);
 
-/// A `carry-export` confirm for `c` on `t`, bound to the target vault id
-/// (the vault password, set on `t` the first time).
-fn carry_token(t: &T, c: &VaultCaller, target: &str) -> String {
-    if !t.v.has_confirm_password() {
-        set_vault_password(t, CARRY_PW);
+impl LocalAuth {
+    fn approving() -> Self {
+        let was = test_hooks::local_auth_fake();
+        test_hooks::set_local_auth_fake(Some(|_r| Ok(())));
+        LocalAuth(was)
     }
-    let (s, v) = call(t, CONFIRM_FINISH, c, json!({ "action": crate::vault_use_routes::CARRY_EXPORT_CONFIRM, "secretId": target, "method": "vault-password", "password": CARRY_PW }));
-    assert_eq!(s, 200, "a carry-export confirm for {:?}: {v}", c.actor);
-    v["token"].as_str().expect("token").to_string()
+}
+
+impl Drop for LocalAuth {
+    fn drop(&mut self) {
+        test_hooks::set_local_auth_fake(self.0);
+    }
+}
+
+/// `c`'s own confirm for `action` (0.47.0; never the vault password): the
+/// owner token through this computer's check (faked), a login's own
+/// sign-in password (minted as the connect-password check would).
+fn own_confirm(t: &T, c: &VaultCaller, action: &str, secret: Option<&str>) -> String {
+    if matches!(c.actor, Actor::Owner) && c.channel != Channel::Login {
+        let _la = LocalAuth::approving();
+        let mut body = json!({ "action": action, "method": "local-auth" });
+        if let Some(sid) = secret {
+            body["secretId"] = json!(sid);
+        }
+        let (s, v) = call(t, CONFIRM_FINISH, c, body);
+        assert_eq!(s, 200, "{action} for {:?}: {v}", c.actor);
+        v["token"].as_str().expect("token").to_string()
+    } else {
+        t.v.confirm.mint(action, secret, &c.actor.stamp(), presence::CONNECT_PASSWORD)
+    }
+}
+
+/// A `carry-export` confirm for `c` on `t`, bound to the target vault id:
+/// the person's own confirm.
+fn carry_token(t: &T, c: &VaultCaller, target: &str) -> String {
+    own_confirm(t, c, crate::vault_use_routes::CARRY_EXPORT_CONFIRM, Some(target))
 }
 
 /// `body` (a carry export's) with `c`'s confirm for its target vault.
@@ -315,27 +344,34 @@ fn reveal_needs_a_single_use_confirm_bound_to_the_secret() {
     let (s, v) = call(&t, REVEAL, &owner(), json!({ "name": "A", "scope": "server" }));
     assert_eq!(s, 403, "{v}");
     assert_eq!(code(&v), "vault_confirm_required");
-    // No confirm method yet → set the vault password from a person channel.
+    // No owner login and no Touch ID: no way to confirm (a Mac has one).
     let (s, v) = call(&t, CONFIRM_START, &owner(), json!({ "action": "reveal" }));
     if cfg!(target_os = "macos") {
         assert_eq!(s, 200, "{v}");
     } else {
         assert_eq!(code(&v), "no_confirm_method");
     }
+    // 0.47.0: the first vault password takes only a sign-in, from the app
+    // too, and it never confirms anything.
     let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner(), json!({ "password": "correct horse battery" }));
-    assert_eq!(s, 403, "owner token over TCP isn't a person: {v}");
-    assert_eq!(code(&v), "person_required");
-    set_vault_password(&t, "correct horse battery");
+    assert_eq!(s, 200, "the first vault password from the app: {v}");
     let a_id = t.v.meta(&k2_vault::Selector::user(k2_vault::Scope::server(), "A"), &Actor::Owner).expect("meta").id;
-    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "reveal", "secretId": a_id, "method": "vault-password", "password": "wrong password!!" }));
-    assert_eq!(s, 403, "{v}");
     let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "reveal", "secretId": a_id, "method": "vault-password", "password": "correct horse battery" }));
+    assert_eq!((s, code(&v)), (400, "bad_method"), "{v}");
+    // This computer's check, declined: nothing minted.
+    test_hooks::set_local_auth_fake(Some(|_r| Err(VaultError::new("confirm_failed", 403, "declined"))));
+    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "reveal", "secretId": a_id, "method": "local-auth" }));
+    test_hooks::set_local_auth_fake(None);
+    assert_eq!((s, code(&v)), (403, "confirm_failed"), "{v}");
+    assert!(v.get("token").is_none(), "{v}");
+    let _la = LocalAuth::approving();
+    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "reveal", "secretId": a_id, "method": "local-auth" }));
     assert_eq!(s, 200, "{v}");
     let tok = v["token"].as_str().expect("token").to_string();
     // Bound to A: B is refused (and the token burns).
     let (s, _) = call(&t, REVEAL, &owner(), json!({ "name": "B", "scope": "server", "confirmToken": tok }));
     assert_eq!(s, 403);
-    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "reveal", "secretId": a_id, "method": "vault-password", "password": "correct horse battery" }));
+    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "reveal", "secretId": a_id, "method": "local-auth" }));
     assert_eq!(s, 200, "{v}");
     let tok = v["token"].as_str().expect("token").to_string();
     let (s, v) = call(&t, REVEAL, &owner(), json!({ "name": "A", "scope": "server", "confirmToken": tok }));
@@ -378,10 +414,10 @@ fn the_app_sets_up_the_recovery_key_after_a_confirm() {
     assert_eq!(s, 403, "{v}");
     assert_eq!(code(&v), "person_required");
     assert!(v["error"]["hint"].as_str().expect("hint").contains("Settings → Vault"), "{v}");
-    set_vault_password(&t, "correct horse battery");
     let _p = Presence::approving();
+    let _la = LocalAuth::approving();
     // A confirm for another action doesn't count.
-    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "rekey", "method": "vault-password", "password": "correct horse battery" }));
+    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "rekey", "method": "local-auth" }));
     assert_eq!(s, 200, "{v}");
     let wrong = v["token"].as_str().expect("token").to_string();
     let (s, v) = call(&t, RECOVERY_SHOW_ONCE, &owner(), json!({ "confirmToken": wrong }));
@@ -420,7 +456,7 @@ fn the_app_sets_up_the_recovery_key_after_a_confirm() {
     let (s, v) = call(&t, RECOVERY_SHOW_ONCE, &owner(), json!({ "confirmToken": tok }));
     assert_eq!(s, 409, "{v}");
     assert_eq!(code(&v), "recovery_exists");
-    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "recovery-rotate", "method": "vault-password", "password": "correct horse battery" }));
+    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "recovery-rotate", "method": "local-auth" }));
     assert_eq!(s, 200, "{v}");
     let (s, v) = call(&t, RECOVERY_ROTATE, &owner(), json!({ "confirmToken": v["token"] }));
     assert_eq!(s, 200, "rotate from the app after a confirm: {v}");
@@ -899,8 +935,10 @@ fn restoring_a_backup_is_for_people_and_checks_before_replacing() {
     let out = TestDir::new("backup-out");
     let (s, v) = call(&src, BACKUP, &agent("ws1", true), json!({ "destDir": out.path() }));
     assert_eq!(s, 403, "agents don't take backups over the routes: {v}");
-    let (s, v) = call(&src, BACKUP, &owner(), json!({ "destDir": out.path() }));
-    assert_eq!((s, code(&v)), (403, "person_required"), "the owner token alone needs a confirm (VU-B1): {v}");
+    // 0.47.0: the app writes a backup with no confirm (ciphertext only).
+    let app_out = TestDir::new("backup-app");
+    let (s, v) = call(&src, BACKUP, &owner(), json!({ "destDir": app_out.path() }));
+    assert_eq!(s, 200, "the owner token needs no confirm for a backup: {v}");
     let (s, v) = call(&src, BACKUP, &owner_tty(), json!({ "destDir": out.path() }));
     assert_eq!(s, 200, "{v}");
     let snap = std::fs::read(out.path().join("vault.db")).expect("snapshot");
@@ -1271,8 +1309,9 @@ fn it_agents_cant_grant_server_secrets_to_any_own_workspace_session() {
 }
 
 /// VU-B1 (0.46.6): who can open the vault (the backup key) is a person's
-/// call with a confirm. Agents and the owner token alone are refused, the
-/// change is audited by fingerprint, and status lists every holder.
+/// call with a confirm (0.47.0: the person's own, never the vault
+/// password). Agents and the owner token alone are refused, the change is
+/// audited by fingerprint, and status lists every holder.
 #[test]
 fn backup_key_needs_a_person_and_a_confirm() {
     use crate::vault_use_routes::{BACKUP_KEY_CONFIRM, BACKUP_RECIPIENT};
@@ -1312,14 +1351,14 @@ fn backup_key_needs_a_person_and_a_confirm() {
     assert_eq!((s, code(&v)), (403, "vault_confirm_required"), "{v}");
     assert_eq!(t.v.status().holders.len(), base, "nothing added");
     // A confirm for another key doesn't count; a bad binding is refused.
-    set_vault_password(&t, "correct horse battery");
+    let _la = LocalAuth::approving();
     let other = k2_vault::agefmt::Identity::generate().recipient().encode();
     let confirm = |sid: &str| {
         let (s, v) = call(
             &t,
             CONFIRM_FINISH,
             &owner_tty(),
-            json!({ "action": BACKUP_KEY_CONFIRM, "secretId": sid, "method": "vault-password", "password": "correct horse battery" }),
+            json!({ "action": BACKUP_KEY_CONFIRM, "secretId": sid, "method": "local-auth" }),
         );
         assert_eq!(s, 200, "{v}");
         v["token"].as_str().expect("token").to_string()
@@ -1331,7 +1370,7 @@ fn backup_key_needs_a_person_and_a_confirm() {
         &t,
         CONFIRM_FINISH,
         &owner_tty(),
-        json!({ "action": BACKUP_KEY_CONFIRM, "secretId": "add:not-a-key", "method": "vault-password", "password": "correct horse battery" }),
+        json!({ "action": BACKUP_KEY_CONFIRM, "secretId": "add:not-a-key", "method": "local-auth" }),
     );
     assert_eq!(s, 400, "{v}");
     // A person with a confirm: added.
@@ -1362,7 +1401,7 @@ fn backup_key_needs_a_person_and_a_confirm() {
         &t,
         CONFIRM_FINISH,
         &owner(),
-        json!({ "action": BACKUP_KEY_CONFIRM, "secretId": format!("remove:{fp}"), "method": "vault-password", "password": "correct horse battery" }),
+        json!({ "action": BACKUP_KEY_CONFIRM, "secretId": format!("remove:{fp}"), "method": "local-auth" }),
     );
     assert_eq!(s, 200, "{v}");
     let (s, v) = call(&t, BACKUP_RECIPIENT, &owner(), json!({ "remove": true, "confirmToken": v["token"] }));
@@ -1406,16 +1445,16 @@ fn doctor_and_boot_flag_a_backup_key_added_without_a_confirm() {
     assert!(v.to_string().contains("vault_holder_unconfirmed"), "still reported until removed: {v}");
 }
 
-/// VU-B1 item 5: a vault snapshot is the owner's, from a person; the owner
-/// token alone (the K2 app, or an agent that read it) needs a confirm bound
-/// to the folder.
+/// VU-B1 item 5, 0.47.0 (Rosson 12-05): a vault snapshot is the owner's
+/// (the owner token, an owner login, the owner at a terminal) with no
+/// confirm: it is ciphertext, useless without the recovery or backup key.
+/// Agents, an Admin login and a vault-socket peer that failed the person
+/// check are still refused. Bite: put the confirm back in
+/// `vault_use_routes::backup` → the app's backup answers 403.
 #[test]
-fn vault_backup_needs_a_person_or_a_confirm() {
-    use crate::vault_use_routes::{BACKUP, BACKUP_EXPORT_CONFIRM};
+fn a_vault_backup_is_the_owners_with_no_confirm() {
+    use crate::vault_use_routes::BACKUP;
     let t = vault();
-    // Once a recovery key is confirmed (before that:
-    // `backup_before_recovery_needs_presence`).
-    set_up_recovery(&t);
     let out = TestDir::new("backup-out");
     let dir = std::fs::canonicalize(out.path()).expect("canon").display().to_string();
     let body = json!({ "destDir": dir });
@@ -1425,26 +1464,20 @@ fn vault_backup_needs_a_person_or_a_confirm() {
     }
     let (s, v) = call(&t, BACKUP, &login(Role::Admin), body.clone());
     assert_eq!((s, code(&v)), (403, "owner_only"), "{v}");
-    let (s, v) = call(&t, BACKUP, &owner(), body.clone());
-    assert_eq!((s, code(&v)), (403, "person_required"), "{v}");
-    assert!(v["error"]["hint"].as_str().expect("hint").ends_with("It can't be requested."), "{v}");
+    let r = handle_on(&t.v, BACKUP, Ok(owner()), body.to_string().as_bytes(), &HashMap::new(), "vault.sock", Some("runs inside K2 (a K2 terminal or agent)"));
+    assert!(r.status.starts_with("403") && r.body.contains("person_required"), "{}", r.body);
     assert!(!out.path().join("vault.db").exists());
-    // The app with a person's confirm for this folder.
-    set_vault_password(&t, "correct horse battery");
-    let (s, v) = call(
-        &t,
-        CONFIRM_FINISH,
-        &owner(),
-        json!({ "action": BACKUP_EXPORT_CONFIRM, "secretId": dir, "method": "vault-password", "password": "correct horse battery" }),
-    );
-    assert_eq!(s, 200, "{v}");
-    let (s, v) = call(&t, BACKUP, &owner(), json!({ "destDir": dir, "confirmToken": v["token"] }));
+    // The app, no token.
+    let (s, v) = call(&t, BACKUP, &owner(), body);
     assert_eq!(s, 200, "{v}");
     assert!(out.path().join("vault.db").is_file());
-    // A person from their own terminal needs no confirm.
-    let out2 = TestDir::new("backup-out2");
-    let (s, v) = call(&t, BACKUP, &owner_tty(), json!({ "destDir": out2.path().display().to_string() }));
-    assert_eq!(s, 200, "{v}");
+    // A person from their own terminal, and an owner login.
+    for (tag, c) in [("backup-tty", owner_tty()), ("backup-login", login(Role::Owner))] {
+        let o = TestDir::new(tag);
+        let (s, v) = call(&t, BACKUP, &c, json!({ "destDir": o.path().display().to_string() }));
+        assert_eq!(s, 200, "{tag}: {v}");
+        assert!(o.path().join("vault.db").is_file(), "{tag}");
+    }
 }
 
 /// VC-B2: the owner token alone can't hand out a value someone can read
@@ -1473,14 +1506,14 @@ fn a_readable_grant_from_the_owner_token_needs_a_confirm() {
     assert_eq!(s, 200, "a fetch grant: {v}");
     assert_eq!(v["grant"]["delivery"], "fetch");
     // A person with a confirm bound to A.
-    set_vault_password(&t, "correct horse battery");
+    let _la = LocalAuth::approving();
     let id = |n: &str| t.v.meta(&k2_vault::Selector::user(k2_vault::Scope::server(), n), &Actor::Owner).expect("meta").id;
     let confirm = |action: &str, sid: &str| {
         let (s, v) = call(
             &t,
             CONFIRM_FINISH,
             &owner(),
-            json!({ "action": action, "secretId": sid, "method": "vault-password", "password": "correct horse battery" }),
+            json!({ "action": action, "secretId": sid, "method": "local-auth" }),
         );
         assert_eq!(s, 200, "{v}");
         v["token"].as_str().expect("token").to_string()
@@ -1915,91 +1948,72 @@ fn recovery_words_before_a_confirmed_key_need_presence() {
     assert_eq!(t.v.status().recovery, "confirmed");
 }
 
+/// 0.47.0 (Rosson 12-05): a backup before a recovery key is confirmed no
+/// longer takes this computer's own check (it is ciphertext). Bite: put
+/// the `BACKUP_EXPORT_INITIAL` check back in `vault_use_routes::backup` →
+/// the first backup here answers `vault_presence_required`.
 #[test]
-fn backup_before_recovery_needs_presence() {
+fn a_backup_before_recovery_takes_no_presence_check() {
     use crate::vault_use_routes::BACKUP;
     let t = vault();
-    let _p = Presence::approving();
-    let out = TestDir::new("backup-first");
-    let dir = std::fs::canonicalize(out.path()).expect("canon").display().to_string();
-    let body = json!({ "destDir": dir });
-    // A person at a terminal, a Connect owner, the app, and the owner's own
-    // process on the vault socket with no terminal (a crontab).
-    for c in [owner_tty(), login(Role::Owner), owner()] {
-        let (s, v) = call(&t, BACKUP, &c, body.clone());
-        assert_presence_required(s, &v, "backup");
+    // This computer offers no check: none is asked for.
+    let _p = Presence::offers(None, false);
+    assert_eq!(t.v.status().recovery, "unconfirmed");
+    for (tag, c) in [("first-tty", owner_tty()), ("first-login", login(Role::Owner)), ("first-app", owner())] {
+        let out = TestDir::new(tag);
+        let (s, v) = call(&t, BACKUP, &c, json!({ "destDir": out.path().display().to_string() }));
+        assert_eq!(s, 200, "{tag}: {v}");
+        assert!(out.path().join("vault.db").is_file(), "{tag}");
     }
+    // The owner's own process on the vault socket with no terminal (a
+    // crontab).
+    let out = TestDir::new("first-cron");
+    let body = json!({ "destDir": out.path().display().to_string() });
     let r = handle_on(&t.v, BACKUP, Ok(owner()), body.to_string().as_bytes(), &HashMap::new(), "vault.sock", None);
-    assert!(r.status.starts_with("403") && r.body.contains(presence::CODE), "{}", r.body);
-    assert!(!out.path().join("vault.db").exists(), "nothing written");
-    // The app's own backup confirm isn't this computer's check.
-    t.v.set_confirm_password("correct horse battery", &Actor::Owner).expect("vault password");
-    let (s, v) = call(
-        &t,
-        CONFIRM_FINISH,
-        &owner(),
-        json!({ "action": crate::vault_use_routes::BACKUP_EXPORT_CONFIRM, "secretId": dir, "method": "vault-password", "password": "correct horse battery" }),
-    );
-    assert_eq!(s, 200, "{v}");
-    let (s, v) = call(&t, BACKUP, &owner(), json!({ "destDir": dir, "confirmToken": v["token"] }));
-    assert_presence_required(s, &v, "the app's backup confirm is for another step");
-    assert!(!out.path().join("vault.db").exists(), "nothing written");
-    // With the check, bound to this folder.
-    let other = TestDir::new("backup-other");
-    let tok = presence_token(&t, &owner_tty(), presence::BACKUP_EXPORT_INITIAL, Some(&other.path().display().to_string()));
-    let (s, v) = call(&t, BACKUP, &owner_tty(), json!({ "destDir": dir, "confirmToken": tok }));
-    assert_presence_required(s, &v, "a token for another folder");
-    let tok = presence_token(&t, &owner_tty(), presence::BACKUP_EXPORT_INITIAL, Some(&dir));
-    let (s, v) = call(&t, BACKUP, &owner_tty(), json!({ "destDir": dir, "confirmToken": tok }));
-    assert_eq!(s, 200, "{v}");
-    assert!(out.path().join("vault.db").is_file());
-    // Once a recovery key is confirmed, a person at a terminal backs up as
-    // before (vault_backup_needs_a_person_or_a_confirm).
-    set_up_recovery(&t);
-    let out2 = TestDir::new("backup-after");
-    let (s, v) = call(&t, BACKUP, &owner_tty(), json!({ "destDir": out2.path().display().to_string() }));
-    assert_eq!(s, 200, "{v}");
+    assert!(r.status.starts_with("200"), "{}", r.body);
+    assert_eq!(t.v.status().recovery, "unconfirmed", "nothing set up along the way");
 }
 
+/// A proof from this computer's own check works for its own step only,
+/// among the steps that keep one (0.47.0: the recovery words and a backup
+/// key before a recovery key is confirmed).
 #[test]
 fn a_presence_proof_works_for_its_own_step_only() {
-    use crate::vault_use_routes::BACKUP;
+    use crate::vault_use_routes::BACKUP_RECIPIENT;
     let t = vault();
     let _p = Presence::approving();
-    let out = TestDir::new("backup-bound");
-    let dir = std::fs::canonicalize(out.path()).expect("canon").display().to_string();
     let tty = owner_tty();
+    let key = k2_vault::agefmt::Identity::generate().recipient().encode();
+    let add = format!("add:{key}");
     // password-set → recovery
     let tok = presence_token(&t, &tty, presence::PASSWORD_SET, None);
     let (s, v) = call(&t, RECOVERY_SHOW_ONCE, &tty, json!({ "confirmToken": tok }));
     assert_presence_required(s, &v, "password-set → recovery");
-    // recovery → backup
+    // backup key → recovery
+    let tok = presence_token(&t, &tty, presence::BACKUP_KEY_ADD, Some(add.as_str()));
+    let (s, v) = call(&t, RECOVERY_SHOW_ONCE, &tty, json!({ "confirmToken": tok }));
+    assert_presence_required(s, &v, "backup key → recovery");
+    // recovery → backup key
     let tok = presence_token(&t, &tty, presence::RECOVERY_SETUP, None);
-    let (s, v) = call(&t, BACKUP, &tty, json!({ "destDir": dir, "confirmToken": tok }));
-    assert_presence_required(s, &v, "recovery → backup");
-    // backup → password-set
-    let tok = presence_token(&t, &tty, presence::BACKUP_EXPORT_INITIAL, Some(&dir));
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &tty, json!({ "password": "correct horse battery", "confirmToken": tok }));
-    assert_presence_required(s, &v, "backup → password-set");
+    let (s, v) = call(&t, BACKUP_RECIPIENT, &tty, json!({ "recipient": key, "confirmToken": tok }));
+    assert_presence_required(s, &v, "recovery → backup key");
     // A step's proof doesn't reveal, and a reveal confirm doesn't set up.
-    t.v.set_confirm_password("correct horse battery", &Actor::Owner).expect("vault password");
     set_server(&t, "A", SENTINEL);
     let a_id = t.v.meta(&k2_vault::Selector::user(k2_vault::Scope::server(), "A"), &Actor::Owner).expect("meta").id;
     let tok = presence_token(&t, &owner(), presence::RECOVERY_SETUP, None);
     let (s, v) = call(&t, REVEAL, &owner(), json!({ "id": a_id, "confirmToken": tok }));
     assert_eq!((s, code(&v)), (403, "vault_confirm_required"), "{v}");
-    let (s, v) = call(&t, CONFIRM_FINISH, &tty, json!({ "action": "reveal", "secretId": a_id, "method": "vault-password", "password": "correct horse battery" }));
-    assert_eq!(s, 200, "{v}");
-    let (s, v) = call(&t, RECOVERY_SHOW_ONCE, &tty, json!({ "confirmToken": v["token"] }));
+    let tok = own_confirm(&t, &tty, "reveal", Some(a_id.as_str()));
+    let (s, v) = call(&t, RECOVERY_SHOW_ONCE, &tty, json!({ "confirmToken": tok }));
     assert_presence_required(s, &v, "a reveal confirm");
     // Nothing was set up along the way.
     assert_eq!(t.v.status().recovery, "unconfirmed");
-    assert!(!out.path().join("vault.db").exists());
+    assert!(!t.v.status().holders.iter().any(|h| h.kind == "backup"));
 }
 
 #[test]
 fn presence_steps_refuse_when_this_computer_has_no_check() {
-    use crate::vault_use_routes::BACKUP;
+    use crate::vault_use_routes::{BACKUP, BACKUP_RECIPIENT};
     let t = vault();
     let _p = Presence::offers(None, true);
     let out = TestDir::new("backup-none");
@@ -2012,19 +2026,23 @@ fn presence_steps_refuse_when_this_computer_has_no_check() {
         let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": action, "secretId": dir, "method": presence::LOCAL_AUTH }));
         assert_eq!((s, code(&v)), (409, presence::CODE), "{action}: {v}");
     }
-    // The steps themselves: refused, never let through on the person check.
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "correct horse battery" }));
-    assert_eq!((s, code(&v)), (409, presence::CODE), "{v}");
+    // The steps that keep the check: refused, never let through on the
+    // person check.
     let (s, v) = call(&t, RECOVERY_SHOW_ONCE, &owner_tty(), json!({}));
     assert_eq!((s, code(&v)), (409, presence::CODE), "{v}");
+    let key = k2_vault::agefmt::Identity::generate().recipient().encode();
+    let (s, v) = call(&t, BACKUP_RECIPIENT, &owner_tty(), json!({ "recipient": key }));
+    assert_eq!((s, code(&v)), (409, presence::CODE), "{v}");
+    // 0.47.0: the first vault password and a backup take no check at all.
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "correct horse battery" }));
+    assert_eq!(s, 200, "{v}");
     let (s, v) = call(&t, BACKUP, &owner_tty(), json!({ "destDir": dir }));
-    assert_eq!((s, code(&v)), (409, presence::CODE), "{v}");
-    // The vault password doesn't stand in.
-    t.v.set_confirm_password("correct horse battery", &Actor::Owner).expect("vault password");
+    assert_eq!(s, 200, "{v}");
+    // The vault password doesn't stand in: refused as a method (0.47.0).
     let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": presence::RECOVERY_SETUP, "method": "vault-password", "password": "correct horse battery" }));
-    assert_eq!((s, code(&v)), (409, presence::CODE), "{v}");
+    assert_eq!((s, code(&v)), (400, "bad_method"), "{v}");
     assert_eq!(t.v.status().recovery, "unconfirmed");
-    assert!(!out.path().join("vault.db").exists());
+    assert!(!t.v.status().holders.iter().any(|h| h.kind == "backup"));
 }
 
 #[test]
@@ -2039,6 +2057,55 @@ fn a_declined_presence_check_mints_nothing() {
     // Agents never reach it.
     let (s, v) = call(&t, CONFIRM_FINISH, &agent("ws1", true), json!({ "action": presence::PASSWORD_SET, "method": presence::LOCAL_AUTH }));
     assert_eq!((s, code(&v)), (403, "owner_only"), "{v}");
+}
+
+/// The K5 Admin Agent turn-on (the server switch `admin-agents`, one
+/// agent's switch `admin-agent`, Kessel setup) is the one agent toggle
+/// that still asks, on this computer's sheet (`presence`): an Owner login
+/// with its own password; the owner token with Touch ID or Windows Hello,
+/// or on a Linux server an owner login's password; never the vault
+/// password; never an Admin or an agent. The lane registers the two
+/// actions in `presence::ACTIONS`; this pins what the sheet gives them.
+/// Bite: put `vault-password` back into `presence::methods`, or drop the
+/// refusal at the top of `presence::finish`, and this fails.
+#[test]
+fn the_admin_agent_turn_on_takes_the_persons_own_password() {
+    use k2_core::connect_users::{add_user, set_role, Role as R};
+    let _home = crate::test_support::TempHome::new();
+    let t = vault();
+    t.v.set_confirm_password("correct horse battery", &Actor::Owner).expect("vault password");
+    for action in ["admin-agent", "admin-agents"] {
+        // An Owner login: its own sign-in password.
+        assert_eq!(presence::methods_for(&login(Role::Owner), action, Some("beta-on")), vec![presence::CONNECT_PASSWORD], "{action}");
+        // The owner token on a Mac or Windows: that computer's own sheet.
+        for os in [presence::LOCAL_AUTH, presence::WINDOWS_HELLO] {
+            let _p = Presence::offers(Some(os), true);
+            assert_eq!(presence::methods_for(&owner(), action, Some("beta-on")), vec![os], "{action} {os}");
+        }
+        // The owner token on a Linux server with an owner login: that
+        // login's password (Create Kessel on Linux).
+        let _p = Presence::offers(Some(presence::OWNER_LOGIN_PASSWORD), false);
+        assert_eq!(presence::methods_for(&owner(), action, Some("beta-on")), vec![presence::OWNER_LOGIN_PASSWORD], "{action}");
+        // Never the vault password, for anyone, with the shared refusal.
+        for c in [owner(), owner_tty(), login(Role::Owner)] {
+            assert!(!presence::methods_for(&c, action, Some("beta-on")).contains(&VAULT_PASSWORD_METHOD), "{action} as {c:?}");
+            let e = presence::finish(&t.v, &c, action, Some("beta-on"), VAULT_PASSWORD_METHOD, None, Some("correct horse battery"), "test").unwrap_err();
+            assert_eq!(e.code, "bad_method", "{action} as {c:?}: {}", e.hint);
+            assert!(e.hint.contains("not the vault password"), "{}", e.hint);
+        }
+        // An Admin login, an agent and a shell tab: the owner's step.
+        for c in [login(Role::Admin), agent("ws1", true), shell("ws1")] {
+            assert!(presence::methods_for(&c, action, Some("beta-on")).is_empty(), "{action} as {c:?}");
+            let e = presence::finish(&t.v, &c, action, Some("beta-on"), presence::CONNECT_PASSWORD, None, Some("x"), "test").unwrap_err();
+            assert_eq!(e.code, "owner_only", "{action} as {c:?}: {}", e.hint);
+        }
+    }
+    // The owner-login password the Linux owner token gives is that login's
+    // own sign-in password: right one passes, a wrong one or none fails.
+    add_user("rosa", "rosas sign-in pw").expect("rosa");
+    set_role("rosa", R::Owner).expect("owner");
+    presence::owner_login_check(&t.v, "admin-agents", None, "rosas sign-in pw").expect("the owner login's own password");
+    assert_eq!(presence::owner_login_check(&t.v, "admin-agents", None, "correct horse battery").unwrap_err().code, "confirm_failed", "the vault password is not rosa's");
 }
 
 /// A Linux server: an owner login's sign-in password is the check; a
@@ -2094,21 +2161,23 @@ fn changing_a_set_password_and_rotating_a_confirmed_key_keep_their_confirms() {
     set_up_recovery(&t);
     // No presence check offered from here on: these don't need one.
     let _p = Presence::offers(None, false);
+    // The person's own confirm (this computer's check, faked; 0.47.0).
+    let _la = LocalAuth::approving();
     let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "another horse battery" }));
     assert_eq!((s, code(&v)), (403, "vault_confirm_required"), "{v}");
-    let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": "confirm-password-change", "method": "vault-password", "password": "correct horse battery" }));
+    let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": "confirm-password-change", "method": "local-auth" }));
     assert_eq!(s, 200, "{v}");
     let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "another horse battery", "confirmToken": v["token"] }));
     assert_eq!(s, 200, "{v}");
     let (s, v) = call(&t, RECOVERY_ROTATE, &owner_tty(), json!({}));
     assert_eq!((s, code(&v)), (403, "vault_confirm_required"), "{v}");
-    let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": "recovery-rotate", "method": "vault-password", "password": "another horse battery" }));
+    let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": "recovery-rotate", "method": "local-auth" }));
     assert_eq!(s, 200, "{v}");
     let (s, v) = call(&t, RECOVERY_ROTATE, &owner_tty(), json!({ "confirmToken": v["token"] }));
     assert_eq!(s, 200, "{v}");
     set_server(&t, "A", SENTINEL);
     let a_id = t.v.meta(&k2_vault::Selector::user(k2_vault::Scope::server(), "A"), &Actor::Owner).expect("meta").id;
-    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "reveal", "secretId": a_id, "method": "vault-password", "password": "another horse battery" }));
+    let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": "reveal", "secretId": a_id, "method": "local-auth" }));
     assert_eq!(s, 200, "{v}");
     let (s, v) = call(&t, REVEAL, &owner(), json!({ "id": a_id, "confirmToken": v["token"] }));
     assert_eq!(s, 200, "reveal is unchanged: {v}");
@@ -2147,8 +2216,6 @@ fn an_admin_login_is_refused_at_every_presence_step() {
     // The steps themselves refuse an Admin login, even with a token minted
     // for it (the route's own owner check, not only the mint's).
     let mint = |action: &str, sid: Option<&str>| t.v.confirm.mint(action, sid, &admin.actor.stamp(), presence::CONNECT_PASSWORD);
-    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &admin, json!({ "password": "correct horse battery", "confirmToken": mint(presence::PASSWORD_SET, None) }));
-    assert_eq!((s, code(&v)), (403, "owner_only"), "password set: {v}");
     let (s, v) = call(&t, RECOVERY_SHOW_ONCE, &admin, json!({ "confirmToken": mint(presence::RECOVERY_SETUP, None) }));
     assert_eq!((s, code(&v)), (403, "owner_only"), "recovery words: {v}");
     assert!(v.get("phrase").is_none(), "{v}");
@@ -2156,32 +2223,39 @@ fn an_admin_login_is_refused_at_every_presence_step() {
     assert_eq!((s, code(&v)), (403, "owner_only"), "backup: {v}");
     let (s, v) = call(&t, BACKUP_RECIPIENT, &admin, json!({ "recipient": key, "confirmToken": mint(presence::BACKUP_KEY_ADD, Some(&format!("add:{key}"))) }));
     assert_eq!((s, code(&v)), (403, "owner_only"), "backup key: {v}");
-    assert!(!t.v.has_confirm_password());
     assert_eq!(t.v.status().recovery, "unconfirmed");
     assert!(!out.path().join("vault.db").exists());
     assert!(!t.v.status().holders.iter().any(|h| h.kind == "backup"));
+    // 0.47.0: the first vault password takes only a sign-in, an Admin's
+    // too (it confirms nothing).
+    assert!(!t.v.has_confirm_password());
+    let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &admin, json!({ "password": "correct horse battery" }));
+    assert_eq!(s, 200, "the first vault password from an Admin login: {v}");
+    assert!(t.v.has_confirm_password());
 }
 
 /// A check made from one terminal is spent from that terminal only (its
-/// Unix session), never from another one or over TCP.
+/// Unix session), never from another one or over TCP. (0.47.0: on the
+/// recovery words, a step that keeps the check.)
 #[test]
 fn a_presence_token_is_bound_to_the_terminal_that_asked() {
     use crate::vault::request_peer::{scoped, Peer};
     let t = vault();
     let _p = Presence::approving();
     let at = |bind: &str| Peer { bind: bind.into(), asker: Some("a terminal on this computer".into()) };
-    let set = |tok: &str| call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "correct horse battery", "confirmToken": tok }));
-    let tok = scoped(at("@sid:11"), || presence_token(&t, &owner_tty(), presence::PASSWORD_SET, None));
-    let (s, v) = scoped(at("@sid:12"), || set(&tok));
+    let show = |tok: &str| call(&t, RECOVERY_SHOW_ONCE, &owner_tty(), json!({ "confirmToken": tok }));
+    let tok = scoped(at("@sid:11"), || presence_token(&t, &owner_tty(), presence::RECOVERY_SETUP, None));
+    let (s, v) = scoped(at("@sid:12"), || show(&tok));
     assert_presence_required(s, &v, "another terminal");
-    let tok = scoped(at("@sid:11"), || presence_token(&t, &owner_tty(), presence::PASSWORD_SET, None));
-    let (s, v) = set(&tok);
+    assert!(v.get("phrase").is_none(), "{v}");
+    let tok = scoped(at("@sid:11"), || presence_token(&t, &owner_tty(), presence::RECOVERY_SETUP, None));
+    let (s, v) = show(&tok);
     assert_presence_required(s, &v, "over TCP");
-    assert!(!t.v.has_confirm_password());
-    let tok = scoped(at("@sid:11"), || presence_token(&t, &owner_tty(), presence::PASSWORD_SET, None));
-    let (s, v) = scoped(at("@sid:11"), || set(&tok));
+    assert!(v.get("phrase").is_none(), "{v}");
+    let tok = scoped(at("@sid:11"), || presence_token(&t, &owner_tty(), presence::RECOVERY_SETUP, None));
+    let (s, v) = scoped(at("@sid:11"), || show(&tok));
     assert_eq!(s, 200, "the same terminal: {v}");
-    assert!(t.v.has_confirm_password());
+    assert!(v["phrase"].is_string(), "{v}");
 }
 
 /// The prompt names the step plainly, and who asks where K2 knows it.
@@ -2221,7 +2295,6 @@ fn recovery_words_never_go_to_a_vault_socket_peer_without_a_terminal() {
 fn backup_key_before_recovery_needs_presence() {
     use crate::vault_use_routes::{BACKUP_KEY_CONFIRM, BACKUP_RECIPIENT};
     let t = vault();
-    set_vault_password(&t, "correct horse battery");
     let _p = Presence::approving();
     let key = k2_vault::agefmt::Identity::generate().recipient();
     let (age, fp) = (key.encode(), key.fingerprint());
@@ -2230,16 +2303,10 @@ fn backup_key_before_recovery_needs_presence() {
         let (s, v) = call(&t, BACKUP_RECIPIENT, &c, json!({ "recipient": age }));
         assert_presence_required(s, &v, "no token");
     }
-    // The vault password's confirm for a backup key isn't this computer's check.
-    let (s, v) = call(
-        &t,
-        CONFIRM_FINISH,
-        &owner_tty(),
-        json!({ "action": BACKUP_KEY_CONFIRM, "secretId": format!("add:{age}"), "method": "vault-password", "password": "correct horse battery" }),
-    );
-    assert_eq!(s, 200, "{v}");
-    let (s, v) = call(&t, BACKUP_RECIPIENT, &owner_tty(), json!({ "recipient": age, "confirmToken": v["token"] }));
-    assert_presence_required(s, &v, "the vault password's confirm");
+    // The person's own confirm for a backup key isn't this computer's check.
+    let tok = own_confirm(&t, &owner_tty(), BACKUP_KEY_CONFIRM, Some(format!("add:{age}").as_str()));
+    let (s, v) = call(&t, BACKUP_RECIPIENT, &owner_tty(), json!({ "recipient": age, "confirmToken": tok }));
+    assert_presence_required(s, &v, "the person's own backup-key confirm");
     // And a check for another key doesn't add this one.
     let other = k2_vault::agefmt::Identity::generate().recipient().encode();
     let tok = presence_token(&t, &owner_tty(), presence::BACKUP_KEY_ADD, Some(&format!("add:{other}")));
@@ -2254,159 +2321,66 @@ fn backup_key_before_recovery_needs_presence() {
     assert!(has_backup(&t));
 }
 
-/// An owner-token caller cannot create a login that passes the presence
-/// check: making an owner and setting an owner login's password take this
-/// computer's own check, and an Admin login is no check, so on a server
-/// with no check of its own (Linux) every step still refuses.
+/// 0.47.0 (Rosson 12-05): making an Admin or an Owner and setting an owner
+/// login's password with the owner token take no check, even where this
+/// computer's check would decline; the role decides (each route's own
+/// rules), and no agent or K2 terminal passport reaches the users routes.
+/// An owner login's password is then the owner token's confirm on a
+/// server with no check of its own. Bite: put a check back in
+/// `presence::owner_login_change_on` → the set-role here answers 403.
 #[test]
-fn an_owner_token_caller_cannot_create_a_login_that_passes_the_presence_check() {
+fn the_owner_token_makes_owner_logins_by_role_with_no_check() {
     use crate::connect_users_routes::{handle_add, handle_set_password_as, handle_set_role, SetPasswordActor};
-    use crate::vault_use_routes::{BACKUP, BACKUP_RECIPIENT};
     use k2_core::connect_users::{self as cu, Role as R};
     let _home = crate::test_support::TempHome::new();
     let t = vault();
     let status = |r: &crate::cli_response::CliResponse| r.status[..3].parse::<u16>().expect("status");
-    let body = |r: &crate::cli_response::CliResponse| serde_json::from_str::<Value>(&r.body).expect("json");
-    {
-        // A Linux server with no owner login yet: no check of its own.
-        let _p = Presence::offers(None, false);
-        let r = handle_add(br#"{"username":"eve","password":"eves pw 12345","mustChangePassword":false}"#);
-        assert_eq!(status(&r), 200, "{}", r.body);
-        let r = handle_set_role(R::Owner, true, br#"{"username":"eve","role":"owner"}"#);
-        let v = body(&r);
-        assert_eq!((status(&r), code(&v)), (403, presence::CODE), "{v}");
-        assert_eq!((v["confirm"]["action"].as_str(), v["confirm"]["secretId"].as_str()), (Some(presence::OWNER_LOGIN), Some("role:eve")), "{v}");
-        assert_eq!(cu::role_for_user("eve"), Some(R::Member), "not promoted");
-        // 0.46.20: making an Admin with the owner token takes the same
-        // check, bound to that login and role.
-        let r = handle_set_role(R::Owner, true, br#"{"username":"eve","role":"admin"}"#);
-        let v = body(&r);
-        assert_eq!((status(&r), code(&v)), (403, presence::CODE), "{v}");
-        assert_eq!(v["confirm"]["secretId"], "admin:eve", "{v}");
-        assert_eq!(cu::role_for_user("eve"), Some(R::Member), "not promoted");
-        // (An Admin login is no check either way; eve becomes one here.)
-        cu::set_role("eve", R::Admin).expect("eve admin");
-        // A terminal check minted over TCP (not a terminal) is refused.
-        let (s, v) = call(&t, CONFIRM_FINISH, &owner(), json!({ "action": presence::OWNER_LOGIN, "secretId": "role:eve", "method": presence::TERMINAL }));
-        assert_eq!((s, code(&v)), (403, presence::CODE), "{v}");
-        // Every step refuses: the owner token has no check here, and eve
-        // (an Admin login) is no check.
-        let eve = VaultCaller { actor: Actor::Login { username: "eve".into(), role: Role::Admin }, channel: Channel::Login, session_id: None };
-        for action in presence::VAULT_STEPS {
-            let (s, v) = call(&t, CONFIRM_START, &owner_tty(), json!({ "action": action }));
-            assert_eq!((s, code(&v)), (409, presence::CODE), "{action}: {v}");
-            let (s, v) = call(&t, CONFIRM_FINISH, &eve, json!({ "action": action, "method": presence::CONNECT_PASSWORD, "password": "eves pw 12345" }));
-            assert_eq!((s, code(&v)), (403, "owner_only"), "{action}: {v}");
-        }
-        let out = TestDir::new("eve-backup");
-        let key = k2_vault::agefmt::Identity::generate().recipient().encode();
-        for c in [owner_tty(), eve.clone()] {
-            let (s, _) = call(&t, CONFIRM_PASSWORD_SET, &c, json!({ "password": "correct horse battery" }));
-            assert!(s == 403 || s == 409, "password set: {s}");
-            let (s, v) = call(&t, RECOVERY_SHOW_ONCE, &c, json!({}));
-            assert!((s == 403 || s == 409) && v.get("phrase").is_none(), "recovery words: {v}");
-            let (s, _) = call(&t, BACKUP, &c, json!({ "destDir": out.path() }));
-            assert!(s == 403 || s == 409, "backup: {s}");
-            let (s, _) = call(&t, BACKUP_RECIPIENT, &c, json!({ "recipient": key }));
-            assert!(s == 403 || s == 409, "backup key: {s}");
-        }
-        assert!(!t.v.has_confirm_password());
-        assert_eq!(t.v.status().recovery, "unconfirmed");
-        assert!(!out.path().join("vault.db").exists());
-        // The first owner login, from a terminal outside K2: allowed.
-        let (s, v) = call(&t, CONFIRM_START, &owner_tty(), json!({ "action": presence::OWNER_LOGIN, "secretId": "role:rosa" }));
-        assert_eq!(s, 200, "{v}");
-        assert_eq!(v["methods"], json!([presence::TERMINAL]), "{v}");
-        cu::add_user("rosa", "rosas own pw 12").expect("rosa");
-        let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": presence::OWNER_LOGIN, "secretId": "role:rosa", "method": presence::TERMINAL }));
-        assert_eq!(s, 200, "{v}");
-        presence::owner_login_change_on(Some(&t.v), "role:rosa", v["token"].as_str(), "test").expect("first owner from a terminal");
-        cu::set_role("rosa", R::Owner).expect("rosa owner");
+    for path in ["/cli/users/add", "/cli/users/set-role", "/cli/users/set-password"] {
+        assert!(!crate::session_token::is_agent_verb(path), "{path}");
     }
-    {
-        // Now an owner login's password is the check.
-        let _p = Presence::offers(Some(presence::OWNER_LOGIN_PASSWORD), false);
-        // The owner token resetting that owner login's password: refused.
-        let r = handle_set_password_as(&SetPasswordActor::OwnerToken, br#"{"username":"rosa","password":"a new pw 12345","mustChangePassword":false}"#);
-        let v = body(&r);
-        assert_eq!((status(&r), code(&v)), (403, presence::CODE), "{v}");
-        assert_eq!(v["confirm"]["secretId"], "password:rosa");
-        assert!(matches!(cu::check_and_record("rosa", "rosas own pw 12"), cu::LoginOutcome::Ok), "rosa's own password still works");
-        assert!(!matches!(cu::check_and_record("rosa", "a new pw 12345"), cu::LoginOutcome::Ok), "the new one doesn't");
-        // Promoting eve with the owner token: refused without rosa's password.
-        let r = handle_set_role(R::Owner, true, br#"{"username":"eve","role":"owner"}"#);
-        assert_eq!(status(&r), 403, "{}", r.body);
-        assert_eq!(cu::role_for_user("eve"), Some(R::Admin));
-        // The steps take rosa's password only; eve's is refused.
-        let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": presence::PASSWORD_SET, "method": presence::OWNER_LOGIN_PASSWORD, "username": "eve", "password": "eves pw 12345" }));
-        assert_eq!((s, code(&v)), (403, "confirm_failed"), "{v}");
-        // With rosa's password, the owner token may promote (a person did).
-        let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": presence::OWNER_LOGIN, "secretId": "role:eve", "method": presence::OWNER_LOGIN_PASSWORD, "password": "rosas own pw 12" }));
-        assert_eq!(s, 200, "{v}");
-        let tok = v["token"].as_str().expect("token").to_string();
-        let wrong = presence::owner_login_change_on(Some(&t.v), "password:eve", Some(&tok), "test").expect_err("bound to role:eve");
-        assert_eq!(wrong.code, presence::CODE);
-    }
-    {
-        // A Mac or a Windows PC: the owner token's change asks this
-        // computer's prompt right there; declined, nothing changes.
-        let _p = Presence::offers(Some(presence::LOCAL_AUTH), false);
-        let r = handle_set_role(R::Owner, true, br#"{"username":"eve","role":"owner"}"#);
-        assert_eq!((status(&r), code(&body(&r))), (403, "confirm_failed"), "{}", r.body);
-        assert_eq!(cu::role_for_user("eve"), Some(R::Admin));
-        assert_eq!(presence::fake::last_prompt().as_deref(), Some(format!("make login eve an owner of this server{}", presence::ASKED_BY_OWNER_KEY).as_str()));
-    }
-    {
-        let _p = Presence::approving();
-        let r = handle_set_role(R::Owner, true, br#"{"username":"eve","role":"owner"}"#);
-        assert_eq!(status(&r), 200, "approved at the computer: {}", r.body);
-        assert_eq!(cu::role_for_user("eve"), Some(R::Owner));
-    }
-    {
-        // An owner login's own session (a person who signed in) needs no
-        // owner-token check.
-        let _p = Presence::offers(None, false);
-        cu::add_user("dana", "danas own pw 12").expect("dana");
-        let r = handle_set_role(R::Owner, false, br#"{"username":"dana","role":"owner"}"#);
-        assert_eq!(status(&r), 200, "{}", r.body);
-    }
+    // A check that would decline, were one asked.
+    let _p = Presence::offers(Some(presence::LOCAL_AUTH), false);
+    let r = handle_add(br#"{"username":"eve","password":"eves pw 12345","mustChangePassword":false}"#);
+    assert_eq!(status(&r), 200, "{}", r.body);
+    let r = handle_set_role(R::Owner, true, br#"{"username":"eve","role":"admin"}"#);
+    assert_eq!(status(&r), 200, "making an Admin: {}", r.body);
+    assert_eq!(cu::role_for_user("eve"), Some(R::Admin));
+    let r = handle_set_role(R::Owner, true, br#"{"username":"eve","role":"owner"}"#);
+    assert_eq!(status(&r), 200, "making an Owner: {}", r.body);
+    assert_eq!(cu::role_for_user("eve"), Some(R::Owner));
+    let r = handle_set_password_as(&SetPasswordActor::OwnerToken, br#"{"username":"eve","password":"a new pw 12345","mustChangePassword":false}"#);
+    assert_eq!(status(&r), 200, "an owner login's password: {}", r.body);
+    assert!(matches!(cu::check_and_record("eve", "a new pw 12345"), cu::LoginOutcome::Ok), "the new password works");
+    // eve's password is now the owner token's confirm: the right one
+    // mints, a wrong one and the vault password don't.
+    let finish = |method: &str, pw: &str| call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": "rekey", "method": method, "password": pw }));
+    let (s, v) = finish(presence::OWNER_LOGIN_PASSWORD, "not eves pw 12");
+    assert_eq!((s, code(&v)), (403, "confirm_failed"), "{v}");
+    let (s, v) = finish("vault-password", "a new pw 12345");
+    assert_eq!((s, code(&v)), (400, "bad_method"), "{v}");
+    let (s, v) = finish(presence::OWNER_LOGIN_PASSWORD, "a new pw 12345");
+    assert_eq!(s, 200, "{v}");
+    assert!(v["token"].is_string(), "{v}");
 }
 
-/// 0.46.20: the owner token's code for its own login, and turning Remote
-/// desktop on, take an owner-login token bound to `pair:<login>` /
-/// `desktop:<switch>` (on a Linux server: an owner login's password). It
-/// works once, for that step only; a token for another step or login never
-/// stands in for it; a wrong password mints nothing.
+/// 0.47.0 (Rosson 12-05): pairing a phone for the owner's own login and
+/// turning Remote desktop on take no confirm: the role decides (each
+/// route's own owner check), every time, with or without a token from an
+/// older client. A token still mints only for a known step, and only with
+/// an owner login's own password. Bite: put a check back in
+/// `presence::owner_login_change_on` → the first change here fails.
 #[test]
-fn a_pairing_or_desktop_confirm_is_bound_to_its_step_and_works_once() {
+fn pairing_and_desktop_steps_take_no_confirm() {
     use k2_core::connect_users::{self as cu, Role as R};
     let _home = crate::test_support::TempHome::new();
     let t = vault();
     cu::add_user("rosa", "rosas own pw 12").expect("rosa");
     cu::set_role("rosa", R::Owner).expect("owner");
     let _p = Presence::offers(Some(presence::OWNER_LOGIN_PASSWORD), false);
-    let finish = |sid: &str| -> String {
-        let (s, v) = call(
-            &t,
-            CONFIRM_FINISH,
-            &owner_tty(),
-            json!({ "action": presence::OWNER_LOGIN, "secretId": sid, "method": presence::OWNER_LOGIN_PASSWORD, "password": "rosas own pw 12" }),
-        );
-        assert_eq!(s, 200, "{sid}: {v}");
-        v["token"].as_str().expect("token").to_string()
-    };
-    let change = |binding: &str, tok: &str| presence::owner_login_change_on(Some(&t.v), binding, Some(tok), "test");
-    let tok = finish("pair:Rosa");
-    change("pair:rosa", &tok).expect("the pairing confirm");
-    assert_eq!(change("pair:rosa", &tok).expect_err("works once").code, presence::CODE);
-    let tok = finish("password:rosa");
-    assert_eq!(change("pair:rosa", &tok).expect_err("another step's token").code, presence::CODE);
-    let tok = finish("pair:rosa");
-    assert_eq!(change("pair:eve", &tok).expect_err("another login").code, presence::CODE);
-    let tok = finish("desktop:console");
-    assert_eq!(change("desktop:virtual", &tok).expect_err("another desktop").code, presence::CODE);
-    let tok = finish("desktop:console");
-    change("desktop:console", &tok).expect("the desktop confirm");
+    for binding in ["pair:rosa", "pair:eve", "password:rosa", "desktop:console", "desktop:virtual"] {
+        presence::owner_login_change_on(Some(&t.v), binding, None, "test").unwrap_or_else(|e| panic!("{binding}: {e:?}"));
+        presence::owner_login_change_on(Some(&t.v), binding, Some("from-an-older-client"), "test").unwrap_or_else(|e| panic!("{binding} again: {e:?}"));
+    }
     let (s, v) = call(
         &t,
         CONFIRM_FINISH,
@@ -2421,7 +2395,8 @@ fn a_pairing_or_desktop_confirm_is_bound_to_its_step_and_works_once() {
 #[test]
 fn ending_owner_chat_sessions_takes_a_confirm_bound_to_its_sid_or_all() {
     let t = vault();
-    set_vault_password(&t, "correct horse battery");
+    // The person's own confirm (this computer's check, faked; 0.47.0).
+    let _la = LocalAuth::approving();
     let action = crate::chat_pass::handoff::END_CONFIRM_ACTION;
     assert_eq!(action, "chat-owner-sessions-end");
     assert!(CONFIRM_ACTIONS.contains(&action), "the action is on the confirm list");
@@ -2430,7 +2405,7 @@ fn ending_owner_chat_sessions_takes_a_confirm_bound_to_its_sid_or_all() {
             &t,
             CONFIRM_FINISH,
             &owner(),
-            json!({ "action": action, "secretId": secret, "method": "vault-password", "password": "correct horse battery" }),
+            json!({ "action": action, "secretId": secret, "method": "local-auth" }),
         );
         assert_eq!(s, 200, "{secret}: {v}");
         v["token"].as_str().expect("token").to_string()
@@ -2446,7 +2421,7 @@ fn ending_owner_chat_sessions_takes_a_confirm_bound_to_its_sid_or_all() {
     assert!(t.v.confirm.take(&tok, "chat-owner-handoff", Some(sid), &stamp).is_err(), "bound to its action");
     let tok = finish(sid);
     match t.v.confirm.take(&tok, action, Some(sid), &stamp).expect("its own sid") {
-        k2_vault::HumanProof::Confirmed { method } => assert_eq!(method, "vault-password"),
+        k2_vault::HumanProof::Confirmed { method } => assert_eq!(method, "local-auth"),
         k2_vault::HumanProof::None => panic!("a confirmed token is proof"),
     }
     assert!(t.v.confirm.take(&tok, action, Some(sid), &stamp).is_err(), "single use");
@@ -2460,7 +2435,7 @@ fn ending_owner_chat_sessions_takes_a_confirm_bound_to_its_sid_or_all() {
         &t,
         CONFIRM_FINISH,
         &agent("ws1", true),
-        json!({ "action": action, "secretId": "all", "method": "vault-password", "password": "correct horse battery" }),
+        json!({ "action": action, "secretId": "all", "method": "local-auth" }),
     );
     assert_eq!(s, 403, "{v}");
 }
@@ -2496,7 +2471,7 @@ fn an_owner_purge_needs_an_owner_password_and_says_how_to_set_one() {
             let (s, v) = call(&t, CONFIRM_START, &c, json!({ "action": action, "secretId": "shop" }));
             assert_eq!((s, code(&v)), (409, "no_confirm_method"), "{action}: {v}");
             let hint = v["error"]["hint"].as_str().expect("hint");
-            assert!(hint.contains("Set an owner password first"), "{hint}");
+            assert!(hint.contains("no owner login yet"), "{hint}");
             assert!(hint.contains("users add <your-name> --role owner --keep-password"), "{hint}");
             assert!(hint.contains("tell your owner"), "{hint}");
             for method in ["terminal", presence::OWNER_LOGIN_PASSWORD] {
@@ -2519,8 +2494,8 @@ fn an_owner_purge_needs_an_owner_password_and_says_how_to_set_one() {
         assert_eq!(s, 403, "{c:?}: {v}");
         assert!(v.get("token").is_none(), "{v}");
     }
-    let e = presence::owner_login_change_on(Some(&t.v), "role:olive", None, "test").expect_err("no check, no owner login");
-    assert_eq!(e.code, presence::CODE, "{e:?}");
+    // 0.47.0: the owner token itself makes one by role (no check).
+    presence::owner_login_change_on(Some(&t.v), "role:olive", None, "test").expect("the owner's role decides");
 
     // 3. The owner sets an owner password (an owner login): purge now asks
     // for it, and works with it, every time.
@@ -2561,16 +2536,21 @@ fn an_owner_purge_needs_an_owner_password_and_says_how_to_set_one() {
             assert!(v.get("token").is_none(), "{v}");
         }
     }
-    // Only the purges take an owner login's password from the owner token.
-    let (s, v) = purge(&owner_tty(), "reveal", presence::OWNER_LOGIN_PASSWORD, "olive-pass-123");
-    assert!(s >= 400 && v.get("token").is_none(), "{s} {v}");
+    // 0.47.0: an owner login's password confirms any step for the owner
+    // token, not only the purges.
+    let (s, v) = call(&t, CONFIRM_FINISH, &owner_tty(), json!({ "action": "rekey", "method": presence::OWNER_LOGIN_PASSWORD, "password": "olive-pass-123" }));
+    assert_eq!(s, 200, "{v}");
+    assert!(v["token"].is_string(), "{v}");
 
-    // 4. A server with a vault password uses it, not the login's password.
+    // 4. A vault password changes nothing: the owner login's password still
+    // confirms, and the vault password never does.
     set_vault_password(&t, "correct horse battery");
     let (s, v) = call(&t, CONFIRM_START, &owner_tty(), json!({ "action": "app-purge", "secretId": "shop" }));
-    assert_eq!((s, v["methods"].clone()), (200, json!(["vault-password"])), "{v}");
-    let (s, v) = purge(&owner_tty(), "app-purge", presence::OWNER_LOGIN_PASSWORD, "olive-pass-123");
+    assert_eq!((s, v["methods"].clone()), (200, json!([presence::OWNER_LOGIN_PASSWORD])), "{v}");
+    let (s, v) = purge(&owner_tty(), "app-purge", "vault-password", "correct horse battery");
     assert_eq!((s, code(&v)), (400, "bad_method"), "{v}");
+    let (s, v) = purge(&owner_tty(), "app-purge", presence::OWNER_LOGIN_PASSWORD, "olive-pass-123");
+    assert_eq!(s, 200, "{v}");
 }
 
 /// What the local-auth fake was asked last (a fn pointer can't capture).

@@ -428,12 +428,20 @@ async fn a_process_inside_the_daemon_tree_is_not_a_person() {
 }
 
 /// The routes refused outright while person steps are off: the person
-/// steps, and the confirm that leads to reveal and the key operations.
+/// steps (reveal, the key operations, rollback, restore, the recovery
+/// words). Not the confirm itself, nor the first vault password (0.47.0):
+/// a confirm takes the person's own sign-in password, a proof whatever the
+/// socket can tell, and a sign-in is enough for the first vault password.
+/// Bite: put CONFIRM_START, CONFIRM_FINISH or CONFIRM_PASSWORD_SET back in
+/// `person_step_route` → this fails.
 #[test]
-fn the_person_steps_are_listed_with_the_confirm() {
+fn the_person_steps_are_listed_without_the_confirm() {
     use crate::vault_routes as v;
-    for r in [v::CONFIRM_START, v::CONFIRM_FINISH, v::REVEAL, v::KEK_ROTATE, v::REKEY, v::ROLLBACK, v::RESTORE, v::RECOVERY_SHOW_ONCE, v::CONFIRM_PASSWORD_SET] {
+    for r in [v::REVEAL, v::KEK_ROTATE, v::REKEY, v::ROLLBACK, v::RESTORE, v::RECOVERY_SHOW_ONCE] {
         assert!(person_step_route(r), "{r}");
+    }
+    for r in [v::CONFIRM_START, v::CONFIRM_FINISH, v::CONFIRM_PASSWORD_SET] {
+        assert!(!person_step_route(r), "{r}: never refused outright since 0.47.0");
     }
     for r in [crate::vault_use_routes::CARRY_EXPORT, crate::vault_use_routes::BACKUP, crate::vault_systemd_routes::SYSTEMD_CRED] {
         assert!(person_step_route(r), "{r}");
@@ -477,17 +485,24 @@ fn a_peer_without_person_steps_is_a_request_from_this_computer() {
 }
 
 /// The red state (the daemon with no-new-privileges, agent identity off):
-/// the socket serves the status, and refuses the confirm and every person
-/// step outright, before the vault is asked.
+/// the socket serves the status, and refuses every person step outright,
+/// before the vault is asked. The confirm and the first vault password are
+/// no longer refused outright (0.47.0): they reach the vault's own rules.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn without_person_steps_the_confirm_and_the_person_steps_are_refused() {
+async fn without_person_steps_the_person_steps_are_refused_and_the_confirm_is_not() {
     let sock = live("r", Judge { daemon_no_new_privs: true, agents_rel: None, ..Judge::default() });
     let raw = ask(&sock, request("GET", crate::vault_routes::STATUS, "")).await;
     assert_eq!(status_of(&raw), "HTTP/1.1 200 OK", "{raw}");
     for (path, body) in [
         (crate::vault_routes::CONFIRM_START, r#"{"action":"reveal","secretId":"x"}"#),
-        (crate::vault_routes::CONFIRM_FINISH, r#"{"action":"reveal","secretId":"x","method":"vault-password","password":"p"}"#),
+        (crate::vault_routes::CONFIRM_FINISH, r#"{"action":"reveal","secretId":"x","method":"connect-password","password":"p"}"#),
+    ] {
+        let raw = ask(&sock, request("POST", path, body)).await;
+        let v: serde_json::Value = serde_json::from_str(body_of(&raw)).expect("json");
+        assert_ne!(v["error"]["code"], "person_required", "{path} reaches the vault's own rules: {raw}");
+    }
+    for (path, body) in [
         (crate::vault_routes::REVEAL, r#"{"name":"K","confirmToken":"t"}"#),
         (crate::vault_routes::KEK_ROTATE, r#"{"confirmToken":"t"}"#),
         (crate::vault_routes::REKEY, r#"{"confirmToken":"t"}"#),

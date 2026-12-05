@@ -53,10 +53,6 @@ impl TestBox {
         crate::vault::release_for_replace(served.as_deref())
     }
 
-    /// A confirm token for `binding`, as `k2 vault confirm` would mint it.
-    fn token(&self, c: &VaultCaller, binding: &str) -> String {
-        self.v().confirm.mint(CONFIRM_ACTION, Some(binding), &c.actor.stamp(), "vault-password")
-    }
 }
 
 impl MoveEnv for TestBox {
@@ -184,24 +180,17 @@ fn a_box_move_end_to_end_through_the_routes_with_held_steps_and_confirms() {
     // Nor can the K2 Web shell without a terminal.
     let (_, a) = old.call(APPROVE, app(), NO_TTY, json!({ "request": mv }));
     assert_eq!(code(&a), "person_required");
-    // The owner at a terminal: no recovery key is confirmed on the old box,
-    // so this computer's own check is asked, bound to the destination key.
-    let _p = Presence::offers(Some(presence::LOCAL_AUTH), true);
-    let (s, a) = old.call(APPROVE, person(), None, json!({ "request": mv }));
-    assert_eq!((s.as_str(), code(&a)), ("403 Forbidden", presence::CODE), "{a}");
-    assert_eq!((a["confirm"]["action"].clone(), a["confirm"]["secretId"].clone()), (json!(presence::BOX_MOVE_EXPORT), json!(format!("export:{fp}"))));
-    // The vault-move confirm (the vault password's) doesn't do.
-    let wrong = old.token(&person(), &mv);
-    let (_, a) = old.call(APPROVE, person(), None, json!({ "request": mv, "confirmToken": wrong }));
-    assert_eq!(code(&a), presence::CODE, "the vault password's confirm is refused: {a}");
-    let t = old.presence_token(&person(), &fp);
-    let (s, done) = old.call(APPROVE, person(), None, json!({ "request": mv, "confirmToken": t }));
+    // 0.47.0 (Rosson 12-05): the owner at a terminal approves with no
+    // confirm and no check of this computer's own (none is offered here);
+    // a token from an older client is ignored. Bite: put the confirm or the
+    // presence check back in `gate`/`step` → this approve answers 403.
+    let _p = Presence::offers(None, false);
+    let (s, done) = old.call(APPROVE, person(), None, json!({ "request": mv, "confirmToken": "from-an-older-client" }));
     assert_eq!(s, "200 OK", "{done}");
     assert_eq!((done["frozen"].clone(), done["moveKey"].clone()), (json!(true), json!(fp)));
     assert!(out.exists() && old.v().is_frozen());
     // Approving twice is refused; status shows it done.
-    let t = old.token(&person(), &mv);
-    let (_, again) = old.call(APPROVE, person(), None, json!({ "request": mv, "confirmToken": t }));
+    let (_, again) = old.call(APPROVE, person(), None, json!({ "request": mv }));
     assert_eq!(code(&again), "already_decided");
     let (_, st) = old.call(STATUS, app(), NO_TTY, json!({}));
     let row = st["held"].as_array().expect("held").iter().find(|h| h["id"] == json!(mv)).cloned().expect("row");
@@ -235,20 +224,22 @@ fn a_box_move_end_to_end_through_the_routes_with_held_steps_and_confirms() {
     assert_eq!(st["moveKey"], Value::Null);
     assert!(st["lastImport"]["aside"].as_str().is_some_and(|a| a.starts_with("replaced-")));
 
-    // Undo (before the cut-over): the vault is open now, so the confirm.
-    let (_, u) = new.call(UNDO, person(), None, json!({}));
-    assert_eq!(code(&u), "vault_confirm_required");
-    let t = new.token(&person(), "undo");
-    let (s, u) = new.call(UNDO, person(), None, json!({ "confirmToken": t }));
+    // Undo (before the cut-over): an agent is held for the owner; the owner
+    // at a terminal undoes it with no confirm.
+    let (s, h) = new.call(UNDO, agent(), None, json!({}));
+    assert_eq!((s.as_str(), h["status"].as_str()), ("202 Accepted", Some("held")), "{h}");
+    assert_eq!(new.v().vault_id(), old.v().vault_id(), "held: nothing undone yet");
+    let (s, u) = new.call(UNDO, person(), None, json!({}));
     assert_eq!(s, "200 OK", "{u}");
     assert_eq!(new.v().vault_id(), new_id_before, "this box's own vault is back");
     assert!(!new.v().in_rollback());
 
-    // Old box: the move is called off; unfreeze takes the confirm too.
+    // Old box: the move is called off; K2 Web without a terminal is held,
+    // the owner at a terminal unfreezes with no confirm.
     let (_, h) = old.call(UNFREEZE, app(), NO_TTY, json!({}));
     assert_eq!(h["status"], "held");
-    let t = old.token(&person(), "unfreeze");
-    let (s, u) = old.call(UNFREEZE, person(), None, json!({ "confirmToken": t }));
+    assert!(old.v().is_frozen(), "held: still frozen");
+    let (s, u) = old.call(UNFREEZE, person(), None, json!({}));
     assert_eq!(s, "200 OK", "{u}");
     assert!(!old.v().is_frozen());
     put_user(&old.v(), "AFTER_UNFREEZE");
@@ -256,33 +247,33 @@ fn a_box_move_end_to_end_through_the_routes_with_held_steps_and_confirms() {
     assert_eq!(code(&u), "not_frozen");
 }
 
+/// 0.47.0 (Rosson 12-05): the owner exports and the app (the owner token)
+/// replaces a vault that holds secrets with no confirm; an agent's apply is
+/// still held for the owner. Bite: put the confirm back in `gate` → the
+/// export or the app's import answers 403 `vault_confirm_required`.
 #[test]
-fn the_app_imports_with_a_confirm_and_a_full_vault_needs_one() {
+fn the_app_imports_into_a_full_vault_with_no_confirm_and_an_agent_is_held() {
     let old = TestBox::new("mv-old-2");
     let new = TestBox::new("mv-new-2");
     put_user(&old.v(), "GH_TOKEN");
     put_user(&new.v(), "ALREADY_HERE");
     let (_, b) = new.call(BEGIN, person(), None, json!({}));
     let recipient = b["moveKey"]["recipient"].as_str().expect("r").to_string();
-    let fp = b["moveKey"]["fingerprint"].as_str().expect("fp").to_string();
     let out = old.home.join("m.k2mv");
-    // No recovery key on the old box yet: this computer's own check.
-    let _p = Presence::offers(Some(presence::LOCAL_AUTH), true);
-    let t = old.presence_token(&person(), &fp);
-    let (s, e) = old.call(EXPORT, person(), None, json!({ "to": recipient, "out": out, "confirmToken": t }));
+    let _p = Presence::offers(None, false);
+    let (s, e) = old.call(EXPORT, person(), None, json!({ "to": recipient, "out": out }));
     assert_eq!(s, "200 OK", "{e}");
     // An existing output file is never overwritten.
     let (_, e2) = old.call(EXPORT, person(), None, json!({ "to": recipient, "out": out }));
     assert_eq!(code(&e2), "out_exists");
-    // This box's vault holds a secret: the person needs the confirm, and
-    // the app (owner token) may import with it.
-    let (_, a) = new.call(IMPORT, person(), None, json!({ "file": out, "apply": true }));
-    assert_eq!(code(&a), "vault_confirm_required");
-    let binding = a["confirm"]["secretId"].as_str().expect("binding").to_string();
-    assert_eq!(binding, format!("import:{fp}"));
-    let t = new.token(&app(), &binding);
-    let (s, a) = new.call(IMPORT, app(), None, json!({ "file": out, "apply": true, "confirmToken": t }));
+    // An agent's apply: held, nothing replaced.
+    let (s, h) = new.call(IMPORT, agent(), None, json!({ "file": out, "apply": true }));
+    assert_eq!((s.as_str(), h["status"].as_str()), ("202 Accepted", Some("held")), "{h}");
+    assert_ne!(new.v().vault_id(), old.v().vault_id());
+    // The app, no token: replaced.
+    let (s, a) = new.call(IMPORT, app(), None, json!({ "file": out, "apply": true }));
     assert_eq!(s, "200 OK", "{a}");
+    assert_eq!(new.v().vault_id(), old.v().vault_id());
     assert_eq!(new.v().user_secret_count(), 1);
 }
 
@@ -336,57 +327,38 @@ fn the_routes_are_post_only_classified_and_never_take_keys_in_a_url() {
     assert!(r.body.contains("value_on_argv"), "{}", r.body);
 }
 
-/// No recovery key confirmed yet: an export takes this computer's own user
-/// check, bound to the destination key, from the owner only; the vault
-/// password's confirm, a check for another key and an Admin login don't do.
+/// 0.47.0 (Rosson 12-05): an export before a recovery key is confirmed no
+/// longer takes this computer's own check; the Owner's role decides. Who
+/// isn't the owner is still kept out: an Admin login is refused, an agent
+/// and K2 Web without a terminal are held. Bite: put the presence check
+/// back in `step` → the owner's export answers 403 `vault_presence_required`.
 #[test]
-fn an_export_before_a_confirmed_recovery_key_needs_presence() {
+fn an_export_takes_no_presence_check_and_stays_the_owners() {
     let old = TestBox::new("mvp-old");
     let new = TestBox::new("mvp-new");
     put_user(&old.v(), "GH_TOKEN");
     let (_, b1) = new.call(BEGIN, app(), NO_TTY, json!({}));
     let recipient = b1["moveKey"]["recipient"].as_str().expect("recipient").to_string();
     let fp = b1["moveKey"]["fingerprint"].as_str().expect("fp").to_string();
-    let (_, b2) = old.call(BEGIN, app(), NO_TTY, json!({}));
-    let other_fp = b2["moveKey"]["fingerprint"].as_str().expect("fp").to_string();
     let out = old.home.join("move.k2mv");
     let body = json!({ "to": recipient, "out": out });
-    let _p = Presence::offers(Some(presence::LOCAL_AUTH), true);
-    // A person at a terminal: the check is asked. The app without one is
-    // held for the owner, as before.
-    let (s, v) = old.call(EXPORT, person(), None, body.clone());
-    assert_eq!((s.as_str(), code(&v)), ("403 Forbidden", presence::CODE), "{v}");
-    assert_eq!(v["confirm"]["secretId"], json!(format!("export:{fp}")));
-    let (s, v) = old.call(EXPORT, app(), None, json!({ "to": recipient, "out": old.home.join("held.k2mv") }));
-    assert_eq!((s.as_str(), v["status"].as_str()), ("202 Accepted", Some("held")), "{v}");
-    // The vault password's vault-move confirm for this very key: refused.
-    let wrong = old.token(&person(), &format!("export:{fp}"));
-    let (_, v) = old.call(EXPORT, person(), None, json!({ "to": recipient, "out": out, "confirmToken": wrong }));
-    assert_eq!(code(&v), presence::CODE, "{v}");
-    // A check for another key: refused.
-    let t = old.presence_token(&person(), &other_fp);
-    let (_, v) = old.call(EXPORT, person(), None, json!({ "to": recipient, "out": out, "confirmToken": t }));
-    assert_eq!(code(&v), presence::CODE, "{v}");
-    // An Admin login (a person, not the owner): refused at the check and
-    // at the step.
+    // This computer offers no check of its own: none is asked for.
+    let _p = Presence::offers(None, false);
+    assert_eq!(old.v().status().recovery, "unconfirmed");
+    // An Admin login (a person, not the owner): refused, even with a token.
     let admin = VaultCaller { actor: Actor::Login { username: "lee".into(), role: k2_vault::Role::Admin }, channel: Channel::Login, session_id: None };
-    let r = crate::vault_routes::handle_on(
-        &old.v(),
-        crate::vault_routes::CONFIRM_FINISH,
-        Ok(admin.clone()),
-        json!({ "action": presence::BOX_MOVE_EXPORT, "secretId": format!("export:{fp}"), "method": presence::CONNECT_PASSWORD, "password": "x" }).to_string().as_bytes(),
-        &HashMap::new(),
-        "test",
-        None,
-    );
-    assert!(r.status.starts_with("403") && r.body.contains("owner_only"), "{}", r.body);
     let minted = old.v().confirm.mint(presence::BOX_MOVE_EXPORT, Some(&format!("export:{fp}")), &admin.actor.stamp(), presence::CONNECT_PASSWORD);
     let (s, v) = old.call(EXPORT, admin, None, json!({ "to": recipient, "out": out, "confirmToken": minted }));
     assert_eq!((s.as_str(), code(&v)), ("403 Forbidden", "owner_only"), "{v}");
+    // An agent and K2 Web without a terminal: held for the owner.
+    let (s, v) = old.call(EXPORT, agent(), None, json!({ "to": recipient, "out": old.home.join("agent.k2mv") }));
+    assert_eq!((s.as_str(), v["status"].as_str()), ("202 Accepted", Some("held")), "{v}");
+    let (s, v) = old.call(EXPORT, app(), NO_TTY, json!({ "to": recipient, "out": old.home.join("web.k2mv") }));
+    assert_eq!((s.as_str(), v["status"].as_str()), ("202 Accepted", Some("held")), "{v}");
     assert!(!out.exists() && !old.v().is_frozen(), "nothing exported");
-    // With the check for this key, from the owner (the app here): exported.
-    let t = old.presence_token(&app(), &fp);
-    let (s, v) = old.call(EXPORT, app(), None, json!({ "to": recipient, "out": out, "confirmToken": t }));
+    // The owner at a terminal: exported, no token.
+    let (s, v) = old.call(EXPORT, person(), None, body);
     assert_eq!(s, "200 OK", "{v}");
+    assert_eq!(v["moveKey"], json!(fp));
     assert!(out.exists() && old.v().is_frozen());
 }

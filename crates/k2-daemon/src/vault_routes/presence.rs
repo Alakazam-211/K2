@@ -529,6 +529,11 @@ pub fn finish(
     ingress: &str,
 ) -> Result<String, VaultError> {
     owner_human(c)?;
+    // 0.47.0 (Rosson 12-05): never the vault password, at any step, with
+    // the same refusal as every other confirm.
+    if method == super::VAULT_PASSWORD_METHOD {
+        return Err(super::vault_password_refused());
+    }
     let m = methods_for(c, action, secret_id);
     if m.is_empty() {
         return Err(unavailable(action));

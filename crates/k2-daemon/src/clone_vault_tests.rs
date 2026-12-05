@@ -675,18 +675,24 @@ fn propose(project_id: &str, target: &str) -> k2_core::clone_proposals::Proposal
 /// answers both tokens: `clone-carry` for the exact plan and
 /// `clone-approve` for the proposal, each single-use and bound to this
 /// person. The reason names both. A plan with nothing to copy answers only
-/// the approve token. A wrong password mints neither; a proposal for
+/// the approve token. A declined check mints neither; a proposal for
 /// another workspace, a decided one, or a Member is refused.
+///
+/// 0.47.0 (Rosson 12-05): the Approve click itself takes no confirm (the
+/// approve token is still minted for older clients); the carry confirms
+/// with the person's own check (here the owner token's Touch ID, faked),
+/// never the vault password. Bite: let `confirm_check` take the vault
+/// password again → the `bad_method` assertion fails.
 #[test]
 fn one_confirm_approves_a_proposal_and_covers_its_secret_copy() {
+    use crate::vault_routes::test_hooks::set_local_auth_fake;
     crate::test_support::with_temp_home(|| {
         let (_d, v) = temp_vault("ca-approve-one");
-        v.set_confirm_password("correct horse", &Actor::Owner).expect("vault password");
         let s = Src::new(&v);
         let p = propose(&s.id, "larchbox.k2.dev");
         let target = target_of(&v, "larchbox.k2.dev");
         let body = |extra: Value| -> ConfirmBody {
-            let mut b = json!({ "project_path": s.path, "vault_target": target, "clone_id": "ca-one", "method": "vault-password", "password": "correct horse", "proposal": p.id });
+            let mut b = json!({ "project_path": s.path, "vault_target": target, "clone_id": "ca-one", "method": "local-auth", "proposal": p.id });
             for (k, val) in extra.as_object().expect("obj") {
                 b[k] = val.clone();
             }
@@ -694,9 +700,14 @@ fn one_confirm_approves_a_proposal_and_covers_its_secret_copy() {
         };
         let approve_action = crate::clone_proposal_routes::CONFIRM_ACTION;
 
-        // Wrong password: nothing minted.
-        let e = confirm_route(&v, &owner(), &body(json!({ "password": "nope" })), "test").expect_err("wrong password");
+        // The vault password: refused, nothing minted.
+        let e = confirm_route(&v, &owner(), &body(json!({ "method": "vault-password", "password": "correct horse" })), "test").expect_err("vault password");
+        assert_eq!((e.status, e.code), (400, "bad_method"), "{e:?}");
+        // A declined check: nothing minted.
+        set_local_auth_fake(Some(|_r| Err(k2_vault::VaultError::new("confirm_failed", 403, "declined"))));
+        let e = confirm_route(&v, &owner(), &body(json!({})), "test").expect_err("declined");
         assert_eq!(e.code, "confirm_failed", "{e:?}");
+        set_local_auth_fake(Some(|_r| Ok(())));
 
         // One call, one check: both tokens.
         let r = confirm_route(&v, &owner(), &body(json!({})), "test").expect("one confirm");
@@ -713,7 +724,7 @@ fn one_confirm_approves_a_proposal_and_covers_its_secret_copy() {
         let r3 = confirm_route(&v, &owner(), &body(json!({})), "test").expect("again");
         let approve3 = r3["approveToken"].as_str().expect("approve").to_string();
         match v.confirm.take(&approve3, approve_action, Some(&p.id), "owner").expect("approve token works") {
-            k2_vault::HumanProof::Confirmed { method } => assert_eq!(method, "vault-password"),
+            k2_vault::HumanProof::Confirmed { method } => assert_eq!(method, "local-auth"),
             other => panic!("expected a confirmed proof, got {other:?}"),
         }
         assert!(v.confirm.take(&approve3, approve_action, Some(&p.id), "owner").is_err(), "single use");
@@ -724,7 +735,7 @@ fn one_confirm_approves_a_proposal_and_covers_its_secret_copy() {
             serde_json::from_value(json!({ "project_path": s.path, "vault_target": target, "clone_id": "ca-one", "confirm_token": carry })).expect("ask");
         let plan = build_plan(&v, &owner(), &s.id, &ask).expect("plan");
         assert_eq!(r["secretId"], json!(confirm_binding(&v, &owner(), &ask).expect("binding").0));
-        assert_eq!(take_confirm(&v, &owner(), &plan, &ask).expect("carry token works").as_deref(), Some("vault-password"));
+        assert_eq!(take_confirm(&v, &owner(), &plan, &ask).expect("carry token works").as_deref(), Some("local-auth"));
 
         // Nothing to copy: only the approve token.
         let skip_all: serde_json::Map<String, Value> = plan.rows.iter().map(|row| (row.name.clone(), json!("skip"))).collect();
@@ -740,7 +751,7 @@ fn one_confirm_approves_a_proposal_and_covers_its_secret_copy() {
             &v,
             crate::vault_routes::CONFIRM_FINISH,
             Ok(owner()),
-            json!({ "action": CONFIRM_ACTION, "clonePlan": { "project_path": s.path, "vault_target": target, "clone_id": "ca-one" }, "proposal": p.id, "method": "vault-password", "password": "correct horse" })
+            json!({ "action": CONFIRM_ACTION, "clonePlan": { "project_path": s.path, "vault_target": target, "clone_id": "ca-one" }, "proposal": p.id, "method": "local-auth" })
                 .to_string()
                 .as_bytes(),
             &Default::default(),
@@ -770,6 +781,7 @@ fn one_confirm_approves_a_proposal_and_covers_its_secret_copy() {
         }
         let e = confirm_route(&v, &owner(), &body(json!({})), "test").expect_err("decided");
         assert_eq!(e.code, "proposal_not_open", "{e:?}");
+        set_local_auth_fake(None);
         let _ = k2_core::projects_ops::projects_delete(&other_id);
     });
 }

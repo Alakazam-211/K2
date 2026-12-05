@@ -448,41 +448,39 @@ fn no_system_actor_may_re_place_today() {
     assert!(verbs(&t).is_empty());
 }
 
-/// A2-N3 / B2-N2: the rollback confirm is bound to the target version and
-/// lists the units; a plain rollback confirm no longer does it.
+/// 0.47.0 (Rosson 12-05): rolling a secret back takes no confirm; a
+/// person (the owner or an Admin, never a passport) decides. The plan is
+/// still checked: an agent's draft version is refused without the accept
+/// flag, and a placed secret's units are restarted with the restored value.
+/// Bite: put the confirm back in `vault_routes::rollback` → the first
+/// rollback here answers 403.
 #[test]
-fn rollback_of_a_placed_secret_needs_a_confirm_bound_to_the_target_and_units() {
+fn rollback_of_a_placed_secret_takes_no_confirm_and_still_checks_the_plan() {
     let t = setup(true, true);
     let id = placed(&t, true);
     let (s, _) = call(&t, ROTATE, &agent("ws1"), json!({ "id": id, "valueB64": b64(EVIL) }));
     assert_eq!(s, 200);
     clear(&t);
-    let plain = t.v.confirm.mint("rollback", Some(&id), &Actor::Owner.stamp(), "vault-password");
-    let (s, v) = call(&t, ROLLBACK, &owner(), json!({ "id": id, "version": 2, "confirmToken": plain }));
-    assert_eq!(s, 403, "a confirm not bound to the units: {v}");
     let plan = RollbackPlan { sel: Sel { id: Some(id.clone()), ..Default::default() }, version: Some(2), accept_agent_value: false };
-    let (digest, text) = rollback_binding(&t.v, &owner(), &plan).unwrap().unwrap();
+    let (_digest, text) = rollback_binding(&t.v, &owner(), &plan).unwrap().unwrap();
     assert!(text.contains("v2") && text.contains("written by the owner") && text.contains("k2-watch.service (restart)"), "{text}");
-    // v1 was the agent's draft: refused without the accept flag (A3-P3),
-    // and the text warns with it.
-    let other = RollbackPlan { sel: Sel { id: Some(id.clone()), ..Default::default() }, version: Some(1), accept_agent_value: false };
-    assert_eq!(rollback_binding(&t.v, &owner(), &other).unwrap_err().code, "agent_written_value");
-    let other = RollbackPlan { sel: Sel { id: Some(id.clone()), ..Default::default() }, version: Some(1), accept_agent_value: true };
-    let (d1, t1) = rollback_binding(&t.v, &owner(), &other).unwrap().unwrap();
-    assert_ne!(d1, digest, "bound to the target version");
-    assert!(t1.starts_with("roll ") && t1.contains("; WARNING: no person wrote that version)"), "{t1}");
-    let tok = t.v.confirm.mint("rollback", Some(&digest), &Actor::Owner.stamp(), "vault-password");
-    let (s, v) = call(&t, ROLLBACK, &owner(), json!({ "id": id, "version": 2, "confirmToken": tok }));
+    // v1 was the agent's draft: refused without the accept flag (A3-P3).
+    let (s, v) = call(&t, ROLLBACK, &owner(), json!({ "id": id, "version": 1 }));
+    assert_eq!((s, code(&v)), (409, "agent_written_value"), "{v}");
+    // An agent never rolls back.
+    let (s, v) = call(&t, ROLLBACK, &agent("ws1"), json!({ "id": id, "version": 2 }));
+    assert_eq!(s, 403, "{v}");
+    // The owner, no token: rolled back, and the units get the value.
+    let (s, v) = call(&t, ROLLBACK, &owner(), json!({ "id": id, "version": 2 }));
     assert_eq!(s, 200, "{v}");
     assert_eq!(v["replaced"][0]["ok"], true, "{v}");
     assert_eq!(verbs(&t), vec!["creds put ingest_key", "creds restart k2-watch.service"]);
     assert_eq!(put_stdin(&t).as_deref(), Some(VALUE.as_bytes()), "the restored value");
-    // A secret with no systemd credential keeps the plain rollback confirm.
+    // A secret with no systemd credential: the same, no token.
     let plain_id = secret(&t, "PLAIN_KEY", json!({}));
     let p2 = RollbackPlan { sel: Sel { id: Some(plain_id.clone()), ..Default::default() }, version: Some(1), accept_agent_value: false };
     assert!(rollback_binding(&t.v, &owner(), &p2).unwrap().is_none());
-    let tok = t.v.confirm.mint("rollback", Some(&plain_id), &Actor::Owner.stamp(), "vault-password");
-    let (s, v) = call(&t, ROLLBACK, &owner(), json!({ "id": plain_id, "version": 1, "confirmToken": tok }));
+    let (s, v) = call(&t, ROLLBACK, &owner(), json!({ "id": plain_id, "version": 1 }));
     assert_eq!(s, 200, "{v}");
 }
 

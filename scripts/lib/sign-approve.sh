@@ -75,6 +75,11 @@ k2sa_challenge_ac_subject() {
     python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("ac_subject") or "")' "$1"
 }
 
+# A plain field of the challenge (empty when absent), on one line, control characters dropped.
+k2sa_challenge_field() {
+    python3 -I -c 'import json,sys; v=json.load(open(sys.argv[1])).get(sys.argv[2]); print("" if v is None else "".join(c for c in str(v) if c.isprintable()))' "$1" "$2"
+}
+
 # JSON field from a k2sign status document on stdin.
 k2sa_status_field() {
     python3 -I -c '
@@ -97,7 +102,7 @@ else:
 # an older one would leave a sheet up after the watchdog gave up. A
 # replacement also needs a build that says so in the sheet (replace-session),
 # and an approval that covers Windows code signatures one that names them
-# (authenticode).
+# with the counts the signer put in the challenge (authenticode-v2).
 #   k2sa_app_current <app> [<capability>]
 k2sa_app_current() {
     local app="$1" need="${2:-}" caps
@@ -112,7 +117,7 @@ k2sa_app_current() {
         *" $need "*) return 0 ;;
     esac
     local why="its sheet wouldn't say this approval replaces an unused one"
-    [ "$need" = authenticode ] && why="its sheet wouldn't name the Windows code signatures this approval allows"
+    [ "$need" = authenticode-v2 ] && why="its sheet wouldn't name the Windows code signatures this approval allows"
     k2sa_fail "K2 Release Approve at $app is too old (no $need: $why). Rebuild it (your approver key is kept): bash scripts/k2sign/approve/build.sh — nothing was built. Re-run: ./scripts/release.sh ${VERSION:-<version>}"
     return 1
 }
@@ -140,7 +145,7 @@ k2sa_start_helper() {
         [ -d "$app" ] || { k2sa_fail "no approval app at $app (scripts/k2sign/approve/build.sh, then Enrol)"; return 1; }
         k2sa_app_current "$app" "$need" || return 1
         if [ -n "$(k2sa_challenge_ac_subject "$cf")" ]; then
-            k2sa_app_current "$app" authenticode || return 1
+            k2sa_app_current "$app" authenticode-v2 || return 1
         fi
         # --timeout: the app cancels its own sheet when the watchdog would.
         "$open_cmd" -W -n -a "$app" --args --challenge "$cf" --out "$of" --timeout "$limit" &
@@ -311,7 +316,10 @@ k2sa_open_session() {
     # the publisher's name; without it the line is what it always was.
     local ac_subject ac_text=""
     ac_subject="$(k2sa_challenge_ac_subject "$cf")"
-    [ -z "$ac_subject" ] || ac_text=", and up to 10 Windows programs signed as ${ac_subject}, each at most twice (k2.exe, k2-daemon.exe, the uninstaller and the installer have no independent check)"
+    if [ -n "$ac_subject" ]; then
+        # The numbers come from the signer's challenge, as on the approval sheet.
+        ac_text=", and up to $(k2sa_challenge_field "$cf" ac_files) Windows programs signed as ${ac_subject}, each at most twice ($(k2sa_challenge_field "$cf" ac_unchecked) have no independent check)"
+    fi
     printf '\n\033[1;33m══ Approval needed on %s (Touch ID or your login password): %s, %s update files%s%s ══\033[0m\n' \
         "$(scutil --get LocalHostName 2>/dev/null || hostname -s)" "$what" "${#assets[@]}" "$([ "$windows" = 1 ] && echo ', INCLUDING the Windows setup (no independent check)')" "$ac_text" >&2
     k2sa_notify "Touch ID or password: ${replace:+RE-}${reapprove:+RE-}approve K2 $version signing"

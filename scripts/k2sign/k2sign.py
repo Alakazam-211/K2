@@ -4317,9 +4317,15 @@ def verb_sign(ctx, args):
 # jsign a 0600 file. Off until the policy says on (ac.enabled), so the unsigned
 # Alpha path keeps working exactly as before.
 
-AC_ROLES = ("frpc", "daemon", "nsis-plugin", "gui", "uninstaller", "installer")
-# frpc, daemon, the five NSIS plugins, k2.exe, the uninstaller, the installer.
-AC_FILES = 10
+AC_ROLES = ("frpc", "daemon", "worker", "nsis-plugin", "gui", "uninstaller", "installer")
+# The daemon's document workers, Tauri externalBins beside it (src-tauri/tauri.windows.conf.json):
+# each is its own key (worker:<name>), so each may be signed ac.max_per_role times.
+AC_WORKERS = ("k2-export", "k2-deckrender", "k2-scenerender")
+WIN_TRIPLE = "x86_64-pc-windows-msvc"
+# frpc, daemon, the three workers, the five NSIS plugins, k2.exe, the uninstaller, the installer.
+AC_FILES = 13
+# What the approval sheet says has no independent check (every unpinned file).
+AC_UNCHECKED = "k2.exe, k2-daemon.exe, the 3 document workers, the uninstaller and the installer"
 AC_SCOPE = "https://codesigning.azure.net/.default"
 # jsign's whole run, retries to Azure and the timestamp server included.
 JSIGN_TIMEOUT = 300
@@ -4344,6 +4350,9 @@ def add_ac_to_challenge(pol, challenge):
         challenge["slots"] = ["u1", "u2", "ac"]
         challenge["max_signatures"] += AC_FILES * int(pol["ac.max_per_role"])
         challenge["ac_subject"] = pol["ac.subject_o"]
+        # The sheet's numbers come from here, so the approver can't drift from the signer.
+        challenge["ac_files"] = AC_FILES
+        challenge["ac_unchecked"] = AC_UNCHECKED
 
 
 def ac_pinned_frpc(pol):
@@ -4461,7 +4470,7 @@ def ac_token(ctx, pol, d):
             raise Refused("%s must be mode 600" % secret)
         fields += [("client_secret", open(secret).read().strip())]
     else:
-        raise Refused("no Azure credential on this Mac (bash scripts/k2sign/sitting.sh ac --key U2|U2b --commit <sha>)")
+        raise Refused("no Azure credential on this Mac (bash scripts/k2sign/sitting.sh ac-key --key U2|U2b --commit <sha>)")
     body = os.path.join(d, "token-request")
     write_file(ctx, body, form_encode(fields))
     proto = "=http" if url.startswith("http://") else "=https"
@@ -4584,11 +4593,21 @@ def ac_check_pin(pol, role, name, path):
             raise Refused("%s does not match a pinned NSIS plugin" % name)
 
 
+def ac_worker(name):
+    """The worker a file name stands for: k2-export.exe or Tauri's staged
+    k2-export-x86_64-pc-windows-msvc.exe -> k2-export. None for anything else."""
+    for w in AC_WORKERS:
+        if name in ("%s.exe" % w, "%s-%s.exe" % (w, WIN_TRIPLE)):
+            return w
+    return None
+
+
 def ac_evidence(ctx, pol, role, name, version, path, machine):
     """What the signer can say about the unpinned files by itself. All of it is weak: a
     compromised build box can write a marker, a version resource or an NSIS header into
-    any program. That leaves 4 roles at 2 sets of bytes each: up to 8 arbitrary programs
-    per release can be signed in the publisher's name, during an approved session. The
+    any program. That leaves 7 keys at 2 sets of bytes each (gui, daemon, the 3 workers,
+    uninstaller, installer): up to 14 arbitrary programs per release can be signed in the
+    publisher's name, during an approved session. The
     cap bounds that, the audit log records it, and the release gate's check that every
     signature ended up in the shipped installer is what raises the alarm."""
     if role == "daemon":
@@ -4599,6 +4618,11 @@ def ac_evidence(ctx, pol, role, name, version, path, machine):
         if markers != [want]:
             raise Refused("expected exactly one K2_DAEMON_BUILD marker for %s os=windows, found %d"
                           % (version, markers.count(want)))
+    elif role == "worker":
+        if ac_worker(name) is None:
+            raise Refused("%s is not one of the daemon's workers (%s)" % (name, ", ".join(AC_WORKERS)))
+        if machine != "x64":
+            raise Refused("%s is a %s PE, not x64" % (name, machine))
     elif role == "gui":
         if machine != "x64":
             raise Refused("k2.exe is a %s PE, not x64" % machine)
@@ -4616,7 +4640,11 @@ def ac_evidence(ctx, pol, role, name, version, path, machine):
 
 
 def ac_key(role, name):
-    return "nsis-plugin:%s" % name if role == "nsis-plugin" else role
+    if role == "nsis-plugin":
+        return "nsis-plugin:%s" % name
+    if role == "worker":
+        return "worker:%s" % (ac_worker(name) or name)
+    return role
 
 
 class Deadline:
@@ -4653,10 +4681,12 @@ def verb_ac(ctx, args):
                 "installer": "K2_%s_x64-setup.exe" % version}
     if len(args) == 3:
         name = check_asset_name(args[2])
-    elif role == "nsis-plugin":
-        raise Usage("ac nsis-plugin <version> <file name>")
+    elif role in ("nsis-plugin", "worker"):
+        raise Usage("ac %s <version> <file name>" % role)
     else:
         name = defaults[role]
+    if role == "worker" and ac_worker(name) is None:
+        raise Refused("%s is not one of the daemon's workers (%s)" % (name, ", ".join(AC_WORKERS)))
     check_pins(ctx)
     pol = load_policy(ctx)
     if not ac_on(pol):
@@ -5520,8 +5550,12 @@ def admin_azure_keygen(ctx, args):
     write_file(ctx, key, key_data)
     write_file(ctx, crt, crt_data, 0o644)
     sys.stdout.write(crt_data.decode())
+    der = pem_der(crt)
     say("Azure credential made in %s; the private key stays there. The certificate on stdout is public." % ctx.keys)
-    say("Upload it: Entra > App registrations > k2-release-signer > Certificates & secrets > Upload certificate. It lasts %s days." % days)
+    # Entra lists a certificate credential by its SHA-1 thumbprint: compare it after the upload.
+    say("thumbprint (SHA-1, as Entra shows it): %s" % hashlib.sha1(der).hexdigest().upper())
+    say("x5t#S256 (what each token request names): %s" % b64u(hashlib.sha256(der).digest()))
+    say("Upload it: Entra > App registrations > the signer app > Certificates & secrets > Upload certificate. It lasts %s days." % days)
 
 
 def admin_azure_secret(ctx, args):

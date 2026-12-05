@@ -8,7 +8,7 @@ Exit 0 and a summary line when all of it holds; else exit 1, one line per proble
 Checks:
   - the installer and every program inside it are signed, whole, by exactly <publisher>,
     timestamped, chained to <roots>;
-  - the programs inside are exactly the 9 K2 ships, found by content (MZ), whatever
+  - the programs inside are exactly the 12 K2 ships, found by content (MZ), whatever
     their file names end in;
   - every one is an output of THIS release's signing session (the status JSON from
     `k2sign status`), so a file signed for an older release doesn't pass;
@@ -29,10 +29,14 @@ reader, setup, unpacked, publisher, roots, status_path = sys.argv[1:7]
 SETUP_NAME = os.path.basename(setup)
 PLUGINS = ("System.dll", "nsDialogs.dll", "StartMenu.dll", "NSISdl.dll", "nsis_tauri_utils.dll")
 # What 7-Zip shows inside a Tauri 2.12 NSIS installer -> the signer's role for it.
+WORKERS = ("k2-export", "k2-deckrender", "k2-scenerender")
 EXPECTED = {"k2.exe": "gui", "k2-daemon.exe": "daemon", "frpc.exe": "frpc", "uninstall.exe": "uninstaller"}
+for _w in WORKERS:
+    EXPECTED[_w + ".exe"] = "worker:" + _w
 for _p in PLUGINS:
     EXPECTED["$PLUGINSDIR/" + _p] = "nsis-plugin:" + _p
-UNPINNED = ("gui", "daemon", "uninstaller", "installer")
+# Every key with no independent check: a signature of one that didn't ship raises the alarm.
+UNPINNED = ("gui", "daemon", "uninstaller", "installer") + tuple("worker:" + _w for _w in WORKERS)
 problems = []
 
 

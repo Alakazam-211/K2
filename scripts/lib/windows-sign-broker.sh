@@ -37,6 +37,7 @@ k2wsb_role() {
     case "$1" in
         k2.exe) echo gui ;;
         k2-daemon-x86_64-pc-windows-msvc.exe) echo daemon ;;
+        k2-export-x86_64-pc-windows-msvc.exe|k2-deckrender-x86_64-pc-windows-msvc.exe|k2-scenerender-x86_64-pc-windows-msvc.exe) echo worker ;;
         frpc-x86_64-pc-windows-msvc.exe) echo frpc ;;
         System.dll|nsDialogs.dll|StartMenu.dll|NSISdl.dll|nsis_tauri_utils.dll) echo nsis-plugin ;;
         K2_*_x64-setup.exe) echo installer ;;

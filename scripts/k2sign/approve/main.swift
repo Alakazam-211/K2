@@ -180,8 +180,16 @@ func challengeReason(_ data: Data) -> String? {
     if windows { reason += ", including the Windows setup (no independent check)" }
     // With Authenticode on, this approval also lets K2 sign Windows programs in the
     // publisher's name, so the sheet says so and names it.
-    if let slots = obj["slots"] as? [String], slots.contains("ac"), let subject = obj["ac_subject"] as? String {
-        reason += ", and up to 10 Windows programs signed as \(subject), each at most twice (k2.exe, k2-daemon.exe, the uninstaller and the installer have no independent check)"
+    // The count and the unchecked list come from the signer's challenge, so the sheet
+    // can't fall behind what the signer allows.
+    if let slots = obj["slots"] as? [String], slots.contains("ac") {
+        guard let subject = obj["ac_subject"] as? String, let files = obj["ac_files"] as? Int,
+              let unchecked = obj["ac_unchecked"] as? String else {
+            // A challenge with the ac slot but without what to say about it is refused.
+            return nil
+        }
+        let clean = unchecked.filter { $0.isASCII && !$0.isNewline && $0 != "\u{1b}" }
+        reason += ", and up to \(files) Windows programs signed as \(subject), each at most twice (\(clean) have no independent check)"
     }
     return reason
 }
@@ -242,8 +250,8 @@ func softSelftest(dir: String) {
 
 // Bump when a release depends on a new behaviour (release.sh Step 1.55 checks
 // "timeout"; a replacement approval also needs "replace-session"; a release
-// with Windows Authenticode on needs "authenticode").
-let capabilities = "k2-release-approve 3 timeout replace key-dir describe replace-session authenticode"
+// with Windows Authenticode on needs "authenticode-v2": the sheet takes its counts from the challenge).
+let capabilities = "k2-release-approve 3 timeout replace key-dir describe replace-session authenticode-v2"
 
 let args = CommandLine.arguments
 if args.contains("--capabilities") {

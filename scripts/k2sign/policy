@@ -152,16 +152,20 @@ ac.enabled = off
 # legal name on the certificate (CN and O are set by Microsoft). The signer, the
 # release gate, the box smoke and the release notes all read this line. Confirm the
 # exact form when Azure's validation completes, then change only this line.
+# Confirmed 2026-12-05: Microsoft validated LZTEK, LLC (CN and O "LZTEK, LLC", Kaysville,
+# Utah, US), identity valid to 2029-02-05.
 ac.subject_o = LZTEK, LLC
 # The certificate's issuer must start with this (Microsoft's Public Trust chain).
 ac.issuer_prefix = Microsoft ID Verified
-# Not secret; filled in when the Azure account exists: the endpoint and account from
-# the Artifact Signing account, the profile from its certificate profile, the tenant
-# and client from the k2-release-signer app registration.
-ac.endpoint =
-ac.account =
-ac.profile =
-ac.tenant =
+# Not secret. The Artifact Signing account lztek-signing (resource group k2-signing,
+# East US) and its Public Trust certificate profile k5-public, in the LZTEK, LLC
+# directory (rossonlonglztek.onmicrosoft.com = the tenant id below). The client is the
+# app registration holding only "Artifact Signing Certificate Profile Signer" on
+# k5-public; it stays empty (so ac.enabled = on is refused) until that exists.
+ac.endpoint = eus.codesigning.azure.net
+ac.account = lztek-signing
+ac.profile = k5-public
+ac.tenant = 020d9cd8-5d20-4dee-9f8a-19ee6ed2ef91
 ac.client =
 ac.tsa = http://timestamp.acs.microsoft.com
 # Per file and version: one set of bytes, plus one retry with new bytes.

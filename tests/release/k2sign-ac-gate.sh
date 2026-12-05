@@ -60,8 +60,9 @@ mk "$tmp/in/k2.exe" x64 --salt gui
 mk "$tmp/in/k2-daemon.exe" x64 --salt daemon
 mk "$tmp/in/frpc.exe" x64 --salt frpc
 mk "$tmp/in/uninstall.exe" x86 --nsis --salt uninst
+for w in k2-export k2-deckrender k2-scenerender; do mk "$tmp/in/$w.exe" x64 --salt "$w"; done
 for p in System nsDialogs StartMenu NSISdl nsis_tauri_utils; do mk "$tmp/in/$p.dll" x86 --salt "$p"; done
-for f in k2.exe k2-daemon.exe frpc.exe uninstall.exe; do sign "$tmp/in/$f" "$tmp/inner/$f"; done
+for f in k2.exe k2-daemon.exe frpc.exe uninstall.exe k2-export.exe k2-deckrender.exe k2-scenerender.exe; do sign "$tmp/in/$f" "$tmp/inner/$f"; done
 for p in System nsDialogs StartMenu NSISdl nsis_tauri_utils; do sign "$tmp/in/$p.dll" "$tmp/inner/\$PLUGINSDIR/$p.dll"; done
 printf '#!/bin/bash\n' > "$tmp/inner/_up_/cli/k2"
 sign "$tmp/setup-unsigned.exe" "$tmp/good/$NAME"
@@ -76,6 +77,8 @@ import hashlib, json, os, sys
 inner, setup = sys.argv[1:3]
 sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
 m = {"k2.exe": "gui", "k2-daemon.exe": "daemon", "frpc.exe": "frpc", "uninstall.exe": "uninstaller"}
+for w in ("k2-export", "k2-deckrender", "k2-scenerender"):
+    m["%s.exe" % w] = "worker:%s" % w
 for p in ("System", "nsDialogs", "StartMenu", "NSISdl", "nsis_tauri_utils"):
     m["$PLUGINSDIR/%s.dll" % p] = "nsis-plugin:%s.dll" % p
 s = {"installer": [{"in": "i", "out": [sha(setup)]}]}
@@ -121,7 +124,7 @@ setup_case() { # <name> <store> [notsa]: a differently signed installer
 echo "== the installer itself =="
 mkdir -p "$tmp/unsigned"; cp "$tmp/setup-unsigned.exe" "$tmp/unsigned/$NAME"
 gate "an unsigned installer" 1 "$NAME is not Authenticode-signed" "$tmp/unsigned/$NAME" "$INNER"
-gate "a fully signed installer passes" 0 "$NAME and the 9 programs inside it are signed by O=LZTEK, LLC" "$C" "$INNER"
+gate "a fully signed installer passes" 0 "$NAME and the 12 programs inside it are signed by O=LZTEK, LLC" "$C" "$INNER"
 setup_case wrong wrong
 gate "an installer signed by someone else" 1 "$NAME is signed by O=Wrong Co, expected O=LZTEK, LLC" "$tmp/cases/wrong/$NAME" "$INNER" "$tmp/cases/wrong/status.json"
 setup_case longer longer
@@ -149,6 +152,10 @@ inner_copy i3; cp "$tmp/in/System.dll" "$tmp/i3/\$PLUGINSDIR/System.dll"
 gate "an unsigned plugin DLL, however deep" 1 "System.dll inside the installer is not Authenticode-signed" "$C" "$tmp/i3"
 inner_copy i4; rm "$tmp/i4/uninstall.exe"
 gate "the uninstaller missing" 1 "uninstall.exe is missing from the installer" "$C" "$tmp/i4"
+inner_copy i4w; rm "$tmp/i4w/k2-deckrender.exe"
+gate "a document worker missing" 1 "k2-deckrender.exe is missing from the installer" "$C" "$tmp/i4w"
+inner_copy i4u; cp "$tmp/in/k2-scenerender.exe" "$tmp/i4u/k2-scenerender.exe"
+gate "a document worker unsigned" 1 "k2-scenerender.exe inside the installer is not Authenticode-signed" "$C" "$tmp/i4u"
 inner_copy i5; rm "$tmp/i5/\$PLUGINSDIR/NSISdl.dll"
 gate "a plugin missing" 1 "NSISdl.dll is missing from the installer" "$C" "$tmp/i5"
 inner_copy i6; sign "$tmp/in/k2.exe" "$tmp/i6/\$PLUGINSDIR/nsExec.dll"
@@ -169,6 +176,8 @@ status_of "$INNER" "$C" "daemon=$EVIL" > "$tmp/st-evil.json"
 gate "ALARM: a daemon signature that didn't ship" 1 "ALARM: a daemon signature that did not ship: output $EVIL" "$C" "$INNER" "$tmp/st-evil.json"
 status_of "$INNER" "$C" "uninstaller=$EVIL" > "$tmp/st-evil2.json"
 gate "ALARM: an uninstaller signature that didn't ship" 1 "ALARM: a uninstaller signature that did not ship" "$C" "$INNER" "$tmp/st-evil2.json"
+status_of "$INNER" "$C" "worker:k2-export=$EVIL" > "$tmp/st-evilw.json"
+gate "ALARM: a worker signature that didn't ship" 1 "ALARM: a worker:k2-export signature that did not ship: output $EVIL" "$C" "$INNER" "$tmp/st-evilw.json"
 status_of "$INNER" "$C" "installer=$EVIL" > "$tmp/st-evil3.json"
 gate "ALARM: an installer signature that didn't ship" 1 "ALARM: a installer signature that did not ship" "$C" "$INNER" "$tmp/st-evil3.json"
 status_of "$INNER" "$C" "gui=$EVIL" > "$tmp/st-evil4.json"

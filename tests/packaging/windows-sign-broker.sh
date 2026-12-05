@@ -47,6 +47,7 @@ role_is() {
 role_is k2.exe gui
 role_is k2-daemon-x86_64-pc-windows-msvc.exe daemon
 role_is frpc-x86_64-pc-windows-msvc.exe frpc
+for w in k2-export k2-deckrender k2-scenerender; do role_is "$w-x86_64-pc-windows-msvc.exe" worker; done
 for p in System.dll nsDialogs.dll StartMenu.dll NSISdl.dll nsis_tauri_utils.dll; do role_is "$p" nsis-plugin; done
 role_is K2_0.46.7_x64-setup.exe installer
 role_is nst17CC.tmp uninstaller

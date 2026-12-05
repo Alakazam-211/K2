@@ -42,6 +42,8 @@ mk "$tmp/setup-other.exe" x86 --nsis --salt other
 mk "$tmp/setup-x64.exe" x64 --nsis
 mk "$tmp/setup-plain.exe" x86
 mk "$tmp/uninstall.tmp" x86 --nsis --salt uninst
+mk "$tmp/worker.exe" x64 --salt export
+mk "$tmp/worker-x86.exe" x86 --salt export
 sum() { shasum -a 256 "$1" | awk '{print $1}'; }
 
 echo "== Authenticode off (the shipped policy) =="
@@ -95,6 +97,9 @@ setk("ac.pinned.nsis_plugins", "System.dll:%s nsDialogs.dll:%s" % (plugin, "0" *
 open(p, "w").write(s)
 PY
 grep -qF 'ac.subject_o = LZTEK, LLC' "$TREE/scripts/k2sign/policy" && pass "the publisher in the policy is LZTEK, LLC" || fail "publisher line" "$(grep ac.subject_o "$TREE/scripts/k2sign/policy")"
+grep -qx 'ac.endpoint = eus.codesigning.azure.net' "$REPO/scripts/k2sign/policy" && grep -qx 'ac.account = lztek-signing' "$REPO/scripts/k2sign/policy" \
+    && grep -qx 'ac.profile = k5-public' "$REPO/scripts/k2sign/policy" && grep -qx 'ac.tenant = 020d9cd8-5d20-4dee-9f8a-19ee6ed2ef91' "$REPO/scripts/k2sign/policy" \
+    && pass "the shipped policy names the Azure account, profile and tenant" || fail "Azure ids in the shipped policy" "$(grep '^ac\.' "$REPO/scripts/k2sign/policy")"
 cp "$PKI/ca-root.pem" "$TREE/scripts/k2sign/ac-roots.pem"
 if install_ac "$JSIGN_JAR" "$JRE_TGZ" > "$tmp/install-ac.out" 2>&1; then pass "install.sh installs the tools from pinned bytes"; else fail "install with Authenticode" "$(tail -5 "$tmp/install-ac.out")"; exit 1; fi
 grep -q 'libexec/jsign.jar' "$TROOT/usr/local/etc/k2sign/pins.sha256" && grep -q 'libexec/jre.manifest' "$TROOT/usr/local/etc/k2sign/pins.sha256" && pass "jsign.jar and jre.manifest are in pins.sha256" || fail "pins" "$(cat "$TROOT/usr/local/etc/k2sign/pins.sha256")"
@@ -144,6 +149,8 @@ echo "== the Azure credential =="
 check "no credential yet: refused, saying what to do" 3 "no Azure credential on this Mac" "$K" ac-selfcheck
 check "azure-keygen makes the key and prints only a certificate" 0 "BEGIN CERTIFICATE" "$ADM" azure-keygen
 if grep -q 'PRIVATE KEY' "$tmp/out"; then fail "azure-keygen printed a private key"; else pass "azure-keygen never prints the key"; fi
+TP="$(openssl x509 -in "$TROOT/var/k2sign/keys/azure.crt" -noout -fingerprint -sha1 | sed 's/.*=//; s/://g')"
+grep -qx "k2sign: thumbprint (SHA-1, as Entra shows it): $TP" "$tmp/out" && pass "azure-keygen prints the SHA-1 thumbprint Entra will show" || fail "thumbprint line" "want $TP in: $(grep thumbprint "$tmp/out")"
 [ "$(stat -f %Lp "$TROOT/var/k2sign/keys/azure.key")" = 600 ] && pass "the key is mode 600" || fail "azure.key mode" "$(stat -f %Lp "$TROOT/var/k2sign/keys/azure.key")"
 check "azure-keygen runs once" 3 "already has an Azure credential" "$ADM" azure-keygen
 cp "$TROOT/var/k2sign/keys/azure.crt" "$SVC/azure.crt"
@@ -158,16 +165,19 @@ if r="$(open_session 0.46.61 "${MAC_ASSETS[@]}")"; then pass "a session without 
 refuses "a session without Windows" "$tmp/gui.exe" "Windows not approved for 0.46.61" gui 0.46.61
 check "an unknown role is a usage error" 2 "role must be one of" "$K" ac evil "$V"
 check "nsis-plugin needs its file name" 2 "ac nsis-plugin <version> <file name>" "$K" ac nsis-plugin "$V"
+check "worker needs its file name" 2 "ac worker <version> <file name>" "$K" ac worker "$V"
 
 echo "== a session with Windows: one approval opens the ac slot =="
 read -r W1 W2 < <(WIN_NAMES "$V")
 if r="$(open_session "$V" "${MAC_ASSETS[@]}" "$W1" "$W2" --windows)"; then pass "a session with Windows"; else fail "session with Windows" "$r"; fi
-python3 -I - "$tmp/c.json" <<'PY' && pass "the challenge adds the ac slot, the publisher and room for each of the 10 files twice" || fail "on challenge" "$(cat "$tmp/c.json")"
+python3 -I - "$tmp/c.json" <<'PY' && pass "the challenge adds the ac slot, the publisher, what the sheet says and room for each of the 13 files twice" || fail "on challenge" "$(cat "$tmp/c.json")"
 import json, sys
 c = json.load(open(sys.argv[1]))
 assert c["slots"] == ["u1", "u2", "ac"], c["slots"]
 assert c["ac_subject"] == "LZTEK, LLC", c["ac_subject"]
-assert c["max_signatures"] == 6 * 2 + 4 + 10 * 2, c["max_signatures"]
+assert c["ac_files"] == 13, c["ac_files"]
+assert c["ac_unchecked"] == "k2.exe, k2-daemon.exe, the 3 document workers, the uninstaller and the installer", c["ac_unchecked"]
+assert c["max_signatures"] == 6 * 2 + 4 + 13 * 2, c["max_signatures"]
 PY
 
 echo "== tests 2-4: each role's evidence =="
@@ -180,6 +190,15 @@ refuses "4: a daemon with no marker" "$tmp/daemon-none.exe" "expected exactly on
 refuses "4: a daemon for another version" "$tmp/daemon-other.exe" "expected exactly one K2_DAEMON_BUILD marker for $V os=windows, found 0" daemon "$V"
 refuses "4: a daemon with two markers" "$tmp/daemon-two.exe" "expected exactly one K2_DAEMON_BUILD marker for $V os=windows, found 2" daemon "$V"
 ac_ok "the daemon signs" "$tmp/daemon.exe" "$tmp/daemon.signed" daemon "$V" k2-daemon-x86_64-pc-windows-msvc.exe
+refuses "a worker name that isn't one of the daemon's workers" "$tmp/worker.exe" "evil.exe is not one of the daemon's workers (k2-export, k2-deckrender, k2-scenerender)" worker "$V" evil.exe
+refuses "a worker that isn't x64" "$tmp/worker-x86.exe" "k2-export-x86_64-pc-windows-msvc.exe is a x86 PE, not x64" worker "$V" k2-export-x86_64-pc-windows-msvc.exe
+ac_ok "a worker signs, under Tauri's staged name" "$tmp/worker.exe" "$tmp/worker.signed" worker "$V" k2-export-x86_64-pc-windows-msvc.exe
+"$K" status "$V" > "$tmp/stw.json"
+python3 -I - "$tmp/stw.json" <<'PY' && pass "each worker is its own key (worker:k2-export)" || fail "worker key" "$(cat "$tmp/stw.json")"
+import json, sys
+s = json.load(open(sys.argv[1]))["session"]["ac_signed"]
+assert list(k for k in s if k.startswith("worker:")) == ["worker:k2-export"], s
+PY
 refuses "k2.exe with the wrong ProductVersion" "$tmp/gui-wrongver.exe" "k2.exe's ProductVersion is 0.46.1, the session is $V" gui "$V"
 refuses "k2.exe that is not x64" "$tmp/gui-x86.exe" "k2.exe is a x86 PE, not x64" gui "$V"
 refuses "the installer under another version's name" "$tmp/setup.exe" "the installer is named K2_0.46.1_x64-setup.exe, the session is $V" installer "$V" K2_0.46.1_x64-setup.exe
@@ -368,9 +387,13 @@ assert s["gui"] == [{"in": sys.argv[2], "out": [sys.argv[3]]}], s
 PY
 grep -q 'SIGNED.*ac.*stub.*ac-selfcheck' "$AUDIT/selfcheck/signatures.tsv" && pass "ac-selfcheck writes an audit line" || fail "no self-check audit line" "$(cat "$AUDIT/selfcheck/signatures.tsv" 2>/dev/null)"
 for f in "$REPO/scripts/k2sign/approve/main.swift" "$REPO/scripts/lib/sign-approve.sh"; do
-    grep -qF 'up to 10 Windows programs signed as' "$f" && grep -qF 'k2.exe, k2-daemon.exe, the uninstaller and the installer have no independent check' "$f" \
-        && pass "$(basename "$f") says what the approval really allows" || fail "sheet text in $f"
+    grep -qF 'Windows programs signed as' "$f" && grep -qF 'ac_files' "$f" && grep -qF 'ac_unchecked' "$f" \
+        && pass "$(basename "$f") takes the sheet's counts from the challenge" || fail "sheet text in $f"
+    if grep -qE 'up to 1[0-9] Windows programs' "$f"; then fail "$(basename "$f") still has a fixed count"; else pass "$(basename "$f") has no fixed count"; fi
 done
+( source "$REPO/scripts/lib/sign-approve.sh"
+  [ "$(k2sa_challenge_field "$tmp/c.json" ac_files)" = 13 ] && [ "$(k2sa_challenge_field "$tmp/c.json" ac_unchecked)" = "k2.exe, k2-daemon.exe, the 3 document workers, the uninstaller and the installer" ] ) \
+    && pass "the terminal line reads the challenge's counts" || fail "k2sa_challenge_field"
 if grep -q 'about 10' "$REPO/scripts/k2sign/approve/main.swift" "$REPO/scripts/lib/sign-approve.sh"; then fail "'about 10' is still on the sheet"; else pass "'about 10' is gone"; fi
 
 echo "== test 8: no secret on argv, and the token file is gone =="
@@ -398,14 +421,14 @@ if grep -rqF -- "$STORE_PASS" "$AUDIT"; then fail "the token is in the audit log
 echo "== the session's signature cap =="
 V10=0.46.77
 read -r WA1 WA2 < <(WIN_NAMES "$V10")
-if r="$(open_session "$V10" "$WA1" "$WA2" --windows)"; then pass "a small session (2 assets: 8 + 20 = 28 signatures)"; else fail "session" "$r"; fi
+if r="$(open_session "$V10" "$WA1" "$WA2" --windows)"; then pass "a small session (2 assets: 8 + 26 = 34 signatures)"; else fail "session" "$r"; fi
 mk "$tmp/guiA.exe" x64 --version "$V10"
 n=0
 while "$K" ac gui "$V10" < "$tmp/guiA.exe" > /dev/null 2>"$tmp/e"; do
     n=$((n + 1))
     [ "$n" -le 40 ] || break
 done
-[ "$n" = 28 ] && grep -qF "the session for $V10 reached its 28 signatures" "$tmp/e" && pass "the session stops at its cap, after 28" || fail "cap" "signed $n times: $(cat "$tmp/e")"
+[ "$n" = 34 ] && grep -qF "the session for $V10 reached its 34 signatures" "$tmp/e" && pass "the session stops at its cap, after 34" || fail "cap" "signed $n times: $(cat "$tmp/e")"
 
 echo "== a file of odd length: the padding before the signature is allowed for =="
 read -r WU1 WU2 < <(WIN_NAMES 0.46.78)

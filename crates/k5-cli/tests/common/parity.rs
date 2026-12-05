@@ -149,13 +149,16 @@ pub const SHELL_REFUSES_FEEDS: bool = !cfg!(k2_bridge_serve);
 /// services. So this is the build's own prose rename
 /// (`brand_text::rename_prose`: the zones and hosts, as the binary's pages
 /// are renamed), with the credits it must keep as K2 held aside (the
-/// licence line's `<product> is built on K2`, `brand_text::CREDITS`). In
-/// brand k2 the text itself.
+/// licence line's `<product> is built on K2`, `brand_text::CREDITS`). The
+/// downloads slot the copy filled with brand k2's value (the shell is
+/// joined in the default brand; a URL is a host's) reads as the brand's,
+/// as the binary fills it. In brand k2 the text itself.
 pub fn as_this_brand(text: &str) -> String {
     let prose = k2_brand::brand_text::Prose::of_this_build();
     if prose.is_source() {
         return text.to_string();
     }
+    let text = &text.replace(&k2_downloads(), k2_brand::feeds::DOWNLOADS);
     const HELD: char = '\u{E001}';
     let built_on = format!("{} is built on K2", k2_client::brand::PRODUCT_NAME);
     let mut credits: Vec<String> = vec![built_on];
@@ -169,6 +172,18 @@ pub fn as_this_brand(text: &str) -> String {
         out = out.replace(&format!("{HELD}{n}{HELD}"), c);
     }
     out
+}
+
+/// Brand k2's `feeds.downloads` (`brand/k2/brand.toml`), the value the
+/// shell's join fills its `{downloads}` slot with.
+pub fn k2_downloads() -> String {
+    let p = super::cli_src().join("../../brand/k2/brand.toml");
+    let toml = std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()));
+    toml.lines()
+        .find_map(|l| l.strip_prefix("downloads = \""))
+        .and_then(|l| l.strip_suffix('"'))
+        .unwrap_or_else(|| panic!("{} has no downloads = \"...\" line", p.display()))
+        .to_string()
 }
 
 static N: AtomicUsize = AtomicUsize::new(0);

@@ -246,7 +246,10 @@ fn version_check_with_the_daemon_down_is_one_line_and_exit_7() {
     assert_eq!(out.stderr.lines().count(), 1, "{out:?}");
     assert!(
         out.stderr
-            .starts_with("can't reach K2's server: no port in K5_PORT or "),
+            .starts_with(&format!(
+                "can't reach {}'s server: no port in K5_PORT or ",
+                k2_client::brand::PRODUCT_NAME
+            )),
         "{out:?}"
     );
 }

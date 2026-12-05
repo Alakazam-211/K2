@@ -21,7 +21,8 @@ use k5_cli::out::json::{self, Options, Text, Value};
 use std::io::Write;
 use std::process::{Command, Stdio};
 
-/// The text of the first `python3 -c '…'` after `after` in `file`.
+/// The text of the first `python3 -c '…'` after `after` in `file`, as
+/// this brand's copy of the shell runs it (its own words).
 fn python_of(file: &str, after: &str) -> String {
     let text = std::fs::read_to_string(common::cli_src().join(file)).unwrap();
     let at = text
@@ -30,7 +31,7 @@ fn python_of(file: &str, after: &str) -> String {
     let open = "python3 -c '";
     let start = text[at..].find(open).expect("a python3 -c '") + at + open.len();
     let end = text[start..].find('\'').expect("its end") + start;
-    text[start..end].to_string()
+    common::shell_words(&text[start..end])
 }
 
 const HARNESS: &str = r#"
@@ -447,7 +448,7 @@ fn text_and_result() {
     assert!(lib.contains(text), "_compute_text's Python moved");
     check(
         "text",
-        text,
+        &common::shell_words(text),
         &[r#"{"text":["a","b é"]}"#, r#"{"text":[]}"#],
         &[],
         |body, _| {

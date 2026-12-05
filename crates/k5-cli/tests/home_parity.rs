@@ -399,12 +399,8 @@ fn k5_cli_finds_the_home_by_k2_client_s_rule() {
         // A brand that receives the switch (brand k5) uses its own ~/.k5
         // beside an idle K2 home and where there is none
         // (`k2_client::k5_bridge::home_choice`): the table's folders are
-        // K2's. A row with a link may be a finished move's; it keeps the
-        // table's answer.
-        let want = if cfg!(k2_bridge_receive)
-            && matches!(row.k5, Want::Under(_))
-            && !has_link(row.make)
-        {
+        // K2's. No row is a finished move's (a ~/.k2 link to ~/.k5).
+        let want = if cfg!(k2_bridge_receive) && matches!(row.k5, Want::Under(_)) {
             Ok(user.join(k2_client::paths::K5_HOME_DIR_NAME))
         } else {
             expect(row.k5, &user, &env)

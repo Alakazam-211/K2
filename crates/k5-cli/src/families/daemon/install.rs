@@ -28,8 +28,15 @@
 //!    then [`verify`]: prehashed only, `minisign -V` with each update key,
 //!    and the signed trusted comment naming exactly this asset and
 //!    version. Then the sha256 (`sha256sum`, else `shasum -a 256`).
-//! 6. `mkdir -p`, `cp` to `<bin>.new`, `chmod +x`, `mv -f` over the
-//!    binary; then the unit's restart, or the systemd user unit or the
+//! 6. On Linux, from [`FIRST_K5_VERSION`] on, the k5 command's program
+//!    (`k5-cli-<platform>` and its `.sig2`, beside a `file://` manifest or
+//!    in the release) fetched and checked with [`verify`] like the daemon,
+//!    before anything is installed; a missing or bad one stops the install
+//!    (`_daemon_k5_refused`, [`k5_refused_lines`]). An older release says
+//!    so and installs none.
+//! 7. `mkdir -p`, `cp` to `<bin>.new`, `chmod +x`, `mv -f` over the
+//!    binary; the k5 program the same way beside it (`<bin dir>/k5-cli`,
+//!    mode 0755); then the unit's restart, or the systemd user unit or the
 //!    launchd plist written, and the closing lines.
 //!
 //! Every program is found on `PATH` by name, as the shell finds it, with
@@ -77,6 +84,12 @@ pub const UPDATE_KEYS: &[k2_release_keys::TrustedKey] = k2_release_keys::UPDATER
 /// The first release signed with the update keys
 /// (`_DAEMON_FIRST_U2_VERSION`).
 pub const FIRST_U2_VERSION: &str = "0.46.6";
+
+/// The first release that publishes and signs the k5 program
+/// (`k5-cli-linux-<arch>` + `.sig2`): from it on a Linux install needs
+/// both (`_DAEMON_FIRST_K5_VERSION`, `scripts/install-daemon.sh`'s
+/// `K2_FIRST_K5_VERSION`; a test keeps them equal).
+pub const FIRST_K5_VERSION: &str = "0.46.17";
 
 /// Writes a line on stdout; a broken stdout ends the command as the
 /// shell's `echo` does.
@@ -570,6 +583,37 @@ impl Drop for Scratch {
     }
 }
 
+/// `_daemon_fetch_any <url> <file>`: a `file://` URL is copied (`[ -f ]`
+/// then `cp`: a mirror or an air-gapped box, the manifest's own folder),
+/// anything else is fetched ([`fetch_sourced`]: brand k5's dl.k5.dev with
+/// its GitHub fallback, every other brand [`fetch`]). Whether it got it.
+fn fetch_any(url: &str, file: &str) -> bool {
+    match url.strip_prefix("file://") {
+        Some(src) => Path::new(src).is_file() && status("cp", &[src, file]) == 0,
+        None => fetch_sourced(url, file).is_some(),
+    }
+}
+
+/// Where the k5 program of release `mver` is: beside a `file://`
+/// manifest, else the release's own file (brand k2: the release repo's
+/// GitHub releases, the shell's URL; brand k5: dl.k5.dev, which
+/// [`fetch_any`] falls back from to GitHub).
+pub fn k5_program_url(manifest_url: &str, mver: &str, asset: &str) -> String {
+    match manifest_url.strip_prefix("file://") {
+        Some(m) => format!("file://{}/{asset}", dirname(m)),
+        None => k2_client::brand::release_file_url(mver, asset),
+    }
+}
+
+/// `_daemon_k5_refused <reason> <asset>`: the one way out when the k5
+/// program doesn't verify (nothing has been installed yet).
+pub fn k5_refused_lines(reason: &str, asset: &str) -> [String; 2] {
+    [
+        format!("K5 PROGRAM NOT VERIFIED: {reason}"),
+        format!("Refusing to install. Nothing was installed or changed (the daemon and {asset} are as they were)."),
+    ]
+}
+
 /// `_daemon_retired_key_msg`.
 fn retired_lines() -> [String; 2] {
     [
@@ -945,6 +989,18 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
         }
     }
 
+    // The k5 command's program (Linux, FIRST_K5_VERSION and newer), as
+    // the shell and scripts/install-daemon.sh: beside the daemon, where
+    // k2-client's cli_install looks for it, off until the owner's "New k5
+    // command (Beta)" switch. Verified like the daemon BEFORE anything is
+    // installed; a missing or bad one stops the install.
+    let k5_asset = format!("k5-cli-{platform}");
+    let linux = platform.split('-').next() == Some("linux");
+    let k5_old = linux && version_lt(&mver, FIRST_K5_VERSION);
+    let k5_on = linux && !k5_old;
+    let k5_url = k5_program_url(&manifest_url, &mver, &k5_asset);
+    let k5_path = format!("{bin_dir}/k5-cli");
+
     // Never in another product's place (every brand but k2): the daemon
     // already there must be this build's.
     if CHECKS_MARK {
@@ -982,6 +1038,11 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
         );
         say!("  install path:   {bin_path}");
         say!("  minisign verify: minisign -V -P <{PRODUCT} update key> (file:{asset} version:{mver})");
+        if k5_on {
+            say!("  k5 program:     {k5_url} (+ .sig2: {PRODUCT} update key, file:{k5_asset} version:{mver}) -> {k5_path} (off until the owner turns it on)");
+        } else if k5_old {
+            say!("  k5 program:     (none signed before {FIRST_K5_VERSION}; the {CLI} command runs the script)");
+        }
         if o.no_service {
             say!("  service:        (skipped \u{2014} --no-service)");
         } else if let Some((scope, unit)) = &existing {
@@ -1108,6 +1169,34 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
         }
     }
 
+    // The k5 program: fetched and verified before anything is installed.
+    let dl_k5 = format!("{tmp}/{k5_asset}");
+    let dl_k5_sig = format!("{dl_k5}.sig2");
+    if k5_on {
+        say!("Downloading the k5 program ({k5_asset}) and its signature...");
+        if !fetch_any(&k5_url, &dl_k5) {
+            let [a, b] = k5_refused_lines(&format!("{k5_asset} could not be fetched from {k5_url}."), &k5_asset);
+            fail!(Exit::Error; a, b);
+        }
+        if !fetch_any(&format!("{k5_url}.sig2"), &dl_k5_sig) {
+            let [a, b] = k5_refused_lines(
+                &format!("{k5_asset}.sig2 could not be fetched from {k5_url}.sig2 (this release's k5 program must carry its signature)."),
+                &k5_asset,
+            );
+            fail!(Exit::Error; a, b);
+        }
+        say!("Verifying the k5 program's minisign signature ({PRODUCT} update keys)...");
+        if let Err(why) = verify(&dl_k5, &dl_k5_sig, &k5_asset, &mver) {
+            let [a, b] = k5_refused_lines(
+                &format!("MINISIGN VERIFICATION FAILED for {k5_asset} ({k5_url}): not signed by a {PRODUCT} update key for {k5_asset} v{mver}."),
+                &k5_asset,
+            );
+            fail!(Exit::Error; why, a, b);
+        }
+    } else if k5_old {
+        say!("The k5 program: v{mver} is older than {FIRST_K5_VERSION}, the first release that signs it; not installed (the {CLI} command runs the script).");
+    }
+
     say!("Verified. Installing to {bin_path} ...");
     let new = format!("{bin_path}.new");
     for (prog, args) in [
@@ -1120,6 +1209,24 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
         if code != 0 {
             return Some(set_e(code));
         }
+    }
+
+    // The k5 command's program beside the daemon (verified above), before
+    // a restart: the daemon's CLI heal then finds this release's program.
+    if k5_on {
+        say!("Installing the k5 program for v{mver}...");
+        let new = format!("{k5_path}.new");
+        for (prog, args) in [
+            ("cp", vec![dl_k5.as_str(), new.as_str()]),
+            ("chmod", vec!["0755", new.as_str()]),
+            ("mv", vec!["-f", new.as_str(), k5_path.as_str()]),
+        ] {
+            let code = status(prog, &args);
+            if code != 0 {
+                return Some(set_e(code));
+            }
+        }
+        say!("Installed {k5_path}, minisign-verified (the {CLI} command runs it only when the owner turns on the new k5 command).");
     }
 
     if let Some((scope, unit)) = &existing {
@@ -1346,6 +1453,15 @@ mod tests {
         );
         let first = format!("_DAEMON_FIRST_U2_VERSION=\"{FIRST_U2_VERSION}\"\n");
         assert!(sh.contains(&first), "the first U2 version moved");
+        // The first release that signs the k5 program: the shell's, and
+        // scripts/install-daemon.sh's.
+        let first_k5 = format!("_DAEMON_FIRST_K5_VERSION=\"{FIRST_K5_VERSION}\"\n");
+        assert!(sh.contains(&first_k5), "the first k5 program version moved");
+        let ip = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/install-daemon.sh");
+        let installer =
+            std::fs::read_to_string(&ip).unwrap_or_else(|e| panic!("read {}: {e}", ip.display()));
+        let line = format!("K2_FIRST_K5_VERSION=\"{FIRST_K5_VERSION}\"");
+        assert!(installer.lines().any(|l| l == line), "scripts/install-daemon.sh has no line {line}");
         // The shell builds its release URLs from prelude.sh's repo.
         let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cli/src/prelude.sh");
         let prelude =
@@ -1385,6 +1501,44 @@ mod tests {
                 assert_ne!(release, k2_release, "brand {id} reads K2's release");
             }
         }
+    }
+
+    /// The k5 program's URL is the shell's: beside a `file://` manifest,
+    /// else the release's file (brand k2: the shell's GitHub URL; brand
+    /// k5: dl.k5.dev, which falls back to the K5 repo's GitHub release).
+    #[test]
+    fn the_k5_program_is_where_the_shell_looks_for_it() {
+        let sh = shell();
+        assert!(sh.contains(
+            "        file://*) k5_url=\"file://$(dirname \"${resolved_manifest_url#file://}\")/$k5_asset\" ;;\n        *) k5_url=\"https://github.com/${_K2_RELEASE_REPO}/releases/download/v$mver/$k5_asset\" ;;\n"
+        ));
+        let a = "k5-cli-linux-x86_64";
+        assert_eq!(k5_program_url("file:///m/r/daemon-latest.json", "0.46.18", a), format!("file:///m/r/{a}"));
+        assert_eq!(k5_program_url("file://daemon-latest.json", "0.46.18", a), format!("file://./{a}"));
+        let url = k5_program_url("https://mirror.example/daemon-latest.json", "0.46.18", a);
+        match k2_client::brand::BRAND_ID {
+            "k2" => assert_eq!(
+                url,
+                format!("https://github.com/{}/releases/download/v0.46.18/{a}", k2_client::brand::RELEASE_REPO)
+            ),
+            "k5" => {
+                assert_eq!(url, format!("https://dl.k5.dev/k5/releases/download/v0.46.18/{a}"));
+                assert_eq!(
+                    feed_fallback::fallback_for(&url),
+                    Some(format!("https://github.com/{}/releases/download/v0.46.18/{a}", k2_client::brand::RELEASE_REPO))
+                );
+            }
+            _ => {}
+        }
+        // The refusal is `_daemon_k5_refused`'s.
+        assert!(sh.contains("    echo \"K5 PROGRAM NOT VERIFIED: $1\" >&2\n    echo \"Refusing to install. Nothing was installed or changed (the daemon and $2 are as they were).\" >&2\n"));
+        assert_eq!(
+            k5_refused_lines("why.", a),
+            [
+                "K5 PROGRAM NOT VERIFIED: why.".to_string(),
+                format!("Refusing to install. Nothing was installed or changed (the daemon and {a} are as they were)."),
+            ]
+        );
     }
 
     /// 0.46.20: another product's manifest (0.47.0 is K5) is refused with

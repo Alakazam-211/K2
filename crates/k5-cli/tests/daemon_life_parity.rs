@@ -2266,6 +2266,135 @@ fn fx_file_sig_missing(r: &Rig) {
     std::fs::remove_file(r.secrets.join("k2-daemon.sig2")).unwrap();
 }
 
+// The k5 command's program (Linux, `_DAEMON_FIRST_K5_VERSION` and newer):
+// fetched beside the daemon's release files, verified with the update keys
+// before anything is installed, installed as `<bin dir>/k5-cli` (0755).
+
+/// A release that signs the k5 program.
+const K5_VERSION: &str = "0.46.18";
+/// The stand-in k5 program (its first line is the stand-in signature's).
+const FIX_K5: &str = "#!/bin/sh\necho stand-in k5-cli\n";
+const K5_ASSET: &str = "k5-cli-linux-x86_64";
+
+#[test]
+fn the_k5_rows_are_on_both_sides_of_the_first_k5_version() {
+    use k5_cli::families::daemon::install::{version_lt, FIRST_K5_VERSION};
+    assert!(version_lt(FIX_VERSION, FIRST_K5_VERSION), "the fixtures' release must predate the k5 program");
+    assert!(!version_lt(K5_VERSION, FIRST_K5_VERSION), "K5_VERSION must sign the k5 program");
+}
+
+/// The k5 program's URL in a release served from the brand's downloads.
+fn k5_url() -> String {
+    format!("{}/v{K5_VERSION}/{K5_ASSET}", k2_client::brand::RELEASE_DOWNLOAD_BASE)
+}
+
+/// The good release at [`K5_VERSION`], its k5 program and `.sig2` served
+/// (signed by `line2`'s key, for `tc_file` and `tc_version`).
+fn publish_k5(r: &Rig, line2: &str, tc_file: &str, tc_version: &str) {
+    publish(
+        r,
+        &Release {
+            version: K5_VERSION,
+            tc_version: K5_VERSION,
+            ..Release::good()
+        },
+    );
+    serve(r, &k5_url(), FIX_K5);
+    serve(r, &format!("{}.sig2", k5_url()), &minisig(line2, tc_file, tc_version));
+}
+
+fn fx_k5(r: &Rig) {
+    install_base(r);
+    publish_k5(r, &format!("RUQ{U2}"), K5_ASSET, K5_VERSION);
+}
+
+fn fx_k5_no_asset(r: &Rig) {
+    fx_k5(r);
+    std::fs::remove_file(fixtures(r).join(fixture_name(&k5_url()))).unwrap();
+}
+
+fn fx_k5_no_sig(r: &Rig) {
+    fx_k5(r);
+    std::fs::remove_file(fixtures(r).join(fixture_name(&format!("{}.sig2", k5_url())))).unwrap();
+}
+
+fn fx_k5_bad_sig(r: &Rig) {
+    install_base(r);
+    publish_k5(r, "RUQnot-an-update-key", K5_ASSET, K5_VERSION);
+}
+
+fn fx_k5_other_signed_version(r: &Rig) {
+    install_base(r);
+    publish_k5(r, &format!("RUQ{U2}"), K5_ASSET, "0.46.17");
+}
+
+/// macOS at a release that signs the k5 program: none is fetched (it's
+/// Linux's), and none is served.
+fn fx_k5_mac(r: &Rig) {
+    install_base(r);
+    put(r, "uname-s", "Darwin\n");
+    publish(
+        r,
+        &Release {
+            version: K5_VERSION,
+            tc_version: K5_VERSION,
+            platform: "macos-x86_64",
+            tc_file: "k2-daemon-macos-x86_64".into(),
+            ..Release::good()
+        },
+    );
+}
+
+fn fx_k5_user_unit(r: &Rig) {
+    fx_k5(r);
+    put(
+        r,
+        "systemd",
+        "user k2-daemon.service active 4242 user.slice /user.slice/k2-daemon.service\n",
+    );
+    put(r, "systemd-exec", "ExecStart=-@%h/opt/k2-daemon --serve\n");
+}
+
+/// A `file://` release at [`K5_VERSION`] in the rig's secrets folder, the
+/// k5 program and its `.sig2` beside the manifest.
+fn fx_k5_file_urls(r: &Rig) {
+    install_base(r);
+    let dir = r.secrets.display().to_string();
+    let sig = minisig(&format!("RUQ{U2}"), "k2-daemon-linux-x86_64", K5_VERSION);
+    std::fs::write(r.secrets.join("k2-daemon-linux-x86_64"), FIX_BIN).unwrap();
+    std::fs::write(r.secrets.join("k2-daemon.sig2"), sig).unwrap();
+    std::fs::write(r.secrets.join(K5_ASSET), FIX_K5).unwrap();
+    std::fs::write(
+        r.secrets.join(format!("{K5_ASSET}.sig2")),
+        minisig(&format!("RUQ{U2}"), K5_ASSET, K5_VERSION),
+    )
+    .unwrap();
+    let manifest = format!(
+        "{{\"version\":\"{K5_VERSION}\",\"platforms\":{{\"linux-x86_64\":{{\"url\":\"file://{dir}/k2-daemon-linux-x86_64\",\"sha256\":\"{}\",\"sig2\":\"file://{dir}/k2-daemon.sig2\"}}}}}}\n",
+        sha256_hex(r, FIX_BIN)
+    );
+    std::fs::write(r.secrets.join("daemon-latest.json"), manifest).unwrap();
+}
+
+/// `file://` URLs, the k5 program not beside the manifest.
+fn fx_k5_file_missing(r: &Rig) {
+    fx_k5_file_urls(r);
+    std::fs::remove_file(r.secrets.join(K5_ASSET)).unwrap();
+}
+
+/// The calls of a download of the k5 program and its signature.
+fn k5_downloads() -> Vec<String> {
+    let u = k5_url();
+    vec![
+        fetch_to(&u, K5_ASSET),
+        fetch_to(&format!("{u}.sig2"), &format!("{K5_ASSET}.sig2")),
+    ]
+}
+
+fn k5_verify_with(key: &str) -> String {
+    format!("minisign -V -P {key} -m {{tmp}}/{K5_ASSET} -x {{tmp}}/{K5_ASSET}.sig2 -Q")
+}
+
 /// What a side left under HOME, outside the K2 home: each file's path,
 /// text and whether it can run.
 fn installed(r: &Rig) -> Vec<(String, String, bool)> {
@@ -2704,6 +2833,159 @@ fn daemon_install_downloads_verifies_and_installs_as_the_shell_does() {
             ),
             no_unit.clone(),
         ),
+        (
+            // native: daemon install
+            case(
+                "install: the k5 program fetched, verified and installed beside the daemon",
+                &["install"],
+                &[],
+                vec![],
+                fx_k5,
+                0,
+                0,
+            ),
+            cat_then(vec![latest.clone()], {
+                let mut v = good.clone();
+                v.extend(k5_downloads());
+                v.push(k5_verify_with(U2));
+                v
+            }),
+        ),
+        (
+            case(
+                "install: the k5 program isn't in the release",
+                &["install"],
+                &[],
+                vec![],
+                fx_k5_no_asset,
+                1,
+                0,
+            ),
+            cat_then(vec![latest.clone()], {
+                let mut v = good.clone();
+                v.push(k5_downloads()[0].clone());
+                v
+            }),
+        ),
+        (
+            case(
+                "install: the k5 program has no .sig2",
+                &["install"],
+                &[],
+                vec![],
+                fx_k5_no_sig,
+                1,
+                0,
+            ),
+            cat_then(vec![latest.clone()], {
+                let mut v = good.clone();
+                v.extend(k5_downloads());
+                v
+            }),
+        ),
+        (
+            case(
+                "install: the k5 program's signature no update key made",
+                &["install"],
+                &[],
+                vec![],
+                fx_k5_bad_sig,
+                1,
+                0,
+            ),
+            cat_then(vec![latest.clone()], {
+                let mut v = good.clone();
+                v.extend(k5_downloads());
+                v.push(k5_verify_with(U2));
+                v.push(k5_verify_with(U3));
+                v
+            }),
+        ),
+        (
+            case(
+                "install: the k5 program signed for another version",
+                &["install"],
+                &[],
+                vec![],
+                fx_k5_other_signed_version,
+                1,
+                0,
+            ),
+            cat_then(vec![latest.clone()], {
+                let mut v = good.clone();
+                v.extend(k5_downloads());
+                v.push(k5_verify_with(U2));
+                v
+            }),
+        ),
+        (
+            case(
+                "install on macOS at a release with the k5 program: none fetched",
+                &["install"],
+                &[],
+                vec![],
+                fx_k5_mac,
+                0,
+                0,
+            ),
+            {
+                let mut v = vec![latest.clone()];
+                v.extend(downloads("macos-x86_64"));
+                v.push(verify_with(U2));
+                v
+            },
+        ),
+        (
+            case(
+                "install: a user unit's k5 program goes beside its binary, before the restart",
+                &["install"],
+                &[],
+                vec![],
+                fx_k5_user_unit,
+                0,
+                0,
+            ),
+            {
+                let mut v = vec![latest.clone(), CAT_USER.into(), CAT_USER.into()];
+                v.extend(good.clone());
+                v.extend(k5_downloads());
+                v.push(k5_verify_with(U2));
+                v.push("systemctl --user restart k2-daemon.service".into());
+                v
+            },
+        ),
+        (
+            case(
+                "install --manifest-url file://: the k5 program copied from beside it",
+                &[
+                    "install",
+                    "--manifest-url",
+                    "file://{secrets}/daemon-latest.json",
+                ],
+                &[],
+                vec![],
+                fx_k5_file_urls,
+                0,
+                0,
+            ),
+            cat_then(vec![], vec![verify_with(U2), k5_verify_with(U2)]),
+        ),
+        (
+            case(
+                "install --manifest-url file://: the k5 program isn't beside it",
+                &[
+                    "install",
+                    "--manifest-url",
+                    "file://{secrets}/daemon-latest.json",
+                ],
+                &[],
+                vec![],
+                fx_k5_file_missing,
+                1,
+                0,
+            ),
+            cat_then(vec![], vec![verify_with(U2)]),
+        ),
     ];
     for (c, want) in rows {
         check_install(&r, &c, &want);
@@ -2771,6 +3053,48 @@ fn daemon_install_refusals_and_dry_runs_answer_as_the_shell_does() {
                 0,
             ),
             vec![latest.clone()],
+        ),
+        (
+            // native: daemon install
+            case(
+                "install --dry-run at a release with the k5 program",
+                &["install", "--dry-run"],
+                &[],
+                vec![],
+                fx_k5,
+                0,
+                0,
+            ),
+            with_units.clone(),
+        ),
+        (
+            case(
+                "install --dry-run on macOS at a release with the k5 program",
+                &["install", "--dry-run"],
+                &[],
+                vec![],
+                fx_k5_mac,
+                0,
+                0,
+            ),
+            vec![latest.clone()],
+        ),
+        (
+            case(
+                "install --dry-run --manifest-url file:// with the k5 program beside it",
+                &[
+                    "install",
+                    "--dry-run",
+                    "--manifest-url",
+                    "file://{secrets}/daemon-latest.json",
+                ],
+                &[],
+                vec![],
+                fx_k5_file_urls,
+                0,
+                0,
+            ),
+            s(NO_UNIT),
         ),
         (
             case(

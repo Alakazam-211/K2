@@ -204,7 +204,7 @@ foreach ($side in 'k2-daemon', 'k2-export', 'k2-deckrender', 'k2-scenerender') {
 # product, identifier, the updater's feed and keys, the shell CLI's copy), then the
 # Windows file again (the overlay carries app.windows, and a JSON merge patch replaces a
 # list whole: without it a K5 build gets native frames over our own title bar), then the
-# k5 installer's overlay (its externalBin list with k5-cli, its hooks: after the Windows
+# k5 installer's overlay (its externalBin list with the k5 command's program, its hooks: after the Windows
 # file, whose lists it replaces), then the app's program name. k2: none of it.
 $configs = @()
 if ($k5Dir) {
@@ -266,8 +266,8 @@ if ($Sign) {
 # The release override goes last, so no brand overlay can drop the sign command.
 Run 'tauri build nsis' { bunx tauri build --bundles nsis @configs --config $override }
 
+# (The k5 command's program is staged and checked by the k5 installer's stage.ps1.)
 $peers = @($MainExe, 'k2-daemon.exe', 'frpc.exe', 'k2-export.exe', 'k2-deckrender.exe', 'k2-scenerender.exe')
-if ($k5Dir) { $peers += 'k5-cli.exe' }
 foreach ($peer in $peers) {
     if (-not (Test-Path (Join-Path $Target "release\$peer"))) { Fail "$peer missing from $Target\release after tauri build" }
 }

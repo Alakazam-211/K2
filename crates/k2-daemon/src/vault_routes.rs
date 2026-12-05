@@ -702,6 +702,14 @@ pub fn handle_on(
             if let Some(m) = vault.frozen_marker() {
                 s["movedOut"] = json!(m);
             }
+            // 0.47.0: what the vault setup form shows (`setupForm`): Owners
+            // only; `ownerLogins` = this server's Owner logins (empty on a
+            // brand-new server: the form then makes one).
+            s["setupForm"] = if !c.is_passport() && c.actor.is_owner_human() {
+                json!({ "mayAnswer": true, "ownerLogins": presence::owner_logins() })
+            } else {
+                json!({ "mayAnswer": false, "why": ONLY_AN_OWNER })
+            };
             Ok(s)
         }
         LIST => list(vault, &c, params),

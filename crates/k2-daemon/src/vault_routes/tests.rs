@@ -1936,6 +1936,12 @@ fn a_brand_new_server_sets_up_the_vault_and_its_owner_login_in_one_form() {
     let _home = crate::test_support::TempHome::new();
     assert!(presence::owner_logins().is_empty());
     let t = vault();
+    // The status tells the form what to show: no Owner login yet.
+    let (s, v) = call(&t, STATUS, &owner_tty(), json!({}));
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["setupForm"], json!({ "mayAnswer": true, "ownerLogins": [] }), "{v}");
+    let (_, v) = call(&t, STATUS, &login(Role::Admin), json!({}));
+    assert_eq!(v["setupForm"], json!({ "mayAnswer": false, "why": ONLY_AN_OWNER }), "{v}");
     let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &owner_tty(), json!({ "password": "correct horse battery", "ownerPassword": "my sign-in pw 1" }));
     assert_eq!((s, code(&v)), (400, "owner_login_needed"), "{v}");
     assert!(!t.v.has_confirm_password());
@@ -1952,6 +1958,8 @@ fn a_brand_new_server_sets_up_the_vault_and_its_owner_login_in_one_form() {
     assert_eq!(v["ownerLoginCreated"], json!("rosa"), "{v}");
     assert!(t.v.has_confirm_password());
     assert_eq!(presence::owner_logins(), vec!["rosa".to_string()]);
+    let (_, v) = call(&t, STATUS, &owner(), json!({}));
+    assert_eq!(v["setupForm"]["ownerLogins"], json!(["rosa"]), "{v}");
     assert!(matches!(k2_core::connect_users::check_and_record("rosa", "my sign-in pw 1"), k2_core::connect_users::LoginOutcome::Ok));
 }
 

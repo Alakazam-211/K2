@@ -116,6 +116,15 @@ fn page_or(
     let found = prelude.as_ref().and_then(|p| answer(p, &env));
     let Some(page) = found else {
         if let Some(gate) = prelude.and_then(|p| front_gate::page_gate(args, &p, &env)) {
+            // Brand k5 on a held home: no port or token is there by
+            // design, so the page says the hold's line, never "can't
+            // connect" (exit 77, as every verb on a held home).
+            if gate == Gate::CannotConnect {
+                if let Some(line) = fallthrough::held_here() {
+                    out::stderr_line(line);
+                    return Exit::HomeIsK5s;
+                }
+            }
             if here(gate) {
                 return gate.stop();
             }

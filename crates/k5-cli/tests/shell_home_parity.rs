@@ -282,10 +282,27 @@ fn a_home_on_hold_hands_nothing_over_and_writes_nothing() {
                 );
             }
         }
-        // Help never acts: the binary's own help page still answers on hold.
+        // A page the shell would stop at its connection gate (the bare
+        // help, with no port or token on a held home) says the hold's line
+        // too, never "can't connect".
         let out = front(&h.home, &["--help"]);
-        assert_eq!(out.status.code(), Some(0), "{state}, help on hold: {out:?}");
-        assert!(!text(&out.stderr).contains(line), "{state}, help on hold");
+        if K5 {
+            assert_eq!(
+                out.status.code(),
+                Some(77),
+                "{state}, help on hold: {out:?}"
+            );
+            assert_eq!(
+                text(&out.stderr),
+                format!("{line}\n"),
+                "{state}, help on hold"
+            );
+        } else {
+            assert!(
+                !text(&out.stderr).contains(line),
+                "{state}, help in brand k2"
+            );
+        }
     }
 }
 

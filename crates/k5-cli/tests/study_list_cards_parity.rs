@@ -1,8 +1,10 @@
 //! `k2 study`, `k2 study list` and `k2 study --help` with a passport:
-//! the shell asks the daemon whether permission cards are on, and so does
-//! the binary ([`k5_cli::pages::LIST_WITH_PASSPORT`]). Each probe row
-//! ([`common::cards::rows`]) on `cli/k2` and the binary: the same
-//! request, the same page. The list as JSON (`study --json`, `study list
+//! the shell asks the daemon whether permission cards are on, then whether
+//! the K5 Admin Agent's switch reads on (`/boot-status`), and so does the
+//! binary ([`k5_cli::pages::LIST_WITH_PASSPORT`],
+//! [`k5_cli::admin_agents::STUDY_NATIVE`]). Each probe row
+//! ([`common::cards::study_rows`]) on `cli/k2` and the binary: the same
+//! requests, the same page. The list as JSON (`study --json`, `study list
 //! --json`) asks the same way and is the binary's too: its titles are
 //! [`k5_cli::pages::STUDY_TITLES`].
 
@@ -16,7 +18,7 @@ use common::parity::*;
 fn the_list_with_a_passport() {
     let rig = Rig::new("study", "list");
     for args in [&[][..], &["list"]] {
-        for c in common::cards::rows(&rig, args, 0, 0) {
+        for c in common::cards::study_rows(&rig, args, 0, 0, true) {
             rig.check(&c);
         }
     }
@@ -26,7 +28,7 @@ fn the_list_with_a_passport() {
 fn the_usage_with_a_passport() {
     let rig = Rig::new("study", "usage");
     for args in [&["--help"][..], &["-h"], &["errors", "--help"]] {
-        for c in common::cards::rows(&rig, args, 0, 0) {
+        for c in common::cards::study_rows(&rig, args, 0, 0, true) {
             rig.check(&c);
         }
     }
@@ -37,7 +39,7 @@ fn the_list_as_json_with_a_passport() {
     let rig = Rig::new("study", "json");
     // native: study --json
     for args in [&["--json"][..], &["list", "--json"], &["--json", "list"]] {
-        for c in common::cards::rows(&rig, args, 0, 0) {
+        for c in common::cards::study_rows(&rig, args, 0, 0, true) {
             rig.check(&c);
         }
     }
@@ -91,7 +93,7 @@ fn the_list_and_usage_read_the_daemon_itself_without_python3() {
         &["--json"],
         &["list", "--json"],
     ] {
-        common::cards::check_without_python3(&rig, args, 0, 0);
+        common::cards::check_study_without_python3(&rig, args, 0, 0, true);
     }
 }
 
@@ -145,7 +147,7 @@ fn json_pages_under_a_latin1_setting() {
             ),
             "no python3: the plain page"
         );
-        for c in common::cards::rows(&rig, &[], 0, 0) {
+        for c in common::cards::study_rows(&rig, &[], 0, 0, true) {
             rig.check(&under(&env, c));
         }
     }

@@ -180,8 +180,8 @@ fn study_permissions_without_a_passport() {
 }
 
 /// A second topic: `cmd_study`'s refusal of it, then the usage, exit 2
-/// (with a passport the usage asks whether cards are on, as the shell's
-/// does).
+/// (with a passport the usage asks whether cards are on, then whether the
+/// K5 Admin Agent's switch reads on, as the shell's does).
 #[test]
 fn study_a_second_topic() {
     let rig = Rig::new("study", "extra");
@@ -193,7 +193,7 @@ fn study_a_second_topic() {
     ] {
         rig.check(&case(name, args, &[], vec![], owner_and_port, 2, 0));
     }
-    for c in common::cards::rows(&rig, &["cli", "x"], 2, 2) {
+    for c in common::cards::study_rows(&rig, &["cli", "x"], 2, 2, true) {
         rig.check(&c);
     }
 }

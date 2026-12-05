@@ -341,9 +341,13 @@ PY
     [ -s "$SANDBOX/stub.port" ] || { echo "FAIL: the cards stub did not start" >&2; exit 1; }
     STUB_PORT="$(cat "$SANDBOX/stub.port")"
     requests() { wc -l < "$STUB_LOG" | tr -d ' '; }
-    # cards_form <switch> <label> <settings...> -- <study args...>
+    # cards_form <switch> <label> <requests> <settings...> -- <study args...>
+    # <requests>: what each CLI sends. The cards probe, then, for a page
+    # built from the topic list (the list, the usage, the cards page's
+    # refusal), /boot-status: is the admin agents' switch on (the stub
+    # answers 404 there, so off; _admin_agents_listed, cli/src/admin-agent.sh).
     cards_form() {
-        local switch="$1" label="$2" a b n0 n1 n2; shift 2
+        local switch="$1" label="$2" want="$3" a b n0 n1 n2; shift 3
         local -a set=()
         while [ "$1" != "--" ]; do set+=("$1"); shift; done
         shift
@@ -358,8 +362,8 @@ PY
         a=$((n1 - n0)); b=$((n2 - n1))
         if [ "$switch" = native ]; then
             if cmp -s "$SANDBOX/out/bash" "$SANDBOX/out/bin" && cmp -s "$SANDBOX/out/bash.err" "$SANDBOX/out/bin.err" \
-                && cmp -s "$SANDBOX/out/bash.code" "$SANDBOX/out/bin.code" && [ "$a" = 1 ] && [ "$b" = 1 ]; then
-                ok "with a passport ($label) the binary answers k2 study $*, one request each"
+                && cmp -s "$SANDBOX/out/bash.code" "$SANDBOX/out/bin.code" && [ "$a" = "$want" ] && [ "$b" = "$want" ]; then
+                ok "with a passport ($label) the binary answers k2 study $*, $want request(s) each"
             else
                 bad "with a passport ($label) k2 study $*: the binary differs from bash (requests: bash $a, binary $b)"
                 diff "$SANDBOX/out/bash" "$SANDBOX/out/bin" | head -6 >&2 || true
@@ -367,7 +371,7 @@ PY
             fi
         else
             if [ "$(cat "$SANDBOX/out/bin.code")" != 0 ] && [ ! -s "$SANDBOX/out/bin" ] \
-                && grep -q K5_HOME_OVERRIDE "$SANDBOX/out/bin.err" && [ "$b" = 0 ] && [ "$a" = 1 ]; then
+                && grep -q K5_HOME_OVERRIDE "$SANDBOX/out/bin.err" && [ "$b" = 0 ] && [ "$a" = "$want" ]; then
                 ok "with a passport ($label) k2 study $* goes to bash"
             else
                 bad "with a passport ($label) k2 study $* did not go to bash (exit $(cat "$SANDBOX/out/bin.code"), requests: bash $a, binary $b)"
@@ -381,15 +385,17 @@ PY
         esac
         for f in "" list --help -h "errors --help"; do
             # shellcheck disable=SC2086  # f is words
-            cards_form "$CARDS_LIST" "$where" "${at[@]}" -- $f
+            cards_form "$CARDS_LIST" "$where" 2 "${at[@]}" -- $f
         done
         for f in apps "apps --json" skins "--json skins"; do
             # shellcheck disable=SC2086
-            cards_form "$CARDS_APPS" "$where" "${at[@]}" -- $f
+            cards_form "$CARDS_APPS" "$where" 1 "${at[@]}" -- $f
         done
+        # Cards off: the refusal's usage asks /boot-status too.
+        perm_want=1; [ "$where" = off ] && perm_want=2
         for f in permissions "permissions --json"; do
             # shellcheck disable=SC2086
-            cards_form "$CARDS_PERMISSIONS" "$where" "${at[@]}" -- $f
+            cards_form "$CARDS_PERMISSIONS" "$where" "$perm_want" "${at[@]}" -- $f
         done
     done
     # The pages differ with cards on: the stub is heard.

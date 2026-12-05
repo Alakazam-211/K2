@@ -14,6 +14,14 @@
 //! (`_sf_agents_off_here`, [`k5_cli::feedback_optin`]): its rows
 //! ([`daily_rows`]) are these, each after a settings read that shows
 //! send-feedback.
+//!
+//! The study list, its usage, the list as JSON and the refusals that
+//! print the usage ask one more thing after the cards: whether the K5
+//! Admin Agent's server switch reads on (`_admin_agents_listed`,
+//! [`k5_cli::admin_agents`], one `GET /boot-status`). Their rows
+//! ([`study_rows`]) are these with that request after the cards' where
+//! the page asks it, answered [`BOOT_OFF`], and rows of their own where
+//! it reads on ([`BOOT_ON`]) or fails.
 
 #![cfg(unix)]
 
@@ -29,6 +37,12 @@ pub const OFF: &str = r#"{"enabled":false}"#;
 /// The feedback settings' answer in [`daily_rows`]: agents may report, so
 /// send-feedback shows.
 pub const AGENTS_ON: &str = r#"{"enabled":true,"agents":true,"canSend":true,"senderKind":"agent"}"#;
+
+/// `/boot-status` with the admin agents' switch off: no `admin-agents-v1`
+/// in its features.
+pub const BOOT_OFF: &str = r#"{"ok":true,"features":["send-once"]}"#;
+/// `/boot-status` with the switch on: the study list names `admin-agent`.
+pub const BOOT_ON: &str = r#"{"ok":true,"features":["send-once","admin-agents-v1"]}"#;
 
 fn with(env: Vec<(&'static str, String)>, c: Case) -> Case {
     Case { env, ..c }
@@ -355,6 +369,134 @@ pub fn daily_rows(
             }
         })
         .collect()
+}
+
+/// [`rows`] for a study page the shell builds with its topic list
+/// (`_study_topic_ids_all`, `_study_usage_all`, `_study_catalog_all`),
+/// which asks `/boot-status` after the cards: each row's answers then
+/// [`BOOT_OFF`], and one more request, where the row's reached the daemon
+/// and the page asks it (always when `after_on`, else only where the page
+/// is the one for cards off: the cards-only topic's refusal and usage).
+/// Then the rows of its own: the switch on (on the cell socket, over TCP,
+/// under a 500: the shell reads the body of any answer), and an answer
+/// that doesn't come or doesn't say so (off).
+pub fn study_rows(
+    rig: &Rig,
+    args: &'static [&'static str],
+    on_code: i32,
+    off_code: i32,
+    after_on: bool,
+) -> Vec<Case> {
+    let asks = |c: &Case| c.requests > 0 && (after_on || c.code == off_code);
+    let mut all: Vec<Case> = rows(rig, args, on_code, off_code)
+        .into_iter()
+        .map(|c| {
+            if !asks(&c) {
+                return c;
+            }
+            Case {
+                replies: c.replies.iter().cloned().chain([ok(BOOT_OFF)]).collect(),
+                requests: c.requests + 1,
+                ..c
+            }
+        })
+        .collect();
+    let cell = || with_passport(&[("K2_HOOK_SOCK", "{sock}")]);
+    let tcp = || with_passport(&[("K2_HOOK_SOCK", "{nosock}")]);
+    // The cards' answer before it: on where the page asks it then, else off.
+    let (cards, code) = if after_on {
+        (ON, on_code)
+    } else {
+        (OFF, off_code)
+    };
+    let row = |name, boot: Reply| case(name, args, &[], vec![ok(cards), boot], fresh, code, 2);
+    all.extend([
+        with(
+            cell(),
+            row(
+                "the admin agents' switch on, on the cell socket: the topic",
+                ok(BOOT_ON),
+            ),
+        ),
+        with(
+            tcp(),
+            row(
+                "the admin agents' switch on, over TCP: the topic",
+                ok(BOOT_ON),
+            ),
+        ),
+        with(
+            with_passport(&[]),
+            row(
+                "the admin agents' switch on, over TCP (no socket set): the topic",
+                ok(BOOT_ON),
+            ),
+        ),
+        with(
+            cell(),
+            row(
+                "the admin agents' switch on in a 500's body: the topic",
+                Reply::Answer(500, BOOT_ON.to_string()),
+            ),
+        ),
+        with(
+            cell(),
+            row(
+                "/boot-status doesn't answer in time: no topic",
+                Reply::Hang(Duration::from_secs(3)),
+            ),
+        ),
+        with(
+            tcp(),
+            row(
+                "/boot-status closes with nothing over TCP: no topic",
+                Reply::Close,
+            ),
+        ),
+        with(
+            cell(),
+            row(
+                "/boot-status's features is a string: no topic",
+                ok(r#"{"features":"admin-agents-v1"}"#),
+            ),
+        ),
+        with(
+            cell(),
+            row("/boot-status is not JSON: no topic", ok("admin-agents-v1")),
+        ),
+    ]);
+    if !after_on {
+        // Cards on: the cards-only topic's page, and nothing more asked.
+        all.push(with(
+            cell(),
+            case(
+                "cards on: the page, /boot-status not asked",
+                args,
+                &[],
+                vec![ok(ON)],
+                fresh,
+                on_code,
+                1,
+            ),
+        ));
+    }
+    all
+}
+
+/// [`check_without_python3`] for [`study_rows`].
+pub fn check_study_without_python3(
+    rig: &Rig,
+    args: &'static [&'static str],
+    on_code: i32,
+    off_code: i32,
+    after_on: bool,
+) {
+    own_without_python3(
+        rig,
+        args,
+        on_code,
+        study_rows(rig, args, on_code, off_code, after_on),
+    );
 }
 
 /// The rows that answer otherwise with no `python3` ([`NoPython3::Own`]):

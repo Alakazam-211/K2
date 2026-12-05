@@ -58,6 +58,11 @@ pub const FEEDBACK_SETTINGS_ENDPOINT: &str = "/cli/product-feedback/settings";
 pub const FEEDBACK_CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 /// `_sf_agents_off_probe`'s `--max-time 1`, one try.
 pub const FEEDBACK_MAX_TIME: Duration = Duration::from_secs(1);
+/// Where `_admin_agents_listed` reads whether the K5 Admin Agent's server
+/// switch reads on (`cli/src/admin-agent.sh`).
+pub const ADMIN_AGENTS_ENDPOINT: &str = "/boot-status";
+/// `_admin_agents_listed`'s `--connect-timeout 1 --max-time 1`, one try.
+pub const ADMIN_AGENTS_TIME: Duration = Duration::from_secs(1);
 /// `k2 update --cli`'s `--connect-timeout 2` (`_update_daemon_version`,
 /// `cli/src/update.sh`).
 pub const UPDATE_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -379,6 +384,13 @@ enum Kind {
     /// [`Kind::Cards`] for [`FEEDBACK_SETTINGS_ENDPOINT`], connect 1 s, at
     /// most 1 s, one try.
     FeedbackOptin,
+    /// `_admin_agents_listed` (`cli/src/admin-agent.sh`): a GET of
+    /// [`ADMIN_AGENTS_ENDPOINT`] with `-G` and no data, on the cell socket
+    /// with no credential (`_K2_CFG` is empty there) or over TCP with
+    /// `$TOKEN` as Bearer (none for no token), never both. Connect 1 s, at
+    /// most 1 s; `_K2_CURL_TRIES=1`: one try; no heal, no line, no note,
+    /// and no status read (the shell reads the body of any answer).
+    AdminAgents,
     /// `_update_daemon_version` (`cli/src/update.sh`): `_K2_CURL_TRIES=1
     /// _k2_curl "" -s --connect-timeout 2 --max-time 4` of
     /// `http://127.0.0.1:$PORT/boot-status`. A GET with no credential and
@@ -482,6 +494,7 @@ impl Kind {
                 | Kind::PassportProject
                 | Kind::Cards
                 | Kind::FeedbackOptin
+                | Kind::AdminAgents
                 | Kind::UpdateVersion
                 | Kind::SetupGet
                 | Kind::SetupPost
@@ -512,6 +525,7 @@ impl Kind {
                 | Kind::PassportProject
                 | Kind::Cards
                 | Kind::FeedbackOptin
+                | Kind::AdminAgents
                 | Kind::UpdateVersion
                 | Kind::SetupGet
                 | Kind::SetupPost
@@ -541,6 +555,7 @@ impl Kind {
                 | Kind::PassportProject
                 | Kind::Cards
                 | Kind::FeedbackOptin
+                | Kind::AdminAgents
                 | Kind::UpdateVersion
                 | Kind::SetupGet
                 | Kind::SetupPost
@@ -557,6 +572,7 @@ impl Kind {
             Kind::Probe => PROBE_CONNECT_TIMEOUT,
             Kind::Cards => CARDS_TIME,
             Kind::FeedbackOptin => FEEDBACK_CONNECT_TIMEOUT,
+            Kind::AdminAgents => ADMIN_AGENTS_TIME,
             Kind::UpdateVersion => UPDATE_CONNECT_TIMEOUT,
             Kind::SendOnce => PROBE_CONNECT_TIMEOUT,
             _ => CONNECT_TIMEOUT,
@@ -574,6 +590,7 @@ impl Kind {
                 | Kind::SendOnce
                 | Kind::Cards
                 | Kind::FeedbackOptin
+                | Kind::AdminAgents
         )
     }
 }
@@ -1004,6 +1021,29 @@ impl Client {
         .map_err(|f| f.error)
     }
 
+    /// `_admin_agents_listed`'s request ([`Kind::AdminAgents`]): the GET
+    /// of [`ADMIN_AGENTS_ENDPOINT`], on the cell socket (no credential)
+    /// when [`Client::has_cell_socket`], else over TCP (the token as
+    /// Bearer), as [`Client::permission_enabled`] picks its channel. The
+    /// caller reads the answer, whatever its status. Needs a passport for
+    /// the cell socket.
+    pub fn admin_agents_boot(&mut self) -> Result<Response, Error> {
+        let channel = if self.has_cell_socket() {
+            Channel::Uds
+        } else {
+            Channel::Tcp
+        };
+        self.run(
+            Kind::AdminAgents,
+            channel,
+            ADMIN_AGENTS_ENDPOINT,
+            &[],
+            &[],
+            Instant::now(),
+        )
+        .map_err(|f| f.error)
+    }
+
     /// How many refused connects the last exchange tried again before it
     /// got through (`_k2_curl`'s loop). A call whose shell reads curl's
     /// `-w` output from `$(…)` sees one `-w` line per try, the failed ones
@@ -1408,6 +1448,7 @@ impl Client {
             Kind::PassportProject => PASSPORT_PROJECT_MAX_TIME,
             Kind::Cards => CARDS_TIME,
             Kind::FeedbackOptin => FEEDBACK_MAX_TIME,
+            Kind::AdminAgents => ADMIN_AGENTS_TIME,
             Kind::UpdateVersion => UPDATE_MAX_TIME,
             Kind::Own { .. } => self.own.as_ref().map_or(MAX_TIME, |o| o.1),
             Kind::BootStatus => BOOT_STATUS_MAX_TIME,
@@ -1578,7 +1619,7 @@ impl Client {
                 let credential = match kind {
                     Kind::Public | Kind::UpdateVersion => None,
                     // `_k2_cfg_auth "${TOKEN:-}"`: no header for no token.
-                    Kind::SendOnce if self.tcp_token().is_none() => None,
+                    Kind::SendOnce | Kind::AdminAgents if self.tcp_token().is_none() => None,
                     // `_setup_token` (0.46.17): in a session (`HOOK_SOCK`
                     // set) the passport, and with none no credential at
                     // all, never the owner token.
@@ -1634,6 +1675,18 @@ impl Client {
             // [`Client::send_bare`]).
             Channel::Uds if self.bare_sock.is_some() && self.passport().is_none() => {
                 let sock = self.bare_sock.as_deref().unwrap_or(Path::new(""));
+                (uds_target(sock, endpoint)?, "localhost".to_string())
+            }
+            // `_admin_agents_listed` on the cell socket: no credential line.
+            Channel::Uds if kind == Kind::AdminAgents => {
+                let Auth::Passport {
+                    sock: Some(sock), ..
+                } = &self.auth
+                else {
+                    return Err(Error::NoCellSocket {
+                        endpoint: endpoint.to_string(),
+                    });
+                };
                 (uds_target(sock, endpoint)?, "localhost".to_string())
             }
             Channel::Uds => {
@@ -1826,7 +1879,8 @@ impl Client {
             | Kind::Probe
             | Kind::UpdateVersion
             | Kind::BootStatus
-            | Kind::SendOnce => (Method::Get, endpoint.to_string(), None),
+            | Kind::SendOnce
+            | Kind::AdminAgents => (Method::Get, endpoint.to_string(), None),
             Kind::SetupGet | Kind::SetupPost => {
                 // `${path}${q}`: `?format=text` or nothing.
                 let path = if joined.is_empty() {
@@ -2136,6 +2190,7 @@ mod tests {
             Kind::PassportProject,
             Kind::Cards,
             Kind::FeedbackOptin,
+            Kind::AdminAgents,
         ] {
             assert!(!k.checks_local_denial(), "{k:?}");
         }
@@ -2227,6 +2282,7 @@ mod tests {
                 false,
             ),
             (Cards, false, false, false, false, false, false, true),
+            (AdminAgents, false, false, false, false, false, false, true),
             (
                 FeedbackOptin,
                 false,
@@ -2305,6 +2361,7 @@ mod tests {
             (Kind::PassportProject, 15),
             (Kind::Cards, 1),
             (Kind::FeedbackOptin, 1),
+            (Kind::AdminAgents, 1),
             (Kind::UpdateVersion, 4),
             (Kind::SetupGet, 30),
             (Kind::SetupPost, 30),
@@ -2536,6 +2593,68 @@ mod tests {
             "_k2_send_once_supported's request moved"
         );
         assert!(policy.contains(r#"*'"send-once"'*) _K2_SEND_ONCE=1 ;;"#));
+    }
+
+    /// `_admin_agents_listed`'s GET: on the cell socket no credential line
+    /// (its `_K2_CFG` is empty there), over TCP the token as Bearer; no
+    /// query either way; one try, connect 1 s, at most 1 s.
+    #[cfg(unix)]
+    #[test]
+    fn the_admin_agents_boot_status_get() {
+        assert_eq!(Kind::AdminAgents.connect_timeout(), Duration::from_secs(1));
+        assert!(Kind::AdminAgents.once());
+        let c = Client::new(
+            "127.0.0.1",
+            9,
+            "/p",
+            Auth::Passport {
+                passport: Passport::new("s.x").unwrap(),
+                sock: Some(PathBuf::from("/tmp/k5-admin.sock")),
+            },
+        );
+        assert_eq!(c.max_time(Kind::AdminAgents), Duration::from_secs(1));
+        let (target, r) = c
+            .build(
+                Kind::AdminAgents,
+                Channel::Uds,
+                ADMIN_AGENTS_ENDPOINT,
+                &[],
+                &[],
+            )
+            .unwrap();
+        assert!(matches!(target, Target::Unix(_)), "{target:?}");
+        assert_eq!((r.method, r.target.as_str()), (Method::Get, "/boot-status"));
+        assert!(r.body.is_none());
+        let names: Vec<&str> = r.headers.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, [VERSION_HEADER, VIA_HEADER]);
+        let (_, r) = c
+            .build(
+                Kind::AdminAgents,
+                Channel::Tcp,
+                ADMIN_AGENTS_ENDPOINT,
+                &[],
+                &[],
+            )
+            .unwrap();
+        assert_eq!((r.method, r.target.as_str()), (Method::Get, "/boot-status"));
+        let names: Vec<&str> = r.headers.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["Authorization", VERSION_HEADER, VIA_HEADER]);
+        assert_eq!(r.headers[0].1, "Bearer s.x");
+        let shell = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cli/src/admin-agent.sh"),
+        )
+        .unwrap();
+        for line in [
+            r#"out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G --unix-socket "$sock" "http://localhost/boot-status" \"#,
+            r#"_k2_daemon_base base; out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G "${base}/boot-status" \"#,
+            r#"--connect-timeout 1 --max-time 1 2>/dev/null)" || out="""#,
+            r#"_k2_cfg_auth "${TOKEN:-}""#,
+        ] {
+            assert!(
+                shell.contains(line),
+                "_admin_agents_listed's request moved: {line}"
+            );
+        }
     }
 
     /// `_setup_send`'s two: the token as the Bearer header, then

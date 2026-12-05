@@ -3,8 +3,10 @@
 //! and so does the binary ([`k5_cli::pages::PERMISSIONS_WITH_PASSPORT`]).
 //! On, the page (exit 0); off, the shell's unknown-topic error and usage
 //! on stderr (exit 2), which the binary prints itself rather than let the
-//! shell ask again. Each probe row ([`common::cards::rows`]) on `cli/k2`
-//! and the binary: the same request, the same output.
+//! shell ask again. That usage asks whether the K5 Admin Agent's switch
+//! reads on (`/boot-status`), as the shell's does. Each probe row
+//! ([`common::cards::study_rows`]) on `cli/k2` and the binary: the same
+//! requests, the same output.
 
 #![cfg(unix)]
 
@@ -16,7 +18,7 @@ use common::parity::{case, owner_and_port, Case, Rig};
 fn the_cards_page_with_a_passport() {
     let rig = Rig::new("study", "perm");
     for args in [&["permissions"][..], &["permissions", "--json"]] {
-        for c in common::cards::rows(&rig, args, 0, 2) {
+        for c in common::cards::study_rows(&rig, args, 0, 2, false) {
             rig.check(&c);
         }
     }
@@ -44,6 +46,6 @@ fn without_a_passport_it_is_the_shell_s_error() {
 fn the_cards_page_reads_the_daemon_itself_without_python3() {
     let rig = Rig::new("study", "perm-nopy");
     for args in [&["permissions"][..], &["permissions", "--json"]] {
-        common::cards::check_without_python3(&rig, args, 0, 2);
+        common::cards::check_study_without_python3(&rig, args, 0, 2, false);
     }
 }

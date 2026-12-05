@@ -70,6 +70,8 @@
 //! - [`feedback_optin`]: whether send-feedback is hidden from this
 //!   caller while agents may not report, asked as the shell asks before
 //!   the daily tier of the help and send-feedback's study page.
+//! - [`admin_agents`]: whether the K5 Admin Agent's server switch reads
+//!   on, asked as the shell asks before the study list and usage.
 //! - [`tools`]: the shell's tool table, which catalog tool a command line
 //!   is and whether it needs the session's own passport.
 //! - [`python`]: whether the shell has a Python 3 to run, and whether a
@@ -79,6 +81,7 @@
 //! - [`sysrand`]: the system's random bytes (`/dev/urandom` on Unix, the
 //!   system's generator on Windows).
 
+pub mod admin_agents;
 pub mod airgap;
 pub mod control_hosts;
 pub mod brand_check;

@@ -56,13 +56,21 @@
 //! on in the bridge release). The page itself is the shell's
 //! (`cli/text/bridge/k5-move.txt`, not under `cli/text/study`), so the
 //! binary hands `study k5-move` to it. Any other brand names nothing.
+//!
+//! With a passport, the list, the usage, the list as JSON, a second topic's
+//! refusal and the cards-only topic's refusal (cards off) also name the
+//! K5 Admin Agent's topic, `admin-agent`, last, while its server switch
+//! reads on: the shell asks `/boot-status` once, after the cards
+//! ([`crate::admin_agents`], its switch
+//! [`crate::admin_agents::STUDY_NATIVE`]), and so does the binary. The
+//! page itself is the shell's (`study admin-agent`).
 
 use crate::exit::Exit;
 use crate::offline::{Env, Prelude};
 use crate::out::json::{self, Value};
 use crate::python::{self, Python3};
 use crate::text::{self, HelpForm, Variant};
-use crate::{cards, feedback_optin, prelude, tools};
+use crate::{admin_agents, cards, feedback_optin, prelude, tools};
 use k2_client::cli_name;
 use std::borrow::Cow;
 use std::path::Path;
@@ -200,6 +208,49 @@ fn bridged_json(json: String) -> String {
 #[cfg(not(k2_bridge_serve))]
 fn bridged_json(json: String) -> String {
     json
+}
+
+/// `_study_usage_all`'s admin-agent line after `text`, while the switch
+/// reads `on` ([`admin_agents::USAGE_LINE`]).
+fn admin_usage(text: Cow<'static, str>, on: bool) -> Cow<'static, str> {
+    if on {
+        format!("{text}{}\n", admin_agents::USAGE_LINE).into()
+    } else {
+        text
+    }
+}
+
+/// `_study_catalog_all`'s last `echo`: [`admin_agents::CATALOG_LINE`]
+/// after the whole list, while the switch reads `on`.
+fn admin_catalog(text: Cow<'static, str>, on: bool) -> Cow<'static, str> {
+    if on {
+        format!("{text}{}\n", admin_agents::CATALOG_LINE).into()
+    } else {
+        text
+    }
+}
+
+/// The list as JSON with the admin-agent topic last
+/// (`_study_topic_ids_all` puts it after the bridge's), while the switch
+/// reads `on`.
+fn admin_json(json: String, on: bool) -> String {
+    if !on {
+        return json;
+    }
+    let body = json
+        .strip_suffix("]}\n")
+        .expect("catalog_json ends its topics list with ]} and a newline");
+    format!(
+        "{body},{{\"id\":\"{}\",\"title\":\"{}\"}}]}}\n",
+        admin_agents::TOPIC,
+        admin_agents::TITLE
+    )
+}
+
+/// The usage as `_study_usage_all` prints it: the cards' line while
+/// cards are `on`, the bridge's, and the admin-agent line while `admin`.
+fn usage_all(on: bool, admin: bool) -> Option<Cow<'static, str>> {
+    Some(admin_usage(bridged_usage(usage(on)?), admin))
 }
 
 /// With a passport, `k2 study`, `k2 study list` and `k2 study --help` ask
@@ -759,11 +810,21 @@ pub fn study_page(
     };
     // The list as JSON: its python3 must read the titles as here.
     if s == Study::CatalogJson {
-        if let Err(end) = json_check(env, &bridged_json(catalog_json(true))) {
+        if let Err(end) = json_check(env, &admin_json(bridged_json(catalog_json(true)), true)) {
             return end;
         }
     }
     let cards_only = matches!(s, Study::Page { topic, .. } if topic == CARDS_ONLY);
+    // The forms whose page the shell builds with `_study_topic_ids_all`,
+    // `_study_usage_all` or `_study_catalog_all` (the cards-only topic's
+    // only when its refusal prints the usage): with a passport they ask
+    // whether the admin agents' switch reads on, after the cards.
+    let admin_form = cards_only
+        || matches!(
+            s,
+            Study::Usage | Study::Catalog | Study::CatalogJson | Study::Extra { .. }
+        );
+    let mut admin_ask = None;
     let mut tiers = false;
     let on = match cards_switch(s) {
         None => false,
@@ -781,10 +842,24 @@ pub fn study_page(
                     }
                 }
             }
-            let (on, t) = cards::on_tiers(cards::ask(env, p, &would_refuse)?);
+            let cards_ask = cards::ask(env, p, &would_refuse)?;
+            // Decided before the cards' request goes out, as that one is.
+            if admin_form {
+                if !admin_agents::STUDY_NATIVE {
+                    return None;
+                }
+                admin_ask = Some(admin_agents::ask(env, p, &would_refuse)?);
+            }
+            let (on, t) = cards::on_tiers(cards_ask);
             tiers = t;
             on
         }
+    };
+    // Asked after the cards, and only where the shell's page asks it: not
+    // for the cards-only topic's page (cards on).
+    let admin = match admin_ask {
+        Some(ask) if !(cards_only && on) => admin_agents::listed(ask),
+        _ => false,
     };
     if cards_only && !on {
         // `cmd_study`'s refusal; its usage asks nothing more (the answer
@@ -792,7 +867,7 @@ pub fn study_page(
         return Some(Page {
             text: format!(
                 "Error: unknown study topic '{CARDS_ONLY}'\n{}",
-                bridged_usage(usage(false)?)
+                usage_all(false, admin)?
             )
             .into(),
             stderr: true,
@@ -802,17 +877,17 @@ pub fn study_page(
     }
     if let Study::Extra { word } = s {
         return Some(Page {
-            text: format!("Error: unexpected extra argument '{word}'\n{}", bridged_usage(usage(on)?)).into(),
+            text: format!("Error: unexpected extra argument '{word}'\n{}", usage_all(on, admin)?).into(),
             stderr: true,
             exit: Exit::Usage,
             lead: None,
         });
     }
     let text: Cow<'static, str> = match s {
-        Study::Usage => bridged_usage(usage(on)?),
+        Study::Usage => usage_all(on, admin)?,
         Study::Extra { .. } => unreachable!("printed above"),
-        Study::Catalog => bridged_catalog(catalog(on)?),
-        Study::CatalogJson => bridged_json(catalog_json(on)).into(),
+        Study::Catalog => admin_catalog(bridged_catalog(catalog(on)?), admin),
+        Study::CatalogJson => admin_json(bridged_json(catalog_json(on)), admin).into(),
         Study::Page { json: false, .. } if hidden => off_page(),
         Study::Page { topic, json: false } => with_tiers(study_text(topic, on)?, topic, tiers)?,
         Study::Page { topic, json: true } => {
@@ -1434,6 +1509,43 @@ mod tests {
         assert!(text::study(BRIDGE_TOPIC).is_none());
         assert_eq!(study(&[BRIDGE_TOPIC]), None);
         assert_eq!(study(&[BRIDGE_TOPIC, "--json"]), None);
+    }
+
+    /// While the admin agents' switch reads on, each form names its topic
+    /// last, as the shell's `echo`s put it: the usage's last line, the
+    /// list's last line (after its usage lines), the JSON's last topic.
+    /// Off, each is as it was.
+    #[test]
+    fn the_admin_agent_topic_goes_last_while_its_switch_is_on() {
+        for on in [false, true] {
+            let u = bridged_usage(usage(on).unwrap());
+            assert_eq!(usage_all(on, false).unwrap(), u);
+            assert_eq!(
+                usage_all(on, true).unwrap(),
+                format!("{u}  admin-agent\n")
+            );
+            let c = bridged_catalog(catalog(on).unwrap());
+            assert_eq!(admin_catalog(c.clone(), false), c);
+            assert_eq!(
+                admin_catalog(c.clone(), true),
+                format!("{c}  admin-agent         An agent that manages your other agents' permissions\n")
+            );
+            let j = bridged_json(catalog_json(on));
+            assert_eq!(admin_json(j.clone(), false), j);
+            let with = admin_json(j.clone(), true);
+            assert!(
+                with.ends_with(",{\"id\":\"admin-agent\",\"title\":\"An agent that manages your other agents' permissions\"}]}\n"),
+                "{with}"
+            );
+            assert_eq!(with.len(), j.len() + admin_json_entry_len());
+        }
+        // The page is the shell's.
+        assert_eq!(study(&[admin_agents::TOPIC]), None);
+        assert_eq!(study(&[admin_agents::TOPIC, "--json"]), None);
+    }
+
+    fn admin_json_entry_len() -> usize {
+        ",{\"id\":\"\",\"title\":\"\"}".len() + admin_agents::TOPIC.len() + admin_agents::TITLE.len()
     }
 
     /// Any other brand's build names no bridge page anywhere.

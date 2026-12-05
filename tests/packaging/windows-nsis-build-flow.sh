@@ -26,6 +26,28 @@ cat > "$TREE/scripts/fetch-frpc.sh" <<'EOF'
 printf 'FRPC' > "$(dirname "$0")/../src-tauri/binaries/frpc-x86_64-pc-windows-msvc.exe"
 EOF
 chmod +x "$TREE/scripts/fetch-frpc.sh"
+cat > "$TREE/scripts/fetch-dfn3.sh" <<'EOF'
+#!/usr/bin/env bash
+d="$(dirname "$0")/../src-tauri/dfn3"
+mkdir -p "$d"
+for f in dfn3_ll.nnef.tar NOTICE LICENSE-MIT LICENSE-APACHE; do printf 'DFN3' > "$d/$f"; done
+EOF
+chmod +x "$TREE/scripts/fetch-dfn3.sh"
+# The brand's names (release-names.sh reads the brand through bun; tested in
+# tests/packaging/release-names.sh): brand k2's here, or FLOW_BRAND's.
+cat > "$TREE/scripts/lib/release-names.sh" <<'EOF'
+k2rn_load() {
+    case "${FLOW_BRAND:-k2}" in
+        k2) K2RN_BRAND_ID=k2; K2RN_STEM=K2 ;;
+        k5) K2RN_BRAND_ID=k5; K2RN_STEM=K5 ;;
+    esac
+    K2RN_SETUP_EXE="${K2RN_STEM}_$2_x64-setup.exe"
+}
+EOF
+# The partner zone list: present, as on the release Mac (its own check is tested elsewhere).
+cat > "$TREE/scripts/require-served-zones-build-env.sh" <<'EOF'
+require_served_zones_build_env() { VITE_K2_SERVED_ZONES="zone.example"; }
+EOF
 # The gate is the part tested elsewhere: here, only whether it's called and obeyed.
 cat > "$TREE/scripts/lib/windows-authenticode-gate.sh" <<'EOF'
 k2_ac_publisher() { echo 'LZTEK, LLC'; }
@@ -41,7 +63,7 @@ EOF
     git init -q .
     git config user.email t@example.test
     git config user.name t
-    printf 'dist-windows\nsrc-tauri/binaries\n' > .gitignore
+    printf 'dist-windows\nsrc-tauri/binaries\nsrc-tauri/dfn3\n' > .gitignore
     git add -A
     git commit -q -m base
     git tag v9.9.9
@@ -289,6 +311,16 @@ sed -n '/^# ── Step 9.5: Windows NSIS/,/^# ── Step 10: Verify/p' "$ROOT/
 cat > "$R/run.sh" <<'EOF'
 set -euo pipefail
 PROJECT_DIR="$R"; VERSION=9.9.9; TAG=v9.9.9; RELEASE_REPO=stub/K2
+K2RN_SETUP_EXE=K2_9.9.9_x64-setup.exe
+# release.sh's dry-run and timing helpers (scripts/lib/release-dry.sh, release-timer.sh):
+# a real run here, so dry is off and the timings are no-ops.
+k2dry_on() { return 1; }
+k2dry_step() { :; }
+k2dry_would() { :; }
+k2dry_fail() { :; }
+_rt_step() { :; }
+_rt_start() { :; }
+_rt_end() { :; }
 source "$R/step95.sh"
 echo "STEP_DONE"
 EOF

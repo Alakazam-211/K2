@@ -173,15 +173,16 @@ has "release.sh refuses the broker's test seam" "$RS" 'K2_WIN_SIGN_CMD'
 # A plugin outside Tauri's five never gets signed and the release gate stops it.
 HOOKS="$ROOT/src-tauri/windows/hooks.nsh"
 if grep -Eq '^[[:space:]]*[A-Za-z_]+::[A-Za-z]' "$HOOKS"; then fail "the NSIS hooks call a plugin" "$(grep -E '^[[:space:]]*[A-Za-z_]+::[A-Za-z]' "$HOOKS")"; else pass "the NSIS hooks call no plugin"; fi
-[ "$(grep -c 'ExecShellWait "open" "taskkill.exe"' "$HOOKS")" = 6 ] && pass "both hooks still stop k2, the daemon and frpc" || fail "hook taskkills" "$(grep -c taskkill "$HOOKS")"
+# Through taskkill.exe, never a plugin: k2, the daemon, frpc and the 3 document workers, in both hooks.
+[ "$(grep -c 'ExecShellWait "open" "taskkill.exe"' "$HOOKS")" = 12 ] && pass "both hooks still stop k2, the daemon, frpc and the workers" || fail "hook taskkills" "$(grep -c taskkill "$HOOKS")"
 # Every pinned plugin is one the role table knows, and the other way round.
 PINS="$(sed -n 's/^ac\.pinned\.nsis_plugins = //p' "$ROOT/scripts/k2sign/policy" | tr ' ' '\n' | cut -d: -f1 | LC_ALL=C sort | tr '\n' ' ')"
 [ "$PINS" = "NSISdl.dll StartMenu.dll System.dll nsDialogs.dll nsis_tauri_utils.dll " ] && pass "the policy pins exactly Tauri's five plugins" || fail "plugin pins" "$PINS"
 sed -n 's/^ac\.pinned\.nsis_plugins = //p' "$ROOT/scripts/k2sign/policy" | tr ' ' '\n' | grep -Eqv '^[A-Za-z_.]+:[0-9a-f]{64}$' && fail "a plugin pin isn't name:sha256" || pass "each plugin pin is name:sha256"
 sed -n 's/^ac\.pinned\.frpc = //p' "$ROOT/scripts/k2sign/policy" | grep -Eq '^0\.61\.1:[0-9a-f]{64}$' && pass "frpc is pinned to the frp version fetch-frpc.sh uses" || fail "frpc pin"
 grep -q '^FRP_VERSION="0.61.1"$' "$ROOT/scripts/fetch-frpc.sh" && pass "fetch-frpc.sh is on that version: a bump has to repin" || fail "frp version moved: repin ac.pinned.frpc" "$(grep '^FRP_VERSION' "$ROOT/scripts/fetch-frpc.sh")"
-# Windows stays off by default: landing this changes nothing for a release.
-has "K2_SKIP_WINDOWS_NSIS still defaults to 1" "$RS" 'export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-1}"'
+# Windows has been on by default since 0.46.15; signing stays off until the policy says on.
+has "K2_SKIP_WINDOWS_NSIS defaults to 0 (Windows on, as since 0.46.15)" "$RS" 'export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-0}"'
 grep -q '^ac.enabled = off$' "$ROOT/scripts/k2sign/policy" && pass "Authenticode ships off" || fail "ac.enabled"
 
 echo "== the publisher is one line =="

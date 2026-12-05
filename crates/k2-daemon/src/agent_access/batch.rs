@@ -68,7 +68,7 @@ fn confirm_required(b: &str, items: &[Loosening]) -> CliResponse {
             "error": {
                 "code": presence::CONFIRM_REQUIRED,
                 "hint": format!(
-                    "turning on {what} needs you present: confirm it's you once (Touch ID, your login password or the vault password; a confirm works once, for exactly these switches, within 60 seconds), then send it again with confirmToken (the confirm's action {}, bound to {b})",
+                    "turning on {what} needs you present: confirm it's you once (Touch ID or your password; a confirm works once, for exactly these switches, within 60 seconds), then send it again with confirmToken (the confirm's action {}, bound to {b})",
                     presence::CONFIRM_ACTION
                 ),
                 "action": presence::CONFIRM_ACTION,

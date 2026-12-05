@@ -52,7 +52,7 @@ pub fn add_usage() -> String {
 const PERSON: &str = concat!(
     "{\"error\":\"person_only\",\"hint\":\"signer pairing is a person's, at this server: a terminal outside ",
     product_name!(),
-    " (Touch ID / vault password)\"}"
+    " (Touch ID / your password)\"}"
 );
 
 /// `cmd_ci_signer`'s words: `sub` is `signer` or `signers`.

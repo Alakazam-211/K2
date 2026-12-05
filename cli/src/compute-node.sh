@@ -1227,7 +1227,7 @@ cmd_compute_share() {
         _compute_call GET /cli/compute/share/settings "" tcp
     else
         # Turning sharing by offer or offers in ON is the owner's, in person:
-        # a fresh confirm (Touch ID, the login or the vault password) bound to
+        # a fresh confirm (Touch ID or your password) bound to
         # the switches turned on. OFF needs none.
         local on_keys="" tok=""
         [ "$by" = "1" ] && on_keys="byAssign"

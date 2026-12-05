@@ -32,7 +32,7 @@ Who: turning a setting down or off: the owner, an Admin, or the App's own
 agent with its App switch "…and manage them end to end" on (switch 2:
 k2 app access <workspace> shows it; the owner turns it on with --manage on).
 A higher start level or longer keep days: the owner or an Admin, in
-person, with a confirm (Touch ID or the vault password) from a terminal
+person, with a confirm (Touch ID or your password) from a terminal
 outside K2; an agent gets person_only. --required on and --server-read on:
 the server's owner only, in person; anyone else gets owner_only. With
 permission cards on for its workspace, the agent's refusal ends with the

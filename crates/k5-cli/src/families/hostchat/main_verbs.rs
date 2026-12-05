@@ -79,7 +79,7 @@ pub(super) fn field(body: &str, k: &str) -> Result<String, Exit> {
 /// `_hostchat_person`: a session refuses a person's step.
 fn person(ctx: &Ctx) -> Result<(), Exit> {
     if ctx.in_session {
-        out::stderr_line(&format!("{{\"error\":\"person_only\",\"hint\":\"a person does this from a terminal outside {PRODUCT_NAME} (Touch ID or the vault password), never an agent\"}}"));
+        out::stderr_line(&format!("{{\"error\":\"person_only\",\"hint\":\"a person does this from a terminal outside {PRODUCT_NAME} (Touch ID or your password), never an agent\"}}"));
         return Err(Exit::Refused);
     }
     Ok(())

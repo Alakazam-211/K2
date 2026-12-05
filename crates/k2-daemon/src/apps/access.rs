@@ -489,7 +489,7 @@ pub(crate) fn purge_confirm(who: &Who, app_id: &str, token: Option<&str>) -> R<(
             ..no(
                 super::egress_routes::codes::VAULT_CONFIRM_REQUIRED,
                 403,
-                concat!("--purge deletes the App's data: it needs a fresh owner confirm (Touch ID, your login or the vault password). \
+                concat!("--purge deletes the App's data: it needs a fresh owner confirm (Touch ID or your password). \
                  ", cli_name!(), " app uninstall <app> --purge asks for it"),
             )
         });

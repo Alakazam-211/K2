@@ -149,7 +149,7 @@ export function ShareDialog({ node, blocked, onDone }: { node: string; blocked: 
         ))}
       </div>
       <p className={`type-hint ${muted}`}>
-        It waits for your approval (Touch ID or your vault password), then the other server says yes or no. Its jobs get their own user and folders
+        It waits for your approval, then the other server says yes or no. Its jobs get their own user and folders
         and can&apos;t read yours; they share the machine&apos;s CPU and disk.
       </p>
       {err ? <Callout tone="warn">{err}</Callout> : null}

@@ -226,6 +226,11 @@ export const vaultApi = {
   /** Type back the check words; on success the key is the vault's recovery key. */
   recoveryConfirm: (id: string, words: string[]) =>
     daemonCliPost<{ ok: boolean; recovery: string; recipient: string }>(scope(), 'vault/recovery/confirm', { id, words }),
+  /** Set the first vault password (0.47.0: your sign-in is enough, no
+   *  confirm; never an agent). Changing it takes your own sign-in confirm
+   *  (`confirmToken`). */
+  setPassword: (password: string, confirmToken?: string) =>
+    daemonCliPost<{ ok: boolean; note?: string }>(scope(), 'vault/confirm-password/set', confirmToken ? { password, confirmToken } : { password }),
   reveal: (id: string, confirmToken: string) =>
     daemonCliPost<{ valueB64: string; version: number }>(scope(), 'vault/reveal', { id, confirmToken }),
 }

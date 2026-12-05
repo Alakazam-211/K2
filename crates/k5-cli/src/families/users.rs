@@ -134,7 +134,7 @@ pub const VIEWER_REMOVED: &str = concat!(
     " app)."
 );
 /// Before an owner change, on stderr.
-pub const OWNER_CHECK: &str = "Making an owner login asks for this computer's own user check.";
+pub const OWNER_CHECK: &str = "Making an owner login (an Owner's change).";
 /// The confirm's action for an owner change.
 pub const OWNER_LOGIN: &str = "owner-login";
 

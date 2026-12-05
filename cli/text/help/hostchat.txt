@@ -56,7 +56,7 @@ Server:
                                              rollback refuses. This one goes back anyway: chat written since the
                                              upgrade is lost from the live chat and stays only in a backup.
                                              Run it as the owner, in a terminal outside K2; it shows what will
-                                             happen and asks you to confirm (Touch ID or the vault password).
+                                             happen and asks you to confirm (Touch ID or your password).
                                              K2 backs up the current chat, rolls back to the backup taken just
                                              before the upgrade, then checks Sew is healthy, and names both
                                              backups. Chat is offline for a few minutes while it runs. To bring
@@ -156,7 +156,7 @@ App Spaces (members: the App's users who also have chat; never Connect owners/ad
           (the owner, admins) in the Space leave first: K2 removes them itself, then switches (k2 app
           chat <app> shows them leaving); their messages stay. Without the chat key it is refused
           (chat_key_required); on a Sew older than 0.6.0, sew_feature_missing. sew: back to Sew's
-          own rules. The owner or an admin, in person (Touch ID or the vault password), from a
+          own rules. The owner or an admin, in person (Touch ID or your password), from a
           terminal outside K2. An agent is refused (person_only); with permission cards on it asks
           on a card: k2 permission request sew.space-governance app=<app> space=<space-id> to=app|sew.
           The <app> must be the one the Space is bound to. app-spaces shows each Space's governance.

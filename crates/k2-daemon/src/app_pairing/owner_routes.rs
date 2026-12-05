@@ -14,7 +14,7 @@
 //!
 //! The phone app ids decide which phone app receives sign-in codes by
 //! universal link, so setting them needs the owner in person and a fresh
-//! confirm bound to the App (Touch ID, the login or the vault password):
+//! confirm bound to the App (Touch ID or your password):
 //! the owner token alone is readable by agents (CP22, V22). An agent asks
 //! with a permission card. Values are checked before the confirm is spent.
 //!
@@ -178,7 +178,7 @@ fn set(who: &Who, body: &[u8]) -> R<J> {
         &t,
         &v,
         super::CONFIRM_ACTION,
-        concat!("the phone apps that open this App's sign-in codes need a fresh owner confirm (Touch ID, your login or vault password); \
+        concat!("the phone apps that open this App's sign-in codes need a fresh owner confirm (Touch ID or your password); \
          ", cli_name!(), " app pairing setup asks for it from a terminal outside ", product_name!()),
         "confirm again: a confirm works once, for this App's phone apps, within 60 seconds",
     )?;

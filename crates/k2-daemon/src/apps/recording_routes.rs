@@ -314,7 +314,7 @@ pub(crate) fn set(who: &Who, body: &[u8]) -> R<J> {
             &t,
             &v,
             CONFIRM_OWNER,
-            "requiring recording, or letting an App's server read transcripts, needs the owner's fresh confirm (Touch ID, your login or the vault password)",
+            "requiring recording, or letting an App's server read transcripts, needs the owner's fresh confirm (Touch ID or your password)",
             "confirm again: a confirm works once, for this App's recording settings, within 60 seconds",
         )?;
     } else if class.widens {
@@ -334,7 +334,7 @@ pub(crate) fn set(who: &Who, body: &[u8]) -> R<J> {
             &t,
             &v,
             CONFIRM_WIDEN,
-            "letting more people start recordings, or keeping audio longer, needs a fresh confirm (Touch ID, your login or the vault password)",
+            "letting more people start recordings, or keeping audio longer, needs a fresh confirm (Touch ID or your password)",
             "confirm again: a confirm works once, for this App's recording settings, within 60 seconds",
         )?;
     }

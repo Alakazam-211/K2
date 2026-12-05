@@ -621,7 +621,7 @@ fn step(ctx: &mut Ctx, a: &Admin) -> Result<Exit, Exit> {
 
 /// `owner-sessions end` in a session: a person's step, never an agent's.
 pub(super) fn owner_sessions_person_only() -> String {
-    format!("{{\"error\":\"person_only\",\"hint\":\"a person ends the owner's chat sessions, from a terminal outside {PRODUCT_NAME} (Touch ID or the vault password)\"}}")
+    format!("{{\"error\":\"person_only\",\"hint\":\"a person ends the owner's chat sessions, from a terminal outside {PRODUCT_NAME} (Touch ID or your password)\"}}")
 }
 
 /// `owner-sessions list`'s Python: one line a session, or the line for
@@ -711,7 +711,7 @@ fn confirmed_post(ctx: &mut Ctx, path: &str, payload: &str, label: &str) -> Resu
         return Err(fail(&sent.status, &sent.body));
     }
     if ctx.in_session {
-        out::stderr_line(&format!("{{\"error\":\"confirm_required\",\"hint\":\"a person confirms this from a terminal outside {PRODUCT_NAME} (Touch ID or the vault password), never an agent\"}}"));
+        out::stderr_line(&format!("{{\"error\":\"confirm_required\",\"hint\":\"a person confirms this from a terminal outside {PRODUCT_NAME} (Touch ID or your password), never an agent\"}}"));
         return Err(Exit::Refused);
     }
     let detail = |k: &str| -> Result<String, Exit> {

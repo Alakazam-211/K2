@@ -101,6 +101,7 @@ import { CommandLine, CopyButton, OnceSecret, SewFailed, StatusDot, SewStatusChi
 import { RecordingPanel } from './SewRecordingPanel'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { ZONE_SUFFIX } from '@/lib/hosts'
+import { httpCodeOf } from '@/lib/daemon-http-error'
 
 export const SEW_MANIFEST: SettingEntry[] = [
   { id: 'sew.status', section: 'sew', label: 'Chat / Voice', description: 'The chat and voice server on this box: status and alarms', keywords: ['sew', 'chat', 'voice', 'slack', 'sidecar', 'core', 'hosting', 'hostchat', 'status'] },
@@ -798,9 +799,16 @@ function WebAppGroup({ status, sample, canMutate, reload }: PanelProps): React.J
   const openAsOwner = async (appUrl: string): Promise<void> => {
     let code: string | null = null
     try {
-      const token = await confirm('chat-owner-handoff', confirmSecretId('chat-owner-handoff', status.installId), 'open chat as its owner')
-      if (!token) return
-      code = (await mintOwnerHandoff(token)).code
+      // 0.47.0 (Rosson 12-05): no confirm; an older server that still asks
+      // gets it.
+      try {
+        code = (await mintOwnerHandoff()).code
+      } catch (e) {
+        if (httpCodeOf(e) !== 'vault_confirm_required') throw e
+        const token = await confirm('chat-owner-handoff', confirmSecretId('chat-owner-handoff', status.installId), 'open chat as its owner')
+        if (!token) return
+        code = (await mintOwnerHandoff(token)).code
+      }
     } catch (e) {
       setError(sewFailure(e))
       return

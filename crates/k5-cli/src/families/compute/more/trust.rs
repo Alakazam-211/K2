@@ -102,12 +102,12 @@ const ROSTER_KEY_PERSON: &str = concat!(
 const SEAT_PERSON: &str = concat!(
     "{\"error\":\"person_only\",\"hint\":\"the node owner ends, suspends or resumes a seat in person, from a terminal outside ",
     product_name!(),
-    " (Touch ID / vault password)\"}"
+    " (Touch ID / your password)\"}"
 );
 const APPROVE_PERSON: &str = concat!(
     "{\"error\":\"person_only\",\"hint\":\"a person approves this, from a terminal outside ",
     product_name!(),
-    " (Touch ID / vault password). An agent never approves.\"}"
+    " (Touch ID / your password). An agent never approves.\"}"
 );
 const CONSENT_PERSON: &str = concat!(
     "{\"error\":\"person_only\",\"hint\":\"sending vault secrets to another owner's nodes is a person's choice: a terminal outside ",

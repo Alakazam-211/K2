@@ -37,11 +37,11 @@ function PresenceConfirmSheet({ pending, onDone }: { pending: Pending; onDone: (
       >
         <div className="px-5 pt-5 pb-4 space-y-2">
           <div className="flex items-start justify-between gap-2">
-            <h2 className="text-sm font-medium text-[var(--color-text-primary)]">Confirm it’s you</h2>
+            <h2 className="text-sm font-medium text-[var(--color-text-primary)]">Confirm with your password</h2>
             <DialogCloseButton className="-mt-3 -mr-3" onClick={() => onDone(null)} />
           </div>
           <p className="text-xs text-[var(--color-text-muted)] leading-relaxed">
-            Turning on an agent’s permissions needs you here. One confirm covers this change only.
+            One confirm covers this change only.
           </p>
           <ConfirmStep
             scope={pending.scope}

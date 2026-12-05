@@ -8,7 +8,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Input, Textarea } from '@/components/ui'
-import { daemonErrorText } from '@/lib/daemon-error'
+import { daemonErrorOf, daemonErrorText } from '@/lib/daemon-error'
 import { SettingsGroup } from '../controls/SettingControls'
 import { vaultApi } from './vault-api'
 import {
@@ -78,13 +78,19 @@ export function AppPhonePairing({ app }: { app: string }): React.JSX.Element {
     setEditing(true)
   }
 
-  const finish = async (method: string, password?: string): Promise<void> => {
-    const { token } = await vaultApi.confirmFinish({
-      action: APP_PAIRING_CONFIRM_ACTION,
-      secretId: app,
-      method,
-      ...(password !== undefined ? { password } : {}),
-    })
+  const finish = async (method?: string, password?: string): Promise<void> => {
+    // 0.47.0 (Rosson 12-05): no confirm (`method` undefined): the owner's
+    // role decides; an older server's confirm still goes through here.
+    const token = method
+      ? (
+          await vaultApi.confirmFinish({
+            action: APP_PAIRING_CONFIRM_ACTION,
+            secretId: app,
+            method,
+            ...(password !== undefined ? { password } : {}),
+          })
+        ).token
+      : undefined
     const next = await setupPairing(
       app,
       {
@@ -106,6 +112,16 @@ export function AppPhonePairing({ app }: { app: string }): React.JSX.Element {
   const save = async (): Promise<void> => {
     setError(null)
     setConfirm({ step: 'starting' })
+    try {
+      await finish()
+      return
+    } catch (e) {
+      if (daemonErrorOf(e)?.code !== 'vault_confirm_required') {
+        setConfirm({ step: 'idle' })
+        setError(daemonErrorText(e))
+        return
+      }
+    }
     try {
       const { methods } = await vaultApi.confirmStart(APP_PAIRING_CONFIRM_ACTION, app)
       if (methods.includes('local-auth')) {
@@ -260,7 +276,7 @@ export function AppPhonePairing({ app }: { app: string }): React.JSX.Element {
                     <Input
                       ref={pwRef}
                       type="password"
-                      aria-label={confirm.method === 'vault-password' ? 'Vault password' : 'Your password'}
+                      aria-label="Your password"
                       className={field}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') void submitPassword(confirm.method)

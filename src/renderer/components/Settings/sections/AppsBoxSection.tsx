@@ -64,7 +64,7 @@ import {
   type ReviewRow,
   type ViewerRole,
 } from './app-access-api'
-import { AppHandoverSheet, approveWithConfirm } from './AppHandoverSheet'
+import { AppHandoverSheet, approveNow } from './AppHandoverSheet'
 import { APP_APPROVE_CONFIRM_ACTION } from './app-approvals-api'
 import { vaultApi } from './vault-api'
 import { isAppsOff } from './apps-server-api'
@@ -193,11 +193,7 @@ export function AppsBoxSection(): React.JSX.Element | null {
 
   const undo = async (appId: string): Promise<void> => {
     const { request } = await requestUndo(appId)
-    const { methods } = await vaultApi.confirmStart(APP_APPROVE_CONFIRM_ACTION, request)
-    if (!methods.includes('local-auth')) {
-      throw new Error(JSON.stringify({ error: { code: 'confirm_elsewhere', hint: 'The undo request waits in App Approvals: approve it there with your password.' } }))
-    }
-    await approveWithConfirm(request, `undo the handover of ${appId}`, 'local-auth')
+    await approveNow(request)
   }
 
   const sheetApp = load.kind === 'ready' && sheet ? load.apps.find((a) => a.appId === sheet) ?? null : null

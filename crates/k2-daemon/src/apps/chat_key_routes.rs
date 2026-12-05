@@ -326,7 +326,7 @@ pub(crate) fn set(who: &Who, body: &[u8]) -> R<J> {
             &t,
             &v,
             CONFIRM_ACTION,
-            concat!("an App's chat key lets ", product_name!(), " sign chat passes for its users: it needs a fresh confirm (Touch ID, your login or the vault password); \
+            concat!("an App's chat key lets ", product_name!(), " sign chat passes for its users: it needs a fresh confirm (Touch ID or your password); \
              ", cli_name!(), " app grant <app> --kind chat-key asks for it from a terminal outside ", product_name!()),
             "confirm again: a confirm works once, for this App's chat key, within 60 seconds",
         )?;

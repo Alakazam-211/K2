@@ -247,7 +247,7 @@ function ResumeDialog({
       onDone(`${sender.address} is sending again. ${PRODUCT_NAME} counts its bounces from zero from now on.`)
     } catch (e) {
       setBusy(false)
-      // No Touch ID on that server: ask for the vault password, quietly.
+      // An older server that still asks: ask for the password, quietly.
       if (!askPassword && notifyErrorCode(e) === 'password_needed') {
         setAskPassword(true)
         return

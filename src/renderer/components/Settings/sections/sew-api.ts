@@ -634,8 +634,10 @@ export async function setSewAppUrl(url: string): Promise<{ ok: boolean; appUrl: 
 }
 
 /** A single-use 60 s code. The caller opens it at once and drops it. */
-export async function mintOwnerHandoff(confirmToken: string): Promise<{ code: string; expiresInMs: number }> {
-  return daemonCliPost(primaryScope(), 'sew/owner-handoff', { confirmToken })
+/** 0.47.0: no confirm (the owner's role decides); an older server's
+ *  caller may still pass its token. */
+export async function mintOwnerHandoff(confirmToken?: string): Promise<{ code: string; expiresInMs: number }> {
+  return daemonCliPost(primaryScope(), 'sew/owner-handoff', confirmToken ? { confirmToken } : {})
 }
 
 /** `<appUrl>/k2/owner-handoff#code=…`: the code rides in the fragment, so

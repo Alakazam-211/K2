@@ -198,7 +198,7 @@ _compute_trust_approve() {
     local id="${1:-}"
     [ -n "$id" ] || { echo "usage: k2 compute trust approve <ctr_…>" >&2; exit 2; }
     if _compute_in_session; then
-        echo '{"error":"person_only","hint":"a person approves this, from a terminal outside K2 (Touch ID / vault password). An agent never approves."}' >&2
+        echo '{"error":"person_only","hint":"a person approves this, from a terminal outside K2 (Touch ID / your password). An agent never approves."}' >&2
         exit 3
     fi
     _compute_call GET /cli/compute/trust/requests "state=all" tcp
@@ -426,7 +426,7 @@ if not v["offered"] and not v["held"]:
                     done
                     [ -n "$seat" ] || { echo "usage: k2 compute seats $sub <seat> [--why TEXT]" >&2; exit 2; }
                     if _compute_in_session; then
-                        echo '{"error":"person_only","hint":"the node owner ends, suspends or resumes a seat in person, from a terminal outside K2 (Touch ID / vault password)"}' >&2
+                        echo '{"error":"person_only","hint":"the node owner ends, suspends or resumes a seat in person, from a terminal outside K2 (Touch ID / your password)"}' >&2
                         exit 3
                     fi
                     local tok

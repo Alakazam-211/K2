@@ -42,6 +42,7 @@ import {
   DeliveryDialog,
   HistoryDialog,
   RecoveryDialog,
+  VaultPasswordDialog,
   RevealDialog,
   RotateDialog,
   ShareDialog,
@@ -334,7 +335,7 @@ function Value({ children, tone = 'plain', testId }: { children: React.ReactNode
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
-function AboutVault({ status }: { status: VaultStatus }): React.JSX.Element {
+function AboutVault({ status, onSetPassword }: { status: VaultStatus; onSetPassword?: () => void }): React.JSX.Element {
   const recoveryOk = status.recovery === 'confirmed'
   const tamperOk = !status.tamper || status.tamper === 'ok'
   return (
@@ -367,8 +368,14 @@ function AboutVault({ status }: { status: VaultStatus }): React.JSX.Element {
           {tamperOk ? 'No problems' : status.tamper}
         </Value>
       </SettingRow>
-      <SettingRow label="Vault password" hint="Confirms it’s you where Touch ID isn’t available.">
-        <Value>{status.confirmPassword ? 'Set' : 'Not set'}</Value>
+      <SettingRow label="Vault password" hint="For the vault itself. Confirms take your own sign-in password.">
+        {status.confirmPassword || !onSetPassword ? (
+          <Value>{status.confirmPassword ? 'Set' : 'Not set'}</Value>
+        ) : (
+          <Button variant="quiet" size="sm" onClick={onSetPassword} data-testid="vault-password-set-up">
+            Set up a vault password
+          </Button>
+        )}
       </SettingRow>
       {status.counts ? (
         <SettingRow label="Secrets" hint={`Yours, ${PRODUCT_NAME}’s own, and requests waiting for you.`}>
@@ -440,6 +447,7 @@ const TAB_SETTINGS_ID: Record<VaultTab, string> = {
 type Dialog =
   | { kind: 'add' }
   | { kind: 'recovery' }
+  | { kind: 'vault-password' }
   | { kind: Exclude<RowAction, 'toggle' | 'copy'>; secret: VaultSecret }
   | null
 
@@ -651,7 +659,7 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
       ) : null}
 
       {/* Only beside a list: an empty or failed page keeps to its one card. */}
-      {status && status.open && loaded && !error && groups.length > 0 ? <AboutVault status={status} /> : null}
+      {status && status.open && loaded && !error && groups.length > 0 ? <AboutVault status={status} onSetPassword={member ? undefined : () => setDialog({ kind: 'vault-password' })} /> : null}
     </div>
   )
 
@@ -692,6 +700,15 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
 
       {dialog?.kind === 'add' ? <AddSecretDialog presets={presets} member={member} onClose={close} onSaved={saved} /> : null}
       {dialog?.kind === 'recovery' ? <RecoveryDialog onClose={close} onConfirmed={() => void refresh()} /> : null}
+      {dialog?.kind === 'vault-password' ? (
+        <VaultPasswordDialog
+          onClose={close}
+          onSaved={() => {
+            close()
+            void refresh()
+          }}
+        />
+      ) : null}
       {dialog?.kind === 'reveal' ? <RevealDialog secret={dialog.secret} onClose={close} /> : null}
       {dialog?.kind === 'rotate' ? <RotateDialog secret={dialog.secret} onClose={close} onSaved={saved} /> : null}
       {dialog?.kind === 'sites' ? <SitesDialog secret={dialog.secret} onClose={close} onChanged={() => void refresh()} /> : null}

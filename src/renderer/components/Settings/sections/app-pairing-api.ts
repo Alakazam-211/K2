@@ -125,8 +125,8 @@ export function parseAndroidLines(text: string): AndroidApp[] {
 }
 
 /** The set body for `setup` (fields left empty are left out). */
-export function setupBody(app: string, s: PairingSetup, confirmToken: string): Record<string, unknown> {
-  const body: Record<string, unknown> = { app, confirmToken }
+export function setupBody(app: string, s: PairingSetup, confirmToken?: string): Record<string, unknown> {
+  const body: Record<string, unknown> = confirmToken ? { app, confirmToken } : { app }
   if (s.ios.length) body.ios = s.ios
   if (s.android.length) body.android = s.android
   if (s.nativeOrigins.length) body.nativeOrigins = s.nativeOrigins
@@ -142,7 +142,7 @@ export async function fetchPairing(app: string): Promise<PairingStatus> {
   return parsePairing(await daemonCliGet<unknown>(primaryScope(), 'app/pairing', { app }))
 }
 
-export async function setupPairing(app: string, s: PairingSetup, confirmToken: string): Promise<PairingStatus> {
+export async function setupPairing(app: string, s: PairingSetup, confirmToken?: string): Promise<PairingStatus> {
   return parsePairing(await daemonCliPost<unknown>(primaryScope(), 'app/pairing/set', setupBody(app, s, confirmToken)))
 }
 

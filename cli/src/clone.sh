@@ -1513,7 +1513,7 @@ print(json.dumps(b))
 ')
             # Drop password from the environment as soon as the body is built.
             unset password
-            [ "$role" = "owner" ] && echo "Making an owner login asks for this computer's own user check." >&2
+            [ "$role" = "owner" ] && echo "Making an owner login (an Owner's change)." >&2
             resp=$(_users_post_checked "/cli/users/add" "$body") || resp=""
             unset body
             printf '%s' "$resp" | USERNAME="$username" KEEP="$keep_password" python3 -c '
@@ -1595,7 +1595,7 @@ b = {"username": os.environ["SR_USER"], "role": os.environ["SR_ROLE"]}
 if os.environ["SR_FIXED"]:
     b["fixedPassword"] = os.environ["SR_FIXED"] == "true"
 print(json.dumps(b))')
-            [ "$sr_role" = "owner" ] && echo "Making an owner login asks for this computer's own user check." >&2
+            [ "$sr_role" = "owner" ] && echo "Making an owner login (an Owner's change)." >&2
             sr_resp=$(_users_post_checked "/cli/users/set-role" "$sr_body") || sr_resp=""
             printf '%s' "$sr_resp" | SR_USER="$sr_user" SR_ROLE="$sr_role" python3 -c '
 import json, os, sys

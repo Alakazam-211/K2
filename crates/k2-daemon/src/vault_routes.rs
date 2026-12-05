@@ -1922,7 +1922,7 @@ fn grant(vault: &LocalVault, c: &VaultCaller, body: &[u8]) -> Result<Value, Vaul
                     "vault_confirm_required",
                     403,
                     format!(
-                        "sharing {} with {} as {} lets them read the value, so a person confirms it first (Touch ID or the vault password), as for {CLI_NAME} vault reveal. Share it in Settings → Vault, or run {CLI_NAME} vault grant from your own terminal outside {PRODUCT_NAME} (a {PRODUCT_NAME} terminal can't confirm). Agents: don't retry; tell your owner.",
+                        "sharing {} with {} as {} lets them read the value, so a person confirms it first (Touch ID or your password), as for {CLI_NAME} vault reveal. Share it in Settings → Vault, or run {CLI_NAME} vault grant from your own terminal outside {PRODUCT_NAME} (a {PRODUCT_NAME} terminal can't confirm). Agents: don't retry; tell your owner.",
                         m.name,
                         consumer_label(c, &consumer),
                         delivery.as_str()
@@ -2030,7 +2030,7 @@ fn service_share_refusal(
         e.code,
         e.status,
         format!(
-            "{reason}. {how} (Terminal or iTerm, not a {PRODUCT_NAME} terminal; it asks for Touch ID or the vault password; --scope is there because their default scope is server): {CLI_NAME} publish secret add {service} {} --scope {scope} --as {}{env}",
+            "{reason}. {how} (Terminal or iTerm, not a {PRODUCT_NAME} terminal; it asks for Touch ID or your password; --scope is there because their default scope is server): {CLI_NAME} publish secret add {service} {} --scope {scope} --as {}{env}",
             m.name,
             delivery.as_str()
         ),
@@ -2809,7 +2809,7 @@ fn confirm_start_here(vault: &LocalVault, c: &VaultCaller, action: &str, b: &Con
 /// report: "Your K2 Connect password" read as the k2.dev account's, and the
 /// browser offered that saved entry): this server's public name (none
 /// without a tunnel) and the Connect login confirming (none for the owner
-/// token, which confirms with Touch ID or the vault password).
+/// token, which confirms with Touch ID or your password).
 pub(crate) fn confirm_identity(c: &VaultCaller) -> (Option<String>, Option<String>) {
     let login = match &c.actor {
         Actor::Login { username, .. } => Some(username.clone()),

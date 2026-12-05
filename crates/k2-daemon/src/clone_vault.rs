@@ -531,7 +531,7 @@ pub fn take_confirm(vault: &LocalVault, caller: &VaultCaller, plan: &Plan, ask: 
         .confirm_token
         .as_deref()
         .filter(|t| !t.trim().is_empty())
-        .ok_or_else(|| VaultError::forbidden("vault_confirm_required", "copying secrets needs a confirm first (Touch ID, the vault password or your Connect password)"))?;
+        .ok_or_else(|| VaultError::forbidden("vault_confirm_required", "copying secrets needs a confirm first (Touch ID or your password)"))?;
     match vault.confirm.take(token, CONFIRM_ACTION, Some(&confirm_secret_id(&digest)), &caller.actor.stamp()) {
         Ok(k2_vault::HumanProof::Confirmed { method }) => Ok(Some(method)),
         Ok(k2_vault::HumanProof::None) => Err(VaultError::forbidden("vault_confirm_required", "confirm again")),

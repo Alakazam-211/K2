@@ -85,7 +85,7 @@
     {
       "name": "notifications",
       "usage": "k2 notifications email [status|sender|suppressions|system-sender|relay|log|settings|address|agent] ...",
-      "description": "Email Notifications: the senders K2's notification mail leaves from. Owner and Admins only; adding a sender or a relay, choosing the system sender and test sends need the owner in person (Touch ID, login or vault password) from a terminal outside K2. A person's own notice address (address) is any person's, never an agent's. Guide: k2 study email-notifications.",
+      "description": "Email Notifications: the senders K2's notification mail leaves from. Owner and Admins only; adding a sender or a relay, choosing the system sender and test sends need the owner in person (Touch ID or your password) from a terminal outside K2. A person's own notice address (address) is any person's, never an agent's. Guide: k2 study email-notifications.",
       "args": [{"name": "verb", "required": true, "description": "email"}],
       "flags": []
     },

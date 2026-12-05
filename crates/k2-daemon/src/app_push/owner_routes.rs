@@ -232,7 +232,7 @@ fn keys_confirm(who: &Who, t: &Target, v: &J) -> R<()> {
         t,
         v,
         super::creds::CONFIRM_ACTION,
-        concat!("push keys are credentials: setting or removing them needs a fresh owner confirm (Touch ID, your login or vault password). \
+        concat!("push keys are credentials: setting or removing them needs a fresh owner confirm (Touch ID or your password). \
          ", cli_name!(), " app push setup asks for it from a terminal outside ", product_name!(), "."),
         "confirm again: a confirm works once, for this App's push keys, within 60 seconds",
     )
@@ -409,7 +409,7 @@ fn set(who: &Who, body: &[u8]) -> R<J> {
             &v,
             super::CONFIRM_ON,
             concat!("turning an App's notifications on (or raising its device ceiling) needs a fresh owner confirm \
-             (Touch ID, your login or vault password); ", cli_name!(), " app push on asks for it from a terminal outside ", product_name!()),
+             (Touch ID or your password); ", cli_name!(), " app push on asks for it from a terminal outside ", product_name!()),
             "confirm again: a confirm works once, for this App's notifications, within 60 seconds",
         )?;
     } else if max_devices.is_some() && !admin_human(who) {

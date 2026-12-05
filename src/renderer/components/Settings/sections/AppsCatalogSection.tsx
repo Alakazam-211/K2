@@ -56,7 +56,7 @@ import {
   type CatalogReason,
   type CatalogJob,
 } from './app-catalog-api'
-import { approveWithConfirm } from './AppHandoverSheet'
+import { approveNow } from './AppHandoverSheet'
 import { APP_APPROVE_CONFIRM_ACTION } from './app-approvals-api'
 import { vaultApi } from './vault-api'
 import { isAppsOff } from './apps-server-api'
@@ -258,11 +258,7 @@ function JobRows({ job, isOwner, onChanged }: { job: CatalogJob; isOwner: boolea
     setError(null)
     try {
       for (const r of requests) {
-        const { methods } = await vaultApi.confirmStart(APP_APPROVE_CONFIRM_ACTION, r)
-        if (!methods.includes('local-auth')) {
-          throw new Error(JSON.stringify({ error: { code: 'confirm_elsewhere', hint: 'Approve it in App Approvals with your password.' } }))
-        }
-        await approveWithConfirm(r, `deploy ${job.app} (${job.entry})`, 'local-auth')
+        await approveNow(r)
       }
       onChanged(await fetchJob(job.id))
     } catch (e) {

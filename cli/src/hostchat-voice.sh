@@ -795,7 +795,7 @@ if r not in codes:
 
 _hostchat_person() {
     if _compute_in_session; then
-        echo '{"error":"person_only","hint":"a person does this from a terminal outside K2 (Touch ID or the vault password), never an agent"}' >&2
+        echo '{"error":"person_only","hint":"a person does this from a terminal outside K2 (Touch ID or your password), never an agent"}' >&2
         exit 3
     fi
 }

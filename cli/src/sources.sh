@@ -1013,7 +1013,7 @@ _sources_in_k2() {
     [ -n "${K5_HOOK_TOKEN:-}${K2_HOOK_TOKEN:-}${K2SO_HOOK_TOKEN:-}" ]
 }
 
-# A vault confirm (Touch ID / vault password) for ACTION bound to ID.
+# A vault confirm (Touch ID / your password) for ACTION bound to ID.
 # Inside K2 it prints nothing (see _sources_in_k2).
 _sources_b2_confirm() {
     local action="$1" id="$2" label="$3"

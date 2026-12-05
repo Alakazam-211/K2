@@ -609,7 +609,7 @@
     {
       "name": "compute node servers add",
       "usage": "k2 compute node servers <node> add --url URL --code-stdin | --code CODE.FP|- [--trust own|team] [--for 7d|none] [--weight N] [--max-running N] [--max-queued N] [--cpu-hours N] [--max-time 2h] [--cpus N] [--mem 8G] [--disk 40G] [--network on|no-lan|none] [--gate] [--exclusive] [--reason TEXT]",
-      "description": "Add another K2 server to a node you own. Held for your approval (Touch ID or vault password); the new server's owner then confirms the SAS. Needs the node's remote-admin level full.",
+      "description": "Add another K2 server to a node you own. Held for your approval (Touch ID or your password); the new server's owner then confirms the SAS. Needs the node's remote-admin level full.",
       "args": [{"name": "node", "required": true}],
       "flags": [
         {"name": "--url", "arg": "URL", "description": "The new server's URL."},
@@ -701,7 +701,7 @@
     {
       "name": "compute node share",
       "usage": "k2 compute node share <node> --with <host> [--own] [--for 7d|30d|none] [--jobs N] [--cpus N] [--mem 8G] [--disk 40G] [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h] [--gate] [--exclusive] [--priority] [--reason TEXT]",
-      "description": "Offer a node to a paired server. Held for the owner's approval (Touch ID or vault password), which signs the offer; that server accepts or declines on a card. No code and no SAS; works at remote admin policy. k2 compute node share withdraw <offer> takes it back until the node has the server.",
+      "description": "Offer a node to a paired server. Held for the owner's approval (Touch ID or your password), which signs the offer; that server accepts or declines on a card. No code and no SAS; works at remote admin policy. k2 compute node share withdraw <offer> takes it back until the node has the server.",
       "args": [{"name": "node", "required": true}],
       "flags": [
         {"name": "--with", "arg": "host", "description": "The paired server to offer it to."},
@@ -755,7 +755,7 @@
     {
       "name": "compute node take-owner",
       "usage": "k2 compute node take-owner <node>",
-      "description": "Take over a node another of your servers made this server's owner. Owner, in person: it shows the node's full key, the old owner and the secret grants that start reaching it; you type the node's name, then Touch ID or vault password.",
+      "description": "Take over a node another of your servers made this server's owner. Owner, in person: it shows the node's full key, the old owner and the secret grants that start reaching it; you type the node's name, then Touch ID or your password.",
       "args": [{"name": "node", "required": true}],
       "flags": []
     },

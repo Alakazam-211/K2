@@ -20,7 +20,7 @@
 
 import type { ServerScope } from '@/kessel/server-scope'
 import type { CloneVaultTarget } from './clone-vault'
-import { passwordMethodOf } from '@/lib/confirm-methods'
+import { NO_CONFIRM_YET, passwordMethodOf } from '@/lib/confirm-methods'
 
 export type SecretChoice = 'copy' | 'blank' | 'skip'
 
@@ -268,7 +268,7 @@ export async function cloneVaultConfirm(
   if (methods.includes('local-auth')) return finish('local-auth')
   const pw = passwordMethodOf(methods)
   if (!pw) {
-    throw new Error('No way to confirm here: set a vault password first (Settings → Vault).')
+    throw new Error(NO_CONFIRM_YET)
   }
   const password = await askPassword(pw, label)
   if (password === null) throw new CloneConfirmCancelled()

@@ -219,7 +219,7 @@ export function RecordingPanel({ sample, canMutate, isOwner, installId = null }:
           <SettingsGroup
             title="Recording"
             card
-            hint="Both start off. The owner or an admin turns them on here, with a confirm (Touch ID, your login or the vault password). Agents never turn them on."
+            hint="Both start off. The owner or an admin turns them on here."
             testId="sew-recording-switches"
           >
             {RECORDING_SWITCHES.map((sw) => {

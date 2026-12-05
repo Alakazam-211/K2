@@ -297,9 +297,7 @@ function ConfirmStep({ c, testId, other }: { c: Confirm; testId: string; other?:
   if (c.ask.step === 'none') {
     return (
       <Callout tone="warn" role="alert" className="type-hint space-y-1" data-testid="vault-no-confirm">
-        <p className="font-medium">{PRODUCT_NAME} can’t confirm it’s you on this server yet.</p>
-        <p>Set a vault password first. In a terminal outside {PRODUCT_NAME}, run:</p>
-        <p className="font-mono select-all">{CLI_NAME} vault confirm-password set</p>
+        <p className="font-medium">{NO_CONFIRM_YET}</p>
         {other ? (
           <>
             <p>{other.text}</p>
@@ -1398,5 +1396,72 @@ function WordField({ n, value, onChange, autoFocus, disabled }: { n: number; val
         className={`${FIELD} font-mono`}
       />
     </div>
+  )
+}
+
+// ── Vault password (first set-up) ───────────────────────────────────
+
+/** Set up the vault password (0.47.0): your sign-in is enough, no confirm
+ *  and no terminal; it never stands in for a confirm (those take your own
+ *  sign-in password). Ten characters or more, typed twice. */
+export function VaultPasswordDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }): React.JSX.Element {
+  const formId = useId()
+  const firstId = useId()
+  const againId = useId()
+  const [first, setFirst] = useState('')
+  const [again, setAgain] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
+  const mismatch = again !== '' && first !== again
+  const ready = first.length >= 10 && first === again
+  const save = async (): Promise<void> => {
+    if (!ready || busy) return
+    setBusy(true)
+    setProblem(null)
+    try {
+      await vaultApi.setPassword(first)
+      setFirst('')
+      setAgain('')
+      onSaved()
+    } catch (e) {
+      setProblem(daemonErrorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Sheet
+      title="Set up a vault password"
+      onClose={onClose}
+      busy={busy}
+      testId="vault-password-setup"
+      footer={
+        <>
+          <Button variant="ghost" size="md" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} variant="accent" size="md" disabled={!ready || busy} data-testid="vault-password-save">
+            Save
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        className="space-y-3"
+        onSubmit={(e) => {
+          e.preventDefault()
+          void save()
+        }}
+      >
+        <Field label="Vault password" htmlFor={firstId} hint="10 characters or more.">
+          <Input id={firstId} type="password" autoComplete="new-password" className={FIELD} value={first} onChange={(e) => setFirst(e.target.value)} autoFocus />
+        </Field>
+        <Field label="Again" htmlFor={againId} problem={mismatch ? 'The two don’t match.' : undefined}>
+          <Input id={againId} type="password" autoComplete="new-password" className={FIELD} value={again} onChange={(e) => setAgain(e.target.value)} />
+        </Field>
+        {problem ? <FailedNote what="Couldn’t set the vault password." detail={problem} next="Nothing changed. Try again." /> : null}
+      </form>
+    </Sheet>
   )
 }

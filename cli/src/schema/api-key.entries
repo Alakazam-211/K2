@@ -8,7 +8,7 @@
     {
       "name": "api-key create",
       "usage": "k2 api-key create [--label L] [--key-stdin] [--provider anthropic|openai|google|xai] [--base-url U] [--workspaces '*'|ws1,ws2] [--allow caps] [--deny caps] [--hire [--max-per-day N] [--max-live N] [--max-per-team N] [--hire-db off|read|write] [--link] [--link-targets ws1,ws2] [--retire] [--reach none|message|host-sessions] [--folder SUB] [--app-login APP[:ROOMS[:ROLES]]]...] | k2 api-key create --status [--label L]",
-      "description": "Mint a key; the raw key is printed once, store it then. Without --workspaces the key authorizes no workspace (every /v1/w/<ws>/* call 404s). A hire key asks for the owner confirm (Touch ID, login password or the vault password) even with the owner token; afterwards only its App access limit can change (hire-ceiling).",
+      "description": "Mint a key; the raw key is printed once, store it then. Without --workspaces the key authorizes no workspace (every /v1/w/<ws>/* call 404s). A hire key asks for the owner confirm (Touch ID or your password) even with the owner token; afterwards only its App access limit can change (hire-ceiling).",
       "args": [],
       "flags": [
         {"name": "--label", "arg": "L", "description": "A label."},

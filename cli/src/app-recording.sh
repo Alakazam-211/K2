@@ -13,7 +13,7 @@ _rec_needs_confirm() {
 }
 
 # _rec_send_confirmed PATH BODY ACTION SECRET-ID LABEL: the person's confirm
-# (Touch ID or the vault password), then the same body with confirmToken.
+# (Touch ID or your password), then the same body with confirmToken.
 _rec_send_confirmed() {
     local path="$1" body="$2" tok raw
     tok="$(_vault_confirm_token "$3" "$4" "$5")" || exit 3

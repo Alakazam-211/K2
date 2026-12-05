@@ -16,7 +16,7 @@ except Exception: print("")' 2>/dev/null)"
         _chat_fail "$_CP_STATUS" "$_CP_BODY"
     fi
     if _compute_in_session; then
-        echo '{"error":"confirm_required","hint":"a person confirms this from a terminal outside K2 (Touch ID or the vault password), never an agent"}' >&2
+        echo '{"error":"confirm_required","hint":"a person confirms this from a terminal outside K2 (Touch ID or your password), never an agent"}' >&2
         exit 3
     fi
     action="$(printf '%s' "$_CP_BODY" | python3 -c 'import json,sys; print(((json.load(sys.stdin).get("error") or {}).get("details") or {}).get("action") or "")')"
@@ -219,7 +219,7 @@ for r in rows:
                 payload="$(_compute_json K2_CJ_sid="${pos[0]}")"
                 label="End owner chat session ${pos[0]}"
             fi
-            _compute_in_session && { echo '{"error":"person_only","hint":"a person ends the owner'"'"'s chat sessions, from a terminal outside K2 (Touch ID or the vault password)"}' >&2; exit 3; }
+            _compute_in_session && { echo '{"error":"person_only","hint":"a person ends the owner'"'"'s chat sessions, from a terminal outside K2 (Touch ID or your password)"}' >&2; exit 3; }
             _hostchat_confirmed_post /cli/sew/owner-sessions/revoke "$payload" "$label"
             if [ "$as_json" = "1" ]; then printf '%s\n' "$_CP_BODY"; return 0; fi
             printf '%s' "$_CP_BODY" | python3 -c '
@@ -245,7 +245,7 @@ k2 hostchat owner-sessions — the owner chat sessions K2 opened ("open chat as 
   k2 hostchat owner-sessions end --all         end every owner session, listed or not; this also
                                                ends the owner's linked Connect sessions in chat
 
-Ending is a person's step: it asks for your confirm (Touch ID or the vault password) from a
+Ending is a person's step: it asks for your confirm (Touch ID or your password) from a
 terminal outside K2, never an agent's. The owner or an admin may list and end them.
 
 Ending takes effect as soon as Sew receives it, normally within seconds. If Sew is down, the end

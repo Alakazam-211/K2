@@ -31,6 +31,15 @@ type Step =
 
 /** File a card's confirm and approve it: Touch ID / login on a Mac, else
  *  the password the daemon names. `password` answers a `password` step. */
+/** Approve a held App request in one click (0.47.0: no confirm; the
+ *  role decides). */
+export async function approveNow(request: string): Promise<void> {
+  const out = await approveAppRequest(request, undefined)
+  if (out.error) {
+    throw new Error(JSON.stringify({ error: { code: out.error.code, hint: out.error.hint || out.error.code } }))
+  }
+}
+
 export async function approveWithConfirm(request: string, label: string, method: string, password?: string): Promise<void> {
   const { token } = await vaultApi.confirmFinish({
     action: APP_APPROVE_CONFIRM_ACTION,
@@ -91,18 +100,8 @@ export function AppHandoverSheet({
     try {
       const { request } = await requestHandover(appId, to, opts, parked)
       setStep({ kind: 'confirming', request })
-      const { methods } = await vaultApi.confirmStart(APP_APPROVE_CONFIRM_ACTION, request)
-      if (methods.includes('local-auth')) {
-        await approveWithConfirm(request, label, 'local-auth')
-        await onDone(`${appId} is handed over. You can undo it for 72 hours.`)
-        return
-      }
-      const pw = passwordMethodOf(methods)
-      if (pw) {
-        setStep({ kind: 'password', request, method: pw })
-        return
-      }
-      setError(`${NO_CONFIRM_YET} The request waits in App Approvals.`)
+      await approveNow(request)
+      await onDone(`${appId} is handed over. You can undo it for 72 hours.`)
     } catch (e) {
       setError(daemonErrorText(e))
       if (to) await loadPlan(to, opts, true)

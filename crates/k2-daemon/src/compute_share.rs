@@ -341,7 +341,7 @@ pub(crate) fn node_shareable(node: &store::NodeRow, trust: Trust) -> R<()> {
 
 /// `POST /cli/compute/nodes/share {node, with, own?, forSecs?, set{…}?,
 /// priority?, offerDays?, reason?}`: file an offer, held for the owner's
-/// in-person approval (Touch ID or the vault password).
+/// in-person approval (Touch ID or your password).
 fn share_file(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     let (by, ws) = owner_side_operator(who, mgr)?;
     if !by_assign_on() {

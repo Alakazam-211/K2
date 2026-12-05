@@ -10,7 +10,7 @@ agent and other Apps can use the keys, never read them.
                  [--fcm-service-account sa.json]
                                        Store the App's Apple key and/or Firebase
                                        service account. The owner, in person:
-                                       Touch ID, your login or the vault password
+                                       Touch ID or your password
                                        confirms it (from a terminal outside K2).
                                        K2 checks each key before storing it.
   k2 app push creds rm <app> --apns|--fcm|--all

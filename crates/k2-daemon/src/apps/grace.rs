@@ -868,7 +868,7 @@ fn key_mint(who: &Who, body: &[u8]) -> R<J> {
                 ..no(
                     "vault_confirm_required",
                     403,
-                    concat!("an App key is a credential: minting needs a fresh owner confirm (Touch ID, your login or vault password). \
+                    concat!("an App key is a credential: minting needs a fresh owner confirm (Touch ID or your password). \
                      ", cli_name!(), " app key mint asks for it from a terminal outside ", product_name!(), "."),
                 )
             });

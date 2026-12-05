@@ -304,7 +304,7 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
         );
     }
     if crate::agent_access::presence::answer_phone().is_some() {
-        return desktop_only("sending a secret to compute jobs is allowed at the desktop only (the server's own computer with Touch ID, or a terminal with your login or the vault password); the card stays open there");
+        return desktop_only("sending a secret to compute jobs is allowed at the desktop only (the server's own computer with Touch ID, or a terminal with your password); the card stays open there");
     }
     if let Err(r) = route_floor(ROUTE, who) {
         return r;
@@ -326,7 +326,7 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
         Err(e) => return refused(e.code, e.hint),
     };
     if method == crate::vault_routes::phone::METHOD {
-        return desktop_only("a confirm given on the phone doesn't send a secret to compute jobs: confirm at the desktop (Touch ID, or your login or the vault password); the card stays open");
+        return desktop_only("a confirm given on the phone doesn't send a secret to compute jobs: confirm at the desktop (Touch ID, or your password); the card stays open");
     }
     if crate::vault::workspace_id(&ctx.workspace_handle).as_deref() != Some(ctx.workspace_id.as_str()) {
         return refused("not_found", format!("{PRODUCT_NAME} can't find the workspace {} any more", ctx.workspace_handle));

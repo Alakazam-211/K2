@@ -63,7 +63,7 @@
     {
       "name": "compliance purge",
       "usage": "k2 compliance purge (--evidence <id>... | --collector <id>) --reason-code secret_value|typed_password|customer_data|other [--note <text>]",
-      "description": "For the Owner: remove evidence that holds something it shouldn’t (a secret, a typed password, customer data). The server stores the purge and prints what it will remove; nothing is removed until the Owner confirms in person (Touch ID, the login or the vault password, the compliance-purge confirm) from a terminal outside an agent session, within 10 minutes. The record keeps the ids, hashes, counts and reason, never the content; backups and daemon logs are not reached. POST /cli/compliance/purge, then {purgeId, confirmToken}.",
+      "description": "For the Owner: remove evidence that holds something it shouldn’t (a secret, a typed password, customer data). The server stores the purge and prints what it will remove; nothing is removed until the Owner confirms in person (Touch ID or your password, the compliance-purge confirm) from a terminal outside an agent session, within 10 minutes. The record keeps the ids, hashes, counts and reason, never the content; backups and daemon logs are not reached. POST /cli/compliance/purge, then {purgeId, confirmToken}.",
       "args": [],
       "flags": [
         {"name": "--evidence", "arg": "id", "description": "An evidence id to remove (repeatable)."},

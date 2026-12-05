@@ -183,8 +183,8 @@ export function AgentEmailNoticesRow({ scope, projectId }: { scope: ServerScope;
                   value={password}
                   disabled={busy}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Vault password"
-                  aria-label="Vault password"
+                  placeholder="Your password"
+                  aria-label="Your password"
                   className="w-full type-control"
                 />
               )}

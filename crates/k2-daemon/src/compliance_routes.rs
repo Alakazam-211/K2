@@ -127,7 +127,7 @@ pub const BANNER: &str = "Readiness view. A SOC 2 report is issued only by an in
 /// Why raw evidence is absent for a Member or an agent.
 pub const RAW_NOTE: &str = "Raw evidence covers the whole server and is for Owners and Admins.";
 /// The purge reply's instruction line.
-pub const PURGE_CONFIRM_LINE: &str = "Confirm in person with Touch ID, your login or the vault password. Nothing is removed until then.";
+pub const PURGE_CONFIRM_LINE: &str = "Confirm in person with Touch ID or your password. Nothing is removed until then.";
 /// What a purge can't reach (listed in its reply).
 pub const PURGE_NOT_REACHED: &[&str] = &["backups", "daemon logs"];
 

@@ -34,7 +34,7 @@ does it now). Env and ssh-key grants reach new sessions only: restart
 your session to receive it.
 
 A share they can read (file, env or api) asks you to confirm first, like
-reveal (Touch ID or your vault password), when you run it from your own
+reveal (Touch ID or your password), when you run it from your own
 terminal. A K2 terminal can't: share it in Settings → Vault instead.
 Away from the computer? Over SSH the confirm also goes to your phone, as
 a card; anywhere else it goes there when nobody answers the computer's

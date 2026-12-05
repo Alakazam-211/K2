@@ -669,7 +669,7 @@ pub(crate) fn share_switch_desk(who: &crate::compute_routes::Who, bound: &str, m
     Err(crate::compute_routes::no(
         super::DESKTOP_ONLY,
         403,
-        "turning compute sharing on, or accepting a compute-share offer, is made at the desktop only (the server's own Mac with Touch ID, or a terminal with your login or the vault password); a phone can turn sharing off",
+        "turning compute sharing on, or accepting a compute-share offer, is made at the desktop only (the server's own Mac with Touch ID, or a terminal with your password); a phone can turn sharing off",
     ))
 }
 

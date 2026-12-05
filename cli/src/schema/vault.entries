@@ -553,7 +553,7 @@
     {
       "name": "vault reveal",
       "usage": "k2 vault reveal NAME [--scope <s>]",
-      "description": "People only, from your own terminal or SSH (not a K2 terminal). Show a value after a confirm (Touch ID or the vault password).",
+      "description": "People only, from your own terminal or SSH (not a K2 terminal). Show a value after a confirm (Touch ID or your password).",
       "args": [{"name": "NAME", "required": true}],
       "flags": [
         {"name": "--scope", "arg": "ws:<name>|server|session", "description": "Which scope (default inside a workspace: ws:<workspace>)."}

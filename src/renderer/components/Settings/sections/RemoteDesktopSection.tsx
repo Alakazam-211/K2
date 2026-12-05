@@ -298,7 +298,7 @@ export function RemoteDesktopSection({ scope = primaryScope() }: { scope?: Serve
         <BetaTag />
       </h2>
       <p className={SETTING_ROW_HINT}>
-        Open this computer’s screen in a Desktop tab on another {PRODUCT_NAME}, live. For people only: agents can’t use it.
+        Open this computer’s screen in a Desktop tab on another {PRODUCT_NAME}, live.
       </p>
     </header>
   )

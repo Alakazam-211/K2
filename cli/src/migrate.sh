@@ -683,7 +683,7 @@ print(json.dumps(o))' "$to" "$as_d" "$env_name" "$file_name" "$ttl")"
             _sidecar_split "$(_sidecar_send POST /cli/vault/grant "$(_vault_merge "$sj" "$nj" "$gj")")"
             # VC-B2: a grant they can read (file, env, api) from the owner
             # token needs a person's confirm, like reveal. From your own
-            # terminal: confirm here (Touch ID or the vault password) and
+            # terminal: confirm here (Touch ID or your password) and
             # grant over the vault socket. A K2 terminal can't.
             if [ "$_SC_STATUS" = "403" ] && printf '%s' "$_SC_BODY" | grep -q '"vault_confirm_required"' \
                 && ! _envn_any HOOK_SOCK HOOK_TOKEN && [ -S "$(_vault_sock)" ]; then

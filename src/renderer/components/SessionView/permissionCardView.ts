@@ -86,13 +86,12 @@ export function alwaysOptionOf(labels: readonly string[]): string | undefined {
   )
 }
 
-/** A "from now on" answer that turns one of the agent's switches on (its
- *  Apps' users, refreshing its chat): it takes the person's presence
- *  confirm (`agent-access-on`, bound to the request) beside any confirm
- *  the card's own action takes. The vault send allowlist and the package
- *  answer don't. */
+/** Whether a "from now on" answer takes an extra confirm. 0.46.20 asked
+ *  one when it turned a switch on; since 0.47.0 the click is the person's
+ *  decision (Rosson 12-05), so never. */
 export function alwaysTurnsOnSwitch(label: string | undefined): boolean {
-  return label === PERMISSION_LABEL.always || label === PERMISSION_LABEL.alwaysChatRefresh
+  void label
+  return false
 }
 
 /** The Allow button's words: "Allow once" on a package card that also

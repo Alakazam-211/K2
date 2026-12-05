@@ -2132,7 +2132,7 @@ fn take_hire_mint_confirm(actor: &str, token: Option<&str>) -> Result<String, Cl
     take_hire_confirm(
         actor,
         token,
-        concat!("a key that can hire agents needs a fresh owner confirm (Touch ID, your login password or the vault password): `", cli_name!(), " api-key create --hire …` asks for it, or Settings → Access → API Keys"),
+        concat!("a key that can hire agents needs a fresh owner confirm (Touch ID or your password): `", cli_name!(), " api-key create --hire …` asks for it, or Settings → Access → API Keys"),
     )
 }
 

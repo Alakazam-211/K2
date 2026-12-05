@@ -7,6 +7,7 @@
 import type { Counts, Display, JsonValue, SourceResult, TriggerOn } from '@/lib/sources/sources-types'
 import { primaryScope, scopeForHost, type ServerScope } from '@/kessel/server-scope'
 import { confirmWays } from '@/lib/desktop-words'
+import { NO_CONFIRM_YET } from '@/lib/confirm-methods'
 
 export const btn =
   'px-2 py-1 type-control border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:border-[var(--color-text-muted)] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed'
@@ -53,7 +54,7 @@ export function sourcesErrorText(e: unknown): string {
     if (info.code === 'vault_confirm_required' || info.code === 'confirm_required')
       return `This needs your confirm (${confirmWays()}). Try again and confirm when asked.`
     if (info.code === 'no_confirm_method')
-      return 'No way to confirm here. Bind from Settings over your Connect login, or set a vault password.'
+      return NO_CONFIRM_YET
     return info.hint || info.code
   }
   return e instanceof Error ? e.message : String(e)

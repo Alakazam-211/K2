@@ -151,10 +151,10 @@ export async function agentNoticesOff(scope: ServerScope, workspace: string): Pr
   await daemonCliPost<unknown>(scope, 'notifications/email/agent/off', { workspace })
 }
 
-/** This server offers no password-free confirm: ask for the vault password. */
+/** An older server asks for a confirm with a password. */
 export class PasswordNeeded extends Error {
   constructor() {
-    super('Enter the vault password to confirm.')
+    super('Confirm with your password.')
     this.name = 'PasswordNeeded'
   }
 }

@@ -1,7 +1,7 @@
 k2 vault reveal NAME [--scope <s>]
 
 People only, from your own terminal or SSH login (not a K2 terminal):
-show a value after a confirm (Touch ID or the vault password).
+show a value after a confirm (Touch ID or your password).
 Away from the computer? Over SSH the confirm also goes to your phone, as
 a card; anywhere else it goes there when nobody answers the computer's
 prompt. Confirm it with your owner login's password; the first answer

@@ -212,7 +212,7 @@ PY
 
 # k2 ci signer … (0.46.10 C3a, vs-live V17): pair a signing machine
 # (k2-signer) with this server. People only: every step needs the owner or
-# an Admin at this server, with Touch ID / the vault password. The SAS is
+# an Admin at this server, with Touch ID / your password. The SAS is
 # printed only here, never sent back to whoever carries the files.
 cmd_ci_signer() {
     local sub="$1"; shift
@@ -235,7 +235,7 @@ if not v["signers"]:
     # A person only (checked after the usage, before any prompt or request).
     _ci_signer_person() {
         if _compute_in_session; then
-            echo '{"error":"person_only","hint":"signer pairing is a person'"'"'s, at this server: a terminal outside K2 (Touch ID / vault password)"}' >&2
+            echo '{"error":"person_only","hint":"signer pairing is a person'"'"'s, at this server: a terminal outside K2 (Touch ID / your password)"}' >&2
             exit 3
         fi
     }

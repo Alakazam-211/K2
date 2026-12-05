@@ -26,12 +26,14 @@ export function touchIdOrPassword(os: DesktopOs = wordsOs()): string {
   return os === 'windows' ? 'your password' : 'Touch ID or your password'
 }
 
-/** "Touch ID, your login or the vault password" (as before); Windows: "your login or the vault password". */
+/** "Touch ID or your password"; Windows: "your password". Since 0.47.0 a
+ *  confirm takes the person's own sign-in password, never the vault
+ *  password. */
 export function confirmWays(os: DesktopOs = wordsOs()): string {
-  return os === 'windows' ? 'your login or the vault password' : 'Touch ID, your login or the vault password'
+  return os === 'windows' ? 'your password' : 'Touch ID or your password'
 }
 
-/** "Touch ID or your vault password" (as before); Windows: "your vault password". */
+/** The same words as [`confirmWays`] (kept for its callers). */
 export function touchIdOrVaultPassword(os: DesktopOs = wordsOs()): string {
-  return os === 'windows' ? 'your vault password' : 'Touch ID or your vault password'
+  return confirmWays(os)
 }

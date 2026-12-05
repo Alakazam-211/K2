@@ -325,7 +325,7 @@ export function notifyFailure(e: unknown, action: NotifyAction, workspace: (id: 
     case 'vault_confirm_required':
       return { next: 'That confirmation expired. Confirm again.', retry: 'Confirm again', detail: null }
     case 'confirm_failed':
-      return { next: 'That isn’t the vault password. Check it and try again.', retry: 'Try again', detail: null }
+      return { next: 'That isn’t your password. Check it and try again.', retry: 'Try again', detail: null }
     case 'confirm_locked':
       return { next: 'Too many wrong tries, so confirming is locked for a while. Try again later.', retry: null, detail: null }
     case 'vault_closed':

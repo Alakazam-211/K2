@@ -613,7 +613,7 @@ Share a node by offering it (0.46.20, Beta; k2 study compute-shared):
                    [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h]
                    [--gate] [--exclusive] [--priority] [--reason TEXT]
                    offer a node to a paired server: held for your approval
-                   (Touch ID / vault password), which signs the offer; that
+                   (Touch ID / your password), which signs the offer; that
                    server accepts or declines on a card. No code, no SAS,
                    nobody at the machine; works at remote admin `policy`
   k2 compute node shares [<node>] [--json]   your offers and their state
@@ -638,7 +638,7 @@ CI seats on shared nodes (0.46.10): node rosters, lanes, seats (preview: k2 sett
 Off, every verb below exits 3 (ci_preview_off; an agent asks the owner with
 k2 permission request ci.preview). Agents with
 "operate compute nodes" file and read; a person (owner or Admin, from a
-terminal outside K2, Touch ID / vault password) decides every change:
+terminal outside K2, Touch ID / your password) decides every change:
   k2 compute roster [show] [--json]   this server's signed node roster (seq,
                    keys, hosts), its nodes' self-statements, waiting changes
   k2 compute roster key               mint/show the node-roster key's

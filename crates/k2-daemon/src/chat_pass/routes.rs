@@ -274,7 +274,7 @@ pub fn handle_with(
                 return error(
                     403,
                     "vault_confirm_required",
-                    "an emergency key wipe needs a person: confirm first (POST /cli/vault/confirm/finish with action chat-keys-emergency: Touch ID, the vault password or your Connect password), then send confirmToken",
+                    "an emergency key wipe needs a person: confirm first (POST /cli/vault/confirm/finish with action chat-keys-emergency: Touch ID or your password), then send confirmToken",
                     None,
                 );
             };

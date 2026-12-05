@@ -2042,7 +2042,7 @@ pub fn on_owner_claim(node: &store::NodeRow) {
              Only the node says so: take it over only if you changed its owner yourself and that key is the node you know. Taking it over \
              makes this server its admin (root admin on that machine), and every compute:<workspace>/* secret grant starts sending its \
              secrets to it: {}. To take it over in person: {CLI_NAME} compute node take-owner {} (it shows all this again, asks you to type \
-             the node's name, then Touch ID or your vault password). If you didn't change its owner, leave it: nothing changes.",
+             the node's name, then Touch ID or your password). If you didn't change its owner, leave it: nothing changes.",
             node.name,
             node.fingerprint,
             crate::compute_secrets::star_grants_text(&star_grants()),
@@ -2122,7 +2122,7 @@ fn take_owner(who: &Who, body: &[u8]) -> R<Value> {
         }));
     }
     let Some(token) = s(&v, "confirmToken") else {
-        return Err(no(acodes::VAULT_CONFIRM_REQUIRED, 403, concat!("taking over a node needs a fresh owner confirm (Touch ID, your login or vault password): ", cli_name!(), " compute node take-owner <node> asks for it")));
+        return Err(no(acodes::VAULT_CONFIRM_REQUIRED, 403, concat!("taking over a node needs a fresh owner confirm (Touch ID or your password): ", cli_name!(), " compute node take-owner <node> asks for it")));
     };
     let stamp = confirm_stamp(who).ok_or_else(owner_only)?;
     let vault = vault()?;
@@ -2476,7 +2476,7 @@ fn limits_from(v: &Value) -> R<pshare::ShareOverrides> {
 
 /// `POST /cli/compute/nodes/servers/add {node, url, code: "CODE.FP",
 /// trust, forSecs, set{…}, reason}`: always held for the owner's approval
-/// (Touch ID or the vault password), then sent as `servers.add`.
+/// (Touch ID or your password), then sent as `servers.add`.
 fn servers_add(who: &Who, body: &[u8], mgr: Option<&Manager>) -> R<Value> {
     let op = servers_operator(who, mgr)?;
     let v = json_body(body)?;
@@ -2738,7 +2738,7 @@ fn servers_revoke(who: &Who, body: &[u8]) -> R<Value> {
 /// caches: move|wipe, now, reason}` (prd-macos-tenant-compute-v1 §6): make
 /// another of this owner's own servers on the node its owner. The owner
 /// only (Q9: never an agent, not even a proposal), always held for the
-/// owner's approval (Settings confirm: Touch ID or the vault password),
+/// owner's approval (Settings confirm: Touch ID or your password),
 /// then sent as `servers.owner`, naming the target's full key so the node
 /// can't slip another in. The node drains first, swaps the two servers'
 /// slots and re-pins root's `admin.toml`; this server stays on the node as

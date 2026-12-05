@@ -45,7 +45,7 @@ pub const NOT_A_PERSON: &str = "person_required";
 /// reaches the gate. A test enumerates the switch writers and fails if one
 /// is not behind a door here.
 // Read by the door tests (the list is the reviewed record).
-#[cfg_attr(not(test), allow(dead_code))]
+#[allow(dead_code)]
 pub const DOORS: &[&str] = &[
     super::SET,
     "/cli/workspace/set",

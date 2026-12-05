@@ -22,7 +22,7 @@ use crate::cli_response::CliResponse;
 
 /// The routes in `presence::DOORS` that are a person's hire or setup step:
 /// each one makes the agent with the switch off.
-#[cfg_attr(not(test), allow(dead_code))]
+#[allow(dead_code)]
 pub(crate) fn is_door(path: &str) -> bool {
     matches!(path, crate::hire_routes::CLI_HIRE | "/v1/w" | "/cli/first-run/kessel")
 }

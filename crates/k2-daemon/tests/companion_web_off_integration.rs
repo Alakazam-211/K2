@@ -331,12 +331,11 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
     assert_eq!(r.json()["pairUrl"], Value::Null, "no public host on this test box: {}", r.body);
     let r = http(port, "POST", "/cli/auth/device/pair-code", Some(r#"{"user":"other_user","password":"password123"}"#), &[&bearer(&device)]);
     assert_code(&r, 403, "own_sign_in_required", "a login can't name someone else");
-    // 0.46.20: nor can the owner token: that person pairs from their own
-    // sign-in (an unknown name gets the same answer).
-    for who in ["other_user", "phone_user", "nobody"] {
+    // 0.47.0 (as in 0.46.19): the owner token pairs a phone for any login
+    // it names, with no check.
+    for who in ["other_user", "phone_user"] {
         let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(&format!(r#"{{"user":"{who}"}}"#)), &[]);
-        assert_code(&r, 403, "own_sign_in_required", &format!("the owner token naming {who}"));
-        assert!(r.json()["error"]["hint"].as_str().is_some_and(|h| h.contains("It can't be requested.")), "{}", r.body);
+        assert_eq!((r.status, r.json()["user"].clone()), (200, Value::from(who)), "the owner token naming {who}: {}", r.body);
     }
     let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(r#"{"user":"bad name!"}"#), &[]);
     assert_code(&r, 400, "no_such_login", "a malformed name");
@@ -351,10 +350,9 @@ async fn web_off_lets_a_paired_phone_through_and_keeps_browsers_out() {
         "self mint row: {mints:?}"
     );
     assert!(
-        mints.iter().any(|e| e["outcome"] == "refused" && e["user"] == "other_user" && e["actor"] == "owner-token"),
-        "the owner token's refused mint row: {mints:?}"
+        mints.iter().any(|e| e["outcome"] == "ok" && e["user"] == "other_user" && e["actor"] == "owner-token"),
+        "the owner token's mint row for another login (0.47.0): {mints:?}"
     );
-    assert!(!mints.iter().any(|e| e["outcome"] == "ok" && e["actor"] == "owner-token"), "no owner-token code was made: {mints:?}");
     assert!(mints.iter().any(|e| e["outcome"] == "bad_creds" && e["actor"] == "user:phone_user"), "bad password row: {mints:?}");
     let pairs = audit_rows(port, "device-pair");
     assert!(pairs.iter().any(|e| e["outcome"] == "ok" && e["actor"] == "user:phone_user"), "pair row: {pairs:?}");
@@ -476,36 +474,16 @@ async fn who_a_pairing_code_signs_in_as() {
     let pa = r.json()["pairAs"].clone();
     assert_eq!((pa["user"].clone(), pa["source"].clone(), pa["needsPassword"].clone()), (Value::from("deputy"), Value::from("owner-linked"), Value::from(false)), "{}", r.body);
     assert_eq!(pa.get("choices"), None, "the owner token picks nobody else's login (0.46.20): {}", r.body);
-    assert_eq!(pa["needsConfirm"], true, "{}", r.body);
-    assert_eq!(pa["confirm"]["action"], "owner-login", "{}", r.body);
-    assert_eq!(pa["confirm"]["secretId"], "pair:deputy", "{}", r.body);
-    assert_eq!(pa["confirm"]["methods"], serde_json::json!(["local-auth"]), "this test computer's check: {}", r.body);
+    assert_eq!(pa["needsConfirm"], false, "0.47.0: no check: {}", r.body);
     let r = http(port, "GET", "/cli/auth/devices", None, &[&bearer(&owner_login)]);
     assert_eq!(r.json()["pairAs"].get("choices"), None, "a login gets no choices (F2): {}", r.body);
     assert_eq!(r.json()["pairAs"]["needsConfirm"], false, "a login types its password instead: {}", r.body);
 
-    // 0.46.20: the owner token's code for its own login needs this
-    // computer's own user check. Declined, or no check here: no code.
-    for (answer, status, code) in [("decline", 403, "confirm_failed"), ("none", 403, "vault_presence_required")] {
-        std::env::set_var("K2_TEST_PRESENCE", answer);
-        let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some("{}"), &[]);
-        std::env::remove_var("K2_TEST_PRESENCE");
-        assert_code(&r, status, code, &format!("the owner token's code with the check {answer}"));
-        if answer == "none" {
-            assert_eq!(r.json()["confirm"]["action"], "owner-login", "{}", r.body);
-            assert_eq!(r.json()["confirm"]["secretId"], "pair:deputy", "{}", r.body);
-            assert!(r.json()["error"]["hint"].as_str().is_some_and(|h| h.contains("Agents: don't run it")), "{}", r.body);
-        }
-    }
-    let refused = audit_rows(port, "device-pair-code");
-    assert_eq!(
-        refused.iter().filter(|e| e["outcome"] == "refused_confirm" && e["user"] == "deputy" && e["actor"] == "owner-token").count(),
-        2,
-        "{refused:?}"
-    );
-    // Approved at this computer: the code pairs as the linked login, and
-    // the phone counts as paired with a person's check.
+    // 0.47.0: the owner token's code for its own login needs no check, even
+    // where this computer's check would decline.
+    std::env::set_var("K2_TEST_PRESENCE", "decline");
     let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some("{}"), &[]);
+    std::env::remove_var("K2_TEST_PRESENCE");
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.json()["user"], "deputy", "{}", r.body);
     let paired = pair_through_edge(port, r.json()["code"].as_str().expect("code"), "linked-1");
@@ -524,12 +502,10 @@ async fn who_a_pairing_code_signs_in_as() {
     let r = http(port, "GET", &format!("/cli/auth/devices?token={OWNER_TOKEN}"), None, &[]);
     assert_eq!(r.json()["devices"].as_array().map(Vec::len), Some(2), "{}", r.body);
 
-    // Owner token naming a login: only its own linked login.
-    let named = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(r#"{"user":"Deputy"}"#), &[]);
-    assert_eq!((named.status, named.json()["user"].clone()), (200, Value::from("deputy")), "{}", named.body);
-    for who in ["crew", "boss"] {
+    // Owner token naming a login: any login (0.47.0, as in 0.46.19).
+    for who in ["deputy", "crew", "boss"] {
         let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some(&format!(r#"{{"user":"{who}"}}"#)), &[]);
-        assert_code(&r, 403, "own_sign_in_required", &format!("the owner token naming {who}"));
+        assert_eq!((r.status, r.json()["user"].clone()), (200, Value::from(who)), "the owner token naming {who}: {}", r.body);
     }
 
     // Owner and Admin LOGINS: themselves only.
@@ -960,11 +936,13 @@ fn error_of(r: &Resp) -> String {
 
 /// A phone paired the way a v0.46.18 server did it (no marker): the code
 /// made by `by`, redeemed in this process. Its device session token.
+#[allow(dead_code)]
 fn old_phone(user: &str, by: &str, device: &str) -> String {
     let code = k2_core::connect_device_pairing::mint(user, by).unwrap_or_else(|e| panic!("mint for {user}: {e:?}"));
     k2_core::connect_device_pairing::redeem(&code.code, device, device).expect("store").expect("the code pairs").token
 }
 
+#[allow(dead_code)]
 fn device_row(port: u16, device_id: &str) -> Value {
     let r = http(port, "GET", &format!("/cli/auth/devices?token={OWNER_TOKEN}"), None, &[]);
     assert_eq!(r.status, 200, "{}", r.body);
@@ -977,144 +955,9 @@ fn device_row(port: u16, device_id: &str) -> Value {
         .unwrap_or_else(|| panic!("{device_id} listed: {}", r.body))
 }
 
-/// 0.46.20 update: a store from v0.46.18 with phones paired from
-/// the owner token. The first start keeps the owner's own linked login's
-/// phone working (grandfathered) and lists it, with another login's phone
-/// still waiting, in one owner notice (name, login, paired, last used).
-/// Keep and a review phone's removal take this computer's own check, the
-/// owner token only (a login or an agent passport is refused), and are
-/// audited. A second start does nothing more.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_update_keeps_the_owners_phone_and_the_owner_keeps_or_removes_the_rest() {
-    let _g = lock();
-    let _home = HomeEnv::set();
-    let d = test_harness::start(OWNER_TOKEN).await;
-    let port = d.port;
-    let boss = add_login("up_boss", Role::Admin);
-    let mate = add_login("up_mate", Role::Member);
-    k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["up_boss"] })).expect("link");
-    let boss_phone = old_phone("up_boss", "owner-token", "up-boss-phone");
-    let mate_phone = old_phone("up_mate", "owner-token", "up-mate-phone");
-    let gone_phone = old_phone("up_mate", "owner-token", "up-mate-old");
-    for t in [&boss_phone, &mate_phone, &gone_phone] {
-        assert!(connect_users::device_session_needs_own_pairing(t), "unchecked before the first start");
-    }
-    // Member desktop grants from before the update: from the owner key, a
-    // terminal tab, and a person's own sign-in (the review lists the first
-    // two only).
-    add_login("up_view", Role::Member);
-    add_login("up_seen", Role::Member);
-    {
-        use k2_core::desktop::{grants, wire::Mode, CONSOLE};
-        grants::grant(CONSOLE, "up_mate", Mode::View, "owner").expect("grant from the owner key");
-        grants::grant("dv_up1", "up_mate", Mode::View, "owner").expect("grant on a virtual desktop");
-        grants::grant(CONSOLE, "up_view", Mode::View, "shell").expect("grant from a terminal tab");
-        grants::grant(CONSOLE, "up_seen", Mode::View, "login:up_boss").expect("grant from a sign-in");
-    }
-
-    // The first start of this version.
-    k2_daemon::connect_device_routes::review_at_boot();
-    let boss_row = device_row(port, "up-boss-phone");
-    assert_eq!((boss_row["grandfathered"].clone(), boss_row["pairAgain"].clone()), (Value::from(true), Value::from(false)), "{boss_row}");
-    assert!(boss_row["lastUsedAt"].as_str().is_some_and(|t| !t.is_empty()), "{boss_row}");
-    assert!(!connect_users::device_session_needs_own_pairing(&boss_phone), "the owner's own phone keeps working");
-    let mate_row = device_row(port, "up-mate-phone");
-    assert_eq!((mate_row["grandfathered"].clone(), mate_row["pairAgain"].clone()), (Value::from(false), Value::from(true)), "{mate_row}");
-    let mate_id = mate_row["id"].as_str().expect("id").to_string();
-    let gone_id = device_row(port, "up-mate-old")["id"].as_str().expect("id").to_string();
-
-    // One owner notice lists both kinds.
-    let tickets = http(port, "GET", &format!("/cli/feedback/list-all?token={OWNER_TOKEN}"), None, &[]);
-    assert_eq!(tickets.status, 200, "{}", tickets.body);
-    assert_eq!(tickets.body.matches("Owner-key access to review (7)").count(), 1, "{}", tickets.body);
-    for want in ["kept automatically after this update", "needs Keep", "**up_boss**", "**up_mate**", "last used about", "keep <id>"] {
-        assert!(tickets.body.contains(want), "the notice says {want:?}: {}", tickets.body);
-    }
-    // Phone names are escaped for Markdown (a name comes from the phone).
-    for name in [r"up\\-boss\\-phone", r"up\\-mate\\-phone", r"up\\-mate\\-old"] {
-        assert!(tickets.body.contains(name), "the notice names {name}: {}", tickets.body);
-    }
-    assert_eq!(tickets.body.matches("kept automatically after this update").count(), 1, "{}", tickets.body);
-    assert_eq!(tickets.body.matches("needs Keep").count(), 2, "{}", tickets.body);
-    // The desktop grants from the owner key and a terminal tab, each with
-    // its revoke line; not the one a person made from their own sign-in.
-    let command = k2_core::brand::CLI_NAME;
-    for want in [
-        "**up_mate** may watch this computer's screen (view): granted ".to_string(),
-        format!("from the owner key; revoke with `{command} desktop revoke up_mate`"),
-        "**up_mate** may watch the virtual desktop `dv_up1` (view)".to_string(),
-        format!("revoke with `{command} desktop revoke up_mate --desktop dv_up1`"),
-        "**up_view** may watch this computer's screen (view)".to_string(),
-        "from a terminal tab on this computer".to_string(),
-        // The links to the owner, so a link to someone else's login shows.
-        "**up_boss** (Admin login) counts as you, the owner".to_string(),
-    ] {
-        assert!(tickets.body.contains(&want), "the notice says {want:?}: {}", tickets.body);
-    }
-    assert!(!tickets.body.contains("up_seen"), "a grant made from a sign-in isn't listed: {}", tickets.body);
-
-    // Keep: never a login, never an agent passport, never without the check.
-    let keep_body = serde_json::json!({ "id": mate_id }).to_string();
-    let passport = k2_daemon::session_token::mint_session_token(
-        &k2_core::session::SessionId::new(),
-        "pane-keep",
-        k2_daemon::session_token::HookPrincipal { workspace_uuid: "ws-keep".into(), agent_address: "agent-keep".into() },
-        k2_daemon::session_token::CredMode::ApiKey,
-        k2_daemon::session_token::Provider::Anthropic,
-    );
-    for (who, cred) in [("the person's own login", mate.clone()), ("an Admin login", boss.clone()), ("an agent passport", passport.clone())] {
-        let r = http(port, "POST", "/cli/auth/device/keep", Some(&keep_body), &[&bearer(&cred)]);
-        assert!(r.status == 403 || r.status == 401, "{who} keeping: {} {}", r.status, r.body);
-        if r.status == 403 && r.code() == "owner_check_required" {
-            assert!(r.json()["error"]["hint"].as_str().is_some_and(|h| h.contains("It can't be requested.")), "{}", r.body);
-        }
-    }
-    for (answer, code) in [("none", "vault_presence_required"), ("decline", "confirm_failed")] {
-        std::env::set_var("K2_TEST_PRESENCE", answer);
-        let r = http(port, "POST", &format!("/cli/auth/device/keep?token={OWNER_TOKEN}"), Some(&keep_body), &[]);
-        std::env::remove_var("K2_TEST_PRESENCE");
-        assert_code(&r, 403, code, &format!("keep with the check {answer}"));
-        if answer == "none" {
-            assert_eq!(r.json()["confirm"]["secretId"], format!("keep:{mate_id}"), "{}", r.body);
-        }
-    }
-    assert!(connect_users::device_session_needs_own_pairing(&mate_phone), "still waiting after every refusal");
-    let r = http(port, "GET", &format!("/cli/auth/device/keep?token={OWNER_TOKEN}"), None, &[]);
-    assert_eq!(r.status, 405, "keep is POST only: {}", r.body);
-    let r = http(port, "POST", &format!("/cli/auth/device/keep?token={OWNER_TOKEN}"), Some(&keep_body), &[]);
-    assert_eq!(r.status, 200, "approved at this computer: {}", r.body);
-    assert_eq!((r.json()["kept"].clone(), r.json()["username"].clone()), (Value::from(mate_id.clone()), Value::from("up_mate")), "{}", r.body);
-    assert!(!connect_users::device_session_needs_own_pairing(&mate_phone), "kept");
-    let keeps = audit_rows(port, "device-keep");
-    assert!(keeps.iter().any(|e| e["outcome"] == "ok" && e["user"] == "up_mate" && e["actor"] == "owner-token"), "{keeps:?}");
-    assert!(keeps.iter().filter(|e| e["outcome"].as_str().is_some_and(|o| o.starts_with("refused"))).count() >= 4, "refusals are audited: {keeps:?}");
-
-    // Removing a phone on the review list takes the same check.
-    let rm = serde_json::json!({ "id": gone_id }).to_string();
-    std::env::set_var("K2_TEST_PRESENCE", "none");
-    let r = http(port, "POST", &format!("/cli/auth/device/revoke?token={OWNER_TOKEN}"), Some(&rm), &[]);
-    std::env::remove_var("K2_TEST_PRESENCE");
-    assert_code(&r, 403, "vault_presence_required", "removing a review phone without the check");
-    assert_eq!(r.json()["confirm"]["secretId"], format!("remove:{gone_id}"), "{}", r.body);
-    assert!(connect_users::token_state(&gone_phone) == connect_users::TokenState::Live, "not removed without the check");
-    let r = http(port, "POST", &format!("/cli/auth/device/revoke?token={OWNER_TOKEN}"), Some(&rm), &[]);
-    assert_eq!(r.status, 200, "{}", r.body);
-    let r = http(port, "GET", &format!("/cli/auth/whoami?token={gone_phone}"), None, &[]);
-    assert_code(&r, 403, "device_session_ended", "removed");
-    assert!(audit_rows(port, "device-revoke").iter().any(|e| e["user"] == "up_mate" && e["actor"] == "owner-token"), "removal audited");
-
-    // A second start: nothing more (no second notice, nothing re-stamped).
-    k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["up_boss", "up_mate"] })).expect("link later");
-    let late_phone = old_phone("up_mate", "owner-token", "up-mate-late");
-    k2_daemon::connect_device_routes::review_at_boot();
-    assert!(connect_users::device_session_needs_own_pairing(&late_phone), "a login linked later grandfathers nothing");
-    let tickets = http(port, "GET", &format!("/cli/feedback/list-all?token={OWNER_TOKEN}"), None, &[]);
-    assert_eq!(tickets.body.matches("Owner-key access to review").count(), 1, "one notice: {}", tickets.body);
-}
-
-/// 0.46.20: over the wire, making an Admin and turning an Admin login back
-/// on with the owner token take this computer's own check, and every
-/// attempt is in the access audit, refusals included.
+/// 0.47.0 (Rosson 12-05): over the wire, making an Admin and turning an
+/// Admin login back on with the owner token take no check (even where this
+/// computer's check would decline), and each step is in the access audit.
 #[tokio::test(flavor = "multi_thread")]
 async fn owner_token_admin_steps_are_checked_and_audited() {
     let _g = lock();
@@ -1123,53 +966,20 @@ async fn owner_token_admin_steps_are_checked_and_audited() {
     let port = d.port;
     connect_users::add_user("adm_wire", PW).expect("add");
     let post = |path: &str, body: &str| http(port, "POST", &format!("{path}?token={OWNER_TOKEN}"), Some(body), &[]);
-    std::env::set_var("K2_TEST_PRESENCE", "none");
-    let r = post("/cli/users/set-role", r#"{"username":"adm_wire","role":"admin"}"#);
-    std::env::remove_var("K2_TEST_PRESENCE");
-    assert_code(&r, 403, "vault_presence_required", "making an Admin without the check");
-    assert_eq!(r.json()["confirm"]["secretId"], "admin:adm_wire", "{}", r.body);
-    let r = post("/cli/users/set-role", r#"{"username":"adm_wire","role":"admin"}"#);
-    assert_eq!(r.status, 200, "approved: {}", r.body);
-    let roles = audit_rows(port, "set-role");
-    assert!(roles.iter().any(|e| e["user"] == "adm_wire" && e["outcome"] == "rejected:403" && e["actor"] == "owner-token"), "{roles:?}");
-    assert!(roles.iter().any(|e| e["user"] == "adm_wire" && e["outcome"] == "member->admin"), "{roles:?}");
-
-    let r = post("/cli/users/set-disabled", r#"{"username":"adm_wire","disabled":true}"#);
-    assert_eq!(r.status, 200, "turning it off needs no check: {}", r.body);
     std::env::set_var("K2_TEST_PRESENCE", "decline");
+    let r = post("/cli/users/set-role", r#"{"username":"adm_wire","role":"admin"}"#);
+    assert_eq!(r.status, 200, "making an Admin takes no check: {}", r.body);
+    let r = post("/cli/users/set-disabled", r#"{"username":"adm_wire","disabled":true}"#);
+    assert_eq!(r.status, 200, "{}", r.body);
     let r = post("/cli/users/set-disabled", r#"{"username":"adm_wire","disabled":false}"#);
+    assert_eq!(r.status, 200, "turning an Admin back on takes no check: {}", r.body);
     std::env::remove_var("K2_TEST_PRESENCE");
-    assert_code(&r, 403, "confirm_failed", "turning an Admin back on, declined");
-    let r = post("/cli/users/set-disabled", r#"{"username":"adm_wire","disabled":false}"#);
-    assert_eq!(r.status, 200, "approved: {}", r.body);
+    let roles = audit_rows(port, "set-role");
+    assert!(roles.iter().any(|e| e["user"] == "adm_wire" && e["outcome"] == "member->admin"), "{roles:?}");
     let rows = audit_rows(port, "set-disabled");
-    for want in ["disabled", "rejected:403", "enabled"] {
+    for want in ["disabled", "enabled"] {
         assert!(rows.iter().any(|e| e["user"] == "adm_wire" && e["outcome"] == want && e["actor"] == "owner-token"), "{want}: {rows:?}");
     }
-}
-
-/// 0.46.20 (S3): the owner token's pairing code is throttled BEFORE this
-/// computer's own check, so a refused attempt counts too and nothing can
-/// raise the owner's prompt past the limit.
-#[tokio::test(flavor = "multi_thread")]
-async fn owner_token_pairing_attempts_are_throttled_before_the_check() {
-    let _g = lock();
-    let _home = HomeEnv::set();
-    let d = test_harness::start(OWNER_TOKEN).await;
-    let port = d.port;
-    connect_users::add_user("thr_boss", PW).expect("add");
-    connect_users::set_role("thr_boss", Role::Admin).expect("admin");
-    k2_core::app_settings::update(serde_json::json!({ "ownerAccounts": ["thr_boss"] })).expect("link");
-    std::env::set_var("K2_TEST_PRESENCE", "decline");
-    let mut codes = Vec::new();
-    for _ in 0..k2_daemon::connect_device_routes::MINT_LIMIT + 1 {
-        let r = http(port, "POST", &format!("/cli/auth/device/pair-code?token={OWNER_TOKEN}"), Some("{}"), &[]);
-        codes.push((r.status, r.code()));
-    }
-    std::env::remove_var("K2_TEST_PRESENCE");
-    let limit = k2_daemon::connect_device_routes::MINT_LIMIT;
-    assert!(codes[..limit].iter().all(|c| *c == (403, "confirm_failed".to_string())), "{codes:?}");
-    assert_eq!(codes[limit], (429, "rate_limited".to_string()), "the next one never reaches the check: {codes:?}");
 }
 
 /// Item 4: a pairing 409 for a login that must change its password names

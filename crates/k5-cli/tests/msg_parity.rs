@@ -1219,9 +1219,11 @@ fn msg_to_another_server() {
     const PEERS: &str = r#"{"peers":[{"subdomain":"box","fingerprint":"fp1","trust":"trusted"}]}"#;
     const ROSTER: &str =
         r#"{"roster":{"agents":[{"agent":"ada","workspace_id":"w1","aliases":["lovelace"]}]}}"#;
+    // A peer's full name is in this brand's box zone (the binary's
+    // `transport::remote::bare`, the shell's `bare` as its copy says it).
     let to = |a: &'static str| -> &'static [&'static str] {
         leak(vec![
-            a.into(),
+            a.replace(".k2.dev", k2_client::hosts::ZONE_SUFFIX),
             "hi".into(),
             "--idempotency-key".into(),
             KEY.into(),

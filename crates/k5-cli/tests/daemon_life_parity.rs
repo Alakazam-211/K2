@@ -28,6 +28,7 @@ mod common;
 
 use common::parity::*;
 use common::stub::Reply;
+use k2_client::brand::ids;
 use std::path::{Path, PathBuf};
 
 const VERB: &str = "daemon";
@@ -320,7 +321,19 @@ fn rig(tag: &str) -> Rig {
 }
 
 fn plist(r: &Rig) -> PathBuf {
-    r.home.join("Library/LaunchAgents/dev.k2.daemon.plist")
+    r.home.join(format!("Library/LaunchAgents/{}.plist", ids::LAUNCHD_DAEMON))
+}
+
+/// A row's text in this brand's launchd labels: the daemon's and the menu
+/// bar's (`ids::LAUNCHD_DAEMON`, `ids::LAUNCHD_MENUBAR`: `dev.k2.*` in
+/// brand k2, `dev.k5.*` in brand k5, both sides, the shell's copy as its
+/// k5 program names them), and the K2SO-era daemon label only where the
+/// brand owns it (`ids::K2SO_LEGACY`), else its own.
+fn labels(text: &str) -> String {
+    let old = if ids::K2SO_LEGACY { "com.k2so.k2so-daemon" } else { ids::LAUNCHD_DAEMON };
+    text.replace("com.k2so.k2so-daemon", old)
+        .replace("dev.k2.daemon", ids::LAUNCHD_DAEMON)
+        .replace("dev.k2.menubar", ids::LAUNCHD_MENUBAR)
 }
 
 /// Every row's files start here: the owner and port the gate wants, the
@@ -448,12 +461,12 @@ fn mac_plist(r: &Rig) {
 
 fn mac_loaded(r: &Rig) {
     mac_plist(r);
-    let menubar = r.home.join("Library/LaunchAgents/dev.k2.menubar.plist");
+    let menubar = r.home.join(format!("Library/LaunchAgents/{}.plist", ids::LAUNCHD_MENUBAR));
     std::fs::write(menubar, "<plist/>\n").unwrap();
     put(
         r,
         "launchctl-load",
-        "/x/dev.k2.daemon.plist: service already loaded\n",
+        &labels("/x/dev.k2.daemon.plist: service already loaded\n"),
     );
 }
 
@@ -469,7 +482,7 @@ fn mac_not_loaded(r: &Rig) {
     put(
         r,
         "launchctl-kickstart",
-        "Could not find service \"dev.k2.daemon\" in domain\n",
+        &labels("Could not find service \"dev.k2.daemon\" in domain\n"),
     );
 }
 
@@ -542,7 +555,8 @@ fn uid() -> String {
 fn calls(r: &Rig, want: &[&str]) -> Vec<String> {
     want.iter()
         .map(|w| {
-            w.replace("{home}", &r.home.to_string_lossy())
+            labels(w)
+                .replace("{home}", &r.home.to_string_lossy())
                 .replace("{uid}", &uid())
         })
         .collect()

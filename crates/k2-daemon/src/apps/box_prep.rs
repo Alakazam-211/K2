@@ -606,19 +606,20 @@ pub fn doctor(f: &Facts) -> J {
     out.push(process_engine_check(f));
     if let Some(ok) = f.headless_confirm {
         out.push(if ok {
-            c("ownerConfirm", "ok", "a vault password or an Owner Connect login can approve widenings", None)
+            c(OWNER_CONFIRM, "ok", OWNER_CONFIRM_OK, None)
         } else {
-            c(
-                "ownerConfirm",
-                "warn",
-                "no vault password and no Owner Connect login: App approvals stay held until one is set (AR43)",
-                Some(concat!(cli_name!(), " vault password set")),
-            )
+            c(OWNER_CONFIRM, "warn", OWNER_CONFIRM_WARN, Some(concat!(cli_name!(), " users add <your-name> --role owner --keep-password")))
         });
     }
 
     finish(out, f, active, configured)
 }
+
+/// The readiness row for the confirm (0.47.0, Rosson 12-05).
+const OWNER_CONFIRM: &str = "ownerConfirm";
+const OWNER_CONFIRM_OK: &str = "an Owner login's own password confirms the few steps that still ask (such as making an App key)";
+const OWNER_CONFIRM_WARN: &str = "no Owner login: the few steps that still ask for a confirm (such as making an App key) wait until one exists; \
+the vault password doesn't count (AR43)";
 
 /// What applies a moved daemon slice: a reboot. Killing every process the
 /// unit left behind works too, but it ends every agent session.
@@ -884,16 +885,23 @@ fn app_uid() -> Option<u32> {
 }
 
 fn headless_confirm() -> Option<bool> {
-    if cfg!(target_os = "macos") {
-        return None;
-    }
-    let vault_pw = crate::vault::get()
-        .map(|v| v.has_confirm_password())
-        .unwrap_or(false);
     let owner_login = k2_core::connect_users::list_users()
         .map(|u| u.iter().any(|u| !u.disabled && u.role == Role::Owner))
         .unwrap_or(false);
-    Some(vault_pw || owner_login)
+    let vault_password = crate::vault::get().map(|v| v.has_confirm_password()).unwrap_or(false);
+    headless_confirm_from(cfg!(target_os = "macos") || cfg!(windows), owner_login, vault_password)
+}
+
+/// Can a person confirm the steps that still ask, on this box (0.47.0,
+/// Rosson 12-05)? The person's own password: an Owner login's, or Touch ID
+/// or Windows Hello where the computer has one (`os_check`: no row then).
+/// A vault password doesn't count: it is never a confirm method.
+fn headless_confirm_from(os_check: bool, owner_login: bool, vault_password: bool) -> Option<bool> {
+    let _ = vault_password;
+    if os_check {
+        return None;
+    }
+    Some(owner_login)
 }
 
 /// Read the box. Off Linux only the platform/preview rows are real.
@@ -2089,6 +2097,36 @@ mod tests {
             let r: Vec<&str> = a.iter().map(String::as_str).collect();
             assert!(k2_root_proto::Verb::parse(&r).is_ok(), "{a:?}");
         }
+    }
+
+    /// 0.47.0 (Rosson 12-05): the readiness row counts the person's own
+    /// password (an Owner login's, or Touch ID / Windows Hello where the
+    /// computer has one), never the vault password. Bite: count the vault
+    /// password in `headless_confirm_from` again and the vault-only box
+    /// reads ok.
+    #[test]
+    fn the_owner_confirm_row_counts_an_owner_login_never_the_vault_password() {
+        // A desktop with its own check: no row.
+        assert_eq!(headless_confirm_from(true, false, false), None);
+        assert_eq!(headless_confirm_from(true, false, true), None);
+        // A headless box: an Owner login, and only that.
+        assert_eq!(headless_confirm_from(false, true, false), Some(true));
+        assert_eq!(headless_confirm_from(false, false, false), Some(false));
+        assert_eq!(headless_confirm_from(false, false, true), Some(false), "a vault password alone doesn't count");
+        // The warning says so, and its fix makes an Owner login.
+        let mut f = good();
+        f.headless_confirm = Some(false);
+        let d = doctor(&f);
+        let row = d["checks"].as_array().unwrap().iter().find(|c| c["id"] == OWNER_CONFIRM).expect("row");
+        assert_eq!(row["status"], "warn", "{row}");
+        assert!(row["detail"].as_str().unwrap().contains("vault password doesn't count"), "{row}");
+        let fix = row["fix"].as_str().unwrap();
+        assert!(fix.contains("--role owner") && !fix.contains("vault"), "{row}");
+        f.headless_confirm = Some(true);
+        let d = doctor(&f);
+        assert_eq!(status_of(&d, OWNER_CONFIRM), "ok");
+        let row = d["checks"].as_array().unwrap().iter().find(|c| c["id"] == OWNER_CONFIRM).expect("row");
+        assert!(!row["detail"].as_str().unwrap().contains("vault password or"), "{row}");
     }
 }
 

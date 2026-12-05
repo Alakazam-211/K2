@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 // Settings → Compute, node admin (prd-k2-node-admin-v1 S10): Approvals show
-// the request in plain words (and any root script in full); Approve always
-// runs a fresh owner confirm for THAT request before the daemon signs;
+// the request in plain words (and any root script in full); Approve is one
+// click (0.47.0, Rosson 12-05: no confirm; an older server still asks);
 // Deny carries a reason; non-owners never get an Approve button; a node's
 // health, pending approvals, update state and offline alert render from
 // daemon truth (mocked compute-admin-api).
@@ -93,10 +93,8 @@ beforeEach(() => {
 afterEach(() => cleanup())
 
 describe('ApprovalsPanel', () => {
-  it('shows the request in plain words with the whole script, and approves after a Mac confirm for that request', async () => {
+  it('shows the request in plain words with the whole script, and approves in one click (0.47.0: no confirm)', async () => {
     m.fetchAdminRequests.mockResolvedValueOnce({ requests: [req()], canApprove: true }).mockResolvedValue({ requests: [], canApprove: true })
-    m.startAdminConfirm.mockResolvedValue({ methods: ['local-auth', 'vault-password'] })
-    m.finishAdminConfirm.mockResolvedValue({ token: 'k2vc_tok' })
     m.approveAdminRequest.mockResolvedValue({ ok: true, request: req({ state: 'sent' }), sent: true, note: 'sent' })
     render(<ApprovalsPanel />)
     await screen.findByTestId('compute-request-car_1')
@@ -105,31 +103,32 @@ describe('ApprovalsPanel', () => {
     expect(screen.getByText(/asked by agent it/)).toBeTruthy()
     expect(screen.getByTestId('compute-request-script').textContent).toBe('rm -rf /var/cache/lima/old\necho done\n')
     fireEvent.click(screen.getByTestId('compute-approve-car_1'))
-    await waitFor(() => expect(m.approveAdminRequest).toHaveBeenCalledWith('car_1', 'k2vc_tok'))
-    expect(m.startAdminConfirm).toHaveBeenCalledWith('car_1')
-    expect(m.finishAdminConfirm).toHaveBeenCalledWith('car_1', 'local-auth', req().summary, undefined)
+    await waitFor(() => expect(m.approveAdminRequest).toHaveBeenCalledWith('car_1'))
+    expect(m.approveAdminRequest).toHaveBeenCalledTimes(1)
+    expect(m.startAdminConfirm).not.toHaveBeenCalled()
+    expect(m.finishAdminConfirm).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.queryByTestId('compute-request-car_1')).toBeNull())
   })
 
-  it('asks for a password where there is no Touch ID, and never approves without it', async () => {
+  it('an older server that still asks: the person’s own sign-in password, then the approve with the token', async () => {
     m.fetchAdminRequests.mockResolvedValue({ requests: [req()], canApprove: true })
     m.startAdminConfirm.mockResolvedValue({ methods: ['connect-password'], server: 'rosson.k2.dev', login: 'ada' })
     m.finishAdminConfirm.mockResolvedValue({ token: 'k2vc_pw' })
-    m.approveAdminRequest.mockResolvedValue({ ok: true, request: req({ state: 'sent' }), sent: true, note: '' })
+    m.approveAdminRequest
+      .mockRejectedValueOnce(new Error('{"error":{"code":"vault_confirm_required","hint":"approving needs a fresh owner confirm"}}'))
+      .mockResolvedValue({ ok: true, request: req({ state: 'sent' }), sent: true, note: '' })
     render(<ApprovalsPanel />)
     fireEvent.click(await screen.findByTestId('compute-approve-car_1'))
     const pw = (await screen.findByTestId('compute-approve-password')) as HTMLInputElement
-    expect(m.approveAdminRequest).not.toHaveBeenCalled()
-    // 0.46.13 field report: this server's sign-in, by name and login; the
-    // password manager gets the login as the username.
+    expect(m.approveAdminRequest).toHaveBeenCalledTimes(1)
+    expect(m.approveAdminRequest).toHaveBeenCalledWith('car_1')
     expect(screen.getByText('Your sign-in password for rosson.k2.dev (login ada)')).toBeTruthy()
     const user = screen.getByTestId('compute-approve-username') as HTMLInputElement
     expect([user.value, user.getAttribute('autocomplete'), user.form]).toEqual(['ada', 'username', pw.form])
     fireEvent.change(pw, { target: { value: 'hunter2-long' } })
     fireEvent.submit(pw.closest('form') as HTMLFormElement)
     await waitFor(() => expect(m.finishAdminConfirm).toHaveBeenCalledWith('car_1', 'connect-password', req().summary, 'hunter2-long'))
-    await waitFor(() => expect(m.approveAdminRequest).toHaveBeenCalledWith('car_1', 'k2vc_pw'))
-    // The password never stays in the field.
+    await waitFor(() => expect(m.approveAdminRequest).toHaveBeenLastCalledWith('car_1', 'k2vc_pw'))
     expect(pw.value).toBe('')
   })
 

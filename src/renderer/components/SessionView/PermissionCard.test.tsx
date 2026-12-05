@@ -194,36 +194,31 @@ describe('PermissionCard: a confirm action (§17.11.3, §17.4)', () => {
     await waitFor(() => expect(actions.answer).toHaveBeenCalledWith({ answer: 'Allow', confirmToken: 'tok_1' }))
   })
 
-  it('"Allow, and let it manage its Apps’ users" shows only when offered, says what the switch covers, and answers with its label', async () => {
+  it('"Allow, and let it manage its Apps’ users" shows only when offered, says what the switch covers, and answers with its label after the card’s own confirm only (0.47.0)', async () => {
     const always = "Allow, and let it manage its Apps' users from now on"
     const actions = actionsMock()
     draw(permissionDoc({ view: CONFIRM_VIEW }), actions)
     expect(screen.queryByTestId('permission-always')).toBeNull()
     cleanup()
     draw(permissionDoc({ view: CONFIRM_VIEW, options: ['Allow', 'Deny', always] }), actions)
+    // The card's own action takes its confirm; turning the switch on takes
+    // no second one (Rosson 12-05: the click is the decision).
     expect(text('permission-always')).toBe(`${always} (needs your confirm)`)
     fireEvent.click(screen.getByTestId('permission-always'))
     expect(actions.answer).not.toHaveBeenCalled()
     expect(text('permission-always-covers')).toContain('Never a box login')
+    const step = screen.getByTestId('mock-confirm')
+    expect([step.getAttribute('data-action'), step.getAttribute('data-secret')]).toEqual(['app-approve', 'ar_22'])
     fireEvent.click(screen.getByTestId('mock-confirm-ok'))
-    // The card's own confirm, then the presence confirm for the switch,
-    // bound to this request; both tokens go with the one answer.
-    expect(actions.answer).not.toHaveBeenCalled()
-    const presence = screen.getByTestId('mock-confirm')
-    expect([presence.getAttribute('data-action'), presence.getAttribute('data-secret')]).toEqual(['agent-access-on', 'ar_22'])
-    expect(screen.getByTestId('permission-presence-sheet').textContent).toContain('turn this switch on')
-    fireEvent.click(screen.getByTestId('mock-confirm-ok'))
-    await waitFor(() =>
-      expect(actions.answer).toHaveBeenCalledWith({ answer: always, confirmToken: 'tok_1', alwaysConfirmToken: 'tok_presence' }),
-    )
+    await waitFor(() => expect(actions.answer).toHaveBeenCalledWith({ answer: always, confirmToken: 'tok_1' }))
+    expect(screen.queryByTestId('permission-presence-sheet')).toBeNull()
   })
 
-  it('cancelling the presence confirm sends nothing', async () => {
+  it('cancelling the card’s own confirm on a "from now on" sends nothing', async () => {
     const always = "Allow, and let it manage its Apps' users from now on"
     const actions = actionsMock()
     draw(permissionDoc({ view: CONFIRM_VIEW, options: ['Allow', 'Deny', always] }), actions)
     fireEvent.click(screen.getByTestId('permission-always'))
-    fireEvent.click(screen.getByTestId('mock-confirm-ok'))
     fireEvent.click(screen.getByTestId('mock-confirm-cancel'))
     expect(screen.queryByTestId('permission-presence-sheet')).toBeNull()
     expect(actions.answer).not.toHaveBeenCalled()
@@ -247,29 +242,28 @@ describe('PermissionCard: a confirm action (§17.11.3, §17.4)', () => {
     await waitFor(() => expect(actions.answer).toHaveBeenCalledWith({ answer: 'Allow', confirmToken: 'tok_presence' }))
   })
 
-  it('"Allow, and let it refresh its chat" takes the presence confirm, then answers with its label', async () => {
+  it('"Allow, and let it refresh its chat" on a click card answers with its label in one click (0.47.0)', async () => {
     const always = 'Allow, and let it refresh its chat from now on'
     const actions = actionsMock()
     const view = { ...CONFIRM_VIEW, proof: { kind: 'click' } }
     draw(permissionDoc({ view, options: ['Allow', 'Deny', always] }), actions)
     expect(text('permission-allow')).toBe('Allow')
-    expect(text('permission-always')).toBe(`${always} (needs your confirm)`)
+    expect(text('permission-always')).toBe(always)
     fireEvent.click(screen.getByTestId('permission-always'))
-    expect(actions.answer).not.toHaveBeenCalled()
-    expect(screen.queryByTestId('permission-always-covers')).toBeNull()
-    const step = screen.getByTestId('mock-confirm')
-    expect([step.getAttribute('data-action'), step.getAttribute('data-secret')]).toEqual(['agent-access-on', 'ar_22'])
-    fireEvent.click(screen.getByTestId('mock-confirm-ok'))
-    await waitFor(() => expect(actions.answer).toHaveBeenCalledWith({ answer: always, alwaysConfirmToken: 'tok_presence' }))
+    await waitFor(() => expect(actions.answer).toHaveBeenCalledWith({ answer: always }))
+    expect(screen.queryByTestId('mock-confirm')).toBeNull()
+    expect(screen.queryByTestId('permission-presence-sheet')).toBeNull()
   })
 
-  it('without a confirm here, a switch-turning "from now on" says where to answer it', () => {
+  it('a switch-turning "from now on" on a click card is answerable anywhere, with no confirm', async () => {
     const always = 'Allow, and let it refresh its chat from now on'
     const actions = { ...actionsMock(), confirmScope: undefined }
     const view = { ...CONFIRM_VIEW, proof: { kind: 'click' } }
     draw(permissionDoc({ view, options: ['Allow', 'Deny', always] }), actions)
-    expect((screen.getByTestId('permission-always') as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByTestId('permission-confirm-elsewhere')).toBeTruthy()
+    expect((screen.getByTestId('permission-always') as HTMLButtonElement).disabled).toBe(false)
+    expect(screen.queryByTestId('permission-confirm-elsewhere')).toBeNull()
+    fireEvent.click(screen.getByTestId('permission-always'))
+    await waitFor(() => expect(actions.answer).toHaveBeenCalledWith({ answer: always }))
   })
 
   it('the vault send card offers "send now" and "from now on", both behind the confirm', async () => {

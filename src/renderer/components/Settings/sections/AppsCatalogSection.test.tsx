@@ -252,7 +252,7 @@ describe('AppsCatalogSection', () => {
     expect(screen.getByTestId('catalog-steps').querySelector('[data-step="download"]')?.getAttribute('data-state')).toBe('running')
   })
 
-  it('follows the job, and the owner approves a held request with a vault confirm', async () => {
+  it('follows the job, and the owner approves a held request in one click (0.47.0: no confirm)', async () => {
     h.job = job('waiting', 'approve', { waiting: { reason: 'waiting_approval', requests: ['req-1'], text: 'Waiting for the owner', hint: 'k2 app approve req-1' } })
     h.entries = [{ ...HEARTH, jobs: [h.job] }]
     render(<AppsCatalogSection />)
@@ -269,8 +269,8 @@ describe('AppsCatalogSection', () => {
     })
     await screen.findByTestId('catalog-done')
     const routes = h.posts.map((p) => p.route)
-    expect(routes).toEqual(['vault/confirm/start', 'vault/confirm/finish', 'app/approve'])
-    expect(h.posts[2].body).toMatchObject({ request: 'req-1', confirmToken: 'tok-1' })
+    expect(routes).toEqual(['app/approve'])
+    expect(h.posts[0].body).toEqual({ request: 'req-1' })
     expect(screen.getByTestId('catalog-done').textContent).toContain('chat.acme.example.test')
     expect(screen.getByRole('link', { name: 'chat.acme.example.test' }).getAttribute('href')).toBe('https://chat.acme.example.test')
     // What to do next, in words: never the command.

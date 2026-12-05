@@ -610,11 +610,9 @@ describe('updates', () => {
 })
 
 describe('open chat as owner', () => {
-  it('confirms, mints, opens the fragment URL; the code is never rendered', async () => {
+  it('mints with no confirm (0.47.0), opens the fragment URL; the code is never rendered', async () => {
     gets({ 'sew/status': running() })
     posts({
-      'vault/confirm/start': { methods: ['local-auth'] },
-      'vault/confirm/finish': { token: 'k2vc_ho' },
       'sew/owner-handoff': { ok: true, code: 'k2sho_SECRETCODE', expiresInMs: 60000 },
     })
     h.openOwnerLink.mockResolvedValue(undefined)
@@ -624,8 +622,9 @@ describe('open chat as owner', () => {
     // The app's open_owner_link gets it (a redirect page, never a command line).
     expect(h.openOwnerLink.mock.calls).toEqual([[{ link: 'https://hearth.box.k2.dev/k2/owner-handoff#code=k2sho_SECRETCODE' }]])
     expect(h.openUrl).not.toHaveBeenCalled()
-    expect(postBodies('vault/confirm/start')).toEqual([{ action: 'chat-owner-handoff' }])
-    expect(postBodies('sew/owner-handoff')).toEqual([{ confirmToken: 'k2vc_ho' }])
+    expect(postBodies('vault/confirm/start')).toEqual([])
+    expect(postBodies('vault/confirm/finish')).toEqual([])
+    expect(postBodies('sew/owner-handoff')).toEqual([{}])
     expect(document.body.innerHTML).not.toContain('k2sho_SECRETCODE')
     expect(JSON.stringify(useToastStore.getState())).not.toContain('k2sho_SECRETCODE')
   })

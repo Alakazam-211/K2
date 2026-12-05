@@ -242,18 +242,19 @@ describe('the Apps rows', () => {
     await screen.findByTestId('apps-handover-old-plan')
     expect(h.gets.find((g) => g.route === 'app/handover/plan')?.params).toEqual({ app: 'old', to: 'ws-ops' })
     fireEvent.click(within(sheet).getByRole('button', { name: 'Unpark' }))
-    await waitFor(() => expect(h.posts.map((p) => p.route)).toEqual(['app/unpark', 'vault/confirm/start', 'vault/confirm/finish', 'app/approve']))
+    // 0.47.0: the card is approved in one click, no confirm.
+    await waitFor(() => expect(h.posts.map((p) => p.route)).toEqual(['app/unpark', 'app/approve']))
     expect(h.posts[0].body).toEqual({ app: 'old', to: 'ws-ops' })
     await screen.findByText('old is handed over. You can undo it for 72 hours.')
 
     openMenu('old')
     fireEvent.click(menuItem('uninstall') as HTMLElement)
     // Asks first: nothing is sent until the dialog's Uninstall.
-    expect(h.posts).toHaveLength(4)
+    expect(h.posts).toHaveLength(2)
     const confirm = await screen.findByTestId('apps-uninstall-old')
     expect(confirm.textContent).toContain('Its data stays')
     fireEvent.click(within(confirm).getByRole('button', { name: 'Uninstall' }))
-    await waitFor(() => expect(h.posts[4]).toEqual({ route: 'app/uninstall', body: { app: 'old' } }))
+    await waitFor(() => expect(h.posts[2]).toEqual({ route: 'app/uninstall', body: { app: 'old' } }))
   })
 
   it('an uninstall that would drop people’s access lists what they would lose and offers "Uninstall anyway"', async () => {
@@ -355,7 +356,7 @@ describe('the Apps rows', () => {
 })
 
 describe('the Hand over… sheet (0.46.5)', () => {
-  it('shows every line of the plan, asks for what the plan needs, then files the card and approves it with a confirm', async () => {
+  it('shows every line of the plan, asks for what the plan needs, then files the card and approves it in one click (0.47.0)', async () => {
     render(<AppsBoxSection />)
     await screen.findByTestId('apps-row-shop')
     openMenu('shop')
@@ -375,14 +376,13 @@ describe('the Hand over… sheet (0.46.5)', () => {
     expect(within(plan).getByLabelText(/Use the new agent’s own values/)).toBeTruthy()
     expect(within(plan).getByLabelText(/Take over the guests/)).toBeTruthy()
     fireEvent.click(within(sheet).getByRole('button', { name: 'Hand over' }))
-    await waitFor(() => expect(h.posts.map((p) => p.route)).toEqual(['app/handover', 'vault/confirm/start', 'vault/confirm/finish', 'app/approve']))
+    await waitFor(() => expect(h.posts.map((p) => p.route)).toEqual(['app/handover', 'app/approve']))
     expect(h.posts[0].body).toEqual({ app: 'shop', to: 'ws-ops', db: 'share' })
-    expect(h.posts[1].body).toEqual({ action: 'app-approve', secretId: 'w_card1' })
-    expect(h.posts[3].body).toEqual({ request: 'w_card1', confirmToken: 'tok-1' })
+    expect(h.posts[1].body).toEqual({ request: 'w_card1' })
     await screen.findByText('shop is handed over. You can undo it for 72 hours.')
   })
 
-  it('a blocked plan says why and can’t be handed over; a password box asks for the password', async () => {
+  it('a blocked plan says why and can’t be handed over; a ready one never asks for a password', async () => {
     h.plan = { ...PLAN, ready: false, blockers: [{ code: 'handover_db_busy', hint: 'its database is being upgraded', names: [] }] }
     render(<AppsBoxSection />)
     await screen.findByTestId('apps-row-shop')
@@ -404,11 +404,9 @@ describe('the Hand over… sheet (0.46.5)', () => {
     pickValue(within(await screen.findByTestId('apps-handover-shop')).getByLabelText('Agent for shop'), 'ws-ops')
     await screen.findByTestId('apps-handover-shop-plan')
     fireEvent.click(within(screen.getByTestId('apps-handover-shop')).getByRole('button', { name: 'Hand over' }))
-    const pw = await screen.findByLabelText('Password to confirm')
-    fireEvent.change(pw, { target: { value: 'hunter2' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-    await waitFor(() => expect(h.posts.map((p) => p.route)).toEqual(['app/handover', 'vault/confirm/start', 'vault/confirm/finish', 'app/approve']))
-    expect(h.posts[2].body).toMatchObject({ method: 'vault-password', password: 'hunter2', secretId: 'w_card1' })
+    await waitFor(() => expect(h.posts.map((p) => p.route)).toEqual(['app/handover', 'app/approve']))
+    expect(screen.queryByLabelText('Password to confirm')).toBeNull()
+    expect(h.posts[1].body).toEqual({ request: 'w_card1' })
   })
 
   it('inside the window: Undo files the undo card and approves it; Finish closes the window', async () => {
@@ -417,7 +415,7 @@ describe('the Hand over… sheet (0.46.5)', () => {
     const line = await screen.findByTestId('apps-row-shop-handover')
     expect(line.textContent).toContain('Handed over from ops to sales')
     fireEvent.click(within(line).getByRole('button', { name: 'Undo' }))
-    await waitFor(() => expect(h.posts.map((p) => p.route)).toEqual(['app/handover/undo', 'vault/confirm/start', 'vault/confirm/finish', 'app/approve']))
+    await waitFor(() => expect(h.posts.map((p) => p.route)).toEqual(['app/handover/undo', 'app/approve']))
     await screen.findByText('shop went back to ops.')
     fireEvent.click(within(screen.getByTestId('apps-row-shop-handover')).getByRole('button', { name: 'Finish' }))
     await waitFor(() => expect(h.posts.at(-1)).toEqual({ route: 'app/handover/finish', body: { app: 'shop' } }))

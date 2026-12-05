@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 
 // Settings → Cores → App Approvals (0.46.1 door): held App requests show in
-// plain words; Approve always runs a fresh vault owner confirm (`app-approve`,
-// bound to THAT request id) before POST /cli/app/approve with the token;
-// Deny posts the note; with no way to confirm on the box (AR43) the daemon's
-// hint shows and Approve is off; daemon refusals show on the card.
+// plain words. 0.47.0 (Rosson 12-05): Approve is the decision, one click,
+// POST /cli/app/approve with no confirm token; an older server that still
+// answers vault_confirm_required gets its confirm (bound to THAT request id,
+// the person's own password or Touch ID). Deny posts the note; daemon
+// refusals show on the card.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, screen, waitFor, fireEvent, cleanup } from '@testing-library/react'
@@ -116,15 +117,13 @@ describe('AppApprovalsSection', () => {
     expect(screen.queryByTestId('app-approvals-no-confirm')).toBeNull()
   })
 
-  it('approves after a Touch ID confirm bound to that request, then posts the token', async () => {
+  it('approves in one click after the dialog, with no confirm and no token (0.47.0)', async () => {
     let approved = false
     h.daemonCliGet.mockImplementation(async (route: string) => {
       if (route !== 'app/approvals') throw new Error(`unexpected GET ${route}`)
       return { ok: true, requests: approved ? [] : [req()], ownerConfirm: CONFIRM_OK }
     })
     posts({
-      'vault/confirm/start': () => ({ methods: ['local-auth', 'vault-password'], expiresIn: 60 }),
-      'vault/confirm/finish': () => ({ token: 'k2vc_tok', expiresIn: 60 }),
       'app/approve': () => {
         approved = true
         return { ok: true, status: 'approved', request: req({ status: 'approved' }), note: 'approved; it applies now' }
@@ -135,88 +134,93 @@ describe('AppApprovalsSection', () => {
     // Asks first: the dialog shows the change; nothing is sent until Approve.
     const dialog = await screen.findByTestId('app-approve-dialog-w_dep1')
     expect(dialog.textContent).toContain('New permission:')
+    expect(screen.queryByTestId('app-approve-password')).toBeNull()
     expect(h.daemonCliPost).not.toHaveBeenCalled()
     fireEvent.click(screen.getByTestId('app-approve-confirm-w_dep1'))
-    await waitFor(() => expect(postsTo('app/approve')).toEqual([{ request: 'w_dep1', confirmToken: 'k2vc_tok' }]))
-    expect(postsTo('vault/confirm/start')).toEqual([{ action: 'app-approve', secretId: 'w_dep1' }])
-    expect(postsTo('vault/confirm/finish')).toEqual([
-      { action: 'app-approve', secretId: 'w_dep1', method: 'local-auth', label: 'shop: deploy shop with 1 new cap' },
-    ])
-    // Confirm strictly before approve.
-    const order = h.daemonCliPost.mock.calls.map((c) => c[0])
-    expect(order).toEqual(['vault/confirm/start', 'vault/confirm/finish', 'app/approve'])
+    await waitFor(() => expect(postsTo('app/approve')).toEqual([{ request: 'w_dep1' }]))
+    expect(h.daemonCliPost.mock.calls.map((c) => c[0])).toEqual(['app/approve'])
     await waitFor(() => expect(screen.queryByTestId('app-request-w_dep1')).toBeNull())
     expect(screen.getByTestId('app-approvals-notice').textContent).toBe('Approved: shop can now deploy shop with 1 new cap.')
   })
 
-  it('asks for a password where there is no Touch ID, and never approves without it', async () => {
+  it('an older server that still asks for a confirm gets Touch ID bound to that request, then the token', async () => {
+    serve([req()])
+    let calls = 0
+    posts({
+      'vault/confirm/start': () => ({ methods: ['local-auth'], expiresIn: 60 }),
+      'vault/confirm/finish': () => ({ token: 'k2vc_tok', expiresIn: 60 }),
+      'app/approve': (body) => {
+        calls += 1
+        if (!(body as { confirmToken?: string }).confirmToken) {
+          throw new Error('{"error":{"code":"vault_confirm_required","hint":"approving needs a fresh owner confirm"}}')
+        }
+        return { ok: true, status: 'approved', request: req({ status: 'approved' }) }
+      },
+    })
+    render(<AppApprovalsSection />)
+    fireEvent.click(await screen.findByTestId('app-approve-w_dep1'))
+    fireEvent.click(await screen.findByTestId('app-approve-confirm-w_dep1'))
+    await waitFor(() => expect(postsTo('app/approve')).toEqual([{ request: 'w_dep1' }, { request: 'w_dep1', confirmToken: 'k2vc_tok' }]))
+    expect(calls).toBe(2)
+    expect(postsTo('vault/confirm/start')).toEqual([{ action: 'app-approve', secretId: 'w_dep1' }])
+    expect(postsTo('vault/confirm/finish')).toEqual([
+      { action: 'app-approve', secretId: 'w_dep1', method: 'local-auth', label: 'shop: deploy shop with 1 new cap' },
+    ])
+    expect(h.daemonCliPost.mock.calls.map((c) => c[0])).toEqual(['app/approve', 'vault/confirm/start', 'vault/confirm/finish', 'app/approve'])
+  })
+
+  it('an older server with no Touch ID asks for the person’s own sign-in password, never the vault password', async () => {
     serve([req()])
     posts({
-      'vault/confirm/start': () => ({ methods: ['vault-password'], expiresIn: 60 }),
+      'vault/confirm/start': () => ({ methods: ['connect-password'], expiresIn: 60, server: 'rosson.k2.dev', login: 'ada' }),
       'vault/confirm/finish': () => ({ token: 'k2vc_pw', expiresIn: 60 }),
-      'app/approve': () => ({ ok: true, status: 'approved', request: req({ status: 'approved' }) }),
+      'app/approve': (body) => {
+        if (!(body as { confirmToken?: string }).confirmToken) {
+          throw new Error('{"error":{"code":"vault_confirm_required","hint":"approving needs a fresh owner confirm"}}')
+        }
+        return { ok: true, status: 'approved', request: req({ status: 'approved' }) }
+      },
     })
     render(<AppApprovalsSection />)
     fireEvent.click(await screen.findByTestId('app-approve-w_dep1'))
     fireEvent.click(await screen.findByTestId('app-approve-confirm-w_dep1'))
     const pw = (await screen.findByTestId('app-approve-password')) as HTMLInputElement
-    expect(postsTo('app/approve')).toEqual([])
-    expect(screen.getByText('Your vault password')).toBeTruthy()
-    fireEvent.change(pw, { target: { value: 'correct horse battery' } })
+    expect(screen.getByText('Your sign-in password for rosson.k2.dev (login ada)')).toBeTruthy()
+    expect(screen.queryByText('Your vault password')).toBeNull()
+    fireEvent.change(pw, { target: { value: 'my own password' } })
     fireEvent.submit(pw.closest('form') as HTMLFormElement)
-    await waitFor(() => expect(postsTo('app/approve')).toEqual([{ request: 'w_dep1', confirmToken: 'k2vc_pw' }]))
+    await waitFor(() => expect(postsTo('app/approve')).toEqual([{ request: 'w_dep1' }, { request: 'w_dep1', confirmToken: 'k2vc_pw' }]))
     expect(postsTo('vault/confirm/finish')).toEqual([
-      {
-        action: 'app-approve',
-        secretId: 'w_dep1',
-        method: 'vault-password',
-        label: 'shop: deploy shop with 1 new cap',
-        password: 'correct horse battery',
-      },
+      { action: 'app-approve', secretId: 'w_dep1', method: 'connect-password', label: 'shop: deploy shop with 1 new cap', password: 'my own password' },
     ])
     expect(pw.value).toBe('')
   })
 
-  it('a password-only server asks for the password in the same dialog: Approve… then Approve', async () => {
-    serve([req()], [req()], { available: true, methods: ['vault-password'] })
+  it('on an older server, a wrong password says so plainly and keeps the field for another try', async () => {
+    serve([req()])
     posts({
-      'vault/confirm/start': () => ({ methods: ['vault-password'], expiresIn: 60 }),
-      'vault/confirm/finish': () => ({ token: 'k2vc_pw', expiresIn: 60 }),
-      'app/approve': () => ({ ok: true, status: 'approved', request: req({ status: 'approved' }) }),
-    })
-    render(<AppApprovalsSection />)
-    fireEvent.click(await screen.findByTestId('app-approve-w_dep1'))
-    const pw = (await screen.findByTestId('app-approve-password')) as HTMLInputElement
-    expect(screen.getByTestId('app-approve-dialog-w_dep1').textContent).toContain('New permission:')
-    expect(h.daemonCliPost).not.toHaveBeenCalled()
-    fireEvent.change(pw, { target: { value: 'correct horse battery' } })
-    fireEvent.click(screen.getByTestId('app-approve-submit-w_dep1'))
-    await waitFor(() => expect(postsTo('app/approve')).toEqual([{ request: 'w_dep1', confirmToken: 'k2vc_pw' }]))
-    expect(h.daemonCliPost.mock.calls.map((c) => c[0])).toEqual(['vault/confirm/start', 'vault/confirm/finish', 'app/approve'])
-  })
-
-  it('a wrong password says so plainly and keeps the field for another try', async () => {
-    serve([req()], [req()], { available: true, methods: ['vault-password'] })
-    posts({
-      'vault/confirm/start': () => ({ methods: ['vault-password'], expiresIn: 60 }),
+      'vault/confirm/start': () => ({ methods: ['connect-password'], expiresIn: 60 }),
       'vault/confirm/finish': () => {
-        throw new Error('{"error":{"code":"confirm_failed","hint":"that isn\'t the vault password"}}')
+        throw new Error('{"error":{"code":"confirm_failed","hint":"that isn\'t your password"}}')
+      },
+      'app/approve': () => {
+        throw new Error('{"error":{"code":"vault_confirm_required","hint":"approving needs a fresh owner confirm"}}')
       },
     })
     render(<AppApprovalsSection />)
     fireEvent.click(await screen.findByTestId('app-approve-w_dep1'))
+    fireEvent.click(await screen.findByTestId('app-approve-confirm-w_dep1'))
     const pw = (await screen.findByTestId('app-approve-password')) as HTMLInputElement
     fireEvent.change(pw, { target: { value: 'wrong' } })
     fireEvent.click(screen.getByTestId('app-approve-submit-w_dep1'))
     expect(await screen.findByText('That password didn’t match. Try again.')).toBeTruthy()
     expect(screen.getByTestId('app-approve-password')).toBeTruthy()
-    expect(postsTo('app/approve')).toEqual([])
+    expect(postsTo('app/approve')).toEqual([{ request: 'w_dep1' }])
   })
 
-  // 0.46.13 (Rosson 2026-11-15): an Admin login approves too, with its own
-  // K2 Connect password. The daemon says so on the list (canApprove, and
-  // ownerConfirm with only connect-password for an Admin).
-  it('an Admin login sees what it decides on and approves with its own login password', async () => {
+  // 0.46.13 (Rosson 2026-11-15): an Admin login approves too. 0.47.0: with
+  // one click, by role.
+  it('an Admin login sees what it decides on and approves in one click', async () => {
     let approved = false
     h.daemonCliGet.mockImplementation(async (route: string) => {
       if (route !== 'app/approvals') throw new Error(`unexpected GET ${route}`)
@@ -228,15 +232,12 @@ describe('AppApprovalsSection', () => {
       }
     })
     posts({
-      'vault/confirm/start': () => ({ methods: ['connect-password'], expiresIn: 60, server: 'rosson.k2.dev', login: 'ada' }),
-      'vault/confirm/finish': () => ({ token: 'k2vc_admin', expiresIn: 60 }),
       'app/approve': () => {
         approved = true
-        return { ok: true, status: 'approved', request: req({ status: 'approved', decidedBy: 'user:ada', confirmVia: 'connect-password' }) }
+        return { ok: true, status: 'approved', request: req({ status: 'approved', decidedBy: 'user:ada', confirmVia: 'person-role' }) }
       },
     })
     render(<AppApprovalsSection />)
-    // Everything it needs to decide: the change, who asked and why, why it was held.
     const card = await screen.findByTestId('app-request-w_dep1')
     expect(card.textContent).toContain('New permission:')
     expect(card.textContent).toContain('asked by agent:sales for sales')
@@ -247,28 +248,10 @@ describe('AppApprovalsSection', () => {
     const approve = screen.getByTestId('app-approve-w_dep1') as HTMLButtonElement
     expect(approve.disabled).toBe(false)
     fireEvent.click(approve)
-    // Its own login password, asked for at once, naming this server and the
-    // login (0.46.13 field report: "K2 Connect password" read as the k2.dev
-    // account's); the password manager gets the login as the username.
-    const pw = (await screen.findByTestId('app-approve-password')) as HTMLInputElement
-    expect(screen.getByText('Your sign-in password for rosson.k2.dev (login ada)')).toBeTruthy()
-    const user = screen.getByTestId('app-approve-username') as HTMLInputElement
-    expect([user.value, user.getAttribute('autocomplete'), user.hidden, user.form]).toEqual(['ada', 'username', true, pw.form])
-    expect(h.daemonCliPost).not.toHaveBeenCalled()
-    fireEvent.change(pw, { target: { value: 'admins own password' } })
-    fireEvent.click(screen.getByTestId('app-approve-submit-w_dep1'))
-    await waitFor(() => expect(postsTo('app/approve')).toEqual([{ request: 'w_dep1', confirmToken: 'k2vc_admin' }]))
-    expect(postsTo('vault/confirm/finish')).toEqual([
-      {
-        action: 'app-approve',
-        secretId: 'w_dep1',
-        method: 'connect-password',
-        label: 'shop: deploy shop with 1 new cap',
-        password: 'admins own password',
-      },
-    ])
-    expect(h.daemonCliPost.mock.calls.map((c) => c[0])).toEqual(['vault/confirm/start', 'vault/confirm/finish', 'app/approve'])
-    expect(pw.value).toBe('')
+    expect(screen.queryByTestId('app-approve-password')).toBeNull()
+    fireEvent.click(await screen.findByTestId('app-approve-confirm-w_dep1'))
+    await waitFor(() => expect(postsTo('app/approve')).toEqual([{ request: 'w_dep1' }]))
+    expect(h.daemonCliPost.mock.calls.map((c) => c[0])).toEqual(['app/approve'])
   })
 
   it('a Member login reads and denies but gets no Approve button', async () => {
@@ -308,20 +291,17 @@ describe('AppApprovalsSection', () => {
     await waitFor(() => expect(postsTo('app/deny')).toEqual([{ request: 'w_dep1' }]))
   })
 
-  it('shows the daemon hint and turns Approve off when the box has no way to confirm (AR43)', async () => {
-    const hint = 'no vault password and no Owner Connect login on this box: App approvals stay held until one is set (k2 vault password set)'
+  it('a server with no way to confirm no longer blocks Approve: the role decides (0.47.0)', async () => {
+    const hint = 'no Owner login on this box yet: make one from a terminal on the server'
     serve([req()], [req()], { available: false, methods: [], hint })
+    posts({ 'app/approve': () => ({ ok: true, status: 'approved', request: req({ status: 'approved' }) }) })
     render(<AppApprovalsSection />)
-    const banner = await screen.findByTestId('app-approvals-no-confirm')
-    // Plain words and the next step, never the daemon's CLI hint.
-    expect(banner.textContent).toContain('this server has no way to confirm it’s you')
-    expect(banner.textContent).not.toContain('k2 vault')
-    expect(screen.getByTestId('app-approvals-open-vault')).toBeTruthy()
-    const approve = screen.getByTestId('app-approve-w_dep1') as HTMLButtonElement
-    expect(approve.disabled).toBe(true)
+    const approve = (await screen.findByTestId('app-approve-w_dep1')) as HTMLButtonElement
+    expect(screen.queryByTestId('app-approvals-no-confirm')).toBeNull()
+    expect(approve.disabled).toBe(false)
     fireEvent.click(approve)
-    expect(h.daemonCliPost).not.toHaveBeenCalled()
-    // Deny still works.
+    fireEvent.click(await screen.findByTestId('app-approve-confirm-w_dep1'))
+    await waitFor(() => expect(postsTo('app/approve')).toEqual([{ request: 'w_dep1' }]))
     expect((screen.getByTestId('app-deny-w_dep1') as HTMLButtonElement).disabled).toBe(false)
   })
 

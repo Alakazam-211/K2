@@ -231,7 +231,10 @@ function ServerBlock({
   const ownerConfirm = g.list?.ownerConfirm ?? null
   // A Member login reads and denies; only an owner or admin approves.
   const canApprove = g.list?.canApprove !== false
-  const canConfirm = canApprove && ownerConfirm?.available === true
+  // 0.47.0 (Rosson 12-05): approving takes no confirm, so the role alone
+  // decides; an older server's `ownerConfirm.available: false` no longer
+  // blocks the button (its own refusal shows on the card).
+  const canConfirm = canApprove
   const pending = (g.list?.requests ?? []).filter((r) => r.status === 'pending')
   return (
     <section className="space-y-3" data-testid={`app-approvals-server-${g.server.hostKey}`}>

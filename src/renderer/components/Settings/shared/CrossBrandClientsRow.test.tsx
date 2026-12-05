@@ -2,8 +2,8 @@
 // 0.46.20: Settings → K2 Connect → Policies → "Let other brands' apps sign
 // in here" (beside the server connections): off by default, reads and
 // writes the daemon's `crossBrandClients`, and asks first both ways.
-// Turning it on runs a fresh vault confirm in person and sends its one-time
-// token with the write; nothing is written before both.
+// 0.47.0 (Rosson 12-05): turning it on is the one-line ask and Turn on, with
+// no password and no confirm token; the role decides.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 
@@ -25,7 +25,6 @@ vi.mock('@/components/Settings/sections/sew-api', async (orig) => ({
 }))
 
 import {
-  CROSS_BRAND_CONFIRM_ACTION,
   CROSS_BRAND_CONFIRM_KEY,
   CROSS_BRAND_CONFIRM_OFF,
   CROSS_BRAND_CONFIRM_ON,
@@ -54,7 +53,7 @@ async function mount(on: boolean): Promise<HTMLElement> {
 }
 
 describe("Let other brands' apps sign in here", () => {
-  it('reads off, asks before turning on, confirms in person, and sends the one-time token with the write', async () => {
+  it('reads off, asks before turning on, then writes it with no confirm and no token (0.47.0)', async () => {
     const toggle = await mount(false)
     expect(toggle.getAttribute('aria-checked')).toBe('false')
     await act(async () => {
@@ -62,28 +61,17 @@ describe("Let other brands' apps sign in here", () => {
     })
     expect(settingsUpdate).not.toHaveBeenCalled()
     expect(screen.getByText(CROSS_BRAND_CONFIRM_ON)).toBeTruthy()
+    expect(CROSS_BRAND_CONFIRM_ON).not.toMatch(/confirm it|password/i)
     settingsUpdate.mockResolvedValue({ [CROSS_BRAND_KEY]: true })
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Turn on' }))
     })
-    expect(startConfirm).toHaveBeenCalledWith(CROSS_BRAND_CONFIRM_ACTION, undefined)
-    expect(finishConfirm.mock.calls[0]?.slice(0, 3)).toEqual([CROSS_BRAND_CONFIRM_ACTION, undefined, 'local-auth'])
-    expect(settingsUpdate).toHaveBeenCalledWith({ [CROSS_BRAND_KEY]: true, [CROSS_BRAND_CONFIRM_KEY]: 'k2vc_fresh' })
+    expect(startConfirm).not.toHaveBeenCalled()
+    expect(finishConfirm).not.toHaveBeenCalled()
+    expect(settingsUpdate).toHaveBeenCalledTimes(1)
+    expect(settingsUpdate).toHaveBeenCalledWith({ [CROSS_BRAND_KEY]: true })
+    expect(settingsUpdate.mock.calls[0]?.[0]).not.toHaveProperty(CROSS_BRAND_CONFIRM_KEY)
     expect(screen.getByRole('switch', { name: CROSS_BRAND_LABEL }).getAttribute('aria-checked')).toBe('true')
-  })
-
-  it('a confirm that fails writes nothing and says why', async () => {
-    const toggle = await mount(false)
-    await act(async () => {
-      fireEvent.click(toggle)
-    })
-    finishConfirm.mockRejectedValue(new Error('Touch ID was cancelled'))
-    await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Turn on' }))
-    })
-    expect(settingsUpdate).not.toHaveBeenCalled()
-    expect(screen.getByRole('alert').textContent).toContain('Touch ID was cancelled')
-    expect(toggle.getAttribute('aria-checked')).toBe('false')
   })
 
   it('Cancel writes nothing', async () => {

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Settings → Cores → Email Notifications (prd-email-notifications-part2-v1
 // §4 N8): the page only reads `/cli/notifications/email/*` and sends the
-// owner's gestures, each behind a confirm. A paused sender shows why and
-// resumes after a vault confirm bound to its address; the sender for K2's
+// owner's gestures. 0.47.0 (Rosson 12-05): no confirm; a paused sender shows
+// why and resumes in one click; the sender for K2's
 // own email is never "paused"; stopped addresses are found by address and
 // never shown as addresses; an answer without senders or a refusal shows
 // the shared load state, never a crash.
@@ -117,7 +117,7 @@ const page = async (): Promise<void> => {
 }
 
 describe('EmailNotificationsSection', () => {
-  it('shows a paused App sender with why, and resumes it after a confirm bound to its address', async () => {
+  it('shows a paused App sender with why, and resumes it in one click with no confirm (0.47.0)', async () => {
     await page()
     expect(screen.getByTestId('notify-paused-ens_shop').textContent).toContain('7 of its 80 emails in a day bounced')
     expect(screen.getByText(/never paused: you get a warning instead/)).toBeTruthy()
@@ -127,35 +127,27 @@ describe('EmailNotificationsSection', () => {
     fireEvent.click(screen.getByTestId('notify-resume-ens_shop'))
     const dialog = await screen.findByTestId('notify-resume-dialog')
     expect(dialog.textContent).toContain('K2 paused it because 7 of its 80 emails in a day bounced')
-    // Nothing is sent until the confirm.
+    expect(dialog.textContent).not.toMatch(/confirm it|password/i)
+    // Nothing is sent until Resume sending.
     expect(h.posts).toEqual([])
     fireEvent.click(screen.getByTestId('notify-resume-confirm'))
     await waitFor(() => expect(h.posts.some((p) => p.route === 'notifications/email/sender/resume')).toBe(true))
-    const start = h.posts.find((p) => p.route === 'vault/confirm/start')
-    expect(start?.body).toEqual({ action: 'email-resume', secretId: 'noreply@notify.brand.test' })
-    const finish = h.posts.find((p) => p.route === 'vault/confirm/finish')
-    expect(finish?.body.method).toBe('local-auth')
+    expect(h.posts.map((p) => p.route)).toEqual(['notifications/email/sender/resume'])
     const resume = h.posts.find((p) => p.route === 'notifications/email/sender/resume')
-    expect(resume?.body).toEqual({ sender: 'noreply@notify.brand.test', confirmToken: 'tok-1' })
+    expect(resume?.body).toEqual({ sender: 'noreply@notify.brand.test' })
     expect((await screen.findByTestId('notify-done')).textContent).toContain('noreply@notify.brand.test is sending again')
     await waitFor(() => expect(screen.queryByTestId('notify-resume-ens_shop')).toBeNull())
     expect(screen.queryByTestId('notify-resume-dialog')).toBeNull()
   })
 
-  it('asks for the vault password when the server offers no Touch ID', async () => {
+  it('never asks for the vault password, whatever the server offers', async () => {
     h.methods = ['vault-password']
     await page()
     fireEvent.click(screen.getByTestId('notify-resume-ens_shop'))
     fireEvent.click(await screen.findByTestId('notify-resume-confirm'))
-    const pw = await screen.findByLabelText('Vault password')
-    // Asking for the password is not an error.
-    expect(screen.queryByTestId('dialog-error')).toBeNull()
-    expect((screen.getByTestId('notify-resume-confirm') as HTMLButtonElement).disabled).toBe(true)
-    fireEvent.change(pw, { target: { value: 'hunter2' } })
-    fireEvent.click(screen.getByTestId('notify-resume-confirm'))
     await waitFor(() => expect(h.posts.some((p) => p.route === 'notifications/email/sender/resume')).toBe(true))
-    const finish = h.posts.find((p) => p.route === 'vault/confirm/finish')
-    expect(finish?.body).toMatchObject({ method: 'vault-password', password: 'hunter2' })
+    expect(screen.queryByLabelText('Vault password')).toBeNull()
+    expect(h.posts.filter((p) => p.route.startsWith('vault/confirm'))).toEqual([])
   })
 
   it('an expired confirm says so and offers Confirm again, not the server’s words', async () => {

@@ -143,10 +143,10 @@ describe('cloneVaultConfirm (clone-carry for the final ask)', () => {
   it('cancel is a CloneConfirmCancelled; no method is a teaching error', async () => {
     const post = vi.fn()
     await expect(
-      cloneVaultConfirm(post as never, SCOPE, '/w/sales', ask, ['vault-password'], 'x', async () => null),
+      cloneVaultConfirm(post as never, SCOPE, '/w/sales', ask, ['owner-login-password'], 'x', async () => null),
     ).rejects.toBeInstanceOf(CloneConfirmCancelled)
     await expect(cloneVaultConfirm(post as never, SCOPE, '/w/sales', ask, [], 'x', async () => 'p')).rejects.toThrow(
-      /set a vault password first/,
+      /no way to confirm it’s you yet/,
     )
     expect(post).not.toHaveBeenCalled()
   })

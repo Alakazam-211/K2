@@ -100,13 +100,11 @@ describe('AppPhonePairing', () => {
     await waitFor(() => expect(screen.getByTestId('phones-state').textContent).toBe('Phone pairing off: turned off'))
   })
 
-  it('sets the phone apps only after a fresh confirm bound to the App', async () => {
+  it('sets the phone apps with no confirm and no token (0.47.0: the owner’s role decides)', async () => {
     h.daemonCliGet.mockResolvedValue(OFF)
     const posts: Array<[string, unknown]> = []
     h.daemonCliPost.mockImplementation(async (route: string, body: unknown) => {
       posts.push([route, body])
-      if (route === 'vault/confirm/start') return { methods: ['vault-password'], expiresIn: 60 }
-      if (route === 'vault/confirm/finish') return { token: 'confirm-tok', expiresIn: 60 }
       if (route === 'app/pairing/set') return { ...ON, warnings: ['K2 answers the link files on jobs.box.k2.dev'] }
       throw new Error(`unexpected POST ${route}`)
     })
@@ -117,22 +115,45 @@ describe('AppPhonePairing', () => {
     fireEvent.change(screen.getByLabelText('Android apps'), { target: { value: `com.jobs.app ${FPR}` } })
     fireEvent.change(screen.getByLabelText('Webview origins'), { target: { value: 'capacitor://localhost' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
-    const pw = await screen.findByLabelText('Vault password')
-    expect(posts.map((p) => p[0])).toEqual(['vault/confirm/start'])
-    expect(posts[0][1]).toEqual({ action: 'app-pairing-apps', secretId: 'svc-1' })
-    fireEvent.change(pw, { target: { value: 'hunter2-vault' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
-    await waitFor(() => expect(posts.map((p) => p[0])).toEqual(['vault/confirm/start', 'vault/confirm/finish', 'app/pairing/set']))
-    expect(posts[1][1]).toEqual({ action: 'app-pairing-apps', secretId: 'svc-1', method: 'vault-password', password: 'hunter2-vault' })
-    expect(posts[2][1]).toEqual({
+    await waitFor(() => expect(posts.map((p) => p[0])).toEqual(['app/pairing/set']))
+    expect(posts[0][1]).toEqual({
       app: 'svc-1',
-      confirmToken: 'confirm-tok',
       ios: ['ABCDE12345.com.jobs.app'],
       android: [{ package: 'com.jobs.app', sha256: [FPR] }],
       nativeOrigins: ['capacitor://localhost'],
     })
+    expect(screen.queryByLabelText('Your password')).toBeNull()
     expect((await screen.findByTestId('phones-notice')).textContent).toContain('K2 answers the link files')
     expect(screen.getByTestId('phones-state').textContent).toBe('Phone pairing on')
+  })
+
+  it('an older server that still asks: the person’s own password, then the set with the token', async () => {
+    h.daemonCliGet.mockResolvedValue(OFF)
+    const posts: Array<[string, unknown]> = []
+    h.daemonCliPost.mockImplementation(async (route: string, body: unknown) => {
+      posts.push([route, body])
+      if (route === 'vault/confirm/start') return { methods: ['connect-password'], expiresIn: 60 }
+      if (route === 'vault/confirm/finish') return { token: 'confirm-tok', expiresIn: 60 }
+      if (route === 'app/pairing/set') {
+        if (!(body as { confirmToken?: string }).confirmToken) {
+          throw new Error('{"error":{"code":"vault_confirm_required","hint":"a fresh owner confirm"}}')
+        }
+        return { ...ON, warnings: [] }
+      }
+      throw new Error(`unexpected POST ${route}`)
+    })
+    render(<AppPhonePairing app="svc-1" />)
+    expect((await screen.findByTestId('phones-state')).textContent).toBe('Phone pairing off: not set up yet')
+    fireEvent.click(screen.getByRole('button', { name: 'Set up…' }))
+    fireEvent.change(screen.getByLabelText('iOS app ids'), { target: { value: 'ABCDE12345.com.jobs.app' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    const pw = await screen.findByLabelText('Your password')
+    expect(posts.map((p) => p[0])).toEqual(['app/pairing/set', 'vault/confirm/start'])
+    fireEvent.change(pw, { target: { value: 'my-own-pw' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    await waitFor(() => expect(posts.map((p) => p[0])).toEqual(['app/pairing/set', 'vault/confirm/start', 'vault/confirm/finish', 'app/pairing/set']))
+    expect(posts[2][1]).toEqual({ action: 'app-pairing-apps', secretId: 'svc-1', method: 'connect-password', password: 'my-own-pw' })
+    expect(posts[3][1]).toEqual({ app: 'svc-1', confirmToken: 'confirm-tok', ios: ['ABCDE12345.com.jobs.app'] })
   })
 
   it('shows the daemon refusal in words', async () => {

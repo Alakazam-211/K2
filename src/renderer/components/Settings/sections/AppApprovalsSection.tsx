@@ -409,8 +409,7 @@ function RequestCard({
   const [badPassword, setBadPassword] = useState(false)
   const [note, setNote] = useState('')
   const [who, setWho] = useState<ConfirmIdentity>(identity ?? {})
-  const pwFirst = methods.includes('local-auth') ? undefined : passwordMethodOf(methods)
-  const firstStep = (): ConfirmStep => (pwFirst ? { step: 'password', method: pwFirst, started: false } : { step: 'review' })
+  const firstStep = (): ConfirmStep => ({ step: 'review' })
   const pwRef = useRef<HTMLInputElement>(null)
   const [hasPw, setHasPw] = useState(false)
   const now = nowSec()
@@ -448,6 +447,27 @@ function RequestCard({
   const approve = async (): Promise<void> => {
     setError(null)
     setConfirm({ step: 'starting' })
+    // 0.47.0 (Rosson 12-05): the Approve click is the decision, no confirm.
+    try {
+      const out = await approveAppRequest(r.id, undefined, scope)
+      close()
+      if (out.error) {
+        await onDone({
+          tone: 'error',
+          text: `Approved, but it didn’t apply: ${(out.error.hint || out.error.code).replace(/[.\s]+$/, '')}. ${r.appLabel} stays as it was; its agent can ask again.`,
+        })
+        return
+      }
+      await onDone({ tone: 'ok', text: approvedWords(r) })
+      return
+    } catch (e) {
+      if (daemonErrorOf(e)?.code !== 'vault_confirm_required') {
+        setConfirm({ step: 'review' })
+        setError(daemonErrorText(e))
+        return
+      }
+      // An older server still asks for a confirm: the old path below.
+    }
     try {
       const started = await vaultConfirmOn(scope).start(APP_APPROVE_CONFIRM_ACTION, r.id)
       const { methods } = started

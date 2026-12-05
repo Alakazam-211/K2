@@ -2227,21 +2227,9 @@ pub fn handle_api_key_hire_ceiling(body: &[u8], actor: &str) -> CliResponse {
     };
     let lookup = |app: &str, t: &str| RoleShape::lookup(app, t);
     let raise = !HireLimits::apps_within(&apps, &old.apps, &lookup);
-    let mut confirm_method: Option<String> = None;
-    if raise {
-        let token = obj.get("confirmToken").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty());
-        match take_hire_confirm(
-            actor,
-            token,
-            concat!("widening a hire key's App access needs a fresh owner confirm (Touch ID, your login password or the vault password): `", cli_name!(), " api-key hire-ceiling` asks for it, or Settings → Access → API Keys"),
-        ) {
-            Ok(m) => confirm_method = Some(m),
-            Err(resp) => {
-                crate::hire_routes::audit("hire-key-ceiling", actor, &format!("deny no-confirm {id}"));
-                return resp;
-            }
-        }
-    }
+    // 0.47.0 (Rosson 12-05): widening takes no confirm; the owner's role
+    // decides (the dispatcher lets only the owner reach this route).
+    let confirm_method: Option<String> = if raise { Some("owner-role".to_string()) } else { None };
     let new = HireLimits { apps, ..old };
     let new_json = new.to_json();
     match k2_core::api_keys::set_hire_limits(id, &stored, &new_json) {

@@ -136,12 +136,14 @@ export async function fetchAppApprovals(
   }
 }
 
+/** Approve a held App request. 0.47.0: the click is the decision, no
+ *  confirm (an older server's caller may still pass its token). */
 export async function approveAppRequest(
   request: string,
-  confirmToken: string,
+  confirmToken: string | undefined,
   scope: ServerScope = primaryScope(),
 ): Promise<AppApproveResult> {
-  return daemonCliPost<AppApproveResult>(scope, 'app/approve', { request, confirmToken })
+  return daemonCliPost<AppApproveResult>(scope, 'app/approve', confirmToken ? { request, confirmToken } : { request })
 }
 
 export async function denyAppRequest(

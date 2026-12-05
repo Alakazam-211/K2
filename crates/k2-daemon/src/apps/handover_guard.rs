@@ -74,20 +74,9 @@ pub(crate) fn take_confirm(who: &Who, bound: &str, token: Option<&str>, what: &s
     let Some(stamp) = confirm_stamp(who) else {
         return Err(no(codes::OWNER_ONLY, 403, format!("{what} is the server owner's, in person, from Settings or a terminal outside {PRODUCT_NAME}")));
     };
-    let Some(token) = token.map(str::trim).filter(|t| !t.is_empty()) else {
-        return Err(Refusal {
-            extra: Some(json!({ "action": CONFIRM_ACTION, "secretId": bound })),
-            ..no(
-                VAULT_CONFIRM_REQUIRED,
-                403,
-                format!("{what} needs a fresh owner confirm (Touch ID, your login or the vault password), not the owner token alone: {CLI_NAME} app handover asks for it"),
-            )
-        });
-    };
-    super::approvals::vault()?
-        .confirm
-        .take(token, CONFIRM_ACTION, Some(bound), &stamp)
-        .map_err(|_| no(VAULT_CONFIRM_REQUIRED, 403, "confirm again: a confirm works once, for this hand-over, within 60 seconds"))?;
+    // 0.47.0 (Rosson 12-05): handing an App over takes no confirm; the
+    // owner's role decides (a token from an older client is ignored).
+    let _ = (stamp, bound, token);
     Ok(())
 }
 

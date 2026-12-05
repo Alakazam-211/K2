@@ -40,11 +40,10 @@ use std::collections::HashMap;
 
 use k2_core::connect_users::Role;
 use k2_core::permission::catalog::{
-    ActionSpec, Area, ConfirmAction, Direction, Expiry, Floor, Grant, NotCardableSpec, ParamFrom, ParamKind, ParamSpec, Proof,
+    ActionSpec, Area, Direction, Expiry, Floor, Grant, NotCardableSpec, ParamFrom, ParamKind, ParamSpec, Proof,
     SettingsRef, Undo, Wall, WallCoverage, WallMatch, WallMethod, Words,
 };
 use k2_core::skin::app_chat_key as ck;
-use k2_vault::HumanProof;
 use serde_json::{json, Value};
 
 use super::held::{error_of, route_floor, text_param};
@@ -79,7 +78,7 @@ pub(crate) static CHAT_KEY: ActionSpec = ActionSpec {
     floor: Floor::Admin,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    proof: Proof::SettingsConfirm { action: ConfirmAction::AppsChatKey },
+    proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
         setting: "{app}'s chat key",
@@ -267,19 +266,16 @@ fn route_who(who: &Answerer) -> Who {
 /// The card's confirm for this request, as the person who answered: the
 /// method they confirmed with.
 fn take_confirm(action: &str, who: &Answerer, token: Option<&str>) -> Result<(std::sync::Arc<k2_vault::LocalVault>, String), Applied> {
-    let Some(token) = token else {
-        return Err(Applied::Refused { code: "vault_confirm_required".into(), message: "confirm it's you first".into() });
-    };
-    let Some(request) = super::super::answer::current_request() else {
-        return Err(Applied::Refused { code: "failed".into(), message: "no request is being answered".into() });
-    };
+    // 0.47.0 (Rosson 12-05): the Allow click is the decision (the chat key
+    // and Space governance cards); the route floor and the card's own role
+    // rules decide. A token from an older client is ignored.
+    let _ = (action, who, token);
     let vault = crate::vault::get().map_err(|e| Applied::Refused { code: e.code.into(), message: e.hint })?;
-    match vault.confirm.take(token, action, Some(&request), &who.stamp()) {
-        Ok(HumanProof::Confirmed { method }) => Ok((vault, method)),
-        Ok(HumanProof::None) => Err(Applied::Refused { code: "vault_confirm_required".into(), message: "confirm again".into() }),
-        Err(e) => Err(Applied::Refused { code: e.code.into(), message: e.hint }),
-    }
+    Ok((vault, BY_ROLE.to_string()))
 }
+
+/// How a card was allowed since 0.47.0: the person's click, by role.
+const BY_ROLE: &str = "person-role";
 
 fn refused_from(status: &str, body: &str, fallback: &str) -> Option<Applied> {
     if status.starts_with("200") {
@@ -356,7 +352,7 @@ pub(crate) static SPACE_GOVERNANCE: ActionSpec = ActionSpec {
     floor: Floor::Admin,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    proof: Proof::SettingsConfirm { action: ConfirmAction::SewSpaceGovernance },
+    proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
         setting: "who governs chat Space {space_label}",

@@ -155,7 +155,8 @@ pub(crate) static APPS_APPROVE: ActionSpec = ActionSpec {
     floor: Floor::Admin,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    proof: Proof::SettingsConfirm { action: ConfirmAction::AppApprove },
+    // 0.47.0: the Approve click is the decision (Rosson 12-05).
+    proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
         setting: "App Approvals",

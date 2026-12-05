@@ -45,6 +45,9 @@ pub const POST_ROUTES: &[&str] = &["/cli/app/approvals/revoke", "/cli/app/approv
 /// The vault confirm action for approving any held App request.
 pub const CONFIRM_ACTION: &str = "app-approve";
 
+/// How an approval was made since 0.47.0: the approver's click, by role.
+pub(crate) const APPROVED_BY_ROLE: &str = "person-role";
+
 pub(crate) fn handle(path: &str, who: &Who, body: &[u8], params: &HashMap<String, String>) -> R<J> {
     match path {
         "/cli/app/approvals" => approvals(who, params),
@@ -533,33 +536,11 @@ fn approve(who: &Who, body: &[u8]) -> R<J> {
             ),
         ));
     }
-    // The confirm comes first (bound to this request, single use); the
-    // decision then refuses a request that is no longer pending.
-    let Some(token) = s(&v, "confirmToken") else {
-        return Err(no(
-            codes::VAULT_CONFIRM_REQUIRED,
-            403,
-            concat!("approving needs a fresh owner confirm (Touch ID, your login or vault password): ", cli_name!(), " app approve <id> asks for it"),
-        ));
-    };
-    let proof = vault()?
-        .confirm
-        .take(token, CONFIRM_ACTION, Some(&r.id), &stamp)
-        .map_err(|_| no(codes::VAULT_CONFIRM_REQUIRED, 403, "confirm again: a confirm works once, for this request, within 60 seconds"))?;
-    let via = match proof {
-        k2_vault::HumanProof::Confirmed { method } => method,
-        k2_vault::HumanProof::None => return Err(no(codes::VAULT_CONFIRM_REQUIRED, 403, "no owner confirm")),
-    };
-    // An Admin confirms with its own login password, never the owner's
-    // vault password (the token above is spent either way).
-    if matches!(who, Who::Login { role: k2_core::connect_users::Role::Admin, .. }) && via != "connect-password" {
-        return Err(no(
-            codes::VAULT_CONFIRM_REQUIRED,
-            403,
-            concat!("an admin approves with their own ", login_name!(), " password: confirm again with it"),
-        ));
-    }
-    apply_as(&r, &actor(who), &via)
+    // 0.47.0 (Rosson 12-05): the Approve click is the decision; no confirm.
+    // The approver's role decides (the owner token, an Owner or Admin
+    // login; never an agent). A token from an older client is ignored.
+    let _ = (stamp, s(&v, "confirmToken"));
+    apply_as(&r, &actor(who), APPROVED_BY_ROLE)
 }
 
 /// Decide `r` approved by `by` (`via`: the confirm method, or `switch-2`

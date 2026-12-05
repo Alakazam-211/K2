@@ -238,21 +238,17 @@ fn keys_confirm(who: &Who, t: &Target, v: &J) -> R<()> {
     )
 }
 
-/// A fresh vault confirm of `action`, bound to this App's service id, from
-/// the owner in person (the caller checked who). The owner token alone is
-/// never enough: agents can read it (review A-L2, B-M2).
+/// The App owner steps' confirm: App push keys and push on, phone pairing
+/// for an App, an App's chat key and its recording settings. 0.47.0
+/// (Rosson 12-05): no confirm; each caller checks who may make the change
+/// (the owner in person, never an agent) before it gets here, and a token
+/// from an older client is ignored.
 pub(crate) fn fresh_confirm(who: &Who, t: &Target, v: &J, action: &str, ask: &str, again: &str) -> R<()> {
-    let stamp = match who {
-        Who::Owner => "owner".to_string(),
-        Who::Login { username, .. } => format!("connect:{username}"),
-        _ => String::new(),
-    };
-    let Some(token) = s(v, "confirmToken") else {
-        return Err(Refusal { extra: Some(json!({ "serviceId": t.service_id, "action": action })), ..no("vault_confirm_required", 403, ask) });
-    };
-    let vault = crate::vault::get().map_err(|_| no("vault_closed", 503, "the vault isn't open yet"))?;
-    vault.confirm.take(token, action, Some(&t.service_id), &stamp).map_err(|_| no("vault_confirm_required", 403, again.to_string()))?;
-    Ok(())
+    let _ = (t, s(v, "confirmToken"), action, ask, again);
+    match who {
+        Who::Owner | Who::Login { .. } => Ok(()),
+        _ => Err(no("owner_only", 403, "this is a person's change; an agent asks with a permission card")),
+    }
 }
 
 fn field<'a>(v: &'a J, k: &str) -> &'a str {

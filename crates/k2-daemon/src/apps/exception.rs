@@ -132,23 +132,11 @@ pub(crate) fn route(who: &Who, body: &[u8]) -> R<J> {
         return Err(no(codes::APP_ID_INVALID, 409, format!("App id '{}' doesn't fit a unit name (at most 32 characters, no '--')", app.app_id)));
     }
     let devices = devices_of(&v)?;
-    let Some(token) = s(&v, "confirmToken") else {
-        return Err(no(
-            VAULT_CONFIRM_REQUIRED,
-            403,
-            concat!("this needs a fresh owner confirm (Touch ID, your login or the vault password): ", cli_name!(), " app exception <app> on asks for it"),
-        ));
-    };
-    let stamp = confirm_stamp(who).ok_or_else(|| no(codes::OWNER_ONLY, 403, "owner only"))?;
-    let vault = crate::vault::get().map_err(|e| no(codes::ENGINE_UNAVAILABLE, 503, format!("the vault isn't open ({}): {}", e.code, e.hint)))?;
-    let proof = vault
-        .confirm
-        .take(token, CONFIRM_ACTION, Some(&app.app_id), &stamp)
-        .map_err(|_| no(VAULT_CONFIRM_REQUIRED, 403, "confirm again: a confirm works once, for this App, within 60 seconds"))?;
-    let via = match proof {
-        k2_vault::HumanProof::Confirmed { method } => method,
-        k2_vault::HumanProof::None => return Err(no(VAULT_CONFIRM_REQUIRED, 403, "no owner confirm")),
-    };
+    // 0.47.0 (Rosson 12-05): no confirm; the owner's role decides (the
+    // owner token or an Owner login; a token from an older client is
+    // ignored).
+    confirm_stamp(who).ok_or_else(|| no(codes::OWNER_ONLY, 403, "owner only"))?;
+    let via = "owner-role".to_string();
     let reason = s(&v, "reason").map(|r| r.chars().take(500).collect::<String>());
     let approval = json!({ "by": actor(who), "at": deploy::now(), "via": via, "reason": reason, "devices": devices }).to_string();
     {

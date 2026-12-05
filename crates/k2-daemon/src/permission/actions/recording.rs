@@ -24,10 +24,9 @@ use std::collections::HashMap;
 
 use k2_core::connect_users::Role;
 use k2_core::permission::catalog::{
-    ActionSpec, Area, ConfirmAction, Direction, Expiry, Floor, Grant, NotCardableSpec, ParamFrom, ParamKind, ParamSpec, Proof,
+    ActionSpec, Area, Direction, Expiry, Floor, Grant, NotCardableSpec, ParamFrom, ParamKind, ParamSpec, Proof,
     SettingsRef, Undo, Wall, WallCoverage, WallMatch, WallMethod, Words,
 };
-use k2_vault::HumanProof;
 use serde_json::{json, Value};
 
 use super::chat_cards::{own_app, OWNER_IN_PERSON};
@@ -55,7 +54,7 @@ pub(crate) static APPS_RECORDING: ActionSpec = ActionSpec {
     floor: Floor::Owner,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    proof: Proof::SettingsConfirm { action: ConfirmAction::AppsRecording },
+    proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
         setting: "{app}'s recording",
@@ -204,21 +203,14 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
             message: "only the server's owner can allow an App to require recording or read transcripts; it stays open for them".into(),
         };
     }
-    let Some(token) = token else {
-        return Applied::Refused { code: "vault_confirm_required".into(), message: "confirm it's you first".into() };
-    };
-    let Some(request) = super::super::answer::current_request() else {
-        return Applied::Refused { code: "failed".into(), message: "no request is being answered".into() };
-    };
+    // 0.47.0 (Rosson 12-05): the owner's Allow click is the decision; no
+    // confirm (a token from an older client is ignored).
+    let _ = token;
     let vault = match crate::vault::get() {
         Ok(v) => v,
         Err(e) => return Applied::Refused { code: e.code.into(), message: e.hint },
     };
-    let method = match vault.confirm.take(token, CONFIRM, Some(&request), &who.stamp()) {
-        Ok(HumanProof::Confirmed { method }) => method,
-        Ok(HumanProof::None) => return Applied::Refused { code: "vault_confirm_required".into(), message: "confirm again".into() },
-        Err(e) => return Applied::Refused { code: e.code.into(), message: e.hint },
-    };
+    let method = "person-role";
     let route_token = vault.confirm.mint(crate::apps::recording_routes::CONFIRM_OWNER, Some(&a.svc.id), &who.stamp(), &method);
     let mut body = json!({ "app": a.svc.id, "confirmToken": route_token });
     if let Some(b) = a.required {
@@ -315,8 +307,8 @@ mod tests {
         k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!(APPS_RECORDING.floor, Floor::Owner);
         assert_eq!(APPS_RECORDING.grant, Grant::OneTime);
-        assert_eq!(APPS_RECORDING.proof, Proof::SettingsConfirm { action: ConfirmAction::AppsRecording });
-        assert_eq!(ConfirmAction::AppsRecording.as_str(), CONFIRM);
+        assert_eq!(APPS_RECORDING.proof, Proof::Click);
+        assert_eq!(k2_core::permission::catalog::ConfirmAction::AppsRecording.as_str(), CONFIRM);
         assert_eq!(APPS_RECORDING.walls[0].route_prefix, "/cli/app/recording/set");
     }
 

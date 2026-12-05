@@ -996,7 +996,7 @@ spec = importlib.util.spec_from_file_location("k2sign_drift", sys.argv[2])
 m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
 assert fields == m.PLAN_KEYS, (sorted(fields ^ m.PLAN_KEYS))
 PY
-python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' && pass "a plan with --userns or --no-addr-filter set is refused by name" || fail "userns / no_addr_filter refusal"
+python3 -I - "$TROOT/usr/local/libexec/k2sign/k2sign.py" <<'PY' && pass "a plan with --userns, --no-addr-filter or a pool vm block set is refused by name" || fail "userns / no_addr_filter / vm refusal"
 import importlib.util, sys
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("k2sign_userns", sys.argv[1])
@@ -1008,6 +1008,12 @@ for k in ("userns", "no_addr_filter"):
         assert ("the plan sets %s" % k) in str(e), str(e)
     else:
         raise AssertionError("%s=true was not refused" % k)
+try:
+    m.check_plan("L1", {"vm": {"grant": "{}"}}, {}, {}, None, None)
+except m.Refused as e:
+    assert "the plan sets vm" in str(e), str(e)
+else:
+    raise AssertionError("a vm block was not refused")
 PY
 
 finish

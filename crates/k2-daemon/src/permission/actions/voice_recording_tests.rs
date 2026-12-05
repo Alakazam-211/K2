@@ -39,19 +39,18 @@ fn code_of(r: &crate::cli_response::CliResponse) -> (String, String) {
     (r.status.to_string(), v["error"]["code"].as_str().unwrap_or("").to_string())
 }
 
-/// Both cards: Admin floor, one time, each with its own confirm, valid
-/// against the catalog, and walled where the agent is refused.
+/// Both cards: Admin floor, one time, click cards since 0.47.0 (the Allow
+/// is the decision, Rosson 12-05), valid against the catalog, and walled
+/// where the agent is refused.
 #[test]
-fn the_cards_are_an_admins_once_with_their_own_confirms() {
+fn the_cards_are_an_admins_once_click_cards() {
+    use k2_core::permission::catalog::ConfirmAction;
     let _db = k2_core::db::scoped_for_test();
-    for (spec, action, confirm, route) in [
-        (&START_LEVEL, START_ACTION, ConfirmAction::VoiceRecordingStartLevel, START_ROUTE),
-        (&DM, DM_ACTION, ConfirmAction::VoiceRecordingDm, DM_ROUTE),
-    ] {
+    for (spec, action, route) in [(&START_LEVEL, START_ACTION, START_ROUTE), (&DM, DM_ACTION, DM_ROUTE)] {
         let r = super::super::find(action).expect("registered");
         k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
         assert_eq!((spec.floor, spec.grant), (Floor::Admin, Grant::OneTime), "{action}");
-        assert_eq!(spec.proof, Proof::SettingsConfirm { action: confirm }, "{action}");
+        assert_eq!(spec.proof, Proof::Click, "{action}");
         assert_eq!(spec.walls[0].route_prefix, route, "{action}");
         assert!(crate::permission::walls::V1_ACTIONS.contains(&action), "{action}");
     }

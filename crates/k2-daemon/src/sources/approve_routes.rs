@@ -585,6 +585,7 @@ struct BatchBody {
     #[serde(default)]
     triggers: Vec<String>,
     #[serde(default)]
+    #[allow(dead_code)]
     confirm_token: Option<String>,
     #[serde(default)]
     use_anyway: bool,

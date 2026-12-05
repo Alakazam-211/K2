@@ -1,7 +1,9 @@
-//! A person's hire or setup step (`hire_gate`): each door, run as the owner,
-//! makes the agent with its switches off and says which, and how to turn
-//! them on. `presence_tests` runs this for every hire door in
-//! `presence::DOORS`.
+//! A person's hire or setup step (`hire_gate`), 0.47.0 (Rosson 12-05): each
+//! door, run as the owner, makes the agent with the switches the person
+//! picked turned on (as in 0.46.19), and says nothing is left off. Bite: put
+//! the 0.46.20 all-off step back (`presence::gate` refusing inside
+//! `with_switches_off`) → `each_hire_door_turns_on_what_the_person_picked`
+//! fails.
 
 use serde_json::{json, Value};
 
@@ -59,24 +61,20 @@ fn run(path: &str) -> (String, Value) {
 }
 
 /// The hire door `path`: the agent is made, "Let this agent hire agents"
-/// stays off, and the answer names it, says where to turn it on and
-/// carries the one request that turns it on.
-pub(super) fn leaves_off(path: &str) {
+/// (which the template asks for) is on, and nothing is listed as left off.
+fn turns_on(path: &str) {
     // Its own database: one Kessel per server.
     let _db = k2_core::db::scoped_for_test();
     let (id, v) = run(path);
-    let handle = crate::sidecar_routes::workspace_by_id(&id).expect("the agent").handle;
-    assert!(!crate::first_run_grants::switch_on(&id, "agents_hire"), "{path}: the switch went on at a hire: {v}");
-    let notice = v["notice"].as_str().unwrap_or_else(|| panic!("{path}: no notice: {v}"));
-    assert!(notice.starts_with("These switches are off: ") && notice.contains("Let this agent hire agents"), "{path}: {notice}");
-    assert!(notice.contains(&format!("Settings → Agents → {handle} → Permissions")), "{path}: {notice}");
-    let turn_on = v["turnOn"].as_array().unwrap_or_else(|| panic!("{path}: {v}"));
-    let hire_on = turn_on.iter().find(|n| n["toggle"] == "agents_hire").unwrap_or_else(|| panic!("{path}: agents_hire not listed: {v}"));
-    assert_eq!((hire_on["setting"].as_str(), hire_on["desktopOnly"].as_bool()), (Some("Let this agent hire agents"), Some(false)), "{path}");
-    let req = &v["turnOnRequest"];
-    assert_eq!(req["route"], json!(super::SET), "{path}");
-    assert_eq!((req["body"]["workspace"].as_str(), req["body"]["value"].as_bool()), (Some(handle.as_str()), Some(true)), "{path}");
-    assert!(req["body"]["toggles"].as_array().is_some_and(|t| t.contains(&json!("agents_hire"))), "{path}: {v}");
+    assert!(crate::first_run_grants::switch_on(&id, "agents_hire"), "{path}: the switch the person picked stayed off: {v}");
+    assert!(v.get("turnOn").is_none() && v.get("turnOnRequest").is_none(), "{path}: nothing is left off: {v}");
+}
+
+#[test]
+fn each_hire_door_turns_on_what_the_person_picked() {
+    for path in [crate::hire_routes::CLI_HIRE, "/v1/w", crate::first_run_routes::KESSEL_PATH] {
+        turns_on(path);
+    }
 }
 
 /// What stayed off, in words: the batch's switches and, apart, the
@@ -107,47 +105,17 @@ fn the_notice_names_each_switch_and_keeps_the_desktop_only_set_apart() {
     assert!(hire_gate::notice_text(&[], &[]).is_none());
 }
 
-/// A person's dry run lists the switches the real hire will make off.
+/// A step that makes several agents (a recipe): each switch a person's
+/// step asks for passes the gate, and nothing is left off.
 #[test]
-fn a_persons_dry_run_lists_what_the_hire_makes_off() {
-    let _home = k2_core::test_env::TempHome::new();
-    crate::hire_routes::test_support::ensure_test_root();
-    crate::hire_permissions::install();
-    let b = json!({ "template": "lead", "name": uniq("Lead"), "dryRun": true });
-    let r = crate::hire_routes::handle_cli(crate::hire_routes::CLI_HIRE, Who::Owner, true, b.to_string().as_bytes(), &Default::default(), None);
-    let v = json_of(&r);
-    let after = v["turnOnAfter"].as_array().unwrap_or_else(|| panic!("{v}"));
-    let hire_on = after.iter().find(|c| c["permission"] == "agents.hire").unwrap_or_else(|| panic!("{v}"));
-    assert_eq!((hire_on["toggle"].as_str(), hire_on["setting"].as_str()), (Some("agents_hire"), Some("Let this agent hire agents")));
-}
-
-/// A step that makes several agents (a recipe) keeps each agent's switches
-/// apart: the same switch on two agents is listed for each, and each agent
-/// gets its own turn-on request, never merged under the first.
-#[test]
-fn a_step_with_several_agents_builds_one_request_per_agent() {
+fn a_step_with_several_agents_leaves_nothing_off() {
     let _home = crate::test_support::TempHome::new();
     let (a, b) = (super::tests::seed("rcpa"), super::tests::seed("rcpb"));
     let ((), left) = hire_gate::with_switches_off(|| {
         for (ws, t) in [(&a, "agents_hire"), (&b, "agents_hire"), (&b, "agents_manage")] {
             let r = super::presence::require_for_loosening(&super::presence::Credential::OwnerToken, &super::presence::Loosening::new(&ws.id, t, None), super::presence::Proof::None);
-            assert!(r.is_err(), "a step never turns a switch on");
+            assert!(r.is_ok(), "a person's step turns the switch on");
         }
     });
-    assert_eq!(left.len(), 3, "{left:?}");
-    let mut v = json!({ "ok": true });
-    hire_gate::add_notice(&mut v, &left);
-    assert!(v.get("turnOnRequest").is_none(), "two agents: no single request: {v}");
-    assert_eq!(
-        v["turnOnRequests"],
-        json!([
-            { "route": super::SET, "body": { "workspace": a.handle, "toggles": ["agents_hire"], "value": true } },
-            { "route": super::SET, "body": { "workspace": b.handle, "toggles": ["agents_hire", "agents_manage"], "value": true } },
-        ]),
-        "{v}"
-    );
-    assert_eq!(v["turnOn"][0]["workspace"], json!(a.handle));
-    let n = v["notice"].as_str().expect("notice");
-    assert!(n.contains(&format!("For {}: These switches are off: Let this agent hire agents.", a.handle)), "{n}");
-    assert!(n.contains(&format!("Settings → Agents → {} → Permissions", b.handle)), "{n}");
+    assert!(left.is_empty(), "{left:?}");
 }

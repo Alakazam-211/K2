@@ -1017,6 +1017,32 @@ fn has_word(methods: &str, word: &str) -> bool {
 }
 
 #[cfg(test)]
+mod removed_tests {
+    use super::*;
+
+    /// The steps with no confirm since 0.47.0 are the shell's
+    /// `_vault_confirm_removed` list, word for word, and the shared actions
+    /// keep their confirm only for what Rosson kept.
+    #[test]
+    fn the_removed_steps_are_the_shell_s() {
+        let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cli/src/vault.sh")).unwrap();
+        let start = src.find("_vault_confirm_removed() {").expect("the shell's list");
+        let line = src[start..].lines().find(|l| l.trim_start().starts_with("vault-move|")).expect("the case line");
+        let words: Vec<&str> = line.trim().trim_end_matches(") return 0 ;;").split('|').collect();
+        assert_eq!(words, REMOVED, "k5's REMOVED and the shell's case line differ");
+        assert!(removed("agent-access-on", ""));
+        assert!(removed("node-admin", "nar_1"));
+        assert!(!removed("node-admin", "take-owner:n1"));
+        assert!(removed("compute-trust", "share-switch:byAssign"));
+        assert!(!removed("compute-trust", "share-accept:o1"));
+        assert!(!removed("compute-trust", "seat-end:s1"));
+        for kept in ["reveal", "rekey", "kek-rotate", "restore", "grant-read", "ci-signer", "app-purge", "sew-purge", "confirm-password-change"] {
+            assert!(!removed(kept, "x"), "{kept} keeps its confirm");
+        }
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

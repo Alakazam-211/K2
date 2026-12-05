@@ -409,6 +409,7 @@ fn withdraw(who: &Who, body: &[u8]) -> R<J> {
 
 // ── approve ──────────────────────────────────────────────────────────
 
+#[allow(dead_code)]
 fn vault() -> R<std::sync::Arc<k2_vault::LocalVault>> {
     crate::vault::get().map_err(|e| no(codes::VAULT_CLOSED, 503, format!("the vault isn't open ({}): {}", e.code, e.hint)))
 }

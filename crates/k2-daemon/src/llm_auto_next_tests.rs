@@ -159,48 +159,38 @@ fn auto_next_is_off_by_default_and_nothing_switches() {
     assert_eq!(c["autoNext"]["on"], false, "{c}");
 }
 
+/// 0.47.0 (Rosson 12-05): turning auto-rotate on is the person's click (a
+/// plain confirm in the app), no password: the owner token or an Admin
+/// login turns it on with no token; an agent never, a Member never. Bite:
+/// put the confirm-token check back in `set_auto_next` → the first owner
+/// call answers 403 here.
 #[test]
-fn auto_next_an_agent_cannot_turn_it_on_and_a_person_needs_a_confirm() {
+fn auto_next_an_agent_cannot_turn_it_on_and_a_person_needs_no_password() {
     use k2_core::connect_users::Role;
     let _home = crate::test_support::TempHome::new();
     let _rows = Rows;
     clear_rows();
-    let vault = crate::vault::ensure_test_vault();
-    let on_body = |tok: Option<&str>| match tok {
-        Some(t) => json!({"tool": "claude", "on": true, "confirmToken": t}).to_string(),
-        None => json!({"tool": "claude", "on": true}).to_string(),
-    };
-    // An agent passport (and a K2 terminal): refused, even with a confirm.
-    let tok = vault.confirm.mint(auto_next::CONFIRM_ACTION, Some("claude"), "owner", "local-auth");
-    let (st, v) = call(r::AUTO_NEXT_SET, agent(), &on_body(Some(&tok)));
+    let on_body = json!({"tool": "claude", "on": true}).to_string();
+    // An agent passport (and a K2 terminal): refused.
+    let (st, v) = call(r::AUTO_NEXT_SET, agent(), &on_body);
     assert_eq!((st.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!("owner_only")), "{v}");
     let (st, v) = call(r::AUTO_NEXT, agent(), "");
     assert_eq!((st.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!("owner_only")), "{v}");
     // A Member can't (it presses Next, which is Admin and above).
     let member = login("autonext_member", Role::Member);
-    let (st, v) = call(r::AUTO_NEXT_SET, member, &on_body(None));
+    let (st, v) = call(r::AUTO_NEXT_SET, member, &on_body);
     assert_eq!((st.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!("admin_required")), "{v}");
-    // The owner token alone isn't enough: it needs the person's confirm,
-    // for this action and this tool, minted for this person.
-    let (st, v) = call(r::AUTO_NEXT_SET, Caller::Owner, &on_body(None));
-    assert_eq!(st, "403 Forbidden", "{v}");
-    assert_eq!(v["error"]["code"], "vault_confirm_required");
-    assert_eq!((v["error"]["action"].clone(), v["error"]["secretId"].clone()), (json!(auto_next::CONFIRM_ACTION), json!("claude")));
-    let wrong_tool = vault.confirm.mint(auto_next::CONFIRM_ACTION, Some("codex"), "owner", "local-auth");
-    let wrong_action = vault.confirm.mint("reveal", Some("claude"), "owner", "local-auth");
-    let someone_else = vault.confirm.mint(auto_next::CONFIRM_ACTION, Some("claude"), "connect:pat", "connect-password");
-    for t in [wrong_tool.as_str(), wrong_action.as_str(), someone_else.as_str(), "k2vc_madeup"] {
-        let (st, v) = call(r::AUTO_NEXT_SET, Caller::Owner, &on_body(Some(t)));
-        assert_eq!((st.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{t}: {v}");
-    }
     assert_eq!(with_conn(|c| auto_next::get(c, Tool::Claude)).unwrap(), None, "still off");
-    // The person's own confirm turns it on, once.
-    let mine = vault.confirm.mint(auto_next::CONFIRM_ACTION, Some("claude"), "owner", "local-auth");
-    let (st, v) = call(r::AUTO_NEXT_SET, Caller::Owner, &on_body(Some(&mine)));
+    // The owner token: on with no token at all.
+    let (st, v) = call(r::AUTO_NEXT_SET, Caller::Owner, &on_body);
     assert_eq!(st, "200 OK", "{v}");
     let c = v["tools"].as_array().unwrap().iter().find(|t| t["tool"] == "claude").unwrap().clone();
     assert_eq!((c["on"].clone(), c["by"].clone(), c["byYou"].clone()), (json!(true), json!("owner-token"), json!(true)), "{c}");
     assert_eq!(v["tools"].as_array().unwrap().iter().filter(|t| t["on"] == true).count(), 1, "per tool: {v}");
+    // An Admin login too, with no token (an older client's token is ignored).
+    let admin_on = login("autonext_admin_on", Role::Admin);
+    let (st, v) = call(r::AUTO_NEXT_SET, admin_on, &json!({"tool": "claude", "on": true, "confirmToken": "k2vc_old_client"}).to_string());
+    assert_eq!(st, "200 OK", "{v}");
     // An agent reads that it's on from the list, not who turned it on.
     let (_, l) = call(r::LIST, agent(), "");
     let lc = l["tools"].as_array().unwrap().iter().find(|t| t["tool"] == "claude").unwrap().clone();

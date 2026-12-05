@@ -431,7 +431,7 @@ fn the_usage_line_is_bash_s() {
     let out = rig.run(true, &c);
     assert_eq!(
         (out.code, out.stdout.as_str(), out.stderr.as_str()),
-        (Some(2), "", USAGE)
+        (Some(2), "", common::shell_words(USAGE).as_str())
     );
     rig.read(Side::Bash, false, c.name);
 }

@@ -2602,7 +2602,7 @@ mod tests {
             assert_eq!(
                 retired,
                 Some(Page {
-                    text: crate::shell_words::of("Error: 'who' is retired. Use instead: k2 connections list\n"),
+                    text: crate::shell_words::of("Error: 'who' is retired. Use instead: k2 connections list\n").into(),
                     stderr: true,
                     exit: Exit::Error,
                     lead: None,

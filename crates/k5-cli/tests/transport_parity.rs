@@ -420,7 +420,8 @@ fn the_fold_touches_the_query_only() {
 
 /// `(the line with its seconds as <n>, the seconds)`.
 fn no_answer_secs(line: &str) -> (String, u64) {
-    let tail = " s; run k2 daemon status";
+    let tail = common::shell_words(" s; run k2 daemon status");
+    let tail = tail.as_str();
     let head = line
         .strip_suffix(tail)
         .unwrap_or_else(|| panic!("not a no-answer line: {line:?}"));

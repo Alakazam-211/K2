@@ -148,7 +148,7 @@ fn row(
     if code == 3 {
         let bash_err = String::from_utf8_lossy(&bash_err);
         assert!(
-            bash_err.starts_with(REFUSED_HEAD),
+            bash_err.starts_with(&common::shell_words(REFUSED_HEAD)),
             "{verb} {args:?} {env:?}: bash's refusal: {bash_err}"
         );
         assert_eq!(

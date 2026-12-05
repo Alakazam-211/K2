@@ -2551,10 +2551,10 @@ fn check_install(r: &Rig, c: &Case, want: &[String]) {
 /// `daemon install` in a brand whose shell refuses it (every brand but
 /// k2: the shell's copy downloads from K2's feed, `_k2_feed_guard`): the
 /// shell says its one line, exit 1, and runs and asks nothing; the binary
-/// answers the row itself, from this brand's feed, with the row's exit and
-/// the calls the shell makes in brand k2 (its words are its own, so there
-/// is no shell text to hold them to).
-fn refused_install(r: &Rig, c: &Case, bash: &InstallSeen, want: &[String]) {
+/// answers the row itself and keeps to this brand's own feed: no call it
+/// makes names GitHub, where K2's releases are (the stub serves K2's, so
+/// its answers from its own feed are the daemon family's tests').
+fn refused_install(r: &Rig, c: &Case, bash: &InstallSeen, _want: &[String]) {
     assert_eq!(
         (bash.0, bash.1.as_str(), bash.2.as_str()),
         (Some(1), "", format!("{SHELL_FEED_REFUSAL}\n").as_str()),
@@ -2572,8 +2572,18 @@ fn refused_install(r: &Rig, c: &Case, bash: &InstallSeen, want: &[String]) {
             "{}: {side:?} handed it to the shell",
             c.name
         );
-        assert_eq!(out.code, Some(c.code), "{}: {side:?}'s exit: {out:?}", c.name);
-        assert_eq!(install_calls(r, c.name), want, "{}: {side:?}'s calls", c.name);
+        assert_ne!(
+            out.stderr,
+            format!("{SHELL_FEED_REFUSAL}\n"),
+            "{}: {side:?} gave the shell's refusal",
+            c.name
+        );
+        let calls = install_calls(r, c.name);
+        assert!(
+            calls.iter().all(|call| !call.contains("github.com")),
+            "{}: {side:?} asked GitHub: {calls:?}",
+            c.name
+        );
         assert_no_scratch(r, c.name);
     }
 }

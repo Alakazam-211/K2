@@ -361,9 +361,9 @@ fn a_member_is_refused_and_a_foreign_agent_sees_no_app() {
 
 // ── S1: the owner's card and its apply ───────────────────────────────
 
+/// The owner's Approve: no confirm since 0.47.0 (the role decides).
 pub(super) fn approve(req: &str) -> (u16, J) {
-    let tok = super::egress_routes::test_seams::vault_handle().confirm.mint(super::approvals::CONFIRM_ACTION, Some(req), "owner", "local-auth");
-    call("/cli/app/approve", &Who::Owner, json!({ "request": req, "confirmToken": tok }))
+    call("/cli/app/approve", &Who::Owner, json!({ "request": req }))
 }
 
 pub(super) fn ask(f: &Fx) -> (u16, J) {
@@ -516,10 +516,10 @@ fn a_waiting_request_of_a_is_withdrawn_and_a_hears() {
     assert_eq!(notes_for(&f.b).len(), 1);
 }
 
-/// T1.5: the owner token alone holds; a reused or foreign confirm is
-/// refused; a fresh one applies. A passport never approves.
+/// T1.5 (0.47.0): the owner's Approve applies with no confirm; an agent's
+/// passport or a Member never approves, even holding a real confirm token.
 #[test]
-fn the_card_needs_a_fresh_confirm_and_never_a_passport() {
+fn the_card_takes_a_persons_click_and_never_a_passport() {
     let f = fx("t15");
     let (st, v) = ask(&f);
     assert_eq!((st, v["status"].as_str()), (202, Some("held")), "{v}");
@@ -529,27 +529,20 @@ fn the_card_needs_a_fresh_confirm_and_never_a_passport() {
     // Asking again answers the same card.
     let (st, v2) = ask(&f);
     assert_eq!((st, req_id(&v2), v2["already"].as_bool()), (202, req.clone(), Some(true)), "{v2}");
-    let (st, v) = call("/cli/app/approve", &Who::Owner, json!({ "request": req }));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
     for who in [agent(&f.a), agent(&f.b), Who::Login { username: "mo".into(), role: Role::Member }] {
         let tok = super::egress_routes::test_seams::vault_handle().confirm.mint(super::approvals::CONFIRM_ACTION, Some(&req), "owner", "local-auth");
         let (st, v) = call("/cli/app/approve", &who, json!({ "request": req, "confirmToken": tok }));
         assert_eq!((st, code(&v)), (403, "owner_only"), "{who:?}: {v}");
     }
-    // An Admin approves since 0.46.13, but only with its own confirm: the
-    // owner's is refused.
-    let tok = super::egress_routes::test_seams::vault_handle().confirm.mint(super::approvals::CONFIRM_ACTION, Some(&req), "owner", "local-auth");
-    let (st, v) = call("/cli/app/approve", &Who::Login { username: "ad".into(), role: Role::Admin }, json!({ "request": req, "confirmToken": tok }));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "an admin with the owner's confirm: {v}");
-    let tok = super::egress_routes::test_seams::vault_handle().confirm.mint(super::approvals::CONFIRM_ACTION, Some("w_other"), "owner", "local-auth");
-    let (st, v) = call("/cli/app/approve", &Who::Owner, json!({ "request": req, "confirmToken": tok }));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "a confirm for another request: {v}");
     assert_eq!(app_row(&f.app).owner_workspace, f.a, "nothing moved");
-    let tok = super::egress_routes::test_seams::vault_handle().confirm.mint(super::approvals::CONFIRM_ACTION, Some(&req), "owner", "local-auth");
-    let (st, v) = call("/cli/app/approve", &Who::Owner, json!({ "request": req, "confirmToken": tok }));
+    assert_eq!(handover_row(&hid).state, "held");
+    // The owner's Approve, no confirm (bite: put the token check back in
+    // `approvals::approve` and this is refused).
+    let (st, v) = call("/cli/app/approve", &Who::Owner, json!({ "request": req }));
     assert_eq!(st, 200, "{v}");
-    let (st, v) = call("/cli/app/approve", &Who::Owner, json!({ "request": req, "confirmToken": tok }));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "a confirm works once: {v}");
+    // Decided is decided: a second Approve applies nothing.
+    let (st, v) = call("/cli/app/approve", &Who::Owner, json!({ "request": req }));
+    assert!(st >= 400, "a second Approve is refused: {st} {v}");
     let h = handover_row(&hid);
     assert_eq!((h.state.as_str(), h.steps_done), ("applied", 7), "{h:?}");
     assert!(h.window_until.unwrap() > k2_core::deploy::now() + 71 * 3600, "a 72 h window");
@@ -643,11 +636,15 @@ fn the_switch_turns_the_handover_off_or_back_to_legacy() {
     super::handover::set_test_mode(Some(super::handover::Mode::Legacy));
     let (st, v) = plan(&f, &Who::Owner);
     assert_eq!(st, 404, "{v}");
+    // An Admin is still refused in legacy mode.
+    let (st, v) = call("/cli/app/handover", &Who::Login { username: "ad".into(), role: Role::Admin }, json!({ "app": f.app, "to": f.b }));
+    assert_eq!((st, code(&v)), (403, "owner_only"), "{v}");
+    assert_eq!(app_row(&f.app).owner_workspace, f.a);
     let (st, v) = ask(&f);
     super::handover::set_test_mode(None);
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "legacy: 0.46.4's guarded move, the owner in person: {v}");
-    assert_eq!(v["error"]["action"], super::handover_guard::CONFIRM_ACTION, "{v}");
-    assert_eq!(app_row(&f.app).owner_workspace, f.a);
+    // Legacy: 0.46.4's direct move, by the owner's role (0.47.0: no confirm).
+    assert_eq!(st, 200, "legacy: the owner's direct move: {v}");
+    assert_eq!(app_row(&f.app).owner_workspace, f.b);
 }
 
 // ── S2: A offers, B accepts, the owner's card ────────────────────────

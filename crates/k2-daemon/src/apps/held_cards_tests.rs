@@ -81,12 +81,12 @@ fn every_held_request_of_an_agent_gets_a_card_with_cards_off_and_says_who_it_wen
     let where_ = c["where"].as_str().expect("where");
     assert!(where_.contains(&format!("permission card {id} is on {}'s Thread", ws.handle)), "{where_}");
     assert!(where_.contains("sent to every owner and admin") && where_.contains("pass --assign <login> to send it to one"), "{where_}");
-    // The standard card: Allow / Deny, the App Approvals confirm bound to
-    // this request.
+    // The standard card: Allow / Deny, a click (0.47.0: the approver's role
+    // decides, no confirm).
     let card = card_id(&out);
     let vw = crate::permission::actions::held::tests::view(&ws, &card);
     assert_eq!(vw["requestId"], id.as_str());
-    assert_eq!(vw["proof"], json!({ "kind": "confirm", "action": "app-approve", "secretId": id }));
+    assert_eq!(vw["proof"]["kind"], json!("click"), "{vw}");
     assert_eq!(vw["whatChanges"], format!("Approve {}'s held App request {id}.", ws.handle));
 
     // Asked again: the same card, nothing new.
@@ -349,9 +349,6 @@ fn the_card_approves_exactly_the_request_it_was_raised_for() {
     let other = app_request(&ws, app_reqs::KIND_DB_RAW);
     let card = card_id(&enrich(&agent(&ws), &id));
 
-    // A confirm for another request never approves this one.
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": app_token(&other, "owner") }));
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{a}");
     // The request swapped behind the card (its stored value rewritten):
     // stale at the click, neither request moves.
     {
@@ -365,7 +362,7 @@ fn the_card_approves_exactly_the_request_it_was_raised_for() {
             .expect("swap");
         assert_eq!(n, 1);
     }
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": app_token(&other, "owner") }));
+    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(row(&id).state, RequestState::Stale, "the words it was asked on changed");
     assert_eq!((app_status(&id).status.as_str(), app_status(&other).status.as_str()), (app_reqs::STATUS_PENDING, app_reqs::STATUS_PENDING));

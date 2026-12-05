@@ -1,5 +1,5 @@
-//! `/cli/app/pairing*` in process (S3): the owner in person with a fresh
-//! confirm sets the phone apps (values checked first), the App's agent
+//! `/cli/app/pairing*` in process (S3): the owner sets the phone apps
+//! (values checked first; 0.47.0: the role decides, no confirm), the App's agent
 //! reads and turns off, the log follows the App-user switch, the check
 //! maps a fake fetcher's answers, an App's removal takes its config.
 
@@ -59,45 +59,37 @@ fn set_body(f: &Fx) -> J {
 }
 
 #[test]
-fn only_the_owner_in_person_with_a_fresh_confirm_sets_the_phone_apps() {
+fn only_the_owner_sets_the_phone_apps_and_never_an_agent() {
     let f = fx("oset");
     let vault = crate::vault::ensure_test_vault();
     switches(&f.ws, true, true);
+    // An agent (even holding a real confirm token), an Admin, a shell tab.
+    let tok = vault.confirm.mint(super::super::CONFIRM_ACTION, Some(&f.app), "owner", "local-auth");
     for who in [agent(&f.ws), login(Role::Admin), Who::Shell { project_id: f.ws.clone(), session_id: "s".into() }] {
-        let (st, v) = post(SET, &who, set_body(&f));
+        let mut b = set_body(&f);
+        b["confirmToken"] = json!(tok);
+        let (st, v) = post(SET, &who, b);
         assert_eq!((st, code(&v)), (403, "owner_only"), "{who:?}: {v}");
     }
-    let (st, v) = post(SET, &Who::Owner, set_body(&f));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
-    assert_eq!(v["error"]["serviceId"], f.app.as_str());
-    assert_eq!(v["error"]["action"], super::super::CONFIRM_ACTION);
-    // A bad value is refused before the confirm is spent, naming the field.
-    let tok = vault.confirm.mint(super::super::CONFIRM_ACTION, Some(&f.app), "owner", "local-auth");
+    // A bad value is refused, naming the field.
     let mut bad = set_body(&f);
     bad["ios"] = json!(["not-an-app-id"]);
-    bad["confirmToken"] = json!(tok);
     let (st, v) = post(SET, &Who::Owner, bad);
     assert_eq!((st, code(&v)), (400, "usage"), "{v}");
     assert!(v["error"]["hint"].as_str().expect("hint").starts_with("ios"), "{v}");
     // A host that isn't the App's.
     let mut bad = set_body(&f);
     bad["hosts"] = json!(["jobs.example.com"]);
-    bad["confirmToken"] = json!(tok);
     let (st, v) = post(SET, &Who::Owner, bad);
     assert_eq!((st, code(&v)), (400, "usage"), "{v}");
     assert_eq!(v["error"]["hosts"], json!([format!("{}.box.k2.dev", f.app_id)]));
-    // A confirm for another App doesn't open this one.
-    let other = vault.confirm.mint(super::super::CONFIRM_ACTION, Some(&f.other_app), "owner", "local-auth");
-    let mut b = set_body(&f);
-    b["confirmToken"] = json!(other);
-    let (st, v) = post(SET, &Who::Owner, b);
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
     // An outstanding code dies when the phone apps change.
     let (pass, _) = pass_for("dana", &f.app);
     let (_, started) = start_call(&pass, json!({}));
     let outstanding = started["code"].as_str().expect("code").to_string();
-    let mut b = set_body(&f);
-    b["confirmToken"] = json!(tok);
+    // The owner token, no confirm (bite: put the token check back in
+    // `fresh_confirm` and this answers 403).
+    let b = set_body(&f);
     let (st, v) = post(SET, &Who::Owner, b.clone());
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["state"], "on");
@@ -107,8 +99,9 @@ fn only_the_owner_in_person_with_a_fresh_confirm_sets_the_phone_apps() {
     assert!(warnings.iter().any(|w| w.as_str().is_some_and(|w| w.contains("apple-app-site-association"))), "{v}");
     assert!(warnings.iter().any(|w| w.as_str().is_some_and(|w| w.contains("week"))), "the ids changed: {v}");
     assert_eq!(store::check(&outstanding, &f.app).err(), Some(store::Refused::Unknown));
-    let (st, v) = post(SET, &Who::Owner, b);
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "a confirm works once: {v}");
+    // Again, as an Owner login: nothing to spend.
+    let (st, v) = post(SET, &login(Role::Owner), b);
+    assert_eq!(st, 200, "{v}");
     // The link files now name the new apps on the App's host.
     let set = super::super::links::get(&f.app_id).expect("snapshot");
     assert_eq!(set.ios, ["TEAM123456.com.jobs.app"]);
@@ -121,15 +114,12 @@ fn a_desktop_only_app_turns_pairing_on_with_no_phone_app_and_pairs_by_a_typed_co
     // Start from an App that never set pairing up (fx turns it on with an iOS id).
     assert_eq!(store::purge_app(&f.app).expect("purge"), 1);
     super::super::refresh_links(&f.app);
-    let vault = crate::vault::ensure_test_vault();
-    let tok = || vault.confirm.mint(super::super::CONFIRM_ACTION, Some(&f.app), "owner", "local-auth");
     let hint = |v: &J| v["error"]["hint"].as_str().unwrap_or_else(|| panic!("hint: {v}")).to_string();
     // Leaving the ids out is still refused, and says how to say "desktop only".
-    let (st, v) = post(SET, &Who::Owner, json!({"app": f.app, "confirmToken": tok()}));
+    let (st, v) = post(SET, &Who::Owner, json!({"app": f.app}));
     assert_eq!((st, code(&v)), (400, "usage"), "{v}");
     assert!(hint(&v).contains("desktopOnly: true"), "{v}");
-    // Every other value is still checked, before the confirm is spent.
-    let t = tok();
+    // Every other value is still checked.
     for (bad, field) in [
         (json!({"desktopOnly": true, "ios": ["TEAM123456.com.jobs.app"]}), "desktopOnly"),
         (json!({"desktopOnly": true, "android": [{"package": "com.jobs.app", "sha256": [FPR]}]}), "desktopOnly"),
@@ -140,21 +130,16 @@ fn a_desktop_only_app_turns_pairing_on_with_no_phone_app_and_pairs_by_a_typed_co
     ] {
         let mut b = bad.clone();
         b["app"] = json!(f.app);
-        b["confirmToken"] = json!(t);
         let (st, v) = post(SET, &Who::Owner, b);
         assert_eq!((st, code(&v)), (400, "usage"), "{bad}: {v}");
         assert!(hint(&v).starts_with(field), "{bad}: {v}");
     }
-    // Still the owner in person, with a fresh confirm.
+    // Still the owner's (0.47.0: no confirm), never an agent's.
     let body = json!({"app": f.app, "desktopOnly": true, "nativeOrigins": ["tauri://localhost"]});
     switches(&f.ws, true, true);
     let (st, v) = post(SET, &agent(&f.ws), body.clone());
     assert_eq!((st, code(&v)), (403, "owner_only"), "{v}");
-    let (st, v) = post(SET, &Who::Owner, body.clone());
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
-    let mut b = body.clone();
-    b["confirmToken"] = json!(t);
-    let (st, v) = post(SET, &Who::Owner, b);
+    let (st, v) = post(SET, &Who::Owner, body);
     assert_eq!(st, 200, "{v}");
     assert_eq!((v["state"].as_str(), v["desktopOnly"].as_bool()), (Some("on"), Some(true)), "{v}");
     assert_eq!((v["ios"].clone(), v["android"].clone()), (json!([]), json!([])), "{v}");

@@ -1,7 +1,7 @@
 //! App-governed Spaces S1/S6 routes in process: only a person turns a chat
-//! key on or widens it (the owner in person, an Admin within the
-//! defaults), always with a fresh confirm bound to the App; narrowing and
-//! revoke need no confirm and the App's own agent may; host, the home
+//! key on or widens it (the owner, an Admin within the defaults; since
+//! 0.47.0 the person's role decides, no confirm); narrowing and revoke
+//! need no confirm and the App's own agent may; host, the home
 //! client, a Sew without the flag are refused before a confirm is spent;
 //! the home client can never be a keyed App.
 
@@ -76,7 +76,7 @@ fn on_body(f: &Fx) -> J {
 }
 
 #[test]
-fn turning_a_key_on_needs_the_owner_in_person_and_a_fresh_confirm() {
+fn turning_a_key_on_needs_the_owner_and_never_an_agent() {
     let f = fx("on", false);
     let vault = crate::vault::ensure_test_vault();
     build_switch(&f.ws, true);
@@ -100,15 +100,16 @@ fn turning_a_key_on_needs_the_owner_in_person_and_a_fresh_confirm() {
     assert_eq!((st, code(&v)), (409, "sew_feature_missing"), "{v}");
     assert_eq!(v["error"]["feature"], "app_governed_spaces");
     k2_core::tool_hook::note_features_for_tests(&["app_governed_spaces"]).unwrap();
-    // The owner token alone isn't a person (agents can read it).
-    let (st, v) = set(&Who::Owner, on_body(&f));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
-    assert_eq!((v["error"]["serviceId"].as_str(), v["error"]["action"].as_str()), (Some(f.app.as_str()), Some(CONFIRM_ACTION)));
-    // Bad values are refused before the confirm is spent.
+    // An agent stays refused even holding a real confirm token.
     let tok = vault.confirm.mint(CONFIRM_ACTION, Some(&f.app), "owner", "local-auth");
+    let mut b = on_body(&f);
+    b["confirmToken"] = json!(tok);
+    let (st, v) = set(&agent(&f.ws), b);
+    assert_eq!((st, code(&v)), (403, "owner_only"), "an agent's passport, token or not: {v}");
+    assert_eq!(ck::get(&f.app).unwrap(), None, "nothing written");
+    // Bad values are refused.
     let mut bad = on_body(&f);
     bad["caps"] = json!(["files:read"]);
-    bad["confirmToken"] = json!(tok);
     let (st, v) = set(&Who::Owner, bad);
     assert_eq!((st, code(&v)), (400, "usage"), "{v}");
     let mut bad = on_body(&f);
@@ -117,29 +118,18 @@ fn turning_a_key_on_needs_the_owner_in_person_and_a_fresh_confirm() {
     assert_eq!((st, code(&v)), (400, "usage"), "{v}");
     let (st, v) = set(&Who::Owner, json!({ "app": f.app }));
     assert_eq!((st, code(&v)), (400, "usage"), "a manifest without chat caps: name them: {v}");
-    // A confirm bound to another App opens nothing here.
-    let wrong = vault.confirm.mint(CONFIRM_ACTION, Some(&f.other), "owner", "local-auth");
-    let mut b = on_body(&f);
-    b["confirmToken"] = json!(wrong);
-    let (st, v) = set(&Who::Owner, b);
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
-    // The owner in person: on, with the defaults for what wasn't named.
-    let mut b = on_body(&f);
-    b["confirmToken"] = json!(tok);
-    let (st, v) = set(&Who::Owner, b.clone());
+    // The owner, no confirm (0.47.0; bite: put the token check back in
+    // `fresh_confirm` and this answers 403): on, with the defaults for what
+    // wasn't named.
+    let (st, v) = set(&Who::Owner, on_body(&f));
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["widened"], true);
     assert_eq!(
         (v["key"]["enabled"].clone(), v["key"]["caps"].clone(), v["key"]["maxLevel"].clone(), v["key"]["uploads"].clone(), v["key"]["maxMembers"].clone()),
         (json!(true), json!(["chat:read", "chat:post", "voice:join"]), json!("moderator"), json!(true), json!(500))
     );
-    // A confirm works once: widening again needs a new one.
-    b["maxLevel"] = json!("admin");
-    let (st, v) = set(&Who::Owner, b);
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
-    // An Owner login, in person: admin level.
-    let otok = vault.confirm.mint(CONFIRM_ACTION, Some(&f.app), "connect:ada", "connect-password");
-    let (st, v) = set(&login(Role::Owner), json!({ "app": f.app, "maxLevel": "admin", "confirmToken": otok }));
+    // An Owner login widens it again, no confirm either: admin level.
+    let (st, v) = set(&login(Role::Owner), json!({ "app": f.app, "maxLevel": "admin" }));
     assert_eq!((st, v["key"]["maxLevel"].as_str()), (200, Some("admin")), "{v}");
     let (st, v) = call(KEY, &agent(&f.ws), false, json!({}), &[("app", &f.app)]);
     assert_eq!((st, v["key"]["maxLevel"].as_str()), (200, Some("admin")), "its own agent reads it: {v}");

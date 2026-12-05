@@ -729,9 +729,11 @@ fn assert_refused(app: &str, to: &str, want: &str) -> J {
 /// passes its own confirm; the owner token alone, a confirm bound to
 /// another App, a spent confirm and anyone but the owner are refused.
 #[test]
-fn handover_needs_the_owner_in_person() {
+fn handover_needs_the_owner() {
     // 0.46.4's guard is the K2_APP_HANDOVER=legacy path from 0.46.5 on
-    // (the full handover: handover_tests).
+    // (the full handover: handover_tests). 0.47.0 (Rosson 12-05): the
+    // owner's role decides, no confirm; an Admin, an agent or a K2 terminal
+    // is refused even holding a real confirm token.
     super::handover::set_test_mode(Some(super::handover::Mode::Legacy));
     let f = fx("person");
     stamp_label(&f.a1, &f.a);
@@ -741,26 +743,16 @@ fn handover_needs_the_owner_in_person() {
         let (st, v) = call("/cli/app/handover", &who, json!({ "app": f.a1, "to": f.b, "confirmToken": confirm(&f.a1, "owner") }));
         assert_eq!((st, code(&v)), (403, "owner_only"), "{who:?}: {v}");
     }
-    let (st, v) = call("/cli/app/handover", &Who::Owner, json!({ "app": f.a1, "to": f.b }));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "the owner token alone: {v}");
-    let (st, v) = call("/cli/app/handover", &Who::Owner, json!({ "app": f.a1, "to": f.b, "confirmToken": confirm(&f.a2, "owner") }));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "bound to another App: {v}");
-    let (st, v) = call("/cli/app/handover", &Who::Owner, json!({ "app": f.a1, "to": f.b, "confirmToken": confirm(&f.a1, "connect:rosson") }));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "another person's confirm: {v}");
-    let (st, v) = call("/cli/app/handover", &Who::Owner, json!({ "app": f.a1, "to": f.b, "confirmToken": "k2vc_made_up" }));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
     assert_eq!(snapshot(&f.a1).0, f.a, "nothing moved yet");
 
-    let tok = confirm(&f.a1, "owner");
-    let (st, v) = call("/cli/app/handover", &Who::Owner, json!({ "app": f.a1, "to": f.b, "confirmToken": tok }));
+    // The owner token, no confirm (bite: put the token check back in
+    // `handover_guard::take_confirm` and this answers 403).
+    let (st, v) = call("/cli/app/handover", &Who::Owner, json!({ "app": f.a1, "to": f.b }));
     assert_eq!(st, 200, "{v}");
     assert_eq!(snapshot(&f.a1), (f.b.clone(), store::STATE_STOPPED.to_string(), f.b.clone(), Some(f.b.clone())));
-    // Back again with the same token: a confirm works once.
-    let (st, v) = call("/cli/app/handover", &Who::Owner, json!({ "app": f.a1, "to": f.a, "confirmToken": tok }));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
-    // An Owner login with its own stamp.
+    // An Owner login hands it back, no confirm either.
     let rosson = Who::Login { username: "rosson".into(), role: Role::Owner };
-    let (st, v) = call("/cli/app/handover", &rosson, json!({ "app": f.a1, "to": f.a, "confirmToken": confirm(&f.a1, "connect:rosson") }));
+    let (st, v) = call("/cli/app/handover", &rosson, json!({ "app": f.a1, "to": f.a }));
     assert_eq!(st, 200, "{v}");
     assert_eq!(row(&f.a1).owner_workspace, f.a);
 }

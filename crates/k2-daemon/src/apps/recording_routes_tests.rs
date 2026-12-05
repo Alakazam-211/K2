@@ -88,8 +88,9 @@ fn a_sew_without_app_recording_takes_nothing() {
 
 /// Rosson's answer 3, PRD §8 K-c: `required` and `server_read` go on for
 /// the owner only. An agent (its own App, both switches on) gets
-/// `owner_only` naming the card; an Admin login gets `owner_only`; the owner
-/// without a confirm `vault_confirm_required`. Nothing is stored for any.
+/// `owner_only` naming the card; an Admin login gets `owner_only`; nothing is
+/// stored for them. The owner turns them on with no confirm (0.47.0: the
+/// role decides).
 #[test]
 fn only_the_owner_turns_required_or_server_read_on() {
     let f = fx("own", &ALL);
@@ -100,11 +101,17 @@ fn only_the_owner_turns_required_or_server_read_on() {
         assert!(v["error"]["hint"].as_str().unwrap().contains("k2 permission request apps.recording app=jobs"), "{v}");
         let (s, v) = call(SET, &Who::Login { username: "ada".into(), role: Role::Admin }, true, body.clone(), &[]);
         assert_eq!((s, code(&v)), (403, "owner_only"), "an Admin never: {v}");
-        let (s, v) = call(SET, &Who::Owner, true, body, &[]);
-        assert_eq!((s, code(&v)), (403, "vault_confirm_required"), "{v}");
     }
     let (_, v) = call(READ, &Who::Owner, false, json!({}), &[("app", &f.app)]);
     assert_eq!(v["recording"], json!({}), "nothing stored: {v}");
+    // The owner, no confirm (bite: put the token check back in
+    // `fresh_confirm` and this answers 403).
+    let (s, v) = call(SET, &Who::Owner, true, json!({ "app": f.app, "serverRead": true }), &[]);
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["recording"]["server_read"], json!(true), "{v}");
+    let (s, v) = call(SET, &Who::Owner, true, json!({ "app": f.app, "required": true }), &[]);
+    assert_eq!(s, 200, "{v}");
+    assert_eq!(v["recording"]["required"], json!(true), "{v}");
 }
 
 /// The App's own agent narrows (start level none, required and server_read

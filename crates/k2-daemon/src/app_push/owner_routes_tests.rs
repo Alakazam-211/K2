@@ -132,57 +132,49 @@ fn apns_body(app: &str) -> J {
 }
 
 #[test]
-fn only_the_owner_in_person_with_a_fresh_confirm_sets_keys() {
+fn only_the_owner_sets_keys_and_never_an_agent() {
+    // 0.47.0 (Rosson 12-05): the owner's role decides; no confirm. Bite: put
+    // the token check back in `fresh_confirm` and the owner's set is 403.
     let f = fx("keys");
     let vault = crate::vault::ensure_test_vault();
     switches(&f.ws, true, true);
-    // An agent (even at switch 2), an Admin and a shell tab: owner_only.
+    // An agent (even at switch 2, even holding a real confirm token), an
+    // Admin and a shell tab: owner_only.
+    let tok = vault.confirm.mint(super::super::creds::CONFIRM_ACTION, Some(&f.app), "owner", "local-auth");
     for who in [agent(&f.ws), login(Role::Admin), Who::Shell { project_id: f.ws.clone(), session_id: "s".into() }] {
-        let (st, v, _) = post(CREDENTIALS, &who, apns_body(&f.app));
+        let mut b = apns_body(&f.app);
+        b["confirmToken"] = json!(tok);
+        let (st, v, _) = post(CREDENTIALS, &who, b);
         assert_eq!((st, code(&v)), (403, "owner_only"), "{who:?}: {v}");
     }
-    // The owner token without a confirm: asked for one, bound to this App.
-    let (st, v, raw) = post(CREDENTIALS, &Who::Owner, apns_body(&f.app));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
-    assert_eq!(v["error"]["serviceId"], f.app.as_str());
-    assert!(!raw.contains("PRIVATE KEY"), "{raw}");
-    // A bad key is refused before the confirm is spent.
-    let tok = vault.confirm.mint(super::super::creds::CONFIRM_ACTION, Some(&f.app), "owner", "local-auth");
+    assert!(super::super::creds::load_apns(&f.app).is_err(), "nothing set");
+    // A bad key is refused.
     let mut bad = apns_body(&f.app);
     bad["apns"]["keyId"] = json!("short");
-    bad["confirmToken"] = json!(tok);
     let (st, v, _) = post(CREDENTIALS, &Who::Owner, bad);
     assert_eq!((st, code(&v)), (400, "usage"), "{v}");
-    // A confirm minted for another App doesn't open this one.
-    let other = vault.confirm.mint(super::super::creds::CONFIRM_ACTION, Some(&f.other_app), "owner", "local-auth");
-    let mut b = apns_body(&f.app);
-    b["confirmToken"] = json!(other);
-    let (st, v, _) = post(CREDENTIALS, &Who::Owner, b);
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
-    // The unspent confirm from above works once.
-    let mut b = apns_body(&f.app);
-    b["confirmToken"] = json!(tok);
-    let (st, v, raw) = post(CREDENTIALS, &Who::Owner, b.clone());
+    // The owner token, no confirm: set, and never the key in the answer.
+    let (st, v, raw) = post(CREDENTIALS, &Who::Owner, apns_body(&f.app));
     assert_eq!(st, 200, "{v}");
     assert!(!raw.contains("PRIVATE KEY") && !raw.contains("MIG"), "never the key: {raw}");
     assert_eq!(v["apns"]["keyId"], "ABC123DEFG");
     assert_eq!(v["apns"]["bundleId"], "com.example.app");
     assert_eq!(v["fcm"], J::Null);
-    let (st, v, _) = post(CREDENTIALS, &Who::Owner, b);
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "a confirm works once: {v}");
     assert!(super::super::creds::load_apns(&f.app).is_ok());
+    // An Owner login sets them too, as often as it likes.
+    let (st, v, _) = post(CREDENTIALS, &login(Role::Owner), apns_body(&f.app));
+    assert_eq!(st, 200, "{v}");
     // Nothing to set is usage.
     let (st, v, _) = post(CREDENTIALS, &Who::Owner, json!({"app": f.app}));
     assert_eq!((st, code(&v)), (400, "usage"), "{v}");
 }
 
 #[test]
-fn removing_keys_needs_the_same_confirm_and_status_shows_metadata_only() {
+fn removing_keys_is_the_owners_and_status_shows_metadata_only() {
     let f = fx("rmkeys");
-    let vault = crate::vault::ensure_test_vault();
-    let mut b = apns_body(&f.app);
-    b["confirmToken"] = json!(vault.confirm.mint(super::super::creds::CONFIRM_ACTION, Some(&f.app), "owner", "local-auth"));
-    let (st, v, _) = post(CREDENTIALS, &Who::Owner, b);
+    // The keys are stored in the vault: open the test vault.
+    crate::vault::ensure_test_vault();
+    let (st, v, _) = post(CREDENTIALS, &Who::Owner, apns_body(&f.app));
     assert_eq!(st, 200, "{v}");
     // Status: the owner, an Admin, and the App's own agent at switch 1.
     switches(&f.ws, false, false);
@@ -199,16 +191,16 @@ fn removing_keys_needs_the_same_confirm_and_status_shows_metadata_only() {
     }
     let (st, v, _) = get(STATUS, &agent(&f.other_ws), &[("app", &f.app)]);
     assert_eq!(st, 404, "{v}");
-    // Remove: agent refused, owner needs a confirm.
+    // Remove: an agent or an Admin refused; the owner, no confirm (0.47.0).
     switches(&f.ws, true, true);
-    let (st, v, _) = post(CREDENTIALS_REMOVE, &agent(&f.ws), json!({"app": f.app, "platform": "apns"}));
-    assert_eq!((st, code(&v)), (403, "owner_only"), "{v}");
-    let (st, v, _) = post(CREDENTIALS_REMOVE, &Who::Owner, json!({"app": f.app, "platform": "apns"}));
-    assert_eq!((st, code(&v)), (403, "vault_confirm_required"), "{v}");
+    for who in [agent(&f.ws), login(Role::Admin)] {
+        let (st, v, _) = post(CREDENTIALS_REMOVE, &who, json!({"app": f.app, "platform": "apns"}));
+        assert_eq!((st, code(&v)), (403, "owner_only"), "{who:?}: {v}");
+    }
+    assert!(super::super::creds::load_apns(&f.app).is_ok(), "still set");
     let (st, v, _) = post(CREDENTIALS_REMOVE, &Who::Owner, json!({"app": f.app, "platform": "web"}));
     assert_eq!((st, code(&v)), (400, "usage"), "{v}");
-    let tok = vault.confirm.mint(super::super::creds::CONFIRM_ACTION, Some(&f.app), "owner", "local-auth");
-    let (st, v, _) = post(CREDENTIALS_REMOVE, &Who::Owner, json!({"app": f.app, "platform": "all", "confirmToken": tok}));
+    let (st, v, _) = post(CREDENTIALS_REMOVE, &Who::Owner, json!({"app": f.app, "platform": "all"}));
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["removed"], json!(["apns"]));
     assert_eq!(v["apns"], J::Null);

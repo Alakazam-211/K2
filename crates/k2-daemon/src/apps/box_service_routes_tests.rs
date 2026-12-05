@@ -1,6 +1,6 @@
 //! `/cli/app/box-service*` (0.46.0): who may propose and revoke, approval
-//! through the one held-request flow (the owner in person, a confirm bound
-//! to the request), the deny-list, presets read from Sew's config, and the
+//! through the one held-request flow (an Owner or Admin's click since
+//! 0.47.0; never an agent), the deny-list, presets read from Sew's config, and the
 //! forwards and env a start renders.
 
 use k2_core::deploy::store;
@@ -71,9 +71,9 @@ fn get(path: &str, who: &Who, q: &[(&str, &str)]) -> Result<J, (u16, &'static st
     handle(path, who, b"", &p).map_err(|r| (r.status, r.code, r.hint))
 }
 
+/// The owner's Approve: no confirm since 0.47.0 (the role decides).
 fn approve(id: &str) -> J {
-    let tok = vault_seams::vault_handle().confirm.mint(approvals::CONFIRM_ACTION, Some(id), "owner", "local-auth");
-    call("/cli/app/approve", &Who::Owner, json!({"request": id, "confirmToken": tok})).unwrap()
+    call("/cli/app/approve", &Who::Owner, json!({"request": id})).unwrap()
 }
 
 #[test]
@@ -101,13 +101,13 @@ fn an_agent_asks_the_owner_approves_in_person_and_revoke_is_immediate() {
 
     // Another workspace's agent doesn't see the App; an agent never approves.
     assert_eq!(get("/cli/app/box-service", &agent(&f.ws_b), &[("app", "hearth")]).unwrap_err().0, 404);
+    // Even with a real confirm token, an agent's passport is refused.
     let tok = vault_seams::vault_handle().confirm.mint(approvals::CONFIRM_ACTION, Some(&id), "owner", "local-auth");
     let e = call("/cli/app/approve", &a, json!({"request": id, "confirmToken": tok})).unwrap_err();
     assert_eq!(e.1, "owner_only");
-    let e = call("/cli/app/approve", &Who::Owner, json!({"request": id})).unwrap_err();
-    assert_eq!(e.1, "vault_confirm_required", "the owner token alone is not an approval");
+    assert_eq!(allowed_ports("hearth"), Vec::<u16>::new(), "nothing opened by the refusal");
 
-    // The owner, confirmed.
+    // The owner's Approve, no confirm (0.47.0).
     let r = approve(&id);
     assert_eq!(r["request"]["status"], "approved", "{r}");
     assert_eq!(r["request"]["services"][0]["name"], "sew-api");

@@ -1114,7 +1114,7 @@ pub(crate) mod tests {
 
     fn mint(action: &str, id: &str, stamp: &str) -> String {
         let v = crate::compute_admin::test_seams::vault_handle();
-        v.confirm.mint(action, Some(id), stamp, "vault-password")
+        v.confirm.mint(action, Some(id), stamp, "connect-password")
     }
 
     pub(crate) struct Env {
@@ -1202,26 +1202,14 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_secret_needs_a_confirm_bound_to_the_source_id() {
+    fn a_secret_binds_on_a_persons_approve_with_no_confirm() {
+        // 0.47.0 (Rosson 12-05): a person's role decides (bite: put the
+        // token check back in `take_confirm` and this answers 403).
         let _e = env();
         let id = insert_source("deploys", "proposed", Some("VERCEL_RO"), false, "admin");
         let p = call("/cli/sources/pending", &admin(), json!({})).unwrap();
-        assert_eq!(p["sources"][0]["approval"], "needs_confirm");
         assert_eq!(p["sources"][0]["id"], id.as_str());
-        let e = call("/cli/sources/approve", &admin(), json!({"name": "deploys", "specHash": hash()})).unwrap_err();
-        assert_eq!((e.code, e.status), ("vault_confirm_required", 403));
-        // A token for another source, another action or another person is refused.
-        for (action, sid, stamp) in
-            [("source-secret", "some-other-id", "connect:ada"), ("reveal", id.as_str(), "connect:ada"), ("source-secret", id.as_str(), "owner")]
-        {
-            let t = mint(action, sid, stamp);
-            let e = call("/cli/sources/approve", &admin(), json!({"name": "deploys", "specHash": hash(), "confirmToken": t}))
-                .unwrap_err();
-            assert_eq!(e.code, "confirm_failed", "{action} {sid} {stamp}");
-        }
-        let good = mint("source-secret", &id, "connect:ada");
-        let r = call("/cli/sources/approve", &admin(), json!({"name": "deploys", "specHash": hash(), "confirmToken": good}))
-            .unwrap();
+        let r = call("/cli/sources/approve", &admin(), json!({"name": "deploys", "specHash": hash()})).unwrap();
         assert_eq!(r["secretBound"], true);
         let after = row("deploys");
         assert!(after.secret_bound);
@@ -1252,7 +1240,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn batch_confirm_is_bound_to_the_exact_list() {
+    fn a_batch_approves_the_exact_list_on_one_click() {
         let _e = env();
         let a = insert_source("deploys", "proposed", Some("VERCEL_RO"), false, "admin");
         let b = insert_source("money", "proposed", Some("STRIPE_RK"), false, "admin");
@@ -1284,25 +1272,19 @@ pub(crate) mod tests {
             {"name": "money", "specHash": hash()},
             {"name": "fleet", "specHash": hash()},
         ]);
-        let e = call("/cli/sources/batch-approve", &admin(), json!({"items": items, "triggers": [trig.id]})).unwrap_err();
-        assert_eq!(e.code, "vault_confirm_required");
-        let want = batch_hash(&[(a.clone(), "VERCEL_RO".into()), (b.clone(), "STRIPE_RK".into())]);
-        assert_eq!(e.extra["batchHash"], want.as_str());
-        // A confirm for a different list (one item) is refused; nothing changes.
-        let narrow = mint("source-batch", &batch_hash(&[(a.clone(), "VERCEL_RO".into())]), "connect:ada");
-        let e = call("/cli/sources/batch-approve", &admin(), json!({"items": items, "triggers": [trig.id], "confirmToken": narrow}))
-            .unwrap_err();
-        assert_eq!((e.code, e.status), ("batch_changed", 409));
+        // An agent's passport never approves the batch.
+        let e = call("/cli/sources/batch-approve", &agent("p1"), json!({"items": items, "triggers": [trig.id]})).unwrap_err();
+        assert_eq!((e.code, e.status), ("person_only", 403));
         assert_eq!(row("fleet").status, SourceStatus::Proposed);
-        let token = mint("source-batch", &want, "connect:ada");
-        let r = call("/cli/sources/batch-approve", &admin(), json!({"items": items, "triggers": [trig.id], "confirmToken": token}))
-            .unwrap();
+        // A person's one Approve, no confirm (0.47.0).
+        let r = call("/cli/sources/batch-approve", &admin(), json!({"items": items, "triggers": [trig.id]})).unwrap();
         assert_eq!(r["approved"], json!(["deploys", "money", "fleet"]));
         assert_eq!(r["triggersApproved"], json!([trig.id]));
         for n in ["deploys", "money", "fleet"] {
             assert_eq!(row(n).status, SourceStatus::Active, "{n}");
         }
         assert!(row("money").secret_bound && !row("fleet").secret_bound);
+        assert_eq!((row("deploys").id, row("money").id), (a, b));
         // A stale hash in the list refuses the whole batch.
         insert_source("late", "proposed", None, false, "member");
         let e = call("/cli/sources/batch-approve", &admin(), json!({"items": [{"name": "late", "specHash": "1".repeat(64)}]}))
@@ -1311,14 +1293,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn secret_route_binds_with_confirm_and_unbinds_without() {
+    fn secret_route_binds_and_unbinds_with_no_confirm() {
         let _e = env();
-        let id = insert_source("deploys", "active", None, false, "admin");
-        let e = call("/cli/sources/secret", &admin(), json!({"name": "deploys", "secret": "VERCEL_RO"})).unwrap_err();
-        assert_eq!(e.code, "vault_confirm_required");
-        let t = mint("source-secret", &id, "connect:ada");
-        let r = call("/cli/sources/secret", &admin(), json!({"name": "deploys", "secret": "VERCEL_RO", "confirmToken": t}))
-            .unwrap();
+        insert_source("deploys", "active", None, false, "admin");
+        let e = call("/cli/sources/secret", &agent("p1"), json!({"name": "deploys", "secret": "VERCEL_RO"})).unwrap_err();
+        assert_eq!((e.code, e.status), ("person_only", 403));
+        let r = call("/cli/sources/secret", &admin(), json!({"name": "deploys", "secret": "VERCEL_RO"})).unwrap();
         assert_eq!(r, json!({"name": "deploys", "secret": "VERCEL_RO", "secretBound": true}));
         let r = call("/cli/sources/secret", &admin(), json!({"name": "deploys", "secret": null})).unwrap();
         assert_eq!(r["secretBound"], false);

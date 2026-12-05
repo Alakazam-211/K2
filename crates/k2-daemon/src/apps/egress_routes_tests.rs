@@ -1,6 +1,6 @@
 //! `/cli/app/egress*` and the held-widening routes (S15): who may propose,
-//! narrow, approve and deny; approval needs the owner in person with a
-//! fresh confirm bound to the request; narrowing is immediate.
+//! narrow, approve and deny; approval is an Owner or Admin's click (0.47.0:
+//! the role decides, no confirm; never an agent); narrowing is immediate.
 
 use std::sync::Mutex;
 
@@ -96,7 +96,7 @@ fn msgs_to(ws: &str) -> Vec<String> {
 }
 
 #[test]
-fn an_agent_proposes_and_only_the_owner_in_person_approves() {
+fn an_agent_proposes_and_only_a_person_approves() {
     let f = fx("approve");
     let a = agent(&f.ws_a);
     // Propose: held, not live.
@@ -116,36 +116,26 @@ fn an_agent_proposes_and_only_the_owner_in_person_approves() {
     assert_eq!(mine["requests"].as_array().unwrap().len(), 1);
     assert!(get("/cli/app/approvals", &agent(&f.ws_b), &[]).unwrap()["requests"].as_array().unwrap().is_empty());
 
-    // Never an agent, a K2 shell tab or a Member login; the owner needs a
-    // confirm. An Admin login may approve (0.46.13), but never with the
-    // owner's confirm: it is bound to the person who confirmed.
+    // Never an agent, a K2 shell tab or a Member login, even holding the
+    // owner's real confirm token (0.47.0: the role decides).
     let member = Who::Login { username: "mo".into(), role: Role::Member };
     for who in [a.clone(), shell(&f.ws_a), member] {
         let e = call("/cli/app/approve", &who, json!({"request": id, "confirmToken": token_for(&id, "owner")})).unwrap_err();
         assert_eq!(e.1, codes::OWNER_ONLY, "{who:?}");
     }
-    let e = call("/cli/app/approve", &admin(), json!({"request": id, "confirmToken": token_for(&id, "owner")})).unwrap_err();
-    assert_eq!(e.1, codes::VAULT_CONFIRM_REQUIRED, "an admin with the owner's confirm");
-    let e = call("/cli/app/approve", &Who::Owner, json!({"request": id})).unwrap_err();
-    assert_eq!(e.1, codes::VAULT_CONFIRM_REQUIRED, "the owner token alone is not an approval (AR14)");
-    let e = call("/cli/app/approve", &Who::Owner, json!({"request": id, "confirmToken": token_for("w_other", "owner")})).unwrap_err();
-    assert_eq!(e.1, codes::VAULT_CONFIRM_REQUIRED, "bound to the request");
-    let wrong_action = test_seams::vault_handle().confirm.mint("node-admin", Some(&id), "owner", "local-auth");
-    assert_eq!(call("/cli/app/approve", &Who::Owner, json!({"request": id, "confirmToken": wrong_action})).unwrap_err().1, codes::VAULT_CONFIRM_REQUIRED);
-    let e = call("/cli/app/approve", &owner_login(), json!({"request": id, "confirmToken": token_for(&id, "owner")})).unwrap_err();
-    assert_eq!(e.1, codes::VAULT_CONFIRM_REQUIRED, "bound to the confirming actor");
+    assert!(allowed("jobs").is_empty(), "nothing approved by a refusal");
 
-    // The owner, confirmed: live now; the agent hears.
-    let tok = token_for(&id, "owner");
-    let r = call("/cli/app/approve", &Who::Owner, json!({"request": &id[..8], "confirmToken": tok})).unwrap();
+    // The owner's Approve, no confirm (bite: put the token check back in
+    // `approvals::approve` and this is refused): live now; the agent hears.
+    let r = call("/cli/app/approve", &Who::Owner, json!({"request": &id[..8]})).unwrap();
     assert_eq!(r["request"]["status"], "approved");
-    assert_eq!(r["request"]["confirmVia"], "local-auth");
+    assert_eq!(r["request"]["confirmVia"], crate::apps::approvals::APPROVED_BY_ROLE);
     assert_eq!(allowed("jobs"), vec!["api.stripe.com:443", "hooks.slack.com:443"]);
     assert!(msgs_to(&f.ws_a).iter().any(|m| m.contains("approved") && m.contains(&id)));
-    // Single use; and decided is decided.
-    let e = call("/cli/app/approve", &Who::Owner, json!({"request": id, "confirmToken": tok})).unwrap_err();
-    assert_eq!(e.1, codes::VAULT_CONFIRM_REQUIRED);
-    let e = call("/cli/app/approve", &Who::Owner, json!({"request": id, "confirmToken": token_for(&id, "owner")})).unwrap_err();
+    // Decided is decided, for an Owner login too.
+    let e = call("/cli/app/approve", &Who::Owner, json!({"request": id})).unwrap_err();
+    assert_eq!((e.0, e.1), (409, codes::NOT_PENDING));
+    let e = call("/cli/app/approve", &owner_login(), json!({"request": id})).unwrap_err();
     assert_eq!((e.0, e.1), (409, codes::NOT_PENDING));
 
     // The audit chain has the request and the approval.
@@ -158,30 +148,18 @@ fn an_agent_proposes_and_only_the_owner_in_person_approves() {
     assert!(events.contains(&"egress_requested".to_string()) && events.contains(&"widening_approved".to_string()), "{events:?}");
 }
 
-/// 0.46.13 (Rosson 2026-11-15: any Owner or Admin enters the password for
-/// a card on a user's box): an Admin login approves with a confirm of its
-/// OWN login password, bound to it and to the request; the owner's vault
-/// password or Touch ID never stands in for it. Revoking stays the owner's.
+/// 0.47.0 (Rosson 12-05): an Admin login approves with a click, as itself
+/// (no password); revoking stays the owner's.
 #[test]
-fn an_admin_approves_with_its_own_login_password() {
+fn an_admin_approves_with_a_click_as_itself() {
     let f = fx("adminapprove");
     let r = call("/cli/app/egress/add", &agent(&f.ws_a), json!({"app": "jobs", "host": "api.stripe.com"})).unwrap();
     let id = r["request"]["id"].as_str().unwrap().to_string();
-    let mint = |stamp: &str, method: &str| test_seams::vault_handle().confirm.mint(CONFIRM_ACTION, Some(&id), stamp, method);
 
-    // Another person's confirm, or the vault password / Touch ID: refused,
-    // nothing decided.
-    for (stamp, method) in [("connect:bea", "connect-password"), ("connect:ada", "vault-password"), ("connect:ada", "local-auth")] {
-        let e = call("/cli/app/approve", &admin(), json!({"request": id, "confirmToken": mint(stamp, method)})).unwrap_err();
-        assert_eq!(e.1, codes::VAULT_CONFIRM_REQUIRED, "{stamp} via {method}");
-    }
-    assert!(allowed("jobs").is_empty(), "nothing approved yet");
-
-    // Its own login password: approved and applied, recorded as the admin.
-    let r = call("/cli/app/approve", &admin(), json!({"request": id, "confirmToken": mint("connect:ada", "connect-password")})).unwrap();
+    let r = call("/cli/app/approve", &admin(), json!({"request": id})).unwrap();
     assert_eq!(r["request"]["status"], "approved", "{r}");
     assert_eq!(r["request"]["decidedBy"], "user:ada", "{r}");
-    assert_eq!(r["request"]["confirmVia"], "connect-password", "{r}");
+    assert_eq!(r["request"]["confirmVia"], crate::apps::approvals::APPROVED_BY_ROLE, "{r}");
     assert_eq!(allowed("jobs"), vec!["api.stripe.com:443"]);
     assert!(
         msgs_to(&f.ws_a).iter().any(|m| m.contains(&format!("admin ada approved {id}"))),

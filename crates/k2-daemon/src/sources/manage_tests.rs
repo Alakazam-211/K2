@@ -226,20 +226,17 @@ fn a_multi_source_bind_is_all_or_nothing() {
     }
 }
 
-/// A person binds one secret to many sources with ONE batch confirm.
+/// A person binds one secret to many sources with ONE Approve (0.47.0: no
+/// confirm; the role decides).
 #[test]
-fn a_person_binds_one_secret_to_many_sources_with_one_confirm() {
+fn a_person_binds_one_secret_to_many_sources_with_one_click() {
     let _h = crate::test_support::TempHome::new();
     let _e = env();
-    let ids: Vec<String> = ["a-src", "b-src"].iter().map(|n| insert_source(n, "proposed", None, false, "member")).collect();
+    for n in ["a-src", "b-src"] {
+        insert_source(n, "proposed", None, false, "member");
+    }
     let items = json!([{"name": "a-src", "specHash": hash(), "secret": "VERCEL_RO"}, {"name": "b-src", "specHash": hash(), "secret": "VERCEL_RO"}]);
-    let e = call("/cli/sources/batch-approve", &admin(), json!({"items": items})).unwrap_err();
-    assert_eq!(e.code, "vault_confirm_required");
-    let want = approve_routes::batch_hash(&[(ids[0].clone(), "VERCEL_RO".into()), (ids[1].clone(), "VERCEL_RO".into())]);
-    assert_eq!(e.extra["batchHash"], want.as_str());
-    let v = crate::compute_admin::test_seams::vault_handle();
-    let token = v.confirm.mint("source-batch", Some(&want), "connect:ada", "vault-password");
-    call("/cli/sources/batch-approve", &admin(), json!({"items": items, "confirmToken": token})).expect("one confirm");
+    call("/cli/sources/batch-approve", &admin(), json!({"items": items})).expect("one click");
     for n in ["a-src", "b-src"] {
         assert!(row(n).secret_bound, "{n}");
     }
@@ -394,31 +391,24 @@ fn the_secret_route_binds_one_secret_to_several_sources_all_or_none() {
 }
 
 #[test]
-fn several_names_need_the_switch_or_one_person_confirm_bound_to_the_list() {
+fn several_names_need_the_switch_or_a_persons_one_click() {
+    // 0.47.0 (Rosson 12-05): a person binds by role, no confirm (bite: put
+    // the token check back in `person_proof` and the Admin's bind is 403).
     let _h = crate::test_support::TempHome::new();
     let _e = env();
     workspace(false, false);
-    let ids: Vec<String> = ["a-src", "b-src"].iter().map(|n| insert_source(n, "active", None, false, "admin")).collect();
+    for n in ["a-src", "b-src"] {
+        insert_source(n, "active", None, false, "admin");
+    }
     let e = call("/cli/sources/secret", &agent(), json!({"names": ["a-src", "b-src"], "secret": "VERCEL_RO"})).unwrap_err();
     assert_eq!(e.code, "person_only", "no switch: a person's");
-    let e = call("/cli/sources/secret", &admin(), json!({"names": ["a-src", "b-src"], "secret": "VERCEL_RO"})).unwrap_err();
-    assert_eq!(e.code, "vault_confirm_required");
-    let want = approve_routes::batch_hash(&[(ids[0].clone(), "VERCEL_RO".into()), (ids[1].clone(), "VERCEL_RO".into())]);
-    assert_eq!(e.extra["batchHash"], want.as_str());
-    let v = crate::compute_admin::test_seams::vault_handle();
-    // A confirm for a different list is refused and nothing binds.
-    let narrow = approve_routes::batch_hash(&[(ids[0].clone(), "VERCEL_RO".into())]);
-    let bad = v.confirm.mint("source-batch", Some(&narrow), "connect:ada", "vault-password");
-    let e = call("/cli/sources/secret", &admin(), json!({"names": ["a-src", "b-src"], "secret": "VERCEL_RO", "confirmToken": bad})).unwrap_err();
-    assert_eq!(e.code, "batch_changed");
-    assert!(!row("a-src").secret_bound && !row("b-src").secret_bound);
-    let token = v.confirm.mint("source-batch", Some(&want), "connect:ada", "vault-password");
-    call("/cli/sources/secret", &admin(), json!({"names": ["a-src", "b-src"], "secret": "VERCEL_RO", "confirmToken": token})).expect("one confirm");
+    assert!(!row("a-src").secret_bound && !row("b-src").secret_bound, "nothing bound by the refusal");
+    call("/cli/sources/secret", &admin(), json!({"names": ["a-src", "b-src"], "secret": "VERCEL_RO"})).expect("one click");
     for n in ["a-src", "b-src"] {
         assert!(row(n).secret_bound, "{n}");
     }
-    // The single-name form still works as before.
-    let e = call("/cli/sources/secret", &admin(), json!({"name": "a-src", "secret": "VERCEL_RO"})).unwrap_err();
-    assert_eq!(e.code, "vault_confirm_required");
+    // The single-name form works the same way.
+    let r = call("/cli/sources/secret", &admin(), json!({"name": "a-src", "secret": "VERCEL_RO"})).expect("single name");
+    assert_eq!(r["secretBound"], true, "{r}");
     assert_eq!(call("/cli/sources/secret", &admin(), json!({"secret": "VERCEL_RO"})).unwrap_err().code, "bad_request");
 }

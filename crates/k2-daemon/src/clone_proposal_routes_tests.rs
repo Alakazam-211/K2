@@ -80,7 +80,7 @@ fn msgs_to(ws: &str) -> Vec<String> {
 }
 
 #[test]
-fn an_agent_proposes_its_own_workspace_and_a_person_approves_with_a_confirm() {
+fn an_agent_proposes_its_own_workspace_and_a_person_approves_with_a_click() {
     let f = fx("approve");
     let a = agent(&f.ws_a);
     let (st, v) = call(
@@ -102,7 +102,8 @@ fn an_agent_proposes_its_own_workspace_and_a_person_approves_with_a_confirm() {
     assert_eq!(list(&a, &[])["proposals"].as_array().expect("rows").len(), 1);
     assert!(list(&agent(&f.ws_b), &[])["proposals"].as_array().expect("rows").is_empty());
 
-    // Never an agent, a K2 shell tab or a Member; a person needs a confirm.
+    // Never an agent or a K2 shell tab (even holding a real confirm token)
+    // or a Member; a person approves by role (0.47.0: no confirm).
     let shell = Who::Shell { project_id: f.ws_a.clone(), session_id: "tab".into() };
     for who in [a.clone(), shell] {
         let (st, v) = call(APPROVE, &who, json!({"proposal": id, "confirmToken": token_for(&id, "owner")}));
@@ -111,24 +112,20 @@ fn an_agent_proposes_its_own_workspace_and_a_person_approves_with_a_confirm() {
     let member = Who::Login { username: "mo".into(), role: Role::Member };
     let (_, v) = call(APPROVE, &member, json!({"proposal": id}));
     assert_eq!(code(&v), codes::FORBIDDEN);
-    let (_, v) = call(APPROVE, &Who::Owner, json!({"proposal": id}));
-    assert_eq!(code(&v), codes::CONFIRM_REQUIRED, "the owner token alone is not an approval");
-    let (_, v) = call(APPROVE, &Who::Owner, json!({"proposal": id, "confirmToken": token_for("cp_other", "owner")}));
-    assert_eq!(code(&v), codes::CONFIRM_REQUIRED, "bound to the proposal id");
-    let wrong_action = crate::vault::ensure_test_vault().confirm.mint("app-approve", Some(&id), "owner", "local-auth");
-    let (_, v) = call(APPROVE, &Who::Owner, json!({"proposal": id, "confirmToken": wrong_action}));
-    assert_eq!(code(&v), codes::CONFIRM_REQUIRED, "bound to clone-approve");
 
-    let (st, v) = call(APPROVE, &Who::Owner, json!({"proposal": id, "confirmToken": token_for(&id, "owner")}));
+    // The owner's Approve, no confirm (bite: put the token check back in
+    // `approve` and this is refused).
+    let (st, v) = call(APPROVE, &Who::Owner, json!({"proposal": id}));
     assert_eq!(st, "200 OK", "{v}");
     assert_eq!(v["proposal"]["status"], "approved");
+    assert_eq!(v["via"], "person-role", "{v}");
     assert_eq!(v["run"]["target"], "larchbox.k2.dev");
     assert_eq!(v["run"]["workspacePath"], format!("/tmp/k2-cc-proposal-test/{}", f.ws_a));
     assert_eq!(v["run"]["options"]["secrets"]["STRIPE_KEY"], "copy");
     assert!(msgs_to(&f.ws_a).iter().any(|m| m.contains("approved") && m.contains(&id)), "the agent is told");
 
     // Once only; then the person records how the run went.
-    let (_, v) = call(APPROVE, &Who::Owner, json!({"proposal": id, "confirmToken": token_for(&id, "owner")}));
+    let (_, v) = call(APPROVE, &Who::Owner, json!({"proposal": id}));
     assert_eq!(code(&v), codes::NOT_OPEN);
     let (_, v) = call(FINISH, &a, json!({"proposal": id, "ok": true}));
     assert_eq!(code(&v), codes::PERSON_ONLY);
@@ -139,21 +136,19 @@ fn an_agent_proposes_its_own_workspace_and_a_person_approves_with_a_confirm() {
 }
 
 #[test]
-fn an_admin_login_approves_with_its_own_confirm_stamp() {
+fn an_admin_login_approves_as_itself_with_no_confirm() {
     let f = fx("admin");
     k2_core::connect_users::add_user("ada", "password1").expect("add");
     k2_core::connect_users::set_role("ada", Role::Admin).expect("admin");
     let (_, v) = call(NEW, &agent(&f.ws_a), json!({"to": "here", "why": "a test copy"}));
     let id = v["proposal"]["id"].as_str().expect("id").to_string();
     let ada = Who::Login { username: "ada".into(), role: Role::Admin };
-    let (_, v) = call(APPROVE, &ada, json!({"proposal": id, "confirmToken": token_for(&id, "owner")}));
-    assert_eq!(code(&v), codes::CONFIRM_REQUIRED, "a confirm minted for someone else");
     // "Can clone" off → the clone gate refuses the approval itself.
     k2_core::connect_users::set_can_clone("ada", false).expect("off");
-    let (st, v) = call(APPROVE, &ada, json!({"proposal": id, "confirmToken": token_for(&id, "connect:ada")}));
+    let (st, v) = call(APPROVE, &ada, json!({"proposal": id}));
     assert_eq!((st.as_str(), code(&v)), ("403 Forbidden", crate::clone_gate::codes::NOT_ALLOWED), "{v}");
     k2_core::connect_users::set_can_clone("ada", true).expect("on");
-    let (st, v) = call(APPROVE, &ada, json!({"proposal": id, "confirmToken": token_for(&id, "connect:ada")}));
+    let (st, v) = call(APPROVE, &ada, json!({"proposal": id}));
     assert_eq!(st, "200 OK", "{v}");
     assert_eq!(v["proposal"]["decidedBy"], "login:ada");
 }

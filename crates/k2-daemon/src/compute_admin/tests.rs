@@ -186,21 +186,14 @@ fn agent_proposes_owner_approves_and_a_signed_command_goes_out() {
         assert_eq!(e, (403, "owner_only".to_string()), "{who:?}");
     }
 
-    // The owner token alone isn't enough (AR14).
-    let e = call(APPROVE, &Who::Owner, json!({"request": id})).unwrap_err();
-    assert_eq!(e, (403, cadmin::codes::VAULT_CONFIRM_REQUIRED.to_string()));
-    // A confirm minted for another request is refused (and burned).
-    let other = token_for("car_someone_else");
-    let e = call(APPROVE, &Who::Owner, json!({"request": id, "confirmToken": other})).unwrap_err();
-    assert_eq!(e.1, cadmin::codes::VAULT_CONFIRM_REQUIRED);
-    // A confirm for another action is refused.
-    let wrong_action = test_seams::vault_handle().confirm.mint("reveal", Some(&id), "owner", "local-auth");
-    assert_eq!(call(APPROVE, &Who::Owner, json!({"request": id, "confirmToken": wrong_action})).unwrap_err().1, cadmin::codes::VAULT_CONFIRM_REQUIRED);
+    assert!(test_seams::take_sent(&f.node).is_empty(), "nothing is sent by a refusal");
 
-    let r = call(APPROVE, &Who::Owner, json!({"request": id, "confirmToken": token_for(&id)})).unwrap();
+    // The owner's Approve, no confirm (0.47.0, Rosson 12-05; bite: put the
+    // token check back in `approve` and this is refused).
+    let r = call(APPROVE, &Who::Owner, json!({"request": id})).unwrap();
     assert_eq!(r["sent"], true, "{r}");
     assert_eq!(r["request"]["state"], "sent");
-    assert_eq!(r["request"]["decidedVia"], "local-auth");
+    assert_eq!(r["request"]["decidedVia"], "owner-role");
 
     let cmds = admin_cmds(test_seams::take_sent(&f.node));
     assert_eq!(cmds.len(), 1);
@@ -217,7 +210,7 @@ fn agent_proposes_owner_approves_and_a_signed_command_goes_out() {
     assert_eq!(node_open(&f, &stripped).unwrap_err().code, wire::code::APPROVAL_REQUIRED);
 
     // A replayed approval finds nothing to approve; nothing more is sent.
-    let e = call(APPROVE, &Who::Owner, json!({"request": id, "confirmToken": token_for(&id)})).unwrap_err();
+    let e = call(APPROVE, &Who::Owner, json!({"request": id})).unwrap_err();
     assert_eq!(e, (409, cadmin::codes::NOT_PENDING.to_string()));
     assert!(test_seams::take_sent(&f.node).is_empty());
 
@@ -859,13 +852,10 @@ fn servers_add_limits_pause_and_revoke() {
     let id = r["request"]["id"].as_str().unwrap().to_string();
     let e = call(SERVERS_ADD, &agent(&f), json!({"node": f.node_name, "url": "https://b.k2.dev", "code": "ABCDE-FGHJK.0123456789abcdef"})).unwrap_err();
     assert_eq!(e, (409, pshare::codes::SERVER_ADD_PENDING.to_string()), "one add at a time");
-    // The headless approval (the two-server harness): the existing vault
-    // password confirm, never a new path. No confirm at all is refused.
-    let e = call(APPROVE, &Who::Owner, json!({"request": id})).unwrap_err();
-    assert_eq!(e, (403, cadmin::codes::VAULT_CONFIRM_REQUIRED.to_string()));
-    let pw_token = test_seams::vault_handle().confirm.mint(cadmin::CONFIRM_ACTION, Some(&id), "owner", "vault-password");
-    let r = call(APPROVE, &Who::Owner, json!({"request": id, "confirmToken": pw_token})).unwrap();
-    assert_eq!((r["sent"].as_bool(), r["request"]["decidedVia"].as_str()), (Some(true), Some("vault-password")), "{r}");
+    // The headless approval (the two-server harness): the owner's role,
+    // no confirm (0.47.0; never the vault password).
+    let r = call(APPROVE, &Who::Owner, json!({"request": id})).unwrap();
+    assert_eq!((r["sent"].as_bool(), r["request"]["decidedVia"].as_str()), (Some(true), Some("owner-role")), "{r}");
     let cmds = admin_cmds(test_seams::take_sent(&f.node));
     assert_eq!(cmds.len(), 1);
     let o = node_open(&f, &cmds[0]).expect("the node accepts the owner-signed add");

@@ -1,6 +1,6 @@
 //! RS-A15 through the widget door: `guests.rooms` / `guests.setRooms` with
-//! owner rights, the confirm every write needs (bound to the exact change,
-//! once), creator rights for agent-made widgets, and the manifest cap.
+//! owner rights (0.47.0: no confirm sheet; every write counts against the
+//! App's rate), creator rights for agent-made widgets, and the manifest cap.
 
 use std::collections::HashMap;
 
@@ -11,7 +11,6 @@ use k2_core::garden_data::MadeBy;
 use k2_core::skin::{self, guest_rooms as gr};
 use k2_core::zen::{ZenFile, ZenFiles};
 
-use super::CONFIRM_ACTION;
 use crate::garden_data::agent_routes::tests::{env, Env};
 use crate::zen_data_routes::{handle, DataWho};
 
@@ -80,19 +79,16 @@ impl Desk {
         let code: u16 = r.status.split(' ').next().unwrap().parse().unwrap();
         (code, serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{verb}: {e}: {}", r.body)))
     }
-
-    /// The person's confirm, as K2's sheet gets it (`vault/confirm/finish`).
-    fn person_confirms(&self, secret: &str) -> String {
-        crate::apps::egress_routes::test_seams::vault_handle().confirm.mint(CONFIRM_ACTION, Some(secret), "owner", "local-auth")
-    }
 }
 
 fn code(v: &Value) -> &str {
     v["error"]["code"].as_str().unwrap_or_else(|| panic!("no error.code: {v}"))
 }
 
+/// 0.47.0 (Rosson 12-05): a write runs with no confirm sheet (bite: put the
+/// confirm back in `guest_rooms::run` and the first write answers 403).
 #[test]
-fn every_write_waits_for_the_persons_confirm_bound_to_the_change() {
+fn every_write_runs_with_no_confirm_sheet_and_is_audited() {
     let d = desk(&["guests:rooms"], "gr-confirm");
     d.stamp(MadeBy::Owner);
     // Reads: owner rights, any local App, no confirm.
@@ -102,48 +98,30 @@ fn every_write_waits_for_the_persons_confirm_bound_to_the_change() {
     let (st, v) = d.raw("guests.rooms", json!({ "app": d.other, "username": "erin" }), None);
     assert_eq!(st, 200, "any local App's guests: {v}");
 
-    // A write without the person: refused, with the exact change for K2's sheet.
+    // A write, no confirm: written.
     let args = json!({ "app": d.jobs, "username": "dana", "rooms": ["board-keeper"] });
     let (st, v) = d.raw("guests.setRooms", args.clone(), None);
-    assert_eq!((st, code(&v)), (403, "confirm_required"), "{v}");
-    let e = &v["error"];
-    assert_eq!(e["action"], json!(CONFIRM_ACTION));
-    assert_eq!(e["change"]["username"], json!("dana"));
-    assert_eq!(e["change"]["appName"], json!("jobs"));
-    assert_eq!(e["change"]["afterHandles"], json!(["board-keeper"]));
-    assert_eq!(e["change"]["before"], json!([]));
-    let secret = e["secretId"].as_str().unwrap().to_string();
-    assert!(gr::read(&d.jobs, "dana").unwrap().rooms.is_empty(), "nothing written before the confirm");
-
-    // A confirm for another change (or another action) doesn't open this one.
-    let wrong = d.person_confirms("guests:0000");
-    let (st, v) = d.raw("guests.setRooms", args.clone(), Some(&wrong));
-    assert_eq!((st, code(&v)), (403, "confirm_required"), "{v}");
-    let other_action = crate::apps::egress_routes::test_seams::vault_handle().confirm.mint("source-batch", Some(&secret), "owner", "local-auth");
-    let (st, _) = d.raw("guests.setRooms", args.clone(), Some(&other_action));
-    assert_eq!(st, 403);
-    // A forged token: refused.
-    let (st, _) = d.raw("guests.setRooms", args.clone(), Some("k2vc_forged"));
-    assert_eq!(st, 403);
-
-    // The person's confirm for exactly this change: written, once.
-    let token = d.person_confirms(&secret);
-    let (st, v) = d.raw("guests.setRooms", args.clone(), Some(&token));
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["result"]["changed"], json!(true));
     assert_eq!(v["result"]["roomHandles"], json!(["board-keeper"]));
-    // The same rooms again: a no-op needs no confirm.
+    assert!(!gr::read(&d.jobs, "dana").unwrap().rooms.is_empty(), "written");
+    // The same rooms again: a no-op.
     let (st, v) = d.raw("guests.setRooms", args.clone(), None);
     assert_eq!((st, v["result"]["changed"].clone()), (200, json!(false)), "{v}");
-    // A token works once: a new change with the spent token is refused.
-    let (st, v) = d.raw("guests.setRooms", json!({ "app": d.jobs, "username": "dana", "rooms": [] }), Some(&token));
-    assert_eq!((st, code(&v)), (403, "confirm_required"), "{v}");
     // Audited with via: garden and the widget.
     let rows = gr::audit_rows(&d.jobs, 5).unwrap();
-    let change = rows.iter().find(|r| r.event == gr::AUDIT_CHANGE).expect("audited");
-    assert_eq!(change.actor, "garden:guestdesk");
-    assert_eq!(change.payload["via"], json!("garden"));
-    assert_eq!(change.payload["after"], json!(["w-keeper"]));
+    assert!(
+        rows.iter().any(|r| r.event == gr::AUDIT_CHANGE
+            && r.actor == "garden:guestdesk"
+            && r.payload["via"] == json!("garden")
+            && r.payload["after"] == json!(["w-keeper"])),
+        "audited: {:?}",
+        rows.iter().map(|r| (&r.event, &r.actor, &r.payload)).collect::<Vec<_>>()
+    );
+    // Taking every room away: also no confirm.
+    let (st, v) = d.raw("guests.setRooms", json!({ "app": d.jobs, "username": "dana", "rooms": [] }), None);
+    assert_eq!((st, v["result"]["changed"].clone()), (200, json!(true)), "{v}");
+    assert!(gr::read(&d.jobs, "dana").unwrap().rooms.is_empty(), "taken away");
 }
 
 #[test]
@@ -185,14 +163,11 @@ fn an_agent_made_widget_acts_with_its_makers_rights() {
     gr::grant(&d.jobs, &[], "owner").unwrap();
     let (st, v) = d.raw("guests.rooms", json!({ "app": d.jobs, "username": "dana" }), None);
     assert_eq!(st, 200, "{v}");
-    // Within the grant only (the App's own room), and still behind the confirm.
+    // Within the grant only (the App's own room); no confirm (0.47.0).
     let (st, v) = d.raw("guests.setRooms", json!({ "app": d.jobs, "username": "dana", "rooms": ["board-keeper"] }), None);
     assert_eq!((st, code(&v)), (403, "outside_app_rooms"), "{v}");
     let args = json!({ "app": d.jobs, "username": "dana", "rooms": ["board-builder"] });
-    let (st, v) = d.raw("guests.setRooms", args.clone(), None);
-    assert_eq!((st, code(&v)), (403, "confirm_required"), "{v}");
-    let token = d.person_confirms(v["error"]["secretId"].as_str().unwrap());
-    let (st, v) = d.raw("guests.setRooms", args, Some(&token));
+    let (st, v) = d.raw("guests.setRooms", args, None);
     assert_eq!(st, 200, "{v}");
     let change = gr::audit_rows(&d.jobs, 5).unwrap().into_iter().find(|r| r.event == gr::AUDIT_CHANGE).unwrap();
     assert_eq!(change.actor, "garden:guestdesk (agent:board-builder)");
@@ -244,7 +219,8 @@ fn an_owner_made_widget_doesnt_spend_the_apps_budget() {
     let (st, v) = d.raw("guests.rooms", json!({ "app": d.jobs, "username": "dana" }), None);
     assert_eq!(st, 200, "the owner's own widget doesn't spend the App's budget: {v}");
     let (st, v) = d.raw("guests.setRooms", json!({ "app": d.jobs, "username": "dana", "rooms": ["board-builder"] }), None);
-    assert_eq!((st, code(&v)), (403, "confirm_required"), "past the App's budget, the owner's widget still reaches the confirm: {v}");
+    assert_eq!(st, 200, "past the App's budget, the owner's widget still writes (no confirm since 0.47.0): {v}");
+    assert_eq!(v["result"]["changed"], json!(true), "{v}");
 }
 
 #[test]

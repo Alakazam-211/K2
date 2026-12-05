@@ -187,7 +187,7 @@ fn routes_agree() {
 }
 
 /// C1: a roster change is filed by anyone who operates compute, decided by
-/// a person with a fresh confirm; the roster is signed with the vault's
+/// a person (0.47.0: by role, no confirm); the roster is signed with the vault's
 /// node-roster key, chained, and handed to every node that relays it.
 #[test]
 fn roster_changes_need_a_person_and_reach_the_nodes() {
@@ -207,14 +207,12 @@ fn roster_changes_need_a_person_and_reach_the_nodes() {
     let id1 = r["request"]["id"].as_str().unwrap().to_string();
     let e = call(TRUST_APPROVE, &agent(&ws), json!({"request": id1, "expectedDigest": digest_of(&id1), "confirmToken": token(trust::CONFIRM_TRUST, &id1, "owner")})).unwrap_err();
     assert_eq!((e.0, e.1.as_str()), (403, tcodes::PERSON_ONLY));
-    // A person without a confirm, or with one for another request: refused.
-    assert_eq!(call(TRUST_APPROVE, &Who::Owner, json!({"request": id1, "expectedDigest": digest_of(&id1)})).unwrap_err().1, "vault_confirm_required");
-    let wrong = token(trust::CONFIRM_TRUST, "ctr_other", "owner");
-    assert_eq!(call(TRUST_APPROVE, &Who::Owner, json!({"request": id1, "expectedDigest": digest_of(&id1), "confirmToken": wrong})).unwrap_err().1, "vault_confirm_required");
     // An agent can't mint the roster key either.
     assert_eq!(call(ROSTER_KEY, &agent(&ws), json!({})).unwrap_err().1, tcodes::PERSON_ONLY);
 
-    let out = approve(&id1);
+    // The owner's Approve, no confirm token at all (bite: put the token
+    // check back in `person_role` and this is refused).
+    let out = call(TRUST_APPROVE, &Who::Owner, json!({"request": id1, "expectedDigest": digest_of(&id1)})).unwrap_or_else(|e| panic!("approve {id1}: {e:?}"));
     assert_eq!(out["result"]["roster"]["seq"], 1);
     let key = roster_key().unwrap();
     let signed = {
@@ -241,7 +239,7 @@ fn roster_changes_need_a_person_and_reach_the_nodes() {
     // doesn't relay rosters: the delivery says so, nothing is sent.
     let id2 = roster_set("n2", json!({"attest": "installed with the job wall; no unwalled job in the ledger"}));
     let ana = admin_login();
-    let out = call(TRUST_APPROVE, &ana, json!({"request": id2, "expectedDigest": digest_of(&id2), "confirmToken": token(trust::CONFIRM_TRUST, &id2, "connect:ana")})).unwrap();
+    let out = call(TRUST_APPROVE, &ana, json!({"request": id2, "expectedDigest": digest_of(&id2)})).unwrap();
     assert_eq!(out["result"]["roster"]["seq"], 2);
     let r2 = {
         let h = k2_core::db::shared();
@@ -485,13 +483,11 @@ fn a_seat_end_to_end_between_two_servers() {
         // Consent withdrawn (an agent may narrow): gone at once.
         call(OWNERS_CONSENT, &agent(&cws), json!({"owner": OWNER, "on": false})).unwrap();
         assert!(ls::consent_for(&h.lock(), &v).is_none());
-        // Turning it back on is a person's, with a confirm bound to the key.
+        // Turning it back on is a person's, by role (0.47.0: no confirm);
+        // never an agent's.
         assert_eq!(call(OWNERS_CONSENT, &agent(&cws), json!({"owner": OWNER, "on": true})).unwrap_err().1, tcodes::PERSON_ONLY);
-        assert_eq!(call(OWNERS_CONSENT, &Who::Owner, json!({"owner": OWNER, "on": true})).unwrap_err().1, "vault_confirm_required");
-        let wrong = token(trust::CONFIRM_TRUST, "consent:other", "owner");
-        assert_eq!(call(OWNERS_CONSENT, &Who::Owner, json!({"owner": OWNER, "on": true, "confirmToken": wrong})).unwrap_err().1, "vault_confirm_required");
-        let tok = token(trust::CONFIRM_TRUST, &format!("consent:{key_fp}"), "owner");
-        call(OWNERS_CONSENT, &Who::Owner, json!({"owner": OWNER, "on": true, "confirmToken": tok})).unwrap();
+        assert!(ls::consent_for(&h.lock(), &v).is_none(), "nothing given by the refusal");
+        call(OWNERS_CONSENT, &Who::Owner, json!({"owner": OWNER, "on": true})).unwrap();
         assert!(ls::consent_for(&h.lock(), &v).is_some());
     });
     let _ = seat_row;

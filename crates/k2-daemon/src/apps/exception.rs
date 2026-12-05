@@ -196,10 +196,9 @@ mod tests {
     }
 
     #[test]
-    fn the_owner_without_a_confirm_gets_the_one_confirm_code() {
-        // Rosson 2026-10-16: everything that needs the person's confirm
-        // answers vault_confirm_required (never owner_confirm_required).
-        assert_eq!(VAULT_CONFIRM_REQUIRED, "vault_confirm_required");
+    fn the_owner_turns_it_on_with_no_confirm() {
+        // 0.47.0 (Rosson 12-05): the owner's role decides; no confirm. Bite:
+        // put the confirm back and the owner's first call is refused.
         let _home = crate::test_support::TempHome::new();
         let _db = k2_core::db::scoped_for_test();
         {
@@ -223,11 +222,15 @@ mod tests {
             .unwrap();
         }
         for who in [Who::Owner, Who::Login { username: "rosson".into(), role: Role::Owner }] {
-            let e = route(&who, br#"{"app":"jobs","on":true}"#).unwrap_err();
+            let r = route(&who, br#"{"app":"jobs","on":true}"#);
             if cfg!(target_os = "linux") {
-                assert_eq!((e.code, e.status), ("vault_confirm_required", 403), "{who:?}: {}", e.hint);
-                assert!(e.hint.contains("k2 app exception <app> on asks for it"), "{}", e.hint);
+                let v = r.unwrap_or_else(|e| panic!("{who:?}: {} {}", e.code, e.hint));
+                assert_eq!((v["ok"].as_bool(), v["changed"].as_bool()), (Some(true), Some(true)), "{who:?}: {v}");
+                let row = app_for(&who, Some("jobs")).unwrap_or_else(|e| panic!("{}", e.hint));
+                assert!(row.is_process_exception(), "{who:?}: on");
+                assert!(row.exception_json.as_deref().unwrap_or_default().contains("owner-role"), "{who:?}: {:?}", row.exception_json);
             } else {
+                let e = r.unwrap_err();
                 assert_eq!((e.code, e.status), (codes::ENGINE_UNAVAILABLE, 409), "{who:?}: {}", e.hint);
             }
         }

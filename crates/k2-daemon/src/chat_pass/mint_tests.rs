@@ -568,11 +568,14 @@ fn agent_caller() -> Result<VaultCaller, VaultError> {
 }
 
 #[test]
-fn handoff_mint_needs_owner_tier_and_a_person_confirm() {
+fn handoff_mint_needs_the_owner_tier_and_no_confirm() {
     let _home = TempHome::new();
     let limiter = Limiter::new(10, 10);
     let codes = handoff::Store::default();
     let ok = |_t: &str, _s: &str| -> Result<String, VaultError> { Ok("local-auth".into()) };
+    // 0.47.0 (Rosson 12-05): no confirm; the owner's role decides. A take
+    // that would refuse is never asked (bite: put the take back in `mint`
+    // and the owner's calls below answer vault_confirm_required).
     let no = |_t: &str, _s: &str| -> Result<String, VaultError> { Err(VaultError::forbidden("vault_confirm_required", "confirm again")) };
     let tok = br#"{"confirmToken":"k2vc_x"}"#;
     macro_rules! call {
@@ -585,18 +588,15 @@ fn handoff_mint_needs_owner_tier_and_a_person_confirm() {
     assert_eq!(code(&call!("loopback", agent_caller(), tok, &ok)), "owner_only", "agents never get install-owner");
     assert_eq!(code(&call!("loopback", login_caller(Role::Admin), tok, &ok)), "owner_only");
     assert_eq!(code(&call!("loopback", login_caller(Role::Member), tok, &ok)), "owner_only");
-    // The owner token alone is not a person.
-    assert_eq!(code(&call!("loopback", owner_caller(), b"{}", &ok)), "vault_confirm_required");
-    assert_eq!(code(&call!("loopback", owner_caller(), tok, &no)), "vault_confirm_required");
-    assert_eq!(codes.outstanding(T0), 0);
+    assert_eq!(codes.outstanding(T0), 0, "nothing minted by a refusal");
 
-    let r = call!("loopback", owner_caller(), tok, &ok);
+    let r = call!("loopback", owner_caller(), b"{}", &no);
     assert_eq!(r.response.status, "200 OK", "{}", r.response.body);
     let c = body(&r)["code"].as_str().expect("code").to_string();
     assert!(handoff::is_code_shape(&c), "{c}");
     assert_eq!(body(&r)["expiresInMs"], 60_000);
-    let r = call!("loopback", login_caller(Role::Owner), tok, &ok);
-    assert_eq!(r.response.status, "200 OK", "an Owner-role Connect login with a confirm may open Sew as owner");
+    let r = call!("loopback", login_caller(Role::Owner), b"{}", &no);
+    assert_eq!(r.response.status, "200 OK", "an Owner-role Connect login may open Sew as owner: {}", r.response.body);
     let audit = audit_text();
     assert!(audit.contains("chat-handoff") && audit.contains(&format!("minted:{}", handoff::audit_handle(&c))), "{audit}");
     assert!(!audit.contains(&c), "never the code");

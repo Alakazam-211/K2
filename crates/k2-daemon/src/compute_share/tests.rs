@@ -160,7 +160,7 @@ fn manager(ws: &str) -> Manager {
 }
 
 /// File a share of `node` with the partner (as `who`), then approve it in
-/// person: the offer id.
+/// person (0.47.0: by role, no confirm): the offer id.
 fn file_and_approve(node: &str, who: &Who, extra: Value) -> String {
     let mut b = json!({"node": node, "with": PARTNER});
     for (k, v) in extra.as_object().unwrap() {
@@ -169,8 +169,8 @@ fn file_and_approve(node: &str, who: &Who, extra: Value) -> String {
     let r = call(SHARE, who, b, None).unwrap_or_else(|e| panic!("share: {e:?}"));
     assert_eq!(r["held"], true, "{r}");
     let req = r["request"]["id"].as_str().unwrap().to_string();
-    let tok = admin_seams::vault_handle().confirm.mint(admin::CONFIRM_ACTION, Some(&req), "owner", "local-auth");
-    let out = admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req, "confirmToken": tok})).unwrap_or_else(|e| panic!("approve: {e:?}"));
+    // 0.47.0: the owner's Approve takes no confirm.
+    let out = admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req})).unwrap_or_else(|e| panic!("approve: {e:?}"));
     assert_eq!(out["share"]["sent"], true, "{out}");
     r["offer"]["id"].as_str().unwrap().to_string()
 }
@@ -244,12 +244,10 @@ fn share_accept_assign_enrol() {
     let req = r["request"]["id"].as_str().unwrap().to_string();
     let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &agent(&ws), json!({"request": req}))).unwrap_err();
     assert_eq!(e.0, 403, "an agent never approves");
-    // No confirm: refused, nothing signed.
-    assert_eq!(t.owner(|| admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req}))).unwrap_err().1, admin::codes::VAULT_CONFIRM_REQUIRED);
     let oid = r["offer"]["id"].as_str().unwrap().to_string();
-    assert!(t.owner(|| offer_row(&oid)).statement.is_none());
-    let tok = admin_seams::vault_handle().confirm.mint(admin::CONFIRM_ACTION, Some(&req), "owner", "local-auth");
-    let out = t.owner(|| admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req, "confirmToken": tok}))).unwrap();
+    assert!(t.owner(|| offer_row(&oid)).statement.is_none(), "nothing signed by the agent's refusal");
+    // The owner's Approve, no confirm (0.47.0, Rosson 12-05).
+    let out = t.owner(|| admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req}))).unwrap();
     assert_eq!(out["share"]["sent"], true, "{out}");
     let o = t.owner(|| offer_row(&oid));
     assert_eq!(o.state, "sent");
@@ -823,9 +821,9 @@ fn a_held_offer_is_never_node_commands() {
     assert!(t.owner(|| admin::sendable(&k2_core::db::shared().lock(), &node.id)).is_empty());
 }
 
-/// Only the owner approves, in person: an agent, an Admin login, an app
-/// pass, the owner without a confirm, and a confirm for another request
-/// are all refused, and nothing is signed.
+/// Only the owner approves: an agent, an Admin login (even holding a valid
+/// confirm of its own) and an app pass are all refused, and nothing is
+/// signed. (0.47.0: the owner's own Approve takes no confirm.)
 #[test]
 fn every_non_owner_approve_is_refused() {
     let _c = compute_on();
@@ -846,11 +844,6 @@ fn every_non_owner_approve_is_refused() {
         let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &who, json!({"request": req, "confirmToken": tok()}))).unwrap_err();
         assert!(e.0 == 401 || e.0 == 403, "{label}: {e:?}");
     }
-    let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req}))).unwrap_err();
-    assert_eq!((e.0, e.1.as_str()), (403, admin::codes::VAULT_CONFIRM_REQUIRED));
-    let other = admin_seams::vault_handle().confirm.mint(admin::CONFIRM_ACTION, Some("car_other"), "owner", "local-auth");
-    let e = t.owner(|| admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req, "confirmToken": other}))).unwrap_err();
-    assert_eq!((e.0, e.1.as_str()), (403, admin::codes::VAULT_CONFIRM_REQUIRED));
     let o = t.owner(|| offer_row(&oid));
     assert!(o.statement.is_none() && o.state == "waiting_approval", "nothing signed");
 }
@@ -911,21 +904,17 @@ fn setting(key: &str) -> Option<String> {
     admin::setting(&k2_core::db::shared().lock(), key)
 }
 
-/// R2-M1: turning offers in (or sharing by offer) ON is the owner's, in
-/// person: no confirm, a confirm for another switch, an Admin login with a
-/// valid confirm of its own, an agent: all refused, nothing changed. OFF is
-/// a plain tap by the owner or an Admin.
+/// R2-M1: turning offers in (or sharing by offer) ON is the owner's (0.47.0:
+/// by role, no confirm): an Admin login (even with a valid confirm of its
+/// own) and an agent are refused, nothing changed. OFF is a plain tap by
+/// the owner or an Admin.
 #[test]
-fn turning_offers_on_is_the_owners_in_person() {
+fn turning_offers_on_is_the_owners() {
     let _c = compute_on();
     let t = two();
     t.partner(|| {
         call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": false}), None).unwrap();
         let before = setting(sa::SETTING_OFFERS_IN);
-        let e = call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": true}), None).unwrap_err();
-        assert_eq!((e.0, e.1.as_str()), (403, "vault_confirm_required"), "no confirm");
-        let e = call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": true, "confirmToken": switch_token("byAssign")}), None).unwrap_err();
-        assert_eq!(e.1, "vault_confirm_required", "a confirm for another switch");
         let ana = Who::Login { username: "ana".into(), role: k2_core::connect_users::Role::Admin };
         let ana_tok = admin_seams::vault_handle().confirm.mint(k2_core::compute::trust::CONFIRM_TRUST, Some(&format!("{SWITCH_BOUND_PREFIX}offersIn")), "connect:ana", "local-auth");
         let e = call(SHARE_SETTINGS_SET, &ana, json!({"offersIn": true, "confirmToken": ana_tok}), None).unwrap_err();
@@ -933,7 +922,9 @@ fn turning_offers_on_is_the_owners_in_person() {
         let ws = workspace("w", true, true);
         assert_eq!(call(SHARE_SETTINGS_SET, &agent(&ws), json!({"offersIn": true, "confirmToken": switch_token("offersIn")}), None).unwrap_err().0, 403);
         assert_eq!(setting(sa::SETTING_OFFERS_IN), before, "nothing changed");
-        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": true, "confirmToken": switch_token("offersIn")}), None).unwrap();
+        // The owner, no confirm (bite: put the token check back in
+        // `settings_set` and this is refused).
+        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": true}), None).unwrap();
         assert!(sa::offers_in_on(&k2_core::db::shared().lock()));
         // A refused call changes nothing: an Admin turning offers off while
         // also asking for the owner's seat-requests switch is refused whole.
@@ -943,37 +934,35 @@ fn turning_offers_on_is_the_owners_in_person() {
         // OFF: an Admin's plain tap.
         call(SHARE_SETTINGS_SET, &ana, json!({"offersIn": false}), None).unwrap();
         assert!(!sa::offers_in_on(&k2_core::db::shared().lock()));
-        // Both on in one call: one confirm bound to both.
-        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"byAssign": true, "offersIn": true, "confirmToken": switch_token("byAssign,offersIn")}), None).unwrap();
+        // Both on in one call, by the owner's role.
+        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"byAssign": true, "offersIn": true}), None).unwrap();
         assert!(sa::offers_in_on(&k2_core::db::shared().lock()) && sa::by_assign_on(&k2_core::db::shared().lock()));
     });
 }
 
-/// The phone rule on the route (phone-agent-access): turning a sharing
-/// switch on with a confirm the phone gave, or from a paired phone at all,
-/// answers `desktop_only` and changes nothing; Touch ID at the Mac goes
-/// through, and a phone turns it off with a plain tap.
+/// 0.47.0 (Rosson 12-05): no desktop-only set any more. The owner turns a
+/// sharing switch on from a paired phone by role (a phone-given token is
+/// ignored, never refused), and off with a plain tap; an Admin on a phone
+/// is still refused turning it on.
 #[test]
-fn a_phone_never_turns_sharing_on() {
+fn a_phone_turns_sharing_on_by_the_owners_role() {
     let _c = compute_on();
     let t = two();
     t.partner(|| {
         call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": false, "byAssign": false}), None).unwrap();
-        let phone_tok = |keys: &str| admin_seams::vault_handle().confirm.mint(k2_core::compute::trust::CONFIRM_TRUST, Some(&format!("{SWITCH_BOUND_PREFIX}{keys}")), "owner", crate::vault_routes::phone::METHOD);
-        for (body, keys) in [(json!({"offersIn": true}), "offersIn"), (json!({"byAssign": true}), "byAssign")] {
-            let mut b = body.clone();
-            b["confirmToken"] = json!(phone_tok(keys));
-            let e = call(SHARE_SETTINGS_SET, &Who::Owner, b, None).unwrap_err();
-            assert_eq!((e.0, e.1.as_str()), (403, crate::agent_access::DESKTOP_ONLY), "{keys}: a confirm the phone gave: {}", e.2);
-        }
+        let db = k2_core::db::shared();
+        let phone_tok = admin_seams::vault_handle().confirm.mint(k2_core::compute::trust::CONFIRM_TRUST, Some(&format!("{SWITCH_BOUND_PREFIX}byAssign")), "owner", crate::vault_routes::phone::METHOD);
+        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"byAssign": true, "confirmToken": phone_tok}), None).unwrap();
+        assert!(sa::by_assign_on(&db.lock()), "a phone-given token is no reason to refuse");
+        let ana = Who::Login { username: "ana".into(), role: k2_core::connect_users::Role::Admin };
+        let aph = crate::agent_access::Phone { username: "ana".into(), session_id: "s".into(), device_id: "d".into() };
+        let e = crate::agent_access::presence::with_answer_phone(Some(aph), || call(SHARE_SETTINGS_SET, &ana, json!({"offersIn": true}), None)).unwrap_err();
+        assert_eq!((e.0, e.1.as_str()), (403, compute::codes::OWNER_ONLY), "an Admin, phone or not: {}", e.2);
+        assert!(!sa::offers_in_on(&db.lock()), "nothing changed");
         let own = Who::Login { username: "own".into(), role: k2_core::connect_users::Role::Owner };
         let ph = crate::agent_access::Phone { username: "own".into(), session_id: "s".into(), device_id: "d".into() };
-        let e = crate::agent_access::presence::with_answer_phone(Some(ph.clone()), || call(SHARE_SETTINGS_SET, &own, json!({"offersIn": true}), None)).unwrap_err();
-        assert_eq!((e.0, e.1.as_str()), (403, crate::agent_access::DESKTOP_ONLY), "a paired phone, before any confirm: {}", e.2);
-        let db = k2_core::db::shared();
-        assert!(!sa::offers_in_on(&db.lock()) && !sa::by_assign_on(&db.lock()), "nothing changed");
-        call(SHARE_SETTINGS_SET, &Who::Owner, json!({"offersIn": true, "confirmToken": switch_token("offersIn")}), None).unwrap();
-        assert!(sa::offers_in_on(&db.lock()), "Touch ID at the Mac");
+        crate::agent_access::presence::with_answer_phone(Some(ph.clone()), || call(SHARE_SETTINGS_SET, &own, json!({"offersIn": true}), None)).unwrap();
+        assert!(sa::offers_in_on(&db.lock()), "the owner, from a paired phone");
         crate::agent_access::presence::with_answer_phone(Some(ph), || call(SHARE_SETTINGS_SET, &own, json!({"offersIn": false}), None)).unwrap();
         assert!(!sa::offers_in_on(&db.lock()), "a phone turns it off with a tap");
     });

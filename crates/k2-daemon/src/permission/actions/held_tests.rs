@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use k2_core::app_grace::requests as app_reqs;
 use k2_core::connect_users::Role;
 use k2_core::db::schema::WorkspaceSession;
-use k2_core::permission::catalog::{ConfirmAction, Floor, Proof};
+use k2_core::permission::catalog::{Floor, Proof};
 use k2_core::permission::request::{PermissionRequest, RequestState};
 use serde_json::{json, Value};
 
@@ -153,7 +153,8 @@ fn uniq() -> String {
 fn the_held_actions_are_registered_with_the_code_floors_and_proofs() {
     let _db = k2_core::db::scoped_for_test();
     let rows = [
-        ("apps.approve", Floor::Admin, Proof::SettingsConfirm { action: ConfirmAction::AppApprove }, "/cli/app/approve"),
+        // 0.47.0: the Approve click is the decision (Rosson 12-05).
+        ("apps.approve", Floor::Admin, Proof::Click, "/cli/app/approve"),
         ("mail.approve", Floor::Admin, Proof::Click, "/cli/mail/approvals/approve"),
         ("sources.approve", Floor::Admin, Proof::Click, "/cli/sources/approve"),
         ("garden.proposal.approve", Floor::GardenOwner, Proof::Click, "/cli/zen/proposals/approve"),
@@ -276,7 +277,7 @@ fn apps_approve_runs_the_held_request_through_app_approvals_as_the_owner() {
     let card = card_of(&v);
     let vw = view(&ws, &card);
     assert_eq!(vw["requestId"], id.as_str());
-    assert_eq!(vw["proof"], json!({ "kind": "confirm", "action": "app-approve", "secretId": id }));
+    assert_eq!(vw["proof"]["kind"], json!("click"), "{vw}");
     assert_eq!(vw["whatChanges"], format!("Approve {}'s held App request {id}.", ws.handle));
     assert_eq!(vw["scope"], format!("request {id}"));
     assert_eq!(vw["grant"], "one-time");
@@ -284,71 +285,43 @@ fn apps_approve_runs_the_held_request_through_app_approvals_as_the_owner() {
 
     // A Member is below the floor: at the card, and at the route itself.
     let member = login("e2apm", Role::Member);
-    below_floor(answer_as(&member, &ws, &card, json!({ "answer": "Allow", "confirmToken": app_token(&id, &format!("connect:{member}")) })), "admin");
+    below_floor(answer_as(&member, &ws, &card, json!({ "answer": "Allow" })), "admin");
     let e = crate::apps::approvals::handle(
         "/cli/app/approve",
         &Who::Login { username: member.clone(), role: Role::Member },
-        json!({ "request": id, "confirmToken": app_token(&id, &format!("connect:{member}")) }).to_string().as_bytes(),
+        json!({ "request": id }).to_string().as_bytes(),
         &HashMap::new(),
     )
     .expect_err("a Member login never approves");
     assert_eq!(e.code, "owner_only");
-    let direct = apply_as(&id, &Answerer::Login { user: member.clone(), role: "member".into() }, Some(&app_token(&id, &format!("connect:{member}"))));
+    let direct = apply_as(&id, &Answerer::Login { user: member.clone(), role: "member".into() }, None);
     assert_eq!(refused_code(direct), "owner_only", "the route's own floor runs at the click");
-    // An Admin with the owner's confirm (not its own): refused at the
-    // route, the card stays open.
-    let admin = login("e2apa", Role::Admin);
-    let (s, a) = answer_as(&admin, &ws, &card, json!({ "answer": "Allow", "confirmToken": app_token(&id, "owner") }));
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{a}");
-    assert!(row(&id).is_answerable(), "a refused confirm leaves the card open");
-
-    // No confirm, or one for another request: nothing is decided.
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{a}");
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": app_token("w_someone_else", "owner") }));
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{a}");
-    assert!(row(&id).is_answerable(), "a refused confirm leaves the card open");
+    assert!(row(&id).is_answerable(), "a refused click leaves the card open");
     assert_eq!(app_status(&id).status, app_reqs::STATUS_PENDING);
 
-    // The owner, with the confirm bound to this request.
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": app_token(&id, "owner"), "client": "phone" }));
+    // The owner's click, no confirm (0.47.0; bite: put the token check back
+    // in `approvals::approve` and this answers 403).
+    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "client": "phone" }));
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(a["action"]["result"]["outcome"], "approved", "{a}");
     let held = app_status(&id);
     assert_eq!(held.status, app_reqs::STATUS_APPROVED, "the App request is decided by the route");
     assert_eq!(held.decided_by.as_deref(), Some("owner"));
-    assert_eq!(held.confirm_via.as_deref(), Some("local-auth"));
+    assert_eq!(held.confirm_via.as_deref(), Some(crate::apps::approvals::APPROVED_BY_ROLE));
     assert_eq!(held.result, Some(json!({ "applied": "db_raw", "by": "owner" })));
     let r = row(&id);
     assert_eq!((r.state, r.answered_by.as_deref(), r.answered_via.as_deref()), (RequestState::Approved, Some("owner"), Some("phone")));
     assert_eq!(last_turn(&ws), format!("[permission:{id}] approved by owner: once, for request {id}. It applies now."));
 
     // Single use: a second answer applies nothing.
-    let (s, _) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": app_token(&id, "owner") }));
+    let (s, _) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));
     assert_eq!(s, "409 Conflict");
 }
 
-/// `/cli/vault/confirm/finish` for `app-approve` as an Admin login, with
-/// the password it types: the vault's own route, the same one the Thread
-/// card and Settings call before they answer.
-fn admin_confirm(user: &str, id: &str, password: &str) -> (u16, Value) {
-    let c = crate::vault::actor::VaultCaller {
-        actor: k2_vault::Actor::Login { username: user.to_string(), role: k2_vault::Role::Admin },
-        channel: crate::vault::actor::Channel::Login,
-        session_id: None,
-    };
-    let body = json!({ "action": crate::apps::approvals::CONFIRM_ACTION, "secretId": id, "method": "connect-password", "password": password });
-    let v = crate::apps::egress_routes::test_seams::vault_handle();
-    let r = crate::vault_routes::handle_on(&v, crate::vault_routes::CONFIRM_FINISH, Ok(c), body.to_string().as_bytes(), &HashMap::new(), "test", None);
-    (r.status[..3].parse().expect("status"), serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body)))
-}
-
-/// 0.46.13 (Rosson 2026-11-15: "Any Owner or Admin should be able to enter
-/// the passwords for cards that require passwords on a user's box"): an
-/// Admin login answers K2's App card with its OWN login password. A wrong
-/// password is refused at the confirm, audited, and decides nothing.
+/// 0.47.0 (Rosson 12-05): an Admin login answers K2's App card with a
+/// click, no password: the role decides (an Owner or Admin approves).
 #[test]
-fn an_admin_answers_the_app_card_with_its_own_password() {
+fn an_admin_answers_the_app_card_with_a_click() {
     let _db = k2_core::db::scoped_for_test();
     let _home = crate::test_support::TempHome::new();
     quiet_apps();
@@ -362,51 +335,13 @@ fn an_admin_answers_the_app_card_with_its_own_password() {
     assert_eq!(row(&id).floor, "admin");
     assert_eq!(view(&ws, &card)["approvers"]["floor"], "admin");
 
-    // The confirm's start names the login the password is for (the prompt's
-    // words and the password manager's username).
-    let start = {
-        let c = crate::vault::actor::VaultCaller {
-            actor: k2_vault::Actor::Login { username: admin.clone(), role: k2_vault::Role::Admin },
-            channel: crate::vault::actor::Channel::Login,
-            session_id: None,
-        };
-        let body = json!({ "action": crate::apps::approvals::CONFIRM_ACTION, "secretId": id });
-        let v = crate::apps::egress_routes::test_seams::vault_handle();
-        let r = crate::vault_routes::handle_on(&v, crate::vault_routes::CONFIRM_START, Ok(c), body.to_string().as_bytes(), &HashMap::new(), "test", None);
-        assert_eq!(r.status, "200 OK", "{}", r.body);
-        serde_json::from_str::<Value>(&r.body).expect("json")
-    };
-    assert_eq!(start["login"], admin.as_str(), "{start}");
-    assert!(start["methods"].as_array().expect("methods").iter().any(|m| m == "connect-password"), "{start}");
-
-    // A wrong password: no token, an audit line, the card still open.
-    let (st, r) = admin_confirm(&admin, &id, "not-my-password");
-    assert_eq!((st, r["error"]["code"].as_str()), (403, Some("confirm_failed")), "{r}");
-    // It names the login and the lockout the miss counts toward.
-    assert_eq!(
-        r["error"]["hint"].as_str(),
-        Some(format!("that isn't the sign-in password for login {admin} on this server. 5 misses in 15 minutes lock sign-in from this device for 15 minutes").as_str()),
-        "{r}"
-    );
-    let audit = k2_core::auth_audit::read_all().expect("audit").iter().map(Value::to_string).collect::<Vec<_>>().join("\n");
-    assert!(
-        audit.contains(&format!("connect:{admin}")) && audit.contains("deny app-approve via connect-password: confirm_failed"),
-        "the refused confirm is audited: {audit}"
-    );
-    assert!(row(&id).is_answerable(), "a wrong password decides nothing");
-    assert_eq!(app_status(&id).status, app_reqs::STATUS_PENDING);
-
-    // Its own password: a token bound to it and this request; the card applies.
-    let (st, r) = admin_confirm(&admin, &id, "password123");
-    assert_eq!(st, 200, "{r}");
-    let token = r["token"].as_str().expect("token").to_string();
-    let (s, a) = answer_as(&admin, &ws, &card, json!({ "answer": "Allow", "confirmToken": token, "client": "web" }));
+    let (s, a) = answer_as(&admin, &ws, &card, json!({ "answer": "Allow", "client": "web" }));
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(a["action"]["result"]["outcome"], "approved", "{a}");
     let held = app_status(&id);
     assert_eq!(held.status, app_reqs::STATUS_APPROVED);
     assert_eq!(held.decided_by.as_deref(), Some(format!("user:{admin}").as_str()));
-    assert_eq!(held.confirm_via.as_deref(), Some("connect-password"));
+    assert_eq!(held.confirm_via.as_deref(), Some(crate::apps::approvals::APPROVED_BY_ROLE));
     let r = row(&id);
     assert_eq!((r.state, r.answered_by.as_deref()), (RequestState::Approved, Some(admin.as_str())));
 }
@@ -493,7 +428,7 @@ fn open_owner_app_cards_become_answerable_by_an_admin_in_place() {
     present::refresh_card(&ws.conv, &card, present::CardClose::Void).expect("the card view follows");
     assert_eq!(view(&ws, &card)["approvers"]["floor"], "owner");
     let admin = login("e2mva", Role::Admin);
-    below_floor(answer_as(&admin, &ws, &card, json!({ "answer": "Allow", "confirmToken": app_token(&id, &format!("connect:{admin}")) })), "owner");
+    below_floor(answer_as(&admin, &ws, &card, json!({ "answer": "Allow" })), "owner");
     let before = row(&id);
 
     assert_eq!(crate::apps::held_cards::open_cards_to_admins(), 1);
@@ -508,17 +443,8 @@ fn open_owner_app_cards_become_answerable_by_an_admin_in_place() {
     // Posting again finds the open card instead of raising another.
     assert_eq!(crate::apps::held_cards::present_for(&app_status(&id))["card"], card.as_str());
 
-    // The Admin answers it, with its own confirm.
-    let (s, a) = answer_as(&admin, &ws, &card, json!({ "answer": "Allow", "confirmToken": app_token(&id, &format!("connect:{admin}")) }));
-    // `app_token` mints as `local-auth`: an Admin's must be its login password.
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{a}");
-    let tok = crate::apps::egress_routes::test_seams::vault_handle().confirm.mint(
-        crate::apps::approvals::CONFIRM_ACTION,
-        Some(&id),
-        &format!("connect:{admin}"),
-        "connect-password",
-    );
-    let (s, a) = answer_as(&admin, &ws, &card, json!({ "answer": "Allow", "confirmToken": tok }));
+    // The Admin answers it with a click (0.47.0).
+    let (s, a) = answer_as(&admin, &ws, &card, json!({ "answer": "Allow" }));
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(app_status(&id).status, app_reqs::STATUS_APPROVED);
 }

@@ -98,17 +98,13 @@ fn ask_card(ws: &Ws, action: &str, params: Value) -> String {
     format!("{card}#{id}")
 }
 
-/// The person's confirm for this card (0.46.20: turning a switch on takes
-/// the person present), as `/cli/vault/confirm/finish` mints it.
-fn card_confirm(author: &str, request: &str) -> String {
-    let stamp = if author == "owner" { "owner".to_string() } else { format!("connect:{author}") };
-    crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(request), &stamp, "local-auth")
-}
-
+/// No confirm token anywhere here: since 0.47.0 a person's Allow turns a
+/// switch on by their role (Rosson 12-05). Bite: put 0.46.20's presence
+/// confirm back and every Allow below is refused.
 fn answer(author: &str, ws: &Ws, card: &str, label: &str) -> (String, Value) {
     let (card, item) = card.split_once('#').unwrap_or_else(|| panic!("a card from ask_card: {card}"));
     // `item` is read on a batch card only; a single card ignores it.
-    let b = json!({ "addr": ws.handle, "id": card, "answer": label, "item": item, "confirmToken": card_confirm(author, item) });
+    let b = json!({ "addr": ws.handle, "id": card, "answer": label, "item": item });
     let r = crate::overlay_routes::dispatch_post_as("/cli/thread/answer", &HashMap::new(), b.to_string().as_bytes(), author);
     (r.status.to_string(), serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{e}: {}", r.body)))
 }
@@ -145,18 +141,7 @@ fn check(action: &str, ws: &Ws, params: Value) -> Check {
 
 fn apply(action: &str, ws: &Ws, params: Value, who: &Answerer) -> Applied {
     let r = actions::find(action).unwrap_or_else(|| panic!("{action} is not registered"));
-    // Outside an answer the card's request is "": the confirm binds to it.
-    let author = match who {
-        Answerer::OwnerToken => "owner".to_string(),
-        Answerer::Login { user, .. } => user.clone(),
-    };
-    let token = card_confirm(&author, "");
-    (r.apply)(&ctx(ws, params), who, Some(&token))
-}
-
-/// The desktop-only set (agent_access::desktop_only): never from a card.
-fn desktop_only(w: Writer) -> bool {
-    matches!(w, Writer::Access("vault_manage") | Writer::Access("compute_manage") | Writer::Access("compute_operate"))
+    (r.apply)(&ctx(ws, params), who, None)
 }
 
 /// The values each switch is asked with in these tests.
@@ -418,17 +403,9 @@ fn every_switch_turns_on_through_the_card_and_off_through_its_twin() {
             assert!(state(sw.writer, &ws), "Manage K2 projects is on by default");
             let (s, v) = ask(&ws, sw.on.id, p.clone());
             assert_eq!((s.as_str(), v["status"].as_str()), ("200 OK", Some("already_done")), "{v}");
-        } else if desktop_only(sw.writer) {
-            // A card never turns these on; the desktop does.
-            assert!(!state(sw.writer, &ws), "{} starts off", sw.on.id);
-            let card = ask_card(&ws, sw.on.id, p.clone());
-            let (_, a) = answer("owner", &ws, &card, "Allow");
-            assert_ne!(decided(&a, &card), "approved", "{}: {a}", sw.on.id);
-            assert!(!state(sw.writer, &ws), "{} stays off", sw.on.id);
-            let owner = login("e1dk", Role::Owner);
-            let r = settings_door(sw.writer, &owner, &ws, true);
-            assert!(r.status.starts_with('2'), "{}: {}", sw.on.id, r.body);
         } else {
+            // Every switch, the former desktop-only set (vault, compute
+            // manage and operate) included, turns on from the card (0.47.0).
             assert!(!state(sw.writer, &ws), "{} starts off", sw.on.id);
             ask_and_allow(&ws, sw.on.id, p.clone(), "owner");
             assert!(state(sw.writer, &ws), "{} is on after Allow", sw.on.id);
@@ -487,17 +464,15 @@ fn the_entries_rerun_the_routes_own_checks() {
     let member = as_login(&login("e1mem2", Role::Member));
     let ws = seed("e1en");
     for id in ["apps.build", "compute.manage", "compute.manage-off", "apps.manage-users", "apps.manage-users-off", "organization.manage", "voice.transcripts-read"] {
-        // compute.manage on is desktop-only: the card refuses it first.
-        let want = if id == "compute.manage" { "desktop_only" } else { "owner_only" };
+        // No desktop-only set any more (0.47.0): the writer's own owner rule.
         match apply(id, &ws, json!({}), &admin) {
-            Applied::Refused { code, .. } => assert_eq!(code, want, "{id}"),
+            Applied::Refused { code, .. } => assert_eq!(code, "owner_only", "{id}"),
             other => panic!("{id}: an Admin must be refused by the writer: {other:?}"),
         }
     }
     for sw in SWITCHES.iter() {
-        let want = if desktop_only(sw.writer) { "desktop_only" } else { "role_required" };
         match apply(sw.on.id, &ws, params_for(sw.on.id), &member) {
-            Applied::Refused { code, .. } => assert_eq!(code, want, "{}", sw.on.id),
+            Applied::Refused { code, .. } => assert_eq!(code, "role_required", "{}", sw.on.id),
             other => panic!("{}: a Member must be refused: {other:?}", sw.on.id),
         }
     }
@@ -523,7 +498,11 @@ fn the_card_and_the_settings_route_store_the_same_state() {
     let _env = env();
     let user = login("e1par", Role::Admin);
     let admin = as_login(&user);
-    for sw in SWITCHES.iter().filter(|s| s.on.floor == Floor::Admin && s.writer != Writer::Access("projects_manage") && !desktop_only(s.writer)) {
+    // The former desktop-only writers stay out of this loop as before (this
+    // test pins card/Settings parity, not the 0.47.0 change; see
+    // agent_access::presence_tests for those).
+    let former_desktop_only = |w: Writer| matches!(w, Writer::Access("vault_manage") | Writer::Access("compute_manage") | Writer::Access("compute_operate"));
+    for sw in SWITCHES.iter().filter(|s| s.on.floor == Floor::Admin && s.writer != Writer::Access("projects_manage") && !former_desktop_only(s.writer)) {
         let (a, b) = (seed("e1pa"), seed("e1pb"));
         // The card door.
         assert!(matches!(apply(sw.on.id, &a, params_for(sw.on.id), &admin), Applied::Done { .. }), "{}", sw.on.id);

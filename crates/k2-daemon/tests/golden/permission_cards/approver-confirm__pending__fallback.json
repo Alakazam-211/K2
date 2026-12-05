@@ -1,9 +1,29 @@
 {
-  "body": "shopdev asks: Approve shopdev's held App request ar_22 (App Approvals). Approve on your desktop, or update K2 Companion.",
+  "body": "shopdev asks: Approve shopdev's held App request ar_22 (App Approvals).",
+  "choice": {
+    "action": {
+      "id": "permission",
+      "params": {
+        "request": "ar_22"
+      }
+    },
+    "allow_custom": false,
+    "expiresAt": 1761319200,
+    "options": [
+      {
+        "label": "Allow"
+      },
+      {
+        "label": "Deny"
+      }
+    ],
+    "prompt": "shopdev asks: Approve shopdev's held App request ar_22 (App Approvals).\nshopdev says: \"Run the test suite on rig2-mac; it takes 40 min here\"",
+    "status": "pending"
+  },
   "created_at": 1761060000,
   "from": "shopdev",
   "id": "9b10ee41-2d3c-4b5a-8e6f-7a8b9c0d1e2f",
-  "kind": "text",
+  "kind": "choice",
   "to": "shopdev",
   "via": "permission"
 }

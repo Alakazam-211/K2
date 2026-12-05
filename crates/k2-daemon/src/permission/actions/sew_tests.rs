@@ -1,6 +1,6 @@
 //! `sew.owner-handoff`: a Manage-Sew agent asks, only the Owner answers
-//! (with the Settings confirm, bound to this request), and the one-time
-//! link reaches the person who allowed it, never the agent.
+//! (a click since 0.47.0: the owner's role decides), and the one-time link
+//! reaches the person who allowed it, never the agent.
 
 use k2_core::connect_users::Role;
 use k2_core::permission::request::RequestState;
@@ -37,13 +37,12 @@ fn confirm(token: &str, request: &str, stamp: &str) {
 }
 
 #[test]
-fn the_card_is_registered_owner_only_with_the_settings_confirm_and_the_hc2_note() {
+fn the_card_is_registered_owner_only_as_a_click_with_the_hc2_note() {
     let _db = k2_core::db::scoped_for_test();
     let r = super::super::find("sew.owner-handoff").expect("registered");
     k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(r.spec.floor, Floor::Owner);
-    assert_eq!(r.spec.proof, Proof::SettingsConfirm { action: ConfirmAction::ChatOwnerHandoff });
-    assert_eq!(ConfirmAction::ChatOwnerHandoff.as_str(), crate::chat_pass::handoff::CONFIRM_ACTION, "the same confirm Settings takes");
+    assert_eq!(r.spec.proof, Proof::Click, "0.47.0: the owner's click is the decision");
     assert!(r.spec.words.consequences.contains("promoting someone to install owner or admin lifts their chat bans"));
     assert!(crate::routes::route_policy::lookup(HANDOFF_ROUTE).and_then(|x| x.post).is_some(), "{HANDOFF_ROUTE} has a POST row");
 }
@@ -90,31 +89,24 @@ fn the_owner_allows_and_the_link_goes_to_them_never_to_the_agent() {
     let id = v["id"].as_str().expect("id").to_string();
     let card = card_of(&v);
     let vw = view(&ws, &card);
-    assert_eq!(vw["proof"], json!({ "kind": "confirm", "action": "chat-owner-handoff", "secretId": id }));
+    assert_eq!(vw["proof"]["kind"], json!("click"), "{vw}");
     assert!(vw.to_string().contains("lifts their chat bans"), "{vw}");
 
     // An Admin is below the floor; so is a Member.
     let admin = login("sewad", Role::Admin);
-    below_floor(answer_as(&admin, &ws, &card, json!({ "answer": "Allow", "confirmToken": "k2vc_a" })), "owner");
-    // No confirm, or a confirm for something else: nothing is minted.
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{a}");
-    confirm("k2vc_owner", "perm_someone_else", "owner");
-    let (s, a) = local("loopback", || answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": "k2vc_owner" })));
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "a confirm for another request: {a}");
-    assert!(row(&id).is_answerable(), "nothing decided; the owner can confirm again");
+    below_floor(answer_as(&admin, &ws, &card, json!({ "answer": "Allow" })), "owner");
+    assert!(row(&id).is_answerable(), "nothing decided");
 
     // Through the tunnel (Connect, a phone): refused, nothing minted, still open.
-    confirm("k2vc_tunnel", &id, "owner");
-    let (s, a) = local("tunnel", || answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": "k2vc_tunnel" })));
+    let (s, a) = local("tunnel", || answer_as("owner", &ws, &card, json!({ "answer": "Allow" })));
     assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("loopback_only")), "{a}");
     assert!(a["error"]["hint"].as_str().unwrap().starts_with("Open this from K2 on the server's own computer"), "{a}");
     assert!(a.get("forYou").is_none(), "{a}");
     assert!(row(&id).is_answerable(), "the request stays open");
 
-    // Confirmed by the owner for this request, on the box: the link is theirs.
-    confirm("k2vc_owner2", &id, "owner");
-    let (s, a) = local("loopback", || answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": "k2vc_owner2" })));
+    // The owner's click on the box (no confirm since 0.47.0): the link is
+    // theirs. Bite: put the token check back in `mint` and this answers 403.
+    let (s, a) = local("loopback", || answer_as("owner", &ws, &card, json!({ "answer": "Allow" })));
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(row(&id).state, RequestState::Approved);
     let open = a["forYou"]["openUrl"].as_str().unwrap_or_else(|| panic!("no link for the owner: {a}")).to_string();
@@ -234,13 +226,12 @@ fn without_a_rollback_point_the_card_is_not_offered() {
 // ── sew.recording-enable (0.46.11 K-a) ──────────────────────────────────
 
 #[test]
-fn the_recording_card_is_registered_admin_floor_with_the_routes_confirm() {
+fn the_recording_card_is_registered_admin_floor_as_a_click() {
     let _db = k2_core::db::scoped_for_test();
     let r = super::super::find("sew.recording-enable").expect("registered");
     k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(r.spec.floor, Floor::Admin, "an Owner or an Admin answers (Rosson Q5)");
-    assert_eq!(r.spec.proof, Proof::SettingsConfirm { action: ConfirmAction::SewRecordingEnable });
-    assert_eq!(ConfirmAction::SewRecordingEnable.as_str(), crate::sew::recording::CONFIRM_ENABLE, "the same confirm the CLI takes");
+    assert_eq!(r.spec.proof, Proof::Click, "0.47.0: the Allow is the decision (Rosson 12-05)");
     assert_eq!(r.spec.walls[0].route_prefix, crate::sew::recording::ENABLE_ROUTE);
     assert!(matches!(r.spec.walls[0].matches, WallMatch::Code { status: 403, code: "person_only" }));
     // 0.46.18 (HR-12): an agent's `policy set enabled on` asks here too.

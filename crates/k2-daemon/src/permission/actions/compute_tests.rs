@@ -78,10 +78,11 @@ fn state_of(id: &str) -> String {
 #[test]
 fn compute_admin_approve_is_registered_and_the_other_compute_rows_arent_cards() {
     let _db = k2_core::db::scoped_for_test();
-    use k2_core::permission::catalog::{ConfirmAction, Floor, Proof};
+    use k2_core::permission::catalog::{Floor, Proof};
     let r = super::super::find("compute.admin-approve").expect("registered");
     k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!((r.spec.floor, r.spec.proof), (Floor::Owner, Proof::SettingsConfirm { action: ConfirmAction::NodeAdmin }));
+    // 0.47.0: the Owner's Approve click is the decision (Rosson 12-05).
+    assert_eq!((r.spec.floor, r.spec.proof), (Floor::Owner, Proof::Click));
     assert!(crate::routes::route_policy::lookup(APPROVE).and_then(|x| x.post).is_some(), "{APPROVE} has a POST row");
     assert_eq!(r.spec.machine_hints.iter().map(|h| h.code).collect::<Vec<_>>(), ["remote_admin_off"]);
 
@@ -107,26 +108,23 @@ fn compute_admin_approve_sends_the_signed_step_as_the_owner() {
     assert!((exp - (k2_core::overlay::now_secs() + cadmin::REQUEST_TTL_SECS)).abs() <= 5, "the card lives as long as the request (24 h): {v}");
     let card = card_of(&v);
     let vw = view(&ws, &card);
-    assert_eq!(vw["proof"], json!({ "kind": "confirm", "action": "node-admin", "secretId": id }));
+    assert_eq!(vw["proof"]["kind"], json!("click"), "{vw}");
     assert_eq!(vw["scope"], format!("node request {id}"));
     assert_eq!(vw["settingsPage"], "compute");
 
     // An Admin: below the floor at the card and at the route.
     let admin = login("e2cpa", Role::Admin);
-    below_floor(answer_as(&admin, &ws, &card, json!({ "answer": "Allow", "confirmToken": token_for(&id, &format!("connect:{admin}")) })), "owner");
-    let e = call(APPROVE, &Who::Login { username: admin.clone(), role: Role::Admin }, json!({ "request": id, "confirmToken": token_for(&id, "owner") }))
+    below_floor(answer_as(&admin, &ws, &card, json!({ "answer": "Allow" })), "owner");
+    let e = call(APPROVE, &Who::Login { username: admin.clone(), role: Role::Admin }, json!({ "request": id }))
         .expect_err("an Admin login never approves a node root step");
     assert_eq!(e, (403, "owner_only".to_string()));
-
-    // A confirm for another request decides nothing.
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": token_for("car_someone_else", "owner") }));
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{a}");
     assert!(row(&id).is_answerable());
     assert_eq!(state_of(&id), "pending");
     assert!(nodes::take_sent(&node).is_empty(), "nothing is sent while held");
 
-    // The owner, confirmed: signed, sent, and the agent hears once.
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": token_for(&id, "owner") }));
+    // The owner's click (no confirm since 0.47.0): signed, sent, and the
+    // agent hears once.
+    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(a["action"]["result"]["outcome"], "approved", "{a}");
     assert_eq!(state_of(&id), "sent");

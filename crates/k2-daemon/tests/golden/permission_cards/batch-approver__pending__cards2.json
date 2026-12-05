@@ -137,9 +137,7 @@
             },
             "notes": [],
             "proof": {
-              "action": "app-approve",
-              "kind": "confirm",
-              "secretId": "ar_23"
+              "kind": "click"
             },
             "requestId": "ar_23",
             "scope": "request ar_23",
@@ -169,7 +167,7 @@
         "v": 1,
         "viewer": {
           "canAnswer": true,
-          "canAnswerAll": false,
+          "canAnswerAll": true,
           "isAsker": false,
           "login": "riley",
           "mode": "approve",

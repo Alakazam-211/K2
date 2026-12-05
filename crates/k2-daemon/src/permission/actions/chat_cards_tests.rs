@@ -1,7 +1,8 @@
 //! `apps.chat-key` and `sew.space-governance` end to end: an App's own agent
 //! asks, the card says what changes, the wrong people can't answer, the
-//! owner (or an Admin within the key's rules) allows it with a confirm bound
-//! to the request, and the card runs the route's own entry as that person.
+//! owner (or an Admin within the key's rules) allows it with a click (0.47.0,
+//! no confirm: the role decides), and the card runs the route's own entry as
+//! that person.
 //! Test vault (fake key store), test DB, temp HOME; no Sew (the chat target
 //! points at a socket nobody serves; nothing here waits on it); no real agent
 //! is woken (turns go to `inject`'s sink).
@@ -17,7 +18,7 @@ use super::*;
 
 struct Env {
     _home: crate::test_support::TempHome,
-    vault: std::sync::Arc<k2_vault::LocalVault>,
+    _vault: std::sync::Arc<k2_vault::LocalVault>,
 }
 
 fn env() -> Env {
@@ -26,7 +27,7 @@ fn env() -> Env {
     let vault = crate::vault::ensure_test_vault();
     hook::allow_target_off_linux_for_tests(true);
     hook::set_target(CHAT_KIND, true, Some("/tmp/k2-test-sew.sock"), Some("/tmp/k2-test-sew.token"), "owner-token").expect("chat target");
-    Env { _home: home, vault }
+    Env { _home: home, _vault: vault }
 }
 
 fn flag() {
@@ -47,18 +48,14 @@ fn app_of(ws: &Ws) -> (String, String) {
     (name, id)
 }
 
-fn confirm_for(e: &Env, action: &str, id: &str, stamp: &str) -> String {
-    e.vault.confirm.mint(action, Some(id), stamp, "local-auth")
-}
-
 #[test]
-fn both_cards_are_registered_with_the_routes_floor_a_confirm_and_their_walls() {
+fn both_cards_are_registered_with_the_routes_floor_a_click_and_their_walls() {
     let _db = k2_core::db::scoped_for_test();
     let k = super::super::find(KEY_ACTION).expect("apps.chat-key");
     let g = super::super::find(GOV_ACTION).expect("sew.space-governance");
-    for (r, confirm, route) in [(&k, ConfirmAction::AppsChatKey, KEY_ROUTE), (&g, ConfirmAction::SewSpaceGovernance, GOV_ROUTE)] {
+    for (r, route) in [(&k, KEY_ROUTE), (&g, GOV_ROUTE)] {
         k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!((r.spec.floor, r.spec.proof, r.spec.grant), (Floor::Admin, Proof::SettingsConfirm { action: confirm }, Grant::OneTime), "{}", r.spec.id);
+        assert_eq!((r.spec.floor, r.spec.proof, r.spec.grant), (Floor::Admin, Proof::Click, Grant::OneTime), "{}", r.spec.id);
         assert!(matches!(r.spec.undo, Undo::None));
         assert_eq!(r.spec.walls.len(), 1);
         assert_eq!(r.spec.walls[0].route_prefix, route);
@@ -110,7 +107,7 @@ fn a_chat_key_ask_is_its_own_apps_and_checked_against_the_routes_rules() {
 #[test]
 fn the_owner_turns_the_key_on_from_the_card_and_an_admin_past_the_ceiling_leaves_it_open() {
     let _db = k2_core::db::scoped_for_test();
-    let e = env();
+    let _e = env();
     flag();
     let ws = seed("ckc");
     let (name, svc) = app_of(&ws);
@@ -129,7 +126,7 @@ fn the_owner_turns_the_key_on_from_the_card_and_an_admin_past_the_ceiling_leaves
     let cons = vw["consequences"].as_str().unwrap();
     assert!(cons.contains("Only the server's owner can allow this one"), "level admin is the owner's: {cons}");
     assert!(cons.contains(&format!("k2 app grant {name} --kind chat-key --revoke")), "{cons}");
-    assert_eq!(vw["proof"], json!({ "kind": "confirm", "action": KEY_CONFIRM, "secretId": id }), "{vw}");
+    assert_eq!(vw["proof"]["kind"], json!("click"), "a click card since 0.47.0: {vw}");
     assert_eq!(vw["grant"], "one-time");
     // The sheet's words come from the stored values.
     assert!(confirm_reason(KEY_CONFIRM, Some(&id)).expect("ours").expect("open").starts_with(&format!("Give {}'s App {name} a chat key", ws.handle)));
@@ -138,31 +135,20 @@ fn the_owner_turns_the_key_on_from_the_card_and_an_admin_past_the_ceiling_leaves
 
     // A Member is below the floor.
     let member = login("ckm", Role::Member);
-    below_floor(answer_as(&member, &ws, &card, json!({ "answer": "Allow", "confirmToken": confirm_for(&e, KEY_CONFIRM, &id, &format!("connect:{member}")) })), "admin");
-    // An Admin, confirmed: past the Admin ceiling, so the card stays open
-    // for the owner and the confirm isn't spent.
+    below_floor(answer_as(&member, &ws, &card, json!({ "answer": "Allow" })), "admin");
+    // An Admin: past the Admin ceiling (the role rule), so the card stays
+    // open for the owner.
     let admin = login("cka", Role::Admin);
-    let tok = confirm_for(&e, KEY_CONFIRM, &id, &format!("connect:{admin}"));
-    let (s, a) = answer_as(&admin, &ws, &card, json!({ "answer": "Allow", "confirmToken": tok }));
+    let (s, a) = answer_as(&admin, &ws, &card, json!({ "answer": "Allow" }));
     assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!(OWNER_IN_PERSON)), "{a}");
     assert!(row(&id).is_answerable(), "still open for the owner");
     assert_eq!(ck::get(&svc).unwrap(), None, "no key yet");
-    // The owner without a confirm, or with another request's: nothing.
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{a}");
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": confirm_for(&e, KEY_CONFIRM, "pr_other", "owner") }));
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{a}");
-    // The route's own confirm isn't this card's proof either.
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": confirm_for(&e, "chat-key", &svc, "owner") }));
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{a}");
-    assert_eq!(ck::get(&svc).unwrap(), None);
 
-    // The owner, confirmed for this request.
-    let token = confirm_for(&e, KEY_CONFIRM, &id, "owner");
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": token }));
+    // The owner's click, no confirm (0.47.0; bite: put the card's token
+    // check back in `take_confirm` and this answers 403).
+    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(a["action"]["result"]["outcome"], "approved", "{a}");
-    assert!(e.vault.confirm.take(&token, KEY_CONFIRM, Some(&id), "owner").is_err(), "the Allow spent the token");
     let k = ck::get(&svc).unwrap().expect("a key");
     assert!(k.enabled, "{k:?}");
     assert_eq!(k.caps, vec!["chat:read", "chat:post", "voice:join"], "{k:?}");
@@ -170,7 +156,7 @@ fn the_owner_turns_the_key_on_from_the_card_and_an_admin_past_the_ceiling_leaves
     let turn = last_turn(&ws);
     assert!(turn.contains("approved by owner") && turn.contains(&format!("{name} holds a chat key now")), "{turn}");
     // Once: a second answer applies nothing; asking again is already done.
-    let (s, _) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": confirm_for(&e, KEY_CONFIRM, &id, "owner") }));
+    let (s, _) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));
     assert_eq!(s, "409 Conflict");
     let (s, again) = ask(&ws, KEY_ACTION, json!({ "app": name, "caps": "chat:read,chat:post,voice:join", "level": "admin" }));
     assert_eq!((s.as_str(), &again["status"]), ("200 OK", &json!("already_done")), "{again}");
@@ -181,7 +167,7 @@ fn the_owner_turns_the_key_on_from_the_card_and_an_admin_past_the_ceiling_leaves
 #[test]
 fn the_owner_switches_its_apps_space_to_app_governed_from_the_card() {
     let _db = k2_core::db::scoped_for_test();
-    let e = env();
+    let _e = env();
     flag();
     let ws = seed("sgv");
     let (name, svc) = app_of(&ws);
@@ -204,31 +190,29 @@ fn the_owner_switches_its_apps_space_to_app_governed_from_the_card() {
     assert_eq!(vw["setting"], format!("who governs chat Space {space}"), "{vw}");
     assert!(vw["whatChanges"].as_str().unwrap().starts_with(&format!("Let {}'s App {name} govern the chat Space {space}: the App decides", ws.handle)), "{vw}");
     assert!(vw["consequences"].as_str().unwrap().contains("Box users in it (the owner, admins) leave the Space first"), "{vw}");
-    assert_eq!(vw["proof"], json!({ "kind": "confirm", "action": GOV_CONFIRM, "secretId": id }), "{vw}");
+    assert_eq!(vw["proof"]["kind"], json!("click"), "a click card since 0.47.0: {vw}");
 
     let member = login("sgm", Role::Member);
-    below_floor(answer_as(&member, &ws, &card, json!({ "answer": "Allow", "confirmToken": confirm_for(&e, GOV_CONFIRM, &id, &format!("connect:{member}")) })), "admin");
-    // The route's own confirm is not the card's.
-    let route_tok = confirm_for(&e, crate::sew::governed::CONFIRM_GOVERNANCE, &crate::sew::governed::governance_secret_id(&svc, &space, "app"), "owner");
-    let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": route_tok }));
-    assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("vault_confirm_required")), "{a}");
+    below_floor(answer_as(&member, &ws, &card, json!({ "answer": "Allow" })), "admin");
 
-    // An Admin allows it, as itself (the route admits Admins).
+    // An Admin allows it with a click, as itself (the route admits Admins).
     let admin = login("sga", Role::Admin);
-    let (s, a) = answer_as(&admin, &ws, &card, json!({ "answer": "Allow", "confirmToken": confirm_for(&e, GOV_CONFIRM, &id, &format!("connect:{admin}")) }));
+    let (s, a) = answer_as(&admin, &ws, &card, json!({ "answer": "Allow" }));
     assert_eq!(s, "200 OK", "{a}");
+    assert!(!row(&id).is_answerable(), "the card's own request is decided");
     let view_now = hook::app_spaces().unwrap().into_iter().find(|v| v.binding.space_id == space).expect("bound");
     assert_eq!(view_now.governance.as_deref(), Some("app"), "the route ran");
     let turn = last_turn(&ws);
     assert!(turn.contains(&format!("Chat Space {space} is App-governed now")), "{turn}");
     let (s, v) = ask(&ws, GOV_ACTION, json!({ "app": name, "space": space, "to": "app" }));
     assert_eq!((s.as_str(), &v["status"]), ("200 OK", &json!("already_done")), "{v}");
-    // Back again: its own card, its own confirm.
+    // Back again: its own card, its own click.
     let back = ask_ok(&ws, GOV_ACTION, json!({ "app": name, "space": space, "to": "sew" }));
     let (bid, bcard) = (id_of(&back), card_of(&back));
     assert!(view(&ws, &bcard)["whatChanges"].as_str().unwrap().starts_with(&format!("Give the chat Space {space} back to Sew's own rules")));
-    let (s, a) = answer_as("owner", &ws, &bcard, json!({ "answer": "Allow", "confirmToken": confirm_for(&e, GOV_CONFIRM, &bid, "owner") }));
+    let (s, a) = answer_as("owner", &ws, &bcard, json!({ "answer": "Allow" }));
     assert_eq!(s, "200 OK", "{a}");
+    assert!(!row(&bid).is_answerable(), "the way back's own request is decided");
     let view_now = hook::app_spaces().unwrap().into_iter().find(|v| v.binding.space_id == space).expect("bound");
     assert_eq!(view_now.governance.as_deref(), Some("sew"));
 }

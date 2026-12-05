@@ -1274,7 +1274,9 @@ fn check_coverage(produced: &BTreeMap<String, String>) {
     assert_eq!((r["cardFor"]["kind"].as_str(), r["canAnswer"].as_bool()), (Some("room"), Some(true)), "{r}");
     assert_eq!(state_of("approver-confirm__approved__cards2.json"), json!("approved"));
     let v: Value = serde_json::from_str(&produced["batch-approver__pending__cards2.json"]).expect("JSON");
-    assert_eq!(v["choice"]["action"]["view"]["viewer"]["canAnswerAll"], json!(false), "a confirm item blocks Allow all: {v}");
+    // 0.47.0 (Rosson 12-05): approving an App takes a click, so no item in
+    // this batch needs a confirm and Allow all is drawn.
+    assert_eq!(v["choice"]["action"]["view"]["viewer"]["canAnswerAll"], json!(true), "every item is a click: {v}");
     // The Garden cards are standard permission cards (Appendix C).
     for (name, state, action) in [
         ("garden-access__pending__cards2.json", "pending", "garden.access"),

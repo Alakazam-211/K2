@@ -11,7 +11,7 @@
     {
       "file": "admin-wait-confirm__approved__cards2.json",
       "form": "cards2",
-      "sha256": "979fe4abbd9bceec87af4699030c2c799447d0ca2b34d4231a49f612f4cfa9b8",
+      "sha256": "de6897a9f5c72f145b115e327b0b393b47387f2ef7d9505a4d7d7a5226a14f29",
       "state": "approved",
       "transport": "doc",
       "view": "admin-wait-confirm"
@@ -19,7 +19,7 @@
     {
       "file": "admin-wait-confirm__approved__cards3.json",
       "form": "cards3",
-      "sha256": "eb3eced6c571f503296a538928428ad66dbc6cf0be1a63301e9b0b5d152272d3",
+      "sha256": "5f0a35135838a931ee1454735276b03c7ae7adea28f4bf5eaaf17947e72f8dd6",
       "state": "approved",
       "transport": "doc",
       "view": "admin-wait-confirm"
@@ -35,7 +35,7 @@
     {
       "file": "admin-wait-confirm__pending__cards2.json",
       "form": "cards2",
-      "sha256": "b25c04924f8f72577eb31ca2da47baa7a615e09777e4499760fe6ac5d72328a9",
+      "sha256": "64e618ba18cf471c30f14a417415e818e034f161e0d1b7b35cd208726643367e",
       "state": "pending",
       "transport": "doc",
       "view": "admin-wait-confirm"
@@ -43,7 +43,7 @@
     {
       "file": "admin-wait-confirm__pending__cards3.json",
       "form": "cards3",
-      "sha256": "32c0e13c17f9cac197dfe37a12ae7644623b68bc093aad3272f31f130d500a7d",
+      "sha256": "6022da4be2f880606faba2b7662ebfca5a85aa72b7e8f49e84145c6dec4a8d88",
       "state": "pending",
       "transport": "doc",
       "view": "admin-wait-confirm"
@@ -155,7 +155,7 @@
     {
       "file": "answer__confirm-required__response.json",
       "form": "response",
-      "sha256": "214fac54d72ef335fc43174941eb255935e68455ede62a4e675a9826bcec1336",
+      "sha256": "81d801d5ad501b89d44263a44ad57630172ed5911b90a8e675eeb5805375f499",
       "state": "confirm-required",
       "transport": "http",
       "view": "answer"
@@ -555,7 +555,7 @@
     {
       "file": "approver-confirm__approved__cards2.json",
       "form": "cards2",
-      "sha256": "cd6173fdf8cd811563fe9a2bb811a488107de2ffe3bec92b0ab1bda0616d545a",
+      "sha256": "d0f546170a92d8811cbd8bd5e3e95b9def62ac3a5b4ec82c64a69eb1124c7431",
       "state": "approved",
       "transport": "doc",
       "view": "approver-confirm"
@@ -563,7 +563,7 @@
     {
       "file": "approver-confirm__approved__cards3.json",
       "form": "cards3",
-      "sha256": "7da9337bc11d58e8dd9309929ddc9f5176a95492afd5e28daa1c31d74d5eb96e",
+      "sha256": "7e10de4d9af8883806663a7e8a5c5709773389804d5f6caea5f11bce47fdfb17",
       "state": "approved",
       "transport": "doc",
       "view": "approver-confirm"
@@ -579,7 +579,7 @@
     {
       "file": "approver-confirm__pending__cards2.json",
       "form": "cards2",
-      "sha256": "bc592ca0f37066cfa2680248a487f83f16a5b5ff9c7be1bb1e6b7685c375c24a",
+      "sha256": "4da026e983082a3509a86104d3a4bb51aac39d14b552e1042a4e964bd396909d",
       "state": "pending",
       "transport": "doc",
       "view": "approver-confirm"
@@ -587,7 +587,7 @@
     {
       "file": "approver-confirm__pending__cards3.json",
       "form": "cards3",
-      "sha256": "f517ba5a0adc8cc0a8da3779d81d135c13780351a82d56ee434b7cc199e474ac",
+      "sha256": "754ac2d03f543b457d930df86b2687cd7b1eb036f197796836e6fd15f1b8736e",
       "state": "pending",
       "transport": "doc",
       "view": "approver-confirm"
@@ -595,7 +595,7 @@
     {
       "file": "approver-confirm__pending__fallback.json",
       "form": "fallback",
-      "sha256": "2b452964bde5b697c2923556640dc97890160d02350909e4c7815fecd9353710",
+      "sha256": "0eb70b94db2d6847a855f327be9d266a0ff678a3ec23cd6ec07631191ad00504",
       "state": "pending",
       "transport": "doc",
       "view": "approver-confirm"
@@ -867,7 +867,7 @@
     {
       "file": "batch-admin__done__cards2.json",
       "form": "cards2",
-      "sha256": "7f5444fe5fc6d9279360eb5d733b3a927a99eaf334b1298152020494bc008a21",
+      "sha256": "911d42e5dd1db581a77b49d40c25790ac34b882b41268822132ef1ffe18510f8",
       "state": "done",
       "transport": "doc",
       "view": "batch-admin"
@@ -875,7 +875,7 @@
     {
       "file": "batch-admin__done__cards3.json",
       "form": "cards3",
-      "sha256": "f2c5024d06f9327484b9557682a62ba1141fb369e95f17f855f767f8ee9bd5a3",
+      "sha256": "24da5e0bf443850255a931a675e6cd5810cb4732d233bfce06757c572f389d43",
       "state": "done",
       "transport": "doc",
       "view": "batch-admin"
@@ -891,7 +891,7 @@
     {
       "file": "batch-admin__partial__cards2.json",
       "form": "cards2",
-      "sha256": "e460d44495eec301503a27f7268cdc3f2010fc38473bd7a3d790dfe94f4a1fac",
+      "sha256": "e18ad49bdc9b576f13c3de63c22303bc40d07d85afeeae1a92b261c7af58de79",
       "state": "partial",
       "transport": "doc",
       "view": "batch-admin"
@@ -899,7 +899,7 @@
     {
       "file": "batch-admin__partial__cards3.json",
       "form": "cards3",
-      "sha256": "55f06c250f48398c1a1331bf4f7c9f9f05e16b87d21e25106f8a06c725f88966",
+      "sha256": "6bd8cac3bac9a062b704817b0084e0694fb8fc48393221efa63ba53db311e834",
       "state": "partial",
       "transport": "doc",
       "view": "batch-admin"
@@ -915,7 +915,7 @@
     {
       "file": "batch-admin__pending__cards2.json",
       "form": "cards2",
-      "sha256": "0f0e057f3a178abe67d81f35ae667c59df468210bfd989516948efd4cf767c67",
+      "sha256": "8047b307a22f72092c78fdb78c1a9fbd0c9c935236379205e0eacb89552b21b7",
       "state": "pending",
       "transport": "doc",
       "view": "batch-admin"
@@ -923,7 +923,7 @@
     {
       "file": "batch-admin__pending__cards3.json",
       "form": "cards3",
-      "sha256": "49468cbd8ca805ca0d94ed76c2ff96905d54b1e04a9c56548a004ae65e77e904",
+      "sha256": "c95da8950c60d94c7b00be1eb4cb861e0ae3b8dbfd4115623e29704c27d3d374",
       "state": "pending",
       "transport": "doc",
       "view": "batch-admin"
@@ -939,7 +939,7 @@
     {
       "file": "batch-approver__done__cards2.json",
       "form": "cards2",
-      "sha256": "52293e0d1a86362d01dce2b450036d85a322f1cd777cf2054a00758794a7c52f",
+      "sha256": "f1679f7f96f494ae58a52c9e1d977158098c182f9619456e7ad6ca96ef687fe2",
       "state": "done",
       "transport": "doc",
       "view": "batch-approver"
@@ -947,7 +947,7 @@
     {
       "file": "batch-approver__done__cards3.json",
       "form": "cards3",
-      "sha256": "4c7591f91f941eb2a64963e3a0fe0c23f3368a8aa89c5f9f29ab1a8920eaf881",
+      "sha256": "7744ae677b4abe1e4b550ec10f2ce81574290afbd053a5c016aa960537445e14",
       "state": "done",
       "transport": "doc",
       "view": "batch-approver"
@@ -963,7 +963,7 @@
     {
       "file": "batch-approver__partial__cards2.json",
       "form": "cards2",
-      "sha256": "5082e350ae1c497509e9de72355cc433a67840233265c7c1962c29b9c2b789de",
+      "sha256": "a602c2148be07a73a2ebba9783d1bb09380dd65f18c753dadaf692787407c770",
       "state": "partial",
       "transport": "doc",
       "view": "batch-approver"
@@ -971,7 +971,7 @@
     {
       "file": "batch-approver__partial__cards3.json",
       "form": "cards3",
-      "sha256": "2b661de4fc06832eeac07736da3df9a804bd9f99dd36acd81325ed20e0468432",
+      "sha256": "aacd5ba14febae3182ce3b57fb3017f0e593a23879e970c2d0e6c0ccb4dde9ee",
       "state": "partial",
       "transport": "doc",
       "view": "batch-approver"
@@ -979,7 +979,7 @@
     {
       "file": "batch-approver__partial__fallback.json",
       "form": "fallback",
-      "sha256": "79da5d6a800094c751da7d873c2898bb94b5957441312282846c92fa324fce7e",
+      "sha256": "5029b994b7458cfdbe7f297d865b92476591683dc25875d6557f8dd44ab593ad",
       "state": "partial",
       "transport": "doc",
       "view": "batch-approver"
@@ -987,7 +987,7 @@
     {
       "file": "batch-approver__pending__cards2.json",
       "form": "cards2",
-      "sha256": "542b754e2271325e18af1a92910403facaf7cd40c4c30b58cbe6b6f2d648c809",
+      "sha256": "2cb76efd946e3a272b304bcd0c74a2ee303302f6065d313f054767d6954ad2e4",
       "state": "pending",
       "transport": "doc",
       "view": "batch-approver"
@@ -995,7 +995,7 @@
     {
       "file": "batch-approver__pending__cards3.json",
       "form": "cards3",
-      "sha256": "c08796f2533a6ba15600c34b0df215d111fd59f70f02e92837c0cb0a716e899b",
+      "sha256": "a6e6f596e258b1582a8e40dd78db1a3e885e522c1f543ebdefa7021f30c193cc",
       "state": "pending",
       "transport": "doc",
       "view": "batch-approver"
@@ -1003,7 +1003,7 @@
     {
       "file": "batch-approver__pending__fallback.json",
       "form": "fallback",
-      "sha256": "29ecee7fd89ae6073811522c718e965ec24e24a238de45719eb04cb4e5ce6cd3",
+      "sha256": "55de787eff8087f004d478d3969349039753323e4b015d97dc15bb96f7074500",
       "state": "pending",
       "transport": "doc",
       "view": "batch-approver"

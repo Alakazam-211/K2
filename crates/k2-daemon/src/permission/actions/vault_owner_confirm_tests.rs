@@ -158,8 +158,11 @@ fn the_phone_is_never_weaker_than_the_computer() {
         assert!(strong_enough(a, presence::LOCAL_AUTH, true), "{a}");
         assert!(!strong_enough(a, vr::phone::METHOD, false), "{a}: a phone token never confirms a card");
     }
+    // 0.47.0: the vault password confirms nothing, not even these steps;
+    // a person's own sign-in (or this computer's check) does.
     for a in ["reveal", vr::GRANT_READ_CONFIRM_ACTION, "rekey"] {
-        assert!(strong_enough(a, presence::CONNECT_PASSWORD, false) && strong_enough(a, "vault-password", false), "{a}");
+        assert!(strong_enough(a, presence::CONNECT_PASSWORD, false) && strong_enough(a, presence::OWNER_LOGIN_PASSWORD, true), "{a}");
+        assert!(!strong_enough(a, "vault-password", false) && !strong_enough(a, "vault-password", true), "{a}: never the vault password");
         assert!(!strong_enough(a, "", false) && !strong_enough(a, "click", false) && !strong_enough(a, vr::phone::METHOD, false), "{a}");
     }
 }
@@ -474,11 +477,12 @@ async fn outside_a_workspace_the_card_goes_to_the_servers_own_agent() {
     assert_eq!(r["phone"]["thread"], "the workspace you ran it in", "{r}");
 }
 
-/// A server whose owner token has no check of its own (no prompt, no vault
-/// password) confirms on the phone instead of refusing, once an owner login
-/// exists to answer the card. A Mac keeps its own prompt.
+/// A server whose owner token has no prompt of its own (a Linux server)
+/// confirms with an owner login's own sign-in password once one exists
+/// (0.47.0: never the vault password), and its terminal may still ask the
+/// phone. With no owner login it refuses. A Mac keeps its own prompt.
 #[test]
-fn a_server_with_no_check_of_its_own_confirms_on_the_phone() {
+fn a_server_with_no_prompt_of_its_own_confirms_with_an_owner_logins_password() {
     let _home = crate::test_support::TempHome::new();
     let _cards = k2_core::test_env::EnvVar::set("K2_PERMISSION_CARDS", "1");
     let dir = k2_vault::fsutil::TestDir::new("phone-only");
@@ -494,7 +498,11 @@ fn a_server_with_no_check_of_its_own_confirms_on_the_phone() {
     assert_eq!((s, code(&r)), (409, "no_confirm_method"), "no owner login to answer a card yet: {r}");
     login("olive", Role::Owner);
     let (s, r) = call(&v, vr::CONFIRM_START, &owner(), json!({ "action": "rekey" }));
-    assert_eq!((s, &r["methods"], &r["phoneOnly"], &r["phoneOffered"]), (200, &json!([]), &json!(true), &json!(true)), "{r}");
+    assert_eq!(
+        (s, &r["methods"], &r["phoneOnly"], &r["phoneOffered"]),
+        (200, &json!([presence::OWNER_LOGIN_PASSWORD]), &Value::Null, &json!(true)),
+        "{r}"
+    );
     // A login itself still confirms with its own password, never the phone.
     let (s, r) = call(&v, vr::CONFIRM_START, &as_login("olive", k2_vault::Role::Owner), json!({ "action": "rekey" }));
     assert_eq!((s, &r["phoneOffered"]), (200, &json!(false)), "{r}");

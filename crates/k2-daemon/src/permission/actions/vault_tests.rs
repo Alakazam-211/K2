@@ -290,7 +290,7 @@ async fn the_owner_allows_it_once_with_a_confirm_and_no_value_shows() {
     assert_eq!(
         r.body,
         json!({ "error": { "code": "vault_owner_confirm_required", "hint": format!(
-            "a person gave this secret, so an agent can't widen where it goes or who can read it. Settings → Vault can't share with a service, so ask the owner or an Admin to run this in their own terminal (Terminal or iTerm, not a K2 terminal; it asks for Touch ID or the vault password; --scope is there because their default scope is server): k2 publish secret add {label} {name} --scope ws:{} --as file",
+            "a person gave this secret, so an agent can't widen where it goes or who can read it. Settings → Vault can't share with a service, so ask the owner or an Admin to run this in their own terminal (Terminal or iTerm, not a K2 terminal; it asks for Touch ID or your password; --scope is there because their default scope is server): k2 publish secret add {label} {name} --scope ws:{} --as file",
             crate::vault::workspace_label(&ws.id)
         ) } })
         .to_string()
@@ -330,7 +330,7 @@ async fn the_owner_allows_it_once_with_a_confirm_and_no_value_shows() {
     let e: Value = serde_json::from_str(&r.body).expect("json");
     assert_eq!((r.status, &e["error"]["code"]), ("403 Forbidden", &json!("action_card_person_only")), "{e}");
     for path in [crate::vault_routes::CONFIRM_START, crate::vault_routes::CONFIRM_FINISH] {
-        let b = json!({ "action": SHARE_CONFIRM, "secretId": id, "method": "vault-password", "password": "x" }).to_string();
+        let b = json!({ "action": SHARE_CONFIRM, "secretId": id, "method": "connect-password", "password": "x" }).to_string();
         let r = crate::vault_routes::handle_on(&v, path, Ok(agent_caller(&ws)), b.as_bytes(), &HashMap::new(), "test", None);
         assert!(r.status.starts_with("403"), "{path}: {} {}", r.status, r.body);
     }
@@ -960,7 +960,7 @@ async fn a_readable_delivery_needs_a_confirm_and_stops_at_the_ceiling() {
     assert!(server_grants(&v, &name).is_empty());
     // An agent can't get a confirm for it.
     for path in [crate::vault_routes::CONFIRM_START, crate::vault_routes::CONFIRM_FINISH] {
-        let b = json!({ "action": SHARE_CONFIRM, "secretId": id, "method": "vault-password", "password": "x" }).to_string();
+        let b = json!({ "action": SHARE_CONFIRM, "secretId": id, "method": "connect-password", "password": "x" }).to_string();
         let r = crate::vault_routes::handle_on(&v, path, Ok(agent_caller(&ws)), b.as_bytes(), &HashMap::new(), "test", None);
         assert!(r.status.starts_with("403"), "{path}: {} {}", r.status, r.body);
     }

@@ -36,9 +36,7 @@
         },
         "notes": [],
         "proof": {
-          "action": "app-approve",
-          "kind": "confirm",
-          "secretId": "ar_22"
+          "kind": "click"
         },
         "requestId": "ar_22",
         "scope": "request ar_22",

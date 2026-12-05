@@ -32,6 +32,10 @@ Signer verbs (the whole surface; anything else exits 2):
   compute-pins                 (the pinned controller and compute nodes)    -> JSON
   compute-rehearse             (a shadow run's bundle on stdin: every S3b check but the
                                 tag, against the real pins; read-only)       -> JSON
+  image-challenge              (a pool guest image's unsigned manifest on stdin) -> the
+                                signed-approval payload, kind k2.pool-image (the owner's card)
+  sign-image <nonce>           (that card's signed-approval record on stdin) -> the signed
+                                manifest.json (P-256 image key; policy image_signing = on)
 Admin verbs (root):
   set-approver <pem>    repin    approve <version> <base> <asset>... [--windows] [--reapprove]
   generate-u2           import u1 <key file> [--password-stdin]
@@ -50,6 +54,7 @@ Admin verbs (root):
   add-approver <name> --attest <phone enrolment bundle> --person P [--words "..."]   enrol-challenge
   remove-approver <name>    list-approvers
   azure-keygen          azure-secret [--stdin]
+  generate-image-key <kid>    remove-image-key <kid>   (pool image keys, at most 2)
 
 Exit codes: 0 ok; 2 usage; 3 refused (one red line saying why); 4 internal.
 
@@ -121,10 +126,12 @@ POLICY_KEYS = {
     "successor_app", "compute_brand_dirs",
     "ac.enabled", "ac.subject_o", "ac.issuer_prefix", "ac.endpoint", "ac.account", "ac.profile", "ac.tenant",
     "ac.client", "ac.tsa", "ac.max_per_role", "ac.pinned.frpc", "ac.pinned.nsis_plugins",
+    "image_signing",
 }
 # Policy keys a policy file older than them may leave out: the strictest value.
 # require: the check and view a release approval needs (prd-signed-approvals-v1
 # Question 1: the face or fingerprint, on the phone).
+# image_signing: the sign-image mode (pool images), off unless the policy says on.
 # mac_apps and the k5_ names: a policy from before them
 # knows K2's app only, and signs no K5 name.
 # mac_apps_x64 (0.47.0): the Mac apps that also ship an Intel (x86_64) build;
@@ -136,7 +143,8 @@ POLICY_KEYS = {
 # brand, which build brand k2 (and a K5 release refuses those).
 POLICY_DEFAULTS = {"require": "biometric device", "require_attest": "production",
                    "mac_apps": "K2:dev.k2.app", "k5_assets.u1": "", "k5_assets.u2": "", "k5_windows_assets": "",
-                   "mac_apps_x64": "", "mac_apps_handover": "", "successor_app": "", "compute_brand_dirs": ""}
+                   "mac_apps_x64": "", "mac_apps_handover": "", "successor_app": "", "compute_brand_dirs": "",
+                   "image_signing": "off"}
 LINUX_DAEMONS = {"k2-daemon-linux-x86_64": "x86_64", "k2-daemon-linux-aarch64": "aarch64"}
 # The k5 command's program (crates/k5-cli), installed beside the Linux daemon
 # in /usr/bin by install-daemon.sh as root: signed with the same U2 key, from
@@ -573,7 +581,7 @@ def check_root_owned(ctx, path):
 def pinned_files(ctx):
     files = [("libexec/" + n, os.path.join(ctx.libexec, n)) for n in PINNED_LIBEXEC]
     files += [("etc/" + n, os.path.join(ctx.etc, n)) for n in PINNED_ETC]
-    for n in ("approver.pem", COMPUTE_PINS):
+    for n in ("approver.pem", COMPUTE_PINS, IMAGE_KEYS):
         p = os.path.join(ctx.etc, n)
         if os.path.exists(p):
             files.append(("etc/" + n, p))
@@ -676,6 +684,8 @@ def load_policy(ctx):
         raise Refused("policy: require_attest must be none, development or production")
     if pol["approval"] not in ("on", "off"):
         raise Refused("policy: approval must be on or off")
+    if pol["image_signing"] not in ("on", "off"):
+        raise Refused("policy: image_signing must be on or off")
     for k in ("session_hours", "challenge_minutes", "max_stdin_mb", "compute_receipt_max_hours"):
         if not re.match(r"^[1-9][0-9]{0,4}$", pol[k]):
             raise Refused("policy: %s must be a positive number" % k)
@@ -5684,11 +5694,407 @@ def admin_import(ctx, args):
     say("U1 imported into %s; it signs and verifies with the pinned key %s." % (ctx.keys, b64_key_id(pub)))
 
 
+# ── pool images: the sign-image mode (pool PRD §7.2, T12) ──────────────────
+#
+# A mode of its own, with its own policy switch (image_signing) and its own
+# keys: it signs the pool's guest image manifest (crates/k2-node
+# admin/vmimage.rs, root's step-8c check) with ECDSA P-256, through the
+# pinned /usr/bin/openssl (LibreSSL). Nothing above this line changes for it.
+#   image-challenge      (the unsigned manifest on stdin) -> a K2-SIGNED-APPROVAL-1
+#                        payload of kind k2.pool-image: the owner's card (the version,
+#                        the command line, each file's size and sha256, the key)
+#   sign-image <nonce>   (that card's signed-approval record on stdin) -> manifest.json
+#   admin: generate-image-key <kid>    remove-image-key <kid>
+# The private keys are var/image-keys/<kid>.pem (0600, the signing user's).
+# Only image_key_path names that folder, and only the functions below call
+# it: no other mode can load an image key (tests/release/k2sign-image.sh
+# reads this file and checks). An image key signs in one place, image_sign,
+# and only image_signed_bytes, which always starts with IMAGE_DOMAIN and a
+# zero byte, as root's check expects. The public halves are etc/image-keys
+# (pinned in pins.sha256), at most two, as root's [[microvm.image_keys]].
+
+IMAGE_DOMAIN = b"k2-pool-image-v1"
+# Root's own values (vmimage.rs; the test compares them when it is in the tree).
+IMAGE_CMDLINE = "console=none reboot=k panic=-1 pci=off init=/sbin/k2-guest-init"
+IMAGE_KERNEL_MAX = 256 << 20
+IMAGE_DISK_MAX = 256 << 30
+IMAGE_MANIFEST_MAX = 16 * 1024
+IMAGE_FILES = (("kernel", IMAGE_KERNEL_MAX), ("rootfs", IMAGE_DISK_MAX), ("toolchain", IMAGE_DISK_MAX))
+IMAGE_FIELDS = ("ver", "cmdline", "kernel", "rootfs", "toolchain", "kid")
+IMAGE_KEYS_MAX = 2
+IMAGE_KEYS = "image-keys"  # etc/image-keys: "<kid> <base64 SPKI DER>" lines
+IMAGE_KEY_DIR = "image-keys"  # var/image-keys/<kid>.pem
+IMAGE_KIND = "k2.pool-image"
+# Root's kid (1-32 of a-z 0-9 -), not starting with "-".
+IMAGE_KID_RE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
+# The versions k2sign signs: YYYY.MM.DD-N, a subset of root's valid_image_ver,
+# so "above the last one" has one meaning.
+IMAGE_VER_RE = re.compile(r"([0-9]{4})\.([0-9]{2})\.([0-9]{2})-([1-9][0-9]{0,3})")
+# A version dated after tomorrow (UTC) is refused: the last one signed only
+# goes up, so a far-off date would block every image after it.
+IMAGE_AHEAD_SECS = 86400
+
+
+def image_on(pol):
+    if pol["image_signing"] != "on":
+        raise Refused("image signing is off in the policy (image_signing = off)")
+
+
+def image_ver(v):
+    """((y, m, d, n), that day's epoch) of an image version; refused otherwise."""
+    m = IMAGE_VER_RE.fullmatch(v) if isinstance(v, str) else None
+    if not m:
+        raise Refused("image version %r: k2sign signs YYYY.MM.DD-N (N from 1 to 9999)" % (v,))
+    y, mo, d, n = (int(x) for x in m.groups())
+    try:
+        t = time.strptime("%04d.%02d.%02d" % (y, mo, d), "%Y.%m.%d")
+    except ValueError:
+        t = None
+    if t is None or not 2000 <= y <= 9999:
+        raise Refused("image version %r: not a real date" % v)
+    return (y, mo, d, n), calendar.timegm(t)
+
+
+def image_kid(kid):
+    if not isinstance(kid, str) or not IMAGE_KID_RE.fullmatch(kid):
+        raise Refused("image key id %r: 1 to 32 of a-z 0-9 -, not starting with -" % (kid,))
+    return kid
+
+
+def image_key_path(ctx, kid):
+    """The one name of an image key's private file."""
+    return os.path.join(ctx.var, IMAGE_KEY_DIR, image_kid(kid) + ".pem")
+
+
+def image_key_ready(ctx, kid):
+    """The key's file is in place (a 0700 folder, a 0600 plain file); not read."""
+    path = image_key_path(ctx, kid)
+    d = os.path.dirname(path)
+    if os.path.islink(d) or not os.path.isdir(d) or mode_of(d) != 0o700:
+        raise Refused("%s must be a folder with mode 700 (k2sign-admin generate-image-key)" % d)
+    if os.path.islink(path) or not os.path.isfile(path):
+        raise Refused("image key %s is not installed here (k2sign-admin generate-image-key %s)" % (kid, kid))
+    if mode_of(path) != 0o600:
+        raise Refused("%s must be mode 600" % path)
+    return path
+
+
+def load_image_pubkeys(ctx):
+    """{kid: SPKI DER} from etc/image-keys (pinned); {} when there is none."""
+    p = os.path.join(ctx.etc, IMAGE_KEYS)
+    if not os.path.isfile(p):
+        return {}
+    keys = {}
+    for raw in open(p).read().splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) != 2 or not IMAGE_KID_RE.fullmatch(parts[0]) or parts[0] in keys:
+            raise Refused("image-keys: bad line %r" % raw)
+        try:
+            der = base64.b64decode(parts[1], validate=True)
+        except Exception:
+            raise Refused("image-keys: %s is not base64" % parts[0])
+        keys[parts[0]] = p256_spki(der)
+    if len(keys) > IMAGE_KEYS_MAX or len(set(keys.values())) != len(keys):
+        raise Refused("image-keys: at most %d keys, each a different key" % IMAGE_KEYS_MAX)
+    return keys
+
+
+def image_manifest(raw):
+    """The unsigned manifest: strict JSON with root's fields but sig (k2sign
+    adds it), each in root's bounds, and root's command line."""
+    if len(raw) > IMAGE_MANIFEST_MAX:
+        raise Refused("the image manifest is over %d bytes" % IMAGE_MANIFEST_MAX)
+    m = web_json(raw, "the image manifest")
+    if not isinstance(m, dict) or set(m) != set(IMAGE_FIELDS):
+        raise Refused("the image manifest holds exactly %s (no sig: k2sign adds it), not %s"
+                      % (", ".join(IMAGE_FIELDS), ", ".join(sorted(m)) if isinstance(m, dict) else "that"))
+    image_ver(m["ver"])
+    if m["cmdline"] != IMAGE_CMDLINE:
+        raise Refused("the image manifest's cmdline %r is not root's GUEST_CMDLINE %r" % (m["cmdline"], IMAGE_CMDLINE))
+    for f, mx in IMAGE_FILES:
+        x = m[f]
+        if not isinstance(x, dict) or set(x) != {"size", "sha256"}:
+            raise Refused("the image manifest's %s holds exactly size and sha256" % f)
+        s = x["size"]
+        if not isinstance(s, int) or isinstance(s, bool) or not 1 <= s <= mx:
+            raise Refused("the image manifest's %s size must be 1 to %d bytes, not %r" % (f, mx, s))
+        if not isinstance(x["sha256"], str) or not HEX64_RE.fullmatch(x["sha256"]):
+            raise Refused("the image manifest's %s sha256 must be 64 lowercase hex" % f)
+    image_kid(m["kid"])
+    return m
+
+
+def image_parts(m):
+    """vmimage.rs ImageManifest::signed_parts: every field but sig, in order."""
+    p = [m["ver"].encode(), m["cmdline"].encode()]
+    for f, _ in IMAGE_FILES:
+        p += [str(m[f]["size"]).encode(), m[f]["sha256"].encode()]
+    p.append(m["kid"].encode())
+    return p
+
+
+def image_signed_bytes(m):
+    """What an image key signs, and all it ever signs: k2-node-proto's
+    signed_bytes(IMAGE_DOMAIN, image_parts(m)), that is the domain, a zero
+    byte, then each part as a u32 big-endian length and its bytes."""
+    out = IMAGE_DOMAIN + b"\0"
+    for x in image_parts(m):
+        out += struct.pack(">I", len(x)) + x
+    return out
+
+
+def image_last(ctx):
+    """The last image signed ({ver, kid, sha256, signed}), or None."""
+    path = os.path.join(ctx.state, "image", "last.json")
+    raw = read_var(ctx, path)
+    if raw is None:
+        return None
+    try:
+        rec = json.loads(raw.decode())
+    except ValueError:
+        rec = None
+    if not isinstance(rec, dict) or not isinstance(rec.get("ver"), str) or not IMAGE_VER_RE.fullmatch(rec["ver"]):
+        raise Refused("state/image/last.json is corrupt")
+    return rec
+
+
+def image_check_new(ctx, m):
+    """Above the last one signed, not dated ahead, its key pinned and in
+    place. Returns (the last record or None, the key's SPKI DER)."""
+    order, day = image_ver(m["ver"])
+    if day > ctx.now() + IMAGE_AHEAD_SECS:
+        raise Refused("image version %s is dated after tomorrow (UTC)" % m["ver"])
+    last = image_last(ctx)
+    if last is not None and order <= image_ver(last["ver"])[0]:
+        raise Refused("image version %s is not above %s, the last one signed: an image version is never "
+                      "reused or rolled back" % (m["ver"], last["ver"]))
+    keys = load_image_pubkeys(ctx)
+    if m["kid"] not in keys:
+        raise Refused("image key %s is not pinned here (etc/%s; k2sign-admin generate-image-key)" % (m["kid"], IMAGE_KEYS))
+    image_key_ready(ctx, m["kid"])
+    return last, keys[m["kid"]]
+
+
+def image_card(m):
+    """The fields the owner's card shows, all the signature covers."""
+    c = [("image_version", m["ver"]), ("cmdline", m["cmdline"])]
+    for f, _ in IMAGE_FILES:
+        c += [(f + "_size", m[f]["size"]), (f + "_sha256", m[f]["sha256"])]
+    c.append(("image_key", m["kid"]))
+    return c
+
+
+def image_payload(ctx, pol, keys, m, last, nonce, now):
+    persons = sorted({a["person"] for a in keys})
+    if len(persons) != 1:
+        raise Refused("the approver keys that meet require (%s) belong to %s: one person approves an image"
+                      % (pol["require"], ", ".join(persons)))
+    body = dict(image_card(m))
+    body["previous_version"] = last["ver"] if last is not None else ""
+    obj = {
+        "kind": IMAGE_KIND, "kind_v": 1, "rp": rp_name(), "approver": persons[0],
+        "approver_keys": [a["key_id"] for a in keys], "nonce": nonce,
+        "issued": iso(now), "answer_by": iso(now + int(pol["challenge_minutes"]) * 60), "body": body,
+    }
+    payload = SA1_PREFIX + json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    sa1_parse_payload(payload)  # never issue bytes a device would refuse
+    return payload
+
+
+def image_audit(ctx, event, m, sha="", detail=""):
+    path = os.path.join(ctx.audit_dir, "images", "signatures.tsv")
+    clean = lambda s: str(s).replace("\t", "\\t").replace("\n", " ")
+    line = "\t".join(clean(x) for x in (iso(ctx.now()), event, m.get("ver", ""), m.get("kid", ""), sha, detail)) + "\n"
+    append_text(ctx, path, line, header="time\tevent\timage_version\timage_key\tsha256\tdetail")
+
+
+def image_read_stdin(ctx, path, limit, what):
+    try:
+        n = read_stdin_to(ctx, path, limit)
+    except Refused:
+        raise Refused("%s is over %d bytes" % (what, limit))
+    if n == 0:
+        raise Refused("no %s on stdin" % what)
+    return open(path, "rb").read()
+
+
+def image_sign(ctx, m, spki_der, d):
+    """The one place an image key signs: image_signed_bytes(m), with the
+    pinned openssl, then checked against the key's pinned public half.
+    Returns the base64 DER signature root's manifest carries."""
+    key = image_key_ready(ctx, m["kid"])
+    msg, sig, pub = (os.path.join(d, n) for n in ("image.msg", "image.sig", "image.pub.pem"))
+    write_file(ctx, msg, image_signed_bytes(m))
+    rc, out, err = run([OPENSSL, "dgst", "-sha256", "-sign", key, "-out", sig, msg])
+    if rc != 0:
+        raise Refused("openssl could not sign with image key %s (%s)" % (m["kid"], first_line(err)))
+    der = open(sig, "rb").read()
+    write_file(ctx, pub, pem_of_spki(spki_der))
+    rc, out, err = run([OPENSSL, "dgst", "-sha256", "-verify", pub, "-signature", sig, msg])
+    if not (rc == 0 and out.strip() == b"Verified OK"):
+        raise Refused("the signature does not verify with image key %s's pinned public key: nothing was signed" % m["kid"])
+    return base64.b64encode(der).decode()
+
+
+def verb_image_challenge(ctx, args):
+    if args:
+        raise Usage("image-challenge   (the unsigned image manifest on stdin)")
+    check_pins(ctx)
+    pol = load_policy(ctx)
+    image_on(pol)
+    keys = sa1_approvers(ctx, pol)
+    if not keys:
+        raise Refused("no enrolled approver key meets the policy (require = %s, require_attest = %s): enrol one "
+                      "with k2sign-admin add-approver" % (pol["require"], pol["require_attest"]))
+    with Locked(ctx), Scratch(ctx) as d:
+        raw = image_read_stdin(ctx, os.path.join(d, "in"), IMAGE_MANIFEST_MAX, "image manifest")
+        m = image_manifest(raw)
+        last, _ = image_check_new(ctx, m)
+        now = ctx.now()
+        nonce = secrets.token_hex(16)
+        payload = image_payload(ctx, pol, keys, m, last, nonce, now)
+        cdir = os.path.join(ctx.state, "image", "challenges")
+        mkdirs(ctx, cdir)
+        rec = {"payload_b64": base64.b64encode(payload).decode(), "manifest_b64": base64.b64encode(raw).decode(),
+               "issued": now, "used": False}
+        write_file(ctx, os.path.join(cdir, nonce + ".json"), json.dumps(rec, sort_keys=True))
+    sys.stdout.flush()
+    sys.stdout.buffer.write(payload)
+
+
+def verb_sign_image(ctx, args):
+    if len(args) != 1 or not NONCE_RE.fullmatch(args[0]):
+        raise Usage("sign-image <nonce>   (on stdin: the signed-approval record for that image-challenge)")
+    nonce = args[0]
+    check_pins(ctx)
+    pol = load_policy(ctx)
+    image_on(pol)
+    with Locked(ctx), Scratch(ctx) as d:
+        cpath = os.path.join(ctx.state, "image", "challenges", nonce + ".json")
+        raw = read_var(ctx, cpath)
+        if raw is None:
+            raise Refused("unknown image challenge %s" % nonce)
+        rec = json.loads(raw.decode())
+        if rec["used"]:
+            raise Refused("image challenge already used")
+        if ctx.now() > rec["issued"] + int(pol["challenge_minutes"]) * 60:
+            raise Refused("image challenge expired")
+        stored = base64.b64decode(rec["payload_b64"])
+        m = image_manifest(base64.b64decode(rec["manifest_b64"]))
+        try:
+            r = sa1_parse_record(image_read_stdin(ctx, os.path.join(d, "record.json"), SA1_RECORD_MAX,
+                                                  "approval record"))
+            req = release_require(pol)
+            need = {"rp": rp_name(), "kind": IMAGE_KIND, "check": req[0], "view": req[1],
+                    "attest": pol["require_attest"], "now": ctx.now(), "nonce": nonce}
+            p, k = sa1_check(ctx, load_approvers(ctx), r, stored, need, d)
+            body = dict(p["body"])
+            if any(body.get(f) != v for f, v in image_card(m)):
+                raise Sa1Refused("payload_mismatch", "the card is not this manifest's")
+        except Refused as e:
+            image_audit(ctx, "REFUSED-IMAGE-APPROVAL", m, detail="%s; nonce %s" % (e, nonce))
+            raise
+        rec["used"] = True
+        write_file(ctx, cpath, json.dumps(rec, sort_keys=True))
+        # The world may have moved since the card was issued.
+        last, spki = image_check_new(ctx, m)
+        out = {f: m[f] for f in IMAGE_FIELDS}
+        out["sig"] = image_sign(ctx, m, spki, d)
+        text = json.dumps(out, indent=1) + "\n"
+        sha = hashlib.sha256(text.encode()).hexdigest()
+        write_file(ctx, os.path.join(ctx.state, "image", "last.json"), json.dumps(
+            {"ver": m["ver"], "kid": m["kid"], "sha256": sha, "signed": iso(ctx.now())}, sort_keys=True))
+        image_audit(ctx, "SIGNED-IMAGE", m, sha, "approved by %s:%s:%s; nonce %s" % (k["name"], k["check"], k["view"], nonce))
+    sys.stdout.write(text)
+    say("image %s signed with image key %s (approved by %s)" % (m["ver"], m["kid"], k["name"]))
+
+
+def image_keys_text(keys):
+    return ("# K2 pool image keys (k2sign-admin generate-image-key / remove-image-key). Root-owned,\n"
+            "# in pins.sha256. <kid> <base64 SPKI DER>; the private halves are /var/k2sign/image-keys.\n"
+            + "".join("%s %s\n" % (kid, base64.b64encode(der).decode()) for kid, der in keys.items()))
+
+
+def admin_write_image_keys(ctx, keys):
+    path = os.path.join(ctx.etc, IMAGE_KEYS)
+    if keys:
+        write_etc_file(path, image_keys_text(keys).encode())
+    elif os.path.lexists(path):
+        os.unlink(path)
+    repin(ctx)
+
+
+def admin_generate_image_key(ctx, args):
+    if len(args) != 1:
+        raise Usage("generate-image-key <kid>   (the kid root's [[microvm.image_keys]] names: 1-32 of a-z 0-9 -)")
+    kid = args[0]
+    path = image_key_path(ctx, kid)
+    check_pins(ctx)
+    keys = load_image_pubkeys(ctx)
+    if kid in keys or os.path.lexists(path):
+        raise Refused("image key %s already exists (remove-image-key %s first)" % (kid, kid))
+    if len(keys) >= IMAGE_KEYS_MAX:
+        raise Refused("there are already %d image keys, the most root pins (remove-image-key one first)" % IMAGE_KEYS_MAX)
+    mkdirs(ctx, os.path.dirname(path))
+    with Scratch(ctx) as d:
+        # openssl writes the key in root's own scratch; the signer's folder
+        # gets it through write_file (no symlink followed). No signature is
+        # made here: an image key signs only in sign-image.
+        tmpkey, pubder = os.path.join(d, "k.pem"), os.path.join(d, "pub.der")
+        rc, out, err = run([OPENSSL, "ecparam", "-name", "prime256v1", "-genkey", "-noout", "-out", tmpkey])
+        if rc != 0:
+            raise Refused("openssl ecparam -genkey failed (%s)" % first_line(err))
+        rc, out, err = run([OPENSSL, "ec", "-in", tmpkey, "-pubout", "-outform", "DER", "-out", pubder])
+        if rc != 0:
+            raise Refused("openssl ec -pubout failed (%s)" % first_line(err))
+        der = p256_spki(open(pubder, "rb").read())
+        with open(tmpkey, "rb") as f:
+            secret = f.read()
+        os.unlink(tmpkey)
+        old = dict(keys)
+        try:
+            write_file(ctx, path, secret, 0o600)
+            if read_var(ctx, path) != secret:
+                raise Refused("the image key did not land intact in %s" % path)
+            keys[kid] = der
+            admin_write_image_keys(ctx, keys)
+        except BaseException:
+            unlink_var(ctx, path)
+            try:
+                admin_write_image_keys(ctx, old)
+            except Exception:
+                pass
+            raise
+    pem = pem_of_spki(der)
+    print(pem, end="")
+    say("image key %s made inside %s; its public half is pinned in etc/%s." % (kid, os.path.dirname(path), IMAGE_KEYS))
+    say("For root's jobs.toml:\n[[microvm.image_keys]]\nkid = \"%s\"\npublic_key = \"\"\"\n%s\"\"\"" % (kid, pem))
+
+
+def admin_remove_image_key(ctx, args):
+    if len(args) != 1:
+        raise Usage("remove-image-key <kid>")
+    kid = args[0]
+    path = image_key_path(ctx, kid)
+    check_pins(ctx)
+    keys = load_image_pubkeys(ctx)
+    if kid not in keys and not os.path.lexists(path):
+        raise Refused("there is no image key %s" % kid)
+    unlink_var(ctx, path)
+    keys.pop(kid, None)
+    admin_write_image_keys(ctx, keys)
+    say("image key %s removed (its private file and its pin). Take it out of root's [[microvm.image_keys]] too." % kid)
+
+
 SIGNER_VERBS = {"preflight": verb_preflight, "challenge": verb_challenge, "approve": verb_approve,
                 "sign": verb_sign, "status": verb_status, "gh-selfcheck": verb_gh_selfcheck, "keys": verb_keys,
                 "compute-evidence": verb_compute_evidence, "compute-pins": verb_compute_pins,
                 "compute-rehearse": verb_compute_rehearse,
-                "ac": verb_ac, "ac-selfcheck": verb_ac_selfcheck}
+                "ac": verb_ac, "ac-selfcheck": verb_ac_selfcheck,
+                "image-challenge": verb_image_challenge, "sign-image": verb_sign_image}
 def admin_set_gh_token(ctx, args):
     if args not in ([], ["--stdin"]):
         raise Usage("set-gh-token [--stdin]   (a fine-grained, read-only token for the repo)")
@@ -6384,7 +6790,8 @@ ADMIN_VERBS = {"set-approver": admin_set_approver, "repin": admin_repin, "approv
                "add-approver": admin_add_approver,
                "remove-approver": admin_remove_approver, "list-approvers": admin_list_approvers,
                "enrol-challenge": admin_enrol_challenge,
-               "azure-keygen": admin_azure_keygen, "azure-secret": admin_azure_secret}
+               "azure-keygen": admin_azure_keygen, "azure-secret": admin_azure_secret,
+               "generate-image-key": admin_generate_image_key, "remove-image-key": admin_remove_image_key}
 
 
 def main(argv):

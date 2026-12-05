@@ -405,7 +405,7 @@ fi
     for f in jsign.jar jre.manifest; do
         [ -f "$LIBEXEC/$f" ] && printf '%s  libexec/%s\n' "$(sha256 "$LIBEXEC/$f")" "$f"
     done
-    for f in policy pubkeys ac-roots.pem approver.pem compute-pins; do
+    for f in policy pubkeys ac-roots.pem approver.pem compute-pins image-keys; do
         [ -f "$ETC/$f" ] && printf '%s  etc/%s\n' "$(sha256 "$ETC/$f")" "$f"
     done
     # Signed-approval keys (k2sign-admin add-approver), every file, sorted

@@ -84,18 +84,20 @@ impl Rig {
         cmd.envs(extra.iter().copied());
     }
 
-    /// The binary, called as `name`.
+    /// The binary, called as `name`; its text in the brand's names
+    /// ([`common::parity::as_this_brand`]: the hosts the shell's copy keeps
+    /// as K2's, which the binary's own pages spell as the brand's).
     fn front(&self, name: &str, args: &[OsString], extra: &[(&str, &str)]) -> Out {
         let mut cmd = Command::new(self.dir.join("bin").join(name));
         self.env(&mut cmd, extra);
-        Out::of(cmd.args(args))
+        Out::of(cmd.args(args)).named()
     }
 
-    /// `bash cli/k2`.
+    /// `bash cli/k2` (the brand's copy), likewise in the brand's names.
     fn bash(&self, args: &[OsString], extra: &[(&str, &str)]) -> Out {
         let mut cmd = Command::new("bash");
         self.env(&mut cmd, extra);
-        Out::of(cmd.arg(cli_k2()).args(args))
+        Out::of(cmd.arg(cli_k2()).args(args)).named()
     }
 
     /// The cache folder under the default K2 home.
@@ -118,6 +120,14 @@ struct Out {
 }
 
 impl Out {
+    fn named(self) -> Out {
+        Out {
+            code: self.code,
+            stdout: common::parity::as_this_brand(&self.stdout),
+            stderr: common::parity::as_this_brand(&self.stderr),
+        }
+    }
+
     fn of(cmd: &mut Command) -> Out {
         let out = cmd.output().unwrap_or_else(|e| panic!("run {cmd:?}: {e}"));
         Out {

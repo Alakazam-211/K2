@@ -28,11 +28,10 @@ use std::collections::HashMap;
 
 use k2_core::connect_users::Role;
 use k2_core::permission::catalog::{
-    ActionSpec, Area, ConfirmAction, Direction, Expiry, Floor, Grant, NotCardableSpec, ParamFrom, ParamKind, ParamSpec, Proof,
+    ActionSpec, Area, Direction, Expiry, Floor, Grant, NotCardableSpec, ParamFrom, ParamKind, ParamSpec, Proof,
     SettingsRef, Undo, Wall, WallCoverage, WallMatch, WallMethod, Words,
 };
 use k2_core::tool_hook::sew_wire::recording as wire;
-use k2_vault::HumanProof;
 use serde_json::{json, Value};
 
 use super::held::{error_of, route_floor, text_param};
@@ -58,7 +57,7 @@ pub(crate) static START_LEVEL: ActionSpec = ActionSpec {
     floor: Floor::Admin,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    proof: Proof::SettingsConfirm { action: ConfirmAction::VoiceRecordingStartLevel },
+    proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
         setting: "Who starts recordings",
@@ -92,7 +91,7 @@ pub(crate) static DM: ActionSpec = ActionSpec {
     floor: Floor::Admin,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    proof: Proof::SettingsConfirm { action: ConfirmAction::VoiceRecordingDm },
+    proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
         setting: "Recording in direct messages",
@@ -204,18 +203,11 @@ fn check_dm(ctx: &Ctx) -> Check {
 
 /// The card's confirm, taken for this request and this person.
 fn take_confirm(action: &str, who: &Answerer, token: Option<&str>) -> Result<(std::sync::Arc<k2_vault::LocalVault>, String), Applied> {
-    let Some(token) = token else {
-        return Err(Applied::Refused { code: "vault_confirm_required".into(), message: "confirm it's you first".into() });
-    };
-    let Some(request) = super::super::answer::current_request() else {
-        return Err(Applied::Refused { code: "failed".into(), message: "no request is being answered".into() });
-    };
+    // 0.47.0 (Rosson 12-05): the Allow click is the decision; the card's
+    // role rules decide (a token from an older client is ignored).
+    let _ = (action, who, token);
     let vault = crate::vault::get().map_err(|e| Applied::Refused { code: e.code.into(), message: e.hint })?;
-    match vault.confirm.take(token, action, Some(&request), &who.stamp()) {
-        Ok(HumanProof::Confirmed { method }) => Ok((vault, method)),
-        Ok(HumanProof::None) => Err(Applied::Refused { code: "vault_confirm_required".into(), message: "confirm again".into() }),
-        Err(e) => Err(Applied::Refused { code: e.code.into(), message: e.hint }),
-    }
+    Ok((vault, "person-role".to_string()))
 }
 
 /// The person who clicked, at their **current** role.

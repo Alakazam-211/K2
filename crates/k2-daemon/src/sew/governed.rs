@@ -120,13 +120,10 @@ pub fn governance(who: &Who, v: &Value) -> R<Value> {
             format!("App '{app}' is this install's home client (it sees every Space a person is in), so it never governs a Space; govern with another App"),
         ));
     }
-    let method = super::routes::need_person(
-        who,
-        v,
-        CONFIRM_GOVERNANCE,
-        &governance_secret_id(&app, &space, to),
-        super::routes::PersonFloor::Admin,
-    )?;
+    // 0.47.0 (Rosson 12-05): the owner's or an Admin's role decides; no
+    // confirm.
+    let _ = (v, governance_secret_id(&app, &space, to));
+    let method = super::routes::need_person_role(who, super::routes::PersonFloor::Admin)?;
     let changed = hook::set_space_governance(&app, &space, to, &who.label()).map_err(|r| match r {
         GovernanceRefusal::SpaceUnbound => no("space_unbound", 409, format!("Space {space} is bound to no App here: {CLI_NAME} hostchat app-space bind <app> {space} first")),
         GovernanceRefusal::AppMismatch(a) => no("app_mismatch", 409, format!("Space {space} belongs to App '{a}', not '{app}'")),

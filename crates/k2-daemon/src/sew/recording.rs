@@ -47,7 +47,7 @@ use k2_root_proto::sew_recording::{self as rec, Sidecar};
 use k2_root_proto::version::{SEW_RECORDING_MIN_PROTOCOL, SEW_SET_MODEL_MIN_PROTOCOL};
 
 use super::fetch::ReleaseFile;
-use super::routes::{need_manage, need_person, PersonFloor, Who};
+use super::routes::{need_manage, PersonFloor, Who};
 use super::supervisor::{self as sup, no, Env, Fail, R};
 use k2_core::{cli_name, product_name};
 use k2_core::brand::CLI_NAME;
@@ -1121,7 +1121,7 @@ pub fn route(env: Env<'static>, path: &str, who: &Who, v: &Value, background: bo
             gates(&env)?;
             let files = Files { recorder: abs(v, "recorderTarballPath")?, transcriber: abs(v, "transcriberTarballPath")?, model: abs(v, "modelFilePath")? };
             let audit = |outcome: &str| crate::vault::auth_audit(CONFIRM_ENABLE, &who.label(), outcome, "cli");
-            let method = match need_person(who, v, CONFIRM_ENABLE, &super::routes::confirm_secret_id(), PersonFloor::Admin) {
+            let method = match super::routes::need_person_role(who, PersonFloor::Admin) {
                 Ok(m) => m,
                 Err(f) => {
                     audit(&format!("refused {}", f.code));

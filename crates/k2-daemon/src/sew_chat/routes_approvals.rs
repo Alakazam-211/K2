@@ -205,6 +205,7 @@ struct PolicyBody {
     default_space: Option<String>,
 }
 
+#[allow(dead_code)]
 fn vault() -> R<std::sync::Arc<k2_vault::LocalVault>> {
     #[cfg(test)]
     if let Some(v) = test_seams::vault() {
@@ -216,25 +217,15 @@ fn vault() -> R<std::sync::Arc<k2_vault::LocalVault>> {
 /// Take a person's confirm: single use, bound to `action` + `secret_id`.
 /// Returns the confirm method.
 pub(crate) fn take_confirm(stamp: &str, token: Option<&str>, action: &str, secret_id: &str) -> R<String> {
-    let need = || {
-        ChatErr::new(
-            "confirm_required",
-            403,
-            concat!("this needs a fresh vault confirm from a person (Touch ID, your login or the vault password) — \
-             ", cli_name!(), " hostchat asks for it from a terminal outside ", product_name!()),
-        )
-        .with("action", action)
-        .with("secretId", secret_id)
-    };
-    let token = token.map(str::trim).filter(|t| !t.is_empty()).ok_or_else(need)?;
-    let proof = vault()?
-        .confirm
-        .take(token, action, Some(secret_id), stamp)
-        .map_err(|_| need().with("why", "a confirm works once, for this item, within 60 seconds"))?;
-    match proof {
-        k2_vault::HumanProof::Confirmed { method } => Ok(method),
-        k2_vault::HumanProof::None => Err(need()),
+    // 0.47.0 (Rosson 12-05): approving queued agent posts (one or a batch),
+    // an on-behalf post, and ending the owner's chat sessions take no
+    // confirm; the person's role decides (every caller is a person here). A
+    // token from an older client is ignored.
+    let _ = (token, action, secret_id);
+    if stamp.is_empty() {
+        return Err(ChatErr::new("person_only", 403, "a person does this, never an agent"));
     }
+    Ok("person-role".to_string())
 }
 
 fn load_queued(id: &str) -> R<store::OutboxRow> {

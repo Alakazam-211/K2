@@ -50,7 +50,7 @@ pub(crate) static OWNER_HANDOFF: ActionSpec = ActionSpec {
     floor: Floor::Owner,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    proof: Proof::SettingsConfirm { action: ConfirmAction::ChatOwnerHandoff },
+    proof: Proof::Click,
     expiry: Expiry { default_secs: 24 * 3600, max_secs: MAX_EXPIRY_SECS },
     words: Words {
         setting: "Open chat as owner",
@@ -326,9 +326,9 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
     let Some(url) = app_url() else {
         return Applied::Refused { code: "no_app_url".into(), message: concat!("Sew has no web app URL to open (", cli_name!(), " hostchat app-url set https://HOST)").into() };
     };
-    let Some(token) = token else {
-        return Applied::Refused { code: "vault_confirm_required".into(), message: "confirm it's you first".into() };
-    };
+    // 0.47.0 (Rosson 12-05): the owner's Allow click is the decision; no
+    // confirm (a token from an older client is ignored).
+    let token = token.unwrap_or("");
     let Some(secret) = super::super::answer::current_request() else {
         return Applied::Refused { code: "failed".into(), message: "no request is being answered".into() };
     };
@@ -389,7 +389,7 @@ pub(crate) static RECORDING_ENABLE: ActionSpec = ActionSpec {
     floor: Floor::Admin,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    proof: Proof::SettingsConfirm { action: ConfirmAction::SewRecordingEnable },
+    proof: Proof::Click,
     expiry: Expiry { default_secs: 24 * 3600, max_secs: MAX_EXPIRY_SECS },
     words: Words {
         setting: "Install the chat recorder",
@@ -450,24 +450,10 @@ fn apply_recording(_ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
     if let Err(refused) = super::held::route_floor(RECORDING_ROUTE, who) {
         return refused;
     }
-    let Some(token) = token else {
-        return Applied::Refused { code: "vault_confirm_required".into(), message: "confirm it's you first".into() };
-    };
-    let Some(request) = super::super::answer::current_request() else {
-        return Applied::Refused { code: "failed".into(), message: "no request is being answered".into() };
-    };
-    let stamp = who.stamp();
-    let vault = match crate::vault::get() {
-        Ok(v) => v,
-        Err(e) => return Applied::Refused { code: e.code.into(), message: e.hint },
-    };
-    let method = match vault.confirm.take(token, crate::sew::recording::CONFIRM_ENABLE, Some(&request), &stamp) {
-        Ok(k2_vault::HumanProof::Confirmed { method }) => method,
-        Ok(k2_vault::HumanProof::None) => return Applied::Refused { code: "vault_confirm_required".into(), message: "confirm again".into() },
-        Err(e) => return Applied::Refused { code: e.code.into(), message: e.hint },
-    };
-    let route_token = vault.confirm.mint(crate::sew::recording::CONFIRM_ENABLE, Some(&crate::sew::routes::confirm_secret_id()), &stamp, &method);
-    let body = json!({ "confirmToken": route_token });
+    // 0.47.0 (Rosson 12-05): the Allow click is the decision; the route's
+    // role floor decides (a token from an older client is ignored).
+    let _ = token;
+    let body = json!({});
     let route_who = match who {
         Answerer::OwnerToken => crate::compute_routes::Who::Owner,
         Answerer::Login { user, role } => crate::compute_routes::Who::Login {

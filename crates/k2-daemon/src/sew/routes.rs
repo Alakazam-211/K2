@@ -223,8 +223,33 @@ pub enum PersonFloor {
     Admin,
 }
 
-/// Person-only: `floor` AND a fresh vault confirm for `action` on this
-/// install. Returns the confirm method (audit).
+/// How a step passed [`need_person_role`]: the person's role, no confirm.
+pub const BY_ROLE: &str = "person-role";
+
+/// Person-only by role (0.47.0, Rosson 12-05): `floor`, never an agent or a
+/// terminal's passport, and no confirm. The recording settings, the
+/// recorder and Space governance take only this. Returns [`BY_ROLE`].
+pub fn need_person_role(who: &Who, floor: PersonFloor) -> R<String> {
+    need_credential(who)?;
+    if who.passport().is_some() {
+        return Err(no(
+            "person_only",
+            403,
+            concat!("a person does this, never an agent or a ", product_name!(), " terminal (Manage chat and voice does not cover it): Settings → Cores → Chat / Voice, or \
+             ", cli_name!(), " hostchat from a terminal outside ", product_name!()),
+        ));
+    }
+    match floor {
+        PersonFloor::Owner if !who.is_owner() => Err(no("owner_only", 403, "only the server's owner does this")),
+        PersonFloor::Admin if !who.is_admin() => Err(no("owner_only", 403, "only the server's owner or an admin does this")),
+        _ => Ok(BY_ROLE.to_string()),
+    }
+}
+
+/// Person-only: `floor` AND a fresh confirm for `action` on this install,
+/// with the person's own sign-in password (or Touch ID / Windows Hello on
+/// their own computer), never the vault password. Returns the confirm
+/// method (audit).
 pub fn need_person(who: &Who, body: &Value, action: &str, secret_id: &str, floor: PersonFloor) -> R<String> {
     need_credential(who)?;
     if who.passport().is_some() {
@@ -248,7 +273,7 @@ pub fn need_person(who: &Who, body: &Value, action: &str, secret_id: &str, floor
         .get("confirmToken")
         .and_then(Value::as_str)
         .filter(|t| !t.is_empty())
-        .ok_or_else(|| no("owner_confirm_required", 403, "this needs a fresh person confirm (Touch ID, your login or the vault password)"))?;
+        .ok_or_else(|| no("owner_confirm_required", 403, "this needs a fresh confirm with your password (or Touch ID on your own computer)"))?;
     let stamp = match who {
         Who::Owner => "owner".to_string(),
         Who::Login { username, .. } => format!("connect:{username}"),

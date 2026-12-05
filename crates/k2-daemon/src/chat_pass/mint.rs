@@ -691,23 +691,11 @@ pub fn handle_owner_handoff_with(
         Ok(b) => b,
         Err(r) => return r.into(),
     };
-    let Some(token) = b.confirm_token.as_deref().filter(|t| !t.is_empty()) else {
-        audit("chat-handoff", &audit_user, "deny vault_confirm_required", ingress, "-");
-        return error(
-            403,
-            "vault_confirm_required",
-            "opening chat as its owner needs a person: confirm first (POST /cli/vault/confirm/finish with action chat-owner-handoff: Touch ID, the vault password or your Connect password), then send confirmToken",
-            None,
-        )
-        .into();
-    };
-    let method = match take(token, &stamp) {
-        Ok(m) => m,
-        Err(e) => {
-            audit("chat-handoff", &audit_user, &format!("deny {}", e.code), ingress, "-");
-            return error(403, e.code, &e.hint, None).into();
-        }
-    };
+    // 0.47.0 (Rosson 12-05): opening chat as its owner takes no confirm;
+    // the owner's role (`owner_gate`) and this server or its LAN decide.
+    // A token from an older client is ignored.
+    let _ = (&b.confirm_token, take, &stamp);
+    let method = "owner-role".to_string();
     if let Err(ms) = limiter.check_and_record("owner-handoff", now) {
         audit("chat-handoff", &audit_user, "rate_limited", ingress, "-");
         return rate_limited(ms);

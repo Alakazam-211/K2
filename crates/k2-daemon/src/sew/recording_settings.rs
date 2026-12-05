@@ -29,7 +29,7 @@ use k2_core::tool_hook::features::{self, RecordingFeatures};
 use k2_core::tool_hook::sew_wire::{self, recording as wire};
 use serde_json::{json, Value};
 
-use super::routes::{need_person, PersonFloor, Who};
+use super::routes::{PersonFloor, Who};
 use super::supervisor::{no, Fail, R};
 use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::product_name;
@@ -149,7 +149,7 @@ fn space_override(who: &Who, v: &Value) -> R<Value> {
             return Err(person_only("letting people record in a Space, or requiring it"));
         }
         let floor = if required_on { PersonFloor::Owner } else { PersonFloor::Admin };
-        let method = need_person(who, v, CONFIRM_SPACE, &space_secret_id(&app, &space), floor)?;
+        let method = super::routes::need_person_role(who, floor)?;
         crate::vault::auth_audit(CONFIRM_SPACE, &who.label(), &format!("space={space} app={app} method={method}"), "cli");
     } else {
         // Narrowing: the owner, an Admin, or the bound App's own agent.
@@ -193,7 +193,7 @@ fn lock(who: &Who, v: &Value) -> R<Value> {
             ),
         ));
     }
-    let method = need_person(who, v, CONFIRM_LOCK, &space, PersonFloor::Owner)?;
+    let method = super::routes::need_person_role(who, PersonFloor::Owner)?;
     let changed = k2_core::tool_hook::recording_set_lock(&space, on, &who.label()).map_err(store)?;
     crate::vault::auth_audit(CONFIRM_LOCK, &who.label(), &format!("space={space} lock={on} method={method}"), "cli");
     super::s32::emit("app-space");
@@ -232,7 +232,7 @@ fn policy_set(who: &Who, v: &Value) -> R<Value> {
         return Err(person_only("the server's recording policies"));
     }
     let floor = if changes.contains_key(wire::POLICY_REQUIRED) { PersonFloor::Owner } else { PersonFloor::Admin };
-    let method = need_person(who, v, CONFIRM_POLICY, &super::routes::confirm_secret_id(), floor)?;
+    let method = super::routes::need_person_role(who, floor)?;
     let mut changed = Vec::new();
     for (k, val) in changes {
         if k2_core::tool_hook::recording_set_policy(k, val, &who.label()).map_err(store)? {

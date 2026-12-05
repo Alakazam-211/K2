@@ -222,9 +222,10 @@ fn air_gap_reads_the_brand_s_home() {
 const SHELL_HOME: &str = k5_cli::called_as::SHELL_HOME_VAR;
 
 /// A home on hold (brand k5): K2's home here with nothing chosen, then a
-/// switch pending. The k5 command hands nothing to its shell and the shell
-/// run as a script refuses, each with the same line on stderr, nothing on
-/// stdout and exit 77; neither writes anything under the user home (no
+/// switch pending. The k5 command hands nothing to its shell, its own
+/// verbs that read the home stop too, and the shell run as a script
+/// refuses, each with the same line on stderr, nothing on stdout and exit
+/// 77 (a help word still answers); neither writes anything under the user home (no
 /// `~/.k5` appears, K2's home is as it was). Brand k2 holds nothing: the
 /// same home is its own, the line is never said and exit 77 never comes.
 #[test]
@@ -252,6 +253,11 @@ fn a_home_on_hold_hands_nothing_over_and_writes_nothing() {
         for (side, out) in [
             ("k5 command", front(&h.home, &handed())),
             ("shell script", shell(&h.home, &handed(), &[])),
+            // A verb the binary answers itself, by reading the home.
+            (
+                "k5 command, a native verb",
+                front(&h.home, &["agent", "list"]),
+            ),
         ] {
             if K5 {
                 assert_eq!(out.status.code(), Some(77), "{state}, {side}: {out:?}");
@@ -276,6 +282,10 @@ fn a_home_on_hold_hands_nothing_over_and_writes_nothing() {
                 );
             }
         }
+        // Help never acts: the binary's own help page still answers on hold.
+        let out = front(&h.home, &["--help"]);
+        assert_eq!(out.status.code(), Some(0), "{state}, help on hold: {out:?}");
+        assert!(!text(&out.stderr).contains(line), "{state}, help on hold");
     }
 }
 

@@ -194,6 +194,26 @@ fn main() {
     k5_cli::brand_check::session();
     let route = front::route(&args);
     trace::mark("route");
+    // Brand k5 on a home on hold (a switch to K5 pending, or K2's home here
+    // with nothing chosen): a verb this binary answers by reading the home
+    // says the hold's line and exits 77, before anything is read or sent,
+    // as a line handed to the shell does (fallthrough::held_here). Help
+    // (a help word, the help and study pages) and the version still answer.
+    let wants_help = args
+        .iter()
+        .take_while(|a| a.as_os_str() != "--")
+        .any(|a| a == "-h" || a == "--help");
+    if !wants_help
+        && matches!(
+            route,
+            Route::Family(_) | Route::Spec(_) | Route::VersionCheck | Route::CliStatus { .. }
+        )
+    {
+        if let Some(line) = fallthrough::held_here() {
+            out::stderr_line(line);
+            std::process::exit(Exit::HomeIsK5s.code());
+        }
+    }
     // On Windows an identity session's passport call goes to the shell
     // (`passport::identity_hand_off`); a build with no shell CLI refuses
     // it, exit 70, and sends nothing. Elsewhere it routes as any other:

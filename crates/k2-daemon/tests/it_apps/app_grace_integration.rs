@@ -207,9 +207,9 @@ async fn app_key_is_minted_in_person_held_for_agents_and_opens_only_its_app() {
     let req = r.json()["request"]["id"].as_str().unwrap().to_string();
     let r = post(d.port, "/cli/app/key/mint", &agent, json!({"app": "jobs", "scopes": "users", "deliver": "show"})).await;
     assert_eq!(r.status, 403, "an agent never sees a key: {}", r.body);
+    // 0.47.0 (Rosson 12-05): approving takes no confirm; the owner's role
+    // decides (the owner's own mint, above, still takes one).
     let r = post(d.port, "/cli/app/approve", OWNER, json!({"request": req})).await;
-    assert_eq!((r.status, r.code()), (403, "vault_confirm_required".to_string()), "{}", r.body);
-    let r = post(d.port, "/cli/app/approve", OWNER, json!({"request": req, "confirmToken": confirm("app-approve", &req)})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.json()["status"], "approved");
     assert!(r.json()["result"]["key"].is_null(), "approved keys go to the vault, never the response");

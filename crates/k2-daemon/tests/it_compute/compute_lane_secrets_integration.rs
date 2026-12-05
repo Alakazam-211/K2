@@ -429,15 +429,13 @@ async fn a_lane_grant_is_sealed_to_a_seat_node() {
     pin_owner();
     let r = post(d.port, "/cli/compute/owners/consent", &agent, json!({"owner": NODE_OWNER, "on": true})).await;
     assert_eq!((r.status, code(&r).as_str()), (403, "person_only"), "{}", r.body);
-    let r = post(d.port, "/cli/compute/owners/consent", OWNER, json!({"owner": NODE_OWNER, "on": true})).await;
-    assert_eq!((r.status, code(&r).as_str()), (403, "vault_confirm_required"), "{}", r.body);
-    let wrong = k2_daemon::vault::get().unwrap().confirm.mint(k2_core::compute::trust::CONFIRM_TRUST, Some(&format!("consent:{}", "f".repeat(64))), "owner", "local-auth");
-    let r = post(d.port, "/cli/compute/owners/consent", OWNER, json!({"owner": NODE_OWNER, "on": true, "confirmToken": wrong})).await;
-    assert_eq!((r.status, code(&r).as_str()), (403, "vault_confirm_required"), "a confirm for another owner key: {}", r.body);
     let r = post(d.port, "/cli/compute/owners/consent", OWNER, json!({"owner": NODE_OWNER, "on": true, "preview": true})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(j(&r)["text"].as_str().unwrap().contains("root"), "{}", r.body);
-    consent(d.port).await;
+    // 0.47.0 (Rosson 12-05): the owner consents by role, with no confirm.
+    // Bite: put the confirm back and this answers vault_confirm_required.
+    let r = post(d.port, "/cli/compute/owners/consent", OWNER, json!({"owner": NODE_OWNER, "on": true})).await;
+    assert_eq!(r.status, 200, "{}", r.body);
     let r = get(d.port, "/cli/compute/owners", OWNER).await;
     let trusted = j(&r)["trusted"].as_array().cloned().unwrap_or_default();
     assert!(trusted.iter().any(|t| t["ownerId"] == NODE_OWNER && t["secretsConsent"] == true), "{}", r.body);

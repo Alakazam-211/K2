@@ -191,17 +191,6 @@ impl Box {
         (c, json_of(&b))
     }
 
-    /// This computer's own user check for an export to `fp` (no recovery
-    /// key confirmed yet): an owner login's own password.
-    fn presence(&self, fp: &str) -> Value {
-        let (c, t) = self.person(
-            "/cli/vault/confirm/finish",
-            json!({ "action": "box-move-export", "secretId": format!("export:{fp}"), "method": "connect-password", "password": PASSWORD }),
-        );
-        assert_eq!(c, 200, "presence export:{fp}: {t}");
-        t["token"].clone()
-    }
-
     /// A `vault-move` confirm for `binding`, with the login's password.
     fn confirm(&self, binding: &str) -> Value {
         let (c, t) = self.person(
@@ -285,27 +274,13 @@ async fn a_box_move_carries_the_vault_and_the_tunnel_token_to_a_box_stuck_on_vau
     let recipient = begin["moveKey"]["recipient"].as_str().expect("recipient").to_string();
     let fp = begin["moveKey"]["fingerprint"].as_str().expect("fp").to_string();
 
-    // 2. Old box: a script's export is HELD (exit 2), nothing written.
+    // 2. Old box: 0.47.0 (Rosson 12-05) the owner's role decides. The
+    // owner's own script (the owner token) exports with no confirm and no
+    // presence check, sealed to the new box's key. Bite: put the hold or
+    // the presence check back and this exits 2 or 403.
     let out = old_home.join("move.k2mv");
     let o = old.k2(&["migrate", "export-secrets", "--to", &recipient, "--out", out.to_str().expect("out"), "--json"]);
-    assert_eq!(o.status.code(), Some(2), "held: {}", String::from_utf8_lossy(&o.stdout));
-    let held = stdout_json(&o);
-    assert_eq!(held["status"], "held");
-    let mv = held["request"]["id"].as_str().expect("mv").to_string();
-    assert!(!out.exists());
-    // The owner, as a person: no recovery key is confirmed on the old box,
-    // so this computer's own check is asked (bound to the new box's key),
-    // then given; the vault-move confirm doesn't stand in.
-    let (c, a) = old.person("/cli/migrate/secrets/approve", json!({ "request": mv }));
-    assert_eq!((c, a["error"]["code"].clone()), (403, json!("vault_presence_required")), "{a}");
-    assert_eq!(a["confirm"]["secretId"], json!(format!("export:{fp}")), "{a}");
-    let wrong = old.confirm(&mv);
-    let (c, a) = old.person("/cli/migrate/secrets/approve", json!({ "request": mv, "confirmToken": wrong }));
-    assert_eq!((c, a["error"]["code"].clone()), (403, json!("vault_presence_required")), "{a}");
-    let t = old.presence(&fp);
-    let (c, done) = old.person("/cli/migrate/secrets/approve", json!({ "request": mv, "confirmToken": t }));
-    assert_eq!(c, 200, "approve: {done}");
-    assert_eq!(done["moveKey"], json!(fp));
+    assert_eq!(o.status.code(), Some(0), "exported: {} {}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     assert!(out.exists());
     let file = std::fs::read(&out).expect("move file");
     assert!(!String::from_utf8_lossy(&file).contains(VALUE), "the move file is ciphertext");
@@ -326,14 +301,10 @@ async fn a_box_move_carries_the_vault_and_the_tunnel_token_to_a_box_stuck_on_vau
     let dry = stdout_json(&o);
     assert_eq!((dry["dryRun"].clone(), dry["tunnelToken"].clone(), dry["vaultId"].clone()), (json!(true), json!("present"), json!(old_id)));
     assert_eq!(new.get("/cli/vault/status")["open"], json!(false), "the dry run changed nothing");
-    // A script's apply is held too.
+    // 5. The owner's script applies (0.47.0: the role decides; a closed
+    // vault has no confirm anyway).
     let o = new.k2(&["migrate", "import-secrets", moved.to_str().expect("p"), "--apply", "--json"]);
-    assert_eq!(o.status.code(), Some(2));
-
-    // 5. The owner applies, as a person (a closed vault has no confirm).
-    let (c, imp) = new.person("/cli/migrate/secrets/import", json!({ "file": moved, "apply": true }));
-    assert_eq!(c, 200, "apply: {imp}");
-    assert_eq!((imp["tunnelToken"].clone(), imp["rollback"].clone()), (json!("present"), json!(false)));
+    assert_eq!(o.status.code(), Some(0), "apply: {} {}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
     let st = new.get("/cli/vault/status");
     assert_eq!((st["open"].clone(), st["vaultId"].clone(), st["rollback"].clone()), (json!(true), json!(old_id), json!(false)), "{st}");
     assert_eq!(st["counts"]["user"], json!(1));

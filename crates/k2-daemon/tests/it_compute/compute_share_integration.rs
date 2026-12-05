@@ -132,14 +132,11 @@ async fn the_share_routes_over_http() {
     let r = call(d.port, "POST", "/cli/compute/nodes/share", Some(OWNER), Some(json!({"node": "x", "with": "y"}).to_string().into_bytes())).await;
     assert_eq!(code(&r), "share_off", "{}", r.body);
 
-    // Turning it on is the owner's, in person: without a confirm it is
-    // refused and nothing changes (R2-M1). The confirm is a person's (Touch
-    // ID or a password), so the test then sets the switch as that step would.
+    // Turning it on is the owner's: 0.47.0 (Rosson 12-05) by role, with no
+    // confirm. Bite: put the confirm back and this answers
+    // vault_confirm_required.
     let r = call(d.port, "POST", "/cli/compute/share/settings/set", Some(OWNER), Some(json!({"byAssign": true}).to_string().into_bytes())).await;
-    assert_eq!((r.status, code(&r).as_str()), (403, "vault_confirm_required"), "{}", r.body);
-    let r = call(d.port, "GET", "/cli/compute/share/settings", Some(OWNER), None).await;
-    assert_eq!(serde_json::from_str::<Value>(&r.body).unwrap()["byAssign"], false, "{}", r.body);
-    k2_core::compute::admin::set_setting(&k2_core::db::shared().lock(), k2_core::compute::share_assign::SETTING_BY_ASSIGN, Some("on"), "test", 1).unwrap();
+    assert_eq!(r.status, 200, "{}", r.body);
     // Seat requests from other servers go off (Q3); offers to this server
     // stay off until the owner turns them on.
     let r = call(d.port, "GET", "/cli/compute/share/settings", Some(OWNER), None).await;

@@ -54,6 +54,15 @@ fn file(me: &AdminAgentCaller, target: &str, title: &str, body: &str) {
     }
 }
 
+/// What an admin agent acted on, in plain words.
+fn acted_on(source: Option<&str>) -> String {
+    match source {
+        Some(p) if p.starts_with("person") => "your message on its Thread".to_string(),
+        Some(p) if p.starts_with("policy:") => format!("its policy, rule {}", &p["policy:".len()..]),
+        _ => "its own judgement (a tightening)".to_string(),
+    }
+}
+
 /// The record of a direct switch change: `set_directly` for on, `revoked`
 /// for off, by the admin agent (C-12.1).
 pub(crate) fn recorded(me: &AdminAgentCaller, target: &str, switch: &str, value: bool, source: Option<&str>) {
@@ -98,11 +107,7 @@ pub(crate) fn changed(me: &AdminAgentCaller, ws: &crate::sidecar_routes::Workspa
     let target_label = if lineage { format!("{target} (an agent {agent} hired)") } else { target };
     let did = if value { "turned on" } else { "turned off" };
     let title = format!("{agent} {did} \u{201c}{label}\u{201d} for {target_label}");
-    let from = match source {
-        Some("person") => "your message on its Thread".to_string(),
-        Some(p) if p.starts_with("policy:") => format!("its policy, rule {}", &p["policy:".len()..]),
-        _ => "its own judgement (a tightening)".to_string(),
-    };
+    let from = acted_on(source);
     let body = format!(
         "{PRODUCT_NAME} wrote this, not the agent.\n\n{agent}, your {PRODUCT_NAME} Admin Agent, {did} \u{201c}{label}\u{201d} for {target_label}.\n\nIts reason, in its own words: {}\nWhat it acted on: {from}.\n\nUndo: `{CLI_NAME} admin-agent undo {action}` from a terminal of your own, or Settings → Workspaces / Agents → {} → Permissions.",
         quoted(why),
@@ -117,11 +122,7 @@ pub(crate) fn changed(me: &AdminAgentCaller, ws: &crate::sidecar_routes::Workspa
 /// notice sits on.
 pub(crate) fn acted(me: &AdminAgentCaller, target: &str, did: &str, why: &str, source: Option<&str>, reverse: &str) {
     let agent = me.display_name();
-    let from = match source {
-        Some("person") => "your message on its Thread".to_string(),
-        Some(p) if p.starts_with("policy:") => format!("its policy, rule {}", &p["policy:".len()..]),
-        _ => "its own judgement".to_string(),
-    };
+    let from = acted_on(source);
     let title = format!("{agent} {did}");
     let body = format!(
         "{PRODUCT_NAME} wrote this, not the agent.\n\n{agent}, your {PRODUCT_NAME} Admin Agent, {did}.\n\nIts reason, in its own words: {}\nWhat it acted on: {from}.\n\n{reverse}",
@@ -136,7 +137,7 @@ pub(crate) fn burst(me: &AdminAgentCaller, cap: &str) {
     let agent = me.display_name();
     let title = format!("{PRODUCT_NAME} Admin Agents turned off: {agent} made too many changes too fast");
     let body = format!(
-        "{PRODUCT_NAME} wrote this, not the agent.\n\n{agent} went past three times its {cap} cap, so {PRODUCT_NAME} turned Admin Agents off for this server. Nothing it changed was undone: see its changes in Settings, or `{CLI_NAME} admin-agent records`.\n\nTo turn them back on: `{CLI_NAME} admin-agent beta on` from a terminal of your own (it takes your owner check)."
+        "{PRODUCT_NAME} wrote this, not the agent.\n\n{agent} went past three times its {cap} cap, so {PRODUCT_NAME} turned Admin Agents off for this server. Nothing it changed was undone: see its changes in Settings, or `{CLI_NAME} admin-agent records`.\n\nTo turn them back on: `{CLI_NAME} admin-agent beta on` (an Owner)."
     );
     file(me, me.workspace_id(), &title, &body);
     audit(me, &format!("burst {cap}: server off"));
@@ -175,11 +176,17 @@ pub(crate) fn answer_recorded(me: &AdminAgentCaller, req: &k2_core::permission::
 }
 
 /// A rule it proposed for its policy: the owner accepts or rejects it.
-pub(crate) fn rule_proposed(me: &AdminAgentCaller, id: i64, text: &str) {
+pub(crate) fn rule_proposed(me: &AdminAgentCaller, id: i64, text: &str, scope: &k2_core::admin_agent::Scope) {
     let agent = me.display_name();
     let title = format!("{agent} proposes a rule for how it manages your agents");
+    let agents: Vec<String> = scope.agents.iter().map(|a| if a == "*" { "any agent it manages".to_string() } else { super::name_of(a) }).collect();
+    let what = if scope.effect == "allow" {
+        format!("lets it turn {} {} for {} on its own", match scope.direction.as_str() { "on" => "on", "off" => "off", _ => "on or off" }, scope.switches.join(", "), agents.join(", "))
+    } else {
+        format!("says to ask you first about {} for {}", scope.switches.join(", "), agents.join(", "))
+    };
     let body = format!(
-        "{PRODUCT_NAME} wrote this, not the agent.\n\n{agent} asks to add this to its policy, in its own words: {}\n\nIt is not its policy until you accept it: `{CLI_NAME} admin-agent policy accept {agent} {id}` (or `reject`), or Settings → Workspaces / Agents → {agent} → Permissions → {PRODUCT_NAME} Admin Agent.",
+        "{PRODUCT_NAME} wrote this, not the agent.\n\n{agent} asks to add this to its policy, in its own words: {}\n\nWhat it {what}.\n\nIt is not its policy until you accept it: `{CLI_NAME} admin-agent policy accept {agent} {id}` (or `reject`), or Settings → Workspaces / Agents → {agent} → Permissions → {PRODUCT_NAME} Admin Agent.",
         quoted(text)
     );
     file(me, me.workspace_id(), &title, &body);

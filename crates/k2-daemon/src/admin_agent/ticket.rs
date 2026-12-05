@@ -22,6 +22,8 @@ pub struct Ticket {
     pub toggle: String,
     pub workspace_id: String,
     pub value: bool,
+    /// The App core an `app_core` change names (bound too).
+    pub core: Option<String>,
 }
 
 thread_local! {
@@ -42,14 +44,14 @@ pub(crate) fn with_ticket<R>(t: Ticket, f: impl FnOnce() -> R) -> R {
 }
 
 /// Does the held ticket admit `a` writing `toggle` = `value` on
-/// `workspace` (an id, as `act` sends it)?
-pub fn admits(a: &AdminAgentCaller, toggle: &str, workspace: &str, value: bool) -> bool {
+/// `workspace` (an id, as `act` sends it), for App core `core`?
+pub fn admits(a: &AdminAgentCaller, toggle: &str, workspace: &str, value: bool, core: Option<&str>) -> bool {
     if toggle == "fence" && !value {
         return false;
     }
     HELD.with(|h| {
         h.borrow().as_ref().is_some_and(|t| {
-            t.admin == a.workspace_id() && t.toggle == toggle && t.workspace_id == workspace.trim() && t.value == value
+            t.admin == a.workspace_id() && t.toggle == toggle && t.workspace_id == workspace.trim() && t.value == value && t.core.as_deref() == core
         })
     })
 }

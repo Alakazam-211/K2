@@ -30,6 +30,11 @@ struct World {
 
 /// An admin agent ("kes", server and own switch on) and a managed agent
 /// `b` with a pinned Thread.
+/// An `allow` rule scope: `switch` on agent `ws` in `dir`.
+fn allow(switch: &str, ws: &str, dir: &str) -> core::Scope {
+    core::Scope { effect: "allow".into(), switches: vec![switch.into()], agents: vec![ws.into()], direction: dir.into() }
+}
+
 fn world() -> World {
     let e = env();
     let on = core::prereqs::forced::set(true);
@@ -107,13 +112,13 @@ fn a_loosening_needs_its_persons_words_or_its_policy_and_is_recorded_and_undoabl
     assert_eq!((s, code(&v)), (409, code::SOURCE_NOT_PERSON), "{v}");
     assert!(!gardens(&w.b), "nothing changed");
     // Its person's own words.
-    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    provenance::set_for_tests(w.me.session_id(), Input::Person { msg: "m1".into() });
     let (s, v) = set_as(&w.me, body(Some("person")));
     assert_eq!(s, 200, "{v}");
     assert_eq!((v["applied"].as_bool(), v["mode"].as_str()), (Some(true), Some("direct")));
     assert!(gardens(&w.b), "applied by its own writer");
     let applied = records(&w.me).into_iter().find(|a| a.outcome == "applied").expect("an applied record");
-    assert_eq!((applied.source.as_deref(), applied.writer.as_str(), applied.value), (Some("person"), "access:gardens_manage", Some(true)));
+    assert_eq!((applied.source.as_deref(), applied.writer.as_str(), applied.value), (Some("person:m1"), "access:gardens_manage", Some(true)), "the person's post id is recorded");
     assert!(records(&w.me).iter().any(|a| a.outcome == format!("refused:{}", code::SOURCE_NOT_PERSON)), "the refusal is recorded too");
     let rows = agent_rows(&w.b);
     let row = rows.iter().find(|r| r.data.event == "set_directly").expect("a card answer row");
@@ -130,7 +135,7 @@ fn a_loosening_needs_its_persons_words_or_its_policy_and_is_recorded_and_undoabl
     let rule = {
         let db = k2_core::db::shared();
         let conn = db.lock();
-        core::propose_rule(&conn, w.me.workspace_id(), "Gardens for the sales agents", 1).expect("propose")
+        core::propose_rule(&conn, w.me.workspace_id(), "Gardens for the sales agents", &allow("gardens_manage", &w.b, "on"), 1).expect("propose")
     };
     provenance::set_for_tests(w.me.session_id(), Input::Reader);
     let (s, v) = set_as(&w.me, body(Some(&format!("policy:{rule}"))));
@@ -161,7 +166,7 @@ fn a_loosening_needs_its_persons_words_or_its_policy_and_is_recorded_and_undoabl
 #[test]
 fn the_hard_limits_hold() {
     let w = world();
-    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    provenance::set_for_tests(w.me.session_id(), Input::Person { msg: "m1".into() });
     let (c, _) = seed(&w._e, "cee");
     flag(&c, true);
     let cases = [
@@ -183,11 +188,11 @@ fn the_hard_limits_hold() {
     assert_eq!(r.status, "403 Forbidden", "{}", r.body);
     assert!(!gardens(&w.b));
     // A ticket for another change doesn't admit this one; never a fence off.
-    let other = super::super::ticket::Ticket { admin: w.me.workspace_id().into(), toggle: "sim".into(), workspace_id: w.b.clone(), value: true };
+    let other = super::super::ticket::Ticket { admin: w.me.workspace_id().into(), toggle: "sim".into(), workspace_id: w.b.clone(), value: true, core: None };
     let r = super::super::ticket::with_ticket(other, || crate::agent_access::write_switch(&Answerer::AdminAgent(w.me.clone()), "gardens_manage", &ws, None, true, "test"));
     assert_eq!(r.status, "403 Forbidden", "{}", r.body);
-    let fence_off = super::super::ticket::Ticket { admin: w.me.workspace_id().into(), toggle: "fence".into(), workspace_id: w.b.clone(), value: false };
-    assert!(!super::super::ticket::with_ticket(fence_off, || super::super::ticket::admits(&w.me, "fence", &w.b, false)));
+    let fence_off = super::super::ticket::Ticket { admin: w.me.workspace_id().into(), toggle: "fence".into(), workspace_id: w.b.clone(), value: false, core: None };
+    assert!(!super::super::ticket::with_ticket(fence_off, || super::super::ticket::admits(&w.me, "fence", &w.b, false, None)));
     assert!(!super::super::ticket::held(), "the ticket ends with the call");
 }
 
@@ -197,7 +202,7 @@ fn the_hard_limits_hold() {
 #[test]
 fn an_owner_card_row_files_a_card_and_changes_nothing() {
     let w = world();
-    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    provenance::set_for_tests(w.me.session_id(), Input::Person { msg: "m1".into() });
     let (s, v) = set_as(&w.me, json!({ "workspace": w.b, "switch": "compute", "value": true, "why": "builds need the minis", "source": "person" }));
     assert_eq!(s, 200, "{v}");
     assert_eq!((v["filed"].as_bool(), v["mode"].as_str(), v["action"].as_str()), (Some(true), Some("recommend"), Some("compute.use")), "{v}");
@@ -215,7 +220,7 @@ fn an_owner_card_row_files_a_card_and_changes_nothing() {
 #[test]
 fn a_burst_turns_admin_agents_off_for_the_server() {
     let w = world();
-    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    provenance::set_for_tests(w.me.session_id(), Input::Person { msg: "m1".into() });
     let cap = core::Caps::default().loosen_per_target_hour as usize;
     {
         let db = k2_core::db::shared();
@@ -321,7 +326,7 @@ fn the_owner_setup_step_turns_kessel_on_once() {
     assert_eq!((s, code(&v)), (403, codes::OWNER_ONLY), "{v}");
     // Refused by the setup step itself, before any owner check is asked
     // (the check's own owner rule is a second wall behind it).
-    let step = super::super::routes::kessel_step(&admin, None);
+    let step = super::super::routes::kessel_step(&admin);
     assert_eq!(step["error"]["code"], codes::OWNER_ONLY, "{step}");
     assert!(step["error"]["hint"].as_str().expect("hint").starts_with("only the server's owner turns"), "refused by the step, not the check: {step}");
     assert!(!stored_server() && !stored_flag(&k));
@@ -336,24 +341,7 @@ fn the_owner_setup_step_turns_kessel_on_once() {
     let (s, _) = call(routes::SETUP, Caller::Owner, true, json!({}));
     assert_eq!(s, 200);
     assert_eq!(layer_count(&path), 1, "still once");
-    assert_eq!(presence::fake::last_prompt().as_deref().map(|p| p.contains("manage your other agents' permissions")), Some(true), "the check names the step");
-}
-
-/// The owner check refused: nothing turns on.
-#[test]
-fn a_refused_owner_check_turns_nothing_on() {
-    let e = env();
-    let _on = core::prereqs::forced::set(true);
-    let _fence = fence_box::set(true);
-    let _check = Check::offers(false);
-    let (k, _) = seed(&e, "kessel");
-    {
-        let db = k2_core::db::shared();
-        k2_core::orchestrator::record_kessel(&db.lock(), &k, "Kessel", "owner", 1).expect("seat");
-    }
-    let v = super::super::routes::kessel_step(&Caller::Owner, None);
-    assert_eq!(v["on"], false, "{v}");
-    assert!(!stored_server() && !stored_flag(&k));
+    assert_eq!(presence::fake::last_prompt(), None, "Rosson 12-05: the Owner role, no owner check asked");
 }
 
 use crate::vault_routes::presence;
@@ -398,7 +386,7 @@ fn pause_turns_a_managed_agents_heartbeats_off() {
 #[test]
 fn hire_makes_an_agent_with_no_switches_inside_the_guards() {
     let w = world();
-    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    provenance::set_for_tests(w.me.session_id(), Input::Person { msg: "m1".into() });
     let _hire = core::prereqs::forced_hire::set(true);
     let _f = fence_box::set(true);
     let inside = std::path::Path::new(&w.kes_path).join("helper").to_string_lossy().to_string();
@@ -435,7 +423,7 @@ fn retire_holds_the_name_until_the_owner_releases_it() {
         let conn = db.lock();
         assert!(core::name_reserved(&conn, &ws.path, &ws.handle), "held");
     }
-    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    provenance::set_for_tests(w.me.session_id(), Input::Person { msg: "m1".into() });
     let _hire = core::prereqs::forced_hire::set(true);
     let _f = fence_box::set(true);
     let (s, v) = act_as(super::hire, &w.me, json!({ "dir": ws.path, "why": "again", "source": "person" }));
@@ -461,7 +449,7 @@ fn refresh_needs_a_source_and_a_short_note() {
     assert_eq!((s, code(&v)), (400, "note_too_long"), "{v}");
     let (c, _) = seed(&w._e, "cee");
     flag(&c, true);
-    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    provenance::set_for_tests(w.me.session_id(), Input::Person { msg: "m1".into() });
     let (s, v) = act_as(refresh, &w.me, json!({ "workspace": c, "why": "x", "source": "person" }));
     assert_eq!((s, code(&v)), (403, codes::TARGET_IS_ADMIN), "{v}");
 }
@@ -517,7 +505,7 @@ fn kessel_setup_is_refused_where_the_computer_cant_fence() {
 #[test]
 fn hire_is_refused_until_a_fenced_hirers_hires_are_fenced() {
     let w = world();
-    provenance::set_for_tests(w.me.session_id(), Input::Person);
+    provenance::set_for_tests(w.me.session_id(), Input::Person { msg: "m1".into() });
     let _hire = core::prereqs::forced_hire::set(false);
     let dir = w._e.home.path().join("k2-agents").join("not-yet").to_string_lossy().to_string();
     let before = records(&w.me).len();
@@ -526,4 +514,70 @@ fn hire_is_refused_until_a_fenced_hirers_hires_are_fenced() {
     assert!(v["error"]["hint"].as_str().expect("hint").contains("ask your person to hire it"), "{v}");
     assert!(!std::path::Path::new(&dir).exists(), "nothing made");
     assert_eq!(records(&w.me).len(), before, "refused before anything");
+}
+
+/// The Steward's M1 (12-04): a rule allows only the change its scope
+/// covers (switch, agent, direction); an "ask first" rule never allows a
+/// loosening, whatever it names. Bite: let `rule_allows` ignore the scope
+/// (any accepted rule) and the refusals go red.
+#[test]
+fn a_rule_allows_only_the_change_its_scope_covers() {
+    let w = world();
+    let (c, _) = seed(&w._e, "cee");
+    let accepted = |text: &str, scope: core::Scope| {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let id = core::propose_rule(&conn, w.me.workspace_id(), text, &scope, 1).expect("propose");
+        assert!(core::decide_rule(&conn, w.me.workspace_id(), id, true, "owner", 2).expect("accept"));
+        id
+    };
+    let ask = accepted("ask me first about gardens", core::Scope { effect: "ask".into(), switches: vec!["*".into()], agents: vec!["*".into()], direction: "both".into() });
+    let sims = accepted("sims for c", allow("sim", &c, "on"));
+    let gardens_b = accepted("gardens for b", allow("gardens_manage", &w.b, "on"));
+    let gardens_off = accepted("gardens off only", allow("gardens_manage", &w.b, "off"));
+    let set_g = |src: String, ws: &str| set_as(&w.me, json!({ "workspace": ws, "switch": "gardens_manage", "value": true, "why": "x", "source": src }));
+    for (id, ws, why) in [(ask, &w.b, "an ask-first rule"), (sims, &w.b, "another switch"), (gardens_b, &c, "another agent"), (gardens_off, &w.b, "the other direction")] {
+        let (s, v) = set_g(format!("policy:{id}"), ws);
+        assert_eq!((s, code(&v)), (409, code::POLICY_UNKNOWN), "{why}: {v}");
+    }
+    assert!(!gardens(&w.b) && !gardens(&c), "nothing changed");
+    let (s, v) = set_g(format!("policy:{gardens_b}"), &w.b);
+    assert_eq!(s, 200, "the rule's own change: {v}");
+    assert!(gardens(&w.b));
+    // A scope that names no switch, or an effect that isn't allow/ask, is
+    // never stored.
+    let bad = core::Scope { effect: "maybe".into(), switches: vec!["sim".into()], agents: vec!["*".into()], direction: "on".into() };
+    assert!(bad.check(|_| true).is_err());
+    assert!(core::Scope { effect: "allow".into(), switches: vec![], agents: vec!["*".into()], direction: "on".into() }.check(|_| true).is_err());
+}
+
+/// The Steward's S2 (12-04): only the agent's own person counts as its
+/// person: the owner when it has no principal, else exactly its principal
+/// login; never a guest or another login (card answers and widget posts
+/// never reach this check: only the compose arm asks). Bite: let any login
+/// count and this goes red.
+#[test]
+fn only_the_agents_own_person_counts_as_its_person() {
+    use k2_core::overlay::doc::PostAuthor;
+    let e = env();
+    let (a, _) = seed(&e, "per");
+    login("own", R::Owner);
+    login("adm", R::Admin);
+    login("mem", R::Member);
+    let author = |kind: &str, login: &str| PostAuthor { kind: kind.into(), login: login.into(), name: None };
+    let is = |p: &PostAuthor| provenance::is_agents_person(&a, Some(p));
+    assert!(is(&author("owner", "owner")), "the owner token, no principal");
+    assert!(is(&author("user", "own")), "an Owner login, no principal");
+    assert!(!is(&author("user", "adm")), "an Admin isn't its person");
+    assert!(!is(&author("user", "mem")), "a Member isn't its person");
+    assert!(!is(&author("guest", "own")), "a guest never is");
+    assert!(!provenance::is_agents_person(&a, None), "no author: never");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute("UPDATE projects SET principal_login = 'mem' WHERE id = ?1", [&a]).expect("principal");
+    }
+    assert!(is(&author("user", "mem")), "its principal is its person");
+    assert!(!is(&author("user", "own")), "with a principal, only the principal");
+    assert!(!is(&author("owner", "owner")), "with a principal, not the owner token");
 }

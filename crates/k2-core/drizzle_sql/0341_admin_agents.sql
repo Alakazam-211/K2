@@ -55,6 +55,7 @@ CREATE TABLE IF NOT EXISTS admin_agent_actions (
   why       TEXT    NOT NULL DEFAULT '',
   source    TEXT,
   card      TEXT,
+  detail    TEXT,
   undone_by TEXT,
   undone_at INTEGER,
   at        INTEGER NOT NULL
@@ -68,6 +69,7 @@ CREATE TABLE IF NOT EXISTS admin_agent_policy (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   admin_ws    TEXT    NOT NULL,
   text        TEXT    NOT NULL,
+  scope_json  TEXT    NOT NULL DEFAULT '{}',
   state       TEXT    NOT NULL CHECK (state IN ('proposed', 'accepted', 'rejected', 'removed')),
   proposed_at INTEGER NOT NULL,
   decided_by  TEXT,

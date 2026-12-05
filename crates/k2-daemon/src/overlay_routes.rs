@@ -1997,6 +1997,14 @@ fn handle_post(params: &HashMap<String, String>, session_author: &str) -> CliRes
         }
         _ => text.clone(),
     };
+    // S2: the agent's own person's words, from the compose bar only:
+    // unbound, no widget origin, no guest, its own person at the right
+    // role. Read before the lock (the person check reads the database).
+    let persons_post = !bound
+        && via == "compose"
+        && origin.is_none()
+        && request_skin().is_none()
+        && crate::admin_agent::provenance::is_agents_person(&resolved.project_id, author.as_ref());
     let db = k2_core::db::shared();
     let conn = db.lock();
     match overlay::post_thread_keyed(
@@ -2034,7 +2042,7 @@ fn handle_post(params: &HashMap<String, String>, session_author: &str) -> CliRes
                 // discuss it first and answer by tapping later. Only a tap,
                 // a dismiss / `k2 thread void`, or the card's expiry close it.
                 let turn = ThreadTurn::new(&resolved, &item.id, received_at);
-                inject_thread_compose(&resolved, &from, &inject_text, &command, context.as_ref(), turn);
+                inject_thread_compose(&resolved, &from, &inject_text, &command, context.as_ref(), turn, persons_post.then(|| item.id.clone()));
                 // A widget's posts never fill the person's compose history
                 // (UWB12a: a busy widget would flood the last 50). Each
                 // one writes an audit line instead: widgets need no
@@ -4305,6 +4313,7 @@ fn inject_thread_compose(
     command: &str,
     context: Option<&overlay::ThreadContext>,
     turn: ThreadTurn<'_>,
+    person: Option<String>,
 ) {
     let payload = format!("[thread:{}] {text}", resolved.addr);
     // thread-context-v1 (CA7): K2's quoted context line goes on its own
@@ -4323,7 +4332,7 @@ fn inject_thread_compose(
     // Same throat as k2 talk / Projects Chat / Feedback: wake a dormant
     // session, then inject+submit. `via=compose` skips Chatter (already on Thread).
     // Send-delay fix 2: on the agent's lane, after the answer.
-    deliver_thread_later(ThreadDeliveryJob::new(resolved, payload, from, "compose", &command, Some(turn)));
+    deliver_thread_later(ThreadDeliveryJob::new(resolved, payload, from, "compose", &command, Some(turn)).persons_words(person));
 }
 
 /// Skin Thread post (default `via=thread`): `[guest <login> …] [thread:addr]`,
@@ -4586,6 +4595,12 @@ struct ThreadDeliveryJob {
     /// restart), so it types only where that login may.
     #[serde(default)]
     acting: Option<String>,
+    /// The post's id when it is the agent's own person's words from the
+    /// compose bar (unbound, no widget origin, its person at the right
+    /// role): set only by the compose arm ([`inject_thread_compose`]),
+    /// never by a card answer or any other door (`admin_agent::provenance`).
+    #[serde(default)]
+    person: Option<String>,
 }
 
 /// Where and when a retry's first delivery went in.
@@ -4623,6 +4638,7 @@ impl ThreadDeliveryJob {
             target: None,
             first: None,
             acting: k2_core::terminal::write_floor::acting(),
+            person: None,
         }
     }
 
@@ -4659,6 +4675,12 @@ impl ThreadDeliveryJob {
         crate::delivery_take::retype_blocked(&first.session, &self.addr, first.since, &self.payload)
     }
 
+    /// The agent's own person's post `msg` (the compose arm only).
+    fn persons_words(mut self, msg: Option<String>) -> Self {
+        self.person = msg;
+        self
+    }
+
     /// An app guest's delivery: `from` is its [`workspace_msg::guest_label`].
     fn from_guest(mut self) -> Self {
         self.guest = true;
@@ -4688,7 +4710,13 @@ impl ThreadDeliveryJob {
             started_at: t.started_at,
         });
         let sender = if self.guest { workspace_msg::Sender::Guest(&self.from) } else { workspace_msg::Sender::Named(&self.from) };
-        let out = deliver_thread_to_pty(self.sink, &self.addr, self.target.as_deref(), &self.payload, sender, &self.via, &self.command, turn, self.retry);
+        let deliver = || deliver_thread_to_pty(self.sink, &self.addr, self.target.as_deref(), &self.payload, sender, &self.via, &self.command, turn, self.retry);
+        // The agent's own person's post from the compose bar (set only by
+        // the compose arm, S2): the line a K5 Admin Agent may act on.
+        let out = match self.person.as_deref() {
+            Some(msg) if !self.guest => crate::admin_agent::provenance::as_person(msg, deliver),
+            _ => deliver(),
+        };
         self.check_taken(&out, since);
         out
     }
@@ -4897,17 +4925,15 @@ fn deliver_thread_to_pty(
         crate::shared_routes::turn_started(t.conversation_id);
     }
     let t0 = std::time::Instant::now();
-    let deliver = || {
-        crate::workspace_msg::deliver_live_as(target.unwrap_or(addr), payload, from, command, true, crate::workspace_msg::DEFAULT_WAKE_TIMEOUT, via)
-    };
-    // A person's own words on the agent's own Thread (a post or a card
-    // answer; never a guest's or a Postal sender's): what a K5 Admin
-    // Agent may act on (`admin_agent::provenance`).
-    let resp = if matches!(from, workspace_msg::Sender::Named(_)) && (via == "compose" || via == "thread") {
-        crate::admin_agent::provenance::as_person(deliver)
-    } else {
-        deliver()
-    };
+    let resp = crate::workspace_msg::deliver_live_as(
+        target.unwrap_or(addr),
+        payload,
+        from,
+        command,
+        true,
+        crate::workspace_msg::DEFAULT_WAKE_TIMEOUT,
+        via,
+    );
     k2_core::log_debug!("{}", thread_delivery_log_line(addr, via, &resp, t0.elapsed().as_millis(), retry));
     // Typed-in text wakes no title or keystroke, so wake the transcript reader.
     crate::activity_transcript::note_delivered(resp.success, resp.target_session_id.as_deref());

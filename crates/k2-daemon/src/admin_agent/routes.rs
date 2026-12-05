@@ -16,15 +16,12 @@
 //! with a fixed key list; any other key is refused 400 (C-2.2).
 
 use k2_core::admin_agent::{self as core, codes};
-use k2_vault::{Actor, Role};
 use serde_json::{json, Map, Value};
 
-use super::{check, Refusal};
+use super::Refusal;
 use crate::cli_response::CliResponse;
 use crate::routes::dispatcher::Ingress;
 use crate::sidecar_routes::Caller;
-use crate::vault::actor::{Channel, VaultCaller};
-use crate::vault_routes::presence;
 
 pub const BETA: &str = "/cli/admin-agent/beta";
 pub const SWITCH: &str = "/cli/admin-agent/switch";
@@ -99,21 +96,13 @@ impl Who {
             Who::Admin(u) => Answerer::Login { user: u.clone(), role: R::Admin.as_wire().to_string() },
         }
     }
-
-    fn vault_caller(&self) -> VaultCaller {
-        match self {
-            Who::OwnerLogin(u) => VaultCaller { actor: Actor::Login { username: u.clone(), role: Role::Owner }, channel: Channel::Login, session_id: None },
-            Who::Admin(u) => VaultCaller { actor: Actor::Login { username: u.clone(), role: Role::Admin }, channel: Channel::Login, session_id: None },
-            Who::Owner => VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None },
-        }
-    }
 }
 
 fn owner_only() -> Refusal {
     Refusal::new(
         403,
         codes::OWNER_ONLY,
-        format!("only the server's owner turns {} Admin Agents on or off, with this computer's owner check. Agents: don't run it; tell your owner.", k2_core::brand::PRODUCT_NAME),
+        format!("only the server's owner turns {} Admin Agents on or off (an Owner login or the owner token). Agents: don't run it; tell your owner.", k2_core::brand::PRODUCT_NAME),
     )
 }
 
@@ -137,6 +126,12 @@ fn owner(who: &Who) -> Result<(), Refusal> {
         Who::Owner | Who::OwnerLogin(_) => Ok(()),
         Who::Admin(_) => Err(owner_only()),
     }
+}
+
+/// Is `caller` the Owner (the owner token or an Owner login)? Never an
+/// Admin, an agent or an admin agent (Rosson 12-05: the role).
+pub(crate) fn is_owner(caller: &Caller) -> bool {
+    who_of(caller).is_ok_and(|w| owner(&w).is_ok())
 }
 
 /// A JSON body with only `allowed` keys (C-2.2).
@@ -169,21 +164,6 @@ fn audit(who: &Who, outcome: &str, ingress: Ingress) {
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
-}
-
-/// The owner check for `binding`, refused with the confirm the CLI asks
-/// for (`confirm.action`, `confirm.secretId`).
-fn owner_check(who: &Who, action: &str, binding: &str, token: Option<&str>, ingress: Ingress) -> Result<(), CliResponse> {
-    presence::admin_agent_change(&who.vault_caller(), action, binding, token, ingress.as_str()).map_err(|e| CliResponse {
-        status: super::status_line(e.status),
-        content_type: "application/json",
-        body: json!({
-            "ok": false,
-            "error": { "code": e.code, "hint": e.hint },
-            "confirm": { "action": action, "secretId": binding },
-        })
-        .to_string(),
-    })
 }
 
 /// The route: the method, then [`super::gate`], then the caller.
@@ -247,14 +227,15 @@ pub fn method_ok(path: &str, is_post: bool) -> bool {
     }
 }
 
-/// `POST /cli/admin-agent/setup {confirmToken?}`: the Owner's step that
-/// makes the server's Kessel its admin agent (C-16), one check for both
-/// switches. The Kessel sheet takes the same step inside
+/// `POST /cli/admin-agent/setup`: the Owner's step that makes the
+/// server's Kessel its admin agent (C-16), both switches (the Owner role,
+/// Rosson 12-05). The Kessel sheet takes the same step inside
 /// `POST /cli/first-run/kessel` ([`kessel_step`]).
 fn setup(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
-    let m = body_of(req.body, &["confirmToken"]).map_err(|r| r.response())?;
+    // Rosson 12-05: the Owner role, not a presence check. `confirmToken`
+    // is still taken (an older CLI sends it) and not read.
+    body_of(req.body, &["confirmToken"]).map_err(|r| r.response())?;
     owner(who).map_err(|r| r.response())?;
-    owner_check(who, presence::ADMIN_AGENTS, super::setup::SETUP_BINDING, str_of(&m, "confirmToken"), req.ingress)?;
     let person = who.answerer();
     match super::setup::turn_on(&who.audit_user(), &person) {
         Ok(done) => {
@@ -267,10 +248,9 @@ fn setup(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
 
 /// The Kessel sheet's line (C-16): after `POST /cli/first-run/kessel` made
 /// Kessel, the same request's `adminAgent: true` runs the setup step for
-/// `caller` (the owner token or an Owner login; an Admin never), with the
-/// Owner's check (`confirmToken`, or this computer's own prompt). The
-/// answer's `adminAgent` field says what happened; Kessel is made either way.
-pub(crate) fn kessel_step(caller: &Caller, token: Option<&str>) -> Value {
+/// `caller` (the owner token or an Owner login; an Admin never: the role,
+/// Rosson 12-05). The answer's `adminAgent` field says what happened.
+pub(crate) fn kessel_step(caller: &Caller) -> Value {
     let fail = |code: &str, hint: String| json!({ "on": false, "error": { "code": code, "hint": hint } });
     if super::gate(false).is_err() {
         return fail(codes::NOT_AVAILABLE, core::NOT_AVAILABLE_HINT.to_string());
@@ -279,10 +259,6 @@ pub(crate) fn kessel_step(caller: &Caller, token: Option<&str>) -> Value {
         Ok(w) => w,
         Err(r) => return fail(r.code.unwrap_or(codes::OWNER_ONLY), r.hint),
     };
-    if let Err(r) = owner_check(&who, presence::ADMIN_AGENTS, super::setup::SETUP_BINDING, token, Ingress::Loopback) {
-        let v: Value = serde_json::from_str(&r.body).unwrap_or(Value::Null);
-        return json!({ "on": false, "error": v["error"], "confirm": v["confirm"] });
-    }
     match super::setup::turn_on(&who.audit_user(), &who.answerer()) {
         Ok(done) => done.json(),
         Err((code, hint)) => fail(code, hint),
@@ -315,7 +291,8 @@ fn undo(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
     let (Some(switch), Some(ws)) = (switch, crate::sidecar_routes::workspace_by_id(&step.target)) else {
         return Err(Refusal::new(409, "cant_undo", "this change can't be undone from here").response());
     };
-    let r = crate::agent_access::write_switch(&who.answerer(), &switch, &ws, None, !value, "admin-agent-undo");
+    // An App core's change undoes with its core's name.
+    let r = crate::agent_access::write_switch(&who.answerer(), &switch, &ws, step.detail.as_deref(), !value, "admin-agent-undo");
     if !r.status.starts_with("200") {
         return Err(r);
     }
@@ -361,8 +338,14 @@ fn rules(req: &Request<'_>) -> Result<CliResponse, CliResponse> {
 /// Owner adds a rule, accepts or rejects a proposed one, or removes one
 /// (the Steward's condition c: the agent never edits its own policy).
 fn rules_edit(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
-    let m = body_of(req.body, &["workspace", "op", "id", "text"]).map_err(|r| r.response())?;
+    let m = body_of(req.body, &["workspace", "op", "id", "text", "scope"]).map_err(|r| r.response())?;
     owner(who).map_err(|r| r.response())?;
+    // A rule a person adds carries its scope too (M1); read before the lock.
+    let scope = if str_of(&m, "op") == Some("add") {
+        Some(super::act::scope_of(m.get("scope")).map_err(|e| Refusal::new(400, "bad_request", e).response())?)
+    } else {
+        None
+    };
     let token = str_of(&m, "workspace").unwrap_or("");
     let Some((_, ws)) = crate::comms::resolve_target_project(token) else {
         return Err(Refusal::new(404, "workspace_not_found", format!("no workspace {token:?} on this server")).response());
@@ -375,7 +358,10 @@ fn rules_edit(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> 
     let bad = |e: String| Refusal::new(400, "bad_request", e).response();
     let need_id = || id.ok_or_else(|| Refusal::new(400, "bad_request", "id names the rule").response());
     let (changed, rule) = match str_of(&m, "op") {
-        Some("add") => (true, Some(core::add_rule(&conn, &ws, str_of(&m, "text").unwrap_or(""), &by, at).map_err(bad)?)),
+        Some("add") => {
+            let scope = scope.as_ref().ok_or_else(|| Refusal::new(400, "bad_request", "a rule names its scope").response())?;
+            (true, Some(core::add_rule(&conn, &ws, str_of(&m, "text").unwrap_or(""), scope, &by, at).map_err(bad)?))
+        }
         Some("accept") => (core::decide_rule(&conn, &ws, need_id()?, true, &by, at).map_err(bad)?, id),
         Some("reject") => (core::decide_rule(&conn, &ws, need_id()?, false, &by, at).map_err(bad)?, id),
         Some("remove") => (core::remove_rule(&conn, &ws, need_id()?, &by, at).map_err(bad)?, id),
@@ -418,7 +404,6 @@ pub(crate) fn not_ready() -> Vec<&'static str> {
 
 fn beta(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
     let m = body_of(req.body, &["mode", "confirmToken"]).map_err(|r| r.response())?;
-    let token = str_of(&m, "confirmToken");
     match str_of(&m, "mode").unwrap_or("") {
         "status" => Ok(beta_status()),
         "on" => {
@@ -426,14 +411,12 @@ fn beta(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
             if core::server_on() {
                 return Ok(ok(json!({ "ok": true, "on": true, "changed": false })));
             }
-            owner_check(who, presence::ADMIN_AGENTS, check::BETA_ON, token, req.ingress)?;
             set_server(who, true, req.ingress)
         }
         "off" => {
             // C-10.8: the emergency stop is never harder than on: no
             // throttle, no cap, nothing pending blocks it.
             owner(who).map_err(|r| r.response())?;
-            owner_check(who, presence::ADMIN_AGENTS, check::BETA_OFF, token, req.ingress)?;
             set_server(who, false, req.ingress)
         }
         other => Err(Refusal::new(400, "bad_request", format!("mode is on, off or status (got {other:?})")).response()),
@@ -481,7 +464,6 @@ fn switch(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
     let Some((_, ws)) = crate::comms::resolve_target_project(target) else {
         return Err(Refusal::new(404, "workspace_not_found", format!("no workspace {target:?} on this server")).response());
     };
-    let token = str_of(&m, "confirmToken");
     if !on {
         let was = {
             let db = k2_core::db::shared();
@@ -491,7 +473,6 @@ fn switch(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
         if !was {
             return Ok(ok(json!({ "ok": true, "workspace": ws, "on": false, "changed": false })));
         }
-        owner_check(who, presence::ADMIN_AGENT, &check::agent_binding(&ws, false, &[]), token, req.ingress)?;
         return set_agent(who, &ws, false, &[], req.ingress);
     }
     if let Some(x) = ticks.iter().find(|x| !core::tickable(x)) {
@@ -512,7 +493,6 @@ fn switch(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
     if let Some(r) = super::fence_refusal(&ws, main.as_ref()) {
         return Err(r.response());
     }
-    owner_check(who, presence::ADMIN_AGENT, &check::agent_binding(&ws, true, &ticks), token, req.ingress)?;
     set_agent(who, &ws, true, &ticks, req.ingress)
 }
 
@@ -528,6 +508,13 @@ fn set_agent(who: &Who, ws: &str, on: bool, ticks: &[String], ingress: Ingress) 
     // leaves the layer and a person's edits alone.
     let mut layer_added = false;
     if on {
+        // Rules accepted in an earlier turn go back to proposed, for a
+        // person to look at again (the Steward's nit).
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            let _ = core::reshow_rules(&conn, ws);
+        }
         let path = {
             let db = k2_core::db::shared();
             let conn = db.lock();

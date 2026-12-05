@@ -35,6 +35,7 @@ fn every_new_route_refuses_before_anything_with_the_feature_off() {
     let _db = k2_core::db::scoped_for_test();
     let home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
+    let _off = core::prereqs::forced::set(false);
     presence::fake::set(Some(presence::fake::Fake { method: Some(presence::LOCAL_AUTH), approve: true }));
     let ws = uuid::Uuid::new_v4().to_string();
     {
@@ -152,6 +153,7 @@ fn stored_rows_change_nothing_while_the_rules_are_missing() {
     let _db = k2_core::db::scoped_for_test();
     let _home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
+    let _off = core::prereqs::forced::set(false);
     let (a, b) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
     {
         let db = k2_core::db::shared();

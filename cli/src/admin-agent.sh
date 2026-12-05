@@ -83,7 +83,7 @@ People (a terminal outside K2):
   k2 admin-agent undo <change> [--json]        undo one change it made
   k2 admin-agent release <handle> [--json]     free a folder and handle a retire held (the owner)
   k2 admin-agent policy <workspace> [--json]   its policy, rule by rule
-  k2 admin-agent policy add <workspace> "<rule>"
+  k2 admin-agent policy add <workspace> "<rule>" <scope>
   k2 admin-agent policy accept|reject|remove <workspace> <id>
 
 The admin agent (its own session):
@@ -99,7 +99,8 @@ The admin agent (its own session):
   k2 admin-agent records [--workspace <ws>] [--tail N] [--json]
   k2 admin-agent limits [--json]
   k2 admin-agent policy [--json]               its accepted and proposed rules
-  k2 admin-agent policy propose "<rule>"       a rule for its person to accept
+  k2 admin-agent policy propose "<rule>" <scope>   a rule for its person to accept
+  <scope>: --effect allow|ask --switch <switches|*> --agents <agents|*> --direction on|off|both
 
 Rules: k2 study admin-agent
 EOF
@@ -281,7 +282,8 @@ elif m == "policy":
     r = v.get("rules") or []
     print("%d rule(s):" % len(r))
     for x in r:
-        print("  %s [%s] %s" % (x.get("id"), x.get("state"), x.get("text")))
+        sc = x.get("scope") or {}
+        print("  %s [%s] %s (%s %s for %s, %s)" % (x.get("id"), x.get("state"), x.get("text"), sc.get("effect", "?"), ",".join(sc.get("switches") or []), ",".join(sc.get("agents") or []), sc.get("direction", "?")))
 elif m == "propose":
     print("Proposed as rule %s. It is your policy once your person accepts it." % v.get("id"))
 else:
@@ -386,12 +388,31 @@ _admin_agent_records() {
 # k2 admin-agent policy <workspace> [--json]          (a person)
 # k2 admin-agent policy add <workspace> "<rule>"      (the owner)
 # k2 admin-agent policy accept|reject|remove <workspace> <id>
+# A rule's body: its words and its scope (what it allows, or says to ask
+# first about). Every field is sent; the daemon refuses a scope that names
+# no switch, agent or direction. With a workspace: a person's add.
+_admin_agent_rule_body() {
+    K2_AA_TEXT="$1" K2_AA_WS="$2" K2_AA_EFFECT="$3" K2_AA_SW="$4" K2_AA_AG="$5" K2_AA_DIR="$6" python3 -c '
+import json, os
+e = os.environ
+split = lambda v: [x.strip() for x in v.split(",") if x.strip()]
+v = {"text": e["K2_AA_TEXT"], "scope": {"effect": e["K2_AA_EFFECT"], "switches": split(e["K2_AA_SW"]), "agents": split(e["K2_AA_AG"]), "direction": e["K2_AA_DIR"]}}
+if e["K2_AA_WS"]:
+    v["workspace"] = e["K2_AA_WS"]
+    v["op"] = "add"
+print(json.dumps(v))'
+}
+
 _admin_agent_policy() {
-    local json_out=0 args=()
+    local json_out=0 args=() effect="" switches="" agents="" direction=""
     while [ $# -gt 0 ]; do
         case "$1" in
             -h|--help) _admin_agent_usage; return 0 ;;
             --json) json_out=1; shift ;;
+            --effect) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; effect="$2"; shift 2 ;;
+            --switch|--switches) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; switches="$2"; shift 2 ;;
+            --agents) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; agents="$2"; shift 2 ;;
+            --direction) [ $# -ge 2 ] || { _admin_agent_usage >&2; exit 2; }; direction="$2"; shift 2 ;;
             *) args+=("$1"); shift ;;
         esac
     done
@@ -399,16 +420,16 @@ _admin_agent_policy() {
     if [ -n "${SCOPED_TOKEN:-}" ]; then
         case "${1:-}" in
             '') _compute_call GET /cli/admin-agent/policy ""; _admin_agent_show "$json_out" policy ;;
-            propose) [ $# -eq 2 ] || { _admin_agent_usage >&2; exit 2; }
-                _compute_call POST /cli/admin-agent/policy/propose "$(_compute_json K2_CJ_text="$2")"
+            propose) [ $# -eq 2 ] && [ -n "$effect" ] && [ -n "$switches" ] && [ -n "$agents" ] && [ -n "$direction" ] || { _admin_agent_usage >&2; exit 2; }
+                _compute_call POST /cli/admin-agent/policy/propose "$(_admin_agent_rule_body "$2" "" "$effect" "$switches" "$agents" "$direction")"
                 _admin_agent_show "$json_out" propose ;;
             *) echo "admin_agent_person_only: only a person changes an admin agent's policy; propose a rule instead (k2 admin-agent policy propose \"…\")" >&2; exit 3 ;;
         esac
         return 0
     fi
     case "${1:-}" in
-        add) [ $# -eq 3 ] || { _admin_agent_usage >&2; exit 2; }
-            _compute_call POST /cli/admin-agent/rules/edit "$(_compute_json K2_CJ_workspace="$2" K2_CJ_op=add K2_CJ_text="$3")" tcp ;;
+        add) [ $# -eq 3 ] && [ -n "$effect" ] && [ -n "$switches" ] && [ -n "$agents" ] && [ -n "$direction" ] || { _admin_agent_usage >&2; exit 2; }
+            _compute_call POST /cli/admin-agent/rules/edit "$(_admin_agent_rule_body "$3" "$2" "$effect" "$switches" "$agents" "$direction")" tcp ;;
         accept|reject|remove) [ $# -eq 3 ] || { _admin_agent_usage >&2; exit 2; }
             case "$3" in *[!0-9]*|'') echo "Error: the rule's id is a number (got '$3')" >&2; exit 2 ;; esac
             _compute_call POST /cli/admin-agent/rules/edit "$(K2_AA_WS="$2" K2_AA_OP="$1" K2_AA_ID="$3" python3 -c '

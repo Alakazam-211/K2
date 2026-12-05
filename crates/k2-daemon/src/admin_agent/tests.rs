@@ -38,7 +38,7 @@ fn a_session_started_before_the_fence_is_refused() {
     let unknown = k2_core::session::SessionId::new();
     assert_eq!(fence_refusal(&a, Some(&unknown)).map(|r| r.code), Some(Some(codes::SESSION_UNFENCED)), "no record: not fenced");
     let _g = fence_box::set(false);
-    assert_eq!(fence_refusal(&a, Some(&old)), None, "a box that can't fence: allowed (D-3)");
+    assert_eq!(fence_refusal(&a, Some(&old)).map(|r| r.code), Some(Some(codes::CANT_FENCE)), "a box that can't fence: no admin agent (the Steward, 12-04)");
 }
 
 // ── T-C8: identity ──────────────────────────────────────────────────
@@ -98,8 +98,12 @@ async fn only_an_admin_agents_live_main_session_is_identified() {
     let side = format!("{a}:helper");
     live(&a, &path, &side);
     let before = constructed();
-    // The rules missing (this build): refused before anything.
-    assert_eq!(refused(identify(&agent(&a), Ingress::Loopback)), Some(codes::NOT_AVAILABLE));
+    // A build read as missing its rules: refused before anything.
+    {
+        let _off = core::prereqs::forced::set(false);
+        assert_eq!(refused(identify(&agent(&a), Ingress::Loopback)), Some(codes::NOT_AVAILABLE));
+    }
+
     let _on = core::prereqs::forced::set(true);
     assert_eq!(refused(identify(&agent(&a), Ingress::Loopback)), Some(codes::OFF));
     server(true);

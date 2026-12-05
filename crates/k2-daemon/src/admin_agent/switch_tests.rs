@@ -18,13 +18,14 @@ use crate::vault_routes::presence;
 
 // ── T-L1: no path turns it on in this build ─────────────────────────
 
-/// T-L1a: in this build, turning the server switch on with a valid owner
-/// check is 409 `admin_agents_not_available` ("Not available on this
-/// server yet."), the check is never asked and nothing is written. Bite:
-/// make a `prereqs` stub return true and this goes red.
+/// T-L1a: a build read as missing what the feature needs answers 409
+/// `admin_agents_not_available` ("Not available on this server yet.") and
+/// writes nothing. (Rosson 12-05: nothing gates it in 0.47.0; the gate
+/// stays for a build that needs one.)
 #[test]
-fn turn_on_is_refused_in_this_build_even_with_a_valid_owner_check() {
+fn turn_on_is_refused_while_the_build_reads_as_missing_its_rules() {
     let _e = env();
+    let _off = core::prereqs::forced::set(false);
     let _c = Check::offers(true);
     let (s, v) = call(routes::BETA, Caller::Owner, true, json!({ "mode": "on" }));
     assert_eq!((s, code(&v)), (409, codes::NOT_AVAILABLE), "{v}");
@@ -39,6 +40,7 @@ fn turn_on_is_refused_in_this_build_even_with_a_valid_owner_check() {
 #[test]
 fn no_setting_env_var_or_api_key_turns_it_on() {
     let _e = env();
+    let _off = core::prereqs::forced::set(false);
     let before = k2_core::app_settings::load();
     for on in [true, false] {
         let body = json!({ "adminAgents": on }).to_string();
@@ -104,117 +106,22 @@ fn only_an_owner_turns_the_server_switch_on_or_off() {
         assert_eq!(s, 401);
     }
     assert!(!stored_server(), "nothing written");
-    assert_eq!(presence::fake::last_prompt(), None, "no check was asked for them");
 }
 
-/// T-C9: the owner turns it on with the check; off is never throttled
-/// (an exhausted throttle and a prompt in flight block on, never off).
-/// Bite: throttle the off direction and this goes red.
+/// Rosson 12-05: the role, not a presence check. The owner token turns the
+/// server switch on and off with no owner check asked; off works always.
 #[test]
-fn off_is_never_throttled_and_on_is() {
+fn the_owner_role_turns_the_server_switch_on_and_off() {
     let _e = env();
     let _on = core::prereqs::forced::set(true);
-    let _c = Check::offers(true);
-    check::reset_for_tests();
     let (s, v) = call(routes::BETA, Caller::Owner, true, json!({ "mode": "on" }));
     assert_eq!((s, &v["on"]), (200, &json!(true)), "{v}");
-    let p = presence::fake::last_prompt().expect("the check was shown");
-    assert!(p.contains("turn on") && p.ends_with(presence::ADMIN_PROMPT_END), "{p}");
-    check::exhaust_for_tests();
-    let (s, v) = call(routes::BETA, Caller::Owner, true, json!({ "mode": "off" }));
-    assert_eq!((s, &v["on"]), (200, &json!(false)), "off with every slot taken: {v}");
-    assert!(!stored_server());
-    let (s, v) = call(routes::BETA, Caller::Owner, true, json!({ "mode": "on" }));
-    assert_eq!(s, 429, "on is throttled: {v}");
-    assert!(!stored_server());
-    check::reset_for_tests();
-}
-
-/// A declined check writes nothing.
-#[test]
-fn a_declined_check_writes_nothing() {
-    let _e = env();
-    let _on = core::prereqs::forced::set(true);
-    let _c = Check::offers(false);
-    check::reset_for_tests();
-    let (s, v) = call(routes::BETA, Caller::Owner, true, json!({ "mode": "on" }));
-    assert_eq!((s, code(&v)), (403, "confirm_failed"), "{v}");
-    assert_eq!(v["confirm"]["action"], presence::ADMIN_AGENTS);
-    assert!(!stored_server());
-}
-
-/// T-C9 / C-9.3: a phone paired without its own check is refused; an
-/// Owner login has no inline prompt (its own password, by token).
-#[test]
-fn an_unchecked_phone_is_refused_and_an_owner_login_needs_its_own_check() {
-    let _e = env();
-    let _on = core::prereqs::forced::set(true);
-    let _c = Check::offers(true);
+    assert!(stored_server());
     let owner = login("own", R::Owner);
-    let (s, v) = call_phone(routes::BETA, owner.clone(), true, json!({ "mode": "off" }), true);
-    assert_eq!((s, code(&v)), (403, "device_session_needs_own_pairing"), "{v}");
-    let (s, v) = call(routes::BETA, owner, true, json!({ "mode": "on" }));
-    assert_eq!((s, code(&v)), (403, presence::CODE), "a login proves itself with its password: {v}");
+    let (s, v) = call(routes::BETA, owner, true, json!({ "mode": "off" }));
+    assert_eq!((s, &v["on"]), (200, &json!(false)), "{v}");
     assert!(!stored_server());
-}
-
-/// T-C9 / C-9.1: a token is bound to the direction and the target: an
-/// `off` token never turns anything on, one agent's token never another's.
-/// Bite: accept an off token for on and this goes red.
-#[test]
-fn a_token_is_bound_to_its_direction_and_target() {
-    let e = env();
-    let _on = core::prereqs::forced::set(true);
-    let _c = Check::offers(true);
-    check::reset_for_tests();
-    let (_d, v) = test_vault();
-    let mint = |action: &str, binding: &str| presence::finish(&v, &owner_vc(), action, Some(binding), presence::LOCAL_AUTH, None, None, "test").expect("minted");
-    let off = mint(presence::ADMIN_AGENTS, check::BETA_OFF);
-    let err = presence::admin_agent_change_on(Some(v.as_ref()), &owner_vc(), presence::ADMIN_AGENTS, check::BETA_ON, Some(&off), "test").expect_err("off token for on");
-    assert_eq!(err.code, presence::CODE);
-    let off = mint(presence::ADMIN_AGENTS, check::BETA_OFF);
-    presence::admin_agent_change_on(Some(v.as_ref()), &owner_vc(), presence::ADMIN_AGENTS, check::BETA_OFF, Some(&off), "test").expect("its own direction");
-    let (a, _) = seed(&e, "aa");
-    let (b, _) = seed(&e, "bb");
-    let off_a = mint(presence::ADMIN_AGENT, &check::agent_binding(&a, false, &[]));
-    for binding in [check::agent_binding(&a, true, &[]), check::agent_binding(&b, false, &[])] {
-        let err = presence::admin_agent_change_on(Some(v.as_ref()), &owner_vc(), presence::ADMIN_AGENT, &binding, Some(&off_a), "test").expect_err("bound");
-        assert_eq!(err.code, presence::CODE, "{binding}");
-    }
-    let err = presence::binding(presence::ADMIN_AGENT, Some(&format!("{}:on", uuid::Uuid::new_v4()))).expect_err("no such workspace");
-    assert_eq!(err.code, "bad_secret_id");
-    check::reset_for_tests();
-}
-
-/// T-C9 / C-9.2: the `terminal` method is never offered or taken, even on
-/// a server with no other check.
-#[test]
-fn the_terminal_method_is_never_an_admin_agent_check() {
-    let e = env();
-    let _on = core::prereqs::forced::set(true);
-    presence::fake::set(Some(presence::fake::Fake { method: None, approve: true }));
-    let tty = crate::vault::actor::VaultCaller { actor: k2_vault::Actor::Owner, channel: crate::vault::actor::Channel::Tty, session_id: None };
-    let (a, _) = seed(&e, "tt");
-    for (action, sid) in [(presence::ADMIN_AGENTS, check::BETA_ON.to_string()), (presence::ADMIN_AGENT, check::agent_binding(&a, true, &[]))] {
-        assert!(presence::methods_for(&tty, action, Some(&sid)).is_empty(), "{action}");
-        let (_d, v) = test_vault();
-        let err = presence::finish(&v, &tty, action, Some(&sid), presence::TERMINAL, None, None, "test").expect_err("terminal");
-        assert_eq!(err.status, 409, "{action}: {err:?}");
-    }
-    presence::fake::set(None);
-}
-
-/// C-9.4: the prompt names the workspace and the direction and ends so.
-#[test]
-fn the_prompt_names_the_agent_and_the_direction() {
-    let e = env();
-    let _on = core::prereqs::forced::set(true);
-    let (a, path) = seed(&e, "kessel");
-    let handle = std::path::Path::new(&path).file_name().expect("name").to_string_lossy().to_string();
-    let on = presence::prompt(presence::ADMIN_AGENT, Some(&check::agent_binding(&a, true, &[])));
-    let off = presence::prompt(presence::ADMIN_AGENT, Some(&check::agent_binding(&a, false, &[])));
-    assert!(on.contains(&handle) && on.contains("make") && on.ends_with(presence::ADMIN_PROMPT_END), "{on}");
-    assert!(off.contains(&handle) && off.contains("turn off") && off.ends_with(presence::ADMIN_PROMPT_END), "{off}");
+    assert_eq!(presence::fake::last_prompt(), None, "no owner check is asked");
 }
 
 /// T-C9 / C-9.6, C-5.4, C-7.5: one agent's switch: the owner's, only on an

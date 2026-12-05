@@ -1015,14 +1015,22 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
     };
     // The sheet's "Let Kessel manage your other agents' permissions" line
     // (prd-k5-admin-agent-v3 C-16): the Owner's own ticked step, never a
-    // default here (absent is off). Its owner check is
-    // `adminAgentConfirmToken`, or this computer's own prompt.
+    // default here (absent is off).
     let admin_agent = match v.get("adminAgent") {
         None | Some(Value::Null) | Some(Value::Bool(false)) => false,
         Some(Value::Bool(true)) => true,
         Some(_) => return error("400 Bad Request", "usage", "adminAgent is true or false"),
     };
-    let admin_agent_token = v.get("adminAgentConfirmToken").and_then(Value::as_str).map(str::to_string);
+    // Rosson 12-05: the line is the Owner's (the role), checked before
+    // anything is made: an Admin making Kessel never sends it.
+    let admin_person = if actor.owner_token {
+        crate::sidecar_routes::Caller::Owner
+    } else {
+        crate::sidecar_routes::Caller::Login { username: actor.login.clone() }
+    };
+    if admin_agent && !crate::admin_agent::routes::is_owner(&admin_person) {
+        return error("403 Forbidden", "owner_only", format!("letting {AGENT} manage your other agents' permissions is the Owner's: make {AGENT} without it, or sign in as an Owner"));
+    }
     let _made = MAKE_LOCK.lock();
     match seat_kessel() {
         Ok(Some(kessel)) => {
@@ -1108,14 +1116,7 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
     audit("first-run-kessel", &created_by, format!("ok {} {tool} granted={}", report.handle, granted.granted.join(",")));
     // C-16: the admin step runs before Kessel's session starts, so where
     // this box can fence, its first session starts fenced (C-16.6).
-    let admin_step = admin_agent.then(|| {
-        let person = if actor.owner_token {
-            crate::sidecar_routes::Caller::Owner
-        } else {
-            crate::sidecar_routes::Caller::Login { username: actor.login.clone() }
-        };
-        crate::admin_agent::routes::kessel_step(&person, admin_agent_token.as_deref())
-    });
+    let admin_step = admin_agent.then(|| crate::admin_agent::routes::kessel_step(&admin_person));
     emit_changed(None);
     crate::v1_hire::emit_hire_watches();
     launch(report.path.clone(), report.handle.clone(), &tool, report.hello.clone(), from, crate::hire_routes::Sender::from_hire_caller(&caller, None));

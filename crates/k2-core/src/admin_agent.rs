@@ -31,18 +31,10 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-/// The rules the feature needs in the same build before it can be turned
-/// on anywhere (§4.17 L-1). Each rule's own code provides its `enforced()`;
-/// until it lands, the stub here returns `false`, and that rule's landing
-/// commit replaces the stub with a call to it. Never a version string.
+/// What the feature needs in this build (§4.17 L-1). Rosson 12-05: nothing
+/// gates turning it on ([`prereqs::met`] is true); C-0.3 still holds the
+/// admin agent's hire off until it lands ([`prereqs::fenced_hirer_rule`]).
 pub mod prereqs {
-    /// C-0.4: agent sessions never read or send the owner token (the
-    /// passport-only sessions lane). STUB until that lane lands: its
-    /// commit replaces this body with a call to the rule's own check.
-    pub fn owner_only_verbs_refuse_in_sessions() -> bool {
-        false
-    }
-
     /// C-0.3: a fenced hirer's hires are fenced. STUB until that rule
     /// lands. It gates only the admin agent's `hire` (the Steward, 12-04:
     /// the feature ships with hire off and turns it on with this rule).
@@ -54,15 +46,16 @@ pub mod prereqs {
         false
     }
 
-    /// The feature can be turned on in this build: C-0.4 is in it. (The
-    /// admin agent's own fence is checked per agent, at turn-on and on
-    /// every verb.)
+    /// The feature can be turned on in this build. Rosson 12-05: C-0.4 is
+    /// not a gate, so it can; the admin agent's own fence is checked per
+    /// agent, at turn-on and on every verb. Tests can read it as missing
+    /// (the off-state walks).
     pub fn met() -> bool {
         #[cfg(any(test, feature = "test-util"))]
         if let Some(v) = forced::get() {
             return v;
         }
-        owner_only_verbs_refuse_in_sessions()
+        true
     }
 
     /// Tests only: read C-0.3 as present (or not) on this thread.
@@ -295,7 +288,9 @@ pub const TABLE: &[Row] = &[
     // owner cards. Off is direct; "approval" mode is direct.
     row("dns-manage", CardOnly, Direct, &["dns.manage", "dns.manage-off"]),
     row("mail-manage", CardOnly, Direct, &["mail.manage", "mail.manage-off"]),
-    direct("mail-send-mode", &["mail.send-mode", "mail.send-mode-off"]),
+    // The send mode's base row (Steward 12-04, S6): any mode on is an
+    // owner card; off is direct.
+    row("mail-send-mode", CardOnly, Direct, &["mail.send-mode", "mail.send-mode-off"]),
     row("mail-send-mode:on", CardOnly, Direct, &[]),
     direct("db-agent-access", &["db.agent-access", "db.agent-access-off"]),
     direct("agents-create-connections", &[]),
@@ -391,6 +386,12 @@ pub const NEVER_ADMIN_SWITCH: &[&str] = &["agent.admin-agent", "server.admin-age
 pub const NEVER_SELF: &[&str] = &["connection.self"];
 
 /// What no policy changes (Rosson 2026-12-04), checked before the table.
+///
+/// The never-list names are labels for writers the admin agent has no
+/// verb for (people, server settings, a secret's value): they are refused
+/// because no admin route reaches them, and named here so no table row can
+/// ever make one direct. The fence is the one hard limit on a switch `set`
+/// takes (`access:fence`, off).
 pub fn never(writer: &str, dir: Dir) -> Option<Never> {
     if NEVER_VAULT.contains(&writer) {
         return Some(Never::VaultValue);
@@ -626,6 +627,8 @@ pub struct Action {
     /// Where the instruction came from: `person` or `policy:<id>`.
     pub source: Option<String>,
     pub card: Option<String>,
+    /// What else the change named (an App core's name).
+    pub detail: Option<String>,
     /// A person undid it (`owner`, `owner:<u>`, `admin:<u>`).
     pub undone_by: Option<String>,
     pub undone_at: Option<i64>,
@@ -644,6 +647,8 @@ pub struct NewAction<'a> {
     pub why: &'a str,
     pub source: Option<&'a str>,
     pub card: Option<&'a str>,
+    /// What else the change named (an App core's name).
+    pub detail: Option<&'a str>,
     pub at: i64,
 }
 
@@ -652,14 +657,14 @@ pub struct NewAction<'a> {
 pub fn log_action(conn: &Connection, a: &NewAction<'_>) -> rusqlite::Result<i64> {
     let why: String = a.why.chars().filter(|c| !c.is_control()).take(200).collect();
     conn.execute(
-        "INSERT INTO admin_agent_actions (admin_ws, target_ws, kind, writer, value, outcome, why, source, card, at) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-        params![a.admin.trim(), a.target.trim(), a.kind, a.writer, a.value.map(i64::from), a.outcome, why, a.source, a.card, a.at],
+        "INSERT INTO admin_agent_actions (admin_ws, target_ws, kind, writer, value, outcome, why, source, card, detail, at) \
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        params![a.admin.trim(), a.target.trim(), a.kind, a.writer, a.value.map(i64::from), a.outcome, why, a.source, a.card, a.detail, a.at],
     )?;
     Ok(conn.last_insert_rowid())
 }
 
-const ACTION_COLS: &str = "id, admin_ws, target_ws, kind, writer, value, outcome, why, source, card, undone_by, undone_at, at";
+const ACTION_COLS: &str = "id, admin_ws, target_ws, kind, writer, value, outcome, why, source, card, detail, undone_by, undone_at, at";
 
 fn action_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Action> {
     Ok(Action {
@@ -673,9 +678,10 @@ fn action_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Action> {
         why: r.get(7)?,
         source: r.get(8)?,
         card: r.get(9)?,
-        undone_by: r.get(10)?,
-        undone_at: r.get(11)?,
-        at: r.get(12)?,
+        detail: r.get(10)?,
+        undone_by: r.get(11)?,
+        undone_at: r.get(12)?,
+        at: r.get(13)?,
     })
 }
 
@@ -826,7 +832,8 @@ pub const OVERSIGHT_LAYER_TEMPLATE: &str = concat!(
     "## Keep the answers as your policy\n\n",
     "Send the summary once every question is answered or has had its day, in one message: \"Here's how I'd like to work: … I'll file each as a rule for you to approve.\" ",
     "Then file every answer as a rule, \"Ask me first\" included, so the policy says it plainly: ",
-    "`{cli} admin-agent policy propose \"<one rule>\"`, one rule each. File an unanswered question as its default. File nothing for a \"no\" to question 6. ",
+    "`{cli} admin-agent policy propose \"<one rule>\" --effect allow|ask --switch <switches|*> --agents <agents|*> --direction on|off|both`, one rule each: ",
+    "a rule allows only the changes it covers, so name them; file \"Ask me first\" with `--effect ask` (it never allows a change). File an unanswered question as its default. File nothing for a \"no\" to question 6. ",
     "If an answer asks for something on your never list (below), don't file it as a rule; tell your person that stays with them.\n\n",
     "Your person approves each rule; only then is it your policy, and they can change it any time in Settings. ",
     "You hear it as a message from {product} when they accept, reject or remove one, with the rule's id. Until a rule is accepted, act as if it said \"ask my person first\". ",
@@ -894,7 +901,62 @@ pub fn ensure_oversight_layer(ws: &str, path: &str, name: &str, address: &str, a
     }
 }
 
-// ── the learned policy (the Steward's condition c) ───────────────────
+// ── the learned policy (the Steward's condition c; M1, 12-04) ────────
+
+/// What a rule lets the admin agent do (the Steward's M1): which switches
+/// (or `pause`, `hire`, `retire`, `refresh`), on which agents, in which
+/// direction, and whether it allows the change or says to ask first. Only
+/// an `allow` rule whose scope covers the exact change is a source for
+/// it; an `ask` rule ("ask me first") never authorises a loosening.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Scope {
+    /// `allow` or `ask`.
+    pub effect: String,
+    /// Switch names `set` takes, the verbs `pause`, `hire`, `retire`,
+    /// `refresh`, or `*` for any of them.
+    pub switches: Vec<String>,
+    /// Workspace ids, or `*` for any agent it manages.
+    pub agents: Vec<String>,
+    /// `on`, `off` or `both`.
+    pub direction: String,
+}
+
+/// The verbs a rule may name besides the switches `set` takes.
+pub const RULE_VERBS: &[&str] = &["pause", "hire", "retire", "refresh"];
+
+impl Scope {
+    /// A scope a rule may carry: each field known and not empty.
+    pub fn check(&self, known_switch: impl Fn(&str) -> bool) -> Result<(), String> {
+        if self.effect != "allow" && self.effect != "ask" {
+            return Err("a rule's effect is allow or ask".into());
+        }
+        if !matches!(self.direction.as_str(), "on" | "off" | "both") {
+            return Err("a rule's direction is on, off or both".into());
+        }
+        if self.switches.is_empty() || self.agents.is_empty() {
+            return Err("a rule names its switches (or *) and its agents (or *)".into());
+        }
+        if let Some(s) = self.switches.iter().find(|s| s.as_str() != "*" && !RULE_VERBS.contains(&s.as_str()) && !known_switch(s)) {
+            return Err(format!("{s:?} isn't a switch or verb a rule can name"));
+        }
+        Ok(())
+    }
+
+    /// Does this scope allow `switch` (or verb) on `target` in `on`'s
+    /// direction? An `ask` scope allows nothing.
+    pub fn allows(&self, switch: &str, target: &str, on: bool) -> bool {
+        self.effect == "allow"
+            && self.switches.iter().any(|s| s == "*" || s == switch)
+            && self.agents.iter().any(|a| a == "*" || a == target.trim())
+            && match self.direction.as_str() {
+                "both" => true,
+                "on" => on,
+                "off" => !on,
+                _ => false,
+            }
+    }
+}
 
 /// One rule of an admin agent's learned policy (`admin_agent_policy`):
 /// what its person told it, as the agent proposed it and the owner
@@ -907,6 +969,9 @@ pub struct Rule {
     pub admin: String,
     /// Agent text as proposed, or a person's as edited (≤ 500 characters).
     pub text: String,
+    /// What it allows; `None` for a scope that can't be read (it allows
+    /// nothing).
+    pub scope: Option<Scope>,
     /// `proposed`, `accepted`, `rejected` or `removed`.
     pub state: String,
     pub proposed_at: i64,
@@ -928,13 +993,18 @@ fn clean_rule(text: &str) -> Result<String, String> {
     Ok(t)
 }
 
-/// The admin agent proposes a rule; it is not policy until a person
-/// accepts it ([`decide_rule`]).
-pub fn propose_rule(conn: &Connection, admin: &str, text: &str, at: i64) -> Result<i64, String> {
+fn scope_json(scope: &Scope) -> Result<String, String> {
+    serde_json::to_string(scope).map_err(|e| e.to_string())
+}
+
+/// The admin agent proposes a rule (its words and its scope); it is not
+/// policy until a person accepts it ([`decide_rule`]). The caller checked
+/// the scope ([`Scope::check`]).
+pub fn propose_rule(conn: &Connection, admin: &str, text: &str, scope: &Scope, at: i64) -> Result<i64, String> {
     let t = clean_rule(text)?;
     conn.execute(
-        "INSERT INTO admin_agent_policy (admin_ws, text, state, proposed_at) VALUES (?1, ?2, 'proposed', ?3)",
-        params![admin.trim(), t, at],
+        "INSERT INTO admin_agent_policy (admin_ws, text, scope_json, state, proposed_at) VALUES (?1, ?2, ?3, 'proposed', ?4)",
+        params![admin.trim(), t, scope_json(scope)?, at],
     )
     .map_err(|e| e.to_string())?;
     Ok(conn.last_insert_rowid())
@@ -953,11 +1023,11 @@ pub fn decide_rule(conn: &Connection, admin: &str, id: i64, accept: bool, by: &s
 }
 
 /// A person writes a rule straight in (accepted).
-pub fn add_rule(conn: &Connection, admin: &str, text: &str, by: &str, at: i64) -> Result<i64, String> {
+pub fn add_rule(conn: &Connection, admin: &str, text: &str, scope: &Scope, by: &str, at: i64) -> Result<i64, String> {
     let t = clean_rule(text)?;
     conn.execute(
-        "INSERT INTO admin_agent_policy (admin_ws, text, state, proposed_at, decided_by, decided_at) VALUES (?1, ?2, 'accepted', ?3, ?4, ?3)",
-        params![admin.trim(), t, at, by],
+        "INSERT INTO admin_agent_policy (admin_ws, text, scope_json, state, proposed_at, decided_by, decided_at) VALUES (?1, ?2, ?3, 'accepted', ?4, ?5, ?4)",
+        params![admin.trim(), t, scope_json(scope)?, at, by],
     )
     .map_err(|e| e.to_string())?;
     Ok(conn.last_insert_rowid())
@@ -974,10 +1044,21 @@ pub fn remove_rule(conn: &Connection, admin: &str, id: i64, by: &str, at: i64) -
     Ok(n == 1)
 }
 
+/// When an agent is made an admin agent (again), the rules a person
+/// accepted before go back to `proposed`, for a person to look at again
+/// (the Steward's nit, 12-04): nothing from an earlier turn is policy on
+/// its own. How many it put back.
+pub fn reshow_rules(conn: &Connection, admin: &str) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE admin_agent_policy SET state = 'proposed', decided_by = NULL, decided_at = NULL WHERE admin_ws = ?1 AND state = 'accepted'",
+        params![admin.trim()],
+    )
+}
+
 /// `admin`'s rules, oldest first; `all` includes rejected and removed ones.
 pub fn rules_of(conn: &Connection, admin: &str, all: bool) -> rusqlite::Result<Vec<Rule>> {
     let mut st = conn.prepare(
-        "SELECT id, admin_ws, text, state, proposed_at, decided_by, decided_at FROM admin_agent_policy \
+        "SELECT id, admin_ws, text, scope_json, state, proposed_at, decided_by, decided_at FROM admin_agent_policy \
          WHERE admin_ws = ?1 AND (?2 OR state IN ('proposed', 'accepted')) ORDER BY id",
     )?;
     let rows = st.query_map(params![admin.trim(), all], |r| {
@@ -985,10 +1066,11 @@ pub fn rules_of(conn: &Connection, admin: &str, all: bool) -> rusqlite::Result<V
             id: r.get(0)?,
             admin: r.get(1)?,
             text: r.get(2)?,
-            state: r.get(3)?,
-            proposed_at: r.get(4)?,
-            decided_by: r.get(5)?,
-            decided_at: r.get(6)?,
+            scope: serde_json::from_str::<Scope>(&r.get::<_, String>(3)?).ok(),
+            state: r.get(4)?,
+            proposed_at: r.get(5)?,
+            decided_by: r.get(6)?,
+            decided_at: r.get(7)?,
         })
     })?;
     rows.collect()
@@ -1002,6 +1084,21 @@ pub fn rule_accepted(conn: &Connection, admin: &str, id: i64) -> bool {
         |_| Ok(()),
     )
     .is_ok()
+}
+
+/// Does `admin`'s accepted rule `id` allow this exact change: `switch` (or
+/// verb) on `target`, `on` or off (the Steward's M1)? Not accepted, an
+/// `ask` rule, a scope that doesn't cover it, or one that can't be read:
+/// no.
+pub fn rule_allows(conn: &Connection, admin: &str, id: i64, switch: &str, target: &str, on: bool) -> bool {
+    conn.query_row(
+        "SELECT scope_json FROM admin_agent_policy WHERE id = ?1 AND admin_ws = ?2 AND state = 'accepted'",
+        params![id, admin.trim()],
+        |r| r.get::<_, String>(0),
+    )
+    .ok()
+    .and_then(|j| serde_json::from_str::<Scope>(&j).ok())
+    .is_some_and(|s| s.allows(switch, target, on))
 }
 
 /// Where a loosening's instruction came from (the Steward's condition a).

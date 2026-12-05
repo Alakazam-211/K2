@@ -37,10 +37,9 @@ fn hire(conn: &Connection, hirer: &str, ws: &str) {
 /// the feature reads off. Bite: make a stub `true` and this goes red (and
 /// T-L1a's turn-on stops answering 409 `admin_agents_not_available`).
 #[test]
-fn both_prerequisite_stubs_are_false_in_this_build() {
-    assert!(!prereqs::owner_only_verbs_refuse_in_sessions(), "C-0.4 is not in this build");
-    assert!(!prereqs::fenced_hirer_rule(), "C-0.3 is not in this build");
-    assert!(!prereqs::met(), "the switch can't be turned on in this build");
+fn it_can_be_turned_on_and_hire_waits_for_c03() {
+    assert!(prereqs::met(), "Rosson 12-05: nothing gates turning it on");
+    assert!(!prereqs::fenced_hirer_rule(), "C-0.3 is not in this build: hire stays off");
 }
 
 /// Stored on is still off while the rules are missing; the env var named
@@ -50,7 +49,10 @@ fn a_stored_on_reads_off_without_the_rules_and_no_env_turns_it_on() {
     let conn = db();
     set_server(&conn, true, "test", 1).expect("write");
     assert!(stored_server_on(&conn).expect("read"), "stored on");
-    assert!(!server_on_with(&conn), "off: the rules aren't in this build");
+    {
+        let _off = prereqs::forced::set(false);
+        assert!(!server_on_with(&conn), "off while the build reads as missing them");
+    }
     let _env = crate::test_env::EnvVar::set("K2_ADMIN_AGENTS", "1");
     set_server(&conn, false, "test", 2).expect("write");
     assert!(!server_on_with(&conn), "the env var has no effect");
@@ -147,7 +149,6 @@ fn the_default_policy_is_direct_with_the_stewards_owner_cards() {
         "access:apps_manage",
         "access:app_review",
         "access:db_upgrade",
-        "mail-send-mode",
         "db-agent-access",
         "agents-create-connections",
         "workspace.remote-instruct",
@@ -170,6 +171,8 @@ fn the_default_policy_is_direct_with_the_stewards_owner_cards() {
         "dns-manage",
         "mail-manage",
         "mail-send-mode:on",
+        // S6: the send mode's base row, on is an owner card.
+        "mail-send-mode",
         "apps.publish-public",
         "apps.guest-door",
         "compute.network-public",
@@ -327,18 +330,33 @@ fn stored_caps_never_read_above_the_defaults() {
 #[test]
 fn a_proposed_rule_is_policy_only_once_a_person_accepts_it() {
     let conn = db();
-    let id = propose_rule(&conn, "k", "Compute only for the build agents", 1).expect("propose");
+    let scope = Scope { effect: "allow".into(), switches: vec!["sim".into()], agents: vec!["w-b".into()], direction: "on".into() };
+    let id = propose_rule(&conn, "k", "Sims for the build agent", &scope, 1).expect("propose");
+    assert!(!rule_allows(&conn, "k", id, "sim", "w-b", true), "proposed allows nothing");
     assert!(!rule_accepted(&conn, "k", id), "proposed is not policy");
     assert!(decide_rule(&conn, "k", id, true, "owner", 2).expect("accept"));
     assert!(rule_accepted(&conn, "k", id));
+    assert!(rule_allows(&conn, "k", id, "sim", "w-b", true), "its own change");
+    assert!(!rule_allows(&conn, "k", id, "sim", "w-b", false), "not the other direction");
+    assert!(!rule_allows(&conn, "k", id, "compute", "w-b", true), "not another switch");
+    assert!(!rule_allows(&conn, "k", id, "sim", "w-c", true), "not another agent");
     assert!(!rule_accepted(&conn, "other", id), "never another admin agent's rule");
+    assert!(!rule_allows(&conn, "other", id, "sim", "w-b", true));
+    // M1: an ask-first rule allows nothing, whatever it names.
+    let ask = Scope { effect: "ask".into(), switches: vec!["*".into()], agents: vec!["*".into()], direction: "both".into() };
+    let a = add_rule(&conn, "k", "Ask me first", &ask, "owner", 3).expect("add");
+    assert!(!rule_allows(&conn, "k", a, "sim", "w-b", true), "ask first never allows");
+    assert_eq!(reshow_rules(&conn, "k").expect("reshow"), 2, "turn-on puts accepted rules back to proposed");
+    assert!(!rule_accepted(&conn, "k", id));
+    assert!(decide_rule(&conn, "k", id, true, "owner", 4).expect("accept again"));
     assert!(!decide_rule(&conn, "k", id, false, "owner", 3).expect("decided once"), "only a proposed rule is decided");
     assert!(remove_rule(&conn, "k", id, "owner", 4).expect("remove"));
     assert!(!rule_accepted(&conn, "k", id), "removed");
+    assert!(remove_rule(&conn, "k", a, "owner", 5).expect("remove the ask rule"));
     assert_eq!(rules_of(&conn, "k", false).expect("rules").len(), 0);
-    assert_eq!(rules_of(&conn, "k", true).expect("all").len(), 1);
-    assert!(propose_rule(&conn, "k", "  ", 5).is_err(), "empty");
-    assert!(propose_rule(&conn, "k", &"x".repeat(RULE_MAX + 1), 5).is_err(), "too long");
+    assert_eq!(rules_of(&conn, "k", true).expect("all").len(), 2);
+    assert!(propose_rule(&conn, "k", "  ", &scope, 5).is_err(), "empty");
+    assert!(propose_rule(&conn, "k", &"x".repeat(RULE_MAX + 1), &scope, 5).is_err(), "too long");
     assert_eq!(Source::parse("person"), Some(Source::Person));
     assert_eq!(Source::parse("policy:7"), Some(Source::Policy(7)));
     for bad in ["", "policy:", "policy:0", "policy:x", "mail", "guest"] {
@@ -529,11 +547,14 @@ fn only_an_admin_agent_is_taught_and_only_while_on() {
     let heading = "## You are an admin agent";
     assert!(AGENTS_MD_ADMIN_AGENT_POINTER.starts_with(heading));
     let skill = dir.join(".k2/skills").join(ADMIN_AGENT_SKILL_DIR).join("SKILL.md");
-    // The rules missing (this build): nothing, whatever is stored.
-    assert!(!admin_agent_on_for(&path));
-    assert!(!compose_agents_md_public(&path).contains(heading));
-    sync_admin_agent_teaching(&path);
-    assert!(!skill.exists(), "no skill while off");
+    // The build read as missing them: nothing, whatever is stored.
+    {
+        let _off = prereqs::forced::set(false);
+        assert!(!admin_agent_on_for(&path));
+        assert!(!compose_agents_md_public(&path).contains(heading));
+        sync_admin_agent_teaching(&path);
+        assert!(!skill.exists(), "no skill while off");
+    }
     {
         let _on = prereqs::forced::set(true);
         assert!(admin_agent_on_for(&path));

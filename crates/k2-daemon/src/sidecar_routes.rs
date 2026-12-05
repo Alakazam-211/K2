@@ -1956,7 +1956,8 @@ fn handle_access(
     if let Some(a) = admin_agent {
         let value = v.get("value").and_then(serde_json::Value::as_bool);
         let ws = str_field(&v, "workspace").unwrap_or("");
-        if !value.is_some_and(|val| crate::admin_agent::ticket::admits(a, toggle, ws, val)) {
+        let core = str_field(&v, "core");
+        if !value.is_some_and(|val| crate::admin_agent::ticket::admits(a, toggle, ws, val, core)) {
             return Err(err("forbidden", 403, "only the owner or an admin login may change agent access"));
         }
     }

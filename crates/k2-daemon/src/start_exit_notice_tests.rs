@@ -14,7 +14,9 @@
 //! runs a real policy: the fake's refusal stands in for Claude's words. What
 //! a real Claude does with the same key (`permissions.disableBypassPermissionsMode`)
 //! in the temp HOME's own settings is the probe's `policy` row
-//! (`tests/compute/claude_bypass_settings_probe.sh`).
+//! (`tests/compute/claude_bypass_settings_probe.sh`). On 2.1.292 and
+//! 2.1.337 Claude honours it there without exiting: it starts in manual
+//! mode, no menu, so no stop at start and nothing stuck.
 
 use super::*;
 use k2_core::cli_folder_trust::bypass_consent::{self, SETTINGS_FLAG, SKIP_PROMPT_SETTINGS};

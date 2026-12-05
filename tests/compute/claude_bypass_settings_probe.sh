@@ -21,8 +21,9 @@
 # honours one there": Claude's managed policy lives at a system path
 # (/etc/claude-code/managed-settings.json), which this probe never writes, so
 # the same key goes in the temp HOME's user settings instead. Its POLICY line
-# says whether Claude honoured it (stopped by itself, or said so on screen),
-# and the words it used, which the stop-at-start notice would quote.
+# says whether Claude honoured it (it stopped by itself, or runs in a mode other
+# than bypass), whether it exited (what the stop-at-start notice quotes), and
+# any words it said about it.
 # The two file rows record why the spawn passes the JSON inline, never a
 # file: Claude refuses to start on a file it can't read.
 # Prints one ROW line per run and RC lines; exits 1 if any row is not as
@@ -123,11 +124,18 @@ fi
 run_row missing
 [ "$RC" = 1 ] || { echo "RC missing=1 (expected exit 1, got rc=$RC)"; FAIL=1; }
 [ "$IDENT" = yes ] || { echo "RC home-missing=1 (~/.claude/settings.json changed)"; FAIL=1; }
-# Recorded, not judged: whether a policy in the temp HOME stops Claude, and its words.
+# Recorded, not judged: what a policy in the temp HOME does to Claude, and its words.
+# mode: the status line's mode (bypass, manual or other) while it still runs;
+# exited: it stopped by itself (the case the stop-at-start notice quotes).
 run_row policy
-SAID=$(grep -iE 'disabl|not allowed|managed|polic|organi[sz]ation' "$W/screen-policy.txt" | tr -s ' ' | head -2 | tr '\n' ' ' | cut -c1-240)
-HONOURED=no; { [ "$RC" != 124 ] || [ -n "$SAID" ]; } && HONOURED=yes
-echo "POLICY ver=$VER honoured=$HONOURED rc=$RC menu=$MENU said=\"$SAID\""
+P=$W/screen-policy.txt
+PMODE=other
+grep -q 'bypass permissions on' "$P" && PMODE=bypass
+grep -qiE 'manual mode on|default mode' "$P" && PMODE=manual
+SAID=$(grep -iE 'disabl|not allowed|polic|organi[sz]ation' "$P" | grep -v 'Remote managed settings failed' | tr -s ' ' | head -2 | tr '\n' ' ' | cut -c1-240)
+HONOURED=no; { [ "$RC" != 124 ] || [ "$PMODE" != bypass ]; } && HONOURED=yes
+EXITED=no; [ "$RC" != 124 ] && EXITED=yes
+echo "POLICY ver=$VER honoured=$HONOURED exited=$EXITED rc=$RC mode=$PMODE menu=$MENU said=\"$SAID\""
 [ "$IDENT" = yes ] || { echo "RC home-policy=1 (~/.claude/settings.json changed)"; FAIL=1; }
 echo "RC overall=$FAIL"
 exit $FAIL

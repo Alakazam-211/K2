@@ -117,25 +117,36 @@ impl GuestReader {
 /// Source bytes per frame (well under the protocol's 1 MiB frame).
 pub const SOURCE_CHUNK: usize = 256 * 1024;
 
-/// Refusal codes before anything is sent.
+/// Refusal codes before anything is sent, and why a send stopped.
 pub mod codes {
     /// The job asks for a secrets frame; not in the first cut.
     pub const VM_SECRETS_UNSUPPORTED: &str = "vm_secrets_unsupported";
-    /// The job's `Start` is past the protocol's bounds.
+    /// The job's `Start` is past the protocol's bounds, or too big for a
+    /// frame.
     pub const VM_START_BAD: &str = "vm_start_bad";
+    /// The worker stopped reading and the job's deadline passed.
+    pub const VM_GUEST_TIMEOUT: &str = "vm_guest_timeout";
+    /// The job was cancelled during the send.
+    pub const VM_CANCELLED: &str = "vm_cancelled";
 }
 
 /// Send the job: `Hello`, `Start`, the source as chunks, `SourceEnd`,
-/// `Run`. `Start` is checked first, so a refused one writes nothing.
+/// `Run`. Every control frame is encoded before the first byte is
+/// written, so a refused `Start` (secrets, bounds, too big for a frame)
+/// writes nothing. Over the worker's channel use [`send_job_until`], which
+/// bounds the writes.
 pub fn send_job(w: &mut impl Write, start: &Start, source: &mut impl Read) -> Result<(), (&'static str, String)> {
     if start.secrets {
         return Err((codes::VM_SECRETS_UNSUPPORTED, "secret env isn't offered for pool microVM jobs yet".into()));
     }
-    start.check().map_err(|e| (codes::VM_START_BAD, e.to_string()))?;
+    let bad = |e: ProtoError| (codes::VM_START_BAD, e.to_string());
+    start.check().map_err(bad)?;
+    let hello = HostFrame::Hello(Hello { proto: PROTO }).encode().map_err(bad)?;
+    let start_f = HostFrame::Start(start.clone()).encode().map_err(bad)?;
+    let end = [HostFrame::SourceEnd.encode().map_err(bad)?, HostFrame::Run.encode().map_err(bad)?].concat();
     let io = |e: std::io::Error| ("vm_guest_io", format!("send to the guest: {e}"));
-    let enc = |f: HostFrame| f.encode().map_err(|e| ("vm_guest_io", e.to_string()));
-    w.write_all(&enc(HostFrame::Hello(Hello { proto: PROTO }))?).map_err(io)?;
-    w.write_all(&enc(HostFrame::Start(start.clone()))?).map_err(io)?;
+    w.write_all(&hello).map_err(io)?;
+    w.write_all(&start_f).map_err(io)?;
     let mut buf = vec![0u8; SOURCE_CHUNK];
     loop {
         let n = match source.read(&mut buf) {
@@ -144,21 +155,83 @@ pub fn send_job(w: &mut impl Write, start: &Start, source: &mut impl Read) -> Re
             Err(e) if e.kind() == ErrorKind::Interrupted => continue,
             Err(e) => return Err(("vm_source", format!("read the job's source: {e}"))),
         };
-        w.write_all(&enc(HostFrame::SourceChunk(buf[..n].to_vec()))?).map_err(io)?;
+        let chunk = HostFrame::SourceChunk(buf[..n].to_vec()).encode().map_err(|e| ("vm_guest_io", e.to_string()))?;
+        w.write_all(&chunk).map_err(io)?;
     }
-    w.write_all(&enc(HostFrame::SourceEnd)?).map_err(io)?;
-    w.write_all(&enc(HostFrame::Run)?).map_err(io)?;
+    w.write_all(&end).map_err(io)?;
     w.flush().map_err(io)
 }
 
-/// Ask the guest to stop the command (it still ends with `Exit`).
+/// Ask the guest to stop the command (it still ends with `Exit`). Over
+/// the worker's channel use [`send_cancel_until`].
 pub fn send_cancel(w: &mut impl Write) -> std::io::Result<()> {
     w.write_all(&HostFrame::Cancel.encode().map_err(|e| std::io::Error::other(e.to_string()))?)
 }
 
+/// Writes to the worker's channel that stop at `deadline` or when
+/// `cancel` is set: a worker that stops reading can't hold the node past
+/// the job's time, and a cancel interrupts a send. Each write waits at
+/// most 200 ms at a time before it looks again.
+pub struct GuestWriter<'a> {
+    s: &'a UnixStream,
+    deadline: Instant,
+    cancel: Option<&'a AtomicBool>,
+    /// Why the last write stopped, if it was the deadline or a cancel.
+    stopped: Option<&'static str>,
+}
+
+impl<'a> GuestWriter<'a> {
+    pub fn new(s: &'a UnixStream, deadline: Instant, cancel: Option<&'a AtomicBool>) -> Self {
+        GuestWriter { s, deadline, cancel, stopped: None }
+    }
+}
+
+impl Write for GuestWriter<'_> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        loop {
+            if self.cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
+                self.stopped = Some(codes::VM_CANCELLED);
+                return Err(std::io::Error::other("cancelled"));
+            }
+            let now = Instant::now();
+            if now >= self.deadline {
+                self.stopped = Some(codes::VM_GUEST_TIMEOUT);
+                return Err(std::io::Error::new(ErrorKind::TimedOut, "the job's deadline passed during the send"));
+            }
+            self.s.set_write_timeout(Some((self.deadline - now).min(POLL)))?;
+            match (&mut &*self.s).write(buf) {
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => continue,
+                r => return r,
+            }
+        }
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// [`send_job`] over the worker's channel, bounded by the job's
+/// `deadline` and interrupted by `cancel`.
+pub fn send_job_until(s: &UnixStream, deadline: Instant, cancel: &AtomicBool, start: &Start, source: &mut impl Read) -> Result<(), (&'static str, String)> {
+    let mut w = GuestWriter::new(s, deadline, Some(cancel));
+    send_job(&mut w, start, source).map_err(|(code, why)| (w.stopped.unwrap_or(code), why))
+}
+
+/// [`send_cancel`] over the worker's channel, bounded by `deadline` (a
+/// cancel is itself the reason, so it isn't interruptible).
+pub fn send_cancel_until(s: &UnixStream, deadline: Instant) -> Result<(), (&'static str, String)> {
+    let mut w = GuestWriter::new(s, deadline, None);
+    send_cancel(&mut w).map_err(|e| (w.stopped.unwrap_or("vm_guest_io"), e.to_string()))
+}
+
 // ── 3. The read loop ──────────────────────────────────────────────────
 
-/// Where checked guest events go (the job's log, in step 3b).
+/// Where checked guest events go (the job's log, in step 3b). `out` is
+/// never called with empty bytes. A sink must count what it stores, its
+/// own record overhead included, against the job's log cap: the session
+/// counts only payload bytes. `guest_version` is the guest's text: strip
+/// control characters before showing it anywhere but the job's log.
 pub trait Sink {
     fn ready(&mut self, guest_version: &str);
     fn out(&mut self, stream: u8, bytes: &[u8]);
@@ -217,6 +290,11 @@ pub fn read_guest(s: &mut UnixStream, caps: Caps, deadline: Instant, cancel: &At
         for ev in events {
             match ev {
                 Event::Ready { guest_version } => sink.ready(&guest_version),
+                // Empty output reaches no sink: it counts nothing against
+                // the cap, so it mustn't cost a stored record either. A
+                // sink counts what it stores, record overhead included
+                // (3b), so tiny frames can't grow the log past the cap.
+                Event::Out { bytes, .. } if bytes.is_empty() => {}
                 Event::Out { stream, bytes } => sink.out(stream, &bytes),
                 Event::Stats(st) => sink.stats(&st),
                 Event::Exit(x) => return End::Exit(x),
@@ -518,6 +596,9 @@ mod tests {
             (Start { argv: vec![], ..start() }, codes::VM_START_BAD),
             (Start { cwd: "../up".into(), ..start() }, codes::VM_START_BAD),
             (Start { env: vec![("A=B".into(), "x".into())], ..start() }, codes::VM_START_BAD),
+            // Within Start's bounds but too big for one frame: refused
+            // before Hello goes out (the Steward, 3a review).
+            (Start { argv: vec!["a".repeat(128 * 1024); 10], ..start() }, codes::VM_START_BAD),
         ] {
             let mut w = Vec::new();
             assert_eq!(send_job(&mut w, &s, &mut &b"src"[..]).unwrap_err().0, code, "{s:?}");
@@ -530,6 +611,61 @@ mod tests {
         let mut w = Vec::new();
         send_cancel(&mut w).unwrap();
         assert_eq!(host_frames(&w), vec![HostFrame::Cancel]);
+    }
+
+    /// A source far bigger than the socket's buffer, to a worker that
+    /// never reads.
+    fn big_source() -> impl Read {
+        std::io::repeat(0).take(64 << 20)
+    }
+
+    /// The Steward (3a review): a worker that stops reading can't hold the
+    /// node past the job's deadline.
+    #[test]
+    fn a_worker_that_never_reads_gives_timed_out_on_time() {
+        let (node, _worker) = UnixStream::pair().unwrap();
+        let t0 = Instant::now();
+        let e = send_job_until(&node, Instant::now() + Duration::from_millis(300), &AtomicBool::new(false), &start(), &mut big_source()).unwrap_err();
+        assert_eq!(e.0, codes::VM_GUEST_TIMEOUT, "{e:?}");
+        assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+        // The cancel frame too, on the now-full channel.
+        let t0 = Instant::now();
+        assert_eq!(send_cancel_until(&node, Instant::now() + Duration::from_millis(300)).unwrap_err().0, codes::VM_GUEST_TIMEOUT);
+        assert!(t0.elapsed() < Duration::from_secs(3));
+    }
+
+    /// The Steward (3a review): a cancel interrupts a blocked send.
+    #[test]
+    fn a_cancel_interrupts_a_blocked_send() {
+        let (node, _worker) = UnixStream::pair().unwrap();
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let c = cancel.clone();
+        let t = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            c.store(true, Ordering::SeqCst);
+        });
+        let t0 = Instant::now();
+        let e = send_job_until(&node, Instant::now() + Duration::from_secs(30), &cancel, &start(), &mut big_source()).unwrap_err();
+        assert_eq!(e.0, codes::VM_CANCELLED, "{e:?}");
+        assert!(t0.elapsed() < Duration::from_secs(3), "{:?}", t0.elapsed());
+        t.join().unwrap();
+    }
+
+    /// A worker that reads gets the whole job through the bounded writer.
+    #[test]
+    fn a_reading_worker_gets_the_whole_job() {
+        let (node, mut worker) = UnixStream::pair().unwrap();
+        let src: Vec<u8> = (0..(SOURCE_CHUNK * 3)).map(|i| (i % 251) as u8).collect();
+        let reader = std::thread::spawn(move || {
+            let mut all = Vec::new();
+            worker.read_to_end(&mut all).unwrap();
+            all
+        });
+        send_job_until(&node, soon(), &AtomicBool::new(false), &start(), &mut &src[..]).unwrap();
+        drop(node);
+        let f = host_frames(&reader.join().unwrap());
+        assert_eq!(f[1], HostFrame::Start(start()));
+        assert_eq!(f[f.len() - 1], HostFrame::Run);
     }
 
     // ── section 3: the read loop over a socket ──
@@ -585,6 +721,24 @@ mod tests {
         let (mut node, mut worker) = UnixStream::pair().unwrap();
         worker.write_all(&bytes(&[ready(), GuestFrame::Out(STDOUT, vec![0; 2000]), exit(0)])).unwrap();
         assert_eq!(read_guest(&mut node, node_caps(1000), soon(), &AtomicBool::new(false), &mut Log::default()), End::Broken(ProtoError::Cap("output")));
+    }
+
+    /// The Steward (3a review): empty output frames never reach the sink,
+    /// so they can't each cost a stored record.
+    #[test]
+    fn empty_output_never_reaches_the_sink() {
+        let (mut node, mut worker) = UnixStream::pair().unwrap();
+        let mut f = vec![ready()];
+        f.extend(std::iter::repeat_n(GuestFrame::Out(STDOUT, vec![]), 5000));
+        f.push(GuestFrame::Out(STDERR, b"x".to_vec()));
+        f.push(exit(0));
+        let b = bytes(&f);
+        let w = std::thread::spawn(move || worker.write_all(&b).map(|_| worker));
+        let mut log = Log::default();
+        let end = read_guest(&mut node, node_caps(1000), soon(), &AtomicBool::new(false), &mut log);
+        let _ = w.join();
+        assert!(matches!(end, End::Exit(_)), "{end:?}");
+        assert_eq!(log.out, vec![(STDERR, b"x".to_vec())], "only the non-empty frame");
     }
 
     #[test]

@@ -1,5 +1,35 @@
 # Changelog
 
+## v0.5.1: pairs with kit v0.24.0
+
+**Requires `k2-mpc-base` v0.24.0**, as v0.5.0 does. A patch release: v0.5.0 with one fix, in
+`k2-mpc-dxf`'s edit verbs and merge, and one lint-only line. No public API changes.
+
+- `Cargo.lock` and `fuzz/Cargo.lock`: the four crates at 0.5.1; nothing else moves.
+- `k2-mpc-cad-model`: one expression written as newer clippy asks (`then_some` for a closure
+  around a plain value); no behaviour change.
+
+### Fixed
+
+**A deleted handle is never minted again** (`k2-mpc-dxf`, a fix). In a drawing with no
+`$HANDSEED`, or one below its highest handle (another program's save), deleting the entity with
+the highest handle and then adding one gave the new entity the deleted handle: an address read
+before the delete then named the new entity. `$HANDSEED` is now a floor no verb lets fall:
+- every verb that creates or removes a handle, `entity delete` included, leaves `$HANDSEED`
+  above every handle the input had and every one it created;
+- a drawing with none gets one, in its own style, at the end of its header (a `$HANDSEED` with
+  no value gets its value). A delete writes the header only in such a drawing; one whose
+  `$HANDSEED` is already above its handles gets the same bytes as before;
+- the self-check refuses (`DXF-E090`, check d) a plan that creates or removes a handle and
+  leaves `$HANDSEED` missing or at or below a handle the input had, and lets a header variable
+  the plan names be new (check b);
+- the merge takes the larger `$HANDSEED` when both sides wrote one the base hadn't (ours, the
+  floor; theirs, an app's save), where it reported a conflict.
+- Files without handles never reach it: R12 (`DXF-E040`) and drawings whose entities lack
+  handles (`DXF-E041`) are refused before any plan.
+- **Known limit:** the floor binds our verbs. Another program may still reuse a handle in its
+  own save; we can't stop that.
+
 ## v0.5.0: pairs with kit v0.24.0
 
 **Requires `k2-mpc-base` v0.24.0**. A minor release: 37 of the read results' types are

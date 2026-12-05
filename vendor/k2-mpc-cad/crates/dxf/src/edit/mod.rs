@@ -17,9 +17,18 @@
 //! **The write model.** A plan replaces value lines (never a code line or a line ending),
 //! inserts whole pairs before a pair, or removes whole pairs; new pairs are written in the file's
 //! own style. Units are keyed by handle. A new handle is above every handle the file
-//! owns or points at and above `$HANDSEED − 1`, and `$HANDSEED` is raised past it; nothing else
-//! in the header is written (no clock, no randomness: the same call on the same bytes plans the
-//! same bytes). A move adds in decimal on the file's own tokens.
+//! owns or points at and above `$HANDSEED − 1`. **`$HANDSEED` is a floor no verb lets fall:**
+//! every verb that creates or removes a handle (an add, a delete or a block insert)
+//! leaves it above every handle the input had and every one it created, writing it in the
+//! file's own style at the end of the header when the file has none; so a deleted handle is
+//! never minted again, whatever `$HANDSEED` the file came with. Nothing else in the header is
+//! written (no clock, no randomness: the same call on the same bytes plans the same bytes). A
+//! move adds in decimal on the file's own tokens.
+//!
+//! **Known limit:** the floor binds our verbs only. Another program saving the file may reuse a
+//! handle in its own save (drop the top entity and write a low `$HANDSEED`, or none); we can't
+//! stop that, and the bytes alone don't show it. What the floor guarantees is that the verbs
+//! never mint a handle the file has had.
 //!
 //! **The rules** ([`rules`]) are asked before any plan: they are the same for a person and an
 //! agent. **The self-check** ([`check`]) reads the output again before the plan returns:

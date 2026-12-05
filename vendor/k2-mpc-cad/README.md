@@ -105,14 +105,24 @@ before a pair, whole pairs removed; new pairs in the file's own style (code padd
 endings). A move adds in decimal on the file's own tokens (`1.1 + 0.1` is `1.2`); vectors (an
 ellipse's major axis, a multiline text's direction), radii and angles are not points. Text is
 written as the file writes it: UTF-8 from 2007 on; before, code page 1252 with `\U+XXXX` for a
-character it lacks. A new handle is above every handle the file owns or points at, and
-`$HANDSEED` is raised past it; nothing else in the header is written, so the same call on the
-same bytes plans the same bytes (the dry run's digest is the real run's).
+character it lacks. A new handle is above every handle the file owns or points at.
+**`$HANDSEED` is a floor no verb lets fall:** every verb that creates or removes a handle (an
+add, a delete or a block insert) leaves it above every handle the file had and every
+one it created, and writes it in the file's own style at the end of the header when the file
+has none; so a deleted handle is never minted again, whatever `$HANDSEED` the file came with.
+Nothing else in the header is written, so the same call on the same bytes plans the same bytes
+(the dry run's digest is the real run's).
+
+**Known limit: handles another program reuses.** The floor binds our verbs only. Another program
+saving the file may reuse a handle in its own save (drop the top entity and write a low
+`$HANDSEED`, or none); we can't stop that. What the floor guarantees is that the verbs never
+mint a handle the file has had.
 
 **The self-check.** Before a plan returns, the pack reads its own output and checks (a) the pair
-count, (b) every unit the plan didn't name byte for byte, (c) every value it meant, (d) new
-handles above the highest and `$HANDSEED` above them, (e) no pointer to what it removed, (f) the
-edit rules on what it changed. A failure is `DXF-E090`, and nothing is planned.
+count, (b) every unit the plan didn't name byte for byte (a header variable it names may be
+new), (c) every value it meant, (d) new handles above the highest, and `$HANDSEED` above them and
+above every handle the file had, (e) no pointer to what it removed, (f) the edit rules on what it
+changed. A failure is `DXF-E090`, and nothing is planned.
 
 **Agents change a drawing through these verbs only**: an agent's whole-file write is refused
 (`MPC-E715`, `AgentWrites::VerbsOnly`); a person's isn't.

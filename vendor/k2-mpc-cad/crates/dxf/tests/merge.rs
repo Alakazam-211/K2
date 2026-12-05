@@ -179,6 +179,52 @@ pub fn merge_adds_and_deletes() {
     );
 }
 
+/// merge_seed_on_one_side: the base has no `$HANDSEED`; ours added an entity, which wrote one
+/// above its new handle. Theirs without one: the merge keeps ours'. Theirs with its own (an app
+/// that writes one on every save): the larger side's, never a conflict, and never one at or
+/// below a handle the merge holds. Plant: `SeedAddedTwiceConflicts`.
+#[test]
+pub fn merge_seed_on_one_side() {
+    let b = testgen::sampler(Ver::R2018).build();
+    let base = testgen::splice_header_drop(&b.bytes, "$HANDSEED");
+    let add = ["line", "--from", "0,0", "--to", "5,5", "--unit", "mm"];
+    let p = k2_mpc_dxf::edit::plan(&base, "entity add", &add).expect("the add lands");
+    let new = k2_mpc_dxf::handle::from_addr(&p.created[0]).expect("a handle");
+    let moved = |bytes: &[u8]| splice_move(bytes, b.handle("wall"), 2.0);
+    let cases = [
+        ("theirs without one", moved(&base), new + 1),
+        ("theirs with a lower one", moved(&b.bytes), new + 1),
+        (
+            "theirs with a higher one",
+            testgen::splice_header_value(&moved(&b.bytes), "$HANDSEED", "FFFF"),
+            0xFFFF,
+        ),
+    ];
+    for (label, theirs, seed) in cases {
+        let got = merged(&base, &p.output, &theirs);
+        let doc = k2_mpc_dxf::read_doc(&got, &Limits::default()).unwrap();
+        assert!(
+            doc.entities.iter().any(|e| e.handle == Some(new)),
+            "merge_seed_on_one_side ({label}): ours' line is missing"
+        );
+        let wall = doc
+            .entities
+            .iter()
+            .find(|e| e.handle == Some(b.handle("wall")))
+            .unwrap();
+        assert_eq!(
+            wall.bbox.map(|x| x[0]),
+            Some(2.0),
+            "merge_seed_on_one_side ({label}): theirs' move is lost"
+        );
+        assert_eq!(
+            doc.handseed,
+            Some(seed),
+            "merge_seed_on_one_side ({label}): $HANDSEED"
+        );
+    }
+}
+
 #[test]
 pub fn merge_keeps_theirs_style() {
     let b = testgen::sampler(Ver::R2018).build();

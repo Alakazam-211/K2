@@ -147,6 +147,18 @@ const PLANTS: &[(&str, Row)] = &[
     ("PairOrderIgnored", edit::set_props),
     ("HmaxOwnedOnly", edit::adds_mint_above_hmax),
     ("HandseedLeft", edit::adds_mint_above_hmax),
+    // $HANDSEED a floor no verb lets fall: a deleted handle never minted again
+    ("SeedNotInserted", edit::handles_never_reused),
+    (
+        "SeedNotInserted",
+        edit_session::handles_never_reused_across_reload,
+    ),
+    ("DeleteSeedLeft", edit::handles_never_reused),
+    (
+        "DeleteSeedLeft",
+        edit_session::handles_never_reused_across_reload,
+    ),
+    ("SeedAddedTwiceConflicts", merge::merge_seed_on_one_side),
     ("FollowersLeft", edit::delete_cleans_known_refs),
     ("SortentsLeft", edit::delete_cleans_known_refs),
     ("SelfCheckSkipped", edit::self_check_catches),

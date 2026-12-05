@@ -485,6 +485,99 @@ pub fn adds_mint_above_hmax() {
     println!("adds_mint_above_hmax: @h:FF1, $HANDSEED FF2");
 }
 
+/// The drawings `handles_never_reused` runs on: the sampler with `$HANDSEED` as the generator
+/// writes it, with none (a writer that leaves it out), and with a stale one (set back to `11`,
+/// below every handle, after the first add: another program's save).
+fn seed_cases() -> Vec<(&'static str, Vec<u8>, bool)> {
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    vec![
+        ("seeded", b.bytes.clone(), false),
+        (
+            "no $HANDSEED",
+            testgen::splice_header_drop(&b.bytes, "$HANDSEED"),
+            false,
+        ),
+        ("stale $HANDSEED", b.bytes, true),
+    ]
+}
+
+/// `entity add line` at `x`, in millimetres.
+fn line_at(x: &str) -> Vec<String> {
+    vec![
+        "line".to_owned(),
+        "--from".to_owned(),
+        format!("{x},0"),
+        "--to".to_owned(),
+        format!("{x},5"),
+        "--unit".to_owned(),
+        "mm".to_owned(),
+    ]
+}
+
+/// `v` as `&str`s.
+fn words(v: &[String]) -> Vec<&str> {
+    v.iter().map(String::as_str).collect()
+}
+
+/// The one handle a plan created.
+fn created_handle(p: &Planned) -> Result<u64, String> {
+    match p.created.as_slice() {
+        [k] => k2_mpc_dxf::handle::from_addr(k).ok_or_else(|| format!("created key {k}")),
+        other => Err(format!("{} entities created", other.len())),
+    }
+}
+
+/// One case of `handles_never_reused`: add (the top handle), delete it, add again; the deleted
+/// handle, the new one and the output's `$HANDSEED`, or the refusal that stopped it.
+fn reuse_case(bytes: &[u8], stale: bool) -> Result<(u64, u64, Option<u64>), String> {
+    let refused = |step: &str, e: CadError| format!("{step} refused: {e}");
+    let first = plan(bytes, "entity add", &words(&line_at("1"))).map_err(|e| refused("add", e))?;
+    let top = created_handle(&first)?;
+    let mut out = first.output;
+    if stale {
+        out = testgen::splice_header_value(&out, "$HANDSEED", "11");
+    }
+    let addr = k2_mpc_dxf::handle::key(top);
+    let gone = plan(&out, "entity delete", &[addr.as_str()]).map_err(|e| refused("delete", e))?;
+    let again = plan(&gone.output, "entity add", &words(&line_at("2")))
+        .map_err(|e| refused("second add", e))?;
+    let new = created_handle(&again)?;
+    Ok((top, new, doc_of(&again.output).handseed))
+}
+
+/// handles_never_reused: a new handle is above every handle the drawing has had, a deleted one
+/// included. The highest entity (added first, so it holds the top handle) is deleted, then an
+/// add mints above it, in a drawing with `$HANDSEED`, with none, and with a stale one; the
+/// output's `$HANDSEED` ends above the new handle. (An agent's `@h:` read before the delete
+/// must never name the new entity.) Plants: `SeedNotInserted`, `DeleteSeedLeft`.
+#[test]
+pub fn handles_never_reused() {
+    let (mut seen, mut bad) = (Vec::new(), Vec::new());
+    for (label, bytes, stale) in seed_cases() {
+        let got = match reuse_case(&bytes, stale) {
+            Ok((top, new, seed)) => {
+                let got =
+                    format!("{label}: deleted @h:{top:X}, minted @h:{new:X}, $HANDSEED {seed:X?}");
+                if new <= top || !seed.is_some_and(|s| s > new) {
+                    bad.push(got.clone());
+                }
+                got
+            }
+            Err(why) => {
+                bad.push(format!("{label}: {why}"));
+                format!("{label}: {why}")
+            }
+        };
+        seen.push(got);
+    }
+    println!("handles_never_reused: {seen:?}");
+    assert!(
+        bad.is_empty(),
+        "handles_never_reused: a handle the drawing has had was minted again, or $HANDSEED \
+         isn't above it: {bad:?}"
+    );
+}
+
 /// delete_cleans_known_refs: a delete takes the entity's followers (attributes, the end marker)
 /// and its row of the draw-order table with it; another object pointing at it refuses the
 /// delete (`DXF-E027`). Plants: `FollowersLeft`, `SortentsLeft`.
@@ -804,6 +897,17 @@ pub fn refusals_named() {
             &no_handle.bytes,
             "entity move",
             s(&[&no_handle.addr("a"), "--by", "1,0", "--unit", "mm"]),
+        ),
+        // the verbs that write `$HANDSEED` (an add, a delete) never reach a file without handles:
+        // R12, or one whose entities have none, is refused before any plan
+        ("DXF-E040", &r12.bytes, "entity add", line_at("1")),
+        ("DXF-E040", &r12.bytes, "entity delete", s(&["@h:1"])),
+        ("DXF-E041", &no_handle.bytes, "entity add", line_at("1")),
+        (
+            "DXF-E041",
+            &no_handle.bytes,
+            "entity delete",
+            s(&[&no_handle.addr("a")]),
         ),
         (
             "DXF-E022",

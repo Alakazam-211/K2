@@ -2220,6 +2220,39 @@ pub fn splice_delete(bytes: &[u8], h: u64) -> Vec<u8> {
     [&bytes[..lo], &bytes[hi..]].concat()
 }
 
+/// Our own splice of `bytes`: the first value of header variable `name` set to `value`, every
+/// other byte as it was (another program's header, for a row).
+///
+/// # Panics
+/// When the variable isn't there or has no value.
+pub fn splice_header_value(bytes: &[u8], name: &str, value: &str) -> Vec<u8> {
+    let s = read_for_splice(bytes);
+    let v = s
+        .header
+        .iter()
+        .find(|v| v.name == name)
+        .expect("the variable in the header");
+    assert!(v.first + 1 < v.end, "the variable has a value");
+    let r = s.tok.pairs[v.first + 1].value_range();
+    [&bytes[..r.start], value.as_bytes(), &bytes[r.end..]].concat()
+}
+
+/// Our own splice of `bytes`: header variable `name` cut, its name and values with it, every
+/// other byte as it was (a writer that leaves it out, for a row).
+///
+/// # Panics
+/// When the variable isn't there.
+pub fn splice_header_drop(bytes: &[u8], name: &str) -> Vec<u8> {
+    let s = read_for_splice(bytes);
+    let v = s
+        .header
+        .iter()
+        .find(|v| v.name == name)
+        .expect("the variable in the header");
+    let (lo, hi) = (s.tok.pairs[v.first].start(), s.tok.pairs[v.end - 1].end());
+    [&bytes[..lo], &bytes[hi..]].concat()
+}
+
 /// Pairs from `(code, text)` literals.
 fn prs(v: &[(i32, &str)]) -> Vec<(i32, String)> {
     v.iter().map(|(c, t)| (*c, (*t).to_owned())).collect()

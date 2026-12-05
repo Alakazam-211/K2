@@ -1046,7 +1046,11 @@ pub(crate) fn entity_add(
     Ok(())
 }
 
-/// `$HANDSEED` raised past `last`, in its own spelling (its width and case kept).
+/// `$HANDSEED` kept a floor no verb lets fall: raised past `last` and past every handle the
+/// input has had (`cx.hmax`, which counts `$HANDSEED − 1`), in its own spelling (its width and
+/// case kept). A file with none gets one, in its own style, at the end of its header; a
+/// `$HANDSEED` with no value gets its value. Every verb that creates or removes a handle calls
+/// it, so a deleted handle is never minted again (`handles_never_reused`).
 pub(super) fn raise_seed(
     cx: &Cx<'_, '_>,
     w: &mut Writer<'_, '_>,
@@ -1058,15 +1062,33 @@ pub(super) fn raise_seed(
         return;
     }
     let s = cx.s;
-    let Some(v) = s.var("$HANDSEED") else {
-        return;
-    };
-    let Some(p) = (v.first + 1..v.end).find(|&p| s.tok.pairs[p].code == 5) else {
+    let floor = cx.hmax.max(last).saturating_add(1);
+    let var = s.var("$HANDSEED");
+    let at = var.and_then(|v| (v.first + 1..v.end).find(|&p| s.tok.pairs[p].code == 5));
+    let header = s.sections.iter().find(|x| x.name == "HEADER" && x.closed);
+    let Some(p) = at else {
+        if mutant::active("SeedNotInserted") {
+            return;
+        }
+        let hex = cx.hex(floor);
+        match var {
+            // the variable without its value: the value, inside it
+            Some(v) => w.insert_before(v.end, &[(5, hex.clone().into_bytes())]),
+            None => match header {
+                Some(sec) => w.insert_before(
+                    sec.end - 1,
+                    &[(9, b"$HANDSEED".to_vec()), (5, hex.clone().into_bytes())],
+                ),
+                None => return,
+            },
+        }
+        out.handseed = Some(hex);
+        it.header.insert("$HANDSEED".into());
         return;
     };
     let old = s.tok.value(p);
     let seed = handle::parse(old).unwrap_or(0);
-    let new = seed.max(last + 1);
+    let new = seed.max(floor);
     if new == seed {
         return;
     }
@@ -1274,6 +1296,11 @@ pub(crate) fn entity_delete(
     }
     it.removed.extend(gone);
     it.objects_removed.extend(owned);
+    // the floor: a deleted handle is never minted again, in a file with no `$HANDSEED` or a
+    // stale one too
+    if !mutant::active("DeleteSeedLeft") {
+        raise_seed(cx, w, it, out, cx.hmax);
+    }
     out.word = "deleted";
     out.stdout = format!("deleted {}", list(&addrs));
     out.viewing = None;

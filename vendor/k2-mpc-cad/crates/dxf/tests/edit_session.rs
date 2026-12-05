@@ -865,6 +865,171 @@ pub fn app_save_after_verb() {
     println!("app_save_after_verb: {seen:?}");
 }
 
+/// The handles of `bytes`' entities.
+fn entity_handles(bytes: &[u8]) -> std::collections::BTreeSet<u64> {
+    let l = k2_mpc_dxf::Limits::default();
+    let s =
+        k2_mpc_dxf::structure::walk(k2_mpc_dxf::token::tokenize(bytes, &l).unwrap(), &l).unwrap();
+    k2_mpc_dxf::convert::doc(&s)
+        .entities
+        .iter()
+        .filter_map(|e| e.handle)
+        .collect()
+}
+
+/// The one handle `after` has that `before` hasn't.
+fn added_handle(before: &[u8], after: &[u8]) -> Result<u64, String> {
+    let (b, a) = (entity_handles(before), entity_handles(after));
+    let new: Vec<u64> = a.difference(&b).copied().collect();
+    match new.as_slice() {
+        [h] => Ok(*h),
+        other => Err(format!("one entity added, got {other:X?}")),
+    }
+}
+
+fn join_as(host: &TestHost, s: &BlobSession, pid: &str, kind: ParticipantKind) -> ConnId {
+    host.rights
+        .lock()
+        .unwrap()
+        .insert(pid.into(), Rights::full().with_owner(true));
+    s.join(
+        Participant::new(pid, pid, "#123456", kind, "cli"),
+        Stay::Held,
+    )
+    .unwrap()
+    .conn
+}
+
+/// `entity add line` at `x`, in millimetres, as argv.
+fn add_line_at(x: &str) -> Vec<String> {
+    vec![
+        "entity".to_owned(),
+        "add".to_owned(),
+        "line".to_owned(),
+        "--from".to_owned(),
+        format!("{x},0"),
+        "--to".to_owned(),
+        format!("{x},5"),
+        "--unit".to_owned(),
+        "mm".to_owned(),
+    ]
+}
+
+/// A blob session on the file doc `ws/plan.dxf` under `dir`, a new manager's, indexed, with an
+/// agent joined.
+fn reopen(dir: &Path) -> (SessionManager, Arc<BlobSession>, ConnId) {
+    let (host, mgr) = manager_at(dir);
+    let ws = dir.join("ws");
+    let s = mgr
+        .open_blob_file(
+            Arc::new(DxfPack) as Arc<dyn BlobPack>,
+            &key("plan.dxf"),
+            &ws.join("plan.dxf"),
+            &ws,
+        )
+        .unwrap();
+    index(&s);
+    let bot = join_as(&host, &s, "bot", ParticipantKind::Agent);
+    (mgr, s, bot)
+}
+
+/// One case of `handles_never_reused_across_reload` in `dir`: the deleted handle, the one the
+/// add after the reload minted, and the one the file on disk holds; or what stopped it.
+fn reuse_across_reload(dir: &Path, stale: bool) -> Result<(u64, u64, u64), String> {
+    let path = dir.join("ws").join("plan.dxf");
+    let before = std::fs::read(&path).unwrap();
+    let stopped = |step: &str, o: &ToolOutput| format!("{step}: exit {} {:?}", o.exit, err_id(o));
+    let (top, after_delete) = {
+        let (_mgr, s, bot) = reopen(dir);
+        let o = call(&s, bot, &r(&add_line_at("1")));
+        if o.exit != 0 {
+            return Err(stopped("the first add", &o));
+        }
+        let after = bytes_at(&s, bot, head(&s));
+        let top = added_handle(&before, &after)?;
+        s.flush(bot).expect("a flush");
+        if stale {
+            // another program saves with its own, stale, $HANDSEED
+            let theirs = testgen::splice_header_value(&after, "$HANDSEED", "11");
+            app_save(&path, &theirs);
+            s.file_changed().unwrap();
+            index(&s);
+        }
+        let addr = format!("@h:{top:X}");
+        let o = call(&s, bot, &["entity", "delete", &addr]);
+        if o.exit != 0 {
+            return Err(stopped("the delete", &o));
+        }
+        s.flush(bot).expect("a flush");
+        (top, bytes_at(&s, bot, head(&s)))
+    };
+    if std::fs::read(&path).unwrap() != after_delete {
+        return Err("the file on disk isn't the head after the delete".into());
+    }
+    // the reload: a new manager on the same store and file
+    let (_mgr, s, bot) = reopen(dir);
+    let o = call(&s, bot, &r(&add_line_at("2")));
+    if o.exit != 0 {
+        return Err(stopped("the add after the reload", &o));
+    }
+    let new = added_handle(&after_delete, &bytes_at(&s, bot, head(&s)))?;
+    s.flush(bot).expect("a flush");
+    let on_disk = added_handle(&after_delete, &std::fs::read(&path).unwrap())?;
+    Ok((top, new, on_disk))
+}
+
+/// handles_never_reused_across_reload: through the kit, on a file doc. An agent adds an entity
+/// (the top handle), the doc is saved, it is deleted, saved again, and the store and the file
+/// are opened again by a new manager; then the add after the reload mints above the deleted
+/// handle, in the head and in the file on disk. With `$HANDSEED`, with none, and with a stale
+/// one (another program's save after the add). Plants: `SeedNotInserted`, `DeleteSeedLeft`.
+#[test]
+pub fn handles_never_reused_across_reload() {
+    static N: AtomicU64 = AtomicU64::new(0);
+    let b = testgen::edit_sampler(Ver::R2018).build();
+    let (mut seen, mut bad) = (Vec::new(), Vec::new());
+    for (label, bytes0, stale) in [
+        ("seeded", b.bytes.clone(), false),
+        (
+            "no $HANDSEED",
+            testgen::splice_header_drop(&b.bytes, "$HANDSEED"),
+            false,
+        ),
+        ("stale $HANDSEED", b.bytes.clone(), true),
+    ] {
+        let dir = std::env::temp_dir().join(format!(
+            "k2cad-reuse-{}-{}",
+            std::process::id(),
+            N.fetch_add(1, Ordering::SeqCst)
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("ws")).unwrap();
+        std::fs::write(dir.join("ws").join("plan.dxf"), &bytes0).unwrap();
+        let got = match reuse_across_reload(&dir, stale) {
+            Ok((top, new, on_disk)) => {
+                let got =
+                    format!("{label}: deleted @h:{top:X}, minted @h:{new:X}, file @h:{on_disk:X}");
+                if new <= top || on_disk != new {
+                    bad.push(got.clone());
+                }
+                got
+            }
+            Err(why) => {
+                bad.push(format!("{label}: {why}"));
+                format!("{label}: {why}")
+            }
+        };
+        let _ = std::fs::remove_dir_all(&dir);
+        seen.push(got);
+    }
+    println!("handles_never_reused_across_reload: {seen:?}");
+    assert!(
+        bad.is_empty(),
+        "handles_never_reused_across_reload: after a reload, a handle the drawing has had was \
+         minted again (or the file on disk isn't the head): {bad:?}"
+    );
+}
+
 /// The value of attribute `tag` of entity `h` in `bytes`.
 fn attrib_value(bytes: &[u8], h: u64, tag: &str) -> Option<String> {
     let d = k2_mpc_dxf::read_doc(bytes, &k2_mpc_dxf::Limits::default()).ok()?;

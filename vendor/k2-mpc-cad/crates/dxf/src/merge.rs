@@ -442,6 +442,14 @@ struct Merger<'a, 'b> {
     entries: BTreeMap<String, i64>,
 }
 
+/// The value of a `$HANDSEED` unit `u` of `side`.
+fn seed_of(side: &Side<'_>, u: &U) -> Option<u64> {
+    side.sem(u)
+        .iter()
+        .find(|p| p.0 == 5)
+        .and_then(|p| handle::parse(p.1))
+}
+
 impl<'a, 'b> Merger<'a, 'b> {
     fn conflict(&mut self, k: &Key, field: &str, ours: String, theirs: String) {
         self.conflicts.push(MergeConflict {
@@ -771,6 +779,16 @@ impl<'a, 'b> Merger<'a, 'b> {
             (Some(_), None, Some(t)) if !theirs_changed => self.remove(k, t),
             (Some(b), Some(o), Some(t)) if !theirs_changed => self.apply_whole(b, o, t),
             (_, None, None) => {} // both removed
+            // both sides wrote a `$HANDSEED` the base hadn't (ours: a verb's floor in a file with
+            // none; theirs: an app's save): derived, the larger side's
+            (None, Some(o), Some(t))
+                if matches!(k, Key::Header(name) if name == "$HANDSEED")
+                    && !mutant::active("SeedAddedTwiceConflicts") =>
+            {
+                if seed_of(self.o, o) > seed_of(self.t, t) {
+                    self.apply_value(o, t);
+                }
+            }
             (None, Some(_), Some(_)) => {
                 if osem != tsem {
                     self.conflict(k, "whole", "added".into(), "added otherwise".into());
@@ -789,13 +807,7 @@ impl<'a, 'b> Merger<'a, 'b> {
                 match k {
                     Key::Entity(_) => self.merge_fields(k, b, o, t),
                     Key::Header(name) if name == "$HANDSEED" => {
-                        let seed = |side: &Side<'a>, u: &U| {
-                            side.sem(u)
-                                .iter()
-                                .find(|p| p.0 == 5)
-                                .and_then(|p| handle::parse(p.1))
-                        };
-                        if seed(self.o, o) > seed(self.t, t) {
+                        if seed_of(self.o, o) > seed_of(self.t, t) {
                             self.apply_value(o, t);
                         }
                     }

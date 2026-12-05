@@ -10,7 +10,8 @@
 //! - **(c)** each value the plan meant reads back: a pair's value by code and place, an entity's
 //!   layer, colour, true colour, linetype, an attribute's value by tag;
 //! - **(d)** every handle created is above the input's highest and appears once, and `$HANDSEED`
-//!   is above them all;
+//!   is above them all; a plan that creates or removes a handle leaves `$HANDSEED` above every
+//!   handle the input had (the floor);
 //! - **(e)** no pointer anywhere names a handle the plan removed;
 //! - **(f)** each entity changed or created is one the edit rules allow ([`super::rules`]).
 
@@ -140,8 +141,14 @@ pub fn self_check(
         }
     }
     let created: BTreeSet<String> = intent.created.iter().map(|&h| ent(h)).collect();
+    // a header variable the plan names may be new: `$HANDSEED` written into a file with none
+    let header_named: BTreeSet<String> = intent
+        .header
+        .iter()
+        .map(|v| unit_key(UnitKey::Header(v)))
+        .collect();
     for k in ua.by_key.keys() {
-        if !ub.by_key.contains_key(k) && !created.contains(k) {
+        if !ub.by_key.contains_key(k) && !created.contains(k) && !header_named.contains(k) {
             return Err(fail("b", format!("{} is new, outside the plan", label(k))));
         }
     }
@@ -283,6 +290,25 @@ pub fn self_check(
             if seed <= top {
                 return Err(fail("d", "$HANDSEED isn't above the handles created"));
             }
+        }
+    }
+    // the floor: a plan that creates or removes a handle leaves `$HANDSEED` above every handle the
+    // input had and every one it created, so no handle is ever minted twice
+    if !intent.created.is_empty() || !intent.minted.is_empty() || !intent.removed.is_empty() {
+        let floor = intent
+            .created
+            .iter()
+            .chain(&intent.minted)
+            .copied()
+            .fold(intent.hmax, u64::max);
+        let seed = s
+            .var_value("$HANDSEED", 5)
+            .and_then(|v| handle::parse(v.as_bytes()));
+        if !seed.is_some_and(|x| x > floor) {
+            return Err(fail(
+                "d",
+                "$HANDSEED isn't above every handle the drawing has had",
+            ));
         }
     }
     // (e)

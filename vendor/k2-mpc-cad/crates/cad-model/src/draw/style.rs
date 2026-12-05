@@ -49,7 +49,7 @@ fn layer0_in_block(doc: &Doc, e: &Entity) -> bool {
 }
 
 fn alpha_of(code: i64) -> Option<f64> {
-    (code & 0x0200_0000 != 0).then(|| (code & 0xFF) as f64 / 255.0)
+    (code & 0x0200_0000 != 0).then_some((code & 0xFF) as f64 / 255.0)
 }
 
 /// Entity `i`'s effective style.

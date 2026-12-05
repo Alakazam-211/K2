@@ -1,3 +1,0 @@
-# K2: every postgresql@ instance in the shared slice.
-[Service]
-Slice=k2-postgres.slice

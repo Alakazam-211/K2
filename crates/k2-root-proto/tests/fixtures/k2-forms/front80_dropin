@@ -1,8 +1,0 @@
-# K2 :80 front. Written by k2-root-helper `front http install`; remove
-# with `front http remove`.
-[Unit]
-Wants=k2-front-80.socket
-After=k2-front-80.socket
-
-[Service]
-Sockets=k2-front-80.socket

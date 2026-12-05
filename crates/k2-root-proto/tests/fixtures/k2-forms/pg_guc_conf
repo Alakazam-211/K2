@@ -1,9 +1,0 @@
-# K2 D29 RAM fence — one query must not explode host RAM.
-shared_buffers = 128MB
-work_mem = 8MB
-max_connections = 50
-max_parallel_workers = 2
-max_parallel_workers_per_gather = 1
-statement_timeout = 60s
-idle_in_transaction_session_timeout = 60s
-temp_file_limit = 1GB

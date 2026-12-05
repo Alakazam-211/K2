@@ -1,3 +1,0 @@
-# Conformance vectors and generated files are compared byte for byte, on every platform.
-vectors/** binary
-schema/*.json -text

@@ -1,8 +1,0 @@
-# K2 front443. Written by k2-root-helper `front install`; remove with
-# `front remove`.
-[Unit]
-Wants=k2-front-443.socket
-After=k2-front-443.socket
-
-[Service]
-Sockets=k2-front-443.socket

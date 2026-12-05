@@ -1,3 +1,0 @@
-This tree is a release's public cut: it leaves out fuzz/ (the fuzz crate) and
-scripts/oracle/ (a test checker), which the main branch carries. scripts/check.sh reads this
-file: the fuzz crate may be missing only where it is.

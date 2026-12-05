@@ -1,4 +1,0 @@
-# First-public mode of tools/check-public-cut.sh's text rule: the previous host release's PUBLIC
-# CUT commit (the tree a host last pulled), one full sha, when this release publishes code that
-# cut didn't carry (the native engine's, for the first time): the scan then diffs from that tree,
-# so every line the previous cut didn't publish counts as added. Comments only: the mode is off.

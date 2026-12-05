@@ -1,7 +1,0 @@
-tool java
-arg -Xss32m
-arg -jar
-arg @JAR@
-arg parse
-arg --output=two.parsed.json
-arg two.tla:3cc64bb81aaa476f4ec7b2e0e2278774eeeef608860c76754e1420e917ffba66

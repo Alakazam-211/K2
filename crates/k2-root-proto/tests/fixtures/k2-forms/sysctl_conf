@@ -1,3 +1,0 @@
-# K2 App runtime: keep the App gateway ports out of the ephemeral range.
-# Written by k2-root-helper `apps reserve-ports on`.
-net.ipv4.ip_local_reserved_ports = 38600-38999

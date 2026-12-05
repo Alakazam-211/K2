@@ -1,8 +1,0 @@
-target/
-node_modules/
-*.log
-.DS_Store
-tools/perf/Cargo.lock
-perf-out/
-.perf-b/
-.perf-pair

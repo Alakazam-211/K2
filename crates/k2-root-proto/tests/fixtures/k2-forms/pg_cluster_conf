@@ -1,4 +1,0 @@
-# K2 cluster settings. Written by k2-root-helper `pg ensure-cluster`.
-listen_addresses = 'localhost'
-password_encryption = 'scram-sha-256'
-wal_level = logical

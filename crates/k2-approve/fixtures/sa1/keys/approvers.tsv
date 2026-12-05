@@ -1,6 +1,0 @@
-# name	person	check	view[	attest]  (TEST KEYS; private halves stay out of git)
-alex-phone-bio	alex	biometric	device	production
-alex-phone-cred	alex	credential	device	development
-alex-mac-legacy	alex	credential	host
-alex-win-hello	alex	credential	host
-sam-phone-bio	sam	biometric	device

@@ -1,3 +1,0 @@
-# Written by K2 (k2 vault systemd-cred). K2 rewrites or removes this file; don't edit it.
-[Service]
-LoadCredentialEncrypted=ingest_key:/etc/k2/credstore.encrypted/ingest_key.cred

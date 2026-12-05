@@ -1,3 +1,0 @@
-# scripts/check-private.sh's allowlist: matches that name no internal host.
-# PATH (the whole file) or PATH:TEXT (a matching line of PATH containing TEXT), paths from the
-# repo root. This file is always skipped.

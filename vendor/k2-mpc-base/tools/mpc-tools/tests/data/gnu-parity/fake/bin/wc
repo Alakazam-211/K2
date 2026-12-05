@@ -1,2 +1,0 @@
-#!/bin/sh
-exec sh "${0%/*}/../tool.sh" wc "$@"

@@ -1,1 +1,0 @@
-K2 fixture: the stand-in speech model's licence text (never a real licence)

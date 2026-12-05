@@ -1,7 +1,0 @@
-tool java
-arg -Xss32m
-arg -jar
-arg @JAR@
-arg parse
-arg --output=swallow.intended.json
-arg swallow.qnt.json:b78e101bdf564a0ee2352ae3ab659c808d1772dcb6541284dcb75f05de4e5d4a

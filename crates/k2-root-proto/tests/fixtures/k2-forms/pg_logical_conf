@@ -1,3 +1,0 @@
-# K2 (k2-root-helper pg logical-conf; do not edit): live moves.
-wal_level = logical
-max_slot_wal_keep_size = 512MB

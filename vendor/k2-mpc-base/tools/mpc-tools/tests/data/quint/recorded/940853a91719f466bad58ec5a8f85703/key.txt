@@ -1,7 +1,0 @@
-tool java
-arg -Xss32m
-arg -jar
-arg @JAR@
-arg parse
-arg --output=clean.intended.json
-arg clean.qnt.json:5b0c02efe845b5ec71979f0126bfec6689502d1452c9bee886d34d8b8a1c484d

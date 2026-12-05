@@ -1,7 +1,0 @@
-tool java
-arg -Xss32m
-arg -jar
-arg @JAR@
-arg parse
-arg --output=two.intended.json
-arg two.qnt.json:d992300d8ea0b05e3ca3ed9b641ebe6caa893d11d6edba8b21d577eeba2795a5

@@ -1,6 +1,0 @@
-# K2 agent scopes (k2-root-helper `agents setup`): the daemon's unit is not delegated,
-# so systemd refuses to move processes into it. Applies fully after a full stop and
-# start of the unit (the daemon and k2-ptyd). Removed by `agents teardown`.
-[Service]
-Delegate=no
-DelegateSubgroup=

@@ -1,6 +1,0 @@
-// K2: security and minor updates from apt.postgresql.org for the Postgres
-// majors K2 installed (pinned by /etc/apt/preferences.d/k2-pgdg.pref).
-// Written by k2-root-helper `pg add-major`.
-Unattended-Upgrade::Origins-Pattern {
-	"origin=apt.postgresql.org,codename=${distro_codename}-pgdg";
-};

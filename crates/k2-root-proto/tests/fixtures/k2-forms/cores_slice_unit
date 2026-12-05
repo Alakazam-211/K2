@@ -1,9 +1,0 @@
-# K2 cores (daemon, Postgres, Stalwart): protected memory floor.
-# Written by k2-root-helper `apps cores-slice`.
-[Unit]
-Description=K2 cores
-Before=slices.target
-
-[Slice]
-MemoryAccounting=yes
-MemoryMin=1024M

@@ -1,7 +1,0 @@
-tool java
-arg -Xss32m
-arg -jar
-arg @JAR@
-arg parse
-arg --output=lets.parsed.json
-arg lets.tla:aeee18bad0b962429a146464431a7b15cdd30e6c9a92beaeedbaf7f927527596

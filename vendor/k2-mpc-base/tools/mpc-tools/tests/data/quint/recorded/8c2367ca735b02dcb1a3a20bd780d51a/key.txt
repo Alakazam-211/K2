@@ -1,7 +1,0 @@
-tool java
-arg -Xss32m
-arg -jar
-arg @JAR@
-arg parse
-arg --output=inst.parsed.json
-arg inst.tla:12e50fec9c1d76883fd2972d6f974c29a7475c762fd4c2b075d539846642436f

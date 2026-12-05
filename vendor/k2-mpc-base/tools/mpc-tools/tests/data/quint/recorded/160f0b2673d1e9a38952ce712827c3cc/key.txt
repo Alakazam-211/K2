@@ -1,7 +1,0 @@
-tool java
-arg -Xss32m
-arg -jar
-arg @JAR@
-arg parse
-arg --output=swallow.parsed.json
-arg swallow.tla:60da02bc7dd6cedccb8de698744caa5d255a955041e42c7d03379be95ee9fd20

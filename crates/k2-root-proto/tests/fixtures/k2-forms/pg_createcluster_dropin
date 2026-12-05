@@ -1,3 +1,0 @@
-# K2: never create (and start) a cluster when a postgresql-<n> package
-# is installed; K2 creates clusters itself (`pg ensure-cluster`).
-create_main_cluster = false

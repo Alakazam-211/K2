@@ -1,5 +1,0 @@
-# K2 WAL archive for 17/k2db. Written by k2-root-helper `pg ensure-cluster --wal-archive`.
-# K2 Backups ships /var/lib/postgresql/k2-wal/17-k2db off the box and prunes it.
-archive_mode = on
-archive_command = 'test ! -f /var/lib/postgresql/k2-wal/17-k2db/%f && cp %p /var/lib/postgresql/k2-wal/17-k2db/%f'
-archive_timeout = 300

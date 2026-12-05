@@ -236,7 +236,7 @@ pass_or '[ -n "$rf_cargo" ] && [ "$rf_cargo" = "$rf_tauri" ] && [[ "$rf_cargo" =
     "the sidecar, k5-cli and tauri builds all run under the path maps (\$HOME first, the checkout after)" "$(cat "$CALLS.rf")"
 pass_or 'grep -q "^  no builder paths in [0-9]* file(s)" "$work/step2.log"' "Step 2 checks the whole app for build paths" "$(cat "$work/step2.log")"
 
-want="build --release -p k2-daemon --bin k2-daemon --bin k2-power-helper -p k2-ptyd --bin k2-ptyd -p k2-export --bin k2-export -p k2-deckrender --bin k2-deckrender -p k2-scenerender --bin k2-scenerender -p k2-node --bin k2-node -p k2-menubar --bin k2-menubar -p k2-deskd --bin k2-deskd"
+want="build --release -p k2-daemon --bin k2-daemon --bin k2-power-helper -p k2-ptyd --bin k2-ptyd -p k2-export --bin k2-export -p k2-deckrender --bin k2-deckrender -p k2-scenerender --bin k2-scenerender -p k2-node --bin k2-node -p k2-menubar --bin k2-menubar -p k2-deskd --bin k2-deskd -p k5-handover --bin k5-handover"
 want_k5="build --release -p k5-cli --bin k5-cli --target aarch64-apple-darwin --target x86_64-apple-darwin"
 [ "$(wc -l < "$CALLS" | tr -d ' ')" = 2 ] && pass "one cargo call builds every sidecar, one the k5 program" \
     || fail "cargo calls" "$(cat "$CALLS")"

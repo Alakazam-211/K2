@@ -472,25 +472,19 @@ fn str_field(o: &[(Text, Value)], k: &str) -> String {
 enum SetupForm {
     /// No `setupForm`: an older daemon; its errors say what it needs.
     Old,
-    /// Not an Owner: the line to print (exit 3).
+    /// Not an Owner: the line to print (exit 3), "Ask a, b." added when
+    /// `whyOwnerNames` names who to ask.
     Deny(String),
-    /// An Owner: this server's Owner logins (none on a brand-new server).
-    Owners(Vec<String>),
+    /// An Owner: this server's Owner logins (none on a brand-new server),
+    /// the sign-in password's least length, and the seconds the password
+    /// check stays locked (the shell's `print(m if isinstance(m,int) else
+    /// "")`: the digits, or "").
+    Owners { logins: Vec<String>, min: String, lock: String },
 }
 
-/// The shell's reading of `setupForm` (`f.get("mayAnswer") is False`,
-/// `f.get("why") or …`, the text logins of `ownerLogins`).
-fn setup_form(body: &[u8]) -> SetupForm {
-    let Ok(Value::Object(v)) = confirm::load(body) else { return SetupForm::Old };
-    let Some((_, Value::Object(f))) = v.iter().find(|(k, _)| k.as_str() == Some("setupForm")) else {
-        return SetupForm::Old;
-    };
-    let field = |k: &str| f.iter().find(|(key, _)| key.as_str() == Some(k)).map(|(_, x)| x);
-    if matches!(field("mayAnswer"), Some(Value::Bool(false))) {
-        let why = str_field(f, "why");
-        return SetupForm::Deny(if why.is_empty() { "Only an Owner can set up the vault.".into() } else { why });
-    }
-    let logins = match field("ownerLogins") {
+/// The texts of a JSON array (`[x for x in (… or []) if isinstance(x,str)]`).
+fn str_list(v: Option<&Value>) -> Vec<String> {
+    match v {
         Some(Value::Array(a)) => a
             .iter()
             .filter_map(|x| match x {
@@ -499,8 +493,41 @@ fn setup_form(body: &[u8]) -> SetupForm {
             })
             .collect(),
         _ => Vec::new(),
+    }
+}
+
+/// The shell's reading of `setupForm` (`f.get("mayAnswer") is False`,
+/// `f.get("why") or …`, the text logins of `ownerLogins`, the integers of
+/// `minPasswordLen` and `lockoutSeconds`).
+fn setup_form(body: &[u8]) -> SetupForm {
+    let Ok(Value::Object(v)) = confirm::load(body) else { return SetupForm::Old };
+    let Some((_, Value::Object(f))) = v.iter().find(|(k, _)| k.as_str() == Some("setupForm")) else {
+        return SetupForm::Old;
     };
-    SetupForm::Owners(logins)
+    let field = |k: &str| f.iter().find(|(key, _)| key.as_str() == Some(k)).map(|(_, x)| x);
+    let int = |k: &str| match field(k) {
+        Some(Value::Int(d)) => d.clone(),
+        _ => String::new(),
+    };
+    if matches!(field("mayAnswer"), Some(Value::Bool(false))) {
+        let mut why = str_field(f, "why");
+        if why.is_empty() {
+            why = "Only an Owner can set up the vault.".into();
+        }
+        let names = str_list(field("whyOwnerNames"));
+        if !names.is_empty() {
+            why = format!("{why} Ask {}.", names.join(", "));
+        }
+        return SetupForm::Deny(why);
+    }
+    SetupForm::Owners { logins: str_list(field("ownerLogins")), min: int("minPasswordLen"), lock: int("lockoutSeconds") }
+}
+
+/// `$(( (s + 59) / 60 ))`: whole minutes, rounded up (the shell's 64-bit
+/// arithmetic; digits that don't fit read as 0, as an empty one would).
+fn minutes_up(secs: &str) -> i64 {
+    let s: i64 = secs.parse().unwrap_or(0);
+    s.wrapping_add(59) / 60
 }
 
 /// `(json.load(body).get("error") or {}).get("code", "")`, "" when the body
@@ -1135,8 +1162,8 @@ fn verb(ctx: &mut Ctx, sub: &str, rest: &[&str]) -> Result<Exit, Exit> {
                 format!("usage: {CLI} vault confirm-password set"),
             )?;
             ctx.person_guard()?;
-            // 0.47.0 (Rosson 12-05): one form. The new vault password and
-            // your own sign-in password (your Owner login's) together, one
+            // 0.47.0 (Rosson 12-05): one form. Your own sign-in password
+            // (your Owner login's) and the new vault password together, one
             // request; never the vault password as the check. Status says
             // what to ask (setupForm); a server with no Owner login yet makes
             // yours from the same answers.
@@ -1149,45 +1176,56 @@ fn verb(ctx: &mut Ctx, sub: &str, rest: &[&str]) -> Result<Exit, Exit> {
                 out::stderr_line(why);
                 return Err(Exit::Refused);
             }
-            let p1 = prompt::ask_hidden("New vault password (10+ characters): ");
-            let p2 = prompt::ask_hidden("Again: ");
-            if p1.is_empty() || p1 != p2 {
-                return Err(usage("usage: the two entries don't match".into()));
+            if let SetupForm::Owners { lock, .. } = &form {
+                if !lock.is_empty() {
+                    out::stderr_line(&format!(
+                        "Too many wrong passwords: try again in {} minutes.",
+                        minutes_up(lock)
+                    ));
+                    return Err(Exit::Refused);
+                }
             }
-            drop(p2);
+            // Who you are first (Username and your sign-in password), then
+            // the new vault password: the order of the form in the app.
+            const NO_OWNER: &str = "No one owns this server yet. The username and password below make you its Owner. You'll use them to sign in.";
             let line = |p: &str| String::from_utf8_lossy(prompt::ask(p).expose()).into_owned();
             let mut name = String::new();
             let own = match &form {
-                SetupForm::Owners(l) if l.is_empty() => {
-                    out::stderr_line(
-                        "This server has no Owner login yet: choose your name and sign-in password; they become your Owner login.",
-                    );
-                    name = line("Your name: ");
+                SetupForm::Owners { logins, min, .. } if logins.is_empty() => {
+                    out::stderr_line(NO_OWNER);
+                    name = line("Username: ");
                     if name.is_empty() {
-                        return Err(usage("usage: choose a name for your Owner login".into()));
+                        return Err(usage("usage: choose a username".into()));
                     }
-                    let own = prompt::ask_hidden("Your sign-in password: ");
-                    let own2 = prompt::ask_hidden("Again: ");
+                    let minw = if min.is_empty() { String::new() } else { format!(" ({min}+ characters)") };
+                    let own = prompt::ask_hidden(&format!("Your sign-in password{minw}: "));
+                    let own2 = prompt::ask_hidden("Your sign-in password, again: ");
                     if own.is_empty() || own != own2 {
                         return Err(usage("usage: the two entries don't match".into()));
                     }
                     own
                 }
-                SetupForm::Owners(l) if l.len() == 1 => {
-                    prompt::ask_hidden(&format!("Your own sign-in password ({}): ", l[0]))
+                SetupForm::Owners { logins, .. } if logins.len() == 1 => {
+                    prompt::ask_hidden(&format!("Your sign-in password for {}: ", logins[0]))
                 }
-                SetupForm::Owners(l) => {
-                    name = line(&format!("Which Owner login is yours ({}): ", l.join(", ")));
+                SetupForm::Owners { logins, .. } => {
+                    name = line(&format!("Which Owner login is yours ({}): ", logins.join(", ")));
                     if name.is_empty() {
                         return Err(usage("usage: name your Owner login".into()));
                     }
-                    prompt::ask_hidden("Your own sign-in password: ")
+                    prompt::ask_hidden(&format!("Your sign-in password for {name}: "))
                 }
-                _ => prompt::ask_hidden("Your own sign-in password (your Owner login's): "),
+                _ => prompt::ask_hidden("Your sign-in password (your Owner login's): "),
             };
             if own.is_empty() {
                 return Err(usage("usage: type your own sign-in password".into()));
             }
+            let p1 = prompt::ask_hidden("New vault password (10+ characters): ");
+            let p2 = prompt::ask_hidden("New vault password, again: ");
+            if p1.is_empty() || p1 != p2 {
+                return Err(usage("usage: the two entries don't match".into()));
+            }
+            drop(p2);
             let r = loop {
                 let mut b = vec![
                     kv("password", confirm::text_of_bytes(p1.expose())),
@@ -1205,17 +1243,16 @@ fn verb(ctx: &mut Ctx, sub: &str, rest: &[&str]) -> Result<Exit, Exit> {
                 let code = error_code(&r.body);
                 // An older daemon (no setupForm): it says what it needs.
                 if r.status == "400" && name.is_empty() && code == "owner_login_needed" {
-                    out::stderr_line(
-                        "This server has no Owner login yet: the sign-in password you typed becomes your new Owner login's.",
-                    );
-                    name = line("Your name: ");
-                    let own2 = prompt::ask_hidden("Again: ");
+                    out::stderr_line(NO_OWNER);
+                    name = line("Username: ");
+                    let own2 = prompt::ask_hidden("Your sign-in password, again: ");
                     if name.is_empty() || own != own2 {
-                        return Err(usage("usage: a name, and the same sign-in password twice".into()));
+                        return Err(usage("usage: a username, and the same sign-in password twice".into()));
                     }
                     continue;
                 }
                 if r.status == "400" && name.is_empty() && code == "owner_login_required" {
+                    out::stderr_line("This server has more than one Owner login. Type yours.");
                     name = line("Which Owner login is yours: ");
                     if name.is_empty() {
                         return Err(usage("usage: name your Owner login".into()));
@@ -1226,19 +1263,17 @@ fn verb(ctx: &mut Ctx, sub: &str, rest: &[&str]) -> Result<Exit, Exit> {
             };
             drop(p1);
             drop(own);
-            let set = format!(
-                "vault password set. {PRODUCT} only asks for it inside the {PRODUCT} window or your own terminal.\n"
-            );
             let made = match confirm::load(&r.body) {
                 Ok(Value::Object(o)) => str_field(&o, "ownerLoginCreated"),
                 _ => String::new(),
             };
-            let made = if made.is_empty() {
-                String::new()
+            if made.is_empty() {
+                echo("Vault password set.")
             } else {
-                format!("Owner login {made} made with your sign-in password.\n")
-            };
-            Shown::out(format!("{set}{made}")).print()
+                echo(&format!(
+                    "Vault password set. You're this server's Owner: sign in as {made} with your sign-in password on the web app, a phone or another computer."
+                ))
+            }
         }
         "recovery" => {
             let act = o.pos.first().cloned().unwrap_or_else(|| "status".into());

@@ -1003,19 +1003,23 @@ fn the_person_verbs() {
 #[test]
 fn confirm_password_set() {
     let rig = VRig::new();
-    // 0.47.0 (Rosson 12-05): one form. Status says what to ask (setupForm),
-    // then ONE set request carries the new vault password and the Owner's
-    // own sign-in password: never a confirm/start or confirm/finish on the
-    // vault socket, never the vault password as the check. Bite: put the
-    // vault-password confirm back (or drop the status read) and the
-    // request counts below change.
-    let form = |logins: &str| ok(&format!(r#"{{"confirmPassword":false,"setupForm":{{"mayAnswer":true,"ownerLogins":{logins}}}}}"#));
+    // 0.47.0 (Rosson 12-05): one form, who you are first. Status says what
+    // to ask (setupForm), then ONE set request carries your own sign-in
+    // password and the new vault password: never a confirm/start or
+    // confirm/finish on the vault socket, never the vault password as the
+    // check. Bite: put the vault-password confirm back (or drop the status
+    // read) and the request counts below change.
+    let form = |logins: &str| {
+        ok(&format!(
+            r#"{{"confirmPassword":false,"setupForm":{{"mayAnswer":true,"ownerLogins":{logins},"minPasswordLen":12,"minVaultPasswordLen":10}}}}"#
+        ))
+    };
     let mut fresh = person(
-        "confirm-password set, a brand-new server: the form makes the Owner login",
+        "confirm-password set, a brand-new server: the form makes you its Owner",
         // covers: vault confirm-password set
         &["confirm-password", "set"],
         vec![form("[]"), ok(r#"{"ok":true,"ownerLoginCreated":"amy"}"#)],
-        b"new-password-123\nnew-password-123\namy\nsign-in-pw-1\nsign-in-pw-1\n",
+        b"amy\nsign-in-pw-1\nsign-in-pw-1\nnew-password-123\nnew-password-123\n",
         0,
     );
     fresh.secrets = vec!["new-password-123", "sign-in-pw-1"];
@@ -1023,7 +1027,7 @@ fn confirm_password_set() {
         "confirm-password set, the Owner's own password",
         &["confirm-password", "set"],
         vec![form(r#"["amy"]"#), ok(r#"{"ok":true}"#)],
-        b"new-password-123\nnew-password-123\nsign-in-pw-1\n",
+        b"sign-in-pw-1\nnew-password-123\nnew-password-123\n",
         0,
     );
     one.secrets = vec!["new-password-123", "sign-in-pw-1"];
@@ -1037,7 +1041,7 @@ fn confirm_password_set() {
                 form(r#"["amy"]"#),
                 Reply::Answer(403, r#"{"error":{"code":"confirm_failed","hint":"that isn't amy's password"}}"#.into()),
             ],
-            b"new-password-123\nnew-password-123\nwrong-pw-99\n",
+            b"wrong-pw-99\nnew-password-123\nnew-password-123\n",
             3,
         ),
         person(
@@ -1048,10 +1052,26 @@ fn confirm_password_set() {
             3,
         ),
         person(
+            "confirm-password set, an Admin is told who to ask",
+            &["confirm-password", "set"],
+            vec![ok(
+                r#"{"setupForm":{"mayAnswer":false,"why":"Only an Owner can set up the vault.","whyOwnerNames":["amy","bo"]}}"#,
+            )],
+            b"",
+            3,
+        ),
+        person(
+            "confirm-password set, the password check is locked: nothing asked, nothing sent",
+            &["confirm-password", "set"],
+            vec![ok(r#"{"setupForm":{"mayAnswer":true,"ownerLogins":["amy"],"lockoutSeconds":61}}"#)],
+            b"sign-in-pw-1\nnew-password-123\nnew-password-123\n",
+            3,
+        ),
+        person(
             "confirm-password set, several Owners: which one is yours",
             &["confirm-password", "set"],
             vec![form(r#"["amy","bo"]"#), ok(r#"{"ok":true}"#)],
-            b"new-password-123\nnew-password-123\nbo\nsign-in-pw-1\n",
+            b"bo\nsign-in-pw-1\nnew-password-123\nnew-password-123\n",
             0,
         ),
         person(
@@ -1062,14 +1082,25 @@ fn confirm_password_set() {
                 Reply::Answer(400, r#"{"error":{"code":"owner_login_needed","hint":"h"}}"#.into()),
                 ok(r#"{"ok":true,"ownerLoginCreated":"amy"}"#),
             ],
-            b"new-password-123\nnew-password-123\nsign-in-pw-1\namy\nsign-in-pw-1\n",
+            b"sign-in-pw-1\nnew-password-123\nnew-password-123\namy\nsign-in-pw-1\n",
+            0,
+        ),
+        person(
+            "confirm-password set, an older daemon with several Owners",
+            &["confirm-password", "set"],
+            vec![
+                ok(r#"{"confirmPassword":false}"#),
+                Reply::Answer(400, r#"{"error":{"code":"owner_login_required","hint":"h"}}"#.into()),
+                ok(r#"{"ok":true}"#),
+            ],
+            b"sign-in-pw-1\nnew-password-123\nnew-password-123\nbo\n",
             0,
         ),
         person(
             "confirm-password set, they differ",
             &["confirm-password", "set"],
             vec![form(r#"["amy"]"#)],
-            b"aaaaaaaaaa\nbbbbbbbbbb\n",
+            b"sign-in-pw-1\naaaaaaaaaa\nbbbbbbbbbb\n",
             2,
         ),
         person(
@@ -1079,7 +1110,7 @@ fn confirm_password_set() {
                 form(r#"["amy"]"#),
                 Reply::Answer(422, r#"{"error":{"code":"too_short","hint":"10+"}}"#.into()),
             ],
-            b"short\nshort\nsign-in-pw-1\n",
+            b"sign-in-pw-1\nshort\nshort\n",
             2,
         ),
         refused("confirm-password, no set", &["confirm-password"]),

@@ -3189,7 +3189,18 @@ fn daemon_install_falls_back_to_github_only_in_brand_k5_and_only_on_no_answer() 
     let (code, _, stderr, calls) = binary_install(&r, &c);
     assert_eq!(code, Some(1), "{stderr}");
     assert!(stderr.contains("MINISIGN VERIFICATION FAILED for "), "{stderr}");
-    assert!(calls.iter().all(|l| !l.contains("https://github.com/")), "{calls:?}");
+    // No fallback URL asked (brand k2's release files are on GitHub
+    // already, so only the ones that differ from what dl was asked).
+    let asset = asset_url("linux-x86_64");
+    let primaries = [feed.to_string(), asset.clone(), format!("{asset}.sig2")];
+    for p in &primaries {
+        let fb = k5_fallback_of(p);
+        if &fb != p {
+            assert!(calls.iter().all(|l| !l.ends_with(&format!(" {fb}"))), "{fb} was asked: {calls:?}");
+        }
+    }
+    let curls: Vec<&String> = calls.iter().filter(|l| l.starts_with("curl ")).collect();
+    assert_eq!(curls.len(), 3, "the manifest, the binary and the signature, each once: {calls:?}");
     assert!(installed(&r).is_empty(), "nothing installed: {:?}", installed(&r));
 }
 

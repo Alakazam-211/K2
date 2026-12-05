@@ -287,23 +287,14 @@ fn gate(
     }
     let person = c.channel.is_person();
     // The K2 app: the owner token on TCP (never the vault socket's
-    // refused peer) stands in for a person once it carries the confirm.
+    // refused peer) counts as the owner.
     let app = not_person.is_none() && matches!(c.actor, Actor::Owner) && c.channel == Channel::Plain;
-    // A confirm the caller brings is always checked (bound to this step),
-    // even where a person's channel alone would do.
-    if let (Some(t), Some(v)) = (token.map(str::trim).filter(|t| !t.is_empty()), vault) {
-        if !(person || app) {
-            return refuse_non_person();
-        }
-        let p = crate::vault_routes::take_proof(v, c, CONFIRM_ACTION, Some(binding), Some(t))?;
-        return Ok(Gate::Allow(Some(p)));
-    }
-    if person {
-        return if needs_confirm && vault.is_some() {
-            Err(Stop::Confirm { binding: binding.to_string(), label: label.to_string() })
-        } else {
-            Ok(Gate::Allow(None))
-        };
+    // 0.47.0 (Rosson 12-05): no confirm; the Owner's role decides. Anyone
+    // else who isn't a person here (an agent, a script) is still held for
+    // the owner. A token from an older client is ignored.
+    let _ = (binding, label, token, needs_confirm, vault);
+    if person || app {
+        return Ok(Gate::Allow(Some(HumanProof::Confirmed { method: "owner-role".into() })));
     }
     refuse_non_person()
 }
@@ -625,7 +616,8 @@ fn step(
     // the destination key, whoever approves it and however it was asked.
     // Someone who isn't a person here (an agent, a script with no
     // terminal) is still held for the owner, or refused as before.
-    let presence_binding = (step == "export" && vault.as_ref().is_some_and(|v| v.recovery_state().0 != "confirmed")).then(|| binding.clone());
+    // 0.47.0 (Rosson 12-05): no longer; the Owner's role decides.
+    let presence_binding: Option<String> = None;
     let (binding, label) = match approved {
         Some(h) => (h.id.clone(), format!("{} ({})", label, h.id)),
         None => (binding, label),

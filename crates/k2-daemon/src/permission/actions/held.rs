@@ -42,7 +42,7 @@ use std::collections::HashMap;
 use k2_core::app_grace::requests as app_reqs;
 use k2_core::connect_users::Role;
 use k2_core::permission::catalog::{
-    ActionSpec, Area, ConfirmAction, Direction, Expiry, Floor, Grant, NotCardableSpec, ParamFrom, ParamKind,
+    ActionSpec, Area, Direction, Expiry, Floor, Grant, NotCardableSpec, ParamFrom, ParamKind,
     ParamSpec, Proof, SettingsRef, Undo, Wall, WallCoverage, WallMatch, WallMethod, Words,
 };
 use k2_core::sources::spec::SourceStatus;
@@ -603,7 +603,8 @@ pub(crate) static VAULT_MOVE_APPROVE: ActionSpec = ActionSpec {
     floor: Floor::Owner,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    proof: Proof::SettingsConfirm { action: ConfirmAction::VaultMove },
+    // 0.47.0: the Owner's Approve is the decision (Rosson 12-05).
+    proof: Proof::Click,
     // The held step itself waits a day.
     expiry: Expiry { default_secs: crate::migrate_secrets_routes::HELD_TTL_SECS, max_secs: k2_core::permission::catalog::MAX_EXPIRY_SECS },
     words: Words {

@@ -102,10 +102,6 @@ pub mod win_autostart;
 /// search the k5 command line shares with it. Builds everywhere so its
 /// search is tested everywhere.
 pub mod win_cli;
-/// Windows directory junctions (no admin rights): the home move's `.k2`
-/// -> `.k5` link.
-#[cfg(windows)]
-pub mod win_junction;
 /// A workspace's private folder: `.k5`, `.k2`, or an older workspace's `.k2so`.
 pub mod workspace_dir;
 /// K5's takeover marker: its format, K5's writer and a careful reader

@@ -1117,6 +1117,7 @@ fn prepare_cache_dir(i: &ViewInputs) {
                 Ok(m) if m.file_type().is_symlink() => return Err(std::io::Error::other(format!("{} is a link", d.display()))),
                 Ok(_) => {}
                 Err(_) => {
+                    #[cfg_attr(not(unix), allow(unused_mut))]
                     let mut b = std::fs::DirBuilder::new();
                     #[cfg(unix)]
                     {

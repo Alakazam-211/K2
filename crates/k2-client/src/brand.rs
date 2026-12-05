@@ -434,8 +434,8 @@ pub(crate) fn k2_or(k2s: &str, own: impl FnOnce() -> String) -> String {
     }
 }
 
-/// Tests: [`k2_or`] for a value of any type.
-#[cfg(test)]
+/// Tests: [`k2_or`] for a value of any type (its one user, cli_copy's tests, is Unix's).
+#[cfg(all(test, unix))]
 pub(crate) fn k2_or_value<T>(k2s: T, own: impl FnOnce() -> T) -> T {
     if BRAND_ID == "k2" {
         k2s

@@ -15,6 +15,9 @@ export default defineConfig({
   // The handover's renderer half, as in a brand-k2 build (vite.config.ts).
   define: {
     'import.meta.env.VITE_K2_BRIDGE_SERVE': JSON.stringify('1'),
+    // K5's first screen, as in a brand-k5 build (its entry still checks the
+    // brand at run time).
+    'import.meta.env.VITE_K2_BRIDGE_RECEIVE': JSON.stringify('1'),
   },
   resolve: {
     alias: {

@@ -65,10 +65,15 @@ function zenLibDesktopCopy(): Plugin {
  */
 const BRIDGE_SERVE_BRAND = 'k2'
 const bridgeServe = readBrand(brandDir('')).id === BRIDGE_SERVE_BRAND
+/** The receiving half (K5's first screen: Switch from K2 / Start fresh),
+ *  built only for the brand that takes over (Rust's `k2_bridge_receive`). */
+const BRIDGE_RECEIVE_BRAND = 'k5'
+const bridgeReceive = readBrand(brandDir('')).id === BRIDGE_RECEIVE_BRAND
 
 export default defineConfig({
   define: {
     'import.meta.env.VITE_K2_BRIDGE_SERVE': JSON.stringify(bridgeServe ? '1' : '0'),
+    'import.meta.env.VITE_K2_BRIDGE_RECEIVE': JSON.stringify(bridgeReceive ? '1' : '0'),
   },
   // The code viewer's shiki grammars and themes: left-out ones never reach a
   // chunk (src/renderer/lib/shiki-vite-plugin.ts).

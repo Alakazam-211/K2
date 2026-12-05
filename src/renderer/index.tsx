@@ -6,6 +6,7 @@ import { Suspense } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { bridgeBootStatus, K5BridgeScreenLazy } from './lib/k5-bridge/entry'
 import { SWITCH_UNFINISHED_TEXT, switchUnfinished } from './lib/k5-k2-import-apply'
+import { firstScreenWaiting, K5FirstScreenLazy } from './lib/k5-first/entry'
 import { ConnectionGate } from './components/ConnectionGate'
 import { installExternalLinkHandler } from './lib/external-link-handler'
 import { installRandomUUIDPolyfill } from './lib/random-uuid'
@@ -153,11 +154,31 @@ if (roomFrameProbe) {
       renderApp()
     }
   }
+  // K5 (brand k5): beside an idle K2 home, nothing chosen yet, the app
+  // started nothing; its first screen offers Switch from K2 or Start fresh.
+  const First = K5FirstScreenLazy
+  const startOrFirst = (): void => {
+    if (!First) {
+      start()
+      return
+    }
+    void firstScreenWaiting().then((waiting) => {
+      if (!waiting) {
+        start()
+        return
+      }
+      ReactDOM.createRoot(root).render(
+        <Suspense fallback={null}>
+          <First />
+        </Suspense>
+      )
+    })
+  }
   // K5 (brand k5): a switch from K2 this launch didn't finish. The app
   // holds its home and started nothing; the window says only that.
   void switchUnfinished().then((unfinished) => {
     if (!unfinished) {
-      start()
+      startOrFirst()
       return
     }
     ReactDOM.createRoot(root).render(

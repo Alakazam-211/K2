@@ -46,15 +46,48 @@ pub fn uds_eligible(endpoint: &str) -> bool {
         "/cli/workspace/resources",
         "/cli/workspace/resources/add",
         "/cli/workspace/resources/remove",
+        // An agent's own workspace (0.47.0): the daemon pins each to the
+        // session's workspace and refuses another (own_workspace_routes).
+        "/cli/workspace/handle",
+        "/cli/workspace/set",
+        "/cli/workspace/set-handle",
+        "/cli/workspace/set-agent-display-name",
+        "/cli/agent/update",
+        "/cli/agents/create",
+        "/cli/agents/save-agent-md",
+        "/cli/agents/running",
+        "/cli/context/add",
+        "/cli/context/move",
+        "/cli/context/regen",
+        "/cli/context/remove",
+        "/cli/context/set-enabled",
+        "/cli/skills/create",
+        "/cli/skills/remove",
+        "/cli/skills/write-opt-in",
+        "/cli/sessions/label",
+        "/cli/sessions/list-for-workspace",
+        "/cli/sessions/model",
+        "/cli/sessions/main/set",
+        "/cli/wiki/seed",
+        "/cli/wiki/chat",
+        "/cli/wiki/serve",
+        "/cli/wiki/serve/status",
+        "/cli/onboarding/adopt",
+        "/cli/onboarding/skip",
+        "/cli/onboarding/start-fresh",
+        "/cli/mode",
+        "/cli/reserve",
+        "/cli/release",
     ];
-    // Owner-only heartbeat routes, before `/cli/heartbeat/*`.
+    // Owner-only heartbeat routes, before `/cli/heartbeat/*`. (Since
+    // 0.47.0 an agent sets its own workspace's show-sessions: the cell
+    // socket serves /cli/heartbeat/set-show-sessions.)
     const NOT: &[&str] = &[
         "/cli/heartbeat/install-launchd",
         "/cli/heartbeat/uninstall-launchd",
         "/cli/heartbeat/apply-wake-scheduler",
         "/cli/heartbeat/list-all",
         "/cli/heartbeat/fires-list-all",
-        "/cli/heartbeat/set-show-sessions",
     ];
     const UNDER: &[&str] = &[
         "/cli/inbox/",

@@ -92,16 +92,14 @@ fn claude_home(session_id: &SessionId, map_key: Option<&str>) -> PathBuf {
 /// 2026-12-04 (audit 3.1) an agent's passport for a session of its OWN
 /// workspace ([`own_session`]): a session of another workspace stays
 /// refused, a shell harness's too (0.46.13 rollback test: an agent whose
-/// harness is a plain shell must not switch another agent's model). App
-/// guests no.
+/// harness is a plain shell must not switch another agent's model). An
+/// admin agent is an agent here (Rosson 12-05). App guests no.
 pub(crate) fn gate(caller: &Caller) -> Result<(), SidecarError> {
     match caller {
-        Caller::Owner | Caller::Login { .. } | Caller::Agent(_) | Caller::Shell { .. } => Ok(()),
-        Caller::AdminAgent(_) => Err(err(
-            "model_switch_needs_person",
-            403,
-            "only a person switches an agent's model: from the Thread's / menu (/model), or the owner from a terminal",
-        )),
+        // An admin agent is an agent here: its own workspace's sessions only
+        // (own_session); its extra reach is permission switches, never
+        // another agent's model (Rosson 12-05).
+        Caller::Owner | Caller::Login { .. } | Caller::Agent(_) | Caller::AdminAgent(_) | Caller::Shell { .. } => Ok(()),
         Caller::WrongCredential => Err(err(
             "wrong_credential",
             403,
@@ -241,7 +239,7 @@ fn project_of(cwd: &str) -> Option<(String, String)> {
 /// can't name as its own is one 403 (never whether it exists).
 fn own_session(caller: &Caller, session_id: Option<&str>) -> Result<Live, SidecarError> {
     let passport = match caller {
-        Caller::Agent(_) | Caller::Shell { .. } => caller.passport_project().map(str::to_string),
+        Caller::Agent(_) | Caller::AdminAgent(_) | Caller::Shell { .. } => caller.passport_project().map(str::to_string),
         _ => None,
     };
     let Some(own) = passport else { return live_session(session_id) };
@@ -449,6 +447,10 @@ mod tests {
             sandboxed: false,
         });
         assert!(gate(&agent).is_ok());
+        let admin = Caller::AdminAgent(crate::admin_agent::AdminAgentCaller::for_tests("p", "s-admin"));
+        assert!(gate(&admin).is_ok(), "an admin agent switches its own sessions' model like any agent");
+        let e = handle_switch(&admin, &json!({"session_id": "x", "model": "opus"})).unwrap_err();
+        assert_eq!((e.code, e.status), ("own_workspace_only", 403));
         assert_eq!(gate(&Caller::WrongCredential).unwrap_err().code, "wrong_credential");
         assert_eq!(gate(&Caller::Invalid).unwrap_err().code, "forbidden");
         // A session the agent can't name as its own (here: none) is one 403.
@@ -503,6 +505,70 @@ mod tests {
         let e = switched.expect_err("a passport never switches another workspace's session");
         assert_eq!((e.code, e.status), ("own_workspace_only", 403));
         assert_eq!(menu.expect_err("nor reads its menu").code, "own_workspace_only");
+    }
+
+    /// Rosson 12-05: an agent, the admin agent too, switches the model of
+    /// its OWN workspace's sessions; another workspace's session is one 403
+    /// for both (the admin agent's extra reach is permission switches).
+    #[cfg(unix)]
+    #[test]
+    fn an_agent_and_the_admin_agent_reach_their_own_workspaces_sessions_only() {
+        use k2_core::terminal::{DaemonPtyConfig, LabelSource};
+        let _db = k2_core::db::scoped_for_test();
+        let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().expect("tokio");
+        let _enter = rt.enter();
+        let dir = std::env::temp_dir().join(format!("k2-model-own-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).expect("workspace folder");
+        let path = dir.to_string_lossy().to_string();
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            conn.execute(
+                "INSERT INTO projects (id, name, path, handle) VALUES ('w-own', 'own', ?1, 'own-model-ws')",
+                rusqlite::params![path],
+            )
+            .expect("project");
+        }
+        let session = k2_core::test_env::spawn_plain_pty(DaemonPtyConfig {
+            session_id: SessionId::new(),
+            cols: 80,
+            rows: 24,
+            cwd: Some(dir.clone()),
+            program: Some("bash".to_string()),
+            args: vec!["--norc".to_string(), "--noprofile".to_string()],
+            durable_args: None,
+            env: Default::default(),
+            drain_on_exit: true,
+            label: String::new(),
+            label_source: LabelSource::Pty,
+            sandbox: k2_core::terminal::SandboxSpec::Passthrough,
+            cell_uid: None,
+            overlay: None,
+            survive: false,
+            ptyd_meta: None,
+            isolation: None,
+        })
+        .expect("spawn bash");
+        let key = format!("tab-own-{}", uuid::Uuid::new_v4().simple());
+        crate::v2_session_map::register(key.clone(), session.clone());
+        let sid = session.session_id.to_string();
+        let agent = |ws: &str| {
+            Caller::Agent(crate::sidecar_routes::AgentCaller { project_id: ws.into(), map_key: None, args: vec![], sandboxed: false })
+        };
+        let admin = |ws: &str| Caller::AdminAgent(crate::admin_agent::AdminAgentCaller::for_tests(ws, "s-admin"));
+        let own_agent = own_session(&agent("w-own"), Some(&sid)).map(|l| l.cwd);
+        let own_admin = own_session(&admin("w-own"), Some(&sid)).map(|l| l.cwd);
+        let other_agent = own_session(&agent("w-other"), Some(&sid)).map(|l| l.cwd);
+        let other_admin = own_session(&admin("w-other"), Some(&sid)).map(|l| l.cwd);
+        crate::v2_session_map::unregister(&key);
+        session.kill();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(own_agent.expect("an agent reaches its own workspace's session"), path);
+        assert_eq!(own_admin.expect("the admin agent reaches its own workspace's session"), path);
+        let e = other_agent.expect_err("an agent never reaches another workspace's session");
+        assert_eq!((e.code, e.status), ("own_workspace_only", 403));
+        let e = other_admin.expect_err("nor does the admin agent");
+        assert_eq!((e.code, e.status), ("own_workspace_only", 403));
     }
 
     #[test]

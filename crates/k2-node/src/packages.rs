@@ -578,7 +578,7 @@ mod tests {
         let server = tokio::spawn(async move {
             let uid = unsafe { libc::geteuid() };
             for _ in 0..200 {
-                for e in std::fs::read_dir(h2.join(REQUEST_DIR)).unwrap().flatten() {
+                if let Some(e) = std::fs::read_dir(h2.join(REQUEST_DIR)).unwrap().flatten().next() {
                     let req = take_request(&e.path(), uid).unwrap();
                     assert_eq!(req.server, Some(RequestServer { owner: false, fp: "c41f00aa11bb22cc".into() }), "the server rides the request");
                     let res = PkgResult { id: req.id.clone(), ok: true, message: format!("installed {}", req.packages.join(" ")), code: None };

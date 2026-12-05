@@ -276,6 +276,37 @@ ac_ok "the installer signs" "$tmp/setup.exe" "$tmp/setup8.signed" installer "$V8
 if r="$(open_session "$V8" "${MAC_ASSETS[@]}" "$W81" "$W82" --windows --reapprove)"; then pass "a re-approval"; else fail "re-approval" "$r"; fi
 check_in "the setup signed before the re-approval still counts" "$tmp/setup8.signed" 0 "" "$K" sign u2 "$W82" "$V8" raw
 
+echo "== two release Macs: each its own credential on the one app registration =="
+# Rosson 12-05: z3mbpZ and z3mbp both release. Each Mac's _k2sign makes its own key
+# (azure-keygen there); both certificates go on the one registration. Here the second
+# Mac's credential is made the way its azure-keygen makes it, in its own folder.
+MAC2="$tmp/mac2"
+mkdir -p "$MAC2"
+openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days 730 -keyout "$MAC2/azure.key" -out "$MAC2/azure.crt" \
+    -subj "/CN=k2-release-signer mac2" 2>/dev/null
+chmod 600 "$MAC2/azure.key"
+KEYS="$TROOT/var/k2sign/keys"
+before="$(shasum -a 256 "$KEYS/azure.key" "$KEYS/azure.crt")"
+cp "$MAC2/azure.crt" "$SVC/azure-mac2.crt"
+check "with the second Mac's certificate added, this Mac still signs with its own" 0 "ac-selfcheck ok" "$K" ac-selfcheck
+[ "$(shasum -a 256 "$KEYS/azure.key" "$KEYS/azure.crt")" = "$before" ] && pass "this Mac's key and certificate are unchanged" || fail "this Mac's credential changed"
+# The same policy (tenant, client, account, profile) with the other Mac's key: what that
+# Mac's signer does. Swapped in here, then put back.
+mv "$KEYS/azure.key" "$tmp/mac1.key"; mv "$KEYS/azure.crt" "$tmp/mac1.crt"
+cp "$MAC2/azure.key" "$KEYS/azure.key"; cp "$MAC2/azure.crt" "$KEYS/azure.crt"; chmod 600 "$KEYS/azure.key"
+check "the other Mac's credential signs under the same policy" 0 "ac-selfcheck ok" "$K" ac-selfcheck
+rm -f "$KEYS/azure.key" "$KEYS/azure.crt"
+mv "$tmp/mac1.key" "$KEYS/azure.key"; mv "$tmp/mac1.crt" "$KEYS/azure.crt"
+# A lost Mac: its certificate deleted from the registration; the other Mac goes on.
+mv "$SVC/azure-mac2.crt" "$tmp/azure-mac2.crt.removed"
+check "the other Mac's certificate deleted: this Mac still signs" 0 "ac-selfcheck ok" "$K" ac-selfcheck
+mv "$SVC/azure.crt" "$tmp/azure.crt.removed"
+cp "$MAC2/azure.crt" "$SVC/azure-mac2.crt"
+check "this Mac's certificate deleted: its tokens are refused" 3 "could not get an Azure signing token: x5t#S256" "$K" ac-selfcheck
+mv "$tmp/azure.crt.removed" "$SVC/azure.crt"
+rm -f "$SVC/azure-mac2.crt"
+[ "$(shasum -a 256 "$KEYS/azure.key" "$KEYS/azure.crt")" = "$before" ] && pass "and this Mac's credential is its own again, unchanged" || fail "credential not restored"
+
 echo "== the token path =="
 mv "$SVC/azure.crt" "$SVC/azure.crt.real"
 cp "$PKI/tsa.pem" "$SVC/azure.crt"

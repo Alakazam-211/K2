@@ -426,7 +426,8 @@ ac-key)
     step "Forget the cached admin password" sudo -k
     note "Done. Send K2 ~/k2-azure-credential-$KEY.cer and the 'thumbprint' line (both public; no secret leaves this Mac)."
     note "The registration's admin uploads it: App registrations > the signer app > Certificates & secrets > Certificates > Upload certificate."
-    note "Each Mac uploads its own; a lost Mac is removed by deleting its certificate there. Then part 2: sitting.sh ac."
+    note "Both release Macs do this sitting (z3mbpZ --key U2, z3mbp --key U2b), each making its own key; both"
+    note "certificates go on the one registration. A lost Mac is removed by deleting its certificate there. Then part 2: sitting.sh ac."
     [ "$RUN" = 1 ] || how_to_run
     ;;
 ac)

@@ -162,6 +162,9 @@ ac.issuer_prefix = Microsoft ID Verified
 # directory (rossonlonglztek.onmicrosoft.com = the tenant id below). The client is the
 # app registration holding only "Artifact Signing Certificate Profile Signer" on
 # k5-public; it stays empty (so ac.enabled = on is refused) until that exists.
+# Nothing here is per Mac: each release Mac (z3mbpZ with U2, z3mbp with U2b) makes its
+# own certificate credential inside its _k2sign (sitting.sh ac-key), and both are on
+# that one registration. A lost Mac: delete its certificate there; the other goes on.
 ac.endpoint = eus.codesigning.azure.net
 ac.account = lztek-signing
 ac.profile = k5-public

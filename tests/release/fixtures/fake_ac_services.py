@@ -3,7 +3,9 @@
   fake_ac_services.py <dir> <tenant> <client> <file holding the token>
 
 <dir> holds tsa.pem, tsa.key, chain.pem and receives port, requests.log; azure.crt
-in it, when present, is the certificate assertions must verify against.
+and any azure-<name>.crt in it are the app registration's certificate credentials
+(one per release Mac, as Entra holds several): an assertion must name one of them by
+its x5t#S256 and verify against that one.
 
 POST /<tenant>/oauth2/v2.0/token checks the request the way Entra does: grant type,
 scope, client id and, with an assertion, its header, claims and PS256 signature. It
@@ -62,12 +64,15 @@ def check_token_request(path, form, port):
     head, claims = json.loads(unb64(parts[0])), json.loads(unb64(parts[1]))
     if head.get("alg") != "PS256" or head.get("typ") != "JWT":
         raise Wrong("assertion header %r" % head)
-    crt = os.path.join(D, "azure.crt")
-    pem = open(crt).read()
-    der = base64.b64decode("".join(re.search(r"-----BEGIN CERTIFICATE-----(.*?)-----END", pem, re.S).group(1).split()))
-    thumb = base64.urlsafe_b64encode(hashlib.sha256(der).digest()).decode().rstrip("=")
-    if head.get("x5t#S256") != thumb:
-        raise Wrong("x5t#S256 %r is not the uploaded certificate's %r" % (head.get("x5t#S256"), thumb))
+    uploaded = {}
+    for n in sorted(os.listdir(D)):
+        if n == "azure.crt" or (n.startswith("azure-") and n.endswith(".crt")):
+            pem = open(os.path.join(D, n)).read()
+            der = base64.b64decode("".join(re.search(r"-----BEGIN CERTIFICATE-----(.*?)-----END", pem, re.S).group(1).split()))
+            uploaded[base64.urlsafe_b64encode(hashlib.sha256(der).digest()).decode().rstrip("=")] = os.path.join(D, n)
+    crt = uploaded.get(head.get("x5t#S256"))
+    if crt is None:
+        raise Wrong("x5t#S256 %r is not one of the uploaded certificates (%s)" % (head.get("x5t#S256"), ", ".join(sorted(uploaded)) or "none"))
     url = "http://127.0.0.1:%d%s" % (port, path)
     now = time.time()
     if claims.get("aud") != url or claims.get("iss") != CLIENT or claims.get("sub") != CLIENT or not claims.get("jti"):

@@ -239,7 +239,8 @@ sed -n 3p "$x" | sed 's/^trusted comment: //'
     );
     // `curl`: the real one for the shell's calls to the stub daemon; in
     // an install row (a `fixtures` folder) it never reaches a network and
-    // serves each URL from its fixture, or fails as `curl -f` on a 404.
+    // serves each URL from its fixture, or fails as `curl -f` on a 404
+    // (or as its `<fixture>.fail` says: the exit, then curl's stderr).
     let curl = which("curl").expect("a curl for the shell's calls to the stub daemon");
     exe(
         &d.join("curl"),
@@ -253,6 +254,7 @@ sed -n 3p "$x" | sed 's/^trusted comment: //'
     prev=$a
   done
   f='{dir}/fixtures/'"$(printf '%s' "$url" | tr -c 'A-Za-z0-9._-' '_')"
+  if [ -f "$f.fail" ]; then tail -n +2 "$f.fail" >&2; exit "$(head -n 1 "$f.fail")"; fi
   if [ ! -f "$f" ]; then echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; fi
   if [ -n "$out" ]; then cat "$f" > "$out"; else cat "$f"; fi
   exit 0
@@ -2954,6 +2956,236 @@ fn daemon_install_refusals_and_dry_runs_answer_as_the_shell_does() {
     for (c, want) in rows {
         check_install(&r, &c, &want);
     }
+}
+
+// ── brand k5's GitHub fallback (the binary alone) ───────────────────
+//
+// Brand k5 asks dl.k5.dev first and, only when it gives no answer (a
+// connection error, HTTP 404 or 5xx), the same file from the K5 repo's
+// GitHub releases (`k2_client::update_fallback`). The shell has no
+// fallback, so these rows are the binary's own: its calls (the stand-in
+// curl's log) and its words. In every other brand there is no fallback:
+// the same rows ask only the brand's own feed and print what they always
+// printed.
+
+/// The version the rows' releases name: a K5 one in brand k5, where the
+/// fallback is; in every other brand the fixtures' K2 release (brand k2
+/// refuses a manifest at 0.47.0 or above as another product's).
+const FB_VERSION: &str = if k2_client::update_fallback::ENABLED { "0.47.1" } else { FIX_VERSION };
+
+/// The fallback of `url` in brand k5 (whatever this build's brand).
+fn k5_fallback_of(url: &str) -> String {
+    k2_client::update_fallback::fallback_for(url).unwrap_or_else(|| {
+        let f = k2_client::update_fallback::Feeds {
+            app_feed: k2_client::brand::APP_FEED_URL,
+            daemon_feed: k2_client::brand::DAEMON_FEED_URL,
+            downloads: k2_client::brand::RELEASE_DOWNLOAD_BASE,
+            repo: k2_client::brand::RELEASE_REPO,
+        };
+        k2_client::update_fallback::fallback_for_with(&f, url)
+            .unwrap_or_else(|| format!("https://github.com/no-fallback-for/{}", fixture_name(url)))
+    })
+}
+
+/// The good release's manifest served only at `at`, naming `version`.
+fn publish_manifest_at(r: &Rig, at: &str, version: &'static str) {
+    publish(
+        r,
+        &Release {
+            at: at.to_string(),
+            version,
+            tc_version: version,
+            ..Release::good()
+        },
+    );
+}
+
+/// `url` fails as curl does: exit `rc`, `err` on stderr.
+fn fail_as(r: &Rig, url: &str, rc: i32, err: &str) {
+    std::fs::write(
+        fixtures(r).join(format!("{}.fail", fixture_name(url))),
+        format!("{rc}\n{err}\n"),
+    )
+    .unwrap();
+}
+
+/// dl.k5.dev answers the newest manifest; GitHub serves one too.
+fn fx_fb_dl_answers(r: &Rig) {
+    install_base(r);
+    publish_manifest_at(r, &k5_fallback_of(k2_client::brand::DAEMON_FEED_URL), FB_VERSION);
+    publish_manifest_at(r, k2_client::brand::DAEMON_FEED_URL, FB_VERSION);
+}
+
+/// No manifest on dl.k5.dev (404); a K5 release's on GitHub.
+fn fx_fb_dl_404(r: &Rig) {
+    install_base(r);
+    publish_manifest_at(r, &k5_fallback_of(k2_client::brand::DAEMON_FEED_URL), FB_VERSION);
+}
+
+/// dl.k5.dev answers 503; a K5 release's manifest on GitHub.
+fn fx_fb_dl_503(r: &Rig) {
+    fx_fb_dl_404(r);
+    fail_as(
+        r,
+        k2_client::brand::DAEMON_FEED_URL,
+        22,
+        "curl: (22) The requested URL returned error: 503",
+    );
+}
+
+/// dl.k5.dev can't be reached; a K5 release's manifest on GitHub.
+fn fx_fb_dl_down(r: &Rig) {
+    fx_fb_dl_404(r);
+    fail_as(
+        r,
+        k2_client::brand::DAEMON_FEED_URL,
+        7,
+        "curl: (7) Failed to connect to dl.k5.dev port 443",
+    );
+}
+
+/// dl.k5.dev answers 403 (an answer): GitHub serves a manifest too.
+fn fx_fb_dl_403(r: &Rig) {
+    fx_fb_dl_404(r);
+    fail_as(
+        r,
+        k2_client::brand::DAEMON_FEED_URL,
+        22,
+        "curl: (22) The requested URL returned error: 403",
+    );
+}
+
+/// No manifest on dl.k5.dev; GitHub's names a K2 release (0.46.9).
+fn fx_fb_github_k2_release(r: &Rig) {
+    install_base(r);
+    publish_manifest_at(r, &k5_fallback_of(k2_client::brand::DAEMON_FEED_URL), FIX_VERSION);
+}
+
+/// Nothing on either.
+fn fx_fb_nowhere(r: &Rig) {
+    install_base(r);
+}
+
+/// The release on dl.k5.dev with a signature no update key made; the
+/// same files on GitHub too.
+fn fx_fb_dl_bad_sig(r: &Rig) {
+    install_base(r);
+    let bad = Release {
+        at: k2_client::brand::DAEMON_FEED_URL.to_string(),
+        line2: "RUQnot-an-update-key".into(),
+        ..Release::good()
+    };
+    publish(r, &bad);
+    let asset = asset_url("linux-x86_64");
+    for u in [asset.clone(), format!("{asset}.sig2")] {
+        serve(r, &k5_fallback_of(&u), "from github");
+    }
+    serve(r, &k5_fallback_of(k2_client::brand::DAEMON_FEED_URL), "{}");
+}
+
+/// The binary's run of `c`: exit, stdout, stderr and the stand-ins' calls.
+fn binary_install(r: &Rig, c: &Case) -> (Option<i32>, String, String, Vec<String>) {
+    let run = side_case(r, c, true);
+    let (out, _) = r.binary(&run, false);
+    let calls = install_calls(r, c.name);
+    assert_no_scratch(r, c.name);
+    (out.code, mask_tmp(r, &out.stdout), mask_tmp(r, &out.stderr), calls)
+}
+
+#[test]
+fn daemon_install_falls_back_to_github_only_in_brand_k5_and_only_on_no_answer() {
+    let r = rig("install-fallback");
+    let enabled = k2_client::update_fallback::ENABLED;
+    let feed = k2_client::brand::DAEMON_FEED_URL;
+    let gh_feed = k5_fallback_of(feed);
+    let dl = fetch(feed);
+    let gh = fetch_into(&gh_feed, "{manifest}");
+    // A fallback fetch is one hop of GitHub's guarded curl.
+    assert!(gh.starts_with("curl --no-location --proto =https -fsS -o "), "{gh}");
+    let dry = |name: &'static str, setup: fn(&Rig), code: i32| {
+        case(name, &["install", "--dry-run", "--no-service"], &[], vec![], setup, code, 0)
+    };
+
+    // dl.k5.dev answers: GitHub is never asked, in any brand.
+    let (code, stdout, _, calls) = binary_install(&r, &dry("fb: dl answers", fx_fb_dl_answers, 0));
+    assert_eq!(code, Some(0), "{stdout}");
+    assert!(stdout.contains(&format!("  manifest ver:   {FB_VERSION}\n")), "{stdout}");
+    assert_eq!(calls, vec![dl.clone()]);
+
+    // No answer from dl.k5.dev: brand k5 asks GitHub and uses its manifest;
+    // every other brand fails as before.
+    for (name, setup, said) in [
+        ("fb: dl 404", fx_fb_dl_404 as fn(&Rig), "curl: (22) The requested URL returned error: 404\n"),
+        ("fb: dl 503", fx_fb_dl_503, "curl: (22) The requested URL returned error: 503\n"),
+        ("fb: dl unreachable", fx_fb_dl_down, "curl: (7) Failed to connect to dl.k5.dev port 443\n"),
+    ] {
+        let (code, stdout, stderr, calls) = binary_install(&r, &dry(name, setup, if enabled { 0 } else { 1 }));
+        if enabled {
+            assert_eq!(code, Some(0), "{name}: {stdout}{stderr}");
+            assert!(stdout.contains(&format!("  manifest ver:   {FB_VERSION}\n")), "{name}: {stdout}");
+            assert_eq!(calls, vec![dl.clone(), gh.clone()], "{name}");
+            assert!(stderr.contains("trying the github fallback"), "{name}: {stderr}");
+        } else {
+            assert_eq!(code, Some(1), "{name}");
+            assert_eq!(stdout, "", "{name}");
+            assert_eq!(stderr, format!("{said}Failed to fetch daemon manifest: {feed}\n"), "{name}");
+            assert_eq!(calls, vec![dl.clone()], "{name}");
+        }
+    }
+
+    // An answer from dl.k5.dev (403) is never a reason to ask GitHub.
+    let (code, stdout, stderr, calls) = binary_install(&r, &dry("fb: dl 403", fx_fb_dl_403, 1));
+    assert_eq!(code, Some(1));
+    assert_eq!(stdout, "");
+    assert_eq!(
+        stderr,
+        format!("curl: (22) The requested URL returned error: 403\nFailed to fetch daemon manifest: {feed}\n")
+    );
+    assert_eq!(calls, vec![dl.clone()]);
+
+    // A manifest from GitHub naming a K2 release is refused before
+    // anything in it is used.
+    let (code, stdout, stderr, calls) = binary_install(&r, &dry("fb: github names K2", fx_fb_github_k2_release, 1));
+    assert_eq!(code, Some(1));
+    assert_eq!(stdout, "", "nothing of it is shown");
+    if enabled {
+        assert!(
+            stderr.ends_with(&format!(
+                "Error: the GitHub fallback names version {FIX_VERSION}, below 0.47.0: that is a K2 release, never taken as an update\nFailed to fetch daemon manifest: {feed}\n"
+            )),
+            "{stderr}"
+        );
+        assert_eq!(calls, vec![dl.clone(), gh.clone()]);
+    } else {
+        assert_eq!(calls, vec![dl.clone()]);
+    }
+
+    // Neither answers: one Error line naming both (brand k5).
+    let (code, _, stderr, calls) = binary_install(&r, &dry("fb: nowhere", fx_fb_nowhere, 1));
+    assert_eq!(code, Some(1));
+    if enabled {
+        assert!(
+            stderr.ends_with(&format!(
+                "Error: {feed} (curl exit 22: The requested URL returned error: 404); the github fallback {gh_feed} failed too: {gh_feed} (curl exit 22: The requested URL returned error: 404)\nFailed to fetch daemon manifest: {feed}\n"
+            )),
+            "{stderr}"
+        );
+        assert_eq!(calls, vec![dl.clone(), gh.clone()]);
+    } else {
+        assert_eq!(
+            stderr,
+            format!("curl: (22) The requested URL returned error: 404\nFailed to fetch daemon manifest: {feed}\n")
+        );
+        assert_eq!(calls, vec![dl.clone()]);
+    }
+
+    // A bad signature from dl.k5.dev is refused, and GitHub never asked.
+    let c = case("fb: dl's signature is bad", &["install", "--no-service"], &[], vec![], fx_fb_dl_bad_sig, 1, 0);
+    let (code, _, stderr, calls) = binary_install(&r, &c);
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(stderr.contains("MINISIGN VERIFICATION FAILED for "), "{stderr}");
+    assert!(calls.iter().all(|l| !l.contains("https://github.com/")), "{calls:?}");
+    assert!(installed(&r).is_empty(), "nothing installed: {:?}", installed(&r));
 }
 
 /// A release served, and a port but no token.

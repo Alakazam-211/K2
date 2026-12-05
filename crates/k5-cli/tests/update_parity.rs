@@ -1562,3 +1562,176 @@ fn the_stub_curl_answers_for_github() {
         .join("curl")
         .is_file());
 }
+
+// ── brand k5's GitHub fallback for the feed (the binary alone) ───────
+//
+// Brand k5 reads its app feed on dl.k5.dev and, only when that gives no
+// answer (a connection error, HTTP 404 or 5xx), the same latest.json from
+// the K5 repo's GitHub releases (`k2_client::update_fallback`), which must
+// then name a K5 version before its tag is shown. The shell has no
+// fallback, so these rows are the binary's own. Every other brand has no
+// fallback: its feed alone, its words as before.
+
+/// A rig whose stub curl answers the brand's feed from `FB_DL_*` and any
+/// GitHub URL from `FB_GH_*` (`_RC` its exit, `_ERR` its stderr, `_BODY`
+/// into `-o`), and logs each URL it is asked.
+fn fallback_rig(tag: &str) -> Rig {
+    let mut rig = Rig::new(VERB, tag);
+    rig.brand_words = true;
+    let shim = rig.dir.join("shim-fallback");
+    std::fs::create_dir_all(&shim).unwrap();
+    let log = rig.dir.join("fallback-calls.log");
+    let script = format!(
+        r#"#!/bin/sh
+url=""; out=""; prev=""
+for a in "$@"; do
+    case "$a" in https://*) url="$a" ;; esac
+    if [ "$prev" = "-o" ]; then out="$a"; fi
+    prev="$a"
+done
+printf '%s\n' "$url" >> '{log}'
+case "$url" in
+    https://github.com/*|https://api.github.com/*) rc="${{FB_GH_RC:-0}}"; err="${{FB_GH_ERR-}}"; body="${{FB_GH_BODY-}}" ;;
+    *) rc="${{FB_DL_RC:-0}}"; err="${{FB_DL_ERR-}}"; body="${{FB_DL_BODY-}}" ;;
+esac
+if [ -n "$err" ]; then printf '%s\n' "$err" >&2; fi
+if [ "$rc" = 0 ] && [ -n "$out" ]; then printf '%s' "$body" > "$out"; fi
+exit "$rc"
+"#,
+        log = log.display()
+    );
+    let curl = shim.join("curl");
+    std::fs::write(&curl, script).unwrap();
+    std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+    rig.path_first = Some(shim);
+    rig.tool_log = Some(log);
+    rig
+}
+
+fn fb_env(pairs: &[(&'static str, &str)]) -> Vec<(&'static str, String)> {
+    pairs.iter().map(|(k, v)| (*k, v.to_string())).collect()
+}
+
+#[test]
+fn app_and_list_fall_back_to_github_only_in_brand_k5_and_only_on_no_answer() {
+    let rig = fallback_rig("fallback");
+    let enabled = k2_client::update_fallback::ENABLED;
+    let feed = update::LATEST_URL;
+    let mapped = k2_client::update_fallback::fallback_for(feed);
+    assert_eq!(mapped.is_some(), enabled, "{feed}");
+    let calls = |rig: &Rig| -> Vec<String> { rig.take_tool_log().lines().map(str::to_string).collect() };
+    const APP: &[&str] = &["--app"];
+    const LIST: &[&str] = &["--list"];
+    let k5_body = r#"{"version":"0.47.2"}"#;
+
+    // The feed answers: GitHub's fallback is never asked, in any brand.
+    for form in [APP, LIST] {
+        // Brand k2's answer is GitHub's API: an object for the newest, a
+        // list for --list.
+        let dl_body = match (update::OURS, form == LIST) {
+            (false, _) => k5_body,
+            (true, false) => r#"{"tag_name":"v0.46.12"}"#,
+            (true, true) => r#"[{"tag_name":"v0.46.12"}]"#,
+        };
+        let env = fb_env(&[("FB_DL_BODY", dl_body), ("FB_GH_BODY", dl_body)]);
+        let c = with(env, case("fb: the feed answers", form, &[], vec![], owner_and_port, 0, 0));
+        let (out, _) = rig.binary(&c, false);
+        assert_eq!(out.code, Some(0), "{form:?}: {out:?}");
+        assert_eq!(calls(&rig), vec![feed.to_string()], "{form:?}");
+    }
+    let Some(gh_feed) = mapped else {
+        // Every other brand: a feed that doesn't answer is the old error,
+        // and nothing else is asked.
+        let env = fb_env(&[("FB_GH_RC", "22"), ("FB_GH_ERR", "curl: (22) The requested URL returned error: 404")]);
+        let c = with(env, case("fb: no fallback", APP, &[], vec![], owner_and_port, 1, 0));
+        let (out, _) = rig.binary(&c, false);
+        assert_eq!(out.code, Some(1), "{out:?}");
+        assert_eq!(
+            out.stderr,
+            format!(
+                "{}\n",
+                String::from_utf8_lossy(&update::unreachable_line(feed, 22, b"The requested URL returned error: 404"))
+            )
+        );
+        assert_eq!(calls(&rig), vec![feed.to_string()]);
+        return;
+    };
+
+    // No answer from dl.k5.dev: GitHub's latest.json, its K5 tag shown.
+    for (name, rc, err) in [
+        ("fb: dl 404", "22", "curl: (22) The requested URL returned error: 404"),
+        ("fb: dl 500", "22", "curl: (22) The requested URL returned error: 500"),
+        ("fb: dl 503", "22", "curl: (22) The requested URL returned error: 503"),
+        ("fb: dl unreachable", "7", "curl: (7) Failed to connect to dl.k5.dev port 443"),
+        ("fb: dl timed out", "28", "curl: (28) Operation timed out"),
+    ] {
+        for (form, shown) in [(APP, "  Latest:  v0.47.2\n"), (LIST, "  v0.47.2\n")] {
+            let env = fb_env(&[("FB_DL_RC", rc), ("FB_DL_ERR", err), ("FB_GH_BODY", k5_body)]);
+            let c = with(env, case(name, form, &[], vec![], owner_and_port, 0, 0));
+            let (out, _) = rig.binary(&c, false);
+            assert_eq!(out.code, Some(0), "{name} {form:?}: {out:?}");
+            assert!(out.stdout.contains(shown), "{name} {form:?}: {out:?}");
+            assert!(!out.stderr.contains(err), "{name}: dl's error isn't shown when GitHub answered: {out:?}");
+            assert_eq!(calls(&rig), vec![feed.to_string(), gh_feed.clone()], "{name} {form:?}");
+        }
+    }
+
+    // An answer from dl.k5.dev (403) is never a reason to ask GitHub: the
+    // words are what they were.
+    let env = fb_env(&[
+        ("FB_DL_RC", "22"),
+        ("FB_DL_ERR", "curl: (22) The requested URL returned error: 403"),
+        ("FB_GH_BODY", k5_body),
+    ]);
+    let c = with(env, case("fb: dl 403", APP, &[], vec![], owner_and_port, 1, 0));
+    let (out, _) = rig.binary(&c, false);
+    assert_eq!(out.code, Some(1), "{out:?}");
+    assert_eq!(
+        out.stderr,
+        format!(
+            "{}\n",
+            String::from_utf8_lossy(&update::unreachable_line(feed, 22, b"The requested URL returned error: 403"))
+        )
+    );
+    assert_eq!(calls(&rig), vec![feed.to_string()]);
+
+    // GitHub's latest.json naming a K2 release is refused before its tag
+    // is shown.
+    for form in [APP, LIST] {
+        let env = fb_env(&[
+            ("FB_DL_RC", "22"),
+            ("FB_DL_ERR", "curl: (22) The requested URL returned error: 404"),
+            ("FB_GH_BODY", r#"{"version":"0.46.20"}"#),
+        ]);
+        let c = with(env, case("fb: github names K2", form, &[], vec![], owner_and_port, 1, 0));
+        let (out, _) = rig.binary(&c, false);
+        assert_eq!(out.code, Some(1), "{form:?}: {out:?}");
+        assert!(!out.stdout.contains("0.46.20"), "{form:?}: the tag is never shown: {out:?}");
+        assert!(
+            out.stderr.ends_with(
+                "Error: the GitHub fallback names version v0.46.20, below 0.47.0: that is a K2 release, never taken as an update\n"
+            ),
+            "{form:?}: {out:?}"
+        );
+        assert_eq!(calls(&rig), vec![feed.to_string(), gh_feed.clone()], "{form:?}");
+    }
+
+    // Neither answers: one Error line naming both.
+    let env = fb_env(&[
+        ("FB_DL_RC", "22"),
+        ("FB_DL_ERR", "curl: (22) The requested URL returned error: 502"),
+        ("FB_GH_RC", "22"),
+        ("FB_GH_ERR", "curl: (22) The requested URL returned error: 404"),
+    ]);
+    let c = with(env, case("fb: nowhere", APP, &[], vec![], owner_and_port, 1, 0));
+    let (out, _) = rig.binary(&c, false);
+    assert_eq!(out.code, Some(1), "{out:?}");
+    let host = update::asked(feed);
+    assert!(
+        out.stderr.ends_with(&format!(
+            "Error: couldn't reach {host} (curl exit 22: The requested URL returned error: 502); the github fallback {gh_feed} failed too: couldn't reach github.com (curl exit 22: The requested URL returned error: 404)\n"
+        )),
+        "{out:?}"
+    );
+    assert_eq!(calls(&rig), vec![feed.to_string(), gh_feed.clone()]);
+}

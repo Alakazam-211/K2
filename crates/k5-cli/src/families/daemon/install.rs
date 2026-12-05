@@ -462,8 +462,6 @@ pub(crate) fn fetch_mapped(
         a.extend(update::CURL_WRITE_OUT.iter().map(|s| s.to_string()));
         a
     };
-    let primary_rule = |hops: usize, next: &[u8]| update::refusal(hops, next);
-    let fallback_rule = |hops: usize, next: &[u8]| fallback::fallback_refusal(hops, next);
     let attempt = |u: &str, primary: bool| -> Result<(), fallback::Attempt> {
         let got = if primary && !update::github_url_ok(u.as_bytes()) {
             // `curl -fsSL <url> -o <file>`, as `_daemon_fetch` runs it.
@@ -473,7 +471,7 @@ pub(crate) fn fetch_mapped(
             let args = hop_args(file);
             let before: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
             let rule: &dyn Fn(usize, &[u8]) -> Option<String> =
-                if primary { &primary_rule } else { &fallback_rule };
+                if primary { &update::refusal } else { &fallback::fallback_refusal };
             fallback::hop_get(curl, &before, u, &[], Some(rule))
         };
         got.map_err(|f| {

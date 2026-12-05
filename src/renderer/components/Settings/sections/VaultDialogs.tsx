@@ -16,13 +16,13 @@
 
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { Button, Callout, Input, Radio, Spinner, Surface, Textarea } from '@/components/ui'
-import { daemonErrorText } from '@/lib/daemon-error'
+import { daemonErrorOf, daemonErrorText } from '@/lib/daemon-error'
 import { useProjectsStore } from '@/stores/projects'
 import { siteLabel } from '@/components/SessionView/SecretCard'
 import { SettingDropdown, SETTING_ROW_HINT, SETTING_ROW_LABEL } from '../controls/SettingControls'
 import { AccessSheet as Sheet, CopyLine, DIALOG_FIELD as FIELD, DIALOG_LABEL as LABEL, DIALOG_MUTED as MUTED, FailedNote, Field } from './AccessDialogs'
 import { confirmPasswordLabel, LoginUsernameField, readConfirmIdentity, type ConfirmIdentity } from './confirm-password-ui'
-import { fromBase64, toBase64, vaultApi, type VaultAuditRow, type VaultPreset, type VaultRecoveryChallenge, type VaultSecret } from './vault-api'
+import { fromBase64, ONLY_AN_OWNER, toBase64, vaultApi, type VaultSetupForm, type VaultAuditRow, type VaultPreset, type VaultRecoveryChallenge, type VaultSecret } from './vault-api'
 import {
   ADD_KINDS,
   actorWords,
@@ -1401,37 +1401,87 @@ function WordField({ n, value, onChange, autoFocus, disabled }: { n: number; val
 
 // ── Vault password (first set-up) ───────────────────────────────────
 
-/** Set up the vault password (0.47.0): your sign-in is enough, no confirm
- *  and no terminal; it never stands in for a confirm (those take your own
- *  sign-in password). Ten characters or more, typed twice. */
-export function VaultPasswordDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }): React.JSX.Element {
+/** Set up (or change) the vault password (0.47.0, Rosson 12-05): an Owner
+ *  only, in one form and one submit: the new vault password (twice) and
+ *  the Owner's own sign-in password. No confirm sheet, no Touch ID step,
+ *  never the vault password as the check. On a brand-new server with no
+ *  Owner login the same form asks for a name and the sign-in password
+ *  again: the server makes that Owner login in the same step. */
+export function VaultPasswordDialog({
+  onClose,
+  onSaved,
+  changing = false,
+  setupForm,
+}: {
+  onClose: () => void
+  onSaved: (ownerLoginCreated?: string) => void
+  changing?: boolean
+  /** The server's `setupForm` (vault/status): the right form up front. */
+  setupForm?: VaultSetupForm
+}): React.JSX.Element {
   const formId = useId()
   const firstId = useId()
   const againId = useId()
+  const ownId = useId()
+  const ownAgainId = useId()
+  const nameId = useId()
   const [first, setFirst] = useState('')
   const [again, setAgain] = useState('')
+  const [own, setOwn] = useState('')
+  const [ownAgain, setOwnAgain] = useState('')
+  const logins = setupForm?.ownerLogins
+  const [name, setName] = useState('')
+  // What the form needs beyond the two passwords: nothing (one Owner login,
+  // or the signed-in Owner), the first Owner login's name (a brand-new
+  // server), or which Owner login (several). From the server's
+  // `setupForm` up front; an older daemon says so by error code instead.
+  const [needs, setNeeds] = useState<'none' | 'new-owner' | 'which-owner'>(() =>
+    !logins ? 'none' : logins.length === 0 ? 'new-owner' : logins.length > 1 ? 'which-owner' : 'none',
+  )
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
+  const [onlyOwner, setOnlyOwner] = useState(setupForm?.mayAnswer === false)
   const mismatch = again !== '' && first !== again
-  const ready = first.length >= 10 && first === again
+  const ownMismatch = needs === 'new-owner' && ownAgain !== '' && own !== ownAgain
+  const ready =
+    first.length >= 10 &&
+    first === again &&
+    own !== '' &&
+    (needs === 'none' || name.trim() !== '') &&
+    (needs !== 'new-owner' || own === ownAgain)
   const save = async (): Promise<void> => {
     if (!ready || busy) return
     setBusy(true)
     setProblem(null)
     try {
-      await vaultApi.setPassword(first)
+      const r = await vaultApi.setPassword({ password: first, ownerPassword: own, ...(needs === 'none' ? {} : { ownerLogin: name.trim() }) })
       setFirst('')
       setAgain('')
-      onSaved()
+      setOwn('')
+      setOwnAgain('')
+      onSaved(r.ownerLoginCreated)
     } catch (e) {
-      setProblem(daemonErrorText(e))
+      const code = daemonErrorOf(e)?.code
+      if (code === 'owner_login_needed') {
+        setNeeds('new-owner')
+        return
+      }
+      if (code === 'owner_login_required') {
+        setNeeds('which-owner')
+        return
+      }
+      if (code === 'owner_only') {
+        setOnlyOwner(true)
+        return
+      }
+      setProblem(code === 'confirm_failed' ? 'That isn’t your sign-in password.' : daemonErrorText(e))
     } finally {
       setBusy(false)
     }
   }
   return (
     <Sheet
-      title="Set up a vault password"
+      title={changing ? 'Change the vault password' : 'Set up a vault password'}
       onClose={onClose}
       busy={busy}
       testId="vault-password-setup"
@@ -1440,7 +1490,7 @@ export function VaultPasswordDialog({ onClose, onSaved }: { onClose: () => void;
           <Button variant="ghost" size="md" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} variant="accent" size="md" disabled={!ready || busy} data-testid="vault-password-save">
+          <Button type="submit" form={formId} variant="accent" size="md" disabled={!ready || busy || onlyOwner} data-testid="vault-password-save">
             Save
           </Button>
         </>
@@ -1454,12 +1504,90 @@ export function VaultPasswordDialog({ onClose, onSaved }: { onClose: () => void;
           void save()
         }}
       >
-        <Field label="Vault password" htmlFor={firstId} hint="10 characters or more.">
-          <Input id={firstId} type="password" autoComplete="new-password" className={FIELD} value={first} onChange={(e) => setFirst(e.target.value)} autoFocus />
+        {onlyOwner ? (
+          <p role="alert" data-testid="vault-password-owner-only" className="type-hint text-[var(--color-text-secondary)]">
+            {setupForm?.why || ONLY_AN_OWNER}
+          </p>
+        ) : null}
+        <Field label={changing ? 'New vault password' : 'Vault password'} htmlFor={firstId} hint="10 characters or more.">
+          <Input
+            id={firstId}
+            type="password"
+            autoComplete="new-password"
+            className={FIELD}
+            value={first}
+            onChange={(e) => setFirst(e.target.value)}
+            autoFocus
+            data-testid="vault-password-new"
+          />
         </Field>
         <Field label="Again" htmlFor={againId} problem={mismatch ? 'The two don’t match.' : undefined}>
-          <Input id={againId} type="password" autoComplete="new-password" className={FIELD} value={again} onChange={(e) => setAgain(e.target.value)} />
+          <Input
+            id={againId}
+            type="password"
+            autoComplete="new-password"
+            className={FIELD}
+            value={again}
+            onChange={(e) => setAgain(e.target.value)}
+            data-testid="vault-password-again"
+          />
         </Field>
+        {needs === 'new-owner' ? (
+          <p data-testid="vault-password-new-owner" className="type-hint text-[var(--color-text-secondary)]">
+            This server has no Owner login yet: these become yours.
+          </p>
+        ) : null}
+        {needs === 'which-owner' && logins && logins.length > 1 ? (
+          <fieldset className="space-y-1.5" data-testid="vault-password-owner-pick">
+            <legend className={LABEL}>Your Owner login</legend>
+            {logins.map((l) => (
+              <label key={l} className="flex items-center gap-2 type-row">
+                <Radio name="vault-password-owner" checked={name === l} onChange={() => setName(l)} aria-label={l} />
+                {l}
+              </label>
+            ))}
+          </fieldset>
+        ) : needs !== 'none' ? (
+          <Field label={needs === 'new-owner' ? 'Your name' : 'Your Owner login'} htmlFor={nameId}>
+            <Input
+              id={nameId}
+              autoComplete="username"
+              spellCheck={false}
+              className={FIELD}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              data-testid="vault-password-owner-login"
+            />
+          </Field>
+        ) : null}
+        <Field
+          label={needs === 'none' && logins && logins.length === 1 ? `Your sign-in password for ${logins[0]}` : 'Your sign-in password'}
+          htmlFor={ownId}
+          hint="Your own Owner password, not the vault password."
+        >
+          <Input
+            id={ownId}
+            type="password"
+            autoComplete={needs === 'new-owner' ? 'new-password' : 'current-password'}
+            className={FIELD}
+            value={own}
+            onChange={(e) => setOwn(e.target.value)}
+            data-testid="vault-password-own"
+          />
+        </Field>
+        {needs === 'new-owner' ? (
+          <Field label="Your sign-in password, again" htmlFor={ownAgainId} problem={ownMismatch ? 'The two don’t match.' : undefined}>
+            <Input
+              id={ownAgainId}
+              type="password"
+              autoComplete="new-password"
+              className={FIELD}
+              value={ownAgain}
+              onChange={(e) => setOwnAgain(e.target.value)}
+              data-testid="vault-password-own-again"
+            />
+          </Field>
+        ) : null}
         {problem ? <FailedNote what="Couldn’t set the vault password." detail={problem} next="Nothing changed. Try again." /> : null}
       </form>
     </Sheet>

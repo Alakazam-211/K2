@@ -24,6 +24,7 @@ live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
 ### Confirms
 - Fewer password prompts: everyday settings just change, and the few that still ask use your own password, not the vault password.
+- Only an Owner sets up the vault: type your own sign-in password next to the new vault password, in one form (on a new server, the same form makes your Owner login).
 
 ### Fixes
 - Dragging to pan or move in a live drawing no longer stops when others edit it at the same time.

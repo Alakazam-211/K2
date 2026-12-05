@@ -656,6 +656,200 @@ describe('VaultSection', () => {
   })
 })
 
+// 0.47.0 (Rosson 12-05): only an Owner sets up the vault, in one form: the
+// new vault password and the Owner's own sign-in password, one submit.
+describe('vault password set-up: one form, an Owner only', () => {
+  const NOT_SET: VaultStatus = { ...STATUS, confirmPassword: false }
+  const pwPosts = () => posts.filter((p) => p.route === 'vault/confirm-password/set')
+  const confirmPosts = () => posts.filter((p) => p.route.startsWith('vault/confirm/'))
+  /** A daemon refusal as daemon-cli throws it (the JSON error body). */
+  const refusal = (code: string, hint: string): Error => new Error(JSON.stringify({ error: { code, hint } }))
+
+  async function openForm(status: VaultStatus = NOT_SET): Promise<HTMLElement> {
+    daemonCliGet.mockImplementation(async (_scope: unknown, route: string, params?: Record<string, unknown>) => {
+      if (route === 'vault/status') return status
+      if (route === 'vault/list') return params?.system ? { secrets: [] } : { secrets: userRows }
+      if (route === 'vault/presets') return { presets: [] }
+      if (route === 'vault/requests') return { requests: [] }
+      throw new Error(`unexpected GET ${route}`)
+    })
+    await renderPage()
+    fireEvent.click(await screen.findByTestId('vault-password-set-up'))
+    return screen.getByTestId('vault-password-setup')
+  }
+
+  function fill(form: HTMLElement, vault: string, own: string): void {
+    fireEvent.change(within(form).getByTestId('vault-password-new'), { target: { value: vault } })
+    fireEvent.change(within(form).getByTestId('vault-password-again'), { target: { value: vault } })
+    fireEvent.change(within(form).getByTestId('vault-password-own'), { target: { value: own } })
+  }
+
+  it('posts the vault password and the Owner’s own password once, and never a vault/confirm step', async () => {
+    role.state = { kind: 'known', role: 'owner' }
+    const form = await openForm()
+    const save = within(form).getByTestId('vault-password-save') as HTMLButtonElement
+    fireEvent.change(within(form).getByTestId('vault-password-new'), { target: { value: 'correct horse battery' } })
+    fireEvent.change(within(form).getByTestId('vault-password-again'), { target: { value: 'correct horse battery' } })
+    expect(save.disabled).toBe(true)
+    fireEvent.change(within(form).getByTestId('vault-password-own'), { target: { value: 'my own sign-in' } })
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(screen.queryByTestId('vault-password-setup')).toBeNull())
+    expect(pwPosts()).toEqual([{ route: 'vault/confirm-password/set', body: { password: 'correct horse battery', ownerPassword: 'my own sign-in' } }])
+    expect(confirmPosts()).toEqual([])
+    expect(screen.getByTestId('vault-notice').textContent).toContain('Vault password set.')
+  })
+
+  it('a wrong sign-in password says so and keeps the form', async () => {
+    postHandler = (route) => {
+      if (route === 'vault/confirm-password/set') throw refusal('confirm_failed', 'wrong password')
+      return { ok: true }
+    }
+    const form = await openForm()
+    fill(form, 'correct horse battery', 'not mine')
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    await waitFor(() => expect(form.textContent).toContain('That isn’t your sign-in password'))
+    expect(form.textContent).toContain('Couldn’t set the vault password.')
+    expect(screen.getByTestId('vault-password-setup')).toBeTruthy()
+    expect(confirmPosts()).toEqual([])
+  })
+
+  it('a brand-new server asks for a name in the same form and makes the Owner login', async () => {
+    let calls = 0
+    postHandler = (route, body) => {
+      if (route !== 'vault/confirm-password/set') return { ok: true }
+      calls += 1
+      if (!body.ownerLogin) throw refusal('owner_login_needed', 'this server has no Owner login yet')
+      return { ok: true, ownerLoginCreated: 'rosa' }
+    }
+    const form = await openForm()
+    fill(form, 'correct horse battery', 'rosas own pw')
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    await within(form).findByTestId('vault-password-new-owner')
+    expect(within(form).getByTestId('vault-password-new-owner').textContent).toBe('This server has no Owner login yet: these become yours.')
+    const save = within(form).getByTestId('vault-password-save') as HTMLButtonElement
+    fireEvent.change(within(form).getByTestId('vault-password-owner-login'), { target: { value: 'rosa' } })
+    expect(save.disabled).toBe(true)
+    fireEvent.change(within(form).getByTestId('vault-password-own-again'), { target: { value: 'rosas own pw' } })
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(screen.queryByTestId('vault-password-setup')).toBeNull())
+    expect(calls).toBe(2)
+    expect(pwPosts()[1].body).toEqual({ password: 'correct horse battery', ownerPassword: 'rosas own pw', ownerLogin: 'rosa' })
+    expect(screen.getByTestId('vault-notice').textContent).toContain('Your Owner login rosa was made')
+    expect(confirmPosts()).toEqual([])
+  })
+
+  it('several Owners: the same form asks which login is yours', async () => {
+    postHandler = (route, body) => {
+      if (route !== 'vault/confirm-password/set') return { ok: true }
+      if (!body.ownerLogin) throw refusal('owner_login_required', 'more than one Owner login')
+      return { ok: true }
+    }
+    const form = await openForm()
+    fill(form, 'correct horse battery', 'lees pw')
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    fireEvent.change(await within(form).findByTestId('vault-password-owner-login'), { target: { value: 'lee' } })
+    expect(within(form).queryByTestId('vault-password-own-again')).toBeNull()
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    await waitFor(() => expect(screen.queryByTestId('vault-password-setup')).toBeNull())
+    expect(pwPosts()[1].body).toEqual({ password: 'correct horse battery', ownerPassword: 'lees pw', ownerLogin: 'lee' })
+  })
+
+  it('an Admin or a Member sees the Owner-only line and no button', async () => {
+    for (const r of ['admin', 'member']) {
+      cleanup()
+      role.state = { kind: 'known', role: r }
+      daemonCliGet.mockImplementation(async (_scope: unknown, route: string, params?: Record<string, unknown>) => {
+        if (route === 'vault/status') return NOT_SET
+        if (route === 'vault/list') return params?.system ? { secrets: [] } : { secrets: userRows }
+        if (route === 'vault/presets') return { presets: [] }
+        if (route === 'vault/requests') return { requests: [] }
+        throw new Error(`unexpected GET ${route}`)
+      })
+      await renderPage()
+      expect(screen.getByTestId('vault-password-owner-only').textContent).toBe('Only an Owner can set up the vault.')
+      expect(screen.queryByTestId('vault-password-set-up')).toBeNull()
+      expect(screen.queryByTestId('vault-password-change')).toBeNull()
+    }
+  })
+
+  it('the server’s owner_only refusal shows the same line', async () => {
+    postHandler = (route) => {
+      if (route === 'vault/confirm-password/set') throw refusal('owner_only', 'Only an Owner can set up the vault.')
+      return { ok: true }
+    }
+    const form = await openForm()
+    fill(form, 'correct horse battery', 'mine')
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    expect((await within(form).findByTestId('vault-password-owner-only')).textContent).toBe('Only an Owner can set up the vault.')
+  })
+
+  // The server's setupForm (vault/status) shows the right form up front:
+  // no first submit is spent finding out.
+  it('setupForm, a brand-new server: name and sign-in password twice up front, one post', async () => {
+    const form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: [] } })
+    expect(within(form).getByTestId('vault-password-new-owner').textContent).toBe('This server has no Owner login yet: these become yours.')
+    fill(form, 'correct horse battery', 'rosas own pw')
+    fireEvent.change(within(form).getByTestId('vault-password-owner-login'), { target: { value: 'rosa' } })
+    fireEvent.change(within(form).getByTestId('vault-password-own-again'), { target: { value: 'rosas own pw' } })
+    postHandler = () => ({ ok: true, ownerLoginCreated: 'rosa' })
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    await waitFor(() => expect(screen.queryByTestId('vault-password-setup')).toBeNull())
+    expect(pwPosts()).toEqual([{ route: 'vault/confirm-password/set', body: { password: 'correct horse battery', ownerPassword: 'rosas own pw', ownerLogin: 'rosa' } }])
+    expect(confirmPosts()).toEqual([])
+  })
+
+  it('setupForm, one Owner login: named on the field, not sent', async () => {
+    const form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: ['rosa'] } })
+    expect(form.textContent).toContain('Your sign-in password for rosa')
+    expect(within(form).queryByTestId('vault-password-owner-login')).toBeNull()
+    fill(form, 'correct horse battery', 'rosas own pw')
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    await waitFor(() => expect(screen.queryByTestId('vault-password-setup')).toBeNull())
+    expect(pwPosts()).toEqual([{ route: 'vault/confirm-password/set', body: { password: 'correct horse battery', ownerPassword: 'rosas own pw' } }])
+  })
+
+  it('setupForm, several Owner logins: a picker that sends the one picked', async () => {
+    const form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: ['lee', 'rosa'] } })
+    fill(form, 'correct horse battery', 'lees pw')
+    const save = within(form).getByTestId('vault-password-save') as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.click(within(within(form).getByTestId('vault-password-owner-pick')).getByRole('radio', { name: 'lee' }))
+    expect(save.disabled).toBe(false)
+    fireEvent.click(save)
+    await waitFor(() => expect(screen.queryByTestId('vault-password-setup')).toBeNull())
+    expect(pwPosts()).toEqual([{ route: 'vault/confirm-password/set', body: { password: 'correct horse battery', ownerPassword: 'lees pw', ownerLogin: 'lee' } }])
+  })
+
+  it('setupForm says not an Owner: the why line and no button, whatever the role read', async () => {
+    role.state = { kind: 'checking' }
+    daemonCliGet.mockImplementation(async (_scope: unknown, route: string, params?: Record<string, unknown>) => {
+      if (route === 'vault/status') return { ...NOT_SET, setupForm: { mayAnswer: false, why: 'Only an Owner can set up the vault.' } }
+      if (route === 'vault/list') return params?.system ? { secrets: [] } : { secrets: userRows }
+      if (route === 'vault/presets') return { presets: [] }
+      if (route === 'vault/requests') return { requests: [] }
+      throw new Error(`unexpected GET ${route}`)
+    })
+    await renderPage()
+    expect(screen.getByTestId('vault-password-owner-only').textContent).toBe('Only an Owner can set up the vault.')
+    expect(screen.queryByTestId('vault-password-set-up')).toBeNull()
+  })
+
+  it('an Owner changes a set vault password with the same one form', async () => {
+    role.state = { kind: 'known', role: 'owner' }
+    await renderPage()
+    fireEvent.click(await screen.findByTestId('vault-password-change'))
+    const form = screen.getByTestId('vault-password-setup')
+    expect(form.textContent).toContain('Change the vault password')
+    fill(form, 'a brand new vault pw', 'my own sign-in')
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    await waitFor(() => expect(screen.queryByTestId('vault-password-setup')).toBeNull())
+    expect(pwPosts()).toEqual([{ route: 'vault/confirm-password/set', body: { password: 'a brand new vault pw', ownerPassword: 'my own sign-in' } }])
+    expect(confirmPosts()).toEqual([])
+  })
+})
+
 describe('groupSecrets', () => {
   it('drops system rows and orders server, workspaces A–Z, chats, other', () => {
     const g = groupSecrets([

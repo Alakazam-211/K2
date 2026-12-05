@@ -35,6 +35,20 @@ export interface VaultStatus {
   legacyCopies?: string
   /** Present while recovery isn't confirmed: the person-only instruction. */
   recoveryHint?: string
+  /** The one vault setup form, as the server sees this caller (0.47.0).
+   *  Absent from an older daemon: the form then learns from the error
+   *  codes. */
+  setupForm?: VaultSetupForm
+}
+
+/** `mayAnswer`: an Owner (the owner token or an Owner login). `ownerLogins`:
+ *  empty on a brand-new server (the form makes the first one), one name
+ *  (shown, not sent), or several (a picker, sent as `ownerLogin`). `why`:
+ *  the one line for anyone else. */
+export interface VaultSetupForm {
+  mayAnswer: boolean
+  ownerLogins?: string[]
+  why?: string
 }
 
 /** `recovery/show-once`: the phrase, shown once; `checkWords` are 1-based. */
@@ -149,6 +163,19 @@ export function fromBase64(b64: string): string {
 
 const scope = () => primaryScope()
 
+/** The one vault setup form (0.47.0). */
+export interface VaultPasswordSetBody {
+  /** The new vault password. */
+  password: string
+  /** The Owner's own sign-in password. */
+  ownerPassword: string
+  /** Which Owner login, or the first one's name on a brand-new server. */
+  ownerLogin?: string
+}
+
+/** The one line for anyone but an Owner (the daemon's `owner_only`). */
+export const ONLY_AN_OWNER = 'Only an Owner can set up the vault.'
+
 export interface VaultConfirmFinishBody {
   action: string
   secretId?: string
@@ -226,11 +253,18 @@ export const vaultApi = {
   /** Type back the check words; on success the key is the vault's recovery key. */
   recoveryConfirm: (id: string, words: string[]) =>
     daemonCliPost<{ ok: boolean; recovery: string; recipient: string }>(scope(), 'vault/recovery/confirm', { id, words }),
-  /** Set the first vault password (0.47.0: your sign-in is enough, no
-   *  confirm; never an agent). Changing it takes your own sign-in confirm
-   *  (`confirmToken`). */
-  setPassword: (password: string, confirmToken?: string) =>
-    daemonCliPost<{ ok: boolean; note?: string }>(scope(), 'vault/confirm-password/set', confirmToken ? { password, confirmToken } : { password }),
+  /** Set up (or change) the vault password (0.47.0, Rosson 12-05): an Owner
+   *  only, in one form: the new vault password and the Owner's own sign-in
+   *  password together, one request. `ownerLogin` names the Owner login
+   *  when the server has several, or, on a brand-new server with none,
+   *  the name the server makes the first Owner login with. Never a
+   *  vault/confirm/* step. */
+  setPassword: (body: VaultPasswordSetBody) =>
+    daemonCliPost<{ ok: boolean; note?: string; ownerLoginCreated?: string }>(
+      scope(),
+      'vault/confirm-password/set',
+      body.ownerLogin ? { password: body.password, ownerPassword: body.ownerPassword, ownerLogin: body.ownerLogin } : { password: body.password, ownerPassword: body.ownerPassword },
+    ),
   reveal: (id: string, confirmToken: string) =>
     daemonCliPost<{ valueB64: string; version: number }>(scope(), 'vault/reveal', { id, confirmToken }),
 }

@@ -28,7 +28,7 @@ import type { SettingEntry } from '../searchManifest'
 import { Button, OverflowMenu, Surface, Tag, type TagTone } from '@/components/ui'
 import { daemonErrorText } from '@/lib/daemon-error'
 import { siteLabel } from '@/components/SessionView/SecretCard'
-import { vaultApi, type VaultPreset, type VaultRequest, type VaultSecret, type VaultStatus } from './vault-api'
+import { ONLY_AN_OWNER, vaultApi, type VaultPreset, type VaultRequest, type VaultSecret, type VaultStatus } from './vault-api'
 import { AccessAuditLink } from '../shared/AccessAuditLink'
 import { SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SETTING_ROW_LABEL, SettingRow, SettingsGroup, SettingsLoadState } from '../controls/SettingControls'
 import { useServerSupports } from '@/lib/server-capabilities'
@@ -335,6 +335,9 @@ function Value({ children, tone = 'plain', testId }: { children: React.ReactNode
 
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
+/** `onSetPassword`: an Owner (or the owner at this computer) sets up or
+ *  changes the vault password; absent for an Admin or a Member, who see
+ *  {@link ONLY_AN_OWNER} instead (0.47.0, Rosson 12-05). */
 function AboutVault({ status, onSetPassword }: { status: VaultStatus; onSetPassword?: () => void }): React.JSX.Element {
   const recoveryOk = status.recovery === 'confirmed'
   const tamperOk = !status.tamper || status.tamper === 'ok'
@@ -368,9 +371,23 @@ function AboutVault({ status, onSetPassword }: { status: VaultStatus; onSetPassw
           {tamperOk ? 'No problems' : status.tamper}
         </Value>
       </SettingRow>
-      <SettingRow label="Vault password" hint="For the vault itself. Confirms take your own sign-in password.">
-        {status.confirmPassword || !onSetPassword ? (
+      <SettingRow
+        label="Vault password"
+        hint="For the vault itself. Confirms take your own sign-in password."
+        below={
+          onSetPassword ? undefined : (
+            <p className="type-hint text-[var(--color-text-secondary)]" data-testid="vault-password-owner-only">
+              {status.setupForm?.why || ONLY_AN_OWNER}
+            </p>
+          )
+        }
+      >
+        {!onSetPassword ? (
           <Value>{status.confirmPassword ? 'Set' : 'Not set'}</Value>
+        ) : status.confirmPassword ? (
+          <Button variant="quiet" size="sm" onClick={onSetPassword} data-testid="vault-password-change">
+            Change
+          </Button>
         ) : (
           <Button variant="quiet" size="sm" onClick={onSetPassword} data-testid="vault-password-set-up">
             Set up a vault password
@@ -460,6 +477,12 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
   // A Member keeps workspace secrets and changes their own; showing values
   // and server-wide secrets are an Owner's or Admin's. The server decides.
   const member = role.kind === 'known' && role.role === 'member'
+  // Setting up the vault is an Owner's alone (0.47.0, Rosson 12-05): an
+  // Admin or a Member sees the one Owner-only line instead of the button.
+  // The server's `setupForm` says so; an older daemon without it: the
+  // role (one not read yet keeps the button, and the server decides).
+  const ownerOnlyHidden = (status: VaultStatus | null): boolean =>
+    status?.setupForm ? !status.setupForm.mayAnswer : role.kind === 'known' && role.role !== 'owner'
   const [tab, setTab] = useState<VaultTab>(() => {
     const want = takeRequestedVaultTab()
     return want === 'incoming' || want === 'sent' ? want : 'secrets'
@@ -659,7 +682,7 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
       ) : null}
 
       {/* Only beside a list: an empty or failed page keeps to its one card. */}
-      {status && status.open && loaded && !error && groups.length > 0 ? <AboutVault status={status} onSetPassword={member ? undefined : () => setDialog({ kind: 'vault-password' })} /> : null}
+      {status && status.open && loaded && !error && groups.length > 0 ? <AboutVault status={status} onSetPassword={ownerOnlyHidden(status) ? undefined : () => setDialog({ kind: 'vault-password' })} /> : null}
     </div>
   )
 
@@ -702,9 +725,15 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
       {dialog?.kind === 'recovery' ? <RecoveryDialog onClose={close} onConfirmed={() => void refresh()} /> : null}
       {dialog?.kind === 'vault-password' ? (
         <VaultPasswordDialog
+          changing={Boolean(status?.confirmPassword)}
+          setupForm={status?.setupForm}
           onClose={close}
-          onSaved={() => {
+          onSaved={(created) => {
             close()
+            setNotice({
+              tone: 'ok',
+              text: created ? `Vault password set. Your Owner login ${created} was made with your sign-in password.` : 'Vault password set.',
+            })
             void refresh()
           }}
         />

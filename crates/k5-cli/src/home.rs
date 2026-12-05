@@ -95,10 +95,14 @@ mod tests {
     #[test]
     fn the_home_is_k2_client_s_answer() {
         let none = |_: &str| None;
-        assert_eq!(
-            k2_home_with(none, || Some(abs("/u"))),
-            Ok(paths::k2_home_in(abs("/u")))
-        );
+        // Brand k5 with no `~/.k2` at all (the takeover's home choice):
+        // its own `~/.k5`. Every other brand: `<home>/.k2`.
+        let want = if cfg!(all(unix, k2_bridge_receive)) {
+            abs("/u").join(".k5")
+        } else {
+            paths::k2_home_in(abs("/u"))
+        };
+        assert_eq!(k2_home_with(none, || Some(abs("/u"))), Ok(want));
         let over = abs("/rig/home");
         let set = |name: &str| (name == "K5_HOME_OVERRIDE").then(|| over.clone().into_os_string());
         assert_eq!(k2_home_with(set, || None), Ok(over.clone()));

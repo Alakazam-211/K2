@@ -148,7 +148,9 @@ pub const SHELL_REFUSES_FEEDS: bool = !cfg!(k2_bridge_serve);
 /// `~/.k2/` keep their spelling, as names a program reads do in every
 /// brand; a `.` after the word only when a letter or digit follows it:
 /// `k2.dev`). `k2 CLI <version>`, the shell CLI's own version line, keeps
-/// it too. In brand k2 the text itself.
+/// it too. Then the build's own prose rename (`brand_text::rename_prose`:
+/// the product, sign-in service, company, zones and hosts, as the binary's
+/// pages are renamed). In brand k2 the text itself.
 pub fn as_this_brand(text: &str) -> String {
     let (product, cli) = (k2_client::brand::PRODUCT_NAME, k2_client::brand::CLI_NAME);
     if product == "K2" && cli == "k2" {
@@ -190,7 +192,15 @@ pub fn as_this_brand(text: &str) -> String {
             }
         }
     }
-    out
+    // Then the names the build renames in the binary's own pages: the
+    // product, the sign-in service, the company, the zones and hosts
+    // (`acme.k2.dev` is `acme.k5.dev` in brand k5).
+    let prose = k2_brand::brand_text::Prose::of_this_build();
+    if prose.is_source() {
+        out
+    } else {
+        k2_brand::brand_text::rename_prose(&out, &prose)
+    }
 }
 
 static N: AtomicUsize = AtomicUsize::new(0);

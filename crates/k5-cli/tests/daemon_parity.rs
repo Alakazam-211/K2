@@ -410,7 +410,7 @@ fn daemon_lines_say_the_brand_s_name() {
 
 /// The rule the brand-word rows compare by ([`as_this_brand`]): the word
 /// `K2` is the product, the word `k2` the command; names a program reads
-/// (`K2_AIRGAP`, `k2-daemon.service`, `k2-ptyd`, `~/.k2/`, `k2.dev`) and
+/// (`K2_AIRGAP`, `k2-daemon.service`, `k2-ptyd`, `~/.k2/`) and
 /// the shell CLI's version line keep their spelling; brand k2's text is
 /// the text itself.
 #[test]
@@ -442,10 +442,7 @@ fn the_shell_s_words_in_this_brand() {
             "air-gap is on (K2_AIRGAP=1)",
             "air-gap is on (K2_AIRGAP=1)".to_string(),
         ),
-        (
-            "see k2.dev and K2s and xk2",
-            "see k2.dev and K2s and xk2".to_string(),
-        ),
+        ("see K2s and xk2", "see K2s and xk2".to_string()),
         ("é K2", format!("é {p}")),
         ("", String::new()),
     ] {

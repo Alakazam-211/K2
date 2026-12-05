@@ -164,6 +164,16 @@ fn submitted(rig: &Rig, c: &Case) {
         let side = if without { Side::NoPython3 } else { Side::Rust };
         let (r, rl) = rig.binary(c, without);
         println!("-- {side:?}: {r:?}");
+        // Both sides in the brand's names (the rig's rule, `brand_words`).
+        let in_brand = |o: &Out| {
+            let mut o = o.clone();
+            if rig.brand_words {
+                o.stdout = as_this_brand(&o.stdout);
+                o.stderr = as_this_brand(&o.stderr);
+            }
+            o
+        };
+        let (r, b) = (in_brand(&r), in_brand(&b));
         assert_eq!(rig.stub_of(side).left(), 0, "{name}: left answers: {r:?}");
         let port = rig.stub_of(side).port;
         let rl = masked_log(

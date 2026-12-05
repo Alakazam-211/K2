@@ -48,10 +48,28 @@ pub enum Answer {
 /// Hello's prompt also offers the password (Rosson 12-05), so the person
 /// always has a password option.
 pub fn confirm(reason: &str) -> Answer {
+    // Session 0 has no one's desktop (services, an ssh login): Hello and the
+    // credential prompt would wait there for ever, unseen. Nobody can answer.
+    if in_session_zero() {
+        return Answer::Unavailable("nobody can answer here: this process has no desktop (session 0)".into());
+    }
     match hello_available() {
         Ok(true) => hello(reason),
         _ => credentials(reason),
     }
+}
+
+/// This process runs in session 0 (no interactive desktop).
+fn in_session_zero() -> bool {
+    let mut session = u32::MAX;
+    // SAFETY: writes one u32 we own; the pid is this process's.
+    let ok = unsafe {
+        windows::Win32::System::RemoteDesktop::ProcessIdToSessionId(
+            windows::Win32::System::Threading::GetCurrentProcessId(),
+            &mut session,
+        )
+    };
+    ok.is_ok() && session == 0
 }
 
 fn hello_available() -> windows::core::Result<bool> {

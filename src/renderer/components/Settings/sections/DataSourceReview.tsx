@@ -93,7 +93,7 @@ function Choice<T extends string>({
   )
 }
 
-type Phase = { step: 'review' } | { step: 'confirm' } | { step: 'root'; hint: RootKeyHint; token: string } | { step: 'busy' }
+type Phase = { step: 'review' } | { step: 'confirm' } | { step: 'root'; hint: RootKeyHint; token?: string } | { step: 'busy' }
 
 export function DataSourceReview({
   scope,
@@ -175,8 +175,14 @@ export function DataSourceReview({
       onDone(`${pending.label} is on${r.secretBound ? ` with ${secret}` : ''}.`)
     } catch (e) {
       const info = sourcesErrorOf(e)
-      if (info?.code === 'root_key' && token && info.rootKey) {
+      if (info?.code === 'root_key' && info.rootKey) {
         setPhase({ step: 'root', hint: info.rootKey as RootKeyHint, token })
+        return
+      }
+      // 0.47.0 (Rosson 12-05): no confirm; an older server that still asks
+      // for one gets it (bound to the source id), then the same approve.
+      if ((info?.code === 'vault_confirm_required' || info?.code === 'confirm_required') && !token && secret && pending.id) {
+        setPhase({ step: 'confirm' })
         return
       }
       setPhase({ step: 'review' })
@@ -325,7 +331,7 @@ export function DataSourceReview({
             onClick={() => void approve()}
             data-testid="sources-review-approve"
           >
-            {secret ? 'Confirm and approve' : 'Approve'}
+            Approve
           </button>
           <button type="button" className={btn} onClick={onClose}>
             Close

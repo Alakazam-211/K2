@@ -117,7 +117,7 @@ describe('App Approvals across servers', () => {
     expect(read).toEqual(new Set(['local', 'box.example.test', 'admin.example.test']))
   })
 
-  it("approves with THAT server's confirm and denies on that server", async () => {
+  it('approves on THAT server with no confirm (0.47.0) and denies on that server', async () => {
     pool.entries = { 'box.example.test': owner('box.example.test') }
     let boxDone = false
     h.get.mockImplementation(async (host: string) => ({
@@ -126,8 +126,6 @@ describe('App Approvals across servers', () => {
       ownerConfirm: OK,
     }))
     h.post.mockImplementation(async (host: string, route: string) => {
-      if (route === 'vault/confirm/start') return { methods: ['connect-password'], expiresIn: 60 }
-      if (route === 'vault/confirm/finish') return { token: `tok-${host}`, expiresIn: 60 }
       if (route === 'app/approve') {
         boxDone = true
         return { ok: true, status: 'approved', request: req('w_box', 'shop') }
@@ -137,20 +135,15 @@ describe('App Approvals across servers', () => {
     })
     render(<AppApprovalsSection />)
     fireEvent.click(await screen.findByTestId('app-approve-w_box'))
-    // A password-only server: the dialog asks for it at once (two presses, no extra step).
-    const pw = await screen.findByTestId('app-approve-password')
+    // The dialog asks first; no password field, nothing sent until Approve.
+    await screen.findByTestId('app-approve-confirm-w_box')
+    expect(screen.queryByTestId('app-approve-password')).toBeNull()
     expect(h.post).not.toHaveBeenCalled()
-    ;(pw as HTMLInputElement).value = 'hunter2'
-    fireEvent.change(pw, { target: { value: 'hunter2' } })
-    fireEvent.submit(pw.closest('form')!)
+    fireEvent.click(screen.getByTestId('app-approve-confirm-w_box'))
     await waitFor(() => expect(h.post.mock.calls.some((c) => c[1] === 'app/approve')).toBe(true))
+    // Bite: a confirm step coming back adds vault/confirm/* calls here.
     const approveCalls = h.post.mock.calls.filter((c) => c[1] !== 'app/deny')
-    expect(approveCalls.map((c) => [c[0], c[1]])).toEqual([
-      ['box.example.test', 'vault/confirm/start'],
-      ['box.example.test', 'vault/confirm/finish'],
-      ['box.example.test', 'app/approve'],
-    ])
-    expect(approveCalls[2][2]).toEqual({ request: 'w_box', confirmToken: 'tok-box.example.test' })
+    expect(approveCalls.map((c) => [c[0], c[1], c[2]])).toEqual([['box.example.test', 'app/approve', { request: 'w_box' }]])
 
     fireEvent.click(screen.getByTestId('app-deny-w_here'))
     fireEvent.click(screen.getByTestId('app-deny-send-w_here'))

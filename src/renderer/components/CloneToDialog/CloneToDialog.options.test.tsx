@@ -113,9 +113,12 @@ describe('CloneToDialog options (0.46.0)', () => {
       'app/.env.local',
       'deploy/server.pem',
     ])
+    // 0.47.0: sending secrets keeps its confirm, with the person's own
+    // password; the vault password is never named.
     expect(screen.getByTestId('clone-secret-files-warning').textContent).toBe(
-      'These 4 files stay behind; tick to send them (needs Touch ID or your vault password).',
+      'These 4 files stay behind; tick to send them (needs Touch ID or your password).',
     )
+    expect(screen.getByTestId('clone-secret-files-warning').textContent).not.toMatch(/vault password/)
     expect(screen.getByText('k2 vault import .env')).toBeTruthy()
     const env = screen.getByTestId('clone-env-files') as HTMLInputElement
     expect(env.checked).toBe(false)

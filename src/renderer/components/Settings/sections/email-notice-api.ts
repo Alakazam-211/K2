@@ -19,6 +19,8 @@
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import type { ServerScope } from '@/kessel/server-scope'
 import { vaultConfirmOn } from './vault-api'
+import { daemonErrorOf } from '@/lib/daemon-error'
+import { passwordMethodOf } from '@/lib/confirm-methods'
 
 export interface NoticeAddress {
   id: string
@@ -143,8 +145,28 @@ export function agentOnBinding(workspace: string, sender: string): string {
  *  confirm; the owner's role decides). */
 export async function agentNoticesOn(scope: ServerScope, workspace: string, sender: string, password?: string): Promise<void> {
   // 0.47.0 (Rosson 12-05): no confirm; the owner's role decides.
-  void password
-  await daemonCliPost<unknown>(scope, 'notifications/email/agent/on', { workspace, sender })
+  if (password === undefined) {
+    try {
+      await daemonCliPost<unknown>(scope, 'notifications/email/agent/on', { workspace, sender })
+      return
+    } catch (e) {
+      if (daemonErrorOf(e)?.code !== 'vault_confirm_required') throw e
+      // An older server still asks for a confirm: the old path below.
+    }
+  }
+  const v = vaultConfirmOn(scope)
+  const secretId = agentOnBinding(workspace, sender)
+  const { methods } = await v.start(AGENT_ON_CONFIRM_ACTION, secretId)
+  const method = password !== undefined ? passwordMethodOf(methods) : methods.find((m) => m === 'local-auth')
+  if (!method) throw new PasswordNeeded()
+  const { token } = await v.finish({
+    action: AGENT_ON_CONFIRM_ACTION,
+    secretId,
+    method,
+    label: `agent email ${sender}`.slice(0, 64),
+    ...(password !== undefined ? { password } : {}),
+  })
+  await daemonCliPost<unknown>(scope, 'notifications/email/agent/on', { workspace, sender, confirmToken: token })
 }
 
 export async function agentNoticesOff(scope: ServerScope, workspace: string): Promise<void> {

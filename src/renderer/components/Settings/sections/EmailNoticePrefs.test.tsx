@@ -19,6 +19,8 @@ const h = vi.hoisted(() => ({
   agentsStatus: 200,
   noticeStatus: 200,
   setError: null as string | null,
+  /** An older server: agent/on without a confirmToken answers vault_confirm_required. */
+  oldServer: false,
 }))
 
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async () => () => {}), emit: vi.fn(async () => {}) }))
@@ -68,6 +70,9 @@ vi.mock('@/lib/daemon-cli', async () => {
       if (route === 'vault/confirm/start') return { methods: h.methods, expiresIn: 60 }
       if (route === 'vault/confirm/finish') return { token: 'tok-1', expiresIn: 60 }
       if (route === 'notifications/email/agent/on') {
+        if (h.oldServer && !body.confirmToken) {
+          throw new Error('403: {"error":{"code":"vault_confirm_required","hint":"turning this on needs a fresh owner confirm"}}')
+        }
         h.agents = [{ workspace: body.workspace, sender: body.sender, on: true, offReason: null, grantedAt: 1 }]
         return { ok: true }
       }
@@ -97,6 +102,7 @@ beforeEach(() => {
   h.agentsStatus = 200
   h.noticeStatus = 200
   h.setError = null
+  h.oldServer = false
 })
 afterEach(() => cleanup())
 
@@ -177,7 +183,7 @@ describe('EmailNoticePrefs', () => {
 })
 
 describe('AgentEmailNoticesRow', () => {
-  it('turns a workspace on with a free sender and a confirm bound to the workspace and the sender', async () => {
+  it('turns a workspace on with a free sender and no confirm (0.47.0)', async () => {
     h.agents = [{ workspace: 'ws-other', sender: 'taken@notify.brand.test', on: true, offReason: null, grantedAt: 1 }]
     render(<AgentEmailNoticesRow scope={primaryScope()} projectId="ws-sales" />)
     expect(await screen.findByText(/^Off\. The agent can ask you/)).toBeTruthy()
@@ -191,16 +197,13 @@ describe('AgentEmailNoticesRow', () => {
     const options = [...screen.getByTestId('setting-dropdown-menu').querySelectorAll('button')]
     expect(options.map((o) => o.textContent)).toEqual(['notices@notify.brand.test'])
     fireEvent.click(options[0])
-    fireEvent.click(screen.getByText('Confirm and turn on'))
+    fireEvent.click(screen.getByText('Turn on'))
     await waitFor(() => expect(h.posts.some((p) => p.route === 'notifications/email/agent/on')).toBe(true))
-    expect(h.posts.find((p) => p.route === 'vault/confirm/start')?.body).toEqual({
-      action: 'agent-email-on',
-      secretId: 'ws-sales|notices@notify.brand.test',
-    })
+    // Bite: a confirm coming back calls vault/confirm/* or sends a token.
+    expect(h.posts.some((p) => p.route.startsWith('vault/confirm'))).toBe(false)
     expect(h.posts.find((p) => p.route === 'notifications/email/agent/on')?.body).toEqual({
       workspace: 'ws-sales',
       sender: 'notices@notify.brand.test',
-      confirmToken: 'tok-1',
     })
     expect(await screen.findByText(/^On: the agent emails people here from notices@notify\.brand\.test/)).toBeTruthy()
     // Off needs no confirm (the same as the CLI).
@@ -208,17 +211,37 @@ describe('AgentEmailNoticesRow', () => {
     await waitFor(() => expect(h.posts.find((p) => p.route === 'notifications/email/agent/off')?.body).toEqual({ workspace: 'ws-sales' }))
   })
 
-  it('asks for the vault password when the server offers no Touch ID', async () => {
-    h.methods = ['vault-password']
+  it('an older server that still asks gets Touch ID bound to the workspace and the sender, then the token', async () => {
+    h.oldServer = true
     render(<AgentEmailNoticesRow scope={primaryScope()} projectId="ws-sales" />)
     fireEvent.click(await screen.findByLabelText('Let this agent email people on this server'))
     await screen.findByLabelText("Sender for this workspace's notices")
-    fireEvent.click(screen.getByText('Confirm and turn on'))
-    const pw = await screen.findByLabelText('Vault password')
+    fireEvent.click(screen.getByText('Turn on'))
+    await waitFor(() => expect(h.posts.filter((p) => p.route === 'notifications/email/agent/on').length).toBe(2))
+    expect(h.posts.find((p) => p.route === 'vault/confirm/start')?.body).toEqual({
+      action: 'agent-email-on',
+      secretId: 'ws-sales|notices@notify.brand.test',
+    })
+    expect(h.posts.filter((p) => p.route === 'notifications/email/agent/on')[1].body).toEqual({
+      workspace: 'ws-sales',
+      sender: 'notices@notify.brand.test',
+      confirmToken: 'tok-1',
+    })
+  })
+
+  it('an older server with no Touch ID asks for the person’s own password, never the vault password', async () => {
+    h.oldServer = true
+    h.methods = ['connect-password']
+    render(<AgentEmailNoticesRow scope={primaryScope()} projectId="ws-sales" />)
+    fireEvent.click(await screen.findByLabelText('Let this agent email people on this server'))
+    await screen.findByLabelText("Sender for this workspace's notices")
+    fireEvent.click(screen.getByText('Turn on'))
+    const pw = await screen.findByLabelText('Your password')
+    expect(screen.queryByLabelText('Vault password')).toBeNull()
     fireEvent.change(pw, { target: { value: 'hunter2' } })
     fireEvent.click(screen.getByText('Confirm and turn on'))
-    await waitFor(() => expect(h.posts.some((p) => p.route === 'notifications/email/agent/on')).toBe(true))
-    expect(h.posts.filter((p) => p.route === 'vault/confirm/finish').pop()?.body).toMatchObject({ method: 'vault-password', password: 'hunter2' })
+    await waitFor(() => expect(h.posts.filter((p) => p.route === 'notifications/email/agent/on').length).toBe(2))
+    expect(h.posts.filter((p) => p.route === 'vault/confirm/finish').pop()?.body).toMatchObject({ method: 'connect-password', password: 'hunter2' })
   })
 
   it('an Admin sees the state but no switch; a Member sees nothing', async () => {

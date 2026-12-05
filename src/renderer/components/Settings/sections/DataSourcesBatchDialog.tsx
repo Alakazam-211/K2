@@ -18,7 +18,7 @@ import type { PendingSource, PendingTrigger } from '@/lib/sources/sources-types'
 import { batchApproveSources, pendingSources } from '@/lib/sources/sources-api'
 import { registerZenSourcesBatchReview } from '@/lib/zen/zen-sources-review'
 import { ConfirmStep } from './DataSourceConfirm'
-import { btn, btnPrimary, danger, every, makerLabel, muted, onLabel, scopeForHostKey, sourcesErrorText } from './data-sources-ui'
+import { batchHash, btn, btnPrimary, danger, every, makerLabel, muted, onLabel, scopeForHostKey, sourcesErrorOf, sourcesErrorText } from './data-sources-ui'
 import { Checkbox } from '@/components/ui'
 import { DialogCloseButton, useDialogCancel } from '@/components/ui'
 
@@ -81,6 +81,18 @@ function ServerBlock({
       const n = r.approved.length + r.triggersApproved.length
       setState({ step: 'done', text: `Approved ${n} on ${scope.label}.` })
     } catch (e) {
+      // 0.47.0: no confirm; an older server that still asks for one gets
+      // the batch confirm (bound to the hash of its id:secret pairs), then
+      // the same batch with the token.
+      const code = sourcesErrorOf(e)?.code
+      const pairs = sources
+        .filter((s) => (s.urlSecret ?? s.secret) && s.id)
+        .map((s) => ({ id: s.id as string, secret: (s.urlSecret ?? s.secret) as string }))
+      if (!token && pairs.length > 0 && (code === 'vault_confirm_required' || code === 'confirm_required')) {
+        const hash = await batchHash(pairs)
+        setState({ step: 'confirm', sources, triggers, hash, label: `${pairs.length} source secret${pairs.length === 1 ? '' : 's'}` })
+        return
+      }
       setError(sourcesErrorText(e))
       load()
     }

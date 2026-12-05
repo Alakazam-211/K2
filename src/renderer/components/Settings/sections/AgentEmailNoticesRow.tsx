@@ -1,11 +1,12 @@
 // Settings → Workspaces → <workspace> → "Email notices" (prd-email-
 // notifications-part2-v1 §4 N10): may this workspace's agent email the
 // people on this server? Off by default. The owner turns it on with one of
-// the server's senders and a fresh confirm (Touch ID / login, else the vault
-// password), the same as `k2 notifications email agent on <workspace>
-// --sender <address>`; off is `k2 notifications email agent off`. Admins see
-// the state; only the owner changes it here. The daemon owns the rules
-// (one owner per sender, the confirm, the budget); this row renders them.
+// the server's senders (0.47.0: no confirm, the owner's role decides; an
+// older server's confirm takes Touch ID or the person's own password), the
+// same as `k2 notifications email agent on <workspace> --sender <address>`;
+// off is `k2 notifications email agent off`. Admins see the state; only the
+// owner changes it here. The daemon owns the rules (one owner per sender,
+// the budget); this row renders them.
 
 import React, { useCallback, useEffect, useState } from 'react'
 import { Toggle } from '@/components/ui'
@@ -194,7 +195,7 @@ export function AgentEmailNoticesRow({ scope, projectId }: { scope: ServerScope;
                   disabled={busy || !sender || (askPassword && password === '')}
                   onClick={() => void confirmOn(askPassword ? password : undefined)}
                 >
-                  Confirm and turn on
+                  {askPassword ? 'Confirm and turn on' : 'Turn on'}
                 </Button>
                 <Button
                   variant="quiet"

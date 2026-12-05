@@ -205,9 +205,11 @@ describe('helpers', () => {
   })
 
   it('reads the one confirm code, and the 0.45.x spelling for one release', () => {
-    const want = 'This needs your confirm (Touch ID, your login or the vault password). Try again and confirm when asked.'
+    // 0.47.0: the person's own password; the vault password is never named.
+    const want = 'This needs your confirm (Touch ID or your password). Try again and confirm when asked.'
     expect(sourcesErrorText(new Error('403: {"error":{"code":"vault_confirm_required","hint":"h"}}'))).toBe(want)
     expect(sourcesErrorText(new Error('403: {"error":{"code":"confirm_required","hint":"h"}}'))).toBe(want)
+    expect(want).not.toMatch(/vault password/)
   })
 
   it('hashes a batch the way the daemon does', async () => {
@@ -277,13 +279,11 @@ describe('DataSourcesSection', () => {
     expect(posts.some((p) => p.route.startsWith('vault/confirm'))).toBe(false)
   })
 
-  it('a secret goes through the vault confirm bound to the source id, then root-key Use anyway', async () => {
+  it('a secret binds on the Approve click with no confirm (0.47.0), then root-key Use anyway', async () => {
     rows = [row({ name: 'deploys', status: 'proposed' }, { status: 'proposed' })]
     pending = { sources: [{ ...PENDING, secret: 'STRIPE_SK', approval: 'needs_confirm' }], triggers: [] }
     let approves = 0
-    postHandler = (route, body) => {
-      if (route === 'vault/confirm/start') return { methods: ['connect-password'], expiresIn: 60 }
-      if (route === 'vault/confirm/finish') return { token: `tok-${String(body.secretId)}`, expiresIn: 60 }
+    postHandler = (route) => {
       if (route === 'sources/approve') {
         approves += 1
         if (approves === 1) throw new Error('409: {"error":{"code":"root_key","hint":"Make a restricted key","rootKey":{"code":"stripe_secret","hint":"Make a restricted key"}}}')
@@ -297,17 +297,43 @@ describe('DataSourcesSection', () => {
     expect(pickedValue(within(rev).getByTestId('sources-review-secret'))).toBe('STRIPE_SK')
     // Secret-bound defaults: admins only, agents see states.
     expect(within(rev).getByTestId('sources-review-viewers').querySelectorAll('input')[1]).toHaveProperty('checked', true)
+    expect(within(rev).getByTestId('sources-review-approve').textContent).toBe('Approve')
+    fireEvent.click(within(rev).getByTestId('sources-review-approve'))
+    await screen.findByTestId('sources-review-rootkey')
+    // Bite: a confirm step coming back asks for a password or calls vault/confirm/*.
+    expect(screen.queryByTestId('sources-confirm-password')).toBeNull()
+    expect(posts.some((p) => p.route.startsWith('vault/confirm'))).toBe(false)
+    expect(posts.find((p) => p.route === 'sources/approve')!.body.confirmToken).toBeUndefined()
+    fireEvent.click(screen.getByTestId('sources-review-use-anyway'))
+    await waitFor(() => expect(approves).toBe(2))
+    const last = posts.filter((p) => p.route === 'sources/approve')[1].body
+    expect(last).toMatchObject({ secret: 'STRIPE_SK', useAnyway: true })
+    expect(last.confirmToken).toBeUndefined()
+  })
+
+  it('an older server that still asks for a confirm gets it, bound to the source id, then the token', async () => {
+    rows = [row({ name: 'deploys', status: 'proposed' }, { status: 'proposed' })]
+    pending = { sources: [{ ...PENDING, secret: 'STRIPE_SK', approval: 'needs_confirm' }], triggers: [] }
+    postHandler = (route, body) => {
+      if (route === 'vault/confirm/start') return { methods: ['connect-password'], expiresIn: 60 }
+      if (route === 'vault/confirm/finish') return { token: `tok-${String(body.secretId)}`, expiresIn: 60 }
+      if (route === 'sources/approve') {
+        if (!body.confirmToken) throw new Error('403: {"error":{"code":"vault_confirm_required","hint":"h"}}')
+        return { name: 'deploys', status: 'active', secretBound: true, nextAt: null }
+      }
+      return {}
+    }
+    render(<DataSourcesSection />)
+    fireEvent.click(await screen.findByTestId('sources-row-review'))
+    const rev = await screen.findByTestId('sources-review')
     fireEvent.click(within(rev).getByTestId('sources-review-approve'))
     const pw = await screen.findByTestId('sources-confirm-password')
     fireEvent.change(pw, { target: { value: 'hunter2' } })
     fireEvent.submit(pw.closest('form')!)
-    await screen.findByTestId('sources-review-rootkey')
+    await waitFor(() => expect(posts.filter((p) => p.route === 'sources/approve').length).toBe(2))
     const finish = posts.find((p) => p.route === 'vault/confirm/finish')!.body
     expect(finish).toMatchObject({ action: 'source-secret', secretId: 'src-deploys', method: 'connect-password', password: 'hunter2' })
-    fireEvent.click(screen.getByTestId('sources-review-use-anyway'))
-    await waitFor(() => expect(approves).toBe(2))
-    const last = posts.filter((p) => p.route === 'sources/approve')[1].body
-    expect(last).toMatchObject({ secret: 'STRIPE_SK', confirmToken: 'tok-src-deploys', useAnyway: true })
+    expect(posts.filter((p) => p.route === 'sources/approve')[1].body).toMatchObject({ secret: 'STRIPE_SK', confirmToken: 'tok-src-deploys' })
   })
 
   it('row menu: pin, mute 1 h, remove with the held-name warning', async () => {
@@ -395,22 +421,23 @@ describe('triggers and simulate', () => {
 })
 
 describe('batch review', () => {
-  it('approves secretless items with no confirm and secret items with one batch confirm', async () => {
+  const BATCH = {
+    sources: [
+      { ...PENDING, name: 'fleet', id: 'src-fleet', label: 'Fleet' },
+      { ...PENDING, name: 'money', id: 'src-money', label: 'Money', secret: 'STRIPE_RK', approval: 'needs_confirm' as const },
+      { ...PENDING, name: 'nas', id: 'src-nas', label: 'NAS', lan: true, approval: 'owner_only' as const },
+    ],
+    triggers: [{ id: 't-9', source: 'fleet', on: { kind: 'item_went_crit' as const }, agent: { projectId: 'p-web', handle: 'k2-dev-web' }, madeBy: 'agent:p-web' }],
+  }
+  const ITEMS = [
+    { name: 'fleet', specHash: 'h'.repeat(64) },
+    { name: 'money', specHash: 'h'.repeat(64), secret: 'STRIPE_RK' },
+  ]
+
+  it('approves every ticked item, secret ones included, in one click with no confirm (0.47.0)', async () => {
     const { DataSourcesBatchDialog } = await import('./DataSourcesBatchDialog')
-    pending = {
-      sources: [
-        { ...PENDING, name: 'fleet', id: 'src-fleet', label: 'Fleet' },
-        { ...PENDING, name: 'money', id: 'src-money', label: 'Money', secret: 'STRIPE_RK', approval: 'needs_confirm' },
-        { ...PENDING, name: 'nas', id: 'src-nas', label: 'NAS', lan: true, approval: 'owner_only' },
-      ],
-      triggers: [{ id: 't-9', source: 'fleet', on: { kind: 'item_went_crit' }, agent: { projectId: 'p-web', handle: 'k2-dev-web' }, madeBy: 'agent:p-web' }],
-    }
-    postHandler = (route, body) => {
-      if (route === 'vault/confirm/start') return { methods: ['vault-password'], expiresIn: 60 }
-      if (route === 'vault/confirm/finish') return { token: `tok-${String(body.secretId)}`, expiresIn: 60 }
-      if (route === 'sources/batch-approve') return { approved: ['fleet', 'money'], triggersApproved: ['t-9'] }
-      return {}
-    }
+    pending = BATCH as typeof pending
+    postHandler = (route) => (route === 'sources/batch-approve' ? { approved: ['fleet', 'money'], triggersApproved: ['t-9'] } : {})
     const { primaryScope } = await import('@/kessel/server-scope')
     render(<DataSourcesBatchDialog args={{ gardenName: 'Fleet', byServer: { 'akzm.k2.dev': ['fleet', 'money', 'nas'] } }} onClose={() => {}} scopeOf={() => primaryScope()} />)
     expect(screen.getByText('Review pending for Garden “Fleet”')).toBeTruthy()
@@ -418,20 +445,37 @@ describe('batch review', () => {
     expect(boxes).toHaveLength(4)
     expect((boxes[2] as HTMLInputElement).disabled).toBe(true)
     fireEvent.click(screen.getByTestId('sources-batch-approve'))
+    await waitFor(() => expect(posts.find((p) => p.route === 'sources/batch-approve')).toBeTruthy())
+    // Bite: a confirm step coming back asks for a password or calls vault/confirm/*.
+    expect(screen.queryByTestId('sources-confirm-password')).toBeNull()
+    expect(posts.some((p) => p.route.startsWith('vault/confirm'))).toBe(false)
+    expect(posts.find((p) => p.route === 'sources/batch-approve')!.body).toEqual({ items: ITEMS, triggers: ['t-9'] })
+    expect(await screen.findByText('Approved 3 on akzm.k2.dev.')).toBeTruthy()
+  })
+
+  it('an older server that still asks gets one batch confirm with the person’s own password, then the token', async () => {
+    const { DataSourcesBatchDialog } = await import('./DataSourcesBatchDialog')
+    pending = BATCH as typeof pending
+    postHandler = (route, body) => {
+      if (route === 'vault/confirm/start') return { methods: ['connect-password'], expiresIn: 60 }
+      if (route === 'vault/confirm/finish') return { token: `tok-${String(body.secretId)}`, expiresIn: 60 }
+      if (route === 'sources/batch-approve') {
+        if (!body.confirmToken) throw new Error('403: {"error":{"code":"vault_confirm_required","hint":"h"}}')
+        return { approved: ['fleet', 'money'], triggersApproved: ['t-9'] }
+      }
+      return {}
+    }
+    const { primaryScope } = await import('@/kessel/server-scope')
+    render(<DataSourcesBatchDialog args={{ gardenName: 'Fleet', byServer: { 'akzm.k2.dev': ['fleet', 'money', 'nas'] } }} onClose={() => {}} scopeOf={() => primaryScope()} />)
+    await screen.findAllByTestId('sources-batch-item')
+    fireEvent.click(screen.getByTestId('sources-batch-approve'))
     const pw = await screen.findByTestId('sources-confirm-password')
     fireEvent.change(pw, { target: { value: 'pw' } })
     fireEvent.submit(pw.closest('form')!)
-    await waitFor(() => expect(posts.find((p) => p.route === 'sources/batch-approve')).toBeTruthy())
+    await waitFor(() => expect(posts.filter((p) => p.route === 'sources/batch-approve').length).toBe(2))
     const want = await batchHash([{ id: 'src-money', secret: 'STRIPE_RK' }])
-    expect(posts.find((p) => p.route === 'vault/confirm/finish')!.body).toMatchObject({ action: 'source-batch', secretId: want })
-    expect(posts.find((p) => p.route === 'sources/batch-approve')!.body).toEqual({
-      items: [
-        { name: 'fleet', specHash: 'h'.repeat(64) },
-        { name: 'money', specHash: 'h'.repeat(64), secret: 'STRIPE_RK' },
-      ],
-      triggers: ['t-9'],
-      confirmToken: `tok-${want}`,
-    })
+    expect(posts.find((p) => p.route === 'vault/confirm/finish')!.body).toMatchObject({ action: 'source-batch', secretId: want, method: 'connect-password' })
+    expect(posts.filter((p) => p.route === 'sources/batch-approve')[1].body).toEqual({ items: ITEMS, triggers: ['t-9'], confirmToken: `tok-${want}` })
     expect(await screen.findByText('Approved 3 on akzm.k2.dev.')).toBeTruthy()
   })
 })

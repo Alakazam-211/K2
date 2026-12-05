@@ -160,8 +160,9 @@ ac.issuer_prefix = Microsoft ID Verified
 # Not secret. The Artifact Signing account lztek-signing (resource group k2-signing,
 # East US) and its Public Trust certificate profile k5-public, in the LZTEK, LLC
 # directory (rossonlonglztek.onmicrosoft.com = the tenant id below). The client is the
-# app registration holding only "Artifact Signing Certificate Profile Signer" on
-# k5-public; it stays empty (so ac.enabled = on is refused) until that exists.
+# app registration k5-release-signer (made 2026-12-05), holding only "Artifact Signing
+# Certificate Profile Signer" on k5-public: no client secret, no other role.
+# ac.enabled stays off until each Mac's ac-selfcheck has passed.
 # Nothing here is per Mac: each release Mac (z3mbpZ with U2, z3mbp with U2b) makes its
 # own certificate credential inside its _k2sign (sitting.sh ac-key), and both are on
 # that one registration. A lost Mac: delete its certificate there; the other goes on.
@@ -169,7 +170,7 @@ ac.endpoint = eus.codesigning.azure.net
 ac.account = lztek-signing
 ac.profile = k5-public
 ac.tenant = 020d9cd8-5d20-4dee-9f8a-19ee6ed2ef91
-ac.client =
+ac.client = 24d9f5a5-bf15-4365-9da3-b096149c92cf
 ac.tsa = http://timestamp.acs.microsoft.com
 # Per file and version: one set of bytes, plus one retry with new bytes.
 ac.max_per_role = 2

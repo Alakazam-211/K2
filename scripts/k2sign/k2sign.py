@@ -5629,7 +5629,7 @@ def admin_azure_keygen(ctx, args):
         c = os.path.join(d, "c")
         days = "730"
         rc, out, err = run([OPENSSL, "req", "-x509", "-newkey", "rsa:3072", "-nodes", "-sha256", "-days", days,
-                            "-keyout", k, "-out", c, "-subj", "/CN=k2-release-signer %s" % host])
+                            "-keyout", k, "-out", c, "-subj", "/CN=k5-release-signer %s" % host])
         if rc != 0:
             raise Refused("openssl could not make the key (%s)" % first_line(err))
         os.chmod(k, 0o600)

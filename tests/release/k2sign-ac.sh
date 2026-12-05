@@ -99,7 +99,8 @@ PY
 grep -qF 'ac.subject_o = LZTEK, LLC' "$TREE/scripts/k2sign/policy" && pass "the publisher in the policy is LZTEK, LLC" || fail "publisher line" "$(grep ac.subject_o "$TREE/scripts/k2sign/policy")"
 grep -qx 'ac.endpoint = eus.codesigning.azure.net' "$REPO/scripts/k2sign/policy" && grep -qx 'ac.account = lztek-signing' "$REPO/scripts/k2sign/policy" \
     && grep -qx 'ac.profile = k5-public' "$REPO/scripts/k2sign/policy" && grep -qx 'ac.tenant = 020d9cd8-5d20-4dee-9f8a-19ee6ed2ef91' "$REPO/scripts/k2sign/policy" \
-    && pass "the shipped policy names the Azure account, profile and tenant" || fail "Azure ids in the shipped policy" "$(grep '^ac\.' "$REPO/scripts/k2sign/policy")"
+    && grep -qx 'ac.client = 24d9f5a5-bf15-4365-9da3-b096149c92cf' "$REPO/scripts/k2sign/policy" \
+    && pass "the shipped policy names the Azure account, profile, tenant and the signer app (client)" || fail "Azure ids in the shipped policy" "$(grep '^ac\.' "$REPO/scripts/k2sign/policy")"
 cp "$PKI/ca-root.pem" "$TREE/scripts/k2sign/ac-roots.pem"
 if install_ac "$JSIGN_JAR" "$JRE_TGZ" > "$tmp/install-ac.out" 2>&1; then pass "install.sh installs the tools from pinned bytes"; else fail "install with Authenticode" "$(tail -5 "$tmp/install-ac.out")"; exit 1; fi
 grep -q 'libexec/jsign.jar' "$TROOT/usr/local/etc/k2sign/pins.sha256" && grep -q 'libexec/jre.manifest' "$TROOT/usr/local/etc/k2sign/pins.sha256" && pass "jsign.jar and jre.manifest are in pins.sha256" || fail "pins" "$(cat "$TROOT/usr/local/etc/k2sign/pins.sha256")"

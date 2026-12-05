@@ -198,6 +198,25 @@ fn names_settings(args: &[String]) -> bool {
     args.iter().any(|a| a == SETTINGS_FLAG || a.starts_with("--settings="))
 }
 
+/// The workspace and the place in `args` the pair would go, before the
+/// record is read: a Claude argv in bypass mode, of a valid workspace id,
+/// with no settings of its own.
+fn pair_slot<'a>(workspace_id: Option<&'a str>, program: Option<&str>, args: &[String]) -> Option<(&'a str, usize)> {
+    let ws = workspace_id.map(str::trim).filter(|w| valid_workspace_id(w))?;
+    if !is_claude(program) || names_settings(args) {
+        return None;
+    }
+    Some((ws, bypass_end(args)?))
+}
+
+/// [`apply_to_spawn`]'s answer without changing anything: a spawn of
+/// `program` with `args` (the exec argv, or the durable argv it was made
+/// from) in `workspace_id` carries the pair while the accept stands. Read
+/// under the workspace's lock; an unreadable store is `false`.
+pub fn applies_to(workspace_id: Option<&str>, program: Option<&str>, args: &[String]) -> bool {
+    pair_slot(workspace_id, program, args).is_some_and(|(ws, _)| matches!(with_record(ws, |r| r.is_some()), Ok(true)))
+}
+
 /// The spawn's one decision. For a Claude spawn in bypass mode of a
 /// workspace whose accept stands, insert [`SETTINGS_FLAG`] and
 /// [`SKIP_PROMPT_SETTINGS`] right after the bypass flag and return `true`.
@@ -206,13 +225,7 @@ fn names_settings(args: &[String]) -> bool {
 /// The record is read under the workspace's lock. Callers add the pair to
 /// the exec argv only, never to the durable argv a restart replays.
 pub fn apply_to_spawn(workspace_id: Option<&str>, program: Option<&str>, args: &mut Vec<String>) -> bool {
-    let Some(ws) = workspace_id.map(str::trim).filter(|w| valid_workspace_id(w)) else {
-        return false;
-    };
-    if !is_claude(program) || names_settings(args) {
-        return false;
-    }
-    let Some(at) = bypass_end(args) else {
+    let Some((ws, at)) = pair_slot(workspace_id, program, args) else {
         return false;
     };
     match with_record(ws, |r| r.is_some()) {

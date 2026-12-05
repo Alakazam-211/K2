@@ -9,7 +9,11 @@
 //! Thread: "Claude stopped at start: <its last screen lines>", bounded
 //! ([`MAX_LINES`], [`MAX_CHARS`]) and plain, with "Open its terminal".
 //!
-//! A clean exit (code 0), a session K2 ended (a signal, no code), a
+//! Only the bypass case is watched: a session of a workspace whose accept
+//! stands, which K2 starts with `--settings <const>` (plan v6: "A managed
+//! policy that disallows bypass mode wins … When Claude exits at start,
+//! its exit message reaches the Thread"). Any other Claude session, and a
+//! clean exit (code 0), a session K2 ended (a signal, no code), a
 //! heartbeat lane (it has its own failure notice), an API session and a
 //! one-shot `--print` run post nothing. Hooked from [`crate::v2_spawn::spawn_child_exit_observer`],
 //! the one child-exit observer every terminal session has.
@@ -45,14 +49,31 @@ impl Watch {
         k2_core::cli_folder_trust::bypass_consent::is_claude(program).then(|| Watch { started: Instant::now(), tool: Tool::Claude })
     }
 
-    /// [`Self::for_program`] for an interactive agent session: not a
+    /// [`Self::for_program`] for an interactive agent session of
+    /// `workspace` that K2 starts with the bypass pair: the workspace's
+    /// accept stands and the argv runs in bypass mode
+    /// ([`k2_core::cli_folder_trust::bypass_consent::applies_to`]). Not a
     /// heartbeat lane (`<ws>:hb:<name>`, which has its own failure notice),
     /// not an API session (`api-…`), not a one-shot `--print` run.
-    pub fn for_session(agent_name: &str, program: Option<&str>, args: &[String]) -> Option<Watch> {
+    pub fn for_session(agent_name: &str, workspace: Option<&str>, program: Option<&str>, args: &[String]) -> Option<Watch> {
         if agent_name.contains(":hb:") || agent_name.starts_with("api-") || args.iter().any(|a| a == "--print" || a == "-p") {
             return None;
         }
+        if !k2_core::cli_folder_trust::bypass_consent::applies_to(workspace, program, args) {
+            return None;
+        }
         Self::for_program(program)
+    }
+
+    /// [`Self::for_session`] for a session that just started (its args are
+    /// the durable argv the exec argv was made from; its workspace as
+    /// [`workspace_of`] finds it).
+    pub fn for_started(agent_name: &str, session: &DaemonPtySession) -> Option<Watch> {
+        if !k2_core::cli_folder_trust::bypass_consent::is_claude(session.program.as_deref()) {
+            return None;
+        }
+        let ws = workspace_of(agent_name, session);
+        Self::for_session(agent_name, ws.as_deref(), session.program.as_deref(), &session.args)
     }
 
     /// This exit is a stop at start: a failing code within the window.
@@ -95,15 +116,20 @@ pub fn notice_text(tool: Tool, words: Option<&str>) -> String {
     }
 }
 
+/// The session's workspace: the agent name when it is a workspace id (the
+/// pinned chat), else the workspace its folder is in.
+pub fn workspace_of(agent_name: &str, session: &DaemonPtySession) -> Option<String> {
+    if uuid::Uuid::parse_str(agent_name).is_ok() {
+        return Some(agent_name.to_string());
+    }
+    let cwd = session.cwd.as_ref()?.to_string_lossy().into_owned();
+    Some(crate::folder_trust::project_for_path(&cwd)?.0)
+}
+
 /// The Thread the session's agent reads: a sidecar's own, else the
 /// workspace's. Asked while the session is still in the live map.
 fn thread_of(agent_name: &str, session: &DaemonPtySession) -> Option<String> {
-    let project = if uuid::Uuid::parse_str(agent_name).is_ok() {
-        agent_name.to_string()
-    } else {
-        let cwd = session.cwd.as_ref()?.to_string_lossy().into_owned();
-        crate::folder_trust::project_for_path(&cwd)?.0
-    };
+    let project = workspace_of(agent_name, session)?;
     Some(
         crate::cell_identity::sidecar_thread_addr(&project, &session.session_id.to_string())
             .unwrap_or_else(|| crate::compute_routes::ws_handle(&project)),

@@ -187,3 +187,19 @@ fn ask_again_waits_for_a_spawn_read_in_progress() {
     assert!(removed.load(Ordering::SeqCst));
     assert!(read(&w).unwrap().is_none(), "and the next read sees none");
 }
+
+#[test]
+fn applies_to_answers_as_the_spawn_would_and_changes_nothing() {
+    let (w, other) = (ws(), ws());
+    accept(&w, "rosa").expect("accept");
+    let args = argv(CLAUDE_ARGV);
+    assert!(applies_to(Some(&w), Some("claude"), &args));
+    assert_eq!(args, argv(CLAUDE_ARGV), "nothing added");
+    assert!(!applies_to(Some(&other), Some("claude"), &args), "no record");
+    assert!(!applies_to(Some(&w), Some("codex"), &args), "not Claude");
+    assert!(!applies_to(Some(&w), Some("claude"), &argv(&["--resume", "x"])), "not in bypass mode");
+    assert!(!applies_to(Some(&w), Some("claude"), &argv(&["--dangerously-skip-permissions", "--settings", "/m.json"])), "its own settings");
+    assert!(!applies_to(None, Some("claude"), &args));
+    remove(&w).expect("ask again");
+    assert!(!applies_to(Some(&w), Some("claude"), &args), "after Ask again");
+}

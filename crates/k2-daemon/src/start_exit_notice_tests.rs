@@ -1,10 +1,20 @@
 //! Plan 4b v6 in the daemon: a Claude spawn of a workspace that accepted
 //! carries `--settings <const>` (both spawn paths, exec argv only), and a
-//! Claude that stops at start says why on its Thread. The "Claude" is a
-//! fake (`K2_TEST_AGENT_SHIM_DIR`): it writes its argv to a file, prints a
-//! managed-policy refusal and exits 1. Claude's managed-settings file is a
-//! system path (not under HOME), so no real policy is tried: the fake's
-//! refusal stands in for one.
+//! Claude started that way that stops at start
+//! says why on its Thread. The "Claude" is a fake (`K2_TEST_AGENT_SHIM_DIR`):
+//! it writes its argv to a file, then prints a managed-policy refusal and
+//! exits 1, or stays running.
+//!
+//! **The managed-policy case (plan v6: "a policy file in the temp HOME, if
+//! Claude honours one there; otherwise say so").** Claude Code reads its
+//! managed policy only from a system path (`/etc/claude-code/managed-settings.json`
+//! on Linux, `/Library/Application Support/ClaudeCode/managed-settings.json`
+//! on a Mac), never from under HOME, and a compute node's tests run as an
+//! ordinary user who can't (and mustn't) write there. So no daemon test
+//! runs a real policy: the fake's refusal stands in for Claude's words. What
+//! a real Claude does with the same key (`permissions.disableBypassPermissionsMode`)
+//! in the temp HOME's own settings is the probe's `policy` row
+//! (`tests/compute/claude_bypass_settings_probe.sh`).
 
 use super::*;
 use k2_core::cli_folder_trust::bypass_consent::{self, SETTINGS_FLAG, SKIP_PROMPT_SETTINGS};
@@ -45,12 +55,24 @@ fn only_claude_and_only_a_failing_exit_inside_the_window() {
     assert!(!w.stopped_at_start(Some(0), now), "a clean exit says nothing");
     assert!(!w.stopped_at_start(None, now), "a session K2 ended (a signal) says nothing");
     assert!(!w.stopped_at_start(Some(1), now + START_WINDOW + Duration::from_secs(1)), "later is not at start");
+    k2_core::db::init_for_tests();
+    let (ws, other) = (uuid::Uuid::new_v4().to_string(), uuid::Uuid::new_v4().to_string());
+    bypass_consent::accept(&ws, "rosa").expect("accept");
+    let (w, o) = (Some(ws.as_str()), Some(other.as_str()));
     let interactive = vec!["--dangerously-skip-permissions".to_string()];
-    assert!(Watch::for_session("6f1c9a8e-0000-4000-8000-000000000001", Some("claude"), &interactive).is_some());
-    assert!(Watch::for_session("tab-x", Some("claude"), &interactive).is_some());
-    assert!(Watch::for_session("ws:hb:daily", Some("claude"), &interactive).is_none(), "a heartbeat lane has its own notice");
-    assert!(Watch::for_session("api-owner-1", Some("claude"), &interactive).is_none());
-    assert!(Watch::for_session("tab-x", Some("claude"), &["--print".to_string()]).is_none(), "a one-shot run");
+    assert!(Watch::for_session(&ws, w, Some("claude"), &interactive).is_some());
+    assert!(Watch::for_session("tab-x", w, Some("claude"), &interactive).is_some());
+    assert!(Watch::for_session("ws:hb:daily", w, Some("claude"), &interactive).is_none(), "a heartbeat lane has its own notice");
+    assert!(Watch::for_session("api-owner-1", w, Some("claude"), &interactive).is_none());
+    assert!(Watch::for_session("tab-x", w, Some("claude"), &["--dangerously-skip-permissions".to_string(), "--print".to_string()]).is_none(), "a one-shot run");
+    // Only the bypass case: a workspace whose accept stands, an argv the
+    // pair goes on.
+    assert!(Watch::for_session("tab-x", o, Some("claude"), &interactive).is_none(), "no accept, no watch");
+    assert!(Watch::for_session("tab-x", None, Some("claude"), &interactive).is_none(), "no workspace, no watch");
+    assert!(Watch::for_session("tab-x", w, Some("claude"), &["--resume".to_string(), "x".to_string()]).is_none(), "not in bypass mode");
+    assert!(Watch::for_session("tab-x", w, Some("codex"), &interactive).is_none());
+    bypass_consent::remove(&ws).expect("ask again");
+    assert!(Watch::for_session("tab-x", w, Some("claude"), &interactive).is_none(), "after Ask again");
 }
 
 /// A registered workspace with a pinned chat (its Thread), under the temp HOME.
@@ -74,14 +96,21 @@ fn workspace(home: &crate::test_support::TempHome, tag: &str) -> (String, String
 
 /// The fake Claude: argv (NUL-separated) to `<dir>/argv-<n>`, the refusal, exit 1.
 fn fake_claude(home: &crate::test_support::TempHome) -> (k2_core::test_env::EnvVar, std::path::PathBuf) {
+    fake_claude_then(home, &format!("echo \"{REFUSAL}\"\nsleep 1\nexit 1"))
+}
+
+/// The fake Claude that writes its argv and stays running (until killed).
+fn fake_claude_running(home: &crate::test_support::TempHome) -> (k2_core::test_env::EnvVar, std::path::PathBuf) {
+    fake_claude_then(home, "exec cat")
+}
+
+/// The fake Claude: argv (NUL-separated) to `<dir>/argv-<n>`, then `rest`.
+fn fake_claude_then(home: &crate::test_support::TempHome, rest: &str) -> (k2_core::test_env::EnvVar, std::path::PathBuf) {
     let dir = home.path().join("agent-shims");
     std::fs::create_dir_all(&dir).expect("shim dir");
     let out = home.path().join("argv");
     std::fs::create_dir_all(&out).expect("argv dir");
-    let script = format!(
-        "#!/bin/sh\nprintf '%s\\0' \"$@\" > \"{}/argv-$$\"\necho \"{REFUSAL}\"\nsleep 1\nexit 1\n",
-        out.display()
-    );
+    let script = format!("#!/bin/sh\nprintf '%s\\0' \"$@\" > \"{}/argv-$$\"\n{rest}\n", out.display());
     k2_core::test_env::write_executable(&dir.join("claude"), &script);
     (k2_core::test_env::EnvVar::set("K2_TEST_AGENT_SHIM_DIR", &dir), out)
 }
@@ -131,6 +160,37 @@ fn pair_at(args: &[String]) -> Option<usize> {
     args.iter().position(|a| a == SETTINGS_FLAG)
 }
 
+/// A spawn through `v2_spawn.rs` (a tab of `cwd`'s workspace): its session id.
+fn v2_tab(cwd: &str) -> (String, String) {
+    let agent = format!("tab-{}", uuid::Uuid::new_v4());
+    let body = serde_json::json!({
+        "agent_name": agent,
+        "cwd": cwd,
+        "command": "claude",
+        "args": ["--dangerously-skip-permissions"],
+    });
+    let r = crate::v2_spawn::handle_v2_spawn(body.to_string().as_bytes());
+    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let sid = serde_json::from_str::<serde_json::Value>(&r.body).expect("json")["sessionId"].as_str().unwrap_or_default().to_string();
+    (agent, sid)
+}
+
+/// The live session under `agent` until it is gone (the fake exited).
+fn wait_gone(agent: &str) {
+    for _ in 0..100 {
+        if crate::v2_session_map::lookup_by_agent_name(agent).is_none() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn kill(agent: &str) {
+    if let Some(s) = crate::v2_session_map::unregister(agent) {
+        s.kill();
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_accepted_workspace_spawns_with_the_pair_and_a_stop_at_start_reaches_the_thread() {
     let home = crate::test_support::TempHome::new();
@@ -164,30 +224,100 @@ async fn an_accepted_workspace_spawns_with_the_pair_and_a_stop_at_start_reaches_
     assert_eq!(row["doc"]["author"], serde_json::json!({"kind": "system", "login": "k2"}), "{row}");
     assert_eq!(row["doc"]["systemNotice"]["actions"][0]["id"], "open_terminal", "{row}");
     assert_eq!(stop_rows(&handle).len(), 1, "one row");
+}
 
-    // A tab of another workspace with no accept (v2_spawn.rs): no pair, and
-    // its stop at start reaches its own Thread too.
-    let (other, other_path, other_handle) = workspace(&home, "bpb");
+/// `v2_spawn.rs` (a Claude tab of a workspace whose accept stands): exactly
+/// the pair after the bypass flag, and its stop at start reaches the Thread
+/// its agent reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_accepted_workspace_spawned_through_v2_spawn_carries_the_pair_and_its_stop_reaches_its_thread() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude(&home);
+    let (id, path, handle) = workspace(&home, "bpv");
+    bypass_consent::accept(&id, "rosa").expect("accept");
     let before = files(&out);
-    let agent = format!("tab-{}", uuid::Uuid::new_v4());
-    let body = serde_json::json!({
-        "agent_name": agent,
-        "cwd": other_path,
-        "command": "claude",
-        "args": ["--dangerously-skip-permissions"],
-    });
-    let r = crate::v2_spawn::handle_v2_spawn(body.to_string().as_bytes());
-    assert_eq!(r.status, "200 OK", "{}", r.body);
+    let (_agent, sid) = v2_tab(&path);
     // While it runs: the Thread its agent reads (a tab of Claude is a
     // sidecar with its own Thread, else the workspace's).
-    let sid = serde_json::from_str::<serde_json::Value>(&r.body).expect("json")["sessionId"].as_str().unwrap_or_default().to_string();
-    let thread = crate::cell_identity::sidecar_thread_addr(&other, &sid).unwrap_or_else(|| other_handle.clone());
+    let thread = crate::cell_identity::sidecar_thread_addr(&id, &sid).unwrap_or_else(|| handle.clone());
+    let argv = argv_written(&out, &before);
+    let i = pair_at(&argv).unwrap_or_else(|| panic!("no {SETTINGS_FLAG}: {argv:?}"));
+    assert_eq!(argv[i - 1], "--dangerously-skip-permissions", "{argv:?}");
+    assert_eq!(argv[i + 1].as_bytes(), SKIP_PROMPT_SETTINGS.as_bytes(), "{argv:?}");
+    assert_eq!(argv.iter().filter(|a| a.as_str() == SETTINGS_FLAG).count(), 1, "{argv:?}");
+    let row = wait_for_row(&thread);
+    assert_eq!(row["doc"]["body"], format!("Claude stopped at start: {REFUSAL}"), "{row}");
+    assert_eq!(stop_rows(&thread).len(), 1, "one row");
+}
+
+/// A workspace with no accept: no pair, and a Claude that stops at start
+/// posts nothing (the notice is for the bypass case only).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_workspace_without_the_accept_gets_no_pair_and_no_stop_at_start_notice() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude(&home);
+    let (id, path, handle) = workspace(&home, "bpn");
+    // A different workspace's accept never counts for this one.
+    let (accepted, _, _) = workspace(&home, "bpy");
+    bypass_consent::accept(&accepted, "rosa").expect("accept");
+
+    // The pinned chat (spawn.rs).
+    let before = files(&out);
+    crate::spawn::spawn_agent_session_v2_blocking(crate::spawn::SpawnWorkspaceSessionRequest {
+        agent_name: id.clone(),
+        project_id: Some(id.clone()),
+        cwd: path.clone(),
+        command: Some("claude".into()),
+        args: Some(vec!["--dangerously-skip-permissions".into()]),
+        cols: 120,
+        rows: 40,
+        ..Default::default()
+    })
+    .expect("spawn");
     let argv = argv_written(&out, &before);
     assert!(pair_at(&argv).is_none(), "no record, no option: {argv:?}");
     assert_eq!(argv[0], "--dangerously-skip-permissions", "{argv:?}");
-    let row = wait_for_row(&thread);
-    assert_eq!(row["doc"]["body"], format!("Claude stopped at start: {REFUSAL}"), "{row}");
-    assert!(stop_rows(&handle).len() == 1, "the first workspace's Thread got nothing more");
+    wait_gone(&id);
+
+    // A tab (v2_spawn.rs).
+    let before = files(&out);
+    let (agent, sid) = v2_tab(&path);
+    let thread = crate::cell_identity::sidecar_thread_addr(&id, &sid).unwrap_or_else(|| handle.clone());
+    let argv = argv_written(&out, &before);
+    assert!(pair_at(&argv).is_none(), "no record, no option: {argv:?}");
+    wait_gone(&agent);
+
+    // Both exited 1 within the window; after the settle time, nothing.
+    std::thread::sleep(SETTLE + Duration::from_secs(2));
+    assert!(stop_rows(&handle).is_empty(), "no notice on the workspace's Thread: {:?}", stop_rows(&handle));
+    assert!(stop_rows(&thread).is_empty(), "no notice on the tab's Thread: {:?}", stop_rows(&thread));
+}
+
+/// `v2_spawn.rs`'s durable argv (the session's args, what a restart
+/// replays) and its adoption meta never carry the pair; the exec argv does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_v2_durable_argv_never_carries_the_pair() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude_running(&home);
+    let (id, path, _handle) = workspace(&home, "bpr");
+    bypass_consent::accept(&id, "rosa").expect("accept");
+    let before = files(&out);
+    let (agent, _sid) = v2_tab(&path);
+    let argv = argv_written(&out, &before);
+    assert!(pair_at(&argv).is_some(), "the exec argv carries it: {argv:?}");
+    let live = crate::v2_session_map::lookup_by_agent_name(&agent).expect("live");
+    assert!(pair_at(&live.args).is_none(), "session args are the durable argv: {:?}", live.args);
+    assert!(!live.args.iter().any(|a| a.contains("skipDangerousModePermissionPrompt")), "{:?}", live.args);
+    let meta = live.ptyd_meta().map(|m| m.to_string()).unwrap_or_default();
+    assert!(!meta.contains(SETTINGS_FLAG) && !meta.contains("skipDangerousModePermissionPrompt"), "the adoption meta never carries it: {meta}");
+    drop(live);
+    kill(&agent);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

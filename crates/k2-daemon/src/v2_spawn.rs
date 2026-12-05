@@ -2547,9 +2547,10 @@ pub fn spawn_child_exit_observer(
         allow(unused_variables)
     )]
     let is_microvm = matches!(session.sandbox, k2_core::terminal::SandboxSpec::Microvm);
-    // Plan 4b v6: a Claude session that stops at start says why on its Thread.
+    // Plan 4b v6: a Claude session started with the bypass pair (its
+    // workspace's accept stands) that stops at start says why on its Thread.
     // A session adopted after a restart didn't start now: not watched.
-    let start_watch = if session.is_ptyd_adopted() { None } else { crate::start_exit_notice::Watch::for_session(&agent_name, session.program.as_deref(), &session.args) };
+    let start_watch = if session.is_ptyd_adopted() { None } else { crate::start_exit_notice::Watch::for_started(&agent_name, &session) };
     let weak = std::sync::Arc::downgrade(&session);
     drop(session);
     tokio::spawn(async move {

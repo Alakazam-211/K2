@@ -65,10 +65,10 @@ fn cli_then_on(who: Who, body: Value) -> (u16, Value) {
     (st, out)
 }
 
-/// A switch a person's hire left off: its row says where to turn it on.
+/// A switch a person's hire turned on (0.47.0, as in 0.46.19): its row is
+/// done. (Named for the 0.46.20 helper it replaces, which pinned "off".)
 fn left_off(v: &Value, target: &str) {
-    assert_eq!(status(v, target), "refused", "{target} made off: {v}");
-    assert!(row(v, target)["reason"].as_str().unwrap().contains("turn it on in Settings"), "{target}: {v}");
+    assert_eq!(status(v, target), "done", "{target} turned on by the person's hire: {v}");
 }
 
 fn v1w(p: &V1Principal, body: Value) -> (u16, Value) {
@@ -154,9 +154,8 @@ fn set_cards(on: Option<bool>) {
 }
 
 /// The owner gives every suggestion; the dry run says `grant` and audits
-/// nothing; the hire makes each switch off (a hire is no presence, 0.46.20)
-/// and the owner's one confirm after it turns them on; a re-run changes
-/// nothing. A switch
+/// nothing; the hire turns each switch on (0.47.0, as in 0.46.19); a
+/// re-run changes nothing. A switch
 /// on by default ("Manage K2 projects") is `skip`; with cards off on the
 /// server, "Can ask for permission cards" is `skip`.
 #[test]
@@ -171,29 +170,26 @@ fn the_owner_grants_every_suggestion_once_and_it_is_audited() {
     for a in ["agents.hire", "agents.manage", "connections.create", "projects.manage"] {
         assert_eq!(status(&plan, a), "grant", "a new folder: nothing is on yet: {plan}");
     }
-    // The review says the real hire makes them off, to turn on after.
-    let after = plan["turnOnAfter"].as_array().unwrap_or_else(|| panic!("{plan}"));
-    assert!(after.iter().any(|c| c["permission"] == "agents.hire" && c["toggle"] == "agents_hire" && c["desktopOnly"] == false), "{plan}");
+    // 0.47.0: the review lists nothing to turn on after.
+    assert!(plan.get("turnOnAfter").is_none(), "{plan}");
     assert_eq!(status(&plan, CARDS_ROW), "skip", "{plan}");
     assert!(row(&plan, CARDS_ROW)["reason"].as_str().unwrap().contains("off on this server"), "{plan}");
     assert_eq!(audit_for(&handle), vec![], "a dry run audits nothing");
 
-    // The hire makes them off (0.46.20: a hire is no presence) and the
-    // owner's one confirm after it turns them on.
+    // 0.47.0 (as in 0.46.19): the person's hire turns them on, each audited.
     let (st, out) = cli_then_on(Who::Owner, json!({ "template": "lead", "name": name, "launch": false }));
     assert_eq!(st, 200, "{out}");
     assert_eq!(out["handle"].as_str(), Some(handle.as_str()), "the plan named it");
+    assert!(out.get("turnOn").is_none() && out.get("turnOnRequest").is_none(), "nothing left off: {out}");
     let id = out["id"].as_str().unwrap().to_string();
     let want = ["agents.hire", "agents.manage", "connections.create"];
     for a in want {
         left_off(&out, a);
-        assert!(crate::first_run_grants::switch_on(&id, k2_core::hire::starter_permissions::standing_switch(a).unwrap()), "{a} on after the confirm");
-        assert_eq!(events(&id, a, "granted"), 0, "{a}: the hire granted nothing");
+        assert!(crate::first_run_grants::switch_on(&id, k2_core::hire::starter_permissions::standing_switch(a).unwrap()), "{a} on at the hire");
+        assert_eq!(events(&id, a, "granted"), 1, "{a}: granted once");
     }
     assert_eq!((status(&out, "projects.manage").as_str(), row(&out, "projects.manage")["reason"].as_str()), ("skip", Some("already on")), "{out}");
-    assert_eq!(out["permissions"]["granted"], json!([]), "{out}");
     let lines = audit_for(&handle);
-    assert!(lines.iter().all(|(_, o)| !o.starts_with("granted ")), "{lines:?}");
 
     let (_, again) = cli_then_on(Who::Owner, json!({ "template": "lead", "name": name }));
     assert_eq!(again["changed"], false, "{again}");
@@ -709,61 +705,29 @@ fn k2_agent_hire_records_the_hirer_and_its_port_grants_rely_on_it() {
     }
 }
 
-/// A person's hire makes the agent with every switch off, whatever the
-/// request carries (0.46.20, the Steward's ruling: a hire is no presence):
-/// each row says to turn it on in Settings, and the answer names each one
-/// and carries the one request that turns them on with one confirm. That
-/// confirm is bound to exactly that agent and list: one for another agent,
-/// or another list, doesn't count.
+/// 0.47.0 (Rosson 12-05), as in 0.46.19: a person's hire turns on the
+/// switches the template suggests, each through its own role rule, and
+/// leaves nothing off (no notice, no turn-on request). Bite: put back the
+/// 0.46.20 all-off step → the switches here are off.
 #[test]
-fn a_persons_hire_makes_the_agent_with_the_switches_off() {
+fn a_persons_hire_turns_the_switches_on() {
     let _home = k2_core::test_env::TempHome::new();
     ensure_test_root();
     install();
-    let name = uniq("Lead");
-    let mint = |bound: &str| crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(bound), "owner", "local-auth");
-    let (st, out) = cli(Who::Owner, json!({ "template": "lead", "name": name, "launch": false, "confirmTokens": { "agents_hire": mint("hire:x:agents_hire") } }));
+    let (st, out) = cli(Who::Owner, json!({ "template": "lead", "name": uniq("Lead"), "launch": false }));
     assert_eq!(st, 200, "{out}");
     let id = out["id"].as_str().expect("id").to_string();
-    let handle = out["handle"].as_str().expect("handle").to_string();
     for a in ["agents.hire", "agents.manage", "connections.create"] {
         left_off(&out, a);
-        assert!(!crate::first_run_grants::switch_on(&id, k2_core::hire::starter_permissions::standing_switch(a).unwrap()), "{a} off");
-    }
-    let notice = out["notice"].as_str().expect("notice");
-    assert!(notice.starts_with("These switches are off: ") && notice.contains(&format!("Settings → Agents → {handle} → Permissions")), "{out}");
-    let turn_on = out["turnOn"].as_array().expect("turnOn");
-    assert!(turn_on.iter().any(|n| n["toggle"] == "agents_hire" && n["desktopOnly"] == false), "{out}");
-    assert_eq!(events(&id, "agents.hire", "granted"), 0);
-
-    let body = out["turnOnRequest"]["body"].clone();
-    let toggles: Vec<String> = body["toggles"].as_array().expect("toggles").iter().map(|t| t.as_str().unwrap().to_string()).collect();
-    assert!(toggles.contains(&"agents_hire".to_string()) && toggles.contains(&"create_connections".to_string()), "{out}");
-    let send = |token: String| {
-        let mut b = body.clone();
-        b["confirmToken"] = json!(token);
-        crate::agent_access::set_route(crate::sidecar_routes::Caller::Owner, None, b.to_string().as_bytes(), "tunnel")
-    };
-    // A confirm for another agent, or for part of the list, is refused.
-    let other = crate::agent_access::batch::bound("some-other-agent", &toggles);
-    let part = crate::agent_access::batch::bound(&id, &toggles[..1]);
-    for wrong in [mint(&other), mint(&part), mint(&format!("{id}:agents_hire"))] {
-        let r = send(wrong);
-        assert_eq!(r.status, "403 Forbidden", "{}", r.body);
-        assert!(r.body.contains(crate::agent_access::presence::CONFIRM_REQUIRED), "{}", r.body);
-    }
-    assert!(!crate::first_run_grants::switch_on(&id, "agents_hire"));
-    let r = send(mint(&crate::agent_access::batch::bound(&id, &toggles)));
-    assert_eq!(r.status, "200 OK", "{}", r.body);
-    for a in ["agents.hire", "agents.manage", "connections.create"] {
         assert!(crate::first_run_grants::switch_on(&id, k2_core::hire::starter_permissions::standing_switch(a).unwrap()), "{a} on");
+        assert_eq!(events(&id, a, "granted"), 1, "{a}");
     }
+    assert!(out.get("notice").is_none() && out.get("turnOn").is_none() && out.get("turnOnRequest").is_none(), "{out}");
 }
 
-/// From a paired phone a hire turns no switch on either: each takes a
-/// signed approval from the phone, after the hire.
+/// From a paired phone, by role too: an Admin's hire turns the switches on.
 #[test]
-fn a_hire_from_a_phone_turns_no_switch_on() {
+fn a_hire_from_a_phone_turns_the_switches_on_by_role() {
     let _home = k2_core::test_env::TempHome::new();
     ensure_test_root();
     install();
@@ -775,14 +739,13 @@ fn a_hire_from_a_phone_turns_no_switch_on() {
     assert_eq!(st, 200, "{out}");
     let id = out["id"].as_str().expect("id").to_string();
     left_off(&out, "agents.hire");
-    assert!(!crate::first_run_grants::switch_on(&id, "agents_hire"));
-    assert!(!out["turnOn"].as_array().expect("turnOn").is_empty(), "{out}");
+    assert!(crate::first_run_grants::switch_on(&id, "agents_hire"));
 }
 
-/// A person's recipe hire makes its members with database access and
-/// Manage Sew off, and says so; a key's DB door still sets it.
+/// A person's recipe hire makes its members with the database access and
+/// Manage Sew it asks for (0.47.0, as in 0.46.19).
 #[test]
-fn a_persons_recipe_hire_holds_its_switches_off() {
+fn a_persons_recipe_hire_turns_its_switches_on() {
     let _home = k2_core::test_env::TempHome::new();
     ensure_test_root();
     install();
@@ -792,8 +755,7 @@ fn a_persons_recipe_hire_holds_its_switches_off() {
     let v: Value = serde_json::from_str(&r.body).unwrap();
     let path = v["members"][0]["path"].as_str().expect("path").to_string();
     let id = v["members"][0]["id"].as_str().map(str::to_string).unwrap_or_else(|| crate::sidecar_routes::workspace_by_token(&path).expect("ws").id);
-    assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off", "{v}");
-    assert!(!k2_core::workspace::settings::agents_can_manage_chat(&id), "{v}");
-    assert!(v["notice"].as_str().expect("notice").starts_with("These switches are off: "), "{v}");
-    assert_eq!(v["heldOff"].as_array().map(Vec::len), Some(2), "{v}");
+    assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "write", "{v}");
+    assert!(k2_core::workspace::settings::agents_can_manage_chat(&id), "{v}");
+    assert!(v.get("notice").is_none() && v.get("heldOff").is_none(), "{v}");
 }

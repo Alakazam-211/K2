@@ -98,8 +98,12 @@ fn make_kessel() -> (String, String, String) {
     )
 }
 
-/// Send the setup answer's `turnOnRequest` with the person's one confirm.
+/// 0.47.0: the setup turns the switches on itself, so there is no
+/// `turnOnRequest` to send; one from an older answer is sent as before.
 fn turn_on(made: &Value, caller: Caller, stamp: &str) {
+    if made.get("turnOnRequest").is_none() {
+        return;
+    }
     let r = crate::agent_access::batch::turn_on_from_answer(made, caller, stamp);
     assert_eq!(r.status, "200 OK", "{}", r.body);
     assert_eq!(json_of(&r)["ok"], json!(true), "{}", r.body);
@@ -149,9 +153,8 @@ fn the_kessel_route_makes_the_seat_workspace_harness_pinned_chat_cards_and_grant
     let out = json_of(&r);
     let id = out["workspaceId"].as_str().expect("id").to_string();
     let path = out["path"].as_str().expect("path").to_string();
-    // Made with its switches off: the one confirm turns them on.
-    assert!(!k2_core::workspace::settings::agents_can_request_permissions(&id), "made off");
-    turn_on(&out, Caller::Owner, "owner");
+    // 0.47.0 (as in 0.46.19): made with its switches on, nothing left off.
+    assert!(out.get("turnOnRequest").is_none(), "{out}");
     assert_eq!(out["name"], json!("Kessel"));
     assert!(under_agents(&path, "kessel"), "{path}");
 
@@ -169,12 +172,6 @@ fn the_kessel_route_makes_the_seat_workspace_harness_pinned_chat_cards_and_grant
     assert!(k2_core::workspace::settings::agents_can_request_permissions(&id), "Let this agent ask for permission");
     let mut want = KESSEL_STARTER_PERMISSIONS.to_vec();
     want.push("chat.refresh");
-    let mut listed: Vec<&str> = out["turnOnRequest"]["body"]["toggles"].as_array().expect("toggles").iter().map(|g| g.as_str().expect("name")).collect();
-    let mut expect: Vec<&str> =
-        want.iter().map(|a| crate::first_run_grants::gate_name(standing_switch(a).expect("standing"))).chain(["permission_cards"]).collect();
-    listed.sort_unstable();
-    expect.sort_unstable();
-    assert_eq!(listed, expect, "the cards switch, the list and the chat_refresh toggle beside it, in one request");
     for a in &want {
         assert!(on(&id, a), "{a} on for Kessel");
     }
@@ -213,8 +210,6 @@ fn an_admin_creator_leaves_out_organization_manage_and_kessel_asks_an_owner_for_
     assert_eq!(default_agent(&id).as_deref(), Some("claude"));
     let left = out["permissions"]["left"].as_array().expect("left");
     assert!(left.contains(&json!({ "action": "organization.manage", "reason": "owner_floor" })), "{out}");
-    let toggles = out["turnOnRequest"]["body"]["toggles"].as_array().expect("toggles");
-    assert!(!toggles.contains(&json!("org_chart_manage")), "an Owner-floor switch isn't offered to an Admin: {out}");
     turn_on(&out, Caller::Login { username: "julie".into() }, "connect:julie");
     assert!(!on(&id, "organization.manage"), "an Admin can't give an Owner-floor switch");
     for a in KESSEL_STARTER_PERMISSIONS.iter().filter(|a| **a != "organization.manage") {
@@ -742,63 +737,34 @@ fn the_chief_of_staff_honours_a_focus_group_kessel_names() {
     assert_eq!(focus_group_id(&kessel).as_deref(), Some(ops.as_str()), "Kessel stays in Ops");
 }
 
-/// The person's setup makes Kessel with every switch off, whoever asks and
-/// whatever the request carries (the Steward's ruling: a setup step is no
-/// presence), and the answer names each one, says where to turn them on
-/// and carries the one request that turns them on together.
+/// 0.47.0 (Rosson 12-05), as in 0.46.19: the person's setup makes Kessel
+/// with its switches on (the owner holds them all) and says nothing is left
+/// off. Bite: put back the 0.46.20 all-off step → they are off here.
 #[test]
-fn kessel_is_made_with_the_switches_off_and_a_notice() {
+fn kessel_is_made_with_its_switches_on() {
     let _e = env(true, &["codex"]);
-    let tok = crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some("hire:kessel:agents_hire"), "owner", "local-auth");
-    let r = post(KESSEL_PATH, json!({ "tool": "codex", "confirmTokens": { "agents_hire": tok }, "confirmToken": "x" }), &Actor::owner_token());
+    let r = post(KESSEL_PATH, json!({ "tool": "codex", "confirmToken": "from-an-older-client" }), &Actor::owner_token());
     assert_eq!(r.status, "200 OK", "{}", r.body);
     let out = json_of(&r);
     let id = out["workspaceId"].as_str().expect("id").to_string();
-    let handle = out["handle"].as_str().expect("handle").to_string();
-    assert!(!k2_core::workspace::settings::agents_can_request_permissions(&id), "the cards switch stays off");
-    // "Manage K2 projects" is on by default for every agent.
-    for a in KESSEL_STARTER_PERMISSIONS.iter().filter(|a| **a != "projects.manage") {
-        assert!(!on(&id, a), "{a} stays off");
-    }
-    let notice = out["notice"].as_str().expect("notice");
-    assert!(notice.starts_with("These switches are off: ") && notice.contains("Let this agent hire agents"), "{out}");
-    assert!(notice.contains(&format!("Settings → Agents → {handle} → Permissions")) && notice.contains("one confirm"), "{notice}");
-    let turn_on = out["turnOn"].as_array().expect("turnOn");
-    assert!(turn_on.iter().any(|n| n["toggle"] == "agents_hire" && n["setting"] == "Let this agent hire agents" && n["desktopOnly"] == false), "{out}");
-    assert!(turn_on.iter().any(|n| n["toggle"] == "permission_cards"), "{out}");
-    let req = &out["turnOnRequest"];
-    assert_eq!((req["route"].as_str(), req["body"]["workspace"].as_str(), req["body"]["value"].as_bool()), (Some("/cli/agent-access/set"), Some(handle.as_str()), Some(true)), "{out}");
-    assert_eq!(out["permissions"]["granted"], json!([]), "nothing granted: {out}");
-    // One confirm turns them all on.
-    let r = crate::agent_access::batch::turn_on_from_answer(&out, Caller::Owner, "owner");
-    assert_eq!(r.status, "200 OK", "{}", r.body);
-    assert_eq!(json_of(&r)["ok"], json!(true), "{}", r.body);
-    assert!(k2_core::workspace::settings::agents_can_request_permissions(&id));
+    assert!(k2_core::workspace::settings::agents_can_request_permissions(&id), "the cards switch is on");
     for a in KESSEL_STARTER_PERMISSIONS {
-        assert!(on(&id, a), "{a} on after the one confirm");
+        assert!(on(&id, a), "{a} on");
     }
+    assert!(out.get("notice").is_none() && out.get("turnOn").is_none() && out.get("turnOnRequest").is_none(), "{out}");
 }
 
-/// From a paired phone the setup turns no switch on either, and the batch
-/// that would turn them on is refused from the phone (each switch is its
-/// own signed approval there).
+/// From a paired phone, by role: an Admin's setup turns on what an Admin
+/// may give.
 #[test]
-fn kessel_from_a_phone_is_made_with_the_switches_off() {
+fn kessel_from_a_phone_is_made_with_its_switches_on_by_role() {
     let _e = env(true, &["codex"]);
     let julie = login("julie", k2_core::connect_users::Role::Admin);
     let phone = crate::agent_access::Phone { username: "julie".into(), session_id: "s1".into(), device_id: "d1".into() };
-    let r = crate::agent_access::presence::with_answer_phone(Some(phone.clone()), || post(KESSEL_PATH, json!({}), &julie));
+    let r = crate::agent_access::presence::with_answer_phone(Some(phone), || post(KESSEL_PATH, json!({}), &julie));
     assert_eq!(r.status, "200 OK", "{}", r.body);
     let out = json_of(&r);
     let id = out["workspaceId"].as_str().expect("id").to_string();
-    // "Manage K2 projects" is on by default for every agent.
-    for a in KESSEL_STARTER_PERMISSIONS.iter().filter(|a| **a != "projects.manage") {
-        assert!(!on(&id, a), "{a} stays off from a phone");
-    }
-    assert!(!out["turnOn"].as_array().expect("turnOn").is_empty(), "{out}");
-    let mut body = out["turnOnRequest"]["body"].clone();
-    body["confirmToken"] = json!("any");
-    let r = crate::agent_access::set_route(Caller::Login { username: "julie".into() }, Some(phone), body.to_string().as_bytes(), "tunnel");
-    assert_eq!((r.status, code(&r).as_str()), ("403 Forbidden", crate::agent_access::PHONE_ON), "{}", r.body);
-    assert!(!on(&id, "agents.hire"));
+    assert!(on(&id, "agents.hire"), "{out}");
+    assert!(!on(&id, "organization.manage"), "an Owner-floor switch isn't an Admin's to give");
 }

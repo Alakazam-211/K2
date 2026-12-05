@@ -687,15 +687,9 @@ fn passport_converge_never_raises_db_access() {
     assert_eq!(r.status, "200 OK", "{}", r.body);
     let v: Value = serde_json::from_str(&r.body).unwrap();
     assert!(v["steps"].as_array().unwrap().iter().any(|s| s["step"] == "register-workspace" && s["status"] == "done"), "{v}");
-    // The owner's hire makes it off too (`hire_gate`: a hire is no
-    // presence) and says how to turn it on; the one confirm after does.
+    // The owner's hire sets it (0.47.0, as in 0.46.19: the role decides).
     let r = handle_cli(CLI_HIRE, Who::Owner, true, json!({ "path": path, "dbAccess": "write" }).to_string().as_bytes(), &HashMap::new(), None);
     assert_eq!(r.status, "200 OK", "{}", r.body);
-    let v: Value = serde_json::from_str(&r.body).unwrap();
-    assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off", "{v}");
-    assert_eq!(v["turnOn"][0]["toggle"], json!("db_agent_create"), "{v}");
-    let r = crate::agent_access::batch::turn_on_from_answer(&v, crate::sidecar_routes::Caller::Owner, "owner");
-    assert_eq!(r.status, "200 OK", "the owner may: {}", r.body);
     assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "write");
 }
 
@@ -737,15 +731,9 @@ fn a_member_s_hire_never_sets_database_access() {
     assert_eq!(r.status, "200 OK", "a Member's hire with off is as before: {}", r.body);
     for (who, label) in [(login("hire-olive", Role::Owner), "owner"), (login("hire-ada", Role::Admin), "admin")] {
         let path = ensure_test_root().join(uniq(label)).to_string_lossy().into_owned();
-        // 0.46.20: the hire makes it off (a hire is no presence); the
-        // person's one confirm after it turns it on.
+        // 0.47.0 (as in 0.46.19): an Owner's or Admin's hire sets it.
         let r = hire(&who, json!({ "path": path, "dbAccess": "write" }));
         assert_eq!(r.status, "200 OK", "{label}: {}", r.body);
-        assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off", "{label}");
-        let v: Value = serde_json::from_str(&r.body).unwrap();
-        let Who::Login { username, .. } = &who else { unreachable!() };
-        let on = crate::agent_access::batch::turn_on_from_answer(&v, crate::sidecar_routes::Caller::Login { username: username.clone() }, &format!("connect:{username}"));
-        assert_eq!(on.status, "200 OK", "{label}: {}", on.body);
         assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "write", "{label}");
     }
 }

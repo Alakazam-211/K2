@@ -419,16 +419,8 @@ mod tests {
         );
         let fake = Box::leak(Box::new(crate::sql::sysops::FakeSystemOps::baked()));
         crate::sql::routes::with_fake_ops(fake, || {
-            // The owner token's raise takes the person's confirm (0.46.20).
+            // The owner token's raise: no confirm (0.47.0, the role decides).
             let body = serde_json::json!({ "access": "write" });
-            let r = handle_v1_db_create(&V1Principal::Owner, &handle, body.to_string().as_bytes());
-            assert_eq!(r.status, "403 Forbidden", "body={}", r.body);
-            assert!(r.body.contains(crate::agent_access::presence::CONFIRM_REQUIRED), "body={}", r.body);
-            assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off");
-            let id = crate::sidecar_routes::workspace_by_token(&path).expect("the agent").id;
-            let bound = crate::agent_access::presence::Loosening::new(&id, "db_agent_create", None).bound();
-            let tok = crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(&bound), "owner", "local-auth");
-            let body = serde_json::json!({ "access": "write", "confirmToken": tok });
             let r = handle_v1_db_create(&V1Principal::Owner, &handle, body.to_string().as_bytes());
             assert_eq!(r.status, "200 OK", "body={}", r.body);
         });

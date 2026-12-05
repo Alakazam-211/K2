@@ -1185,24 +1185,10 @@ mod tests {
             "dbAccess": "write",
         })
         .to_string();
-        // A hire makes the access off (`hire_gate`), and the answer says
-        // how to turn it on: one /cli/agent-access/set with one confirm.
+        // 0.47.0 (as in 0.46.19): the owner's hire sets the access.
         let r = handle_v1_hire(&V1Principal::Owner, body.as_bytes());
         let v = parse_ok(&r);
-        assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off");
-        assert_eq!(v["turnOn"][0]["toggle"], "db_agent_create", "{v}");
-        let mut set = v["turnOnRequest"]["body"].clone();
-        assert_eq!(set["toggles"], serde_json::json!(["db_agent_create"]), "{v}");
-        // Sent again with the hire's dbAccess: still off (no confirm field
-        // turns a hire's switch on).
-        let again = serde_json::json!({ "path": path, "dbAccess": "write", "confirmTokens": { "db_agent_create": "x" } }).to_string();
-        parse_ok(&handle_v1_hire(&V1Principal::Owner, again.as_bytes()));
-        assert_eq!(k2_core::workspace::settings::db_agent_access_for_path(&path), "off");
-        let id = crate::sidecar_routes::workspace_by_token(&path).expect("the agent").id;
-        let bound = crate::agent_access::batch::bound(&id, &["db_agent_create".to_string()]);
-        set["confirmToken"] = serde_json::json!(crate::vault::ensure_test_vault().confirm.mint(crate::agent_access::presence::CONFIRM_ACTION, Some(&bound), "owner", "local-auth"));
-        let r = crate::agent_access::set_route(crate::sidecar_routes::Caller::Owner, None, set.to_string().as_bytes(), "tunnel");
-        assert_eq!(r.status, "200 OK", "{}", r.body);
+        assert!(v.get("turnOn").is_none(), "{v}");
         assert_eq!(
             k2_core::workspace::settings::db_agent_access_for_path(&path),
             "write"

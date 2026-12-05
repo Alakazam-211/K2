@@ -56,8 +56,10 @@ import {
   BYPASS_CONSENT_TOOL,
   bypassConsentAcceptLabel,
   bypassConsentBody,
+  bypassConsentFailedLine,
   bypassConsentHeading,
 } from '@/lib/bypass-consent'
+import { useToastStore } from '@/stores/toast'
 
 /** The contract's copy (purpose only). */
 export const KESSEL_SHEET_COPY = {
@@ -101,7 +103,12 @@ export const KESSEL_BYPASS = {
   body: (tool: string): string => bypassConsentBody(tool, LEAD_AGENT_NAME),
   accept: bypassConsentAcceptLabel(LEAD_AGENT_NAME),
   notNow: BYPASS_CONSENT_NOT_NOW,
+  /** The toast when Kessel was made but the accept wasn't recorded. */
+  failed: (tool: string): string => bypassConsentFailedLine(tool, LEAD_AGENT_NAME),
 } as const
+
+/** How long the accept-failed toast stays (long enough to read and act on). */
+export const KESSEL_BYPASS_FAILED_MS = 12000
 
 /** The title while there's no step to show (loading, switched off). */
 export const KESSEL_SHEET_TITLE = `Meet ${LEAD_AGENT_NAME}`
@@ -459,6 +466,12 @@ function KesselSheetBody(): React.JSX.Element {
       const made = await useFirstRunStore.getState().createKessel(req, scope)
       close()
       void openFirstAgent(made.workspaceId)
+      // Kessel is made either way; without the record Claude asks in its
+      // terminal. Say so, and where to accept again.
+      if (made.bypassConsent === 'failed') {
+        const toolName = tools.find((t) => t.tool === tool)?.display || harnessLabel(tool)
+        useToastStore.getState().addToast(KESSEL_BYPASS.failed(toolName), 'warning', KESSEL_BYPASS_FAILED_MS)
+      }
     } catch (e) {
       const why = refusal(e)
       setError(why)

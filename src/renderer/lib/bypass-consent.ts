@@ -39,6 +39,12 @@ export function bypassConsentAcceptLabel(agent: string): string {
 }
 export const BYPASS_CONSENT_NOT_NOW = 'Not now'
 
+/** After the agent is made: the accept asked for on the sheet wasn't
+ *  recorded, so the tool asks in its terminal; where to accept again. */
+export function bypassConsentFailedLine(tool: string, agent: string): string {
+  return `Your accept for ${agent} didn't save. ${tool} asks in its terminal instead. You can accept again in Workspace settings → Agent.`
+}
+
 /** Workspace settings → Agent: the row's label and its two states. */
 export function bypassConsentRowLabel(tool: string): string {
   return `${tool} asks before running in bypass-permissions mode`

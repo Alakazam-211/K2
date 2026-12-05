@@ -91,6 +91,10 @@ export interface KesselSeat {
   workspaceId: string
   name: string
   path: string
+  /** The create call's answer to the sheet's accept of Claude's
+   *  bypass-permissions question (plan 4b v6): absent when not asked;
+   *  `failed` when Kessel was made but the accept wasn't recorded. */
+  bypassConsent?: 'accepted' | 'not_claude' | 'failed'
 }
 
 /** `kesselSeat`: the server's Kessel whatever its switch says (Settings →
@@ -184,7 +188,10 @@ function parseKesselSeat(raw: unknown): KesselSeat | null {
   const o = raw as Record<string, unknown>
   const workspaceId = str(o.workspaceId)
   if (!workspaceId) return null
-  return { workspaceId, name: str(o.name) ?? `${LEAD_AGENT_NAME}`, path: str(o.path) ?? '' }
+  const consent = str(o.bypassConsent)
+  const seat: KesselSeat = { workspaceId, name: str(o.name) ?? `${LEAD_AGENT_NAME}`, path: str(o.path) ?? '' }
+  if (consent === 'accepted' || consent === 'not_claude' || consent === 'failed') seat.bypassConsent = consent
+  return seat
 }
 
 function parseKesselSeatInfo(raw: unknown): KesselSeatInfo | null {

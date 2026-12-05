@@ -91,6 +91,7 @@ import { noteServerVersion, __resetServerScopesForTests } from '@/kessel/server-
 import { resetLlmAccountsForTests, parseAccountsDoc } from '@/stores/llm-accounts'
 import { useKesselSheetStore } from '@/stores/kessel-sheet'
 import { useFocusGroupsStore, type FocusGroup } from '@/stores/focus-groups'
+import { useToastStore } from '@/stores/toast'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -462,6 +463,38 @@ describe('KesselSheet bypass question (step 2, Claude only)', () => {
       fireEvent.click(screen.getByTestId('kessel-create'))
     })
     expect(h.daemonCliPost).toHaveBeenCalledWith('first-run/kessel', { tool: 'claude', name: 'Kessel', handle: 'kessel', bypassConsent: true })
+  })
+
+  it('an accept the server could not record still makes Kessel, and a toast says where to accept again', async () => {
+    useToastStore.setState({ toasts: [] })
+    h.daemonCliPost.mockResolvedValue({ workspaceId: 'ws-kessel', name: 'Kessel', path: '/home/r/k2-agents/kessel', bypassConsent: 'failed' })
+    await openSheet()
+    await toStep2()
+    fireEvent.click(screen.getByTestId('kessel-tool-claude'))
+    fireEvent.click(screen.getByTestId('kessel-bypass-accept'))
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('kessel-create'))
+    })
+    await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
+    const line = "Your accept for Kessel didn't save. Claude asks in its terminal instead. You can accept again in Workspace settings → Agent."
+    expect(KESSEL_BYPASS.failed('Claude')).toBe(line)
+    const toasts = useToastStore.getState().toasts
+    expect(toasts.map((t) => [t.message, t.type])).toEqual([[line, 'warning']])
+    useToastStore.setState({ toasts: [] })
+  })
+
+  it('an accept that was recorded shows no toast', async () => {
+    useToastStore.setState({ toasts: [] })
+    h.daemonCliPost.mockResolvedValue({ workspaceId: 'ws-kessel', name: 'Kessel', path: '/home/r/k2-agents/kessel', bypassConsent: 'accepted' })
+    await openSheet()
+    await toStep2()
+    fireEvent.click(screen.getByTestId('kessel-tool-claude'))
+    fireEvent.click(screen.getByTestId('kessel-bypass-accept'))
+    await act(async () => {
+      fireEvent.click(screen.getByTestId('kessel-create'))
+    })
+    await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
+    expect(useToastStore.getState().toasts.filter((t) => t.message.includes('accept'))).toEqual([])
   })
 
   it('an accept left on Claude is not sent for another tool', async () => {

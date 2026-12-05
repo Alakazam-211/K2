@@ -139,23 +139,12 @@ export function agentOnBinding(workspace: string, sender: string): string {
   return `${workspace}|${sender.trim().toLowerCase()}`
 }
 
-/** Let a workspace's agent email people from `sender`: a fresh owner
- *  confirm bound to the workspace and the sender (Touch ID / login where
- *  the server offers it, else the vault password), then the switch. */
+/** Let a workspace's agent email people from `sender` (0.47.0: no
+ *  confirm; the owner's role decides). */
 export async function agentNoticesOn(scope: ServerScope, workspace: string, sender: string, password?: string): Promise<void> {
-  const v = vaultConfirmOn(scope)
-  const secretId = agentOnBinding(workspace, sender)
-  const { methods } = await v.start(AGENT_ON_CONFIRM_ACTION, secretId)
-  const method = password !== undefined ? 'vault-password' : methods.find((m) => m === 'local-auth')
-  if (!method) throw new PasswordNeeded()
-  const { token } = await v.finish({
-    action: AGENT_ON_CONFIRM_ACTION,
-    secretId,
-    method,
-    label: `agent email ${sender}`.slice(0, 64),
-    ...(password !== undefined ? { password } : {}),
-  })
-  await daemonCliPost<unknown>(scope, 'notifications/email/agent/on', { workspace, sender, confirmToken: token })
+  // 0.47.0 (Rosson 12-05): no confirm; the owner's role decides.
+  void password
+  await daemonCliPost<unknown>(scope, 'notifications/email/agent/on', { workspace, sender })
 }
 
 export async function agentNoticesOff(scope: ServerScope, workspace: string): Promise<void> {

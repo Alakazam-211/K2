@@ -105,28 +105,10 @@ fn s<'a>(v: &'a J, k: &str) -> Option<&'a str> {
 }
 
 fn take_confirm(who: &Who, token: Option<&str>, action: &str, binding: &str) -> R<()> {
-    let stamp = match who {
-        Who::Owner => "owner".to_string(),
-        Who::Login { username, .. } => format!("connect:{username}"),
-        _ => String::new(),
-    };
-    let Some(token) = token else {
-        return Err(Fail {
-            status: 403,
-            code: "vault_confirm_required",
-            hint: format!(
-                "turning an App's email on needs a fresh owner confirm (Touch ID, your login or the vault password){}; \
-                 {CLI_NAME} app email on asks for it from a terminal outside {PRODUCT_NAME}",
-                if action == super::CONFIRM_APP_ANY { ", and a second one for the any-address scope" } else { "" }
-            ),
-            retry_after_ms: None,
-        });
-    };
-    let vault = crate::vault::get().map_err(|_| fail(503, "vault_closed", "the vault isn't open yet"))?;
-    vault
-        .confirm
-        .take(token, action, Some(binding), &stamp)
-        .map_err(|_| fail(403, "vault_confirm_required", "confirm again: a confirm works once, for this App and this sender, within 60 seconds"))?;
+    // 0.47.0 (Rosson 12-05): an App's email on (and the any-address scope)
+    // takes no confirm; the owner in person decides (`owner_in_person`,
+    // checked first). A token from an older client is ignored.
+    let _ = (who, token, action, binding);
     Ok(())
 }
 

@@ -117,25 +117,12 @@ fn actor(who: &Who) -> String {
 /// in person. Without one: `403 vault_confirm_required` naming what the
 /// CLI must confirm.
 fn confirm(who: &Who, v: &J, action: &str, secret_id: &str) -> R<()> {
+    // 0.47.0 (Rosson 12-05): email senders, the system sender, relay
+    // logins, test emails, resuming a sender and an agent's email notices
+    // take no confirm; the owner's role decides (`owner`). A token from an
+    // older client is ignored.
     owner(who)?;
-    let stamp = match who {
-        Who::Owner => "owner".to_string(),
-        Who::Login { username, .. } => format!("connect:{username}"),
-        _ => String::new(),
-    };
-    let Some(token) = v.get("confirmToken").and_then(J::as_str).map(str::trim).filter(|s| !s.is_empty()) else {
-        return Err(Fail {
-            status: 403,
-            code: "vault_confirm_required",
-            hint: format!("this needs a fresh owner confirm (Touch ID, your login or the vault password) for {action} {secret_id}; {CLI_NAME} notifications email asks for it from a terminal outside {PRODUCT_NAME}"),
-            retry_after_ms: None,
-        });
-    };
-    let vault = crate::vault::get().map_err(|_| fail(503, "vault_closed", "the vault isn't open yet"))?;
-    vault
-        .confirm
-        .take(token, action, Some(secret_id), &stamp)
-        .map_err(|_| fail(403, "vault_confirm_required", "confirm again: a confirm works once, for this step, within 60 seconds"))?;
+    let _ = (v, action, secret_id);
     Ok(())
 }
 

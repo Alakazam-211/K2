@@ -101,22 +101,11 @@ export function emailNotifyApiOn(scope: ServerScope) {
       const r = await daemonCliGet<{ items?: NotifyLogItem[] }>(scope, 'notifications/email/log', { limit })
       return Array.isArray(r?.items) ? r.items : []
     },
-    /** Resume a paused sender: a fresh owner confirm bound to its address
-     *  (Touch ID / login where the server offers it, else the vault
-     *  password), then the resume. */
+    /** Resume a paused sender (0.47.0: no confirm). */
     resume: async (sender: NotifySender, password?: string): Promise<void> => {
-      const v = vaultConfirmOn(scope)
-      const { methods } = await v.start(RESUME_CONFIRM_ACTION, sender.address)
-      const method = password !== undefined ? 'vault-password' : pickMethod(methods)
-      if (!method) throw new Error(JSON.stringify({ error: { code: 'password_needed', hint: 'enter the vault password to confirm' } }))
-      const { token } = await v.finish({
-        action: RESUME_CONFIRM_ACTION,
-        secretId: sender.address,
-        method,
-        label: `resume ${sender.address}`.slice(0, 64),
-        ...(password !== undefined ? { password } : {}),
-      })
-      await daemonCliPost(scope, 'notifications/email/sender/resume', { sender: sender.address, confirmToken: token })
+      // 0.47.0 (Rosson 12-05): resuming takes no confirm; the role decides.
+      void password
+      await daemonCliPost(scope, 'notifications/email/sender/resume', { sender: sender.address })
     },
   }
 }

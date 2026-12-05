@@ -221,9 +221,7 @@ function ConfirmAction({
   )
 }
 
-/** Resume a paused sender: the owner confirms it's them (Touch ID or their
- *  login where the server offers it, else the vault password), bound to
- *  the sender's address. */
+/** Resume a paused sender: one click (0.47.0, no confirm). */
 function ResumeDialog({
   sender,
   api,
@@ -294,24 +292,8 @@ function ResumeDialog({
       >
         <div className={`${DIALOG_MUTED} space-y-2`}>
           {sender.paused && <p>{PRODUCT_NAME} paused it because {pauseText(sender.paused)}.</p>}
-          <p>
-            Once resumed, its email goes out again. If whatever made it bounce isn’t fixed, {PRODUCT_NAME} pauses it again. You confirm it’s
-            you before it resumes.
-          </p>
+          <p>Once resumed, its email goes out again. If whatever made it bounce isn’t fixed, {PRODUCT_NAME} pauses it again.</p>
         </div>
-        {askPassword && (
-          <Field label="Vault password" htmlFor={fieldId} hint="This server confirms with its vault password.">
-            <Input
-              id={fieldId}
-              type="password"
-              autoFocus
-              className="w-full type-control"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete="current-password"
-            />
-          </Field>
-        )}
         {failure && <FailureNote what={`Couldn’t resume ${sender.address}`} failure={failure} />}
       </form>
     </AccessSheet>

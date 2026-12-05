@@ -16,6 +16,12 @@ import type { ServerScope } from '@/kessel/server-scope'
 // Mount <PresenceConfirmHost /> once at the app's top level. Before it
 // mounts, `daemonCliPost` falls back to Touch ID straight from the server.
 
+/** The confirm actions this sheet asks for: an agent's switches, or
+ *  turning a K5 Admin Agent on. */
+function confirmActionOf(action: string): 'agent-access-on' | 'admin-agents' | 'admin-agent' {
+  return action === 'admin-agents' || action === 'admin-agent' ? action : AGENT_ACCESS_CONFIRM_ACTION
+}
+
 interface Pending {
   scope: ServerScope
   ask: PresenceAsk
@@ -40,12 +46,12 @@ function PresenceConfirmSheet({ pending, onDone }: { pending: Pending; onDone: (
             <h2 className="text-sm font-medium text-[var(--color-text-primary)]">Confirm with your password</h2>
             <DialogCloseButton className="-mt-3 -mr-3" onClick={() => onDone(null)} />
           </div>
-          <p className="text-xs text-[var(--color-text-muted)] leading-relaxed">
-            One confirm covers this change only.
+          <p className="text-xs text-[var(--color-text-muted)] leading-relaxed" data-testid="presence-confirm-reason">
+            {pending.ask.reason ?? 'One confirm covers this change only.'}
           </p>
           <ConfirmStep
             scope={pending.scope}
-            action={AGENT_ACCESS_CONFIRM_ACTION}
+            action={confirmActionOf(pending.ask.action)}
             secretId={pending.ask.secretId}
             label="an agent's permissions"
             onToken={(t) => onDone(t)}

@@ -27,7 +27,10 @@ export interface ConfirmStepProps {
    *  confirm action (the same confirm Settings asks, prd-agent-settings-cards-v1 §17.4).
    *  `app-handover`: giving an App to a workspace (Settings → Apps).
    *  `handoff-send`: letting an agent send a person-given secret to another
-   *  server (Settings → Workspaces → Permissions; the secret's id). */
+   *  server (Settings → Workspaces → Permissions; the secret's id).
+   *  `admin-agents` / `admin-agent`: turning a K5 Admin Agent on (Kessel's
+   *  setup, the server switch, one agent's): the person's own sign-in
+   *  password, never the vault one (Rosson 12-05). */
   action:
     | 'source-secret'
     | 'source-batch'
@@ -48,6 +51,8 @@ export interface ConfirmStepProps {
     | 'vault-owner-confirm'
     | 'agent-access-on'
     | 'handoff-send'
+    | 'admin-agents'
+    | 'admin-agent'
   /** The source id, the batch hash, or the guest-rooms change's id. */
   secretId: string
   /** Shown in the Mac's sheet ("source secret deploys"). */

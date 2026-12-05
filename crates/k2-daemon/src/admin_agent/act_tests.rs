@@ -368,6 +368,8 @@ fn kessel_setup_asks_for_the_owners_password_before_anything_is_made() {
     let err = super::super::routes::kessel_confirm(&owner, None).expect_err("an Owner login with no password");
     assert_eq!(err["error"]["code"], presence::CODE, "a login proves itself with its own password: {err}");
     super::super::routes::kessel_confirm(&Caller::Owner, None).expect("the owner's check passed");
+    let p = presence::fake::last_prompt().expect("the check was shown");
+    assert!(p.contains(&format!("let {} manage your other agents' permissions", k2_core::brand::SERVER_AGENT_NAME)), "the approved words: {p}");
     assert!(!stored_server(), "the confirm writes nothing");
     crate::admin_agent::check::reset_for_tests();
 }

@@ -115,6 +115,7 @@ fn every_new_route_refuses_before_anything_with_the_feature_off() {
     assert_eq!(after.1, before.1, "auth-audit.jsonl unchanged");
     let feats = crate::boot_status::features();
     assert!(!feats.contains(&crate::boot_status::ADMIN_AGENTS_FEATURE) && !feats.contains(&crate::boot_status::ADMIN_AGENT_CARDS_FEATURE), "no boot key");
+    assert!(!feats.contains(&crate::boot_status::ADMIN_AGENT_SETUP_FEATURE), "no setup line either");
     // The confirm routes: the admin-agent steps are today's unknown action.
     let dir = k2_vault::fsutil::TestDir::new("aa-walk");
     let ks: std::sync::Arc<dyn k2_vault::KeyStore> = std::sync::Arc::new(k2_vault::keystore::fake::FakeKeyStore::new());

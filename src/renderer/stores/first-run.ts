@@ -13,6 +13,8 @@
 import { create } from 'zustand'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
 import { turnOnAfterHire, type HireTurnOn } from '@/lib/hire-turn-on'
+import { DaemonHttpError } from '@/lib/daemon-http-error'
+import { presenceHost, presenceToken } from '@/lib/presence-confirm'
 import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { onActiveHostChange } from '@/stores/connect-host'
 import {
@@ -360,6 +362,31 @@ export interface CreateKesselRequest {
   handle?: string
   /** The focus group Kessel joins (its id); none when left out. */
   focusGroup?: string
+  /** The sheet's "Your other agents" line, ticked (Owner only, C-16). */
+  adminAgent?: boolean
+}
+
+/** Rosson 12-05: the one agent switch that asks for a password. The line
+ *  the confirm sheet shows at Create Kessel when the line is ticked (the
+ *  Owner's own sign-in password, never the vault one). */
+export const KESSEL_ADMIN_AGENT_PASSWORD_REASON = `Confirm with your password to let ${LEAD_AGENT_NAME} manage your other agents' permissions.`
+
+/** Thrown when the Owner cancels the password at Create Kessel: nothing
+ *  was made. */
+export class KesselPasswordCancelled extends Error {
+  constructor() {
+    super(`Nothing was made. Confirm with your password to let ${LEAD_AGENT_NAME} manage your other agents' permissions, or untick that line.`)
+    this.name = 'KesselPasswordCancelled'
+  }
+}
+
+/** The setup line's password ask in a refusal of `first-run/kessel` (the
+ *  daemon asks it before anything is made), else null. */
+export function kesselAdminAskOf(err: unknown): { action: string; secretId: string } | null {
+  if (!(err instanceof DaemonHttpError) || err.code !== 'vault_presence_required') return null
+  const c = (err.body as { confirm?: { action?: unknown; secretId?: unknown } } | null)?.confirm
+  if (!c || c.action !== 'admin-agents' || typeof c.secretId !== 'string' || c.secretId === '') return null
+  return { action: c.action, secretId: c.secretId }
 }
 
 /** POST a gesture and take the body it returns (the same shape as GET). A
@@ -435,7 +462,21 @@ export const useFirstRunStore = create<FirstRunStore>((set, get) => ({
     if (name) body.name = name
     if (handle) body.handle = handle
     if (req.focusGroup) body.focusGroup = req.focusGroup
-    const out = await daemonCliPost<unknown>(scope, FIRST_RUN_KESSEL_PATH, body)
+    if (req.adminAgent) body.adminAgent = true
+    let out: unknown
+    try {
+      out = await daemonCliPost<unknown>(scope, FIRST_RUN_KESSEL_PATH, body)
+    } catch (e) {
+      // The ticked line asks for the Owner's password first; nothing is
+      // made until it's given (a cancel leaves nothing half-made).
+      const ask = kesselAdminAskOf(e)
+      if (!ask) throw e
+      const withReason = { ...ask, reason: KESSEL_ADMIN_AGENT_PASSWORD_REASON }
+      const host = presenceHost()
+      const token = host ? await host(scope, withReason) : await presenceToken((r, b) => daemonCliPost(scope, r, b), withReason)
+      if (!token) throw new KesselPasswordCancelled()
+      out = await daemonCliPost<unknown>(scope, FIRST_RUN_KESSEL_PATH, { ...body, adminAgentConfirmToken: token })
+    }
     void get().load(scope)
     const seat = parseKesselSeat(out)
     if (!seat) throw new Error(`The server didn't say where ${LEAD_AGENT_NAME} is.`)

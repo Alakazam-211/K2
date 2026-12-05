@@ -133,8 +133,9 @@ pub const ADMIN_PROMPT_END: &str = " If you didn't just ask for this, choose Can
 fn admin_reason(action: &str, s: &str) -> String {
     use k2_core::brand::PRODUCT_NAME;
     if action == ADMIN_AGENTS && s == crate::admin_agent::setup::SETUP_BINDING {
-        // C-16: the Kessel sheet's line, as the Owner ticked it.
-        return format!("create {} and let it manage your other agents' permissions", k2_core::brand::SERVER_AGENT_NAME);
+        // C-16: the Kessel sheet's line, as the Owner ticked it, in K5
+        // Onboarding's approved words (Rosson 12-05).
+        return format!("let {} manage your other agents' permissions", k2_core::brand::SERVER_AGENT_NAME);
     }
     if action == ADMIN_AGENTS {
         return if s == crate::admin_agent::check::BETA_OFF {

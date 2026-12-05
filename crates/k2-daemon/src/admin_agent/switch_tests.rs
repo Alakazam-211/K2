@@ -72,6 +72,8 @@ fn the_boot_key_is_listed_only_while_the_switch_reads_on() {
     let _on = core::prereqs::forced::set(true);
     let has = || crate::boot_status::features().contains(&crate::boot_status::ADMIN_AGENTS_FEATURE);
     assert!(!has(), "off by default");
+    // Kessel's setup line is offered with the switch off (it turns it on).
+    assert!(crate::boot_status::features().contains(&crate::boot_status::ADMIN_AGENT_SETUP_FEATURE), "the setup key, switch off");
     server(true);
     assert!(has(), "on");
     {

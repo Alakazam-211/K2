@@ -18,6 +18,9 @@ export const AGENT_ACCESS_CONFIRM_ACTION = 'agent-access-on'
 export interface PresenceAsk {
   action: string
   secretId: string
+  /** The line the confirm sheet shows (else its own words for an agent's
+   *  permissions). */
+  reason?: string
 }
 
 /** The app's confirm sheet: a fresh one-use token for `ask` on `scope`, or

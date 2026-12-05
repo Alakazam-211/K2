@@ -73,6 +73,8 @@ import KesselSheet, {
   KESSEL_NO_TOOL_TEXT,
   KESSEL_SHEET_COPY,
   KESSEL_STEP_INTRO,
+  KESSEL_ADMIN_AGENT_COPY,
+  isOwnerCreator,
   defaultKesselTool,
   defaultKesselFocusGroup,
   focusGroupOptions,
@@ -81,7 +83,10 @@ import KesselSheet, {
   nameProblem,
   signedInKesselTools,
 } from './KesselSheet'
-import { resetFirstRunForTests } from '@/stores/first-run'
+import { KESSEL_ADMIN_AGENT_PASSWORD_REASON, resetFirstRunForTests } from '@/stores/first-run'
+import { DaemonHttpError } from '@/lib/daemon-http-error'
+import { setPresenceHost, type PresenceAsk } from '@/lib/presence-confirm'
+import { noteServerVersion, __resetServerScopesForTests } from '@/kessel/server-scope'
 import { resetLlmAccountsForTests, parseAccountsDoc } from '@/stores/llm-accounts'
 import { useKesselSheetStore } from '@/stores/kessel-sheet'
 import { useFocusGroupsStore, type FocusGroup } from '@/stores/focus-groups'
@@ -128,6 +133,8 @@ beforeEach(() => {
     if (route === 'auth/whoami') return who
     throw new Error(`unexpected GET ${route}`)
   })
+  // A server without Kessel's setup line, unless a test says otherwise.
+  noteServerVersion('local', '0.47.0', [])
   useKesselSheetStore.setState({ isOpen: true })
   useFocusGroupsStore.setState({ focusGroupsEnabled: false, focusGroups: [], activeFocusGroupId: null })
 })
@@ -135,6 +142,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   useKesselSheetStore.setState({ isOpen: false })
+  setPresenceHost(null)
+  __resetServerScopesForTests()
 })
 
 async function openSheet(): Promise<void> {
@@ -457,5 +466,111 @@ describe('Kessel sheet helpers', () => {
   it('the folder is the default folder parent plus the handle', () => {
     expect(kesselFolderFor(DEFAULTS, ' kay ')).toBe('/home/r/k2-agents/kay')
     expect(kesselFolderFor(null, 'kessel')).toBe('~/k2-agents/kessel')
+  })
+
+  // ── "Your other agents" (prd-k5-admin-agent-v3 C-16, copy approved 12-05) ──
+
+  describe('the "Your other agents" line', () => {
+    beforeEach(() => {
+      noteServerVersion('local', '0.47.0', ['admin-agent-setup-v1'])
+    })
+    const MADE = { workspaceId: 'ws-kessel', name: 'Kessel', path: '/home/r/k2-agents/kessel' }
+    const needsPassword = (): DaemonHttpError =>
+      new DaemonHttpError('needs the owner', 403, 'vault_presence_required', { code: 'vault_presence_required' }, {
+        ok: false,
+        error: { code: 'vault_presence_required' },
+        confirm: { action: 'admin-agents', secretId: 'setup:kessel' },
+      })
+
+    it('an Owner sees it ticked under its heading, with What this allows closed, in the approved words', async () => {
+      await openSheet()
+      await toStep2()
+      const box = await screen.findByTestId('kessel-admin-agent')
+      expect(box.textContent).toContain('Your other agents')
+      expect(KESSEL_ADMIN_AGENT_COPY.line).toBe("Let Kessel manage your other agents' permissions. You can turn this off any time.")
+      expect(box.textContent).toContain(KESSEL_ADMIN_AGENT_COPY.line)
+      expect((screen.getByTestId('kessel-admin-agent-line') as HTMLInputElement).checked).toBe(true)
+      const allows = screen.getByTestId('kessel-admin-agent-allows') as HTMLDetailsElement
+      expect(allows.open).toBe(false)
+      expect(allows.textContent).toContain('What this allows')
+      expect(allows.textContent).toContain('It still asks before changing your Org Chart.')
+      expect(KESSEL_ADMIN_AGENT_PASSWORD_REASON).toBe("Confirm with your password to let Kessel manage your other agents' permissions.")
+    })
+
+    it('unticked, Create Kessel sends no adminAgent', async () => {
+      h.daemonCliPost.mockResolvedValue(MADE)
+      await openSheet()
+      await toStep2()
+      fireEvent.click(await screen.findByTestId('kessel-admin-agent-line'))
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('kessel-create'))
+      })
+      expect(h.daemonCliPost).toHaveBeenCalledTimes(1)
+      expect(h.daemonCliPost.mock.calls[0][1]).not.toHaveProperty('adminAgent')
+    })
+
+    it('an Admin gets no tick box, only the line that an Owner can', async () => {
+      who = { owner: false, role: 'admin' }
+      await openSheet()
+      await toStep2()
+      await waitFor(() => expect(screen.getByTestId('kessel-admin-agent-admin-line').textContent).toBe(
+        "An Owner can let Kessel manage your other agents' permissions, in Kessel's Agent tab.",
+      ))
+      expect(screen.queryByTestId('kessel-admin-agent-line')).toBeNull()
+    })
+
+    it('a server that does not take it shows no line and sends no adminAgent', async () => {
+      noteServerVersion('local', '0.46.20', [])
+      h.daemonCliPost.mockResolvedValue(MADE)
+      await openSheet()
+      await toStep2()
+      await act(async () => {})
+      expect(screen.queryByTestId('kessel-admin-agent')).toBeNull()
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('kessel-create'))
+      })
+      expect(h.daemonCliPost.mock.calls[0][1]).not.toHaveProperty('adminAgent')
+    })
+
+    it('ticked: the password is asked before anything is made, with the approved line, and sent with the create', async () => {
+      const asks: PresenceAsk[] = []
+      setPresenceHost(async (_scope, ask) => {
+        asks.push(ask)
+        return 'tok-1'
+      })
+      h.daemonCliPost.mockRejectedValueOnce(needsPassword()).mockResolvedValueOnce(MADE)
+      await openSheet()
+      await toStep2()
+      await screen.findByTestId('kessel-admin-agent-line')
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('kessel-create'))
+      })
+      expect(asks).toEqual([{ action: 'admin-agents', secretId: 'setup:kessel', reason: KESSEL_ADMIN_AGENT_PASSWORD_REASON }])
+      expect(h.daemonCliPost).toHaveBeenCalledTimes(2)
+      expect(h.daemonCliPost.mock.calls[1][1]).toMatchObject({ adminAgent: true, adminAgentConfirmToken: 'tok-1' })
+      await waitFor(() => expect(h.openFirstAgent).toHaveBeenCalledWith('ws-kessel'))
+    })
+
+    it('a cancelled password makes nothing and the sheet stays', async () => {
+      setPresenceHost(async () => null)
+      h.daemonCliPost.mockRejectedValueOnce(needsPassword())
+      await openSheet()
+      await toStep2()
+      await screen.findByTestId('kessel-admin-agent-line')
+      await act(async () => {
+        fireEvent.click(screen.getByTestId('kessel-create'))
+      })
+      expect(h.daemonCliPost).toHaveBeenCalledTimes(1)
+      expect(screen.getByTestId('kessel-error').textContent).toContain('Nothing was made.')
+      expect(useKesselSheetStore.getState().isOpen).toBe(true)
+      expect(h.openFirstAgent).not.toHaveBeenCalled()
+    })
+
+    it('isOwnerCreator: the owner token or an Owner login only', () => {
+      expect(isOwnerCreator({ owner: true })).toBe(true)
+      expect(isOwnerCreator({ owner: false, role: 'owner' })).toBe(true)
+      expect(isOwnerCreator({ owner: false, role: 'admin' })).toBe(false)
+      expect(isOwnerCreator(null)).toBe(false)
+    })
   })
 })

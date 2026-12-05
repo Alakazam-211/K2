@@ -27,7 +27,7 @@
 // all three are held while Kessel is being made.
 
 import { useEffect, useId, useMemo, useState } from 'react'
-import { Button, Callout, DialogFrame, DialogScrim, Input, Radio, Spinner, Surface, Tag } from '@/components/ui'
+import { Button, Callout, Checkbox, DialogFrame, DialogScrim, Input, Radio, Spinner, Surface, Tag } from '@/components/ui'
 import AgentIcon from '@/components/AgentIcon/AgentIcon'
 import { AgentsIcon, FolderIcon } from '@/components/icons/K2Icons'
 import { DIALOG_FIELD, DIALOG_LABEL, DIALOG_MUTED, FailedNote } from '@/components/Settings/sections/AccessDialogs'
@@ -53,6 +53,28 @@ export const KESSEL_SHEET_COPY = {
   adminCreator: `${LEAD_AGENT_NAME} will ask an Owner before changing your Org Chart, which sets who leads which agents.`,
   create: `Create ${LEAD_AGENT_NAME}`,
 } as const
+
+/** Step 2's "Your other agents" line (prd-k5-admin-agent-v3 C-16): K5
+ *  Onboarding's final copy, approved by Rosson 12-05. Owner only, ticked;
+ *  only on a server that takes it (`admin-agent-setup-v1`). */
+export const KESSEL_ADMIN_AGENT_COPY = {
+  heading: 'Your other agents',
+  line: `Let ${LEAD_AGENT_NAME} manage your other agents' permissions. You can turn this off any time.`,
+  allowsTitle: 'What this allows',
+  allows: `${LEAD_AGENT_NAME} can turn your agents' permissions on and off, pause and retire them, using its judgement and what you tell it. A few things always come to you to approve: giving an agent a secret, DNS, mail, anything public, and compute nodes. Voice transcripts stay yours alone. Every change is recorded and summed up for you each day, and the bigger ones come to your phone, with a way to undo them where there is one. It never changes another admin agent or itself, and never sees a secret's value or touches logins, roles or billing. It still asks before changing your Org Chart.`,
+  /** An Admin making Kessel (the line is the Owner's). */
+  adminCreator: `An Owner can let ${LEAD_AGENT_NAME} manage your other agents' permissions, in ${LEAD_AGENT_NAME}'s Agent tab.`,
+} as const
+
+/** The server feature the line waits for. */
+export const ADMIN_AGENT_SETUP_FEATURE = 'admin-agent-setup-v1' as const
+
+/** An Owner or the owner token, from `auth/whoami`. */
+export function isOwnerCreator(who: unknown): boolean {
+  if (!who || typeof who !== 'object') return false
+  const w = who as { owner?: unknown; role?: unknown }
+  return w.owner === true || w.role === 'owner'
+}
 
 /** The line under each step's title, and the sheet's other words. */
 export const KESSEL_STEP_INTRO = {
@@ -342,6 +364,10 @@ function KesselSheetBody(): React.JSX.Element {
     ? pickedGroup
     : defaultKesselFocusGroup(focusGroups, activeFocusGroupId)
   const [admin, setAdmin] = useState(false)
+  const [owner, setOwner] = useState(false)
+  /** The "Your other agents" line: ticked by default (C-16). */
+  const [letManage, setLetManage] = useState(true)
+  const setupLine = scope.serverSupports(ADMIN_AGENT_SETUP_FEATURE)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ exists: boolean; text: string } | null>(null)
   /** Create Kessel found Kessel already made (by someone else, meanwhile). */
@@ -365,7 +391,9 @@ function KesselSheetBody(): React.JSX.Element {
     let cancelled = false
     daemonCliGet<unknown>(scope, 'auth/whoami')
       .then((who) => {
-        if (!cancelled) setAdmin(isAdminCreator(who))
+        if (cancelled) return
+        setAdmin(isAdminCreator(who))
+        setOwner(isOwnerCreator(who))
       })
       .catch(() => {
         /* unknown: no line (the daemon still decides what Kessel is granted) */
@@ -393,7 +421,13 @@ function KesselSheetBody(): React.JSX.Element {
     setBusy(true)
     setError(null)
     try {
-      const req = { tool, name: name.trim(), handle: handle.trim(), ...(showGroups && group ? { focusGroup: group } : {}) }
+      const req = {
+        tool,
+        name: name.trim(),
+        handle: handle.trim(),
+        ...(showGroups && group ? { focusGroup: group } : {}),
+        ...(setupLine && owner && letManage ? { adminAgent: true } : {}),
+      }
       const made = await useFirstRunStore.getState().createKessel(req, scope)
       close()
       void openFirstAgent(made.workspaceId)
@@ -637,9 +671,29 @@ function KesselSheetBody(): React.JSX.Element {
           ))}
         </div>
       )}
+      {setupLine && owner && !noTool && !accountsLoading ? (
+        <div className="space-y-1.5" data-testid="kessel-admin-agent">
+          <p className={DIALOG_LABEL}>{KESSEL_ADMIN_AGENT_COPY.heading}</p>
+          <label className="flex items-start gap-2 cursor-pointer">
+            <Checkbox
+              className="mt-0.5"
+              checked={letManage}
+              disabled={busy}
+              onChange={(e) => setLetManage(e.target.checked)}
+              data-testid="kessel-admin-agent-line"
+            />
+            <span className={SETTING_ROW_LABEL}>{KESSEL_ADMIN_AGENT_COPY.line}</span>
+          </label>
+          <details className="ml-6" data-testid="kessel-admin-agent-allows">
+            <summary className="type-hint text-[var(--color-text-secondary)] cursor-pointer">{KESSEL_ADMIN_AGENT_COPY.allowsTitle}</summary>
+            <p className={`${DIALOG_MUTED} mt-1`}>{KESSEL_ADMIN_AGENT_COPY.allows}</p>
+          </details>
+        </div>
+      ) : null}
       {admin ? (
         <Callout tone="info" className="type-hint" data-testid="kessel-admin-line">
           {KESSEL_SHEET_COPY.adminCreator}
+          {setupLine ? <span className="block mt-1" data-testid="kessel-admin-agent-admin-line">{KESSEL_ADMIN_AGENT_COPY.adminCreator}</span> : null}
         </Callout>
       ) : null}
       {error ? (

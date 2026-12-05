@@ -1283,6 +1283,10 @@ fn push_e2e_ready() -> bool {
 pub const ADMIN_AGENTS_FEATURE: &str = "admin-agents-v1";
 /// Card docs and notices may carry the admin agent's fields.
 pub const ADMIN_AGENT_CARDS_FEATURE: &str = "admin-agent-cards-v1";
+/// `POST /cli/first-run/kessel` takes `adminAgent` (C-16) with the
+/// Owner's password up front (`adminAgentConfirmToken`): the Kessel
+/// sheet's "Your other agents" line shows only with it.
+pub const ADMIN_AGENT_SETUP_FEATURE: &str = "admin-agent-setup-v1";
 
 /// Client-visible features this daemon has that its version string cannot
 /// tell apart (`/boot-status` `features`). A client treats a key that is
@@ -1507,6 +1511,11 @@ pub fn features() -> Vec<&'static str> {
     if k2_core::admin_agent::server_on() {
         out.push(ADMIN_AGENTS_FEATURE);
         out.push(ADMIN_AGENT_CARDS_FEATURE);
+    }
+    // Kessel's setup line: whenever the feature can be turned on here
+    // (Rosson 12-05: nothing gates it in 0.47.0), the switch off or on.
+    if k2_core::admin_agent::prereqs::met() {
+        out.push(ADMIN_AGENT_SETUP_FEATURE);
     }
     // Card tiers: the `cards=3` view (cardTier, cardKind, shownSha256,
     // cardFor, canAnswer; the admin-card stub for App users), served

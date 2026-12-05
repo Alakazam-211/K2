@@ -18,10 +18,12 @@
 use k2_core::admin_agent::{self as core, codes};
 use serde_json::{json, Map, Value};
 
-use super::Refusal;
+use super::{check, Refusal};
 use crate::cli_response::CliResponse;
 use crate::routes::dispatcher::Ingress;
 use crate::sidecar_routes::Caller;
+use crate::vault::actor::{Channel, VaultCaller};
+use crate::vault_routes::presence;
 
 pub const BETA: &str = "/cli/admin-agent/beta";
 pub const SWITCH: &str = "/cli/admin-agent/switch";
@@ -96,13 +98,22 @@ impl Who {
             Who::Admin(u) => Answerer::Login { user: u.clone(), role: R::Admin.as_wire().to_string() },
         }
     }
+
+    fn vault_caller(&self) -> VaultCaller {
+        use k2_vault::{Actor, Role};
+        match self {
+            Who::OwnerLogin(u) => VaultCaller { actor: Actor::Login { username: u.clone(), role: Role::Owner }, channel: Channel::Login, session_id: None },
+            Who::Admin(u) => VaultCaller { actor: Actor::Login { username: u.clone(), role: Role::Admin }, channel: Channel::Login, session_id: None },
+            Who::Owner => VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None },
+        }
+    }
 }
 
 fn owner_only() -> Refusal {
     Refusal::new(
         403,
         codes::OWNER_ONLY,
-        format!("only the server's owner turns {} Admin Agents on or off (an Owner login or the owner token). Agents: don't run it; tell your owner.", k2_core::brand::PRODUCT_NAME),
+        format!("only the server's owner turns {} Admin Agents on or off (an Owner login or the owner token; on asks for the owner's own password). Agents: don't run it; tell your owner.", k2_core::brand::PRODUCT_NAME),
     )
 }
 
@@ -164,6 +175,41 @@ fn audit(who: &Who, outcome: &str, ingress: Ingress) {
 
 fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
+}
+
+/// Rosson 12-05: turning an admin agent ON is the one agent switch that
+/// asks for a password: the person's own sign-in password (an Owner
+/// login's own password; for the owner token this computer's own check,
+/// Touch ID or Windows Hello as its shortcut), through the shared confirm
+/// sheet (`confirmToken` from `/cli/vault/confirm/finish`, or this
+/// computer's prompt right now). Never the vault password (that method is
+/// refused for these steps), never the terminal. Off never asks.
+fn on_check(who: &Who, action: &str, binding: &str, token: Option<&str>, ingress: Ingress) -> Result<(), CliResponse> {
+    presence::admin_agent_change(&who.vault_caller(), action, binding, token, ingress.as_str()).map_err(|e| CliResponse {
+        status: super::status_line(e.status),
+        content_type: "application/json",
+        body: json!({
+            "ok": false,
+            "error": { "code": e.code, "hint": e.hint },
+            "confirm": { "action": action, "secretId": binding },
+        })
+        .to_string(),
+    })
+}
+
+/// Kessel's setup line (C-16): the Owner role and the Owner's password,
+/// asked up front in `POST /cli/first-run/kessel`, before anything is made
+/// (a cancel leaves nothing half-made). Err: the answer's `adminAgent`
+/// field (`error`, and `confirm` for the sheet to ask with).
+pub(crate) fn kessel_confirm(caller: &Caller, token: Option<&str>) -> Result<(), Value> {
+    if super::gate(false).is_err() {
+        return Err(json!({ "on": false, "error": { "code": codes::NOT_AVAILABLE, "hint": core::NOT_AVAILABLE_HINT } }));
+    }
+    let who = who_of(caller).and_then(|w| owner(&w).map(|()| w)).map_err(|r| json!({ "on": false, "error": { "code": r.code.unwrap_or(codes::OWNER_ONLY), "hint": r.hint } }))?;
+    on_check(&who, presence::ADMIN_AGENTS, super::setup::SETUP_BINDING, token, Ingress::Loopback).map_err(|r| {
+        let v: Value = serde_json::from_str(&r.body).unwrap_or(Value::Null);
+        json!({ "on": false, "error": v["error"], "confirm": v["confirm"] })
+    })
 }
 
 /// The route: the method, then [`super::gate`], then the caller.
@@ -228,14 +274,14 @@ pub fn method_ok(path: &str, is_post: bool) -> bool {
 }
 
 /// `POST /cli/admin-agent/setup`: the Owner's step that makes the
-/// server's Kessel its admin agent (C-16), both switches (the Owner role,
-/// Rosson 12-05). The Kessel sheet takes the same step inside
+/// server's Kessel its admin agent (C-16), both switches (the Owner role
+/// and the Owner's password, Rosson 12-05). The Kessel sheet takes the same step inside
 /// `POST /cli/first-run/kessel` ([`kessel_step`]).
 fn setup(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
-    // Rosson 12-05: the Owner role, not a presence check. `confirmToken`
-    // is still taken (an older CLI sends it) and not read.
-    body_of(req.body, &["confirmToken"]).map_err(|r| r.response())?;
+    // Rosson 12-05: the Owner role, then the Owner's password (on).
+    let m = body_of(req.body, &["confirmToken"]).map_err(|r| r.response())?;
     owner(who).map_err(|r| r.response())?;
+    on_check(who, presence::ADMIN_AGENTS, super::setup::SETUP_BINDING, str_of(&m, "confirmToken"), req.ingress)?;
     let person = who.answerer();
     match super::setup::turn_on(&who.audit_user(), &person) {
         Ok(done) => {
@@ -249,7 +295,8 @@ fn setup(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
 /// The Kessel sheet's line (C-16): after `POST /cli/first-run/kessel` made
 /// Kessel, the same request's `adminAgent: true` runs the setup step for
 /// `caller` (the owner token or an Owner login; an Admin never: the role,
-/// Rosson 12-05). The answer's `adminAgent` field says what happened.
+/// Rosson 12-05), after [`kessel_confirm`] took the Owner's password before
+/// Kessel was made. The answer's `adminAgent` field says what happened.
 pub(crate) fn kessel_step(caller: &Caller) -> Value {
     let fail = |code: &str, hint: String| json!({ "on": false, "error": { "code": code, "hint": hint } });
     if super::gate(false).is_err() {
@@ -404,6 +451,7 @@ pub(crate) fn not_ready() -> Vec<&'static str> {
 
 fn beta(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
     let m = body_of(req.body, &["mode", "confirmToken"]).map_err(|r| r.response())?;
+    let token = str_of(&m, "confirmToken");
     match str_of(&m, "mode").unwrap_or("") {
         "status" => Ok(beta_status()),
         "on" => {
@@ -411,6 +459,7 @@ fn beta(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
             if core::server_on() {
                 return Ok(ok(json!({ "ok": true, "on": true, "changed": false })));
             }
+            on_check(who, presence::ADMIN_AGENTS, check::BETA_ON, token, req.ingress)?;
             set_server(who, true, req.ingress)
         }
         "off" => {
@@ -493,6 +542,7 @@ fn switch(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
     if let Some(r) = super::fence_refusal(&ws, main.as_ref()) {
         return Err(r.response());
     }
+    on_check(who, presence::ADMIN_AGENT, &check::agent_binding(&ws, true, &ticks), str_of(&m, "confirmToken"), req.ingress)?;
     set_agent(who, &ws, true, &ticks, req.ingress)
 }
 

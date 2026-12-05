@@ -108,20 +108,82 @@ fn only_an_owner_turns_the_server_switch_on_or_off() {
     assert!(!stored_server(), "nothing written");
 }
 
-/// Rosson 12-05: the role, not a presence check. The owner token turns the
-/// server switch on and off with no owner check asked; off works always.
+/// Rosson 12-05: turning ON asks for the person's own password (the one
+/// agent switch that does); OFF never does. Without it nothing turns on;
+/// an Owner login has no inline prompt (its own password, by token).
+/// Bite: drop the on check and the refusals go green.
 #[test]
-fn the_owner_role_turns_the_server_switch_on_and_off() {
+fn turning_on_asks_for_the_password_and_off_never_does() {
     let _e = env();
     let _on = core::prereqs::forced::set(true);
-    let (s, v) = call(routes::BETA, Caller::Owner, true, json!({ "mode": "on" }));
-    assert_eq!((s, &v["on"]), (200, &json!(true)), "{v}");
+    check::reset_for_tests();
+    let own = login("own", R::Owner);
+    {
+        let _c = Check::offers(false);
+        let (s, v) = call(routes::BETA, Caller::Owner, true, json!({ "mode": "on" }));
+        assert_eq!((s, code(&v)), (403, "confirm_failed"), "cancelled: {v}");
+        assert_eq!(v["confirm"]["action"], presence::ADMIN_AGENTS);
+        assert!(!stored_server(), "nothing written");
+        let (s, v) = call(routes::BETA, own.clone(), true, json!({ "mode": "on" }));
+        assert_eq!((s, code(&v)), (403, presence::CODE), "an Owner login with no password: {v}");
+        assert!(!stored_server());
+    }
+    {
+        let _c = Check::offers(true);
+        let (s, v) = call(routes::BETA, Caller::Owner, true, json!({ "mode": "on" }));
+        assert_eq!((s, &v["on"]), (200, &json!(true)), "{v}");
+        let p = presence::fake::last_prompt().expect("the check was shown");
+        assert!(p.contains("turn on") && p.ends_with(presence::ADMIN_PROMPT_END), "{p}");
+    }
     assert!(stored_server());
-    let owner = login("own", R::Owner);
-    let (s, v) = call(routes::BETA, owner, true, json!({ "mode": "off" }));
+    // Off: no check offered at all, and it still works.
+    presence::fake::set(Some(presence::fake::Fake { method: None, approve: false }));
+    let (s, v) = call(routes::BETA, own, true, json!({ "mode": "off" }));
+    presence::fake::set(None);
     assert_eq!((s, &v["on"]), (200, &json!(false)), "{v}");
     assert!(!stored_server());
-    assert_eq!(presence::fake::last_prompt(), None, "no owner check is asked");
+    check::reset_for_tests();
+}
+
+/// Rosson 12-05: the Owner's own sign-in password passes (an Owner login,
+/// through the shared confirm sheet); a wrong one and the vault password
+/// never do; a token is bound to its direction and target.
+#[test]
+fn the_owners_password_turns_it_on_and_the_vault_password_never_does() {
+    let e = env();
+    let _on = core::prereqs::forced::set(true);
+    check::reset_for_tests();
+    let (_d, v) = test_vault();
+    login("own", R::Owner);
+    let me = crate::vault::actor::VaultCaller {
+        actor: k2_vault::Actor::Login { username: "own".into(), role: k2_vault::Role::Owner },
+        channel: crate::vault::actor::Channel::Login,
+        session_id: None,
+    };
+    let finish = |method: &str, pw: &str, binding: &str| presence::finish(&v, &me, presence::ADMIN_AGENTS, Some(binding), method, None, Some(pw), "test");
+    // No token: refused (a login has no inline prompt).
+    let err = presence::admin_agent_change_on(Some(v.as_ref()), &me, presence::ADMIN_AGENTS, check::BETA_ON, None, "test").expect_err("no password");
+    assert_eq!(err.code, presence::CODE);
+    // The vault password is never this check's method.
+    let err = finish("vault-password", "a long password 1", check::BETA_ON).expect_err("the vault password");
+    assert_eq!(err.code, "bad_method", "{err:?}");
+    assert!(!presence::methods(&me, presence::ADMIN_AGENTS).contains(&"vault-password"));
+    // A wrong sign-in password.
+    let err = finish(presence::CONNECT_PASSWORD, "not my password!", check::BETA_ON).expect_err("wrong");
+    assert_eq!(err.code, "confirm_failed", "{err:?}");
+    // The Owner's own password: a token for exactly this step.
+    let t = finish(presence::CONNECT_PASSWORD, "a long password 1", check::BETA_ON).expect("the owner's password");
+    presence::admin_agent_change_on(Some(v.as_ref()), &me, presence::ADMIN_AGENTS, check::BETA_ON, Some(&t), "test").expect("on with the password");
+    // Bound: an off token never turns anything on, one agent's never another's.
+    let off = finish(presence::CONNECT_PASSWORD, "a long password 1", check::BETA_OFF).expect("off token");
+    let err = presence::admin_agent_change_on(Some(v.as_ref()), &me, presence::ADMIN_AGENTS, check::BETA_ON, Some(&off), "test").expect_err("off token for on");
+    assert_eq!(err.code, presence::CODE);
+    let (a, _) = seed(&e, "aa");
+    let (b, _) = seed(&e, "bb");
+    let ta = presence::finish(&v, &me, presence::ADMIN_AGENT, Some(&check::agent_binding(&a, true, &[])), presence::CONNECT_PASSWORD, None, Some("a long password 1"), "test").expect("a's token");
+    let err = presence::admin_agent_change_on(Some(v.as_ref()), &me, presence::ADMIN_AGENT, &check::agent_binding(&b, true, &[]), Some(&ta), "test").expect_err("another agent");
+    assert_eq!(err.code, presence::CODE);
+    check::reset_for_tests();
 }
 
 /// T-C9 / C-9.6, C-5.4, C-7.5: one agent's switch: the owner's, only on an

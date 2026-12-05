@@ -1031,6 +1031,18 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
     if admin_agent && !crate::admin_agent::routes::is_owner(&admin_person) {
         return error("403 Forbidden", "owner_only", format!("letting {AGENT} manage your other agents' permissions is the Owner's: make {AGENT} without it, or sign in as an Owner"));
     }
+    // Turning it on asks for the Owner's own password (Rosson 12-05), here,
+    // before anything is made: a cancel leaves no half-made Kessel.
+    if admin_agent {
+        let token = v.get("adminAgentConfirmToken").and_then(Value::as_str);
+        if let Err(step) = crate::admin_agent::routes::kessel_confirm(&admin_person, token) {
+            return CliResponse {
+                status: "403 Forbidden",
+                content_type: "application/json",
+                body: json!({ "ok": false, "error": step["error"], "confirm": step["confirm"], "adminAgent": step }).to_string(),
+            };
+        }
+    }
     let _made = MAKE_LOCK.lock();
     match seat_kessel() {
         Ok(Some(kessel)) => {

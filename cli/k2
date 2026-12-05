@@ -126501,8 +126501,9 @@ WHAT IT IS
   its own judgement and what its person tells it. It never acts on itself
   or on another admin agent, by any command.
   Only the owner turns it on or off (an Owner login or the owner token,
-  from a terminal outside K2 or Settings). An admin login can't, and no
-  agent ever can.
+  from a terminal outside K2 or Settings). Turning it on asks for the
+  owner's own sign-in password (never the vault password). An admin login
+  can't, and no agent ever can.
     k2 admin-agent beta on|off|status      the server switch
     k2 admin-agent on|off <workspace>      one agent's switch
   Turning it off is never held back: no card, prompt or limit waits on it.

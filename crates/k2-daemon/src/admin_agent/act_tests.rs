@@ -307,6 +307,7 @@ fn turning_the_switch_on_adds_the_oversight_layer_once() {
 fn the_owner_setup_step_turns_kessel_on_once() {
     let e = env();
     let _on = core::prereqs::forced::set(true);
+    crate::admin_agent::check::reset_for_tests();
     let _fence = fence_box::set(true);
     let _check = Check::offers(true);
     // No Kessel: nothing turns on.
@@ -341,7 +342,34 @@ fn the_owner_setup_step_turns_kessel_on_once() {
     let (s, _) = call(routes::SETUP, Caller::Owner, true, json!({}));
     assert_eq!(s, 200);
     assert_eq!(layer_count(&path), 1, "still once");
-    assert_eq!(presence::fake::last_prompt(), None, "Rosson 12-05: the Owner role, no owner check asked");
+    assert!(presence::fake::last_prompt().is_some(), "Rosson 12-05: turning on asks for the Owner's password");
+}
+
+/// Rosson 12-05: Kessel's setup line asks for the Owner's own password up
+/// front (before Kessel is made): refused without it (a cancel), refused
+/// for an Admin before any check, and passed with it. Bite: skip the check
+/// in `kessel_confirm` and the cancel goes green.
+#[test]
+fn kessel_setup_asks_for_the_owners_password_before_anything_is_made() {
+    let _e = env();
+    let _on = core::prereqs::forced::set(true);
+    crate::admin_agent::check::reset_for_tests();
+    {
+        let _c = Check::offers(false);
+        let err = super::super::routes::kessel_confirm(&Caller::Owner, None).expect_err("cancelled");
+        assert_eq!(err["error"]["code"], "confirm_failed", "{err}");
+        assert_eq!(err["confirm"]["action"], presence::ADMIN_AGENTS, "the sheet asks with it: {err}");
+    }
+    let _c = Check::offers(true);
+    let admin = login("adm", R::Admin);
+    let err = super::super::routes::kessel_confirm(&admin, None).expect_err("an Admin");
+    assert_eq!(err["error"]["code"], codes::OWNER_ONLY, "{err}");
+    let owner = login("own", R::Owner);
+    let err = super::super::routes::kessel_confirm(&owner, None).expect_err("an Owner login with no password");
+    assert_eq!(err["error"]["code"], presence::CODE, "a login proves itself with its own password: {err}");
+    super::super::routes::kessel_confirm(&Caller::Owner, None).expect("the owner's check passed");
+    assert!(!stored_server(), "the confirm writes nothing");
+    crate::admin_agent::check::reset_for_tests();
 }
 
 use crate::vault_routes::presence;

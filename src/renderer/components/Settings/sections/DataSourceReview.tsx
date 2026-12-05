@@ -322,7 +322,7 @@ export function DataSourceReview({
             type="button"
             className={btnPrimary}
             disabled={phase.step === 'busy'}
-            onClick={() => (secret ? setPhase({ step: 'confirm' }) : void approve())}
+            onClick={() => void approve()}
             data-testid="sources-review-approve"
           >
             {secret ? 'Confirm and approve' : 'Approve'}

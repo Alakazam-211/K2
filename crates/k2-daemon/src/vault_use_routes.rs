@@ -1732,26 +1732,14 @@ fn backup(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8], ingress: &str, 
     };
     // A person's own process on the vault socket without a terminal (the
     // owner's crontab) passed the peer check too: no confirm for it.
-    let person = backup_caller(c, not_person, "a vault backup").map_err(deny)? || (ingress == "vault.sock" && not_person.is_none());
+    // 0.47.0 (Rosson 12-05): no confirm for writing a backup (it is
+    // ciphertext, useless without the recovery or backup key); a person
+    // (never a passport, `backup_caller`) writes it, from the app too.
+    let _person = backup_caller(c, not_person, "a vault backup").map_err(deny)? || (ingress == "vault.sock" && not_person.is_none());
     let b: BackupBody = serde_json::from_slice(body).map_err(|_| VaultError::bad_request("bad_json", "bad request body"))?;
     let d = b.dest_dir.ok_or_else(|| VaultError::bad_request("dest_required", "where should the snapshot go?"))?;
     let d = std::fs::canonicalize(&d).ok().filter(|p| p.is_dir()).ok_or_else(|| VaultError::not_found("that folder doesn't exist"))?;
-    let (state, _, _) = vault.recovery_state();
-    if state != "confirmed" {
-        // No recovery key yet: this computer's own user check, for every
-        // caller, bound to this folder.
-        use crate::vault_routes::presence;
-        presence::take(vault, c, presence::BACKUP_EXPORT_INITIAL, Some(&d.display().to_string()), b.confirm_token.as_deref()).map_err(deny)?;
-    } else if !person {
-        // The K2 app: a person's confirm for this folder.
-        let tok = b.confirm_token.as_deref().ok_or_else(|| {
-            deny(VaultError::forbidden(
-                "person_required",
-                format!("a vault backup from the {PRODUCT_NAME} app needs a person's confirm; or run {CLI_NAME} vault backup from your own terminal. Agents: don't run it; tell your owner. {NOT_REQUESTABLE}"),
-            ))
-        })?;
-        crate::vault_routes::take_proof(vault, c, BACKUP_EXPORT_CONFIRM, Some(&d.display().to_string()), Some(tok)).map_err(deny)?;
-    }
+    let _ = &b.confirm_token;
     let dest = d.join("vault.db");
     vault.snapshot_to(&dest)?;
     crate::vault::auth_audit("vault-backup", &stamp, &format!("ok {}", dest.display()), ingress);

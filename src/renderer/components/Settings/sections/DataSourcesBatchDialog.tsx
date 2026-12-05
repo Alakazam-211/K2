@@ -18,7 +18,7 @@ import type { PendingSource, PendingTrigger } from '@/lib/sources/sources-types'
 import { batchApproveSources, pendingSources } from '@/lib/sources/sources-api'
 import { registerZenSourcesBatchReview } from '@/lib/zen/zen-sources-review'
 import { ConfirmStep } from './DataSourceConfirm'
-import { batchHash, btn, btnPrimary, danger, every, makerLabel, muted, onLabel, scopeForHostKey, sourcesErrorText } from './data-sources-ui'
+import { btn, btnPrimary, danger, every, makerLabel, muted, onLabel, scopeForHostKey, sourcesErrorText } from './data-sources-ui'
 import { Checkbox } from '@/components/ui'
 import { DialogCloseButton, useDialogCancel } from '@/components/ui'
 
@@ -91,15 +91,9 @@ function ServerBlock({
     const sources = state.sources.filter((s) => picked[`s:${s.name}`])
     const triggers = state.triggers.filter((t) => picked[`t:${t.id}`])
     if (sources.length + triggers.length === 0) return
-    const pairs = sources
-      .filter((s) => (s.urlSecret ?? s.secret) && s.id)
-      .map((s) => ({ id: s.id as string, secret: (s.urlSecret ?? s.secret) as string }))
-    if (pairs.length === 0) {
-      await send(sources, triggers)
-      return
-    }
-    const hash = await batchHash(pairs)
-    setState({ step: 'confirm', sources, triggers, hash, label: `${pairs.length} source secret${pairs.length === 1 ? '' : 's'}` })
+    // 0.47.0 (Rosson 12-05): no confirm, even when sources use secrets;
+    // the role decides.
+    await send(sources, triggers)
   }
 
   return (

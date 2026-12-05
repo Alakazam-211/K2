@@ -342,6 +342,7 @@ fn confirm_stamp(who: &Who) -> Option<String> {
     }
 }
 
+#[allow(dead_code)]
 fn vault() -> Result<std::sync::Arc<k2_vault::LocalVault>, SourceErr> {
     #[cfg(test)]
     if let Some(v) = test_seams::vault() {
@@ -350,22 +351,20 @@ fn vault() -> Result<std::sync::Arc<k2_vault::LocalVault>, SourceErr> {
     crate::vault::get().map_err(|e| SourceErr::new("vault_unavailable", 503, format!("the vault isn't open ({})", e.code)))
 }
 
-/// 403 `vault_confirm_required` without a token (checked before the root-key
-/// warning, so a warning never burns a token).
-fn need_token(token: Option<&str>) -> Result<&str, SourceErr> {
-    token.filter(|t| !t.is_empty()).ok_or_else(|| {
-        SourceErr::new("vault_confirm_required", 403, "binding a secret needs a vault confirm (Touch ID, your login or vault password)")
-    })
-}
 
 /// Take a confirm token for `action` bound to `secret_id`.
 fn take_confirm(who: &Who, action: &str, secret_id: &str, token: Option<&str>) -> Result<k2_vault::HumanProof, SourceErr> {
-    let token = need_token(token)?;
-    let stamp = confirm_stamp(who).ok_or_else(person_only)?;
-    let v = vault()?;
-    v.confirm
-        .take(token, action, Some(secret_id), &stamp)
-        .map_err(|_| SourceErr::new("confirm_failed", 403, "confirm again: a confirm works once, for this item, within 60 seconds"))
+    // 0.47.0 (Rosson 12-05): binding a secret to a source, one or a batch,
+    // takes no confirm; a person's role decides (the owner or an Admin;
+    // never an agent, which binds only a secret it may already use).
+    let _ = (action, secret_id, token);
+    person_proof(who)
+}
+
+/// A person's own proof for a bind, by role (0.47.0): no confirm token.
+fn person_proof(who: &Who) -> Result<k2_vault::HumanProof, SourceErr> {
+    confirm_stamp(who).ok_or_else(person_only)?;
+    Ok(k2_vault::HumanProof::Confirmed { method: "person-role".into() })
 }
 
 /// The bind origin for a source: its one origin (a secret-bound source has
@@ -511,7 +510,6 @@ fn approve(who: &Who, body: &[u8]) -> Result<Value, SourceErr> {
     let mut scope: Option<String> = None;
     if let Some(s) = &secret {
         if is_person(who) {
-            need_token(b.confirm_token.as_deref())?;
             check_root_key(who, &row, s, b.use_anyway)?;
             let proof = take_confirm(who, k2_core::sources::CONFIRM_ACTION_SECRET, &row.id, b.confirm_token.as_deref())?;
             bind_for(who, &row, None, s, Some(&proof))?;
@@ -638,9 +636,6 @@ fn batch_approve(who: &Who, body: &[u8]) -> Result<Value, SourceErr> {
     };
     let pairs: Vec<(String, String)> = rows.iter().filter_map(|(r, s)| s.as_ref().map(|s| (r.id.clone(), s.clone()))).collect();
     let person = is_person(who);
-    if person && !pairs.is_empty() {
-        need_token(b.confirm_token.as_deref()).map_err(|e| e.with("batchHash", batch_hash(&pairs)))?;
-    }
     // Every secret's scope is settled before anything is bound: one secret
     // an agent can't use refuses the whole batch, and nothing changes.
     let mut scopes: Vec<Option<String>> = Vec::with_capacity(rows.len());
@@ -658,16 +653,7 @@ fn batch_approve(who: &Who, body: &[u8]) -> Result<Value, SourceErr> {
     let proof = if pairs.is_empty() || !person {
         None
     } else {
-        let token = b.confirm_token.as_deref().filter(|t| !t.is_empty()).ok_or_else(|| {
-            SourceErr::new("vault_confirm_required", 403, "approving sources that use secrets needs one vault confirm").with("batchHash", batch_hash(&pairs))
-        })?;
-        let stamp = confirm_stamp(who).ok_or_else(person_only)?;
-        let v = vault()?;
-        Some(
-            v.confirm
-                .take(token, k2_core::sources::CONFIRM_ACTION_BATCH, Some(&batch_hash(&pairs)), &stamp)
-                .map_err(|_| SourceErr::new("batch_changed", 409, "the confirm doesn't match this list; confirm the list again"))?,
-        )
+        Some(person_proof(who)?)
     };
     // Bind secrets (all or none), then commit every status change in one
     // transaction.
@@ -789,7 +775,6 @@ fn secret(who: &Who, body: &[u8]) -> Result<Value, SourceErr> {
                 return Err(bad_request("this source's URL is itself a vault secret; approve it to bind that secret"));
             }
             let (scope, proof) = if is_person(who) {
-                need_token(b.confirm_token.as_deref())?;
                 check_root_key(who, &row, s, b.use_anyway)?;
                 (None, Some(take_confirm(who, k2_core::sources::CONFIRM_ACTION_SECRET, &row.id, b.confirm_token.as_deref())?))
             } else {
@@ -871,20 +856,11 @@ fn secret_many(who: &Who, names: &[String], b: &SecretBody) -> Result<Value, Sou
     }
     let pairs: Vec<(String, String)> = rows.iter().map(|r| (r.id.clone(), s.to_string())).collect();
     let (scope, proof) = if is_person(who) {
-        let token = b.confirm_token.as_deref().filter(|t| !t.is_empty()).ok_or_else(|| {
-            SourceErr::new("vault_confirm_required", 403, "binding one secret to several sources needs one vault confirm")
-                .with("batchHash", batch_hash(&pairs))
-        })?;
         for r in &rows {
             check_root_key(who, r, s, b.use_anyway)?;
         }
-        let stamp = confirm_stamp(who).ok_or_else(person_only)?;
-        let v = vault()?;
-        let proof = v
-            .confirm
-            .take(token, k2_core::sources::CONFIRM_ACTION_BATCH, Some(&batch_hash(&pairs)), &stamp)
-            .map_err(|_| SourceErr::new("batch_changed", 409, "the confirm doesn't match this list; confirm the list again"))?;
-        (None, Some(proof))
+        let _ = &pairs;
+        (None, Some(person_proof(who)?))
     } else {
         let scope = bind_scope(who, s)?;
         for r in &rows {

@@ -3384,8 +3384,10 @@ fn rollback(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str) -> 
         version: Some(v),
         accept_agent_value: b.accept_agent_value,
     };
-    let bound = crate::vault_systemd_routes::rollback_binding(vault, c, &plan)?.map(|(d, _)| d);
-    take_proof(vault, c, "rollback", Some(bound.as_deref().unwrap_or(&m.id)), b.confirm_token.as_deref())?;
+    // 0.47.0 (Rosson 12-05): no confirm; a person (the owner or an Admin,
+    // never a passport) rolls back. The plan is still checked.
+    crate::vault_systemd_routes::rollback_binding(vault, c, &plan)?;
+    let _ = &b.confirm_token;
     let m2 = vault.rollback_to(&Selector::Id(m.id.clone()), v, &c.actor)?;
     crate::vault::auth_audit("vault-rollback", &c.actor.stamp(), &format!("ok {} to v{v}", m.name), ingress);
     // The undo reaches the box too: a person with a fresh confirm (this

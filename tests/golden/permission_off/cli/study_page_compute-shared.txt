@@ -229,7 +229,7 @@ SHARE BY OFFERING (0.46.20, Beta: k2 compute share settings --by-assign on)
         [--jobs N] [--cpus N] [--mem 8G] [--disk 40G]
         [--network on|no-lan|none] [--cpu-hours N] [--max-time 2h]
         [--gate] [--exclusive] [--priority] [--reason TEXT]
-    Held for your approval (Touch ID / vault password): it signs the offer
+    Held for your approval (Touch ID / your password): it signs the offer
     with your node-admin approval key, naming this node, that server's
     exact key, the share and an expiry. Then the other server says yes or
     no on a card. An agent with operate or manage compute files it; only
@@ -279,7 +279,7 @@ CHANGING THE NODE'S OWNER (0.46.4)
   Another of YOUR OWN servers already on the node (trust own, active,
   confirmed, online) becomes its owner: it gets the node's admin, updates
   and approvals. Only you, the owner, ask for it (never an agent), and it
-  waits for your approval (Touch ID / vault password). The node drains
+  waits for your approval (Touch ID / your password). The node drains
   first (--now stops running jobs as node_update, no strike), the two
   servers swap slots, root re-pins to the new owner's key, k2-node
   restarts once. Queued jobs stay with their server; other servers on the

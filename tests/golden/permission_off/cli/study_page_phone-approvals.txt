@@ -3,17 +3,16 @@ exit: 0
 --- stdout
 k2 study phone-approvals — turning an agent's permissions ON from a phone
 
-A person may turn an agent's Agent-tab switches OFF from their paired phone
-with a tap. Turning one ON (a loosening, or an agent's folder fence OFF)
-always needs the person present, from every credential, the owner token
-included:
-  at the desktop or a terminal: a fresh confirm (Touch ID, your login
-    password or the vault password), once, for that change, within 60 s;
-  from a paired phone: a signed approval: the phone asks, this server
-    writes down the exact change, the person approves it with Face ID, and
-    the server checks the signature itself before anything changes.
-An agent's passport never turns a switch on; it asks with a permission
-card, and a person allows it with the same confirm.
+An Owner or Admin turns an agent's Agent-tab switches on and off from any
+client (the desktop, a terminal, their paired phone) with a click: their
+role decides, with no confirm or password (0.47.0). An agent's passport
+never turns a switch on; it asks with a permission card, and a person
+allows it with a click.
+
+A phone may also turn a switch ON with a signed approval (kept for phones
+that use it): the phone asks, this server writes down the exact change, the
+person approves it with Face ID, and the server checks the signature itself
+before anything changes.
 
 Before the first ON: enrol the phone, at the computer.
   k2 approve keys enrol --login <you>
@@ -21,8 +20,7 @@ Before the first ON: enrol the phone, at the computer.
   the owner token or an agent. It shows a challenge (10 minutes, once, for
   this sign-in and that phone: SHA-256 of a nonce and the phone's id);
   the phone's Approver keys screen uses it to make an enrolment file
-  (Apple App Attest); the computer imports it after one more confirm of
-  your password. The phone gives two keys: its Face ID key (the only one
+  (Apple App Attest); the computer imports it. The phone gives two keys: its Face ID key (the only one
   that approves an ON) and its passcode key. Owner or Admin only. The
   owner is told of every enrolment, and of every phone enrolled again
   (its earlier keys are replaced). A release server takes only the App
@@ -41,18 +39,14 @@ What the phone does (for its builders):
 What the server checks, in order: the signature over the bytes it issued,
 with the stored key; the key is that person's Face ID key from that phone;
 not expired (2 minutes); the server named is this one. Then, at once: the
-person is still an Owner or Admin, the owner-only rules, the desktop-only
-list, the nonce used once, and the switch is written. The owner is told.
+person is still an Owner or Admin, the owner-only rules, the nonce used
+once, and the switch is written. The owner is told.
 
-Never from a phone, even for the owner (the desktop only):
-  vault_manage ON, compute_manage ON, an agent's folder fence OFF, the vault
-  send allowlist.
+Never from a phone: the vault send allowlist (Settings → Vault).
 
-Refusals: vault_confirm_required (no fresh confirm: it names the action
-agent-access-on and what the confirm binds to), bad_switch_value (a value
-that is not exactly on or off), person_required (an agent's passport),
-one_loosening_per_request, phone_on_needs_signed_approval (ON from a phone
-without the signed approval), desktop_only, no_enrolled_key, phone_only, not_a_phone_switch, owner_only,
+Refusals: bad_switch_value (a value that is not exactly on or off),
+person_required (an agent's passport), one_loosening_per_request,
+no_enrolled_key, phone_only, not_a_phone_switch, owner_only,
 role_required, approval_bad_signature, approval_unknown_key,
 approval_wrong_server, approval_expired, approval_nonce_used.
 

@@ -42,8 +42,8 @@ AUTO-ROTATE (OPT-IN)
   "Switched to <label> automatically: <label> reached 99%").
   Switching accounts automatically at the limit may go against the
   provider's terms, so it is each person's own decision: an Admin or the
-  Owner turns it on, per tool, with their own confirm (Touch ID or a
-  password) on Settings → Language Models → Subs / Tokens or
+  Owner turns it on, per tool, on Settings → Language Models →
+  Subs / Tokens (it asks first) or
   k2 llm tokens auto-next <tool> on (off: ... off). Agents and K2
   terminals can't turn it on or off; k2 llm tokens list shows whether
   it's on. It stops acting if that person can no longer change the

@@ -581,7 +581,7 @@ fn the_roster() {
     assert!(r
         .stdout
         .starts_with("? \u{2014} 1 live (cap 2 sidecars; 0 in use)\n"));
-    assert!(r.stdout.ends_with("* = you.  Message one: k2 msg <address> \"\u{2026}\"\npast conversations: k2 sessions --past\n"));
+    assert!(r.stdout.ends_with(&crate::shell_words::of("* = you.  Message one: k2 msg <address> \"\u{2026}\"\npast conversations: k2 sessions --past\n")));
     // Where Python raises.
     let raise = |body: &str| {
         let r = rendered(&[], body);
@@ -670,12 +670,12 @@ fn the_past() {
     );
     assert!(r
         .stdout
-        .ends_with("Every one listed is held already: k2 msg its address (NOW column).\n"));
+        .ends_with(&crate::shell_words::of("Every one listed is held already: k2 msg its address (NOW column).\n")));
     assert!(r.stdout.contains("asleep as -"));
     let r = rendered(&["--past"], r#"{"conversations":[{}]}"#);
     assert!(
         r.stdout
-            .ends_with("Every one listed is held already: k2 msg its address (NOW column).\n"),
+            .ends_with(&crate::shell_words::of("Every one listed is held already: k2 msg its address (NOW column).\n")),
         "an empty dict is falsy"
     );
     let r = rendered(&["--past"], r#"{"conversations":[{"cli":"x"}]}"#);

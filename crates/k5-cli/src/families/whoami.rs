@@ -477,8 +477,8 @@ mod tests {
             Some(crate::shell_words::of("others:    1 live here (k2 sessions)"))
         );
         assert_eq!(
-            shown(r#"{"siblings":{"live":2.7}}"#).stdout.lines().last(),
-            Some("others:    2 live here (k2 sessions)")
+            shown(r#"{"siblings":{"live":2.7}}"#).stdout.lines().last().map(str::to_string),
+            Some(crate::shell_words::of("others:    2 live here (k2 sessions)"))
         );
         assert_eq!(shown(r#"{"siblings":[1]}"#).stdout.lines().count(), 5);
     }

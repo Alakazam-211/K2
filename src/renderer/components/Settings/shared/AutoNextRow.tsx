@@ -3,24 +3,17 @@
 // itself when the server default subscription reaches 99% of its limit
 // (headless: the loop lives in the daemon, not here). Off by default, and a
 // person's own decision (it may go against the provider's terms), so turning
-// it on asks first and then confirms it's them (Touch ID or their login
-// where the server offers it, else the vault password). Turning it off is
-// one click. Copy is short on purpose; K2 Design polishes it later.
+// it on asks first: one line and Cancel / Turn on. The click is the
+// person's decision: no password (0.47.0, Rosson 12-05). Turning it off is
+// one click.
 
 import React from 'react'
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import type { ServerScope } from '@/kessel/server-scope'
-import {
-  AUTO_NEXT_NOTE,
-  AutoNextPasswordNeeded,
-  autoNextOff,
-  autoNextOn,
-  errorText,
-  type LlmTool,
-} from '@/stores/llm-accounts'
-import { Button, Input, Toggle } from '@/components/ui'
+import { AUTO_NEXT_TERMS, autoNextOff, autoNextOn, errorText, type LlmTool } from '@/stores/llm-accounts'
+import { Button, Toggle } from '@/components/ui'
 import { SettingRow } from '../controls/SettingControls'
-import { AccessSheet, DIALOG_FIELD, DIALOG_MUTED, Field } from '../sections/AccessDialogs'
+import { AccessSheet, DIALOG_MUTED } from '../sections/AccessDialogs'
 import { PRODUCT_NAME } from '@/lib/brand'
 
 /** Who turned it on, in words. */
@@ -43,16 +36,11 @@ export function AutoNextRow({
 }): React.JSX.Element {
   const on = tool.autoNext?.on === true
   const [asking, setAsking] = useState(false)
-  const [needPassword, setNeedPassword] = useState(false)
-  const [password, setPassword] = useState('')
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
-  const pwId = useId()
 
   const close = (): void => {
     setAsking(false)
-    setNeedPassword(false)
-    setPassword('')
     setProblem(null)
   }
 
@@ -60,11 +48,10 @@ export function AutoNextRow({
     setBusy(true)
     setProblem(null)
     try {
-      await autoNextOn(scope, tool.tool, needPassword ? password : undefined)
+      await autoNextOn(scope, tool.tool)
       close()
     } catch (e) {
-      if (e instanceof AutoNextPasswordNeeded) setNeedPassword(true)
-      else setProblem(errorText(e))
+      setProblem(errorText(e))
     } finally {
       setBusy(false)
     }
@@ -120,34 +107,15 @@ export function AutoNextRow({
               <Button variant="ghost" size="md" onClick={close} disabled={busy} autoFocus>
                 Cancel
               </Button>
-              <Button
-                variant="accent"
-                size="md"
-                disabled={busy || (needPassword && password === '')}
-                onClick={() => void turnOn()}
-              >
+              <Button variant="accent" size="md" disabled={busy} onClick={() => void turnOn()}>
                 Turn on
               </Button>
             </>
           }
         >
           <div className="space-y-3">
-            <p className={DIALOG_MUTED}>{AUTO_NEXT_NOTE}</p>
-            <p className={DIALOG_MUTED}>You confirm it’s you next. Agents can’t turn this on.</p>
-            {needPassword ? (
-              <Field label="Vault password" htmlFor={pwId} hint="This server confirms with its vault password." problem={problem}>
-                <Input
-                  id={pwId}
-                  type="password"
-                  className={DIALOG_FIELD}
-                  value={password}
-                  autoComplete="off"
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </Field>
-            ) : problem ? (
-              <p className="type-hint text-[var(--color-status-error-soft)]">{problem}</p>
-            ) : null}
+            <p className={DIALOG_MUTED}>{AUTO_NEXT_TERMS}</p>
+            {problem ? <p className="type-hint text-[var(--color-status-error-soft)]">{problem}</p> : null}
           </div>
         </AccessSheet>
       ) : null}

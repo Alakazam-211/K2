@@ -10,8 +10,8 @@ k2 llm tokens — LLM tokens: subscriptions and API tokens
   k2 llm tokens next <tool>                          use the next signed-in subscription (Admin or Owner)
   k2 llm tokens auto-next [<tool> on|off] [--json]   auto-rotate: Next by itself when the subscription in
                                                      use reaches 99% of its limit. Off by default; may go
-                                                     against the provider's terms, so a person turns it
-                                                     on with their own confirm (Admin or Owner)
+                                                     against the provider's terms; a person turns it
+                                                     on, never an agent (Admin or Owner)
   k2 llm tokens rename <tool> <label> <new-label>
   k2 llm tokens remove <tool> <label> [--clear-default]
                                                      kept in Trash; the server default API token,

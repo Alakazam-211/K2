@@ -20,8 +20,9 @@ vi.mock('@/lib/daemon-cli', async () => {
 })
 
 import { AutoNextRow, autoNextByText } from './AutoNextRow'
-import { AUTO_NEXT_NOTE, parseAccountsDoc, resetLlmAccountsForTests, type LlmTool } from '@/stores/llm-accounts'
+import { AUTO_NEXT_TERMS, parseAccountsDoc, resetLlmAccountsForTests, type LlmTool } from '@/stores/llm-accounts'
 import { primaryScope } from '@/kessel/server-scope'
+import { DaemonHttpError } from '@/lib/daemon-http-error'
 
 function tool(autoNext: unknown): LlmTool {
   const doc = parseAccountsDoc({ tools: [{ tool: 'claude', display: 'Claude', supported: true, subscription: true, accounts: [], autoNext }] })
@@ -52,10 +53,8 @@ describe('AutoNextRow', () => {
     expect(document.body.textContent).toContain('Off: K2 never switches on its own.')
   })
 
-  it('asks first, says it may go against the provider’s terms, confirms it’s the person, then turns it on', async () => {
+  it('asks first with the one terms line and Cancel / Turn on, then turns it on with no password (0.47.0)', async () => {
     h.daemonCliPost.mockImplementation(async (path: string) => {
-      if (path === 'vault/confirm/start') return { methods: ['local-auth', 'vault-password'] }
-      if (path === 'vault/confirm/finish') return { token: 'k2vc_test' }
       if (path === 'llm/accounts/auto-next/set') return { tools: [] }
       throw new Error(`unexpected POST ${path}`)
     })
@@ -63,35 +62,61 @@ describe('AutoNextRow', () => {
     fireEvent.click(screen.getByRole('switch', { name: 'Switch Claude automatically at the limit' }))
     expect(h.daemonCliPost).not.toHaveBeenCalled()
     const sheet = screen.getByTestId('llm-auto-next-confirm')
-    expect(sheet.textContent).toContain(AUTO_NEXT_NOTE)
-    expect(AUTO_NEXT_NOTE).toContain('may go against the provider’s terms')
+    expect(AUTO_NEXT_TERMS).toBe('Switching accounts automatically may go against the provider’s terms.')
+    expect(sheet.textContent).toContain(AUTO_NEXT_TERMS)
+    expect(sheet.textContent).not.toMatch(/password|Agents|confirm it/i)
+    expect(sheet.querySelector('input')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Turn on' }))
     await waitFor(() => expect(screen.queryByTestId('llm-auto-next-confirm')).toBeNull())
-    expect(posts()).toEqual([
-      ['vault/confirm/start', { action: 'llm-auto-next', secretId: 'claude' }],
-      ['vault/confirm/finish', { action: 'llm-auto-next', secretId: 'claude', method: 'local-auth', label: 'auto-rotate claude' }],
-      ['llm/accounts/auto-next/set', { tool: 'claude', on: true, confirmToken: 'k2vc_test' }],
-    ])
+    expect(posts()).toEqual([['llm/accounts/auto-next/set', { tool: 'claude', on: true }]])
   })
 
-  it('asks for the vault password when the server has no password-free confirm', async () => {
-    h.daemonCliPost.mockImplementation(async (path: string) => {
-      if (path === 'vault/confirm/start') return { methods: ['vault-password'] }
-      if (path === 'vault/confirm/finish') return { token: 'k2vc_pw' }
-      if (path === 'llm/accounts/auto-next/set') return { tools: [] }
+  it('Cancel sends nothing', () => {
+    render(<AutoNextRow scope={primaryScope()} tool={tool({ on: false })} canChange changeReason={null} />)
+    fireEvent.click(screen.getByRole('switch', { name: 'Switch Claude automatically at the limit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByTestId('llm-auto-next-confirm')).toBeNull()
+    expect(h.daemonCliPost).not.toHaveBeenCalled()
+  })
+
+  it('an older server that still asks for a confirm gets Touch ID, never a password field', async () => {
+    let sets = 0
+    h.daemonCliPost.mockImplementation(async (path: string, body: { confirmToken?: string }) => {
+      if (path === 'llm/accounts/auto-next/set') {
+        sets += 1
+        if (!body.confirmToken) throw new DaemonHttpError('confirm', 403, 'vault_confirm_required')
+        return { tools: [] }
+      }
+      if (path === 'vault/confirm/start') return { methods: ['local-auth', 'vault-password'] }
+      if (path === 'vault/confirm/finish') return { token: 'k2vc_old' }
       throw new Error(`unexpected POST ${path}`)
     })
     render(<AutoNextRow scope={primaryScope()} tool={tool({ on: false })} canChange changeReason={null} />)
     fireEvent.click(screen.getByRole('switch', { name: 'Switch Claude automatically at the limit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Turn on' }))
-    const field = await screen.findByLabelText('Vault password')
-    fireEvent.change(field, { target: { value: 'pw-123' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }))
     await waitFor(() => expect(screen.queryByTestId('llm-auto-next-confirm')).toBeNull())
-    expect(posts().slice(-2)).toEqual([
-      ['vault/confirm/finish', { action: 'llm-auto-next', secretId: 'claude', method: 'vault-password', label: 'auto-rotate claude', password: 'pw-123' }],
-      ['llm/accounts/auto-next/set', { tool: 'claude', on: true, confirmToken: 'k2vc_pw' }],
+    expect(sets).toBe(2)
+    expect(posts()).toEqual([
+      ['llm/accounts/auto-next/set', { tool: 'claude', on: true }],
+      ['vault/confirm/start', { action: 'llm-auto-next', secretId: 'claude' }],
+      ['vault/confirm/finish', { action: 'llm-auto-next', secretId: 'claude', method: 'local-auth', label: 'auto-rotate claude' }],
+      ['llm/accounts/auto-next/set', { tool: 'claude', on: true, confirmToken: 'k2vc_old' }],
     ])
+  })
+
+  it('an older server with no Touch ID says to update it, with no password field', async () => {
+    h.daemonCliPost.mockImplementation(async (path: string) => {
+      if (path === 'llm/accounts/auto-next/set') throw new DaemonHttpError('confirm', 403, 'vault_confirm_required')
+      if (path === 'vault/confirm/start') return { methods: ['vault-password'] }
+      throw new Error(`unexpected POST ${path}`)
+    })
+    render(<AutoNextRow scope={primaryScope()} tool={tool({ on: false })} canChange changeReason={null} />)
+    fireEvent.click(screen.getByRole('switch', { name: 'Switch Claude automatically at the limit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on' }))
+    const sheet = screen.getByTestId('llm-auto-next-confirm')
+    await waitFor(() => expect(sheet.textContent).toContain('This server is older'))
+    expect(sheet.querySelector('input')).toBeNull()
   })
 
   it('turns off in one click and shows who turned it on and the last line', async () => {

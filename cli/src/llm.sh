@@ -539,8 +539,7 @@ for i in items:
             ;;
         auto-next|auto-rotate)
             # Auto-rotate: Next pressed by itself at 99% of the limit. Off by
-            # default; a person turns it on with their own confirm (Touch
-            # ID or a password), never an agent.
+            # default; a person (Admin or Owner) turns it on, never an agent.
             case "${#pos[@]}" in
                 0)
                     _llma_get auto-next
@@ -549,10 +548,7 @@ for i in items:
                     _llma_tool_ok "${pos[0]}"
                     case "${pos[1]}" in
                         on)
-                            local atok
-                            atok="$(_vault_confirm_token llm-auto-next "${pos[0]}" "auto-rotate ${pos[0]}")" || exit 3
-                            _llma_post auto-next/set "$(_llma_json tool "${pos[0]}" on __true__ confirmToken "$atok")"
-                            atok=""
+                            _llma_post auto-next/set "$(_llma_json tool "${pos[0]}" on __true__)"
                             ;;
                         off)
                             _llma_post auto-next/set "$(_llma_json tool "${pos[0]}" on __false__)"

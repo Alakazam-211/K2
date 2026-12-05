@@ -11,6 +11,7 @@
 
 import { create } from 'zustand'
 import { daemonCliGet, daemonCliPost } from '@/lib/daemon-cli'
+import { DaemonHttpError } from '@/lib/daemon-http-error'
 import { primaryScope, type ServerScope } from '@/kessel/server-scope'
 import { onActiveHostChange } from '@/stores/connect-host'
 import { isWebClient } from '@/lib/is-web'
@@ -820,37 +821,35 @@ export function nextCandidate(doc: LlmAccountsDoc | null, tool: LlmTool): LlmAcc
 
 // ── Auto-rotate ─────────────────────────────────────────────────────
 
-/** The vault confirm action that turns auto-rotate on (bound to the tool). */
+/** The vault confirm action an older server (0.46.17–0.46.20) still asks
+ *  for when auto-rotate is turned on (bound to the tool). */
 export const AUTO_NEXT_CONFIRM_ACTION = 'llm-auto-next'
 
-/** Next to the switch: what it does and whose decision it is. */
-export const AUTO_NEXT_NOTE =
-  `When the subscription in use reaches 99% of its limit, ${PRODUCT_NAME} switches to the next signed-in one by itself. Switching accounts automatically at the limit may go against the provider’s terms. It’s your decision.`
+/** The confirm's one line: whose decision it is. */
+export const AUTO_NEXT_TERMS = 'Switching accounts automatically may go against the provider’s terms.'
 
-/** This server offers no password-free confirm: ask for the vault password. */
-export class AutoNextPasswordNeeded extends Error {
-  constructor() {
-    super('enter the vault password to confirm')
-    this.name = 'AutoNextPasswordNeeded'
+/** Turn auto-rotate on for `tool`. The person's click in the confirm is
+ *  their decision (0.47.0): no password. Never from an agent: the daemon
+ *  refuses passports, and a Member's login by role. An older server that
+ *  still asks for a confirm gets Touch ID where it offers it. */
+export async function autoNextOn(scope: ServerScope, tool: string): Promise<void> {
+  try {
+    await daemonCliPost<unknown>(scope, 'llm/accounts/auto-next/set', { tool, on: true })
+  } catch (e) {
+    if (!(e instanceof DaemonHttpError) || e.code !== 'vault_confirm_required') throw e
+    const start = await daemonCliPost<{ methods?: string[] }>(scope, 'vault/confirm/start', { action: AUTO_NEXT_CONFIRM_ACTION, secretId: tool })
+    const methods = Array.isArray(start?.methods) ? start.methods : []
+    if (!methods.includes('local-auth')) {
+      throw new Error(`This server is older and asks for a password here. Update it to ${PRODUCT_NAME}’s latest version, then turn this on again.`)
+    }
+    const { token } = await daemonCliPost<{ token: string }>(scope, 'vault/confirm/finish', {
+      action: AUTO_NEXT_CONFIRM_ACTION,
+      secretId: tool,
+      method: 'local-auth',
+      label: `auto-rotate ${tool}`,
+    })
+    await daemonCliPost<unknown>(scope, 'llm/accounts/auto-next/set', { tool, on: true, confirmToken: token })
   }
-}
-
-/** Turn auto-rotate on for `tool`: the person's own confirm first (Touch ID
- *  or their login where the server offers it, else the vault password),
- *  then the switch. Never from an agent: the daemon refuses passports. */
-export async function autoNextOn(scope: ServerScope, tool: string, password?: string): Promise<void> {
-  const start = await daemonCliPost<{ methods?: string[] }>(scope, 'vault/confirm/start', { action: AUTO_NEXT_CONFIRM_ACTION, secretId: tool })
-  const methods = Array.isArray(start?.methods) ? start.methods : []
-  const method = password !== undefined ? 'vault-password' : methods.find((m) => m === 'local-auth')
-  if (!method) throw new AutoNextPasswordNeeded()
-  const { token } = await daemonCliPost<{ token: string }>(scope, 'vault/confirm/finish', {
-    action: AUTO_NEXT_CONFIRM_ACTION,
-    secretId: tool,
-    method,
-    label: `auto-rotate ${tool}`,
-    ...(password !== undefined ? { password } : {}),
-  })
-  await daemonCliPost<unknown>(scope, 'llm/accounts/auto-next/set', { tool, on: true, confirmToken: token })
   await useLlmAccountsStore.getState().load(scope, { fresh: true })
 }
 

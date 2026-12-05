@@ -56,8 +56,8 @@ pub const STORAGE_SET: &str = "/cli/llm/accounts/storage/set";
 /// Auto-rotate ([`k2_core::llm_accounts::auto_next`]): which tools have it
 /// on, who turned it on, the loop's last line. People only.
 pub const AUTO_NEXT: &str = "/cli/llm/accounts/auto-next";
-/// Turn it on (`{"tool","on":true,"confirmToken"}`: Admin and above, with
-/// a vault confirm, never an agent) or off (`{"tool","on":false}`).
+/// Turn it on (`{"tool","on":true}`: Admin and above, a person, never an
+/// agent; no confirm since 0.47.0) or off (`{"tool","on":false}`).
 pub const AUTO_NEXT_SET: &str = "/cli/llm/accounts/auto-next/set";
 
 /// The Claude sign-in warnings due for this caller (owner logins only;
@@ -532,7 +532,6 @@ pub(crate) fn run_next(
 // ── Auto-rotate (opt-in, per person) ────────────────────────────────
 
 use k2_core::llm_accounts::auto_next;
-use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 /// The vault confirm's actor for a wallet key: `owner` for the owner
 /// token, `connect:<name>` for a login (the stamps the vault mints for).
@@ -541,26 +540,6 @@ fn confirm_stamp(key: &str) -> Option<String> {
         return Some("owner".into());
     }
     key.strip_prefix("login:").filter(|u| !u.is_empty()).map(|u| format!("connect:{u}"))
-}
-
-/// `403 vault_confirm_required`, naming the action and id the confirm
-/// binds to (the CLI and Settings ask for it, then send it back).
-fn auto_next_confirm_required(tool: Tool) -> CliResponse {
-    CliResponse {
-        status: status_line(403),
-        content_type: "application/json",
-        body: json!({"error": {
-            "code": "vault_confirm_required",
-            "hint": format!(
-                "turning on auto-rotate for {} is a person's own decision: confirm it's you (Touch ID, your login or the vault password; a confirm works once, for this step, within 60 seconds). Settings → Language Models → Subs / Tokens, or {CLI_NAME} llm tokens auto-next {} on from a terminal outside {PRODUCT_NAME}",
-                tool.display(),
-                tool.as_str()
-            ),
-            "action": auto_next::CONFIRM_ACTION,
-            "secretId": tool.as_str(),
-        }})
-        .to_string(),
-    }
 }
 
 /// The short form on each tool of the list: on, who turned it on (people
@@ -611,8 +590,8 @@ fn auto_next_doc(key: &str, blocked: Option<&str>) -> Result<Value, WalletError>
 }
 
 /// POST auto-next/set. The caller is a person who may press Next
-/// (checked in [`handle`]); turning it ON also needs their vault confirm,
-/// so the owner token alone (which an agent can fall back to) can't.
+/// (checked in [`handle`]: Admin and above, never a passport). On or off is
+/// one click; the app asks first with the terms note (0.47.0).
 fn set_auto_next(tool: Tool, on: bool, confirm: Option<&str>, key: &str, ingress: &str) -> Result<Value, CliResponse> {
     if !tool.subscription_supported() {
         return Err(refuse(
@@ -622,17 +601,14 @@ fn set_auto_next(tool: Tool, on: bool, confirm: Option<&str>, key: &str, ingress
         ));
     }
     if on {
-        let Some(stamp) = confirm_stamp(key) else {
+        // A person (the owner token or a login; passports were refused in
+        // `handle`), by role: Admin and above (`default_change_refusal`).
+        // Turning it on in the app is a plain confirm with the terms note;
+        // the toggle itself is the person's decision (0.47.0, as in
+        // 0.46.19). A `confirmToken` from an older client is ignored.
+        let _ = confirm;
+        if confirm_stamp(key).is_none() {
             return Err(refuse(403, "person_only", "auto-rotate is turned on by a person"));
-        };
-        let Some(token) = confirm.map(str::trim).filter(|t| !t.is_empty()) else {
-            audit("llm_accounts.auto_next_refused", key, "vault_confirm_required", ingress);
-            return Err(auto_next_confirm_required(tool));
-        };
-        let vault = crate::vault::get().map_err(|_| refuse(503, "vault_closed", "the vault isn't open yet; try again in a moment"))?;
-        if vault.confirm.take(token, auto_next::CONFIRM_ACTION, Some(tool.as_str()), &stamp).is_err() {
-            audit("llm_accounts.auto_next_refused", key, "vault_confirm_required", ingress);
-            return Err(auto_next_confirm_required(tool));
         }
         with_conn(|conn| auto_next::turn_on(conn, tool, key, chrono::Utc::now().timestamp())).map_err(wallet_err)?;
         audit("llm_accounts.auto_next_on", key, tool.as_str(), ingress);

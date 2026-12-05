@@ -24,8 +24,7 @@
 //!
 //! Secrets: the API token of `add-key` and the code pasted for a sign-in
 //! are read from stdin and go only into a request's body, as the shell's
-//! do (stdin, never argv or the environment). The confirm token of
-//! `auto-next on` stays in the process.
+//! do (stdin, never argv or the environment).
 //!
 //! The shell CLI answers ([`run`] returns `None`): a word that is not
 //! UTF-8, `HOOK_SOCK` set with a `CODEX_` variable exported, a `python3`
@@ -36,7 +35,7 @@ pub mod render;
 
 use super::sessions::{exit_for, fail_line};
 use super::{curl_port, Shown};
-use crate::confirm::{self, Confirm, Split};
+use crate::confirm::{self, Split};
 use crate::daemon;
 use crate::exit::Exit;
 use crate::out;
@@ -49,7 +48,6 @@ use crate::transport::encode::quote;
 use crate::transport::Client;
 use k2_client::brand::CLI_NAME as CLI;
 use std::ffi::OsString;
-use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -271,7 +269,6 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
     let mut cx = Cx {
         client,
         closing: Closing::default(),
-        sock: confirm::sock_path(&settings.home),
     };
     let exit = match verb(&mut cx, &line) {
         Ok(e) | Err(e) => e,
@@ -284,8 +281,6 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
 pub struct Cx {
     pub client: Client,
     pub closing: Closing,
-    /// `<K2 home>/vault.sock`, for the confirm of `auto-next on`.
-    pub sock: PathBuf,
 }
 
 /// The verb ends the command: its exit (`Err` and `Ok` alike).
@@ -542,28 +537,10 @@ pub fn verb(cx: &mut Cx, l: &Line) -> Done {
                 2 => {
                     check(tool_ok(p(0)))?;
                     match p(1) {
-                        "on" => {
-                            let label = format!("auto-rotate {}", p(0));
-                            let passport = cx.client.passport().is_some();
-                            let mut c = Confirm {
-                                client: &mut cx.client,
-                                sock: &cx.sock,
-                                closing: &mut cx.closing,
-                                passport,
-                            };
-                            let Some(tok) =
-                                confirm::confirm_token(&mut c, "llm-auto-next", p(0), &label)
-                            else {
-                                return Err(Exit::Refused);
-                            };
-                            let b = json_of(&[
-                                ("tool", p(0).as_bytes()),
-                                ("on", &b"__true__"[..]),
-                                ("confirmToken", tok.as_bytes()),
-                            ]);
-                            drop(tok);
-                            cx.post("auto-next/set", &b)?
-                        }
+                        "on" => cx.post(
+                            "auto-next/set",
+                            &json_of(&[("tool", p(0).as_bytes()), ("on", &b"__true__"[..])]),
+                        )?,
                         "off" => cx.post(
                             "auto-next/set",
                             &json_of(&[("tool", p(0).as_bytes()), ("on", &b"__false__"[..])]),

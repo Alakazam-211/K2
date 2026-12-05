@@ -262,8 +262,12 @@ fn link_failed(o: &mut Out, err: &Value, t: &str) -> Result<Exit, Raise> {
 /// `reset-owner-password <login>`: what the shell prints, nothing sent.
 pub fn owner(login: &str) -> Exit {
     // `[ "$(id -u)" = "0" ]`.
-    // SAFETY: geteuid only reads the process's ids.
-    if unsafe { libc::geteuid() } == 0 {
+    // SAFETY: geteuid only reads the process's ids. (Windows has no root: never.)
+    #[cfg(unix)]
+    let root = unsafe { libc::geteuid() } == 0;
+    #[cfg(not(unix))]
+    let root = false;
+    if root {
         return Shown::err(
             format!("Error: do not run this CLI with sudo. Run the root helper itself: sudo /usr/local/libexec/k2-root-helper reset-owner-password {login}\n"),
             Exit::Usage,

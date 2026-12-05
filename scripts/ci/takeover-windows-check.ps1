@@ -48,7 +48,8 @@ function Step([string]$name, [string[]]$cargoArgs) {
 Remove-Item -ErrorAction SilentlyContinue "takeover-windows-check.log"
 foreach ($brand in @("k5", "k2")) {
     $env:K2_BRAND_DIR = (Resolve-Path "brand\$brand").Path
-    Step "brand ${brand}: cargo check (k2, k2-client, k2-daemon; lib + tests)" @("check", "--locked", "--target", $target, "-p", "k2", "-p", "k2-client", "-p", "k2-daemon", "--lib", "--tests")
+    # k5-cli too: the K5 setup ships it (k5-cli.exe, the k5 command), so it must build on Windows.
+    Step "brand ${brand}: cargo check (k2, k2-client, k2-daemon, k5-cli; lib + tests)" @("check", "--locked", "--target", $target, "-p", "k2", "-p", "k2-client", "-p", "k2-daemon", "-p", "k5-cli", "--lib", "--tests")
     Step "brand ${brand}: k2-client k5_bridge tests" @("test", "--locked", "--target", $target, "-p", "k2-client", "--lib", "--", "k5_bridge")
     Step "brand ${brand}: k2-daemon k5_ and vault::windows tests" @("test", "--locked", "--target", $target, "-p", "k2-daemon", "--lib", "--", "k5_", "vault::windows")
 }

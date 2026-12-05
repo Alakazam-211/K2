@@ -625,7 +625,9 @@ pub fn shell_home_here() -> Option<PathBuf> {
 /// (`home_choice::command_line_hold_in` over the user home), when no
 /// override is set. Every other brand: none.
 pub fn held_here() -> Option<&'static str> {
-    #[cfg(k2_bridge_receive)]
+    // The hold's reader is Unix's (k5_bridge::home_choice): K5's takeover moves a
+    // home on macOS and Linux only, so a Windows home is never on hold.
+    #[cfg(all(unix, k2_bridge_receive))]
     if no_home_override() {
         return k2_client::paths::home_dir()
             .and_then(|h| k2_client::k5_bridge::home_choice::command_line_hold_in(&h));
@@ -779,9 +781,9 @@ pub fn run(args: &[OsString]) -> FrontError {
 fn run_windows(args: &[OsString]) -> FrontError {
     // As on Unix: a build with no shell CLI refuses before anything is looked
     // at, and a home on hold hands nothing over and writes nothing.
-    if k2_client::brand::CLI_NO_BASH {
+    let Some(packed) = embedded() else {
         return FrontError::NoShellCli { noun: noun(args) };
-    }
+    };
     if let Some(line) = held_here() {
         return FrontError::HomeHeld { line };
     }
@@ -793,12 +795,13 @@ fn run_windows(args: &[OsString]) -> FrontError {
     };
     trace::mark("find Git Bash");
     let exe = resolved_exe();
-    let script = match script(&embedded(), None, crate::home::k2_home) {
+    let script = match script(&packed, None, crate::home::k2_home) {
         Ok(s) => s,
         Err(e) => return e,
     };
     let dir = exe.as_deref().and_then(|e| windows_script_dir_for(e, |p| p.is_dir()));
-    let mut cmd = command(&bash, script.path.as_os_str(), args, dir.as_deref());
+    let home = shell_home_here();
+    let mut cmd = command(&bash, script.path.as_os_str(), args, dir.as_deref(), home.as_deref());
     trace::finish("Git Bash command");
     wait_through_ctrl_c();
     match cmd.status() {

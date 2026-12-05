@@ -361,8 +361,26 @@ print("%s\tcard %s on %s'"'"'s Thread%s (%s)" % (p.get("request", ""), p.get("re
 # sheet, Windows Hello, on a Linux server an owner login's sign-in password,
 # or for a server with no owner login (its first one, or turning on agent
 # scopes), this terminal (outside K2).
+#
+# _vault_confirm_removed ACTION SECRET: true for a step that takes no
+# confirm since 0.47.0 (the role decides). The same list as the k5 CLI's
+# confirm::removed.
+_vault_confirm_removed() {
+    case "$1" in
+        vault-move|box-move-export|agent-access-on|approver-key-enrol|llm-auto-next|owner-login|isolation-layout|kernel-checks|cross-brand-clients-on|vault-password-set|rollback|backup-export|backup-export-initial|source-secret|source-batch|app-approve|app-push-keys|app-push-on|app-pairing-apps|chat-key|app-process-exception|app-handover|app-email-on|app-email-any|app-recording|app-recording-owner|recording-space|recording-lock|recording-policy|sew-recording-enable|chat-governance|chat-owner-handoff|chat-owner-sessions-end|chat-approve|chat-approve-batch|chat-behalf-approve|email-sender|email-system-sender|email-relay|email-test|email-resume|agent-email-on|clone-approve|garden-guests) return 0 ;;
+        node-admin) case "$2" in take-owner:*) return 1 ;; *) return 0 ;; esac ;;
+        compute-trust) case "$2" in share-accept:*|seat-*) return 1 ;; *) return 0 ;; esac ;;
+    esac
+    return 1
+}
 _vault_confirm_token() {
     local action="$1" secret_id="${2:-}" label="${3:-}" phone_extra="${4:-}"
+    # 0.47.0 (Rosson 12-05): these steps take no confirm (the role decides):
+    # no prompt, an empty token (the daemon ignores it).
+    if _vault_confirm_removed "$action" "$secret_id"; then
+        printf ''
+        return 0
+    fi
     _vault_sock_call POST "confirm/start" "$(python3 -c 'import json,sys; print(json.dumps({"action": sys.argv[1], "secretId": sys.argv[2] or None}))' "$action" "$secret_id")"
     [ "$_SC_STATUS" = "200" ] || _vault_fail "$_SC_STATUS" "$_SC_BODY"
     local methods login

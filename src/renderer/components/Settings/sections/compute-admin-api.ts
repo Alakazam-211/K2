@@ -125,11 +125,13 @@ export async function denyAdminRequest(request: string, why?: string): Promise<{
   return daemonCliPost(primaryScope(), 'compute/admin/deny', why ? { request, why } : { request })
 }
 
+/** Approve a held node admin request: the owner's click (0.47.0, no
+ *  confirm; an older server's caller may still pass its token). */
 export async function approveAdminRequest(
   request: string,
-  confirmToken: string,
+  confirmToken?: string,
 ): Promise<{ ok: boolean; request: AdminRequest; sent: boolean; note: string }> {
-  return daemonCliPost(primaryScope(), 'compute/admin/approve', { request, confirmToken })
+  return daemonCliPost(primaryScope(), 'compute/admin/approve', confirmToken ? { request, confirmToken } : { request })
 }
 
 /** Which confirm methods this caller has (`local-auth` on the Mac). */

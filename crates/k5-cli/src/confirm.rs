@@ -483,6 +483,66 @@ pub fn confirm_token(
     confirm_token_with(c, action, secret_id, label, None)
 }
 
+/// The steps that take no confirm since 0.47.0 (the role decides): the
+/// shell's `_vault_confirm_removed`, the same list.
+pub const REMOVED: &[&str] = &[
+    "vault-move",
+    "box-move-export",
+    "agent-access-on",
+    "approver-key-enrol",
+    "llm-auto-next",
+    "owner-login",
+    "isolation-layout",
+    "kernel-checks",
+    "cross-brand-clients-on",
+    "vault-password-set",
+    "rollback",
+    "backup-export",
+    "backup-export-initial",
+    "source-secret",
+    "source-batch",
+    "app-approve",
+    "app-push-keys",
+    "app-push-on",
+    "app-pairing-apps",
+    "chat-key",
+    "app-process-exception",
+    "app-handover",
+    "app-email-on",
+    "app-email-any",
+    "app-recording",
+    "app-recording-owner",
+    "recording-space",
+    "recording-lock",
+    "recording-policy",
+    "sew-recording-enable",
+    "chat-governance",
+    "chat-owner-handoff",
+    "chat-owner-sessions-end",
+    "chat-approve",
+    "chat-approve-batch",
+    "chat-behalf-approve",
+    "email-sender",
+    "email-system-sender",
+    "email-relay",
+    "email-test",
+    "email-resume",
+    "agent-email-on",
+    "clone-approve",
+    "garden-guests",
+];
+
+/// Does `action` (bound to `secret_id`) take no confirm since 0.47.0?
+/// `node-admin` keeps it for a take-over, `compute-trust` for accepting a
+/// share offer and for seats.
+pub fn removed(action: &str, secret_id: &str) -> bool {
+    match action {
+        "node-admin" => !secret_id.starts_with("take-owner:"),
+        "compute-trust" => !(secret_id.starts_with("share-accept:") || secret_id.starts_with("seat-")),
+        a => REMOVED.contains(&a),
+    }
+}
+
 /// `_vault_confirm_token`'s phone method and timeouts.
 const PHONE_WAIT: std::time::Duration = std::time::Duration::from_secs(330);
 
@@ -504,6 +564,11 @@ pub fn confirm_token_with(
     label: &str,
     extra: Option<&Value>,
 ) -> Option<String> {
+    // 0.47.0 (Rosson 12-05): these steps take no confirm (the role
+    // decides): no prompt, an empty token (the daemon ignores it).
+    if removed(action, secret_id) {
+        return Some(String::new());
+    }
     let start = dumps(&object(vec![
         ("action", Value::Str(Text::from(action))),
         ("secretId", str_or_null(secret_id)),

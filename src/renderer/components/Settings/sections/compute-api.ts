@@ -904,25 +904,10 @@ export async function setShareSettings(body: Partial<ShareSettings>): Promise<Sh
   return daemonCliPost(primaryScope(), 'compute/share/settings/set', body)
 }
 
-/** Turn a sharing switch ON: the owner's, in person (the daemon refuses
- *  anyone else). Here that is Touch ID on the server's own Mac; elsewhere
- *  the terminal command asks for the login or the vault password. OFF
- *  needs no confirm: `setShareSettings`. */
+/** Turn a sharing switch ON: the owner's role decides, no confirm
+ *  (0.47.0, Rosson 12-05). OFF is the same call with false. */
 export async function turnOnShareSwitch(key: 'byAssign' | 'offersIn'): Promise<ShareSettings> {
-  const secretId = `share-switch:${key}`
-  const start = await daemonCliPost<{ methods?: string[] }>(primaryScope(), 'vault/confirm/start', { action: 'compute-trust', secretId })
-  const methods = Array.isArray(start?.methods) ? start.methods : []
-  if (!methods.includes('local-auth')) {
-    const flag = key === 'byAssign' ? '--by-assign' : '--offers-in'
-    throw new Error(`Only the owner turns this on, in person: on the server's own Mac, or from a terminal outside ${PRODUCT_NAME} with ${CLI_NAME} compute share settings ${flag} on.`)
-  }
-  const { token } = await daemonCliPost<{ token: string }>(primaryScope(), 'vault/confirm/finish', {
-    action: 'compute-trust',
-    secretId,
-    method: 'local-auth',
-    label: 'turn on compute sharing',
-  })
-  return daemonCliPost(primaryScope(), 'compute/share/settings/set', { [key]: true, confirmToken: token })
+  return daemonCliPost(primaryScope(), 'compute/share/settings/set', { [key]: true })
 }
 
 /** Why the share button is greyed out on this node, or null (§5.4). From

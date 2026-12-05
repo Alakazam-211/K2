@@ -150,6 +150,20 @@ function RequestCard({
   const approve = async (): Promise<void> => {
     setError(null)
     setConfirm({ step: 'starting' })
+    // 0.47.0 (Rosson 12-05): the owner's Approve is the decision, no
+    // confirm. An older server that still asks gets the old path below.
+    try {
+      await approveAdminRequest(r.id)
+      setConfirm({ step: 'idle' })
+      await onChanged()
+      return
+    } catch (e) {
+      if (daemonErrorOf(e)?.code !== 'vault_confirm_required') {
+        setConfirm({ step: 'idle' })
+        setError(daemonErrorText(e))
+        return
+      }
+    }
     try {
       const started = await startAdminConfirm(r.id)
       const { methods } = started

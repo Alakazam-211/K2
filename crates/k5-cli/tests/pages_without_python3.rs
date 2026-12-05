@@ -47,7 +47,7 @@ impl Rig {
             std::fs::remove_dir_all(&dir).unwrap();
         }
         let home = dir.join("home");
-        let k2home = k2_client::paths::k2_home_in(&home);
+        let k2home = common::brand_home(&home);
         let proj = dir.join("proj");
         for d in [&k2home, &proj.join(".k2"), &dir.join("tmp")] {
             std::fs::create_dir_all(d).unwrap();

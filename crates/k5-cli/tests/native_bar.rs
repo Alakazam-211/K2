@@ -576,7 +576,7 @@ fn scratch(tag: &str) -> Machine {
     let dir = std::env::temp_dir().join(format!("k5-native-bar-{}{tag}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     let home = dir.join("home");
-    let k2home = k2_client::paths::k2_home_in(&home);
+    let k2home = common::brand_home(&home);
     let proj = dir.join("proj");
     let tmp = dir.join("tmp");
     let tools = dir.join("stand-ins");

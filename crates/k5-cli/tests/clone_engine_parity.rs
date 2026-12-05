@@ -186,7 +186,7 @@ impl CRig {
             .map(|s| {
                 let dir = root.join(&s[..1]);
                 let home = dir.join("h");
-                let k2home = k2_client::paths::k2_home_in(&home);
+                let k2home = common::brand_home(&home);
                 std::fs::create_dir_all(&k2home).unwrap();
                 std::fs::create_dir_all(dir.join("tmp")).unwrap();
                 std::fs::create_dir_all(dir.join("proj")).unwrap();

@@ -100,7 +100,7 @@ impl Rig {
 
     /// The cache folder under the default K2 home.
     fn cache(&self) -> PathBuf {
-        k5_cli::fallthrough::cache_dir(&k2_client::paths::k2_home_in(&self.home))
+        k5_cli::fallthrough::cache_dir(&common::brand_home(&self.home))
     }
 }
 

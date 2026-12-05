@@ -57,7 +57,7 @@ impl Rig {
         // search there.
         for d in [
             dir.join("bin"),
-            k2_client::paths::k2_home_in(&home),
+            common::brand_home(&home),
             k2_client::workspace_dir::workspace_dot_dir(&proj),
         ] {
             std::fs::create_dir_all(&d).unwrap();
@@ -80,7 +80,7 @@ impl Rig {
     /// The owner token in the K2 home, as the daemon writes it.
     fn owner_on_disk(&self) {
         std::fs::write(
-            k2_client::paths::k2_home_in(&self.home).join("heartbeat.token"),
+            common::brand_home(&self.home).join("heartbeat.token"),
             format!("{OWNER}\n"),
         )
         .unwrap();

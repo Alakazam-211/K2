@@ -283,11 +283,11 @@ impl Rig {
         let _ = std::fs::remove_dir_all(&dir);
         let home = dir.join("home");
         let agent_home = dir.join("agent-home");
-        let k2home = k2_client::paths::k2_home_in(&home);
+        let k2home = common::brand_home(&home);
         let proj = dir.join("proj");
         for d in [
             &k2home,
-            &k2_client::paths::k2_home_in(&agent_home),
+            &common::brand_home(&agent_home),
             &proj.join(".k2"),
             &dir.join("tmp"),
         ] {

@@ -533,7 +533,7 @@ impl Machine {
             std::fs::remove_dir_all(&dir).unwrap();
         }
         let home = dir.join("home");
-        let k2home = k2_client::paths::k2_home_in(&home);
+        let k2home = common::brand_home(&home);
         let proj = dir.join("proj");
         let secrets = dir.join("secrets");
         for d in [&k2home, &proj, &secrets] {

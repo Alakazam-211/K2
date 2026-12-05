@@ -65,7 +65,7 @@ impl Rig {
         let proj = dir.join("proj");
         for d in [
             dir.join("bin"),
-            k2_client::paths::k2_home_in(&home),
+            common::brand_home(&home),
             k2_client::workspace_dir::workspace_dot_dir(&proj),
         ] {
             std::fs::create_dir_all(&d).unwrap();

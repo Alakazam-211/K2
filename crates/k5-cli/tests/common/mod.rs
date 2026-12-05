@@ -16,7 +16,19 @@ pub mod stub;
 pub mod tunnel;
 pub mod vault;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+
+/// The home this build's programs use in the fresh user home `user_home`:
+/// `~/.k2` in brand k2; in brand k5 `~/.k5` (the takeover's home choice,
+/// `k2_client::paths::k2_home_from`: with no `~/.k2`, K5 uses its own).
+/// Every test that makes a home for the programs it runs (their token,
+/// port, settings and cache) makes it here, never `<user home>/.k2` by
+/// hand, so each brand's suite runs on the home its build really uses.
+pub fn brand_home(user_home: &Path) -> PathBuf {
+    k2_client::paths::k2_home_from(None, || Some(user_home.to_path_buf()))
+        .expect("the home rule")
+        .expect("a user home")
+}
 
 /// `cli/src` in this checkout.
 pub fn cli_src() -> PathBuf {

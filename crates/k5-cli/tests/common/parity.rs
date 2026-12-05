@@ -514,9 +514,7 @@ impl Rig {
         // no `~/.k2` at all K5 uses its own home, and beside a real `~/.k2`
         // it is undecided and connects to nothing). Brand k5's shell finds
         // the same home itself ([`Rig::shell_home`]).
-        let k2home = k2_client::paths::k2_home_from(None, || Some(home.clone()))
-            .expect("the home rule")
-            .expect("a user home");
+        let k2home = super::brand_home(&home);
         let proj = dir.join("proj");
         let secrets = dir.join("secrets");
         for d in [

@@ -138,7 +138,7 @@ impl VRig {
             std::fs::remove_dir_all(&dir).unwrap();
         }
         let home = dir.join("h");
-        let k2home = k2_client::paths::k2_home_in(&home);
+        let k2home = super::brand_home(&home);
         let proj = dir.join("p");
         let spies = dir.join("spy");
         let spies_np = dir.join("spy-np");

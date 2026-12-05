@@ -170,7 +170,7 @@ fn an_isolated_session_s_passport_call_runs_natively_or_is_refused_with_no_shell
         Vec::new(),
         "the hand-off's call reached the daemon"
     );
-    let _ = std::fs::remove_dir_all(home.join(".k2"));
+    let _ = std::fs::remove_dir_all(common::brand_home(&home));
     assert_eq!(
         tree(&proj),
         Vec::<PathBuf>::new(),

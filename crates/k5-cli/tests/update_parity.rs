@@ -968,7 +968,7 @@ fn update_list_answers_as_the_shell_does() {
 /// The K2 home's `settings.json`, made as `body` says (`None`: none);
 /// what was there before is gone.
 fn settings_file(r: &Rig, body: Option<&str>) -> std::path::PathBuf {
-    let f = k2_client::paths::k2_home_in(&r.home).join("settings.json");
+    let f = common::brand_home(&r.home).join("settings.json");
     if let Ok(m) = std::fs::symlink_metadata(&f) {
         if m.is_dir() {
             std::fs::remove_dir(&f).unwrap();

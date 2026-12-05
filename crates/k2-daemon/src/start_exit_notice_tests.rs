@@ -1,6 +1,6 @@
 //! Plan 4b v6 in the daemon: a Claude spawn of a workspace that accepted
-//! carries `--settings <const>` (both spawn paths, exec argv only), and a
-//! Claude started that way that stops at start
+//! carries `--settings <const>` (both spawn paths, fenced or not, exec argv
+//! only, in no log line), and a Claude started that way that stops at start
 //! says why on its Thread. The "Claude" is a fake (`K2_TEST_AGENT_SHIM_DIR`):
 //! it writes its argv to a file, then prints a managed-policy refusal and
 //! exits 1, or stays running.
@@ -318,6 +318,140 @@ async fn the_v2_durable_argv_never_carries_the_pair() {
     assert!(!meta.contains(SETTINGS_FLAG) && !meta.contains("skipDangerousModePermissionPrompt"), "the adoption meta never carries it: {meta}");
     drop(live);
     kill(&agent);
+}
+
+/// Plan v6: "Fenced and unfenced spawns are the same." One accepted
+/// workspace, its folder fence off then on: both spawns carry exactly the
+/// pair. The fenced spawn starts through the exec helper (`<helper>
+/// --agent-exec -- claude …`); here a stand-in helper that runs the rest of
+/// its argv, so the test sees what the real helper would hand Claude. It
+/// needs Landlock (the fence refuses to start without it): on a box with
+/// none (a Mac, an old kernel) only the unfenced half runs, and it says so.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn fenced_and_unfenced_spawns_both_carry_the_pair() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude_running(&home);
+    let (id, path, _handle) = workspace(&home, "bpf");
+    bypass_consent::accept(&id, "rosa").expect("accept");
+    let set_mode = |mode: &str| {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute("UPDATE projects SET isolation_mode = ?1 WHERE id = ?2", rusqlite::params![mode, id]).expect("isolation mode");
+    };
+
+    set_mode("off");
+    let before = files(&out);
+    let (agent, _) = v2_tab(&path);
+    let unfenced = argv_written(&out, &before);
+    kill(&agent);
+    let i = pair_at(&unfenced).unwrap_or_else(|| panic!("unfenced: no {SETTINGS_FLAG}: {unfenced:?}"));
+    assert_eq!(unfenced[i + 1].as_bytes(), SKIP_PROMPT_SETTINGS.as_bytes());
+
+    if let Err(why) = k2_core::agent_fence::landlock_abi() {
+        eprintln!("fenced half skipped: {why}");
+        return;
+    }
+    // The stand-in helper keeps the spec it was handed (the fence's view
+    // is in it), then runs the rest of its argv.
+    let helper = home.path().join("exec-helper");
+    let spec = home.path().join("helper-spec.json");
+    k2_core::test_env::write_executable(
+        &helper,
+        &format!(
+            "#!/bin/sh\nprintf '%s' \"${}\" > \"{}\"\n[ \"$1\" = \"{}\" ] && shift\n[ \"$1\" = \"--\" ] && shift\nexec \"$@\"\n",
+            k2_core::agent_fence::ENV_SPEC,
+            spec.display(),
+            k2_core::agent_fence::ARG
+        ),
+    );
+    k2_core::agent_cgroup::set_exec_helper(helper);
+    set_mode("fence");
+    let before = files(&out);
+    let (agent, _) = v2_tab(&path);
+    let fenced = argv_written(&out, &before);
+    kill(&agent);
+    let handed: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&spec).expect("the helper ran")).expect("spec json");
+    assert!(handed["fence"].is_object(), "the second spawn was fenced: {handed}");
+    let j = pair_at(&fenced).unwrap_or_else(|| panic!("fenced: no {SETTINGS_FLAG}: {fenced:?}"));
+    assert_eq!(fenced[j + 1].as_bytes(), SKIP_PROMPT_SETTINGS.as_bytes(), "{fenced:?}");
+    assert_eq!((j, &fenced[j - 1]), (i, &unfenced[i - 1]), "the same place, after the bypass flag: {fenced:?} {unfenced:?}");
+    assert_eq!(fenced.iter().filter(|a| a.as_str() == SETTINGS_FLAG).count(), 1, "{fenced:?}");
+}
+
+/// No log line carries the pair, at run time: the daemon's log (its
+/// stderr) during an accepted spawn on both paths holds neither the
+/// constant nor its key, only the flag's name.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn no_log_line_carries_the_pair_at_run_time() {
+    let home = crate::test_support::TempHome::new();
+    k2_core::db::init_for_tests();
+    crate::vault::ensure_test_vault();
+    let (_shim, out) = fake_claude_running(&home);
+    let (id, path, _handle) = workspace(&home, "bpl");
+    bypass_consent::accept(&id, "rosa").expect("accept");
+    let capture = home.path().join("stderr.log");
+    let (log, canonical, tab) = {
+        let redirect = StderrTo::file(&capture);
+        let before = files(&out);
+        crate::spawn::spawn_agent_session_v2_blocking(crate::spawn::SpawnWorkspaceSessionRequest {
+            agent_name: id.clone(),
+            project_id: Some(id.clone()),
+            cwd: path.clone(),
+            command: Some("claude".into()),
+            args: Some(vec!["--dangerously-skip-permissions".into()]),
+            cols: 80,
+            rows: 24,
+            ..Default::default()
+        })
+        .expect("spawn");
+        let canonical = argv_written(&out, &before);
+        let before = files(&out);
+        let (agent, _) = v2_tab(&path);
+        let tab = argv_written(&out, &before);
+        kill(&agent);
+        kill(&id);
+        std::thread::sleep(Duration::from_millis(300));
+        drop(redirect);
+        (std::fs::read_to_string(&capture).expect("the captured log"), canonical, tab)
+    };
+    assert!(pair_at(&canonical).is_some() && pair_at(&tab).is_some(), "both spawns carried it: {canonical:?} {tab:?}");
+    assert!(log.contains("[bypass-consent] workspace"), "the capture holds the daemon's log lines:\n{log}");
+    assert!(!log.contains(SKIP_PROMPT_SETTINGS), "a log line carries the constant:\n{log}");
+    assert!(!log.contains("skipDangerousModePermissionPrompt"), "a log line carries the key:\n{log}");
+}
+
+/// Points the process's stderr (fd 2, where `log_debug!` writes) at a file
+/// until dropped. Each nextest test is its own process.
+#[cfg(unix)]
+struct StderrTo {
+    saved: i32,
+}
+
+#[cfg(unix)]
+impl StderrTo {
+    fn file(path: &std::path::Path) -> StderrTo {
+        use std::os::unix::io::AsRawFd;
+        let f = std::fs::File::create(path).expect("capture file");
+        // SAFETY: fd 2 and the file's fd are open; dup/dup2 only renumber.
+        let saved = unsafe { libc::dup(2) };
+        assert!(saved >= 0, "dup stderr");
+        assert!(unsafe { libc::dup2(f.as_raw_fd(), 2) } >= 0, "dup2 stderr");
+        StderrTo { saved }
+    }
+}
+
+#[cfg(unix)]
+impl Drop for StderrTo {
+    fn drop(&mut self) {
+        // SAFETY: `saved` is the dup of the original fd 2.
+        unsafe {
+            libc::dup2(self.saved, 2);
+            libc::close(self.saved);
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

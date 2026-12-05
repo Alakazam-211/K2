@@ -587,6 +587,11 @@ pub fn handle_ensure_pinned_chat(body: &[u8]) -> HandlerResult {
             body: r#"{"error":"harness cannot be combined with freshProvider or explicitSelection"}"#.into(),
         };
     }
+    // Steward M1: a harness picked here chooses the preset
+    // (`agent_runtime_choice`: an agent's pick is never the owner's).
+    if fresh.is_some() || harness.is_some() {
+        crate::agent_runtime_choice::note_path(&req.project);
+    }
     // The first pinned chat on a new server asks which LLM to start
     // (0.46.11): nothing starts until the person picks.
     if fresh.is_none() && !req.explicit_selection {
@@ -633,11 +638,12 @@ pub fn handle_ensure_pinned_chat_gated(
             // A person's explicit restart is a need (0.46.20): without one,
             // `k2 agent restart` in a workspace that aged out of the
             // Active set was closed by the reaper within a minute. This
-            // door admits only a person's credentials (the owner token or
-            // a login session; skin guests can't force a respawn and agent
-            // passports never reach it), as the ensure-canonical routes
-            // record theirs. Recorded before the spawn so no reaper pass
-            // sees the new PTY in an aged-out workspace.
+            // door takes the owner token, a login session, and since 0.47.0
+            // an agent passport through `own_workspace_routes`, pinned to
+            // its own workspace (its own restart is a need too); skin guests
+            // can't force a respawn. The need is recorded as the
+            // ensure-canonical routes record theirs, before the spawn, so
+            // no reaper pass sees the new PTY in an aged-out workspace.
             if let Some(project_id) = person_restart_project(body) {
                 crate::active_reaper::note_workspace_need(&project_id);
             }

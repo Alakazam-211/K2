@@ -470,7 +470,9 @@ fn spawn_agent_session_v2_with_inner(
         // K2 vault (KV19): this session's file/env secrets. References in
         // owner-set env resolve as the owner's; others need a grant (R8).
         let refs_from = crate::vault::spawn::SpawnRefs {
-            owner_env: if req.env_owner_set { req.env.clone() } else { HashMap::new() },
+            // Steward M1: a preset an agent chose is never the owner's
+            // (`agent_runtime_choice`): its references need a grant.
+            owner_env: crate::agent_runtime_choice::owner_env(&workspace_uuid, req.env_owner_set, &req.env),
             ..Default::default()
         };
         let delivered = crate::vault::spawn::materialize(&mut env, &workspace_uuid, &session_id.to_string(), false, &refs_from);

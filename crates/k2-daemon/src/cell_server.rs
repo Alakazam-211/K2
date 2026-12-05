@@ -841,7 +841,7 @@ mod unix_impl {
             // passport's workspace, another workspace refused with 403
             // (`own_workspace_routes`). Ahead of every other arm.
             p if crate::own_workspace_routes::is_route(p) => {
-                from_cli(crate::own_workspace_routes::serve(p, is_post, params, body, principal))
+                from_cli(crate::own_workspace_routes::serve_cell(p, is_post, params, body, principal, this_session_id))
             }
             // 0.44.4: formerly GET-shaped agent verbs (heartbeat CRUD/fire,
             // connections add/remove, mail attachment write) arrive as POST

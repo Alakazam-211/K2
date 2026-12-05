@@ -211,7 +211,7 @@ pub(crate) fn local_passport(query: &str, bearer: Option<&str>, owner_token: &st
 /// session map now, isn't sandboxed (microVM), isn't an API cell or a
 /// remote-session grant shell, and the passport isn't a `k2 job` run's. A
 /// passport K2 can't place that way is refused, never assumed local.
-fn local_session(session_id: &str, principal: &HookPrincipal) -> bool {
+pub(crate) fn local_session(session_id: &str, principal: &HookPrincipal) -> bool {
     let live = crate::v2_session_map::snapshot().into_iter().find(|(_, s)| s.session_id.to_string() == session_id);
     live.is_some_and(|(key, s)| {
         local_entry(&key, matches!(s.sandbox, k2_core::terminal::SandboxSpec::Microvm), &principal.agent_address)

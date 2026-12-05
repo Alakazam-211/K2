@@ -1506,7 +1506,10 @@ fn spawn_session_locked(req: SpawnRequest) -> HandlerResult {
         // preset's env (an Owner/Admin row); other references need a grant.
         steps.step("token mint");
         let mut owner_env = req.owner_env.clone();
-        if let Some(resolved_env) = canonical_resolved.as_ref().and_then(|r| r.env.as_ref()) {
+        // Steward M1: the canonical preset's env is the owner's only when a
+        // person chose it (`agent_runtime_choice`).
+        let preset_is_owners = crate::agent_runtime_choice::owner_chose(&workspace_uuid);
+        if let Some(resolved_env) = canonical_resolved.as_ref().and_then(|r| r.env.as_ref()).filter(|_| preset_is_owners) {
             for (k, v) in resolved_env {
                 owner_env.insert(k.clone(), v.clone());
             }

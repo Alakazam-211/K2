@@ -87,6 +87,8 @@ fn every_new_card_is_admin_tier() {
     for id in NEW_CARDS {
         let r = super::super::find(id).unwrap_or_else(|| panic!("{id} is not registered"));
         assert!(matches!(r.spec.floor, Floor::Admin | Floor::Owner), "{id}: an admin-tier card is answered by an Owner or Admin");
+        // Rosson 2026-12-05: the role decides; no person-present confirm.
+        assert_eq!(r.spec.proof, Proof::Click, "{id}: Allow is a click");
     }
     assert_eq!(super::super::find(WIKI_LOCATION_ACTION).expect("registered").spec.floor, Floor::Owner);
 }

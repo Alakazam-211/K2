@@ -243,6 +243,8 @@ pub mod pending_live;
 pub mod passport_routes;
 // An agent's own workspace basics (Rosson 2026-12-04).
 pub mod own_workspace_routes;
+// Who chose how a workspace's agent runs (Steward M1, 2026-12-04).
+pub mod agent_runtime_choice;
 // Permission cards (prd-agent-settings-cards-v1, 0.46.3 Beta): P0 stubs per
 // lane; nothing is wired, so with the switches off K2 is unchanged.
 mod permission;

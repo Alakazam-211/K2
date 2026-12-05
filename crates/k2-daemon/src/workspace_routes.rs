@@ -133,6 +133,10 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                     return Some(CliResponse::bad_request("Missing session_id parameter"));
                 }
                 let provider = opt_param(params, "provider");
+                // Steward M1: a provider picked here chooses the preset.
+                if provider.is_some() {
+                    crate::agent_runtime_choice::note_path(&p);
+                }
                 // 0.46.14: which Thread the main chat shows after the pick
                 // (`keep_main` / `adopt_sidecar`); absent = the pin alone.
                 let thread = match crate::workspace_sessions_routes::parse_main_thread(
@@ -808,6 +812,12 @@ pub fn handle_workspace_set(body: &[u8]) -> CliResponse {
                 "invalid agent_mode '{v}' — valid: off, custom, manager, k2",
             ));
         }
+        // A model id goes on a command line: one plain token ("" clears).
+        if field == "default_model" && !v.is_empty() && !k2_core::app_settings::valid_model_id(&v) {
+            return CliResponse::bad_request(format!(
+                "invalid default_model '{v}': one token of letters, digits and . _ - : / @ [ ], not starting with -",
+            ));
+        }
         pending.push((field.clone(), v));
     }
 
@@ -890,6 +900,13 @@ pub fn handle_workspace_set(body: &[u8]) -> CliResponse {
                 };
             }
         }
+    }
+
+    // Steward M1: who chose the preset decides whether its env is the
+    // owner's (`agent_runtime_choice`), set even when the value was already
+    // there (a person re-confirming clears an agent's mark).
+    if pending.iter().any(|(f, _)| f == "default_agent") {
+        crate::agent_runtime_choice::note_path(&path);
     }
 
     if changed {

@@ -327,6 +327,12 @@ const MODE_OFF: &[ParamSpec] =
 const LEVEL: &[ParamSpec] =
     &[ParamSpec { key: "level", kind: ParamKind::Choice, required: false, list: false, choices: &["write"] }];
 
+/// `spec` answered on the approver's role alone (a click), no Settings
+/// confirm (Rosson 2026-12-05: no person-present step on new cards).
+const fn role_decides(spec: ActionSpec) -> ActionSpec {
+    ActionSpec { proof: Proof::Click, ..spec }
+}
+
 /// The Agent tab's switches, in Settings order. Index = the const generic
 /// of [`check_on`] / [`apply_on`] and their twins.
 pub(crate) static SWITCHES: [Switch; 22] = [
@@ -650,7 +656,9 @@ pub(crate) static SWITCHES: [Switch; 22] = [
     // 0.47.0 (Rosson 2026-12-04, audit 2c-3): "Let agents on other servers
     // message this agent", the one Agent-tab switch that had no card.
     Switch {
-        on: on_spec(
+        // Rosson 2026-12-05: no person-present step on this card; the
+        // Owner's or an Admin's role decides.
+        on: role_decides(on_spec(
             "remote.instruct",
             "remote.instruct-off",
             Floor::Admin,
@@ -660,7 +668,7 @@ pub(crate) static SWITCHES: [Switch; 22] = [
             "Federated agents see {ws} on this server's roster and their messages reach it. People who sign in here can always message it.",
             REMOTE_INSTRUCT_WALLS,
             WallCoverage::Code,
-        ),
+        )),
         off: off_spec(
             "remote.instruct-off",
             Floor::Admin,

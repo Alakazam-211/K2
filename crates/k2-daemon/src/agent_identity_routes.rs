@@ -534,6 +534,17 @@ fn post_identity(params: &HashMap<String, String>, body: &[u8], caller: &Caller)
                     }),
                 );
             }
+            // An agent never names itself like another workspace.
+            if let (Caller::Agent { .. }, Some(taken)) = (caller, crate::own_workspace_routes::name_taken_by_other(&n, &ws.project_id)) {
+                return json_response(
+                    "409 Conflict",
+                    json!({
+                        "error": "name_taken",
+                        "field": "displayName",
+                        "message": format!("another workspace goes by '{taken}'; an agent picks a name no other workspace uses"),
+                    }),
+                );
+            }
             Some(n)
         }
         None => None,

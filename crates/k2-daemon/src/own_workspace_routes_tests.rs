@@ -194,3 +194,222 @@ fn no_agent_facing_refusal_of_these_routes_says_settings() {
         assert!(!t.contains("Settings"), "an agent-facing refusal says Settings: {t}");
     }
 }
+
+fn kv(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+    pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
+/// Steward M2 (2026-12-04): every serve and chat door, read the way its
+/// handler reads it. Starting the site asks a person (the `wiki.serve`
+/// card); public chat stays off for everyone (410); turning either off,
+/// or reading the status, is the agent's own.
+#[test]
+fn every_wiki_door_that_starts_the_site_or_public_chat_is_refused_and_off_is_the_agents() {
+    let o = own();
+    let answer = |path: &str, pairs: &[(&str, &str)]| {
+        needs_person(path, &kv(pairs), &Value::Null, &o).map(|r| {
+            let v: Value = serde_json::from_str(&r.body).expect("json");
+            (r.status, v["error"]["code"].as_str().unwrap_or_default().to_string())
+        })
+    };
+    let card = Some(("403 Forbidden", WIKI_SERVE_NEEDS_PERSON.to_string()));
+    for (path, pairs) in [
+        ("/cli/wiki/serve/on", vec![]),
+        ("/cli/wiki/serve", vec![("enabled", "true")]),
+        ("/cli/wiki/serve", vec![("mode", "on")]),
+        ("/cli/wiki/serve", vec![("action", "start")]),
+        ("/cli/wiki/serve", vec![("mode", "on"), ("enabled", "false")]),
+        ("/cli/wiki/serve/off", vec![("mode", "on")]),
+        ("/cli/wiki/serve/off", vec![("action", "1")]),
+    ] {
+        assert_eq!(answer(path, &pairs), card, "{path} {pairs:?}");
+    }
+    let chat = Some(("410 Gone", crate::wiki_routes::PUBLIC_CHAT_UNAVAILABLE.to_string()));
+    for (path, pairs) in [
+        ("/cli/wiki/serve/off", vec![("publicChat", "on")]),
+        ("/cli/wiki/serve", vec![("chat", "1"), ("enabled", "false")]),
+        ("/cli/wiki/serve", vec![("wiki_public_chat", "yes"), ("mode", "off")]),
+        ("/cli/wiki/chat", vec![("enabled", "true")]),
+        ("/cli/wiki/chat", vec![("publicChat", "yes")]),
+        ("/cli/wiki/chat/off", vec![("mode", "on")]),
+        ("/cli/wiki/chat/off", vec![("action", "enable")]),
+    ] {
+        assert_eq!(answer(path, &pairs), chat, "{path} {pairs:?}");
+    }
+    for (path, pairs) in [
+        ("/cli/wiki/serve/off", vec![]),
+        ("/cli/wiki/serve", vec![("enabled", "false")]),
+        ("/cli/wiki/serve", vec![("mode", "off"), ("enabled", "true")]),
+        ("/cli/wiki/serve/on", vec![("mode", "off")]),
+        ("/cli/wiki/serve/off", vec![("publicChat", "off")]),
+        ("/cli/wiki/chat/off", vec![]),
+        ("/cli/wiki/chat", vec![("enabled", "false")]),
+        ("/cli/wiki/serve/status", vec![]),
+    ] {
+        assert_eq!(answer(path, &pairs), None, "{path} {pairs:?}: off is the agent's own");
+    }
+}
+
+/// Steward M3: the cell socket's door checks what the TCP passport door
+/// does. An API cell's, a `k2 job` run's, a remote-session shell's and an
+/// unplaced session's passport are refused before any handler; a session
+/// of this computer reaches the route (here: its unknown workspace).
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_cell_door_refuses_api_job_and_remote_shell_passports() {
+    let _db = k2_core::db::scoped_for_test();
+    let refused = |r: CliResponse| {
+        assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+        assert!(r.body.contains("not_this_computers_agent"), "{}", r.body);
+    };
+    let body = br#"{"name":"x"}"#;
+    for address in ["api-key1", "job:nightly"] {
+        let p = HookPrincipal { workspace_uuid: "no-such-workspace".into(), agent_address: address.into() };
+        refused(serve_cell("/cli/skills/create", true, &HashMap::new(), body, &p, &k2_core::session::SessionId::new().to_string()));
+    }
+    refused(serve_cell("/cli/skills/create", true, &HashMap::new(), body, &principal(), &k2_core::session::SessionId::new().to_string()));
+
+    let sid = k2_core::session::SessionId::new();
+    let session = k2_core::terminal::DaemonPtySession::spawn(k2_core::terminal::DaemonPtyConfig {
+        session_id: sid,
+        cols: 80,
+        rows: 24,
+        cwd: Some(std::path::PathBuf::from("/tmp")),
+        program: Some("/bin/cat".to_string()),
+        args: vec![],
+        durable_args: None,
+        env: Default::default(),
+        drain_on_exit: true,
+        label: String::new(),
+        label_source: k2_core::terminal::LabelSource::Pty,
+        sandbox: k2_core::terminal::SandboxSpec::Passthrough,
+        cell_uid: None,
+        overlay: None,
+        survive: false,
+        ptyd_meta: None,
+        isolation: None,
+    })
+    .expect("spawn a live session");
+    let short = sid.to_string()[..8].to_string();
+    let shell_key = format!("{}g1-{short}", k2_core::workspace_session_handles::REMOTE_SHELL_PREFIX);
+    crate::v2_session_map::register(shell_key.clone(), session.clone());
+    refused(serve_cell("/cli/skills/create", true, &HashMap::new(), body, &principal(), &sid.to_string()));
+    crate::v2_session_map::unregister(&shell_key);
+    let tab_key = format!("tab-pane-{short}");
+    crate::v2_session_map::register(tab_key.clone(), session.clone());
+    let r = serve_cell("/cli/skills/create", true, &HashMap::new(), body, &principal(), &sid.to_string());
+    crate::v2_session_map::unregister(&tab_key);
+    session.kill();
+    assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+    assert!(
+        r.body.contains("own_workspace_only") && !r.body.contains("not_this_computers_agent"),
+        "a session of this computer reaches the route: {}",
+        r.body
+    );
+}
+
+/// A workspace registered inside the agent's folder is another workspace:
+/// naming it (or a path inside it) is not naming its own.
+#[test]
+fn a_workspace_nested_in_its_folder_is_another_workspace() {
+    let _db = k2_core::db::scoped_for_test();
+    let o = own();
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute(
+            "INSERT INTO projects (id, name, path, handle) VALUES (?1, 'nested', ?2, 'nestedws')",
+            rusqlite::params![uuid::Uuid::new_v4().to_string(), format!("{}/sub", o.path)],
+        )
+        .expect("seed nested");
+    }
+    assert!(o.named_by("/tmp/k2-own-ws-test/notes"), "a folder inside its own");
+    assert!(!o.named_by("/tmp/k2-own-ws-test/sub"), "the nested workspace");
+    assert!(!o.named_by("/tmp/k2-own-ws-test/sub/deeper"), "inside the nested workspace");
+    assert!(o.named_by("/tmp/k2-own-ws-test/subway"), "a sibling folder whose name starts the same");
+}
+
+/// SHOULD (Steward): an agent never names itself like another workspace
+/// (its name, handle or a handle alias, any case).
+#[test]
+fn an_agents_display_name_is_never_another_workspaces() {
+    let _db = k2_core::db::scoped_for_test();
+    let other = uuid::Uuid::new_v4().to_string();
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute(
+            "INSERT INTO projects (id, name, path, handle) VALUES (?1, 'Postal Bot', '/tmp/k2-postal-bot-test', 'postal-bot')",
+            rusqlite::params![other],
+        )
+        .expect("seed other");
+        conn.execute("INSERT INTO project_handle_aliases (project_id, alias) VALUES (?1, 'postie')", rusqlite::params![other])
+            .expect("alias");
+    }
+    let mine = own().id;
+    for taken in ["Postal Bot", "postal bot", "POSTAL-BOT", " postie "] {
+        assert!(name_taken_by_other(taken, &mine).is_some(), "{taken}");
+    }
+    assert_eq!(name_taken_by_other("Postal Bot", &other), None, "its own name is its own");
+    assert_eq!(name_taken_by_other("Manager", &mine), None);
+    let r = refused_params("/cli/workspace/set-agent-display-name", &kv(&[("name", "postal bot")]), &own()).expect("refused");
+    assert_eq!(r.status, "409 Conflict", "{}", r.body);
+    assert!(r.body.contains("name_taken"), "{}", r.body);
+}
+
+/// 2b-10 (Rosson: the agent's own, no card): turning K2's files for its
+/// workspace off (`onboarding/skip`, harness fan-out, AGENTS.md
+/// generation) changes only its own workspace, and turning them back on is
+/// always the agent's own too.
+#[test]
+fn turning_k2s_files_off_changes_only_its_own_workspace_and_on_again_is_always_allowed() {
+    let home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    k2_core::db::init_for_tests();
+    let seed = |tag: &str| {
+        let id = uuid::Uuid::new_v4().to_string();
+        let handle = format!("{tag}{}", &uuid::Uuid::new_v4().simple().to_string()[..8]);
+        let path = home.path().join(&handle);
+        std::fs::create_dir_all(&path).expect("folder");
+        let path = path.to_string_lossy().to_string();
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute("INSERT INTO projects (id, name, path, handle) VALUES (?1, ?2, ?3, ?2)", rusqlite::params![id, handle, path])
+            .expect("seed");
+        (id, path)
+    };
+    let (a_id, a) = seed("tenone");
+    let (_, b) = seed("tentwo");
+    let me = HookPrincipal { workspace_uuid: a_id, agent_address: "own".into() };
+    let fanout = |p: &str| k2_core::workspace::onboarding::harness_fanout_enabled(p);
+    let agents_md = |p: &str| k2_core::workspace::onboarding::agents_md_generate_enabled(p);
+    let b_before = (fanout(&b), agents_md(&b));
+    let ok = |r: CliResponse| assert_eq!(r.status, "200 OK", "{}", r.body);
+    let other = |r: CliResponse| {
+        assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+        assert!(r.body.contains("own_workspace_only"), "{}", r.body);
+    };
+    let set = |path: &str, on: bool, project: Option<&str>| {
+        let mut body = serde_json::json!({ "enabled": on });
+        if let Some(p) = project {
+            body["project_path"] = Value::String(p.to_string());
+        }
+        serve(path, true, &HashMap::new(), body.to_string().as_bytes(), &me)
+    };
+
+    other(set("/cli/onboarding/set-harness-fanout-enabled", false, Some(&b)));
+    other(set("/cli/onboarding/set-agents-md-generate-enabled", false, Some(&b)));
+    other(serve("/cli/onboarding/skip", true, &kv(&[(CLIENT_PROJECT_KEY, b.as_str())]), b"", &me));
+    assert_eq!((fanout(&b), agents_md(&b)), b_before, "another workspace never moves");
+
+    ok(serve("/cli/onboarding/skip", true, &HashMap::new(), b"", &me));
+    assert!(!fanout(&a), "skip turned its fan-out off");
+    ok(set("/cli/onboarding/set-harness-fanout-enabled", true, None));
+    assert!(fanout(&a), "and the agent turned it back on");
+    for on in [false, true] {
+        ok(set("/cli/onboarding/set-harness-fanout-enabled", on, None));
+        assert_eq!(fanout(&a), on);
+        ok(set("/cli/onboarding/set-agents-md-generate-enabled", on, None));
+        assert_eq!(agents_md(&a), on);
+    }
+    assert_eq!((fanout(&b), agents_md(&b)), b_before, "another workspace never moved");
+}

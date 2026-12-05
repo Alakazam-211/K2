@@ -275,7 +275,7 @@ pub fn boot_heal_public_chat() -> PublicChatBootHeal {
     }
 }
 
-fn public_chat_unavailable_response() -> CliResponse {
+pub(crate) fn public_chat_unavailable_response() -> CliResponse {
     CliResponse {
         status: "410 Gone",
         content_type: "application/json",
@@ -623,15 +623,7 @@ pub fn handle_serve_post(params: &HashMap<String, String>) -> CliResponse {
     }
 
     // Accept enabled= / action= / path-style via `mode` param.
-    let mode = str_param(params, "mode").to_ascii_lowercase();
-    let action = str_param(params, "action").to_ascii_lowercase();
-    let enabled = if !mode.is_empty() {
-        matches!(mode.as_str(), "on" | "start" | "true" | "1")
-    } else if !action.is_empty() {
-        matches!(action.as_str(), "on" | "start" | "true" | "1")
-    } else if params.contains_key("enabled") {
-        bool_param(params, "enabled")
-    } else {
+    let Some(enabled) = serve_enabled(params) else {
         return CliResponse::bad_request("Missing enabled (true/false) or mode=on|off");
     };
 
@@ -662,17 +654,7 @@ fn apply_public_chat_param(
     workspace: &Path,
     params: &HashMap<String, String>,
 ) -> Option<CliResponse> {
-    let key = [
-        "publicChat",
-        "public_chat",
-        "chat",
-        "wikiPublicChat",
-        "wiki_public_chat",
-    ]
-    .iter()
-    .find(|k| params.contains_key(**k))
-    .copied();
-    let Some(k) = key else {
+    let Some(k) = public_chat_key(params) else {
         return None;
     };
     if bool_param(params, k) {
@@ -734,17 +716,7 @@ fn resolve_project_path_for_settings(workspace_path: &str) -> String {
 /// changes nothing; `off` still works (and reverts skip-permissions when
 /// chat was on). Response for off is ServeStatus.
 pub fn handle_chat_post(params: &HashMap<String, String>) -> CliResponse {
-    let mode = str_param(params, "mode").to_ascii_lowercase();
-    let action = str_param(params, "action").to_ascii_lowercase();
-    let enabled = if !mode.is_empty() {
-        matches!(mode.as_str(), "on" | "start" | "true" | "1" | "enable")
-    } else if !action.is_empty() {
-        matches!(action.as_str(), "on" | "start" | "true" | "1" | "enable")
-    } else if params.contains_key("enabled") {
-        bool_param(params, "enabled")
-    } else if params.contains_key("publicChat") {
-        bool_param(params, "publicChat")
-    } else {
+    let Some(enabled) = chat_enabled(params) else {
         return CliResponse::bad_request("Missing enabled (true/false) or mode=on|off");
     };
     if enabled {
@@ -765,6 +737,90 @@ pub fn handle_chat_post(params: &HashMap<String, String>) -> CliResponse {
 }
 
 // ── POST dispatcher ────────────────────────────────────────────────────
+
+/// The keys a serve request turns public chat with, in the order
+/// [`apply_public_chat_param`] reads them (the first present wins).
+const PUBLIC_CHAT_KEYS: [&str; 5] = ["publicChat", "public_chat", "chat", "wikiPublicChat", "wiki_public_chat"];
+
+fn public_chat_key(params: &HashMap<String, String>) -> Option<&'static str> {
+    PUBLIC_CHAT_KEYS.iter().find(|k| params.contains_key(**k)).copied()
+}
+
+/// `/cli/wiki/serve`'s reading of on or off: `mode`, then `action`, then
+/// `enabled`. `None` = none given.
+fn serve_enabled(params: &HashMap<String, String>) -> Option<bool> {
+    let on = |v: &str| matches!(v, "on" | "start" | "true" | "1");
+    let mode = str_param(params, "mode").to_ascii_lowercase();
+    let action = str_param(params, "action").to_ascii_lowercase();
+    if !mode.is_empty() {
+        Some(on(&mode))
+    } else if !action.is_empty() {
+        Some(on(&action))
+    } else if params.contains_key("enabled") {
+        Some(bool_param(params, "enabled"))
+    } else {
+        None
+    }
+}
+
+/// `/cli/wiki/chat`'s reading: `mode`, `action`, `enabled`, then
+/// `publicChat`. `None` = none given.
+fn chat_enabled(params: &HashMap<String, String>) -> Option<bool> {
+    let on = |v: &str| matches!(v, "on" | "start" | "true" | "1" | "enable");
+    let mode = str_param(params, "mode").to_ascii_lowercase();
+    let action = str_param(params, "action").to_ascii_lowercase();
+    if !mode.is_empty() {
+        Some(on(&mode))
+    } else if !action.is_empty() {
+        Some(on(&action))
+    } else if params.contains_key("enabled") {
+        Some(bool_param(params, "enabled"))
+    } else if params.contains_key("publicChat") {
+        Some(bool_param(params, "publicChat"))
+    } else {
+        None
+    }
+}
+
+/// What a POST would turn on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TurnsOn {
+    /// The wiki's site starts serving.
+    Site,
+    /// Public chat on the wiki (W0: refused for everyone).
+    PublicChat,
+}
+
+/// What [`dispatch_post`] would turn on for `path` and `params`, read
+/// exactly as its handlers read them (the `/on` and `/off` aliases add
+/// `enabled`, which `mode` and `action` still outrank; a serve request's
+/// public-chat key is read first). `None` = nothing starts: an off, a stop,
+/// a seed or a bad request. Steward M2: the agent gate in
+/// `own_workspace_routes` asks this, never a reading of its own.
+pub(crate) fn turns_on(path: &str, params: &HashMap<String, String>) -> Option<TurnsOn> {
+    let mut p = params.clone();
+    match path {
+        "/cli/wiki/serve/on" | "/cli/wiki/chat/on" => {
+            p.insert("enabled".into(), "true".into());
+        }
+        "/cli/wiki/serve/off" | "/cli/wiki/chat/off" => {
+            p.insert("enabled".into(), "false".into());
+        }
+        _ => {}
+    }
+    match path {
+        "/cli/wiki/serve" | "/cli/wiki/serve/on" | "/cli/wiki/serve/off" => {
+            if public_chat_key(&p).is_some_and(|k| bool_param(&p, k)) {
+                return Some(TurnsOn::PublicChat);
+            }
+            serve_enabled(&p).unwrap_or(false).then_some(TurnsOn::Site)
+        }
+        "/cli/wiki/chat" | "/cli/wiki/chat/on" | "/cli/wiki/chat/off" => {
+            chat_enabled(&p).unwrap_or(false).then_some(TurnsOn::PublicChat)
+        }
+        _ => None,
+    }
+}
 
 pub fn dispatch_post(path: &str, params: &HashMap<String, String>) -> CliResponse {
     match path {

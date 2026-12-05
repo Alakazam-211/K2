@@ -500,6 +500,9 @@ fn handle_main_set(caller: &Caller, body: &Value) -> Result<Value, SidecarError>
             format!("{} ran in the worktree {tree}, but the main chat runs in the workspace folder; reopen it with {CLI_NAME} sessions open {id} instead", row.conversation_id),
         ));
     }
+    // Steward M1: the conversation's harness chooses the preset; an
+    // agent's pick is never the owner's (`agent_runtime_choice`).
+    crate::agent_runtime_choice::set(&ws.id, caller.passport_project().is_some() || crate::caller_workspace::request_principal().is_some());
     let Some(choice) = thread else {
         k2_core::workspace::resume_chat::set_main_chat(&ws.id, &ws.path, &row.conversation_id, &row.cli)
             .map_err(|e| err("conversation_not_on_disk", 409, e))?;

@@ -255,6 +255,21 @@ impl Own {
 
     /// Does `value` name this workspace (its folder or a folder inside
     /// it, its id or its handle)? An empty value names nothing.
+    /// `path` (inside this folder) is, or is inside, another registered
+    /// workspace nested in this one.
+    fn nested_other(&self, path: &str) -> bool {
+        let own = self.path.trim_end_matches('/');
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let Ok(mut st) = conn.prepare("SELECT path FROM projects WHERE id <> ?1") else { return true };
+        let Ok(rows) = st.query_map(rusqlite::params![self.id], |r| r.get::<_, String>(0)) else { return true };
+        let nested = rows.flatten().any(|p| {
+            let p = p.trim_end_matches('/');
+            p.starts_with(&format!("{own}/")) && (path == p || path.starts_with(&format!("{p}/")))
+        });
+        nested
+    }
+
     pub(crate) fn named_by(&self, value: &str) -> bool {
         let v = value.trim();
         if v.is_empty() {
@@ -270,7 +285,8 @@ impl Own {
             && !trimmed.ends_with("/..")
             && trimmed.starts_with(&format!("{own}/"))
         {
-            return true;
+            // A workspace nested in its folder is another workspace.
+            return !self.nested_other(trimmed);
         }
         matches!(resolve_workspace_detailed(v), WorkspaceResolve::Found(p) if p.trim_end_matches('/') == own)
     }
@@ -407,8 +423,17 @@ pub(crate) fn needs_person(path: &str, params: &HashMap<String, String>, body: &
                 serde_json::json!({ "layer": id, "change": "off", "workspace": own.handle }),
             ))
         }
-        "/cli/wiki/serve/on" => Some(wiki_serve_refusal(own)),
-        "/cli/wiki/serve" if wiki_serve_starts(params) => Some(wiki_serve_refusal(own)),
+        // Steward M2: every serve and chat door, read the way its handler
+        // reads it (alias, then mode, action, enabled, the public-chat
+        // keys): starting the site is a card; public chat stays off.
+        // Turning either off is the agent's own.
+        p if p.starts_with("/cli/wiki/serve") || p.starts_with("/cli/wiki/chat") => {
+            match crate::wiki_routes::turns_on(p, params) {
+                Some(crate::wiki_routes::TurnsOn::Site) => Some(wiki_serve_refusal(own)),
+                Some(crate::wiki_routes::TurnsOn::PublicChat) => Some(crate::wiki_routes::public_chat_unavailable_response()),
+                None => None,
+            }
+        }
         _ => None,
     }
 }
@@ -421,20 +446,40 @@ fn wiki_serve_refusal(own: &Own) -> CliResponse {
     )
 }
 
-/// `/cli/wiki/serve`'s own reading of "start" (`handle_serve_post`).
-fn wiki_serve_starts(params: &HashMap<String, String>) -> bool {
-    let on = |v: &str| matches!(v.trim().to_ascii_lowercase().as_str(), "on" | "start" | "true" | "1");
-    if let Some(m) = params.get("mode").filter(|m| !m.trim().is_empty()) {
-        return on(m);
-    }
-    if let Some(a) = params.get("action").filter(|a| !a.trim().is_empty()) {
-        return on(a);
-    }
-    params.get("enabled").is_some_and(|e| matches!(e.trim().to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on"))
-}
-
 fn is_plain_name(v: &str) -> bool {
     !v.is_empty() && v.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// The other workspace a display name would pass for: its name, handle or
+/// a handle alias, case-insensitive (Steward, 2026-12-04: an agent never
+/// names itself like another, e.g. "Postal Bot"). `None` = free.
+pub(crate) fn name_taken_by_other(name: &str, own_id: &str) -> Option<String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return None;
+    }
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    let hit = |sql: &str| -> Option<String> {
+        conn.query_row(sql, rusqlite::params![name, own_id], |r| r.get::<_, String>(0)).ok()
+    };
+    hit("SELECT COALESCE(NULLIF(handle, ''), name) FROM projects WHERE id <> ?2 AND (name = ?1 COLLATE NOCASE OR handle = ?1 COLLATE NOCASE) LIMIT 1")
+        .or_else(|| hit("SELECT alias FROM project_handle_aliases WHERE project_id <> ?2 AND alias = ?1 COLLATE NOCASE LIMIT 1"))
+}
+
+/// The refusal for [`name_taken_by_other`].
+pub(crate) fn name_taken(taken: &str) -> CliResponse {
+    CliResponse {
+        status: "409 Conflict",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "error": {
+                "code": "name_taken",
+                "hint": format!("another workspace goes by '{taken}'; an agent picks a name no other workspace uses"),
+            }
+        })
+        .to_string(),
+    }
 }
 
 /// Route checks on the query beyond the workspace.
@@ -457,6 +502,18 @@ fn refused_params(path: &str, params: &HashMap<String, String>, own: &Own) -> Op
             let source = name_of("source");
             (!source.is_empty() && !inside(source, &own.path))
                 .then(|| own_only("an agent adopts a file inside its own workspace folder"))
+        }
+        // Steward M1: the conversation it pins is one of its own (the
+        // provider saved with it chooses the preset).
+        "/cli/workspace/set-chat-session" => {
+            let sid = name_of("session_id");
+            let provider = name_of("provider");
+            (!sid.is_empty() && !own_chats(own).iter().any(|(p, s)| s == sid && (provider.is_empty() || p == provider)))
+                .then(|| own_only("an agent pins one of its own workspace's conversations as its main chat"))
+        }
+        "/cli/workspace/set-agent-display-name" => {
+            let name = name_of("name");
+            name_taken_by_other(name, &own.id).map(|taken| name_taken(&taken))
         }
         "/cli/sessions/label" => {
             let id = params.get("id").or_else(|| params.get("session")).map(|s| s.trim()).unwrap_or("");
@@ -594,6 +651,30 @@ fn run(path: &str, params: &HashMap<String, String>, body: &[u8]) -> CliResponse
 /// the query's (and a form body's), already stamped
 /// ([`crate::caller_workspace::stamp_principal`], after [`keep_claims`]);
 /// `body` is the raw body.
+/// The cell socket's door to [`ROUTES`] (Steward M3): the placement the
+/// TCP passport door checks (`passport_routes::local_session`) first. A
+/// microVM agent, an API cell (`/v1` host sessions bind a cell socket
+/// too), a remote-session grant shell or a `k2 job` run's passport never
+/// changes its workspace's own agent; the workspace's own sessions on this
+/// computer do.
+pub(crate) fn serve_cell(
+    path: &str,
+    is_post: bool,
+    params: &HashMap<String, String>,
+    body: &[u8],
+    principal: &HookPrincipal,
+    session_id: &str,
+) -> CliResponse {
+    if !crate::passport_routes::local_session(session_id, principal) {
+        return refused(
+            "not_this_computers_agent",
+            "an API, sandboxed, remote-shell or job session doesn't change its workspace's own agent; its sessions on this computer do",
+            Value::Null,
+        );
+    }
+    serve(path, is_post, params, body, principal)
+}
+
 pub(crate) fn serve(
     path: &str,
     is_post: bool,
@@ -602,6 +683,9 @@ pub(crate) fn serve(
     principal: &HookPrincipal,
 ) -> CliResponse {
     if is_person_route(path) {
+        if let Some(r) = remote_instruct_off(path, is_post, params, body, principal) {
+            return r;
+        }
         return person_refusal(is_post, params, body, principal);
     }
     let Some(route) = lookup(path) else { return CliResponse::not_found() };
@@ -706,6 +790,33 @@ fn person_names_other(params: &HashMap<String, String>, body: &[u8], own: &Own) 
 
 /// A passport on a [`PERSON_ROUTES`] route: refused, with the card when it
 /// names its own workspace.
+/// Turning "let agents on other servers message this agent" OFF is the
+/// agent's own (it only narrows who reaches it): its own workspace, a
+/// POST with `enable` off, through the route's own handler. On asks a
+/// person (the `remote.instruct` card).
+fn remote_instruct_off(
+    path: &str,
+    is_post: bool,
+    params: &HashMap<String, String>,
+    body: &[u8],
+    principal: &HookPrincipal,
+) -> Option<CliResponse> {
+    if path != "/cli/remote-instruct" || !is_post {
+        return None;
+    }
+    let off = params.get("enable").is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "false" | "off" | "no"));
+    if !off {
+        return None;
+    }
+    let own = Own::of(principal)?;
+    if person_names_other(params, body, &own) {
+        return None;
+    }
+    let p: HashMap<String, String> =
+        [("project".to_string(), own.path.clone()), ("enable".to_string(), "0".to_string())].into_iter().collect();
+    Some(crate::misc_routes::dispatch(path, &p).unwrap_or_else(CliResponse::not_found))
+}
+
 fn person_refusal(is_post: bool, params: &HashMap<String, String>, body: &[u8], principal: &HookPrincipal) -> CliResponse {
     if !is_post {
         return CliResponse::method_not_allowed();

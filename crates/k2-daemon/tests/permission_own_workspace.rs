@@ -197,6 +197,8 @@ async fn each_persons_step_on_its_own_workspace_ends_with_its_card() {
             format!("k2 permission request workspace.set-handle handle=renamed-own {WHY}"),
         ),
         ("/cli/wiki/serve/on", json!({}), "wiki_serve_needs_person", format!("k2 permission request wiki.serve {WHY}")),
+        // Steward M2: the off door with mode=on still starts the site.
+        ("/cli/wiki/serve/off?mode=on", json!({}), "wiki_serve_needs_person", format!("k2 permission request wiki.serve {WHY}")),
         ("/cli/agent/retire", json!({}), "owner_only", format!("k2 permission request agent.retire {WHY}")),
         ("/cli/workspace/remove", json!({}), "owner_only", format!("k2 permission request workspace.remove {WHY}")),
         ("/cli/wiki/location/approve", json!({}), "owner_only", format!("k2 permission request wiki.location-approve {WHY}")),

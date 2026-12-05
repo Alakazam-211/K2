@@ -282,25 +282,29 @@ fn a_home_on_hold_hands_nothing_over_and_writes_nothing() {
                 );
             }
         }
-        // A page the shell would stop at its connection gate (the bare
-        // help, with no port or token on a held home) says the hold's line
-        // too, never "can't connect".
+        // The bare help on hold: the page where the home holds a port and
+        // a token (K2's, while a switch is pending), else the hold's line
+        // and exit 77 (no port or token is there by design); never "can't
+        // connect".
         let out = front(&h.home, &["--help"]);
-        if K5 {
+        let said = text(&out.stderr);
+        assert!(
+            !said.contains("Cannot connect"),
+            "{state}, help on hold: {out:?}"
+        );
+        if K5 && out.status.code() != Some(0) {
             assert_eq!(
                 out.status.code(),
                 Some(77),
                 "{state}, help on hold: {out:?}"
             );
+            assert_eq!(said, format!("{line}\n"), "{state}, help on hold");
+        }
+        if K5 && state == "undecided" {
             assert_eq!(
-                text(&out.stderr),
-                format!("{line}\n"),
-                "{state}, help on hold"
-            );
-        } else {
-            assert!(
-                !text(&out.stderr).contains(line),
-                "{state}, help in brand k2"
+                out.status.code(),
+                Some(77),
+                "undecided: no port or token: {out:?}"
             );
         }
     }

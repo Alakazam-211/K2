@@ -22,7 +22,9 @@
 
 #![cfg(unix)]
 
-use super::parity::{mktemp_tried_same, normalise, shell_cli, Out, BIN, OWNER};
+use super::parity::{
+    as_this_brand, mktemp_tried_same, normalise, shell_cli, Out, BIN, OWNER, SHELL_FINDS_ITS_HOME,
+};
 use super::stub::{Reply, Stub};
 use std::ffi::OsString;
 use std::io::Write;
@@ -317,9 +319,10 @@ impl VRig {
         }
     }
 
-    /// Runs the three sides of `c` and compares them.
+    /// Runs the three sides of `c` and compares them (each side's words in
+    /// the brand's names, [`in_brand`]).
     pub fn check(&self, c: &VCase) {
-        let bash = self.run(true, false, c);
+        let bash = in_brand(self.run(true, false, c));
         println!("-- {}: bash: {:?}", c.name, bash.out);
         assert_eq!(
             bash.out.code,
@@ -335,7 +338,7 @@ impl VRig {
         );
         let sides: &[bool] = if c.handed { &[false] } else { &[false, true] };
         for &no_python3 in sides {
-            let rust = self.run(false, no_python3, c);
+            let rust = in_brand(self.run(false, no_python3, c));
             let side = if no_python3 {
                 "rust with no python3"
             } else {
@@ -436,4 +439,15 @@ pub fn traceback_shape(stderr: &str) -> String {
         out.push_str(line);
     }
     out
+}
+
+/// `ran` with its stdout and stderr in the brand's names (the parity
+/// rig's rule, [`as_this_brand`]) in every brand but k2, whose words are
+/// the shell's own. Both sides of a comparison go through it.
+fn in_brand(mut ran: Ran) -> Ran {
+    if SHELL_FINDS_ITS_HOME {
+        ran.out.stdout = as_this_brand(&ran.out.stdout);
+        ran.out.stderr = as_this_brand(&ran.out.stderr);
+    }
+    ran
 }

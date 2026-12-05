@@ -10,6 +10,9 @@
 
 mod common;
 
+/// The brand's command name: the version line starts with it.
+use k2_client::brand::CLI_NAME;
+
 use common::stub::{Logged, Reply, Stub};
 use k5_cli::out::json::{self, Value};
 use k5_cli::route::TABLE;
@@ -163,7 +166,11 @@ fn version_check_same_version() {
     assert_eq!(out.code, Some(0), "{out:?}");
     assert_eq!(
         out.stdout,
-        format!("k2 {v}\nserver {v}: same version\n", v = ours())
+        format!(
+            "{c} {v}\nserver {v}: same version\n",
+            c = CLI_NAME,
+            v = ours()
+        )
     );
     assert_eq!(out.stderr, "");
     // One request: a bare GET, no credential, no query.
@@ -202,7 +209,7 @@ fn version_check_skewed_is_one_stdout_line_and_exit_0() {
     assert_eq!(out.code, Some(0), "{out:?}");
     assert_eq!(
         out.stdout,
-        format!("k2 {}\n{}\n", ours(), skew::line(ours(), OTHER))
+        format!("{CLI_NAME} {}\n{}\n", ours(), skew::line(ours(), OTHER))
     );
     assert_eq!(
         out.stderr, "",
@@ -223,7 +230,7 @@ fn version_check_with_the_daemon_down_is_one_line_and_exit_7() {
     let rig = Rig::new("chk-down");
     let out = rig.run(&["--version", "--check"], &[("K2_PORT", &dead_port())]);
     assert_eq!(out.code, Some(7), "{out:?}");
-    assert_eq!(out.stdout, format!("k2 {}\n", ours()));
+    assert_eq!(out.stdout, format!("{CLI_NAME} {}\n", ours()));
     assert_eq!(out.stderr.lines().count(), 1, "{out:?}");
     assert!(
         out.stderr
@@ -256,7 +263,7 @@ fn only_the_exact_pair_checks() {
         );
         assert_eq!(
             (out.code, out.stdout.as_str()),
-            (Some(0), format!("k2 {}\n", ours()).as_str()),
+            (Some(0), format!("{CLI_NAME} {}\n", ours()).as_str()),
             "{args:?}: {out:?}"
         );
     }
@@ -630,7 +637,8 @@ fn cli_help_and_the_shell_s_line_for_other_words_are_answered_here() {
             "{args:?}"
         );
     }
-    let pointer = "k2 cli status is answered by the k2 CLI binary: run k2 cli status\n";
+    // The shell's line, in the brand's command name.
+    let pointer = format!("{CLI_NAME} cli status is answered by the {CLI_NAME} CLI binary: run {CLI_NAME} cli status\n");
     for args in [&["cli", "status", "--bogus"][..], &["cli", "usage"]] {
         let out = rig.run(
             args,
@@ -638,7 +646,7 @@ fn cli_help_and_the_shell_s_line_for_other_words_are_answered_here() {
         );
         assert_eq!(
             (out.code, out.stdout.as_str(), out.stderr.as_str()),
-            (Some(2), "", pointer),
+            (Some(2), "", pointer.as_str()),
             "{args:?}"
         );
     }

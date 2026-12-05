@@ -593,7 +593,7 @@ fn check(r: &Rig, c: &Case, want: &[&str], native: bool) {
         .iter()
         .map(|l| mask(Side::Bash, &normalise(l, false, VERB, c.name)))
         .collect();
-    let bash: Seen = (
+    let mut bash: Seen = (
         out.code,
         mask(Side::Bash, &out.stdout),
         mask(Side::Bash, &out.stderr),
@@ -601,6 +601,8 @@ fn check(r: &Rig, c: &Case, want: &[&str], native: bool) {
         service_calls(r, c.name, false),
         files_after(r),
     );
+    bash.1 = as_this_brand(&bash.1);
+    bash.2 = as_this_brand(&bash.2);
     println!("-- bash: {bash:?}");
     assert_eq!(bash.0, Some(c.code), "{}: bash's exit", c.name);
     assert_eq!(bash.3.len(), c.requests, "{}: bash's requests", c.name);
@@ -627,6 +629,9 @@ fn check(r: &Rig, c: &Case, want: &[&str], native: bool) {
             service_calls(r, c.name, native),
             files_after(r),
         );
+        // Both sides in the brand's names (the parity rig's rule).
+        got.1 = as_this_brand(&got.1);
+        got.2 = as_this_brand(&got.2);
         settle_waited(&mut got.2, &bash.2);
         assert_eq!(got, bash, "{}: {side:?} against bash", c.name);
     }
@@ -2366,7 +2371,7 @@ fn check_install(r: &Rig, c: &Case, want: &[String]) {
     r.prepare(Side::Bash, &bash_case);
     let out = r.run(true, &bash_case);
     let log = r.read(Side::Bash, false, c.name);
-    let bash: InstallSeen = (
+    let mut bash: InstallSeen = (
         out.code,
         mask_tmp(r, &out.stdout),
         mask_tmp(r, &out.stderr),
@@ -2376,6 +2381,8 @@ fn check_install(r: &Rig, c: &Case, want: &[String]) {
         install_calls(r, c.name),
         installed(r),
     );
+    bash.1 = as_this_brand(&bash.1);
+    bash.2 = as_this_brand(&bash.2);
     println!("-- bash: {bash:?}");
     assert_eq!(bash.0, Some(c.code), "{}: bash's exit", c.name);
     assert!(bash.3.is_empty(), "{}: bash asked a daemon", c.name);
@@ -2397,6 +2404,9 @@ fn check_install(r: &Rig, c: &Case, want: &[String]) {
             install_calls(r, c.name),
             installed(r),
         );
+        // Both sides in the brand's names (the parity rig's rule).
+        got.1 = as_this_brand(&got.1);
+        got.2 = as_this_brand(&got.2);
         settle_waited(&mut got.2, &bash.2);
         assert_eq!(got, bash, "{}: {side:?} against bash", c.name);
         assert_no_scratch(r, c.name);

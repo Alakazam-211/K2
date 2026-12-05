@@ -310,7 +310,7 @@ fn check(r: &Rig, acct: &Stub, row: &Row) {
     } else {
         out.stderr
     };
-    let bash: Seen = (
+    let mut bash: Seen = (
         out.code,
         out.stdout,
         stderr,
@@ -318,6 +318,8 @@ fn check(r: &Rig, acct: &Stub, row: &Row) {
         account_log(acct),
         session(r),
     );
+    bash.1 = as_this_brand(&bash.1);
+    bash.2 = as_this_brand(&bash.2);
     println!("-- bash: {bash:?}");
     assert_eq!(bash.0, Some(c.code), "{}: bash's exit", c.name);
     assert_eq!(
@@ -340,6 +342,9 @@ fn check(r: &Rig, acct: &Stub, row: &Row) {
             account_log(acct),
             session(r),
         );
+        // Both sides in the brand's names (the parity rig's rule).
+        got.1 = as_this_brand(&got.1);
+        got.2 = as_this_brand(&got.2);
         settle_waited(&mut got.2, &bash.2);
         assert_eq!(
             got, bash,

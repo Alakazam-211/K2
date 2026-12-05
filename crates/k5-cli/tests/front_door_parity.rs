@@ -64,8 +64,10 @@ fn cli_status_is_the_binary_own_verb() {
         let b = rig.run(true, c);
         assert_eq!(b.code, Some(2), "{name}: bash's exit: {b:?}");
         assert_eq!(b.stdout, "", "{name}: bash's stdout");
+        // The shell's line, in the brand's names (the parity rig's rule).
         assert_eq!(
-            b.stderr, "k2 cli status is answered by the k2 CLI binary: run k2 cli status\n",
+            as_this_brand(&b.stderr),
+            as_this_brand("k2 cli status is answered by the k2 CLI binary: run k2 cli status\n"),
             "{name}: bash's line"
         );
         assert!(

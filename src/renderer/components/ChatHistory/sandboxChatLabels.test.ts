@@ -20,9 +20,9 @@ describe('sandbox chat labels (0.46.17)', () => {
 
   it('a row says what it is', () => {
     const { line } = sandboxChatLabels([])
-    expect(line(row({ sandboxed: false }))).toBe('Unsandboxed: runs as you')
-    expect(line(row({}))).toBe('sandbox not confirmed by this server')
-    expect(line(row({ sandboxed: true, reopenable: true }))).toBe('sandbox · click to re-launch')
-    expect(line(row({ sandboxed: true, reopenable: false }))).toBe("sandbox · this computer can't re-launch it")
+    expect(line(row({ sandboxed: false }))).toBe('Not sandboxed · runs as you')
+    expect(line(row({}))).toBe('Sandbox not confirmed by this server')
+    expect(line(row({ sandboxed: true, reopenable: true }))).toBe('In a sandbox')
+    expect(line(row({ sandboxed: true, reopenable: false }))).toBe("In a sandbox · can't reopen on this computer")
   })
 })

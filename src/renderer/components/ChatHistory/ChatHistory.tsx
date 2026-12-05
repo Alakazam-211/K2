@@ -1105,7 +1105,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                 key={s.sessionId}
                 onClick={() => handleSandboxClick(s)}
                 disabled={reopening === s.sessionId || s.sandboxed === false || s.reopenable === false}
-                title={tip(s.sandboxed === true ? 'Re-launch this chat inside its sandbox' : sbx.line(s))}
+                title={tip(s.sandboxed === true ? 'Reopen this chat in its sandbox' : sbx.line(s))}
                 data-chat-row=""
                 data-k2-focus=""
                 className={`${CHAT_ROW} ${CHAT_ROW_HOVER} disabled:opacity-50`}
@@ -1114,7 +1114,7 @@ export default function ChatHistory({ projectPath: hostProjectPath }: ChatHistor
                 <div className="flex-1 min-w-0 flex flex-col justify-center">
                   <span className={CHAT_ROW_NAME}>{s.title}</span>
                   <span className={CHAT_ROW_META}>
-                    {reopening === s.sessionId ? 'launching in sandbox…' : sbx.line(s)}
+                    {reopening === s.sessionId ? 'Reopening in its sandbox…' : sbx.line(s)}
                   </span>
                 </div>
                 <DateWithHeartbeat

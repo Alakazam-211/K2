@@ -668,7 +668,7 @@ fn cli_help_and_the_shell_s_line_for_other_words_are_answered_here() {
             &*String::from_utf8_lossy(&o.stderr),
             o.stdout.is_empty()
         ),
-        (Some(2), pointer, true)
+        (Some(2), pointer.as_str(), true)
     );
     assert!(rig.stub.log().is_empty(), "{:?}", rig.stub.log());
 }

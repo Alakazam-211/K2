@@ -1143,30 +1143,33 @@ mod tests {
         assert_eq!((v["state"].clone(), v["deviceName"].clone(), v["sessionId"].clone()), (json!("expired"), Value::Null, Value::Null));
     }
 
+    /// 0.47.0 (Rosson 12-05), as in 0.46.19: the owner token pairs a phone
+    /// for any login it names, with no check; with none named, its own
+    /// linked login. A paired phone never waits to be kept. Bite: put back
+    /// 0.46.20's `own_sign_in_required` for a named login → this fails.
     #[test]
-    fn the_owner_token_pairs_only_its_own_linked_login() {
+    fn the_owner_token_pairs_a_phone_for_any_login_with_no_check() {
         crate::test_support::with_temp_home(|| {
             connect_users::add_user("own_admin", "password123").expect("add");
             connect_users::set_role("own_admin", connect_users::Role::Admin).expect("admin");
             connect_users::add_user("own_other", "password123").expect("add");
             connect_users::set_role("own_other", connect_users::Role::Owner).expect("owner");
             connect_users::add_user("own_member", "password123").expect("add");
-            // Nothing linked: no login to pair as, and naming one is refused.
+            // Nothing linked and nothing named: no login to pair as.
             assert!(pair_target(&Caller::OwnerToken, None).expect_err("none linked").body.contains("owner_login_not_linked"));
             for other in ["own_admin", "own_other", "own_member"] {
-                let r = pair_target(&Caller::OwnerToken, Some(other)).expect_err("someone else's login");
-                assert!(r.status.starts_with("403") && r.body.contains("own_sign_in_required"), "{other}: {}", r.body);
-                assert!(r.body.contains("It can't be requested."), "{}", r.body);
+                assert_eq!(pair_target(&Caller::OwnerToken, Some(other)).unwrap_or_else(|r| panic!("{other}: {}", r.body)), other);
             }
             k2_core::app_settings::update(json!({ "ownerAccounts": ["own_admin"] })).expect("link");
             assert_eq!(pair_target(&Caller::OwnerToken, None).unwrap_or_else(|r| panic!("linked: {}", r.body)), "own_admin");
-            assert_eq!(pair_target(&Caller::OwnerToken, Some("OWN_ADMIN")).unwrap_or_else(|r| panic!("named linked: {}", r.body)), "own_admin");
-            for other in ["own_other", "own_member"] {
-                assert!(
-                    pair_target(&Caller::OwnerToken, Some(other)).expect_err("still someone else's").body.contains("own_sign_in_required"),
-                    "{other}"
-                );
-            }
+            // The pairing answer asks for no confirm.
+            let v: Value = serde_json::from_str(&handle_devices(&Caller::OwnerToken, None, false).body).expect("json");
+            assert_eq!(v["pairAs"]["needsConfirm"], json!(false), "{v}");
+            // A phone paired from the owner token (no person's check) works:
+            // nothing waits for the owner's Keep.
+            let epoch = connect_users::live_user_epoch("own_member").expect("live");
+            let tok = connect_users::create_device_session("own_member", epoch, "dev-x", "Phone", "owner-token", false).expect("phone");
+            assert!(!connect_users::device_session_needs_own_pairing(&tok));
         });
     }
 

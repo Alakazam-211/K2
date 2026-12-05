@@ -168,7 +168,8 @@ macro_rules! access_row {
             owner_only: $owner,
             settings: |w| access($toggle)(w),
             bound: |w| format!("{}:{}", w.id, $toggle),
-            desktop: matches!($toggle, "compute_manage" | "compute_operate" | "vault_manage"),
+            // 0.47.0: no desktop-only set; every card turns its switch on.
+            desktop: false,
             state: $state,
         }
     };

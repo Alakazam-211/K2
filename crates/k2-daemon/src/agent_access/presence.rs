@@ -1,4 +1,4 @@
-//! One gate for loosening an agent's switches (0.46.20): a person present.
+//! One gate for loosening an agent's switches.
 //!
 //! A loosening is a switch turned ON (an App core ticked, a value other
 //! than off), or the folder fence turned OFF. Every door that can loosen
@@ -6,26 +6,20 @@
 //!
 //! | Credential | What it takes |
 //! |---|---|
-//! | the owner token, a person's own login (not a paired phone) | a fresh confirm: Touch ID, their login password or the vault password, within its 60 s window, once, bound to this exact change (`agent-access-on`, [`Loosening::bound`]) |
-//! | a paired phone's login | a signed approval from that phone (`request-on`), never a confirm |
-//! | an agent's or a shell tab's passport, an App pass, an API key | nothing: refused |
+//! | the owner token, a person's own login, that login's paired phone | nothing more: the door's own role floor decides (0.47.0, as in 0.46.19) |
+//! | an agent's or a shell tab's passport, an App pass, an API key | refused: the agent asks with a permission card |
 //!
-//! The desktop-only set ([`super::desktop_only`]) is never loosened from a
-//! phone or a permission card, only at the desktop with a confirm.
-//!
-//! A person's hire or setup step (a template hire, `/v1/w`, the first-run
-//! Kessel setup) never turns a switch on: the agent is made with each one
-//! off and the answer says which, and how to turn them on
-//! (`super::hire_gate`). One confirm may turn several of one agent's
-//! switches on together (`super::batch`, bound to exactly that list).
+//! 0.46.20 asked a person to be present (a confirm, a phone's signed
+//! approval, a desktop-only set, every switch off at hire). 0.47.0 takes
+//! that out (Rosson 12-05: "their role defines their ability to do that,
+//! not whether or not they are physically present"). A hire or setup step
+//! turns on what the person picked; one request may turn several of one
+//! agent's switches on together (`super::batch`). A confirm token sent by
+//! an older client is ignored.
 //!
 //! The values are read once, typed ([`Value`]), before the gate: a value
 //! that is not exactly on or off for its switch is refused, so no other
 //! spelling can turn a switch on behind the check.
-//!
-//! This is the server's "owner presence from any login" mechanism: other
-//! areas that need a person present reuse [`take_confirm`] with their own
-//! action.
 
 use serde_json::{json, Value as Json};
 
@@ -43,7 +37,6 @@ pub const CONFIRM_REQUIRED: &str = "vault_confirm_required";
 /// The vault's method name for a confirm given on the owner's phone (its
 /// phone card).
 pub(crate) const PHONE_CONFIRM_METHOD: &str = crate::vault_routes::phone::METHOD;
-const PHONE_CONFIRM_HINT: &str = "a confirm given on a phone doesn't turn an agent's permission on: confirm at the computer (Touch ID, your login password or the vault password), or ask from the phone with a signed approval (POST /cli/agent-access/request-on; never for the desktop-only set)";
 /// The refusal for a value that is not exactly on or off.
 pub const BAD_VALUE: &str = "bad_switch_value";
 /// The refusal for a credential that never loosens.
@@ -273,60 +266,27 @@ pub(crate) fn writer_check(body: &Json) -> Result<(), CliResponse> {
     Ok(())
 }
 
-fn gate(cred: &Credential, act: &Loosening, proof: Proof<'_>) -> Result<String, CliResponse> {
-    let from_card = matches!(proof, Proof::Card { .. });
-    // A person's hire or setup step: every switch stays off.
-    if let Some(r) = super::hire_gate::in_step(cred, act) {
-        return r;
-    }
-    // One of a batch the person just confirmed (`super::batch`): only that
-    // person's own credential, only the switches the confirm named, once.
-    if !from_card && super::batch::take_proven(cred, act) {
-        return Ok("batch-confirm".into());
-    }
+fn gate(cred: &Credential, _act: &Loosening, _proof: Proof<'_>) -> Result<String, CliResponse> {
+    // 0.47.0 (Rosson 12-05): a person's role decides, not whether they are
+    // present, as in 0.46.19. A signed-in person (the owner token, a login,
+    // that login's paired phone) turns an agent's switch on with a click
+    // from any client: each door keeps its own role floor (Admin and above,
+    // the owner-only raises), and a hire or setup step turns on what the
+    // person picked. No confirm, no signed approval, no desktop-only set. An
+    // agent's or a shell tab's passport, an App pass or an API key never
+    // turns one on: the agent asks with a permission card.
     match cred {
         Credential::Other => Err(refuse(
             403,
             NOT_A_PERSON,
             "only a person turns an agent's permissions on, in Settings or from their own phone; an agent asks with a permission card",
         )),
-        Credential::Phone(_) => {
-            if super::desktop_only(&act.toggle, act.on()) {
-                return Err(refuse(403, super::DESKTOP_ONLY, super::desktop_only_hint(&act.toggle)));
-            }
-            match proof {
-                Proof::Signed(_) => Ok("signed-approval".into()),
-                _ => Err(refuse(403, super::PHONE_ON, super::PHONE_ON_HINT)),
-            }
-        }
-        Credential::OwnerToken | Credential::Login { .. } => {
-            if from_card && super::desktop_only(&act.toggle, act.on()) {
-                return Err(refuse(403, super::DESKTOP_ONLY, super::desktop_only_hint(&act.toggle)));
-            }
-            let stamp = cred.stamp().unwrap_or_default();
-            let method = match proof {
-                Proof::Confirm(t) => take_confirm(&stamp, CONFIRM_ACTION, &act.bound(), t).map_err(|r| {
-                    if r.body.contains(CONFIRM_REQUIRED) {
-                        confirm_required(act)
-                    } else {
-                        r
-                    }
-                }),
-                Proof::Card { token: Some(t), request } => take_confirm(&stamp, CONFIRM_ACTION, request, t),
-                Proof::Card { token: None, .. } | Proof::None => Err(confirm_required(act)),
-                // A signed approval comes from a phone, never this credential.
-                Proof::Signed(_) => Err(refuse(403, super::PHONE_ON, super::PHONE_ON_HINT)),
-            }?;
-            // A confirm given on a phone (the vault's phone card) never turns
-            // a switch on: from a phone it takes a signed approval, and the
-            // desktop-only set never goes on from a phone at all.
-            if method == PHONE_CONFIRM_METHOD {
-                return Err(refuse(403, super::PHONE_ON, PHONE_CONFIRM_HINT));
-            }
-            Ok(method)
-        }
+        Credential::OwnerToken | Credential::Login { .. } | Credential::Phone(_) => Ok(ROLE.into()),
     }
 }
+
+/// How the gate passed a person: by their role (each door's own floor).
+pub(crate) const ROLE: &str = "role";
 
 // ── typed values (read once, before the gate) ───────────────────────
 
@@ -649,17 +609,9 @@ pub(crate) fn settings_masters_door(cred: &Credential, body: &[u8], run: impl Fn
     }
 }
 
-/// Raising server-wide master `key`: never from a paired phone (the desktop
-/// only), else the person present (bound to `server:<key>`).
+/// Raising server-wide master `key`: a person, by role (the settings
+/// route's own floor), from any client (0.47.0, as in 0.46.19).
 fn master_gate(cred: &Credential, key: &str, token: Option<&str>) -> Result<(), CliResponse> {
-    if matches!(cred, Credential::Phone(_)) {
-        let label = label_of(key, None);
-        return Err(refuse(
-            403,
-            super::DESKTOP_ONLY,
-            format!("turning on \"{label}\" gives it to every agent on this server: it is made at the desktop only (Settings, with your confirm)"),
-        ));
-    }
     require_for_loosening(cred, &Loosening::new(SERVER, key, None), Proof::confirm(token)).map(|_| ())
 }
 

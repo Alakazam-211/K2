@@ -1,25 +1,14 @@
-//! One confirm for several of one agent's switches (0.46.20, the Steward's
-//! ruling (c): one prompt for the hire sheet, Kessel's setup and the CLI).
+//! Several of one agent's switches in one request (0.46.20's batch).
 //!
 //! `POST /cli/agent-access/set {workspace, toggles: ["agents_hire",
-//! "app_core:db", …], value: true, confirmToken?}` turns each listed switch
-//! on, after ONE fresh confirm bound to exactly that agent and that list
-//! ([`bound`]: `<workspace id>:batch:<the toggles, sorted, comma-joined>`).
-//! A hire's answer carries this body ready to send (`turnOnRequest`,
-//! `super::hire_gate`).
+//! "app_core:db", …], value: true}` turns each listed switch on.
 //!
-//! - Only a person's own credential at the desktop (the owner token or
-//!   their own login) passes; a paired phone gets
-//!   `phone_on_needs_signed_approval` (each switch is its own signed
-//!   approval), anything else `person_required`.
-//! - The desktop-only set is never in a batch (403 `desktop_only`): each of
-//!   those is turned on by itself, with its own confirm.
+//! - A person (the owner token, a login, its paired phone) passes the gate
+//!   by role (0.47.0); anything else gets `person_required`. A
+//!   `confirmToken` from an older client is ignored.
 //! - Every switch then runs `/set`'s own write for that one switch, as that
-//!   caller (its role and owner rules, its audit); the confirm stands for
-//!   each listed switch once, on this thread, during this request only.
+//!   caller (its role and owner rules, its audit).
 //! - Only ON: a batch never turns a switch off, and never the fence.
-
-use std::cell::RefCell;
 
 use serde_json::{json, Value};
 
@@ -46,41 +35,6 @@ fn canonical(toggles: &[String]) -> Vec<String> {
     t
 }
 
-thread_local! {
-    /// The switches the batch confirm stands for, by whom, while the batch
-    /// runs its writes on this thread.
-    static PROVEN: RefCell<Option<(Credential, Vec<String>)>> = const { RefCell::new(None) };
-}
-
-/// Clears [`PROVEN`] when the batch ends, however it ends.
-struct Running;
-
-impl Drop for Running {
-    fn drop(&mut self) {
-        PROVEN.with(|p| *p.borrow_mut() = None);
-    }
-}
-
-/// The gate's pass for `act` inside a confirmed batch: the same
-/// credential, a switch the confirm named, once.
-pub(super) fn take_proven(cred: &Credential, act: &Loosening) -> bool {
-    PROVEN.with(|p| {
-        let mut p = p.borrow_mut();
-        let Some((who, list)) = p.as_mut() else { return false };
-        if who != cred {
-            return false;
-        }
-        let b = act.bound();
-        match list.iter().position(|x| *x == b) {
-            Some(i) => {
-                list.remove(i);
-                true
-            }
-            None => false,
-        }
-    })
-}
-
 /// One listed switch: `toggle` or `app_core:<core>`.
 fn item(workspace_id: &str, key: &str) -> Result<Loosening, CliResponse> {
     let (toggle, core) = match key.split_once(':') {
@@ -96,13 +50,6 @@ fn item(workspace_id: &str, key: &str) -> Result<Loosening, CliResponse> {
     let known = super::label(toggle, core).is_some() || (core.is_none() && presence::label_of(toggle, None) != toggle);
     if !known {
         return Err(refuse(400, "not_a_switch", format!("{key:?} is not one of an agent's switches")));
-    }
-    if super::desktop_only(toggle, true) {
-        return Err(refuse(
-            403,
-            super::DESKTOP_ONLY,
-            format!("{}; it is never turned on with others, so turn it on by itself", super::desktop_only_hint(toggle)),
-        ));
     }
     Ok(Loosening::new(workspace_id, toggle, core))
 }
@@ -176,9 +123,7 @@ pub(crate) fn set_many(caller: Caller, phone: Option<Phone>, v: &Value, ingress:
         sidecar_routes::audit("agent-access-set", &caller, &format!("refused:{code} batch {}", keys.join(",")), ingress);
         return if code == presence::CONFIRM_REQUIRED { confirm_required(&b, &items) } else { r };
     }
-    sidecar_routes::audit("agent-access-presence", &caller, &format!("ok batch {} by confirm", keys.join(",")), ingress);
-    let _running = Running;
-    PROVEN.with(|p| *p.borrow_mut() = Some((cred, items.iter().map(Loosening::bound).collect())));
+    sidecar_routes::audit("agent-access-presence", &caller, &format!("ok batch {} by {}", keys.join(","), presence::ROLE), ingress);
     let mut results = Vec::new();
     let mut all = true;
     for (k, a) in keys.iter().zip(&items) {

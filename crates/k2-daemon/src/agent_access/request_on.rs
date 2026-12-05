@@ -1,8 +1,10 @@
 //! `POST /cli/agent-access/request-on {workspace, toggle, core?}`: a paired
 //! phone asks to turn one of an agent's permissions ON.
 //!
-//! The same role and owner checks as `/set`, the desktop-only set refused,
-//! and a refusal when the person has no Face ID key from this phone. Then
+//! Optional since 0.47.0: a phone's login turns a switch on through `/set`
+//! by role, as in 0.46.19. This route stays for phones that use it. The
+//! same role and owner checks as `/set`, and a refusal when the person has
+//! no Face ID key from this phone. Then
 //! the daemon writes the `k2.agent.access` v1 payload itself (it is the
 //! relying party): approver = the requester, approver_keys = their
 //! biometric key from THIS phone only (never a passcode key), answer_by
@@ -16,7 +18,7 @@ use k2_core::brand::PRODUCT_NAME;
 use k2_core::connect_users::Role;
 use serde_json::{json, Value};
 
-use super::{desktop_only, desktop_only_hint, label, owner_only_on, refuse, Phone};
+use super::{label, owner_only_on, refuse, Phone};
 use crate::cli_response::CliResponse;
 
 /// How long the phone has to answer.
@@ -110,12 +112,9 @@ pub(crate) fn payload_bytes(
 }
 
 /// The checks `/set` makes for this ON, by the person's current role:
-/// an enabled Owner or Admin (the route floor), the owner-only raises, the
-/// desktop-only set. Also run again inside the apply's critical section.
+/// an enabled Owner or Admin (the route floor) and the owner-only raises.
+/// Also run again inside the apply's critical section.
 pub(crate) fn may_turn_on(login: &str, toggle: &str) -> Result<(), CliResponse> {
-    if desktop_only(toggle, true) {
-        return Err(refuse(403, super::DESKTOP_ONLY, desktop_only_hint(toggle)));
-    }
     if !k2_core::connect_users::is_active_owner_or_admin(login) {
         return Err(refuse(403, "role_required", "only an Owner or Admin turns an agent's permissions on"));
     }
@@ -162,9 +161,6 @@ pub(crate) fn issue(phone: &Phone, body: &Value, server: &Server, now: i64) -> R
         return Err(refuse(400, "bad_request", "which switch? {\"workspace\":\"<handle>\",\"toggle\":\"agents_hire\"}"));
     };
     let core = s("core");
-    if desktop_only(toggle, true) {
-        return Err(refuse(403, super::DESKTOP_ONLY, desktop_only_hint(toggle)));
-    }
     if toggle == "app_core" && core.is_none() {
         return Err(refuse(400, "bad_request", "app_core needs core: db, files, thread, mail or sew"));
     }

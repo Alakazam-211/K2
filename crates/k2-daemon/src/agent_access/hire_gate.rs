@@ -1,20 +1,12 @@
-//! Hires and setup steps make a new agent with its switches OFF (0.46.20).
+//! Hires and setup steps, and the switches they turn on.
 //!
-//! A template hire (`/cli/agents/hire`), a `/v1/w` hire and the first-run
-//! Kessel setup never turn one of the new agent's switches on, whoever asks
-//! (the owner token, a person's login, a paired phone): each switch the
-//! person picked is a loosening, and a hire request carries no presence. The
-//! agent is made, every such switch stays off, and the answer says exactly
-//! which ones to turn on and how (the Steward's ruling (1), 0.46.20):
-//!
-//! - `notice`: the switches by their Settings labels, and where to turn
-//!   them on (Settings → Agents → <agent> → Permissions; one confirm turns
-//!   them all on);
-//! - `turnOn`: each one (`toggle`, `core`, `setting`, `desktopOnly`);
-//! - `turnOnRequest`: the body of the one `POST /cli/agent-access/set` that
-//!   turns them on together with one confirm (`toggles`, the batch confirm,
-//!   `super::batch`). The desktop-only set is left out of it: each of those
-//!   is turned on by itself at the desktop.
+//! 0.46.20 made a person's hire (a template hire, `/cli/agents/hire`, a
+//! `/v1/w` hire, the first-run Kessel setup) leave every switch off and
+//! answer how to turn each on. 0.47.0 goes back to 0.46.19 (Rosson 12-05):
+//! the hire turns on what the person picked, each switch behind its own
+//! role floor, so a step leaves nothing off and [`with_switches_off`]
+//! answers an empty list (no `notice`, `turnOn` or `turnOnRequest`). The
+//! helpers stay for an answer that still has something to say.
 //!
 //! The hire doors stay in `presence::DOORS`; their test runs each one.
 //!
@@ -58,47 +50,13 @@ thread_local! {
     static STEP: RefCell<Option<Vec<Left>>> = const { RefCell::new(None) };
 }
 
-/// Run a person's hire or setup step: every switch it would turn on stays
-/// off ([`in_step`]). Returns what stayed off.
+/// Run a person's hire or setup step. Returns what it left off: nothing
+/// since 0.47.0 (the gate passes a person by role).
 pub(crate) fn with_switches_off<T>(f: impl FnOnce() -> T) -> (T, Vec<Left>) {
     let before = STEP.with(|s| s.replace(Some(Vec::new())));
     let out = f();
     let step = STEP.with(|s| s.replace(before));
     (out, step.unwrap_or_default())
-}
-
-/// The gate inside a hire step (`presence::gate` asks first): `None` off a
-/// hire step. In one, the switch stays off, whoever asks, and is recorded.
-pub(super) fn in_step(_cred: &Credential, act: &Loosening) -> Option<Result<String, CliResponse>> {
-    let active = STEP.with(|s| s.borrow().is_some());
-    if !active {
-        return None;
-    }
-    let handle = crate::sidecar_routes::workspace_by_id(&act.workspace_id).map(|w| w.handle).unwrap_or_else(|| act.workspace_id.clone());
-    let toggle = match &act.core {
-        Some(c) => format!("{}:{c}", act.toggle),
-        None => act.toggle.clone(),
-    };
-    let label = super::presence::label_of(&act.toggle, act.core.as_deref());
-    let desktop = super::desktop_only(&act.toggle, act.on());
-    let r = if desktop {
-        super::refuse(403, super::DESKTOP_ONLY, super::desktop_only_hint(&act.toggle))
-    } else {
-        super::refuse(
-            403,
-            super::presence::CONFIRM_REQUIRED,
-            format!("a hire makes \"{label}\" off: turn it on in Settings → Agents → {handle} → Permissions (it asks you to confirm)"),
-        )
-    };
-    let code = if desktop { super::DESKTOP_ONLY } else { super::presence::CONFIRM_REQUIRED };
-    STEP.with(|s| {
-        if let Some(left) = s.borrow_mut().as_mut() {
-            if !left.iter().any(|l| l.toggle == toggle && l.handle == handle) {
-                left.push(Left { toggle, label, handle, code: code.to_string() });
-            }
-        }
-    });
-    Some(Err(r))
 }
 
 /// The agents a step left switches off on, in the order it met them (a
@@ -191,74 +149,6 @@ pub(crate) fn with_notice(mut r: CliResponse, left: &[Left]) -> CliResponse {
             if let Some(n) = notice_text(left, &[]) {
                 r.body = format!("{}\n{n}\n", r.body.trim_end());
             }
-        }
-    }
-    r
-}
-
-/// A person's dry run: each switch the rows say the hire would grant, by
-/// its gate name; the real hire makes each of them off.
-pub(crate) fn dry_run_off(granted: &[String]) -> Value {
-    granted
-        .iter()
-        .filter_map(|a| {
-            let t = if a == k2_core::hire::template::permissions::CARDS_ROW {
-                Some("permission_cards")
-            } else {
-                crate::permission::actions::switches::gate_toggle_of(a)
-            };
-            t.map(|t| (a, t))
-        })
-        .map(|(a, t)| {
-            json!({ "permission": a, "toggle": t, "setting": super::presence::label_of(t, None), "desktopOnly": super::desktop_only(t, true) })
-        })
-        .collect()
-}
-
-/// A person's recipe hire (`/cli/agent-instances/hire`, `/v1/agents/hire`
-/// as the owner): the switches a member would get on at creation
-/// (`dbAccess` above off, `chatManage`) come off the request; each member
-/// is made with them off. Returns the settings held, for the notice.
-pub(crate) fn strip_recipe_switches(raw: &mut Value) -> Vec<String> {
-    let mut held = Vec::new();
-    let mut strip = |m: &mut Value| {
-        let Some(o) = m.as_object_mut() else { return };
-        if o.get("dbAccess").and_then(Value::as_str).is_some_and(|d| matches!(d.trim(), "read" | "write")) {
-            o.remove("dbAccess");
-            held.push(super::presence::label_of("db_agent_create", None));
-        }
-        if o.get("chatManage") == Some(&Value::Bool(true)) {
-            o.remove("chatManage");
-            held.push(super::presence::label_of("chat_manage", None));
-        }
-    };
-    if let Some(a) = raw.get_mut("agent") {
-        strip(a);
-    }
-    if let Some(ms) = raw.get_mut("members").and_then(Value::as_array_mut) {
-        ms.iter_mut().for_each(&mut strip);
-    }
-    held.sort();
-    held.dedup();
-    held
-}
-
-/// The recipe's answer with what [`strip_recipe_switches`] held off and
-/// what its members' templates left off (`left`).
-pub(crate) fn recipe_notice(mut r: CliResponse, held: &[String], left: &[Left]) -> CliResponse {
-    if (held.is_empty() && left.is_empty()) || !r.status.starts_with('2') {
-        return r;
-    }
-    if let Ok(mut v) = serde_json::from_str::<Value>(&r.body) {
-        if v.is_object() {
-            add_notice(&mut v, left);
-            if let Some(n) = notice_text(left, held) {
-                v["notice"] = json!(n);
-            }
-            if !held.is_empty() {
-                v["heldOff"] = json!(held);
-            }
-            r.body = v.to_string();
         }
     }
     r

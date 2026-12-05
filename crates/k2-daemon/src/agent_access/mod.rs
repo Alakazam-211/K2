@@ -5,16 +5,14 @@
 //! Agent-tab switches: besides its own toggles, `remote_instruct`,
 //! `dns_manage`, `mail_manage`, `db_agent_create` (db_agent_access write /
 //! off) and `create_connections` run their old routes' entries, so their
-//! rules are those routes' rules (the old routes stay). A paired-phone
-//! login asking for ON gets 403 `phone_on_needs_signed_approval`; OFF from
-//! a phone follows the normal role and owner rules and is audited with
-//! ingress `phone`. The desktop-only set ([`desktop_only`]) is refused from
-//! a phone both ways it loosens (403 `desktop_only`). `projects/list` rows
-//! carry `masterAllows` ([`master_allows`]).
+//! rules are those routes' rules (the old routes stay). A paired phone's
+//! login turns switches on and off by its role, like any client (0.47.0),
+//! audited with ingress `phone`. `projects/list` rows carry `masterAllows`
+//! ([`master_allows`]).
 //!
-//! **agent-access-signed-on-v1.** ON from a phone is a signed approval the
-//! daemon verifies itself (it is the relying party for kind
-//! `k2.agent.access`):
+//! **agent-access-signed-on-v1.** ON from a phone may also be a signed
+//! approval the daemon verifies itself (it is the relying party for kind
+//! `k2.agent.access`), kept for phones that use it:
 //!
 //! | File | What |
 //! |---|---|
@@ -23,13 +21,13 @@
 //! | [`answer`] | the phone's answer: verify, then one critical section that re-checks, burns the nonce and applies |
 //! | [`tcp`] | the dispatcher's arm for these routes |
 //!
-//! **Turning switches on at the desktop.** Every loosening takes the person
-//! present ([`presence`]); a hire or setup step never turns one on
-//! ([`hire_gate`]: the agent is made with its switches off and a notice),
-//! and one confirm may turn several of one agent's switches on together
-//! ([`batch`], `/set` with `toggles`). The desktop-only set
-//! ([`desktop_only`]: vault_manage, compute_manage and compute_operate ON,
-//! the fence OFF) is never turned on from a phone, a card or a batch.
+//! **Turning switches on.** Every loosening goes through one gate
+//! ([`presence`]): a person passes by role (each door's own floor), an
+//! agent's passport never does (it asks with a card). A hire or setup step
+//! turns on what the person picked ([`hire_gate`]); one request may turn
+//! several of one agent's switches on together ([`batch`], `/set` with
+//! `toggles`). 0.46.20's presence confirm, desktop-only set and
+//! all-off-at-hire are gone (0.47.0, Rosson 12-05).
 //!
 //! The key store and the requests are `k2_core::approver_keys` (0344); the
 //! carrier is `k2_core::approve_requests` and `/cli/approve/*`.
@@ -71,12 +69,12 @@ pub const FEATURE_WRITE: &str = "agent-access-write-v1";
 /// boot-status: ON from a phone by a signed approval.
 pub const FEATURE_SIGNED_ON: &str = "agent-access-signed-on-v1";
 
-/// 403 for ON from a paired phone through `/set`.
+/// 0.46.20's 403 for ON from a paired phone through `/set` (no longer
+/// answered since 0.47.0; older clients still know it).
 pub const PHONE_ON: &str = "phone_on_needs_signed_approval";
-/// 403 for a change only the desktop makes, even for the owner.
+/// 403 for a change only the desktop makes (0.46.20's desktop-only set is
+/// gone; a vault secret sent to compute jobs still answers it).
 pub const DESKTOP_ONLY: &str = "desktop_only";
-
-pub(crate) const PHONE_ON_HINT: &str = "turning a permission ON from a phone needs a signed approval: POST /cli/agent-access/request-on {workspace, toggle, core?}, then approve it with Face ID on this phone (turning it OFF needs none)";
 
 /// The toggles whose old routes `/set` now runs.
 pub(crate) const ROUTE_TOGGLES: [&str; 5] = ["remote_instruct", "dns_manage", "mail_manage", "db_agent_create", "create_connections"];
@@ -114,14 +112,6 @@ pub(crate) fn label(toggle: &str, core: Option<&str>) -> Option<String> {
         "create_connections" => "Let this agent add connections".into(),
         _ => return None,
     })
-}
-
-/// A change only the desktop makes, even for the owner (the Steward's
-/// ruling): vault_manage ON, compute_manage ON, compute_operate ON, the
-/// folder fence OFF. (The vault send allowlist is its own route, not a
-/// toggle here.) Turning any of them OFF from a phone stays a tap.
-pub(crate) fn desktop_only(toggle: &str, on: bool) -> bool {
-    matches!((toggle, on), ("vault_manage", true) | ("compute_manage", true) | ("compute_operate", true) | ("fence", false))
 }
 
 /// Raises that only the owner makes (Settings' rules; the handlers enforce
@@ -243,17 +233,6 @@ pub(crate) fn set_route(caller: Caller, phone: Option<Phone>, body: &[u8], ingre
         return r;
     }
     sidecar_routes::handle(SET, caller, body, &HashMap::new(), ingress)
-}
-
-pub(crate) fn desktop_only_hint(toggle: &str) -> String {
-    let what = match toggle {
-        "vault_manage" => "turning on \"Let this agent manage server-wide secrets\"",
-        "compute_manage" => "turning on \"Let this agent manage compute nodes\"",
-        "compute_operate" => "turning on \"Let this agent operate compute nodes (Beta)\"",
-        "fence" => "turning an agent's folder fence off",
-        _ => "this change",
-    };
-    format!("{what} is made at the desktop only, even by the owner (Settings → Workspaces / Agents → <agent> → Permissions)")
 }
 
 /// One of [`ROUTE_TOGGLES`] through its old route's entry (that route's

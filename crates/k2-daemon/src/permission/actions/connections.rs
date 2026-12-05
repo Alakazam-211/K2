@@ -37,8 +37,8 @@ pub(crate) static CREATE: ActionSpec = ActionSpec {
     floor: Floor::Admin,
     direction: Direction::Loosen,
     grant: Grant::Standing,
-    // A loosening: the person's confirm (`agent_access::presence`).
-    proof: Proof::SettingsConfirm { action: k2_core::permission::catalog::ConfirmAction::AgentAccessOn },
+    // A loosening: a person's click, by role (`agent_access::presence`).
+    proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
         setting: SETTING,

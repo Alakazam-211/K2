@@ -708,19 +708,13 @@ pub(crate) fn handle_v1(
 }
 
 fn hire_recipe(body: &[u8], idem_header: Option<&str>, ctx: PlanContext) -> CliResponse {
-    let mut raw = match json_body(body) {
+    let raw = match json_body(body) {
         Ok(v) => v,
         Err(e) => return hire_error_response(&e),
     };
-    // A person's recipe never turns a switch on at creation (it takes a
-    // confirm): those stay off and the answer says so. A key's DB door was
-    // chosen, with a confirm, when the key was minted.
-    let held = match ctx.caller {
-        HireCaller::Owner | HireCaller::Login { .. } => crate::agent_access::hire_gate::strip_recipe_switches(&mut raw),
-        _ => Vec::new(),
-    };
-    let (r, left) = crate::agent_access::hire_gate::with_switches_off(|| hire_recipe_run(&raw, idem_header, ctx));
-    crate::agent_access::hire_gate::recipe_notice(r, &held, &left)
+    // 0.47.0: a person's recipe makes its members with the switches it asks
+    // for (each still behind its own role floor), as in 0.46.19.
+    hire_recipe_run(&raw, idem_header, ctx)
 }
 
 fn hire_recipe_run(raw: &serde_json::Value, idem_header: Option<&str>, ctx: PlanContext) -> CliResponse {
@@ -1464,13 +1458,6 @@ fn cli_template_hire(
             if out.dry_run {
                 if let Some(note) = hire_switch_note(who) {
                     v["hireSwitch"] = note;
-                }
-                // A person's hire: the switches it makes off, to turn on
-                // after with one confirm (`agent_access::hire_gate`).
-                if matches!(who, Who::Owner | Who::Login { .. }) {
-                    let granted: Vec<String> =
-                        out.rows.iter().filter(|r| r.step == "permission" && r.status == "grant").map(|r| r.target.clone()).collect();
-                    v["turnOnAfter"] = crate::agent_access::hire_gate::dry_run_off(&granted);
                 }
             }
             // Daemon-first hello (PRD §3, the Hello row): with `launch: true`,

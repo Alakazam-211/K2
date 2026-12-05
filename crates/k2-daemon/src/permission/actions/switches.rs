@@ -234,9 +234,9 @@ const fn on_spec(
         floor,
         direction: Direction::Loosen,
         grant: Grant::Standing,
-        // 0.46.20: turning a switch on takes the person present, as
-        // Settings does (agent_access::presence).
-        proof: Proof::SettingsConfirm { action: k2_core::permission::catalog::ConfirmAction::AgentAccessOn },
+        // A person's click, as Settings (0.47.0, as in 0.46.19): the role
+        // floor decides (agent_access::presence passes a person).
+        proof: Proof::Click,
         expiry: Expiry::STANDARD,
         words: Words { setting, what_changes: what, consequences, scope: "{ws}", duration: DURATION_ON, retry: RETRY },
         undo: Undo::Twin { action: off_id },
@@ -995,8 +995,7 @@ fn check_off<const I: usize>(ctx: &Ctx) -> Check {
 
 fn apply_on<const I: usize>(ctx: &Ctx, who: &Answerer, confirm: Option<&str>) -> Applied {
     let sw = &SWITCHES[I];
-    // The loosening gate (agent_access::presence): the person's confirm
-    // for this request, never from a phone, never the desktop-only set.
+    // The loosening gate (agent_access::presence): a person, by role.
     let cred = crate::agent_access::presence::Credential::of_answerer(who, crate::agent_access::presence::answer_phone());
     let act = crate::agent_access::presence::Loosening::new(&ctx.workspace_id, gate_toggle(&sw.writer), gate_core(sw, ctx));
     let request = super::super::answer::current_request().unwrap_or_default();
@@ -1024,7 +1023,8 @@ fn gate_toggle(w: &Writer) -> &'static str {
 }
 
 /// The gate's name for the switch an action turns on (`compute.use` →
-/// `compute`), for a hire's confirms.
+/// `compute`); the door tests read it.
+#[cfg_attr(not(test), allow(dead_code))]
 pub(crate) fn gate_toggle_of(action: &str) -> Option<&'static str> {
     if action == super::connections::CREATE.id {
         return Some("create_connections");

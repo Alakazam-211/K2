@@ -146,8 +146,9 @@ pub(crate) static LINK_P5_SPEC: ActionSpec = ActionSpec {
     floor: Floor::Owner,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    // It turns the agent's remote instruction on: the person's confirm.
-    proof: Proof::SettingsConfirm { action: k2_core::permission::catalog::ConfirmAction::AgentAccessOn },
+    // It turns the agent's remote instruction on: the owner's click (the
+    // Owner floor), as in 0.46.19.
+    proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
         setting: "Link p5 to {ws}",

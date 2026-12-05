@@ -33,7 +33,7 @@
 
 mod common;
 
-use common::parity::{cli_k2, fold_query_escapes, run_within, BIN, OWNER};
+use common::parity::{fold_query_escapes, run_within, shell_cli, BIN, OWNER};
 use common::stub::{Logged, Reply, Stub};
 use common::tunnel::{self, Pki, ProxyMode, ProxyStub, TlsFront};
 use std::os::unix::process::CommandExt;
@@ -335,7 +335,7 @@ impl CRig {
         }
         let mut cmd = if i == 0 {
             let mut b = Command::new("bash");
-            b.arg(cli_k2());
+            b.arg(shell_cli());
             b
         } else {
             Command::new(bin())

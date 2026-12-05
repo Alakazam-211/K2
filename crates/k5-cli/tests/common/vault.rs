@@ -22,7 +22,7 @@
 
 #![cfg(unix)]
 
-use super::parity::{cli_k2, mktemp_tried_same, normalise, Out, BIN, OWNER};
+use super::parity::{mktemp_tried_same, normalise, shell_cli, Out, BIN, OWNER};
 use super::stub::{Reply, Stub};
 use std::ffi::OsString;
 use std::io::Write;
@@ -233,7 +233,7 @@ impl VRig {
         let mut cmd = if bash {
             let mut cmd = Command::new("bash");
             cmd.env_clear();
-            cmd.arg(cli_k2());
+            cmd.arg(shell_cli());
             cmd.env("PATH", &base);
             cmd.env("K5_CLI_VIA", "rust");
             let lookup = |name: &str| {

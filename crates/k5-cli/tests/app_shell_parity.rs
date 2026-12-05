@@ -755,7 +755,7 @@ fn pty_run(rig: &Rig, ws: &WsStub, bash: bool, steps: &str, args: &[&str]) -> At
         .arg(&w)
         .arg("--");
     if bash {
-        cmd.env("K5_CLI_VIA", "rust").arg("bash").arg(cli_k2());
+        cmd.env("K5_CLI_VIA", "rust").arg("bash").arg(shell_cli());
     } else {
         cmd.arg(rig.bin);
     }

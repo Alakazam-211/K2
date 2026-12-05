@@ -20,11 +20,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const BIN: &str = env!("CARGO_BIN_EXE_k5-cli");
 
-/// `cli/k2` in this checkout.
+/// The shell CLI as this brand ships it (`cli/k2` in brand k2, the
+/// brand's own copy in every other: `common::parity::shell_cli`), the
+/// copy the binary embeds and runs.
 fn cli_k2() -> PathBuf {
-    let p = common::cli_src().join("../k2");
-    assert!(p.is_file(), "no shell CLI at {}", p.display());
-    p
+    common::parity::shell_cli()
 }
 
 /// The version on `cli/k2`'s `K2_CLI_VERSION="x.y.z"` line, read here

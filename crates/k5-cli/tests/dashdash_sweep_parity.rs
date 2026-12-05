@@ -44,7 +44,7 @@
 
 mod common;
 
-use common::parity::{cli_k2, fold_query_escapes};
+use common::parity::{fold_query_escapes, shell_cli};
 use common::stub::Stub;
 use std::collections::BTreeSet;
 use std::fs;
@@ -225,7 +225,7 @@ impl Machine {
         let text = text
             .replace(&dir, "<dir>")
             .replace(&encoded, "<dir>")
-            .replace(&cli_k2().to_string_lossy().to_string(), "<cli>")
+            .replace(&shell_cli().to_string_lossy().to_string(), "<cli>")
             .replace(&self.stub.port.to_string(), "<port>");
         mask_after(&text, "\"clientJobId\": \"")
     }
@@ -234,7 +234,7 @@ impl Machine {
         self.reset();
         let mut cmd = if bash {
             let mut c = Command::new("bash");
-            c.arg(cli_k2());
+            c.arg(shell_cli());
             c
         } else {
             Command::new(BIN)

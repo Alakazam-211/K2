@@ -690,7 +690,7 @@ fn a_refused_page_reads_no_token_and_sends_nothing() {
         .iter()
         .flat_map(|l| format!("{l}\n").into_bytes())
         .collect();
-    let shell = common::parity::cli_k2();
+    let shell = common::parity::shell_cli();
     let shell = shell.to_str().unwrap();
     let path = std::env::var("PATH").expect("a PATH");
     // `cli/k2` is a large script (a run takes a good part of a second):

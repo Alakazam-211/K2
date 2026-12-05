@@ -176,6 +176,7 @@ c = json.load(open(sys.argv[1]))
 assert c["slots"] == ["u1", "u2", "ac"], c["slots"]
 assert c["ac_subject"] == "LZTEK, LLC", c["ac_subject"]
 assert c["ac_files"] == 13, c["ac_files"]
+assert c["ac_max_per_role"] == 2, c.get("ac_max_per_role")
 assert c["ac_unchecked"] == "k2.exe, k2-daemon.exe, the 3 document workers, the uninstaller and the installer", c["ac_unchecked"]
 assert c["max_signatures"] == 6 * 2 + 4 + 13 * 2, c["max_signatures"]
 PY
@@ -520,4 +521,63 @@ if r="$(open_session "$VK2" setup.exe "K2_${VK2}_x64-setup.exe" --windows)"; the
 refuses "a K2 release won't sign k5-app.exe" "$tmp/k5gui2.exe" "the app of a K2 release is k2.exe, not k5-app.exe" gui "$VK2" k5-app.exe
 refuses "a K2 release ships no k5-cli" "$tmp/k5cli2.exe" "a K2 release ships no k5-cli.exe" cli "$VK2" k5-cli-x86_64-pc-windows-msvc.exe
 
+
+python3 -I - "$tmp/k5gui.signed" "$tmp/k5gui2.exe" <<'PY' && pass "a K5 signature names the program K5 at https://k5.dev (the UAC prompt and the signature's details)" || fail "K5 name/url in the signature"
+import sys
+b = open(sys.argv[1], "rb").read()
+assert b"https://k5.dev" in b and b"https://k2.dev" not in b, "url"
+assert "K5".encode("utf-16-be") in b, "program name"
+PY
+python3 -I - "$tmp/gui.signed" <<'PY' && pass "a K2 signature names the program K2 at https://k2.dev" || fail "K2 name/url in the signature"
+import sys
+b = open(sys.argv[1], "rb").read()
+assert b"https://k2.dev" in b and b"https://k5.dev" not in b, "url"
+assert "K2".encode("utf-16-be") in b, "program name"
+PY
+
+echo "== a phone approval (signed-approval k2.release v2) grants Windows code signing =="
+# The phone's payload must carry the ac slot, its budget and what it allows; a v1 payload
+# (what a phone approves for a release with no Windows code signing) never opens it.
+/usr/bin/openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/phone.key" 2>/dev/null
+/usr/bin/openssl ec -in "$tmp/phone.key" -pubout -out "$tmp/phone.pem" 2>/dev/null
+PHONE_ID="$(/usr/bin/openssl pkey -pubin -in "$tmp/phone.pem" -outform DER 2>/dev/null | /usr/bin/openssl dgst -sha256 -r | cut -c1-64)"
+phone_record() { # <payload> <out>
+    /usr/bin/openssl dgst -sha256 -sign "$tmp/phone.key" -out "$2.sig" "$1"
+    python3 -I - "$1" "$PHONE_ID" "$2.sig" "$2" <<'PY'
+import base64, json, sys
+p, kid, sig, out = sys.argv[1:5]
+open(out, "w").write(json.dumps({"v": 1, "payload_b64": base64.b64encode(open(p, "rb").read()).decode(), "key_id": kid,
+                                 "alg": "ES256", "sig_b64": base64.b64encode(open(sig, "rb").read()).decode()}))
+PY
+}
+# A key enrolled by hand carries no App Attest: this test's policy takes it.
+sed -i '' 's/^require_attest = production$/require_attest = none/' "$TROOT/usr/local/etc/k2sign/policy"
+"$ADM" repin >/dev/null 2>&1
+check "the phone's key is enrolled" 0 "approver phone-bio added" "$ADM" add-approver phone-bio "$tmp/phone.pem" --person alex --check biometric --view device
+VP=0.46.92
+"$K" challenge "$VP" "$B1" setup.exe "K2_${VP}_x64-setup.exe" --windows --format sa1 > "$tmp/pp.bin" 2>"$tmp/e" || fail "sa1 challenge" "$(cat "$tmp/e")"
+python3 -I - "$tmp/pp.bin" <<'PY' && pass "the phone's payload is k2.release v2: the ac slot, the publisher, 13 programs each at most twice, the unchecked list, and the budget" || fail "v2 payload" "$(tr '\0' '|' < "$tmp/pp.bin")"
+import json, sys
+b = open(sys.argv[1], "rb").read()
+p = b"K2-SIGNED-APPROVAL-1\x00"
+d = json.loads(b[len(p):])
+assert d["kind"] == "k2.release" and d["kind_v"] == 2, d
+x = d["body"]
+assert x["slots"] == ["u1", "u2", "ac"], x["slots"]
+assert x["ac_subject"] == "LZTEK, LLC" and x["ac_files"] == 13 and x["ac_max_per_role"] == 2, x
+assert x["ac_unchecked"] == "k2.exe, k2-daemon.exe, the 3 document workers, the uninstaller and the installer", x
+assert x["max_signatures"] == 2 * 2 + 4 + 13 * 2, x["max_signatures"]
+PY
+phone_record "$tmp/pp.bin" "$tmp/pp.json"
+check_in "the phone's approval opens the session" "$tmp/pp.json" 0 "approved until" "$K" approve "$(python3 -I -c 'import json,sys; b=open(sys.argv[1],"rb").read(); print(json.loads(b[b.index(b"\0")+1:])["nonce"])' "$tmp/pp.bin")" --record
+mk "$tmp/guiP.exe" x64 --version "$VP"
+ac_ok "a phone-approved release signs Windows programs" "$tmp/guiP.exe" "$tmp/guiP.signed" gui "$VP"
+VP1=0.46.93
+"$K" challenge "$VP1" "$B1" K2.app.tar.gz --format sa1 > "$tmp/pp1.bin" 2>"$tmp/e" || fail "sa1 challenge v1" "$(cat "$tmp/e")"
+python3 -I -c 'import json,sys; b=open(sys.argv[1],"rb").read(); d=json.loads(b[b.index(b"\0")+1:]); assert d["kind_v"]==1 and "ac" not in d["body"]["slots"] and "ac_files" not in d["body"], d' "$tmp/pp1.bin" \
+    && pass "a release with no Windows setup stays k2.release v1 (a phone that reads only v1 approves it)" || fail "v1 payload"
+phone_record "$tmp/pp1.bin" "$tmp/pp1.json"
+check_in "the phone approves the v1 release" "$tmp/pp1.json" 0 "approved until" "$K" approve "$(python3 -I -c 'import json,sys; b=open(sys.argv[1],"rb").read(); print(json.loads(b[b.index(b"\0")+1:])["nonce"])' "$tmp/pp1.bin")" --record
+mk "$tmp/guiP1.exe" x64 --version "$VP1"
+refuses "a v1 phone approval never grants Windows code signing" "$tmp/guiP1.exe" "Windows not approved for $VP1" gui "$VP1"
 finish

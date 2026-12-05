@@ -3121,6 +3121,10 @@ SA1_ISSUED_SKEW = 300
 SA1_FIELDS = ("kind", "kind_v", "rp", "approver", "approver_keys", "nonce", "issued", "answer_by", "body")
 SA1_RELEASE_FIELDS = ("version", "base_commit", "assets", "slots", "windows", "reapproval", "replacement",
                       "replaces_base", "max_signatures", "session_until")
+# k2.release v2: v1's fields and what Windows code signing allows (slot "ac"): the
+# publisher, how many programs, how often each, and which have no independent check.
+# A release without the ac slot is still v1, so a phone that reads only v1 approves it.
+SA1_RELEASE_AC_FIELDS = ("ac_subject", "ac_files", "ac_max_per_role", "ac_unchecked")
 SA1_RECORD_FIELDS = ("v", "payload_b64", "key_id", "alg", "sig_b64")
 SA1_KIND_RE = re.compile(r"^[a-z0-9]+(\.[a-z0-9-]+)+$")
 SA1_BODY_KEY_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -3404,13 +3408,14 @@ def sa1_check_agent_access(p):
 def sa1_check_release(p):
     def shape(d):
         raise Sa1Refused("shape", "k2.release: %s" % d)
-    if p["kind_v"] != 1:
-        shape("version %d is not one this reader knows (1)" % p["kind_v"])
+    if p["kind_v"] not in (1, 2):
+        shape("version %d is not one this reader knows (1, 2)" % p["kind_v"])
+    fields = SA1_RELEASE_FIELDS + (SA1_RELEASE_AC_FIELDS if p["kind_v"] == 2 else ())
     b = dict(p["body"])
     for k, _ in p["body"]:
-        if k not in SA1_RELEASE_FIELDS:
+        if k not in fields:
             shape("unexpected body field %s" % k)
-    for f in SA1_RELEASE_FIELDS:
+    for f in fields:
         if f not in b:
             shape("body field %s is missing" % f)
     if not isinstance(b["version"], str) or not VERSION_RE.match(b["version"]):
@@ -3422,6 +3427,23 @@ def sa1_check_release(p):
         shape("assets must list one or more file names, each once")
     if not isinstance(b["slots"], list) or not b["slots"] or not all(SLOT_RE.match(x) for x in b["slots"]):
         shape("slots must list one or more key slots")
+    # The ac slot (Windows code signing) and v2 come together: the approver is shown
+    # what it allows before it is granted.
+    if ("ac" in b["slots"]) != (p["kind_v"] == 2):
+        shape("the ac slot needs version 2 and its ac fields; version 2 needs the ac slot")
+    if p["kind_v"] == 2:
+        def text(f, n):
+            v = b[f]
+            if not isinstance(v, str) or not 1 <= len(v) <= n or not v.isprintable():
+                shape("%s must be printable text of 1 to %d characters" % (f, n))
+        def whole(f, lo, hi):
+            v = b[f]
+            if isinstance(v, bool) or not isinstance(v, int) or not lo <= v <= hi:
+                shape("%s must be a whole number from %d to %d" % (f, lo, hi))
+        text("ac_subject", 128)
+        text("ac_unchecked", 300)
+        whole("ac_files", 1, 64)
+        whole("ac_max_per_role", 1, 9)
     if not all(isinstance(b[f], bool) for f in ("windows", "reapproval", "replacement")):
         shape("windows, reapproval and replacement must be true or false")
     rb = b["replaces_base"]
@@ -3568,16 +3590,25 @@ def sa1_payload(ctx, pol, keys, version, base, assets, windows, reapprove, repla
         raise Refused("the approver keys that meet require (%s) belong to %s: one person approves a release; "
                       "remove the others (k2sign-admin remove-approver) or ask for one"
                       % (pol["require"], ", ".join(persons)))
+    # The same slots and budget as the Mac's challenge (add_ac_to_challenge): with
+    # Windows code signing on, the ac slot, its budget and what it allows (v2).
+    grant = {"version": version, "assets": assets, "windows": windows, "slots": ["u1", "u2"],
+             "max_signatures": len(assets) * 2 + 4}
+    add_ac_to_challenge(pol, grant)
+    body = {
+        "version": version, "base_commit": base, "assets": assets, "slots": grant["slots"],
+        "windows": windows, "reapproval": reapprove, "replacement": replace,
+        "replaces_base": replaces_base or "", "max_signatures": grant["max_signatures"],
+        "session_until": iso(now + int(pol["session_hours"]) * 3600),
+    }
+    if "ac" in grant["slots"]:
+        body.update({"ac_subject": grant["ac_subject"], "ac_files": grant["ac_files"],
+                     "ac_max_per_role": grant["ac_max_per_role"], "ac_unchecked": grant["ac_unchecked"]})
     obj = {
-        "kind": "k2.release", "kind_v": 1, "rp": rp_name(), "approver": persons[0],
+        "kind": "k2.release", "kind_v": 2 if "ac" in grant["slots"] else 1, "rp": rp_name(), "approver": persons[0],
         "approver_keys": [a["key_id"] for a in keys], "nonce": nonce,
         "issued": iso(now), "answer_by": iso(now + int(pol["challenge_minutes"]) * 60),
-        "body": {
-            "version": version, "base_commit": base, "assets": assets, "slots": ["u1", "u2"],
-            "windows": windows, "reapproval": reapprove, "replacement": replace,
-            "replaces_base": replaces_base or "", "max_signatures": len(assets) * 2 + 4,
-            "session_until": iso(now + int(pol["session_hours"]) * 3600),
-        },
+        "body": body,
     }
     payload = SA1_PREFIX + json.dumps(obj, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
     sa1_parse_payload(payload)  # never issue bytes a device would refuse
@@ -4123,6 +4154,9 @@ def approve_sa1(ctx, pol, rec, nonce, d):
     challenge = {
         "version": b["version"], "base_commit": b["base_commit"], "assets": b["assets"], "windows": b["windows"],
         "reapproval": b["reapproval"], "max_signatures": b["max_signatures"], "nonce": p["nonce"],
+        # The slots the person approved: the ac slot (Windows code signing) only from a
+        # v2 payload, which showed them what it allows.
+        "slots": list(b["slots"]),
     }
     if b["replacement"]:
         challenge["replacement"] = True
@@ -4330,10 +4364,12 @@ WIN_TRIPLE = "x86_64-pc-windows-msvc"
 #   cli:    whether the build ships the k5 command's program (k5-cli.exe, an externalBin)
 #   files:  the files a build hands to the sign command: frpc, the daemon, the 3 workers,
 #           the 5 NSIS plugins, the app, the uninstaller, the installer (+ k5-cli)
+#   name, url: what the signature says the program is (Windows shows the name in the UAC
+#           prompt and the signature's details): the brand's product and site
 AC_BRANDS = {
-    "k2": {"setup": "K2_", "gui": "k2.exe", "cli": False, "files": 13,
+    "k2": {"setup": "K2_", "gui": "k2.exe", "cli": False, "files": 13, "name": "K2", "url": "https://k2.dev",
            "unchecked": "k2.exe, k2-daemon.exe, the 3 document workers, the uninstaller and the installer"},
-    "k5": {"setup": "K5_", "gui": "k5-app.exe", "cli": True, "files": 14,
+    "k5": {"setup": "K5_", "gui": "k5-app.exe", "cli": True, "files": 14, "name": "K5", "url": "https://k5.dev",
            "unchecked": "k5-app.exe, k2-daemon.exe, k5-cli.exe, the 3 document workers, the uninstaller and the installer"},
 }
 AC_SCOPE = "https://codesigning.azure.net/.default"
@@ -4379,6 +4415,7 @@ def add_ac_to_challenge(pol, challenge):
         # The sheet's numbers come from here, so the approver can't drift from the signer.
         challenge["ac_files"] = b["files"]
         challenge["ac_unchecked"] = b["unchecked"]
+        challenge["ac_max_per_role"] = int(pol["ac.max_per_role"])
 
 
 def ac_pinned_frpc(pol):
@@ -4519,7 +4556,7 @@ def ac_token(ctx, pol, d):
 
 # ── signing and checking ───────────────────────────────────────────────────
 
-def ac_jsign(ctx, pol, java, jar, token_file, target, d):
+def ac_jsign(ctx, pol, java, jar, token_file, target, d, brand="k2"):
     argv = [java, "-XX:-UsePerfData", "-Djava.io.tmpdir=" + d, "-Duser.home=" + ctx.var, "-jar", jar]
     store = ctx.ac_test_store()
     tsa = ctx.ac_test_tsa() or pol["ac.tsa"]
@@ -4528,7 +4565,8 @@ def ac_jsign(ctx, pol, java, jar, token_file, target, d):
     else:
         argv += ["--storetype", "TRUSTEDSIGNING", "--keystore", pol["ac.endpoint"],
                  "--alias", "%s/%s" % (pol["ac.account"], pol["ac.profile"])]
-    argv += ["--storepass", "file:" + token_file, "--alg", "SHA-256", "--name", "K2", "--url", "https://k2.dev"]
+    argv += ["--storepass", "file:" + token_file, "--alg", "SHA-256",
+             "--name", AC_BRANDS[brand]["name"], "--url", AC_BRANDS[brand]["url"]]
     if tsa != "none":
         argv += ["--tsaurl", tsa, "--tsmode", "RFC3161", "--tsretries", "3", "--tsretrywait", "5"]
     rc, out, err = run_env(argv + [target], {"PATH": SYS_PATH, "LANG": "C", "HOME": ctx.var}, timeout=JSIGN_TIMEOUT)
@@ -4782,7 +4820,7 @@ def verb_ac(ctx, args):
         shutil.copyfile(inp, out)
         token = ac_token(ctx, pol, d)
         try:
-            ac_jsign(ctx, pol, java, jar, token, out, d)
+            ac_jsign(ctx, pol, java, jar, token, out, d, brand)
         finally:
             os.unlink(token)
         try:

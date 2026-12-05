@@ -184,12 +184,13 @@ func challengeReason(_ data: Data) -> String? {
     // can't fall behind what the signer allows.
     if let slots = obj["slots"] as? [String], slots.contains("ac") {
         guard let subject = obj["ac_subject"] as? String, let files = obj["ac_files"] as? Int,
-              let unchecked = obj["ac_unchecked"] as? String else {
+              let perRole = obj["ac_max_per_role"] as? Int, let unchecked = obj["ac_unchecked"] as? String else {
             // A challenge with the ac slot but without what to say about it is refused.
             return nil
         }
         let clean = unchecked.filter { $0.isASCII && !$0.isNewline && $0 != "\u{1b}" }
-        reason += ", and up to \(files) Windows programs signed as \(subject), each at most twice (\(clean) have no independent check)"
+        let each = perRole == 1 ? "once" : (perRole == 2 ? "twice" : "\(perRole) times")
+        reason += ", and up to \(files) Windows programs signed as \(subject), each at most \(each) (\(clean) have no independent check)"
     }
     return reason
 }

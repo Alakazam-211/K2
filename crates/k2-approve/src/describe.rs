@@ -84,6 +84,24 @@ fn release(p: &Payload, out: &mut Vec<String>) {
     out.push(format!("{re}Approve K2 release {} at base commit {}.", s("version"), s("base_commit")));
     out.push(format!("Sign: {assets}."));
     out.push(if yes("windows") { "Windows setup: yes, with no independent check.".to_string() } else { "Windows setup: no.".to_string() });
+    // v2: Windows code signing (the ac slot), in the publisher's name.
+    if p.kind_v == 2 {
+        let n = |f: &str| match p.body_field(f) {
+            Some(BodyValue::Int(n)) => *n,
+            _ => 0,
+        };
+        let each = match n("ac_max_per_role") {
+            1 => "once".to_string(),
+            2 => "twice".to_string(),
+            k => format!("{k} times"),
+        };
+        out.push(format!(
+            "Windows programs: up to {}, signed as {}, each at most {each} ({} have no independent check).",
+            n("ac_files"),
+            s("ac_subject"),
+            s("ac_unchecked")
+        ));
+    }
     out.push(format!("Signing stays open until {}.", display_utc(&s("session_until"))));
 }
 

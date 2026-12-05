@@ -318,7 +318,10 @@ k2sa_open_session() {
     ac_subject="$(k2sa_challenge_ac_subject "$cf")"
     if [ -n "$ac_subject" ]; then
         # The numbers come from the signer's challenge, as on the approval sheet.
-        ac_text=", and up to $(k2sa_challenge_field "$cf" ac_files) Windows programs signed as ${ac_subject}, each at most twice ($(k2sa_challenge_field "$cf" ac_unchecked) have no independent check)"
+        local per each
+        per="$(k2sa_challenge_field "$cf" ac_max_per_role)"
+        case "$per" in 1) each=once ;; 2) each=twice ;; *) each="$per times" ;; esac
+        ac_text=", and up to $(k2sa_challenge_field "$cf" ac_files) Windows programs signed as ${ac_subject}, each at most ${each} ($(k2sa_challenge_field "$cf" ac_unchecked) have no independent check)"
     fi
     printf '\n\033[1;33m══ Approval needed on %s (Touch ID or your login password): %s, %s update files%s%s ══\033[0m\n' \
         "$(scutil --get LocalHostName 2>/dev/null || hostname -s)" "$what" "${#assets[@]}" "$([ "$windows" = 1 ] && echo ', INCLUDING the Windows setup (no independent check)')" "$ac_text" >&2

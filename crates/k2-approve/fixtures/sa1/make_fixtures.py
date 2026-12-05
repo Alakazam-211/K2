@@ -117,6 +117,9 @@ def enc(o, pretty=False):
     return PREFIX + json.dumps(o, separators=(",", ":"), ensure_ascii=False).encode()
 
 
+AC = {"ac_subject": "LZTEK, LLC", "ac_files": 14, "ac_max_per_role": 2,
+      "ac_unchecked": "k5-app.exe, k2-daemon.exe, k5-cli.exe, the 3 document workers, the uninstaller and the installer"}
+
 FOOTER = "\nWho will act: k2sign@build-mac\nAsked: alex\nAnswer by: 2026-11-11 14:15:00 UTC\n"
 
 
@@ -135,6 +138,17 @@ def valid_payloads(ids):
         "RE-APPROVE: Approve K2 release 0.46.13 at base commit %s.\n"
         "Sign: K2.app.tar.gz, K2_0.46.13_x64-setup.exe.\n"
         "Windows setup: yes, with no independent check.\n"
+        "Signing stays open until 2026-11-12 02:00:00 UTC.\n" % BASE + FOOTER)
+    # v2: Windows code signing (the ac slot) and what it allows.
+    o = payload_obj(ids, kind_v=2)
+    o["body"] = dict(o["body"], windows=True, assets=["K5.app.tar.gz", "setup.exe", "K5_0.46.13_x64-setup.exe"],
+                     slots=["u1", "u2", "ac"], max_signatures=38, **AC)
+    out["release-windows-signing"] = (enc(o),
+        "Approve K2 release 0.46.13 at base commit %s.\n"
+        "Sign: K5.app.tar.gz, setup.exe, K5_0.46.13_x64-setup.exe.\n"
+        "Windows setup: yes, with no independent check.\n"
+        "Windows programs: up to 14, signed as LZTEK, LLC, each at most twice (k5-app.exe, k2-daemon.exe, "
+        "k5-cli.exe, the 3 document workers, the uninstaller and the installer have no independent check).\n"
         "Signing stays open until 2026-11-12 02:00:00 UTC.\n" % BASE + FOOTER)
     o = payload_obj(ids)
     o["body"] = dict(o["body"], replacement=True, replaces_base=OLD_BASE)
@@ -264,7 +278,14 @@ def invalid_payloads(ids):
         ("body-null", gen({"n": None}), "body_value"),
         ("times-answer-by-equals-issued", o(answer_by=ISSUED), "times"),
         ("times-answer-by-before-issued", o(answer_by="2026-11-11T13:59:59Z"), "times"),
-        ("release-kind-v-2", o(kind_v=2), "shape"),
+        ("release-kind-v-3", o(kind_v=3), "shape"),
+        ("release-v2-without-ac", o(kind_v=2), "shape"),
+        ("release-v1-with-ac-slot", o(body=body(slots=["u1", "u2", "ac"], **AC)), "shape"),
+        ("release-v1-ac-fields-no-slot", o(body=body(**AC)), "shape"),
+        ("release-v2-missing-ac-files", o(kind_v=2, body=body(slots=["u1", "u2", "ac"], **{k: v for k, v in AC.items() if k != "ac_files"})), "shape"),
+        ("release-v2-ac-files-zero", o(kind_v=2, body=body(slots=["u1", "u2", "ac"], **dict(AC, ac_files=0))), "shape"),
+        ("release-v2-ac-max-per-role-ten", o(kind_v=2, body=body(slots=["u1", "u2", "ac"], **dict(AC, ac_max_per_role=10))), "shape"),
+        ("release-v2-ac-subject-empty", o(kind_v=2, body=body(slots=["u1", "u2", "ac"], **dict(AC, ac_subject=""))), "shape"),
         ("release-extra-field", o(body=body(project="other")), "shape"),
         ("release-missing-session-until", o(body={k: v for k, v in body().items() if k != "session_until"}), "shape"),
         ("release-short-base", o(body=body(base_commit="0123456")), "shape"),

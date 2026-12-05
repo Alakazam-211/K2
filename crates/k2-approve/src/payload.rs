@@ -244,6 +244,10 @@ pub const RELEASE_FIELDS: [&str; 10] = [
     "session_until",
 ];
 
+/// k2.release v2: v1's body and what Windows code signing (slot `ac`) allows, shown
+/// before it is granted. A release without the ac slot stays v1.
+pub const RELEASE_AC_FIELDS: [&str; 4] = ["ac_subject", "ac_files", "ac_max_per_role", "ac_unchecked"];
+
 fn version_ok(s: &str) -> bool {
     let parts: Vec<&str> = s.split('.').collect();
     parts.len() == 3 && parts.iter().all(|p| !p.is_empty() && p.len() <= 6 && p.bytes().all(|c| c.is_ascii_digit()) && (p.len() == 1 || !p.starts_with('0')))
@@ -263,15 +267,17 @@ pub fn check_known(p: &Payload) -> Result<()> {
         return Ok(());
     }
     let shape = |d: String| -> Result<()> { refuse(Code::Shape, format!("k2.release: {d}")) };
-    if p.kind_v != 1 {
-        return shape(format!("version {} is not one this reader knows (1)", p.kind_v));
+    if p.kind_v != 1 && p.kind_v != 2 {
+        return shape(format!("version {} is not one this reader knows (1, 2)", p.kind_v));
     }
+    let v2 = p.kind_v == 2;
+    let known = |k: &str| RELEASE_FIELDS.contains(&k) || (v2 && RELEASE_AC_FIELDS.contains(&k));
     for (k, _) in &p.body {
-        if !RELEASE_FIELDS.contains(&k.as_str()) {
+        if !known(k.as_str()) {
             return shape(format!("unexpected body field {k}"));
         }
     }
-    for f in RELEASE_FIELDS {
+    for f in RELEASE_FIELDS.iter().chain(if v2 { RELEASE_AC_FIELDS.iter() } else { [].iter() }) {
         if p.body_field(f).is_none() {
             return shape(format!("body field {f} is missing"));
         }
@@ -298,6 +304,26 @@ pub fn check_known(p: &Payload) -> Result<()> {
     match list("slots") {
         Some(sl) if !sl.is_empty() && sl.iter().all(|x| !x.is_empty() && x.len() <= 8 && x.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())) => {}
         _ => return shape("slots must list one or more key slots".into()),
+    }
+    // The ac slot (Windows code signing) and v2 come together.
+    if list("slots").is_some_and(|sl| sl.iter().any(|x| x == "ac")) != v2 {
+        return shape("the ac slot needs version 2 and its ac fields; version 2 needs the ac slot".into());
+    }
+    if v2 {
+        let text = |f: &str, n: usize| s(f).is_some_and(|t| (1..=n).contains(&t.chars().count()) && !t.chars().any(char::is_control));
+        let whole = |f: &str, lo: i64, hi: i64| matches!(p.body_field(f), Some(BodyValue::Int(n)) if (lo..=hi).contains(n));
+        if !text("ac_subject", 128) {
+            return shape("ac_subject must be printable text of 1 to 128 characters".into());
+        }
+        if !text("ac_unchecked", 300) {
+            return shape("ac_unchecked must be printable text of 1 to 300 characters".into());
+        }
+        if !whole("ac_files", 1, 64) {
+            return shape("ac_files must be a whole number from 1 to 64".into());
+        }
+        if !whole("ac_max_per_role", 1, 9) {
+            return shape("ac_max_per_role must be a whole number from 1 to 9".into());
+        }
     }
     if !boolean("windows") || !boolean("reapproval") || !boolean("replacement") {
         return shape("windows, reapproval and replacement must be true or false".into());

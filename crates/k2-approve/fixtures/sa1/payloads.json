@@ -11,6 +11,11 @@
    "display": "payloads/valid/release-reapprove-windows.txt"
   },
   {
+   "name": "release-windows-signing",
+   "payload": "payloads/valid/release-windows-signing.bin",
+   "display": "payloads/valid/release-windows-signing.txt"
+  },
+  {
    "name": "release-replacement",
    "payload": "payloads/valid/release-replacement.bin",
    "display": "payloads/valid/release-replacement.txt"
@@ -303,8 +308,43 @@
    "code": "times"
   },
   {
-   "name": "release-kind-v-2",
-   "payload": "payloads/invalid/release-kind-v-2.bin",
+   "name": "release-kind-v-3",
+   "payload": "payloads/invalid/release-kind-v-3.bin",
+   "code": "shape"
+  },
+  {
+   "name": "release-v2-without-ac",
+   "payload": "payloads/invalid/release-v2-without-ac.bin",
+   "code": "shape"
+  },
+  {
+   "name": "release-v1-with-ac-slot",
+   "payload": "payloads/invalid/release-v1-with-ac-slot.bin",
+   "code": "shape"
+  },
+  {
+   "name": "release-v1-ac-fields-no-slot",
+   "payload": "payloads/invalid/release-v1-ac-fields-no-slot.bin",
+   "code": "shape"
+  },
+  {
+   "name": "release-v2-missing-ac-files",
+   "payload": "payloads/invalid/release-v2-missing-ac-files.bin",
+   "code": "shape"
+  },
+  {
+   "name": "release-v2-ac-files-zero",
+   "payload": "payloads/invalid/release-v2-ac-files-zero.bin",
+   "code": "shape"
+  },
+  {
+   "name": "release-v2-ac-max-per-role-ten",
+   "payload": "payloads/invalid/release-v2-ac-max-per-role-ten.bin",
+   "code": "shape"
+  },
+  {
+   "name": "release-v2-ac-subject-empty",
+   "payload": "payloads/invalid/release-v2-ac-subject-empty.bin",
    "code": "shape"
   },
   {

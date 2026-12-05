@@ -507,9 +507,11 @@ async fn owner_changes_a_hire_keys_app_access_limit() {
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.body["change"], "lower");
     assert_eq!(r.body["confirmed"], false);
-    // …but a role swap that widens (crew is not inside foremen) is a raise.
+    // …but a role swap that widens (crew is not inside foremen) is a raise
+    // (by the owner's role, 0.47.0).
     let r = set(json!({ "id": kid, "apps": [{ "app": jobs, "rooms": [job_b], "roles": [crew] }] }));
-    assert_eq!(r.status, 403, "{}", r.body);
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.body["change"], "raise");
     // No App access: hired agents get no App login.
     let r = set(json!({ "id": kid, "apps": [] }));
     assert_eq!(r.status, 200, "{}", r.body);

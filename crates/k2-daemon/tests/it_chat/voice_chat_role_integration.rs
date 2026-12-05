@@ -298,15 +298,22 @@ async fn a_reviewer_login_reaches_voice_one_agent_and_one_garden_and_nothing_els
         assert_role_required(&get(port, "/cli/projects/list", &tok), "after the downgrade");
         assert_eq!(get(port, "/cli/auth/whoami", &tok).status, 200, "still signed in");
 
-        // ── an Admin: Member <-> Voice & Chat only, nothing more ──
+        // ── an Admin: Member, Voice & Chat and Admin (Rosson 12-05), never
+        // Owner ──
         let r = post(port, "/cli/users/add", OWNER_TOKEN, json!({"username": "adm", "password": PW, "mustChangePassword": false}));
         assert_eq!(r.status, 200, "{}", r.body);
         assert_eq!(post(port, "/cli/users/set-role", OWNER_TOKEN, json!({"username": "adm", "role": "admin"})).status, 200);
         let adm = login(port, "adm", PW)["token"].as_str().expect("token").to_string();
         let r = post(port, "/cli/users/set-role", &adm, json!({"username": "reviewer", "role": "member"}));
         assert_eq!(r.status, 200, "{}", r.body);
+        let r = post(port, "/cli/users/set-role", &adm, json!({"username": "reviewer", "role": "owner"}));
+        assert_eq!((r.status, r.json()["error"].clone()), (403, json!("role_change_not_allowed")), "an Admin never makes an Owner");
         let r = post(port, "/cli/users/set-role", &adm, json!({"username": "reviewer", "role": "admin"}));
-        assert_eq!((r.status, r.json()["error"].clone()), (403, json!("role_change_not_allowed")), "an Admin never makes an Admin");
+        assert_eq!(r.status, 200, "an Admin makes an Admin: {}", r.body);
+        let r = post(port, "/cli/users/set-role", &adm, json!({"username": "reviewer", "role": "voice_chat"}));
+        assert_eq!((r.status, r.json()["error"].clone()), (403, json!("role_change_not_allowed")), "an Admin never changes an existing Admin");
+        let r = post(port, "/cli/users/set-role", OWNER_TOKEN, json!({"username": "reviewer", "role": "member"}));
+        assert_eq!(r.status, 200, "{}", r.body);
         let r = post(port, "/cli/users/set-role", &adm, json!({"username": "reviewer", "role": "voice_chat"}));
         assert_eq!(r.status, 200, "{}", r.body);
         let r = post(port, "/cli/users/set-shares", &adm, json!({"username": "reviewer", "agents": [a], "gardens": []}));

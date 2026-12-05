@@ -163,7 +163,7 @@ echo "stale exceptions and ignores (cargo-deny output per tree, stubbed):"
 # The shipped package names, from the script's SHIPPED list.
 pkgs=()
 while IFS= read -r p; do pkgs+=("$p"); done < <(sed -n '/^SHIPPED=(/,/^)/s/^ *"[^:]*:\([^"]*\)"$/\1/p' "$SCRIPT")
-[ "${#pkgs[@]}" = 13 ] && pass "13 shipped trees listed" || fail "shipped list" "got ${#pkgs[@]}: ${pkgs[*]}"
+[ "${#pkgs[@]}" = 14 ] && pass "14 shipped trees listed" || fail "shipped list" "got ${#pkgs[@]}: ${pkgs[*]}"
 A1=RUSTSEC-2099-0001
 A2=RUSTSEC-2099-0002
 printf '[advisories]\nignore = [\n    { id = "%s", reason = "a test ignore with a long enough reason" },\n    { id = "%s", reason = "a test ignore with a long enough reason" },\n]\n\n[licenses]\nallow = ["MIT"]\n\n[[licenses.exceptions]]\ncrate = "alpha"\nallow = ["CC0-1.0"]\n\n[[licenses.exceptions]]\ncrate = "beta"\nallow = ["MPL-2.0"]\n' "$A1" "$A2" > "$tmp/deny-ex.toml"
@@ -200,7 +200,7 @@ mkdir -p "$tmp/stale"
 for i in "${!pkgs[@]}"; do
     if [ "$i" = 3 ]; then unused_log alpha; else unused_log alpha beta; fi > "$tmp/stale/${pkgs[$i]}.log"
 done
-stale_case stale 'exception for "alpha" is unused in all 13 shipped trees'
+stale_case stale 'exception for "alpha" is unused in all 14 shipped trees'
 out="$(run_stale stale)" || true
 [[ "$out" != *'"beta"'* ]] && pass "an exception one tree uses is not called stale" || fail "beta called stale" "$out"
 # A1 matches no tree (A2 matches one): A1 is stale, A2 is not.
@@ -208,7 +208,7 @@ mkdir -p "$tmp/staleignore"
 for i in "${!pkgs[@]}"; do
     if [ "$i" = 7 ]; then unused_log "$A1"; else unused_log "$A1" "$A2"; fi > "$tmp/staleignore/${pkgs[$i]}.log"
 done
-stale_case staleignore "the advisory ignore $A1 matches none of the 13 shipped trees"
+stale_case staleignore "the advisory ignore $A1 matches none of the 14 shipped trees"
 out="$(run_stale staleignore)" || true
 [[ "$out" != *"$A2"* ]] && pass "an ignore one tree matches is not called stale" || fail "$A2 called stale" "$out"
 # A tree with no output at all can't count as using anything.
@@ -219,7 +219,7 @@ stale_case missing "no cargo-deny output for ${pkgs[5]}"
 # The warnings in colour are still read.
 mkdir -p "$tmp/colour"
 for p in "${pkgs[@]}"; do unused_log alpha "$A2" | sed $'s/crate = /\e[1mcrate\e[0m = /; s/{ id = /{ \e[1mid\e[0m = /' > "$tmp/colour/$p.log"; done
-stale_case colour 'exception for "alpha" is unused in all 13 shipped trees'
+stale_case colour 'exception for "alpha" is unused in all 14 shipped trees'
 out="$(run_stale colour)" || true
 [[ "$out" == *"advisory ignore $A2 matches none"* ]] && pass "a coloured ignore warning is read" || fail "coloured ignore" "$out"
 

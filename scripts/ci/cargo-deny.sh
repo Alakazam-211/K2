@@ -88,6 +88,7 @@ SHIPPED=(
     "crates/k2-app-engine:k2-app-engine"
     "crates/k5-cli:k5-cli"
     "crates/k2-signer:k2-signer"
+    "crates/k5-handover:k5-handover"
 )
 
 # The K2-owned trees with their own Cargo.lock, as <lock dir>[|<copy dir>]:

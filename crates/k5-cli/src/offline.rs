@@ -920,6 +920,31 @@ mod tests {
             Some(format!("{a}//git"))
         );
     }
+
+    /// The shell's home in each brand: brand k2's `${HOME}/.k2` (`.k2so`
+    /// when there is no `.k2` folder); every other brand's the home this
+    /// binary resolves over `$HOME` (brand k5: `~/.k5` on a fresh machine,
+    /// `~/.k2` after a move), which its shell takes too.
+    #[cfg(unix)]
+    #[test]
+    fn the_shell_s_home_is_the_brand_s() {
+        let user = scratch("shell-home");
+        let brand = k2_client::paths::k2_home_from(None, || Some(user.clone()))
+            .expect("the home rule")
+            .expect("a user home");
+        let got = shell_k2_home(&Env::of(&[("HOME", user.to_str().unwrap())]));
+        if cfg!(k2_bridge_serve) {
+            assert_eq!(got, Some(user.join(".k2so")), "no .k2 folder: .k2so");
+            std::fs::create_dir_all(user.join(".k2")).unwrap();
+            let got = shell_k2_home(&Env::of(&[("HOME", user.to_str().unwrap())]));
+            assert_eq!(got, Some(user.join(".k2")));
+        } else {
+            assert_eq!(got, Some(brand));
+            if cfg!(k2_bridge_receive) {
+                assert_eq!(got, Some(user.join(".k5")), "a fresh K5 machine");
+            }
+        }
+    }
 }
 
 #[cfg(all(test, windows))]
@@ -949,31 +974,6 @@ mod windows_tests {
                 .iter()
                 .map(|(k, v)| (OsString::from(k), v.to_os_string()))
                 .collect(),
-        }
-    }
-
-    /// The shell's home in each brand: brand k2's `${HOME}/.k2` (`.k2so`
-    /// when there is no `.k2` folder); every other brand's the home this
-    /// binary resolves over `$HOME` (brand k5: `~/.k5` on a fresh machine,
-    /// `~/.k2` after a move), which its shell takes too.
-    #[cfg(unix)]
-    #[test]
-    fn the_shell_s_home_is_the_brand_s() {
-        let user = scratch("shell-home");
-        let brand = k2_client::paths::k2_home_from(None, || Some(user.clone()))
-            .expect("the home rule")
-            .expect("a user home");
-        let got = shell_k2_home(&Env::of(&[("HOME", user.to_str().unwrap())]));
-        if cfg!(k2_bridge_serve) {
-            assert_eq!(got, Some(user.join(".k2so")), "no .k2 folder: .k2so");
-            std::fs::create_dir_all(user.join(".k2")).unwrap();
-            let got = shell_k2_home(&Env::of(&[("HOME", user.to_str().unwrap())]));
-            assert_eq!(got, Some(user.join(".k2")));
-        } else {
-            assert_eq!(got, Some(brand));
-            if cfg!(k2_bridge_receive) {
-                assert_eq!(got, Some(user.join(".k5")), "a fresh K5 machine");
-            }
         }
     }
 

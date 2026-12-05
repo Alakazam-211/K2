@@ -283,19 +283,75 @@ fn t36_t43_the_app_mode_refusals() {
     }
 }
 
-/// T43b: the state-5 cleanup has no secret; it runs checks 2-5 only once
-/// the person confirmed (the binary asks before it calls these).
+/// T43b and Rosson 12-05: the state-5 cleanup has no secret and asks
+/// nobody; the arrival checks alone decide. When K5's arrival isn't
+/// confirmed (a switch still pending, K2's key still opening the vault, no
+/// `stored` import record, no K5 marker) it deletes nothing and says so in
+/// plain words; once everything arrived it deletes.
 #[cfg(unix)]
 #[test]
-fn t43b_the_state5_cleanup_still_needs_the_other_checks() {
+fn t43b_the_automatic_cleanup_deletes_nothing_until_arrival_is_confirmed() {
+    let not_rekeyed = Probe(VaultHeader { vault_id: VAULT_ID.into(), gen: 6, a_k2_key_opens_it: true });
+    // The vault mode.
     let home = switched_home();
     let kc = k2_keychain();
+    let before = kc.len();
     std::fs::write(home.join(".k5").join(PENDING_FILE), b"x").unwrap();
-    let out = run_vault(&ctx(&kc, &home), &rewrapped(), &Proof::PersonConfirmed);
-    assert_eq!(out.reason.as_deref(), Some("pending"));
+    let pending = run_vault(&ctx(&kc, &home), &rewrapped(), &Proof::ArrivalChecked);
     std::fs::remove_file(home.join(".k5").join(PENDING_FILE)).unwrap();
-    let out = run_vault(&ctx(&kc, &home), &rewrapped(), &Proof::PersonConfirmed);
-    assert_eq!(out.result, "ok", "{out:?}");
+    let old_key = run_vault(&ctx(&kc, &home), &not_rekeyed, &Proof::ArrivalChecked);
+    for out in [&pending, &old_key] {
+        assert_eq!(out.result, "refused", "{out:?}");
+        assert!(out.deleted.is_empty());
+        assert!(plain_words(out).is_some_and(|w| w.contains("nothing was removed")), "{out:?}");
+    }
+    assert_eq!(pending.reason.as_deref(), Some("pending"));
+    assert_eq!(old_key.reason.as_deref(), Some("vault-check"));
+    assert_eq!(kc.len(), before, "nothing deleted");
+    let done = run_vault(&ctx(&kc, &home), &rewrapped(), &Proof::ArrivalChecked);
+    assert_eq!(done.result, "ok", "{done:?}");
+    assert_eq!(plain_words(&done), None);
+    assert!(!kc.has(vault_service(), "kek"));
+    // The app mode: no `stored` record, or no K5 marker, deletes nothing.
+    let home = switched_home();
+    let kc = k2_keychain();
+    let before = kc.len();
+    let record = home.join(".k5").join(APP_STATE_DIR).join(IMPORT_RECORD);
+    std::fs::write(&record, br#"{"v":1,"result":"received"}"#).unwrap();
+    let not_stored = run_app(&ctx(&kc, &home), &Proof::ArrivalChecked);
+    std::fs::write(&record, br#"{"v":1,"result":"stored"}"#).unwrap();
+    std::fs::remove_file(home.join(".k5").join("takeover.json")).unwrap();
+    let no_marker = run_app(&ctx(&kc, &home), &Proof::ArrivalChecked);
+    for out in [&not_stored, &no_marker] {
+        assert_eq!(out.result, "refused", "{out:?}");
+        assert!(out.deleted.is_empty());
+        assert!(plain_words(out).is_some());
+    }
+    assert_eq!(kc.len(), before, "nothing deleted");
+}
+
+/// Rosson 12-05: the cleanup is automatic, with no person step anywhere
+/// on its path: not in the retire code, not in K2's daemon's retire mode,
+/// not in K2's app's cleanup or its headless app mode.
+#[test]
+fn the_cleanup_asks_nobody() {
+    let retire = include_str!("retire.rs");
+    let daemon = include_str!("../../../k2-daemon/src/k5_handover/retire_mode.rs");
+    let app = include_str!("../../../../src-tauri/src/commands/k5_bridge.rs");
+    let body = |src: &'static str, start: &str| -> &'static str {
+        let b = &src[src.find(start).unwrap_or_else(|| panic!("{start}"))..];
+        &b[..b.find("\n}\n").expect("its end")]
+    };
+    for (name, src) in [
+        ("retire.rs", retire),
+        ("retire_mode.rs", daemon),
+        ("cleanup_now", body(app, "fn cleanup_now()")),
+        ("app_retire", body(app, "fn app_retire(")),
+    ] {
+        for ask in ["local_auth", "person::confirm", "person_confirm", "windows_presence", "check_login_password", "PersonConfirmed"] {
+            assert!(!src.contains(ask), "{name} asks the person ({ask})");
+        }
+    }
 }
 
 /// T43: the secret comes on stdin only, exactly 32 bytes; anything in argv

@@ -203,5 +203,42 @@ bite "r2 N3: a stat error is no takeover" "$D" \
     "        Err(e) if pending.is_pending() => return Gate::Stop(e)," "        Err(_) if pending.is_pending() => return Gate::NoTakeover," \
     k2-daemon --lib -- n3_only_a_readable_commit_counts_and_a_stat_error_stops
 
+# Rosson 12-05: one confirm, an automatic cleanup, a password on every system.
+R1205=crates/k2-client/src/k5_bridge
+bite "1205: the Linux switch runs unconfirmed" crates/k2-client/src/takeover/entry.rs \
+    "    check(password).map_err(|_| NOT_CONFIRMED.to_string())?;" "    let _ = check;" \
+    k2-client --lib -- the_linux_switch_is_confirmed_once_with_the_login_password
+bite "1205: the app's Linux start skips the confirm" src-tauri/src/commands/k5_takeover.rs \
+    "    let report = k2_client::takeover::entry::confirmed(password, &k2_client::k5_bridge::person::check_login_password, || {
+        k2_client::takeover::entry::run_on_linux(&ctx, &unit)
+    })?;" "    let _ = password;
+    let report = k2_client::takeover::entry::run_on_linux(&ctx, &unit);" \
+    k2-client --lib -- the_apps_linux_start_confirms_before_the_engine
+bite "1205: Windows Hello only" "$R1205/person.rs" \
+    "        HelloAnswer::NotSetUp | HelloAnswer::Closed => WindowsStep::AskPassword," "        HelloAnswer::NotSetUp => WindowsStep::AskPassword,
+        HelloAnswer::Closed => WindowsStep::Declined," \
+    k2-client --lib -- windows_offers_the_password_whenever_hello_isnt_the_answer
+bite "1205: the Linux password reaches the helper without its NUL" "$R1205/person.rs" \
+    "stdin.write_all(password).and_then(|_| stdin.write_all(&[0]))" "stdin.write_all(password)" \
+    k2-client --lib -- the_login_password_goes_to_the_helper_as_pam_sends_it
+bite "1205: K5's cleanup says nothing when it couldn't" "$R1205/import_record.rs" \
+    "    if rec.k2_copies != copies::LEFT {
+        return None;" "    if true {
+        return None;" \
+    k2-client --lib -- rosson_1205_the_cleanup_asks_nobody_and_says_plainly
+K2_BRAND_DIR="$PWD/brand/k2" bite "1205: K2's daemon asks before the cleanup" crates/k2-daemon/src/k5_handover/retire_mode.rs \
+    "    if confirm_here {
+        return run_vault(&ctx, &Probe, &Proof::ArrivalChecked);" "    if confirm_here {
+        let _ = crate::vault::local_auth::confirm(\"x\");
+        return run_vault(&ctx, &Probe, &Proof::ArrivalChecked);" \
+    k2-client --lib -- the_cleanup_asks_nobody
+K2_BRAND_DIR="$PWD/brand/k2" bite "1205: the automatic cleanup skips the vault check" "$R1205/retire.rs" \
+    "    check_marker(ctx, home)?;
+    check_vault(ctx, probe, home)?;" "    check_marker(ctx, home)?;" \
+    k2-client --lib -- t43b_the_automatic_cleanup_deletes_nothing_until_arrival_is_confirmed
+K2_BRAND_DIR="$PWD/brand/k2" bite "1205: Windows' prompt drops the password" crates/k2-daemon/src/vault/windows_presence.rs \
+    "                WindowsStep::AskPassword => credentials(reason)," "                WindowsStep::AskPassword => Answer::Declined(\"no\".into())," \
+    k2-daemon --lib -- rosson_1205_confirm_the_switch_is_the_one_prompt
+
 echo "k5-takeover-bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

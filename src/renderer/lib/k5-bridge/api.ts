@@ -169,8 +169,18 @@ export function moveBackToK2(password: string | null): Promise<MoveBackResult> {
   return invoke<MoveBackResult>('k5_bridge_move_back', { password })
 }
 
-export function cleanupK2Items(): Promise<unknown> {
-  return invoke<unknown>('k5_bridge_cleanup')
+/** What the cleanup did: each mode's one JSON line, and `plain`, what
+ *  stayed and why in plain words (null: K2's copies are gone). */
+export interface CleanupDone {
+  appItems: string
+  vaultKeys: string
+  plain: string | null
+}
+
+/** The state-5 cleanup (Rosson 12-05): no person step; K5's arrival
+ *  checks decide, and a check that fails removes nothing. */
+export function cleanupK2Items(): Promise<CleanupDone> {
+  return invoke<CleanupDone>('k5_bridge_cleanup')
 }
 
 export function hasTouchId(): Promise<boolean> {

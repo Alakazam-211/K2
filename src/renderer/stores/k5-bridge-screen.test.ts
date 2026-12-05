@@ -165,9 +165,49 @@ describe('Restore K2 (Steward V3: every refusing screen, every system)', () => {
 })
 
 describe('5: moved', () => {
+  const MOVED: BridgeStatus = { mode: 'moved', pending: null, moved: { byVersion: '0.47.0' }, cleanup: { itemsLeft: true } }
+
   it('knows whether K5 moved this K2 to the Trash', async () => {
-    await useK5BridgeScreenStore.getState().load({ mode: 'moved', pending: null, moved: { byVersion: '0.47.0' }, cleanup: { itemsLeft: true } })
+    onInvoke = (cmd) => {
+      if (cmd === 'k5_bridge_k2_in_trash') return true
+      if (cmd === 'k5_bridge_cleanup') return { appItems: '{}', vaultKeys: '', plain: null }
+      if (cmd === 'k5_bridge_status') return { ...MOVED, cleanup: { itemsLeft: false } }
+      throw new Error(`unexpected invoke ${cmd}`)
+    }
+    await useK5BridgeScreenStore.getState().load(MOVED)
     expect(useK5BridgeScreenStore.getState().inTrash).toBe(true)
+  })
+
+  it('Rosson 12-05: K2\'s old copies are removed by themselves, once, with no person step', async () => {
+    onInvoke = (cmd) => {
+      if (cmd === 'k5_bridge_k2_in_trash') return false
+      if (cmd === 'k5_bridge_cleanup') return { appItems: '{}', vaultKeys: '', plain: null }
+      if (cmd === 'k5_bridge_status') return { ...MOVED, cleanup: { itemsLeft: false } }
+      throw new Error(`unexpected invoke ${cmd}`)
+    }
+    await useK5BridgeScreenStore.getState().load(MOVED)
+    expect(cmds().filter((c) => c === 'k5_bridge_cleanup')).toHaveLength(1)
+    // Nothing that asks the person ran (the screen has no prompt command
+    // for the cleanup; Restore and Move back are the only ones).
+    expect(cmds().some((c) => c === 'k5_bridge_restore' || c === 'k5_bridge_move_back')).toBe(false)
+    expect(useK5BridgeScreenStore.getState().cleanupNote).toBe(null)
+    // A later load in the same window doesn't run it again.
+    await useK5BridgeScreenStore.getState().load(MOVED)
+    expect(cmds().filter((c) => c === 'k5_bridge_cleanup')).toHaveLength(1)
+  })
+
+  it('a cleanup whose arrival check fails removes nothing and says so plainly', async () => {
+    const plain = 'K2’s old copies of your sign-ins and vault key are still on this Mac. K5 couldn’t confirm that everything arrived, so nothing was removed.'
+    onInvoke = (cmd) => {
+      if (cmd === 'k5_bridge_k2_in_trash') return false
+      if (cmd === 'k5_bridge_cleanup') return { appItems: '{"result":"refused"}', vaultKeys: '', plain }
+      if (cmd === 'k5_bridge_status') return MOVED
+      throw new Error(`unexpected invoke ${cmd}`)
+    }
+    await useK5BridgeScreenStore.getState().load(MOVED)
+    expect(useK5BridgeScreenStore.getState().cleanupNote).toBe(plain)
+    expect(useK5BridgeScreenStore.getState().phase).toBe('idle')
+    expect(cmds().filter((c) => c === 'k5_bridge_cleanup')).toHaveLength(1)
   })
 })
 

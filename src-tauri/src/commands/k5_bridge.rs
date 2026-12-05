@@ -58,7 +58,7 @@ pub fn headless_mode(args: &[String]) -> Option<i32> {
 
 #[cfg(target_os = "macos")]
 fn app_retire(args: &[String]) -> retire::Outcome {
-    use k2_client::k5_bridge::mac::{code::MacCode, keychain::MacKeychain, person};
+    use k2_client::k5_bridge::mac::{code::MacCode, keychain::MacKeychain};
     let mode = &APP_MODE_ARG[2..];
     let confirm_here = match retire::parse_args(args, APP_MODE_ARG) {
         Ok(c) => c,
@@ -66,10 +66,9 @@ fn app_retire(args: &[String]) -> retire::Outcome {
     };
     let ctx = retire::Ctx { keychain: &MacKeychain, code: &MacCode, real_home: real_user_home() };
     if confirm_here {
-        if let Err(why) = person::confirm(retire::STATE5_REASON) {
-            return retire::Outcome::refused(mode, retire::Refused { code: "local-auth-cancelled", detail: why });
-        }
-        return retire::run_app(&ctx, &retire::Proof::PersonConfirmed);
+        // The state-5 cleanup: the arrival checks decide; nobody is asked
+        // (Rosson 12-05).
+        return retire::run_app(&ctx, &retire::Proof::ArrivalChecked);
     }
     let secret = retire::read_secret(&mut std::io::stdin().lock());
     retire::run_app(&ctx, &retire::Proof::Secret(secret.as_deref()))
@@ -431,7 +430,7 @@ fn move_back_now(password: Option<&[u8]>) -> Result<String, String> {
     Ok(v.get("code").and_then(|c| c.as_str()).unwrap_or("moved-back").to_string())
 }
 
-/// The person's step for `id` (`restore`, `cleanup`), with its fixed words.
+/// The person's step for `id` (`restore`), with its fixed words.
 #[cfg(target_os = "macos")]
 fn person_confirm(id: &str, _password: Option<&[u8]>) -> Result<(), String> {
     let words = k2_client::k5_bridge::person::reason(id).ok_or("unknown person check")?;
@@ -465,18 +464,22 @@ fn person_confirm(_id: &str, _password: Option<&[u8]>) -> Result<(), String> {
     Err("no person check on this system".into())
 }
 
-/// What the state-5 cleanup did.
+/// What the state-5 cleanup did. `plain`: what stayed and why, in plain
+/// words (`None`: K2's copies are gone).
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct CleanupDone {
     pub app_items: String,
     pub vault_keys: String,
+    pub plain: Option<String>,
 }
 
-/// The state-5 cleanup (PRD 7.4, v2.1): K2's old copies, removed only
-/// after the person confirms. The app removes its own items (it asks the
-/// person itself); the vault's key items belong to K2's daemon binary,
-/// which asks the person itself before it removes them.
+/// The state-5 cleanup (PRD 7.4, v2.1; Rosson 12-05): K2's old copies,
+/// removed by themselves once K5's arrival checks pass, with no person
+/// step. The screen runs it as soon as it finds K2's copies left. The app
+/// removes its own items; the vault's key items belong to K2's daemon
+/// binary (`--retire-k2-vault-keys --confirm-here`, the same checks, no
+/// prompt). A check that fails removes nothing, and `plain` says so.
 #[tauri::command]
 pub async fn k5_bridge_cleanup() -> Result<CleanupDone, String> {
     tokio::task::spawn_blocking(cleanup_now).await.map_err(|e| e.to_string())?
@@ -485,18 +488,31 @@ pub async fn k5_bridge_cleanup() -> Result<CleanupDone, String> {
 #[cfg(target_os = "macos")]
 fn cleanup_now() -> Result<CleanupDone, String> {
     use k2_client::k5_bridge::mac::{code::MacCode, keychain::MacKeychain};
-    person_confirm("cleanup", None)?;
     let ctx = retire::Ctx { keychain: &MacKeychain, code: &MacCode, real_home: real_user_home() };
-    let app = retire::run_app(&ctx, &retire::Proof::PersonConfirmed);
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let daemon = k2_client::daemon_lifecycle::bundled_daemon_path(&exe).ok_or("K2's daemon isn't in this app")?;
-    let out = k2_client::bg_proc::command(daemon)
-        .args([retire::VAULT_MODE_ARG, retire::CONFIRM_HERE_ARG])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(|e| format!("couldn't run K2's daemon ({e})"))?;
-    let vault = String::from_utf8_lossy(&out.stdout).lines().last().unwrap_or("").to_string();
-    Ok(CleanupDone { app_items: app.json_line(), vault_keys: vault })
+    let app = retire::run_app(&ctx, &retire::Proof::ArrivalChecked);
+    // The vault's key items: only when K2's are still here (K2's daemon
+    // binary, which made them, removes them under the same checks).
+    use k2_client::k5_bridge::keychain::Keychain;
+    let vault_left = MacKeychain.accounts(retire::vault_service()).is_ok_and(|a| !a.is_empty());
+    let (vault, vault_ok) = if vault_left {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let daemon = k2_client::daemon_lifecycle::bundled_daemon_path(&exe).ok_or("K2's daemon isn't in this app")?;
+        let out = k2_client::bg_proc::command(daemon)
+            .args([retire::VAULT_MODE_ARG, retire::CONFIRM_HERE_ARG])
+            .stdin(std::process::Stdio::null())
+            .output()
+            .map_err(|e| format!("couldn't run K2's daemon ({e})"))?;
+        let line = String::from_utf8_lossy(&out.stdout).lines().last().unwrap_or("").to_string();
+        let ok = serde_json::from_str::<serde_json::Value>(&line).ok().and_then(|v| v.get("result").and_then(|r| r.as_str()).map(|r| r == "ok")).unwrap_or(false);
+        (line, ok)
+    } else {
+        (String::new(), true)
+    };
+    // Plain words: the app mode's own outcome, else the vault mode's.
+    let plain = retire::plain_words(&app).or_else(|| {
+        (!vault_ok).then(|| "K2\u{2019}s old vault key is still on this Mac. K5 couldn\u{2019}t confirm that everything arrived, so it wasn\u{2019}t removed.".to_string())
+    });
+    Ok(CleanupDone { app_items: app.json_line(), vault_keys: vault, plain })
 }
 
 #[cfg(not(target_os = "macos"))]
@@ -578,6 +594,5 @@ mod tests {
     #[test]
     fn the_reasons_start_with_a_verb() {
         assert!(RESTORE_REASON.starts_with("cancel "));
-        assert!(retire::STATE5_REASON.starts_with("remove "));
     }
 }

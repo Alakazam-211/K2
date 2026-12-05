@@ -5,8 +5,10 @@
  * no daemon (`src-tauri` `boot_mode`), so everything here is a Tauri
  * command; nothing asks a server.
  *
- * - 5: [Open K5]; when K2's old copies are still on this Mac, [Remove them]
- *   behind the person's step (`k5_bridge_cleanup`).
+ * - 5: [Open K5]; when K2's old copies are still on this Mac, the screen
+ *   removes them by itself, once per window (`k5_bridge_cleanup`; Rosson
+ *   12-05: no person step, K5's arrival checks decide). When a check fails
+ *   nothing is removed and the screen says so plainly, with [Try again].
  * - 5′ "K5 is finishing the switch" (K5 holds `daemon.lock`): [Open K5]
  *   only, never Restore.
  * - 5′ interrupted: [Open K5] when K5 is installed, else [Download K5],
@@ -58,6 +60,8 @@ interface ScreenState {
   secondConfirm: boolean
   /** Why the last Restore or Move back changed nothing (shown as is). */
   restoreError: string | null
+  /** What the last cleanup left and why, in plain words (null: none). */
+  cleanupNote: string | null
   load: (status: BridgeStatus) => Promise<void>
   open: () => Promise<void>
   download: () => Promise<void>
@@ -106,6 +110,9 @@ export function setReloadForTests(fn: () => void): void {
   reload = fn
 }
 let downloadTry = 0
+/** The automatic cleanup runs once per window (its own reload of the
+ *  status must not start it again). */
+let autoCleanupRan = false
 
 export const useK5BridgeScreenStore = create<ScreenState>((set, get) => ({
   status: null,
@@ -117,6 +124,7 @@ export const useK5BridgeScreenStore = create<ScreenState>((set, get) => ({
   askingFor: null,
   secondConfirm: false,
   restoreError: null,
+  cleanupNote: null,
 
   load: async (status) => {
     set({ status })
@@ -135,6 +143,12 @@ export const useK5BridgeScreenStore = create<ScreenState>((set, get) => ({
         set({ inTrash: await k2InTrash() })
       } catch {
         set({ inTrash: false })
+      }
+      // K2's old copies: removed by themselves once K5's arrival checks
+      // pass, with no person step (Rosson 12-05).
+      if (status.cleanup?.itemsLeft && !autoCleanupRan) {
+        autoCleanupRan = true
+        await get().cleanup()
       }
     }
   },
@@ -256,11 +270,12 @@ export const useK5BridgeScreenStore = create<ScreenState>((set, get) => ({
 
   cleanup: async () => {
     if (get().phase !== 'idle') return
-    set({ phase: 'cleaning' })
+    set({ phase: 'cleaning', cleanupNote: null })
     try {
-      await cleanupK2Items()
-    } catch {
-      /* cancelled: the row stays, nothing removed */
+      const done = await cleanupK2Items()
+      set({ cleanupNote: done?.plain ?? null })
+    } catch (e) {
+      set({ cleanupNote: typeof e === 'string' && e.trim() ? e : W.cleanupLine })
     }
     try {
       await get().load(await bridgeStatus())
@@ -303,5 +318,7 @@ export function __resetK5BridgeScreenForTests(): void {
     askingFor: null,
     secondConfirm: false,
     restoreError: null,
+    cleanupNote: null,
   })
+  autoCleanupRan = false
 }

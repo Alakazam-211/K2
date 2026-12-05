@@ -23,8 +23,12 @@
 //! 5. no switch is pending.
 //!
 //! Anything missing or wrong deletes nothing. The state-5 cleanup (no
-//! secret) runs checks 2–5 only after the person confirms at this computer.
-//! Each mode prints one JSON line: names and counts, never values.
+//! secret; K2's app runs it by itself when it finds K2's copies left on a
+//! computer K5 owns) runs checks 2–5, which prove K5 has everything, and
+//! asks nobody (Rosson 12-05: the cleanup is automatic once K5 confirmed
+//! everything arrived, never a second prompt). Each mode prints one JSON
+//! line: names and counts, never values; [`plain_words`] says a refusal
+//! plainly.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -40,8 +44,8 @@ use super::secret_buf::SecretBuf;
 pub const VAULT_MODE_ARG: &str = "--retire-k2-vault-keys";
 /// The app binary's mode.
 pub const APP_MODE_ARG: &str = "--retire-k2-app-items";
-/// The state-5 cleanup: the mode without a secret, after the person
-/// confirms at this computer (the binary asks itself).
+/// The state-5 cleanup: the mode without a secret; checks 2–5 decide, and
+/// nobody is asked (Rosson 12-05). The flag keeps its 0.46.20 spelling.
 pub const CONFIRM_HERE_ARG: &str = "--confirm-here";
 
 /// The retire secret's length.
@@ -57,10 +61,6 @@ pub const VAULT_ACCOUNTS: [&str; 4] = ["kek", "kek.next", "kek.backup", "anchor"
 /// The app set's services (brand k2's names), in delete order.
 pub const APP_SERVICES: [&str; 4] =
     ["dev.k2.connect.host-token", "dev.k2.connect.host-password", "dev.k2.voice.device", "dev.k2.connect.account"];
-
-/// The person check's words for the state-5 cleanup (K2 Design: macOS
-/// shows "<app> is trying to <reason>", so it starts with a verb).
-pub const STATE5_REASON: &str = "remove K2\u{2019}s old copies of your sign-ins and vault key from this Mac";
 
 /// K2's vault service by this build's brand (`dev.k2.vault`).
 pub fn vault_service() -> &'static str {
@@ -166,6 +166,20 @@ impl Outcome {
     }
 }
 
+/// A cleanup's outcome in plain words for the screen: `None` when it
+/// removed K2's copies (or there were none left); otherwise what stayed and
+/// why, with nothing deleted on a refusal.
+pub fn plain_words(o: &Outcome) -> Option<String> {
+    match o.result {
+        "ok" => None,
+        "refused" => Some(match o.reason.as_deref() {
+            Some("not-on-this-system") => "There's nothing of K2's to remove on this computer.".to_string(),
+            _ => "K2\u{2019}s old copies of your sign-ins and vault key are still on this Mac. K5 couldn\u{2019}t confirm that everything arrived, so nothing was removed.".to_string(),
+        }),
+        _ => Some("Some of K2\u{2019}s old copies couldn\u{2019}t be removed. Nothing K5 needs was touched; open K2 again to try again.".to_string()),
+    }
+}
+
 /// What the checks need.
 pub struct Ctx<'a> {
     pub keychain: &'a dyn Keychain,
@@ -174,12 +188,13 @@ pub struct Ctx<'a> {
     pub real_home: Option<PathBuf>,
 }
 
-/// How the person or K5 vouched for this run.
+/// What vouches for this run.
 pub enum Proof<'a> {
     /// The retire secret from stdin (`None` when stdin gave none).
     Secret(Option<&'a [u8; SECRET_LEN]>),
-    /// The state-5 cleanup: the person confirmed at this computer.
-    PersonConfirmed,
+    /// The state-5 cleanup: no secret; the arrival checks (2–5) alone
+    /// decide, with no person step (Rosson 12-05).
+    ArrivalChecked,
 }
 
 /// The argv rule: the mode's flag, and nothing else but

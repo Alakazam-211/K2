@@ -287,3 +287,33 @@ fn an_earlier_switchs_lines_dont_count() {
     run(&home, &f).unwrap();
     assert_eq!(*f.rekeys.lock().unwrap(), 1, "this switch's key is re-keyed");
 }
+
+/// Rosson 12-05: K5's cleanup of K2's old copies asks nobody. It runs
+/// only once K5 confirmed everything arrived (the re-key in the vault's
+/// own chain, then `stored`: see `t42_` and `a_refused_chain_read_`), and
+/// when K2's checks refuse, nothing is deleted and K5 says so plainly.
+#[test]
+fn rosson_1205_the_cleanup_asks_nobody_and_says_plainly_when_it_couldnt() {
+    let src = include_str!("after_commit.rs");
+    for ask in ["local_auth", "person::", "windows_presence", "check_login_password", "confirm("] {
+        assert!(!src.contains(ask), "K5's cleanup asks the person ({ask})");
+    }
+    let home = k5_home();
+    import_record::write(&home, &received(true)).unwrap();
+    let f = Fake { committed: true, k2: k2(), secret: Some([7; 32]), ..Default::default() };
+    f.answer.lock().unwrap().push(("--retire-k2-vault-keys".into(), "refused"));
+    let rec = run(&home, &f).unwrap().unwrap();
+    assert_eq!(rec.k2_copies, "left");
+    let notice = import_record::copies_notice(&rec).expect("K5 says so");
+    assert!(notice.contains("nothing was removed"), "{notice}");
+    f.answer.lock().unwrap().clear();
+    let rec = run(&home, &f).unwrap().unwrap();
+    assert_eq!(rec.k2_copies, "removed");
+    assert_eq!(import_record::copies_notice(&rec), None, "nothing to say once they're gone");
+    // K2.app gone before K5 could run its retire modes: said plainly too.
+    let home = k5_home();
+    import_record::write(&home, &received(true)).unwrap();
+    let f = Fake { committed: true, secret: Some([7; 32]), ..Default::default() };
+    let rec = run(&home, &f).unwrap().unwrap();
+    assert!(import_record::copies_notice(&rec).is_some_and(|n| n.contains("K2 was removed")));
+}

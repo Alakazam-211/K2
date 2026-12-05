@@ -2,7 +2,8 @@
 //! steps (see `vault_routes::presence`).
 //!
 //! Windows Hello (`UserConsentVerifier`, its prompt over the window in
-//! front). When Hello isn't set up on this PC, Windows' own credential
+//! front). When Hello isn't set up on this PC, or the person closes its
+//! prompt (Rosson 12-05: Hello OR the password), Windows' own credential
 //! prompt for the signed-in user (`CredUIPromptForWindowsCredentialsW`):
 //! the answer is checked with `LogonUserW` and must be this process's own
 //! user. Blocks the calling worker thread until the person answers (or 120 s
@@ -43,7 +44,9 @@ pub enum Answer {
 }
 
 /// Ask the person at this PC to approve `reason`: Windows Hello, else the
-/// signed-in user's own Windows credentials.
+/// signed-in user's own Windows credentials (the password). Closing
+/// Hello's prompt also offers the password (Rosson 12-05), so the person
+/// always has a password option.
 pub fn confirm(reason: &str) -> Answer {
     match hello_available() {
         Ok(true) => hello(reason),
@@ -72,11 +75,26 @@ fn hello(reason: &str) -> Answer {
         let _ = tx.send(waiting.join());
     });
     match rx.recv_timeout(WAIT) {
-        Ok(Ok(r)) if r == UserConsentVerificationResult::Verified => Answer::Approved,
-        Ok(Ok(r)) if r == UserConsentVerificationResult::DeviceNotPresent || r == UserConsentVerificationResult::NotConfiguredForUser => {
-            credentials(reason)
+        // Rosson 12-05: Windows Hello OR the Windows password. Hello not
+        // set up, or its prompt closed, goes to the password prompt
+        // (`person::windows_step`, tested on every system).
+        Ok(Ok(r)) => {
+            use k2_core::k5_bridge::person::{windows_step, HelloAnswer, WindowsStep};
+            let hello = if r == UserConsentVerificationResult::Verified {
+                HelloAnswer::Verified
+            } else if r == UserConsentVerificationResult::DeviceNotPresent || r == UserConsentVerificationResult::NotConfiguredForUser {
+                HelloAnswer::NotSetUp
+            } else if r == UserConsentVerificationResult::Canceled {
+                HelloAnswer::Closed
+            } else {
+                HelloAnswer::Refused
+            };
+            match windows_step(hello) {
+                WindowsStep::Approved => Answer::Approved,
+                WindowsStep::AskPassword => credentials(reason),
+                WindowsStep::Declined => Answer::Declined("not approved".into()),
+            }
         }
-        Ok(Ok(_)) => Answer::Declined("not approved".into()),
         Ok(Err(e)) => Answer::Declined(format!("Windows Hello: {e}")),
         Err(_) => {
             let _ = op.Cancel();

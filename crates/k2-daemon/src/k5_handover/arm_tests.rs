@@ -163,3 +163,32 @@ fn the_reason_starts_with_a_verb_and_names_what_moves() {
         assert!(ARM_REASON.contains(w), "{w}");
     }
 }
+
+/// Rosson 12-05: "Confirm the switch" is the ONE prompt in a normal
+/// switch. An arm the person approves asked exactly once (whether this
+/// system serves or not). The real check offers a password on every
+/// system: macOS's sheet is `deviceOwnerAuthentication` (Touch ID or the
+/// login password, never biometrics only), and Windows goes to its
+/// password prompt when Hello isn't set up or its prompt is closed. Never
+/// the vault password.
+#[test]
+fn rosson_1205_confirm_the_switch_is_the_one_prompt() {
+    let _turn = serial();
+    for serves in [true, false] {
+        let h = home();
+        let person = Answers(Person::Confirmed, Cell::new(0));
+        let (started, audits) = (Cell::new(0), RefCell::new(vec![]));
+        let r = run(&person, &h, serves, &started, &audits);
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        assert_eq!(person.1.get(), 1, "one prompt (serves: {serves})");
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+    let la = include_str!("../vault/local_auth.rs");
+    assert!(la.contains("LAPolicy::DeviceOwnerAuthentication,") && !la.contains("DeviceOwnerAuthenticationWithBiometrics"), "macOS offers the password");
+    let win = include_str!("../vault/windows_presence.rs");
+    assert!(win.contains("WindowsStep::AskPassword => credentials(reason)"), "Windows offers its password");
+    let arm_src = include_str!("arm.rs");
+    let real = &arm_src[arm_src.find("impl PersonCheck for RealPerson").expect("the real check")..];
+    assert!(real.contains("local_auth::ask(") && real.contains("windows_presence::confirm("));
+    assert!(!ARM_REASON.to_lowercase().contains("password"), "the words never ask for the vault password");
+}

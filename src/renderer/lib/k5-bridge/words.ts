@@ -85,7 +85,8 @@ export const W = {
   movedTrashed: `${NEW} has moved ${OLD} to the Trash.`,
   movedKept: `You can remove ${OLD} when no one on this computer uses it.`,
   cleanupLine: `${OLD}’s old copies of your sign-ins and vault key are still on this Mac.`,
-  cleanupButton: 'Remove them',
+  cleanupRunning: 'Removing them…',
+  cleanupRetry: 'Try again',
 
   // State 5′: the interrupted screen.
   interruptedTitle: `The switch to ${NEW} was interrupted`,

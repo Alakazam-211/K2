@@ -34,6 +34,19 @@ describe('K5 adds the servers that came over from K2', () => {
     }
   })
 
+  it('says plainly when K2\'s old copies could not be removed (Rosson 12-05), once per start', async () => {
+    const notes: string[] = []
+    const notify = (m: string) => notes.push(m)
+    const notice = 'K2’s old copies of your sign-ins and vault key are still on this Mac. K5 couldn’t confirm that everything arrived, so nothing was removed.'
+    const b = book()
+    await applyK2Import({ ...b, read: async () => ({ result: 'stored', servers: { list: [] }, copiesNotice: notice }), brand: 'k5', notify })
+    expect(notes).toEqual([notice])
+    await applyK2Import({ ...b, read: async () => ({ result: 'stored', servers: { list: [] } }), brand: 'k5', notify })
+    expect(notes).toEqual([notice])
+    await applyK2Import({ ...b, read: async () => ({ result: 'stored', copiesNotice: notice }), brand: 'k2', notify })
+    expect(notes).toEqual([notice])
+  })
+
   it('adds nothing for a failed record, no record, or another brand', async () => {
     expect(importedHosts({ result: 'failed', servers: { list: [lab] } }, [])).toEqual([])
     expect(importedHosts({ none: { k2Home: true, switchRan: false } }, [])).toEqual([])

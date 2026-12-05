@@ -131,6 +131,7 @@ function Moved({ status }: { status: BridgeStatus }): React.JSX.Element {
   const cleanup = useK5BridgeScreenStore((s) => s.cleanup)
   const phase = useK5BridgeScreenStore((s) => s.phase)
   const inTrash = useK5BridgeScreenStore((s) => s.inTrash)
+  const note = useK5BridgeScreenStore((s) => s.cleanupNote)
   return (
     <>
       <BridgeMarks size={64} />
@@ -144,10 +145,20 @@ function Moved({ status }: { status: BridgeStatus }): React.JSX.Element {
       </p>
       {status.cleanup?.itemsLeft ? (
         <div className="flex items-center gap-3" data-testid="k5-screen-cleanup">
-          <span className={MUTED}>{W.cleanupLine}</span>
-          <Button variant="quiet" disabled={phase !== 'idle'} onClick={() => void cleanup()}>
-            {phase === 'cleaning' ? <Spinner className="h-3 w-3" /> : W.cleanupButton}
-          </Button>
+          {phase === 'cleaning' ? (
+            <span className={MUTED}>
+              <Spinner className="h-3 w-3" /> {W.cleanupRunning}
+            </span>
+          ) : (
+            <>
+              <span className={MUTED} data-testid="k5-screen-cleanup-note">
+                {note ?? W.cleanupLine}
+              </span>
+              <Button variant="quiet" disabled={phase !== 'idle'} onClick={() => void cleanup()}>
+                {W.cleanupRetry}
+              </Button>
+            </>
+          )}
         </div>
       ) : null}
     </>

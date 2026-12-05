@@ -250,6 +250,20 @@ pub mod copies {
     pub const LEFT: &str = "left";
 }
 
+/// Rosson 12-05: the cleanup of K2's old copies runs by itself once K5
+/// confirmed everything arrived; when it couldn't, K5 says so plainly.
+/// `None` while nothing needs saying (not tried yet, removed, or kept for
+/// another account).
+pub fn copies_notice(rec: &ImportRecord) -> Option<&'static str> {
+    if rec.k2_copies != copies::LEFT {
+        return None;
+    }
+    if rec.retires.is_empty() {
+        return Some("K2\u{2019}s old copies of your sign-ins are still on this Mac: K2 was removed before K5 could clear them. K5 has its own copies and doesn\u{2019}t use them.");
+    }
+    Some("K2\u{2019}s old copies of your sign-ins and vault key are still on this Mac. K5 couldn\u{2019}t confirm that everything arrived, so nothing was removed. K5 tries again each time it starts while K2 is here.")
+}
+
 fn host_label(origin: &str) -> String {
     let rest = origin.split_once("://").map(|(_, r)| r).unwrap_or(origin);
     let host = rest.rsplit_once(':').map(|(h, _)| h).unwrap_or(rest);

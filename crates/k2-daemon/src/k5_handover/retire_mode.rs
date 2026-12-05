@@ -5,10 +5,11 @@
 //! - With the retire secret on stdin (K5 runs it after the commit): the
 //!   checks in `k5_bridge::retire` (the secret against `k5-retire`, the real
 //!   home, K5's marker and owner, the vault re-keyed by K5, nothing pending).
-//! - With `--confirm-here` (the state-5 cleanup K2's app starts when it
-//!   finds the items still there): this binary asks the person at the Mac
-//!   itself (Touch ID or the login password) and runs the other checks.
-//!   Without that answer it removes nothing.
+//! - With `--confirm-here` (the state-5 cleanup K2's app starts by itself
+//!   when it finds the items still there): the other checks, which prove K5
+//!   has everything, and no person step (Rosson 12-05: the cleanup is
+//!   automatic once K5 confirmed everything arrived). Any check failing
+//!   removes nothing.
 //!
 //! On Windows and Linux no copy of the vault key was ever made, so there is
 //! nothing to retire: the mode refuses.
@@ -31,7 +32,7 @@ fn outcome(args: &[String]) -> Outcome {
     use k2_core::k5_bridge::mac::code::MacCode;
     use k2_core::k5_bridge::mac::keychain::MacKeychain;
     use k2_core::k5_bridge::real_home::real_user_home;
-    use k2_core::k5_bridge::retire::{read_secret, run_vault, Ctx, Proof, VaultHeader, VaultProbe, STATE5_REASON};
+    use k2_core::k5_bridge::retire::{read_secret, run_vault, Ctx, Proof, VaultHeader, VaultProbe};
 
     struct Probe;
     impl VaultProbe for Probe {
@@ -47,10 +48,7 @@ fn outcome(args: &[String]) -> Outcome {
     };
     let ctx = Ctx { keychain: &MacKeychain, code: &MacCode, real_home: real_user_home() };
     if confirm_here {
-        if let Err(why) = crate::vault::local_auth::confirm(STATE5_REASON) {
-            return refused("local-auth-cancelled", &why);
-        }
-        return run_vault(&ctx, &Probe, &Proof::PersonConfirmed);
+        return run_vault(&ctx, &Probe, &Proof::ArrivalChecked);
     }
     let secret = read_secret(&mut std::io::stdin().lock());
     run_vault(&ctx, &Probe, &Proof::Secret(secret.as_deref()))

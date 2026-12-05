@@ -5,7 +5,7 @@
 const OFF: &str = "not in this build";
 
 #[tauri::command]
-pub async fn k5_takeover_start() -> Result<(), String> {
+pub async fn k5_takeover_start(_password: Option<String>) -> Result<(), String> {
     Err(OFF.into())
 }
 

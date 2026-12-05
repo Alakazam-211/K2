@@ -221,7 +221,25 @@ pub fn trash_when_retired(ctx: &FirstLaunch<'_>) -> Option<Result<String, String
 /// The Linux AppImage's takeover, started by the person's click in K5
 /// after the download (runbook 4.3, E2). K2's daemon is the
 /// `k2-daemon.service` user unit; K5's is `unit` (written by the plan).
-/// No serve: on Linux the vault key moves with the home (PRD 15.1).
+/// What the screen says when the switch wasn't confirmed.
+pub const NOT_CONFIRMED: &str = "Not confirmed, so nothing was changed.";
+/// What the screen says when the Linux confirm has no password yet.
+pub const ASK_LOGIN_PASSWORD: &str = "Confirm the switch with your login password.";
+
+/// Rosson 12-05: "Confirm the switch" is the one prompt in a normal
+/// switch. On a Linux desktop K5 takes over from its own app (K2 has no
+/// arm there), so K5 asks it: the person's login password, checked once by
+/// `check` (the system's `unix_chkpwd`, `k5_bridge::person`) before `run`
+/// changes anything. No password, or a wrong one: `run` never starts.
+/// Never the vault password.
+pub fn confirmed<R>(password: Option<&[u8]>, check: &dyn Fn(&[u8]) -> Result<(), String>, run: impl FnOnce() -> R) -> Result<R, String> {
+    let password = password.filter(|p| !p.is_empty()).ok_or(ASK_LOGIN_PASSWORD)?;
+    check(password).map_err(|_| NOT_CONFIRMED.to_string())?;
+    Ok(run())
+}
+
+/// No serve: on Linux the vault key moves with the home (PRD 15.1). The
+/// caller confirmed the switch first ([`confirmed`]).
 #[cfg(target_os = "linux")]
 pub fn run_on_linux(ctx: &FirstLaunch<'_>, unit: &str) -> Report {
     if !enabled() {
@@ -261,6 +279,49 @@ pub fn recover_on_linux_at_launch(ctx: &FirstLaunch<'_>, unit: &str) -> Option<R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Rosson 12-05, Linux: the switch is confirmed with the login
+    /// password, checked exactly once; with none or a wrong one, nothing
+    /// runs.
+    #[test]
+    fn the_linux_switch_is_confirmed_once_with_the_login_password() {
+        use std::cell::Cell;
+        let (checks, runs) = (Cell::new(0u32), Cell::new(0u32));
+        let check = |p: &[u8]| {
+            checks.set(checks.get() + 1);
+            if p == b"right horse" {
+                Ok(())
+            } else {
+                Err("no".to_string())
+            }
+        };
+        let run = || runs.set(runs.get() + 1);
+        assert_eq!(confirmed(None, &check, run), Err(ASK_LOGIN_PASSWORD.to_string()));
+        assert_eq!(confirmed(Some(b""), &check, run), Err(ASK_LOGIN_PASSWORD.to_string()));
+        assert_eq!((checks.get(), runs.get()), (0, 0), "no password: nothing asked, nothing run");
+        assert_eq!(confirmed(Some(b"wrong horse"), &check, run), Err(NOT_CONFIRMED.to_string()));
+        assert_eq!((checks.get(), runs.get()), (1, 0), "a wrong password: nothing run");
+        assert_eq!(confirmed(Some(b"right horse"), &check, run), Ok(()));
+        assert_eq!((checks.get(), runs.get()), (2, 1), "one check, then the switch");
+    }
+
+    /// The app's Linux start goes through the confirm with the system's
+    /// password check before the engine; the Mac start has no prompt of
+    /// its own (its one prompt is K2's arm).
+    #[test]
+    fn the_apps_linux_start_confirms_before_the_engine() {
+        let app = include_str!("../../../../src-tauri/src/commands/k5_takeover.rs");
+        let linux = &app[app.find("#[cfg(target_os = \"linux\")]\nfn start_blocking(").expect("the Linux start")..];
+        let linux = &linux[..linux.find("\n}\n").expect("its end")];
+        let confirm = linux.find("takeover::entry::confirmed(").expect("the confirm");
+        assert!(linux.contains("person::check_login_password"));
+        assert!(confirm < linux.find("run_on_linux(").expect("the engine"));
+        let mac = &app[app.find("#[cfg(target_os = \"macos\")]\nfn start_blocking(").expect("the Mac start")..];
+        let mac = &mac[..mac.find("\n}\n").expect("its end")];
+        for ask in ["confirmed(", "local_auth", "person::", "check_login_password"] {
+            assert!(!mac.contains(ask), "the Mac start asks ({ask})");
+        }
+    }
 
     #[test]
     fn only_a_k5_build_that_allows_it_with_the_real_home_takes_over() {

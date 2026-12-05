@@ -2,7 +2,9 @@
 //!
 //! - [`k5_takeover_start`]: runs the takeover engine (`k2_client::takeover`)
 //!   off the main thread and answers its outcome. On a Linux desktop it is
-//!   the person's click in K5 after the AppImage download (E2). On a Mac it
+//!   the person's click in K5 after the AppImage download (E2), confirmed
+//!   with their login password (Rosson 12-05: the one prompt of a normal
+//!   switch; `takeover::entry::confirmed`). On a Mac it
 //!   runs once K2 0.46.20 armed the handover and opened K5, with the
 //!   receiver's two steps on `K5 Handover.app`; with K2 not armed it
 //!   changes nothing and says to finish the switch in K2 (PRD 4.3).
@@ -50,7 +52,7 @@ fn this_install() -> Result<(PathBuf, PathBuf, PathBuf), String> {
 }
 
 #[cfg(target_os = "linux")]
-fn start_blocking() -> Result<TakeoverAnswer, String> {
+fn start_blocking(password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
     let (app, daemon, cli) = this_install()?;
     // An AppImage's mount (`/tmp/.mount_*`) goes away with the app: K5's
     // daemon unit must name a program that stays.
@@ -59,11 +61,17 @@ fn start_blocking() -> Result<TakeoverAnswer, String> {
     }
     let ctx = k2_client::takeover::entry::FirstLaunch { this_app: &app, this_daemon: &daemon, this_cli: &cli, version: env!("CARGO_PKG_VERSION") };
     let unit = format!("{}-daemon.service", k2_client::brand::machine::UNIT_PREFIX);
-    Ok(answer(&k2_client::takeover::entry::run_on_linux(&ctx, &unit).outcome))
+    // The one prompt: the person's login password, before anything changes.
+    let report = k2_client::takeover::entry::confirmed(password, &k2_client::k5_bridge::person::check_login_password, || {
+        k2_client::takeover::entry::run_on_linux(&ctx, &unit)
+    })?;
+    Ok(answer(&report.outcome))
 }
 
+/// A Mac's one prompt was K2's arm (Touch ID or the login password); K5
+/// asks nothing more here.
 #[cfg(target_os = "macos")]
-fn start_blocking() -> Result<TakeoverAnswer, String> {
+fn start_blocking(_password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
     let (app, daemon, cli) = this_install()?;
     let ctx = k2_client::takeover::entry::FirstLaunch { this_app: &app, this_daemon: &daemon, this_cli: &cli, version: env!("CARGO_PKG_VERSION") };
     // PRD 4.3: only once K2 0.46.20 has armed the handover (its socket is
@@ -77,15 +85,29 @@ fn start_blocking() -> Result<TakeoverAnswer, String> {
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-fn start_blocking() -> Result<TakeoverAnswer, String> {
+fn start_blocking(_password: Option<&[u8]>) -> Result<TakeoverAnswer, String> {
     let _ = this_install;
     Err("the takeover runs on macOS and Linux".to_string())
 }
 
-/// The click (Linux AppImage, E2).
+/// The click (Linux AppImage, E2). `password`: Linux's confirm, the
+/// person's login password (handed to the system's check once, then
+/// wiped); a Mac passes none.
 #[tauri::command]
-pub async fn k5_takeover_start() -> Result<TakeoverAnswer, String> {
-    let a = tauri::async_runtime::spawn_blocking(start_blocking).await.map_err(|e| e.to_string())??;
+pub async fn k5_takeover_start(password: Option<String>) -> Result<TakeoverAnswer, String> {
+    let a = tauri::async_runtime::spawn_blocking(move || {
+        let mut password = password.map(String::into_bytes);
+        let r = start_blocking(password.as_deref());
+        if let Some(p) = password.as_mut() {
+            for x in p.iter_mut() {
+                // SAFETY: a valid, aligned byte of the vector.
+                unsafe { std::ptr::write_volatile(x, 0) };
+            }
+        }
+        r
+    })
+    .await
+    .map_err(|e| e.to_string())??;
     if matches!(a.outcome, "done" | "already") {
         flush_held_after_switch();
     }

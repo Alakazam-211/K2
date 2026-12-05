@@ -24,6 +24,9 @@ export interface ImportRecordReply {
   none?: unknown
   result?: string
   servers?: { list?: ImportedServer[] }
+  /** K2's old copies couldn't be removed: why, in plain words (Rosson
+   *  12-05: the cleanup runs by itself, and says so when it couldn't). */
+  copiesNotice?: string
 }
 
 /**
@@ -47,16 +50,24 @@ export async function applyK2Import(deps?: {
   add: (h: ConnectHost) => boolean
   loaded?: () => Promise<void>
   brand?: string
+  /** Shows the copies notice (the app's toast by default). */
+  notify?: (message: string) => void
 }): Promise<number> {
   const brand = deps?.brand ?? BRAND_ID
   if (brand !== 'k5') return 0
   const store = deps ?? (await defaultStore())
   if (store.loaded) await store.loaded()
   const read = store.read ?? (() => invoke<ImportRecordReply>('k5_import_record'))
-  const add = importedHosts(await read(), store.hosts())
+  const rec = await read()
+  const add = importedHosts(rec, store.hosts())
   let n = 0
   for (const h of add) if (store.add(h)) n++
+  if (rec?.copiesNotice) (store.notify ?? defaultNotify)(rec.copiesNotice)
   return n
+}
+
+function defaultNotify(message: string): void {
+  void import('../stores/toast').then((m) => m.useToastStore.getState().addToast(message, 'warning', 12000))
 }
 
 /** `k5_takeover_start`'s answer (`outcome`: done, nothing, already,
@@ -70,9 +81,15 @@ export interface TakeoverAnswer {
  * Start the takeover (the Linux AppImage's click, E2; on a Mac, once K2
  * has armed the handover and opened K5). When it finished, the servers
  * that came over are added at once, without waiting for the next start.
+ *
+ * Rosson 12-05, "Confirm the switch" is the one prompt: on Linux it is
+ * the person's login password, which the screen asks for and passes here
+ * (checked once by the system, never stored, never the vault password);
+ * a Mac's prompt was K2's (Touch ID or the login password), so a Mac
+ * passes nothing.
  */
-export async function startK2Takeover(): Promise<TakeoverAnswer> {
-  const a = await invoke<TakeoverAnswer>('k5_takeover_start')
+export async function startK2Takeover(password?: string): Promise<TakeoverAnswer> {
+  const a = await invoke<TakeoverAnswer>('k5_takeover_start', { password: password ?? null })
   if (a.outcome === 'done' || a.outcome === 'already') await applyK2Import()
   return a
 }

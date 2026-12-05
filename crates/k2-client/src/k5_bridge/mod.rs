@@ -38,7 +38,9 @@ pub mod moved;
 // The flag's format and its fail-closed reader: K2's first check (serve)
 // and K5's engine, which writes it and re-reads it (receive).
 pub mod pending;
-#[cfg(k2_bridge_serve)]
+// The person's step (every brand: K2's Restore and Move back, K5's Linux
+// confirm of the switch, and the Windows Hello-or-password rule the
+// daemon's own Windows presence check follows in any brand).
 pub mod person;
 #[cfg(k2_bridge_serve)]
 pub mod restore;

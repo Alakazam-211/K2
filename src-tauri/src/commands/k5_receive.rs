@@ -22,7 +22,14 @@ pub fn k5_import_record() -> Result<Value, String> {
     // Before the home move the record sits in K2's home (it moves with it).
     for dir in [k2_client::paths::k5_home_in(&home), home.join(k2_client::k5_bridge::receive::k2::HOME_DIR)] {
         if let Some(rec) = import_record::read(&dir)? {
-            return serde_json::to_value(rec).map_err(|e| e.to_string());
+            // Rosson 12-05: when K2's old copies couldn't be removed, the
+            // window says so plainly (`copiesNotice`).
+            let notice = import_record::copies_notice(&rec);
+            let mut v = serde_json::to_value(rec).map_err(|e| e.to_string())?;
+            if let (Some(n), Some(o)) = (notice, v.as_object_mut()) {
+                o.insert("copiesNotice".into(), n.into());
+            }
+            return Ok(v);
         }
     }
     let k2_app = std::path::Path::new("/Applications/K2.app");

@@ -583,7 +583,7 @@
     {
       "name": "vault confirm-password set",
       "usage": "k2 vault confirm-password set",
-      "description": "People only: set the vault password used for confirms where Touch ID isn't available (10+ characters; asks for the old one's confirm first).",
+      "description": "Owners only: set up or change the vault password (10+ characters), with your own sign-in password in the same form; a new server with no Owner login makes yours from it.",
       "args": [],
       "flags": []
     },

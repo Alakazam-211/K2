@@ -997,27 +997,101 @@ print()' >&2
         confirm-password)
             [ "${pos[0]:-}" = "set" ] || { echo "usage: k2 vault confirm-password set" >&2; exit 2; }
             _vault_person_guard
-            local tokj='{}'
+            # 0.47.0 (Rosson 12-05): one form. The new vault password and
+            # your own sign-in password (your Owner login's) together, one
+            # request; never the vault password as the check. Status says
+            # what to ask (setupForm); a server with no Owner login yet makes
+            # yours from the same answers.
             _vault_sock_call GET status
             [ "$_SC_STATUS" = "200" ] || _vault_fail "$_SC_STATUS" "$_SC_BODY"
-            local tok
-            if printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; sys.exit(0 if json.load(sys.stdin).get("confirmPassword") else 1)'; then
-                # Changing it: your own sign-in confirm first.
-                tok="$(_vault_confirm_token confirm-password-change "" "vault password")" || exit 3
-                tokj="$(_with_confirm_token '{}' "$tok")"
+            local form fmode fwhy fcount flogins
+            form="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys
+try:
+    v=json.load(sys.stdin)
+except Exception:
+    v={}
+f=v.get("setupForm") if isinstance(v,dict) else None
+if not isinstance(f,dict):
+    print("old"); sys.exit(0)
+if f.get("mayAnswer") is False:
+    print("deny"); print(f.get("why") or "Only an Owner can set up the vault."); sys.exit(0)
+l=[x for x in (f.get("ownerLogins") or []) if isinstance(x,str)]
+print("ok"); print(""); print(len(l)); print(", ".join(l))' 2>/dev/null || echo old)"
+            fmode="$(printf '%s\n' "$form" | sed -n 1p)"
+            fwhy="$(printf '%s\n' "$form" | sed -n 2p)"
+            fcount="$(printf '%s\n' "$form" | sed -n 3p)"
+            flogins="$(printf '%s\n' "$form" | sed -n 4p)"
+            if [ "$fmode" = "deny" ]; then
+                echo "$fwhy" >&2
+                exit 3
             fi
-            # The first one: your sign-in is enough (no confirm).
-            local p1="" p2=""
+            local p1="" p2="" own="" own2="" name="" pb="" code=""
             _k2_read_hidden p1 'New vault password (10+ characters): '
             _k2_read_hidden p2 'Again: '
             [ -n "$p1" ] && [ "$p1" = "$p2" ] || { echo "usage: the two entries don't match" >&2; exit 2; }
-            local pb
-            pb="$(printf '%s' "$p1" | python3 -c 'import json,sys; o=json.loads(sys.argv[1]); o["password"]=sys.stdin.read(); print(json.dumps(o))' "$tokj")"
-            p1=""; p2=""
-            _vault_sock_call POST confirm-password/set "$pb"
-            pb=""
-            [ "$_SC_STATUS" = "200" ] || _vault_fail "$_SC_STATUS" "$_SC_BODY"
+            p2=""
+            if [ "$fmode" = "ok" ] && [ "$fcount" = "0" ]; then
+                echo "This server has no Owner login yet: choose your name and sign-in password; they become your Owner login." >&2
+                printf '%s' 'Your name: ' >&2
+                IFS= read -r name || name=""
+                [ -n "$name" ] || { p1=""; echo "usage: choose a name for your Owner login" >&2; exit 2; }
+                _k2_read_hidden own 'Your sign-in password: '
+                _k2_read_hidden own2 'Again: '
+                if [ -z "$own" ] || [ "$own" != "$own2" ]; then
+                    p1=""; own=""; own2=""
+                    echo "usage: the two entries don't match" >&2
+                    exit 2
+                fi
+                own2=""
+            elif [ "$fmode" = "ok" ] && [ "$fcount" = "1" ]; then
+                _k2_read_hidden own "Your own sign-in password ($flogins): "
+            elif [ "$fmode" = "ok" ]; then
+                printf '%s' "Which Owner login is yours ($flogins): " >&2
+                IFS= read -r name || name=""
+                [ -n "$name" ] || { p1=""; echo "usage: name your Owner login" >&2; exit 2; }
+                _k2_read_hidden own 'Your own sign-in password: '
+            else
+                _k2_read_hidden own "Your own sign-in password (your Owner login's): "
+            fi
+            [ -n "$own" ] || { p1=""; echo "usage: type your own sign-in password" >&2; exit 2; }
+            while :; do
+                pb="$(printf '%s\0%s' "$p1" "$own" | python3 -c 'import json,sys; a=sys.stdin.read().split("\0",1); o={"password":a[0],"ownerPassword":a[1]}; n=sys.argv[1]
+if n: o["ownerLogin"]=n
+print(json.dumps(o))' "$name")"
+                _vault_sock_call POST confirm-password/set "$pb"
+                pb=""
+                [ "$_SC_STATUS" = "200" ] && break
+                code="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys
+e=json.load(sys.stdin).get("error") or {}
+print(e.get("code","") if isinstance(e,dict) else "")' 2>/dev/null || true)"
+                # An older daemon (no setupForm): it says what it needs.
+                if [ "$_SC_STATUS" = "400" ] && [ -z "$name" ] && [ "$code" = "owner_login_needed" ]; then
+                    echo "This server has no Owner login yet: the sign-in password you typed becomes your new Owner login's." >&2
+                    printf '%s' 'Your name: ' >&2
+                    IFS= read -r name || name=""
+                    _k2_read_hidden own2 'Again: '
+                    if [ -z "$name" ] || [ "$own" != "$own2" ]; then
+                        p1=""; own=""; own2=""
+                        echo "usage: a name, and the same sign-in password twice" >&2
+                        exit 2
+                    fi
+                    own2=""
+                    continue
+                fi
+                if [ "$_SC_STATUS" = "400" ] && [ -z "$name" ] && [ "$code" = "owner_login_required" ]; then
+                    printf '%s' 'Which Owner login is yours: ' >&2
+                    IFS= read -r name || name=""
+                    [ -n "$name" ] || { p1=""; own=""; echo "usage: name your Owner login" >&2; exit 2; }
+                    continue
+                fi
+                p1=""; own=""
+                _vault_fail "$_SC_STATUS" "$_SC_BODY"
+            done
+            p1=""; own=""
             echo "vault password set. K2 only asks for it inside the K2 window or your own terminal."
+            local made
+            made="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("ownerLoginCreated") or "")' 2>/dev/null || true)"
+            [ -z "$made" ] || echo "Owner login $made made with your sign-in password."
             ;;
         kek|rekey)
             local action route

@@ -1003,37 +1003,72 @@ fn the_person_verbs() {
 #[test]
 fn confirm_password_set() {
     let rig = VRig::new();
-    // 0.47.0: setting up the first vault password never asks for the vault
-    // password or any other check: the sign-in is enough. Bite: put the
-    // vault-password-set confirm back and the set's answer is read as the
-    // confirm's.
-    let mut set = person(
-        "confirm-password set, the first: no confirm",
+    // 0.47.0 (Rosson 12-05): one form. Status says what to ask (setupForm),
+    // then ONE set request carries the new vault password and the Owner's
+    // own sign-in password: never a confirm/start or confirm/finish on the
+    // vault socket, never the vault password as the check. Bite: put the
+    // vault-password confirm back (or drop the status read) and the
+    // request counts below change.
+    let form = |logins: &str| ok(&format!(r#"{{"confirmPassword":false,"setupForm":{{"mayAnswer":true,"ownerLogins":{logins}}}}}"#));
+    let mut fresh = person(
+        "confirm-password set, a brand-new server: the form makes the Owner login",
         // covers: vault confirm-password set
         &["confirm-password", "set"],
-        vec![ok(r#"{"confirmPassword":false}"#), ok("{}")],
-        b"new-password-123\nnew-password-123\n",
+        vec![form("[]"), ok(r#"{"ok":true,"ownerLoginCreated":"amy"}"#)],
+        b"new-password-123\nnew-password-123\namy\nsign-in-pw-1\nsign-in-pw-1\n",
         0,
     );
-    set.secrets = vec!["new-password-123"];
+    fresh.secrets = vec!["new-password-123", "sign-in-pw-1"];
+    let mut one = person(
+        "confirm-password set, the Owner's own password",
+        &["confirm-password", "set"],
+        vec![form(r#"["amy"]"#), ok(r#"{"ok":true}"#)],
+        b"new-password-123\nnew-password-123\nsign-in-pw-1\n",
+        0,
+    );
+    one.secrets = vec!["new-password-123", "sign-in-pw-1"];
     for c in [
-        set,
+        fresh,
+        one,
         person(
-            "confirm-password set, a change",
+            "confirm-password set, a wrong sign-in password",
             &["confirm-password", "set"],
             vec![
-                ok(r#"{"confirmPassword":true}"#),
-                ok(r#"{"methods":["owner-login-password"],"login":"amy"}"#),
-                ok(r#"{"token":"t"}"#),
-                ok("{}"),
+                form(r#"["amy"]"#),
+                Reply::Answer(403, r#"{"error":{"code":"confirm_failed","hint":"that isn't amy's password"}}"#.into()),
             ],
-            b"old-pw\nnew-pw-1234\nnew-pw-1234\n",
+            b"new-password-123\nnew-password-123\nwrong-pw-99\n",
+            3,
+        ),
+        person(
+            "confirm-password set, an Admin: only an Owner",
+            &["confirm-password", "set"],
+            vec![ok(r#"{"setupForm":{"mayAnswer":false,"why":"Only an Owner can set up the vault."}}"#)],
+            b"",
+            3,
+        ),
+        person(
+            "confirm-password set, several Owners: which one is yours",
+            &["confirm-password", "set"],
+            vec![form(r#"["amy","bo"]"#), ok(r#"{"ok":true}"#)],
+            b"new-password-123\nnew-password-123\nbo\nsign-in-pw-1\n",
+            0,
+        ),
+        person(
+            "confirm-password set, an older daemon asks for the Owner login",
+            &["confirm-password", "set"],
+            vec![
+                ok(r#"{"confirmPassword":false}"#),
+                Reply::Answer(400, r#"{"error":{"code":"owner_login_needed","hint":"h"}}"#.into()),
+                ok(r#"{"ok":true,"ownerLoginCreated":"amy"}"#),
+            ],
+            b"new-password-123\nnew-password-123\nsign-in-pw-1\namy\nsign-in-pw-1\n",
             0,
         ),
         person(
             "confirm-password set, they differ",
             &["confirm-password", "set"],
-            vec![ok("{}")],
+            vec![form(r#"["amy"]"#)],
             b"aaaaaaaaaa\nbbbbbbbbbb\n",
             2,
         ),
@@ -1041,10 +1076,10 @@ fn confirm_password_set() {
             "confirm-password set, refused",
             &["confirm-password", "set"],
             vec![
-                ok("{}"),
+                form(r#"["amy"]"#),
                 Reply::Answer(422, r#"{"error":{"code":"too_short","hint":"10+"}}"#.into()),
             ],
-            b"short\nshort\n",
+            b"short\nshort\nsign-in-pw-1\n",
             2,
         ),
         refused("confirm-password, no set", &["confirm-password"]),

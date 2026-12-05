@@ -43,7 +43,7 @@ k2 vault — secrets for agents, without showing them the value
   k2 vault reveal NAME                     show a value (asks for a confirm)
   k2 vault recovery show-once              make and show the recovery key once; type back 3 words
   k2 vault recovery rotate                 replace the recovery key (asks for a confirm)
-  k2 vault confirm-password set            set the vault password used for confirms
+  k2 vault confirm-password set            set up the vault password (Owners; with your own password)
   k2 vault kek rotate | rekey              rotate the box key / the data key (owner, confirm)
   k2 vault rollback NAME --to <version>    put an older version back (confirm)
   k2 vault systemd-cred NAME --unit <unit.service> [--restart] [--dry-run] | --remove

@@ -1665,6 +1665,11 @@ mod tests {
         // seeds 3, 5 and 6), then check the key both ways.
         let _sim = crate::sim_routes::sim_test_lock();
         crate::sim_routes::clear_lanes_for_tests();
+        // Permission cards and card tiers follow process-wide switches that
+        // other tests (and the daemon's boot default) flip: read them with
+        // the list, and expect exactly what they say.
+        let cards_on = k2_core::permission::gate::server_on();
+        let tier_keys = crate::card_tiers::feature_keys();
         let without_lanes = features();
         k2_core::sim::register_lane(std::sync::Arc::new(k2_core::sim::fake::FakeLane::new(k2_core::sim::LaneKind::Android)));
         k2_core::sim::manager::manager().refresh_probes();
@@ -1808,6 +1813,17 @@ mod tests {
         if cfg!(target_os = "linux") {
             let at = want.iter().position(|f| *f == "remote-desktop-v1").expect("remote-desktop-v1") + 1;
             want.insert(at, k2_core::desktop::VIRTUAL_FEATURE_KEY);
+        }
+        // The cards keys, when their switches read on, right after the
+        // Agent tab's two (before the tail).
+        let mut at = want.iter().position(|f| *f == "agent-access-signed-on-v1").expect("agent-access-signed-on-v1") + 1;
+        if cards_on {
+            want.insert(at, k2_core::permission::FEATURE_KEY);
+            at += 1;
+        }
+        for k in tier_keys {
+            want.insert(at, k);
+            at += 1;
         }
         assert_eq!(without_lanes, want);
     }

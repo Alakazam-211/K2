@@ -664,6 +664,7 @@ describe('vault password set-up: one form, an Owner only', () => {
   const confirmPosts = () => posts.filter((p) => p.route.startsWith('vault/confirm/'))
   /** A daemon refusal as daemon-cli throws it (the JSON error body). */
   const refusal = (code: string, hint: string): Error => new Error(JSON.stringify({ error: { code, hint } }))
+  const NEW_OWNER_NOTE = 'No one owns this server yet. The username and password below make you its Owner. You’ll use them to sign in.'
 
   async function openForm(status: VaultStatus = NOT_SET): Promise<HTMLElement> {
     daemonCliGet.mockImplementation(async (_scope: unknown, route: string, params?: Record<string, unknown>) => {
@@ -700,7 +701,7 @@ describe('vault password set-up: one form, an Owner only', () => {
     expect(screen.getByTestId('vault-notice').textContent).toContain('Vault password set.')
   })
 
-  it('a wrong sign-in password says so and keeps the form', async () => {
+  it('a wrong sign-in password says so on its field and keeps the form', async () => {
     postHandler = (route) => {
       if (route === 'vault/confirm-password/set') throw refusal('confirm_failed', 'wrong password')
       return { ok: true }
@@ -708,8 +709,8 @@ describe('vault password set-up: one form, an Owner only', () => {
     const form = await openForm()
     fill(form, 'correct horse battery', 'not mine')
     fireEvent.click(within(form).getByTestId('vault-password-save'))
-    await waitFor(() => expect(form.textContent).toContain('That isn’t your sign-in password'))
-    expect(form.textContent).toContain('Couldn’t set the vault password.')
+    await waitFor(() => expect(form.textContent).toContain('That isn’t your sign-in password.'))
+    expect(within(form).queryByTestId('dialog-error')).toBeNull()
     expect(screen.getByTestId('vault-password-setup')).toBeTruthy()
     expect(confirmPosts()).toEqual([])
   })
@@ -726,7 +727,7 @@ describe('vault password set-up: one form, an Owner only', () => {
     fill(form, 'correct horse battery', 'rosas own pw')
     fireEvent.click(within(form).getByTestId('vault-password-save'))
     await within(form).findByTestId('vault-password-new-owner')
-    expect(within(form).getByTestId('vault-password-new-owner').textContent).toBe('This server has no Owner login yet: these become yours.')
+    expect(within(form).getByTestId('vault-password-new-owner').textContent).toBe(NEW_OWNER_NOTE)
     const save = within(form).getByTestId('vault-password-save') as HTMLButtonElement
     fireEvent.change(within(form).getByTestId('vault-password-owner-login'), { target: { value: 'rosa' } })
     expect(save.disabled).toBe(true)
@@ -736,7 +737,9 @@ describe('vault password set-up: one form, an Owner only', () => {
     await waitFor(() => expect(screen.queryByTestId('vault-password-setup')).toBeNull())
     expect(calls).toBe(2)
     expect(pwPosts()[1].body).toEqual({ password: 'correct horse battery', ownerPassword: 'rosas own pw', ownerLogin: 'rosa' })
-    expect(screen.getByTestId('vault-notice').textContent).toContain('Your Owner login rosa was made')
+    expect(screen.getByTestId('vault-notice').textContent).toContain(
+      'Vault password set. You’re this server’s Owner: sign in as rosa with your sign-in password on the web app, a phone or another computer.',
+    )
     expect(confirmPosts()).toEqual([])
   })
 
@@ -750,13 +753,15 @@ describe('vault password set-up: one form, an Owner only', () => {
     fill(form, 'correct horse battery', 'lees pw')
     fireEvent.click(within(form).getByTestId('vault-password-save'))
     fireEvent.change(await within(form).findByTestId('vault-password-owner-login'), { target: { value: 'lee' } })
+    // A form that grows after Save says why.
+    expect(within(form).getByTestId('vault-password-which-owner').textContent).toBe('This server has more than one Owner login. Type yours.')
     expect(within(form).queryByTestId('vault-password-own-again')).toBeNull()
     fireEvent.click(within(form).getByTestId('vault-password-save'))
     await waitFor(() => expect(screen.queryByTestId('vault-password-setup')).toBeNull())
     expect(pwPosts()[1].body).toEqual({ password: 'correct horse battery', ownerPassword: 'lees pw', ownerLogin: 'lee' })
   })
 
-  it('an Admin or a Member sees the Owner-only line and no button', async () => {
+  it('an Admin sees the Owner-only line and no button; a Member sees no button either', async () => {
     for (const r of ['admin', 'member']) {
       cleanup()
       role.state = { kind: 'known', role: r }
@@ -768,7 +773,8 @@ describe('vault password set-up: one form, an Owner only', () => {
         throw new Error(`unexpected GET ${route}`)
       })
       await renderPage()
-      expect(screen.getByTestId('vault-password-owner-only').textContent).toBe('Only an Owner can set up the vault.')
+      if (r === 'admin') expect(screen.getByTestId('vault-password-owner-only').textContent).toBe('Only an Owner can set up the vault.')
+      else expect(screen.queryByTestId('vault-password-owner-only')).toBeNull()
       expect(screen.queryByTestId('vault-password-set-up')).toBeNull()
       expect(screen.queryByTestId('vault-password-change')).toBeNull()
     }
@@ -789,7 +795,7 @@ describe('vault password set-up: one form, an Owner only', () => {
   // no first submit is spent finding out.
   it('setupForm, a brand-new server: name and sign-in password twice up front, one post', async () => {
     const form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: [] } })
-    expect(within(form).getByTestId('vault-password-new-owner').textContent).toBe('This server has no Owner login yet: these become yours.')
+    expect(within(form).getByTestId('vault-password-new-owner').textContent).toBe(NEW_OWNER_NOTE)
     fill(form, 'correct horse battery', 'rosas own pw')
     fireEvent.change(within(form).getByTestId('vault-password-owner-login'), { target: { value: 'rosa' } })
     fireEvent.change(within(form).getByTestId('vault-password-own-again'), { target: { value: 'rosas own pw' } })
@@ -802,8 +808,10 @@ describe('vault password set-up: one form, an Owner only', () => {
 
   it('setupForm, one Owner login: named on the field, not sent', async () => {
     const form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: ['rosa'] } })
+    // An Owner login (the web app) is listed alone: its label, no picker.
     expect(form.textContent).toContain('Your sign-in password for rosa')
     expect(within(form).queryByTestId('vault-password-owner-login')).toBeNull()
+    expect(within(form).queryByTestId('vault-password-owner-pick')).toBeNull()
     fill(form, 'correct horse battery', 'rosas own pw')
     fireEvent.click(within(form).getByTestId('vault-password-save'))
     await waitFor(() => expect(screen.queryByTestId('vault-password-setup')).toBeNull())
@@ -847,6 +855,269 @@ describe('vault password set-up: one form, an Owner only', () => {
     await waitFor(() => expect(screen.queryByTestId('vault-password-setup')).toBeNull())
     expect(pwPosts()).toEqual([{ route: 'vault/confirm-password/set', body: { password: 'a brand new vault pw', ownerPassword: 'my own sign-in' } }])
     expect(confirmPosts()).toEqual([])
+  })
+})
+
+// The vault setup form's design pass (0.47.0): the empty page offers setup,
+// who you are comes before the new vault password, a wrong sign-in password
+// is said on its field, and the Owner-only line names whom to ask.
+describe('vault password set-up: the form reads right', () => {
+  const NOT_SET: VaultStatus = { ...STATUS, confirmPassword: false }
+  const refusal = (code: string, hint: string): Error => new Error(JSON.stringify({ error: { code, hint } }))
+  const WHY = 'Only an Owner can set up the vault.'
+
+  /** The page with this status and these secrets (none: the empty page).
+   *  `statusAfter`: what vault/status says from its second read on. */
+  async function mount(status: VaultStatus, rows: VaultSecret[] = userRows, statusAfter?: () => VaultStatus): Promise<void> {
+    let calls = 0
+    daemonCliGet.mockImplementation(async (_scope: unknown, route: string, params?: Record<string, unknown>) => {
+      if (route === 'vault/status') {
+        calls += 1
+        return calls > 1 && statusAfter ? statusAfter() : status
+      }
+      if (route === 'vault/list') return params?.system ? { secrets: [] } : { secrets: rows }
+      if (route === 'vault/presets') return { presets: [] }
+      if (route === 'vault/requests') return { requests: [] }
+      throw new Error(`unexpected GET ${route}`)
+    })
+    render(<VaultSection scope={primaryScope()} />)
+    if (rows.length > 0) await screen.findAllByTestId('vault-secret-row')
+    else await screen.findByTestId('vault-empty')
+  }
+
+  async function openForm(status: VaultStatus, rows: VaultSecret[] = userRows, statusAfter?: () => VaultStatus): Promise<HTMLElement> {
+    await mount(status, rows, statusAfter)
+    fireEvent.click(screen.getByTestId(status.confirmPassword ? 'vault-password-change' : 'vault-password-set-up'))
+    return screen.getByTestId('vault-password-setup')
+  }
+
+  function put(form: HTMLElement, id: string, value: string): void {
+    fireEvent.change(within(form).getByTestId(id), { target: { value } })
+  }
+
+  /** The test ids present in the form, in DOM order. */
+  function order(form: HTMLElement, ids: string[]): string[] {
+    return ids
+      .map((id) => within(form).queryByTestId(id))
+      .filter((el): el is HTMLElement => el !== null)
+      .sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+      .map((el) => el.getAttribute('data-testid') ?? '')
+  }
+  const FIELDS = [
+    'vault-password-new-owner',
+    'vault-password-owner-pick',
+    'vault-password-owner-login',
+    'vault-password-own',
+    'vault-password-own-again',
+    'vault-password-new',
+    'vault-password-again',
+  ]
+  const problemOf = (form: HTMLElement): string | null => form.querySelector('[data-field-problem]')?.textContent ?? null
+
+  it('guard: an Owner on an empty vault with no password sees Set up a vault password, and it opens the form', async () => {
+    role.state = { kind: 'known', role: 'owner' }
+    await mount({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: [] } }, [])
+    const empty = screen.getByTestId('vault-empty')
+    expect(empty.textContent).toContain('No secrets yet')
+    fireEvent.click(within(empty).getByTestId('vault-password-set-up'))
+    expect(screen.getByTestId('vault-password-setup').textContent).toContain('Set up a vault password')
+  })
+
+  it('guard: the empty page: an Admin sees the Owner-only line, a Member nothing extra, neither a button', async () => {
+    role.state = { kind: 'known', role: 'admin' }
+    await mount({ ...NOT_SET, setupForm: { mayAnswer: false, why: WHY, whyOwnerNames: ['alice'] } }, [])
+    expect(screen.getByTestId('vault-password-owner-only').textContent).toBe('Only an Owner can set up the vault. Ask alice.')
+    expect(screen.queryByTestId('vault-password-set-up')).toBeNull()
+    cleanup()
+    role.state = { kind: 'known', role: 'member' }
+    await mount({ ...NOT_SET, setupForm: { mayAnswer: false, why: WHY } }, [])
+    expect(screen.queryByTestId('vault-password-owner-only')).toBeNull()
+    expect(screen.queryByTestId('vault-password-set-up')).toBeNull()
+    // A password already set: nothing to set up from the empty page.
+    cleanup()
+    role.state = { kind: 'known', role: 'owner' }
+    await mount({ ...STATUS, setupForm: { mayAnswer: true, ownerLogins: ['alice'] } }, [])
+    expect(screen.queryByTestId('vault-password-set-up')).toBeNull()
+  })
+
+  it('guard: who you are comes first, then the new vault password, in every case', async () => {
+    let form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: [] } })
+    expect(order(form, FIELDS)).toEqual([
+      'vault-password-new-owner',
+      'vault-password-owner-login',
+      'vault-password-own',
+      'vault-password-own-again',
+      'vault-password-new',
+      'vault-password-again',
+    ])
+    expect(within(form).getByLabelText('Username')).toBe(within(form).getByTestId('vault-password-owner-login'))
+    expect(form.textContent).toContain('What you’ll type to sign in, for example sam.')
+    cleanup()
+    form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: ['alice', 'bob'] } })
+    expect(order(form, FIELDS)).toEqual(['vault-password-owner-pick', 'vault-password-own', 'vault-password-new', 'vault-password-again'])
+    // The visible label names each choice, with no second, duplicate name.
+    expect(within(form).getByRole('radio', { name: 'alice' }).getAttribute('aria-label')).toBeNull()
+    cleanup()
+    form = await openForm({ ...STATUS, setupForm: { mayAnswer: true, ownerLogins: ['alice'] } })
+    expect(order(form, FIELDS)).toEqual(['vault-password-own', 'vault-password-new', 'vault-password-again'])
+    expect(within(form).getByLabelText('New vault password')).toBe(within(form).getByTestId('vault-password-new'))
+    expect(within(form).getByLabelText('New vault password, again')).toBe(within(form).getByTestId('vault-password-again'))
+    expect(form.textContent).toContain('The password you sign in with. Not the vault password.')
+  })
+
+  it('one line says what the two passwords are; changing adds that saved secrets stay', async () => {
+    const line = 'Your sign-in password proves you’re the Owner. The vault password locks your saved secrets: keep it somewhere safe.'
+    let form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: ['alice'] } })
+    expect(within(form).getByTestId('vault-password-intro').textContent).toBe(line)
+    cleanup()
+    form = await openForm({ ...STATUS, setupForm: { mayAnswer: true, ownerLogins: ['alice'] } })
+    expect(within(form).getByTestId('vault-password-intro').textContent).toBe(`${line} Saved secrets stay as they are.`)
+  })
+
+  it('guard: a wrong sign-in password: said on its field, only it emptied and focused, the vault passwords kept', async () => {
+    postHandler = (route) => {
+      if (route === 'vault/confirm-password/set') throw refusal('confirm_failed', 'wrong password')
+      return { ok: true }
+    }
+    const form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: ['alice'] } })
+    put(form, 'vault-password-own', 'not mine')
+    put(form, 'vault-password-new', 'correct horse battery')
+    put(form, 'vault-password-again', 'correct horse battery')
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    const own = within(form).getByTestId('vault-password-own') as HTMLInputElement
+    await waitFor(() => expect(problemOf(form)).toBe('That isn’t your sign-in password for alice.'))
+    expect(own.value).toBe('')
+    expect(own.getAttribute('aria-invalid')).toBe('true')
+    expect(document.activeElement).toBe(own)
+    expect((within(form).getByTestId('vault-password-new') as HTMLInputElement).value).toBe('correct horse battery')
+    expect((within(form).getByTestId('vault-password-again') as HTMLInputElement).value).toBe('correct horse battery')
+    expect(within(form).queryByTestId('dialog-error')).toBeNull()
+    // Typing again clears it.
+    fireEvent.change(own, { target: { value: 'x' } })
+    expect(problemOf(form)).toBeNull()
+  })
+
+  it('guard: a locked password check says how long to wait and holds Save', async () => {
+    const form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: ['alice'], lockoutSeconds: 125 } })
+    put(form, 'vault-password-own', 'alices pw')
+    put(form, 'vault-password-new', 'correct horse battery')
+    put(form, 'vault-password-again', 'correct horse battery')
+    expect(problemOf(form)).toBe('Too many tries. Wait 3 minutes, then try again.')
+    expect((within(form).getByTestId('vault-password-save') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('guard: the server locks on Save: the form reads the wait from the status and holds Save', async () => {
+    postHandler = (route) => {
+      if (route === 'vault/confirm-password/set') throw refusal('confirm_locked', 'too many wrong passwords; try again in 1 minutes')
+      return { ok: true }
+    }
+    const open: VaultStatus = { ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: ['alice'] } }
+    const form = await openForm(open, userRows, () => ({ ...open, setupForm: { mayAnswer: true, ownerLogins: ['alice'], lockoutSeconds: 30 } }))
+    put(form, 'vault-password-own', 'alices pw')
+    put(form, 'vault-password-new', 'correct horse battery')
+    put(form, 'vault-password-again', 'correct horse battery')
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    await waitFor(() => expect(problemOf(form)).toMatch(/^Too many tries\. Wait (30|29) seconds, then try again\.$/))
+    expect((within(form).getByTestId('vault-password-save') as HTMLButtonElement).disabled).toBe(true)
+    expect(within(form).queryByTestId('dialog-error')).toBeNull()
+  })
+
+  it('guard: an Admin reads set and not-set lines with whom to ask; a Member reads only Set / Not set', async () => {
+    role.state = { kind: 'known', role: 'admin' }
+    await mount({ ...STATUS, setupForm: { mayAnswer: false, why: WHY, whyOwnerNames: ['alice', 'bob'] } })
+    expect(screen.getByTestId('vault-password-owner-only').textContent).toBe('Only an Owner can change the vault password. Ask alice or bob.')
+    cleanup()
+    await mount({ ...NOT_SET, setupForm: { mayAnswer: false, why: WHY, whyOwnerNames: ['alice', 'bob', 'carol'] } })
+    expect(screen.getByTestId('vault-password-owner-only').textContent).toBe('Only an Owner can set up the vault. Ask alice, bob or carol.')
+    cleanup()
+    await mount({ ...NOT_SET, setupForm: { mayAnswer: false, why: WHY } })
+    expect(screen.getByTestId('vault-password-owner-only').textContent).toBe(WHY)
+    cleanup()
+    role.state = { kind: 'known', role: 'member' }
+    await mount({ ...STATUS, setupForm: { mayAnswer: false, why: WHY } })
+    expect(screen.queryByTestId('vault-password-owner-only')).toBeNull()
+    expect(within(screen.getByTestId('vault-status')).getByText('Set')).toBeTruthy()
+  })
+
+  it('guard: the form for someone who isn’t an Owner is the line and Close, no fields', async () => {
+    postHandler = (route) => {
+      if (route === 'vault/confirm-password/set') throw refusal('owner_only', WHY)
+      return { ok: true }
+    }
+    const form = await openForm(NOT_SET)
+    put(form, 'vault-password-own', 'mine')
+    put(form, 'vault-password-new', 'correct horse battery')
+    put(form, 'vault-password-again', 'correct horse battery')
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    const line = await screen.findByTestId('vault-password-owner-only')
+    expect(line.textContent).toBe(WHY)
+    const sheet = screen.getByTestId('vault-password-setup')
+    expect(sheet.querySelectorAll('input')).toHaveLength(0)
+    expect(within(sheet).queryByTestId('vault-password-save')).toBeNull()
+    fireEvent.click(within(sheet).getByTestId('vault-password-close'))
+    expect(screen.queryByTestId('vault-password-setup')).toBeNull()
+  })
+
+  it('guard: a short vault password says the length rule on leaving the field', async () => {
+    let form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: ['alice'] } })
+    const first = within(form).getByTestId('vault-password-new')
+    fireEvent.change(first, { target: { value: 'short' } })
+    expect(problemOf(form)).toBeNull()
+    fireEvent.blur(first)
+    expect(problemOf(form)).toBe('10 characters or more.')
+    expect(first.getAttribute('aria-invalid')).toBe('true')
+    fireEvent.change(first, { target: { value: 'long enough now' } })
+    expect(problemOf(form)).toBeNull()
+    // The server's own rule, when it sends one.
+    cleanup()
+    form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: ['alice'], minVaultPasswordLen: 12 } })
+    expect(form.textContent).toContain('12 characters or more.')
+    put(form, 'vault-password-new', 'elevenchars')
+    put(form, 'vault-password-again', 'elevenchars')
+    put(form, 'vault-password-own', 'alices pw')
+    expect((within(form).getByTestId('vault-password-save') as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('guard: a brand-new server states the sign-in length rule the server sends, and says it on leaving the field', async () => {
+    let form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: [], minPasswordLen: 8 } })
+    expect(form.textContent).toContain('8 characters or more. Not the vault password.')
+    const own = within(form).getByTestId('vault-password-own')
+    fireEvent.change(own, { target: { value: 'short' } })
+    fireEvent.blur(own)
+    expect(problemOf(form)).toBe('8 characters or more.')
+    cleanup()
+    form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: [] } })
+    expect(form.textContent).toContain('Not the vault password.')
+    expect(form.textContent).not.toContain('8 characters or more.')
+  })
+
+  it('guard: after saving, the notice offers Set up recovery while recovery isn’t confirmed, and it opens the recovery dialog', async () => {
+    postHandler = () => ({ ok: true, ownerLoginCreated: 'alice' })
+    const form = await openForm({ ...NOT_SET, setupForm: { mayAnswer: true, ownerLogins: [] } })
+    put(form, 'vault-password-owner-login', 'alice')
+    put(form, 'vault-password-own', 'alices sign-in')
+    put(form, 'vault-password-own-again', 'alices sign-in')
+    put(form, 'vault-password-new', 'correct horse battery')
+    put(form, 'vault-password-again', 'correct horse battery')
+    fireEvent.click(within(form).getByTestId('vault-password-save'))
+    const notice = await screen.findByTestId('vault-notice')
+    expect(notice.textContent).toContain(
+      'Vault password set. You’re this server’s Owner: sign in as alice with your sign-in password on the web app, a phone or another computer.',
+    )
+    fireEvent.click(within(notice).getByTestId('vault-notice-recovery'))
+    expect(screen.getByTestId('vault-recovery-setup')).toBeTruthy()
+    expect(screen.queryByTestId('vault-notice')).toBeNull()
+    // Recovery already confirmed: no action.
+    cleanup()
+    postHandler = () => ({ ok: true })
+    const set = await openForm({ ...STATUS, recovery: 'confirmed', setupForm: { mayAnswer: true, ownerLogins: ['alice'] } })
+    put(set, 'vault-password-own', 'alices sign-in')
+    put(set, 'vault-password-new', 'correct horse battery')
+    put(set, 'vault-password-again', 'correct horse battery')
+    fireEvent.click(within(set).getByTestId('vault-password-save'))
+    const done = await screen.findByTestId('vault-notice')
+    expect(done.textContent).toContain('Vault password set.')
+    expect(within(done).queryByTestId('vault-notice-recovery')).toBeNull()
   })
 })
 

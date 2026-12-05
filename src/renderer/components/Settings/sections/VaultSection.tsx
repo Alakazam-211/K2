@@ -28,7 +28,7 @@ import type { SettingEntry } from '../searchManifest'
 import { Button, OverflowMenu, Surface, Tag, type TagTone } from '@/components/ui'
 import { daemonErrorText } from '@/lib/daemon-error'
 import { siteLabel } from '@/components/SessionView/SecretCard'
-import { ONLY_AN_OWNER, vaultApi, type VaultPreset, type VaultRequest, type VaultSecret, type VaultStatus } from './vault-api'
+import { ownerOnlyLine, vaultApi, vaultPasswordSavedText, type VaultPreset, type VaultRequest, type VaultSecret, type VaultStatus } from './vault-api'
 import { AccessAuditLink } from '../shared/AccessAuditLink'
 import { SETTING_LIST_ROW_HOVER, SETTING_ROW_HINT, SETTING_ROW_LABEL, SettingRow, SettingsGroup, SettingsLoadState } from '../controls/SettingControls'
 import { useServerSupports } from '@/lib/server-capabilities'
@@ -336,9 +336,10 @@ function Value({ children, tone = 'plain', testId }: { children: React.ReactNode
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** `onSetPassword`: an Owner (or the owner at this computer) sets up or
- *  changes the vault password; absent for an Admin or a Member, who see
- *  {@link ONLY_AN_OWNER} instead (0.47.0, Rosson 12-05). */
-function AboutVault({ status, onSetPassword }: { status: VaultStatus; onSetPassword?: () => void }): React.JSX.Element {
+ *  changes the vault password; absent for anyone else. `ownerOnly`: the
+ *  line saying only an Owner can (an Admin's; a Member sees the plain
+ *  Set / Not set). */
+function AboutVault({ status, onSetPassword, ownerOnly }: { status: VaultStatus; onSetPassword?: () => void; ownerOnly?: string }): React.JSX.Element {
   const recoveryOk = status.recovery === 'confirmed'
   const tamperOk = !status.tamper || status.tamper === 'ok'
   return (
@@ -375,9 +376,9 @@ function AboutVault({ status, onSetPassword }: { status: VaultStatus; onSetPassw
         label="Vault password"
         hint="For the vault itself. Confirms take your own sign-in password."
         below={
-          onSetPassword ? undefined : (
+          onSetPassword || !ownerOnly ? undefined : (
             <p className="type-hint text-[var(--color-text-secondary)]" data-testid="vault-password-owner-only">
-              {status.setupForm?.why || ONLY_AN_OWNER}
+              {ownerOnly}
             </p>
           )
         }
@@ -468,7 +469,9 @@ type Dialog =
   | { kind: Exclude<RowAction, 'toggle' | 'copy'>; secret: VaultSecret }
   | null
 
-type Notice = { tone: 'ok'; text: string } | { tone: 'error'; text: string; detail: string } | null
+/** `recovery`: the notice offers "Set up recovery" (the next step after
+ *  the vault password, while recovery isn't confirmed). */
+type Notice = { tone: 'ok'; text: string; recovery?: boolean } | { tone: 'error'; text: string; detail: string } | null
 
 /** `scope`: this window's server, from Settings (Incoming/Sent list and decide there). */
 export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Element {
@@ -483,6 +486,10 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
   // role (one not read yet keeps the button, and the server decides).
   const ownerOnlyHidden = (status: VaultStatus | null): boolean =>
     status?.setupForm ? !status.setupForm.mayAnswer : role.kind === 'known' && role.role !== 'owner'
+  // The Owner-only line, for an Admin (and anyone whose role isn't read
+  // yet); a Member keeps the plain Set / Not set.
+  const ownerOnly = (status: VaultStatus): string | undefined => (member ? undefined : ownerOnlyLine(Boolean(status.confirmPassword), status.setupForm))
+  const setPassword = (): void => setDialog({ kind: 'vault-password' })
   const [tab, setTab] = useState<VaultTab>(() => {
     const want = takeRequestedVaultTab()
     return want === 'incoming' || want === 'sent' ? want : 'secrets'
@@ -638,9 +645,22 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
                 <p className={SETTING_ROW_HINT}>Nothing changed. Try again. The server said: {notice.detail.trim().replace(/[.\s]+$/, '')}.</p>
               </div>
             )}
-            <Button variant="quiet" className="flex-shrink-0" onClick={() => setNotice(null)}>
-              Dismiss
-            </Button>
+            <div className="flex items-center gap-2 flex-shrink-0">
+              {notice.tone === 'ok' && notice.recovery ? (
+                <Button
+                  onClick={() => {
+                    setNotice(null)
+                    setDialog({ kind: 'recovery' })
+                  }}
+                  data-testid="vault-notice-recovery"
+                >
+                  Set up recovery
+                </Button>
+              ) : null}
+              <Button variant="quiet" onClick={() => setNotice(null)}>
+                Dismiss
+              </Button>
+            </div>
           </div>
         </Surface>
       ) : null}
@@ -658,8 +678,26 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
           Your secrets are safe; this page just couldn’t read the list. Try again in a moment.
         </SettingsLoadState>
       ) : groups.length === 0 ? (
-        <SettingsLoadState kind="empty" title="No secrets yet" testId="vault-empty">
+        // No list, so no About card: a vault with no password yet offers
+        // its setup here (a brand-new server starts empty).
+        <SettingsLoadState
+          kind="empty"
+          title="No secrets yet"
+          testId="vault-empty"
+          action={
+            status && status.open && !status.confirmPassword && !ownerOnlyHidden(status) ? (
+              <Button onClick={setPassword} data-testid="vault-password-set-up">
+                Set up a vault password
+              </Button>
+            ) : undefined
+          }
+        >
           Add an API key, password or token with Add secret. You choose the sites {PRODUCT_NAME} may send it to.
+          {status && status.open && !status.confirmPassword && ownerOnlyHidden(status) && ownerOnly(status) ? (
+            <span className="block mt-1" data-testid="vault-password-owner-only">
+              {ownerOnly(status)}
+            </span>
+          ) : null}
         </SettingsLoadState>
       ) : (
         groups.map((g) => (
@@ -682,7 +720,7 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
       ) : null}
 
       {/* Only beside a list: an empty or failed page keeps to its one card. */}
-      {status && status.open && loaded && !error && groups.length > 0 ? <AboutVault status={status} onSetPassword={ownerOnlyHidden(status) ? undefined : () => setDialog({ kind: 'vault-password' })} /> : null}
+      {status && status.open && loaded && !error && groups.length > 0 ? <AboutVault status={status} onSetPassword={ownerOnlyHidden(status) ? undefined : setPassword} ownerOnly={ownerOnly(status)} /> : null}
     </div>
   )
 
@@ -730,10 +768,7 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
           onClose={close}
           onSaved={(created) => {
             close()
-            setNotice({
-              tone: 'ok',
-              text: created ? `Vault password set. Your Owner login ${created} was made with your sign-in password.` : 'Vault password set.',
-            })
+            setNotice({ tone: 'ok', text: vaultPasswordSavedText(created), recovery: status?.recovery !== 'confirmed' })
             void refresh()
           }}
         />

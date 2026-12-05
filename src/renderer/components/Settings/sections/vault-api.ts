@@ -44,11 +44,19 @@ export interface VaultStatus {
 /** `mayAnswer`: an Owner (the owner token or an Owner login). `ownerLogins`:
  *  empty on a brand-new server (the form makes the first one), one name
  *  (shown, not sent), or several (a picker, sent as `ownerLogin`). `why`:
- *  the one line for anyone else. */
+ *  the one line for anyone else. `whyOwnerNames`: the Owner logins to ask,
+ *  for a signed-in Admin. `lockoutSeconds`: present while the password check
+ *  is locked for this caller. `minPasswordLen`: the sign-in password's
+ *  shortest length; `minVaultPasswordLen`: the vault password's. Read
+ *  these four only through the helpers below. */
 export interface VaultSetupForm {
   mayAnswer: boolean
   ownerLogins?: string[]
   why?: string
+  whyOwnerNames?: string[]
+  lockoutSeconds?: number
+  minPasswordLen?: number
+  minVaultPasswordLen?: number
 }
 
 /** `recovery/show-once`: the phrase, shown once; `checkWords` are 1-based. */
@@ -175,6 +183,60 @@ export interface VaultPasswordSetBody {
 
 /** The one line for anyone but an Owner (the daemon's `owner_only`). */
 export const ONLY_AN_OWNER = 'Only an Owner can set up the vault.'
+/** The same line once the vault password is set. */
+export const ONLY_AN_OWNER_CHANGE = 'Only an Owner can change the vault password.'
+
+const positiveInt = (n: unknown): number | null => (typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : null)
+
+/** The vault password's shortest length: the server's, else 10. */
+export function vaultPasswordMinLen(form?: VaultSetupForm): number {
+  return positiveInt(form?.minVaultPasswordLen) ?? 10
+}
+
+/** The sign-in password's shortest length, only when the server says. */
+export function signInPasswordMinLen(form?: VaultSetupForm): number | null {
+  return positiveInt(form?.minPasswordLen)
+}
+
+/** The Owner logins someone who isn't an Owner can ask, if the server says. */
+export function ownersToAsk(form?: VaultSetupForm): string[] {
+  const names = form?.whyOwnerNames
+  return Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string' && n.trim() !== '') : []
+}
+
+/** Seconds to wait before the next try, from a status `setupForm` (where
+ *  the server sends it), or from a refusal's error object or body should
+ *  one ever carry it; else null. */
+export function lockoutSecondsOf(from: unknown): number | null {
+  const pick = (o: unknown): number | null => {
+    const n = o && typeof o === 'object' ? (o as { lockoutSeconds?: unknown }).lockoutSeconds : undefined
+    return typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : null
+  }
+  if (!from || typeof from !== 'object') return null
+  const body = (from as { body?: unknown }).body
+  return pick(from) ?? pick((from as { details?: unknown }).details) ?? pick(body) ?? pick(body && typeof body === 'object' ? (body as { error?: unknown }).error : null)
+}
+
+/** "sam", "sam or kim", "sam, kim or lee". */
+function orList(names: string[]): string {
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`
+}
+
+/** The line for anyone but an Owner, by whether the vault password is set,
+ *  with whom to ask when the server names them. */
+export function ownerOnlyLine(passwordSet: boolean, form?: VaultSetupForm): string {
+  const names = ownersToAsk(form)
+  return `${passwordSet ? ONLY_AN_OWNER_CHANGE : ONLY_AN_OWNER}${names.length > 0 ? ` Ask ${orList(names)}.` : ''}`
+}
+
+/** The notice after the vault password is saved. `created`: the Owner
+ *  login the form made on a brand-new server (this app stays as it was;
+ *  the login is for signing in elsewhere). */
+export function vaultPasswordSavedText(created?: string): string {
+  return created
+    ? `Vault password set. You’re this server’s Owner: sign in as ${created} with your sign-in password on the web app, a phone or another computer.`
+    : 'Vault password set.'
+}
 
 export interface VaultConfirmFinishBody {
   action: string

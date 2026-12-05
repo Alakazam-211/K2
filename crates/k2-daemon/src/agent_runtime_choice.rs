@@ -49,40 +49,73 @@ fn read() -> Option<BTreeSet<String>> {
     }
 }
 
-/// Record who made `workspace_id`'s latest runtime choice.
-pub fn set(workspace_id: &str, by_agent: bool) {
+/// Record who made `workspace_id`'s latest runtime choice. An unreadable
+/// record is never overwritten (that would drop other workspaces' marks
+/// and read them as the person's): it stays failing closed.
+pub fn set(workspace_id: &str, by_agent: bool) -> Result<(), String> {
     if workspace_id.is_empty() {
-        return;
+        return Err("no workspace".into());
     }
     let _g = LOCK.lock().unwrap_or_else(|p| p.into_inner());
-    // A malformed record is replaced by what is known now: this mark.
-    let mut set = read().unwrap_or_default();
+    let Some(mut set) = read() else {
+        return Err(format!("{FILE} can't be read"));
+    };
     let changed = if by_agent { set.insert(workspace_id.to_string()) } else { set.remove(workspace_id) };
     if !changed {
+        return Ok(());
+    }
+    let body = serde_json::to_string(&set).map_err(|e| e.to_string())?;
+    // Temp file then rename, 0600 from the first byte (owner-only).
+    k2_core::fs_atomic::atomic_write_private(&file(), body.as_bytes()).map_err(|e| format!("write {FILE}: {e}"))
+}
+
+/// Whether the current request is an agent passport's (else a person's).
+pub fn by_agent_now() -> bool {
+    crate::caller_workspace::request_principal().is_some()
+}
+
+/// Before a runtime choice is applied: an agent's is recorded first, and
+/// refused when it can't be (applied unmarked it would read as the
+/// person's and unlock the preset's secrets; Steward 2026-12-05). A
+/// person's needs nothing here.
+pub fn mark_before(workspace_id: &str, by_agent: bool) -> Result<(), String> {
+    if by_agent {
+        set(workspace_id, true)
+    } else {
+        Ok(())
+    }
+}
+
+/// After a person's runtime choice is applied: the agent's mark goes. A
+/// failure only leaves the mark (fail-safe: the preset stays the agent's).
+pub fn clear_after(workspace_id: &str, by_agent: bool) {
+    if by_agent {
         return;
     }
-    let body = serde_json::to_string(&set).unwrap_or_else(|_| "[]".into());
-    // Temp file then rename, 0600 from the first byte (owner-only).
-    if let Err(e) = k2_core::fs_atomic::atomic_write_private(&file(), body.as_bytes()) {
-        k2_core::log_debug!("[agent-runtime-choice] write failed: {e}");
+    if let Err(e) = set(workspace_id, false) {
+        k2_core::log_debug!("[agent-runtime-choice] clear failed: {e}");
     }
 }
 
-/// The current request's choice for `workspace_id`: an agent passport's
-/// when the request carries one, else a person's.
-pub fn note(workspace_id: &str) {
-    set(workspace_id, crate::caller_workspace::request_principal().is_some());
+/// The id of the workspace at `path`, if registered.
+pub fn id_of_path(path: &str) -> Option<String> {
+    let db = k2_core::db::shared();
+    let conn = db.lock();
+    k2_core::workspace::agent_identity::resolve_project_id(&conn, path)
 }
 
-/// [`note`] for a workspace named by folder.
-pub fn note_path(path: &str) {
-    let id = {
-        let db = k2_core::db::shared();
-        let conn = db.lock();
-        k2_core::workspace::agent_identity::resolve_project_id(&conn, path)
-    };
-    if let Some(id) = id {
-        note(&id);
+/// The refusal for a choice [`mark_before`] couldn't record.
+pub fn not_recorded(e: &str) -> crate::cli_response::CliResponse {
+    crate::cli_response::CliResponse {
+        status: "503 Service Unavailable",
+        content_type: "application/json",
+        body: serde_json::json!({
+            "error": {
+                "code": "agent_choice_not_recorded",
+                "hint": format!("K2 couldn't record that an agent made this choice, so nothing changed ({e}); try again, or a person makes the change"),
+            }
+        })
+        .to_string(),
     }
 }
 

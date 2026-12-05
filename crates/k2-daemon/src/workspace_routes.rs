@@ -133,9 +133,14 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                     return Some(CliResponse::bad_request("Missing session_id parameter"));
                 }
                 let provider = opt_param(params, "provider");
-                // Steward M1: a provider picked here chooses the preset.
-                if provider.is_some() {
-                    crate::agent_runtime_choice::note_path(&p);
+                // Steward M1: a provider picked here chooses the preset; an
+                // agent's pick is recorded first, or refused.
+                let by_agent = crate::agent_runtime_choice::by_agent_now();
+                let choice_ws = if provider.is_some() { crate::agent_runtime_choice::id_of_path(&p) } else { None };
+                if let Some(id) = choice_ws.as_deref() {
+                    if let Err(e) = crate::agent_runtime_choice::mark_before(id, by_agent) {
+                        return Some(crate::agent_runtime_choice::not_recorded(&e));
+                    }
                 }
                 // 0.46.14: which Thread the main chat shows after the pick
                 // (`keep_main` / `adopt_sidecar`); absent = the pin alone.
@@ -164,6 +169,9 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                     drop(conn);
                     return Some(match switch {
                         Ok(s) => {
+                            if let Some(id) = choice_ws.as_deref() {
+                                crate::agent_runtime_choice::clear_after(id, by_agent);
+                            }
                             crate::workspace_sessions_routes::announce_main_thread_switch(&s);
                             CliResponse::ok_json(
                                 serde_json::json!({
@@ -188,6 +196,12 @@ pub fn dispatch(path: &str, params: &HashMap<String, String>) -> Option<CliRespo
                         &conn, &project_id, &session_id,
                     ),
                 };
+                drop(conn);
+                if update.is_ok() {
+                    if let Some(id) = choice_ws.as_deref() {
+                        crate::agent_runtime_choice::clear_after(id, by_agent);
+                    }
+                }
                 match update {
                     Ok(rows) => CliResponse::ok_json(
                         serde_json::json!({
@@ -821,6 +835,18 @@ pub fn handle_workspace_set(body: &[u8]) -> CliResponse {
         pending.push((field.clone(), v));
     }
 
+    // Steward M1: who chose the preset decides whether its env is the
+    // owner's (`agent_runtime_choice`). An agent's choice is recorded
+    // before anything is written, and refused when it can't be.
+    let by_agent = crate::agent_runtime_choice::by_agent_now();
+    let chooses_preset = pending.iter().any(|(f, _)| f == "default_agent");
+    let choice_ws = if chooses_preset { crate::agent_runtime_choice::id_of_path(&path) } else { None };
+    if let Some(id) = choice_ws.as_deref() {
+        if let Err(e) = crate::agent_runtime_choice::mark_before(id, by_agent) {
+            return crate::agent_runtime_choice::not_recorded(&e);
+        }
+    }
+
     // agent_mode first (its write couples agent_enabled; an explicit
     // agent_enabled in the same batch must be applied after and win),
     // then the rest in a stable alphabetical order.
@@ -902,11 +928,9 @@ pub fn handle_workspace_set(body: &[u8]) -> CliResponse {
         }
     }
 
-    // Steward M1: who chose the preset decides whether its env is the
-    // owner's (`agent_runtime_choice`), set even when the value was already
-    // there (a person re-confirming clears an agent's mark).
-    if pending.iter().any(|(f, _)| f == "default_agent") {
-        crate::agent_runtime_choice::note_path(&path);
+    // A person's choice (even the value already there) clears the mark.
+    if let Some(id) = choice_ws.as_deref() {
+        crate::agent_runtime_choice::clear_after(id, by_agent);
     }
 
     if changed {

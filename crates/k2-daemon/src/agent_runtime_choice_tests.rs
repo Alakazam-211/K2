@@ -31,19 +31,15 @@ fn passport(id: &str) -> HookPrincipal {
     HookPrincipal { workspace_uuid: id.to_string(), agent_address: "own".to_string() }
 }
 
-fn as_agent<R>(id: &str, f: impl FnOnce() -> R) -> R {
-    crate::caller_workspace::with_request_principal(Some(passport(id)), f)
-}
-
 #[test]
 fn a_passports_choice_marks_the_workspace_and_a_persons_clears_it() {
     let _home = crate::test_support::TempHome::new();
     let (a, b) = ("ws-choice-a", "ws-choice-b");
     assert!(owner_chose(a) && owner_chose(b), "no record: the owner's");
-    as_agent(a, || note(a));
+    set(a, true).expect("mark");
     assert!(!owner_chose(a), "an agent's pick is never the owner's");
     assert!(owner_chose(b), "another workspace is untouched");
-    note(a);
+    set(a, false).expect("clear");
     assert!(owner_chose(a), "a person's pick clears the mark");
 }
 
@@ -51,6 +47,8 @@ fn a_passports_choice_marks_the_workspace_and_a_persons_clears_it() {
 fn an_unreadable_record_fails_closed() {
     let _home = crate::test_support::TempHome::new();
     std::fs::write(file(), "not json").expect("write");
+    assert!(set("ws-any", true).is_err(), "never overwritten: the other workspaces' marks would go");
+    assert_eq!(std::fs::read_to_string(file()).expect("read"), "not json");
     assert!(!owner_chose("ws-any"), "a malformed record: every workspace reads as agent-chosen");
     let env = HashMap::from([("K".to_string(), "k2v://server/X".to_string())]);
     assert!(owner_env("ws-any", true, &env).is_empty());
@@ -75,7 +73,7 @@ fn a_preset_secret_chosen_by_an_agent_needs_a_grant_and_the_owners_choice_still_
     let preset = HashMap::from([("OPENAI_API_KEY".to_string(), format!("k2v://server/{name}"))]);
 
     // The agent chose the preset: not owner-set, no grant, nothing.
-    as_agent(&ws, || note(&ws));
+    set(&ws, true).expect("mark");
     let mut env = preset.clone();
     let refs = crate::vault::spawn::SpawnRefs { owner_env: owner_env(&ws, true, &preset), ..Default::default() };
     let out = crate::vault::spawn::materialize(&mut env, &ws, "s-agent-pick", true, &refs);
@@ -84,7 +82,7 @@ fn a_preset_secret_chosen_by_an_agent_needs_a_grant_and_the_owners_choice_still_
     assert!(out.skipped.iter().any(|s| s == "OPENAI_API_KEY: not_granted"), "{out:?}");
 
     // A person chose it: the owner's preset resolves as before.
-    note(&ws);
+    set(&ws, false).expect("clear");
     let mut env = preset.clone();
     let refs = crate::vault::spawn::SpawnRefs { owner_env: owner_env(&ws, true, &preset), ..Default::default() };
     let out = crate::vault::spawn::materialize(&mut env, &ws, "s-owner-pick", true, &refs);
@@ -144,7 +142,7 @@ fn a_bad_default_model_is_refused_for_everyone() {
 fn the_record_is_owner_only_and_written_whole() {
     use std::os::unix::fs::PermissionsExt;
     let _home = crate::test_support::TempHome::new();
-    as_agent("ws-mode", || note("ws-mode"));
+    set("ws-mode", true).expect("mark");
     let path = file();
     let mode = std::fs::metadata(&path).expect("the record").permissions().mode() & 0o777;
     assert_eq!(mode, 0o600, "owner-only");
@@ -157,4 +155,32 @@ fn the_record_is_owner_only_and_written_whole() {
         .collect();
     assert!(strays.is_empty(), "no temp file left: {strays:?}");
     assert!(!owner_chose("ws-mode"));
+}
+
+/// Steward note (2026-12-05): when the mark can't be written, an agent's
+/// choice is refused and nothing changes (applied unmarked it would read
+/// as the person's and unlock the preset's secrets). A person's choice
+/// still applies (its mark-clear failing only leaves it agent-chosen).
+#[test]
+fn an_agents_choice_is_refused_when_its_mark_cant_be_written() {
+    let home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    k2_core::db::init_for_tests();
+    let (id, path) = workspace(home.path(), "m1fail");
+    let stored = || -> Option<String> {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.query_row("SELECT default_agent FROM projects WHERE id = ?1", rusqlite::params![id], |r| r.get(0)).expect("row")
+    };
+    std::fs::create_dir_all(file()).expect("a directory where the record goes: every write fails");
+    let body = json!({ "project": path, "fields": { "default_agent": "someones-preset" } }).to_string();
+    let r = crate::own_workspace_routes::serve("/cli/workspace/set", true, &HashMap::new(), body.as_bytes(), &passport(&id));
+    let v: Value = serde_json::from_str(&r.body).expect("json");
+    assert_eq!((r.status, v["error"]["code"].as_str()), ("503 Service Unavailable", Some("agent_choice_not_recorded")), "{v}");
+    assert_eq!(stored(), None, "nothing changed");
+    assert!(!owner_chose(&id), "and the workspace reads as agent-chosen (fail closed)");
+
+    let r = crate::workspace_routes::handle_workspace_set(body.as_bytes());
+    assert_eq!(r.status, "200 OK", "a person's choice still applies: {}", r.body);
+    assert_eq!(stored().as_deref(), Some("someones-preset"));
 }

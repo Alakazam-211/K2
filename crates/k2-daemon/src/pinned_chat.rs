@@ -589,8 +589,13 @@ pub fn handle_ensure_pinned_chat(body: &[u8]) -> HandlerResult {
     }
     // Steward M1: a harness picked here chooses the preset
     // (`agent_runtime_choice`: an agent's pick is never the owner's).
-    if fresh.is_some() || harness.is_some() {
-        crate::agent_runtime_choice::note_path(&req.project);
+    let by_agent = crate::agent_runtime_choice::by_agent_now();
+    let choice_ws = if fresh.is_some() || harness.is_some() { crate::agent_runtime_choice::id_of_path(&req.project) } else { None };
+    if let Some(id) = choice_ws.as_deref() {
+        if let Err(e) = crate::agent_runtime_choice::mark_before(id, by_agent) {
+            let r = crate::agent_runtime_choice::not_recorded(&e);
+            return HandlerResult { status: r.status, body: r.body };
+        }
     }
     // The first pinned chat on a new server asks which LLM to start
     // (0.46.11): nothing starts until the person picks.
@@ -609,6 +614,11 @@ pub fn handle_ensure_pinned_chat(body: &[u8]) -> HandlerResult {
     } else {
         ensure_pinned_chat(&req.project, req.force_respawn, req.explicit_selection)
     };
+    if ensured.is_ok() {
+        if let Some(id) = choice_ws.as_deref() {
+            crate::agent_runtime_choice::clear_after(id, by_agent);
+        }
+    }
     match ensured {
         Ok(out) => HandlerResult {
             status: "200 OK",

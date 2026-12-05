@@ -502,10 +502,14 @@ fn handle_main_set(caller: &Caller, body: &Value) -> Result<Value, SidecarError>
     }
     // Steward M1: the conversation's harness chooses the preset; an
     // agent's pick is never the owner's (`agent_runtime_choice`).
-    crate::agent_runtime_choice::set(&ws.id, caller.passport_project().is_some() || crate::caller_workspace::request_principal().is_some());
+    let by_agent = caller.passport_project().is_some() || crate::agent_runtime_choice::by_agent_now();
+    crate::agent_runtime_choice::mark_before(&ws.id, by_agent).map_err(|e| {
+        err("agent_choice_not_recorded", 503, format!("K2 couldn't record that an agent made this choice, so nothing changed ({e}); try again, or a person makes the change"))
+    })?;
     let Some(choice) = thread else {
         k2_core::workspace::resume_chat::set_main_chat(&ws.id, &ws.path, &row.conversation_id, &row.cli)
             .map_err(|e| err("conversation_not_on_disk", 409, e))?;
+        crate::agent_runtime_choice::clear_after(&ws.id, by_agent);
         return Ok(json!({
             "ok": true,
             "workspace": ws.handle,
@@ -523,6 +527,7 @@ fn handle_main_set(caller: &Caller, body: &Value) -> Result<Value, SidecarError>
         choice,
     )
     .map_err(|e| err("conversation_not_on_disk", 409, e))?;
+    crate::agent_runtime_choice::clear_after(&ws.id, by_agent);
     announce_main_thread_switch(&switch);
     Ok(json!({
         "ok": true,

@@ -189,6 +189,12 @@ impl Node {
         if self.secret_env_refusal(t).is_none() {
             f.push(k2_node_proto::secret::FEATURE_SECRET_ENV.to_string());
         }
+        // Pool microVM jobs (protocol 12, S2): only while every condition
+        // in `microvm_offered` holds. Not owner-only: the pool's server is
+        // a tenant.
+        if self.microvm_offered(t) && !f.iter().any(|x| x == k2_node_proto::vmjob::FEATURE_MICROVM) {
+            f.push(k2_node_proto::vmjob::FEATURE_MICROVM.to_string());
+        }
         // Git access (protocol 8, GH#78): `Plan.git_access` and the git
         // frames, to a server that speaks 8; to one that isn't the owner
         // only while the node's policy allows it (`tenant_git_access`).

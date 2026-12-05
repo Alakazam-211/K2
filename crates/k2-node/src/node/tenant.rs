@@ -395,6 +395,12 @@ impl Tenant {
         self.protocol() >= k2_node_proto::frames::PROTOCOL_GENS
     }
 
+    /// May this session be offered `microvm` and send `Plan.vm`
+    /// ([`k2_node_proto::vmjob::PROTOCOL_VM`], 12)?
+    pub fn speaks_vm(&self) -> bool {
+        self.protocol() >= k2_node_proto::vmjob::PROTOCOL_VM
+    }
+
     pub fn share(&self) -> Option<ShareInfo> {
         self.share.lock().unwrap().clone()
     }

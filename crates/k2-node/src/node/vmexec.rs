@@ -22,8 +22,9 @@
 //! own lines or the job's failure detail is stripped of control
 //! characters ([`clean`]).
 //!
-//! Unreachable until the offer (step 3c): `may_run` refuses every plan
-//! with `vm` at the assign while no server is offered `microvm`.
+//! Reached only through an offer (step 3c, [`Node::microvm_offered`]):
+//! `may_run` refuses every plan with `vm` at the assign from a server the
+//! node didn't offer `microvm` to.
 
 use std::io::Write;
 use std::os::unix::net::UnixStream;
@@ -513,7 +514,8 @@ mod tests {
 
     #[derive(Clone)]
     struct Root {
-        microvm: Option<ReadyMicroVm>,
+        /// What root's Ready says now (a test may change it).
+        microvm: Arc<Mutex<Option<ReadyMicroVm>>>,
         start_refused: Option<&'static str>,
         stopping_before_release: u32,
         guest: Guest,
@@ -536,7 +538,7 @@ mod tests {
     }
 
     fn root(guest: Guest) -> Root {
-        Root { microvm: Some(ready_vm()), start_refused: None, stopping_before_release: 0, guest, ops: Arc::default(), start: Arc::default(), cancel_seen: Arc::default() }
+        Root { microvm: Arc::new(Mutex::new(Some(ready_vm()))), start_refused: None, stopping_before_release: 0, guest, ops: Arc::default(), start: Arc::default(), cancel_seen: Arc::default() }
     }
 
     /// The worker's end of the node channel: read the job up to Run, then
@@ -597,7 +599,7 @@ mod tests {
                     let name = format!("{job:?}").split([' ', '(', '{']).next().unwrap_or("").to_string();
                     r.ops.lock().unwrap().push(name);
                     match job {
-                        JobOp::Ready => JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false, microvm: r.microvm.clone() },
+                        JobOp::Ready => JobAnswer::Ready { job_user: "k2job".into(), stdin: true, job_uid: false, gpus: vec![], gpu_usage: false, gens_wall: false, cpu_weight: false, netns: false, userns: false, microvm: r.microvm.lock().unwrap().clone() },
                         JobOp::VmStart(_) => {
                             let fds = crate::admin::fdpass::recv_fds(&s).expect("the node's channel");
                             match r.start_refused {
@@ -631,18 +633,26 @@ mod tests {
     }
 
     async fn node(tag: &str, r: &Root) -> (Arc<Node>, std::path::PathBuf) {
+        node_with(tag, r, false).await
+    }
+
+    /// `probe`: the node asks root's Ready for its caps (as a real node
+    /// does), so `exec_microvm` and the offer come from root's answer.
+    async fn node_with(tag: &str, r: &Root, probe: bool) -> (Arc<Node>, std::path::PathBuf) {
         let d = crate::util::temp_dir(tag);
         let sock = crate::admin::server::short_sock(&d);
         serve(sock.clone(), r.clone());
         let layout = crate::paths::Layout::new(d.join("home"), d.join("cfg"));
         layout.ensure().unwrap();
         std::fs::create_dir_all(&layout.config).unwrap();
+        // The assign tests: a node that takes jobs now.
+        std::fs::write(layout.policy(), "availability = \"always\"\nforeign_locks = []\nwrite_smoke_lock = \"\"\ndisk_floor_gb = 0\nmax_parallel = 4\n").unwrap();
         let mut o = super::super::NodeOptions::new(layout);
         o.health = false;
         o.keep_awake = false;
         o.use_cgroups = false;
         o.wall = Some(Wall::JobUser { user: "k2job".into() });
-        o.exec_stdin = Some(true);
+        o.exec_stdin = if probe { None } else { Some(true) };
         o.admin_socket = sock;
         o.cancel_grace = Duration::from_millis(200);
         o.unit_poll = Duration::from_millis(20);
@@ -802,8 +812,8 @@ mod tests {
     async fn ready_is_asked_again_at_the_start_and_fails_closed() {
         let not_ready = ReadyMicroVm { ready: false, why: Some("clock not synced".into()), ..ready_vm() };
         for (tag, microvm, network) in [("none", None, "none"), ("notready", Some(not_ready), "none"), ("nonet", Some(ready_vm()), "public")] {
-            let mut r = root(Guest::Says(vec![ready(), exit(0)]));
-            r.microvm = microvm;
+            let r = root(Guest::Says(vec![ready(), exit(0)]));
+            *r.microvm.lock().unwrap() = microvm;
             let (n, _d) = node(&format!("vmexec-ready-{tag}"), &r).await;
             let ran = run(&n, plan_for(&n, "vmready", network, 60, 1 << 20), None).await;
             assert_eq!((ran.row.state, ran.row.reason.as_deref()), (JobState::Failed, Some(codes::VM_NOT_READY)), "{tag}: {:?}", ran.row);
@@ -920,5 +930,179 @@ mod tests {
         assert!(!seen.iter().any(|(_, _, n)| *n > 100), "nothing of /etc/passwd went in: {seen:?}");
         assert!(tar_tree(Some(&src), &out, 1000).unwrap_err().contains("disk limit"));
         assert!(tar_tree(None, &out, 1 << 20).unwrap() > 0, "an empty tree is a valid tar");
+    }
+
+    // ---- 3c: the offer ----------------------------------------------
+
+    fn offered(n: &Node, t: &Tenant) -> bool {
+        let listed = n.session_features(t).iter().any(|f| f == k2_node_proto::vmjob::FEATURE_MICROVM);
+        assert_eq!(listed, n.microvm_offered(t), "the feature and the gate agree");
+        listed
+    }
+
+    const LINUX: bool = cfg!(target_os = "linux");
+
+    /// The cap comes from root's Ready alone: no `[microvm]`, a wall that
+    /// isn't ready, or no executor at all is no offer. Only a ready wall
+    /// is, on Linux, to a protocol-12 server.
+    #[tokio::test]
+    async fn the_offer_comes_from_root_s_ready_alone() {
+        let not_ready = ReadyMicroVm { ready: false, why: Some("no /dev/kvm".into()), ..ready_vm() };
+        for (tag, microvm, want) in [("none", None, false), ("notready", Some(not_ready), false), ("ready", Some(ready_vm()), true)] {
+            let r = root(Guest::Hangs);
+            *r.microvm.lock().unwrap() = microvm;
+            let (n, d) = node_with(&format!("vmoffer-{tag}"), &r, true).await;
+            assert_eq!(n.exec_microvm.load(Ordering::SeqCst), want, "{tag}");
+            assert_eq!(super::super::probe_exec_caps(&n.opts.admin_socket).await.microvm, want, "{tag}");
+            let t = n.owner();
+            t.protocol.store(k2_node_proto::vmjob::PROTOCOL_VM, Ordering::SeqCst);
+            assert_eq!(offered(&n, &t), want && LINUX, "{tag}");
+            assert!(!super::super::probe_exec_caps(&d.join("no-root.sock")).await.microvm, "no executor: no microvm");
+        }
+    }
+
+    /// Ready isn't enough: the job-user wall and protocol 12 too. A
+    /// tenant gets it (the pool's server is one); a protocol-11 server or a
+    /// node without the job wall never does.
+    #[tokio::test]
+    async fn the_offer_needs_the_job_wall_and_protocol_12() {
+        let r = root(Guest::Hangs);
+        let (n, _d) = node_with("vmoffer-conds", &r, true).await;
+        assert!(n.exec_microvm.load(Ordering::SeqCst));
+        let owner = n.owner();
+        owner.protocol.store(k2_node_proto::vmjob::PROTOCOL_VM - 1, Ordering::SeqCst);
+        assert!(!offered(&n, &owner), "protocol 11");
+        owner.protocol.store(k2_node_proto::vmjob::PROTOCOL_VM, Ordering::SeqCst);
+        assert_eq!(offered(&n, &owner), LINUX);
+        let tenant = n.add_tenant(2).await.unwrap();
+        tenant.protocol.store(k2_node_proto::vmjob::PROTOCOL_VM, Ordering::SeqCst);
+        assert_eq!(offered(&n, &tenant), LINUX, "a tenant too");
+        tenant.protocol.store(0, Ordering::SeqCst);
+        assert!(!offered(&n, &tenant), "no session");
+
+        // --dev: no job wall. Even with the cap forced on, no offer.
+        let d = crate::util::temp_dir("vmoffer-dev");
+        let mut o = super::super::NodeOptions::new(crate::paths::Layout::new(d.join("home"), d.join("cfg")));
+        o.health = false;
+        o.keep_awake = false;
+        o.use_cgroups = false;
+        o.dev = true;
+        o.admin_socket = d.join("no-root.sock");
+        o.facts = Some(crate::config::MachineFacts { cores: 8, mem_bytes: 32 << 30, disk_total_bytes: 1 << 40, has_battery: false, is_macos: false });
+        let dev = Node::open(o).await.unwrap();
+        assert!(!dev.exec_microvm.load(Ordering::SeqCst), "never probed without the job wall");
+        dev.exec_microvm.store(true, Ordering::SeqCst);
+        let t = dev.owner();
+        t.protocol.store(k2_node_proto::vmjob::PROTOCOL_VM, Ordering::SeqCst);
+        assert!(!offered(&dev, &t), "no job wall: no offer");
+    }
+
+    /// Root's wall goes unready (clock, KVM, config): the next probe takes
+    /// the offer back and says it changed (so every offer is sent again);
+    /// ready again, it comes back.
+    #[tokio::test]
+    async fn a_wall_that_goes_unready_withdraws_the_offer_at_the_next_probe() {
+        let r = root(Guest::Hangs);
+        let (n, _d) = node_with("vmoffer-refresh", &r, true).await;
+        let t = n.owner();
+        t.protocol.store(k2_node_proto::vmjob::PROTOCOL_VM, Ordering::SeqCst);
+        assert_eq!(offered(&n, &t), LINUX);
+        assert!(!n.refresh_exec_stdin().await, "nothing changed");
+        *r.microvm.lock().unwrap() = Some(ReadyMicroVm { ready: false, why: Some("clock not synced".into()), ..ready_vm() });
+        assert!(n.refresh_exec_stdin().await, "a change: the offers go again");
+        assert!(!offered(&n, &t));
+        *r.microvm.lock().unwrap() = None;
+        assert!(!n.refresh_exec_stdin().await, "still none");
+        assert!(!offered(&n, &t), "no [microvm] at all");
+        *r.microvm.lock().unwrap() = Some(ready_vm());
+        assert!(n.refresh_exec_stdin().await);
+        assert_eq!(offered(&n, &t), LINUX);
+    }
+
+    /// How an assigned job ended: (state, reason, exit code).
+    type Ended = (JobState, Option<String>, Option<i32>);
+
+    /// Assign a vm plan through `on_assign` and wait for its end: the
+    /// ledger row's end state when the node took it, else the refusal's
+    /// state frame (a refused plan never gets a row).
+    async fn assign_and_wait(n: &Arc<Node>, job: &str) -> Ended {
+        let t = n.owner();
+        t.protocol.store(k2_node_proto::vmjob::PROTOCOL_VM, Ordering::SeqCst);
+        let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+        t.hub.attach(tx);
+        let mut a = crate::ledger::tests::assign(job, 1);
+        a.plan.node_id = t.node_id();
+        a.plan.argv = vec!["make".into(), "test".into()];
+        a.plan.limits.max_secs = 60;
+        a.plan.limits.log_cap_bytes = 1 << 20;
+        a.plan.limits.disk_bytes = 1 << 30;
+        a.plan.vm = Some(VmBlock { grant: grant("none") });
+        a.fence.plan_digest = a.plan.digest().unwrap();
+        // Hermetic: a Linux test host that is itself a node has its own
+        // `k2job-*` units, which open() holds as this slot's lingering
+        // jobs; they'd make the assign wait.
+        let held: Vec<(k2_node_proto::share::Slot, String)> = n.jobs.lock().unwrap().keys().filter(|(_, id)| id.starts_with(super::super::LINGER_PREFIX)).cloned().collect();
+        for (slot, id) in held {
+            n.release_lingering(slot, &id[super::super::LINGER_PREFIX.len()..]);
+        }
+        if n.on_assign(&t, a).is_some() {
+            let until = Instant::now() + Duration::from_secs(30);
+            loop {
+                let row = t.ledger.lock().unwrap().get(job, 1).unwrap().expect("a taken job has a row");
+                if row.state.is_terminal() {
+                    return (row.state, row.reason, row.exit.and_then(|e| e.code));
+                }
+                assert!(Instant::now() < until, "no end: {row:?}");
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        }
+        loop {
+            let f = tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.expect("the refusal's state frame").unwrap();
+            if let k2_node_proto::frames::Frame::State(s) = f {
+                if s.job_id == job {
+                    assert!(t.ledger.lock().unwrap().get(job, 1).unwrap().is_none(), "a refusal leaves no row");
+                    return (s.state, s.reason, s.exit.and_then(|e| e.code));
+                }
+            }
+        }
+    }
+
+    /// End to end: a node that offered `microvm` takes the plan at the
+    /// assign and runs it in its VM (VmStart, the guest's exit, VmStop,
+    /// VmRelease). Without the offer (macOS) it's refused at the assign
+    /// and root is never asked.
+    #[tokio::test]
+    async fn an_offered_vm_plan_runs_in_its_vm_through_the_assign() {
+        let r = root(Guest::Says(vec![ready(), exit(3)]));
+        let (n, _d) = node_with("vmoffer-e2e", &r, true).await;
+        r.ops.lock().unwrap().clear();
+        let s = assign_and_wait(&n, "vme2e").await;
+        if LINUX {
+            assert_eq!(s, (JobState::Done, None, Some(3)));
+            let ops = ops(&r);
+            for op in ["Ready", "VmStart", "VmStop", "VmRelease"] {
+                assert!(ops.iter().any(|o| o == op), "{op} in {ops:?}");
+            }
+        } else {
+            assert_eq!((s.0, s.1.as_deref()), (JobState::Failed, Some(k2_node_proto::vmjob::codes::VM_NOT_OFFERED)));
+            assert!(ops(&r).is_empty());
+        }
+        assert!(n.vm.is_empty(), "no record left");
+    }
+
+    /// An offer gone stale since the last probe (root's wall went unready
+    /// in between) still fails closed: Ready is asked again at the start,
+    /// and no VM is started.
+    #[tokio::test]
+    async fn a_stale_offer_fails_closed_at_the_start() {
+        let r = root(Guest::Says(vec![ready(), exit(0)]));
+        let (n, _d) = node_with("vmoffer-stale", &r, true).await;
+        *r.microvm.lock().unwrap() = Some(ReadyMicroVm { ready: false, why: Some("clock not synced".into()), ..ready_vm() });
+        r.ops.lock().unwrap().clear();
+        let s = assign_and_wait(&n, "vmstale").await;
+        let want = if LINUX { codes::VM_NOT_READY } else { k2_node_proto::vmjob::codes::VM_NOT_OFFERED };
+        assert_eq!((s.0, s.1.as_deref()), (JobState::Failed, Some(want)), "{s:?}");
+        assert!(!ops(&r).iter().any(|o| o == "VmStart"), "no VM started: {:?}", ops(&r));
+        assert!(n.vm.is_empty());
     }
 }

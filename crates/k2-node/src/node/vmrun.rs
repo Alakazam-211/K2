@@ -17,9 +17,10 @@
 //! is root's to clean up: root's own recovery releases leases with no
 //! live job.
 //!
-//! Nothing here runs a job yet: the node offers `microvm` to no server
-//! ([`Node::microvm_offered`]), so every plan with `vm` is refused at the
-//! assign. The run path (step 3) wires the offer and this runner together.
+//! A plan with `vm` reaches this runner only through the run path
+//! (`node::vmexec`), and only when the node offered `microvm` to its
+//! server ([`Node::microvm_offered`]); every other plan with `vm` is
+//! refused at the assign.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -178,11 +179,17 @@ fn unexpected(a: JobAnswer) -> Refusal {
 }
 
 impl Node {
-    /// Does this node offer `microvm` to `t`? Not before the run path is
-    /// wired (step 3): until then every plan with `vm` is refused at the
-    /// assign, and no offer lists the feature.
-    pub(crate) fn microvm_offered(&self, _t: &Tenant) -> bool {
-        false
+    /// Does this node offer `microvm` to `t`? Only when all hold: Linux,
+    /// the job-user wall, root's last `Ready` said the microVM wall is
+    /// ready ([`Node::exec_microvm`], from root alone), and `t` speaks
+    /// protocol 12. Otherwise every plan with `vm` is refused at the
+    /// assign. The run path asks Ready again at the start, so an offer
+    /// gone stale since the last probe still fails closed.
+    pub(crate) fn microvm_offered(&self, t: &Tenant) -> bool {
+        cfg!(target_os = "linux")
+            && matches!(self.wall, crate::wall::Wall::JobUser { .. })
+            && self.exec_microvm.load(std::sync::atomic::Ordering::SeqCst)
+            && t.speaks_vm()
     }
 
     /// Start `t`'s job's VM. `fds`: the channel to the VM's frame worker.
@@ -406,8 +413,9 @@ mod tests {
     }
 
     /// A plan with `vm` is refused at the assign, before any row or folder,
-    /// even from a protocol-12 server: no server is offered `microvm` yet,
-    /// so it can't run as an ordinary job here.
+    /// even from a protocol-12 server, when the node didn't offer `microvm`
+    /// (here root never said its wall is ready): it can't run as an
+    /// ordinary job.
     #[tokio::test]
     async fn a_plan_with_vm_is_refused_at_the_assign_and_leaves_no_row() {
         let d = crate::util::temp_dir("vmrun-assign");
@@ -443,9 +451,10 @@ mod tests {
         assert_eq!(calls.load(Ordering::SeqCst), 0, "root never asked");
     }
 
-    /// Until the run path is wired, no server is offered `microvm`.
+    /// A root that never said its microVM wall is ready: no server is
+    /// offered `microvm` (the conditions: `vmexec`'s offer tests).
     #[tokio::test]
-    async fn no_server_is_offered_microvm_yet() {
+    async fn no_server_is_offered_microvm_without_root_s_ready() {
         let d = crate::util::temp_dir("vmrun-offer");
         let sock = crate::admin::server::short_sock(&d);
         executor(sock.clone(), Arc::default(), Arc::default());

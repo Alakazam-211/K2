@@ -267,6 +267,11 @@ pub struct ExecCaps {
     /// Walls user namespaces in every unit; runs the owner's `--userns`
     /// jobs without that wall (0.46.18).
     pub userns: bool,
+    /// Root's `[microvm]` wall says a VM may start now
+    /// (`Ready.microvm.ready`; pool PRD S2). No `[microvm]`, an older
+    /// executor or any error: false. Never set from the node's own
+    /// options or config.
+    pub microvm: bool,
 }
 
 /// What the executor's `Ready` says it can do. An older one says none of
@@ -287,6 +292,7 @@ pub async fn probe_exec_caps(admin_socket: &Path) -> ExecCaps {
             cpu_weight,
             netns,
             userns,
+            microvm,
             ..
         })) => ExecCaps {
             stdin,
@@ -297,6 +303,7 @@ pub async fn probe_exec_caps(admin_socket: &Path) -> ExecCaps {
             cpu_weight,
             netns,
             userns,
+            microvm: microvm.is_some_and(|m| m.ready),
         },
         _ => ExecCaps::default(),
     }
@@ -541,6 +548,10 @@ pub struct Node {
     /// 0.46.18: the executor's `Ready.userns` (asked with `exec_stdin`).
     /// Without it the node offers no `job-userns`.
     pub exec_userns: std::sync::atomic::AtomicBool,
+    /// Pool microVM jobs (S2): root's `Ready.microvm.ready` (asked with
+    /// `exec_stdin`). Only root's answer sets it: no option, no config.
+    /// [`Node::microvm_offered`] needs it.
+    pub exec_microvm: std::sync::atomic::AtomicBool,
     /// Job caches running jobs hold (module `job_cache`).
     job_caches_busy: Mutex<job_cache::Busy>,
     /// Which running attempt holds which job cache, by (slot, job, gen):
@@ -747,6 +758,7 @@ impl Node {
             exec_cpu_weight: std::sync::atomic::AtomicBool::new(exec_cpu_weight),
             exec_netns: std::sync::atomic::AtomicBool::new(exec_netns),
             exec_userns: std::sync::atomic::AtomicBool::new(exec_userns),
+            exec_microvm: std::sync::atomic::AtomicBool::new(probed.microvm),
             job_caches_busy: Mutex::new(job_cache::Busy::default()),
             job_cache_holds: Mutex::new(HashMap::new()),
             git_helpers: Mutex::new(HashMap::new()),
@@ -827,7 +839,7 @@ impl Node {
         if self.opts.exec_stdin.is_some() || !matches!(self.wall, Wall::JobUser { .. }) {
             return false;
         }
-        let ExecCaps { stdin, job_uid, gpus, gpu_usage, gens_wall, cpu_weight, netns, userns } = probe_exec_caps(&self.opts.admin_socket).await;
+        let ExecCaps { stdin, job_uid, gpus, gpu_usage, gens_wall, cpu_weight, netns, userns, microvm } = probe_exec_caps(&self.opts.admin_socket).await;
         let mut changed = self.exec_stdin.swap(stdin, std::sync::atomic::Ordering::SeqCst) != stdin;
         if self.opts.exec_job_uid.is_none() {
             changed |= self.exec_job_uid.swap(job_uid, std::sync::atomic::Ordering::SeqCst) != job_uid;
@@ -856,6 +868,9 @@ impl Node {
         if self.opts.exec_userns.is_none() {
             changed |= self.exec_userns.swap(userns, std::sync::atomic::Ordering::SeqCst) != userns;
         }
+        // Pool microVM jobs (S2): root's wall may have gone unready (clock,
+        // KVM, config); the offer follows within a probe. No override.
+        changed |= self.exec_microvm.swap(microvm, std::sync::atomic::Ordering::SeqCst) != microvm;
         changed
     }
 

@@ -204,19 +204,33 @@ pub mod bridge {
         ("manager, ", "\""),
         ("manager, ", "'"),
         ("manager | ", ")"),
-        ("(default ", ")."),
+        ("manager | ", " ("),
         ("Default ", "; standalone"),
         ("identity: ", "\""),
         ("", ": K2 applies it"),
         ("(", " = K2 logins"),
         ("system, ", ", and anyone"),
         ("for t in ", ":"),
+        ("(default ", ")"),
+        ("user ", " runs it"),
+        ("on ", " boxes"),
+        ("identity ", " (else"),
+        ("(", " |"),
+        ("auto   ", " once"),
+        ("is ", " or standalone"),
+        ("", " object"),
+        ("", " for a drain"),
+        ("host \u{2014} ", ""),
+        ("a ", " noun"),
     ];
     /// Where the shell names itself with a quoted `k2` (the `--schema`
     /// manifest's `"tool"`): the text just before it and just after it.
     /// That `k2` takes the brand's command, as `_K2_CLI_NAME=k2` does.
     /// `shell_words.py`'s `NAME_PHRASES`, row for row.
     pub const NAME_PHRASES: &[(&str, &str)] = &[("\"tool\": \"", "\"")];
+    /// Words with a hyphen that, just before `K2`, read as prose
+    /// (`non-K2`). `shell_words.py`'s `PROSE_HYPHENS`.
+    const PROSE_HYPHENS: [&str; 3] = ["non-", "Non-", "pre-"];
     /// Sew's names that start with K5 (the box's own voice rooms): a line
     /// with one of them alone doesn't speak of the move.
     const SEW_K5_NAMES: [&str; 3] = ["K5 Space", "K5 rooms", "K5 ROOMS"];
@@ -239,7 +253,8 @@ pub mod bridge {
     /// - values and code keep it: `|` beside it (an alternative, a case
     ///   label's list), `[` or `(` after it; and for `k2`, a case label of
     ///   its own, `=` before or after it, ` = `/` == `/` != `/` !== ` after
-    ///   it, the whole of a quoted string, `k2:<more>` (a chat id), and the
+    ///   it, the whole of a quoted string, `k2:<more>` (a chat id), two
+    ///   spaces or more after it (a table's value column), and the
     ///   [`VALUE_PHRASES`] (but the shell's own name in [`NAME_PHRASES`]
     ///   takes the brand's command);
     /// - a line that names K5 keeps its `K2` (with `K5`) or `k2` (with
@@ -262,8 +277,15 @@ pub mod bridge {
         let mut back = line[..s].chars().rev();
         if let Some(b) = back.next() {
             if b.is_ascii_alphanumeric() || BEFORE.contains(b) {
-                // `\n` and `\t` escapes end a word as a newline or a tab would.
-                if !(matches!(b, 'n' | 't') && back.next() == Some('\\')) {
+                // `\n` and `\t` escapes end a word as a newline or a tab
+                // would, and a prose hyphen (`non-K2`, `pre-K2`) joins no name.
+                let escape = matches!(b, 'n' | 't') && back.next() == Some('\\');
+                let hyphen = PROSE_HYPHENS.iter().any(|w| {
+                    line[..s].strip_suffix(w).is_some_and(|p| {
+                        !p.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_')
+                    })
+                });
+                if !(escape || hyphen) {
                     return false;
                 }
             }
@@ -299,6 +321,7 @@ pub mod bridge {
         a == Some(')') && line[..s].trim().is_empty()
             || b == Some('=')
             || a == Some('=')
+            || after.starts_with("  ")
             || [" = ", " == ", " != ", " !== "].iter().any(|op| after.starts_with(op))
             || matches!(b, Some(q @ ('"' | '\'')) if a == Some(q))
             || a == Some(':') && a2.is_some_and(|c| !c.is_whitespace() && c != '"' && c != '\'')
@@ -404,6 +427,8 @@ pub mod bridge {
                 ("chat id k2:principal:<id>, k2:owner, k2:<name>", "same"),
                 ("sed -n \"s/^\\(K2[A-Z0-9_]*\\)=.*/\\1/p\"; grep -E '^K2(SO)?_'", "same"),
                 ("echo \"Error: invalid mode '$m' (valid: off, custom, manager, k2)\" >&2", "same"),
+                ("  k2             The mail host; user k2 runs it; The k2 object; a k2 noun", "same"),
+                ("Restore pre-K2 files; non-K2 hosts; X-K2-Brand", "Restore pre-K5 files; non-K5 hosts; X-K2-Brand"),
                 // A line about the move keeps K2's names.
                 ("K2 is on this computer and K5 isn't set up yet", "same"),
                 ("k2 <verb>          also     k5 <verb>  (k2 keeps working)", "same"),

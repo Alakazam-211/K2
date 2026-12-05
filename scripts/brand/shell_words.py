@@ -30,7 +30,8 @@ A word is kept as it is where it is a value or code, not text:
     string (`"k2"`, `'k2'`: the agent mode, the daemon's FROM default, a
     JSON key), or a name with a `:` and more after it (`k2:principal:<id>`,
     `k2:owner`);
-  - one of VALUE_PHRASES, where text names the value `k2` (`valid: off,
+  - a table's value column (`k2` and two spaces or more), or one of
+    VALUE_PHRASES, where text names the value `k2` (`valid: off,
     custom, manager, k2`);
   - on a line that names K5 (`K5` or `k5` standing alone), a `K2` (with
     `K5`) or a `k2` (with `k5`): the line speaks of the move from K2 to K5
@@ -57,6 +58,8 @@ _AFTER = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-/~
 # brand_text::CREDITS): K2 as the upstream stays K2.
 LICENCE = "K2 is MIT-licensed open source"
 CREDITS = ("K2's patched wry", "K2's public", "It is in K2's")
+# Words with a hyphen that, just before K2, read as prose (`non-K2`).
+PROSE_HYPHENS = ("non-", "Non-", "pre-")
 # Stands in for a credited K2 while the words change (never in cli/k2).
 _HELD = "\ue000"
 # Where text names the value `k2` (a mode, a variant, a username, a
@@ -66,13 +69,24 @@ VALUE_PHRASES = (
     ("manager, ", "\""),
     ("manager, ", "'"),
     ("manager | ", ")"),
-    ("(default ", ")."),
+    ("manager | ", " ("),
     ("Default ", "; standalone"),
     ("identity: ", "\""),
     ("", ": K2 applies it"),
     ("(", " = K2 logins"),
     ("system, ", ", and anyone"),
     ("for t in ", ":"),
+    ("(default ", ")"),
+    ("user ", " runs it"),
+    ("on ", " boxes"),
+    ("identity ", " (else"),
+    ("(", " |"),
+    ("auto   ", " once"),
+    ("is ", " or standalone"),
+    ("", " object"),
+    ("", " for a drain"),
+    ("host \u2014 ", ""),
+    ("a ", " noun"),
 )
 # Where the shell names itself with a quoted `k2` (the --schema manifest's
 # "tool"): the text just before it and just after it. That `k2` takes the
@@ -90,8 +104,14 @@ _CLI_NAME_LINE = "_K2_CLI_NAME=k2"
 def _standalone(line, s, e):
     b = line[s - 1] if s > 0 else ""
     if b and b in _BEFORE:
-        # `\n` and `\t` escapes end a word as a newline or a tab would.
-        if not (b in "nt" and s >= 2 and line[s - 2] == "\\"):
+        # `\n` and `\t` escapes end a word as a newline or a tab would, and
+        # a prose hyphen (`non-K2`, `pre-K2`) joins no name.
+        escape = b in "nt" and s >= 2 and line[s - 2] == "\\"
+        hyphen = any(
+            line[:s].endswith(w) and not (s > len(w) and (line[s - len(w) - 1].isalnum() or line[s - len(w) - 1] == "_"))
+            for w in PROSE_HYPHENS
+        )
+        if not (escape or hyphen):
             return False
     a = line[e] if e < len(line) else ""
     if a == ".":
@@ -125,6 +145,9 @@ def _kept(line, s, word):
         if a == ")" and not line[:s].strip():
             return True
         if b == "=" or a == "=":
+            return True
+        # A table's value column: two spaces or more after it.
+        if line.startswith("  ", e):
             return True
         if any(line.startswith(op, e) for op in (" = ", " == ", " != ", " !== ")):
             return True

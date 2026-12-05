@@ -45,6 +45,12 @@ static LAST: Mutex<Option<HashMap<String, Last>>> = Mutex::new(None);
 /// or an agent.
 pub(crate) fn is_agents_person(ws: &str, author: Option<&k2_core::overlay::doc::PostAuthor>) -> bool {
     let Some(a) = author else { return false };
+    // K2's own lines (`kind: system`, login `k2`: a delivery notice, the
+    // bypass stop notice, a reminder) are never a person's words, whatever
+    // login an agent's principal names (the Steward, 12-05).
+    if a.kind == k2_core::overlay::doc::AUTHOR_SYSTEM {
+        return false;
+    }
     let principal: Option<String> = {
         let db = k2_core::db::shared();
         let conn = db.lock();

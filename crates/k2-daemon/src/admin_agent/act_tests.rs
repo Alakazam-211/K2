@@ -611,3 +611,28 @@ fn only_the_agents_own_person_counts_as_its_person() {
     assert!(!is(&author("user", "own")), "with a principal, only the principal");
     assert!(!is(&author("owner", "owner")), "with a principal, not the owner token");
 }
+
+/// The Steward (12-05): a `kind: system` row (K2's own line, such as the
+/// bypass stop notice posted as login `k2`) is never the agent's person,
+/// even with a principal named `k2`; and one typed in after the person's
+/// words means the person no longer spoke last, so it never authorises a
+/// loosening. Bite: count system rows as the person and this goes red.
+#[test]
+fn a_system_row_never_authorises_a_loosening() {
+    use k2_core::overlay::doc::{PostAuthor, AUTHOR_SYSTEM};
+    let w = world();
+    let system = PostAuthor { kind: AUTHOR_SYSTEM.into(), login: "k2".into(), name: None };
+    assert!(!provenance::is_agents_person(&w.b, Some(&system)), "K2's own line");
+    {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        conn.execute("UPDATE projects SET principal_login = 'k2' WHERE id = ?1", [&w.b]).expect("principal");
+    }
+    assert!(!provenance::is_agents_person(&w.b, Some(&system)), "not even with a principal named k2");
+    // The person's words, then K2's notice typed in after them.
+    provenance::set_for_tests(w.me.session_id(), Input::Person { msg: "m1".into() });
+    provenance::note(w.me.session_id(), false);
+    let (s, v) = set_as(&w.me, json!({ "workspace": w.b, "switch": "gardens_manage", "value": true, "why": "x", "source": "person" }));
+    assert_eq!((s, code(&v)), (409, code::SOURCE_NOT_PERSON), "{v}");
+    assert!(!gardens(&w.b), "nothing changed");
+}

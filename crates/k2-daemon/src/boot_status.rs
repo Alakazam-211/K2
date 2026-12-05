@@ -1794,6 +1794,8 @@ mod tests {
                 "connect-db-guard-v1",
                 // 0.46.19: the Jobs UI's data.
                 "jobs-ui-v1",
+                // 0.47.0: Kessel's admin-agent setup line (Rosson 12-05: nothing gates it).
+                "admin-agent-setup-v1",
                 // Card tiers: the cards=3 view, whatever the tier switch says.
                 "cards-v3",
                 // 0.46.20: the Agent tab's switches from every door, ON from a phone.

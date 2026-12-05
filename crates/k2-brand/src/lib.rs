@@ -206,6 +206,7 @@ pub mod bridge {
         ("manager | ", ")"),
         ("manager | ", " ("),
         ("Default ", "; standalone"),
+        ("(default ", "; standalone"),
         ("identity: ", "\""),
         ("", ": K2 applies it"),
         ("(", " = K2 logins"),

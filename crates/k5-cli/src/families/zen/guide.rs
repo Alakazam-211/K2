@@ -14,8 +14,9 @@ use crate::families::Shown;
 use crate::out::json::{self, Options, Text, Value};
 use k2_client::cli_name;
 
-const GUIDE: &str = include_str!("../../../../../cli/src/zen-guide.sh");
-const DATA: &str = include_str!("../../../../../cli/src/zen-guide-data.sh");
+/// `cli/src/zen-guide.sh` as this brand's copy of the shell says it (build.rs).
+const GUIDE: &str = include_str!(concat!(env!("OUT_DIR"), "/zen-guide.sh"));
+const DATA: &str = include_str!(concat!(env!("OUT_DIR"), "/zen-guide-data.sh"));
 
 /// The body of the quoted heredoc right after `opener` in `src`, with its
 /// last newline (what `cat <<'EOF'` prints).

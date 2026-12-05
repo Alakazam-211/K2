@@ -191,6 +191,24 @@ fn main() {
     text(&manifest, &out, &brand);
     schema(&manifest, &out, &brand);
     refusals(&manifest, &out, &brand);
+    zen_guide(&manifest, &out);
+}
+
+/// `$OUT_DIR/zen-guide.sh` and `$OUT_DIR/zen-guide-data.sh`: the zen
+/// guide's two parts as this brand's copy of the shell says them (its own
+/// words, `k2_brand::bridge::shell_words`; the default brand's bytes are
+/// the parts'), which `families::zen::guide` reads its pages out of, so
+/// they are the shell's pages byte for byte in every brand.
+fn zen_guide(manifest: &Path, out: &Path) {
+    for name in ["zen-guide.sh", "zen-guide-data.sh"] {
+        let src = manifest.join("../../cli/src").join(name);
+        println!("cargo:rerun-if-changed={}", src.display());
+        let text =
+            std::fs::read_to_string(&src).unwrap_or_else(|e| panic!("read {}: {e}", src.display()));
+        let words = k2_brand::bridge::shell_words(&text, k2_brand::PRODUCT_NAME, k2_brand::CLI_NAME);
+        let path = out.join(name);
+        std::fs::write(&path, words).unwrap_or_else(|e| panic!("write {}: {e}", path.display()));
+    }
 }
 
 /// `$OUT_DIR/refusals.rs`: the App refusal registry the CLI prints a

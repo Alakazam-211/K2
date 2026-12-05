@@ -107,10 +107,15 @@ use k2_client::brand::{
     APP_FEED_URL, CLI_NAME, PUBLIC_SITE, RELEASES_LATEST_API, RELEASES_LIST_API, RELEASES_URL_PREFIX,
 };
 use k2_client::product_name;
+use k2_client::update_fallback::{self as feed_fallback, Source};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+
+/// Brand k5's GitHub fallback for this family's feed and `daemon
+/// install`'s fetches (`k2_client::update_fallback`'s rule).
+pub mod fallback;
 
 /// The router arm's words: this family's row of [`crate::route::TABLE`].
 pub const WORDS: &[&str] = &["update"];
@@ -747,6 +752,19 @@ impl Github {
     /// `_k2_github_curl "$1" <CURL_ARGS> -o "$tmp/body" 2>"$tmp/err"`:
     /// one curl per hop, every hop's stderr into `err` in turn.
     fn follow(&self, url: &str, body: &Path, err: &File) -> Result<(), Stopped> {
+        self.follow_with(url, body, err, &refusal)
+    }
+
+    /// [`Self::follow`], each redirect checked with `refuse` (the
+    /// primary's [`refusal`]; a GitHub fallback hop's
+    /// [`fallback::fallback_refusal`]).
+    fn follow_with(
+        &self,
+        url: &str,
+        body: &Path,
+        err: &File,
+        refuse: &dyn Fn(usize, &[u8]) -> Option<String>,
+    ) -> Result<(), Stopped> {
         let mut url = OsString::from(url);
         let mut hops = 0;
         loop {
@@ -777,11 +795,84 @@ impl Github {
                 return Ok(());
             }
             hops += 1;
-            if let Some(why) = refusal(hops, &next) {
+            if let Some(why) = refuse(hops, &next) {
                 return Err(Stopped::Refused(why));
             }
             url = path_of(next).into_os_string();
         }
+    }
+
+    /// `_app_update_get <url>`: the body as `$(…)` keeps it, and where it
+    /// came from, or the exit once its line is printed. Brand k5: when
+    /// its feed on dl.k5.dev gives no answer, the same file from the K5
+    /// repo's GitHub releases ([`fallback`]); every other brand, and any
+    /// URL with no fallback: [`Self::get`], as before.
+    pub fn get_sourced(&self, url: &str) -> Result<(Vec<u8>, Source), Exit> {
+        self.get_mapped(url, feed_fallback::fallback_for)
+    }
+
+    /// [`Self::get_sourced`] with the fallback's map given (tests: K5's
+    /// feeds in any brand).
+    pub fn get_mapped(
+        &self,
+        url: &str,
+        map: impl Fn(&str) -> Option<String>,
+    ) -> Result<(Vec<u8>, Source), Exit> {
+        if map(url).is_none() {
+            return self.get(url).map(|body| (body, Source::Primary));
+        }
+        let Some(tmp) = self.temp_dir() else {
+            out::stderr_line(&mktemp_failed(url));
+            return Err(Exit::Error);
+        };
+        let (body, errf) = (under(&tmp, "/body"), under(&tmp, "/err"));
+        let (fb_body, fb_errf) = (under(&tmp, "/fallback-body"), under(&tmp, "/fallback-err"));
+        let attempt = |u: &str, body: &Path, errf: &Path, primary: bool| -> Result<(), fallback::Attempt> {
+            let rule: &dyn Fn(usize, &[u8]) -> Option<String> =
+                if primary { &refusal } else { &fallback::fallback_refusal };
+            let followed = match File::create(errf) {
+                Ok(f) => self.follow_with(u, body, &f, rule),
+                Err(_) => Err(Stopped::Code(1)),
+            };
+            match followed {
+                Ok(()) => Ok(()),
+                Err(Stopped::Refused(why)) => Err(fallback::Attempt {
+                    shown: format!("Error: {why}").into_bytes(),
+                    fail: feed_fallback::FetchFail::Answered(why),
+                }),
+                Err(Stopped::Code(rc)) => {
+                    let raw = std::fs::read(errf).unwrap_or_default();
+                    let line = unreachable_line(u, rc, &curl_message(&raw));
+                    let why = String::from_utf8_lossy(line.strip_prefix(b"Error: ").unwrap_or(&line)).into_owned();
+                    Err(fallback::Attempt {
+                        fail: fallback::curl_fail(rc, &raw, why),
+                        shown: line,
+                    })
+                }
+            }
+        };
+        let got = fallback::fetch(
+            url,
+            map,
+            |u| attempt(u, &body, &errf, true),
+            |u| attempt(u, &fb_body, &fb_errf, false),
+        );
+        let source = match got {
+            Ok(source) => source,
+            Err(failed) => {
+                let _ = std::fs::remove_dir_all(&tmp);
+                match failed {
+                    fallback::Failed::Primary(shown) => stderr_bytes_line(&shown),
+                    fallback::Failed::Both(msg) => out::stderr_line(&format!("Error: {msg}")),
+                }
+                return Err(Exit::Error);
+            }
+        };
+        let from = if source == Source::GithubFallback { &fb_body } else { &body };
+        // curl makes no file for an empty body.
+        let answer = std::fs::read(from).unwrap_or_default();
+        let _ = std::fs::remove_dir_all(&tmp);
+        Ok((substituted(&answer), source))
     }
 
     /// `_app_update_get <url>`: the body as `$(…)` keeps it, or the exit
@@ -983,14 +1074,28 @@ fn app(ours: &str, github: &Github) -> Exit {
     if let Err(e) = out::stdout_line(CHECKING) {
         return out::after_stdout_error(&e);
     }
-    let latest = match github.get(LATEST_URL) {
-        Ok(body) => body,
+    let (latest, source) = match github.get_sourced(LATEST_URL) {
+        Ok(got) => got,
         Err(exit) => return exit,
     };
     let tag = if OURS { latest_tag(&latest) } else { feed_tag(&latest) };
+    if let Err(why) = checked_tag(tag.as_deref(), source) {
+        out::stderr_line(&format!("Error: {why}"));
+        return Exit::Error;
+    }
     match tag {
         Some(tag) => print(&app_lines(ours, &tag), Exit::Ok),
         None => Exit::Error,
+    }
+}
+
+/// A feed answer from `source` naming `tag`: from the GitHub fallback it
+/// must be a K5 version (`check_fallback_manifest_version`), before it is
+/// shown; a tag the answer doesn't name is the caller's, as before.
+pub fn checked_tag(tag: Option<&str>, source: Source) -> Result<(), String> {
+    match tag {
+        Some(tag) => fallback::check_version(source, tag),
+        None => Ok(()),
     }
 }
 
@@ -1003,10 +1108,18 @@ fn list(github: &Github) -> Exit {
         out::stderr_line(NO_FEED);
         return Exit::Error;
     }
-    let releases = match github.get(LIST_URL) {
-        Ok(body) => body,
+    let (releases, source) = match github.get_sourced(LIST_URL) {
+        Ok(got) => got,
         Err(exit) => return exit,
     };
+    // A list from the GitHub fallback (brand k5's feed, which names the
+    // newest release only) must name a K5 version before it is shown.
+    if source == Source::GithubFallback {
+        if let Err(why) = checked_tag(feed_tag(&releases).as_deref(), source) {
+            out::stderr_line(&format!("Error: {why}"));
+            return Exit::Error;
+        }
+    }
     if let Err(e) = out::stdout_line(LIST_HEAD) {
         return out::after_stdout_error(&e);
     }
@@ -1829,5 +1942,127 @@ exit "$(cat "$d/rc")"
         assert_eq!(native(Form::App), APP_NATIVE);
         assert_eq!(native(Form::List), LIST_NATIVE);
         assert!(!native(Form::Help));
+    }
+
+    // ── brand k5's GitHub fallback for the feed (`Github::get_mapped`) ──
+    //
+    // K5's feeds are given (`fallback::tests::k5_map`), so these run in
+    // every brand's build; a stand-in curl answers and counts the calls.
+
+    #[cfg(unix)]
+    mod k5_fallback {
+        use super::*;
+        use crate::families::update::fallback::tests::{k5_map, StandIn};
+
+        const FEED: &str = "https://dl.k5.dev/k5/releases/latest/download/latest.json";
+        const GH_FEED: &str = "https://github.com/Alakazam-211/K2/releases/download/k5-feed/latest.json";
+
+        fn github(si: &StandIn) -> Github {
+            let path = std::env::var_os("PATH").expect("a PATH to find mktemp on");
+            let mktemp = daemon::find_on_path(MKTEMP, path).expect("mktemp on PATH");
+            let tmp = si.dir.join("tmp");
+            std::fs::create_dir_all(&tmp).unwrap();
+            Github {
+                curl: si.curl.clone(),
+                mktemp,
+                template: temp_template(Some(tmp.as_os_str())),
+                airgap: airgap::State::Off,
+                settings_file: si.dir.join("settings.json"),
+            }
+        }
+
+        fn left_behind(si: &StandIn) -> Vec<std::ffi::OsString> {
+            std::fs::read_dir(si.dir.join("tmp")).unwrap().map(|e| e.unwrap().file_name()).collect()
+        }
+
+        #[test]
+        fn feed_dl_answering_never_asks_github() {
+            let si = StandIn::new("feed-dl-ok");
+            si.answer(FEED, "200", r#"{"version":"0.47.1"}"#);
+            si.answer(GH_FEED, "200", r#"{"version":"0.47.9"}"#);
+            let got = github(&si).get_mapped(FEED, k5_map).expect("dl answered");
+            assert_eq!(got, (br#"{"version":"0.47.1"}"#.to_vec(), Source::Primary));
+            assert_eq!((si.asked("dl.k5.dev"), si.asked("github.com")), (1, 0), "{:?}", si.calls());
+            assert!(left_behind(&si).is_empty());
+        }
+
+        #[test]
+        fn feed_dl_with_no_answer_reads_github_s_feed() {
+            for status in ["404", "500", "503", "down", "unresolved"] {
+                let si = StandIn::new(&format!("feed-dl-{status}"));
+                if status != "unresolved" {
+                    si.answer(FEED, status, "");
+                }
+                si.answer(GH_FEED, "200", r#"{"version":"0.47.2"}"#);
+                let (body, source) = github(&si).get_mapped(FEED, k5_map).expect("github answered");
+                assert_eq!(source, Source::GithubFallback, "{status}");
+                assert_eq!(feed_tag(&body).as_deref(), Some("v0.47.2"), "{status}");
+                assert_eq!(checked_tag(feed_tag(&body).as_deref(), source), Ok(()), "{status}");
+                assert_eq!(si.calls(), vec![FEED.to_string(), GH_FEED.to_string()], "{status}");
+                assert!(left_behind(&si).is_empty(), "{status}");
+            }
+        }
+
+        #[test]
+        fn feed_an_answer_from_dl_never_asks_github() {
+            for status in ["403", "401"] {
+                let si = StandIn::new(&format!("feed-dl-answered-{status}"));
+                si.answer(FEED, status, "");
+                si.answer(GH_FEED, "200", r#"{"version":"0.47.2"}"#);
+                assert!(github(&si).get_mapped(FEED, k5_map).is_err(), "{status}");
+                assert_eq!(si.calls(), vec![FEED.to_string()], "{status}");
+            }
+            // Both fail: one error, each asked once.
+            let si = StandIn::new("feed-both");
+            si.answer(FEED, "502", "");
+            si.answer(GH_FEED, "404", "");
+            assert!(github(&si).get_mapped(FEED, k5_map).is_err());
+            assert_eq!(si.calls(), vec![FEED.to_string(), GH_FEED.to_string()]);
+            assert!(left_behind(&si).is_empty());
+        }
+
+        /// A latest.json from the fallback naming a K2 release is refused
+        /// before its tag is shown.
+        #[test]
+        fn feed_a_fallback_naming_a_k2_release_is_refused() {
+            let si = StandIn::new("feed-old");
+            si.answer(FEED, "404", "");
+            si.answer(GH_FEED, "200", r#"{"version":"0.46.20"}"#);
+            let (body, source) = github(&si).get_mapped(FEED, k5_map).expect("github answered");
+            assert_eq!(source, Source::GithubFallback);
+            let tag = feed_tag(&body);
+            assert_eq!(tag.as_deref(), Some("v0.46.20"));
+            let why = checked_tag(tag.as_deref(), source).expect_err("a K2 release from the fallback");
+            assert!(why.contains("0.46.20") && why.contains("0.47.0"), "{why}");
+            // From dl.k5.dev, the same answer is the caller's as before.
+            assert_eq!(checked_tag(tag.as_deref(), Source::Primary), Ok(()));
+            // app() and list() check it before the tag is shown.
+            let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/families/update.rs")).expect("read");
+            let code = &src[..src.find("#[cfg(test)]\nmod tests {").expect("tests")];
+            assert_eq!(code.matches("checked_tag(").count(), 3, "app, list and the fn");
+            let app_check = code.find("if let Err(why) = checked_tag(tag.as_deref(), source) {").expect("app");
+            let app_show = code.find("Some(tag) => print(&app_lines(ours, &tag), Exit::Ok),").expect("app's lines");
+            assert!(app_check < app_show);
+            let list_check = code.find("if let Err(why) = checked_tag(feed_tag(&releases).as_deref(), source) {").expect("list");
+            let list_head = code.find("if let Err(e) = out::stdout_line(LIST_HEAD) {").expect("list's head");
+            assert!(list_check < list_head);
+        }
+
+        /// This build's map: brand k5's feed falls back, every other
+        /// brand's never (its fetch is `get`, as before).
+        #[test]
+        fn feed_only_brand_k5_falls_back() {
+            let mapped = feed_fallback::fallback_for(LATEST_URL);
+            if feed_fallback::ENABLED {
+                assert!(!OURS);
+                assert_eq!(
+                    mapped,
+                    Some(format!("https://github.com/{}/releases/download/k5-feed/latest.json", k2_client::brand::RELEASE_REPO))
+                );
+            } else {
+                assert_eq!(mapped, None, "{LATEST_URL}");
+                assert_eq!(feed_fallback::fallback_for(LIST_URL), None, "{LIST_URL}");
+            }
+        }
     }
 }

@@ -56,6 +56,8 @@ use super::{capture, linux_unit, on_path, systemctl};
 use crate::daemon::Settings;
 use crate::exit::Exit;
 use crate::families::update;
+use crate::families::update::fallback;
+use k2_client::update_fallback::{self as feed_fallback, Source};
 use crate::offline::Env;
 use crate::out;
 use k2_client::brand::{
@@ -430,6 +432,81 @@ fn fetch(url: &str, file: &str) -> bool {
     }
 }
 
+/// [`fetch`], and where the file came from. Brand k5: a feed pointer or
+/// release file on its own download host (dl.k5.dev) that gives no answer
+/// (a connection, TLS or timeout error, HTTP 404 or 5xx) is fetched from
+/// the K5 repo's GitHub releases instead (`k2_client::update_fallback`,
+/// [`update::fallback`]); any other failure is printed as before and
+/// GitHub is never asked. Every check after the fetch (the manifest's
+/// version from the fallback, the signature, the sha256) is the caller's.
+/// Every other brand, and a URL the person named: [`fetch`], byte for
+/// byte. `None`: it failed, its lines printed.
+fn fetch_sourced(url: &str, file: &str) -> Option<Source> {
+    fetch_mapped(Path::new("curl"), url, file, feed_fallback::fallback_for)
+}
+
+/// [`fetch_sourced`] with the program and the fallback's map given
+/// (tests: a stand-in curl, K5's feeds in any brand).
+pub(crate) fn fetch_mapped(
+    curl: &Path,
+    url: &str,
+    file: &str,
+    map: impl Fn(&str) -> Option<String>,
+) -> Option<Source> {
+    if map(url).is_none() {
+        return fetch(url, file).then_some(Source::Primary);
+    }
+    let hop_args = |file: &str| -> Vec<String> {
+        let mut a: Vec<String> = update::CURL_GUARD.iter().map(|s| s.to_string()).collect();
+        a.extend(["-fsS", "-o", file].map(str::to_string));
+        a.extend(update::CURL_WRITE_OUT.iter().map(|s| s.to_string()));
+        a
+    };
+    let primary_rule = |hops: usize, next: &[u8]| update::refusal(hops, next);
+    let fallback_rule = |hops: usize, next: &[u8]| fallback::fallback_refusal(hops, next);
+    let attempt = |u: &str, primary: bool| -> Result<(), fallback::Attempt> {
+        let got = if primary && !update::github_url_ok(u.as_bytes()) {
+            // `curl -fsSL <url> -o <file>`, as `_daemon_fetch` runs it.
+            let o = [OsStr::new("-o"), OsStr::new(file)];
+            fallback::hop_get(curl, &[OsStr::new("-fsSL")], u, &o, None)
+        } else {
+            let args = hop_args(file);
+            let before: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
+            let rule: &dyn Fn(usize, &[u8]) -> Option<String> =
+                if primary { &primary_rule } else { &fallback_rule };
+            fallback::hop_get(curl, &before, u, &[], Some(rule))
+        };
+        got.map_err(|f| {
+            let fail = match &f {
+                fallback::HopFail::Refused { why, .. } => feed_fallback::FetchFail::Answered(why.clone()),
+                fallback::HopFail::Curl { code, stderr } => {
+                    let said = fallback::curl_text(stderr);
+                    let why = if said.is_empty() {
+                        format!("{u} (curl exit {code})")
+                    } else {
+                        format!("{u} (curl exit {code}: {said})")
+                    };
+                    fallback::curl_fail(*code, stderr, why)
+                }
+            };
+            fallback::Attempt { fail, shown: f.shown() }
+        })
+    };
+    match fallback::fetch(url, map, |u| attempt(u, true), |u| attempt(u, false)) {
+        Ok(source) => Some(source),
+        Err(fallback::Failed::Primary(shown)) => {
+            // What the fetch printed before: curl's own stderr, and
+            // `Error:` for a refused redirect.
+            let _ = out::write_flushed(&mut std::io::stderr().lock(), &shown);
+            None
+        }
+        Err(fallback::Failed::Both(msg)) => {
+            out::stderr_line(&format!("Error: {msg}"));
+            None
+        }
+    }
+}
+
 /// `_k2_github_get <url> <file>`: `_k2_github_curl "$1" -fsS -o "$2"`.
 /// One curl per hop, `--no-location --proto =https`, where a redirect
 /// points read from its stdout (`-w %{redirect_url}`); curl's own error
@@ -765,6 +842,7 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
         Err(line) => fail!(Exit::Error; line),
     };
 
+    let mut manifest_source = Source::Primary;
     let manifest = if let Some(mpath) = manifest_url.strip_prefix("file://") {
         if !Path::new(mpath).is_file() {
             fail!(Exit::Error; format!("Manifest not found: {mpath}"));
@@ -785,10 +863,11 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
         }
         let mfile = os_of(mfile);
         let mfile = mfile.to_string_lossy();
-        if !fetch(&manifest_url, &mfile) {
+        let Some(source) = fetch_sourced(&manifest_url, &mfile) else {
             let _ = std::fs::remove_file(&*mfile);
             fail!(Exit::Error; format!("Failed to fetch daemon manifest: {manifest_url}"));
-        }
+        };
+        manifest_source = source;
         // `manifest=$(cat "$mfile")`: a cat that fails ends it, as `set -e`
         // does, before the `rm -f`.
         let (m, code) = output("cat", &[&*mfile]);
@@ -800,6 +879,14 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
     };
 
     let mver = top_version(&manifest);
+    // Brand k5: a manifest from the GitHub fallback names a K5 version, or
+    // nothing in it is used (the repo holds K2's releases too).
+    if let Err(why) = fallback::check_version(manifest_source, &mver) {
+        fail!(Exit::Error;
+            format!("Error: {why}"),
+            format!("Failed to fetch daemon manifest: {manifest_url}"),
+        );
+    }
     let url = field(&manifest, &platform, "url");
     // Only the update keys' signature (`sig2`) counts.
     let sig = field(&manifest, &platform, "sig2");
@@ -940,7 +1027,7 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
     say!("Downloading daemon binary ({platform}, manifest ver {mver})...");
     let got = match url.strip_prefix("file://") {
         Some(src) => status("cp", &[src, &dl_bin]),
-        None => i32::from(!fetch(&url, &dl_bin)),
+        None => i32::from(fetch_sourced(&url, &dl_bin).is_none()),
     };
     if got != 0 {
         fail!(Exit::Error; format!("Failed to download binary: {url}"));
@@ -948,7 +1035,7 @@ pub fn run(s: &Settings, words: &[String]) -> Option<Exit> {
 
     // `sig2`: a URL, a file, or the signature's own text.
     if sig.starts_with("http://") || sig.starts_with("https://") {
-        if !fetch(&sig, &dl_sig) {
+        if fetch_sourced(&sig, &dl_sig).is_none() {
             fail!(Exit::Error; format!("Failed to download signature: {sig}"));
         }
     } else if let Some(src) = sig.strip_prefix("file://") {
@@ -1454,6 +1541,146 @@ mod tests {
             ("a//b", "a"),
         ] {
             assert_eq!(dirname(p), d, "{p}");
+        }
+    }
+
+    #[cfg(unix)]
+    mod k5_fallback {
+        use super::*;
+        // ── brand k5's GitHub fallback (`fetch_mapped`) ─────────────────────
+        //
+        // K5's feeds are given (`fallback::tests::k5_map`), so these run in
+        // every brand's build; a stand-in curl answers each URL and counts the
+        // calls, and never reaches a network.
+
+        use crate::families::update::fallback;
+        use crate::families::update::fallback::tests::{k5_map, StandIn};
+
+        const K5_FEED: &str = "https://dl.k5.dev/k5/releases/latest/download/daemon-latest.json";
+        const GH_FEED: &str = "https://github.com/Alakazam-211/K2/releases/download/k5-feed/daemon-latest.json";
+        const K5_BIN: &str = "https://dl.k5.dev/k5/releases/download/v0.47.1/k2-daemon-linux-x86_64";
+        const GH_BIN: &str = "https://github.com/Alakazam-211/K2/releases/download/v0.47.1/k2-daemon-linux-x86_64";
+
+        fn fetched(si: &StandIn, url: &str) -> (Option<Source>, String) {
+            let out = si.dir.join("got");
+            let _ = std::fs::remove_file(&out);
+            let got = fetch_mapped(&si.curl, url, &out.to_string_lossy(), k5_map);
+            (got, std::fs::read_to_string(&out).unwrap_or_default())
+        }
+
+        #[test]
+        fn install_fetch_dl_answering_never_asks_github() {
+            let si = StandIn::new("install-dl-ok");
+            for (dl, gh) in [(K5_FEED, GH_FEED), (K5_BIN, GH_BIN)] {
+                si.answer(dl, "200", "from dl");
+                si.answer(gh, "200", "from github");
+                assert_eq!(fetched(&si, dl), (Some(Source::Primary), "from dl".to_string()), "{dl}");
+            }
+            assert_eq!((si.asked("dl.k5.dev"), si.asked("github.com")), (2, 0), "{:?}", si.calls());
+        }
+
+        #[test]
+        fn install_fetch_dl_with_no_answer_uses_github_s_bytes() {
+            for status in ["404", "500", "502", "503", "down", "unresolved"] {
+                let si = StandIn::new(&format!("install-dl-{status}"));
+                for (dl, gh) in [(K5_FEED, GH_FEED), (K5_BIN, GH_BIN)] {
+                    if status != "unresolved" {
+                        si.answer(dl, status, "");
+                    }
+                    si.answer(gh, "200", "from github");
+                    assert_eq!(
+                        fetched(&si, dl),
+                        (Some(Source::GithubFallback), "from github".to_string()),
+                        "{status} {dl}"
+                    );
+                }
+                assert_eq!(
+                    si.calls(),
+                    vec![K5_FEED.to_string(), GH_FEED.to_string(), K5_BIN.to_string(), GH_BIN.to_string()],
+                    "{status}"
+                );
+            }
+        }
+
+        #[test]
+        fn install_fetch_an_answer_from_dl_is_never_a_reason_to_ask_github() {
+            for status in ["403", "401", "410"] {
+                let si = StandIn::new(&format!("install-dl-answered-{status}"));
+                si.answer(K5_FEED, status, "");
+                si.answer(GH_FEED, "200", "from github");
+                assert_eq!(fetched(&si, K5_FEED).0, None, "{status}");
+                assert_eq!(si.calls(), vec![K5_FEED.to_string()], "{status}");
+            }
+            // Both fail: the fetch fails, having asked each once.
+            let si = StandIn::new("install-both");
+            si.answer(K5_FEED, "503", "");
+            si.answer(GH_FEED, "404", "");
+            assert_eq!(fetched(&si, K5_FEED).0, None);
+            assert_eq!(si.calls(), vec![K5_FEED.to_string(), GH_FEED.to_string()]);
+        }
+
+        /// A signature from dl.k5.dev that is refused is refused: the check
+        /// is after the fetch, which dl answered, so GitHub is never asked.
+        #[test]
+        fn install_a_bad_signature_from_dl_never_falls_back() {
+            let si = StandIn::new("install-bad-sig");
+            let sig_url = format!("{K5_BIN}.sig2");
+            let gh_sig = format!("{GH_BIN}.sig2");
+            si.answer(K5_BIN, "200", "#!/bin/sh\necho a daemon\n");
+            // Not prehashed (`RW`): refused before any key is tried.
+            si.answer(&sig_url, "200", "untrusted comment: x\nRWQnot-prehashed\ntrusted comment: file:k2-daemon-linux-x86_64\tversion:0.47.1\n");
+            si.answer(GH_BIN, "200", "from github");
+            si.answer(&gh_sig, "200", "from github");
+            let bin = si.dir.join("bin");
+            let sig = si.dir.join("sig");
+            assert_eq!(fetch_mapped(&si.curl, K5_BIN, &bin.to_string_lossy(), k5_map), Some(Source::Primary));
+            assert_eq!(fetch_mapped(&si.curl, &sig_url, &sig.to_string_lossy(), k5_map), Some(Source::Primary));
+            let refused = verify(&bin.to_string_lossy(), &sig.to_string_lossy(), "k2-daemon-linux-x86_64", "0.47.1");
+            assert_eq!(refused, Err("The signature is not a prehashed minisign signature. Refusing.".to_string()));
+            assert_eq!(si.asked("github.com"), 0, "{:?}", si.calls());
+            // run() checks the signature and the sha256 after the fetch, and
+            // only a fetch can fall back.
+            let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/families/daemon/install.rs")).expect("read");
+            let at = |needle: &str| src.find(needle).unwrap_or_else(|| panic!("no {needle:?}"));
+            let sig_fetch = at("if fetch_sourced(&sig, &dl_sig).is_none() {");
+            let verified = at("if let Err(why) = verify(&dl_bin, &dl_sig, &asset, &mver) {");
+            assert!(sig_fetch < verified);
+            let code = &src[..at("#[cfg(test)]\nmod tests {")];
+            assert_eq!(code.matches("fetch_sourced(&").count(), 3, "the manifest, the binary and the signature");
+        }
+
+        /// A manifest from the fallback naming a K2 version is refused before
+        /// anything in it is used.
+        #[test]
+        fn install_a_fallback_manifest_naming_a_k2_release_is_refused() {
+            let si = StandIn::new("install-old-manifest");
+            si.answer(K5_FEED, "404", "");
+            si.answer(GH_FEED, "200", "{\"version\": \"0.46.20\"}\n");
+            let (source, body) = fetched(&si, K5_FEED);
+            assert_eq!(source, Some(Source::GithubFallback));
+            let mver = top_version(body.as_bytes());
+            assert_eq!(mver, "0.46.20");
+            assert!(fallback::check_version(Source::GithubFallback, &mver).is_err());
+            assert_eq!(fallback::check_version(Source::GithubFallback, "0.47.1"), Ok(()));
+            let src = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/families/daemon/install.rs")).expect("read");
+            let check = src.find("fallback::check_version(manifest_source, &mver)").expect("run() checks it");
+            let first_use = src.find("let url = field(&manifest, &platform, \"url\");").expect("the fields");
+            assert!(check < first_use, "the version is checked before any field is read");
+        }
+
+        /// No map (every brand but k5, a URL the person named): no fallback,
+        /// GitHub never asked.
+        #[test]
+        fn install_fetch_with_no_fallback_is_the_old_fetch() {
+            let feed = k2_client::brand::DAEMON_FEED_URL;
+            if !feed_fallback::ENABLED {
+                assert_eq!(feed_fallback::fallback_for(feed), None);
+                assert_eq!(feed_fallback::fallback_for(&manifest_url_for("0.47.1")), None);
+            } else {
+                assert!(feed_fallback::fallback_for(feed).is_some());
+                assert!(feed_fallback::fallback_for(&manifest_url_for("0.47.1")).is_some());
+                assert_eq!(feed_fallback::fallback_for("https://mirror.example/daemon-latest.json"), None);
+            }
         }
     }
 }

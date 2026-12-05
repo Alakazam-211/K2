@@ -1026,11 +1026,16 @@ fn human_caller(who: &Who) -> Option<HireCaller> {
     }
 }
 
-/// The person answering a card, as the team routes' caller.
-fn answerer_caller(who: &crate::permission::actions::Answerer) -> HireCaller {
+/// The person answering a card, as the team routes' caller. An admin agent
+/// is never a person here: it answers no team card (person_only), as the
+/// card writers refuse it (`admin_agent::person_only_applied`).
+fn answerer_caller(who: &crate::permission::actions::Answerer) -> Result<HireCaller, CliResponse> {
     match who {
-        crate::permission::actions::Answerer::OwnerToken => HireCaller::Owner,
-        crate::permission::actions::Answerer::Login { user, .. } => HireCaller::Login { username: user.clone() },
+        crate::permission::actions::Answerer::OwnerToken => Ok(HireCaller::Owner),
+        crate::permission::actions::Answerer::Login { user, .. } => Ok(HireCaller::Login { username: user.clone() }),
+        crate::permission::actions::Answerer::AdminAgent(_) => {
+            Err(err(403, k2_core::admin_agent::codes::PERSON_ONLY, "a person answers this card; an admin agent can't"))
+        }
     }
 }
 
@@ -1038,13 +1043,19 @@ fn answerer_caller(who: &crate::permission::actions::Answerer) -> HireCaller {
 /// the agent's `team.link` card (0.47.0). The route's Admin floor is the
 /// card's (`permission::actions::held::route_floor`, at the click).
 pub(crate) fn link_as(who: &crate::permission::actions::Answerer, body: &[u8]) -> CliResponse {
-    link(body, &answerer_caller(who), None)
+    match answerer_caller(who) {
+        Ok(caller) => link(body, &caller, None),
+        Err(refused) => refused,
+    }
 }
 
 /// `POST /cli/agent-teams/unlink {link}` as the person answering the
 /// agent's `team.unlink` card (0.47.0).
 pub(crate) fn unlink_as(who: &crate::permission::actions::Answerer, body: &[u8]) -> CliResponse {
-    unlink(body, &answerer_caller(who), None)
+    match answerer_caller(who) {
+        Ok(caller) => unlink(body, &caller, None),
+        Err(refused) => refused,
+    }
 }
 
 /// `/cli/*` hire routes. `who` is the classified caller.

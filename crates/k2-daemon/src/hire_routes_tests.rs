@@ -2022,3 +2022,19 @@ fn hire_brief_behind_a_startup_menu_never_holds_up_the_next_launch() {
     assert_eq!(*steps.delivered.lock().unwrap(), vec!["second".to_string()]);
     assert_eq!(steps.records.lock().unwrap()[1], ("first".to_string(), "failed"));
 }
+
+/// An admin agent answers no team card: `team.link` and `team.unlink` as
+/// it are one 403 person_only, before the body is read (0.47.0, the admin
+/// lane meeting the own-workspace lane's card writers).
+#[test]
+fn an_admin_agent_answers_no_team_card() {
+    let admin = crate::permission::actions::Answerer::AdminAgent(crate::admin_agent::AdminAgentCaller::for_tests("w-admin", "s-admin"));
+    for r in [
+        link_as(&admin, json!({ "team": "t", "workspace": "/tmp/x" }).to_string().as_bytes()),
+        unlink_as(&admin, json!({ "link": "l" }).to_string().as_bytes()),
+    ] {
+        assert_eq!(status_code(r.status), 403, "{}", r.body);
+        let v: Value = serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("json {e}: {}", r.body));
+        assert_eq!(v["error"]["code"], k2_core::admin_agent::codes::PERSON_ONLY, "{}", r.body);
+    }
+}

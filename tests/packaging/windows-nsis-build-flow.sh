@@ -197,7 +197,7 @@ echo "== the signer's policy says off =="
 flow FLOW_AC=false
 rc_is "off: exit 0" 0
 says "says it's off" "code signing off"
-says "says the installer is unsigned" "Alpha, unsigned"
+says "says the installer is unsigned" "Beta, unsigned"
 setup_left "off: the installer is there"
 if grep -q -- '-Sign' "$FLOW/build-cmd"; then fail "off: the build got -Sign" "$(cat "$FLOW/build-cmd")"; else pass "off: the build gets no -Sign"; fi
 not_called "off: the signer isn't asked to sign" "signer "
@@ -209,7 +209,7 @@ echo "== the signer's policy says on =="
 flow FLOW_AC=true
 rc_is "on: exit 0" 0
 says "says it's on" "code signing on"
-says "says the installer is signed" "Alpha, Authenticode-signed"
+says "says the installer is signed" "Beta, Authenticode-signed"
 grep -qF -- '-Sign' "$FLOW/build-cmd" && pass "on: the build gets -Sign" || fail "on: no -Sign" "$(cat "$FLOW/build-cmd")"
 grep -qF -- '-SignRoot D:\k2sign' "$FLOW/build-cmd" && pass "on: and the sign folder" || fail "on: no -SignRoot" "$(cat "$FLOW/build-cmd")"
 called "on: the signer is asked, with the role, version and name" "signer gui 9.9.9 k2.exe"
@@ -367,7 +367,7 @@ order_is() { local got; got="$(tr '\n' ',' < "$R/calls")"; if [ "$got" = "$2" ];
 step95 K2_AC_ON=1
 rc_is "9.5 happy path: done" 0
 order_is "the update signatures come first, then the upload, then latest.json" "build,patch --sign-only,upload,patch --from-signed,"
-grep -qF 'Signed by LZTEK, LLC. New versions can still show a SmartScreen prompt' "$R/notes" && pass "signing on: the note names the policy's publisher" || fail "signed note" "$(cat "$R/notes")"
+grep -qF 'Signed by LZTEK, LLC. Windows SmartScreen builds its reputation for each new version' "$R/notes" && grep -qF '### Windows (Beta)' "$R/notes" && pass "signing on: the note names the policy's publisher" || fail "signed note" "$(cat "$R/notes")"
 step95 K2_AC_ON=0
 rc_is "9.5 signing off: done" 0
 grep -qF 'It is not code-signed yet' "$R/notes" && pass "signing off: the note says so" || fail "unsigned note" "$(cat "$R/notes")"

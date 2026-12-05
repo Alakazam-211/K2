@@ -171,7 +171,7 @@ assert a < b < c, (a, b, c)
 PY
 has "release.sh proves the Azure path before any build" "$RS" 'k2u_k2sign ac-selfcheck'
 has "the signed release note names the publisher from the policy" "$RS" 'WIN_SIGN_NOTE="Signed by $(k2_ac_publisher).'
-has "the unsigned note is still there for the Alpha path" "$RS" 'It is not code-signed yet, so Windows SmartScreen will ask before it runs.'
+has "the unsigned note is still there for an unsigned build" "$RS" 'It is not code-signed yet, so Windows SmartScreen will ask before it runs.'
 has "release.sh refuses the broker's test seam" "$RS" 'K2_WIN_SIGN_CMD'
 # A plugin outside Tauri's five never gets signed and the release gate stops it.
 HOOKS="$ROOT/src-tauri/windows/hooks.nsh"

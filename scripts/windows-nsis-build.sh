@@ -1,5 +1,5 @@
 #!/bin/bash
-# windows-nsis-build.sh — build the Windows NSIS installer (Alpha) on the
+# windows-nsis-build.sh — build the Windows NSIS installer (Beta) on the
 # Windows build box (K2-WIN-AX41, ssh alias `k2-win-ax41`) and bring it back
 # here, to the Mac that runs release.sh.
 #
@@ -34,7 +34,7 @@
 #   K2_WINDOWS_TARGET_DIR   default: D:\target
 #   K2_WINDOWS_REF          default: v<version>  (the release tag)
 #   K2_SKIP_WINDOWS_NSIS=1  skip with a loud warning (exit 0)
-#   K2_SIGNER=keychain      the rollback path with no signer: unsigned Alpha
+#   K2_SIGNER=keychain      the rollback path with no signer: unsigned Beta
 #
 # Prerequisites on the box: Git, VS 2022 Build Tools, Rust (MSVC) under
 # D:\cargo + D:\rustup, bun, Node, CMake, Ninja, LLVM, OpenSSH. See wiki
@@ -93,7 +93,7 @@ source "$PROJECT_DIR/scripts/lib/sign-updater.sh"
 # Sign or not: the signer's policy decides. A signer that can't answer stops the build.
 AC_ON=0
 if [ "${K2_SIGNER:-k2sign}" = keychain ]; then
-    echo "  K2_SIGNER=keychain (rollback): no signer to ask; this is the unsigned Alpha installer."
+    echo "  K2_SIGNER=keychain (rollback): no signer to ask; this is the unsigned Beta installer."
 else
     if ! SIGNER_STATUS="$(k2u_k2sign status "$VERSION")"; then
         echo "ERROR: can't ask the signer whether Windows code signing is on (k2sign status failed, above). Nothing was built." >&2
@@ -294,7 +294,7 @@ fi
     shasum -a 256 "$INSTALLER_NAME" | tee SHA256SUMS-windows-x86_64.txt
 )
 if [ "$AC_ON" = 1 ]; then
-    echo "  Windows NSIS ready (Alpha, Authenticode-signed): ${OUT_DIR}/${INSTALLER_NAME}"
+    echo "  Windows NSIS ready (Beta, Authenticode-signed): ${OUT_DIR}/${INSTALLER_NAME}"
 else
-    echo "  Windows NSIS ready (Alpha, unsigned): ${OUT_DIR}/${INSTALLER_NAME}"
+    echo "  Windows NSIS ready (Beta, unsigned): ${OUT_DIR}/${INSTALLER_NAME}"
 fi

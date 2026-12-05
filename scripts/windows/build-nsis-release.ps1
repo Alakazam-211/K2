@@ -1,11 +1,11 @@
-# build-nsis-release.ps1: build the K2 Windows NSIS installer (Alpha) on the
+# build-nsis-release.ps1: build the K2 Windows NSIS installer (Beta) on the
 # Windows build box. Run by scripts/windows-nsis-build.sh over ssh, from the
 # release tag's checkout; never by hand on a box with signing keys.
 #
 # No signing keys live on a build box. The Mac that runs release.sh minisigns
 # the installer for the updater (scripts/windows-patch-latest-json.sh).
 #
-# Without -Sign the files are not Authenticode-signed (Alpha). With -Sign, Tauri
+# Without -Sign the files are not Authenticode-signed. With -Sign, Tauri
 # calls k2-sign-remote.ps1 for every file it signs, which hands the file to the
 # release Mac and waits (scripts/lib/windows-sign-broker.sh). -Sign is only
 # ever passed by windows-nsis-build.sh, which runs that broker; a dev or test

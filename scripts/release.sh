@@ -57,7 +57,7 @@
 #   K2_SIGNER=k2sign. Nothing is uploaded: the relays fetch both from
 #   wherever they are put. Without the switch nothing changes.
 #
-# Windows NSIS (Step 9.5), Alpha — built on K2-WIN-AX41 (ssh alias
+# Windows NSIS (Step 9.5), Beta from 0.47.0 — built on K2-WIN-AX41 (ssh alias
 #   k2-win-ax41; code goes there as a git bundle of the tag), copied back
 #   here and minisigned here for latest.json. Never signed on the box. When the
 #   signer's policy has ac.enabled = on, its files are Authenticode-signed during
@@ -2494,9 +2494,9 @@ gh release create "$TAG" "${ASSETS[@]}" \
     ${GH_LATEST_FLAG[@]+"${GH_LATEST_FLAG[@]}"}
 fi
 
-# ── Step 9.5: Windows NSIS (Alpha) on K2-WIN-AX41 ──
-k2dry_step 9.5 "Windows NSIS (Alpha) on K2-WIN-AX41"
-_rt_step 9.5 "Windows NSIS (Alpha)"
+# ── Step 9.5: Windows NSIS (Beta) on K2-WIN-AX41 ──
+k2dry_step 9.5 "Windows NSIS (Beta) on K2-WIN-AX41"
+_rt_step 9.5 "Windows NSIS (Beta)"
 #
 # scripts/windows-nsis-build.sh sends the tag to the box as a git bundle,
 # builds there, and copies the installer back to dist-windows/. With
@@ -2511,7 +2511,7 @@ _rt_step 9.5 "Windows NSIS (Alpha)"
 # build soft-fails unless K2_REQUIRE_WINDOWS_NSIS=1.
 export K2_SKIP_WINDOWS_NSIS="${K2_SKIP_WINDOWS_NSIS:-0}"
 echo ""
-echo "Step 9.5: Windows NSIS installer, Alpha (${K2_WINDOWS_SSH_HOST:-k2-win-ax41})..."
+echo "Step 9.5: Windows NSIS installer, Beta (${K2_WINDOWS_SSH_HOST:-k2-win-ax41})..."
 WIN_PATCH_FAILED=""
 # Dry run: no tag; the box builds the release commit Step 8.9 made.
 if k2dry_on; then export K2_WINDOWS_REF="$K2_RELEASE_TREE_REF"; fi
@@ -2527,8 +2527,8 @@ if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
     if [ -f "$WIN_SETUP" ] && k2dry_on; then
         echo "  [dry] Windows installer built: $WIN_SETUP"
         k2dry_would "bash scripts/windows-patch-latest-json.sh $VERSION $WIN_SETUP --sign-only (signs the setup U1+U2 before anything is uploaded)"
-        k2dry_would "gh release upload $TAG $(basename "$WIN_SETUP")#Windows installer (Alpha, x64) $(basename "$WIN_SUMS") --repo $RELEASE_REPO --clobber"
-        k2dry_would "gh release edit $TAG --notes-file <the notes + a Windows (Alpha) paragraph>${GH_LATEST_FLAG[*]+ ${GH_LATEST_FLAG[*]}}"
+        k2dry_would "gh release upload $TAG $(basename "$WIN_SETUP")#Windows installer (Beta, x64) $(basename "$WIN_SUMS") --repo $RELEASE_REPO --clobber"
+        k2dry_would "gh release edit $TAG --notes-file <the notes + a Windows (Beta) paragraph>${GH_LATEST_FLAG[*]+ ${GH_LATEST_FLAG[*]}}"
         k2dry_would "bash scripts/windows-patch-latest-json.sh $VERSION $WIN_SETUP --from-signed (adds windows-x86_64 to the published latest.json, re-uploads it)"
     elif [ ! -f "$WIN_SETUP" ]; then
         echo "  WARNING: windows-nsis-build reported OK but ${WIN_SETUP} missing." >&2
@@ -2540,29 +2540,29 @@ if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         # `file#label`: the release page shows the label, the download
         # keeps the file name.
         _rt_start 9.5:upload "Upload the Windows installer to the GitHub release"
-        gh release upload "$TAG" "${WIN_SETUP}#Windows installer (Alpha, x64)" \
+        gh release upload "$TAG" "${WIN_SETUP}#Windows installer (Beta, x64)" \
             ${WIN_SUMS:+"$WIN_SUMS"} \
             --repo "$RELEASE_REPO" --clobber
         _rt_end 9.5:upload
-        echo "  Uploaded Windows NSIS (Alpha) to ${TAG}."
-        # Say it in the notes too: Windows is Alpha, and SmartScreen may warn
+        echo "  Uploaded Windows NSIS (Beta) to ${TAG}."
+        # Say it in the notes too: Windows is Beta, and SmartScreen may warn
         # whether or not the installer is Authenticode-signed.
         WIN_NOTES="$(mktemp -t k2-relnotes-win)"
         if [ "${K2_AC_ON:-0}" = 1 ]; then
             # shellcheck source=scripts/lib/windows-authenticode-gate.sh
             source "$PROJECT_DIR/scripts/lib/windows-authenticode-gate.sh"
-            WIN_SIGN_NOTE="Signed by $(k2_ac_publisher). New versions can still show a SmartScreen prompt for a few weeks while reputation builds."
+            WIN_SIGN_NOTE="Signed by $(k2_ac_publisher). Windows SmartScreen builds its reputation for each new version over its first weeks of downloads, so it may still ask before the setup runs."
         else
             WIN_SIGN_NOTE="It is not code-signed yet, so Windows SmartScreen will ask before it runs."
         fi
         if gh release view "$TAG" --repo "$RELEASE_REPO" --json body --jq .body > "$WIN_NOTES"; then
-            if ! grep -q "Windows (Alpha)" "$WIN_NOTES"; then
-                printf '\n\n### Windows (Alpha)\n\n`%s` is an Alpha build for Windows 10/11 (x64). %s\n' "$K2RN_SETUP_EXE" "$WIN_SIGN_NOTE" >> "$WIN_NOTES"
+            if ! grep -q "Windows (Beta)" "$WIN_NOTES"; then
+                printf '\n\n### Windows (Beta)\n\n`%s` is a Beta build for Windows 10/11 (x64). %s\n' "$K2RN_SETUP_EXE" "$WIN_SIGN_NOTE" >> "$WIN_NOTES"
                 gh release edit "$TAG" --repo "$RELEASE_REPO" --notes-file "$WIN_NOTES" ${GH_LATEST_FLAG[@]+"${GH_LATEST_FLAG[@]}"} \
-                    || echo "  WARNING: could not add the Windows (Alpha) note to ${TAG}'s release notes." >&2
+                    || echo "  WARNING: could not add the Windows (Beta) note to ${TAG}'s release notes." >&2
             fi
         else
-            echo "  WARNING: could not read ${TAG}'s release notes to add the Windows (Alpha) note." >&2
+            echo "  WARNING: could not read ${TAG}'s release notes to add the Windows (Beta) note." >&2
         fi
         rm -f "$WIN_NOTES"
         # Merge windows-x86_64, with the signatures made above, into latest.json

@@ -1,5 +1,5 @@
 #!/bin/bash
-# windows-sign-after-release.sh — add the Windows (Alpha) setup to a release
+# windows-sign-after-release.sh — add the Windows (Beta) setup to a release
 # that already shipped without it: one approval, both update signatures,
 # then the setup, its checksum and the windows-x86_64 entry in latest.json.
 #
@@ -48,7 +48,7 @@ fi
 WIN_ASSET="$K2RN_SETUP_EXE"
 SETUP="${2:-$PROJECT_DIR/dist-windows/$WIN_ASSET}"
 SUMS="$(dirname "$SETUP")/SHA256SUMS-windows-x86_64.txt"
-# The Windows (Alpha) notes' "Known issues", per version (public text: no
+# The Windows (Beta) notes' "Known issues", per version (public text: no
 # client names). A version without an entry gets no list.
 KNOWN_ISSUES=()
 case "$VERSION" in
@@ -169,7 +169,7 @@ bash "$PROJECT_DIR/scripts/windows-patch-latest-json.sh" "$VERSION" "$SETUP" --s
 
 # Then the setup, so latest.json never points at a missing file.
 if [ "$UPLOADED" = 0 ]; then
-    gh release upload "$TAG" "${SETUP}#Windows installer (Alpha, x64)" "$SUMS" --repo "$RELEASE_REPO"
+    gh release upload "$TAG" "${SETUP}#Windows installer (Beta, x64)" "$SUMS" --repo "$RELEASE_REPO"
     say "uploaded $WIN_ASSET and $(basename "$SUMS")"
 fi
 
@@ -179,26 +179,26 @@ bash "$PROJECT_DIR/scripts/windows-patch-latest-json.sh" "$VERSION" "$SETUP" --f
 # The notes line release.sh adds when Windows ships with a release.
 notes="$(mktemp "${TMPDIR:-/tmp}/k2-win-notes.XXXXXX")"
 if gh release view "$TAG" --repo "$RELEASE_REPO" --json body --jq .body > "$notes"; then
-    if ! grep -q "Windows (Alpha)" "$notes"; then
+    if ! grep -q "Windows (Beta)" "$notes"; then
         {
             if [ -n "$AC_ON" ]; then
                 # shellcheck source=lib/windows-authenticode-gate.sh
                 source "$PROJECT_DIR/scripts/lib/windows-authenticode-gate.sh"
-                SIGN_NOTE="Signed by $(k2_ac_publisher). New versions can still show a SmartScreen prompt for a few weeks while reputation builds."
+                SIGN_NOTE="Signed by $(k2_ac_publisher). Windows SmartScreen builds its reputation for each new version over its first weeks of downloads, so it may still ask before the setup runs."
             else
                 SIGN_NOTE="It is not code-signed yet, so Windows SmartScreen will ask before it runs."
             fi
-            printf '\n\n### Windows (Alpha)\n\n`%s` is an Alpha build for Windows 10/11 (x64). %s\n' "$WIN_ASSET" "$SIGN_NOTE"
+            printf '\n\n### Windows (Beta)\n\n`%s` is a Beta build for Windows 10/11 (x64). %s\n' "$WIN_ASSET" "$SIGN_NOTE"
             if [ "${#KNOWN_ISSUES[@]}" -gt 0 ]; then
                 printf '\n**Known issues**\n\n'
                 printf -- '- %s\n' "${KNOWN_ISSUES[@]}"
             fi
         } >> "$notes"
         gh release edit "$TAG" --repo "$RELEASE_REPO" --notes-file "$notes" \
-            || say "WARNING: could not add the Windows (Alpha) note to ${TAG}'s notes"
+            || say "WARNING: could not add the Windows (Beta) note to ${TAG}'s notes"
     fi
 else
-    say "WARNING: could not read ${TAG}'s notes to add the Windows (Alpha) note"
+    say "WARNING: could not read ${TAG}'s notes to add the Windows (Beta) note"
 fi
 rm -f "$notes"
 
@@ -234,4 +234,4 @@ done
 curl -fsSL "https://github.com/${RELEASE_REPO}/releases/download/${TAG}/${WIN_ASSET}" -o "$check/$WIN_ASSET"
 [ "$(shasum -a 256 "$check/$WIN_ASSET" | awk '{print $1}')" = "$HAVE" ] || die "the published $WIN_ASSET differs from the signed bytes"
 rm -rf "$check"
-say "OK: ${TAG} has the Windows (Alpha) setup, signed for the updater"
+say "OK: ${TAG} has the Windows (Beta) setup, signed for the updater"

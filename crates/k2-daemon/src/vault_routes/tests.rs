@@ -1875,10 +1875,15 @@ fn only_an_owner_sets_up_the_vault_with_their_own_password_in_one_form() {
     // Admins, Members and agents: the one plain line, nothing set, even
     // with a right password.
     let t = vault();
-    for c in [adam.clone(), login(Role::Member), agent("ws-1", true), shell("ws-1")] {
+    for c in [adam.clone(), login(Role::Member)] {
         let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &c, json!({ "password": "correct horse battery", "ownerPassword": "adams sign-in pw" }));
         assert_eq!((s, code(&v)), (403, "owner_only"), "{c:?}: {v}");
         assert_eq!(v["error"]["hint"], json!(ONLY_AN_OWNER), "{v}");
+    }
+    // Agents and shell tabs are turned away before the route, as owner_only.
+    for c in [agent("ws-1", true), shell("ws-1")] {
+        let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &c, json!({ "password": "correct horse battery", "ownerPassword": "adams sign-in pw" }));
+        assert_eq!((s, code(&v)), (403, "owner_only"), "{c:?}: {v}");
     }
     assert!(!t.v.has_confirm_password());
     // An Owner login: no password, a wrong one, then its own.

@@ -470,8 +470,7 @@ pub(crate) fn fetch_mapped(
         } else {
             let args = hop_args(file);
             let before: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
-            let rule: &dyn Fn(usize, &[u8]) -> Option<String> =
-                if primary { &update::refusal } else { &fallback::fallback_refusal };
+            let rule: fallback::RedirectRule<'_> = if primary { &update::refusal } else { &fallback::fallback_refusal };
             fallback::hop_get(curl, &before, u, &[], Some(rule))
         };
         got.map_err(|f| {

@@ -96,6 +96,11 @@ pub fn fallback_refusal(hops: usize, next: &[u8]) -> Option<String> {
     None
 }
 
+/// A redirect rule: the reason the `hops`th redirect, to `next`, is
+/// refused, or `None` when it is followed ([`super::refusal`],
+/// [`fallback_refusal`]).
+pub type RedirectRule<'a> = &'a dyn Fn(usize, &[u8]) -> Option<String>;
+
 /// How one [`hop_get`] ended without the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HopFail {
@@ -132,7 +137,7 @@ pub fn hop_get(
     before: &[&OsStr],
     url: &str,
     after: &[&OsStr],
-    follow: Option<&dyn Fn(usize, &[u8]) -> Option<String>>,
+    follow: Option<RedirectRule<'_>>,
 ) -> Result<(), HopFail> {
     let mut url = url.as_bytes().to_vec();
     let mut hops = 0;
@@ -455,7 +460,7 @@ esac
             .chain(["-w", "%{redirect_url}"].iter().map(OsStr::new))
             .collect();
         let any = |_: usize, _: &[u8]| -> Option<String> { None };
-        let rule: &dyn Fn(usize, &[u8]) -> Option<String> = if fallback { &fallback_refusal } else { &any };
+        let rule: RedirectRule<'_> = if fallback { &fallback_refusal } else { &any };
         hop_get(&si.curl, &before, url, &[], Some(rule)).map_err(|f| {
             let (code, err) = match &f {
                 HopFail::Curl { code, stderr } => (*code, stderr.clone()),

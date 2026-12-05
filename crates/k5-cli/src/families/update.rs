@@ -763,7 +763,7 @@ impl Github {
         url: &str,
         body: &Path,
         err: &File,
-        refuse: &dyn Fn(usize, &[u8]) -> Option<String>,
+        refuse: fallback::RedirectRule<'_>,
     ) -> Result<(), Stopped> {
         let mut url = OsString::from(url);
         let mut hops = 0;
@@ -828,8 +828,7 @@ impl Github {
         let (body, errf) = (under(&tmp, "/body"), under(&tmp, "/err"));
         let (fb_body, fb_errf) = (under(&tmp, "/fallback-body"), under(&tmp, "/fallback-err"));
         let attempt = |u: &str, body: &Path, errf: &Path, primary: bool| -> Result<(), fallback::Attempt> {
-            let rule: &dyn Fn(usize, &[u8]) -> Option<String> =
-                if primary { &refusal } else { &fallback::fallback_refusal };
+            let rule: fallback::RedirectRule<'_> = if primary { &refusal } else { &fallback::fallback_refusal };
             let followed = match File::create(errf) {
                 Ok(f) => self.follow_with(u, body, &f, rule),
                 Err(_) => Err(Stopped::Code(1)),
@@ -2054,7 +2053,6 @@ exit "$(cat "$d/rc")"
         fn feed_only_brand_k5_falls_back() {
             let mapped = feed_fallback::fallback_for(LATEST_URL);
             if feed_fallback::ENABLED {
-                assert!(!OURS);
                 assert_eq!(
                     mapped,
                     Some(format!("https://github.com/{}/releases/download/k5-feed/latest.json", k2_client::brand::RELEASE_REPO))

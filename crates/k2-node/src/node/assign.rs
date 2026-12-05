@@ -97,6 +97,14 @@ impl Node {
             t.hub.send(self.state_frame(&job, gen, JobState::Failed, Some("wrong_node"), Some("this plan names another node")));
             return None;
         }
+        // Protocol 12: a pool job's plan (`vm`) only from a server this node
+        // offered `microvm` to; before any row or folder. A pool job runs in
+        // a microVM or not at all.
+        if let Err(code) = k2_node_proto::vmjob::may_run(&a.plan, self.microvm_offered(t)) {
+            crate::nlog!("assign refused: job {job}: {code}");
+            t.hub.send(self.state_frame(&job, gen, JobState::Failed, Some(code), Some("this node doesn't run pool microVM jobs for this server")));
+            return None;
+        }
         // 0.46.20: a project key belongs to one workspace of each server here;
         // the server is this session's, never the plan's word (`warm`).
         if let Some(src) = &a.plan.src {

@@ -63,6 +63,7 @@ pub mod provenance;
 pub mod roster;
 mod run;
 mod sim_glue;
+pub mod vmrun;
 mod sync_src;
 pub mod tenant;
 pub mod warm;
@@ -574,6 +575,8 @@ pub struct Node {
     egress_ports: Mutex<std::collections::BTreeSet<u16>>,
     /// iPhone sessions on this Mac (module `sim_glue`).
     pub sim: crate::sim::node_side::NodeSim,
+    /// Pool microVM jobs: the node's own start records (module `vmrun`).
+    pub vm: vmrun::VmRunner,
 }
 
 /// The running-jobs key prefix of a stand-in for a lingering unit, and the
@@ -755,6 +758,7 @@ impl Node {
             own_fetches: Mutex::new(Default::default()),
             egress_ports: Mutex::new(Default::default()),
             sim: crate::sim::node_side::NodeSim::new(opts.sim.clone()),
+            vm: Default::default(),
             opts,
         });
         node.hold_lingering(OWNER_SLOT, lingering);

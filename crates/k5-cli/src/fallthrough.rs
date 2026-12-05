@@ -1366,7 +1366,10 @@ mod tests {
         assert!(matches!(&err, FrontError::NoGitBash { noun } if noun == "msg"), "{err:?}");
         assert_eq!(
             err.line(),
-            "k5 msg: this command is not built into k5 for Windows yet and runs in the shell CLI. K2's command-line tools need Git for Windows (Git Bash). Download it from https://git-scm.com/download/win , then open a new terminal."
+            format!(
+                "k5 msg: this command is not built into k5 for Windows yet and runs in the shell CLI. {}'s command-line tools need Git for Windows (Git Bash). Download it from https://git-scm.com/download/win , then open a new terminal.",
+                k2_client::brand::PRODUCT_NAME
+            )
         );
         assert_eq!(err.exit_code(), 9009);
     }

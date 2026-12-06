@@ -37,6 +37,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use k2_core::brand::CLI_NAME;
+use k2_core::product_name;
 use serde::{Deserialize, Serialize};
 
 /// The env every new session and job run gets: the passport agent's
@@ -110,9 +111,9 @@ pub fn decide(mode: Mode, f: Facts) -> (Option<Reach>, &'static str) {
     match (mode, f.agents_own()) {
         (Mode::Off, _) => (None, "off: a person turned it off"),
         (Mode::Auto, true) => (Some(Reach::Everything), "on: this is an agent's own environment (a Linux server with no display)"),
-        (Mode::Auto, false) => (None, "off: this looks like a person's computer; a person can turn it on for K2's sessions with ssh-config on"),
+        (Mode::Auto, false) => (None, concat!("off: this looks like a person's computer; a person can turn it on for ", product_name!(), "'s sessions with ssh-config on")),
         (Mode::On, true) => (Some(Reach::Everything), "on: a person turned it on (an agent's own environment: every ssh of this user)"),
-        (Mode::On, false) => (Some(Reach::K2Sessions), "on: a person turned it on (a person's computer: inside K2's sessions and job runs only)"),
+        (Mode::On, false) => (Some(Reach::K2Sessions), concat!("on: a person turned it on (a person's computer: inside ", product_name!(), "'s sessions and job runs only)")),
     }
 }
 
@@ -233,7 +234,7 @@ pub fn apply(ssh_dir: &Path, sock: Option<&Path>, keys: &[Vec<u8>], reach: Optio
             let t2 = without_include(&t);
             if t2 != t {
                 if let Err(e) = write_atomic(&config, &t2, 0o600) {
-                    out.problem = Some(format!("couldn't take K2's Include line out of {}: {e}", config.display()));
+                    out.problem = Some(format!("couldn't take {}'s Include line out of {}: {e}", k2_core::brand::PRODUCT_NAME, config.display()));
                 }
             }
         }
@@ -262,7 +263,7 @@ pub fn apply(ssh_dir: &Path, sock: Option<&Path>, keys: &[Vec<u8>], reach: Optio
         let mut a = Applied { on: true, file: conf.display().to_string(), keys: paths.len(), ..Default::default() };
         match std::fs::symlink_metadata(&config) {
             Ok(m) if m.file_type().is_symlink() => {
-                a.problem = Some(format!("{} is a link, so K2 left it alone: add this line at its top yourself: Include config.d/{}", config.display(), conf_name()));
+                a.problem = Some(format!("{} is a link, so {} left it alone: add this line at its top yourself: Include config.d/{}", config.display(), k2_core::brand::PRODUCT_NAME, conf_name()));
             }
             Ok(_) => {
                 let t = std::fs::read_to_string(&config)?;

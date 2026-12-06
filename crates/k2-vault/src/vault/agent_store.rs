@@ -711,7 +711,7 @@ impl LocalVault {
         match (row, latest) {
             (None, None) => Ok(HostBinding::Any),
             (None, Some(_)) => {
-                self.tamper_once(format!("the ssh host binding of {secret_id} was removed outside K2; set it again with k2 vault ssh-key bind"));
+                self.tamper_once(format!("the ssh host binding of {secret_id} was removed outside {}; set it again with {} vault ssh-key bind", k2_brand::PRODUCT_NAME, k2_brand::CLI_NAME));
                 Ok(HostBinding::Untrusted)
             }
             (Some((hosts, by, at, seq, mac)), latest) => {
@@ -723,7 +723,7 @@ impl LocalVault {
                 let want = hosts_outcome(&list);
                 let fresh = latest.is_some_and(|(s, out)| s == seq && (out == want || out == format!("{want}:widened")));
                 if !fresh {
-                    self.tamper_once(format!("the ssh host binding of {secret_id} isn't the latest one K2 wrote"));
+                    self.tamper_once(format!("the ssh host binding of {secret_id} isn't the latest one {} wrote", k2_brand::PRODUCT_NAME));
                     return Ok(HostBinding::Untrusted);
                 }
                 Ok(if list.is_empty() { HostBinding::Any } else { HostBinding::Only(list) })

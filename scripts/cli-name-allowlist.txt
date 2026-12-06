@@ -308,3 +308,4 @@
 1 value crates/k5-cli/src/families/hostmail/server.rs keeper: wire; the daemon's default app-password label, k2, printed when its answer has none, as the shell's mail.sh prints it
 1 value src/renderer/lib/k5-first/entry.ts keeper: wire; the brand's id k5 (BRAND_ID, from the brand file), compared so only brand k5 shows the first screen; never the command
 3 value src/renderer/lib/k5-k2-import-apply.ts keeper: wire; the brand's id k5 (BRAND_ID, from the brand file), compared so the K2 import, the home wait and the unfinished-switch check run only in brand k5; never the command
+2 glued crates/k2-daemon/src/vault/ssh_config.rs keeper: the managed ssh block's file and stub folder (~/.ssh/config.d/<cli>-vault.conf, <cli>-vault/): ssh reads them through the Include line this file writes, and this file's off and auto take them out by the same name; per brand on purpose, so two brands on one computer keep their own blocks

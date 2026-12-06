@@ -1820,6 +1820,7 @@ mod tests {
         ("desktop/permission.rs", "`open` for a macOS privacy pane, asked by the person"),
         ("llm_accounts_runtime.rs", "harness sign-in runs (claude / codex login) a person starts from Settings, in the login slot"),
         ("subscription_usage.rs", "K2's own usage probes (codex, grok) and keychain reads"),
+        ("subscription_usage_agy.rs", "K2's own usage probe: the person's agy (agy --version, agy usage --json) with fixed arguments, behind the Antigravity limits switch; not an agent's command"),
         ("claude_auth_host.rs", "K2's macOS sign-in host (crontab, launchctl, security)"),
         ("cell_egress.rs", "nft for cell egress rules (K2's own program)"),
         ("connect_device_routes.rs", "scutil for this computer's name (K2's own program)"),

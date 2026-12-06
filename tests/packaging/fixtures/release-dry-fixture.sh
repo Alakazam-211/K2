@@ -178,7 +178,9 @@ k2u_b64() { base64 < "$1" | tr -d '\n'; }
 k2u_k2sign() {
     echo "k2sign $1" >> "$T_LOG/k2sign.log"
     case "$1" in
-        status) echo "{\"version\": \"$2\", \"session\": null}" ;;
+        # The signer's policy as k2sign status reports it: Windows code
+        # signing (ac.enabled) off, so Step 1.55 doesn't ask for ac-selfcheck.
+        status) echo "{\"version\": \"$2\", \"session\": null, \"ac_enabled\": false}" ;;
         compute-pins) echo '{"controller": "c0ffee00c0ffee00c0ffee00", "nodes": [{"name": "t-l1"}, {"name": "t-v1"}]}' ;;
         compute-rehearse) cat > "$T_LOG/rehearse.in"; echo '{"ok": true, "rehearsal": true}' ;;
         *) echo "k2sign $*" >> "$T_LOG/forbidden.log"; return 1 ;;
@@ -189,6 +191,23 @@ k2u_compute_evidence() { echo "k2u_compute_evidence $*" >> "$T_LOG/forbidden.log
 EOF
 cat > scripts/lib/sign-approve.sh <<'EOF'
 k2sa_open_session() { echo "k2sa_open_session $*" >> "$T_LOG/forbidden.log"; return 1; }
+# Reads a field of k2sign status's JSON (release.sh Step 1.55 asks it for
+# ac_enabled), as the real scripts/lib/sign-approve.sh does.
+k2sa_status_field() {
+    python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)
+for p in sys.argv[1].split("."):
+    d = d.get(p) if isinstance(d, dict) else None
+if isinstance(d, bool):
+    print("true" if d else "false")
+elif isinstance(d, list):
+    print(" ".join(sorted(d)))
+elif d is None:
+    print("")
+else:
+    print(d)' "$1"
+}
 EOF
 cat > scripts/lib/build-binaries.sh <<'EOF'
 K2_STANDALONE_PID=""

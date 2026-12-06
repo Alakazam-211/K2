@@ -55,6 +55,9 @@ pub const SECRETS_DIR_ENV: &str = "K2_SECRETS_DIR";
 /// Set only for a session with `agent` items (a grant can never set it:
 /// `SSH_*` is on the protected list, `k2_vault::delivery`).
 pub const SSH_AUTH_SOCK_ENV: &str = "SSH_AUTH_SOCK";
+/// vault-ssh-passport: the passport agent's socket, in every new session
+/// and job run (not a secret: a path).
+pub const PASSPORT_AGENT_ENV: &str = "K2_PASSPORT_AGENT";
 
 /// Live session → its secrets dir (removed at session end).
 static DIRS: Mutex<Vec<(String, PathBuf)>> = Mutex::new(Vec::new());
@@ -466,6 +469,14 @@ pub fn materialize(env: &mut HashMap<String, String>, workspace_id: &str, sessio
         }
     }
     deliver_items(&vault, env, &who, session_id, sandboxed, &mut out);
+    // vault-ssh-passport: where the passport agent is (the managed ssh
+    // config's person's-computer block matches on it). A sandboxed cell
+    // can't reach a host socket.
+    if !sandboxed {
+        if let Some(p) = super::passport_socket() {
+            env.insert(PASSPORT_AGENT_ENV.to_string(), p.display().to_string());
+        }
+    }
     // A3: a placeholder and a loopback base URL for `proxy` deliveries.
     super::proxy::deliver_at_spawn(&vault, env, &who, ws, session_id, sandboxed, &mut out.skipped);
     if let (Some(via), false) = (refs_from.via.as_deref(), out.delivered.is_empty()) {
@@ -518,6 +529,9 @@ pub fn materialize_job(env: &mut HashMap<String, String>, workspace_id: &str, jo
     let Ok(vault) = super::get() else { return out };
     let who = Requester::Job { workspace_id: workspace_id.to_string(), job_id: job_id.to_string(), name: job_name.to_string() };
     deliver_items(&vault, env, &who, run_sid, false, &mut out);
+    if let Some(p) = super::passport_socket() {
+        env.insert(PASSPORT_AGENT_ENV.to_string(), p.display().to_string());
+    }
     if let Some(d) = &out.dir {
         JOB_FILES.lock().extend(out.file_secrets.iter().map(|(f, id)| (d.clone(), f.clone(), id.clone())));
     }

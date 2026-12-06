@@ -914,6 +914,53 @@ impl LocalVault {
         self.rollups.lock().add(&e);
     }
 
+    /// Every active ssh key's public half (the managed ssh config's
+    /// `IdentityFile` stubs): (secret id, public blob). Public data only;
+    /// blobs come from the cache, values are decrypted only for a (secret,
+    /// version) not seen before; nothing is audited (no key is used).
+    pub fn ssh_public_blobs(&self) -> Result<Vec<(String, Vec<u8>)>> {
+        let mut known: Vec<(String, u32, Option<Option<Vec<u8>>>)> = vec![];
+        let mut fresh: Vec<(usize, SecretBytes)> = vec![];
+        {
+            let keys = self.keys.read();
+            let conn = self.conn.lock();
+            let rows: Vec<(SecretRow, Vec<u8>)> = {
+                let mut st = conn.prepare("SELECT * FROM secret WHERE namespace = 'user' AND status = 'active' AND kind = 'ssh_key'")?;
+                let it = st.query_map([], |r| Ok(read_secret_raw(r)))?;
+                let mut v = vec![];
+                for r in it {
+                    v.extend(tolerate(r)?);
+                }
+                v
+            };
+            for (row, mac) in rows {
+                if !row_mac_ok(&keys.row, &row, &mac) {
+                    continue;
+                }
+                let m = &row.meta;
+                let version = m.latest_version;
+                let cached = blobs().lock().get(&(m.id.clone(), version)).cloned();
+                if cached.is_none() {
+                    let Ok(v) = self.decrypt_version(&conn, &keys, m, version) else { continue };
+                    fresh.push((known.len(), v));
+                }
+                known.push((m.id.clone(), version, cached));
+            }
+        }
+        for (i, v) in fresh {
+            let blob = AgentKey::parse(v.expose()).ok().map(|k| k.public_blob());
+            drop(v);
+            let (id, version, slot) = &mut known[i];
+            let mut c = blobs().lock();
+            if c.len() >= BLOB_CACHE_MAX {
+                c.clear();
+            }
+            c.insert((id.clone(), *version), blob.clone());
+            *slot = Some(blob);
+        }
+        Ok(known.into_iter().filter_map(|(id, _, b)| b.flatten().map(|b| (id, b))).collect())
+    }
+
     /// The last signature an ssh key made (`k2 vault ssh-key list`): when,
     /// for whom, and the host key when the client said it. Signatures are
     /// rolled up and written within a minute; `None`: never.

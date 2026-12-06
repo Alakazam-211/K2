@@ -70,7 +70,10 @@ pub(super) const ROWS: &[Route] = &[
     both("/cli/vault/service", Member),
     post("/cli/vault/set", Member),
     get("/cli/vault/show", Member),
-    // vault-ssh-passport: an agent's own ssh keys (public halves only).
+    // vault-ssh-passport: the managed ssh config (its state; a person's
+    // choice), and an agent's own ssh keys (public halves only).
+    get("/cli/vault/ssh-config", Member),
+    post("/cli/vault/ssh-config/set", Admin),
     post("/cli/vault/ssh-key/import", Member),
     get("/cli/vault/ssh-key/list", Member),
     post("/cli/vault/ssh-key/new", Member),

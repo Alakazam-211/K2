@@ -39,6 +39,36 @@ pub mod ssh_agent;
 /// the connecting process's session or job run.
 #[cfg(unix)]
 pub mod passport_agent;
+/// vault-ssh-passport: the managed `~/.ssh` block that points plain ssh at
+/// the passport agent.
+#[cfg(unix)]
+pub mod ssh_config;
+
+/// The passport agent's socket, where there is one (`None` on Windows,
+/// until the named-pipe agent lands).
+pub fn passport_socket() -> Option<PathBuf> {
+    #[cfg(unix)]
+    {
+        passport_agent::socket_path()
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
+/// Bring the managed ssh config up to date (a daemon that booted its vault
+/// only; a no-op on Windows).
+pub fn refresh_ssh_config(v: &LocalVault) {
+    #[cfg(unix)]
+    {
+        let _ = ssh_config::refresh(v);
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = v;
+    }
+}
 /// The vault ssh-agent is a Unix socket server; on Windows a stand-in that
 /// refuses `agent` delivery until the named-pipe agent lands (pending
 /// Windows parity).
@@ -205,6 +235,7 @@ pub fn boot(home: &Path) {
             // vault-ssh-passport: the agents' own ssh keys, by identity.
             #[cfg(unix)]
             let _ = passport_agent::ensure(v);
+            refresh_ssh_config(v);
             publish_env::seed_existing();
             // Non-dumpable before the R8 pass reads any value (round 2 fix 6).
             let nd = k2_vault::secret::set_non_dumpable();
@@ -686,6 +717,7 @@ fn start_ticker(v: Arc<LocalVault>) {
                 // vault-ssh-passport: re-made if its socket went.
                 #[cfg(unix)]
                 let _ = passport_agent::ensure(&v2);
+                refresh_ssh_config(&v2);
             })
             .await;
         }

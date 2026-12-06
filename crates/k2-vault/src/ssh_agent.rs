@@ -308,6 +308,14 @@ impl AgentKey {
     }
 }
 
+/// A public key blob's `.pub` line (with `comment`) and `SHA256:`
+/// fingerprint.
+pub fn public_line_of_blob(blob: &[u8], comment: &str) -> Option<(String, String)> {
+    let mut p = PublicKey::from_bytes(blob).ok()?;
+    p.set_comment(comment);
+    Some((p.to_openssh().ok()?, p.fingerprint(HashAlg::Sha256).to_string()))
+}
+
 /// Verify an ssh signature blob over `data` with a public key blob (the
 /// import's test sign, and tests).
 pub fn verify_blob(public_blob: &[u8], data: &[u8], sig_blob: &[u8]) -> bool {

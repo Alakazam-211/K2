@@ -39,9 +39,13 @@ pub const NEW: &str = "/cli/vault/ssh-key/new";
 pub const IMPORT: &str = "/cli/vault/ssh-key/import";
 pub const LIST: &str = "/cli/vault/ssh-key/list";
 pub const PUBLIC: &str = "/cli/vault/ssh-key/public";
+/// The managed ssh config: its state (GET), and a person's choice (POST
+/// `{mode: auto|on|off}`).
+pub const CONFIG: &str = "/cli/vault/ssh-config";
+pub const CONFIG_SET: &str = "/cli/vault/ssh-config/set";
 
-pub const ROUTES: &[&str] = &[NEW, IMPORT, LIST, PUBLIC];
-pub const POST_ROUTES: &[&str] = &[NEW, IMPORT];
+pub const ROUTES: &[&str] = &[NEW, IMPORT, LIST, PUBLIC, CONFIG, CONFIG_SET];
+pub const POST_ROUTES: &[&str] = &[NEW, IMPORT, CONFIG_SET];
 
 /// Longest comment kept on a key.
 pub const COMMENT_MAX: usize = 200;
@@ -73,6 +77,8 @@ pub fn handle(vault: &LocalVault, path: &str, c: &VaultCaller, body: &[u8], para
         IMPORT => import_key(vault, c, body),
         LIST => list(vault, c),
         PUBLIC => public(vault, c, params),
+        CONFIG => Ok(config_status(vault)),
+        CONFIG_SET => config_set(vault, c, body),
         _ => Err(VaultError::not_found("no such vault route")),
     };
     match r {
@@ -105,7 +111,7 @@ fn pub_line(line: &str, m: &SecretMeta) -> String {
 
 /// Where the caller's ssh finds the key, said once in each answer.
 fn use_line() -> String {
-    match crate::vault::passport_agent::socket_path() {
+    match crate::vault::passport_socket() {
         Some(p) => format!(
             "plain ssh, scp, rsync and git sign with it from any of your sessions and job runs through {} (the managed ssh config points there: {CLI_NAME} vault ssh-config); put the public key in a host's authorized_keys",
             p.display()
@@ -138,13 +144,15 @@ fn store(vault: &LocalVault, c: &VaultCaller, b: &KeyBody, value: k2_vault::Secr
         Err(e) => return Err(e),
     };
     let (m, line, fp) = vault.agent_public_key(&Selector::Id(out.meta.id.clone()), &c.actor)?;
+    // The managed ssh config lists every key's stub: this one too, now.
+    crate::vault::refresh_ssh_config(vault);
     Ok(json!({
         "ok": true,
         "how": how,
         "name": m.name,
         "publicKey": pub_line(&line, &m),
         "fingerprint": fp,
-        "agentSocket": crate::vault::passport_agent::socket_path().map(|p| p.display().to_string()),
+        "agentSocket": crate::vault::passport_socket().map(|p| p.display().to_string()),
         "use": use_line(),
         "secret": meta_json(&m),
     }))
@@ -204,7 +212,7 @@ fn list(vault: &LocalVault, c: &VaultCaller) -> Result<Value, VaultError> {
     }
     Ok(json!({
         "keys": keys,
-        "agentSocket": crate::vault::passport_agent::socket_path().map(|p| p.display().to_string()),
+        "agentSocket": crate::vault::passport_socket().map(|p| p.display().to_string()),
     }))
 }
 
@@ -213,6 +221,63 @@ fn public(vault: &LocalVault, c: &VaultCaller, params: &HashMap<String, String>)
     let sel = selector(c, &sel_from_params(params))?;
     let (m, line, fp) = vault.agent_public_key(&sel, &c.actor)?;
     Ok(json!({ "name": m.name, "publicKey": pub_line(&line, &m), "fingerprint": fp, "secret": meta_json(&m) }))
+}
+
+/// `k2 vault ssh-config`: the mode, whether the block is on and why, the
+/// file, and what couldn't be done. Brings the file up to date first.
+fn config_status(vault: &LocalVault) -> Value {
+    #[cfg(unix)]
+    {
+        match crate::vault::ssh_config::refresh(vault) {
+            Some((m, why, a)) => json!({
+                "mode": m.as_str(),
+                "why": why,
+                "on": a.on,
+                "file": a.file,
+                "included": a.included,
+                "keys": a.keys,
+                "problem": a.problem,
+                "agentSocket": crate::vault::passport_socket().map(|p| p.display().to_string()),
+            }),
+            None => json!({ "mode": null, "on": false, "why": "this daemon didn't open its vault at boot, so it writes no ssh config" }),
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = vault;
+        json!({ "mode": null, "on": false, "why": "not on Windows yet (the passport agent is a Unix socket)" })
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+struct ModeBody {
+    mode: Option<String>,
+}
+
+/// `k2 vault ssh-config on|off|auto`: a person's choice (on a person's
+/// computer, never an agent's: it changes what their own ssh does).
+fn config_set(vault: &LocalVault, c: &VaultCaller, body: &[u8]) -> Result<Value, VaultError> {
+    if c.is_passport() {
+        return Err(err(
+            "owner_only",
+            403,
+            format!("the managed ssh config is a person's choice on this computer: ask your person to run {CLI_NAME} vault ssh-config on in their own terminal (on an agent's server it is on already)"),
+        ));
+    }
+    let b: ModeBody = parse(body)?;
+    let raw = b.mode.unwrap_or_default();
+    #[cfg(unix)]
+    {
+        let m = crate::vault::ssh_config::Mode::parse(raw.trim()).ok_or_else(|| err("bad_mode", 400, "on, off or auto"))?;
+        let home = crate::vault::boot_home().ok_or_else(|| err("vault_not_booted", 503, "this daemon didn't open its vault at boot"))?;
+        crate::vault::ssh_config::set_mode(&home, m).map_err(|e| err("write_failed", 500, format!("couldn't save the choice: {}", e.kind())))?;
+        Ok(config_status(vault))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (vault, raw);
+        Err(err("not_supported", 501, "not on Windows yet"))
+    }
 }
 
 #[cfg(test)]

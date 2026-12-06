@@ -310,8 +310,20 @@ _k2_trap_cmd() { printf '%s' "${2:-}"; }
 k2_mac_brand_begin() {
     K2_MAC_BRAND_ARGS=()
     K2_MAC_BRAND_SAVED=""
-    [ -n "${K2_BRAND_DIR:-}" ] || return 0
     local values="$PWD/scripts/brand-values.mjs" dir="$PWD/target/brand" plist="$PWD/src-tauri/Info.plist" shell id prev
+    # A copy left by a brand run killed outright (kill -9: no trap ran) is
+    # the tracked Info.plist: every build, brand k2's too, puts it back
+    # first, so no app is bundled with another brand's usage strings.
+    if [ -f "$dir/Info.plist.saved" ]; then
+        if cp "$dir/Info.plist.saved" "$plist" && cmp -s "$dir/Info.plist.saved" "$plist"; then
+            rm -f "$dir/Info.plist.saved"
+            echo "  put back src-tauri/Info.plist from an earlier run's copy (that run was killed before it could)"
+        else
+            echo "FATAL: could not put src-tauri/Info.plist back from an earlier run's copy at $dir/Info.plist.saved" >&2
+            return 1
+        fi
+    fi
+    [ -n "${K2_BRAND_DIR:-}" ] || return 0
     command -v node >/dev/null 2>&1 \
         || { echo "FATAL: node not found: the $K2_BRAND_DIR app's names come from scripts/brand-values.mjs" >&2; return 1; }
     shell="$(node "$values" shell)" \
@@ -323,17 +335,6 @@ k2_mac_brand_begin() {
     mkdir -p "$dir" || return 1
     node "$values" info-plist --out "$dir/Info.plist.brand" >/dev/null \
         || { echo "FATAL: brand-values.mjs info-plist failed for brand $id (above)" >&2; return 1; }
-    # A copy left by a run killed outright (no trap ran): when the file in
-    # place is still the brand's, the copy is the tracked file; put it back
-    # first. Otherwise the copy is stale and the file in place is the one.
-    if [ -f "$dir/Info.plist.saved" ]; then
-        if cmp -s "$dir/Info.plist.brand" "$plist"; then
-            cp "$dir/Info.plist.saved" "$plist" || return 1
-            echo "  put back src-tauri/Info.plist from an earlier run's copy (that run was killed before it could)"
-            node "$values" info-plist --out "$dir/Info.plist.brand" >/dev/null || return 1
-        fi
-        rm -f "$dir/Info.plist.saved"
-    fi
     node "$values" tauri --out "$dir/tauri.mac.json" >/dev/null && [ -s "$dir/tauri.mac.json" ] \
         || { echo "FATAL: brand-values.mjs tauri failed for brand $id (above)" >&2; return 1; }
     cp "$plist" "$dir/Info.plist.saved" || { echo "FATAL: could not copy $plist aside" >&2; return 1; }

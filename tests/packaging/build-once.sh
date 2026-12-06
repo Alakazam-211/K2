@@ -473,6 +473,20 @@ run_step2 "$work/k5-heal.log" K2_BRAND_DIR=brand/k5 STEP2_APP=K5.app \
     && pass_or '[ "$(cat "$MEET/plist-at-build")" = "$k5_plist" ] && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && grep -q "earlier run" "$work/k5-heal.log"' \
         "after a killed brand run, the next one restores the tracked Info.plist (not the K5 one) at the end" "$(diff "$tracked" "$proj/src-tauri/Info.plist"; cat "$work/k5-heal.log")" \
     || fail "brand k5 after a killed run" "$(cat "$work/k5-heal.log")"
+# A killed brand k5 run, then a brand k2 build in the same checkout (no
+# K2_BRAND_DIR, then brand/k2): K2.app is bundled with K2's usage strings,
+# the tracked file back before tauri runs, the copy gone.
+for k2dir in "" brand/k2; do
+    (cd "$ROOT" && K2_BRAND_DIR=brand/k5 node scripts/brand-values.mjs info-plist) > "$proj/src-tauri/Info.plist"
+    mkdir -p "$proj/target/brand"
+    cp "$tracked" "$proj/target/brand/Info.plist.saved"
+    k2env=STEP2_APP=K2.app
+    [ -z "$k2dir" ] || k2env="K2_BRAND_DIR=$k2dir"
+    run_step2 "$work/k2-heal.log" "$k2env" \
+        && pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build" ] && cmp -s "$MEET/plist-at-build" "$tracked" && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand/Info.plist.saved" ] && grep -q "earlier run" "$work/k2-heal.log"' \
+            "brand k2 (${k2dir:-no K2_BRAND_DIR}) after a killed brand k5 run: tauri sees the tracked Info.plist (K2's strings), copy gone" "$(diff "$tracked" "$MEET/plist-at-build"; cat "$work/k2-heal.log")" \
+        || fail "brand k2 (${k2dir:-no K2_BRAND_DIR}) after a killed brand k5 run" "$(cat "$work/k2-heal.log")"
+done
 grep -q 'k2_path_mapped bun run tauri build ${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} ||' "$ROOT/scripts/lib/build-binaries.sh" \
     && grep -q '${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} 2>&1' "$ROOT/scripts/lib/build-binaries.sh" \
     && [ "$(grep -v '^[[:space:]]*#' "$ROOT/scripts/lib/build-binaries.sh" | grep -c 'bun run tauri build')" = 2 ] \

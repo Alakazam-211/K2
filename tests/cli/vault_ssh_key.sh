@@ -129,6 +129,9 @@ grep -q 'stub-private-body-line' "$SANDBOX/out" "$SANDBOX/err" && bad "the priva
 run "$K2" vault ssh-key import REFUSED --from "$SANDBOX/id_test" --remove-file
 [ "$RC" != 0 ] && ok "a refused import fails ($RC)" || bad "a refused import exited 0"
 [ -f "$SANDBOX/id_test" ] && ok "a refused import never removes the file" || bad "the file went after a refusal"
+# covers: vault ssh-key import --json
+run "$K2" vault ssh-key import OLD --from "$SANDBOX/id_test" --json
+expect_eq "import --json prints the answer" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["name"])' "$SANDBOX/out")" "FLEET"
 run "$K2" vault ssh-key import OLD --from "$SANDBOX/id_test" --remove-file
 expect_eq "import --remove-file exits 0" "$RC" 0
 [ ! -e "$SANDBOX/id_test" ] && ok "--remove-file removes it after the ok" || bad "the file is still there"
@@ -148,6 +151,12 @@ expect_eq "list exits 0" "$RC" 0
 grep -q 'FLEET .*SHA256:stubfp' "$SANDBOX/out" && ok "list: name and fingerprint" || bad "list: $(cat "$SANDBOX/out")"
 grep -q 'job:w/deploy' "$SANDBOX/out" && ok "list: the last use" || bad "list: no last use"
 grep -q 'passport agent: /run/k2/k2-ssh-x/agent.sock' "$SANDBOX/out" && ok "list: the socket" || bad "list: no socket"
+# covers: vault ssh-key list --json
+run "$K2" vault ssh-key list --json
+expect_eq "list --json prints the answer" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["keys"][0]["name"])' "$SANDBOX/out")" "FLEET"
+# covers: vault ssh-key public --json
+run "$K2" vault ssh-key public FLEET --json
+expect_eq "public --json prints the answer" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["fingerprint"])' "$SANDBOX/out")" "SHA256:stubfp"
 # covers: vault ssh-key public
 run "$K2" vault ssh-key public FLEET --scope server
 expect_eq "public exits 0" "$RC" 0
@@ -168,6 +177,9 @@ run "$K2" vault ssh-config
 expect_eq "ssh-config exits 0" "$RC" 0
 expect_eq "ssh-config reads the state" "$(field "$(last)" '[v["method"], v["path"]]')" '["GET", "/cli/vault/ssh-config"]'
 grep -q '^on (mode auto)' "$SANDBOX/out" && ok "ssh-config: on, and why" || bad "ssh-config: $(cat "$SANDBOX/out")"
+# covers: vault ssh-config --json
+run "$K2" vault ssh-config --json
+expect_eq "ssh-config --json prints the answer" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["mode"])' "$SANDBOX/out")" "auto"
 run "$K2" vault ssh-config off
 expect_eq "ssh-config off exits 0" "$RC" 0
 expect_eq "ssh-config off sends the mode" "$(field "$(last)" '[v["method"], v["path"], v["body"]["mode"]]')" '["POST", "/cli/vault/ssh-config/set", "off"]'

@@ -919,7 +919,9 @@ impl LocalVault {
     /// blobs come from the cache, values are decrypted only for a (secret,
     /// version) not seen before; nothing is audited (no key is used).
     pub fn ssh_public_blobs(&self) -> Result<Vec<(String, Vec<u8>)>> {
-        let mut known: Vec<(String, u32, Option<Option<Vec<u8>>>)> = vec![];
+        // (secret id, version, cached blob: None = not read yet).
+        type Known = (String, u32, Option<Option<Vec<u8>>>);
+        let mut known: Vec<Known> = vec![];
         let mut fresh: Vec<(usize, SecretBytes)> = vec![];
         {
             let keys = self.keys.read();

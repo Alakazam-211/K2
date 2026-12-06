@@ -98,6 +98,17 @@ fn brand_home(home: impl AsRef<Path>) -> PathBuf {
     k2_core::paths::k2_home_from(None, || Some(home)).expect("no override is read here").expect("a user home was given")
 }
 
+/// The shell CLI this build ships (`cli_stage::CLI_CONTENT`: cli/k2 byte
+/// for byte in brand k2; another brand's copy finds that brand's home, as
+/// its k5 program's copy does), written once beside `home`'s files.
+fn brand_cli(home: &Path) -> PathBuf {
+    let p = home.join("brand-cli-k2");
+    if !p.exists() {
+        std::fs::write(&p, k2_core::cli_stage::CLI_CONTENT.expect("this build carries the shell CLI")).expect("write the brand's CLI");
+    }
+    p
+}
+
 /// A short scratch HOME (the vault socket path must fit SUN_LEN).
 fn scratch_home(tag: &str) -> PathBuf {
     let home = k2_core::test_env::short_tmp(format!("k2bm-{tag}-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
@@ -212,7 +223,7 @@ impl Box {
     /// The real CLI, as a script would run it: no terminal, clean env; its
     /// HOME as [`cli_home`] says.
     fn k2(&self, args: &[&str]) -> Output {
-        let cli = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../cli/k2");
+        let cli = brand_cli(&self.home);
         let home = cli_home(&self.home);
         let out = Command::new("bash")
             .arg(&cli)

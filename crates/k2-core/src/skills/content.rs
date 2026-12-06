@@ -1809,7 +1809,33 @@ mod tests {
     //! matter: deprecated verbs sneaking back in, or a template losing
     //! its tier-identifying heading.
     use super::*;
+    use crate::test_brand::{as_k2, in_k2_words};
     use uuid::Uuid;
+
+    // The generators write this build's command and product; these tests
+    // are written in brand k2's words, so they read the text with the
+    // brand's names put back (brand k2: the text itself). These shadow the
+    // glob import.
+    fn generate_manager_skill_content(project_path: &str, project_name: &str) -> String {
+        in_k2_words(&super::generate_manager_skill_content(project_path, project_name))
+    }
+    fn generate_custom_agent_skill_content(project_name: &str, agent_name: &str) -> String {
+        in_k2_words(&super::generate_custom_agent_skill_content(project_name, agent_name))
+    }
+    fn generate_k2_agent_skill_content(project_name: &str, agent_name: &str) -> String {
+        in_k2_words(&super::generate_k2_agent_skill_content(project_name, agent_name))
+    }
+    fn generate_canonical_agent_skill_content(project_name: &str) -> String {
+        in_k2_words(&super::generate_canonical_agent_skill_content(project_name))
+    }
+    fn generate_template_skill_content(project_name: &str, agent_name: &str) -> String {
+        in_k2_words(&super::generate_template_skill_content(project_name, agent_name))
+    }
+    fn compose_agent_wake_context(project_path: &str, agent_name: &str, current_task: Option<&WorkItem>) -> Result<String, String> {
+        super::compose_agent_wake_context(project_path, agent_name, current_task).map(|md| in_k2_words(&md))
+    }
+    static CUSTOM_AGENT_HEARTBEAT_DOCS: std::sync::LazyLock<String> =
+        std::sync::LazyLock::new(|| in_k2_words(super::CUSTOM_AGENT_HEARTBEAT_DOCS));
 
     /// Hard-deprecated verbs from Phase 2.1 A25. If a generator's
     /// output contains any of these substrings, the template has
@@ -2524,9 +2550,9 @@ mod tests {
     fn custom_agent_heartbeat_docs_uses_canonical_a25_verbs_and_no_deprecated() {
         // The CUSTOM_AGENT_HEARTBEAT_DOCS constant is appended to the
         // composed wake-context for custom agents. Pin its verb set too.
-        assert_no_deprecated_verbs(CUSTOM_AGENT_HEARTBEAT_DOCS, "CUSTOM_AGENT_HEARTBEAT_DOCS");
+        assert_no_deprecated_verbs(&CUSTOM_AGENT_HEARTBEAT_DOCS, "CUSTOM_AGENT_HEARTBEAT_DOCS");
         assert_contains_canonical_a25_verbs(
-            CUSTOM_AGENT_HEARTBEAT_DOCS,
+            &CUSTOM_AGENT_HEARTBEAT_DOCS,
             "CUSTOM_AGENT_HEARTBEAT_DOCS",
             &["k2 heartbeat", "k2 done"],
         );
@@ -2964,14 +2990,14 @@ mod tests {
         let end = start + cli[start..].find("\nEOF\n}").expect("the heredoc ends with EOF") + 1;
         assert_eq!(
             &cli[start..end],
-            super::K2_PERMISSIONS_SKILL_BODY,
+            as_k2(super::K2_PERMISSIONS_SKILL_BODY, &cli[start..end]),
             "k2 study permissions and the k2-permissions skill differ: edit both"
         );
     }
 
     #[test]
     fn k2_permissions_skill_teaches_the_rev_3_1_rules() {
-        let body = super::generate_k2_permissions_skill();
+        let body = in_k2_words(&super::generate_k2_permissions_skill());
         for must in [
             "Ask with: k2 permission request",
             "It can't be requested.",

@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  HARNESS_ORDER,
   NO_FILTERS,
   chartTitle,
+  harnessColor,
+  harnessLabel,
+  harnessRank,
   costFigure,
   costSourceText,
   daySlots,
@@ -300,5 +304,17 @@ describe('usageChart', () => {
     expect(niceCeil(130)).toBe(200)
     expect(niceCeil(2400)).toBe(2500)
     expect(niceCeil(41_000)).toBe(50_000)
+  })
+})
+
+describe('Antigravity on the tokens page', () => {
+  it('is its own provider line: named, ranked after Grok, with its own colour slot', () => {
+    expect(harnessLabel('agy')).toBe('Antigravity')
+    expect(HARNESS_ORDER).toEqual(['claude', 'codex', 'grok', 'agy'])
+    expect(harnessRank('agy')).toBe(3)
+    expect(harnessRank('agy')).toBeLessThan(harnessRank('something-else'))
+    expect(harnessColor('agy')).toBe('var(--color-chart-4, var(--color-chart-other, var(--color-accent)))')
+    expect(new Set(['claude', 'codex', 'grok', 'agy'].map(harnessColor)).size).toBe(4)
+    expect(chartTitle('output', '30d', ['agy'])).toBe('Antigravity output by day')
   })
 })

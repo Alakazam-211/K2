@@ -76,7 +76,7 @@ describe('subscription window math', () => {
   })
 
   it('picks the highest used signed-in window and hides an unprobed harness', () => {
-    expect([...PROBED_HARNESSES]).toEqual(['claude', 'codex', 'grok'])
+    expect([...PROBED_HARNESSES]).toEqual(['claude', 'codex', 'grok', 'agy'])
     expect(harnessName('grok')).toBe('Grok')
     const label = buttonLabel(
       doc({

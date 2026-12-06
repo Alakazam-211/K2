@@ -44,6 +44,8 @@ import type { UsageTurn } from './usageTurnsPage'
 import { ChartLegend, RetryButton, SeriesKey, UsageChart, type ChartSeries } from './usage/UsageChart'
 import { UsageActivity } from './usage/UsageActivity'
 import { UsageLimitsStrip } from './usage/UsageLimitsStrip'
+import { AntigravitySettings } from './usage/AntigravitySettings'
+import { scopeMayWrite } from '@/kessel/server-scope'
 import {
   BREAKDOWN_TABS,
   CHART_MEASURES,
@@ -85,7 +87,21 @@ export const TOKEN_USAGE_MANIFEST: SettingEntry[] = [
     section: 'token-usage',
     label: 'Usage',
     description: 'Tokens your agents used and their estimated cost, by day, workspace, model, login and provider',
-    keywords: ['token usage', 'tokens', 'usage', 'llm', 'llms', 'language models', 'claude', 'codex', 'grok', 'cache', 'input', 'output', 'cost', 'requests', 'limits'],
+    keywords: ['token usage', 'tokens', 'usage', 'llm', 'llms', 'language models', 'claude', 'codex', 'grok', 'antigravity', 'agy', 'cache', 'input', 'output', 'cost', 'requests', 'limits'],
+  },
+  {
+    id: 'token-usage.antigravity-limits',
+    section: 'token-usage',
+    label: 'Show Antigravity limits',
+    description: 'Antigravity’s 5-hour and weekly limits in the usage bar, from your own agy usage',
+    keywords: ['antigravity', 'agy', 'gemini', 'limits', 'quota', 'usage bar'],
+  },
+  {
+    id: 'token-usage.antigravity-tokens',
+    section: 'token-usage',
+    label: 'Read Antigravity token history',
+    description: 'Count Antigravity’s tokens on the Usage page from agy’s local history files',
+    keywords: ['antigravity', 'agy', 'gemini', 'tokens', 'history'],
   },
 ]
 
@@ -860,6 +876,8 @@ export function TokenUsageSection(): React.JSX.Element {
                 onOpenChat={onOpenChat}
               />
             )}
+
+            <AntigravitySettings scope={target.scope} canEdit={scopeMayWrite(target.scope, 'usage/antigravity/set')} />
 
             <p className="type-hint text-[var(--color-text-secondary)] leading-relaxed max-w-[75ch]" data-testid="usage-footnote">
               {UNITS_FOOTNOTE} {COST_FOOTNOTE}

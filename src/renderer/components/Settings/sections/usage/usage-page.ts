@@ -261,7 +261,7 @@ export function fmtMeasure(v: number, m: ChartMeasure): string {
 }
 
 /** Fixed series order: colour follows the harness, never its rank. */
-export const HARNESS_ORDER = ['claude', 'codex', 'grok'] as const
+export const HARNESS_ORDER = ['claude', 'codex', 'grok', 'agy'] as const
 
 export function harnessRank(h: string): number {
   const i = (HARNESS_ORDER as readonly string[]).indexOf(h)
@@ -269,11 +269,14 @@ export function harnessRank(h: string): number {
 }
 
 /** CSS colour for a harness series: the theme's chart tokens, slot by
- *  harness (Claude 1, Codex 2, Grok 3), so a filter never repaints one. */
+ *  harness (Claude 1, Codex 2, Grok 3, Antigravity 4), so a filter never
+ *  repaints one. A style with no chart-4 token gives Antigravity its
+ *  "other" colour. */
 const CHART_SLOTS = [
   'var(--color-chart-1, var(--color-accent))',
   'var(--color-chart-2, var(--color-accent))',
   'var(--color-chart-3, var(--color-accent))',
+  'var(--color-chart-4, var(--color-chart-other, var(--color-accent)))',
 ] as const
 const CHART_OTHER = 'var(--color-chart-other, var(--color-accent))'
 
@@ -584,6 +587,7 @@ export function harnessLabel(harness: string): string {
   if (harness === 'claude') return 'Claude'
   if (harness === 'codex') return 'Codex'
   if (harness === 'grok') return 'Grok'
+  if (harness === 'agy') return 'Antigravity'
   return harness || 'unknown'
 }
 

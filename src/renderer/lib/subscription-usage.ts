@@ -75,6 +75,18 @@ export interface HarnessUsage {
   chipWindow?: ChipWindow | null
   asOf?: string | null
   accountId?: string | null
+  /** Antigravity (`agy`) only: one top-bar number per limit group, Gemini
+   *  and Claude/GPT, computed by the daemon (the highest window of each). */
+  chipGroups?: ChipGroup[]
+}
+
+/** One Antigravity limit group's top-bar number. */
+export interface ChipGroup {
+  /** `gemini` or `3p`. */
+  group: string
+  /** `Gemini`, `Claude/GPT`. */
+  label: string
+  percent: number
 }
 
 export interface SubscriptionDoc {
@@ -97,8 +109,10 @@ export function isAirgapped(doc: SubscriptionDoc | null | undefined): boolean {
   return doc?.airgap === true
 }
 
-/** Clock-menu probes. Anything else is absent — do not invent a row. */
-export const PROBED_HARNESSES = ['claude', 'codex', 'grok'] as const
+/** Clock-menu probes. Anything else is absent — do not invent a row.
+ *  `agy` (Antigravity) is served only while "Show Antigravity limits" is on
+ *  and agy is installed. */
+export const PROBED_HARNESSES = ['claude', 'codex', 'grok', 'agy'] as const
 
 const PROBED = new Set<string>(PROBED_HARNESSES)
 
@@ -166,6 +180,20 @@ export function parseRowExtras(raw: Record<string, unknown>): Partial<HarnessUsa
   if (asOf) out.asOf = asOf
   const accountId = nonEmpty(raw.accountId)
   if (accountId) out.accountId = accountId
+  if (Array.isArray(raw.chipGroups)) out.chipGroups = parseChipGroups(raw.chipGroups)
+  return out
+}
+
+function parseChipGroups(raw: unknown[]): ChipGroup[] {
+  const out: ChipGroup[] = []
+  for (const g of raw) {
+    if (!isRecord(g)) continue
+    const group = str(g.group)
+    const label = str(g.label)
+    const percent = finite(g.percent)
+    if (group === '' || label === '' || percent === undefined) continue
+    out.push({ group, label, percent: Math.min(100, Math.max(0, Math.round(percent))) })
+  }
   return out
 }
 
@@ -224,6 +252,7 @@ export function harnessName(id: string): string {
   if (id === 'claude') return 'Claude'
   if (id === 'codex') return 'Codex'
   if (id === 'grok') return 'Grok'
+  if (id === 'agy') return 'Antigravity'
   return id
 }
 
@@ -281,24 +310,41 @@ function daemonChipPercent(row: HarnessUsage, nowMs?: number): number | null {
   return chipWins.reduce((max, w) => Math.max(max, windowPercent(w, nowMs)), 0)
 }
 
-/** One top-bar chip per signed-in harness that has a window. Highest window wins inside that harness. Claude, then Codex, then Grok.
+/** One top-bar chip: the harness, its percent, and for Antigravity which
+ *  limit group (`label`: Gemini or Claude/GPT). */
+export interface ButtonChip {
+  harness: ProbedHarness
+  used: number
+  label?: string
+}
+
+/** One top-bar chip per signed-in harness that has a window. Highest window wins inside that harness. Claude, then Codex, then Grok, then Antigravity.
  *  The number is the daemon's `maxPercent`, which the phone's chat header also shows. An older daemon that does not send it gets the renderer's own calculation.
+ *  Antigravity shows one chip per limit group (Gemini, then Claude/GPT), from the daemon's `chipGroups`.
  *  With `nowMs`, a window past its reset counts 0 (Usage v2 P8: the old % is not shown as current). */
-export function buttonChips(
-  doc: SubscriptionDoc | null,
-  nowMs?: number,
-): { harness: ProbedHarness; used: number }[] {
+export function buttonChips(doc: SubscriptionDoc | null, nowMs?: number): ButtonChip[] {
   if (!doc || isAirgapped(doc)) return []
-  const chips: { harness: ProbedHarness; used: number }[] = []
+  const chips: ButtonChip[] = []
   for (const row of visibleHarnesses(doc)) {
     if (!isProbedHarness(row.harness)) continue
+    if (row.harness === 'agy') {
+      if (!isSignedIn(row)) continue
+      for (const g of row.chipGroups ?? []) chips.push({ harness: 'agy', used: g.percent, label: g.label })
+      continue
+    }
     const used = 'maxPercent' in row ? daemonChipPercent(row, nowMs) : legacyChipPercent(row.harness, row, nowMs)
     if (used === null) continue
     chips.push({ harness: row.harness, used })
   }
   const order = new Map(PROBED_HARNESSES.map((id, index) => [id, index]))
+  // A stable sort: Antigravity's groups keep the daemon's order.
   chips.sort((a, b) => (order.get(a.harness) ?? 99) - (order.get(b.harness) ?? 99))
   return chips
+}
+
+/** A chip's name: the harness, or for Antigravity its limit group. */
+export function chipName(chip: Pick<ButtonChip, 'harness' | 'label'>): string {
+  return chip.label ? `${harnessName(chip.harness)} ${chip.label}` : harnessName(chip.harness)
 }
 
 /** Highest used percent among signed-in windows. Null when nobody is signed in. */
@@ -320,7 +366,7 @@ export function buttonSummary(
 export function buttonLabel(doc: SubscriptionDoc | null): string {
   const chips = buttonChips(doc)
   if (chips.length === 0) return 'Usage'
-  return chips.map((chip) => `${harnessName(chip.harness)} ${chip.used}%`).join(' ')
+  return chips.map((chip) => `${chipName(chip)} ${chip.used}%`).join(' ')
 }
 
 /** Time until `resetsAt`: `3h`, `4d`, `45m`. */

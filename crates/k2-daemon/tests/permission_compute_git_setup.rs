@@ -40,8 +40,8 @@ use serde_json::{json, Value};
 const OWNER: &str = "owner-token-permission-compute-git-setup";
 const APP_ID: &str = "4242";
 const PAT: &str = "github_pat_11K2TEST0fake_finegrainedSETUPCARD0123456789";
-const SETUP_ASK: &str = "k2 permission request compute.git-access-setup --why \"<what you need it for>\"";
-const GRANT_ASK: &str = "k2 permission request compute.git-access repos=acme/app --why \"<what you need it for>\"";
+const SETUP_ASK: &str = concat!(k2_core::cli_name!(), " permission request compute.git-access-setup --why \"<what you need it for>\"");
+const GRANT_ASK: &str = concat!(k2_core::cli_name!(), " permission request compute.git-access repos=acme/app --why \"<what you need it for>\"");
 
 struct Resp {
     status: u16,

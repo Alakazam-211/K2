@@ -19,6 +19,7 @@ mod app_fixture;
 
 use app_fixture::*;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 const KEY: &str = "/cli/app/chat-key";
 const GOV: &str = "/cli/sew/app-spaces/governance";
@@ -59,7 +60,7 @@ async fn the_chat_refusals_teach_their_cards_only_while_both_switches_are_on() {
     let agent = passport(&ws);
     let key_body = json!({ "app": name, "caps": ["chat:read", "voice:join"], "maxLevel": "admin" });
     // The route's refusal, then (0.46.18 papercut 1) who this terminal acts as.
-    let key_hint = "only the server's owner, in person, gives an App a chat key (k2 app grant <app> --kind chat-key); an agent may only narrow or revoke its own App's key (the owner token or an Owner login plus a confirm; never an agent)";
+    let key_hint = format!("only the server's owner, in person, gives an App a chat key ({CLI_NAME} app grant <app> --kind chat-key); an agent may only narrow or revoke its own App's key (the owner token or an Owner login plus a confirm; never an agent)");
     let key_today = json!({ "error": {
         "actingAs": format!("agent:{}", ws.handle),
         "code": "owner_only",
@@ -95,13 +96,13 @@ async fn the_chat_refusals_teach_their_cards_only_while_both_switches_are_on() {
     assert_eq!((v["error"]["app"].as_str(), v["error"]["level"].as_str(), v["error"]["caps"].as_str()), (Some("jobsk"), Some("admin"), Some("chat:read,voice:join")), "{v}");
     assert_eq!(v["permission"]["action"], "apps.chat-key", "{v}");
     assert_eq!(v["permission"]["approvers"], "owner or admin", "{v}");
-    assert_eq!(v["permission"]["command"], "k2 permission request apps.chat-key app=jobsk caps=chat:read,voice:join level=admin --why \"<what you need it for>\"", "{v}");
+    assert_eq!(v["permission"]["command"], format!("{CLI_NAME} permission request apps.chat-key app=jobsk caps=chat:read,voice:join level=admin --why \"<what you need it for>\""), "{v}");
     let r = post(port, GOV, &agent, gov_body.clone()).await;
     assert_eq!(r.status, 403, "{}", r.body);
     assert_eq!(without_permission(&r.body), gov_off.json(), "the route's own body is unchanged");
     let v = r.json();
     assert_eq!(v["permission"]["action"], "sew.space-governance", "{v}");
-    assert_eq!(v["permission"]["command"], "k2 permission request sew.space-governance app=jobsk space=5101 to=app --why \"<what you need it for>\"", "{v}");
+    assert_eq!(v["permission"]["command"], format!("{CLI_NAME} permission request sew.space-governance app=jobsk space=5101 to=app --why \"<what you need it for>\""), "{v}");
 
     // Another workspace's App: not this card's wall.
     let r = post(port, KEY, &agent, json!({ "app": theirs, "caps": ["chat:read"] })).await;

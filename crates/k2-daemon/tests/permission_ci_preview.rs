@@ -35,7 +35,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
 const OWNER: &str = "owner-token-permission-ci-preview";
-const ASK: &str = "k2 permission request ci.preview --why \"<what you need it for>\"";
+const ASK: &str = concat!(k2_core::cli_name!(), " permission request ci.preview --why \"<what you need it for>\"");
 
 struct Resp {
     status: u16,

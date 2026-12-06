@@ -33,7 +33,7 @@ use serde_json::{json, Value};
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-ci-preview-gate";
-const HOW: &str = "k2 settings set ciPreview true";
+const HOW: &str = concat!(k2_core::cli_name!(), " settings set ciPreview true");
 
 struct Env {
     home: PathBuf,

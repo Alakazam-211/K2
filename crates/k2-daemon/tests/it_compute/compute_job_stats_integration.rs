@@ -26,6 +26,7 @@ use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use rusqlite::params;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-job-stats-v1";
@@ -272,7 +273,7 @@ async fn a_jobs_series_is_kept_apart_and_compute_stats_reads_it() {
     compute_ws::test_frame("js-1", state(&plain, g, JobState::Running, now - 10, None));
     compute_ws::test_frame("js-1", state(&plain, g, JobState::Done, now, Some(Outputs::default())));
     let s = get(d.port, "/cli/compute/stats", &agent, &format!("job={plain}")).await;
-    assert!(j(&s)["why"].as_str().unwrap().contains("older than protocol 10 (k2 compute node update rig7)"), "{}", s.body);
+    assert!(j(&s)["why"].as_str().unwrap().contains(&format!("older than protocol 10 ({CLI_NAME} compute node update rig7)")), "{}", s.body);
 
     // Another workspace's agent can't read it; no job named is a usage error.
     let r = get(d.port, "/cli/compute/stats", &passport(&other), &format!("job={id}")).await;

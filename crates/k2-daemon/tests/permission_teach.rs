@@ -35,6 +35,7 @@ use rusqlite::params;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
+use k2_core::brand::CLI_NAME;
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-permission-teach";
@@ -255,7 +256,7 @@ async fn refusals_teach_only_while_both_switches_are_on() {
                 "action": "compute.use",
                 "params": {},
                 "approvers": "owner or admin",
-                "command": "k2 permission request compute.use --why \"<what you need it for>\"",
+                "command": format!("{CLI_NAME} permission request compute.use --why \"<what you need it for>\""),
                 "tail": "permission request compute.use --why \"<what you need it for>\"",
             }),
             "{label}: {v}"
@@ -264,7 +265,7 @@ async fn refusals_teach_only_while_both_switches_are_on() {
 
     // A value from the request (the connection's target).
     let r = tcp(port, "POST", "/cli/connections?action=add&target=pct-sales", Some(&passport), None).await;
-    assert_eq!(r.json()["permission"]["command"], "k2 permission request connections.add to=pct-sales --why \"<what you need it for>\"", "{}", r.body);
+    assert_eq!(r.json()["permission"]["command"], format!("{CLI_NAME} permission request connections.add to=pct-sales --why \"<what you need it for>\""), "{}", r.body);
 
     // A hold names its own held request.
     let h = tcp(port, "POST", "/cli/app/build", Some(&passport), Some(r#"{"folder":"pct-app"}"#)).await;

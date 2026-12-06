@@ -31,6 +31,7 @@ use k2_node::node::{Node, NodeOptions};
 use k2_node::paths::Layout;
 use rusqlite::params;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-compute-v1";
@@ -791,7 +792,7 @@ async fn one_click_tickets_and_declared_toolchains() {
 
     // Trust the test key (the owner's rotation file).
     let (pubk, _) = k2_core::compute::ticket::mint_with_seed(&seed, kid, "x", "y", "z", 1, "n").unwrap();
-    std::fs::write(k2_core::paths::k2_home_in(&env.home).join("compute-ticket-keys.json"), json!({"keys": [{"kid": kid, "pub": pubk}]}).to_string()).unwrap();
+    std::fs::write(crate::support::env::brand_home(&env.home).join("compute-ticket-keys.json"), json!({"keys": [{"kid": kid, "pub": pubk}]}).to_string()).unwrap();
 
     // Refusals: another server's ticket, another key's signature, another node's key.
     let (_, other_sub) = k2_core::compute::ticket::mint_with_seed(&seed, kid, "akzm", &fp, "tk1", now + 600, "nonce-1").unwrap();
@@ -820,7 +821,7 @@ async fn one_click_tickets_and_declared_toolchains() {
     assert_eq!(row["enrolledBy"], format!("ticket:{kid}"));
     // Single use, and the use is on disk so a restart keeps it.
     assert!(first_answer(enroll_raw(good, "tk1", &key)).await.1.contains("ticket_invalid"));
-    let used = std::fs::read_to_string(k2_core::paths::k2_home_in(&env.home).join("compute-ticket-used.json")).unwrap();
+    let used = std::fs::read_to_string(crate::support::env::brand_home(&env.home).join("compute-ticket-used.json")).unwrap();
     assert!(used.contains(&format!("\"{kid}:nonce-4\"")), "{used}");
 
     // ── --needs ─────────────────────────────────────────────────────
@@ -1307,7 +1308,7 @@ async fn cancel_if_queued_never_kills_a_started_job() {
     assert_eq!(r.status, 409, "{}", r.body);
     assert_eq!(code(&r), "job_started");
     let hint = j(&r)["error"]["hint"].as_str().expect("hint").to_string();
-    assert!(hint.contains(&format!("k2 compute cancel {} --force", &live[..8])) && hint.contains("dxa-cancel"), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} compute cancel {} --force", &live[..8])) && hint.contains("dxa-cancel"), "{hint}");
     let (_, _, fin) = follow(port, &agent, &live).await;
     assert_eq!((fin["state"].as_str(), fin["exitCode"].as_i64()), (Some("done"), Some(6)), "{fin}");
 
@@ -1583,7 +1584,7 @@ async fn limits_up_front_and_the_mem_cap_hint() {
         hint,
         format!(
             "--timeout 3h is over this grant's 2h per job on dxa-limits (grant: 2h/job, 1 parallel, 10 queued, {disk} GB disk). \
-             Ask your owner: k2 compute grant dxa-limits --workspace dxa-limits --max-time 3h"
+             Ask your owner: {CLI_NAME} compute grant dxa-limits --workspace dxa-limits --max-time 3h"
         )
     );
     // The owner without a grant for that workspace: the default, no grant command.
@@ -1664,7 +1665,7 @@ async fn job_tiers_on_a_solo_node() {
     let r = post(port, "/cli/compute/run", &agent, body("client-tiers-ci-0000001", &["true"], Some("ci"))).await;
     assert_eq!((r.status, code(&r)), (403, "ci_not_allowed".to_string()), "{}", r.body);
     let hint = j(&r)["error"]["hint"].as_str().expect("hint").to_string();
-    assert!(hint.contains("k2 compute grant tiers --workspace") && hint.contains("--ci"), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} compute grant tiers --workspace")) && hint.contains("--ci"), "{hint}");
     let mut gate = body("client-tiers-gate-000001", &["true"], None);
     gate["gate"] = json!(true);
     let r = post(port, "/cli/compute/run", &agent, gate).await;

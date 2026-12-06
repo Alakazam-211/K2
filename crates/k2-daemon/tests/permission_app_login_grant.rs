@@ -16,6 +16,7 @@ mod app_fixture;
 
 use app_fixture::*;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 const GRANTS: &str = "/cli/skin/grants";
 
@@ -66,9 +67,9 @@ async fn the_refusal_teaches_the_login_card_and_the_agent_reads_its_own_apps_log
     let v: Value = r.json();
     assert_eq!(v["permission"]["action"], "app.login-grant", "{v}");
     assert_eq!(v["permission"]["approvers"], "owner", "{v}");
-    assert_eq!(v["permission"]["command"], "k2 permission request app.login-grant app=jobs op=add role=viewer user=dana --why \"<what you need it for>\"", "{v}");
+    assert_eq!(v["permission"]["command"], format!("{CLI_NAME} permission request app.login-grant app=jobs op=add role=viewer user=dana --why \"<what you need it for>\""), "{v}");
     let r = post(port, "/cli/skin/grants/delete", &agent, json!({ "subjectKind": "principal", "subjectId": "dana", "kind": "app", "targetId": "jobs" })).await;
-    assert_eq!(r.json()["permission"]["command"], "k2 permission request app.login-grant app=jobs op=remove user=dana --why \"<what you need it for>\"", "{}", r.body);
+    assert_eq!(r.json()["permission"]["command"], format!("{CLI_NAME} permission request app.login-grant app=jobs op=remove user=dana --why \"<what you need it for>\""), "{}", r.body);
     // Another kind of grant: not this card.
     let r = post(port, GRANTS, &agent, json!({ "subjectKind": "principal", "subjectId": "dana", "kind": "mailbox", "targetId": "x", "scope": "y" })).await;
     assert_eq!(r.json()["permission"]["requestable"], json!(false), "{}", r.body);

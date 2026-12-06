@@ -32,6 +32,7 @@ use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use rusqlite::params;
 use serde_json::{json, Value};
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-compute-git-v1";
@@ -434,7 +435,7 @@ async fn git_access_with_a_github_app_end_to_end() {
     let r = post(d.port, "/cli/compute/git-access/grant", &agent, json!({"github": ["acme/app", "Acme/Lib"]})).await;
     assert_eq!((r.status, code(&r).as_str()), (403, "git_access_needs_person"), "{}", r.body);
     assert_eq!(j(&r)["error"]["repos"], "acme/app,acme/lib");
-    assert!(j(&r)["error"]["hint"].as_str().unwrap().contains("k2 compute git-access grant --github acme/app,acme/lib"), "{}", r.body);
+    assert!(j(&r)["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} compute git-access grant --github acme/app,acme/lib")), "{}", r.body);
 
     // The owner: a repo the App can't reach fails the grant, not a job.
     let r = post(d.port, "/cli/compute/git-access/grant", OWNER, json!({"workspace": ws.id, "github": "acme/missing"})).await;
@@ -446,7 +447,7 @@ async fn git_access_with_a_github_app_end_to_end() {
     // Another server's node: only named, only with --shared, with a warning.
     let r = post(d.port, "/cli/compute/git-access/grant", OWNER, json!({"workspace": ws.id, "github": "acme/lib", "nodes": "tenant-node"})).await;
     assert_eq!((r.status, code(&r).as_str()), (400, gcodes::SHARED_NEEDS_OPTIN), "{}", r.body);
-    assert!(j(&r)["error"]["hint"].as_str().unwrap().contains("another K2 server (other.k2.dev)"), "{}", r.body);
+    assert!(j(&r)["error"]["hint"].as_str().unwrap().contains(&format!("another {PRODUCT_NAME} server (other.k2.dev)")), "{}", r.body);
     let r = post(d.port, "/cli/compute/git-access/grant", OWNER, json!({"workspace": ws.id, "github": "acme/lib", "nodes": "tenant-node", "shared": true})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(j(&r)["warnings"][0].as_str().unwrap().contains("admin (root)"), "{}", r.body);

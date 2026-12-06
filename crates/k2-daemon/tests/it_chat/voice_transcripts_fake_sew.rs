@@ -263,6 +263,6 @@ async fn agents_review_the_k5_rooms_transcripts_on_their_switch() {
     let got = notes.lock().unwrap().clone();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].0, scribe, "only the chosen agent");
-    assert!(got[0].1.contains("k2 voice transcript 71"), "{}", got[0].1);
+    assert!(got[0].1.contains(&format!("{} voice transcript 71", k2_core::brand::CLI_NAME)), "{}", got[0].1);
     assert_eq!(transcripts::notify_once(&client).await.expect("again"), 0, "once");
 }

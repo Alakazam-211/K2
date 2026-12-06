@@ -35,6 +35,7 @@ use k2_daemon::test_harness;
 use k2_vault::{Actor, Consumer, Delivery, GrantRequest, Kind, Namespace, PutRequest, Scope, SecretBytes, SecretStore, Selector};
 use rusqlite::params;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-lane-secret-v1";
@@ -509,7 +510,7 @@ async fn lane_secrets_are_refused_outside_the_rules() {
     // No consent: refused at submit (exit 3), with the person's command.
     let r = run(d.port, &agent, ask("rule-lx")).await;
     assert_eq!((r.status, code(&r).as_str()), (403, ci::codes::SECRET_OWNER_NOT_TRUSTED), "{}", r.body);
-    assert!(j(&r)["error"]["hint"].as_str().unwrap().contains(&format!("k2 compute owners consent {NODE_OWNER} on")), "{}", r.body);
+    assert!(j(&r)["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} compute owners consent {NODE_OWNER} on")), "{}", r.body);
     // Nor placed anywhere with --any.
     let r = run(d.port, &agent, json!({"any": true, "secrets": [{"name": "GMAIL_CLIENT_ID"}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (404, "no_node_fits"), "--any found a node without consent: {}", r.body);

@@ -31,6 +31,7 @@ use k2_node::node::{Node, NodeOptions};
 use k2_node::paths::Layout;
 use rusqlite::params;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-compute-results";
@@ -473,7 +474,7 @@ async fn results_come_back_as_artifacts_tests_and_one_result_object() {
     let msgs = k2_daemon::compute_ws::test_sink_take(&sid);
     let short2 = &id2[..8];
     assert!(msgs[0].contains("exit 100") && msgs[0].contains("; tests 1 passed, 1 failed."), "{msgs:?}");
-    assert!(msgs[0].contains(&format!("k2 compute logs {short2} --failures · k2 compute get {short2} --json")), "{msgs:?}");
+    assert!(msgs[0].contains(&format!("{CLI_NAME} compute logs {short2} --failures · {CLI_NAME} compute get {short2} --json")), "{msgs:?}");
     assert!(!msgs[0].contains("bad_one"), "test names are program output and stay out of the wake line");
 
     // The artifact route lists, then pulls slices (agent passport).

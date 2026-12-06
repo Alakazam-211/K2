@@ -862,7 +862,7 @@ async fn agents_report_only_what_a_person_allowed() {
     let id = v["id"].as_str().unwrap().to_string();
     let it = wait_row(port, OWNER, &id, "sent", |it| it["state"] == json!("sent"));
     assert_eq!((it["scope"].clone(), it["senderKind"].clone()), (json!("cli"), json!("agent")), "{it}");
-    let tag = json!([{"id": "agent-report", "title": "Agent report", "text": "Scope: cli (a K2 CLI problem)\nCommand: k2 msg list --json"}]);
+    let tag = json!([{"id": "agent-report", "title": "Agent report", "text": format!("Scope: cli (a {} CLI problem)\nCommand: k2 msg list --json", k2_core::brand::PRODUCT_NAME)}]);
     assert_eq!(it["diagnostics"], tag, "{it}");
     let body = e.intake.requests().last().unwrap().json();
     assert_eq!(body["diagnostics"], json!({ "sections": tag }), "the service's tag: {body}");
@@ -901,7 +901,7 @@ async fn agents_report_only_what_a_person_allowed() {
     let it = wait_row(port, OWNER, &bid, "sent", |it| it["state"] == json!("sent"));
     let sent: Vec<&str> = it["diagnostics"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();
     assert_eq!(sent, vec!["agent-report", "versions", "computer"], "{it}");
-    assert_eq!(it["diagnostics"][0]["text"], json!("Scope: platform (something about K2)"), "{it}");
+    assert_eq!(it["diagnostics"][0]["text"], json!(format!("Scope: platform (something about {})", k2_core::brand::PRODUCT_NAME)), "{it}");
     assert_eq!(it["scope"], json!("platform"));
     let body = e.intake.requests().last().unwrap().json();
     let wire_ids: Vec<&str> = body["diagnostics"]["sections"].as_array().unwrap().iter().map(|s| s["id"].as_str().unwrap()).collect();

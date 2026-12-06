@@ -33,6 +33,7 @@ use k2_core::session::SessionId;
 use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 const OWNER: &str = "owner-token-permission-compute-allow-nodes-for";
 const SET: &str = "/cli/compute/allow-nodes/set";
@@ -284,7 +285,7 @@ async fn a_managing_agent_asks_to_change_another_workspaces_node_list() {
         assert!(hint.contains("pcanf-boss manages pcanf-engine (it hired pcanf-engine)"), "{body}: {hint}");
         // The values print in key order: the change, then the workspace.
         let tail = format!("permission request {ACTION} {key}={value} target={} --why \"<what you need it for>\"", eng.handle);
-        let command = format!("k2 {tail}");
+        let command = format!("{CLI_NAME} {tail}");
         let mut params = serde_json::Map::new();
         params.insert("target".into(), json!(eng.handle));
         params.insert(key.into(), json!(value));

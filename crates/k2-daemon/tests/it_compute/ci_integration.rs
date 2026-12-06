@@ -33,6 +33,7 @@ use k2_daemon::test_harness;
 use k2_vault::{Actor, Kind, Namespace, PutRequest, Scope, SecretBytes, SecretStore};
 use rusqlite::params;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-ci-v1";
@@ -511,7 +512,7 @@ async fn ci_refusals_init_and_freeze() {
     // No config at HEAD: run says what to do.
     let r = post(d.port, "/cli/ci/run", &agent, json!({})).await;
     assert_eq!((r.status, code(&r).as_str()), (404, "ci_no_config"), "{}", r.body);
-    assert!(j(&r)["error"]["hint"].as_str().unwrap().contains("k2 ci init"), "{}", r.body);
+    assert!(j(&r)["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} ci init")), "{}", r.body);
 
     // init: a placeholder that fails until edited; never overwrites.
     let r = post(d.port, "/cli/ci/init", &agent, json!({})).await;
@@ -554,7 +555,7 @@ async fn ci_refusals_init_and_freeze() {
     tick().await;
     let r = get(d.port, "/cli/ci/status", &agent, &format!("run={}", run["id"].as_str().unwrap())).await;
     let err = check(&j(&r)["run"], "unit")["statusError"].as_str().unwrap().to_string();
-    assert!(err.contains("k2 vault hosts K2_CI_STATUSES_TOKEN --add 127.0.0.1"), "{err}");
+    assert!(err.contains(&format!("{CLI_NAME} vault hosts K2_CI_STATUSES_TOKEN --add 127.0.0.1")), "{err}");
 
     // watch on: the remote must answer now.
     git(&ws.path, &["remote", "add", "nowhere", &env.home.join("missing.git").to_string_lossy()]);
@@ -654,7 +655,7 @@ async fn one_ci_message_per_run_monitors_stats_and_log_search() {
     assert_eq!(msgs.len(), 2, "one [ci] message and one monitor message: {msgs:?}");
     let to_ws = k2_core::ci_monitors::To::Workspace(ws.id.clone());
     assert_eq!(msgs[0].0, to_ws);
-    assert_eq!(msgs[0].1, format!("[ci] run {short} failed · main @ {} · 1 passed, 1 failed, 0 error · slowest: unit 1m30s · k2 ci status {short}", &sha[..12]));
+    assert_eq!(msgs[0].1, format!("[ci] run {short} failed · main @ {} · 1 passed, 1 failed, 0 error · slowest: unit 1m30s · {CLI_NAME} ci status {short}", &sha[..12]));
     assert_eq!(msgs[1].0, to_ws);
     assert!(msgs[1].1.starts_with("[ci] monitor main-red: main failed 1 run in a row"), "{}", msgs[1].1);
     tick().await;

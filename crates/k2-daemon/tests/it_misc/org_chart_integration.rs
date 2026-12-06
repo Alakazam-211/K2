@@ -30,6 +30,7 @@ use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use rusqlite::params;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-org-chart-v1";
@@ -300,7 +301,7 @@ async fn org_chart_floors_switches_bulletin_feed_and_reach_end_to_end() {
     let ticket = v["ticket"].as_str().unwrap().to_string();
     let item = k2_core::feedback::get_item(&ticket).expect("the ticket");
     assert!(item.title.contains("Connect newbie to billing (head of Billing)"), "{}", item.title);
-    assert!(item.body.as_deref().unwrap_or("").contains("k2 connections add billing --workspace newbie"));
+    assert!(item.body.as_deref().unwrap_or("").contains(&format!("{CLI_NAME} connections add billing --workspace newbie")));
     assert!(item.assignees.iter().any(|a| a == "oc-admin"), "assigned to the Admins: {:?}", item.assignees);
     let r = post(port, "/cli/organization/reach", &pn, json!({"org": "billing", "why": "again"})).await;
     assert_eq!(j(&r)["status"], "open", "one open ask per pair: {}", r.body);
@@ -325,7 +326,7 @@ async fn org_chart_floors_switches_bulletin_feed_and_reach_end_to_end() {
         let calls = fake.calls.borrow();
         assert_eq!(calls.len(), 1);
         assert_eq!(calls[0].0, newbie.id);
-        assert!(calls[0].1.contains("You're now connected to billing (Billing's head): k2 msg billing"), "{}", calls[0].1);
+        assert!(calls[0].1.contains(&format!("You're now connected to billing (Billing's head): {CLI_NAME} msg billing")), "{}", calls[0].1);
     }
     assert_eq!(k2_core::feedback::get_item(&ticket).unwrap().status, "resolved");
     k2_daemon::org_chart::reach::tell_pass(&fake, now + 2);
@@ -333,7 +334,7 @@ async fn org_chart_floors_switches_bulletin_feed_and_reach_end_to_end() {
     let r = post(port, "/cli/organization/reach", &pn, json!({"org": "Billing", "why": "now?"})).await;
     let v = j(&r);
     assert_eq!(v["status"], "connected", "{v}");
-    assert_eq!(v["msg"], "k2 msg billing \"<your message>\"");
+    assert_eq!(v["msg"], format!("{CLI_NAME} msg billing \"<your message>\""));
 
     // A dismissed ticket: declined, told once.
     let r = post(port, "/cli/organization/reach", &passport(&helpdesk), json!({"org": "Research", "why": "x"})).await;
@@ -406,7 +407,7 @@ async fn reach_files_the_connections_add_card_when_cards_are_on() {
     let v = j(&r);
     assert_eq!(v["error"]["code"], "org_manage_off");
     assert_eq!(v["permission"]["action"], "organization.manage", "{v}");
-    assert!(v["permission"]["command"].as_str().unwrap().starts_with("k2 permission request organization.manage"), "{v}");
+    assert!(v["permission"]["command"].as_str().unwrap().starts_with(&format!("{CLI_NAME} permission request organization.manage")), "{v}");
     // Connected by any path (here a raw row, as the card's apply writes):
     // the ask closes and the agent is told.
     {

@@ -28,12 +28,13 @@ use k2_core::session::SessionId;
 use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 const OWNER: &str = "owner-token-permission-compute-pinned-only";
 const ROUTE: &str = "/cli/compute/nodes/pinned-only";
 
 fn ask_line(node: &str, on: &str) -> String {
-    format!("k2 permission request compute.node.pinned-only node={node} on={on} --why \"<what you need it for>\"")
+    format!("{CLI_NAME} permission request compute.node.pinned-only node={node} on={on} --why \"<what you need it for>\"")
 }
 
 struct Resp {

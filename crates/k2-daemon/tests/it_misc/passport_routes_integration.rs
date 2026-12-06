@@ -22,6 +22,7 @@ use k2_core::session::SessionId;
 use k2_daemon::session_token::{self, HookPrincipal};
 use k2_daemon::test_harness;
 use serde_json::Value as J;
+use k2_core::brand::CLI_NAME;
 
 const OWNER: &str = "d1-passport-routes-owner-token";
 const REFUSED: &str = "Invalid or missing auth token";
@@ -526,7 +527,7 @@ async fn its_own_merge_is_a_card_for_a_person() {
         assert_eq!(v["error"]["branch"], branch, "{label}: {v}");
         assert_eq!(v["permission"]["action"], "git.review-approve", "{label}: the card: {v}");
         let command = v["permission"]["command"].as_str().unwrap_or_else(|| panic!("{label}: no command: {v}"));
-        assert!(command.starts_with("k2 permission request git.review-approve "), "{label}: {command}");
+        assert!(command.starts_with(&format!("{CLI_NAME} permission request git.review-approve ")), "{label}: {command}");
         assert!(command.contains(&format!("branch={branch}")), "{label}: {command}");
         assert_eq!(head_of(ws), base, "{label}: nothing merged");
     }
@@ -542,7 +543,7 @@ async fn its_own_merge_is_a_card_for_a_person() {
     let v = r.json("commit");
     assert_eq!((v["error"]["code"].as_str(), v["permission"]["action"].as_str()), (Some("commit_needs_person"), Some("git.commit")), "{v}");
     let command = v["permission"]["command"].as_str().unwrap_or_else(|| panic!("commit: no command: {v}"));
-    assert!(command.starts_with("k2 permission request git.commit ") && command.contains("message=wip"), "{command}");
+    assert!(command.starts_with(&format!("{CLI_NAME} permission request git.commit ")) && command.contains("message=wip"), "{command}");
     // The owner's commit runs as before.
     let r = http(e.port, "POST", &format!("/cli/commit?project={own}&message=wip"), Some(OWNER));
     assert_eq!(r.status, 200, "the owner's commit: {}", r.raw);

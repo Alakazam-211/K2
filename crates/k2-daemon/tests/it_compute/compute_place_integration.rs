@@ -30,6 +30,7 @@ use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use rusqlite::params;
 use serde_json::{json, Value};
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-compute-place-v1";
@@ -503,7 +504,7 @@ async fn gpu_jobs_place_only_on_granted_gpu_nodes() {
     let r = run(d.port, &agent, &me, json!({"gpu": gpu})).await;
     assert_eq!((r.status, code(&r)), (403, "gpu_needs_grant".to_string()), "{}", r.body);
     assert_eq!(j(&r)["error"]["node"], "g-gpu", "{}", r.body);
-    assert!(j(&r)["error"]["hint"].as_str().unwrap().contains("k2 compute grant g-gpu --workspace gpus --gpu"), "{}", r.body);
+    assert!(j(&r)["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} compute grant g-gpu --workspace gpus --gpu")), "{}", r.body);
     // The agent can't give itself the right.
     let r = post(d.port, "/cli/compute/grants/set", &agent, json!({"node": "g-gpu", "workspace": me.id, "allowGpu": true})).await;
     assert_eq!(r.status, 403, "{}", r.body);
@@ -1349,7 +1350,7 @@ async fn a_queue_timeout_without_a_session_reaches_the_inbox() {
     let body = k2_core::inbox::read_by_id(&ws_path, &items[0].id).expect("read the inbox item");
     let short = &job[..8];
     assert!(body.contains(&format!("[compute] job {short} on qt-node: failed (queue_timeout): not started within")), "{body}");
-    assert!(body.contains(&format!("k2 compute retry {short}")) && body.contains("--queue-timeout"), "{body}");
+    assert!(body.contains(&format!("{CLI_NAME} compute retry {short}")) && body.contains("--queue-timeout"), "{body}");
 }
 
 // ── a workspace's node list (k2 compute allow-nodes, 0.46.8) ─────────
@@ -1786,7 +1787,7 @@ async fn a_pinned_job_released_to_auto_moves_on_the_next_sweep() {
     let warns: Vec<String> = j(&r)["warnings"].as_array().unwrap().iter().map(|w| w.as_str().unwrap().to_string()).collect();
     let hint = warns.iter().find(|w| w.starts_with("hint:")).unwrap_or_else(|| panic!("no hint: {warns:?}"));
     assert!(hint.contains("ra can't start this job now") && hint.contains("but rb could"), "{hint}");
-    assert!(hint.contains(&format!("k2 compute move {short} --auto")), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} compute move {short} --auto")), "{hint}");
     let g = get(d.port, "/cli/compute/jobs", &agent, "state=queued").await;
     assert_eq!(g.status, 200, "{}", g.body);
     assert!(pinned_in(&j(&g), &job), "jobs marks it pinned");
@@ -2519,7 +2520,7 @@ async fn an_auto_job_moves_when_another_node_frees_and_says_why_until_then() {
     assert_eq!(gv["wait"]["elsewhere"].as_str(), Some(line.as_str()), "{gv}");
     assert_eq!(gv["move"]["elsewhere"].as_str(), Some(line.as_str()), "{gv}");
     let note = gv["move"]["note"].as_str().unwrap();
-    assert!(note.starts_with("K2 moves it when another node can start it now; ") && note.contains(&line), "{note}");
+    assert!(note.starts_with(&format!("{PRODUCT_NAME} moves it when another node can start it now; ")) && note.contains(&line), "{note}");
 
     // A sweep with nothing new: it stays.
     k2_daemon::compute_place::sweep(k2_core::compute::now());
@@ -2723,13 +2724,13 @@ async fn a_pinned_job_that_waited_long_gets_one_note() {
     assert_eq!(msgs.len(), 1, "{msgs:?}");
     assert_eq!(
         msgs[0],
-        format!("[compute] job {short} is pinned to pw-a and has waited 16m00s there; pw-b could start it now. k2 compute move {short} --auto lets K2 place it on the first node that can start it; next time, leave the node off and K2 picks one. k2 compute get {short}")
+        format!("[compute] job {short} is pinned to pw-a and has waited 16m00s there; pw-b could start it now. {CLI_NAME} compute move {short} --auto lets {PRODUCT_NAME} place it on the first node that can start it; next time, leave the node off and {PRODUCT_NAME} picks one. {CLI_NAME} compute get {short}")
     );
     let g = get(d.port, "/cli/compute/jobs/get", &agent, &format!("job={job}")).await;
     assert_eq!(g.status, 200, "{}", g.body);
     let words = j(&g)["wait"]["words"].as_str().unwrap_or_default().to_string();
     assert!(
-        words.contains(&format!("pinned to pw-a: waited 16m00s while pw-b could start it now; k2 compute move {short} --auto")),
+        words.contains(&format!("pinned to pw-a: waited 16m00s while pw-b could start it now; {CLI_NAME} compute move {short} --auto")),
         "{words}"
     );
 
@@ -2819,7 +2820,7 @@ async fn userns_jobs_go_only_to_owned_nodes_granted_and_offering_it() {
     let r = run(d.port, &agent, &me, json!({"userns": true})).await;
     assert_eq!((r.status, code(&r)), (403, "userns_not_granted".to_string()), "{}", r.body);
     assert_eq!(j(&r)["error"]["node"], "u-own", "{}", r.body);
-    assert!(r.body.contains("k2 compute grant u-own --workspace userns --userns"), "{}", r.body);
+    assert!(r.body.contains(&format!("{CLI_NAME} compute grant u-own --workspace userns --userns")), "{}", r.body);
     // The owner gets no bypass: the grant row is required.
     let r = run(d.port, OWNER, &me, json!({"node": "u-own", "userns": true})).await;
     assert_eq!((r.status, code(&r)), (403, "userns_not_granted".to_string()), "owner, pinned: {}", r.body);
@@ -2970,7 +2971,7 @@ async fn no_addr_filter_is_its_own_grant_on_an_owned_node_only() {
     assert_eq!((r.status, j(&r)["grant"]["allowNoAddrFilter"].clone()), (200, json!(false)), "{}", r.body);
     let r = run(d.port, &agent, &me, ask.clone()).await;
     assert_eq!((r.status, code(&r)), (403, "userns_not_granted".to_string()), "{}", r.body);
-    assert!(r.body.contains("k2 compute grant f-own --workspace nafws --userns --no-addr-filter"), "{}", r.body);
+    assert!(r.body.contains(&format!("{CLI_NAME} compute grant f-own --workspace nafws --userns --no-addr-filter")), "{}", r.body);
     let r = run(d.port, &agent, &me, json!({"userns": true, "network": "none"})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     let plan = row(j(&r)["job"]["id"].as_str().unwrap()).plan().expect("a plan");

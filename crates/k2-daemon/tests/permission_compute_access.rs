@@ -32,7 +32,7 @@ use k2_daemon::test_harness;
 use serde_json::{json, Value};
 
 const OWNER: &str = "owner-token-permission-compute-access";
-const ASK: &str = "k2 permission request compute.use --why \"<what you need it for>\"";
+const ASK: &str = concat!(k2_core::cli_name!(), " permission request compute.use --why \"<what you need it for>\"");
 /// The same line after the command's name (the permission object's `tail`).
 const ASK_TAIL: &str = "permission request compute.use --why \"<what you need it for>\"";
 

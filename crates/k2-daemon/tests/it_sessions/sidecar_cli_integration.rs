@@ -481,7 +481,7 @@ fn layout_tab<'a>(layout: &'a Value, pg: &str) -> Option<&'a Value> {
 }
 
 fn audit_lines(env: &TestEnv) -> Vec<Value> {
-    std::fs::read_to_string(k2_core::paths::k2_home_in(&env.home).join("auth-audit.jsonl"))
+    std::fs::read_to_string(crate::support::env::brand_home(&env.home).join("auth-audit.jsonl"))
         .unwrap_or_default()
         .lines()
         .map(|l| serde_json::from_str(l).expect("audit line JSON"))
@@ -847,7 +847,7 @@ async fn owner_new_list_stop_resume_and_msg_wake() {
     assert!(saw_label, "no session_added frame for {agent}");
 
     // The brief never reaches the audit log or any daemon-home file.
-    for entry in walk(&k2_core::paths::k2_home_in(&env.home)) {
+    for entry in walk(&crate::support::env::brand_home(&env.home)) {
         let text = std::fs::read(&entry).unwrap_or_default();
         assert!(
             !String::from_utf8_lossy(&text).contains(&marker),
@@ -1976,6 +1976,6 @@ async fn rename_keeps_old_addresses_notifies_the_live_chat_and_reserves_the_name
     let refused = new_sidecar(d.port, OWNER, &ws, "reviewer", "claude", Some("# stranger\n"));
     assert_eq!(refused.status, 409, "{}", refused.body);
     assert_eq!(error_code(&refused), "name_reserved");
-    assert!(refused.body.contains("k2 sidecar new critic"), "{}", refused.body);
+    assert!(refused.body.contains(&format!("{} sidecar new critic", k2_core::brand::CLI_NAME)), "{}", refused.body);
     assert_eq!(std::fs::read_to_string(&brief_path).expect("brief"), brief_before);
 }

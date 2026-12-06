@@ -53,6 +53,8 @@ use serde_json::{json, Value as J};
 use tokio_tungstenite::tungstenite::Message;
 
 const OWNER: &str = "owner-token-docs-pack-cores";
+/// The .blend writer's refusal, in this build's product name.
+const BLEND_WHY: &str = concat!(k2_core::product_name!(), " can't save .blend edits yet; this file opens read-only.");
 
 type Ws = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
 
@@ -356,7 +358,7 @@ async fn timeline_fab_and_blend_cores_headless() {
     assert_eq!(w["type"], "welcome", "{w}");
     assert_eq!((&w["root"], &w["family"], &w["mode"], &w["core"]), (&json!("colls"), &json!("scene"), &json!("scene"), &json!("blend")), "{w}");
     assert_eq!(w["features"], json!(["keyed_watch", "view_address", "presence"]), "a read-only scene: presence, no claims, no time: {w}");
-    assert_eq!(w["read_only_reason"], "K2 can't save .blend edits yet; this file opens read-only.", "{w}");
+    assert_eq!(w["read_only_reason"], BLEND_WHY, "{w}");
     assert_eq!(w["previews"]["kind"], "scene", "the scene renderer lists it: {w}");
     let keys: Vec<&str> = w["previews"]["containers"].as_array().unwrap_or_else(|| panic!("containers: {w}")).iter().map(|c| c["key"].as_str().expect("key")).collect();
     assert_eq!(keys.first(), Some(&"@scene:main"), "{keys:?}");
@@ -415,7 +417,7 @@ async fn timeline_fab_and_blend_cores_headless() {
     let (st, placed) = tool(port, &room, &["object", "place", &obj, "--loc", "0,0,1"]);
     assert_eq!(st, 409, "object place: {placed}");
     assert_eq!((&placed["error"]["code"], &placed["error"]["exit"]), (&json!("blend_writer_disabled"), &json!(3)), "{placed}");
-    assert_eq!(placed["error"]["hint"], "K2 can't save .blend edits yet; this file opens read-only.", "{placed}");
+    assert_eq!(placed["error"]["hint"], BLEND_WHY, "{placed}");
     for (route, body) in [
         ("/cli/docs/restore", json!({"path": room, "version": 1})),
         ("/cli/docs/undo", json!({"path": room})),
@@ -444,7 +446,7 @@ async fn timeline_fab_and_blend_cores_headless() {
         assert_eq!(r["op"], op, "{r}");
         assert_eq!(
             (&r["error"]["details"]["code"], &r["error"]["details"]["hint"]),
-            (&json!("blend_writer_disabled"), &json!("K2 can't save .blend edits yet; this file opens read-only.")),
+            (&json!("blend_writer_disabled"), &json!(BLEND_WHY)),
             "{r}"
         );
     }

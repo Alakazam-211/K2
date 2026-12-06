@@ -35,6 +35,7 @@ use k2_core::session::SessionId;
 use k2_core::terminal::{DaemonPtyConfig, DaemonPtySession, LabelSource};
 use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use serde_json::json;
+use k2_core::brand::CLI_NAME;
 
 fn pin_chat(ws: &Ws) -> String {
     let conv = uuid::Uuid::new_v4().to_string();
@@ -342,7 +343,7 @@ async fn a_sidecars_held_publish_run_gets_its_card_on_the_sidecar_and_allow_runs
     assert_eq!(v["permission"]["action"], "apps.approve", "the hold ends with its Ask-with object: {v}");
     assert_eq!(
         v["permission"]["command"],
-        format!("k2 permission request apps.approve request={lone_held} --why \"<what you need it for>\""),
+        format!("{CLI_NAME} permission request apps.approve request={lone_held} --why \"<what you need it for>\""),
         "{v}"
     );
 }

@@ -30,6 +30,7 @@ use k2_daemon::test_harness;
 use k2_vault::{Actor, Consumer, Delivery, GrantRequest, Kind, Namespace, PutRequest, Scope, SecretBytes, SecretStore, Selector};
 use rusqlite::params;
 use serde_json::{json, Value};
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-compute-secret-v1";
@@ -375,7 +376,7 @@ async fn secret_env_release_end_to_end() {
     let r = run(d.port, &agent, json!({"node": "rig4", "secrets": [{"name": "GMAIL_CLIENT_SECRET", "env": ENV}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (403, scodes::NOT_GRANTED), "{}", r.body);
     let hint = j(&r)["error"]["hint"].as_str().unwrap().to_string();
-    assert!(hint.contains("k2 vault grant GMAIL_CLIENT_SECRET --scope ws:rel --to compute:rel/rig4 --as env"), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} vault grant GMAIL_CLIENT_SECRET --scope ws:rel --to compute:rel/rig4 --as env")), "{hint}");
 
     // An agent can't grant to compute: (people only, SE15), through the route.
     let r = post(d.port, "/cli/vault/grant", &agent, json!({"id": secret_id, "to": "compute:rel/rig4", "as": "env"})).await;
@@ -633,7 +634,7 @@ async fn any_places_only_on_covered_nodes() {
     let r = run(d.port, &agent, json!({"node": "tenant-node", "secrets": [{"name": "GMAIL_CLIENT_SECRET"}]})).await;
     assert_eq!((r.status, code(&r).as_str()), (403, scodes::NOT_GRANTED), "{}", r.body);
     let hint = j(&r)["error"]["hint"].as_str().unwrap().to_string();
-    assert!(hint.contains("belongs to another K2 server") && hint.contains("can read the value"), "{hint}");
+    assert!(hint.contains(&format!("belongs to another {PRODUCT_NAME} server")) && hint.contains("can read the value"), "{hint}");
     // Review A-H1: the tenant node's offer now claims it's the owner. The
     // role stays tenant and `*` still doesn't cover it.
     let mut owner_view = tenant_view();

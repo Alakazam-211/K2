@@ -351,7 +351,7 @@ async fn a_live_deck_previews_only_its_dirty_slides_headless() {
     assert_eq!(r.status, 409, "{}", r.body);
     let v = json_of(&r);
     assert_eq!(v["error"]["code"], "stored_as_live_deck", "not pack_mismatch: {v}");
-    assert!(v["error"]["hint"].as_str().expect("hint").contains("k2 doc cores on slides"), "{v}");
+    assert!(v["error"]["hint"].as_str().expect("hint").contains(&format!("{} doc cores on slides", k2_core::brand::CLI_NAME)), "{v}");
     let r = preview(port, &renamed, "");
     assert_eq!((r.status, json_of(&r)["error"]["code"].clone()), (409, json!("no_preview")), "{}", r.body);
     flip(&[("any-file", true), ("slides", true)]).await;

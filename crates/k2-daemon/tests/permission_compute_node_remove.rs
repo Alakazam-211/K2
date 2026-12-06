@@ -29,12 +29,13 @@ use k2_core::session::SessionId;
 use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 const OWNER: &str = "owner-token-permission-compute-node-remove";
 const ROUTE: &str = "/cli/compute/nodes/remove";
 
 fn ask_line(node: &str) -> String {
-    format!("k2 permission request compute.node.remove node={node} --why \"<what you need it for>\"")
+    format!("{CLI_NAME} permission request compute.node.remove node={node} --why \"<what you need it for>\"")
 }
 
 struct Resp {

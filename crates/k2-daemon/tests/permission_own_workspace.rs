@@ -24,6 +24,7 @@ use k2_core::session::SessionId;
 use k2_daemon::session_token::{self, HookPrincipal};
 use k2_daemon::test_harness;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 const OWNER: &str = "owner-token-permission-own-workspace";
 const MAP_KEY: &str = "tab-permission-own-ws";
@@ -188,21 +189,21 @@ async fn each_persons_step_on_its_own_workspace_ends_with_its_card() {
             "/cli/workspace/set-handle",
             json!({ "handle": "renamed-own" }),
             "handle_needs_person",
-            format!("k2 permission request workspace.set-handle handle=renamed-own {WHY}"),
+            format!("{CLI_NAME} permission request workspace.set-handle handle=renamed-own {WHY}"),
         ),
         (
             "/cli/agent/identity",
             json!({ "handle": "renamed-own" }),
             "agent_cannot_rename",
-            format!("k2 permission request workspace.set-handle handle=renamed-own {WHY}"),
+            format!("{CLI_NAME} permission request workspace.set-handle handle=renamed-own {WHY}"),
         ),
-        ("/cli/wiki/serve/on", json!({}), "wiki_serve_needs_person", format!("k2 permission request wiki.serve {WHY}")),
+        ("/cli/wiki/serve/on", json!({}), "wiki_serve_needs_person", format!("{CLI_NAME} permission request wiki.serve {WHY}")),
         // Steward M2: the off door with mode=on still starts the site.
-        ("/cli/wiki/serve/off?mode=on", json!({}), "wiki_serve_needs_person", format!("k2 permission request wiki.serve {WHY}")),
-        ("/cli/agent/retire", json!({}), "owner_only", format!("k2 permission request agent.retire {WHY}")),
-        ("/cli/workspace/remove", json!({}), "owner_only", format!("k2 permission request workspace.remove {WHY}")),
-        ("/cli/wiki/location/approve", json!({}), "owner_only", format!("k2 permission request wiki.location-approve {WHY}")),
-        ("/cli/remote-instruct?enable=1", json!({}), "owner_only", format!("k2 permission request remote.instruct {WHY}")),
+        ("/cli/wiki/serve/off?mode=on", json!({}), "wiki_serve_needs_person", format!("{CLI_NAME} permission request wiki.serve {WHY}")),
+        ("/cli/agent/retire", json!({}), "owner_only", format!("{CLI_NAME} permission request agent.retire {WHY}")),
+        ("/cli/workspace/remove", json!({}), "owner_only", format!("{CLI_NAME} permission request workspace.remove {WHY}")),
+        ("/cli/wiki/location/approve", json!({}), "owner_only", format!("{CLI_NAME} permission request wiki.location-approve {WHY}")),
+        ("/cli/remote-instruct?enable=1", json!({}), "owner_only", format!("{CLI_NAME} permission request remote.instruct {WHY}")),
     ];
     for (path, body, code, ask) in &cases {
         let r = tcp(port, "POST", path, &passport, Some(body));

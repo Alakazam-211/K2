@@ -17,6 +17,7 @@ mod app_fixture;
 
 use app_fixture::*;
 use serde_json::json;
+use k2_core::brand::CLI_NAME;
 
 const ENABLE: &str = "/cli/sew/recording/enable";
 const DISABLE: &str = "/cli/sew/recording/disable";
@@ -53,7 +54,7 @@ async fn recording_writes_are_post_only_and_an_agent_is_taught_the_card() {
     let agent = passport(&ws);
     let off = post(port, ENABLE, &agent, json!({})).await;
     assert_eq!((off.status, off.code()), (403, "person_only".to_string()), "{}", off.body);
-    assert!(off.json()["error"]["hint"].as_str().unwrap().contains("k2 permission request sew.recording-enable"), "{}", off.body);
+    assert!(off.json()["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} permission request sew.recording-enable")), "{}", off.body);
     assert!(off.json().get("permission").is_none(), "cards off: today's body: {}", off.body);
 
     // Cards on, the agent's own switch on: the exact line to ask with.
@@ -65,7 +66,7 @@ async fn recording_writes_are_post_only_and_an_agent_is_taught_the_card() {
     assert_eq!(v["error"]["code"], "person_only", "{v}");
     assert_eq!(v["permission"]["action"], "sew.recording-enable", "{v}");
     assert_eq!(v["permission"]["approvers"], "owner or admin", "{v}");
-    assert_eq!(v["permission"]["command"], "k2 permission request sew.recording-enable --why \"<what you need it for>\"", "{v}");
+    assert_eq!(v["permission"]["command"], format!("{CLI_NAME} permission request sew.recording-enable --why \"<what you need it for>\""), "{v}");
 
     // A person is never taught a card; with no Sew that records here, the
     // refusal comes before any confirm or helper call.

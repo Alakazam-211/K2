@@ -35,6 +35,7 @@ use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use rusqlite::params;
 use serde_json::{json, Value};
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-compute-shared-v1";
@@ -630,7 +631,7 @@ async fn withdraw_never_answered_is_settled_and_fenced() {
     assert_eq!((rj.node_id.as_str(), rj.state.as_str(), rj.reason.as_deref(), rj.generation), ("ua-a", "assigned", Some("withdraw_requested"), 1), "still waiting: {rj:?}");
     let r = get(d.port, "/cli/compute/jobs/get", OWNER, &format!("job={job}")).await;
     let note = j(&r)["move"]["note"].as_str().map(str::to_string).unwrap_or_else(|| panic!("a move note: {}", r.body));
-    assert!(note.contains("K2 takes it back itself at 3 min"), "{note}");
+    assert!(note.contains(&format!("{PRODUCT_NAME} takes it back itself at 3 min")), "{note}");
     // After three minutes: K2 settles it.
     k2_daemon::compute_place::sweep(t0 + 181);
     let rj = row(&job);
@@ -656,7 +657,7 @@ async fn withdraw_never_answered_is_settled_and_fenced() {
     let first = &l["attempts"][0];
     assert_eq!((first["generation"].as_i64(), first["nextCode"].as_str()), (Some(1), Some("withdraw_unanswered")), "{l}");
     let moved = first["moved"].as_str().unwrap_or_else(|| panic!("a move: {l}"));
-    assert_eq!(moved, "ua-a didn't answer a request to give it back within 3 min; K2 took it back (ua-a is told not to run it)");
+    assert_eq!(moved, format!("ua-a didn't answer a request to give it back within 3 min; {PRODUCT_NAME} took it back (ua-a is told not to run it)"));
     let next = first["next"].as_str().unwrap();
     assert!(next.ends_with("placed it again on ua-b (no retry used)") && !next.contains("infrastructure"), "{next}");
 
@@ -854,7 +855,7 @@ async fn an_unanswered_cancel_says_force_and_a_resend_goes_back_in_order() {
     let rc = row(&cancelled);
     assert_eq!((rc.state.as_str(), rc.reason.as_deref(), rc.generation), ("assigned", Some("cancel_if_queued"), 1), "{rc:?}");
     let short = &cancelled[..8];
-    assert_eq!(rc.detail.as_deref(), Some(format!("cr-1 hasn't answered the cancel in 3 min; k2 compute cancel {short} --force stops it").as_str()));
+    assert_eq!(rc.detail.as_deref(), Some(format!("cr-1 hasn't answered the cancel in 3 min; {CLI_NAME} compute cancel {short} --force stops it").as_str()));
     // The re-send: back to the same node, the stop of generation 1 first.
     let order: Vec<(String, String, u32)> = n
         .frames()

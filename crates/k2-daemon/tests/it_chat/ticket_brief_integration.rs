@@ -841,9 +841,10 @@ fn teaching_sites_teach_the_brief() {
         generate_manager_skill_content,
     };
     use k2_core::skills::version;
+    use k2_core::brand::CLI_NAME;
 
     let tooling = k2_core::workspace::skill_regen::AGENTS_MD_TOOLING_SECTION;
-    assert!(tooling.contains("with an HTML brief (`k2 study ticket-brief`)"), "{tooling}");
+    assert!(tooling.contains(&format!("with an HTML brief (`{CLI_NAME} study ticket-brief`)")), "{tooling}");
     assert!(
         tooling.contains("assigned to a user on this server (`--assign <user>`; required in a future update)"),
         "{tooling}"
@@ -855,13 +856,13 @@ fn teaching_sites_teach_the_brief() {
         ("custom", generate_custom_agent_skill_content("P", "a")),
         ("k2-agent", generate_k2_agent_skill_content("P", "a")),
     ] {
-        assert!(body.contains("k2 tickets template > brief.html"), "{name}");
+        assert!(body.contains(&format!("{CLI_NAME} tickets template > brief.html")), "{name}");
         assert!(body.contains("--html brief.html"), "{name}");
-        assert!(body.contains("k2 study ticket-brief"), "{name}");
+        assert!(body.contains(&format!("{CLI_NAME} study ticket-brief")), "{name}");
         assert!(body.contains("--html brief.html --assign <user>"), "{name}");
         assert!(body.contains("Assign every ticket to a user on this server"), "{name}");
         assert!(body.contains("required in a future update"), "{name}");
-        assert!(body.contains("k2 connections list --users"), "{name}");
+        assert!(body.contains(&format!("{CLI_NAME} connections list --users")), "{name}");
     }
     assert_eq!(version::SKILL_VERSION_MANAGER, 17);
     assert_eq!(version::SKILL_VERSION_K2_AGENT, 17);
@@ -878,14 +879,14 @@ fn teaching_sites_teach_the_brief() {
         k2_core::workspace::skill_regen::write_workspace_skill_file(&ws_s);
         let skill =
             std::fs::read_to_string(ws.join(".k2/skills/k2-cli/SKILL.md")).expect("k2-cli skill");
-        assert!(skill.contains("k2 tickets template > brief.html"), "{skill}");
-        assert!(skill.contains("k2 tickets ask \"<title>\" --html brief.html"), "{skill}");
-        assert!(skill.contains("k2 study ticket-brief"), "{skill}");
+        assert!(skill.contains(&format!("{CLI_NAME} tickets template > brief.html")), "{skill}");
+        assert!(skill.contains(&format!("{CLI_NAME} tickets ask \"<title>\" --html brief.html")), "{skill}");
+        assert!(skill.contains(&format!("{CLI_NAME} study ticket-brief")), "{skill}");
         assert!(
-            skill.contains("k2 tickets ask \"<title>\" --html brief.html --assign <user>"),
+            skill.contains(&format!("{CLI_NAME} tickets ask \"<title>\" --html brief.html --assign <user>")),
             "{skill}"
         );
-        assert!(skill.contains("k2 tickets assign <id> <user>"), "{skill}");
+        assert!(skill.contains(&format!("{CLI_NAME} tickets assign <id> <user>")), "{skill}");
         assert!(skill.contains("required in a future update"), "{skill}");
         std::fs::remove_dir_all(&ws).expect("cleanup");
     });

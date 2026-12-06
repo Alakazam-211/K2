@@ -25,6 +25,7 @@ use k2_core::session::SessionId;
 use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 const OWNER: &str = "owner-token-permission-e1";
 
@@ -399,7 +400,7 @@ async fn every_e1_switch_applies_the_same_through_the_card_and_settings() {
     let v = json_of(&r);
     assert_eq!((r.status, v["error"]["code"].as_str()), (403, Some("hire_off")), "{}", r.body);
     assert_eq!(v["permission"]["action"], "agents.hire", "{v}");
-    assert!(ask_line(&v).starts_with("k2 permission request agents.hire"), "{v}");
+    assert!(ask_line(&v).starts_with(&format!("{CLI_NAME} permission request agents.hire")), "{v}");
     assert!(!hired.exists(), "nothing hired");
     let r = post(port, "/cli/sidecar/new", &passport, Some(sidecar.clone())).await;
     assert_eq!((r.status, json_of(&r)["error"]["code"].as_str()), (403, Some("forbidden")), "past the sidecars switch: {}", r.body);
@@ -411,7 +412,7 @@ async fn every_e1_switch_applies_the_same_through_the_card_and_settings() {
     let v = json_of(&r);
     assert_eq!((r.status, v["error"]["code"].as_str()), (403, Some("gated")), "{}", r.body);
     assert_eq!(v["permission"]["action"], "agents.manage", "{v}");
-    assert!(ask_line(&v).starts_with("k2 permission request agents.manage"), "{v}");
+    assert!(ask_line(&v).starts_with(&format!("{CLI_NAME} permission request agents.manage")), "{v}");
     let r = post(port, "/cli/agents/hire", &passport, Some(hire.clone())).await;
     assert_eq!((r.status, json_of(&r)["error"]["code"].as_str()), (403, Some("main_only")), "past the hire switch: {}", r.body);
     assert!(!hired.exists(), "nothing hired");

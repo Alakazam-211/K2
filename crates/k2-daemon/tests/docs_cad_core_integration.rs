@@ -47,7 +47,7 @@ use tokio_tungstenite::tungstenite::Message;
 mod dwg_support;
 
 const OWNER: &str = "owner-token-docs-cad-core";
-const WHY: &str = "K2 can't save drawing edits yet; this file opens read-only.";
+const WHY: &str = concat!(k2_core::product_name!(), " can't save drawing edits yet; this file opens read-only.");
 const WHY_WHOLE: &str = "Drawings change through edits; whole-file saves aren't supported yet.";
 
 fn http(port: u16, method: &str, path: &str, body: Option<&str>) -> (u16, String) {

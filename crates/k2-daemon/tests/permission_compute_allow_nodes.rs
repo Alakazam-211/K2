@@ -33,12 +33,13 @@ use k2_core::session::SessionId;
 use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 const OWNER: &str = "owner-token-permission-compute-allow-nodes";
 const SET: &str = "/cli/compute/allow-nodes/set";
 
 fn ask_line(nodes: &str) -> String {
-    format!("k2 permission request compute.allow-nodes nodes={nodes} --why \"<what you need it for>\"")
+    format!("{CLI_NAME} permission request compute.allow-nodes nodes={nodes} --why \"<what you need it for>\"")
 }
 
 /// The same line after the command's name (the permission object's `tail`).
@@ -273,7 +274,7 @@ async fn an_agent_asks_to_add_nodes_to_its_own_list_and_only_those_are_added() {
         assert_eq!((r.status, r.code()), (403, "allow_nodes_needs_person".to_string()), "{body}: {}", r.body);
         let v = r.json();
         assert_eq!(v["error"]["nodes"], nodes, "{body}: {v}");
-        assert!(v["error"]["hint"].as_str().unwrap_or("").contains(&format!("k2 permission request compute.allow-nodes nodes={nodes}")), "{body}: {v}");
+        assert!(v["error"]["hint"].as_str().unwrap_or("").contains(&format!("{CLI_NAME} permission request compute.allow-nodes nodes={nodes}")), "{body}: {v}");
         assert_eq!(
             v["permission"],
             json!({ "action": "compute.allow-nodes", "params": { "nodes": nodes }, "approvers": "owner or admin", "command": ask_line(nodes), "tail": ask_tail(nodes) }),

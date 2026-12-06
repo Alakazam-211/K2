@@ -33,12 +33,13 @@ use k2_core::session::SessionId;
 use k2_daemon::session_token::{CredMode, HookPrincipal, Provider};
 use k2_daemon::test_harness;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 const OWNER: &str = "owner-token-permission-compute-grant";
 const SET: &str = "/cli/compute/grants/set";
 
 fn ask_line(values: &str) -> String {
-    format!("k2 permission request compute.grant {values} --why \"<what you need it for>\"")
+    format!("{CLI_NAME} permission request compute.grant {values} --why \"<what you need it for>\"")
 }
 
 /// The same line after the command's name (the permission object's `tail`).

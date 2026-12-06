@@ -27,6 +27,7 @@ use k2_daemon::test_harness;
 use k2_vault::{Actor, Delivery, Kind, Namespace, PutRequest, Scope, SecretBytes, SecretStore};
 use rusqlite::params;
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 const OWNER: &str = "owner-token-compute-secret-card-v1";
@@ -193,7 +194,7 @@ async fn run(port: u16, token: &str, node: &str) -> Resp {
 }
 
 fn ask_line(node: &str) -> String {
-    format!("k2 permission request vault.grant-compute node={node} secret={NAME} --why \"<what you need it for>\"")
+    format!("{CLI_NAME} permission request vault.grant-compute node={node} secret={NAME} --why \"<what you need it for>\"")
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -219,7 +220,7 @@ async fn an_agent_asks_on_a_card_for_a_compute_secret_and_the_owner_allows_it() 
     assert_eq!((r.status, code(&r).as_str()), (403, psecret::codes::NOT_GRANTED), "{}", r.body);
     assert!(j(&r).get("permission").is_none(), "cards off: no closing line: {}", r.body);
     let hint = j(&r)["error"]["hint"].as_str().unwrap().to_string();
-    assert!(hint.contains(&format!("Only a person can grant it; ask your owner to run: k2 vault grant {NAME} --scope ws:gcard --to compute:gcard/rig4 --as env")), "{hint}");
+    assert!(hint.contains(&format!("Only a person can grant it; ask your owner to run: {CLI_NAME} vault grant {NAME} --scope ws:gcard --to compute:gcard/rig4 --as env")), "{hint}");
 
     // Cards on: the server's switch and the agent's own.
     let r = post(d.port, "/cli/settings/update", OWNER, json!({ "permissionCards": true })).await;

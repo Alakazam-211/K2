@@ -25,6 +25,7 @@ use app_fixture::*;
 use k2_core::federation::{self, vault_recipient as vr, FederationPeer, PeerStore, PeerTrust};
 use k2_vault::{Actor, Kind, Namespace, PutRequest, Scope, SecretBytes, SecretStore};
 use serde_json::{json, Value};
+use k2_core::brand::CLI_NAME;
 
 const SEND: &str = "/cli/vault/send";
 const VALUE: &[u8] = b"k2test-send-wall-value-not-real-7719";
@@ -128,7 +129,7 @@ async fn the_held_send_teaches_the_card_only_while_both_switches_are_on() {
         let hint = v["error"]["hint"].as_str().unwrap();
         assert!(hint.contains("Ask your person (an Owner or Admin)"), "{why}: {hint}");
         assert!(hint.contains("Settings → Workspaces / Agents → sendagent → Permissions → Secrets it may send to other servers"), "{why}: {hint}");
-        assert!(hint.contains("k2 vault send FLEET_DATABASE --scope ws:sendagent --to argus::stubbox"), "{why}: {hint}");
+        assert!(hint.contains(&format!("{CLI_NAME} vault send FLEET_DATABASE --scope ws:sendagent --to argus::stubbox")), "{why}: {hint}");
     };
     let r = post(port, SEND, &agent, body.clone()).await;
     check_off(&r, "cards off");
@@ -146,14 +147,14 @@ async fn the_held_send_teaches_the_card_only_while_both_switches_are_on() {
     assert_eq!((v["error"]["secret"].as_str(), v["error"]["to"].as_str()), (Some("FLEET_DATABASE"), Some("argus::stubbox")), "{v}");
     let hint = v["error"]["hint"].as_str().unwrap();
     assert!(hint.contains("Ask them with the line below") && hint.contains("secret=A,B,C"), "{hint}");
-    for never in ["terminal", "Terminal", "iTerm", "k2 vault send FLEET"] {
+    for never in ["terminal", "Terminal", "iTerm", &format!("{CLI_NAME} vault send FLEET")] {
         assert!(!hint.contains(never), "cards on: the hint never sends anyone to a terminal ({never}): {hint}");
     }
     assert_eq!(v["permission"]["action"], "vault.send", "{v}");
     assert_eq!(v["permission"]["approvers"], "owner or admin", "{v}");
     assert_eq!(
         v["permission"]["command"],
-        "k2 permission request vault.send note='for the import' secret=FLEET_DATABASE to=argus::stubbox --why \"<what you need it for>\"",
+        format!("{CLI_NAME} permission request vault.send note='for the import' secret=FLEET_DATABASE to=argus::stubbox --why \"<what you need it for>\""),
         "{v}"
     );
 

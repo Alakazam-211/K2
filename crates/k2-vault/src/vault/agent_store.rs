@@ -228,6 +228,37 @@ fn read_policy(r: &Row<'_>) -> rusqlite::Result<(AgentPolicy, i64, Vec<u8>)> {
     Ok((p, r.get("audit_seq")?, r.get("row_mac")?))
 }
 
+/// The hosts an ssh key signs for (vault-ssh-passport, item 5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase", tag = "kind", content = "hosts")]
+pub enum HostBinding {
+    /// No binding: any host (the default; see `set_agent_hosts`).
+    Any,
+    /// Only hosts these patterns match ([`crate::ssh_agent::host_allowed`]).
+    Only(Vec<String>),
+    /// A binding was set but its row can't be trusted (removed or changed
+    /// outside K2): the key signs for no host until a person sets it again.
+    Untrusted,
+}
+
+/// Most patterns one key may carry.
+pub const HOSTS_MAX: usize = 32;
+
+fn hosts_mac_input(secret_id: &str, hosts: &str, by: &str, at: &str, audit_seq: i64) -> Vec<u8> {
+    let mut e = Enc::new("agent_hosts");
+    e.str(secret_id).str(hosts).str(by).str(at).i64(audit_seq);
+    e.finish().to_vec()
+}
+
+/// The audit outcome a binding write records (without `:widened`).
+fn hosts_outcome(hosts: &[String]) -> String {
+    if hosts.is_empty() {
+        "ok:hosts any".into()
+    } else {
+        format!("ok:hosts {}", hosts.join(","))
+    }
+}
+
 fn socket_mac_input(s: &AgentSocket) -> Vec<u8> {
     let mut e = Enc::new("agent_socket");
     e.str(&s.tag)
@@ -624,6 +655,151 @@ impl LocalVault {
         Ok((m, new))
     }
 
+    /// The hosts `secret_id` signs for. A row must hold its MAC and be
+    /// bound to the latest `ok:hosts` audit entry for the secret, and the
+    /// audit log must be whole; else [`HostBinding::Untrusted`] (never
+    /// "any": a binding someone removed outside K2 fails closed).
+    pub fn agent_hosts(&self, secret_id: &str) -> Result<HostBinding> {
+        let keys = self.keys.read();
+        let conn = self.conn.lock();
+        if !self.audit_log_whole(&conn, &keys) {
+            self.tamper_once("the audit log has a gap or doesn't match its header; ssh host bindings sign for no host".into());
+            return Ok(HostBinding::Untrusted);
+        }
+        let row: Option<(String, String, String, i64, Vec<u8>)> = conn
+            .query_row(
+                "SELECT hosts, updated_by, updated_at, audit_seq, row_mac FROM agent_hosts WHERE secret_id = ?1",
+                params![secret_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+            )
+            .optional()?;
+        let latest = conn
+            .query_row(
+                "SELECT seq, ts, secret_id, version, action, actor, consumer, target_host, outcome, count, prev_mac, row_mac
+                 FROM audit WHERE secret_id = ?1 AND action = 'policy' AND outcome LIKE 'ok:hosts %' ORDER BY seq DESC LIMIT 1",
+                params![secret_id],
+                |r| {
+                    Ok((
+                        r.get::<_, i64>(0)?,
+                        r.get::<_, String>(1)?,
+                        Entry {
+                            secret_id: r.get(2)?,
+                            version: r.get(3)?,
+                            action: r.get(4)?,
+                            actor: r.get(5)?,
+                            consumer: r.get(6)?,
+                            target_host: r.get(7)?,
+                            outcome: r.get(8)?,
+                            count: r.get::<_, i64>(9)? as u64,
+                        },
+                        r.get::<_, Vec<u8>>(10)?,
+                        r.get::<_, Vec<u8>>(11)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let latest = match latest {
+            None => None,
+            Some((seq, t, e, prev, mac)) => {
+                if audit::row_mac(&keys.audit, seq as u64, &t, &e, &prev).as_slice() != mac.as_slice() {
+                    self.tamper_once(format!("the audit entry for the ssh host binding of {secret_id} failed its integrity check"));
+                    return Ok(HostBinding::Untrusted);
+                }
+                Some((seq, e.outcome))
+            }
+        };
+        match (row, latest) {
+            (None, None) => Ok(HostBinding::Any),
+            (None, Some(_)) => {
+                self.tamper_once(format!("the ssh host binding of {secret_id} was removed outside K2; set it again with k2 vault ssh-key bind"));
+                Ok(HostBinding::Untrusted)
+            }
+            (Some((hosts, by, at, seq, mac)), latest) => {
+                if !hmac_verify(&keys.row, &hosts_mac_input(secret_id, &hosts, &by, &at, seq), &mac) {
+                    self.tamper_once(format!("the ssh host binding of {secret_id} failed its integrity check"));
+                    return Ok(HostBinding::Untrusted);
+                }
+                let list: Vec<String> = hosts.split(',').filter(|h| !h.is_empty()).map(String::from).collect();
+                let want = hosts_outcome(&list);
+                let fresh = latest.is_some_and(|(s, out)| s == seq && (out == want || out == format!("{want}:widened")));
+                if !fresh {
+                    self.tamper_once(format!("the ssh host binding of {secret_id} isn't the latest one K2 wrote"));
+                    return Ok(HostBinding::Untrusted);
+                }
+                Ok(if list.is_empty() { HostBinding::Any } else { HostBinding::Only(list) })
+            }
+        }
+    }
+
+    /// `k2 vault ssh-key bind NAME --hosts …|--any`: the hosts an ssh key
+    /// signs for. Narrowing (a first binding, or a subset of the current
+    /// one) is managing; anything wider (more patterns, or back to any
+    /// host) is loosening (an agent can't loosen a person's key).
+    pub fn set_agent_hosts(&self, sel: &Selector, hosts: Vec<String>, actor: &Actor) -> Result<(SecretMeta, HostBinding)> {
+        let stamp = actor.stamp();
+        let mut new: Vec<String> = vec![];
+        for h in hosts {
+            let h = crate::ssh_agent::normalize_host_pattern(&h)?;
+            if !new.contains(&h) {
+                new.push(h);
+            }
+        }
+        if new.len() > HOSTS_MAX {
+            return Err(VaultError::bad_request("too_many_hosts", format!("at most {HOSTS_MAX} host patterns per key")));
+        }
+        let (m, old, check) = {
+            let keys = self.keys.read();
+            let conn = self.conn.lock();
+            let row = self.find_row(&conn, &keys, sel)?;
+            let f = self.facts_for(&conn, &keys, &row.meta, actor)?;
+            let granted = self.granted_to_actor(&conn, &keys, &row.meta, actor)?;
+            if !policy::can_see(actor, &f, granted) {
+                return Err(VaultError::not_found("no such secret"));
+            }
+            drop(conn);
+            drop(keys);
+            let old = self.agent_hosts(&row.meta.id)?;
+            let narrows = match &old {
+                _ if new.is_empty() => matches!(old, HostBinding::Any),
+                HostBinding::Any | HostBinding::Untrusted => true,
+                HostBinding::Only(o) => new.iter().all(|h| o.contains(h)),
+            };
+            let keys = self.keys.read();
+            let conn = self.conn.lock();
+            let f = self.facts_for(&conn, &keys, &row.meta, actor)?;
+            let check = if narrows { policy::can_manage(actor, &f) } else { policy::can_loosen(actor, &f) }.map(|_| !narrows);
+            (row.meta, old, check)
+        };
+        if m.kind != Kind::SshKey {
+            return Err(VaultError::bad_request("hosts_not_for_kind", "host bindings are for ssh keys"));
+        }
+        if m.status == SecretStatus::Destroyed {
+            return Err(VaultError::conflict("secret_destroyed", "that secret was destroyed"));
+        }
+        let widened = match check {
+            Ok(w) => w,
+            Err(e) => return Err(self.deny(Entry::new("policy", &stamp, "deny").secret(&m.id, None), e)),
+        };
+        let want = if new.is_empty() { HostBinding::Any } else { HostBinding::Only(new.clone()) };
+        if old == want {
+            return Ok((m, old));
+        }
+        let outcome = format!("{}{}", hosts_outcome(&new), if widened { ":widened" } else { "" });
+        let (id, joined, at) = (m.id.clone(), new.join(","), ts(now()));
+        let by = stamp.clone();
+        self.mutate(true, |tx, keys| {
+            let seq = load_header(tx)?.ok_or_else(|| VaultError::internal("header missing"))?.0.audit_seq as i64 + 1;
+            let mac = hmac(&keys.row, &hosts_mac_input(&id, &joined, &by, &at, seq));
+            tx.execute(
+                "INSERT INTO agent_hosts (secret_id, hosts, updated_by, updated_at, audit_seq, row_mac) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(secret_id) DO UPDATE SET hosts = ?2, updated_by = ?3, updated_at = ?4, audit_seq = ?5, row_mac = ?6",
+                params![id, joined, by, at, seq, mac.to_vec()],
+            )?;
+            Ok(((), vec![Entry::new("policy", &stamp, &outcome).secret(&id, None)]))
+        })?;
+        Ok((m, want))
+    }
+
     /// Rekey: verify, then re-MAC, every agent policy and agent socket row
     /// under the new row key. Any row that fails stops the rekey.
     pub(super) fn rekey_agent_tables(&self, tx: &Transaction<'_>, old: &Keys, new: &Keys) -> Result<()> {
@@ -642,6 +818,18 @@ impl LocalVault {
             }
             let m2 = hmac(&new.row, &policy_mac_input(&id, &p, seq));
             tx.execute("UPDATE agent_policy SET row_mac = ?2 WHERE secret_id = ?1", params![id, m2.to_vec()])?;
+        }
+        let hosts: Vec<(String, String, String, String, i64, Vec<u8>)> = {
+            let mut st = tx.prepare("SELECT secret_id, hosts, updated_by, updated_at, audit_seq, row_mac FROM agent_hosts")?;
+            let it = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))?;
+            it.collect::<std::result::Result<_, _>>()?
+        };
+        for (id, h, by, at, seq, mac) in hosts {
+            if !hmac_verify(&old.row, &hosts_mac_input(&id, &h, &by, &at, seq), &mac) {
+                return Err(VaultError::tamper(format!("ssh host binding of {id} failed its integrity check; rekey stopped")));
+            }
+            let m2 = hmac(&new.row, &hosts_mac_input(&id, &h, &by, &at, seq));
+            tx.execute("UPDATE agent_hosts SET row_mac = ?2 WHERE secret_id = ?1", params![id, m2.to_vec()])?;
         }
         let socks: Vec<(AgentSocket, Vec<u8>)> = {
             let mut st = tx.prepare("SELECT * FROM agent_socket")?;

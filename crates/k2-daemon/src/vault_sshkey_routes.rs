@@ -39,13 +39,15 @@ pub const NEW: &str = "/cli/vault/ssh-key/new";
 pub const IMPORT: &str = "/cli/vault/ssh-key/import";
 pub const LIST: &str = "/cli/vault/ssh-key/list";
 pub const PUBLIC: &str = "/cli/vault/ssh-key/public";
+/// The hosts a key signs for: `{name, scope?, hosts: [...]}` (empty: any).
+pub const BIND: &str = "/cli/vault/ssh-key/bind";
 /// The managed ssh config: its state (GET), and a person's choice (POST
 /// `{mode: auto|on|off}`).
 pub const CONFIG: &str = "/cli/vault/ssh-config";
 pub const CONFIG_SET: &str = "/cli/vault/ssh-config/set";
 
-pub const ROUTES: &[&str] = &[NEW, IMPORT, LIST, PUBLIC, CONFIG, CONFIG_SET];
-pub const POST_ROUTES: &[&str] = &[NEW, IMPORT, CONFIG_SET];
+pub const ROUTES: &[&str] = &[NEW, IMPORT, LIST, PUBLIC, BIND, CONFIG, CONFIG_SET];
+pub const POST_ROUTES: &[&str] = &[NEW, IMPORT, BIND, CONFIG_SET];
 
 /// Longest comment kept on a key.
 pub const COMMENT_MAX: usize = 200;
@@ -77,6 +79,7 @@ pub fn handle(vault: &LocalVault, path: &str, c: &VaultCaller, body: &[u8], para
         IMPORT => import_key(vault, c, body),
         LIST => list(vault, c),
         PUBLIC => public(vault, c, params),
+        BIND => bind(vault, c, body),
         CONFIG => Ok(config_status(vault)),
         CONFIG_SET => config_set(vault, c, body),
         _ => Err(VaultError::not_found("no such vault route")),
@@ -199,6 +202,7 @@ fn list(vault: &LocalVault, c: &VaultCaller) -> Result<Value, VaultError> {
         };
         let held = who.as_ref().and_then(|w| vault.delivery_held(&sel, w).ok());
         let last = vault.agent_last_sign(&m.id)?;
+        let bound = vault.agent_hosts(&m.id)?;
         keys.push(json!({
             "name": m.name,
             "scope": meta_json(&m)["scope"],
@@ -208,6 +212,7 @@ fn list(vault: &LocalVault, c: &VaultCaller) -> Result<Value, VaultError> {
             "ceiling": m.delivery_ceiling.as_str(),
             "yours": held.map(|d| d.level() >= Delivery::Agent.level()),
             "lastUse": last.as_ref().map(|(ts, by, host)| json!({ "at": ts, "by": by, "host": host })),
+            "hosts": hosts_json(&bound),
         }));
     }
     Ok(json!({
@@ -247,6 +252,33 @@ fn config_status(vault: &LocalVault) -> Value {
         let _ = vault;
         json!({ "mode": null, "on": false, "why": "not on Windows yet (the passport agent is a Unix socket)" })
     }
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BindBody {
+    #[serde(flatten)]
+    sel: Sel,
+    hosts: Option<Vec<String>>,
+}
+
+/// The binding as answers carry it: `"any"`, the patterns, or
+/// `"untrusted"` (signs for no host until set again).
+fn hosts_json(b: &k2_vault::vault::HostBinding) -> Value {
+    match b {
+        k2_vault::vault::HostBinding::Any => json!("any"),
+        k2_vault::vault::HostBinding::Only(h) => json!(h),
+        k2_vault::vault::HostBinding::Untrusted => json!("untrusted"),
+    }
+}
+
+/// `k2 vault ssh-key bind NAME --hosts …|--any`.
+fn bind(vault: &LocalVault, c: &VaultCaller, body: &[u8]) -> Result<Value, VaultError> {
+    let b: BindBody = parse(body)?;
+    let hosts = b.hosts.ok_or_else(|| err("hosts_required", 400, format!("{CLI_NAME} vault ssh-key bind NAME --hosts <patterns> (or --any)")))?;
+    let sel = selector(c, &b.sel)?;
+    let (m, now) = vault.set_agent_hosts(&sel, hosts, &c.actor)?;
+    Ok(json!({ "ok": true, "name": m.name, "hosts": hosts_json(&now), "secret": meta_json(&m) }))
 }
 
 #[derive(Debug, Default, Deserialize)]

@@ -57,8 +57,11 @@ class H(BaseHTTPRequestHandler):
                 obj = KEY
         elif u.path == "/cli/vault/ssh-key/public":
             obj = KEY
+        elif u.path == "/cli/vault/ssh-key/bind":
+            h = (body or {}).get("hosts") or []
+            obj = {"ok": True, "name": (body or {}).get("name"), "hosts": h if h else "any"}
         elif u.path == "/cli/vault/ssh-key/list":
-            obj = {"keys": [{"name": "FLEET", "fingerprint": "SHA256:stubfp", "scope": {"kind": "workspace"}, "lastUse": {"at": "2026-12-06T00:40:00Z", "by": "job:w/deploy", "host": "ssh:SHA256:h"}}], "agentSocket": "/run/k2/k2-ssh-x/agent.sock"}
+            obj = {"keys": [{"name": "FLEET", "fingerprint": "SHA256:stubfp", "scope": {"kind": "workspace"}, "lastUse": {"at": "2026-12-06T00:40:00Z", "by": "job:w/deploy", "host": "ssh:SHA256:h"}, "hosts": ["k2e-*", "10.0.0.0/8"]}], "agentSocket": "/run/k2/k2-ssh-x/agent.sock"}
         elif u.path == "/cli/vault/ssh-config":
             obj = {"mode": "auto", "on": True, "why": "on: an agent's own environment", "file": "/h/.ssh/config.d/k2-vault.conf", "included": True, "keys": 1}
         elif u.path == "/cli/vault/ssh-config/set":
@@ -170,6 +173,23 @@ grep -q 'ssh-key new NAME' "$SANDBOX/out" && ok "help prints the page" || bad "h
 expect_eq "help sends nothing" "$(wc -l < "$LOG")" "$before"
 run "$K2" vault ssh-key frob
 expect_eq "an unknown ssh-key verb" "$RC" 2
+
+echo "== ssh-key bind =="
+run "$K2" vault ssh-key list
+grep -q 'FLEET .*k2e-\*,10.0.0.0/8' "$SANDBOX/out" && ok "list: the bound hosts" || bad "list: no hosts: $(cat "$SANDBOX/out")"
+# covers: vault ssh-key bind
+run "$K2" vault ssh-key bind FLEET --hosts 'k2e-*, 10.0.0.0/8'
+expect_eq "bind exits 0" "$RC" 0
+expect_eq "bind sends the patterns" "$(field "$(last)" '[v["method"], v["path"], v["body"]["name"], v["body"]["hosts"]]')" '["POST", "/cli/vault/ssh-key/bind", "FLEET", ["k2e-*", "10.0.0.0/8"]]'
+expect_eq "bind says what it signs for" "$(cat "$SANDBOX/out")" "FLEET: signs only for k2e-*, 10.0.0.0/8"
+# covers: vault ssh-key bind --json
+run "$K2" vault ssh-key bind FLEET --any --json
+expect_eq "bind --any sends no patterns" "$(field "$(last)" 'v["body"]["hosts"]')" '[]'
+expect_eq "bind --any --json prints the answer" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["hosts"])' "$SANDBOX/out")" "any"
+run "$K2" vault ssh-key bind FLEET --any --hosts x
+expect_eq "--hosts and --any together are refused" "$RC" 2
+run "$K2" vault ssh-key bind FLEET
+expect_eq "bind needs --hosts or --any" "$RC" 2
 
 echo "== ssh-config =="
 # covers: vault ssh-config

@@ -1195,6 +1195,22 @@ fn rsa_sha1(key_blob: &[u8], flags: u32) -> bool {
     is_rsa && flags & (proto::RSA_SHA2_256 | proto::RSA_SHA2_512) == 0
 }
 
+/// The daemon user's `~/.ssh/known_hosts`, then `/etc/ssh/ssh_known_hosts`
+/// (each at most 4 MiB): the names a bound key's host key may have.
+fn known_hosts_text() -> String {
+    let mut out = String::new();
+    let files = [dirs::home_dir().map(|h| h.join(".ssh/known_hosts")), Some(PathBuf::from("/etc/ssh/ssh_known_hosts"))];
+    for f in files.into_iter().flatten() {
+        if std::fs::metadata(&f).is_ok_and(|m| m.is_file() && m.len() <= 4 << 20) {
+            if let Ok(t) = std::fs::read_to_string(&f) {
+                out.push_str(&t);
+                out.push('\n');
+            }
+        }
+    }
+    out
+}
+
 /// The rate check of one signature: allowed now, or (past the per-second
 /// burst only) once the next second opens, waiting at most [`RATE_WAIT`].
 /// `count`: count it when allowed (else only look). `false`: refuse.
@@ -1277,6 +1293,25 @@ fn sign(ctx: &Ctx, peer: &Peer, conn: &Conn, key_blob: &[u8], data: &[u8], flags
     ctx.limits.lock().insert(id.secret_id.clone(), (burst, per_minute));
     if conn.forwarded && !policy.allow_forwarded {
         return refuse(Some(&id.secret_id), "forwarded");
+    }
+    // vault-ssh-passport item 5: a key bound to hosts signs only for a
+    // server whose host key the client bound to (session-bind, checked)
+    // and that a pattern matches; anything else is refused.
+    match v.agent_hosts(&id.secret_id) {
+        Ok(k2_vault::vault::HostBinding::Any) => {}
+        Ok(k2_vault::vault::HostBinding::Only(pats)) => match host.filter(|h| !h.ends_with('?')) {
+            None => return refuse(Some(&id.secret_id), "host_unknown"),
+            Some(fp) => {
+                if !k2_vault::ssh_agent::host_allowed(&pats, fp, &known_hosts_text()) {
+                    return refuse(Some(&id.secret_id), "host_not_bound");
+                }
+            }
+        },
+        Ok(k2_vault::vault::HostBinding::Untrusted) => return refuse(Some(&id.secret_id), "host_binding_untrusted"),
+        Err(e) => {
+            ctx.note(Some(peer), Some(&id.secret_id), &format!("deny:{}", e.code), host);
+            return failure;
+        }
     }
     if !rate_ok(ctx, &key, burst, per_minute, true) {
         return refuse(Some(&id.secret_id), "rate_limited");

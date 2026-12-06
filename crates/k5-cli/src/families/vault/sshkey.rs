@@ -45,11 +45,11 @@ fn key(ctx: &mut Ctx, rest: &[&str]) -> Result<Exit, Exit> {
     };
     match verb {
         "" | "help" => return Ok(super::help_page("vault/ssh-key")),
-        "new" | "import" | "list" | "ls" | "public" => {}
-        _ => return Err(usage(format!("usage: {CLI} vault ssh-key new|import|list|public ({CLI} vault ssh-key --help)"))),
+        "new" | "import" | "list" | "ls" | "public" | "bind" => {}
+        _ => return Err(usage(format!("usage: {CLI} vault ssh-key new|import|list|public|bind ({CLI} vault ssh-key --help)"))),
     }
-    let (mut name, mut scope, mut comment, mut from) = (String::new(), String::new(), String::new(), String::new());
-    let (mut remove_file, mut json) = (false, false);
+    let (mut name, mut scope, mut comment, mut from, mut hosts) = (String::new(), String::new(), String::new(), String::new(), String::new());
+    let (mut remove_file, mut json, mut any) = (false, false, false);
     let mut seen: Vec<&str> = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -65,7 +65,12 @@ fn key(ctx: &mut Ctx, rest: &[&str]) -> Result<Exit, Exit> {
                 seen.push(w);
                 i += 1;
             }
-            "--comment" | "--from" | "--scope" => {
+            "--any" => {
+                any = true;
+                seen.push(w);
+                i += 1;
+            }
+            "--comment" | "--from" | "--scope" | "--hosts" => {
                 let v = args.get(i + 1).copied().unwrap_or("");
                 if v.is_empty() {
                     return Err(usage(format!("usage: {w} needs a value")));
@@ -73,6 +78,7 @@ fn key(ctx: &mut Ctx, rest: &[&str]) -> Result<Exit, Exit> {
                 match w {
                     "--comment" => comment = v.to_string(),
                     "--from" => from = v.to_string(),
+                    "--hosts" => hosts = v.to_string(),
                     _ => scope = v.to_string(),
                 }
                 seen.push(w);
@@ -97,6 +103,7 @@ fn key(ctx: &mut Ctx, rest: &[&str]) -> Result<Exit, Exit> {
         "new" => "--comment --scope --json",
         "import" => "--from --remove-file --comment --scope --json",
         "list" | "ls" => "--json",
+        "bind" => "--hosts --any --scope --json",
         _ => "--scope --json",
     };
     for f in &seen {
@@ -115,6 +122,30 @@ fn key(ctx: &mut Ctx, rest: &[&str]) -> Result<Exit, Exit> {
             }
             let r = ctx.call(false, "ssh-key/list", "")?;
             Ok(shown(json, &r, list_printer))
+        }
+        "bind" => {
+            let use_line = format!("usage: {CLI} vault ssh-key bind NAME --hosts <pattern>[,<pattern>…] | --any");
+            if name.is_empty() {
+                return Err(usage(use_line));
+            }
+            if any && !hosts.is_empty() {
+                return Err(usage("usage: give --hosts or --any, not both".into()));
+            }
+            if !any && hosts.is_empty() {
+                return Err(usage(use_line));
+            }
+            let list: Vec<Value> = hosts.split(',').map(str::trim).filter(|h| !h.is_empty()).map(text).collect();
+            let nj = vec![kv("name", text(&name)), kv("hosts", Value::Array(list))];
+            let r = ctx.call(true, "ssh-key/bind", &obj(merge(&[&sj, &nj])))?;
+            Ok(shown(json, &r, |v, l| {
+                let h = get(v, "hosts")?;
+                let what = match &h {
+                    Value::Array(a) => format!("only for {}", a.iter().map(s).collect::<Vec<_>>().join(", ")),
+                    _ => "for any host".into(),
+                };
+                l.p(format!("{}: signs {what}", s(&get_or(v, "name", text(""))?)));
+                Ok(0)
+            }))
         }
         "public" => {
             if name.is_empty() {
@@ -237,7 +268,7 @@ fn list_printer(v: &Value, l: &mut Lines) -> R<i32> {
     if keys.is_empty() {
         l.p(format!("no ssh keys yet: {CLI} vault ssh-key new NAME (made in the vault) or import NAME --from <file>"));
     } else {
-        let mut rows: Vec<[String; 4]> = vec![["NAME".into(), "FINGERPRINT".into(), "SCOPE".into(), "LAST USE".into()]];
+        let mut rows: Vec<[String; 5]> = vec![["NAME".into(), "FINGERPRINT".into(), "SCOPE".into(), "HOSTS".into(), "LAST USE".into()]];
         for k in &keys {
             let sc = get(k, "scope")?;
             let scope = match &sc {
@@ -255,12 +286,18 @@ fn list_printer(v: &Value, l: &mut Lines) -> R<i32> {
             };
             let fp = get(k, "fingerprint")?;
             let fp = if t(&fp) { s(&fp) } else { "(public half unreadable)".into() };
-            rows.push([s(&get_or(k, "name", text(""))?), fp, scope, last]);
+            let h = get(k, "hosts")?;
+            let hosts = match &h {
+                Value::Array(a) => a.iter().map(s).collect::<Vec<_>>().join(","),
+                x if super::py::is(x, "untrusted") => "signs for no host (set it again)".into(),
+                _ => "any".into(),
+            };
+            rows.push([s(&get_or(k, "name", text(""))?), fp, scope, hosts, last]);
         }
-        let w: Vec<usize> = (0..3).map(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0)).collect();
+        let w: Vec<usize> = (0..4).map(|i| rows.iter().map(|r| r[i].chars().count()).max().unwrap_or(0)).collect();
         for r in &rows {
-            let cols: Vec<String> = (0..3).map(|i| ljust(&r[i], w[i])).collect();
-            l.p(format!("{}  {}", cols.join("  "), r[3]));
+            let cols: Vec<String> = (0..4).map(|i| ljust(&r[i], w[i])).collect();
+            l.p(format!("{}  {}", cols.join("  "), r[4]));
         }
     }
     let sock = get(v, "agentSocket")?;

@@ -44775,7 +44775,7 @@ k2 vault — secrets for agents, without showing them the value
   k2 vault sign NAME ovh|hmac-sha256|hmac-sha256-ts|oauth-refresh|none [--sign-header …]
                                            K2 signs fetch requests with the secret
   k2 vault public-key NAME                 an ssh key's .pub line (never the private key)
-  k2 vault ssh-key new|import|list|public  your ssh keys in the vault: plain ssh signs with them
+  k2 vault ssh-key new|import|list|public|bind   your ssh keys in the vault: plain ssh signs with them
                                            from your sessions and jobs (k2 vault ssh-key --help)
   k2 vault ssh-config [on|off|auto]        the ~/.ssh block that points ssh at the vault's keys
   k2 vault agent-limit NAME [--burst N] [--per-minute M] [--allow-forwarded|--no-forwarded]
@@ -44976,17 +44976,18 @@ _vault_ssh_key() {
     [ $# -gt 0 ] && shift
     case "$verb" in
         ""|help) _vault_sub_usage ssh-key; return 0 ;;
-        new|import|list|ls|public) ;;
-        *) echo "usage: k2 vault ssh-key new|import|list|public (k2 vault ssh-key --help)" >&2; exit 2 ;;
+        new|import|list|ls|public|bind) ;;
+        *) echo "usage: k2 vault ssh-key new|import|list|public|bind (k2 vault ssh-key --help)" >&2; exit 2 ;;
     esac
-    local name="" scope="" comment="" from="" remove_file=0 as_json=0 seen=()
+    local name="" scope="" comment="" from="" hosts="" any=0 remove_file=0 as_json=0 seen=()
     while [ $# -gt 0 ]; do
         case "$1" in
             --json) as_json=1; seen+=("$1"); shift ;;
             --remove-file) remove_file=1; seen+=("$1"); shift ;;
-            --comment|--from|--scope)
+            --any) any=1; seen+=("$1"); shift ;;
+            --comment|--from|--scope|--hosts)
                 [ -n "${2:-}" ] || { echo "usage: $1 needs a value" >&2; exit 2; }
-                case "$1" in --comment) comment="$2" ;; --from) from="$2" ;; --scope) scope="$2" ;; esac
+                case "$1" in --comment) comment="$2" ;; --from) from="$2" ;; --scope) scope="$2" ;; --hosts) hosts="$2" ;; esac
                 seen+=("$1"); shift 2 ;;
             --value|--value=*|--secret-value*|--key|--key=*)
                 echo "value_on_argv: a key is never an argument; import reads it from a file (k2 vault ssh-key import NAME --from <file>)" >&2
@@ -45003,6 +45004,7 @@ _vault_ssh_key() {
         import) takes="--from --remove-file --comment --scope --json" ;;
         list|ls) takes="--json" ;;
         public) takes="--scope --json" ;;
+        bind) takes="--hosts --any --scope --json" ;;
     esac
     local f
     for f in "${seen[@]+"${seen[@]}"}"; do
@@ -45025,18 +45027,35 @@ keys = v.get("keys") or []
 if not keys:
     print("no ssh keys yet: k2 vault ssh-key new NAME (made in the vault) or import NAME --from <file>")
 else:
-    rows = [("NAME", "FINGERPRINT", "SCOPE", "LAST USE")]
+    rows = [("NAME", "FINGERPRINT", "SCOPE", "HOSTS", "LAST USE")]
     for k in keys:
         sc = k.get("scope") or {}
         scope = sc.get("kind", "") if isinstance(sc, dict) else str(sc)
         lu = k.get("lastUse")
         last = "never" if not lu else "%s by %s%s" % (lu.get("at", ""), lu.get("by", ""), (" at " + lu["host"]) if lu.get("host") else "")
-        rows.append((k.get("name", ""), k.get("fingerprint") or "(public half unreadable)", scope, last))
-    w = [max(len(r[i]) for r in rows) for i in range(3)]
+        h = k.get("hosts")
+        hosts = ",".join(h) if isinstance(h, list) else ("signs for no host (set it again)" if h == "untrusted" else "any")
+        rows.append((k.get("name", ""), k.get("fingerprint") or "(public half unreadable)", scope, hosts, last))
+    w = [max(len(r[i]) for r in rows) for i in range(4)]
     for r in rows:
-        print("  ".join(r[i].ljust(w[i]) for i in range(3)) + "  " + r[3])
+        print("  ".join(r[i].ljust(w[i]) for i in range(4)) + "  " + r[4])
 sock = v.get("agentSocket")
 print("passport agent: %s" % (sock or "not running on this daemon"))'
+            ;;
+        bind)
+            [ -n "$name" ] || { echo "usage: k2 vault ssh-key bind NAME --hosts <pattern>[,<pattern>…] | --any" >&2; exit 2; }
+            if [ "$any" = "1" ] && [ -n "$hosts" ]; then echo "usage: give --hosts or --any, not both" >&2; exit 2; fi
+            if [ "$any" != "1" ] && [ -z "$hosts" ]; then echo "usage: k2 vault ssh-key bind NAME --hosts <pattern>[,<pattern>…] | --any" >&2; exit 2; fi
+            nj="$(python3 -c '
+import json, sys
+print(json.dumps({"name": sys.argv[1], "hosts": [h.strip() for h in sys.argv[2].split(",") if h.strip()]}))' "$name" "$hosts")"
+            _vault_call POST ssh-key/bind "$(_vault_merge "$sj" "$nj")"
+            if [ "$as_json" = "1" ]; then printf '%s\n' "$_SC_BODY"; exit 0; fi
+            printf '%s' "$_SC_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+h = v.get("hosts")
+print("%s: signs %s" % (v.get("name", ""), ("only for " + ", ".join(h)) if isinstance(h, list) else "for any host"))'
             ;;
         public)
             [ -n "$name" ] || { echo "usage: k2 vault ssh-key public NAME [--scope <s>]" >&2; exit 2; }
@@ -46825,6 +46844,7 @@ k2 vault ssh-key new NAME [--comment <text>] [--scope <s>] [--json]
 k2 vault ssh-key import NAME --from <file> [--remove-file] [--comment <text>] [--scope <s>] [--json]
 k2 vault ssh-key list [--json]
 k2 vault ssh-key public NAME [--scope <s>] [--json]
+k2 vault ssh-key bind NAME --hosts <pattern>[,<pattern>…] | --any [--scope <s>] [--json]
 
 Your ssh keys, in the vault. The private key is never shown, never written
 to a file and never leaves K2: every answer is the public half and its
@@ -46847,6 +46867,13 @@ there (k2 vault ssh-config).
   list      your keys: name, fingerprint, scope, and the last signature
             (when, for which session or job, the host key when known)
   public    the .pub line, for authorized_keys or a deploy key
+  bind      the hosts a key signs for; --any (the default) lifts it.
+            A pattern is a host name glob (k2e-*), an IP or CIDR
+            (40.160.0.0/16), or a host key (SHA256:…). K2 checks the server's
+            host key that ssh reports (OpenSSH 8.9 or newer) against it; a
+            name or IP counts through known_hosts (a hashed entry only for an
+            exact name). Narrowing is yours; widening a key a person gave
+            you is the owner's.
 
 Keys made or imported here are agent use only, for good: no one can turn
 them into a file or env delivery. Each signature is in k2 vault audit NAME.
@@ -66222,6 +66249,18 @@ cmd_schema() {
       "description": "An ssh key's .pub line and SHA256 fingerprint, for authorized_keys or a deploy key. Never the private key.",
       "args": [{"name": "NAME", "required": true}],
       "flags": [
+        {"name": "--scope", "arg": "ws:<name>|server", "description": "Which scope (default inside a workspace: ws:<workspace>)."},
+        {"name": "--json", "arg": null, "description": "Print the daemon's answer as JSON."}
+      ]
+    },
+    {
+      "name": "vault ssh-key bind",
+      "usage": "k2 vault ssh-key bind NAME --hosts <pattern>[,<pattern>…] | --any [--scope <s>] [--json]",
+      "description": "The hosts an ssh key signs for: host name globs, IPs or CIDRs, or SHA256 host keys, checked against the server's host key ssh reports. --any (the default) lifts it. Narrowing is the agent's own; widening a person's key is the owner's.",
+      "args": [{"name": "NAME", "required": true}],
+      "flags": [
+        {"name": "--hosts", "arg": "pattern[,pattern…]", "description": "Host name globs, IPs or CIDRs, or SHA256:<host key>."},
+        {"name": "--any", "arg": null, "description": "Sign for any host again."},
         {"name": "--scope", "arg": "ws:<name>|server", "description": "Which scope (default inside a workspace: ws:<workspace>)."},
         {"name": "--json", "arg": null, "description": "Print the daemon's answer as JSON."}
       ]

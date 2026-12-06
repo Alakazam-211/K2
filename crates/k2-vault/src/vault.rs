@@ -45,7 +45,7 @@ mod person_given;
 mod placement_store;
 pub(crate) mod probe;
 
-pub use agent_store::{AgentIdentity, AgentPolicy, AgentPolicyPatch, AgentSocket, DowngradeBlockers};
+pub use agent_store::{AgentIdentity, AgentPolicy, AgentPolicyPatch, AgentSocket, DowngradeBlockers, HostBinding, HOSTS_MAX};
 pub use audit_snapshot::{AuditBreak, AuditChainCheck, CheckStep, FullAuditCheck, FullAuditOutcome, PassLimits, PASS_LIMITS, WAL_CHECKPOINT_BYTES, WAL_WARN_BYTES};
 pub use oauth_store::{OauthCurrent, OauthStatus};
 pub use placement_store::{NewPlacement, Placement, PlacementTarget, Placements};

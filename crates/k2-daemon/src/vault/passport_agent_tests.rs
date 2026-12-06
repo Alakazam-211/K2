@@ -616,3 +616,59 @@ fn a_queued_connection_from_a_gone_process_is_refused() {
     let _ = std::fs::remove_dir(&dir);
     assert!(after > before, "a connection whose process is gone is refused, audited as deny:peer_gone");
 }
+
+// ── host binding (item 5) ──────────────────────────────────────────────
+
+/// A connection that tells the agent which server it is logging in to.
+fn bound_client(sock: &std::path::Path, host: &AgentKey, sid: &[u8]) -> Client {
+    let mut c = Client::connect(sock);
+    let bind = k2_vault::ssh_agent::SessionBind {
+        host_key: host.public_blob(),
+        session_id: sid.to_vec(),
+        signature: client::host_sign(host, sid),
+        forwarding: false,
+    };
+    assert_eq!(c.call(&client::session_bind(&bind)).expect("bind"), vec![proto::SUCCESS]);
+    c
+}
+
+/// A key bound to hosts signs only for a server the binding names: by its
+/// host key, or by a name known_hosts gives that host key; with no
+/// session bind (or another server) it is refused, audited.
+#[test]
+fn a_bound_key_signs_only_for_its_hosts() {
+    crate::test_support::with_temp_home(|| {
+        let v = super::super::ensure_test_vault();
+        let a = agent(Tuning::default());
+        let w = ws();
+        let k = put_key(&v, &w, "BOUND_KEY", &testkeys::ed25519(), Delivery::Agent);
+        let sid = uuid::Uuid::new_v4().to_string();
+        a.roots.lock().note(session_root(&w, &sid, me()));
+        let relay = AgentKey::parse(testkeys::ed25519().as_bytes()).expect("host key");
+        let other = AgentKey::parse(testkeys::ed25519().as_bytes()).expect("host key");
+        let home = dirs::home_dir().expect("temp home");
+        std::fs::create_dir_all(home.join(".ssh")).expect("ssh dir");
+        let b64 = {
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD.encode(relay.public_blob())
+        };
+        std::fs::write(home.join(".ssh/known_hosts"), format!("k2e-03,51.81.155.236 ssh-ed25519 {b64}\n")).expect("known_hosts");
+        let blob = Client::connect(&a.sock).blob("BOUND_KEY");
+        // Unbound: any host, a bind or not.
+        assert!(Client::connect(&a.sock).sign(&blob, b"any").is_some());
+        // Bound by name.
+        v.set_agent_hosts(&Selector::Id(k.id.clone()), vec!["k2e-*".into()], &Actor::Owner).expect("bind");
+        assert!(bound_client(&a.sock, &relay, b"s1").sign(&blob, b"relay").is_some(), "k2e-03's host key: signs");
+        assert_eq!(bound_client(&a.sock, &other, b"s2").sign(&blob, b"other"), None, "another server: refused");
+        assert_eq!(Client::connect(&a.sock).sign(&blob, b"unbound"), None, "no session bind: refused");
+        // Bound by host key.
+        v.set_agent_hosts(&Selector::Id(k.id.clone()), vec![other.fingerprint()], &Actor::Owner).expect("bind fp");
+        assert!(bound_client(&a.sock, &other, b"s3").sign(&blob, b"fp").is_some(), "its host key: signs");
+        assert_eq!(bound_client(&a.sock, &relay, b"s4").sign(&blob, b"relay"), None);
+        let label = format!("session:{w}/{sid}");
+        let rows = sign_rows(&v, &label);
+        for want in ["deny:host_not_bound", "deny:host_unknown"] {
+            assert!(rows.iter().any(|(s, o)| s.as_deref() == Some(k.id.as_str()) && o == want), "{want}: {rows:?}");
+        }
+    });
+}

@@ -2,6 +2,7 @@ k2 vault ssh-key new NAME [--comment <text>] [--scope <s>] [--json]
 k2 vault ssh-key import NAME --from <file> [--remove-file] [--comment <text>] [--scope <s>] [--json]
 k2 vault ssh-key list [--json]
 k2 vault ssh-key public NAME [--scope <s>] [--json]
+k2 vault ssh-key bind NAME --hosts <pattern>[,<pattern>…] | --any [--scope <s>] [--json]
 
 Your ssh keys, in the vault. The private key is never shown, never written
 to a file and never leaves K2: every answer is the public half and its
@@ -24,6 +25,13 @@ there (k2 vault ssh-config).
   list      your keys: name, fingerprint, scope, and the last signature
             (when, for which session or job, the host key when known)
   public    the .pub line, for authorized_keys or a deploy key
+  bind      the hosts a key signs for; --any (the default) lifts it.
+            A pattern is a host name glob (k2e-*), an IP or CIDR
+            (40.160.0.0/16), or a host key (SHA256:…). K2 checks the server's
+            host key that ssh reports (OpenSSH 8.9 or newer) against it; a
+            name or IP counts through known_hosts (a hashed entry only for an
+            exact name). Narrowing is yours; widening a key a person gave
+            you is the owner's.
 
 Keys made or imported here are agent use only, for good: no one can turn
 them into a file or env delivery. Each signature is in k2 vault audit NAME.

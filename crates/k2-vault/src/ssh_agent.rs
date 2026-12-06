@@ -308,6 +308,151 @@ impl AgentKey {
     }
 }
 
+// ── host bindings (vault-ssh-passport, item 5) ───────────────────────
+
+/// A host pattern as stored: `SHA256:<fp>` (a host key, exact), an IP or
+/// CIDR (`10.0.0.0/8`, `2001:db8::/32`), or a host name glob (`k2e-*`,
+/// lower case; `*` and `?`). Anything else is `bad_host`.
+pub fn normalize_host_pattern(p: &str) -> Result<String> {
+    let p = p.trim();
+    let bad = || VaultError::bad_request("bad_host", format!("not a host pattern: {p} (a name glob like k2e-*, an IP or CIDR, or SHA256:<host key fingerprint>)"));
+    if p.is_empty() || p.len() > 253 {
+        return Err(bad());
+    }
+    if let Some(fp) = p.strip_prefix("SHA256:") {
+        let ok = !fp.is_empty() && fp.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'+' || b == b'/' || b == b'=');
+        return if ok { Ok(format!("SHA256:{}", fp.trim_end_matches('='))) } else { Err(bad()) };
+    }
+    if let Some((ip, bits)) = p.split_once('/') {
+        let ip: std::net::IpAddr = ip.parse().map_err(|_| bad())?;
+        let bits: u8 = bits.parse().map_err(|_| bad())?;
+        let max = if ip.is_ipv4() { 32 } else { 128 };
+        return if bits <= max { Ok(format!("{ip}/{bits}")) } else { Err(bad()) };
+    }
+    if let Ok(ip) = p.parse::<std::net::IpAddr>() {
+        return Ok(ip.to_string());
+    }
+    let lower = p.to_ascii_lowercase();
+    let ok = lower.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'*' | b'?'));
+    if ok && lower.bytes().any(|b| b.is_ascii_alphanumeric()) {
+        Ok(lower)
+    } else {
+        Err(bad())
+    }
+}
+
+/// `*` and `?` glob, as ssh's own host patterns.
+fn glob(p: &[u8], s: &[u8]) -> bool {
+    match (p.first(), s.first()) {
+        (None, None) => true,
+        (Some(b'*'), _) => glob(&p[1..], s) || (!s.is_empty() && glob(p, &s[1..])),
+        (Some(b'?'), Some(_)) => glob(&p[1..], &s[1..]),
+        (Some(a), Some(b)) if a == b => glob(&p[1..], &s[1..]),
+        _ => false,
+    }
+}
+
+fn in_cidr(pat: &str, ip: std::net::IpAddr) -> bool {
+    let Some((net, bits)) = pat.split_once('/') else { return false };
+    let (Ok(net), Ok(bits)) = (net.parse::<std::net::IpAddr>(), bits.parse::<u32>()) else { return false };
+    match (net, ip) {
+        (std::net::IpAddr::V4(n), std::net::IpAddr::V4(i)) => {
+            let mask = if bits == 0 { 0 } else { u32::MAX << (32 - bits.min(32)) };
+            u32::from(n) & mask == u32::from(i) & mask
+        }
+        (std::net::IpAddr::V6(n), std::net::IpAddr::V6(i)) => {
+            let mask = if bits == 0 { 0 } else { u128::MAX << (128 - bits.min(128)) };
+            u128::from(n) & mask == u128::from(i) & mask
+        }
+        _ => false,
+    }
+}
+
+/// Does one stored pattern match the host name `name` (a known_hosts
+/// name, `[host]:port` already taken apart)?
+fn pattern_matches_name(pat: &str, name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    if pat.contains('/') {
+        return name.parse::<std::net::IpAddr>().is_ok_and(|ip| in_cidr(pat, ip));
+    }
+    if let (Ok(a), Ok(b)) = (pat.parse::<std::net::IpAddr>(), name.parse::<std::net::IpAddr>()) {
+        return a == b;
+    }
+    glob(pat.as_bytes(), name.as_bytes())
+}
+
+/// `|1|salt|hash` (HMAC-SHA1 of the host name under the salt): does it
+/// hash `name`?
+fn hashed_name_is(entry: &str, name: &str) -> bool {
+    use hmac::{Hmac, Mac};
+    use base64::Engine as _;
+    let mut parts = entry.trim_start_matches("|1|").splitn(2, '|');
+    let (Some(salt), Some(hash)) = (parts.next(), parts.next()) else { return false };
+    let b64 = base64::engine::general_purpose::STANDARD;
+    let (Ok(salt), Ok(hash)) = (b64.decode(salt), b64.decode(hash)) else { return false };
+    let Ok(mut m) = Hmac::<sha1::Sha1>::new_from_slice(&salt) else { return false };
+    m.update(name.as_bytes());
+    m.verify_slice(&hash).is_ok()
+}
+
+/// The `SHA256:` fingerprint of a known_hosts line's key (base64 blob).
+fn fp_of_b64_blob(b64: &str) -> Option<String> {
+    use base64::Engine as _;
+    let blob = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    PublicKey::from_bytes(&blob).ok().map(|k| k.fingerprint(HashAlg::Sha256).to_string())
+}
+
+/// May a key bound to `patterns` sign for the server whose host key is
+/// `host_fp` (`SHA256:…`, from the client's session bind)? A
+/// `SHA256:` pattern compares the host key itself. Name, IP and CIDR
+/// patterns are checked against the names `known_hosts` (the daemon user's
+/// own, then the system one, as text) gives that host key: a plain name
+/// by the pattern, a hashed name only by a pattern with no wildcard (a
+/// hash can't be globbed). Marker lines (`@revoked`, `@cert-authority`)
+/// and negated names never allow.
+pub fn host_allowed(patterns: &[String], host_fp: &str, known_hosts: &str) -> bool {
+    let fp = host_fp.trim_end_matches('=');
+    if patterns.iter().any(|p| p.strip_prefix("SHA256:").is_some() && p == fp) {
+        return true;
+    }
+    let named: Vec<&String> = patterns.iter().filter(|p| !p.starts_with("SHA256:")).collect();
+    if named.is_empty() {
+        return false;
+    }
+    for line in known_hosts.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('@') {
+            continue;
+        }
+        let mut f = line.split_whitespace();
+        let (Some(names), Some(_kind), Some(blob)) = (f.next(), f.next(), f.next()) else { continue };
+        if fp_of_b64_blob(blob).as_deref().map(|x| x.trim_end_matches('=')) != Some(fp) {
+            continue;
+        }
+        for n in names.split(',') {
+            if n.starts_with('!') {
+                continue;
+            }
+            if n.starts_with("|1|") {
+                if named.iter().any(|p| !p.contains(['*', '?', '/']) && hashed_name_is(n, p)) {
+                    return true;
+                }
+                continue;
+            }
+            // `[host]:port` → host; a known_hosts name that is itself a
+            // pattern is not a name.
+            let host = n.strip_prefix('[').and_then(|r| r.split_once("]:")).map_or(n, |(h, _)| h);
+            if host.contains(['*', '?']) {
+                continue;
+            }
+            if named.iter().any(|p| pattern_matches_name(p, host)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// A public key blob's `.pub` line (with `comment`) and `SHA256:`
 /// fingerprint.
 pub fn public_line_of_blob(blob: &[u8], comment: &str) -> Option<(String, String)> {
@@ -804,5 +949,63 @@ mod tests {
         let mut raw = client::session_bind(&SessionBind { host_key: vec![1], session_id: vec![2], signature: vec![3], forwarding: false });
         *raw.last_mut().expect("byte") = 2;
         assert_eq!(parse_request(&raw), Err(Malformed));
+    }
+}
+
+#[cfg(test)]
+mod host_binding_tests {
+    use super::*;
+    use base64::Engine as _;
+
+    fn host_key() -> (String, String) {
+        let k = AgentKey::parse(testkeys::ed25519().as_bytes()).expect("key");
+        (base64::engine::general_purpose::STANDARD.encode(k.public_blob()), k.fingerprint())
+    }
+
+    fn hashed(name: &str) -> String {
+        use hmac::{Hmac, Mac};
+        let salt = b"0123456789abcdefghij";
+        let mut m = Hmac::<sha1::Sha1>::new_from_slice(salt).expect("hmac");
+        m.update(name.as_bytes());
+        let b = base64::engine::general_purpose::STANDARD;
+        format!("|1|{}|{}", b.encode(salt), b.encode(m.finalize().into_bytes()))
+    }
+
+    fn pats(p: &[&str]) -> Vec<String> {
+        p.iter().map(|x| normalize_host_pattern(x).expect("pattern")).collect()
+    }
+
+    #[test]
+    fn patterns_are_names_ips_cidrs_or_host_key_fingerprints() {
+        assert_eq!(normalize_host_pattern("K2E-*").expect("glob"), "k2e-*");
+        assert_eq!(normalize_host_pattern("40.160.0.0/16").expect("cidr"), "40.160.0.0/16");
+        assert_eq!(normalize_host_pattern("2001:db8::1").expect("ip"), "2001:db8::1");
+        assert_eq!(normalize_host_pattern("SHA256:abc+/=").expect("fp"), "SHA256:abc+/");
+        for bad in ["", "a b", "x;rm", "1.2.3.4/40", "*", "SHA256:", "host,other"] {
+            assert!(normalize_host_pattern(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_bound_key_signs_only_for_hosts_its_patterns_match() {
+        let (blob, fp) = host_key();
+        let (other_blob, other_fp) = host_key();
+        let kh = format!(
+            "# comment\nk2e-03,51.81.155.236 ssh-ed25519 {blob}\n[pool-25]:2222 ssh-ed25519 {other_blob}\n{} ssh-ed25519 {other_blob}\n",
+            hashed("hashed-box")
+        );
+        assert!(host_allowed(&pats(&["k2e-*"]), &fp, &kh), "a name glob");
+        assert!(host_allowed(&pats(&["51.81.0.0/16"]), &fp, &kh), "a CIDR");
+        assert!(host_allowed(&pats(&["51.81.155.236"]), &fp, &kh), "an IP");
+        assert!(!host_allowed(&pats(&["k2e-*"]), &other_fp, &kh), "another host's key");
+        assert!(!host_allowed(&pats(&["k2n*"]), &fp, &kh), "a glob that matches no name of that key");
+        assert!(host_allowed(&pats(&["pool-25"]), &other_fp, &kh), "[host]:port");
+        assert!(host_allowed(&pats(&["hashed-box"]), &other_fp, &kh), "a hashed name, by a literal");
+        assert!(!host_allowed(&pats(&["hashed-*"]), &other_fp, &kh), "a hash can't be globbed");
+        assert!(host_allowed(std::slice::from_ref(&fp), &fp, ""), "a host key fingerprint needs no known_hosts");
+        assert!(!host_allowed(std::slice::from_ref(&fp), &other_fp, &kh));
+        assert!(!host_allowed(&pats(&["k2e-*"]), &fp, ""), "no known_hosts line: no name, no signature");
+        let revoked = format!("@revoked k2e-03 ssh-ed25519 {blob}\n!k2e-03 ssh-ed25519 {blob}\n");
+        assert!(!host_allowed(&pats(&["k2e-*"]), &fp, &revoked), "marker lines and negations never allow");
     }
 }

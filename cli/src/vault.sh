@@ -122,17 +122,18 @@ _vault_ssh_key() {
     [ $# -gt 0 ] && shift
     case "$verb" in
         ""|help) _vault_sub_usage ssh-key; return 0 ;;
-        new|import|list|ls|public) ;;
-        *) echo "usage: k2 vault ssh-key new|import|list|public (k2 vault ssh-key --help)" >&2; exit 2 ;;
+        new|import|list|ls|public|bind) ;;
+        *) echo "usage: k2 vault ssh-key new|import|list|public|bind (k2 vault ssh-key --help)" >&2; exit 2 ;;
     esac
-    local name="" scope="" comment="" from="" remove_file=0 as_json=0 seen=()
+    local name="" scope="" comment="" from="" hosts="" any=0 remove_file=0 as_json=0 seen=()
     while [ $# -gt 0 ]; do
         case "$1" in
             --json) as_json=1; seen+=("$1"); shift ;;
             --remove-file) remove_file=1; seen+=("$1"); shift ;;
-            --comment|--from|--scope)
+            --any) any=1; seen+=("$1"); shift ;;
+            --comment|--from|--scope|--hosts)
                 [ -n "${2:-}" ] || { echo "usage: $1 needs a value" >&2; exit 2; }
-                case "$1" in --comment) comment="$2" ;; --from) from="$2" ;; --scope) scope="$2" ;; esac
+                case "$1" in --comment) comment="$2" ;; --from) from="$2" ;; --scope) scope="$2" ;; --hosts) hosts="$2" ;; esac
                 seen+=("$1"); shift 2 ;;
             --value|--value=*|--secret-value*|--key|--key=*)
                 echo "value_on_argv: a key is never an argument; import reads it from a file (k2 vault ssh-key import NAME --from <file>)" >&2
@@ -149,6 +150,7 @@ _vault_ssh_key() {
         import) takes="--from --remove-file --comment --scope --json" ;;
         list|ls) takes="--json" ;;
         public) takes="--scope --json" ;;
+        bind) takes="--hosts --any --scope --json" ;;
     esac
     local f
     for f in "${seen[@]+"${seen[@]}"}"; do
@@ -171,18 +173,35 @@ keys = v.get("keys") or []
 if not keys:
     print("no ssh keys yet: k2 vault ssh-key new NAME (made in the vault) or import NAME --from <file>")
 else:
-    rows = [("NAME", "FINGERPRINT", "SCOPE", "LAST USE")]
+    rows = [("NAME", "FINGERPRINT", "SCOPE", "HOSTS", "LAST USE")]
     for k in keys:
         sc = k.get("scope") or {}
         scope = sc.get("kind", "") if isinstance(sc, dict) else str(sc)
         lu = k.get("lastUse")
         last = "never" if not lu else "%s by %s%s" % (lu.get("at", ""), lu.get("by", ""), (" at " + lu["host"]) if lu.get("host") else "")
-        rows.append((k.get("name", ""), k.get("fingerprint") or "(public half unreadable)", scope, last))
-    w = [max(len(r[i]) for r in rows) for i in range(3)]
+        h = k.get("hosts")
+        hosts = ",".join(h) if isinstance(h, list) else ("signs for no host (set it again)" if h == "untrusted" else "any")
+        rows.append((k.get("name", ""), k.get("fingerprint") or "(public half unreadable)", scope, hosts, last))
+    w = [max(len(r[i]) for r in rows) for i in range(4)]
     for r in rows:
-        print("  ".join(r[i].ljust(w[i]) for i in range(3)) + "  " + r[3])
+        print("  ".join(r[i].ljust(w[i]) for i in range(4)) + "  " + r[4])
 sock = v.get("agentSocket")
 print("passport agent: %s" % (sock or "not running on this daemon"))'
+            ;;
+        bind)
+            [ -n "$name" ] || { echo "usage: k2 vault ssh-key bind NAME --hosts <pattern>[,<pattern>…] | --any" >&2; exit 2; }
+            if [ "$any" = "1" ] && [ -n "$hosts" ]; then echo "usage: give --hosts or --any, not both" >&2; exit 2; fi
+            if [ "$any" != "1" ] && [ -z "$hosts" ]; then echo "usage: k2 vault ssh-key bind NAME --hosts <pattern>[,<pattern>…] | --any" >&2; exit 2; fi
+            nj="$(python3 -c '
+import json, sys
+print(json.dumps({"name": sys.argv[1], "hosts": [h.strip() for h in sys.argv[2].split(",") if h.strip()]}))' "$name" "$hosts")"
+            _vault_call POST ssh-key/bind "$(_vault_merge "$sj" "$nj")"
+            if [ "$as_json" = "1" ]; then printf '%s\n' "$_SC_BODY"; exit 0; fi
+            printf '%s' "$_SC_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+h = v.get("hosts")
+print("%s: signs %s" % (v.get("name", ""), ("only for " + ", ".join(h)) if isinstance(h, list) else "for any host"))'
             ;;
         public)
             [ -n "$name" ] || { echo "usage: k2 vault ssh-key public NAME [--scope <s>]" >&2; exit 2; }

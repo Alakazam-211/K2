@@ -257,6 +257,17 @@ CREATE TABLE IF NOT EXISTS agent_policy (
     row_mac BLOB NOT NULL
 );
 
+-- vault-ssh-passport (12-06): the hosts an ssh key signs for (empty: any
+-- host). Bound to the audit entry that wrote it, as agent_policy is.
+CREATE TABLE IF NOT EXISTS agent_hosts (
+    secret_id TEXT PRIMARY KEY,
+    hosts TEXT NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    audit_seq INTEGER NOT NULL,
+    row_mac BLOB NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS agent_socket (
     tag TEXT PRIMARY KEY,
     kind TEXT NOT NULL,

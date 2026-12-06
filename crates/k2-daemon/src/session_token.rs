@@ -955,6 +955,7 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         "/cli/vault/ssh-key/import",
         "/cli/vault/ssh-key/list",
         "/cli/vault/ssh-key/public",
+        "/cli/vault/ssh-key/bind",
         "/cli/vault/ssh-config",
         // POST: the handler refuses passports (a person's choice).
         "/cli/vault/ssh-config/set",

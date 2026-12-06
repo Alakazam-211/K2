@@ -71,9 +71,10 @@ rehearse() { # <out file> [env...]: release.sh --dry-run $V in the fixture; prin
 
 # The steps that run only with a switch, which this brand-k2 rehearsal
 # doesn't set: 1.52 (a successor block, K2_SUCCESSOR_JSON), 7.2 (the Intel
-# Mac's app: a brand that ships one, 0.47.0) and 8.65 (the K5 web bundle,
-# K2_WEB_MANIFEST_K5=1). Checked absent from the first run below.
-CONDITIONAL_STEPS="1.52 7.2 8.65"
+# Mac's app: a brand that ships one, 0.47.0), 8.65 (the K5 web bundle,
+# K2_WEB_MANIFEST_K5=1) and 10.8 (K5's own feeds: brand k5 only). Checked
+# absent from the first run below.
+CONDITIONAL_STEPS="1.52 7.2 8.65 10.8"
 # Every step id of a release.sh, in file order: its `k2dry_step <id>` lines
 # and its "# ── Step <id>" headers (the conditional ones left out).
 step_ids() {
@@ -127,7 +128,7 @@ check '[ -s "$TF" ] && python3 -I -c "import json,sys; [json.loads(l) for l in o
 m="$(missing_rows "$ROOT/scripts/release.sh" "$TF" 1 ok || true)"
 check '[ -z "$m" ]' "every numbered step has a timing row, all ok" "missing or not ok: $m"
 check 'q "not [s for s in S if s[\"run\"] == run(1) and s[\"id\"] in \"$CONDITIONAL_STEPS\".split()]"' \
-    "the conditional steps ($CONDITIONAL_STEPS) have no row in a run without their switches" "$(grep -E "\"id\":\"(1\.52|7\.2|8\.65)\"" "$TF" | head -3)"
+    "the conditional steps ($CONDITIONAL_STEPS) have no row in a run without their switches" "$(grep -E "\"id\":\"(1\.52|7\.2|8\.65|10\.8)\"" "$TF" | head -3)"
 check 'q "R[0][\"type\"] == \"run\" and R[0][\"mode\"] == \"dry-run\" and R[0][\"version\"] == \"$V\" and R[0][\"git_sha\"] == \"$("$REAL_GIT" -C "$src" rev-parse HEAD)\" and R[0][\"host\"]"' \
     "the run record: dry-run, the version, the commit, the host" "$(head -1 "$TF")"
 for s in start:node-idle 1.55:approval 4:node-submit 4:app-notarize 4:app-staple 7:dmg-notarize 7:dmg-staple 7.5:vm-smoke \

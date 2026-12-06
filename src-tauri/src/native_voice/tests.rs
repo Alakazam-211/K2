@@ -103,7 +103,8 @@ fn sews_contract_matches_the_plugin_and_the_renderers_copy() {
     let copy = std::fs::read(repo_root().join("src/renderer/lib/voice/sew-native-voice-contract.json")).expect("the renderer's copy");
     assert_eq!(copy, pinned, "the renderer's copy of Sew's contract is stale");
     let f: Value = serde_json::from_slice(&pinned).expect("JSON");
-    for group in ["sew_reasons", "fallbacks", "recording_reasons"] {
+    // Sew 0.11.7 (plugin 0.9.7) adds key_reasons (device_quota_exceeded).
+    for group in ["sew_reasons", "fallbacks", "recording_reasons", "key_reasons"] {
         for r in f["ended"][group].as_array().expect(group) {
             let want = CallState::Ended { reason: r["reason"].as_str().expect("reason").into() };
             assert_eq!(exact::<StateEvent>(&r["payload"]).state, want);

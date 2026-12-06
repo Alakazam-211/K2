@@ -294,7 +294,9 @@ pub const TABLE: &[Row] = &[
     row("mail-send-mode:on", CardOnly, Direct, &[]),
     direct("db-agent-access", &["db.agent-access", "db.agent-access-off"]),
     direct("agents-create-connections", &[]),
-    direct("workspace.remote-instruct", &[]),
+    // The switch's card (0.47.0, the own-workspace lane's
+    // `remote.instruct`): its catalog actions, as the other switch rows.
+    direct("workspace.remote-instruct", &["remote.instruct", "remote.instruct-off"]),
     // ── actions on a managed agent (§3.1) ───────────────────────────
     direct("heartbeat.pause", &[]),
     direct("heartbeat.resume-other", &["heartbeat.resume-other"]),

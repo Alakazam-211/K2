@@ -184,7 +184,9 @@ fn the_writer_table_covers_every_per_agent_writer() {
     }
     for s in SWITCHES.iter() {
         let w = match s.writer {
-            Writer::Access(t) => format!("access:{t}"),
+            // A route toggle's switch (remote_instruct) is its route
+            // writer's row, as `act` names it.
+            Writer::Access(t) => core::writer_for_switch(t),
             Writer::AppCore => "access:app_core".to_string(),
             Writer::Dns => "dns-manage".to_string(),
             Writer::MailManage => "mail-manage".to_string(),

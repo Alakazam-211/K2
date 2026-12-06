@@ -95,7 +95,7 @@ fn the_http_switch_goes_to_the_relay_for_path_b_names() {
     let _db = k2_core::db::scoped_for_test();
     let (st, v) = call(&agent(), true, "/cli/front/http", serde_json::json!({"on": false}));
     assert_eq!((st.as_str(), v["error"]["code"].as_str()), ("403 Forbidden", Some("owner_only")), "{v}");
-    assert!(v["error"]["hint"].as_str().unwrap().contains("k2 front http on|off"), "{v}");
+    assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("{} front http on|off", k2_core::brand::CLI_NAME)), "{v}");
     let (st, _) = call(&Who::Owner, false, "/cli/front/http", serde_json::json!({}));
     assert_eq!(st, "405 Method Not Allowed");
     let (st, _) = call(&Who::Owner, true, "/cli/front/http", serde_json::json!({}));
@@ -214,14 +214,19 @@ fn the_contract_shape_is_stable() {
 fn the_box_name_follows_the_zone() {
     let s = serde_json::json!({"view": {"hash": "h1", "version": 1, "daemon": "0.46.16",
         "box": {"label": "acme", "publicIps": ["203.0.113.7"]}}});
+    // The primary zone is the brand's (.k2.dev in ours, .k5.dev in K5).
+    let z = k2_core::hosts::ZONE_SUFFIX;
+    if k2_core::brand::BRAND_ID == "k2" {
+        assert_eq!(z, ".k2.dev");
+    }
     let k2 = status_text(&s);
-    assert_eq!(k2, status_text_in(&s, ".k2.dev"));
-    assert!(k2.starts_with("firewall view  h1 (v1, 0.46.16)\nbox            acme.k2.dev  (203.0.113.7)\npublic ports\n"), "{k2}");
+    assert_eq!(k2, status_text_in(&s, z));
+    assert!(k2.starts_with(&format!("firewall view  h1 (v1, 0.46.16)\nbox            acme{z}  (203.0.113.7)\npublic ports\n")), "{k2}");
     let partner = status_text_in(&s, ".globex.example");
     assert!(partner.contains("\nbox            acme.globex.example  (203.0.113.7)\n"), "{partner}");
-    assert_eq!(partner.replace("acme.globex.example", "acme.k2.dev"), k2);
+    assert_eq!(partner.replace("acme.globex.example", &format!("acme{z}")), k2);
 
-    assert_eq!(label_in_zone("acme.k2.dev", k2_core::hosts::ZONE_SUFFIX).as_deref(), Some("acme"));
+    assert_eq!(label_in_zone(&format!("acme{z}"), k2_core::hosts::ZONE_SUFFIX).as_deref(), Some("acme"));
     assert_eq!(label_in_zone("acme", k2_core::hosts::ZONE_SUFFIX).as_deref(), Some("acme"));
     assert_eq!(label_in_zone("acme.globex.example", ".globex.example").as_deref(), Some("acme"));
     assert_eq!(label_in_zone("acme.k2.dev", ".globex.example").as_deref(), Some("acme.k2.dev"));
@@ -296,7 +301,7 @@ fn an_agent_never_changes_the_firewall() {
         let (st, v) = call(&agent(), true, path, body);
         assert_eq!(st, "403 Forbidden", "{path}: {v}");
         assert_eq!(v["error"]["code"], "owner_only", "{path}: {v}");
-        assert!(v["error"]["hint"].as_str().unwrap().contains("The owner runs: k2 "), "{path}: {v}");
+        assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("The owner runs: {} ", k2_core::brand::CLI_NAME)), "{path}: {v}");
     }
     let (_, after) = call(&agent(), false, "/cli/firewall/ports", serde_json::json!({}));
     assert_eq!(after["hash"], before["hash"]);
@@ -335,7 +340,7 @@ fn the_upstream_ack_is_the_owners() {
     assert_eq!(v["upstream"]["managedBy"], "k2");
     assert_eq!(v["upstream"]["applied"]["current"], true);
     let (_, s) = call(&Who::Owner, false, "/cli/firewall", serde_json::json!({}));
-    assert!(s["applies"].as_str().unwrap().starts_with("K2 applies"), "{s}");
+    assert!(s["applies"].as_str().unwrap().starts_with(&format!("{} applies", k2_core::brand::PRODUCT_NAME)), "{s}");
 }
 
 #[test]
@@ -411,7 +416,7 @@ fn a_foreign_443_holder_is_named_never_fought() {
     assert_eq!(classify_443(Some(true), false, false, true, vec!["caddy".into()]), Holder443::Foreign { units: vec!["caddy".into()] });
     assert_eq!(classify_443(Some(true), false, false, false, vec![]), Holder443::Foreign { units: vec![] });
     let m = crate::front443::foreign_443_message(&["caddy".into()]);
-    assert!(m.contains("(caddy)") && m.contains("127.0.0.1:9443") && m.contains("k2 front passthrough add"), "{m}");
+    assert!(m.contains("(caddy)") && m.contains("127.0.0.1:9443") && m.contains(&format!("{} front passthrough add", k2_core::brand::CLI_NAME)), "{m}");
 }
 
 /// `k2 front status|enable|disable` (0.46.6 papercut): an agent (and a
@@ -434,7 +439,7 @@ fn front_takes_the_firewalls_people() {
         let v: serde_json::Value = serde_json::from_str(&r.body).expect("json");
         assert_eq!(v["error"]["code"], "owner_only", "{path}: {v}");
         let verb = path.rsplit('/').next().unwrap();
-        assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("The owner runs: k2 front {verb}")), "{path}: {v}");
+        assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("The owner runs: {} front {verb}", k2_core::brand::CLI_NAME)), "{path}: {v}");
 
         let member = Who::Login { username: "m".into(), role: k2_core::connect_users::Role::Member };
         assert_eq!(routes::front_caller(&member, path).expect_err("member").status, "403 Forbidden");

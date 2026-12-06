@@ -163,7 +163,10 @@ fn stall_warning_timing_and_words() {
     assert_eq!(stall_warn_after(240), 120);
     assert_eq!(
         stall_warning_text("ab12cd34ffff", 1560, 1800, false),
-        "[compute] job ab12cd34 has printed nothing for about 26m00s; it ends at 30m00s of silence. A quiet job that is still working: pass --stall-timeout off (or a longer one) next time. k2 compute get ab12cd34"
+        format!(
+            "[compute] job ab12cd34 has printed nothing for about 26m00s; it ends at 30m00s of silence. A quiet job that is still working: pass --stall-timeout off (or a longer one) next time. {} compute get ab12cd34",
+            k2_core::brand::CLI_NAME
+        )
     );
     assert!(stall_warning_text("ab12cd34ffff", 1560, 1800, true).contains("unless it is using CPU"));
 }
@@ -718,7 +721,7 @@ fn node_upgrade_required_names_the_side_and_who_updates_it() {
     let (code, hint) = fetch_artifact(&j, &info, false, Duration::from_secs(5)).expect_err("too old");
     assert_eq!(code, "node_upgrade_required");
     assert!(hint.contains("node 'old-box' runs k2-node 0.40.1"), "{hint}");
-    assert!(hint.contains(&format!("this server runs K2 {}", env!("CARGO_PKG_VERSION"))), "{hint}");
+    assert!(hint.contains(&format!("this server runs {} {}", k2_core::brand::PRODUCT_NAME, env!("CARGO_PKG_VERSION"))), "{hint}");
     assert!(hint.contains("the node needs the update, not this server"), "{hint}");
     assert!(hint.contains("other.example") && hint.contains("owner updates it"), "{hint}");
     test_detach("n-old");

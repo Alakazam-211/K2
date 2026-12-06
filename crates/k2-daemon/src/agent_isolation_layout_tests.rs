@@ -507,7 +507,10 @@ fn status_has_a_terminals_row() {
     let (s, v) = post(&host, Caller::Owner, json!({ "mode": "status" }));
     assert_eq!(s, 200, "{v}");
     assert_eq!((v["terminals"]["state"].as_str(), v["terminals"]["level"].as_str()), (Some("device"), Some("ok")), "{v}");
-    assert_eq!(v["terminals"]["message"], "a fenced agent can't open another session's terminal while K2's server and k2-ptyd are running; terminals it makes itself work");
+    assert_eq!(
+        v["terminals"]["message"],
+        format!("a fenced agent can't open another session's terminal while {}'s server and k2-ptyd are running; terminals it makes itself work", k2_core::brand::PRODUCT_NAME)
+    );
     let host = Stub::new(&[("layout", layout)]);
     let (_, v) = post(&host, Caller::Owner, json!({ "mode": "status" }));
     assert_eq!((v["terminals"]["state"].as_str(), v["terminals"]["level"].as_str()), (Some("shared"), Some("warn")), "{v}");

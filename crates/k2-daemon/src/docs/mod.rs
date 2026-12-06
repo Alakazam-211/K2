@@ -1035,8 +1035,8 @@ mod tests {
         // Kit v0.19.0 reads up to format 8 (the required-features word):
         // a store above it is a newer K2's.
         let m = store_open_error(&k2_mpc_base::store::StoreError::Newer { found: 9 });
-        assert!(m.contains("store format 9; this K2 reads up to 8"), "{m}");
-        assert!(m.contains("can't go back to an older K2"), "{m}");
+        assert!(m.contains(&format!("store format 9; this {} reads up to 8", k2_core::brand::PRODUCT_NAME)), "{m}");
+        assert!(m.contains(&format!("can't go back to an older {}", k2_core::brand::PRODUCT_NAME)), "{m}");
         assert_eq!(k2_mpc_base::store::STORE_FORMAT_READ, 8, "kit v0.19.0 reads up to store format 8");
         // Kit v0.10.0.x reads up to format 6 (structured docs). A store is
         // created at 5 and stamped 6 only by its first structured doc (a
@@ -1057,9 +1057,12 @@ mod tests {
     #[test]
     fn a_store_with_native_engine_documents_says_update_k2() {
         use k2_mpc_base::store::StoreError;
-        let want = "This box's document store was written by a newer K2 (it has native-engine documents, a Beta). \
-                    This K2 can't open it: update K2 to open live documents again. \
-                    Nothing in the store was changed, and the files on disk hold their latest text.";
+        let want = format!(
+            "This box's document store was written by a newer {p} (it has native-engine documents, a Beta). \
+             This {p} can't open it: update {p} to open live documents again. \
+             Nothing in the store was changed, and the files on disk hold their latest text.",
+            p = k2_core::brand::PRODUCT_NAME
+        );
         for e in [StoreError::NativeWithoutEngine, StoreError::UnknownFeatures { found: 8, unknown: 1 << 40 }] {
             assert_eq!(store_open_error(&e), want, "{e:?}");
             let f = OpenFailure::from_store_error(&e);
@@ -1074,7 +1077,7 @@ mod tests {
     fn only_a_newer_k2s_store_drops_the_failed_to_open_wrapper() {
         use k2_mpc_base::store::StoreError;
         let newer = Unavailable::Failed(OpenFailure::from_store_error(&StoreError::Newer { found: 9 })).message();
-        assert!(newer.starts_with("the docs store was written by a newer K2 (store format 9;"), "{newer}");
+        assert!(newer.starts_with(&format!("the docs store was written by a newer {} (store format 9;", k2_core::brand::PRODUCT_NAME)), "{newer}");
         let db = Unavailable::Failed(OpenFailure::from_store_error(&StoreError::Db("disk I/O error".into()))).message();
         assert_eq!(db, "live docs are off: the docs store failed to open (store: disk I/O error)");
     }

@@ -1729,7 +1729,7 @@ mod tests {
         assert_eq!(c.code.as_deref(), Some("native_engine_missing"));
         let m = c.message.as_deref().expect("a message");
         assert!(m.starts_with("this doc is on the native engine (format 1), which this build doesn't have. "), "{m}");
-        assert!(m.contains("update K2 to open it live again"), "{m}");
+        assert!(m.contains(&format!("update {} to open it live again", k2_core::brand::PRODUCT_NAME)), "{m}");
         assert_eq!(c.error.as_ref().expect("the kit's report").id(), "MPC-E169");
     }
 

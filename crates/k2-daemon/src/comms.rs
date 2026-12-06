@@ -197,7 +197,7 @@ mod tests {
         let err = require_local_peer(&a, &b, "beta").expect_err("strangers denied");
         assert_eq!(err.code(), NOT_CONNECTED);
         assert!(
-            err.hint().contains("k2 connections add"),
+            err.hint().contains(&format!("{} connections add", k2_core::brand::CLI_NAME)),
             "hint should teach add: {}",
             err.hint()
         );

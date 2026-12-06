@@ -1957,7 +1957,12 @@ mod tests {
         assert_eq!(full["productName"], k2_core::brand::PRODUCT_NAME);
         assert_eq!(full["cliName"], k2_core::brand::CLI_NAME);
         assert_eq!(full["hostedZones"], serde_json::json!(k2_core::brand::HOSTED_ZONES));
-        assert_eq!(full["hostedZones"], serde_json::json!(["k2.dev"]));
+        // Our two brands' zones, pinned (k2-client brand.rs holds the rule).
+        match k2_core::brand::BRAND_ID {
+            "k2" => assert_eq!(full["hostedZones"], serde_json::json!(["k2.dev"])),
+            "k5" => assert_eq!(full["hostedZones"], serde_json::json!(["k5.dev"])),
+            _ => {}
+        }
         for k in ["productName", "cliName", "hostedZones"] {
             assert!(!raw.contains(k), "compat has no {k}: {raw}");
             assert!(!public.contains(k), "public has no {k}: {public}");

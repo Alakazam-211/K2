@@ -193,12 +193,21 @@ mod tests {
     fn the_note_names_the_node_the_wait_and_both_ways_out() {
         assert_eq!(
             note_text("abcd1234ffff", "mini-1", 960, Some("linux-4")),
-            "[compute] job abcd1234 is pinned to mini-1 and has waited 16m00s there; linux-4 could start it now. k2 compute move abcd1234 --auto lets K2 place it on the first node that can start it; next time, leave the node off and K2 picks one. k2 compute get abcd1234"
+            format!(
+                "[compute] job abcd1234 is pinned to mini-1 and has waited 16m00s there; linux-4 could start it now. {cli} compute move abcd1234 --auto lets {product} place it on the first node that can start it; next time, leave the node off and {product} picks one. {cli} compute get abcd1234",
+                cli = k2_core::brand::CLI_NAME,
+                product = k2_core::brand::PRODUCT_NAME,
+            )
         );
-        assert!(note_text("abcd1234ffff", "mini-1", 960, None).contains("; no other node could start it now either. k2 compute move abcd1234 --auto"));
+        assert!(note_text("abcd1234ffff", "mini-1", 960, None)
+            .contains(&format!("; no other node could start it now either. {} compute move abcd1234 --auto", k2_core::brand::CLI_NAME)));
         assert_eq!(
             words("abcd1234ffff", "mini-1", 900, Some("linux-4")),
-            "pinned to mini-1: waited 15m00s while linux-4 could start it now; k2 compute move abcd1234 --auto lets K2 move it (or leave the node off next time)"
+            format!(
+                "pinned to mini-1: waited 15m00s while linux-4 could start it now; {} compute move abcd1234 --auto lets {} move it (or leave the node off next time)",
+                k2_core::brand::CLI_NAME,
+                k2_core::brand::PRODUCT_NAME,
+            )
         );
     }
 }

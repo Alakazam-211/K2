@@ -336,8 +336,9 @@ mod unix_impl {
                 path.ends_with(format!("{sid}.sock")),
                 "socket file must be <session_id>.sock, got {path:?}",
             );
+            // The home is the brand's (`~/.k2`, or brand k5's `~/.k5`).
             assert!(
-                path.to_string_lossy().contains("/.k2/run/cells/"),
+                path.starts_with(k2_core::paths::k2_home().join("run").join("cells")),
                 "socket must live under ~/.k2/run/cells/, got {path:?}",
             );
         }

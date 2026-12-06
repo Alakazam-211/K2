@@ -622,13 +622,13 @@ mod tests {
         assert_eq!((v["error"]["code"].as_str(), v["error"]["exit"].as_u64()), (Some(CODE), Some(3)), "{v}");
         assert_eq!(v["error"]["hint"], WHY, "{v}");
         assert_eq!(v["error"]["path"], "room.blend", "{v}");
-        assert_eq!(WHY, "K2 can't save .blend edits yet; this file opens read-only.");
+        assert_eq!(WHY, format!("{} can't save .blend edits yet; this file opens read-only.", k2_core::brand::PRODUCT_NAME));
         let place = vec!["object".to_string(), "place".into(), "@obj:1".into(), "--loc".into(), "0,0,1".into()];
         assert!(refused(super::super::routes::TOOL, "room.blend", false, Some(&place)).is_some(), "an edit verb");
         let list = vec!["scene".to_string(), "list".into()];
         assert!(refused(super::super::routes::TOOL, "room.blend", false, Some(&list)).is_none(), "a read verb");
         assert!(refused("/cli/docs/write", "notes.md", true, None).is_none(), "another file");
-        assert_eq!(welcome_fields("room.blend"), vec![("read_only_reason", "K2 can't save .blend edits yet; this file opens read-only.")]);
+        assert_eq!(welcome_fields("room.blend"), vec![("read_only_reason", WHY)]);
         super::super::cores::tests::all_off();
     }
 

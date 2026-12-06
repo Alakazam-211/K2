@@ -356,7 +356,7 @@ fn install_id_is_asked_every_mint_validated_and_missing_is_503() {
     // The client URL file stays 0600 under ~/.k2.
     link::set_client_url("http://127.0.0.1:38472").expect("client url");
     let p = link::path();
-    assert!(p.ends_with(".k2/sew-link.json"));
+    assert_eq!(p, k2_core::paths::k2_home().join("sew-link.json"), "in the brand's home (~/.k2, brand k5's ~/.k5)");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

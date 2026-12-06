@@ -1201,7 +1201,7 @@ mod tests {
         assert!(r["hint"].as_str().expect("hint").contains("restore --version 6 (versions 8, 9 came after it"), "{r}");
         assert_eq!(
             approval_reply(7, json!({}), ApprovalState::Declined, Some(6), &[])["hint"],
-            "declined; to undo it: k2 doc restore --version 6"
+            format!("declined; to undo it: {} doc restore --version 6", k2_core::brand::CLI_NAME)
         );
         assert!(approval_reply(7, json!({}), ApprovalState::Approved, Some(6), &[]).get("hint").is_none());
     }

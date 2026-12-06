@@ -615,7 +615,11 @@ mod tests {
     #[test]
     fn quit_unloads_only_the_menu_bar_helper_plist() {
         let plist = menu_bar_helper_plist(std::path::Path::new("/Users/example"));
-        assert_eq!(plist, PathBuf::from("/Users/example/Library/LaunchAgents/dev.k2.menubar.plist"));
+        // The brand's label: dev.k2.menubar in ours, dev.k5.menubar in K5.
+        assert_eq!(plist, PathBuf::from(format!("/Users/example/Library/LaunchAgents/{MENU_BAR_HELPER_LABEL}.plist")));
+        if k2_core::brand::BRAND_ID == "k2" {
+            assert_eq!(MENU_BAR_HELPER_LABEL, "dev.k2.menubar");
+        }
         assert_eq!(
             menu_bar_unload_args(&plist),
             vec![

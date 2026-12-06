@@ -561,7 +561,7 @@ fn a_server_missing_xvfb_is_not_set_up_and_says_what_to_run() {
     assert_eq!(e, StartError::NotSetUp { missing: vec!["Xvfb"], manual: Some("sudo apt-get update && sudo apt-get install --no-install-recommends xvfb icewm fonts-dejavu-core".into()) });
     let st = r.m.status("virtual");
     assert_eq!(st.wire_state(), "not_set_up");
-    assert_eq!(st.message(), "This server has no screen. K2 can start a desktop on it once three small packages are installed.");
+    assert_eq!(st.message(), format!("This server has no screen. {} can start a desktop on it once three small packages are installed.", k2_core::brand::PRODUCT_NAME));
     assert_eq!(st.virtual_json(None)["setupCard"], vd::SETUP_CARD, "the size goes on the Set up card");
     assert!(vd::SETUP_CARD.contains("about 300 MB") && vd::SETUP_CARD.contains("about 70 MB"));
     assert_eq!(st.virtual_json(None)["hasBrowser"], false);

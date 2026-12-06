@@ -393,8 +393,11 @@ fn a_tray_whose_roster_failed_names_every_part_that_did_not_land() {
     let v = json(&tray_queued_hint("bob", "rosson.k2.dev", &two_file_spec(), queued));
     assert_eq!(
         v["hint"],
-        "2 files: a.md, b.pdf for bob::rosson.k2.dev is not delivered yet: the send step got no delivery after \
-         3 attempts (last error: y). K2 retries it from this server's outbox (next try in about 30 s); don't send it again."
+        format!(
+            "2 files: a.md, b.pdf for bob::rosson.k2.dev is not delivered yet: the send step got no delivery after \
+             3 attempts (last error: y). {} retries it from this server's outbox (next try in about 30 s); don't send it again.",
+            k2_core::brand::PRODUCT_NAME
+        )
     );
     let sent = CliResponse::ok_json(r#"{"status":"sent"}"#.to_string());
     assert_eq!(tray_queued_hint("bob", "h", &two_file_spec(), sent).body, r#"{"status":"sent"}"#);
@@ -562,8 +565,11 @@ fn a_tray_whose_send_is_unknown_says_so() {
     let v = json(&tray_queued_hint("bob", "rosson.k2.dev", &two_file_spec(), unknown));
     assert_eq!(
         v["hint"],
-        "2 files: a.md, b.pdf for bob::rosson.k2.dev may or may not have been delivered: the other server didn't \
-         answer in time on the send step after 1 attempt (last error: y). K2 retries it from this server's outbox \
-         (next try in about 30 s); check with them before sending it again."
+        format!(
+            "2 files: a.md, b.pdf for bob::rosson.k2.dev may or may not have been delivered: the other server didn't \
+             answer in time on the send step after 1 attempt (last error: y). {} retries it from this server's outbox \
+             (next try in about 30 s); check with them before sending it again.",
+            k2_core::brand::PRODUCT_NAME
+        )
     );
 }

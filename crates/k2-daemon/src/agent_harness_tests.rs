@@ -138,7 +138,7 @@ fn an_agent_is_held_not_switched() {
         assert_eq!(v["error"]["workspace"], handle.as_str(), "{v}");
         assert_eq!(v["switched"], false, "{v}");
         let hint = v["error"]["hint"].as_str().expect("hint");
-        assert!(hint.contains(&format!("k2 agent harness {handle} claude")), "the hint names the person's command: {hint}");
+        assert!(hint.contains(&format!("{} agent harness {handle} claude", k2_core::brand::CLI_NAME)), "the hint names the person's command: {hint}");
     }
     // Nothing moved, nothing spawned, no handoff written.
     assert_eq!(pinned(&id), ("grok".to_string(), Some(old)));

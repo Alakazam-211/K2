@@ -189,13 +189,13 @@ mod tests {
     /// nothing and adds nothing.
     #[test]
     fn an_upgrade_from_0462_grandfathers_editors_once_at_boot() {
-        let home = crate::test_support::TempHome::new();
+        let _home = crate::test_support::TempHome::new();
         let _db = k2_core::db::scoped_for_test();
         let _env = k2_core::test_env::lock();
         let was = ga::set_switch(false);
-        let mark = k2_core::paths::k2_home_in(home.path()).join(SWITCH_MARK);
+        let mark = k2_core::paths::k2_home().join(SWITCH_MARK);
         assert!(!mark.exists(), "0.46.2 had no mark");
-        std::fs::create_dir_all(k2_core::paths::k2_home_in(home.path())).expect("k2 home");
+        std::fs::create_dir_all(k2_core::paths::k2_home()).expect("k2 home");
         let f = k2_core::zen::ZenFiles::local();
         f.setup().expect("zen setup");
         let g = f.find_garden("Garden 1").expect("Garden 1").1.id;
@@ -242,7 +242,7 @@ mod tests {
             "cli",
         ))
         .expect("audit line");
-        std::fs::write(k2_core::paths::k2_home_in(home.path()).join("settings.json"), r#"{"defaultAgent":"codex"}"#)
+        std::fs::write(k2_core::paths::k2_home().join("settings.json"), r#"{"defaultAgent":"codex"}"#)
             .expect("0.46.2 settings file");
         assert!(k2_core::app_settings::load().garden_access, "a 0.46.2 file reads on");
 

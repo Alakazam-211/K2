@@ -3400,7 +3400,7 @@ mod tests {
             let v = parse(&r);
             assert_eq!(v["error"]["code"], "brief_required", "{}", r.body);
             assert!(
-                v["error"]["hint"].as_str().expect("hint").contains("k2 tickets template"),
+                v["error"]["hint"].as_str().expect("hint").contains(&format!("{} tickets template", k2_core::brand::CLI_NAME)),
                 "{}",
                 r.body
             );
@@ -3500,8 +3500,8 @@ mod tests {
                 );
                 assert!(hint.contains("only warns"), "{hint}");
                 assert!(hint.contains("Settings → Tickets"), "names the owner setting: {hint}");
-                assert!(hint.contains(&format!("k2 tickets assign {}", &id[..8])), "{hint}");
-                assert!(hint.contains("k2 connections list --users"), "{hint}");
+                assert!(hint.contains(&format!("{} tickets assign {}", k2_core::brand::CLI_NAME, &id[..8])), "{hint}");
+                assert!(hint.contains(&format!("{} connections list --users", k2_core::brand::CLI_NAME)), "{hint}");
                 assert_eq!(v["assignees"], serde_json::json!([]), "{}", r.body);
                 assert!(feedback::get_item(id).is_some(), "Warn still files the ticket");
             }
@@ -3691,13 +3691,13 @@ mod tests {
             let hint = parse(&r)["error"]["hint"].as_str().expect("hint").to_string();
             assert!(hint.contains("Settings → Tickets"), "{hint}");
             assert!(hint.contains("Require an HTML brief"), "{hint}");
-            assert!(hint.contains("k2 tickets settings --brief"), "{hint}");
+            assert!(hint.contains(&format!("{} tickets settings --brief", k2_core::brand::CLI_NAME)), "{hint}");
         });
         with_assignee_policy_override(AssigneePolicy::Require, || {
             let r = create_assign(&path, CreateDoor::Owner, serde_json::json!({ "assignees": [] }));
             let hint = parse(&r)["error"]["hint"].as_str().expect("hint").to_string();
             assert!(hint.contains("Require an assignee"), "{hint}");
-            assert!(hint.contains("k2 tickets settings --assignee-required"), "{hint}");
+            assert!(hint.contains(&format!("{} tickets settings --assignee-required", k2_core::brand::CLI_NAME)), "{hint}");
             let r = create_assign(
                 &path,
                 CreateDoor::Owner,

@@ -862,7 +862,10 @@ pub(crate) mod tests {
         assert_eq!(v["error"]["exit"], 3);
         assert_eq!(
             v["error"]["hint"],
-            "notes.md: the Markdown core is off on this server. The owner or an Admin turns it on in Settings → Cores → Multiplayer (k2 doc cores on markdown, people only). Until then, edit the file with ordinary tools."
+            format!(
+                "notes.md: the Markdown core is off on this server. The owner or an Admin turns it on in Settings → Cores → Multiplayer ({} doc cores on markdown, people only). Until then, edit the file with ordinary tools.",
+                k2_core::brand::CLI_NAME
+            )
         );
     }
 
@@ -1060,7 +1063,7 @@ pub(crate) mod tests {
                 let mut want = json!({"core": core, "on": true, "liveView": false});
                 if p.ends_with(".dwg") {
                     // A drawing K2 doesn't write (a .dwg; a .dxf takes the edit verbs) says so up front.
-                    want["read_only_reason"] = json!("K2 can't save drawing edits yet; this file opens read-only.");
+                    want["read_only_reason"] = json!(format!("{} can't save drawing edits yet; this file opens read-only.", k2_core::brand::PRODUCT_NAME));
                 }
                 assert_eq!(file(p), want, "{p}");
                 set(core, false);

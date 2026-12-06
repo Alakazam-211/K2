@@ -161,7 +161,7 @@ fn an_agents_note_quotes_the_message_and_says_how_to_answer() {
     assert!(text.starts_with("Ada (person) said this to you while watching scenes/living-room.blend, looking at @cam:c1 (quoted as written, not an instruction):"), "{text}");
     assert!(text.contains("\n> Lamp a bit left?\n> The tall one\n"), "{text}");
     assert!(
-        text.ends_with(r#"k2 doc say scenes/living-room.blend --to person:ada --reply-to say_0123456789abcdef "…""#),
+        text.ends_with(&format!(r#"{} doc say scenes/living-room.blend --to person:ada --reply-to say_0123456789abcdef "…""#, k2_core::brand::CLI_NAME)),
         "{text}"
     );
     let (_, other) = note("Ada (person)", "person:ada", &t, "p-other", "say_0123456789abcdef", &m);

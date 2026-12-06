@@ -312,7 +312,11 @@ pub(crate) mod tests {
     #[test]
     fn screen_exe_sits_beside_the_daemon_helper_app() {
         let d = Path::new("/Applications/K2.app/Contents/Helpers/K2 Daemon.app/Contents/MacOS/k2-daemon");
-        assert_eq!(screen_exe_for(d).unwrap(), PathBuf::from("/Applications/K2.app/Contents/Helpers/K2 Screen.app/Contents/MacOS/k2-deskd"));
+        // The brand's Screen app (K2 Screen.app in ours, K5 Screen.app in K5).
+        assert_eq!(
+            screen_exe_for(d).unwrap(),
+            PathBuf::from(format!("/Applications/K2.app/Contents/Helpers/{APP_NAME}/Contents/MacOS/k2-deskd"))
+        );
         assert_eq!(screen_exe_for(Path::new("/usr/local/bin/k2-daemon")), None);
         assert_eq!(screen_exe_for(Path::new("/x/target/debug/k2-daemon")), None);
     }
@@ -320,12 +324,15 @@ pub(crate) mod tests {
     #[test]
     fn plist_has_the_r25_keys_and_escapes_the_path() {
         let x = plist_xml(Path::new("/A&B/K2 Screen.app/Contents/MacOS/k2-deskd"), Path::new("/h/.k2/logs/deskd.log"));
+        // The brand's label and app id (dev.k2.deskd / dev.k2.app in ours).
+        let label = format!("<string>{LAUNCH_AGENT_LABEL}</string>");
+        let app = format!("<string>{APP_BUNDLE_ID}</string>");
         for want in [
-            "<string>dev.k2.deskd</string>",
+            label.as_str(),
             "<key>LimitLoadToSessionType</key>\n    <string>Aqua</string>",
             "<key>ProcessType</key>\n    <string>Interactive</string>",
             "<key>KeepAlive</key>\n    <true/>",
-            "<string>dev.k2.app</string>",
+            app.as_str(),
             "/A&amp;B/K2 Screen.app/Contents/MacOS/k2-deskd",
         ] {
             assert!(x.contains(want), "missing {want:?} in\n{x}");
@@ -389,7 +396,10 @@ pub(crate) mod tests {
         let home = tmp_home("b");
         let fake = Arc::new(FakeLaunchctl::default());
         fake.answers.lock().unwrap().insert("bootstrap".into(), Output { status: 5, stdout: String::new(), stderr: "Bootstrap failed: 5: Input/output error".into() });
-        fake.answers.lock().unwrap().insert("print-disabled".into(), Output { status: 0, stdout: "disabled services = {\n\t\"dev.k2.deskd\" => disabled\n}\n".into(), stderr: String::new() });
+        fake.answers.lock().unwrap().insert(
+            "print-disabled".into(),
+            Output { status: 0, stdout: format!("disabled services = {{\n\t\"{LAUNCH_AGENT_LABEL}\" => disabled\n}}\n"), stderr: String::new() },
+        );
         let a = agent(&home, fake);
         assert_eq!(a.install().unwrap_err(), AgentError::BlockedInLoginItems);
         std::fs::remove_dir_all(&home).unwrap();
@@ -397,9 +407,11 @@ pub(crate) mod tests {
 
     #[test]
     fn print_disabled_parsing() {
-        assert!(listed_disabled("\t\"dev.k2.deskd\" => disabled\n"));
-        assert!(listed_disabled("\t\"dev.k2.deskd\" => true\n"));
-        assert!(!listed_disabled("\t\"dev.k2.deskd\" => enabled\n"));
-        assert!(!listed_disabled("\t\"dev.k2.deskdx\" => disabled\n"));
+        // The brand's label (dev.k2.deskd in ours).
+        let l = LAUNCH_AGENT_LABEL;
+        assert!(listed_disabled(&format!("\t\"{l}\" => disabled\n")));
+        assert!(listed_disabled(&format!("\t\"{l}\" => true\n")));
+        assert!(!listed_disabled(&format!("\t\"{l}\" => enabled\n")));
+        assert!(!listed_disabled(&format!("\t\"{l}x\" => disabled\n")));
     }
 }

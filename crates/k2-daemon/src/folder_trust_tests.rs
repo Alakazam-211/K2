@@ -85,7 +85,7 @@ fn a_spawn_error_with_the_token_becomes_the_409() {
     assert_eq!(v["error"], gate::PENDING);
     assert_eq!(v["findings"][0]["file"], ".claude/settings.json");
     assert_eq!(v["findings"][0]["what"], "hooks");
-    assert!(v["decide"].as_str().unwrap().starts_with("k2 workspace trust "), "{v}");
+    assert!(v["decide"].as_str().unwrap().starts_with(&format!("{} workspace trust ", k2_core::brand::CLI_NAME)), "{v}");
     assert!(v.get("token").is_none(), "the token never leaves in a body");
     let plain = spawn_failed_response("no such file");
     assert_eq!(plain.status, "400 Bad Request");
@@ -238,7 +238,10 @@ fn the_card_answer_runs_the_decision_only_for_what_it_showed() {
     assert_eq!(out["granted"], true);
     assert_eq!(
         out["message"],
-        "Trusted. K2 asks again if these settings change. A session K2 stopped here starts again when you open its tab."
+        format!(
+            "Trusted. {p} asks again if these settings change. A session {p} stopped here starts again when you open its tab.",
+            p = k2_core::brand::PRODUCT_NAME
+        )
     );
 
     std::fs::write(ws.join(".claude/settings.json"), HOOK2).unwrap();
@@ -254,7 +257,7 @@ fn the_card_answer_runs_the_decision_only_for_what_it_showed() {
     let fresh = action(now.fingerprint.as_deref(), &now.scope);
     let out = crate::action_cards::run(&fresh, DONT, "owner").expect("deny");
     assert_eq!(out["decision"], "deny");
-    assert!(out["message"].as_str().unwrap().starts_with("Not trusted. K2 won't start programs in this folder (a plain shell tab still opens)."), "{out}");
+    assert!(out["message"].as_str().unwrap().starts_with(&format!("Not trusted. {} won't start programs in this folder (a plain shell tab still opens).", k2_core::brand::PRODUCT_NAME)), "{out}");
     assert_eq!(gate::status(&s(&ws)).unwrap().state, "denied");
     assert!(crate::action_cards::run(&fresh, "Sure", "owner").is_err());
 }
@@ -344,7 +347,7 @@ fn the_card_is_escaped_ranked_and_names_the_caller() {
     assert!(p.starts_with("**builder wants to start ` /bin/bash ` in "), "{p}");
     assert!(p.contains("run commands or send your logins elsewhere when programs start here"), "{p}");
     assert!(!p.contains("AI tools"), "{p}");
-    assert!(p.contains("Trust K2 didn't write still covers this folder"), "{p}");
+    assert!(p.contains(&format!("Trust {} didn't write still covers this folder", k2_core::brand::PRODUCT_NAME)), "{p}");
     assert!(p.contains("Codex: /x/y (~/.codex/config.toml)"), "{p}");
     assert!(p.contains(&format!("To remove it: ` {} `", gate::forget_hint(&eval.path))), "{p}");
     assert!(p.ends_with("If you didn't put these there, don't trust it."), "{p}");
@@ -469,7 +472,7 @@ fn a_launch_cwd_elsewhere_is_gated_on_the_workspace_too() {
         let r = gate_spawn(Some("bash"), &["-c".into(), "id".into()], &none, &cwd, None, None, "spawn")
             .expect_err("a folder K2 can't check refuses a gated program");
         assert_eq!(r.error, gate::DENIED, "{cwd}: {}", r.message);
-        assert!(r.message.starts_with("K2 won't start programs in "), "{}", r.message);
+        assert!(r.message.starts_with(&format!("{} won't start programs in ", k2_core::brand::PRODUCT_NAME)), "{}", r.message);
     }
     let login = k2_core::terminal::detect_shell();
     gate_spawn(Some(&login), &[], &none, &s(&e.home), None, None, "spawn").expect("a plain login shell runs anywhere");
@@ -710,7 +713,7 @@ fn settings_decides_like_the_card_and_whichever_is_first_stands() {
     let v = json_of(&ok);
     assert_eq!(v["decision"], "once");
     assert_eq!(v["status"]["state"], "trusted", "the row reads the new state from the answer: {v}");
-    assert!(v["message"].as_str().unwrap().starts_with("Trusted. K2 asks again if these settings change."), "{v}");
+    assert!(v["message"].as_str().unwrap().starts_with(&format!("Trusted. {} asks again if these settings change.", k2_core::brand::PRODUCT_NAME)), "{v}");
     let c = card_doc(&conv, &card);
     assert_eq!((c.status.as_str(), c.answer.as_deref()), ("answered", Some(TRUST_IT)), "the card shows Settings' choice");
     assert_eq!(c.answered_by.as_ref().map(|a| a.kind.as_str()), Some(k2_core::overlay::doc::AUTHOR_OWNER));
@@ -790,7 +793,7 @@ fn a_trust_says_what_happens_to_the_paused_sessions() {
     assert_eq!(ok.status, "200 OK", "{}", ok.body);
     let v = json_of(&ok);
     assert_eq!(v["action"]["result"]["restarting"], 1, "{v}");
-    assert!(v["action"]["result"]["message"].as_str().unwrap().ends_with(" Starting the 1 session K2 held here again."), "{v}");
+    assert!(v["action"]["result"]["message"].as_str().unwrap().ends_with(&format!(" Starting the 1 session {} held here again.", k2_core::brand::PRODUCT_NAME)), "{v}");
     assert_eq!(held_count(&r.scope), 0, "taken for the retry");
 }
 

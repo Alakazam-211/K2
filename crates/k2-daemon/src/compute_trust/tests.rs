@@ -858,7 +858,7 @@ fn lane_secrets_end_to_end_between_two_servers() {
     assert_eq!(e.1, tcodes::PERSON_ONLY, "an agent never gives the consent");
     let out = on(&cdb, CLIENT, || approve(&creq));
     let oreq = out["result"]["ownerRequest"].as_str().unwrap().to_string();
-    assert_eq!(out["result"]["consentNext"], json!(format!("k2 compute owners consent {OWNER} on")), "{out}");
+    assert_eq!(out["result"]["consentNext"], json!(format!("{} compute owners consent {OWNER} on", k2_core::brand::CLI_NAME)), "{out}");
     let key_fp = on(&odb, OWNER, || roster_key().unwrap().fingerprint());
     on(&cdb, CLIENT, || {
         let h = k2_core::db::shared();
@@ -1064,7 +1064,7 @@ fn lane_secrets_end_to_end_between_two_servers() {
         // And the next submit too, naming the person's command.
         let e = submit(&name(&ids[0])).unwrap_err();
         assert_eq!(e.code, ci::codes::SECRET_OWNER_NOT_TRUSTED);
-        assert!(e.hint.contains(&format!("k2 compute owners consent {OWNER} on")), "{}", e.hint);
+        assert!(e.hint.contains(&format!("{} compute owners consent {OWNER} on", k2_core::brand::CLI_NAME)), "{}", e.hint);
         // Given again by a person (a confirm bound to the pinned key): the
         // seal works again.
         let tok = token(trust::CONFIRM_TRUST, &format!("consent:{key_fp}"), "owner");

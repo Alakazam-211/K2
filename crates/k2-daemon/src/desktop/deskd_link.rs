@@ -1874,6 +1874,6 @@ mod tests {
     fn state_names_and_messages() {
         assert_eq!(DeskdState::NeedsPermission { screen: false, accessibility: true }.name(), "needs_permission");
         assert_eq!(serde_json::to_value(DeskdState::Ready { backend: "x11".into() }).unwrap(), json!({"state": "ready", "backend": "x11"}));
-        assert_eq!(DeskdState::NeedsApp.message(), "Install the K2 app on this Mac to use Remote desktop.");
+        assert_eq!(DeskdState::NeedsApp.message(), format!("Install the {} app on this Mac to use Remote desktop.", k2_core::brand::PRODUCT_NAME));
     }
 }

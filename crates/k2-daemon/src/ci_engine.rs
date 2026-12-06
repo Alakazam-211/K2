@@ -1434,9 +1434,10 @@ mod tests {
         assert_eq!(
             notes[0].2,
             format!(
-                "[ci] run {} failed · main @ {} · 1 passed, 1 failed, 0 error · tests 1 passed, 1 failed (1 new) · slowest: unit 1m00s · k2 ci status {}",
+                "[ci] run {} failed · main @ {} · 1 passed, 1 failed, 0 error · tests 1 passed, 1 failed (1 new) · slowest: unit 1m00s · {} ci status {}",
                 run_a.short(),
                 &a[..12],
+                k2_core::brand::CLI_NAME,
                 run_a.short()
             )
         );

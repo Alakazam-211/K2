@@ -96,7 +96,7 @@ fn an_agent_proposes_its_own_workspace_and_a_person_approves_with_a_click() {
     assert_eq!(v["proposal"]["options"]["sinceDays"], 30);
     assert!(v["proposal"]["proposedBy"].as_str().expect("by").starts_with(&format!("agent:{}/", f.handle_a)));
     assert_eq!(v["threadNotice"], true, "the human sees one Thread line: {v}");
-    assert!(v["hint"].as_str().expect("hint").contains(&format!("k2 clone approve {id}")));
+    assert!(v["hint"].as_str().expect("hint").contains(&format!("{} clone approve {id}", k2_core::brand::CLI_NAME)));
 
     // The agent lists its own; another agent sees none of it.
     assert_eq!(list(&a, &[])["proposals"].as_array().expect("rows").len(), 1);

@@ -309,7 +309,7 @@ mod tests {
             assert!(refused(tool, rel, false, Some(&argv(&["entity", "list"]))).is_none(), "{rel}: an index read");
             assert_eq!(socket_decline(rel), Some((CODE, WHY)));
         }
-        assert_eq!(WHY, "K2 can't save drawing edits yet; this file opens read-only.");
+        assert_eq!(WHY, format!("{} can't save drawing edits yet; this file opens read-only.", k2_core::brand::PRODUCT_NAME));
         for rel in ["plan.dxf", "a/Site.DWG"] {
             assert_eq!((writer(rel), read_only_reason(rel)), (false, Some(WHY)), "{rel}: read only, said up front");
         }

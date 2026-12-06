@@ -88,7 +88,7 @@ fn an_agent_is_refused_unless_its_own_main_session_has_the_switch_and_nothing_mo
     assert_eq!(v["error"]["code"], NEEDS_PERSON, "{v}");
     assert!(v["error"]["notes"].is_null(), "no card to carry it: {v}");
     let hint = v["error"]["hint"].as_str().expect("hint");
-    assert!(hint.contains(&format!("k2 agent refresh {handle} --notes-file")), "{hint}");
+    assert!(hint.contains(&format!("{} agent refresh {handle} --notes-file", k2_core::brand::CLI_NAME)), "{hint}");
     assert!(hint.contains("Your note was not kept"), "{hint}");
     assert!(hint.contains("Let this agent refresh its pinned chat"), "{hint}");
     assert!(!std::path::Path::new(&path).join(".k2").join("handoffs").exists(), "nothing written");
@@ -293,7 +293,7 @@ async fn swap_canonical_on_its_own_workspace_by_name_is_allowed_as_by_path() {
         assert!(v["handoffPath"].as_str().expect("handoff").starts_with(&path), "{v}");
     }
 
-    let audit = std::fs::read_to_string(k2_core::paths::k2_home_in(home.path()).join("auth-audit.jsonl")).expect("audit");
+    let audit = std::fs::read_to_string(k2_core::paths::k2_home().join("auth-audit.jsonl")).expect("audit");
     let swaps = audit.lines().filter(|l| l.contains("\"event\":\"canonical-swap\"") && l.contains("\"outcome\":\"swapped:grok\"")).count();
     assert_eq!(swaps, 2, "both are audited: {audit}");
 

@@ -319,7 +319,7 @@ mod tests {
         assert!(tick(&p, &mut seen).is_empty(), "first poll only primes");
         let t = thread_bodies(&id);
         assert_eq!(t.len(), 1, "collection starts; the latest line then is history: {t:?}");
-        assert!(t[0].starts_with("K2 started collecting Grok's messages here on "), "{t:?}");
+        assert!(t[0].starts_with(&format!("{} started collecting Grok's messages here on ", k2_core::brand::PRODUCT_NAME)), "{t:?}");
 
         // A new latest line → collected, and clients hear about it.
         gw.set(|s| {

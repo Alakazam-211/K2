@@ -662,7 +662,7 @@ mod tests {
             assert!(r.status.starts_with("400"), "{argv:?}: {}", r.body);
         }
         let r = split_verb(&s(&["draw", "header", "--version", "3"]), BlobKind::Dxf).expect_err("K2 sets the version");
-        assert!(r.body.contains("K2 sets it"), "{}", r.body);
+        assert!(r.body.contains(&format!("{} sets it", k2_core::brand::PRODUCT_NAME)), "{}", r.body);
     }
 
     /// A pack refusal keeps its name, id and exit; the status follows it.

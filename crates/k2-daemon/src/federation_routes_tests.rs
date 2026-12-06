@@ -3531,7 +3531,7 @@ async fn a7_gone_workspace_is_never_rebound_by_name() {
             let v: serde_json::Value = serde_json::from_str(&resp.body).unwrap();
             let hint = v["error"]["hint"].as_str().unwrap();
             assert!(hint.contains("no longer on"), "{hint}");
-            assert!(hint.contains("k2 connections add"), "{hint}");
+            assert!(hint.contains(&format!("{} connections add", k2_core::brand::CLI_NAME)), "{hint}");
         }
         assert_eq!(
             delivered.load(std::sync::atomic::Ordering::SeqCst),

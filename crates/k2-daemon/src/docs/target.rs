@@ -962,12 +962,17 @@ mod tests {
                 std::fs::write(&p, b"x").expect("write");
                 p
             };
-            for rel in [".k2/daemon.token", ".k2/db.sqlite", ".k2/certs/box.key", ".k2/agent/work/page.html"] {
+            // The daemon's own folder by the brand's name (`.k2`; brand k5's
+            // `.k5` on a fresh computer): the home k2_home() answers.
+            let dot = k2_core::paths::k2_home().file_name().expect("the home's name").to_string_lossy().into_owned();
+            for rest in ["daemon.token", "db.sqlite", "certs/box.key", "agent/work/page.html"] {
+                let rel = format!("{dot}/{rest}");
+                let rel = rel.as_str();
                 let f = w(rel);
                 let r = deny(rel, &f, &f).expect_err(rel);
                 assert_eq!(r.code, "protected", "{rel}: {r:?}");
             }
-            let inner = home.join(".k2/agents/helper");
+            let inner = home.join(&dot).join("agents/helper");
             let page = inner.join(".k2/agent/work/page.html");
             std::fs::create_dir_all(page.parent().expect("parent")).expect("mkdir");
             std::fs::write(&page, b"<p>hi</p>\n").expect("page");

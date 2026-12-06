@@ -494,7 +494,7 @@ mod tests {
         assert_eq!(v["restartNeeded"], true);
         assert_eq!(
             v["restart"],
-            "k2 daemon restart from a root shell (or: sudo systemctl restart k2-daemon.service)"
+            format!("{} daemon restart from a root shell (or: sudo systemctl restart k2-daemon.service)", k2_core::brand::CLI_NAME)
         );
         let why = v["why"].as_str().expect("a why for the restart");
         assert!(why.contains("RuntimeDirectory=k2"), "{why}");
@@ -575,7 +575,7 @@ mod tests {
         let v = converge_value(&Converge::Stale, true, "k2-daemon.service", "system");
         assert_eq!(v["result"], "stale");
         let reason = v["reason"].as_str().expect("reason");
-        assert!(reason.contains("k2 root-helper update"), "{reason}");
+        assert!(reason.contains(&format!("{} root-helper update", k2_core::brand::CLI_NAME)), "{reason}");
         assert!(
             v.get("restartNeeded").is_none(),
             "no restart advice before it is written"
@@ -586,7 +586,7 @@ mod tests {
     fn a_user_unit_restart_hint_needs_no_root() {
         assert_eq!(
             restart_hint("k2.service", "user"),
-            "k2 daemon restart (or: systemctl --user restart k2.service)"
+            format!("{} daemon restart (or: systemctl --user restart k2.service)", k2_core::brand::CLI_NAME)
         );
     }
 }

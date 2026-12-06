@@ -177,7 +177,7 @@ fn show_on_lists_with_tag_status_and_reads_the_collected_thread() {
     assert!(t["messages"][0]["text"]
         .as_str()
         .expect("text")
-        .starts_with("K2 started collecting Cortana's messages here on "));
+        .starts_with(&format!("{} started collecting Cortana's messages here on ", k2_core::brand::PRODUCT_NAME)));
     assert!(!t.to_string().contains("Can you check the build?"), "old history is not shown: {t}");
     let since = t["nextSince"].as_i64().expect("nextSince");
     assert_eq!(since, 1);

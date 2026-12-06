@@ -514,7 +514,7 @@ fn sending_env_files_needs_the_clone_carry_confirm() {
         let (code, p) = route(PLAN, owner(), json!({ "project_path": s.path, "send_env_files": true }));
         assert_eq!(code, 200, "{p}");
         assert!(p["envFiles"].as_array().expect("files").iter().any(|f| f == ".env"), "{p}");
-        assert!(p["envFilesHint"].as_str().expect("hint").contains("k2 vault import"), "{p}");
+        assert!(p["envFilesHint"].as_str().expect("hint").contains(&format!("{} vault import", k2_core::brand::CLI_NAME)), "{p}");
         let sid = p["confirm"]["secretId"].as_str().expect("sid");
         assert!(p["confirm"]["reason"].as_str().expect("reason").contains(".env files"), "{p}");
         let mut b = body.clone();

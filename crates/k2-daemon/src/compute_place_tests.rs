@@ -249,7 +249,7 @@ fn no_gpu_node_when_no_visible_node_has_a_gpu() {
     r.gpu_needs_grant = vec!["k2n-gpu".into()];
     let (code, status, hint, node) = gpu_refusal(&w, &r, "builder").expect("refused");
     assert_eq!((code, status, node.as_deref()), (codes::GPU_NEEDS_GRANT, 403, Some("k2n-gpu")));
-    assert!(hint.contains("k2 compute grant k2n-gpu --workspace builder --gpu"), "{hint}");
+    assert!(hint.contains(&format!("{} compute grant k2n-gpu --workspace builder --gpu", k2_core::brand::CLI_NAME)), "{hint}");
     // Nodes left, or no GPU ask: no GPU refusal.
     r.cands.push(gpu_cand("gpu"));
     assert_eq!(gpu_refusal(&w, &r, "builder"), None);
@@ -1517,7 +1517,7 @@ fn userns_places_only_on_owned_granted_nodes_that_offer_it() {
     assert!(e.hint.contains("--userns is only for the node owner's own server: this server is a tenant of rig7, so its jobs can't make user namespaces there"), "{}", e.hint);
     let e = named_refusal(skip::USERNS_NOT_GRANTED, "rig7", "builder", false);
     assert_eq!((e.code, e.status), (codes::USERNS_NOT_GRANTED, 403));
-    assert!(e.hint.contains("k2 compute grant rig7 --workspace builder --userns"), "{}", e.hint);
+    assert!(e.hint.contains(&format!("{} compute grant rig7 --workspace builder --userns", k2_core::brand::CLI_NAME)), "{}", e.hint);
     let e = named_refusal(skip::USERNS_NEEDS_UPDATE, "rig7", "builder", false);
     assert_eq!((e.code, e.status), (codes::USERNS_NEEDS_UPDATE, 409));
     assert!(e.hint.contains("'rig7' can't") && e.hint.contains("0.46.18"), "{}", e.hint);
@@ -1536,7 +1536,7 @@ fn userns_places_only_on_owned_granted_nodes_that_offer_it() {
     r.userns_not_granted = vec!["mine".into()];
     let (code, status, hint, node) = auto_refusal(&w, &r, "builder").expect("refused");
     assert_eq!((code, status, node.as_deref()), (codes::USERNS_NOT_GRANTED, 403, Some("mine")));
-    assert!(hint.contains("k2 compute grant mine --workspace builder --userns"), "{hint}");
+    assert!(hint.contains(&format!("{} compute grant mine --workspace builder --userns", k2_core::brand::CLI_NAME)), "{hint}");
     assert_eq!(auto_refusal(&plain, &r, "builder"), None, "no ask: the usual no_node_fits");
     assert_eq!(crate::compute_job_network::auto_refusal(&w, &r, "builder").map(|x| x.0), Some(codes::USERNS_NOT_GRANTED), "the run route's refusal");
     r.cands.push(c.clone());
@@ -1594,7 +1594,7 @@ fn no_addr_filter_needs_userns_network_none_its_feature_and_grant() {
     p.no_addr_filter = true;
     assert!(Want::of_job(&JobRow::default(), &p).no_addr_filter, "a move keeps it");
     let e = named_refusal(skip::USERNS_NOT_GRANTED, "rig7", "builder", true);
-    assert!(e.hint.contains("k2 compute grant rig7 --workspace builder --userns --no-addr-filter"), "{}", e.hint);
+    assert!(e.hint.contains(&format!("{} compute grant rig7 --workspace builder --userns --no-addr-filter", k2_core::brand::CLI_NAME)), "{}", e.hint);
     let e = named_refusal(skip::USERNS_NEEDS_UPDATE, "rig7", "builder", true);
     assert!(e.hint.starts_with("--no-addr-filter: 'rig7' can't"), "{}", e.hint);
     assert!(skip_words(skip::USERNS_NEEDS_UPDATE, 1, &w).contains("--no-addr-filter"));

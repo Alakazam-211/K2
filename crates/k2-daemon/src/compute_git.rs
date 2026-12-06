@@ -714,7 +714,7 @@ mod tests {
         assert_eq!(nodes_in(&json!({})), vec!["*"], "no nodes = every owned node");
         assert_eq!(repos_in(&json!({"github": "gitlab.com/acme/app"})).expect_err("gitlab").code, BAD_REPO);
         assert_eq!(repos_in(&json!({"github": 3})).expect_err("number").code, BAD_REPO);
-        assert_eq!(relay_hint(Some("https://github.com/Acme/App.git")), ". For a private GitHub repo, let the node fetch it itself: k2 compute git-access grant --github acme/app (a person)");
+        assert_eq!(relay_hint(Some("https://github.com/Acme/App.git")), format!(". For a private GitHub repo, let the node fetch it itself: {} compute git-access grant --github acme/app (a person)", k2_core::brand::CLI_NAME));
         assert_eq!(relay_hint(Some("https://example.com/a/b")), "");
         assert_eq!(relay_hint(None), "");
     }

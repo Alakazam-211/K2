@@ -234,7 +234,7 @@ fn a_request_posts_a_generic_card_pushes_the_phone_and_keeps_the_bytes_exactly()
 
     let doc = serde_json::to_value(overlay::get_thread_doc(&ws.conv, &card_id).expect("read").expect("card doc")).expect("json");
     assert_eq!(doc["kind"], "approval", "{doc}");
-    assert_eq!(doc["body"], "Approval requested: open K2 to read it", "generic words only (SA-15)");
+    assert_eq!(doc["body"], format!("Approval requested: open {} to read it", k2_core::brand::PRODUCT_NAME), "generic words only (SA-15)");
     assert_eq!(doc["approval"]["requestId"], id);
     assert_eq!(doc["approval"]["status"], "waiting");
     assert_eq!(doc["approval"]["requestedBy"], ws.handle);
@@ -246,7 +246,7 @@ fn a_request_posts_a_generic_card_pushes_the_phone_and_keeps_the_bytes_exactly()
         .collect();
     assert_eq!(pushed.len(), 1, "one push to the asked person");
     let e = &pushed[0];
-    assert_eq!(e.body(), "Approval requested: open K2 to read it");
+    assert_eq!(e.body(), format!("Approval requested: open {} to read it", k2_core::brand::PRODUCT_NAME));
     assert_eq!(e.data().get("approval"), Some("1"));
 
     // The person's device gets the bytes exactly as sent.

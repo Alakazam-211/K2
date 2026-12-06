@@ -1463,7 +1463,9 @@ mod tests {
         assert_eq!(
             r.body,
             concat!(
-                "Setup: 0 of 7 done\n  [ ] Install developer tools (The Apple tools include git, which workspaces need: k2 git-tools install)\n  [ ] Sign in to an AI tool\n  [ ] Agent reports: not answered, so agents send none. Answer: ",
+                "Setup: 0 of 7 done\n  [ ] Install developer tools (The Apple tools include git, which workspaces need: ",
+                k2_core::cli_name!(),
+                " git-tools install)\n  [ ] Sign in to an AI tool\n  [ ] Agent reports: not answered, so agents send none. Answer: ",
                 k2_core::cli_name!(),
                 " setup agent-reports --agents off|cli|all\n  [ ] Make your first agent\n  [ ] Link your subdomain\n  [ ] Connect your phone (Away from home, your phone needs your subdomain first.)\n  [ ] Make your own sign-in\nThe app does not show setup lists on this server yet.\n"
             )

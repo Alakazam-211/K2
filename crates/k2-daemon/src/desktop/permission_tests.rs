@@ -371,5 +371,5 @@ fn asked_round_trips_on_disk() {
     assert_eq!(read_asked(), Asked::default(), "never asked");
     write_asked(Asked { screen: true, accessibility: false }).expect("write");
     assert_eq!(read_asked(), Asked { screen: true, accessibility: false });
-    assert!(asked_path().ends_with(".k2/desktop-permission.json"));
+    assert_eq!(asked_path(), k2_core::paths::k2_home().join("desktop-permission.json"), "in the brand's home");
 }

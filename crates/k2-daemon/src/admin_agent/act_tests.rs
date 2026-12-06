@@ -422,7 +422,7 @@ fn hire_makes_an_agent_with_no_switches_inside_the_guards() {
     let inside = std::path::Path::new(&w.kes_path).join("helper").to_string_lossy().to_string();
     let (s, v) = act_as(super::hire, &w.me, json!({ "dir": inside, "why": "a helper", "source": "person" }));
     assert_eq!((s, code(&v)), (409, "admin_hire_nested"), "{v}");
-    let dir = w._e.home.path().join("k2-agents").join("hired-one").to_string_lossy().to_string();
+    let dir = w._e.home.path().join(k2_core::hire::root::DEFAULT_ROOT_DIR).join("hired-one").to_string_lossy().to_string();
     let (s, v) = act_as(super::hire, &w.me, json!({ "dir": dir, "why": "a helper" }));
     assert_eq!((s, code(&v)), (400, code::SOURCE_REQUIRED), "{v}");
     let (s, v) = act_as(super::hire, &w.me, json!({ "dir": "relative/path", "why": "x", "source": "person" }));
@@ -537,7 +537,7 @@ fn hire_is_refused_until_a_fenced_hirers_hires_are_fenced() {
     let w = world();
     provenance::set_for_tests(w.me.session_id(), Input::Person { msg: "m1".into() });
     let _hire = core::prereqs::forced_hire::set(false);
-    let dir = w._e.home.path().join("k2-agents").join("not-yet").to_string_lossy().to_string();
+    let dir = w._e.home.path().join(k2_core::hire::root::DEFAULT_ROOT_DIR).join("not-yet").to_string_lossy().to_string();
     let before = records(&w.me).len();
     let (s, v) = act_as(super::hire, &w.me, json!({ "dir": dir, "why": "a helper", "source": "person" }));
     assert_eq!((s, code(&v)), (409, codes::HIRE_NOT_YET), "{v}");

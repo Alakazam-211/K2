@@ -282,7 +282,7 @@ mod tests {
         let edit = ClientFrame::Edit { op: 4, root: "source".into(), base: 1, hunks: vec![], group: None };
         let r = refuse(&edit).expect("refused").to_json();
         assert!(r.starts_with(r#"{"type":"refused","op":4,"error":{"id":"MPC-E113""#), "{r}");
-        assert!(r.contains("k2 doc"), "{r}");
+        assert!(r.contains(&format!("{} doc", k2_core::brand::CLI_NAME)), "{r}");
         let r = refuse(&ClientFrame::Cursor { root: "source".into(), version: 1, anchor: 0, head: 0 }).expect("refused").to_json();
         assert!(r.starts_with(r#"{"type":"error","error":{"id":"MPC-E113""#), "{r}");
         for ok in [
@@ -314,7 +314,7 @@ mod tests {
         }
         assert!(!root_ok_for(Tier::Timeline, Some("slides")) && !root_ok_for(Tier::Scene, Some("tracks")));
         let r = refuse(&ClientFrame::Snapshot { op: 2 }).expect("refused").to_json();
-        assert!(r.contains("timeline or scene") && r.contains("k2 doc"), "{r}");
+        assert!(r.contains("timeline or scene") && r.contains(&format!("{} doc", k2_core::brand::CLI_NAME)), "{r}");
     }
 
     #[test]

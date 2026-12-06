@@ -1777,7 +1777,7 @@ mod tests {
         for answer in [CARD_SHOW_LINK, CARD_SEND] {
             let v = run_card(&params, answer, "owner").expect(answer);
             let m = v["message"].as_str().unwrap();
-            assert!(m.contains("k2 app user reset tina --code") && !m.contains("k2inv_"), "{m}");
+            assert!(m.contains(&format!("{} app user reset tina --code", k2_core::brand::CLI_NAME)) && !m.contains("k2inv_"), "{m}");
         }
         let m = run_card(&params, CARD_OTHER_EMAIL, "owner").unwrap()["message"].as_str().unwrap().to_string();
         assert!(m.contains("--to <email> --from"), "{m}");

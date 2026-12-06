@@ -2869,7 +2869,7 @@ mod tests {
         let e = error_of(&unaccepted);
         assert_eq!(e["code"], json!("update_unaccepted"));
         assert_eq!(e["exit"], json!(3));
-        assert_eq!(e["hint"], json!("that update holds content K2 doesn't accept: nothing was applied"));
+        assert_eq!(e["hint"], json!(format!("that update holds content {} doesn't accept: nothing was applied", k2_core::brand::PRODUCT_NAME)));
 
         let quarantined = session_error(&SessionError::Doc(DocError::Quarantined));
         assert_eq!(quarantined.status, "423 Locked");
@@ -2942,7 +2942,7 @@ mod tests {
         assert_eq!(v["stdout"], json!(""));
         assert_eq!(
             v["stderr"],
-            json!("k2 doc cell: two columns are called city (MPC-E170)\n  @k:c2 (#2)\n  @k:c5")
+            json!(format!("{} doc cell: two columns are called city (MPC-E170)\n  @k:c2 (#2)\n  @k:c5", k2_core::brand::CLI_NAME))
         );
         assert_eq!(v["error"]["id"], json!("MPC-E170"));
         assert_eq!(v["error"]["exit"], json!(2));

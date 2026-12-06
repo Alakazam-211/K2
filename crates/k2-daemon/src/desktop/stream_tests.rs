@@ -349,10 +349,11 @@ fn the_engine_tick_is_five_seconds_and_s8_limits_are_the_prds() {
 #[test]
 fn the_banner_says_who_watches_and_who_drives() {
     assert_eq!(banner_text(&[]), None);
-    assert_eq!(banner_text(&[("olive".into(), Mode::Control)]).as_deref(), Some("olive is controlling this screen through K2"));
+    let product = k2_core::brand::PRODUCT_NAME;
+    assert_eq!(banner_text(&[("olive".into(), Mode::Control)]), Some(format!("olive is controlling this screen through {product}")));
     assert_eq!(
-        banner_text(&[("olive".into(), Mode::Control), ("mel".into(), Mode::View), ("ann".into(), Mode::View)]).as_deref(),
-        Some("olive is controlling and ann, mel are viewing this screen through K2")
+        banner_text(&[("olive".into(), Mode::Control), ("mel".into(), Mode::View), ("ann".into(), Mode::View)]),
+        Some(format!("olive is controlling and ann, mel are viewing this screen through {product}"))
     );
 }
 

@@ -123,8 +123,10 @@ describe('the renderer module', () => {
   it('brand/xy\'s overlay and shell values name its own company and site', () => {
     const overlay = JSON.parse(run(['tauri', '--brand', 'brand/xy']))
     // brand/xy is a no-bash brand (cli.no_bash), so its bundle also restates the app's resources
-    // without the shell CLI; the no-bash tests below pin that list.
-    const { resources, ...named } = overlay.bundle
+    // without the shell CLI; the no-bash tests below pin that list. Its
+    // stand-in icons (look.icons) are pinned by the app icon tests below.
+    const { resources, icon, ...named } = overlay.bundle
+    expect(icon).toContain('../brand/xy/assets/icons/icon.icns')
     expect(named).toEqual({
       shortDescription: 'AI workspace orchestration by Globex Corporation',
       longDescription:
@@ -345,6 +347,57 @@ describe('the packaging values', () => {
     expect(k2).not.toHaveProperty('build')
     // The JS rule's brand is the Rust rule's (k2_brand::bridge::SERVE_BRAND).
     expect(readFileSync(join(ROOT, 'crates/k2-brand/src/lib.rs'), 'utf8')).toContain('pub const SERVE_BRAND: &str = "k2";')
+  })
+
+  // [look] icons: the app's icons (tauri's bundle.icon) from the brand's
+  // folder; left out, the app's own (src-tauri/icons) and no key at all.
+  it('a brand with [look] icons gets bundle.icon from its folder: the base list\'s names plus icon.ico; brand k2 gets none', () => {
+    const conf = JSON.parse(readFileSync(join(ROOT, 'src-tauri/tauri.conf.json'), 'utf8'))
+    const names = (conf.bundle.icon as string[]).map((p) => p.replace(/^icons\//, ''))
+    expect(names).not.toContain('icon.ico')
+    const k5 = JSON.parse(run(['tauri', '--brand', 'brand/k5']))
+    expect(k5.bundle.icon).toEqual([...names, 'icon.ico'].map((n) => `../brand/k5/icons/${n}`))
+    const xy = JSON.parse(run(['tauri', '--brand', join(ROOT, 'brand/xy')]))
+    expect(xy.bundle.icon).toEqual([...names, 'icon.ico'].map((n) => `../brand/xy/assets/icons/${n}`))
+    expect(JSON.parse(run(['tauri'])).bundle).not.toHaveProperty('icon')
+    expect(JSON.parse(run(['tauri', '--brand', 'brand/k5-preview'])).bundle).not.toHaveProperty('icon')
+    expect(JSON.parse(run(['tauri', '--brand', brandFolder('icons-none', GOOD)])).bundle).not.toHaveProperty('icon')
+  })
+
+  it('the helpers\' .icns is the brand\'s own, else src-tauri/icons/icon.icns', () => {
+    expect(run(['icns'])).toBe(`${join(ROOT, 'src-tauri/icons/icon.icns')}\n`)
+    expect(run(['icns', '--brand', 'brand/k5'])).toBe(`${join(ROOT, 'brand/k5/icons/icon.icns')}\n`)
+    expect(run(['icns'], { K2_BRAND_DIR: 'brand/k5' })).toBe(`${join(ROOT, 'brand/k5/icons/icon.icns')}\n`)
+  })
+
+  it('a brand\'s icons folder that is missing, short of a file or holding a wrong one is refused', () => {
+    const withIcons = GOOD.replace('[package]', '[look]\nicons = "icons"\n[package]')
+    const icons = (name: string) => {
+      const dir = brandFolder(name, withIcons)
+      mkdirSync(join(dir, 'icons'))
+      for (const f of readdirSync(join(ROOT, 'brand/xy/assets/icons'))) {
+        writeFileSync(join(dir, 'icons', f), readFileSync(join(ROOT, 'brand/xy/assets/icons', f)))
+      }
+      return dir
+    }
+    const whole = icons('icons-whole')
+    expect(JSON.parse(run(['tauri', '--brand', whole])).bundle.icon).toHaveLength(8)
+    expect(refused(['tauri', '--brand', brandFolder('icons-gone', withIcons)])).toContain(
+      'look.icons "icons" is not a folder in the brand folder',
+    )
+    const short = icons('icons-short')
+    rmSync(join(short, 'icons', 'icon.ico'))
+    expect(refused(['tauri', '--brand', short])).toContain('look.icons icons/icon.ico is not a file')
+    expect(refused(['icns', '--brand', short])).toContain('look.icons icons/icon.ico is not a file')
+    const wrong = icons('icons-wrong')
+    writeFileSync(join(wrong, 'icons', '128x128@2x.png'), readFileSync(join(ROOT, 'brand/xy/assets/icons/128x128.png')))
+    expect(refused(['tauri', '--brand', wrong])).toContain('look.icons icons/128x128@2x.png is 128x128, not 256x256')
+    const notIcns = icons('icons-not-icns')
+    writeFileSync(join(notIcns, 'icons', 'icon.icns'), readFileSync(join(ROOT, 'brand/xy/assets/icons/icon.png')))
+    expect(refused(['tauri', '--brand', notIcns])).toContain('look.icons icons/icon.icns is not an .icns file')
+    expect(refused(['tauri', '--brand', brandFolder('icons-up', GOOD.replace('[package]', '[look]\nicons = "../icons"\n[package]'))])).toContain(
+      'look.icons "../icons" must be a path inside the brand folder',
+    )
   })
 
   it('the shell values say whether the build carries the shell CLI', () => {

@@ -31,9 +31,16 @@
 //       bundle.resources without the shell CLI (cli/k2, cli/k2so). Any
 //       other brand but k2 gets bundle.resources with its own copy of the
 //       shell CLI at the script's place (build-cli.sh --brand, which its
-//       build commands run first). For brand/k2 it changes nothing: that
+//       build commands run first). A brand with [look] icons gets
+//       bundle.icon: the files tauri.conf.json's bundle.icon names (and
+//       icon.ico, the Windows program's icon) from its icons folder, each
+//       checked (brandAppIcons). For brand/k2 it changes nothing: that
 //       file already holds the same values, and
 //       src/renderer/lib/brand-values.test.ts fails when they drift.
+//   node scripts/brand-values.mjs icns
+//       print the .icns the Mac helper apps (K5 Daemon.app, K5 Screen.app)
+//       carry: the brand's own ([look] icons, checked as tauri's are), else
+//       src-tauri/icons/icon.icns; an absolute path.
 //   node scripts/brand-values.mjs web-loader --out DIR
 //       write the web loader (web/loader/index.html and loader.js) to DIR
 //       with the brand's product name in its title and messages
@@ -414,6 +421,16 @@ function faviconsField(file, dir, doc) {
   return { path: v, files }
 }
 
+/** [look] icons: the folder of the app's icons, from the brand folder
+ *  (crates/k2-brand look.icons; scripts/brand/lint.py's rule: no . or ..
+ *  part), or null: the app's own (src-tauri/icons). Only the path is read
+ *  here: the files are checked where a build takes them (brandAppIcons),
+ *  so a brand file that names its folder ahead of the art still reads. */
+function iconsField(file, dir, doc) {
+  const v = own(file, doc, 'look', 'icons', checkInside)
+  return v === null ? null : { path: v, dir: join(dir, v) }
+}
+
 function checkEmail(file, field, v) {
   if (!/^[A-Za-z0-9._+-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]+$/.test(v)) fail(file, `${field} "${v}" must be an email address: <name>@<domain>`)
 }
@@ -532,8 +549,9 @@ export function readBrand(dir) {
   // out, the renderer shows its own).
   const mark = markField(file, dir, doc)
   const favicons = faviconsField(file, dir, doc)
+  const icons = iconsField(file, dir, doc)
   const { dashboard, connect, relay, serverAgentName, terms, privacy } = rendererHostFields(file, doc, base, ours)
-  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, labelZone, appZone, nameservers, edgeKeys, appUpdates, accountDb, accountDbAnonKey, mark, favicons, dashboard, connect, relay, serverAgentName, terms, privacy }
+  return { file, id, ours, product, cli, aliases, noBash, company, lockup, site, supportEmail, contactEmail, repo, pkg, update, home, labelZone, appZone, nameservers, edgeKeys, appUpdates, accountDb, accountDbAnonKey, mark, favicons, icons, dashboard, connect, relay, serverAgentName, terms, privacy }
 }
 
 /** What a brand that isn't ours calls the server's own agent when its file
@@ -971,6 +989,82 @@ export function windowsWithTitles(conf, product) {
   return changed ? out : null
 }
 
+export const SRC_TAURI = join(ROOT, 'src-tauri')
+
+/** The app icon files a brand's icons folder holds: the names
+ *  tauri.conf.json's bundle.icon lists (each `icons/<name>`), and icon.ico
+ *  when that list has no .ico: the Windows program's icon and window icon,
+ *  which tauri-build takes from the first .ico in bundle.icon, else
+ *  icons/icon.ico (K2's). A rename in the base stops the build. */
+export function appIconNames(conf) {
+  const list = conf?.bundle?.icon
+  if (!Array.isArray(list) || list.length === 0) throw new Error(`${shown(TAURI_CONF)}: bundle.icon is not a list of files`)
+  const names = list.map((e) => {
+    const m = typeof e === 'string' ? /^icons\/([A-Za-z0-9@._-]+)$/.exec(e) : null
+    if (!m) throw new Error(`${shown(TAURI_CONF)}: bundle.icon entry ${JSON.stringify(e)} is not a file in icons/`)
+    return m[1]
+  })
+  if (!names.some((n) => n.endsWith('.ico'))) names.push('icon.ico')
+  return names
+}
+
+/** Why one app icon file is not what its name says, or null: a PNG of the
+ *  name's size (32x32.png is 32 px, 128x128@2x.png 256 px; icon.png any
+ *  square), an .icns or an .ico. */
+export function appIconProblem(data, name) {
+  if (name.endsWith('.png')) {
+    const m = /^(\d+)x(\d+)(@2x)?\.png$/.exec(name)
+    if (m && m[1] !== m[2]) return `is named for a ${m[1]}x${m[2]} icon, not a square`
+    const size = m ? Number(m[1]) * (m[3] ? 2 : 1) : null
+    const why = imageProblem(data, 'png', size)
+    if (why) return why
+    if (data.readUInt32BE(16) !== data.readUInt32BE(20)) return `is ${data.readUInt32BE(16)}x${data.readUInt32BE(20)}, not a square`
+    return null
+  }
+  if (name.endsWith('.icns')) {
+    if (data.length < 8 || data.subarray(0, 4).toString('latin1') !== 'icns' || data.readUInt32BE(4) !== data.length) return 'is not an .icns file'
+    return null
+  }
+  if (name.endsWith('.ico')) return imageProblem(data, 'ico')
+  return 'is not a .png, .icns or .ico file'
+}
+
+/** A brand's app icons ([look] icons): the files appIconNames lists, from
+ *  its icons folder, each checked, as paths from src-tauri (where
+ *  tauri.conf.json's own bundle.icon paths start), or null for a brand
+ *  without the field (the app's own, src-tauri/icons). A folder or a file
+ *  that isn't there stops the build: never K2's icon under another name. */
+export function brandAppIcons(brand, conf = null) {
+  if (!brand.icons) return null
+  const { path: v, dir } = brand.icons
+  let isDir = false
+  try {
+    isDir = lstatSync(dir).isDirectory()
+  } catch {
+    isDir = false
+  }
+  if (!isDir) fail(brand.file, `look.icons "${v}" is not a folder in the brand folder; the app's icons (tauri's bundle.icon) come from it`)
+  const base = conf ?? JSON.parse(readFileSync(TAURI_CONF, 'utf8'))
+  return appIconNames(base).map((n) => {
+    const file = join(dir, n)
+    if (!isPlainFile(file)) fail(brand.file, `look.icons ${v}/${n} is not a file; the app's icons are the files tauri.conf.json's bundle.icon names, and icon.ico (Windows)`)
+    const why = appIconProblem(readFileSync(file), n)
+    if (why) fail(brand.file, `look.icons ${v}/${n} ${why}`)
+    return relative(SRC_TAURI, file).split('\\').join('/')
+  })
+}
+
+/** The .icns the Mac helper apps carry (K2 Daemon.app, K2 Screen.app): the
+ *  brand's own ([look] icons, brandAppIcons), else src-tauri/icons/icon.icns.
+ *  An absolute path. */
+export function helperIcns(brand, conf = null) {
+  const icons = brandAppIcons(brand, conf)
+  if (!icons) return join(SRC_TAURI, 'icons/icon.icns')
+  const icns = icons.find((p) => p.endsWith('.icns'))
+  if (!icns) throw new Error(`${shown(TAURI_CONF)}: bundle.icon names no .icns, so the helpers have no icon`)
+  return resolve(SRC_TAURI, icns)
+}
+
 /** The Tauri config overlay (a JSON merge patch onto tauri.conf.json). A
  *  merge patch replaces a list whole, so a no-bash brand's overlay restates
  *  the base's resources less the shell CLI's files, beside the bundle's
@@ -992,6 +1086,10 @@ export function tauriOverlay(brand, conf = null) {
     plugins,
   }
   const base = conf ?? JSON.parse(readFileSync(TAURI_CONF, 'utf8'))
+  // The brand's app icons (a merge patch replaces the list whole). A brand
+  // without [look] icons, brand/k2 among them, has no bundle.icon key.
+  const icon = brandAppIcons(brand, base)
+  if (icon) overlay.bundle.icon = icon
   if (brand.noBash) {
     overlay.bundle.resources = resourcesWithoutShell(base)
   } else if (brand.id !== BRIDGE_SERVE_BRAND) {
@@ -1384,6 +1482,7 @@ function main(argv) {
     return
   }
   if (cmd === 'shell') return void process.stdout.write(shellValues(brand))
+  if (cmd === 'icns') return void process.stdout.write(`${helperIcns(brand)}\n`)
   if (cmd === 'info-plist') {
     const plist = infoPlist(brand)
     if (out) {
@@ -1406,7 +1505,7 @@ function main(argv) {
     console.log(`brand-values: ${brand.id}'s update keys are its own`)
     return
   }
-  console.error('usage: brand-values.mjs renderer [--check|--print|--out FILE] | hosts [--print|--out FILE] | tauri [--out FILE] | shell | info-plist [--out FILE] | web-loader --out DIR | update-keys   [--brand DIR]')
+  console.error('usage: brand-values.mjs renderer [--check|--print|--out FILE] | hosts [--print|--out FILE] | tauri [--out FILE] | shell | icns | info-plist [--out FILE] | web-loader --out DIR | update-keys   [--brand DIR]')
   process.exit(2)
 }
 

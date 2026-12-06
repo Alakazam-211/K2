@@ -6,7 +6,8 @@
 #   K2.app/Contents/Helpers/K2 Screen.app/
 #     Contents/Info.plist               generated here (versions from tauri.conf.json)
 #     Contents/MacOS/k2-deskd           the helper (CFBundleExecutable)
-#     Contents/Resources/K2.icns        src-tauri/icons/icon.icns
+#     Contents/Resources/K2.icns        src-tauri/icons/icon.icns (another brand:
+#                                       its own, as <product>.icns; k2_helper_icon_src)
 #
 # The daemon installs a LaunchAgent (dev.k2.deskd) that starts this
 # executable, so launchd makes it its own responsible process: TCC credits
@@ -30,7 +31,9 @@ K2_SCREEN_HELPER_APP="${K2RN_SCREEN_APP:-K2 Screen.app}"
 K2_SCREEN_HELPER_BUNDLE_ID="${K2RN_ID_SCREEN:-dev.k2.app.screen}"
 K2_SCREEN_HELPER_NAME="${K2_SCREEN_HELPER_APP%.app}"
 K2_SCREEN_HELPER_EXE="k2-deskd"
-K2_SCREEN_HELPER_ICON="K2.icns"
+# The icon's file is named for the product (K2RN_STEM, release-names.sh;
+# K2.icns for brand k2, as always); its art is k2_helper_icon_src's.
+K2_SCREEN_HELPER_ICON="${K2RN_STEM:-K2}.icns"
 # A debug k2-deskd also serves dev-signed daemons; it must never ship.
 K2_SCREEN_DEV_MARKER="K2_DESKD_DEV_PEER_REQUIREMENT"
 # Entitlements K2 Screen must never carry (it holds Screen Recording and
@@ -50,6 +53,23 @@ _k2_screen_helper_version() {
         | sed 's/.*: *"\([^"]*\)".*/\1/'
 }
 
+# k2_helper_icon_src: the .icns both helper apps carry (K2 Daemon.app and
+# K2 Screen.app). Brand k2 (K2_BRAND_DIR unset): src-tauri/icons/icon.icns,
+# as always, with nothing run. Any K2_BRAND_DIR: `brand-values.mjs icns`,
+# the brand's own ([look] icons, checked as the app's bundle.icon is; a
+# brand without the field: src-tauri/icons/icon.icns), so K5's helpers
+# show K5's icon, never K2's.
+k2_helper_icon_src() {
+    if [ -z "${K2_BRAND_DIR:-}" ]; then
+        printf '%s/src-tauri/icons/icon.icns\n' "$PROJECT_DIR"
+        return 0
+    fi
+    command -v node >/dev/null 2>&1 \
+        || { echo "FATAL: node not found: the $K2_BRAND_DIR helpers' icon comes from scripts/brand-values.mjs icns" >&2; return 1; }
+    (cd "$PROJECT_DIR" && node scripts/brand-values.mjs icns) \
+        || { echo "FATAL: brand-values.mjs icns failed for $K2_BRAND_DIR (above)" >&2; return 1; }
+}
+
 _k2_screen_plist_get() {
     /usr/libexec/PlistBuddy -c "Print :$2" "$1" 2>/dev/null || true
 }
@@ -60,12 +80,12 @@ k2_screen_helper_assemble() {
     local helper version icon_src
     helper="$(k2_screen_helper_dir "$app")"
     version="$(_k2_screen_helper_version)"
-    icon_src="${PROJECT_DIR}/src-tauri/icons/icon.icns"
+    icon_src="$(k2_helper_icon_src)" || return 1
 
     [ -d "$app/Contents" ] || { echo "FATAL: $app is not an app bundle" >&2; return 1; }
     [ -n "$deskd_src" ] && [ -x "$deskd_src" ] \
         || { echo "FATAL: k2-deskd binary missing at '${deskd_src}' (cargo build --release -p k2-deskd --bin k2-deskd)" >&2; return 1; }
-    [ -f "$icon_src" ] || { echo "FATAL: K2 icon missing at $icon_src" >&2; return 1; }
+    [ -f "$icon_src" ] || { echo "FATAL: the helper icon is missing at $icon_src" >&2; return 1; }
     [ -n "$version" ] || { echo "FATAL: no version in src-tauri/tauri.conf.json" >&2; return 1; }
 
     rm -rf "$helper"

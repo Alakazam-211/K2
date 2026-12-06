@@ -70,10 +70,12 @@ makedepends=()
 optdepends=()
 prepare() {
     local t="\${srcdir}/\${pkgname}"
-    mkdir -p "\$t/cli" "\$t/src-tauri/icons"
+    mkdir -p "\$t/cli" "\$t/src-tauri/icons" "\$t/brand/k5/icons"
     cp "$ROOT/cli/k2" "\$t/cli/k2"
     cp "$ROOT/LICENSE.md" "\$t/LICENSE.md"
     cp "$ROOT"/src-tauri/icons/{32x32,128x128,256x256,512x512}.png "\$t/src-tauri/icons/"
+    # brand k5's PKGBUILD installs its own icons ([look] icons).
+    cp "$ROOT"/brand/k5/icons/{32x32,128x128,256x256,512x512}.png "\$t/brand/k5/icons/"
 }
 build() {
     mkdir -p "\${srcdir}/cargo-target/release"
@@ -170,6 +172,8 @@ grep -qx "Name=K5" "$D" && grep -qx "Exec=k5-app" "$D" && grep -qx "Icon=dev.k5.
 [ "$(readlink "$R/usr/bin/k5-app")" = "/usr/lib/k2/k2-gui" ] && [ -x "$R/usr/lib/k2/k2-gui" ] \
     || fail "/usr/bin/k5-app is not the GUI program: $(readlink "$R/usr/bin/k5-app" 2>&1)"
 [ -f "$R/usr/share/icons/hicolor/128x128/apps/dev.k5.app.png" ] || fail "no dev.k5.app icon"
+cmp -s "$R/usr/share/icons/hicolor/128x128/apps/dev.k5.app.png" "$ROOT/brand/k5/icons/128x128.png" \
+    || fail "the dev.k5.app icon is not brand/k5's own ([look] icons)"
 [ "$(cat "$R/home/u/.k2/data")" = "agents and workspaces" ] || fail "~/.k2 changed"
 ok "pacman -Syu replaces k2 with k5: the files change owner, the unit is enabled for every user, k5 and the K5 launcher are there, ~/.k2 untouched"
 

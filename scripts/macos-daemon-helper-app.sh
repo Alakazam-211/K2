@@ -17,7 +17,9 @@
 #     Contents/MacOS/k2-scenerender     the 3D stills renderer for live BLEND docs,
 #                                       one process per request: beside the daemon,
 #                                       like k2-deckrender
-#     Contents/Resources/K2.icns        src-tauri/icons/icon.icns
+#     Contents/Resources/K2.icns        src-tauri/icons/icon.icns (another brand:
+#                                       its own, as <product>.icns; k2_helper_icon_src
+#                                       in macos-screen-helper-app.sh)
 #
 # Sourced (not executed) by scripts/build-app.sh, scripts/dev-build.sh,
 # scripts/release.sh and scripts/build-local.sh. Requires PROJECT_DIR.
@@ -58,7 +60,8 @@ K2_DECKRENDER_IDENTIFIER="${K2RN_ID_DECKRENDER:-dev.k2.app.deckrender}"
 K2_SCENERENDER_IDENTIFIER="${K2RN_ID_SCENERENDER:-dev.k2.app.scenerender}"
 K2_DAEMON_HELPER_NAME="${K2_DAEMON_HELPER_APP%.app}"
 K2_DAEMON_HELPER_EXE="k2-daemon"
-K2_DAEMON_HELPER_ICON="K2.icns"
+# Named for the product (K2.icns for brand k2); the art: k2_helper_icon_src.
+K2_DAEMON_HELPER_ICON="${K2RN_STEM:-K2}.icns"
 K2_DAEMON_HELPER_PTYD="k2-ptyd"
 K2_DAEMON_HELPER_EXPORT="k2-export"
 # A test-hostile k2-export build carries this; nothing that ships may.
@@ -139,7 +142,7 @@ k2_daemon_helper_assemble() {
     local helper version icon_src
     helper="$(k2_daemon_helper_dir "$app")"
     version="$(_k2_daemon_helper_version)"
-    icon_src="${PROJECT_DIR}/src-tauri/icons/icon.icns"
+    icon_src="$(k2_helper_icon_src)" || return 1
 
     [ -d "$app/Contents" ] || { echo "FATAL: $app is not an app bundle" >&2; return 1; }
     [ -x "$daemon_src" ] || { echo "FATAL: daemon binary missing at $daemon_src" >&2; return 1; }
@@ -151,7 +154,7 @@ k2_daemon_helper_assemble() {
         || { echo "FATAL: k2-deckrender binary missing at '${deckrender_src}' (cargo build --release -p k2-deckrender --bin k2-deckrender)" >&2; return 1; }
     [ -n "$scenerender_src" ] && [ -x "$scenerender_src" ] \
         || { echo "FATAL: k2-scenerender binary missing at '${scenerender_src}' (cargo build --release -p k2-scenerender --bin k2-scenerender)" >&2; return 1; }
-    [ -f "$icon_src" ] || { echo "FATAL: K2 icon missing at $icon_src" >&2; return 1; }
+    [ -f "$icon_src" ] || { echo "FATAL: the helper icon is missing at $icon_src" >&2; return 1; }
     [ -n "$version" ] || { echo "FATAL: no version in src-tauri/tauri.conf.json" >&2; return 1; }
 
     rm -rf "$helper"

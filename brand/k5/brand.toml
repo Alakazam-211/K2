@@ -122,8 +122,12 @@ unit_prefix = "k2"
 # Icons and colours. icons: a folder from the brand folder; left out, the
 # app's own (src-tauri/icons). accent: #RRGGBB; left out, the style's own.
 # The K5 set mirrors src-tauri/icons' names; icons/build.py makes it from
-# the sources there (the square artwork and the SVGs). Nothing reads it
-# until the packaging step does.
+# the sources there (the square artwork and the SVGs). The builds read it:
+# scripts/brand-values.mjs tauri gives tauri bundle.icon from it (the Mac
+# app, the Windows program, the Linux deb/rpm/AppImage icons), its icns
+# command the Mac helper apps' icon, and packaging/linux-brand.py the Arch
+# package's hicolor icons. The menu bar icon (icons/menubar) is not read
+# yet: the tray PNG is built into the Rust binaries (resources/tray-icon.png).
 [look]
 icons = "icons"
 

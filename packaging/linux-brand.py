@@ -146,6 +146,16 @@ class Brand:
         self.gui_binary = get("package", "gui_binary")
         self.site = get("links", "site")
         self.support_email = get("links", "support_email")
+        # [look] icons: the brand's own app icons folder, never inherited
+        # (brand/k2 has none: the app's own, src-tauri/icons). The same
+        # rule as scripts/brand-values.mjs: inside the brand folder.
+        icons = mine.get("look", {}).get("icons")
+        if icons is not None:
+            parts = icons.split("/") if isinstance(icons, str) else []
+            if (not parts or icons.startswith("/") or "\\" in icons
+                    or any(x in ("", ".", "..") for x in parts)):
+                fail(f"{folder}/brand.toml: [look] icons {icons!r} must be a path inside the brand folder")
+        self.icons = icons
         # K2's own names, from brand/k2 (the package this one replaces).
         self.k2_cli = base["cli"]["name"]
         self.k2_product = base["names"]["product"]
@@ -399,6 +409,15 @@ def arch_files(b):
     for size in ("32x32", "128x128", "256x256", "512x512"):
         p = sub1(p, f'"${{pkgdir}}/usr/share/icons/hicolor/{size}/apps/k2.png"',
                  f'"${{pkgdir}}/usr/share/icons/hicolor/{size}/apps/{b.desktop_id}.png"', w)
+        # The art: the brand's own app icons ([look] icons, the same files
+        # its Tauri overlay's bundle.icon names), never K2's src-tauri/icons.
+        # A brand without the field keeps the app's own.
+        if b.icons:
+            f = b.folder / b.icons / f"{size}.png"
+            if not f.is_file():
+                fail(f"{b.folder}/brand.toml: [look] icons {b.icons!r} has no {size}.png (the hicolor icon)")
+            p = sub1(p, f'"${{tree}}/src-tauri/icons/{size}.png"',
+                     f'"${{tree}}/brand/{b.id}/{b.icons}/{size}.png"', w)
     # The brand's command beside K2's (the same script).
     tail = f'    ln -s k2 "${{pkgdir}}/usr/bin/{pkg}"\n'
     # The brand's launcher name (its .desktop file's Exec= and

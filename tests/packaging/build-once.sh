@@ -415,8 +415,12 @@ assert len(bw) == len(ow)
 for b, w in zip(bw, ow):
     assert w["title"] == "K5" + b["title"][b["title"].index(" | "):], w["title"]
     assert {k: v for k, v in b.items() if k != "title"} == {k: v for k, v in w.items() if k != "title"}, (b, w)
-# Nothing under bundle.macOS or bundle.icon is replaced.
-assert "macOS" not in o["bundle"] and "icon" not in o["bundle"], sorted(o["bundle"])
+# Nothing under bundle.macOS is replaced. bundle.icon is K5's own set
+# (brand/k5 [look] icons): the base list's files, from brand/k5/icons
+# (paths from src-tauri, as the base's), plus icon.ico for Windows.
+assert "macOS" not in o["bundle"], sorted(o["bundle"])
+want = ["../brand/k5/icons/" + p.split("/", 1)[1] for p in base["bundle"]["icon"]] + ["../brand/k5/icons/icon.ico"]
+assert o["bundle"]["icon"] == want, (o["bundle"].get("icon"), want)
 PY
 }
 : > "$CALLS"; : > "$CALLS.env"
@@ -425,7 +429,7 @@ run_step2 "$work/k5.log" K2_BRAND_DIR=brand/k5 STEP2_APP=K5.app STUB_MEET=1 \
     && pass "K2_BRAND_DIR=brand/k5 builds (both builds at once)" || fail "brand k5 build" "$(cat "$work/k5.log")"
 pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build --config $overlay" ]' \
     "brand k5: tauri build gets --config target/brand/tauri.mac.json, nothing else" "$(cat "$MEET/tauri.args" 2>/dev/null)"
-pass_or 'k5_overlay_ok' "brand k5's overlay: K5, dev.k5.app, K5's feed; K2's window keys (titleBarStyle, hiddenTitle, decorations...) kept" "$(k5_overlay_ok 2>&1)"
+pass_or 'k5_overlay_ok' "brand k5's overlay: K5, dev.k5.app, K5's feed, K5's icons; K2's window keys (titleBarStyle, hiddenTitle, decorations...) kept" "$(k5_overlay_ok 2>&1)"
 pass_or '[ "$(cat "$MEET/plist-at-build")" = "$k5_plist" ] && grep -q "<string>K5 uses your microphone" "$MEET/plist-at-build"' \
     "brand k5: tauri saw K5's Info.plist usage strings" "$(cat "$MEET/plist-at-build" 2>/dev/null)"
 pass_or 'cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand/Info.plist.saved" ]' \

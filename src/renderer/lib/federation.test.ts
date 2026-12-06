@@ -314,6 +314,20 @@ describe('federatedHostFromSubdomain / federatedPeerHost', () => {
       federatedPeerHost({ subdomain: 'rpm', base_url: 'https://rpm.k2.dev' }),
     ).toBe('rpm.k2.dev')
   })
+
+  it("takes the daemon's host for a bare-label peer, whatever this build's zone", () => {
+    // The daemon says which zone a bare label is in (k2.dev on a K5 box that
+    // kept its k2.dev names, while a K5 build's own zone is k5.dev); the
+    // client never builds it. Here the other way round: the daemon's wins.
+    expect(federatedPeerHost({ subdomain: 'rosson', base_url: '', host: 'rosson.k5.dev' })).toBe('rosson.k5.dev')
+    // An older daemon sends no host: as before.
+    expect(federatedPeerHost({ subdomain: 'rosson', base_url: '' })).toBe('rosson.k2.dev')
+    // A full name or a base URL is the client's own, as before.
+    expect(federatedPeerHost({ subdomain: 'zoe.k5.dev', base_url: '', host: 'other.k2.dev' })).toBe('zoe.k5.dev')
+    expect(
+      federatedPeerHost({ subdomain: 'rosson', base_url: 'http://192.168.1.50:38471', host: 'rosson.k2.dev' }),
+    ).toBe('192.168.1.50:38471')
+  })
 })
 
 describe('autoPairWithHost', () => {

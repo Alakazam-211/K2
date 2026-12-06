@@ -39,6 +39,9 @@ export interface FederationPeer {
   /** Per-peer dial URL (`http://192.168.1.50:38471`). Empty on Connect-only pins. */
   base_url?: string
   baseUrl?: string
+  /** The host the daemon dials for this peer (`rosson.k2.dev`), the right
+   *  side of its `agent::host` addresses. Absent on older servers. */
+  host?: string
   trust: PeerTrust
   capabilities: string[]
   /** 0.45.2: 1 = paired with the old fingerprint-only code, 2 = the
@@ -820,15 +823,21 @@ export function federatedHostFromSubdomain(subdomain: string): string {
   return boxHost(sub)
 }
 
-/** Dial / address-book host for a pinned peer. Prefer `base_url`, else subdomain. */
+/** Dial / address-book host for a pinned peer. Prefer `base_url`, else
+ *  subdomain. A peer saved by a bare label takes the daemon's `host` when it
+ *  sends one: the label's zone is the daemon's to say (k2.dev on a K5 box
+ *  that kept its k2.dev names), not this build's. */
 export function federatedPeerHost(
-  peer: Pick<FederationPeer, 'subdomain' | 'base_url' | 'baseUrl'>,
+  peer: Pick<FederationPeer, 'subdomain' | 'base_url' | 'baseUrl'> & { host?: string },
 ): string {
   const base = (peer.base_url || peer.baseUrl || '').trim()
   if (base) {
     const hp = hostPortFromUrl(base)
     if (hp && !isLoopbackHost(hp)) return hp
   }
+  const sub = (peer.subdomain || '').trim()
+  const daemonHost = (peer.host || '').trim()
+  if (daemonHost && sub && !sub.includes('.') && !sub.includes(':')) return daemonHost
   return federatedHostFromSubdomain(peer.subdomain || '')
 }
 

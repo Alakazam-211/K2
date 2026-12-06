@@ -125,7 +125,7 @@ const listClass = 'flex-1 min-h-0 overflow-y-auto py-1'
 
 /** The host a connection to `s` is recorded under (`agent::host`). */
 export function connectionHost(s: Pick<ConnectionServer, 'host' | 'subdomain' | 'base_url'>): string {
-  return federatedPeerHost({ subdomain: s.subdomain ?? '', base_url: s.base_url }) || s.host
+  return federatedPeerHost({ subdomain: s.subdomain ?? '', base_url: s.base_url, host: s.host }) || s.host
 }
 
 function offlineText(s: ConnectionServer): string {

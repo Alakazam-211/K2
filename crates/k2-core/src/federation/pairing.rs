@@ -208,11 +208,14 @@ fn empty_pair_err() -> String {
 
 /// Collapse a Connect zone label; leave LAN host:port / MagicDNS intact.
 /// A box zone typed twice or more (`x.k2.dev.k2.dev`, `x.k5.dev.k5.dev`:
-/// each of `hosts::BOX_NAME_ZONES`) is once; then a name in this build's
-/// zone is its bare label, which `dial` builds back under that zone. A
-/// name in our other zone keeps it (`x.k2.dev` on a K5 box is dialed as
-/// it is).
+/// each of `hosts::BOX_NAME_ZONES`) is once; then a name in the zone bare
+/// peer labels are under (`dial::peer_label_zone`: this build's, or k2.dev
+/// on a K5 box that kept its k2.dev names) is its bare label, which `dial`
+/// builds back under that zone. A name in our other zone keeps it
+/// (`x.k2.dev` on a K5 box in k5.dev, `x.k5.dev` on one in k2.dev: each is
+/// dialed as it is).
 fn normalize_connect_label(raw: &str) -> String {
+    let suffix = dial::peer_label_suffix();
     let mut n = raw.trim().to_lowercase();
     for z in crate::hosts::BOX_NAME_ZONE_SUFFIXES {
         let doubled = format!("{z}{z}");
@@ -220,7 +223,7 @@ fn normalize_connect_label(raw: &str) -> String {
             n.truncate(n.len() - z.len());
         }
     }
-    n.strip_suffix(crate::hosts::ZONE_SUFFIX).unwrap_or(&n).to_string()
+    n.strip_suffix(suffix.as_str()).unwrap_or(&n).to_string()
 }
 
 pub(crate) fn normalize_pair_routing(subdomain: &str, base_url: &str) -> Result<(String, String), String> {
@@ -468,6 +471,9 @@ mod tests {
 
     #[test]
     fn pair_request_normalizes_double_zone_subdomain_to_bare() {
+        // On a box holding k2.dev names (every box that came from K2, a K5
+        // build too) a k2.dev name is saved as its bare label.
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         let mut store = PeerStore::default();
         let req = PairRequest {
             label: "p".into(),

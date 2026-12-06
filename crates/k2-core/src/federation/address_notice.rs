@@ -303,9 +303,12 @@ pub struct Applied {
     pub wrote: bool,
 }
 
+/// A subdomain's bare label: the zone bare peer labels are under
+/// (`dial::peer_label_zone`) taken off, so `rosson` and `rosson.k2.dev`
+/// are one address on a K5 box that kept its k2.dev names.
 fn label_of(s: &str) -> String {
     let h = crate::connections::normalize_remote_host(&super::dial::host_port(s));
-    h.strip_suffix(crate::hosts::ZONE_SUFFIX).unwrap_or(&h).to_string()
+    super::dial::bare_peer_label_in(&h, &super::dial::peer_label_suffix())
 }
 
 fn same_subdomain(a: &str, b: &str) -> bool {
@@ -350,10 +353,13 @@ impl LocalIdentity {
 }
 
 /// A Connect label (`[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`), optionally
-/// followed by `.k2.dev`. Never a URL, a host:port or another zone.
+/// followed by the zone bare peer labels are under (`dial::peer_label_zone`:
+/// `.k2.dev` in brand k2 and on a K5 box that kept its k2.dev names). Never
+/// a URL, a host:port or another zone.
 fn valid_connect_subdomain(s: &str) -> bool {
     let s = s.trim().to_ascii_lowercase();
-    let label = s.strip_suffix(crate::hosts::ZONE_SUFFIX).unwrap_or(&s);
+    let suffix = super::dial::peer_label_suffix();
+    let label = s.strip_suffix(suffix.as_str()).unwrap_or(&s);
     let b = label.as_bytes();
     !b.is_empty()
         && b.len() <= 63
@@ -1130,6 +1136,9 @@ mod tests {
 
     #[test]
     fn a_new_subdomain_must_be_a_connect_label() {
+        // The names every box that came from K2 holds (k2.dev): there
+        // `<label>.k2.dev` is a Connect name in a K5 build too.
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         for bad in ["http://127.0.0.1:38471", "https://evil.example", "evil.example.com", "a:1", "-x", "x_y", "a/b"] {
             let (mut store, f, b) = moved_to(bad, "");
             let before = store.get(&f).expect("peer").clone();
@@ -1360,6 +1369,9 @@ mod tests {
 
     #[test]
     fn spelling_of_the_stored_subdomain_does_not_matter_and_lan_url_moves() {
+        // A k2.dev peer on a box holding k2.dev names (every box that came
+        // from K2, a K5 build too): `AFS.k2.dev` and `afs` are one address.
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         let k = keypair();
         let mut store = PeerStore::default();
         let f = trusted(&mut store, &k, "AFS.k2.dev", "http://192.168.1.5:38471/");
@@ -1658,5 +1670,54 @@ mod tests {
         assert!(matches!(classify(&SendResult::Http(503, String::new())), DeliveryOutcome::Retry(_)));
         assert!(matches!(classify(&SendResult::Http(429, String::new())), DeliveryOutcome::Retry(_)));
         assert!(matches!(classify(&SendResult::Transport("x".into())), DeliveryOutcome::Retry(_)));
+    }
+
+    /// A K5 box that took over a K2 install keeps its k2.dev names, and its
+    /// peers K2 saved by bare label: a K2 peer's notice (bare labels, as
+    /// every sender sends) moves the stored `rosson`, and a stored full
+    /// `rosson.k2.dev` is the same address; a `<label>.k2.dev` subdomain is
+    /// a Connect name there; a `<label>.k5.dev` one is another zone and is
+    /// refused (no alias across zones).
+    #[cfg(not(feature = "airgap"))]
+    #[test]
+    fn brand_rule_a_notice_moves_a_bare_label_peer_on_a_box_that_kept_k2_dev() {
+        if !crate::brand::IS_OURS {
+            return; // a brand that isn't ours never takes a k2.dev list as its own
+        }
+        // The dial host below asks whether air-gap is on.
+        let _lock = crate::themes::HOME_LOCK.lock();
+        let _airgap = crate::test_env::EnvVar::set(crate::airgap::ENV_VAR, "0");
+        crate::airgap::set_setting_enabled(false);
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
+        for stored in ["rosson", "rosson.k2.dev", "ROSSON.k2.dev"] {
+            for (old, new, saved) in
+                [("rosson", "rosson2", "rosson2"), ("rosson.k2.dev", "rosson2.k2.dev", "rosson2.k2.dev")]
+            {
+                let k = keypair();
+                let mut store = PeerStore::default();
+                let f = trusted(&mut store, &k, stored, "");
+                let s = sign(&notice(&k, (old, ""), (new, ""), 3, Utc::now()), &k).expect("sign");
+                let a = apply(&mut store, &body(&s), &local(), Utc::now())
+                    .unwrap_or_else(|e| panic!("stored {stored}, {old} -> {new}: {e}"));
+                assert_eq!(a.changed, vec!["subdomain"], "stored {stored}, {old} -> {new}");
+                let p = store.get(&f).expect("peer");
+                assert_eq!(p.subdomain, saved);
+                let host = crate::federation::dial::peer_address_host(&p.subdomain, &p.base_url);
+                assert_eq!(host, "rosson2.k2.dev", "agent::rosson2.k2.dev after the move");
+            }
+        }
+        let (mut store, f, b) = moved_to("afs2.k5.dev", "");
+        let before = store.get(&f).expect("peer").clone();
+        let err = apply(&mut store, &b, &local(), Utc::now()).expect_err("another zone");
+        assert!(matches!(err, NoticeError::BadAddress(_)), "{err:?}");
+        assert_eq!(store.get(&f).expect("peer"), &before);
+        // A K2-saved peer can't move onto this box's own label either.
+        let k = keypair();
+        let mut store = PeerStore::default();
+        trusted(&mut store, &k, "rosson", "");
+        let me = LocalIdentity { fingerprint: LOCAL_FP.to_string(), address: PeerAddress::new("z3thon", "") };
+        let s = sign(&notice(&k, ("rosson", ""), ("z3thon.k2.dev", ""), 4, Utc::now()), &k).expect("sign");
+        let err = apply(&mut store, &body(&s), &me, Utc::now()).expect_err("this server's own address");
+        assert!(matches!(err, NoticeError::AddressConflict(_)), "{err:?}");
     }
 }

@@ -447,26 +447,35 @@ const K2_ZONE: &str = crate::hosts::ZONE_SUFFIX;
 /// Normalize a remote host for storage/matching.
 ///
 /// - trim + lowercase
-/// - collapse accidental double zone (`rpm.k2.dev.k2.dev` → `rpm.k2.dev`)
+/// - collapse accidental double zone (`rpm.k2.dev.k2.dev` → `rpm.k2.dev`):
+///   this build's zone, and the zone bare peer labels are under
+///   (`federation::dial::peer_label_zone`; the same zone in brand k2, k2.dev
+///   on a K5 box that kept its k2.dev names)
 ///
 /// Does **not** invent a zone for off-zone hosts (`peer.example.com` stays).
 pub fn normalize_remote_host(host: &str) -> String {
     let mut h = host.trim().to_lowercase();
-    // Collapse repeated `.k2.dev` suffixes down to a single trailing zone.
-    let doubled = format!("{K2_ZONE}{K2_ZONE}");
-    while h.ends_with(doubled.as_str()) {
-        h.truncate(h.len() - K2_ZONE.len());
+    let peer_zone = crate::federation::dial::peer_label_suffix();
+    for z in [K2_ZONE, peer_zone.as_str()] {
+        // Collapse repeated zone suffixes down to a single trailing zone.
+        let doubled = format!("{z}{z}");
+        while h.ends_with(doubled.as_str()) {
+            h.truncate(h.len() - z.len());
+        }
     }
     h
 }
 
-/// Bare routing label for host/subdomain compare: strip one trailing
-/// `.k2.dev` (after [`normalize_remote_host`]) so `rpm` matches `rpm.k2.dev`
-/// and a doubled zone still matches after collapse. Off-zone hosts keep
-/// their full form (`peer.example.com` → itself).
+/// Bare routing label for host/subdomain compare: strip one trailing zone
+/// bare peer labels are under (`federation::dial::peer_label_zone`: this
+/// brand's zone, or k2.dev on a K5 box that kept its k2.dev names), after
+/// [`normalize_remote_host`], so `rpm` matches `rpm.k2.dev` and a doubled
+/// zone still matches after collapse. Off-zone hosts keep their full form
+/// (`peer.example.com` → itself; `rpm.k5.dev` on a box whose labels are
+/// k2.dev's).
 fn bare_routing_label(host_or_sub: &str) -> String {
-    let n = normalize_remote_host(host_or_sub);
-    n.strip_suffix(K2_ZONE).unwrap_or(&n).to_string()
+    let suffix = crate::federation::dial::peer_label_suffix();
+    crate::federation::dial::bare_peer_label_in(&normalize_remote_host(host_or_sub), &suffix)
 }
 
 /// Whether `host` (right-hand side of a remote user address) matches a peer's
@@ -2079,6 +2088,9 @@ mod tests {
 
     #[test]
     fn normalize_remote_addr_canonical_colon_lowercase() {
+        // k2.dev peers on a box holding k2.dev names: every box that came
+        // from K2, a K5 build too (no change in brand k2).
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         assert_eq!(
             normalize_remote_addr("Ai@RPM.K2.DEV").unwrap(),
             "ai::rpm.k2.dev"
@@ -2421,6 +2433,9 @@ mod tests {
 
     #[test]
     fn add_remote_no_warning_when_trusted_peer_paired_for_host() {
+        // k2.dev peers on a box holding k2.dev names: every box that came
+        // from K2, a K5 build too (no change in brand k2).
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         crate::tunnel::test_support::with_temp_home(|| {
             use crate::federation::{FederationPeer, PeerStore, PeerTrust};
             let (src_path, _src_id) = make_project("PairedPeerSrc");
@@ -2465,6 +2480,9 @@ mod tests {
 
     #[test]
     fn host_has_trusted_peer_matches_subdomain_and_full_host_case_insensitively() {
+        // k2.dev peers on a box holding k2.dev names: every box that came
+        // from K2, a K5 build too (no change in brand k2).
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         crate::tunnel::test_support::with_temp_home(|| {
             use crate::federation::{FederationPeer, PeerStore, PeerTrust};
             let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
@@ -2497,6 +2515,9 @@ mod tests {
 
     #[test]
     fn normalize_remote_host_collapses_double_k2_zone() {
+        // k2.dev peers on a box holding k2.dev names: every box that came
+        // from K2, a K5 build too (no change in brand k2).
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         assert_eq!(normalize_remote_host("RPM.K2.DEV"), "rpm.k2.dev");
         assert_eq!(
             normalize_remote_host("rpm.k2.dev.k2.dev"),
@@ -2517,6 +2538,9 @@ mod tests {
 
     #[test]
     fn add_remote_binds_peer_fingerprint_when_trusted_peer_matches_host() {
+        // k2.dev peers on a box holding k2.dev names: every box that came
+        // from K2, a K5 build too (no change in brand k2).
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         crate::tunnel::test_support::with_temp_home(|| {
             use crate::federation::{FederationPeer, PeerStore, PeerTrust};
             let (src_path, src_id) = make_project("BindFpSrc");
@@ -2611,6 +2635,9 @@ mod tests {
 
     #[test]
     fn add_remote_rejects_self_peer_when_trusted_fp_is_local() {
+        // k2.dev peers on a box holding k2.dev names: every box that came
+        // from K2, a K5 build too (no change in brand k2).
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         crate::tunnel::test_support::with_temp_home(|| {
             use crate::federation::{local_fingerprint, FederationPeer, PeerStore, PeerTrust};
             let (src_path, _src_id) = make_project("SelfPeerSrc");
@@ -2640,6 +2667,9 @@ mod tests {
 
     #[test]
     fn list_soft_reconciles_empty_peer_fingerprint_from_trusted_peer() {
+        // k2.dev peers on a box holding k2.dev names: every box that came
+        // from K2, a K5 build too (no change in brand k2).
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         crate::tunnel::test_support::with_temp_home(|| {
             use crate::federation::{FederationPeer, PeerStore, PeerTrust};
             let (src_path, src_id) = make_project("ReconcileFpSrc");
@@ -2695,6 +2725,9 @@ mod tests {
 
     #[test]
     fn add_remote_normalizes_double_zone_host_on_store() {
+        // k2.dev peers on a box holding k2.dev names: every box that came
+        // from K2, a K5 build too (no change in brand k2).
+        let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         crate::tunnel::test_support::with_temp_home(|| {
             let (src_path, src_id) = make_project("DoubleZoneSrc");
             let resp = connections(

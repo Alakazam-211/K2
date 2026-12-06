@@ -156,6 +156,8 @@ fn audit_lines(server: &Server) -> Vec<serde_json::Value> {
 /// `k2-gardener::rosson.k2.dev` bound to it.
 struct Pair {
     _lock: TempHome,
+    // Both servers came from K2: they hold k2.dev names (a K5 build too).
+    _k2: k2_core::federation::dial::SharedNamesForTest,
     _no_base: EnvVar,
     _no_airgap: EnvVar,
     a: Server,
@@ -170,6 +172,7 @@ struct Pair {
 
 fn pair() -> Pair {
     let lock = TempHome::new();
+    let k2 = k2_core::federation::dial::share_k2_dev_names_for_test();
     reset_unverified_limiter();
     let no_base = EnvVar::remove("K2_FEDERATION_INBOUND_BASE");
     let no_airgap = EnvVar::remove("K2_AIRGAP");
@@ -184,7 +187,7 @@ fn pair() -> Pair {
     let (a_ws, a_path) = register_listed_ws(&a, "k2-gardener", "K2 Gardener");
     let (b_ws, b_path) = register_listed_ws(&b, "watcher", "Watcher");
     bound_row(&b, &b_ws, "k2-gardener", "rosson.k2.dev", &fp_a, &a_ws, "K2 Gardener");
-    Pair { _lock: lock, _no_base: no_base, _no_airgap: no_airgap, a, b, fp_a, fp_b, a_ws, a_path, b_ws, b_path }
+    Pair { _lock: lock, _k2: k2, _no_base: no_base, _no_airgap: no_airgap, a, b, fp_a, fp_b, a_ws, a_path, b_ws, b_path }
 }
 
 /// On A: the first pass (a baseline), then the owner's rename to

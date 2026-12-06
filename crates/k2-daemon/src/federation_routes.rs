@@ -1981,29 +1981,25 @@ pub(crate) fn handle_for_workspace_in_roster_body(body: &str, workspace_id: &str
     }
 }
 
-/// `h` lowercased, with a doubled zone collapsed and then this brand's box
-/// zone (`suffix`, with its dot) taken off once: `box1` for `box1.<zone>`. A
-/// host under any other zone keeps its full form, so a label in this
-/// brand's zone never matches a name of another brand's (or k2.dev's).
+/// `h` lowercased, with a doubled zone collapsed and then the zone bare
+/// peer labels are under (`suffix`, with its dot) taken off once: `box1`
+/// for `box1.<zone>`. A host under any other zone keeps its full form, so
+/// a label never matches a name in another zone (another brand's, or
+/// k5.dev's on a box whose labels are k2.dev's).
 fn bare_host_in(h: &str, suffix: &str) -> String {
-    let mut h = h.trim().to_ascii_lowercase();
-    let doubled = format!("{suffix}{suffix}");
-    while h.ends_with(&doubled) {
-        let new_len = h.len().saturating_sub(suffix.len());
-        h.truncate(new_len);
-    }
-    if h.ends_with(suffix) {
-        let new_len = h.len().saturating_sub(suffix.len());
-        h.truncate(new_len);
-    }
-    h
+    k2_core::federation::dial::bare_peer_label_in(h, suffix)
 }
 
+/// Whether the `<agent>::<host>` host names `peer`. Label shorthand (a
+/// peer saved by bare label, or a bare host) means the zone bare peer
+/// labels are under on this box (`dial::peer_label_zone`): k2.dev on a K5
+/// box that kept its k2.dev names, so `agent::rosson.k2.dev` still finds
+/// the peer K2 saved as `rosson`.
 pub(crate) fn peer_matches_user_host(peer: &k2_core::federation::FederationPeer, host: &str) -> bool {
-    peer_matches_user_host_in(peer, host, k2_core::hosts::ZONE_SUFFIX)
+    peer_matches_user_host_in(peer, host, &k2_core::federation::dial::peer_label_suffix())
 }
 
-/// [`peer_matches_user_host`] with the box zone given (`suffix`, with its
+/// [`peer_matches_user_host`] with the label zone given (`suffix`, with its
 /// dot): label shorthand means that zone only.
 fn peer_matches_user_host_in(peer: &k2_core::federation::FederationPeer, host: &str, suffix: &str) -> bool {
     if peer_selector_matches(peer, host) {
@@ -2370,11 +2366,16 @@ pub fn handle_peers() -> CliResponse {
     let peers: Vec<serde_json::Value> = crate::federation_rosters::peers_in_order(store.list())
         .into_iter()
         .map(|p| {
+            // The host this daemon dials for the peer: a bare label's zone
+            // is the daemon's to say (k2.dev on a K5 box that kept its
+            // k2.dev names), so clients never build it.
+            let host = peer_host(&p);
             serde_json::json!({
                 "fingerprint": p.fingerprint,
                 "label": p.label,
                 "subdomain": p.subdomain,
                 "base_url": p.base_url,
+                "host": host,
                 "trust": serde_json::to_value(p.trust).unwrap_or(serde_json::Value::Null),
                 "capabilities": p.capabilities,
                 "address_notice": crate::federation_address::notice_view(&notices, &p.fingerprint),

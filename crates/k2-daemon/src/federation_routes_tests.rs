@@ -2517,6 +2517,8 @@ async fn send_tray_to_unreachable_peer_queues_inbox_tray_signal() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn compose_inbox_wake_to_agent_at_host_asks_the_peer_to_wake() {
     let _home = crate::test_support::TempHome::new();
+    // The box came from K2: it holds k2.dev names (a K5 build too).
+    let _k2 = k2_core::federation::dial::share_k2_dev_names_for_test();
     k2_core::db::init_for_tests();
     let _fed = k2_core::test_env::EnvVar::set("K2_FEDERATION", "1");
     let w = uuid::Uuid::new_v4().to_string();
@@ -2570,6 +2572,8 @@ async fn compose_inbox_wake_to_agent_at_host_asks_the_peer_to_wake() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn compose_inbox_silent_to_agent_at_host_does_not_ask_for_a_wake() {
     let _home = crate::test_support::TempHome::new();
+    // The box came from K2: it holds k2.dev names (a K5 build too).
+    let _k2 = k2_core::federation::dial::share_k2_dev_names_for_test();
     k2_core::db::init_for_tests();
     let _fed = k2_core::test_env::EnvVar::set("K2_FEDERATION", "1");
     let w = uuid::Uuid::new_v4().to_string();
@@ -2896,6 +2900,8 @@ fn peer_base_url_connect_unchanged_when_not_airgap() {
     with_temp_home(|| {
         let _env = AirgapEnv::set(Some("0"));
         let _inbound_base = k2_core::test_env::EnvVar::remove("K2_FEDERATION_INBOUND_BASE");
+        // A k2.dev box's peer: the box holds k2.dev names (a K5 build too).
+        let _k2 = k2_core::federation::dial::hold_k2_dev_names_for_test();
         assert_eq!(peer_base_url_from("box1", ""), "https://box1.k2.dev");
     });
 }
@@ -3132,6 +3138,8 @@ async fn user_tray_to_roster_handle(handle: &str) -> serde_json::Value {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_tray_address_note_names_a_roster_handle_only_when_it_is_a_handle() {
     let _home = crate::test_support::TempHome::new();
+    // The box came from K2: it holds k2.dev names (a K5 build too).
+    let _k2 = k2_core::federation::dial::share_k2_dev_names_for_test();
     k2_core::db::init_for_tests();
     let _fed = k2_core::test_env::EnvVar::set("K2_FEDERATION", "1");
     let v = user_tray_to_roster_handle("demo-b").await;
@@ -3843,4 +3851,37 @@ fn brand_rule_peer_match_reads_a_label_in_the_brand_zone_only() {
     assert!(peer_matches_user_host_in(&by_label, "box1.k2.dev.k2.dev", ".k2.dev"));
     assert!(peer_matches_user_host_in(&by_label, "box1", ".k2.dev"));
     assert!(!peer_matches_user_host_in(&by_label, "box1.box.desk.example.invalid", ".k2.dev"));
+}
+
+/// A K5 box that took over a K2 install keeps its k2.dev names, and the
+/// peers K2 saved by bare label (`rosson`, no base URL): an outbound
+/// `agent::rosson.k2.dev` (every stored connection, every reply to a K2
+/// peer) finds that peer; `agent::rosson.k5.dev` is another server and
+/// finds only a peer saved by that full name. No list held: the build's
+/// zone, as before.
+#[test]
+fn brand_rule_an_agent_address_in_k2_dev_finds_a_bare_label_peer_on_a_box_that_kept_k2_dev() {
+    let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
+    let by_label = FederationPeer::pin("rosson", "rosson", key.public_key_pem()).unwrap();
+    let zone = k2_core::hosts::ZONE;
+    assert!(peer_matches_user_host(&by_label, &format!("rosson.{zone}")), "no list: the build's zone");
+    assert!(peer_matches_user_host(&by_label, "rosson"));
+    if !k2_core::brand::IS_OURS {
+        return; // a brand that isn't ours never takes a k2.dev list as its own
+    }
+    let _k2 = k2_core::federation::dial::hold_k2_dev_names_for_test();
+    for host in ["rosson.k2.dev", "ROSSON.k2.dev", "rosson", "rosson.k2.dev.k2.dev"] {
+        assert!(peer_matches_user_host(&by_label, host), "{host}");
+    }
+    for host in ["rosson.k5.dev", "rossonx.k2.dev", "rosson.example.com"] {
+        assert!(!peer_matches_user_host(&by_label, host), "{host}: not that peer");
+    }
+    // Labelled apart from its host: a peer's own label also matches as a
+    // bare host (`bare(peer.label)`), as before, in every brand.
+    let by_k5_name = FederationPeer::pin("teammate", "zoe.k5.dev", key.public_key_pem()).unwrap();
+    assert!(peer_matches_user_host(&by_k5_name, "zoe.k5.dev"));
+    assert!(!peer_matches_user_host(&by_k5_name, "zoe.k2.dev"), "no alias across zones");
+    let mut by_url = FederationPeer::pin("teammate", "box1.k2.dev", key.public_key_pem()).unwrap();
+    by_url.base_url = "https://box1.k2.dev".to_string();
+    assert!(peer_matches_user_host(&by_url, "box1.k2.dev"), "a full name the owner pinned, as before");
 }

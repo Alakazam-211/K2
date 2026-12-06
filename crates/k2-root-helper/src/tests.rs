@@ -2162,7 +2162,8 @@ fn cli_refresh_is_the_daemons_call_and_takes_no_argv_or_stdin() {
 
 const STALE_CLI: &str = "#!/bin/bash\nK2_CLI_VERSION=\"0.40.148\"\necho old\n";
 
-/// A box with a stale root-installed CLI at /usr/local/bin/k2.
+/// A box with a stale root-installed CLI at the brand's `CLI_PATH`
+/// (`/usr/local/bin/k2` in brand k2).
 fn stale_box() -> T {
     let t = box_root();
     std::fs::write(t.p(CLI_PATH), STALE_CLI).unwrap();
@@ -2218,7 +2219,7 @@ fn cli_refresh_refuses_a_linked_directory_and_writes_nothing() {
     std::fs::rename(t.p(CLI_DIR), t.p("/usr/local/bin-real")).unwrap();
     symlink(t.p("/usr/local/bin-real"), t.p(CLI_DIR)).unwrap();
     assert_eq!(skipped_for(&t), "directory is a link");
-    assert_eq!(std::fs::read_to_string(t.p("/usr/local/bin-real/k2")).unwrap(), STALE_CLI);
+    assert_eq!(std::fs::read_to_string(t.p(&format!("/usr/local/bin-real/{CLI_FILE}"))).unwrap(), STALE_CLI);
     assert_eq!(std::fs::read_dir(t.p("/usr/local/bin-real")).unwrap().count(), 1, "no temp file left");
 
     // ...or /usr/local itself is the link.
@@ -2226,7 +2227,7 @@ fn cli_refresh_refuses_a_linked_directory_and_writes_nothing() {
     std::fs::rename(t.p("/usr/local"), t.p("/var/usrlocal")).unwrap();
     symlink(t.p("/var/usrlocal"), t.p("/usr/local")).unwrap();
     assert_eq!(skipped_for(&t), "directory is a link");
-    assert_eq!(std::fs::read_to_string(t.p("/var/usrlocal/bin/k2")).unwrap(), STALE_CLI);
+    assert_eq!(std::fs::read_to_string(t.p(&format!("/var/usrlocal/bin/{CLI_FILE}"))).unwrap(), STALE_CLI);
     // A regular file where the directory should be is not walked either.
     let t = box_root();
     std::fs::remove_dir(t.p(CLI_DIR)).unwrap();
@@ -2316,8 +2317,8 @@ fn cli_refresh_never_hangs_on_a_fifo_or_device() {
     let fifo_dir = t.p(CLI_DIR);
     std::thread::spawn(move || {
         let d = crate::fsx::Dir::open_root(&fifo_dir).unwrap();
-        let a = d.open_regular(std::ffi::OsStr::new("k2")).map(|_| ()).unwrap_err().kind();
-        let b = d.read_file(std::ffi::OsStr::new("k2"), 1024).map(|_| ()).unwrap_err().kind();
+        let a = d.open_regular(std::ffi::OsStr::new(CLI_FILE)).map(|_| ()).unwrap_err().kind();
+        let b = d.read_file(std::ffi::OsStr::new(CLI_FILE), 1024).map(|_| ()).unwrap_err().kind();
         let dev = crate::fsx::Dir::open_root(std::path::Path::new("/dev")).unwrap();
         let c = dev.open_regular(std::ffi::OsStr::new("null")).map(|_| ()).unwrap_err().kind();
         let _ = tx.send((a, b, c));
@@ -2337,11 +2338,12 @@ fn cli_refresh_never_writes_through_a_hard_link() {
 
 /// The helper refreshes the brand's one name (`CLI_PATH`) and no other
 /// file in `/usr/local/bin`: a stale CLI under an alias's name (`k2so`) or
-/// another brand's (`k5`, `xy`) keeps its bytes.
+/// another brand's (`k2`, `k5`, `xy`: each but this build's own) keeps its bytes.
 #[test]
 fn cli_refresh_writes_only_its_own_name() {
     let t = stale_box();
-    let others: Vec<PathBuf> = ["k2so", "k5", "xy"].iter().map(|n| t.p(&format!("{CLI_DIR}/{n}"))).collect();
+    let others: Vec<PathBuf> =
+        ["k2so", "k2", "k5", "xy"].iter().filter(|n| **n != CLI_FILE).map(|n| t.p(&format!("{CLI_DIR}/{n}"))).collect();
     for p in &others {
         std::fs::write(p, STALE_CLI).unwrap();
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -2356,7 +2358,7 @@ fn cli_refresh_writes_only_its_own_name() {
 
 #[test]
 fn cli_refresh_with_a_planted_temp_name() {
-    let tmp = format!("/usr/local/bin/.k2.k2tmp.{}", std::process::id());
+    let tmp = format!("{CLI_DIR}/.{CLI_FILE}.k2tmp.{}", std::process::id());
     // A planted symlink at the temp name: removed (the link, not its
     // target), the CLI written, the target untouched.
     let t = stale_box();

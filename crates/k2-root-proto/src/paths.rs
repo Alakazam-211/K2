@@ -190,13 +190,16 @@ mod tests {
         assert_eq!(CLI_FILE, k2_brand::CLI_NAME);
     }
 
-    /// With the default brand, today's paths, as literals: the helper
-    /// refreshes exactly this file. (This crate's tests run under the
-    /// default brand only.)
+    /// Our brands' paths, as literals: the helper refreshes exactly this
+    /// file (`k2` in brand k2, `k5` in brand k5). A partner brand's file
+    /// is its command's name (the test above).
     #[test]
     fn the_default_cli_paths_are_todays() {
-        assert_eq!(CLI_PATH, "/usr/local/bin/k2");
         assert_eq!(CLI_DIR, "/usr/local/bin");
-        assert_eq!(CLI_FILE, "k2");
+        match k2_brand::BRAND_ID {
+            "k2" => assert_eq!((CLI_PATH, CLI_FILE), ("/usr/local/bin/k2", "k2")),
+            "k5" => assert_eq!((CLI_PATH, CLI_FILE), ("/usr/local/bin/k5", "k5")),
+            _ => {}
+        }
     }
 }

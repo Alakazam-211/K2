@@ -186,27 +186,45 @@ fn the_audit_line_says_what_was_done_to_each_alias() {
     assert_eq!(line["cli"], "updated");
 }
 
-/// The default brand's one alias (`k2so`) is silent: through the real
-/// verb, nothing at an alias's name is touched and the answer has no
-/// `aliases`. No brand is named here but the compiled one.
+/// The compiled brand's aliases through the real verb, each linked to the
+/// command already: the default brand's one alias (`k2so`) is silent, so
+/// nothing at an alias's name is touched and the answer has no `aliases`;
+/// brand k5 retires `k2` with a notice (the `K5` table above), so its link
+/// is `current` and stays, and `k2so` is left alone.
 #[test]
 fn the_compiled_brand_tends_no_alias_today() {
     let compiled = CliNames::compiled();
     assert_eq!(compiled.name, CLI_FILE);
-    assert!(
-        compiled.aliases.iter().all(|(_, mode)| *mode == AliasMode::Silent),
-        "the default brand retires no name: {:?}",
-        compiled.aliases
-    );
+    // By the command's name (this crate links no k2-brand): our two brands.
+    match CLI_FILE {
+        "k2" => assert_eq!(compiled.aliases, &[("k2so", AliasMode::Silent)]),
+        "k5" => assert_eq!(compiled.aliases, K5.aliases),
+        _ => {}
+    }
     let t = stale_box();
     for (alias, _) in compiled.aliases {
         link(&t, alias, CLI_PATH);
     }
     let v = cli_json(&t.call(&["helper", "cli-refresh"]));
     assert_eq!(v["result"], "updated", "{v}");
-    assert!(v.get("aliases").is_none(), "{v}");
-    for (alias, _) in compiled.aliases {
-        assert_eq!(target(&t, alias), CLI_PATH);
+    let tended: Vec<serde_json::Value> = compiled
+        .aliases
+        .iter()
+        .filter_map(|(alias, mode)| match mode {
+            AliasMode::Silent => None,
+            AliasMode::Notice => Some(serde_json::json!({"name": alias, "result": "current"})),
+            AliasMode::Tombstone => Some(serde_json::json!({"name": alias, "result": "removed", "from": CLI_PATH})),
+        })
+        .collect();
+    if tended.is_empty() {
+        assert!(v.get("aliases").is_none(), "{v}");
+    } else {
+        assert_eq!(v["aliases"], serde_json::Value::from(tended), "{v}");
+    }
+    for (alias, mode) in compiled.aliases {
+        if *mode != AliasMode::Tombstone {
+            assert_eq!(target(&t, alias), CLI_PATH);
+        }
     }
 }
 

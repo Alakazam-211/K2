@@ -1604,7 +1604,7 @@ mod tests {
             k2_core::published_services::insert(&conn, &id, "m2start", "true", &site.display().to_string(), 45998, k2_core::published_services::EXPOSE_LOCAL, k2_core::published_services::DESIRED_STOPPED, k2_core::published_services::KIND_CMD, "").unwrap();
         }
         let e = publish_runtime::start(&id, "m2start").expect_err("a folder that links out isn't started");
-        assert!(format!("{e:?}").contains("K2's own folder"), "{e:?}");
+        assert!(format!("{e:?}").contains(&format!("{}'s own folder", k2_core::brand::PRODUCT_NAME)), "{e:?}");
     }
 
     /// DM-5: a dev server has no wall, so an agent's first one is held on
@@ -1686,7 +1686,7 @@ mod tests {
             assert_eq!(v["code"], "skin_retired", "{v}");
             let msg = v["error"].as_str().expect("error");
             assert!(msg.contains("'fresh' wasn't created"), "{msg}");
-            assert!(msg.contains("k2 app init --template static") && msg.contains("--cmd"), "says what to do instead: {msg}");
+            assert!(msg.contains(&format!("{} app init --template static", k2_core::brand::CLI_NAME)) && msg.contains("--cmd"), "says what to do instead: {msg}");
             assert!(msg.contains("keep working"), "{msg}");
             assert!(!msg.contains("adopt-skin"), "never offers a command that doesn't exist: {msg}");
 
@@ -2068,9 +2068,10 @@ mod tests {
             nested_public_url("staging", "rosson", Some("https://rosson.k2.dev")),
             Some("https://staging.rosson.k2.dev".into())
         );
+        // No public URL: built under this build's box zone.
         assert_eq!(
             nested_public_url("staging", "rosson", None),
-            Some("https://staging.rosson.k2.dev".into())
+            Some(format!("https://{}", k2_core::hosts::box_host("staging.rosson")))
         );
         assert_eq!(nested_public_url("staging", "", None), None);
         assert_eq!(

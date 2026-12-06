@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::deploy::store;
 use serde_json::{json, Value as J};
 
@@ -168,7 +169,7 @@ fn a_database_grant_reaches_the_running_app_live() {
     assert_eq!(d["ok"], false, "{d}");
     assert_eq!(
         findings(&d),
-        vec!["database approved but not yet applied to the running App: Postgres port(s) 5433. Takes effect after a re-host: k2 app rehost ledger"]
+        vec![format!("database approved but not yet applied to the running App: Postgres port(s) 5433. Takes effect after a re-host: {CLI_NAME} app rehost ledger")]
     );
 
     // The grant's answer (k2 db grant): re-sent live, and said.
@@ -228,7 +229,7 @@ fn a_rule_that_does_not_reload_says_rehost() {
     let note = v["apps"][0]["note"].as_str().unwrap();
     assert_eq!(
         note,
-        "App ledger: its door to this box's Postgres didn't reload (root helper refused `apps nft app`: busy). Takes effect after a re-host: k2 app rehost ledger"
+        format!("App ledger: its door to this box's Postgres didn't reload (root helper refused `apps nft app`: busy). Takes effect after a re-host: {CLI_NAME} app rehost ledger")
     );
     assert_eq!(v["apps"][0]["applied"], false);
     assert!(msgs().iter().any(|m| m == &format!("[k2 apps] {note}")), "{:?}", msgs());
@@ -254,13 +255,13 @@ fn doctor_reports_a_box_service_approved_but_not_applied() {
     let d = doctor_json(&app("ledger"));
     assert_eq!(
         findings(&d),
-        vec!["box service approved but not yet applied to the running App: sew-api (host port 8470). Takes effect after a re-host: k2 app rehost ledger"],
+        vec![format!("box service approved but not yet applied to the running App: sew-api (host port 8470). Takes effect after a re-host: {CLI_NAME} app rehost ledger")],
         "{d}"
     );
     let d = doctor_json(&app("boxed"));
     let got = findings(&d);
     assert!(
-        got.contains(&"box service approved but not yet applied to the running App: sew-api has no forward in its running container. Takes effect after a re-host: k2 app rehost boxed".to_string()),
+        got.contains(&format!("box service approved but not yet applied to the running App: sew-api has no forward in its running container. Takes effect after a re-host: {CLI_NAME} app rehost boxed")),
         "{d}"
     );
     // The same answer `k2 app box-service <app>` carries (`reach`).
@@ -280,8 +281,10 @@ fn doctor_reports_a_box_service_approved_but_not_applied() {
 fn a_container_app_reaches_box_postgres_through_its_door() {
     let f = fx("door");
     super::super::db_door::test_seams::set_engine_ready(true);
-    let door = "boxed reaches its workspace's databases (and ones granted to it) through its database door: 127.0.0.1:5432 inside \
-                its wall, checked per connection (k2 app doctor boxed)";
+    let door = format!(
+        "boxed reaches its workspace's databases (and ones granted to it) through its database door: 127.0.0.1:5432 inside \
+         its wall, checked per connection ({CLI_NAME} app doctor boxed)"
+    );
     assert_eq!(door_line("boxed"), door);
 
     // --db-raw on: refused for the owner too, before anything is held,
@@ -293,7 +296,7 @@ fn a_container_app_reaches_box_postgres_through_its_door() {
     assert_eq!(
         v["error"]["hint"],
         format!(
-            "--db-raw is the raw connection to an App's private database, which K2 doesn't make yet, so approving it would change \
+            "--db-raw is the raw connection to an App's private database, which {PRODUCT_NAME} doesn't make yet, so approving it would change \
              nothing. {door}; no widening needed"
         ),
         "{v}"
@@ -336,7 +339,7 @@ fn a_container_app_reaches_box_postgres_through_its_door() {
     let d = doctor_json(&app("boxed"));
     assert_eq!(
         findings(&d),
-        vec!["boxed's running deployment has no database door (it started before this box's App engine had one). Takes effect after a re-host: k2 app rehost boxed"],
+        vec![format!("boxed's running deployment has no database door (it started before this box's App engine had one). Takes effect after a re-host: {CLI_NAME} app rehost boxed")],
         "{d}"
     );
     assert_eq!(d["findings"][0]["id"], "database_door_missing");
@@ -349,8 +352,10 @@ fn a_container_app_reaches_box_postgres_through_its_door() {
 fn a_container_app_on_an_engine_without_the_door_is_told_why() {
     let f = fx("olddoor");
     super::super::db_door::test_seams::set_engine_ready(false);
-    let words = "boxed runs in a container, and this box's App engine predates the database door, so nothing answers on \
-                 127.0.0.1:5432 in its wall: the owner updates it (k2 app engine install), then k2 app rehost boxed";
+    let words = format!(
+        "boxed runs in a container, and this box's App engine predates the database door, so nothing answers on \
+         127.0.0.1:5432 in its wall: the owner updates it ({CLI_NAME} app engine install), then {CLI_NAME} app rehost boxed"
+    );
     assert_eq!(engine_no_door("boxed"), words);
     let agent = Who::Agent { project_id: f.ws_a.clone(), session_id: "sess-a".into() };
     let e = super::super::box_service_routes::handle(
@@ -382,15 +387,15 @@ fn a_secret_granted_to_a_running_app_says_rehost() {
     assert_eq!(v["rehost"], "started", "{v}");
     assert_eq!(
         v["note"],
-        "Takes effect after a re-host: k2 app rehost ledger. ledger was idle, so K2 is re-hosting it now (k2 app rehost status ledger)"
+        format!("Takes effect after a re-host: {CLI_NAME} app rehost ledger. ledger was idle, so {PRODUCT_NAME} is re-hosting it now ({CLI_NAME} app rehost status ledger)")
     );
     assert_eq!(test_seams::kicks(), vec!["ledger".to_string()]);
 
     let v = after_service_grant(&svc("ledger"), Some("STRIPE_KEY")).unwrap();
     assert_eq!(v["rehost"], "needed", "{v}");
-    assert_eq!(v["note"], "Takes effect after a re-host: k2 app rehost ledger (ledger is running and keeps what it started with)");
+    assert_eq!(v["note"], format!("Takes effect after a re-host: {CLI_NAME} app rehost ledger (ledger is running and keeps what it started with)"));
     assert!(
-        msgs().contains(&"[k2 apps] App ledger: STRIPE_KEY was granted to it; the running App keeps what it started with. Takes effect after a re-host: k2 app rehost ledger".to_string()),
+        msgs().contains(&format!("[k2 apps] App ledger: STRIPE_KEY was granted to it; the running App keeps what it started with. Takes effect after a re-host: {CLI_NAME} app rehost ledger")),
         "{:?}",
         msgs()
     );

@@ -859,7 +859,7 @@ mod tests {
         );
         let hint = v.pointer("/error/hint").and_then(|c| c.as_str()).expect("hint");
         assert!(hint.starts_with("Pending: point nameservers to ns1.k2.dev, ns2.k2.dev"), "{hint}");
-        assert!(hint.contains("k2 domain refresh pending-write.example"), "{hint}");
+        assert!(hint.contains(&format!("{} domain refresh pending-write.example", k2_core::brand::CLI_NAME)), "{hint}");
 
         params.insert("id".into(), "rec-1".into());
         let rm = handle_record_remove(&params);

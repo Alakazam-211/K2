@@ -1542,6 +1542,7 @@ pub(crate) async fn nested_rewrite(target: &str, opted_in: bool, client_ip: Opti
 #[cfg(test)]
 mod tests {
     use super::*;
+    use k2_core::hosts::box_host;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
     /// With the user OPTED OUT (`K2_E2E=0`, the env opt-out), `maybe_spawn`
@@ -1665,7 +1666,7 @@ mod tests {
         // 4) Connect a rustls CLIENT that trusts our self-signed cert and
         //    send GET /ping; assert we get the 200/pong back through the
         //    whole TLS→splice→stub-dispatcher path.
-        let body = tls_client_get(&cert_pem, https_port, "rosson.k2.dev", "/ping").await;
+        let body = tls_client_get(&cert_pem, https_port, &box_host("rosson"), "/ping").await;
         assert!(
             body.contains("200 OK") && body.contains(crate::BANNER),
             "expected the real dispatcher's /ping banner over TLS via the tunnel-ingress \
@@ -1681,10 +1682,10 @@ mod tests {
             ..Default::default()
         })
         .expect("seed tunnel config");
-        let page = tls_client_get(&cert_pem, https_port, "rosson.k2.dev", "/account").await;
+        let page = tls_client_get(&cert_pem, https_port, &box_host("rosson"), "/account").await;
         assert!(
             page.starts_with("HTTP/1.1 302 Found\r\n")
-                && page.contains("\r\nLocation: https://rosson.app.k2.dev/\r\n")
+                && page.contains(&format!("\r\nLocation: https://{}/\r\n", k2_core::hosts::app_host("rosson")))
                 && !page.contains("<html"),
             "tunnel ingress must 302 the account page to the web client, got:\n{page}"
         );
@@ -1719,7 +1720,7 @@ mod tests {
         }
 
         // E2E: TLS ended here, spliced to the tunnel-ingress listener.
-        let body = tls_client_get(&cert_pem, https_port, "rosson.k2.dev", "/ping").await;
+        let body = tls_client_get(&cert_pem, https_port, &box_host("rosson"), "/ping").await;
         assert!(body.contains("200 OK") && body.contains(crate::BANNER), "E2E /ping:\n{body}");
         let ingress_port = crate::tunnel_ingress_listener::recorded_port()
             .expect("the E2E splice brought the tunnel-ingress listener up");
@@ -1732,10 +1733,13 @@ mod tests {
         // hosted web client), with every header that claims TLS or the
         // E2E name: still Upstream.
         let mut c = TcpStream::connect(("127.0.0.1", ingress_port)).await.expect("connect ingress");
-        let forged = "GET /ping HTTP/1.1\r\nHost: rosson.k2.dev\r\nX-Forwarded-Proto: https\r\n\
-                      Forwarded: for=198.51.100.7;proto=https;host=rosson.k2.dev\r\n\
-                      X-Forwarded-Host: rosson.k2.dev\r\nX-Forwarded-Ssl: on\r\nFront-End-Https: on\r\n\
-                      X-Forwarded-For: 198.51.100.7\r\nConnection: close\r\n\r\n";
+        let name = box_host("rosson");
+        let forged = format!(
+            "GET /ping HTTP/1.1\r\nHost: {name}\r\nX-Forwarded-Proto: https\r\n\
+             Forwarded: for=198.51.100.7;proto=https;host={name}\r\n\
+             X-Forwarded-Host: {name}\r\nX-Forwarded-Ssl: on\r\nFront-End-Https: on\r\n\
+             X-Forwarded-For: 198.51.100.7\r\nConnection: close\r\n\r\n"
+        );
         c.write_all(forged.as_bytes()).await.expect("write forged request");
         let mut resp = Vec::new();
         c.read_to_end(&mut resp).await.expect("read cleartext response");
@@ -1920,21 +1924,21 @@ mod tests {
         }
 
         // Primary → the daemon (real dispatcher via tunnel-ingress).
-        let primary = tls_client_get(&cert_pem, https_port, "rosson.k2.dev", "/ping").await;
+        let primary = tls_client_get(&cert_pem, https_port, &box_host("rosson"), "/ping").await;
         assert!(
             primary.contains("200 OK") && primary.contains(crate::BANNER),
             "primary host must reach the daemon, got:\n{primary}"
         );
 
         // Configured nested → internal endpoint.
-        let nested = tls_client_get(&cert_pem, https_port, "staging.rosson.k2.dev", "/x").await;
+        let nested = tls_client_get(&cert_pem, https_port, &box_host("staging.rosson"), "/x").await;
         assert!(
             nested.contains("200 OK") && nested.contains("INTERNAL"),
             "configured nested label must reach its internal endpoint, got:\n{nested}"
         );
 
         // Unknown nested → 404 from the listener itself (NOT the daemon).
-        let unknown = tls_client_get(&cert_pem, https_port, "ghost.rosson.k2.dev", "/ping").await;
+        let unknown = tls_client_get(&cert_pem, https_port, &box_host("ghost.rosson"), "/ping").await;
         assert!(
             unknown.contains("404 Not Found") && !unknown.contains(crate::BANNER),
             "unknown nested label must be rejected 404, not routed to the daemon, got:\n{unknown}"
@@ -2017,10 +2021,11 @@ mod tests {
             assert!(got.is_empty(), "{sni}: must be closed without a byte, got:\n{got}");
         }
         // The primary still reaches the daemon.
-        let primary = tls_client_get(&cert_pem, port, "rosson.k2.dev", "/ping").await;
+        let primary = tls_client_get(&cert_pem, port, &box_host("rosson"), "/ping").await;
         assert!(primary.contains(crate::BANNER), "primary unchanged, got:\n{primary}");
         assert!(outside_k2_dev("evil.example") && outside_k2_dev("k2.dev.evil.example"));
-        assert!(!outside_k2_dev("") && !outside_k2_dev("K2.DEV.") && !outside_k2_dev("x.rosson.k2.dev"));
+        let zone_loud = format!("{}.", k2_core::hosts::ZONE.to_ascii_uppercase());
+        assert!(!outside_k2_dev("") && !outside_k2_dev(&zone_loud) && !outside_k2_dev(&box_host("x.rosson")));
         subdomains::store(SubdomainMap::default());
     }
 
@@ -2090,8 +2095,14 @@ mod tests {
         let daemon_port = install_test_ingress_state();
         subdomains::store(SubdomainMap { primary: "zoe".to_string(), targets: Default::default() });
         let cfg = k2_core::tunnel::config::TunnelConfig { token: "k2c_door".to_string(), ..Default::default() };
-        let body = r#"{"names":[{"zone":"partner.example","fqdn":"zoe.partner.example","features":{"e2e":true}},{"zone":"k2.dev","fqdn":"zoe.k2.dev","features":{"e2e":true}}],"primaryZone":"partner.example","namesVersion":1,"namesStatus":"ok"}"#;
-        assert_eq!(names::apply_json_for_test(body, &cfg), names::ApplyOutcome::Replaced);
+        // The box's name under this brand's box zone (k2.dev in brand k2,
+        // k5.dev in brand k5): the zone the legacy tunnel certificate covers.
+        let body = format!(
+            r#"{{"names":[{{"zone":"partner.example","fqdn":"zoe.partner.example","features":{{"e2e":true}}}},{{"zone":"{zone}","fqdn":"{zoe}","features":{{"e2e":true}}}}],"primaryZone":"partner.example","namesVersion":1,"namesStatus":"ok"}}"#,
+            zone = k2_core::hosts::ZONE,
+            zoe = box_host("zoe"),
+        );
+        assert_eq!(names::apply_json_for_test(&body, &cfg), names::ApplyOutcome::Replaced);
         assert_eq!(names::host_view().mode, names::Mode::On, "a partner primary is on by itself");
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
         let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("zoe").expect("cert");
@@ -2104,12 +2115,12 @@ mod tests {
         assert!(any_cert_get(port, "rosson.partner.example").await.is_empty(), "no zone cert yet: dark");
         crate::tunnel_zone_certs::tests::serve_listed_for_test("partner.example");
 
-        for own in ["zoe.partner.example", "zoe.k2.dev"] {
-            let got = any_cert_get(port, own).await;
+        for own in ["zoe.partner.example".to_string(), box_host("zoe")] {
+            let got = any_cert_get(port, &own).await;
             assert!(got.contains(crate::BANNER), "{own} must reach the daemon, got:\n{got}");
         }
-        for other in ["bob.partner.example", "xzoe.partner.example", "bob.k2.dev", "evil.example"] {
-            let got = any_cert_get(port, other).await;
+        for other in ["bob.partner.example".to_string(), "xzoe.partner.example".to_string(), box_host("bob"), "evil.example".to_string()] {
+            let got = any_cert_get(port, &other).await;
             assert!(got.is_empty(), "{other}: must be closed without a byte, got:\n{got}");
         }
         subdomains::store(SubdomainMap::default());
@@ -2158,13 +2169,13 @@ mod tests {
             accept_loop(Arc::new(tls_listener), shared, daemon_port).await;
         });
 
-        let ok = tls_client_get(&cert_pem, https_port, "web.example.k2.dev", "/").await;
+        let ok = tls_client_get(&cert_pem, https_port, &box_host("web.example"), "/").await;
         assert!(
             ok.starts_with("HTTP/1.1 200 OK\r\n") && ok.contains("V4APP"),
             "localhost target must reach the IPv4-only app, got:\n{ok}"
         );
 
-        let down = tls_client_get(&cert_pem, https_port, "down.example.k2.dev", "/").await;
+        let down = tls_client_get(&cert_pem, https_port, &box_host("down.example"), "/").await;
         assert!(
             down.starts_with("HTTP/1.1 502 Bad Gateway\r\n")
                 && down.contains(UNREACHABLE_BODY)
@@ -2268,7 +2279,7 @@ mod tests {
 
         for (label, target, must_connect) in &aliases {
             let before = *accepted.borrow();
-            let sni = format!("{label}.example.k2.dev");
+            let sni = box_host(format!("{label}.example"));
             let resp = tls_client_get(&cert_pem, https_port, &sni, "/cli/auth/login").await;
             assert!(
                 resp.starts_with("HTTP/1.1 502 Bad Gateway\r\n") && !resp.contains("MAIN"),
@@ -2303,7 +2314,7 @@ mod tests {
         );
         assert_eq!(got_bytes.load(Ordering::SeqCst), 0, "no request byte reached the daemon port");
 
-        let ok = tls_client_get(&cert_pem, https_port, "app.example.k2.dev", "/").await;
+        let ok = tls_client_get(&cert_pem, https_port, &box_host("app.example"), "/").await;
         assert!(
             ok.starts_with("HTTP/1.1 200 OK\r\n") && ok.contains("APP"),
             "a normal published app is unaffected, got:\n{ok}"
@@ -2355,17 +2366,17 @@ mod tests {
             accept_loop(Arc::new(tls_listener), shared, daemon_port).await;
         });
 
-        let before = tls_client_get(&cert_pem, https_port, "ovr.example.k2.dev", "/").await;
+        let before = tls_client_get(&cert_pem, https_port, &box_host("ovr.example"), "/").await;
         assert!(before.starts_with("HTTP/1.1 502"), "no override: the dead target answers 502, got:\n{before}");
 
         crate::apps::router::switch("ovr", live);
-        let got = tls_client_get(&cert_pem, https_port, "ovr.example.k2.dev", "/").await;
+        let got = tls_client_get(&cert_pem, https_port, &box_host("ovr.example"), "/").await;
         assert!(got.contains("LIVE-SEED"), "the override must win over the control-plane target, got:\n{got}");
         assert_eq!(hits.load(Ordering::SeqCst), 0, "a switch never calls the control plane");
 
         // An unknown label is still a 404, override or not.
         crate::apps::router::switch("nope", live);
-        let unknown = tls_client_get(&cert_pem, https_port, "nope.example.k2.dev", "/").await;
+        let unknown = tls_client_get(&cert_pem, https_port, &box_host("nope.example"), "/").await;
         assert!(unknown.contains("404"), "only labels the control plane routes here: {unknown}");
 
         crate::apps::router::clear("ovr");
@@ -2517,10 +2528,11 @@ mod tests {
     ) -> (tokio_rustls::client::TlsStream<TcpStream>, Vec<(&'static str, OwnSocket)>) {
         use crate::front443::proxy_v2;
         let header = proxy_v2::header("203.0.113.9:5555".parse().unwrap(), "127.0.0.1:443".parse().unwrap());
-        let mut tls = frpc_session(cert_pem, https_port, "rosson.k2.dev", Some(header))
+        let name = box_host("rosson");
+        let mut tls = frpc_session(cert_pem, https_port, &name, Some(header))
             .await
             .expect("frpc-style TLS session");
-        tls.write_all(b"GET /ping HTTP/1.1\r\nHost: rosson.k2.dev\r\n\r\n").await.expect("write");
+        tls.write_all(format!("GET /ping HTTP/1.1\r\nHost: {name}\r\n\r\n").as_bytes()).await.expect("write");
         let mut buf = Vec::new();
         let (head, _) = next_response(&mut tls, &mut buf).await;
         assert!(head.starts_with("HTTP/1.1 200"), "the /ping must come back first:\n{head}");
@@ -2674,6 +2686,7 @@ mod tests {
         // `host.clientIp: false`: the escape hatch.
         crate::apps::router::switch_with("rawapp", app, false);
 
+        let (shop_h, svc_h, raw_h) = (box_host("shop.example"), box_host("svc.example"), box_host("rawapp.example"));
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
         let (cert_pem, key_pem) = k2_core::tunnel::tls::load_or_provision_cert("example").expect("cert");
         let server_config = k2_core::tunnel::tls::server_config(&cert_pem, &key_pem).expect("server config");
@@ -2689,7 +2702,7 @@ mod tests {
         // Raw by default (nested service) and by escape hatch (App): the
         // request reaches the App byte for byte, spoofs and all, no K2
         // header, and a non-HTTP/1.x request is not refused.
-        for sni in ["svc.example.k2.dev", "rawapp.example.k2.dev"] {
+        for sni in [svc_h.as_str(), raw_h.as_str()] {
             let mut tls = frpc_session(&cert_pem, https_port, sni, relay_saw("203.0.113.7:51515"))
                 .await
                 .expect("TLS");
@@ -2713,7 +2726,7 @@ mod tests {
         k2_core::tunnel::client_ip_labels::set("svc", true).expect("opt in");
 
         // The App (router override) and the opted-in nested service, keep-alive.
-        for sni in ["shop.example.k2.dev", "svc.example.k2.dev"] {
+        for sni in [shop_h.as_str(), svc_h.as_str()] {
             let mut tls = frpc_session(&cert_pem, https_port, sni, relay_saw("203.0.113.7:51515"))
                 .await
                 .expect("TLS after frpc's header");
@@ -2729,11 +2742,11 @@ mod tests {
         }
 
         // WebSocket through the App: rewritten handshake, then raw.
-        let mut tls = frpc_session(&cert_pem, https_port, "shop.example.k2.dev", relay_saw("[2001:db8::7]:4000"))
+        let mut tls = frpc_session(&cert_pem, https_port, &shop_h, relay_saw("[2001:db8::7]:4000"))
             .await
             .expect("TLS");
         let hs = format!(
-            "GET /ws HTTP/1.1\r\nHost: shop.example.k2.dev\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+            "GET /ws HTTP/1.1\r\nHost: {shop_h}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
              Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n{SPOOFED}\r\n"
         );
         tls.write_all(hs.as_bytes()).await.unwrap();
@@ -2751,8 +2764,8 @@ mod tests {
         // Old frpc config (no header) and an old relay (loopback source):
         // spoofs still stripped, no client-IP header at all.
         for (what, pre) in [("no header", None), ("old relay", relay_saw("127.0.0.1:40000"))] {
-            let mut tls = frpc_session(&cert_pem, https_port, "shop.example.k2.dev", pre).await.expect("TLS");
-            let req = format!("GET / HTTP/1.1\r\nHost: shop.example.k2.dev\r\n{SPOOFED}\r\n");
+            let mut tls = frpc_session(&cert_pem, https_port, &shop_h, pre).await.expect("TLS");
+            let req = format!("GET / HTTP/1.1\r\nHost: {shop_h}\r\n{SPOOFED}\r\n");
             tls.write_all(req.as_bytes()).await.unwrap();
             let (_, seen) = next_response(&mut tls, &mut Vec::new()).await;
             assert!(seen.starts_with("GET / "), "{what}: {seen}");
@@ -2762,15 +2775,15 @@ mod tests {
         // A malformed header (version nibble 1) never reaches TLS.
         let mut bad = relay_saw("203.0.113.7:1").unwrap();
         bad[12] = 0x11;
-        let refused = frpc_session(&cert_pem, https_port, "shop.example.k2.dev", Some(bad)).await;
+        let refused = frpc_session(&cert_pem, https_port, &shop_h, Some(bad)).await;
         assert!(refused.is_err(), "a malformed PROXY header must drop the connection");
 
         // Opting out restores the raw splice on the next connection.
         k2_core::tunnel::client_ip_labels::set("svc", false).expect("opt out");
-        let mut tls = frpc_session(&cert_pem, https_port, "svc.example.k2.dev", relay_saw("203.0.113.7:1"))
+        let mut tls = frpc_session(&cert_pem, https_port, &svc_h, relay_saw("203.0.113.7:1"))
             .await
             .expect("TLS");
-        let req = format!("GET /again HTTP/1.1\r\nHost: svc.example.k2.dev\r\n{SPOOFED}\r\n");
+        let req = format!("GET /again HTTP/1.1\r\nHost: {svc_h}\r\n{SPOOFED}\r\n");
         tls.write_all(req.as_bytes()).await.unwrap();
         let (_, seen) = next_response(&mut tls, &mut Vec::new()).await;
         assert_eq!(seen, req, "opted out: raw again");
@@ -2849,8 +2862,9 @@ mod tests {
         assert!(frpc_session(&cert.pem(), port, host, None).await.is_err(), "gone: the handshake fails");
 
         // The tunnel's own names are untouched.
-        let mut tls = frpc_session(&tunnel_pem, port, "shop.example.k2.dev", None).await.expect("the tunnel certificate");
-        tls.write_all(b"GET / HTTP/1.1\r\nHost: shop.example.k2.dev\r\n\r\n").await.unwrap();
+        let shop = box_host("shop.example");
+        let mut tls = frpc_session(&tunnel_pem, port, &shop, None).await.expect("the tunnel certificate");
+        tls.write_all(format!("GET / HTTP/1.1\r\nHost: {shop}\r\n\r\n").as_bytes()).await.unwrap();
         let (head, _) = next_response(&mut tls, &mut Vec::new()).await;
         assert!(head.starts_with("HTTP/1.1 200 OK"), "{head}");
         crate::apps::router::clear("shop");
@@ -2918,11 +2932,12 @@ mod tests {
         });
 
         let custom_pem = cert.pem();
+        let (shop_label, alias_label) = (box_host("shop.example"), box_host("alias.example"));
         let paths: [(&str, &str, u16, &str); 4] = [
-            ("label", tunnel_pem.as_str(), e2e, "shop.example.k2.dev"),
+            ("label", tunnel_pem.as_str(), e2e, shop_label.as_str()),
             ("custom-via-relay", custom_pem.as_str(), e2e, host),
             ("custom-via-front443", custom_pem.as_str(), door, host),
-            ("label-to-front-port", tunnel_pem.as_str(), e2e, "alias.example.k2.dev"),
+            ("label-to-front-port", tunnel_pem.as_str(), e2e, alias_label.as_str()),
         ];
         let visitors: [(Option<Vec<u8>>, Option<&str>); 5] = [
             (relay_saw("203.0.113.7:51515"), Some("203.0.113.7")),
@@ -2995,7 +3010,7 @@ mod tests {
         }
 
         assert!(acme_hello(&cert.pem(), port, host).await.is_err(), "no challenge registered: no certificate");
-        assert!(acme_hello(&tunnel_pem, port, "example.k2.dev").await.is_err(), "k2.dev names have no challenge here");
+        assert!(acme_hello(&tunnel_pem, port, &box_host("example")).await.is_err(), "the box zone's names have no challenge here");
         let challenge = crate::apps::custom_names::Challenge::register(host, ck);
         let mut tls = acme_hello(&cert.pem(), port, host).await.expect("the challenge certificate");
         assert_eq!(tls.get_ref().1.alpn_protocol(), Some(crate::apps::tls_door::ACME_TLS_ALPN));
@@ -3014,7 +3029,7 @@ mod tests {
         let mut cfg = rustls::ClientConfig::builder().with_root_certificates(roots).with_no_client_auth();
         cfg.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         let tcp = TcpStream::connect(("127.0.0.1", port)).await.unwrap();
-        let name = rustls::pki_types::ServerName::try_from("shop.example.k2.dev".to_string()).unwrap();
+        let name = rustls::pki_types::ServerName::try_from(box_host("shop.example")).unwrap();
         let tls = tokio_rustls::TlsConnector::from(Arc::new(cfg)).connect(name, tcp).await.expect("TLS");
         assert_eq!(tls.get_ref().1.alpn_protocol(), Some(&b"http/1.1"[..]), "never h2");
         crate::apps::router::clear("shop");
@@ -3054,8 +3069,9 @@ mod tests {
                 2 => relay_saw("192.0.2.77:1000"),
                 _ => relay_saw("127.0.0.1:1000"),
             };
-            let mut tls = frpc_session(&pem, port, "shop.example.k2.dev", pre).await.unwrap_or_else(|e| panic!("connection {i}: {e}"));
-            tls.write_all(b"GET /held HTTP/1.1\r\nHost: shop.example.k2.dev\r\n\r\n").await.unwrap();
+            let shop = box_host("shop.example");
+            let mut tls = frpc_session(&pem, port, &shop, pre).await.unwrap_or_else(|e| panic!("connection {i}: {e}"));
+            tls.write_all(format!("GET /held HTTP/1.1\r\nHost: {shop}\r\n\r\n").as_bytes()).await.unwrap();
             let (head, seen) = next_response(&mut tls, &mut Vec::new()).await;
             assert!(head.starts_with("HTTP/1.1 200 OK"), "connection {i}: {head}");
             assert_app_saw(&seen, None);
@@ -3081,8 +3097,9 @@ mod tests {
         let open_app = |pre: Option<Vec<u8>>| {
             let pem = pem.clone();
             async move {
-                let mut tls = frpc_session(&pem, port, "shop.example.k2.dev", pre).await?;
-                tls.write_all(b"GET /v HTTP/1.1\r\nHost: shop.example.k2.dev\r\n\r\n").await?;
+                let shop = box_host("shop.example");
+                let mut tls = frpc_session(&pem, port, &shop, pre).await?;
+                tls.write_all(format!("GET /v HTTP/1.1\r\nHost: {shop}\r\n\r\n").as_bytes()).await?;
                 let mut buf = Vec::new();
                 let mut b = [0u8; 4096];
                 loop {
@@ -3200,6 +3217,7 @@ mod tests {
         let _self_signed = k2_core::test_env::EnvVar::set("K2_E2E_SELF_SIGNED", "1");
         crate::apps::guard::reload();
         let (pem, tls_port) = path_b_listener("example").await;
+        let shop = box_host("shop.example");
         let ingress_port = crate::tunnel_ingress_listener::ensure_port().await.expect("ingress listener");
         let _ = crate::handoff::splice_handle(); // As boot does.
         // Made now: connecting them later needs no new descriptor, so each
@@ -3239,8 +3257,8 @@ mod tests {
         let mut handshakes = Vec::new();
         for sock in tls_socks {
             let tcp = sock.connect(([127, 0, 0, 1], tls_port).into()).await.expect("connect");
-            let pem = pem.clone();
-            handshakes.push(tokio::spawn(async move { frpc_handshake(&pem, tcp, "shop.example.k2.dev", None).await }));
+            let (pem, shop) = (pem.clone(), shop.clone());
+            handshakes.push(tokio::spawn(async move { frpc_handshake(&pem, tcp, &shop, None).await }));
         }
         #[cfg(not(target_os = "macos"))]
         let mut ingress_tcp = ingress_sock.connect(([127, 0, 0, 1], ingress_port).into()).await.expect("connect");
@@ -3261,8 +3279,8 @@ mod tests {
             let mut again = Vec::new();
             for _ in 0..2 {
                 let tcp = tokio::net::TcpStream::connect(("127.0.0.1", tls_port)).await.expect("connect again");
-                let pem = pem.clone();
-                again.push(tokio::spawn(async move { frpc_handshake(&pem, tcp, "shop.example.k2.dev", None).await }));
+                let (pem, shop) = (pem.clone(), shop.clone());
+                again.push(tokio::spawn(async move { frpc_handshake(&pem, tcp, &shop, None).await }));
             }
             (again, tokio::net::TcpStream::connect(("127.0.0.1", ingress_port)).await.expect("connect again"))
         };
@@ -3271,7 +3289,7 @@ mod tests {
         for handshake in handshakes {
             match handshake.await.expect("handshake task") {
                 Ok(mut session) => {
-                    session.write_all(b"GET / HTTP/1.1\r\nHost: shop.example.k2.dev\r\n\r\n").await.expect("write");
+                    session.write_all(format!("GET / HTTP/1.1\r\nHost: {shop}\r\n\r\n").as_bytes()).await.expect("write");
                     let (head, _) = next_response(&mut session, &mut Vec::new()).await;
                     if !head.starts_with("HTTP/1.1 200") {
                         tls = "wrong-answer";
@@ -3580,11 +3598,12 @@ mod tests {
         let tcp = TcpStream::connect(("127.0.0.1", https_port))
             .await
             .expect("connect");
-        let sni = rustls::pki_types::ServerName::try_from("rosson.k2.dev".to_string())
+        let name = box_host("rosson");
+        let sni = rustls::pki_types::ServerName::try_from(name.clone())
             .expect("sni");
         let mut tls = connector.connect(sni, tcp).await.expect("client handshake");
 
-        tls.write_all(b"GET /ping HTTP/1.1\r\nHost: rosson.k2.dev\r\nConnection: close\r\n\r\n")
+        tls.write_all(format!("GET /ping HTTP/1.1\r\nHost: {name}\r\nConnection: close\r\n\r\n").as_bytes())
             .await
             .expect("write");
         tls.flush().await.expect("flush");

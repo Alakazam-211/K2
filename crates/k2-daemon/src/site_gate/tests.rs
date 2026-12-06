@@ -160,7 +160,7 @@ impl Rig {
     }
 
     fn host(&self, label: &str) -> String {
-        format!("{label}.{PRIMARY}.k2.dev")
+        k2_core::hosts::box_host(format!("{label}.{PRIMARY}"))
     }
 
     async fn connect(&self, label: &str) -> tokio_rustls::client::TlsStream<TcpStream> {
@@ -609,7 +609,7 @@ fn the_server_is_named_only_from_the_sites_own_address() {
 async fn a_private_sites_visitor_gets_a_page_json_or_text() {
     let (port, seen) = spawn_site().await;
     let rig = Rig::new(&[("sg-words", port)]).await;
-    let server = format!("{PRIMARY}.k2.dev");
+    let server = k2_core::hosts::box_host(PRIMARY);
     let body_of = |r: &str| r.split_once("\r\n\r\n").expect("a head and a body").1.to_string();
 
     let page = rig.ask("sg-words", "Sec-Fetch-Dest: document\r\nAccept: text/html\r\n", "GET /secret").await;
@@ -632,10 +632,10 @@ async fn a_private_sites_visitor_gets_a_page_json_or_text() {
 #[test]
 fn the_private_page_is_pinned() {
     let got = String::from_utf8(pages::private_page("docs", Some("rosson.k2.dev"), None, pages::Answer::Html, false, false)).unwrap();
+    let body = private_body();
     let want = format!(
         "HTTP/1.1 401 Unauthorized\r\nContent-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nX-Robots-Tag: noindex\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\nContent-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'\r\nContent-Length: {len}\r\nContent-Security-Policy: frame-ancestors 'self'\r\nX-Frame-Options: SAMEORIGIN\r\nConnection: close\r\n\r\n{body}",
-        len = PRIVATE_BODY.len(),
-        body = PRIVATE_BODY
+        len = body.len(),
     );
     assert_eq!(got, want);
     assert!(!got.contains("http://") && !got.contains("https://") && !got.contains("src="), "it loads nothing external");
@@ -653,6 +653,15 @@ const PRIVATE_BODY: &str = concat!(
     "<p>To let people in without signing in, its owner can give it a PIN instead (<code>k2 publish visibility docs pin</code>).</p>",
     "</main></body></html>\n"
 );
+
+/// [`PRIVATE_BODY`] in this build's names: the page names the brand's
+/// product and command (byte for byte the same in brand k2).
+fn private_body() -> String {
+    use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
+    PRIVATE_BODY
+        .replace("open it from K2:", &format!("open it from {PRODUCT_NAME}:"))
+        .replace("<code>k2 publish", &format!("<code>{CLI_NAME} publish"))
+}
 
 // ── PIN ───────────────────────────────────────────────────────────────
 

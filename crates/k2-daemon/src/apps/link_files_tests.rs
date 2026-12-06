@@ -60,7 +60,7 @@ fn set_body(app: &str, paths: J, drop: J) -> J {
 #[test]
 fn links_answer_without_pairing_merge_with_it_and_pairing_alone_keeps_its_bytes() {
     let f = fx("lk1");
-    let host = format!("{}.box.k2.dev", f.app_id);
+    let host = k2_core::hosts::box_host(format!("{}.box", f.app_id));
     crate::app_pairing::refresh_links(&f.app);
     let pairing_only = served(&f.app_id, AASA, &host).expect("pairing serves its AASA");
     // Pairing off: nothing.
@@ -82,7 +82,7 @@ fn links_answer_without_pairing_merge_with_it_and_pairing_alone_keeps_its_bytes(
     let al: J = serde_json::from_str(&served(&f.app_id, ASSETLINKS, &host).expect("assetlinks")).unwrap();
     assert_eq!(al[0]["target"]["package_name"], "com.jobs.app");
     assert!(served(&f.app_id, store::PAIR_PATH, &host).is_none(), "no pairing page without pairing");
-    assert!(served(&f.app_id, AASA, "other.box.k2.dev").is_none(), "only the App's own hosts");
+    assert!(served(&f.app_id, AASA, &k2_core::hosts::box_host("other.box")).is_none(), "only the App's own hosts");
     // Pairing on too: one AASA naming both apps, the pairing path first.
     turn_on(&f.app, &[]);
     crate::app_pairing::refresh_links(&f.app);
@@ -126,7 +126,7 @@ fn the_owners_check_compares_both_files_on_each_host() {
     let v = call(CHECK, &Who::Owner, json!({"app": f.app}));
     set_fetcher_for_tests(None);
     let v = v.expect("check");
-    assert_eq!(v["hosts"], json!([{"host": format!("{}.box.k2.dev", f.app_id), "aasa": "ok", "assetlinks": "ok", "appleCdn": "ok"}]));
+    assert_eq!(v["hosts"], json!([{"host": k2_core::hosts::box_host(format!("{}.box", f.app_id)), "aasa": "ok", "assetlinks": "ok", "appleCdn": "ok"}]));
     let st = status_of(&Who::Owner, &f.app).expect("status");
     assert_eq!(st["lastCheck"]["hosts"], v["hosts"], "status keeps the last check");
 }

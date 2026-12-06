@@ -233,7 +233,7 @@ async fn valid_cert_in_window_starts_listener_and_renewal_retries() {
         assert!(tcp_ok, "the listener must stay up through the renewal");
         if tokio::time::timeout(
             Duration::from_secs(5),
-            served_leaf_or_none(&fresh, port, "rosson.k2.dev"),
+            served_leaf_or_none(&fresh, port, &k2_core::hosts::box_host("rosson")),
         )
         .await
         .expect("handshake timeout")
@@ -265,7 +265,7 @@ async fn old_cert_is_served_while_renewal_fails() {
         .expect("listener starts on the old cert");
     wait_for("at least two renewal attempts (retry scheduled)", || broker.hits() >= 2).await;
     assert_eq!(
-        served_leaf(&old, port, "rosson.k2.dev").await,
+        served_leaf(&old, port, &k2_core::hosts::box_host("rosson")).await,
         leaf_der(&old),
         "the still-valid old cert must keep serving while renewal fails"
     );
@@ -357,7 +357,7 @@ async fn expired_cert_no_start_then_retry_starts_when_broker_recovers() {
     let (port, sub) = live_listener().expect("listener recorded");
     assert_eq!(sub, "rosson");
     assert_eq!(
-        served_leaf(&fresh, port, "rosson.k2.dev").await,
+        served_leaf(&fresh, port, &k2_core::hosts::box_host("rosson")).await,
         leaf_der(&fresh),
         "the listener must serve the newly issued cert"
     );

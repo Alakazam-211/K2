@@ -1978,7 +1978,7 @@ mod app_name_tests {
         let _no = k2_core::test_env::EnvVar::set("K2_ACME_HTTP01", "0");
         if !port_seems_free(80) {
             let e = select_app_challenge(&byo, "app.example.com").unwrap_err();
-            assert!(e.contains("k2 front enable"), "{e}");
+            assert!(e.contains(&format!("{} front enable", k2_core::brand::CLI_NAME)), "{e}");
         }
         // A K2-hosted zone that is still pending_ns never uses DNS-01.
         let pending = DomainBinding { dns_write: true, zone_id: Some("z".into()), status: Some("pending_ns".into()), ..byo.clone() };

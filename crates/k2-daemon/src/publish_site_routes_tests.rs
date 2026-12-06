@@ -44,7 +44,7 @@ fn fixture(public: bool) -> Box1 {
     let home = crate::test_support::TempHome::new();
     let _ = k2_core::db::init_for_tests();
     std::fs::write(
-        k2_core::paths::k2_home_in(home.path()).join("tunnel.json"),
+        k2_core::paths::k2_home().join("tunnel.json"),
         json!({ "token": "tok_test", "subdomain": "rosson", "e2e": true }).to_string(),
     )
     .expect("tunnel.json");
@@ -299,7 +299,7 @@ fn moving_a_public_site_behind_the_gate_warns_and_needs_yes() {
 fn e2e_off_refuses_private_and_pin_and_says_so() {
     let b = fixture(false);
     std::fs::write(
-        k2_core::paths::k2_home_in(b.home.path()).join("tunnel.json"),
+        k2_core::paths::k2_home().join("tunnel.json"),
         json!({ "token": "tok_test", "subdomain": "rosson", "e2e": false }).to_string(),
     )
     .expect("tunnel.json");
@@ -426,14 +426,23 @@ fn open_on_a_public_site_is_the_plain_address() {
 #[test]
 fn the_tab_swap_only_touches_this_servers_gated_sites() {
     let b = fixture(true);
-    let url = format!("https://{}.rosson.k2.dev/guide?x=1", b.label);
+    // Names under this build's box zone (k2.dev in brand k2, k5.dev in brand k5).
+    let bz = |label: &str| k2_core::hosts::box_host(label);
+    let url = format!("https://{}/guide?x=1", bz(&format!("{}.rosson", b.label)));
     let swap = |who: &Who, url: &str| handle_open(&params(&[("url", url)]), who);
 
     assert_eq!(body(&swap(&Who::Owner, &url))["swap"], false, "public: the plain address");
-    for other in ["https://example.com/", "https://rosson.k2.dev/", "http://x.rosson.k2.dev/", "https://x.y.rosson.k2.dev/", "https://x.someone.k2.dev/"] {
+    let others = [
+        "https://example.com/".to_string(),
+        format!("https://{}/", bz("rosson")),
+        format!("http://{}/", bz("x.rosson")),
+        format!("https://{}/", bz("x.y.rosson")),
+        format!("https://{}/", bz("x.someone")),
+    ];
+    for other in &others {
         assert_eq!(body(&swap(&Who::Owner, other))["swap"], false, "{other}");
     }
-    assert_eq!(body(&swap(&Who::Owner, "https://no-such-site.rosson.k2.dev/"))["swap"], false);
+    assert_eq!(body(&swap(&Who::Owner, &format!("https://{}/", bz("no-such-site.rosson"))))["swap"], false);
 
     {
         let db = k2_core::db::shared();
@@ -494,7 +503,7 @@ fn a_gated_site_listening_on_every_address_is_reported() {
     }
     let v = body(&handle_show(&params(&[("label", &b.label)])));
     let warnings = v["warnings"].as_array().expect("warnings");
-    assert!(warnings.iter().any(|w| w.as_str().is_some_and(|w| w.contains(&format!(":{port}")) && w.contains("without K2's check"))), "{v}");
+    assert!(warnings.iter().any(|w| w.as_str().is_some_and(|w| w.contains(&format!(":{port}")) && w.contains(&format!("without {}'s check", k2_core::brand::PRODUCT_NAME)))), "{v}");
     {
         let db = k2_core::db::shared();
         let conn = db.lock();

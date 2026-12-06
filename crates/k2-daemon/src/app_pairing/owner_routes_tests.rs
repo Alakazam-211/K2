@@ -82,7 +82,7 @@ fn only_the_owner_sets_the_phone_apps_and_never_an_agent() {
     bad["hosts"] = json!(["jobs.example.com"]);
     let (st, v) = post(SET, &Who::Owner, bad);
     assert_eq!((st, code(&v)), (400, "usage"), "{v}");
-    assert_eq!(v["error"]["hosts"], json!([format!("{}.box.k2.dev", f.app_id)]));
+    assert_eq!(v["error"]["hosts"], json!([k2_core::hosts::box_host(format!("{}.box", f.app_id))]));
     // An outstanding code dies when the phone apps change.
     let (pass, _) = pass_for("dana", &f.app);
     let (_, started) = start_call(&pass, json!({}));
@@ -94,7 +94,7 @@ fn only_the_owner_sets_the_phone_apps_and_never_an_agent() {
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["state"], "on");
     assert_eq!(v["ios"], json!(["TEAM123456.com.jobs.app"]));
-    assert_eq!(v["hosts"], json!([{"host": format!("{}.box.k2.dev", f.app_id), "pairs": true}]));
+    assert_eq!(v["hosts"], json!([{"host": k2_core::hosts::box_host(format!("{}.box", f.app_id)), "pairs": true}]));
     let warnings = v["warnings"].as_array().expect("warnings");
     assert!(warnings.iter().any(|w| w.as_str().is_some_and(|w| w.contains("apple-app-site-association"))), "{v}");
     assert!(warnings.iter().any(|w| w.as_str().is_some_and(|w| w.contains("week"))), "the ids changed: {v}");
@@ -147,7 +147,7 @@ fn a_desktop_only_app_turns_pairing_on_with_no_phone_app_and_pairs_by_a_typed_co
     let warnings = v["warnings"].to_string();
     assert!(warnings.contains("desktop only") && !warnings.contains("apple-app-site-association"), "{v}");
     // K2 serves no iOS or Android file for it: the App's own pass through.
-    let host = format!("{}.box.k2.dev", f.app_id);
+    let host = k2_core::hosts::box_host(format!("{}.box", f.app_id));
     assert!(super::super::links::answer(&f.app_id, "GET", super::super::links::AASA, Some(&host)).is_none());
     assert!(super::super::links::answer(&f.app_id, "GET", super::super::links::ASSETLINKS, Some(&host)).is_none());
     // The person starts on the web; the desktop app redeems the typed code.
@@ -279,7 +279,7 @@ fn check_maps_what_the_internet_answers() {
     assert_eq!(st, 200, "{v}");
     assert_eq!(
         v["hosts"],
-        json!([{"host": format!("{}.box.k2.dev", f.app_id), "aasa": "ok", "assetlinks": "tls_error", "appleCdn": "stale"}])
+        json!([{"host": k2_core::hosts::box_host(format!("{}.box", f.app_id)), "aasa": "ok", "assetlinks": "tls_error", "appleCdn": "stale"}])
     );
     let (_, s) = get(STATUS, &Who::Owner, &[("app", &f.app)]);
     assert_eq!(s["lastCheck"]["hosts"], v["hosts"]);

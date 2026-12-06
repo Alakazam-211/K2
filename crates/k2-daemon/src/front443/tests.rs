@@ -812,18 +812,20 @@ fn a_nested_name_never_falls_to_the_default_passthrough() {
     .unwrap();
     let map = k2_core::tunnel::subdomains::SubdomainMap { primary: "box".into(), targets: Default::default() };
     let nested = |h: &str| map.is_nested_name(h);
-    assert!(t.route("docs.box.k2.dev", nested).is_none());
-    assert!(t.route("DOCS.box.k2.dev", nested).is_none(), "any case");
+    // Names under this build's box zone (k2.dev in brand k2, k5.dev in brand k5).
+    let bz = k2_core::hosts::box_host;
+    assert!(t.route(&bz("docs.box"), nested).is_none());
+    assert!(t.route(&bz("DOCS.box"), nested).is_none(), "any case");
     assert!(t.route("shop.example.com", nested).is_some());
-    assert!(t.route("box.k2.dev", nested).is_some(), "the box's own name isn't nested");
-    assert!(t.route("docs.other.k2.dev", nested).is_some(), "another box's name isn't ours");
+    assert!(t.route(&bz("box"), nested).is_some(), "the box's own name isn't nested");
+    assert!(t.route(&bz("docs.other"), nested).is_some(), "another box's name isn't ours");
 }
 
 #[test]
 fn passthrough_add_refuses_a_nested_name() {
     let _home = crate::test_support::TempHome::new();
     k2_core::tunnel::subdomains::store(k2_core::tunnel::subdomains::SubdomainMap { primary: "box".into(), targets: Default::default() });
-    let (status, code, _) = super::passthrough_add("docs.box.k2.dev", "127.0.0.1:9443", false, "", "owner", 1).expect_err("a nested name is K2's");
+    let (status, code, _) = super::passthrough_add(&k2_core::hosts::box_host("docs.box"), "127.0.0.1:9443", false, "", "owner", 1).expect_err("a nested name is K2's");
     assert_eq!((status, code), (409, "host_is_k2s"));
     k2_core::tunnel::subdomains::store(Default::default());
 }

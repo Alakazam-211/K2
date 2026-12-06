@@ -177,14 +177,20 @@ fn for_service_on(
 mod tests {
     use super::*;
 
+    /// `https://<label>` under this build's box zone (k2.dev in brand k2,
+    /// k5.dev in brand k5).
+    fn url(label: &str) -> String {
+        format!("https://{}", k2_core::hosts::box_host(label))
+    }
+
     #[test]
     fn nested_label_only() {
         let o = ordered(nested_origin("hearth", "tunnel", "sewlab").into_iter().collect(), &[], None);
-        assert_eq!(o, vec!["https://hearth.sewlab.k2.dev".to_string()]);
+        assert_eq!(o, vec![url("hearth.sewlab")]);
         let env = env_pairs(&o);
         assert_eq!(
             env,
-            vec![(ORIGIN_ENV, "https://hearth.sewlab.k2.dev".to_string()), (ORIGINS_ENV, "https://hearth.sewlab.k2.dev".to_string())]
+            vec![(ORIGIN_ENV, url("hearth.sewlab")), (ORIGINS_ENV, url("hearth.sewlab"))]
         );
     }
 
@@ -199,19 +205,19 @@ mod tests {
             o,
             vec![
                 "https://hearth.example.com".to_string(),
-                "https://hearth.sewlab.k2.dev".to_string(),
+                url("hearth.sewlab"),
                 "https://chat.example.com".to_string(),
             ]
         );
         let env = env_pairs(&o);
         assert_eq!(env[0], (ORIGIN_ENV, "https://hearth.example.com".to_string()));
-        assert_eq!(env[1], (ORIGINS_ENV, "https://hearth.example.com,https://hearth.sewlab.k2.dev,https://chat.example.com".to_string()));
+        assert_eq!(env[1], (ORIGINS_ENV, format!("https://hearth.example.com,{},https://chat.example.com", url("hearth.sewlab"))));
         // No pick: the K2 label is primary, NOT `chat.` (first by name).
         let o = ordered(label(), &live, None);
-        assert_eq!(o[0], "https://hearth.sewlab.k2.dev");
+        assert_eq!(o[0], url("hearth.sewlab"));
         // A pick that is not among the live names is ignored.
         let o = ordered(label(), &["chat.example.com".to_string()], Some("hearth.example.com"));
-        assert_eq!(o, vec!["https://hearth.sewlab.k2.dev".to_string(), "https://chat.example.com".to_string()]);
+        assert_eq!(o, vec![url("hearth.sewlab"), "https://chat.example.com".to_string()]);
         // A local-only App with a live custom domain: only the custom origin.
         let local = ordered(nested_origin("hearth", "local", "sewlab").into_iter().collect(), &["hearth.example.com".to_string()], None);
         assert_eq!(local, vec!["https://hearth.example.com".to_string()]);
@@ -230,7 +236,7 @@ mod tests {
             let l = k2_core::published_services::insert(&conn, "ws-o", "quiet", "app", "/x", 0, "local", "running", "cmd", "").unwrap();
             (t.id, l.id)
         };
-        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]), vec!["https://hearth.sewlab.k2.dev".to_string()]);
+        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]), vec![url("hearth.sewlab")]);
         assert!(for_service_on(&tunnel_id, "hearth", "", None, &[], &[]).is_empty(), "no Connect subdomain");
         assert!(for_service_on(&local_id, "quiet", "sewlab", None, &[], &[]).is_empty(), "local-only, no custom domain");
         {
@@ -241,7 +247,7 @@ mod tests {
             k2_core::domains::upsert_name(&conn, "aaa.example.com", "example.com", "app:hearth").unwrap();
         }
         // CD-A4: bound but not served yet → not an origin at all.
-        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]), vec!["https://hearth.sewlab.k2.dev".to_string()]);
+        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]), vec![url("hearth.sewlab")]);
         {
             let db = k2_core::db::shared();
             let conn = db.lock();
@@ -250,7 +256,7 @@ mod tests {
         // Live: an origin, after the K2 label until it is picked as primary.
         assert_eq!(
             for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]),
-            vec!["https://hearth.sewlab.k2.dev".to_string(), "https://hearth.example.com".to_string()]
+            vec![url("hearth.sewlab"), "https://hearth.example.com".to_string()]
         );
         {
             let db = k2_core::db::shared();
@@ -259,22 +265,22 @@ mod tests {
         }
         assert_eq!(
             for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]),
-            vec!["https://hearth.example.com".to_string(), "https://hearth.sewlab.k2.dev".to_string()]
+            vec!["https://hearth.example.com".to_string(), url("hearth.sewlab")]
         );
         {
             let db = k2_core::db::shared();
             let conn = db.lock();
             k2_core::domains::remove_name(&conn, "hearth.example.com").unwrap();
         }
-        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]), vec!["https://hearth.sewlab.k2.dev".to_string()]);
+        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", None, &[], &[]), vec![url("hearth.sewlab")]);
         // The `meet` label bound to this App (K-M2) comes before its own;
         // bound to another App, it isn't this one's.
-        let meet = |app: &str| Some((app.to_string(), Some("https://meet.sewlab.k2.dev".to_string())));
+        let meet = |app: &str| Some((app.to_string(), Some(url("meet.sewlab"))));
         assert_eq!(
             for_service_on(&tunnel_id, "hearth", "sewlab", meet("hearth"), &[], &[]),
-            vec!["https://meet.sewlab.k2.dev".to_string(), "https://hearth.sewlab.k2.dev".to_string()]
+            vec![url("meet.sewlab"), url("hearth.sewlab")]
         );
-        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", meet("other"), &[], &[]), vec!["https://hearth.sewlab.k2.dev".to_string()]);
+        assert_eq!(for_service_on(&tunnel_id, "hearth", "sewlab", meet("other"), &[], &[]), vec![url("hearth.sewlab")]);
     }
 
     /// A client (Vanilla, 2026-10-27): with a live custom primary, the App's
@@ -301,15 +307,7 @@ mod tests {
         let o = with_taken_labels(for_service(&svc, "agentacme"), &taken);
         assert_eq!(
             o,
-            [
-                "https://agentacme.acme.k2.dev",
-                "https://agents.acme.k2.dev",
-                "https://agent.acme.k2.dev",
-                "https://globex.acme.k2.dev",
-                "https://globex1.acme.k2.dev"
-            ]
-            .map(String::from)
-            .to_vec()
+            ["agentacme.acme", "agents.acme", "agent.acme", "globex.acme", "globex1.acme"].map(url).to_vec()
         );
         {
             let db = k2_core::db::shared();
@@ -320,7 +318,7 @@ mod tests {
         let o = with_taken_labels(for_service(&svc, "agentacme"), &taken);
         assert_eq!(o[0], "https://acme.agentacme.com", "the live primary leads");
         for l in ["agentacme", "agents", "agent", "globex", "globex1"] {
-            assert!(o.contains(&format!("https://{l}.acme.k2.dev")), "{l} dropped: {o:?}");
+            assert!(o.contains(&url(&format!("{l}.acme"))), "{l} dropped: {o:?}");
         }
         assert_eq!(o.len(), 6);
     }
@@ -370,8 +368,8 @@ mod tests {
         });
         super::super::labels::save_cfg("team-app", &c).unwrap();
         let o = for_service(&svc, "team-app");
-        assert_eq!(o, vec!["https://team-meet.lztek.k2.dev".to_string(), "https://team.example.com".to_string()]);
-        assert_eq!(env_pairs(&o)[0], (ORIGIN_ENV, "https://team-meet.lztek.k2.dev".to_string()), "no silent primary change");
+        assert_eq!(o, vec![url("team-meet.lztek"), "https://team.example.com".to_string()]);
+        assert_eq!(env_pairs(&o)[0], (ORIGIN_ENV, url("team-meet.lztek")), "no silent primary change");
         // The supervisor's path (with_taken_labels on top) gives the same list.
         assert_eq!(with_taken_labels(for_service(&svc, "team-app"), &super::super::labels::taken("team-app")), o);
         // A suite label bound to the App leads.
@@ -385,8 +383,8 @@ mod tests {
             .unwrap();
         }
         let o = for_service(&svc, "team-app");
-        assert_eq!(o[0], "https://meet.lztek.k2.dev");
-        assert_eq!(o[1], "https://team-meet.lztek.k2.dev");
+        assert_eq!(o[0], url("meet.lztek"));
+        assert_eq!(o[1], url("team-meet.lztek"));
         assert_eq!(o[2], "https://team.example.com");
         // Once the owner marks the custom name primary, it leads.
         {

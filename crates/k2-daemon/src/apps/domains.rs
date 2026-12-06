@@ -896,8 +896,9 @@ mod custom_tests {
         assert!(is_custom_host("initech.agentinitech.com"));
         assert!(is_custom_host("agentinitech.com."));
         assert!(!is_custom_host("agents"));
-        assert!(!is_custom_host("agents.initech.k2.dev"));
-        assert!(!is_custom_host("k2.dev"));
+        // The box zone's names (k2.dev in brand k2, k5.dev in brand k5).
+        assert!(!is_custom_host(&k2_core::hosts::box_host("agents.initech")));
+        assert!(!is_custom_host(k2_core::hosts::ZONE));
         for p in ["/cli/app/domain/check", "/cli/app/domain/primary", "/cli/app/domain/add", "/cli/app/domain/rm"] {
             assert!(crate::apps::routes::is_post_route(p), "{p} is POST-only (405 on GET, PRD test 10)");
         }
@@ -983,7 +984,7 @@ mod custom_tests {
         assert_eq!(*cp.claims.borrow(), 1);
         let recs = c["records"].as_array().unwrap();
         assert_eq!(recs.len(), 1, "{c}");
-        assert_eq!((recs[0]["type"].as_str(), recs[0]["value"].as_str()), (Some("CNAME"), Some("agentinitech.box1.k2.dev")));
+        assert_eq!((recs[0]["type"].as_str(), recs[0]["value"].as_str()), (Some("CNAME"), Some(k2_core::hosts::box_host("agentinitech.box1").as_str())));
         assert!(c["txt"].is_null(), "the box's token is never shown: {c}");
         let p = c["txtPending"].as_str().unwrap();
         assert!(p.contains("No TXT record to set yet") && p.contains("database didn't answer"), "{p}");
@@ -1058,7 +1059,7 @@ mod custom_tests {
         relay_claims::set_test_api(Some(cp.clone()));
         let v = post(&me, "/cli/app/domain/rm", json!({ "app": "agentinitech", "label": HOST })).unwrap();
         assert_eq!(*cp.calls.borrow(), vec![HOST.to_string()]);
-        assert!(v["relay"].as_str().unwrap().contains("released at K2 Connect"), "{v}");
+        assert!(v["relay"].as_str().unwrap().contains(&format!("released at {LOGIN_NAME}")), "{v}");
         assert!(v["note"].as_str().unwrap().contains("a few seconds' blip"), "{v}");
 
         bind(HOST, Some(k2_core::domains::RELAY_CLAIMED));
@@ -1097,7 +1098,7 @@ mod custom_tests {
         assert!(recs.iter().any(|r| r["type"] == "A" && r["value"] == "203.0.113.10"), "{recs:?}");
         let txt = recs.iter().find(|r| r["type"] == "TXT").unwrap();
         assert_eq!(txt["name"], format!("_k2-domain.{HOST}"));
-        assert!(v["custom"]["next"].as_str().unwrap().contains(&format!("k2 app domain check agentinitech {HOST}")));
+        assert!(v["custom"]["next"].as_str().unwrap().contains(&format!("{CLI_NAME} app domain check agentinitech {HOST}")));
         let again = post(&me, "/cli/app/domain/add", json!({ "app": "agentinitech", "label": HOST })).unwrap();
         assert_eq!(again["already"], true);
 
@@ -1241,7 +1242,7 @@ mod custom_tests {
         assert_eq!(e.code, crate::apps::custom_domains::BOUND_ELSEWHERE, "{e:?}");
         let e = post(&me, "/cli/app/domain/add", json!({ "app": "agentinitech", "label": "app.unattached.example" })).unwrap_err();
         assert_eq!(e.code, NOT_ATTACHED);
-        assert!(e.hint.contains("k2 domain add unattached.example"), "{}", e.hint);
+        assert!(e.hint.contains(&format!("{CLI_NAME} domain add unattached.example")), "{}", e.hint);
         // The owner may not take the mail host either.
         let e = post(&Who::Owner, "/cli/app/domain/add", json!({ "app": "agentinitech", "label": "mail.agentinitech.com" })).unwrap_err();
         assert_eq!(e.code, crate::apps::custom_domains::NAME_IN_USE);
@@ -1334,7 +1335,7 @@ mod custom_tests {
         assert_eq!(v["custom"]["notServedYet"], true, "{v}");
         assert_eq!(
             v["custom"]["ownServer"],
-            "If your own web server serves this name, run: k2 app domain add shop shop2.example.com --external",
+            format!("If your own web server serves this name, run: {CLI_NAME} app domain add shop shop2.example.com --external"),
             "{v}"
         );
         assert!(origins_of("shop").is_empty(), "a bound name nothing serves is no origin (CD-A4)");
@@ -1345,8 +1346,8 @@ mod custom_tests {
         assert_eq!((v["custom"]["state"].as_str(), v["external"].as_bool()), (Some("external"), Some(true)), "{v}");
         assert_eq!(v["custom"]["notServedYet"], false, "{v}");
         assert!(v["custom"].get("ownServer").is_none(), "{v}");
-        assert!(v["note"].as_str().unwrap().ends_with("k2 app restart shop"), "{v}");
-        assert!(v["custom"]["next"].as_str().unwrap().contains("k2 app domain external shop shop2.example.com off"), "{v}");
+        assert!(v["note"].as_str().unwrap().ends_with(&format!("{CLI_NAME} app restart shop")), "{v}");
+        assert!(v["custom"]["next"].as_str().unwrap().contains(&format!("{CLI_NAME} app domain external shop shop2.example.com off")), "{v}");
         assert_eq!(origins_of("shop"), vec!["shop2.example.com".to_string()]);
 
         // A new name bound --external from the start: no TXT, no check.
@@ -1421,7 +1422,7 @@ mod custom_tests {
         for s in [STATE_WAITING_DNS, STATE_VERIFYING] {
             assert_eq!(
                 own_server_hint(&d(s), false).as_deref(),
-                Some("If your own web server serves this name, run: k2 app domain add shop shop2.example.com --external")
+                Some(format!("If your own web server serves this name, run: {CLI_NAME} app domain add shop shop2.example.com --external").as_str())
             );
             assert_eq!(own_server_hint(&d(s), true), None, "K2's front is on: path (a) applies");
         }

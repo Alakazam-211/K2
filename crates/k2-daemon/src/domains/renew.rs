@@ -1587,7 +1587,7 @@ mod tests {
         assert!(c.detail.contains("is not what Stalwart serves on :443"), "{}", c.detail);
         assert!(c.detail.contains("hot reload did not land"), "{}", c.detail);
         assert!(c.detail.contains("`sudo systemctl restart stalwart`"), "{}", c.detail);
-        assert!(c.detail.contains("never `k2 hostmail disable/enable`"), "{}", c.detail);
+        assert!(c.detail.contains(&format!("never `{} hostmail disable/enable`", k2_core::brand::CLI_NAME)), "{}", c.detail);
         assert!(!c.gates_direct);
         let c = doctor_check(&[mail(Some(Served::Leaf("aaaa1111bbbb2222cccc".into())))], NOW);
         assert_eq!(c.status, "pass", "{}", c.detail);

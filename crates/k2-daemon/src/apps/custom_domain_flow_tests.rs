@@ -3,6 +3,8 @@ use std::net::IpAddr;
 
 use super::*;
 use crate::apps::custom_domains::test_util::runtime_app;
+use k2_core::brand::{CLI_NAME, LOGIN_NAME, PRODUCT_NAME};
+use k2_core::hosts::box_host;
 
 const HOST: &str = "initech.agentinitech.com";
 const BOX: &str = "203.0.113.10";
@@ -25,9 +27,10 @@ impl Lookup for Fake {
         Ok(self.txt.borrow().clone())
     }
     fn addrs(&self, host: &str) -> Result<Vec<IpAddr>, String> {
-        // This box's own k2.dev name: the relay it is on (nothing here,
-        // unless a test says so).
-        if host.ends_with(".k2.dev") {
+        // This box's own name under the box zone (k2.dev in brand k2,
+        // k5.dev in brand k5): the relay it is on (nothing here, unless a
+        // test says so).
+        if host.ends_with(k2_core::hosts::ZONE_SUFFIX) {
             return Ok(Vec::new());
         }
         Ok(self.addrs.borrow().clone())
@@ -92,7 +95,7 @@ fn the_check_needs_the_txt_and_every_address_at_this_box() {
 
     // A CNAME to this box's k2.dev name is Path B (0.46.8).
     let mut via_connect = Fake::new(proof(&d), &["5.6.7.8"]);
-    via_connect.cname = Some("initech.k2.dev".into());
+    via_connect.cname = Some(box_host("initech"));
     let o = evaluate(&d, &via_connect, &ips, "initech");
     assert_eq!((o.ok, o.path), (true, Some(domains::PATH_CONNECT)));
 
@@ -321,7 +324,7 @@ fn a_grandfathered_name_stays_an_origin_until_the_owner_moves_it() {
     assert!(crate::apps::tls_door::reload().routed.is_empty(), "the door never routes it");
     let st = crate::apps::custom_domains::status_json(&ext, true);
     assert_eq!((st["notServedYet"].as_bool(), st["external"].as_bool()), (Some(false), Some(true)));
-    assert!(st["words"].as_str().unwrap().starts_with("served by your own web server (not by K2's front)"), "{st}");
+    assert!(st["words"].as_str().unwrap().starts_with(&format!("served by your own web server (not by {PRODUCT_NAME}'s front)")), "{st}");
     assert!(st.get("served").is_none() && st.get("warning").is_none(), "no probe, no warning spam: {st}");
     {
         let db = k2_core::db::shared();
@@ -391,7 +394,7 @@ fn setup_advice_points_nat_and_desktops_at_path_b() {
     let nat = advice_for(true, Some(true), true, None, &open);
     assert_eq!((nat["records"].as_str(), nat["message"].as_str()), (Some("shown"), Some(NAT_WORDING)));
     assert_eq!(nat["pathB"]["available"], true);
-    assert_eq!(nat["pathB"]["meter"], "3 of 20 names through K2's relays");
+    assert_eq!(nat["pathB"]["meter"], format!("3 of 20 names through {PRODUCT_NAME}'s relays"));
     let desk = advice_for(false, None, false, None, &closed);
     assert_eq!((desk["path"].as_str(), desk["records"].as_str(), desk["pathA"].as_bool()), (Some("b"), Some("none"), Some(false)));
     assert!(desk["message"].as_str().unwrap().contains("Pro"), "{desk}");
@@ -409,11 +412,11 @@ fn setup_advice_points_nat_and_desktops_at_path_b() {
     let unknown = advice_for(true, None, true, None, &closed);
     assert_eq!(unknown["path"], "a", "unknown NAT never gets the Path B wording");
     let off = advice_for(true, Some(false), false, None, &closed);
-    assert!(off["message"].as_str().unwrap().contains("k2 front enable"));
+    assert!(off["message"].as_str().unwrap().contains(&format!("{CLI_NAME} front enable")));
     let holder = json!({"holder": "foreign", "units": ["caddy"], "message": crate::front443::foreign_443_message(&["caddy".to_string()])});
     let foreign = advice_for(true, Some(false), false, Some(&holder), &closed);
     let m = foreign["message"].as_str().unwrap();
-    assert!(m.contains("caddy") && m.contains("k2 front passthrough add") && m.contains("never takes :443"), "{m}");
+    assert!(m.contains("caddy") && m.contains(&format!("{CLI_NAME} front passthrough add")) && m.contains("never takes :443"), "{m}");
     assert_eq!(foreign["port443"]["holder"], "foreign");
     // The field case: another web server on :443, Pro behind K2 Connect.
     let foreign = advice_for(true, Some(false), false, Some(&holder), &open);
@@ -504,7 +507,7 @@ fn path_b_box() -> (Rc<FakeCp>, Seams) {
 /// picked. The box's label comes from tunnel.json, so the test names it.
 fn cname_here(_: &AppDomain) -> Fake {
     let mut f = Fake::new(vec![format!("k2-verify={PICKED}")], &["192.0.2.50"]);
-    f.cname = Some(format!("agentinitech.{}.k2.dev", label()));
+    f.cname = Some(box_host(format!("agentinitech.{}", label())));
     f
 }
 
@@ -532,15 +535,15 @@ fn the_dns_check_recognises_path_b() {
     let relay: IpAddr = "192.0.2.50".parse().unwrap();
 
     // CNAME to the App's own name, and to the box's name.
-    for target in ["agentinitech.initech.k2.dev", "initech.k2.dev", "INITECH.k2.dev."] {
+    for target in [box_host("agentinitech.initech"), box_host("initech"), format!("INITECH{}.", k2_core::hosts::ZONE_SUFFIX)] {
         let mut f = Fake::new(proof(&d), &["192.0.2.50"]);
-        f.cname = Some(target.into());
+        f.cname = Some(target.clone());
         let o = evaluate_with(&d, &f, &ips, "initech", &[relay]);
         assert_eq!((o.ok, o.here, o.path), (true, true, Some(domains::PATH_CONNECT)), "{target}");
     }
     // TXT missing: DNS is right, still not proven.
     let mut f = Fake::new(vec![], &["192.0.2.50"]);
-    f.cname = Some("agentinitech.initech.k2.dev".into());
+    f.cname = Some(box_host("agentinitech.initech"));
     let o = evaluate_with(&d, &f, &ips, "initech", &[relay]);
     assert_eq!((o.ok, o.here, o.path), (false, true, Some(domains::PATH_CONNECT)));
     assert!(o.reason.unwrap().contains("TXT"));
@@ -551,16 +554,16 @@ fn the_dns_check_recognises_path_b() {
     let o = evaluate_with(&d, &Fake::new(proof(&d), &["192.0.2.50", "198.51.100.20"]), &ips, "initech", &[relay]);
     assert!(!o.ok);
     let r = o.reason.unwrap();
-    assert!(r.contains("part of your DNS points elsewhere (198.51.100.20)") && r.contains("agentinitech.initech.k2.dev"), "{r}");
+    assert!(r.contains("part of your DNS points elsewhere (198.51.100.20)") && r.contains(&box_host("agentinitech.initech")), "{r}");
     // Cloudflare's proxy is named, as on Path A.
     let o = evaluate_with(&d, &Fake::new(proof(&d), &["104.16.1.1"]), &ips, "initech", &[relay]);
     assert!(o.reason.unwrap().contains("grey cloud"));
     // Another server's K2 name.
     let mut f = Fake::new(proof(&d), &["192.0.2.50"]);
-    f.cname = Some("other.k2.dev".into());
+    f.cname = Some(box_host("other"));
     let o = evaluate_with(&d, &f, &ips, "initech", &[relay]);
     assert!(!o.ok && o.path.is_none());
-    assert!(o.reason.unwrap().contains("isn't this server's K2 name: point it at agentinitech.initech.k2.dev"));
+    assert!(o.reason.unwrap().contains(&format!("isn't this server's {PRODUCT_NAME} name: point it at {}", box_host("agentinitech.initech"))));
     // Off K2 Connect a relay address is just somewhere else.
     let o = evaluate_with(&d, &Fake::new(proof(&d), &["192.0.2.50"]), &ips, "", &[relay]);
     assert!(!o.ok && o.path.is_none(), "{o:?}");
@@ -578,13 +581,13 @@ fn path_b_records_are_a_cname_or_alias_and_never_a_relay_address() {
     d.relay_state = Some(domains::RELAY_CLAIMED.into());
     let r = records_connect(&d, "initech");
     assert_eq!(r.len(), 2);
-    assert_eq!((r[0]["type"].as_str(), r[0]["name"].as_str(), r[0]["value"].as_str()), (Some("CNAME"), Some(HOST), Some("agentinitech.initech.k2.dev")));
+    assert_eq!((r[0]["type"].as_str(), r[0]["name"].as_str(), r[0]["value"].as_str()), (Some("CNAME"), Some(HOST), Some(box_host("agentinitech.initech").as_str())));
     assert!(r[0]["note"].as_str().unwrap().contains("DNS-only"));
     assert_eq!(r[1]["type"], "TXT");
     let mut apex = d.clone();
     apex.hostname = "agentinitech.com".into();
     let r = records_connect(&apex, "initech");
-    assert_eq!((r[0]["type"].as_str(), r[0]["value"].as_str()), (Some("ALIAS"), Some("agentinitech.initech.k2.dev")));
+    assert_eq!((r[0]["type"].as_str(), r[0]["value"].as_str()), (Some("ALIAS"), Some(box_host("agentinitech.initech").as_str())));
     let note = r[0]["note"].as_str().unwrap();
     assert!(note.contains("ALIAS, ANAME or CNAME flattening") && note.contains("DNS-only"), "{note}");
     for rec in records_connect(&d, "initech").iter().chain(r.iter()) {
@@ -662,7 +665,7 @@ fn the_boxs_own_token_is_not_the_proof_on_path_b() {
     set_box_label("initech");
     let (cp, _s) = path_b_box();
     let mut f = Fake::new(proof(&d), &["192.0.2.50"]);
-    f.cname = Some("agentinitech.initech.k2.dev".into());
+    f.cname = Some(box_host("agentinitech.initech"));
     let (r, o) = check_with(HOST, &f, &|h| panic!("no order for {h}")).unwrap();
     assert!(!o.ok && !o.txt_ok, "{o:?}");
     assert_eq!((r.state.as_str(), r.relay_state.as_deref()), (STATE_WAITING_DNS, Some(domains::RELAY_CLAIMED)));
@@ -707,17 +710,17 @@ fn control_plane_refusals_are_plain_words_and_never_issue() {
     let (cp, _s) = path_b_box();
     let no_order = |h: &str| panic!("no order for {h}");
     for (code, want) in [
-        ("pro_required", "isn't Pro"),
-        ("cap_reached", "already holds"),
-        ("hostname_claimed_elsewhere", "another K2 server or account"),
-        ("capability_missing", "update K2"),
+        ("pro_required", "isn't Pro".to_string()),
+        ("cap_reached", "already holds".to_string()),
+        ("hostname_claimed_elsewhere", format!("another {PRODUCT_NAME} server or account")),
+        ("capability_missing", format!("update {PRODUCT_NAME}")),
     ] {
         *cp.claim.borrow_mut() = Some(Err(CpError::Refused { code: code.into(), words: relay_claims::words_for(code, HOST, &J::Null) }));
         let (r, o) = check_with(HOST, &cname_here(&d), &no_order).unwrap();
         assert!(!o.ok, "{code}");
         assert_eq!(r.state, STATE_WAITING_DNS, "{code}");
         assert_eq!(r.relay_state.as_deref(), Some(domains::RELAY_REFUSED), "{code}");
-        assert!(r.last_error.as_deref().unwrap().contains(want), "{code}: {:?}", r.last_error);
+        assert!(r.last_error.as_deref().unwrap().contains(&want), "{code}: {:?}", r.last_error);
     }
     // Pending at the control plane: claimed, waiting; then verified.
     *cp.claim.borrow_mut() = None;
@@ -753,7 +756,7 @@ fn control_plane_refusals_are_plain_words_and_never_issue() {
     *cp.verify.borrow_mut() = Some(Err(CpError::Unreachable("HTTP 502".into())));
     let (r, _) = check_with(HOST, &cname_here(&d), &no_order).unwrap();
     assert_eq!(r.relay_state.as_deref(), Some(domains::RELAY_CLAIMED));
-    assert!(r.last_error.as_deref().unwrap().contains("K2 Connect didn't answer"), "{:?}", r.last_error);
+    assert!(r.last_error.as_deref().unwrap().contains(&format!("{LOGIN_NAME} didn't answer")), "{:?}", r.last_error);
 }
 
 /// PRD test 6, PB-4: not Pro, the plan unreadable, off K2 Connect, or the
@@ -771,7 +774,7 @@ fn the_box_refuses_before_any_claim_when_it_cant_be_path_b() {
     let (r, _) = check_with(HOST, &cname_here(&d), &no_order).unwrap();
     assert_eq!(r.state, STATE_WAITING_DNS);
     let e = r.last_error.as_deref().unwrap();
-    assert!(e.contains("needs K2 Connect Pro") && e.contains(relay_claims::UPGRADE_URL.expect("brand k2 has a dashboard")), "{e}");
+    assert!(e.contains(&format!("needs {LOGIN_NAME} Pro")) && e.contains(relay_claims::UPGRADE_URL.expect("brand k2 has a dashboard")), "{e}");
     assert_eq!(r.relay_state, None, "nothing was claimed");
 
     relay_claims::set_test_pro(Some(Err("K2 can't check this server's plan right now".into())));
@@ -795,7 +798,7 @@ fn the_box_refuses_before_any_claim_when_it_cant_be_path_b() {
     }
     let (r, _) = check_with(HOST, &cname_here(&d), &no_order).unwrap();
     let e = r.last_error.as_deref().unwrap();
-    assert!(e.contains("already has 20 of 20") && e.contains("k2 app domain rm"), "{e}");
+    assert!(e.contains("already has 20 of 20") && e.contains(&format!("{CLI_NAME} app domain rm")), "{e}");
     assert!(cp.calls.borrow().is_empty(), "the box said no first: {:?}", cp.calls.borrow());
 }
 
@@ -813,7 +816,7 @@ fn the_control_plane_decides_a_relayed_names_fate() {
     crate::domains::store::install(HOST, &pem.chain_pem, &pem.key_pem).unwrap();
     let (r, _) = check_with(HOST, &cname_here(&d), &|_| {}).unwrap();
     assert_eq!(r.state, STATE_LIVE, "a usable cert goes live at once");
-    assert!(crate::apps::custom_domains::state_words(&r).contains("through K2 Connect"));
+    assert!(crate::apps::custom_domains::state_words(&r).contains(&format!("through {LOGIN_NAME}")));
 
     // DNS moved: 30 days of failed box checks change nothing but the words.
     let moved = Fake::new(proof(&d), &["198.51.100.20"]);
@@ -822,7 +825,7 @@ fn the_control_plane_decides_a_relayed_names_fate() {
     assert_eq!(apply(&row(), &o, 1_000_000 + 30 * 24 * 3600), Next::Nothing);
     let r = row();
     assert_eq!((r.state.as_str(), r.failing_since), (STATE_LIVE, None));
-    assert!(r.last_error.as_deref().unwrap().contains("K2 Connect still routes it"), "{:?}", r.last_error);
+    assert!(r.last_error.as_deref().unwrap().contains(&format!("{LOGIN_NAME} still routes it")), "{:?}", r.last_error);
 
     // The list says verified: nothing changes.
     *cp.list.borrow_mut() = vec![answer("verified")];
@@ -833,7 +836,7 @@ fn the_control_plane_decides_a_relayed_names_fate() {
     assert_eq!(relay_claims::with_api(relay_claims::sync), Ok(vec![HOST.to_string()]));
     let r = row();
     assert_eq!((r.state.as_str(), r.relay_state.as_deref()), (STATE_FAILING, Some(domains::RELAY_RELEASED)));
-    assert!(r.last_error.as_deref().unwrap().contains("K2 Connect released it: TXT gone for 7 days"), "{:?}", r.last_error);
+    assert!(r.last_error.as_deref().unwrap().contains(&format!("{LOGIN_NAME} released it: TXT gone for 7 days")), "{:?}", r.last_error);
     assert!(!r.via_relay());
     assert!(crate::apps::custom_names::reload().tunnel.is_empty());
 

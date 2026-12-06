@@ -132,7 +132,7 @@ fn a_fresh_web_session_starts_and_the_phone_pairs_once() {
     let (pass, _) = pass_for("dana", &f.app);
     let (st, v) = start_call(&pass, json!({}));
     assert_eq!(st, 200, "{v}");
-    let host = format!("{}.box.k2.dev", f.app_id);
+    let host = k2_core::hosts::box_host(format!("{}.box", f.app_id));
     assert_eq!(v["host"], host.as_str());
     let code = v["code"].as_str().expect("code").to_string();
     assert!(code.starts_with("K2A-"), "{code}");
@@ -238,10 +238,10 @@ fn the_host_must_be_one_the_app_pairs_on() {
     let (pass, _) = pass_for("dana", &f.app);
     let (st, v) = start_call(&pass, json!({"host": "evil.example"}));
     assert_eq!((st, code(&v)), (400, "host_not_paired"), "{v}");
-    assert_eq!(v["error"]["hosts"], json!([format!("{}.box.k2.dev", f.app_id)]));
-    let (st, v) = start_call(&pass, json!({"host": format!("{}.BOX.k2.dev.", f.app_id)}));
+    assert_eq!(v["error"]["hosts"], json!([k2_core::hosts::box_host(format!("{}.box", f.app_id))]));
+    let (st, v) = start_call(&pass, json!({"host": format!("{}.BOX{}.", f.app_id, k2_core::hosts::ZONE_SUFFIX)}));
     assert_eq!(st, 200, "{v}");
-    assert_eq!(v["host"], format!("{}.box.k2.dev", f.app_id));
+    assert_eq!(v["host"], k2_core::hosts::box_host(format!("{}.box", f.app_id)));
 }
 
 #[test]

@@ -2803,20 +2803,22 @@ mod tests {
         map.targets.insert("other".into(), "127.0.0.1:9999".into());
         map.targets.insert("lh".into(), "http://localhost:7420/".into());
         let ok = |h: &str| site_host_allowed(Some(h), 7420, &map);
+        // Names under this build's box zone (k2.dev in brand k2, k5.dev in brand k5).
+        let bz = k2_core::hosts::box_host;
         assert!(ok("127.0.0.1:7420"));
         assert!(ok("localhost:7420"));
         assert!(ok("LOCALHOST:7420"));
         assert!(ok("[::1]:7420"));
-        assert!(ok("brain.rosson.k2.dev"), "the published label");
-        assert!(ok("brain.rosson.k2.dev:443"));
-        assert!(ok("lh.rosson.k2.dev"));
+        assert!(ok(&bz("brain.rosson")), "the published label");
+        assert!(ok(&format!("{}:443", bz("brain.rosson"))));
+        assert!(ok(&bz("lh.rosson")));
         assert!(!ok("127.0.0.1:7421"), "another port");
         assert!(!ok("127.0.0.1"), "no port");
         assert!(!ok("evil.example:7420"), "rebinding name");
         assert!(!ok("evil.example"));
-        assert!(!ok("other.rosson.k2.dev"), "label for a different listener");
-        assert!(!ok("rosson.k2.dev"), "primary routes to the daemon");
-        assert!(!ok("nope.rosson.k2.dev"), "unknown label");
+        assert!(!ok(&bz("other.rosson")), "label for a different listener");
+        assert!(!ok(&bz("rosson")), "primary routes to the daemon");
+        assert!(!ok(&bz("nope.rosson")), "unknown label");
         assert!(!site_host_allowed(None, 7420, &map));
         assert!(!site_host_allowed(Some(" "), 7420, &map));
 

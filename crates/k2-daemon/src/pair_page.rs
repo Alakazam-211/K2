@@ -258,7 +258,7 @@ mod tests {
             "You can also scan the QR code from inside the K2 Companion app. If you don't have it yet, get it below."
         ));
         // Open in K2 and the code to copy are still there.
-        assert!(html.contains("<a class=\"button\" id=\"open\" href=\"#\" hidden>Open in K2</a>"));
+        assert!(html.contains(&format!("<a class=\"button\" id=\"open\" href=\"#\" hidden>Open in {PRODUCT_NAME}</a>")));
         assert!(html.contains("<button type=\"button\" id=\"copy\" hidden>Copy code</button>"));
         assert!(html.contains("<code id=\"code\">"));
     }

@@ -7,6 +7,7 @@ use serde_json::json;
 use super::custom_domains::test_util::{build_switch, runtime_app};
 use super::expose::{self, test_seam};
 use super::routes::Who;
+use k2_core::brand::CLI_NAME;
 use k2_core::deploy::codes;
 use k2_core::published_services as ps;
 
@@ -51,7 +52,7 @@ fn the_owner_exposes_an_installed_app_without_recreating_it() {
 
     let v = call(&Who::Owner, json!({ "app": "xpjobs1", "tunnel": true })).expect("exposed");
     assert_eq!((v["expose"].as_str(), v["changed"].as_bool(), v["restartNeeded"].as_bool()), (Some("tunnel"), Some(true), Some(true)), "{v}");
-    assert!(v["next"].as_str().unwrap().contains("k2 app restart xpjobs1"), "{v}");
+    assert!(v["next"].as_str().unwrap().contains(&format!("{CLI_NAME} app restart xpjobs1")), "{v}");
     assert_eq!(test_seam::log(), vec!["point xpjobs1 ws-xp1 41101".to_string()]);
     assert_eq!(expose_of(&svc), ps::EXPOSE_TUNNEL);
     assert!(k2_core::tool_hook::take_reconcile_request(), "a sweep now, so Sew's origin follows");
@@ -182,8 +183,8 @@ fn uninstall_refuses_to_drop_access_silently() {
     let e = uninstall(json!({ "app": "xpjobs6" })).unwrap_err();
     assert_eq!((e.status, e.code), (409, super::routes::UNINSTALL_DROPS_ACCESS), "{e:?}");
     assert!(e.hint.contains("would drop 1 App login"), "{}", e.hint);
-    assert!(e.hint.contains("k2 app expose xpjobs6 --tunnel"), "{}", e.hint);
-    assert!(e.hint.contains("k2 app uninstall xpjobs6 --drop-access"), "{}", e.hint);
+    assert!(e.hint.contains(&format!("{CLI_NAME} app expose xpjobs6 --tunnel")), "{}", e.hint);
+    assert!(e.hint.contains(&format!("{CLI_NAME} app uninstall xpjobs6 --drop-access")), "{}", e.hint);
     let would = e.extra.as_ref().expect("counts")["wouldDrop"].clone();
     assert_eq!((would["logins"].as_u64(), would["total"].as_u64()), (Some(1), Some(1)), "{would}");
     assert!(installed("xpjobs6"), "nothing removed");

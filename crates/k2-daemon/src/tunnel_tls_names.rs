@@ -94,7 +94,10 @@ mod tests {
     #[test]
     fn shadow_uses_todays_answer() {
         let v = view(Mode::Shadow, Some(ALICE));
-        assert!(!outside_own_names_in(&v, "bob.k2.dev"), "today: any k2.dev name is let in");
-        assert!(outside_own_names_in(&v, "alice.partner.example"), "today: not a k2.dev name");
+        // Today's rule is the box zone's (k2.dev in brand k2, k5.dev in
+        // brand k5): another box's name there is let in.
+        let bob = k2_core::hosts::box_host("bob");
+        assert!(!outside_own_names_in(&v, &bob), "today: any {} name is let in", k2_core::hosts::ZONE);
+        assert!(outside_own_names_in(&v, "alice.partner.example"), "today: not a box zone name");
     }
 }

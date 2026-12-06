@@ -284,8 +284,8 @@ reason = "Build/test time only (tailwind node, jsdom css-tree) on our own files;
 # tar 0.4.45
 [[IgnoredVulns]]
 id = "GHSA-3pv8-6f4r-ffg2"
-ignoreUntil = 2026-12-05T00:00:00Z
-reason = "PAX header parser differential; the root helper sha256-pins every tarball before unpacking and clone/inbox bundles use tar-rs only, so there is no second parser to disagree with. Fix: tar 0.4.46 is semver-compatible (lockfile bump)."
+ignoreUntil = 2027-01-15T00:00:00Z
+reason = "PAX header parser differential; the root helper sha256-pins every tarball before unpacking and clone/inbox bundles use tar-rs only, so there is no second parser to disagree with. Fix: tar 0.4.46 is semver-compatible (lockfile bump), but `cargo update -p tar --precise 0.4.46` also re-points windows-sys in other crates, so it waits for the dependency-refresh commit. Re-checked 12-05: one parser (tar-rs), helper tarballs sha256-pinned."
 
 # tinypool 1.1.1
 [[IgnoredVulns]]

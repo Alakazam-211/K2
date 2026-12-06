@@ -23,6 +23,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use k2_core::brand::CLI_NAME;
 use k2_core::connect_users::Role;
 use k2_core::deploy::store;
 use serde_json::{json, Value as J};
@@ -419,7 +420,7 @@ fn an_agent_without_its_switches_gets_one_card_naming_each_and_approval_connects
     for s in &off {
         assert!(lines.contains(s), "the card lists {s}: {lines}");
     }
-    assert!(v["hint"].as_str().unwrap().contains(&format!("k2 app approve {id}")));
+    assert!(v["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} app approve {id}")));
     // Nothing happened yet.
     assert!(f.fake.pg.lock().unwrap().dbs.is_empty(), "no database before the owner says yes");
     assert!(connections_of(&f.app).unwrap().is_empty());
@@ -517,7 +518,7 @@ fn the_major_is_honoured_and_a_missing_cluster_or_major_is_refused() {
     let f = fx("dbc-major");
     let (st, v) = call(&f, CONNECT, &Who::Owner, json!({ "app": f.app, "new": true, "major": 16 }));
     assert_eq!((st, v["error"]["code"].as_str()), (409, Some(codes::CLUSTER_MISSING)), "{v}");
-    assert!(v["error"]["hint"].as_str().unwrap().contains("k2 db create --major 16"), "{v}");
+    assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} db create --major 16")), "{v}");
     let (st, v) = call(&f, CONNECT, &Who::Owner, json!({ "app": f.app, "new": true, "major": 18 }));
     assert_eq!((st, v["error"]["code"].as_str()), (409, Some(codes::MAJOR_UNSUPPORTED)), "{v}");
     let (st, v) = call(&f, CONNECT, &Who::Owner, json!({ "app": f.app, "new": true, "cluster": "nope" }));
@@ -611,7 +612,7 @@ fn a_failed_check_names_the_step_and_shows_the_apps_output() {
     assert_eq!(st, 200, "connected, the check failed: {v}");
     assert_eq!((v["ok"].as_bool(), v["check"]["ok"].as_bool(), v["check"]["step"].as_str()), (Some(false), Some(false), Some("rehost_failed")), "{v}");
     assert_eq!(v["check"]["appOutput"][0], "Error: connect ECONNREFUSED 127.0.0.1:5432");
-    assert!(v["check"]["hint"].as_str().unwrap().contains("k2 app rehost"), "{v}");
+    assert!(v["check"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} app rehost")), "{v}");
     // The door refusing the App: its record gone behind K2's back.
     test_seams::set_rehost(&f.app, Rehost::Done("d-0002".into()));
     {

@@ -222,8 +222,8 @@ mod tests {
         let theirs = vec![p("notes", "anon", 200, Some(0)), p("notes", "user:a", 200, Some(3)), p("tags", "anon", 200, Some(1))];
         let d = differences(&ours, &theirs);
         assert_eq!(d.len(), 3, "{d:?}");
-        assert!(d.iter().any(|l| l.starts_with("notes as user:a: K2 200 total=Some(2)")));
-        assert!(d.iter().any(|l| l == "orgs as anon: only on K2"));
+        assert!(d.iter().any(|l| l.starts_with(&format!("notes as user:a: {PRODUCT_NAME} 200 total=Some(2)"))));
+        assert!(d.iter().any(|l| *l == format!("orgs as anon: only on {PRODUCT_NAME}")));
         assert!(d.iter().any(|l| l == "tags as anon: only on the other side"));
         let tok = remote_token(&json!({"role": "authenticated", "sub": "x"}), "secret-secret-secret-secret-1234").unwrap();
         assert_eq!(tok.split('.').count(), 3);

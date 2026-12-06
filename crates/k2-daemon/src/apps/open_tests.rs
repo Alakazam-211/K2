@@ -53,7 +53,7 @@ fn labels_are_computed_never_claimed() {
         Some("the code is the workspace folder (copied at each start); egress broad (logged); 1 extra port"),
         "UDP isn't a relaxed-container port in 0.46.1"
     );
-    assert_eq!(o.back.as_deref(), Some("k2 app config shop --path guarded"));
+    assert_eq!(o.back, Some(format!("{} app config shop --path guarded", k2_core::brand::CLI_NAME)));
     let o = label(&row("open", "container", "seed"), &cfg, "allowlist");
     assert_eq!(o.reason.as_deref(), Some("a writable copy of the code"));
     assert_eq!(label(&row("open", "vm", "seed"), &cfg, "allowlist").text, "Open (no engine on this box)");
@@ -61,7 +61,7 @@ fn labels_are_computed_never_claimed() {
     let ex = row("open", "process", "seed");
     let l = label(&ex, &cfg, "allowlist");
     assert_eq!(l.text, "Open (process)");
-    assert_eq!(l.back.as_deref(), Some("k2 app exception shop off"));
+    assert_eq!(l.back, Some(format!("{} app exception shop off", k2_core::brand::CLI_NAME)));
 }
 
 fn run(name: &str, cmd: &str, port: u16, cwd: &std::path::Path) -> Run {

@@ -1393,7 +1393,7 @@ mod tests {
         assert_eq!(t.join().unwrap(), vec![body.to_vec()]);
         let gone = call_at(&d.join("none.sock"), &Request::Version, None, Duration::from_secs(1)).unwrap_err();
         assert_eq!(gone.code, codes::ENGINE_NOT_ANSWERING, "A4: no socket is K2's fault, coded so");
-        assert!(gone.message.contains("k2 app engine install"));
+        assert!(gone.message.contains(&format!("{CLI_NAME} app engine install")), "{}", gone.message);
         std::fs::remove_dir_all(&d).unwrap();
     }
 }

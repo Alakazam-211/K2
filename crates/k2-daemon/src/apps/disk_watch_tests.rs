@@ -4,6 +4,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::deploy::store;
 use k2_core::disk_guard::{self as dg, Consumer, Fs, Guard, Level, Lines, Mode, ModeSource, Owner, RawStat, ScanTimes, Snapshot, GIB};
 use rusqlite::params;
@@ -275,8 +276,8 @@ fn notices_go_once_to_the_owner_and_the_three_biggest_agents() {
             assert_eq!(title, "Disk / 89% full on acme.k2.dev (118 GB free)");
             assert_eq!(*priority, 2);
             assert!(body.starts_with("The biggest users: acme 103 GB (jobs_db 58 GB, its folder 38 GB), plans 14 GB (its folder 14 GB), mail 800 MB"), "{body}");
-            assert!(body.contains("Nothing was deleted.") && body.contains("K2 clears 2.6 GB of its own old Seeds"), "{body}");
-            assert!(body.contains("k2 app resources settings --refuse 95 --reserve 10G") && body.contains("--mode off"), "{body}");
+            assert!(body.contains("Nothing was deleted.") && body.contains(&format!("{PRODUCT_NAME} clears 2.6 GB of its own old Seeds")), "{body}");
+            assert!(body.contains(&format!("{CLI_NAME} app resources settings --refuse 95 --reserve 10G")) && body.contains("--mode off"), "{body}");
         }
         n => panic!("first is the owner's ticket: {n:?}"),
     }
@@ -290,7 +291,7 @@ fn notices_go_once_to_the_owner_and_the_three_biggest_agents() {
     assert_eq!(notes, vec!["id-acme", "id-plans", "id-mail"], "the three biggest, not tiny");
     if let Notice::Note { title, text, .. } = &got[1] {
         assert_eq!(title, "Disk / on this box is 89% full (118 GB free).");
-        assert!(text.starts_with("You use 103 GB: jobs_db 58 GB, your folder 38 GB (uploads 29 GB, node_modules 2.1 GB, .next 1.4 GB), App jobs 6.2 GB. K2 deletes nothing of yours."), "{text}");
+        assert!(text.starts_with(&format!("You use 103 GB: jobs_db 58 GB, your folder 38 GB (uploads 29 GB, node_modules 2.1 GB, .next 1.4 GB), App jobs 6.2 GB. {PRODUCT_NAME} deletes nothing of yours.")), "{text}");
     }
     // Still 89% next minute: nothing.
     assert!(tick_with(&mut st, &[disk(89)], &guard(Mode::On), Some(fresh.clone()), "acme.k2.dev", now + 60, &sink, &no_fresh).is_empty());

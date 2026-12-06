@@ -14,6 +14,7 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::deploy::store;
 use serde_json::{json, Value as J};
 
@@ -810,7 +811,7 @@ fn the_error_response_names_the_reason() {
     let f = fields(&b[5..]);
     assert_eq!(f[&'S'], "FATAL");
     assert_eq!(f[&'C'], "28000");
-    assert_eq!(f[&'M'], "K2 database door: App x may not log in to d as r [k2:db_door_role_refused]");
-    assert_eq!(f[&'H'], "k2 app doctor x shows what the App may reach");
+    assert_eq!(f[&'M'], format!("{PRODUCT_NAME} database door: App x may not log in to d as r [k2:db_door_role_refused]"));
+    assert_eq!(f[&'H'], format!("{CLI_NAME} app doctor x shows what the App may reach"));
     assert_eq!(*b.last().unwrap(), 0);
 }

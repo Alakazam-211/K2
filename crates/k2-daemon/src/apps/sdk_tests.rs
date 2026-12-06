@@ -153,7 +153,7 @@ fn sew_needs_the_kit_on_this_box() {
     // The test pin (0.0.2) has a kit pinned, but none is kept yet.
     let (st, v) = post("/cli/app/sdk/add", &Who::Owner, json!({"folder": s(&app), "sew": true}));
     assert_eq!((st, code(&v)), (409, "sew_kit_missing"), "{v}");
-    assert!(v["error"]["hint"].as_str().unwrap().contains("k2 app sdk kit"), "{v}");
+    assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("{} app sdk kit", k2_core::brand::CLI_NAME)), "{v}");
     // 0.46.7: the hint names the exact file, its public URL and pinned sha256.
     let kit = k2_root_proto::sew::app_kit("0.0.2").expect("the test pin has a kit");
     let hint = v["error"]["hint"].as_str().unwrap();

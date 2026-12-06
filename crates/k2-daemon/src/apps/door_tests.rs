@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 
 use k2_core::app_grace::requests as reqs;
+use k2_core::brand::CLI_NAME;
 use k2_core::connect_users::Role;
 use k2_core::deploy::store;
 use rusqlite::params;
@@ -384,9 +385,9 @@ fn an_agent_without_the_switch_gets_a_held_request_the_owner_can_replay() {
     switch(&f.ws_a, false);
     let (st, v) = call("/cli/app/stop", &agent(&f.ws_a), json!({"app": "jobs", "reason": "it loops"}));
     assert_eq!((st, v["status"].as_str(), v["kind"].as_str()), (202, Some("held"), Some("manage")), "{v}");
-    assert!(v["hint"].as_str().unwrap().contains("k2 app suspend"), "{v}");
+    assert!(v["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} app suspend")), "{v}");
     let id = v["request"]["id"].as_str().unwrap().to_string();
-    assert_eq!(v["request"]["summary"], "k2 app stop jobs");
+    assert_eq!(v["request"]["summary"], format!("{CLI_NAME} app stop jobs"));
     assert_eq!(v["request"]["reason"], "it loops");
     // The agent sees its own request; the other workspace doesn't.
     let mine = super::approvals::handle("/cli/app/approvals", &agent(&f.ws_a), b"", &HashMap::new()).unwrap();

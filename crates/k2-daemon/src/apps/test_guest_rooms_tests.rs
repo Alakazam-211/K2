@@ -121,7 +121,7 @@ fn an_agents_test_login_reaches_its_roles_rooms_only_after_an_owner_allows_the_c
     let (user, added) = agent_test_login(&f, &f.role);
     // The add says what waits and how to ask.
     assert_eq!(added["roomsWait"]["rooms"], json!([f.b.handle]), "{added}");
-    assert_eq!(added["roomsWait"]["ask"], format!("k2 app user rooms-ok {} {user}", f.app_id), "{added}");
+    assert_eq!(added["roomsWait"]["ask"], format!("{} app user rooms-ok {} {user}", k2_core::brand::CLI_NAME, f.app_id), "{added}");
     // The line after the command's name, for a CLI to put its own in front.
     assert_eq!(added["roomsWait"]["askTail"], format!("app user rooms-ok {} {user}", f.app_id), "{added}");
     // Today's rule: only the agent's own room.
@@ -130,7 +130,7 @@ fn an_agents_test_login_reaches_its_roles_rooms_only_after_an_owner_allows_the_c
     // password reset (a test login has no person to choose one).
     let note = crate::skin_routes::waiting_note(&user).expect("a room waits");
     assert_eq!((note["test"].clone(), note["rooms"].clone()), (json!(true), json!([f.b.handle])), "{note}");
-    assert_eq!(note["ask"], format!("k2 app user rooms-ok {} {user}", f.app_id), "{note}");
+    assert_eq!(note["ask"], format!("{} app user rooms-ok {} {user}", k2_core::brand::CLI_NAME, f.app_id), "{note}");
 
     // The agent asks: one card on its Thread naming the login, role and rooms.
     let asked = rooms_ok(&agent(&f.a), &f.app_id, &user).unwrap_or_else(|e| panic!("{e:?}"));

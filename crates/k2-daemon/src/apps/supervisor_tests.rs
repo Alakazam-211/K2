@@ -18,6 +18,7 @@ use k2_core::deploy::engine::{AppSpec, CgroupStats, EngineCaps, EngineError, Exe
 use rusqlite::params;
 
 use super::*;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use crate::apps::runtime_notes::{captured, Captured};
 
 const OK: u8 = 0;
@@ -416,8 +417,9 @@ fn the_10_23_replay_waits_for_the_engine_and_comes_back_on_its_own() {
         assert_eq!(lines.len(), 12, "{a}: an ERROR line per attempt: {lines:?}");
         assert!(lines.iter().all(|l| l.starts_with("ERROR [apps] ") && l.contains(&format!("failed ({code})")) && l.contains("next try on engine change")), "{lines:?}");
         let n = notices_for(a);
-        assert!(n.iter().any(|t| t.contains("waiting for K2's App engine")), "{a}: the owner heard: {n:?}");
-        assert_eq!(n.iter().filter(|t| t.contains("waiting for K2's App engine")).count(), 1, "once per run");
+        let waiting = format!("waiting for {PRODUCT_NAME}'s App engine");
+        assert!(n.iter().any(|t| t.contains(&waiting)), "{a}: the owner heard: {n:?}");
+        assert_eq!(n.iter().filter(|t| t.contains(&waiting)).count(), 1, "once per run");
     }
     assert!(deployments(stopped).is_empty(), "an owner-stopped App never starts");
 
@@ -508,7 +510,7 @@ fn every_failed_restart_is_loud_and_the_owner_hears_once_per_run() {
         match n {
             1 | 2 => assert!(notices.is_empty(), "{n}: {notices:?}"),
             3 => assert_eq!(notices, vec![format!("App {id} failed to restart 3 times")]),
-            _ => assert_eq!(notices, vec![format!("App {id} failed to restart 3 times"), format!("App {id} is waiting for K2's App engine")]),
+            _ => assert_eq!(notices, vec![format!("App {id} failed to restart 3 times"), format!("App {id} is waiting for {PRODUCT_NAME}'s App engine")]),
         }
     }
     let lines = lines_for(id);
@@ -647,7 +649,7 @@ fn a_rehost_is_a_fresh_instance_with_a_fingerprint_and_rolls_back_to_warm() {
     k2_core::deploy::set_enabled(true);
     let r = super::super::routes::handle("/cli/app/rollback", super::super::routes::Who::Owner, format!(r#"{{"app":"{id}"}}"#).as_bytes(), &Default::default());
     assert!(r.status.starts_with("409"), "{} {}", r.status, r.body);
-    assert!(r.body.contains("nothing_to_roll_back") && r.body.contains("re-hosted on K2"), "{}", r.body);
+    assert!(r.body.contains("nothing_to_roll_back") && r.body.contains(&format!("re-hosted on {PRODUCT_NAME}")), "{}", r.body);
     assert_eq!(app_row(id).live_deployment.as_deref(), Some(dep2.as_str()), "nothing moved");
 }
 
@@ -717,10 +719,10 @@ fn a_rollback_past_what_is_kept_names_what_is_left_and_history_marks_it() {
             "last 5 deployments",
             "3 days after they last ran",
             &format!("You can go back to {} (1970-01-09), {} (1970-01-08), {} (1970-01-06):", &hash(7)[..12], &hash(6)[..12], &hash(4)[..12]),
-            &format!("k2 app rollback {id} --to <seed>"),
-            &format!("k2 app history {id}"),
+            &format!("{CLI_NAME} app rollback {id} --to <seed>"),
+            &format!("{CLI_NAME} app history {id}"),
             "its source (commit commit1abcde)",
-            "k2 app deploy",
+            &format!("{CLI_NAME} app deploy"),
         ] {
             assert!(hint.contains(want), "missing {want:?} in: {hint}");
         }

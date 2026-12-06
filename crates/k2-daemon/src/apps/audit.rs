@@ -922,7 +922,7 @@ mod tests {
         let texts = said.lock().unwrap().clone();
         let notes: Vec<&String> = texts.iter().filter(|t| t.contains(&polling)).collect();
         assert_eq!(notes.len(), 1, "one note: {notes:?}");
-        assert!(notes[0].contains("GET /cli/tickets refused 10×") && notes[0].contains("missing tickets:read?") && notes[0].contains("k2 app role room"), "{}", notes[0]);
+        assert!(notes[0].contains("GET /cli/tickets refused 10×") && notes[0].contains("missing tickets:read?") && notes[0].contains(&format!("{CLI_NAME} app role room")), "{}", notes[0]);
 
         let probing = format!("fold-probe-{}", uuid::Uuid::new_v4());
         for i in 0..25 {

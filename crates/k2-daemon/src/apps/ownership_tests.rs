@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 use k2_core::app_grace::config::{Op, PortSpec};
+use k2_core::brand::CLI_NAME;
 use k2_core::connect_users::Role;
 use k2_core::deploy::store;
 use rusqlite::params;
@@ -571,7 +572,7 @@ fn clashes_name_the_owning_agent_and_address_never_the_path() {
     assert_eq!(v["error"]["app"], f.b1);
     assert_eq!(v["error"]["owner"]["agent"], "Ops clash");
     let addr = v["error"]["owner"]["address"].as_str().unwrap();
-    assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("k2 msg {addr}")), "{v}");
+    assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} msg {addr}")), "{v}");
     assert_no_leak(&v, &[&f.a, &f.b]);
 
     // A published label another workspace holds.
@@ -621,7 +622,7 @@ fn label_take_of_another_workspaces_label_names_the_holding_agent() {
         assert_eq!(v["error"]["owner"]["kind"], "agent", "{label}: {v}");
         let addr = v["error"]["owner"]["address"].as_str().unwrap_or_else(|| panic!("{label}: no address: {v}"));
         let hint = v["error"]["hint"].as_str().unwrap();
-        assert!(hint.contains(&format!("k2 msg {addr}")), "{label}: {v}");
+        assert!(hint.contains(&format!("{CLI_NAME} msg {addr}")), "{label}: {v}");
         assert!(hint.contains("maintained by Ops ltake"), "{label}: {v}");
         assert_no_leak(&v, &[&f.a, &f.b]);
     }
@@ -713,7 +714,8 @@ fn assert_refused(app: &str, to: &str, want: &str) -> J {
     let codes: Vec<&str> = v["error"]["blockers"].as_array().unwrap_or_else(|| panic!("no blockers: {v}")).iter().map(|b| b["code"].as_str().unwrap()).collect();
     assert!(codes.contains(&want), "{app}: want {want} in {codes:?}: {v}");
     let hint = v["error"]["hint"].as_str().unwrap();
-    for needle in ["The full App hand-off arrives in 0.46.5; until then", "new id", "k2 app data put", "label return", "label take", "domain"] {
+    let data_put = format!("{CLI_NAME} app data put");
+    for needle in ["The full App hand-off arrives in 0.46.5; until then", "new id", &data_put, "label return", "label take", "domain"] {
         assert!(hint.contains(needle), "{app}: the hint lacks {needle:?}: {hint}");
     }
     assert_eq!(v["error"]["manual"].as_array().map(Vec::len), Some(4), "{v}");
@@ -1050,10 +1052,11 @@ fn the_list_gives_each_app_its_url_host_then_its_live_custom_names() {
     assert_eq!(st, 200, "{v}");
     let rows = v["apps"].as_array().unwrap_or_else(|| panic!("no apps: {v}"));
     let row = rows.iter().find(|r| r["appId"] == app).unwrap_or_else(|| panic!("{app} is listed: {v}"));
-    assert_eq!(row["url"], json!(format!("https://{app}.box1.k2.dev")), "{row}");
+    let host = k2_core::hosts::box_host(format_args!("{app}.box1"));
+    assert_eq!(row["url"], json!(format!("https://{host}")), "{row}");
     assert_eq!(
         row["hosts"],
-        json!([format!("{app}.box1.k2.dev"), "shop.example.com", "alpha.example.com", "zeta.example.com"]),
+        json!([host, "shop.example.com", "alpha.example.com", "zeta.example.com"]),
         "{row}"
     );
     // No URL and no custom names: an empty list, never missing.

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
+use k2_core::brand::CLI_NAME;
 use k2_core::suite::jobs::{self, JobRow};
 use k2_core::suite::{self, testkit, Catalog};
 use serde_json::{json, Value as J};
@@ -323,17 +324,17 @@ fn a_hearth_install_runs_every_step_to_ready() {
     // The view the CLI and Settings render.
     let v = job_view(&j);
     assert_eq!(v["state"], "done");
-    assert!(v["next"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains("k2 app user invite hearth")), "{v}");
+    assert!(v["next"].as_array().unwrap().iter().any(|l| l.as_str().unwrap().contains(&format!("{CLI_NAME} app user invite hearth"))), "{v}");
     // People read a sentence; the command rides apart for agents.
     let steps = v["nextSteps"].as_array().unwrap();
     assert_eq!(steps.len(), v["next"].as_array().unwrap().len(), "{v}");
     let invite = &steps[0];
     assert_eq!(invite["text"], "Invite people to Hearth from Settings → Cores → Apps → Hearth → People.", "{v}");
-    assert_eq!(invite["hint"], "k2 app user invite hearth <email>", "{v}");
+    assert_eq!(invite["hint"], format!("{CLI_NAME} app user invite hearth <email>"), "{v}");
     for st in steps {
         let text = st["text"].as_str().unwrap();
-        assert!(!text.contains("k2 ") && !text.contains("<email>") && !text.contains("--"), "a command in the people's words: {text}");
-        assert!(st["hint"].as_str().unwrap().starts_with("k2 "), "{st}");
+        assert!(!text.contains(&format!("{CLI_NAME} ")) && !text.contains("<email>") && !text.contains("--"), "a command in the people's words: {text}");
+        assert!(st["hint"].as_str().unwrap().starts_with(&format!("{CLI_NAME} ")), "{st}");
     }
     assert_plain(&v);
 }
@@ -533,8 +534,8 @@ fn waiting_states_name_their_question_and_clear_by_themselves() {
     assert_eq!(v["waiting"]["reason"], jobs::WAIT_SEW_RIGHTS);
     // The person reads which permission; the agent gets the command.
     let text = v["waiting"]["text"].as_str().unwrap();
-    assert!(text.contains("Manage chat and voice") && !text.contains("k2 ") && !text.contains("chat_manage"), "{text}");
-    assert_eq!(v["waiting"]["hint"], format!("k2 agent access set {WS} chat_manage on"), "{v}");
+    assert!(text.contains("Manage chat and voice") && !text.contains(&format!("{CLI_NAME} ")) && !text.contains("chat_manage"), "{text}");
+    assert_eq!(v["waiting"]["hint"], format!("{CLI_NAME} agent access set {WS} chat_manage on"), "{v}");
     assert!(v["waiting"].get("question").is_none(), "{v}");
     assert_plain(&v);
     // Still waiting on the next pass.
@@ -547,8 +548,8 @@ fn waiting_states_name_their_question_and_clear_by_themselves() {
     assert_eq!(j.wait_requests, vec!["req-caps"]);
     let v = job_view(&j);
     let text = v["waiting"]["text"].as_str().unwrap();
-    assert!(text.contains("Settings → App Approvals") && !text.contains("k2 "), "{text}");
-    assert_eq!(v["waiting"]["hint"], "k2 app approve req-caps", "{v}");
+    assert!(text.contains("Settings → App Approvals") && !text.contains(&format!("{CLI_NAME} ")), "{text}");
+    assert_eq!(v["waiting"]["hint"], format!("{CLI_NAME} app approve req-caps"), "{v}");
     assert_plain(&v);
     assert_eq!(f.deploys.lock().unwrap().len(), 1, "one deploy filed the request");
     // Approved, but the replay hasn't started: pending, never a second deploy.
@@ -670,7 +671,7 @@ fn a_bound_meetings_space_stops_the_job_unless_a_person_rebinds() {
     let v = job_view(&j);
     let text = v["error"]["text"].as_str().unwrap();
     assert!(text.contains("only the owner") && !text.contains("--rebind-meet"), "{text}");
-    assert_eq!(v["error"]["hint"], "k2 app install --catalog sew/meet --rebind-meet", "{v}");
+    assert_eq!(v["error"]["hint"], format!("{CLI_NAME} app install --catalog sew/meet --rebind-meet"), "{v}");
     assert_plain(&v);
     // An earlier install's job recorded the Space, and its App is gone.
     {

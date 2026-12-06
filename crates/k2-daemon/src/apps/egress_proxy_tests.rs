@@ -233,7 +233,7 @@ fn policy_check_refuses_own_local_and_unlisted_names() {
     assert_eq!(check("chk", "localhost", 443).unwrap_err().code, codes::DENIED);
     assert_eq!(check("nobody", "api.example.com", 443).unwrap_err().code, codes::DENIED, "no policy: fail closed");
     let e = check("chk", "evil.example.com", 443).unwrap_err();
-    assert!(e.hint.contains("k2 app egress add chk evil.example.com:443"), "{}", e.hint);
+    assert!(e.hint.contains(&format!("{} app egress add chk evil.example.com:443", k2_core::brand::CLI_NAME)), "{}", e.hint);
     // Broad lets public names through, never own or local ones.
     set_policy("chk", Policy { broad: true, allowed: vec![] });
     assert_eq!(check("chk", "evil.example.com", 443).unwrap(), Verdict::Broad);

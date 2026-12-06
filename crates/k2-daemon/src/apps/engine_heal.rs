@@ -670,7 +670,7 @@ mod tests {
         let mut f = Fake::new(("0.46.3", 3), ("0.46.3", 3));
         f.after = Build { version: "0.46.3".into(), protocol: 3 };
         assert!(matches!(heal_once(&f, &p2, &mut s), Outcome::Failed { why } if why.contains("running engine is v0.46.3")));
-        assert_eq!(*f.notes.borrow(), vec!["K2 couldn't update its App engine".to_string()]);
+        assert_eq!(*f.notes.borrow(), vec![format!("{PRODUCT_NAME} couldn't update its App engine")]);
 
         let mut f = Fake::new(("0.46.3", 3), ("0.46.3", 3));
         f.install_err = Some(("engine_refused".into(), "the signed engine is v0.46.2".into()));

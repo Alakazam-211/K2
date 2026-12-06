@@ -30,19 +30,29 @@ fn check(id: &str, status: &str, fix: Option<&str>) -> J {
     json!({ "id": id, "status": status, "detail": format!("{id} detail"), "fix": fix })
 }
 
+/// The doctor's fixes, in this build's command name (auto-prepare reads a
+/// row as prep's by its `<cli> app box prepare` fix).
+fn engine_fix() -> String {
+    format!("{CLI_NAME} app engine install (owner)")
+}
+
 fn unprepared() -> J {
+    let podman = format!("{CLI_NAME} app box prepare --install-podman (owner; --dry-run first to see every change)");
+    let prepare = format!("{CLI_NAME} app box prepare (owner)");
+    let engine = engine_fix();
     json!({ "ready": false, "checks": [
         check("platform", "ok", None),
         check("kernel", "ok", None),
-        check("podman", "fail", Some("k2 app box prepare --install-podman (owner; --dry-run first to see every change)")),
-        check("appUser", "fail", Some("k2 app box prepare (owner)")),
-        check("nft", "fail", Some("k2 app box prepare (owner)")),
-        check("engine", "fail", Some("k2 app engine install (owner)")),
+        check("podman", "fail", Some(podman.as_str())),
+        check("appUser", "fail", Some(prepare.as_str())),
+        check("nft", "fail", Some(prepare.as_str())),
+        check("engine", "fail", Some(engine.as_str())),
     ]})
 }
 
 fn prepared_no_engine() -> J {
-    json!({ "ready": false, "checks": [check("platform", "ok", None), check("appUser", "ok", None), check("engine", "fail", Some("k2 app engine install (owner)"))]})
+    let engine = engine_fix();
+    json!({ "ready": false, "checks": [check("platform", "ok", None), check("appUser", "ok", None), check("engine", "fail", Some(engine.as_str()))]})
 }
 
 fn ready() -> J {
@@ -170,14 +180,14 @@ fn an_unprepared_box_is_prepared_once_and_the_owner_is_told() {
     let Outcome::Prepared { changed } = &out else { panic!("{out:?}") };
     assert_eq!(*f.calls.borrow(), vec!["latch on", "prepare", "engine", "latch off"]);
     assert_eq!(f.held.get(), 0, "the latch is released");
-    assert!(changed[0].contains("K2's Podman 5.4.2"), "{changed:?}");
+    assert!(changed[0].contains(&format!("{PRODUCT_NAME}'s Podman 5.4.2")), "{changed:?}");
     assert!(changed.contains(&"apps ensure-user".to_string()) && changed.contains(&"apps subid".to_string()), "{changed:?}");
     assert!(!changed.iter().any(|c| c == "apps nft apply"), "an unchanged step isn't reported: {changed:?}");
     assert!(changed.last().unwrap().contains("App engine 0.46.3"), "{changed:?}");
     let notes = f.notes.borrow();
     assert_eq!(notes.len(), 1);
     assert!(
-        notes[0].1.contains("k2 app box podman uninstall") && notes[0].1.contains("k2 app box unprep") && notes[0].1.contains("Keep this server set up"),
+        notes[0].1.contains(&format!("{CLI_NAME} app box podman uninstall")) && notes[0].1.contains(&format!("{CLI_NAME} app box unprep")) && notes[0].1.contains("Keep this server set up"),
         "{}",
         notes[0].1
     );

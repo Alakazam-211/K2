@@ -697,7 +697,7 @@ mod tests {
         assert_eq!(check("jobs", ">=16", &known_db(16)), Ok(()));
         let u = check("jobs", ">=17", &known_db(16)).unwrap_err();
         assert_eq!((u.code, u.status), ("requires_unmet", 409));
-        assert!(u.hint.contains("ws_jobs") && u.hint.contains("Postgres 16") && u.hint.contains("k2 db upgrade ws_jobs --to 17"), "{}", u.hint);
+        assert!(u.hint.contains("ws_jobs") && u.hint.contains("Postgres 16") && u.hint.contains(&format!("{CLI_NAME} db upgrade ws_jobs --to 17")), "{}", u.hint);
         assert_eq!(u.extra["database"]["major"], 16);
         // Too new: no move down.
         let u = check("jobs", "16", &known_db(17)).unwrap_err();
@@ -706,7 +706,7 @@ mod tests {
         let u = check("jobs", "18", &known_db(16)).unwrap_err();
         assert_eq!(u.code, MAJOR_UNSUPPORTED);
         let u = check("jobs", ">=17", &DbOf::None).unwrap_err();
-        assert!(u.hint.contains("k2 db create --major 17"), "{}", u.hint);
+        assert!(u.hint.contains(&format!("{CLI_NAME} db create --major 17")), "{}", u.hint);
         assert_eq!(check("jobs", ">=17", &DbOf::Unknown("external".into())), Ok(()));
         assert_eq!(check("jobs", "x", &known_db(16)).unwrap_err().code, "requires_unmet");
     }
@@ -760,7 +760,7 @@ mod tests {
         // Exists on another major: refused with the move; never moved.
         let u = install_plan("jobs", Some(">=17"), None, Some(("ws_a", 16))).unwrap_err();
         assert_eq!((u.code, u.status), ("requires_unmet", 409));
-        assert!(u.hint.contains("k2 db upgrade ws_a --to 17") && u.hint.contains("never moves"), "{}", u.hint);
+        assert!(u.hint.contains(&format!("{CLI_NAME} db upgrade ws_a --to 17")) && u.hint.contains("never moves"), "{}", u.hint);
         let u = install_plan("jobs", None, Some(16), Some(("ws_a", 17))).unwrap_err();
         assert!(u.hint.contains("only to a newer major"), "{}", u.hint);
         // The pick outside the range, an unsupported pick, an 18-only range.
@@ -785,7 +785,7 @@ mod tests {
         assert!(check_cluster("fb", &req, &db("feedback", 17), &of).is_ok());
         let e = check_cluster("fb", &req, &db("ws_jobs", 16), &of).unwrap_err();
         assert_eq!(e.code, k2_core::deploy::codes::REQUIRES_UNMET);
-        assert!(e.hint.contains("lives in 16/main") && e.hint.contains("k2 db create --cluster feedback"), "{}", e.hint);
+        assert!(e.hint.contains("lives in 16/main") && e.hint.contains(&format!("{CLI_NAME} db create --cluster feedback")), "{}", e.hint);
         assert!(check_cluster("fb", &req, &db("audit", 17), &of).unwrap_err().hint.contains("lives in 17/audit"));
         let e = check_cluster("fb", &req, &DbOf::Unknown("its DATABASE_URL names k2x_mirror, which isn't a K2 database on this server".into()), &of).unwrap_err();
         assert!(e.hint.contains("k2x_mirror") && e.hint.contains("the only one it may use"), "{}", e.hint);

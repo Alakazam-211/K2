@@ -713,7 +713,7 @@ mod tests {
         let f = Facts { linux: true, podman: Some("5.8.8".into()), podman_bundle: true, os_release: Some(NOBLE.into()), ..Facts::default() };
         let r = podman_row(&f);
         assert_eq!(r["status"], "ok");
-        assert!(r["detail"].as_str().unwrap().contains("K2's bundle"), "{r}");
+        assert!(r["detail"].as_str().unwrap().contains(&format!("{}'s bundle", k2_core::brand::PRODUCT_NAME)), "{r}");
         // Distro 5.x: plain ok.
         let f = Facts { linux: true, podman: Some("5.4.2".into()), os_release: Some(TRIXIE.into()), ..Facts::default() };
         assert_eq!(podman_row(&f)["detail"], "5.4.2");

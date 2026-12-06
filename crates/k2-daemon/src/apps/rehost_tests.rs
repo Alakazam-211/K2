@@ -250,9 +250,9 @@ fn the_engine_column_names_what_the_app_went_live_on() {
     assert_eq!(engine_label(true, None), "unknown", "a row from before 0221");
     assert_eq!(engine_label(true, Some(&fp("0.46.3"))), "0.46.3");
     let unwalled = rh::Fingerprint { k2_version: "0.46.4".into(), wall: "unwalled".into(), ..Default::default() };
-    assert_eq!(engine_label(true, Some(&unwalled)), "unwalled, K2 0.46.4");
+    assert_eq!(engine_label(true, Some(&unwalled)), format!("unwalled, {PRODUCT_NAME} 0.46.4"));
     let bare = rh::Fingerprint { k2_version: "0.46.4".into(), ..Default::default() };
-    assert_eq!(engine_label(true, Some(&bare)), "no engine, K2 0.46.4");
+    assert_eq!(engine_label(true, Some(&bare)), format!("no engine, {PRODUCT_NAME} 0.46.4"));
 }
 
 /// R29 (Sew C): the wave also waits for a newer pinned Sew that waits to

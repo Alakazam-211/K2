@@ -276,20 +276,20 @@ mod tests {
     fn no_sew_names_enable_with_voice() {
         let st = BoxSew { supported: true, status: None, installed_version: None, pinned_version: "0.3.1".into(), voice_installed: false };
         let u = check(Some(&req(Some(">=0.3.0"), true)), &st).unwrap_err();
-        assert_eq!(u.fix, vec!["k2 hostchat enable --voice".to_string()], "{u:?}");
+        assert_eq!(u.fix, vec![format!("{CLI_NAME} hostchat enable --voice")], "{u:?}");
         assert!(u.missing[0].contains("not installed") && u.missing[0].contains(">=0.3.0"), "{u:?}");
         assert!(u.missing.iter().any(|m| m.contains("voice")), "{u:?}");
         let msg = u.message("meet");
-        assert!(msg.starts_with("meet needs") && msg.contains("k2 hostchat enable --voice"), "{msg}");
+        assert!(msg.starts_with("meet needs") && msg.contains(&format!("{CLI_NAME} hostchat enable --voice")), "{msg}");
         // Chat only: no --voice.
         let u = check(Some(&req(Some(">=0.2.0"), false)), &st).unwrap_err();
-        assert_eq!(u.fix, vec!["k2 hostchat enable".to_string()]);
+        assert_eq!(u.fix, vec![format!("{CLI_NAME} hostchat enable")]);
         // Disabled: enable again. Mid-install: wait.
         let mut off = running("0.3.1", false);
         off.status = Some("disabled".into());
         let u = check(Some(&req(Some(">=0.2.0"), false)), &off).unwrap_err();
         assert!(u.missing[0].contains("disabled"), "{u:?}");
-        assert_eq!(u.fix, vec!["k2 hostchat enable".to_string()]);
+        assert_eq!(u.fix, vec![format!("{CLI_NAME} hostchat enable")]);
         off.status = Some("upgrading".into());
         let u = check(Some(&req(Some(">=0.2.0"), false)), &off).unwrap_err();
         assert!(u.fix[0].contains("wait"), "{u:?}");
@@ -299,10 +299,10 @@ mod tests {
     fn an_old_sew_names_upgrade_or_a_k2_update() {
         let u = check(Some(&req(Some(">=0.3.0"), false)), &running("0.2.4", false)).unwrap_err();
         assert_eq!(u.missing, vec!["Sew >=0.3.0 (this box runs Sew 0.2.4)".to_string()]);
-        assert_eq!(u.fix, vec!["k2 hostchat upgrade (to Sew 0.3.1)".to_string()]);
+        assert_eq!(u.fix, vec![format!("{CLI_NAME} hostchat upgrade (to Sew 0.3.1)")]);
         // This K2's pin doesn't reach it either: update K2 first.
         let u = check(Some(&req(Some(">=0.4.0"), false)), &running("0.3.1", false)).unwrap_err();
-        assert!(u.fix[0].starts_with("update K2") && u.fix[0].contains("k2 hostchat upgrade"), "{u:?}");
+        assert!(u.fix[0].starts_with(&format!("update {PRODUCT_NAME}")) && u.fix[0].contains(&format!("{CLI_NAME} hostchat upgrade")), "{u:?}");
         // Too new is unmet too (an upper bound).
         let u = check(Some(&req(Some(">=0.2.0 <0.3.0"), false)), &running("0.3.1", false)).unwrap_err();
         assert!(u.missing[0].contains("0.3.1"), "{u:?}");
@@ -312,11 +312,11 @@ mod tests {
     fn voice_off_names_media_install() {
         let u = check(Some(&req(Some(">=0.3.0"), true)), &running("0.3.1", false)).unwrap_err();
         assert_eq!(u.missing, vec!["voice (Sew's media engine is off)".to_string()]);
-        assert_eq!(u.fix, vec!["k2 hostchat media install".to_string()]);
+        assert_eq!(u.fix, vec![format!("{CLI_NAME} hostchat media install")]);
         // Both gaps at once: both named, in order.
         let u = check(Some(&req(Some(">=0.3.0"), true)), &running("0.2.0", false)).unwrap_err();
         assert_eq!(u.missing.len(), 2, "{u:?}");
-        assert_eq!(u.fix[1], "k2 hostchat media install");
+        assert_eq!(u.fix[1], format!("{CLI_NAME} hostchat media install"));
     }
 
     #[test]

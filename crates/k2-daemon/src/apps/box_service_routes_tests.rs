@@ -3,6 +3,7 @@
 //! 0.47.0; never an agent), the deny-list, presets read from Sew's config, and the
 //! forwards and env a start renders.
 
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::deploy::store;
 use serde_json::json;
 
@@ -85,7 +86,7 @@ fn an_agent_asks_the_owner_approves_in_person_and_revoke_is_immediate() {
     assert_eq!(r["kind"], "box_service");
     let id = r["request"]["id"].as_str().unwrap().to_string();
     assert_eq!(r["services"], json!([{"name": "sew-api", "hostPort": 8470, "appPort": 8470, "proto": "tcp", "preset": "sew-api"}]));
-    assert!(r["hint"].as_str().unwrap().contains(&format!("k2 app approve {id}")));
+    assert!(r["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} app approve {id}")));
     // Held: forwarded at the next start, door shut, env set.
     assert!(allowed_ports("hearth").is_empty());
     let (fw, skipped) = forwards_for("hearth", 41_000);
@@ -125,7 +126,7 @@ fn an_agent_asks_the_owner_approves_in_person_and_revoke_is_immediate() {
     let id2 = r["request"]["id"].as_str().unwrap().to_string();
     let r = approve(&id2);
     assert_eq!(r["result"]["restartNeeded"], true, "{r}");
-    assert!(r["result"]["note"].as_str().unwrap().contains("k2 app restart hearth"), "{r}");
+    assert!(r["result"]["note"].as_str().unwrap().contains(&format!("{CLI_NAME} app restart hearth")), "{r}");
     let shown = get("/cli/app/box-service", &a, &[("app", "hearth")]).unwrap();
     let sig = shown["services"].as_array().unwrap().iter().find(|s| s["name"] == "sew-signal").unwrap().clone();
     assert_eq!(sig["forwarded"], false);
@@ -163,7 +164,7 @@ fn the_deny_list_and_the_daemons_own_ports_are_refused() {
     std::fs::create_dir_all(&home).unwrap();
     std::fs::write(home.join("daemon.port"), "41999").unwrap();
     let e = call("/cli/app/box-service/request", &a, json!({"app": "hearth", "name": "x", "hostPort": 41999})).unwrap_err();
-    assert!(e.2.contains("this K2 daemon's own port"), "{}", e.2);
+    assert!(e.2.contains(&format!("this {PRODUCT_NAME} daemon's own port")), "{}", e.2);
     // In-wall ports: never 8730, never K2's range.
     for ap in [8730, 38_700, 80] {
         let e = call("/cli/app/box-service/request", &a, json!({"app": "hearth", "name": "x", "hostPort": 9000, "appPort": ap})).unwrap_err();

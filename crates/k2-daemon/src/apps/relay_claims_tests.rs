@@ -26,19 +26,24 @@ fn every_control_plane_refusal_maps_to_plain_words() {
         let v = parse_reply(200, bad, HOST).unwrap();
         assert!(matches!(answer(&v, HOST), Err(CpError::Unreachable(_))), "{bad}");
     }
+    // This build's names in the words (K2's in brand k2).
+    let update = format!("the owner runs {CLI_NAME} update");
+    let bug = format!("a {PRODUCT_NAME} bug");
+    let elsewhere = format!("another {PRODUCT_NAME} server or account");
+    let account = format!("this {PRODUCT_NAME} account already holds 100 of 100");
     for (status, body, code, want) in [
         (401, r#"{"error":"invalid_token","detail":"x"}"#, "invalid_token", "the owner re-pairs"),
-        (400, r#"{"error":"capability_missing"}"#, "capability_missing", "the owner runs k2 update"),
+        (400, r#"{"error":"capability_missing"}"#, "capability_missing", update.as_str()),
         (403, r#"{"error":"nested_label"}"#, "nested_label", "main name"),
         (403, r#"{"error":"pro_required"}"#, "pro_required", UPGRADE_URL.expect("brand k2 has a dashboard")),
         (400, r#"{"error":"hostname_invalid","detail":"no dots"}"#, "hostname_invalid", "no dots"),
         (400, r#"{"error":"hostname_not_allowed","detail":"a public suffix"}"#, "hostname_not_allowed", "a public suffix"),
-        (400, r#"{"error":"verify_token_not_accepted"}"#, "verify_token_not_accepted", "a K2 bug"),
-        (400, r#"{"error":"bad_request","detail":"malformed body"}"#, "bad_request", "a K2 bug"),
-        (409, r#"{"error":"hostname_claimed_elsewhere","detail":"x is already verified by another K2 account"}"#, "hostname_claimed_elsewhere", "another K2 server or account"),
+        (400, r#"{"error":"verify_token_not_accepted"}"#, "verify_token_not_accepted", bug.as_str()),
+        (400, r#"{"error":"bad_request","detail":"malformed body"}"#, "bad_request", bug.as_str()),
+        (409, r#"{"error":"hostname_claimed_elsewhere","detail":"x is already verified by another K2 account"}"#, "hostname_claimed_elsewhere", elsewhere.as_str()),
         (409, r#"{"error":"hostname_claimed_elsewhere","detail":"x is held by another box on your account ('b2'); release it there first"}"#, "hostname_claimed_elsewhere", "another box on your account"),
         (403, r#"{"error":"cap_reached","scope":"box","count":20,"limit":20}"#, "cap_reached", "this server already holds 20 of 20"),
-        (403, r#"{"error":"cap_reached","scope":"account","count":100,"limit":100}"#, "cap_reached", "this K2 account already holds 100 of 100"),
+        (403, r#"{"error":"cap_reached","scope":"account","count":100,"limit":100}"#, "cap_reached", account.as_str()),
         (404, r#"{"error":"not_claimed"}"#, "not_claimed", "claims it again"),
         (422, r#"{"error":"verification_failed","detail":"TXT does not hold it"}"#, "verification_failed", "TXT does not hold it"),
     ] {

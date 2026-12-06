@@ -242,7 +242,7 @@ mod tests {
             next: Next::OnEngineChange { retry_secs: 60 },
         };
         let first = failed_attempt(&at).expect("the first wait for the engine notices");
-        assert!(first.contains("waiting for K2's App engine"), "{first}");
+        assert!(first.contains(&format!("waiting for {PRODUCT_NAME}'s App engine")), "{first}");
         assert_eq!(failed_attempt(&at), None);
         // The third restart (same run) still gets its own notice once.
         assert!(failed_attempt(&at).expect("third").contains("3 times"));

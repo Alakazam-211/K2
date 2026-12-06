@@ -10,15 +10,17 @@ fn the_state_names_the_exit_and_the_logs_command() {
     );
     assert_eq!(
         r,
-        "the instance exited before it answered GET /health (last probe: connection refused); it exited with code 1. \
-         Its output: k2 app logs shop --deployment d-0123456789ab"
+        format!(
+            "the instance exited before it answered GET /health (last probe: connection refused); it exited with code 1. \
+             Its output: {CLI_NAME} app logs shop --deployment d-0123456789ab"
+        )
     );
 }
 
 #[test]
 fn no_exit_still_points_at_the_logs() {
     let r = state_reason("shop", "d-0123456789ab", "GET /health never answered 2xx within 20s (last probe: HTTP 500).", None);
-    assert_eq!(r, "GET /health never answered 2xx within 20s (last probe: HTTP 500). Its output: k2 app logs shop --deployment d-0123456789ab");
+    assert_eq!(r, format!("GET /health never answered 2xx within 20s (last probe: HTTP 500). Its output: {CLI_NAME} app logs shop --deployment d-0123456789ab"));
 }
 
 #[test]

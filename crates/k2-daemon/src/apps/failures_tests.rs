@@ -11,6 +11,7 @@
 use std::collections::HashMap;
 
 use k2_core::app_audit as hist;
+use k2_core::brand::CLI_NAME;
 use k2_core::deploy::store;
 use rusqlite::params;
 use serde_json::Value as J;
@@ -87,7 +88,9 @@ fn the_first_crash_wakes_the_owning_workspace_once_per_window() {
     let said = crash(&crash_of(app, "d-0000000000a1", 1, Some(0))).expect("the first crash wakes");
     assert_eq!(said.workspace, f.ws_a, "the App's own workspace");
     assert_ne!(said.workspace, f.ws_b);
-    for want in ["[k2 apps] App crashwake crashed", "exited with code 1", "d-0000000000a1", "restarts it now", "restart 1 of 6", "k2 app logs crashwake --deployment d-0000000000a1 --tail 20", "k2 app errors crashwake --kind crash"] {
+    let logs = format!("{CLI_NAME} app logs crashwake --deployment d-0000000000a1 --tail 20");
+    let errors = format!("{CLI_NAME} app errors crashwake --kind crash");
+    for want in ["[k2 apps] App crashwake crashed", "exited with code 1", "d-0000000000a1", "restarts it now", "restart 1 of 6", &logs, &errors] {
         assert!(said.text.contains(want), "{want:?} missing from {}", said.text);
     }
 
@@ -148,7 +151,8 @@ fn a_failed_health_gate_wakes_once_per_five_minutes_and_is_recorded() {
     };
     let said = deploy_failed(&d).expect("a failed gate wakes");
     assert_eq!(said.workspace, f.ws_a);
-    for want in ["deploy d-0000000000d1 by owner failed its health gate", "GET /healthz never answered 2xx within 120s", "nothing was rolled back", "nothing is live now", "k2 app errors gatewake --kind health"] {
+    let errors = format!("{CLI_NAME} app errors gatewake --kind health");
+    for want in ["deploy d-0000000000d1 by owner failed its health gate", "GET /healthz never answered 2xx within 120s", "nothing was rolled back", "nothing is live now", &errors] {
         assert!(said.text.contains(want), "{want:?} missing from {}", said.text);
     }
     // A second failed gate within 5 minutes: recorded, no wake.
@@ -188,7 +192,8 @@ fn a_failed_build_wakes_with_its_step_and_log_and_no_output() {
     let b = BuildFail { app_id: app, actor: "agent:buildwake", code: "build_failed", reason: "the build exited 1 (its output is below)", step: Some("npm run build"), log: Some(&log) };
     let said = build_failed(&b).expect("a failed build wakes");
     assert_eq!(said.workspace, f.ws_a);
-    for want in ["a build for a deploy by agent:buildwake failed", "build_failed at `npm run build`", &format!("k2 app logs buildwake --deployment {log}"), "k2 app errors buildwake --kind build", "Nothing was deployed"] {
+    let errors = format!("{CLI_NAME} app errors buildwake --kind build");
+    for want in ["a build for a deploy by agent:buildwake failed", "build_failed at `npm run build`", &format!("{CLI_NAME} app logs buildwake --deployment {log}"), &errors, "Nothing was deployed"] {
         assert!(said.text.contains(want), "{want:?} missing from {}", said.text);
     }
     assert!(!said.text.contains("npm ERR") && !said.text.contains("sk-should"), "a wake never carries build output: {}", said.text);

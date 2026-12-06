@@ -4,6 +4,7 @@
 //! and a temp HOME (skin.db); the live take and return run in
 //! `tests/it_apps/app_selfmove_integration.rs`.
 
+use k2_core::brand::CLI_NAME;
 use rusqlite::params;
 use serde_json::json;
 
@@ -101,7 +102,7 @@ fn the_approved_list_is_copied_exactly_or_nothing_is() {
     assert_eq!(a["site"], true);
     assert_eq!(a["copied"]["added"], json!(["ada", "bob"]));
     assert!(a["note"].as_str().unwrap().contains("same username and"), "{a}");
-    assert!(a["note"].as_str().unwrap().contains(&format!("k2 app label return {} site3", f.app)), "{a}");
+    assert!(a["note"].as_str().unwrap().contains(&format!("{CLI_NAME} app label return {} site3", f.app)), "{a}");
     // expectUsers must be a list of names.
     assert!(expect_users(&json!({ "expectUsers": "ada" })).is_err());
     assert_eq!(expect_users(&json!({})).unwrap(), None);
@@ -120,7 +121,7 @@ fn move_plan_plans_a_skin_site_with_its_guests_and_no_box_login_copy() {
     let copy = v["steps"].as_array().unwrap().iter().find(|s| s["id"] == "copy_guests").unwrap();
     assert_eq!(copy["userCount"], 1, "{copy}");
     assert_eq!(copy["users"], json!(["ada"]), "the owner sees the names: {copy}");
-    assert_eq!(copy["command"], format!("k2 app label take {} site4", f.app), "{copy}");
+    assert_eq!(copy["command"], format!("{CLI_NAME} app label take {} site4", f.app), "{copy}");
     // An App's own row is still not a move.
     let (st, v) = get("/cli/app/move-plan", &Who::Owner, &[("service", &f.app)]);
     assert_eq!((st, code(&v)), (409, "not_a_cmd_service"), "{v}");

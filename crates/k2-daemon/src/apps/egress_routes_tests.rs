@@ -104,7 +104,7 @@ fn an_agent_proposes_and_only_a_person_approves() {
     assert_eq!(r["status"], "held");
     let id = r["request"]["id"].as_str().unwrap().to_string();
     assert_eq!(r["request"]["hosts"], json!(["api.stripe.com:443", "hooks.slack.com:443"]));
-    assert!(r["hint"].as_str().unwrap().contains(&format!("k2 app approve {id}")));
+    assert!(r["hint"].as_str().unwrap().contains(&format!("{} app approve {id}", k2_core::brand::CLI_NAME)));
     assert!(allowed("jobs").is_empty(), "pending is never live");
     let shown = get("/cli/app/egress", &a, &[("app", "jobs")]).unwrap();
     assert_eq!(shown["enforced"], true);

@@ -257,7 +257,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&b).unwrap();
         assert_eq!(v["error"]["code"], "owner_token_from_app");
         let hint = v["error"]["hint"].as_str().unwrap();
-        assert!(hint.contains("K2_APP_KEY") && hint.contains("k2 app clean-mode jobs off"), "{hint}");
+        assert!(hint.contains("K2_APP_KEY") && hint.contains(&format!("{CLI_NAME} app clean-mode jobs off")), "{hint}");
     }
 
     #[cfg(target_os = "linux")]

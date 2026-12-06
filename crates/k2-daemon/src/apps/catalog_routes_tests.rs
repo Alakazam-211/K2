@@ -4,6 +4,7 @@
 
 use std::sync::atomic::Ordering;
 
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::suite::jobs;
 use k2_core::suite::{codes as sc, testkit};
 use serde_json::json;
@@ -85,11 +86,13 @@ fn an_edited_address_and_its_refusals() {
     let (c, f) = hearth_cat(&fx);
     let v = dry(&c, &f, json!({ "entry": "sew/hearth", "address": "Team-Chat" })).unwrap();
     assert_eq!((v["plan"]["address"]["label"].as_str(), v["plan"]["address"]["kind"].as_str()), (Some("team-chat"), Some(jobs::ADDRESS_LABEL)));
-    let v = dry(&c, &f, json!({ "entry": "sew/hearth", "address": "chat.lztek.k2.dev" })).unwrap();
+    // The family label typed in full under this build's box zone.
+    let zone = k2_core::hosts::ZONE;
+    let v = dry(&c, &f, json!({ "entry": "sew/hearth", "address": format!("chat.lztek.{zone}") })).unwrap();
     assert_eq!(v["plan"]["address"]["kind"], jobs::ADDRESS_SUITE_LABEL);
     let e = dry(&c, &f, json!({ "entry": "sew/hearth", "address": "meet" })).unwrap_err();
     assert_eq!(e.code, sc::ADDRESS_RESERVED, "{}", e.hint);
-    let e = dry(&c, &f, json!({ "entry": "sew/hearth", "address": "a.chat.lztek.k2.dev" })).unwrap_err();
+    let e = dry(&c, &f, json!({ "entry": "sew/hearth", "address": format!("a.chat.lztek.{zone}") })).unwrap_err();
     assert_eq!(e.code, sc::ADDRESS_INVALID);
     let e = dry(&c, &f, json!({ "entry": "sew/hearth", "domain": "chat.example.com" })).unwrap_err();
     assert_eq!(e.code, "custom_domain_later");
@@ -244,7 +247,7 @@ fn an_agent_needs_build_and_run_apps() {
     let w = &v["plan"]["waits"][0];
     assert_eq!(w["reason"], jobs::WAIT_SEW_RIGHTS, "the dry run names the wait ahead: {v}");
     assert!(w["text"].as_str().unwrap().contains("Manage chat and voice"), "{w}");
-    assert_eq!(w["hint"], format!("k2 agent access set {WS} chat_manage on"), "{w}");
+    assert_eq!(w["hint"], format!("{CLI_NAME} agent access set {WS} chat_manage on"), "{w}");
     assert!(w.get("question").is_none(), "no open question is ever named: {w}");
     assert_plain(&v);
 }
@@ -319,7 +322,7 @@ fn verified_by_k2_shows_only_on_a_pinned_published_version() {
     let fx = fx();
     let (c, _f) = hearth_cat(&fx);
     let v = list(&Who::Owner, &c, &facts()).unwrap();
-    assert_eq!(v["entries"][0]["verified"], "Verified by K2", "{v}");
+    assert_eq!(v["entries"][0]["verified"], format!("Verified by {PRODUCT_NAME}"), "{v}");
     assert!(c.entries[0].verified());
     // The same entry with nothing pinned: no badge.
     let mut bare = c.clone();
@@ -425,8 +428,8 @@ fn no_catalog_or_install_answer_carries_an_internal_reference() {
     let jv = super::super::catalog_job::job_view(&j);
     assert_eq!(jv["error"]["code"], "download_failed");
     let text = jv["error"]["text"].as_str().unwrap();
-    assert!(!text.contains("k2 ") && !text.contains(&id), "{text}");
-    assert_eq!(jv["error"]["hint"], format!("k2 app catalog retry {id}"));
+    assert!(!text.contains(&format!("{CLI_NAME} ")) && !text.contains(&id), "{text}");
+    assert_eq!(jv["error"]["hint"], format!("{CLI_NAME} app catalog retry {id}"));
     assert_eq!(jv["error"]["retry"], true);
     assert_plain(&jv);
     let mut jp = HashMap::new();

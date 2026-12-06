@@ -248,7 +248,7 @@ mod tests {
         // The server's switch: owner_only for the agent, with the per-App form.
         let e = set_as(&agent, json!({ "door": "on" })).unwrap_err();
         assert_eq!((e.code, e.status), ("owner_only", 403));
-        assert!(e.hint.contains("k2 app auth door on jobs") && e.hint.contains("Build and run Apps"), "{}", e.hint);
+        assert!(e.hint.contains(&format!("{CLI_NAME} app auth door on jobs")) && e.hint.contains("Build and run Apps"), "{}", e.hint);
         // An Admin: its App's door yes, the server's switch no.
         let admin = Who::Login { username: "ada".into(), role: Role::Admin };
         assert!(set_as(&admin, json!({ "app": app, "door": "on" })).is_ok());
@@ -295,7 +295,7 @@ mod tests {
         build_switch(ws, true);
         let e = set_as(&shell(ws), json!({ "door": "on" })).unwrap_err();
         assert_eq!((e.code, e.status), ("owner_only", 403), "{}", e.hint);
-        assert!(e.hint.contains("k2 app auth door on jobs"), "{}", e.hint);
+        assert!(e.hint.contains(&format!("{CLI_NAME} app auth door on jobs")), "{}", e.hint);
         says_ask_a_person(&e);
         let v = set_as(&Who::Owner, json!({ "door": "on" })).expect("the owner");
         assert_eq!(v["box"]["stored"], true, "{v}");

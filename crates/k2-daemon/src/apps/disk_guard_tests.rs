@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use k2_core::brand::CLI_NAME;
 use k2_core::connect_users::Role;
 use k2_core::deploy::store;
 use k2_core::disk_guard::{self as dg, fake, Consumer, Mode, Owner, RawStat, Snapshot, GIB};
@@ -232,7 +233,7 @@ fn at_refuse_new_work_gets_disk_low_and_nothing_is_created() {
     assert_eq!((st, code(&v)), (409, "disk_low"), "{v}");
     let hint = v["error"]["hint"].as_str().unwrap();
     assert!(hint.contains("96% full"), "{hint}");
-    assert!(hint.contains("k2 msg acme::box.k2.dev"), "the hint names who to ask: {hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} msg acme::box.k2.dev")), "the hint names who to ask: {hint}");
     assert!(hint.contains("--disk-override"), "{hint}");
     assert!(hint.contains("2.6 GB of old Seeds"), "{hint}");
     assert_eq!(v["error"]["level"], "refuse");
@@ -498,7 +499,7 @@ fn the_view_shows_folders_to_people_only_and_refuses_app_passes_and_members() {
     assert!(plain["diskBytes"].is_null(), "{plain}");
     assert_eq!(v["byOwner"][0]["owner"]["handle"], "acme");
     assert_eq!(v["byOwner"][0]["diskBytes"], 110_200_000_000u64);
-    assert!(v["suggestion"].as_str().unwrap().contains("k2 msg acme::box.k2.dev"), "{v}");
+    assert!(v["suggestion"].as_str().unwrap().contains(&format!("{CLI_NAME} msg acme::box.k2.dev")), "{v}");
     assert_eq!(v["k2WillClear"]["seedsBytes"], 2_600_000_000u64);
 
     // An Admin login sees folders too; agents and shell tabs never.
@@ -547,7 +548,7 @@ fn only_the_owner_changes_the_lines_and_the_next_check_uses_them() {
     for who in [agent(&f.ws_a), shell(&f.ws_a), login(Role::Admin)] {
         let (st, v) = call("/cli/app/resources/settings", &who, json!({ "refusePct": 90 }));
         assert_eq!((st, code(&v)), (403, "owner_only"), "{who:?}: {v}");
-        assert!(v["error"]["hint"].as_str().unwrap().contains("k2 app resources settings --refuse 90"), "{v}");
+        assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} app resources settings --refuse 90")), "{v}");
     }
     assert_eq!(dg::load_settings(), dg::Settings::default(), "nothing saved");
     // A bad line names its rule.

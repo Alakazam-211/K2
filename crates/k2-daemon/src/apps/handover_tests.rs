@@ -1503,7 +1503,7 @@ fn the_context_layer_follows_the_app() {
     let b = k2_core::workspace::context_layers::render_apps_maintained_body(&ws_path(&f.b));
     let a = k2_core::workspace::context_layers::render_apps_maintained_body(&ws_path(&f.a));
     assert!(b.contains(&format!("| {} |", f.app)), "B lists it:\n{b}");
-    assert!(b.contains("Recent handovers") && b.contains(&format!("k2 app handover brief {}", f.app)), "with the handover note:\n{b}");
+    assert!(b.contains("Recent handovers") && b.contains(&format!("{} app handover brief {}", k2_core::brand::CLI_NAME, f.app)), "with the handover note:\n{b}");
     assert!(!a.contains(&format!("| {} |", f.app)), "A doesn't:\n{a}");
     assert!(a.contains(&format!("| {} |", f.other)), "A still lists its other App:\n{a}");
 }

@@ -549,7 +549,7 @@ mod tests {
         let err = put_via_exec(b"x", "/data", "", Way::Stdin, &refuse).unwrap_err();
         assert!(err.contains("on the App's stdin failed") && err.contains("isn't running"), "{err}");
         let err = put_via_exec(b"x", "/data", "", Way::Pieces, &refuse).unwrap_err();
-        assert!(err.contains("part 1 of 1") && err.contains("isn't running") && err.contains("k2 app engine install"), "{err}");
+        assert!(err.contains("part 1 of 1") && err.contains("isn't running") && err.contains(&format!("{CLI_NAME} app engine install")), "{err}");
         let huge = vec![0u8; MAX_BYTES + 1];
         let never = |_: &[String], _: Option<&[u8]>| -> Result<(i64, String), String> { panic!("no exec past the cap") };
         assert!(put_via_exec(&huge, "/data", "", Way::Stdin, &never).unwrap_err().contains("64 MiB"));
@@ -664,7 +664,7 @@ mod tests {
                 assert!(calls > 2, "pieces: {calls}");
                 let refused = super::super::exec::stdin_engine_ok(Ok(has)).unwrap_err();
                 assert_eq!(refused.code, codes::ENGINE_PROTOCOL_MISMATCH);
-                assert!(refused.hint.contains("k2 app engine install") && refused.hint.contains("--no-stdin"), "{}", refused.hint);
+                assert!(refused.hint.contains(&format!("{CLI_NAME} app engine install")) && refused.hint.contains("--no-stdin"), "{}", refused.hint);
                 // What the gate saves us from: the older engine refuses it.
                 let e = exec_once_at(&sock, "jobs", "d-0123456789ab", &["true".into()], 60, Some(b"x")).unwrap_err();
                 assert!(e.message.contains("malformed"), "{}", e.message);

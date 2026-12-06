@@ -98,7 +98,7 @@ fn only_the_owner_turns_required_or_server_read_on() {
     for body in [json!({ "app": f.app, "serverRead": true }), json!({ "app": f.app, "required": true })] {
         let (s, v) = call(SET, &agent(&f.ws), true, body.clone(), &[]);
         assert_eq!((s, code(&v)), (403, "owner_only"), "{v}");
-        assert!(v["error"]["hint"].as_str().unwrap().contains("k2 permission request apps.recording app=jobs"), "{v}");
+        assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("{} permission request apps.recording app=jobs", k2_core::brand::CLI_NAME)), "{v}");
         let (s, v) = call(SET, &Who::Login { username: "ada".into(), role: Role::Admin }, true, body.clone(), &[]);
         assert_eq!((s, code(&v)), (403, "owner_only"), "an Admin never: {v}");
     }

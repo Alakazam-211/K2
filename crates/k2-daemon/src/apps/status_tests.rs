@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use k2_core::brand::CLI_NAME;
 use k2_core::deploy::store;
 use rusqlite::params;
 use serde_json::{json, Value as J};
@@ -91,7 +92,7 @@ fn every_part_is_there_and_a_fresh_app_is_yellow_with_the_deploy_command() {
         assert!(v.get(p).is_some(), "part {p}: {v}");
     }
     assert_eq!(v["verdict"], "yellow", "{v}");
-    assert!(next_runs(&v).contains(&"k2 app deploy jobs <folder>".to_string()), "{v}");
+    assert!(next_runs(&v).contains(&format!("{CLI_NAME} app deploy jobs <folder>")), "{v}");
     assert_eq!(v["checks"]["declared"], 0, "{v}");
     assert_eq!(v["phone"]["push"]["keys"], json!({ "apns": false, "fcm": false }), "yes/no only: {v}");
     // The feed is built in (0.46.7): a fresh App has it, unused, no key.
@@ -125,7 +126,7 @@ fn a_deploy_in_progress_is_yellow_and_crash_looping_is_red() {
     let (_, v) = status(&Who::Owner, &[]);
     assert_eq!(v["verdict"], "yellow", "{v}");
     assert_eq!(v["deploy"]["last"]["result"], "pending");
-    assert!(next_runs(&v).iter().any(|r| r == "k2 app deployment jobs"), "{v}");
+    assert!(next_runs(&v).iter().any(|r| *r == format!("{CLI_NAME} app deployment jobs")), "{v}");
     {
         let h = k2_core::db::shared();
         let conn = h.lock();
@@ -133,7 +134,7 @@ fn a_deploy_in_progress_is_yellow_and_crash_looping_is_red() {
     }
     let (_, v) = status(&Who::Owner, &[]);
     assert_eq!(v["verdict"], "red", "{v}");
-    assert!(next_runs(&v).contains(&"k2 app errors jobs --kind crash".to_string()), "{v}");
+    assert!(next_runs(&v).contains(&format!("{CLI_NAME} app errors jobs --kind crash")), "{v}");
 }
 
 #[test]
@@ -191,7 +192,7 @@ fn a_failed_recorded_check_is_red_and_no_app_output_shows() {
     assert_eq!(v["checks"]["source"], "recorded", "{v}");
     assert_eq!(v["checks"]["failed"], 1, "{v}");
     assert_eq!(v["verdict"], "red", "{v}");
-    assert!(next_runs(&v).contains(&"k2 app status jobs --json".to_string()), "{v}");
+    assert!(next_runs(&v).contains(&format!("{CLI_NAME} app status jobs --json")), "{v}");
     assert_eq!(v["deploy"]["seed"]["version"], "1.0.0");
 }
 
@@ -227,6 +228,6 @@ fn an_unhealthy_app_points_at_its_logs_and_its_request_log() {
     assert_eq!(st, 200, "{v}");
     assert_eq!(v["verdict"], "red", "{v}");
     let runs = next_runs(&v);
-    assert!(runs.contains(&"k2 app logs jobs".to_string()), "{v}");
-    assert!(runs.contains(&"k2 app requests jobs --since 1h".to_string()), "{v}");
+    assert!(runs.contains(&format!("{CLI_NAME} app logs jobs")), "{v}");
+    assert!(runs.contains(&format!("{CLI_NAME} app requests jobs --since 1h")), "{v}");
 }

@@ -111,7 +111,7 @@ fn a_run_reports_each_check_and_never_app_output() {
     assert!(!json_text.contains("SECRET-BODY") && !json_text.contains("default-src"), "no body or header value: {json_text}");
     let failed: Vec<&Outcome> = out.iter().filter(|o| !o.ok).collect();
     let wake = wake_text("jobs", "d-1", &failed);
-    assert!(wake.contains("2 of its host.checks failed") && wake.contains("k2 app status jobs"), "{wake}");
+    assert!(wake.contains("2 of its host.checks failed") && wake.contains(&format!("{CLI_NAME} app status jobs")), "{wake}");
     assert!(!wake.contains("SECRET-BODY") && !wake.contains("default-src"), "{wake}");
     // Nothing listening: no_answer, not a panic. Reserved and refused while
     // the guard lives (docs/testing.md rule 8): held to the end of the test.

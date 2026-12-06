@@ -165,5 +165,5 @@ fn an_agents_note_quotes_the_message_and_says_how_to_answer() {
         "{text}"
     );
     let (_, other) = note("Ada (person)", "person:ada", &t, "p-other", "say_0123456789abcdef", &m);
-    assert!(other.contains("k2 doc say -w p-scene scenes/living-room.blend"), "another workspace's agent names the doc's: {other}");
+    assert!(other.contains(&format!("{} doc say -w p-scene scenes/living-room.blend", k2_core::brand::CLI_NAME)), "another workspace's agent names the doc's: {other}");
 }

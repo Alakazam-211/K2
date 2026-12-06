@@ -1191,7 +1191,7 @@ fn a_once_card_reads_once_through_the_routes() {
     assert!(!set.body.contains(SESSION_PW), "the value isn't in the answer");
     assert!(json_body(&set)["line"].as_str().is_none_or(|l| !l.contains(SESSION_PW)));
     let injects = recorded_injects();
-    assert!(injects.iter().any(|l| l.contains("Use: k2 vault file ONCE_CODE (once; then it is deleted)")), "{injects:?}");
+    assert!(injects.iter().any(|l| l.contains(&format!("Use: {} vault file ONCE_CODE (once; then it is deleted)", k2_core::brand::CLI_NAME))), "{injects:?}");
     assert!(!injects.iter().any(|l| l.contains(SESSION_PW)), "the value never reaches the agent's line");
     assert!(!s.dir.join("ONCE_CODE").exists(), "never in $K2_SECRETS_DIR, not even at Save");
 

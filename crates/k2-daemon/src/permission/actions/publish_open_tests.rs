@@ -19,9 +19,10 @@ use super::*;
 use crate::compute_routes::Who;
 
 /// A box with a public address (`rosson`), as the open route needs.
-fn with_address(home: &crate::test_support::TempHome) {
+fn with_address(_home: &crate::test_support::TempHome) {
+    // The brand's home, as the code reads it (`~/.k5` in brand k5).
     std::fs::write(
-        k2_core::paths::k2_home_in(home.path()).join("tunnel.json"),
+        k2_core::paths::k2_home().join("tunnel.json"),
         json!({ "token": "tok_test", "subdomain": "rosson", "e2e": true }).to_string(),
     )
     .expect("tunnel.json");

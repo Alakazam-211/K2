@@ -2950,7 +2950,7 @@ mod tests {
         // Any other tool refusal reads as before.
         let v = tool_refused(&t, "cell", &ToolError::usage("no such flag"));
         assert_eq!(v["exit"], json!(2));
-        assert!(v["stderr"].as_str().expect("stderr").starts_with("k2 doc cell: "), "{v}");
+        assert!(v["stderr"].as_str().expect("stderr").starts_with(&format!("{} doc cell: ", k2_core::brand::CLI_NAME)), "{v}");
         assert_eq!(v.get("error"), None);
     }
 

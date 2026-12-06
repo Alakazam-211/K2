@@ -8,32 +8,46 @@
 # dispatcher.rs +6, K2's ruling: focus-group arm, body in focus_group_routes; the dispatcher split after 0.46.17 brings it down.
 # dispatcher.rs +2, K2's ruling: kit explain arm, body in kit_explain_route; the dispatcher split after 0.46.17 brings it down.
 # chat_history.rs +5: Antigravity dispatch arms + mod lines; agy code already split into chat_history/agy.rs; shrink with the chat_history split after 0.46.17.
+# ProjectsSection.tsx +32, K2's ruling: hover tips (2e6fee429e, 43fb3695bf, d762e427d5, deb079c91f) and the K5 Admin Agent row (6360c87f80); split in 0.47.1.
+# vault.rs +476, K2's ruling: crash-safe box key change (e5d339be5d), one key change at a time (a35ad0bfee), the K5 receiver's audit read and re-key (81c878e857, 03b2644d34, 02d65aa640), keychain narrowing (2d7cdd0d0f); split in 0.47.1.
+# transport/client.rs +121, K2's ruling: the admin-agent lane's k5 study /boot-status ask (63bcf28957) and the brand lane's test lines; split in 0.47.1.
+# TabBar.tsx +10, K2's ruling: hover tips (2e6fee429e, 3736472988, 574f485471, 454d0f5972); split in 0.47.1.
+# mount.ts +3, K2's ruling: hover tips (f1f34b4fac); split in 0.47.1.
+# FileViewerPane.tsx +9, K2's ruling: hover tips (2e6fee429e, 78e44b912b); split in 0.47.1.
+# skill_regen.rs 4192 (new row), K2's ruling: brand k5 agent text (13e7abbc5e) and the K5 Admin Agent CLI teaching (c44616ef8e); split in 0.47.1.
+# daemon_main.rs 4013 (new row), K2's ruling: the takeover (9b493a384e, 9a1269ffa5, 91aacf415d, 7efdd74039), server-keeps-home (a653fe59c5), the daemon's usage refusal (733d4bac93); split in 0.47.1.
+# routes/http.rs 4088 (new row), K2's ruling: the edge lane's __Host- sign-in cookies and the cookie window (1a369283bb, e995942bc4); split in 0.47.1.
+# update_routes.rs 4111 (new row), K2's ruling: the platforms/release-feed lane's k5 program in the Linux self-update (6bc3e9f0a0) and the dl.k5.dev GitHub fallback (b615350238); split in 0.47.1.
 16916 crates/k2-daemon/src/routes/dispatcher.rs
 6253 src/renderer/stores/tabs.ts
 6617 crates/k2-core/src/skin.rs
 6158 crates/k2-daemon/src/mail/jmap.rs
 5727 src/renderer/kessel-term/TerminalPane.tsx
 5703 crates/k2-daemon/src/overlay_routes.rs
-5146 src/renderer/components/Settings/sections/ProjectsSection.tsx
+5178 src/renderer/components/Settings/sections/ProjectsSection.tsx
 4589 crates/k2-daemon/src/sql/ops.rs
 4901 crates/k2-daemon/src/project_group_routes.rs
 4896 crates/k2-daemon/src/compute_routes.rs
 4358 crates/k2-daemon/src/skin_routes.rs
-4777 crates/k2-vault/src/vault.rs
+5253 crates/k2-vault/src/vault.rs
 4483 crates/k2-daemon/src/sql/mod.rs
 4404 crates/k2-daemon/src/feedback_routes.rs
 4275 crates/k2-root-proto/src/sew.rs
 4219 crates/k2-core/src/chat_history.rs
 4164 crates/k2-daemon/src/mail/supervisor.rs
 4131 crates/k2-daemon/src/subscription_usage.rs
+4192 crates/k2-core/src/workspace/skill_regen.rs
+4111 crates/k2-daemon/src/update_routes.rs
+4088 crates/k2-daemon/src/routes/http.rs
+4013 crates/k2-daemon/src/daemon_main.rs
 # The k5 transport core, split after 0.46.17: under the limit, kept shrink-only.
-3397 crates/k5-cli/src/transport/client.rs keep
+3518 crates/k5-cli/src/transport/client.rs keep
 # The file editors (build-editors.md): under the limit, but every editors
 # phase touches them, so they only shrink from here. New editor code goes in
 # lib/editor/ or components/Editor/.
-1568 src/renderer/components/TabBar/TabBar.tsx keep
-1345 src/renderer/components/LiveEditor/mount.ts keep
-1180 src/renderer/components/FileViewerPane/FileViewerPane.tsx keep
+1578 src/renderer/components/TabBar/TabBar.tsx keep
+1348 src/renderer/components/LiveEditor/mount.ts keep
+1189 src/renderer/components/FileViewerPane/FileViewerPane.tsx keep
 1078 src/renderer/components/FileViewerPane/CodeEditor.tsx keep
 
 # Held: a lane is still adding to these. Both rules skip them.

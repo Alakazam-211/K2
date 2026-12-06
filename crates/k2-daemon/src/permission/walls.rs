@@ -408,6 +408,10 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // 0.46.20 (Rosson): take a compute node off this server's compute list
     // (`k2 compute node remove`, the owner's alone).
     "compute.node.remove",
+    // 0.47.0 (Rosson 2026-12-05): the server's Antigravity usage switches
+    // (`k2 usage antigravity tokens on`, `limits off`; the owner's).
+    "usage.antigravity-tokens",
+    "usage.antigravity-limits",
 ];
 
 /// `git.land`: the sidecar and its branch tip the refusal names.
@@ -505,6 +509,11 @@ const NODE_REMOVE_ROW: Row = Row {
 /// `k2 settings set ciPreview true`'s body (0.46.17), and its route.
 const CI_PREVIEW_ON: &[(&str, &str)] = &[("/ciPreview", "true")];
 const CI_SETTINGS_ROUTE: &str = super::actions::ci_preview::SETTINGS_ROUTE;
+
+/// `k2 usage antigravity tokens on` / `limits off`'s bodies, and their route.
+const AGY_TOKENS_ON: &[(&str, &str)] = &[("/tokens", "true")];
+const AGY_LIMITS_OFF: &[(&str, &str)] = &[("/limits", "false")];
+const AGY_SET_ROUTE: &str = super::actions::antigravity_usage::SET_ROUTE;
 
 /// `k2 agent isolation layout on`'s body, and its route.
 const ISOLATION_LAYOUT_ON: &[(&str, &str)] = &[("/mode", "on")];
@@ -724,6 +733,12 @@ pub(crate) const ROWS: &[Row] = &[
     // "It can't be requested".
     Row { body_eq: CI_PREVIEW_ON, ..row(ask("ci.preview", Floor::Owner), code(403, "owner_only"), CI_SETTINGS_ROUTE, POST) },
     Row { body_eq: CI_PREVIEW_ON, ..row(ask("ci.preview", Floor::Owner), code(403, SETTINGS_TCP_REFUSAL), CI_SETTINGS_ROUTE, POST) },
+    // ── Antigravity usage (0.47.0) ────────────────────────────────────
+    // An agent's own `k2 usage antigravity tokens on` / `limits off`: the
+    // set route refuses every passport `owner_only`. The twins (tokens off,
+    // limits on) are asked only.
+    Row { body_eq: AGY_TOKENS_ON, ..row(ask("usage.antigravity-tokens", Floor::Owner), code(403, "owner_only"), AGY_SET_ROUTE, POST) },
+    Row { body_eq: AGY_LIMITS_OFF, ..row(ask("usage.antigravity-limits", Floor::Owner), code(403, "owner_only"), AGY_SET_ROUTE, POST) },
     // ── Agent Isolation M2 B4 ─────────────────────────────────────────
     // An agent's own `k2 agent isolation layout on` (TCP's `owner_only`, and
     // the cell socket's teaching one). Only `on`: `off` and `status` stay
@@ -2133,6 +2148,8 @@ mod tests {
             (409, "GET", "/cli/compute/roster", vec![], None, json!({"error":{"code":"ci_preview_off","hint":"x"}}), "ci.preview"),
             (403, "POST", "/cli/settings/update", vec![], Some(json!({"ciPreview":true})), json!({"error":{"code":"owner_only","hint":"x"}}), "ci.preview"),
             (403, "POST", "/cli/settings/update", vec![], Some(json!({"ciPreview":true})), json!({"error":"invalid or missing token"}), "ci.preview"),
+            (403, "POST", "/cli/usage/antigravity/set", vec![], Some(json!({"tokens":true})), json!({"error":"x","code":"owner_only"}), "usage.antigravity-tokens"),
+            (403, "POST", "/cli/usage/antigravity/set", vec![], Some(json!({"limits":false})), json!({"error":"x","code":"owner_only"}), "usage.antigravity-limits"),
             // Agent Isolation M2 B4: an agent's own `k2 agent isolation layout on`.
             (403, "POST", "/cli/agent-isolation/layout", vec![], Some(json!({"mode":"on"})), json!({"error":{"code":"owner_only","hint":"x"}}), "agent.isolation-layout"),
             // 0.46.16 Postal: off refuses an agent on every route; each
@@ -2872,7 +2889,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 108);
+        assert_eq!(V1_ACTIONS.len(), 110);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

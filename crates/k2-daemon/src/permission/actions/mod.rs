@@ -45,6 +45,7 @@
 //! | `llm_refresh.rs` | 0.46.17 | `llm.tokens-refresh` (a person rechecks the server's LLM tokens, as `k2 llm tokens refresh`) |
 //! | `mail_address_cap.rs` | 0.46.18 | `mail.address-cap` (set or clear a workspace's hosted mail address cap, as `k2 hostmail config --address-cap`) |
 //! | `isolation_layout.rs` | Agent Isolation M2 B4 | `agent.isolation-layout` (a root-owned scope for every agent session; the owner's, with this computer's owner check) |
+//! | `antigravity_usage.rs` | 0.47.0 | `usage.antigravity-tokens` (+ `-off`), `usage.antigravity-limits` (+ `-on`): the server's two Antigravity usage switches (the owner's) |
 //! | `workspace_resources.rs` | 0.47.0 | `resources.add-other`, `resources.remove-other`, `resources.list-other` (a person pins, unpins or lists a file in another workspace's resources for the agent, once) |
 //!
 //! Rules for every `apply` (§6.4, C15): call the Settings route's **entry**
@@ -55,6 +56,7 @@
 use k2_core::permission::catalog::{ActionSpec, NotCardableSpec};
 use serde_json::{Map, Value};
 
+pub(crate) mod antigravity_usage;
 pub(crate) mod app_login;
 pub(crate) mod approve;
 pub(crate) mod box_login_grant;
@@ -249,6 +251,7 @@ pub(crate) fn all() -> Vec<Registered> {
     out.extend(mail_address_cap::actions());
     out.extend(isolation_layout::actions());
     out.extend(workspace_resources::actions());
+    out.extend(antigravity_usage::actions());
     out.extend(own_workspace::actions());
     out
 }
@@ -296,6 +299,7 @@ pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
     out.extend(mail_address_cap::not_cardable());
     out.extend(isolation_layout::not_cardable());
     out.extend(workspace_resources::not_cardable());
+    out.extend(antigravity_usage::not_cardable());
     out.extend(own_workspace::not_cardable());
     out
 }

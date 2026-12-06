@@ -938,6 +938,11 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         "/cli/usage/tokens",
         "/cli/usage/turns",
         "/cli/usage/limits",
+        // Antigravity usage: an agent reads the status; its set is refused
+        // in the handler (`owner_only`), and that refusal is the agent's
+        // `usage.antigravity-*` card.
+        "/cli/usage/antigravity",
+        "/cli/usage/antigravity/set",
         // K2 vault (prd-k2-vault-v1 KV14): agents use and manage their own
         // workspace's secrets; the handler applies §8.2/§11.2. Confirm,
         // reveal, recovery and key routes are absent on purpose (DENY).

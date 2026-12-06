@@ -5,6 +5,11 @@
 //! - `GET /cli/usage/turns` — the activity log, newest by time, cursors.
 //! - `GET /cli/usage/limits` — every login's subscription limits.
 //! - `POST /cli/usage/limits/refresh` — re-check limits (single-flight).
+//! - `GET /cli/usage/antigravity` — the two Antigravity switches, the agy
+//!   found, its limits row and the history files that couldn't be read.
+//! - `POST /cli/usage/antigravity/set` — `{"limits": bool, "tokens": bool}`
+//!   (either or both): the Owner's alone; an agent asks with a card
+//!   (`usage.antigravity-*`).
 //!
 //! **Who (Rosson Q3, 2026-10-16):** the owner token and Owner / Admin
 //! logins see everything; Members are refused (route floor `admin` plus
@@ -28,9 +33,11 @@ pub const TOKENS: &str = "/cli/usage/tokens";
 pub const TURNS: &str = "/cli/usage/turns";
 pub const LIMITS: &str = "/cli/usage/limits";
 pub const LIMITS_REFRESH: &str = "/cli/usage/limits/refresh";
+pub const ANTIGRAVITY: &str = "/cli/usage/antigravity";
+pub const ANTIGRAVITY_SET: &str = "/cli/usage/antigravity/set";
 
 /// Every route this module answers.
-pub const ROUTES: &[&str] = &[TOKENS, TURNS, LIMITS, LIMITS_REFRESH];
+pub const ROUTES: &[&str] = &[TOKENS, TURNS, LIMITS, LIMITS_REFRESH, ANTIGRAVITY, ANTIGRAVITY_SET];
 
 /// Largest refresh body.
 pub const MAX_BODY: usize = 16 * 1024;
@@ -40,7 +47,7 @@ pub fn is_route(p: &str) -> bool {
 }
 
 pub fn is_post_route(p: &str) -> bool {
-    p == LIMITS_REFRESH
+    p == LIMITS_REFRESH || p == ANTIGRAVITY_SET
 }
 
 fn refuse(status: &'static str, code: &str, error: &str) -> CliResponse {
@@ -77,6 +84,12 @@ pub fn access(who: &Who, path: &str) -> Result<Scope, CliResponse> {
         Who::Login { role, .. } if *role >= Role::Admin => Ok(Scope::Full),
         Who::Login { .. } => Err(forbidden("admin_only", "Usage is visible to the server Owner and Admins")),
         Who::Agent { project_id, .. } | Who::Shell { project_id, .. } => {
+            if path == ANTIGRAVITY_SET {
+                return Err(forbidden(
+                    "owner_only",
+                    "only the server's owner turns Antigravity usage on or off; an agent asks with a permission card",
+                ));
+            }
             if path == LIMITS_REFRESH {
                 return Err(forbidden(
                     "owner_only",
@@ -107,8 +120,76 @@ pub fn handle(path: &str, who: &Who, is_post: bool, body: &[u8], params: &HashMa
         TURNS => handle_turns(params, &scope),
         LIMITS => ok(crate::usage_live::limits_doc(chrono::Utc::now(), true)),
         LIMITS_REFRESH => handle_refresh(body, params),
+        ANTIGRAVITY => ok(antigravity_doc()),
+        ANTIGRAVITY_SET => {
+            let owner = matches!(who, Who::Owner) || matches!(who, Who::Login { role: Role::Owner, .. });
+            antigravity_set_as(body, owner, &who.label())
+        }
         _ => refuse("404 Not Found", "not_found", "no such usage route"),
     }
+}
+
+/// `GET /cli/usage/antigravity`: both switches and what each one sees. No
+/// agy is launched to answer it.
+pub fn antigravity_doc() -> Value {
+    let unreadable: Vec<Value> = ledger::agy_unreadable(&ledger::ledger_path())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(path, why)| {
+            let file = std::path::Path::new(&path).file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or(path);
+            json!({ "file": file, "reason": why })
+        })
+        .collect();
+    let settings = k2_core::app_settings::load();
+    json!({
+        "airgap": crate::subscription_usage::airgap_on(),
+        "limits": crate::subscription_usage::agy::status_json(settings.usage_antigravity_limits),
+        "tokens": {
+            "enabled": settings.usage_antigravity_tokens,
+            "unreadable": unreadable,
+        },
+    })
+}
+
+/// `POST /cli/usage/antigravity/set` as `by`: `owner` is whether the caller
+/// holds the owner role now (the card's Allow passes the person who
+/// clicked). Writes through the settings route's own entry, so its
+/// owner-only check runs again.
+pub(crate) fn antigravity_set_as(body: &[u8], owner: bool, by: &str) -> CliResponse {
+    if !owner {
+        return forbidden("owner_only", "only the server's owner turns Antigravity usage on or off");
+    }
+    let v: Value = match serde_json::from_slice(body) {
+        Ok(v) => v,
+        Err(_) => return CliResponse::bad_request("body is {\"limits\": true|false, \"tokens\": true|false}"),
+    };
+    let mut partial = serde_json::Map::new();
+    for (key, setting) in [("limits", "usageAntigravityLimits"), ("tokens", "usageAntigravityTokens")] {
+        match v.get(key) {
+            None => {}
+            Some(Value::Bool(b)) => {
+                partial.insert(setting.into(), Value::Bool(*b));
+            }
+            Some(_) => return CliResponse::bad_request(format!("{key} is true or false")),
+        }
+    }
+    let unknown = v.as_object().map(|o| o.keys().any(|k| k != "limits" && k != "tokens")).unwrap_or(true);
+    if partial.is_empty() || unknown {
+        return CliResponse::bad_request("body is {\"limits\": true|false, \"tokens\": true|false} (one or both)");
+    }
+    let r = crate::settings_routes::handle_settings_update_as(
+        Value::Object(partial).to_string().as_bytes(),
+        crate::settings_routes::SettingsActor::Owner,
+        by,
+    );
+    if !r.status.starts_with("200") {
+        return r;
+    }
+    // Limits turned on: check now (still only when due).
+    if v.get("limits") == Some(&Value::Bool(true)) {
+        crate::subscription_usage::agy::kick();
+    }
+    ok(antigravity_doc())
 }
 
 /// `crate::cli::dispatch` fallback: the token is the `token` param.
@@ -155,8 +236,8 @@ fn filter_from(params: &HashMap<String, String>, scope: &Scope) -> Result<Filter
     }
     f.harness = match opt(params, "harness")? {
         None => None,
-        Some(h) if matches!(h, "claude" | "codex" | "grok") => Some(h.to_string()),
-        Some(_) => return Err(CliResponse::bad_request("harness must be claude, codex, or grok")),
+        Some(h) if matches!(h, "claude" | "codex" | "grok" | "agy") => Some(h.to_string()),
+        Some(_) => return Err(CliResponse::bad_request("harness must be claude, codex, grok, or agy")),
     };
     f.account = opt(params, "account")?.map(str::to_string);
     f.model = opt(params, "model")?.map(str::to_string);
@@ -401,6 +482,47 @@ mod tests {
         assert_eq!(status(&handle_turns(&p("before", "x:y"), &full)), "400 Bad Request");
         let f = okv(filter_from(&p("since", "7d"), &full), "7d");
         assert!(f.since_ms.is_some());
+    }
+
+    #[test]
+    fn antigravity_set_is_post_only_and_takes_only_its_two_keys() {
+        let r = handle(ANTIGRAVITY_SET, &Who::Owner, false, br#"{"tokens":true}"#, &HashMap::new());
+        assert_eq!(status(&r), "405 Method Not Allowed");
+        crate::test_support::with_temp_home(|| {
+            for bad in [&b"{}"[..], b"not json", br#"{"tokens":"yes"}"#, br#"{"tokens":true,"other":1}"#, b"[]"] {
+                let r = handle(ANTIGRAVITY_SET, &Who::Owner, true, bad, &HashMap::new());
+                assert_eq!(status(&r), "400 Bad Request", "{}", String::from_utf8_lossy(bad));
+            }
+            let s = k2_core::app_settings::load();
+            assert!(s.usage_antigravity_limits && !s.usage_antigravity_tokens, "nothing written by a bad body");
+        });
+    }
+
+    #[test]
+    fn the_owner_sets_the_antigravity_switches_and_the_status_says_so() {
+        crate::test_support::with_temp_home(|| {
+            let r = handle(ANTIGRAVITY, &Who::Owner, false, &[], &HashMap::new());
+            assert_eq!(status(&r), "200 OK", "{}", r.body);
+            let v = body(&r);
+            assert_eq!((v["limits"]["enabled"].clone(), v["tokens"]["enabled"].clone()), (json!(true), json!(false)), "defaults: {v}");
+            assert_eq!(v["limits"]["agy"]["minVersion"], json!("1.5.22"));
+            let r = handle(ANTIGRAVITY_SET, &Who::Owner, true, br#"{"tokens":true,"limits":false}"#, &HashMap::new());
+            assert_eq!(status(&r), "200 OK", "{}", r.body);
+            let v = body(&r);
+            assert_eq!((v["limits"]["enabled"].clone(), v["tokens"]["enabled"].clone()), (json!(false), json!(true)), "{v}");
+            let s = k2_core::app_settings::load();
+            assert!(!s.usage_antigravity_limits && s.usage_antigravity_tokens);
+            assert!(k2_core::token_usage::agy::enabled(), "the ledger's mirror follows the write");
+            let owner_login = Who::Login { username: "o".into(), role: Role::Owner };
+            let r = handle(ANTIGRAVITY_SET, &owner_login, true, br#"{"tokens":false}"#, &HashMap::new());
+            assert_eq!(status(&r), "200 OK", "an Owner login: {}", r.body);
+            assert!(!k2_core::app_settings::load().usage_antigravity_tokens);
+            assert!(!k2_core::token_usage::agy::enabled());
+            // An agent reads the status; it never sets.
+            let agent = Who::Agent { project_id: "p".into(), session_id: "s".into() };
+            assert_eq!(body(&handle(ANTIGRAVITY_SET, &agent, true, br#"{"tokens":true}"#, &HashMap::new()))["code"], json!("owner_only"));
+            assert!(!k2_core::app_settings::load().usage_antigravity_tokens);
+        });
     }
 
     #[test]

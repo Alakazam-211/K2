@@ -1460,6 +1460,11 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/tunnel/zone-cert/import", NoLogin),
     // Usage v2 (Rosson Q3, 2026-10-16): Owner and Admin, not Members. A
     // passport reaches the reads through is_agent_verb (own workspace).
+    // Antigravity usage: the status is an Admin read; the switches are the
+    // Owner's (the handler refuses an Admin and every passport, `owner_only`,
+    // which an agent's card wall turns into `usage.antigravity-*`).
+    get("/cli/usage/antigravity", Admin),
+    post("/cli/usage/antigravity/set", Admin),
     get("/cli/usage/limits", Admin),
     post("/cli/usage/limits/refresh", Admin),
     get("/cli/usage/subscriptions", Member),

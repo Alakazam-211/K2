@@ -262,7 +262,7 @@ fn assert_web_client_redirect(r: &Resp, what: &str) {
     );
     assert_eq!(
         r.header("Location").as_deref(),
-        Some("https://rosson.app.k2.dev/"),
+        Some(format!("https://{}/", k2_core::hosts::app_host("rosson")).as_str()),
         "{what} Location comes from the configured tunnel subdomain"
     );
     assert_eq!(r.header("Content-Length").as_deref(), Some("0"), "{what}");
@@ -386,7 +386,7 @@ async fn tunnel_root_carries_only_a_site_label_to_the_web_client() {
     with_temp_home(|| {
         let _s = seed("g1open", "password123", Role::Member);
         let d = futures_block(test_harness::start(OWNER_TOKEN));
-        let base = "https://rosson.app.k2.dev/";
+        let base = format!("https://{}/", k2_core::hosts::app_host("rosson"));
         let want = |q: &str, loc: &str| {
             for method in ["GET", "HEAD"] {
                 let r = http(d.tunnel_port, method, &format!("/?{q}"), None, &[]);
@@ -410,7 +410,7 @@ async fn tunnel_root_carries_only_a_site_label_to_the_web_client() {
             "next=https://evil.example/",
             &format!("open={long}"),
         ] {
-            want(junk, base);
+            want(junk, &base);
         }
         // /account never carries it.
         let r = http(d.tunnel_port, "GET", "/account?open=docs", None, &[]);

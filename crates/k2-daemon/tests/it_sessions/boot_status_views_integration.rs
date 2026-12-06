@@ -204,7 +204,7 @@ async fn compat_is_the_default_and_keeps_every_field_old_clients_read() {
         let full_v = full.json();
         assert_eq!(full_v["view"], "full");
         assert_eq!(full_v["protocolMin"], 1);
-        assert_eq!(full_v["publicHost"], "rosson.k2.dev", "seeded tunnel host");
+        assert_eq!(full_v["publicHost"], k2_core::hosts::box_host("rosson"), "seeded tunnel host");
         let features: Vec<&str> =
             full_v["features"].as_array().expect("features").iter().map(|f| f.as_str().unwrap()).collect();
         assert_eq!(features.last(), Some(&"boot-status-views-v1"), "{features:?}");

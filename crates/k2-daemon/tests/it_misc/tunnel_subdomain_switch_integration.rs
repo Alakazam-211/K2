@@ -273,7 +273,7 @@ fn switching_subdomains_moves_the_e2e_listener_and_cert_without_a_restart() {
             k2_daemon::tunnel_tls_listener::live_renewer_subdomain().as_deref(),
             Some("afs")
         );
-        handshake(&broker.ca_pem, p1, "afs.k2.dev")
+        handshake(&broker.ca_pem, p1, &k2_core::hosts::box_host("afs"))
             .await
             .expect("afs.k2.dev handshake on the afs listener");
 
@@ -294,10 +294,10 @@ fn switching_subdomains_moves_the_e2e_listener_and_cert_without_a_restart() {
             Some("rig1-mac"),
             "the cert renewer must follow the new name"
         );
-        handshake(&broker.ca_pem, p2, "rig1-mac.k2.dev")
+        handshake(&broker.ca_pem, p2, &k2_core::hosts::box_host("rig1-mac"))
             .await
             .expect("rig1-mac.k2.dev must handshake after the switch (the field bug)");
-        let old = handshake(&broker.ca_pem, p2, "afs.k2.dev")
+        let old = handshake(&broker.ca_pem, p2, &k2_core::hosts::box_host("afs"))
             .await
             .expect_err("the old name must not validate on the new listener");
         assert!(old.contains("handshake"), "clean TLS failure, got: {old}");
@@ -342,7 +342,7 @@ fn switching_subdomains_moves_the_e2e_listener_and_cert_without_a_restart() {
             .map(|s| format!("{}:{}", s["step"].as_str().unwrap_or(""), s["detail"].as_str().unwrap_or("")))
             .collect();
         assert!(
-            steps.iter().any(|s| s.starts_with("listener:") && s.contains("rig1-mac.k2.dev")),
+            steps.iter().any(|s| s.starts_with("listener:") && s.contains(&k2_core::hosts::box_host("rig1-mac"))),
             "the switch must report stopping the rig1-mac listener: {steps:?}"
         );
         assert_eq!(k2_daemon::tunnel_tls_listener::live_listener(), None);
@@ -354,7 +354,7 @@ fn switching_subdomains_moves_the_e2e_listener_and_cert_without_a_restart() {
             "clients are told the tunnel moved"
         );
         let p3 = ensure(d.port).await;
-        handshake(&broker.ca_pem, p3, "afs.k2.dev")
+        handshake(&broker.ca_pem, p3, &k2_core::hosts::box_host("afs"))
             .await
             .expect("afs.k2.dev handshake after switching back");
 
@@ -424,7 +424,7 @@ fn switching_subdomains_moves_the_e2e_listener_and_cert_without_a_restart() {
         let r = http(d.port, "GET", &format!("/cli/tunnel/status?token={OWNER_TOKEN}"), None);
         assert_eq!(json(&r.body)["released"], serde_json::json!(false), "{}", r.body);
         let p5 = ensure(d.port).await;
-        handshake(&broker.ca_pem, p5, "rig1-mac.k2.dev")
+        handshake(&broker.ca_pem, p5, &k2_core::hosts::box_host("rig1-mac"))
             .await
             .expect("rig1-mac after release + reconnect on the same device");
     });

@@ -202,6 +202,12 @@ const OWNER_ONLY_KEYS: &[&str] = &[
     "computePreview",
     // One usage record per token (prd-usage-single-source-v1): off = today.
     "usageSingleRecord",
+    // Antigravity usage (research-antigravity-usage-v1): whether this
+    // server runs the person's `agy usage` for limits (on by default) and
+    // reads agy's local history for tokens (off by default). Owner only;
+    // an agent asks with a card (`usage.antigravity-*`).
+    "usageAntigravityLimits",
+    "usageAntigravityTokens",
     // Agent names in Activity Monitor: changes the file every new Claude
     // Code session is launched from (a hard link under ~/.k2/bin/agents).
     "agentProcessNames",
@@ -781,6 +787,8 @@ pub fn handle_settings_update_as(body: &[u8], actor: SettingsActor, by: &str) ->
             k2_core::federation::set_enabled(merged.federation_enabled);
             k2_core::compute::set_enabled(merged.compute_preview);
             crate::usage_store::set_single_record(merged.usage_single_record);
+            crate::subscription_usage::agy::setting_changed(merged.usage_antigravity_limits);
+            k2_core::token_usage::agy::set_enabled(merged.usage_antigravity_tokens);
             k2_core::terminal::agent_process_name::set_enabled(merged.agent_process_names);
             k2_core::compute::set_ci_enabled(merged.ci_preview);
             k2_core::compute::set_placement_policy(placement_policy_of(&merged.compute_placement));
@@ -889,6 +897,8 @@ pub fn handle_settings_reset_as(actor: SettingsActor, by: &str) -> CliResponse {
             k2_core::federation::set_enabled(defaults.federation_enabled);
             k2_core::compute::set_enabled(defaults.compute_preview);
             crate::usage_store::set_single_record(defaults.usage_single_record);
+            crate::subscription_usage::agy::setting_changed(defaults.usage_antigravity_limits);
+            k2_core::token_usage::agy::set_enabled(defaults.usage_antigravity_tokens);
             k2_core::terminal::agent_process_name::set_enabled(defaults.agent_process_names);
             k2_core::compute::set_ci_enabled(defaults.ci_preview);
             k2_core::compute::set_placement_policy(placement_policy_of(&defaults.compute_placement));

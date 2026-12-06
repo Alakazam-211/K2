@@ -34,6 +34,10 @@ use refresh_async::with_refreshing;
 pub(crate) use refresh_async::wait_refresh_idle;
 #[path = "subscription_usage_parallel.rs"]
 mod parallel;
+// Antigravity limits: the person's own `agy usage --json`, behind "Show
+// Antigravity limits" (research-antigravity-usage-v1 §4A).
+#[path = "subscription_usage_agy.rs"]
+pub mod agy;
 use parallel::probe_and_write_mode;
 #[cfg(test)]
 use parallel::test_vendor_timeout_slot;
@@ -301,7 +305,7 @@ pub fn handle_get() -> CliResponse {
                 crate::usage_refresh::kick_if_reset_passed(id, rec);
             }
         }
-        return ok_value(&with_refreshing(doc));
+        return ok_value(&with_refreshing(agy::with_agy(doc)));
     }
     let path = cache_path();
     if !path.is_file() {
@@ -332,11 +336,12 @@ pub fn handle_refresh() -> CliResponse {
     if airgap_on() {
         return airgap_response();
     }
+    agy::kick();
     if crate::usage_store::single_record_on() {
         crate::llm_accounts_runtime::spawn_adopt_live_logins();
         use crate::usage_refresh::{request_many, Why, PERSON_WAIT};
         request_many(&crate::usage_store::live_token_ids(), Why::Person, PERSON_WAIT);
-        return ok_value(&with_refreshing(crate::usage_store::subscriptions_doc(Utc::now())));
+        return ok_value(&with_refreshing(agy::with_agy(crate::usage_store::subscriptions_doc(Utc::now()))));
     }
     match refresh_shared(None) {
         Ok(doc) => ok_doc(&decorate_file(doc, Utc::now())),
@@ -399,6 +404,8 @@ fn background_tick() -> bool {
     if airgap_on() {
         return false;
     }
+    // Antigravity: its own file and its own "only when due" rule.
+    agy::kick();
     if crate::usage_store::single_record_on() {
         crate::usage_refresh::tick();
         return true;
@@ -782,7 +789,7 @@ fn ok_value(v: &Value) -> CliResponse {
 }
 
 fn ok_doc(doc: &SubscriptionFile) -> CliResponse {
-    match serde_json::to_string(&with_refreshing(served_doc_json(doc, Utc::now()))) {
+    match serde_json::to_string(&with_refreshing(agy::with_agy(served_doc_json(doc, Utc::now())))) {
         Ok(body) => CliResponse::ok_json(body),
         Err(e) => CliResponse::internal_error(format!("subscriptions json: {e}")),
     }
@@ -2438,7 +2445,7 @@ pub(crate) mod tests {
     /// Guards the module's probe state (`probe_hits`, the test IO and
     /// air-gap slots), NOT the env. A test that also touches the env takes
     /// the ONE shared env lock FIRST, then this (one lock order everywhere).
-    fn probe_lock() -> k2_core::test_env::SerialGuard {
+    pub(crate) fn probe_lock() -> k2_core::test_env::SerialGuard {
         // Env lock first (`k2_core::test_env::serial`), then the probe lock.
         static LOCK: Mutex<()> = Mutex::new(());
         k2_core::test_env::serial(&LOCK)

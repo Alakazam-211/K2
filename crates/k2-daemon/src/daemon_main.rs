@@ -718,6 +718,10 @@ async fn async_main() {
     k2_core::federation::set_enabled(k2_core::app_settings::load().federation_enabled);
     k2_core::compute::set_enabled(k2_core::app_settings::load().compute_preview);
     crate::usage_store::set_single_record(k2_core::app_settings::load().usage_single_record);
+    // Antigravity usage (research-antigravity-usage-v1): limits on by
+    // default, token history off by default.
+    crate::subscription_usage::agy::set_enabled(k2_core::app_settings::load().usage_antigravity_limits);
+    k2_core::token_usage::agy::set_enabled(k2_core::app_settings::load().usage_antigravity_tokens);
     // Agent names in Activity Monitor (owner switch, off by default).
     k2_core::terminal::agent_process_name::set_enabled(k2_core::app_settings::load().agent_process_names);
     // CI on compute (0.46.10, dark): its own preview on top of compute's.

@@ -73,6 +73,8 @@ pub(super) fn with_refreshing(mut doc: Value) -> Value {
 
 /// Start the person's check without waiting for it.
 fn start_person_refresh() {
+    // Antigravity checks on its own thread, only when due (15 min floor).
+    super::agy::kick();
     if crate::usage_store::single_record_on() {
         crate::llm_accounts_runtime::spawn_adopt_live_logins();
         use crate::usage_refresh::{request_many, Check, Outcome, Why};

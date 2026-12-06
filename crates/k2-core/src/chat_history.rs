@@ -1242,7 +1242,7 @@ fn hermes_session_exists_in_db(db_path: &Path, session_id: &str) -> bool {
 }
 
 mod agy;
-pub use agy::{agy_session_file_exists, detect_agy_session, parse_agy_sessions};
+pub use agy::{agy_conversation_workspaces, agy_session_file_exists, detect_agy_session, parse_agy_sessions};
 
 /// Provider dispatcher used by the daemon's post-spawn session-save
 /// task (and the Tauri UI's session-rediscovery). Returns `Ok(None)`

@@ -29,14 +29,16 @@ pub const LITELLM_URL: &str =
 pub const REFRESH_EVERY_SECS: i64 = 24 * 60 * 60;
 
 /// Providers kept from the full table.
-const PROVIDERS: &[&str] = &["anthropic", "openai", "xai", "text-completion-openai"];
+/// `gemini` (Google AI Studio keys, `gemini/<model>`) prices Antigravity
+/// rows (research-antigravity-usage-v1 §4B).
+const PROVIDERS: &[&str] = &["anthropic", "openai", "xai", "text-completion-openai", "gemini"];
 
 /// Names that are never priced: Claude's locally made messages, and bare
 /// family names that are ambiguous across generations.
 const UNPRICEABLE: &[&str] = &["", "<synthetic>", "synthetic", "opus", "sonnet", "haiku", "fable", "grok", "gpt"];
 
 /// Provider prefixes tried when a bare name isn't in the table.
-const PREFIXES: &[&str] = &["xai/", "openai/", "anthropic/"];
+const PREFIXES: &[&str] = &["xai/", "openai/", "anthropic/", "gemini/"];
 
 /// USD per token.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -128,6 +130,14 @@ impl PriceTable {
         for p in PREFIXES {
             if let Some(r) = self.models.get(&format!("{p}{bare}")) {
                 return Some(*r);
+            }
+        }
+        // An Antigravity effort or routing variant (`gemini-3.6-flash-high`,
+        // `gemini-pro-orchestrator`) is priced as its base model.
+        if bare.starts_with("gemini-") {
+            let base = crate::token_usage::agy::rate_model(&bare);
+            if base != bare {
+                return self.lookup(&base);
             }
         }
         None
@@ -276,6 +286,25 @@ mod tests {
         assert!(t.lookup("opus").is_none());
         assert!(t.lookup("").is_none());
         assert!(t.lookup("not-a-real-model-xyz").is_none());
+    }
+
+    #[test]
+    fn antigravity_gemini_rows_are_priced_as_their_base_model() {
+        let snap = r#"{"fetched_at":"2026-12-05T00:00:00Z","models":{"gemini/gemini-3.6-flash":[0.0000003,0.0000025,0.00000003,null],"gemini/gemini-4-carbon":[0.000002,0.000012,0.0000002,null]}}"#;
+        let t = PriceTable::from_snapshot(snap, "cached").expect("snapshot");
+        let base = t.lookup("gemini-3.6-flash").expect("gemini/ prefix tried");
+        assert_eq!(t.lookup("gemini-3.6-flash-high"), Some(base), "effort variant = base price");
+        assert_eq!(t.lookup("gemini-pro-orchestrator"), t.lookup("gemini-4-carbon"), "orchestrator = gemini-4-carbon");
+        assert!(t.lookup("gemini-4-carbon").is_some());
+        assert!(t.lookup("gemini-9-unknown-high").is_none(), "an unknown base stays unpriced");
+    }
+
+    #[test]
+    fn bundled_table_prices_antigravity_gemini_models() {
+        let t = PriceTable::bundled();
+        for m in ["gemini-2.5-pro", "gemini-3.5-flash", "gemini-4-carbon", "gemini-3.6-flash-high"] {
+            assert!(t.lookup(m).is_some(), "{m} priced");
+        }
     }
 
     #[test]

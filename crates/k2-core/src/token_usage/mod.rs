@@ -17,7 +17,11 @@
 //! B3) and the daemon's `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `GROK_HOME`.
 //! Every row carries the login (`account_id`) and the conversation
 //! (`session_id`). No access tokens and no message content are stored.
+//!
+//! Antigravity (`agy`) keeps SQLite files, not JSONL: [`agy`] reads them,
+//! only while "Read Antigravity token history" is on ([`agy::enabled`]).
 
+pub mod agy;
 pub mod parse;
 pub mod query;
 
@@ -87,6 +91,8 @@ pub enum Source {
     Claude,
     Codex,
     Grok,
+    /// Antigravity's per-conversation SQLite files ([`agy`]).
+    Antigravity,
 }
 
 impl Source {
@@ -95,6 +101,7 @@ impl Source {
             Source::Claude => "claude",
             Source::Codex => "codex",
             Source::Grok => "grok",
+            Source::Antigravity => agy::HARNESS,
         }
     }
 }
@@ -189,6 +196,9 @@ pub struct ScanStats {
     pub files_skipped: u64,
     /// Rows inserted or updated.
     pub rows: u64,
+    /// Antigravity files with the conversation tables that we could not
+    /// read (an unknown format): skipped and logged, never counted as 0.
+    pub files_unreadable: u64,
     /// Newest live Codex snapshot per login (Q5), oldest first.
     pub codex_limits: Vec<CodexLimitsSeen>,
 }
@@ -474,6 +484,7 @@ fn root_files(root: &Root, dir: &Path) -> Vec<PathBuf> {
     match root.source {
         Source::Claude | Source::Codex => walk_files(dir, &mut out, &|p| is_jsonl(p) && !is_history_jsonl(p)),
         Source::Grok => walk_files(dir, &mut out, &|p| p.file_name().and_then(|s| s.to_str()) == Some("updates.jsonl")),
+        Source::Antigravity => walk_files(dir, &mut out, &|p| p.extension().and_then(|e| e.to_str()) == Some("db")),
     }
     out.sort();
     out
@@ -494,10 +505,20 @@ fn push_root(out: &mut Vec<Root>, root: Root) {
     out.push(root);
 }
 
+/// agy's conversation folders under `home`, when "Read Antigravity token
+/// history" is on (`agy_on`); none when it is off.
+pub fn antigravity_roots(home: &Path, agy_on: bool) -> Vec<Root> {
+    if !agy_on {
+        return Vec::new();
+    }
+    agy::conversation_dirs(home).into_iter().map(|dir| Root { source: Source::Antigravity, dir, home: Home::Default }).collect()
+}
+
 /// Every transcript tree on this host: the default homes, the daemon's
 /// `CLAUDE_CONFIG_DIR` / `CODEX_HOME` / `GROK_HOME`, and each wallet slot
 /// home for Claude and Grok (B3). Codex slots link `sessions/` to the
-/// normal home, so they are not separate roots.
+/// normal home, so they are not separate roots. agy's folders only while
+/// its switch is on ([`antigravity_roots`]).
 pub fn host_roots() -> Vec<Root> {
     use crate::llm_accounts::{store, Tool};
     let mut out = Vec::new();
@@ -524,6 +545,9 @@ pub fn host_roots() -> Vec<Root> {
         for id in ids {
             push_root(&mut out, Root { source, dir: store::slot_dir(tool, &id).join(sub), home: Home::Slot(id) });
         }
+    }
+    for root in antigravity_roots(&home, agy::enabled()) {
+        push_root(&mut out, root);
     }
     out
 }
@@ -720,6 +744,8 @@ struct ScanCtx<'a> {
     canon: HashMap<String, String>,
     owners: HashMap<&'static str, String>,
     codex_limits: HashMap<String, CodexLimitsSeen>,
+    /// agy's conversation → folder map, per app-data folder.
+    agy_workspaces: HashMap<PathBuf, HashMap<String, String>>,
 }
 
 impl ScanCtx<'_> {
@@ -736,6 +762,9 @@ impl ScanCtx<'_> {
 
 /// Read one file from its stored offset; returns whether it was read.
 fn ingest_file(conn: &Connection, root: &Root, path: &Path, ctx: &mut ScanCtx<'_>, stats: &mut ScanStats) -> Result<bool, String> {
+    if root.source == Source::Antigravity {
+        return ingest_agy(conn, root, path, ctx, stats);
+    }
     let Ok(meta) = fs::metadata(path) else { return Ok(false) };
     let st = stamp_of(&meta);
     let path_s = path.to_string_lossy().into_owned();
@@ -783,6 +812,8 @@ fn ingest_file(conn: &Connection, root: &Root, path: &Path, ctx: &mut ScanCtx<'_
             match root.source {
                 Source::Claude => drafts.extend(parse::claude(&v, &mut carry, &file_session)),
                 Source::Grok => drafts.extend(parse::grok(&v, &carry)),
+                // Read by `ingest_agy`, never as lines.
+                Source::Antigravity => {}
                 Source::Codex => {
                     let (d, limits) = parse::codex(&v, &mut carry, line_at as u64, &path_s);
                     drafts.extend(d);
@@ -828,6 +859,119 @@ fn ingest_file(conn: &Connection, root: &Root, path: &Path, ctx: &mut ScanCtx<'_
     Ok(true)
 }
 
+/// What the ledger keeps for an agy file between scans (`scanned_files.carry`):
+/// its WAL's stamp (new rows land there first) and, when it couldn't be
+/// read, why.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct AgyCarry {
+    #[serde(default)]
+    wal: Option<(i64, i64, i64)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    unreadable: Option<String>,
+}
+
+fn mark_agy(conn: &Connection, path: &str, st: &Stamp, carry: &AgyCarry) -> Result<(), String> {
+    let carry = serde_json::to_string(carry).map_err(|e| e.to_string())?;
+    conn.execute(
+        "INSERT INTO scanned_files (path, size, mtime_secs, mtime_nanos, inode, offset, carry)
+         VALUES (?1, ?2, ?3, ?4, ?5, 0, ?6)
+         ON CONFLICT(path) DO UPDATE SET
+            size = excluded.size, mtime_secs = excluded.mtime_secs, mtime_nanos = excluded.mtime_nanos,
+            inode = excluded.inode, offset = 0, carry = excluded.carry",
+        params![path, st.size, st.secs, st.nanos, st.inode, carry],
+    )
+    .map_err(|e| format!("ledger stamp: {e}"))?;
+    Ok(())
+}
+
+/// Read one agy conversation file (read-only, [`agy::read_conversation`]).
+/// Unchanged since the last scan (the file and its WAL) → skipped. A
+/// changed file is read whole and replaces that conversation's rows, so a
+/// re-read never double counts. A file we can't read is logged, counted in
+/// `files_unreadable`, remembered with its reason, and the scan goes on.
+fn ingest_agy(conn: &Connection, root: &Root, path: &Path, ctx: &mut ScanCtx<'_>, stats: &mut ScanStats) -> Result<bool, String> {
+    let Ok(meta) = fs::metadata(path) else { return Ok(false) };
+    let st = stamp_of(&meta);
+    let wal = fs::metadata(sibling(path, "-wal")).ok().map(|m| {
+        let w = stamp_of(&m);
+        (w.size, w.secs, w.nanos)
+    });
+    let path_s = path.to_string_lossy().into_owned();
+    let _guard = writer_lock();
+    if let Some(p) = load_scanned(conn, &path_s) {
+        let prev: AgyCarry = serde_json::from_str(&p.carry).unwrap_or_default();
+        if p.size == st.size && p.secs == st.secs && p.nanos == st.nanos && p.inode == st.inode && prev.wal == wal {
+            stats.files_skipped += 1;
+            if prev.unreadable.is_some() {
+                stats.files_unreadable += 1;
+            }
+            return Ok(false);
+        }
+    }
+    let session = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let cli_dir = root.dir.parent().map(Path::to_path_buf).unwrap_or_default();
+    let map = ctx
+        .agy_workspaces
+        .entry(cli_dir.clone())
+        .or_insert_with(|| crate::chat_history::agy_conversation_workspaces(&cli_dir));
+    let workspace = map.get(&session).cloned().unwrap_or_default();
+    let fallback_ms = st.secs.saturating_mul(1000);
+    let read = agy::read_conversation(path, &session, &workspace, fallback_ms);
+    conn.execute_batch("BEGIN IMMEDIATE").map_err(|e| format!("ledger begin: {e}"))?;
+    let body = (|| -> Result<bool, String> {
+        match read {
+            Ok(None) => {
+                mark_agy(conn, &path_s, &st, &AgyCarry { wal, unreadable: None })?;
+                Ok(false)
+            }
+            Err(e) => {
+                crate::log_debug!("[token-usage] agy: skipped {}: {e}", path.display());
+                stats.files_unreadable += 1;
+                mark_agy(conn, &path_s, &st, &AgyCarry { wal, unreadable: Some(e.0) })?;
+                Ok(false)
+            }
+            Ok(Some(drafts)) => {
+                conn.execute("DELETE FROM turns WHERE harness = ?1 AND session_id = ?2", params![agy::HARNESS, session])
+                    .map_err(|e| format!("ledger replace: {e}"))?;
+                for mut d in drafts {
+                    d.workspace = store_workspace(&d.workspace, &mut ctx.canon);
+                    upsert(conn, agy::HARNESS, &d, "")?;
+                    stats.rows += 1;
+                }
+                mark_agy(conn, &path_s, &st, &AgyCarry { wal, unreadable: None })?;
+                Ok(true)
+            }
+        }
+    })();
+    match body {
+        Ok(read) => {
+            conn.execute_batch("COMMIT").map_err(|e| format!("ledger commit: {e}"))?;
+            Ok(read)
+        }
+        Err(e) => {
+            let _ = conn.execute_batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
+/// agy files the last scans could not read, with why (path, reason).
+pub fn agy_unreadable(ledger: &Path) -> Result<Vec<(String, String)>, String> {
+    let conn = open_reader(ledger)?;
+    let mut stmt = conn
+        .prepare("SELECT path, carry FROM scanned_files WHERE instr(carry, '\"unreadable\"') > 0 ORDER BY path")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for row in rows {
+        let (path, carry) = row.map_err(|e| e.to_string())?;
+        if let Some(why) = serde_json::from_str::<AgyCarry>(&carry).ok().and_then(|c| c.unreadable) {
+            out.push((path, why));
+        }
+    }
+    Ok(out)
+}
+
 /// A Codex conversation's login: its pinned-spawn record, else the live
 /// login. Memoized per file.
 fn codex_login(root: &Root, session_id: &str, memo: &mut Option<(String, String)>, ctx: &mut ScanCtx<'_>) -> String {
@@ -847,7 +991,13 @@ fn codex_login(root: &Root, session_id: &str, memo: &mut Option<(String, String)
 /// Scan explicit files (grouped by root). Missing files are skipped.
 fn scan_files(ledger: &Path, items: &[(Root, PathBuf)], accounts: &dyn AccountResolver) -> Result<ScanStats, String> {
     let conn = open_writer(ledger)?;
-    let mut ctx = ScanCtx { accounts, canon: HashMap::new(), owners: HashMap::new(), codex_limits: HashMap::new() };
+    let mut ctx = ScanCtx {
+        accounts,
+        canon: HashMap::new(),
+        owners: HashMap::new(),
+        codex_limits: HashMap::new(),
+        agy_workspaces: HashMap::new(),
+    };
     let mut stats = ScanStats::default();
     for (root, path) in items {
         stats.files_seen += 1;
@@ -947,6 +1097,17 @@ pub fn scan_workspace(ledger: &Path, roots: &[Root], cwd: &str, accounts: &dyn A
                 for day in recent_day_dirs(&root.dir) {
                     for p in root_files(root, &day) {
                         if codex_file_cwd(&p).is_some_and(|c| within(&c, &canon)) {
+                            items.push((root.clone(), p));
+                        }
+                    }
+                }
+            }
+            Source::Antigravity => {
+                let Some(cli_dir) = root.dir.parent() else { continue };
+                for (id, ws) in crate::chat_history::agy_conversation_workspaces(cli_dir) {
+                    if within(&canonical_workspace(&ws), &canon) {
+                        let p = root.dir.join(format!("{id}.db"));
+                        if p.is_file() {
                             items.push((root.clone(), p));
                         }
                     }

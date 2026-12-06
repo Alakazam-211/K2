@@ -36,11 +36,12 @@ pub fn note_idle_workspace(workspace_path: &str) {
 
 fn after_scan(what: &str, stats: &k2_core::token_usage::ScanStats) {
     k2_core::log_debug!(
-        "[token-usage] {what} seen={} read={} skipped={} rows={}",
+        "[token-usage] {what} seen={} read={} skipped={} rows={} unreadable={}",
         stats.files_seen,
         stats.files_read,
         stats.files_skipped,
-        stats.rows
+        stats.rows,
+        stats.files_unreadable
     );
     for seen in &stats.codex_limits {
         crate::usage_live::ingest_codex_rollout(seen);

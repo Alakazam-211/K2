@@ -468,6 +468,22 @@ not used at all.
 > OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 > SOFTWARE.
 
+## Third-party: T3 Code's Antigravity usage field map (MIT)
+
+The Usage page's Antigravity token counts read agy's own conversation
+files with K2's own decoder. Which protobuf fields hold the model id and
+the token counts, the table of model ids seen without a name, and which
+model each effort or routing variant is priced as are taken from T3
+Code's reader. The `agy usage --json` answer's shape (groups, buckets,
+the Unix-epoch reset of an untouched bucket) is read as T3 Code reads it.
+
+| | |
+|--|--|
+| **What** | The field map, `MODEL_IDS` and `antigravityRateModel` from `apps/server/src/provider/Drivers/antigravityUsageReader.ts`, and the output shape from `apps/server/src/provider/antigravityUsageLimits.ts` (commit `bbc36b3569`), adapted in `crates/k2-core/src/token_usage/agy.rs` and `crates/k2-daemon/src/subscription_usage_agy.rs` |
+| **Upstream** | [pingdotgg/t3code](https://github.com/pingdotgg/t3code) |
+| **License** | **MIT** (Copyright (c) 2026 T3 Tools Inc.); the full text is in the T3 Code device-frame section above |
+| **K2 code** | Is **MIT**. This does **not** relicense the product. |
+
 ## Third-party: Wiki 3D view (MIT, BSD-3-Clause)
 
 The Wiki page's 3D map uses these npm packages, bundled into a lazy chunk

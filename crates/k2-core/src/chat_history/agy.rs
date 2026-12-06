@@ -168,3 +168,59 @@ pub(super) fn agy_sessions_in(cli_dir: &Path, project_filter: Option<&str>) -> V
     out.sort_by(|a, b| b.timestamp.cmp(&a.timestamp));
     out
 }
+
+/// Which folder each agy conversation ran in, for the token ledger
+/// (`token_usage::agy`): conversation id → the first path in its summary
+/// row's `workspace_uris`. A subagent conversation (`parent_conversation_id`
+/// set) takes the folder of the person's conversation above it (up to 8
+/// levels); when that one has no row or no folder, its own. A conversation
+/// with no folder at all is absent. No store, or one we can't read → empty,
+/// never an error.
+pub fn agy_conversation_workspaces(cli_dir: &Path) -> std::collections::HashMap<String, String> {
+    use std::collections::HashMap;
+    let Some(conn) = open_hermes_db_ro(&cli_dir.join("conversation_summaries.db")) else {
+        return HashMap::new();
+    };
+    let Ok(mut stmt) = conn.prepare("SELECT conversation_id, workspace_uris, parent_conversation_id FROM conversation_summaries")
+    else {
+        return HashMap::new();
+    };
+    let rows = stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+        ))
+    });
+    let Ok(rows) = rows else {
+        return HashMap::new();
+    };
+    let mut own: HashMap<String, (String, String)> = HashMap::new();
+    for (id, uris, parent) in rows.flatten() {
+        let path = serde_json::from_str::<Vec<String>>(&uris)
+            .unwrap_or_default()
+            .iter()
+            .find_map(|u| agy_uri_path(u))
+            .map(|p| if p.len() > 1 { p.trim_end_matches('/').to_string() } else { p })
+            .unwrap_or_default();
+        own.insert(id, (path, parent));
+    }
+    let mut out = HashMap::new();
+    for (id, (own_path, _)) in &own {
+        let mut at = id.as_str();
+        let mut top_path = String::new();
+        for _ in 0..8 {
+            let Some((path, parent)) = own.get(at) else { break };
+            top_path = path.clone();
+            if parent.is_empty() || parent == at {
+                break;
+            }
+            at = parent.as_str();
+        }
+        let pick = if top_path.is_empty() { own_path.clone() } else { top_path };
+        if !pick.is_empty() {
+            out.insert(id.clone(), pick);
+        }
+    }
+    out
+}

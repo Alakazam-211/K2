@@ -65,6 +65,15 @@ fn run(path: &str) -> (String, Value) {
 fn turns_on(path: &str) {
     // Its own database: one Kessel per server.
     let _db = k2_core::db::scoped_for_test();
+    // Kessel's door starts its pinned chat when the picked tool can run.
+    // This plain test has no runtime for a live session's observer, so no
+    // harness may: an empty shim dir (the agent-spawn guard runs only shims)
+    // and the env lock both TempHome and EnvVar hold, so a parallel test's
+    // `codex` shim (chat_refresh, agent_harness, v2_spawn) is never in view.
+    let home = crate::test_support::TempHome::new();
+    let shims = home.path().join("no-agent-shims");
+    std::fs::create_dir_all(&shims).expect("shim dir");
+    let _no_harness = k2_core::test_env::EnvVar::set(k2_core::terminal::agent_spawn_guard::SHIM_DIR_ENV, &shims);
     let (id, v) = run(path);
     assert!(crate::first_run_grants::switch_on(&id, "agents_hire"), "{path}: the switch the person picked stayed off: {v}");
     assert!(v.get("turnOn").is_none() && v.get("turnOnRequest").is_none(), "{path}: nothing is left off: {v}");

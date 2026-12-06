@@ -243,7 +243,7 @@ async fn the_ci_preview_card_turns_ci_on_for_the_owner_only() {
         let v = r.json();
         assert_eq!(v["permission"]["command"], ASK, "{path}: {v}");
         assert_eq!(v["permission"]["approvers"], "owner", "{path}: {v}");
-        assert!(v["error"]["hint"].as_str().unwrap_or("").contains("Settings → Compute → CI on K2 Compute"), "{v}");
+        assert!(v["error"]["hint"].as_str().unwrap_or("").contains(&format!("Settings → Compute → CI on {} Compute", k2_core::brand::PRODUCT_NAME)), "{v}");
     }
     // The owner sees the plain refusal: no card line for people.
     let r = post(port, "/cli/ci/run", OWNER, json!({})).await;

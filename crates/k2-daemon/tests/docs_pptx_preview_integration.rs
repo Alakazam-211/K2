@@ -164,8 +164,12 @@ async fn a_live_deck_previews_only_its_dirty_slides_headless() {
     // Before HOME moves: a build here needs cargo's real homes.
     let worker = deckrender_bin();
     let tmp = std::env::temp_dir().join(format!("k2-docs-preview-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
-    std::fs::create_dir_all(tmp.join(".k2")).expect("home");
+    std::fs::create_dir_all(&tmp).expect("home");
     let tmp = tmp.canonicalize().expect("canonical home");
+    // The folder this build takes as its home here: `.k2`, or brand k5's
+    // own `.k5` on a fresh computer.
+    let k2_dir = k2_core::paths::k2_home_from(None, || Some(tmp.clone())).expect("no override").expect("a home");
+    std::fs::create_dir_all(&k2_dir).expect("the K2 folder");
     std::env::set_var("HOME", &tmp);
     for (k, _) in std::env::vars() {
         if k.starts_with("K2_") || k.starts_with("K2SO_") {
@@ -360,7 +364,7 @@ async fn a_live_deck_previews_only_its_dirty_slides_headless() {
     assert_eq!(json_of(&r)["tier"], 1, "the same live doc: {}", r.body);
 
     // ── 6. A removed workspace takes its previews ──
-    let space_dir = tmp.join(".k2/cache/doc-previews").join(&project_id);
+    let space_dir = k2_dir.join("cache/doc-previews").join(&project_id);
     assert!(space_dir.is_dir(), "previews cached under the space: {}", space_dir.display());
     {
         let db = k2_core::db::shared();

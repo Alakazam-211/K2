@@ -245,7 +245,7 @@ async fn an_agent_asks_the_owner_on_a_card_to_remove_a_compute_node() {
             "params": { "node": "pcr-n1" },
             "approvers": "owner",
             "command": ask_line("pcr-n1"),
-            "tail": ask_line("pcr-n1").strip_prefix("k2 ").expect("the Ask line starts with the command").to_string(),
+            "tail": ask_line("pcr-n1").strip_prefix(&format!("{CLI_NAME} ")).expect("the Ask line starts with the command").to_string(),
         }),
         "{}",
         r.body

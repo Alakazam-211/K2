@@ -69,8 +69,11 @@ fn exposure_and_ports_follow_the_voice_tier() {
     assert_eq!((e["mode"].as_str(), e["public"].as_bool()), (Some("direct"), Some(true)), "{e}");
     assert_eq!(
         e["note"],
-        "Direct mode makes this box's address public: its IP is in DNS (turn-lumon.k2.dev), in public certificate logs, and \
-         visible to everyone who joins a call."
+        format!(
+            "Direct mode makes this box's address public: its IP is in DNS (turn-lumon.{}), in public certificate logs, and \
+             visible to everyone who joins a call.",
+            k2_core::hosts::ZONE
+        )
     );
     assert_eq!(
         e["ports"],

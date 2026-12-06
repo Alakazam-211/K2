@@ -286,7 +286,7 @@ mod tests {
             for who in [Who::Agent { project_id: "w".into(), session_id: "s".into() }, Who::Shell { project_id: "w".into(), session_id: "s".into() }] {
                 let f = lock(&who, &body).expect_err("an agent never locks or lifts");
                 assert_eq!((f.code, f.status), ("person_only", 403));
-                assert!(f.hint.contains(&format!("k2 hostchat app-space recording-lock 5101 {}", if on { "on" } else { "off" })), "{}", f.hint);
+                assert!(f.hint.contains(&format!("{CLI_NAME} hostchat app-space recording-lock 5101 {}", if on { "on" } else { "off" })), "{}", f.hint);
             }
             let f = lock(&Who::Login { username: "ada".into(), role: Role::Admin }, &body).expect_err("an Admin");
             assert_eq!((f.code, f.status), ("owner_only", 403));

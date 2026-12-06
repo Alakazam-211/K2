@@ -228,7 +228,7 @@ mod tests {
         ] {
             let f = governance(&who, &body("app")).expect_err("an agent never switches governance");
             assert_eq!((f.code, f.status), ("person_only", 403));
-            assert!(f.hint.contains(&format!("k2 hostchat app-space governance {APP} 5101 app")), "{}", f.hint);
+            assert!(f.hint.contains(&format!("{CLI_NAME} hostchat app-space governance {APP} 5101 app")), "{}", f.hint);
         }
     }
 

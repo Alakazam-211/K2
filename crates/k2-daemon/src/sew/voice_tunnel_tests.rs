@@ -14,6 +14,14 @@ use crate::sew::ops::CpError;
 use crate::sew::secrets::MemSecrets;
 use crate::sew::supervisor::{enable_begin, enable_machine, EnableRequest, Fail};
 use crate::sew::voice::{install_begin, install_machine, load, set_tier, set_tier_named, InstallRequest, TIER_DIRECT};
+use k2_core::brand::CLI_NAME;
+
+/// `text` with K2's zone (`k2.dev`) written as this brand's box zone: the
+/// box's TURN names (`turn.lumon.<zone>`, `turn-lumon.<zone>`). The same
+/// text in brand k2.
+fn zoned(text: &str) -> String {
+    text.replace("k2.dev", k2_core::hosts::ZONE)
+}
 
 const TARBALL: &str = "/home/k2/sew-0.0.2-x86_64-unknown-linux-gnu.tar.gz";
 const MEDIA: &str = "/home/k2/sew-media-0.0.2-x86_64-unknown-linux-gnu.tar.gz";
@@ -196,7 +204,7 @@ fn a_helper_on_another_sew_pin_stops_the_tunnel_tier_cleanly() {
     *t.ops.helper.lock().unwrap() = h;
     let e = set_tier_named(&t.env(), "tunnel").expect_err("another pin");
     assert_eq!(e.code, "helper_outdated", "{}", e.hint);
-    assert!(e.hint.contains("pins Sew 0.6.1") && e.hint.contains("k2 root-helper update"), "{}", e.hint);
+    assert!(e.hint.contains("pins Sew 0.6.1") && e.hint.contains(&format!("{CLI_NAME} root-helper update")), "{}", e.hint);
     let calls: Vec<String> = t.ops.calls.lock().unwrap().iter().map(|c| c.argv.clone()).collect();
     assert!(!calls.iter().any(|c| c.contains("media")), "nothing ran: {calls:?}");
 }
@@ -209,10 +217,10 @@ fn a_tunnel_install_publishes_no_ip_and_hands_sew_relay_only_passthrough() {
     let t = t();
     let out = t.install().expect("tunnel install");
     assert_eq!(out["turnTier"], "tunnel");
-    assert_eq!(out["turnHost"], "turn.lumon.k2.dev");
+    assert_eq!(out["turnHost"], zoned("turn.lumon.k2.dev"));
     assert_eq!(out["nodeIp"], Value::Null);
     assert_eq!(out["relayOnly"], true);
-    assert_eq!(out["iceServers"], json!(["turns:turn.lumon.k2.dev:443?transport=tcp"]));
+    assert_eq!(out["iceServers"], json!([zoned("turns:turn.lumon.k2.dev:443?transport=tcp")]));
     assert_eq!(out["turnTls"]["served"], "ok", "{out}");
 
     let cp = t.ops.cp_log();
@@ -220,11 +228,11 @@ fn a_tunnel_install_publishes_no_ip_and_hands_sew_relay_only_passthrough() {
     let cert = t.cp_body("POST /cert");
     assert_eq!(cert["mode"], "turn-tunnel");
     assert_eq!(cert["subdomain"], "lumon", "the bare label");
-    assert_eq!(csr_sans(cert["csr"].as_str().unwrap()), vec!["turn.lumon.k2.dev".to_string()]);
+    assert_eq!(csr_sans(cert["csr"].as_str().unwrap()), vec![zoned("turn.lumon.k2.dev")]);
 
     let m = t.stdin_of(TUNNEL_INSTALL);
     assert_eq!(m["turn_tls"], "passthrough");
-    assert_eq!(m["turn_domain"], "turn.lumon.k2.dev");
+    assert_eq!(m["turn_domain"], zoned("turn.lumon.k2.dev"));
     assert_eq!(m["relay_only"], true);
     assert_eq!(m["bind_v4"], "127.0.0.1", "media sockets off the network");
     assert!(m.get("node_ip").is_none(), "no node IP key: the helper clears it on argv: {m}");
@@ -257,7 +265,7 @@ fn a_tunnel_install_publishes_no_ip_and_hands_sew_relay_only_passthrough() {
     assert_eq!(argv, ["media", "install", "--config-json", "/stage/media.json", "--node-ip", ""], "Sew gets --node-ip ''");
 
     assert_eq!(*t.ops.lane_calls.lock().unwrap(), vec![true], "the voice lane is armed");
-    assert_eq!(t.ops.served_connects.lock().unwrap().last().map(String::as_str), Some("turn.lumon.k2.dev"));
+    assert_eq!(t.ops.served_connects.lock().unwrap().last().map(String::as_str), Some(zoned("turn.lumon.k2.dev").as_str()));
     assert_eq!(t.ops.served_ports.lock().unwrap().last(), Some(&443));
     let st = load(&t.env());
     assert_eq!((st.installed, voice::tier(&st), st.node_ip.as_deref()), (true, "tunnel", None));
@@ -269,7 +277,7 @@ fn the_tunnel_tier_needs_the_preview_helper_12_and_a_relay_only_sew() {
     let t = t();
     *t.ops.tunnel_preview.lock().unwrap() = false;
     let out = t.install().expect("direct install");
-    assert_eq!(out["turnHost"], "turn-lumon.k2.dev");
+    assert_eq!(out["turnHost"], zoned("turn-lumon.k2.dev"));
     assert!(t.ops.lane_calls.lock().unwrap().is_empty(), "no voice lane without the preview");
     assert!(t.stdin_of(TUNNEL_INSTALL).get("relay_only").is_none(), "protocol-11 clean");
 
@@ -343,7 +351,7 @@ fn tier_moves_both_ways_and_the_front_never_moves_the_tunnel() {
     let v = set_tier_named(&t.env(), "tunnel").expect("to tunnel");
     assert_eq!((v["turnTier"].as_str(), v["changed"].as_bool()), (Some("tunnel"), Some(true)), "{v}");
     let r = t.stdin_of(RECONF);
-    assert_eq!((r["turn_tls"].as_str(), r["turn_domain"].as_str(), r["relay_only"].as_bool()), (Some("passthrough"), Some("turn.lumon.k2.dev"), Some(true)));
+    assert_eq!((r["turn_tls"].as_str(), r["turn_domain"].as_str(), r["relay_only"].as_bool()), (Some("passthrough"), Some(zoned("turn.lumon.k2.dev").as_str()), Some(true)));
     assert_eq!(r["bind_v4"], "127.0.0.1");
     // Exactly the tunnel keys plus the three clears (Sew 0.8.2).
     assert_eq!(
@@ -365,7 +373,7 @@ fn tier_moves_both_ways_and_the_front_never_moves_the_tunnel() {
     let v = set_tier_named(&t.env(), TIER_DIRECT).expect("to direct");
     assert_eq!(v["turnTier"], "direct");
     let r = t.stdin_of(RECONF);
-    assert_eq!((r["turn_tls"].as_str(), r["turn_domain"].as_str(), r["relay_only"].as_bool()), (Some("direct"), Some("turn-lumon.k2.dev"), Some(false)));
+    assert_eq!((r["turn_tls"].as_str(), r["turn_domain"].as_str(), r["relay_only"].as_bool()), (Some("direct"), Some(zoned("turn-lumon.k2.dev").as_str()), Some(false)));
     assert_eq!(r["node_ip"], "203.0.113.7");
     assert_eq!(r["bind_v4"], "0.0.0.0", "media sockets back on the network");
     assert_eq!(r["turn_advertise_port"], 5349, "the direct tier's TURN port");
@@ -399,7 +407,7 @@ fn the_tunnel_preflight_checks_the_tunnel_not_public_ports() {
     assert_eq!(get("tunnel_tier")["status"], "ok");
     assert_eq!(get("e2e")["status"], "fail");
     assert_eq!(get("pro")["status"], "fail");
-    assert_eq!(get("tunnel_label")["detail"], "TURN host turn.lumon.k2.dev");
+    assert_eq!(get("tunnel_label")["detail"], zoned("TURN host turn.lumon.k2.dev"));
     assert!(!get("ports")["detail"].as_str().unwrap().contains("7881"), "no public ports: {c:?}");
     *t.ops.confirmed.lock().unwrap() = None;
     let c = voice::preflight(&t.env());
@@ -549,7 +557,7 @@ fn a_hand_set_ipv6_bind_is_named_and_the_upgrade_stands() {
     let p = upgrade_from_old(&t);
     assert_eq!(p["result"], "tunnel_bind_failed", "{p}");
     let last = p["lastError"].as_str().expect("a reason");
-    assert!(last.contains("sew_tunnel_bind_refused") && last.contains("2001:db8::1") && last.contains("k2 hostchat media rebind"), "{last}");
+    assert!(last.contains("sew_tunnel_bind_refused") && last.contains("2001:db8::1") && last.contains(&format!("{CLI_NAME} hostchat media rebind")), "{last}");
     assert_eq!(crate::sew::store::load().unwrap().installed_version.as_deref(), Some(k2_root_proto::sew::pinned().version));
 }
 
@@ -572,7 +580,7 @@ fn exit_78_is_told_apart_by_what_sews_last_line_names() {
     let bind = exit_refusal(TAIL, 78, &ans("sew-media: config: voice.ops.bind_v6: \"2001:db8::1\" is not allowed in tunnel mode"), "x");
     assert_eq!((bind.code, bind.status), ("sew_tunnel_bind_refused", 409));
     assert!(
-        bind.hint.contains("voice.ops.bind_v6") && bind.hint.contains("k2 hostchat media rebind") && bind.hint.contains("2001:db8::1"),
+        bind.hint.contains("voice.ops.bind_v6") && bind.hint.contains(&format!("{CLI_NAME} hostchat media rebind")) && bind.hint.contains("2001:db8::1"),
         "{}",
         bind.hint
     );
@@ -677,7 +685,7 @@ fn a_node_ip_refusal_is_a_config_refusal_with_sews_line() {
     let line = "sew-media: config: media.net.node_ip: 135.148.103.182 is a local address but the socket is bound to 127.0.0.1";
     assert!(e.hint.contains(&format!("Sew said: {line}")) && e.hint.contains("Nothing changed"), "{}", e.hint);
     assert!(!e.hint.contains("relay-only needs"), "{}", e.hint);
-    assert!(e.hint.contains("k2 hostchat upgrade"), "{}", e.hint);
+    assert!(e.hint.contains(&format!("{CLI_NAME} hostchat upgrade")), "{}", e.hint);
     assert!(t.stdin_of(RECONF).get("clear_node_ip").is_none(), "this Sew got no clears");
     assert_eq!(*t.ops.media_conf.lock().unwrap(), Some(leftovers()), "Sew kept nothing");
     assert_eq!(voice::tier(&load(&t.env())), "direct");

@@ -11,6 +11,13 @@ use serde_json::{json, Value};
 use super::*;
 use crate::sew::ops::fake::{FakeOps, INSTALL_ID};
 use crate::sew::secrets::MemSecrets;
+use k2_core::brand::CLI_NAME;
+
+/// `text` with K2's zone (`k2.dev`) written as this brand's box zone (the
+/// box's `lumon.<zone>` names). The same text in brand k2.
+fn zoned(text: &str) -> String {
+    text.replace("k2.dev", k2_core::hosts::ZONE)
+}
 
 const TARBALL: &str = "/home/k2/sew.tar.gz";
 
@@ -487,9 +494,9 @@ fn the_meet_label_binds_to_an_apps_front_port_and_unbinds() {
     }
     let (st, v) = t.call(&agent("w-it"), "/cli/sew/meet/bind", json!({"app": "MeetDemo"}));
     assert_eq!(st, "200 OK", "{v}");
-    assert_eq!(v["url"], "https://meet.lumon.k2.dev");
+    assert_eq!(v["url"], zoned("https://meet.lumon.k2.dev"));
     assert_eq!(v["frontPort"], 38701);
-    assert!(v["hint"].as_str().unwrap().contains("k2 app restart meetdemo"), "{v}");
+    assert!(v["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} app restart meetdemo")), "{v}");
     assert_eq!(t.ops.nested.lock().unwrap().last().cloned(), Some(("meet".to_string(), Some("127.0.0.1:38701".to_string()))));
     let s = t.get(&Who::Owner, "/cli/sew/status").1;
     assert_eq!(s["meet"]["app"], "meetdemo", "{s}");
@@ -555,29 +562,29 @@ fn enable_takes_an_explicit_standalone_identity_and_voice_in_one_call() {
         &agent("w-it"),
         "/cli/sew/server/enable",
         json!({"tarballPath": TARBALL, "identity": "standalone",
-               "voice": {"publicUrl": "wss://hearth.lumon.k2.dev", "mediaTarballPath": MEDIA}}),
+               "voice": {"publicUrl": zoned("wss://hearth.lumon.k2.dev"), "mediaTarballPath": MEDIA}}),
     );
     assert_eq!(st, "200 OK", "{v}");
     assert_eq!(v["state"], "running");
-    assert_eq!(v["publicUrl"], "wss://hearth.lumon.k2.dev");
-    assert_eq!(v["turnHost"], "turn-lumon.k2.dev");
+    assert_eq!(v["publicUrl"], zoned("wss://hearth.lumon.k2.dev"));
+    assert_eq!(v["turnHost"], zoned("turn-lumon.k2.dev"));
     let s = t.get(&Who::Owner, "/cli/sew/status").1;
     assert_eq!(s["identityProvider"], "standalone");
-    assert_eq!(s["voice"]["publicUrl"], "wss://hearth.lumon.k2.dev");
+    assert_eq!(s["voice"]["publicUrl"], zoned("wss://hearth.lumon.k2.dev"));
     // Voice URL later, and setup links on the App.
-    let (st, v) = t.call(&agent("w-it"), "/cli/sew/server/config", json!({"publicUrl": "https://hearth.lumon.k2.dev"}));
+    let (st, v) = t.call(&agent("w-it"), "/cli/sew/server/config", json!({"publicUrl": zoned("https://hearth.lumon.k2.dev")}));
     assert_eq!(st, "200 OK", "{v}");
-    assert_eq!(v["setupLinks"], "https://hearth.lumon.k2.dev/setup");
-    let (st, v) = t.call(&agent("w-it"), "/cli/sew/server/config", json!({"setupUrl": "https://hearth.lumon.k2.dev/setup"}));
+    assert_eq!(v["setupLinks"], zoned("https://hearth.lumon.k2.dev/setup"));
+    let (st, v) = t.call(&agent("w-it"), "/cli/sew/server/config", json!({"setupUrl": zoned("https://hearth.lumon.k2.dev/setup")}));
     assert_eq!((st.as_str(), code(&v)), ("400 Bad Request", "bad_request"), "setupUrl is never sent: {v}");
     // Users: the setup link comes back to the caller.
     t.ops.mgmt_answers.lock().unwrap().entry("POST /mgmt/v1/local/users".into()).or_default().push_back(Ok(json!({
         "member_id": "5", "username": "bob", "install_role": "member", "deactivated": false, "created": true,
         "reactivated": false, "changed": true,
-        "setup_link": {"url": "https://hearth.lumon.k2.dev/setup#token=sewpw_x", "expires_at": "2026-10-17T00:00:00Z"}})));
+        "setup_link": {"url": zoned("https://hearth.lumon.k2.dev/setup#token=sewpw_x"), "expires_at": "2026-10-17T00:00:00Z"}})));
     let (st, v) = t.call(&agent("w-it"), "/cli/sew/users/invite", json!({"user": "bob", "role": "member"}));
     assert_eq!(st, "200 OK", "{v}");
-    assert_eq!(v["setupLink"]["url"], "https://hearth.lumon.k2.dev/setup#token=sewpw_x");
+    assert_eq!(v["setupLink"]["url"], zoned("https://hearth.lumon.k2.dev/setup#token=sewpw_x"));
     let _ = INSTALL_ID;
 }
 
@@ -719,7 +726,7 @@ fn the_emergency_rollback_is_the_owners_with_a_confirm_bound_to_the_bundle() {
         let (st, v) = rb(&who, json!({"acceptDataLoss": true, "bundleId": bundle, "confirmToken": "k2vc_x"}));
         assert_eq!((st.as_str(), code(&v)), ("403 Forbidden", "rollback_needs_person"), "{who:?}: {v}");
         assert_eq!((v["error"]["to"].as_str(), v["error"]["bundle"].as_str()), (Some("0.0.1"), Some(bundle)), "{v}");
-        assert!(v["error"]["hint"].as_str().unwrap().contains("k2 hostchat rollback --accept-data-loss"), "{v}");
+        assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} hostchat rollback --accept-data-loss")), "{v}");
     }
     // Without Manage Sew: the switch first.
     assert_eq!(code(&rb(&agent("w-plain"), json!({"acceptDataLoss": true})).1), "chat_manage_off");
@@ -767,7 +774,7 @@ fn adopt_takes_a_healthy_sew_back_from_an_error_record() {
     })
     .unwrap();
     let (_, st) = t.get(&Who::Owner, "/cli/sew/status");
-    assert!(st["note"].as_str().unwrap_or("").contains("k2 hostchat adopt"), "status hints at adopt: {st}");
+    assert!(st["note"].as_str().unwrap_or("").contains(&format!("{CLI_NAME} hostchat adopt")), "status hints at adopt: {st}");
     t.ops.clear();
 
     let (status_line, v) = t.call(&Who::Owner, "/cli/sew/server/adopt", json!({}));

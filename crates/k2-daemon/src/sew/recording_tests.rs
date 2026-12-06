@@ -16,6 +16,7 @@ use super::*;
 use crate::sew::ops::fake::{helper_ok, FakeOps, GIB, INSTALL_ID};
 use crate::sew::routes::{handle_env, Who};
 use crate::sew::secrets::MemSecrets;
+use k2_core::brand::CLI_NAME;
 
 const TARBALL: &str = "/home/k2/sew.tar.gz";
 const REC: &str = "/home/k2/sew-recorder.tar.gz";
@@ -190,7 +191,7 @@ fn a_helper_below_protocol_15_is_helper_outdated_and_nothing_runs() {
         let pf = t.get(&Who::Owner, PREFLIGHT_ROUTE);
         let helper = pf["checks"].as_array().unwrap().iter().find(|c| c["id"] == "helper").unwrap().clone();
         assert_eq!(helper["status"], "fail");
-        assert!(helper["hint"].as_str().unwrap().contains("k2 root-helper update"), "{helper}");
+        assert!(helper["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} root-helper update")), "{helper}");
     }
 }
 
@@ -203,7 +204,7 @@ fn an_agent_gets_person_only_and_the_card_line_never_an_install() {
     let t = t();
     let (st, v) = t.call(&agent("w-it"), ENABLE_ROUTE, files());
     assert_eq!((st.as_str(), code(&v)), ("403 Forbidden", "person_only"), "{v}");
-    assert!(v["error"]["hint"].as_str().unwrap().contains("k2 permission request sew.recording-enable --why"), "{v}");
+    assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} permission request sew.recording-enable --why")), "{v}");
     let (st, v) = t.call(&agent("w-plain"), ENABLE_ROUTE, files());
     assert_eq!((st.as_str(), code(&v)), ("403 Forbidden", "chat_manage_off"), "{v}");
     let (_, v) = t.call(&Who::Shell { project_id: "w-it".into(), session_id: "s2".into() }, ENABLE_ROUTE, files());
@@ -484,14 +485,14 @@ fn every_failed_preflight_check_names_its_fix_and_enable_changes_nothing() {
     let p = t.get(&Who::Owner, PREFLIGHT_ROUTE);
     assert_eq!(p["ready"], false);
     for (id, fix) in [
-        ("ram", "at least 8 GiB of RAM"),
-        ("voice", "k2 hostchat media install"),
-        ("disk", "k2 app resources"),
-        ("fit", "bigger box"),
+        ("ram", "at least 8 GiB of RAM".to_string()),
+        ("voice", format!("{CLI_NAME} hostchat media install")),
+        ("disk", format!("{CLI_NAME} app resources")),
+        ("fit", "bigger box".to_string()),
     ] {
         let c = check_of(&p, id);
         assert_eq!(c["status"], "fail", "{id}: {c}");
-        assert!(c["hint"].as_str().unwrap().contains(fix), "{id}: {c}");
+        assert!(c["hint"].as_str().unwrap().contains(&fix), "{id}: {c}");
     }
     let (st, v) = t.enable(json!({}));
     assert_eq!((st.as_str(), code(&v)), ("409 Conflict", "preflight_failed"), "{v}");

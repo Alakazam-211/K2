@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use serde_json::{json, Value};
 
 use super::*;
+use k2_core::brand::CLI_NAME;
 use k2_core::tool_hook::sew_wire::{RecordingConsent, RecordingSummary};
 
 fn code(r: &CliResponse) -> String {
@@ -115,8 +116,8 @@ fn the_cursor_stops_at_the_first_running_transcript() {
 fn the_note_says_how_to_read_it() {
     let (title, body) = note_text("71", "Standup", "room-1");
     assert_eq!(title, "Call transcript ready: Standup");
-    assert!(body.contains("k2 voice transcript 71"), "{body}");
-    assert!(body.contains("k2 voice recordings --room room-1"), "{body}");
+    assert!(body.contains(&format!("{CLI_NAME} voice transcript 71")), "{body}");
+    assert!(body.contains(&format!("{CLI_NAME} voice recordings --room room-1")), "{body}");
     assert!(body.contains("Every read is logged"), "{body}");
 }
 

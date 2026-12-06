@@ -1795,6 +1795,10 @@ pub mod fake {
             if let Some(a) = self.cp_answers.lock().unwrap().get_mut(&call).and_then(VecDeque::pop_front) {
                 return a;
             }
+            // The relay names the TURN host under the box's own TURN zone
+            // (the held names list's, else this build's platform zone):
+            // k2.dev in brand k2, as before.
+            let fake_turn_zone = || crate::sew::voice_zone::box_turn_zone().unwrap_or_else(|| k2_core::hosts::ZONE.to_string());
             let label = self.label.lock().unwrap().clone().unwrap_or_default();
             if method == "PUT" && path == format!("/turn/dns/{label}") {
                 let ip = body
@@ -1802,11 +1806,11 @@ pub mod fake {
                     .and_then(Value::as_str)
                     .map(str::to_string)
                     .unwrap_or_else(|| self.cp_ip.lock().unwrap().clone());
-                return Ok(json!({"host": format!("turn-{label}.k2.dev"), "ipv4": ip, "ipv6": null, "proxied": false,
+                return Ok(json!({"host": format!("turn-{label}.{}", fake_turn_zone()), "ipv4": ip, "ipv6": null, "proxied": false,
                     "ttl": 60, "verified_by": {"ipv4": "request_source"}, "changes": {"a": "created", "aaaa": null}}));
             }
             if method == "DELETE" && path == format!("/turn/dns/{label}") {
-                return Ok(json!({"host": format!("turn-{label}.k2.dev"), "removed": ["A"]}));
+                return Ok(json!({"host": format!("turn-{label}.{}", fake_turn_zone()), "removed": ["A"]}));
             }
             if method == "POST" && path == "/cert" {
                 let b = body.expect("cert body");

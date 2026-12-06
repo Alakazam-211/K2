@@ -206,7 +206,7 @@ fn sews_home_client_refusals_map_to_clear_errors() {
     let (blocks, m) = sew_refusal(403, "owner_approval_required", Some("hearth"), false).expect("mapped");
     assert!(!blocks && m.contains("approval"), "{m}");
     let (blocks, m) = sew_refusal(409, "home_client_cannot_govern", Some("jobs-id"), true).expect("mapped");
-    assert!(blocks && m.contains("home_client_cannot_govern") && m.contains("jobs-id") && m.contains("k2 hostchat home client"), "{m}");
+    assert!(blocks && m.contains("home_client_cannot_govern") && m.contains("jobs-id") && m.contains(&format!("{} hostchat home client", k2_core::brand::CLI_NAME)), "{m}");
     assert_eq!(sew_refusal(409, "app_mismatch", None, true), None, "anything else: the worker's usual rules");
     assert_eq!(sew_refusal(400, "owner_approval_required", None, true), None);
 }

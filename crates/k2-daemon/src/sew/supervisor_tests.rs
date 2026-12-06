@@ -10,6 +10,7 @@ use serde_json::json;
 use super::*;
 use crate::sew::ops::fake::{helper_ok, FakeOps, GIB, INSTALL_ID};
 use crate::sew::secrets::MemSecrets;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 struct T {
     ops: FakeOps,
@@ -80,7 +81,7 @@ fn identity_change_names_the_real_purge_verb() {
         Ok(_) => panic!("identity change must refuse"),
     };
     assert_eq!(f.code, "provider_fixed");
-    assert!(f.hint.contains("k2 hostchat purge --confirm-hostname"), "{}", f.hint);
+    assert!(f.hint.contains(&format!("{CLI_NAME} hostchat purge --confirm-hostname")), "{}", f.hint);
     assert!(!f.hint.contains("uninstall --purge"), "{}", f.hint);
     assert!(t.ops.effects().is_empty(), "{:?}", t.ops.effects());
 }
@@ -321,7 +322,7 @@ fn preflight_hard_stops_refuse_before_any_effect() {
     let hint = src["hint"].as_str().unwrap();
     assert!(hint.contains("https://github.com/Alakazam-211/sew-releases/releases/download/v0.0.2/sew-0.0.2-x86_64-unknown-linux-gnu.tar.gz"), "{hint}");
     assert!(hint.contains(pinned_artifact("x86_64").unwrap().tarball_sha256), "{hint}");
-    assert!(hint.contains("k2 hostchat enable --tarball /path/to/sew-0.0.2-x86_64-unknown-linux-gnu.tar.gz"), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} hostchat enable --tarball /path/to/sew-0.0.2-x86_64-unknown-linux-gnu.tar.gz")), "{hint}");
     assert!(!hint.contains("SW1") && !hint.contains("has not published"), "{hint}");
     // Not Linux: refused before anything, supported:false in status.
     drop(t1);
@@ -625,7 +626,7 @@ fn purge_checks_the_hostname_first_and_deletes_vault_keys_last() {
     t.ops.clear();
     let r = purge(&t.env(), "lumon", true).unwrap();
     assert_eq!(t.secrets.recovery().unwrap(), None, "the purge removes the vault's sew-launch-key");
-    assert!(r["warning"].as_str().unwrap().contains("K2 deleted sew-launch-key from the vault"), "{r}");
+    assert!(r["warning"].as_str().unwrap().contains(&format!("{PRODUCT_NAME} deleted sew-launch-key from the vault")), "{r}");
     assert_eq!(r["purged"], true);
     assert_eq!(r["teardown"], "sew", "a known binary: Sew's own purge, unchanged");
     assert!(r.get("note").is_none());
@@ -707,7 +708,7 @@ fn an_older_helper_refusing_an_unknown_binary_points_at_a_helper_update() {
     );
     let f = purge(&t.env(), "lumon", false).unwrap_err();
     assert_eq!(f.code, "purge_failed");
-    assert!(f.hint.contains("k2 root-helper update"), "{}", f.hint);
+    assert!(f.hint.contains(&format!("{CLI_NAME} root-helper update")), "{}", f.hint);
     assert!(t.secrets.resolve(&key_ref).unwrap().is_some(), "vault key kept");
     assert_eq!(t.row().status, "error");
 }
@@ -723,11 +724,11 @@ fn uninstall_of_an_unrecognised_sew_refuses_and_records_it_stopped() {
     *t.ops.on_disk.lock().unwrap() = Some("unknown".into());
     let f = uninstall(&t.env(), false).unwrap_err();
     assert_eq!(f.code, "unknown_sew_binary");
-    assert!(f.hint.contains("k2 hostchat purge"), "{}", f.hint);
+    assert!(f.hint.contains(&format!("{CLI_NAME} hostchat purge")), "{}", f.hint);
     assert_eq!(t.ops.effects(), vec!["engine sew systemctl disable-now", "engine sew uninstall"]);
     let row = t.row();
     assert_eq!(row.status, "disabled");
-    assert!(row.last_error.as_deref().unwrap().contains("not a Sew release this K2 knows"));
+    assert!(row.last_error.as_deref().unwrap().contains(&format!("not a Sew release this {PRODUCT_NAME} knows")));
     assert_eq!(row.install_id.as_deref(), Some(INSTALL_ID), "nothing forgotten");
     assert_eq!(t.master_key(), key, "vault key kept");
     // A failed stop is not dressed up as `disabled`.
@@ -870,7 +871,7 @@ fn reconfigure_step_needs_protocol_11_and_sends_installs_inputs_without_a_key() 
     t.ops.clear();
     let env = t.env();
     let e = reconfigure_step(&env).unwrap_err().to_string();
-    assert!(e.contains("k2 root-helper update") && e.contains("k2 hostchat reconfigure"), "{e}");
+    assert!(e.contains(&format!("{CLI_NAME} root-helper update")) && e.contains(&format!("{CLI_NAME} hostchat reconfigure")), "{e}");
     assert!(t.ops.effects().is_empty(), "{:?}", t.ops.effects());
     let mut st = helper_ok(11, true, pinned().version);
     st.version_json.as_mut().unwrap()["namespaces"]["sewreconf"] = json!(true);
@@ -976,7 +977,7 @@ fn a_blocked_reconfigure_keeps_the_upgrade_notices_once_and_shows_on_status() {
     note_reconfigure(&env, &e, "0.3.0", "0.3.1");
     assert!(!t.ops.effects().iter().any(|x| x.contains("rollback") || x == "engine sew systemctl restart"), "{:?}", t.ops.effects());
     assert_eq!(t.ops.notices.lock().unwrap().len(), 1, "one owner notice");
-    assert!(t.ops.notices.lock().unwrap()[0].1.contains("k2 hostchat reconfigure"));
+    assert!(t.ops.notices.lock().unwrap()[0].1.contains(&format!("{CLI_NAME} hostchat reconfigure")));
     let s = status(&t.env(), false);
     assert_eq!((s["reconfigure"]["state"].clone(), s["reconfigure"]["code"].clone()), (json!("reconfigure_blocked"), json!("service_account_unsafe")), "{s}");
     assert!(s["alarms"].as_array().unwrap().iter().any(|a| a == "k2_reconfigure_blocked"), "{s}");
@@ -1213,8 +1214,8 @@ fn manual_rollback_never_passes_a_data_loss_flag_and_explains_a_schema_refusal()
     assert_eq!(f.code, "rollback_refused");
     // Rosson 2026-10-28: the refusal points at the person-only emergency
     // rollback (and an agent's card), never at an invented verb.
-    assert!(f.hint.contains("k2 hostchat rollback --accept-data-loss") && f.hint.contains("sew.rollback-data-loss"), "{}", f.hint);
-    assert!(f.hint.contains("in a terminal outside K2"), "{}", f.hint);
+    assert!(f.hint.contains(&format!("{CLI_NAME} hostchat rollback --accept-data-loss")) && f.hint.contains("sew.rollback-data-loss"), "{}", f.hint);
+    assert!(f.hint.contains(&format!("in a terminal outside {PRODUCT_NAME}")), "{}", f.hint);
     // Sew 0.9.0 (3 migrations): the way back is Sew's own flag, which K2
     // passes for the person; the hint names both and that 0.9.0 is one.
     assert!(f.hint.contains("--accept-data-loss-since=<the backup taken just before the upgrade>"), "{}", f.hint);
@@ -1772,7 +1773,7 @@ fn an_upgrade_end_without_a_reason_is_recorded_as_a_k2_bug() {
     upgrade_note(&t.env(), None, Some("refused"));
     let row = t.row();
     let last = row.last_error.expect("never null");
-    assert!(last.contains("no reason was recorded (a K2 bug"), "{last}");
+    assert!(last.contains(&format!("no reason was recorded (a {PRODUCT_NAME} bug")), "{last}");
     assert_eq!(row.upgrade_progress.unwrap()["lastError"].as_str(), Some(last.as_str()));
 }
 
@@ -1893,7 +1894,7 @@ fn upgrade_with_voice_offline_aborts_before_any_change_naming_the_media_file() {
         "{last}"
     );
     assert!(last.contains(art.tarball_sha256), "{last}");
-    assert!(last.contains("k2 hostchat upgrade --media-tarball /path/to/sew-media-0.0.2-x86_64-unknown-linux-gnu.tar.gz"), "{last}");
+    assert!(last.contains(&format!("{CLI_NAME} hostchat upgrade --media-tarball /path/to/sew-media-0.0.2-x86_64-unknown-linux-gnu.tar.gz")), "{last}");
     assert_eq!(t.row().status, "running");
     assert_eq!(p["lastError"].as_str(), Some(last.as_str()));
 }
@@ -2339,7 +2340,7 @@ fn enable_says_what_failed_when_postgres_can_not_be_installed() {
     *t.ops.pg.lock().unwrap() = vec![];
     t.ops.queue(ADD_16, Err(format!("root helper {ADD_16}: exit 3: unsupported_distro: install postgresql-16 yourself")));
     let e = t.enable().expect_err("refused");
-    assert!(e.starts_with("postgres: K2 could not install PostgreSQL 16") && e.contains("unsupported_distro"), "{e}");
+    assert!(e.starts_with(&format!("postgres: {PRODUCT_NAME} could not install PostgreSQL 16")) && e.contains("unsupported_distro"), "{e}");
     assert_eq!((t.row().status.as_str(), t.row().last_error.as_deref()), ("error", Some(e.as_str())));
     assert!(!t.ops.effects().iter().any(|a| a.starts_with("engine sew install")), "{:?}", t.ops.effects());
     t.enable().expect("enabling again picks it back up");
@@ -2371,7 +2372,7 @@ fn enable_installs_no_postgres_when_refused_and_the_hint_is_a_real_way_on() {
     let c = preflight(&t.env(), &t.req()).into_iter().find(|c| c["id"] == "postgres").expect("postgres check");
     assert_eq!(c["status"], "fail", "{c}");
     let h = c["hint"].as_str().unwrap();
-    assert!(h.contains("k2 root-helper update") && h.contains("postgresql-16") && !h.contains("add-major"), "{h}");
+    assert!(h.contains(&format!("{CLI_NAME} root-helper update")) && h.contains("postgresql-16") && !h.contains("add-major"), "{h}");
 
     let t = fresh();
     t.enabled();
@@ -2487,7 +2488,7 @@ fn an_upgrade_only_test_build_upgrades_and_is_never_rolled_back_to() {
     t.ops.clear();
     let e = rollback(&t.env()).err().expect("refused");
     assert_eq!(e.code, "rollback_refused", "{}", e.hint);
-    assert!(e.hint.contains("not a release K2 pinned") && e.hint.contains("k2 hostchat backups"), "{}", e.hint);
+    assert!(e.hint.contains(&format!("not a release {PRODUCT_NAME} pinned")) && e.hint.contains(&format!("{CLI_NAME} hostchat backups")), "{}", e.hint);
     assert!(!t.ops.effects().iter().any(|e| e.contains("rollback")), "{:?}", t.ops.effects());
     assert_eq!(t.row().installed_version.as_deref(), Some(pinned().version), "nothing moved");
 }
@@ -2531,7 +2532,7 @@ fn accept_binary_upgrades_only_the_exact_unknown_binary() {
     let accept = UpgradeRequest { accept_binary: Some(UNKNOWN_SHA.into()), ..req.clone() };
     let e = upgrade_begin(&t.env(), &accept).err().unwrap();
     assert_eq!(e.code, "helper_outdated", "{}", e.hint);
-    assert!(e.hint.contains("k2 root-helper update"), "{}", e.hint);
+    assert!(e.hint.contains(&format!("{CLI_NAME} root-helper update")), "{}", e.hint);
     *t.ops.helper_no_accept.lock().unwrap() = false;
     assert!(t.ops.effects().is_empty(), "{:?}", t.ops.effects());
     assert_eq!(t.row().status, "running");
@@ -2624,7 +2625,7 @@ fn enable_without_a_tarball_downloads_verifies_and_stages_the_pinned_release() {
     // says so and asks the network nothing.
     let before = s.seen.lock().unwrap().len();
     let src = source_check(&t.env(), "x86_64");
-    assert_eq!(src["detail"], "Sew 0.0.2 is in K2's download cache", "{src}");
+    assert_eq!(src["detail"], format!("Sew 0.0.2 is in {PRODUCT_NAME}'s download cache"), "{src}");
     assert_eq!(s.seen.lock().unwrap().len(), before);
 }
 
@@ -2811,7 +2812,7 @@ fn sew_0_7_3_manual_shows_sews_command_and_never_reruns_the_rollback() {
     let note = r["mediaNote"].as_str().unwrap();
     assert!(note.contains(&format!("as root: {MEDIA_CMD}")), "{note}");
     assert!(note.contains("rolled back to 0.0.1") && note.contains(media["reason"].as_str().unwrap()), "{note}");
-    assert!(note.contains("don't run k2 hostchat rollback again"), "{note}");
+    assert!(note.contains(&format!("don't run {CLI_NAME} hostchat rollback again")), "{note}");
     one_rollback_and_no_engine_step(&t, "manual");
     let row = t.row();
     assert_eq!((row.status.as_str(), row.installed_version.as_deref()), ("running", Some("0.0.1")));
@@ -2838,7 +2839,7 @@ fn sew_0_7_3_failed_is_named_and_says_sew_itself_is_rolled_back() {
     let e = r["error"].as_str().unwrap();
     assert!(e.contains("Sew itself is rolled back to 0.0.1 and running"), "{e}");
     assert!(e.contains("the engine reports 0.0.2 after the restart") && e.contains(MEDIA_CMD), "{e}");
-    assert!(e.contains("don't run k2 hostchat rollback again"), "{e}");
+    assert!(e.contains(&format!("don't run {CLI_NAME} hostchat rollback again")), "{e}");
     one_rollback_and_no_engine_step(&t, "failed");
     let row = t.row();
     assert_eq!((row.status.as_str(), row.installed_version.as_deref(), row.previous_version.as_deref()), ("running", Some("0.0.1"), None));
@@ -2898,7 +2899,7 @@ fn the_emergency_rollback_reads_sews_media_state() {
     assert_eq!(r["mediaCommand"], MEDIA_CMD);
     assert_eq!(r["doctorFails"], json!(["media.binary"]));
     let m = r["message"].as_str().unwrap();
-    assert!(m.contains(MEDIA_CMD) && m.contains("don't run k2 hostchat rollback again"), "{m}");
+    assert!(m.contains(MEDIA_CMD) && m.contains(&format!("don't run {CLI_NAME} hostchat rollback again")), "{m}");
     assert!(t.ops.record_load(ROLLBACK_POINT_RECORD).is_none(), "the point is spent");
     assert!(!t.ops.effects().iter().any(|e| e == "engine sew media rollback"), "{:?}", t.ops.effects());
     // Another doctor failure still makes it unhealthy.
@@ -2970,7 +2971,7 @@ fn upgrade_refuses_while_sew_db_runs_an_older_postgres_than_its_package() {
     let req = UpgradeRequest { tarball_path: Some(TARBALL.into()), ..Default::default() };
     let f = upgrade_begin(&t.env(), &req).err().expect("refused");
     assert_eq!((f.code, f.status), ("sew_db_outdated", 409), "{}", f.hint);
-    assert!(f.hint.contains("sudo systemctl restart sew-db.service, then k2 hostchat restart"), "{}", f.hint);
+    assert!(f.hint.contains(&format!("sudo systemctl restart sew-db.service, then {CLI_NAME} hostchat restart")), "{}", f.hint);
     assert!(f.hint.contains("postgresql-17 (17.12)"), "{}", f.hint);
     assert_eq!(f.extra.as_ref().unwrap()["sewDbPostgres"]["stale"], true);
     let dry = upgrade_begin(&t.env(), &UpgradeRequest { dry_run: true, ..req.clone() }).err().expect("dry run refused too");

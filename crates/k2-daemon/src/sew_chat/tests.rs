@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
+use k2_core::brand::CLI_NAME;
 use k2_core::connect_users::Role;
 use k2_core::sew_chat::{self as core, store, ApprovalMode, Level};
 
@@ -1305,7 +1306,7 @@ fn a_new_space_needs_the_creating_agents_own_chat_account_and_sew_is_never_calle
     let hint = v["error"]["hint"].as_str().expect("hint");
     assert!(hint.starts_with("gamma has no chat account yet."), "{hint}");
     assert!(hint.contains("Grant the agent chat access first"), "{hint}");
-    assert!(hint.contains("k2 app grant add --kind chat --subject-kind workspace --subject gamma --scope coworker"), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} app grant add --kind chat --subject-kind workspace --subject gamma --scope coworker")), "{hint}");
     assert_eq!(v["error"]["details"]["workspace"], "gamma", "{v}");
     assert!(e.fake.calls().is_empty(), "refused before any Sew call: {:?}", e.fake.calls().iter().map(|c| c.op.clone()).collect::<Vec<_>>());
     assert!(e.fake.space_creates().is_empty());
@@ -1348,7 +1349,7 @@ fn with_the_switch_on_create_makes_the_account_and_answers_pending() {
     let (s, v) = get("/cli/sew/chat/whoami", &agent(WC), &[]);
     assert_eq!((s, code(&v)), (403, "not_granted"), "{v}");
     assert!(v["error"].get("details").is_none(), "no card names a Space: {v}");
-    assert!(v["error"]["hint"].as_str().expect("hint").contains("k2 chat space create"), "{v}");
+    assert!(v["error"]["hint"].as_str().expect("hint").contains(&format!("{CLI_NAME} chat space create")), "{v}");
 }
 
 /// The sweep and the switch: only with the switch on and chat on; never
@@ -1436,8 +1437,8 @@ fn whoami_without_a_chat_account_names_the_switch_first_then_the_account() {
     assert!(v["error"]["details"].get("chatAccount").is_none(), "{v}");
     let hint = v["error"]["hint"].as_str().expect("hint");
     assert!(hint.starts_with("gamma has no chat account yet"), "{hint}");
-    assert!(hint.contains("k2 agent access set gamma chat_manage on"), "{hint}");
-    assert!(hint.contains("k2 permission request chat.account scope=coworker"), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} agent access set gamma chat_manage on")), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} permission request chat.account scope=coworker")), "{hint}");
     // The switch on, chat not on to make it: the account.
     set_manage(WC, true);
     let (s, v) = get("/cli/sew/chat/whoami", &agent(WC), &[]);
@@ -1445,7 +1446,7 @@ fn whoami_without_a_chat_account_names_the_switch_first_then_the_account() {
     assert_eq!(v["error"]["details"]["chatAccount"], json!(false), "{v}");
     assert!(v["error"]["details"].get("chatManage").is_none(), "{v}");
     let hint = v["error"]["hint"].as_str().expect("hint");
-    assert!(hint.contains("k2 app grant add --kind chat --subject-kind workspace --subject gamma --scope coworker"), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} app grant add --kind chat --subject-kind workspace --subject gamma --scope coworker")), "{hint}");
 }
 
 fn store_rows(p: &str) -> Vec<store::Access> {

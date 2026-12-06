@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::connect_users::Role;
 use k2_core::tool_hook::admin_space::{RoomRow, SpaceRow, ROOM_ACTIVE, ROOM_ARCHIVED, ROOM_CLOSING, SPACE_BLOCKED, SPACE_READY};
 use k2_core::tool_hook::features::VoiceFeatures;
@@ -71,25 +72,28 @@ fn hosting_state_follows_the_table_in_order() {
     // Sew installed with its own sign-ins: said plainly, not "isn't on".
     let mut f = ready_facts();
     f.chat_on = false;
-    assert_eq!(hosting_of(&f).line, "Voice rooms are off on this server: chat and voice aren't on (k2 hostchat status).");
+    assert_eq!(hosting_of(&f).line, format!("Voice rooms are off on this server: chat and voice aren't on ({CLI_NAME} hostchat status)."));
     assert_eq!(hosting_of(&f).detail, None);
     f.sew_standalone = true;
     let h = hosting_of(&f);
     assert_eq!(h.state, "sew_off");
-    assert_eq!(h.line, "This server's chat and voice use their own sign-ins (standalone), so it can't host K2 voice rooms.");
-    assert_eq!(h.detail.as_deref(), Some("identity: standalone (k2 hostchat status)"));
+    assert_eq!(h.line, format!("This server's chat and voice use their own sign-ins (standalone), so it can't host {PRODUCT_NAME} voice rooms."));
+    assert_eq!(h.detail, Some(format!("identity: standalone ({CLI_NAME} hostchat status)")));
     // The earlier checks still come first.
     f.preview = false;
     assert_eq!(hosting_of(&f).state, "preview_off");
-    assert_eq!(hosting_of(&f).line, "Voice rooms are a preview: the owner turns them on (k2 settings set voiceRoomsPreview true, or K2_VOICE_ROOMS=1).");
+    assert_eq!(
+        hosting_of(&f).line,
+        format!("Voice rooms are a preview: the owner turns them on ({CLI_NAME} settings set voiceRoomsPreview true, or K2_VOICE_ROOMS=1).")
+    );
 
     let mut f = ready_facts();
     f.space = Some(SpaceRow { state: SPACE_BLOCKED.into(), why: Some("slug_taken".into()), ..Default::default() });
-    assert_eq!(hosting_of(&f).detail.as_deref(), Some("K2 Admin Space: slug_taken"));
+    assert_eq!(hosting_of(&f).detail, Some(format!("{PRODUCT_NAME} Admin Space: slug_taken")));
     // The wire carries `detail`, the field the client parser reads.
     let v = serde_json::to_value(hosting_of(&f)).unwrap();
     assert_eq!(v["state"], "voice_off");
-    assert_eq!(v["detail"], "K2 Admin Space: slug_taken");
+    assert_eq!(v["detail"], format!("{PRODUCT_NAME} Admin Space: slug_taken"));
 }
 
 // ── occupancy ────────────────────────────────────────────────────────
@@ -1087,16 +1091,16 @@ fn space_health_never_says_ready_while_k2_doubts_the_space() {
     let v = h(Some(&checking), &live);
     assert_eq!(v["state"], "checking");
     assert!(v["line"].as_str().unwrap().contains("the voice feed got not_found"), "{v}");
-    assert_eq!(v["fix"], "k2 voice repair runs it now");
+    assert_eq!(v["fix"], format!("{CLI_NAME} voice repair runs it now"));
     let gone = FeedStatus { state: "retrying".into(), last_error: Some("voice/states: not_found: no such space".into()), ..live.clone() };
     let v = h(Some(&ready), &gone);
-    assert_eq!((v["state"].as_str(), v["fix"].as_str()), (Some("suspect"), Some("k2 voice repair")), "{v}");
+    assert_eq!((v["state"].as_str(), v["fix"].as_str()), (Some("suspect"), Some(format!("{CLI_NAME} voice repair").as_str())), "{v}");
     let other = FeedStatus { last_error: Some("voice/states: transport: refused".into()), ..gone.clone() };
     assert_eq!(h(Some(&ready), &other)["state"], "ready", "only a not_found doubts the Space");
     let blocked = SpaceRow { state: "blocked".into(), why: Some("409 slug_taken".into()), ..ready };
     let v = h(Some(&blocked), &live);
     assert_eq!((v["state"].as_str(), v["line"].as_str()), (Some("blocked"), Some("409 slug_taken")));
-    assert!(v["fix"].as_str().unwrap().contains("k2 voice repair"));
+    assert!(v["fix"].as_str().unwrap().contains(&format!("{CLI_NAME} voice repair")));
 }
 
 #[test]

@@ -16,6 +16,7 @@ use crate::sew::ops::fake::FakeOps;
 use crate::sew::ops::SewOps;
 use crate::sew::routes::{handle_env, Who};
 use crate::sew::secrets::MemSecrets;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 const TARBALL: &str = "/home/k2/sew.tar.gz";
 const HOUR: i64 = 3600;
@@ -104,14 +105,14 @@ fn a_fresh_external_backup_clears_the_offbox_alarm() {
     assert_eq!(x["ageHours"], 5, "{x}");
     assert_eq!(x["staleAfterHours"], STALE_HOURS, "{x}");
     assert_eq!(x["lastRun"]["ok"], true, "{x}");
-    assert_eq!(x["line"], "K2 backups (restic) carry Sew's bundles off the box (newest snapshot 5 h ago)", "{x}");
+    assert_eq!(x["line"], format!("{PRODUCT_NAME} backups (restic) carry Sew's bundles off the box (newest snapshot 5 h ago)"), "{x}");
     // moveOffK2 counts it as the bundle copy and names it; the keys stay
     // missing on purpose.
     let mo = &s["moveOffK2"];
     assert_eq!(mo["missing"], json!(["keyring_mirror"]), "{mo}");
     assert_eq!(mo["offbox"], LABEL, "{mo}");
     let line = mo["line"].as_str().expect("line");
-    assert!(line.contains("(bundles off the box in K2 backups (restic))"), "{line}");
+    assert!(line.contains(&format!("(bundles off the box in {PRODUCT_NAME} backups (restic))")), "{line}");
     assert!(line.contains("leave the keys out until key escrow lands"), "{line}");
     // K2 kept the run: a reboot (systemd forgets) or a later failed run
     // doesn't lose the newest good snapshot.
@@ -197,7 +198,7 @@ fn no_backup_platform_keeps_todays_offbox_none() {
     assert!(ship.get("label").is_none(), "{ship}");
     assert_eq!(s["moveOffK2"]["missing"], json!(["ship_folder", "keyring_mirror"]), "{s}");
     assert_eq!(s["moveOffK2"]["offbox"], Value::Null, "{s}");
-    assert!(s["moveOffK2"]["line"].as_str().unwrap().contains("an off-box backup folder (k2 hostchat ship dir"), "{s}");
+    assert!(s["moveOffK2"]["line"].as_str().unwrap().contains(&format!("an off-box backup folder ({CLI_NAME} hostchat ship dir")), "{s}");
     assert!(t.ops.record_load(RUN_RECORD).is_none(), "nothing recorded without the platform");
     // Paths that miss Sew's folder: still none, whatever systemd says.
     *t.ops.box_backup.lock().unwrap() =

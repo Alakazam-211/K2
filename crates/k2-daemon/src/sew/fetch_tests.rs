@@ -116,7 +116,7 @@ fn size_caps_hold() {
     s.serve(&path_of(&f), Reply::Bytes(PAYLOAD.to_vec()));
     let src = source(&s, &dir);
     let e = download(&src, &f, &|_, _| {}).unwrap_err();
-    assert!(matches!(e, FetchError::Refused(ref m) if m.contains("larger than K2 accepts")), "{e:?}");
+    assert!(matches!(e, FetchError::Refused(ref m) if m.contains(&format!("larger than {} accepts", k2_core::brand::PRODUCT_NAME))), "{e:?}");
     assert!(matches!(probe(&src, &f), Err(FetchError::Refused(_))), "the probe refuses it too");
     assert!(leftovers(&src, &f).is_empty());
 }

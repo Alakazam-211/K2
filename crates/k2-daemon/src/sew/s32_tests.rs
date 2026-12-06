@@ -14,6 +14,7 @@ use super::*;
 use crate::sew::ops::fake::FakeOps;
 use crate::sew::routes::handle_env;
 use crate::sew::secrets::MemSecrets;
+use k2_core::brand::PRODUCT_NAME;
 
 const TARBALL: &str = "/home/k2/sew.tar.gz";
 const OFFBOX: &str = "/mnt/offbox/sew";
@@ -527,7 +528,7 @@ fn picking_a_ship_folder_ties_the_keyring_mirror_and_clearing_it_unties() {
     assert_eq!(s["moveOffK2"], json!({
         "ready": true,
         "missing": [],
-        "line": "Ready to move off K2: a backup bundle, the keyring mirror and the owner's sew-launch-key are enough",
+        "line": format!("Ready to move off {PRODUCT_NAME}: a backup bundle, the keyring mirror and the owner's sew-launch-key are enough"),
         "offbox": null,
     }));
     // The same folder again: nothing to make, no restart.
@@ -569,7 +570,7 @@ fn a_tie_waits_for_the_helper_and_the_health_loop_retries_it() {
     assert_eq!(s["mirror"]["tie"]["state"], "pending", "{s}");
     assert_eq!(s["mirror"]["tie"]["path"], tied_path());
     assert_eq!(s["moveOffK2"]["missing"], json!(["keyring_mirror"]), "{s}");
-    assert!(s["moveOffK2"]["line"].as_str().unwrap().contains("the keyring mirror (K2 sets it in the backup folder on its own"), "{s}");
+    assert!(s["moveOffK2"]["line"].as_str().unwrap().contains(&format!("the keyring mirror ({PRODUCT_NAME} sets it in the backup folder on its own")), "{s}");
     // Not due yet: the tick leaves it.
     *t.ops.mirror_dir_fail.lock().unwrap() = None;
     assert_eq!(retry_mirror_tie(&t.env), None);

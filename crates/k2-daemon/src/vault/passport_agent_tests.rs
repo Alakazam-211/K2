@@ -232,6 +232,14 @@ fn another_agents_process_cannot_use_a_key() {
     let ka = put_key(&v, &wa, "A_ONLY", &testkeys::ed25519(), Delivery::Agent);
     put_key(&v, &wb, "B_ONLY", &testkeys::ed25519(), Delivery::Agent);
     let a_blob = blob_of_secret(&v, &ka);
+    // Agent A is live too, in a process beside this one (never above it).
+    let mut a_proc = std::process::Command::new("sleep").arg("60").spawn().expect("spawn sleep");
+    let a_pid = i64::from(a_proc.id());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while crate::session_liveness::process_key(a_pid).is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    a.roots.lock().note(session_root(&wa, &uuid::Uuid::new_v4().to_string(), a_pid));
     let sb = uuid::Uuid::new_v4().to_string();
     a.roots.lock().note(session_root(&wb, &sb, me()));
 
@@ -248,12 +256,91 @@ fn another_agents_process_cannot_use_a_key() {
         "A's key signed nothing"
     );
 
-    // No root at all: nothing listed, nothing signed, audited.
+    // No root above this process (A's is still live beside it): nothing
+    // listed, nothing signed, audited.
     a.roots.lock().forget(&sb);
     let mut c = Client::connect(&a.sock);
-    assert!(c.names().is_empty(), "a process that is no agent's holds no keys");
-    assert_eq!(c.sign(&a_blob, b"steal"), None);
+    let names = c.names();
+    let signed = c.sign(&a_blob, b"steal");
+    let _ = a_proc.kill();
+    let _ = a_proc.wait();
+    assert!(names.is_empty(), "a process that is no agent's holds no keys: {names:?}");
+    assert_eq!(signed, None, "nor signs with a live agent's key");
     assert!(sign_rows(&v, NO_IDENTITY).iter().any(|(_, o)| o == "deny:no_identity"));
+}
+
+/// The child half of [`the_private_key_never_reaches_a_log`]: the whole
+/// passport-agent path (an import through the route, a listing, a
+/// signature, refusals) in a process of its own, so the parent reads
+/// everything it wrote. The key comes from the parent (a throwaway test
+/// key). Ignored unless `K2_PA_LOGKEY` is set.
+#[test]
+#[ignore = "run as a child of the_private_key_never_reaches_a_log"]
+fn child_runs_the_passport_path() {
+    let Some(pem) = std::env::var_os("K2_PA_LOGKEY") else { return };
+    let pem = pem.into_string().expect("utf8");
+    crate::test_support::with_temp_home(|| {
+        let _db = k2_core::db::scoped_for_test();
+        child_passport_path(&pem);
+    });
+}
+
+fn child_passport_path(pem: &str) {
+    let v = super::super::ensure_test_vault();
+    let a = agent(Tuning::default());
+    let w = ws();
+    let caller = crate::vault::actor::VaultCaller {
+        actor: Actor::Agent(k2_vault::AgentActor { workspace_id: w.clone(), session_id: Some("s".into()), shell: false, vault_manage: false }),
+        channel: crate::vault::actor::Channel::Plain,
+        session_id: Some("s".into()),
+    };
+    let b64 = {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
+    };
+    let body = serde_json::json!({ "name": "LOG_KEY", "valueB64": b64 }).to_string();
+    let r = crate::vault_sshkey_routes::handle(&v, crate::vault_sshkey_routes::IMPORT, &caller, body.as_bytes(), &HashMap::new());
+    println!("import answered {} {}", r.status, r.body);
+    assert!(r.status.starts_with("200"), "{}", r.body);
+    let again = crate::vault_sshkey_routes::handle(&v, crate::vault_sshkey_routes::IMPORT, &caller, body.as_bytes(), &HashMap::new());
+    println!("again answered {} {}", again.status, again.body);
+    let bad = serde_json::json!({ "name": "BAD", "valueB64": b64.replace('A', "B") }).to_string();
+    let r = crate::vault_sshkey_routes::handle(&v, crate::vault_sshkey_routes::IMPORT, &caller, bad.as_bytes(), &HashMap::new());
+    println!("bad answered {} {}", r.status, r.body);
+    a.roots.lock().note(session_root(&w, "s", me()));
+    let mut c = Client::connect(&a.sock);
+    let blob = c.blob("LOG_KEY");
+    assert!(c.sign(&blob, b"x").is_some());
+    assert_eq!(c.sign(b"junk", b"x"), None);
+    a.roots.lock().forget("s");
+    assert_eq!(Client::connect(&a.sock).sign(&blob, b"x"), None);
+    v.flush_rollups();
+    println!("audit {:?}", v.audit(&AuditQuery { limit: Some(5000), ..Default::default() }, &Actor::Owner).expect("audit"));
+    println!("K2PA-DONE|");
+}
+
+/// Bite 2's log half: the passport path's whole output (stdout, stderr:
+/// every log line the daemon code writes) holds no part of the key.
+#[test]
+fn the_private_key_never_reaches_a_log() {
+    let pem = testkeys::ed25519();
+    let o = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", "vault::passport_agent::tests::child_runs_the_passport_path", "--ignored", "--nocapture", "--test-threads=1"])
+        .env("K2_PA_LOGKEY", &pem)
+        .output()
+        .expect("run the child");
+    let all = format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+    assert!(o.status.success() && all.contains("K2PA-DONE|"), "the child failed: {all}");
+    let b64 = {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(pem.as_bytes())
+    };
+    let mut needles: Vec<String> = pem.lines().filter(|l| !l.starts_with("-----") && l.len() >= 16).map(String::from).collect();
+    needles.push(b64[..40].to_string());
+    needles.push(b64[b64.len() - 40..].to_string());
+    for n in &needles {
+        assert!(!all.contains(n.as_str()), "a piece of the private key is in the output: {n}");
+    }
 }
 
 /// The child half of [`a_child_process_is_its_sessions`]: list the keys at

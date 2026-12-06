@@ -1035,6 +1035,16 @@ fn confirm_password_set() {
         fresh,
         one,
         person(
+            "confirm-password set, a brand-new server: the password rules in words",
+            &["confirm-password", "set"],
+            vec![
+                ok(r#"{"setupForm":{"mayAnswer":true,"ownerLogins":[],"minPasswordLen":12,"passwordRulesText":"12 characters or more, with a number and a capital letter","passwordRules":{"minLen":12,"needsNumber":true,"needsUpper":true,"needsSymbol":false}}}"#),
+                ok(r#"{"ok":true,"ownerLoginCreated":"amy"}"#),
+            ],
+            b"amy\nSign-in-pw-12\nSign-in-pw-12\nnew-password-123\nnew-password-123\n",
+            0,
+        ),
+        person(
             "confirm-password set, a wrong sign-in password",
             &["confirm-password", "set"],
             vec![

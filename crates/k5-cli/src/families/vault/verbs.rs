@@ -479,7 +479,7 @@ enum SetupForm {
     /// the sign-in password's least length, and the seconds the password
     /// check stays locked (the shell's `print(m if isinstance(m,int) else
     /// "")`: the digits, or "").
-    Owners { logins: Vec<String>, min: String, lock: String },
+    Owners { logins: Vec<String>, min: String, lock: String, rules: String },
 }
 
 /// The texts of a JSON array (`[x for x in (… or []) if isinstance(x,str)]`).
@@ -520,7 +520,12 @@ fn setup_form(body: &[u8]) -> SetupForm {
         }
         return SetupForm::Deny(why);
     }
-    SetupForm::Owners { logins: str_list(field("ownerLogins")), min: int("minPasswordLen"), lock: int("lockoutSeconds") }
+    SetupForm::Owners {
+        logins: str_list(field("ownerLogins")),
+        min: int("minPasswordLen"),
+        lock: int("lockoutSeconds"),
+        rules: str_field(f, "passwordRulesText"),
+    }
 }
 
 /// `$(( (s + 59) / 60 ))`: whole minutes, rounded up (the shell's 64-bit
@@ -1191,13 +1196,19 @@ fn verb(ctx: &mut Ctx, sub: &str, rest: &[&str]) -> Result<Exit, Exit> {
             let line = |p: &str| String::from_utf8_lossy(prompt::ask(p).expose()).into_owned();
             let mut name = String::new();
             let own = match &form {
-                SetupForm::Owners { logins, min, .. } if logins.is_empty() => {
+                SetupForm::Owners { logins, min, rules, .. } if logins.is_empty() => {
                     out::stderr_line(NO_OWNER);
                     name = line("Username: ");
                     if name.is_empty() {
                         return Err(usage("usage: choose a username".into()));
                     }
-                    let minw = if min.is_empty() { String::new() } else { format!(" ({min}+ characters)") };
+                    let minw = if !rules.is_empty() {
+                        format!(" ({rules})")
+                    } else if !min.is_empty() {
+                        format!(" ({min}+ characters)")
+                    } else {
+                        String::new()
+                    };
                     let own = prompt::ask_hidden(&format!("Your sign-in password{minw}: "));
                     let own2 = prompt::ask_hidden("Your sign-in password, again: ");
                     if own.is_empty() || own != own2 {

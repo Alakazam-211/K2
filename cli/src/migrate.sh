@@ -1004,7 +1004,7 @@ print()' >&2
             # yours from the same answers.
             _vault_sock_call GET status
             [ "$_SC_STATUS" = "200" ] || _vault_fail "$_SC_STATUS" "$_SC_BODY"
-            local form fmode fwhy fcount flogins fmin flock
+            local form fmode fwhy fcount flogins fmin flock frules
             form="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys
 try:
     v=json.load(sys.stdin)
@@ -1022,13 +1022,15 @@ if f.get("mayAnswer") is False:
 l=[x for x in (f.get("ownerLogins") or []) if isinstance(x,str)]
 m=f.get("minPasswordLen")
 s=f.get("lockoutSeconds")
-print("ok"); print(""); print(len(l)); print(", ".join(l)); print(m if isinstance(m,int) else ""); print(s if isinstance(s,int) else "")' 2>/dev/null || echo old)"
+r=f.get("passwordRulesText")
+print("ok"); print(""); print(len(l)); print(", ".join(l)); print(m if isinstance(m,int) else ""); print(s if isinstance(s,int) else ""); print(r if isinstance(r,str) else "")' 2>/dev/null || echo old)"
             fmode="$(printf '%s\n' "$form" | sed -n 1p)"
             fwhy="$(printf '%s\n' "$form" | sed -n 2p)"
             fcount="$(printf '%s\n' "$form" | sed -n 3p)"
             flogins="$(printf '%s\n' "$form" | sed -n 4p)"
             fmin="$(printf '%s\n' "$form" | sed -n 5p)"
             flock="$(printf '%s\n' "$form" | sed -n 6p)"
+            frules="$(printf '%s\n' "$form" | sed -n 7p)"
             if [ "$fmode" = "deny" ]; then
                 echo "$fwhy" >&2
                 exit 3
@@ -1040,7 +1042,11 @@ print("ok"); print(""); print(len(l)); print(", ".join(l)); print(m if isinstanc
             # Who you are first (Username and your sign-in password), then
             # the new vault password: the order of the form in the app.
             local p1="" p2="" own="" own2="" name="" pb="" code="" minw=""
-            [ -z "$fmin" ] || minw=" ($fmin+ characters)"
+            if [ -n "$frules" ]; then
+                minw=" ($frules)"
+            elif [ -n "$fmin" ]; then
+                minw=" ($fmin+ characters)"
+            fi
             if [ "$fmode" = "ok" ] && [ "$fcount" = "0" ]; then
                 echo "No one owns this server yet. The username and password below make you its Owner. You'll use them to sign in." >&2
                 printf '%s' 'Username: ' >&2

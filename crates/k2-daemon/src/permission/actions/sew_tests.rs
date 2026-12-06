@@ -100,7 +100,7 @@ fn the_owner_allows_and_the_link_goes_to_them_never_to_the_agent() {
     // Through the tunnel (Connect, a phone): refused, nothing minted, still open.
     let (s, a) = local("tunnel", || answer_as("owner", &ws, &card, json!({ "answer": "Allow" })));
     assert_eq!((s.as_str(), &a["error"]["code"]), ("403 Forbidden", &json!("loopback_only")), "{a}");
-    assert!(a["error"]["hint"].as_str().unwrap().starts_with("Open this from K2 on the server's own computer"), "{a}");
+    assert!(a["error"]["hint"].as_str().unwrap().starts_with(&format!("Open this from {PRODUCT_NAME} on the server's own computer")), "{a}");
     assert!(a.get("forYou").is_none(), "{a}");
     assert!(row(&id).is_answerable(), "the request stays open");
 
@@ -208,7 +208,7 @@ fn a_manage_sew_agent_asks_and_the_owner_rolls_back_with_k2s_words() {
     assert_eq!(row(&id).state, RequestState::Approved);
     assert_eq!(RAN.with(|c| c.borrow().clone()), vec!["20261028T230805Z".to_string()]);
     let turn = last_turn(&ws);
-    assert!(turn.contains("rolling back to 0.3.1") && turn.contains("K2 backs it up first"), "{turn}");
+    assert!(turn.contains("rolling back to 0.3.1") && turn.contains(&format!("{PRODUCT_NAME} backs it up first")), "{turn}");
 }
 
 #[test]

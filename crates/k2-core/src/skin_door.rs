@@ -1758,10 +1758,12 @@ mod tests {
 
     #[test]
     fn is_front_door_host_skin_prefix_and_nested_caddy_target() {
-        assert!(is_front_door_host("skin.dharma.k2.dev"));
-        assert!(is_front_door_host("Skin.DHARMA.k2.dev:443"));
-        assert!(!is_front_door_host("dharma.k2.dev"));
-        assert!(!is_front_door_host("agents.dharma.k2.dev"));
+        // Hosts under this build's box zone (k2.dev in brand k2).
+        let h = |s: &str| s.replace(".k2.dev", crate::hosts::ZONE_SUFFIX);
+        assert!(is_front_door_host(&h("skin.dharma.k2.dev")));
+        assert!(is_front_door_host(&h("Skin.DHARMA.k2.dev:443")));
+        assert!(!is_front_door_host(&h("dharma.k2.dev")));
+        assert!(!is_front_door_host(&h("agents.dharma.k2.dev")));
 
         let prev = crate::tunnel::subdomains::current();
         let mut targets = std::collections::HashMap::new();
@@ -1771,10 +1773,10 @@ mod tests {
             targets,
         });
         assert!(
-            is_front_door_host("agents.dharma.k2.dev"),
+            is_front_door_host(&h("agents.dharma.k2.dev")),
             "nested label targeting Caddy loopback is the front door"
         );
-        assert!(!is_front_door_host("dharma.k2.dev"), "kingdom host is not");
+        assert!(!is_front_door_host(&h("dharma.k2.dev")), "kingdom host is not");
 
         let mut spa = std::collections::HashMap::new();
         spa.insert("globex".into(), "127.0.0.1:3847".into());
@@ -1783,7 +1785,7 @@ mod tests {
             targets: spa,
         });
         assert!(
-            !is_front_door_host("globex.initech.k2.dev"),
+            !is_front_door_host(&h("globex.initech.k2.dev")),
             "nested label targeting the SPA is not the Caddy front door"
         );
         crate::tunnel::subdomains::store((*prev).clone());

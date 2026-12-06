@@ -600,8 +600,10 @@ mod tests {
             let kp = load_or_generate_keypair().expect("keypair");
             let cert = self_sign("cfed", &kp).expect("self-signed cert");
             let sans = crate::tunnel::cert_broker::cert_dns_sans(&cert);
-            assert!(sans.contains(&"cfed.k2.dev".to_string()), "sans: {sans:?}");
-            assert!(sans.contains(&"*.cfed.k2.dev".to_string()), "sans: {sans:?}");
+            // Under this build's box zone (k2.dev in brand k2).
+            let z = crate::hosts::ZONE;
+            assert!(sans.contains(&format!("cfed.{z}")), "sans: {sans:?}");
+            assert!(sans.contains(&format!("*.cfed.{z}")), "sans: {sans:?}");
             assert!(
                 crate::tunnel::cert_broker::cert_covers(&cert, &sans_for("cfed")),
                 "a cert must cover its own subdomain"
@@ -625,7 +627,7 @@ mod tests {
             // Case-insensitive: required names match regardless of case.
             assert!(crate::tunnel::cert_broker::cert_covers(
                 &cert,
-                &["CFED.k2.dev".to_string()]
+                &[format!("CFED.{}", crate::hosts::ZONE)]
             ));
         });
     }
@@ -646,13 +648,16 @@ mod tests {
             // bytes rather than re-parsing to avoid pulling rcgen's
             // `x509-parser` feature in just for a test.
             let der = decode_pem_body(&pem);
+            // Under this build's box zone (k2.dev in brand k2).
+            let apex = format!("myserver.{}", crate::hosts::ZONE);
+            let wild = format!("*.{apex}");
             assert!(
-                contains_ascii(&der, b"myserver.k2.dev"),
-                "apex SAN `myserver.k2.dev` not encoded in CSR DER"
+                contains_ascii(&der, apex.as_bytes()),
+                "apex SAN `{apex}` not encoded in CSR DER"
             );
             assert!(
-                contains_ascii(&der, b"*.myserver.k2.dev"),
-                "wildcard SAN `*.myserver.k2.dev` not encoded in CSR DER"
+                contains_ascii(&der, wild.as_bytes()),
+                "wildcard SAN `{wild}` not encoded in CSR DER"
             );
         });
     }

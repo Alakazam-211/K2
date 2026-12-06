@@ -1063,7 +1063,7 @@ mod tests {
                 &registered_frpc("afs"),
             )
             .expect_err("switch without a readable token");
-            assert!(err.contains("could not be read from the K2 vault"), "{err}");
+            assert!(err.contains(&format!("could not be read from the {} vault", crate::brand::PRODUCT_NAME)), "{err}");
 
             assert_eq!(connector::spawn_generation(), gen, "frpc must not be restarted");
             assert!(connector::proxy_registered(), "the live frpc stays registered");
@@ -1220,7 +1220,7 @@ mod tests {
             )
             .expect_err("an unreadable vault refuses the switch");
             assert!(
-                err.contains("could not be read from the K2 vault") && err.contains("nothing was"),
+                err.contains(&format!("could not be read from the {} vault", crate::brand::PRODUCT_NAME)) && err.contains("nothing was"),
                 "{err}"
             );
             assert_eq!(vault.stored().as_deref(), Some("tok-afs"), "the vault token is untouched");

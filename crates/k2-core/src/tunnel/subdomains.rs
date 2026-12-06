@@ -1037,6 +1037,14 @@ fn truncate(s: &str, max: usize) -> String {
 mod tests {
     use super::*;
 
+    /// A host written in brand k2's zone, under this build's box zone (a
+    /// fresh box of this brand: `.k2.dev` in brand k2, `.k5.dev` in k5);
+    /// `.K2.dev` keeps its capital.
+    fn h(host: &str) -> String {
+        let z = crate::hosts::ZONE_SUFFIX;
+        host.replace(".k2.dev", z).replace(".K2.dev", &format!(".K{}", &z[2..]))
+    }
+
     fn row(label: &str, target: Option<&str>, primary: bool) -> SubdomainRow {
         SubdomainRow {
             label: label.to_string(),
@@ -1052,10 +1060,10 @@ mod tests {
             "alice",
             vec![row("alice", None, true), row("jim", Some("127.0.0.1:40000"), false)],
         );
-        assert_eq!(map.nested_label("JIM.alice.k2.dev:443").as_deref(), Some("jim"));
-        assert_eq!(map.nested_label("alice.k2.dev"), None, "primary is never an App");
-        assert_eq!(map.nested_label("nope.alice.k2.dev"), None, "unknown label");
-        assert_eq!(map.nested_label("jim.other.k2.dev"), None);
+        assert_eq!(map.nested_label(&h("JIM.alice.k2.dev:443")).as_deref(), Some("jim"));
+        assert_eq!(map.nested_label(&h("alice.k2.dev")), None, "primary is never an App");
+        assert_eq!(map.nested_label(&h("nope.alice.k2.dev")), None, "unknown label");
+        assert_eq!(map.nested_label(&h("jim.other.k2.dev")), None);
     }
 
     #[test]
@@ -1105,7 +1113,7 @@ mod tests {
         // A nested label with no configured target → rejected, NOT daemon
         // (an unprovisioned nested host is not the primary tunnel).
         assert_eq!(
-            map.route_for_host("ghost.alice.k2.dev"),
+            map.route_for_host(&h("ghost.alice.k2.dev")),
             Route::UnknownNested
         );
     }
@@ -1126,7 +1134,7 @@ mod tests {
         assert!(!map.targets.contains_key("nolist"));
         // A targetless nested host falls through to UnknownNested (it IS a
         // nested host, just unprovisioned).
-        assert_eq!(map.route_for_host("nolist.alice.k2.dev"), Route::UnknownNested);
+        assert_eq!(map.route_for_host(&h("nolist.alice.k2.dev")), Route::UnknownNested);
     }
 
     #[test]
@@ -1167,7 +1175,7 @@ mod tests {
         assert_eq!(map.primary, "alice");
         // Lookup is case-insensitive because both store + query lowercase.
         assert_eq!(
-            map.route_for_host("Staging.Alice.K2.dev"),
+            map.route_for_host(&h("Staging.Alice.K2.dev")),
             Route::Internal("localhost:3000".to_string())
         );
     }
@@ -1182,10 +1190,10 @@ mod tests {
         let map = SubdomainMap::from_rows("alice", parsed.subdomains);
         assert_eq!(map.targets.len(), 1);
         assert_eq!(
-            map.route_for_host("staging.alice.k2.dev"),
+            map.route_for_host(&h("staging.alice.k2.dev")),
             Route::Internal("localhost:3000".to_string())
         );
-        assert_eq!(map.route_for_host("alice.k2.dev"), Route::Daemon);
+        assert_eq!(map.route_for_host(&h("alice.k2.dev")), Route::Daemon);
     }
 
     #[test]
@@ -1304,7 +1312,7 @@ mod tests {
             "must send bearer token:\n{req}"
         );
         assert_eq!(
-            map.route_for_host("staging.alice.k2.dev"),
+            map.route_for_host(&h("staging.alice.k2.dev")),
             Route::Internal("localhost:3000".to_string())
         );
     }
@@ -1361,11 +1369,11 @@ mod tests {
             "re-storing an identical map must NOT report a change"
         );
         let loaded = current();
-        assert_eq!(loaded.route_for_host("staging.alice.k2.dev"), Route::Internal("localhost:3000".to_string()));
+        assert_eq!(loaded.route_for_host(&h("staging.alice.k2.dev")), Route::Internal("localhost:3000".to_string()));
         // Reset to empty so we don't bleed into other tests in this binary
         // (the reset itself is a change — the map goes sentinel → empty).
         assert!(swap_and_changed(SubdomainMap::default()));
-        assert_eq!(current().route_for_host("staging.alice.k2.dev"), Route::Daemon);
+        assert_eq!(current().route_for_host(&h("staging.alice.k2.dev")), Route::Daemon);
     }
 
     /// `refresh_once` = fetch + store + report: the first landing of a map
@@ -1400,7 +1408,7 @@ mod tests {
         let _g = crate::themes::HOME_LOCK.lock();
         // refresh_once persists the landed map under ~/.k2 (stage H): a
         // temp HOME keeps the test off the real one.
-        let home = crate::test_env::TempHome::new();
+        let _home = crate::test_env::TempHome::new();
         let cp = crate::test_env::EnvVar::set(CONTROL_PLANE_BASE_ENV, format!("http://127.0.0.1:{port}"));
 
         // Known baseline: empty cache (result intentionally ignored — the
@@ -1411,7 +1419,7 @@ mod tests {
         let first = refresh_once("alice", "tok_refresh");
         let second = refresh_once("alice", "tok_refresh");
         let persisted: SubdomainMap = serde_json::from_slice(
-            &std::fs::read(crate::paths::k2_home_in(home.path()).join("tunnel-routes.json"))
+            &std::fs::read(crate::paths::k2_home().join("tunnel-routes.json"))
                 .expect("refresh must persist the landed map"),
         )
         .expect("persisted map parses");
@@ -1426,7 +1434,7 @@ mod tests {
         assert_eq!(first.expect("first refresh must succeed"), (1, true), "empty → 1 target is a change");
         assert_eq!(second.expect("second refresh must succeed"), (1, false), "identical re-fetch must be unchanged");
         assert_eq!(
-            current().route_for_host("refr.alice.k2.dev"),
+            current().route_for_host(&h("refr.alice.k2.dev")),
             Route::Internal("localhost:4100".to_string())
         );
         // Reset so we don't bleed into other tests in this binary.
@@ -1485,7 +1493,7 @@ mod tests {
         let acct = acct.expect("fetch_account");
         assert_eq!(acct.tier.as_deref(), Some("pro"));
         assert_eq!(
-            acct.map.route_for_host("staging.alice.k2.dev"),
+            acct.map.route_for_host(&h("staging.alice.k2.dev")),
             Route::Internal("localhost:3000".to_string())
         );
     }
@@ -1600,7 +1608,7 @@ mod tests {
         let err = create_subdomain("tok", "web", "127.0.0.1:1").expect_err("403");
         drop(cp);
         assert!(err.contains("pro_required"), "got: {err}");
-        assert!(err.contains("k2.dev/dashboard"), "got: {err}");
+        assert!(err.contains(&crate::hosts::dashboard_link(" (", ")")), "got: {err}");
     }
 
     /// Stage H: boot loads the persisted map only for the subdomain the
@@ -1621,13 +1629,13 @@ mod tests {
         });
         assert_eq!(load_persisted("other"), None, "another primary is ignored");
         assert_eq!(
-            current().route_for_host("app.alice.k2.dev"),
+            current().route_for_host(&h("app.alice.k2.dev")),
             Route::Daemon,
             "nothing loaded yet: no primary known → daemon"
         );
         assert_eq!(load_persisted("Alice"), Some(1));
         assert_eq!(
-            current().route_for_host("app.alice.k2.dev"),
+            current().route_for_host(&h("app.alice.k2.dev")),
             Route::Internal("localhost:4321".to_string())
         );
 

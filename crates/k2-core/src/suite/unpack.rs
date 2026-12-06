@@ -288,7 +288,7 @@ mod capped_tests {
         let mut c = Capped { inner: io::repeat(0).take(10_000), left: 100 };
         let mut out = Vec::new();
         let e = c.read_to_end(&mut out).expect_err("past the cap");
-        assert!(e.to_string().contains("more than K2 accepts"), "{e}");
+        assert!(e.to_string().contains(&format!("more than {} accepts", crate::brand::PRODUCT_NAME)), "{e}");
         assert_eq!(out.len(), 100, "read up to the cap, not past it");
         let mut ok = Capped { inner: io::repeat(0).take(100), left: 100 };
         let mut out = Vec::new();

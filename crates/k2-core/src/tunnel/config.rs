@@ -899,7 +899,8 @@ mod tests {
         let mut cfg = TunnelConfig::default();
         assert_eq!(cfg.public_url(), None, "no subdomain -> no predicted URL");
         cfg.subdomain = "myserver".to_string();
-        assert_eq!(cfg.public_url().unwrap(), "https://myserver.k2.dev");
+        // The built name, under this build's box zone (k2.dev in brand k2).
+        assert_eq!(cfg.public_url().unwrap(), format!("https://myserver{}", crate::hosts::ZONE_SUFFIX));
     }
 
     #[test]
@@ -1413,7 +1414,7 @@ mod tests {
             vault.set_fail_reads(true);
             let err = perform_release_mode(ReleaseMode::ForgetLocal)
                 .expect_err("a release without a readable token must refuse");
-            assert!(err.contains("could not be read from the K2 vault"), "{err}");
+            assert!(err.contains(&format!("could not be read from the {} vault", crate::brand::PRODUCT_NAME)), "{err}");
             assert_eq!(vault.stored().as_deref(), Some("tok_kept"), "nothing released");
             assert!(config_path().exists(), "tunnel.json kept");
 

@@ -538,7 +538,7 @@ fn status_reports_live_relay_after_failover_rotation() {
                 // Only the relay changed — the public identity of the
                 // tunnel is untouched by a rotation.
                 assert!(now.running, "rotation must not read as a stop");
-                assert_eq!(now.public_url.as_deref(), Some("https://myserver.k2.dev"));
+                assert_eq!(now.public_url, Some(format!("https://myserver{}", crate::hosts::ZONE_SUFFIX)));
                 assert_eq!(now.subdomain.as_deref(), Some("myserver"));
                 break;
             }
@@ -2464,14 +2464,16 @@ fn status_shows_the_names_with_and_without_a_list() {
         seed_two_relays();
         let cfg = config::load().expect("load");
 
-        // No list: the built name.
+        // No list: the built name, under this build's box zone (k2.dev in
+        // brand k2).
+        let built = format!("myserver{}", crate::hosts::ZONE_SUFFIX);
         let st = start(None, 57839, &FrpcBinary::Explicit(true_bin())).expect("start");
-        assert_eq!(st.public_url.as_deref(), Some("https://myserver.k2.dev"));
-        assert_eq!(st.names, vec!["myserver.k2.dev".to_string()]);
+        assert_eq!(st.public_url, Some(format!("https://{built}")));
+        assert_eq!(st.names, vec![built.clone()]);
         assert_eq!(st.names_mode, "off");
         assert_eq!(st.primary_zone, None);
         let v = serde_json::to_value(status()).expect("status JSON");
-        assert_eq!(v["names"], serde_json::json!(["myserver.k2.dev"]), "{v}");
+        assert_eq!(v["names"], serde_json::json!([built]), "{v}");
         assert_eq!(v["names_mode"], "off", "{v}");
         assert!(v["primary_zone"].is_null() && v.get("primary_zone").is_some(), "null with no list: {v}");
         stop("test").expect("stop");

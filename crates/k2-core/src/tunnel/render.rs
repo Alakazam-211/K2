@@ -516,7 +516,7 @@ mod tests {
                 match confirmed {
                     Some("myserver") => {
                         let v = voice.expect("a confirmed label");
-                        assert!(v.contains("name = \"k2voice-myserver\"") && v.contains("turn.myserver.k2.dev"), "{v}");
+                        assert!(v.contains("name = \"k2voice-myserver\"") && v.contains(&format!("turn.{}", crate::hosts::box_host("myserver"))), "{v}");
                     }
                     _ => assert_eq!(voice, None, "the requested name never reaches the voice lane"),
                 }
@@ -617,7 +617,7 @@ mod tests {
             assert!(with_custom.contains("name = \"k2-custom-myserver\""), "{requested:?}\n{with_custom}");
             let voice = render_voice_frpc_toml(&cfg, &relay).expect("a confirmed label");
             assert!(voice.contains("name = \"k2voice-myserver\""), "{requested:?}\n{voice}");
-            assert!(voice.contains("customDomains = [\"turn.myserver.k2.dev\"]"), "{voice}");
+            assert!(voice.contains(&format!("customDomains = [\"turn.{}\"]", crate::hosts::box_host("myserver"))), "{voice}");
             assert_eq!(voice, render_voice_frpc_toml(&sample(), &relay).unwrap(), "the request never reaches the voice lane: {requested:?}");
         }
     }
@@ -750,6 +750,9 @@ mod tests {
         let relay = RelayEndpoint { host: "relay.k2.dev".to_string(), port: 7000 };
         let toml = render_voice_frpc_toml(&cfg, &relay).expect("a label renders");
         let body: Vec<&str> = toml.lines().filter(|l| !l.starts_with('#') && !l.is_empty()).collect();
+        // The TURN host built from the label, under this build's box zone
+        // (k2.dev in brand k2).
+        let turn_line = format!("customDomains = [\"turn.{}\"]", crate::hosts::box_host("myserver"));
         assert_eq!(
             body,
             vec![
@@ -762,7 +765,7 @@ mod tests {
                 "[[proxies]]",
                 "name = \"k2voice-myserver\"",
                 "type = \"https\"",
-                "customDomains = [\"turn.myserver.k2.dev\"]",
+                turn_line.as_str(),
                 "localIP = \"127.0.0.1\"",
                 "localPort = 5349",
                 "transport.proxyProtocolVersion = \"v2\"",

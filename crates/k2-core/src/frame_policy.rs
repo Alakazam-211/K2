@@ -482,7 +482,7 @@ mod tests {
             ("tauri://localhost", "only https:// origins (http:// only for localhost)"),
             ("http://partner.example", "http:// is only for localhost or 127.0.0.1 (dev); use https://"),
             ("http://tauri.localhost", "http:// is only for localhost or 127.0.0.1 (dev); use https://"),
-            ("https://tauri.localhost", "K2's own windows are already allowed"),
+            ("https://tauri.localhost", concat!(product_name!(), "'s own windows are already allowed")),
             ("https://a.example/path", "an origin has no path, query or fragment"),
             ("https://a.example?x=1", "an origin has no path, query or fragment"),
             ("https://a.example#f", "an origin has no path, query or fragment"),

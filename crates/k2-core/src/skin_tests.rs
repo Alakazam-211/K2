@@ -61,7 +61,7 @@ fn reserved_nested_label_skin_is_loud() {
     );
     assert_eq!(
         err,
-        "reserved_label: 'skin' is reserved. Pick another nested label for your UI (k2 study apps; leftover: k2 study skins).",
+        format!("reserved_label: 'skin' is reserved. Pick another nested label for your UI ({c} study apps; leftover: {c} study skins).", c = crate::brand::CLI_NAME),
         "skin text is unchanged"
     );
     assert!(!is_grandfathered_reserved_label("skin"), "skin stays strict");
@@ -85,12 +85,12 @@ fn reserved_nested_labels_meet_and_chat_are_loud() {
     let meet = reserved_nested_label_error(" MEET ");
     assert_eq!(
         meet,
-        "reserved_label: 'meet' is reserved for K2 Meet (meet.<box>.k2.dev). Pick another nested label."
+        format!("reserved_label: 'meet' is reserved for {} Meet (meet.<box>.k2.dev). Pick another nested label.", crate::brand::PRODUCT_NAME)
     );
     let chat = reserved_nested_label_error("Chat");
     assert_eq!(
         chat,
-        "reserved_label: 'chat' is reserved for K2 chat (chat.<box>.k2.dev). Pick another nested label."
+        format!("reserved_label: 'chat' is reserved for {} chat (chat.<box>.k2.dev). Pick another nested label.", crate::brand::PRODUCT_NAME)
     );
     assert!(is_grandfathered_reserved_label("meet"));
     assert!(is_grandfathered_reserved_label(" Chat "));
@@ -108,7 +108,7 @@ fn reserved_nested_label_mail_is_loud_and_grandfathered() {
     }
     assert_eq!(
         reserved_nested_label_error(" Mail "),
-        "reserved_label: 'mail' is reserved for K2 webmail (mail.<box>.k2.dev). Pick another nested label."
+        format!("reserved_label: 'mail' is reserved for {} webmail (mail.<box>.k2.dev). Pick another nested label.", crate::brand::PRODUCT_NAME)
     );
     assert!(is_grandfathered_reserved_label("mail"));
 }
@@ -1702,7 +1702,7 @@ fn step6_adds_ties_and_invites_to_a_v5_file() {
         let err = open_db(&path).expect_err("newer schema must refuse");
         assert_eq!(
             err,
-            "skin.db schema version 9 is newer than this K2 understands (8). Refusing to open it: update K2, or restore the skin.db backup taken before the downgrade."
+            format!("skin.db schema version 9 is newer than this {p} understands (8). Refusing to open it: update {p}, or restore the skin.db backup taken before the downgrade.", p = crate::brand::PRODUCT_NAME)
         );
         let conn = Connection::open(&path).unwrap();
         conn.execute_batch("PRAGMA user_version = 8;").unwrap();
@@ -4903,7 +4903,7 @@ fn assign_login_role_moves_an_app_only_rooms_grant_to_the_role() {
         create_role("wide", &one_room_policy(&room, &[CAP_THREAD_READ])).unwrap();
         create_grant(&app_write(&zz.id, APP_B, None, Some(&rooms_json(&[room.clone()])))).unwrap();
         let err = assign_login_role("zz-rtest", "wide").unwrap_err();
-        assert!(err.contains("k2 app grant role"), "{err}");
+        assert!(err.contains(&format!("{} app grant role", crate::brand::CLI_NAME)), "{err}");
         let stored = list_grants().unwrap().into_iter().find(|x| x.id == g.id).unwrap();
         assert_eq!(stored.role_id, list_roles().unwrap().into_iter().find(|r| r.name == "rtest-files").map(|r| r.id));
 

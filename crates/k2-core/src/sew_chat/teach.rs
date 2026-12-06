@@ -293,6 +293,12 @@ pub fn refresh_for_path(project_path: &str) {
 mod tests {
     use super::*;
 
+    /// A command line as brand k2 spells it, in this build's command name
+    /// (the skill and the tooling line are built with `cli_name!()`).
+    fn ours(k2_text: &str) -> String {
+        k2_text.replace("k2 ", &format!("{} ", crate::brand::CLI_NAME))
+    }
+
     const ALL: [ChatGates; 8] = {
         let mut a = [ChatGates { sew_on: false, has_access: false, manage: false }; 8];
         let mut i = 0;
@@ -319,19 +325,19 @@ mod tests {
             let body = body.unwrap_or_default();
             let line = line.unwrap_or_default();
             assert_eq!(body.contains("## Use chat"), chat, "{g:?}");
-            assert_eq!(body.contains("k2 chat send hearth/general"), chat, "{g:?}");
-            assert_eq!(line.contains("`k2 chat` is chat inside Spaces"), chat, "{g:?}");
+            assert_eq!(body.contains(&ours("k2 chat send hearth/general")), chat, "{g:?}");
+            assert_eq!(line.contains(&ours("`k2 chat` is chat inside Spaces")), chat, "{g:?}");
             // S31: the delivery verbs ride the use block; the admin view rides hostchat.
-            assert_eq!(body.contains("k2 chat unread") && body.contains("k2 chat follow"), chat, "{g:?}");
-            assert_eq!(body.contains("k2 chat prefs"), chat, "{g:?}");
+            assert_eq!(body.contains(&ours("k2 chat unread")) && body.contains(&ours("k2 chat follow")), chat, "{g:?}");
+            assert_eq!(body.contains(&ours("k2 chat prefs")), chat, "{g:?}");
             assert_eq!(line.contains("typed into your terminal"), chat, "{g:?}");
-            assert_eq!(body.contains("k2 hostchat deliveries"), host, "{g:?}");
+            assert_eq!(body.contains(&ours("k2 hostchat deliveries")), host, "{g:?}");
             assert_eq!(body.contains("access grant"), manage, "{g:?}: access grant only with Manage Sew + Sew on");
-            assert_eq!(body.contains("k2 chat ban"), manage, "{g:?}");
+            assert_eq!(body.contains(&ours("k2 chat ban")), manage, "{g:?}");
             assert_eq!(body.contains("space create"), manage, "{g:?}");
             assert_eq!(line.contains("manage Spaces"), manage, "{g:?}");
-            assert_eq!(body.contains("k2 hostchat status"), host, "{g:?}");
-            assert_eq!(line.contains("`k2 hostchat`"), host, "{g:?}");
+            assert_eq!(body.contains(&ours("k2 hostchat status")), host, "{g:?}");
+            assert_eq!(line.contains(&ours("`k2 hostchat`")), host, "{g:?}");
             if !chat && !manage && !host {
                 assert!(body.is_empty() && line.is_empty(), "{g:?}: nothing at all");
             }
@@ -401,12 +407,12 @@ mod tests {
         let user = ChatGates { sew_on: true, has_access: true, manage: false };
         ensure_chat_skill(&dot, user).unwrap();
         let first = std::fs::read_to_string(&path).unwrap();
-        assert!(first.contains("## Use chat") && !first.contains("k2 hostchat status"), "{first}");
+        assert!(first.contains("## Use chat") && !first.contains(&ours("k2 hostchat status")), "{first}");
         assert!(first.contains("k2_skill: k2-chat"));
         // Manage Sew turned on: the managed region grows.
         ensure_chat_skill(&dot, ChatGates { manage: true, ..user }).unwrap();
         let managed = std::fs::read_to_string(&path).unwrap();
-        assert!(managed.contains("access grant") && managed.contains("k2 hostchat status"), "{managed}");
+        assert!(managed.contains("access grant") && managed.contains(&ours("k2 hostchat status")), "{managed}");
         // A person's notes below the line survive a refresh.
         std::fs::write(&path, format!("{managed}my own note\n")).unwrap();
         ensure_chat_skill(&dot, user).unwrap();

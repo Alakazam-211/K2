@@ -284,7 +284,7 @@ mod tests {
             ("DELETE", "/subdomains/a b", None),
         ] {
             let e = check_allowed(m, ep, body).expect_err(&format!("{m} {ep} must be refused"));
-            assert!(e.contains("not an allowed K2 Connect request"), "{m} {ep}: {e}");
+            assert!(e.contains(&format!("not an allowed {} request", crate::brand::LOGIN_NAME)), "{m} {ep}: {e}");
         }
         assert!(check_allowed("GET", "/subdomains", Some("{}")).is_err(), "GET takes no body");
         assert!(check_allowed("POST", "/subdomains", Some("not json")).is_err(), "body must be JSON");

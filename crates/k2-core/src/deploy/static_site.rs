@@ -356,7 +356,7 @@ mod tests {
         assert!(check_header("content-security-policy", "default-src 'self'").is_ok());
         assert_eq!(canonical_header("referrer-policy"), Some("Referrer-Policy"));
         let e = check_header("X-Frame-Options", "DENY").unwrap_err();
-        assert!(e.contains("isn't one K2 lets an App set"), "{e}");
+        assert!(e.contains(&format!("isn't one {} lets an App set", crate::brand::PRODUCT_NAME)), "{e}");
         let e = check_header("Content-Security-Policy", "default-src 'self'; frame-ancestors *").unwrap_err();
         assert!(e.contains("frame-ancestors"), "{e}");
         assert!(check_header("Referrer-Policy", "no-referrer\r\nSet-Cookie: x=1").is_err(), "one line only");

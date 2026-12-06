@@ -2482,9 +2482,9 @@ mod tests {
             assert_eq!(status_for(&legacy_file).relay_default.as_deref(), Some("legacy"));
             assert_eq!(status_for(&legacy_file).relay_default_set_by.as_deref(), Some("tunnel.json"));
             assert_eq!(status_for(&cfg_with(OLD, vec![])).relay_default_set_by, None);
+            // The brand's home (`~/.k5` for a fresh brand-k5 box).
             assert!(
-                std::path::Path::new(&status_for(&legacy_file).config_file)
-                    .ends_with(std::path::Path::new(".k2").join("tunnel.json")),
+                std::path::Path::new(&status_for(&legacy_file).config_file) == crate::paths::k2_home().join("tunnel.json"),
                 "{}",
                 status_for(&legacy_file).config_file
             );

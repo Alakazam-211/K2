@@ -1744,7 +1744,9 @@ mod tests {
         let on = identity_header_in(Mode::On, Some(&partner_box()), "acme");
         assert_eq!(on, "acme.partner.example", "on: the list's primary");
         assert_ne!(on, built, "never the built name while a list is held");
-        assert_eq!(identity_header_in(Mode::On, Some(&k2_box()), "acme"), built, "a k2.dev primary");
+        // A held list with a k2.dev primary (a server that keeps its k2.dev
+        // name): that name, in every brand (the built name in brand k2).
+        assert_eq!(identity_header_in(Mode::On, Some(&k2_box()), "acme"), "acme.k2.dev", "a k2.dev primary");
     }
 
     #[test]
@@ -1824,13 +1826,15 @@ mod tests {
 
     #[test]
     fn the_seam_builds_the_old_name_when_off_or_without_a_list() {
+        // The built name: under this build's box zone (k2.dev in brand k2).
+        let built = crate::hosts::box_host("acme");
         for mode in [Mode::Off, Mode::Shadow, Mode::On] {
-            assert_eq!(primary_host_in(mode, None, "acme"), "acme.k2.dev", "{mode:?}");
-            assert_eq!(hosts_in(mode, None, "acme"), vec!["acme.k2.dev"], "{mode:?}");
+            assert_eq!(primary_host_in(mode, None, "acme"), built, "{mode:?}");
+            assert_eq!(hosts_in(mode, None, "acme"), vec![built.clone()], "{mode:?}");
         }
         let p = partner_box();
-        assert_eq!(primary_host_in(Mode::Off, Some(&p), "acme"), "acme.k2.dev");
-        assert_eq!(hosts_in(Mode::Off, Some(&p), "acme"), vec!["acme.k2.dev"]);
+        assert_eq!(primary_host_in(Mode::Off, Some(&p), "acme"), built);
+        assert_eq!(hosts_in(Mode::Off, Some(&p), "acme"), vec![built.clone()]);
         // Byte for byte what box_host builds, odd labels included.
         for label in ["", "Acme", " acme ", "acme.k2.dev"] {
             assert_eq!(primary_host_in(Mode::Off, None, label), crate::hosts::box_host(label));

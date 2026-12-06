@@ -124,6 +124,10 @@ fn the_lane_follows_the_tunnel_restarts_at_once_and_stops_with_it() {
         assert!(HEARD.load(Ordering::SeqCst) > heard_before, "the listener heard `up`");
 
         let toml = std::fs::read_to_string(voice_config_path()).expect("frpc-voice.toml");
+        // The TURN host built from the label, under this build's box zone
+        // (k2.dev in brand k2).
+        let turn = format!("turn.{}", crate::hosts::box_host("myserver"));
+        let turn_line = format!("customDomains = [\"{turn}\"]");
         for want in [
             "serverAddr = \"9.9.9.9\"",
             "serverPort = 7009",
@@ -131,7 +135,7 @@ fn the_lane_follows_the_tunnel_restarts_at_once_and_stops_with_it() {
             "device_id = \"dev-1\"",
             "role = \"voice\"",
             "name = \"k2voice-myserver\"",
-            "customDomains = [\"turn.myserver.k2.dev\"]",
+            turn_line.as_str(),
             "localPort = 5349",
             "transport.proxyProtocolVersion = \"v2\"",
         ] {
@@ -149,7 +153,7 @@ fn the_lane_follows_the_tunnel_restarts_at_once_and_stops_with_it() {
         let st = status();
         assert_eq!(st.state, "up");
         assert_eq!(st.proxy_name.as_deref(), Some("k2voice-myserver"));
-        assert_eq!(st.turn_host.as_deref(), Some("turn.myserver.k2.dev"));
+        assert_eq!(st.turn_host.as_deref(), Some(turn.as_str()));
         assert_eq!((st.server_addr.as_deref(), st.server_port), (Some("9.9.9.9"), Some(7009)));
         let log = std::fs::read_to_string(voice_log_path()).expect("frpc-voice.log");
         assert!(log.contains("[k2voice-myserver] start proxy success"), "{log}");
@@ -250,7 +254,7 @@ fn by_default_the_main_frpc_keeps_its_name_and_the_voice_lane_gets_the_confirmed
         set_source(confirms_myserver);
         wait_until("voice up on the confirmed label", 10, is_up);
         let voice = std::fs::read_to_string(voice_config_path()).expect("frpc-voice.toml");
-        assert!(voice.contains("name = \"k2voice-myserver\"") && voice.contains("turn.myserver.k2.dev"), "{voice}");
+        assert!(voice.contains("name = \"k2voice-myserver\"") && voice.contains(&format!("turn.{}", crate::hosts::box_host("myserver"))), "{voice}");
         assert_eq!(status().proxy_name.as_deref(), Some("k2voice-myserver"));
         assert_eq!(std::fs::read_to_string(connector::frpc_config_path()).expect("frpc.toml"), rendered_before, "the main config never changed");
         connector::stop("test").expect("stop");
@@ -290,7 +294,7 @@ fn both_frpcs_are_named_from_the_confirmed_label_and_none_means_no_proxy() {
         arm().expect("arm");
         wait_until("voice up", 10, is_up);
         let voice = std::fs::read_to_string(voice_config_path()).expect("frpc-voice.toml");
-        assert!(voice.contains("name = \"k2voice-myserver\"") && voice.contains("turn.myserver.k2.dev"), "{voice}");
+        assert!(voice.contains("name = \"k2voice-myserver\"") && voice.contains(&format!("turn.{}", crate::hosts::box_host("myserver"))), "{voice}");
         assert!(!voice.contains("user ="), "{voice}");
         connector::stop("test").expect("stop");
         disarm("test");

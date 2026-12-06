@@ -148,7 +148,7 @@ fn render_wraps_bodies_untrusted_on_one_line_and_says_on_behalf() {
     // A long body is cut with a pointer at the full text.
     let long = decode_delivery(&entry(2, "dm", msg(json!({"body": "x".repeat(5000), "body_truncated": true})))).unwrap();
     let out = render(None, &[long]);
-    assert!(out.contains("cut — k2 chat read msg_501"), "{out}");
+    assert!(out.contains(&format!("cut — {} chat read msg_501", crate::brand::CLI_NAME)), "{out}");
     assert!(out.chars().count() < 1000);
 }
 
@@ -161,7 +161,7 @@ fn render_caps_a_batch_and_carries_one_status_line() {
     assert!(out.starts_with("Chat: your delivery feed was reset (Sew was restored from a backup)"), "{out}");
     assert!(out.contains("Chat — 25 new"), "{out}");
     assert_eq!(out.matches("\n• ").count(), MAX_PER_INJECT);
-    assert!(out.ends_with("… and 5 more: k2 chat unread"), "{out}");
+    assert!(out.ends_with(&format!("… and 5 more: {} chat unread", crate::brand::CLI_NAME)), "{out}");
     assert_eq!(render(Some("x"), &[]), "x");
     assert!(status_line(Notice::Restart(1)).contains("1 chat delivery was held"));
     assert!(status_line(Notice::Restart(3)).contains("3 chat deliveries were held"));

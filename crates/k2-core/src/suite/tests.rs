@@ -55,7 +55,7 @@ fn verified_needs_a_pinned_version() {
     let e = c.entries.iter_mut().find(|e| e.entry == "sew/hearth").unwrap();
     e.versions.push(testkit::version("hearth", "0.2.4", "k2", b"t", &"a".repeat(64), testkit::K2_CAPS, &["sew-api"], &[]));
     assert!(e.verified());
-    assert_eq!(VERIFIED_WORDS, "Verified by K2");
+    assert_eq!(VERIFIED_WORDS, format!("Verified by {}", crate::brand::PRODUCT_NAME));
 }
 
 /// What the catalog says it will do is in plain words: no K2-internal
@@ -174,7 +174,7 @@ fn a_manifest_that_disagrees_is_a_named_mismatch() {
     assert_eq!(e.field, "caps");
     assert!(e.hint().starts_with("catalog_mismatch (caps)"), "{}", e.hint());
     // People read the same without the code.
-    assert!(e.text().starts_with("The downloaded files aren't exactly what this K2 release pinned (caps: "), "{}", e.text());
+    assert!(e.text().starts_with(&format!("The downloaded files aren't exactly what this {} release pinned (caps: ", crate::brand::PRODUCT_NAME)), "{}", e.text());
     assert!(!e.text().contains(codes::CATALOG_MISMATCH), "{}", e.text());
     let m = manifest_of(testkit::manifest("hearth", "0.2.5", "k2", testkit::K2_CAPS, &["sew-api", "sew-signal"]));
     assert_eq!(agree(&p, &m, Some(&b)).unwrap_err().field, "version");
@@ -410,9 +410,11 @@ fn pin_release_checks_every_file_and_records_the_tree_hash() {
 fn an_address_is_one_label() {
     assert_eq!(normalize_address("chat").unwrap().as_deref(), Some("chat"));
     assert_eq!(normalize_address(" Team-Meet ").unwrap().as_deref(), Some("team-meet"));
-    assert_eq!(normalize_address("chat.lztek.k2.dev").unwrap().as_deref(), Some("chat"));
+    // An address under this build's box zone (k2.dev in brand k2).
+    let z = crate::hosts::ZONE_SUFFIX;
+    assert_eq!(normalize_address(&format!("chat.lztek{z}")).unwrap().as_deref(), Some("chat"));
     assert_eq!(normalize_address("auto").unwrap(), None);
-    assert!(normalize_address("x.chat.lztek.k2.dev").unwrap_err().contains("one level"), "R12: one level only");
+    assert!(normalize_address(&format!("x.chat.lztek{z}")).unwrap_err().contains("one level"), "R12: one level only");
     assert!(normalize_address("chat.example.com").unwrap_err().contains("own domain"), "1b: custom domains later");
     assert!(normalize_address("-bad").is_err());
     assert!(normalize_address(&"a".repeat(41)).is_err());

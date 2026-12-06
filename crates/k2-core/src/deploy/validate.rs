@@ -874,7 +874,7 @@ mod tests {
         assert!(!r.warnings.iter().any(|w| w.code == "static_not_on_runtime"), "the runtime serves static Apps (TA-1): {r:?}");
         let need: Vec<&str> = r.warnings.iter().filter(|w| w.code == "needs_k2_0467").map(|w| w.message.as_str()).collect();
         assert_eq!(need.len(), 4, "mode, root, notFound, checks: {need:?}");
-        assert!(need[0].starts_with("host.mode: static needs K2 0.46.7"), "{need:?}");
+        assert!(need[0].starts_with(&format!("host.mode: static needs {} 0.46.7", crate::brand::PRODUCT_NAME)), "{need:?}");
         // The root must be a folder of the Seed.
         let (r, _) = validate_tree(&app(h.path(), &STATIC.replace("\"dist\"", "\"build\"")), &Options::default());
         assert!(!r.ok);

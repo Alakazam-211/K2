@@ -786,6 +786,10 @@ vault show --help|vault/show|out|0
 vault show -h|vault/show|out|0
 vault sign --help|vault/sign|out|0
 vault sign -h|vault/sign|out|0
+vault ssh-config --help|vault/ssh-config|out|0
+vault ssh-config -h|vault/ssh-config|out|0
+vault ssh-key --help|vault/ssh-key|out|0
+vault ssh-key -h|vault/ssh-key|out|0
 vault status --help|vault/status|out|0
 vault status -h|vault/status|out|0
 vault sync --help|vault/sync|out|0

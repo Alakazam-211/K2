@@ -6015,6 +6015,18 @@ exit: 0
       ]
     },
     {
+      "name": "vault ssh-key bind",
+      "usage": "k2 vault ssh-key bind NAME --hosts <pattern>[,<pattern>…] | --any [--scope <s>] [--json]",
+      "description": "The hosts an ssh key signs for: host name globs, IPs or CIDRs, or SHA256 host keys, checked against the server's host key ssh reports. --any (the default) lifts it. Narrowing is the agent's own; widening a person's key is the owner's.",
+      "args": [{"name": "NAME", "required": true}],
+      "flags": [
+        {"name": "--hosts", "arg": "pattern[,pattern…]", "description": "Host name globs, IPs or CIDRs, or SHA256:<host key>."},
+        {"name": "--any", "arg": null, "description": "Sign for any host again."},
+        {"name": "--scope", "arg": "ws:<name>|server", "description": "Which scope (default inside a workspace: ws:<workspace>)."},
+        {"name": "--json", "arg": null, "description": "Print the daemon's answer as JSON."}
+      ]
+    },
+    {
       "name": "vault ssh-config",
       "usage": "k2 vault ssh-config [on|off|auto] [--json]",
       "description": "The ~/.ssh block that points plain ssh at the vault's keys (IdentityAgent the passport agent, IdentitiesOnly). Automatic on an agent's own server; on a person's computer only when a person turns it on, and then inside K2's sessions only. With no word, its state.",

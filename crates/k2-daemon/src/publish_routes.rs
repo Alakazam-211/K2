@@ -1862,7 +1862,7 @@ mod tests {
             let o = row("oldshop");
             assert_eq!(o["envMode"], "legacy", "{o}");
             assert!(o["envRemovedIn"].is_null(), "no end is set (Rosson 2026-10-26): {o}");
-            assert!(o["envDeprecation"].as_str().expect("notice").contains("k2 publish env oldshop clean"), "{o}");
+            assert!(o["envDeprecation"].as_str().expect("notice").contains(&format!("{} publish env oldshop clean", k2_core::brand::CLI_NAME)), "{o}");
             let n = row("newshop");
             assert_eq!(n["envMode"], "clean", "{n}");
             assert!(n["envRemovedIn"].is_null(), "{n}");

@@ -263,7 +263,8 @@ fn another_agents_process_cannot_use_a_key() {
 fn child_lists_the_agent() {
     let Some(sock) = std::env::var_os("K2_PA_SOCK") else { return };
     let mut c = Client::connect(std::path::Path::new(&sock));
-    println!("K2PA-NAMES:{}", c.names().join(","));
+    // libtest prints its own "test … " before this on the same line.
+    println!("K2PA-NAMES:{}|", c.names().join(","));
 }
 
 fn child_names(sock: &std::path::Path) -> String {
@@ -274,7 +275,9 @@ fn child_names(sock: &std::path::Path) -> String {
         .expect("run the child");
     let out = String::from_utf8_lossy(&o.stdout).into_owned();
     assert!(o.status.success(), "child failed: {out}\n{}", String::from_utf8_lossy(&o.stderr));
-    out.lines().find_map(|l| l.strip_prefix("K2PA-NAMES:")).unwrap_or_else(|| panic!("child printed no names: {out}")).to_string()
+    let at = out.find("K2PA-NAMES:").unwrap_or_else(|| panic!("child printed no names: {out}")) + "K2PA-NAMES:".len();
+    let rest = &out[at..];
+    rest[..rest.find('|').unwrap_or_else(|| panic!("the names line has no end: {out}"))].to_string()
 }
 
 /// A process the session started (here: a child of the session's root)

@@ -92,16 +92,6 @@ pub fn on_slot() -> Result<OnSlot, VaultError> {
     Ok(OnSlot(()))
 }
 
-/// Tests: fill this thread's throttle as if `n` prompts just showed.
-#[cfg(test)]
-pub(crate) fn exhaust_for_tests() {
-    with_throttle(|t| {
-        let now = Instant::now();
-        t.recent = vec![now; ON_LIMIT];
-        t.in_flight = true;
-    });
-}
-
 /// Tests: an empty throttle on this thread.
 #[cfg(test)]
 pub(crate) fn reset_for_tests() {

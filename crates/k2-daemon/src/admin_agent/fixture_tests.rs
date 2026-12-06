@@ -125,10 +125,6 @@ pub(super) fn test_vault() -> (k2_vault::fsutil::TestDir, std::sync::Arc<k2_vaul
     (dir, std::sync::Arc::new(v))
 }
 
-pub(super) fn owner_vc() -> crate::vault::actor::VaultCaller {
-    crate::vault::actor::VaultCaller { actor: k2_vault::Actor::Owner, channel: crate::vault::actor::Channel::Plain, session_id: None }
-}
-
 /// Turn workspace `ws`'s folder fence on or off in the database (the
 /// admin-agent rules read `projects.isolation_mode`).
 pub(super) fn set_fence(ws: &str, on: bool) {

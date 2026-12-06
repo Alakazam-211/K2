@@ -127,6 +127,10 @@ fn start_inner(job: &Job, trigger: &str, started_by: &str, slot: Option<DateTime
     match spawn(job, &live, &log_path, check.as_ref()) {
         Ok(started) => {
             let pid = started.child.id() as i64;
+            // vault-ssh-passport: the run's processes are its workspace's
+            // on the passport agent (its own keys, no per-job grant).
+            #[cfg(unix)]
+            crate::vault::passport_agent::note_job(&live.session_id, &job.workspace_id, &job.id, &job.name, pid);
             {
                 let conn = db.lock();
                 let _ = store::set_run_pid(&conn, &run_id, pid);
@@ -553,6 +557,8 @@ fn supervise(job: Job, live: Arc<Live>, mut s: Started) {
 /// Revoke the passport, free the slot, close the row, prune old logs.
 fn finish(live: &Live, code: Option<i64>, outcome: &str, _note: Option<&str>, bytes: u64) {
     crate::session_token::revoke_job_passport(&live.session_id);
+    #[cfg(unix)]
+    crate::vault::passport_agent::forget_job(&live.session_id);
     // Its session socket (agent isolation) goes too; the accept loop stops.
     #[cfg(unix)]
     let _ = std::fs::remove_file(crate::agent_isolation::job_socket(&live.session_id));

@@ -727,6 +727,8 @@ fn resolve_env_ref(vault: &k2_vault::LocalVault, r: &str, owner_set: bool, who: 
 pub fn session_ended(session_id: &str) {
     let _turn = TOPUP.lock();
     crate::session_liveness::forget_spawning(session_id);
+    #[cfg(unix)]
+    super::passport_agent::forget_session(session_id);
     LIVE.lock().remove(session_id);
     let mine: Vec<PathBuf> = {
         let mut g = DIRS.lock();
@@ -815,6 +817,12 @@ pub fn kept_dir(session_id: &str) -> Option<PathBuf> {
 /// session id, as before.
 pub fn note_process(session_id: &str, pid: Option<i32>) {
     let Some(key) = pid.filter(|p| *p > 0).and_then(|p| crate::session_liveness::process_key(i64::from(p))) else { return };
+    // vault-ssh-passport: the session's processes are its workspace's on
+    // the passport agent.
+    #[cfg(unix)]
+    if let Some(ws) = LIVE.lock().get(session_id).map(|r| r.workspace_id.clone()) {
+        super::passport_agent::note_session(session_id, &ws, key.pid);
+    }
     let Some(dir) = DIRS.lock().iter().find(|(s, _)| s == session_id).map(|(_, d)| d.clone()) else { return };
     let mut live = LIVE.lock();
     match live.get_mut(session_id) {

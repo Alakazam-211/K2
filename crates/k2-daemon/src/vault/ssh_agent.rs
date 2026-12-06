@@ -21,9 +21,13 @@
 //!   agree with the record; a record never bound to ptyd is never re-served.
 //! - **Who may connect.** The peer's uid must be the daemon's euid
 //!   (`SO_PEERCRED` / `getpeereid`); anything else is closed at accept.
-//!   At most [`MAX_CONNS`] connections per socket; a frame must arrive
-//!   within [`FRAME_DEADLINE`] once started, and a connection with no
-//!   request for [`IDLE_DEADLINE`] is closed.
+//!   At most [`MAX_CONNS`] connections per socket are served at once; the
+//!   next [`QUEUE_MAX`] wait for a slot (vault-ssh-passport: K2 Web's 40
+//!   parallel logins lost 21 first tries to a refusal at 32), and one that
+//!   waits past [`QUEUE_WAIT`], or arrives with the queue full, is closed
+//!   (`deny:agent_busy`). A frame must arrive within [`FRAME_DEADLINE`]
+//!   once started, and a connection with no request for [`IDLE_DEADLINE`]
+//!   is closed.
 //! - **What it answers.** k2-vault's `ssh_agent` subset: identities, sign
 //!   (ed25519; RSA SHA-2 only), `session-bind@openssh.com`; everything else
 //!   is `FAILURE`; a bad frame, an oversized frame or a bind whose host
@@ -31,9 +35,16 @@
 //! - **Every signature** re-checks the grant in the vault (revocation,
 //!   disable, expiry, rotation take effect at once), the per-secret
 //!   settings, and the per-(session, secret) rate limit (default burst
-//!   60/s, 240/min). Listings and refused signs are throttled per session
-//!   before any vault work. One rolled-up `sign` audit entry per signature
-//!   or refusal.
+//!   60/s, 240/min). A signature past the per-second burst waits for the
+//!   next second (at most [`RATE_WAIT`]) instead of being refused; past
+//!   the per-minute limit it is refused. Listings and refused signs are
+//!   throttled per session before any vault work. One rolled-up `sign`
+//!   audit entry per signature or refusal.
+//! - **Who a connection is** ([`Serves`]): a session's or job run's own
+//!   socket serves that requester only; the passport agent
+//!   ([`super::passport_agent`]) serves one socket for every agent and
+//!   works out, per connection, which session or job run the connecting
+//!   process belongs to.
 //! - **Listings** are answered from the socket's last vault read while it
 //!   is under [`LIST_FRESH`] old and the vault hasn't changed since (a
 //!   grant, revoke or disable lists at once); one read refreshes it for
@@ -57,7 +68,7 @@ use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt}
 use std::os::unix::io::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -70,8 +81,16 @@ use parking_lot::Mutex;
 pub const SOCK_NAME: &str = "a.sock";
 /// `sun_path` is 104 bytes on macOS, 108 on Linux; keep a margin.
 pub const MAX_SOCK_PATH: usize = 100;
-/// Connections one socket serves at once.
-pub const MAX_CONNS: usize = 32;
+/// Connections one socket serves at once (each holds a thread blocked in
+/// a read; ssh opens one per login and closes it once signed).
+pub const MAX_CONNS: usize = 128;
+/// Connections past [`MAX_CONNS`] that wait for a slot.
+pub const QUEUE_MAX: usize = 256;
+/// How long a waiting connection waits for a slot before it is closed.
+pub const QUEUE_WAIT: Duration = Duration::from_secs(15);
+/// How long a signature past the per-second burst waits for the next
+/// second before it is refused.
+pub const RATE_WAIT: Duration = Duration::from_secs(2);
 /// Session binds one connection may send (OpenSSH's own agent: 16).
 pub const MAX_BINDS: usize = 16;
 /// Once a frame's first byte arrives, the rest must within this.
@@ -92,7 +111,7 @@ pub const LIST_FRESH: Duration = Duration::from_secs(1);
 
 /// Listings that read the vault (tests count them).
 #[cfg(test)]
-static LIST_READS: AtomicUsize = AtomicUsize::new(0);
+static LIST_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// Read deadlines of one socket (tests shorten them).
 #[derive(Debug, Clone, Copy)]
@@ -107,32 +126,109 @@ impl Default for Deadlines {
     }
 }
 
+/// How many connections one socket serves and queues (tests shrink them).
+#[derive(Debug, Clone, Copy)]
+pub struct Tuning {
+    pub max_conns: usize,
+    pub queue_max: usize,
+    pub queue_wait: Duration,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Tuning { max_conns: MAX_CONNS, queue_max: QUEUE_MAX, queue_wait: QUEUE_WAIT }
+    }
+}
+
+/// Who one connection lists and signs for.
+#[derive(Debug, Clone)]
+pub struct Peer {
+    /// The requesters whose keys it lists, in order; a signature uses the
+    /// first that lists the key. Empty: a process that is no agent's (the
+    /// passport agent lists nothing for it and signs nothing).
+    pub who: Vec<Requester>,
+    /// The rate-limit, refusal-budget and listing-cache key (the session
+    /// id or job run id, shared with that session's own socket).
+    pub tag: String,
+    /// The audit's actor and consumer for this connection.
+    pub label: String,
+    /// List every key held at `agent` or above (the passport agent), not
+    /// only `agent` items (a session's own socket).
+    pub at_least: bool,
+}
+
+impl Peer {
+    /// A session's or job run's own socket: that requester only.
+    pub fn fixed(who: Requester, tag: &str) -> Peer {
+        Peer { label: who.label(), who: vec![who], tag: tag.to_string(), at_least: false }
+    }
+}
+
+/// Finds the peer of a connection from the connecting process's pid
+/// (`None`: the OS didn't say).
+pub type PeerResolver = Arc<dyn Fn(Option<i64>) -> Peer + Send + Sync>;
+
+/// Who a socket serves.
+pub enum Serves {
+    /// Every connection is this peer (a session's or job run's socket).
+    Fixed(Peer),
+    /// Each connection's peer is worked out from its process (the
+    /// passport agent).
+    ByProcess(PeerResolver),
+}
+
+/// Served and waiting connections of one socket.
+#[derive(Default)]
+struct Slots {
+    serving: usize,
+    waiting: usize,
+}
+
 struct Ctx {
-    who: Requester,
-    /// Session id (or job run id): the rate-limit keys' first half.
-    tag: String,
+    /// The socket's own label: logs, and the audit's actor for a
+    /// connection closed before its peer is known.
+    label: String,
+    serves: Serves,
     stop: AtomicBool,
-    conns: AtomicUsize,
     deadlines: Deadlines,
+    tuning: Tuning,
+    slots: Mutex<Slots>,
+    slot_free: parking_lot::Condvar,
     /// The last limits read per secret, so the rate check runs before the
     /// policy read (the fresh policy then decides).
     limits: Mutex<HashMap<String, (usize, usize)>>,
-    /// The last listing read from the vault, when, and the vault's change
-    /// generation then ([`LIST_FRESH`]). The
-    /// lock is held across a refresh, so a burst of connections waits for
-    /// one read instead of each reading (and spending the throttle).
-    listing: Mutex<Option<(Instant, u64, Vec<u8>)>>,
+    /// Per peer tag: the last listing read from the vault, when, and the
+    /// vault's change generation then ([`LIST_FRESH`]). The lock is held
+    /// across a refresh, so a burst of connections waits for one read
+    /// instead of each reading (and spending the throttle).
+    listing: Mutex<HashMap<String, (Instant, u64, Vec<u8>)>>,
 }
 
 impl Ctx {
     /// One rolled-up `sign` audit entry for a refusal or an abnormal close
-    /// (`outcome`: `deny:<code>` / `closed:<why>`), and a log line. With no
-    /// vault to write to, the log line only.
-    fn note(&self, secret: Option<&str>, outcome: &str, host: Option<&str>) {
-        k2_core::log_debug!("[vault] ssh-agent for {}: {outcome}", self.who.label());
+    /// (`outcome`: `deny:<code>` / `closed:<why>`), and a log line, under
+    /// the peer's label (the socket's before it is known). With no vault
+    /// to write to, the log line only.
+    fn note(&self, peer: Option<&Peer>, secret: Option<&str>, outcome: &str, host: Option<&str>) {
+        let label = peer.map_or(self.label.as_str(), |p| p.label.as_str());
+        k2_core::log_debug!("[vault] ssh-agent for {label}: {outcome}");
         if let Ok(v) = super::get() {
-            v.agent_note(secret, None, &self.who, outcome, host);
+            v.agent_note_as(label, secret, None, outcome, host);
         }
+    }
+}
+
+/// A running socket server: stop it with [`Handle::stop`].
+pub struct Handle(Arc<Ctx>);
+
+impl Handle {
+    pub fn stop(&self) {
+        self.0.stop.store(true, Ordering::SeqCst);
+        self.0.slot_free.notify_all();
+    }
+
+    pub fn stopped(&self) -> bool {
+        self.0.stop.load(Ordering::SeqCst)
     }
 }
 
@@ -184,7 +280,7 @@ pub fn fallback_roots(ns: &str) -> Vec<PathBuf> {
 
 /// Make `dir` 0700 and ours (create if missing); refuse symlinks and other
 /// owners.
-fn ensure_private(dir: &Path) -> std::io::Result<()> {
+pub(super) fn ensure_private(dir: &Path) -> std::io::Result<()> {
     match std::fs::symlink_metadata(dir) {
         Ok(m) => {
             if m.file_type().is_symlink() || !m.is_dir() || m.uid() != euid() {
@@ -291,6 +387,10 @@ pub fn start(vault: &LocalVault, who: Requester, tag: &str, dir: &Path) -> std::
 }
 
 pub fn start_with(vault: &LocalVault, who: Requester, tag: &str, dir: &Path, deadlines: Deadlines) -> std::io::Result<PathBuf> {
+    start_tuned(vault, who, tag, dir, deadlines, Tuning::default())
+}
+
+pub fn start_tuned(vault: &LocalVault, who: Requester, tag: &str, dir: &Path, deadlines: Deadlines, tuning: Tuning) -> std::io::Result<PathBuf> {
     let (kind, ws) = record_owner(&who).ok_or_else(|| std::io::Error::other("no agent socket for this requester"))?;
     let SockPath { sock, short } = sock_path_for(&namespace(vault), dir)?;
     let fallback = short.as_ref().map(|(d, _)| d.clone());
@@ -323,7 +423,7 @@ pub fn start_with(vault: &LocalVault, who: Requester, tag: &str, dir: &Path, dea
         cleanup(&sock);
         return Err(std::io::Error::other(format!("record: {}", e.code)));
     }
-    run(l, who, tag, dir, &sock, fallback.clone(), deadlines);
+    run(l, who, tag, dir, &sock, fallback.clone(), deadlines, tuning);
     Ok(sock)
 }
 
@@ -372,7 +472,7 @@ fn rebind(rec: &AgentSocket, sock: &Path, fallback: Option<PathBuf>) -> std::io:
     }
     let l = bind(sock)?;
     let who = Requester::Session { workspace_id: rec.workspace_id.clone(), session_id: Some(rec.tag.clone()) };
-    run(l, who, &rec.tag, Path::new(&rec.secrets_dir), sock, fallback, Deadlines::default());
+    run(l, who, &rec.tag, Path::new(&rec.secrets_dir), sock, fallback, Deadlines::default(), Tuning::default());
     Ok(sock.to_path_buf())
 }
 
@@ -423,7 +523,7 @@ pub fn process_start_key(pid: i64) -> Option<i64> {
 }
 
 #[cfg(target_os = "macos")]
-fn bsd_info(pid: i64) -> Option<libc::proc_bsdinfo> {
+pub(super) fn bsd_info(pid: i64) -> Option<libc::proc_bsdinfo> {
     let pid = libc::c_int::try_from(pid).ok()?;
     // SAFETY: proc_pidinfo writes at most `size` bytes into `info`.
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
@@ -535,23 +635,33 @@ pub fn on_adopted(info: &k2_ptyd::proto::SessionInfo, boot_id: &str) {
     }
 }
 
-fn run(l: UnixListener, who: Requester, tag: &str, dir: &Path, sock: &Path, fallback: Option<PathBuf>, deadlines: Deadlines) {
+#[allow(clippy::too_many_arguments)]
+fn run(l: UnixListener, who: Requester, tag: &str, dir: &Path, sock: &Path, fallback: Option<PathBuf>, deadlines: Deadlines, tuning: Tuning) {
+    let label = who.label();
+    let h = serve(l, label, Serves::Fixed(Peer::fixed(who, tag)), deadlines, tuning);
+    k2_core::log_debug!("[vault] ssh-agent for {} at {}", h.0.label, sock.display());
+    SERVERS.lock().push(Server { dir: dir.to_path_buf(), sock: sock.to_path_buf(), fallback, ctx: h.0 });
+}
+
+/// Serve `l` on a thread of its own until the handle stops it.
+pub fn serve(l: UnixListener, label: String, serves: Serves, deadlines: Deadlines, tuning: Tuning) -> Handle {
     let ctx = Arc::new(Ctx {
-        who,
-        tag: tag.to_string(),
+        label,
+        serves,
         stop: AtomicBool::new(false),
-        conns: AtomicUsize::new(0),
         deadlines,
+        tuning,
+        slots: Mutex::new(Slots::default()),
+        slot_free: parking_lot::Condvar::new(),
         limits: Mutex::new(HashMap::new()),
-        listing: Mutex::new(None),
+        listing: Mutex::new(HashMap::new()),
     });
-    SERVERS.lock().push(Server { dir: dir.to_path_buf(), sock: sock.to_path_buf(), fallback, ctx: ctx.clone() });
     let c2 = ctx.clone();
     let spawned = std::thread::Builder::new().name("k2-ssh-agent".into()).spawn(move || accept_loop(l, c2));
     if spawned.is_err() {
         ctx.stop.store(true, Ordering::SeqCst);
     }
-    k2_core::log_debug!("[vault] ssh-agent for {} at {}", ctx.who.label(), sock.display());
+    Handle(ctx)
 }
 
 /// Unlink a socket we own (never a file, a link or another user's).
@@ -584,7 +694,8 @@ pub fn stop_dir(dir: &Path) {
         if let Some(f) = &s.fallback {
             remove_fallback(f);
         }
-        k2_core::log_debug!("[vault] ssh-agent for {} stopped", s.ctx.who.label());
+        s.ctx.slot_free.notify_all();
+        k2_core::log_debug!("[vault] ssh-agent for {} stopped", s.ctx.label);
     }
     // A dir from before a restart: follow the daemon's record, not files.
     let Ok(v) = super::get() else { return };
@@ -710,31 +821,103 @@ fn accept_loop(l: UnixListener, ctx: Arc<Ctx>) {
             }
         };
         if peer_uid(&s) != Some(me) {
-            k2_core::log_debug!("[vault] ssh-agent for {}: refused a connection from another user", ctx.who.label());
+            k2_core::log_debug!("[vault] ssh-agent for {}: refused a connection from another user", ctx.label);
             continue;
         }
-        if ctx.conns.fetch_add(1, Ordering::SeqCst) >= MAX_CONNS {
-            ctx.conns.fetch_sub(1, Ordering::SeqCst);
-            ctx.note(None, "deny:too_many_connections", None);
-            continue;
+        // The pid now, while the connecting process is surely there.
+        let pid = peer_pid(&s);
+        // Served or waiting: past both, closed at once.
+        {
+            let mut g = ctx.slots.lock();
+            if g.serving + g.waiting >= ctx.tuning.max_conns + ctx.tuning.queue_max {
+                drop(g);
+                ctx.note(None, None, "deny:agent_busy", None);
+                continue;
+            }
+            g.waiting += 1;
         }
         // macOS: an accepted socket inherits the listener's O_NONBLOCK.
         let ok = s.set_nonblocking(false).is_ok()
             && s.set_read_timeout(Some(Duration::from_millis(250))).is_ok()
             && s.set_write_timeout(Some(Duration::from_secs(10))).is_ok();
         if !ok {
-            ctx.conns.fetch_sub(1, Ordering::SeqCst);
+            ctx.slots.lock().waiting -= 1;
             continue;
         }
         let c2 = ctx.clone();
         let r = std::thread::Builder::new().name("k2-ssh-agent-conn".into()).spawn(move || {
-            serve_conn(s, &c2);
-            c2.conns.fetch_sub(1, Ordering::SeqCst);
+            if !take_slot(&c2) {
+                return;
+            }
+            let peer = match &c2.serves {
+                Serves::Fixed(p) => p.clone(),
+                Serves::ByProcess(f) => f(pid),
+            };
+            serve_conn(s, &c2, &peer);
+            c2.slots.lock().serving -= 1;
+            c2.slot_free.notify_one();
         });
         if r.is_err() {
-            ctx.conns.fetch_sub(1, Ordering::SeqCst);
+            ctx.slots.lock().waiting -= 1;
         }
     }
+}
+
+/// Wait (queued) for a serving slot, at most the queue wait. `false`: the
+/// wait ran out or the socket is stopping; the connection is closed, and a
+/// wait that ran out is audited (`deny:agent_busy`).
+fn take_slot(ctx: &Ctx) -> bool {
+    let deadline = Instant::now() + ctx.tuning.queue_wait;
+    let mut g = ctx.slots.lock();
+    loop {
+        if ctx.stop.load(Ordering::SeqCst) {
+            g.waiting -= 1;
+            return false;
+        }
+        if g.serving < ctx.tuning.max_conns {
+            g.waiting -= 1;
+            g.serving += 1;
+            return true;
+        }
+        if Instant::now() >= deadline {
+            g.waiting -= 1;
+            drop(g);
+            ctx.note(None, None, "deny:agent_busy", None);
+            return false;
+        }
+        // Woken when a slot frees; the timeout re-checks stop and deadline.
+        ctx.slot_free.wait_for(&mut g, Duration::from_millis(200));
+    }
+}
+
+/// The connecting process's pid (Linux `SO_PEERCRED`, macOS
+/// `LOCAL_PEERPID`), taken at accept.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+pub fn peer_pid(s: &UnixStream) -> Option<i64> {
+    let mut cred = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut len = std::mem::size_of::<libc::ucred>() as libc::socklen_t;
+    // SAFETY: getsockopt writes at most `len` bytes into `cred`.
+    let rc = unsafe {
+        libc::getsockopt(s.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, &mut cred as *mut _ as *mut libc::c_void, &mut len)
+    };
+    (rc == 0 && cred.pid > 0).then_some(i64::from(cred.pid))
+}
+
+#[cfg(target_os = "macos")]
+pub fn peer_pid(s: &UnixStream) -> Option<i64> {
+    // <sys/un.h>: SOL_LOCAL 0, LOCAL_PEERPID 0x002.
+    const SOL_LOCAL: libc::c_int = 0;
+    const LOCAL_PEERPID: libc::c_int = 0x002;
+    let mut pid: libc::pid_t = 0;
+    let mut len = std::mem::size_of::<libc::pid_t>() as libc::socklen_t;
+    // SAFETY: getsockopt writes at most `len` bytes into `pid`.
+    let rc = unsafe { libc::getsockopt(s.as_raw_fd(), SOL_LOCAL, LOCAL_PEERPID, &mut pid as *mut _ as *mut libc::c_void, &mut len) };
+    (rc == 0 && pid > 0).then_some(i64::from(pid))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android", target_os = "macos")))]
+pub fn peer_pid(_s: &UnixStream) -> Option<i64> {
+    None
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -831,24 +1014,24 @@ struct Conn {
     binds: usize,
 }
 
-fn serve_conn(mut s: UnixStream, ctx: &Ctx) {
+fn serve_conn(mut s: UnixStream, ctx: &Ctx, peer: &Peer) {
     let mut conn = Conn::default();
     loop {
         let payload = match read_frame(&mut s, ctx) {
             Ok(p) => p,
             Err(why) => {
                 if let Some(outcome) = why.outcome() {
-                    ctx.note(None, outcome, conn.host_fp.as_deref());
+                    ctx.note(Some(peer), None, outcome, conn.host_fp.as_deref());
                 }
                 return;
             }
         };
         let reply = match proto::parse_request(&payload) {
             Err(_) => {
-                ctx.note(None, "closed:bad_frame", conn.host_fp.as_deref());
+                ctx.note(Some(peer), None, "closed:bad_frame", conn.host_fp.as_deref());
                 return;
             }
-            Ok(req) => match answer(ctx, &mut conn, req) {
+            Ok(req) => match answer(ctx, peer, &mut conn, req) {
                 Some(r) => r,
                 None => return,
             },
@@ -857,10 +1040,25 @@ fn serve_conn(mut s: UnixStream, ctx: &Ctx) {
             return;
         }
         if s.write_all(&proto::frame(&reply)).is_err() {
-            ctx.note(None, "closed:reply_not_delivered", conn.host_fp.as_deref());
+            ctx.note(Some(peer), None, "closed:reply_not_delivered", conn.host_fp.as_deref());
             return;
         }
     }
+}
+
+/// The keys `peer` holds, each with the index of the requester that
+/// holds it (the first, when several do).
+fn peer_identities(v: &LocalVault, peer: &Peer) -> Result<Vec<(k2_vault::vault::AgentIdentity, usize)>, k2_vault::VaultError> {
+    let mut all: Vec<(k2_vault::vault::AgentIdentity, usize)> = vec![];
+    for (i, who) in peer.who.iter().enumerate() {
+        let ids = if peer.at_least { v.agent_identities_at_least(who)? } else { v.agent_identities(who)? };
+        for id in ids {
+            if !all.iter().any(|(a, _)| a.public_blob == id.public_blob) {
+                all.push((id, i));
+            }
+        }
+    }
+    Ok(all)
 }
 
 /// A listing ([`LIST_FRESH`], K2 Web A1): the socket's last vault read
@@ -868,12 +1066,17 @@ fn serve_conn(mut s: UnixStream, ctx: &Ctx) {
 /// or disable lists at once), else one new read (connections arriving
 /// meanwhile wait for it). Past the throttle the last read answers, since
 /// every signature re-checks anyway; with none, the refusal is audited.
-fn identities(ctx: &Ctx, conn: &Conn) -> Vec<u8> {
+fn identities(ctx: &Ctx, peer: &Peer, conn: &Conn) -> Vec<u8> {
     let host = conn.host_fp.as_deref();
+    // A process that is no agent's holds no keys: an empty list (ssh goes
+    // on to its other methods), never a refusal it would have to retry.
+    if peer.who.is_empty() {
+        return proto::identities_answer(&[]);
+    }
     let v = match super::get() {
         Ok(v) => v,
         Err(e) => {
-            ctx.note(None, &format!("deny:{}", e.code), host);
+            ctx.note(Some(peer), None, &format!("deny:{}", e.code), host);
             return vec![proto::FAILURE];
         }
     };
@@ -881,45 +1084,48 @@ fn identities(ctx: &Ctx, conn: &Conn) -> Vec<u8> {
     let now = Instant::now();
     // Read before the vault read, so a change during it isn't missed.
     let gen = v.change_generation();
-    if let Some((at, seen, answer)) = listing.as_ref() {
+    if let Some((at, seen, answer)) = listing.get(&peer.tag) {
         if *seen == gen && now.saturating_duration_since(*at) < LIST_FRESH {
             return answer.clone();
         }
     }
     // Throttled before any vault work (a refresh is at most one a second
-    // per socket unless the vault keeps changing).
-    if !limiter().allow_at(&format!("ids:{}", ctx.tag), IDS_PER_SECOND, IDS_PER_MINUTE, now) {
-        if let Some((_, _, answer)) = listing.as_ref() {
+    // per peer unless the vault keeps changing).
+    if !limiter().allow_at(&format!("ids:{}", peer.tag), IDS_PER_SECOND, IDS_PER_MINUTE, now) {
+        if let Some((_, _, answer)) = listing.get(&peer.tag) {
             return answer.clone();
         }
-        ctx.note(None, "deny:listing_rate_limited", host);
+        ctx.note(Some(peer), None, "deny:listing_rate_limited", host);
         return vec![proto::FAILURE];
     }
     #[cfg(test)]
     LIST_READS.fetch_add(1, Ordering::SeqCst);
-    match v.agent_identities(&ctx.who) {
+    match peer_identities(&v, peer) {
         Ok(ids) => {
-            let answer = proto::identities_answer(&ids.into_iter().map(|i| (i.public_blob, i.name)).collect::<Vec<_>>());
-            *listing = Some((now, gen, answer.clone()));
+            let answer = proto::identities_answer(&ids.into_iter().map(|(i, _)| (i.public_blob, i.name)).collect::<Vec<_>>());
+            if listing.len() > 4096 {
+                listing.retain(|_, (at, _, _)| now.saturating_duration_since(*at) < LIST_FRESH);
+            }
+            listing.insert(peer.tag.clone(), (now, gen, answer.clone()));
             answer
         }
         Err(e) => {
-            ctx.note(None, &format!("deny:{}", e.code), host);
+            ctx.note(Some(peer), None, &format!("deny:{}", e.code), host);
             vec![proto::FAILURE]
         }
     }
 }
 
 /// The reply to one request; `None` closes the connection.
-fn answer(ctx: &Ctx, conn: &mut Conn, req: Request) -> Option<Vec<u8>> {
+fn answer(ctx: &Ctx, peer: &Peer, conn: &mut Conn, req: Request) -> Option<Vec<u8>> {
     let failure = || Some(vec![proto::FAILURE]);
     match req {
-        Request::Identities => Some(identities(ctx, conn)),
-        Request::Sign { key_blob, data, flags } => Some(sign(ctx, conn, &key_blob, &data, flags)),
+        Request::Identities => Some(identities(ctx, peer, conn)),
+        Request::Sign { key_blob, data, flags } => Some(sign(ctx, peer, conn, &key_blob, &data, flags)),
         Request::SessionBind(b) => {
             conn.binds += 1;
             if conn.binds > MAX_BINDS {
-                ctx.note(None, "closed:too_many_binds", conn.host_fp.as_deref());
+                ctx.note(Some(peer), None, "closed:too_many_binds", conn.host_fp.as_deref());
                 return None;
             }
             match b.check() {
@@ -937,7 +1143,7 @@ fn answer(ctx: &Ctx, conn: &mut Conn, req: Request) -> Option<Vec<u8>> {
                     failure()
                 }
                 BindCheck::Bad => {
-                    ctx.note(None, "closed:bad_bind", conn.host_fp.as_deref());
+                    ctx.note(Some(peer), None, "closed:bad_bind", conn.host_fp.as_deref());
                     None
                 }
             }
@@ -952,54 +1158,81 @@ fn rsa_sha1(key_blob: &[u8], flags: u32) -> bool {
     is_rsa && flags & (proto::RSA_SHA2_256 | proto::RSA_SHA2_512) == 0
 }
 
-fn sign(ctx: &Ctx, conn: &Conn, key_blob: &[u8], data: &[u8], flags: u32) -> Vec<u8> {
+/// The rate check of one signature: allowed now, or (past the per-second
+/// burst only) once the next second opens, waiting at most [`RATE_WAIT`].
+/// `count`: count it when allowed (else only look). `false`: refuse.
+fn rate_ok(ctx: &Ctx, key: &str, per_second: usize, per_minute: usize, count: bool) -> bool {
+    let deadline = Instant::now() + RATE_WAIT;
+    loop {
+        let now = Instant::now();
+        let ok = if count {
+            limiter().allow_at(key, per_second, per_minute, now)
+        } else {
+            limiter().peek_at(key, per_second, per_minute, now)
+        };
+        if ok {
+            return true;
+        }
+        // Past the per-minute limit, waiting a second wouldn't help.
+        if !limiter().peek_at(key, usize::MAX, per_minute, now) || now >= deadline || ctx.stop.load(Ordering::SeqCst) {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn sign(ctx: &Ctx, peer: &Peer, conn: &Conn, key_blob: &[u8], data: &[u8], flags: u32) -> Vec<u8> {
     let failure = vec![proto::FAILURE];
     let now = Instant::now();
-    let refused_key = format!("refused:{}", ctx.tag);
+    let refused_key = format!("refused:{}", peer.tag);
     let host = conn.host_fp.as_deref();
     // A session that keeps getting refused is refused without vault work
     // (the audit entry is a rolled-up count in memory).
     if !limiter().peek_at(&refused_key, REFUSALS_PER_SECOND, REFUSALS_PER_MINUTE, now) {
-        ctx.note(None, "deny:refused_too_often", host);
+        ctx.note(Some(peer), None, "deny:refused_too_often", host);
         return failure;
     }
     let v = match super::get() {
         Ok(v) => v,
         Err(e) => {
-            ctx.note(None, &format!("deny:{}", e.code), host);
+            ctx.note(Some(peer), None, &format!("deny:{}", e.code), host);
             return failure;
         }
     };
     let refuse = |secret: Option<&str>, code: &str| {
         limiter().allow_at(&refused_key, REFUSALS_PER_SECOND, REFUSALS_PER_MINUTE, Instant::now());
-        v.agent_note(secret, None, &ctx.who, &format!("deny:{code}"), host);
+        v.agent_note_as(&peer.label, secret, None, &format!("deny:{code}"), host);
         vec![proto::FAILURE]
     };
-    let ids = match v.agent_identities(&ctx.who) {
+    if peer.who.is_empty() {
+        return refuse(None, "no_identity");
+    }
+    let ids = match peer_identities(&v, peer) {
         Ok(i) => i,
         Err(e) => {
-            ctx.note(None, &format!("deny:{}", e.code), host);
+            ctx.note(Some(peer), None, &format!("deny:{}", e.code), host);
             return failure;
         }
     };
-    let Some(id) = ids.into_iter().find(|i| i.public_blob == key_blob) else {
+    let Some((id, holder)) = ids.into_iter().find(|(i, _)| i.public_blob == key_blob) else {
         return refuse(None, "not_granted");
     };
+    let who = &peer.who[holder];
     if rsa_sha1(key_blob, flags) {
         return refuse(Some(&id.secret_id), "ssh_rsa_sha1");
     }
     // The rate check comes before the policy read, with the limits last
     // read for this secret (the defaults the first time).
-    let key = format!("{}/{}", ctx.tag, id.secret_id);
+    let key = format!("{}/{}", peer.tag, id.secret_id);
     let d = k2_vault::vault::AgentPolicy::default();
     let (b0, m0) = ctx.limits.lock().get(&id.secret_id).copied().unwrap_or((d.burst as usize, d.per_minute as usize));
-    if !limiter().peek_at(&key, b0, m0, now) {
+    if !rate_ok(ctx, &key, b0, m0, false) {
         return refuse(Some(&id.secret_id), "rate_limited");
     }
     let policy = match v.agent_policy(&id.secret_id) {
         Ok(p) => p,
         Err(e) => {
-            ctx.note(Some(&id.secret_id), &format!("deny:{}", e.code), host);
+            ctx.note(Some(peer), Some(&id.secret_id), &format!("deny:{}", e.code), host);
             return failure;
         }
     };
@@ -1008,10 +1241,10 @@ fn sign(ctx: &Ctx, conn: &Conn, key_blob: &[u8], data: &[u8], flags: u32) -> Vec
     if conn.forwarded && !policy.allow_forwarded {
         return refuse(Some(&id.secret_id), "forwarded");
     }
-    if !limiter().allow_at(&key, burst, per_minute, now) {
+    if !rate_ok(ctx, &key, burst, per_minute, true) {
         return refuse(Some(&id.secret_id), "rate_limited");
     }
-    match v.agent_sign(&id.secret_id, &ctx.who, key_blob, data, flags, host) {
+    match v.agent_sign_as(&id.secret_id, who, &peer.label, key_blob, data, flags, host) {
         Ok(sig) => proto::sign_response(&sig),
         Err(_) => {
             // agent_sign audited the refusal itself.

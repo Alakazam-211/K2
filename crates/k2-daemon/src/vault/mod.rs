@@ -35,6 +35,10 @@ pub mod spawn;
 pub mod transcripts;
 #[cfg(unix)]
 pub mod ssh_agent;
+/// vault-ssh-passport: one ssh-agent socket for every agent, answering by
+/// the connecting process's session or job run.
+#[cfg(unix)]
+pub mod passport_agent;
 /// The vault ssh-agent is a Unix socket server; on Windows a stand-in that
 /// refuses `agent` delivery until the named-pipe agent lands (pending
 /// Windows parity).
@@ -198,6 +202,9 @@ pub fn boot(home: &Path) {
             // ptyd process each session is spawned in.
             #[cfg(unix)]
             k2_core::terminal::ptyd::set_spawned_hook(ssh_agent::on_ptyd_spawned);
+            // vault-ssh-passport: the agents' own ssh keys, by identity.
+            #[cfg(unix)]
+            let _ = passport_agent::ensure(v);
             publish_env::seed_existing();
             // Non-dumpable before the R8 pass reads any value (round 2 fix 6).
             let nd = k2_vault::secret::set_non_dumpable();
@@ -676,6 +683,9 @@ fn start_ticker(v: Arc<LocalVault>) {
                 // $K2_SECRETS_DIR within a minute. A session card's secret
                 // follows its chat to the chat's new session first.
                 spawn::follow_and_top_up(&v2);
+                // vault-ssh-passport: re-made if its socket went.
+                #[cfg(unix)]
+                let _ = passport_agent::ensure(&v2);
             })
             .await;
         }

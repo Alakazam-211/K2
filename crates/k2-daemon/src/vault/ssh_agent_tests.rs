@@ -187,8 +187,12 @@ fn signatures_are_rate_limited_per_session_and_secret() {
     let w = ws();
     let a = put_key(&v, &w, "KEY_A", &testkeys::ed25519(), Delivery::Agent);
     put_key(&v, &w, "KEY_B", &testkeys::ed25519(), Delivery::Agent);
-    v.set_agent_policy(&Selector::Id(a.id.clone()), AgentPolicyPatch { burst: Some(5), ..Default::default() }, &Actor::Owner)
-        .expect("burst 5");
+    v.set_agent_policy(
+        &Selector::Id(a.id.clone()),
+        AgentPolicyPatch { burst: Some(5), per_minute: Some(7), ..Default::default() },
+        &Actor::Owner,
+    )
+    .expect("burst 5, 7 a minute");
     let sid = uuid::Uuid::new_v4().to_string();
     let dir = session_dir(&t, &sid);
     let sock = start(&v, sess(&w, &sid), &sid, &dir).expect("start");
@@ -199,9 +203,16 @@ fn signatures_are_rate_limited_per_session_and_secret() {
     for i in 0..5 {
         assert!(c.sign(&blob_a, format!("m{i}").as_bytes(), 0).is_some(), "signature {} of the burst", i + 1);
     }
-    let sixth = c.sign(&blob_a, b"m5", 0);
     assert!(t0.elapsed() < Duration::from_millis(900), "the burst test ran too slowly to mean anything");
-    assert_eq!(sixth, None, "the 6th in a second is refused after --burst 5");
+    // vault-ssh-passport: past the per-second burst a signature queues
+    // for the next second instead of being refused, and still keeps it.
+    assert!(c.sign(&blob_a, b"m5", 0).is_some(), "the 6th waits for the next second");
+    assert!(t0.elapsed() >= Duration::from_millis(900), "…and isn't signed inside the first second ({:?})", t0.elapsed());
+    assert!(c.sign(&blob_a, b"m6", 0).is_some(), "the 7th in the minute");
+    // Past the per-minute limit waiting a second wouldn't help: refused at once.
+    let t1 = Instant::now();
+    assert_eq!(c.sign(&blob_a, b"m7", 0), None, "the 8th in a minute is refused after --per-minute 7");
+    assert!(t1.elapsed() < Duration::from_millis(500), "refused without waiting ({:?})", t1.elapsed());
     assert!(c.sign(&blob_b, b"other secret", 0).is_some(), "another secret in the same session has its own budget");
     // Another session with the same key has its own budget too.
     let sid2 = uuid::Uuid::new_v4().to_string();
@@ -588,8 +599,9 @@ fn listings_and_refusals_are_throttled_per_session() {
     stop_dir(&dir);
 }
 
-/// K2 Web A1: a connection over MAX_CONNS, a stalled frame and a bad
-/// length are each closed with an audit entry; a normal end (EOF) isn't.
+/// K2 Web A1: a connection past the served slots and the queue, a stalled
+/// frame and a bad length are each closed with an audit entry; a normal
+/// end (EOF) isn't.
 #[test]
 fn every_abnormal_close_is_audited() {
     let _env = k2_core::test_env::lock();
@@ -600,14 +612,17 @@ fn every_abnormal_close_is_audited() {
     let sid = uuid::Uuid::new_v4().to_string();
     let dir = session_dir(&t, &sid);
     let d = Deadlines { frame: Duration::from_millis(400), idle: Duration::from_secs(30) };
-    let sock = start_with(&v, sess(&w, &sid), &sid, &dir, d).expect("start");
-    // MAX_CONNS held open (each proven served), then one more: closed.
-    let mut held: Vec<Client> = (0..MAX_CONNS).map(|_| Client::connect(&sock)).collect();
+    // Four slots and no queue (the real limits are proven in
+    // passport_agent_tests: 64 at once all sign).
+    let tuning = Tuning { max_conns: 4, queue_max: 0, queue_wait: Duration::from_millis(100) };
+    let sock = start_tuned(&v, sess(&w, &sid), &sid, &dir, d, tuning).expect("start");
+    // Every slot held open (each proven served), then one more: closed.
+    let mut held: Vec<Client> = (0..tuning.max_conns).map(|_| Client::connect(&sock)).collect();
     for c in &mut held {
         assert_eq!(c.identities().len(), 1);
     }
     let mut over = Client::connect(&sock);
-    assert!(over.closed(), "the connection past MAX_CONNS is closed");
+    assert!(over.closed(), "the connection past the slots and the queue is closed");
     drop(held);
     // Their serving threads see the EOF and give the slots back.
     std::thread::sleep(Duration::from_millis(500));
@@ -631,7 +646,7 @@ fn every_abnormal_close_is_audited() {
         .map(|r| r.outcome)
         .collect();
     outcomes.sort();
-    assert_eq!(outcomes, vec!["closed:bad_length", "closed:frame_deadline", "deny:too_many_connections"]);
+    assert_eq!(outcomes, vec!["closed:bad_length", "closed:frame_deadline", "deny:agent_busy"]);
     stop_dir(&dir);
 }
 

@@ -1,0 +1,459 @@
+//! vault-ssh-passport: the passport agent over the wire. Each test serves
+//! its own socket (a short path under /tmp) with its own roots, so tests
+//! in parallel never share a registry; the vault is the test binary's.
+
+use std::io::{Read, Write};
+use std::os::unix::net::UnixStream;
+use std::sync::{Arc, Barrier};
+use std::time::{Duration, Instant};
+
+use k2_vault::ssh_agent::{self as proto, client, testkeys, AgentKey};
+use k2_vault::{Actor, AuditQuery, Delivery, Kind, LocalVault, Namespace, PutRequest, Requester, Scope, SecretBytes, SecretMeta, SecretStore, Selector};
+use parking_lot::Mutex;
+
+use super::*;
+
+fn put_key(v: &LocalVault, ws: &str, name: &str, key: &str, d: Delivery) -> SecretMeta {
+    let mut r = PutRequest::new(Namespace::User, Scope::workspace(ws), name, Kind::SshKey);
+    r.default_delivery = Some(d);
+    v.put(r, SecretBytes::from_slice(key.as_bytes()), &Actor::Owner).expect("put ssh key").meta
+}
+
+fn blob_of_secret(v: &LocalVault, m: &SecretMeta) -> Vec<u8> {
+    let r = v.resolve(&Selector::Id(m.id.clone()), k2_vault::Use::System, &Requester::System("test".into())).expect("resolve");
+    AgentKey::parse(r.value.expose()).expect("parse").public_blob()
+}
+
+fn ws() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+fn me() -> i64 {
+    i64::from(std::process::id())
+}
+
+fn session_root(ws: &str, sid: &str, pid: i64) -> Root {
+    Root {
+        workspace_id: ws.into(),
+        kind: RootKind::Session { session_id: sid.into() },
+        process: crate::session_liveness::process_key(pid).expect("the OS keys a live process"),
+    }
+}
+
+fn job_root(ws: &str, run: &str, pid: i64) -> Root {
+    Root {
+        workspace_id: ws.into(),
+        kind: RootKind::Job { run: run.into(), job_id: uuid::Uuid::new_v4().to_string(), name: "deploy".into() },
+        process: crate::session_liveness::process_key(pid).expect("the OS keys a live process"),
+    }
+}
+
+/// One served passport agent with roots of its own.
+struct Agent {
+    h: Handle,
+    dir: std::path::PathBuf,
+    sock: std::path::PathBuf,
+    roots: Arc<Mutex<Roots>>,
+}
+
+impl Drop for Agent {
+    fn drop(&mut self) {
+        self.h.stop();
+        let _ = std::fs::remove_file(&self.sock);
+        let _ = std::fs::remove_dir(&self.dir);
+    }
+}
+
+fn agent(tuning: Tuning) -> Agent {
+    let dir = std::path::PathBuf::from(format!("/tmp/k2pa-{}", k2_vault::crypto::base62(10)));
+    let sock = dir.join(SOCK_NAME);
+    let roots = Arc::new(Mutex::new(Roots::default()));
+    let r2 = roots.clone();
+    let resolver: PeerResolver =
+        Arc::new(move |pid| r2.lock().resolve(pid, |k| crate::session_liveness::process_alive(k.pid, k.start), parent_pid));
+    let h = start_at(&sock, resolver, tuning).expect("start the passport agent");
+    Agent { h, dir, sock, roots }
+}
+
+struct Client {
+    s: UnixStream,
+}
+
+impl Client {
+    fn connect(sock: &std::path::Path) -> Client {
+        let s = UnixStream::connect(sock).expect("connect to the passport agent");
+        s.set_read_timeout(Some(Duration::from_secs(20))).expect("timeout");
+        Client { s }
+    }
+
+    /// One request; `None`: the agent closed the connection.
+    fn call(&mut self, payload: &[u8]) -> Option<Vec<u8>> {
+        if self.s.write_all(&proto::frame(payload)).is_err() {
+            return None;
+        }
+        let mut len = [0u8; 4];
+        match self.s.read_exact(&mut len) {
+            Ok(()) => {}
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::BrokenPipe) => {
+                return None
+            }
+            Err(e) => panic!("read failed with {e:?} (a timeout is not a close)"),
+        }
+        let mut buf = vec![0u8; u32::from_be_bytes(len) as usize];
+        self.s.read_exact(&mut buf).expect("a whole reply");
+        Some(buf)
+    }
+
+    fn names(&mut self) -> Vec<String> {
+        let r = self.call(&client::identities()).expect("identities answer");
+        let mut n: Vec<String> = client::parse_identities(&r).expect("well-formed").into_iter().map(|(_, n)| n).collect();
+        n.sort();
+        n
+    }
+
+    fn blob(&mut self, name: &str) -> Vec<u8> {
+        let r = self.call(&client::identities()).expect("identities answer");
+        client::parse_identities(&r).expect("well-formed").into_iter().find(|(_, n)| n == name).unwrap_or_else(|| panic!("{name} not listed")).0
+    }
+
+    fn sign(&mut self, blob: &[u8], data: &[u8]) -> Option<Vec<u8>> {
+        let r = self.call(&client::sign(blob, data, 0)).expect("sign answer");
+        client::parse_sign(&r).expect("well-formed sign answer")
+    }
+}
+
+fn sign_rows(v: &LocalVault, actor: &str) -> Vec<(Option<String>, String)> {
+    v.flush_rollups();
+    v.audit(&AuditQuery { limit: Some(5000), ..Default::default() }, &Actor::Owner)
+        .expect("audit")
+        .into_iter()
+        .filter(|r| r.action == "sign" && r.actor == actor)
+        .map(|r| (r.secret_id, r.outcome))
+        .collect()
+}
+
+// ── resolving a connection's identity ──────────────────────────────────
+
+#[test]
+fn resolve_walks_to_the_nearest_live_root() {
+    let key = |pid| ProcessKey { pid, start: 1000 + pid };
+    let parents: HashMap<i64, i64> = [(100, 50), (50, 10), (10, 1), (7, 7)].into_iter().collect();
+    let parent = |p: i64| parents.get(&p).copied();
+    let mut roots = Roots::default();
+    roots.note(Root { workspace_id: "A".into(), kind: RootKind::Session { session_id: "sa".into() }, process: key(10) });
+    roots.note(Root { workspace_id: "B".into(), kind: RootKind::Session { session_id: "sb".into() }, process: key(50) });
+    let all_alive = |_: &ProcessKey| true;
+    assert_eq!(roots.resolve(Some(100), all_alive, parent).tag, "sb", "the nearest root wins");
+    assert_eq!(roots.resolve(Some(10), all_alive, parent).tag, "sa", "a root's own process is its");
+    // B's process is gone and its pid was reused: never trusted, the walk goes on.
+    let b_gone = |k: &ProcessKey| k.pid != 50;
+    assert_eq!(roots.resolve(Some(100), b_gone, parent).tag, "sa");
+    // Nothing above: no identity. A pid that is its own parent stops.
+    assert!(roots.resolve(Some(7), all_alive, parent).who.is_empty());
+    assert!(roots.resolve(None, all_alive, parent).who.is_empty());
+    assert!(roots.resolve(Some(1), all_alive, parent).who.is_empty());
+    // A session re-noted at a new process moves; a forgotten one goes.
+    roots.note(Root { workspace_id: "A".into(), kind: RootKind::Session { session_id: "sa".into() }, process: key(100) });
+    assert_eq!(roots.len(), 2);
+    roots.forget("sa");
+    roots.forget("sb");
+    assert!(roots.resolve(Some(100), all_alive, parent).who.is_empty());
+}
+
+#[test]
+fn a_job_root_holds_its_grants_and_its_workspaces_own_keys() {
+    let r = Root {
+        workspace_id: "W".into(),
+        kind: RootKind::Job { run: "job-1".into(), job_id: "j".into(), name: "deploy".into() },
+        process: ProcessKey { pid: 9, start: 9 },
+    };
+    let p = r.peer();
+    assert_eq!(p.who.len(), 2);
+    assert!(matches!(&p.who[0], Requester::Job { job_id, .. } if job_id == "j"));
+    assert!(matches!(&p.who[1], Requester::Session { workspace_id, session_id: None } if workspace_id == "W"));
+    assert_eq!(p.label, "job:W/deploy");
+    assert_eq!(p.tag, "job-1");
+    assert!(p.at_least);
+}
+
+// ── over the wire ──────────────────────────────────────────────────────
+
+#[test]
+fn a_session_lists_and_signs_with_its_own_keys() {
+    let _env = k2_core::test_env::lock();
+    let v = super::super::ensure_test_vault();
+    let a = agent(Tuning::default());
+    let (wa, wb) = (ws(), ws());
+    put_key(&v, &wa, "A_AGENT", &testkeys::ed25519(), Delivery::Agent);
+    put_key(&v, &wa, "A_FILE", &testkeys::ed25519(), Delivery::File);
+    put_key(&v, &wa, "A_FETCH", &testkeys::ed25519(), Delivery::Fetch);
+    put_key(&v, &wb, "B_AGENT", &testkeys::ed25519(), Delivery::Agent);
+    let sid = uuid::Uuid::new_v4().to_string();
+    a.roots.lock().note(session_root(&wa, &sid, me()));
+
+    let mut c = Client::connect(&a.sock);
+    assert_eq!(c.names(), vec!["A_AGENT", "A_FILE"], "its keys at agent or above; never another workspace's");
+    let blob = c.blob("A_AGENT");
+    let sig = c.sign(&blob, b"login").expect("signed");
+    assert!(proto::verify_blob(&blob, b"login", &sig));
+    let label = format!("session:{wa}/{sid}");
+    assert!(sign_rows(&v, &label).iter().any(|(s, o)| s.is_some() && o == "ok"), "the signature is audited under the session");
+}
+
+#[test]
+fn a_job_run_uses_its_workspaces_own_keys_with_no_grant() {
+    let _env = k2_core::test_env::lock();
+    let v = super::super::ensure_test_vault();
+    let a = agent(Tuning::default());
+    let w = ws();
+    let own = put_key(&v, &w, "OWN_KEY", &testkeys::ed25519(), Delivery::Agent);
+    let run = format!("job-{}", uuid::Uuid::new_v4());
+    let root = job_root(&w, &run, me());
+    let label = root.peer().label;
+    a.roots.lock().note(root);
+    let mut c = Client::connect(&a.sock);
+    assert_eq!(c.names(), vec!["OWN_KEY"], "no job: grant, still its own key");
+    let blob = c.blob("OWN_KEY");
+    let sig = c.sign(&blob, b"deploy").expect("signed");
+    assert!(proto::verify_blob(&blob, b"deploy", &sig));
+    assert!(
+        sign_rows(&v, &label).iter().any(|(s, o)| s.as_deref() == Some(own.id.as_str()) && o == "ok"),
+        "the audit names the job run, not the workspace"
+    );
+}
+
+/// Bite 1: agent B's process never reaches agent A's key, whatever it asks.
+#[test]
+fn another_agents_process_cannot_use_a_key() {
+    let _env = k2_core::test_env::lock();
+    let v = super::super::ensure_test_vault();
+    let a = agent(Tuning::default());
+    let (wa, wb) = (ws(), ws());
+    let ka = put_key(&v, &wa, "A_ONLY", &testkeys::ed25519(), Delivery::Agent);
+    put_key(&v, &wb, "B_ONLY", &testkeys::ed25519(), Delivery::Agent);
+    let a_blob = blob_of_secret(&v, &ka);
+    let sb = uuid::Uuid::new_v4().to_string();
+    a.roots.lock().note(session_root(&wb, &sb, me()));
+
+    let mut c = Client::connect(&a.sock);
+    assert_eq!(c.names(), vec!["B_ONLY"], "B lists B's keys only");
+    assert_eq!(c.sign(&a_blob, b"steal"), None, "A's key never signs for B");
+    let b_label = format!("session:{wb}/{sb}");
+    assert!(sign_rows(&v, &b_label).iter().any(|(_, o)| o == "deny:not_granted"), "the refusal is audited under B");
+    assert!(
+        !v.audit(&AuditQuery { secret_id: Some(ka.id.clone()), ..Default::default() }, &Actor::Owner)
+            .expect("audit")
+            .iter()
+            .any(|r| r.action == "sign" && r.outcome == "ok"),
+        "A's key signed nothing"
+    );
+
+    // No root at all: nothing listed, nothing signed, audited.
+    a.roots.lock().forget(&sb);
+    let mut c = Client::connect(&a.sock);
+    assert!(c.names().is_empty(), "a process that is no agent's holds no keys");
+    assert_eq!(c.sign(&a_blob, b"steal"), None);
+    assert!(sign_rows(&v, NO_IDENTITY).iter().any(|(_, o)| o == "deny:no_identity"));
+}
+
+/// The child half of [`a_child_process_is_its_sessions`]: list the keys at
+/// `$K2_PA_SOCK` and print their names. Ignored unless that is set.
+#[test]
+#[ignore = "run as a child of a_child_process_is_its_sessions"]
+fn child_lists_the_agent() {
+    let Some(sock) = std::env::var_os("K2_PA_SOCK") else { return };
+    let mut c = Client::connect(std::path::Path::new(&sock));
+    println!("K2PA-NAMES:{}", c.names().join(","));
+}
+
+fn child_names(sock: &std::path::Path) -> String {
+    let o = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", "vault::passport_agent::tests::child_lists_the_agent", "--ignored", "--nocapture", "--test-threads=1"])
+        .env("K2_PA_SOCK", sock)
+        .output()
+        .expect("run the child");
+    let out = String::from_utf8_lossy(&o.stdout).into_owned();
+    assert!(o.status.success(), "child failed: {out}\n{}", String::from_utf8_lossy(&o.stderr));
+    out.lines().find_map(|l| l.strip_prefix("K2PA-NAMES:")).unwrap_or_else(|| panic!("child printed no names: {out}")).to_string()
+}
+
+/// A process the session started (here: a child of the session's root)
+/// is that session's; a process beside it isn't.
+#[test]
+fn a_child_process_is_its_sessions() {
+    let _env = k2_core::test_env::lock();
+    let v = super::super::ensure_test_vault();
+    let a = agent(Tuning::default());
+    let w = ws();
+    put_key(&v, &w, "CHILD_KEY", &testkeys::ed25519(), Delivery::Agent);
+    let sid = uuid::Uuid::new_v4().to_string();
+    a.roots.lock().note(session_root(&w, &sid, me()));
+    assert_eq!(child_names(&a.sock), "CHILD_KEY", "the root's child is the session's");
+
+    // The root is a sibling process now: the child is no one's.
+    let mut sibling = std::process::Command::new("sleep").arg("60").spawn().expect("spawn sleep");
+    let pid = i64::from(sibling.id());
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while crate::session_liveness::process_key(pid).is_none() && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    a.roots.lock().note(session_root(&w, &sid, pid));
+    let names = child_names(&a.sock);
+    let _ = sibling.kill();
+    let _ = sibling.wait();
+    assert_eq!(names, "", "a process outside the session's tree holds none of its keys");
+}
+
+/// `n` connections at once (released together), each listing and signing
+/// with `name`; the failures.
+fn burst(sock: &std::path::Path, name: &str, n: usize) -> Vec<String> {
+    let gate = Arc::new(Barrier::new(n));
+    let workers: Vec<_> = (0..n)
+        .map(|i| {
+            let (gate, sock, name) = (gate.clone(), sock.to_path_buf(), name.to_string());
+            std::thread::spawn(move || -> Result<(), String> {
+                gate.wait();
+                let mut c = Client::connect(&sock);
+                let r = c.call(&client::identities()).ok_or("closed at the listing")?;
+                let ids = client::parse_identities(&r).map_err(|e| format!("listing: {e:?}"))?;
+                let blob = ids.into_iter().find(|(_, n)| *n == name).ok_or("not listed")?.0;
+                let data = format!("burst {i}");
+                let sig = c.sign(&blob, data.as_bytes()).ok_or("refused")?;
+                proto::verify_blob(&blob, data.as_bytes(), &sig).then_some(()).ok_or_else(|| "bad signature".to_string())
+            })
+        })
+        .collect();
+    workers.into_iter().enumerate().filter_map(|(i, w)| w.join().expect("worker").err().map(|e| format!("{i}: {e}"))).collect()
+}
+
+/// Bite 3: 64 parallel logins all sign (K2 Web lost 21 of 40 first tries
+/// to the old refusal at 32), and through 16 slots they queue, not fail.
+#[test]
+fn sixty_four_parallel_signs_all_succeed() {
+    let _env = k2_core::test_env::lock();
+    let v = super::super::ensure_test_vault();
+    let w = ws();
+    put_key(&v, &w, "BURST_KEY", &testkeys::ed25519(), Delivery::Agent);
+    for tuning in [Tuning::default(), Tuning { max_conns: 16, queue_max: 256, queue_wait: Duration::from_secs(15) }] {
+        let a = agent(tuning);
+        let sid = uuid::Uuid::new_v4().to_string();
+        a.roots.lock().note(session_root(&w, &sid, me()));
+        let failed = burst(&a.sock, "BURST_KEY", 64);
+        assert!(failed.is_empty(), "{} of 64 failed with {tuning:?}: {failed:#?}", failed.len());
+        let label = format!("session:{w}/{sid}");
+        let rows = sign_rows(&v, &label);
+        assert!(!rows.iter().any(|(_, o)| o.starts_with("deny:")), "nothing refused: {rows:?}");
+    }
+}
+
+/// Past the served slots and the queue a connection is closed at once; a
+/// queued one that waits past the queue wait is closed; both audited.
+#[test]
+fn past_the_queue_a_connection_is_closed_and_audited() {
+    let _env = k2_core::test_env::lock();
+    let v = super::super::ensure_test_vault();
+    let w = ws();
+    put_key(&v, &w, "Q_KEY", &testkeys::ed25519(), Delivery::Agent);
+    let a = agent(Tuning { max_conns: 2, queue_max: 1, queue_wait: Duration::from_millis(500) });
+    a.roots.lock().note(session_root(&w, &uuid::Uuid::new_v4().to_string(), me()));
+    let before = sign_rows(&v, "passport-agent").iter().filter(|(_, o)| o == "deny:agent_busy").count();
+    let mut held: Vec<Client> = (0..2).map(|_| Client::connect(&a.sock)).collect();
+    for c in &mut held {
+        assert_eq!(c.names(), vec!["Q_KEY"], "served");
+    }
+    // Queued: connected, not answered yet.
+    let mut queued = Client::connect(&a.sock);
+    queued.s.write_all(&proto::frame(&client::identities())).expect("write");
+    std::thread::sleep(Duration::from_millis(100));
+    // Past the queue: closed at once.
+    let mut over = Client::connect(&a.sock);
+    assert_eq!(over.call(&client::identities()), None, "past slots and queue: closed");
+    // The queued one waited past its wait: closed.
+    let mut b = [0u8; 1];
+    let t0 = Instant::now();
+    let n = queued.s.read(&mut b).unwrap_or(0);
+    assert_eq!(n, 0, "the queued connection is closed when its wait runs out");
+    assert!(t0.elapsed() < Duration::from_secs(5));
+    // A freed slot serves the next one.
+    drop(held.pop());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(Client::connect(&a.sock).names(), vec!["Q_KEY"]);
+    let after = sign_rows(&v, "passport-agent").iter().filter(|(_, o)| o == "deny:agent_busy").count();
+    assert!(after >= before + 1, "busy refusals are audited ({before} → {after})");
+
+    // A queued connection is served when a slot frees within its wait.
+    let mut waiting = Client::connect(&a.sock);
+    waiting.s.write_all(&proto::frame(&client::identities())).expect("write");
+    std::thread::sleep(Duration::from_millis(100));
+    drop(held);
+    let mut len = [0u8; 4];
+    waiting.s.read_exact(&mut len).expect("served after the slot freed");
+}
+
+/// The private key never leaves the vault: not on the wire, not in a file
+/// beside the socket, not in the vault dir in the clear, not in the audit.
+#[test]
+fn the_private_key_is_never_on_the_wire_or_on_disk() {
+    let _env = k2_core::test_env::lock();
+    let v = super::super::ensure_test_vault();
+    let a = agent(Tuning::default());
+    let w = ws();
+    let pem = testkeys::ed25519();
+    put_key(&v, &w, "SECRET_KEY", &pem, Delivery::Agent);
+    let sid = uuid::Uuid::new_v4().to_string();
+    a.roots.lock().note(session_root(&w, &sid, me()));
+    let mut c = Client::connect(&a.sock);
+    let mut wire = c.call(&client::identities()).expect("listing");
+    let blob = c.blob("SECRET_KEY");
+    wire.extend(c.call(&client::sign(&blob, b"x", 0)).expect("sign"));
+    wire.extend(c.call(&client::sign(b"junk", b"x", 0)).expect("refusal"));
+    // The PEM body lines, and the raw private bytes inside them.
+    let body: Vec<String> = pem.lines().filter(|l| !l.starts_with("-----") && l.len() >= 16).map(String::from).collect();
+    assert!(!body.is_empty());
+    let raw: Vec<u8> = {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.decode(body.concat()).expect("pem body")
+    };
+    // The last 64 bytes of the OpenSSH blob hold the private half.
+    let private_tail = &raw[raw.len().saturating_sub(96)..raw.len().saturating_sub(32)];
+    let contains = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).any(|w| w == needle);
+    assert!(!contains(&wire, private_tail), "private bytes on the wire");
+    let mut files = vec![];
+    let mut stack = vec![a.dir.clone(), v.dir().to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let p = e.path();
+            let m = std::fs::symlink_metadata(&p).expect("meta");
+            if m.is_dir() {
+                stack.push(p);
+            } else if m.is_file() {
+                files.push(p);
+            }
+        }
+    }
+    assert!(!files.is_empty(), "the vault dir has files to check");
+    for f in files {
+        let bytes = std::fs::read(&f).unwrap_or_default();
+        assert!(!contains(&bytes, private_tail), "private bytes in {}", f.display());
+        for l in &body {
+            assert!(!contains(&bytes, l.as_bytes()), "a PEM line in {}", f.display());
+        }
+    }
+    v.flush_rollups();
+    let audit = format!("{:?}", v.audit(&AuditQuery { limit: Some(5000), ..Default::default() }, &Actor::Owner).expect("audit"));
+    for l in &body {
+        assert!(!audit.contains(l.as_str()), "a PEM line in the audit");
+    }
+}
+
+#[test]
+fn the_socket_path_is_stable_per_vault_and_short() {
+    let _env = k2_core::test_env::lock();
+    let v = super::super::ensure_test_vault();
+    let ns = super::super::ssh_agent::namespace(&v);
+    let p = sock_path(&ns).expect("a path");
+    assert_eq!(sock_path(&ns), Some(p.clone()), "the same path every time");
+    assert!(p.as_os_str().len() <= super::super::ssh_agent::MAX_SOCK_PATH);
+    assert!(p.to_string_lossy().contains(&ns), "this vault's namespace: {}", p.display());
+    assert!(p.ends_with(SOCK_NAME));
+}

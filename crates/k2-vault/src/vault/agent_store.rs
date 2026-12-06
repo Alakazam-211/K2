@@ -766,7 +766,22 @@ impl LocalVault {
     /// parsed after the vault locks are released. A value that isn't a key
     /// the agent serves is left out.
     pub fn agent_identities(&self, who: &Requester) -> Result<Vec<AgentIdentity>> {
-        let items: Vec<SpawnItem> = self.spawn_items(who)?.into_iter().filter(|i| i.delivery == Delivery::Agent).collect();
+        self.agent_identities_where(who, |d| d == Delivery::Agent)
+    }
+
+    /// The keys the passport agent lists for `who` (vault-ssh-passport):
+    /// every ssh key whose delivery to `who` is at least `agent` (its own
+    /// workspace's keys at their default delivery, and keys granted to it).
+    /// A key `who` could take as a file or env can certainly be signed
+    /// with, so this is never wider than what `who` already holds; unlike
+    /// [`Self::agent_identities`] (the per-session socket, `agent` items
+    /// only), a key delivered as a file is listed too.
+    pub fn agent_identities_at_least(&self, who: &Requester) -> Result<Vec<AgentIdentity>> {
+        self.agent_identities_where(who, |d| d.level() >= Delivery::Agent.level())
+    }
+
+    fn agent_identities_where(&self, who: &Requester, keep: impl Fn(Delivery) -> bool) -> Result<Vec<AgentIdentity>> {
+        let items: Vec<SpawnItem> = self.spawn_items(who)?.into_iter().filter(|i| keep(i.delivery)).collect();
         if items.is_empty() {
             return Ok(vec![]);
         }
@@ -813,37 +828,65 @@ impl LocalVault {
     /// the connection sent a session bind (advisory: the fingerprint is
     /// what the client says it bound to).
     pub fn agent_sign(&self, secret_id: &str, who: &Requester, key_blob: &[u8], data: &[u8], flags: u32, host_fp: Option<&str>) -> Result<Vec<u8>> {
-        let r = self.resolve_inner(&Selector::Id(secret_id.to_string()), Use::Agent(host_fp), who)?;
+        self.agent_sign_as(secret_id, who, &who.label(), key_blob, data, flags, host_fp)
+    }
+
+    /// [`Self::agent_sign`] with the agent's audit entries naming `label`
+    /// (the passport agent: the session or job run that asked, when the
+    /// key is held at the workspace level). The grant check is `who`'s,
+    /// never `label`'s.
+    #[allow(clippy::too_many_arguments)]
+    pub fn agent_sign_as(
+        &self,
+        secret_id: &str,
+        who: &Requester,
+        label: &str,
+        key_blob: &[u8],
+        data: &[u8],
+        flags: u32,
+        host_fp: Option<&str>,
+    ) -> Result<Vec<u8>> {
+        let r = match self.resolve_inner(&Selector::Id(secret_id.to_string()), Use::Agent(host_fp), who) {
+            Ok(r) => r,
+            Err(e) => {
+                // resolve_inner's own deny row names `who`; this one names
+                // the connection that asked.
+                if label != who.label() {
+                    self.agent_note_as(label, Some(secret_id), None, &format!("deny:{}", e.code), host_fp);
+                }
+                return Err(e);
+            }
+        };
         let v = Some(r.version);
         if r.meta.kind != Kind::SshKey {
-            return Err(self.agent_refused(secret_id, v, who, "delivery_not_for_kind", host_fp));
+            return Err(self.agent_refused(secret_id, v, label, "delivery_not_for_kind", host_fp));
         }
         let parsed = AgentKey::parse(r.value.expose());
         drop(r);
         let key = match parsed {
             Ok(k) => k,
             Err(e) => {
-                self.agent_note(Some(secret_id), v, who, &format!("deny:{}", e.code), host_fp);
+                self.agent_note_as(label, Some(secret_id), v, &format!("deny:{}", e.code), host_fp);
                 return Err(e);
             }
         };
         if key.public_blob() != key_blob {
-            return Err(self.agent_refused(secret_id, v, who, "key_changed", host_fp));
+            return Err(self.agent_refused(secret_id, v, label, "key_changed", host_fp));
         }
         match key.sign(data, flags) {
             Ok(sig) => {
-                self.agent_note(Some(secret_id), v, who, "ok", host_fp);
+                self.agent_note_as(label, Some(secret_id), v, "ok", host_fp);
                 Ok(sig)
             }
             Err(e) => {
-                self.agent_note(Some(secret_id), v, who, &format!("deny:{}", e.code), host_fp);
+                self.agent_note_as(label, Some(secret_id), v, &format!("deny:{}", e.code), host_fp);
                 Err(e)
             }
         }
     }
 
-    fn agent_refused(&self, secret_id: &str, version: Option<u32>, who: &Requester, code: &'static str, host_fp: Option<&str>) -> VaultError {
-        self.agent_note(Some(secret_id), version, who, &format!("deny:{code}"), host_fp);
+    fn agent_refused(&self, secret_id: &str, version: Option<u32>, label: &str, code: &'static str, host_fp: Option<&str>) -> VaultError {
+        self.agent_note_as(label, Some(secret_id), version, &format!("deny:{code}"), host_fp);
         VaultError::forbidden(code, "the agent won't sign with that key")
     }
 
@@ -853,7 +896,14 @@ impl LocalVault {
     /// `rate_limited`, `not_granted`, …), the session as consumer,
     /// `ssh:<host-key fp>` as host when known.
     pub fn agent_note(&self, secret_id: Option<&str>, version: Option<u32>, who: &Requester, outcome: &str, host_fp: Option<&str>) {
-        let label = who.label();
+        self.agent_note_as(&who.label(), secret_id, version, outcome, host_fp)
+    }
+
+    /// [`Self::agent_note`] under the caller's label (the passport agent's
+    /// connection: `session:<ws>/<sid>`, `job:<ws>/<name>`, or
+    /// `ssh-agent:no-identity` for a process that is no agent's).
+    pub fn agent_note_as(&self, label: &str, secret_id: Option<&str>, version: Option<u32>, outcome: &str, host_fp: Option<&str>) {
+        let label = label.to_string();
         let mut e = Entry::new("sign", &label, outcome).consumer(label.clone());
         if let Some(id) = secret_id {
             e = e.secret(id, version);

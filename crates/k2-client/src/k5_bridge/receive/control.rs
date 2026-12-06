@@ -199,7 +199,7 @@ impl HelperClient {
     /// plain `PATH`: the helper decides nothing from either, and nothing of
     /// the app's leaks into it.
     pub fn spawn(exe: &std::path::Path) -> std::io::Result<HelperClient> {
-        let mut cmd = std::process::Command::new(exe);
+        let mut cmd = crate::bg_proc::command(exe);
         cmd.env_clear().env("PATH", "/usr/bin:/bin");
         if let Some(home) = super::super::real_home::real_user_home() {
             cmd.env("HOME", home);

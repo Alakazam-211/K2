@@ -433,8 +433,10 @@ pub fn current_choice() -> Choice {
 #[path = "cli_stage_binary_tests.rs"]
 mod binary_tests;
 
-/// The script's own tests: a build that carries it.
-#[cfg(all(test, not(k2_no_bash)))]
+/// The script's own tests: a build that carries it. (`#[cfg(test)]` just
+/// above the module, so the source guards that skip test modules see it.)
+#[cfg(not(k2_no_bash))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

@@ -283,6 +283,9 @@ fn a_servers_kept_home_is_k2_from_both_sides() {
 /// 77 (a help word still answers); neither writes anything under the user home (no
 /// `~/.k5` appears, K2's home is as it was). Brand k2 holds nothing: the
 /// same home is its own, the line is never said and exit 77 never comes.
+// A brand with no K5 bridge (a partner's) has no hold: k2_client::k5_bridge
+// is configured out there.
+#[cfg(any(k2_bridge_serve, k2_bridge_receive))]
 #[test]
 fn a_home_on_hold_hands_nothing_over_and_writes_nothing() {
     // Brand k5's lines (home_choice exists in a brand k5 build only); in

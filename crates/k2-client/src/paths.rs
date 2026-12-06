@@ -121,8 +121,9 @@ pub fn k2_home_from(
 
 /// The home this build uses in the user home `h`: `<h>/.k2`, except in a
 /// brand-k5 build beside an idle K2 home, where K5 uses its own `<h>/.k5`
-/// unless K2's switch is pending (`k5_bridge::home_choice`, F4: K5 never
-/// moves or opens K2's home without the switch).
+/// unless K2's switch is pending or a server kept K2's home in place
+/// (`k5_bridge::home_choice`, F4: K5 never moves K2's home without the
+/// switch).
 fn brand_home_in(h: &std::path::Path) -> PathBuf {
     #[cfg(all(unix, k2_bridge_receive))]
     {
@@ -249,13 +250,16 @@ mod tests {
             // Brand-aware (the brand lane's flag, 12-03). Brand k2: `~/.k2`.
             // Brand k5 (home_choice, F4): `~/.k5` when there is no `~/.k2`
             // at all, or K2's idle home is there with no switch pending;
-            // `~/.k2` when it is K2's home with K5's pending flag, or the
-            // link a move left into `~/.k5`.
+            // `~/.k2` when it is K2's home with K5's pending flag, the
+            // link a move left into `~/.k5`, or a server's kept home.
             #[cfg(all(unix, k2_bridge_receive))]
             let want = {
                 let user = home_dir().expect("a user home");
                 let k2_there = std::fs::symlink_metadata(user.join(HOME_DIR_NAME)).is_ok();
-                if k2_there && crate::k5_bridge::home_choice::decide(&user) == crate::k5_bridge::home_choice::HomeChoice::K2Name {
+                let choice = crate::k5_bridge::home_choice::decide(&user);
+                if choice == crate::k5_bridge::home_choice::HomeChoice::Kept
+                    || (k2_there && choice == crate::k5_bridge::home_choice::HomeChoice::K2Name)
+                {
                     HOME_DIR_NAME
                 } else {
                     K5_HOME_DIR_NAME

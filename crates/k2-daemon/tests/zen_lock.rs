@@ -652,7 +652,7 @@ async fn agent_passport_is_refused_on_a_locked_garden() {
             ("/cli/zen/garden/delete", format!(r#"{{"garden":"{g}"}}"#)),
         ]
     };
-    let zen_dir = tmp.join(".k2").join("zen");
+    let zen_dir = k2_core::paths::k2_home().join("zen");
     let locked_file = zen_dir.join("gardens").join(format!("{locked}.toml"));
     let before = read(&locked_file);
     for (path, body) in writes(&locked) {
@@ -710,7 +710,7 @@ async fn agent_passport_is_refused_on_a_locked_garden() {
     let (s, v) = post("/cli/zen/garden/delete", &owner, format!(r#"{{"garden":"{locked}"}}"#));
     assert_eq!(s, 200, "owner delete: {v}");
 
-    let audit = read(&tmp.join(".k2").join("auth-audit.jsonl"));
+    let audit = read(&k2_core::paths::k2_home().join("auth-audit.jsonl"));
     assert!(
         audit.lines().any(|l| l.contains("\"zen.garden.lock_refused\"") && l.contains("passport_agent") && l.contains("is locked")),
         "a refused agent write is audited: {audit}"

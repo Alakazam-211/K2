@@ -84,7 +84,7 @@ fn with_temp_home<F: FnOnce()>(f: F) {
         .expect("clock after epoch")
         .as_nanos();
     let tmp = std::env::temp_dir().join(format!("k2-power-helper-{}-{nanos}", std::process::id()));
-    std::fs::create_dir_all(tmp.join(".k2")).expect("create temp HOME/.k2");
+    std::fs::create_dir_all(crate::support::env::brand_home(&tmp)).expect("create the temp HOME's K2 folder");
     std::env::set_var("HOME", &tmp);
     let _ = k2_core::db::init_for_tests();
     f();
@@ -107,7 +107,7 @@ fn login(username: &str, role: Role) -> String {
 
 fn saved_keep_awake() -> serde_json::Value {
     let home = std::env::var("HOME").expect("HOME");
-    let raw = std::fs::read_to_string(std::path::Path::new(&home).join(".k2").join("settings.json"))
+    let raw = std::fs::read_to_string(crate::support::env::brand_home(std::path::Path::new(&home)).join("settings.json"))
         .expect("settings.json written");
     let v: serde_json::Value = serde_json::from_str(&raw).expect("settings JSON");
     v["keepAwake"].clone()

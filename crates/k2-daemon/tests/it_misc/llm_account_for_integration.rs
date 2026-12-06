@@ -298,7 +298,7 @@ async fn for_reports_the_token_each_chat_runs_on_with_the_chip_number() {
             .expect("active")
             .expect("boot import made the live login the default");
         let e = k2_core::llm_accounts::wallet::begin_new(&conn, k2_core::llm_accounts::Tool::Claude, "Second", None).expect("begin");
-        let slot = env.home.join(format!(".k2/llm-accounts/claude/{}", e.id));
+        let slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/claude/{}", e.id));
         std::fs::write(slot.join(".credentials.json"), format!(r#"{{"claudeAiOauth":{{"refreshToken":"{MARKER}-second"}}}}"#))
             .expect("slot cred");
         let e = k2_core::llm_accounts::wallet::finalize_login(&conn, &e.id, None).expect("finalize");

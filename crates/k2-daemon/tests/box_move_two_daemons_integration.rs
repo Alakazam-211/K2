@@ -68,9 +68,9 @@ fn cli_home(home: &Path) -> PathBuf {
     if socket_path_here() {
         return home.to_path_buf();
     }
-    let from = k2_core::paths::k2_home_in(home);
+    let from = brand_home(home);
     let client = home.join("tcp-client");
-    let to = k2_core::paths::k2_home_in(&client);
+    let to = brand_home(&client);
     std::fs::create_dir_all(&to).expect("client home");
     for f in ["heartbeat.port", "heartbeat.token", "daemon.port", "daemon.token"] {
         if from.join(f).exists() {
@@ -90,10 +90,18 @@ impl Drop for KillOnDrop {
     }
 }
 
+/// The folder this build's code takes as its home in the user home `home`:
+/// `<home>/.k2`; in a brand-k5 build on a fresh computer (no K2 home beside
+/// it) K5's own `<home>/.k5`, which is where the daemon and the CLI look.
+fn brand_home(home: impl AsRef<Path>) -> PathBuf {
+    let home = home.as_ref().to_path_buf();
+    k2_core::paths::k2_home_from(None, || Some(home)).expect("no override is read here").expect("a user home was given")
+}
+
 /// A short scratch HOME (the vault socket path must fit SUN_LEN).
 fn scratch_home(tag: &str) -> PathBuf {
     let home = k2_core::test_env::short_tmp(format!("k2bm-{tag}-{}", &uuid::Uuid::new_v4().simple().to_string()[..8]));
-    std::fs::create_dir_all(k2_core::paths::k2_home_in(&home)).expect("mkdir home");
+    std::fs::create_dir_all(brand_home(&home)).expect("mkdir home");
     home
 }
 
@@ -108,7 +116,7 @@ struct Box {
 }
 
 async fn start(home: &Path, wait_vault_open: bool) -> Box {
-    let k2_dir = k2_core::paths::k2_home_in(&home);
+    let k2_dir = brand_home(&home);
     // The owner's Connect login, in this box's user store (written before
     // the daemon starts; one test per binary, so HOME is ours to point).
     std::env::set_var("HOME", home);
@@ -232,7 +240,7 @@ async fn a_box_move_carries_the_vault_and_the_tunnel_token_to_a_box_stuck_on_vau
     // boot), one of the owner's secrets, a vault password.
     let old_home = scratch_home("old");
     std::fs::write(
-        k2_core::paths::k2_home_in(&old_home).join("tunnel.json"),
+        brand_home(&old_home).join("tunnel.json"),
         json!({ "token": TUNNEL_TOKEN, "subdomain": "boxmove-e2e", "enabled": false }).to_string(),
     )
     .expect("seed tunnel.json");
@@ -243,7 +251,7 @@ async fn a_box_move_carries_the_vault_and_the_tunnel_token_to_a_box_stuck_on_vau
                 "valueB64": base64::Engine::encode(&base64::engine::general_purpose::STANDARD, VALUE) }),
     );
     assert_eq!(c, 200, "set: {set}");
-    let tunnel_json = std::fs::read_to_string(k2_core::paths::k2_home_in(&old_home).join("tunnel.json")).expect("tunnel.json");
+    let tunnel_json = std::fs::read_to_string(brand_home(&old_home).join("tunnel.json")).expect("tunnel.json");
     assert!(!tunnel_json.contains(TUNNEL_TOKEN), "the token moved into the vault: {tunnel_json}");
     assert!(tunnel_json.contains("\"tokenHome\": \"vault\""), "the marker says where it went: {tunnel_json}");
     let old_id = old.get("/cli/vault/status")["vaultId"].as_str().expect("vault id").to_string();
@@ -251,15 +259,15 @@ async fn a_box_move_carries_the_vault_and_the_tunnel_token_to_a_box_stuck_on_vau
     // ── the new box: a /home copy of the old one WITHOUT the key (the customer
     // move). Its vault can't open, and the tunnel token is locked in it.
     let new_home = scratch_home("new");
-    std::fs::create_dir_all(k2_core::paths::k2_home_in(&new_home).join("vault")).expect("mkdir");
+    std::fs::create_dir_all(brand_home(&new_home).join("vault")).expect("mkdir");
     // A consistent copy of the old vault.db (VACUUM INTO through sqlite).
-    let copy = k2_core::paths::k2_home_in(&new_home).join("vault/vault.db");
+    let copy = brand_home(&new_home).join("vault/vault.db");
     {
-        let conn = rusqlite::Connection::open_with_flags(k2_core::paths::k2_home_in(&old_home).join("vault/vault.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        let conn = rusqlite::Connection::open_with_flags(brand_home(&old_home).join("vault/vault.db"), rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .expect("open old vault.db");
         conn.execute("VACUUM INTO ?1", rusqlite::params![copy.to_string_lossy().to_string()]).expect("copy vault.db");
     }
-    std::fs::write(k2_core::paths::k2_home_in(&new_home).join("tunnel.json"), &tunnel_json).expect("copy tunnel.json");
+    std::fs::write(brand_home(&new_home).join("tunnel.json"), &tunnel_json).expect("copy tunnel.json");
     let new = start(&new_home, false).await;
     let st = new.get("/cli/vault/status");
     assert_eq!((st["open"].clone(), st["error"]["code"].clone()), (json!(false), json!("vault_key_missing")), "{st}");
@@ -312,7 +320,7 @@ async fn a_box_move_carries_the_vault_and_the_tunnel_token_to_a_box_stuck_on_vau
     let tun = new.get("/cli/tunnel/status");
     assert!(tun.get("token_locked").is_none(), "{tun}");
     // The pre-sync copy was kept aside, never deleted.
-    let replaced: Vec<_> = std::fs::read_dir(k2_core::paths::k2_home_in(&new_home).join("vault"))
+    let replaced: Vec<_> = std::fs::read_dir(brand_home(&new_home).join("vault"))
         .expect("ls")
         .flatten()
         .filter(|e| e.file_name().to_string_lossy().starts_with("replaced-"))

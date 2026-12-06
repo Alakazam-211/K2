@@ -29,3 +29,14 @@ pub fn require_nextest() {
          one module at a time: `cargo test -p k2-daemon --test {bin} -- <module>::`."
     );
 }
+
+/// The folder this build's code takes as its home in the user home
+/// `home`: `<home>/.k2`; in a brand-k5 build on a fresh computer (no K2
+/// home beside it) K5's own `<home>/.k5` (`k5_bridge::home_choice`). Never
+/// the override: the caller chose the home.
+#[allow(dead_code)]
+pub fn brand_home(home: &std::path::Path) -> std::path::PathBuf {
+    k2_core::paths::k2_home_from(None, || Some(home.to_path_buf()))
+        .expect("no override is read here")
+        .expect("a user home was given")
+}

@@ -22,13 +22,21 @@ impl Drop for KillOnDrop {
     }
 }
 
+/// The folder this build's code takes as its home in the user home `home`:
+/// `<home>/.k2`; in a brand-k5 build on a fresh computer (no K2 home beside
+/// it) K5's own `<home>/.k5`, which is where the daemon and the CLI look.
+fn brand_home(home: impl AsRef<Path>) -> PathBuf {
+    let home = home.as_ref().to_path_buf();
+    k2_core::paths::k2_home_from(None, || Some(home)).expect("no override is read here").expect("a user home was given")
+}
+
 fn scratch_home() -> PathBuf {
     let home = std::env::temp_dir().join(format!(
         "ca-carry-cli-{}-{}",
         std::process::id(),
         std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("clock").as_nanos()
     ));
-    std::fs::create_dir_all(k2_core::paths::k2_home_in(&home)).expect("mkdir home");
+    std::fs::create_dir_all(brand_home(&home)).expect("mkdir home");
     home
 }
 
@@ -74,7 +82,7 @@ fn ok(o: &Output, what: &str) -> String {
 #[tokio::test(flavor = "current_thread")]
 async fn carry_import_goes_by_workspace_id_never_by_name() {
     let home = scratch_home();
-    let k2_dir = k2_core::paths::k2_home_in(&home);
+    let k2_dir = brand_home(&home);
     let shim_dir = home.join("agent-shim-empty");
     std::fs::create_dir_all(&shim_dir).expect("mkdir");
     // The owner's Connect login (a person's channel), in this box's user

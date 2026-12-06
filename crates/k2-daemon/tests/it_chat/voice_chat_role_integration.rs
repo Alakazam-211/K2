@@ -334,7 +334,7 @@ async fn a_reviewer_login_reaches_voice_one_agent_and_one_garden_and_nothing_els
         assert_eq!(row["shares"]["agents"][0]["address"], a.as_str(), "{row}");
 
         // Every role change wrote one audit line {from, to}.
-        let audit = std::fs::read_to_string(std::path::Path::new(&std::env::var("HOME").expect("home")).join(".k2/auth-audit.jsonl"))
+        let audit = std::fs::read_to_string(k2_core::paths::k2_home().join("auth-audit.jsonl"))
             .expect("audit log");
         assert!(audit.contains("\"set-role\"") && audit.contains("member->voice_chat"), "{audit}");
     });

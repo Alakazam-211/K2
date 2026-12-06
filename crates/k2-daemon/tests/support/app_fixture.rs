@@ -29,6 +29,22 @@ impl Env {
     pub fn path(&self) -> &Path {
         self.home.path()
     }
+
+    /// The folder this build's code reads as its home under this temp
+    /// HOME ([`brand_home`]): `.k2`, or brand k5's own `.k5`.
+    pub fn k2_dir(&self) -> PathBuf {
+        brand_home(self.path())
+    }
+}
+
+/// The folder this build's code takes as its home in the user home
+/// `home`: `<home>/.k2`; in a brand-k5 build on a fresh computer (no K2
+/// home beside it) K5's own `<home>/.k5` (`k5_bridge::home_choice`). Never
+/// the override: the caller chose the home.
+pub fn brand_home(home: &Path) -> PathBuf {
+    k2_core::paths::k2_home_from(None, || Some(home.to_path_buf()))
+        .expect("no override is read here")
+        .expect("a user home was given")
 }
 
 /// An App (and a `k2 publish --cmd` service) leads its own session, so it
@@ -72,7 +88,7 @@ fn stop_every_app_in_this_process() {
 /// `~/.k2/apps/<id>/run/<deployment>.json`, and leads its own process group.
 #[cfg(unix)]
 pub fn reap_apps_under(home: &Path) {
-    let Ok(apps) = std::fs::read_dir(k2_core::paths::k2_home_in(&home).join("apps")) else { return };
+    let Ok(apps) = std::fs::read_dir(brand_home(home).join("apps")) else { return };
     for app in apps.flatten() {
         let Ok(runs) = std::fs::read_dir(app.path().join("run")) else { continue };
         for run in runs.flatten() {

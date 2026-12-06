@@ -34,7 +34,7 @@ const PW: &str = "s3cret-horse-staple";
 const WHY: &str = "Open a sidecar to review the App's copy";
 
 fn settings_path(env: &Env) -> std::path::PathBuf {
-    env.path().join(".k2").join("settings.json")
+    env.k2_dir().join("settings.json")
 }
 
 fn stored(env: &Env) -> Value {
@@ -42,7 +42,7 @@ fn stored(env: &Env) -> Value {
 }
 
 fn write_settings(env: &Env, v: Value) {
-    std::fs::create_dir_all(env.path().join(".k2")).unwrap();
+    std::fs::create_dir_all(env.k2_dir()).unwrap();
     std::fs::write(settings_path(env), serde_json::to_string_pretty(&v).unwrap()).unwrap();
 }
 

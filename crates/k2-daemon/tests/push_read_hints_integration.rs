@@ -185,12 +185,15 @@ async fn a_read_reaches_the_relay_as_a_read_entry() {
     let tmp = std::env::temp_dir().join(format!("k2-read-hints-{}-{}", std::process::id(), uuid::Uuid::new_v4()));
     let shim_dir = tmp.join("shim");
     std::fs::create_dir_all(&shim_dir).expect("shim dir");
-    std::fs::create_dir_all(tmp.join(".k2")).expect(".k2");
+    // The folder this build's code takes as its home here (`.k2`; brand
+    // k5's own `.k5` on a fresh computer).
+    let k2_dir = k2_core::paths::k2_home_from(None, || Some(tmp.clone())).expect("no override").expect("a home");
+    std::fs::create_dir_all(&k2_dir).expect("the K2 folder");
     k2_core::test_env::write_executable(&shim_dir.join("claude"), "#!/bin/sh\nexec cat\n");
     // A paired tunnel, which is what the per-daemon relay path needs. It points
     // at nothing and never starts.
     std::fs::write(
-        tmp.join(".k2/tunnel.json"),
+        k2_dir.join("tunnel.json"),
         json!({ "server_addr": "127.0.0.1", "server_port": 1, "token": "tunnel-tok", "subdomain": "readhints", "local_port": 1, "auto_start": false }).to_string(),
     )
     .expect("tunnel.json");

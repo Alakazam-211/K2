@@ -273,7 +273,7 @@ async fn fixed_password_demo_check_and_the_set_shares_actor() {
         let adm = login(port, "shareadm");
         let r = post(port, "/cli/users/set-shares", &adm, json!({"username": "fixer", "agents": [], "gardens": []}));
         assert_eq!(r.status, 200, "{}", r.body);
-        let audit = std::fs::read_to_string(std::path::Path::new(&std::env::var("HOME").expect("home")).join(".k2/auth-audit.jsonl")).expect("audit");
+        let audit = std::fs::read_to_string(k2_core::paths::k2_home().join("auth-audit.jsonl")).expect("audit");
         let line = audit.lines().rev().find(|l| l.contains("\"set-shares\"")).unwrap_or_else(|| panic!("a set-shares line: {audit}"));
         assert!(line.contains("user:shareadm"), "the actor: {line}");
         // L9: an Admin can't move an Admin, refused inside the write.

@@ -172,7 +172,7 @@ async fn thread_images_every_type_sanitized_svg_and_guest_rights() {
     let a = att_get(port, OWNER, &addr, &id, 0, "mode=thumb").await.json();
     let b = att_get(port, OWNER, &addr, &id, 0, "mode=thumb").await.json();
     assert_eq!(a["base64"], b["base64"]);
-    assert!(std::fs::read_dir(env.path().join(".k2/cache/thread-thumbs")).expect("the thumb cache").count() >= 12);
+    assert!(std::fs::read_dir(env.k2_dir().join("cache/thread-thumbs")).expect("the thumb cache").count() >= 12);
     write(&ws.path, "pics/a.png", &encode(300, 600, ImageFormat::Png));
     let c = att_get(port, OWNER, &addr, &id, 0, "mode=thumb").await.json();
     assert_eq!((c["width"].clone(), c["height"].clone(), c["state"].clone()), (json!(128), json!(256), json!("changed")), "{c}");

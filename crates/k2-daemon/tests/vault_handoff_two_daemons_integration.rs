@@ -83,9 +83,9 @@ fn cli_home(home: &Path) -> PathBuf {
     if socket_path_here() {
         return home.to_path_buf();
     }
-    let from = k2_core::paths::k2_home_in(home);
+    let from = brand_home(home);
     let client = home.join("tcp-client");
-    let to = k2_core::paths::k2_home_in(&client);
+    let to = brand_home(&client);
     std::fs::create_dir_all(&to).expect("client home");
     for f in ["heartbeat.port", "heartbeat.token", "daemon.port", "daemon.token"] {
         if from.join(f).exists() {
@@ -96,6 +96,14 @@ fn cli_home(home: &Path) -> PathBuf {
     client
 }
 
+/// The folder this build's code takes as its home in the user home `home`:
+/// `<home>/.k2`; in a brand-k5 build on a fresh computer (no K2 home beside
+/// it) K5's own `<home>/.k5`, which is where the daemon and the CLI look.
+fn brand_home(home: impl AsRef<Path>) -> PathBuf {
+    let home = home.as_ref().to_path_buf();
+    k2_core::paths::k2_home_from(None, || Some(home)).expect("no override is read here").expect("a user home was given")
+}
+
 fn isolated_home(tag: &str) -> PathBuf {
     let home = std::env::temp_dir().join(format!(
         // Short: `$HOME/.k2/vault.sock` must fit a Unix socket path (104
@@ -104,7 +112,7 @@ fn isolated_home(tag: &str) -> PathBuf {
         &uuid::Uuid::new_v4().simple().to_string()[..8]
     ));
     let _ = std::fs::remove_dir_all(&home);
-    std::fs::create_dir_all(k2_core::paths::k2_home_in(&home)).expect("create temp HOME");
+    std::fs::create_dir_all(brand_home(&home)).expect("create temp HOME");
     home
 }
 
@@ -137,8 +145,8 @@ fn spawn_daemon(tag: &str, federation: bool) -> Daemon {
     let child = KillOnDrop(cmd.spawn().expect("spawn k2-daemon"));
     let deadline = Instant::now() + Duration::from_secs(30);
     let (port, owner) = loop {
-        let port = read_trimmed(&k2_core::paths::k2_home_in(&home).join("daemon.port")).and_then(|p| p.parse::<u16>().ok());
-        let owner = read_trimmed(&k2_core::paths::k2_home_in(&home).join("daemon.token"));
+        let port = read_trimmed(&brand_home(&home).join("daemon.port")).and_then(|p| p.parse::<u16>().ok());
+        let owner = read_trimmed(&brand_home(&home).join("daemon.token"));
         if let (Some(p), Some(o)) = (port, owner) {
             break (p, o);
         }
@@ -228,7 +236,7 @@ fn write_peers(d: &Daemon, peers: &[(&str, &str, String)]) {
             serde_json::to_value(p).expect("peer json")
         })
         .collect();
-    let path = k2_core::paths::k2_home_in(&d.home).join("federation-peers.json");
+    let path = brand_home(&d.home).join("federation-peers.json");
     std::fs::write(&path, serde_json::json!({ "version": 1, "peers": rows }).to_string()).expect("peer store");
     #[cfg(unix)]
     {

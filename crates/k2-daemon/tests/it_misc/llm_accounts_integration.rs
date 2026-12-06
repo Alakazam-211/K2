@@ -460,7 +460,7 @@ async fn wallet_routes_end_to_end() {
     assert_eq!(std::fs::read_to_string(env.log.join("claude-received-code")).unwrap(), PASTED);
 
     // Slot written 0600 under ~/.k2/llm-accounts; live login untouched.
-    let slot = env.home.join(format!(".k2/llm-accounts/claude/{work_id}"));
+    let slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/claude/{work_id}"));
     assert_eq!(mode(&slot.join(".credentials.json")), 0o600);
     assert_eq!(mode(&slot), 0o700);
     assert_eq!(std::fs::read_to_string(&live).unwrap(), first, "the active login is never touched by a sign-in");
@@ -518,7 +518,7 @@ async fn wallet_routes_end_to_end() {
     let live_now = std::fs::read_to_string(&live).unwrap();
     assert!(live_now.contains("-at-new"), "target swapped in: {live_now}");
     let default_id = default["id"].as_str().unwrap();
-    let default_slot = env.home.join(format!(".k2/llm-accounts/claude/{default_id}/.credentials.json"));
+    let default_slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/claude/{default_id}/.credentials.json"));
     assert_eq!(std::fs::read_to_string(&default_slot).unwrap(), refreshed, "outgoing saved back");
     // Claude's `/status` reads oauthAccount from ~/.claude.json: it now
     // names the new default's account (field bug 2026-10-14).
@@ -531,7 +531,7 @@ async fn wallet_routes_end_to_end() {
     let t = tool_doc(&claude_doc, "claude");
     assert_eq!(t["switchedBy"], "login:admin1", "who made it the default");
     assert!(t["switchedAt"].as_i64().is_some_and(|x| x > 0), "since when: {t}");
-    let audit = std::fs::read_to_string(k2_core::paths::k2_home_in(&env.home).join("auth-audit.jsonl")).unwrap_or_default();
+    let audit = std::fs::read_to_string(crate::support::env::brand_home(&env.home).join("auth-audit.jsonl")).unwrap_or_default();
     assert!(audit.contains("claude default Default → Work"), "one audit line per switch: {audit}");
 
     // A Connect login is how a desktop window on ANOTHER computer reads this
@@ -577,7 +577,7 @@ async fn wallet_routes_end_to_end() {
     let r = post(port, "/cli/llm/accounts/remove", OWNER, json!({"id": work_id}));
     assert_eq!(r.status, 200, "{}", r.body);
     let moved = PathBuf::from(js(&r)["removed"]["movedTo"].as_str().unwrap());
-    assert!(moved.starts_with(k2_core::paths::k2_home_in(&env.home).join("llm-accounts/.removed")));
+    assert!(moved.starts_with(crate::support::env::brand_home(&env.home).join("llm-accounts/.removed")));
     assert!(moved.join(".credentials.json").exists());
 
     // Refresh re-reads state.
@@ -586,7 +586,7 @@ async fn wallet_routes_end_to_end() {
 
     // Nothing secret anywhere.
     assert!(!db_dump().contains(MARKER), "no token in the DB");
-    let audit = std::fs::read_to_string(k2_core::paths::k2_home_in(&env.home).join("auth-audit.jsonl")).unwrap_or_default();
+    let audit = std::fs::read_to_string(crate::support::env::brand_home(&env.home).join("auth-audit.jsonl")).unwrap_or_default();
     assert!(!audit.contains(MARKER) && !audit.contains(PASTED), "audit stays clean");
     assert!(audit.contains("llm_accounts.switch"), "switch is audited: {audit}");
 }
@@ -630,12 +630,12 @@ async fn an_outside_login_is_saved_as_its_own_token_and_nothing_is_blocked() {
     post(port, "/cli/llm/accounts/login/input", OWNER, json!({"loginId": login_id, "text": PASTED}));
     let st = poll_login(port, &login_id, |l| l["done"] == true);
     assert_eq!(st["state"], "signed_in", "{st}");
-    let work_bytes = std::fs::read_to_string(env.home.join(format!(".k2/llm-accounts/claude/{work_id}/.credentials.json"))).unwrap();
+    let work_bytes = std::fs::read_to_string(crate::support::env::brand_home(&env.home).join(format!("llm-accounts/claude/{work_id}/.credentials.json"))).unwrap();
     let default_id = account_by_label(&js(&get(port, "/cli/llm/accounts/list", OWNER)), "claude", "Default")["id"]
         .as_str()
         .unwrap()
         .to_string();
-    let default_slot = env.home.join(format!(".k2/llm-accounts/claude/{default_id}/.credentials.json"));
+    let default_slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/claude/{default_id}/.credentials.json"));
     let default_before = std::fs::read_to_string(&default_slot).unwrap();
 
     // Someone ran `/login` as a third account outside K2: Claude rewrote
@@ -672,11 +672,11 @@ async fn an_outside_login_is_saved_as_its_own_token_and_nothing_is_blocked() {
     let third_row = account_by_label(&list, "claude", "third@example.test");
     assert_eq!(third_row["addedOutsideK2"], true);
     assert_eq!(third_row["state"], "signed_in");
-    let third_slot = env.home.join(format!(".k2/llm-accounts/claude/{}/.credentials.json", third_row["id"].as_str().unwrap()));
+    let third_slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/claude/{}/.credentials.json", third_row["id"].as_str().unwrap()));
     assert_eq!(std::fs::read_to_string(&third_slot).unwrap(), third, "the outside sign-in kept whole");
     assert_eq!(account_by_label(&list, "claude", "Default")["addedOutsideK2"], false);
     assert_eq!(outside_notices(), 1, "one notice for Owners/Admins");
-    let audit = std::fs::read_to_string(k2_core::paths::k2_home_in(&env.home).join("auth-audit.jsonl")).unwrap_or_default();
+    let audit = std::fs::read_to_string(crate::support::env::brand_home(&env.home).join("auth-audit.jsonl")).unwrap_or_default();
     assert!(audit.contains("llm_accounts.outside_adopted"), "adoption audited: {audit}");
     let adopted_lines: Vec<&str> = audit.lines().filter(|l| l.contains("llm_accounts.outside_adopted")).collect();
     assert!(!adopted_lines.is_empty() && adopted_lines.iter().all(|l| !l.contains('@')), "token ids only, no email: {adopted_lines:?}");
@@ -783,7 +783,7 @@ async fn codex_device_code_and_cancel_discards_a_half_made_login() {
     assert_eq!(st["state"], "cancelled");
     let list = js(&get(port, "/cli/llm/accounts/list", OWNER));
     assert!(tool_doc(&list, "grok")["accounts"].as_array().unwrap().is_empty(), "{list}");
-    assert!(!env.home.join(format!(".k2/llm-accounts/grok/{gid}")).exists());
+    assert!(!crate::support::env::brand_home(&env.home).join(format!("llm-accounts/grok/{gid}")).exists());
 }
 
 /// The argv the `name` shim recorded, once it has (the shim renames a
@@ -830,7 +830,7 @@ async fn live_swap_fallback_captures_then_restores_the_previous_login() {
     assert_eq!(st["state"], "signed_in", "{st}");
     assert_eq!(st["offerMakeActive"], true);
     assert_eq!(std::fs::read_to_string(&live).unwrap(), before, "previous login restored");
-    let slot = env.home.join(format!(".k2/llm-accounts/grok/{new_id}/auth.json"));
+    let slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/grok/{new_id}/auth.json"));
     assert!(std::fs::read_to_string(&slot).unwrap().contains("grok-new"));
     let list = js(&get(port, "/cli/llm/accounts/list", OWNER));
     assert_eq!(account_by_label(&list, "grok", "Default")["active"], true, "nobody moved");
@@ -863,7 +863,7 @@ async fn airgap_refuses_sign_in_but_allows_local_changes() {
     let r = req(port, "POST", &format!("/cli/claude-auth/refresh-now?token={OWNER}"), Some("{}"));
     assert_eq!(r.status, 410, "{}", r.body);
     std::env::remove_var("K2_AIRGAP");
-    assert!(!k2_core::paths::k2_home_in(&env.home).join("llm-accounts/.login").read_dir().map(|mut d| d.next().is_some()).unwrap_or(false));
+    assert!(!crate::support::env::brand_home(&env.home).join("llm-accounts/.login").read_dir().map(|mut d| d.next().is_some()).unwrap_or(false));
 }
 
 // ── Pins at the spawn doors ─────────────────────────────────────────
@@ -952,11 +952,11 @@ async fn pinned_sessions_run_on_their_login_and_resume_keeps_the_recorded_home()
         let db = k2_core::db::shared();
         let conn = db.lock();
         let e = k2_core::llm_accounts::wallet::begin_new(&conn, k2_core::llm_accounts::Tool::Claude, "Second", None).unwrap();
-        let slot = env.home.join(format!(".k2/llm-accounts/claude/{}", e.id));
+        let slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/claude/{}", e.id));
         std::fs::write(slot.join(".credentials.json"), format!(r#"{{"claudeAiOauth":{{"refreshToken":"{MARKER}-second"}}}}"#)).unwrap();
         k2_core::llm_accounts::wallet::finalize_login(&conn, &e.id, None).unwrap()
     };
-    let slot = env.home.join(format!(".k2/llm-accounts/claude/{}", second.id));
+    let slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/claude/{}", second.id));
     let list = js(&get(port, "/cli/llm/accounts/list", OWNER));
     let default_id = account_by_label(&list, "claude", "Default")["id"].as_str().unwrap().to_string();
 
@@ -1086,7 +1086,7 @@ async fn pinned_sessions_run_on_their_login_and_resume_keeps_the_recorded_home()
         out
     };
     assert!(!dump.contains(MARKER), "no secret in the DB");
-    let audit = std::fs::read_to_string(k2_core::paths::k2_home_in(&env.home).join("auth-audit.jsonl")).unwrap_or_default();
+    let audit = std::fs::read_to_string(crate::support::env::brand_home(&env.home).join("auth-audit.jsonl")).unwrap_or_default();
     assert!(!audit.contains(MARKER), "no secret in the audit log");
     assert!(audit.contains("llm_accounts.pin"));
     kill_sessions_under(&env.home);
@@ -1105,20 +1105,20 @@ async fn pinned_codex_session_runs_in_a_shadow_home_sharing_conversations() {
         let db = k2_core::db::shared();
         let conn = db.lock();
         let e = k2_core::llm_accounts::wallet::begin_new(&conn, k2_core::llm_accounts::Tool::Codex, "Team", None).unwrap();
-        let slot = env.home.join(format!(".k2/llm-accounts/codex/{}", e.id));
+        let slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/codex/{}", e.id));
         std::fs::write(slot.join("auth.json"), format!(r#"{{"tokens":{{"refresh_token":"{MARKER}"}}}}"#)).unwrap();
         let e = k2_core::llm_accounts::wallet::finalize_login(&conn, &e.id, None).unwrap();
         // Finalize made it active (nothing was live); give the pool another
         // login so this one can be pinned.
         let other = k2_core::llm_accounts::wallet::begin_new(&conn, k2_core::llm_accounts::Tool::Codex, "Other", None).unwrap();
-        let oslot = env.home.join(format!(".k2/llm-accounts/codex/{}", other.id));
+        let oslot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/codex/{}", other.id));
         std::fs::write(oslot.join("auth.json"), r#"{"tokens":{"refresh_token":"x"}}"#).unwrap();
         k2_core::llm_accounts::wallet::finalize_login(&conn, &other.id, None).unwrap();
         k2_core::llm_accounts::wallet::switch(&conn, k2_core::llm_accounts::Tool::Codex, &other.id, None, None).unwrap();
         k2_core::llm_accounts::pins::pin(&conn, k2_core::llm_accounts::pins::ScopeKind::Workspace, &pid, None, &e.id, None).unwrap();
         e
     };
-    let slot = env.home.join(format!(".k2/llm-accounts/codex/{}", e.id));
+    let slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/codex/{}", e.id));
     spawn_b(&pid, &ws, &pid, "codex", &["--yolo"]);
     let env_text = run_env(&env, "codex", "--yolo");
     assert!(env_text.contains(&format!("CODEX_HOME={}\n", slot.display())), "{env_text}");
@@ -1184,11 +1184,11 @@ async fn a_token_picked_on_an_extra_chat_tab_sticks_when_the_chat_is_revived() {
         let db = k2_core::db::shared();
         let conn = db.lock();
         let e = k2_core::llm_accounts::wallet::begin_new(&conn, k2_core::llm_accounts::Tool::Claude, "Second", None).unwrap();
-        let slot = env.home.join(format!(".k2/llm-accounts/claude/{}", e.id));
+        let slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/claude/{}", e.id));
         std::fs::write(slot.join(".credentials.json"), format!(r#"{{"claudeAiOauth":{{"refreshToken":"{MARKER}-second"}}}}"#)).unwrap();
         k2_core::llm_accounts::wallet::finalize_login(&conn, &e.id, None).unwrap()
     };
-    let slot = env.home.join(format!(".k2/llm-accounts/claude/{}", second.id));
+    let slot = crate::support::env::brand_home(&env.home).join(format!("llm-accounts/claude/{}", second.id));
 
     // An extra chat tab (not the pinned chat) starts on the server default.
     spawn_a(port, "tab-pane1", &ws, "claude", &["--session-id", "conv-tab-1"]);

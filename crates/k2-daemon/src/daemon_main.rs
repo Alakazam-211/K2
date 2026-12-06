@@ -334,6 +334,14 @@ fn k5_move_names() -> (k2_core::home_move::FixedHomeNames, bool) {
     let mut went = false;
     #[cfg(not(unix))]
     let went = false;
+    // A server's kept home (`server_keeps_home`) is never moved, whichever
+    // home the takeover gate below reads: this daemon's home is ~/.k2 in
+    // place for good.
+    #[cfg(all(unix, k2_bridge_receive))]
+    if kept_home_here() {
+        k2_core::log_debug!("[daemon/boot] this server keeps K2's home in place: no K5 home move");
+        return (k2_core::home_move::FixedHomeNames { moves: false, new: brand.new_name().to_string(), old: brand.old_name().to_string() }, false);
+    }
     #[cfg(unix)]
     let moves = brand.moves_home()
         && match crate::k5_takeover::before_move() {
@@ -359,6 +367,46 @@ fn k5_move_names() -> (k2_core::home_move::FixedHomeNames, bool) {
     #[cfg(not(unix))]
     let moves = brand.moves_home();
     (k2_core::home_move::FixedHomeNames { moves, new: brand.new_name().to_string(), old: brand.old_name().to_string() }, went)
+}
+
+/// Whether this daemon's home is a server's kept ~/.k2
+/// (`home_choice::HomeChoice::Kept`, at the home `paths::k2_home` reads).
+#[cfg(all(unix, k2_bridge_receive))]
+fn kept_home_here() -> bool {
+    k2_core::paths::home_override().is_none()
+        && k2_core::paths::home_dir().is_some_and(|h| k2_core::k5_bridge::home_choice::decide(&h) == k2_core::k5_bridge::home_choice::HomeChoice::Kept)
+}
+
+/// On a server (`k5_bridge::server_home`: Linux, no desktop app of K2 or
+/// K5, no display, and K2's server unit or no display manager), beside
+/// K2's undecided home: record "keep K2's home in place" and boot on
+/// ~/.k2 (true). Anywhere else, or when the decision can't be written,
+/// false: the boot holds as before (exit 77). Nothing in ~/.k2 or ~/.k5
+/// is written, moved or linked here.
+#[cfg(all(unix, k2_bridge_receive))]
+fn server_keeps_home(home: &std::path::Path) -> bool {
+    use k2_core::k5_bridge::{home_choice, server_home};
+    let facts = server_home::facts_here(home);
+    if !facts.is_server() {
+        eprintln!("[daemon/boot] not a server ({}): the desktop app's first screen decides K5's home", facts.describe());
+        return false;
+    }
+    // SAFETY: getuid has no preconditions.
+    let uid = unsafe { libc::getuid() };
+    match home_choice::keep_k2_home(home, uid) {
+        Ok(()) if home_choice::decide(home) == home_choice::HomeChoice::Kept => {
+            eprintln!("[daemon/boot] a server ({}): K5 keeps K2's home {} in place (recorded; nothing moved)", facts.describe(), k2_core::paths::k2_home_in(home).display());
+            true
+        }
+        Ok(()) => {
+            eprintln!("[daemon/boot] a server, but the decision to keep K2's home didn't read back: starting nothing");
+            false
+        }
+        Err(e) => {
+            eprintln!("[daemon/boot] a server, but keeping K2's home couldn't be recorded ({e}): starting nothing");
+            false
+        }
+    }
 }
 
 /// The commit's marker writer (brand k5; PRD 6.9 step 11).
@@ -556,10 +604,14 @@ async fn async_main() {
     // "Switch from K2" or "Start fresh", starts nothing: no move, no home of
     // its own yet. Out of its supervisor, exit 77; the app's first screen
     // asks, and starts the daemon again after the choice.
+    //
+    // A server (Rosson's go, 12-06: upgrading a server changes nothing) has
+    // no app to ask: there K5 keeps K2's ~/.k2 as its home, in place, and
+    // records it once, under the boot's move lock (`server_keeps_home`).
     #[cfg(all(unix, k2_bridge_receive))]
     if k2_core::paths::home_override().is_none() {
         if let Some(home) = k2_core::paths::home_dir() {
-            if k2_core::k5_bridge::home_choice::decide(&home) == k2_core::k5_bridge::home_choice::HomeChoice::Undecided {
+            if k2_core::k5_bridge::home_choice::decide(&home) == k2_core::k5_bridge::home_choice::HomeChoice::Undecided && !server_keeps_home(&home) {
                 eprintln!("[daemon/boot] K2's home is here and nothing is chosen yet (Switch from K2, or Start fresh): starting nothing");
                 release_boot_move_lock();
                 std::process::exit(crate::k5_home::stop_for_good());

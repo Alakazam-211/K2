@@ -100,14 +100,20 @@ takeover = true
 # The names ops scripts find on a box: the home folder, what the programs'
 # file names start with (k2-daemon), and what the systemd units' names
 # start with (k2-daemon.service). Every brand has these for now.
-# home: the name every K5 program reaches its home by, which is .k2 on
-# purpose. K5's first start moves the folder to ~/.k5 and leaves ~/.k2 as
-# a link to it (k2_client::home_move), so through .k2 every program finds
-# the moved home, a refused move boots on ~/.k2 as it is (never on a fresh
-# ~/.k5 beside it), and nothing K5 starts before the move (the app, the
-# menu bar) makes a ~/.k5 the move would then refuse. K2 0.46.20 looks for
-# K5's folder at ~/.k5 itself. A brand with the takeover on must say .k2
-# here (crates/k2-brand refuses another).
+# home: .k2 on purpose, the name of K2's folder. Which folder a K5
+# program uses is k2_client::k5_bridge::home_choice, the same answer in
+# the app, the daemon and the command line (and its shell copy):
+#  - no ~/.k2 (a fresh machine): K5's own ~/.k5;
+#  - K2's ~/.k2 here: K5 never moves it without K2's switch. With K2's
+#    pending flag, K5's daemon moves it to ~/.k5 on the takeover engine's
+#    go and leaves ~/.k2 as a link into it (k2_client::home_move); after
+#    that every program reaches ~/.k5 through the link. "Start fresh"
+#    gives K5 its own ~/.k5 and leaves K2's untouched. On a server (no
+#    desktop app to ask, k5_bridge::server_home) K5's daemon keeps ~/.k2
+#    as its home in place, never moved or linked, and records it once.
+#    Until one of those, K5 starts nothing (undecided, exit 77).
+# K2 0.46.20 looks for K5's folder at ~/.k5 itself. A brand with the
+# takeover on must say .k2 here (crates/k2-brand refuses another).
 [machine]
 home = ".k2"
 binary_prefix = "k2"

@@ -93,7 +93,7 @@ chmod +x "$stub"/*
 # release-dry.sh, daemon-manifest.sh, notary.sh and release-repo.sh;
 # stand-ins for the rest ──
 cd "$src"
-mkdir -p scripts/lib scripts/ci cli/src src-tauri crates/k2-core crates/k2-daemon crates/k2-menubar
+mkdir -p scripts/lib scripts/ci cli/src src-tauri crates/k2-core crates/k2-daemon crates/k2-menubar crates/k2-client
 cp "$ROOT/scripts/release.sh" "$ROOT/scripts/release-lock.sh" "$ROOT/scripts/daemon-manifest.sh" "$ROOT/scripts/release-timings.sh" scripts/
 cp "$ROOT/scripts/lib/release-dry.sh" "$ROOT/scripts/lib/notary.sh" "$ROOT/scripts/lib/release-timer.sh" "$ROOT/scripts/lib/release-repo.sh" \
     "$ROOT/scripts/lib/release-source-archives.sh" scripts/lib/
@@ -111,7 +111,7 @@ cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" brand/
 cp "$ROOT/crates/k2-release-keys/src/lib.rs" crates/k2-release-keys/src/
 printf '{\n  "name": "k2",\n  "version": "0.0.1"\n}\n' > package.json
 printf '{\n  "version": "0.0.1"\n}\n' > src-tauri/tauri.conf.json
-for c in src-tauri crates/k2-core crates/k2-daemon crates/k2-menubar; do
+for c in src-tauri crates/k2-core crates/k2-daemon crates/k2-menubar crates/k2-client; do
     printf '[package]\nname = "x"\nversion = "0.0.1"\n' > "$c/Cargo.toml"
 done
 printf '# lock\n' > Cargo.lock

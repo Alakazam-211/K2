@@ -57,6 +57,10 @@ pub mod lock_handoff;
 /// without K2's switch). Brand k5 only (and tests).
 #[cfg(all(unix, any(k2_bridge_receive, test)))]
 pub mod home_choice;
+/// Whether this computer is a server (no desktop app to ask): there K5
+/// keeps K2's home in place (`home_choice::Kept`). Brand k5 only (and tests).
+#[cfg(all(unix, any(k2_bridge_receive, test)))]
+pub mod server_home;
 /// The "Finish the switch in K2" wait: what K5 watches in K2's home
 /// (read-only) to leave the wait. Brand k5 only (and tests).
 #[cfg(all(unix, any(k2_bridge_receive, test)))]

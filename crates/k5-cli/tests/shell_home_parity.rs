@@ -221,6 +221,61 @@ fn air_gap_reads_the_brand_s_home() {
 /// The variable a hand-off names the home in.
 const SHELL_HOME: &str = k5_cli::called_as::SHELL_HOME_VAR;
 
+/// A server that kept K2's home (brand k5: K5's daemon recorded it,
+/// `home_choice::keep_k2_home`): the k5 command and its shell agree on
+/// `~/.k2` in place. A verb the binary hands over gets past the shell's
+/// connection gate with `~/.k2`'s port and token from both sides, air-gap
+/// is read from `~/.k2/settings.json` from both sides (and the hand-off
+/// names `~/.k2`), nothing holds, and no `~/.k5` appears. Brand k2: the
+/// same home is its own.
+#[test]
+fn a_servers_kept_home_is_k2_from_both_sides() {
+    let h = Home::new("kept");
+    let k2 = h.home.join(".k2");
+    std::fs::create_dir_all(&k2).unwrap();
+    std::fs::write(k2.join("heartbeat.port"), "1").unwrap();
+    std::fs::write(k2.join("heartbeat.token"), "tok").unwrap();
+    #[cfg(k2_bridge_receive)]
+    {
+        use k2_client::k5_bridge::home_choice as hc;
+        // SAFETY: getuid has no preconditions.
+        let uid = unsafe { libc::getuid() };
+        hc::keep_k2_home(&h.home, uid).expect("record the server's decision");
+        assert_eq!(hc::home_in(&h.home), k2, "the binary's home");
+        assert_eq!(hc::command_line_hold_in(&h.home), None);
+        let resolved = k5_cli::home::k2_home_with(|_| None, || Some(h.home.clone())).expect("the k5 command's home");
+        assert_eq!(resolved, k2, "the k5 command's resolved home");
+    }
+    for (side, out) in [
+        ("k5 command", front(&h.home, &handed())),
+        ("shell script", shell(&h.home, &handed(), &[])),
+    ] {
+        assert_eq!(out.status.code(), Some(1), "{side}: {out:?}");
+        assert!(
+            text(&out.stderr).starts_with(UNKNOWN),
+            "{side} didn't get past the gate with ~/.k2's port and token: {}",
+            text(&out.stderr)
+        );
+    }
+    std::fs::write(k2.join("settings.json"), r#"{"airgap": true}"#).unwrap();
+    let handed_home = k2.to_str().unwrap().to_string();
+    for (how, out) in [
+        ("script", shell(&h.home, &["connect", "login"], &[])),
+        (
+            "hand-off",
+            shell(&h.home, &["connect", "login"], &[(SHELL_HOME, &handed_home)]),
+        ),
+    ] {
+        assert_eq!(out.status.code(), Some(1), "{how}: {out:?}");
+        assert!(text(&out.stderr).contains("air-gap is on"), "{how} didn't read ~/.k2: {}", text(&out.stderr));
+    }
+    assert!(
+        std::fs::symlink_metadata(h.home.join(".k5")).is_err(),
+        "a ~/.k5 was made beside the kept home"
+    );
+    assert!(std::fs::symlink_metadata(&k2).unwrap().is_dir(), "~/.k2 is still the real folder");
+}
+
 /// A home on hold (brand k5): K2's home here with nothing chosen, then a
 /// switch pending. The k5 command hands nothing to its shell, its own
 /// verbs that read the home stop too, and the shell run as a script
@@ -419,6 +474,12 @@ fn script_rule_against_the_binary_s(script: &str) {
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         std::fs::write(p, b"{}").unwrap();
     };
+    // A server's decision (K5's daemon writes it there).
+    let kept: Setup = |h| {
+        let p = hc::keep_path(h).expect("a journal folder");
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, b"{}").unwrap();
+    };
     let states: Vec<(&str, Box<dyn Fn(&Path)>)> = vec![
         ("nothing", Box::new(|_| {})),
         (
@@ -464,6 +525,47 @@ fn script_rule_against_the_binary_s(script: &str) {
         (
             "a file at ~/.k2",
             Box::new(|h| std::fs::write(h.join(".k2"), b"x").unwrap()),
+        ),
+        (
+            "K2's home, kept by a server",
+            Box::new(move |h| {
+                std::fs::create_dir_all(h.join(".k2")).unwrap();
+                kept(h);
+            }),
+        ),
+        (
+            "K2's home, kept, pending",
+            Box::new(move |h| {
+                std::fs::create_dir_all(h.join(".k2")).unwrap();
+                std::fs::write(h.join(".k2").join(pending), b"{}").unwrap();
+                kept(h);
+            }),
+        ),
+        (
+            "a link elsewhere, kept",
+            Box::new(move |h| {
+                std::fs::create_dir_all(h.join("disk")).unwrap();
+                std::os::unix::fs::symlink(h.join("disk"), h.join(".k2")).unwrap();
+                kept(h);
+            }),
+        ),
+        (
+            "a dangling link, kept",
+            Box::new(move |h| {
+                std::os::unix::fs::symlink(h.join("gone"), h.join(".k2")).unwrap();
+                kept(h);
+            }),
+        ),
+        (
+            "a file at ~/.k2, kept",
+            Box::new(move |h| {
+                std::fs::write(h.join(".k2"), b"x").unwrap();
+                kept(h);
+            }),
+        ),
+        (
+            "nothing, kept",
+            Box::new(move |h| kept(h)),
         ),
         (
             "pending in ~/.k5 alone",

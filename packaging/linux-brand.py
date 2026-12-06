@@ -43,7 +43,13 @@ packages do not change"; shipped code reads /usr/bin/k2-daemon,
     own enable link keeps working. The package's install step then
     (1) enables the unit for every user (systemctl --global enable), so a
     headless box or a reboot before the first app launch still starts the
-    K5 daemon, which runs the home move at its first boot; and (2) for
+    K5 daemon. Its home is k2_client::k5_bridge::home_choice's: beside
+    K2's ~/.k2 it moves nothing without K2's switch. On a server (no
+    desktop app of K2 or K5, no display, and K2's server unit or no display
+    manager: k5_bridge::server_home) it keeps ~/.k2 as its home in place,
+    never moved or linked, and records that once; where K5's app is
+    installed it starts nothing (exit 77) until the app's first screen
+    (Switch from K2, or Start fresh). And (2) for
     each user whose k2-daemon.service is ACTIVE (a stopped one is never
     started), moves it onto the new binary: a reload where the unit has
     the hand-off drop-in (the new binary takes over; if it can't start,
@@ -206,9 +212,10 @@ _k5_running_users() {
 
 # The unit swap, on install (a fresh one, or this package replacing
 # @K2PRODUCT@'s): every user gets the unit, so a headless box, or a reboot
-# before the app is opened, still starts the new daemon (it runs the home
-# move at its first boot). Then the restart. Best effort: never fails the
-# transaction.
+# before the app is opened, still starts the new daemon (on a server it
+# keeps ~/.k2 in place; beside K5's app it waits for the app's first
+# screen; it never moves K2's home without K2's switch). Then the restart.
+# Best effort: never fails the transaction.
 _k5_unit_swap() {
     command -v systemctl >/dev/null 2>&1 || {
         echo "@PRODUCT@: systemctl not found; enable the user unit yourself: systemctl --user enable --now k2-daemon"

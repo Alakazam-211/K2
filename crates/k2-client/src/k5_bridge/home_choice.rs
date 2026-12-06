@@ -9,6 +9,12 @@
 //! - **neither yet** (K5 downloaded from the website): undecided. K5's
 //!   first screen offers "Switch from K2" (which opens K2's switch, the
 //!   signed path) or "Start fresh"; K5's daemon starts nothing until then.
+//! - **this server kept K2's home** (a file in K5's journal folder that
+//!   only K5's daemon writes, and only on a server, [`super::server_home`]):
+//!   K5 runs on `~/.k2` in place. Nothing moves and no link is made: the
+//!   upgrade of a server changes nothing (Rosson, 12-06). A server has no
+//!   desktop app to show the first screen, so undecided would leave it
+//!   stopped for good. The decision stays for every later start.
 //!
 //! Anywhere else (`~/.k2` a link into `~/.k5` after a move, or no K2 at
 //! all) the home is reached through `~/.k2` as built.
@@ -22,6 +28,10 @@ use std::path::{Path, PathBuf};
 /// The "Start fresh" choice's file, in K5's journal folder.
 pub const START_FRESH_FILE: &str = "start-fresh.json";
 
+/// The server's "keep K2's home in place" decision, in K5's journal folder
+/// (written by K5's daemon at its first start on a server, [`keep_k2_home`]).
+pub const KEEP_K2_HOME_FILE: &str = "keep-k2-home.json";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HomeChoice {
     /// `~/.k2`: K5's own after a move (a link), a fresh machine, or K2's
@@ -31,6 +41,8 @@ pub enum HomeChoice {
     Fresh,
     /// K2's home is here and nothing is chosen: K5 starts no daemon.
     Undecided,
+    /// A server kept K2's home: `~/.k2` in place, never moved or linked.
+    Kept,
 }
 
 fn k2_is_real_folder(user_home: &Path) -> bool {
@@ -45,6 +57,29 @@ pub fn start_fresh_path(user_home: &Path) -> Option<PathBuf> {
 /// Whether the person chose "Start fresh".
 pub fn fresh_chosen(user_home: &Path) -> bool {
     start_fresh_path(user_home).is_some_and(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
+}
+
+/// The server's decision file for `user_home`.
+pub fn keep_path(user_home: &Path) -> Option<PathBuf> {
+    super::handoff::journal_dir(user_home).map(|d| d.join(KEEP_K2_HOME_FILE))
+}
+
+/// Whether this server kept K2's home (the decision file is a plain file).
+pub fn keep_recorded(user_home: &Path) -> bool {
+    keep_path(user_home).is_some_and(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file()))
+}
+
+/// K2's home is here to be kept in place: `~/.k2` is a real folder, or a
+/// link (K2's home on another disk) that leads to a folder and isn't a
+/// move's link into `~/.k5`. A file, a dangling link or nothing at the
+/// name is no home to keep.
+pub fn k2_home_to_keep(user_home: &Path) -> bool {
+    let k2 = user_home.join(crate::paths::HOME_DIR_NAME);
+    match std::fs::symlink_metadata(&k2) {
+        Ok(m) if m.is_dir() && !m.file_type().is_symlink() => true,
+        Ok(m) if m.file_type().is_symlink() => std::fs::metadata(&k2).is_ok_and(|t| t.is_dir()) && !k2_links_to_k5(user_home),
+        _ => false,
+    }
 }
 
 /// `~/.k2` is a link that a move left: its target is this home's own
@@ -81,6 +116,9 @@ pub fn decide(user_home: &Path) -> HomeChoice {
             // K2's (or unknown), never taken over without K2's switch. A
             // "Start fresh" choice still gives K5 its own ~/.k5.
             _ if fresh_chosen(user_home) => HomeChoice::Fresh,
+            // A server that kept K2's home on another disk (a link that
+            // leads to a folder): used in place, through the link.
+            _ if keep_recorded(user_home) && k2_home_to_keep(user_home) => HomeChoice::Kept,
             _ => HomeChoice::Undecided,
         };
     }
@@ -90,6 +128,9 @@ pub fn decide(user_home: &Path) -> HomeChoice {
     if fresh_chosen(user_home) {
         return HomeChoice::Fresh;
     }
+    if keep_recorded(user_home) {
+        return HomeChoice::Kept;
+    }
     HomeChoice::Undecided
 }
 
@@ -97,10 +138,12 @@ pub fn decide(user_home: &Path) -> HomeChoice {
 /// undecided (nothing of K2's is ever opened then) and when there is no
 /// `~/.k2` at all (no K2 here: a writer must never make a real `~/.k2`,
 /// which would turn the next start into "undecided"); else `~/.k2` (K2's
-/// home with K5's pending flag, or the link a finished move left).
+/// home with K5's pending flag, the link a finished move left, or the home
+/// a server kept in place).
 pub fn home_in(user_home: &Path) -> PathBuf {
     match decide(user_home) {
         HomeChoice::K2Name if std::fs::symlink_metadata(user_home.join(crate::paths::HOME_DIR_NAME)).is_ok() => user_home.join(crate::paths::HOME_DIR_NAME),
+        HomeChoice::Kept => user_home.join(crate::paths::HOME_DIR_NAME),
         HomeChoice::K2Name | HomeChoice::Fresh | HomeChoice::Undecided => crate::paths::k5_home_in(user_home),
     }
 }
@@ -214,6 +257,43 @@ pub fn flush_held_into(home: &Path) -> Result<Vec<String>, String> {
         done.push(name);
     }
     Ok(done)
+}
+
+/// Record the server's decision to keep K2's home in place (K5's daemon,
+/// at its first start on a server, only while the home is undecided and
+/// [`super::server_home`] says this computer is a server): K5's journal
+/// folder made private, the file written 0600 (a temp file renamed over
+/// the name). Nothing in `~/.k2` or `~/.k5` is written, moved or linked.
+/// Refused when there is no K2 home to keep ([`k2_home_to_keep`]) or the
+/// home isn't undecided.
+#[cfg(unix)]
+pub fn keep_k2_home(user_home: &Path, uid: u32) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let now = decide(user_home);
+    if now != HomeChoice::Undecided {
+        return Err(format!("the home isn't undecided ({now:?}): nothing to keep"));
+    }
+    if !k2_home_to_keep(user_home) {
+        return Err(format!("{} is no K2 home to keep", user_home.join(crate::paths::HOME_DIR_NAME).display()));
+    }
+    let dir = super::handoff::ensure_journal_dir(user_home, uid)?;
+    let path = dir.join(KEEP_K2_HOME_FILE);
+    let tmp = dir.join(format!(".{KEEP_K2_HOME_FILE}.tmp"));
+    let _ = std::fs::remove_file(&tmp);
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(&tmp)
+        .map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    f.write_all(b"{\"v\":1,\"why\":\"server\"}").and_then(|()| f.sync_all()).map_err(|e| format!("write {}: {e}", tmp.display()))?;
+    std::fs::rename(&tmp, &path).map_err(|e| format!("rename to {}: {e}", path.display()))?;
+    if let Ok(d) = std::fs::File::open(&dir) {
+        let _ = d.sync_all();
+    }
+    Ok(())
 }
 
 /// Record "Start fresh" (the first screen's button): K5's journal folder
@@ -355,6 +435,73 @@ mod tests {
         std::fs::remove_file(h.join(".k2")).unwrap();
         std::os::unix::fs::symlink(".k5", h.join(".k2")).unwrap();
         assert_eq!(decide(&h), HomeChoice::K2Name);
+        std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// A server's decision (K5's daemon wrote it): K2's home in place, at
+    /// `~/.k2`, never `~/.k5`; nothing held and no command line holds; it
+    /// stays for later starts. K2's home on another disk (a link to a
+    /// folder) is kept through the link. No K2 home to keep (nothing, a
+    /// file, a dangling link, a move's link), or a home that isn't
+    /// undecided: the decision is refused and nothing is written.
+    #[test]
+    fn a_server_keeps_k2s_home_in_place() {
+        let h = home();
+        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        std::fs::write(h.join(".k2/k2.db"), b"k2's").unwrap();
+        assert_eq!(decide(&h), HomeChoice::Undecided);
+        keep_k2_home(&h, uid()).unwrap();
+        assert_eq!(decide(&h), HomeChoice::Kept);
+        assert_eq!(home_in(&h), h.join(".k2"));
+        assert_eq!(command_line_hold_in(&h), None);
+        assert!(!writes_held_in(&h));
+        assert!(std::fs::symlink_metadata(h.join(".k5")).is_err(), "no ~/.k5");
+        assert!(std::fs::symlink_metadata(h.join(".k2")).unwrap().is_dir(), "~/.k2 is still the real folder");
+        assert_eq!(std::fs::read(h.join(".k2/k2.db")).unwrap(), b"k2's");
+        use std::os::unix::fs::PermissionsExt;
+        let p = keep_path(&h).unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().permissions().mode() & 0o777, 0o600);
+        assert!(keep_k2_home(&h, uid()).is_err(), "a second decision: the home isn't undecided any more");
+        // A switch K2 armed still wins (the move), as before.
+        std::fs::write(h.join(".k2").join(super::super::pending::PENDING_FILE), b"{}").unwrap();
+        assert_eq!(decide(&h), HomeChoice::K2Name);
+        std::fs::remove_dir_all(&h).unwrap();
+
+        // K2's home on another disk: kept through the link.
+        let h = home();
+        std::fs::create_dir_all(h.join("disk")).unwrap();
+        std::os::unix::fs::symlink(h.join("disk"), h.join(".k2")).unwrap();
+        keep_k2_home(&h, uid()).unwrap();
+        assert_eq!(decide(&h), HomeChoice::Kept);
+        assert_eq!(home_in(&h), h.join(".k2"));
+        // The link turned dangling: no home to keep, undecided again.
+        std::fs::remove_dir_all(h.join("disk")).unwrap();
+        assert_eq!(decide(&h), HomeChoice::Undecided);
+        std::fs::remove_dir_all(&h).unwrap();
+
+        // Nothing to keep: no decision written.
+        for make in [
+            (|_h: &Path| {}) as fn(&Path),
+            |h| std::fs::write(h.join(".k2"), b"x").unwrap(),
+            |h| std::os::unix::fs::symlink(h.join("gone"), h.join(".k2")).unwrap(),
+            |h| {
+                std::fs::create_dir_all(h.join(".k5")).unwrap();
+                std::os::unix::fs::symlink(".k5", h.join(".k2")).unwrap();
+            },
+        ] {
+            let h = home();
+            make(&h);
+            assert!(keep_k2_home(&h, uid()).is_err());
+            assert!(!keep_recorded(&h));
+            std::fs::remove_dir_all(&h).unwrap();
+        }
+
+        // "Start fresh" chosen before: not undecided, never kept.
+        let h = home();
+        std::fs::create_dir_all(h.join(".k2")).unwrap();
+        choose_fresh(&h, uid()).unwrap();
+        assert!(keep_k2_home(&h, uid()).is_err());
+        assert_eq!(decide(&h), HomeChoice::Fresh);
         std::fs::remove_dir_all(&h).unwrap();
     }
 

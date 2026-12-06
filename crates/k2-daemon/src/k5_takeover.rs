@@ -63,6 +63,10 @@ pub fn decide(real_home: Option<&Path>, own_app_id: &str, ask: &dyn Fn(&Path) ->
     match pending {
         // F4 (12-03): K5 never moves K2's home without K2's switch. A real
         // ~/.k2 with no pending flag is K2's: no move, ever, at this start.
+        // A server kept K2's home in place (home_choice::Kept): never moved.
+        Pending::No if k2_core::k5_bridge::home_choice::decide(home) == k2_core::k5_bridge::home_choice::HomeChoice::Kept => {
+            Gate::Hold("this server keeps K2's home in place: K5 never moves it".into())
+        }
         Pending::No if k2_core::k5_bridge::home_choice::decide(home) != k2_core::k5_bridge::home_choice::HomeChoice::K2Name => {
             Gate::Hold("K2's home is here and no switch is pending: K5 never moves it without K2's switch".into())
         }
@@ -484,6 +488,24 @@ mod tests {
         k2_core::k5_bridge::home_choice::choose_fresh(&h, own_uid()).unwrap();
         assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(_)));
         std::fs::remove_dir_all(&h).unwrap();
+    }
+
+    /// A server's kept home is never moved: the gate holds (the engine is
+    /// never asked), and the boot checks the kept home before it asks the
+    /// gate at all, so a gate reading another home (the user record's,
+    /// when `HOME` differs) can't let the move run on it.
+    #[test]
+    fn a_servers_kept_home_is_never_moved() {
+        let h = home();
+        let ask = |_: &Path| -> Result<(), String> { panic!("asked on a kept home") };
+        k2_core::k5_bridge::home_choice::keep_k2_home(&h, own_uid()).unwrap();
+        assert!(matches!(decide(Some(&h), "dev.k5.app", &ask), Gate::Hold(w) if w.contains("keeps K2's home in place")));
+        std::fs::remove_dir_all(&h).unwrap();
+        let main = include_str!("daemon_main.rs");
+        let body = &main[main.find("fn k5_move_names()").expect("k5_move_names")..];
+        let kept = body.find("if kept_home_here()").expect("the kept-home check");
+        let gate = body.find("crate::k5_takeover::before_move()").expect("the gate");
+        assert!(kept < gate, "the kept-home check comes before the gate");
     }
 
     /// No K2 home at all (a fresh machine) or one already moved: L4 as built.

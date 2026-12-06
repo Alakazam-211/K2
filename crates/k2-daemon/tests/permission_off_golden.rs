@@ -183,6 +183,8 @@ impl Goldens {
             rel.ends_with(".txt") || rel.ends_with(".golden"),
             "golden file {rel:?} must end in .txt or .golden so .gitignore can't drop it"
         );
+        let got = in_k2_words(got);
+        let got = got.as_str();
         let path = golden_root().join(rel);
         self.seen.push(path.clone());
         if blessing() {
@@ -227,6 +229,41 @@ impl Goldens {
             self.failures.join("\n\n")
         );
     }
+}
+
+/// The goldens are brand k2's words. Another brand's build says its own
+/// product and command name there (`PRODUCT_NAME`, `CLI_NAME`); this puts
+/// brand k2's back, as whole words only (never inside a longer word, a
+/// path, a host or an identifier: `k5-cli`, `~/.k5`, `k5.dev`, `K5_…`), so
+/// everything else still compares byte for byte. Brand k2: the text itself.
+fn in_k2_words(text: &str) -> String {
+    use k2_core::brand::brand_text::{SOURCE_NAME, SOURCE_PRODUCT};
+    use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
+    fn put_back(t: &str, from: &str, to: &str) -> String {
+        let mut out = String::with_capacity(t.len());
+        let mut last = 0;
+        for (i, _) in t.match_indices(from) {
+            let before = t[..i].chars().next_back();
+            let mut after = t[i + from.len()..].chars();
+            let ends = match after.next() {
+                None => true,
+                // A period ends it (`K5.`); a name goes on after one (`k5.dev`).
+                Some('.') => !after.next().is_some_and(char::is_alphanumeric),
+                Some(c) => !(c.is_alphanumeric() || "_-/~".contains(c)),
+            };
+            if ends && !before.is_some_and(|c| c.is_alphanumeric() || "_-./~$".contains(c)) {
+                out.push_str(&t[last..i]);
+                out.push_str(to);
+                last = i + from.len();
+            }
+        }
+        out.push_str(&t[last..]);
+        out
+    }
+    if CLI_NAME == SOURCE_NAME && PRODUCT_NAME == SOURCE_PRODUCT {
+        return text.to_string();
+    }
+    put_back(&put_back(text, PRODUCT_NAME, SOURCE_PRODUCT), CLI_NAME, SOURCE_NAME)
 }
 
 fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {

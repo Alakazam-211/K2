@@ -42,6 +42,10 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/macos-handover-helper-app.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/lib/build-paths.sh"
 
 K2_DAEMON_HELPER_APP="${K2RN_DAEMON_APP:-K2 Daemon.app}"
+# The app's own folder and its k5-cli's command name, from the brand too
+# (release-names.sh K2RN_APP and K2RN_CLI); unset, brand/k2's.
+K2_MAC_APP_NAME="${K2RN_APP:-K2.app}"
+K2_K5_CLI_NAME="${K2RN_CLI:-k2}"
 # The helper app's name and the helpers' code identifiers come from the brand
 # through scripts/lib/release-names.sh (k2rn_load sets K2RN_DAEMON_APP and
 # K2RN_ID_*, from [package] bundle_id and [names] product; lane L8);
@@ -690,7 +694,7 @@ k2_daemon_helper_verify_shipped_scenerender() {
 # The update bundle holds the nested k2-scenerender beside the daemon, executable.
 k2_daemon_helper_verify_tarball_scenerender() {
     local tgz="$1" want listing
-    want="K2.app/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_SCENERENDER}"
+    want="${K2_MAC_APP_NAME}/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_SCENERENDER}"
     listing="$(tar -tvzf "$tgz")" \
         || { echo "FATAL: cannot list $tgz" >&2; return 1; }
     grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \
@@ -702,7 +706,7 @@ k2_daemon_helper_verify_tarball_scenerender() {
 # The update bundle holds the nested k2-deckrender beside the daemon, executable.
 k2_daemon_helper_verify_tarball_deckrender() {
     local tgz="$1" want listing
-    want="K2.app/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_DECKRENDER}"
+    want="${K2_MAC_APP_NAME}/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_DECKRENDER}"
     listing="$(tar -tvzf "$tgz")" \
         || { echo "FATAL: cannot list $tgz" >&2; return 1; }
     grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \
@@ -714,7 +718,7 @@ k2_daemon_helper_verify_tarball_deckrender() {
 # The update bundle holds the nested k2-export beside the daemon, executable.
 k2_daemon_helper_verify_tarball_export() {
     local tgz="$1" want listing
-    want="K2.app/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_EXPORT}"
+    want="${K2_MAC_APP_NAME}/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_EXPORT}"
     listing="$(tar -tvzf "$tgz")" \
         || { echo "FATAL: cannot list $tgz" >&2; return 1; }
     grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \
@@ -727,7 +731,7 @@ k2_daemon_helper_verify_tarball_export() {
 # the nested k2-ptyd at the path the daemon looks for, executable.
 k2_daemon_helper_verify_tarball_ptyd() {
     local tgz="$1" want listing
-    want="K2.app/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_PTYD}"
+    want="${K2_MAC_APP_NAME}/Contents/Helpers/${K2_DAEMON_HELPER_APP}/Contents/MacOS/${K2_DAEMON_HELPER_PTYD}"
     listing="$(tar -tvzf "$tgz")" \
         || { echo "FATAL: cannot list $tgz" >&2; return 1; }
     grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \
@@ -958,13 +962,18 @@ k2_k5_cli_verify_signed() {
     bin="$(k2_k5_cli_path "$app")"
     k2_k5_cli_check_signature "$app" "" || return 1
     want="$(sed -n 's/^K2_CLI_VERSION="\(.*\)"$/\1/p' cli/k2 | head -n1)"
-    out="$("$bin" --version 2>&1)" || rc=$?
+    # stdout only: a note on stderr (another brand's server on this Mac, as on
+    # the build Mac while it still runs K2) is not the version line.
+    local err
+    err="$(mktemp "${TMPDIR:-/tmp}/k2-k5-cli-ver.XXXXXX")" || { echo "FATAL: cannot make a temp file" >&2; return 1; }
+    out="$("$bin" --version 2>"$err")" || rc=$?
     if [ "$rc" -eq 137 ]; then
-        echo "FATAL: signed k5-cli SIGKILL'd at exec (137 = AMFI). Output: ${out:0:400}" >&2
-        return 1
+        echo "FATAL: signed k5-cli SIGKILL'd at exec (137 = AMFI). Output: ${out:0:400} $(head -c 400 "$err")" >&2
+        rm -f "$err"; return 1
     fi
-    [ "$rc" -eq 0 ] && [ "$out" = "k2 $want" ] \
-        || { echo "FATAL: signed k5-cli --version said '${out:0:200}' (rc=$rc), want 'k2 $want'" >&2; return 1; }
+    [ "$rc" -eq 0 ] && [ "$out" = "$K2_K5_CLI_NAME $want" ] \
+        || { echo "FATAL: signed k5-cli --version said '${out:0:200}' (stderr: $(head -c 200 "$err")) (rc=$rc), want '$K2_K5_CLI_NAME $want'" >&2; rm -f "$err"; return 1; }
+    rm -f "$err"
     echo "  ✓ k5-cli signed as $K2_K5_CLI_IDENTIFIER (runtime, no entitlements, team $K2_K5_CLI_TEAM); execs past AMFI: $out"
 }
 
@@ -984,15 +993,15 @@ k2_k5_cli_verify_shipped() {
 # it (in a temporary folder, removed after) passes the signature check.
 k2_k5_cli_verify_tarball() {
     local tgz="$1" want listing dir rc=0
-    want="K2.app/Contents/MacOS/${K2_K5_CLI_EXE}"
+    want="${K2_MAC_APP_NAME}/Contents/MacOS/${K2_K5_CLI_EXE}"
     listing="$(tar -tvzf "$tgz")" \
         || { echo "FATAL: cannot list $tgz" >&2; return 1; }
     grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \
         || { echo "FATAL: $tgz has no executable $want" >&2; return 1; }
     dir="$(mktemp -d "${TMPDIR:-/tmp}/k2-k5-tarball.XXXXXX")" \
         || { echo "FATAL: cannot make a folder to unpack $tgz" >&2; return 1; }
-    if tar -xzf "$tgz" -C "$dir" K2.app; then
-        k2_k5_cli_check_signature "$dir/K2.app" " in the update bundle" || rc=1
+    if tar -xzf "$tgz" -C "$dir" "$K2_MAC_APP_NAME"; then
+        k2_k5_cli_check_signature "$dir/$K2_MAC_APP_NAME" " in the update bundle" || rc=1
     else
         echo "FATAL: cannot unpack $tgz" >&2
         rc=1

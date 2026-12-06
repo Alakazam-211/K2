@@ -245,7 +245,7 @@ k2_screen_helper_verify_shipped() {
 # k2_screen_helper_verify_tarball TARBALL: the update bundle carries it.
 k2_screen_helper_verify_tarball() {
     local tgz="$1" want listing
-    want="K2.app/Contents/Helpers/${K2_SCREEN_HELPER_APP}/Contents/MacOS/${K2_SCREEN_HELPER_EXE}"
+    want="${K2RN_APP:-K2.app}/Contents/Helpers/${K2_SCREEN_HELPER_APP}/Contents/MacOS/${K2_SCREEN_HELPER_EXE}"
     listing="$(tar -tvzf "$tgz")" \
         || { echo "FATAL: cannot list $tgz" >&2; return 1; }
     grep -F -- "$want" <<<"$listing" | grep -q '^-rwx' \

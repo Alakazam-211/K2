@@ -74,7 +74,7 @@ k2rn_load() {
     dir="${K2_BRAND_DIR:-$K2RN_DEFAULT_BRAND_DIR}"
     out="$(cd "$proj" && K2_BRAND_DIR="$dir" bun scripts/brand-values.mjs shell)" \
         || { echo "FATAL: the brand in $dir can't be read (above); K2_BRAND_DIR names the brand folder" >&2; return 1; }
-    BRAND_ID="" BRAND_PRODUCT="" BRAND_BUNDLE_ID="" BRAND_UPDATE_FEED="" have_feed=0
+    BRAND_ID="" BRAND_PRODUCT="" BRAND_BUNDLE_ID="" BRAND_UPDATE_FEED="" BRAND_CLI="" have_feed=0
     local part helper_ids=""
     while IFS= read -r line; do
         [ -n "$line" ] || continue
@@ -91,7 +91,7 @@ k2rn_load() {
         case "$name" in *[!A-Z_]*) echo "FATAL: brand value name $name" >&2; return 1 ;; esac
         case "$val" in *\'*) echo "FATAL: brand value $name holds a quote" >&2; return 1 ;; esac
         case "$name" in
-            BRAND_ID|BRAND_PRODUCT|BRAND_BUNDLE_ID) printf -v "$name" '%s' "$val" ;;
+            BRAND_ID|BRAND_PRODUCT|BRAND_BUNDLE_ID|BRAND_CLI) printf -v "$name" '%s' "$val" ;;
             BRAND_UPDATE_FEED) BRAND_UPDATE_FEED="$val"; have_feed=1 ;;
             # The helper ids brand-values makes (k2-brand's rule, lane L1):
             # checked below against the ones made here.
@@ -135,6 +135,9 @@ k2rn_load() {
     K2RN_STEM="$stem"
     K2RN_BUNDLE_ID="$BRAND_BUNDLE_ID"
     K2RN_APP="${BRAND_PRODUCT}.app"
+    # The command the app's k5-cli answers to (`<cli> --version`): k2 for brand
+    # k2, k5 for brand k5; the brand's [names] cli.
+    K2RN_CLI="${BRAND_CLI:-k2}"
     K2RN_UPDATES="$updates"
     K2RN_APP_TARBALL=""
     [ "$updates" = 0 ] || K2RN_APP_TARBALL="${stem}.app.tar.gz"
@@ -195,7 +198,7 @@ k2rn_load() {
 # k2rn_print: every name, one NAME=value line each (the tests read it).
 k2rn_print() {
     local v
-    for v in K2RN_BRAND_ID K2RN_BRAND_DIR K2RN_PRODUCT K2RN_STEM K2RN_BUNDLE_ID K2RN_APP K2RN_APP_TARBALL K2RN_DMG \
+    for v in K2RN_BRAND_ID K2RN_BRAND_DIR K2RN_PRODUCT K2RN_STEM K2RN_BUNDLE_ID K2RN_APP K2RN_CLI K2RN_APP_TARBALL K2RN_DMG \
         K2RN_SETUP_EXE K2RN_NOTARY_ZIP K2RN_APP_MANIFEST K2RN_UPDATES K2RN_DAEMON_APP K2RN_SCREEN_APP K2RN_ID_DAEMON K2RN_ID_SCREEN \
         K2RN_ID_PTYD K2RN_ID_EXPORT K2RN_ID_DECKRENDER K2RN_ID_SCENERENDER K2RN_ID_CLI \
         K2RN_MAC_X64 K2RN_APP_TARBALL_X64 K2RN_DMG_X64 K2RN_NOTARY_ZIP_X64; do

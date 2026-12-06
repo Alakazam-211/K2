@@ -160,7 +160,7 @@ check_needs = (
 steps = {
     "k2_k5_cli_verify_signed": ('"$bin" --version',),
     "k2_k5_cli_verify_shipped": ("spctl --assess",),
-    "k2_k5_cli_verify_tarball": ('tar -xzf "$tgz" -C "$dir" K2.app', CHECK + ' "$dir/K2.app"'),
+    "k2_k5_cli_verify_tarball": ('tar -xzf "$tgz" -C "$dir" "$K2_MAC_APP_NAME"', CHECK + ' "$dir/$K2_MAC_APP_NAME"'),
 }
 def no_identifier(name, lines):
     for n, t in lines:
@@ -336,11 +336,11 @@ fresh "$H"
 edit "$H" 's.replace("    spctl --assess --type execute \"$app\" \\\n        || { echo \"FATAL: Gatekeeper rejects the notarized app (with its k5-cli)", "    true \\\n        || { echo \"FATAL: Gatekeeper rejects the notarized app (with its k5-cli)", 1)'
 expect_fail "a notarized check that drops Gatekeeper" "k2_k5_cli_verify_shipped no longer runs spctl --assess"
 fresh "$H"
-edit "$H" 're.sub(r"(k2_k5_cli_verify_tarball\(\) \{.*?)        k2_k5_cli_check_signature \"\$dir/K2\.app\" \" in the update bundle\" \|\| rc=1\n", r"\1        true\n", s, count=1, flags=re.S)'
+edit "$H" 're.sub(r"(k2_k5_cli_verify_tarball\(\) \{.*?)        k2_k5_cli_check_signature \"\$dir/\$K2_MAC_APP_NAME\" \" in the update bundle\" \|\| rc=1\n", r"\1        true\n", s, count=1, flags=re.S)'
 expect_fail "a tarball check that no longer checks the signature" "k2_k5_cli_verify_tarball calls k2_k5_cli_check_signature 0 times"
 fresh "$H"
-edit "$H" 're.sub(r"(k2_k5_cli_verify_tarball\(\) \{.*?)k2_k5_cli_check_signature \"\$dir/K2\.app\"", r"\1k2_k5_cli_check_signature \"$(dirname \"$tgz\")/K2.app\"", s, count=1, flags=re.S)'
-expect_fail "a tarball check of the packed app, not the bundle" "k2_k5_cli_verify_tarball no longer runs k2_k5_cli_check_signature \"\$dir/K2.app\""
+edit "$H" 're.sub(r"(k2_k5_cli_verify_tarball\(\) \{.*?)k2_k5_cli_check_signature \"\$dir/\$K2_MAC_APP_NAME\"", r"\1k2_k5_cli_check_signature \"$(dirname \"$tgz\")/$K2_MAC_APP_NAME\"", s, count=1, flags=re.S)'
+expect_fail "a tarball check of the packed app, not the bundle" "k2_k5_cli_verify_tarball no longer runs k2_k5_cli_check_signature \"\$dir/\$K2_MAC_APP_NAME\""
 fresh "$H"
 edit "$H" 's.replace("    k2_k5_cli_check_signature \"$app\" \" in the notarized app\" || return 1\n", "    codesign --verify --strict \"$(k2_k5_cli_path \"$app\")\" || return 1\n", 1)'
 expect_fail "a notarized check with its own copy of the signature check" "k2_k5_cli_verify_shipped runs codesign itself"

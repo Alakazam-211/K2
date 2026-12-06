@@ -103,6 +103,7 @@ export const ZEN_STYLE_SHIELD: Readonly<Record<string, string>> = {
   '--color-chart-1': zen('accent'),
   '--color-chart-2': zen('working'),
   '--color-chart-3': zen('needs-you'),
+  '--color-chart-4': zen('ok'),
   '--color-chart-other': zen('idle'),
   '--color-diff-add-text': zen('working'),
   '--color-diff-remove-text': zen('danger'),

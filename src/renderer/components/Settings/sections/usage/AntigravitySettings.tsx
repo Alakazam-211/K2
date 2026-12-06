@@ -169,7 +169,7 @@ export function AntigravitySettings({ scope, canEdit }: { scope: ServerScope; ca
           </p>
         ) : null}
         {error ? (
-          <p className="type-hint text-[var(--color-status-error)] px-4 pb-3" data-testid="usage-antigravity-error">
+          <p className="type-hint text-[var(--color-status-error-soft)] px-4 pb-3" data-testid="usage-antigravity-error">
             {error}
           </p>
         ) : null}

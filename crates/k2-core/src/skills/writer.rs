@@ -376,8 +376,9 @@ mod tests {
     fn default_agent_bodies_name_current_verbs_only() {
         let proj = scratch_project();
         let path = proj.to_str().unwrap();
-        let manager = generate_default_agent_body("manager", "manager", "Lead", path);
-        let template = generate_default_agent_body("agent-template", "backend", "Backend", path);
+        // The bodies say this build's command; the checks are in brand k2's.
+        let manager = crate::test_brand::in_k2_words(&generate_default_agent_body("manager", "manager", "Lead", path));
+        let template = crate::test_brand::in_k2_words(&generate_default_agent_body("agent-template", "backend", "Backend", path));
         for (which, body) in [("manager", &manager), ("agent-template", &template)] {
             for old in ["agent create", "delegate <agent>", "work create", "work move"] {
                 assert!(!body.contains(old), "{which} body still names retired `{old}`:\n{body}");

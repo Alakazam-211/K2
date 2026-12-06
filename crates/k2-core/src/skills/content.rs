@@ -3054,7 +3054,9 @@ mod tests {
             concat!(cli_name!(), " permission request mail.address-cap cap=<cap> target=<workspace> --why"),
             "`cap_reached`",
         ] {
-            assert!(body.contains(must), "the k2-permissions skill must teach: {must}");
+            // `body` is in brand k2's words; so is each line here.
+            let must = in_k2_words(must);
+            assert!(body.contains(&must), "the k2-permissions skill must teach: {must}");
         }
         // No info cards (Rosson 2026-10-21): no "Done, try again" button and
         // no "waiting on a step at the machine" outcome.

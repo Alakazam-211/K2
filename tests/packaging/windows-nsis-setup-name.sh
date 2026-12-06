@@ -6,9 +6,10 @@
 # Asserts:
 #  - brand k2: the box's build command is exactly what it was (no
 #    -SetupExe, so a tag whose build-nsis-release.ps1 predates it builds),
-#    and K2_<v>_x64-setup.exe is fetched into dist-windows/ with its sums;
+#    and K2_<v>_x64-setup.exe is fetched into dist-windows/ with its sums
+#    (after the box is prepared with -Prepare; the signer's policy off);
 #  - a K5 brand (brand/k5 with dev.k5.app): the command passes
-#    -SetupExe K5_<v>_x64-setup.exe (lane L7's k5-l7-windows reads it), and
+#    -Brand k5 -SetupExe K5_<v>_x64-setup.exe (lane L7's k5-l7-windows), and
 #    K5_<v>_x64-setup.exe is what comes back;
 #  - a brand folder that isn't there stops it before anything reaches the box.
 # Needs bun (the brand reader). Run with: bash tests/packaging/windows-nsis-setup-name.sh
@@ -67,6 +68,18 @@ cp "$ROOT/scripts/lib/release-names.sh" "$src/scripts/lib/"
 cp "$ROOT/scripts/brand-values.mjs" "$src/scripts/"
 cp -R "$ROOT/brand/k2" "$ROOT/brand/k5" "$src/brand/"
 cp "$ROOT/crates/k2-release-keys/src/lib.rs" "$src/crates/k2-release-keys/src/"
+# The signer, asked whether Windows code signing is on (the Windows lane:
+# windows-nsis-build.sh reads k2sign status's ac_enabled): off, so the build
+# is the unsigned one and no broker starts (windows-nsis-build-flow.sh tests
+# the signed path).
+cat > "$src/scripts/lib/sign-updater.sh" <<'EOF'
+k2u_k2sign() {
+    case "$1" in
+        status) printf '{"version": "%s", "ac_enabled": false, "session": null}\n' "$2" ;;
+        *) echo "k2sign $* (not expected here)" >&2; return 1 ;;
+    esac
+}
+EOF
 cat > "$src/scripts/fetch-frpc.sh" <<'EOF'
 #!/bin/bash
 mkdir -p "$(dirname "$0")/../src-tauri/binaries"
@@ -101,14 +114,17 @@ build() {
     (cd "$src" && env PATH="$stub:$PATH" "$@" bash scripts/windows-nsis-build.sh "$V") > "$work/$label.out" 2>&1
     echo $? > "$work/$label.rc"
     set -e
-    grep '^powershell' "$T_LOG/ssh.log" > "$work/$label.ps" || true
+    # The build command (the -Prepare call before it only stops an earlier
+    # build and empties the signing folders).
+    grep '^powershell' "$T_LOG/ssh.log" | grep -v -- ' -Prepare$' > "$work/$label.ps" || true
+    grep -q '^powershell .*build-nsis-release.ps1 .* -Prepare$' "$T_LOG/ssh.log" && echo yes > "$work/$label.prepared" || echo no > "$work/$label.prepared"
 }
 OLD_CMD='powershell -NoProfile -ExecutionPolicy Bypass -File D:\src\K2\scripts\windows\build-nsis-release.ps1 -Version '"$V"' -Tree D:\src\K2 -Target D:\target -ServedZonesFile D:\tmp\k2-served-zones.txt'
 
 echo "Brand k2:"
 build k2
 check_k2() {
-    [ "$(cat "$work/k2.rc")" = 0 ] && [ "$(cat "$work/k2.ps")" = "$OLD_CMD" ]
+    [ "$(cat "$work/k2.rc")" = 0 ] && [ "$(cat "$work/k2.ps")" = "$OLD_CMD" ] && [ "$(cat "$work/k2.prepared")" = yes ]
 }
 if check_k2; then pass "the box's build command is exactly today's (no -SetupExe)"; else fail "k2 build command" "rc=$(cat "$work/k2.rc"); $(cat "$work/k2.ps"); $(tail -5 "$work/k2.out")"; fi
 if [ -s "$src/dist-windows/K2_${V}_x64-setup.exe" ] && grep -q "K2_${V}_x64-setup.exe" "$src/dist-windows/SHA256SUMS-windows-x86_64.txt" \
@@ -120,8 +136,8 @@ fi
 
 echo "A K5 brand (dev.k5.app):"
 build k5 K2_BRAND_DIR="$src/brand/k5"
-if [ "$(cat "$work/k5.rc")" = 0 ] && [ "$(cat "$work/k5.ps")" = "$OLD_CMD -SetupExe K5_${V}_x64-setup.exe" ]; then
-    pass "the build command passes -SetupExe K5_${V}_x64-setup.exe"
+if [ "$(cat "$work/k5.rc")" = 0 ] && [ "$(cat "$work/k5.ps")" = "$OLD_CMD -Brand k5 -SetupExe K5_${V}_x64-setup.exe" ]; then
+    pass "the build command passes -Brand k5 -SetupExe K5_${V}_x64-setup.exe"
 else
     fail "k5 build command" "rc=$(cat "$work/k5.rc"); $(cat "$work/k5.ps"); $(tail -5 "$work/k5.out")"
 fi

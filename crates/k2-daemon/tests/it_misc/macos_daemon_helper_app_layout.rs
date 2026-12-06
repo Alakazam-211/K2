@@ -89,6 +89,12 @@ fn assigns_reads_both_forms_and_pins_the_default() {
 /// `if`/`else` at its top level whose every branch calls it. A call at the
 /// top level, or in every branch of an `if` that has an `else`, reaches the
 /// build on every path; a branch without it, or no `else`, fails.
+///
+/// Since 0.47.0 (a non-k2 brand's Mac app) `k2_build_mac_binaries` wraps
+/// the build in the brand's begin/end (`k2_mac_brand_begin`, then
+/// `k2_mac_brand_end` whatever the build gave), and the build itself is
+/// `_k2_build_mac_binaries`: the wrapper must call it at its top level, and
+/// that body is the one checked as above.
 #[cfg(unix)]
 #[test]
 fn ptyd_is_nested_beside_the_daemon_by_every_build_script() {
@@ -100,6 +106,7 @@ fn ptyd_is_nested_beside_the_daemon_by_every_build_script() {
     const PTYD_ARGS: &str = "-p k2-ptyd --bin k2-ptyd";
     const SHARED: &str = "scripts/lib/build-binaries.sh";
     const SHARED_FN: &str = "k2_build_mac_binaries";
+    const BUILD_FN: &str = "_k2_build_mac_binaries";
     const SIDECAR_FN: &str = "_k2_mac_sidecar_cargo";
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
@@ -158,12 +165,19 @@ fn ptyd_is_nested_beside_the_daemon_by_every_build_script() {
     // in its own function.
     unconditional(&fn_body(SIDECAR_FN), SIDECAR_FN, &|t| t.starts_with(SIDECAR_BUILD), "build the sidecars (K2_MAC_SIDECAR_CARGO_ARGS)");
 
-    // The shared step reaches that function on every path: a call at its
-    // top level, or one in every branch of a top-level `if` with an `else`.
-    let body = fn_body(SHARED_FN);
+    // The shared step (the brand wrapper) runs the build at its top level.
+    unconditional(
+        &fn_body(SHARED_FN),
+        SHARED_FN,
+        &|t| t.split_whitespace().next() == Some(BUILD_FN),
+        "run the build (_k2_build_mac_binaries)",
+    );
+    // The build reaches that function on every path: a call at its top
+    // level, or one in every branch of a top-level `if` with an `else`.
+    let body = fn_body(BUILD_FN);
     // 0.47.0 (the Intel Mac app): the folder comes from k2_mac_out_dir,
     // whose host build (no K2_MAC_TARGET) is still target/release.
-    assert!(body.iter().any(|l| l.trim() == "out=\"$(k2_mac_out_dir)\""), "{SHARED_FN} no longer takes its folder from k2_mac_out_dir");
+    assert!(body.iter().any(|l| l.trim() == "out=\"$(k2_mac_out_dir)\""), "{BUILD_FN} no longer takes its folder from k2_mac_out_dir");
     let out_dir = fn_body("k2_mac_out_dir");
     assert!(
         out_dir.iter().any(|l| {
@@ -186,7 +200,7 @@ fn ptyd_is_nested_beside_the_daemon_by_every_build_script() {
             reached = true;
             break;
         }
-        assert!(!early_return(t), "{SHARED_FN}: an early `{t}` comes before the sidecar build ({SIDECAR_FN})");
+        assert!(!early_return(t), "{BUILD_FN}: an early `{t}` comes before the sidecar build ({SIDECAR_FN})");
         if depth == 0 && t.starts_with("if ") && !closes_inline(t) {
             branches = vec![false];
             has_else = false;
@@ -209,7 +223,7 @@ fn ptyd_is_nested_beside_the_daemon_by_every_build_script() {
     }
     assert!(
         reached,
-        "{SHARED_FN} does not build the sidecars ({SIDECAR_FN}) on every path: call it at its top level or in every branch of an if/else"
+        "{BUILD_FN} does not build the sidecars ({SIDECAR_FN}) on every path: call it at its top level or in every branch of an if/else"
     );
     // The array that call expands: assigned once, at column 0 (top level),
     // and one of its lines is exactly k2-ptyd's package + bin.
@@ -236,8 +250,8 @@ fn ptyd_is_nested_beside_the_daemon_by_every_build_script() {
         array.iter().any(|t| *t == PTYD_ARGS),
         "K2_MAC_SIDECAR_CARGO_ARGS no longer builds k2-ptyd ({PTYD_ARGS}): {array:?}"
     );
-    let call = unconditional(&body, SHARED_FN, &|t| t.starts_with("k2_daemon_helper_assemble "), "assemble K2 Daemon.app");
-    assert!(call.contains("\"$out/k2-ptyd\""), "{SHARED_FN} assembles without k2-ptyd: {call}");
+    let call = unconditional(&body, BUILD_FN, &|t| t.starts_with("k2_daemon_helper_assemble "), "assemble K2 Daemon.app");
+    assert!(call.contains("\"$out/k2-ptyd\""), "{BUILD_FN} assembles without k2-ptyd: {call}");
     // The export worker (vs-live §3.1) rides the same way: built in the one
     // sidecar call and nested beside the daemon, under the name the daemon
     // looks for (`docs::export_worker::binary`).
@@ -250,7 +264,7 @@ fn ptyd_is_nested_beside_the_daemon_by_every_build_script() {
         array.iter().any(|t| *t == "-p k2-export --bin k2-export"),
         "K2_MAC_SIDECAR_CARGO_ARGS no longer builds k2-export: {array:?}"
     );
-    assert!(call.contains("\"$out/k2-export\""), "{SHARED_FN} assembles without k2-export: {call}");
+    assert!(call.contains("\"$out/k2-export\""), "{BUILD_FN} assembles without k2-export: {call}");
     // The .pptx slide renderer rides the same way: built in the one sidecar
     // call and nested beside the daemon (k2_deckrender::proto::BINARY_NAME).
     assert!(
@@ -261,7 +275,7 @@ fn ptyd_is_nested_beside_the_daemon_by_every_build_script() {
         array.iter().any(|t| *t == "-p k2-deckrender --bin k2-deckrender"),
         "K2_MAC_SIDECAR_CARGO_ARGS no longer builds k2-deckrender: {array:?}"
     );
-    assert!(call.contains("\"$out/k2-deckrender\""), "{SHARED_FN} assembles without k2-deckrender: {call}");
+    assert!(call.contains("\"$out/k2-deckrender\""), "{BUILD_FN} assembles without k2-deckrender: {call}");
     // The 3D stills renderer rides the same way (k2_scenerender::proto::BINARY_NAME).
     assert!(
         helper.contains("K2_DAEMON_HELPER_SCENERENDER=\"k2-scenerender\""),
@@ -271,7 +285,7 @@ fn ptyd_is_nested_beside_the_daemon_by_every_build_script() {
         array.iter().any(|t| *t == "-p k2-scenerender --bin k2-scenerender"),
         "K2_MAC_SIDECAR_CARGO_ARGS no longer builds k2-scenerender: {array:?}"
     );
-    assert!(call.contains("\"$out/k2-scenerender\""), "{SHARED_FN} assembles without k2-scenerender: {call}");
+    assert!(call.contains("\"$out/k2-scenerender\""), "{BUILD_FN} assembles without k2-scenerender: {call}");
 
     // The three callers source the shared file and call the function.
     for script in ["scripts/release.sh", "scripts/build-app.sh", "scripts/dev-build.sh"] {

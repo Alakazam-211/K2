@@ -13,6 +13,9 @@ k2 vault — secrets for agents, without showing them the value
   k2 vault sign NAME ovh|hmac-sha256|hmac-sha256-ts|oauth-refresh|none [--sign-header …]
                                            K2 signs fetch requests with the secret
   k2 vault public-key NAME                 an ssh key's .pub line (never the private key)
+  k2 vault ssh-key new|import|list|public  your ssh keys in the vault: plain ssh signs with them
+                                           from your sessions and jobs (k2 vault ssh-key --help)
+  k2 vault ssh-config [on|off|auto]        the ~/.ssh block that points ssh at the vault's keys
   k2 vault agent-limit NAME [--burst N] [--per-minute M] [--allow-forwarded|--no-forwarded]
                                            an ssh key's agent signing limits (agent delivery)
   k2 vault grant NAME --to ws:<name>|ws:*|session:<id>|service:<label>|job:<name>|compute:<ws>/<node>|compute:<ws>/lane:<owner>/<lane> [--as <d>] [--env-name X] [--file-name F] [--ttl 2h]

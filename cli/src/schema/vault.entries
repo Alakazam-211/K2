@@ -1,6 +1,6 @@
     {
       "name": "vault",
-      "usage": "k2 vault <status|open|list|show|set|rotate|hosts|delivery|sign|public-key|agent-limit|grant|revoke|disable|enable|destroy|fetch|get|audit|requests|presets|env-file|file|proxy-url|run|sync|import|service|doctor|send|incoming|sent|accept-from|send-allow|ask|asks|unsend|placement|placements|reveal|recovery|confirm-password|kek|rekey|rollback|systemd-cred|backup|restore|recipient|carry> [...]",
+      "usage": "k2 vault <status|open|list|show|set|rotate|hosts|delivery|sign|public-key|ssh-key|ssh-config|agent-limit|grant|revoke|disable|enable|destroy|fetch|get|audit|requests|presets|env-file|file|proxy-url|run|sync|import|service|doctor|send|incoming|sent|accept-from|send-allow|ask|asks|unsend|placement|placements|reveal|recovery|confirm-password|kek|rekey|rollback|systemd-cred|backup|restore|recipient|carry> [...]",
       "description": "Secrets for agents, without showing them the value. Agents: use k2 vault fetch (K2 makes the call and adds the key), never paste a key into a file or chat; ask a person with k2 thread secret. Each verb has its own help: k2 vault <verb> --help.",
       "args": [{"name": "verb", "required": true}],
       "flags": []
@@ -132,6 +132,58 @@
       "args": [{"name": "NAME", "required": true}],
       "flags": [
         {"name": "--scope", "arg": "ws:<name>|server|session", "description": "Which scope (default inside a workspace: ws:<workspace>)."},
+        {"name": "--json", "arg": null, "description": "Print the daemon's answer as JSON."}
+      ]
+    },
+    {
+      "name": "vault ssh-key new",
+      "usage": "k2 vault ssh-key new NAME [--comment <text>] [--scope <s>] [--json]",
+      "description": "Make an ed25519 key in the vault and print its .pub line and fingerprint; the private key is never shown. Plain ssh from your sessions and job runs signs with it through the passport agent.",
+      "args": [{"name": "NAME", "required": true}],
+      "flags": [
+        {"name": "--comment", "arg": "text", "description": "The key's comment (default NAME)."},
+        {"name": "--scope", "arg": "ws:<name>|server", "description": "Which scope (default inside a workspace: ws:<workspace>)."},
+        {"name": "--json", "arg": null, "description": "Print the daemon's answer as JSON."}
+      ]
+    },
+    {
+      "name": "vault ssh-key import",
+      "usage": "k2 vault ssh-key import NAME --from <file> [--remove-file] [--comment <text>] [--scope <s>] [--json]",
+      "description": "Bring an existing private key into the vault (OpenSSH or RSA PEM, no passphrase): stored, test-signed, then the file is removed only with --remove-file or a yes at the prompt. Never printed; a name in use is never overwritten.",
+      "args": [{"name": "NAME", "required": true}],
+      "flags": [
+        {"name": "--from", "arg": "file", "description": "The private key file to read."},
+        {"name": "--remove-file", "arg": null, "description": "Overwrite and remove the file once the key is stored and test-signed."},
+        {"name": "--comment", "arg": "text", "description": "The key's comment (default NAME)."},
+        {"name": "--scope", "arg": "ws:<name>|server", "description": "Which scope (default inside a workspace: ws:<workspace>)."},
+        {"name": "--json", "arg": null, "description": "Print the daemon's answer as JSON."}
+      ]
+    },
+    {
+      "name": "vault ssh-key list",
+      "usage": "k2 vault ssh-key list [--json]",
+      "description": "Your ssh keys: name, fingerprint, scope and the last signature (when, for which session or job, the host key when known), and the passport agent's socket.",
+      "args": [],
+      "flags": [
+        {"name": "--json", "arg": null, "description": "Print the daemon's answer as JSON."}
+      ]
+    },
+    {
+      "name": "vault ssh-key public",
+      "usage": "k2 vault ssh-key public NAME [--scope <s>] [--json]",
+      "description": "An ssh key's .pub line and SHA256 fingerprint, for authorized_keys or a deploy key. Never the private key.",
+      "args": [{"name": "NAME", "required": true}],
+      "flags": [
+        {"name": "--scope", "arg": "ws:<name>|server", "description": "Which scope (default inside a workspace: ws:<workspace>)."},
+        {"name": "--json", "arg": null, "description": "Print the daemon's answer as JSON."}
+      ]
+    },
+    {
+      "name": "vault ssh-config",
+      "usage": "k2 vault ssh-config [on|off|auto] [--json]",
+      "description": "The ~/.ssh block that points plain ssh at the vault's keys (IdentityAgent the passport agent, IdentitiesOnly). Automatic on an agent's own server; on a person's computer only when a person turns it on, and then inside K2's sessions only. With no word, its state.",
+      "args": [{"name": "mode", "required": false}],
+      "flags": [
         {"name": "--json", "arg": null, "description": "Print the daemon's answer as JSON."}
       ]
     },

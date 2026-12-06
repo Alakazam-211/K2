@@ -236,7 +236,7 @@ cmd_migrate() {
 # new verb goes here too: a word not listed is an unknown verb, with or
 # without --help (prd-vault-for-agents-v1 X9: `k2 vault exec --help` used to
 # print the top help and exit 0, so an agent took the guess as real).
-_VAULT_VERBS=" status list ls show set rotate hosts sign public-key agent-limit delivery grant revoke open disable enable destroy get audit requests presets doctor env-file file proxy-url sync import service reveal recovery confirm-password kek rekey rollback recipient carry backup restore systemd-cred placement placements fetch send incoming sent accept-from send-allow ask asks unsend run "
+_VAULT_VERBS=" status list ls show set rotate hosts sign public-key ssh-key ssh-config agent-limit delivery grant revoke open disable enable destroy get audit requests presets doctor env-file file proxy-url sync import service reveal recovery confirm-password kek rekey rollback recipient carry backup restore systemd-cred placement placements fetch send incoming sent accept-from send-allow ask asks unsend run "
 
 # k2 vault run (prd-vault-for-agents-v1 A1): parse the flags before `--`, ask
 # the daemon where its binary is, and exec that as the helper. Policy, audit
@@ -338,6 +338,8 @@ cmd_vault() {
         systemd-cred) _vault_systemd_cred "$@"; return ;;
         placement|placements) _vault_placement "$sub" "$@"; return ;;
         sync) _vault_sync "$@"; return ;;
+        ssh-key) _vault_ssh_key "$@"; return ;;
+        ssh-config) _vault_ssh_config "$@"; return ;;
     esac
     local as_json=0 scope="" system=0 kind="" hosts="" preset="" delivery="" ceiling="" describe="" rotate_every="" ttl=""
     local inject_header="" inject_format="" inject_dst="" to="" from="" as_d="" env_name="" file_name="" grant_id="" yes=0 since="" to_version=""

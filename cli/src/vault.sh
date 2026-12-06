@@ -113,6 +113,191 @@ print(v.get("hint") or "")
 sys.exit(1 if v.get("skipped") else 0)'
 }
 
+# k2 vault ssh-key new|import|list|public (vault-ssh-passport, 12-06): an
+# agent's own ssh keys, made in or brought into the vault. Only public halves
+# come back. Using one needs nothing more: plain ssh in the agent's sessions
+# and job runs signs through the passport agent (k2 vault ssh-config).
+_vault_ssh_key() {
+    local verb="${1:-}"
+    [ $# -gt 0 ] && shift
+    case "$verb" in
+        ""|help) _vault_sub_usage ssh-key; return 0 ;;
+        new|import|list|ls|public) ;;
+        *) echo "usage: k2 vault ssh-key new|import|list|public (k2 vault ssh-key --help)" >&2; exit 2 ;;
+    esac
+    local name="" scope="" comment="" from="" remove_file=0 as_json=0 seen=()
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json) as_json=1; seen+=("$1"); shift ;;
+            --remove-file) remove_file=1; seen+=("$1"); shift ;;
+            --comment|--from|--scope)
+                [ -n "${2:-}" ] || { echo "usage: $1 needs a value" >&2; exit 2; }
+                case "$1" in --comment) comment="$2" ;; --from) from="$2" ;; --scope) scope="$2" ;; esac
+                seen+=("$1"); shift 2 ;;
+            --value|--value=*|--secret-value*|--key|--key=*)
+                echo "value_on_argv: a key is never an argument; import reads it from a file (k2 vault ssh-key import NAME --from <file>)" >&2
+                exit 2 ;;
+            --*) echo "usage: unknown flag '$1' (k2 vault ssh-key --help)" >&2; exit 2 ;;
+            *)
+                if [ -n "$name" ]; then echo "usage: one NAME (k2 vault ssh-key --help)" >&2; exit 2; fi
+                name="$1"; shift ;;
+        esac
+    done
+    local takes=""
+    case "$verb" in
+        new) takes="--comment --scope --json" ;;
+        import) takes="--from --remove-file --comment --scope --json" ;;
+        list|ls) takes="--json" ;;
+        public) takes="--scope --json" ;;
+    esac
+    local f
+    for f in "${seen[@]+"${seen[@]}"}"; do
+        case " $takes " in
+            *" $f "*) ;;
+            *) echo "usage: k2 vault ssh-key $verb doesn't take $f (it takes: ${takes// /, }; k2 vault ssh-key --help)" >&2; exit 2 ;;
+        esac
+    done
+    local sj nj
+    sj="$(_vault_scope_json "$scope")" || exit 2
+    case "$verb" in
+        list|ls)
+            [ -z "$name" ] || { echo "usage: k2 vault ssh-key list [--json]" >&2; exit 2; }
+            _vault_call GET ssh-key/list ''
+            if [ "$as_json" = "1" ]; then printf '%s\n' "$_SC_BODY"; exit 0; fi
+            printf '%s' "$_SC_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+keys = v.get("keys") or []
+if not keys:
+    print("no ssh keys yet: k2 vault ssh-key new NAME (made in the vault) or import NAME --from <file>")
+else:
+    rows = [("NAME", "FINGERPRINT", "SCOPE", "LAST USE")]
+    for k in keys:
+        sc = k.get("scope") or {}
+        scope = sc.get("kind", "") if isinstance(sc, dict) else str(sc)
+        lu = k.get("lastUse")
+        last = "never" if not lu else "%s by %s%s" % (lu.get("at", ""), lu.get("by", ""), (" at " + lu["host"]) if lu.get("host") else "")
+        rows.append((k.get("name", ""), k.get("fingerprint") or "(public half unreadable)", scope, last))
+    w = [max(len(r[i]) for r in rows) for i in range(3)]
+    for r in rows:
+        print("  ".join(r[i].ljust(w[i]) for i in range(3)) + "  " + r[3])
+sock = v.get("agentSocket")
+print("passport agent: %s" % (sock or "not running on this daemon"))'
+            ;;
+        public)
+            [ -n "$name" ] || { echo "usage: k2 vault ssh-key public NAME [--scope <s>]" >&2; exit 2; }
+            nj="$(python3 -c 'import json,sys; print(json.dumps({"name": sys.argv[1]}))' "$name")"
+            _vault_call GET ssh-key/public "$(python3 -c '
+import json, sys, urllib.parse
+o = json.loads(sys.argv[1]); o.update(json.loads(sys.argv[2])); print(urllib.parse.urlencode(o))' "$sj" "$nj")"
+            if [ "$as_json" = "1" ]; then printf '%s\n' "$_SC_BODY"; exit 0; fi
+            printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; v=json.load(sys.stdin); print(v["publicKey"]); print("# %s" % v.get("fingerprint", ""), file=sys.stderr)'
+            ;;
+        new|import)
+            [ -n "$name" ] || { echo "usage: k2 vault ssh-key $verb NAME$([ "$verb" = import ] && echo ' --from <file>') [--comment <text>]" >&2; exit 2; }
+            nj="$(python3 -c '
+import json, sys
+o = {"name": sys.argv[1]}
+if sys.argv[2]: o["comment"] = sys.argv[2]
+print(json.dumps(o))' "$name" "$comment")"
+            local body
+            if [ "$verb" = "new" ]; then
+                body="$(_vault_merge "$sj" "$nj")"
+            else
+                [ -n "$from" ] || { echo "usage: k2 vault ssh-key import NAME --from <file> [--remove-file]" >&2; exit 2; }
+                if [ -L "$from" ]; then
+                    echo "usage: $from is a link; import the file it points to (removing a link would leave the key there)" >&2
+                    exit 2
+                fi
+                [ -f "$from" ] && [ -r "$from" ] || { echo "usage: no readable file at $from" >&2; exit 2; }
+                # The key goes file → python → curl's stdin; never an argument.
+                body="$(python3 -c '
+import base64, json, sys
+b = json.loads(sys.argv[1])
+with open(sys.argv[2], "rb") as f:
+    v = f.read()
+if not v.strip():
+    print("usage: %s is empty" % sys.argv[2], file=sys.stderr); sys.exit(2)
+b["valueB64"] = base64.b64encode(v).decode()
+print(json.dumps(b))' "$(_vault_merge "$sj" "$nj")" "$from")" || exit 2
+            fi
+            _vault_call POST "ssh-key/$verb" "$body"
+            body=""
+            if [ "$as_json" = "1" ]; then
+                printf '%s\n' "$_SC_BODY"
+            else
+                printf '%s' "$_SC_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+print(v["publicKey"])
+print("# %s  %s (in the vault: agent use only, never shown)" % (v.get("fingerprint", ""), v.get("name", "")), file=sys.stderr)
+print("# %s" % v.get("use", ""), file=sys.stderr)'
+            fi
+            [ "$verb" = "import" ] || exit 0
+            local rm_it="$remove_file"
+            if [ "$rm_it" != "1" ] && [ -t 0 ] && [ -t 2 ]; then
+                local ans=""
+                printf 'The vault has the key and it test-signed. Remove %s now? [y/N] ' "$from" >&2
+                IFS= read -r ans || ans=""
+                case "$ans" in y|Y|yes|YES) rm_it=1 ;; esac
+            fi
+            if [ "$rm_it" = "1" ]; then
+                # Overwritten, then removed (on an SSD or a snapshot the old
+                # blocks may still exist; the vault copy is the one to keep).
+                if python3 -c '
+import os, sys
+p = sys.argv[1]
+n = os.path.getsize(p)
+with open(p, "r+b") as f:
+    f.write(b"\0" * n); f.flush(); os.fsync(f.fileno())
+os.unlink(p)' "$from"; then
+                    echo "# removed $from (its .pub, if any, stays)" >&2
+                else
+                    echo "remove_failed: the key is in the vault, but $from is still there; remove it yourself" >&2
+                    exit 1
+                fi
+            else
+                echo "# $from is still there: remove it once you're sure (k2 vault ssh-key import … --remove-file removes it after the test sign)" >&2
+            fi
+            ;;
+    esac
+}
+
+# k2 vault ssh-config [on|off|auto] [--json]: the managed ~/.ssh block that
+# points plain ssh at the passport agent (vault-ssh-passport). With no word,
+# its state (and the file brought up to date); a word is a person's choice.
+_vault_ssh_config() {
+    local as_json=0 mode=""
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json) as_json=1; shift ;;
+            on|off|auto)
+                [ -z "$mode" ] || { echo "usage: k2 vault ssh-config [on|off|auto] [--json]" >&2; exit 2; }
+                mode="$1"; shift ;;
+            *) echo "usage: k2 vault ssh-config [on|off|auto] [--json]" >&2; exit 2 ;;
+        esac
+    done
+    if [ -n "$mode" ]; then
+        _vault_call POST ssh-config/set "$(python3 -c 'import json,sys; print(json.dumps({"mode": sys.argv[1]}))' "$mode")"
+    else
+        _vault_call GET ssh-config ''
+    fi
+    if [ "$as_json" = "1" ]; then printf '%s\n' "$_SC_BODY"; exit 0; fi
+    printf '%s' "$_SC_BODY" | python3 -c '
+import json, sys
+v = json.load(sys.stdin)
+print("%s (mode %s): %s" % ("on" if v.get("on") else "off", v.get("mode") or "-", v.get("why", "")))
+if v.get("file"):
+    print("file: %s%s" % (v["file"], "" if v.get("on") else " (not written)"))
+if v.get("on"):
+    print("keys: %s · Include in ~/.ssh/config: %s" % (v.get("keys", 0), "yes" if v.get("included") else "no"))
+if v.get("agentSocket"):
+    print("passport agent: %s" % v["agentSocket"])
+if v.get("problem"):
+    print("problem: %s" % v["problem"])
+    sys.exit(1)'
+}
+
 # People-only routes: refuse inside a K2 terminal, then talk to vault.sock.
 _vault_person_guard() {
     if _envn_any HOOK_SOCK HOOK_TOKEN; then
@@ -1165,6 +1350,14 @@ EOF
             ;;
         public-key) cat <<'EOF'
 %include cli/text/help/vault/public-key.txt
+EOF
+            ;;
+        ssh-key) cat <<'EOF'
+%include cli/text/help/vault/ssh-key.txt
+EOF
+            ;;
+        ssh-config) cat <<'EOF'
+%include cli/text/help/vault/ssh-config.txt
 EOF
             ;;
         agent-limit) cat <<'EOF'

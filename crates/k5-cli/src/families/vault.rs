@@ -91,6 +91,8 @@ pub const VAULT_VERBS: &[&str] = &[
     "hosts",
     "sign",
     "public-key",
+    "ssh-key",
+    "ssh-config",
     "agent-limit",
     "delivery",
     "grant",

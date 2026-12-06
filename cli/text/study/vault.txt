@@ -41,6 +41,8 @@ HOW YOU GET A SECRET (delivery)
   api     k2 vault get NAME prints it into your transcript. Rare.
   agent   ssh keys: $SSH_AUTH_SOCK in new sessions; ssh and git sign with
           it, nobody sees the key. k2 vault public-key NAME: the .pub line.
+          Your own ssh keys: k2 vault ssh-key new|import|list|public; plain ssh
+          signs with them from your sessions and jobs (k2 vault ssh-config).
   Default: fetch. "Agent can see this" (k2 vault list) means file/env/api.
 
 KINDS AND DELIVERY (--kind on set; the default delivery follows it)

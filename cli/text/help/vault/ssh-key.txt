@@ -1,0 +1,34 @@
+k2 vault ssh-key new NAME [--comment <text>] [--scope <s>] [--json]
+k2 vault ssh-key import NAME --from <file> [--remove-file] [--comment <text>] [--scope <s>] [--json]
+k2 vault ssh-key list [--json]
+k2 vault ssh-key public NAME [--scope <s>] [--json]
+
+Your ssh keys, in the vault. The private key is never shown, never written
+to a file and never leaves K2: every answer is the public half and its
+SHA256 fingerprint.
+
+Using one needs nothing more. Plain ssh, scp, rsync, git and ProxyJump
+sign with your keys from any of your sessions and job runs, through the
+passport agent: K2 sees which agent's process is asking and lists that
+agent's keys only (another agent's process gets none of yours). No grant
+per job, no wrapper, no retries: past 128 at once, connections wait their
+turn. On an agent's own server, K2 keeps a ~/.ssh block that points ssh
+there (k2 vault ssh-config).
+
+  new       make an ed25519 key in the vault; prints its .pub line
+  import    bring in an existing private key (OpenSSH, or RSA PEM; no
+            passphrase: ssh-keygen -p -f <copy> -N ''). K2 reads the file,
+            stores it and test-signs with it; only then, with --remove-file
+            (or a yes at the prompt in a terminal), it overwrites and
+            removes the file. A name already in use is never overwritten.
+  list      your keys: name, fingerprint, scope, and the last signature
+            (when, for which session or job, the host key when known)
+  public    the .pub line, for authorized_keys or a deploy key
+
+Keys made or imported here are agent use only, for good: no one can turn
+them into a file or env delivery. Each signature is in k2 vault audit NAME.
+
+Examples:
+  k2 vault ssh-key new FLEET --comment fleet@akzm >> ~/fleet.pub
+  k2 vault ssh-key import LZTEK_MAIL --from ~/.ssh/id_ed25519_lztek_mail --remove-file
+  ssh ubuntu@k2e-03 'uptime'            (nothing else to set up)

@@ -1,0 +1,20 @@
+k2 vault ssh-config [--json]
+k2 vault ssh-config on|off|auto [--json]
+
+The ~/.ssh block that points plain ssh at the vault's keys: K2 keeps
+~/.ssh/config.d/k2-vault.conf (IdentityAgent the passport agent,
+IdentitiesOnly, one public stub per key) and one Include line at the top
+of ~/.ssh/config; it changes nothing else there. With it, ssh offers only
+the vault's keys, never a key file lying around.
+
+With no word: on or off, why, the file, and anything K2 couldn't do (a
+~/.ssh/config that is a link is left alone: add the Include line yourself).
+
+  auto   the default: on for an agent's own environment (a Linux server with
+         no display), off on a person's computer
+  on     a person's choice: on a person's computer the block applies only
+         inside K2's sessions and job runs; your own terminal keeps your keys
+  off    K2 takes its file, its stubs and its Include line out
+
+on, off and auto are for a person (an Owner or Admin), from their own
+terminal; an agent reads the state.

@@ -337,6 +337,10 @@ fn owner_only_vault_routes_are_on_neither_list() {
 
 #[test]
 fn reveal_needs_a_single_use_confirm_bound_to_the_secret() {
+    // Its own home: "no owner login" must mean this test's empty login
+    // store, never another test's Owner logins made in the same process
+    // (cargo test runs them side by side).
+    let _home = crate::test_support::TempHome::new();
     let t = vault();
     set_server(&t, "A", SENTINEL);
     set_server(&t, "B", "other-value-123");

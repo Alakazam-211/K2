@@ -875,12 +875,21 @@ pub fn refusal_audit_due(seen: &mut std::collections::HashMap<&'static str, (u64
 /// request is read; the reason audited (rate-limited). The request is then
 /// read and dropped, so the caller gets the answer rather than a reset.
 #[cfg(unix)]
+static REFUSAL_SEEN: std::sync::Mutex<Option<HashMap<&'static str, (u64, u32)>>> = std::sync::Mutex::new(None);
+
+/// Tests: forget which refusals were audited lately, so a test that reads
+/// the audit isn't folded into another test's refusal in the same process.
+#[cfg(all(unix, test))]
+pub(crate) fn reset_refusal_audit_for_test() {
+    *REFUSAL_SEEN.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+#[cfg(unix)]
 async fn refuse_peer(s: &mut UnixStream, r: Refusal) {
-    static SEEN: std::sync::Mutex<Option<HashMap<&'static str, (u64, u32)>>> = std::sync::Mutex::new(None);
     let category = r.category();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let due = {
-        let mut g = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = REFUSAL_SEEN.lock().unwrap_or_else(|e| e.into_inner());
         refusal_audit_due(g.get_or_insert_with(HashMap::new), category, now)
     };
     if let Some(folded) = due {

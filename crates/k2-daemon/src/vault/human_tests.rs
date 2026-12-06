@@ -369,6 +369,9 @@ async fn the_socket_serves_a_person_and_refuses_inside_k2_on_every_route() {
     // The audit log is under $HOME: hold one home from the first refusal
     // to the read, so another test moving HOME can't split them.
     let _home = crate::test_support::TempHome::new();
+    // Under the home's lock: another test's inside-K2 refusal earlier in
+    // this process must not fold this one's audit line (the rate limit).
+    super::reset_refusal_audit_for_test();
     let me = std::process::id();
     let person = live("p", Judge { daemon_no_new_privs: daemon_no_new_privs(), ..Judge::default() });
     let raw = ask(&person, request("GET", crate::vault_routes::STATUS, "")).await;
@@ -526,6 +529,9 @@ async fn without_person_steps_the_person_steps_are_refused_and_the_confirm_is_no
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refused_peer_is_answered_before_it_sends() {
+    // Its refusal is audited too: hold a home (and its lock) so it never
+    // lands between another test's refusal and that test's audit read.
+    let _home = crate::test_support::TempHome::new();
     let me = std::process::id();
     let sock = live("e", Judge { k2_pids: vec![me], daemon_no_new_privs: daemon_no_new_privs(), ..Judge::default() });
     let t = std::time::Instant::now();

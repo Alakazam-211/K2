@@ -850,11 +850,15 @@ mod tests {
     }
 
     /// TUWA4: every output on disk equals a fresh render. Never rewrites.
+    /// The tree holds brand k2's outputs (cli/k2 is the sources' copy; a
+    /// brand's own copy is build-cli.sh --brand's). In another brand the
+    /// render goes back to brand k2's names first (`test_brand::as_k2`),
+    /// and the snapshot hashes those texts, as brand k2's does.
     #[test]
     fn generated_files_are_fresh() {
         let rt = runtime();
         let outs = render(catalog(), rt.as_deref()).unwrap_or_else(|e| panic!("{e}"));
-        let mut stale = Vec::new();
+        let mut disk = Vec::new();
         for o in &outs {
             let on_disk = match file_of(o.path) {
                 (file, Some(begin)) => {
@@ -863,10 +867,13 @@ mod tests {
                 }
                 (file, None) => read(file),
             };
-            if on_disk != o.text {
-                stale.push(o.path);
-            }
+            disk.push(on_disk);
         }
+        let mut want: Vec<Output> =
+            outs.iter().zip(&disk).map(|(o, d)| Output { path: o.path, text: crate::test_brand::as_k2(&o.text, d) }).collect();
+        let snap = want.iter().position(|o| o.path == SNAPSHOT_JSON).expect("the snapshot is rendered");
+        want[snap].text = snapshot_json(catalog(), rt.as_deref(), &want[..snap]);
+        let stale: Vec<&str> = want.iter().zip(&disk).filter(|(o, d)| o.text != **d).map(|(o, _)| o.path).collect();
         assert!(stale.is_empty(), "stale generated files {stale:?}: {REGEN}");
     }
 

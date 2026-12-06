@@ -34,6 +34,20 @@ fn cli_part_with(root: &std::path::Path, begin: &str) -> Result<Option<PathBuf>,
 
 fn main() -> ExitCode {
     let check = std::env::args().skip(1).any(|a| a == "--check");
+    // The tree holds the outputs in the sources' names (cli/k2 is the
+    // sources' copy; another brand's render says its own names): only a
+    // build with the sources' names writes them.
+    {
+        use k2_core::brand::{brand_text, CLI_NAME, PRODUCT_NAME};
+        if !check && (CLI_NAME != brand_text::SOURCE_NAME || PRODUCT_NAME != brand_text::SOURCE_PRODUCT) {
+            eprintln!(
+                "contract-gen: this build says {PRODUCT_NAME} and {CLI_NAME}, the outputs are in the sources' names ({} and {}): run it without K2_BRAND_DIR",
+                brand_text::SOURCE_PRODUCT,
+                brand_text::SOURCE_NAME
+            );
+            return ExitCode::FAILURE;
+        }
+    }
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let runtime_path = root.join(gen::RUNTIME_JS);
     let runtime = if runtime_path.exists() {

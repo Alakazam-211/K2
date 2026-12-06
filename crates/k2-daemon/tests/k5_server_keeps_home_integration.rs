@@ -129,6 +129,8 @@ impl Drop for Scratch {
     }
 }
 
+// Only the server test (Linux) asks the daemon over HTTP.
+#[cfg(target_os = "linux")]
 fn curl_json(url: &str) -> serde_json::Value {
     let out = Command::new("curl").env_clear().env("PATH", std::env::var("PATH").expect("PATH")).args(["-sS", "--max-time", "20", url]).output().expect("run curl");
     serde_json::from_slice(&out.stdout).unwrap_or(serde_json::Value::Null)
@@ -136,6 +138,7 @@ fn curl_json(url: &str) -> serde_json::Value {
 
 /// Wait until the daemon answers on `~/.k2` with its vault open; its vault
 /// id.
+#[cfg(target_os = "linux")]
 fn up_on_k2(s: &Scratch, d: &mut Daemon) -> String {
     let k2 = s.home.join(".k2");
     let deadline = Instant::now() + Duration::from_secs(90);

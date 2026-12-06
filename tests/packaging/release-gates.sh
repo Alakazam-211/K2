@@ -158,6 +158,20 @@ done
     && pass "ratchet: the two Mac test list checks, the zone gate for its three areas, then the ratchet, in one job" || fail "ratchet job's command" "$(runs ok ratchet)"
 printf '%s\n' "$out" | grep -q "Tests  12255 passed | 2 skipped (12257)" && pass "vitest's line shows its test result" || fail "vitest result" "$out"
 printf '%s\n' "$out" | grep -qE "Gates: 6 passed in [0-9]+m[0-9]{2}s wall-clock" && pass "a wall-clock summary" || fail "summary" "$out"
+
+echo "the brand reaches every job (0.47.0 dry run: brand-k5 gates had built brand k2):"
+grep -q "K2_BRAND_DIR" "$tmp/calls-ok" && fail "the default brand sends no K2_BRAND_DIR" "$(grep K2_BRAND_DIR "$tmp/calls-ok")" || pass "the default brand sends no K2_BRAND_DIR"
+rc="$(gates_only brand K2_BRAND_DIR=brand/k5)"
+[ "$rc" = 0 ] && pass "brand k5: exit 0" || fail "brand k5 rc=$rc" "$(cat "$tmp/out-brand")"
+for g in cargo-linux cargo-macos vitest typecheck-web vite-build-web ratchet; do
+    [[ "$(runs brand "$g")" == *"--env K2_BRAND_DIR=brand/k5"* ]] && pass "brand k5: $g gets K2_BRAND_DIR=brand/k5" || fail "brand k5: $g" "$(runs brand "$g")"
+done
+[[ "$(runs brand cargo-linux)" == *"--cache k2-release-gate-linux-k5"* && "$(runs brand cargo-macos)" == *"--cache k2-release-gate-macos-k5"* ]] \
+    && pass "brand k5: the cargo gates keep their own caches" || fail "brand k5 caches" "$(runs brand cargo-linux) $(runs brand cargo-macos)"
+rc="$(gates_only brandabs "K2_BRAND_DIR=$co/brand/k5")"
+[[ "$(runs brandabs cargo-linux)" == *"--env K2_BRAND_DIR=brand/k5"* ]] && pass "an absolute K2_BRAND_DIR inside the checkout goes as repo-relative" || fail "absolute brand dir" "$(runs brandabs cargo-linux) $(cat "$tmp/out-brandabs")"
+rc="$(gates_only brandout K2_BRAND_DIR=/nonexistent/brand/k5)"
+[ "$rc" != 0 ] && grep -q "outside this checkout" "$tmp/out-brandout" && pass "a K2_BRAND_DIR outside the checkout refuses" || fail "outside brand dir rc=$rc" "$(cat "$tmp/out-brandout")"
 grep -qE "^k2 (compute run|compute nodes|compute get|compute logs|compute wait|compute --help)" "$tmp/calls-ok" && ! grep -qE "^k2 (msg|thread|release)" "$tmp/calls-ok" \
     && pass "only compute calls" || fail "other k2 calls" "$(cat "$tmp/calls-ok")"
 ! grep -qiE "release lock|Signing approval|Bumping version" "$tmp/out-ok" && pass "no lock, no signing approval, no bump" || fail "did more than the gates" "$out"

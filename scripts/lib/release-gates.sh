@@ -190,6 +190,12 @@ _k2rg_submit() {
         args+=(--dirty)
     fi
     [ -n "${K2_RELEASE_GATES_WORKSPACE:-}" ] && args+=(--workspace "$K2_RELEASE_GATES_WORKSPACE")
+    # The brand this run builds reaches the job too (0.47.0 dry run: a
+    # brand-k5 release's compute gates had checked brand k2, where the
+    # k2_bridge_receive code compiles to nothing).
+    local brand
+    brand="$(_k2rg_brand_dir)" || return 1
+    [ -n "$brand" ] && args+=(--env "K2_BRAND_DIR=$brand")
     args+=(--queue-timeout 1h --retries 1 ${pre[@]+"${pre[@]}"})
     local out job
     if ! out="$(_k2rg_k2 "${args[@]}" -- bash -c "$cmd" </dev/null 2>"$K2RG_STATE/$gate.submit.err")"; then
@@ -202,8 +208,47 @@ _k2rg_submit() {
     printf '  → %-15s job %s  %s\n' "$gate" "${job:0:8}" "$what"
 }
 
-# The cargo gates' target/ in a node cache, when on.
+# K2_BRAND_DIR as the job's checkout sees it: empty when unset (the
+# default brand), else a path relative to the repo top. An absolute path
+# outside this checkout can't reach a node, so it refuses.
+_k2rg_brand_dir() {
+    local d="${K2_BRAND_DIR:-}"
+    [ -z "$d" ] && return 0
+    case "$d" in
+        /*)
+            local t1 t2 p=""
+            t1="$(git rev-parse --show-toplevel)" || return 1
+            t2="$(cd "$t1" && pwd -P)" || return 1
+            # /var and /private/var (macOS) name one folder: try both spellings,
+            # and the brand dir's real path when it exists.
+            [ -d "$d" ] && p="$(cd "$d" && pwd -P)"
+            case "$d" in
+                "$t1"/*) d="${d#"$t1"/}" ;;
+                "$t2"/*) d="${d#"$t2"/}" ;;
+                *)
+                    case "/private$d" in
+                        "$t2"/*) d="${d#"${t2#/private}"/}" ;;
+                        *)
+                            case "$p" in
+                                "$t2"/*) d="${p#"$t2"/}" ;;
+                                *) echo "  ✗ K2_BRAND_DIR=$d is outside this checkout ($t1): a compute gate can't build it" >&2; return 1 ;;
+                            esac
+                            ;;
+                    esac
+                    ;;
+            esac
+            ;;
+    esac
+    printf '%s' "${d%/}"
+}
+
+# The cargo gates' target/ in a node cache, when on; one cache per brand,
+# so brand runs don't rebuild each other's target/.
 _k2rg_cache_args() { # <name>
+    local b
+    b="$(_k2rg_brand_dir 2>/dev/null)" || b=""
+    b="${b##*/}"
+    case "$b" in ""|k2) ;; *) set -- "$1-$b" ;; esac
     [ "${K2_RELEASE_GATES_CACHE:-1}" = 1 ] && printf '%s\n%s\n' --cache "$1"
     return 0
 }

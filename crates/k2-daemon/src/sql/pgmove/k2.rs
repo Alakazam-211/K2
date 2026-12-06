@@ -1426,20 +1426,20 @@ mod tests {
         assert!(sidecar_refusal(Some("running"), None, &[]).is_none());
         let (st, code, hint) = sidecar_refusal(Some("stopped"), Some("systemd reports the postgresql unit is 'inactive'"), &[]).unwrap();
         assert_eq!((st, code), (409, "postgres_stopped"));
-        assert!(hint.contains("start it with `k2 db enable`") && hint.contains("'inactive'"), "{hint}");
+        assert!(hint.contains(&format!("start it with `{} db enable`", k2_core::brand::CLI_NAME)) && hint.contains("'inactive'"), "{hint}");
         assert!(!hint.contains("try again in a minute") && !hint.contains("recovering"), "{hint}");
         assert_eq!(sidecar_refusal(Some("disabled"), None, &[]).unwrap().1, "postgres_stopped");
         assert_eq!(sidecar_refusal(Some("installing"), None, &[]).unwrap().1, "postgres_starting");
         let (_, code, hint) = sidecar_refusal(Some("degraded"), Some("ping failed"), &[]).unwrap();
         assert_eq!(code, "postgres_unhealthy");
-        assert!(hint.contains("k2 db doctor") && hint.contains("ping failed"), "{hint}");
+        assert!(hint.contains(&format!("{} db doctor", k2_core::brand::CLI_NAME)) && hint.contains("ping failed"), "{hint}");
         let (_, code, hint) = sidecar_refusal(Some("error"), Some("start: unit failed"), &[]).unwrap();
         assert_eq!(code, "postgres_unhealthy");
-        assert!(hint.contains("k2 db enable") && hint.contains("unit failed"), "{hint}");
+        assert!(hint.contains(&format!("{} db enable", k2_core::brand::CLI_NAME)) && hint.contains("unit failed"), "{hint}");
         for none in [None, Some("not-installed")] {
             let (_, code, hint) = sidecar_refusal(none, None, &[]).unwrap();
             assert_eq!(code, "postgres_not_enabled");
-            assert!(hint.contains("k2 db enable"), "{hint}");
+            assert!(hint.contains(&format!("{} db enable", k2_core::brand::CLI_NAME)), "{hint}");
         }
         // A move left open is named: it runs first once Postgres does.
         let (_, _, hint) = sidecar_refusal(Some("stopped"), None, &["ws_a".to_string()]).unwrap();
@@ -1610,7 +1610,7 @@ mod tests {
         let v = body(&handle(Who::Owner, false, b"", &HashMap::new()));
         assert_eq!(v["postgres"], "stopped");
         assert_eq!(v["blocked"]["code"], "postgres_stopped", "{v}");
-        assert!(v["blocked"]["hint"].as_str().unwrap().contains("k2 db enable"), "{v}");
+        assert!(v["blocked"]["hint"].as_str().unwrap().contains(&format!("{} db enable", k2_core::brand::CLI_NAME)), "{v}");
         assert_eq!(v["pending"], json!(["ws_a"]));
         assert_eq!(v["recovering"], true);
         assert!(v["recoveringSince"].is_null());

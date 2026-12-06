@@ -76,7 +76,7 @@ fn a_site_without_a_delivery_stays_fetch() {
     let body = json_body(&posted);
     let id = body["id"].as_str().expect("id").to_string();
     assert_eq!(vault.request_get(&id).expect("request").proposed_delivery, k2_vault::Delivery::Fetch);
-    assert!(body["sends"].as_str().expect("sends").starts_with("K2 will send STRIPE_KEY to api.stripe.com"), "{body}");
+    assert!(body["sends"].as_str().expect("sends").starts_with(&format!("{} will send STRIPE_KEY to api.stripe.com", k2_core::brand::PRODUCT_NAME)), "{body}");
 }
 
 #[test]

@@ -237,7 +237,7 @@ fn stale_step_table() {
         match stale_step("daily", true, stale(r)) {
             StaleStep::Fail(msg) => {
                 assert!(msg.starts_with("stuck: "), "{msg}");
-                assert!(msg.contains("k2 heartbeat session daily"), "{msg}");
+                assert!(msg.contains(&format!("{} heartbeat session daily", k2_core::brand::CLI_NAME)), "{msg}");
             }
             other => panic!("{r:?}: {other:?}"),
         }

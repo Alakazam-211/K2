@@ -961,8 +961,9 @@ mod tests {
         // F2 cell-recipe is staged.
         assert_eq!(env.get("IS_SANDBOX").map(String::as_str), Some("1"));
         assert_eq!(env.get("CLAUDE_CODE_TMPDIR").map(String::as_str), Some("/dev/shm/cc"));
-        assert_eq!(env.get("GIT_AUTHOR_NAME").map(String::as_str), Some("K2 Sandbox"));
-        assert_eq!(env.get("GIT_COMMITTER_NAME").map(String::as_str), Some("K2 Sandbox"));
+        let git_name = format!("{} Sandbox", k2_core::brand::PRODUCT_NAME);
+        assert_eq!(env.get("GIT_AUTHOR_NAME").map(String::as_str), Some(git_name.as_str()));
+        assert_eq!(env.get("GIT_COMMITTER_NAME").map(String::as_str), Some(git_name.as_str()));
         assert_eq!(env.get("GIT_AUTHOR_EMAIL").map(String::as_str), Some("sandbox@k2.local"));
         assert_eq!(env.get("GIT_COMMITTER_EMAIL").map(String::as_str), Some("sandbox@k2.local"));
         // F2: a non-empty prompt is UN-DROPPED into K2_REQUEST_PROMPT (not argv).

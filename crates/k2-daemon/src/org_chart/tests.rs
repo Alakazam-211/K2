@@ -213,7 +213,7 @@ fn night_pass_wakes_head_once_with_a_last_call_only_when_not_written() {
     let to_head = w.to("bh");
     assert_eq!(to_head.len(), 1, "one line to Billing's head");
     assert!(to_head[0].starts_with("Night run 11-11: you are Billing's head."), "{}", to_head[0]);
-    assert!(to_head[0].contains("k2 organization bulletin set --file"), "{}", to_head[0]);
+    assert!(to_head[0].contains(&format!("{} organization bulletin set --file", k2_core::brand::CLI_NAME)), "{}", to_head[0]);
     assert!(w.to("sh").is_empty(), "a head with no other members gets nothing");
     assert!(w.to("bm").is_empty());
     // A second tick that night: nothing.

@@ -99,7 +99,7 @@ fn an_edit_that_changes_what_runs_asks_for_its_secrets_again() {
     assert_eq!(s, "200 OK", "{out}");
     assert_eq!(out["grantsSuspended"][0]["secret"], "CA_TOKEN", "{out}");
     assert_eq!(out["threadLine"], "posted", "an edit that asks for secrets again always posts");
-    assert_eq!(out["grantsSuspended"][0]["reconfirm"], "k2 vault grant CA_TOKEN --to job:collect --as env", "{out}");
+    assert_eq!(out["grantsSuspended"][0]["reconfirm"], format!("{} vault grant CA_TOKEN --to job:collect --as env", k2_core::brand::CLI_NAME), "{out}");
     assert!(!has(&run_env(&ws, "collect")), "the next run gets no secret");
 
     // An agent can't share it back, though it could share it otherwise.

@@ -666,7 +666,8 @@ mod tests {
     fn install_script_writes_one_narrow_sudoers_line() {
         let s = install_script("zoe", "/Applications/K2.app/Contents/MacOS/k2-power-helper")
             .expect("valid inputs");
-        assert!(s.contains("zoe ALL=(root) NOPASSWD: /Library/PrivilegedHelperTools/dev.k2.power-helper"), "{s}");
+        assert!(s.contains(&format!("zoe ALL=(root) NOPASSWD: {HELPER_PATH}")), "{s}");
+        assert!(HELPER_PATH.starts_with("/Library/PrivilegedHelperTools/") && HELPER_PATH.ends_with(".power-helper"), "{HELPER_PATH}");
         assert!(s.contains("/usr/sbin/visudo -cf"), "sudoers must be checked before install: {s}");
         assert!(s.contains("-m 0440"), "{s}");
         assert!(s.contains("-o root -g wheel -m 0755 '/Applications/K2.app/Contents/MacOS/k2-power-helper'"), "{s}");

@@ -137,7 +137,7 @@ fn a_person_chooses_a_chat_on_disk_and_is_refused_a_gone_one() {
     assert_eq!(s, "200 OK", "{v}");
     assert_eq!(v["main"]["conversationId"], json!(real), "{v}");
     assert_eq!(v["previous"], json!(gone), "{v}");
-    assert_eq!(v["restartWith"], json!(format!("k2 agent restart {handle}")), "{v}");
+    assert_eq!(v["restartWith"], json!(format!("{} agent restart {handle}", k2_core::brand::CLI_NAME)), "{v}");
     assert_eq!(pinned(&id).as_deref(), Some(real.as_str()));
 
     // A shell tab is a person too.

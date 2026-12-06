@@ -88,7 +88,7 @@ fn a_delivery_notice_is_stored_as_k2s_with_its_actions() {
         assert_eq!(doc["via"], "thread", "{doc}");
         assert_eq!(doc["to"], serde_json::json!(handle), "{doc}");
         let body = doc["body"].as_str().expect("body");
-        assert!(body.starts_with("K2: "), "the body keeps K2's words for older clients: {body}");
+        assert!(body.starts_with(&format!("{}: ", k2_core::brand::PRODUCT_NAME)), "the body keeps the product's words for older clients: {body}");
         assert!(body.contains("deploy the site"), "{body}");
         assert!(doc.get("mine").is_none(), "{doc}");
         assert_eq!(

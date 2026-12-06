@@ -349,6 +349,6 @@ mod tests {
         assert!(ticket_hint(&e).contains("this ticket's workspace"), "{}", ticket_hint(&e));
         let e = AttachError::Secret { rel: ".env".into(), hit: k2_core::secret_paths::SecretHit::Path };
         let h = ticket_hint(&e);
-        assert!(h.contains("can't ride a ticket") && h.contains("k2 vault"), "{h}");
+        assert!(h.contains("can't ride a ticket") && h.contains(&format!("{} vault", k2_core::brand::CLI_NAME)), "{h}");
     }
 }

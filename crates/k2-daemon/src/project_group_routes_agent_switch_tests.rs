@@ -42,7 +42,7 @@ fn refused_off(resp: &CliResponse) {
     let v: serde_json::Value = serde_json::from_str(&resp.body).expect("JSON body");
     assert_eq!(v["error"]["code"], "agent_permission_off", "{v}");
     let hint = v["error"]["hint"].as_str().expect("hint");
-    assert!(hint.contains("Let this agent manage K2 projects"), "clear message: {hint}");
+    assert!(hint.contains(&format!("Let this agent manage {} projects", k2_core::brand::PRODUCT_NAME)), "clear message: {hint}");
     assert!(hint.contains("still work"), "says reads + chat still work: {hint}");
 }
 
@@ -443,7 +443,7 @@ fn members_cannot_delete_a_project_but_admins_and_managing_agents_can() {
     let as_member = Caller::Login { username: member.clone() };
     let r = post("/cli/project-group/delete", serde_json::json!({ "group": gids[0] }), &as_member);
     assert_eq!(r.status, "403 Forbidden", "{}", r.body);
-    assert!(r.body.contains("owner, an admin, or an agent with 'Let this agent manage K2 projects' on"), "{}", r.body);
+    assert!(r.body.contains(&format!("owner, an admin, or an agent with 'Let this agent manage {} projects' on", k2_core::brand::PRODUCT_NAME)), "{}", r.body);
     // An agent without the switch is refused (agent_permission_off).
     let (off_id, _, _) = insert_workspace("del-agent-off");
     k2_core::workspace::settings::set_agents_can_manage_projects(&off_id, false).expect("switch off");
@@ -515,7 +515,7 @@ fn only_admins_and_managing_agents_set_a_projects_default_view() {
     let v: serde_json::Value = serde_json::from_str(&r.body).expect("JSON body");
     assert_eq!(v["error"]["code"], "forbidden", "{v}");
     let hint = v["error"]["hint"].as_str().expect("hint");
-    assert!(hint.contains("owner, an admin, or an agent with 'Let this agent manage K2 projects' on"), "{hint}");
+    assert!(hint.contains(&format!("owner, an admin, or an agent with 'Let this agent manage {} projects' on", k2_core::brand::PRODUCT_NAME)), "{hint}");
     assert!(hint.contains("view a project opens its agents in"), "{hint}");
     // A login that does not exist is not an admin either.
     let r = set("terminal", &Caller::Login { username: format!("nobody-{}", uuid::Uuid::new_v4()) });

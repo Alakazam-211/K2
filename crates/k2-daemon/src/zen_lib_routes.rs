@@ -665,7 +665,9 @@ mod tests {
 
     #[test]
     fn the_live_cache_is_under_k2_home_and_the_real_download_rows_are_well_formed() {
-        assert!(cache_root().ends_with(".k2/cache/zen-lib"));
+        // Under the home this build reads (`~/.k2`; brand k5's own `~/.k5`).
+        assert_eq!(cache_root(), k2_core::paths::k2_home().join("cache").join("zen-lib"));
+        assert!(cache_root().ends_with(std::path::Path::new("cache").join("zen-lib")));
         let m = stdlib::zen_lib_manifest();
         let downloads: Vec<_> = m.libs.iter().filter(|l| l.source == LibSource::Download).collect();
         assert!(!downloads.is_empty());

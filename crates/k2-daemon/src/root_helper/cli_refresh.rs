@@ -506,12 +506,13 @@ mod tests {
 
     #[test]
     fn not_k2s_to_refresh_is_left_alone_without_a_root_call() {
+        let not_the_cli = format!("not the {} CLI", k2_core::brand::PRODUCT_NAME);
         let cases = [
             (CliFile::default(), "absent"),
             (CliFile { present: true, symlink: true, ..CliFile::default() }, "a symlink"),
             (CliFile { present: true, regular: false, ..CliFile::default() }, "not a regular file"),
-            (CliFile { version: None, ..stale_root_file("x") }, "not the K2 CLI"),
-            (CliFile { version: Some("0.46.2-rc1".into()), ..stale_root_file("x") }, "not the K2 CLI"),
+            (CliFile { version: None, ..stale_root_file("x") }, not_the_cli.as_str()),
+            (CliFile { version: Some("0.46.2-rc1".into()), ..stale_root_file("x") }, not_the_cli.as_str()),
             (CliFile { root_owned: false, ..stale_root_file("0.40.148") }, "not root-owned"),
             (
                 CliFile { dir_problem: Some("directory is a link".into()), ..stale_root_file("0.40.148") },
@@ -555,6 +556,7 @@ mod tests {
 
     #[test]
     fn only_the_first_system_daemon_in_daemon_toml_asks() {
+        let another_owns = format!("another {} daemon owns", k2_core::brand::PRODUCT_NAME);
         let two = json!({"daemons": [
             {"user": "k2", "unit": "k2-daemon.service", "scope": "system"},
             {"user": "k2b", "unit": "k2b-daemon.service", "scope": "system"},
@@ -569,7 +571,7 @@ mod tests {
         assert!(matches!(refresh_with(&f, &want()), CliOutcome::Refreshed { .. }));
         // A second system daemon and a user-scope one never do.
         for (who, want_reason) in [
-            (("k2b".into(), "k2b-daemon.service".into(), "system".into()), "another K2 daemon owns"),
+            (("k2b".into(), "k2b-daemon.service".into(), "system".into()), another_owns.as_str()),
             (("k2u".into(), "k2-daemon.service".into(), "user".into()), "a user-scope daemon"),
         ] {
             let mut f = fake(stale_root_file("0.40.148"), helper_with(9, true, "0.46.3", two.clone()), Err("must not run".into()));
@@ -631,11 +633,16 @@ mod tests {
             env!("CARGO_PKG_VERSION"),
             "cli/k2 K2_CLI_VERSION = the daemon's version"
         );
-        let sha = sha2::Sha256::digest(include_bytes!("../../../../cli/k2"));
-        assert_eq!(
-            d.sha256,
-            sha.iter().map(|b| format!("{b:02x}")).collect::<String>()
-        );
+        // Brand k2 carries `cli/k2` byte for byte; another brand carries its
+        // own copy of it (k2_brand::bridge::shell_for_this_brand: its words,
+        // its ids, the stand-in for the k5-bridge section), staged by
+        // k2-core's build script as CLI_CONTENT, whose own tests hold that.
+        let hex = |bytes: &[u8]| sha2::Sha256::digest(bytes).iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let carried = k2_core::cli_stage::CLI_CONTENT.expect("a daemon CLI means the build carries the shell CLI");
+        assert_eq!(d.sha256, hex(carried.as_bytes()), "the hash is of the CLI this build carries");
+        if cfg!(k2_bridge_serve) {
+            assert_eq!(d.sha256, hex(&include_bytes!("../../../../cli/k2")[..]), "brand k2 carries cli/k2 as it is");
+        }
     }
 
     /// With no CLI of its own (a build with no shell CLI), a pass asks

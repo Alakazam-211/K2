@@ -3304,8 +3304,9 @@ mod tests {
         prepare_apply(&id).unwrap_or_else(|e| panic!("plan {target}: {} {}", e.status, e.body))
     }
 
-    fn read_backup(home: &Path, name: &str) -> Vec<u8> {
-        let p = k2_core::paths::k2_home_in(&home).join("update").join(name);
+    // The home this build reads (brand k5's is `~/.k5`), inside the temp HOME.
+    fn read_backup(_home: &Path, name: &str) -> Vec<u8> {
+        let p = k2_core::paths::k2_home().join("update").join(name);
         std::fs::read(&p).unwrap_or_else(|e| panic!("read {}: {e}", p.display()))
     }
 
@@ -3322,7 +3323,7 @@ mod tests {
         let running = home.path().join("k2-daemon");
         std::fs::write(&running, format!("BIN-{cur}")).expect("running");
         // The backup the earlier upgrade older → cur left behind: it holds older.
-        let update_dir = k2_core::paths::k2_home_in(home.path()).join("update");
+        let update_dir = k2_core::paths::k2_home().join("update");
         std::fs::create_dir_all(&update_dir).expect("update dir");
         std::fs::write(update_dir.join(format!("backup-{older}")), b"BIN-0.0.1").expect("older backup");
 
@@ -3350,7 +3351,7 @@ mod tests {
         let home = crate::test_support::TempHome::new();
         let _g = clear_jobs_for_test();
         let cur = current_version();
-        let update_dir = k2_core::paths::k2_home_in(home.path()).join("update");
+        let update_dir = k2_core::paths::k2_home().join("update");
         std::fs::create_dir_all(&update_dir).expect("update dir");
         let name = format!("backup-{cur}");
         // An older daemon upgrading to cur named ITS binary `backup-<cur>`.
@@ -3586,7 +3587,7 @@ mod tests {
         let home = crate::test_support::TempHome::new();
         let _guard = clear_jobs_for_test();
         let running = home.path().join("k2-daemon");
-        let legacy = k2_core::paths::k2_home_in(home.path()).join("update").join("backup-0.46.13");
+        let legacy = k2_core::paths::k2_home().join("update").join("backup-0.46.13");
         std::fs::create_dir_all(legacy.parent().expect("dir")).expect("update dir");
         std::fs::write(&running, b"NEW-BROKEN").expect("seed running");
         std::fs::write(&legacy, b"OLD-GOOD-0.46.12").expect("seed legacy backup");
@@ -3649,7 +3650,8 @@ mod tests {
         assert!(!pending_update_path().exists(), "the boot verifier is disarmed");
 
         let want = format!(
-            "v9.9.9 did not start (waiting for HELLO: connection closed); K2 stays on v{}",
+            "v9.9.9 did not start (waiting for HELLO: connection closed); {} stays on v{}",
+            k2_core::brand::PRODUCT_NAME,
             current_version()
         );
         let job = get_job(&plan.job_id).expect("job still served");
@@ -3756,8 +3758,8 @@ mod tests {
         let (p, err, _) = decide_after_restart(&rec("restarting", "0.46.3", true, "0.46.2"), "0.46.2", false);
         assert_eq!(p, Phase::Failed);
         assert_eq!(
-            err.as_deref(),
-            Some("K2 came back on v0.46.2; the update to v0.46.3 did not install")
+            err,
+            Some(format!("{} came back on v0.46.2; the update to v0.46.3 did not install", k2_core::brand::PRODUCT_NAME))
         );
     }
 
@@ -3772,7 +3774,7 @@ mod tests {
     fn after_restart_on_another_version_is_failed_naming_both() {
         let (p, err, _) = decide_after_restart(&rec("restarting", "0.46.3", true, "0.46.2"), "0.46.4", false);
         assert_eq!(p, Phase::Failed);
-        assert_eq!(err.as_deref(), Some("K2 came back on v0.46.4, not v0.46.3"));
+        assert_eq!(err, Some(format!("{} came back on v0.46.4, not v0.46.3", k2_core::brand::PRODUCT_NAME)));
     }
 
     #[test]
@@ -3785,7 +3787,7 @@ mod tests {
         assert_eq!(target, "0.46.3", "the version that landed becomes the target");
         let (p, err, _) = decide_after_restart(&rec("applying", "0.46.2", false, "0.46.2"), "0.46.2", false);
         assert_eq!(p, Phase::Failed);
-        assert_eq!(err.as_deref(), Some("K2 came back on v0.46.2; the update did not install"));
+        assert_eq!(err, Some(format!("{} came back on v0.46.2; the update did not install", k2_core::brand::PRODUCT_NAME)));
     }
 
     #[test]
@@ -3820,7 +3822,8 @@ mod tests {
         assert_eq!(
             body["error"],
             format!(
-                "K2 came back on v{}; the update to v99.0.0 did not install",
+                "{} came back on v{}; the update to v99.0.0 did not install",
+                k2_core::brand::PRODUCT_NAME,
                 current_version()
             )
         );

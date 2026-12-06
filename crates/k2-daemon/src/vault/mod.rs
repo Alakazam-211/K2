@@ -984,7 +984,7 @@ mod tests {
         let notices: Vec<String> =
             super::OWNER_NOTICES.lock().iter().filter(|n| n.starts_with(super::CANCELLED_TITLE)).cloned().collect();
         assert_eq!(notices.len(), before + 1, "one notice on the owner's Thread");
-        assert!(notices.last().unwrap().contains("k2 vault open"), "it says how to open it");
+        assert!(notices.last().unwrap().contains(&format!("{} vault open", k2_core::brand::CLI_NAME)), "it says how to open it");
         let st = super::retry_state().expect("a retry state");
         assert_eq!((st.state.as_str(), st.reason.as_deref()), ("stopped", Some("cancelled")));
     }

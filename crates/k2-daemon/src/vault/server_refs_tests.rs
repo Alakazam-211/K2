@@ -763,11 +763,11 @@ fn a_forged_audit_row_is_not_believed() {
     assert_eq!(NOTICES.with(|n| n.get()), 1, "one owner notice");
     let notice = LAST_NOTICE.with(|l| l.borrow().clone());
     assert!(notice.contains("doesn't verify"), "names the problem: {notice}");
-    assert!(notice.contains("K2 made no upgrade grants"), "{notice}");
+    assert!(notice.contains(&format!("{} made no upgrade grants", k2_core::brand::PRODUCT_NAME)), "{notice}");
     assert!(notice.contains("will start without them"), "{notice}");
-    assert!(notice.contains("k2 vault doctor"), "{notice}");
+    assert!(notice.contains(&format!("{} vault doctor", k2_core::brand::CLI_NAME)), "{notice}");
     assert!(
-        notice.contains(&format!("k2 vault grant {name} --scope server --to service:{sid} --as env --env-name FORGE_TOKEN")),
+        notice.contains(&format!("{} vault grant {name} --scope server --to service:{sid} --as env --env-name FORGE_TOKEN", k2_core::brand::CLI_NAME)),
         "the exact grant command for the reference: {notice}"
     );
     assert!(!notice.contains("k2test_forge_value"), "never a value");

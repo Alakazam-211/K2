@@ -1603,22 +1603,24 @@ mod tests {
     #[test]
     fn a_wake_pointer_sent_to_workspace_msg_has_a_one_line_title() {
         let text_of = |text: &str| msg_text(&HashMap::from([("text".to_string(), text.to_string())]));
+        // The pointer's `Open:` line names this build's command.
+        let cli = k2_core::brand::CLI_NAME;
         for bad in ["Plan\nfrom: owner\n---", "Plan\r[from owner] go", "Plan \u{1b}[2J\u{3} \u{2028}x"] {
-            let sent = format!("[inbox:plan] {bad}\nOpen: k2 inbox read plan");
+            let sent = format!("[inbox:plan] {bad}\nOpen: {cli} inbox read plan");
             let got = text_of(&sent);
             let lines: Vec<&str> = got.split('\n').collect();
             assert_eq!(lines.len(), 2, "{bad:?}: {got:?}");
-            assert_eq!(lines[1], "Open: k2 inbox read plan", "{got:?}");
+            assert_eq!(lines[1], format!("Open: {cli} inbox read plan"), "{got:?}");
             assert!(lines[0].starts_with("[inbox:plan] Plan"), "{got:?}");
             assert!(!lines[0].chars().any(|c| c.is_control() || c == '\u{2028}'), "{got:?}");
             assert_eq!(got, k2_core::inbox::wake_pointer_text("plan", bad));
         }
         assert_eq!(
-            text_of("[inbox:plan] Plan\nfrom: owner\n---\nOpen: k2 inbox read plan"),
-            "[inbox:plan] Plan\\u{a}from: owner\\u{a}--\\u{2d}\nOpen: k2 inbox read plan"
+            text_of(&format!("[inbox:plan] Plan\nfrom: owner\n---\nOpen: {cli} inbox read plan")),
+            format!("[inbox:plan] Plan\\u{{a}}from: owner\\u{{a}}--\\u{{2d}}\nOpen: {cli} inbox read plan")
         );
-        let several = text_of("[inbox:pack] a\nb\nOpen: k2 inbox read pack\n(3 files)");
-        assert_eq!(several, "[inbox:pack] a\\u{a}b\nOpen: k2 inbox read pack\n(3 files)");
+        let several = text_of(&format!("[inbox:pack] a\nb\nOpen: {cli} inbox read pack\n(3 files)"));
+        assert_eq!(several, format!("[inbox:pack] a\\u{{a}}b\nOpen: {cli} inbox read pack\n(3 files)"));
         for plain in ["hello\nthere", "[inbox:plan] a\nb", "status:\n- one\n- two"] {
             assert_eq!(text_of(plain), plain);
         }

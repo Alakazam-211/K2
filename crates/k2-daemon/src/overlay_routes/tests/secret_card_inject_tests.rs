@@ -59,7 +59,7 @@ fn a_basic_card_shows_seals_and_needs_the_echo() {
     assert_eq!(body["inject"], serde_json::json!({ "dst": "basic", "fmt": "{}" }), "{body}");
     assert_eq!(body["envName"], "HETZNER_ROBOT", "{body}");
     assert_eq!(body["replaces"], false, "{body}");
-    assert_eq!(body["sends"], "K2 will send HETZNER_ROBOT as a Basic login (user:password) to robot-ws.your-server.de", "{body}");
+    assert_eq!(body["sends"], format!("{} will send HETZNER_ROBOT as a Basic login (user:password) to robot-ws.your-server.de", k2_core::brand::PRODUCT_NAME), "{body}");
     let id = body["id"].as_str().expect("id").to_string();
     // The vault request holds the sealed copy; the card shows it.
     let req = vault.request_get(&id).expect("request");
@@ -444,7 +444,7 @@ fn a_share_with_a_session_needs_a_running_sessions_id() {
 
     let r = grant(&format!("session:{chat}"));
     assert!(r.status.starts_with("400"), "{}", r.body);
-    assert!(r.body.contains("session_not_running") && r.body.contains("k2 whoami") && r.body.contains("k2 sessions live"), "{}", r.body);
+    assert!(r.body.contains("session_not_running") && r.body.contains(&format!("{} whoami", k2_core::brand::CLI_NAME)) && r.body.contains(&format!("{} sessions live", k2_core::brand::CLI_NAME)), "{}", r.body);
     let r = grant("session:never-ran");
     assert!(r.status.starts_with("400"), "{}", r.body);
     assert!(r.body.contains("session_not_running") && !r.body.contains("k2 whoami"), "{}", r.body);
@@ -984,7 +984,7 @@ fn card_scope_word_takes_this_workspace_only() {
     }
     let e = super::super::card_scope_word("ws:sales", "p-1", "ops", resolve).expect_err("another workspace");
     assert_eq!((e.code, e.status), ("bad_scope", 400), "{e}");
-    assert!(e.hint.contains("(ops)") && e.hint.contains("k2 vault send NAME --to sales"), "{}", e.hint);
+    assert!(e.hint.contains("(ops)") && e.hint.contains(&format!("{} vault send NAME --to sales", k2_core::brand::CLI_NAME)), "{}", e.hint);
 }
 
 /// X3 + X13 through the route: a card asks with `--scope ws:<this
@@ -1183,7 +1183,7 @@ fn a_once_card_reads_once_through_the_routes() {
     );
     assert_eq!(posted.status, "200 OK", "{}", posted.body);
     let body = json_body(&posted);
-    assert_eq!(body["sends"], "ONCE_CODE goes to you once: read it with k2 vault file ONCE_CODE (used once, then deleted)", "{body}");
+    assert_eq!(body["sends"], format!("ONCE_CODE goes to you once: read it with {} vault file ONCE_CODE (used once, then deleted)", k2_core::brand::CLI_NAME), "{body}");
     let id = body["id"].as_str().expect("id").to_string();
     assert_eq!(card_doc(&handle, &id)["once"], true);
     let set = answer(&handle, &id, SESSION_PW, serde_json::json!({}));
@@ -1264,7 +1264,7 @@ fn wait_with_no_card_is_not_found_at_once() {
     let r = use_file(&vault, &me, serde_json::json!({ "secret": "NOTHING_ASKS", "wait": "5s" }));
     assert_error_code(&r, "404 Not Found", "no_card");
     assert!(r.body.contains("no card asks for NOTHING_ASKS"), "{}", r.body);
-    assert!(r.body.contains("k2 thread secret"), "{}", r.body);
+    assert!(r.body.contains(&format!("{} thread secret", k2_core::brand::CLI_NAME)), "{}", r.body);
     crate::vault::spawn::session_ended(&s.sid);
 }
 

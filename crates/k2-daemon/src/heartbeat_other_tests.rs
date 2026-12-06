@@ -71,8 +71,9 @@ fn call_as_agent(me: &Ws, extra: &[(&str, &str)]) -> (String, Value) {
     call_as(None, &params)
 }
 
-fn audit(home: &crate::test_support::TempHome) -> String {
-    std::fs::read_to_string(k2_core::paths::k2_home_in(home.path()).join("auth-audit.jsonl")).unwrap_or_default()
+fn audit(_home: &crate::test_support::TempHome) -> String {
+    // The home this build reads (brand k5's is `~/.k5`), inside the temp HOME.
+    std::fs::read_to_string(k2_core::paths::k2_home().join("auth-audit.jsonl")).unwrap_or_default()
 }
 
 fn login(name: &str, role: Role) -> String {
@@ -173,13 +174,13 @@ fn an_agent_is_refused_with_other_workspace_and_nothing_changes() {
         assert_eq!(v["error"]["workspace"], comp.handle.as_str(), "{v}");
         assert_eq!(v["error"]["heartbeat"], t.as_str(), "{v}");
         let hint = v["error"]["hint"].as_str().expect("hint");
-        assert!(hint.contains(&format!("k2 heartbeat disable {t} --workspace {}", comp.handle)), "{hint}");
+        assert!(hint.contains(&format!("{} heartbeat disable {t} --workspace {}", k2_core::brand::CLI_NAME, comp.handle)), "{hint}");
         assert!(hint.contains(&mgr.handle), "names the agent's own workspace: {hint}");
     }
     assert!(enabled(&comp, &t), "an agent's refusal changes nothing");
     let (s, v) = call_as_agent(&mgr, &[("name", t.as_str()), ("enabled", "true"), ("workspace", comp.handle.as_str())]);
     assert_eq!((s.as_str(), &v["error"]["code"]), ("403 Forbidden", &Value::from(OTHER_WORKSPACE)), "{v}");
-    assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("k2 heartbeat enable {t}")), "{v}");
+    assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("{} heartbeat enable {t}", k2_core::brand::CLI_NAME)), "{v}");
 
     let a = audit(&home);
     assert!(a.contains(&format!("refused:other_workspace:{}/{t}", comp.handle)), "{a}");
@@ -231,7 +232,7 @@ fn a_missing_heartbeat_names_the_workspace_it_was_looked_for_in() {
     assert_eq!(s, "404 Not Found", "{v}");
     let msg = v["message"].as_str().unwrap();
     assert!(msg.contains(&format!("in workspace {}", mgr.handle)), "{msg}");
-    assert!(msg.contains(&format!("k2 heartbeat disable {t} --workspace {}", comp.handle)), "{msg}");
+    assert!(msg.contains(&format!("{} heartbeat disable {t} --workspace {}", k2_core::brand::CLI_NAME, comp.handle)), "{msg}");
 
     // An unknown workspace is its own error, never the caller's heartbeat.
     let (s, v) = call_as(Some("owner-token"), &[("project", &mgr.path), ("name", t.as_str()), ("enabled", "false"), ("workspace", "no-such-ws-xyz")]);

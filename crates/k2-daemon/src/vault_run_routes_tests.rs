@@ -173,7 +173,7 @@ fn a_fetch_only_secret_is_refused_with_the_fetch_hint() {
     set_fetch_only(&t, "STRIPE");
     let e = run_it(&t, &agent(), json!({ "secrets": [{ "name": "STRIPE" }], "cmd": "x" })).expect_err("refused");
     assert_eq!((e.code, e.status), ("delivery_not_granted", 403), "{}", e.hint);
-    assert!(e.hint.contains("k2 vault fetch --secret STRIPE"), "{}", e.hint);
+    assert!(e.hint.contains(&format!("{} vault fetch --secret STRIPE", k2_core::brand::CLI_NAME)), "{}", e.hint);
 }
 
 /// A refreshing sign-in, close to expiry, on one host.
@@ -269,7 +269,7 @@ fn a_one_time_secret_is_refused_with_what_to_do_and_stays() {
 
     let e = run_it(&t, &agent(), json!({ "secrets": [{ "name": "ONE_CODE" }], "scope": "session", "cmd": "tool" })).expect_err("refused");
     assert_eq!((e.code, e.status), ("once_only", 403), "{e:?}");
-    assert!(e.hint.contains("k2 vault file ONE_CODE") && e.hint.contains("deletes it"), "says what to do: {}", e.hint);
+    assert!(e.hint.contains(&format!("{} vault file ONE_CODE", k2_core::brand::CLI_NAME)) && e.hint.contains("deletes it"), "says what to do: {}", e.hint);
     assert!(!e.hint.contains(SENTINEL), "{}", e.hint);
 
     let who = k2_vault::Requester::Session { workspace_id: "ws1".into(), session_id: Some("sess-9".into()) };

@@ -526,7 +526,7 @@ mod create_answer_tests {
         );
         assert!(!live.to_string().contains("pw1"), "{live}");
         assert_eq!(live["dsnHasPassword"], false);
-        assert!(live["dsnHint"].as_str().unwrap().contains("k2 db dsn --db ws_a_x"), "{live}");
+        assert!(live["dsnHint"].as_str().unwrap().contains(&format!("{} db dsn --db ws_a_x", k2_core::brand::CLI_NAME)), "{live}");
         let test = without_passwords(
             serde_json::json!({"ok": true, "name": "ws_a_test", "dsn": "postgresql://a:pw2@h:1/ws_a_test",
                                "migratorDsn": "postgresql://m:pw3@h:1/ws_a_test", "test": true}),

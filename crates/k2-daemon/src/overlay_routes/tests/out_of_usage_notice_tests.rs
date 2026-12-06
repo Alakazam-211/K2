@@ -171,7 +171,7 @@ fn the_out_notice_pushes_under_the_agents_name_and_respects_the_bell() {
     assert_eq!(r.status, "200 OK", "{}", r.body);
     let reply_id = json_body(&r)["id"].as_str().expect("id").to_string();
     let err = crate::overlay_routes::push_system_notice(&ws, &reply_id).expect_err("not a K2 notice");
-    assert!(err.contains("not a K2 notice"), "{err}");
+    assert!(err.contains(&format!("not a {} notice", k2_core::brand::PRODUCT_NAME)), "{err}");
     // The bell off: no push for the next agent's notice.
     {
         let db = k2_core::db::shared();

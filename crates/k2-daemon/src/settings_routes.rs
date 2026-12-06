@@ -1658,7 +1658,7 @@ mod tests {
                 assert!(v.get("companion").is_none(), "{label}: no companion block: {v}");
             }
 
-            let file = k2_core::paths::home_dir().expect("temp home").join(".k2").join("settings.json");
+            let file = k2_core::paths::k2_home().join("settings.json");
             let raw = std::fs::read_to_string(&file).expect("settings.json written by the update");
             assert!(!raw.contains("ngrok-secret-456") && !raw.contains("hash-789"), "stored: {raw}");
         });

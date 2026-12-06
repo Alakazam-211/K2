@@ -629,7 +629,7 @@ mod tests {
     #[test]
     fn yml_comments_subject_and_issuer_placeholder() {
         let yml = hydra_yml("aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899");
-        assert!(yml.contains("subject = K2 skin principal id"), "{yml}");
+        assert!(yml.contains(&format!("subject = {} skin principal id", k2_core::brand::PRODUCT_NAME)), "{yml}");
         assert!(yml.contains("no users"), "{yml}");
         assert!(yml.contains(PUBLIC_URL), "{yml}");
         assert!(yml.contains("127.0.0.1"), "{yml}");

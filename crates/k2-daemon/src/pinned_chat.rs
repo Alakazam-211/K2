@@ -1348,7 +1348,7 @@ mod tests {
             !other.join(".k2").exists(),
             "nothing may be written into another workspace"
         );
-        let audit = std::fs::read_to_string(k2_core::paths::k2_home_in(home.path()).join("auth-audit.jsonl"))
+        let audit = std::fs::read_to_string(k2_core::auth_audit::path())
             .expect("refusal is audited");
         assert!(audit.contains("\"event\":\"canonical-swap\""), "audit: {audit}");
         assert!(audit.contains("refused:other_workspace"), "audit: {audit}");
@@ -1418,8 +1418,8 @@ mod tests {
     }
 
     /// How many `canonical-swap` audit lines carry `outcome`.
-    fn swap_audits(home: &crate::test_support::TempHome, outcome: &str) -> usize {
-        let file = k2_core::paths::k2_home_in(home.path()).join("auth-audit.jsonl");
+    fn swap_audits(_home: &crate::test_support::TempHome, outcome: &str) -> usize {
+        let file = k2_core::auth_audit::path();
         let audit = std::fs::read_to_string(&file).expect("the audit file exists");
         audit
             .lines()
@@ -1483,7 +1483,7 @@ mod tests {
                 assert!(!body.contains("\"swapped\":true"), "{caller:?} {token}: {body}");
             }
         }
-        let file = k2_core::paths::k2_home_in(home.path()).join("auth-audit.jsonl");
+        let file = k2_core::auth_audit::path();
         assert!(!file.exists(), "nothing was refused for who asked, so nothing is audited");
     }
 

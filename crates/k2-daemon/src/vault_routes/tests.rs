@@ -1158,7 +1158,7 @@ fn rows_from_a_newer_k2_are_skipped_and_reported_in_status_and_doctor() {
     assert_eq!(v["counts"]["newerSecrets"], 1, "{v}");
     assert_eq!(v["tamper"], "ok", "{v}");
     let line = v["newerRows"].as_str().expect("newerRows");
-    assert!(line.starts_with("1 secret needs a newer K2"), "{v}");
+    assert!(line.starts_with(&format!("1 secret needs a newer {}", k2_core::brand::PRODUCT_NAME)), "{v}");
 
     let (s, v) = call(&t, DOCTOR, &owner(), Value::Null);
     assert_eq!(s, 200, "{v}");
@@ -1179,7 +1179,7 @@ fn the_newer_rows_line_counts_secrets_and_shares() {
     c.newer_secrets = 2;
     c.newer_grants = 1;
     let l = newer_rows_line(&c).expect("line");
-    assert!(l.starts_with("2 secrets and 1 share need a newer K2"), "{l}");
+    assert!(l.starts_with(&format!("2 secrets and 1 share need a newer {}", k2_core::brand::PRODUCT_NAME)), "{l}");
 }
 
 fn write(p: &std::path::Path, text: &str) {
@@ -1259,7 +1259,7 @@ fn the_doctor_lists_cli_credential_files() {
     assert_eq!(ends, vec!["gh/hosts.yml", "com.vercel.cli/auth.json", "home/.npmrc", "ws/ovh.conf", ".ssh/id_ed25519"], "{found:?}");
     for f in &found {
         assert!(!f.message.contains("k2test"), "never the value: {}", f.message);
-        assert!(f.message.contains("k2 "), "names a recipe: {}", f.message);
+        assert!(f.message.contains(&format!("{} ", k2_core::brand::CLI_NAME)), "names a recipe: {}", f.message);
     }
 }
 
@@ -1442,7 +1442,7 @@ fn doctor_and_boot_flag_a_backup_key_added_without_a_confirm() {
         .unwrap_or_else(|| panic!("no unconfirmed-holder finding: {v}"))
         .clone();
     assert_eq!((f["holder"].as_str(), f["fingerprint"].as_str(), f["addedBy"].as_str()), (Some("backup"), Some(fp.as_str()), Some("owner")));
-    assert!(f["message"].as_str().expect("message").contains("k2 vault backup key remove"), "{f}");
+    assert!(f["message"].as_str().expect("message").contains(&format!("{} vault backup key remove", k2_core::brand::CLI_NAME)), "{f}");
     // One notice, once.
     crate::vault_use_routes::HOLDER_NOTICES.with(|n| n.borrow_mut().clear());
     assert_eq!(crate::vault_use_routes::notice_unconfirmed_holders(&t.v), 1);
@@ -1616,12 +1616,13 @@ fn a_person_given_secret_reaches_a_service_only_through_a_person() {
         assert!(hint.starts_with("a person gave this secret, so an agent can't widen"), "{hint}");
         assert!(
             hint.ends_with(&format!(
-                "default scope is server): k2 publish secret add mpc-progress MPC_PROGRESS_PIN --scope ws:{label} --as env --env-name MPC_PROGRESS_PIN"
+                "default scope is server): {} publish secret add mpc-progress MPC_PROGRESS_PIN --scope ws:{label} --as env --env-name MPC_PROGRESS_PIN",
+                k2_core::brand::CLI_NAME
             )),
             "{hint}"
         );
         assert!(!hint.contains("change it in Settings → Vault"), "a service share can't be made there: {hint}");
-        assert!(hint.contains("ask the owner or an Admin to run this in their own terminal (Terminal or iTerm, not a K2 terminal"), "{hint}");
+        assert!(hint.contains(&format!("ask the owner or an Admin to run this in their own terminal (Terminal or iTerm, not a {} terminal", k2_core::brand::PRODUCT_NAME)), "{hint}");
 
         // #3: the same share with an explicit --scope, from the agent.
         let (s, v) = share(&a, true);

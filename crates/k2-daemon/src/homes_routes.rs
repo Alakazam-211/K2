@@ -483,7 +483,7 @@ mod tests {
 
     #[test]
     fn peer_host_keys() {
-        assert_eq!(peer_host_key("rosson", ""), Some("rosson.k2.dev".into()));
+        assert_eq!(peer_host_key("rosson", ""), Some(format!("rosson.{}", k2_core::tunnel::config::SUBDOMAIN_HOST)));
         assert_eq!(peer_host_key("192.168.1.50:38471", ""), Some("192.168.1.50:38471".into()));
         assert_eq!(peer_host_key("", "https://box.example.com"), Some("box.example.com".into()));
         assert_eq!(peer_host_key("", "https://box.example.com:443/x"), Some("box.example.com".into()));

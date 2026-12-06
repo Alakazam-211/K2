@@ -255,7 +255,7 @@ fn only_a_person_answers_a_choice_card() {
         let id = ask_as(&HashMap::new(), &handle, "k2");
         let r = call(&id);
         assert_error_code(&r, "403 Forbidden", "card_person_only");
-        assert!(r.body.contains("k2 thread void"), "{who}: the hint says how to close it: {}", r.body);
+        assert!(r.body.contains(&format!("{} thread void", k2_core::brand::CLI_NAME)), "{who}: the hint says how to close it: {}", r.body);
         assert_eq!(choice_of(&conv, &id).status, "pending", "{who}: a refusal writes nothing");
         // The old path (K2_CARD_PERSON_ONLY=off): today's rules, so it answers.
         let r = with_card_person_only(false, || call(&id));

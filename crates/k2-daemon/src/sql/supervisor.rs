@@ -1178,7 +1178,7 @@ mod tests {
         assert_eq!(v["port"], 5432, "default port: {v}");
         let hint = v["publishHint"].as_str().expect("publishHint present");
         assert!(
-            hint.contains("k2 publish subdomain"),
+            hint.contains(&format!("{} publish subdomain", k2_core::brand::CLI_NAME)),
             "hint must mention publish subdomain: {hint}"
         );
         assert!(
@@ -1190,7 +1190,7 @@ mod tests {
             "D30: static IP is not a K2 feature: {hint}"
         );
         assert!(
-            !hint.contains("k2 db expose"),
+            !hint.contains(&format!("{} db expose", k2_core::brand::CLI_NAME)),
             "must not invent k2 db expose: {hint}"
         );
     }

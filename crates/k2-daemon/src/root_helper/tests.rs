@@ -103,7 +103,7 @@ fn caller_not_daemon_teaches_the_fix() {
         },
     )
     .unwrap_err();
-    assert!(e.contains("k2 root-helper update"), "{e}");
+    assert!(e.contains(&format!("{} root-helper update", k2_core::brand::CLI_NAME)), "{e}");
     // A refused INPUT (not an unknown verb) is reported as-is.
     let e = map_call(
         &argv,

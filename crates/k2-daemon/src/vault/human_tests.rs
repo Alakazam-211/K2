@@ -18,8 +18,8 @@ fn judge_refuses_agents_hosted_by_ptyd() {
 
 #[test]
 fn the_asker_is_named_from_the_peer_check() {
-    assert_eq!(asker_words(false, true, vec!["K2_AGENT_NAME=scout".into()]), "agent scout in a K2 terminal");
-    assert_eq!(asker_words(false, false, vec![]), "a K2 terminal or agent");
+    assert_eq!(asker_words(false, true, vec!["K2_AGENT_NAME=scout".into()]), format!("agent scout in a {} terminal", k2_core::brand::PRODUCT_NAME));
+    assert_eq!(asker_words(false, false, vec![]), format!("a {} terminal or agent", k2_core::brand::PRODUCT_NAME));
     assert_eq!(asker_words(true, true, vec!["K2_AGENT_NAME=scout".into()]), "a terminal on this computer");
     assert_eq!(asker_words(true, false, vec![]), "a program on this computer with no terminal");
 }

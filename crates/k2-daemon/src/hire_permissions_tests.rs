@@ -360,7 +360,7 @@ fn an_agent_passes_on_only_what_it_holds_never_owner_switches_or_compute() {
     let refused = row(&out, "agents.manage");
     assert_eq!(refused["status"], "refused", "{out}");
     let hint = refused["hint"].as_str().unwrap();
-    assert!(hint.contains(&format!("k2 agent access set {handle} agents_manage on")), "{hint}");
+    assert!(hint.contains(&format!("{} agent access set {handle} agents_manage on", k2_core::brand::CLI_NAME)), "{hint}");
     assert!(hint.starts_with("An owner or admin can turn on"), "{hint}");
     assert!(refused["reason"].as_str().unwrap().contains("permission cards are off"), "{out}");
     assert_eq!(out["permissions"]["refused"], json!([{ "action": "agents.manage", "code": "hirer_lacks", "hint": hint }]), "{out}");

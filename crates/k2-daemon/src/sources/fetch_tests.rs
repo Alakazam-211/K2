@@ -215,7 +215,7 @@ fn sends_a_default_user_agent_that_a_source_header_overrides() {
     assert!(matches!(out, FetchOutcome::Ok { status: 200, .. }), "{out:?}");
     let head = seen.lock().expect("lock").pop().expect("server saw the default request");
     assert_eq!(user_agents(&head), vec![crate::egress::USER_AGENT.to_ascii_lowercase()], "{head}");
-    assert!(crate::egress::USER_AGENT.starts_with(&format!("K2/{} ", env!("CARGO_PKG_VERSION"))));
+    assert!(crate::egress::USER_AGENT.starts_with(&format!("{}/{} ", k2_core::brand::SHORT_NAME.replace(' ', ""), env!("CARGO_PKG_VERSION"))));
 
     let mut p = plan(&f.origin(), "/override", true);
     p.headers = vec![("User-Agent".into(), "k2-check".into())];

@@ -1169,7 +1169,7 @@ fn tidy_stops_empty_k2_clusters_only_and_keeps_packages() {
     let kept = |_m: Major| 0;
     let t = tidy_plan(&rows, &roles, &dbs, &kept, Some(16));
     assert_eq!(t.stop, vec![16]);
-    assert_eq!(t.keep, vec![(17, "3 K2 database(s)".to_string()), (18, "not K2's cluster".to_string())]);
+    assert_eq!(t.keep, vec![(17, format!("3 {} database(s)", k2_core::brand::PRODUCT_NAME)), (18, format!("not {}'s cluster", k2_core::brand::PRODUCT_NAME))]);
     assert!(t.packages_kept);
     assert!(t.note.contains("never removes Postgres packages") && t.note.contains("Sew's own Postgres runs postgresql-16"));
     let kept16 = |m: Major| usize::from(m == 16);

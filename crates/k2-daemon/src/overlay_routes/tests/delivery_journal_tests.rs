@@ -163,7 +163,7 @@ fn boot_never_retypes_a_row_cut_off_mid_delivery() {
     assert!(rows_on(&lane).is_empty(), "its row is gone");
     let bodies = thread_bodies(&conv);
     assert!(
-        bodies.iter().any(|b| b.contains("K2 itself restarted") && b.contains("deploy the site")),
+        bodies.iter().any(|b| b.contains(&format!("{} itself restarted", k2_core::brand::PRODUCT_NAME)) && b.contains("deploy the site")),
         "the Thread is told: {bodies:?}"
     );
 }
@@ -270,7 +270,7 @@ fn not_taken_notices_quote_the_message_and_say_what_to_do() {
     assert_eq!(notice_quote(&long), format!("{}...", "x".repeat(60)));
 
     let lost = not_taken_text("sales", "run the tests", NotTaken::NeverReadIn);
-    assert!(lost.starts_with("K2: sales didn't take the message \"run the tests\"."), "{lost}");
+    assert!(lost.starts_with(&format!("{}: sales didn't take the message \"run the tests\".", k2_core::brand::PRODUCT_NAME)), "{lost}");
     assert!(lost.contains("twice") && lost.contains("send the message again"), "{lost}");
     let failed = not_taken_text("sales", "", NotTaken::RetryFailed);
     assert!(failed.contains("didn't take a message") && failed.contains("couldn't type it in again"), "{failed}");

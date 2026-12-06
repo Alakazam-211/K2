@@ -1118,9 +1118,10 @@ mod tests {
     /// good one hires).
     #[test]
     fn hire_template_loader_refuses_a_bad_library_template() {
-        let home = k2_core::test_env::TempHome::new();
+        let _home = k2_core::test_env::TempHome::new();
         k2_core::db::init_for_tests();
-        let lib = k2_core::paths::k2_home_in(home.path()).join("agent-templates");
+        // The home this build reads (brand k5's is `~/.k5`), inside the temp HOME.
+        let lib = k2_core::paths::k2_home().join("agent-templates");
         let write = |id: &str, toml: &str, role: Option<&str>| {
             let d = lib.join(id).join("v1");
             fs::create_dir_all(&d).expect("mkdir");

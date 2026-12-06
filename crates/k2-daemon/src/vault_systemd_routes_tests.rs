@@ -246,7 +246,7 @@ fn macos_answers_linux_only_and_a_missing_helper_gives_the_manual_steps() {
     let hint = v["error"]["hint"].as_str().unwrap();
     assert!(hint.contains("systemd-creds encrypt --name=ingest_key --with-key=auto"), "{hint}");
     assert!(hint.contains("LoadCredentialEncrypted=ingest_key:/etc/k2/credstore.encrypted/ingest_key.cred"), "{hint}");
-    assert!(hint.contains("k2 vault placement add"), "{hint}");
+    assert!(hint.contains(&format!("{} vault placement add", k2_core::brand::CLI_NAME)), "{hint}");
     assert!(t.door.calls.borrow().is_empty());
 }
 
@@ -411,7 +411,7 @@ fn an_agent_written_value_needs_an_explicit_accept_and_the_sheet_says_who_wrote_
     assert!(text.starts_with("re-place ") && text.contains("(written by an agent of workspace") && text.contains("; WARNING: no person wrote this value)"), "{text}");
     let (s, v) = call(&t, SYSTEMD_CRED, &owner(), replace_body(&t, &id, false));
     assert_eq!((s, code(&v)), (409, "agent_written_value"), "{v}");
-    assert!(v["error"]["hint"].as_str().unwrap().contains("k2 vault reveal INGEST_KEY"), "{v}");
+    assert!(v["error"]["hint"].as_str().unwrap().contains(&format!("{} vault reveal INGEST_KEY", k2_core::brand::CLI_NAME)), "{v}");
     assert!(verbs(&t).is_empty());
     // A token for "not accepted" doesn't pass with accept set, nor the reverse.
     let mut b = replace_body(&t, &id, false);
@@ -542,7 +542,7 @@ fn manual_rows_go_due_after_a_rotate_until_done_and_agents_keep_only_their_own()
     assert_eq!(s, 200);
     let due = findings(&t, &agent("ws1"), "placement_manual_due");
     assert_eq!(due.len(), 1);
-    assert!(due[0]["message"].as_str().unwrap().contains(&format!("k2 vault placement done {pid}")), "{}", due[0]);
+    assert!(due[0]["message"].as_str().unwrap().contains(&format!("{} vault placement done {pid}", k2_core::brand::CLI_NAME)), "{}", due[0]);
     let (s, v) = call(&t, PLACEMENT_DONE, &agent("ws1"), json!({ "id": pid }));
     assert_eq!((s, v["placement"]["version"].as_u64()), (200, Some(3)), "{v}");
     assert!(findings(&t, &agent("ws1"), "placement_manual_due").is_empty());

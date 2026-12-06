@@ -1014,8 +1014,8 @@ fn fail_response_serializes_to_canonical_shape() {
     assert_eq!(json["reason"], "no_agent_mode");
     let hint = json["hint"].as_str().expect("hint must be present");
     assert!(
-        hint.contains("k2 msg <workspace> --inbox-silent"),
-        "no_agent_mode hint should point to `k2 msg <workspace> --inbox-silent`: {hint}"
+        hint.contains(&format!("{} msg <workspace> --inbox-silent", k2_core::brand::CLI_NAME)),
+        "no_agent_mode hint should point to `<cli> msg <workspace> --inbox-silent`: {hint}"
     );
     assert!(
         !hint.contains("k2so"),
@@ -1101,7 +1101,7 @@ fn deliver_live_unknown_workspace_returns_workspace_not_found() {
 #[test]
 fn workspace_not_found_hints_use_k2_and_explain_federated_tokens() {
     let static_hint = MsgReason::WorkspaceNotFound.hint();
-    assert!(static_hint.contains("`k2 connections list`"), "{static_hint}");
+    assert!(static_hint.contains(&format!("`{} connections list`", k2_core::brand::CLI_NAME)), "{static_hint}");
     assert!(!static_hint.contains("k2so"), "{static_hint}");
 
     let r = deliver_live(
@@ -1346,8 +1346,8 @@ fn no_agent_enabled_and_no_saved_session_returns_no_agent_mode() {
         assert!(r.target_session_id.is_none());
         let hint = r.hint.as_deref().expect("no_agent_mode must carry a hint");
         assert!(
-            hint.contains("k2 settings --mode custom") && !hint.contains("k2so"),
-            "no_agent_mode hint must use the corrected `k2` CLI: {hint}"
+            hint.contains(&format!("{} settings --mode custom", k2_core::brand::CLI_NAME)) && !hint.contains("k2so"),
+            "no_agent_mode hint must use the corrected CLI name: {hint}"
         );
     }
     let _ = std::fs::remove_dir_all(&path);

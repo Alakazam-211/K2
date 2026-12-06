@@ -3036,13 +3036,14 @@ mod tests {
     #[test]
     fn an_outside_sign_in_is_told_once_with_keep_and_remove() {
         let (title, body) = adopted_notice(&adopted(true, "live")).expect("a new token is told about");
-        assert_eq!(title, "Claude sign-in made outside K2, saved as \"c@example.test\"");
+        let product = k2_core::brand::PRODUCT_NAME;
+        assert_eq!(title, format!("Claude sign-in made outside {product}, saved as \"c@example.test\""));
         assert!(
-            body.starts_with("Someone signed in to Claude as c@example.test outside K2. K2 saved it as a new token \"c@example.test\"."),
+            body.starts_with(&format!("Someone signed in to Claude as c@example.test outside {product}. {product} saved it as a new token \"c@example.test\".")),
             "{body}"
         );
         assert!(body.contains("\"Default\" was left as it was"), "{body}");
-        assert!(body.contains("Keep:") && body.contains("k2 llm tokens remove claude \"c@example.test\"") && body.contains("Trash"), "{body}");
+        assert!(body.contains("Keep:") && body.contains(&format!("{} llm tokens remove claude \"c@example.test\"", k2_core::brand::CLI_NAME)) && body.contains("Trash"), "{body}");
         assert!(adopted_notice(&adopted(false, "live")).is_none(), "an existing token of that account: no second notice");
         let (_, body) = adopted_notice(&adopted(true, "slot")).unwrap();
         assert!(body.contains("found in the token \"Default\", which needs signing in again"), "{body}");

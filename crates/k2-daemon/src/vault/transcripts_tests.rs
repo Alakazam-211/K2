@@ -149,7 +149,7 @@ fn names_the_secret_and_file_and_never_the_value() {
     assert_eq!(leak_files(&v), vec![file.clone()], "{body}");
     let msg = f["message"].as_str().expect("message");
     assert!(msg.contains("STRIPE_KEY appears in 1 file of ops's Claude transcripts (newest "), "{msg}");
-    assert!(msg.contains("k2 vault rotate STRIPE_KEY") && msg.contains("Trash") && msg.contains("provider may already hold"), "{msg}");
+    assert!(msg.contains(&format!("{} vault rotate STRIPE_KEY", k2_core::brand::CLI_NAME)) && msg.contains("Trash") && msg.contains("provider may already hold"), "{msg}");
     assert_eq!(v["ok"], false, "{body}");
     assert_eq!(v["complete"], true, "{body}");
 }

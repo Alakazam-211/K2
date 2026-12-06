@@ -298,7 +298,7 @@ mod tests {
         assert_eq!(v["error"]["code"], "not_found", "{v}");
         let hint = v["error"]["hint"].as_str().expect("hint");
         assert!(
-            hint.contains("k2 db create"),
+            hint.contains(&format!("{} db create", k2_core::brand::CLI_NAME)),
             "missing DB must teach create: {hint}"
         );
         let _ = std::fs::remove_dir_all(dir);

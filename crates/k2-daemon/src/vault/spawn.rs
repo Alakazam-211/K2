@@ -2373,7 +2373,7 @@ mod tests {
         let (st, e) = call(ENV_FILE, &me, serde_json::json!({ "secrets": ["SYNC_FILE"] }));
         assert_eq!((st, e["error"]["code"].as_str()), (403, Some("delivery_not_granted")), "{e}");
         let hint = e["error"]["hint"].as_str().expect("hint");
-        assert!(hint.contains("$K2_SECRETS_DIR/SYNC_FILE") && hint.contains("k2 vault sync") && hint.contains(RESTART_TO_RECEIVE), "{hint}");
+        assert!(hint.contains("$K2_SECRETS_DIR/SYNC_FILE") && hint.contains(&format!("{} vault sync", k2_core::brand::CLI_NAME)) && hint.contains(RESTART_TO_RECEIVE), "{hint}");
 
         // sync: delivered now.
         let (st, s1) = call(SYNC, &me, serde_json::json!({}));
@@ -2695,8 +2695,8 @@ mod tests {
         let a = destroy_as_owner(&v, &id);
         let words = a["recall"].as_str().expect("words");
         assert!(!words.contains("No running session"), "{words}");
-        assert!(words.contains("1 running k2 job"), "{words}");
-        assert!(words.contains("k2 vault file"), "{words}");
+        assert!(words.contains(&format!("1 running {} job", k2_core::brand::CLI_NAME)), "{words}");
+        assert!(words.contains(&format!("{} vault file", k2_core::brand::CLI_NAME)), "{words}");
         job_ended(&m);
     }
 
@@ -2918,11 +2918,11 @@ mod tests {
         let (st, e) = env_file();
         assert_eq!((st, e["error"]["code"].as_str()), (403, Some("delivery_not_granted")), "{e}");
         let hint = e["error"]["hint"].as_str().expect("hint");
-        assert!(!hint.contains(&format!("k2 vault delivery {name}")), "never 'widen' to the delivery it has: {hint}");
+        assert!(!hint.contains(&format!("{} vault delivery {name}", k2_core::brand::CLI_NAME)), "never 'widen' to the delivery it has: {hint}");
         assert!(!hint.contains("delivered to you as"), "nothing reaches this workspace: {hint}");
         assert!(hint.contains("isn't shared with this workspace"), "{hint}");
-        assert!(hint.contains(&format!("k2 vault grant {name} --to ws:{ws} --as env --scope server")), "{hint}");
-        assert!(hint.contains(&format!("then k2 vault env-file --secret {name} --scope server works at once")), "{hint}");
+        assert!(hint.contains(&format!("{} vault grant {name} --to ws:{ws} --as env --scope server", k2_core::brand::CLI_NAME)), "{hint}");
+        assert!(hint.contains(&format!("then {} vault env-file --secret {name} --scope server works at once", k2_core::brand::CLI_NAME)), "{hint}");
         let s = show();
         assert_eq!(s["delivered"], "none", "{s}");
         assert!(s["use"].as_str().expect("use").contains("isn't shared with this workspace"), "{s}");
@@ -2948,7 +2948,7 @@ mod tests {
         let (_, e) = env_file();
         let hint = e["error"]["hint"].as_str().expect("hint");
         assert!(hint.contains("is shared with this workspace as fetch, not env"), "{hint}");
-        assert!(hint.contains(&format!("k2 vault grant {name} --to ws:{ws} --as env --scope server")), "{hint}");
+        assert!(hint.contains(&format!("{} vault grant {name} --to ws:{ws} --as env --scope server", k2_core::brand::CLI_NAME)), "{hint}");
 
         // Shared as env: env-file works, show says env.
         share(Delivery::Env);

@@ -274,8 +274,8 @@ mod tests {
             .expect_err("cap 2 is full");
         assert_eq!(err.code(), "cap_reached", "{}", err.hint());
         assert!(err.hint().contains("2 active databases"), "{}", err.hint());
-        assert!(err.hint().contains("k2 db drop --db"), "{}", err.hint());
-        assert!(err.hint().contains("k2 db cap"), "{}", err.hint());
+        assert!(err.hint().contains(&format!("{} db drop --db", k2_core::brand::CLI_NAME)), "{}", err.hint());
+        assert!(err.hint().contains(&format!("{} db cap", k2_core::brand::CLI_NAME)), "{}", err.hint());
 
         // --db by Postgres name and by create --id; unknown is 404.
         let second_name = second["name"].as_str().unwrap().to_string();

@@ -660,7 +660,7 @@ async fn proxy_url_needs_exactly_one_exact_site() {
     let two = fx.put(Scope::workspace(WS), "TWO", vec![a.site(), b.site()]);
     let e = mint_for_caller(&fx.v, &caller(S1), &Selector::Id(two.id.clone()), None, &live).expect_err("two sites");
     assert_eq!(e.code, "proxy_needs_one_host");
-    assert!(e.hint.contains("k2 vault fetch"), "says what to do: {}", e.hint);
+    assert!(e.hint.contains(&format!("{} vault fetch", k2_core::brand::CLI_NAME)), "says what to do: {}", e.hint);
     let wild = fx.put(Scope::workspace(WS), "WILD", vec!["*.example.com".into()]);
     let e = mint_for_caller(&fx.v, &caller(S1), &Selector::Id(wild.id.clone()), None, &live).expect_err("wildcard");
     assert_eq!(e.code, "proxy_needs_one_host");
@@ -964,7 +964,7 @@ fn status_says_where_the_listener_is_and_when_it_moved() {
     set_listening_for_test(Some(Listening { port: 7001, moved: true }));
     let v = status_json();
     assert_eq!(v["moved"], true);
-    assert!(v["hint"].as_str().is_some_and(|h| h.contains("re-run k2 vault proxy-url")), "{v}");
+    assert!(v["hint"].as_str().is_some_and(|h| h.contains(&format!("re-run {} vault proxy-url", k2_core::brand::CLI_NAME))), "{v}");
     set_listening_for_test(None);
 }
 

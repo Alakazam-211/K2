@@ -415,7 +415,7 @@ mod update_version_tests {
         let w = newer_daemon_warnings("0.46.4", Some("0.46.5"), None);
         assert_eq!(w.len(), 1, "{w:?}");
         assert!(w[0].contains("installed daemon binary is v0.46.5"), "{}", w[0]);
-        assert!(w[0].contains("k2 root-helper update --version 0.46.5"), "{}", w[0]);
+        assert!(w[0].contains(&format!("{} root-helper update --version 0.46.5", k2_core::brand::CLI_NAME)), "{}", w[0]);
 
         let w = newer_daemon_warnings("0.46.4", Some("0.46.4"), Some("0.46.6"));
         assert_eq!(w.len(), 1, "{w:?}");

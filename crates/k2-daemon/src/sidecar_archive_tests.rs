@@ -145,7 +145,7 @@ fn archive_refuses_what_isnt_its_to_clear_and_leaves_it() {
     }
     let e = archive(&Caller::Owner, &ws, serde_json::json!({ "name": "worktree-one" })).map(|_| ()).expect_err("refused");
     assert_eq!(e.code, "worktree_sidecar");
-    assert!(e.hint.contains("k2 sidecar retire"), "{}", e.hint);
+    assert!(e.hint.contains(&format!("{} sidecar retire", k2_core::brand::CLI_NAME)), "{}", e.hint);
 
     let mut left = listed(&ws);
     left.sort();

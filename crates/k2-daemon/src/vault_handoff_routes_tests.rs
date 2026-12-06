@@ -190,7 +190,7 @@ fn same_server_send_pends_then_lands_with_accept_from_and_rotates_on_resend() {
         // The agent's list names the card and the line to ask with.
         let (_, inc, raw) = call_p(&v, INCOMING, &agent(&ops), Value::Null, HashMap::new());
         assert_eq!(inc["items"][0]["card"]["card"], card_id.as_str(), "{raw}");
-        assert_eq!(inc["items"][0]["ask"], format!("k2 permission request vault.incoming.accept id={id} --why \"<what you need it for>\""), "{raw}");
+        assert_eq!(inc["items"][0]["ask"], format!("{} permission request vault.incoming.accept id={id} --why \"<what you need it for>\"", k2_core::brand::CLI_NAME), "{raw}");
 
         // A person accepts in Settings / the CLI, ticking "always accept
         // from": the card closes as answered by them.
@@ -302,7 +302,9 @@ fn local_gate_and_never_sendable_refusals() {
         let (st, j, _) = call(&v, SEND, &agent(&sales), json!({ "name": "API_KEY_K2", "to": ops.name }));
         assert_eq!((st, code(&j)), (422, "never_sendable"));
         let owner_token = format!("owner-token-{}", uuid::Uuid::new_v4().simple());
-        let home = k2_core::paths::home_dir().expect("home").join(".k2");
+        // The owner token lives in the home this build reads (brand k5's
+        // is `~/.k5`), inside the temp HOME.
+        let home = k2_core::paths::k2_home();
         std::fs::create_dir_all(&home).expect("mkdir");
         std::fs::write(home.join("daemon.token"), &owner_token).expect("token");
         put(&v, &sales, "LOOKS_FINE", &owner_token, &me);
@@ -545,7 +547,7 @@ fn the_stamp_message_is_names_only() {
     rec.status = "pending".into();
     // 0.46.10: it points at the card K2 put up, never a command to run.
     let t = stamp_text(&rec, "sales", None, None);
-    assert!(t.contains("K2 put a card on your Thread for your owner to accept or decline"), "{t}");
+    assert!(t.contains(&format!("{} put a card on your Thread for your owner to accept or decline", k2_core::brand::PRODUCT_NAME)), "{t}");
     assert!(!t.contains("k2 vault incoming"), "{t}");
 }
 
@@ -705,7 +707,7 @@ fn a_cross_server_key_without_sites_lands_as_a_file_the_agent_reads() {
         // env-file: refused, and it says what works (bug 1c).
         let (st, e, raw) = use_call(crate::vault_use_routes::ENV_FILE, json!({ "secrets": [name] }));
         assert_eq!((st, code(&e)), (403, "delivery_not_granted"), "{raw}");
-        assert!(e["error"]["hint"].as_str().unwrap_or("").contains(&format!("run k2 vault file --secret {name}")), "{raw}");
+        assert!(e["error"]["hint"].as_str().unwrap_or("").contains(&format!("run {} vault file --secret {name}", k2_core::brand::CLI_NAME)), "{raw}");
         // k2 vault file: a 0600 file holding exactly the value (bug 1b).
         let (st, f, raw) = use_call(crate::vault_use_routes::FILE, json!({ "secret": name, "ttlSecs": 30 }));
         assert_eq!(st, 200, "{raw}");
@@ -732,7 +734,7 @@ fn a_cross_server_key_without_sites_lands_as_a_file_the_agent_reads() {
         let (st, e, raw) = use_call(crate::vault_use_routes::FILE, json!({ "secret": "STRIPE_KEY" }));
         assert_eq!((st, code(&e)), (403, "delivery_not_granted"), "{raw}");
         let hint = e["error"]["hint"].as_str().unwrap_or("");
-        assert!(hint.contains("k2 vault fetch --secret STRIPE_KEY") && hint.contains("k2 vault delivery STRIPE_KEY file"), "{hint}");
+        assert!(hint.contains(&format!("{} vault fetch --secret STRIPE_KEY", k2_core::brand::CLI_NAME)) && hint.contains(&format!("{} vault delivery STRIPE_KEY file", k2_core::brand::CLI_NAME)), "{hint}");
         // People use reveal, never this.
         let r = crate::vault_routes::handle_on(&v, crate::vault_use_routes::FILE, Ok(owner()), json!({ "secret": name }).to_string().as_bytes(), &HashMap::new(), "test", None);
         assert!(r.status.starts_with("403"), "{}", r.body);
@@ -961,7 +963,7 @@ fn an_accepted_cli_code_is_usable_and_every_answer_says_how() {
         let s: Value = serde_json::from_str(&r.body).expect("json");
         assert!(s["use"].as_str().unwrap_or("").starts_with("file: $K2_SECRETS_DIR/PAIR_CODE"), "{s}");
         assert_eq!(s["delivered"], "file", "{s}");
-        assert!(s["canTake"].as_str().unwrap_or("").contains(&format!("k2 vault grant PAIR_CODE --to ws:{} --as env", web.name)), "{s}");
+        assert!(s["canTake"].as_str().unwrap_or("").contains(&format!("{} vault grant PAIR_CODE --to ws:{} --as env", k2_core::brand::CLI_NAME, web.name)), "{s}");
         assert_eq!(s["secret"]["handoff"]["acceptedCeiling"], "env", "{s}");
         assert!(s["secret"]["inject"].is_null(), "no header template for a CLI code: {s}");
         assert!(s["secret"]["hosts"].as_array().expect("hosts").is_empty(), "{s}");
@@ -970,8 +972,8 @@ fn an_accepted_cli_code_is_usable_and_every_answer_says_how() {
         let (st, e, raw) = vcall(&me, crate::vault_use_routes::ENV_FILE, json!({ "secrets": ["PAIR_CODE"] }));
         assert_eq!((st, code(&e)), (403, "delivery_not_granted"), "{raw}");
         let hint = e["error"]["hint"].as_str().unwrap_or("");
-        assert!(hint.contains("$K2_SECRETS_DIR/PAIR_CODE") && hint.contains("k2 vault sync"), "{hint}");
-        assert!(hint.contains(&format!("k2 vault grant PAIR_CODE --to ws:{} --as env", web.name)), "{hint}");
+        assert!(hint.contains("$K2_SECRETS_DIR/PAIR_CODE") && hint.contains(&format!("{} vault sync", k2_core::brand::CLI_NAME)), "{hint}");
+        assert!(hint.contains(&format!("{} vault grant PAIR_CODE --to ws:{} --as env", k2_core::brand::CLI_NAME, web.name)), "{hint}");
         let (st, e, raw) = vcall(&me, crate::vault_routes::GET, json!({ "name": "PAIR_CODE" }));
         assert_eq!((st, code(&e)), (403, "delivery_not_granted"), "{raw}");
         assert!(e["error"]["hint"].as_str().unwrap_or("").contains("$K2_SECRETS_DIR/PAIR_CODE"), "{raw}");

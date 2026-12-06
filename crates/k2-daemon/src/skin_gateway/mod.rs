@@ -2272,10 +2272,11 @@ mod tests {
 
     #[test]
     fn login_html_uses_root_file_else_bundled_never_404() {
+        let title = format!("Sign in — {}", k2_core::brand::PRODUCT_NAME);
         let bundled = login_static_bytes(None);
         let bundled_s = String::from_utf8_lossy(&bundled);
         assert!(
-            bundled_s.contains("Sign in — K2"),
+            bundled_s.contains(&title),
             "no --root must be bundled: {bundled_s}"
         );
 
@@ -2290,7 +2291,7 @@ mod tests {
         let missing = login_static_bytes(Some(&app_root));
         let missing_s = String::from_utf8_lossy(&missing);
         assert!(
-            missing_s.contains("Sign in — K2"),
+            missing_s.contains(&title),
             "missing login.html must stay bundled, never 404: {missing_s}"
         );
         assert_eq!(missing, bundled);
@@ -2304,8 +2305,8 @@ mod tests {
             "present login.html must be served: {served_s}"
         );
         assert!(
-            !served_s.contains("Sign in — K2"),
-            "custom login must not be the bundled K2 title: {served_s}"
+            !served_s.contains(&title),
+            "custom login must not be the bundled title: {served_s}"
         );
         let _ = std::fs::remove_dir_all(&dir);
     }

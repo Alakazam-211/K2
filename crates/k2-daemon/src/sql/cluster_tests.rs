@@ -493,7 +493,7 @@ fn create_major_choice_and_refusals() {
     let v = ops::create_database(&ops, &secrets, &p0, 1, None, None).unwrap();
     assert!(v["major"].is_null(), "{v}");
     let note = v["majorNote"].as_str().unwrap();
-    assert!(note.contains("Postgres 17") && note.contains("k2 db upgrade"), "{note}");
+    assert!(note.contains("Postgres 17") && note.contains(&format!("{} db upgrade", k2_core::brand::CLI_NAME)), "{note}");
     // An existing 16 box: 16, no note.
     reset(Some(16));
     let (pa, _) = insert_project("pick-a");
@@ -539,8 +539,16 @@ fn create_major_choice_and_refusals() {
     match ops::create_database_on(&ops, &secrets, &pb, 1, None, None, Some(17)) {
         Err(OpsError::Refused(code, hint)) => {
             assert_eq!(code, "cluster_refused");
-            for want in ["17/main", "port 5433", "recorded foreign", "k2 db clusters", "k2 db cluster create 17 --name", "no command to take this cluster over"] {
-                assert!(hint.contains(want), "missing {want:?}: {hint}");
+            let cli = k2_core::brand::CLI_NAME;
+            for want in [
+                "17/main".to_string(),
+                "port 5433".to_string(),
+                "recorded foreign".to_string(),
+                format!("{cli} db clusters"),
+                format!("{cli} db cluster create 17 --name"),
+                "no command to take this cluster over".to_string(),
+            ] {
+                assert!(hint.contains(&want), "missing {want:?}: {hint}");
             }
         }
         other => panic!("foreign cluster must refuse, got {other:?}"),
@@ -566,7 +574,7 @@ fn status_lists_majors_and_upgrades() {
     assert_eq!(up[0]["name"], "ws_a");
     assert_eq!(up[0]["from"], 16);
     assert_eq!(up[0]["to"], serde_json::json!([17]));
-    assert_eq!(up[0]["check"], "k2 db upgrade ws_a --check");
+    assert_eq!(up[0]["check"], format!("{} db upgrade ws_a --check", k2_core::brand::CLI_NAME));
     let dbs = v["databases"].as_array().unwrap();
     assert!(dbs.iter().any(|d| d["name"] == "ws_b" && d["major"] == 17));
 }
@@ -585,7 +593,7 @@ fn status_with_postgres_stopped_says_start_it_not_check() {
     // Running: the check is the next step.
     let v = crate::sql::supervisor::status_json(false);
     assert!(v["upgradeBlocked"].is_null(), "{v}");
-    assert_eq!(v["upgradeAvailable"][0]["check"], "k2 db upgrade ws_a --check");
+    assert_eq!(v["upgradeAvailable"][0]["check"], format!("{} db upgrade ws_a --check", k2_core::brand::CLI_NAME));
     // Stopped (what the health loop writes).
     {
         let db = k2_core::db::shared();
@@ -599,7 +607,7 @@ fn status_with_postgres_stopped_says_start_it_not_check() {
     let v = crate::sql::supervisor::status_json(false);
     assert_eq!(v["upgradeBlocked"]["code"], "postgres_stopped", "{v}");
     let hint = v["upgradeBlocked"]["hint"].as_str().unwrap();
-    assert!(hint.contains("start it with `k2 db enable`") && hint.contains("inactive"), "{hint}");
+    assert!(hint.contains(&format!("start it with `{} db enable`", k2_core::brand::CLI_NAME)) && hint.contains("inactive"), "{hint}");
     let up = &v["upgradeAvailable"][0];
     assert_eq!(up["name"], "ws_a");
     assert!(up["check"].is_null(), "no --check while it can't run: {up}");

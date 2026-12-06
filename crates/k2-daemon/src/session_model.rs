@@ -421,7 +421,7 @@ mod tests {
         .expect("switched");
         assert_eq!(r, Ok(Restore::ChangedElsewhere { model: Some("fable".into()) }));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), FILE.replace("\"sonnet\"", "\"fable\""));
-        assert!(note_text("haiku", &r).contains("K2 left it"));
+        assert!(note_text("haiku", &r).contains(&format!("{} left it", k2_core::brand::PRODUCT_NAME)));
         let _ = std::fs::remove_dir_all(&home);
     }
 

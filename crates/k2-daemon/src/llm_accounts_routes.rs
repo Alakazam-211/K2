@@ -2451,7 +2451,7 @@ mod tests {
             v,
             json!({"error": {
                 "code": "keychain_prompt",
-                "hint": "macOS is asking to let K2 read Claude's login. Answer the keychain dialog (it may be behind other windows), then try again."
+                "hint": format!("macOS is asking to let {} read Claude's login. Answer the keychain dialog (it may be behind other windows), then try again.", k2_core::brand::PRODUCT_NAME)
             }}),
             "{v}"
         );

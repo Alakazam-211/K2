@@ -94,7 +94,8 @@
 # CODEX_ setting): the binary runs the same checks for a family's help
 # (crates/k5-cli/src/pages.rs, session_checks). Before the forms, a check
 # that the stub answers: `k2 study list` in Con shows the permissions
-# line, in C it doesn't, and each asks once.
+# line, in C it doesn't, and each asks the cards probe once, then
+# /boot-status once (the admin-agent topic, 0.47.0).
 #
 # The other help pages bash puts together, and the unknown command, each
 # proved the same way (crates/k5-cli/src/pages.rs, Composed and
@@ -483,15 +484,20 @@ def classify(argv):
     rel = want if want in rels else rels[0]
     return argv, (rel, stream, code), None
 
-# The stub answers, both ways, once per command.
+# The stub answers, both ways, once per command. Since 0.47.0 the list
+# also asks /boot-status once, after the cards probe, whether the K5 Admin
+# Agent's topic is listed (the admin-agent lane's _admin_agent_study_on);
+# the stub doesn't answer it (404), so the topic stays out.
+STUDY_LIST_ASKS = ["/cli/permission/enabled", "/boot-status"]
 for kind, want in (("C", False), ("Con", True)):
-    before = hits[kind]
+    before, seen_at = hits[kind], len(requests_seen)
     code, out, err = run(["study", "list"], kind, False)
     line = b"\n  permissions " in out
-    if code != 0 or line != want or hits[kind] != before + 1:
-        sys.exit("FAIL: k2 study list in %s: exit %d, the permissions line %s, %d requests (want %s, 1): %r"
-                 % (kind, code, "shown" if line else "not shown", hits[kind] - before,
-                    "shown" if want else "not shown", err[-300:]))
+    routes = [r.split("\n", 1)[0].split("?", 1)[0] for k, r in requests_seen[seen_at:] if k == kind]
+    if code != 0 or line != want or hits[kind] != before + len(STUDY_LIST_ASKS) or routes != STUDY_LIST_ASKS:
+        sys.exit("FAIL: k2 study list in %s: exit %d, the permissions line %s, requests %r (want %s, %r): %r"
+                 % (kind, code, "shown" if line else "not shown", routes,
+                    "shown" if want else "not shown", STUDY_LIST_ASKS, err[-300:]))
 print("help_native: the stub answers the cards probe: off in C, on in Con")
 
 # The daily tier: k2, k2 help, k2 --help.

@@ -192,10 +192,13 @@ _k2rg_submit() {
     [ -n "${K2_RELEASE_GATES_WORKSPACE:-}" ] && args+=(--workspace "$K2_RELEASE_GATES_WORKSPACE")
     # The brand this run builds reaches the job too (0.47.0 dry run: a
     # brand-k5 release's compute gates had checked brand k2, where the
-    # k2_bridge_receive code compiles to nothing).
+    # k2_bridge_receive code compiles to nothing). It goes in the job's own
+    # command: K2 Compute refuses --env K2_* (env_k2_reserved).
     local brand
     brand="$(_k2rg_brand_dir)" || return 1
-    [ -n "$brand" ] && args+=(--env "K2_BRAND_DIR=$brand")
+    if [ -n "$brand" ]; then
+        cmd="export K2_BRAND_DIR=\"\$PWD\"/$(printf '%q' "$brand"); $cmd"
+    fi
     args+=(--queue-timeout 1h --retries 1 ${pre[@]+"${pre[@]}"})
     local out job
     if ! out="$(_k2rg_k2 "${args[@]}" -- bash -c "$cmd" </dev/null 2>"$K2RG_STATE/$gate.submit.err")"; then

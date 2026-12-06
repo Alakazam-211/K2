@@ -87,6 +87,12 @@ case "$1 $2" in
     "compute run")
         g="$(gate_of "$@")"
         case ",${STUB_REFUSE:-}," in *",$g,"*) echo '{"error":"ci_not_allowed"}' >&2; exit 3 ;; esac
+        # As K2 Compute: --env K2_* is refused (env_k2_reserved).
+        prev=""
+        for a in "$@"; do
+            if [ "$prev" = "--env" ]; then case "$a" in K2_*) echo "--env ${a%%=*}: env_k2_reserved" >&2; exit 3 ;; esac; fi
+            prev="$a"
+        done
         echo "RUN $g $*" >> "$STUB_CALLS"
         printf '{"job":"%s","node":"stub"}\n' "$(id_of "$g")"
         exit 0 ;;
@@ -164,12 +170,12 @@ grep -q "K2_BRAND_DIR" "$tmp/calls-ok" && fail "the default brand sends no K2_BR
 rc="$(gates_only brand K2_BRAND_DIR=brand/k5)"
 [ "$rc" = 0 ] && pass "brand k5: exit 0" || fail "brand k5 rc=$rc" "$(cat "$tmp/out-brand")"
 for g in cargo-linux cargo-macos vitest typecheck-web vite-build-web ratchet; do
-    [[ "$(runs brand "$g")" == *"--env K2_BRAND_DIR=brand/k5"* ]] && pass "brand k5: $g gets K2_BRAND_DIR=brand/k5" || fail "brand k5: $g" "$(runs brand "$g")"
+    [[ "$(runs brand "$g")" == *'export K2_BRAND_DIR="$PWD"/brand/k5; set -euo pipefail'* ]] && pass "brand k5: $g's command exports K2_BRAND_DIR=\$PWD/brand/k5 first" || fail "brand k5: $g" "$(runs brand "$g")"
 done
 [[ "$(runs brand cargo-linux)" == *"--cache k2-release-gate-linux-k5"* && "$(runs brand cargo-macos)" == *"--cache k2-release-gate-macos-k5"* ]] \
     && pass "brand k5: the cargo gates keep their own caches" || fail "brand k5 caches" "$(runs brand cargo-linux) $(runs brand cargo-macos)"
 rc="$(gates_only brandabs "K2_BRAND_DIR=$co/brand/k5")"
-[[ "$(runs brandabs cargo-linux)" == *"--env K2_BRAND_DIR=brand/k5"* ]] && pass "an absolute K2_BRAND_DIR inside the checkout goes as repo-relative" || fail "absolute brand dir" "$(runs brandabs cargo-linux) $(cat "$tmp/out-brandabs")"
+[[ "$(runs brandabs cargo-linux)" == *'export K2_BRAND_DIR="$PWD"/brand/k5;'* ]] && pass "an absolute K2_BRAND_DIR inside the checkout goes as repo-relative" || fail "absolute brand dir" "$(runs brandabs cargo-linux) $(cat "$tmp/out-brandabs")"
 rc="$(gates_only brandout K2_BRAND_DIR=/nonexistent/brand/k5)"
 [ "$rc" != 0 ] && grep -q "outside this checkout" "$tmp/out-brandout" && pass "a K2_BRAND_DIR outside the checkout refuses" || fail "outside brand dir rc=$rc" "$(cat "$tmp/out-brandout")"
 grep -qE "^k2 (compute run|compute nodes|compute get|compute logs|compute wait|compute --help)" "$tmp/calls-ok" && ! grep -qE "^k2 (msg|thread|release)" "$tmp/calls-ok" \

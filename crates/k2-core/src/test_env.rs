@@ -428,8 +428,22 @@ pub fn remove_test_dir(dir: &Path) {
     panic!("remove {}: {e}; still held: {stuck:#?}", dir.display());
 }
 
+/// The folder this build's code takes as its home in the user home `home`
+/// on a fresh computer (nothing in `home` yet): `<home>/.k2`, as always;
+/// in a brand-k5 build on macOS and Linux `<home>/.k5`, K5's own home with
+/// no K2 beside it (`k5_bridge::home_choice`). Made before `home` holds
+/// anything, so it is the same folder [`crate::paths::k2_home`] answers
+/// for the test, and a made `.k2` never turns a K5 test home into "K2 is
+/// here and nothing is chosen" (where K5 holds every write).
+fn fresh_brand_home(home: &Path) -> PathBuf {
+    crate::paths::k2_home_from(None, || Some(home.to_path_buf()))
+        .expect("no override is read here")
+        .expect("a user home was given")
+}
+
 /// RAII temp `$HOME`: holds [`lock`], points `$HOME` at a fresh temp dir
-/// (with `.k2/` pre-created so writers that stage a tmp file and rename it
+/// (with its K2 folder pre-created, `.k2/` or brand k5's `.k5/`
+/// ([`fresh_brand_home`]), so writers that stage a tmp file and rename it
 /// into `~/.k2/…` find the parent), checks the test cannot reach the
 /// production daemon, and on drop restores the previous `$HOME` and removes
 /// the dir.
@@ -481,7 +495,7 @@ impl TempHome {
     }
 
     fn at_locked(lock: EnvLock, home: PathBuf) -> Self {
-        std::fs::create_dir_all(crate::paths::k2_home_in(&home)).expect("create temp HOME/.k2");
+        std::fs::create_dir_all(fresh_brand_home(&home)).expect("create the temp home's K2 folder");
         // Only its owner can change it, as a real home: a hire root under
         // it passes the owner-and-mode check whatever the umask.
         #[cfg(unix)]
@@ -544,7 +558,7 @@ impl StubHome {
         let base = if !is_temp(&beside) { beside } else { PathBuf::from("/var/tmp") };
         assert!(!is_temp(&base), "no stub HOME outside the OS temp roots (beside the test binary, /var/tmp); is TMPDIR=/var/tmp?");
         let home = base.join(name);
-        std::fs::create_dir_all(crate::paths::k2_home_in(&home)).expect("create stub HOME/.k2");
+        std::fs::create_dir_all(fresh_brand_home(&home)).expect("create the stub home's K2 folder");
         let var = EnvVar::set("HOME", &home);
         drop(lock);
         crate::test_isolation::assert_isolated_from_prod();
@@ -1717,7 +1731,8 @@ mod tests {
             let a = TempHome::new();
             dir = a.path().to_path_buf();
             assert_eq!(std::env::var_os("HOME").as_deref(), Some(dir.as_os_str()));
-            assert!(dir.join(".k2").is_dir());
+            assert!(crate::paths::k2_home().is_dir(), "the home the code reads is made");
+            assert_eq!(crate::paths::k2_home(), fresh_brand_home(&dir));
             // Re-entrant: a nested guard on the same thread does not deadlock.
             let b = TempHome::new();
             assert_ne!(a.path(), b.path());

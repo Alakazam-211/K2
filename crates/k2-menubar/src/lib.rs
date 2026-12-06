@@ -384,6 +384,17 @@ pub fn probe_live() -> DaemonState {
 mod tests {
     use super::*;
 
+    /// The launchd labels' prefix as a literal for our brands (`dev.k2` in
+    /// brand k2, `dev.k5` in brand k5: made from the bundle id); a
+    /// partner brand's is its own.
+    fn prefix() -> &'static str {
+        match k2_brand::BRAND_ID {
+            "k2" => "dev.k2",
+            "k5" => "dev.k5",
+            _ => k2_brand::ids::PREFIX,
+        }
+    }
+
     const PRINT_RUNNING: &str = "\
 gui/501/dev.k2.daemon = {\n\
 \tstate = running\n\
@@ -461,7 +472,7 @@ gui/501/dev.k2.daemon = {\n\
         let argv = launchctl_print_argv(501);
         assert_eq!(
             argv,
-            vec!["print".to_string(), "gui/501/dev.k2.daemon".to_string()]
+            vec!["print".to_string(), format!("gui/501/{}.daemon", prefix())]
         );
         assert!(!argv.iter().any(|a| a == "list"));
     }
@@ -503,9 +514,9 @@ gui/501/dev.k2.daemon = {\n\
         let plist = daemon_plist_path_under(home);
         assert_eq!(
             plist,
-            PathBuf::from("/Users/example/Library/LaunchAgents/dev.k2.daemon.plist")
+            PathBuf::from(format!("/Users/example/Library/LaunchAgents/{}.daemon.plist", prefix()))
         );
-        assert!(!plist.ends_with("dev.k2.menubar.plist"));
+        assert!(!plist.ends_with(format!("{}.menubar.plist", prefix())));
         assert_eq!(
             unload_launchctl_args(&plist),
             vec![
@@ -524,9 +535,9 @@ gui/501/dev.k2.daemon = {\n\
         let plist = helper_plist_path_under(home);
         assert_eq!(
             plist,
-            PathBuf::from("/Users/example/Library/LaunchAgents/dev.k2.menubar.plist")
+            PathBuf::from(format!("/Users/example/Library/LaunchAgents/{}.menubar.plist", prefix()))
         );
-        assert_eq!(HELPER_LABEL, "dev.k2.menubar");
+        assert_eq!(HELPER_LABEL, format!("{}.menubar", prefix()));
         assert_ne!(HELPER_LABEL, DAEMON_LABEL);
         assert_ne!(plist, daemon_plist_path_under(home));
         // `-w` keeps login from starting the icon again; without the
@@ -536,7 +547,7 @@ gui/501/dev.k2.daemon = {\n\
             vec![
                 "unload".to_string(),
                 "-w".to_string(),
-                "/Users/example/Library/LaunchAgents/dev.k2.menubar.plist".to_string(),
+                format!("/Users/example/Library/LaunchAgents/{}.menubar.plist", prefix()),
             ]
         );
     }

@@ -547,3 +547,72 @@ fn the_socket_path_is_stable_per_vault_and_short() {
     assert!(p.to_string_lossy().contains(&ns), "this vault's namespace: {}", p.display());
     assert!(p.ends_with(SOCK_NAME));
 }
+
+// ── the connecting process must still be the one that connected ───────
+
+#[test]
+fn a_pid_that_exited_or_was_reused_gets_no_keys() {
+    let peer = Root {
+        workspace_id: "W".into(),
+        kind: RootKind::Session { session_id: "s".into() },
+        process: ProcessKey { pid: 9, start: 9 },
+    }
+    .peer();
+    use super::super::ssh_agent::confirm_peer;
+    assert_eq!(confirm_peer(Some((42, 1000)), Some(1000), peer.clone()).expect("same process").tag, "s");
+    let reused = confirm_peer(Some((42, 1000)), Some(2000), peer.clone()).expect_err("pid 42 is another process now");
+    assert!(reused.who.is_empty() && reused.label == NO_IDENTITY);
+    assert!(confirm_peer(Some((42, 1000)), None, peer.clone()).is_err(), "it exited");
+    assert!(confirm_peer(None, Some(1000), peer).is_err(), "no start key at accept: nothing to hold it to");
+    assert!(confirm_peer(None, None, no_identity()).is_ok(), "no identity stays no identity, not a refusal");
+}
+
+/// The child half of [`a_queued_connection_from_a_gone_process_is_refused`]:
+/// connect, send a listing, and exit at once.
+#[test]
+#[ignore = "run as a child of a_queued_connection_from_a_gone_process_is_refused"]
+fn child_connects_and_exits() {
+    let Some(sock) = std::env::var_os("K2_PA_SOCK") else { return };
+    let mut s = UnixStream::connect(std::path::Path::new(&sock)).expect("connect");
+    s.write_all(&proto::frame(&client::identities())).expect("write");
+    println!("K2PA-SENT|");
+}
+
+/// A connection waits in the queue while the process that made it exits:
+/// whatever its walk says (here a resolver that always finds a session,
+/// as a walk from a reused pid could), it gets no identity, audited.
+#[test]
+fn a_queued_connection_from_a_gone_process_is_refused() {
+    let _env = k2_core::test_env::lock();
+    let v = super::super::ensure_test_vault();
+    let w = ws();
+    put_key(&v, &w, "GONE_KEY", &testkeys::ed25519(), Delivery::Agent);
+    let dir = std::path::PathBuf::from(format!("/tmp/k2pa-{}", k2_vault::crypto::base62(10)));
+    let sock = dir.join(SOCK_NAME);
+    let sid = uuid::Uuid::new_v4().to_string();
+    let found = session_root(&w, &sid, me()).peer();
+    let resolver: PeerResolver = Arc::new(move |_pid| found.clone());
+    let h = start_at(&sock, resolver, Tuning { max_conns: 1, queue_max: 4, queue_wait: Duration::from_secs(10) }).expect("start");
+    let before = sign_rows(&v, NO_IDENTITY).iter().filter(|(_, o)| o == "deny:peer_gone").count();
+    // This process is still here: its connection is served, and holds the one slot.
+    let mut held = Client::connect(&sock);
+    assert_eq!(held.names(), vec!["GONE_KEY"]);
+    let o = std::process::Command::new(std::env::current_exe().expect("test binary"))
+        .args(["--exact", "vault::passport_agent::tests::child_connects_and_exits", "--ignored", "--nocapture", "--test-threads=1"])
+        .env("K2_PA_SOCK", &sock)
+        .output()
+        .expect("run the child");
+    assert!(String::from_utf8_lossy(&o.stdout).contains("K2PA-SENT|"), "the child didn't connect: {o:?}");
+    // The child is gone; its connection gets the slot now.
+    drop(held);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let mut after = before;
+    while after == before && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(100));
+        after = sign_rows(&v, NO_IDENTITY).iter().filter(|(_, o)| o == "deny:peer_gone").count();
+    }
+    h.stop();
+    let _ = std::fs::remove_file(&sock);
+    let _ = std::fs::remove_dir(&dir);
+    assert!(after > before, "a connection whose process is gone is refused, audited as deny:peer_gone");
+}

@@ -40,10 +40,19 @@
 //!   sessions that were already running use it without a restart. Started
 //!   at vault boot, re-made on the minute tick if it went.
 //!
-//! Honest line: any process of the same Unix user can ptrace another, so
-//! the process-tree check holds agents apart from each other's mistakes
-//! and from a prompt that tells one to use another's keys; it isn't a wall
-//! against an agent that attacks the OS. Per-agent Unix users (Agent
+//! - **Who it trusts, and when.** The connecting pid and its kernel start
+//!   key are taken at accept; the walk counts only if that same process
+//!   (same pid, same start key) is still there after it
+//!   ([`super::ssh_agent::confirm_peer`]), else the connection has no
+//!   identity (`deny:peer_gone`, audited). A process that left its
+//!   session's tree (a tmux or screen server, a `nohup` or `setsid`
+//!   daemon, anything re-parented to init) has no identity either: fail
+//!   closed. Run ssh from the session itself, or as a `k2 job`.
+//!
+//! Honest line: a process of the same Unix user can reach into another's
+//! processes and files, so the process-tree check holds agents apart from
+//! each other's mistakes and from a prompt that tells one to use another's
+//! keys; it isn't a wall against an agent that attacks the OS. Per-agent Unix users (Agent
 //! Isolation) are that wall. A fenced session (Agent Isolation, Linux)
 //! can't reach this socket yet: the fence drops `SSH_AUTH_SOCK` and blocks
 //! Unix sockets outside its rule.
@@ -63,7 +72,7 @@ use crate::session_liveness::ProcessKey;
 /// The socket's name.
 pub const SOCK_NAME: &str = "agent.sock";
 /// The audit label of a connection from a process that is no agent's.
-pub const NO_IDENTITY: &str = "ssh-agent:no-identity";
+pub use super::ssh_agent::NO_IDENTITY;
 /// Parents walked from the connecting process before giving up.
 pub const MAX_DEPTH: usize = 64;
 
@@ -110,7 +119,7 @@ impl Root {
 
 /// The peer of a process that is no agent's: lists nothing, signs nothing.
 pub fn no_identity() -> Peer {
-    Peer { who: vec![], tag: NO_IDENTITY.to_string(), label: NO_IDENTITY.to_string(), at_least: true }
+    Peer::nobody()
 }
 
 /// Live roots by pid.

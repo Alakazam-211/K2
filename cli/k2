@@ -46851,6 +46851,11 @@ there (k2 vault ssh-config).
 Keys made or imported here are agent use only, for good: no one can turn
 them into a file or env delivery. Each signature is in k2 vault audit NAME.
 
+Only a process inside one of your sessions or job runs gets your keys. One
+that left its session's tree (a tmux or screen server, a nohup or setsid
+daemon) gets none, on purpose: run ssh from the session itself, or make the
+long-running part a k2 job.
+
 Examples:
   k2 vault ssh-key new FLEET --comment fleet@akzm >> ~/fleet.pub
   k2 vault ssh-key import LZTEK_MAIL --from ~/.ssh/id_ed25519_lztek_mail --remove-file

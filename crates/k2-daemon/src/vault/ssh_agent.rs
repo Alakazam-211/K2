@@ -81,6 +81,9 @@ use parking_lot::Mutex;
 pub const SOCK_NAME: &str = "a.sock";
 /// `sun_path` is 104 bytes on macOS, 108 on Linux; keep a margin.
 pub const MAX_SOCK_PATH: usize = 100;
+/// The audit label of a connection from a process that is no agent's.
+pub const NO_IDENTITY: &str = "ssh-agent:no-identity";
+
 /// Connections one socket serves at once (each holds a thread blocked in
 /// a read; ssh opens one per login and closes it once signed).
 pub const MAX_CONNS: usize = 128;
@@ -158,6 +161,11 @@ pub struct Peer {
 }
 
 impl Peer {
+    /// A process that is no agent's: lists nothing, signs nothing.
+    pub fn nobody() -> Peer {
+        Peer { who: vec![], tag: NO_IDENTITY.to_string(), label: NO_IDENTITY.to_string(), at_least: true }
+    }
+
     /// A session's or job run's own socket: that requester only.
     pub fn fixed(who: Requester, tag: &str) -> Peer {
         Peer { label: who.label(), who: vec![who], tag: tag.to_string(), at_least: false }
@@ -824,8 +832,12 @@ fn accept_loop(l: UnixListener, ctx: Arc<Ctx>) {
             k2_core::log_debug!("[vault] ssh-agent for {}: refused a connection from another user", ctx.label);
             continue;
         }
-        // The pid now, while the connecting process is surely there.
+        // The pid and its kernel start key now, while the connecting
+        // process is surely there (the Steward, 12-06: a queued connection
+        // waits up to the queue wait before its walk; by then the pid may
+        // be another process's).
         let pid = peer_pid(&s);
+        let start = pid.and_then(process_start_key);
         // Served or waiting: past both, closed at once.
         {
             let mut g = ctx.slots.lock();
@@ -851,7 +863,19 @@ fn accept_loop(l: UnixListener, ctx: Arc<Ctx>) {
             }
             let peer = match &c2.serves {
                 Serves::Fixed(p) => p.clone(),
-                Serves::ByProcess(f) => f(pid),
+                Serves::ByProcess(f) => {
+                    let walked = f(pid);
+                    // The walk counts only if the process it started from
+                    // is still the one that connected (same pid, same
+                    // start key, after the walk).
+                    match confirm_peer(pid.zip(start), pid.and_then(process_start_key), walked) {
+                        Ok(p) => p,
+                        Err(nobody) => {
+                            c2.note(Some(&nobody), None, "deny:peer_gone", None);
+                            nobody
+                        }
+                    }
+                }
             };
             serve_conn(s, &c2, &peer);
             c2.slots.lock().serving -= 1;
@@ -860,6 +884,19 @@ fn accept_loop(l: UnixListener, ctx: Arc<Ctx>) {
         if r.is_err() {
             ctx.slots.lock().waiting -= 1;
         }
+    }
+}
+
+/// The peer a walk found, if the connecting process (`at_accept`: its pid
+/// and start key when it was accepted) is still that process now (`now`:
+/// its start key after the walk); else `Err` with no identity. A process
+/// that exited, or whose pid now belongs to another process, holds no
+/// keys.
+pub fn confirm_peer(at_accept: Option<(i64, i64)>, now: Option<i64>, walked: Peer) -> Result<Peer, Peer> {
+    match (at_accept, now) {
+        (Some((_, a)), Some(b)) if a == b => Ok(walked),
+        _ if walked.who.is_empty() => Ok(walked),
+        _ => Err(Peer::nobody()),
     }
 }
 

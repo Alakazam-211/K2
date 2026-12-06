@@ -211,7 +211,7 @@ async fn t3_5_routes_gate_cap_keep_alive_and_round_trip() {
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let port = d.port;
         let tok = OWNER_TOKEN;
-        let cache_root = k2_core::paths::k2_home_in(&home).join("cache").join("agent-avatars");
+        let cache_root = crate::support::env::brand_home(&home).join("cache").join("agent-avatars");
         let addr = "scout::dharma.k2.dev";
         let (bytes, url) = png_url(5, 500);
 
@@ -377,7 +377,7 @@ fn read_trimmed(path: &Path) -> Option<String> {
 }
 
 fn spawn_daemon(home: &Path) -> Daemon {
-    let port_file = k2_core::paths::k2_home_in(&home).join("daemon.port");
+    let port_file = crate::support::env::brand_home(&home).join("daemon.port");
     let rt = k2_core::test_env::DaemonRuntime::new(home);
     let child = Command::new(env!("CARGO_BIN_EXE_k2-daemon"))
         .env("HOME", home)
@@ -390,7 +390,7 @@ fn spawn_daemon(home: &Path) -> Daemon {
         .stderr(std::process::Stdio::null())
         .spawn()
         .expect("spawn k2-daemon");
-    let token_file = k2_core::paths::k2_home_in(&home).join("daemon.token");
+    let token_file = crate::support::env::brand_home(&home).join("daemon.token");
     let deadline = Instant::now() + Duration::from_secs(20);
     let (port, owner) = loop {
         let port = read_trimmed(&port_file).and_then(|p| p.parse::<u16>().ok());
@@ -422,7 +422,7 @@ fn t3_5_real_binary_headless_put_lands_under_temp_home() {
         std::process::id(),
         uuid::Uuid::new_v4()
     )));
-    std::fs::create_dir_all(home.0.join(".k2")).expect("create temp HOME/.k2");
+    std::fs::create_dir_all(crate::support::env::brand_home(&home.0)).expect("create temp HOME/.k2");
     std::fs::create_dir_all(home.0.join("agent-shim-empty")).expect("shim dir");
     let d = spawn_daemon(&home.0);
     let tok = d.owner.clone();
@@ -432,7 +432,7 @@ fn t3_5_real_binary_headless_put_lands_under_temp_home() {
     let features: Vec<&str> = boot["features"].as_array().expect("features").iter().filter_map(J::as_str).collect();
     assert!(features.contains(&"home-avatars-v1"), "feature keys: {features:?}");
     assert!(
-        !home.0.join(".k2").join("cache").join("agent-avatars").exists(),
+        !crate::support::env::brand_home(&home.0).join("cache").join("agent-avatars").exists(),
         "the cache folder is not created at boot"
     );
 
@@ -440,9 +440,7 @@ fn t3_5_real_binary_headless_put_lands_under_temp_home() {
     let (bytes, url) = png_url(9, 200);
     let (s, v) = call(d.port, "POST", &format!("/cli/home/avatars/put?token={tok}"), Some(&put_body(addr, Some(&url))));
     assert_eq!(s, 200, "{v}");
-    let file = home
-        .0
-        .join(".k2/cache/agent-avatars/_5bfe80_3a_3a1_5d_3a38471/scout.png");
+    let file = crate::support::env::brand_home(&home.0).join("cache/agent-avatars/_5bfe80_3a_3a1_5d_3a38471/scout.png");
     assert_eq!(std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display())), bytes);
     let (s, v) = call(d.port, "GET", &format!("/cli/home/avatars?token={tok}&addresses={}", enc(addr)), None);
     assert_eq!(s, 200, "{v}");

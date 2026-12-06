@@ -427,7 +427,7 @@ async fn an_expiring_pass_closes_when_it_expires() {
     let id = skin::resolve_skin_token(&pass).expect("live").id;
     let at = chrono::Utc::now().timestamp() + 3;
     // Another connection: the hook hears nothing, so only the expiry can do it.
-    let other = rusqlite::Connection::open(env.path().join(".k2/skin.db")).expect("another connection");
+    let other = rusqlite::Connection::open(env.k2_dir().join("skin.db")).expect("another connection");
     other.execute("UPDATE tokens SET expires_at = ?1 WHERE id = ?2", rusqlite::params![at, id]).expect("write");
     drop(other);
     let mut s = me_socket(port, &pass).await;

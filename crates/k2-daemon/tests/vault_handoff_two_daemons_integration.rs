@@ -25,6 +25,7 @@ use std::net::TcpStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 struct KillOnDrop(std::process::Child);
 
@@ -442,7 +443,7 @@ fn two_daemons_hand_a_secret_over_sealed_and_old_peers_get_peer_too_old() {
     let (st, d) = http(&b, "POST", "/cli/vault/incoming/decide", Some(serde_json::json!({ "id": id2, "action": "accept" })));
     assert_eq!(st, 200, "decide: {d}");
     assert_eq!(d["secret"]["delivery"], "file", "{d}");
-    assert!(d["secret"]["use"].as_str().unwrap_or("").contains("k2 vault file --secret ENROLL_CODE"), "{d}");
+    assert!(d["secret"]["use"].as_str().unwrap_or("").contains(&format!("{CLI_NAME} vault file --secret ENROLL_CODE")), "{d}");
     let left = ts(&d["secret"]["expiresAt"]) - chrono::Utc::now().timestamp();
     assert!((3000..=3600).contains(&left), "the copy keeps 1 h from the send: {left}s left");
     let (_, show) = http(&b, "GET", "/cli/vault/show?name=ENROLL_CODE&scope=workspace&workspace=ops", None);
@@ -499,7 +500,8 @@ fn two_daemons_hand_a_secret_over_sealed_and_old_peers_get_peer_too_old() {
         let (code, out, err) = cli(&b, &["vault", "send", "STRIPE_KEY", "--scope", "ws:ops", "--to", "billing"], None);
         assert_eq!(code, 3, "pending: a person must act: {out} {err}");
         assert!(out.contains(": pending"), "{out}");
-        assert!(err.contains("a person on this server accepts it on the card K2 put on billing's Thread"), "{err}");
+        // The daemon's words, in this build's product name (the CLI prints them).
+        assert!(err.contains(&format!("a person on this server accepts it on the card {PRODUCT_NAME} put on billing's Thread")), "{err}");
         // A person's step: the CLI over the vault socket where that path
         // runs; else the owner token over TCP (the K2 app's path).
         if socket_path_here() {
@@ -538,7 +540,9 @@ fn two_daemons_hand_a_secret_over_sealed_and_old_peers_get_peer_too_old() {
         set_secret(&a, "", "SERVER_WIDE", "server-wide-value-456", "server");
         let (code, _, err) = cli(&a, &["vault", "send", "SERVER_WIDE", "--scope", "server", "--to", "sales"], None);
         assert_eq!(code, 3, "server-wide secrets aren't sent: {err}");
-        assert!(err.contains("k2 vault grant"), "{err}");
+        // The daemon's hint names this build's command; the shell CLI may
+        // print its own name there.
+        assert!(err.contains("k2 vault grant") || err.contains(&format!("{CLI_NAME} vault grant")), "{err}");
     }
 
     // The value is nowhere in plaintext on either server.

@@ -119,7 +119,7 @@ async fn the_sweep_finds_a_write_the_hook_cant_see() {
     let generation = k2_core::skin::write_generation();
 
     let id = k2_core::skin::resolve_skin_token(&pass).expect("live").id;
-    let other = rusqlite::Connection::open(env.path().join(".k2/skin.db")).expect("another connection");
+    let other = rusqlite::Connection::open(env.k2_dir().join("skin.db")).expect("another connection");
     let n = other.execute("UPDATE tokens SET revoked_at = 1 WHERE id = ?1", [&id]).expect("write");
     assert_eq!(n, 1, "rig");
     drop(other);

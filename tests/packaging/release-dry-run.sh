@@ -24,8 +24,9 @@
 #    staples, codesigns and the DMG are exactly the old release.sh's
 #    (fixtures/release-names-k2, taken from it); a K5 brand with its own id
 #    gets K5's (fixtures/release-names-k5) and is refused while it carries
-#    dev.k2.app, for a real run without K2_RELEASE_ALLOW_BRAND, with the
-#    Windows build on, or when the built app has another bundle id;
+#    dev.k2.app, for a real run without K2_RELEASE_ALLOW_BRAND, or when
+#    the built app has another bundle id (the Windows build names the
+#    brand's setup since the Windows lane's E1, so that is not refused);
 #  - the guard catches a publishing git/gh/curl call that has no dry branch;
 #  - outside a dry run the guard functions don't exist; a dry run refuses
 #    to run anywhere but its scratch tree.
@@ -395,8 +396,9 @@ k5refused "a real K5 release is refused while K5 is dark" \
     "is dark until the K5 debut lanes land" K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1
 k5refused "K2_RELEASE_ALLOW_BRAND must name this brand" \
     "is dark until the K5 debut lanes land" K2_BRAND_DIR=brand/k5 K2_SKIP_WINDOWS_NSIS=1 K2_RELEASE_ALLOW_BRAND=k2
-k5refused "K5 with the Windows build on is refused (it still names K2_<v>_x64-setup.exe)" \
-    "the Windows build still names K2_<v>_x64-setup.exe" K2_BRAND_DIR=brand/k5 K2_RELEASE_ALLOW_BRAND=k5
+# K5 with the Windows build on is no longer refused: the Windows build names
+# the brand's setup (-Brand, -SetupExe; the Windows lane's E1).
+# tests/packaging/release-names.sh checks k2rn_release_check allows it.
 k5refused "a brand folder that isn't there is refused" \
     "can't read it (ENOENT)" K2_BRAND_DIR="$work/no-such-brand"
 

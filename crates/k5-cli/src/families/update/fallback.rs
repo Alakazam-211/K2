@@ -306,6 +306,27 @@ pub(crate) mod tests {
             .collect()
     }
 
+    /// Waits until `script` can be run. The test threads share one
+    /// process: a child another thread forks while this one still has the
+    /// script open for writing inherits that descriptor until its own
+    /// exec, and while any process holds it, exec of the script fails
+    /// with "Text file busy" (ETXTBSY) and the stand-in never runs. Once
+    /// one exec succeeds no writer is left (this process closed its
+    /// descriptor, and no new child can inherit it), so the script stays
+    /// runnable. Anything but ETXTBSY, or a second of it, fails the test.
+    fn ready(script: &Path) {
+        const ETXTBSY: i32 = 26;
+        for _ in 0..200 {
+            match Command::new(script).arg("--k5-stand-in-ready").status() {
+                Ok(s) if s.success() => return,
+                Ok(s) => panic!("the stand-in {} exited {s} for its ready check", script.display()),
+                Err(e) if e.raw_os_error() == Some(ETXTBSY) => std::thread::sleep(std::time::Duration::from_millis(5)),
+                Err(e) => panic!("the stand-in {} can't run: {e}", script.display()),
+            }
+        }
+        panic!("the stand-in {} stayed busy (ETXTBSY) for a second", script.display());
+    }
+
     impl StandIn {
         pub(crate) fn new(tag: &str) -> StandIn {
             let dir = std::env::temp_dir().join(format!("k5-fallback-{tag}-{}", std::process::id()));
@@ -317,6 +338,7 @@ pub(crate) mod tests {
                 &curl,
                 format!(
                     r#"#!/bin/sh
+if [ "${{1-}}" = --k5-stand-in-ready ]; then exit 0; fi
 url=; out=; prev=
 for a in "$@"; do
   if [ "$prev" = -o ]; then out=$a; fi
@@ -338,6 +360,7 @@ esac
             )
             .unwrap();
             std::fs::set_permissions(&curl, std::fs::Permissions::from_mode(0o755)).unwrap();
+            ready(&curl);
             StandIn { dir, curl }
         }
 

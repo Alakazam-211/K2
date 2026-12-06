@@ -38,6 +38,7 @@ const NO_CLAIM_NEEDED: Record<string, string> = {
   'App.tsx': 'the app root frame itself',
   'components/RemoteSignIn.tsx': 'sign-in screen replaces the window before a room exists',
   'components/K5Bridge/K5BridgeScreen.tsx': 'the K5 bridge’s moved and interrupted screens render instead of the app (no room, no Browser)',
+  'components/K5First/K5FirstScreen.tsx': 'K5’s first screen beside an idle K2 home renders instead of the app (index.tsx; no room, no Browser)',
   // Hosted web only: the web client has no native Browser pane to cover.
   'web/WebBundleBar.tsx': 'hosted-web version bar; the web client has no native Browser pane',
   // A listbox, not a layer: it only renders inside GroupEditModal's DialogFrame, which claims.

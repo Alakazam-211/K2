@@ -146,6 +146,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
 })
 
 describe('the drawer Jobs section', () => {
@@ -309,6 +310,13 @@ describe('the drawer Jobs section', () => {
 
 describe('the job sheet', () => {
   it('shows facts, 20 runs, the selected run’s log with the 1 MB note, and confirms Remove in place', async () => {
+    // The runs are minutes old and must all be "today": pin the clock (Date
+    // only; timers stay real for waitFor) to local noon, so a run just after
+    // midnight cannot see a run from yesterday and widen the time column.
+    const noon = new Date()
+    noon.setHours(12, 0, 0, 0)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(noon)
     daemon.list = list([job('collect-ovh')])
     const runs = [
       run({ id: 'a' }),

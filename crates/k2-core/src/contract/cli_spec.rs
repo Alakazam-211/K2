@@ -597,12 +597,14 @@ pub fn parse_check(re: &str) -> Option<Check> {
 }
 
 /// A usage line as a Rust expression: a plain literal, or, where the line
-/// types the command's name (the brand's, as a word before a space or at the
-/// end), a `concat!` that takes the name from the brand
-/// (`k2_client::cli_name!()`), so the table types no command name
-/// (`scripts/brand-gate.sh`).
+/// types the command's name (as a word before a space or at the end), a
+/// `concat!` that takes the name from the brand (`k2_client::cli_name!()`),
+/// so the table types no command name (`scripts/brand-gate.sh`). The usage
+/// lines come from `cli/src/schema`, which spells the sources' name
+/// ([`SOURCE_NAME`](crate::brand::brand_text::SOURCE_NAME)) whatever brand
+/// this build is, so every brand renders the same table.
 pub fn branded(s: &str) -> String {
-    const NAME: &str = crate::brand::CLI_NAME;
+    const NAME: &str = crate::brand::brand_text::SOURCE_NAME;
     let mut parts: Vec<String> = Vec::new();
     let mut rest = s;
     let mut from = 0;

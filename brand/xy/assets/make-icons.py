@@ -5,6 +5,8 @@ brand/xy is a test partner, never shipped. Its icons are plain squares of
 its accent colour, so its Tauri overlay has a whole icon set to name (the
 files scripts/brand-values.mjs appIconNames lists), and a black square
 for the menu bar (crates/k2-brand brand_file_tray.rs), without real art.
+Its disk image background (icons/dmg-background.png) is made by
+scripts/brand/dmg-background.py --brand brand/xy.
 Standard library only; the output is the same on every run:
 
     python3 -I brand/xy/assets/make-icons.py

@@ -41,6 +41,11 @@
 //       print the .icns the Mac helper apps (K5 Daemon.app, K5 Screen.app)
 //       carry: the brand's own ([look] icons, checked as tauri's are), else
 //       src-tauri/icons/icon.icns; an absolute path.
+//   node scripts/brand-values.mjs dmg-background
+//       print the disk image's background (release.sh, release-mac.sh): a
+//       brand with [look] icons has its own <icons>/dmg-background.png (a
+//       660x400 PNG, made by scripts/brand/dmg-background.py: no words on
+//       it), else src-tauri/icons/dmg-background.png; an absolute path.
 //   node scripts/brand-values.mjs web-loader --out DIR
 //       write the web loader (web/loader/index.html and loader.js) to DIR
 //       with the brand's product name in its title and messages
@@ -1065,6 +1070,29 @@ export function helperIcns(brand, conf = null) {
   return resolve(SRC_TAURI, icns)
 }
 
+/** The disk image window's size (tauri.conf.json bundle.macOS.dmg,
+ *  release.sh's --window-size): its background is this many pixels. */
+export const DMG_BACKGROUND_SIZE = [660, 400]
+
+/** The disk image's background: a brand with [look] icons has its own,
+ *  <icons>/dmg-background.png (a PNG of DMG_BACKGROUND_SIZE), else the
+ *  app's own src-tauri/icons/dmg-background.png (K2's, which says "Drag K2
+ *  onto the Applications folder"). An absolute path. */
+export function dmgBackground(brand) {
+  if (!brand.icons) return join(SRC_TAURI, 'icons/dmg-background.png')
+  const { path: v, dir } = brand.icons
+  const file = join(dir, 'dmg-background.png')
+  if (!isPlainFile(file)) fail(brand.file, `look.icons ${v}/dmg-background.png is not a file; the disk image's background comes from it (scripts/brand/dmg-background.py makes it)`)
+  const data = readFileSync(file)
+  const why = imageProblem(data, 'png', null)
+  if (why) fail(brand.file, `look.icons ${v}/dmg-background.png ${why}`)
+  const [w, h] = [data.readUInt32BE(16), data.readUInt32BE(20)]
+  if (w !== DMG_BACKGROUND_SIZE[0] || h !== DMG_BACKGROUND_SIZE[1]) {
+    fail(brand.file, `look.icons ${v}/dmg-background.png is ${w}x${h}, not ${DMG_BACKGROUND_SIZE.join('x')} (the disk image window)`)
+  }
+  return file
+}
+
 /** The Tauri config overlay (a JSON merge patch onto tauri.conf.json). A
  *  merge patch replaces a list whole, so a no-bash brand's overlay restates
  *  the base's resources less the shell CLI's files, beside the bundle's
@@ -1483,6 +1511,7 @@ function main(argv) {
   }
   if (cmd === 'shell') return void process.stdout.write(shellValues(brand))
   if (cmd === 'icns') return void process.stdout.write(`${helperIcns(brand)}\n`)
+  if (cmd === 'dmg-background') return void process.stdout.write(`${dmgBackground(brand)}\n`)
   if (cmd === 'info-plist') {
     const plist = infoPlist(brand)
     if (out) {
@@ -1505,7 +1534,7 @@ function main(argv) {
     console.log(`brand-values: ${brand.id}'s update keys are its own`)
     return
   }
-  console.error('usage: brand-values.mjs renderer [--check|--print|--out FILE] | hosts [--print|--out FILE] | tauri [--out FILE] | shell | icns | info-plist [--out FILE] | web-loader --out DIR | update-keys   [--brand DIR]')
+  console.error('usage: brand-values.mjs renderer [--check|--print|--out FILE] | hosts [--print|--out FILE] | tauri [--out FILE] | shell | icns | dmg-background | info-plist [--out FILE] | web-loader --out DIR | update-keys   [--brand DIR]')
   process.exit(2)
 }
 

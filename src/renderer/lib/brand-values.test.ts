@@ -370,12 +370,32 @@ describe('the packaging values', () => {
     expect(run(['icns'], { K2_BRAND_DIR: 'brand/k5' })).toBe(`${join(ROOT, 'brand/k5/icons/icon.icns')}\n`)
   })
 
+  it('the disk image background is the brand\'s own (660x400, not K2\'s), else src-tauri/icons/dmg-background.png', () => {
+    const k2File = join(ROOT, 'src-tauri/icons/dmg-background.png')
+    expect(run(['dmg-background'])).toBe(`${k2File}\n`)
+    expect(run(['dmg-background', '--brand', 'brand/k5-preview'])).toBe(`${k2File}\n`)
+    for (const [brand, file] of [
+      ['brand/k5', 'brand/k5/icons/dmg-background.png'],
+      ['brand/xy', 'brand/xy/assets/icons/dmg-background.png'],
+    ]) {
+      expect(run(['dmg-background', '--brand', brand])).toBe(`${join(ROOT, file)}\n`)
+      const data = readFileSync(join(ROOT, file))
+      expect([data.readUInt32BE(16), data.readUInt32BE(20)]).toEqual([660, 400])
+      expect(data.equals(readFileSync(k2File)), `${file} is K2's background`).toBe(false)
+    }
+    const dir = brandFolder('dmg-none', GOOD.replace('[package]', '[look]\nicons = "icons"\n[package]'))
+    mkdirSync(join(dir, 'icons'))
+    expect(refused(['dmg-background', '--brand', dir])).toContain('look.icons icons/dmg-background.png is not a file')
+    writeFileSync(join(dir, 'icons', 'dmg-background.png'), readFileSync(join(ROOT, 'brand/xy/assets/icons/512x512.png')))
+    expect(refused(['dmg-background', '--brand', dir])).toContain('look.icons icons/dmg-background.png is 512x512, not 660x400')
+  })
+
   it('a brand\'s icons folder that is missing, short of a file or holding a wrong one is refused', () => {
     const withIcons = GOOD.replace('[package]', '[look]\nicons = "icons"\n[package]')
     const icons = (name: string) => {
       const dir = brandFolder(name, withIcons)
       mkdirSync(join(dir, 'icons'))
-      for (const f of readdirSync(join(ROOT, 'brand/xy/assets/icons'))) {
+      for (const f of readdirSync(join(ROOT, 'brand/xy/assets/icons')).filter((n) => n.endsWith('.png') || n.startsWith('icon.'))) {
         writeFileSync(join(dir, 'icons', f), readFileSync(join(ROOT, 'brand/xy/assets/icons', f)))
       }
       return dir

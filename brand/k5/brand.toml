@@ -127,7 +127,9 @@ unit_prefix = "k2"
 # app, the Windows program, the Linux deb/rpm/AppImage icons), its icns
 # command the Mac helper apps' icon, and packaging/linux-brand.py the Arch
 # package's hicolor icons; crates/k2-brand compiles in the menu bar / tray
-# icon, icons/menubar/k5-template-blocks-22@2x.png (k2_brand::tray).
+# icon, icons/menubar/k5-template-blocks-22@2x.png (k2_brand::tray); the
+# release the disk image background, icons/dmg-background.png (no words;
+# scripts/brand/dmg-background.py makes it from K2's and icons/icon.png).
 [look]
 icons = "icons"
 

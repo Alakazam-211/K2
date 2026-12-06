@@ -444,6 +444,9 @@ source "$PROJECT_DIR/scripts/lib/build-binaries.sh"
 # x86_64 build (Steps 3–6 below stay inline for the Apple silicon app).
 # shellcheck source=scripts/lib/release-mac.sh
 source "$PROJECT_DIR/scripts/lib/release-mac.sh"
+# The brand's disk image background (Step 6), checked now rather than after
+# notarizing: a brand with look.icons must have its own (no "Drag K2").
+k2_dmg_background >/dev/null || exit 1
 # Linux builds on K2 Compute (K2_LINUX_BUILDS; see "Linux builds on K2
 # Compute" below).
 # shellcheck source=scripts/lib/compute-release.sh
@@ -1826,9 +1829,12 @@ ditto "target/release/bundle/macos/${K2RN_APP}" "$DMG_STAGE/${K2RN_APP}"
 # the Finder AppleScript pass can't run).
 BUNDLE_DMG="target/release/bundle/dmg/bundle_dmg.sh"
 DMG_OUT="target/release/bundle/dmg/${K2RN_DMG}"
+# The brand's background (release-mac.sh k2_dmg_background): brand k2's is
+# src-tauri/icons/dmg-background.png, as always; K5's carries no words.
+DMG_BG="$(k2_dmg_background)" || exit 1
 if [ -x "$BUNDLE_DMG" ] && bash "$BUNDLE_DMG" \
     --volname "$K2RN_PRODUCT" \
-    --background "src-tauri/icons/dmg-background.png" \
+    --background "$DMG_BG" \
     --window-size 660 400 \
     --icon-size 100 \
     --icon "$K2RN_APP" 180 170 \

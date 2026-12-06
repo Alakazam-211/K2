@@ -135,20 +135,40 @@ k2_mac_update_bundle() {
     echo "  Update bundle signed (U1 + U2)."
 }
 
+# k2_dmg_background: the disk image's background, for bundle_dmg.sh's
+# --background (run from the repo root, as the release is). Brand k2
+# (K2_BRAND_DIR unset): src-tauri/icons/dmg-background.png, as always, with
+# nothing run. Any K2_BRAND_DIR: `brand-values.mjs dmg-background`, the
+# brand's own (<look.icons>/dmg-background.png, no words on it; a brand
+# without look.icons: the app's own), so K5's disk image never says "Drag
+# K2 onto the Applications folder".
+k2_dmg_background() {
+    if [ -z "${K2_BRAND_DIR:-}" ]; then
+        printf '%s\n' "src-tauri/icons/dmg-background.png"
+        return 0
+    fi
+    command -v node >/dev/null 2>&1 \
+        || { echo "FATAL: node not found: the $K2_BRAND_DIR disk image background comes from scripts/brand-values.mjs dmg-background" >&2; return 1; }
+    node "${PROJECT_DIR:-.}/scripts/brand-values.mjs" dmg-background \
+        || { echo "FATAL: brand-values.mjs dmg-background failed for $K2_BRAND_DIR (above)" >&2; return 1; }
+}
+
 # k2_mac_make_dmg <app> <dmg out> <bundle_dmg.sh>
 # Step 6: the disk image from the notarized app, staged beside an
 # /Applications link (`ditto` keeps the signature and the stapled ticket),
 # styled by tauri's own create-dmg script (background + layout; values
-# mirror tauri.conf.json bundle.macOS.dmg), plain hdiutil when that script
-# is missing or can't run (a headless session), then Developer ID signed.
+# mirror tauri.conf.json bundle.macOS.dmg; the background is the brand's,
+# k2_dmg_background), plain hdiutil when that script is missing or can't
+# run (a headless session), then Developer ID signed.
 k2_mac_make_dmg() {
-    local app="$1" out="$2" bundle_dmg="$3" stage
+    local app="$1" out="$2" bundle_dmg="$3" stage bg
+    bg="$(k2_dmg_background)" || return 1
     rm -f "$out"
     stage="$(mktemp -d)"
     ditto "$app" "$stage/${K2RN_APP}" || return 1
     if [ -x "$bundle_dmg" ] && bash "$bundle_dmg" \
         --volname "$K2RN_PRODUCT" \
-        --background "src-tauri/icons/dmg-background.png" \
+        --background "$bg" \
         --window-size 660 400 \
         --icon-size 100 \
         --icon "$K2RN_APP" 180 170 \

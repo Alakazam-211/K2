@@ -1714,6 +1714,34 @@ mod unix_impl {
                     _ => not_served(),
                 }
             }
+            // K5 Admin Agent (prd-k5-admin-agent-v3 §6.1): the admin agent's
+            // own verbs, the TCP route's handler with this session as the
+            // caller. A cell socket is local, never the tunnel: the
+            // handler's `identify` sees loopback, as for this socket's
+            // X-K2-Via-Tcp forward, and still admits only an admin agent's
+            // live main session. Only the fields the handlers read go in
+            // the query (`workspace`, `tail`).
+            p if crate::admin_agent::act::is_route(p) => {
+                let caller = crate::sidecar_routes::caller_from_session(this_session_id, principal);
+                let mut q = url::form_urlencoded::Serializer::new(String::new());
+                for key in ["workspace", "tail"] {
+                    if let Some(v) = params.get(key) {
+                        q.append_pair(key, v);
+                    }
+                }
+                let q = q.finish();
+                from_cli(crate::admin_agent::routes::handle(
+                    p,
+                    crate::admin_agent::routes::Request {
+                        caller,
+                        is_post,
+                        body,
+                        query: &q,
+                        ingress: crate::routes::dispatcher::Ingress::Loopback,
+                        unchecked_phone: false,
+                    },
+                ))
+            }
             p if crate::session_token::is_agent_verb(p) && !is_post => {
                 from_cli(crate::cli::dispatch(p, params))
             }

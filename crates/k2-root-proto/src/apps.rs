@@ -153,9 +153,12 @@ pub const MAX_DB_PORTS: usize = 8;
 pub const MAX_BOX_SERVICES: usize = 8;
 /// Caddy's admin API (it rewrites the box router).
 pub const CADDY_ADMIN_PORT: u16 = 2_019;
-/// The box router's loopback listener (`skin_door::LOOPBACK_PORT`): it
-/// routes by Host header to the daemon and every App.
-pub const BOX_ROUTER_LOOPBACK_PORT: u16 = 38_472;
+/// The box router's loopback port in a build with no port offset.
+pub const DEFAULT_BOX_ROUTER_LOOPBACK_PORT: u16 = 38_472;
+/// This build's box router loopback listener (`skin_door::LOOPBACK_PORT`):
+/// 38472 plus the brand's `machine.port_offset`. It routes by Host header
+/// to the daemon and every App.
+pub const BOX_ROUTER_LOOPBACK_PORT: u16 = DEFAULT_BOX_ROUTER_LOOPBACK_PORT + k2_brand::machine::PORT_OFFSET;
 
 /// Why a host loopback port can never be a box service (the static part
 /// of the deny-list, shared by the daemon, the root helper and the engine;
@@ -169,7 +172,9 @@ pub const BOX_ROUTER_LOOPBACK_PORT: u16 = 38_472;
 ///   scoped to the App's own role); a raw forward would hand it every
 ///   database's login surface, including a kept rollback copy;
 /// - Caddy's admin API and the box router's loopback listener (the
-///   daemon's own surfaces by another road).
+///   daemon's own surfaces by another road): this build's, and 38472
+///   too when a port offset moves it (a build with no offset may run
+///   beside this one).
 ///
 /// Unix sockets (the daemon's cell sockets, the root helper, Sew's mgmt
 /// socket) are out of reach by construction: a box service is TCP only.
@@ -186,7 +191,7 @@ pub fn box_port_refusal(p: u16) -> Option<&'static str> {
     if p == CADDY_ADMIN_PORT {
         return Some("Caddy's admin API");
     }
-    if p == BOX_ROUTER_LOOPBACK_PORT {
+    if p == BOX_ROUTER_LOOPBACK_PORT || p == DEFAULT_BOX_ROUTER_LOOPBACK_PORT {
         return Some("the box router's loopback listener (it reaches the daemon and every App)");
     }
     None
@@ -2171,6 +2176,19 @@ mod tests {
             assert!(!box_name_ok(bad), "{bad:?}");
         }
         assert_eq!(box_env_name("sew-signal"), "K2_BOX_SEW_SIGNAL");
+    }
+
+    /// The box router's port moves with the brand's port offset, as the
+    /// daemon's listener does (38572 in a build with offset 100), and the
+    /// no-offset 38472 stays refused.
+    #[test]
+    fn box_router_port_follows_the_brand_port_offset() {
+        let off = k2_brand::machine::PORT_OFFSET;
+        assert_eq!(BOX_ROUTER_LOOPBACK_PORT, 38_472 + off);
+        let own = box_port_refusal(38_472 + off).expect("this build's box router port is refused");
+        assert!(own.contains("box router"), "{own}");
+        let base = box_port_refusal(38_472).expect("38472 is refused");
+        assert!(base.contains("box router"), "{base}");
     }
 
     /// prd-app-pg-choice-dualrun-v1 PA14: an App whose database moved to a

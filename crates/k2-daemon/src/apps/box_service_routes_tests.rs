@@ -245,3 +245,12 @@ fn the_box_routers_own_port_is_refused_wherever_it_is() {
     assert!(port_refusal(38472, &[]).is_some(), "38472 stays refused");
     assert!(port_refusal(40123, &[]).is_none(), "an ordinary port is allowed");
 }
+
+/// The root helper and the App engine guard the same box router port as
+/// the daemon's own listener, in every brand.
+#[test]
+fn the_root_protos_box_router_port_is_the_daemons() {
+    assert_eq!(k2_root_proto::apps::BOX_ROUTER_LOOPBACK_PORT, k2_core::skin_door::LOOPBACK_PORT);
+    let own = k2_root_proto::apps::box_port_refusal(k2_core::skin_door::LOOPBACK_PORT).expect("refused by the static list");
+    assert!(own.contains("box router"), "{own}");
+}

@@ -102,7 +102,9 @@ fn rules_part(text: &str) -> &str {
 #[test]
 fn agent_nft_server_table_is_exactly_the_designed_text() {
     let text = ruleset(&server()).expect("renders");
-    let want = format!("{}\n", SERVER_RULES.join("\n"));
+    // The box router's port moves with the brand's port offset.
+    let router = format!(" {},", crate::apps::BOX_ROUTER_LOOPBACK_PORT);
+    let want = format!("{}\n", SERVER_RULES.join("\n")).replace(" 38472,", &router);
     assert_eq!(rules_part(&text), want, "the whole file:\n{text}");
 }
 
@@ -248,7 +250,7 @@ fn agent_nft_port_set_has_the_fixed_ports_and_the_daemons_without_overlap() {
     }
     // A daemon port inside a fixed span isn't added again (nft refuses overlap).
     assert_eq!(k2_port_spans(&[5440]), FIXED_K2_PORTS.to_vec());
-    for (p, what) in [(5432, "Postgres"), (38600, "App gateways"), (38900, "App proxies"), (8470, "Sew"), (2019, "Caddy admin"), (8443, "Stalwart")] {
+    for (p, what) in [(5432, "Postgres"), (38600, "App gateways"), (38900, "App proxies"), (8470, "Sew"), (2019, "Caddy admin"), (8443, "Stalwart"), (38_472 + k2_brand::machine::PORT_OFFSET, "box router")] {
         assert!(FIXED_K2_PORTS.iter().any(|(lo, hi)| (*lo..=*hi).contains(&p)), "{what} {p}");
     }
     let text = ruleset(&NftLayout { daemon_ports: vec![41235, 41234], ..server() }).expect("renders");

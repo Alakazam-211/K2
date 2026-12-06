@@ -112,7 +112,7 @@ pub fn not_recorded(e: &str) -> crate::cli_response::CliResponse {
         body: serde_json::json!({
             "error": {
                 "code": "agent_choice_not_recorded",
-                "hint": format!("K2 couldn't record that an agent made this choice, so nothing changed ({e}); try again, or a person makes the change"),
+                "hint": format!("{} couldn't record that an agent made this choice, so nothing changed ({e}); try again, or a person makes the change", k2_core::brand::PRODUCT_NAME),
             }
         })
         .to_string(),

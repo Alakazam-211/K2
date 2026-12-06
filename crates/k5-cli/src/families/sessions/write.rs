@@ -123,7 +123,7 @@ pub fn model_usage() -> String {
 
 /// `model` with no session: not in a K2 terminal and no `--session`.
 pub fn model_session_usage() -> String {
-    format!("usage: {CLI} sessions model <model> --session <id>  (this terminal is not a K2 session)")
+    format!("usage: {CLI} sessions model <model> --session <id>  (this terminal is not a {} session)", k2_client::brand::PRODUCT_NAME)
 }
 
 /// `main set` with no id.

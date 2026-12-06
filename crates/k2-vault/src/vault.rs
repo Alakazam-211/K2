@@ -3199,7 +3199,7 @@ impl LocalVault {
             // wrapped to; the next open settles it first.
             return Err(VaultError::conflict(
                 "kek_rotation_pending",
-                "a box key change is still settling; reopen the vault (restart K2) and try again",
+                format!("a box key change is still settling; reopen the vault (restart {}) and try again", k2_brand::PRODUCT_NAME),
             ));
         }
         let next = self.ks.stage_next()?;

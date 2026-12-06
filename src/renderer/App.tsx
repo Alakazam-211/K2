@@ -438,7 +438,7 @@ function AppRoot(): React.JSX.Element {
   // K5's first launch after the switch from K2: the servers that came over
   // join the address book (once each; nothing in any other brand).
   useEffect(() => {
-    void applyK2Import().catch((e) => console.warn('[k5] the servers from K2 could not be added:', e))
+    void applyK2Import().catch((e) => console.warn('[k5] the servers that came over in the switch could not be added:', e))
   }, [])
 
   // Both Shift keys together opens Send feedback (Rosson 2026-11-11).

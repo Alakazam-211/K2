@@ -504,7 +504,7 @@ fn handle_main_set(caller: &Caller, body: &Value) -> Result<Value, SidecarError>
     // agent's pick is never the owner's (`agent_runtime_choice`).
     let by_agent = caller.passport_project().is_some() || crate::agent_runtime_choice::by_agent_now();
     crate::agent_runtime_choice::mark_before(&ws.id, by_agent).map_err(|e| {
-        err("agent_choice_not_recorded", 503, format!("K2 couldn't record that an agent made this choice, so nothing changed ({e}); try again, or a person makes the change"))
+        err("agent_choice_not_recorded", 503, format!("{PRODUCT_NAME} couldn't record that an agent made this choice, so nothing changed ({e}); try again, or a person makes the change"))
     })?;
     let Some(choice) = thread else {
         k2_core::workspace::resume_chat::set_main_chat(&ws.id, &ws.path, &row.conversation_id, &row.cli)

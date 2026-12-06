@@ -3416,8 +3416,8 @@ export function DbAgentCreateToggle({
           data-settings-id="projects.db-agent-create"
           aria-label={
             enabled
-              ? 'This agent may run k2 db create'
-              : 'This agent cannot run k2 db create'
+              ? `This agent may run ${CLI_NAME} db create`
+              : `This agent cannot run ${CLI_NAME} db create`
           }
           title={
             enabled

@@ -4,6 +4,7 @@
 // `stores/hover-tips`), not a daemon setting.
 
 import { Toggle } from '@/components/ui'
+import { PRODUCT_NAME } from '@/lib/brand'
 import { readShowHoverTips, useHoverTipsStore } from '@/stores/hover-tips'
 import { SETTING_ROW_HINT, SETTING_ROW_LABEL, SaveError, SaveNote, SettingSwitchRow, useSaveStatus } from '../controls/SettingControls'
 
@@ -17,7 +18,7 @@ export function HoverTipsRow(): React.JSX.Element {
     setShown(next)
     // Read back: blocked storage keeps it for this window only.
     if (readShowHoverTips() === next) save.saved()
-    else save.failed("this computer's storage is blocked, so it lasts until K2 closes")
+    else save.failed(`this computer's storage is blocked, so it lasts until ${PRODUCT_NAME} closes`)
   }
   return (
     <SettingSwitchRow

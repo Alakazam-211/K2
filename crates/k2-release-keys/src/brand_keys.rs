@@ -198,15 +198,15 @@ pub fn brand_keys(text: &str) -> Result<(String, Vec<Key>), String> {
 /// `[A-Za-z0-9._-]` is refused. Brand k2: "K2".
 pub fn app_stem(text: &str) -> Result<String, String> {
     let doc: toml::Table = toml::from_str(text).map_err(|e| format!("not valid TOML: {e}"))?;
-    let product = match doc.get("names").and_then(|n| n.get("product")) {
+    let named = match doc.get("names").and_then(|n| n.get("product")) {
         Some(toml::Value::String(s)) if !s.is_empty() => s.clone(),
         _ => return Err("names.product is missing or not a string".into()),
     };
-    let stem = product.replace(' ', ".");
+    let stem = named.replace(' ', ".");
     let ok_first = stem.chars().next().is_some_and(|c| c.is_ascii_alphanumeric());
     if !ok_first || !stem.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
         return Err(format!(
-            "names.product {product:?} can't name a release file: letters, digits, '.', '_', '-' and spaces only"
+            "names.product {named:?} can't name a release file: letters, digits, '.', '_', '-' and spaces only"
         ));
     }
     Ok(stem)

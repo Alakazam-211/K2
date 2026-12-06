@@ -18,6 +18,9 @@ const LATEST_JSON_URL: Option<&str> = k2_client::brand::APP_FEED_URL;
 /// What the update commands answer in a build whose brand has no update
 /// feed (`[package] update_feed = ""`, brand/k5-preview). brand/k2 has one.
 const NO_UPDATE_FEED: &str = "This build doesn't update itself. Install a newer build by hand.";
+/// The update check's User-Agent (the feed check and the K5 GitHub
+/// fallback's manifests send the same word).
+const CHECKER_USER_AGENT: &str = "K2-UpdateChecker";
 
 #[derive(Serialize)]
 pub struct UpdateInfo {
@@ -52,7 +55,7 @@ fn is_newer(current: &str, latest: &str) -> bool {
 
 fn update_http_client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
-        .user_agent("K2-UpdateChecker")
+        .user_agent(CHECKER_USER_AGENT)
         .timeout(std::time::Duration::from_secs(10))
         .build()
         .map_err(|e: reqwest::Error| e.to_string())
@@ -268,7 +271,7 @@ fn fetch_text(url: &str, fallback: bool) -> Result<String, k2_client::update_fal
 /// The client for the K5 GitHub fallback's manifests.
 fn fallback_http_client() -> Result<reqwest::blocking::Client, String> {
     reqwest::blocking::Client::builder()
-        .user_agent("K2-UpdateChecker")
+        .user_agent(CHECKER_USER_AGENT)
         .timeout(std::time::Duration::from_secs(10))
         .https_only(true)
         .redirect(fallback_redirects())

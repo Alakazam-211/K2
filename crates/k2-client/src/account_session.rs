@@ -267,11 +267,11 @@ pub fn read_keychain_item(service: &str, account: &str) -> Option<String> {
         Ok(Moved::Missing) => None,
         Ok(Moved::AlreadyExact(b)) => trimmed(b),
         Ok(Moved::Moved(b)) => {
-            crate::log_debug!("[tunnel/lease] {service}/{account} re-created with the K2-only access list (no new sign-in)");
+            crate::log_debug!("[tunnel/lease] {service}/{account} re-created with {}'s own access list (no new sign-in)", crate::brand::PRODUCT_NAME);
             trimmed(b)
         }
         Ok(Moved::NotMoved(b, why)) => {
-            warn_once(service, account, &format!("not re-created with the K2-only list ({why}); read as before"));
+            warn_once(service, account, &format!("not re-created with {}'s own access list ({why}); read as before", crate::brand::PRODUCT_NAME));
             trimmed(b)
         }
         Ok(Moved::Lost(b, why)) => {
@@ -279,7 +279,7 @@ pub fn read_keychain_item(service: &str, account: &str) -> Option<String> {
             // name, so it is never read back: this start keeps the value,
             // the next asks for a sign-in.
             let _ = crate::macos_keychain::delete(service, &crate::keychain_exact::backup_account(account), None);
-            warn_once(service, account, &format!("couldn't be written back after the K2-only rewrite ({why}); signed in for this run only"));
+            warn_once(service, account, &format!("couldn't be written back after the rewrite to {}'s own access list ({why}); signed in for this run only", crate::brand::PRODUCT_NAME));
             trimmed(b)
         }
         Err(e) => {

@@ -38,7 +38,7 @@ use crate::prelude::{self, Closing};
 use crate::python;
 use crate::transport::encode::quote;
 use crate::transport::{Auth, Call, Channel};
-use k2_client::cli_name;
+use k2_client::{cli_name, product_name};
 use std::ffi::OsString;
 
 /// The router arm's words: this family's row of [`crate::route::TABLE`].
@@ -67,7 +67,7 @@ const USAGE: [&str; 9] = [
     "                                    (optionally seeded from another skill)",
     "  profile <name>                    Print the skill's SKILL.md body",
     "  remove <name>                     Trash the skill profile",
-    "  write-opt-in <skill>              Write one of K2's skills: workspace-manager,",
+    concat!("  write-opt-in <skill>              Write one of ", product_name!(), "'s skills: workspace-manager,"),
     "                                    k2-agent or k2-canonical-agent",
     "  regenerate                        Refresh every skill's SKILL.md",
 ];

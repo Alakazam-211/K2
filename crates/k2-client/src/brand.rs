@@ -194,15 +194,15 @@ pub fn linux_package_asset(kind: &str, version: &str) -> Option<String> {
     linux_package_asset_for(CLI_NAME, PRODUCT_NAME, kind, version)
 }
 
-/// [`linux_package_asset`] for a brand whose command is `cli` and product
+/// [`linux_package_asset`] for a brand whose command is `command` and product
 /// `product` (the tests check K5's names without a K5 build).
-pub fn linux_package_asset_for(cli: &str, product: &str, kind: &str, version: &str) -> Option<String> {
+pub fn linux_package_asset_for(command: &str, product: &str, kind: &str, version: &str) -> Option<String> {
     let stem = product.replace(' ', ".");
     match kind {
         "deb" => Some(format!("{stem}_{version}_amd64.deb")),
         "rpm" => Some(format!("{stem}-{version}-1.x86_64.rpm")),
         "appimage" => Some(format!("{stem}_{version}_amd64.AppImage")),
-        "arch" => Some(format!("{cli}-{version}-x86_64.pkg.tar.zst")),
+        "arch" => Some(format!("{command}-{version}-x86_64.pkg.tar.zst")),
         _ => None,
     }
 }

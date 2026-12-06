@@ -106,7 +106,7 @@ impl KeychainKeyStore {
             ExactError::AccessMismatch(why) => VaultError::new(
                 "keychain_access_mismatch",
                 500,
-                format!("the Keychain item for the vault key isn't limited to K2 ({why}); nothing was changed and the vault keeps its key"),
+                format!("the Keychain item for the vault key isn't limited to {} ({why}); nothing was changed and the vault keeps its key", k2_core::brand::PRODUCT_NAME),
             ),
             ExactError::Exists => VaultError::new(
                 "keychain_item_held",
@@ -286,7 +286,7 @@ impl KeyStore for KeychainKeyStore {
             }
             Ok(keychain_exact::Moved::NotMoved(mut b, why)) => {
                 b.zeroize();
-                Err(VaultError::new("keychain_access_mismatch", 500, format!("the vault key's Keychain item wasn't narrowed to K2's daemon ({why}); it keeps its key")))
+                Err(VaultError::new("keychain_access_mismatch", 500, format!("the vault key's Keychain item wasn't narrowed to {}'s daemon ({why}); it keeps its key", k2_core::brand::PRODUCT_NAME)))
             }
             // The item is gone; the backup holds the key. One more write
             // while the key is in hand, then the open's backup path.

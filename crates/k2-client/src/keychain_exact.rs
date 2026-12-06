@@ -60,7 +60,7 @@ impl std::fmt::Display for ExactError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ExactError::Status { op, status } => write!(f, "{op}: OSStatus {status}"),
-            ExactError::AccessMismatch(s) => write!(f, "the item's access list isn't the one K2 set: {s}"),
+            ExactError::AccessMismatch(s) => write!(f, "the item's access list isn't the one {} set: {s}", crate::brand::PRODUCT_NAME),
             ExactError::Verify(s) => write!(f, "read back: {s}"),
             ExactError::Exists => write!(f, "an item is already at this name and couldn't be replaced"),
             ExactError::NoIdentity(p) => write!(f, "no code identity for {p}"),

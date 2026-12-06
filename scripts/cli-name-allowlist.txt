@@ -159,7 +159,7 @@
 1 value cli/text/study/db-upgrade.txt keeper: wire; an App manifest's requires.k2 (suite/testkit.rs:28)
 1 value crates/k2-client/src/account_session.rs debt: command (1 line); B9
 1 value crates/k2-client/src/cli_install.rs debt: command (1 line); B10
-1 value crates/k2-client/src/win_cli.rs keeper: inert; the stand-in script a Windows-only test writes (win_cli.rs tests), read by nothing else
+2 value crates/k2-client/src/win_cli.rs keeper: stored+inert; the shell CLI's copy keeps its file name cli/k2 in every brand (point_installed_commands_at reads it where the app's install copied it), and the stand-in script a Windows-only test writes (win_cli.rs tests), read by nothing else
 1 value crates/k2-core/src/agent_cli.rs keeper: wire; the default brand's id, as k2-brand's build writes BRAND_ID from brand/k2/brand.toml: the one build the k5 Beta renames
 1 value crates/k2-core/src/agent_fence.rs keeper: stored; the runtime folder $XDG_RUNTIME_DIR/k2 the fence opens, where the daemon keeps its runtime files
 1 value crates/k2-core/src/cli_folder_trust.rs keeper: outside; Cursor's marker file holds trustMethod; our revoke matches it
@@ -299,3 +299,12 @@
 1 value crates/k2-client/src/takeover_marker.rs keeper: outside; the brand mark (k2_brand::mark id) the handover reads from the peer's binary, K2's or K5's; built only for brands k2 and k5
 2 value cli/text/bridge/k5-move.txt keeper: inert; the bridge page's grep patterns look for the old name k2 in a person's own files (the page ships only with the shell, in brand k2)
 3 value crates/k2-root-helper/src/badge_sys.rs keeper: stored; the helper's own bpffs pin folder under PIN_DIR; only the helper reads it
+1 cli crates/k5-cli/src/families/daemon/install.rs keeper: 'the new k5 command' is the k5 beta switch, which names the k5 program (k2-client's cli_install runs it), not this build's command; word for word as the shell's daemon-install.sh
+1 glued crates/k2-client/src/win_cli.rs keeper: outside; the brand's command as a program on Windows, bin\<command>.exe (k2.exe in ours), the file the person's PATH runs when they type the command; it follows the brand on purpose
+2 glued src-tauri/src/commands/settings.rs keeper: outside; the brand command's Windows launcher and program, bin\<command>.cmd and bin\<command>.exe (k2 in ours), the files the person's PATH runs and the CLI install writes; they follow the brand on purpose
+1 value crates/k2-client/src/takeover/entry.rs keeper: wire; TAKEOVER_BRAND, the one brand id that takes over a K2 install (as k2-brand's brand_file TAKEOVER_BRAND and scripts/brand/lint.py), compared with this build's BRAND_ID; never the command
+1 value crates/k2-client/src/takeover/plan.rs keeper: stored; predecessor::CLI_NAMES, the exact command file names K2 links in ~/.local/bin and /usr/local/bin (k2, k5, k2so), which the takeover finds and moves; brand k5 only
+1 value crates/k2-client/src/update_fallback.rs keeper: wire; the brand's id k5 (k2-brand's BRAND_ID from brand/<id>/brand.toml), compared so only brand k5 has the GitHub fallback; never the command
+1 value crates/k5-cli/src/families/hostmail/server.rs keeper: wire; the daemon's default app-password label, k2, printed when its answer has none, as the shell's mail.sh prints it
+1 value src/renderer/lib/k5-first/entry.ts keeper: wire; the brand's id k5 (BRAND_ID, from the brand file), compared so only brand k5 shows the first screen; never the command
+3 value src/renderer/lib/k5-k2-import-apply.ts keeper: wire; the brand's id k5 (BRAND_ID, from the brand file), compared so the K2 import, the home wait and the unfinished-switch check run only in brand k5; never the command

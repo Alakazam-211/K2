@@ -38,6 +38,9 @@ pub mod session;
 /// The CLI's renamer (k2-brand's brand_text.rs): the names our sources
 /// spell, and this build's in their place.
 pub use k2_brand::brand_text;
+/// The menu bar / tray icon the app compiles in (k2-brand's `tray`: the
+/// brand's own from `look.icons`, else resources/tray-icon.png).
+pub use k2_brand::tray;
 
 pub use k2_brand::{
     label_is_reserved, AliasMode, BRAND_ID, CLI_ALIASES, CLI_ALIAS_MODES, CLI_NAME, CLI_NO_BASH, IS_OURS,

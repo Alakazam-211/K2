@@ -52,8 +52,24 @@ fn main() {
         eprintln!("brand file {}: {why}", file.display());
         process::exit(1);
     }
+    // The menu bar / tray icon (brand_file_tray.rs): the brand's own with
+    // look.icons, else resources/tray-icon.png. Checked here, so a brand
+    // never builds with K2's tray icon by accident.
+    let tray = brand_file::tray_file::tray_icon_file(&brand, &dir, root);
+    println!("cargo:rerun-if-changed={}", tray.display());
+    if let Some(why) = brand_file::tray_file::tray_icon_problem(&tray) {
+        eprintln!("brand file {}: {why}", file.display());
+        process::exit(1);
+    }
+    let tray_module = match brand_file::tray_file::render_tray(&tray) {
+        Ok(m) => m,
+        Err(e) => {
+            eprintln!("brand file {}: {e}", file.display());
+            process::exit(1);
+        }
+    };
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR")).join("brand.rs");
-    if let Err(e) = fs::write(&out, brand_file::render(&brand)) {
+    if let Err(e) = fs::write(&out, format!("{}\n{tray_module}", brand_file::render(&brand))) {
         eprintln!("can't write {}: {e}", out.display());
         process::exit(1);
     }

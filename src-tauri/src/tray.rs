@@ -37,11 +37,12 @@ use tauri::{AppHandle, Emitter, Wry};
 
 /// Menubar icon bytes — embedded at compile time so there's no
 /// runtime file-path dependency (works regardless of where the
-/// K2SO.app bundle is installed). The source file is a 44x44 RGBA
-/// PNG with transparent "K2" / "SO" cutouts on a black rounded
-/// square. Template mode (below) makes macOS auto-invert for dark
+/// app bundle is installed). The file is the brand's (k2-brand's
+/// build script: brand k2's is resources/tray-icon.png, a 44x44 RGBA
+/// PNG on a black rounded square; brand k5's is its blocks-only menu
+/// bar mark). Template mode (below) makes macOS auto-invert for dark
 /// mode.
-const TRAY_ICON_PNG: &[u8] = include_bytes!("../../resources/tray-icon.png");
+const TRAY_ICON_PNG: &[u8] = k2_client::brand::tray::ICON_PNG;
 
 /// Inline status-color icons for the "Server Status" menu row.
 /// 32x32 PNGs with rounded-corner colored squares on a transparent

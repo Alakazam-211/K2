@@ -18,9 +18,10 @@ mod macos {
     };
 
     const QUIT_ID: &str = "k2.menubar.quit-daemon";
-    /// Same PNG `src-tauri/src/tray.rs` embeds. `tray-icon` wants RGBA, and
-    /// this binary does not link Tauri, so the bytes are decoded here.
-    const TRAY_ICON_PNG: &[u8] = include_bytes!("../../../resources/tray-icon.png");
+    /// Same PNG `src-tauri/src/tray.rs` embeds (the brand's, from
+    /// k2-brand's build script). `tray-icon` wants RGBA, and this binary
+    /// does not link Tauri, so the bytes are decoded here.
+    const TRAY_ICON_PNG: &[u8] = k2_brand::tray::ICON_PNG;
 
     struct Shared {
         epoch: AtomicU64,

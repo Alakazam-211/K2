@@ -3,7 +3,8 @@
 
 brand/xy is a test partner, never shipped. Its icons are plain squares of
 its accent colour, so its Tauri overlay has a whole icon set to name (the
-files scripts/brand-values.mjs appIconNames lists) without any real art.
+files scripts/brand-values.mjs appIconNames lists), and a black square
+for the menu bar (crates/k2-brand brand_file_tray.rs), without real art.
 Standard library only; the output is the same on every run:
 
     python3 -I brand/xy/assets/make-icons.py
@@ -17,8 +18,8 @@ OUT = os.path.join(HERE, "icons")
 RGBA = bytes((0x3A, 0x6F, 0xF7, 0xFF))  # brand/xy [look] accent
 
 
-def png(size):
-    row = b"\x00" + RGBA * size
+def png(size, rgba=RGBA):
+    row = b"\x00" + rgba * size
     raw = row * size
 
     def chunk(kind, data):
@@ -57,7 +58,11 @@ def main():
         # ic07 128, ic08 256, ic09 512: PNG entries.
         "icon.icns": icns([(b"ic07", png(128)), (b"ic08", png(256)), (b"ic09", png(512))]),
         "icon.ico": ico([16, 32, 48, 256]),
+        # The menu bar / tray icon (crates/k2-brand brand_file_tray.rs):
+        # 44x44, black, as a macOS template image is drawn.
+        "menubar/xy-template-blocks-22@2x.png": png(44, bytes((0, 0, 0, 0xFF))),
     }
+    os.makedirs(os.path.join(OUT, "menubar"), exist_ok=True)
     for name, data in files.items():
         with open(os.path.join(OUT, name), "wb") as f:
             f.write(data)

@@ -126,8 +126,8 @@ unit_prefix = "k2"
 # scripts/brand-values.mjs tauri gives tauri bundle.icon from it (the Mac
 # app, the Windows program, the Linux deb/rpm/AppImage icons), its icns
 # command the Mac helper apps' icon, and packaging/linux-brand.py the Arch
-# package's hicolor icons. The menu bar icon (icons/menubar) is not read
-# yet: the tray PNG is built into the Rust binaries (resources/tray-icon.png).
+# package's hicolor icons; crates/k2-brand compiles in the menu bar / tray
+# icon, icons/menubar/k5-template-blocks-22@2x.png (k2_brand::tray).
 [look]
 icons = "icons"
 

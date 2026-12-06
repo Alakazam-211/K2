@@ -93,6 +93,8 @@ use agent_file::Agent;
 
 #[path = "brand_file_look.rs"]
 mod look_file;
+#[path = "brand_file_tray.rs"]
+pub mod tray_file;
 #[path = "brand_file_takeover.rs"]
 mod takeover;
 

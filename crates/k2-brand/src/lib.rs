@@ -43,6 +43,10 @@
 //! crate the macros are named by their bare names only, after the
 //! `include!`: a `#[macro_export]` macro that comes from `include!` can't
 //! be named by an absolute path in its own crate.
+//!
+//! [`tray::ICON_PNG`] is the menu bar / tray icon the app and k2-menubar
+//! compile in: the brand's `<look.icons>/menubar/<id>-template-blocks-22@2x.png`,
+//! else `resources/tray-icon.png` (brand_file_tray.rs).
 
 /// What an alias does when the command is called by it. The root helper's
 /// `cli-refresh` acts on it for the links in `/usr/local/bin`
@@ -755,6 +759,21 @@ mod brand_file;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tray icon built in: brand k2's is resources/tray-icon.png byte
+    /// for byte; brand k5's is its blocks-only menu bar mark, never K2's.
+    #[test]
+    fn the_tray_icon_is_the_brands_own() {
+        let k2: &[u8] = include_bytes!("../../../resources/tray-icon.png");
+        let k5: &[u8] = include_bytes!("../../../brand/k5/icons/menubar/k5-template-blocks-22@2x.png");
+        match BRAND_ID {
+            "k2" => assert!(tray::ICON_PNG == k2, "brand k2's tray icon is not resources/tray-icon.png"),
+            "k5" => assert!(tray::ICON_PNG == k5, "brand k5's tray icon is not its menubar/k5-template-blocks-22@2x.png"),
+            _ => assert!(tray::ICON_PNG != k2, "brand {BRAND_ID} compiles in K2's tray icon"),
+        }
+        assert_eq!(&tray::ICON_PNG[12..16], b"IHDR");
+        assert_eq!(&tray::ICON_PNG[16..24], &[0, 0, 0, 44, 0, 0, 0, 44], "the tray icon is 44x44");
+    }
 
     #[test]
     fn the_name_and_every_alias_have_the_command_shape() {

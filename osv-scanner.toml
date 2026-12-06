@@ -29,12 +29,6 @@ id = "GHSA-qxg6-89mg-rqv8"
 ignoreUntil = 2027-01-15T00:00:00Z
 reason = "Test runner only (vitest 2.1.9 internals); never ships, runs on our own test files. Fix: vitest 3+."
 
-# anyhow 1.0.102
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0190"
-ignoreUntil = 2026-12-05T00:00:00Z
-reason = "Unsound Error::downcast_mut(); no K2 crate calls downcast_mut (grep). Pulled in by tauri, portable-pty and prost. Fix: anyhow 1.0.103 (lockfile bump)."
-
 # baseline-browser-mapping 2.10.9
 [[IgnoredVulns]]
 id = "GHSA-w5vr-8v7q-w6rv"

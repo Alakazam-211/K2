@@ -245,6 +245,9 @@ jobs:
       - name: Brand name policy (brand.sh lint), offline
         run: bash tests/garden/brand-lint.sh
 
+      - name: brand/k5's ASSETS.sha256 is current (every file, brand.toml too)
+        run: bash brand/k5/make-assets-sha256.sh --check
+
       - name: No placeholder key in a build to ship (lint --ship, k5-build's check), offline
         run: bash tests/garden/no-placeholder-key.sh
 

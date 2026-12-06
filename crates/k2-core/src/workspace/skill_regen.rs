@@ -3074,13 +3074,13 @@ mod tests {
             "k2-cli skill must say never k2 msg usernames"
         );
         assert!(
-            AGENTS_MD_TOOLING_SECTION.contains("k2 study"),
+            tooling.contains("k2 study"),
             "always-on AGENTS.md Tooling must mention k2 study"
         );
         assert!(
-            AGENTS_MD_TOOLING_SECTION.contains("k2 app")
-                && AGENTS_MD_TOOLING_SECTION.contains("k2skn_")
-                && AGENTS_MD_TOOLING_SECTION.contains("k2 skin"),
+            tooling.contains("k2 app")
+                && tooling.contains("k2skn_")
+                && tooling.contains("k2 skin"),
             "always-on AGENTS.md Tooling must teach k2 app and keep leftover k2 skin / k2skn_"
         );
     }

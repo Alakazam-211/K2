@@ -30,6 +30,42 @@ pub fn require_nextest() {
     );
 }
 
+/// `text` in brand k2's words: another brand's product and command names
+/// (`PRODUCT_NAME`, `CLI_NAME`) go back to `K2` and `k2`, as whole words
+/// only (never inside a longer word, a path, a host or an identifier:
+/// `k5-cli`, `~/.k5`, `k5.dev`, `K5_…`). For a test that pins text the
+/// daemon writes in the brand's names. Brand k2: the text itself.
+#[allow(dead_code)]
+pub fn in_k2_words(text: &str) -> String {
+    use k2_core::brand::brand_text::{SOURCE_NAME, SOURCE_PRODUCT};
+    use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
+    fn put_back(t: &str, from: &str, to: &str) -> String {
+        let mut out = String::with_capacity(t.len());
+        let mut last = 0;
+        for (i, _) in t.match_indices(from) {
+            let before = t[..i].chars().next_back();
+            let mut after = t[i + from.len()..].chars();
+            let ends = match after.next() {
+                None => true,
+                // A period ends it (`K5.`); a name goes on after one (`k5.dev`).
+                Some('.') => !after.next().is_some_and(char::is_alphanumeric),
+                Some(c) => !(c.is_alphanumeric() || "_-/~".contains(c)),
+            };
+            if ends && !before.is_some_and(|c| c.is_alphanumeric() || "_-./~$".contains(c)) {
+                out.push_str(&t[last..i]);
+                out.push_str(to);
+                last = i + from.len();
+            }
+        }
+        out.push_str(&t[last..]);
+        out
+    }
+    if CLI_NAME == SOURCE_NAME && PRODUCT_NAME == SOURCE_PRODUCT {
+        return text.to_string();
+    }
+    put_back(&put_back(text, PRODUCT_NAME, SOURCE_PRODUCT), CLI_NAME, SOURCE_NAME)
+}
+
 /// The folder this build's code takes as its home in the user home
 /// `home`: `<home>/.k2`; in a brand-k5 build on a fresh computer (no K2
 /// home beside it) K5's own `<home>/.k5` (`k5_bridge::home_choice`). Never

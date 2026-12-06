@@ -570,7 +570,7 @@ async fn the_pair_page_and_app_links_answer_with_web_off() {
         assert!(csp.starts_with("default-src 'none'; script-src 'nonce-"), "{csp}");
         assert_eq!(r.header("referrer-policy").as_deref(), Some("no-referrer"));
         assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
-        assert!(r.body.contains("Open this in the K2 app"));
+        assert!(r.body.contains(&format!("Open this in the {} app", k2_core::brand::PRODUCT_NAME)));
         assert!(r.body.contains("k2companion://pair?server="));
     }
     // A query is ignored; a fragment never reaches a server at all.
@@ -667,8 +667,9 @@ async fn a_code_comes_with_its_pair_link_and_qr() {
     assert_eq!(r.status, 200, "{}", r.body);
     let v = r.json();
     let code = v["code"].as_str().expect("code");
-    assert_eq!(v["host"], "oona.k2.dev", "{}", r.body);
-    assert_eq!(v["pairUrl"], format!("https://oona.k2.dev/pair#{code}"), "{}", r.body);
+    let host = k2_core::hosts::box_host("oona");
+    assert_eq!(v["host"], host.as_str(), "{}", r.body);
+    assert_eq!(v["pairUrl"], format!("https://{host}/pair#{code}"), "{}", r.body);
     let size = v["qr"]["size"].as_u64().expect("qr size") as usize;
     let rows = v["qr"]["rows"].as_array().expect("qr rows");
     assert_eq!(rows.len(), size);

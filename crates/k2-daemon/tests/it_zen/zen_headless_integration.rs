@@ -315,7 +315,8 @@ async fn tg1_1_headless_gardens_round_trip_and_one_event_each() {
     assert_eq!(s, 404, "{v}");
     assert_eq!(v["error"], "zen_not_set_up", "{v}");
     assert_eq!(
-        v["message"], "Zen isn't set up on this computer. Turn it on with the Zen toggle in the K2 app's top bar.",
+        v["message"],
+        format!("Zen isn't set up on this computer. Turn it on with the Zen toggle in the {} app's top bar.", k2_core::brand::PRODUCT_NAME),
         "G46 sentence: {v}"
     );
     let (s, v) = call(port, "GET", &format!("/cli/zen/get?token={tok}"), None);

@@ -17,6 +17,7 @@ use k2_core::zen::schema::{self, FileKind, Layer};
 use k2_core::zen::store::{ListSource, ACTIVE_FILE, GARDENS_FILE, HISTORY_KEEP, LAST_GARDEN};
 use k2_core::zen::{self as zen, ZenError, ZenFile, ZenFiles};
 use serde_json::{json, Value as J};
+use crate::support::env::in_k2_words;
 
 struct TempRoot(PathBuf);
 
@@ -99,7 +100,13 @@ fn assert_one_error(c: &schema::Checked, line: usize, needle: &str, what: &str) 
     assert_eq!(c.errors.len(), 1, "{what}: want exactly one error, got:\n{}", diag_list(c));
     let e = &c.errors[0];
     assert_eq!(e.line, line, "{what}: wrong line: {}", e.render());
-    assert!(e.message.contains(needle), "{what}: message {:?} must contain {needle:?}", e.message);
+    // The message names this build's product; the needles are brand k2's
+    // words (or built by the same code).
+    assert!(
+        e.message.contains(needle) || in_k2_words(&e.message).contains(needle),
+        "{what}: message {:?} must contain {needle:?}",
+        e.message
+    );
 }
 
 fn kinds_of(page: &J, key: &str) -> Vec<String> {
@@ -998,7 +1005,7 @@ fn fc_t1_chrome_grammar_rejections() {
     //    first chrome widget's line, even when content comes first.
     let c = check_blank(&lines(&["schema = 1", "[[widget]]", "kind = \"garden-switcher\"", "slot = \"bottom\""]));
     assert_one_error(&c, 3, &schema::required_chrome_error("zen-toggle"), "no toggle");
-    assert!(c.errors[0].message.starts_with(
+    assert!(in_k2_words(&c.errors[0].message).starts_with(
         "This file places Zen controls, so it replaces the template's. It must also place a zen-toggle (the way out): add [[widget]] kind = \"zen-toggle\" slot = \"top\" align = \"end\", or put it in a menu. See k2 zen guide required."
     ), "the FC24 sentence: {}", c.errors[0].message);
     let c = check_page(&lines(&[
@@ -1689,7 +1696,7 @@ fn a_leftover_folder_without_gardens_is_not_set_up_and_setup_ignores_old_files()
 
 #[test]
 fn t3_2_skill_documents_every_schema_token_and_the_grant_rule() {
-    let body = zen::skill::generate_k2_zen_skill();
+    let body = in_k2_words(&zen::skill::generate_k2_zen_skill());
     let lower = body.to_lowercase();
     for must in ["k2 zen validate", "k2 zen reset", "k2 zen history", "k2 zen doctor", "~/.k2/zen"] {
         assert!(body.contains(must), "skill must mention {must}");
@@ -1853,7 +1860,8 @@ fn fc_t5_skill_v9_documents_the_chrome_tables() {
             "- `label` (".to_string(),
         ],
     );
-    let missing: Vec<&String> = want.iter().filter(|w| !body.contains(w.as_str())).collect();
+    let body = in_k2_words(&body);
+    let missing: Vec<&String> = want.iter().filter(|w| !body.contains(in_k2_words(w).as_str())).collect();
     assert!(missing.is_empty(), "skill v9 is missing chrome names: {missing:?}");
     assert!(!body.contains("stay where they are"), "the live v8 sentence about fixed controls must go");
     assert!(!body.contains("can't drop or move them"), "controls can move now");
@@ -1992,7 +2000,7 @@ fn fc_t18_guide_pages_track_the_grammar() {
     for v in schema::WIDGET_SLOTS.iter().chain(schema::ALIGNS).chain(schema::EDGES) {
         assert!(bands.contains(&format!("\"{v}\"")), "bands must name \"{v}\"");
     }
-    assert!(bands.contains(schema::DRAG_REGION_ERROR), "bands quotes the real drag-region error (FC62)");
+    assert!(in_k2_words(&bands).contains(&in_k2_words(schema::DRAG_REGION_ERROR)), "bands quotes the real drag-region error (FC62)");
     assert!(bands.contains("Never place drag-region"), "FC62");
     assert!(bands.contains("  slot = \"top\"                       slot = \"column\"\n"), "FC59: side by side");
     assert!(bands.contains("the LAST item in the file sits\n  in the corner"), "FC60");
@@ -2068,7 +2076,7 @@ fn k2_zen_skill_is_seeded_only_where_zen_is_set_up() {
     assert!(!k2_core::workspace::skill_regen::ensure_zen_skill(&dot, false), "no Zen folder: no skill");
     assert!(!skill_path(&dot).exists(), "headless servers never see k2-zen");
     assert!(k2_core::workspace::skill_regen::ensure_zen_skill(&dot, true), "Zen set up: skill written");
-    let text = std::fs::read_to_string(skill_path(&dot)).expect("skill");
+    let text = in_k2_words(&std::fs::read_to_string(skill_path(&dot)).expect("skill"));
     assert!(text.contains("name: k2-zen"), "frontmatter: {}", &text[..text.len().min(300)]);
     assert!(text.contains("k2 zen validate"));
     let _ = std::fs::remove_dir_all(&dot);
@@ -2154,7 +2162,7 @@ fn layering_builtin_then_override_then_zen_toml_then_garden_and_reset_clears_the
     assert_eq!(out.from, "basic");
     let ov = ZenFile::Theme("basic".into());
     let text = std::fs::read_to_string(f.path_of(&ov)).expect("override text");
-    assert!(text.contains("started from K2's \"basic\""), "{text}");
+    assert!(in_k2_words(&text).contains("started from K2's \"basic\""), "{text}");
     assert!(check_theme(&text).is_clean(), "the starter validates:\n{}", diag_list(&check_theme(&text)));
     let same = f.resolve(Some(&g)).expect("same");
     assert_eq!(same["theme"]["tokens"], base["theme"]["tokens"], "a fresh copy looks the same");
@@ -2270,7 +2278,7 @@ fn unknown_theme_names_are_refused_and_change_nothing() {
         other => panic!("an unknown theme must be UnknownTheme, got {other:?}"),
     }
     let msg = f.set_theme(Some("neon"), None).expect_err("unknown").to_string();
-    assert!(msg.contains("no theme 'neon'") && msg.contains("k2 zen theme new neon"), "{msg}");
+    assert!(msg.contains("no theme 'neon'") && in_k2_words(&msg).contains("k2 zen theme new neon"), "{msg}");
     assert!(!f.root().join(ACTIVE_FILE).exists(), "a refused switch writes nothing");
     assert!(matches!(f.set_theme(Some("paper"), Some("Nowhere")), Err(ZenError::UnknownGarden { .. })));
     assert!(matches!(f.reset(&ZenFile::Theme("neon".into()), None), Err(ZenError::UnknownTheme { .. })));

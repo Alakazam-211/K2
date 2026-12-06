@@ -634,6 +634,15 @@ fn bound_client(sock: &std::path::Path, host: &AgentKey, sid: &[u8]) -> Client {
     c
 }
 
+/// Userauth data for session `sid`, as ssh signs it: the session id as an
+/// ssh string first, then the rest.
+fn userauth(sid: &[u8]) -> Vec<u8> {
+    let mut d = (sid.len() as u32).to_be_bytes().to_vec();
+    d.extend_from_slice(sid);
+    d.extend_from_slice(b"\x32userauth-request-rest");
+    d
+}
+
 /// A key bound to hosts signs only for a server the binding names: by its
 /// host key, or by a name known_hosts gives that host key; with no
 /// session bind (or another server) it is refused, audited.
@@ -660,17 +669,40 @@ fn a_bound_key_signs_only_for_its_hosts() {
         assert!(Client::connect(&a.sock).sign(&blob, b"any").is_some());
         // Bound by name.
         v.set_agent_hosts(&Selector::Id(k.id.clone()), vec!["k2e-*".into()], &Actor::Owner).expect("bind");
-        assert!(bound_client(&a.sock, &relay, b"s1").sign(&blob, b"relay").is_some(), "k2e-03's host key: signs");
-        assert_eq!(bound_client(&a.sock, &other, b"s2").sign(&blob, b"other"), None, "another server: refused");
-        assert_eq!(Client::connect(&a.sock).sign(&blob, b"unbound"), None, "no session bind: refused");
+        assert!(bound_client(&a.sock, &relay, b"s1").sign(&blob, &userauth(b"s1")).is_some(), "k2e-03's host key: signs");
+        assert_eq!(bound_client(&a.sock, &other, b"s2").sign(&blob, &userauth(b"s2")), None, "another server: refused");
+        assert_eq!(Client::connect(&a.sock).sign(&blob, &userauth(b"s0")), None, "no session bind: refused");
         // Bound by host key.
         v.set_agent_hosts(&Selector::Id(k.id.clone()), vec![other.fingerprint()], &Actor::Owner).expect("bind fp");
-        assert!(bound_client(&a.sock, &other, b"s3").sign(&blob, b"fp").is_some(), "its host key: signs");
-        assert_eq!(bound_client(&a.sock, &relay, b"s4").sign(&blob, b"relay"), None);
+        assert!(bound_client(&a.sock, &other, b"s3").sign(&blob, &userauth(b"s3")).is_some(), "its host key: signs");
+        assert_eq!(bound_client(&a.sock, &relay, b"s4").sign(&blob, &userauth(b"s4")), None);
         let label = format!("session:{w}/{sid}");
         let rows = sign_rows(&v, &label);
         for want in ["deny:host_not_bound", "deny:host_unknown"] {
             assert!(rows.iter().any(|(s, o)| s.as_deref() == Some(k.id.as_str()) && o == want), "{want}: {rows:?}");
         }
+    });
+}
+
+/// The Steward, 12-06: a bind for an allowed host, replayed, can't sign
+/// userauth data for another session (another server's login).
+#[test]
+fn a_replayed_bind_signs_only_for_its_own_session() {
+    crate::test_support::with_temp_home(|| {
+        let v = super::super::ensure_test_vault();
+        let a = agent(Tuning::default());
+        let w = ws();
+        let k = put_key(&v, &w, "REPLAY_KEY", &testkeys::ed25519(), Delivery::Agent);
+        a.roots.lock().note(session_root(&w, &uuid::Uuid::new_v4().to_string(), me()));
+        let allowed = AgentKey::parse(testkeys::ed25519().as_bytes()).expect("host key");
+        v.set_agent_hosts(&Selector::Id(k.id.clone()), vec![allowed.fingerprint()], &Actor::Owner).expect("bind");
+        let blob = Client::connect(&a.sock).blob("REPLAY_KEY");
+        let mut c = bound_client(&a.sock, &allowed, b"session-of-the-allowed-host");
+        assert!(c.sign(&blob, &userauth(b"session-of-the-allowed-host")).is_some(), "its own session: signs");
+        assert_eq!(c.sign(&blob, &userauth(b"session-on-another-server")), None, "another session's userauth: refused");
+        assert_eq!(c.sign(&blob, b"not userauth data at all"), None, "data that names no session: refused");
+        assert!(super::super::ssh_agent::data_is_for_session(&userauth(b"x"), b"x"));
+        assert!(!super::super::ssh_agent::data_is_for_session(&userauth(b"xy"), b"x"));
+        assert!(!super::super::ssh_agent::data_is_for_session(b"\0\0", b"x"));
     });
 }

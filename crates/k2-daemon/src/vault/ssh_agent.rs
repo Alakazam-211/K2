@@ -1052,7 +1052,19 @@ struct Conn {
     forwarded: bool,
     /// The last bind's host-key fingerprint (`?` suffix: unverified).
     host_fp: Option<String>,
+    /// The last verified bind's session id: a signature for a key bound to
+    /// hosts must be over userauth data for that same session.
+    session_id: Option<Vec<u8>>,
     binds: usize,
+}
+
+/// Does `data` (a sign request's userauth data) begin with the ssh string
+/// `session_id` (uint32 length, then the bytes), as OpenSSH's own agent
+/// checks for a destination-constrained key? A bind for an allowed host
+/// can't then be replayed to sign for another server's session.
+pub fn data_is_for_session(data: &[u8], session_id: &[u8]) -> bool {
+    let n = session_id.len();
+    data.len() >= 4 + n && data[..4] == (n as u32).to_be_bytes() && &data[4..4 + n] == session_id
 }
 
 fn serve_conn(mut s: UnixStream, ctx: &Ctx, peer: &Peer) {
@@ -1173,6 +1185,7 @@ fn answer(ctx: &Ctx, peer: &Peer, conn: &mut Conn, req: Request) -> Option<Vec<u
                 BindCheck::Verified(fp) => {
                     conn.forwarded |= b.forwarding;
                     conn.host_fp = Some(fp);
+                    conn.session_id = Some(b.session_id.clone());
                     Some(vec![proto::SUCCESS])
                 }
                 BindCheck::Unverifiable(fp) => {
@@ -1307,6 +1320,12 @@ fn sign(ctx: &Ctx, peer: &Peer, conn: &Conn, key_blob: &[u8], data: &[u8], flags
             None => return refuse(Some(&id.secret_id), "host_unknown"),
             Some(fp) => {
                 if !k2_vault::ssh_agent::host_allowed(&pats, fp, &known_hosts_text()) {
+                    return refuse(Some(&id.secret_id), "host_not_bound");
+                }
+                // The Steward, 12-06: the signature must be for the bound
+                // session, or an old bind for an allowed host could be
+                // replayed to log in to another server.
+                if !conn.session_id.as_deref().is_some_and(|sid| data_is_for_session(data, sid)) {
                     return refuse(Some(&id.secret_id), "host_not_bound");
                 }
             }

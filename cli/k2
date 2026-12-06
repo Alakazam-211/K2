@@ -46872,8 +46872,10 @@ there (k2 vault ssh-config).
             (40.160.0.0/16), or a host key (SHA256:…). K2 checks the server's
             host key that ssh reports (OpenSSH 8.9 or newer) against it; a
             name or IP counts through known_hosts (a hashed entry only for an
-            exact name). Narrowing is yours; widening a key a person gave
-            you is the owner's.
+            exact name). Names, IPs and CIDRs match through known_hosts,
+            which any process of this user can edit: a SHA256: host key is
+            the firm form, names are a convenience. Narrowing is yours;
+            widening a key a person gave you is the owner's.
 
 Keys made or imported here are agent use only, for good: no one can turn
 them into a file or env delivery. Each signature is in k2 vault audit NAME.

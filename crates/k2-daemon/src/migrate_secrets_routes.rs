@@ -231,9 +231,6 @@ enum Gate {
 /// Why a gated step didn't run.
 enum Stop {
     Refuse(VaultError),
-    /// A person at a terminal: get the `vault-move` confirm bound to
-    /// `binding`, then send the step again with it.
-    Confirm { binding: String, label: String },
     /// An export while no recovery key is confirmed: this computer's own
     /// user check (`presence::BOX_MOVE_EXPORT`) bound to the destination
     /// key, then the step again with its token.
@@ -297,18 +294,6 @@ fn gate(
         return Ok(Gate::Allow(Some(HumanProof::Confirmed { method: "owner-role".into() })));
     }
     refuse_non_person()
-}
-
-fn confirm_needed(binding: &str, label: &str) -> CliResponse {
-    CliResponse {
-        status: "403 Forbidden",
-        content_type: "application/json",
-        body: json!({
-            "error": { "code": "vault_confirm_required", "hint": concat!("this needs your vault confirm first (", cli_name!(), " migrate asks for it)") },
-            "confirm": { "action": CONFIRM_ACTION, "secretId": binding, "label": label },
-        })
-        .to_string(),
-    }
 }
 
 fn presence_needed(binding: &str, label: &str) -> CliResponse {
@@ -408,7 +393,6 @@ pub fn handle_in(
         Ok(Reply::Ok(v)) => CliResponse::ok_json(v.to_string()),
         Ok(Reply::Held(v)) => held_response(v),
         Err(Stop::Refuse(e)) => crate::vault_routes::refuse(&e),
-        Err(Stop::Confirm { binding, label }) => confirm_needed(&binding, &label),
         Err(Stop::Presence { binding, label }) => presence_needed(&binding, &label),
     }
 }
@@ -653,7 +637,7 @@ fn step(
     match &r {
         Ok(_) => crate::vault::auth_audit("vault-move", &stamp, &format!("ok {step}"), ingress),
         Err(Stop::Refuse(e)) => crate::vault::auth_audit("vault-move", &stamp, &format!("deny {step}: {}", e.code), ingress),
-        Err(Stop::Confirm { .. } | Stop::Presence { .. }) => {}
+        Err(Stop::Presence { .. }) => {}
     }
     r
 }

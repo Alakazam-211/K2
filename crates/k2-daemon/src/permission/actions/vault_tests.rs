@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 
 use super::super::held::tests::{answer_as, apply_as, ask, ask_ok, ask_refused, below_floor, card_of, id_of, last_turn, login, refused_code, row, seed, view, Ws};
 use super::*;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
 fn agent_caller(ws: &Ws) -> VaultCaller {
     VaultCaller {
@@ -92,7 +93,7 @@ async fn an_agent_refused_a_wider_delivery_asks_and_the_owner_allow_widens_it() 
     };
     let p = crate::permission::walls::permission_for(&req).expect("teaches");
     assert_eq!(p["action"], ACTION, "{p}");
-    assert!(p["command"].as_str().unwrap().starts_with(&format!("k2 permission request vault.delivery delivery=env secret={name} --why")), "{p}");
+    assert!(p["command"].as_str().unwrap().starts_with(&format!("{CLI_NAME} permission request vault.delivery delivery=env secret={name} --why")), "{p}");
     assert_eq!((p["params"]["secret"].as_str(), p["params"]["delivery"].as_str()), (Some(name.as_str()), Some("env")), "{p}");
 
     // It asks; the card says what changes.
@@ -114,7 +115,7 @@ async fn an_agent_refused_a_wider_delivery_asks_and_the_owner_allow_widens_it() 
     assert_eq!(a["action"]["result"]["outcome"], "approved", "{a}");
     assert_eq!(delivery(&v, &ws, &name), (Delivery::Env, Delivery::Env));
     let turn = last_turn(&ws);
-    assert!(turn.contains("approved by owner") && turn.contains(&format!("k2 vault env-file --secret {name}")), "{turn}");
+    assert!(turn.contains("approved by owner") && turn.contains(&format!("{CLI_NAME} vault env-file --secret {name}")), "{turn}");
     assert!(!turn.contains("k2test-enroll-code-not-real"), "never the value");
 
     // Asking again: already done. api is not a choice; an unknown secret moved.
@@ -290,7 +291,7 @@ async fn the_owner_allows_it_once_with_a_confirm_and_no_value_shows() {
     assert_eq!(
         r.body,
         json!({ "error": { "code": "vault_owner_confirm_required", "hint": format!(
-            "a person gave this secret, so an agent can't widen where it goes or who can read it. Settings → Vault can't share with a service, so ask the owner or an Admin to run this in their own terminal (Terminal or iTerm, not a K2 terminal; it asks for Touch ID or your password; --scope is there because their default scope is server): k2 publish secret add {label} {name} --scope ws:{} --as file",
+            "a person gave this secret, so an agent can't widen where it goes or who can read it. Settings → Vault can't share with a service, so ask the owner or an Admin to run this in their own terminal (Terminal or iTerm, not a {PRODUCT_NAME} terminal; it asks for Touch ID or your password; --scope is there because their default scope is server): {CLI_NAME} publish secret add {label} {name} --scope ws:{} --as file",
             crate::vault::workspace_label(&ws.id)
         ) } })
         .to_string()
@@ -305,7 +306,7 @@ async fn the_owner_allows_it_once_with_a_confirm_and_no_value_shows() {
     assert_eq!(
         vw["consequences"],
         format!(
-            "{label} can read the value whenever it runs ($K2_SECRETS_DIR/{name}), and so can anything it runs. {h} decides what {label} runs, so this lets {h} use the value too. It takes effect the next time {label} starts; {h} restarts it. To take it back: k2 publish secret remove {label} {name} --scope ws:{h}, then restart it.",
+            "{label} can read the value whenever it runs ($K2_SECRETS_DIR/{name}), and so can anything it runs. {h} decides what {label} runs, so this lets {h} use the value too. It takes effect the next time {label} starts; {h} restarts it. To take it back: {CLI_NAME} publish secret remove {label} {name} --scope ws:{h}, then restart it.",
             h = ws.handle
         ),
         "{vw}"
@@ -372,7 +373,7 @@ async fn the_owner_allows_it_once_with_a_confirm_and_no_value_shows() {
     assert_eq!((g.delivery, g.granted_by.as_str()), (Delivery::File, "owner"), "the route ran as the owner");
     let turn = last_turn(&ws);
     assert!(turn.contains("approved by owner"), "{turn}");
-    assert!(turn.contains(&format!("{label} gets {name} as a file ($K2_SECRETS_DIR/{name}) from its next start: k2 publish stop {label}, then k2 publish start {label}.")), "{turn}");
+    assert!(turn.contains(&format!("{label} gets {name} as a file ($K2_SECRETS_DIR/{name}) from its next start: {CLI_NAME} publish stop {label}, then {CLI_NAME} publish start {label}.")), "{turn}");
 
     // Once: a second answer applies nothing, the token is spent, and the
     // grant isn't remade.
@@ -462,7 +463,7 @@ async fn a_guarded_app_gets_the_shared_file_through_its_wall() {
     let (id, card) = (id_of(&asked), card_of(&asked));
     let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow", "confirmToken": confirm_for(&v, &id, "owner") }));
     assert_eq!(s, "200 OK", "{a}");
-    assert!(last_turn(&ws).contains(&format!("from its next start: k2 app restart {app}.")), "{}", last_turn(&ws));
+    assert!(last_turn(&ws).contains(&format!("from its next start: {CLI_NAME} app restart {app}.")), "{}", last_turn(&ws));
 
     // What every guarded start does (`guarded::start_with`).
     let g = crate::vault::publish_env::granted(&svc, &ws.id, std::path::Path::new("/nonexistent-share-cwd"));
@@ -675,7 +676,7 @@ async fn a_name_that_does_not_exist_gets_the_same_answers_as_one_that_does() {
     // The owner sees it, on its own card only, with no Allow to press.
     let owner = k2_core::permission::card::Viewer::OwnerToken;
     let seen = serde_json::to_value(projected(&ws, &fake_card, &owner, 2)).expect("json");
-    let line = format!("K2 has no server secret {fake}; nothing to allow.");
+    let line = format!("{PRODUCT_NAME} has no server secret {fake}; nothing to allow.");
     assert_eq!(seen["choice"]["action"]["view"]["consequences"], line, "{seen}");
     assert_eq!(option_labels(&projected(&ws, &fake_card, &owner, 2)), ["Deny"], "nothing to allow");
     let fallback = projected(&ws, &fake_card, &owner, 0);
@@ -683,7 +684,7 @@ async fn a_name_that_does_not_exist_gets_the_same_answers_as_one_that_does() {
     assert!(fallback.choice.as_ref().unwrap().prompt.contains(&line), "{fallback:?}");
     assert_eq!(option_labels(&projected(&ws, &real_card, &owner, 2)), ["Allow", "Deny"], "the real one is answerable");
     let not_there = serde_json::to_value(projected(&ws, &card_of(&d), &owner, 2)).expect("json");
-    assert_eq!(not_there["choice"]["action"]["view"]["consequences"], format!("K2 has no workspace named no-such-workspace, so no secret {fake} there; nothing to allow."), "{not_there}");
+    assert_eq!(not_there["choice"]["action"]["view"]["consequences"], format!("{PRODUCT_NAME} has no workspace named no-such-workspace, so no secret {fake} there; nothing to allow."), "{not_there}");
     // A Member can't answer, so a Member isn't told either.
     let member = k2_core::permission::card::Viewer::Login { user: login("vun", Role::Member), role: "member".into() };
     let m = serde_json::to_value(projected(&ws, &fake_card, &member, 2)).expect("json");
@@ -745,7 +746,7 @@ async fn a_use_route_refuses_a_name_it_cant_see_the_same_whether_or_not_it_exist
     let req = crate::permission::walls::Refused { status: 403, method: "POST", path: crate::vault_use_routes::FILE, params: &params, body: None, response: &refusal, workspace_id: "" };
     let p = crate::permission::walls::permission_for(&req).expect("teaches");
     assert_eq!(p["action"], USE_ACTION, "{p}");
-    assert_eq!(p["command"], format!("k2 permission request vault.use as=file for=1h from=server secret={name} --why \"<what you need it for>\""), "{p}");
+    assert_eq!(p["command"], format!("{CLI_NAME} permission request vault.use as=file for=1h from=server secret={name} --why \"<what you need it for>\""), "{p}");
 }
 
 /// A card can't widen what the agent gets by asking: `from` is checked for
@@ -827,7 +828,7 @@ async fn a_persons_allow_grants_for_the_time_asked_and_it_ends() {
     assert_eq!(vw["duration"], "for 2h", "{vw}");
     assert_eq!(
         vw["consequences"],
-        format!("It ends by itself 2h after you allow it. {h} can't read the value: K2 adds it to {h}'s calls. To end it sooner: Settings → Vault.", h = ws.handle),
+        format!("It ends by itself 2h after you allow it. {h} can't read the value: {PRODUCT_NAME} adds it to {h}'s calls. To end it sooner: Settings → Vault.", h = ws.handle),
         "{vw}"
     );
     assert_eq!(vw["proof"], json!({ "kind": "click" }), "fetch is a click: {vw}");
@@ -846,7 +847,7 @@ async fn a_persons_allow_grants_for_the_time_asked_and_it_ends() {
     assert!(v.resolve(&Selector::user(Scope::server(), &name), k2_vault::Use::File, &requester(&ws)).is_err(), "fetch only: it can't read it");
     assert!(fetch_with(&v, &name, &session_of(&other, "other")).is_err(), "only the asking workspace");
     let turn = last_turn(&ws);
-    assert!(turn.contains("approved by owner") && turn.contains(&format!("k2 vault fetch --secret {name} --scope server")), "{turn}");
+    assert!(turn.contains("approved by owner") && turn.contains(&format!("{CLI_NAME} vault fetch --secret {name} --scope server")), "{turn}");
     assert!(!turn.contains(std::str::from_utf8(USE_VALUE).unwrap()), "never the value");
 
     // Once.
@@ -991,7 +992,7 @@ async fn a_readable_delivery_needs_a_confirm_and_stops_at_the_ceiling() {
     let (id, card) = (id_of(&asked), card_of(&asked));
     let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));
     assert_eq!((s.as_str(), &a["action"]["result"]["outcome"]), ("200 OK", &json!("failed")), "{a}");
-    assert_eq!(row(&id).result_message.as_deref(), Some(format!("K2 has no server secret {gone}; nothing to allow.").as_str()));
+    assert_eq!(row(&id).result_message.as_deref(), Some(format!("{PRODUCT_NAME} has no server secret {gone}; nothing to allow.").as_str()));
 }
 
 /// `for=session`: the grant is the asking session's, with an end even so.

@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use super::super::held::tests::{answer_as, apply_as, ask, ask_ok, below_floor, card_of, id_of, last_turn, login, refused_code, row, seed, view, Ws};
 use super::*;
+use k2_core::brand::CLI_NAME;
 use crate::vault::actor::{Channel, VaultCaller};
 
 /// The fake value: never on a card, a turn or an audit line, nor its start.
@@ -142,14 +143,14 @@ async fn the_refusal_names_what_to_ask_for_and_teaches_the_line() {
     assert!(e["error"].get("envName").is_none(), "the default env name is never named: {e}");
     assert!(!e.to_string().contains(&VALUE[..6]), "never the value");
     let p = teach(&e);
-    assert_eq!(p["command"], format!("k2 permission request vault.grant-compute node={} secret={} --why \"<what you need it for>\"", f.node, f.name), "{p}");
+    assert_eq!(p["command"], format!("{CLI_NAME} permission request vault.grant-compute node={} secret={} --why \"<what you need it for>\"", f.node, f.name), "{p}");
     assert_eq!(p["approvers"], "owner", "{p}");
     let e = resp(&found(Some("STAGING_KEY")));
     assert_eq!(e["error"]["envName"], "STAGING_KEY", "{e}");
     let p = teach(&e);
     assert_eq!(
         p["command"],
-        format!("k2 permission request vault.grant-compute envName=STAGING_KEY node={} secret={} --why \"<what you need it for>\"", f.node, f.name),
+        format!("{CLI_NAME} permission request vault.grant-compute envName=STAGING_KEY node={} secret={} --why \"<what you need it for>\"", f.node, f.name),
         "{p}"
     );
 }

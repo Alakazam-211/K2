@@ -236,7 +236,7 @@ fn op_role_moves_its_apps_login_in_place_and_keeps_the_session() {
     );
     let effects = vw["consequences"].as_str().unwrap_or("");
     assert!(effects.contains("so do their open sessions"), "{effects}");
-    assert!(effects.contains(&format!("Put it back with k2 app grant role {} --role {viewer}.", before.id)), "{effects}");
+    assert!(effects.contains(&format!("Put it back with {} app grant role {} --role {viewer}.", k2_core::brand::CLI_NAME, before.id)), "{effects}");
 
     // Below the floor: an Admin; nothing moves.
     let admin = login("alra", Role::Admin);

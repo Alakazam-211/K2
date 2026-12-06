@@ -131,7 +131,7 @@ fn the_card_is_the_owners_admin_tier_and_names_the_node_and_its_state() {
     assert_eq!((s.as_str(), &v["error"]["code"]), ("400 Bad Request", &json!("bad_params")), "{v}");
     assert!(v["error"]["hint"].as_str().unwrap_or("").contains("unknown value nodeId="), "{v}");
     let hint = ask_refused(&ws, ACTION, json!({ "node": "no-such-node" }));
-    assert_eq!(hint, "no compute node 'no-such-node' on this server (k2 compute nodes)");
+    assert_eq!(hint, format!("no compute node 'no-such-node' on this server ({} compute nodes)", k2_core::brand::CLI_NAME));
 
     let v = ask_ok(&ws, ACTION, json!({ "node": name }));
     assert_eq!(row(&id_of(&v)).params, json!({ "node": name, "nodeId": node_id }), "the asked node is pinned beside its name");
@@ -142,7 +142,8 @@ fn the_card_is_the_owners_admin_tier_and_names_the_node_and_its_state() {
     assert_eq!(
         vw["consequences"],
         format!(
-            "Approving removes {name} from this server's compute list: no more jobs are placed on it, for any workspace. Jobs waiting for it or running on it now are stopped and marked cancelled. The machine itself is not wiped. To use it again, the owner adds it back (k2 compute node add) and confirms it on that machine."
+            "Approving removes {name} from this server's compute list: no more jobs are placed on it, for any workspace. Jobs waiting for it or running on it now are stopped and marked cancelled. The machine itself is not wiped. To use it again, the owner adds it back ({} compute node add) and confirms it on that machine.",
+            k2_core::brand::CLI_NAME
         ),
         "{vw}"
     );

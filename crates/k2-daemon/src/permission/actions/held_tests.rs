@@ -688,7 +688,7 @@ fn sources_approve_activates_plain_sources_as_one_batch() {
         assert_eq!(src.approved_spec_hash.as_deref(), Some(spec_hash().as_str()));
     }
     assert_eq!(row(&id).state, RequestState::Approved);
-    assert_eq!(last_turn(&ws), format!("[permission:{id}] approved by {admin}: once, for data source {a}, {b}. K2 starts fetching all 2 now."));
+    assert_eq!(last_turn(&ws), format!("[permission:{id}] approved by {admin}: once, for data source {a}, {b}. {} starts fetching all 2 now.", k2_core::brand::PRODUCT_NAME));
 
     // Asking again about active sources: nothing to ask.
     let (s, v) = ask(&ws, "sources.approve", json!({ "source": a, "spec": spec_arg() }));

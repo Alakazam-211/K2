@@ -184,7 +184,7 @@ async fn t_ro_1_a_hirer_asks_and_an_admin_allow_refreshes_the_hire() {
     assert_eq!(p["action"], ACTION, "{p}");
     assert_eq!(p["approvers"], "owner or admin", "{p}");
     let cmd = p["command"].as_str().expect("command");
-    assert!(cmd.starts_with("k2 permission request chat.refresh-other "), "{cmd}");
+    assert!(cmd.starts_with(&format!("{} permission request chat.refresh-other ", k2_core::brand::CLI_NAME)), "{cmd}");
     assert!(cmd.contains(&format!("target={}", b.handle)) && cmd.contains(&format!("notes={sha}")), "{cmd}");
     assert!(!cmd.contains("mode="), "{cmd}");
 

@@ -134,7 +134,7 @@ fn the_owner_allows_it_from_the_thread_and_the_grant_is_the_effect() {
     assert!(what.contains(&format!("from the role {r}")) && what.contains(&format!("to the role {r2}")), "current → new: {what}");
     let effects = vw["consequences"].as_str().unwrap_or("").to_string();
     assert!(effects.contains("at their next request"), "{effects}");
-    assert!(effects.contains(&format!("k2 app grant role {} --role {r}", g.id)), "undo restores the old role: {effects}");
+    assert!(effects.contains(&format!("{} app grant role {} --role {r}", k2_core::brand::CLI_NAME, g.id)), "undo restores the old role: {effects}");
     let (s, a) = answer_as("owner", &me, &card_of(&asked), json!({ "answer": "Allow" }));
     assert_eq!(s, "200 OK", "{a}");
     let want2 = skin::find_role(&r2).unwrap().expect("role").id;

@@ -67,7 +67,7 @@ fn the_owner_allows_a_coworker_account_once_and_the_grant_is_the_routes_own() {
     assert_eq!(vw["whatChanges"], format!("Give {} its own chat account, as a coworker.", ws.handle), "{vw}");
     let effects = vw["consequences"].as_str().expect("consequences");
     assert!(effects.contains("signs in to chat as itself, an agent"), "{effects}");
-    assert!(effects.contains("k2 app grant rm --id"), "{effects}");
+    assert!(effects.contains(&format!("{} app grant rm --id", k2_core::brand::CLI_NAME)), "{effects}");
 
     // A Member and an Admin are below the route's floor; nothing changes.
     let member = login("cam", Role::Member);

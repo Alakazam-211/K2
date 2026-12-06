@@ -178,7 +178,7 @@ async fn the_agent_asks_with_its_note_and_allow_moves_the_chat_and_closes_the_ca
     assert_eq!((s.as_str(), &again["id"]), ("200 OK", &json!(id)), "{again}");
     let (s, other) = ask(&ws, json!({ "notes": "something else" }));
     assert_eq!((s.as_str(), &other["error"]["code"]), ("409 Conflict", &json!("chat_refresh_already_asked")), "{other}");
-    assert!(other["error"]["hint"].as_str().expect("hint").contains("k2 permission cancel"), "{other}");
+    assert!(other["error"]["hint"].as_str().expect("hint").contains(&format!("{} permission cancel", k2_core::brand::CLI_NAME)), "{other}");
 
     // A Member is below the floor; nothing moves.
     let member = login("crfm", Role::Member);
@@ -246,7 +246,7 @@ async fn from_now_on_refreshes_and_turns_the_switch_on_and_the_card_is_offered_o
     // With the switch on there is nothing to ask: it runs the command itself.
     let (s, v) = ask(&ws, json!({}));
     assert_eq!((s.as_str(), &v["error"]["code"]), ("400 Bad Request", &json!("bad_params")), "{v}");
-    assert!(v["error"]["hint"].as_str().expect("hint").contains("k2 agent refresh"), "{v}");
+    assert!(v["error"]["hint"].as_str().expect("hint").contains(&format!("{} agent refresh", k2_core::brand::CLI_NAME)), "{v}");
 
     end_chat(&ws);
 }

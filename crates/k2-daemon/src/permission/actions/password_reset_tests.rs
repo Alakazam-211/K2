@@ -403,7 +403,7 @@ fn an_admin_resets_app_only_users_and_the_owner_hears_but_box_logins_stay_the_ow
     let notes = k2_core::feedback::list_for_project(k2_core::db::AUDIT_SENTINEL_IDS[0], &k2_core::feedback::ListFilter::Open).expect("notes");
     let note = notes.iter().find(|n| n.title == format!("{admin} (admin) reset {u}'s password")).unwrap_or_else(|| panic!("no owner notice: {notes:?}"));
     let body = note.body.clone().unwrap_or_default();
-    assert!(body.contains("a password K2 made") && !body.contains(&secret), "{body}");
+    assert!(body.contains(&format!("a password {} made", k2_core::brand::PRODUCT_NAME)) && !body.contains(&secret), "{body}");
 
     // A box login (a `host` grant) with an App grant: the owner's alone.
     let boxer = format!("adam{}", uniq());

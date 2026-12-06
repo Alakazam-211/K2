@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 
 use super::super::held::tests::{answer_as, ask_ok, below_floor, card_of, id_of, last_turn, login, row, seed, view, Ws};
 use super::*;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use crate::vault::actor::{Channel, VaultCaller};
 
 const VALUE: &[u8] = b"k2test-server-secret-not-real-3307";
@@ -89,7 +90,7 @@ async fn an_agents_grant_of_a_server_secret_it_cant_see_teaches_the_ask() {
     assert_eq!((e["error"]["secret"].as_str(), e["error"]["as"].as_str()), (Some(name.as_str()), Some("env")), "{e}");
     let hint = e["error"]["hint"].as_str().unwrap();
     assert!(hint.contains("Ask your person (an Owner or Admin) to share it with you: in Settings → Vault, Share on"), "cards off: {hint}");
-    assert!(hint.contains(&format!("k2 vault grant {name} --scope server --to ws:{} --as env", ws.handle)), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} vault grant {name} --scope server --to ws:{} --as env", ws.handle)), "{hint}");
     assert!(!e.to_string().contains("k2test-server-secret"), "never the value");
     // A name that doesn't exist gets the same answer (V20).
     let (s2, e2) = agent_grant(&v, &ws, &ghost, Some("env"));
@@ -104,10 +105,10 @@ async fn an_agents_grant_of_a_server_secret_it_cant_see_teaches_the_ask() {
     let params = HashMap::new();
     let req = crate::permission::walls::Refused { status: 403, method: "POST", path: ROUTE, params: &params, body: None, response: &e, workspace_id: "" };
     let p = crate::permission::walls::permission_for(&req).expect("teaches");
-    assert_eq!(p["command"], format!("k2 permission request vault.grant-server as=env secret={name} --why \"<what you need it for>\""), "{p}");
+    assert_eq!(p["command"], format!("{CLI_NAME} permission request vault.grant-server as=env secret={name} --why \"<what you need it for>\""), "{p}");
     let req = crate::permission::walls::Refused { response: &e3, ..req };
     let p = crate::permission::walls::permission_for(&req).expect("teaches");
-    assert_eq!(p["command"], format!("k2 permission request vault.grant-server secret={name} --why \"<what you need it for>\""), "{p}");
+    assert_eq!(p["command"], format!("{CLI_NAME} permission request vault.grant-server secret={name} --why \"<what you need it for>\""), "{p}");
 
     // The ask is accepted for either name, and its card says the same (two
     // workspaces, so the second ask isn't batched onto the first card).
@@ -121,7 +122,7 @@ async fn an_agents_grant_of_a_server_secret_it_cant_see_teaches_the_ask() {
         vb["consequences"].as_str().unwrap().replace(&ghost, "X").replace(&ws2.handle, "W")
     );
     // Only someone who can answer is told a name isn't there.
-    assert_eq!(missing(ACTION, &id_of(&b)), Some(format!("K2 has no server secret {ghost}; nothing to allow.")));
+    assert_eq!(missing(ACTION, &id_of(&b)), Some(format!("{PRODUCT_NAME} has no server secret {ghost}; nothing to allow.")));
     assert_eq!(missing(ACTION, &id_of(&a)), None);
 }
 
@@ -164,7 +165,7 @@ async fn the_owner_allows_it_with_the_confirm_and_the_grant_route_runs_as_the_ow
     assert_eq!((g.delivery, g.granted_by.as_str(), g.expires_at.as_deref()), (Delivery::Env, "owner", None), "the route ran as the owner, with no end");
     let turn = last_turn(&ws);
     assert!(turn.contains("approved by owner") && turn.contains(&format!("You can use {name} (server) as env until someone removes it")), "{turn}");
-    assert!(turn.contains("reaches new sessions only") && turn.contains("k2 agent refresh"), "{turn}");
+    assert!(turn.contains("reaches new sessions only") && turn.contains(&format!("{CLI_NAME} agent refresh")), "{turn}");
     assert!(!turn.contains("once,"), "a share that stays never reads as once: {turn}");
     assert!(!turn.contains("k2test-server-secret"), "never the value");
     // The agent sees it now.

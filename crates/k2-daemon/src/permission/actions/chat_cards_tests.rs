@@ -118,14 +118,15 @@ fn the_owner_turns_the_key_on_from_the_card_and_an_admin_past_the_ceiling_leaves
     assert_eq!(
         vw["whatChanges"],
         format!(
-            "Give {}'s App {name} a chat key, so K2 signs chat passes for its users: people may read chat, post and join calls, up to level admin, up to 500 people at once, uploads on.",
-            ws.handle
+            "Give {}'s App {name} a chat key, so {} signs chat passes for its users: people may read chat, post and join calls, up to level admin, up to 500 people at once, uploads on.",
+            ws.handle,
+            k2_core::brand::PRODUCT_NAME
         ),
         "{vw}"
     );
     let cons = vw["consequences"].as_str().unwrap();
     assert!(cons.contains("Only the server's owner can allow this one"), "level admin is the owner's: {cons}");
-    assert!(cons.contains(&format!("k2 app grant {name} --kind chat-key --revoke")), "{cons}");
+    assert!(cons.contains(&format!("{} app grant {name} --kind chat-key --revoke", k2_core::brand::CLI_NAME)), "{cons}");
     assert_eq!(vw["proof"]["kind"], json!("click"), "a click card since 0.47.0: {vw}");
     assert_eq!(vw["grant"], "one-time");
     // The sheet's words come from the stored values.
@@ -178,7 +179,7 @@ fn the_owner_switches_its_apps_space_to_app_governed_from_the_card() {
     assert!(msg.contains("isn't a Space bound to"), "{msg}");
     // No chat key yet: an App governs only with one; the hint says how to ask.
     let msg = ask_refused(&ws, GOV_ACTION, json!({ "app": name, "space": space, "to": "app" }));
-    assert!(msg.contains(&format!("k2 permission request apps.chat-key app={name}")), "{msg}");
+    assert!(msg.contains(&format!("{} permission request apps.chat-key app={name}", k2_core::brand::CLI_NAME)), "{msg}");
     // Back to Sew when it already is: nothing to do.
     let (s, v) = ask(&ws, GOV_ACTION, json!({ "app": name, "space": space, "to": "sew" }));
     assert_eq!((s.as_str(), &v["status"]), ("200 OK", &json!("already_done")), "{v}");

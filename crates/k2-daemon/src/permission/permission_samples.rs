@@ -1067,6 +1067,42 @@ fn garden_samples(out: &mut Out) {
     }
 }
 
+/// The samples are brand k2's phone contract: a card's words as brand k2
+/// writes them. Another brand's build says its own product and command
+/// name there (`PRODUCT_NAME`, `CLI_NAME`); this puts brand k2's back, as
+/// whole words only (never inside a longer word, a path, a host or an
+/// identifier: `k5-cli`, `~/.k5`, `k5.dev`, `K5_…`), so everything else
+/// still compares byte for byte. Brand k2: the text itself.
+fn in_k2_words(text: &str) -> String {
+    use k2_core::brand::brand_text::{SOURCE_NAME, SOURCE_PRODUCT};
+    use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
+    fn put_back(t: &str, from: &str, to: &str) -> String {
+        let mut out = String::with_capacity(t.len());
+        let mut last = 0;
+        for (i, _) in t.match_indices(from) {
+            let before = t[..i].chars().next_back();
+            let mut after = t[i + from.len()..].chars();
+            let ends = match after.next() {
+                None => true,
+                // A period ends it (`K5.`); a name goes on after one (`k5.dev`).
+                Some('.') => !after.next().is_some_and(char::is_alphanumeric),
+                Some(c) => !(c.is_alphanumeric() || "_-/~".contains(c)),
+            };
+            if ends && !before.is_some_and(|c| c.is_alphanumeric() || "_-./~$".contains(c)) {
+                out.push_str(&t[last..i]);
+                out.push_str(to);
+                last = i + from.len();
+            }
+        }
+        out.push_str(&t[last..]);
+        out
+    }
+    if CLI_NAME == SOURCE_NAME && PRODUCT_NAME == SOURCE_PRODUCT {
+        return text.to_string();
+    }
+    put_back(&put_back(text, PRODUCT_NAME, SOURCE_PRODUCT), CLI_NAME, SOURCE_NAME)
+}
+
 /// Every sample, as file name → pretty JSON (with a trailing newline).
 fn generate() -> BTreeMap<String, String> {
     let _home = crate::test_support::TempHome::new();
@@ -1089,7 +1125,7 @@ fn generate() -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
     let mut index = Vec::new();
     for (name, s) in &out.files {
-        let text = format!("{}\n", serde_json::to_string_pretty(&s.body).expect("pretty JSON"));
+        let text = in_k2_words(&format!("{}\n", serde_json::to_string_pretty(&s.body).expect("pretty JSON")));
         for n in names_in(&s.body) {
             assert!(cast.contains(&n.as_str()), "{name}: approvers.names has {n}, outside the sample cast (another test wrote a login into this HOME?)");
         }

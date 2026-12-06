@@ -208,7 +208,7 @@ async fn a_request_with_a_pairing_code_is_alone_never_shows_the_code_and_allow_n
     // The headline says what accepting does; the code step is the card's
     // own button. The words name who to compare codes with.
     assert!(!vw["whatChanges"].as_str().unwrap().contains("Allow opens"), "{vw}");
-    assert!(vw["consequences"].as_str().unwrap().contains("First you and Dana compare 6-digit codes in K2\u{2019}s own form"), "{vw}");
+    assert!(vw["consequences"].as_str().unwrap().contains(&format!("First you and Dana compare 6-digit codes in {}\u{2019}s own form", k2_core::brand::PRODUCT_NAME)), "{vw}");
     // Allow without the code (K2's form on the card types it first): refused
     // before anything is decided, and the card stays open.
     let (s, a) = answer_as("owner", &ws, &card, json!({ "answer": "Allow" }));

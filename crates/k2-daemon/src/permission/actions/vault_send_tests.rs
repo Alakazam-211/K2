@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 
 use super::super::held::tests::{answer_as, ask, ask_ok, below_floor, card_of, id_of, last_turn, login, row, seed, view, Ws};
 use super::*;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use crate::federation_vault::tests::{other_vault, send, spawn_stub, Seen};
 use crate::vault::actor::{Channel, VaultCaller};
 
@@ -183,7 +184,7 @@ async fn a_held_send_names_the_secret_and_how_to_get_a_yes_and_other_sends_are_u
     assert!(hint.starts_with("a person gave GEO_DB, so it goes to another server only when a person on this server says so."), "{hint}");
     assert!(hint.contains("Ask your person (an Owner or Admin)"), "{hint}");
     assert!(hint.contains(&format!("Settings → Workspaces / Agents → {} → Permissions → Secrets it may send to other servers", ws.handle)), "{hint}");
-    assert!(hint.contains(&format!("k2 vault send GEO_DB --scope ws:{} --to bob::heldbox", ws.handle)), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} vault send GEO_DB --scope ws:{} --to bob::heldbox", ws.handle)), "{hint}");
     assert!(j.get("permission").is_none(), "cards off: no closing line here");
     assert!(!raw.contains(&value_of("GEO_DB")));
     assert_eq!(sent_count(&fx), 0, "nothing left this server");
@@ -194,7 +195,7 @@ async fn a_held_send_names_the_secret_and_how_to_get_a_yes_and_other_sends_are_u
     let p = crate::permission::walls::permission_for(&req).expect("teaches");
     assert_eq!(p["action"], ACTION, "{p}");
     assert_eq!(p["approvers"], "owner or admin", "{p}");
-    assert_eq!(p["command"], "k2 permission request vault.send note='for the import' secret=GEO_DB to=bob::heldbox --why \"<what you need it for>\"", "{p}");
+    assert_eq!(p["command"], format!("{CLI_NAME} permission request vault.send note='for the import' secret=GEO_DB to=bob::heldbox --why \"<what you need it for>\""), "{p}");
 
     // A person's own send: the confirm, then sent, as before.
     let (v, o, h) = (fx.v.clone(), owner(), ws.handle.clone());
@@ -291,7 +292,7 @@ async fn the_owner_sends_them_from_one_card_with_the_confirm_and_is_logged_as_th
         assert!(lines.iter().any(|(u, o)| u == "owner" && o.starts_with(&format!("ok send {name} to bob::"))), "{name}: {lines:?}");
     }
     let turn = last_turn(&ws);
-    assert!(turn.contains("approved by owner") && turn.contains("K2 sent GEO_A and GEO_B to bob::heldbox as the owner"), "{turn}");
+    assert!(turn.contains("approved by owner") && turn.contains(&format!("{PRODUCT_NAME} sent GEO_A and GEO_B to bob::heldbox as the owner")), "{turn}");
     assert!(turn.contains("Don't send them again"), "{turn}");
     assert!(fx.v.send_allow(Some(&ws.id)).unwrap().is_empty(), "Allow is once: no standing grant");
 

@@ -10,6 +10,12 @@ use super::super::held::tests::{answer_as, apply_as, ask, ask_ok, below_floor, c
 use super::super::{Answerer, Applied};
 use super::*;
 
+/// The feature's words as brand k2 writes them, in this build's product
+/// name (`CI on K2 Compute` is `concat!("CI on ", product_name!(), …)`).
+fn ours(k2_words: &str) -> String {
+    k2_words.replace("K2", k2_core::brand::PRODUCT_NAME)
+}
+
 /// The whole stored settings, as the route echoes them (camelCase).
 fn settings_json() -> Value {
     serde_json::to_value(k2_core::app_settings::load()).expect("settings serialize")
@@ -32,14 +38,14 @@ fn the_specs_are_the_owners_both_ways_with_a_twin() {
         k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
         // `ciPreview` is in settings_routes::OWNER_ONLY_KEYS: the Owner, never wider.
         assert_eq!((r.spec.floor, r.spec.proof, r.spec.grant, r.spec.direction), (Floor::Owner, Proof::Click, Grant::Standing, dir), "{id}");
-        assert_eq!(r.spec.words.setting, "CI on K2 Compute (preview)", "{id}");
+        assert_eq!(r.spec.words.setting, ours("CI on K2 Compute (preview)"), "{id}");
         assert_eq!(r.spec.settings.page, "compute", "{id}");
     }
     assert_eq!(CI_PREVIEW.undo, Undo::Twin { action: ACTION_OFF });
     assert_eq!((CI_PREVIEW_OFF.undo, CI_PREVIEW_OFF.coverage, CI_PREVIEW_OFF.walls.len()), (Undo::None, WallCoverage::None, 0));
     assert_eq!(
         CI_PREVIEW.words.what_changes,
-        "Turn on CI on K2 Compute: K2 checks every pushed commit on your compute machines"
+        ours("Turn on CI on K2 Compute: K2 checks every pushed commit on your compute machines")
     );
     assert!(CI_PREVIEW.words.consequences.contains("other jobs may wait longer"), "{}", CI_PREVIEW.words.consequences);
     // The other door: the settings route itself refuses Admins and Members.
@@ -64,8 +70,8 @@ fn the_owner_allows_it_and_exactly_ci_preview_turns_on() {
     let asked = ask_ok(&ws, ACTION, json!({}));
     let card = card_of(&asked);
     let vw = view(&ws, &card);
-    assert_eq!(vw["setting"], "CI on K2 Compute (preview)", "{vw}");
-    assert_eq!(vw["whatChanges"], "Turn on CI on K2 Compute: K2 checks every pushed commit on your compute machines.", "{vw}");
+    assert_eq!(vw["setting"], ours("CI on K2 Compute (preview)"), "{vw}");
+    assert_eq!(vw["whatChanges"], ours("Turn on CI on K2 Compute: K2 checks every pushed commit on your compute machines."), "{vw}");
     assert!(vw["consequences"].as_str().unwrap_or("").contains(&format!("not only {}", ws.handle)), "{vw}");
 
     // A Member can't approve it; an Admin can't either (the key's floor).
@@ -102,7 +108,7 @@ fn the_off_twin_turns_it_off_for_the_owner_only() {
     let before = settings_json();
     let asked = ask_ok(&ws, ACTION_OFF, json!({}));
     let card = card_of(&asked);
-    assert_eq!(view(&ws, &card)["whatChanges"], "Turn off CI on K2 Compute on this server.");
+    assert_eq!(view(&ws, &card)["whatChanges"], ours("Turn off CI on K2 Compute on this server."));
     let admin = login("cipoa", Role::Admin);
     below_floor(answer_as(&admin, &ws, &card, json!({ "answer": "Allow" })), "owner");
     assert!(k2_core::app_settings::load().ci_preview, "an Admin turned nothing off");
@@ -136,7 +142,7 @@ fn apply_runs_as_the_clickers_current_role() {
 
     let owner = login("cipro", Role::Owner);
     match apply_as(&id, &Answerer::Login { user: owner, role: "owner".into() }, None) {
-        Applied::Done { message } => assert!(message.starts_with("CI on K2 Compute is on for this server"), "{message}"),
+        Applied::Done { message } => assert!(message.starts_with(&ours("CI on K2 Compute is on for this server")), "{message}"),
         other => panic!("an Owner login applies it: {other:?}"),
     }
     assert!(k2_core::app_settings::load().ci_preview);

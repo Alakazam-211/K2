@@ -16,6 +16,7 @@ use serde_json::{json, Value};
 
 use super::super::held::tests::{answer_as, ask, ask_ok, below_floor, card_of, last_turn, login, row, seed, view, Ws};
 use super::*;
+use k2_core::brand::CLI_NAME;
 
 /// The value these tests hand over; it must never surface.
 const VALUE: &[u8] = b"k2test-incoming-card-not-real-5521";
@@ -112,7 +113,7 @@ fn the_card_is_registered_admin_click_one_time_and_k2_presented() {
     assert!(r.spec.params[0].required && !r.spec.params[1].required && !r.spec.params[2].required);
     assert!(crate::routes::route_policy::lookup(ROUTE).and_then(|x| x.post).is_some(), "{ROUTE} has a POST row");
     assert!(crate::permission::present::find_not_cardable(ACTION).is_none(), "no longer 'can't be requested'");
-    assert_eq!(ask_line("hd_1"), "k2 permission request vault.incoming.accept id=hd_1 --why \"<what you need it for>\"");
+    assert_eq!(ask_line("hd_1"), format!("{CLI_NAME} permission request vault.incoming.accept id=hd_1 --why \"<what you need it for>\""));
     assert_eq!(ask_tail("hd_1"), "permission request vault.incoming.accept id=hd_1 --why \"<what you need it for>\"");
 }
 
@@ -229,7 +230,7 @@ async fn an_agent_asks_for_its_own_pending_deliveries_only() {
     for (who, wid) in [(&other, id.as_str()), (&ws, "hd_00000000000000000000000000000000")] {
         let (s, e) = ask(who, ACTION, json!({ "id": wid }));
         assert_eq!((s.as_str(), &e["error"]["code"]), ("400 Bad Request", &json!("bad_params")), "{e}");
-        assert_eq!(e["error"]["hint"], format!("{} has no pending delivery {wid} (k2 vault incoming lists them)", who.handle), "{e}");
+        assert_eq!(e["error"]["hint"], format!("{} has no pending delivery {wid} ({CLI_NAME} vault incoming lists them)", who.handle), "{e}");
     }
     // Its own, the same values: K2's card is the one waiting.
     let (s, a) = ask(&ws, ACTION, json!({ "id": id }));

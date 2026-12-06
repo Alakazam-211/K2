@@ -1946,6 +1946,18 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    /// An Ask line as brand k2 writes it (`k2 permission request …`), in
+    /// this build's command name: the lines below are written in brand
+    /// k2's words. Another brand's copy is leaked so each stays the
+    /// `&'static str` its comparison takes (tests only, a few lines).
+    fn ours(k2_line: &'static str) -> &'static str {
+        let rest = k2_line.strip_prefix("k2 ").unwrap_or_else(|| panic!("not a k2 command line: {k2_line}"));
+        if CLI_NAME == "k2" {
+            return k2_line;
+        }
+        Box::leak(format!("{CLI_NAME} {rest}").into_boxed_str())
+    }
+
     fn req<'a>(
         status: u16,
         method: &'a str,
@@ -2170,7 +2182,7 @@ mod tests {
         for (status, m, path, q, body, resp, want) in cases {
             let p = teach_of(status, m, path, &q, body, resp).unwrap_or_else(|| panic!("{path}: no permission"));
             assert_eq!(action_of(&p), want, "{m} {path}: {p}");
-            assert!(p["command"].as_str().unwrap().starts_with(&format!("k2 permission request {want}")), "{p}");
+            assert!(p["command"].as_str().unwrap().starts_with(&format!("{CLI_NAME} permission request {want}")), "{p}");
             asked.push(want);
         }
         // Every walled v1 action is reachable from some captured refusal,
@@ -2195,13 +2207,13 @@ mod tests {
     fn a_compute_secret_refusal_names_the_grant_compute_card() {
         let at = |path: &str, resp: Value| teach_of(403, "POST", path, &[], Some(json!({"secrets":[{"name":"GH_TOKEN"}]})), resp);
         let p = at("/cli/compute/run", json!({"error":{"code":"secret_not_granted","hint":"x","secret":"GH_TOKEN","node":"rig4"}})).expect("taught");
-        assert_eq!(p["command"], "k2 permission request vault.grant-compute node=rig4 secret=GH_TOKEN --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request vault.grant-compute node=rig4 secret=GH_TOKEN --why \"<what you need it for>\""), "{p}");
         assert_eq!(p["approvers"], "owner", "{p}");
         let p = at("/cli/compute/run", json!({"error":{"code":"secret_not_granted","hint":"x","secret":"k2v://server/NPM","node":"rig4","envName":"NPM_TOKEN"}}))
             .expect("taught");
         assert_eq!(
             p["command"],
-            "k2 permission request vault.grant-compute envName=NPM_TOKEN node=rig4 secret=k2v://server/NPM --why \"<what you need it for>\"",
+            ours("k2 permission request vault.grant-compute envName=NPM_TOKEN node=rig4 secret=k2v://server/NPM --why \"<what you need it for>\""),
             "{p}"
         );
         // A retry of a job whose grant went away asks the same way.
@@ -2222,13 +2234,13 @@ mod tests {
         let level = json!({"ok":false,"code":"recording_level_needs_owner","hint":"x","error":{"code":"recording_level_needs_owner","hint":"x"}});
         for l in ["none", "moderator", "member"] {
             let (c, who) = cmd("/cli/voice/recording/settings", json!({ "startLevel": l }), level.clone()).expect("a card");
-            assert_eq!(c, format!("k2 permission request voice.recording-start-level level={l} --why \"<what you need it for>\""));
+            assert_eq!(c, format!("{CLI_NAME} permission request voice.recording-start-level level={l} --why \"<what you need it for>\""));
             assert_eq!(who, json!("owner or admin"));
         }
         let person = json!({"ok":false,"error":{"code":"person_only","hint":"x"}});
         for (b, v) in [(true, "on"), (false, "off")] {
             let (c, _) = cmd("/cli/sew/recording/policy", json!({"changes": {"recording.dm_enabled": b}}), person.clone()).expect("a card");
-            assert_eq!(c, format!("k2 permission request voice.recording-dm dm={v} --why \"<what you need it for>\""));
+            assert_eq!(c, format!("{CLI_NAME} permission request voice.recording-dm dm={v} --why \"<what you need it for>\""));
         }
         // The shared refusal of a K5 room change stays no card of these.
         let shared = json!({"ok":false,"code":"owner_or_admin_only","hint":"x","error":{"code":"owner_or_admin_only","hint":"x"}});
@@ -2247,19 +2259,19 @@ mod tests {
         let asked = json!({"ok":true,"asked":true,"card":"c1"});
         assert_eq!(
             cmd(200, "/cli/postal/invite", json!({"to":"ops::beta.postal.bot","why":"to review PRs"}), asked.clone()).as_deref(),
-            Some("k2 permission request postal.invite note='to review PRs' to=ops::beta.postal.bot --why \"<what you need it for>\"")
+            Some(ours("k2 permission request postal.invite note='to review PRs' to=ops::beta.postal.bot --why \"<what you need it for>\""))
         );
         assert_eq!(
             cmd(200, "/cli/postal/claim", json!({"address":"scout::initech.postal.bot"}), asked.clone()).as_deref(),
-            Some("k2 permission request postal.claim address=scout::initech.postal.bot --why \"<what you need it for>\"")
+            Some(ours("k2 permission request postal.claim address=scout::initech.postal.bot --why \"<what you need it for>\""))
         );
         assert_eq!(
             cmd(200, "/cli/postal/decide", json!({"id":"f-1","decision":"accept"}), asked.clone()).as_deref(),
-            Some("k2 permission request postal.pair.accept id=f-1 --why \"<what you need it for>\"")
+            Some(ours("k2 permission request postal.pair.accept id=f-1 --why \"<what you need it for>\""))
         );
         assert_eq!(
             cmd(200, "/cli/postal/enable", json!({}), asked.clone()).as_deref(),
-            Some("k2 permission request postal.enable --why \"<what you need it for>\"")
+            Some(ours("k2 permission request postal.enable --why \"<what you need it for>\""))
         );
         let off = json!({"ok":false,"state":"off","error":{"code":"postal_off","hint":"x"}});
         let p = teach_of(403, "POST", "/cli/postal/claim", &[], Some(json!({"address":"scout::initech.postal.bot"})), off).unwrap();
@@ -2298,7 +2310,7 @@ mod tests {
             let file_arg = if op == "list" { String::new() } else { format!("path='{file}' ") };
             assert_eq!(
                 p["command"].as_str().expect("command"),
-                format!("k2 permission request {want} {file_arg}target=companion --why \"<what you need it for>\""),
+                format!("{CLI_NAME} permission request {want} {file_arg}target=companion --why \"<what you need it for>\""),
                 "{path}: {p}"
             );
         }
@@ -2346,23 +2358,23 @@ mod tests {
         .unwrap();
         assert_eq!(p["params"], json!({"request":"w_7f"}));
         assert_eq!(p["approvers"], "owner or admin", "an Owner or Admin approves (0.46.13)");
-        assert_eq!(p["command"], "k2 permission request apps.approve request=w_7f --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request apps.approve request=w_7f --why \"<what you need it for>\""));
 
         let p = teach_of(403, "POST", "/cli/connections", &[("action", "add"), ("target", "pog-sales")], None, json!({"error":{"code":"agents_create_connections_disabled"}})).unwrap();
-        assert_eq!(p["command"], "k2 permission request connections.add to=pog-sales --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request connections.add to=pog-sales --why \"<what you need it for>\""));
         assert_eq!(p["approvers"], "owner or admin");
 
         let p = teach_of(403, "POST", "/cli/db/create", &[], None, json!({"error":{"code":"forbidden"}})).unwrap();
-        assert_eq!(p["command"], "k2 permission request db.agent-access level=write --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request db.agent-access level=write --why \"<what you need it for>\""));
 
         // A value K2 can't find stays a placeholder the agent fills in.
         let p = teach_of(403, "POST", "/cli/sources/approve", &[], None, json!({"error":{"code":"person_only"}})).unwrap();
         assert_eq!(p["params"], json!({"source": null, "spec": null}));
-        assert_eq!(p["command"], "k2 permission request sources.approve source=<source> spec=<spec> --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request sources.approve source=<source> spec=<spec> --why \"<what you need it for>\""));
 
         // Odd characters are single-quoted.
         let p = teach_of(403, "POST", "/cli/workspace/msg", &[("workspace", "a b'c")], None, json!({"error":{"code":"not_connected"}})).unwrap();
-        assert_eq!(p["command"], "k2 permission request connections.add to='a b'\\''c' --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request connections.add to='a b'\\''c' --why \"<what you need it for>\""));
 
         // 0.46.6: the harness comes from the refusal (normalized), not the
         // agent's spelling in the request.
@@ -2375,7 +2387,7 @@ mod tests {
             json!({"error":{"code":"harness_needs_person","harness":"claude"}}),
         )
         .unwrap();
-        assert_eq!(p["command"], "k2 permission request agent.harness-switch harness=claude --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request agent.harness-switch harness=claude --why \"<what you need it for>\""));
         assert_eq!(p["approvers"], "owner or admin");
     }
 
@@ -2402,7 +2414,7 @@ mod tests {
         assert_eq!(p["approvers"], "owner or admin");
         let cmd = p["command"].as_str().unwrap();
         assert!(
-            cmd.starts_with("k2 permission request heartbeat.pause-other ")
+            cmd.starts_with(ours("k2 permission request heartbeat.pause-other "))
                 && cmd.contains(" target=companion")
                 && cmd.contains(" heartbeat=triage")
                 && cmd.ends_with(" --why \"<what you need it for>\""),
@@ -2428,7 +2440,7 @@ mod tests {
         assert_eq!(p["params"], json!({"user":"adam","app":"agents.acme","mode":"link"}), "{p}");
         assert_eq!(p["approvers"], super::super::actions::password_reset::FLOOR.label());
         let cmd = p["command"].as_str().unwrap();
-        assert!(cmd.starts_with("k2 permission request apps.user-password-reset ") && cmd.contains(" user=adam") && cmd.contains(" app=agents.acme") && cmd.contains(" mode=link"), "{cmd}");
+        assert!(cmd.starts_with(ours("k2 permission request apps.user-password-reset ")) && cmd.contains(" user=adam") && cmd.contains(" app=agents.acme") && cmd.contains(" mode=link"), "{cmd}");
         let p = teach_of(403, "POST", "/cli/skin/users/reset-link", &[], Some(json!({"username":"adam","to":"adam@example.test"})), owner_only()).unwrap();
         assert_eq!(p["params"]["mode"], "email", "{p}");
         assert!(p["params"].get("app").is_none(), "no App named: K2 picks it, so no placeholder: {p}");
@@ -2479,7 +2491,7 @@ mod tests {
         assert_eq!(p["params"], json!({"sidecar": "fix", "tip": tip}), "{p}");
         assert_eq!(p["approvers"], "owner or admin");
         let cmd = p["command"].as_str().unwrap();
-        assert!(cmd.starts_with("k2 permission request git.land ") && cmd.contains(" sidecar=fix"), "{cmd}");
+        assert!(cmd.starts_with(ours("k2 permission request git.land ")) && cmd.contains(" sidecar=fix"), "{cmd}");
         let p = teach_of(
             403,
             "POST",
@@ -2510,9 +2522,9 @@ mod tests {
         assert_eq!(action_of(&p), "apps.chat-key", "{p}");
         assert_eq!(p["params"], json!({"app":"jobs","level":"admin","caps":"chat:read,voice:join"}), "{p}");
         assert_eq!(p["approvers"], "owner or admin");
-        assert_eq!(p["command"], "k2 permission request apps.chat-key app=jobs caps=chat:read,voice:join level=admin --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request apps.chat-key app=jobs caps=chat:read,voice:join level=admin --why \"<what you need it for>\""));
         let p = teach_of(403, "POST", "/cli/app/chat-key", &[], Some(json!({"app":"jobs"})), json!({"error":{"code":"owner_only","app":"jobs"}})).unwrap();
-        assert_eq!(p["command"], "k2 permission request apps.chat-key app=jobs --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request apps.chat-key app=jobs --why \"<what you need it for>\""));
         for (path, resp) in [
             ("/cli/app/chat-key", json!({"error":{"code":"owner_only","hint":"x"}})),
             ("/cli/app/chat-key/revoke", json!({"error":{"code":"owner_only","hint":"x"}})),
@@ -2535,9 +2547,9 @@ mod tests {
             json!({ "error": e })
         };
         for (extra, want) in [
-            (json!({"add":"rig13,rig14"}), "k2 permission request compute.allow-nodes-for add=rig13,rig14 target=k2-engine --why \"<what you need it for>\""),
-            (json!({"remove":"rig2"}), "k2 permission request compute.allow-nodes-for remove=rig2 target=k2-engine --why \"<what you need it for>\""),
-            (json!({"clear":"true"}), "k2 permission request compute.allow-nodes-for clear=true target=k2-engine --why \"<what you need it for>\""),
+            (json!({"add":"rig13,rig14"}), ours("k2 permission request compute.allow-nodes-for add=rig13,rig14 target=k2-engine --why \"<what you need it for>\"")),
+            (json!({"remove":"rig2"}), ours("k2 permission request compute.allow-nodes-for remove=rig2 target=k2-engine --why \"<what you need it for>\"")),
+            (json!({"clear":"true"}), ours("k2 permission request compute.allow-nodes-for clear=true target=k2-engine --why \"<what you need it for>\"")),
         ] {
             let p = teach_of(403, "POST", "/cli/compute/allow-nodes/set", &[], Some(json!({"workspace":"k2-engine"})), refusal(extra.clone())).unwrap();
             assert_eq!(action_of(&p), "compute.allow-nodes-for", "{extra}: {p}");
@@ -2562,16 +2574,16 @@ mod tests {
             let p = teach_of(403, "POST", path, &[], Some(body), off.clone()).unwrap();
             assert_eq!(action_of(&p), "compute.allow-nodes", "{path}: {p}");
             assert_eq!(p["approvers"], "owner or admin");
-            assert_eq!(p["command"], "k2 permission request compute.allow-nodes nodes=rig2-mac --why \"<what you need it for>\"", "{path}");
+            assert_eq!(p["command"], ours("k2 permission request compute.allow-nodes nodes=rig2-mac --why \"<what you need it for>\""), "{path}");
         }
         let add = json!({"error":{"code":"allow_nodes_needs_person","hint":"x","workspace":"k2","nodes":"rig2-mac,rig3-mac"}});
         let p = teach_of(403, "POST", "/cli/compute/allow-nodes/set", &[], Some(json!({"add":["rig2-mac","rig3-mac"]})), add).unwrap();
         assert_eq!(action_of(&p), "compute.allow-nodes", "{p}");
-        assert_eq!(p["command"], "k2 permission request compute.allow-nodes nodes=rig2-mac,rig3-mac --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request compute.allow-nodes nodes=rig2-mac,rig3-mac --why \"<what you need it for>\""));
         let clear = json!({"error":{"code":"allow_nodes_needs_person","hint":"x","workspace":"k2","clear":true}});
         let p = teach_of(403, "POST", "/cli/compute/allow-nodes/set", &[], Some(json!({"clear":true})), clear).unwrap();
         assert_eq!(action_of(&p), "compute.allow-nodes-clear", "{p}");
-        assert_eq!(p["command"], "k2 permission request compute.allow-nodes-clear --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request compute.allow-nodes-clear --why \"<what you need it for>\""));
     }
 
     /// 0.46.20: an agent's `k2 compute node remove <node>` ends with this
@@ -2584,10 +2596,10 @@ mod tests {
         assert_eq!(action_of(&p), "compute.node.remove", "{p}");
         assert_eq!(p["approvers"], "owner", "the owner alone, as the route: {p}");
         assert_eq!(p["params"], json!({"node":"k2n4"}), "{p}");
-        assert_eq!(p["command"], "k2 permission request compute.node.remove node=k2n4 --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request compute.node.remove node=k2n4 --why \"<what you need it for>\""), "{p}");
         // No node in the body: still this card, the node left to fill in.
         let p = teach_of(403, "POST", "/cli/compute/nodes/remove", &[], Some(json!({})), refused.clone()).unwrap();
-        assert_eq!(p["command"], "k2 permission request compute.node.remove node=<node> --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request compute.node.remove node=<node> --why \"<what you need it for>\""), "{p}");
         // Retire and the other owner_only node routes keep theirs.
         let p = teach_of(403, "POST", "/cli/compute/nodes/retire", &[], Some(json!({"node":"k2n4"})), refused.clone()).unwrap();
         assert_eq!(action_of(&p), "compute.manage", "{p}");
@@ -2607,11 +2619,11 @@ mod tests {
             assert_eq!(action_of(&p), "compute.node.pinned-only", "{p}");
             assert_eq!(p["approvers"], "owner or admin", "{p}");
             assert_eq!(p["params"], json!({"node":"rig4","on":word}), "{p}");
-            assert_eq!(p["command"], format!("k2 permission request compute.node.pinned-only node=rig4 on={word} --why \"<what you need it for>\""), "{p}");
+            assert_eq!(p["command"], format!("{CLI_NAME} permission request compute.node.pinned-only node=rig4 on={word} --why \"<what you need it for>\""), "{p}");
         }
         // No `on` in the body: still this card, the mode left to fill in.
         let p = teach_of(403, "POST", "/cli/compute/nodes/pinned-only", &[], Some(json!({"node":"rig4"})), refused.clone()).unwrap();
-        assert_eq!(p["command"], "k2 permission request compute.node.pinned-only node=rig4 on=<on> --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request compute.node.pinned-only node=rig4 on=<on> --why \"<what you need it for>\""), "{p}");
         // A GET, or another route's owner_only, is not this card.
         let p = teach_of(403, "POST", "/cli/compute/nodes/pause", &[], Some(json!({"node":"rig4","on":true})), refused.clone()).unwrap();
         assert_eq!(action_of(&p), "compute.manage", "{p}");
@@ -2629,7 +2641,7 @@ mod tests {
         let p = teach_of(403, "POST", "/cli/compute/git-access/grant", &[], Some(json!({"github":"acme/app,acme/lib"})), body).unwrap();
         assert_eq!(action_of(&p), "compute.git-access", "{p}");
         assert_eq!(p["approvers"], "owner or admin");
-        assert_eq!(p["command"], "k2 permission request compute.git-access repos=acme/app,acme/lib --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request compute.git-access repos=acme/app,acme/lib --why \"<what you need it for>\""));
     }
 
     /// 0.46.10: with no GitHub credential the grant teaches the setup card
@@ -2639,7 +2651,7 @@ mod tests {
     /// set a credential.
     #[test]
     fn no_credential_teaches_the_setup_card() {
-        let setup = "k2 permission request compute.git-access-setup --why \"<what you need it for>\"";
+        let setup = ours("k2 permission request compute.git-access-setup --why \"<what you need it for>\"");
         let body = json!({"error":{"code":"git_access_needs_setup","hint":"x","workspace":"k2","repos":"acme/app"}});
         let p = teach_of(403, "POST", "/cli/compute/git-access/grant", &[], Some(json!({"github":"acme/app"})), body).unwrap();
         assert_eq!((action_of(&p), &p["params"], p["command"].as_str()), ("compute.git-access-setup", &json!({}), Some(setup)), "{p}");
@@ -2668,7 +2680,7 @@ mod tests {
         let p = teach_of(403, "POST", "/cli/sew/app-spaces/governance", &[], Some(body.clone()), json!({"error":{"code":"person_only","hint":"x"}})).unwrap();
         assert_eq!(action_of(&p), "sew.space-governance", "{p}");
         assert_eq!(p["approvers"], "owner or admin");
-        assert_eq!(p["command"], "k2 permission request sew.space-governance app=jobs space=5101 to=app --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request sew.space-governance app=jobs space=5101 to=app --why \"<what you need it for>\""));
         // Manage Sew off is its own switch, not this card.
         let p = teach_of(403, "POST", "/cli/sew/app-spaces/governance", &[], Some(body), json!({"error":{"code":"chat_manage_off"}})).unwrap();
         assert_ne!(p["action"], "sew.space-governance", "{p}");
@@ -2688,10 +2700,10 @@ mod tests {
         .unwrap();
         assert_eq!(p["params"], json!({"secret":"PIN","service":"svc","as":"env","env_name":"THE_PIN"}), "{p}");
         assert_eq!(p["approvers"], "owner or admin");
-        assert_eq!(p["command"], "k2 permission request vault.share-service as=env env_name=THE_PIN secret=PIN service=svc --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request vault.share-service as=env env_name=THE_PIN secret=PIN service=svc --why \"<what you need it for>\""));
 
         let p = teach_of(403, "POST", "/cli/vault/grant", &[], Some(json!({"name":"PIN","to":"service:svc"})), json!({"error":{"code":"vault_owner_confirm_required","secret":"PIN","service":"svc","as":"file"}})).unwrap();
-        assert_eq!(p["command"], "k2 permission request vault.share-service as=file secret=PIN service=svc --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request vault.share-service as=file secret=PIN service=svc --why \"<what you need it for>\""));
 
         let p = teach_of(403, "POST", "/cli/vault/grant", &[], Some(json!({"name":"PIN","to":"ws:sales"})), json!({"error":{"code":"vault_owner_confirm_required","hint":"x"}})).unwrap();
         assert_eq!(p["requestable"], false, "{p}");
@@ -2705,16 +2717,16 @@ mod tests {
     fn login_grant_teaches_only_an_app_login() {
         let add = json!({"subjectKind":"principal","subjectId":"dana","kind":"App","targetId":"jobs","roleId":"viewer"});
         let p = teach_of(403, "POST", "/cli/skin/grants", &[], Some(add), json!({"error":{"code":"owner_only","hint":"x"}})).unwrap();
-        assert_eq!(p["command"], "k2 permission request app.login-grant app=jobs op=add role=viewer user=dana --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request app.login-grant app=jobs op=add role=viewer user=dana --why \"<what you need it for>\""), "{p}");
         assert_eq!(p["approvers"], "owner", "{p}");
         let rooms = json!({"subjectKind":"principal","subjectId":"dana","kind":"app","targetId":"jobs","rooms":["sales"]});
         let p = teach_of(403, "POST", "/cli/skin/grants", &[], Some(rooms), json!({"error":{"code":"owner_only"}})).unwrap();
-        assert_eq!(p["command"], "k2 permission request app.login-grant app=jobs op=add user=dana --why \"<what you need it for>\"", "the card names a role or nothing: {p}");
+        assert_eq!(p["command"], ours("k2 permission request app.login-grant app=jobs op=add user=dana --why \"<what you need it for>\""), "the card names a role or nothing: {p}");
         let rm = json!({"subjectKind":"principal","subjectId":"dana","kind":"app","targetId":"jobs"});
         let p = teach_of(403, "POST", "/cli/skin/grants/delete", &[], Some(rm), json!({"error":{"code":"owner_only"}})).unwrap();
-        assert_eq!(p["command"], "k2 permission request app.login-grant app=jobs op=remove user=dana --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request app.login-grant app=jobs op=remove user=dana --why \"<what you need it for>\""), "{p}");
         let p = teach_of(403, "POST", "/cli/skin/grants/delete", &[], Some(json!({"id":"g_1"})), json!({"error":{"code":"owner_only"}})).unwrap();
-        assert_eq!(p["command"], "k2 permission request app.login-grant app=<app> op=remove user=<user> --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request app.login-grant app=<app> op=remove user=<user> --why \"<what you need it for>\""), "{p}");
         for body in [
             json!({"subjectKind":"principal","subjectId":"dana","kind":"mailbox","targetId":"x","scope":"y"}),
             json!({"subjectKind":"workspace","subjectId":"sales","kind":"app","targetId":"jobs"}),
@@ -2751,7 +2763,7 @@ mod tests {
         assert_eq!(p["approvers"], "owner or admin");
         assert_eq!(
             p["command"],
-            format!("k2 permission request sources.approve source=fleet spec={hash} --why \"<what you need it for>\"")
+            format!("{CLI_NAME} permission request sources.approve source=fleet spec={hash} --why \"<what you need it for>\"")
         );
 
         let p = teach_of(
@@ -2765,7 +2777,7 @@ mod tests {
         .unwrap();
         assert_eq!(action_of(&p), "sources.approve", "{p}");
         assert_eq!(p["params"], json!({"source": null, "spec": null}));
-        assert_eq!(p["command"], "k2 permission request sources.approve source=<source> spec=<spec> --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request sources.approve source=<source> spec=<spec> --why \"<what you need it for>\""));
 
         // Another sources route still teaches the area's switch.
         let p = teach_of(403, "POST", "/cli/sources/secret", &[], None, json!({"error":{"code":"person_only"}})).unwrap();
@@ -2782,11 +2794,11 @@ mod tests {
         let p = teach_of(403, "POST", "/cli/zen/garden/put", &[], Some(json!({"garden":"Sales board"})),
             json!({"ok":false,"error":"garden_access_needed","garden":"garden-2","card":null})).unwrap();
         assert_eq!((action_of(&p), &p["params"], p["approvers"].as_str()), ("garden.access", &json!({"garden":"garden-2"}), Some("owner")), "{p}");
-        assert_eq!(p["command"], "k2 permission request garden.access garden=garden-2 --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request garden.access garden=garden-2 --why \"<what you need it for>\""));
         let p = teach_of(403, "POST", "/cli/zen/theme/set", &[], Some(json!({"name":"dusk"})),
             json!({"ok":false,"error":"garden_access_needed","garden":null,"card":null})).unwrap();
         assert_eq!((action_of(&p), &p["params"]), ("garden.access", &json!({"garden":null})), "{p}");
-        assert_eq!(p["command"], "k2 permission request garden.access garden=<garden> --why \"<what you need it for>\"");
+        assert_eq!(p["command"], ours("k2 permission request garden.access garden=<garden> --why \"<what you need it for>\""));
         let p = teach_of(403, "POST", "/cli/zen/garden/delete", &[], Some(json!({"garden":"garden-4"})),
             json!({"ok":false,"error":"garden_delete_person","garden":"garden-4"})).unwrap();
         assert_eq!((action_of(&p), &p["params"]), ("garden.delete", &json!({"garden":"garden-4"})), "{p}");
@@ -3028,7 +3040,7 @@ mod tests {
             json!({"ok":false,"error":{"code":"chat_account_needed","hint":"x","details":{"workspace":"alpha"}}}),
         )
         .expect("taught");
-        assert_eq!(p["command"], "k2 permission request chat.account scope=coworker --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request chat.account scope=coworker --why \"<what you need it for>\""), "{p}");
         assert_eq!(p["approvers"], "owner", "{p}");
         let p = teach_of(
             403,
@@ -3039,7 +3051,7 @@ mod tests {
             json!({"ok":false,"error":{"code":"not_granted","hint":"x","details":{"chatAccount":false}}}),
         )
         .expect("taught");
-        assert_eq!(p["command"], "k2 permission request chat.account scope=coworker --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request chat.account scope=coworker --why \"<what you need it for>\""), "{p}");
         // The switch off: the broad switch first.
         let p = teach_of(
             403,
@@ -3050,7 +3062,7 @@ mod tests {
             json!({"ok":false,"error":{"code":"not_granted","hint":"x","details":{"chatManage":false}}}),
         )
         .expect("taught");
-        assert_eq!(p["command"], "k2 permission request chat.manage --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request chat.manage --why \"<what you need it for>\""), "{p}");
         let p = teach_of(403, "GET", "/cli/sew/chat/whoami", &[], None, json!({"ok":false,"error":{"code":"not_granted","hint":"x"}}))
             .expect("a refusal");
         assert_eq!(p["requestable"], false, "Space access is a person's: {p}");
@@ -3063,7 +3075,7 @@ mod tests {
             json!({"ok":false,"error":{"code":"owner_only","hint":"x"}}),
         )
         .expect("taught");
-        assert_eq!(p["command"], "k2 permission request mail.stop-sending target=/Users/x/sales --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request mail.stop-sending target=/Users/x/sales --why \"<what you need it for>\""), "{p}");
         assert_eq!(p["approvers"], "owner or admin", "{p}");
     }
 
@@ -3075,10 +3087,10 @@ mod tests {
     fn an_agents_token_refresh_teaches_the_recheck_card() {
         let refused = json!({"ok":false,"error":{"code":"owner_only","hint":"x"}});
         let p = teach_of(403, "POST", "/cli/llm/accounts/refresh", &[], Some(json!({"id":"acc_0123"})), refused.clone()).expect("taught");
-        assert_eq!(p["command"], "k2 permission request llm.tokens-refresh token=acc_0123 --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request llm.tokens-refresh token=acc_0123 --why \"<what you need it for>\""), "{p}");
         assert_eq!(p["approvers"], "owner or admin", "{p}");
         let p = teach_of(403, "POST", "/cli/llm/accounts/refresh", &[], Some(json!({})), refused.clone()).expect("taught");
-        assert_eq!(p["command"], "k2 permission request llm.tokens-refresh --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request llm.tokens-refresh --why \"<what you need it for>\""), "{p}");
         for path in ["/cli/llm/accounts/switch", "/cli/llm/accounts/login", "/cli/llm/accounts/remove"] {
             let p = teach_of(403, "POST", path, &[], Some(json!({"id":"acc_0123"})), refused.clone()).expect("a refusal");
             assert_eq!(p["requestable"], false, "{path}: {p}");
@@ -3092,7 +3104,7 @@ mod tests {
     #[test]
     fn a_label_another_workspace_holds_teaches_the_transfer_card() {
         let owned = json!({"code":"label_owned_by_other_workspace","error":"label_owned_by_other_workspace: 'shop' belongs to another workspace on this server, maintained by Sales (sales).","hint":"x","label":"shop","owner":{"agent":"Sales","kind":"agent"}});
-        let want = "k2 permission request publish.transfer label=shop --why \"<what you need it for>\"";
+        let want = ours("k2 permission request publish.transfer label=shop --why \"<what you need it for>\"");
         for path in ["/cli/publish/subdomain/claim", "/cli/publish/run", "/cli/publish/start"] {
             let p = teach_of(409, "POST", path, &[("label", "shop"), ("check", "1")], None, owned.clone()).expect("taught");
             assert_eq!(p["command"], want, "{path}: {p}");
@@ -3116,7 +3128,7 @@ mod tests {
     /// Browser tab swap's) `person_only` never offers it.
     #[test]
     fn an_agents_publish_open_teaches_the_open_card_and_a_shell_tabs_does_not() {
-        let want = "k2 permission request publish.open label=docs --why \"<what you need it for>\"";
+        let want = ours("k2 permission request publish.open label=docs --why \"<what you need it for>\"");
         let refused = json!({"code":"agent_open_needs_person","error":"x","label":"docs"});
         let p = teach_of(403, "POST", "/cli/publish/open", &[], Some(json!({"label":"docs","project":"w"})), refused).expect("taught");
         assert_eq!(p["command"], want, "{p}");
@@ -3131,7 +3143,7 @@ mod tests {
     #[test]
     fn a_held_compute_node_request_teaches_its_card() {
         let held = json!({"held": true, "request": {"id": "car_abc123", "state": "pending"}, "hint": "held for the owner"});
-        let want = "k2 permission request compute.admin-approve request=car_abc123 --why \"<what you need it for>\"";
+        let want = ours("k2 permission request compute.admin-approve request=car_abc123 --why \"<what you need it for>\"");
         for path in [
             "/cli/compute/admin/propose",
             "/cli/compute/nodes/policy/set",
@@ -3159,7 +3171,7 @@ mod tests {
     #[test]
     fn a_package_request_teaches_its_own_card() {
         let id = "cpr_0123456789abcdef";
-        let want = format!("k2 permission request compute.packages request={id} --why \"<what you need it for>\"");
+        let want = format!("{CLI_NAME} permission request compute.packages request={id} --why \"<what you need it for>\"");
         let held = json!({"pkgHeld": true, "request": {"id": id, "summary": "Install 1 package on rig7 for agent tests: libgtk-3-dev"}});
         for path in ["/cli/compute/nodes/packages/request", "/cli/compute/prewarm"] {
             let p = teach_of(200, "POST", path, &[], Some(json!({"nodes":["rig7"]})), held.clone()).unwrap_or_else(|| panic!("{path}: no permission"));
@@ -3203,7 +3215,7 @@ mod tests {
         assert_eq!(p["approvers"], Floor::Owner.label(), "{p}");
         assert_eq!(
             p["command"],
-            "k2 permission request compute.packages-policy level=profiles node=rig7 server=acme.k2.dev --why \"<what you need it for>\""
+            ours("k2 permission request compute.packages-policy level=profiles node=rig7 server=acme.k2.dev --why \"<what you need it for>\"")
         );
         let p = teach_of(403, "POST", "/cli/compute/admin/propose", &[], Some(json!({"node":"rig7"})), off).expect("a permission");
         assert_eq!(action_of(&p), "compute.operate", "{p}");
@@ -3235,7 +3247,7 @@ mod tests {
             })
             .expect("a passport's refusal always carries a permission object")
         };
-        let want = "k2 permission request compute.use --why \"<what you need it for>\"";
+        let want = ours("k2 permission request compute.use --why \"<what you need it for>\"");
         for body in [
             json!({"toggle":"compute","value":true}),
             json!({"toggle":"compute","value":true,"workspace":""}),
@@ -3299,7 +3311,7 @@ mod tests {
             })
             .expect("a passport's refusal always carries a permission object")
         };
-        let want = "k2 permission request compute.grant max-time=4h node=node-a --why \"<what you need it for>\"";
+        let want = ours("k2 permission request compute.grant max-time=4h node=node-a --why \"<what you need it for>\"");
         for body in [
             json!({"node":"node-a","maxJobSecs":14400}),
             json!({"node":"node-a","workspace":"","maxJobSecs":14400}),
@@ -3317,12 +3329,12 @@ mod tests {
         let p = teach_as(json!({"node":"node-a","maxJobSecs":5400,"maxParallel":2,"maxQueued":20,"maxDiskGb":120}));
         assert_eq!(
             p["command"],
-            "k2 permission request compute.grant max-disk=120 max-parallel=2 max-queued=20 max-time=1h30m node=node-a --why \"<what you need it for>\"",
+            ours("k2 permission request compute.grant max-disk=120 max-parallel=2 max-queued=20 max-time=1h30m node=node-a --why \"<what you need it for>\""),
             "{p}"
         );
         // No limit typed: the card itself says to name one.
         let p = teach_as(json!({"node":"node-a"}));
-        assert_eq!(p["command"], "k2 permission request compute.grant node=node-a --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request compute.grant node=node-a --why \"<what you need it for>\""), "{p}");
         for body in [
             json!({"node":"node-a","workspace":other.handle,"maxJobSecs":14400}),
             json!({"node":"node-a","workspace":other.id,"maxJobSecs":14400}),
@@ -3357,12 +3369,12 @@ mod tests {
         for token in [me.handle.as_str(), me.id.as_str(), mine_path.as_str(), upper.as_str()] {
             let body = json!({"subjectKind":"workspace","subjectId":token,"kind":"chat","targetId":"sew","scope":"coworker"});
             let p = teach_as(&me.id, "/cli/skin/grants", body, &owner_only).expect("taught");
-            assert_eq!(p["command"], "k2 permission request chat.account scope=coworker --why \"<what you need it for>\"", "{token}: {p}");
+            assert_eq!(p["command"], ours("k2 permission request chat.account scope=coworker --why \"<what you need it for>\""), "{token}: {p}");
         }
         // No scope in the body: the card picks its default.
         let p = teach_as(&me.id, "/cli/skin/grants", json!({"subjectKind":"workspace","subjectId":me.handle,"kind":"chat"}), &owner_only)
             .expect("taught");
-        assert_eq!(p["command"], "k2 permission request chat.account --why \"<what you need it for>\"", "{p}");
+        assert_eq!(p["command"], ours("k2 permission request chat.account --why \"<what you need it for>\""), "{p}");
         // Another workspace's chat grant: never this card.
         let body = json!({"subjectKind":"workspace","subjectId":other.handle,"kind":"chat","scope":"coworker"});
         let p = teach_as(&me.id, "/cli/skin/grants", body, &owner_only).expect("a refusal");
@@ -3375,7 +3387,7 @@ mod tests {
         // Its own sending, approval or on: the agent's own switch.
         for mode in ["approval", "on"] {
             let p = teach_as(&me.id, "/cli/mail/config/set", json!({"workspace": me.handle, "agentSend": mode}), &owner_only).expect("taught");
-            assert_eq!(p["command"], format!("k2 permission request mail.send-mode mode={mode} --why \"<what you need it for>\""), "{p}");
+            assert_eq!(p["command"], format!("{CLI_NAME} permission request mail.send-mode mode={mode} --why \"<what you need it for>\""), "{p}");
         }
         // Another workspace's sending on: what it was (mail.manage, from the
         // refusal that names the asker's own toggle).
@@ -3385,7 +3397,7 @@ mod tests {
         // Off: any workspace, its own too.
         for ws in [&other.handle, &me.handle] {
             let p = teach_as(&me.id, "/cli/mail/config/set", json!({"workspace": ws, "agentSend": "off"}), &owner_only).expect("taught");
-            assert_eq!(p["command"], format!("k2 permission request mail.stop-sending target={ws} --why \"<what you need it for>\""), "{p}");
+            assert_eq!(p["command"], format!("{CLI_NAME} permission request mail.stop-sending target={ws} --why \"<what you need it for>\""), "{p}");
         }
     }
 
@@ -3449,11 +3461,11 @@ mod tests {
     /// does, and the 409 reaches the wrapper on both doors.
     #[test]
     fn ci_preview_teaches_the_owners_card() {
-        const ASK: &str = "k2 permission request ci.preview --why \"<what you need it for>\"";
+        let ask = ours("k2 permission request ci.preview --why \"<what you need it for>\"");
         let off = json!({"error":{"code":"ci_preview_off","hint":"x"}});
         for (m, path) in [("POST", "/cli/ci/run"), ("GET", "/cli/ci/status"), ("POST", "/cli/compute/seats/request"), ("GET", "/cli/compute/rightsize")] {
             let p = teach_of(409, m, path, &[], None, off.clone()).unwrap_or_else(|| panic!("{path}: not taught"));
-            assert_eq!((p["command"].as_str(), p["approvers"].as_str()), (Some(ASK), Some("owner")), "{path}: {p}");
+            assert_eq!((p["command"].as_str(), p["approvers"].as_str()), (Some(ask), Some("owner")), "{path}: {p}");
             assert_eq!(p["params"], json!({}), "{p}");
         }
         // Another 409 is no refusal of this card's.
@@ -3466,7 +3478,7 @@ mod tests {
         // both keys at once with ciPreview false stay "It can't be requested".
         for refusal in [json!({"error":{"code":"owner_only","hint":"x"}}), json!({"error":"invalid or missing token"})] {
             let p = teach_of(403, "POST", "/cli/settings/update", &[], Some(json!({"ciPreview": true})), refusal.clone()).expect("taught");
-            assert_eq!(p["command"], ASK, "{refusal}: {p}");
+            assert_eq!(p["command"], ask, "{refusal}: {p}");
             for body in [json!({"ciPreview": false}), json!({"computePreview": true}), json!({"ciPreview": false, "computePreview": true})] {
                 let p = teach_of(403, "POST", "/cli/settings/update", &[], Some(body.clone()), refusal.clone()).expect("a refusal");
                 assert_eq!(p["requestable"], false, "{body}: {p}");
@@ -3708,9 +3720,12 @@ mod tests {
     fn brand_free_permission_and_refusal_text() {
         use k2_core::brand::CLI_ALIASES;
 
-        // Every command name a brand has, less this build's name and aliases.
-        let others: Vec<&str> = ["k2", "k5", "xy"].into_iter().filter(|n| *n != CLI_NAME && !CLI_ALIASES.contains(n)).collect();
-        assert_eq!(others.len(), 2, "this build's name is one of the known ones: {others:?}");
+        // Every command name a brand has, less this build's name and aliases
+        // (brand k5 keeps `k2` as an alias, so only one is left there).
+        let known = ["k2", "k5", "xy"];
+        assert!(known.contains(&CLI_NAME), "this build's name {CLI_NAME} is one of the known ones: {known:?}");
+        let others: Vec<&str> = known.into_iter().filter(|n| *n != CLI_NAME && !CLI_ALIASES.contains(n)).collect();
+        assert!(!others.is_empty(), "another brand's command is left to look for: {others:?}");
 
         let texts = brand_texts();
         let found: Vec<String> =

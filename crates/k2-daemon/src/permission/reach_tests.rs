@@ -120,7 +120,10 @@ fn undo_as(ws: &Ws, card: &str, who: &Answerer) -> (String, Value) {
 }
 
 fn audit_lines(home: &crate::test_support::TempHome, needle: &str) -> Vec<String> {
-    let audit = std::fs::read_to_string(k2_core::paths::k2_home_in(home.path()).join("auth-audit.jsonl")).unwrap_or_default();
+    // The audit is in the home the code reads under this temp HOME (brand
+    // k5's own `.k5` on a fresh computer, `.k2` in brand k2).
+    assert_eq!(std::env::var_os("HOME").as_deref(), Some(home.path().as_os_str()), "the temp HOME is the process's");
+    let audit = std::fs::read_to_string(k2_core::paths::k2_home().join("auth-audit.jsonl")).unwrap_or_default();
     audit.lines().filter(|l| l.contains(needle)).map(str::to_string).collect()
 }
 

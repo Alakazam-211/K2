@@ -5,6 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_core::compute::admin as cadmin;
 use k2_core::compute::proto::admin as wire;
 use k2_core::compute::proto::crypto;
@@ -766,7 +767,7 @@ fn the_package_card_follows_the_request() {
     set_operate(&ws, true);
     let open = file_pkg(&ws, &node, "pending", OWN, "own");
     let hint = ask_refused(&ws, "compute.admin-approve", json!({ "request": open }));
-    assert!(hint.contains(&format!("k2 permission request compute.packages request={open}")), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} permission request compute.packages request={open}")), "{hint}");
 
     let _off = ComputeOn::set(false);
     let hint = ask_refused(&ws, "compute.packages", json!({ "request": open }));
@@ -873,7 +874,9 @@ fn set_git_credential(on: bool) {
     }
 }
 
-const SETUP_ASK: &str = "k2 permission request compute.git-access-setup --why \"<what you need it for>\"";
+fn setup_ask() -> String {
+    format!("{CLI_NAME} permission request compute.git-access-setup --why \"<what you need it for>\"")
+}
 
 /// The setup card is a person's (the owner or an Admin), carries no value
 /// (the credential goes from K2's form to the setup route, never through
@@ -906,7 +909,7 @@ fn git_access_setup_is_a_persons_card_with_no_value_on_it() {
     assert_eq!(vw["setting"], "GitHub access for compute jobs", "{vw}");
     // 0.46.17: the card says it has K2's own form before anyone taps Allow.
     assert_eq!(vw["form"], "git-access-setup", "{vw}");
-    assert!(vw["whatChanges"].as_str().unwrap_or("").contains("K2's own form"), "{vw}");
+    assert!(vw["whatChanges"].as_str().unwrap_or("").contains(&format!("{PRODUCT_NAME}'s own form")), "{vw}");
     let cons = vw["consequences"].as_str().unwrap_or_else(|| panic!("no consequences: {vw}"));
     assert!(cons.contains("Contents read-only") && cons.contains(&format!("{} never sees it", ws.handle)), "{cons}");
     assert!(!vw.to_string().contains('\u{2014}'), "no em dashes on the card: {vw}");
@@ -921,7 +924,7 @@ fn git_access_setup_is_a_persons_card_with_no_value_on_it() {
     let admin = login("gsua", Role::Admin);
     let (s, a) = answer_as(&admin, &ws, &card, json!({ "answer": "Allow" }));
     assert_eq!((s.as_str(), &a["error"]["code"]), ("409 Conflict", &json!("git_access_setup_form_first")), "{a}");
-    assert!(a["error"]["hint"].as_str().unwrap_or("").contains("k2 compute git-access setup --github-app"), "{a}");
+    assert!(a["error"]["hint"].as_str().unwrap_or("").contains(&format!("{CLI_NAME} compute git-access setup --github-app")), "{a}");
     assert!(row(&id).is_answerable(), "nothing decided");
     // `apply` itself never sets anything.
     assert_eq!(refused_code(apply_as(&id, &Answerer::OwnerToken, None)), "git_access_setup_form_first");
@@ -953,7 +956,7 @@ fn the_grant_card_points_at_setup_while_there_is_no_credential() {
     let (s, v) = ask(&ws, "compute.git-access", json!({ "repos": "acme/app" }));
     assert_eq!((s.as_str(), &v["error"]["code"]), ("409 Conflict", &json!("git_access_needs_setup")), "{v}");
     let hint = v["error"]["hint"].as_str().unwrap_or_else(|| panic!("no hint: {v}"));
-    assert!(hint.ends_with(SETUP_ASK), "{hint}");
+    assert!(hint.ends_with(&setup_ask()), "{hint}");
 
     // Set: the grant is asked as before.
     set_git_credential(true);
@@ -965,7 +968,7 @@ fn the_grant_card_points_at_setup_while_there_is_no_credential() {
     assert_eq!(s, "200 OK", "{a}");
     assert_eq!(row(&id_of(&v)).state, RequestState::Stale);
     let turn = last_turn(&ws);
-    assert!(turn.contains("stale: this server has no GitHub credential yet") && turn.contains(SETUP_ASK), "{turn}");
+    assert!(turn.contains("stale: this server has no GitHub credential yet") && turn.contains(&setup_ask()), "{turn}");
     let granted = {
         let db = k2_core::db::shared();
         let conn = db.lock();
@@ -1236,7 +1239,7 @@ fn pinned_only_card_names_the_node_and_the_change() {
     assert_eq!(
         vw["consequences"],
         format!(
-            "Automatic placement stops choosing {name}: a job runs there only when it names {name}. This is for every workspace on this server, not only {}. Jobs already queued or running on {name} are not moved. To turn it off again: k2 compute node pinned-only {name} off (the owner or an admin).",
+            "Automatic placement stops choosing {name}: a job runs there only when it names {name}. This is for every workspace on this server, not only {}. Jobs already queued or running on {name} are not moved. To turn it off again: {CLI_NAME} compute node pinned-only {name} off (the owner or an admin).",
             ws.handle
         ),
         "{vw}"

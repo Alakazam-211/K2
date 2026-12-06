@@ -70,6 +70,11 @@ pub(super) const ROWS: &[Route] = &[
     both("/cli/vault/service", Member),
     post("/cli/vault/set", Member),
     get("/cli/vault/show", Member),
+    // vault-ssh-passport: an agent's own ssh keys (public halves only).
+    post("/cli/vault/ssh-key/import", Member),
+    get("/cli/vault/ssh-key/list", Member),
+    post("/cli/vault/ssh-key/new", Member),
+    get("/cli/vault/ssh-key/public", Member),
     get("/cli/vault/status", Member),
     post("/cli/vault/sync", Member),
     // prd-vault-gaps-v1 item 4: a root unit's credential is Owner/Admin +

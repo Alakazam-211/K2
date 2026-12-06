@@ -949,6 +949,12 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // handler applies the loosening rule).
         "/cli/vault/public-key",
         "/cli/vault/agent-policy",
+        // vault-ssh-passport: an agent's own ssh keys, made in or brought
+        // into the vault; the handler answers public halves only.
+        "/cli/vault/ssh-key/new",
+        "/cli/vault/ssh-key/import",
+        "/cli/vault/ssh-key/list",
+        "/cli/vault/ssh-key/public",
         "/cli/vault/set",
         "/cli/vault/rotate",
         "/cli/vault/policy",

@@ -914,6 +914,20 @@ impl LocalVault {
         self.rollups.lock().add(&e);
     }
 
+    /// The last signature an ssh key made (`k2 vault ssh-key list`): when,
+    /// for whom, and the host key when the client said it. Signatures are
+    /// rolled up and written within a minute; `None`: never.
+    pub fn agent_last_sign(&self, secret_id: &str) -> Result<Option<(String, String, Option<String>)>> {
+        let conn = self.conn.lock();
+        Ok(conn
+            .query_row(
+                "SELECT ts, actor, target_host FROM audit WHERE secret_id = ?1 AND action = 'sign' AND outcome = 'ok' ORDER BY seq DESC LIMIT 1",
+                params![secret_id],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .optional()?)
+    }
+
     /// `k2 vault public-key NAME`: the `.pub` line of an ssh key `actor`
     /// can see, and its `SHA256:` fingerprint. Works for any OpenSSH key
     /// (a passphrase key's public half is stored in the clear) and RSA PEM.

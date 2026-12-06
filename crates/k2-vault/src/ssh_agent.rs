@@ -281,8 +281,35 @@ pub fn public_of(value: &[u8], comment: &str) -> Result<(String, String)> {
     Ok((line, p.fingerprint(HashAlg::Sha256).to_string()))
 }
 
-/// Verify an ssh signature blob over `data` with a public key blob. Used
-/// by tests (and nothing else in production).
+/// `k2 vault ssh-key new` (vault-ssh-passport): a fresh ed25519 key made
+/// in this process, OpenSSH format, with `comment`. It goes straight into
+/// the vault; no caller ever sees it.
+pub fn generate_ed25519(comment: &str) -> Result<crate::secret::SecretBytes> {
+    use ssh_key::rand_core::OsRng;
+    let mut k = PrivateKey::random(&mut OsRng, Algorithm::Ed25519).map_err(|_| VaultError::internal("couldn't make an ed25519 key"))?;
+    k.set_comment(comment);
+    let pem = k.to_openssh(ssh_key::LineEnding::LF).map_err(|_| VaultError::internal("couldn't encode the new key"))?;
+    Ok(crate::secret::SecretBytes::from_slice(pem.as_bytes()))
+}
+
+impl AgentKey {
+    /// Sign a fresh random challenge and verify it with the public half:
+    /// a key that is about to be stored (and its file removed) really
+    /// signs (`ssh-key import`'s test sign). RSA signs with SHA-512.
+    pub fn self_test(&self) -> Result<()> {
+        let mut challenge = [0u8; 32];
+        getrandom::getrandom(&mut challenge).map_err(|_| VaultError::internal("no randomness for the test sign"))?;
+        let sig = self.sign(&challenge, RSA_SHA2_512)?;
+        if verify_blob(&self.public_blob(), &challenge, &sig) {
+            Ok(())
+        } else {
+            Err(VaultError::bad_request("test_sign_failed", "the key's test signature didn't verify; nothing was stored"))
+        }
+    }
+}
+
+/// Verify an ssh signature blob over `data` with a public key blob (the
+/// import's test sign, and tests).
 pub fn verify_blob(public_blob: &[u8], data: &[u8], sig_blob: &[u8]) -> bool {
     let Ok(pk) = PublicKey::from_bytes(public_blob) else { return false };
     let Some(sig) = parse_sig_blob(sig_blob) else { return false };

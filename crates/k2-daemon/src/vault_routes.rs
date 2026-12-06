@@ -142,6 +142,7 @@ pub fn is_route(path: &str) -> bool {
         || crate::vault_run_routes::is_route(path)
         || crate::vault_handoff_routes::is_route(path)
         || crate::vault_systemd_routes::is_route(path)
+        || crate::vault_sshkey_routes::is_route(path)
 }
 
 pub fn is_post_route(path: &str) -> bool {
@@ -151,6 +152,7 @@ pub fn is_post_route(path: &str) -> bool {
         || crate::vault_run_routes::is_post_route(path)
         || crate::vault_handoff_routes::is_post_route(path)
         || crate::vault_systemd_routes::is_post_route(path)
+        || crate::vault_sshkey_routes::is_post_route(path)
 }
 
 // ── responses ───────────────────────────────────────────────────────
@@ -682,6 +684,9 @@ pub fn handle_on(
     }
     if crate::vault_systemd_routes::is_route(path) {
         return crate::vault_systemd_routes::handle(vault, path, &c, body, params, ingress);
+    }
+    if crate::vault_sshkey_routes::is_route(path) {
+        return crate::vault_sshkey_routes::handle(vault, path, &c, body, params);
     }
     if path == POLICY {
         return match policy(vault, &c, body) {

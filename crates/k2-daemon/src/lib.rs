@@ -581,6 +581,7 @@ pub mod compute_ws_ends;
 pub mod vault;
 pub mod vault_handoff_routes;
 pub mod vault_routes;
+pub mod vault_sshkey_routes;
 pub mod vault_use_routes;
 pub mod vault_run_routes;
 pub mod vault_systemd_routes;

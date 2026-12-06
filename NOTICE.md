@@ -16,6 +16,10 @@ releases becomes available under Apache 2.0 two years after its release.
 see [TRADEMARKS.md](TRADEMARKS.md). The MIT License does not grant
 trademark rights.
 
+"K5 by Alakazam Labs" and the K5 logo (including the files in brand/k5/icons)
+are trademarks of Alakazam Labs. The MIT License does not grant trademark
+rights.
+
 ## Third-party: Seti UI file icons (MIT)
 
 The Files drawer uses the **Seti** icon font for file-type glyphs

@@ -141,13 +141,24 @@ echo aarch64-apple-darwin
 [ "${STUB_NO_X86:-0}" = 1 ] || echo x86_64-apple-darwin
 echo aarch64-unknown-linux-gnu
 EOF
-# bun run tauri build: makes the app bundle where tauri does, under
-# $CARGO_TARGET_DIR (else target/), with src-tauri/dfn3/* in
-# Resources/dfn3/ (tauri.conf.json's bundle.resources).
+# bun run tauri build [--config FILE]: makes the app bundle where tauri
+# does, under $CARGO_TARGET_DIR (else target/), with src-tauri/dfn3/* in
+# Resources/dfn3/ (tauri.conf.json's bundle.resources), named for the
+# config's productName (K2 without one). Any other argument fails. Records
+# its arguments and the src-tauri/Info.plist it saw (what tauri bundles).
 cat > "$stub/bun" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
-[ "$*" = "run tauri build" ] || { echo "stub bun: unexpected: $*" >&2; exit 1; }
+name=K2
+if [ "$#" = 3 ] && [ "$*" = "run tauri build" ]; then
+    :
+elif [ "$#" = 5 ] && [ "$1 $2 $3 $4" = "run tauri build --config" ] && [ -s "$5" ]; then
+    name="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["productName"])' "$5")"
+else
+    echo "stub bun: unexpected: $*" >&2; exit 1
+fi
+printf '%s\n' "$*" > "$MEET/tauri.args"
+[ ! -f src-tauri/Info.plist ] || cp src-tauri/Info.plist "$MEET/plist-at-build"
 printf 'tauri target=%s jobs=%s\n' "${CARGO_TARGET_DIR:-}" "${CARGO_BUILD_JOBS:-}" >> "$CALLS.env"
 printf 'tauri %s\n' "${CARGO_ENCODED_RUSTFLAGS:-none}" | tr '\037' '|' >> "$CALLS.rf"
 echo $$ > "$MEET/tauri.pid"
@@ -158,10 +169,10 @@ fi
 [ -z "${STUB_TAURI_SLEEP:-}" ] || sleep "$STUB_TAURI_SLEEP"
 [ "${STUB_TAURI_FAIL:-0}" = 1 ] && { echo "stub bun: failing on purpose"; exit 1; }
 t="${CARGO_TARGET_DIR:-target}"
-mkdir -p "$t/release/bundle/macos/K2.app/Contents/MacOS" "$t/release/bundle/dmg"
-printf 'app' > "$t/release/bundle/macos/K2.app/Contents/MacOS/k2"
-mkdir -p "$t/release/bundle/macos/K2.app/Contents/Resources/dfn3"
-cp src-tauri/dfn3/* "$t/release/bundle/macos/K2.app/Contents/Resources/dfn3/"
+mkdir -p "$t/release/bundle/macos/$name.app/Contents/MacOS" "$t/release/bundle/dmg"
+printf 'app' > "$t/release/bundle/macos/$name.app/Contents/MacOS/k2"
+mkdir -p "$t/release/bundle/macos/$name.app/Contents/Resources/dfn3"
+cp src-tauri/dfn3/* "$t/release/bundle/macos/$name.app/Contents/Resources/dfn3/"
 printf '#!/bin/sh\n' > "$t/release/bundle/dmg/bundle_dmg.sh"
 echo "tauri: Finished release"
 EOF
@@ -188,6 +199,32 @@ fi
 
 export MEET="$work/meet"
 mkdir -p "$MEET"
+# build-binaries.sh with the macOS-only checks stubbed (run_step2 and the
+# brand's set -e caller below source it).
+cat > "$work/step2-stubs.sh" <<EOF
+# shellcheck source=scripts/lib/build-binaries.sh
+source "$ROOT/scripts/lib/build-binaries.sh"
+EOF
+cat >> "$work/step2-stubs.sh" <<'EOF'
+# plutil is macOS-only; the helper's layout is checked below instead.
+k2_daemon_helper_verify() { [ -x "$(k2_daemon_helper_exe "$1")" ]; }
+k2_screen_helper_verify() { [ -x "$(k2_screen_helper_exe "$1")" ]; }
+assert_daemon_oauth_not_placeholder() { [ -x "$1" ]; }
+# The notices step (its own test: tests/packaging/third-party-
+# notices.sh): recorded, with the app it was given.
+k2_check_bundled_notices() { printf '%s\n' "$1" > "$MEET/notices"; }
+# The handover helper (brand k5's alone; its own checks need plutil and
+# its own test): recorded.
+k5_handover_assemble() { printf '%s\n' "$1" > "$MEET/handover"; }
+k5_handover_verify() { [ -f "$MEET/handover" ]; }
+EOF
+# The brand's values: the real scripts/brand-values.mjs (node resolves the
+# link, so it reads this repo's brand folders and tauri.conf.json), and the
+# tracked src-tauri/Info.plist the brand build writes and must put back.
+ln -s "$ROOT/scripts/brand-values.mjs" "$proj/scripts/brand-values.mjs"
+mkdir -p "$proj/src-tauri"
+cp "$ROOT/src-tauri/Info.plist" "$proj/src-tauri/Info.plist"
+cp "$ROOT/src-tauri/Info.plist" "$work/Info.plist.tracked"
 # run_step2 LOG [VAR=value...]: k2_build_mac_binaries in $proj with stubs.
 run_step2() {
     local log="$1"; shift
@@ -195,18 +232,17 @@ run_step2() {
     (
         cd "$proj"
         export PROJECT_DIR="$ROOT" PATH="$stub:$PATH"
-        unset CARGO_TARGET_DIR SDKROOT CARGO_BUILD_JOBS
+        unset CARGO_TARGET_DIR SDKROOT CARGO_BUILD_JOBS K2_BRAND_DIR
         for kv in "$@"; do export "${kv?}"; done
-        # shellcheck source=scripts/lib/build-binaries.sh
-        source "$ROOT/scripts/lib/build-binaries.sh"
-        # plutil is macOS-only; the helper's layout is checked below instead.
-        k2_daemon_helper_verify() { [ -x "$(k2_daemon_helper_exe "$1")" ]; }
-        k2_screen_helper_verify() { [ -x "$(k2_screen_helper_exe "$1")" ]; }
-        assert_daemon_oauth_not_placeholder() { [ -x "$1" ]; }
-        # The notices step (its own test: tests/packaging/third-party-
-        # notices.sh): recorded, with the app it was given.
-        k2_check_bundled_notices() { printf '%s\n' "$1" > "$MEET/notices"; }
-        k2_build_mac_binaries "target/release/bundle/macos/K2.app"
+        # shellcheck source=/dev/null
+        source "$work/step2-stubs.sh"
+        # A caller's EXIT trap (release.sh has one): the brand build puts
+        # its own in front and gives this one back.
+        trap 'echo ran > "$MEET/caller-trap"' EXIT
+        rc=0
+        k2_build_mac_binaries "target/release/bundle/macos/${STEP2_APP:-K2.app}" || rc=$?
+        trap -p EXIT > "$MEET/trap-after"
+        exit "$rc"
     ) > "$log" 2>&1
 }
 
@@ -347,6 +383,100 @@ jobs_for() (
 )
 pass_or '[ "$(jobs_for 10)" = "3+7" ] && [ "$(jobs_for 18)" = "6+12" ] && [ "$(jobs_for 4)" = "2+2" ]' \
     "job split: a third of the cores to tauri, the rest to the sidecars (10 cores: 3+7)" "10:$(jobs_for 10) 18:$(jobs_for 18) 4:$(jobs_for 4)"
+
+echo "The brand's app (K2_BRAND_DIR):"
+tracked="$work/Info.plist.tracked"
+overlay="$proj/target/brand/tauri.mac.json"
+# Brand k2, every run above: tauri got no argument (the stub refuses any
+# other), saw the tracked Info.plist, and nothing was written for a brand.
+pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build" ] && cmp -s "$MEET/plist-at-build" "$tracked" && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand" ]' \
+    "brand k2 (no K2_BRAND_DIR): tauri build gets nothing new, Info.plist untouched, no brand files" "$(cat "$MEET/tauri.args" 2>/dev/null; ls "$proj/target" 2>/dev/null)"
+pass_or '[ "$(cat "$MEET/trap-after")" = "trap -- '"'"'echo ran > \"\$MEET/caller-trap\"'"'"' EXIT" ] && [ "$(cat "$MEET/caller-trap")" = ran ]' \
+    "brand k2 leaves the caller's EXIT trap as it was" "$(cat "$MEET/trap-after" 2>/dev/null)"
+: > "$CALLS"; : > "$CALLS.env"
+rm -rf "$proj/target"
+run_step2 "$work/brand-k2.log" K2_BRAND_DIR=brand/k2 \
+    && pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build" ] && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand/tauri.mac.json" ] && [ -d "$proj/target/release/bundle/macos/K2.app" ]' \
+        "K2_BRAND_DIR=brand/k2 builds K2.app exactly as with none: no --config, Info.plist untouched" "$(cat "$MEET/tauri.args"; cat "$work/brand-k2.log")" \
+    || fail "K2_BRAND_DIR=brand/k2 builds" "$(cat "$work/brand-k2.log")"
+
+# Brand k5: what the overlay must carry, from the real brand-values.
+k5_plist="$(cd "$ROOT" && K2_BRAND_DIR=brand/k5 node scripts/brand-values.mjs info-plist)"
+k5_overlay_ok() {
+    python3 -I - "$overlay" "$ROOT/src-tauri/tauri.conf.json" <<'PY'
+import json, sys
+o = json.load(open(sys.argv[1])); base = json.load(open(sys.argv[2]))
+assert o["productName"] == "K5" and o["identifier"] == "dev.k5.app", (o["productName"], o["identifier"])
+assert o["plugins"]["updater"]["endpoints"] == ["https://dl.k5.dev/k5/releases/latest/download/latest.json"], o["plugins"]
+# The overlay's windows replace the base's whole (a merge patch): every
+# window keeps every macOS key of K2's; only the title is the brand's.
+bw, ow = base["app"]["windows"], o["app"]["windows"]
+assert len(bw) == len(ow)
+for b, w in zip(bw, ow):
+    assert w["title"] == "K5" + b["title"][b["title"].index(" | "):], w["title"]
+    assert {k: v for k, v in b.items() if k != "title"} == {k: v for k, v in w.items() if k != "title"}, (b, w)
+# Nothing under bundle.macOS or bundle.icon is replaced.
+assert "macOS" not in o["bundle"] and "icon" not in o["bundle"], sorted(o["bundle"])
+PY
+}
+: > "$CALLS"; : > "$CALLS.env"
+rm -rf "$proj/target"
+run_step2 "$work/k5.log" K2_BRAND_DIR=brand/k5 STEP2_APP=K5.app STUB_MEET=1 \
+    && pass "K2_BRAND_DIR=brand/k5 builds (both builds at once)" || fail "brand k5 build" "$(cat "$work/k5.log")"
+pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build --config $overlay" ]' \
+    "brand k5: tauri build gets --config target/brand/tauri.mac.json, nothing else" "$(cat "$MEET/tauri.args" 2>/dev/null)"
+pass_or 'k5_overlay_ok' "brand k5's overlay: K5, dev.k5.app, K5's feed; K2's window keys (titleBarStyle, hiddenTitle, decorations...) kept" "$(k5_overlay_ok 2>&1)"
+pass_or '[ "$(cat "$MEET/plist-at-build")" = "$k5_plist" ] && grep -q "<string>K5 uses your microphone" "$MEET/plist-at-build"' \
+    "brand k5: tauri saw K5's Info.plist usage strings" "$(cat "$MEET/plist-at-build" 2>/dev/null)"
+pass_or 'cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand/Info.plist.saved" ]' \
+    "brand k5: src-tauri/Info.plist is the tracked file again afterwards, no copy left" "$(diff "$tracked" "$proj/src-tauri/Info.plist")"
+pass_or '[ -x "$proj/target/release/bundle/macos/K5.app/Contents/MacOS/k5-cli" ] && [ ! -e "$proj/target/release/bundle/macos/K2.app" ] && [ "$(cat "$MEET/handover")" = target/release/bundle/macos/K5.app ]' \
+    "brand k5: the bundle is K5.app, its sidecars and the handover helper in it" "$(ls -R "$proj/target/release/bundle/macos" | head -20)"
+pass_or '[ "$(cat "$MEET/trap-after")" = "trap -- '"'"'echo ran > \"\$MEET/caller-trap\"'"'"' EXIT" ] && [ "$(cat "$MEET/caller-trap")" = ran ]' \
+    "brand k5 gives the caller's EXIT trap back after the build" "$(cat "$MEET/trap-after" 2>/dev/null)"
+rm -rf "$proj/target"
+run_step2 "$work/k5-serial.log" K2_BRAND_DIR=brand/k5 STEP2_APP=K5.app K2_MAC_BUILD_PARALLEL=0 \
+    && pass_or '[ "$(cat "$MEET/tauri.args")" = "run tauri build --config $overlay" ] && [ "$(cat "$MEET/plist-at-build")" = "$k5_plist" ] && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ -d "$proj/target/release/bundle/macos/K5.app" ]' \
+        "brand k5, K2_MAC_BUILD_PARALLEL=0: the same overlay and Info.plist, put back" "$(cat "$MEET/tauri.args"; cat "$work/k5-serial.log")" \
+    || fail "brand k5 serial build" "$(cat "$work/k5-serial.log")"
+if run_step2 "$work/k5-fail.log" K2_BRAND_DIR=brand/k5 STEP2_APP=K5.app STUB_TAURI_FAIL=1; then
+    fail "a failed brand k5 tauri build fails Step 2" "$(cat "$work/k5-fail.log")"
+else
+    pass_or 'grep -q "FATAL: tauri build failed" "$work/k5-fail.log" && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand/Info.plist.saved" ] && [ "$(cat "$MEET/caller-trap")" = ran ]' \
+        "a failed brand k5 tauri build fails Step 2 and still puts Info.plist back" "$(cat "$work/k5-fail.log")"
+fi
+# release.sh calls Step 2 plainly under set -e: a failure exits the script
+# from inside the build; the EXIT trap puts Info.plist back, then runs the
+# caller's own trap with the failing status.
+rm -f "$MEET"/*
+cat > "$work/errexit.sh" <<EOF
+#!/bin/bash
+set -euo pipefail
+cd "$proj"
+export PROJECT_DIR="$ROOT" PATH="$stub:\$PATH" K2_BRAND_DIR=brand/k5 STUB_CARGO_FAIL=1
+unset CARGO_TARGET_DIR SDKROOT CARGO_BUILD_JOBS
+source "$work/step2-stubs.sh"
+trap 'echo "rc=\$?" > "\$MEET/caller-trap"' EXIT
+k2_build_mac_binaries target/release/bundle/macos/K5.app
+echo reached > "\$MEET/after"
+EOF
+erc=0
+bash "$work/errexit.sh" > "$work/errexit.log" 2>&1 || erc=$?
+pass_or '[ "$erc" = 1 ] && [ ! -e "$MEET/after" ] && [ "$(cat "$MEET/caller-trap")" = rc=1 ] && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && [ ! -e "$proj/target/brand/Info.plist.saved" ] && grep -q "Info.plist put back" "$work/errexit.log"' \
+    "under set -e a failed brand k5 build exits, puts Info.plist back, then runs the caller's trap (rc 1)" "erc=$erc; $(cat "$MEET/caller-trap" 2>/dev/null); $(cat "$work/errexit.log")"
+# A run killed outright (no trap): its K5 Info.plist and its copy are left;
+# the next brand build puts the tracked file back first.
+(cd "$ROOT" && K2_BRAND_DIR=brand/k5 node scripts/brand-values.mjs info-plist) > "$proj/src-tauri/Info.plist"
+mkdir -p "$proj/target/brand"
+cp "$tracked" "$proj/target/brand/Info.plist.saved"
+run_step2 "$work/k5-heal.log" K2_BRAND_DIR=brand/k5 STEP2_APP=K5.app \
+    && pass_or '[ "$(cat "$MEET/plist-at-build")" = "$k5_plist" ] && cmp -s "$proj/src-tauri/Info.plist" "$tracked" && grep -q "earlier run" "$work/k5-heal.log"' \
+        "after a killed brand run, the next one restores the tracked Info.plist (not the K5 one) at the end" "$(diff "$tracked" "$proj/src-tauri/Info.plist"; cat "$work/k5-heal.log")" \
+    || fail "brand k5 after a killed run" "$(cat "$work/k5-heal.log")"
+grep -q 'k2_path_mapped bun run tauri build ${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} ||' "$ROOT/scripts/lib/build-binaries.sh" \
+    && grep -q '${K2_MAC_TARGET_ARGS\[@\]+"${K2_MAC_TARGET_ARGS\[@\]}"} ${K2_MAC_BRAND_ARGS\[@\]+"${K2_MAC_BRAND_ARGS\[@\]}"} 2>&1' "$ROOT/scripts/lib/build-binaries.sh" \
+    && [ "$(grep -v '^[[:space:]]*#' "$ROOT/scripts/lib/build-binaries.sh" | grep -c 'bun run tauri build')" = 2 ] \
+    && pass "both tauri builds (serial and parallel; the Intel app's too) carry the brand's arguments" || fail "build-binaries.sh" "a tauri build without K2_MAC_BRAND_ARGS"
 
 echo "No second list:"
 n="$(grep -c 'cargo build --release' "$ROOT/scripts/lib/build-binaries.sh")"

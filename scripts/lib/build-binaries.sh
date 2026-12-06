@@ -168,7 +168,7 @@ _k2_tauri_build_bg() {
     (
         set -o pipefail
         CARGO_TARGET_DIR="$dir" CARGO_BUILD_JOBS="$K2_MAC_TAURI_JOBS" k2_path_mapped bun run tauri build \
-            ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"} 2>&1 \
+            ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"} ${K2_MAC_BRAND_ARGS[@]+"${K2_MAC_BRAND_ARGS[@]}"} 2>&1 \
             | awk '{ print "  [tauri] " $0; fflush() }'
     )
 }
@@ -269,9 +269,128 @@ k2_check_bundled_notices() {
         || { echo "FATAL: K2.app's third-party notices (above)" >&2; return 1; }
 }
 
+# ── The brand's app (K5 readiness C8) ─────────────────────────────────
+# Brand k2 (K2_BRAND_DIR unset, or a brand folder whose id is k2) builds
+# exactly what it always has: brand-values isn't run, src-tauri/Info.plist
+# isn't touched and `tauri build` gets no new argument. Any other brand
+# (K2_BRAND_DIR=brand/k5) gets, in both Mac builds (the host's, Step 2, and
+# K2_MAC_TARGET's, the Intel app of Step 7.2), what the Linux and Windows
+# builds already pass (scripts/ci/build-linux-app.sh,
+# scripts/windows/build-nsis-release.ps1):
+#   - the brand's tauri overlay (`brand-values.mjs tauri`, a JSON merge
+#     patch onto tauri.conf.json: productName, so the bundle is <Product>.app
+#     and K2RN_APP finds it; identifier; the updater feed and key; the
+#     deep-link scheme when the brand has one; the brand's shell CLI
+#     resource and the build command that writes it; the windows' titles),
+#     as `--config target/brand/tauri.mac.json`. No macOS file has to go
+#     after it as Linux's does: there is no tauri.macos.conf.json, and the
+#     overlay's app.windows is the base's list with only each title changed
+#     (brand-values windowsWithTitles), so titleBarStyle, hiddenTitle,
+#     decorations, transparent and the rest stay K2's.
+#   - the brand's Info.plist usage strings (`brand-values.mjs info-plist`).
+#     tauri reads src-tauri/Info.plist by that path (the bundle's plist, and
+#     the copy codegen embeds in the `k2` binary), so it is written in place
+#     for the build and put back from a copy afterwards: on success, on a
+#     failed build, and when the caller exits mid-build (an EXIT trap put in
+#     front of the caller's own, which is restored after). The file is
+#     tracked: release Step 8.9 and the compute tree check compare trees.
+#     (bundle.macOS.infoPlist only merges a second plist with this one;
+#     codegen would still embed K2's strings.)
+K2_MAC_BRAND_ARGS=()
+K2_MAC_BRAND_SAVED=""
+K2_MAC_BRAND_PLIST=""
+K2_MAC_BRAND_PREV_TRAP=""
+
+# _k2_trap_cmd -- '<command>' EXIT: prints <command> (eval undoes trap -p's quoting).
+_k2_trap_cmd() { printf '%s' "${2:-}"; }
+
+# k2_mac_brand_begin: sets K2_MAC_BRAND_ARGS (none for brand k2) and, for
+# another brand, writes its overlay and src-tauri/Info.plist (run from the
+# repo root, as the build is). Returns non-zero after a FATAL line.
+k2_mac_brand_begin() {
+    K2_MAC_BRAND_ARGS=()
+    K2_MAC_BRAND_SAVED=""
+    [ -n "${K2_BRAND_DIR:-}" ] || return 0
+    local values="$PWD/scripts/brand-values.mjs" dir="$PWD/target/brand" plist="$PWD/src-tauri/Info.plist" shell id prev
+    command -v node >/dev/null 2>&1 \
+        || { echo "FATAL: node not found: the $K2_BRAND_DIR app's names come from scripts/brand-values.mjs" >&2; return 1; }
+    shell="$(node "$values" shell)" \
+        || { echo "FATAL: the brand in $K2_BRAND_DIR can't be read (above)" >&2; return 1; }
+    id="$(printf '%s\n' "$shell" | sed -n "s/^BRAND_ID='\\(.*\\)'\$/\\1/p")"
+    [ -n "$id" ] || { echo "FATAL: brand-values.mjs printed no BRAND_ID for $K2_BRAND_DIR" >&2; return 1; }
+    [ "$id" = k2 ] && return 0
+    [ -f "$plist" ] || { echo "FATAL: no $plist to write brand $id's usage strings into" >&2; return 1; }
+    mkdir -p "$dir" || return 1
+    node "$values" info-plist --out "$dir/Info.plist.brand" >/dev/null \
+        || { echo "FATAL: brand-values.mjs info-plist failed for brand $id (above)" >&2; return 1; }
+    # A copy left by a run killed outright (no trap ran): when the file in
+    # place is still the brand's, the copy is the tracked file; put it back
+    # first. Otherwise the copy is stale and the file in place is the one.
+    if [ -f "$dir/Info.plist.saved" ]; then
+        if cmp -s "$dir/Info.plist.brand" "$plist"; then
+            cp "$dir/Info.plist.saved" "$plist" || return 1
+            echo "  put back src-tauri/Info.plist from an earlier run's copy (that run was killed before it could)"
+            node "$values" info-plist --out "$dir/Info.plist.brand" >/dev/null || return 1
+        fi
+        rm -f "$dir/Info.plist.saved"
+    fi
+    node "$values" tauri --out "$dir/tauri.mac.json" >/dev/null && [ -s "$dir/tauri.mac.json" ] \
+        || { echo "FATAL: brand-values.mjs tauri failed for brand $id (above)" >&2; return 1; }
+    cp "$plist" "$dir/Info.plist.saved" || { echo "FATAL: could not copy $plist aside" >&2; return 1; }
+    K2_MAC_BRAND_SAVED="$dir/Info.plist.saved"
+    K2_MAC_BRAND_PLIST="$plist"
+    # ("EXIT" quoted: scripts/ci/cargo-deny.sh reads `-p <word>` here as a crate.)
+    K2_MAC_BRAND_PREV_TRAP="$(trap -p "EXIT")"
+    prev=""
+    [ -z "$K2_MAC_BRAND_PREV_TRAP" ] || prev="$(eval "_k2_trap_cmd ${K2_MAC_BRAND_PREV_TRAP#trap }")"
+    # The caller's command runs after, with the exit status it would have
+    # seen: `(exit N) && :` sets $? without tripping a caller's set -e.
+    # shellcheck disable=SC2064 # the caller's command is fixed now, on purpose
+    trap "_k2_mb_rc=\$?; k2_mac_brand_end --exiting || :; (exit \$_k2_mb_rc) && :; $prev" EXIT
+    cp "$dir/Info.plist.brand" "$plist" || { k2_mac_brand_end; echo "FATAL: could not write brand $id's $plist" >&2; return 1; }
+    K2_MAC_BRAND_ARGS=(--config "$dir/tauri.mac.json")
+    echo "  Brand $id: tauri build gets --config target/brand/tauri.mac.json; src-tauri/Info.plist carries brand $id's usage strings until the build ends."
+}
+
+# k2_mac_brand_end [--exiting]: puts src-tauri/Info.plist back from its
+# copy, checks it, and gives the caller its EXIT trap back (not with
+# --exiting, from inside that trap: bash 3.2 drops the rest of a trap that
+# is reset while it runs, the caller's own command included). Nothing for
+# brand k2; safe twice.
+k2_mac_brand_end() {
+    K2_MAC_BRAND_ARGS=()
+    [ -n "$K2_MAC_BRAND_SAVED" ] || return 0
+    local saved="$K2_MAC_BRAND_SAVED" plist="$K2_MAC_BRAND_PLIST" rc=0
+    K2_MAC_BRAND_SAVED=""
+    if [ "${1:-}" != --exiting ]; then
+        if [ -n "$K2_MAC_BRAND_PREV_TRAP" ]; then eval "$K2_MAC_BRAND_PREV_TRAP"; else trap - EXIT; fi
+    fi
+    K2_MAC_BRAND_PREV_TRAP=""
+    if cp "$saved" "$plist" && cmp -s "$saved" "$plist"; then
+        rm -f "$saved"
+        echo "  src-tauri/Info.plist put back."
+    else
+        echo "FATAL: could not put src-tauri/Info.plist back: its tracked copy is at $saved" >&2
+        rc=1
+    fi
+    return "$rc"
+}
+
 # k2_build_mac_binaries <app-path>   e.g. target/release/bundle/macos/K2.app
-# Returns non-zero (after a FATAL line) on any failure.
+# (target/release/bundle/macos/${K2RN_APP}: K5.app for brand k5).
+# Returns non-zero (after a FATAL line) on any failure. The build itself is
+# called plainly, so a caller's `set -e` acts inside it as it always has
+# (the EXIT trap then puts Info.plist back).
 k2_build_mac_binaries() {
+    local rc
+    k2_mac_brand_begin || return 1
+    _k2_build_mac_binaries "$@"
+    rc=$?
+    k2_mac_brand_end || rc=1
+    return "$rc"
+}
+
+_k2_build_mac_binaries() {
     local app="$1"
     k2_mac_target_check || return 1
     local out k5_out k5_kind="universal"
@@ -302,7 +421,7 @@ k2_build_mac_binaries() {
 
     if [ "${K2_MAC_BUILD_PARALLEL:-1}" = "0" ]; then
         echo ""; echo "  Build 1/2: tauri build (frontend + k2 + bundle)..."
-        k2_path_mapped bun run tauri build ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"} || { echo "FATAL: tauri build failed" >&2; return 1; }
+        k2_path_mapped bun run tauri build ${K2_MAC_TARGET_ARGS[@]+"${K2_MAC_TARGET_ARGS[@]}"} ${K2_MAC_BRAND_ARGS[@]+"${K2_MAC_BRAND_ARGS[@]}"} || { echo "FATAL: tauri build failed" >&2; return 1; }
         [ -d "$app" ] || { echo "FATAL: $app missing after tauri build" >&2; return 1; }
 
         echo ""; echo "  Build 2/2: k2-daemon, k2-power-helper, k2-ptyd, k2-export, k2-deckrender, k2-scenerender, k2-node, k2-menubar, k2-deskd (one cargo call)..."

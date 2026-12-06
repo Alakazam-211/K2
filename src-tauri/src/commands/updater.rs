@@ -1100,13 +1100,22 @@ mod tests {
     #[test]
     fn deb_rpm_newer_manifest_offers_the_release_page_not_a_platform_error() {
         let probe = decide_install_update("linux-package", "0.41.1", DARWIN_ONLY).unwrap();
+        // The release page: the version's GitHub tag where the brand's
+        // releases are on GitHub; its public site where they aren't (its
+        // own download host or feeds), never GitHub.
+        let page = if k2_client::brand::RELEASES_ON_GITHUB {
+            k2_client::brand::release_tag_url("0.41.2")
+        } else {
+            assert!(!k2_client::brand::PUBLIC_SITE.contains("github.com"), "{}", k2_client::brand::PUBLIC_SITE);
+            k2_client::brand::PUBLIC_SITE.to_string()
+        };
         assert_eq!(
             probe,
             InstallUpdateProbe {
                 kind: "linux-package".into(),
                 version: Some("0.41.2".into()),
                 has_update: true,
-                download_url: Some(k2_client::brand::release_tag_url("0.41.2")),
+                download_url: Some(page),
                 can_install: false,
             }
         );

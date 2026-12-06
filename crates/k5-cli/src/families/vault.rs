@@ -31,6 +31,7 @@
 //! - [`carry`]: `carry export` and `carry import`.
 //! - [`handoff`]: `_vault_handoff` (send, incoming, sent, accept-from,
 //!   send-allow, ask, asks, unsend).
+//! - [`sshkey`]: ssh-key (new, import, list, public) and ssh-config.
 //! - [`tools`]: the verbs with parsers of their own: fetch, run,
 //!   systemd-cred, placement, placements and sync.
 //!
@@ -73,6 +74,7 @@ pub mod handoff;
 pub mod person;
 pub mod py;
 pub mod run;
+pub mod sshkey;
 pub mod systemd;
 pub mod tools;
 pub mod verbs;
@@ -246,7 +248,9 @@ pub fn native(sub: &str, rest: &[&str]) -> bool {
     if !VAULT_VERBS.contains(&sub) {
         return true;
     }
-    if HANDOFF.contains(&sub) {
+    if sshkey::VERBS.contains(&sub) {
+        true
+    } else if HANDOFF.contains(&sub) {
         handoff::native(sub, rest)
     } else if TOOLS.contains(&sub) {
         tools::native(sub, rest)
@@ -352,7 +356,9 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         sock: confirm::sock_path(&settings.home),
         args: args.to_vec(),
     };
-    let exit = if HANDOFF.contains(&sub) {
+    let exit = if sshkey::VERBS.contains(&sub) {
+        sshkey::run(&mut ctx, sub, rest)
+    } else if HANDOFF.contains(&sub) {
         handoff::run(&mut ctx, sub, rest)
     } else if TOOLS.contains(&sub) {
         tools::run(&mut ctx, sub, rest)

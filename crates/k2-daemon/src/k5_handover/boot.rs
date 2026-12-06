@@ -240,11 +240,27 @@ mod tests {
         let first = body.find("crate::k5_handover::boot::first(&raw_args)").expect("the first check is in run()");
         let raw = body.find("let raw_args").expect("argv");
         assert!(raw < first);
-        // Nothing but comments and attributes between argv and the check.
+        // Nothing but comments and attributes between argv and the check,
+        // except the command-line refusal (crate::daemon_argv): it reads
+        // argv alone (no home, no environment) and only exits 2 on a
+        // command line this build doesn't take, so it can't open a way
+        // past a pending switch. daemon_argv_tests keeps it before this.
+        let refusal = [
+            "if let Err(usage) = crate::daemon_argv::check(&raw_args) {",
+            "eprintln!(\"{usage}\");",
+            "std::process::exit(crate::daemon_argv::EXIT_USAGE);",
+            "}",
+        ];
+        let mut refusal_seen = 0;
         for line in body[raw..first].lines().skip(1) {
             let t = line.trim();
-            assert!(t.is_empty() || t.starts_with("//") || t.starts_with("#["), "code before the first check: {t}");
+            if t.is_empty() || t.starts_with("//") || t.starts_with("#[") {
+                continue;
+            }
+            assert!(refusal_seen < refusal.len() && t == refusal[refusal_seen], "code before the first check: {t}");
+            refusal_seen += 1;
         }
+        assert!(refusal_seen == 0 || refusal_seen == refusal.len(), "the command-line refusal before the first check is cut short");
         for later in ["successor_receive()", "acquire_daemon_singleton(&k2_dir", "vault::run::ARG", "agent_fence::ARG", "keep_alive::run()"] {
             let at = body.find(later).unwrap_or_else(|| panic!("{later} in run's file"));
             assert!(first < at, "{later} runs before the first check");

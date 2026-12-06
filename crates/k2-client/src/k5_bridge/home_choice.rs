@@ -315,7 +315,8 @@ pub fn choose_fresh(user_home: &Path, uid: u32) -> Result<(), String> {
     f.write_all(b"{\"v\":1}").map_err(|e| e.to_string())
 }
 
-#[cfg(all(test, unix))]
+#[cfg(unix)]
+#[cfg(test)]
 mod tests {
     use super::*;
 

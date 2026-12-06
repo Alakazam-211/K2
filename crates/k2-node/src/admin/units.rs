@@ -129,8 +129,13 @@ pub fn render_plist(p: &AdminUnitParams<'_>) -> String {
 mod tests {
     use super::*;
 
+    /// `tests/golden/<name>`, brand k2's words; another brand's copy, where
+    /// its words differ, is `tests/golden/<brand id>/<name>` (brand k5:
+    /// the product's name in the comments and descriptions).
     fn golden(name: &str) -> String {
-        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden").join(name);
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden");
+        let brand = dir.join(k2_brand::BRAND_ID).join(name);
+        let p = if k2_brand::BRAND_ID != "k2" && brand.exists() { brand } else { dir.join(name) };
         std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("read golden {}: {e}", p.display()))
     }
 

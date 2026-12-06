@@ -122,8 +122,9 @@ fn no_memory_cap_means_no_memory_flag() {
     assert!(u.contains("\nMemorySwapMax=0\n") && u.contains("\nOOMPolicy=kill\n"), "{u}");
     assert!(u.contains("\nPidsLimit=256\n") && u.contains("\nUlimit=nofile=8192:8192\n"), "{u}");
     assert_eq!(
-        slice_unit(&app, &RES_NOCAP).as_deref(),
-        Some("# K2 App runtime (k2-app-engine): App jobs's slice. Rendered; edits are overwritten.\n[Slice]\nCPUWeight=200\n")
+        slice_unit(&app, &RES_NOCAP),
+        // The header names the brand's product (K5 in brand k5).
+        Some(format!("# {} App runtime (k2-app-engine): App jobs's slice. Rendered; edits are overwritten.\n[Slice]\nCPUWeight=200\n", k2_brand::PRODUCT_NAME))
     );
     assert_eq!(slice_unit(&app, &RES), None, "no weight, no slice file");
 }

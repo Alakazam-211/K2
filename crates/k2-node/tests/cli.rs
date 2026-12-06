@@ -157,11 +157,13 @@ fn policy_set_and_show() {
 fn check_home_refuses_a_k2_users_home() {
     let d = k2_node::util::temp_dir("cli-home");
     assert!(run(&["check-home", d.to_str().unwrap()]).0);
-    std::fs::create_dir_all(d.join(".k2")).unwrap();
-    std::fs::write(d.join(".k2/daemon.port"), "1234").unwrap();
+    // The brand's home folder (`.k2` in brand k2, `.k5` in brand k5) and product.
+    let home = d.join(k2_node::paths::K2_HOME_DIR_NAME);
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("daemon.port"), "1234").unwrap();
     let (ok, _, err) = run(&["check-home", d.to_str().unwrap()]);
     assert!(!ok);
-    assert!(err.contains("runs K2"), "{err}");
+    assert!(err.contains(&format!("runs {}", k2_brand::PRODUCT_NAME)), "{err}");
 }
 
 #[test]

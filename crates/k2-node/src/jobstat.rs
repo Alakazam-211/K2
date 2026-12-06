@@ -863,6 +863,12 @@ pub fn gib(bytes: u64) -> String {
 mod tests {
     use super::*;
 
+    /// A host line's text in the brand's words: `other K2 job(s)` names
+    /// the product (`K5` in brand k5).
+    fn ours(s: &str) -> String {
+        s.replace(" K2 job", &format!(" {PRODUCT_NAME} job"))
+    }
+
     #[test]
     fn cpu_times_parse_with_and_without_hundredths() {
         assert_eq!(parse_cpu_time_ms("0:00.03"), Some(30));
@@ -1114,9 +1120,9 @@ mod tests {
         assert_eq!(steal_between((5, 10), (1, 20)), None);
         assert_eq!(parse_proc_stat("cpu 1 2\n"), None);
         let h = HostSample { at: 1, load1_milli: 2_314, cpus: 16, steal_permille: Some(4), other_jobs: 2, ..Default::default() };
-        assert_eq!(host_line("start", &h), "host at start: load 2.31 on 16 CPUs, steal 0.4%, 2 other K2 jobs", "an older node's stamp (no quiet field)");
+        assert_eq!(host_line("start", &h), ours("host at start: load 2.31 on 16 CPUs, steal 0.4%, 2 other K2 jobs"), "an older node's stamp (no quiet field)");
         let mac = HostSample { steal_permille: None, other_jobs: 0, ..h.clone() };
-        assert_eq!(host_line("end", &mac), "host at end: load 2.31 on 16 CPUs, no other K2 job");
+        assert_eq!(host_line("end", &mac), ours("host at end: load 2.31 on 16 CPUs, no other K2 job"));
         let s = host_sample(7, 4, 1, &HostExtra::default(), Duration::from_millis(20));
         assert_eq!((s.at, s.cpus, s.other_jobs, s.quiet), (7, 4, 1, Some(false)), "another K2 job: never quiet");
         assert_eq!(s.steal_permille.is_some(), cfg!(target_os = "linux"), "Linux reports steal, macOS null");
@@ -1128,13 +1134,13 @@ mod tests {
     #[test]
     fn host_line_says_quiet_host() {
         let quiet = HostSample { at: 1, load1_milli: 1_000, cpus: 16, steal_permille: Some(0), other_jobs: 0, quiet: Some(true), ..Default::default() };
-        assert_eq!(host_line("start", &quiet), "host at start: load 1.00 on 16 CPUs, steal 0.0%, no other K2 job, quiet host: yes");
+        assert_eq!(host_line("start", &quiet), ours("host at start: load 1.00 on 16 CPUs, steal 0.0%, no other K2 job, quiet host: yes"));
         let gpu = HostSample { gpu_busy_pct: Some(2), ..quiet.clone() };
-        assert_eq!(host_line("start", &gpu), "host at start: load 1.00 on 16 CPUs, steal 0.0%, no other K2 job, GPU 2% busy, quiet host: yes");
+        assert_eq!(host_line("start", &gpu), ours("host at start: load 1.00 on 16 CPUs, steal 0.0%, no other K2 job, GPU 2% busy, quiet host: yes"));
         let loud = HostSample { load1_milli: 4_000, other_jobs: 1, foreign_lock: true, gpu_busy_pct: Some(41), quiet: Some(false), ..quiet };
         assert_eq!(
             host_line("end", &loud),
-            "host at end: load 4.00 on 16 CPUs, steal 0.0%, 1 other K2 job, GPU 41% busy, quiet host: no (1 other K2 job, a foreign lock is held, load 4.00 ≥ 4.00, GPU 41% busy)"
+            ours("host at end: load 4.00 on 16 CPUs, steal 0.0%, 1 other K2 job, GPU 41% busy, quiet host: no (1 other K2 job, a foreign lock is held, load 4.00 ≥ 4.00, GPU 41% busy)")
         );
         let j = serde_json::to_string(&HostSample { at: 1, load1_milli: 1, cpus: 1, steal_permille: None, other_jobs: 0, ..Default::default() }).unwrap();
         assert!(!j.contains("quiet") && !j.contains("gpu") && !j.contains("foreign"), "an older reader's JSON: {j}");
@@ -1151,10 +1157,10 @@ mod tests {
         assert!(host_line("start", &quiet).ends_with(", quiet host: yes"));
 
         let loud = HostSample { load1_milli: 5_000, other_jobs: 2, gpu_busy_pct: Some(9), quiet: Some(false), ..quiet.clone() };
-        let why = "2 other K2 jobs, load 5.00 ≥ 4.00, GPU 9% busy";
+        let why = ours("2 other K2 jobs, load 5.00 ≥ 4.00, GPU 9% busy");
         assert_eq!(quiet_verdict(&loud), Some(Err(why.to_string())));
         assert_eq!(quiet_env(&loud), vec![("K2_QUIET_HOST".to_string(), "no".to_string()), ("K2_QUIET_HOST_WHY".to_string(), why.to_string())]);
-        assert_eq!(host_line("start", &loud), format!("host at start: load 5.00 on 16 CPUs, 2 other K2 jobs, GPU 9% busy, quiet host: no ({why})"));
+        assert_eq!(host_line("start", &loud), ours(&format!("host at start: load 5.00 on 16 CPUs, 2 other K2 jobs, GPU 9% busy, quiet host: no ({why})")));
 
         // Every not-quiet reason: the env's why is the line's parenthesis.
         for h in [
@@ -1175,7 +1181,7 @@ mod tests {
         // The real reading: the stamp the env and the line both use.
         let now = host_now(3, 16, 1, &HostExtra::default());
         assert_eq!((now.at, now.steal_permille, now.quiet), (3, None, Some(false)), "no steal window; another K2 job: never quiet");
-        assert_eq!(quiet_env(&now)[1].1.split(", ").next(), Some("1 other K2 job"));
+        assert_eq!(quiet_env(&now)[1].1.split(", ").next(), Some(ours("1 other K2 job").as_str()));
     }
 
     /// GPU jobs S4: busy average and max, and memory peaks over the value

@@ -304,9 +304,11 @@ fn child_passport_path(pem: &str) {
     assert!(r.status.starts_with("200"), "{}", r.body);
     let again = crate::vault_sshkey_routes::handle(&v, crate::vault_sshkey_routes::IMPORT, &caller, body.as_bytes(), &HashMap::new());
     println!("again answered {} {}", again.status, again.body);
-    let bad = serde_json::json!({ "name": "BAD", "valueB64": b64.replace('A', "B") }).to_string();
+    // Not a key (a changed copy of the key itself can still parse as the same key).
+    let bad = serde_json::json!({ "name": "BAD", "valueB64": "bm90IGEga2V5Cg==" }).to_string();
     let r = crate::vault_sshkey_routes::handle(&v, crate::vault_sshkey_routes::IMPORT, &caller, bad.as_bytes(), &HashMap::new());
     println!("bad answered {} {}", r.status, r.body);
+    assert!(r.status.starts_with("400"), "not a key is refused: {}", r.body);
     a.roots.lock().note(session_root(&w, "s", me()));
     let mut c = Client::connect(&a.sock);
     let blob = c.blob("LOG_KEY");

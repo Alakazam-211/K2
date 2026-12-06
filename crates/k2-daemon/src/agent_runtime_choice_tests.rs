@@ -46,6 +46,10 @@ fn a_passports_choice_marks_the_workspace_and_a_persons_clears_it() {
 #[test]
 fn an_unreadable_record_fails_closed() {
     let _home = crate::test_support::TempHome::new();
+    // TempHome makes `.k2`; brand k5 beside an undecided K2 home reads
+    // `~/.k5`, which only the code's own writes create: make the record's
+    // folder before writing it by hand.
+    std::fs::create_dir_all(file().parent().expect("the record's folder")).expect("create the home");
     std::fs::write(file(), "not json").expect("write");
     assert!(set("ws-any", true).is_err(), "never overwritten: the other workspaces' marks would go");
     assert_eq!(std::fs::read_to_string(file()).expect("read"), "not json");

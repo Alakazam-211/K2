@@ -5,8 +5,9 @@
 //! - **The person's own agy, as the person.** The daemon runs the `agy`
 //!   on its PATH with the person's own HOME and sign-in. It never calls
 //!   Google's endpoints and never reads, copies or moves agy's token.
-//! - **"Show Antigravity limits"** (`usageAntigravityLimits`, on by default,
-//!   as T3 Code) gates everything here: off, agy is never launched and no
+//! - **"Show Antigravity limits"** (`usageAntigravityLimits`, on by default
+//!   as T3 Code, off by default on macOS until a signed-in Keychain check)
+//!   gates everything here: off, agy is never launched and no
 //!   row is served. Air-gap and `K2_SUBSCRIPTION_PROBE=deny` stop it too.
 //! - **At most every 15 minutes, and only when something changed** (each
 //!   agy launch unpacks about 1 GB): a new reading is taken when there is
@@ -590,6 +591,8 @@ pub fn status_json(on: bool) -> Value {
     let supported = version.as_deref().and_then(parse_version).map(|v| v >= MIN_VERSION);
     json!({
         "enabled": on,
+        // Off by default on macOS for now (a renderer says why).
+        "defaultOn": k2_core::app_settings::default_antigravity_limits(),
         "agy": {
             "found": found.is_some(),
             "version": version,

@@ -50018,9 +50018,10 @@ k2 usage — token usage and subscription limits on this server (Owner and Admin
                                   every login's subscription windows
   k2 usage antigravity [limits on|off | tokens on|off] [--json]
                                   Antigravity (agy) on this server: "Show
-                                  Antigravity limits" (on by default: the
-                                  server runs your own agy usage --json, at
-                                  most every 15 minutes) and "Read Antigravity
+                                  Antigravity limits" (on by default, off on
+                                  a Mac for now: the server runs your own agy
+                                  usage --json, at most every 15 minutes) and
+                                  "Read Antigravity
                                   token history" (off by default: agy's local
                                   history files on the tokens page, --harness
                                   agy). Setting either is the owner's; an

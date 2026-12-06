@@ -16,16 +16,19 @@ vi.mock('@/lib/daemon-cli', () => ({
   daemonCliPost: (...a: unknown[]) => h.daemonCliPost(...a),
 }))
 
-import { AGY_ROUTE, AGY_SET_ROUTE, AntigravitySettings, limitsNote, parseAntigravityStatus } from './AntigravitySettings'
+import { AGY_ROUTE, AGY_SET_ROUTE, AntigravitySettings, MAC_DEFAULT_NOTE, limitsNote, parseAntigravityStatus } from './AntigravitySettings'
 import type { ServerScope } from '@/kessel/server-scope'
 
 const scope = { key: 'local' } as unknown as ServerScope
 
-function status(over: { limits?: boolean; tokens?: boolean; found?: boolean; version?: string | null; supported?: boolean | null; unreadable?: number } = {}): unknown {
+function status(
+  over: { limits?: boolean; defaultOn?: boolean; tokens?: boolean; found?: boolean; version?: string | null; supported?: boolean | null; unreadable?: number } = {},
+): unknown {
   return {
     airgap: false,
     limits: {
       enabled: over.limits ?? true,
+      defaultOn: over.defaultOn ?? true,
       agy: { found: over.found ?? true, version: over.version === undefined ? '1.5.25' : over.version, supported: over.supported ?? true, minVersion: '1.5.22' },
       row: null,
     },
@@ -110,6 +113,19 @@ describe('AntigravitySettings', () => {
     const { container } = render(<AntigravitySettings scope={scope} canEdit />)
     await waitFor(() => expect(h.daemonCliGet).toHaveBeenCalledTimes(2))
     expect(container.querySelector('[data-testid="usage-antigravity"]')).toBeNull()
+  })
+
+  it('on a Mac server (limits off by default) the row says why; elsewhere it says nothing extra', async () => {
+    h.daemonCliGet.mockResolvedValue(status({ limits: false, defaultOn: false }))
+    render(<AntigravitySettings scope={scope} canEdit />)
+    await waitFor(() => expect(screen.getByTestId('usage-antigravity-mac-default').textContent).toBe(MAC_DEFAULT_NOTE))
+    expect(MAC_DEFAULT_NOTE).toBe('Off by default on Mac until we’ve confirmed it never asks for your Keychain.')
+    expect(toggle('Show Antigravity limits').getAttribute('aria-checked')).toBe('false')
+    cleanup()
+    h.daemonCliGet.mockResolvedValue(status())
+    render(<AntigravitySettings scope={scope} canEdit />)
+    await waitFor(() => expect(toggle('Show Antigravity limits')).toBeTruthy())
+    expect(screen.queryByTestId('usage-antigravity-mac-default')).toBeNull()
   })
 
   it('the limits note names what the server sees', () => {

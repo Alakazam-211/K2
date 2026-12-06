@@ -313,9 +313,11 @@ where
     })
 }
 
-/// "Show Antigravity limits" starts on (Rosson 2026-12-05, as T3 Code).
+/// "Show Antigravity limits" starts on (Rosson 2026-12-05, as T3 Code),
+/// except on macOS: off there until a signed-in run on a real Mac shows that
+/// agy never asks for the Keychain when K2 starts it.
 pub fn default_antigravity_limits() -> bool {
-    true
+    !cfg!(target_os = "macos")
 }
 
 fn default_true() -> bool {
@@ -542,7 +544,8 @@ pub struct AppSettings {
     /// most every 15 minutes, as the person, with their own sign-in, and
     /// shows the 5-hour and weekly limits in the usage bar. Never Google's
     /// endpoints, never agy's token. On by default, as T3 Code does
-    /// (Rosson 2026-12-05); the Owner turns it off. Air-gap still wins.
+    /// (Rosson 2026-12-05), except on macOS ([`default_antigravity_limits`]);
+    /// the Owner turns it on or off. Air-gap still wins.
     #[serde(default = "default_antigravity_limits")]
     pub usage_antigravity_limits: bool,
     /// "Read Antigravity token history" (§4B): the token ledger reads agy's

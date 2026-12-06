@@ -45,7 +45,11 @@ fn the_specs_are_the_owners_with_asked_only_twins() {
         }
     }
     let s = k2_core::app_settings::load();
-    assert!(!s.usage_antigravity_tokens && s.usage_antigravity_limits, "defaults untouched");
+    assert_eq!(
+        (s.usage_antigravity_tokens, s.usage_antigravity_limits),
+        (false, k2_core::app_settings::default_antigravity_limits()),
+        "defaults untouched"
+    );
 }
 
 #[test]
@@ -90,7 +94,11 @@ fn the_owner_allows_turning_limits_off_and_the_twin_turns_them_back_on() {
     let _db = k2_core::db::scoped_for_test();
     let _home = crate::test_support::TempHome::new();
     k2_core::db::init_for_tests();
-    assert!(k2_core::app_settings::load().usage_antigravity_limits, "on by default");
+    // On by default (off on macOS for now: the owner turns it on first).
+    if !k2_core::app_settings::load().usage_antigravity_limits {
+        let r = crate::settings_routes::handle_settings_update_as(br#"{"usageAntigravityLimits":true}"#, crate::settings_routes::SettingsActor::Owner, "owner-token");
+        assert!(r.status.starts_with("200"), "{} {}", r.status, r.body);
+    }
     let ws = seed("agyl");
     let (s, v) = ask(&ws, LIMITS_ON, json!({}));
     assert_eq!((s.as_str(), &v["status"]), ("200 OK", &json!("already_done")), "already on: {v}");

@@ -1,6 +1,7 @@
 // Settings → Language Models → Usage: the server's two Antigravity switches
 // (research-antigravity-usage-v1; Rosson 2026-12-05).
-//   - "Show Antigravity limits" (on by default): the daemon runs the
+//   - "Show Antigravity limits" (on by default; off on a Mac server until a
+//     signed-in run shows agy never asks for the Keychain): the daemon runs the
 //     person's own `agy usage --json` at most every 15 minutes and the usage
 //     bar shows the 5-hour and weekly limits, Gemini and Claude/GPT apart.
 //   - "Read Antigravity token history" (off by default): the token ledger
@@ -24,6 +25,8 @@ export interface AntigravityStatus {
   airgap: boolean
   limits: {
     enabled: boolean
+    /** The server's default for the switch: false on a Mac for now. */
+    defaultOn: boolean
     agy: { found: boolean; version: string | null; supported: boolean | null; minVersion: string }
   }
   tokens: { enabled: boolean; unreadable: { file: string; reason: string }[] }
@@ -44,6 +47,7 @@ export function parseAntigravityStatus(raw: unknown): AntigravityStatus | null {
     airgap: raw.airgap === true,
     limits: {
       enabled: raw.limits.enabled === true,
+      defaultOn: raw.limits.defaultOn !== false,
       agy: {
         found: agy.found === true,
         version: typeof agy.version === 'string' ? agy.version : null,
@@ -63,6 +67,9 @@ export function limitsNote(s: AntigravityStatus): string {
   if (s.limits.agy.supported === false) return `Needs agy ${s.limits.agy.minVersion} or newer (this server has ${s.limits.agy.version}).`
   return s.limits.agy.version ? `Using agy ${s.limits.agy.version}.` : 'Checked at most every 15 minutes.'
 }
+
+/** Under the limits switch when the server starts it off (a Mac, for now). */
+export const MAC_DEFAULT_NOTE = 'Off by default on Mac until we’ve confirmed it never asks for your Keychain.'
 
 export function AntigravitySettings({ scope, canEdit }: { scope: ServerScope; canEdit: boolean }): React.JSX.Element | null {
   const [status, setStatus] = useState<AntigravityStatus | null>(null)
@@ -124,6 +131,11 @@ export function AntigravitySettings({ scope, canEdit }: { scope: ServerScope; ca
             Runs your own agy usage on this server, as you and with your own sign-in, at most every 15 minutes and only when something changed. Never
             calls Google itself and never reads agy’s sign-in.
           </p>
+          {status.limits.defaultOn ? null : (
+            <p className={SETTING_ROW_HINT} data-testid="usage-antigravity-mac-default">
+              {MAC_DEFAULT_NOTE}
+            </p>
+          )}
           <p className={SETTING_ROW_HINT} data-testid="usage-antigravity-limits-note">
             {limitsNote(status)}
           </p>

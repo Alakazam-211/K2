@@ -3,6 +3,8 @@
 //! the files written validate as Apps.
 
 use super::*;
+use crate::hosts::ZONE;
+use crate::test_brand::as_k2;
 
 /// A temp folder, removed on drop.
 struct Dir(PathBuf);
@@ -63,9 +65,9 @@ fn tauri_writes_the_k2_side_once_and_never_overwrites() {
         ]
     );
     assert!(p.notes.iter().any(|n| n.contains("no src-tauri/Cargo.toml")), "no Cargo.toml: said so: {:?}", p.notes);
-    assert!(p.next.last().unwrap().starts_with("k2 app doctor --store"), "{:?}", p.next);
+    assert!(p.next.last().unwrap().starts_with(&format!("{CLI_NAME} app doctor --store")), "{:?}", p.next);
     assert!(p.files[2].note.contains("different"), "a diff hint: {}", p.files[2].note);
-    assert!(p.next.iter().any(|n| n.contains("k2 app deploy my-tauri-app-web dist --manifest k2/web.manifest.json")), "{:?}", p.next);
+    assert!(p.next.iter().any(|n| n.contains(&format!("{CLI_NAME} app deploy my-tauri-app-web dist --manifest k2/web.manifest.json"))), "{:?}", p.next);
     // A dry run is the plan alone: nothing written yet.
     assert!(!d.0.join("k2/web.manifest.json").exists());
     let shown = plan_json(&p, true);
@@ -90,7 +92,7 @@ fn tauri_writes_the_k2_side_once_and_never_overwrites() {
     let conf: J = serde_json::from_str(&d.read("src-tauri/tauri.conf.json")).unwrap();
     assert_eq!(
         conf["plugins"]["updater"]["endpoints"][0],
-        "https://my-tauri-app-web.box.k2.dev/_k2/updates/stable/{{target}}/{{arch}}/{{current_version}}"
+        format!("https://my-tauri-app-web.box.{ZONE}/_k2/updates/stable/{{{{target}}}}/{{{{arch}}}}/{{{{current_version}}}}")
     );
     assert_eq!(conf["plugins"]["updater"]["pubkey"], "");
     assert_eq!(conf["bundle"]["createUpdaterArtifacts"], true);
@@ -157,8 +159,8 @@ fn app_wires_the_shell_to_an_existing_app_and_skips_the_web_manifest() {
     assert_eq!(p.name, "jobs");
     assert!(p.files.iter().all(|f| f.path != "k2/web.manifest.json"), "{:?}", actions(&p));
     let next = p.next.join("\n");
-    assert!(!next.contains("-web") && !next.contains("k2 app install") && !next.contains("k2 app deploy"), "{next}");
-    assert!(next.contains("k2 app updates token jobs --file") && next.contains("dev.k2.box.jobs"), "the token step: {next}");
+    assert!(!next.contains("-web") && !next.contains(&format!("{CLI_NAME} app install")) && !next.contains(&format!("{CLI_NAME} app deploy")), "{next}");
+    assert!(next.contains(&format!("{CLI_NAME} app updates token jobs --file")) && next.contains("dev.k2.box.jobs"), "the token step: {next}");
     assert!(next.contains("https://jobs.example.com/"), "the window's URL: {next}");
     apply(&d.0, &p).expect("apply");
     let conf: J = serde_json::from_str(&d.read("src-tauri/tauri.conf.json")).expect("still JSON");
@@ -169,8 +171,8 @@ fn app_wires_the_shell_to_an_existing_app_and_skips_the_web_manifest() {
     assert_eq!(conf["plugins"]["updater"]["pubkey"], "");
     assert_eq!(conf["bundle"]["createUpdaterArtifacts"], true);
     let readme = d.read("k2/README.md");
-    assert!(!readme.contains("-web") && !readme.contains("k2 app install"), "{readme}");
-    assert!(readme.contains("k2 app updates token jobs --file") && readme.contains("latest.json"), "{readme}");
+    assert!(!readme.contains("-web") && !readme.contains(&format!("{CLI_NAME} app install")), "{readme}");
+    assert!(readme.contains(&format!("{CLI_NAME} app updates token jobs --file")) && readme.contains("latest.json"), "{readme}");
     assert!(!d.0.join("k2/web.manifest.json").exists());
     let p2 = plan_with(&d.0, "tauri", &o).expect("plan again");
     assert!(p2.files.iter().all(|f| f.action == Action::Skipped || f.path == ANDROID), "second run: {:?}", actions(&p2));
@@ -181,7 +183,7 @@ fn app_wires_the_shell_to_an_existing_app_and_skips_the_web_manifest() {
     d2.write("src-tauri/tauri.conf.json", CONF);
     let e = ExistingApp { host: None, ..jobs_app() };
     let p = plan_with(&d2.0, "tauri", &Options { existing: Some(&e), ..Options::default() }).unwrap();
-    assert!(p.notes[0].contains("<your-app-host>") && p.notes[0].contains("k2 app domain add jobs"), "{:?}", p.notes);
+    assert!(p.notes[0].contains("<your-app-host>") && p.notes[0].contains(&format!("{CLI_NAME} app domain add jobs")), "{:?}", p.notes);
 
     // Refused: another template, or --name beside it.
     let e = jobs_app();
@@ -200,9 +202,9 @@ fn the_plain_template_says_the_download_token_step() {
     let d = Dir::new("tpl-token");
     d.write("src-tauri/tauri.conf.json", CONF);
     let p = plan(&d.0, "tauri", None, Some("box")).unwrap();
-    assert!(p.next.iter().any(|n| n.contains("k2 app updates token my-tauri-app-web --file")), "{:?}", p.next);
+    assert!(p.next.iter().any(|n| n.contains(&format!("{CLI_NAME} app updates token my-tauri-app-web --file"))), "{:?}", p.next);
     apply(&d.0, &p).unwrap();
-    assert!(d.read("k2/README.md").contains("k2 app updates token my-tauri-app-web --file"));
+    assert!(d.read("k2/README.md").contains(&format!("{CLI_NAME} app updates token my-tauri-app-web --file")));
 }
 
 /// 0.46.8 `--voice`: the mic and camera keys on each platform, never over
@@ -250,10 +252,10 @@ fn voice_writes_the_keys_and_prints_what_it_wont_edit() {
     assert_eq!(conf["bundle"]["createUpdaterArtifacts"], true);
     assert_eq!(conf["bundle"]["active"], true, "kept");
     let readme = d.read("k2/README.md");
-    assert!(readme.contains("## Calls") && readme.contains("wss://my-tauri-app-web.box.k2.dev") && readme.contains("'wasm-unsafe-eval'"), "{readme}");
+    assert!(readme.contains("## Calls") && readme.contains(&format!("wss://my-tauri-app-web.box.{ZONE}")) && readme.contains("'wasm-unsafe-eval'"), "{readme}");
     assert!(readme.contains("### Export compliance (calls are end-to-end encrypted)") && readme.contains("ANSSI") && readme.contains("### Calls in the store"), "{readme}");
     let rs = d.read("src-tauri/src/k2_voice.rs");
-    assert!(rs.contains("pub const APP_ORIGINS: &[&str] = &[\"https://my-tauri-app-web.box.k2.dev\"];"), "{rs}");
+    assert!(rs.contains(&format!("pub const APP_ORIGINS: &[&str] = &[\"https://my-tauri-app-web.box.{ZONE}\"];")), "{rs}");
     assert!(rs.contains(&format!("pub const WEBVIEW2_ARGS: &str = \"{}\";", text::WEBVIEW2_VOICE_ARGS)));
     // No window in this config (one made in Rust): said, and the Rust helper named.
     assert!(p.notes.iter().any(|n| n.contains("k2_voice::voice_window")), "{:?}", p.notes);
@@ -330,7 +332,7 @@ fn tauri_writes_the_release_build_files() {
     // The binary is the package's, not the lib's.
     assert!(signer.content.contains("[assets.\"acme-shell.AppImage\"]") && signer.content.contains("\"k2/out/acme-shell\""), "{}", signer.content);
     assert!(!p.notes.iter().any(|n| n.contains("names no seat")), "{:?}", p.notes);
-    assert!(file("k2/README.md").content.contains("## Release builds on K2 Compute"));
+    assert!(file("k2/README.md").content.contains(&format!("## Release builds on {PRODUCT_NAME} Compute")));
     // Unknown here: placeholders, and notes that say so.
     let p = plan_with(&d.0, "tauri", &Options { name: Some("acme"), ..Options::default() }).unwrap();
     assert!(p.notes.iter().any(|n| n.contains("names no seat")) && p.notes.iter().any(|n| n.contains("all-zero fingerprints")), "{:?}", p.notes);
@@ -357,6 +359,7 @@ fn ci_files_match_the_checked_app() {
     d.write("src-tauri/Cargo.toml", &read("src-tauri/Cargo.toml"));
     let p = plan_with(&d.0, "tauri", &Options { name: Some("k2-ci-check"), ..Options::default() }).unwrap();
     let write = std::env::var("K2_WRITE_CI_CHECK").as_deref() == Ok("1");
+    assert!(!write || crate::brand::BRAND_ID == "k2", "K2_WRITE_CI_CHECK=1 writes brand k2's bytes: run it as brand k2");
     for f in ["k2/ci/build-linux.sh", "k2/ci/build-macos.sh", ".k2/ci.toml", ".k2/signer.toml"] {
         let planned = p.files.iter().find(|x| x.path == f).unwrap_or_else(|| panic!("{f} not planned"));
         assert_eq!(planned.action, Action::Write, "{f}");
@@ -365,7 +368,8 @@ fn ci_files_match_the_checked_app() {
             std::fs::create_dir_all(std::path::Path::new(&path).parent().unwrap()).unwrap();
             std::fs::write(&path, &planned.content).unwrap();
         } else {
-            assert_eq!(planned.content, read(f), "{f}: the template and the checked app differ (K2_WRITE_CI_CHECK=1 rewrites them)");
+            let checked = read(f);
+            assert_eq!(as_k2(&planned.content, &checked), checked, "{f}: the template and the checked app differ (K2_WRITE_CI_CHECK=1 rewrites them)");
         }
     }
 }
@@ -419,10 +423,12 @@ fn voice_files_match_the_checked_app() {
     assert!(conf.note.contains("app.windows[0].backgroundThrottling, app.windows[0].additionalBrowserArgs"), "{}", conf.note);
     apply(&d.0, &p).unwrap();
     for f in ["Info.plist", "Info.ios.plist", "PrivacyInfo.xcprivacy", "Entitlements.plist", "src/k2_voice.rs", "src/k2_http.rs"] {
-        assert_eq!(d.read(&format!("src-tauri/{f}")), read(f), "{f}: the template and the checked app differ");
+        let checked = read(f);
+        assert_eq!(as_k2(&d.read(&format!("src-tauri/{f}")), &checked), checked, "{f}: the template and the checked app differ");
     }
-    let got: J = serde_json::from_str(&d.read("src-tauri/tauri.conf.json")).unwrap();
-    let want: J = serde_json::from_str(&read("tauri.conf.json")).unwrap();
+    let checked = read("tauri.conf.json");
+    let got: J = serde_json::from_str(&as_k2(&d.read("src-tauri/tauri.conf.json"), &checked)).unwrap();
+    let want: J = serde_json::from_str(&checked).unwrap();
     assert_eq!(got, want, "tauri.conf.json: the template and the checked app differ");
 }
 
@@ -477,8 +483,8 @@ fn static_and_node_api_files_validate_as_apps() {
     assert!(m.caps.is_empty(), "asGuest only: no App caps: {:?}", m.caps);
     assert!(!n.read("k2/api/manifest.json").contains("files:write"));
     assert!(p.next.iter().all(|s| !s.contains("install") || !s.contains("--tunnel")), "{:?}", p.next);
-    assert!(p.next.iter().any(|s| s == "k2 app install jobs-api   (once: the App and its port)"), "{:?}", p.next);
-    assert!(p.next.iter().any(|s| s.starts_with("k2 app expose jobs-api --tunnel") && s.contains("https://jobs-api.box.k2.dev/")), "{:?}", p.next);
+    assert!(p.next.iter().any(|s| *s == format!("{CLI_NAME} app install jobs-api   (once: the App and its port)")), "{:?}", p.next);
+    assert!(p.next.iter().any(|s| s.starts_with(&format!("{CLI_NAME} app expose jobs-api --tunnel")) && s.contains(&format!("https://jobs-api.box.{ZONE}/"))), "{:?}", p.next);
     assert!(!n.read("k2/api/README.md").contains("install jobs-api --tunnel"));
     // A box with no K2 Connect name: no expose step at all.
     let bare = Dir::new("tpl-node-bare");

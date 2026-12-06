@@ -112,6 +112,7 @@ features:
   dm-call-voice-session-v1
   connect-db-guard-v1
   jobs-ui-v1
+  admin-agent-setup-v1
   cards-v3
   agent-access-write-v1
   agent-access-signed-on-v1

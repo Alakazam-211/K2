@@ -80,6 +80,9 @@
 //! Two `/boot-status` features were added on purpose (0.46.20, the Agent
 //! tab's switches from a phone): `agent-access-write-v1` and
 //! `agent-access-signed-on-v1` (nothing about permission cards).
+//! One more `/boot-status` feature was added on purpose (0.47.0, the K5
+//! Admin Agent's setup line in first-run, 3ea2d002a6):
+//! `admin-agent-setup-v1` (nothing about permission cards).
 //!
 //! No vault, keychain, real `~/.k2` or running daemon is touched: `$HOME` is
 //! a short temp dir under /tmp (Unix socket paths are length-capped).

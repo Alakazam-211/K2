@@ -313,6 +313,11 @@ where
     })
 }
 
+/// "Show Antigravity limits" starts on (Rosson 2026-12-05, as T3 Code).
+pub fn default_antigravity_limits() -> bool {
+    true
+}
+
 fn default_true() -> bool {
     true
 }
@@ -532,6 +537,20 @@ pub struct AppSettings {
     /// Rosson's smoke test says otherwise.
     #[serde(default)]
     pub usage_single_record: bool,
+    /// "Show Antigravity limits" (research-antigravity-usage-v1 §4A):
+    /// the daemon runs the person's own `agy usage --json` (agy 1.5.22+) at
+    /// most every 15 minutes, as the person, with their own sign-in, and
+    /// shows the 5-hour and weekly limits in the usage bar. Never Google's
+    /// endpoints, never agy's token. On by default, as T3 Code does
+    /// (Rosson 2026-12-05); the Owner turns it off. Air-gap still wins.
+    #[serde(default = "default_antigravity_limits")]
+    pub usage_antigravity_limits: bool,
+    /// "Read Antigravity token history" (§4B): the token ledger reads agy's
+    /// per-conversation SQLite files on this computer (read-only) for the
+    /// tokens page. Off by default; the Owner turns it on (an agent asks
+    /// with an Admin card).
+    #[serde(default)]
+    pub usage_antigravity_tokens: bool,
     /// Agent names in Activity Monitor
     /// ([`crate::terminal::agent_process_name`]): new Claude Code sessions
     /// run from a hard link named after their agent, so the process shows
@@ -1523,6 +1542,8 @@ impl Default for AppSettings {
             federation_enabled: false,
             compute_preview: false,
             usage_single_record: false,
+            usage_antigravity_limits: default_antigravity_limits(),
+            usage_antigravity_tokens: false,
             agent_process_names: false,
             ci_preview: false,
             voice_rooms_preview: false,

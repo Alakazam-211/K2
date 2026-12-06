@@ -18,6 +18,7 @@
 mod app_fixture;
 
 use app_fixture::*;
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use k2_vault::{Actor, Delivery, Kind, Namespace, PutRequest, Scope, SecretBytes, SecretStore};
 use serde_json::{json, Value};
 
@@ -57,7 +58,7 @@ async fn the_refusal_teaches_the_card_only_while_both_switches_are_on() {
     let agent = passport(&ws);
     let body = json!({ "name": "PREVIEW_PIN", "to": "service:preview", "as": "file" });
     let today = json!({ "error": { "code": "vault_owner_confirm_required", "hint": format!(
-        "a person gave this secret, so an agent can't widen where it goes or who can read it. Settings → Vault can't share with a service, so ask the owner or an Admin to run this in their own terminal (Terminal or iTerm, not a K2 terminal; it asks for Touch ID or the vault password; --scope is there because their default scope is server): k2 publish secret add preview PREVIEW_PIN --scope ws:{} --as file",
+        "a person gave this secret, so an agent can't widen where it goes or who can read it. Settings → Vault can't share with a service, so ask the owner or an Admin to run this in their own terminal (Terminal or iTerm, not a {PRODUCT_NAME} terminal; it asks for Touch ID or your password; --scope is there because their default scope is server): {CLI_NAME} publish secret add preview PREVIEW_PIN --scope ws:{} --as file",
         ws.handle
     ) } }).to_string();
 
@@ -80,11 +81,11 @@ async fn the_refusal_teaches_the_card_only_while_both_switches_are_on() {
     assert!(hint.starts_with("a person gave this secret") && hint.contains("allow it on a permission card"), "{hint}");
     assert_eq!(v["permission"]["action"], "vault.share-service", "{v}");
     assert_eq!(v["permission"]["approvers"], "owner or admin", "{v}");
-    assert_eq!(v["permission"]["command"], "k2 permission request vault.share-service as=file secret=PREVIEW_PIN service=preview --why \"<what you need it for>\"", "{v}");
+    assert_eq!(v["permission"]["command"], format!("{CLI_NAME} permission request vault.share-service as=file secret=PREVIEW_PIN service=preview --why \"<what you need it for>\""), "{v}");
 
     // The agent's chosen names carry; --env-name alone means env.
     let r = post(port, GRANT, &agent, json!({ "name": "PREVIEW_PIN", "to": "service:preview", "envName": "THE_PIN" })).await;
-    assert_eq!(r.json()["permission"]["command"], "k2 permission request vault.share-service as=env env_name=THE_PIN secret=PREVIEW_PIN service=preview --why \"<what you need it for>\"", "{}", r.body);
+    assert_eq!(r.json()["permission"]["command"], format!("{CLI_NAME} permission request vault.share-service as=env env_name=THE_PIN secret=PREVIEW_PIN service=preview --why \"<what you need it for>\""), "{}", r.body);
 
     // What a card can't do stays "It can't be requested": a delivery that
     // never reaches a service, a share with another workspace.

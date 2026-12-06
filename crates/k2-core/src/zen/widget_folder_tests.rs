@@ -78,7 +78,7 @@ fn staged_names_come_from_the_argument_then_the_manifest_then_the_folder() {
     no_id.insert("manifest.json".into(), b"{\"schema\": 1, \"name\": \"B\", \"caps\": []}".to_vec());
     assert_eq!(staged_name(None, &no_id, Some("dir-name")).unwrap(), "dir-name");
     assert!(matches!(staged_name(None, &no_id, None), Err(ZenError::BadRequest(_))));
-    assert!(matches!(staged_name(Some("k2:diary"), &files, None), Err(ZenError::BadRequest(m)) if m.contains("built into K2")));
+    assert!(matches!(staged_name(Some("k2:diary"), &files, None), Err(ZenError::BadRequest(m)) if crate::test_brand::in_k2_words(&m).contains("built into K2")));
     assert!(matches!(staged_name(Some("Bad Name"), &files, None), Err(ZenError::BadRequest(_))));
 }
 

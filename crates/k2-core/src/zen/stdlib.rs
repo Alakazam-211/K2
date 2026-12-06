@@ -565,12 +565,14 @@ mod tests {
             let want_errors: Vec<&str> = c["errors"].as_array().map(|a| a.iter().filter_map(J::as_str).collect()).unwrap_or_default();
             let want_warnings: Vec<&str> = c["warnings"].as_array().map(|a| a.iter().filter_map(J::as_str).collect()).unwrap_or_default();
             assert_eq!(errors.len(), want_errors.len(), "{}: errors {errors:?}", c["name"]);
+            // The fixture is in brand k2's words; another brand's build says
+            // its own product and command (put back, as whole words).
             for (got, want) in errors.iter().zip(&want_errors) {
-                assert!(got.contains(want), "{}: error {got:?} should say {want:?}", c["name"]);
+                assert!(crate::test_brand::in_k2_words(got).contains(want), "{}: error {got:?} should say {want:?}", c["name"]);
             }
             assert_eq!(warnings.len(), want_warnings.len(), "{}: warnings {warnings:?}", c["name"]);
             for (got, want) in warnings.iter().zip(&want_warnings) {
-                assert!(got.contains(want), "{}: warning {got:?} should say {want:?}", c["name"]);
+                assert!(crate::test_brand::in_k2_words(got).contains(want), "{}: warning {got:?} should say {want:?}", c["name"]);
             }
             if errors.is_empty() {
                 assert_eq!(J::Array(r.keys.clone()), c["keys"], "{}", c["name"]);

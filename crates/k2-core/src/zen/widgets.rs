@@ -1270,7 +1270,7 @@ mod tests {
         let f = read_folder(&d, "widgets/w");
         assert_eq!(f.files.keys().cloned().collect::<Vec<_>>(), vec!["manifest.json".to_string()]);
         assert_eq!(f.warnings.len(), 2, "{:?}", f.warnings);
-        assert!(f.warnings.iter().any(|w| w.message.contains("one flat folder; K2 ignores assets/")));
+        assert!(f.warnings.iter().any(|w| crate::test_brand::in_k2_words(&w.message).contains("one flat folder; K2 ignores assets/")));
         #[cfg(unix)]
         assert!(f.errors.iter().any(|e| e.message.contains("is a link")));
         let _ = fs::remove_dir_all(&d);
@@ -1337,16 +1337,16 @@ mod tests {
             f.insert("a.js".into(), js.as_bytes().to_vec());
             let c = check_files("widgets/chart", "chart", &f);
             assert!(c.errors.is_empty(), "{:?}", c.errors);
-            c.warnings.into_iter().filter(|d| d.message.contains("is K2's")).collect::<Vec<_>>()
+            c.warnings.into_iter().filter(|d| crate::test_brand::in_k2_words(&d.message).contains("is K2's")).collect::<Vec<_>>()
         };
         let w = check("", "const el = document.body\nnew uPlot({}, [], el)\nnew uPlot({}, [], el)\n");
         assert_eq!(w.len(), 1, "{w:?}");
         assert_eq!((w[0].file.as_str(), w[0].line), ("widgets/chart/a.js", 2));
-        assert!(w[0].message.starts_with("uPlot is K2's uplot library") && w[0].message.contains("add \"uplot@1\" to requires.libs"), "{w:?}");
+        assert!(crate::test_brand::in_k2_words(&w[0].message).starts_with("uPlot is K2's uplot library") && w[0].message.contains("add \"uplot@1\" to requires.libs"), "{w:?}");
         assert!(check(", \"requires\": {\"libs\": [\"uplot@1\"]}", "new uPlot({}, [], document.body)\n").is_empty());
         assert!(check("", "function uPlot() {}\nnew uPlot()\n").is_empty(), "the widget's own uPlot");
         let w = check("", "window.marked.parse('x')\n");
-        assert!(w.iter().any(|d| d.message.starts_with("marked is K2's marked library")), "{w:?}");
+        assert!(w.iter().any(|d| crate::test_brand::in_k2_words(&d.message).starts_with("marked is K2's marked library")), "{w:?}");
     }
 
     #[test]

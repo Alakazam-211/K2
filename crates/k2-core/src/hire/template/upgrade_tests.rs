@@ -21,8 +21,9 @@ fn setup() -> crate::test_env::TempHome {
     home
 }
 
-fn library(home: &crate::test_env::TempHome, id: &str, v: u32, extra: &str, files: &[(&str, &str)]) -> PathBuf {
-    let dir = crate::paths::k2_home_in(home.path()).join("agent-templates").join(id).join(format!("v{v}"));
+fn library(_home: &crate::test_env::TempHome, id: &str, v: u32, extra: &str, files: &[(&str, &str)]) -> PathBuf {
+    // The library the code reads (the brand's home: `~/.k5` in brand k5).
+    let dir = crate::hire::template::library_dir().join(id).join(format!("v{v}"));
     let manifest = format!(
         "schema = 1\nid = \"{id}\"\nversion = {v}\nname = \"Example\"\nsummary = \"An example.\"\nauthor = \"user:sam\"\n{extra}"
     );

@@ -887,7 +887,7 @@ fn delete_refuses_a_placed_widget_and_keeps_a_whole_undo_point() {
     let v = f.delete_widget("agent-arcade").expect("delete an unplaced widget");
     assert_eq!(v["deleted"], true, "{v}");
     let snap = v["snapshot"].as_str().expect("snapshot").to_string();
-    assert_eq!(v["undo"], format!("k2 zen reset --widget agent-arcade --to {snap}"), "{v}");
+    assert_eq!(v["undo"], format!("{} zen reset --widget agent-arcade --to {snap}", crate::brand::CLI_NAME), "{v}");
     assert!(!f.widget_dir("agent-arcade").exists(), "the folder is gone");
     assert!(!f.widget_names().contains(&"agent-arcade".to_string()));
     let snaps = f.widget_snapshots("agent-arcade");
@@ -930,7 +930,7 @@ fn validate_says_how_long_ago_each_runtime_error_was_logged() {
     assert_eq!(v["runtime"]["newestError"], two_h.as_str(), "{v}");
     let note = v["runtime"]["note"].as_str().expect("note");
     assert!(note.contains("the newest 2 h ago") && note.contains("doesn't watch a running frame"), "{note}");
-    assert!(note.contains("k2 zen widget errors agent-arcade --clear --all"), "{note}");
+    assert!(crate::test_brand::in_k2_words(note).contains("k2 zen widget errors agent-arcade --clear --all"), "{note}");
     assert!(!note.contains("happened in the version on disk now"), "the old present-tense words are gone: {note}");
     let (all_errors, _, _) = f.validate_all_widgets();
     assert!(all_errors.iter().any(|d| d.message == "runtime error #2 (2 h ago): TypeError: x is null"), "{all_errors:?}");

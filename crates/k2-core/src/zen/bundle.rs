@@ -1313,13 +1313,15 @@ mod tests {
         let w = &out.warnings[0];
         assert_eq!((w.file.as_str(), w.line, w.col), ("widgets/w/index.html", 1, 1));
         assert!(w.message.starts_with("this widget is large: ") && w.message.contains("512 KB") && w.message.contains("1 MB"), "{w:?}");
-        assert!(w.suggestion.as_deref().is_some_and(|s| s.contains("k2 zen guide libs")), "{w:?}");
+        // In brand k2's words (another brand says its own command and product).
+        let k2_words = crate::test_brand::in_k2_words;
+        assert!(w.suggestion.as_deref().is_some_and(|s| k2_words(s).contains("k2 zen guide libs")), "{w:?}");
 
         let out = bundle("widgets/w", "index.html", &code_of(MAX_CODE_BYTES));
         assert!(out.errors.is_empty(), "{:?}", out.errors);
         assert_eq!(out.warnings.len(), 1, "{:?}", out.warnings);
         assert_eq!(
-            out.warnings[0].message,
+            k2_words(&out.warnings[0].message),
             "this widget is large: 1 MB of code (K2 warns above 512 KB; the limit is 1 MB)",
             "exactly at the cap: still a warning"
         );
@@ -1327,7 +1329,7 @@ mod tests {
         let out = bundle("widgets/w", "index.html", &code_of(MAX_CODE_BYTES + 1));
         assert!(out.bundle.is_none());
         assert_eq!(out.errors.len(), 1, "{:?}", out.errors);
-        assert!(out.errors[0].message.contains("the limit is 1 MB") && out.errors[0].message.contains("k2 zen guide libs"), "{:?}", out.errors);
+        assert!(out.errors[0].message.contains("the limit is 1 MB") && k2_words(&out.errors[0].message).contains("k2 zen guide libs"), "{:?}", out.errors);
         assert!(out.warnings.is_empty(), "over the cap is the error, not also the warning: {:?}", out.warnings);
     }
 

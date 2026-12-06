@@ -1311,6 +1311,14 @@ fn ticks(xs: &[&str]) -> String {
 mod tests {
     use super::*;
 
+    /// The skill in brand k2's words: these checks quote it as brand k2
+    /// writes it, and another brand's build says its own command and
+    /// product there (put back here, as whole words only). Brand k2: the
+    /// skill itself.
+    fn generate_k2_zen_skill_for(access_on: bool) -> String {
+        crate::test_brand::in_k2_words(&super::generate_k2_zen_skill_for(access_on))
+    }
+
     /// v14 (0.45.5 agent identity): rows carry `color` and `image`, and the
     /// catalog's AgentRow names both, so the skill and the types agree.
     /// v17: choice cards carry `answeredBy` and `expiresAt`, and the

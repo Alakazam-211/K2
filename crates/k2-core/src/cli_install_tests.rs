@@ -3,6 +3,15 @@
 //! `$HOME` ([`TempHome`]); `heal` / `remove_path_block_at` read it from
 //! there, so nothing here can reach the real `~/.zprofile` or
 //! `~/.local/bin`.
+//!
+//! Brand k2's install, from its compiled names: the command `k2`, the
+//! `k5` link beside it, the `k2so` alias, the `K2 CLI` block and fish
+//! file, the k5 switch off by default. Another brand's build compiles
+//! other names (brand k5: the command `k5` with `k2` and `k2so` as
+//! aliases, no second link, the switch on by default), so these run in
+//! brand k2 only; every brand's table runs by value under any build in
+//! k2-client's `cli_install_names_tests.rs` (`K5`, `XY`, `K2_NAMES`).
+#![cfg(k2_bridge_serve)]
 
 use std::fs;
 use std::path::{Path, PathBuf};

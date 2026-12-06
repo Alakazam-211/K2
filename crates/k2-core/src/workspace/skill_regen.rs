@@ -2329,7 +2329,7 @@ mod tests {
         let end = start + skill[start..].find('.').expect("the list ends with a full stop");
         let listed: Vec<&str> = skill[start..end].split(',').map(str::trim).collect();
         assert_eq!(listed, ids, "the k2-cli skill's topics vs cli/k2 _STUDY_TOPIC_IDS");
-        assert!(skill.contains("`k2 study live`"), "the skill points at k2 study live");
+        assert!(skill.contains(&format!("`{CLI_NAME} study live`")), "the skill points at {CLI_NAME} study live");
     }
 
     /// The reminder teaching (0.46.17): the always-on Tooling paragraph, the
@@ -2385,14 +2385,19 @@ mod tests {
     /// that drops the Tooling paragraph, a table row or a trigger fails here.
     #[test]
     fn tooling_and_k2_cli_skill_send_reminders_to_k2() {
-        let skill = generate_k2_cli_skill();
-        let gaps = reminder_teaching_gaps(AGENTS_MD_TOOLING_SECTION, &skill, K2_CLI_SKILL_FRONTMATTER);
+        // Checked in brand k2's words: another brand's build says its own
+        // command and product there (put back here); brand k2: as written.
+        let in_k2 = crate::test_brand::in_k2_words;
+        let tooling = in_k2(AGENTS_MD_TOOLING_SECTION);
+        let frontmatter = in_k2(K2_CLI_SKILL_FRONTMATTER);
+        let skill = in_k2(&generate_k2_cli_skill());
+        let gaps = reminder_teaching_gaps(&tooling, &skill, &frontmatter);
         assert!(gaps.is_empty(), "reminder teaching is missing:\n{}", gaps.join("\n"));
 
         // The check bites: removing any one piece is reported.
-        let tooling_cut = AGENTS_MD_TOOLING_SECTION.replace("Never your harness's own scheduler", "");
+        let tooling_cut = tooling.replace("Never your harness's own scheduler", "");
         assert!(
-            !reminder_teaching_gaps(&tooling_cut, &skill, K2_CLI_SKILL_FRONTMATTER).is_empty(),
+            !reminder_teaching_gaps(&tooling_cut, &skill, &frontmatter).is_empty(),
             "a Tooling block without the scheduler line must be reported"
         );
         for row in ["| You need a secret from them |", "| Send another agent a file |", "## When the person asks"] {
@@ -2400,18 +2405,18 @@ mod tests {
             let end = start + skill[start..].find('\n').expect("the row ends");
             let cut = format!("{}{}", &skill[..start], &skill[end + 1..]);
             assert!(
-                !reminder_teaching_gaps(AGENTS_MD_TOOLING_SECTION, &cut, K2_CLI_SKILL_FRONTMATTER).is_empty(),
+                !reminder_teaching_gaps(&tooling, &cut, &frontmatter).is_empty(),
                 "a skill without {row:?} must be reported"
             );
         }
         let moved = skill.replacen("## When the person asks", "## Who am I\n\n## When the person asks", 1);
         assert!(
-            !reminder_teaching_gaps(AGENTS_MD_TOOLING_SECTION, &moved, K2_CLI_SKILL_FRONTMATTER).is_empty(),
+            !reminder_teaching_gaps(&tooling, &moved, &frontmatter).is_empty(),
             "a table below `## Who am I` must be reported"
         );
-        let fm_cut = K2_CLI_SKILL_FRONTMATTER.replace("follow up later, ", "");
+        let fm_cut = frontmatter.replace("follow up later, ", "");
         assert!(
-            !reminder_teaching_gaps(AGENTS_MD_TOOLING_SECTION, &skill, &fm_cut).is_empty(),
+            !reminder_teaching_gaps(&tooling, &skill, &fm_cut).is_empty(),
             "a description without a trigger must be reported"
         );
     }
@@ -2689,10 +2694,11 @@ mod tests {
 
         // Sanity: at least one canonical A25 verb should appear so an
         // accidental empty-body regression doesn't trivially pass.
+        let in_k2 = crate::test_brand::in_k2_words(&body);
         assert!(
-            body.contains("k2 inbox")
-                && body.contains("k2 organization update")
-                && body.contains("k2 done"),
+            in_k2.contains("k2 inbox")
+                && in_k2.contains("k2 organization update")
+                && in_k2.contains("k2 done"),
             "regen body must reference canonical verbs (k2 inbox, k2 organization update, k2 done), got first 400 chars:\n{}",
             &body[..body.len().min(400)],
         );
@@ -2764,6 +2770,9 @@ mod tests {
         // `k2` CLI form (not `k2so`) and carry no hard-deprecated verbs.
         let body = generate_k2_cli_skill();
         assert_regen_body_has_no_deprecated_verbs(&body, "generate_k2_cli_skill");
+        // The checks below are in brand k2's words: another brand's build
+        // says its own command and product (put back); brand k2: as written.
+        let body = crate::test_brand::in_k2_words(&body);
         assert!(
             body.contains("k2 msg"),
             "k2-cli skill must document `k2 msg`"
@@ -3101,8 +3110,8 @@ mod tests {
             "PROJECT.md must be merged in"
         );
         assert!(
-            agents_md.contains("k2-cli"),
-            "AGENTS.md must point at the loadable k2-cli skill",
+            agents_md.contains(CLI_SKILL),
+            "AGENTS.md must point at the loadable {CLI_SKILL} skill",
         );
         // GENERATED banner — never hand-edited.
         assert!(
@@ -3123,7 +3132,7 @@ mod tests {
         );
         // Empty optional stack: Role → Project → Tooling, no MISSING markers.
         assert!(
-            !agents_md.contains("K2 context layer MISSING"),
+            !agents_md.contains(&format!("{PRODUCT_NAME} context layer MISSING")),
             "empty optional stack must not emit MISSING markers",
         );
         assert!(
@@ -3344,7 +3353,7 @@ mod tests {
             "section title from H1/label expected: {agents_md}"
         );
         assert!(
-            agents_md.contains("<!-- K2 context layer MISSING: still-missing.md -->"),
+            agents_md.contains(&format!("<!-- {PRODUCT_NAME} context layer MISSING: still-missing.md -->")),
             "enabled missing layer must emit MISSING comment: {agents_md}"
         );
         // Disabled missing.md must not appear (still-missing.md is a different path).
@@ -3922,10 +3931,13 @@ mod tests {
     fn with_the_k5_switch_off_every_generator_gives_todays_bytes() {
         use crate::brand::CLI_NAME;
         use crate::workspace::onboarding::strip_agents_md_compose_banner;
-        assert!(matches!(
-            agents_md_tooling_section_as(CLI_NAME),
-            std::borrow::Cow::Borrowed(t) if t == AGENTS_MD_TOOLING_SECTION
-        ));
+        // Brand k2: the constant itself. Brand k5's block adds the line that
+        // `k2` is the command's old name (k5_cli_skill_tests pins it), with
+        // or without the switch.
+        let tooling = agents_md_tooling_section_as(CLI_NAME);
+        if crate::brand::BRAND_ID == "k2" {
+            assert!(matches!(&tooling, std::borrow::Cow::Borrowed(t) if *t == AGENTS_MD_TOOLING_SECTION));
+        }
         assert_eq!(k2_cli_skill_as(CLI_NAME), generate_k2_cli_skill());
         assert_eq!(k2_permissions_skill_as(CLI_NAME), crate::skills::content::generate_k2_permissions_skill());
 
@@ -3944,7 +3956,7 @@ mod tests {
         assert_eq!(strip_agents_md_compose_banner(&compose_agents_md(path)), todays, "the switch off: the same AGENTS.md");
         assert!(!todays.contains("still works and does the same"));
         let pinned = crate::workspace::context_layers::pinned_info(path);
-        assert_eq!(pinned[2].preview.as_deref(), Some(AGENTS_MD_TOOLING_SECTION.trim_end()));
+        assert_eq!(pinned[2].preview.as_deref(), Some(tooling.trim_end()));
         unregister(&proj, &id);
     }
 

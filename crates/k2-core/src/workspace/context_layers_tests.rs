@@ -63,14 +63,23 @@ fn list_empty_stack_matches_pinned_only() {
         tooling.starts_with("## Tooling"),
         "preview must be the AGENTS.md section, got {tooling:?}"
     );
+    // The brand's CLI skill (`k2-cli`, or brand k5's `k5-cli`); the
+    // workspace folder `.k2/` keeps its name in every brand.
+    let skill = crate::workspace::skill_regen::CLI_SKILL;
     assert!(
-        tooling.contains("k2-cli") && tooling.contains(".k2/skills/k2-cli/SKILL.md"),
-        "preview must show the k2-cli pointer body"
+        tooling.contains(skill) && tooling.contains(&format!(".k2/skills/{skill}/SKILL.md")),
+        "preview must show the {skill} pointer body"
     );
     assert_eq!(
         tooling,
-        crate::workspace::skill_regen::AGENTS_MD_TOOLING_SECTION.trim_end()
+        crate::workspace::skill_regen::agents_md_tooling_section_as(crate::agent_cli::name()).trim_end()
     );
+    if crate::brand::BRAND_ID == "k2" {
+        assert_eq!(
+            tooling,
+            crate::workspace::skill_regen::AGENTS_MD_TOOLING_SECTION.trim_end()
+        );
+    }
     assert!(stack.pinned[0].enabled);
     assert!(stack.pinned[1].enabled);
     assert!(stack.pinned[2].enabled);
@@ -294,7 +303,8 @@ fn connections_roster_body_notes_humans_and_users_flag() {
     let path = root.to_str().unwrap();
     let pid = register_project(path);
 
-    let body = render_connections_roster_body(path);
+    // Written in brand k2's words: the brand's command and product put back.
+    let body = crate::test_brand::in_k2_words(&render_connections_roster_body(path));
     assert!(
         body.contains("k2 connections list --users"),
         "roster must teach --users; body:\n{body}"
@@ -469,7 +479,7 @@ fn skin_roster_catalog_materializes_and_composes_live() {
         assert!(layer.exists);
         let abs = root.join(".k2/context/catalog/skin-roster.md");
         assert!(abs.is_file(), "skin roster file must materialize");
-        let file_body = fs::read_to_string(&abs).unwrap();
+        let file_body = crate::test_brand::in_k2_words(&fs::read_to_string(&abs).unwrap());
         assert!(
             file_body.contains("No app users yet") && file_body.contains("k2 app user add"),
             "empty roster should teach add; first 400:\n{}",
@@ -521,7 +531,8 @@ fn skin_roster_catalog_materializes_and_composes_live() {
 #[test]
 fn render_skin_roster_body_teaches_cli_and_no_msg() {
     crate::tunnel::test_support::with_temp_home(|| {
-        let body = render_skin_roster_body("/unused");
+        // Written in brand k2's words: the brand's command and product put back.
+        let body = crate::test_brand::in_k2_words(&render_skin_roster_body("/unused"));
         assert!(
             body.contains("Do **not** `k2 msg`") || body.contains("do not `k2 msg`"),
             "must say do not k2 msg skin guests; body:\n{body}"
@@ -668,7 +679,8 @@ fn render_users_roster_body_shows_real_names_beside_usernames() {
 #[test]
 fn render_users_roster_body_teaches_from_stamp_and_users_flag() {
     crate::tunnel::test_support::with_temp_home(|| {
-        let body = render_users_roster_body("/unused");
+        // Written in brand k2's words: the brand's command and product put back.
+        let body = crate::test_brand::in_k2_words(&render_users_roster_body("/unused"));
         assert!(
             body.contains("Do **not** `k2 msg`") || body.contains("do not `k2 msg`"),
             "must say do not k2 msg humans; body:\n{body}"
@@ -883,7 +895,7 @@ fn pack_catalog_materialize_on_first_add() {
     assert!(root.join(KESSEL_PACK_PATH).is_file());
     assert!(!root.join(".k2/context/catalog/k2-agent.md").exists(), "a new add never writes the old file");
     let k2_body = fs::read_to_string(root.join(KESSEL_PACK_PATH)).unwrap();
-    assert!(k2_body.starts_with("# Kessel: K2's own agent"), "Kessel pack body: {k2_body}");
+    assert!(crate::test_brand::in_k2_words(&k2_body).starts_with("# Kessel: K2's own agent"), "Kessel pack body: {k2_body}");
     assert!(
         k2_body.len() < 4_000,
         "kessel pack must stay lean, len={}",
@@ -1215,6 +1227,11 @@ fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 fn assert_browser_pack_text(body: &str) {
+    // The pack as brand k2 writes it: another brand's build says its own
+    // command and product as words (`k5 desktop env`); put back, the
+    // rest compares byte for byte. Brand k2: the text itself.
+    let body = crate::test_brand::in_k2_words(body);
+    let body = body.as_str();
     assert_eq!(body.len(), 3484, "browser pack length; got:\n{body}");
     assert_eq!(
         sha256_hex(body.as_bytes()),

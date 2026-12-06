@@ -212,7 +212,7 @@ fn a_locked_garden_is_skipped_and_reported() {
     assert_eq!(item["id"].as_str(), Some(CARD_MOVE_NOTICE));
     assert_eq!(item["title"].as_str(), Some("Data cards to update by hand"));
     let body = item["body"].as_str().expect("body");
-    assert!(body.contains("Edge is locked, so K2 left it as it is: unlock it and change each card's @1 or @2 to @3."), "{body}");
+    assert!(crate::test_brand::in_k2_words(body).contains("Edge is locked, so K2 left it as it is: unlock it and change each card's @1 or @2 to @3."), "{body}");
     assert_eq!(item["detail"][0].as_str(), Some(format!("Edge ({id}): locked, not moved: k2:relays-dns@2").as_str()));
 }
 
@@ -288,7 +288,7 @@ fn a_garden_with_errors_or_an_odd_spelling_is_left_and_reported() {
     assert_eq!(disk(&f, &odd_id), odd);
     let n = &f.read_news().notices[0];
     assert!(
-        n.body.contains("K2 couldn't move the cards in Broken (its file has errors), Half saved (its file isn't valid TOML) and Odd (a card's name is written in an unusual way)"),
+        crate::test_brand::in_k2_words(&n.body).contains("K2 couldn't move the cards in Broken (its file has errors), Half saved (its file isn't valid TOML) and Odd (a card's name is written in an unusual way)"),
         "{}",
         n.body
     );

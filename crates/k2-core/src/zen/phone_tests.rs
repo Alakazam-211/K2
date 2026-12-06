@@ -277,10 +277,11 @@ fn a_config_too_long_merged_refuses() {
 fn phone_belongs_only_in_a_garden_file() {
     let want = "[phone] belongs in a Garden file (~/.k2/zen/gardens/<id>.toml); list them with k2 zen garden list";
     let text = "schema = 1\n[[phone.screen]]\n[[phone.screen.widget]]\nid = \"x\"\n";
+    // In brand k2's words: another brand's build names its own command.
     let c = schema::check("zen.toml", text, FileKind::Zen, zen::builtin_layer());
-    assert_eq!(only_error(&c), want);
+    assert_eq!(crate::test_brand::in_k2_words(&only_error(&c)), want);
     let c = schema::check("themes/x/theme.toml", text, FileKind::Theme, zen::builtin_layer());
-    assert_eq!(only_error(&c), want);
+    assert_eq!(crate::test_brand::in_k2_words(&only_error(&c)), want);
 }
 
 // ── warnings ────────────────────────────────────────────────────────
@@ -535,7 +536,7 @@ fn a_bad_phone_table_on_disk_falls_back_to_the_last_good_page() {
 fn the_k2_zen_skill_has_the_section_and_its_toml_checks_clean() {
     let body = zen::skill::generate_k2_zen_skill();
     assert!(body.contains("## A Garden's mobile layout"), "the skill names it");
-    assert!(body.contains("k2 zen guide phone"), "and points at the page");
+    assert!(crate::test_brand::in_k2_words(&body).contains("k2 zen guide phone"), "and points at the page");
     let section = zen::skill::phone_section();
     assert!(section.contains("1 to 12 screens") && section.contains("160 to 4000") && section.contains("1 to 24 characters"), "{section}");
     let toml = section.split("```toml\n").nth(1).and_then(|r| r.split("```").next()).expect("a TOML block");

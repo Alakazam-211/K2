@@ -606,7 +606,7 @@ mod tests {
         assert!(suggestion_for("w", "ReferenceError: draw is not defined").contains("<script src> order"));
         assert!(suggestion_for("w", "TypeError: Cannot read properties of undefined (reading 'x')").contains("guard data"));
         assert!(suggestion_for("w", "k2 failed: not connected").contains("k2.connected"));
-        assert!(suggestion_for("w", "boom").contains("k2 zen widget errors w --since"));
+        assert!(crate::test_brand::in_k2_words(&suggestion_for("w", "boom")).contains("k2 zen widget errors w --since"));
     }
 
     #[test]

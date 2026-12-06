@@ -292,7 +292,7 @@ fn the_carry_moves_signatures_once_and_logs_manifest_differences() {
     // The news line names the difference.
     let n = notice(&r).expect("a notice");
     assert!(
-        n.detail.iter().any(|d| d.starts_with("notes: signed by owner; since then it now asks for thread:read.") && d.contains("k2 zen widget sign notes --ask")),
+        n.detail.iter().any(|d| d.starts_with("notes: signed by owner; since then it now asks for thread:read.") && crate::test_brand::in_k2_words(d).contains("k2 zen widget sign notes --ask")),
         "{:?}",
         n.detail
     );
@@ -416,7 +416,10 @@ fn a_late_carry_refuses_a_manifest_changed_since_0_46_5_first_ran() {
     let refused = r.refused();
     assert_eq!(refused.len(), 1, "{:?}", r.versions);
     assert_eq!((refused[0].widget.as_str(), refused[0].place), ("notes", Place::Live));
-    assert_eq!(refused[0].refused.as_deref(), Some("K2 0.46.5 ran before this carry and since then it now asks for thread:post"));
+    assert_eq!(
+        refused[0].refused.as_deref().map(crate::test_brand::in_k2_words).as_deref(),
+        Some("K2 0.46.5 ran before this carry and since then it now asks for thread:post")
+    );
     assert!(refused[0].maker.is_none() && refused[0].differs.is_none(), "{:?}", refused[0]);
     let (carried, why): (i64, String) = conn
         .query_row("SELECT carried, refused FROM zen_version_carry WHERE widget = 'notes' AND place = 'live'", [], |r| Ok((r.get(0)?, r.get(1)?)))

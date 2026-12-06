@@ -55,8 +55,9 @@ fn statuses(r: &ApplyReport, step: &str) -> Vec<&'static str> {
     r.rows.iter().filter(|x| x.step == step).map(|x| x.status).collect()
 }
 
-fn library_template(home: &crate::test_env::TempHome, id: &str, v: u32, files: &[(&str, &str)]) -> PathBuf {
-    let dir = crate::paths::k2_home_in(home.path()).join("agent-templates").join(id).join(format!("v{v}"));
+fn library_template(_home: &crate::test_env::TempHome, id: &str, v: u32, files: &[(&str, &str)]) -> PathBuf {
+    // The library the code reads (the brand's home: `~/.k5` in brand k5).
+    let dir = crate::hire::template::library_dir().join(id).join(format!("v{v}"));
     for (rel, body) in files {
         let p = dir.join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -178,7 +179,8 @@ fn template_suggest_refuses_one_time_actions_when_the_catalog_is_installed() {
         panic!("action check already installed by someone else");
     }
     let home = setup();
-    for (id, s, want) in [("once", "test.once", "one-time"), ("nope", "test.nope", "not a K2 permission action")] {
+    let not_an_action = format!("not a {} permission action", crate::brand::PRODUCT_NAME);
+    for (id, s, want) in [("once", "test.once", "one-time"), ("nope", "test.nope", not_an_action.as_str())] {
         library_template(&home, id, 1, &[
             ("template.toml", &manifest(id, 1, &format!("[permissions]\nsuggest = [\"{s}\"]\n"))),
             ("ROLE.md", "x\n"),

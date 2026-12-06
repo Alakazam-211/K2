@@ -167,7 +167,7 @@ fn refusals_are_typed_and_nothing_is_cut() {
     assert_eq!(err(add(json!({"type": "image", "crop": {"x": -0.1, "y": 0, "w": 0.5, "h": 1}}))).code, "bad_field", "never clamped");
     // Images: blob refs only; a data: URL is refused with the way in.
     let e = err(add(json!({"type": "image", "src": "data:image/png;base64,AAAA"})));
-    assert!(e.code == "bad_field" && e.message.contains("k2 store blob put"), "{e}");
+    assert!(e.code == "bad_field" && e.message.contains(&format!("{} store blob put", crate::brand::CLI_NAME)), "{e}");
     let r = format!("k2blob:sha256-{}", "a".repeat(64));
     add(json!({"type": "image", "src": r, "crop": {"x": 0.1, "y": 0.1, "w": 0.5, "h": 0.5}})).expect("a blob ref, crop in fractions");
     // One bad op refuses the whole apply: nothing is planned.
@@ -568,7 +568,7 @@ fn a_newer_format_is_refused_for_writes_and_the_export_and_never_stamped_down() 
         ] {
             let e = err(plan(&b, &[op], None, &ctx()));
             assert_eq!(e.code, "newer_format", "{f}");
-            assert!(e.message.contains("read only") && e.message.contains("Update K2"), "{}", e.message);
+            assert!(e.message.contains("read only") && e.message.contains(&format!("Update {}", crate::brand::PRODUCT_NAME)), "{}", e.message);
         }
         let env = envelope(&b, "T", &|k| (k.to_string(), "person"), &mut |_| panic!("no blobs"));
         assert_eq!(env.expect_err("refused").code, "newer_format", "{f}");

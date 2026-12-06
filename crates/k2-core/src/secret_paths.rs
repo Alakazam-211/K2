@@ -601,9 +601,9 @@ mod tests {
         let k2 = format!("k2skn_{}", "a1B2c3D4e5".repeat(4) + "xyz");
         assert_eq!(k2.len(), 6 + 43);
         let cases: Vec<(String, &str)> = vec![
-            (format!("intro\nmy pass is {k2}\n"), "a K2 token"),
-            (format!("x\n\nk2rs_{}", "Z9y8X7w6V5".repeat(4) + "abc"), "a K2 token"),
-            ("use k2sk_ab12cd34ef56gh78ij90 here".into(), "a K2 key"),
+            (format!("intro\nmy pass is {k2}\n"), concat!("a ", crate::product_name!(), " token")),
+            (format!("x\n\nk2rs_{}", "Z9y8X7w6V5".repeat(4) + "abc"), concat!("a ", crate::product_name!(), " token")),
+            ("use k2sk_ab12cd34ef56gh78ij90 here".into(), concat!("a ", crate::product_name!(), " key")),
             ("key: sk-ant-api03-FAKEfake1234567890abcdEF".into(), "an Anthropic API key"),
             ("OPENAI=sk-proj-FAKE1234567890abcdefgh".into(), "an API key (sk-…)"),
             ("token ghp_FAKEfake1234567890abcdefGHIJ".into(), "a GitHub token"),

@@ -142,7 +142,7 @@ mod tests {
         assert_eq!(duration(7260), "2h01m");
         assert_eq!(
             completion_text("7f3a0000aaaa", "laptop-a", "done", Some(1), None, None, Some(372), None, &Extra::default()),
-            "[compute] job 7f3a0000 on laptop-a: exit 1 after 6m12s. k2 compute logs 7f3a0000 --tail 50 · k2 compute get 7f3a0000 --json"
+            format!("[compute] job 7f3a0000 on laptop-a: exit 1 after 6m12s. {CLI_NAME} compute logs 7f3a0000 --tail 50 · {CLI_NAME} compute get 7f3a0000 --json")
         );
         assert!(completion_text("j", "n", "failed", None, None, Some("sync_failed"), None, None, &Extra::default()).contains("failed (sync_failed)"));
         assert!(completion_text("j", "n; rm -rf", "unknown", None, None, None, None, None, &Extra::default()).contains("on nrm-rf:"));
@@ -152,12 +152,12 @@ mod tests {
         assert!(completion_text("j", "n", "cancelled", None, None, None, None, None, &Extra::default()).contains("cancelled (cancelled)"));
         assert_eq!(
             shards_completion_text("7f3a0000aaaa", 4, "done", Some(0), None, None, Some(61), None),
-            "[compute] job 7f3a0000 (4 shards): exit 0 after 1m01s. k2 compute logs 7f3a0000 --tail 50 · k2 compute get 7f3a0000 --json"
+            format!("[compute] job 7f3a0000 (4 shards): exit 0 after 1m01s. {CLI_NAME} compute logs 7f3a0000 --tail 50 · {CLI_NAME} compute get 7f3a0000 --json")
         );
         let t = super::super::proto::results::TestSummary { total: 415, passed: 410, failed: 2, errors: 1, skipped: 2, ..Default::default() };
         assert_eq!(
             completion_text("7f3a0000aaaa", "mini-1", "done", Some(100), None, None, Some(61), Some(&t), &Extra::default()),
-            "[compute] job 7f3a0000 on mini-1: exit 100 after 1m01s; tests 410 passed, 3 failed, 2 skipped. k2 compute logs 7f3a0000 --failures · k2 compute get 7f3a0000 --json"
+            format!("[compute] job 7f3a0000 on mini-1: exit 100 after 1m01s; tests 410 passed, 3 failed, 2 skipped. {CLI_NAME} compute logs 7f3a0000 --failures · {CLI_NAME} compute get 7f3a0000 --json")
         );
     }
 
@@ -171,7 +171,7 @@ mod tests {
         let x = Extra { stall: Some(words_for(Some(&d))), ..Default::default() };
         assert_eq!(
             completion_text("ab12cd34ffff", "node-4", "timeout", None, None, Some("stalled"), Some(1900), None, &x),
-            format!("[compute] job ab12cd34 on node-4: stopped by the stall guard after 31m40s: no output and no CPU for its whole --stall-timeout; {HOW_TO_SET}. k2 compute logs ab12cd34 --tail 50 · k2 compute get ab12cd34 --json")
+            format!("[compute] job ab12cd34 on node-4: stopped by the stall guard after 31m40s: no output and no CPU for its whole --stall-timeout; {HOW_TO_SET}. {CLI_NAME} compute logs ab12cd34 --tail 50 · {CLI_NAME} compute get ab12cd34 --json")
         );
         let blind = Extra { stall: Some(words_for(Some(&detail(StallRule::CpuUnreadable, 60, 0)))), ..Default::default() };
         assert!(completion_text("j", "n", "timeout", None, None, Some("stalled"), None, None, &blind).contains("the node couldn't read its CPU"));
@@ -187,10 +187,10 @@ mod tests {
         let x = Extra { detail: Some("not started within 30m00s (parallel_full)"), ..Default::default() };
         assert_eq!(
             completion_text("ab12cd34ffff", "rig10-vps", "failed", None, None, Some("queue_timeout"), None, None, &x),
-            "[compute] job ab12cd34 on rig10-vps: failed (queue_timeout): not started within 30m00s (parallel_full). Next: k2 compute retry ab12cd34, or submit again with a longer --queue-timeout (e.g. 4h) · k2 compute get ab12cd34 --json"
+            format!("[compute] job ab12cd34 on rig10-vps: failed (queue_timeout): not started within 30m00s (parallel_full). Next: {CLI_NAME} compute retry ab12cd34, or submit again with a longer --queue-timeout (e.g. 4h) · {CLI_NAME} compute get ab12cd34 --json")
         );
         let bare = completion_text("ab12cd34ffff", "n", "failed", None, None, Some("queue_timeout"), None, None, &Extra::default());
-        assert!(bare.contains("failed (queue_timeout). Next: k2 compute retry ab12cd34"), "{bare}");
+        assert!(bare.contains(&format!("failed (queue_timeout). Next: {CLI_NAME} compute retry ab12cd34")), "{bare}");
     }
 
     #[test]
@@ -199,7 +199,7 @@ mod tests {
         let x = Extra { late_secs: Some(10_560), rustc: Some("rustc 1.99.1"), ..Default::default() };
         assert_eq!(
             completion_text("7f3a0000aaaa", "rig7-vps", "done", Some(0), None, None, Some(372), None, &x),
-            "[compute] job 7f3a0000 on rig7-vps: exit 0 after 6m12s (rustc 1.99.1) (this server heard of it 2h56m late). k2 compute logs 7f3a0000 --tail 50 · k2 compute get 7f3a0000 --json"
+            format!("[compute] job 7f3a0000 on rig7-vps: exit 0 after 6m12s (rustc 1.99.1) (this server heard of it 2h56m late). {CLI_NAME} compute logs 7f3a0000 --tail 50 · {CLI_NAME} compute get 7f3a0000 --json")
         );
     }
 
@@ -209,7 +209,7 @@ mod tests {
         let x = Extra { next_expect: Some("12m"), ..Default::default() };
         assert_eq!(
             completion_text("7f3a0000aaaa", "rig7-vps", "done", Some(0), None, None, Some(700), None, &x),
-            "[compute] job 7f3a0000 on rig7-vps: exit 0 after 11m40s; next time: --expect 12m. k2 compute logs 7f3a0000 --tail 50 · k2 compute get 7f3a0000 --json"
+            format!("[compute] job 7f3a0000 on rig7-vps: exit 0 after 11m40s; next time: --expect 12m. {CLI_NAME} compute logs 7f3a0000 --tail 50 · {CLI_NAME} compute get 7f3a0000 --json")
         );
         let failed = completion_text("7f3a0000aaaa", "n", "timeout", None, None, None, Some(700), None, &x);
         assert!(!failed.contains("--expect"), "{failed}");

@@ -1052,7 +1052,7 @@ mod tests {
         assert_eq!(verdict(&j("done", Some(0), None), false), (check_state::SUCCESS, "job abcd1234 on rig7, 2m".to_string()));
         let (s, d) = verdict(&j("done", Some(101), None), false);
         assert_eq!(s, check_state::FAILURE);
-        assert!(d.contains("exit 101") && d.contains("k2 compute logs abcd1234 --failures"), "{d}");
+        assert!(d.contains("exit 101") && d.contains(&format!("{CLI_NAME} compute logs abcd1234 --failures")), "{d}");
         assert_eq!(verdict(&j("running", None, None), false).0, check_state::RUNNING);
         let (s, d) = verdict(&j("queued", None, None), true);
         assert_eq!(s, check_state::ERROR);
@@ -1168,13 +1168,13 @@ mod tests {
         let m = run_message(&run, &checks, Some(("unit", 252)), Some(&t));
         assert_eq!(
             m,
-            "[ci] run ab12cd34 failed · main @ 1a2b3c4d5e6f · 1 passed, 1 failed, 0 error · tests 412 passed, 3 failed (1 flaky, 1 new) · slowest: unit 4m12s · k2 ci status ab12cd34"
+            format!("[ci] run ab12cd34 failed · main @ 1a2b3c4d5e6f · 1 passed, 1 failed, 0 error · tests 412 passed, 3 failed (1 flaky, 1 new) · slowest: unit 4m12s · {CLI_NAME} ci status ab12cd34")
         );
         assert!(!m.contains("reconnect") && !m.contains("@user"), "no test names: {m}");
         let manual = RunRow { git_ref: None, state: run_state::PASSED.into(), ..run.clone() };
         assert_eq!(
             run_message(&manual, &[check("unit", check_state::SUCCESS)], None, None),
-            "[ci] run ab12cd34 passed · (no branch) @ 1a2b3c4d5e6f · 1 passed, 0 failed, 0 error · k2 ci status ab12cd34"
+            format!("[ci] run ab12cd34 passed · (no branch) @ 1a2b3c4d5e6f · 1 passed, 0 failed, 0 error · {CLI_NAME} ci status ab12cd34")
         );
     }
 

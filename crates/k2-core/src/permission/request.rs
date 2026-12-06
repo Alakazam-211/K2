@@ -471,7 +471,7 @@ mod tests {
         assert_eq!(
             serde_json::to_value(&r).unwrap(),
             json!({"action": "compute.use", "params": {}, "approvers": "owner or admin",
-                   "command": "k2 permission request compute.use --why \"<what you need it for>\"",
+                   "command": format!("{} permission request compute.use --why \"<what you need it for>\"", crate::brand::CLI_NAME),
                    "tail": "permission request compute.use --why \"<what you need it for>\""})
         );
         // An object from before `tail` still reads, with an empty one.

@@ -152,7 +152,7 @@ fn message_has_file_lines_and_comment_blocks() {
         msg.contains("File: src/b.rs\nLines: 4-9 (in the text before the change)\nComment: Two lines\n  of comment\nNote id: n_bbbbbbbbbbbb"),
         "{msg}"
     );
-    assert!(msg.ends_with("List them any time with `k2 changes notes`."), "{msg}");
+    assert!(msg.ends_with(&format!("List them any time with `{} changes notes`.", crate::brand::CLI_NAME)), "{msg}");
     assert_eq!(format_message(&[], "/t"), (String::new(), 0));
 }
 

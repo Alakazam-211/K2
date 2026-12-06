@@ -169,7 +169,7 @@ fn boot_import_saves_the_live_login_as_the_active_default() {
         assert_eq!(mode(slot.parent().unwrap()), 0o700);
         assert_eq!(mode(&store::wallet_root()), 0o700);
     }
-    assert!(slot.starts_with(h.p(".k2/llm-accounts/claude")), "{slot:?}");
+    assert!(slot.starts_with(crate::paths::k2_home().join("llm-accounts").join("claude")), "{slot:?}");
     // Second boot: already active → no new entry.
     assert!(wallet::import_live(&conn, Tool::Claude, Some("boot")).unwrap().is_none());
     assert_eq!(list(&conn).unwrap().len(), 1);

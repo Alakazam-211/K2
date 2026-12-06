@@ -344,7 +344,7 @@ mod tests {
         assert_eq!(lines[2], "Last good: 03:02 UTC. Reason: timeout.");
         assert_eq!(lines[3], "Link: https://k2.dev/admin/fleet");
         assert_eq!(lines[4], "Owner's note: check the relay first");
-        assert_eq!(lines[5], "Read it: k2 sources show fleet");
+        assert_eq!(lines[5], format!("Read it: {CLI_NAME} sources show fleet"));
         assert!(!note.contains('?'), "no query strings: {note}");
         assert!(!note.contains("token"), "{note}");
     }
@@ -380,8 +380,8 @@ mod tests {
             host: "akzm.k2.dev",
         });
         assert!(note.len() <= crate::sources::NOTE_MAX_BYTES, "{} bytes", note.len());
-        assert!(note.contains("more; run `k2 sources show fleet`"), "{note}");
-        assert!(note.ends_with("Read it: k2 sources show fleet"), "whole lines kept");
+        assert!(note.contains(&format!("more; run `{CLI_NAME} sources show fleet`")), "{note}");
+        assert!(note.ends_with(&format!("Read it: {CLI_NAME} sources show fleet")), "whole lines kept");
     }
 
     #[test]
@@ -415,7 +415,7 @@ mod tests {
             events: vec![NoteEvent { source: &r, transition: &t, state: &st, projection: None, at: 100, owner_note: None }],
             host: "h",
         });
-        assert_eq!(note, "[source:fleet] has had no good check yet at 00:01 UTC. Runs on h.\nRead it: k2 sources show fleet");
+        assert_eq!(note, format!("[source:fleet] has had no good check yet at 00:01 UTC. Runs on h.\nRead it: {CLI_NAME} sources show fleet"));
         let mut st2 = st.clone();
         st2.updated_at = Some(100);
         assert_eq!(phrase(&t, &r, &st2, 100 + 1900), "has had no good check for 31 min");

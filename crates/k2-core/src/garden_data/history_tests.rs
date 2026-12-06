@@ -328,7 +328,7 @@ fn unknown_before_values_and_a_reaped_log_bound_the_restore() {
     assert_eq!((head, oldest), (4, 3), "rev 3's before-value is unknown, so 3 is as far back as it goes");
     let e = only(f.store.restore(&board(), &RestoreTarget::Rev(2), &all(), &anyone, &Actor::Owner));
     assert_eq!((e.code(), e.status()), ("no_history", 409));
-    assert!(e.hint().contains("k2 zen data export --at"), "{}", e.hint());
+    assert!(e.hint().contains(&format!("{} zen data export --at", crate::brand::CLI_NAME)), "{}", e.hint());
     restore(&f, RestoreTarget::Rev(3), &all());
     assert_eq!(f.state().get("a"), Some(&json!(3)));
     // The reaper takes the log by age: what's left is whole from its first row.

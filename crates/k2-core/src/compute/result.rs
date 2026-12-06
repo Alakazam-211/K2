@@ -422,8 +422,8 @@ mod tests {
         assert_eq!(v["tests"]["failed"], 1);
         assert_eq!(v["receipt"]["verified"], true);
         assert_eq!(v["receipt"]["id"].as_str().unwrap().len(), 16);
-        assert_eq!(v["next"][0], "k2 compute logs abcdef01 --failures");
-        assert_eq!(v["next"][1], "k2 compute fetch abcdef01 --out <dir>");
+        assert_eq!(v["next"][0], format!("{CLI_NAME} compute logs abcdef01 --failures"));
+        assert_eq!(v["next"][1], format!("{CLI_NAME} compute fetch abcdef01 --out <dir>"));
     }
 
     #[test]
@@ -539,7 +539,7 @@ mod tests {
         j.state = "failed".into();
         assert!(!ok(&j, None));
         let v = envelope(&j, None);
-        assert_eq!(v["next"].as_array().unwrap().last().unwrap(), "k2 compute retry abcdef01");
+        assert_eq!(v["next"].as_array().unwrap().last().unwrap(), &format!("{CLI_NAME} compute retry abcdef01"));
     }
 
     /// prd-compute-mac-no-lan-v1 §5.6: the node's host list, in the

@@ -414,7 +414,8 @@ mod tests {
         let good = offer("rosson", ticket("rosson", FP, "z13", now + 600));
         match decide(&good, &status("unenrolled", None), now) {
             Decision::Apply { controller_url, name, .. } => {
-                assert_eq!(controller_url, "https://rosson.k2.dev");
+                // A bare label: this build's zone (k2.dev in brand k2).
+                assert_eq!(controller_url, format!("https://rosson.{}", crate::hosts::ZONE));
                 assert_eq!(name, "z13");
             }
             d => panic!("expected apply, got {d:?}"),

@@ -90,7 +90,7 @@ fn versions_are_strict_semver_and_build_metadata_never_counts() {
 fn download_ids_are_reverse_dns_with_the_box_name() {
     assert_eq!(dl_id("rosson", "jobs").expect("ok"), "dev.k2.rosson.jobs");
     assert_eq!(dl_id(" Rosson ", "Jobs").expect("ok"), "dev.k2.rosson.jobs");
-    assert!(dl_id("", "jobs").expect_err("no box").contains("k2 connect login"));
+    assert!(dl_id("", "jobs").expect_err("no box").contains(&format!("{} connect login", crate::brand::CLI_NAME)));
     for bad in ["ci", "a--b", "-a", "a-", "a_b"] {
         assert!(dl_id("rosson", bad).is_err(), "{bad}");
     }

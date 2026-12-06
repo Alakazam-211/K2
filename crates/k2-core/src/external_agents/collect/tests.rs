@@ -95,7 +95,7 @@ fn collection_starts_with_a_start_line_and_never_imports_older_history() {
     assert_eq!((x.origin.as_str(), x.entry_id.as_str()), (ORIGIN_SYSTEM, START_ENTRY_ID));
     let body = it[0].doc.body.clone().expect("body");
     assert!(
-        body.starts_with("K2 started collecting Cortana's messages here on "),
+        body.starts_with(&format!("{} started collecting Cortana's messages here on ", crate::brand::PRODUCT_NAME)),
         "{body}"
     );
     assert_eq!(message_json(&it[0])["system"], json!("start"));

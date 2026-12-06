@@ -379,7 +379,8 @@ mod tests {
         assert_eq!(t.node_name, "mini-1");
         assert_eq!(verify_with_store(&keys, &mut used, &good, "alice", &fp, "mini-1", now), Err(TicketRefusal::Replayed));
         let full_host = mint(&k, FIRST_KID, "alice", &fp, "mini-1", now + 600, "nonce-host");
-        assert!(verify_with_store(&keys, &mut used, &full_host, "alice.k2.dev", &fp, "mini-1", now).is_ok(), "bare sub vs full host");
+        // This build's full host (alice.k2.dev in brand k2).
+        assert!(verify_with_store(&keys, &mut used, &full_host, &crate::hosts::box_host("alice"), &fp, "mini-1", now).is_ok(), "bare sub vs full host");
 
         let cases = [
             (mint(&other, FIRST_KID, "alice", &fp, "mini-1", now + 600, "n1"), TicketRefusal::BadSignature),

@@ -88,7 +88,7 @@ fn commit_matches_git_and_needs_an_identity() {
     fx::git(&b, &["commit", "-q", "-m", "a message\n\nwith a body"]);
     assert_eq!(c.oid, fx::git(&a, &["rev-parse", "HEAD"]));
     assert_eq!(fx::git(&a, &["rev-parse", "HEAD^{tree}"]), fx::git(&b, &["rev-parse", "HEAD^{tree}"]), "same tree as git's");
-    assert_eq!(fx::git(&a, &["log", "-1", "--format=%an <%ae>"]), "K2 Test <k2-test@example.com>");
+    assert_eq!(fx::git(&a, &["log", "-1", "--format=%an <%ae>"]), format!("{} Test <k2-test@example.com>", crate::brand::PRODUCT_NAME));
     assert_eq!(fx::git(&a, &["log", "-1", "--format=%B"]), "a message\n\nwith a body");
     same_state("commit", &a, &b);
 
@@ -348,7 +348,7 @@ fn assert_needs_trust(e: &str, keys: &[&str], secret: &str) {
         assert!(e.to_ascii_lowercase().contains(k), "names {k}: {e}");
     }
     assert!(!e.contains(secret), "never a key's value: {e}");
-    assert!(e.contains("Trust the workspace first") && e.contains("k2 workspace trust"), "points to trust: {e}");
+    assert!(e.contains("Trust the workspace first") && e.contains(&format!("{} workspace trust", crate::brand::CLI_NAME)), "points to trust: {e}");
 }
 
 /// A repo whose `.gitattributes` sends every .txt through filter `x`, with

@@ -488,7 +488,10 @@ mod tests {
         let n = next_words(next::WITHDRAW_UNANSWERED, "node-a", Some("node-b"));
         assert_eq!(
             n,
-            "node-a didn't answer a request to give it back within 3 min; K2 took it back (node-a is told not to run it) and placed it again on node-b (no retry used)"
+            format!(
+                "node-a didn't answer a request to give it back within 3 min; {} took it back (node-a is told not to run it) and placed it again on node-b (no retry used)",
+                crate::brand::PRODUCT_NAME
+            )
         );
         assert_eq!(end_words("assigned", Some(next::WITHDRAW_UNANSWERED), false, "node-a"), "node-a didn't answer a request to give it back within 3 min");
         let m = move_words(next::WITHDRAW_UNANSWERED, "node-a", Some("node-b")).expect("a move");
@@ -537,7 +540,7 @@ mod tests {
             assert_eq!(list.len(), 2);
             assert_eq!(list[0]["node"], "rig7");
             assert_eq!(list[0]["log"]["available"], true);
-            assert_eq!(list[0]["log"]["command"], "k2 compute logs jobid-00 --attempt 1");
+            assert_eq!(list[0]["log"]["command"], format!("{CLI_NAME} compute logs jobid-00 --attempt 1"));
             assert!(list[0]["next"].as_str().unwrap().starts_with("retried automatically on rig12"));
             // No --artifact on this plan: nothing was asked.
             assert_eq!(list[0]["artifacts"]["status"], "not_asked");

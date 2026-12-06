@@ -570,7 +570,7 @@ mod tests {
         assert_eq!(gate(&n, Some(&o), &closed, NodeStanding::Clean, Some(&c), false), Err(scodes::UNTRUSTED_SERVER));
         // The refusal names the person's command.
         let e = lane_gate(&GateInput { node: &n, offer: Some(&o), seat: &s, standing: NodeStanding::Clean, consent: None, exclusive: false }).unwrap_err();
-        assert!(e.1.contains("k2 compute owners consent owner.k2.dev on"), "{}", e.1);
+        assert!(e.1.contains(&format!("{CLI_NAME} compute owners consent owner.k2.dev on")), "{}", e.1);
     }
 
     #[test]

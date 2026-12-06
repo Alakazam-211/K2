@@ -284,7 +284,7 @@ fn open_url_refuses_file_urls_and_this_servers_own_addresses() {
         assert_eq!(e.code(), code, "{url}: {}", e.message());
     }
     let e = lane.act(&d, &Action::OpenUrl { url: "http://localhost:3000".into() }).unwrap_err();
-    assert!(e.message().contains("rig1-mac") && e.message().contains("k2 app inspect"), "{}", e.message());
+    assert!(e.message().contains("rig1-mac") && e.message().contains(&format!("{} app inspect", crate::brand::CLI_NAME)), "{}", e.message());
     for ok in ["https://web.app.k2.dev", "http://example.com", "myapp://open"] {
         lane.act(&d, &Action::OpenUrl { url: ok.into() }).unwrap();
     }
@@ -329,7 +329,7 @@ fn node_selection_failures_teach_with_the_right_codes() {
     dir.node.attach_lane(&lane);
     let e = lane.boot(&wsreq).unwrap_err();
     assert_eq!((e.code(), e.http_status()), ("sim_node_not_granted", 403));
-    assert!(e.message().contains("k2 compute grant rig1-mac"), "{}", e.message());
+    assert!(e.message().contains(&format!("{} compute grant rig1-mac", crate::brand::CLI_NAME)), "{}", e.message());
     assert_eq!(crate::sim::manager::SimError::from(e).exit, 3);
     dir.grant(WS_ID);
     // Held (a foreign lock, as the offer says).
@@ -397,7 +397,7 @@ fn the_node_list_and_pinned_only_hold_for_a_lease() {
         assert_eq!((e.code(), e.http_status()), ("node_not_allowed", 403), "{}", e.message());
         assert!(matches!(e, LaneError::Node { reason: NodeReason::NotAllowed, .. }));
         assert_eq!(NodeReason::NotAllowed.exit(), 3, "a person changes the list");
-        assert!(e.message().contains("k2 compute allow-nodes --add rig1-mac"), "{}", e.message());
+        assert!(e.message().contains(&format!("{} compute allow-nodes --add rig1-mac", crate::brand::CLI_NAME)), "{}", e.message());
     }
     assert!(dir.node.sessions().is_empty(), "nothing leased off the list");
     dir.allow_again(WS_ID);
@@ -458,7 +458,7 @@ fn no_mac_node_is_unusable_and_teaches() {
     let p = lane.probe();
     assert!(!p.usable && !p.ready);
     let detail = p.detail.as_deref().unwrap();
-    assert!(detail.contains("as a compute node") && detail.contains("`k2 compute node add <name>`") && detail.contains("`k2 study compute`") && detail.contains("`sudo k2-node setup --sim`"), "{p:?}");
+    assert!(detail.contains("as a compute node") && detail.contains(&format!("`{} compute node add <name>`", crate::brand::CLI_NAME)) && detail.contains(&format!("`{} study compute`", crate::brand::CLI_NAME)) && detail.contains("`sudo k2-node setup --sim`"), "{p:?}");
     let e = lane.boot(&req(None)).unwrap_err();
     assert_eq!((e.code(), e.http_status()), ("sim_lane_unavailable", 409));
     assert_eq!(crate::sim::manager::SimError::from(e).exit, 3);

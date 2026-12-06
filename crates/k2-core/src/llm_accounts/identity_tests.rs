@@ -1137,7 +1137,7 @@ fn busy_names_the_task_that_holds_the_lock() {
         "{text}"
     );
     match &slot_err {
-        WalletError::LockBusy { holder: Some(h), .. } => assert!(h.starts_with("K2 thread "), "{h}"),
+        WalletError::LockBusy { holder: Some(h), .. } => assert!(h.starts_with(&format!("{} thread ", crate::brand::PRODUCT_NAME)), "{h}"),
         other => panic!("slot busy names no holder: {other:?}"),
     }
     let locks = report["locks"].as_array().unwrap();

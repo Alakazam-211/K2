@@ -76,7 +76,10 @@ mod tests {
         // names one.
         assert_eq!(super::CUTOVER_RELEASE, None);
         assert!(!super::cutover_now());
-        assert_eq!(super::legacy_label(), "legacy (--cmd): keeps running; move it to an App when ready (k2 study app-move)");
+        assert_eq!(
+            super::legacy_label(),
+            format!("legacy (--cmd): keeps running; move it to an App when ready ({} study app-move)", crate::brand::CLI_NAME)
+        );
         assert!(!super::legacy_label().contains("0.46"), "no release in the label");
         assert!(!super::legacy_label().contains("adopt"));
     }

@@ -159,7 +159,8 @@ mod tests {
 
     #[test]
     fn the_virtual_enable_card_is_honest() {
-        for needle in ["start a desktop on this server", "Anyone you allow can see and use", "run as this server's K2 user", "until an Owner turns it off"] {
+        let user = format!("run as this server's {} user", crate::brand::PRODUCT_NAME);
+        for needle in ["start a desktop on this server", "Anyone you allow can see and use", user.as_str(), "until an Owner turns it off"] {
             assert!(VIRTUAL_ENABLE_CARD.contains(needle), "{needle}");
         }
         assert_ne!(VIRTUAL_ENABLE_CARD, ENABLE_CARD);

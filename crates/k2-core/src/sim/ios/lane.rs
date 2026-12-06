@@ -1214,7 +1214,7 @@ mod tests {
         let r = DeviceRef { workspace_id: "x".into(), workspace_key: "x".into(), device_id: "x".into(), data_dir: PathBuf::new(), lane_state: J::Null };
         let e = lane.act(&r, &Action::Button { button: Button::Back }).unwrap_err();
         assert_eq!(e.code(), "sim_unsupported");
-        assert!(e.message().contains("k2 sim tree"));
+        assert!(e.message().contains(&format!("{} sim tree", crate::brand::CLI_NAME)));
         assert!(lane.act(&r, &Action::Rotate { orientation: Orientation::Portrait }).is_ok());
     }
 

@@ -588,7 +588,9 @@ older minor body
     fn state_path_lives_in_dot_k2() {
         let p = state_path();
         let s = p.to_string_lossy().replace('\\', "/");
-        assert!(s.ends_with(".k2/whats-new.state"), "got {s}");
+        // The home folder is the brand's (`.k2`, or brand k5's `.k5`).
+        let home_name = crate::paths::k2_home().file_name().expect("home folder").to_string_lossy().to_string();
+        assert!(s.ends_with(&format!("{home_name}/whats-new.state")), "got {s}");
     }
 
     #[test]

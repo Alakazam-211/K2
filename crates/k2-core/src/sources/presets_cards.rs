@@ -247,9 +247,11 @@ mod tests {
     fn fleet_fans_out_per_box_and_matches_the_summary_fields() {
         let s = built("k2-fleet", &[("boxes", "ohlan,larchbox")]);
         let crate::sources::FetchTargets::Targets(t) = &s.fetch else { panic!("fan-out") };
-        assert_eq!(t.iter().map(|t| (t.key.as_str(), t.url.as_str())).collect::<Vec<_>>(), [
-            ("ohlan", "https://ohlan.k2.dev/boot-status"),
-            ("larchbox", "https://larchbox.k2.dev/boot-status")
+        // A bare label is a box under this build's zone (k2.dev in brand k2).
+        let zone = crate::tunnel::config::SUBDOMAIN_HOST;
+        assert_eq!(t.iter().map(|t| (t.key.clone(), t.url.clone())).collect::<Vec<_>>(), [
+            ("ohlan".to_string(), format!("https://ohlan.{zone}/boot-status")),
+            ("larchbox".to_string(), format!("https://larchbox.{zone}/boot-status"))
         ]);
         assert_eq!(s.on_target_error, OnTargetError::Crit, "a down box is a red tile (GV55)");
         assert_eq!(s.timeout_secs, crate::sources::FANOUT_TIMEOUT_SECS);

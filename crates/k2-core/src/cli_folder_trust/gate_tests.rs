@@ -128,7 +128,7 @@ fn risky_undecided_is_held_with_one_card() {
     assert_eq!(r.error, PENDING);
     assert_eq!(r.findings[0].file, ".claude/settings.json");
     assert_eq!(r.findings[0].what, "hooks");
-    assert!(r.decide.contains("k2 workspace trust '") && r.decide.contains("--yes|--always|--no (owner)"), "{}", r.decide);
+    assert!(r.decide.contains(&format!("{} workspace trust '", crate::brand::CLI_NAME)) && r.decide.contains("--yes|--always|--no (owner)"), "{}", r.decide);
     assert!(r.card.is_some(), "the card id rides the refusal");
     let second = spawn(&ws);
     assert!(matches!(second, Outcome::Held(_)), "{second:?}");
@@ -147,7 +147,7 @@ fn once_covers_one_fingerprint_and_a_change_asks_again() {
     let Outcome::Held(r) = spawn(&ws) else { panic!("held") };
     let d = decide(&s(&ws), Decision::Once, "owner", r.fingerprint.as_deref()).expect("decide");
     assert!(d.granted);
-    assert_eq!(d.message, "Trusted. K2 asks again if these settings change.");
+    assert_eq!(d.message, format!("Trusted. {} asks again if these settings change.", crate::brand::PRODUCT_NAME));
     assert!(all_trusted(&e.home, &s(&ws)));
     assert!(matches!(spawn(&ws), Outcome::Granted { clean: false, .. }));
 
@@ -212,7 +212,7 @@ fn deny_removes_k2s_grants_and_reports_the_rest() {
     assert!(claude_trusted(&e.home, &k), "the person's own entry stays");
     assert!(d.leftover.iter().any(|l| l.starts_with("Claude: ")), "{:?}", d.leftover);
     assert!(d.leftover.iter().any(|l| l.starts_with("Gemini: parent folder")), "{:?}", d.leftover);
-    assert!(d.message.starts_with("Not trusted. K2 won't start programs in this folder (a plain shell tab still opens). Still trusted elsewhere: "), "{}", d.message);
+    assert!(d.message.starts_with(&format!("Not trusted. {} won't start programs in this folder (a plain shell tab still opens). Still trusted elsewhere: ", crate::brand::PRODUCT_NAME)), "{}", d.message);
 
     let out = spawn(&ws);
     let Outcome::Denied(r) = out else { panic!("denied: {out:?}") };

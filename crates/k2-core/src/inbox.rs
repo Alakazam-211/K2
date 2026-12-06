@@ -1696,7 +1696,7 @@ mod tests {
         let cover = fs::read_to_string(&pkg.cover_path).unwrap();
         assert!(cover.contains("source: msg-inbox"));
         assert!(cover.contains("report.pdf"));
-        assert!(cover.contains(&format!("k2 inbox read {}", pkg.id)));
+        assert!(cover.contains(&format!("{CLI_NAME} inbox read {}", pkg.id)));
     }
 
     #[test]
@@ -1756,7 +1756,7 @@ mod tests {
     #[test]
     fn wake_pointer_text_format() {
         let t = wake_pointer_text("ship-it", "Ship It");
-        assert_eq!(t, "[inbox:ship-it] Ship It\nOpen: k2 inbox read ship-it");
+        assert_eq!(t, format!("[inbox:ship-it] Ship It\nOpen: {CLI_NAME} inbox read ship-it"));
     }
 
     #[test]
@@ -1834,7 +1834,7 @@ mod tests {
         assert!(cover.contains("priority: normal"));
         assert!(cover.contains("a.md"));
         assert!(cover.contains("b.pdf"));
-        assert!(cover.contains(&format!("k2 inbox read {}", pkg.id)));
+        assert!(cover.contains(&format!("{CLI_NAME} inbox read {}", pkg.id)));
         assert!(cover.contains("2 files"));
     }
 

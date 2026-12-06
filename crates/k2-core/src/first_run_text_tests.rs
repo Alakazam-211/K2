@@ -4,6 +4,15 @@
 use super::*;
 use crate::first_run::{KesselDefaults, KesselStatus, KesselView, Row};
 
+/// The CLI's words in this brand: brand k2's text with the brand's command
+/// where a verb follows (`k2 setup` → `k5 setup`) and its product name
+/// (`runs K2:`), as `render_text` writes them. Brand k2: the text itself.
+fn ours(k2_text: &str) -> String {
+    k2_text
+        .replace("k2 ", &format!("{} ", crate::brand::CLI_NAME))
+        .replace("runs K2:", &format!("runs {}:", crate::brand::PRODUCT_NAME))
+}
+
 fn row(id: &'static str, state: State, opens: Option<&'static str>, note: Option<&'static str>) -> Row {
     Row { id, state, opens, note }
 }
@@ -81,7 +90,7 @@ fn first_run_text_dev_tools_mac_linux_installing_done() {
     let mac = status(vec![row("dev_tools", State::Todo, Some("dev_tools"), None), rest()]);
     assert_eq!(
         render_text(&mac),
-        "Setup: 0 of 2 done\n  [ ] Install developer tools (The Apple tools include git, which workspaces need: k2 git-tools install)\n  [ ] Sign in to an AI tool\n"
+        ours("Setup: 0 of 2 done\n  [ ] Install developer tools (The Apple tools include git, which workspaces need: k2 git-tools install)\n  [ ] Sign in to an AI tool\n")
     );
     let installing = status(vec![row("dev_tools", State::Todo, Some("dev_tools"), Some(NOTE_INSTALLING)), rest()]);
     assert_eq!(
@@ -98,7 +107,7 @@ fn first_run_text_dev_tools_mac_linux_installing_done() {
     let skipped = status(vec![row("dev_tools", State::Skipped, Some("dev_tools"), None)]);
     assert_eq!(
         render_text(&skipped),
-        "Setup: 0 of 1 done\n  [-] Install developer tools (The Apple tools include git, which workspaces need: k2 git-tools install)\n"
+        ours("Setup: 0 of 1 done\n  [-] Install developer tools (The Apple tools include git, which workspaces need: k2 git-tools install)\n")
     );
 }
 
@@ -110,11 +119,11 @@ fn first_run_text_finished_hidden_and_the_switch_off() {
     s.hidden = true;
     assert_eq!(
         render_text(&s),
-        "Setup: 1 of 1 done\n  [x] Connect your phone\nFinished: the app no longer shows this list (k2 setup show brings it back).\n"
+        ours("Setup: 1 of 1 done\n  [x] Connect your phone\nFinished: the app no longer shows this list (k2 setup show brings it back).\n")
     );
     let mut s = status(one());
     s.hidden = true;
-    assert_eq!(render_text(&s), "Setup: 1 of 1 done\n  [x] Connect your phone\nHidden in the app (k2 setup show brings it back).\n");
+    assert_eq!(render_text(&s), ours("Setup: 1 of 1 done\n  [x] Connect your phone\nHidden in the app (k2 setup show brings it back).\n"));
     let mut s = status(one());
     s.enabled = false;
     assert_eq!(
@@ -136,12 +145,12 @@ fn first_run_text_kessel_offer_and_live_kessel() {
     s.kessel = kessel(true, false);
     assert_eq!(
         render_text(&s),
-        "Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nNext: meet Kessel, the agent that runs K2: k2 setup kessel\n"
+        ours("Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nNext: meet Kessel, the agent that runs K2: k2 setup kessel\n")
     );
     s.kessel = kessel(false, true);
     assert_eq!(
         render_text(&s),
-        "Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nKessel: Kessel at /Users/me/k2-agents/kessel (k2 thread <its handle> to talk to it)\n"
+        ours("Setup: 1 of 1 done\n  [x] Sign in to an AI tool\nKessel: Kessel at /Users/me/k2-agents/kessel (k2 thread <its handle> to talk to it)\n")
     );
     // kesselFirstRun on, no Kessel and no offer: nothing more.
     s.kessel = kessel(false, false);
@@ -154,11 +163,11 @@ fn first_run_text_made_kessel_and_chief_of_staff() {
     let left = vec![("organization.manage".to_string(), "owner_floor".to_string())];
     assert_eq!(
         render_made_text(Made::Kessel, "Kessel", "kessel", "/Users/me/k2-agents/kessel", &granted, &left),
-        "Made Kessel: Kessel (kessel) at /Users/me/k2-agents/kessel\nAllowed from the start: agents.hire, settings.read\nIt asks on a permission card for: organization.manage (owner_floor)\nKessel is starting and will say hello on its Thread: k2 thread kessel\n"
+        ours("Made Kessel: Kessel (kessel) at /Users/me/k2-agents/kessel\nAllowed from the start: agents.hire, settings.read\nIt asks on a permission card for: organization.manage (owner_floor)\nKessel is starting and will say hello on its Thread: k2 thread kessel\n")
     );
     assert_eq!(
         render_made_text(Made::ChiefOfStaff, "Ada", "ada", "/Users/me/k2-agents/ada", &[], &[]),
-        "Made your Chief of Staff: Ada (ada) at /Users/me/k2-agents/ada\nTell your person on your Thread, and point them to Ada (k2 msg ada).\n"
+        ours("Made your Chief of Staff: Ada (ada) at /Users/me/k2-agents/ada\nTell your person on your Thread, and point them to Ada (k2 msg ada).\n")
     );
 }
 

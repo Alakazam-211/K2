@@ -154,11 +154,12 @@ fn headless_mac_steps_need_admin_and_name_softwareupdate() {
 fn text_for_a_mac_without_the_tools_names_the_install_and_the_ssh_steps() {
     let s = status_from(&GitProbe::NeedsAppleClt, true, None, false, "", vec![waiting(Some("Failed to initialize git: boom"))]);
     let t = render_text(&s, None, &[]);
+    let install = format!("install    : {} git-tools install   (opens Apple's installer on this Mac)", crate::brand::CLI_NAME);
     let want = [
         "git        : not installed (needs Apple's command line tools)",
         "waiting    : site (/Users/me/site) git: waiting for Apple's command line tools",
         "  last try : Failed to initialize git: boom",
-        "install    : k2 git-tools install   (opens Apple's installer on this Mac)",
+        install.as_str(),
         "over SSH   : run these yourself (admin password needed):",
         "  touch /tmp/.com.apple.dt.CommandLineTools.installondemand.in-progress",
         "  softwareupdate --list   # note the \"Command Line Tools for Xcode-NN.N\" label",
@@ -177,10 +178,13 @@ fn text_after_the_click_says_what_apples_dialog_wants() {
     let t = render_text(&s, Some(InstallStart::Started), &[]);
     assert_eq!(
         t,
-        "Apple's installer is open on this Mac's screen (it can be behind the K2 window).\n\
+        format!(
+            "Apple's installer is open on this Mac's screen (it can be behind the {} window).\n\
          Click Install, not Get Xcode (that opens the App Store for the full Xcode),\n\
          agree to Apple's licence, then wait for the download (about 5-15 min).\n\
-         git        : installing Apple's command line tools\n"
+         git        : installing Apple's command line tools\n",
+            crate::brand::PRODUCT_NAME
+        )
     );
 }
 

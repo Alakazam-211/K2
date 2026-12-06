@@ -53,7 +53,7 @@ fn one_org_rule_refuses_second_org() {
     let e = store::add_member(&conn, &support.id, "ann", "owner", NOW).unwrap_err();
     assert_eq!((e.status, e.code), (409, "agent_in_another_org"));
     assert!(e.hint.contains("ann is already in Billing"), "{}", e.hint);
-    assert!(e.hint.contains("k2 organization move ann Support"), "{}", e.hint);
+    assert!(e.hint.contains(&format!("{} organization move ann Support", crate::brand::CLI_NAME)), "{}", e.hint);
     // The tables are many-to-many: the cap is the rule.
     assert!(store::add_member_capped(&conn, &support.id, "ann", "owner", NOW, 2).unwrap());
     assert_eq!(store::orgs_of(&conn, "ann").unwrap().len(), 2);
@@ -125,7 +125,7 @@ fn head_must_be_member_and_removing_head_clears_head() {
     store::add_member(&conn, &o.id, "a", "owner", NOW).unwrap();
     let e = store::set_head(&conn, &o.id, Some("b"), NOW).unwrap_err();
     assert_eq!((e.status, e.code), (400, "head_not_member"));
-    assert!(e.hint.contains("k2 organization add Ops b"), "{}", e.hint);
+    assert!(e.hint.contains(&format!("{} organization add Ops b", crate::brand::CLI_NAME)), "{}", e.hint);
     store::set_head(&conn, &o.id, Some("a"), NOW).unwrap();
     assert_eq!(store::get_org(&conn, &o.id).unwrap().unwrap().head.as_deref(), Some("a"));
     assert!(store::remove_member(&conn, &o.id, "a", NOW).unwrap());

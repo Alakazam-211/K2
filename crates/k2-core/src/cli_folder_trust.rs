@@ -1678,7 +1678,7 @@ mod tests {
         assert_eq!(r.error, gate::DENIED);
         let r = gate_harness_spawn(Some("claude"), &none, &no_env, Some(&g.home), None, &a).expect_err("$HOME");
         assert_eq!(r.error, gate::DENIED);
-        assert!(r.message.contains("K2 won't start programs in"), "{}", r.message);
+        assert!(r.message.contains(&format!("{} won't start programs in", crate::brand::PRODUCT_NAME)), "{}", r.message);
         assert!(gate_harness_spawn(None, &none, &no_env, Some(&g.home), None, &a).expect("a plain shell in $HOME").is_none());
         // A risky folder holds the wrapper too (no card presenter here).
         fs::create_dir_all(ws.join(".claude")).unwrap();

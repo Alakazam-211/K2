@@ -188,8 +188,10 @@ mod tests {
         // tempdir prefix. The contract we're pinning down is "themes dir
         // sits at <HOME>/.k2/themes and is created on demand" —
         // both of those are observable in the returned string alone.
+        // The home folder is the brand's (`.k2`, or brand k5's `.k5`).
+        let home_name = crate::paths::k2_home().file_name().expect("home folder").to_string_lossy().to_string();
         let dir = ensure_dir().expect("ensure_dir");
-        assert!(dir.replace('\\', "/").ends_with("/.k2/themes"), "got: {dir}");
+        assert!(dir.replace('\\', "/").ends_with(&format!("/{home_name}/themes")), "got: {dir}");
         assert!(std::path::Path::new(&dir).exists());
     }
 

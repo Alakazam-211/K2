@@ -144,33 +144,33 @@ fn a_wake_pointer_title_is_one_line() {
     for raw in BAD {
         let t = wake_pointer_text("plan", raw);
         let lines: Vec<&str> = t.split('\n').collect();
-        assert_eq!(lines, [format!("[inbox:plan] {}", one_line(raw)).as_str(), "Open: k2 inbox read plan"], "{raw:?}");
+        assert_eq!(lines, [format!("[inbox:plan] {}", one_line(raw)), format!("Open: {CLI_NAME} inbox read plan")], "{raw:?}");
         assert!(!t.chars().any(|c| c != '\n' && hidden_or_break(c)), "{raw:?}: {t:?}");
         let n = wake_pointer_text_n("plan", raw, Some(3));
         assert_eq!(n.split('\n').count(), 3, "{raw:?}: {n:?}");
-        assert!(n.ends_with("\nOpen: k2 inbox read plan\n(3 files)"), "{n:?}");
+        assert!(n.ends_with(&format!("\nOpen: {CLI_NAME} inbox read plan\n(3 files)")), "{n:?}");
     }
 }
 
 #[test]
 fn clean_wake_pointer_cleans_a_pointer_title_and_leaves_other_text() {
     for raw in BAD {
-        let sent = format!("[inbox:plan] {raw}\nOpen: k2 inbox read plan");
+        let sent = format!("[inbox:plan] {raw}\nOpen: {CLI_NAME} inbox read plan");
         assert_eq!(clean_wake_pointer(&sent), wake_pointer_text("plan", raw), "{raw:?}");
-        let sent = format!("[inbox:plan] {raw}\nOpen: k2 inbox read plan\n(2 files)");
+        let sent = format!("[inbox:plan] {raw}\nOpen: {CLI_NAME} inbox read plan\n(2 files)");
         assert_eq!(clean_wake_pointer(&sent), wake_pointer_text_n("plan", raw, Some(2)), "{raw:?}");
     }
     // A clean pointer is unchanged, its own line break kept.
-    let ok = "[inbox:plan] Café plan\nOpen: k2 inbox read plan";
-    assert_eq!(clean_wake_pointer(ok), ok);
+    let ok = format!("[inbox:plan] Café plan\nOpen: {CLI_NAME} inbox read plan");
+    assert_eq!(clean_wake_pointer(&ok), ok);
     // Not a pointer: kept as sent (live messages may have many lines).
     for text in [
-        "hello\nthere",
-        "[inbox:plan] a\nb",
-        "[inbox:plan] a\nOpen: k2 inbox read other",
-        "[inbox:a/b] t\nOpen: k2 inbox read a/b",
-        "see [inbox:plan] t\nOpen: k2 inbox read plan",
+        "hello\nthere".to_string(),
+        "[inbox:plan] a\nb".to_string(),
+        format!("[inbox:plan] a\nOpen: {CLI_NAME} inbox read other"),
+        format!("[inbox:a/b] t\nOpen: {CLI_NAME} inbox read a/b"),
+        format!("see [inbox:plan] t\nOpen: {CLI_NAME} inbox read plan"),
     ] {
-        assert_eq!(clean_wake_pointer(text), text);
+        assert_eq!(clean_wake_pointer(&text), text);
     }
 }

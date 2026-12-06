@@ -455,7 +455,7 @@ mod tests {
         assert_eq!(f.len(), 1, "{f:?}");
         assert_eq!(f[0].to, To::Workspace("ws".into()));
         assert!(f[0].text.starts_with("[ci] monitor red: main failed 3 runs in a row (latest: run r3000000 @ aaaaaaaaaaaa)"), "{}", f[0].text);
-        assert!(f[0].text.ends_with("k2 ci status r3000000"));
+        assert!(f[0].text.ends_with(&format!("{CLI_NAME} ci status r3000000")));
         assert!(evaluate(&conn, &r3, 401).is_empty(), "the same run fires once");
         let r4 = run(&conn, "r4", "ws", "main", "failed", 500);
         assert!(evaluate(&conn, &r4, 600).is_empty(), "within the cooldown");
@@ -520,7 +520,7 @@ mod tests {
         ins(&r2.id, "sync::reconnect @user", 200);
         let f = evaluate(&conn, &r2, 300);
         assert_eq!(f.len(), 1, "{f:?}");
-        assert!(f[0].text.contains("1 test turned flaky (run f2000000; names: k2 ci tests --flaky)"), "{}", f[0].text);
+        assert!(f[0].text.contains(&format!("1 test turned flaky (run f2000000; names: {CLI_NAME} ci tests --flaky)")), "{}", f[0].text);
         assert!(!f[0].text.contains("reconnect") && !f[0].text.contains("@user"), "no names: {}", f[0].text);
     }
 }

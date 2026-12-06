@@ -461,6 +461,12 @@ mod tests {
     fn a_document_gets_the_still_works_line_after_its_first_paragraph() {
         let doc = format!("## Tooling\n\nYou have the `{CLI_NAME}` CLI.\n\nReminders: `{}`.\n", cmd("remind"));
         let taught = teach_doc_as(&doc, NEXT);
+        // A brand whose own command is already k5 (brand k5): nothing to
+        // teach, so no line, the same bytes.
+        if CLI_NAME == NEXT {
+            assert_eq!(taught, doc);
+            return;
+        }
         let want = format!(
             "## Tooling\n\nYou have the `{NEXT}` CLI.\n\n`{CLI_NAME}` still works and does the same.\n\nReminders: `{NEXT} remind`.\n"
         );

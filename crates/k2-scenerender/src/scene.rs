@@ -1053,9 +1053,17 @@ mod tests {
         let e = decode(&scene(&[cam(r#","active":true"#), cam(r#","active":false"#), cam(r#","active":true"#)]), &lim).unwrap_err();
         assert!(matches!(e, InputError::BadCamera { camera: 2, .. }), "{e}");
         assert_eq!(e.code(), "invalid_input");
-        for extra in [r#","lens_mm":0"#, r#","lens_mm":-50"#, r#","lens_mm":1e39"#, r#","sensor_mm":[36,0]"#, r#","sensor_mm":[-1,24]"#, r#","sensor_mm":[1e39,24]"#] {
+        for extra in [r#","lens_mm":0"#, r#","lens_mm":-50"#, r#","sensor_mm":[36,0]"#, r#","sensor_mm":[-1,24]"#] {
             let e = decode(&scene(&[cam(extra)]), &lim).unwrap_err();
             assert!(matches!(e, InputError::BadCamera { camera: 0, .. }), "{extra}: {e}");
+        }
+        // Past f32: BadCamera (an f64 cast to inf) alone, or a header error with
+        // serde_json's float_roundtrip, which parses f32 itself; the workspace's
+        // feature unification turns it on (vendor/deckcraft). Refused either way.
+        for extra in [r#","lens_mm":1e39"#, r#","sensor_mm":[1e39,24]"#] {
+            let e = decode(&scene(&[cam(extra)]), &lim).unwrap_err();
+            assert!(matches!(e, InputError::BadCamera { camera: 0, .. } | InputError::Header(_)), "{extra}: {e}");
+            assert_eq!(e.code(), "invalid_input", "{extra}");
         }
         for extra in [r#","sensor_fit":"diagonal""#, r#","sensor_mm":[36]"#, r#","active":1"#] {
             assert_eq!(decode(&scene(&[cam(extra)]), &lim).unwrap_err().code(), "invalid_input", "{extra}");

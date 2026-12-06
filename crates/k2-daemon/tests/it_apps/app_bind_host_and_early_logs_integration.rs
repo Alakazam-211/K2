@@ -102,5 +102,5 @@ async fn an_early_exit_on_the_first_start_keeps_its_stderr_and_exit_code() {
     assert_eq!(a["state"], "failed", "{a}");
     let why = a["stateReason"].as_str().unwrap_or_else(|| panic!("a reason: {a}"));
     assert!(why.contains("exited with code 1"), "{why}");
-    assert!(why.contains(&format!("k2 app logs earlyapp --deployment {dep_id}")), "{why}");
+    assert!(why.contains(&format!("{} app logs earlyapp --deployment {dep_id}", k2_core::brand::CLI_NAME)), "{why}");
 }

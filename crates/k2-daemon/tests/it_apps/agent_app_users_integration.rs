@@ -211,9 +211,10 @@ async fn s2_an_agent_adds_app_users_of_its_own_apps_only() {
     // 0.46.18 papercut 1: the same sentence, then who this terminal acts as.
     let hint = r.json()["error"]["hint"].as_str().expect("hint").to_string();
     assert!(
-        hint.starts_with(
-            "Agents add App users only: name one of your workspace's Apps (k2 app user add <u> --app <app>). Box logins are the owner's (ask your human)."
-        ),
+        hint.starts_with(&format!(
+            "Agents add App users only: name one of your workspace's Apps ({} app user add <u> --app <app>). Box logins are the owner's (ask your human).",
+            k2_core::brand::CLI_NAME
+        )),
         "{hint}"
     );
     assert!(

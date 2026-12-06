@@ -8,7 +8,7 @@
 //!    `101`, text echoes, ping gets its pong, and several sockets run side
 //!    by side.
 //! 2. **The gateway** (the E2E TLS listener, `tunnel_tls_listener`, with
-//!    the App's nested host `wsapp.<sub>.k2.dev` routed through the App
+//!    the App's nested host `wsapp.<sub>.<box zone>` routed through the App
 //!    override): an `/rtc`-style long-lived WebSocket — the server pushes a
 //!    tick every 100 ms, the client talks over it, it sits idle past 2 s
 //!    gaps, and nothing cuts it for the whole run. Then it closes cleanly.
@@ -297,7 +297,7 @@ async fn websockets_through_the_app_front_port_and_a_long_lived_rtc_socket_throu
         .await
         .unwrap()
         .expect("the E2E TLS listener comes up");
-    let host = format!("{APP}.{SUB}.k2.dev");
+    let host = format!("{APP}.{SUB}{}", k2_core::hosts::ZONE_SUFFIX);
     let tls = tls_to(https, &host).await;
     let (mut rtc, resp) = tokio::time::timeout(
         Duration::from_secs(30),

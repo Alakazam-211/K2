@@ -4,7 +4,7 @@
 //!
 //! 1. A published service (`/cli/publish/run`, a Python WebSocket echo +
 //!    slow-stream server) behind the E2E TLS listener as the nested App
-//!    host `app.hof.k2.dev` (routing map from `tunnel-routes.json`;
+//!    host `app.hof.<box zone>` (routing map from `tunnel-routes.json`;
 //!    self-signed cert), and an frpc stand-in the tunnel supervises.
 //! 2. 200 WebSockets through the TLS listener, plus one in-flight HTTP
 //!    stream, plus a prober that keeps opening new connections.
@@ -38,7 +38,10 @@ use tokio_tungstenite::tungstenite::Message;
 
 const N_WS: usize = 200;
 const SUB: &str = "hof";
-const APP_HOST: &str = "app.hof.k2.dev";
+/// The nested App host under the build's box zone (a fresh box).
+fn app_host() -> String {
+    format!("app.{SUB}{}", k2_core::hosts::ZONE_SUFFIX)
+}
 const STREAM_CHUNKS: usize = 80;
 const STREAM_MS: u64 = 100;
 const CHUNK: usize = 16;
@@ -371,7 +374,7 @@ async fn tls(port: u16) -> Result<Tls, String> {
         .await
         .map_err(|_| "tcp connect timed out".to_string())?
         .map_err(|e| format!("tcp connect: {e}"))?;
-    let name = rustls::pki_types::ServerName::try_from(APP_HOST.to_string()).unwrap();
+    let name = rustls::pki_types::ServerName::try_from(app_host()).unwrap();
     tokio::time::timeout(Duration::from_secs(30), tls_connector().connect(name, tcp))
         .await
         .map_err(|_| "tls handshake timed out".to_string())?
@@ -382,7 +385,7 @@ async fn ws(port: u16) -> Result<Ws, String> {
     let t = tls(port).await?;
     let (ws, _) = tokio::time::timeout(
         Duration::from_secs(30),
-        tokio_tungstenite::client_async(format!("ws://{APP_HOST}/ws"), t),
+        tokio_tungstenite::client_async(format!("ws://{}/ws", app_host()), t),
     )
     .await
     .map_err(|_| "ws upgrade timed out".to_string())?
@@ -623,7 +626,7 @@ async fn handoff_keeps_200_websockets_and_a_stream_and_adopts_frpc() {
     let mut stream = tls(tls_port).await.expect("stream tls");
     stream
         .write_all(
-            format!("GET /stream HTTP/1.1\r\nHost: {APP_HOST}\r\nConnection: close\r\n\r\n").as_bytes(),
+            format!("GET /stream HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n", app_host()).as_bytes(),
         )
         .await
         .unwrap();

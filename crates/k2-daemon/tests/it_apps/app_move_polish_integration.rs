@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use app_fixture::*;
+use k2_core::brand::CLI_NAME;
 use k2_daemon::apps::gateway::{self, LinkSpec};
 use serde_json::{json, Value};
 
@@ -377,7 +378,7 @@ async fn domain_add_takes_only_the_workspaces_own_labels_and_lists_them() {
     // The --cmd service's own label: that's label take.
     let r = add(mine.clone(), "domagents").await;
     assert_eq!((r.status, r.code()), (409, "use_label_take".to_string()), "{}", r.body);
-    assert!(r.json()["error"]["hint"].as_str().unwrap().contains("k2 app label take domapp domagents"), "{}", r.body);
+    assert!(r.json()["error"]["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} app label take domapp domagents")), "{}", r.body);
     // Another workspace's service label or attributed subdomain: refused, naming its agent.
     for label in ["domtheirs", "domtheirextra"] {
         let r = add(mine.clone(), label).await;
@@ -468,7 +469,7 @@ async fn domain_add_takes_only_the_workspaces_own_labels_and_lists_them() {
     }
     let r = post(d.port, "/cli/app/domain/rm", &mine, json!({"app": "domapp", "label": "domagents"})).await;
     assert_eq!(r.code(), "domain_not_attached");
-    assert!(r.body.contains("k2 app label return domapp domagents"), "{}", r.body);
+    assert!(r.body.contains(&format!("{CLI_NAME} app label return domapp domagents")), "{}", r.body);
     // The list: its own label, the taken one, the attached one.
     let r = get(d.port, "/cli/app/domains", &mine, "app=domapp").await;
     assert_eq!(r.status, 200, "{}", r.body);
@@ -591,7 +592,7 @@ async fn move_plan_lists_every_step_and_one_approval_runs_the_owner_steps() {
     let gr = step(&p, "guest_rooms");
     assert_eq!((gr["state"].clone(), gr["rooms"].clone(), gr["roomHandles"].clone()), (json!("todo"), json!([rooms.id]), json!(["mpsales"])), "{gr}");
     assert_eq!(step(&p, "label_take")["state"], "blocked", "waits for a live App");
-    assert_eq!(step(&p, "stop_old")["command"], "k2 publish stop agents");
+    assert_eq!(step(&p, "stop_old")["command"], format!("{CLI_NAME} publish stop agents"));
     assert_eq!(p["ownerStepsTodo"], json!(["build_switch", "copy_host", "guest_rooms"]));
     // The owner sees the names.
     let r = get(d.port, "/cli/app/move-plan", OWNER, "service=mpacme%2Fagents").await;
@@ -1385,7 +1386,8 @@ async fn first_write_verbs_fold_into_one_digest_and_skip_the_agents_own_tests() 
     tokio::time::sleep(Duration::from_millis(1500)).await;
     let got = mine();
     assert_eq!(got.len(), 1, "one wake for both first verbs: {got:?}");
-    for want in ["2 write verbs", "POST /cli/skin/login", "POST /cli/thread/catchup", "k2 app audit digapp"] {
+    let audit = format!("{CLI_NAME} app audit digapp");
+    for want in ["2 write verbs", "POST /cli/skin/login", "POST /cli/thread/catchup", audit.as_str()] {
         assert!(got[0].contains(want), "{want} missing: {}", got[0]);
     }
 

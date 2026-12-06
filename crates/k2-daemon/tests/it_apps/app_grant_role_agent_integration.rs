@@ -18,6 +18,7 @@
 use crate::support::app_fixture;
 
 use app_fixture::*;
+use k2_core::brand::CLI_NAME;
 use serde_json::{json, Value};
 
 const ROLE: &str = "/cli/skin/grants/role";
@@ -98,7 +99,7 @@ async fn its_own_apps_login_moves_role_in_place_with_the_switch_and_asks_for_it_
     assert_eq!((r.status, r.code()), (403, "app_users_off".to_string()), "{}", r.body);
     let v: Value = r.json();
     assert_eq!(v["permission"]["action"], "apps.manage-users", "the Ask-with line, not 'It can't be requested.': {v}");
-    assert!(v["permission"]["command"].as_str().is_some_and(|c| c.starts_with("k2 permission request apps.manage-users")), "{v}");
+    assert!(v["permission"]["command"].as_str().is_some_and(|c| c.starts_with(&format!("{CLI_NAME} permission request apps.manage-users"))), "{v}");
     assert_eq!(login(&finn, &jobs).role_id.as_deref(), Some(viewer.as_str()), "nothing changed");
 
     // With the switch: in place, the session kept and on the new role.

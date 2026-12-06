@@ -795,12 +795,11 @@ async fn reserved_nested_labels_meet_and_chat_are_400_loud() {
         .expect("project");
         drop(conn);
 
-        for (label, purpose) in [
-            ("meet", "K2 Meet (meet.<box>.k2.dev)"),
-            ("chat", "K2 chat (chat.<box>.k2.dev)"),
-            ("MEET", "K2 Meet (meet.<box>.k2.dev)"),
-            ("Chat", "K2 chat (chat.<box>.k2.dev)"),
-        ] {
+        // The product's own text: the brand's name, then the door's host as
+        // k2-core's RESERVED_NESTED_LABELS spells it.
+        let meet = format!("{} Meet (meet.<box>.k2.dev)", k2_core::brand::PRODUCT_NAME);
+        let chat = format!("{} chat (chat.<box>.k2.dev)", k2_core::brand::PRODUCT_NAME);
+        for (label, purpose) in [("meet", meet.as_str()), ("chat", chat.as_str()), ("MEET", meet.as_str()), ("Chat", chat.as_str())] {
             for route in ["/cli/tunnel/subdomains/claim", "/cli/publish/subdomain/claim"] {
                 for extra in ["", "&transfer=1", "&check=1"] {
                     let r = http(
@@ -995,11 +994,13 @@ async fn skin_front_door_persists_connect_url_from_tunnel() {
             &format!("/cli/skin/front-door?token={OWNER_TOKEN}"),
             Some(r#"{"mode":"connect","apply":false}"#),
         );
+        // A fresh box: its name under the build's box zone.
+        let skin_url = format!("https://skin.rosson{}", k2_core::hosts::ZONE_SUFFIX);
         assert_eq!(set.status, 200, "{}", set.body);
         let v = json(&set.body);
         assert_eq!(v["mode"], "connect");
-        assert_eq!(v["url"], "https://skin.rosson.k2.dev");
-        assert_eq!(v["connectUrl"], "https://skin.rosson.k2.dev");
+        assert_eq!(v["url"], skin_url);
+        assert_eq!(v["connectUrl"], skin_url);
         assert_eq!(v["listen"], "127.0.0.1:38472");
         assert_eq!(v["nested"]["label"], "skin");
         assert_eq!(v["applied"], false);
@@ -1012,8 +1013,8 @@ async fn skin_front_door_persists_connect_url_from_tunnel() {
         );
         assert_eq!(get.status, 200, "{}", get.body);
         let g = json(&get.body);
-        assert_eq!(g["url"], "https://skin.rosson.k2.dev");
-        assert_eq!(g["connectUrl"], "https://skin.rosson.k2.dev");
+        assert_eq!(g["url"], skin_url);
+        assert_eq!(g["connectUrl"], skin_url);
         assert!(g.get("caddy").is_some(), "{}", get.body);
 
         let direct = http(

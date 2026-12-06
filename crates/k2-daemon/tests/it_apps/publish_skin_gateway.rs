@@ -4706,7 +4706,7 @@ async fn publish_cmd_app_without_frame_header_is_warned() {
         assert!(svc["framePolicy"].is_null(), "{svc}");
         let warn = svc["frameWarning"].as_str().expect("frameWarning set within 10 s");
         assert!(warn.contains("frame-ancestors"), "{warn}");
-        assert!(warn.contains("k2 study publish-framing"), "{warn}");
+        assert!(warn.contains(&format!("{} study publish-framing", k2_core::brand::CLI_NAME)), "{warn}");
 
         let r = frame_post(dport, &path, r#","none":true"#);
         assert_eq!(r.status, 400, "{}", r.body);

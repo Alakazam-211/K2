@@ -16,6 +16,7 @@
 use crate::support::app_fixture;
 
 use app_fixture::*;
+use k2_core::brand::CLI_NAME;
 use serde_json::json;
 
 const SEAL: &str = "K2_APP_SEAL_KEY";
@@ -317,7 +318,7 @@ async fn requires_sew_and_voice_refuse_install_and_deploy_with_the_fix() {
     assert!(hint.contains(">=0.3.0") && hint.contains("voice"), "{hint}");
     let fix: Vec<String> = e["fix"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect();
     if cfg!(target_os = "linux") {
-        assert!(fix.iter().any(|f| f == "k2 hostchat enable --voice"), "{fix:?}");
+        assert!(fix.iter().any(|f| *f == format!("{CLI_NAME} hostchat enable --voice")), "{fix:?}");
     } else {
         assert!(e["missing"][0].as_str().unwrap().contains("Linux"), "{e}");
     }
@@ -332,7 +333,7 @@ async fn requires_sew_and_voice_refuse_install_and_deploy_with_the_fix() {
     deploy_folder(d.port, "meetapp", &plain).await;
     let r = post(d.port, "/cli/app/deploy", OWNER, json!({"app": "meetapp", "folder": meet, "wait": 30})).await;
     assert_eq!((r.status, r.code()), (409, "requires_unmet".to_string()), "{}", r.body);
-    assert!(r.json()["error"]["hint"].as_str().unwrap().contains("K2 doesn't turn chat or voice hosting on by itself"), "{}", r.body);
+    assert!(r.json()["error"]["hint"].as_str().unwrap().contains(&format!("{} doesn't turn chat or voice hosting on by itself", k2_core::brand::PRODUCT_NAME)), "{}", r.body);
     assert_eq!(app_get(front, "/").1.trim(), "plain", "the live version still serves");
 
     // A malformed range never reaches the box check: validate and the

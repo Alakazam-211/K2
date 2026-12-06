@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use app_fixture::*;
+use k2_core::brand::CLI_NAME;
 use k2_core::test_env::EnvVar;
 use serde_json::{json, Value};
 
@@ -389,7 +390,7 @@ async fn fetch_calls_out_with_a_secret_by_name_and_the_app_never_sees_it() {
     }
     let r = v1(d.port, "POST", &format!("/v1/apps/{svc}/fetch"), &key, Some(json!({"secret": "STRIPE_KEY", "url": url}))).await;
     assert_eq!((r.status, r.code()), (403, "egress_denied".to_string()), "not on the App's allowlist: {}", r.body);
-    assert!(r.body.contains("k2 app egress add bff"), "{}", r.body);
+    assert!(r.body.contains(&format!("{CLI_NAME} app egress add bff")), "{}", r.body);
     assert_eq!(conns.load(Ordering::SeqCst), 1, "refused before any connection");
     {
         let db = k2_core::db::shared();
@@ -519,7 +520,7 @@ async fn deploy_engine_process_never_lowers_a_guarded_apps_wall() {
     for who in [agent.as_str(), OWNER] {
         let r = post(d.port, "/cli/app/deploy", who, json!({"app": "eng-app", "engine": "process", "folder": ws.path})).await;
         assert_eq!((r.status, r.code()), (409, "widening_held".to_string()), "{}", r.body);
-        assert!(r.body.contains("k2 app config eng-app --isolation process"), "{}", r.body);
+        assert!(r.body.contains(&format!("{CLI_NAME} app config eng-app --isolation process")), "{}", r.body);
     }
     // The agent's config ask is held for the owner (always per event).
     let r = post(d.port, "/cli/app/config", &agent, json!({"app": "eng-app", "isolation": "process"})).await;
@@ -580,7 +581,7 @@ async fn s13_config_applies_narrowing_now_and_holds_widening() {
     // config change, even for the owner (k2 app exception, in person).
     let r = post(d.port, "/cli/app/config", OWNER, json!({"app": "cfg-app", "isolation": "process"})).await;
     assert_eq!((r.status, r.code()), (409, "engine_unavailable".to_string()), "{}", r.body);
-    assert!(r.body.contains("k2 app exception"), "{}", r.body);
+    assert!(r.body.contains(&format!("{CLI_NAME} app exception")), "{}", r.body);
     // dbRaw (on the per-event list) is refused up front for a container
     // App, the owner token included: it is a private-database connection
     // K2 doesn't make, and the answer points at the database door (0.46.12).

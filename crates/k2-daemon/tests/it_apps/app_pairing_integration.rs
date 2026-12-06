@@ -129,7 +129,7 @@ async fn the_curl_smoke_pairs_a_phone_headless() {
     let front = k2_daemon::apps::router::ensure_front(&tokio::runtime::Handle::current(), &app_id, 0, true).expect("front port");
     let script = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scripts/app-pairing-smoke.sh");
     let out = tokio::task::spawn_blocking({
-        let (svc, pass, host) = (svc.clone(), pass.clone(), format!("{app_id}.box.k2.dev"));
+        let (svc, pass, host) = (svc.clone(), pass.clone(), format!("{app_id}.box{}", k2_core::hosts::ZONE_SUFFIX));
         move || {
             std::process::Command::new(k2_core::test_env::bash_program())
                 .arg(&script)

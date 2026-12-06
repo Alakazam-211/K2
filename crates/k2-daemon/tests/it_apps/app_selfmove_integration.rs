@@ -25,6 +25,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use app_fixture::*;
+use k2_core::brand::CLI_NAME;
 use k2_core::test_env::EnvVar;
 use serde_json::{json, Value};
 
@@ -559,20 +560,20 @@ async fn no_cutover_is_set_and_a_legacy_service_runs_untouched() {
     assert_eq!(aget(svc.port, "/").await, "legacy o1", "unwalled: a plain process, not an App");
     // It keeps running; move it when ready. No release is named.
     let label = k2_core::app_grace::legacy_label();
-    assert_eq!(label, "legacy (--cmd): keeps running; move it to an App when ready (k2 study app-move)");
+    assert_eq!(label, format!("legacy (--cmd): keeps running; move it to an App when ready ({CLI_NAME} study app-move)"));
     let label = label.as_str();
     let s = listed(d.port, &ws, "oldbff").await;
     assert_eq!(
         (s["envMode"].clone(), s["envRemovedIn"].clone(), s["legacyLabel"].clone(), s["legacyHint"].clone(), s["status"].clone()),
-        (json!("legacy"), json!(null), json!(label), json!("k2 study app-move"), json!("running")),
+        (json!("legacy"), json!(null), json!(label), json!(format!("{CLI_NAME} study app-move")), json!("running")),
         "{s}"
     );
-    assert!(s["envDeprecation"].as_str().unwrap().contains("k2 study app-move"), "{s}");
+    assert!(s["envDeprecation"].as_str().unwrap().contains(&format!("{CLI_NAME} study app-move")), "{s}");
     assert!(!s["envDeprecation"].as_str().unwrap().contains("0.46.4"), "no end release named: {s}");
     assert!(!s.to_string().contains("adopt"), "no adopt anywhere: {s}");
     let r = get(d.port, "/cli/app/list", OWNER, "").await;
     let l = r.json()["legacy"].as_array().unwrap().iter().find(|l| l["name"] == "oldbff").cloned().unwrap_or_else(|| panic!("{}", r.body));
-    assert_eq!((l["label"].clone(), l["hint"].clone()), (json!(label), json!("k2 study app-move")));
+    assert_eq!((l["label"].clone(), l["hint"].clone()), (json!(label), json!(format!("{CLI_NAME} study app-move"))));
     let r = get(d.port, "/cli/app/box", OWNER, "").await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.json()["cutover"], json!(null), "no cut-over set (kept for compatibility)");

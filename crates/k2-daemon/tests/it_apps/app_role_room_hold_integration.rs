@@ -13,6 +13,7 @@
 use crate::support::app_fixture;
 
 use app_fixture::*;
+use k2_core::brand::CLI_NAME;
 use k2_core::db::schema::WorkspaceSession;
 use serde_json::{json, Value};
 
@@ -149,7 +150,7 @@ async fn with_the_switch_on_a_box_wide_role_is_held_for_the_owner_and_another_ap
     let r = post(port, "/cli/skin/roles/room", &b.agent, json!({ "name": wide, "handle": b.ops.handle, "caps": ["thread:read"] })).await;
     assert_eq!((r.status, r.json()["status"].clone()), (202, json!("held")), "a box-wide role: {}", r.body);
     let hint = r.json()["hint"].as_str().expect("hint").to_string();
-    let app_role = hint.find("k2 app role create").expect("names an App role");
+    let app_role = hint.find(&format!("{CLI_NAME} app role create")).expect("names an App role");
     let held_at = hint.find("held for the owner").expect("then the card");
     assert!(hint.contains("box-wide") && app_role < held_at, "an App role first: {hint}");
     assert!(r.json()["card"]["card"].as_str().is_some_and(|c| !c.is_empty()), "a card: {}", r.body);
@@ -164,7 +165,7 @@ async fn with_the_switch_on_a_box_wide_role_is_held_for_the_owner_and_another_ap
     let r = post(port, "/cli/skin/roles/room", &b.agent, json!({ "name": theirs, "handle": b.sales.handle, "caps": ["thread:read"] })).await;
     assert_eq!((r.status, r.code()), (403, "owner_only".to_string()), "another workspace's App role: {}", r.body);
     let hint = r.json()["error"]["hint"].as_str().expect("hint").to_string();
-    assert!(hint.contains("another workspace's App") && hint.contains("k2 app role create"), "says what to do instead: {hint}");
+    assert!(hint.contains("another workspace's App") && hint.contains(&format!("{CLI_NAME} app role create")), "says what to do instead: {hint}");
     assert_eq!(caps_in(&theirs, &b.sales), None, "nothing changed");
     assert_eq!(r.json()["error"]["actingAs"], json!(format!("agent:{}", b.sales.handle)), "who this terminal acts as: {}", r.body);
     assert!(

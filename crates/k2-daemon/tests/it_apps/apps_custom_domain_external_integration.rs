@@ -21,6 +21,7 @@ use std::net::TcpStream;
 use std::time::Duration;
 
 use app_fixture::*;
+use k2_core::brand::CLI_NAME;
 use k2_core::db::schema::WorkspaceSession;
 use k2_daemon::apps::gateway::{self, LinkSpec};
 use serde_json::{json, Value};
@@ -147,7 +148,7 @@ async fn an_external_name_is_an_origin_for_the_gateways_form_check_and_off_hands
     assert_eq!(v["custom"]["notServedYet"], true, "{v}");
     assert_eq!(
         v["custom"]["ownServer"],
-        format!("If your own web server serves this name, run: k2 app domain add shopapp {HOST} --external"),
+        format!("If your own web server serves this name, run: {CLI_NAME} app domain add shopapp {HOST} --external"),
         "this box has no K2 front: {v}"
     );
     let (st, body) = try_form(pass.clone(), form.clone()).await.unwrap();
@@ -161,7 +162,7 @@ async fn an_external_name_is_an_origin_for_the_gateways_form_check_and_off_hands
     assert_eq!(r.status, 202, "{}", r.body);
     let held = r.json();
     let summary = held["request"]["summary"].as_str().unwrap_or_else(|| panic!("no request.summary: {held}"));
-    assert_eq!(summary, format!("k2 app domain add shopapp {HOST} --external"), "{held}");
+    assert_eq!(summary, format!("{CLI_NAME} app domain add shopapp {HOST} --external"), "{held}");
     assert_eq!(state_of(HOST), "waiting_dns", "a held request changes nothing");
 
     // Another workspace's agent (with its switch on) never sees the App
@@ -177,7 +178,7 @@ async fn an_external_name_is_an_origin_for_the_gateways_form_check_and_off_hands
     assert_eq!(r.status, 200, "{}", r.body);
     let v = r.json();
     assert_eq!((v["custom"]["state"].as_str(), v["external"].as_bool()), (Some("external"), Some(true)), "{v}");
-    assert!(v["note"].as_str().expect("note").contains("k2 app restart shopapp"), "{v}");
+    assert!(v["note"].as_str().expect("note").contains(&format!("{CLI_NAME} app restart shopapp")), "{v}");
     assert_eq!(
         k2_daemon::apps::origins::for_service(&svc, "shopapp"),
         vec![format!("https://{HOST}")],

@@ -20,6 +20,7 @@ use crate::support::app_fixture;
 use std::sync::{Arc, Mutex};
 
 use app_fixture::*;
+use k2_core::brand::CLI_NAME;
 use k2_core::sew_revoke::{self, SewSessionRevoke};
 use k2_daemon::apps::gateway::{self, LinkSpec};
 use serde_json::{json, Value};
@@ -209,7 +210,7 @@ async fn another_room_waits_for_the_persons_password_and_the_answer_says_so() {
     assert_eq!(r.status, 200, "{}", r.body);
     assert_eq!(r.json()["waitingForReset"]["rooms"], json!([b.ops.handle]), "{}", r.body);
     let ask = r.json()["waitingForReset"]["ask"].as_str().expect("how").to_string();
-    assert_eq!(ask, format!("k2 app user invite {u} --app {}", b.shop_name));
+    assert_eq!(ask, format!("{CLI_NAME} app user invite {u} --app {}", b.shop_name));
     // The line after the command's name, for a CLI to put its own in front (C5).
     assert_eq!(r.json()["waitingForReset"]["askTail"], json!(format!("app user invite {u} --app {}", b.shop_name)), "{}", r.body);
     // Still tied, with a session (a password nobody chose through a flow).
@@ -224,7 +225,7 @@ async fn another_room_waits_for_the_persons_password_and_the_answer_says_so() {
     assert_eq!((r.status, r.code()), (403, "skin_room".to_string()), "{}", r.body);
     let hint = r.json()["error"]["hint"].as_str().expect("hint").to_string();
     assert!(hint.contains("Waiting for reset (agent-tied)") && hint.contains(&b.ops.handle), "{hint}");
-    assert!(hint.contains("chooses their own password") && hint.contains(&format!("k2 app user invite {u} --app {}", b.shop_name)), "{hint}");
+    assert!(hint.contains("chooses their own password") && hint.contains(&format!("{CLI_NAME} app user invite {u} --app {}", b.shop_name)), "{hint}");
     let r2 = bearer(port, "GET", "/cli/thread?addr=no-such-room", &s, None).await;
     assert_eq!(r2.body, r.body, "the answer never says which rooms exist");
 
@@ -576,7 +577,7 @@ async fn the_persons_own_password_releases_the_tie_and_an_agents_ties_it_again()
     assert_eq!(use_link(port, &tok, "chosen-by-them-33").await.status, 200);
     assert!(tie_of(&u).is_none(), "the owner's reset unties");
     let lines = release_lines(&u);
-    assert!(lines.last().unwrap().contains(k2_core::skin::ties::VIA_OWNER_RESET) && lines.last().unwrap().contains("on K2's own page"), "{lines:?}");
+    assert!(lines.last().unwrap().contains(k2_core::skin::ties::VIA_OWNER_RESET) && lines.last().unwrap().contains(&format!("on {}'s own page", k2_core::brand::PRODUCT_NAME)), "{lines:?}");
     // Single use.
     assert_eq!(use_link(port, &tok, "again-pass-55").await.status, 401);
 }
@@ -1029,9 +1030,9 @@ async fn an_apps_agent_ends_its_own_guests_sessions() {
     // Permission cards off for this agent: `k2 permission` is unknown to it,
     // so the refusal says what the owner can do instead (0.46.14).
     let hint = r.json()["error"]["hint"].as_str().expect("hint").to_string();
-    assert!(!hint.contains("k2 permission request"), "never an unknown command: {hint}");
+    assert!(!hint.contains(&format!("{CLI_NAME} permission request")), "never an unknown command: {hint}");
     assert!(
-        hint.contains(&format!("k2 app grant add --subject-kind principal --subject <{bx}'s principal id> --kind app"))
+        hint.contains(&format!("{CLI_NAME} app grant add --subject-kind principal --subject <{bx}'s principal id> --kind app"))
             && hint.contains("Settings → Cores → Apps → <your App> → Add a person")
             && hint.contains("Settings → Access → Permission Cards"),
         "the owner's own path, and where cards turn on: {hint}"
@@ -1045,7 +1046,7 @@ async fn an_apps_agent_ends_its_own_guests_sessions() {
     let r = get(port, "/cli/skin/users/sessions", &agent, &q4).await;
     assert_eq!((r.status, r.code()), (403, "owner_only".to_string()), "{}", r.body);
     let hint = r.json()["error"]["hint"].as_str().expect("hint").to_string();
-    assert!(hint.contains(&format!("k2 permission request apps.user-grant-box user={bx}")), "{hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} permission request apps.user-grant-box user={bx}")), "{hint}");
     let r = post(port, "/cli/agent-access/set", OWNER, json!({ "toggle": "permission_cards", "workspace": b.sales.id, "value": false })).await;
     assert_eq!(r.status, 200, "{}", r.body);
 

@@ -35,7 +35,7 @@ const SUB: &str = "vis";
 const TOKEN: &str = "tok-vis";
 
 fn host(label: &str) -> String {
-    format!("{label}.{SUB}.k2.dev")
+    format!("{label}.{SUB}{}", k2_core::hosts::ZONE_SUFFIX)
 }
 
 /// The site behind every label: 200 "SITE". Counts accepts and keeps the heads.
@@ -253,7 +253,9 @@ fn stop(mut d: Daemon) {
 
 fn scratch() -> PathBuf {
     let home = k2_core::test_env::short_tmp(format!("k2vis-{}", std::process::id()));
-    for d in [".k2", "bin", "run", "tmp", "agent-shim-empty"] {
+    // The brand's own home folder (`.k2`, or `.k5` in brand k5), never another.
+    std::fs::create_dir_all(k2_core::paths::k2_home_in(&home)).unwrap();
+    for d in ["bin", "run", "tmp", "agent-shim-empty"] {
         std::fs::create_dir_all(home.join(d)).unwrap();
     }
     {

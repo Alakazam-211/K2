@@ -9,6 +9,7 @@
 use crate::support::app_fixture;
 
 use app_fixture::*;
+use k2_core::brand::CLI_NAME;
 use serde_json::json;
 
 #[tokio::test]
@@ -492,7 +493,7 @@ async fn s7_watch_window_auto_rollback_then_crash_restart_and_stall_alert() {
         let crashed: Vec<(String, String)> = alerts.lock().unwrap().iter().filter(|(_, t)| t.contains("App s7b crashed")).cloned().collect();
         assert_eq!(crashed.len(), 1, "{crashed:?}");
         assert_eq!(crashed[0].0, ws.id, "the App's own workspace");
-        assert!(crashed[0].1.contains("restart 1 of 6") && crashed[0].1.contains("k2 app logs s7b --deployment d-"), "{}", crashed[0].1);
+        assert!(crashed[0].1.contains("restart 1 of 6") && crashed[0].1.contains(&format!("{CLI_NAME} app logs s7b --deployment d-")), "{}", crashed[0].1);
         let r = get(d.port, "/cli/app/errors", OWNER, "app=s7b&kind=crash").await;
         let f = r.json()["failures"].clone();
         assert_eq!((f[0]["rolledBack"].as_bool(), f[0]["restartCount"].as_u64(), f[0]["woke"].as_bool()), (Some(false), Some(1), Some(true)), "{f}");
@@ -648,7 +649,7 @@ async fn s8_history_audit_logs_errors_and_uninstall() {
     let k2 = env!("CARGO_PKG_VERSION");
     assert_eq!(engine["fingerprint"]["k2Version"], k2, "{engine}");
     assert_eq!(engine["fingerprint"]["wall"], "unwalled", "{engine}");
-    assert_eq!(engine["label"], format!("unwalled, K2 {k2}"), "{engine}");
+    assert_eq!(engine["label"], format!("unwalled, {} {k2}", k2_core::brand::PRODUCT_NAME), "{engine}");
     assert_eq!(engine["rehostDue"], serde_json::Value::Null, "{engine}");
     let r = get(d.port, "/cli/app/inspect", &pass, "app=s8app").await;
     assert_eq!(r.status, 200, "{}", r.body);

@@ -25,6 +25,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use app_fixture::*;
+use k2_core::brand::CLI_NAME;
 use k2_daemon::apps::gateway::{self, LinkSpec};
 use serde_json::{json, Value};
 
@@ -474,12 +475,12 @@ async fn a_held_test_guest_keeps_its_room_role_and_expiry_and_signs_in_after_the
     let v = r.json();
     assert_eq!(
         v["afterApproval"],
-        "Held for the owner. After approval, set its password once: k2 app user password zz-attach --test --password-stdin.",
+        format!("Held for the owner. After approval, set its password once: {CLI_NAME} app user password zz-attach --test --password-stdin."),
         "{v}"
     );
     assert_eq!(v["passwordNotUsed"], true, "the piped password is said to be unused: {v}");
     let lines = v["request"]["diff"]["lines"].as_array().expect("card lines").iter().map(|l| l.as_str().unwrap_or("").to_string()).collect::<Vec<_>>();
-    assert!(lines.iter().any(|l| l.contains("k2 app user password zz-attach --test --password-stdin")), "the card says it: {lines:?}");
+    assert!(lines.iter().any(|l| l.contains(&format!("{CLI_NAME} app user password zz-attach --test --password-stdin"))), "the card says it: {lines:?}");
     let body = stored_body(&held);
     assert!(!body.to_string().contains("piped-pw-should-not-stay-1"), "never stored: {body}");
     assert!(body["body"].get("password").is_none(), "{body}");

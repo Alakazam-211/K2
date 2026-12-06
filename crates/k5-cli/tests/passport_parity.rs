@@ -256,18 +256,32 @@ fn the_live_walk_finds_a_process_named_like_the_pty_daemon() {
         let fake = dir.join(name);
         std::fs::copy(&exe, &fake)
             .unwrap_or_else(|e| panic!("copy {} to {}: {e}", exe.display(), fake.display()));
-        let mut child = Command::new(&fake)
-            .args([
-                "stand_in_parent",
-                "--exact",
-                "--nocapture",
-                "--test-threads=1",
-            ])
-            .env(STAND_IN_VAR, "1")
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap_or_else(|e| panic!("run {}: {e}", fake.display()));
+        // Another test thread that forks while the copy is open for writing
+        // keeps that write handle in its child until it execs, so the spawn
+        // can meet ETXTBSY ("Text file busy", os error 26) for a moment:
+        // retry only that, briefly; anything else fails at once.
+        let mut tries = 0;
+        let mut child = loop {
+            match Command::new(&fake)
+                .args([
+                    "stand_in_parent",
+                    "--exact",
+                    "--nocapture",
+                    "--test-threads=1",
+                ])
+                .env(STAND_IN_VAR, "1")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+            {
+                Ok(c) => break c,
+                Err(e) if e.raw_os_error() == Some(26) && tries < 19 => {
+                    tries += 1;
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(e) => panic!("run {} (try {}): {e}", fake.display(), tries + 1),
+            }
+        };
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let mut printed = Vec::new();
         let sleep: i32 = loop {

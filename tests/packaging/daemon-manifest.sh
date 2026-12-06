@@ -171,19 +171,30 @@ else
 fi
 
 echo "== the installer's dry run names the engine it would stage (R3) =="
+# scripts/install-daemon.sh is K2's installer in every brand (K5 installs
+# with the k5 command), and since 0.46.20 it refuses 0.47.0 and above as
+# another product (K5). So its dry run reads a K2 release: the fixture's
+# manifest with its version (9.9.9) set to a K2 one, the k5 program beside
+# it in the same folder. The fixture as it is (9.9.9, a K5 version) is the
+# refusal's own case, below.
+K2V=0.46.99
+k2_fixture="$tmp/k2-fixture"
+mkdir -p "$k2_fixture"
+sed "s/9\.9\.9/$K2V/g" "$SCRIPT_DIR/fixtures/daemon-latest-with-engine.json" > "$k2_fixture/daemon-latest.json"
+for f in "$SCRIPT_DIR"/fixtures/k5-cli-linux-*; do [ -e "$f" ] && cp "$f" "$k2_fixture/"; done
 touch "$tmp/fake-engine"
-out="$(K2_APP_ENGINE_PATH="$tmp/fake-engine" K2_DRY_RUN=1 sh "$ROOT/scripts/install-daemon.sh" --manifest-url "file://$SCRIPT_DIR/fixtures/daemon-latest-with-engine.json" 2>&1)"
+out="$(K2_APP_ENGINE_PATH="$tmp/fake-engine" K2_DRY_RUN=1 sh "$ROOT/scripts/install-daemon.sh" --manifest-url "file://$k2_fixture/daemon-latest.json" 2>&1)"
 case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64|Linux-amd64) want_line="app engine:     https://example.invalid/v9.9.9/k2-app-engine-linux-x86_64" ;;
-    Linux-aarch64|Linux-arm64) want_line="app engine:     https://example.invalid/v9.9.9/k2-app-engine-linux-aarch64" ;;
+    Linux-x86_64|Linux-amd64) want_line="app engine:     https://example.invalid/v$K2V/k2-app-engine-linux-x86_64" ;;
+    Linux-aarch64|Linux-arm64) want_line="app engine:     https://example.invalid/v$K2V/k2-app-engine-linux-aarch64" ;;
     *) want_line="app engine:     (none installed; nothing to stage)" ;;
 esac
 if printf '%s' "$out" | grep -qF "$want_line"; then pass "dry run: $want_line"; else fail "dry run engine line" "$out"; fi
 # The k5 command's program: on Linux beside the daemon, from the file://
 # manifest's own folder; never on macOS (the app carries it there).
 case "$(uname -s)-$(uname -m)" in
-    Linux-x86_64|Linux-amd64) k5_line="k5 program:     file://$SCRIPT_DIR/fixtures/k5-cli-linux-x86_64 (+ .sig2: K2 update key, file:k5-cli-linux-x86_64 version:9.9.9) -> " ;;
-    Linux-aarch64|Linux-arm64) k5_line="k5 program:     file://$SCRIPT_DIR/fixtures/k5-cli-linux-aarch64 (+ .sig2: K2 update key, file:k5-cli-linux-aarch64 version:9.9.9) -> " ;;
+    Linux-x86_64|Linux-amd64) k5_line="k5 program:     file://$k2_fixture/k5-cli-linux-x86_64 (+ .sig2: K2 update key, file:k5-cli-linux-x86_64 version:$K2V) -> " ;;
+    Linux-aarch64|Linux-arm64) k5_line="k5 program:     file://$k2_fixture/k5-cli-linux-aarch64 (+ .sig2: K2 update key, file:k5-cli-linux-aarch64 version:$K2V) -> " ;;
     *) k5_line="" ;;
 esac
 if [ -n "$k5_line" ]; then
@@ -193,8 +204,17 @@ elif printf '%s' "$out" | grep -q "k5 program:"; then
 else
     pass "dry run: no k5 program off Linux"
 fi
-out="$(K2_APP_ENGINE_PATH="$tmp/no-such-engine" K2_DRY_RUN=1 sh "$ROOT/scripts/install-daemon.sh" --manifest-url "file://$SCRIPT_DIR/fixtures/daemon-latest-with-engine.json" 2>&1)"
+out="$(K2_APP_ENGINE_PATH="$tmp/no-such-engine" K2_DRY_RUN=1 sh "$ROOT/scripts/install-daemon.sh" --manifest-url "file://$k2_fixture/daemon-latest.json" 2>&1)"
 if printf '%s' "$out" | grep -qF "app engine:     (none installed; nothing to stage)"; then pass "no engine installed: nothing staged"; else fail "dry run without engine" "$out"; fi
+
+echo "== a K5 manifest (0.47.0 and above) is another product's: refused =="
+rc=0
+out="$(K2_APP_ENGINE_PATH="$tmp/fake-engine" K2_DRY_RUN=1 sh "$ROOT/scripts/install-daemon.sh" --manifest-url "file://$SCRIPT_DIR/fixtures/daemon-latest-with-engine.json" 2>&1)" || rc=$?
+if [ "$rc" != 0 ] && printf '%s' "$out" | grep -qF "9.9.9 is a different product (K5), not a K2 update"; then
+    pass "a K5 version (9.9.9) is refused as another product"
+else
+    fail "K5 manifest refusal" "rc=$rc $out"
+fi
 
 echo
 echo "daemon-manifest: $pass passed, $fail failed"

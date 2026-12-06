@@ -966,6 +966,7 @@ mod tests {
     use crate::mail::calendar_provider::{self as linked, LinkedBackend};
     use std::collections::{HashMap, VecDeque};
     use std::sync::Mutex;
+    use k2_core::brand::CLI_NAME;
 
     const ME: &str = "rosson@gmail.example";
     const BASE: &str = "https://www.googleapis.com/calendar/v3";
@@ -1464,7 +1465,7 @@ mod tests {
         assert!(r.status.starts_with("409"), "{}", r.body);
         assert_eq!(code(&r), "capability_missing");
         assert_eq!(body(&r)["error"]["reason"], "scope_not_granted");
-        assert_eq!(body(&r)["error"]["fix"], format!("k2 mail link upgrade {ME} --features calendar-read (owner)"));
+        assert_eq!(body(&r)["error"]["fix"], format!("{CLI_NAME} mail link upgrade {ME} --features calendar-read (owner)"));
     }
 
     #[test]

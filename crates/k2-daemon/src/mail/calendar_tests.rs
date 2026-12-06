@@ -1,3 +1,4 @@
+use k2_core::brand::CLI_NAME;
 use super::*;
 use std::cell::RefCell;
 use std::collections::VecDeque;
@@ -406,7 +407,7 @@ fn microsoft_link_routes_to_graph_or_names_the_missing_capability() {
     assert_eq!(body_of(&r)["error"]["cap"], "calendar.read");
     assert_eq!(
         body_of(&r)["error"]["fix"],
-        format!("k2 mail link upgrade {mail_only} --features calendar-read (owner)")
+        format!("{CLI_NAME} mail link upgrade {mail_only} --features calendar-read (owner)")
     );
     let r = resolve_target(&owner, Some(&mail_only), Level::Draft).err().expect("mail only");
     assert_eq!(body_of(&r)["error"]["cap"], "calendar.write");
@@ -445,7 +446,7 @@ fn microsoft_link_routes_to_graph_or_names_the_missing_capability() {
     let r = resolve_target(&owner, Some(&with_cal), Level::Read).err().expect("switched off");
     assert_eq!(code_of(&r), "capability_missing");
     assert_eq!(reason_of(&r), "owner_disabled");
-    assert_eq!(body_of(&r)["error"]["fix"], "k2 mail link calendars on (owner)");
+    assert_eq!(body_of(&r)["error"]["fix"], format!("{CLI_NAME} mail link calendars on (owner)"));
     k2_core::app_settings::update(json!({ "linkedCalendars": true })).expect("switch on");
     assert!(matches!(resolve_target(&owner, Some(&with_cal), Level::Read), Ok(CalTarget::Linked(_))));
 
@@ -508,7 +509,7 @@ fn google_link_routes_to_google_or_names_the_missing_capability() {
     assert_eq!(reason_of(&r), "scope_not_granted");
     assert_eq!(
         body_of(&r)["error"]["fix"],
-        format!("k2 mail link upgrade {mail_only} --features calendar-read (owner)")
+        format!("{CLI_NAME} mail link upgrade {mail_only} --features calendar-read (owner)")
     );
     k2_core::app_settings::update(json!({ "linkedCalendars": false })).expect("switch off");
     let r = resolve_target(&owner, Some(&consented), Level::Read).err().expect("switched off");
@@ -553,7 +554,7 @@ fn calendar_only_google_link_has_no_mail() {
     assert_eq!(body_of(&r)["error"]["cap"], "mail.read");
     assert_eq!(
         body_of(&r)["error"]["fix"],
-        format!("k2 mail link upgrade {cal_only} --features mail (owner)")
+        format!("{CLI_NAME} mail link upgrade {cal_only} --features mail (owner)")
     );
     let row = crate::mail::external::inbox_for_address(&with_mail).expect("row");
     assert!(crate::mail::capabilities::mail_scope_gate(&row, "mail.read").is_ok());
@@ -1109,7 +1110,7 @@ fn calendars_disabled_policy_answers_409_on_every_verb() {
     ] {
         assert!(r.status.starts_with("409"), "{label}: {} {}", r.status, r.body);
         assert_eq!(code_of(&r), "calendars_disabled", "{label}");
-        assert!(r.body.contains("k2 hostmail calendar enable"), "{label}");
+        assert!(r.body.contains(&format!("{CLI_NAME} hostmail calendar enable")), "{label}");
     }
     let body = json!({ "project": path, "title": "t", "start": "2026-10-08T09:00:00Z",
                        "end": "2026-10-08T10:00:00Z" })

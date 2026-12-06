@@ -548,6 +548,7 @@ pub(crate) fn boot_checks(host: &str, client: StalwartClient) -> crate::domains:
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use k2_core::brand::CLI_NAME;
 
     fn le() -> LeafInfo {
         LeafInfo { not_after: 2_000_000_000, issuer: "CN=R11, O=Let's Encrypt".into(), lets_encrypt: true }
@@ -719,7 +720,7 @@ mod tests {
     fn restore_is_refused_while_k2_owns_and_locks_to_the_mail_host() {
         let api = Fake::new(CertManagement::Manual);
         let err = restore_stalwart_acme(&api, "mail.example.com", CertOwner::K2).expect_err("K2 owns");
-        assert!(err.contains("k2 domain name remove mail.example.com"), "{err}");
+        assert!(err.contains(&format!("{CLI_NAME} domain name remove mail.example.com")), "{err}");
         assert!(api.calls.borrow().is_empty());
 
         // Detached while Manual: Automatic with the one provider, mail host only.

@@ -1350,6 +1350,7 @@ pub fn show_json(raw_domain: &str) -> Result<serde_json::Value, OpError> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
     /// A realistic Stalwart-shaped dnsZoneFile for acme.dev — MX, SPF,
     /// two DKIM selectors (the RSA one split into multiple quoted
@@ -1477,7 +1478,7 @@ ua-auto-config.acme.dev.	3600	IN	CNAME	mail.acme.dev.
         apply_mail_host_a_row(&mut rows, "acme.dev", Some("mail.acme.dev"), None);
         let a = rows.iter().find(|r| r.id == "a:mail.acme.dev").expect("A row");
         assert_eq!(a.expected, A_PLACEHOLDER);
-        assert!(a.purpose.contains("k2 hostmail doctor"), "{}", a.purpose);
+        assert!(a.purpose.contains(&format!("{CLI_NAME} hostmail doctor")), "{}", a.purpose);
         assert!(!render_zone_file("acme.dev", &rows).contains(A_PLACEHOLDER), "never a placeholder in a zone file");
 
         // Out-of-zone mail host.
@@ -1501,8 +1502,8 @@ ua-auto-config.acme.dev.	3600	IN	CNAME	mail.acme.dev.
     fn ptr_copy_names_ptr_set_and_ua_auto_config_is_autoconfig() {
         let rows = fixture_rows();
         let ptr = rows.iter().find(|r| r.id == "ptr").expect("ptr");
-        assert!(ptr.purpose.contains("k2 hostmail ptr set") && ptr.purpose.contains("VPS provider"), "{}", ptr.purpose);
-        assert!(ptr.expected.contains("K2 Cloud: run `k2 hostmail ptr set`"), "{}", ptr.expected);
+        assert!(ptr.purpose.contains(&format!("{CLI_NAME} hostmail ptr set")) && ptr.purpose.contains("VPS provider"), "{}", ptr.purpose);
+        assert!(ptr.expected.contains(&format!("{PRODUCT_NAME} Cloud: run `{CLI_NAME} hostmail ptr set`")), "{}", ptr.expected);
         let ua = rows.iter().find(|r| r.name == "ua-auto-config.acme.dev").expect("ua-auto-config row");
         assert_eq!(ua.purpose, "Mail client autoconfig (optional)");
         let mut rows = rows;

@@ -583,6 +583,7 @@ mod tests {
     use crate::mail::jmap::{AppPasswordInfo, CreatedAppPassword};
     use std::collections::BTreeMap;
     use std::sync::Mutex;
+    use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
     // ── A strict little plist reader (parse-back check) ──────────────────
 
@@ -822,7 +823,7 @@ mod tests {
         let (v, root, engine) = make(&dav_on());
         assert_eq!(root.get("PayloadType").str(), "Configuration");
         assert_eq!(root.get("PayloadVersion").int(), 1);
-        assert_eq!(root.get("PayloadDisplayName").str(), "alice@example.com (K2 Mail)");
+        assert_eq!(root.get("PayloadDisplayName").str(), format!("alice@example.com ({PRODUCT_NAME} Mail)"));
         assert_eq!(root.get("PayloadIdentifier").str(), "com.example.k2mail.alice");
         assert!(!root.get("PayloadRemovalDisallowed").boolean());
         assert_eq!(root.get("PayloadContent").arr().len(), 3);
@@ -889,7 +890,7 @@ mod tests {
         assert_eq!(v["signed"], false);
         assert_eq!(
             v["revoke"],
-            "k2 hostmail app-password revoke alice@example.com ap-7"
+            format!("{CLI_NAME} hostmail app-password revoke alice@example.com ap-7")
         );
         assert_eq!(engine.calls.lock().unwrap().len(), 1);
     }
@@ -955,7 +956,7 @@ mod tests {
         let notes = v["notes"].to_string();
         assert!(notes.contains("mail only"), "{notes}");
         assert!(notes.contains("calendars are off"), "{notes}");
-        assert!(notes.contains("k2 hostmail bans"), "{notes}");
+        assert!(notes.contains(&format!("{CLI_NAME} hostmail bans")), "{notes}");
         // The secret appears in the two mail fields only.
         assert_eq!(v["profile"].as_str().unwrap().matches("app_Fixture").count(), 2);
     }

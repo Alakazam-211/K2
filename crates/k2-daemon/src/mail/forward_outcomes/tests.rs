@@ -2,6 +2,7 @@
 //! fake mail server (no Stalwart, no mail). The events are the shapes
 //! Stalwart 0.16.25's webhook posts (span keys merged into `data`).
 
+use k2_core::brand::CLI_NAME;
 use std::cell::RefCell;
 
 use k2_core::mail_forward as store;
@@ -215,7 +216,7 @@ fn three_gone_refusals_in_a_row_pause_the_forward_once_and_tell_the_owner_and_pe
     assert_eq!(n.len(), 1, "{n:?}");
     assert_eq!(n[0].0, format!("Forwarding from {addr} is paused"));
     assert!(n[0].1.contains(&format!("said {dest} doesn't exist or is disabled, 3 times in a row")), "{}", n[0].1);
-    assert!(n[0].1.contains(&format!("k2 hostmail forward resume {addr}")), "{}", n[0].1);
+    assert!(n[0].1.contains(&format!("{CLI_NAME} hostmail forward resume {addr}")), "{}", n[0].1);
     assert_eq!(n[0].2, vec!["pat".to_string()], "the mailbox's person hears too");
     // The audit row carries counts, not addresses.
     let db = k2_core::db::shared();
@@ -588,9 +589,9 @@ fn a_raised_daily_limit_holds_and_the_notice_names_the_setting() {
     let n = take_notices();
     assert_eq!(n.len(), 1, "{n:?}");
     assert!(n[0].1.contains("forwarded 800 messages in the last 24 hours, the daily limit of 800"), "{}", n[0].1);
-    assert!(n[0].1.contains("k2 hostmail config --forward-copies-per-day <n>"), "{}", n[0].1);
+    assert!(n[0].1.contains(&format!("{CLI_NAME} hostmail config --forward-copies-per-day <n>")), "{}", n[0].1);
     assert!(n[0].1.contains(&format!("up to {}", store::DAILY_CAP_MAX)), "{}", n[0].1);
-    assert!(n[0].1.contains("k2 hostmail forward resume raised@brand.test"), "{}", n[0].1);
+    assert!(n[0].1.contains(&format!("{CLI_NAME} hostmail forward resume raised@brand.test")), "{}", n[0].1);
     // Lowered under what's been counted: the next look pauses.
     let (addr2, dest2) = ("low@brand.test", "low@outside.test");
     let g = active(addr2, dest2, t);

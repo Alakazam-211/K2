@@ -8,6 +8,7 @@ use crate::mail::jmap::{AppPasswordInfo, CreatedAppPassword};
 use crate::session_token::HookPrincipal;
 use std::collections::HashMap;
 use std::sync::Mutex;
+use k2_core::brand::CLI_NAME;
 
 /// App-password engine keyed by account id (several mailboxes per test).
 /// Records destroys so a test can prove nothing was revoked.
@@ -131,7 +132,7 @@ fn assert_self_elevation(r: &CliResponse) {
 fn assert_needs_mail_manage(r: &CliResponse) {
     assert_eq!(r.status, "403 Forbidden", "{}", r.body);
     assert_eq!(err_code(r), AGENT_SEND_PATH_ONLY, "{}", r.body);
-    assert!(r.body.contains("k2 mail send"), "{}", r.body);
+    assert!(r.body.contains(&format!("{CLI_NAME} mail send")), "{}", r.body);
     assert!(!r.body.contains("secret"), "{}", r.body);
 }
 
@@ -734,7 +735,7 @@ fn bulk_person_flags_a_workspace_but_never_its_send_identities() {
     );
     assert!(
         c.detail.contains(&format!(
-            "k2 hostmail person --all --workspace {ws_name} on"
+            "{CLI_NAME} hostmail person --all --workspace {ws_name} on"
         )),
         "{}",
         c.detail
@@ -1026,7 +1027,7 @@ fn doctor_detail_caps_the_item_list_and_names_the_bulk_review_first() {
     );
     let bulk = c
         .detail
-        .find("k2 hostmail password keep --all-existing")
+        .find(&format!("{CLI_NAME} hostmail password keep --all-existing"))
         .expect("doctor names the bulk review");
     let first_single = c.detail.find("rotate: ").expect("per-item commands listed");
     assert!(
@@ -1036,7 +1037,7 @@ fn doctor_detail_caps_the_item_list_and_names_the_bulk_review_first() {
     );
     assert!(c
         .detail
-        .contains("k2 hostmail app-password keep --all-existing"));
+        .contains(&format!("{CLI_NAME} hostmail app-password keep --all-existing")));
 }
 
 // ── bulk review (--all-existing) ──

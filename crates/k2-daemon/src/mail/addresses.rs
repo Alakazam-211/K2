@@ -1023,6 +1023,7 @@ pub fn list_all_json() -> serde_json::Value {
 pub(crate) mod tests {
     use super::*;
     use std::sync::Mutex;
+    use k2_core::brand::CLI_NAME;
 
     // ── Fakes ──
 
@@ -1334,7 +1335,7 @@ pub(crate) mod tests {
         }
         // Explicit unknown → not_found naming `k2 mail domains`.
         match pick_mint_domain(Some("ghost.example"), "", &all) {
-            Err(AddrError::NotFound(hint)) => assert!(hint.contains("k2 mail domains"), "{hint}"),
+            Err(AddrError::NotFound(hint)) => assert!(hint.contains(&format!("{CLI_NAME} mail domains")), "{hint}"),
             other => panic!("must be NotFound, got {other:?}"),
         }
         // Garbage → usage.
@@ -1731,8 +1732,10 @@ pub(crate) mod tests {
         match mint_address(&engine, &vault, &project, 2, "three", Some(&domain), None) {
             Err(AddrError::CapReached(hint)) => assert_eq!(
                 hint,
-                "address cap reached (2/2). Retire one with 'k2 mail delete <addr>' \
-                 (frees its slot) or ask your human to raise the cap (k2 hostmail config --workspace <workspace> --address-cap <n>).",
+                format!(
+                    "address cap reached (2/2). Retire one with '{CLI_NAME} mail delete <addr>' \
+                     (frees its slot) or ask your human to raise the cap ({CLI_NAME} hostmail config --workspace <workspace> --address-cap <n>)."
+                ),
             ),
             other => panic!("must be CapReached, got {other:?}"),
         }

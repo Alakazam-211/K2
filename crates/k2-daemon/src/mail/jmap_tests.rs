@@ -1,3 +1,4 @@
+use k2_core::brand::CLI_NAME;
 use super::*;
 use std::io::{Read, Write};
 
@@ -1297,7 +1298,7 @@ fn renew_refuses_a_manual_domain_without_flipping_it() {
         .renew_acme_for_mail_hostname("mail.example.com")
         .expect_err("manual = nothing for Stalwart to renew");
     assert!(err.contains("Manual"), "{err}");
-    assert!(err.contains("k2 hostmail cert owner --stalwart-acme"), "{err}");
+    assert!(err.contains(&format!("{CLI_NAME} hostmail cert owner --stalwart-acme")), "{err}");
     let sent: Vec<String> = rx.iter().collect();
     assert!(!sent.iter().any(|r| r.contains("x:Domain/set")), "{sent:#?}");
     assert!(!sent.iter().any(|r| r.contains("x:Task/set")), "{sent:#?}");

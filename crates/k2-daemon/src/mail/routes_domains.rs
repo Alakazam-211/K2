@@ -269,6 +269,7 @@ pub fn handle_domain_show(params: &HashMap<String, String>) -> CliResponse {
 mod tests {
     use super::*;
     use crate::mail::domains::tests::{FakeEngine, ZONE_FIXTURE};
+    use k2_core::brand::CLI_NAME;
 
     /// E11: a sending subdomain in a K2-hosted zone gets relative `k2 dns`
     /// lines for its missing rows; an existing DMARC policy and valid rows
@@ -287,14 +288,14 @@ mod tests {
         assert_eq!(
             lines,
             vec![
-                "k2 dns record add brand.com MX 'notify' 'mail.box.example.' --priority 10".to_string(),
-                "k2 dns record add brand.com TXT 'notify' 'v=spf1 mx ~all'".to_string(),
-                "k2 dns record add brand.com TXT 's1._domainkey.notify' 'v=DKIM1; k=ed25519; p=abc'\\''d'".to_string(),
+                format!("{CLI_NAME} dns record add brand.com MX 'notify' 'mail.box.example.' --priority 10"),
+                format!("{CLI_NAME} dns record add brand.com TXT 'notify' 'v=spf1 mx ~all'"),
+                format!("{CLI_NAME} dns record add brand.com TXT 's1._domainkey.notify' 'v=DKIM1; k=ed25519; p=abc'\\''d'"),
             ],
             "{lines:#?}"
         );
         let missing_dmarc = vec![serde_json::json!({"id": "dmarc", "type": "TXT", "name": "_dmarc.notify.brand.com", "expected": "v=DMARC1; p=none", "status": "missing"})];
-        assert_eq!(k2_dns_commands("brand.com", &missing_dmarc), vec!["k2 dns record add brand.com TXT '_dmarc.notify' 'v=DMARC1; p=none'".to_string()]);
+        assert_eq!(k2_dns_commands("brand.com", &missing_dmarc), vec![format!("{CLI_NAME} dns record add brand.com TXT '_dmarc.notify' 'v=DMARC1; p=none'")]);
     }
 
     fn body_json(resp: &CliResponse) -> serde_json::Value {

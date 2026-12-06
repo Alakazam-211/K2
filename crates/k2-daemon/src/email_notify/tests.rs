@@ -1786,6 +1786,8 @@ fn v_links_use_the_box_host_without_a_stored_door_and_never_a_derived_skin_host(
     let door = k2_core::skin::get_front_door().expect("door row");
     assert_eq!(door.url, None, "the fixture stores no front door: {door:?}");
     let sys = system_sender_on();
+    // The box's main host under this brand's zone (`box.k2.dev` in brand k2).
+    let bx = k2_core::hosts::box_host("box");
 
     // No stored door, no `skin` label: the box's main host.
     let (st, v) = person_call(SET, "owner", Role::Owner, true, json!({"address": "me@x.test"}), &[]);
@@ -1793,10 +1795,10 @@ fn v_links_use_the_box_host_without_a_stored_door_and_never_a_derived_skin_host(
     let mail = f.engine.sent.lock().unwrap().last().cloned().expect("sent");
     assert_eq!(mail.from, sys.address);
     let text = mail.email.to_string();
-    assert!(text.contains("https://box.k2.dev/cli/email/verify?t=k2ev_"), "{text}");
-    assert!(text.contains("https://box.k2.dev/cli/email/stop?t=k2es_"), "{text}");
-    assert!(!text.contains("skin.box.k2.dev"), "never the derived skin host: {text}");
-    assert!(text.contains("The owner of box.k2.dev"), "named by the host the link uses: {text}");
+    assert!(text.contains(&format!("https://{bx}/cli/email/verify?t=k2ev_")), "{text}");
+    assert!(text.contains(&format!("https://{bx}/cli/email/stop?t=k2es_")), "{text}");
+    assert!(!text.contains(&format!("skin.{bx}")), "never the derived skin host: {text}");
+    assert!(text.contains(&format!("The owner of {bx}")), "named by the host the link uses: {text}");
     // The token in that link confirms (the page is the daemon's, any host).
     let tok = token_in_last_mail(&f, "k2ev_");
     let p = verify::page_post(VERIFY_PATH, "", format!("t={tok}").as_bytes());
@@ -1805,11 +1807,11 @@ fn v_links_use_the_box_host_without_a_stored_door_and_never_a_derived_skin_host(
     // own page (owner resets, a temporary password's changeUrl) and an
     // App's invite / reset page when it has none of its own.
     let k2_page = crate::app_user_invites::k2_set_password_page().expect("the box host is safe");
-    assert_eq!(k2_page.as_deref(), Some("https://box.k2.dev/cli/skin/password/set"));
+    assert_eq!(k2_page.as_deref(), Some(format!("https://{bx}/cli/skin/password/set").as_str()));
     let host_settings = k2_core::skin::invites::settings(k2_core::skin::HOST_APP_ID).expect("host settings");
     assert_eq!(host_settings.set_password_url, None, "the fixture's box login has no page of its own");
     let app_page = crate::app_user_invites::set_password_page(k2_core::skin::HOST_APP_ID, &host_settings);
-    assert_eq!(app_page.as_deref(), Some("https://box.k2.dev/cli/skin/password/set"), "never skin.box.k2.dev/reset");
+    assert_eq!(app_page.as_deref(), Some(format!("https://{bx}/cli/skin/password/set").as_str()), "never skin.{bx}/reset");
 
     // A stored front door wins over the box host.
     k2_core::skin::set_front_door("connect", Some("https://door.brand.test/"), None, None).expect("door");
@@ -1817,19 +1819,19 @@ fn v_links_use_the_box_host_without_a_stored_door_and_never_a_derived_skin_host(
     assert_eq!(st, 200, "{v}");
     let text = f.engine.sent.lock().unwrap().last().cloned().expect("sent").email.to_string();
     assert!(text.contains("https://door.brand.test/cli/email/verify?t=k2ev_"), "{text}");
-    assert!(!text.contains("https://box.k2.dev/cli/email/"), "{text}");
+    assert!(!text.contains(&format!("https://{bx}/cli/email/")), "{text}");
     let k2_page = crate::app_user_invites::k2_set_password_page().expect("stored door is safe");
     assert_eq!(k2_page.as_deref(), Some("https://door.brand.test/cli/skin/password/set"));
     assert_eq!(crate::app_user_invites::set_password_page(k2_core::skin::HOST_APP_ID, &host_settings).as_deref(), Some("https://door.brand.test/reset"), "a stored door keeps its /reset");
 
     // An App's host is refused (the fixture's App `shop` answers on
-    // `shop.box.k2.dev`): nothing is sent, no row is left.
-    k2_core::skin::set_front_door("connect", Some("https://shop.box.k2.dev"), None, None).expect("door");
+    // `shop.<box host>`): nothing is sent, no row is left.
+    k2_core::skin::set_front_door("connect", Some(format!("https://shop.{bx}").as_str()), None, None).expect("door");
     let n = f.engine.sent.lock().unwrap().len();
     let (st, v) = person_call(SET, "owner", Role::Owner, true, json!({"address": "me3@x.test"}), &[]);
     assert_eq!((st, v["error"]["code"].clone()), (409, json!("no_front_door")), "{v}");
     let hint = v["error"]["hint"].as_str().expect("a hint");
-    assert!(hint.contains("shop.box.k2.dev is an App's domain or label"), "{v}");
+    assert!(hint.contains(&format!("shop.{bx} is an App's domain or label")), "{v}");
     assert_eq!(f.engine.sent.lock().unwrap().len(), n, "nothing sent on an App host");
 }
 

@@ -19,6 +19,7 @@
 //!   masked answer an unknown draft gets).
 //! - D7: agents can't use the reader's draft routes.
 
+use k2_core::brand::CLI_NAME;
 use crate::mail::fake_jmap::FakeJmap;
 use crate::mail::mailbox_guard_tests::{block, json, Fx, Resp, OWNER};
 
@@ -221,7 +222,7 @@ async fn d3_editing_a_draft_saves_it() {
         assert_eq!(mine["editedBy"], "oa0admin", "{mine}");
         let lines = told(&fx, &id);
         assert_eq!(lines.len(), 1, "the agent hears of the first edit once: {lines:?}");
-        assert!(lines[0].contains("was edited by oa0admin") && lines[0].contains("k2 mail drafts"), "{lines:?}");
+        assert!(lines[0].contains("was edited by oa0admin") && lines[0].contains(&format!("{CLI_NAME} mail drafts")), "{lines:?}");
         assert!(!lines[0].contains("better words") && !lines[0].contains("ada@example.com"), "no mail text in the line: {lines:?}");
     });
 }

@@ -1,6 +1,7 @@
 //! The supervisor's tests (moved out of supervisor.rs so it stays under its
 //! ratchet ceiling).
 
+use k2_core::brand::CLI_NAME;
 use super::*;
 use crate::mail::helper;
 use crate::mail::sysops::fake::FakeSystemOps;
@@ -106,7 +107,7 @@ fn enable_refuses_the_previous_pin_and_names_hostmail_upgrade() {
         .expect_err("must refuse");
     assert!(err.contains(STALWART_PREVIOUS_VERSION), "{err}");
     assert!(err.contains(STALWART_PINNED_VERSION), "{err}");
-    assert!(err.contains("k2 hostmail upgrade"), "{err}");
+    assert!(err.contains(&format!("{CLI_NAME} hostmail upgrade")), "{err}");
     assert!(err.contains("--dry-run"), "{err}");
     assert!(ops.recorded().is_empty(), "no effect: {:?}", ops.recorded());
     assert_eq!(current_status().as_deref(), Some("disabled"), "row untouched");

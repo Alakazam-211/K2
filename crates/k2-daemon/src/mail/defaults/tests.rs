@@ -2,6 +2,7 @@
 //! fake registry, captured Stalwart object shapes, the checked-in
 //! spam-filter release excerpts. Never a real Stalwart, never the network.
 
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use super::*;
 use crate::mail::cert_names::PointsHere;
 use crate::mail::cert_owner::CertMgmtApi;
@@ -697,7 +698,7 @@ fn acme_retry_guards() {
     let api = Fake::new();
     let out = cert(&api, &Inputs { points: PointsHere::No("mail.example.com A 198.51.100.9 is not this box".into()), ..Inputs::stalwart() });
     let CertStep::Locked { retry: RetryDecision::NotQueued(why), .. } = out else { panic!("{out:?}") };
-    assert!(why.contains("add the A record") && why.contains("k2 hostmail cert renew"), "{why}");
+    assert!(why.contains("add the A record") && why.contains(&format!("{CLI_NAME} hostmail cert renew")), "{why}");
     assert!(!api.writes().iter().any(|w| w.starts_with("task")));
     // DNS unknown → no task.
     let api = Fake::new();
@@ -856,7 +857,7 @@ fn reconcile_never_undoes_a_hand_fix() {
     assert!(api.writes().is_empty(), "{:?}", api.writes());
     let st = dane_disabled_check(&Ok(api.tls.borrow().clone()), &Markers::default(), Some(v("0.16.20")));
     assert_eq!(st.status, ST_WARN, "HF19: stays visible");
-    assert!(st.detail.contains("k2 hostmail outbound dane on"), "{}", st.detail);
+    assert!(st.detail.contains(&format!("{CLI_NAME} hostmail outbound dane on")), "{}", st.detail);
 }
 
 /// After the 0.16.20 upgrade K2 puts back only what it changed.
@@ -1056,7 +1057,7 @@ fn outbound_status_says_who_set_what() {
     let off = vec![tls("jinysbhmacab", "invalid-tls", "disable"), tls("jinysbhmacqb", "default", "disable")];
     let out = outbound_status(&Ok(vec![mx_route("v4Only")]), &Ok(off.clone()), &m, Some("ok"));
     assert_eq!(out["ipStrategySetBy"], "k2");
-    assert_eq!(out["daneSummary"], "off (K2, until 0.16.20)");
+    assert_eq!(out["daneSummary"], format!("off ({PRODUCT_NAME}, until 0.16.20)"));
     assert_eq!(out["dnssec"], "ok");
     let out = outbound_status(&Ok(vec![mx_route("v4Only")]), &Ok(off), &Markers::default(), None);
     assert_eq!(out["ipStrategySetBy"], "hand");
@@ -1074,9 +1075,9 @@ fn doctor_checks_for_dane_route_queue_and_acme() {
     let off = vec![tls("a", "invalid-tls", "optional"), tls("b", "default", "disable")];
     let c = dane_disabled_check(&Ok(off.clone()), &k2, Some(v("0.16.10")));
     assert_eq!(c.status, ST_WARN);
-    assert!(c.detail.contains("K2 turned it off") && c.detail.contains("k2 hostmail upgrade"), "{}", c.detail);
+    assert!(c.detail.contains(&format!("{PRODUCT_NAME} turned it off")) && c.detail.contains(&format!("{CLI_NAME} hostmail upgrade")), "{}", c.detail);
     let c = dane_disabled_check(&Ok(off), &Markers::default(), Some(v("0.16.10")));
-    assert!(c.detail.contains("set by hand") && c.detail.contains("after `k2 hostmail upgrade`"), "{}", c.detail);
+    assert!(c.detail.contains("set by hand") && c.detail.contains(&format!("after `{CLI_NAME} hostmail upgrade`")), "{}", c.detail);
     assert_eq!(dane_disabled_check(&Ok(default_tls()), &k2, Some(v("0.16.10"))).status, ST_PASS);
     assert_eq!(dane_disabled_check(&Err("x".into()), &k2, None).status, ST_UNKNOWN);
 
@@ -1097,7 +1098,7 @@ fn doctor_checks_for_dane_route_queue_and_acme() {
     ];
     let c = queue_dnssec_check(&Ok(q));
     assert_eq!(c.status, ST_WARN);
-    assert!(c.detail.contains("jinywvj7aaaa") && !c.detail.contains("ok1") && c.detail.contains("k2 hostmail queue retry"), "{}", c.detail);
+    assert!(c.detail.contains("jinywvj7aaaa") && !c.detail.contains("ok1") && c.detail.contains(&format!("{CLI_NAME} hostmail queue retry")), "{}", c.detail);
     assert_eq!(queue_dnssec_check(&Ok(vec![])).status, ST_PASS);
 
     let mut c = DoctorCheck { id: "acme-cert-names".into(), label: "x".into(), status: ST_PASS, detail: "Stalwart ACME orders mail.example.com only".into(), gates_direct: false };
@@ -1114,7 +1115,7 @@ fn dane_on_is_refused_below_0_16_20_and_turns_every_disable_back() {
     let mut m = Markers { dane: vec![DaneMark { id: "a".into(), name: "invalid-tls".into(), from: "optional".into(), at: 1 }], ..Default::default() };
     let mut restart = || -> Result<(), String> { panic!("no restart expected") };
     let err = dane_on(&api, Some("0.16.10"), &mut m, &mut restart).expect_err("old");
-    assert!(err.contains("k2 hostmail upgrade"), "{err}");
+    assert!(err.contains(&format!("{CLI_NAME} hostmail upgrade")), "{err}");
     assert!(api.writes().is_empty());
     let changed = dane_on(&api, Some("0.16.20"), &mut m, &mut restart).expect("on");
     assert_eq!(changed, vec!["invalid-tls", "default"]);

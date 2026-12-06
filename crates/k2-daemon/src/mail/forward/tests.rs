@@ -2,6 +2,7 @@
 //! mails), a fake Sieve (forward_sync) and the verify and stop pages. No
 //! mail server, no real mail.
 
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use std::collections::HashMap;
 
 use k2_core::mail_forward as store;
@@ -167,7 +168,7 @@ fn a_failed_notice_shows_and_is_retried_hourly_without_blocking() {
     assert!(t.io.forward(ACC).is_some(), "a failure that may pass doesn't block");
     assert_eq!(v["destinations"][0]["notice"], "failed", "{v}");
     let n = crate::mail::forward_outcomes::take_notices();
-    assert!(n[0].1.contains("K2 couldn't email") && !n[0].1.contains("K2 emailed"), "the owner isn't told it went: {n:?}");
+    assert!(n[0].1.contains(&format!("{PRODUCT_NAME} couldn't email")) && !n[0].1.contains(&format!("{PRODUCT_NAME} emailed")), "the owner isn't told it went: {n:?}");
     let list = body(&handle_forwards_list(&HashMap::new()));
     assert_eq!(list["forwards"][0]["notice"], "failed", "forward list shows it: {list}");
     assert!(list["forwards"][0]["noticeWords"].as_str().unwrap_or("").contains("stop link"), "{list}");
@@ -247,7 +248,7 @@ fn a_notice_that_keeps_failing_pauses_the_forward_after_a_day() {
     assert_eq!(t.io.forward(ACC), None, "nothing leaves with no stop link");
     let n = crate::mail::forward_outcomes::take_notices();
     assert_eq!(n.len(), 1, "{n:?}");
-    assert!(n[0].1.contains(OUT) && n[0].1.contains("K2 paused it"), "{}", n[0].1);
+    assert!(n[0].1.contains(OUT) && n[0].1.contains(&format!("{PRODUCT_NAME} paused it")), "{}", n[0].1);
     // Nobody resumes it by hand; it's held.
     let (st, v) = post(RESUME_PATH, json!({ "address": MB }));
     assert_eq!((st, v["error"]["code"].clone()), (409, json!("held")), "{v}");
@@ -450,7 +451,7 @@ fn the_stop_page_is_honest_when_the_write_fails() {
     };
     *t.io.fail.borrow_mut() = true;
     let p = vpages::page_post(STOP_PATH, "", format!("t={stop}").as_bytes());
-    assert!(p.html.contains("K2 has your stop") && !p.html.contains("<h1>Stopped</h1>"), "{}", p.html);
+    assert!(p.html.contains(&format!("{PRODUCT_NAME} has your stop")) && !p.html.contains("<h1>Stopped</h1>"), "{}", p.html);
     *t.io.fail.borrow_mut() = false;
     let ctx = crate::mail::forward_sync::ctx();
     crate::mail::forward_sync::reconcile_with(t.io.as_ref(), false, &ctx);
@@ -875,7 +876,7 @@ fn a_long_list_past_the_day_s_limit_says_how_to_raise_it() {
     let hint = v["error"]["hint"].as_str().unwrap_or("");
     assert!(hint.contains("at most 20 new outside addresses a day"), "{v}");
     assert!(hint.contains("this would add 100"), "{v}");
-    assert!(hint.contains("k2 hostmail config --forward-new-per-day"), "{v}");
+    assert!(hint.contains(&format!("{CLI_NAME} hostmail config --forward-new-per-day")), "{v}");
     assert_eq!((sent(&t), forwards().len()), (0, 0), "nobody mailed, nothing changed");
 }
 
@@ -1125,7 +1126,7 @@ fn the_guards_fire_at_a_raised_cap() {
     let want = total - store::OWNER_NOTES_PER_HOUR;
     assert!(n[0].0.contains(&want.to_string()) && n[0].1.contains(&format!("{want} more changes")), "the count: {n:?}");
     assert!(n[0].1.contains(&format!("d{}@outside.test", total - 1)), "every new address by name: {}", n[0].1);
-    assert!(n[0].1.contains("k2 hostmail forward list"), "how to list them: {}", n[0].1);
+    assert!(n[0].1.contains(&format!("{CLI_NAME} hostmail forward list")), "how to list them: {}", n[0].1);
     // Every change still has its audit line, rolled up or not.
     let audit = k2_core::auth_audit::read_all().expect("audit");
     let lines = audit.iter().filter(|e| e.to_string().contains("mail-forward-changed") && e.to_string().contains("bulk")).count() as i64;
@@ -1220,7 +1221,7 @@ fn the_owner_is_told_a_queued_address_isn_t_on_yet() {
     assert_eq!((st, v["state"].clone()), (200, json!("pending_verify")), "{v}");
     assert_eq!(sent(&t), 0);
     let n = crate::mail::forward_outcomes::take_notices();
-    assert!(n[0].1.contains("K2 is pacing") && !n[0].1.contains("K2 emailed"), "{n:?}");
+    assert!(n[0].1.contains(&format!("{PRODUCT_NAME} is pacing")) && !n[0].1.contains(&format!("{PRODUCT_NAME} emailed")), "{n:?}");
 }
 
 /// A row from before this that can't arrive isn't changed: the owner is told
@@ -1243,7 +1244,7 @@ fn a_row_that_can_t_arrive_is_listed_not_changed() {
     assert_eq!(r.failed, 0, "{r:?}");
     let n = crate::mail::forward_outcomes::take_notices();
     assert_eq!(n.len(), 1, "{n:?}");
-    assert!(n[0].1.contains(&format!("{MB} to bob@later.test")) && n[0].1.contains("k2 hostmail forward list"), "{}", n[0].1);
+    assert!(n[0].1.contains(&format!("{MB} to bob@later.test")) && n[0].1.contains(&format!("{CLI_NAME} hostmail forward list")), "{}", n[0].1);
     // Not changed: still active, still written.
     let row = forwards()[0].clone();
     assert_eq!(row["state"], "active", "{row}");
@@ -1662,7 +1663,7 @@ fn an_older_mail_server_refuses_outside_forwards_but_not_same_box_ones() {
         let n = t.f.engine.sent.lock().unwrap().len();
         let (st, body) = post(FORWARD_PATH, json!({ "address": MB, "to": OUT }));
         assert_eq!((st, body["error"]["code"].clone()), (409, json!("upgrade_required")), "{v:?}: {body}");
-        assert!(body["error"]["hint"].as_str().unwrap_or("").contains("k2 hostmail upgrade"), "{body}");
+        assert!(body["error"]["hint"].as_str().unwrap_or("").contains(&format!("{CLI_NAME} hostmail upgrade")), "{body}");
         assert_eq!(t.f.engine.sent.lock().unwrap().len(), n, "no notice mail on {v:?}");
     }
     seed_mailbox("team@notify.brand.test", "direct");
@@ -1679,7 +1680,7 @@ fn an_older_mail_server_refuses_outside_forwards_but_not_same_box_ones() {
     crate::mail::forward_sync::sync_mailbox(&format!("ma-{MB}"), crate::mail::forward_sync::Why::Periodic).expect("sync");
     let s = show();
     assert_eq!((s["forward"]["state"].clone(), s["forward"]["pauseReason"].clone(), s["to"].clone()), (json!("paused"), json!("upgrade_required"), J::Null), "{s}");
-    assert!(s["forward"]["pauseWords"].as_str().unwrap_or("").contains("k2 hostmail upgrade"), "{s}");
+    assert!(s["forward"]["pauseWords"].as_str().unwrap_or("").contains(&format!("{CLI_NAME} hostmail upgrade")), "{s}");
     assert_eq!(t.io.forward(ACC), None, "nothing leaves");
     let (st, v) = post(RESUME_PATH, json!({ "address": MB }));
     assert_eq!((st, v["error"]["code"].clone()), (409, json!("held")), "{v}");
@@ -1919,7 +1920,7 @@ fn the_hourly_pass_takes_only_the_redirect_out_of_a_hand_written_script() {
     }
     let n = crate::mail::forward_outcomes::take_notices();
     assert_eq!(n.len(), 1, "{n:?}");
-    assert!(n[0].1.contains("outside.test") && n[0].1.contains(kept) && n[0].1.contains("k2 users audit"), "{}", n[0].1);
+    assert!(n[0].1.contains("outside.test") && n[0].1.contains(kept) && n[0].1.contains(&format!("{CLI_NAME} users audit")), "{}", n[0].1);
     assert!(!n[0].1.contains("audit-sieve"), "it would find nothing: {}", n[0].1);
 
     // Done once: the next pass finds nothing.

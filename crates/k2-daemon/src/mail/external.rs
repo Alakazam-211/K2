@@ -2315,6 +2315,7 @@ pub fn pick_trash_folder(folders: &[(String, bool)]) -> Option<String> {
 pub(crate) mod tests {
     use super::*;
     use std::sync::Mutex;
+    use k2_core::brand::PRODUCT_NAME;
 
     // ── Fakes ──
 
@@ -3573,7 +3574,7 @@ a,b\r\n1,2\r\n\
         let vault = FakeVault::default();
         let err = add_inbox(&FakeOps::default(), &vault, &project, &spec, "pw").expect_err("exists");
         let ExtError::Exists(hint) = err else { panic!("exists") };
-        assert!(hint.contains("THIS K2 mail server"), "{hint}");
+        assert!(hint.contains(&format!("THIS {PRODUCT_NAME} mail server")), "{hint}");
         {
             let db = k2_core::db::shared();
             let conn = db.lock();

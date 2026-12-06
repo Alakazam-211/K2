@@ -2001,6 +2001,7 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use std::net::Ipv4Addr;
+    use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
     // ── Fakes ──
 
@@ -2069,13 +2070,13 @@ mod tests {
         assert_eq!(c.status, ST_WARN, "{c:?}");
         assert!(!c.gates_direct);
         assert!(c.detail.contains("second-1") && c.detail.contains("p1"), "{}", c.detail);
-        assert!(c.detail.contains("K2 repairs this"), "{}", c.detail);
-        assert!(c.detail.contains("Never `k2 hostmail disable/enable`"), "{}", c.detail);
+        assert!(c.detail.contains(&format!("{PRODUCT_NAME} repairs this")), "{}", c.detail);
+        assert!(c.detail.contains(&format!("Never `{CLI_NAME} hostmail disable/enable`")), "{}", c.detail);
 
         let c = run(Ok((DefaultCertificate::Present("second-1".into()), vec![second.clone()])));
         assert_eq!(c.status, ST_WARN, "{c:?}");
         assert!(c.detail.contains("no live certificate for mail.acme.dev"), "{}", c.detail);
-        assert!(c.detail.contains("k2 cert issue mail.acme.dev"), "{}", c.detail);
+        assert!(c.detail.contains(&format!("{CLI_NAME} cert issue mail.acme.dev")), "{}", c.detail);
 
         let c = run(Err("mgmt down".into()));
         assert_eq!(c.status, ST_UNKNOWN, "{c:?}");
@@ -2250,7 +2251,7 @@ mod tests {
         let c = caldav_check(&env, "mail.acme.dev");
         assert_eq!(c.status, ST_PASS, "{}", c.detail);
         assert!(!c.gates_direct);
-        assert!(c.detail.contains("k2 hostmail bans"), "CAL38 bans hint: {}", c.detail);
+        assert!(c.detail.contains(&format!("{CLI_NAME} hostmail bans")), "CAL38 bans hint: {}", c.detail);
         assert!(c.detail.contains("allowlist"), "{}", c.detail);
         assert_eq!(
             env.http_calls.lock().unwrap().as_slice(),
@@ -2348,7 +2349,7 @@ mod tests {
         let c = caldav_srv_check(Ok(&missing), "acme.dev", "mail.acme.dev");
         assert_eq!(c.status, ST_WARN);
         assert!(c.detail.contains("_carddavs._tcp.acme.dev"), "{}", c.detail);
-        assert!(c.detail.contains("k2 hostmail autoconfig apply acme.dev"), "CAL37: {}", c.detail);
+        assert!(c.detail.contains(&format!("{CLI_NAME} hostmail autoconfig apply acme.dev")), "CAL37: {}", c.detail);
 
         let mut wrong = FakeDns::default();
         wrong.srv.insert("_caldavs._tcp.acme.dev".into(), vec![srv("box.example.net", 443)]);
@@ -2372,7 +2373,7 @@ mod tests {
         let c = webdav_files_check(Ok(None));
         assert_eq!(c.status, ST_WARN);
         assert!(c.detail.contains("webdav-files: on"), "{}", c.detail);
-        assert!(c.detail.contains("k2 hostmail calendar"), "{}", c.detail);
+        assert!(c.detail.contains(&format!("{CLI_NAME} hostmail calendar")), "{}", c.detail);
         assert!(!c.gates_direct);
         let on = DavPolicy { calendars: OnOff::On, files: OnOff::On, applied_at: 1, backfilled_at: Some(1) };
         assert_eq!(webdav_files_check(Ok(Some(&on))).status, ST_WARN);
@@ -2399,7 +2400,7 @@ mod tests {
         assert_eq!(c.status, ST_WARN, "{c:?}");
         assert!(!c.gates_direct);
         assert!(c.detail.contains("empty name list"), "{}", c.detail);
-        assert!(c.detail.contains("k2 hostmail cert renew"), "{}", c.detail);
+        assert!(c.detail.contains(&format!("{CLI_NAME} hostmail cert renew")), "{}", c.detail);
         assert_eq!(r.grade, ST_PASS, "soft check must not grade: {:?}", r.checks);
 
         // Several names in one order.
@@ -2677,7 +2678,7 @@ mod tests {
         assert!(r.direct_blockers.contains(&"spf".to_string()));
         assert!(!r.direct_blockers.contains(&"mx".to_string()), "MX informs, never gates direct");
         assert_eq!(check(&r, "mx").status, ST_FAIL);
-        assert!(check(&r, "spf").detail.contains("k2 hostmail domain show"), "points at the diff");
+        assert!(check(&r, "spf").detail.contains(&format!("{CLI_NAME} hostmail domain show")), "points at the diff");
 
         // Missing DMARC nags (warn), never fails.
         let (mut dns, mut d) = domain_ctx();
@@ -2830,10 +2831,10 @@ mod tests {
 
         // No run on file → locked, names the real doctor verb.
         let err = direct_send_gate(None).expect_err("locked");
-        assert!(err.contains("`k2 hostmail doctor`"), "{err}");
-        assert!(!err.contains("k2 mail doctor"), "the moved verb is gone: {err}");
+        assert!(err.contains(&format!("`{CLI_NAME} hostmail doctor`")), "{err}");
+        assert!(!err.contains(&format!("{CLI_NAME} mail doctor")), "the moved verb is gone: {err}");
         let err = direct_send_gate(Some(("dom-doctor-test", "acme.dev"))).expect_err("locked");
-        assert!(err.contains("`k2 hostmail doctor acme.dev`"), "{err}");
+        assert!(err.contains(&format!("`{CLI_NAME} hostmail doctor acme.dev`")), "{err}");
 
         // Failing run → locked with blockers + provider realities.
         let env = FakeEnv { outbound_25: Err("blocked"), ..FakeEnv::default() };
@@ -2842,7 +2843,7 @@ mod tests {
         let err = direct_send_gate(None).expect_err("locked");
         assert!(err.contains("outbound-25"), "{err}");
         assert!(err.contains("GCP") && err.contains("Hetzner"), "{err}");
-        assert!(err.contains("k2 hostmail config --domain"), "{err}");
+        assert!(err.contains(&format!("{CLI_NAME} hostmail config --domain")), "{err}");
 
         // Warn passes the gate (only fail locks).
         let mut dns = healthy_dns();
@@ -2882,7 +2883,7 @@ mod tests {
         let report = run_checks(&healthy_dns(), &env, &ctx(), None, 1000);
         let _ = persist_run(None, &report).expect("persist failing server run");
         let err = direct_send_gate(me).expect_err("newer failing run locks");
-        assert!(err.contains("outbound-25") && err.contains("k2 hostmail doctor acme.dev"), "{err}");
+        assert!(err.contains("outbound-25") && err.contains(&format!("{CLI_NAME} hostmail doctor acme.dev")), "{err}");
 
         // …and a newer passing domain run unlocks again.
         let (dns, mut d) = domain_ctx();
@@ -3052,7 +3053,7 @@ mod tests {
         assert!(!c.gates_direct, "soft only");
         assert!(c.detail.contains("autoconfig.example.com, autodiscover.example.com"), "{}", c.detail);
         assert!(!c.detail.contains("mta-sts"), "a name on another host is not ours: {}", c.detail);
-        assert!(c.detail.contains("k2 hostmail cert names issue"), "{}", c.detail);
+        assert!(c.detail.contains(&format!("{CLI_NAME} hostmail cert names issue")), "{}", c.detail);
         assert_eq!(
             *probed.lock().unwrap(),
             vec!["autoconfig.example.com", "autodiscover.example.com"],
@@ -3110,7 +3111,7 @@ mod tests {
             assert!(c.detail.contains("autoconfig.example.com"), "{}", c.detail);
             assert!(c.detail.contains("hot reload did not land"), "{}", c.detail);
             assert!(c.detail.contains("sudo /usr/bin/systemctl restart stalwart"), "{}", c.detail);
-            assert!(c.detail.contains("never `k2 hostmail disable/enable`"), "{}", c.detail);
+            assert!(c.detail.contains(&format!("never `{CLI_NAME} hostmail disable/enable`")), "{}", c.detail);
         }
         // K2 never issued it: a valid certificate from elsewhere is fine.
         let c = xcheck(&dns, &ok, None, Served::Leaf("cc33".into()), None, &[extra_apex(true)]);
@@ -3129,7 +3130,7 @@ mod tests {
             Ok(Some(CertManagement::Manual)),
         );
         assert_eq!(c.status, ST_PASS, "{c:?}");
-        assert_eq!(c.detail, "Manual (K2 owns and renews this certificate)");
+        assert_eq!(c.detail, format!("Manual ({PRODUCT_NAME} owns and renews this certificate)"));
         for sans in [vec![], vec!["mail.acme.dev".to_string()]] {
             let c = acme_cert_names_check(
                 "mail.acme.dev",
@@ -3171,8 +3172,8 @@ mod tests {
             );
             assert_eq!(c.status, ST_WARN, "{c:?}");
             assert!(c.detail.contains(RESTORE_COMMAND), "{}", c.detail);
-            assert!(c.detail.contains("k2 domain name add mail.acme.dev --role mail"), "{}", c.detail);
-            assert!(c.detail.contains("Never `k2 hostmail disable/enable`"), "{}", c.detail);
+            assert!(c.detail.contains(&format!("{CLI_NAME} domain name add mail.acme.dev --role mail")), "{}", c.detail);
+            assert!(c.detail.contains(&format!("Never `{CLI_NAME} hostmail disable/enable`")), "{}", c.detail);
             assert!(!c.gates_direct);
         }
         let c = acme_cert_names_check(

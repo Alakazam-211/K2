@@ -1789,6 +1789,7 @@ mod tests {
     use sha2::{Digest, Sha256};
     use std::collections::VecDeque;
     use std::sync::Mutex;
+    use k2_core::brand::CLI_NAME;
 
     const ARCH: &str = "x86_64";
     const TARGET_TGZ: &[u8] = b"fake stalwart 0.16.20 tarball";
@@ -3355,7 +3356,7 @@ mod tests {
             out["warning"]
                 .as_str()
                 .unwrap()
-                .contains("check `k2 hostmail status`"),
+                .contains(&format!("check `{CLI_NAME} hostmail status`")),
             "{out}"
         );
         assert!(effects(&ops).is_empty(), "{:?}", effects(&ops));

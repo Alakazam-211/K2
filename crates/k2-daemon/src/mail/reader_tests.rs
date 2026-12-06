@@ -8,6 +8,7 @@
 //! 2026-11-10 answer: log every access, notify nobody), plus the log route,
 //! the OA9 writes and the method guards.
 
+use k2_core::brand::CLI_NAME;
 use crate::mail::fake_jmap::FakeJmap;
 use crate::mail::mailbox_guard_tests::{block, json, Fx, Resp, OWNER};
 use crate::mail::messages::encode_message_id;
@@ -127,7 +128,7 @@ async fn t7_agents_are_refused_on_every_reader_route() {
             let r = rget(&fx, &pp, route, &q);
             assert_eq!(r.status, 403, "{route}: {}", r.body);
             assert_eq!(json(&r)["error"]["code"], "owner_only", "{route}: {}", r.body);
-            assert!(json(&r)["error"]["hint"].as_str().unwrap_or("").contains("k2 mail"), "{route}: {}", r.body);
+            assert!(json(&r)["error"]["hint"].as_str().unwrap_or("").contains(&format!("{CLI_NAME} mail")), "{route}: {}", r.body);
         }
         for route in ["move", "flag", "archive", "delete", "reply", "draft", "send"] {
             let r = rpost(&fx, &pp, route, serde_json::json!({ "id": fx.agent_tok, "inbox": fx.agent_addr, "body": "x", "read": true, "folder": "Archive", "to": ["a@b.example"], "subject": "s" }));

@@ -1078,6 +1078,7 @@ pub fn set_global_defaults(
 pub(crate) mod tests {
     use super::*;
     use std::sync::Mutex;
+    use k2_core::brand::CLI_NAME;
 
     /// Recording relay engine: captures every apply/clear; can refuse.
     #[derive(Default)]
@@ -1346,7 +1347,7 @@ pub(crate) mod tests {
         assert!(matches!(&err, CfgError::Usage(h) if h.contains("direct, relay, receive-only")), "{err:?}");
         let err = set_send_mode(&secrets, None, "ghost-cfg.example", "receive-only", None)
             .expect_err("refuse");
-        assert!(matches!(&err, CfgError::NotFound(h) if h.contains("k2 hostmail domain add")), "{err:?}");
+        assert!(matches!(&err, CfgError::NotFound(h) if h.contains(&format!("{CLI_NAME} hostmail domain add"))), "{err:?}");
     }
 
     #[test]
@@ -1360,7 +1361,7 @@ pub(crate) mod tests {
         let err = set_send_mode(&secrets, None, "cfg-direct.example", "direct", None)
             .expect_err("locked");
         assert!(
-            matches!(&err, CfgError::Locked(h) if h.contains("`k2 hostmail doctor cfg-direct.example`")),
+            matches!(&err, CfgError::Locked(h) if h.contains(&format!("`{CLI_NAME} hostmail doctor cfg-direct.example`"))),
             "{err:?}"
         );
 

@@ -1609,6 +1609,7 @@ pub fn handle_folder_list(params: &HashMap<String, String>) -> CliResponse {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use k2_core::brand::CLI_NAME;
 
     fn body_json(resp: &CliResponse) -> serde_json::Value {
         serde_json::from_str(&resp.body).expect("valid JSON body")
@@ -2276,7 +2277,7 @@ mod tests {
         assert!(body_json(&resp)["error"]["hint"]
             .as_str()
             .unwrap()
-            .contains("k2 hostmail create"));
+            .contains(&format!("{CLI_NAME} hostmail create")));
 
         // Foreign `to` → masked not_found.
         let (name2, path2) = unique("wait-foreign");

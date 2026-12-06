@@ -1491,6 +1491,7 @@ pub fn handle_sharing_post(body: &[u8]) -> CliResponse {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+    use k2_core::brand::CLI_NAME;
 
     // ── Fixture JMAP (no network, no DB) ────────────────────────────────
 
@@ -2055,7 +2056,7 @@ mod tests {
                 .unwrap_or_else(|| panic!("{bad:?} must refuse"));
             assert_eq!(r.status, "409 Conflict");
             assert!(
-                r.body.contains("upgrade_required") && r.body.contains("k2 hostmail upgrade"),
+                r.body.contains("upgrade_required") && r.body.contains(&format!("{CLI_NAME} hostmail upgrade")),
                 "{}",
                 r.body
             );

@@ -1,3 +1,4 @@
+use k2_core::brand::CLI_NAME;
 use super::*;
 use crate::mail::jmap::MailAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -212,7 +213,7 @@ fn linked_send_gate_off_blocks_on_and_approval_allow() {
             assert!(h.contains("disabled"), "{h}");
             // Names controls that exist on every OS — never the
             // hosted-only Email page (Appa/Baden, macOS 0.45.4).
-            assert!(h.contains("`k2 mail sending <workspace> on`"), "{h}");
+            assert!(h.contains(&format!("`{CLI_NAME} mail sending <workspace> on`")), "{h}");
             assert!(h.contains("Workspaces / Agents → <workspace> → Permissions → Email sending"), "{h}");
             assert!(!h.contains("Email Hosting → Domains → Sending"), "{h}");
         }
@@ -228,7 +229,7 @@ fn off_mode_never_writes_and_never_submits() {
     let err = gate_and_dispatch(&store, Some(&submit), Gate::Off, &req(&m), 1_000_000)
         .expect_err("gated");
     assert!(
-        matches!(&err, SendError::Gated(h) if h.contains("`k2 mail sending <workspace> on`")),
+        matches!(&err, SendError::Gated(h) if h.contains(&format!("`{CLI_NAME} mail sending <workspace> on`"))),
         "{err:?}"
     );
     assert!(store.inserts.lock().unwrap().is_empty(), "no audit row in off mode");

@@ -1,3 +1,4 @@
+use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 use super::*;
 use crate::mail::send::NewOutbound;
 
@@ -244,7 +245,7 @@ fn send_defaults_gated_off_with_teaching_error_and_no_row() {
     let v = body_json(&resp);
     assert_eq!(v["error"]["code"], "gated");
     assert!(
-        v["error"]["hint"].as_str().unwrap().contains("`k2 mail sending <workspace> on`"),
+        v["error"]["hint"].as_str().unwrap().contains(&format!("`{CLI_NAME} mail sending <workspace> on`")),
         "{v}"
     );
     assert_eq!(outbound_count(&project_id), 0, "off mode never writes");
@@ -277,7 +278,7 @@ fn approval_round_trip_queue_outbox_deny_note() {
     let id = v["id"].as_str().expect("id").to_string();
     assert!(id.starts_with("out_"), "{id}");
     assert!(
-        v["hint"].as_str().unwrap().contains(&format!("k2 mail outbox {id}")),
+        v["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} mail outbox {id}")),
         "the track-with-outbox hint names the id: {v}"
     );
 
@@ -650,7 +651,7 @@ fn from_resolution_masks_foreign_and_demands_explicit_on_ambiguity() {
     assert!(body_json(&resp)["error"]["hint"]
         .as_str()
         .unwrap()
-        .contains("k2 hostmail create"));
+        .contains(&format!("{CLI_NAME} hostmail create")));
 
     // A FOREIGN from → masked.
     let (name2, path2) = unique("from-f");
@@ -1256,7 +1257,7 @@ fn linked_send_is_gated_off_like_hosted() {
     let v = body_json(&resp);
     assert_eq!(v["error"]["code"], "gated");
     let hint = v["error"]["hint"].as_str().unwrap();
-    assert!(hint.contains("`k2 mail sending <workspace> on`"), "{hint}");
+    assert!(hint.contains(&format!("`{CLI_NAME} mail sending <workspace> on`")), "{hint}");
     assert!(hint.contains("Workspaces / Agents → <workspace> → Permissions → Email sending"), "{hint}");
     assert_eq!(outbound_count(&project_id), 0, "off mode never audits linked");
     cleanup_linked(&project_id);
@@ -1280,7 +1281,7 @@ fn linked_send_refuses_from_name() {
     let v = body_json(&resp);
     assert_eq!(v["error"]["code"], "usage");
     assert!(
-        v["error"]["hint"].as_str().unwrap().contains("hosted K2 mailboxes only"),
+        v["error"]["hint"].as_str().unwrap().contains(&format!("hosted {PRODUCT_NAME} mailboxes only")),
         "{v}"
     );
     assert_eq!(outbound_count(&project_id), 0, "a refused linked send never audits");
@@ -1303,7 +1304,7 @@ fn linked_reply_refuses_from_name() {
     let v = body_json(&resp);
     assert_eq!(v["error"]["code"], "usage");
     assert!(
-        v["error"]["hint"].as_str().unwrap().contains("hosted K2 mailboxes only"),
+        v["error"]["hint"].as_str().unwrap().contains(&format!("hosted {PRODUCT_NAME} mailboxes only")),
         "{v}"
     );
     assert_eq!(outbound_count(&project_id), 0, "a refused linked reply never audits");
@@ -1349,7 +1350,7 @@ fn linked_reply_follows_agent_send_set_by_the_owner_on_any_os() {
     let v = body_json(&resp);
     assert_eq!(v["error"]["code"], "gated");
     assert!(
-        v["error"]["hint"].as_str().unwrap().contains("`k2 mail sending <workspace> on`"),
+        v["error"]["hint"].as_str().unwrap().contains(&format!("`{CLI_NAME} mail sending <workspace> on`")),
         "{v}"
     );
 
@@ -1455,7 +1456,7 @@ fn linked_send_without_the_send_level_teaches_draft_alternative() {
     assert_eq!(v["error"]["code"], "gated");
     let hint = v["error"]["hint"].as_str().unwrap();
     assert!(hint.contains("read/draft-only"), "{hint}");
-    assert!(hint.contains("k2 mail draft"), "linked teaches the draft alternative: {hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} mail draft")), "linked teaches the draft alternative: {hint}");
     cleanup_linked(&project_id);
 }
 
@@ -1537,7 +1538,7 @@ fn linked_password_still_503s_for_password_rows_missing_the_vault_entry() {
             assert_eq!(resp.status, "503 Service Unavailable", "{}", resp.body);
             assert_eq!(body_json(&resp)["error"]["code"], "not_ready");
             let hint = body_json(&resp)["error"]["hint"].as_str().unwrap().to_string();
-            assert!(hint.contains("k2 mail link add"), "corrected verb in hint: {hint}");
+            assert!(hint.contains(&format!("{CLI_NAME} mail link add")), "corrected verb in hint: {hint}");
         }
     }
     cleanup_linked(&project_id);
@@ -2530,7 +2531,7 @@ fn linked_send_refuses_reply_to() {
     set_gating(&path, "on");
     let resp = handle_send(&send_body(&path, serde_json::json!({ "from": linked, "replyTo": "x@y.example" })));
     assert_eq!(resp.status, "400 Bad Request", "{}", resp.body);
-    assert!(body_json(&resp)["error"]["hint"].as_str().unwrap().contains("hosted K2 mailboxes only"), "{}", resp.body);
+    assert!(body_json(&resp)["error"]["hint"].as_str().unwrap().contains(&format!("hosted {PRODUCT_NAME} mailboxes only")), "{}", resp.body);
     assert_eq!(outbound_count(&project_id), 0);
     cleanup_linked(&project_id);
 }
@@ -2615,7 +2616,7 @@ fn an_outside_cc_on_a_reply_needs_what_send_needs() {
     assert_eq!(body_json(&resp)["error"]["code"], body_json(&direct)["error"]["code"], "{}", resp.body);
     let hint = body_json(&resp)["error"]["hint"].as_str().expect("hint").to_string();
     assert!(hint.starts_with("mal@example.net is not on the message you're answering"), "{hint}");
-    assert!(hint.contains("k2 mail send") && hint.contains("k2 mail draft"), "names the fixes: {hint}");
+    assert!(hint.contains(&format!("{CLI_NAME} mail send")) && hint.contains(&format!("{CLI_NAME} mail draft")), "names the fixes: {hint}");
     assert!(hint.contains(body_json(&direct)["error"]["hint"].as_str().expect("send hint")), "carries send's fix: {hint}");
 
     // No 'send' level on the inbox (another workspace's): refused even with
@@ -2751,7 +2752,7 @@ fn forward_from_or_of_a_linked_inbox_is_refused_with_a_clear_line() {
     let token = messages::encode_message_id(&linked, "uid:1");
     let resp = handle_forward_message(&forward_body_json(&path, &token, serde_json::json!({})));
     assert_eq!(resp.status, "400 Bad Request", "{}", resp.body);
-    assert!(body_json(&resp)["error"]["hint"].as_str().unwrap().contains("hosted K2 mailboxes only"), "{}", resp.body);
+    assert!(body_json(&resp)["error"]["hint"].as_str().unwrap().contains(&format!("hosted {PRODUCT_NAME} mailboxes only")), "{}", resp.body);
     assert_eq!(outbound_count(&project_id), 0);
     cleanup_linked(&project_id);
 }

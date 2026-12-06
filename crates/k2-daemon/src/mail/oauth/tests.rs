@@ -5,6 +5,7 @@
 //! vault round-trip) is covered, plus the invariant that a token never
 //! reaches an error or `Debug` string.
 
+use k2_core::brand::CLI_NAME;
 use super::*;
 use crate::mail::secrets::SecretStore;
 use std::collections::{HashMap, VecDeque};
@@ -1155,7 +1156,7 @@ fn client_choice_stamps_and_issuing_client_refuses_a_swapped_byo_app() {
     // ...and refuses loudly once the app was swapped or removed.
     test_byo::set_client_id(OauthProvider::Microsoft, "byo-app-2");
     let err = issuing_client(OauthProvider::Microsoft, Some("byo"), Some(&h)).unwrap_err();
-    assert!(err.contains("k2 mail link upgrade"), "{err}");
+    assert!(err.contains(&format!("{CLI_NAME} mail link upgrade")), "{err}");
     test_byo::clear();
     let err = issuing_client(OauthProvider::Microsoft, Some("byo"), Some(&h)).unwrap_err();
     assert!(err.contains("oauth-config set"), "{err}");
@@ -1340,7 +1341,7 @@ fn personal_account_refusals_teach_the_owner_how_to_allow_them() {
             f.hint.starts_with("This server's Microsoft app only accepts work or school accounts.")
                 && f.hint.contains("allow personal accounts on the app registration")
                 && f.hint.contains(
-                    "k2 mail oauth-config set --provider microsoft --client-id <id> --tenant consumers"
+                    &format!("{CLI_NAME} mail oauth-config set --provider microsoft --client-id <id> --tenant consumers")
                 ),
             "{}",
             f.hint

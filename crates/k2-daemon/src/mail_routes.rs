@@ -1033,6 +1033,7 @@ pub(crate) fn mail_address_cap_entry(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
     #[test]
     fn restore_domain_list_audience_strips_stamped_project() {
@@ -1228,7 +1229,7 @@ mod tests {
         let agent = mail_manage_authorized(p, false, Some(&principal));
         let body = agent.err().expect("scoped agent must be refused").body;
         assert!(body.contains("owner_only"), "{body}");
-        assert!(body.contains("k2 hostmail calendar"), "names the verb: {body}");
+        assert!(body.contains(&format!("{CLI_NAME} hostmail calendar")), "names the verb: {body}");
         assert!(
             !body.contains("Let this agent manage hosted mail"),
             "must not promise the toggle: {body}"
@@ -1261,7 +1262,7 @@ mod tests {
             .err()
             .expect("scoped agent must be refused")
             .body;
-        assert!(body.contains("owner_only") && body.contains("k2 hostmail audit-sieve"), "{body}");
+        assert!(body.contains("owner_only") && body.contains(&format!("{CLI_NAME} hostmail audit-sieve")), "{body}");
         assert!(mail_manage_authorized(p, false, None).is_err(), "Member is refused");
         let get = dispatch(p, &HashMap::new()).expect("mail route");
         assert_ne!(get.status, "404 Not Found", "{}", get.body);
@@ -1290,7 +1291,7 @@ mod tests {
             .expect("scoped agent must be refused")
             .body;
         assert!(body.contains("owner_only"), "{body}");
-        assert!(body.contains("k2 mail link"), "names the verb: {body}");
+        assert!(body.contains(&format!("{CLI_NAME} mail link")), "names the verb: {body}");
         assert!(mail_manage_authorized(p, false, None).is_err(), "Member is refused");
 
         let _home = k2_core::test_env::TempHome::new();
@@ -1426,7 +1427,7 @@ mod tests {
             .expect("scoped agent must be refused")
             .body;
         assert!(body.contains("owner_only"), "{body}");
-        assert!(body.contains("k2 hostmail profile"), "names the verb: {body}");
+        assert!(body.contains(&format!("{CLI_NAME} hostmail profile")), "names the verb: {body}");
         assert!(
             !body.contains("Let this agent manage hosted mail"),
             "must not promise the toggle: {body}"
@@ -1463,7 +1464,7 @@ mod tests {
             .expect("scoped agent must be refused")
             .body;
         assert!(body.contains("owner_only"), "{body}");
-        assert!(body.contains("k2 hostmail upgrade"), "names the verb: {body}");
+        assert!(body.contains(&format!("{CLI_NAME} hostmail upgrade")), "names the verb: {body}");
         assert!(
             !body.contains("Let this agent manage hosted mail"),
             "must not promise the toggle: {body}"
@@ -1535,7 +1536,7 @@ mod tests {
             "flag-off hint must name the Settings row: {hint}"
         );
         // 0.46.1: it names the workspace whose toggle was checked.
-        assert!(hint.contains("K2 checked workspace 'partii' (/home/k2/ai/partii)"), "{hint}");
+        assert!(hint.contains(&format!("{PRODUCT_NAME} checked workspace 'partii' (/home/k2/ai/partii)")), "{hint}");
         assert_eq!(v["error"]["workspace"]["name"], "partii", "{v}");
         assert_eq!(v["error"]["workspace"]["path"], "/home/k2/ai/partii", "{v}");
         assert_eq!(v["error"]["workspace"]["id"], "ws-1", "{v}");

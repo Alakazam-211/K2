@@ -947,6 +947,7 @@ fn resolve_compose_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use k2_core::brand::CLI_NAME;
 
     fn body_json(resp: &CliResponse) -> serde_json::Value {
         serde_json::from_str(&resp.body).expect("valid JSON body")
@@ -1106,7 +1107,7 @@ mod tests {
         assert!(body_json(&resp)["error"]["hint"]
             .as_str()
             .unwrap()
-            .contains("k2 mail external list"));
+            .contains(&format!("{CLI_NAME} mail external list")));
     }
 
     // (S11: the unified catalog + grant/revoke/set-primary/set-level
@@ -1168,7 +1169,7 @@ mod tests {
         );
         assert_eq!(resp.status, "400 Bad Request", "{}", resp.body);
         let hint = body_json(&resp)["error"]["hint"].as_str().unwrap().to_string();
-        assert!(hint.contains("takes no attachments") && hint.contains("k2 mail reply"), "{hint}");
+        assert!(hint.contains("takes no attachments") && hint.contains(&format!("{CLI_NAME} mail reply")), "{hint}");
 
         // A FOREIGN external inbox answers the masked not_found (never
         // reveals the inbox exists).

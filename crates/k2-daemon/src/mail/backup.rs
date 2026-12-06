@@ -1730,6 +1730,7 @@ pub fn handle_set_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
 
     fn tmp(tag: &str) -> PathBuf {
         let p = std::env::temp_dir().join(format!(
@@ -2323,7 +2324,7 @@ mod tests {
         let st = ObserverState::default();
         let c = doctor_check_from(&Ok(None), &st);
         assert_eq!((c.id.as_str(), c.status), ("mail-backup", ST_WARN));
-        assert!(c.detail.contains("k2 hostmail backup plan"), "{}", c.detail);
+        assert!(c.detail.contains(&format!("{CLI_NAME} hostmail backup plan")), "{}", c.detail);
         assert!(!c.gates_direct);
 
         let none = BackupConfig { mode: "none".into(), reason: Some("provider snapshots".into()), configured_by: "owner/admin".into(), ..Default::default() };
@@ -2485,7 +2486,7 @@ mod tests {
             assert_eq!(v["error"]["workspace"]["path"], plain_path.as_str(), "{p}: {v}");
             assert_eq!(v["error"]["workspace"]["id"], plain_id.as_str(), "{p}: {v}");
             assert!(
-                v["error"]["hint"].as_str().expect("hint").contains("K2 checked workspace 'mail-backup-gate-"),
+                v["error"]["hint"].as_str().expect("hint").contains(&format!("{PRODUCT_NAME} checked workspace 'mail-backup-gate-")),
                 "{p}: {v}"
             );
             assert!(crate::mail_routes::mail_manage_authorized(p, false, None).is_err(), "no principal, no admin: {p}");

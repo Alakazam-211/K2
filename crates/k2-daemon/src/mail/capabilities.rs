@@ -349,6 +349,7 @@ pub fn mail_scope_gate(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use k2_core::brand::CLI_NAME;
 
     fn meta(scopes: Option<&str>) -> OauthMeta {
         OauthMeta {
@@ -444,7 +445,7 @@ mod tests {
         assert_eq!(cal["reason"], "scope_not_granted");
         assert_eq!(
             cal["fix"],
-            "k2 mail link upgrade you@contoso.com --features calendar-read (owner)"
+            format!("{CLI_NAME} mail link upgrade you@contoso.com --features calendar-read (owner)")
         );
         assert_eq!(v["account"]["kind"], "work");
         assert_eq!(v["account"]["checked"], true);
@@ -573,7 +574,7 @@ mod tests {
             assert_eq!(v["mail"][cap], false, "mail.{cap}: {v}");
             let miss = missing_for(&v, &format!("mail.{cap}")).expect("missing");
             assert_eq!(miss["reason"], "scope_not_granted");
-            assert_eq!(miss["fix"], "k2 mail link upgrade you@gmail.com --features mail (owner)");
+            assert_eq!(miss["fix"], format!("{CLI_NAME} mail link upgrade you@gmail.com --features mail (owner)"));
         }
         assert_eq!(v["account"]["features"], "calendar");
     }

@@ -712,6 +712,7 @@ pub(crate) fn handle_ptr_set_with(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use k2_core::brand::{CLI_NAME, PRODUCT_NAME};
     use crate::mail::dns_verify::MxHost;
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -906,7 +907,7 @@ mod tests {
         assert_eq!(r.status, "200 OK", "{}", r.body);
         assert_eq!(v["defaultCertificate"]["state"], "left-alone", "{v}");
         let w = v["defaultCertificate"]["warning"].as_str().expect("warning");
-        assert!(w.contains("k2 cert issue mail.new.dev") && w.contains("stays old-1"), "{w}");
+        assert!(w.contains(&format!("{CLI_NAME} cert issue mail.new.dev")) && w.contains("stays old-1"), "{w}");
     }
 
     /// A refused reload doesn't undo the set: the answer says what to do.
@@ -1275,7 +1276,7 @@ mod tests {
             assert_eq!(v["error"]["code"], "origin_ip", "{}", r.body);
             let hint = v["error"]["hint"].as_str().expect("hint");
             assert!(hint.contains(origin), "{hint}");
-            assert!(hint.contains(&format!("is a K2 relay ({relay})")), "{hint}");
+            assert!(hint.contains(&format!("is a {PRODUCT_NAME} relay ({relay})")), "{hint}");
             assert!(hint.contains("never a relay"), "{hint}");
         }
         assert_eq!(helo, 0, "Stalwart must not be called");

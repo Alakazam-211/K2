@@ -1546,6 +1546,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::net::TcpStream;
     use std::sync::Mutex as StdMutex;
+    use k2_core::brand::CLI_NAME;
 
     // ── Fakes (mirror the O1 engine tests) ──
 
@@ -2369,7 +2370,7 @@ mod tests {
             let st = body_json(&handle_link_oauth_status(&params));
             if stored {
                 assert_eq!(st["state"], "connected", "{st}");
-                assert!(st["hint"].as_str().unwrap().contains("k2 calendar"), "{st}");
+                assert!(st["hint"].as_str().unwrap().contains(&format!("{CLI_NAME} calendar")), "{st}");
                 let row = external::inbox_for_address(&address).expect("row");
                 let meta = external::read_oauth_meta(&row.id).expect("meta");
                 assert_eq!(meta.features, "calendar");

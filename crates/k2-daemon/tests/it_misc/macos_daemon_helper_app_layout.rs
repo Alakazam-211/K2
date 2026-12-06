@@ -161,7 +161,17 @@ fn ptyd_is_nested_beside_the_daemon_by_every_build_script() {
     // The shared step reaches that function on every path: a call at its
     // top level, or one in every branch of a top-level `if` with an `else`.
     let body = fn_body(SHARED_FN);
-    assert!(body.iter().any(|l| l.trim() == "local out=\"target/release\""), "{SHARED_FN} no longer builds into target/release");
+    // 0.47.0 (the Intel Mac app): the folder comes from k2_mac_out_dir,
+    // whose host build (no K2_MAC_TARGET) is still target/release.
+    assert!(body.iter().any(|l| l.trim() == "out=\"$(k2_mac_out_dir)\""), "{SHARED_FN} no longer takes its folder from k2_mac_out_dir");
+    let out_dir = fn_body("k2_mac_out_dir");
+    assert!(
+        out_dir.iter().any(|l| {
+            let t = l.trim();
+            t.starts_with("if [ -n \"${K2_MAC_TARGET:-}\" ]; then ") && t.ends_with("else printf 'target/release'; fi")
+        }),
+        "the host build (no K2_MAC_TARGET) no longer builds into target/release: {out_dir:?}"
+    );
     let calls_sidecar = |t: &str| t.split_whitespace().any(|w| w == SIDECAR_FN);
     let mut depth: i32 = 0;
     let mut branches: Vec<bool> = Vec::new();

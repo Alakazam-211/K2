@@ -616,8 +616,8 @@ mod tests {
             assert_eq!(PackageKind::Deb.asset_name("0.46.1"), "K2_0.46.1_amd64.deb");
             assert_eq!(PackageKind::Rpm.asset_name("0.46.1"), "K2-0.46.1-1.x86_64.rpm");
         }
-        let cli = k2_client::brand::CLI_NAME;
-        assert_eq!(PackageKind::Arch.asset_name("0.47.0"), format!("{cli}-0.47.0-x86_64.pkg.tar.zst"));
+        let command = k2_client::brand::CLI_NAME;
+        assert_eq!(PackageKind::Arch.asset_name("0.47.0"), format!("{command}-0.47.0-x86_64.pkg.tar.zst"));
         assert_eq!(
             release_asset_url("0.46.1", LINUX_SUMS_ASSET),
             format!("{RELEASE_DOWNLOAD_BASE}/v0.46.1/SHA256SUMS-linux-x86_64.txt")

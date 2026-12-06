@@ -78,8 +78,9 @@ bite "move: a kept home goes on to the move gate" "$D" \
     "    if kept_home_here() {" "    if false && kept_home_here() {" \
     k2-daemon $IT -- a_server_boots_on_k2s_home_in_place
 # The shell's copy of the rule forgets the kept home (brand k5's stand-in,
-# in the generated cli/k2 the k5 command embeds).
-bite "shell: the stand-in forgets the kept home" "cli/k2" \
+# in cli/src/prelude.sh: the tests build brand k5's copy from cli/src with
+# scripts/build-cli.sh --brand).
+bite "shell: the stand-in forgets the kept home" "cli/src/prelude.sh" \
     'elif _k5_fresh "$u"; then K2_HOME="$k5"; elif _k5_kept "$u"; then K2_HOME="$k2"; else' \
     'elif _k5_fresh "$u"; then K2_HOME="$k5"; else' \
     k5-cli --test shell_home_parity -- the_script_rule_is_the_binary_s a_servers_kept_home_is_k2_from_both_sides

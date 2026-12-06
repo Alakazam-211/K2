@@ -478,29 +478,51 @@ async fn users_set_role_is_owner_only() {
         );
         assert_eq!(r.status, 403, "member must NOT set-role; body={}", r.body);
 
-        // Admin → 403 (set-role is owner-only via can_change_roles).
+        // Admin → 403 for an Owner: making an Owner is the Owner's alone
+        // (can_set_role; since 0.47.0, Rosson 12-05, an Admin makes Members,
+        // Voice & Chat only logins and Admins, never an Owner).
         let r = http(
             d.port,
             "POST",
             &format!("/cli/users/set-role?token={admin}"),
-            Some(r#"{"username":"target1","role":"admin"}"#),
+            Some(r#"{"username":"target1","role":"owner"}"#),
         );
-        assert_eq!(r.status, 403, "admin must NOT set-role; body={}", r.body);
+        assert_eq!(r.status, 403, "admin must NOT make an owner; body={}", r.body);
+        assert!(r.body.contains("\"role_change_not_allowed\""), "body={}", r.body);
         assert_eq!(
             connect_users::role_for_user("target1"),
             Some(Role::Member),
             "target1 role unchanged after rejected set-role"
         );
 
-        // Owner token → 200.
+        // Admin → 200 for an Admin (the 0.47.0 rule); that Admin is then
+        // beyond an Admin's reach: no change back.
+        let r = http(
+            d.port,
+            "POST",
+            &format!("/cli/users/set-role?token={admin}"),
+            Some(r#"{"username":"target1","role":"admin"}"#),
+        );
+        assert_eq!(r.status, 200, "admin makes an admin; body={}", r.body);
+        assert_eq!(connect_users::role_for_user("target1"), Some(Role::Admin));
+        let r = http(
+            d.port,
+            "POST",
+            &format!("/cli/users/set-role?token={admin}"),
+            Some(r#"{"username":"target1","role":"member"}"#),
+        );
+        assert_eq!(r.status, 403, "admin must NOT change an admin; body={}", r.body);
+        assert_eq!(connect_users::role_for_user("target1"), Some(Role::Admin));
+
+        // Owner token → 200: the Owner makes an Owner.
         let r = http(
             d.port,
             "POST",
             &format!("/cli/users/set-role?token={OWNER_TOKEN}"),
-            Some(r#"{"username":"target1","role":"admin"}"#),
+            Some(r#"{"username":"target1","role":"owner"}"#),
         );
         assert_eq!(r.status, 200, "owner sets role; body={}", r.body);
-        assert_eq!(connect_users::role_for_user("target1"), Some(Role::Admin));
+        assert_eq!(connect_users::role_for_user("target1"), Some(Role::Owner));
     });
 }
 

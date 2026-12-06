@@ -297,6 +297,16 @@ const AGENT_VAULT_ROUTES: &[&str] = &[
     "/cli/vault/asks",
     "/cli/vault/unsend",
     "/cli/vault/send-allow",
+    // vault-ssh-passport: an agent's own ssh keys (public halves only) and
+    // the managed ssh config's state. Its set reaches the handler, which
+    // refuses a passport (a person's choice): the agent's card.
+    crate::vault_sshkey_routes::NEW,
+    crate::vault_sshkey_routes::IMPORT,
+    crate::vault_sshkey_routes::LIST,
+    crate::vault_sshkey_routes::PUBLIC,
+    crate::vault_sshkey_routes::BIND,
+    crate::vault_sshkey_routes::CONFIG,
+    crate::vault_sshkey_routes::CONFIG_SET,
 ];
 
 /// A person's vault routes: [`PASSPORT_DENIED`], plus the two whose handlers

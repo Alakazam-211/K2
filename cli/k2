@@ -46553,10 +46553,11 @@ EOF
 k2 vault confirm-password set
 
 Owners only: set up the vault password, or change it (10+ characters).
-One form: the new vault password twice, then your own sign-in password
-(your Owner login's), sent together. On a new server with no Owner login
-yet, you also give a name: that name and your sign-in password become
-your Owner login. The vault password is never the check. Admins: only an
+One form, who you are first: your sign-in password (your Owner login's),
+then the new vault password twice, sent together. On a new server no one
+owns yet, you choose a username and a sign-in password first: they make
+you its Owner, and you sign in with them on the web app, a phone or
+another computer. The vault password is never the check. Admins: only an
 Owner can set up the vault.
 
 Example: k2 vault confirm-password set
@@ -49390,7 +49391,7 @@ print()' >&2
             # yours from the same answers.
             _vault_sock_call GET status
             [ "$_SC_STATUS" = "200" ] || _vault_fail "$_SC_STATUS" "$_SC_BODY"
-            local form fmode fwhy fcount flogins
+            local form fmode fwhy fcount flogins fmin flock frules
             form="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys
 try:
     v=json.load(sys.stdin)
@@ -49400,46 +49401,67 @@ f=v.get("setupForm") if isinstance(v,dict) else None
 if not isinstance(f,dict):
     print("old"); sys.exit(0)
 if f.get("mayAnswer") is False:
-    print("deny"); print(f.get("why") or "Only an Owner can set up the vault."); sys.exit(0)
+    why=f.get("why") or "Only an Owner can set up the vault."
+    n=[x for x in (f.get("whyOwnerNames") or []) if isinstance(x,str)]
+    if n:
+        why=why+" Ask "+", ".join(n)+"."
+    print("deny"); print(why); sys.exit(0)
 l=[x for x in (f.get("ownerLogins") or []) if isinstance(x,str)]
-print("ok"); print(""); print(len(l)); print(", ".join(l))' 2>/dev/null || echo old)"
+m=f.get("minPasswordLen")
+s=f.get("lockoutSeconds")
+r=f.get("passwordRulesText")
+print("ok"); print(""); print(len(l)); print(", ".join(l)); print(m if isinstance(m,int) else ""); print(s if isinstance(s,int) else ""); print(r if isinstance(r,str) else "")' 2>/dev/null || echo old)"
             fmode="$(printf '%s\n' "$form" | sed -n 1p)"
             fwhy="$(printf '%s\n' "$form" | sed -n 2p)"
             fcount="$(printf '%s\n' "$form" | sed -n 3p)"
             flogins="$(printf '%s\n' "$form" | sed -n 4p)"
+            fmin="$(printf '%s\n' "$form" | sed -n 5p)"
+            flock="$(printf '%s\n' "$form" | sed -n 6p)"
+            frules="$(printf '%s\n' "$form" | sed -n 7p)"
             if [ "$fmode" = "deny" ]; then
                 echo "$fwhy" >&2
                 exit 3
             fi
-            local p1="" p2="" own="" own2="" name="" pb="" code=""
-            _k2_read_hidden p1 'New vault password (10+ characters): '
-            _k2_read_hidden p2 'Again: '
-            [ -n "$p1" ] && [ "$p1" = "$p2" ] || { echo "usage: the two entries don't match" >&2; exit 2; }
-            p2=""
+            if [ -n "$flock" ]; then
+                echo "Too many wrong passwords: try again in $(( (flock + 59) / 60 )) minutes." >&2
+                exit 3
+            fi
+            # Who you are first (Username and your sign-in password), then
+            # the new vault password: the order of the form in the app.
+            local p1="" p2="" own="" own2="" name="" pb="" code="" minw=""
+            if [ -n "$frules" ]; then
+                minw=" ($frules)"
+            elif [ -n "$fmin" ]; then
+                minw=" ($fmin+ characters)"
+            fi
             if [ "$fmode" = "ok" ] && [ "$fcount" = "0" ]; then
-                echo "This server has no Owner login yet: choose your name and sign-in password; they become your Owner login." >&2
-                printf '%s' 'Your name: ' >&2
+                echo "No one owns this server yet. The username and password below make you its Owner. You'll use them to sign in." >&2
+                printf '%s' 'Username: ' >&2
                 IFS= read -r name || name=""
-                [ -n "$name" ] || { p1=""; echo "usage: choose a name for your Owner login" >&2; exit 2; }
-                _k2_read_hidden own 'Your sign-in password: '
-                _k2_read_hidden own2 'Again: '
+                [ -n "$name" ] || { echo "usage: choose a username" >&2; exit 2; }
+                _k2_read_hidden own "Your sign-in password$minw: "
+                _k2_read_hidden own2 'Your sign-in password, again: '
                 if [ -z "$own" ] || [ "$own" != "$own2" ]; then
-                    p1=""; own=""; own2=""
+                    own=""; own2=""
                     echo "usage: the two entries don't match" >&2
                     exit 2
                 fi
                 own2=""
             elif [ "$fmode" = "ok" ] && [ "$fcount" = "1" ]; then
-                _k2_read_hidden own "Your own sign-in password ($flogins): "
+                _k2_read_hidden own "Your sign-in password for $flogins: "
             elif [ "$fmode" = "ok" ]; then
                 printf '%s' "Which Owner login is yours ($flogins): " >&2
                 IFS= read -r name || name=""
-                [ -n "$name" ] || { p1=""; echo "usage: name your Owner login" >&2; exit 2; }
-                _k2_read_hidden own 'Your own sign-in password: '
+                [ -n "$name" ] || { echo "usage: name your Owner login" >&2; exit 2; }
+                _k2_read_hidden own "Your sign-in password for $name: "
             else
-                _k2_read_hidden own "Your own sign-in password (your Owner login's): "
+                _k2_read_hidden own "Your sign-in password (your Owner login's): "
             fi
-            [ -n "$own" ] || { p1=""; echo "usage: type your own sign-in password" >&2; exit 2; }
+            [ -n "$own" ] || { echo "usage: type your own sign-in password" >&2; exit 2; }
+            _k2_read_hidden p1 'New vault password (10+ characters): '
+            _k2_read_hidden p2 'New vault password, again: '
+            [ -n "$p1" ] && [ "$p1" = "$p2" ] || { p1=""; p2=""; own=""; echo "usage: the two entries don't match" >&2; exit 2; }
+            p2=""
             while :; do
                 pb="$(printf '%s\0%s' "$p1" "$own" | python3 -c 'import json,sys; a=sys.stdin.read().split("\0",1); o={"password":a[0],"ownerPassword":a[1]}; n=sys.argv[1]
 if n: o["ownerLogin"]=n
@@ -49452,19 +49474,20 @@ e=json.load(sys.stdin).get("error") or {}
 print(e.get("code","") if isinstance(e,dict) else "")' 2>/dev/null || true)"
                 # An older daemon (no setupForm): it says what it needs.
                 if [ "$_SC_STATUS" = "400" ] && [ -z "$name" ] && [ "$code" = "owner_login_needed" ]; then
-                    echo "This server has no Owner login yet: the sign-in password you typed becomes your new Owner login's." >&2
-                    printf '%s' 'Your name: ' >&2
+                    echo "No one owns this server yet. The username and password below make you its Owner. You'll use them to sign in." >&2
+                    printf '%s' 'Username: ' >&2
                     IFS= read -r name || name=""
-                    _k2_read_hidden own2 'Again: '
+                    _k2_read_hidden own2 'Your sign-in password, again: '
                     if [ -z "$name" ] || [ "$own" != "$own2" ]; then
                         p1=""; own=""; own2=""
-                        echo "usage: a name, and the same sign-in password twice" >&2
+                        echo "usage: a username, and the same sign-in password twice" >&2
                         exit 2
                     fi
                     own2=""
                     continue
                 fi
                 if [ "$_SC_STATUS" = "400" ] && [ -z "$name" ] && [ "$code" = "owner_login_required" ]; then
+                    echo "This server has more than one Owner login. Type yours." >&2
                     printf '%s' 'Which Owner login is yours: ' >&2
                     IFS= read -r name || name=""
                     [ -n "$name" ] || { p1=""; own=""; echo "usage: name your Owner login" >&2; exit 2; }
@@ -49474,10 +49497,13 @@ print(e.get("code","") if isinstance(e,dict) else "")' 2>/dev/null || true)"
                 _vault_fail "$_SC_STATUS" "$_SC_BODY"
             done
             p1=""; own=""
-            echo "vault password set. K2 only asks for it inside the K2 window or your own terminal."
             local made
             made="$(printf '%s' "$_SC_BODY" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("ownerLoginCreated") or "")' 2>/dev/null || true)"
-            [ -z "$made" ] || echo "Owner login $made made with your sign-in password."
+            if [ -n "$made" ]; then
+                echo "Vault password set. You're this server's Owner: sign in as $made with your sign-in password on the web app, a phone or another computer."
+            else
+                echo "Vault password set."
+            fi
             ;;
         kek|rekey)
             local action route

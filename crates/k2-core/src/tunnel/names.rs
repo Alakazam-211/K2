@@ -1857,11 +1857,13 @@ mod tests {
 
     #[test]
     fn shadow_uses_the_built_name_even_when_the_list_disagrees() {
+        // The built name: this build's box zone (acme.k2.dev in brand k2).
+        let built = crate::hosts::box_host("acme");
         let p = partner_box();
-        assert_eq!(primary_host_in(Mode::Shadow, Some(&p), "acme"), "acme.k2.dev");
-        assert_eq!(hosts_in(Mode::Shadow, Some(&p), "acme"), vec!["acme.k2.dev"]);
+        assert_eq!(primary_host_in(Mode::Shadow, Some(&p), "acme"), built);
+        assert_eq!(hosts_in(Mode::Shadow, Some(&p), "acme"), vec![built.clone()]);
         let k = k2_box();
-        assert_eq!(primary_host_in(Mode::Shadow, Some(&k), "acme"), "acme.k2.dev");
+        assert_eq!(primary_host_in(Mode::Shadow, Some(&k), "acme"), built);
     }
 
     /// The seam reads what the relay list stored, and the switch in

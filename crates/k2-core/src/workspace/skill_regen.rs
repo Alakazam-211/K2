@@ -2819,11 +2819,13 @@ mod tests {
                 && body.contains("Plain in-workspace paths in the text are clickable too"),
             "k2-cli skill must teach the Thread attachment rule (inside workspace, secrets refused, pointer, line range)"
         );
+        // This build's tooling section, in brand k2's words (k2 as is).
+        let tooling = crate::test_brand::in_k2_words(AGENTS_MD_TOOLING_SECTION);
         assert!(
-            AGENTS_MD_TOOLING_SECTION.contains("[thread:<addr>]")
-                && AGENTS_MD_TOOLING_SECTION.contains("k2 thread <addr>")
-                && AGENTS_MD_TOOLING_SECTION.contains("Thread text is markdown")
-                && AGENTS_MD_TOOLING_SECTION.contains("`--file path` to attach workspace files"),
+            tooling.contains("[thread:<addr>]")
+                && tooling.contains("k2 thread <addr>")
+                && tooling.contains("Thread text is markdown")
+                && tooling.contains("`--file path` to attach workspace files"),
             "always-on AGENTS.md Tooling must teach [thread:] → k2 thread (new agents may not load k2-cli)"
         );
         assert!(

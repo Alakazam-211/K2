@@ -420,9 +420,11 @@ mod tests {
             }
             d => panic!("expected apply, got {d:?}"),
         }
-        assert!(matches!(decide(&good, &status("revoked", Some("https://rosson.k2.dev")), now), Decision::Apply { .. }));
-        assert_eq!(decide(&good, &status("online", Some("https://rosson.k2.dev")), now), Decision::Skip { ok: true, code: "already_enrolled" });
-        assert_eq!(decide(&good, &status("offline", Some("https://other.k2.dev")), now), Decision::Skip { ok: false, code: "enrolled_elsewhere" });
+        // A fresh box of this build: its controller is under this build's zone.
+        let at = |label: &str| format!("https://{label}.{}", crate::hosts::ZONE);
+        assert!(matches!(decide(&good, &status("revoked", Some(&at("rosson"))), now), Decision::Apply { .. }));
+        assert_eq!(decide(&good, &status("online", Some(&at("rosson"))), now), Decision::Skip { ok: true, code: "already_enrolled" });
+        assert_eq!(decide(&good, &status("offline", Some(&at("other"))), now), Decision::Skip { ok: false, code: "enrolled_elsewhere" });
         let mut busy = status("unenrolled", None);
         busy["enrollRequestPending"] = json!(true);
         assert_eq!(decide(&good, &busy, now), Decision::Skip { ok: false, code: "busy" });

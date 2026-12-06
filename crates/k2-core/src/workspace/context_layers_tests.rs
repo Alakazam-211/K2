@@ -1437,9 +1437,11 @@ fn browser_user_pack_with_the_same_slug_yields_to_the_builtin() {
 
 // ── 0.46.18: an unedited browser pack follows K2's text ──────────────
 
-/// The 0.46.12 to 0.46.17 text: today's minus the two sandbox rules.
+/// The 0.46.12 to 0.46.17 text: today's minus the two sandbox rules, as
+/// K2 shipped it (in brand k2's words: SHIPPED_PACK_HISTORY holds the
+/// hashes of K2's files, which a carried-over workspace still has).
 fn browser_pack_0_46_17_text() -> String {
-    let body = static_pack_body("catalog:browser").expect("browser body");
+    let body = crate::test_brand::in_k2_words(&static_pack_body("catalog:browser").expect("browser body"));
     let start = body.find("- **Chrome's sandbox:**").expect("sandbox rule");
     let old = body[..start].to_string();
     assert_eq!(

@@ -1092,11 +1092,11 @@ mod tests {
             ],
         );
         assert_eq!(
-            map.route_for_host("staging.alice.k2.dev"),
+            map.route_for_host(&h("staging.alice.k2.dev")),
             Route::Internal("localhost:3000".to_string())
         );
         assert_eq!(
-            map.route_for_host("preview.alice.k2.dev"),
+            map.route_for_host(&h("preview.alice.k2.dev")),
             Route::Internal("127.0.0.1:8080".to_string())
         );
     }

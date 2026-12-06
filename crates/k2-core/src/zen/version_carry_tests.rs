@@ -437,7 +437,11 @@ fn a_late_carry_refuses_a_manifest_changed_since_0_46_5_first_ran() {
     assert_eq!(read_saved_bundle(&f.widget_history_dir("notes")).expect("notes").1.hash, nb2.hash, "the late carry left the newer copy");
     // The news and the review list.
     let n = notice(&r).expect("a notice");
-    assert!(n.detail.iter().any(|d| d.starts_with("notes: K2 didn't keep its signature: K2 0.46.5 ran before this carry")), "{:?}", n.detail);
+    assert!(
+        n.detail.iter().any(|d| crate::test_brand::in_k2_words(d).starts_with("notes: K2 didn't keep its signature: K2 0.46.5 ran before this carry")),
+        "{:?}",
+        n.detail
+    );
     assert!(unreviewed(&conn).expect("list").is_empty(), "a refused carry has no signature to review");
 }
 

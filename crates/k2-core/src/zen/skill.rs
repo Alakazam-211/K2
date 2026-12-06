@@ -1805,7 +1805,10 @@ mod tests {
         let off = generate_k2_zen_skill_for(false);
         let on = generate_k2_zen_skill_for(true);
         for (today, new) in GARDEN_ACCESS_EDITS {
-            assert_eq!(off.matches(today).count(), 1, "the off skill must hold {today:?} exactly once");
+            // The edits as this build writes them, in brand k2's words like
+            // `off` and `on` here (k2 as is).
+            let (today, new) = (&crate::test_brand::in_k2_words(today), &crate::test_brand::in_k2_words(new));
+            assert_eq!(off.matches(today.as_str()).count(), 1, "the off skill must hold {today:?} exactly once");
             assert!(!off.contains(new), "the off skill must not say {new:?}");
             // An insertion keeps today's words after the new ones.
             assert_eq!(on.matches(today).count(), usize::from(new.contains(today)), "the on skill still says {today:?}");

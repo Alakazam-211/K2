@@ -55,6 +55,8 @@ impl Home {
     }
 
     /// Every path under the home, sorted: what a run must leave as it was.
+    /// (Only the hold test reads it, in a brand with the K5 bridge.)
+    #[cfg(any(k2_bridge_serve, k2_bridge_receive))]
     fn tree(&self) -> Vec<String> {
         fn walk(d: &Path, root: &Path, out: &mut Vec<String>) {
             let Ok(rd) = std::fs::read_dir(d) else { return };

@@ -25,7 +25,7 @@ fake() {
     cat > "$1" <<EOF
 #!/bin/sh
 case " \$* " in *" -h "*|*" --help "*)
-    echo "Usage: \$(basename "\$0") update [--app|--cli [--check]|--list]"
+    echo "Usage: \${0##*/} update [--app|--cli [--check]|--list]"
     echo "${4:-Show this CLI's version and the newest Globex Desk release on Globex Desk's update feed ($2).}"
     exit 0 ;;
 esac

@@ -2567,9 +2567,12 @@ fn check_install(r: &Rig, c: &Case, want: &[String]) {
 /// `daemon install` in a brand whose shell refuses it (every brand but
 /// k2: the shell's copy downloads from K2's feed, `_k2_feed_guard`): the
 /// shell says its one line, exit 1, and runs and asks nothing; the binary
-/// answers the row itself and keeps to this brand's own feed: no call it
-/// makes names GitHub, where K2's releases are (the stub serves K2's, so
-/// its answers from its own feed are the daemon family's tests').
+/// answers the row itself and keeps to this brand's own feeds: its
+/// download host, and the fallback tag on the source repo
+/// (`k2_client::update_fallback::FALLBACK_FEED_TAG`, `k5-feed`); never
+/// K2's (the `k2-feed` tag, a `releases/latest`, GitHub's API). The stub
+/// serves K2's, so its answers from its own feed are the daemon family's
+/// tests'.
 fn refused_install(r: &Rig, c: &Case, bash: &InstallSeen, _want: &[String]) {
     assert_eq!(
         (bash.0, bash.1.as_str(), bash.2.as_str()),
@@ -2596,8 +2599,14 @@ fn refused_install(r: &Rig, c: &Case, bash: &InstallSeen, _want: &[String]) {
         );
         let calls = install_calls(r, c.name);
         assert!(
-            calls.iter().all(|call| !call.contains("github.com")),
-            "{}: {side:?} asked GitHub: {calls:?}",
+            calls.iter().all(|call| {
+                !call.contains("/k2-feed/")
+                    && !call.contains("api.github.com")
+                    && !(call.contains("github.com") && call.contains("/releases/latest"))
+                    && (!call.contains("github.com")
+                        || call.contains(&format!("/releases/download/{}/", k2_client::update_fallback::FALLBACK_FEED_TAG)))
+            }),
+            "{}: {side:?} asked K2's feed: {calls:?}",
             c.name
         );
         assert_no_scratch(r, c.name);

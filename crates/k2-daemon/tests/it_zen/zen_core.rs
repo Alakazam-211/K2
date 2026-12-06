@@ -1204,7 +1204,7 @@ fn fc_t1_chrome_grammar_rejections() {
     assert!(c.is_clean(), "{}", diag_list(&c));
     assert_eq!(c.warnings.len(), 1, "{}", diag_list(&c));
     assert_eq!(
-        c.warnings[0].message,
+        in_k2_words(&c.warnings[0].message),
         "[[control]] is ignored: place controls with [[widget]] kind = \"zen-toggle\" (see k2 zen guide bands)"
     );
 }
@@ -2214,7 +2214,7 @@ fn layering_builtin_then_override_then_zen_toml_then_garden_and_reset_clears_the
     let r = f.reset(&ZenFile::Theme("mine".into()), None).expect("reset mine");
     assert_eq!(r.restored, "default");
     let t = std::fs::read_to_string(f.path_of(&ZenFile::Theme("mine".into()))).expect("mine");
-    assert!(t.contains("started from K2's \"basic\""), "{t}");
+    assert!(in_k2_words(&t).contains("started from K2's \"basic\""), "{t}");
     assert_eq!(std::fs::read(f.root().join(ACTIVE_FILE)).expect("active"), active_before);
 }
 

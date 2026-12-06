@@ -2547,7 +2547,7 @@ if [ "$WIN_NSIS_RC" -eq 0 ] && [ "${K2_SKIP_WINDOWS_NSIS}" != "1" ]; then
         echo "  Uploaded Windows NSIS (Beta) to ${TAG}."
         # Say it in the notes too: Windows is Beta, and SmartScreen may warn
         # whether or not the installer is Authenticode-signed.
-        WIN_NOTES="$(mktemp -t k2-relnotes-win)"
+        WIN_NOTES="$(mktemp "${TMPDIR:-/tmp}/k2-relnotes-win.XXXXXX")"
         if [ "${K2_AC_ON:-0}" = 1 ]; then
             # shellcheck source=scripts/lib/windows-authenticode-gate.sh
             source "$PROJECT_DIR/scripts/lib/windows-authenticode-gate.sh"

@@ -62,6 +62,8 @@ part_web() {
     step "Release lock (stub k2-node)";            bash tests/packaging/release-lock.sh
     step "Release step timings (temp dirs)";       bash tests/packaging/release-timer.sh
     step "Release k2-ptyd checks (dry)";           bash tests/packaging/release-ptyd-checks.sh
+    step "Windows signing broker (stubbed)";       bash tests/packaging/windows-sign-broker.sh
+    step "Windows release build, stub box";        bash tests/packaging/windows-nsis-build-flow.sh
     step "Linux builds on K2 Compute (stubbed)";   bash tests/packaging/compute-release.sh
     step "Update signing on the signing host (stubbed)";     bash tests/packaging/updater-signing.sh
     step "CI gate scripts (stubbed)";              bash tests/packaging/ci-gate.sh

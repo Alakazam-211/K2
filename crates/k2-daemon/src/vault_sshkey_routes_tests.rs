@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use base64::Engine as _;
 use k2_vault::ssh_agent::testkeys;
 use k2_vault::{Actor, AgentActor, Delivery, LocalVault, Requester, Selector, Use};
 use serde_json::{json, Value};

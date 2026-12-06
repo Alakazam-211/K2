@@ -185,6 +185,10 @@ pub enum Serves {
     ByProcess(PeerResolver),
 }
 
+/// A listing read from the vault: when, the vault's change generation
+/// then, and the answer.
+type Listing = (Instant, u64, Vec<u8>);
+
 /// Served and waiting connections of one socket.
 #[derive(Default)]
 struct Slots {
@@ -209,7 +213,7 @@ struct Ctx {
     /// vault's change generation then ([`LIST_FRESH`]). The lock is held
     /// across a refresh, so a burst of connections waits for one read
     /// instead of each reading (and spending the throttle).
-    listing: Mutex<HashMap<String, (Instant, u64, Vec<u8>)>>,
+    listing: Mutex<HashMap<String, Listing>>,
 }
 
 impl Ctx {

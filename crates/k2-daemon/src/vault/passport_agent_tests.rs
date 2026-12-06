@@ -471,7 +471,7 @@ fn past_the_queue_a_connection_is_closed_and_audited() {
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(Client::connect(&a.sock).names(), vec!["Q_KEY"]);
     let after = sign_rows(&v, "passport-agent").iter().filter(|(_, o)| o == "deny:agent_busy").count();
-    assert!(after >= before + 1, "busy refusals are audited ({before} → {after})");
+    assert!(after > before, "busy refusals are audited ({before} → {after})");
 
     // A queued connection is served when a slot frees within its wait.
     let mut waiting = Client::connect(&a.sock);

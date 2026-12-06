@@ -51,9 +51,10 @@ The k5 area (--area k5) is the same rule for our second zone: Rust lines
 that spell out `k5.dev` outside a comment. Brand k5 names its boxes under
 k5.dev from its brand file (`zones.label`, read through k2_core::hosts), so
 a new hard-coded k5.dev is as wrong as a new k2.dev. Same files and test
-rules as the rust area; the modules are the same three (the hosts module
-keeps k5.dev among our zones and holds its control twins, the brand file's
-reader refuses it to a partner); the ceilings are
+rules as the rust area; the modules are the same three plus brand_text.rs
+(the hosts module keeps k5.dev among our zones and holds its control
+twins, the brand file's reader refuses it to a partner, brand_text.rs
+writes the shell copy's zone pairs and holds no host logic); the ceilings are
 scripts/garden/zone-ceilings-k5.txt.
 
 For tests: --root DIR and --ceilings FILE point it at another tree.
@@ -117,7 +118,7 @@ AREA_RULES = {
         "ext": (".rs",),
         "test_file": re.compile(r"(^tests\.rs$|_tests?\.rs$|^test_.*\.rs$)"),
         "modules": ("crates/k2-client/src/hosts.rs", "crates/k2-client/src/brand.rs",
-                    "crates/k2-brand/src/brand_file_hosts.rs"),
+                    "crates/k2-brand/src/brand_file_hosts.rs", "crates/k2-brand/src/brand_text.rs"),
         "ceilings": "zone-ceilings-k5.txt",
         "use": "k2_core::hosts (the brand file's zones)",
         "comment": ("//",),

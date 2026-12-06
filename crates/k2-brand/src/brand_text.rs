@@ -1,5 +1,11 @@
 //! The command's name in the CLI's printed text, rewritten for a brand.
 //!
+//! **Wording and pairs only.** The zone gate (scripts/garden/zone-gate.py)
+//! leaves this file out, so it may spell our zones in the pairs it writes
+//! (`zone_pairs`). No host, URL or address logic goes here under that
+//! exemption: code that builds or checks a host lives in k2_core::hosts
+//! (the Steward's condition, 12-05).
+//!
 //! The pages under `cli/text` and the `--schema` manifest spell the
 //! command as the default brand does ([`SOURCE_NAME`]). A build of another
 //! brand (`K2_BRAND_DIR`) prints its own name there instead: `build.rs`
@@ -963,6 +969,29 @@ fn rename_names(line: &str, prose: &Prose) -> String {
 /// backslash (a name is one line, so no other escape is needed).
 pub fn json_escaped(name: &str) -> String {
     name.replace('\\', "\\\\").replace('"', "\\\"")
+}
+
+/// The zone suffixes the shell's code spells as whole quoted strings
+/// (`".k2.dev"`, `'.k5.dev'`, `".K2.DEV"`) and what the brand whose box
+/// zone is `zone` spells there, as its k5 program resolves a host:
+/// `transport::remote::zone_of` gives the box zone a host ends with
+/// (`hosts::BOX_NAME_ZONE_SUFFIXES`: k2.dev and k5.dev in our brands),
+/// else this build's (`hosts::ZONE_SUFFIX`), and a bare label is under
+/// this build's. The shell writes this build's as `.k2.dev` and our
+/// other as `.k5.dev`, so brand k5's copy swaps the two; a brand that
+/// isn't ours has one zone, its own. Brand k2's: none.
+pub fn zone_pairs(zone: &str) -> Vec<(String, String)> {
+    let pairs: Vec<(&str, String)> = match zone {
+        "k2.dev" => Vec::new(),
+        "k5.dev" => vec![(".k2.dev", ".k5.dev".into()), (".k5.dev", ".k2.dev".into())],
+        z => vec![(".k2.dev", format!(".{z}")), (".k5.dev", format!(".{z}"))],
+    };
+    let mut out = Vec::new();
+    for (from, to) in pairs {
+        out.push((from.to_string(), to.clone()));
+        out.push((from.to_uppercase(), to.to_uppercase()));
+    }
+    out
 }
 
 #[cfg(test)]

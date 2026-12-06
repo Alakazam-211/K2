@@ -262,19 +262,10 @@ pub mod bridge {
     /// this build's. The shell writes this build's as `.k2.dev` and our
     /// other as `.k5.dev`, so brand k5's copy swaps the two; a brand that
     /// isn't ours has one zone, its own. Brand k2's: none.
-    pub fn zone_pairs(zone: &str) -> Vec<(String, String)> {
-        let pairs: Vec<(&str, String)> = match zone {
-            "k2.dev" => Vec::new(),
-            "k5.dev" => vec![(".k2.dev", ".k5.dev".into()), (".k5.dev", ".k2.dev".into())],
-            z => vec![(".k2.dev", format!(".{z}")), (".k5.dev", format!(".{z}"))],
-        };
-        let mut out = Vec::new();
-        for (from, to) in pairs {
-            out.push((from.to_string(), to.clone()));
-            out.push((from.to_uppercase(), to.to_uppercase()));
-        }
-        out
-    }
+    /// It lives in [`crate::brand_text`] with the other brand text machinery
+    /// (the zone gate leaves that module out, as it does the brand file's
+    /// host rules).
+    pub use crate::brand_text::zone_pairs;
 
     /// The shell's text with its machine names the brand's ([`id_pairs`],
     /// each a whole name: no letter, digit, `_`, `-` or `.` before it, no

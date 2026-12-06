@@ -50016,6 +50016,15 @@ k2 usage — token usage and subscription limits on this server (Owner and Admin
                                   the newest requests first
   k2 usage limits [--refresh] [--tool claude|codex|grok] [--login ID] [--json]
                                   every login's subscription windows
+  k2 usage antigravity [limits on|off | tokens on|off] [--json]
+                                  Antigravity (agy) on this server: "Show
+                                  Antigravity limits" (on by default: the
+                                  server runs your own agy usage --json, at
+                                  most every 15 minutes) and "Read Antigravity
+                                  token history" (off by default: agy's local
+                                  history files on the tokens page, --harness
+                                  agy). Setting either is the owner's; an
+                                  agent gets exit 3 and the card to ask with
 
 Times: 7d, 24h, 90m, an RFC3339 time, or unix ms. --tz defaults to this
 computer's zone. Input is uncached input; output includes reasoning; one
@@ -50048,6 +50057,89 @@ _usage_get() {
     [ "$_SC_STATUS" = "200" ] || _sidecar_fail "$_SC_STATUS" "$_SC_BODY"
 }
 
+# k2 usage antigravity [limits|tokens on|off] [--json]: the server's two
+# Antigravity usage switches (research-antigravity-usage-v1). Reading is
+# for anyone who may read usage; setting is the Owner's (an agent gets
+# owner_only and the card line to ask with).
+_usage_antigravity() {
+    local as_json=0 what="" value=""
+    local line="usage: k2 usage antigravity [limits on|off | tokens on|off] [--json]"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --json) as_json=1 ;;
+            limits|tokens)
+                [ -z "$what" ] || { echo "$line" >&2; exit 2; }
+                what="$1" ;;
+            on|off)
+                { [ -n "$what" ] && [ -z "$value" ]; } || { echo "$line" >&2; exit 2; }
+                value="$1" ;;
+            *) echo "$line" >&2; exit 2 ;;
+        esac
+        shift
+    done
+    if [ -n "$what" ] && [ -z "$value" ]; then
+        echo "$line" >&2; exit 2
+    fi
+    if [ -n "$what" ]; then
+        local b=false
+        [ "$value" = "on" ] && b=true
+        _sidecar_split "$(_sidecar_send POST "/cli/usage/antigravity/set" "{\"$what\":$b}")"
+        [ "$_SC_STATUS" = "200" ] || _sidecar_fail "$_SC_STATUS" "$_SC_BODY"
+    else
+        _usage_get antigravity ""
+    fi
+    if [ "$as_json" = "1" ]; then printf '%s\n' "$_SC_BODY"; exit 0; fi
+    printf '%s' "$_SC_BODY" | python3 -c '
+import json, sys, datetime
+d = json.load(sys.stdin)
+now = datetime.datetime.now(datetime.timezone.utc)
+def parse(s):
+    try:
+        return datetime.datetime.fromisoformat((s or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+def until(s):
+    t = parse(s)
+    if not t:
+        return ""
+    m = int((t - now).total_seconds() // 60)
+    if m <= 0:
+        return "reset, re-checking"
+    return "resets in %s" % ("%dm" % m if m < 120 else ("%dh" % (m // 60) if m < 2880 else "%dd" % (m // 1440)))
+lim = d.get("limits") or {}
+agy = lim.get("agy") or {}
+row = lim.get("row") or {}
+if not lim.get("enabled"):
+    print("Antigravity limits: off")
+elif d.get("airgap"):
+    print("Antigravity limits: on, but air-gap mode is on: not checked")
+elif not agy.get("found"):
+    print("Antigravity limits: on, but agy is not installed on this server")
+else:
+    ver = agy.get("version")
+    print("Antigravity limits: on (agy %s)" % (ver or "version not read yet"))
+    if agy.get("supported") is False:
+        print("  needs agy %s or newer" % agy.get("minVersion"))
+    for w in row.get("windows") or []:
+        pct = w.get("usedPercent")
+        if pct is None:
+            pct = float(w.get("used") or 0) * 100
+        u = until(w.get("resetsAt"))
+        print("  %-22s %3d%%%s" % (w.get("label"), round(pct), ("  (" + u + ")") if u else ""))
+    if row.get("status"):
+        print("  " + row["status"])
+    if row.get("error"):
+        print("  last check failed: " + row["error"])
+    if not row:
+        print("  not checked yet (at most every 15 minutes)")
+tok = d.get("tokens") or {}
+bad = tok.get("unreadable") or []
+print("Antigravity token history: %s" % ("on" if tok.get("enabled") else "off"))
+if bad and tok.get("enabled"):
+    print("  %d history file(s) could not be read (an agy version K2 does not know yet)" % len(bad))
+'
+}
+
 cmd_usage() {
     local sub="${1:-}"
     case "$sub" in
@@ -50056,6 +50148,10 @@ cmd_usage() {
     shift
     if _wants_help "$@"; then
         _usage_cli_usage
+        return 0
+    fi
+    if [ "$sub" = "antigravity" ]; then
+        _usage_antigravity "$@"
         return 0
     fi
     local as_json=0 refresh=0 here=0 outside=0
@@ -50093,7 +50189,7 @@ cmd_usage() {
     if [ -n "$ws" ] && [ "$outside" = "1" ]; then
         echo "usage: --workspace and --outside cannot both be set" >&2; exit 2
     fi
-    case "$harness" in ""|claude|codex|grok) ;; *) echo "usage: --harness must be claude, codex, or grok" >&2; exit 2 ;; esac
+    case "$harness" in ""|claude|codex|grok|agy) ;; *) echo "usage: --harness must be claude, codex, grok, or agy" >&2; exit 2 ;; esac
     case "$tool" in ""|claude|codex|grok) ;; *) echo "usage: --tool must be claude, codex, or grok" >&2; exit 2 ;; esac
     case "$by" in ""|workspace|model|login|harness) ;; *) echo "usage: --by must be workspace, model, login, or harness" >&2; exit 2 ;; esac
     case "$limit" in ""|[1-9]|[1-9][0-9]|[1-9][0-9][0-9]) ;; *) echo "usage: --limit must be 1-200" >&2; exit 2 ;; esac

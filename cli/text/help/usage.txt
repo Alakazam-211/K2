@@ -9,6 +9,15 @@ k2 usage — token usage and subscription limits on this server (Owner and Admin
                                   the newest requests first
   k2 usage limits [--refresh] [--tool claude|codex|grok] [--login ID] [--json]
                                   every login's subscription windows
+  k2 usage antigravity [limits on|off | tokens on|off] [--json]
+                                  Antigravity (agy) on this server: "Show
+                                  Antigravity limits" (on by default: the
+                                  server runs your own agy usage --json, at
+                                  most every 15 minutes) and "Read Antigravity
+                                  token history" (off by default: agy's local
+                                  history files on the tokens page, --harness
+                                  agy). Setting either is the owner's; an
+                                  agent gets exit 3 and the card to ask with
 
 Times: 7d, 24h, 90m, an RFC3339 time, or unix ms. --tz defaults to this
 computer's zone. Input is uncached input; output includes reasoning; one

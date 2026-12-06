@@ -59,6 +59,7 @@ assert_eq "usage --help exit 0" "$rc" "0"
 assert_contains "help: tokens" "$out" "k2 usage tokens [--workspace PATH|--here]"
 assert_contains "help: turns" "$out" "k2 usage turns [--limit N]"
 assert_contains "help: limits" "$out" "k2 usage limits [--refresh]"
+assert_contains "help: antigravity" "$out" "k2 usage antigravity [limits on|off | tokens on|off] [--json]"
 assert_contains "help: not your bill" "$out" "not your bill"
 assert_contains "help: agent scope" "$out" "you see your own workspace only"
 set +e
@@ -87,6 +88,16 @@ capture_nod usage limits --since 7d
 assert_eq "limits --since exit 2" "$rc" "2"
 capture_nod usage tokens --bogus
 assert_eq "unknown flag exit 2" "$rc" "2"
+capture_nod usage antigravity tokens
+assert_eq "antigravity tokens without on|off exit 2" "$rc" "2"
+assert_contains "antigravity usage line" "$out" "usage: k2 usage antigravity"
+capture_nod usage antigravity maybe
+assert_eq "antigravity unknown word exit 2" "$rc" "2"
+capture_nod usage antigravity on
+assert_eq "antigravity on without a switch exit 2" "$rc" "2"
+capture_nod usage tokens --harness agy --bogus
+assert_eq "agy is a harness (the flag is what's wrong)" "$rc" "2"
+assert_contains "agy accepted as a harness" "$out" "unknown flag '--bogus'"
 
 eval "$(sed -n '/^# BEGIN_CLI_TOOL_POLICY/,/^# END_CLI_TOOL_POLICY/p' "$K2_CLI")"
 assert_eq "catalog: usage tool id" "$(_cli_tool_id_for_verb usage)" "usage"
@@ -145,6 +156,14 @@ LIMITS = {"generatedAt": "2026-10-16T12:00:00Z", "airgap": False, "tools": [
          "plan": "", "checkedAt": "", "attemptedAt": None, "source": "", "nextProbeAt": None, "windows": []}]},
     {"tool": "gemini", "display": "Gemini", "supported": False, "logins": []}]}
 
+AGY = {"airgap": False,
+       "limits": {"enabled": True, "agy": {"found": True, "version": "1.5.25", "supported": True, "minVersion": "1.5.22"},
+                  "row": {"harness": "agy", "status": "", "windows": [
+                      {"id": "gemini-5h", "label": "Gemini · 5-hour", "used": 0.25, "usedPercent": 25.0, "resetsAt": "2099-01-01T05:00:00Z"},
+                      {"id": "3p-weekly", "label": "Claude/GPT · Weekly", "used": 0.9, "usedPercent": 90.0, "resetsAt": ""}]},
+                  "lastRunAt": "2026-12-05T12:00:00Z"},
+       "tokens": {"enabled": False, "unreadable": [{"file": "c1.db", "reason": "step 0: unsupported wire type 7"}]}}
+
 class H(BaseHTTPRequestHandler):
     def _go(self, method):
         length = int(self.headers.get("Content-Length", 0) or 0)
@@ -168,6 +187,18 @@ class H(BaseHTTPRequestHandler):
             out = TURNS
         elif parsed.path == "/cli/usage/limits":
             out = LIMITS
+        elif parsed.path == "/cli/usage/antigravity":
+            out = AGY
+        elif parsed.path == "/cli/usage/antigravity/set":
+            if method != "POST":
+                status, out = 405, {"error": "POST required", "code": "post_required"}
+            elif token == scoped:
+                status, out = 403, {"error": "only the server's owner turns Antigravity usage on or off; an agent asks with a permission card", "code": "owner_only"}
+            else:
+                sent = json.loads(rec["body"] or "{}")
+                out = json.loads(json.dumps(AGY))
+                out["tokens"]["enabled"] = sent.get("tokens", out["tokens"]["enabled"])
+                out["limits"]["enabled"] = sent.get("limits", out["limits"]["enabled"])
         elif parsed.path == "/cli/usage/limits/refresh":
             if method != "POST":
                 status, out = 405, {"error": "POST required"}
@@ -259,6 +290,25 @@ assert_eq "refresh path" "$(last path)" "/cli/usage/limits/refresh"
 body="$(last body)"
 assert_eq "refresh body" "$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1]), sort_keys=True))' "$body")" '{"tool": "claude"}'
 
+out="$(owner usage antigravity)"
+assert_eq "antigravity is a GET" "$(last method)" "GET"
+assert_eq "antigravity path" "$(last path)" "/cli/usage/antigravity"
+assert_contains "antigravity: limits on with the version" "$out" "Antigravity limits: on (agy 1.5.25)"
+assert_contains "antigravity: Gemini window" "$out" "Gemini · 5-hour"
+assert_contains "antigravity: Claude/GPT window" "$out" "90%"
+assert_contains "antigravity: token history off" "$out" "Antigravity token history: off"
+assert_absent "antigravity: unreadable only while on" "$out" "could not be read"
+out="$(owner usage antigravity tokens on)"
+assert_eq "antigravity set is a POST" "$(last method)" "POST"
+assert_eq "antigravity set path" "$(last path)" "/cli/usage/antigravity/set"
+assert_eq "antigravity set body" "$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1]), sort_keys=True))' "$(last body)")" '{"tokens": true}'
+assert_contains "antigravity: token history now on" "$out" "Antigravity token history: on"
+assert_contains "antigravity: says files couldn't be read" "$out" "1 history file(s) could not be read"
+out="$(owner usage antigravity limits off --json)"
+assert_eq "limits off body" "$(python3 -c 'import json,sys; print(json.dumps(json.loads(sys.argv[1]), sort_keys=True))' "$(last body)")" '{"limits": false}'
+python3 -c 'import json,sys; v=json.loads(sys.argv[1]); assert v["limits"]["enabled"] is False, v' "$out" \
+    && ok "antigravity --json passes the body through" || bad "antigravity --json"
+
 echo "== K2 terminal: passport =="
 out="$(cell usage limits)"
 assert_eq "passport limits sends the scoped token as Bearer" "$(last token)" "$SCOPED"
@@ -269,6 +319,13 @@ out="$(cell usage limits --refresh 2>&1)"; rc=$?
 set -e
 assert_eq "passport refresh → exit 3" "$rc" "3"
 assert_contains "passport refresh says why" "$out" "can't start a check"
+set +e
+out="$(cell usage antigravity tokens on 2>&1)"; rc=$?
+set -e
+assert_eq "passport antigravity set → exit 3" "$rc" "3"
+assert_contains "passport antigravity set says why" "$out" "only the server's owner"
+out="$(cell usage antigravity)"
+assert_eq "passport reads the antigravity status" "$(last path)" "/cli/usage/antigravity"
 
 echo "== refusal =="
 set +e

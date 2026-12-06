@@ -173,8 +173,8 @@ pub fn check(
         return Err("usage: --workspace and --outside cannot both be set".into());
     }
     let one_of = |v: &str, list: &[&str]| v.is_empty() || list.contains(&v);
-    if !one_of(ask.v("--harness"), &["claude", "codex", "grok"]) {
-        return Err("usage: --harness must be claude, codex, or grok".into());
+    if !one_of(ask.v("--harness"), &["claude", "codex", "grok", "agy"]) {
+        return Err("usage: --harness must be claude, codex, grok, or agy".into());
     }
     if !one_of(ask.v("--tool"), &["claude", "codex", "grok"]) {
         return Err("usage: --tool must be claude, codex, or grok".into());
@@ -326,6 +326,10 @@ pub fn run(args: &[OsString]) -> Option<Exit> {
         return None;
     }
     let all: Vec<&str> = args.iter().map(|a| a.to_str()).collect::<Option<_>>()?;
+    // `usage antigravity` (the two Antigravity switches): the shell CLI's.
+    if all.get(1) == Some(&"antigravity") {
+        return None;
+    }
     let parsed = parse(all.get(1..).unwrap_or_default());
     if !python::family_native(python::here()) {
         return None;

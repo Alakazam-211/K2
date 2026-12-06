@@ -21,27 +21,50 @@ const HOST_MACOS: &str = "/Applications/K2.app/Contents/MacOS";
 
 #[test]
 fn helper_identity_constants() {
-    assert_eq!(dl::DAEMON_HELPER_APP_NAME, "K2 Daemon.app");
+    use k2_core::brand::{ids, BRAND_ID, PRODUCT_NAME};
+    // Every brand: `<product> Daemon.app` and `<bundle id>.daemon`, the
+    // names scripts/lib/release-names.sh makes from the brand file.
+    assert_eq!(dl::DAEMON_HELPER_APP_NAME, format!("{PRODUCT_NAME} Daemon.app"));
+    assert_eq!(dl::DAEMON_HELPER_BUNDLE_ID, format!("{}.daemon", ids::APP));
+    if BRAND_ID == "k2" {
+        assert_eq!(dl::DAEMON_HELPER_APP_NAME, "K2 Daemon.app");
+        assert_eq!(dl::DAEMON_HELPER_BUNDLE_ID, "dev.k2.app.daemon");
+    }
     assert_eq!(dl::DAEMON_BINARY_NAME, "k2-daemon");
-    assert_eq!(dl::DAEMON_HELPER_BUNDLE_ID, "dev.k2.app.daemon");
     // The bundle id must not collide with the launchd label.
     assert_ne!(dl::DAEMON_HELPER_BUNDLE_ID, dl::DAEMON_LAUNCH_AGENT_LABEL);
 }
 
+/// Brand k2's own names are the script's defaults; another brand's build
+/// sets them through scripts/lib/release-names.sh (`K2RN_DAEMON_APP` and
+/// `K2RN_ID_DAEMON`, from `[names] product` and `[package] bundle_id`), so
+/// there the defaults stay brand k2's and the loader's lines make this
+/// build's constants.
 #[test]
 fn helper_bundle_id_matches_build_script() {
-    let script = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../scripts/macos-daemon-helper-app.sh");
-    let body = std::fs::read_to_string(&script)
-        .unwrap_or_else(|e| panic!("read {}: {e}", script.display()));
+    use k2_core::brand::{ids, BRAND_ID, PRODUCT_NAME};
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
+    let body = read("scripts/macos-daemon-helper-app.sh");
+    let (want_id, want_app) = if BRAND_ID == "k2" {
+        (dl::DAEMON_HELPER_BUNDLE_ID, dl::DAEMON_HELPER_APP_NAME)
+    } else {
+        ("dev.k2.app.daemon", "K2 Daemon.app")
+    };
     assert!(
-        assigns(&body, "K2_DAEMON_HELPER_BUNDLE_ID", dl::DAEMON_HELPER_BUNDLE_ID),
+        assigns(&body, "K2_DAEMON_HELPER_BUNDLE_ID", want_id),
         "scripts/macos-daemon-helper-app.sh bundle id drifted from DAEMON_HELPER_BUNDLE_ID"
     );
     assert!(
-        assigns(&body, "K2_DAEMON_HELPER_APP", dl::DAEMON_HELPER_APP_NAME),
+        assigns(&body, "K2_DAEMON_HELPER_APP", want_app),
         "scripts/macos-daemon-helper-app.sh app name drifted from DAEMON_HELPER_APP_NAME"
     );
+    let names = read("scripts/lib/release-names.sh");
+    let lines: Vec<&str> = names.lines().map(str::trim).collect();
+    assert!(lines.contains(&"K2RN_DAEMON_APP=\"${BRAND_PRODUCT} Daemon.app\""), "release-names.sh no longer names the daemon helper <product> Daemon.app");
+    assert!(lines.contains(&"K2RN_ID_DAEMON=\"${BRAND_BUNDLE_ID}.daemon\""), "release-names.sh no longer gives the daemon helper <bundle id>.daemon");
+    assert_eq!(dl::DAEMON_HELPER_APP_NAME, format!("{PRODUCT_NAME} Daemon.app"));
+    assert_eq!(dl::DAEMON_HELPER_BUNDLE_ID, format!("{}.daemon", ids::APP));
 }
 
 /// A helper script sets `key` to `want`: `KEY="want"`, or, since the K5
@@ -329,9 +352,19 @@ fn k2_screen_is_nested_beside_the_daemon_by_every_build_script() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let read = |rel: &str| std::fs::read_to_string(root.join(rel)).unwrap_or_else(|e| panic!("read {rel}: {e}"));
     let screen = read("scripts/macos-screen-helper-app.sh");
+    // The script's defaults are brand k2's; another brand's build sets the
+    // app name and id through scripts/lib/release-names.sh (`<product>
+    // Screen.app`, `<bundle id>.screen`), checked against this build's.
+    let k2_brand = k2_core::brand::BRAND_ID == "k2";
+    let names = read("scripts/lib/release-names.sh");
+    let names: Vec<&str> = names.lines().map(str::trim).collect();
+    assert!(names.contains(&"K2RN_SCREEN_APP=\"${BRAND_PRODUCT} Screen.app\""), "release-names.sh no longer names K2 Screen <product> Screen.app");
+    assert!(names.contains(&"K2RN_ID_SCREEN=\"${BRAND_BUNDLE_ID}.screen\""), "release-names.sh no longer gives K2 Screen <bundle id>.screen");
+    assert_eq!(k2_deskd_proto::APP_NAME, format!("{} Screen.app", k2_core::brand::PRODUCT_NAME));
+    assert_eq!(k2_deskd_proto::BUNDLE_ID, format!("{}.screen", k2_core::brand::ids::APP));
     for (key, want) in [
-        ("K2_SCREEN_HELPER_APP", k2_deskd_proto::APP_NAME),
-        ("K2_SCREEN_HELPER_BUNDLE_ID", k2_deskd_proto::BUNDLE_ID),
+        ("K2_SCREEN_HELPER_APP", if k2_brand { k2_deskd_proto::APP_NAME } else { "K2 Screen.app" }),
+        ("K2_SCREEN_HELPER_BUNDLE_ID", if k2_brand { k2_deskd_proto::BUNDLE_ID } else { "dev.k2.app.screen" }),
         ("K2_SCREEN_HELPER_EXE", k2_deskd_proto::BINARY_NAME),
         ("K2_SCREEN_DEV_MARKER", k2_deskd_proto::DEV_REQUIREMENT_MARKER),
     ] {
@@ -361,7 +394,7 @@ fn k2_screen_is_nested_beside_the_daemon_by_every_build_script() {
     let exe = Path::new("/Applications/K2.app/Contents/Helpers/K2 Daemon.app/Contents/MacOS/k2-daemon");
     assert_eq!(
         k2_daemon::desktop::launch_agent::screen_exe_for(exe).unwrap(),
-        Path::new("/Applications/K2.app/Contents/Helpers/K2 Screen.app/Contents/MacOS/k2-deskd")
+        Path::new("/Applications/K2.app/Contents/Helpers").join(k2_deskd_proto::APP_NAME).join("Contents/MacOS/k2-deskd")
     );
 }
 

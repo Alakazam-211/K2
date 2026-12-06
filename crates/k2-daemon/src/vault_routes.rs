@@ -740,6 +740,21 @@ pub fn handle_on(
     match r {
         Ok(v) => ok(v),
         Err(e) if NAMED_ROUTES.contains(&path) => refuse(&not_found_elsewhere(vault, &c, &requested_sel(body, params), e)),
+        // The vault setup form's lock: how long to wait, in the refusal
+        // itself (the same number `setupForm.lockoutSeconds` shows).
+        Err(e) if path == CONFIRM_PASSWORD_SET && e.code == "confirm_locked" => {
+            let mut r = refuse(&e);
+            let named = serde_json::from_slice::<Value>(body)
+                .ok()
+                .and_then(|b| b.get("ownerLogin").and_then(Value::as_str).map(str::to_string))
+                .and_then(|u| k2_core::connect_users::lock_retry_after_secs(&u))
+                .map(|s| s.max(1) as u64);
+            let secs = setup_form(vault, &c)["lockoutSeconds"].as_u64().into_iter().chain(named).max().unwrap_or(60);
+            let mut v: Value = serde_json::from_str(&r.body).unwrap_or_else(|_| json!({ "error": {} }));
+            v["error"]["lockoutSeconds"] = json!(secs);
+            r.body = v.to_string();
+            r
+        }
         Err(e) => refuse(&e),
     }
 }
@@ -3390,10 +3405,18 @@ fn setup_form(vault: &LocalVault, c: &VaultCaller) -> Value {
         Actor::Login { username, .. } => vec![username.clone()],
         _ => owners,
     };
+    let policy = k2_core::connect_users::get_policy();
     let mut f = json!({
         "mayAnswer": true,
         "ownerLogins": logins,
-        "minPasswordLen": k2_core::connect_users::get_policy().min_length,
+        "minPasswordLen": policy.min_length,
+        "passwordRules": {
+            "minLen": policy.min_length,
+            "needsNumber": policy.require_number,
+            "needsUpper": policy.require_uppercase,
+            "needsSymbol": policy.require_special,
+        },
+        "passwordRulesText": password_rules_text(&policy),
         "minVaultPasswordLen": k2_vault::confirm::MIN_PASSWORD_LEN,
     });
     // Locked: the vault's own counter, or the one login this caller
@@ -3406,6 +3429,28 @@ fn setup_form(vault: &LocalVault, c: &VaultCaller) -> Value {
         f["lockoutSeconds"] = json!(secs);
     }
     f
+}
+
+/// The sign-in password rules in one plain line ("10 characters or more,
+/// with a number and a capital letter").
+fn password_rules_text(p: &k2_core::connect_users::PasswordPolicy) -> String {
+    let mut needs: Vec<&str> = Vec::new();
+    if p.require_number {
+        needs.push("a number");
+    }
+    if p.require_uppercase {
+        needs.push("a capital letter");
+    }
+    if p.require_special {
+        needs.push("a symbol");
+    }
+    let mut s = format!("{} characters or more", p.min_length);
+    match needs.as_slice() {
+        [] => {}
+        [one] => s.push_str(&format!(", with {one}")),
+        [rest @ .., last] => s.push_str(&format!(", with {} and {last}", rest.join(", "))),
+    }
+    s
 }
 
 /// The Owner's own password, from the vault setup form. `Ok(Some(name))`

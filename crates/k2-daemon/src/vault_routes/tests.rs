@@ -1944,10 +1944,17 @@ fn a_brand_new_server_sets_up_the_vault_and_its_owner_login_in_one_form() {
     // The status tells the form what to show: no Owner login yet.
     let (s, v) = call(&t, STATUS, &owner_tty(), json!({}));
     assert_eq!(s, 200, "{v}");
-    let min = k2_core::connect_users::get_policy().min_length;
+    let p = k2_core::connect_users::get_policy();
     assert_eq!(
         v["setupForm"],
-        json!({ "mayAnswer": true, "ownerLogins": [], "minPasswordLen": min, "minVaultPasswordLen": k2_vault::confirm::MIN_PASSWORD_LEN }),
+        json!({
+            "mayAnswer": true,
+            "ownerLogins": [],
+            "minPasswordLen": p.min_length,
+            "passwordRules": { "minLen": p.min_length, "needsNumber": p.require_number, "needsUpper": p.require_uppercase, "needsSymbol": p.require_special },
+            "passwordRulesText": password_rules_text(&p),
+            "minVaultPasswordLen": k2_vault::confirm::MIN_PASSWORD_LEN,
+        }),
         "{v}"
     );
     let (_, v) = call(&t, STATUS, &login(Role::Admin), json!({}));
@@ -2013,9 +2020,39 @@ fn the_setup_form_names_the_signed_in_owner_and_who_to_ask() {
     }
     let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &rosa, json!({ "password": "correct horse battery", "ownerPassword": "rosas sign-in pw" }));
     assert_eq!((s, code(&v)), (429, "confirm_locked"), "{v}");
+    // The refusal carries the wait too, so the form needn't re-read status.
+    let in_refusal = v["error"]["lockoutSeconds"].as_u64().expect("lockoutSeconds in the 429");
     let secs = form(&rosa)["lockoutSeconds"].as_u64().expect("lockoutSeconds while locked");
-    assert!(secs >= 1, "{secs}");
+    assert!(secs >= 1 && in_refusal >= 1, "{secs} {in_refusal}");
+    assert!(in_refusal.abs_diff(secs) <= 2, "the same wait: {in_refusal} vs {secs}");
     assert!(!t.v.has_confirm_password());
+}
+
+/// The sign-in password rules go to the form up front (`passwordRules` and
+/// one plain line), following the server's policy. Bite: drop a rule from
+/// `setup_form` and its flag stays false here.
+#[test]
+fn the_setup_form_says_the_sign_in_password_rules_up_front() {
+    let _home = crate::test_support::TempHome::new();
+    let t = vault();
+    let mut p = k2_core::connect_users::get_policy();
+    p.min_length = 12;
+    p.require_number = true;
+    p.require_uppercase = true;
+    p.require_special = false;
+    k2_core::connect_users::set_policy(p).expect("policy");
+    let (s, v) = call(&t, STATUS, &owner(), json!({}));
+    assert_eq!(s, 200, "{v}");
+    let f = &v["setupForm"];
+    assert_eq!(f["passwordRules"], json!({ "minLen": 12, "needsNumber": true, "needsUpper": true, "needsSymbol": false }), "{f}");
+    assert_eq!(f["minPasswordLen"], json!(12), "{f}");
+    assert_eq!(f["passwordRulesText"], json!("12 characters or more, with a number and a capital letter"), "{f}");
+    let mut p = k2_core::connect_users::get_policy();
+    p.require_special = true;
+    k2_core::connect_users::set_policy(p).expect("policy");
+    let (_, v) = call(&t, STATUS, &owner(), json!({}));
+    assert_eq!(v["setupForm"]["passwordRules"]["needsSymbol"], json!(true));
+    assert_eq!(v["setupForm"]["passwordRulesText"], json!("12 characters or more, with a number, a capital letter and a symbol"));
 }
 
 /// 0.47.0: no confirm takes the vault password, for any action and any

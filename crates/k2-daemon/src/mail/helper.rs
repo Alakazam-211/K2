@@ -2173,7 +2173,28 @@ mod tests {
     /// name daemon-binaries.yml uploads; and the old name is a wrapper.
     #[test]
     fn installer_script_matches_daemon_constants() {
-        let script = include_str!("../../../../scripts/install-root-helper.sh");
+        // The installer this brand ships: the committed file is brand k2's;
+        // release.sh makes brand k5's from it (scripts/brand/root-helper-copy.sh:
+        // its own download host first), so check that copy in a k5 build.
+        let committed = include_str!("../../../../scripts/install-root-helper.sh");
+        let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let script: String = if k2_core::brand::BRAND_ID == "k5" {
+            let out = std::env::temp_dir().join(format!("k5-install-root-helper-{}.sh", std::process::id()));
+            let st = std::process::Command::new("bash")
+                .arg(repo.join("scripts/brand/root-helper-copy.sh"))
+                .arg(&out)
+                .current_dir(&repo)
+                .env("K2_BRAND_DIR", repo.join("brand/k5"))
+                .status()
+                .expect("run root-helper-copy.sh");
+            assert!(st.success(), "root-helper-copy.sh failed for brand k5");
+            let text = std::fs::read_to_string(&out).expect("brand k5's installer copy");
+            let _ = std::fs::remove_file(&out);
+            text
+        } else {
+            committed.to_string()
+        };
+        let script = script.as_str();
         let keys: Vec<&str> = k2_root_proto::keys::RELEASE_KEYS
             .iter()
             .map(|k| k.public_key_b64)

@@ -1,0 +1,3 @@
+skills/k2-canonical-agents/SKILL.md
+skills/k2-cli/SKILL.md
+skills/k5-cli/SKILL.md

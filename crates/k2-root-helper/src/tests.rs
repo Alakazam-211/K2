@@ -2192,14 +2192,21 @@ fn cli_build_carries_the_product_version_and_its_hash() {
 }
 
 /// 0.46.18: the CLI rides compressed (the raw script put 0.46.17's helper
-/// over fielded helpers' 8 MiB self-update cap). It must inflate to
-/// cli/k2 byte for byte, and `helper version` reads its version from the
-/// inflated head alone.
+/// over fielded helpers' 8 MiB self-update cap). It must inflate to this
+/// brand's copy of cli/k2 byte for byte (brand k2's is cli/k2 itself; any
+/// other brand's has no k5-bridge section, `shell_for_this_brand`), and
+/// `helper version` reads its version from the inflated head alone.
 #[test]
 fn embedded_cli_is_compressed_and_inflates_to_cli_k2() {
     use crate::core::{cli_deflated_len, cli_text, embedded_cli_version, VERSION};
     let raw = include_str!("../../../cli/k2");
-    assert_eq!(cli_text(), raw, "the embedded CLI is cli/k2, byte for byte");
+    let ours = k2_brand::bridge::shell_for_this_brand(raw.as_bytes()).expect("this brand's copy of cli/k2");
+    assert_eq!(cli_text().as_bytes(), &ours[..], "the embedded CLI is this brand's copy of cli/k2, byte for byte");
+    if k2_brand::bridge::SERVE {
+        assert_eq!(cli_text(), raw, "brand k2's embedded CLI is cli/k2, byte for byte");
+    }
+    let bridge = cli_text().contains("\n# >>> k5-bridge");
+    assert_eq!(bridge, k2_brand::bridge::SERVE, "the k5-bridge section is brand k2's alone");
     assert_eq!(embedded_cli_version().as_deref(), Some(VERSION));
     let packed = cli_deflated_len();
     assert!(
@@ -2462,11 +2469,11 @@ fn cli_refresh_belongs_to_the_first_system_daemon_only() {
         "[[daemon]]\nuser = \"k2a\"\nunit = \"k2a-daemon.service\"\nscope = \"system\"\n\
          [[daemon]]\nuser = \"k2\"\nunit = \"k2-daemon.service\"\nscope = \"system\"\n",
     );
-    assert_eq!(skipped_for(&t), "another daemon on this box owns /usr/local/bin/k2 (the first system entry in daemon.toml)");
+    assert_eq!(skipped_for(&t), format!("another daemon on this box owns {CLI_PATH} (the first system entry in daemon.toml)"));
     assert_eq!(std::fs::read_to_string(t.p(CLI_PATH)).unwrap(), STALE_CLI);
     // A user-scope daemon: skipped.
     set_toml(&t, "[[daemon]]\nuser = \"k2\"\nunit = \"k2-daemon.service\"\nscope = \"user\"\n");
-    assert_eq!(skipped_for(&t), "a user-scope daemon does not own /usr/local/bin/k2");
+    assert_eq!(skipped_for(&t), format!("a user-scope daemon does not own {CLI_PATH}"));
     assert_eq!(std::fs::read_to_string(t.p(CLI_PATH)).unwrap(), STALE_CLI);
     // The first system entry (a user-scope one listed before it is not a
     // system owner): refreshed.

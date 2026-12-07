@@ -58,3 +58,5 @@ k2-brand = { path = "../k2-brand" }
 [dev-dependencies]
 k2-root-proto = { path = "../k2-root-proto", features = ["test-signer"] }
 tempfile = "3"
+# The tests compare the embedded CLI with this brand's copy of cli/k2.
+k2-brand = { path = "../k2-brand" }

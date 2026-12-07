@@ -1,7 +1,8 @@
 //! The helper reports the product version (the daemon's), so a helper and
 //! a daemon from one release always agree and release.sh bumps one file.
 //!
-//! It also carries the K2 CLI (`cli/k2`, `helper cli-refresh`): the build
+//! It also carries the shell CLI (`cli/k2` as this brand ships it,
+//! `k2_brand::bridge::shell_for_this_brand`; `helper cli-refresh`): the build
 //! refuses a CLI whose `K2_CLI_VERSION` is not the product version (a
 //! helper must never write an off-version CLI as root), and exports the
 //! CLI's sha256 (`helper version` → `cliSha256`, which the daemon compares
@@ -45,10 +46,17 @@ fn main() {
         return;
     }
 
-    // The repo's script file, not the command's name: a brand build of the bash CLI is a later step (C7).
+    // The repo's script file, as this brand carries it: brand k2's is
+    // cli/k2 byte for byte; every other brand's is its own copy
+    // (k2_brand::bridge::shell_for_this_brand, the one rule the k5
+    // program's and the daemon's copies follow), so `cli-refresh` never
+    // writes K2's guard or K2's feeds to another brand's command. The
+    // version check, the sha256 and the deflate below are all of these
+    // bytes, the ones the helper carries.
     let cli_path = "../../cli/k2";
     println!("cargo:rerun-if-changed={cli_path}");
     let cli = fs::read(cli_path).expect("read cli/k2");
+    let cli = k2_brand::bridge::shell_for_this_brand(&cli).unwrap_or_else(|e| panic!("{e}"));
     let cli_version = String::from_utf8_lossy(&cli[..cli.len().min(16 * 1024)])
         .lines()
         .take(30)

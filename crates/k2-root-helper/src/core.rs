@@ -422,21 +422,24 @@ fn cli_skipped(reason: &str, to: &Semver) -> serde_json::Value {
     serde_json::json!({"result": "skipped", "reason": reason, "to": to.to_string()})
 }
 
-/// Who may refresh the one `/usr/local/bin/k2`: the daemon whose
+/// Who may refresh the one `/usr/local/bin/<name>` (`name`, the brand's
+/// command, [`CLI_FILE`] in this build): the daemon whose
 /// `daemon.toml` entry is the FIRST system-scope entry (the installer
 /// writes the box's daemon first). A user-scope daemon, or a second
 /// system daemon on a multi-daemon box, is answered `skipped`: daemons at
 /// different versions would otherwise each ask root (newest wins, and
 /// every older one asks again every pass).
-fn cli_owner_gate(ctx: &Ctx, who: &crate::caller::Caller) -> HResult<Option<&'static str>> {
+fn cli_owner_gate(ctx: &Ctx, who: &crate::caller::Caller, name: &str) -> HResult<Option<String>> {
     let me = crate::daemon_unit::caller_entry(ctx, who)?;
     if me.scope != "system" {
-        return Ok(Some("a user-scope daemon does not own /usr/local/bin/k2"));
+        return Ok(Some(format!("a user-scope daemon does not own {CLI_DIR}/{name}")));
     }
     let all = crate::caller::load_daemons(ctx).map_err(Fail::state)?;
     let owner = all.iter().find(|d| d.scope == "system");
     if owner.map(|d| (&d.user, &d.unit)) != Some((&me.user, &me.unit)) {
-        return Ok(Some("another daemon on this box owns /usr/local/bin/k2 (the first system entry in daemon.toml)"));
+        return Ok(Some(format!(
+            "another daemon on this box owns {CLI_DIR}/{name} (the first system entry in daemon.toml)"
+        )));
     }
     Ok(None)
 }
@@ -523,8 +526,8 @@ pub(crate) fn cli_refresh_carrying(
     if (ctx.real_owners && dst.st_uid != 0) || crate::fsx::mode(&dst) & 0o022 != 0 {
         return Ok(cli_skipped("directory not root-owned", &to));
     }
-    if let Some(why) = cli_owner_gate(ctx, who)? {
-        return Ok(cli_skipped(why, &to));
+    if let Some(why) = cli_owner_gate(ctx, who, names.name)? {
+        return Ok(cli_skipped(&why, &to));
     }
     let name = OsStr::new(names.name);
     let Some(st) = base.lstat(name).map_err(|e| Fail::io_err("stat", e))? else {

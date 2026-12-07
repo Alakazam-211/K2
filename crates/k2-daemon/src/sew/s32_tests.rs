@@ -650,7 +650,7 @@ fn move_off_k2_names_each_missing_piece() {
     row.ship_kind = "none".into();
     let v = crate::sew::supervisor::move_off_k2(&row, true, true);
     assert_eq!(v["missing"], json!(["keyring_mirror"]));
-    assert_eq!(v["offbox"], "K2 backups (restic)");
+    assert_eq!(v["offbox"], crate::sew::offbox::LABEL);
     assert!(v["line"].as_str().unwrap().starts_with(&format!("Not ready to move off {} (bundles off the box in {}): missing", k2_core::brand::PRODUCT_NAME, crate::sew::offbox::LABEL)), "{v}");
     assert_eq!(crate::sew::supervisor::move_off_k2(&row, true, false)["missing"], json!(["ship_folder", "keyring_mirror"]));
     row.ship_kind = "dir".into();

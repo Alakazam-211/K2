@@ -51,14 +51,44 @@ pub fn generate_k2_zen_skill() -> String {
     generate_k2_zen_skill_for(super::garden_access::enabled())
 }
 
-/// The skill body with Garden access lists on or off.
+/// The skill body with Garden access lists on or off, naming this
+/// computer's home folder ([`in_this_home`]).
 pub fn generate_k2_zen_skill_for(access_on: bool) -> String {
     let s = generate_k2_zen_skill_off();
-    if access_on {
-        garden_access_skill(&s)
-    } else {
-        s
+    let s = if access_on { garden_access_skill(&s) } else { s };
+    in_this_home(&s).into_owned()
+}
+
+/// The skill's text spells the home as `~/.k2` (where Zen lives:
+/// [`super::zen_root`], `k2_home()/zen`). Where this computer's home is
+/// another folder (a fresh K5: `~/.k5`), the text names that one, so an
+/// agent edits the Gardens Zen reads. Unchanged where the home is `.k2`
+/// (brand k2, and a K5 that kept K2's home).
+pub fn in_this_home(text: &str) -> std::borrow::Cow<'_, str> {
+    // The folder name the text spells (`.k2`, `paths::HOME_DIR_NAME`).
+    let spelled = crate::paths::HOME_DIR_NAME;
+    let from = format!("~/{spelled}");
+    let home = crate::paths::k2_home();
+    // Only K5's own folder name: a home override (a rig's folder) or any
+    // other name keeps the text as it is.
+    let name = crate::paths::K5_HOME_DIR_NAME;
+    let in_k5_home = home.file_name().and_then(|n| n.to_str()) == Some(name) && name != spelled;
+    if !in_k5_home || !text.contains(&from) {
+        return std::borrow::Cow::Borrowed(text);
     }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find(&from) {
+        let after = &rest[i + from.len()..];
+        // `~/.k2` as a whole folder name (never `~/.k2so`).
+        let whole = !after.chars().next().is_some_and(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-');
+        out.push_str(&rest[..i]);
+        out.push_str("~/");
+        out.push_str(if whole { name } else { spelled });
+        rest = after;
+    }
+    out.push_str(rest);
+    std::borrow::Cow::Owned(out)
 }
 
 /// 0.46.3's skill body (the switch off).
@@ -1311,12 +1341,42 @@ fn ticks(xs: &[&str]) -> String {
 mod tests {
     use super::*;
 
+    /// The skill names the folder Zen reads (`zen_root`): `~/.k2/zen` in a
+    /// `.k2` home, `~/.k5/zen` in K5's own; `~/.k2so` and an overridden
+    /// home's folder are never rewritten.
+    #[test]
+    fn the_skill_names_the_home_zen_lives_in() {
+        let home = crate::test_env::TempHome::new();
+        let body = super::generate_k2_zen_skill_for(true);
+        let zen = super::super::zen_root();
+        let dir = zen.parent().and_then(|p| p.file_name()).and_then(|n| n.to_str()).expect("the home folder's name");
+        assert!(body.contains(&format!("~/{dir}/zen/")), "the skill names ~/{dir}/zen/");
+        let other = if dir == crate::paths::K5_HOME_DIR_NAME { crate::paths::HOME_DIR_NAME } else { crate::paths::K5_HOME_DIR_NAME };
+        assert!(!body.contains(&format!("~/{other}/zen")), "the skill names no other home's zen folder");
+        // In K5's own home the text moves; a longer name that starts the same never does.
+        std::fs::create_dir_all(crate::paths::k5_home_in(home.path())).expect("make ~/.k5");
+        let spelled = format!("~/{}", crate::paths::HOME_DIR_NAME);
+        let text = format!("`{spelled}/zen/`, `{spelled}`, {spelled}so");
+        let moved = in_this_home(&text);
+        if crate::paths::k2_home().file_name().and_then(|n| n.to_str()) == Some(crate::paths::K5_HOME_DIR_NAME) {
+            let k5 = format!("~/{}", crate::paths::K5_HOME_DIR_NAME);
+            assert_eq!(moved, format!("`{k5}/zen/`, `{k5}`, {spelled}so"));
+        } else {
+            assert_eq!(moved, text);
+        }
+    }
+
     /// The skill in brand k2's words: these checks quote it as brand k2
     /// writes it, and another brand's build says its own command and
     /// product there (put back here, as whole words only). Brand k2: the
     /// skill itself.
     fn generate_k2_zen_skill_for(access_on: bool) -> String {
-        crate::test_brand::in_k2_words(&super::generate_k2_zen_skill_for(access_on))
+        // And the home folder as brand k2 spells it (`~/.k5` back to
+        // `~/.k2`; `the_skill_names_the_home_zen_lives_in` checks the real one).
+        let body = super::generate_k2_zen_skill_for(access_on);
+        let k5 = format!("~/{}", crate::paths::K5_HOME_DIR_NAME);
+        let k2 = format!("~/{}", crate::paths::HOME_DIR_NAME);
+        crate::test_brand::in_k2_words(&body.replace(&k5, &k2))
     }
 
     /// v14 (0.45.5 agent identity): rows carry `color` and `image`, and the

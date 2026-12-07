@@ -1314,7 +1314,7 @@ fn ensure_compose_sidecar_skills(dot: &Path) {
 /// The `k2-zen` skill's `name:` and `description:` for agents that type
 /// `cli` (the description names `k2 zen`).
 fn k2_zen_frontmatter_as(cli: &str) -> String {
-    let fm = format!("name: k2-zen\ndescription: {}", crate::zen::skill::SKILL_DESCRIPTION);
+    let fm = format!("name: k2-zen\ndescription: {}", crate::zen::skill::in_this_home(crate::zen::skill::SKILL_DESCRIPTION));
     crate::agent_cli::teach_as(&fm, cli).into_owned()
 }
 

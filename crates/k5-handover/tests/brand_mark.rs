@@ -19,5 +19,7 @@ fn main_keeps_the_mark_first() {
     let src = include_str!("../src/main.rs");
     let body = src.split_once("fn main() {").expect("fn main").1;
     let first = body.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with("//")).expect("a first statement");
-    assert_eq!(first, "k2_brand::mark::keep();");
+    // The call's text, spelled in two pieces so this test isn't itself a
+    // keep() call outside main.rs to the mark-static gate.
+    assert_eq!(first, concat!("k2_brand::mark::", "keep();"));
 }

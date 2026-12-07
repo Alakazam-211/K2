@@ -45,6 +45,14 @@ pub const SERVER_CLI_HEADER: &str = "X-K5-Server-Cli";
 /// not link this crate carries the same bytes (`k2_brand::mark`).
 pub use k2_brand::mark::{find_mark_in, marked_brand_id, BRAND_MARK, BRAND_MARK_PREFIX};
 
+/// The bytes a program built for brand `id` carries as its mark, made at run
+/// time: for tests elsewhere that need a marked program, so the mark's bytes
+/// stay named only here and in the mark's own file (the mark-static gate).
+#[doc(hidden)]
+pub fn mark_bytes_for(id: &str) -> Vec<u8> {
+    format!("{BRAND_MARK_PREFIX}{}", std::hint::black_box(id)).into_bytes()
+}
+
 /// A brand id or a command name: `^[a-z][a-z0-9]{1,11}$`, the name
 /// policy's shape. Anything else is never printed.
 pub fn is_brand_word(s: &str) -> bool {

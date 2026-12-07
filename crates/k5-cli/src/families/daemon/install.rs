@@ -1295,7 +1295,7 @@ mod tests {
 
     /// A daemon's bytes carrying `id`'s brand mark (built at run time).
     fn marked(id: &str) -> Vec<u8> {
-        let mut m = format!("{}{}", k2_client::brand::session::BRAND_MARK_PREFIX, std::hint::black_box(id)).into_bytes();
+        let mut m = k2_client::brand::session::mark_bytes_for(id);
         m.resize(32, 0);
         let mut bytes = b"\x7fELF some code ".to_vec();
         bytes.extend_from_slice(&m);

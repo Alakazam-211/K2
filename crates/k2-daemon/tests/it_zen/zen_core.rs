@@ -1696,7 +1696,11 @@ fn a_leftover_folder_without_gardens_is_not_set_up_and_setup_ignores_old_files()
 
 #[test]
 fn t3_2_skill_documents_every_schema_token_and_the_grant_rule() {
-    let body = in_k2_words(&zen::skill::generate_k2_zen_skill());
+    // The home folder as brand k2 spells it (a fresh K5 home's skill says
+    // ~/.k5/zen: zen::skill::in_this_home).
+    let k5 = format!("~/{}", k2_core::paths::K5_HOME_DIR_NAME);
+    let k2 = format!("~/{}", k2_core::paths::HOME_DIR_NAME);
+    let body = in_k2_words(&zen::skill::generate_k2_zen_skill().replace(&k5, &k2));
     let lower = body.to_lowercase();
     for must in ["k2 zen validate", "k2 zen reset", "k2 zen history", "k2 zen doctor", "~/.k2/zen"] {
         assert!(body.contains(must), "skill must mention {must}");

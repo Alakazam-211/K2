@@ -490,6 +490,8 @@ fn expiry_closes_pending_copies_and_logs_it() {
 
 #[test]
 fn the_stamp_message_is_names_only() {
+    // Hints say this build's command and product (brand k2's words when they're k2 and K2).
+    let k = |t: &str| t.replace("k2 vault", &format!("{} vault", k2_core::brand::CLI_NAME)).replace("K2 adds", &format!("{} adds", k2_core::brand::PRODUCT_NAME));
     let item = k2_vault::handoff::HandoffItem {
         name: "STRIPE_KEY".into(),
         as_name: None,
@@ -540,15 +542,15 @@ fn the_stamp_message_is_names_only() {
     rec.expires_at = Some("2026-10-28T13:00:00Z".into());
     let t = stamp_text(&rec, "sales", None, None);
     assert!(
-        t.contains("delivered to you as file, until 2026-10-28T13:00:00Z). Use: file: $K2_SECRETS_DIR/STRIPE_KEY (run k2 vault sync if it isn't there yet), or k2 vault file --secret STRIPE_KEY"),
+        t.contains(&k("delivered to you as file, until 2026-10-28T13:00:00Z). Use: file: $K2_SECRETS_DIR/STRIPE_KEY (run k2 vault sync if it isn't there yet), or k2 vault file --secret STRIPE_KEY")),
         "{t}"
     );
-    assert!(!t.contains("k2 vault fetch"), "{t}");
+    assert!(!t.contains(&k("k2 vault fetch")), "{t}");
     rec.status = "pending".into();
     // 0.46.10: it points at the card K2 put up, never a command to run.
     let t = stamp_text(&rec, "sales", None, None);
     assert!(t.contains(&format!("{} put a card on your Thread for your owner to accept or decline", k2_core::brand::PRODUCT_NAME)), "{t}");
-    assert!(!t.contains("k2 vault incoming"), "{t}");
+    assert!(!t.contains(&k("k2 vault incoming")), "{t}");
 }
 
 #[test]
@@ -695,7 +697,7 @@ fn a_cross_server_key_without_sites_lands_as_a_file_the_agent_reads() {
         assert_eq!(st, 200, "{raw}");
         assert_eq!((j["secret"]["delivery"].as_str(), j["secret"]["ceiling"].as_str()), (Some("file"), Some("env")), "{j}");
         assert!(j["secret"]["expiresAt"].is_string(), "{j}");
-        assert!(j["secret"]["use"].as_str().unwrap_or("").contains(&format!("k2 vault file --secret {name}")), "{j}");
+        assert!(j["secret"]["use"].as_str().unwrap_or("").contains(&format!("{} vault file --secret {name}", k2_core::brand::CLI_NAME)), "{j}");
         assert!(!raw.contains(&enroll));
 
         let me = agent(&ops);
@@ -897,6 +899,8 @@ fn a_widget_origin_never_answers_a_persons_card() {
 /// Another workspace and anything above the accepted ceiling stay refused.
 #[test]
 fn an_accepted_cli_code_is_usable_and_every_answer_says_how() {
+    // Hints say this build's command and product (brand k2's words when they're k2 and K2).
+    let k = |t: &str| t.replace("k2 vault", &format!("{} vault", k2_core::brand::CLI_NAME)).replace("K2 adds", &format!("{} adds", k2_core::brand::PRODUCT_NAME));
     with_temp_home(|| {
         let _db = k2_core::db::scoped_for_test();
         let v = crate::vault::ensure_test_vault();
@@ -954,8 +958,8 @@ fn an_accepted_cli_code_is_usable_and_every_answer_says_how() {
         let (st, j, raw) = call(&v, DECIDE, &owner(), json!({ "id": id, "action": "accept" }));
         assert_eq!(st, 200, "{raw}");
         let used = j["secret"]["use"].as_str().unwrap_or("");
-        assert!(used.starts_with("file: $K2_SECRETS_DIR/PAIR_CODE (run k2 vault sync"), "{j}");
-        assert!(!used.contains("k2 vault fetch"), "{j}");
+        assert!(used.starts_with(&k("file: $K2_SECRETS_DIR/PAIR_CODE (run k2 vault sync")), "{j}");
+        assert!(!used.contains(&k("k2 vault fetch")), "{j}");
 
         // C: k2 vault show says how, and what the accept lets it take.
         let r = crate::vault_routes::handle_on(&v, crate::vault_routes::SHOW, Ok(me.clone()), b"", &HashMap::from([("name".to_string(), "PAIR_CODE".to_string())]), "test", None);

@@ -461,6 +461,8 @@ fn the_senders_ttl_is_carried_to_the_pending_card_and_the_copy() {
 
 #[test]
 fn landing_delivery_rule_table() {
+    // Hints say this build's command and product (brand k2's words when they're k2 and K2).
+    let k = |t: &str| t.replace("k2 vault", &format!("{} vault", k2_brand::CLI_NAME)).replace("K2 adds", &format!("{} adds", k2_brand::PRODUCT_NAME));
     let mk = |kind: &str, d: &str, c: &str, sites: bool| HandoffItem {
         name: "X".into(),
         as_name: None,
@@ -488,9 +490,9 @@ fn landing_delivery_rule_table() {
     ] {
         assert_eq!(mk(kind, d, c, sites).landing_delivery(), want, "{kind} {d}/{c} sites={sites}");
     }
-    assert!(use_hint(D::File, "X").contains("k2 vault file --secret X"));
-    assert!(use_hint(D::Fetch, "X").contains("k2 vault fetch --secret X"));
-    assert!(use_hint(D::Env, "X").contains("k2 vault env-file --secret X"));
+    assert!(use_hint(D::File, "X").contains(&k("k2 vault file --secret X")));
+    assert!(use_hint(D::Fetch, "X").contains(&k("k2 vault fetch --secret X")));
+    assert!(use_hint(D::Env, "X").contains(&k("k2 vault env-file --secret X")));
 }
 
 #[test]
@@ -1314,16 +1316,18 @@ fn a_shaped_send_lands_with_no_sites_and_no_header_template() {
 
 #[test]
 fn use_hints_follow_the_delivery_the_copy_has() {
+    // Hints say this build's command and product (brand k2's words when they're k2 and K2).
+    let k = |t: &str| t.replace("k2 vault", &format!("{} vault", k2_brand::CLI_NAME)).replace("K2 adds", &format!("{} adds", k2_brand::PRODUCT_NAME));
     use Delivery as D;
     let f = use_hint_for(D::File, "PAIR_CODE", false);
-    assert!(f.starts_with("file: $K2_SECRETS_DIR/PAIR_CODE (run k2 vault sync"), "{f}");
-    assert!(!f.contains("k2 vault fetch"), "{f}");
+    assert!(f.starts_with(&k("file: $K2_SECRETS_DIR/PAIR_CODE (run k2 vault sync")), "{f}");
+    assert!(!f.contains(&k("k2 vault fetch")), "{f}");
     let e = use_hint_for(D::Env, "pair-code", false);
     assert!(e.starts_with("env: $PAIR_CODE in new sessions"), "{e}");
-    assert!(e.contains("k2 vault env-file --secret pair-code"), "{e}");
+    assert!(e.contains(&k("k2 vault env-file --secret pair-code")), "{e}");
     let n = use_hint_for(D::Fetch, "PAIR_CODE", false);
-    assert!(!n.contains("k2 vault fetch"), "fetch only for an HTTP key with sites: {n}");
-    assert!(use_hint_for(D::Fetch, "STRIPE_KEY", true).starts_with("k2 vault fetch --secret STRIPE_KEY"));
+    assert!(!n.contains(&k("k2 vault fetch")), "fetch only for an HTTP key with sites: {n}");
+    assert!(use_hint_for(D::Fetch, "STRIPE_KEY", true).starts_with(&k("k2 vault fetch --secret STRIPE_KEY")));
 }
 
 /// An agent's send: the copy is never wider than what the agent itself has

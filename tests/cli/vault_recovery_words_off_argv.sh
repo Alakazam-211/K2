@@ -122,7 +122,7 @@ def handle(conn):
     if route == "status":
         out = {"open": True, "recovery": "confirmed"}
     elif route == "confirm/start":
-        out = {"methods": ["vault-password"], "expiresIn": 60}
+        out = {"methods": ["owner-login-password"], "login": "owner", "expiresIn": 60}
     elif route == "confirm/finish":
         out = {"token": token, "expiresIn": 60}
     elif route in ("recovery/show-once", "recovery/rotate"):

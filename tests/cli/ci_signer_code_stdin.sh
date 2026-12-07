@@ -105,7 +105,7 @@ def vault_handle(conn):
     route = parts[1].split("?")[0].rsplit("/cli/vault/", 1)[-1] if len(parts) > 1 else ""
     log("vault", route, rest.decode("utf-8", "replace"))
     if route == "confirm/start":
-        out = {"methods": ["vault-password"], "expiresIn": 60}
+        out = {"methods": ["owner-login-password"], "login": "owner", "expiresIn": 60}
     elif route == "confirm/finish":
         out = {"token": token, "expiresIn": 60}
     else:

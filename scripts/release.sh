@@ -1597,10 +1597,6 @@ fi
 # signing Contents/MacOS/k2 (the bundle's main executable) refuses unsigned
 # code beside it ("code object is not signed at all ... k5-cli").
 k2_k5_cli_sign "target/release/bundle/macos/${K2RN_APP}" "$SIGNING_IDENTITY" || exit 1
-codesign --force --options runtime --timestamp \
-    --entitlements "$ENTITLEMENTS" \
-    --sign "$SIGNING_IDENTITY" \
-    "target/release/bundle/macos/${K2RN_APP}/Contents/MacOS/k2"
 # Nested K2 Daemon.app: its own, smaller entitlements (K2 vault KV6/VS14).
 DAEMON_ENTITLEMENTS="${PROJECT_DIR}/src-tauri/entitlements-daemon.plist"
 [ -f "$DAEMON_ENTITLEMENTS" ] || { echo "  FATAL: daemon entitlements not found at $DAEMON_ENTITLEMENTS" >&2; exit 1; }
@@ -1632,6 +1628,13 @@ else
     echo "  WARNING: frpc sidecar not found at $FRPC_BIN — K2 Connect host" >&2
     echo "  setup will require a manual frpc install. Did fetch-frpc.sh run?" >&2
 fi
+# The main program after every program beside it, then the bundle (the
+# Intel leg's k2_mac_sign_app signs in the same order; its x86_64 sidecars
+# come out of the cross build unsigned, so main-first fails there).
+codesign --force --options runtime --timestamp \
+    --entitlements "$ENTITLEMENTS" \
+    --sign "$SIGNING_IDENTITY" \
+    "target/release/bundle/macos/${K2RN_APP}/Contents/MacOS/k2" || exit 1
 codesign --force --options runtime --timestamp \
     --entitlements "$ENTITLEMENTS" \
     --sign "$SIGNING_IDENTITY" \

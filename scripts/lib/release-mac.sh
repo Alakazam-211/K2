@@ -30,14 +30,12 @@ k2_intel_app() { printf '%s/bundle/macos/%s' "$(k2_intel_out)" "$K2RN_APP"; }
 k2_mac_sign_app() {
     local app="$1" identity="$2" ent="$3" dent="$4" frpc
     k2_k5_cli_sign "$app" "$identity" || return 1
-    codesign --force --options runtime --timestamp \
-        --entitlements "$ent" \
-        --sign "$identity" \
-        "$app/Contents/MacOS/k2" || return 1
     # Nested <product> Daemon.app: its own, smaller entitlements (vault KV6/VS14).
     k2_daemon_helper_sign "$app" "$identity" "$dent" || return 1
     # Nested <product> Screen.app (remote desktop): hardened runtime, no entitlements.
     k2_screen_helper_sign "$app" "$identity" || return 1
+    # K5 Handover.app rides only in K5's bundle (as Step 3 signs it).
+    if k5_handover_wanted; then k5_handover_sign "$app" "$identity" || return 1; fi
     codesign --force --options runtime --timestamp \
         --entitlements "$ent" \
         --sign "$identity" \
@@ -61,6 +59,15 @@ k2_mac_sign_app() {
         echo "  WARNING: frpc sidecar not found at $frpc — K2 Connect host" >&2
         echo "  setup will require a manual frpc install. Did fetch-frpc.sh run?" >&2
     fi
+    # The main program after every program beside it: codesign checks the
+    # bundle's nested code when it signs the main executable, and the
+    # x86_64 sidecars come out of the cross build unsigned (an arm64 link
+    # ad-hoc signs them, so Step 3's order works there; the 0.47.0 dry run's
+    # Intel leg failed "code object is not signed at all ... k2-node").
+    codesign --force --options runtime --timestamp \
+        --entitlements "$ent" \
+        --sign "$identity" \
+        "$app/Contents/MacOS/k2" || return 1
     codesign --force --options runtime --timestamp \
         --entitlements "$ent" \
         --sign "$identity" \

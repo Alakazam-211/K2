@@ -721,10 +721,10 @@ mod tests {
             assert!(!is_legacy(&new), "a service with no entry is not legacy");
             assert_eq!(legacy_ids(), vec![old.clone()]);
             let n = legacy_env_notice("shop");
-            let cli = k2_core::brand::CLI_NAME;
-            assert!(n.contains(&format!("{cli} publish env shop clean")) && n.contains(&format!("{cli} app clean-mode shop on")), "{n}");
+            let cmd = k2_core::brand::CLI_NAME;
+            assert!(n.contains(&format!("{cmd} publish env shop clean")) && n.contains(&format!("{cmd} app clean-mode shop on")), "{n}");
             // No end is set (Rosson 2026-10-26): the notice names no release.
-            assert!(!n.contains("0.46.4") && n.contains("nothing ends that") && n.contains(&format!("{cli} study app-move")), "{n}");
+            assert!(!n.contains("0.46.4") && n.contains("nothing ends that") && n.contains(&format!("{cmd} study app-move")), "{n}");
             set(&old, Some("clean"), None).expect("clean");
             assert!(!is_legacy(&old));
             assert!(legacy_ids().is_empty());

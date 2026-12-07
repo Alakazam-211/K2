@@ -539,13 +539,13 @@ fn create_major_choice_and_refusals() {
     match ops::create_database_on(&ops, &secrets, &pb, 1, None, None, Some(17)) {
         Err(OpsError::Refused(code, hint)) => {
             assert_eq!(code, "cluster_refused");
-            let cli = k2_core::brand::CLI_NAME;
+            let cmd = k2_core::brand::CLI_NAME;
             for want in [
                 "17/main".to_string(),
                 "port 5433".to_string(),
                 "recorded foreign".to_string(),
-                format!("{cli} db clusters"),
-                format!("{cli} db cluster create 17 --name"),
+                format!("{cmd} db clusters"),
+                format!("{cmd} db cluster create 17 --name"),
                 "no command to take this cluster over".to_string(),
             ] {
                 assert!(hint.contains(&want), "missing {want:?}: {hint}");

@@ -1270,9 +1270,9 @@ mod tests {
         let warning = v["warning"].as_str().expect("warning");
         assert!(warning.contains("no live certificate for mail.new.test"), "{warning}");
         assert!(warning.contains("stays old-1"), "{warning}");
-        let cli = k2_core::brand::CLI_NAME;
-        assert!(warning.contains(&format!("{cli} domain name add mail.new.test --role mail")), "{warning}");
-        assert!(warning.contains(&format!("{cli} cert issue mail.new.test")), "{warning}");
+        let cmd = k2_core::brand::CLI_NAME;
+        assert!(warning.contains(&format!("{cmd} domain name add mail.new.test --role mail")), "{warning}");
+        assert!(warning.contains(&format!("{cmd} cert issue mail.new.test")), "{warning}");
 
         // The old name renews meanwhile: its old certificate is still the
         // default, so it stays until the default has somewhere to go.

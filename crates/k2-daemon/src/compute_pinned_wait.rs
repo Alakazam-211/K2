@@ -194,9 +194,9 @@ mod tests {
         assert_eq!(
             note_text("abcd1234ffff", "mini-1", 960, Some("linux-4")),
             format!(
-                "[compute] job abcd1234 is pinned to mini-1 and has waited 16m00s there; linux-4 could start it now. {cli} compute move abcd1234 --auto lets {product} place it on the first node that can start it; next time, leave the node off and {product} picks one. {cli} compute get abcd1234",
-                cli = k2_core::brand::CLI_NAME,
-                product = k2_core::brand::PRODUCT_NAME,
+                "[compute] job abcd1234 is pinned to mini-1 and has waited 16m00s there; linux-4 could start it now. {c} compute move abcd1234 --auto lets {p} place it on the first node that can start it; next time, leave the node off and {p} picks one. {c} compute get abcd1234",
+                c = k2_core::brand::CLI_NAME,
+                p = k2_core::brand::PRODUCT_NAME,
             )
         );
         assert!(note_text("abcd1234ffff", "mini-1", 960, None)

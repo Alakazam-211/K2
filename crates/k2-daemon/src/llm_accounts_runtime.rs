@@ -3036,10 +3036,10 @@ mod tests {
     #[test]
     fn an_outside_sign_in_is_told_once_with_keep_and_remove() {
         let (title, body) = adopted_notice(&adopted(true, "live")).expect("a new token is told about");
-        let product = k2_core::brand::PRODUCT_NAME;
-        assert_eq!(title, format!("Claude sign-in made outside {product}, saved as \"c@example.test\""));
+        let prod = k2_core::brand::PRODUCT_NAME;
+        assert_eq!(title, format!("Claude sign-in made outside {prod}, saved as \"c@example.test\""));
         assert!(
-            body.starts_with(&format!("Someone signed in to Claude as c@example.test outside {product}. {product} saved it as a new token \"c@example.test\".")),
+            body.starts_with(&format!("Someone signed in to Claude as c@example.test outside {prod}. {prod} saved it as a new token \"c@example.test\".")),
             "{body}"
         );
         assert!(body.contains("\"Default\" was left as it was"), "{body}");

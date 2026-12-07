@@ -3706,6 +3706,16 @@ F	tunnel switch --help	178
 F	tunnel switch -h	178
 F	update --help	179
 F	update -h	179
+F	usage antigravity --help	180
+F	usage antigravity -h	180
+F	usage antigravity limits --help	180
+F	usage antigravity limits -h	180
+F	usage antigravity off --help	180
+F	usage antigravity off -h	180
+F	usage antigravity on --help	180
+F	usage antigravity on -h	180
+F	usage antigravity tokens --help	180
+F	usage antigravity tokens -h	180
 F	usage help	180
 F	usage limits --help	180
 F	usage limits -h	180

@@ -299,6 +299,9 @@ else
     step "the bite: xy with no_bash = false carries the shell CLI in k5, the root helper and the daemon, and the check finds each"
     BITE_BRAND="$W/xy-bash"
     mkdir -p "$BITE_BRAND"
+    # The whole brand folder (its [look] icons are read at build time since
+    # the brand icons, 1c92cbbf6e / 31f3a6d9c8), then the flipped brand file.
+    cp -R brand/xy/. "$BITE_BRAND/"
     sed 's/^no_bash = true$/no_bash = false/' brand/xy/brand.toml > "$BITE_BRAND/brand.toml"
     grep -qx 'no_bash = false' "$BITE_BRAND/brand.toml" || { echo "xy build: brand/xy has no 'no_bash = true' line to flip" >&2; exit 1; }
     # Each program and what the check must name in it: <program>|<finding>.

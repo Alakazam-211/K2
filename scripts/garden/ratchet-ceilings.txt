@@ -11,6 +11,7 @@
 # ProjectsSection.tsx +32, K2's ruling: hover tips (2e6fee429e, 43fb3695bf, d762e427d5, deb079c91f) and the K5 Admin Agent row (6360c87f80); split in 0.47.1.
 # vault.rs +476, K2's ruling: crash-safe box key change (e5d339be5d), one key change at a time (a35ad0bfee), the K5 receiver's audit read and re-key (81c878e857, 03b2644d34, 02d65aa640), keychain narrowing (2d7cdd0d0f); split in 0.47.1.
 # transport/client.rs +121, K2's ruling: the admin-agent lane's k5 study /boot-status ask (63bcf28957) and the brand lane's test lines; split in 0.47.1.
+# transport/client.rs +2 more, K2's ruling 12-07: 1d968836af's test pins the admin-agent TCP lines from 684bffec83; split in 0.47.1.
 # TabBar.tsx +10, K2's ruling: hover tips (2e6fee429e, 3736472988, 574f485471, 454d0f5972); split in 0.47.1.
 # mount.ts +3, K2's ruling: hover tips (f1f34b4fac); split in 0.47.1.
 # FileViewerPane.tsx +9, K2's ruling: hover tips (2e6fee429e, 78e44b912b); split in 0.47.1.
@@ -45,7 +46,7 @@
 4017 crates/k2-daemon/src/daemon_main.rs
 4012 crates/k2-core/src/app_settings.rs
 # The k5 transport core, split after 0.46.17: under the limit, kept shrink-only.
-3518 crates/k5-cli/src/transport/client.rs keep
+3520 crates/k5-cli/src/transport/client.rs keep
 # The file editors (build-editors.md): under the limit, but every editors
 # phase touches them, so they only shrink from here. New editor code goes in
 # lib/editor/ or components/Editor/.

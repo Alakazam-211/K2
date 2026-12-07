@@ -495,20 +495,22 @@ pub fn use_hint(d: Delivery, name: &str) -> String {
 /// spawn copy in `$K2_SECRETS_DIR` and `k2 vault sync`; env names the
 /// variable and the forms that work in a running session.
 pub fn use_hint_for(d: Delivery, name: &str, has_sites: bool) -> String {
+    // The brand's command and product (k2 and K2 in brand k2, byte for byte).
+    let (c, p) = (k2_brand::CLI_NAME, k2_brand::PRODUCT_NAME);
     match d {
-        Delivery::Fetch | Delivery::Proxy if has_sites => format!("k2 vault fetch --secret {name} <url> (K2 adds it to the request)"),
+        Delivery::Fetch | Delivery::Proxy if has_sites => format!("{c} vault fetch --secret {name} <url> ({p} adds it to the request)"),
         Delivery::Fetch | Delivery::Proxy => format!(
-            "nothing yet: it has no sites, so fetch can't send it anywhere; for a tool that reads it, it must be delivered as a file (k2 vault delivery {name} file)"
+            "nothing yet: it has no sites, so fetch can't send it anywhere; for a tool that reads it, it must be delivered as a file ({c} vault delivery {name} file)"
         ),
         Delivery::Agent => "ssh and git sign with it on $SSH_AUTH_SOCK (it is never shown)".to_string(),
         Delivery::File => format!(
-            "file: $K2_SECRETS_DIR/{name} (run k2 vault sync if it isn't there yet), or k2 vault file --secret {name} for a short-lived 0600 copy; pass the file, never the value (some-tool --code - < \"$K2_SECRETS_DIR/{name}\")"
+            "file: $K2_SECRETS_DIR/{name} (run {c} vault sync if it isn't there yet), or {c} vault file --secret {name} for a short-lived 0600 copy; pass the file, never the value (some-tool --code - < \"$K2_SECRETS_DIR/{name}\")"
         ),
         Delivery::Env => format!(
-            "env: ${} in new sessions; in this one, k2 vault env-file --secret {name} (docker/podman --env-file) or k2 vault file --secret {name} (a short-lived 0600 file)",
+            "env: ${} in new sessions; in this one, {c} vault env-file --secret {name} (docker/podman --env-file) or {c} vault file --secret {name} (a short-lived 0600 file)",
             crate::delivery::default_env_name(name)
         ),
-        Delivery::Api => format!("k2 vault get {name}"),
+        Delivery::Api => format!("{c} vault get {name}"),
         Delivery::None => "it isn't delivered to agents; ask your owner".to_string(),
     }
 }

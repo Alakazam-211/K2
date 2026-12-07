@@ -531,9 +531,10 @@ fn the_stamp_message_is_names_only() {
     // An HTTP key with sites: fetch.
     rec.item.hosts = vec!["https://api.stripe.com".into()];
     let t = stamp_text(&rec, "sales", Some("k2v://ws/ops/STRIPE_KEY"), None);
+    // The "[k2 vault]" tag is fixed; the Use hint is the brand's.
     assert_eq!(
         t,
-        "[k2 vault] sales sent STRIPE_KEY → your vault (k2v://ws/ops/STRIPE_KEY, delivered to you as fetch). Use: k2 vault fetch --secret STRIPE_KEY <url> (K2 adds it to the request). Note: \"for the refund job\""
+        format!("[k2 vault] {}", k("sales sent STRIPE_KEY → your vault (k2v://ws/ops/STRIPE_KEY, delivered to you as fetch). Use: k2 vault fetch --secret STRIPE_KEY <url> (K2 adds it to the request). Note: \"for the refund job\""))
     );
     // 2026-10-28: the "Use:" line follows the copy's real delivery (a file
     // copy was told to use k2 vault fetch), and names its --ttl end.

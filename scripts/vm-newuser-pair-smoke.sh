@@ -14,6 +14,19 @@
 #
 # Usage:
 #   scripts/vm-newuser-pair-smoke.sh <dmg-path> [version-label]
+#   scripts/vm-newuser-pair-smoke.sh --guest-env <dmg-path> [version-label]
+#       print the guest's environment (the names below) and stop: no VM
+#       (tests/packaging/vm-newuser-pair-brand.sh).
+#
+# The brand: K2_BRAND_DIR (else brand/k2), read through
+# scripts/lib/release-names.sh (k2rn_load) and scripts/brand-values.mjs,
+# as release.sh reads it. The guest gets the brand's names (the DMG's
+# volume, the app, the daemon's helper app, the bundle id, the launchd
+# label, the command's name) and the home a fresh install makes:
+#   - brand k2: ~/.k2, with the ~/.k2so link (the K2SO-era names);
+#   - brand k5 (the takeover on: K5's home move): ~/.k5, with ~/.k2 a link
+#     to it (k2_client::home_move fresh_init), and no ~/.k2so;
+#   - any other brand: its [machine] home, no link, no ~/.k2so.
 #
 # Example:
 #   scripts/vm-newuser-pair-smoke.sh target/release/bundle/dmg/K2_0.40.54_aarch64.dmg 0.40.54
@@ -45,6 +58,11 @@ if [ "${K2_SKIP_VM_PAIRING_SMOKE:-}" = "1" ]; then
   exit 0
 fi
 
+PRINT_GUEST_ENV=0
+if [ "${1:-}" = "--guest-env" ]; then
+  PRINT_GUEST_ENV=1
+  shift
+fi
 DMG_PATH="${1:-}"
 LABEL="${2:-}"
 if [ -z "$DMG_PATH" ]; then
@@ -57,9 +75,106 @@ if [ ! -f "$DMG_PATH" ]; then
 fi
 DMG_PATH="$(cd "$(dirname "$DMG_PATH")" && pwd)/$(basename "$DMG_PATH")"
 DMG_NAME="$(basename "$DMG_PATH")"
+
+# --- the brand's names (release.sh's reader) ---
+# release.sh exports the brand it loaded (K2RN_BRAND_ID): the smoke must
+# test that one, not brand k2 because K2_BRAND_DIR didn't reach it.
+RELEASE_BRAND_ID="${K2RN_BRAND_ID:-}"
+# shellcheck source=scripts/lib/release-names.sh
+source "$PROJECT_DIR/scripts/lib/release-names.sh"
+k2rn_load "$PROJECT_DIR" "${LABEL:-0.0.0}" || exit 1
+if [ -n "$RELEASE_BRAND_ID" ] && [ "$RELEASE_BRAND_ID" != "$K2RN_BRAND_ID" ]; then
+  echo "FATAL: the smoke read brand $K2RN_BRAND_ID ($K2RN_BRAND_DIR), the release is brand $RELEASE_BRAND_ID: set K2_BRAND_DIR" >&2
+  exit 1
+fi
+case "$DMG_NAME" in
+  "${K2RN_STEM}_"*) ;;
+  *)
+    echo "FATAL: $DMG_NAME is not brand ${K2RN_BRAND_ID}'s disk image (${K2RN_STEM}_<version>_<arch>.dmg); K2_BRAND_DIR names the brand ($K2RN_BRAND_DIR)" >&2
+    exit 1 ;;
+esac
+# What brand-values prints that release-names doesn't keep: the daemon's
+# launchd label and the [machine] home. Read as data, never evaluated.
+BRAND_VALUES="$(cd "$PROJECT_DIR" && K2_BRAND_DIR="$K2RN_BRAND_DIR" bun scripts/brand-values.mjs shell)" || {
+  echo "FATAL: the brand in $K2RN_BRAND_DIR can't be read (scripts/brand-values.mjs shell)" >&2
+  exit 1
+}
+brand_value() {
+  printf '%s\n' "$BRAND_VALUES" | sed -n "s/^$1='\([^']*\)'\$/\1/p" | head -1
+}
+VM_LAUNCHD_DAEMON="$(brand_value BRAND_LAUNCHD_DAEMON)"
+VM_MACHINE_HOME="$(brand_value BRAND_HOME)"
+if [ -z "$VM_LAUNCHD_DAEMON" ] || [ -z "$VM_MACHINE_HOME" ]; then
+  echo "FATAL: brand $K2RN_BRAND_ID ($K2RN_BRAND_DIR) has no BRAND_LAUNCHD_DAEMON or BRAND_HOME (scripts/brand-values.mjs shell)" >&2
+  exit 1
+fi
+# The takeover (K5's home move, k2_brand::bridge::RECEIVE): brand k5 with
+# [install] takeover = true. Only that build makes ~/.k5 on a fresh machine.
+VM_TAKEOVER=0
+BRAND_TOML="$K2RN_BRAND_DIR/brand.toml"
+case "$BRAND_TOML" in /*) ;; *) BRAND_TOML="$PROJECT_DIR/$BRAND_TOML" ;; esac
+if [ ! -f "$BRAND_TOML" ]; then
+  echo "FATAL: no brand file at $BRAND_TOML" >&2
+  exit 1
+fi
+if [ "$K2RN_BRAND_ID" = k5 ] && awk '
+    /^[[:space:]]*\[/ { sec = $0; gsub(/[[:space:]]/, "", sec); next }
+    sec == "[install]" && /^[[:space:]]*takeover[[:space:]]*=[[:space:]]*true([[:space:]]|#|$)/ { found = 1 }
+    END { exit found ? 0 : 1 }' "$BRAND_TOML"; then
+  VM_TAKEOVER=1
+fi
+# The K2SO-era names (k2_brand ids::K2SO_LEGACY: the dev.k2 id prefix).
+VM_LEGACY=0
+case "$K2RN_BUNDLE_ID" in dev.k2.*) VM_LEGACY=1 ;; esac
+if [ "$VM_TAKEOVER" = 1 ]; then
+  # k2_client::paths::K5_HOME_DIR_NAME; the old name links to it.
+  VM_HOME=".k5"
+  VM_HOME_LINK="$VM_MACHINE_HOME"
+  VM_HOME_ABSENT=".k2so"
+elif [ "$VM_LEGACY" = 1 ]; then
+  VM_HOME="$VM_MACHINE_HOME"
+  VM_HOME_LINK=".k2so"
+  VM_HOME_ABSENT=""
+else
+  VM_HOME="$VM_MACHINE_HOME"
+  VM_HOME_LINK=""
+  VM_HOME_ABSENT=".k2so"
+fi
+# The DMG's volume is the product (tauri's productName): /Volumes/K5.
+VM_VOLUME="$K2RN_PRODUCT"
+
 if [ -z "$LABEL" ]; then
   # K2_0.40.54_aarch64.dmg → 0.40.54 ; K2_0.40.54-test_aarch64.dmg → 0.40.54-test
-  LABEL="$(echo "$DMG_NAME" | sed -E 's/^K2_//; s/_aarch64\.dmg$//; s/\.dmg$//')"
+  LABEL="$(echo "$DMG_NAME" | sed -E "s/^${K2RN_STEM}_//; s/_aarch64\\.dmg\$//; s/\\.dmg\$//")"
+fi
+
+# The guest's environment, single-quoted into the remote command. None of
+# these is a secret (the SSH password stays with sshpass, as before); a
+# value holding a quote or a backslash is refused, never escaped.
+GUEST_ENV=""
+for kv in \
+  "K2_LABEL=$LABEL" \
+  "K2_DMG_NAME=$DMG_NAME" \
+  "K2_VM_BRAND=$K2RN_BRAND_ID" \
+  "K2_VM_VOLUME=$VM_VOLUME" \
+  "K2_VM_APP=$K2RN_APP" \
+  "K2_VM_DAEMON_APP=$K2RN_DAEMON_APP" \
+  "K2_VM_BUNDLE_ID=$K2RN_BUNDLE_ID" \
+  "K2_VM_LAUNCHD_DAEMON=$VM_LAUNCHD_DAEMON" \
+  "K2_VM_CLI=$K2RN_CLI" \
+  "K2_VM_HOME=$VM_HOME" \
+  "K2_VM_HOME_LINK=$VM_HOME_LINK" \
+  "K2_VM_HOME_ABSENT=$VM_HOME_ABSENT" \
+  "K2_VM_K2SO_LEGACY=$VM_LEGACY"
+do
+  case "$kv" in
+    *\'*|*\\*) echo "FATAL: a quote in the guest's value ${kv%%=*}: $kv" >&2; exit 1 ;;
+  esac
+  GUEST_ENV="${GUEST_ENV:+$GUEST_ENV }${kv%%=*}='${kv#*=}'"
+done
+if [ "$PRINT_GUEST_ENV" = 1 ]; then
+  printf '%s\n' "$GUEST_ENV"
+  exit 0
 fi
 
 if [ ! -f "$GUEST_SCRIPT" ]; then
@@ -271,8 +386,11 @@ fi
 rm -f "$SSH_ERR_LOG"
 
 # Clean slate on guest
-ssh_retry 'rm -rf ~/k2-gk-testdata ~/.k2 ~/.k2so 2>/dev/null; mkdir -p ~/k2-gk-testdata; true'
-ssh_retry 'test ! -e /Applications/K2.app || (sudo -n rm -rf /Applications/K2.app 2>/dev/null; rm -rf /Applications/K2.app 2>/dev/null); true'
+CLEAN_HOMES='~/.k2 ~/.k2so'
+[ "$VM_HOME" = .k2 ] || [ "$VM_HOME" = .k2so ] || CLEAN_HOMES="$CLEAN_HOMES ~/$VM_HOME"
+ssh_retry "rm -rf ~/k2-gk-testdata $CLEAN_HOMES 2>/dev/null; mkdir -p ~/k2-gk-testdata; true"
+GUEST_APP="'/Applications/$K2RN_APP'"
+ssh_retry "test ! -e $GUEST_APP || (sudo -n rm -rf $GUEST_APP 2>/dev/null; rm -rf $GUEST_APP 2>/dev/null); true"
 
 echo "  copying DMG + guest script (via ssh, not scp) ..."
 put_guest "$GUEST_SCRIPT" '$HOME/k2-gk-testdata'
@@ -281,7 +399,7 @@ put_guest "$DMG_PATH" '$HOME/k2-gk-testdata'
 echo "  running guest pairing assertions ..."
 set +e
 ssh_retry "chmod +x ~/k2-gk-testdata/vm-newuser-pair-guest.sh; \
-  export K2_LABEL='$LABEL' K2_DMG_NAME='$DMG_NAME' K2_TEST_DIR=\$HOME/k2-gk-testdata; \
+  export $GUEST_ENV K2_TEST_DIR=\$HOME/k2-gk-testdata; \
   bash ~/k2-gk-testdata/vm-newuser-pair-guest.sh; echo GUEST_EXIT=\$?" \
   2>&1 | tee "$HOST_REPORT"
 GUEST_RC=0

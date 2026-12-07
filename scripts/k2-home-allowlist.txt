@@ -17,7 +17,8 @@ cli/k2 :: K2_HOME="${HOME}/.k2so"
 cli/src/prelude.sh :: K2_HOME="${HOME}/.k2so"
 
 # Clean-VM pairing smoke: deliberately asserts the ~/.k2so → ~/.k2
-# compat symlink still works (0.40.33/34 regression class). Not app code.
+# compat symlink still works (0.40.33/34 regression class), and that brand
+# k5's fresh install makes none (~/.k5, ~/.k2 a link to it). Not app code.
 scripts/vm-newuser-pair-guest.sh :: *
 scripts/vm-newuser-pair-smoke.sh :: *
 # Owner-only permission sweep (0.45.1): a REAL legacy ~/.k2so dir from a

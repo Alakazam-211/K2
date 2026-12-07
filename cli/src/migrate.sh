@@ -1043,7 +1043,7 @@ print("ok"); print(""); print(len(l)); print(", ".join(l)); print(m if isinstanc
             fi
             # Who you are first (Username and your sign-in password), then
             # the new vault password: the order of the form in the app.
-            local p1="" p2="" own="" own2="" name="" pb="" code="" minw=""
+            local p1="" p2="" own="" own2="" login="" pb="" code="" minw=""
             if [ -n "$frules" ]; then
                 minw=" ($frules)"
             elif [ -n "$fmin" ]; then
@@ -1052,8 +1052,8 @@ print("ok"); print(""); print(len(l)); print(", ".join(l)); print(m if isinstanc
             if [ "$fmode" = "ok" ] && [ "$fcount" = "0" ]; then
                 echo "No one owns this server yet. The username and password below make you its Owner. You'll use them to sign in." >&2
                 printf '%s' 'Username: ' >&2
-                IFS= read -r name || name=""
-                [ -n "$name" ] || { echo "usage: choose a username" >&2; exit 2; }
+                IFS= read -r login || login=""
+                [ -n "$login" ] || { echo "usage: choose a username" >&2; exit 2; }
                 _k2_read_hidden own "Your sign-in password$minw: "
                 _k2_read_hidden own2 'Your sign-in password, again: '
                 if [ -z "$own" ] || [ "$own" != "$own2" ]; then
@@ -1066,9 +1066,9 @@ print("ok"); print(""); print(len(l)); print(", ".join(l)); print(m if isinstanc
                 _k2_read_hidden own "Your sign-in password for $flogins: "
             elif [ "$fmode" = "ok" ]; then
                 printf '%s' "Which Owner login is yours ($flogins): " >&2
-                IFS= read -r name || name=""
-                [ -n "$name" ] || { echo "usage: name your Owner login" >&2; exit 2; }
-                _k2_read_hidden own "Your sign-in password for $name: "
+                IFS= read -r login || login=""
+                [ -n "$login" ] || { echo "usage: name your Owner login" >&2; exit 2; }
+                _k2_read_hidden own "Your sign-in password for $login: "
             else
                 _k2_read_hidden own "Your sign-in password (your Owner login's): "
             fi
@@ -1078,9 +1078,9 @@ print("ok"); print(""); print(len(l)); print(", ".join(l)); print(m if isinstanc
             [ -n "$p1" ] && [ "$p1" = "$p2" ] || { p1=""; p2=""; own=""; echo "usage: the two entries don't match" >&2; exit 2; }
             p2=""
             while :; do
-                pb="$(printf '%s\0%s' "$p1" "$own" | python3 -c 'import json,sys; a=sys.stdin.read().split("\0",1); o={"password":a[0],"ownerPassword":a[1]}; n=sys.argv[1]
+                pb="$(printf '%s\0%s\0%s' "$p1" "$own" "$login" | python3 -c 'import json,sys; a=sys.stdin.read().split("\0",2); o={"password":a[0],"ownerPassword":a[1]}; n=a[2]
 if n: o["ownerLogin"]=n
-print(json.dumps(o))' "$name")"
+print(json.dumps(o))')"
                 _vault_sock_call POST confirm-password/set "$pb"
                 pb=""
                 [ "$_SC_STATUS" = "200" ] && break
@@ -1088,12 +1088,12 @@ print(json.dumps(o))' "$name")"
 e=json.load(sys.stdin).get("error") or {}
 print(e.get("code","") if isinstance(e,dict) else "")' 2>/dev/null || true)"
                 # An older daemon (no setupForm): it says what it needs.
-                if [ "$_SC_STATUS" = "400" ] && [ -z "$name" ] && [ "$code" = "owner_login_needed" ]; then
+                if [ "$_SC_STATUS" = "400" ] && [ -z "$login" ] && [ "$code" = "owner_login_needed" ]; then
                     echo "No one owns this server yet. The username and password below make you its Owner. You'll use them to sign in." >&2
                     printf '%s' 'Username: ' >&2
-                    IFS= read -r name || name=""
+                    IFS= read -r login || login=""
                     _k2_read_hidden own2 'Your sign-in password, again: '
-                    if [ -z "$name" ] || [ "$own" != "$own2" ]; then
+                    if [ -z "$login" ] || [ "$own" != "$own2" ]; then
                         p1=""; own=""; own2=""
                         echo "usage: a username, and the same sign-in password twice" >&2
                         exit 2
@@ -1101,11 +1101,11 @@ print(e.get("code","") if isinstance(e,dict) else "")' 2>/dev/null || true)"
                     own2=""
                     continue
                 fi
-                if [ "$_SC_STATUS" = "400" ] && [ -z "$name" ] && [ "$code" = "owner_login_required" ]; then
+                if [ "$_SC_STATUS" = "400" ] && [ -z "$login" ] && [ "$code" = "owner_login_required" ]; then
                     echo "This server has more than one Owner login. Type yours." >&2
                     printf '%s' 'Which Owner login is yours: ' >&2
-                    IFS= read -r name || name=""
-                    [ -n "$name" ] || { p1=""; own=""; echo "usage: name your Owner login" >&2; exit 2; }
+                    IFS= read -r login || login=""
+                    [ -n "$login" ] || { p1=""; own=""; echo "usage: name your Owner login" >&2; exit 2; }
                     continue
                 fi
                 p1=""; own=""

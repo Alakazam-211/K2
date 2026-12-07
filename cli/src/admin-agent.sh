@@ -35,8 +35,11 @@ _admin_agents_listed() {
             out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G --unix-socket "$sock" "http://localhost/boot-status" \
                 --connect-timeout 1 --max-time 1 2>/dev/null)" || out=""
         elif [ -n "${PORT:-}" ]; then
-            local base
-            _k2_cfg_auth "${TOKEN:-}"
+            # TCP: in a session whose cell socket isn't there, the passport,
+            # never the owner token from disk (_k2_sock_fallback_token).
+            local base _K2_TCP_TOKEN="${TOKEN:-}"
+            _k2_sock_fallback_token "$sock" ""
+            _k2_cfg_auth "$_K2_TCP_TOKEN"
             _k2_daemon_base base; out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G "${base}/boot-status" \
                 --connect-timeout 1 --max-time 1 2>/dev/null)" || out=""
         fi

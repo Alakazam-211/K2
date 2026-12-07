@@ -218,7 +218,7 @@ pub fn assert_may_dial(url: &str) -> Result<(), String> {
 
 /// The zone every peer saved by a K2 build is under: what a bare label
 /// meant before K5.
-const K2_ZONE: &str = "k2.dev";
+const K2_ZONE: &str = crate::hosts::FIRST_ZONE;
 
 /// The zone a peer saved (or named) by a bare label is under on this box:
 /// `<label>.<this>` is the peer's host. Brand k2: `hosts::ZONE` (k2.dev)
@@ -312,7 +312,7 @@ impl Drop for SharedNamesForTest {
 pub fn share_k2_dev_names_for_test() -> SharedNamesForTest {
     let lock = crate::test_env::lock();
     *SHARED_NAMES_FOR_TEST.lock().unwrap_or_else(|p| p.into_inner()) =
-        Some(names_for_test("z3thon", "k2.dev", &["k2.dev", "k5.dev"]));
+        Some(names_for_test("z3thon", K2_ZONE, &crate::hosts::ZONES[..2]));
     SharedNamesForTest { _lock: lock }
 }
 
@@ -350,7 +350,7 @@ pub fn hold_list_for_test(primary: &str, zones: &[&str]) -> HeldNamesForTest {
 /// nothing.
 #[cfg(any(test, feature = "test-util"))]
 pub fn hold_k2_dev_names_for_test() -> HeldNamesForTest {
-    hold_list_for_test("k2.dev", &["k2.dev", "k5.dev"])
+    hold_list_for_test(K2_ZONE, &crate::hosts::ZONES[..2])
 }
 
 /// A names list with one `label.<zone>` entry per zone, `primary` first

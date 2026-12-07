@@ -95,7 +95,33 @@ assert_daemon_oauth_not_placeholder() {
         local needle="$1"
         # The value goes to grep on stdin (printf is a builtin), never on
         # argv, where any process on the build box could read it in `ps`.
-        [ -n "$needle" ] && printf '%s\n' "$needle" | grep -aF -q -f - "$bin" 2>/dev/null
+        # LC_ALL=C: match bytes; in a UTF-8 locale a stray non-UTF-8 byte
+        # next to the value (an x86 opcode before an immediate) hides it.
+        [ -n "$needle" ] && printf '%s\n' "$needle" | LC_ALL=C grep -aF -q -f - "$bin" 2>/dev/null
+    }
+    # An x86_64 build can store a short string as 8-byte immediates in the
+    # code (movabs) rather than one run of bytes, so the whole value isn't
+    # contiguous (0.47.0 dry run, the Intel k2-daemon: the 35-byte secret
+    # was split while the 72-byte id stayed whole). Every 8-byte piece of the
+    # real value present (the tail as a store that ends at its end) is as good a
+    # proof; a placeholder can't hold them. Values of 16 bytes or fewer must
+    # be whole.
+    _k2_bin_has_chunks() {
+        local v="$1" n i
+        n=${#v}
+        [ "$n" -gt 16 ] || return 1
+        for ((i = 0; i + 8 <= n; i += 8)); do
+            _k2_bin_has "${v:i:8}" || return 1
+        done
+        # The tail (n % 8 bytes) is stored as one more immediate of 8, 4 or 2
+        # bytes that ends at the value's end (the 0.47.0 Intel daemon: a
+        # 4-byte store for the 35-byte secret's last 3 bytes).
+        local r=$((n % 8)) w
+        [ "$r" -eq 0 ] && return 0
+        for w in 8 4 2; do
+            [ "$r" -le "$w" ] && _k2_bin_has "${v:n-w:w}" && return 0
+        done
+        return 1
     }
     # Env must already be non-placeholder (require_mail_oauth_build_env).
     if _k2_oauth_is_placeholder "${K2_GMAIL_CLIENT_ID:-}"; then
@@ -111,7 +137,7 @@ assert_daemon_oauth_not_placeholder() {
         echo "  option_env! did not bake the Gmail client — email-link would send REPLACE_ME to Google." >&2
         exit 1
     fi
-    if ! _k2_bin_has "$K2_GMAIL_CLIENT_SECRET"; then
+    if ! _k2_bin_has "$K2_GMAIL_CLIENT_SECRET" && ! _k2_bin_has_chunks "$K2_GMAIL_CLIENT_SECRET"; then
         echo "FATAL: $bin does not contain the real K2_GMAIL_CLIENT_SECRET" >&2
         echo "  option_env! did not bake the Gmail secret — token exchange would fail." >&2
         exit 1

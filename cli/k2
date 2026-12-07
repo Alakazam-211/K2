@@ -46869,7 +46869,7 @@ there (k2 vault ssh-config).
   public    the .pub line, for authorized_keys or a deploy key
   bind      the hosts a key signs for; --any (the default) lifts it.
             A pattern is a host name glob (k2e-*), an IP or CIDR
-            (40.160.0.0/16), or a host key (SHA256:…). K2 checks the server's
+            (203.0.113.0/24), or a host key (SHA256:…). K2 checks the server's
             host key that ssh reports (OpenSSH 8.9 or newer) against it; a
             name or IP counts through known_hosts (a hashed entry only for an
             exact name). Names, IPs and CIDRs match through known_hosts,

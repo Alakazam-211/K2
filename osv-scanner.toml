@@ -137,23 +137,8 @@ id = "GHSA-67mh-4wv8-2f99"
 ignoreUntil = 2027-01-15T00:00:00Z
 reason = "Dev server only (vite's esbuild, 0.19/0.21); never ships, localhost only. Fix with the vite/vitest upgrade."
 
-# git2 0.19.0
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0008"
-ignoreUntil = 2027-01-15T00:00:00Z
-reason = "Unsound Buf deref / Remote::list / blame_buffer Signature. Seven k2-core files use git2 (git.rs, git_changes.rs, git_notes.rs, git_tools.rs, turn_changes.rs, worktree_task.rs, deploy/build.rs); none calls the affected APIs. Fix: git2 0.20+/0.21 (dependency-majors PRD)."
 
-# git2 0.19.0
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0183"
-ignoreUntil = 2027-01-15T00:00:00Z
-reason = "Unsound Buf deref / Remote::list / blame_buffer Signature. Seven k2-core files use git2 (git.rs, git_changes.rs, git_notes.rs, git_tools.rs, turn_changes.rs, worktree_task.rs, deploy/build.rs); none calls the affected APIs. Fix: git2 0.20+/0.21 (dependency-majors PRD)."
 
-# git2 0.19.0
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0184"
-ignoreUntil = 2027-01-15T00:00:00Z
-reason = "Unsound Buf deref / Remote::list / blame_buffer Signature. Seven k2-core files use git2 (git.rs, git_changes.rs, git_notes.rs, git_tools.rs, turn_changes.rs, worktree_task.rs, deploy/build.rs); none calls the affected APIs. Fix: git2 0.20+/0.21 (dependency-majors PRD)."
 
 # glib 0.18.5
 [[IgnoredVulns]]
@@ -388,6 +373,12 @@ reason = "Test runner only; the UI server is never started (vitest run). Never s
 id = "GHSA-96hv-2xvq-fx4p"
 ignoreUntil = 2027-01-15T00:00:00Z
 reason = "ws 7.5.10 via codemirror-gdscript -> @open-rpc/client-js is Node-only; the browser bundle uses the native WebSocket (isomorphic-ws), so ws never ships. Fix: upstream update."
+
+# ws 7.5.10
+[[IgnoredVulns]]
+id = "GHSA-37g9-w4hg-h9qr"
+ignoreUntil = 2027-01-15T00:00:00Z
+reason = "ws 7.5.10 via codemirror-gdscript -> @open-rpc/client-js is Node-only; the browser bundle uses the native WebSocket (isomorphic-ws), so ws never ships. Fix: ws 7.5.14 (0.47.1)."
 
 # zbus_names 4.3.1
 [[IgnoredVulns]]

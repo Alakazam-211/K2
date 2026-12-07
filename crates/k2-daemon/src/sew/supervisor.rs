@@ -1623,7 +1623,7 @@ pub fn move_off_k2(row: &Row, launch_key: bool, box_backup: bool) -> Value {
     let line = if missing.is_empty() {
         format!("Ready to move off {PRODUCT_NAME}: a backup bundle{copy}, the keyring mirror and the owner's sew-launch-key are enough")
     } else {
-        format!("Not ready to move off K2{copy}: missing {}", words.join("; "))
+        format!("Not ready to move off {PRODUCT_NAME}{copy}: missing {}", words.join("; "))
     };
     json!({"ready": missing.is_empty(), "missing": missing, "line": line, "offbox": external.then_some(super::offbox::LABEL)})
 }

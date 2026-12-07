@@ -504,7 +504,7 @@ fn picking_a_ship_folder_ties_the_keyring_mirror_and_clearing_it_unties() {
     let (_, s) = t.get(&Who::Owner, "/cli/sew/status");
     assert_eq!(s["moveOffK2"]["ready"], false, "{s}");
     assert_eq!(s["moveOffK2"]["missing"], json!(["ship_folder", "keyring_mirror"]), "{s}");
-    assert!(s["moveOffK2"]["line"].as_str().unwrap().starts_with("Not ready to move off K2: missing an off-box backup folder"), "{s}");
+    assert!(s["moveOffK2"]["line"].as_str().unwrap().starts_with(&format!("Not ready to move off {}: missing an off-box backup folder", k2_core::brand::PRODUCT_NAME)), "{s}");
     let _ = take_emitted();
 
     let (st, v) = t.call(&Who::Owner, SHIP, json!({"kind": "dir", "path": OFFBOX}));
@@ -633,7 +633,7 @@ fn move_off_k2_names_each_missing_piece() {
     let mut row = crate::sew::store::Row::new("0.6.0", 1);
     let v = crate::sew::supervisor::move_off_k2(&row, false, false);
     assert_eq!(v["missing"], json!(["ship_folder", "keyring_mirror", "launch_key"]));
-    assert!(v["line"].as_str().unwrap().contains("the launch key in the K2 vault (sew-launch-key"), "{v}");
+    assert!(v["line"].as_str().unwrap().contains(&format!("the launch key in the {} vault (sew-launch-key", k2_core::brand::PRODUCT_NAME)), "{v}");
     // `box-backup` with no evidence: the bundle copy is still missing, and
     // the words say so (not "a folder").
     row.ship_kind = "box-backup".into();
@@ -651,7 +651,7 @@ fn move_off_k2_names_each_missing_piece() {
     let v = crate::sew::supervisor::move_off_k2(&row, true, true);
     assert_eq!(v["missing"], json!(["keyring_mirror"]));
     assert_eq!(v["offbox"], "K2 backups (restic)");
-    assert!(v["line"].as_str().unwrap().starts_with("Not ready to move off K2 (bundles off the box in K2 backups (restic)): missing"), "{v}");
+    assert!(v["line"].as_str().unwrap().starts_with(&format!("Not ready to move off {} (bundles off the box in {}): missing", k2_core::brand::PRODUCT_NAME, crate::sew::offbox::LABEL)), "{v}");
     assert_eq!(crate::sew::supervisor::move_off_k2(&row, true, false)["missing"], json!(["ship_folder", "keyring_mirror"]));
     row.ship_kind = "dir".into();
     row.mirror_kind = "none".into();

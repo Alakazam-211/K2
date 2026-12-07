@@ -12,13 +12,10 @@ releases becomes available under Apache 2.0 two years after its release.
 
 ## Trademarks
 
-"K2 by Alakazam Labs" and the K2 logo are trademarks of Alakazam Labs;
+"K2 by Alakazam Labs", "K5 by Alakazam Labs" and the K2 and K5 logos
+(including the files in brand/k5/icons) are trademarks of Alakazam Labs;
 see [TRADEMARKS.md](TRADEMARKS.md). The MIT License does not grant
 trademark rights.
-
-"K5 by Alakazam Labs" and the K5 logo (including the files in brand/k5/icons)
-are trademarks of Alakazam Labs. The MIT License does not grant trademark
-rights.
 
 ## Third-party: Seti UI file icons (MIT)
 

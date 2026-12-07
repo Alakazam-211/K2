@@ -195,7 +195,7 @@ if h is not None:
                 bad(f"CHECK: {helper}: {name} no longer runs {need}")
 
 # 4. The callers.
-OUTER = re.compile(r'^codesign\s.*--sign\s+\S+\s+(\S+)$')
+OUTER = re.compile(r'^codesign\s.*--sign\s+\S+\s+(\S+)(?:\s+\|\|\s+exit\s+1)?$')
 for c in callers:
     lines = read(c)
     if lines is None:

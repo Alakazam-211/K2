@@ -477,8 +477,7 @@ mod tests {
         let mut store = PeerStore::default();
         let req = PairRequest {
             label: "p".into(),
-            // This build's box zone, twice (k2.dev in brand k2).
-            subdomain: format!("rpm{z}{z}", z = crate::hosts::ZONE_SUFFIX),
+            subdomain: "rpm.k2.dev.k2.dev".into(),
             base_url: String::new(),
             public_key_pem: fresh_peer_pem(),
         };

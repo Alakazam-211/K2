@@ -1147,9 +1147,7 @@ mod tests {
             assert_eq!(err.status(), "400 Bad Request");
             assert_eq!(store.get(&f).expect("peer"), &before, "{bad}");
         }
-        // The label with this build's box zone (k2.dev in brand k2).
-        let zoned = format!("RIG1-MAC{}", crate::hosts::ZONE_SUFFIX.to_ascii_uppercase());
-        for good in ["rig1-mac", zoned.as_str(), "a"] {
+        for good in ["rig1-mac", "RIG1-MAC.k2.dev", "a"] {
             let (mut store, _, b) = moved_to(good, "");
             apply(&mut store, &b, &local(), Utc::now()).unwrap_or_else(|e| panic!("{good}: {e}"));
         }
@@ -1376,7 +1374,7 @@ mod tests {
         let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
         let k = keypair();
         let mut store = PeerStore::default();
-        let f = trusted(&mut store, &k, &format!("AFS{}", crate::hosts::ZONE_SUFFIX.to_ascii_uppercase()), "http://192.168.1.5:38471/");
+        let f = trusted(&mut store, &k, "AFS.k2.dev", "http://192.168.1.5:38471/");
         let s = sign(
             &notice(&k, ("afs", "http://192.168.1.5:38471"), ("rig1-mac", "http://192.168.1.77:38471"), 1, Utc::now()),
             &k,

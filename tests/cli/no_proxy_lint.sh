@@ -233,7 +233,7 @@ RUST_OUTSIDE=(
     "crates/k2-daemon/src/zen_lib_routes.rs|1|the Zen library CDN"
     "src-tauri/src/commands/linux_pkg_update.rs|1|the Linux package release download"
     "src-tauri/src/commands/k5_download.rs|1|the K5 download the signed successor block names (HTTPS only, HTTPS-only redirects)"
-    "src-tauri/src/commands/updater.rs|2|the app release feed and download"
+    "src-tauri/src/commands/updater.rs|3|the app release feed and download, and the K5 GitHub fallback manifests (b615350238): public release hosts, never the daemon"
     # HTTPS to a remote K2 host may use the person's proxy; each of these
     # also has a no-proxy client for loopback and plain http.
     "src-tauri/src/native_voice/provider.rs|1|HTTPS to a remote K2 host (its other client, for loopback and http, skips proxies)"

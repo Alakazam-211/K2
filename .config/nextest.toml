@@ -91,3 +91,21 @@ slow-timeout = { period = "300s", terminate-after = 6 }
 [[profile.soak.overrides]]
 filter = "package(k5-cli) & binary(dashdash_sweep_parity)"
 slow-timeout = { period = "300s", terminate-after = 6 }
+
+# The live-deck preview test renders .pptx slides with the debug-built
+# renderer (k2-deckrender, which it builds itself): 32 s alone on a 4-CPU
+# node, at v0.46.20 and 0.47.0 alike (jobs aa2c3b5e, 52b8e58c), but past the
+# 10-minute cap when it shared the CPUs with a group's other binaries
+# (0.47.0 queue, jobs 673bed67 and 673722be). It runs alone, like the
+# lock-load benchmark.
+[[profile.default.overrides]]
+filter = "package(k2-daemon) & binary(docs_pptx_preview_integration)"
+threads-required = "num-test-threads"
+
+[[profile.ci.overrides]]
+filter = "package(k2-daemon) & binary(docs_pptx_preview_integration)"
+threads-required = "num-test-threads"
+
+[[profile.soak.overrides]]
+filter = "package(k2-daemon) & binary(docs_pptx_preview_integration)"
+threads-required = "num-test-threads"

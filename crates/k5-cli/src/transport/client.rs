@@ -2653,7 +2653,9 @@ mod tests {
             r#"out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G --unix-socket "$sock" "http://localhost/boot-status" \"#,
             r#"_k2_daemon_base base; out="$(_K2_CURL_TRIES=1 _k2_curl "$_K2_CFG" -s -G "${base}/boot-status" \"#,
             r#"--connect-timeout 1 --max-time 1 2>/dev/null)" || out="""#,
-            r#"_k2_cfg_auth "${TOKEN:-}""#,
+            // TCP: the passport in a session, never the owner token (684bffec83).
+            r#"_k2_sock_fallback_token "$sock" """#,
+            r#"_k2_cfg_auth "$_K2_TCP_TOKEN""#,
         ] {
             assert!(
                 shell.contains(line),

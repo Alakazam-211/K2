@@ -326,7 +326,12 @@ fn assert_not_on_disk(dir: &Path, needle: &str) {
 // the named-pipe port is 0.47.
 #[cfg(unix)]
 fn cli(d: &Daemon, args: &[&str], stdin: Option<&str>) -> (i32, String, String) {
-    let k2 = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cli/k2");
+    // The shell CLI this build ships (cli_stage::CLI_CONTENT: cli/k2 byte
+    // for byte in brand k2; another brand's copy finds that brand's home).
+    let k2 = d.home.join("brand-cli-k2");
+    if !k2.exists() {
+        std::fs::write(&k2, k2_core::cli_stage::CLI_CONTENT.expect("this build carries the shell CLI")).expect("write the brand's CLI");
+    }
     let mut cmd = Command::new(k2_core::test_env::bash_program());
     for (k, _) in std::env::vars() {
         if k.starts_with("K2_") || k.starts_with("K2SO_") {

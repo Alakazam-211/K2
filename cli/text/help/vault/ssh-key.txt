@@ -44,6 +44,6 @@ daemon) gets none, on purpose: run ssh from the session itself, or make the
 long-running part a k2 job.
 
 Examples:
-  k2 vault ssh-key new FLEET --comment fleet@akzm >> ~/fleet.pub
-  k2 vault ssh-key import LZTEK_MAIL --from ~/.ssh/id_ed25519_lztek_mail --remove-file
-  ssh ubuntu@k2e-03 'uptime'            (nothing else to set up)
+  k2 vault ssh-key new FLEET --comment fleet@build-box >> ~/fleet.pub
+  k2 vault ssh-key import BUILD_BOX --from ~/.ssh/id_ed25519_build --remove-file
+  ssh ubuntu@build-box 'uptime'            (nothing else to set up)

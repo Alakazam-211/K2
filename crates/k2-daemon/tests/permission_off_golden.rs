@@ -179,6 +179,12 @@ impl Goldens {
     }
 
     fn check(&mut self, rel: &str, got: &str) {
+        self.check_words(rel, &in_k2_words(got));
+    }
+
+    /// [`check`] with `got` compared as it is, in this build's own words
+    /// (a brand's own teaching goldens, [`teaching_dir`]).
+    fn check_words(&mut self, rel: &str, got: &str) {
         // Golden names end in .txt or .golden: the repo's .gitignore ignores
         // names like AGENTS.md / SKILL.md / CLAUDE.md, and an ignored golden
         // passes locally but is never committed (the mini run then fails).
@@ -186,8 +192,6 @@ impl Goldens {
             rel.ends_with(".txt") || rel.ends_with(".golden"),
             "golden file {rel:?} must end in .txt or .golden so .gitignore can't drop it"
         );
-        let got = in_k2_words(got);
-        let got = got.as_str();
         let path = golden_root().join(rel);
         self.seen.push(path.clone());
         if blessing() {
@@ -267,6 +271,19 @@ fn in_k2_words(text: &str) -> String {
         return text.to_string();
     }
     put_back(&put_back(text, PRODUCT_NAME, SOURCE_PRODUCT), CLI_NAME, SOURCE_NAME)
+}
+
+/// Where this build's teaching goldens are: `teaching/` (brand k2's), or a
+/// brand's own `teaching-<brand id>/`. The teaching is the brand's own
+/// text, not only its names (brand k5: the k5-cli skill beside k2-cli, the
+/// old-name note, its checksum and brand lines), so another brand keeps
+/// its own capture, compared as it is; within a brand it must still be
+/// byte for byte the same in every state (PRD §11.4).
+fn teaching_dir() -> String {
+    match k2_core::brand::BRAND_ID {
+        "k2" => "teaching".to_string(),
+        id => format!("teaching-{id}"),
+    }
 }
 
 fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -1156,20 +1173,21 @@ async fn permission_cards_off_is_today_byte_for_byte() {
     k2_core::workspace::skill_regen::write_workspace_skill_file(&ws_path);
     let dot = k2_core::workspace_dot_dir(&ws_path);
     let skill = std::fs::read_to_string(dot.join("skills/k2-cli/SKILL.md")).expect("k2-cli SKILL.md written");
-    g.check("teaching/k2-cli-skill.golden", &norm.apply(&skill));
+    let teaching = teaching_dir();
+    g.check_words(&format!("{teaching}/k2-cli-skill.golden"), &norm.apply(&skill));
     let mut listing = Vec::new();
     collect_files(&dot.join("skills"), &mut listing);
     let mut listing: Vec<String> =
         listing.iter().map(|p| p.strip_prefix(&dot).unwrap().to_string_lossy().to_string()).collect();
     listing.sort();
     assert!(!listing.iter().any(|p| p.contains("k2-permissions")), "a k2-permissions skill exists while off");
-    g.check("teaching/skills_listing.txt", &(listing.join("\n") + "\n"));
+    g.check_words(&format!("{teaching}/skills_listing.txt"), &(listing.join("\n") + "\n"));
     let agents_md = std::fs::read_to_string(dot.join("AGENTS.md")).expect("AGENTS.md composed");
     let agents_md = normalize_generated_stamp(&agents_md);
     // Not named `AGENTS.md`: the repo's .gitignore ignores that name, so a
     // golden called that would never be committed (see `check`).
-    g.check("teaching/agents-md.golden", &norm.apply(&agents_md));
-    g.assert_complete("teaching");
+    g.check_words(&format!("{teaching}/agents-md.golden"), &norm.apply(&agents_md));
+    g.assert_complete(&teaching);
 
     // ── Thread: items, latest, read-state totals, a choice card's frames
     // and pushes (rev 3.1 §13.1). Its own workspace with a pinned Chat, so

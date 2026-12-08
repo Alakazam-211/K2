@@ -39,6 +39,18 @@ that pass its own checks (below). Every signature is in
 `/var/k2sign/audit/<version>/signatures.tsv` (`~/k2-release-audit` gets a
 marked copy).
 
+**Rehearsals check each file, unsigned (`k2sign check`, 0.47.1).** A dry
+release signs nothing, so `release.sh --dry-run` hands each file the real run
+would update-sign to `k2sign check <slot> <asset> <version> <approved
+asset>...` (bytes on stdin; the list is what Step 1.55 would ask you to
+approve). It runs the per-file checks `sign` runs before signing, under a
+stand-in session made of that list, and stops there: no key is read, no
+session is needed or counted, nothing is registered, and its one audit line
+goes to `/var/k2sign/audit/rehearsal/`. A refusal fails the rehearsal with
+the signer's reason. The Linux files are not checked this way (their
+evidence exists only once the release does; `compute-rehearse` covers the
+compute builds), nor is the Windows setup while Authenticode is on.
+
 **Two signing Macs, one key each (Rosson 2026-10-28).** Releases can run on
 mac-b or on mac-a (the M5). Each Mac makes its **own** primary key inside its
 own `_k2sign`; no key is ever copied between them:

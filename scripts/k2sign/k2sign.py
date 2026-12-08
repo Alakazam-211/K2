@@ -3430,12 +3430,9 @@ def parse_approval_args(args, what):
     return version, base, sorted(assets), windows, reapprove, replace
 
 
-def check_new_session(ctx, pol, version, base, assets, windows, reapprove, replace=False):
-    """The rules a new approval must pass (challenge, approve, admin approve).
-    replace: a Touch ID approval that takes the place of this version's
-    earlier one, which signed nothing (a run that stopped at a gate, then a
-    fix commit). The earlier session may be gone (moved aside by hand) as
-    long as state/last_version is this version."""
+def check_asset_list(pol, version, assets, windows):
+    """The rules an approval's asset list must pass (check_new_session), and
+    the stand-in session of a rehearsal's `check` with it."""
     win = windows_assets(pol, version)
     signable = allowed_assets(pol, "u1", version) | allowed_assets(pol, "u2", version)
     for a in assets:
@@ -3459,10 +3456,19 @@ def check_new_session(ctx, pol, version, base, assets, windows, reapprove, repla
     if MAC_DAEMON_X64 in assets and not any(mac_apps(pol)[a]["arch"] == "x86_64" for a in apps):
         raise Refused("%s needs the approval to list the Intel update bundle (<name>_x64.app.tar.gz) of an app with "
                       "an Intel build (mac_apps_x64: %s)" % (MAC_DAEMON_X64, pol["mac_apps_x64"] or "none"))
+    if SUCCESSOR_ASSET in assets and not is_note_approval(assets):
+        raise Refused("%s is approved alone, by its sha256 in the base field (a note approval), never in a "
+                      "release's asset list" % SUCCESSOR_ASSET)
+
+
+def check_new_session(ctx, pol, version, base, assets, windows, reapprove, replace=False):
+    """The rules a new approval must pass (challenge, approve, admin approve).
+    replace: a Touch ID approval that takes the place of this version's
+    earlier one, which signed nothing (a run that stopped at a gate, then a
+    fix commit). The earlier session may be gone (moved aside by hand) as
+    long as state/last_version is this version."""
+    check_asset_list(pol, version, assets, windows)
     if SUCCESSOR_ASSET in assets:
-        if not is_note_approval(assets):
-            raise Refused("%s is approved alone, by its sha256 in the base field (a note approval), never in a "
-                          "release's asset list" % SUCCESSOR_ASSET)
         if windows or reapprove or replace:
             raise Refused("a note approval takes no --windows, --reapprove or --replace: each note is its own approval")
         last = last_version(ctx)
@@ -4794,6 +4800,86 @@ def verb_sign(ctx, args):
         sys.stdout.write(text)
 
 
+
+def verb_check(ctx, args):
+    """A rehearsal's per-file evidence check (release.sh --dry-run; Kessel
+    Steward ask, 12-07: 0.47.0's standalone macOS daemon was refused only in
+    the real run, because rehearsals skip update-key signing). The file on
+    stdin goes through exactly what `sign` runs before it signs (the asset
+    rules, the one-sha-per-asset registry, check_setup_is_ours,
+    check_evidence) under a stand-in session made of the asset list the real
+    approval would carry, and stops there.
+
+    Read-only: no key is read, no approval or session is needed, made or
+    counted, nothing is registered (no asset registry entry, no web serial),
+    nothing is signed; one audit line, under audit/rehearsal (never the
+    version's own log, so it never counts as a signature). The Linux files
+    are refused: their evidence (GitHub's tag and attestations, or the
+    registered K2 Compute evidence) exists only once the release does, and
+    compute-rehearse checks the compute builds. So is the Windows setup with
+    Authenticode on: its evidence is the session's own record of what this
+    signer Authenticode-signed."""
+    if len(args) < 4:
+        raise Usage("check <u1|u2> <asset> <version> <approved asset>... [--windows]   "
+                    "(file bytes on stdin; the asset list the real approval carries)")
+    slot, asset, version = args[:3]
+    windows = "--windows" in args[3:]
+    listed = [a for a in args[3:] if a != "--windows"]
+    if slot not in ("u1", "u2"):
+        raise Usage("slot must be u1 or u2")
+    check_asset_name(asset)
+    check_version(version)
+    for a in listed:
+        check_asset_name(a)
+    if len(set(listed)) != len(listed):
+        raise Usage("an approved asset is listed twice")
+    check_pins(ctx)
+    pol = load_policy(ctx)
+    if asset == SELF_TEST_ASSET:
+        raise Refused("%s is signed by preflight only" % asset)
+    if web_manifest_brand(asset) is not None and slot != "u2":
+        raise Refused("%s: a web-bundle manifest is signed with U2 only, never %s" % (asset, slot.upper()))
+    if asset not in allowed_assets(pol, slot, version):
+        raise Refused("asset %s is not signable" % asset)
+    if asset in LINUX_BUILT or asset in pol["compute_assets"].split():
+        raise Refused("%s: a Linux file's evidence (the tag's attestations, or registered K2 Compute evidence) "
+                      "exists only once the release does; compute-rehearse checks the compute builds" % asset)
+    if ac_on(pol) and asset in windows_assets(pol, version):
+        raise Refused("%s: with Authenticode on, a setup's evidence is the session's record of what this signer "
+                      "Authenticode-signed; a rehearsal has none" % asset)
+    note = asset == SUCCESSOR_ASSET
+    # The note is approved alone (a note approval), the release's files by
+    # their list: the session `sign` would load for this file.
+    assets = sorted([SUCCESSOR_ASSET] if note else listed)
+    if asset not in assets:
+        raise Refused("%s is not in the approved asset list given (%s)" % (asset, " ".join(assets) or "none"))
+    check_asset_list(pol, version, assets, windows and not note)
+    sess = {"version": version, "assets": assets, "windows": windows and not note, "base_commit": None,
+            "count": 0, "signed": [], "rehearsal": True}
+    if pol["approval"] != "on":
+        sess = None  # `sign` passes no session with approval off (soft rollback)
+    with Locked(ctx), Scratch(ctx) as d:
+        path = os.path.join(d, "in")
+        read_stdin_to(ctx, path, int(pol["max_stdin_mb"]) << 20)
+        sha = sha256_file(path)
+        try:
+            reg = read_var(ctx, os.path.join(ctx.state, "assets", version + ".tsv"))
+            for line in (reg or b"").decode().splitlines():
+                a, s_ = line.split("\t")
+                if a == asset and s_ != sha:
+                    raise Refused("%s is already signed for %s as %s: the real run would refuse these bytes "
+                                  "(REFUSED-SWAP)" % (asset, version, s_))
+            check_setup_is_ours(ctx, pol, asset, version, sha, sess)
+            check_evidence(ctx, pol, slot, asset, version, path, sess, d)
+        except Refused as e:
+            audit(ctx, "rehearsal", "REFUSED-EVIDENCE-CHECK", slot, asset, sha, detail="v%s: %s" % (version, e))
+            raise
+        audit(ctx, "rehearsal", "EVIDENCE-CHECK", slot, asset, sha, detail="v%s: nothing signed" % version)
+    print(json.dumps({"ok": True, "check": True, "slot": slot, "asset": asset, "version": version, "sha256": sha},
+                     sort_keys=True))
+    say("check passed: %s (%s, v%s) passes the evidence checks sign runs before it signs (nothing was signed)"
+        % (asset, slot.upper(), version))
+
 # ── Authenticode (prd-windows-authenticode-and-omarchy-listing-v1 §4.5) ────
 #
 # Windows signatures go through Azure Artifact Signing, called by the pinned jsign
@@ -6094,7 +6180,7 @@ def admin_remove_image_key(ctx, args):
 
 
 SIGNER_VERBS = {"preflight": verb_preflight, "challenge": verb_challenge, "approve": verb_approve,
-                "sign": verb_sign, "status": verb_status, "gh-selfcheck": verb_gh_selfcheck, "keys": verb_keys,
+                "sign": verb_sign, "check": verb_check, "status": verb_status, "gh-selfcheck": verb_gh_selfcheck, "keys": verb_keys,
                 "compute-evidence": verb_compute_evidence, "compute-pins": verb_compute_pins,
                 "compute-rehearse": verb_compute_rehearse,
                 "ac": verb_ac, "ac-selfcheck": verb_ac_selfcheck,

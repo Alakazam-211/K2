@@ -3185,6 +3185,7 @@ if [ -n "$K5_DMG_ASSET" ]; then
         _k5_name="$(basename "$_k5_dmg")"
         if k2dry_on; then
             k2dry_would "U2-sign $_k5_dmg (k2sign mounts it and checks the app inside) and attach $_k5_name.sig2"
+            k2dry_evidence_check u2 "$_k5_dmg" "$_k5_name" "$VERSION"
         else
             [ -s "$_k5_dmg" ] || { echo "FATAL: $_k5_dmg is missing (the brand's disk image)" >&2; exit 1; }
             k2u_sign u2 "$_k5_dmg" "$_k5_name" "$VERSION" "$DIST_DIR/$_k5_name.sig2" raw \

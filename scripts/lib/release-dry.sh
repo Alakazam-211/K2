@@ -35,7 +35,9 @@
 #             whose approval signed anything as used (never replaced), so a
 #             rehearsal signature would make the real release refuse
 #             (REFUSED-SWAP). The .sig/.sig2 files and manifest signatures are
-#             placeholders that say so. Steps 10 and 10.6 read the published
+#             placeholders that say so. Each file the real run would sign
+#             still goes through the signer's evidence checks, unsigned
+#             (`k2sign check`: k2dry_evidence_check). Steps 10 and 10.6 read the published
 #             release, which a rehearsal doesn't have; their local
 #             equivalents run instead.
 #
@@ -441,6 +443,7 @@ k2dry_install_overrides() {
         [ -f "$file" ] || { echo "[sign-updater] ERROR: k2u_sign: no file $file" >&2; return 1; }
         printf 'K2-DRY-RUN-NOT-SIGNED %s %s' "$slot" "$asset" > "$out" || return 1
         k2dry_skip "update-key signature ${slot} of ${asset} (placeholder written: a rehearsal signature would block the real release's)"
+        k2dry_evidence_check "$slot" "$file" "$asset" "$4"
     }
     k2u_verify_u1() {
         k2dry_skip "the U1 check of ${3:-$1} (not signed in a rehearsal)"
@@ -467,6 +470,34 @@ k2dry_install_overrides() {
         fi
         return 0
     }
+}
+
+# k2dry_evidence_check <slot> <file> <asset> <version>: the evidence checks
+# the signer runs on a file before it signs it, without signing it
+# (`k2sign check`, read-only: no key, no session, nothing registered), under
+# the asset list Step 1.55 would have the approver sign (sign-assets.txt).
+# Kessel Steward ask, 12-07: 0.47.0's standalone macOS daemon was refused
+# at Step 8.5 only in the real run, since a rehearsal signed nothing.
+# A refusal fails the rehearsal (the real run would stop there); the
+# rehearsal goes on.
+k2dry_evidence_check() {
+    local slot="$1" file="$2" asset="$3" version="$4" list="$K2_RELEASE_DRY_RUN_DIR/sign-assets.txt" rc=0 out a
+    local -a approved=()
+    if [ "$(k2u_backend 2>/dev/null)" != k2sign ]; then
+        k2dry_skip "the signer's evidence check of ${asset} (K2_SIGNER=keychain has no signing user)"
+        return 0
+    fi
+    [ -s "$file" ] || { k2dry_fail "the signer's evidence check of ${asset}: $file is missing or empty"; return 0; }
+    [ -s "$list" ] || { k2dry_fail "the signer's evidence check of ${asset}: no approval asset list ($list; Step 1.55 writes it)"; return 0; }
+    while IFS= read -r a; do [ -n "$a" ] && approved+=("$a"); done < "$list"
+    out="$(k2u_k2sign check "$slot" "$asset" "$version" "${approved[@]}" < "$file" 2>&1 >/dev/null)" || rc=$?
+    out="$(printf '%s' "$out" | sed $'s/\x1b\\[[0-9;]*m//g' | tr '\n' ' ' | head -c 600)"
+    case "$rc" in
+        0) echo "  ✓ ${asset} (${slot}): the signer's evidence check passed (k2sign check: nothing signed)" ;;
+        2) k2dry_fail "the signer's evidence check of ${asset} (${slot}) did not run: no 'check' verb in the installed signer, or a usage error (${out}). Install the signer from this commit (scripts/k2sign/install.sh)." ;;
+        *) k2dry_fail "the signer would refuse ${asset} (${slot}) in the real run: ${out}" ;;
+    esac
+    return 0
 }
 
 # ── Step 9 (dry): what `gh release create` would upload must all be there ──

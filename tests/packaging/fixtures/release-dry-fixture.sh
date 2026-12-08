@@ -242,6 +242,16 @@ k2u_k2sign() {
         status) echo "{\"version\": \"$2\", \"session\": null, \"ac_enabled\": false}" ;;
         compute-pins) echo '{"controller": "c0ffee00c0ffee00c0ffee00", "nodes": [{"name": "t-l1"}, {"name": "t-v1"}], "brand_dirs": ["brand/k5"]}' ;;
         compute-rehearse) cat > "$T_LOG/rehearse.in"; echo '{"ok": true, "rehearsal": true}' ;;
+        # The evidence check (read-only): records the call and the bytes'
+        # sha256; T_CHECK_REFUSE=<asset> refuses that asset as the signer would.
+        check)
+            shift
+            printf '%s sha=%s\n' "$*" "$(shasum -a 256 | cut -d' ' -f1)" >> "$T_LOG/check.log"
+            if [ "$2" = "${T_CHECK_REFUSE:-}" ]; then
+                printf '\033[1;31mk2sign: refused: the k2-ptyd inside %s is not signed by team TESTTEAM\033[0m\n' "$2" >&2
+                return 3
+            fi
+            echo "{\"ok\": true, \"check\": true, \"asset\": \"$2\"}" ;;
         *) echo "k2sign $*" >> "$T_LOG/forbidden.log"; return 1 ;;
     esac
 }

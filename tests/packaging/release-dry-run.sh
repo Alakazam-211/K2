@@ -59,6 +59,7 @@ stub="$work/stub"
 T_LOG="$work/log"
 mkdir -p "$src" "$stub" "$T_LOG" "$work/home"
 : > "$T_LOG/forbidden.log"
+: > "$T_LOG/check.log"
 export T_LOG REAL_GIT
 export HOME="$work/home"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
@@ -131,8 +132,19 @@ check '[ "$(grep -c "notarytool submit" "$T_LOG/xcrun.log")" = 3 ] && grep -q "s
     "ran for real: three notarizations and the staples" "$(cat "$T_LOG/xcrun.log")"
 check 'grep -q "bun install --frozen-lockfile (in $tree)" "$T_LOG/bun.log"' "bun install --frozen-lockfile ran in the scratch tree" "$(cat "$T_LOG/bun.log")"
 check 'grep -qx "k2sign compute-rehearse" "$T_LOG/k2sign.log" && grep -qx "k2sign status" "$T_LOG/k2sign.log"' \
-    "the signer was asked only read-only things (status, compute-pins, compute-rehearse)" "$(cat "$T_LOG/k2sign.log")"
-check '! grep -qvE "^k2sign (status|compute-pins|compute-rehearse)$" "$T_LOG/k2sign.log"' "and nothing else" "$(cat "$T_LOG/k2sign.log")"
+    "the signer was asked only read-only things (status, compute-pins, compute-rehearse, check)" "$(cat "$T_LOG/k2sign.log")"
+check '! grep -qvE "^k2sign (status|compute-pins|compute-rehearse|check)$" "$T_LOG/k2sign.log"' "and nothing else" "$(cat "$T_LOG/k2sign.log")"
+# Steward ask 12-07: every file the real run would update-sign goes through
+# the signer's evidence check (k2sign check), unsigned, with the asset list
+# the approval would carry, and the bytes the real run would sign.
+SIGNLIST="$(tr '\n' ' ' < "$(ls -d "$work/dry/runs/$V-"* | head -1)/sign-assets.txt" | sed 's/ $//')"
+for sa in "u1 K2.app.tar.gz" "u2 K2.app.tar.gz" "u1 k2-daemon-macos-aarch64" "u2 k2-daemon-macos-aarch64"; do
+    check 'grep -qF "${sa% *} ${sa#* } $V $SIGNLIST sha=" "$T_LOG/check.log"' "the signer's evidence check ran on $sa, with the approval's asset list" "$(cat "$T_LOG/check.log")"
+    check 'has "✓ ${sa#* } (${sa% *}): the signer'"'"'s evidence check passed"' "…and the rehearsal says it passed ($sa)"
+done
+mdsha="$(shasum -a 256 "$tree/target/release/daemon-dist/k2-daemon-macos-aarch64" | cut -d' ' -f1)"
+check 'grep -qF "u2 k2-daemon-macos-aarch64 $V $SIGNLIST sha=$mdsha" "$T_LOG/check.log"' "…on the very bytes Step 8.5 would sign"
+check '[ "$(grep -c . "$T_LOG/check.log")" = 4 ]' "and only those four (no Linux file: compute-rehearse covers them)" "$(cat "$T_LOG/check.log")"
 check '! grep -qE "^gh (release|variable set|workflow|secret)" "$T_LOG/gh.log"' "gh: reads only" "$(cat "$T_LOG/gh.log")"
 
 after="$(cd "$src" && snapshot)"
@@ -189,7 +201,7 @@ check 'grep -qF "scripts/k2-feed.sh\" publish \"\${VERSION}\" --repo \"\$RELEASE
     "the live Step 10.65 publishes with the installer and the provisioning script, then checks releases/latest"
 
 echo "0.46.20: another brand's release (brand k5) is never the repo's Latest:"
-: > "$T_LOG/forbidden.log"
+: > "$T_LOG/forbidden.log"; : > "$T_LOG/check.log"
 set +e
 # Windows left out: brand k5's Windows setup is still K2-named until E1
 # lands, and release-names refuses it (the Windows notes edit's
@@ -202,6 +214,9 @@ check 'grep -qF -- "[dry] would: gh release create v$V" "$work/run5.out" && grep
 check '! grep -qF "k2-feed.sh publish" "$work/run5.out" && grep -qF "[dry] would: bash scripts/k2-feed.sh latest" "$work/run5.out"' \
     "brand k5: never writes the K2 feed, still checks releases/latest" "$(grep -n "k2-feed" "$work/run5.out")"
 check '[ ! -s "$T_LOG/forbidden.log" ]' "brand k5: nothing publishing was called" "$(cat "$T_LOG/forbidden.log")"
+for sa in "u2 K5.app.tar.gz" "u2 k2-daemon-macos-aarch64" "u2 k2-daemon-macos-x86_64" "u2 K5_${V}_aarch64.dmg" "u2 K5_${V}_x64.dmg"; do
+    check 'grep -qF "$sa $V " "$T_LOG/check.log"' "brand k5: the signer's evidence check ran on $sa (the disk images too: Step 9 signs them)" "$(cat "$T_LOG/check.log")"
+done
 
 echo "0.46.20: a brand-k2 release of 0.47.0 or above is refused at the start:"
 set +e
@@ -242,6 +257,19 @@ check '[ ! -e "$K2_RELEASE_LOCK" ]' "the lock is released after a failure"
 check '[ ! -s "$T_LOG/forbidden.log" ]' "nothing publishing was called" "$(cat "$T_LOG/forbidden.log")"
 check '[ "$before" = "$(cd "$src" && snapshot)" ]' "the source checkout is still untouched"
 check 'grep -q "reset to" "$work/run2.out"' "a second rehearsal reuses (and resets) the scratch tree"
+
+echo "The signer would refuse a file (Steward ask 12-07: caught in the rehearsal, not the real run):"
+: > "$T_LOG/forbidden.log"; : > "$T_LOG/check.log"
+set +e
+(cd "$src" && T_CHECK_REFUSE=k2-daemon-macos-aarch64 bash scripts/release.sh --dry-run "$V") > "$work/run2c.out" 2>&1
+rc=$?
+set -e
+check '[ "$rc" != 0 ] && grep -qE "^  8\.5 +FAIL" "$work/run2c.out" && grep -qE "^DRY_EXIT=[1-9]" "$work/run2c.out"' \
+    "the rehearsal fails at Step 8.5 with DRY_EXIT != 0" "rc=$rc; $(tail -30 "$work/run2c.out")"
+check 'grep -qF "8.5: the signer would refuse k2-daemon-macos-aarch64 (u2) in the real run: k2sign: refused: the k2-ptyd inside k2-daemon-macos-aarch64 is not signed by team TESTTEAM" "$work/run2c.out"' \
+    "the summary names the file, the slot and the signer's own reason" "$(grep -n "would refuse" "$work/run2c.out")"
+check 'grep -qE "^  (9a|10) +pass" "$work/run2c.out"' "the rehearsal still runs the steps after it" "$(tail -30 "$work/run2c.out")"
+check '[ ! -s "$T_LOG/forbidden.log" ]' "nothing publishing was called" "$(cat "$T_LOG/forbidden.log")"
 
 echo "Where the scratch tree goes by default:"
 # Under the main checkout's .claude/worktrees/ (ignored there), beside the

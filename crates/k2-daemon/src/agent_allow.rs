@@ -102,6 +102,10 @@ pub(crate) const ROUTES: &[Route] = &[
     post("/cli/domains/refresh", "C-114"),
     // This server's public key (the outbox is every workspace's traffic: not here).
     get("/cli/federation/pubkey", View::Shared, "C-106"),
+    // `k2 setup status`: the server owner's setup list, read only (Steward,
+    // 0.47.2): an agent guiding setup sees where its owner is; hiding,
+    // skipping and restarting it stay the person's.
+    get("/cli/first-run/status", View::Shared, "C-109"),
     get("/cli/hooks/status", View::Shared, "C-135"),
     // Whether a handover to K5 is armed (arming it stays the owner's).
     get("/cli/k5-handover/status", View::Shared, "C-252"),
@@ -295,6 +299,14 @@ fn answer(route: &Route, params: &HashMap<String, String>, principal: &HookPrinc
         "/cli/db/doctor" => crate::sql::routes::handle_doctor_run(b""),
         "/cli/domains/refresh" => crate::domains::routes::handle_refresh(params),
         "/cli/federation/pubkey" => crate::federation_routes::handle_pubkey(),
+        // `k2 setup` asks `?format=text` for its plain lines.
+        "/cli/first-run/status" => crate::first_run_routes::handle_as(
+            false,
+            crate::first_run_routes::STATUS_PATH,
+            b"",
+            &crate::notify_routes::Actor::owner_token(),
+            params.get("format").is_some_and(|f| f == "text"),
+        ),
         "/cli/k5-handover/status" => crate::k5_handover::arm::route(crate::k5_handover::arm::STATUS_ROUTE, false, b""),
         "/cli/power/status" => crate::power::keep_awake::handle_status(crate::power::HelperCaller { local: false, admin: false }),
         "/cli/presence/roster" => crate::presence::handle_roster(),

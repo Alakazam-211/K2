@@ -48,4 +48,6 @@ server, never a tick. dev_tools shows only while git does not run here:
 on a Mac, k2 git-tools install opens the Apple installer on its screen. It is yours: the owner and the logins the owner
 linked share one list, and every other login has its own. When every
 step is done or skipped the list finishes and the app stops showing it.
-Agents have no setup list (exit 3), except Kessel running k2 setup chief-of-staff.
+Agents have no setup list of their own: k2 setup status shows an agent its
+owner's list, read only; changing it is a person's (exit 3), except Kessel
+running k2 setup chief-of-staff.

@@ -103,6 +103,12 @@ fn the_neighbours_stay_people_only() {
         "/cli/claude-auth/install-scheduler",
         "/cli/projects/activate",
         "/cli/k5-handover/arm",
+        // The owner's setup list is a read only: its changes stay theirs.
+        "/cli/first-run/hide",
+        "/cli/first-run/show",
+        "/cli/first-run/skip",
+        "/cli/first-run/restart",
+        "/cli/first-run/offer/dismiss",
     ] {
         assert!(!is_route(p), "{p} must not be admitted here");
     }
@@ -207,7 +213,7 @@ fn own_workspace_reads_answer_200() {
     }
     // These read the box as they are (a temp home has no tunnel, no
     // subscriptions, no Claude login): the handler answers, never the gate.
-    for path in ["/cli/claude-auth/status", "/cli/power/status", "/cli/presence/summary", "/cli/push/devices", "/cli/tunnel/config", "/cli/usage/subscriptions"] {
+    for path in ["/cli/claude-auth/status", "/cli/first-run/status", "/cli/power/status", "/cli/presence/summary", "/cli/push/devices", "/cli/tunnel/config", "/cli/usage/subscriptions"] {
         let r = serve_request(path, false, own_q(), HashMap::new(), &p);
         assert!(!r.body.contains("own_workspace_only") && r.body != CliResponse::forbidden().body, "{path}: the gate refused: {} {}", r.status, r.body);
     }
@@ -244,6 +250,84 @@ fn reachable_keeps_own_and_connected_rows_only() {
     assert_eq!(serde_json::from_str::<Value>(&wrapped.body).expect("json")["projects"].as_array().map(Vec::len), Some(2));
     assert_eq!(reachable("", CliResponse::ok_json(rows)).body, "[]", "no workspace: nothing");
     assert_eq!(reachable(&f.own.0, CliResponse::ok_json(r#"{"other":1}"#.into())).status, "500 Internal Server Error");
+}
+
+/// Key names that hold a secret: a string under one is a leak. A
+/// fingerprint of one (`tokenFingerprint`) is public; a flag (`tokenSet`)
+/// isn't a string.
+const SECRET_KEYS: &[&str] = &["token", "secret", "password", "hash", "key_b64", "keyb64", "private_key", "privatekey"];
+
+/// Every secret-shaped spot in an answer: a non-empty string under a
+/// secret-named key, or a value holding a K2 token prefix
+/// (`k2_core::token_prefixes::ALL`, the registry every redaction list reads)
+/// or another service's token shape (`secret_paths::secret_line`).
+fn secret_shapes(v: &Value, at: &str, out: &mut Vec<String>) {
+    match v {
+        Value::Object(m) => {
+            for (k, x) in m {
+                let lk = k.to_ascii_lowercase();
+                let named = SECRET_KEYS.iter().any(|s| lk.contains(s)) && !lk.contains("fingerprint");
+                if named && x.as_str().is_some_and(|s| !s.is_empty()) {
+                    out.push(format!("{at}.{k}: a string under a secret-named key"));
+                }
+                secret_shapes(x, &format!("{at}.{k}"), out);
+            }
+        }
+        Value::Array(a) => {
+            for (i, x) in a.iter().enumerate() {
+                secret_shapes(x, &format!("{at}[{i}]"), out);
+            }
+        }
+        Value::String(s) => {
+            if k2_core::token_prefixes::ALL.iter().any(|p| s.contains(p)) || k2_core::secret_paths::secret_line(s).is_some() {
+                out.push(format!("{at}: a secret-shaped value"));
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The scanner itself catches each kind (so a clean walk means something).
+#[test]
+fn the_secret_scanner_catches_names_and_shapes() {
+    let mut out = Vec::new();
+    let sample = serde_json::json!({
+        "ok": true,
+        "tokenSet": true,
+        "tokenFingerprint": "ab12cd34",
+        "nested": [{ "pushToken": "abc" }, { "note": k2_core::token_prefixes::sample_43("k2rs_") }],
+        "keyHash": "deadbeef",
+        "vendor": "ghp_0123456789abcdefABCDEF0123",
+    });
+    secret_shapes(&sample, "$", &mut out);
+    assert_eq!(out.len(), 4, "pushToken, the k2rs_ value, keyHash and the GitHub token: {out:?}");
+    let mut clean = Vec::new();
+    secret_shapes(&serde_json::json!({ "ok": true, "tokenSet": false, "fingerprint": "ab:cd", "rows": [] }), "$", &mut clean);
+    assert!(clean.is_empty(), "{clean:?}");
+}
+
+/// Steward ask (0.47.2): every `View::Shared` route, answered for an agent
+/// on its own workspace, holds no secret-shaped field or value. Seeded
+/// with a login and the owner's notice address so the people reads aren't
+/// empty.
+#[test]
+fn every_shared_answer_holds_no_secret_shaped_field() {
+    let _home = crate::test_support::TempHome::new();
+    let _db = k2_core::db::scoped_for_test();
+    let f = Fixture::new();
+    let p = f.principal();
+    k2_core::connect_users::add_user("allow-scan", "a password 12345").expect("a login");
+    let mut walked = 0;
+    let mut leaks = Vec::new();
+    for r in ROUTES.iter().filter(|r| r.view == View::Shared) {
+        let resp = serve_request(r.path, r.post, map(&[("project", f.own.1.as_str())]), HashMap::new(), &p);
+        assert!(!resp.body.contains("own_workspace_only"), "{}: the gate refused its own workspace: {}", r.path, resp.body);
+        let v: Value = serde_json::from_str(&resp.body).unwrap_or_else(|_| Value::String(resp.body.clone()));
+        secret_shapes(&v, r.path, &mut leaks);
+        walked += 1;
+    }
+    assert!(walked >= 30, "every Shared route walked: {walked}");
+    assert!(leaks.is_empty(), "secret-shaped answers to an agent:\n{}", leaks.join("\n"));
 }
 
 #[test]

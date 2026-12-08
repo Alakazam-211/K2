@@ -148,6 +148,24 @@ fn generic_card_unmapped_refusal_asks_and_allow_runs_it_once() {
     assert!(msg.contains("HTTP 200") && msg.contains("\"linked\":\"design\""), "{msg}");
     assert!(!msg.contains("k2skn_"), "the answer's secrets are taken out: {msg}");
 
+    // The Access Audit line names the clicker, the asking agent and its
+    // workspace, the card's ref and the request's hash (Steward 12-08).
+    let lines = k2_core::auth_audit::read_all().expect("read the audit log");
+    let runs_logged: Vec<&Value> = lines
+        .iter()
+        .filter(|l| l["event"] == request_once::AUDIT_EVENT && l["detail"]["cardRef"] == r.as_str())
+        .collect();
+    assert_eq!(runs_logged.len(), 1, "one audit line per run: {lines:?}");
+    let d = &runs_logged[0]["detail"];
+    assert_eq!(d["clicker"], "owner", "{d}");
+    assert_eq!(d["askingAgent"], ws.handle.as_str(), "{d}");
+    assert_eq!(d["askingWorkspace"], ws.id.as_str(), "{d}");
+    assert_eq!(d["askingSession"], format!("sess-{}", &ws.id[..8]), "{d}");
+    assert_eq!(d["requestHash"], hash.as_str(), "{d}");
+    assert_eq!(d["request"], id.as_str(), "{d}");
+    assert_eq!((d["method"].as_str(), d["path"].as_str(), d["status"].as_u64()), (Some("POST"), Some("/cli/agent-templates/add"), Some(200)), "{d}");
+    assert!(!runs_logged[0].to_string().contains("k2skn_") && !runs_logged[0].to_string().contains("design"), "never the body or the answer: {d}");
+
     // Answering again decides nothing and runs nothing.
     let (s, _) = answer_as("owner", &ws, &card, "Allow");
     assert_ne!(s, "200 OK");
@@ -309,7 +327,7 @@ fn generic_card_never_list_rows_give_their_reason_and_no_settings() {
     for n in NEVER {
         assert!(!n.reason.is_empty() && n.reason.chars().count() <= 200 && n.reason.ends_with('.'), "{}: {}", n.audit, n.reason);
         assert!(!n.reason.contains("Settings") && !n.reason.contains("can't be requested"), "{}: {}", n.audit, n.reason);
-        assert!(n.audit.starts_with("C-") || n.audit.starts_with("S-"), "{}", n.audit);
+        assert!(["C-", "S-", "TC-", "ISO-", "OW-"].iter().any(|p| n.audit.starts_with(p)), "{}", n.audit);
     }
 }
 
@@ -465,7 +483,11 @@ fn generic_card_every_route_is_allowed_specific_generic_or_never() {
     assert!(never > 50 && specific > 100 && allowed > 0 && generic > 100, "allowed {allowed}, specific {specific}, never {never}, generic {generic}");
     for n in NEVER {
         let prefix = match n.matches {
-            NeverMatch::Route { prefix, .. } | NeverMatch::RouteWith { prefix, .. } => prefix,
+            NeverMatch::Route { prefix, .. } | NeverMatch::RouteWith { prefix, .. } | NeverMatch::RouteAnyKey { prefix, .. } => prefix,
+            NeverMatch::Exact { path, .. } => {
+                assert!(routes.iter().any(|r| r.path == path), "{}: never row {path} names no route", n.audit);
+                continue;
+            }
             _ => continue,
         };
         assert!(routes.iter().any(|r| r.path.starts_with(prefix)), "{}: never row {prefix} names no route", n.audit);

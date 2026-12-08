@@ -149,6 +149,9 @@ pub(crate) enum NeverKind {
 pub(crate) enum NeverMatch {
     /// The path starts with `prefix` and the method fits.
     Route { prefix: &'static str, method: WallMethod },
+    /// The path is exactly `path` and the method fits (a route whose
+    /// siblings share its prefix: `/cli/app/link` and `/cli/app/links`).
+    Exact { path: &'static str, method: WallMethod },
     /// As [`NeverMatch::Route`], and the query, form or top-level JSON body
     /// has `key` = `value` (a boolean spelled `true` / `false`).
     RouteWith { prefix: &'static str, method: WallMethod, key: &'static str, value: &'static str },
@@ -181,6 +184,13 @@ const fn route(audit: &'static str, kind: NeverKind, prefix: &'static str, metho
 const fn code(audit: &'static str, kind: NeverKind, code: &'static str, reason: &'static str) -> Never {
     Never { audit, kind, matches: NeverMatch::Code(code), reason }
 }
+
+const fn exact(audit: &'static str, kind: NeverKind, path: &'static str, method: WallMethod, reason: &'static str) -> Never {
+    Never { audit, kind, matches: NeverMatch::Exact { path, method }, reason }
+}
+
+/// The reason for a route whose answer hands back secret material.
+const HANDS_BACK_SECRET: &str = "Its answer hands back secret material (a value, a key, a token or a link), which an agent never holds.";
 
 use NeverKind::{AtMachine, DenyList, NotAPermission, PersonsOwn, Secret};
 
@@ -311,6 +321,45 @@ pub(crate) const NEVER: &[Never] = &[
         matches: NeverMatch::RouteWith { prefix: "/cli/app/compat/set", method: POST, key: "key", value: "origins" },
         reason: "Turning this on widens who reaches the App, and needs a person present to confirm it.",
     },
+    // ── the verb list's K and N rows not covered above (Steward 12-08) ─
+    route("C-125", AtMachine, "/cli/root-helper/rollback", ANY, "Rolling the root helper back puts root onto an older build: a person does it at the machine."),
+    code("TC-1", AtMachine, "no_root_fenced", "This workspace is fenced, and root never crosses the fence."),
+    code("TC-2", AtMachine, "cwd_in_fenced_workspace", "This folder is in a fenced workspace, and root never crosses the fence."),
+    code("TC-3", AtMachine, "sudo_not_cardable", "This root step is never a card: a person runs it at the machine."),
+    code("ISO-1", PersonsOwn, "path_out_of_reach", "That path is outside what this agent's fence lets it reach."),
+    route("OW-2c-9", PersonsOwn, "/cli/git/notes", ANY, "Review notes are a person's own review."),
+    Never {
+        audit: "C-349",
+        kind: Secret,
+        matches: NeverMatch::RouteAnyKey { prefix: "/cli/vault/send", method: POST, keys: &["valueB64", "value_b64", "value"] },
+        reason: "A value a person types in is theirs to send; an agent sends vault secrets by name.",
+    },
+    // ── routes whose answer carries secret material (Steward 12-08) ─
+    // Redacting the answer is the backstop; these are the guard.
+    route("S-6", Secret, "/cli/vault/fetch", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/vault/get", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/vault/file", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/vault/env-file", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/vault/run", ANY, HANDS_BACK_SECRET),
+    exact("S-6", Secret, "/cli/vault/systemd-cred", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/clone/vault/export", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/migrate/secrets/export", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/app/updates/token", ANY, HANDS_BACK_SECRET),
+    exact("S-6", Secret, "/cli/skin-tokens", POST, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/skin/identity-token", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/fs/download/token", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/fs/upload/token", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/thread/attachment/token", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/users/reset-link", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/compute/admin/approval-key", ANY, HANDS_BACK_SECRET),
+    exact("S-6", Secret, "/cli/sew/keys", ANY, HANDS_BACK_SECRET),
+    exact("S-6", Secret, "/cli/app/push/credentials", ANY, HANDS_BACK_SECRET),
+    exact("S-6", Secret, "/cli/app/link", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/app/link/rotate", ANY, HANDS_BACK_SECRET),
+    exact("S-6", Secret, "/cli/app/pairing", ANY, HANDS_BACK_SECRET),
+    exact("S-6", Secret, "/cli/mail/app-password", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/mail/address/password", ANY, HANDS_BACK_SECRET),
+    route("S-6", Secret, "/cli/app/test-guest/password", ANY, HANDS_BACK_SECRET),
     // Reports to the product team: the person's own say over what agents
     // send (`send-feedback`, 0.46.18).
     code("C-310", PersonsOwn, "agents_off", "Your person turned off reports from agents to the product team; that is their own choice."),
@@ -423,6 +472,7 @@ pub(crate) fn never_for(req: &Refused<'_>) -> Option<&'static Never> {
     let code = refusal_code(req.response);
     NEVER.iter().find(|n| match n.matches {
         NeverMatch::Route { prefix, method } => req.path.starts_with(prefix) && method_ok(method, req.method),
+        NeverMatch::Exact { path, method } => req.path == path && method_ok(method, req.method),
         NeverMatch::RouteWith { prefix, method, key, value } => {
             req.path.starts_with(prefix)
                 && method_ok(method, req.method)
@@ -598,3 +648,7 @@ pub(crate) fn admin_off(req: &Refused<'_>, machine_hint: bool, mapped: bool) -> 
 #[cfg(test)]
 #[path = "generic_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "generic_verb_tests.rs"]
+mod verb_tests;

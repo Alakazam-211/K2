@@ -498,6 +498,41 @@ fn who_words(who: &Answerer) -> String {
     }
 }
 
+/// The Access Audit event for a run.
+pub(crate) const AUDIT_EVENT: &str = "permission-request-once-run";
+
+/// One Access Audit line per run (Steward 12-08): who clicked, the asking
+/// agent (its workspace, handle and session), the card's ref, the request's
+/// hash and the request id, what ran and its HTTP status (none: it didn't
+/// run). Never the body or the answer.
+fn audit_run(ctx: &Ctx, k: &Kept, who: &Answerer, status: Option<u16>) {
+    let request = crate::permission::answer::current_request();
+    let session = request
+        .as_deref()
+        .and_then(|id| crate::permission::store::get_by_display_id(id).ok().flatten())
+        .and_then(|r| r.session_id);
+    let outcome = match status {
+        Some(s) => format!("{} {} {} -> HTTP {s}", request.as_deref().unwrap_or("-"), k.method, k.path),
+        None => format!("{} {} {} -> did not run", request.as_deref().unwrap_or("-"), k.method, k.path),
+    };
+    let ev = k2_core::auth_audit::AuditEvent::new(AUDIT_EVENT, &who.stamp(), outcome, "-", "-", "cli");
+    let detail = json!({
+        "clicker": who.stamp(),
+        "askingAgent": ctx.workspace_handle,
+        "askingWorkspace": ctx.workspace_id,
+        "askingSession": session,
+        "cardRef": k.id,
+        "requestHash": k.hash,
+        "request": request,
+        "method": k.method,
+        "path": k.path,
+        "status": status,
+    });
+    if let Err(e) = k2_core::auth_audit::try_record_detail(&ev, detail) {
+        k2_core::log_debug!("[permission] request.once audit: {e}");
+    }
+}
+
 /// Allow: the route's floor for the person who clicked, the one run (the
 /// hash, single use and time checked under one lock), then the run as them.
 fn apply(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
@@ -515,8 +550,12 @@ fn apply(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
     let replay = Replay { method: k.method.clone(), path: k.path.clone(), query: k.query.clone(), body: k.body.clone(), who: who.clone() };
     let (status, body) = match run(&replay) {
         Ok(x) => x,
-        Err(e) => return Applied::Refused { code: "run_failed".into(), message: format!("{} {} didn't run: {e}", k.method, k.path) },
+        Err(e) => {
+            audit_run(ctx, &k, who, None);
+            return Applied::Refused { code: "run_failed".into(), message: format!("{} {} didn't run: {e}", k.method, k.path) };
+        }
     };
+    audit_run(ctx, &k, who, Some(status));
     let shown = shown_answer(&body);
     let line = format!("Ran {} {} once as {}: HTTP {status}. The answer: {shown}", k.method, k.path, who_words(who));
     if (200..300).contains(&status) {

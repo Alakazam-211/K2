@@ -160,13 +160,22 @@ describe('FolderTrustRow choices', () => {
   })
 
   it('updates when the card decides first (re-read on focus while waiting)', async () => {
-    daemonCliGet.mockResolvedValueOnce(waiting)
-    render(<FolderTrustRow scope={scope} projectPath="/w/sales" />)
-    await waitFor(() => expect(screen.getByTestId('folder-trust-choices')).toBeTruthy())
-    daemonCliGet.mockResolvedValueOnce(status({ state: 'always', decided_by: 'bixby' }))
-    window.dispatchEvent(new Event('focus'))
-    await waitFor(() => expect(screen.getByTestId('folder-trust-line').textContent).toBe('Always trusted by bixby on 10-24'))
-    expect(screen.queryByTestId('folder-trust-choices')).toBeNull()
-    expect(daemonCliGet).toHaveBeenCalledTimes(2)
+    const listen = vi.spyOn(window, 'addEventListener')
+    try {
+      daemonCliGet.mockResolvedValueOnce(waiting)
+      render(<FolderTrustRow scope={scope} projectPath="/w/sales" />)
+      await waitFor(() => expect(screen.getByTestId('folder-trust-choices')).toBeTruthy())
+      // The focus listener is a passive effect: React may attach it a
+      // tick after the choices paint, and a focus before that is missed
+      // (the 0.47.0 full-suite red). Wait for it, then focus.
+      await waitFor(() => expect(listen.mock.calls.some(([type]) => type === 'focus')).toBe(true))
+      daemonCliGet.mockResolvedValueOnce(status({ state: 'always', decided_by: 'bixby' }))
+      window.dispatchEvent(new Event('focus'))
+      await waitFor(() => expect(screen.getByTestId('folder-trust-line').textContent).toBe('Always trusted by bixby on 10-24'))
+      expect(screen.queryByTestId('folder-trust-choices')).toBeNull()
+      expect(daemonCliGet).toHaveBeenCalledTimes(2)
+    } finally {
+      listen.mockRestore()
+    }
   })
 })

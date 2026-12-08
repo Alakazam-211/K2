@@ -56,11 +56,14 @@ echo "== no session at all: the evidence checks alone =="
 before="$(snap)"
 check_in "a K5 release's daemon with K5's k2-ptyd passes" "$tmp/md-k5" 0 "check passed: k2-daemon-macos-aarch64 (U2, v$V)" \
     "$K" check u2 k2-daemon-macos-aarch64 "$V" "${K5LIST[@]}"
+# stdout alone (the verb's own line goes to stderr): one JSON object, whole.
+"$K" check u2 k2-daemon-macos-aarch64 "$V" "${K5LIST[@]}" < "$tmp/md-k5" > "$tmp/check.json" 2>/dev/null \
+    || fail "check (stdout run) did not pass" "$(cat "$tmp/check.json")"
 check 'stdout is one JSON object: ok, check, the bytes'"'"' sha256' 0 "" python3 -I -c '
 import hashlib, json, sys
-d = json.loads(open(sys.argv[1]).read().splitlines()[0])
+d = json.loads(open(sys.argv[1]).read())
 want = hashlib.sha256(open(sys.argv[2], "rb").read()).hexdigest()
-sys.exit(0 if d["ok"] is True and d["check"] is True and d["sha256"] == want and d["asset"] == "k2-daemon-macos-aarch64" else 1)' "$tmp/out" "$tmp/md-k5"
+sys.exit(0 if d["ok"] is True and d["check"] is True and d["sha256"] == want and d["asset"] == "k2-daemon-macos-aarch64" else 1)' "$tmp/check.json" "$tmp/md-k5"
 check_in "…and U1 too" "$tmp/md-k5" 0 "check passed" "$K" check u1 k2-daemon-macos-aarch64 "$V" "${K5LIST[@]}"
 # The 0.47.0 kind of miss: the k2-ptyd is not the approved app's.
 check_in "a K5 release's daemon with K2's k2-ptyd is refused, as sign would" "$tmp/md-k2" 3 \
@@ -77,9 +80,9 @@ if [ "$before" = "$after" ]; then pass "nothing under state/, the version's audi
 [ ! -e "$STATE/sessions/$V.json" ] && [ ! -e "$STATE/assets/$V.tsv" ] && [ ! -e "$AUDIT/$V" ] \
     && pass "no session, registry entry or audit folder for $V" || fail "a check left something for $V" "$(ls -R "$STATE" "$AUDIT" 2>&1 | head -20)"
 R="$AUDIT/rehearsal/signatures.tsv"
-[ "$(grep -c $'\tEVIDENCE-CHECK\tu[12]\tk2-daemon-macos-aarch64\t' "$R")" = 3 ] \
+[ "$(grep -c $'\tEVIDENCE-CHECK\tu[12]\tk2-daemon-macos-aarch64\t' "$R")" = 4 ] \
     && [ "$(grep -c $'\tREFUSED-EVIDENCE-CHECK\tu2\tk2-daemon-macos-aarch64\t' "$R")" = 4 ] \
-    && pass "one audit line per check, under audit/rehearsal (3 passed, 4 refused)" || fail "the rehearsal audit lines" "$(cat "$R" 2>&1)"
+    && pass "one audit line per check, under audit/rehearsal (4 passed, 4 refused)" || fail "the rehearsal audit lines" "$(cat "$R" 2>&1)"
 grep -q $'\tSIGNED\t' "$R" && fail "a check wrote a SIGNED line" || pass "never a SIGNED line"
 
 echo "== no key is read =="

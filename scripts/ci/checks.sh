@@ -152,6 +152,7 @@ part_web() {
     step "remote tokens have a stdin form and stay off every child's argv and environment (stub server)"; bash tests/cli/remote_token_stdin.sh
     step "k2 connect login says live only when the tunnel started (stub server)"; bash tests/cli/connect_login_live.sh
     step "k2 compute fetch gets every file of a job with many (stub daemon)"; bash tests/cli/compute_fetch_many_artifacts.sh
+    step "--json verbs print only JSON on stdout with a bulletin unread (stub daemon)"; bash tests/cli/json_stdout_bulletin.sh
     step "k2 never sends a daemon request through a proxy (stub daemon)"; bash tests/cli/no_proxy_to_daemon.sh
     step "one proxy rule in Rust, the CLI's curl and its Python (parity table)"; bash tests/cli/proxy_rule_parity.sh
     step "k2 names a body file the Windows way in Git Bash"; bash tests/cli/windows_curl_body_path.sh

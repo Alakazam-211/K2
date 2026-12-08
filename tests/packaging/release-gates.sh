@@ -82,7 +82,11 @@ case "$1 $2" in
     "compute --help") echo "k2 compute — help"; echo "  [--tier standard|priority|batch|ci]"; echo "  [--avoid <node>]..."; exit 0 ;;
     "compute nodes")
         [ "${STUB_DOWN:-0}" = 1 ] && { echo '{"error":"unreachable"}' >&2; exit 3; }
+        # The CLI's own line on an unread bulletin goes to stderr (0.47.0:
+        # the gates read it mixed into the JSON and fell back to local).
+        [ "${STUB_BULLETIN:-0}" = 1 ] && echo "K2 bulletin for 2026-12-07 is unread: k2 organization bulletin" >&2
         echo '{"nodes":[{"name":"k2n7-vin","os":"linux","arch":"x86_64","online":true,"state":"active"},{"name":"k2n1-m4","os":"macos","arch":"arm64","online":'"${STUB_M4_ONLINE:-true}"',"state":"active"},{"name":"k2-arch","os":"linux","arch":"x86_64","online":true,"state":"active"}]}'
+        [ "${STUB_NODES_JUNK:-0}" = 1 ] && echo "a hint line after the JSON"
         exit 0 ;;
     "compute run")
         g="$(gate_of "$@")"
@@ -221,6 +225,17 @@ out="$(cat "$tmp/out-down")"
 rc="$(gates_only m4down STUB_M4_ONLINE=false)"
 out="$(cat "$tmp/out-m4down")"
 [ "$rc" = 3 ] && printf '%s\n' "$out" | grep -q "k2n1-m4" && pass "the pinned Mac node offline counts as unreachable" || fail "m4down rc=$rc" "$out"
+
+echo "the node list: stdout alone is read, and what doesn't read is named:"
+rc="$(gates_only bulletin STUB_BULLETIN=1)"
+out="$(cat "$tmp/out-bulletin")"
+[ "$rc" = 0 ] && ! printf '%s\n' "$out" | grep -q "K2 Compute is unreachable" && [ -n "$(grep '^RUN' "$tmp/calls-bulletin" || true)" ] \
+    && pass "an unread-bulletin line on stderr: the list reads, the gates go to compute" || fail "bulletin rc=$rc" "$out"
+rc="$(gates_only junk STUB_NODES_JUNK=1)"
+out="$(cat "$tmp/out-junk")"
+[ "$rc" = 3 ] && printf '%s\n' "$out" | grep -qF "the node list from k2 compute nodes --json does not read as JSON (JSONDecodeError: Extra data: line 2 column 1" \
+    && printf '%s\n' "$out" | grep -qF "near: " && printf '%s\n' "$out" | grep -qF "a hint line after the JSON" \
+    && pass "extra text on stdout: unreachable, naming the parse error and the text near it" || fail "junk rc=$rc" "$out"
 
 echo "the lib in a release (sourced, as release.sh Step 0.5 uses it):"
 lib_run() { # <name> <script> [env…]

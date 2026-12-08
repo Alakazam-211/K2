@@ -159,10 +159,16 @@ k2rg_reachable() {
 import json, sys
 pinned = [p for p in sys.argv[1].split(",") if p]
 avoid = [a for a in sys.argv[2].split(",") if a]
+raw = sys.stdin.read()
 try:
-    nodes = json.load(sys.stdin)["nodes"]
+    nodes = json.loads(raw)["nodes"]
 except Exception as e:
-    print("the node list does not read (%s)" % e); sys.exit(0)
+    # Say what could not be read: the error, where, and the text around it.
+    at = getattr(e, "pos", None)
+    near = raw[max(0, at - 60):at + 60] if isinstance(at, int) else raw[:120]
+    what = "%s: %s" % (type(e).__name__, e) if not isinstance(e, KeyError) else "no \"nodes\" key"
+    print("the node list from k2 compute nodes --json does not read as JSON (%s; %d bytes on stdout; near: %r)"
+          % (what, len(raw), near)); sys.exit(0)
 up = {n["name"]: n for n in nodes if n.get("online") and n.get("state", "active") == "active"}
 if not any(n.get("os") == "linux" and n.get("arch") == "x86_64" and name not in avoid for name, n in up.items()):
     print("no Linux x86 node online"); sys.exit(0)

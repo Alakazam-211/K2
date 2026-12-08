@@ -82,13 +82,22 @@ async fn a_sim_open_is_judged_against_the_nodes_own_state() {
     let a = n.sim_admission(&t);
     assert_eq!(a.foreign_lock.as_deref(), Some("another team's VM job"), "a foreign lock holds new sessions");
     n.local.lock().unwrap().locks.holding = None;
-    // Admitted: memory is reserved and jobs see less.
+    // Admitted: memory is reserved and jobs see less. Read off what the
+    // node counts as used, not the admission's free memory: that is also
+    // capped by the host's live MemAvailable, so on a host with less
+    // available than the cap a 1G reservation doesn't move it (k2-arch:
+    // 20/20 red at 13-15 GB available).
     let cap = n.local.lock().unwrap().policy.mem_cap_bytes;
-    let before = n.sim_admission(&t).free_mem;
+    let used_mem = || {
+        let l = n.local.lock().unwrap().clone();
+        let (cap_cpu, cap_mem, par) = n.caps(&t, &l);
+        n.used(cap_cpu, cap_mem, par).1
+    };
+    let before = used_mem();
     n.sim.leases.lock().unwrap().open(0, &SimOpen { session: "f".repeat(32), workspace_key: "0123456789abcdef01234567".into(), mem_bytes: 1 << 30, lease_secs: 600 }, &k2_node_proto::sim::lease::Admission { enabled: true, free_mem: u64::MAX, disk_ok: true, ..Default::default() }, 0);
     assert_eq!(n.sim.default_job_mem(cap), cap - (1 << 30));
-    let after = n.sim_admission(&t).free_mem;
-    assert!(after < before || before < (1 << 30), "the reservation counts as used ({before} → {after})");
+    let after = used_mem();
+    assert_eq!(after - before, 1 << 30, "the reservation counts as used ({before} → {after})");
 }
 
 #[tokio::test]

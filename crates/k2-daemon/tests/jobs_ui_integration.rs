@@ -26,14 +26,30 @@ static TEST_LOCK: StdMutex<()> = StdMutex::new(());
 
 const OWNER_TOKEN: &str = "owner-token-jobs-ui-0f1e2d3c";
 
+/// How long a request, and a run, may take before the test fails. Alone a
+/// response takes milliseconds and the `sh -c echo` run about a second;
+/// the 0.47.0 final run's loaded node (a full integration group on 4 CPUs)
+/// took over 20 s for the run (the wait then). 60 s, as the login tests'
+/// helpers (auth_routes_integration.rs): still a loud failure for a stuck
+/// one, naming it and the time waited.
+const WAIT: Duration = Duration::from_secs(60);
+
+/// A response or a run slower than this is logged (`SLOW`), so a slow pass
+/// shows how slow.
+const SLOW: Duration = Duration::from_secs(5);
+
 struct Resp {
     status: u16,
     body: String,
 }
 
 fn http(port: u16, method: &str, path_and_query: &str, body: Option<&str>) -> Resp {
-    let mut stream = StdTcpStream::connect(("127.0.0.1", port)).expect("connect to test daemon");
-    stream.set_read_timeout(Some(Duration::from_secs(10))).expect("set read timeout");
+    // The request as named in a failure: the method and path, never the
+    // query (it carries the token).
+    let what = format!("{method} {}", path_and_query.split('?').next().unwrap_or(path_and_query));
+    let started = Instant::now();
+    let mut stream = StdTcpStream::connect(("127.0.0.1", port)).unwrap_or_else(|e| panic!("{what}: connect to test daemon: {e}"));
+    stream.set_read_timeout(Some(WAIT)).expect("set read timeout");
     let req = match body {
         Some(b) => format!(
             "{method} {path_and_query} HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{b}",
@@ -46,13 +62,16 @@ fn http(port: u16, method: &str, path_and_query: &str, body: Option<&str>) -> Re
     let mut chunk = [0u8; 4096];
     loop {
         if let Some(r) = parse(&raw) {
+            if started.elapsed() > SLOW {
+                eprintln!("SLOW {what}: {:?}", started.elapsed());
+            }
             return r;
         }
         match stream.read(&mut chunk) {
             Ok(0) => break,
             Ok(n) => raw.extend_from_slice(&chunk[..n]),
             Err(e) if matches!(e.kind(), std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::UnexpectedEof) => break,
-            Err(e) => panic!("read response: {e:?}"),
+            Err(e) => panic!("{what}: no complete response after {:?} (read timeout {WAIT:?}, {} bytes read): {e:?}", started.elapsed(), raw.len()),
         }
     }
     let text = String::from_utf8_lossy(&raw).into_owned();
@@ -121,14 +140,17 @@ fn get(port: u16, route: &str, token: &str, query: &str) -> Resp {
 
 /// The job's newest run once it has ended (at most 20 s).
 fn ended_run(port: u16, ws: &str, name: &str) -> Value {
-    let deadline = Instant::now() + Duration::from_secs(20);
+    let started = Instant::now();
     loop {
         let v = json_of(&get(port, "show", OWNER_TOKEN, &format!("workspace={ws}&name={name}&runs=1")));
         let run = v["job"]["runs"][0].clone();
         if run["outcome"].as_str().is_some_and(|o| o != "running") {
+            if started.elapsed() > SLOW {
+                eprintln!("SLOW {name}'s run ended after {:?}", started.elapsed());
+            }
             return run;
         }
-        assert!(Instant::now() < deadline, "{name}'s run never ended: {v}");
+        assert!(started.elapsed() < WAIT, "{name}'s run never ended in {:?}: {v}", started.elapsed());
         std::thread::sleep(Duration::from_millis(100));
     }
 }
@@ -279,13 +301,26 @@ async fn jobs_changed_is_sent_and_coalesced() {
     let want_path = k2_daemon::vault::workspace_path(&ws).expect("path");
     assert_eq!(got[0].0, want_path, "the frame names the workspace's folder");
 
-    // A burst of five well inside one window.
+    // A burst of five, meant to land inside one window. On a loaded node
+    // the five requests themselves can take longer than the window (the
+    // 0.47.0 final run's red): then the burst spans several windows, and
+    // the rule is the one the coalescer keeps everywhere, frames at least a
+    // window apart, so at most one per window it spans plus the trailing one.
+    let window = k2_daemon::jobs::events::JOBS_COALESCE;
+    let burst = Instant::now();
     for on in [false, true, false, true, false] {
         let r = post(port, if on { "enable" } else { "disable" }, OWNER_TOKEN, json!({"workspace": ws, "name": "ev"}));
         assert_eq!(r.status, 200, "toggle: {}", r.body);
     }
+    let took = burst.elapsed();
     let got = frames(&mut rx, 900);
-    assert_eq!(got.len(), 2, "five changes are one frame and one trailing: {got:?}");
+    if took < window {
+        assert_eq!(got.len(), 2, "five changes inside one window are one frame and one trailing: {got:?}");
+    } else {
+        eprintln!("SLOW the five toggles took {took:?}, over one {window:?} window");
+        let most = (took.as_millis() / window.as_millis()) as usize + 2;
+        assert!((2..=most.min(5)).contains(&got.len()), "five changes over {took:?}: one frame at once, the last change in a trailing one, at most one a window: {got:?}");
+    }
 
     // Steward (0.46.19): a run that prints its output (and its command
     // line) sends frames with none of it.

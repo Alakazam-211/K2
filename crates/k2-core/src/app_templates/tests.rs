@@ -161,6 +161,13 @@ fn app_wires_the_shell_to_an_existing_app_and_skips_the_web_manifest() {
     let next = p.next.join("\n");
     assert!(!next.contains("-web") && !next.contains(&format!("{CLI_NAME} app install")) && !next.contains(&format!("{CLI_NAME} app deploy")), "{next}");
     assert!(next.contains(&format!("{CLI_NAME} app updates token jobs --file")) && next.contains("dev.k2.box.jobs"), "the token step: {next}");
+    // Who to ask, and their site, are the brand's (k5.dev in brand k5).
+    assert!(next.contains(&text::branded("ask {web_team} (the team that runs {site}, through your {product} contact) for this App's download-host token")), "{next}");
+    if crate::brand::BRAND_ID == "k2" {
+        assert!(next.contains("ask K2 Web (the team that runs k2.dev, through your K2 contact)"), "{next}");
+    } else {
+        assert!(!next.contains("runs k2.dev"), "{next}");
+    }
     assert!(next.contains("https://jobs.example.com/"), "the window's URL: {next}");
     apply(&d.0, &p).expect("apply");
     let conf: J = serde_json::from_str(&d.read("src-tauri/tauri.conf.json")).expect("still JSON");

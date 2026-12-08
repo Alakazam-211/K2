@@ -436,9 +436,12 @@ fn plan_tauri(folder: &Path, t: &Tauri, p: &mut Plan) -> Result<(), TemplateErro
     // C8: release builds on K2 Compute (last, so earlier files keep their
     // places in the plan).
     plan_ci(folder, &project, t.ci, p);
+    // Who to ask and their site from the brand (the READMEs' {web_team} and
+    // {site}): "K2 Web (the team that runs k2.dev, …" in brand k2.
+    let ask = text::branded("ask {web_team} (the team that runs {site}, through your {product} contact)");
     let token_step = |dl: Option<&str>| {
         format!(
-            "ask {PRODUCT_NAME} Web (the team that runs k2.dev, through your {PRODUCT_NAME} contact) for this App's download-host token ({}), then {CLI_NAME} app updates token {app_id} --file <file>   (never on the command line)",
+            "{ask} for this App's download-host token ({}), then {CLI_NAME} app updates token {app_id} --file <file>   (never on the command line)",
             dl.unwrap_or(concat!(cli_name!(), " app updates token <app> names the id it is for"))
         )
     };

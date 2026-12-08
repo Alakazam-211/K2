@@ -1068,7 +1068,7 @@ pub async fn dispatch(mut stream: TcpStream, state: crate::DaemonState, ingress:
     };
     // A′: each request's pass fence lives in this connection's scope; the
     // unread-request probe ([`super::answer_probe`]) lives in it too.
-    super::pass_gate::scope(crate::fs_scope::scope(crate::slow_request::scope(crate::response_wire::scope(super::answer_probe::scope(async move {
+    super::pass_gate::scope(crate::fs_scope::scope(crate::slow_request::scope(crate::response_wire::scope(crate::agent_walls_owner_token::conn_scope(super::answer_probe::scope(async move {
         let mut requests_served: u32 = 0;
         loop {
             // Idle keep-alive wait: not request time (slow_request).
@@ -1119,7 +1119,7 @@ pub async fn dispatch(mut stream: TcpStream, state: crate::DaemonState, ingress:
                 }
             }
         }
-    })))))
+    }))))))
     .await
 }
 
@@ -1654,6 +1654,11 @@ async fn handle_one_request(
     // opted into early). Linux attribution; a cheap check skips the rest.
     if ingress == Ingress::Loopback && !cookie_only && super::http::token_is_owner(&query, state.token.as_str()) {
         if let (Ok(peer), Ok(local)) = (stream.peer_addr(), stream.local_addr()) {
+            // 0.47.1 W-B3: the owner token from inside an agent's session is
+            // recorded in the walls record, never refused (no token kept).
+            if crate::agent_walls_owner_token::worth_checking(peer) {
+                crate::agent_walls_owner_token::on_owner_token_call(peer, local, &method, &path, &state.token).await;
+            }
             if crate::apps::attribution::worth_checking(peer) {
                 let p = path.clone();
                 let verdict = crate::rt::spawn_blocking(move || crate::apps::attribution::owner_token_call(peer, local, &p))

@@ -160,6 +160,10 @@ pub fn refusal_body(service_id: &str, name: &str) -> String {
     .to_string()
 }
 
+/// Also the agent walls' `/proc` fallback (`agent_walls_owner_token`).
+#[cfg(target_os = "linux")]
+pub(crate) use os::client_inode;
+
 #[cfg(target_os = "linux")]
 mod os {
     use std::collections::HashMap;
@@ -167,7 +171,7 @@ mod os {
     /// The inode of the client end of a loopback TCP connection: a row
     /// whose local port is `client_port` and whose remote port is
     /// `server_port`.
-    pub(super) fn client_inode(table: &str, client_port: u16, server_port: u16) -> Option<u64> {
+    pub(crate) fn client_inode(table: &str, client_port: u16, server_port: u16) -> Option<u64> {
         for line in table.lines().skip(1) {
             let f: Vec<&str> = line.split_whitespace().collect();
             if f.len() < 10 {

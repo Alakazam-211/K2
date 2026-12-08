@@ -579,6 +579,8 @@ mod unix_impl {
         };
         if !authorized {
             crate::agent_isolation::audit_wrong_socket(&presented, &this_session_id);
+            // 0.47.1 W-B3: the owner token presented here is recorded (the refusal stands).
+            crate::agent_walls_owner_token::cell_socket_presented(stream.as_raw_fd(), &presented, &this_session_id, method, path);
             // Permission cards (PRD rev 3.1 §3.1, vs-live C3): a route that
             // isn't an agent verb is refused here, before any handler. With
             // the gate on for a VALID passport bound to this cell, that

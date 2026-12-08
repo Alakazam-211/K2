@@ -394,6 +394,8 @@ pub mod agent_isolation_nft;
 // 0.47.1 walls: record mode (every agent session scoped; what the walls
 // would refuse is counted, nothing refused).
 pub mod agent_walls_record;
+// … W-B3 (0.47.1): owner-token use from agent sessions, recorded, never refused.
+pub mod agent_walls_owner_token;
 // A /cli/* request over 5 s (or still running at 30 s) logs one line.
 pub mod slow_request;
 // gzip for JSON that leaves this machine; ETag/304 on the projects list.

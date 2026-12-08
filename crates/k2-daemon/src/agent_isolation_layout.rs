@@ -628,6 +628,8 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
             // 0.47.1 walls: off, record or enforce, and what record mode
             // counted (what the walls would refuse).
             "walls": crate::agent_walls_record::status_json(),
+            // W-B3: owner-token use from agent sessions (recorded, never refused).
+            "ownerTokenRecord": crate::agent_walls_owner_token::status_json(),
             "layout": layout,
             "layoutError": layout_error,
         }),

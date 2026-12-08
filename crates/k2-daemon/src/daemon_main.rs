@@ -2071,11 +2071,11 @@ async fn async_main() {
     if crate::permission_default::notify(permission_cards_default) {
         log_debug!("[daemon] Permission cards: on by default; the owner was told");
     }
-    // Card tiers (0.46.20): the owner's one notice, when the boot pass
-    // above turned them on.
+    // Card tiers (0.46.20): the owner's one notice, when the boot pass above turned them on.
     if crate::card_tiers::notify(tiers_boot.default_pass) {
         log_debug!("[daemon] Card tiers: on by default; the owner was told");
     }
+    crate::notice_dedup::boot(); // 0.47.2: once, close exact duplicate owner notices (keeps the newest)
     // The card answer record's anchors into the vault (prd-permission-card-tiers-v1 §7.2).
     crate::card_tiers::start_anchors();
 

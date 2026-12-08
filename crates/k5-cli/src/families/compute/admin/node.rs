@@ -279,8 +279,9 @@ pub fn parse(words: &[&str]) -> Option<Words<Ask>> {
         }
         "labels" => labels(rest),
         "label" => label(rest),
-        // Share by offering (0.46.20): the shell answers them.
-        "servers" | "packages" | "pkg" | "health" | "share" | "shares" => None,
+        // Share by offering (0.46.20), and approving or rejecting machines
+        // that joined by a join link (0.47.2): the shell answers them.
+        "servers" | "packages" | "pkg" | "health" | "share" | "shares" | "approve" | "reject" => None,
         _ => usage(USAGE),
     }
 }

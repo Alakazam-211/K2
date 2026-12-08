@@ -663,13 +663,13 @@ fn a_bound_key_signs_only_for_its_hosts() {
             use base64::Engine;
             base64::engine::general_purpose::STANDARD.encode(relay.public_blob())
         };
-        std::fs::write(home.join(".ssh/known_hosts"), format!("build-box,203.0.113.36 ssh-ed25519 {b64}\n")).expect("known_hosts");
+        std::fs::write(home.join(".ssh/known_hosts"), format!("build-03,203.0.113.36 ssh-ed25519 {b64}\n")).expect("known_hosts");
         let blob = Client::connect(&a.sock).blob("BOUND_KEY");
         // Unbound: any host, a bind or not.
         assert!(Client::connect(&a.sock).sign(&blob, b"any").is_some());
         // Bound by name.
-        v.set_agent_hosts(&Selector::Id(k.id.clone()), vec!["k2e-*".into()], &Actor::Owner).expect("bind");
-        assert!(bound_client(&a.sock, &relay, b"s1").sign(&blob, &userauth(b"s1")).is_some(), "build-box's host key: signs");
+        v.set_agent_hosts(&Selector::Id(k.id.clone()), vec!["build-*".into()], &Actor::Owner).expect("bind");
+        assert!(bound_client(&a.sock, &relay, b"s1").sign(&blob, &userauth(b"s1")).is_some(), "build-03's host key: signs");
         assert_eq!(bound_client(&a.sock, &other, b"s2").sign(&blob, &userauth(b"s2")), None, "another server: refused");
         assert_eq!(Client::connect(&a.sock).sign(&blob, &userauth(b"s0")), None, "no session bind: refused");
         // Bound by host key.

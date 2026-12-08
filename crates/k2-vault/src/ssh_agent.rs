@@ -311,11 +311,11 @@ impl AgentKey {
 // ── host bindings (vault-ssh-passport, item 5) ───────────────────────
 
 /// A host pattern as stored: `SHA256:<fp>` (a host key, exact), an IP or
-/// CIDR (`10.0.0.0/8`, `2001:db8::/32`), or a host name glob (`k2e-*`,
+/// CIDR (`10.0.0.0/8`, `2001:db8::/32`), or a host name glob (`build-*`,
 /// lower case; `*` and `?`). Anything else is `bad_host`.
 pub fn normalize_host_pattern(p: &str) -> Result<String> {
     let p = p.trim();
-    let bad = || VaultError::bad_request("bad_host", format!("not a host pattern: {p} (a name glob like k2e-*, an IP or CIDR, or SHA256:<host key fingerprint>)"));
+    let bad = || VaultError::bad_request("bad_host", format!("not a host pattern: {p} (a name glob like build-*, an IP or CIDR, or SHA256:<host key fingerprint>)"));
     if p.is_empty() || p.len() > 253 {
         return Err(bad());
     }
@@ -977,8 +977,8 @@ mod host_binding_tests {
 
     #[test]
     fn patterns_are_names_ips_cidrs_or_host_key_fingerprints() {
-        assert_eq!(normalize_host_pattern("K2E-*").expect("glob"), "k2e-*");
-        assert_eq!(normalize_host_pattern("40.160.0.0/16").expect("cidr"), "40.160.0.0/16");
+        assert_eq!(normalize_host_pattern("BUILD-*").expect("glob"), "build-*");
+        assert_eq!(normalize_host_pattern("198.51.100.0/24").expect("cidr"), "198.51.100.0/24");
         assert_eq!(normalize_host_pattern("2001:db8::1").expect("ip"), "2001:db8::1");
         assert_eq!(normalize_host_pattern("SHA256:abc+/=").expect("fp"), "SHA256:abc+/");
         for bad in ["", "a b", "x;rm", "1.2.3.4/40", "*", "SHA256:", "host,other"] {
@@ -991,21 +991,21 @@ mod host_binding_tests {
         let (blob, fp) = host_key();
         let (other_blob, other_fp) = host_key();
         let kh = format!(
-            "# comment\nbuild-box,203.0.113.36 ssh-ed25519 {blob}\n[pool-25]:2222 ssh-ed25519 {other_blob}\n{} ssh-ed25519 {other_blob}\n",
+            "# comment\nbuild-03,203.0.113.36 ssh-ed25519 {blob}\n[pool-25]:2222 ssh-ed25519 {other_blob}\n{} ssh-ed25519 {other_blob}\n",
             hashed("hashed-box")
         );
-        assert!(host_allowed(&pats(&["k2e-*"]), &fp, &kh), "a name glob");
+        assert!(host_allowed(&pats(&["build-*"]), &fp, &kh), "a name glob");
         assert!(host_allowed(&pats(&["203.0.113.0/24"]), &fp, &kh), "a CIDR");
         assert!(host_allowed(&pats(&["203.0.113.36"]), &fp, &kh), "an IP");
-        assert!(!host_allowed(&pats(&["k2e-*"]), &other_fp, &kh), "another host's key");
-        assert!(!host_allowed(&pats(&["k2n*"]), &fp, &kh), "a glob that matches no name of that key");
+        assert!(!host_allowed(&pats(&["build-*"]), &other_fp, &kh), "another host's key");
+        assert!(!host_allowed(&pats(&["linux-*"]), &fp, &kh), "a glob that matches no name of that key");
         assert!(host_allowed(&pats(&["pool-25"]), &other_fp, &kh), "[host]:port");
         assert!(host_allowed(&pats(&["hashed-box"]), &other_fp, &kh), "a hashed name, by a literal");
         assert!(!host_allowed(&pats(&["hashed-*"]), &other_fp, &kh), "a hash can't be globbed");
         assert!(host_allowed(std::slice::from_ref(&fp), &fp, ""), "a host key fingerprint needs no known_hosts");
         assert!(!host_allowed(std::slice::from_ref(&fp), &other_fp, &kh));
-        assert!(!host_allowed(&pats(&["k2e-*"]), &fp, ""), "no known_hosts line: no name, no signature");
-        let revoked = format!("@revoked build-box ssh-ed25519 {blob}\n!build-box ssh-ed25519 {blob}\n");
-        assert!(!host_allowed(&pats(&["k2e-*"]), &fp, &revoked), "marker lines and negations never allow");
+        assert!(!host_allowed(&pats(&["build-*"]), &fp, ""), "no known_hosts line: no name, no signature");
+        let revoked = format!("@revoked build-03 ssh-ed25519 {blob}\n!build-03 ssh-ed25519 {blob}\n");
+        assert!(!host_allowed(&pats(&["build-*"]), &fp, &revoked), "marker lines and negations never allow");
     }
 }

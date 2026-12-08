@@ -70256,6 +70256,18 @@ The owner's switch
   on, an agent that isn't fenced runs real sudo with no card (still logged).
   It never gives a fenced agent root.
 
+When it's refused
+  cwd_in_fenced_workspace  the folder, or a path in the command, is a fenced
+                           agent's: use another folder, and paths outside it.
+  sudo_not_cardable        a character outside plain ASCII (an accent, an
+                           emoji, an invisible one), a control character, too
+                           long, or a secret: put it in a script in your
+                           workspace and ask for that.
+  bad_cwd                  the folder is missing or is a link: use the real
+                           folder and ask again.
+  sudoedit                 isn't available: write the file in your own folder,
+                           then sudo cp it into place (a card for that command).
+
 Exit codes
   The command's own, once it ran. 124 it ran out of time; 130 it was stopped.
   3 refused (a fenced agent, or a command that needs the card above);
@@ -70378,6 +70390,20 @@ THE CARD
   --why what it holds. Approved: K2 runs that command once, exactly as
   asked, and the [permission:] answer brings its output and exit code. A
   changed command is a new card. Denied or expired: the answer says so.
+
+WHEN IT'S REFUSED (what you see, what to do)
+  cwd_in_fenced_workspace: the folder, or a path in the command, belongs
+    to a fenced agent; root never runs there or touches it. Use another
+    folder, and paths outside it.
+  sudo_not_cardable: the command or its folder holds a character outside
+    plain ASCII (an accent, an emoji, an invisible or direction-changing
+    one), a control character, is too long, or looks like a secret. Put it
+    in a script inside your workspace and ask for that (a secret: read it
+    from the vault inside the script).
+  bad_cwd (or "is not a folder path K2 can use"): the folder is missing or
+    is a link. Use the real folder and ask again.
+  sudoedit isn't available: write the file in your own folder, then sudo
+    cp it into place (a card for that exact command).
 
 HOW TO TYPE IT
   sudo apt-get update

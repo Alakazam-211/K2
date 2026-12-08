@@ -71,6 +71,20 @@ THE CARD
   asked, and the [permission:] answer brings its output and exit code. A
   changed command is a new card. Denied or expired: the answer says so.
 
+WHEN IT'S REFUSED (what you see, what to do)
+  cwd_in_fenced_workspace: the folder, or a path in the command, belongs
+    to a fenced agent; root never runs there or touches it. Use another
+    folder, and paths outside it.
+  sudo_not_cardable: the command or its folder holds a character outside
+    plain ASCII (an accent, an emoji, an invisible or direction-changing
+    one), a control character, is too long, or looks like a secret. Put it
+    in a script inside your workspace and ask for that (a secret: read it
+    from the vault inside the script).
+  bad_cwd (or "is not a folder path K2 can use"): the folder is missing or
+    is a link. Use the real folder and ask again.
+  sudoedit isn't available: write the file in your own folder, then sudo
+    cp it into place (a card for that exact command).
+
 HOW TO TYPE IT
   sudo apt-get update
   sudo apt-get install -y build-essential pkg-config libssl-dev

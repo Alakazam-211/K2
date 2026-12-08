@@ -99,7 +99,7 @@ fn base64_variants(v: &[u8], out: &mut Vec<Vec<u8>>) {
                 (0..(1u8 << (6 - k))).map(|u| Some(alpha[((u << k) | known) as usize])).collect()
             };
             // Trailing partial char: its high k bits are v's last k bits.
-            let (trail, padded): (Vec<Option<u8>>, Option<(u8, usize)>) = if s1 % 6 == 0 {
+            let (trail, padded): (Vec<Option<u8>>, Option<(u8, usize)>) = if s1.is_multiple_of(6) {
                 (vec![None], None)
             } else {
                 let k = s1 - 6 * end;
@@ -120,7 +120,7 @@ fn base64_variants(v: &[u8], out: &mut Vec<Vec<u8>>) {
                 if let Some((c, pads)) = padded {
                     let mut q = p.clone();
                     q.push(c);
-                    q.extend(std::iter::repeat(b'=').take(pads));
+                    q.extend(std::iter::repeat_n(b'=', pads));
                     if q.len() >= 4 {
                         out.push(q);
                     }
@@ -155,7 +155,7 @@ pub fn variants(v: &[u8]) -> Vec<Vec<u8>> {
     out.push(percent(v, false));
     if let Ok(s) = std::str::from_utf8(v) {
         if let Ok(j) = serde_json::to_string(s) {
-            let inner = j[1..j.len() - 1].as_bytes().to_vec();
+            let inner = j.as_bytes()[1..j.len() - 1].to_vec();
             out.push(inner.clone());
             out.push(String::from_utf8_lossy(&inner).replace('/', "\\/").into_bytes());
         }

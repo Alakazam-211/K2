@@ -404,7 +404,7 @@ if "user" in d or "passwordSet" in d:
     print("owner sudo    : " + ("on (asks for the password every time)" if d.get("sudoRule") else "off"))
     print("agents\x27 sudo  : " + nopasswd_line(d))
     if d.get("helper") is False:
-        print("root helper   : missing or too old here (these need its protocol 25)")
+        print("root helper   : missing here, or it does not offer exec and login (a newer root helper does)")
 user = d.get("user") or "this server\x27s user"
 for f in d.get("stillGrantedBy") or []:
     if verb == "agents-nopasswd":

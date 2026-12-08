@@ -921,6 +921,38 @@ pub(crate) fn unsend_remote(out: &HandoffRecord) -> Result<(bool, bool), VaultEr
     }
 }
 
+/// A server was blocked or unpaired here (0.47.2, `federation_peer_revoke`):
+/// end every handoff with it still waiting, at once. A pending copy from it
+/// is refused (its value deleted, its cards closed); an open ask of ours to
+/// it is closed. One Access Audit line per handoff ended. Sends to it are
+/// refused by [`trusted_peer`], and a copy from it by the ingress gate.
+/// With the vault closed nothing can be ended now: the decide route still
+/// refuses to accept one (`vault_handoff_routes::decide`). Returns how many.
+pub(crate) fn cancel_for_peer(fp: &str, reason: &str, by: &str) -> usize {
+    let vault = match crate::vault::get() {
+        Ok(v) => v,
+        Err(e) => {
+            k2_core::log_debug!("[vault-handoff] cancel for {fp}: vault not open ({}); accepting stays refused", e.code);
+            return 0;
+        }
+    };
+    let rows = match vault.handoff_cancel_for_peer(fp, reason, by) {
+        Ok(rows) => rows,
+        Err(e) => {
+            k2_core::log_debug!("[vault-handoff] cancel for {fp}: {}", e.code);
+            return 0;
+        }
+    };
+    for r in &rows {
+        let what = if r.direction == "in" { "pending copy" } else { "ask" };
+        routes::audit(by, &format!("ok cancel {what} {} with {} {}: {reason}", r.name, r.peer_addr, r.delivery_id), "cli");
+        if r.direction == "in" {
+            routes::close_cards(r, "declined", None, None);
+        }
+    }
+    rows.len()
+}
+
 /// Why a peer advertising `features` can't take `item`, if it can't:
 /// a signed secret needs `sign-v1` (an older peer would paste the value:
 /// `peer_too_old_for_signed`); an agent-delivery ssh key needs `agent-v1`

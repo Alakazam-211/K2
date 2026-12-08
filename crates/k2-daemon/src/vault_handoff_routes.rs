@@ -850,6 +850,16 @@ fn decide(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str) -> Re
         return Err(e);
     }
     let before = vault.handoff_get(id, "in")?;
+    // 0.47.2: a secret from a server blocked or unpaired here is never
+    // accepted (block and unpair end these at once; this holds when the
+    // vault was closed then).
+    if b.action == "accept" {
+        if let Some(code) = before.peer_fp.as_deref().and_then(crate::federation_peer_revoke::cut_reason) {
+            let e = VaultError::forbidden(code, format!("{} was blocked or unpaired on this server, so a secret from it can't be accepted", before.peer_addr));
+            audit(&stamp, &format!("deny {} {} from {} {id}: {}", b.action, before.name, before.peer_addr, e.code), ingress);
+            return Err(e);
+        }
+    }
     let d = Decision { action: b.action.clone(), as_name: b.as_name.clone(), replace: b.replace };
     let got = match vault.handoff_decide(id, &d, &c.actor) {
         Ok(g) => g,

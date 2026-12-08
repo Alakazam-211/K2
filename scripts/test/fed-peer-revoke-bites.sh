@@ -121,6 +121,19 @@ bite "card: block's refusal teaches no card" "$D/permission/walls.rs" \
 " "" \
     daemon:lib "the_captured_walls_teach_their_actions|rows_agree_with_the_registry"
 
+# ── secret handoffs (Steward, 0.47.2) ──
+bite "handoff: block leaves the server's pending handoffs" "$R" \
+    "let h = crate::federation_vault::cancel_for_peer(&fp, reason, &by);" \
+    "let h = if reason.is_empty() { crate::federation_vault::cancel_for_peer(&fp, reason, &by) } else { 0 };" \
+    daemon:lib "a_block_cancels_the_servers_pending_handoffs_and_refuses_new_ones|an_unpair_cancels_the_servers_pending_copy"
+
+bite "handoff: a copy from a blocked server is accepted" "$D/vault_handoff_routes.rs" \
+    "    if b.action == \"accept\" {
+        if let Some(code) = before.peer_fp.as_deref().and_then(crate::federation_peer_revoke::cut_reason) {" \
+    "    if b.action == \"accept\" && b.action.is_empty() {
+        if let Some(code) = before.peer_fp.as_deref().and_then(crate::federation_peer_revoke::cut_reason) {" \
+    daemon:lib "a_copy_from_a_blocked_server_is_never_accepted_even_if_it_is_still_pending"
+
 rm -f "$bak" "$log"
 echo "bites: $pass caught, $fail not"
 [ "$fail" -eq 0 ]

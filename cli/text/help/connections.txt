@@ -14,13 +14,18 @@ Manage this workspace's connections to other workspaces (agents).
 SERVERS PAIRED WITH THIS ONE (the owner or an admin)
   unpair <server>   Forget the pairing with another server: this server takes
                     no more requests from it, messages still queued to it are
-                    refused, and saved connections to its agents show NOT PAIRED.
-                    The two owners can pair again later (k2 fed pair-start).
+                    refused, secret handoffs with it still waiting are
+                    cancelled, and saved connections to its agents show NOT
+                    PAIRED. The two owners can pair again later (k2 fed pair-start).
   block <server>    Refuse that server until someone unblocks it, even if it
                     pairs again: requests from it are refused, sends to it fail
-                    with peer_blocked, queued messages to it are refused, and
-                    saved connections to its agents show BLOCKED.
+                    with peer_blocked, queued messages to it are refused, secret
+                    handoffs with it still waiting are cancelled (a copy from it
+                    can't be accepted), and saved connections to its agents show
+                    BLOCKED.
   unblock <server>  Lift the block: it is trusted as it was before the block.
+  Compute shares with that server keep running until you remove them
+  (k2 compute node shares, k2 compute shared; k2 study compute-shared).
   <server> is its host, label or fingerprint (8 characters or more); k2 fed peers
   lists them. Each change is a line in Settings → Logs → Access Audit.
   An agent is refused (exit 3). With its permission cards on, unpair and block end

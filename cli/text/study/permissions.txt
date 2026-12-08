@@ -232,7 +232,7 @@ Unpairing or blocking a server paired with this one is the owner's or an admin's
 
     k2 permission request federation.peer-block peer=<server> --why "<what you need it for>"
 
-(`federation.peer-unpair` for unpair.) Run it as printed. The owner or an admin sees the server, its fingerprint, whether it is paired or blocked now, and your reason, and taps Allow: K2 does it as them, for every workspace on this server, and the Access Audit names you as the one who asked. Messages still queued to that server are refused at once. If the name matches another server's key by the time they answer, the card is stale: ask again. Unblocking has no card (it trusts a server again without a pairing): a person runs `k2 connections unblock <server>`.
+(`federation.peer-unpair` for unpair.) Run it as printed. The owner or an admin sees the server, its fingerprint, whether it is paired or blocked now, and your reason, and taps Allow: K2 does it as them, for every workspace on this server, and the Access Audit names you as the one who asked. Messages still queued to that server are refused at once, and secret handoffs with it still waiting are cancelled. Compute shares with that server keep running until a person removes them. If the name matches another server's key by the time they answer, the card is stale: ask again. Unblocking has no card (it trusts a server again without a pairing): a person runs `k2 connections unblock <server>`.
 
 ## GitHub access for compute jobs
 

@@ -237,8 +237,8 @@ pub(crate) fn run_as(verb: Verb, actor: &str, asked_by: Option<&str>, sel: &str,
     // as it stops (`federation_drain::drain_peer`), so the message on the
     // wire is never also recorded as refused.
     let drain_running = crate::federation_drain::draining(&fp);
-    let (refused, pairings) = if verb == Verb::Unblock || !changed {
-        (0, 0)
+    let (refused, pairings, handoffs) = if verb == Verb::Unblock || !changed {
+        (0, 0, 0)
     } else {
         let why = match verb {
             Verb::Unpair => format!("refused_here: {host} was unpaired by {by}"),
@@ -250,12 +250,15 @@ pub(crate) fn run_as(verb: Verb, actor: &str, asked_by: Option<&str>, sel: &str,
         let n = if drain_running { 0 } else { refuse_queued(&fp, &why) };
         let p = federation::pairing_v2::forget_peer(&fp);
         crate::federation_retry::set_peer_dedupes(&fp, false);
-        (n, p)
+        // Secret handoffs with it still waiting end now (Steward, 0.47.2).
+        let reason = if verb == Verb::Unpair { "peer_unpaired" } else { "peer_blocked" };
+        let h = crate::federation_vault::cancel_for_peer(&fp, reason, &by);
+        (n, p, h)
     };
     let trust_now = PeerStore::load().ok().and_then(|s| s.get(&fp).map(|p| p.trust));
 
     if changed {
-        let mut outcome = format!("ok peer={host} fp={} queuedRefused={refused}", &fp[..fp.len().min(16)]);
+        let mut outcome = format!("ok peer={host} fp={} queuedRefused={refused} handoffsCancelled={handoffs}", &fp[..fp.len().min(16)]);
         if let Some(a) = asked_by {
             outcome.push_str(&format!(" askedBy={a} via=permission-card"));
         }
@@ -275,6 +278,13 @@ pub(crate) fn run_as(verb: Verb, actor: &str, asked_by: Option<&str>, sel: &str,
     } else {
         format!("{refused} queued message(s) to it were refused.")
     };
+    let queued = if handoffs > 0 {
+        format!("{queued} {handoffs} secret handoff(s) with it still waiting were cancelled.")
+    } else {
+        queued
+    };
+    // Steward 0.47.2 (SHOULD, not built): compute shares are their own.
+    let queued = format!("{queued} Compute shares with that server keep running until you remove them.");
     let message = match (verb, changed) {
         (Verb::Block, false) => format!("{host} was blocked already"),
         (Verb::Block, true) => format!("Blocked {host}: it is refused until someone unblocks it, even if it pairs again. {queued}"),
@@ -295,6 +305,7 @@ pub(crate) fn run_as(verb: Verb, actor: &str, asked_by: Option<&str>, sel: &str,
         "queuedRefused": refused,
         "drainRunning": drain_running,
         "pairingsEnded": pairings,
+        "handoffsCancelled": handoffs,
         "message": message,
     }))
 }

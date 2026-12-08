@@ -59,7 +59,7 @@ const UNPAIR_SPEC: ActionSpec = ActionSpec {
         what_changes: "Unpair {peer} from this server",
         consequences: concat!(
             "Approving forgets the pairing with {peer}: this server takes no more requests from it, every agent's messages still ",
-            "queued to it are refused, and a pairing with it that is half done ends. Saved connections to its agents stay, marked not paired. ",
+            "queued to it are refused, secret handoffs with it still waiting are cancelled, and a pairing with it that is half done ends. Saved connections to its agents stay, marked not paired. Compute shares with that server keep running until you remove them. ",
             "The two owners can pair again later (",
             cli_name!(),
             " fed pair-start)."
@@ -90,7 +90,7 @@ pub(crate) static BLOCK: ActionSpec = ActionSpec {
         what_changes: "Block {peer} on this server",
         consequences: concat!(
             "Approving blocks {peer}: this server refuses every request from it and sends nothing to it, even if it pairs again, ",
-            "until the owner or an admin unblocks it. Every agent's messages still queued to it are refused. ",
+            "until the owner or an admin unblocks it. Every agent's messages still queued to it are refused, and secret handoffs with it still waiting are cancelled. Compute shares with that server keep running until you remove them. ",
             "Unblocking is a person's step (",
             cli_name!(),
             " connections unblock), never a card."

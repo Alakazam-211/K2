@@ -83962,13 +83962,18 @@ Manage this workspace's connections to other workspaces (agents).
 SERVERS PAIRED WITH THIS ONE (the owner or an admin)
   unpair <server>   Forget the pairing with another server: this server takes
                     no more requests from it, messages still queued to it are
-                    refused, and saved connections to its agents show NOT PAIRED.
-                    The two owners can pair again later (k2 fed pair-start).
+                    refused, secret handoffs with it still waiting are
+                    cancelled, and saved connections to its agents show NOT
+                    PAIRED. The two owners can pair again later (k2 fed pair-start).
   block <server>    Refuse that server until someone unblocks it, even if it
                     pairs again: requests from it are refused, sends to it fail
-                    with peer_blocked, queued messages to it are refused, and
-                    saved connections to its agents show BLOCKED.
+                    with peer_blocked, queued messages to it are refused, secret
+                    handoffs with it still waiting are cancelled (a copy from it
+                    can't be accepted), and saved connections to its agents show
+                    BLOCKED.
   unblock <server>  Lift the block: it is trusted as it was before the block.
+  Compute shares with that server keep running until you remove them
+  (k2 compute node shares, k2 compute shared; k2 study compute-shared).
   <server> is its host, label or fingerprint (8 characters or more); k2 fed peers
   lists them. Each change is a line in Settings → Logs → Access Audit.
   An agent is refused (exit 3). With its permission cards on, unpair and block end
@@ -115512,7 +115517,7 @@ Unpairing or blocking a server paired with this one is the owner's or an admin's
 
     k2 permission request federation.peer-block peer=<server> --why "<what you need it for>"
 
-(`federation.peer-unpair` for unpair.) Run it as printed. The owner or an admin sees the server, its fingerprint, whether it is paired or blocked now, and your reason, and taps Allow: K2 does it as them, for every workspace on this server, and the Access Audit names you as the one who asked. Messages still queued to that server are refused at once. If the name matches another server's key by the time they answer, the card is stale: ask again. Unblocking has no card (it trusts a server again without a pairing): a person runs `k2 connections unblock <server>`.
+(`federation.peer-unpair` for unpair.) Run it as printed. The owner or an admin sees the server, its fingerprint, whether it is paired or blocked now, and your reason, and taps Allow: K2 does it as them, for every workspace on this server, and the Access Audit names you as the one who asked. Messages still queued to that server are refused at once, and secret handoffs with it still waiting are cancelled. Compute shares with that server keep running until a person removes them. If the name matches another server's key by the time they answer, the card is stale: ask again. Unblocking has no card (it trusts a server again without a pairing): a person runs `k2 connections unblock <server>`.
 
 ## GitHub access for compute jobs
 

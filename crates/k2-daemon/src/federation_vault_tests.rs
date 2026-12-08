@@ -752,3 +752,123 @@ fn an_old_peer_is_refused_signed_and_agent_items_by_feature() {
     assert!(peer_missing_feature(&signed, &new, "new.example").is_none());
     assert!(peer_missing_feature(&item("ssh_key", "file", "env", false), &old, "old.example").is_none(), "a plain file key goes anywhere");
 }
+
+// ── a blocked or unpaired server (0.47.2, Kessel Steward) ────────────
+
+/// Block (and unpair) end every handoff with that server still waiting, at
+/// once: a pending copy from it is refused and its value deleted, an open
+/// ask of ours to it is closed, one Access Audit line each. The copy can
+/// never be accepted, and a new handoff either way is refused.
+#[test]
+fn a_block_cancels_the_servers_pending_handoffs_and_refuses_new_ones() {
+    with_temp_home(|| {
+        let _db = k2_core::db::scoped_for_test();
+        let _fed = k2_core::test_env::EnvVar::set("K2_FEDERATION", "1");
+        let v = crate::vault::ensure_test_vault();
+        let (_d, sender) = other_vault("fed-block-sender");
+        let (ws, _path) = receiving_workspace();
+        let (key, peer) = pin_peer("peer");
+        let fp = peer.fingerprint.clone();
+        let secret = sentinel();
+
+        // A pending copy from it (opt-in off), and an open ask of ours to it.
+        let id = k2_vault::handoff::new_delivery_id();
+        let r = handle_vault_handoff(&sealed_envelope(&sender, &v, &key, &fp, &ws, &id, item("K_PEND"), &secret, |_| {}));
+        assert_eq!(body(&r)["status"], "pending", "{}", r.body);
+        let ask = k2_vault::handoff::new_ask_id();
+        v.handoff_record_ask(ask_row_remote(&ask, &ws, "corvina::peer.k2.dev", "agent:x", "K_ASKED", "", &fp)).expect("ask");
+        // Another server's pending copy is not touched.
+        let (key2, peer2) = pin_peer("other");
+        let id2 = k2_vault::handoff::new_delivery_id();
+        let r = handle_vault_handoff(&sealed_envelope(&sender, &v, &key2, &peer2.fingerprint, &ws, &id2, item("K_OTHER"), &secret, |_| {}));
+        assert_eq!(body(&r)["status"], "pending", "{}", r.body);
+
+        let r = crate::federation_peer_revoke::handle(
+            crate::federation_peer_revoke::Verb::Block,
+            Some("owner-token"),
+            json!({ "peer": &fp[..16] }).to_string().as_bytes(),
+        );
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        assert_eq!(body(&r)["handoffsCancelled"], 2, "{}", r.body);
+        assert!(body(&r)["message"].as_str().unwrap().contains("Compute shares with that server keep running until you remove them"), "{}", r.body);
+
+        let rec = v.handoff_get(&id, "in").expect("row");
+        assert_eq!((rec.status.as_str(), rec.reason.as_deref(), rec.decided_by.as_deref()), ("refused", Some("peer_blocked"), Some("owner-token")));
+        assert!(!v.handoff_has_value(&id), "the pending value is deleted");
+        assert_eq!(v.handoff_get(&ask, "ask_out").expect("ask").status, "refused");
+        assert_eq!(v.handoff_get(&id2, "in").expect("other").status, "pending", "another server's copy stays");
+
+        // It can never be accepted.
+        let owner = VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None };
+        let r = crate::vault_handoff_routes::handle(&v, crate::vault_handoff_routes::DECIDE, &owner, json!({ "id": id, "action": "accept" }).to_string().as_bytes(), &HashMap::new(), "test");
+        assert_ne!(r.status, "200 OK", "{}", r.body);
+        assert!(v.resolve(&Selector::user(Scope::workspace(&ws), "K_PEND"), Use::System, &Requester::System("t".into())).is_err(), "nothing landed");
+
+        // One Access Audit line per cancelled handoff.
+        let lines: Vec<String> = k2_core::auth_audit::tail(1000)
+            .unwrap()
+            .into_iter()
+            .filter(|e| e["event"] == crate::vault_handoff_routes::AUDIT_EVENT)
+            .map(|e| e["outcome"].as_str().unwrap_or("").to_string())
+            .collect();
+        assert_eq!(lines.iter().filter(|l| l.starts_with("ok cancel ")).count(), 2, "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("ok cancel pending copy K_PEND") && l.contains(&id) && l.ends_with("peer_blocked")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("ok cancel ask K_ASKED") && l.contains(&ask)), "{lines:?}");
+
+        // New handoffs either way are refused: from it at the gate, to it at the trust check.
+        let id3 = k2_vault::handoff::new_delivery_id();
+        let r = handle_vault_handoff(&sealed_envelope(&sender, &v, &key, &fp, &ws, &id3, item("K_NEW"), &secret, |_| {}));
+        assert_eq!(r.status, "403 Forbidden", "{}", r.body);
+        assert!(v.handoff_get(&id3, "in").is_err(), "no row for a refused copy");
+        let (_sws, label) = sales_with_secret(&v, "STRIPE_KEY", &secret, &Actor::System("seed".into()));
+        let (st, j, raw) = send(&v, &owner, json!({ "name": "STRIPE_KEY", "scope": "workspace", "workspace": label, "to": "bob::peer.k2.dev" }));
+        assert_eq!(st, 403, "{raw}");
+        assert_eq!(j["error"]["code"], "not_connected", "{raw}");
+        assert!(!raw.contains(&secret));
+    });
+}
+
+/// Unpair ends them the same way (reason `peer_unpaired`).
+#[test]
+fn an_unpair_cancels_the_servers_pending_copy() {
+    with_temp_home(|| {
+        let _db = k2_core::db::scoped_for_test();
+        let v = crate::vault::ensure_test_vault();
+        let (_d, sender) = other_vault("fed-unpair-sender");
+        let (ws, _path) = receiving_workspace();
+        let (key, peer) = pin_peer("peer");
+        let id = k2_vault::handoff::new_delivery_id();
+        let r = handle_vault_handoff(&sealed_envelope(&sender, &v, &key, &peer.fingerprint, &ws, &id, item("K_PEND"), &sentinel(), |_| {}));
+        assert_eq!(body(&r)["status"], "pending", "{}", r.body);
+        let r = crate::federation_peer_revoke::handle(crate::federation_peer_revoke::Verb::Unpair, Some("owner-token"), br#"{"peer":"peer"}"#);
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+        let rec = v.handoff_get(&id, "in").expect("row");
+        assert_eq!((rec.status.as_str(), rec.reason.as_deref()), ("refused", Some("peer_unpaired")));
+    });
+}
+
+/// A server blocked while the vault was closed (nothing could be ended
+/// then): accepting its pending copy is still refused.
+#[test]
+fn a_copy_from_a_blocked_server_is_never_accepted_even_if_it_is_still_pending() {
+    with_temp_home(|| {
+        let _db = k2_core::db::scoped_for_test();
+        let v = crate::vault::ensure_test_vault();
+        let (_d, sender) = other_vault("fed-closed-sender");
+        let (ws, _path) = receiving_workspace();
+        let (key, peer) = pin_peer("peer");
+        let id = k2_vault::handoff::new_delivery_id();
+        let r = handle_vault_handoff(&sealed_envelope(&sender, &v, &key, &peer.fingerprint, &ws, &id, item("K_PEND"), &sentinel(), |_| {}));
+        assert_eq!(body(&r)["status"], "pending", "{}", r.body);
+        // The store change alone, as when the vault was closed at the block.
+        PeerStore::transact(|s| Ok::<_, String>((s.set_trust(&peer.fingerprint, PeerTrust::Blocked), true))).unwrap().unwrap();
+        assert_eq!(v.handoff_get(&id, "in").unwrap().status, "pending");
+        let owner = VaultCaller { actor: Actor::Owner, channel: Channel::Plain, session_id: None };
+        let r = crate::vault_handoff_routes::handle(&v, crate::vault_handoff_routes::DECIDE, &owner, json!({ "id": id, "action": "accept" }).to_string().as_bytes(), &HashMap::new(), "test");
+        assert_eq!((r.status, code_of(&r).as_str()), ("403 Forbidden", "peer_blocked"), "{}", r.body);
+        assert!(v.resolve(&Selector::user(Scope::workspace(&ws), "K_PEND"), Use::System, &Requester::System("t".into())).is_err(), "nothing landed");
+        // Declining it is still fine.
+        let r = crate::vault_handoff_routes::handle(&v, crate::vault_handoff_routes::DECIDE, &owner, json!({ "id": id, "action": "decline" }).to_string().as_bytes(), &HashMap::new(), "test");
+        assert_eq!(r.status, "200 OK", "{}", r.body);
+    });
+}

@@ -965,6 +965,45 @@ impl LocalVault {
         Ok(r)
     }
 
+    /// A paired server was blocked or unpaired here (0.47.2): every handoff
+    /// with it that is still waiting ends now. A pending incoming copy from
+    /// it is refused (its value row deleted, so no one can accept it); an
+    /// open ask of ours to it is closed (a reply would have landed straight
+    /// in). `reason` is the row's reason (`peer_blocked`, `peer_unpaired`),
+    /// `actor` who blocked or unpaired it. One vault audit row each. Returns
+    /// the rows it ended.
+    pub fn handoff_cancel_for_peer(&self, peer_fp: &str, reason: &str, actor: &str) -> Result<Vec<HandoffRecord>> {
+        let mut out = Vec::new();
+        for mut r in self.handoffs(None, Some("in"))?.into_iter().filter(|r| r.status == "pending" && r.peer_fp.as_deref() == Some(peer_fp)) {
+            r.status = "refused".into();
+            r.reason = Some(reason.to_string());
+            r.decided_at = Some(ts(now()));
+            r.decided_by = Some(actor.to_string());
+            let r2 = r.clone();
+            let consumer = format!("ws:{}", r.local_workspace_id);
+            self.mutate(false, |tx, keys| {
+                tx.execute("DELETE FROM handoff_value WHERE delivery_id = ?1", params![r2.delivery_id])?;
+                self.handoff_write(tx, keys, &r2)?;
+                Ok(((), vec![Entry::new("cancel", actor, &format!("ok:{reason}")).consumer(consumer)]))
+            })?;
+            out.push(r);
+        }
+        for mut r in self.handoffs(None, Some("ask_out"))?.into_iter().filter(|r| r.status == "open" && r.peer_fp.as_deref() == Some(peer_fp)) {
+            r.status = "refused".into();
+            r.reason = Some(reason.to_string());
+            r.decided_at = Some(ts(now()));
+            r.decided_by = Some(actor.to_string());
+            let r2 = r.clone();
+            let consumer = r.peer_addr.clone();
+            self.mutate(false, |tx, keys| {
+                self.handoff_write(tx, keys, &r2)?;
+                Ok(((), vec![Entry::new("cancel", actor, &format!("ok:{reason}")).consumer(consumer)]))
+            })?;
+            out.push(r);
+        }
+        Ok(out)
+    }
+
     /// Periodic work (§9, H13): pending copies past their 7 days expire
     /// (value rows deleted); landed copies past their `--ttl` are destroyed.
     /// Returns the deliveries it expired, so the daemon closes their cards

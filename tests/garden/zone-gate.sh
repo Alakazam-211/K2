@@ -57,11 +57,49 @@ lacks "it.rs" --list
 lacks "old_tests.rs" --list
 lacks "built.rs" --list
 # A `#[cfg(test)] mod name;` only declares a test file: the code after it
-# still counts. A later inline test module still ends the count.
+# still counts. A later inline test module is still left out.
 printf '#[cfg(test)]\nmod decl_tests;\nfn d() -> &str { "acme.k2.dev" }\n#[cfg(test)]\nmod tests {\n    fn t() { let h = "b.k2.dev"; }\n}\n' > "$T/crates/a/src/decl.rs"
 run 0 "crates/a/src/decl.rs:3: fn d()" --list
 lacks "decl.rs:6" --list
 rm "$T/crates/a/src/decl.rs"
+# An inline test module is left out only to the brace that closes it: the
+# code after an early one counts again. Inside it, nested braces, a raw
+# string with a lone `}`, a char '}' and comments with braces do not end it
+# early. A `#[cfg(test)] mod` inside a string is not a test module.
+cat > "$T/crates/a/src/early.rs" <<'RS'
+#[cfg(test)]
+mod early_tests {
+    fn t() {
+        let s = r#"
+}
+fn fake() -> &'static str { "fake.k2.dev" }
+"#;
+        let c = '}';
+        // }
+        /* } */
+        if true { let h = "nested.k2.dev"; }
+    }
+    fn u() -> &'static str { "after.nested.k2.dev" }
+}
+fn late() -> &'static str { "cert.k2.dev" }
+const SRC: &str = r#"
+#[cfg(test)]
+mod tests {
+"#;
+fn later() -> &'static str { "relay.k2.dev" }
+#[cfg(all(test, unix))]
+mod unix_tests {
+    fn t() { let h = "unix.k2.dev"; }
+}
+RS
+run 1 "crates/a/src/early.rs:15 spells out k2.dev and the file is not listed"
+run 0 "crates/a/src/early.rs:15: fn late()" --list
+run 0 "crates/a/src/early.rs:20: fn later()" --list
+for n in 6 11 13 23; do lacks "early.rs:$n:" --list; done
+# A test module with no closing brace stops the gate with its line.
+printf 'fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let h = "a.k2.dev"; }\n' > "$T/crates/a/src/early.rs"
+run 1 "crates/a/src/early.rs:3: no closing '}' for this test module"
+rm "$T/crates/a/src/early.rs"
 
 # One more line in a listed file fails and names the file and both counts.
 cat "$T/crates/a/src/old.rs" > "$T/keep.rs"
@@ -231,7 +269,7 @@ printf '# k5\n\n1 crates/a/src/new.rs\n' > "$K5/c.txt"
 out="$(python3 "$GATE" --root "$K5" --ceilings "$K5/c.txt" --area k5)" || { echo "FAIL: k5 area at its ceiling: $out" >&2; exit 1; }
 case "$out" in *"zone-gate: ok (1 lines in 1 files still spell out k5.dev)."*) ;; *) echo "FAIL: k5 area: $out" >&2; exit 1 ;; esac
 pass=$((pass + 1))
-# A second code line, before the test module (after it nothing counts).
+# A second code line, before the test module (its body does not count).
 printf '// k5.dev in a comment\nfn a() -> String { format!("{l}.k5.dev") }\nfn b() -> bool { h.ends_with(".k5.dev") }\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = "acme.k5.dev"; }\n}\n' > "$K5/crates/a/src/new.rs"
 set +e; out="$(python3 "$GATE" --root "$K5" --ceilings "$K5/c.txt" --area k5 2>&1)"; code=$?; set -e
 [ "$code" = 1 ] || { echo "FAIL: k5 area over its ceiling passed: $out" >&2; exit 1; }

@@ -447,6 +447,55 @@ def rust_contexts(text):
     return ctx
 
 
+# `#[cfg(test)]` or `#[cfg(all(test, ...))]`, not `#[cfg(not(test))]`, and
+# the `mod name` it puts on the next line.
+TEST_CFG = re.compile(r"\s*#\[cfg\((all\()?test[,)]")
+TEST_MOD = re.compile(r"\s*(pub(\([a-z]+\))? )?mod \w+")
+
+
+def test_mod_lines(text):
+    """The line indexes of every inline test module of a Rust file: its
+    `#[cfg(test)]` (or `#[cfg(all(test, ...))]`) line, the `mod name {` on
+    the next line, and every line to the `}` that closes that brace. Braces
+    count in code only (not in strings, raw strings, char literals or
+    comments), so the code after a module is read again. A `mod name;` only
+    declares a test file and skips nothing. Returns (lines, None), or
+    (None, line number) for a module whose closing brace is missing."""
+    lines = text.split("\n")
+    if not any(TEST_CFG.match(line) for line in lines):
+        return set(), None
+    ctx = rust_contexts(text)
+    starts = [0]
+    for line in lines[:-1]:
+        starts.append(starts[-1] + len(line) + 1)
+    skip = set()
+    i = 0
+    while i < len(lines) - 1:
+        head = lines[i + 1].rstrip()
+        at = starts[i] + len(lines[i]) - len(lines[i].lstrip())
+        if not (TEST_CFG.match(lines[i]) and ctx[at] == "code" and TEST_MOD.match(head) and not head.endswith(";")):
+            i += 1
+            continue
+        j, depth, end = starts[i + 1], 0, None
+        while j < len(text) and end is None:
+            c = text[j]
+            if ctx[j] != "code":
+                j += 1
+            elif c == "'" and CHAR_LIT.match(text, j):
+                j = CHAR_LIT.match(text, j).end()
+            else:
+                depth += {"{": 1, "}": -1}.get(c, 0)
+                if c == "}" and depth <= 0:
+                    end = j
+                j += 1
+        if end is None or depth < 0:
+            return None, i + 2
+        last = text.count("\n", 0, end)
+        skip.update(range(i, last + 1))
+        i = last + 1
+    return skip, None
+
+
 def classify_rust_file(path, known):
     with open(path, encoding="utf-8", errors="replace") as f:
         text = f.read()

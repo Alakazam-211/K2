@@ -71,6 +71,41 @@ lacks "deploy_tests.rs" --list
 lacks "it.rs" --list
 lacks "content.rs" --list
 
+# An inline test module is left out only to the brace that closes it: a
+# literal after an early one counts. Inside it, nested braces, a raw string
+# with a lone `}`, a char '}' and comments with braces do not end it early.
+# A `#[cfg(test)] mod` inside a string is not a test module.
+cat > "$R/crates/k2-daemon/src/apps/early.rs" <<'RS'
+#[cfg(test)]
+mod early_tests {
+    fn t() {
+        let s = r#"
+}
+fn fake() -> &'static str { "k2 app fake" }
+"#;
+        let c = '}';
+        // }
+        /* } */
+        if true { let _ = "k2 app nested"; }
+    }
+    fn u() -> &'static str { "k2 app after nested" }
+}
+fn late() -> &'static str { "run k2 app late" }
+const SRC: &str = r#"
+#[cfg(test)]
+mod tests {
+"#;
+fn later() -> &'static str { "run k2 app later" }
+RS
+run 1 "k2-literal-gate: FAIL apps has 4 lines with a literal 'k2 <word>', its ceiling is 2"
+run 0 "apps: crates/k2-daemon/src/apps/early.rs:15: fn late()" --list
+run 0 "apps: crates/k2-daemon/src/apps/early.rs:20: fn later()" --list
+for n in 6 11 13; do lacks "early.rs:$n:" --list; done
+# A test module with no closing brace stops the gate with its line.
+printf 'fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let _ = "k2 app x"; }\n' > "$R/crates/k2-daemon/src/apps/early.rs"
+run 1 "crates/k2-daemon/src/apps/early.rs:3: no closing '}' for this test module"
+rm "$R/crates/k2-daemon/src/apps/early.rs"
+
 # A `[k2 ...]` stamp is a tag, not the command; a file a `#[cfg(test)] mod
 # name;` declares is test code whatever its name; a keep row holds back the
 # lines of its file that hold its text, and fails when it holds back none.

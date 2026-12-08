@@ -17,11 +17,13 @@ letter, with no letter, digit, `_`, `.`, `/`, `$` or `-` just before the k2
 
 Not counted, so the count is the text a CLI prints for a person:
   - test files (tests.rs, *_test.rs, *_tests.rs, test_*.rs, testkit.rs,
-    anything under a tests/ folder), a file's inline test module (the
-    first `#[cfg(test)]` or `#[cfg(all(test, ...))]` line followed by a
-    `mod name {` with a body; `mod name;` is a declaration and is skipped
-    over), and the file a `#[cfg(test)] mod name;` declares, whatever its
-    name (with the folder of its own modules);
+    anything under a tests/ folder), a file's inline test modules (a
+    `#[cfg(test)]` or `#[cfg(all(test, ...))]` line followed by a
+    `mod name {`, to the brace that closes it: the CLI-name flip's
+    test_mod_lines; the code after the module counts again; `mod name;` is
+    a declaration and is skipped over), and the file a
+    `#[cfg(test)] mod name;` declares, whatever its name (with the folder
+    of its own modules);
   - a `[k2 ...]` stamp: a notice's or a log's tag, not the command (the
     CLI-name flip's is_stamp; the brand gate does not count it either);
   - comments, doc comments and code outside strings;
@@ -61,8 +63,6 @@ import sys
 CRATES = ("crates/k2-daemon/src", "crates/k2-core/src", "crates/k2-client/src")
 LITERAL = re.compile(r"(?:^|[^A-Za-z0-9_./$-])(k2 [a-z])")
 TEST_FILE = re.compile(r"(^tests?\.rs$|_tests?\.rs$|^tests?_.*\.rs$|^testkit\.rs$)")
-TEST_CFG = re.compile(r"\s*#\[cfg\((all\()?test[,)]")
-TEST_MOD = re.compile(r"\s*(pub(\([a-z]+\))? )?mod \w+")
 TEST_DECL = re.compile(r"#\[cfg\((?:all\()?test[,)][^\]]*\]\s*(?:#\[[^\]]*\]\s*)*(?:pub(?:\([a-z]+\))?\s+)?mod\s+(\w+)\s*;")
 KEEP_ROW = re.compile(r'^keep (\S+) "([^"]+)" (\S.*)$')
 LOG = re.compile(r"log_(debug|info|warn|error)!|eprintln!|println!|tracing::|\blog::|audit\(|audit::")
@@ -109,16 +109,6 @@ def family(rel):
     return "other"
 
 
-def test_module_start(lines):
-    """The index of the first inline test module's `#[cfg(test)]`, or the
-    file's length."""
-    for i, line in enumerate(lines[:-1]):
-        nxt = lines[i + 1].rstrip()
-        if TEST_CFG.match(line) and TEST_MOD.match(nxt) and not nxt.endswith(";"):
-            return i
-    return len(lines)
-
-
 def logged(lines, i):
     """The statement line `i` sits in writes to a log or the audit trail."""
     j = i
@@ -138,14 +128,17 @@ def file_hits(path):
     if not LITERAL.search(text):
         return []
     lines = text.split("\n")
-    end = test_module_start(lines)
-    text = "\n".join(lines[:end])
+    skip, open_at = flip.test_mod_lines(text)
+    if skip is None:
+        sys.exit(f"k2-literal-gate: {path}:{open_at}: no closing '}}' for this test module")
     ctx = flip.rust_contexts(text)
     starts = [0]
-    for line in lines[:end - 1]:
+    for line in lines[:-1]:
         starts.append(starts[-1] + len(line) + 1)
     seen = set()
-    for i, line in enumerate(lines[:end]):
+    for i, line in enumerate(lines):
+        if i in skip:
+            continue
         for m in LITERAL.finditer(line):
             k = m.start(1)
             if ctx[starts[i] + k] == "string" and not flip.is_stamp(line[:k], line[k + 2:]):

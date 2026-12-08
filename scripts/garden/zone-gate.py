@@ -28,9 +28,11 @@ has `k2.dev` outside a `//` comment. Not counted: the hosts and brand modules
 and the brand file reader's host rules (crates/k2-brand/src/brand_file_hosts.rs, which refuse
 our zones in a partner's brand file),
 test files (a path part named tests, benches, fuzz or fixtures, or a file
-named *_tests.rs, *_test.rs, tests.rs or test_*.rs), and everything from a
-file's first inline `#[cfg(test)] mod name {` on. A `#[cfg(test)] mod name;`
-only declares a test file, so the code after it is still counted. Tests keep the literal on purpose: they
+named *_tests.rs, *_test.rs, tests.rs or test_*.rs), and each inline
+`#[cfg(test)]` (or `#[cfg(all(test, ...))]`) `mod name {` to the brace that
+closes it (the CLI-name flip's test_mod_lines; the code after the module is
+counted again). A `#[cfg(test)] mod name;` only declares a test file, so the
+code after it is still counted. Tests keep the literal on purpose: they
 pin what the zone is.
 
 The renderer area (--area renderer) is the same idea for src/: .ts and
@@ -59,15 +61,23 @@ scripts/garden/zone-ceilings-k5.txt.
 
 For tests: --root DIR and --ceilings FILE point it at another tree.
 """
+import importlib.util
 import os
 import re
 import sys
+
+# Test modules, by the CLI-name flip's own reader of strings and comments
+# (loaded by path: its file name has hyphens). No bytecode is written.
+sys.dont_write_bytecode = True
+_spec = importlib.util.spec_from_file_location(
+    "cli_name_flip", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cli-name-flip.py"))
+flip = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(flip)
 
 SKIP_DIRS = {"target", "node_modules", ".git", "binaries", "tests", "benches", "fuzz", "fixtures", "__tests__", "dist"}
 K2_DEV = re.compile(r"k2\.dev")
 K5_DEV = re.compile(r"k5\.dev")
 BUILDER = re.compile(r"(?<![A-Za-z0-9_])(box_host\(|SUBDOMAIN_HOST(?![A-Za-z0-9_])|ZONE_SUFFIX(?![A-Za-z0-9_]))")
-TEST_MOD = re.compile(r"\s*(pub(\([a-z]+\))? )?mod \w+")
 COMMENT_TAIL = re.compile(r"\s//.*$")
 
 # Per area: where to look, which files, which are tests, the module that may
@@ -85,7 +95,7 @@ AREA_RULES = {
         "ceilings": "zone-ceilings.txt",
         "use": "k2_core::hosts",
         "comment": ("//",),
-        "cut_at_test_mod": True,
+        "skip_test_mods": True,
         "pattern": K2_DEV,
         "what": "k2.dev",
     },
@@ -97,7 +107,7 @@ AREA_RULES = {
         "ceilings": "zone-ceilings-renderer.txt",
         "use": "@/lib/hosts",
         "comment": ("//", "*", "/*", "{/*"),
-        "cut_at_test_mod": False,
+        "skip_test_mods": False,
         "pattern": K2_DEV,
         "what": "k2.dev",
     },
@@ -109,7 +119,7 @@ AREA_RULES = {
         "ceilings": "zone-ceilings-builders.txt",
         "use": "k2_core::tunnel::names::primary_host or hosts",
         "comment": ("//",),
-        "cut_at_test_mod": True,
+        "skip_test_mods": True,
         "pattern": BUILDER,
         "what": "a box name builder (box_host, SUBDOMAIN_HOST, ZONE_SUFFIX)",
     },
@@ -122,29 +132,29 @@ AREA_RULES = {
         "ceilings": "zone-ceilings-k5.txt",
         "use": "k2_core::hosts (the brand file's zones)",
         "comment": ("//",),
-        "cut_at_test_mod": True,
+        "skip_test_mods": True,
         "pattern": K5_DEV,
         "what": "k5.dev",
     },
 }
 
 
-def inline_test_mod(line):
-    """`mod name {` with its body here. A `mod name;` only declares a test
-    file (left out by its name or folder); the code after it still counts."""
-    return bool(TEST_MOD.match(line)) and not line.rstrip().endswith(";")
-
-
 def counted_lines(path, rules):
     """(line number, text) for each counted line of one file."""
     with open(path, encoding="utf-8", errors="replace") as f:
-        lines = f.read().split("\n")
+        text = f.read()
+    if not rules["pattern"].search(text):
+        return []
+    lines = text.split("\n")
+    skip = set()
+    if rules["skip_test_mods"]:
+        skip, open_at = flip.test_mod_lines(text)
+        if skip is None:
+            sys.exit(f"zone-gate: {path}:{open_at}: no closing '}}' for this test module")
     out = []
     for i, line in enumerate(lines):
         s = line.strip()
-        if rules["cut_at_test_mod"] and s.startswith("#[cfg(test)]") and i + 1 < len(lines) and inline_test_mod(lines[i + 1]):
-            break
-        if not rules["pattern"].search(line) or s.startswith(rules["comment"]):
+        if i in skip or not rules["pattern"].search(line) or s.startswith(rules["comment"]):
             continue
         if rules["pattern"].search(COMMENT_TAIL.sub("", line)):
             out.append((i + 1, s))

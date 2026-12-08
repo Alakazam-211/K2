@@ -490,6 +490,8 @@ fn box_root() -> T {
     // `create_dir_all` alone makes them group-writable, and every verb that
     // checks a directory's mode — `helper cli-refresh` first — refuses it).
     for d in [
+        // The box's root itself: `exec run` walks a program's path from it.
+        "/",
         "/etc",
         "/etc/k2-root-helper",
         "/etc/systemd",

@@ -414,6 +414,11 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // (`k2 usage antigravity tokens on`, `limits off`; the owner's).
     "usage.antigravity-tokens",
     "usage.antigravity-limits",
+    // 0.47.1 N6 (the owner, 12-03, the Steward 12-07): kernel checks on, the
+    // person the agent acts for, its own Anthropic key (a form card).
+    "agent.isolation-kernel",
+    "agent.principal",
+    "workspace.api-key",
 ];
 
 /// `git.land`: the sidecar and its branch tip the refusal names.
@@ -520,6 +525,8 @@ const AGY_SET_ROUTE: &str = super::actions::antigravity_usage::SET_ROUTE;
 /// `k2 agent isolation layout on`'s body, and its route.
 const ISOLATION_LAYOUT_ON: &[(&str, &str)] = &[("/mode", "on")];
 const ISOLATION_LAYOUT_ROUTE: &str = crate::agent_isolation_layout::ROUTE;
+/// `agent.principal principal=`: the login the refused body named.
+const PRINCIPAL_PARAMS: &[(&str, &[ParamFrom])] = &[("principal", &[ParamFrom::Body("/principal")])];
 
 /// What `POST /cli/settings/update` answers a passport over TCP
 /// (`token_ok` refuses it before the handler): a flat `error` string.
@@ -746,6 +753,13 @@ pub(crate) const ROWS: &[Row] = &[
     // the cell socket's teaching one). Only `on`: `off` and `status` stay
     // "It can't be requested".
     Row { body_eq: ISOLATION_LAYOUT_ON, ..row(ask("agent.isolation-layout", Floor::Owner), code(403, "owner_only"), ISOLATION_LAYOUT_ROUTE, POST) },
+    // 0.47.1 N6: kernel checks on (off stays "It can't be requested"); the
+    // person the agent acts for (its own workspace only); its own key.
+    Row { body_eq: ISOLATION_LAYOUT_ON, ..row(ask("agent.isolation-kernel", Floor::Owner), code(403, "owner_only"), crate::agent_isolation_kernel::ROUTE, POST) },
+    Row { own_ws: Some("/workspace"), params: PRINCIPAL_PARAMS, ..row(ask("agent.principal", Floor::Admin), code(403, "wrong_credential"), crate::agent_principal::ROUTE, POST) },
+    Row { own_ws: Some("/workspace"), params: PRINCIPAL_PARAMS, ..row(ask("agent.principal", Floor::Admin), code(403, "owner_only"), crate::agent_principal::ROUTE, POST) },
+    Row { own_ws: Some("/project"), ..row(ask("workspace.api-key", Floor::Owner), code(403, SETTINGS_TCP_REFUSAL), super::actions::owner_cards::API_KEY_ROUTE, POST) },
+    Row { own_ws: Some("/project"), ..row(ask("workspace.api-key", Floor::Owner), code(403, "owner_only"), super::actions::owner_cards::API_KEY_ROUTE, POST) },
     // ── Sew (0.46.6)───────────────────────────────────────────────────
     // An agent's own call to the owner handoff: agents never become Sew's
     // install owner; the owner opens it for themselves on a card.
@@ -2360,13 +2374,13 @@ mod tests {
             .is_none_or(|p| p["action"].as_str() != Some("resources.add-other")));
     }
 
-    /// The kernel checks: no card turns them on or off.
+    /// The kernel checks: on is a card (0.47.1 N6); no card turns them off.
     #[test]
-    fn no_card_turns_the_kernel_checks_on_or_off() {
-        for mode in ["on", "off"] {
-            let p = teach_of(403, "POST", crate::agent_isolation_kernel::ROUTE, &[], Some(json!({ "mode": mode })), json!({"error":{"code":"owner_only","hint":"x"}}));
-            assert!(p.as_ref().is_none_or(|p| p.get("action").is_none() && p["requestable"].as_bool() != Some(true)), "{mode}: {p:?}");
-        }
+    fn a_card_turns_the_kernel_checks_on_and_none_turns_them_off() {
+        let p = teach_of(403, "POST", crate::agent_isolation_kernel::ROUTE, &[], Some(json!({ "mode": "on" })), json!({"error":{"code":"owner_only","hint":"x"}}));
+        assert_eq!(p.as_ref().map(action_of), Some("agent.isolation-kernel"), "{p:?}");
+        let p = teach_of(403, "POST", crate::agent_isolation_kernel::ROUTE, &[], Some(json!({ "mode": "off" })), json!({"error":{"code":"owner_only","hint":"x"}}));
+        assert!(p.as_ref().is_none_or(|p| p.get("action").is_none() && p["requestable"].as_bool() != Some(true)), "off: {p:?}");
     }
 
     #[test]
@@ -2941,7 +2955,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 110);
+        assert_eq!(V1_ACTIONS.len(), 113);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

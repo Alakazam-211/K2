@@ -46,6 +46,7 @@
 //! | `mail_address_cap.rs` | 0.46.18 | `mail.address-cap` (set or clear a workspace's hosted mail address cap, as `k2 hostmail config --address-cap`) |
 //! | `isolation_layout.rs` | Agent Isolation M2 B4 | `agent.isolation-layout` (a root-owned scope for every agent session; the owner's, with this computer's owner check) |
 //! | `antigravity_usage.rs` | 0.47.0 | `usage.antigravity-tokens` (+ `-off`), `usage.antigravity-limits` (+ `-on`): the server's two Antigravity usage switches (the owner's) |
+//! | `owner_cards.rs` | 0.47.1 (N6) | `agent.isolation-kernel` (kernel checks on, the owner's), `agent.principal` (the person the agent acts for; an Admin names only themselves), `workspace.api-key` (its own Anthropic key, through K2's own form on the card) |
 //! | `workspace_resources.rs` | 0.47.0 | `resources.add-other`, `resources.remove-other`, `resources.list-other` (a person pins, unpins or lists a file in another workspace's resources for the agent, once) |
 //! | `request_once.rs` | 0.47.1 | `request.once` (the generic card: a person runs one exact refused request once, as themselves; `permission::generic`) |
 //!
@@ -98,6 +99,7 @@ pub(crate) mod vault_grant_compute;
 pub(crate) mod vault_owner_confirm;
 pub(crate) mod vault_send;
 pub(crate) mod own_workspace;
+pub(crate) mod owner_cards;
 pub(crate) mod workbench;
 pub(crate) mod workspace_resources;
 
@@ -255,6 +257,7 @@ pub(crate) fn all() -> Vec<Registered> {
     out.extend(workspace_resources::actions());
     out.extend(antigravity_usage::actions());
     out.extend(own_workspace::actions());
+    out.extend(owner_cards::actions());
     out.extend(request_once::actions());
     out
 }
@@ -304,6 +307,7 @@ pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
     out.extend(workspace_resources::not_cardable());
     out.extend(antigravity_usage::not_cardable());
     out.extend(own_workspace::not_cardable());
+    out.extend(owner_cards::not_cardable());
     out.extend(request_once::not_cardable());
     out
 }

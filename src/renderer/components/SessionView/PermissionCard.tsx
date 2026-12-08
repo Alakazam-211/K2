@@ -25,6 +25,7 @@
 
 import { SitePinForm } from '@/components/WorkspacePanel/SitePinForm'
 import { GitAccessSetupForm } from './GitAccessSetupForm'
+import { WorkspaceApiKeyForm } from './WorkspaceApiKeyForm'
 import { useCallback, useState, type CSSProperties, type JSX, type ReactNode } from 'react'
 import { ConfirmStep } from '@/components/Settings/sections/DataSourceConfirm'
 import { AGENT_ACCESS_CONFIRM_ACTION } from '@/lib/presence-confirm'
@@ -367,6 +368,7 @@ type Step =
   | { kind: 'presence'; answer: string; confirmToken?: string }
   | { kind: 'pin' }
   | { kind: 'git' }
+  | { kind: 'apiKey' }
 
 type CardConfirmAction =
   | 'app-approve'
@@ -396,6 +398,9 @@ const PUBLISH_PIN_ACTION = 'publish.pin'
 
 /** This server's GitHub credential for compute git access (0.46.10). */
 const GIT_ACCESS_SETUP_ACTION = 'compute.git-access-setup'
+
+/** A workspace's own Anthropic API key (0.47.1, N6). */
+const WORKSPACE_API_KEY_ACTION = 'workspace.api-key'
 
 /** The vault confirm actions a permission card may ask for (§17.4). */
 function confirmActionOf(action: string | undefined): CardConfirmAction | null {
@@ -624,6 +629,42 @@ function AnswerControls({
           <CardButton label={PERMISSION_LABEL.deny} testId="permission-deny" disabled={locked} onClick={() => setStep({ kind: 'deny' })} />
         </div>
         <Muted testId="permission-git-note">You enter the key or token in {PRODUCT_NAME}'s form. The agent never sees it.</Muted>
+        <ChosenLine chosen={chosen} />
+        <ErrorLine text={error} />
+      </div>
+    )
+  }
+  // `workspace.api-key` (0.47.1, N6): the same for the asking workspace's
+  // Anthropic key. "Set the key" opens K2's own form, which posts it to the
+  // key route as this person (into the vault); only then is Allow sent.
+  if (item.action === WORKSPACE_API_KEY_ACTION && actions.confirmScope) {
+    if (cardStepBlocked(actions.confirmScope, 'workspace/api-key')) {
+      return (
+        <OnServerAnswer scope={actions.confirmScope} locked={locked} denyLabel={denyLabel} onDeny={() => setStep({ kind: 'deny' })} chosen={chosen} error={error} />
+      )
+    }
+    const workspace = item.values.find((v) => v.key === 'workspace')?.value ?? ''
+    if (step.kind === 'apiKey') {
+      return (
+        <div className="flex flex-col gap-1">
+          <WorkspaceApiKeyForm
+            scope={actions.confirmScope}
+            workspace={workspace}
+            onDone={() => void send({ answer: PERMISSION_LABEL.allow })}
+            onCancel={() => setStep({ kind: 'idle' })}
+          />
+          <ChosenLine chosen={chosen} />
+          <ErrorLine text={error} />
+        </div>
+      )
+    }
+    return (
+      <div className="flex flex-col gap-1">
+        <div className="flex flex-wrap gap-1.5">
+          <CardButton label="Set the key" testId="permission-allow" primary disabled={locked} onClick={() => setStep({ kind: 'apiKey' })} />
+          <CardButton label={PERMISSION_LABEL.deny} testId="permission-deny" disabled={locked} onClick={() => setStep({ kind: 'deny' })} />
+        </div>
+        <Muted testId="permission-api-key-note">You type the key into {PRODUCT_NAME}'s form. The agent never sees it.</Muted>
         <ChosenLine chosen={chosen} />
         <ErrorLine text={error} />
       </div>

@@ -1621,7 +1621,15 @@ Run it as printed. The owner sees the node, what it is doing now (taking jobs, p
     r#" removes it as them. No more jobs are placed on it, and the jobs waiting for it or running on it are cancelled. If the node was removed already, or removed and added again since you asked, the card is stale and nothing is removed: ask again if the new one should go too.
 
 "#,
-    r#"## GitHub access for compute jobs
+    r#"## Owner steps on a card
+
+Three owner steps that used to end "It can't be requested." are cards now:
+
+- `"#, cli_name!(), r#" agent isolation kernel on` (refused `owner_only`) ends with `"#, cli_name!(), r#" permission request agent.isolation-kernel --why "..."`. The owner taps Allow and "#, product_name!(), r#" turns the kernel checks on for the whole server. Turning them off is never a card.
+- Setting the person you act for (`POST /cli/agent-principal/set`, refused) ends with `"#, cli_name!(), r#" permission request agent.principal principal=<username> --why "..."`. It is for your own workspace only. An admin's Allow can only name that admin; only an owner names someone else.
+- `"#, cli_name!(), r#" workspace api-key` (refused) ends with `"#, cli_name!(), r#" permission request workspace.api-key --why "..."`. It takes no value: never put a key on a card or in chat. The owner types the key into "#, product_name!(), r#"'s own form on the card and it goes straight into the vault. You only ever learn whether one is set: the `[permission:]` turn says "already on" once it is.
+
+## GitHub access for compute jobs
 
 A job reads a private GitHub repo only with a grant, and every grant needs this server's GitHub credential. With none set yet, `"#, cli_name!(), r#" compute git-access grant --github <owner>/<repo>` is refused with `git_access_needs_setup` (exit 3) and ends with:
 
@@ -3036,6 +3044,10 @@ mod tests {
             "k2 permission request compute.node.pinned-only node=<node> on=true",
             // 0.46.20: removing a compute node, the owner's on a card.
             "k2 permission request compute.node.remove node=<node>",
+            // 0.47.1 N6: three owner steps on a card.
+            "k2 permission request agent.isolation-kernel --why",
+            "k2 permission request agent.principal principal=<username>",
+            "k2 permission request workspace.api-key --why",
             // Card tiers S5: another agent's chat, for the agent that manages it.
             "k2 permission request chat.refresh-other target=<workspace> notes=<hash>",
             "there is no \"from now on\" for another agent's chat",

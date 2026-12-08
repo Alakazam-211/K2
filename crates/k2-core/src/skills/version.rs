@@ -450,7 +450,10 @@ pub const SKILL_VERSION_WORKSPACE: u32 = 70;
 /// v29 = card tiers S5: "Refreshing another agent's chat" (`chat.refresh-other`).
 /// v30 = 0.46.20: "Removing a compute node" (`compute.node.remove`).
 /// v31 = 0.46.20: "A secret for your compute jobs" (`vault.grant-compute`).
-pub const SKILL_VERSION_PERMISSIONS: u32 = 31;
+/// v32 = 0.47.1 N6: "Owner steps on a card" (`agent.isolation-kernel`,
+/// `agent.principal`, `workspace.api-key`). The integrator re-counts it after
+/// the cards before N6 land.
+pub const SKILL_VERSION_PERMISSIONS: u32 = 32;
 
 /// The `k2-admin-agent` skill (the K5 Admin Agent): its own constant, so no
 /// other skill moves when it changes. Written only for an admin agent while

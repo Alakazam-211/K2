@@ -603,6 +603,9 @@ fn decide_one(
         // `postal.pair.accept` with a pairing code (0.46.16): the code goes
         // through K2's own form on the card first, as this person.
         super::actions::postal::gate_answer(req)?;
+        // `workspace.api-key` (0.47.1, N6): the key goes through K2's own
+        // form on the card first, never through Allow.
+        super::actions::owner_cards::gate_answer(req)?;
     }
 
     // 1. The compare-and-set, before any apply (C12).
@@ -706,6 +709,7 @@ fn decide_one(
                 || c == LOOPBACK_ONLY
                 || c == REVEAL_NEEDS_SCREEN
                 || c == OWNER_IN_PERSON
+                || c == super::actions::owner_cards::PRINCIPAL_NOT_YOU
                 || (c == crate::agent_access::DESKTOP_ONLY && req.action == super::actions::vault_grant_compute::ACTION) =>
         {
             store::revert_applying(req.id.as_str(), prior).map_err(|e| err(500, "db", e))?;

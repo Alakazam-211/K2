@@ -210,6 +210,14 @@ Taking a node off this server's compute list is the owner's alone, even with "Le
 
 Run it as printed. The owner sees the node, what it is doing now (taking jobs, paused or draining; how many jobs run there and wait for it) and your reason, and taps Allow: K2 removes it as them. No more jobs are placed on it, and the jobs waiting for it or running on it are cancelled. If the node was removed already, or removed and added again since you asked, the card is stale and nothing is removed: ask again if the new one should go too.
 
+## Owner steps on a card
+
+Three owner steps that used to end "It can't be requested." are cards now:
+
+- `k2 agent isolation kernel on` (refused `owner_only`) ends with `k2 permission request agent.isolation-kernel --why "..."`. The owner taps Allow and K2 turns the kernel checks on for the whole server. Turning them off is never a card.
+- Setting the person you act for (`POST /cli/agent-principal/set`, refused) ends with `k2 permission request agent.principal principal=<username> --why "..."`. It is for your own workspace only. An admin's Allow can only name that admin; only an owner names someone else.
+- `k2 workspace api-key` (refused) ends with `k2 permission request workspace.api-key --why "..."`. It takes no value: never put a key on a card or in chat. The owner types the key into K2's own form on the card and it goes straight into the vault. You only ever learn whether one is set: the `[permission:]` turn says "already on" once it is.
+
 ## GitHub access for compute jobs
 
 A job reads a private GitHub repo only with a grant, and every grant needs this server's GitHub credential. With none set yet, `k2 compute git-access grant --github <owner>/<repo>` is refused with `git_access_needs_setup` (exit 3) and ends with:

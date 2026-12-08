@@ -1895,7 +1895,11 @@ pub fn handle_set_workspace_api_key(body: &[u8]) -> crate::cli_response::CliResp
         .or_else(|| v.get("project_path").and_then(|x| x.as_str()))
         .unwrap_or("")
         .to_string();
-    if project_path.is_empty() {
+    // 0.47.1 (N6, the `workspace.api-key` card's form): `workspace` names
+    // it by handle, id or path instead (the card knows the handle, not the
+    // path).
+    let named = v.get("workspace").and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty()).map(str::to_string);
+    if project_path.is_empty() && named.is_none() {
         return CliResponse::bad_request("missing 'project' (workspace path)");
     }
     // `key` may be absent/empty → that CLEARS the stored key.
@@ -1903,10 +1907,14 @@ pub fn handle_set_workspace_api_key(body: &[u8]) -> crate::cli_response::CliResp
 
     // Resolve path → projects.id (server-side; the body never supplies an id).
     let db = k2_core::db::shared();
-    let project_id = {
-        let conn = db.lock();
-        k2_core::workspace::agent_identity::resolve_project_id(&conn, &project_path)
+    let project_id = match &named {
+        Some(w) => crate::sidecar_routes::workspace_by_token(w).map(|ws| ws.id),
+        None => {
+            let conn = db.lock();
+            k2_core::workspace::agent_identity::resolve_project_id(&conn, &project_path)
+        }
     };
+    let project_path = named.unwrap_or(project_path);
     let Some(project_id) = project_id else {
         return CliResponse::bad_request(format!(
             "workspace not registered: {project_path}"

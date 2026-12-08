@@ -854,6 +854,57 @@ pub(crate) fn handle_with(host: &dyn Host, caller: Caller, is_post: bool, body: 
     }
 }
 
+/// The `agent.isolation-kernel` card's Allow (0.47.1, N6; the Steward's
+/// 12-07 ruling Q2): **on** only, through [`change`] as the person who
+/// clicked, at their current role, so the route's own owner check runs
+/// again. An Admin and a K5 Admin Agent are refused, as on the route. No
+/// card ever turns the checks off.
+pub(crate) fn card_entry(who: &crate::permission::actions::Answerer, confirm: Option<&str>) -> CliResponse {
+    use crate::permission::actions::Answerer;
+    let w = match who {
+        Answerer::OwnerToken => Who::Owner,
+        Answerer::AdminAgent(_) => return refuse(403, "owner_only", "only the server's owner turns the kernel checks on"),
+        Answerer::Login { user, .. } => match k2_core::connect_users::role_for_user(user) {
+            Some(k2_core::connect_users::Role::Owner) => Who::OwnerLogin(user.clone()),
+            Some(k2_core::connect_users::Role::Admin) => Who::Admin(user.clone()),
+            _ => return refuse(403, "owner_only", "only the server's owner turns the kernel checks on"),
+        },
+    };
+    with_card_host(|h| change(h, &w, Mode::On, confirm, "permission-card"))
+}
+
+/// Tests: the host the card's Allow and its availability check use on this
+/// thread (a stub; never a root call). `None`: this daemon's root helper.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static CARD_HOST: std::cell::RefCell<Option<Box<dyn Host>>> = std::cell::RefCell::new(None);
+}
+
+fn with_card_host<R>(f: impl FnOnce(&dyn Host) -> R) -> R {
+    #[cfg(test)]
+    {
+        let mut f = Some(f);
+        if let Some(r) = CARD_HOST.with(|h| h.borrow().as_ref().map(|h| (f.take().expect("once"))(h.as_ref()))) {
+            return r;
+        }
+        (f.take().expect("once"))(&Live)
+    }
+    #[cfg(not(test))]
+    {
+        f(&Live)
+    }
+}
+
+/// Is the server's setting on now (the owner's, or the default's)?
+pub(crate) fn setting_on() -> bool {
+    kc::owner_on() || kc::default_record().on_by_default
+}
+
+/// `Err(why)` unless this server's root helper serves the checks.
+pub(crate) fn available() -> Result<(), String> {
+    with_card_host(|h| h.helper_ok())
+}
+
 fn audit(who: &Who, outcome: impl Into<String>, ingress: &str) {
     let outcome = outcome.into();
     log_debug!("[agents] kernel checks: {} by {} ({ingress})", outcome, who.audit_user());

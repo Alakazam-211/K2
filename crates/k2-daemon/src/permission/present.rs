@@ -366,6 +366,8 @@ pub(crate) fn item_view(req: &PermissionRequest, spec: &ActionSpec) -> ItemView 
     values.extend(super::actions::compute::card_values(spec.id, &ctx));
     // The node a removal card names, and what it is doing now (0.46.20).
     values.extend(super::actions::compute_node_remove::card_values(spec.id, &ctx));
+    // A workspace key card: set or not set, never the key (0.47.1, N6).
+    values.extend(super::actions::owner_cards::card_values(spec.id, &ctx));
     let why_text = req.updated_why.clone().unwrap_or_else(|| req.why.clone());
     let answer = decision_of(req).map(|d| AnswerView {
         decision: d.to_string(),
@@ -428,6 +430,7 @@ pub(crate) fn batchable(r: &Registered) -> bool {
         && r.spec.id != super::actions::chat_refresh_other::REFRESH_OTHER.id
         && !super::actions::compute::never_batched(r.spec.id)
         && !super::actions::own_workspace::never_batched(r.spec.id)
+        && !super::actions::owner_cards::never_batched(r.spec.id)
 }
 
 /// The `view` JSON for the requests on one card: a `permission` view for

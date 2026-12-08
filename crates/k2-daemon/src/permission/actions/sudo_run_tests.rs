@@ -247,6 +247,30 @@ fn markdown_and_html_in_the_argv_show_word_for_word_and_never_ride_a_push() {
     }
 }
 
+/// The Tickets / inbox notice (filed when nobody who may answer is looking)
+/// names who asks and where to answer, never the command or its folder: a
+/// ticket draws markdown.
+#[test]
+fn the_tickets_notice_never_carries_the_command() {
+    let _db = k2_core::db::scoped_for_test();
+    let _e = setup();
+    let (_h, _g) = use_host(FakeHost::new());
+    let ws = seed("sk");
+    let argv: Vec<String> = ["tee", "**/etc/motd**", "[ok](javascript:alert(1))", "zqxsecretword"].iter().map(|s| s.to_string()).collect();
+    let v = ask_ok(&ws, ACTION, json!({ "argv": rootexec::argv_line(&argv), "cwd": "/srv/zqxfolder" }));
+    let id = id_of(&v);
+    let (title, body) = crate::permission::routing::notice_text(&row(&id), "Ada", &ws.handle);
+    for t in [&title, &body] {
+        for w in ["tee", "motd", "javascript", "zqxsecretword", "zqxfolder", "**", "]("] {
+            assert!(!t.contains(w), "{w:?} in {t:?}");
+        }
+    }
+    assert_eq!(title, "Ada asks to run a root command");
+    assert!(body.contains(&ws.handle) && body.contains(&id) && body.contains("on the card"), "{body}");
+    // The shared notice takes this text for sudo.run only.
+    assert_eq!(notice_text(&row(&id), "Ada", &ws.handle), Some((title, body)));
+}
+
 #[test]
 fn an_admin_agent_never_runs_a_root_command() {
     let _db = k2_core::db::scoped_for_test();

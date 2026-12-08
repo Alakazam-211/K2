@@ -106,6 +106,23 @@ pub(crate) fn with_computed(action: &str, ctx: &Ctx) -> Option<Ctx> {
     Some(out)
 }
 
+/// The Tickets / inbox notice for a `sudo.run` card: who asks, and that the
+/// exact command is on the card. Never the argv or the folder (agent words;
+/// a ticket draws markdown). `None` for any other action.
+pub(crate) fn notice_text(req: &k2_core::permission::request::PermissionRequest, agent: &str, addr: &str) -> Option<(String, String)> {
+    if req.action != ACTION {
+        return None;
+    }
+    let ws = crate::permission::present::workspace_handle(&req.workspace_id);
+    let title = format!("{agent} asks to run a root command");
+    let body = format!(
+        "{agent} (workspace {ws}) asks to run one command as root on this server. Request {} waits for the owner: \
+         read the exact command and Allow or Deny it on the card in {addr}'s Thread (or under Waiting on you).",
+        req.display_id()
+    );
+    Some((title, body))
+}
+
 fn check(ctx: &Ctx) -> Check {
     let (argv, cwd) = match ask_of(ctx) {
         Ok(a) => a,

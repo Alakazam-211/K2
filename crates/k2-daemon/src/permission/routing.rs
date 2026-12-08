@@ -211,6 +211,11 @@ fn totals_for(people: &People, person: &str) -> k2_core::read_state::Totals {
 /// The Tickets item's title and body: K2's words only (never the agent's
 /// `--why`, a note or a secret), and where to answer.
 pub(crate) fn notice_text(req: &PermissionRequest, agent: &str, addr: &str) -> (String, String) {
+    // A root command's notice never carries the command (Tickets draw
+    // markdown): only who asks and where to read it and answer.
+    if let Some(n) = super::actions::sudo_run::notice_text(req, agent, addr) {
+        return n;
+    }
     let (setting, what, path) = match present::find_action(&req.action) {
         Some(r) => {
             let w = present::words(r.spec, &present::ctx_of(req));

@@ -448,7 +448,7 @@ fn no_system_actor_may_re_place_today() {
     assert!(verbs(&t).is_empty());
 }
 
-/// 0.47.0 (Rosson 12-05): rolling a secret back takes no confirm; a
+/// 0.47.0: rolling a secret back takes no confirm; a
 /// person (the owner or an Admin, never a passport) decides. The plan is
 /// still checked: an agent's draft version is refused without the accept
 /// flag, and a placed secret's units are restarted with the restored value.

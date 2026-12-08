@@ -691,7 +691,7 @@ pub fn handle_owner_handoff_with(
         Ok(b) => b,
         Err(r) => return r.into(),
     };
-    // 0.47.0 (Rosson 12-05): opening chat as its owner takes no confirm;
+    // 0.47.0: opening chat as its owner takes no confirm;
     // the owner's role (`owner_gate`) and this server or its LAN decide.
     // A token from an older client is ignored.
     let _ = (&b.confirm_token, take, &stamp);

@@ -52,7 +52,7 @@
 //! bash starts or the cache is written.
 //!
 //! On Windows our own brands (k2, k5) hand over to Git Bash, as `k2.cmd`
-//! does (Rosson's rule: our brand keeps the bash fallback until 1.0.0; a
+//! does (the rule: our brand keeps the bash fallback until 1.0.0; a
 //! white-label brand never carries bash). Git Bash is looked for where
 //! `k2.cmd` looks ([`k2_client::win_cli::find_git_bash`]), never a bare
 //! `bash` from PATH (that is WSL). The copy is the cache above (2 and 3;

@@ -733,7 +733,7 @@ fn assert_refused(app: &str, to: &str, want: &str) -> J {
 #[test]
 fn handover_needs_the_owner() {
     // 0.46.4's guard is the K2_APP_HANDOVER=legacy path from 0.46.5 on
-    // (the full handover: handover_tests). 0.47.0 (Rosson 12-05): the
+    // (the full handover: handover_tests). 0.47.0: the
     // owner's role decides, no confirm; an Admin, an agent or a K2 terminal
     // is refused even holding a real confirm token.
     super::handover::set_test_mode(Some(super::handover::Mode::Legacy));

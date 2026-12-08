@@ -697,7 +697,7 @@ fn admin_makes_members_voice_chat_and_admins_never_owners() {
     use Role::*;
     assert!(can_set_role(Admin, Member, VoiceChat));
     assert!(can_set_role(Admin, VoiceChat, Member));
-    // 0.47.0 (Rosson 12-05): an Admin adds or makes Admins.
+    // 0.47.0: an Admin adds or makes Admins.
     assert!(can_set_role(Admin, Member, Admin), "an Admin makes an Admin");
     assert!(can_set_role(Admin, VoiceChat, Admin));
     assert!(!can_set_role(Admin, Member, Owner), "an Admin never makes an Owner");

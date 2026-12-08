@@ -1,4 +1,4 @@
-//! Brand k5 on a server keeps K2's home (Rosson's go, 12-06: upgrading a
+//! Brand k5 on a server keeps K2's home (upgrading a
 //! server from K2 to K5 changes nothing). A real brand-k5 daemon in a
 //! scratch HOME holding a real `~/.k2` (no home override, so the home rule
 //! runs as on a box), with the machine's facts played through the debug

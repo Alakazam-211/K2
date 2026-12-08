@@ -1,4 +1,4 @@
-//! `POST /cli/users/add` and `/cli/users/set-role` (0.47.0, Rosson 12-05):
+//! `POST /cli/users/add` and `/cli/users/set-role` (0.47.0):
 //! no confirm; the role decides. An Admin adds or makes Members, Voice &
 //! Chat only logins and Admins, never an Owner, and never changes an Admin
 //! or an Owner. An Owner (the owner token or an Owner login) makes Owners

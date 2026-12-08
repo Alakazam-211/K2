@@ -403,7 +403,7 @@ async fn owner_handoff_needs_a_person_and_redeems_once_for_k2_owner() {
     // Tunnel → 403.
     let r = http_with(d.tunnel_port, "POST", "/cli/sew/owner-handoff", &[("Authorization", &auth)], Some("{}"));
     assert_eq!(r.status, 403, "{}", r.raw_body);
-    // 0.47.0 (Rosson 12-05): the owner token on loopback mints by role,
+    // 0.47.0: the owner token on loopback mints by role,
     // with no confirm. Bite: put the confirm back and this is 403.
     let r = http_with(d.port, "POST", "/cli/sew/owner-handoff", &[("Authorization", &auth)], Some("{}"));
     assert_eq!(r.status, 200, "{}", r.raw_body);

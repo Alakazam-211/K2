@@ -318,7 +318,7 @@ mod tests {
 
     /// The switch's default in this brand: off in brand k2 (every
     /// assertion below reads as it did before brands), on in brand k5
-    /// (0.47.0, Rosson 12-02). The owner's flip is its opposite, and the
+    /// (0.47.0). The owner's flip is its opposite, and the
     /// owner can always switch back.
     const DEFAULT: bool = k2_core::app_settings::K5_CLI_BETA_DEFAULT;
 

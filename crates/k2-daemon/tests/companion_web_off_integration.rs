@@ -956,7 +956,7 @@ fn device_row(port: u16, device_id: &str) -> Value {
         .unwrap_or_else(|| panic!("{device_id} listed: {}", r.body))
 }
 
-/// 0.47.0 (Rosson 12-05): over the wire, making an Admin and turning an
+/// 0.47.0: over the wire, making an Admin and turning an
 /// Admin login back on with the owner token take no check (even where this
 /// computer's check would decline), and each step is in the access audit.
 #[tokio::test(flavor = "multi_thread")]

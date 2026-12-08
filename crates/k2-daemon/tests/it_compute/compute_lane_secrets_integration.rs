@@ -433,7 +433,7 @@ async fn a_lane_grant_is_sealed_to_a_seat_node() {
     let r = post(d.port, "/cli/compute/owners/consent", OWNER, json!({"owner": NODE_OWNER, "on": true, "preview": true})).await;
     assert_eq!(r.status, 200, "{}", r.body);
     assert!(j(&r)["text"].as_str().unwrap().contains("root"), "{}", r.body);
-    // 0.47.0 (Rosson 12-05): the owner consents by role, with no confirm.
+    // 0.47.0: the owner consents by role, with no confirm.
     // Bite: put the confirm back and this answers vault_confirm_required.
     let r = post(d.port, "/cli/compute/owners/consent", OWNER, json!({"owner": NODE_OWNER, "on": true})).await;
     assert_eq!(r.status, 200, "{}", r.body);

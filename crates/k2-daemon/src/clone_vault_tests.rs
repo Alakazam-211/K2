@@ -678,7 +678,7 @@ fn propose(project_id: &str, target: &str) -> k2_core::clone_proposals::Proposal
 /// the approve token. A declined check mints neither; a proposal for
 /// another workspace, a decided one, or a Member is refused.
 ///
-/// 0.47.0 (Rosson 12-05): the Approve click itself takes no confirm (the
+/// 0.47.0: the Approve click itself takes no confirm (the
 /// approve token is still minted for older clients); the carry confirms
 /// with the person's own check (here the owner token's Touch ID, faked),
 /// never the vault password. Bite: let `confirm_check` take the vault

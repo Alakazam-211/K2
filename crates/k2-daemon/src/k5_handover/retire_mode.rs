@@ -7,7 +7,7 @@
 //!   home, K5's marker and owner, the vault re-keyed by K5, nothing pending).
 //! - With `--confirm-here` (the state-5 cleanup K2's app starts by itself
 //!   when it finds the items still there): the other checks, which prove K5
-//!   has everything, and no person step (Rosson 12-05: the cleanup is
+//!   has everything, and no person step (the cleanup is
 //!   automatic once K5 confirmed everything arrived). Any check failing
 //!   removes nothing.
 //!

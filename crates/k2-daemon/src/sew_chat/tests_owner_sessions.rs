@@ -126,7 +126,7 @@ fn the_list_shows_what_k2_recorded_and_hides_entries_30_days_old() {
     assert_eq!(s, 200, "an admin sees them: {v}");
 }
 
-/// 0.47.0 (Rosson 12-05): ending the owner's chat sessions takes no confirm;
+/// 0.47.0: ending the owner's chat sessions takes no confirm;
 /// the person's role decides (agents, shells and Members are refused below).
 #[test]
 fn ending_one_session_queues_its_k2_sid_with_no_confirm() {

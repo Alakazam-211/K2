@@ -615,7 +615,7 @@ pub fn doctor(f: &Facts) -> J {
     finish(out, f, active, configured)
 }
 
-/// The readiness row for the confirm (0.47.0, Rosson 12-05).
+/// The readiness row for the confirm (0.47.0).
 const OWNER_CONFIRM: &str = "ownerConfirm";
 const OWNER_CONFIRM_OK: &str = "an Owner login's own password confirms the few steps that still ask (such as making an App key)";
 const OWNER_CONFIRM_WARN: &str = "no Owner login: the few steps that still ask for a confirm (such as making an App key) wait until one exists; \
@@ -892,8 +892,8 @@ fn headless_confirm() -> Option<bool> {
     headless_confirm_from(cfg!(target_os = "macos") || cfg!(windows), owner_login, vault_password)
 }
 
-/// Can a person confirm the steps that still ask, on this box (0.47.0,
-/// Rosson 12-05)? The person's own password: an Owner login's, or Touch ID
+/// Can a person confirm the steps that still ask, on this box
+/// (0.47.0)? The person's own password: an Owner login's, or Touch ID
 /// or Windows Hello where the computer has one (`os_check`: no row then).
 /// A vault password doesn't count: it is never a confirm method.
 fn headless_confirm_from(os_check: bool, owner_login: bool, vault_password: bool) -> Option<bool> {
@@ -2099,7 +2099,7 @@ mod tests {
         }
     }
 
-    /// 0.47.0 (Rosson 12-05): the readiness row counts the person's own
+    /// 0.47.0: the readiness row counts the person's own
     /// password (an Owner login's, or Touch ID / Windows Hello where the
     /// computer has one), never the vault password. Bite: count the vault
     /// password in `headless_confirm_from` again and the vault-only box

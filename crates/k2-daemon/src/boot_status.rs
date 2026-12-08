@@ -1515,7 +1515,7 @@ pub fn features() -> Vec<&'static str> {
         out.push(ADMIN_AGENT_CARDS_FEATURE);
     }
     // Kessel's setup line: whenever the feature can be turned on here
-    // (Rosson 12-05: nothing gates it in 0.47.0), the switch off or on.
+    // (nothing gates it in 0.47.0), the switch off or on.
     if k2_core::admin_agent::prereqs::met() {
         out.push(ADMIN_AGENT_SETUP_FEATURE);
     }
@@ -1801,7 +1801,7 @@ mod tests {
                 "connect-db-guard-v1",
                 // 0.46.19: the Jobs UI's data.
                 "jobs-ui-v1",
-                // 0.47.0: Kessel's admin-agent setup line (Rosson 12-05: nothing gates it).
+                // 0.47.0: Kessel's admin-agent setup line (nothing gates it).
                 "admin-agent-setup-v1",
                 // Card tiers: the cards=3 view, whatever the tier switch says.
                 "cards-v3",

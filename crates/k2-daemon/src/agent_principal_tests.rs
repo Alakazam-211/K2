@@ -207,7 +207,7 @@ fn bad_calls_change_nothing() {
     assert!(audit_lines().is_empty(), "no change, no refusal of the caller: {:?}", audit_lines());
 }
 
-/// 0.47.0 (Rosson 12-05): the person an agent acts for goes by role. The
+/// 0.47.0: the person an agent acts for goes by role. The
 /// owner token sets it with no check on this computer (none offered here,
 /// a stray confirm token ignored), audited `owner-token+presence`; a login
 /// is never asked either.

@@ -233,7 +233,7 @@ fn approve_answers_as_the_shell_does() {
             3,
             1,
         ),
-        // 0.47.0 (Rosson 12-05): approving takes no confirm, the role
+        // 0.47.0: approving takes no confirm, the role
         // decides: no vault socket needed, the approve goes straight out.
         // Bite: put the app-approve confirm back and this exits 3 (no
         // vault socket) after one request.

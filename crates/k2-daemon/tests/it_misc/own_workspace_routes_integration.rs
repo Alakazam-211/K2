@@ -1,4 +1,4 @@
-//! An agent's own workspace (Rosson 2026-12-04, audit rows 2a, 2b and
+//! An agent's own workspace (audit rows 2a, 2b and
 //! 2c-11): through the real doors (a daemon on a port, and the session's
 //! cell socket), an agent's passport reaches each route for its OWN
 //! workspace (200), and another workspace named in the query or in the

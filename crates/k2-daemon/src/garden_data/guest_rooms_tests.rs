@@ -85,7 +85,7 @@ fn code(v: &Value) -> &str {
     v["error"]["code"].as_str().unwrap_or_else(|| panic!("no error.code: {v}"))
 }
 
-/// 0.47.0 (Rosson 12-05): a write runs with no confirm sheet (bite: put the
+/// 0.47.0: a write runs with no confirm sheet (bite: put the
 /// confirm back in `guest_rooms::run` and the first write answers 403).
 #[test]
 fn every_write_runs_with_no_confirm_sheet_and_is_audited() {

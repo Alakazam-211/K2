@@ -524,8 +524,8 @@ fn review_extras() -> ReviewExtras {
 }
 
 /// 0.46.20, at the daemon's start: the one-time review of phones paired
-/// from the owner token. Since 0.47.0 no phone waits for the owner's Keep
-/// (Rosson 12-05), so nothing is reviewed and no notice is filed.
+/// from the owner token. Since 0.47.0 no phone waits for the owner's Keep,
+/// so nothing is reviewed and no notice is filed.
 pub fn review_at_boot() {}
 
 /// The 0.46.20 review and its notice, kept for a later look (not run).
@@ -687,7 +687,7 @@ fn password_change_required(user: &str) -> CliResponse {
 pub fn pair_target(caller: &Caller, asked: Option<&str>) -> Result<String, CliResponse> {
     match (caller, asked) {
         (Caller::OwnerToken, None) => owner_linked_login().map_err(not_linked),
-        // 0.47.0 (Rosson 12-05), as in 0.46.19: the owner token pairs a
+        // 0.47.0, as in 0.46.19: the owner token pairs a
         // phone for any login, with no extra check.
         (Caller::OwnerToken, Some(u)) => connect_users::normalize_username(u).map_err(|e| refusal("400 Bad Request", "no_such_login", &e)),
         (Caller::Login { username, .. }, None) => Ok(username.clone()),
@@ -1037,7 +1037,7 @@ pub fn handle_devices(caller: &Caller, current: Option<&str>, mine: bool) -> Cli
             json!({ "user": Value::Null, "needsPassword": caller.login().is_some(), "error": err["error"].clone() })
         }
     };
-    // 0.47.0 (Rosson 12-05), as in 0.46.19: the owner token pairs a phone
+    // 0.47.0, as in 0.46.19: the owner token pairs a phone
     // for any login with no extra check (`needsConfirm` false for a client
     // that still reads it).
     pair_as["needsConfirm"] = json!(false);
@@ -1143,7 +1143,7 @@ mod tests {
         assert_eq!((v["state"].clone(), v["deviceName"].clone(), v["sessionId"].clone()), (json!("expired"), Value::Null, Value::Null));
     }
 
-    /// 0.47.0 (Rosson 12-05), as in 0.46.19: the owner token pairs a phone
+    /// 0.47.0, as in 0.46.19: the owner token pairs a phone
     /// for any login it names, with no check; with none named, its own
     /// linked login. A paired phone never waits to be kept. Bite: put back
     /// 0.46.20's `own_sign_in_required` for a named login → this fails.

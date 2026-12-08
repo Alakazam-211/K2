@@ -27,7 +27,7 @@
 //! turns on what the person picked ([`hire_gate`]); one request may turn
 //! several of one agent's switches on together ([`batch`], `/set` with
 //! `toggles`). 0.46.20's presence confirm, desktop-only set and
-//! all-off-at-hire are gone (0.47.0, Rosson 12-05).
+//! all-off-at-hire are gone (0.47.0).
 //!
 //! The key store and the requests are `k2_core::approver_keys` (0344); the
 //! carrier is `k2_core::approve_requests` and `/cli/approve/*`.

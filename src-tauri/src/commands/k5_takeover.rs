@@ -3,7 +3,7 @@
 //! - [`k5_takeover_start`]: runs the takeover engine (`k2_client::takeover`)
 //!   off the main thread and answers its outcome. On a Linux desktop it is
 //!   the person's click in K5 after the AppImage download (E2), confirmed
-//!   with their login password (Rosson 12-05: the one prompt of a normal
+//!   with their login password (the one prompt of a normal
 //!   switch; `takeover::entry::confirmed`). On a Mac it
 //!   runs once K2 0.46.20 armed the handover and opened K5, with the
 //!   receiver's two steps on `K5 Handover.app`; with K2 not armed it

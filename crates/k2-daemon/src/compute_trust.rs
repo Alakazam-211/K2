@@ -222,7 +222,7 @@ fn operator(who: &Who) -> R<(String, Option<String>)> {
     Ok((who.label(), who.passport().map(|(ws, _)| ws.to_string())))
 }
 
-/// A person's decision by role, with no confirm (0.47.0, Rosson 12-05):
+/// A person's decision by role, with no confirm (0.47.0):
 /// approving a held trust request, a node owner's secrets consent, and
 /// turning compute sharing on. The caller checked the Owner or Admin floor;
 /// this refuses anything that isn't a person. A token from an older client

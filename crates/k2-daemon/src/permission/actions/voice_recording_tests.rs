@@ -40,7 +40,7 @@ fn code_of(r: &crate::cli_response::CliResponse) -> (String, String) {
 }
 
 /// Both cards: Admin floor, one time, click cards since 0.47.0 (the Allow
-/// is the decision, Rosson 12-05), valid against the catalog, and walled
+/// is the decision), valid against the catalog, and walled
 /// where the agent is refused.
 #[test]
 fn the_cards_are_an_admins_once_click_cards() {
@@ -201,7 +201,7 @@ fn the_logins_told_are_those_whose_right_changed() {
     assert_eq!(level_words("member"), "every member");
 }
 
-/// 0.47.0 (Rosson 12-05): the two on switches take no confirm: the role
+/// 0.47.0: the two on switches take no confirm: the role
 /// decides. An agent's passport or a K2 terminal is refused, a Member is
 /// below the floor, and an Owner or Admin turns them on and off with no
 /// token, as often as they like. Bite: put the confirm back in

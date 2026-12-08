@@ -3,7 +3,7 @@
 //! GET list; POST add/remove. Mutating routes are POST-only (GET twins 405).
 //! `workspace` is name | path | UUID via [`crate::workspace_msg::resolve_workspace`].
 //!
-//! Who may call (0.47.0, Rosson 2026-12-04: managing its own resources is
+//! Who may call (0.47.0: managing its own resources is
 //! part of an agent's basics):
 //!
 //! | Credential | Reach |

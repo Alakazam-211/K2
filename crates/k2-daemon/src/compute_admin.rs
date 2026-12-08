@@ -755,7 +755,7 @@ fn approve(who: &Who, body: &[u8]) -> R<Value> {
     }
     let v = json_body(body)?;
     let req = request_or_404(s(&v, "request"))?;
-    // 0.47.0 (Rosson 12-05): the Owner's Approve is the decision; no
+    // 0.47.0: the Owner's Approve is the decision; no
     // confirm. The Owner-only floor above, the one-time decide and the
     // request's expiry stay. A token from an older client is ignored.
     confirm_stamp(who).ok_or_else(owner_only)?;

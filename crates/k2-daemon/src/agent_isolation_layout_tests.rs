@@ -157,7 +157,7 @@ fn login(name: &str, role: k2_core::connect_users::Role) -> Caller {
     Caller::Login { username: name.to_string() }
 }
 
-/// 0.47.0 (Rosson 12-05): the owner turns scopes on by role, with no check
+/// 0.47.0: the owner turns scopes on by role, with no check
 /// on this computer (none offered here): `agents setup`, then `agents
 /// layout` (ready), the setting on, and placement started with that layout;
 /// running sessions are listed, not adopted.

@@ -1732,7 +1732,7 @@ fn backup(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8], ingress: &str, 
     };
     // A person's own process on the vault socket without a terminal (the
     // owner's crontab) passed the peer check too: no confirm for it.
-    // 0.47.0 (Rosson 12-05): no confirm for writing a backup (it is
+    // 0.47.0: no confirm for writing a backup (it is
     // ciphertext, useless without the recovery or backup key); a person
     // (never a passport, `backup_caller`) writes it, from the app too.
     let _person = backup_caller(c, not_person, "a vault backup").map_err(deny)? || (ingress == "vault.sock" && not_person.is_none());

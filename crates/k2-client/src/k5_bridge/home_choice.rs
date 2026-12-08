@@ -12,7 +12,7 @@
 //! - **this server kept K2's home** (a file in K5's journal folder that
 //!   only K5's daemon writes, and only on a server, [`super::server_home`]):
 //!   K5 runs on `~/.k2` in place. Nothing moves and no link is made: the
-//!   upgrade of a server changes nothing (Rosson, 12-06). A server has no
+//!   upgrade of a server changes nothing. A server has no
 //!   desktop app to show the first screen, so undecided would leave it
 //!   stopped for good. The decision stays for every later start.
 //!

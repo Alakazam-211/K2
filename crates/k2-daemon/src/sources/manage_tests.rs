@@ -392,7 +392,7 @@ fn the_secret_route_binds_one_secret_to_several_sources_all_or_none() {
 
 #[test]
 fn several_names_need_the_switch_or_a_persons_one_click() {
-    // 0.47.0 (Rosson 12-05): a person binds by role, no confirm (bite: put
+    // 0.47.0: a person binds by role, no confirm (bite: put
     // the token check back in `person_proof` and the Admin's bind is 403).
     let _h = crate::test_support::TempHome::new();
     let _e = env();

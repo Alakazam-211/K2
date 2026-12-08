@@ -42,7 +42,7 @@ pub struct AppSettingsView {
 }
 
 /// The new k5 command's default (`k5CliBeta` when the file doesn't say):
-/// on in brand k5 from 0.47.0 (Rosson 12-02), the brand whose command is
+/// on in brand k5 from 0.47.0, the brand whose command is
 /// `k5` and that still carries the shell CLI the owner can switch back to;
 /// off in every other brand (brand k2 as before; a brand with no shell CLI
 /// runs the k5 program by build, `cli_install::CLI_NO_BASH`).

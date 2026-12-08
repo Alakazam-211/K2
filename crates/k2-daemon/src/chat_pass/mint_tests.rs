@@ -573,7 +573,7 @@ fn handoff_mint_needs_the_owner_tier_and_no_confirm() {
     let limiter = Limiter::new(10, 10);
     let codes = handoff::Store::default();
     let ok = |_t: &str, _s: &str| -> Result<String, VaultError> { Ok("local-auth".into()) };
-    // 0.47.0 (Rosson 12-05): no confirm; the owner's role decides. A take
+    // 0.47.0: no confirm; the owner's role decides. A take
     // that would refuse is never asked (bite: put the take back in `mint`
     // and the owner's calls below answer vault_confirm_required).
     let no = |_t: &str, _s: &str| -> Result<String, VaultError> { Err(VaultError::forbidden("vault_confirm_required", "confirm again")) };

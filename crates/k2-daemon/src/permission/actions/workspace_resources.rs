@@ -1,5 +1,5 @@
 //! `resources.add-other target= path=`, `resources.remove-other target=
-//! path=` and `resources.list-other target=` (0.47.0, Rosson 2026-12-04):
+//! path=` and `resources.list-other target=` (0.47.0):
 //! an agent asks a person to pin, unpin or list a file in ANOTHER
 //! workspace's resources (the Files drawer). The agent manages its own
 //! workspace's resources itself; naming another workspace is refused at

@@ -106,7 +106,7 @@ fn no_link_for_an_owner_and_no_admin_for_an_admin() {
     make_ok(&login("ada"), "mia", serde_json::json!({ "confirmPassword": "old-password-1" }));
 }
 
-/// 0.47.0 (Rosson 12-05): making one takes no confirm and no password typed
+/// 0.47.0: making one takes no confirm and no password typed
 /// again: the owner token is never asked this computer's check (declined or
 /// none here), and a login's `confirmPassword` (none, or a wrong one from an
 /// older client) is ignored. A link still needs the sign-in address.

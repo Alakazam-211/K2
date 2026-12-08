@@ -231,7 +231,7 @@ fn the_recording_card_is_registered_admin_floor_as_a_click() {
     let r = super::super::find("sew.recording-enable").expect("registered");
     k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(r.spec.floor, Floor::Admin, "an Owner or an Admin answers");
-    assert_eq!(r.spec.proof, Proof::Click, "0.47.0: the Allow is the decision (Rosson 12-05)");
+    assert_eq!(r.spec.proof, Proof::Click, "0.47.0: the Allow is the decision");
     assert_eq!(r.spec.walls[0].route_prefix, crate::sew::recording::ENABLE_ROUTE);
     assert!(matches!(r.spec.walls[0].matches, WallMatch::Code { status: 403, code: "person_only" }));
     // 0.46.18 (HR-12): an agent's `policy set enabled on` asks here too.

@@ -120,7 +120,7 @@ pub fn governance(who: &Who, v: &Value) -> R<Value> {
             format!("App '{app}' is this install's home client (it sees every Space a person is in), so it never governs a Space; govern with another App"),
         ));
     }
-    // 0.47.0 (Rosson 12-05): the owner's or an Admin's role decides; no
+    // 0.47.0: the owner's or an Admin's role decides; no
     // confirm.
     let _ = (v, governance_secret_id(&app, &space, to));
     let method = super::routes::need_person_role(who, super::routes::PersonFloor::Admin)?;
@@ -233,7 +233,7 @@ mod tests {
     }
 
     #[test]
-    /// 0.47.0 (Rosson 12-05): a Member is refused by role; the owner and an
+    /// 0.47.0: a Member is refused by role; the owner and an
     /// Admin need no confirm (the switch goes on to the Space's own checks:
     /// here the Space is bound to no App).
     fn a_member_login_is_refused_and_the_owner_needs_no_confirm() {

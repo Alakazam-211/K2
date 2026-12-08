@@ -428,7 +428,7 @@ fn approve(who: &Who, body: &[u8], ingress: &str) -> R<J> {
     let stamp = confirm_stamp(who).ok_or_else(|| no(codes::FORBIDDEN, 403, "only the owner or an admin approves"))?;
     let v = parse(body)?;
     let p = find(s(&v, "proposal"))?;
-    // 0.47.0 (Rosson 12-05): the Approve click is the decision; no confirm
+    // 0.47.0: the Approve click is the decision; no confirm
     // (the secrets a clone carries keep theirs: the clone-carry confirm with
     // your own password). A token from an older client is ignored.
     let _ = stamp;

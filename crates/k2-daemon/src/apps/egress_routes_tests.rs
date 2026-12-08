@@ -148,7 +148,7 @@ fn an_agent_proposes_and_only_a_person_approves() {
     assert!(events.contains(&"egress_requested".to_string()) && events.contains(&"widening_approved".to_string()), "{events:?}");
 }
 
-/// 0.47.0 (Rosson 12-05): an Admin login approves with a click, as itself
+/// 0.47.0: an Admin login approves with a click, as itself
 /// (no password); revoking stays the owner's.
 #[test]
 fn an_admin_approves_with_a_click_as_itself() {

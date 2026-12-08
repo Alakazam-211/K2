@@ -304,7 +304,7 @@ pub struct Applied {
 }
 
 /// A subdomain's bare label: the zone bare peer labels are under
-/// (`dial::peer_label_zone`) taken off, so `rosson` and `rosson.k2.dev`
+/// (`dial::peer_label_zone`) taken off, so `rosita` and `rosita.k2.dev`
 /// are one address on a K5 box that kept its k2.dev names.
 fn label_of(s: &str) -> String {
     let h = crate::connections::normalize_remote_host(&super::dial::host_port(s));
@@ -1674,8 +1674,8 @@ mod tests {
 
     /// A K5 box that took over a K2 install keeps its k2.dev names, and its
     /// peers K2 saved by bare label: a K2 peer's notice (bare labels, as
-    /// every sender sends) moves the stored `rosson`, and a stored full
-    /// `rosson.k2.dev` is the same address; a `<label>.k2.dev` subdomain is
+    /// every sender sends) moves the stored `rosita`, and a stored full
+    /// `rosita.k2.dev` is the same address; a `<label>.k2.dev` subdomain is
     /// a Connect name there; a `<label>.k5.dev` one is another zone and is
     /// refused (no alias across zones).
     #[cfg(not(feature = "airgap"))]
@@ -1689,9 +1689,9 @@ mod tests {
         let _airgap = crate::test_env::EnvVar::set(crate::airgap::ENV_VAR, "0");
         crate::airgap::set_setting_enabled(false);
         let _k2 = crate::federation::dial::hold_k2_dev_names_for_test();
-        for stored in ["rosson", "rosson.k2.dev", "ROSSON.k2.dev"] {
+        for stored in ["rosita", "rosita.k2.dev", "ROSITA.k2.dev"] {
             for (old, new, saved) in
-                [("rosson", "rosson2", "rosson2"), ("rosson.k2.dev", "rosson2.k2.dev", "rosson2.k2.dev")]
+                [("rosita", "rosita2", "rosita2"), ("rosita.k2.dev", "rosita2.k2.dev", "rosita2.k2.dev")]
             {
                 let k = keypair();
                 let mut store = PeerStore::default();
@@ -1714,9 +1714,9 @@ mod tests {
         // A K2-saved peer can't move onto this box's own label either.
         let k = keypair();
         let mut store = PeerStore::default();
-        trusted(&mut store, &k, "rosson", "");
-        let me = LocalIdentity { fingerprint: LOCAL_FP.to_string(), address: PeerAddress::new("z3thon", "") };
-        let s = sign(&notice(&k, ("rosson", ""), ("z3thon.k2.dev", ""), 4, Utc::now()), &k).expect("sign");
+        trusted(&mut store, &k, "rosita", "");
+        let me = LocalIdentity { fingerprint: LOCAL_FP.to_string(), address: PeerAddress::new("zephyr", "") };
+        let s = sign(&notice(&k, ("rosita", ""), ("zephyr.k2.dev", ""), 4, Utc::now()), &k).expect("sign");
         let err = apply(&mut store, &body(&s), &me, Utc::now()).expect_err("this server's own address");
         assert!(matches!(err, NoticeError::AddressConflict(_)), "{err:?}");
     }

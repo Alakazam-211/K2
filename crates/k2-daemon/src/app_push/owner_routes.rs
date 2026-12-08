@@ -19,7 +19,7 @@
 //! POST /cli/app/push/devices/remove {app, id}      Admin
 //! ```
 //!
-//! Keys (CP13, CP17, CP45): 0.47.0 (Rosson 12-05) the owner's role decides,
+//! Keys (CP13, CP17, CP45): 0.47.0 the owner's role decides,
 //! with no confirm (a token from an older client is ignored). An agent
 //! never sets, replaces, removes or reads a key, whatever it holds: it asks
 //! the owner with a permission card. Values are checked, and never echoed.
@@ -237,8 +237,8 @@ fn keys_confirm(who: &Who, t: &Target, v: &J) -> R<()> {
 }
 
 /// The App owner steps' confirm: App push keys and push on, phone pairing
-/// for an App, an App's chat key and its recording settings. 0.47.0
-/// (Rosson 12-05): no confirm; each caller checks who may make the change
+/// for an App, an App's chat key and its recording settings. 0.47.0:
+/// no confirm; each caller checks who may make the change
 /// (the owner in person, never an agent) before it gets here, and a token
 /// from an older client is ignored.
 pub(crate) fn fresh_confirm(who: &Who, t: &Target, v: &J, action: &str, ask: &str, again: &str) -> R<()> {

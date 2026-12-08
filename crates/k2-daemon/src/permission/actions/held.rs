@@ -157,7 +157,7 @@ pub(crate) static APPS_APPROVE: ActionSpec = ActionSpec {
     floor: Floor::Admin,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    // 0.47.0: the Approve click is the decision (Rosson 12-05).
+    // 0.47.0: the Approve click is the decision.
     proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
@@ -605,7 +605,7 @@ pub(crate) static VAULT_MOVE_APPROVE: ActionSpec = ActionSpec {
     floor: Floor::Owner,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    // 0.47.0: the Owner's Approve is the decision (Rosson 12-05).
+    // 0.47.0: the Owner's Approve is the decision.
     proof: Proof::Click,
     // The held step itself waits a day.
     expiry: Expiry { default_secs: crate::migrate_secrets_routes::HELD_TTL_SECS, max_secs: k2_core::permission::catalog::MAX_EXPIRY_SECS },

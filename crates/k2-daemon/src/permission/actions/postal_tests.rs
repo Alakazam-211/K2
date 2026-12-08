@@ -57,7 +57,7 @@ fn the_cards_are_registered_k2_presented_clicks_with_their_walls() {
         let r = super::super::find(id).expect("registered");
         k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
         // Every one a click card (the p5 link too since 0.47.0: the owner's
-        // click is the decision, Rosson 12-05).
+        // click is the decision).
         assert_eq!((r.spec.floor, r.spec.proof, r.spec.grant, r.spec.coverage), (floor, Proof::Click, grant, coverage), "{id}");
         assert!(crate::permission::walls::V1_ACTIONS.contains(&id), "{id}: a v1 action (the Ask-with lines name it)");
         assert!(crate::permission::present::find_not_cardable(id).is_none(), "{id}");

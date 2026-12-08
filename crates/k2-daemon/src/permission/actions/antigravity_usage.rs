@@ -1,4 +1,4 @@
-//! Antigravity usage (research-antigravity-usage-v1; Rosson 2026-12-05):
+//! Antigravity usage (research-antigravity-usage-v1):
 //! the server's two switches as Admin cards (card tiers: a server setting).
 //!
 //! - `usage.antigravity-tokens` (+ `-off`): "Read Antigravity token history"

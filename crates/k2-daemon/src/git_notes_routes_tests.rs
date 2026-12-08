@@ -329,7 +329,7 @@ fn agents_list_and_resolve_their_own_notes_only() {
     }
 }
 
-/// 2026-12-04 (Rosson): agents leave review notes for each other. An agent
+/// 2026-12-04: agents leave review notes for each other. An agent
 /// adds a note on its own workspace stamped as itself (never a person),
 /// edits and deletes only its own, and sends them as itself.
 #[test]

@@ -235,7 +235,7 @@ pub fn handle_add_as(actor: connect_users::Role, by_owner_token: bool, body: &[u
         return CliResponse::bad_request(e);
     }
     // 0.47.0: making an Admin or an Owner login takes no confirm; the role
-    // rule above decides (Rosson 12-05).
+    // rule above decides.
     let _ = (by_owner_token, &req.confirm_token);
     match connect_users::add_user_with_role(
         &req.username,
@@ -374,7 +374,7 @@ struct SetPasswordReq {
 /// The owner-login steps' gate (making an Owner or Admin, a login's
 /// password or reset link, phones, remote desktop and its grants, the
 /// person an agent acts for, the compliance settings). 0.46.20 asked this
-/// computer's own user check here; since 0.47.0 (Rosson 12-05) the role
+/// computer's own user check here; since 0.47.0 the role
 /// decides at each route and this only audits the step (a token from an
 /// older client is ignored). Since it no longer checks anything, each
 /// caller refuses passports before it: an agent's at every route, and a
@@ -507,7 +507,7 @@ pub fn set_password_reply(actor: &SetPasswordActor, body: &[u8]) -> SetPasswordR
             .to_string(),
         });
     }
-    // 0.47.0 (Rosson 12-05): no confirm; `can_act_on` and the route floor
+    // 0.47.0: no confirm; `can_act_on` and the route floor
     // decide (an Admin never sets an Owner's password).
     let _ = &req.confirm_token;
     if let Err(e) = connect_users::set_password(&target, &req.password) {
@@ -691,7 +691,7 @@ pub fn handle_set_role_audited(
     // Q1/V8 and 0.47.0: the Owner changes any role; an Admin makes a Member
     // or Voice & Chat only login Member, Voice & Chat only or Admin, never
     // an Owner, and never changes an Admin or an Owner. The role decides:
-    // no confirm (Rosson 12-05).
+    // no confirm.
     if !connect_users::can_set_role(actor_role, from, role) {
         return (
             CliResponse {
@@ -2009,7 +2009,7 @@ mod tests {
         }
     }
 
-    /// 0.47.0 (Rosson 12-05): the owner token sets ANY login's password (a
+    /// 0.47.0: the owner token sets ANY login's password (a
     /// Member's, an Admin's) by role, with no check on this computer (none
     /// here, or a prompt that would be declined: never asked).
     #[test]
@@ -2030,7 +2030,7 @@ mod tests {
         });
     }
 
-    /// 0.47.0 (Rosson 12-05): with the owner token, raising a login to Admin
+    /// 0.47.0: with the owner token, raising a login to Admin
     /// and turning a disabled Admin login back on go by role, with no check
     /// on this computer, like Member and Voice & Chat only changes,
     /// lowering and disabling.

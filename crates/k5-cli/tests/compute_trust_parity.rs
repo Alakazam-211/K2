@@ -654,7 +654,7 @@ fn compute_trust_a_person_s_steps() {
             vec![daemon_error()],
             3,
         ),
-        // 0.47.0 (Rosson 12-05): approving a trust request and the owners'
+        // 0.47.0: approving a trust request and the owners'
         // consent take no confirm, the role decides (seats keep theirs).
         by_role(
             "trust approve",

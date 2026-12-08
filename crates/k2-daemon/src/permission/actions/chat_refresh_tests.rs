@@ -253,7 +253,7 @@ async fn from_now_on_refreshes_and_turns_the_switch_on_and_the_card_is_offered_o
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn from_now_on_refreshes_and_turns_the_switch_on_with_no_extra_confirm() {
-    // 0.47.0 (Rosson 12-05): a person's "from now on" click is the decision;
+    // 0.47.0: a person's "from now on" click is the decision;
     // no presence confirm. Bite: put the presence step back in the gate and
     // the switch stays off here.
     let _db = k2_core::db::scoped_for_test();

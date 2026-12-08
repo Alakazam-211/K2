@@ -458,7 +458,7 @@ fn notifications_routes_are_the_owners_and_admins() {
     // GET on a mutation → 405.
     let r = owner_routes::handle(owner_routes::SENDER_ADD, Who::Owner, false, b"", &HashMap::new());
     assert_eq!(status_of(&r), 405);
-    // 0.47.0 (Rosson 12-05): the owner adds a sender by role, no confirm;
+    // 0.47.0: the owner adds a sender by role, no confirm;
     // an Admin reads and narrows, never adds.
     let body = json!({"address": "noreply@notify.brand.test"}).to_string();
     let admin = Who::Login { username: "ada".into(), role: Role::Admin };
@@ -1078,7 +1078,7 @@ fn app_post(path: &str, who: &Who, body: J) -> (u16, J) {
     (status_of(&r), body_of(&r))
 }
 
-/// 0.47.0 (Rosson 12-05): an App's email on (and the any-address scope) is
+/// 0.47.0: an App's email on (and the any-address scope) is
 /// the owner's, by role, with no confirm; the App's agent never turns it on.
 #[test]
 fn on_is_the_owners_with_no_confirm() {
@@ -2055,7 +2055,7 @@ fn n7_a_bare_domain_sends_through_its_hosted_bounce_subdomain_and_k2_stamps_the_
     assert!(fence::domain_carries_sender(DOMAIN));
 }
 
-/// 0.47.0 (Rosson 12-05): adding a send-only sender (address and bounce
+/// 0.47.0: adding a send-only sender (address and bounce
 /// subdomain) is the owner's, by role, no confirm.
 #[test]
 fn n7_the_owner_adds_a_send_only_sender_with_no_confirm() {

@@ -225,7 +225,7 @@ mod tests {
     }
 
     const LIST: &str = r#"[
-        {"id":"a","label":"lab","hostname":"lab.k2.dev","port":443,"secure":true,"token":"","username":"rosson"},
+        {"id":"a","label":"lab","hostname":"lab.k2.dev","port":443,"secure":true,"token":"","username":"rosita"},
         {"id":"b","label":"studio\u0007","hostname":"10.0.0.5","port":7300,"secure":false},
         {"id":"c","label":"moved","hostname":"evil.example","port":443,"secure":true},
         {"id":"d","label":"v6","hostname":"::1","port":7300,"secure":false}
@@ -252,7 +252,7 @@ mod tests {
         // label from the file (an edited file never renames another host).
         assert_eq!(labels, ["lab", "studio", "box-c.k2.dev", "v6"]);
         assert_eq!(rec.servers.ask_again, ["studio"]);
-        assert_eq!(rec.servers.list[0].username.as_deref(), Some("rosson"));
+        assert_eq!(rec.servers.list[0].username.as_deref(), Some("rosita"));
         assert_eq!(rec.servers.list[1].username, None);
         assert_eq!(rec.label_source, "k2-storage");
         // Addresses never change.

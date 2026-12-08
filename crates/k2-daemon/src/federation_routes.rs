@@ -2108,8 +2108,8 @@ fn bare_host_in(h: &str, suffix: &str) -> String {
 /// Whether the `<agent>::<host>` host names `peer`. Label shorthand (a
 /// peer saved by bare label, or a bare host) means the zone bare peer
 /// labels are under on this box (`dial::peer_label_zone`): k2.dev on a K5
-/// box that kept its k2.dev names, so `agent::rosson.k2.dev` still finds
-/// the peer K2 saved as `rosson`.
+/// box that kept its k2.dev names, so `agent::rosita.k2.dev` still finds
+/// the peer K2 saved as `rosita`.
 pub(crate) fn peer_matches_user_host(peer: &k2_core::federation::FederationPeer, host: &str) -> bool {
     peer_matches_user_host_in(peer, host, &k2_core::federation::dial::peer_label_suffix())
 }

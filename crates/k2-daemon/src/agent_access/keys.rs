@@ -337,7 +337,7 @@ fn add_inner(door: &Door, body: &Value, verify: Verifier, now: i64) -> Result<Va
             "deviceId must name one of your paired phones (the challenge's phones list); pair the phone first",
         ));
     };
-    // 0.47.0 (Rosson 12-05): no confirm; the signed-in Owner or Admin's
+    // 0.47.0: no confirm; the signed-in Owner or Admin's
     // own session and their own paired phone decide (a token from an older
     // phone is ignored).
     let (challenge, _, _) = k2_approve::attest::parse_enrol_client_data(&bundle.client_data)

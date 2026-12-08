@@ -1703,7 +1703,7 @@ pub(crate) const PERSON_SWITCHES: [&str; 2] = ["byAssign", "offersIn"];
 
 /// `POST /cli/compute/share/settings/set {byAssign?, offersIn?, seatRequestsIn?, confirmToken?}`.
 /// Turning sharing by offer or offers to this server ON is the owner's
-/// (0.47.0, Rosson 12-05: the owner token or an Owner login, by role, no
+/// (0.47.0: the owner token or an Owner login, by role, no
 /// confirm; a token from an older client is ignored). Turning either OFF is
 /// a plain tap by the owner or an Admin. Never a passport or an app pass.
 fn settings_set(who: &Who, body: &[u8]) -> R<Value> {
@@ -1724,7 +1724,7 @@ fn settings_set(who: &Who, body: &[u8]) -> R<Value> {
         if !who.is_owner() {
             return Err(crate::compute_routes::owner_only());
         }
-        // 0.47.0 (Rosson 12-05): the Owner's role decides; no confirm.
+        // 0.47.0: the Owner's role decides; no confirm.
         Some(crate::compute_trust::person_role(who)?)
     };
     let t = now();

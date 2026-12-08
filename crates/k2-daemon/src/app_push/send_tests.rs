@@ -340,7 +340,7 @@ fn owner_and_agent_rules_for_send_test_set_and_log() {
     let shell = Who::Shell { project_id: f.ws.clone(), session_id: "s".into() };
     let (st, v) = owner_post(owner_routes::SET, &shell, json!({"app": f.app, "enabled": true}));
     assert_eq!((st, v["error"]["code"].clone()), (403, json!("owner_only")), "a shell tab is never a person: {v}");
-    // 0.47.0 (Rosson 12-05): the owner's role turns it on, no confirm
+    // 0.47.0: the owner's role turns it on, no confirm
     // (bite: put the token check back in `fresh_confirm` and this is 403).
     let (st, v) = owner_post(owner_routes::SET, &Who::Owner, json!({"app": f.app, "enabled": true}));
     assert_eq!((st, v["state"].clone()), (200, json!("on")), "{v}");

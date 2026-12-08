@@ -66,8 +66,7 @@ fn app_retire(args: &[String]) -> retire::Outcome {
     };
     let ctx = retire::Ctx { keychain: &MacKeychain, code: &MacCode, real_home: real_user_home() };
     if confirm_here {
-        // The state-5 cleanup: the arrival checks decide; nobody is asked
-        // (Rosson 12-05).
+        // The state-5 cleanup: the arrival checks decide; nobody is asked.
         return retire::run_app(&ctx, &retire::Proof::ArrivalChecked);
     }
     let secret = retire::read_secret(&mut std::io::stdin().lock());
@@ -474,7 +473,7 @@ pub struct CleanupDone {
     pub plain: Option<String>,
 }
 
-/// The state-5 cleanup (PRD 7.4, v2.1; Rosson 12-05): K2's old copies,
+/// The state-5 cleanup (PRD 7.4, v2.1): K2's old copies,
 /// removed by themselves once K5's arrival checks pass, with no person
 /// step. The screen runs it as soon as it finds K2's copies left. The app
 /// removes its own items; the vault's key items belong to K2's daemon

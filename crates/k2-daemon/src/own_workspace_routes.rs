@@ -1,4 +1,4 @@
-//! An agent's own workspace (Rosson 2026-12-04): the basics an agent
+//! An agent's own workspace: the basics an agent
 //! manages for itself with its own passport, on its own workspace only.
 //! The audit is `.k2/prds/audit-agent-own-workspace-routes-2026-12-04.md`
 //! (rows 2a and 2b; the 2b rows a person approves are cards, see
@@ -142,7 +142,7 @@ pub(crate) const ROUTES: &[Route] = &[
     body("/cli/review-checklist/write", &["workspace_path"]),
     // 2a-4: a session of its own workspace ([`session_is_own`]).
     post("/cli/sessions/label", P),
-    // 2c-11 (Rosson: a read of its own workspace's sessions, no card).
+    // 2c-11 (a read of its own workspace's sessions, no card).
     get("/cli/sessions/list-for-workspace", &["project", "project_path", "path"]),
     // 2a-8.
     body("/cli/skills/create", PP),
@@ -732,7 +732,7 @@ pub(crate) fn serve(
 
 /// Audit rows 2c-1/2c-3 (the remote-instruct and Apps doors), 2c-8 (remove
 /// or retire itself) and 2c-10 (approve its wiki's location): a person's
-/// steps (Rosson 2026-12-04). A passport reaches these routes only to be
+/// steps. A passport reaches these routes only to be
 /// refused, never their handler: naming another workspace is
 /// `own_workspace_only`; its own workspace (or none) is `owner_only`,
 /// which the walls teach as the card a person approves

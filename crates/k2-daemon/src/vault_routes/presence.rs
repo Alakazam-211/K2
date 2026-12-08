@@ -134,7 +134,7 @@ fn admin_reason(action: &str, s: &str) -> String {
     use k2_core::brand::PRODUCT_NAME;
     if action == ADMIN_AGENTS && s == crate::admin_agent::setup::SETUP_BINDING {
         // C-16: the Kessel sheet's line, as the Owner ticked it, in K5
-        // Onboarding's approved words (Rosson 12-05).
+        // Onboarding's approved words.
         return format!("let {} manage your other agents' permissions", k2_core::brand::SERVER_AGENT_NAME);
     }
     if action == ADMIN_AGENTS {
@@ -607,7 +607,7 @@ pub fn finish(
 ) -> Result<String, VaultError> {
     admin_gate(action)?;
     owner_human(c)?;
-    // 0.47.0 (Rosson 12-05): never the vault password, at any step, with
+    // 0.47.0: never the vault password, at any step, with
     // the same refusal as every other confirm.
     if method == super::VAULT_PASSWORD_METHOD {
         return Err(super::vault_password_refused());
@@ -703,7 +703,7 @@ pub fn owner_login_change(binding: &str, token: Option<&str>, ingress: &str) -> 
 
 /// [`owner_login_change`] on a given vault (tests); `None`: the daemon's.
 pub(crate) fn owner_login_change_on(_vault: Option<&LocalVault>, binding: &str, _token: Option<&str>, ingress: &str) -> Result<(), VaultError> {
-    // 0.47.0 (Rosson 12-05): no confirm for these steps (making an Owner or
+    // 0.47.0: no confirm for these steps (making an Owner or
     // Admin, a login's password or reset link, turning a login back on,
     // pairing or keeping or removing a phone, remote desktop and its
     // grants, the person an agent acts for, the compliance settings,

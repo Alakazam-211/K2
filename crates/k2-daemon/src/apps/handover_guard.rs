@@ -74,7 +74,7 @@ pub(crate) fn take_confirm(who: &Who, bound: &str, token: Option<&str>, what: &s
     let Some(stamp) = confirm_stamp(who) else {
         return Err(no(codes::OWNER_ONLY, 403, format!("{what} is the server owner's, in person, from Settings or a terminal outside {PRODUCT_NAME}")));
     };
-    // 0.47.0 (Rosson 12-05): handing an App over takes no confirm; the
+    // 0.47.0: handing an App over takes no confirm; the
     // owner's role decides (a token from an older client is ignored).
     let _ = (stamp, bound, token);
     Ok(())

@@ -188,7 +188,7 @@ fn an_interrupted_swap_leaves_a_working_command() {
 fn the_switch_is_off_by_default_and_on_in_brand_k5() {
     let _home = crate::test_env::TempHome::new();
     // Off in brand k2 (and a partner's); on in brand k5 from 0.47.0
-    // (Rosson 12-02: part of the rebrand), the brand whose command is `k5`
+    // (part of the rebrand), the brand whose command is `k5`
     // and that still carries the shell CLI to switch back to.
     let brand_k5 = k2_client::brand::BRAND_ID == "k5";
     assert_eq!(

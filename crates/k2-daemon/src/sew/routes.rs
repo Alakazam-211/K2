@@ -226,7 +226,7 @@ pub enum PersonFloor {
 /// How a step passed [`need_person_role`]: the person's role, no confirm.
 pub const BY_ROLE: &str = "person-role";
 
-/// Person-only by role (0.47.0, Rosson 12-05): `floor`, never an agent or a
+/// Person-only by role (0.47.0): `floor`, never an agent or a
 /// terminal's passport, and no confirm. The recording settings, the
 /// recorder and Space governance take only this. Returns [`BY_ROLE`].
 pub fn need_person_role(who: &Who, floor: PersonFloor) -> R<String> {

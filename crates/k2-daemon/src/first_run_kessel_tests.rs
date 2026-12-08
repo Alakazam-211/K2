@@ -737,7 +737,7 @@ fn the_chief_of_staff_honours_a_focus_group_kessel_names() {
     assert_eq!(focus_group_id(&kessel).as_deref(), Some(ops.as_str()), "Kessel stays in Ops");
 }
 
-/// 0.47.0 (Rosson 12-05), as in 0.46.19: the person's setup makes Kessel
+/// 0.47.0, as in 0.46.19: the person's setup makes Kessel
 /// with its switches on (the owner holds them all) and says nothing is left
 /// off. Bite: put back the 0.46.20 all-off step → they are off here.
 #[test]

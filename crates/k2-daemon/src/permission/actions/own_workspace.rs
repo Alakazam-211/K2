@@ -1,4 +1,4 @@
-//! An agent's own workspace (Rosson 2026-12-04): the few changes to it
+//! An agent's own workspace: the few changes to it
 //! that a person makes, each a card the agent raises.
 //!
 //! - `workspace.set-handle handle=`: its handle (other agents and servers

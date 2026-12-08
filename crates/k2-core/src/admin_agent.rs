@@ -31,7 +31,7 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-/// What the feature needs in this build (§4.17 L-1). Rosson 12-05: nothing
+/// What the feature needs in this build (§4.17 L-1). Nothing
 /// gates turning it on ([`prereqs::met`] is true); C-0.3 still holds the
 /// admin agent's hire off until it lands ([`prereqs::fenced_hirer_rule`]).
 pub mod prereqs {
@@ -46,7 +46,7 @@ pub mod prereqs {
         false
     }
 
-    /// The feature can be turned on in this build. Rosson 12-05: C-0.4 is
+    /// The feature can be turned on in this build. C-0.4 is
     /// not a gate, so it can; the admin agent's own fence is checked per
     /// agent, at turn-on and on every verb. Tests can read it as missing
     /// (the off-state walks).
@@ -166,7 +166,7 @@ pub const NOT_AVAILABLE_HINT: &str = "Not available on this server yet.";
 // Two layers, in this order:
 //
 // 1. [`never`]: what no policy can change, kept in code, outside the
-//    table (Rosson 2026-12-04): never another admin agent or itself
+//    table: never another admin agent or itself
 //    ([`Target`]); never vault secret values; never people and server
 //    accounts (logins, roles, passwords, phones, the person an agent acts
 //    for, server settings, money); never a fence off; never the admin
@@ -231,10 +231,10 @@ const fn person(writer: &'static str, catalog: &'static [&'static str]) -> Row {
 
 use Class::{CardOnly, CardOrTick, Direct, PersonOnly};
 
-/// The policy (C-2.1). Rosson 2026-12-04: while its switch is on, the
+/// The policy (C-2.1). While its switch is on, the
 /// admin agent uses its own judgement, so loosening and tightening another
 /// agent's switches is direct (audited, with K2's notice to the owner and
-/// a one-click undo). Rosson's final ruling the same day keeps the
+/// a one-click undo). The final ruling the same day keeps the
 /// Steward's held rows with a person, even for the admin agent: giving a
 /// secret, DNS, mail and sending without approval, anything public and
 /// compute that spends money or quota are one-click owner cards; call
@@ -387,7 +387,7 @@ pub const NEVER_ADMIN_SWITCH: &[&str] = &["agent.admin-agent", "server.admin-age
 /// Its own reach.
 pub const NEVER_SELF: &[&str] = &["connection.self"];
 
-/// What no policy changes (Rosson 2026-12-04), checked before the table.
+/// What no policy changes, checked before the table.
 ///
 /// The never-list names are labels for writers the admin agent has no
 /// verb for (people, server settings, a secret's value): they are refused

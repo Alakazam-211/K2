@@ -293,7 +293,7 @@ async fn a_box_move_carries_the_vault_and_the_tunnel_token_to_a_box_stuck_on_vau
     let recipient = begin["moveKey"]["recipient"].as_str().expect("recipient").to_string();
     let fp = begin["moveKey"]["fingerprint"].as_str().expect("fp").to_string();
 
-    // 2. Old box: 0.47.0 (Rosson 12-05) the owner's role decides. The
+    // 2. Old box: 0.47.0 the owner's role decides. The
     // owner's own script (the owner token) exports with no confirm and no
     // presence check, sealed to the new box's key. Bite: put the hold or
     // the presence check back and this exits 2 or 403.

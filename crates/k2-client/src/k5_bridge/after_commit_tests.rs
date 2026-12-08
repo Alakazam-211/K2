@@ -288,7 +288,7 @@ fn an_earlier_switchs_lines_dont_count() {
     assert_eq!(*f.rekeys.lock().unwrap(), 1, "this switch's key is re-keyed");
 }
 
-/// Rosson 12-05: K5's cleanup of K2's old copies asks nobody. It runs
+/// K5's cleanup of K2's old copies asks nobody. It runs
 /// only once K5 confirmed everything arrived (the re-key in the vault's
 /// own chain, then `stored`: see `t42_` and `a_refused_chain_read_`), and
 /// when K2's checks refuse, nothing is deleted and K5 says so plainly.

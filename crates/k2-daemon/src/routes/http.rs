@@ -2828,7 +2828,7 @@ mod tests {
     /// headers count there, as before 0.46.20. The tunnel's rule is in
     /// `routes::forwarded_tests`.
     fn origin_gate(cookie_only: bool, head: &str) -> &'static str {
-        origin_gate_for(cookie_only, head, Some("rosson"))
+        origin_gate_for(cookie_only, head, Some("rosita"))
     }
 
     /// [`origin_gate`] on a box whose tunnel label is `own_label`; the
@@ -2905,7 +2905,7 @@ mod tests {
         let (zone, app) = (k2_core::hosts::ZONE, k2_core::hosts::APP_ZONE);
         let head = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosita.{zone}\r\nOrigin: https://rosita.{app}\r\n");
         assert_eq!(origin_gate_for(true, &head, Some("rosita")), "pass");
-        assert_eq!(origin_gate_for(true, &head, Some(" Rosson ")), "pass", "the label as tunnel config spells it");
+        assert_eq!(origin_gate_for(true, &head, Some(" Rosita ")), "pass", "the label as tunnel config spells it");
         assert_eq!(origin_gate_for(true, &head, Some("mallory")), "403", "another box's label");
         assert_eq!(origin_gate_for(true, &head, None), "403", "a box with no tunnel label");
         // Same origin never needed the label.
@@ -2965,24 +2965,24 @@ mod tests {
     fn the_own_edge_follows_the_hosts_zone() {
         for zone in k2_core::hosts::BOX_NAME_ZONES {
             let want = if *zone == k2_core::hosts::PRIMARY_ZONE {
-                format!("rosson.{}", k2_core::hosts::APP_ZONE)
+                format!("rosita.{}", k2_core::hosts::APP_ZONE)
             } else {
-                format!("rosson.app.{zone}")
+                format!("rosita.app.{zone}")
             };
-            assert_eq!(own_edge_authority(&format!("rosson.{zone}"), Some("rosson")).as_deref(), Some(want.as_str()), "{zone}");
-            assert_eq!(own_edge_authority(&format!("Rosson.{}.", zone.to_ascii_uppercase()), Some(" ROSSON ")).as_deref(), Some(want.as_str()));
-            assert_eq!(own_edge_authority(&format!("mallory.{zone}"), Some("rosson")), None, "another label in {zone}");
-            assert_eq!(own_edge_authority(&format!("a.rosson.{zone}"), Some("rosson")), None, "nested");
-            assert_eq!(own_edge_authority(&format!("rosson.{zone}"), None), None, "no tunnel label");
+            assert_eq!(own_edge_authority(&format!("rosita.{zone}"), Some("rosita")).as_deref(), Some(want.as_str()), "{zone}");
+            assert_eq!(own_edge_authority(&format!("Rosita.{}.", zone.to_ascii_uppercase()), Some(" ROSITA ")).as_deref(), Some(want.as_str()));
+            assert_eq!(own_edge_authority(&format!("mallory.{zone}"), Some("rosita")), None, "another label in {zone}");
+            assert_eq!(own_edge_authority(&format!("a.rosita.{zone}"), Some("rosita")), None, "nested");
+            assert_eq!(own_edge_authority(&format!("rosita.{zone}"), None), None, "no tunnel label");
             assert_eq!(own_edge_authority(&format!("app.{zone}"), Some("app")), None, "the edge's own name");
-            let head = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosson.{zone}\r\nOrigin: https://{want}\r\n");
+            let head = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosita.{zone}\r\nOrigin: https://{want}\r\n");
             assert_eq!(origin_gate(true, &head), "pass", "{head}");
-            let http = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosson.{zone}\r\nOrigin: http://{want}\r\n");
+            let http = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosita.{zone}\r\nOrigin: http://{want}\r\n");
             assert_eq!(origin_gate(true, &http), "403", "{http}");
-            let theirs = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosson.{zone}\r\nOrigin: https://rosson.app.{zone}.example.com\r\n");
+            let theirs = format!("POST /cli/thread/post HTTP/1.1\r\nHost: rosita.{zone}\r\nOrigin: https://rosita.app.{zone}.example.com\r\n");
             assert_eq!(origin_gate(true, &theirs), "403", "{theirs}");
         }
-        assert_eq!(own_edge_authority("rosson.example.com", Some("rosson")), None, "no box zone");
+        assert_eq!(own_edge_authority("rosita.example.com", Some("rosita")), None, "no box zone");
     }
 
     /// Ruling 6: the desktop app's origins are an exact list, never a

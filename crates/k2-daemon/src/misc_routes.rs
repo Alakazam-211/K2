@@ -2344,7 +2344,7 @@ pub fn handle_api_key_hire_ceiling(body: &[u8], actor: &str) -> CliResponse {
     };
     let lookup = |app: &str, t: &str| RoleShape::lookup(app, t);
     let raise = !HireLimits::apps_within(&apps, &old.apps, &lookup);
-    // 0.47.0 (Rosson 12-05): widening takes no confirm; the owner's role
+    // 0.47.0: widening takes no confirm; the owner's role
     // decides (the dispatcher lets only the owner reach this route).
     let confirm_method: Option<String> = if raise { Some("owner-role".to_string()) } else { None };
     let new = HireLimits { apps, ..old };

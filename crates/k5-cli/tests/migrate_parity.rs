@@ -328,7 +328,7 @@ fn begin_and_the_dry_run() {
 #[test]
 fn the_steps_and_their_confirm() {
     let rig = VRig::new();
-    // 0.47.0 (Rosson 12-05): the vault move's steps take no confirm, the
+    // 0.47.0: the vault move's steps take no confirm, the
     // owner's role decides. An older server that still asks gets the same
     // step again with no token: no confirm start, nothing typed. Bite: put
     // the vault-move or box-move-export confirm back and the next answer

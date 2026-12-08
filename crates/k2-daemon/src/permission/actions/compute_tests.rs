@@ -82,7 +82,7 @@ fn compute_admin_approve_is_registered_and_the_other_compute_rows_arent_cards() 
     use k2_core::permission::catalog::{Floor, Proof};
     let r = super::super::find("compute.admin-approve").expect("registered");
     k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
-    // 0.47.0: the Owner's Approve click is the decision (Rosson 12-05).
+    // 0.47.0: the Owner's Approve click is the decision.
     assert_eq!((r.spec.floor, r.spec.proof), (Floor::Owner, Proof::Click));
     assert!(crate::routes::route_policy::lookup(APPROVE).and_then(|x| x.post).is_some(), "{APPROVE} has a POST row");
     assert_eq!(r.spec.machine_hints.iter().map(|h| h.code).collect::<Vec<_>>(), ["remote_admin_off"]);

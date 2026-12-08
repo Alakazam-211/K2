@@ -1003,7 +1003,7 @@ fn the_person_verbs() {
 #[test]
 fn confirm_password_set() {
     let rig = VRig::new();
-    // 0.47.0 (Rosson 12-05): one form, who you are first. Status says what
+    // 0.47.0: one form, who you are first. Status says what
     // to ask (setupForm), then ONE set request carries your own sign-in
     // password and the new vault password: never a confirm/start or
     // confirm/finish on the vault socket, never the vault password as the

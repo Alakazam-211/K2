@@ -132,7 +132,7 @@ pub(crate) fn route(who: &Who, body: &[u8]) -> R<J> {
         return Err(no(codes::APP_ID_INVALID, 409, format!("App id '{}' doesn't fit a unit name (at most 32 characters, no '--')", app.app_id)));
     }
     let devices = devices_of(&v)?;
-    // 0.47.0 (Rosson 12-05): no confirm; the owner's role decides (the
+    // 0.47.0: no confirm; the owner's role decides (the
     // owner token or an Owner login; a token from an older client is
     // ignored).
     confirm_stamp(who).ok_or_else(|| no(codes::OWNER_ONLY, 403, "owner only"))?;
@@ -197,7 +197,7 @@ mod tests {
 
     #[test]
     fn the_owner_turns_it_on_with_no_confirm() {
-        // 0.47.0 (Rosson 12-05): the owner's role decides; no confirm. Bite:
+        // 0.47.0: the owner's role decides; no confirm. Bite:
         // put the confirm back and the owner's first call is refused.
         let _home = crate::test_support::TempHome::new();
         let _db = k2_core::db::scoped_for_test();

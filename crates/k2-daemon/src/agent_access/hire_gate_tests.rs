@@ -1,4 +1,4 @@
-//! A person's hire or setup step (`hire_gate`), 0.47.0 (Rosson 12-05): each
+//! A person's hire or setup step (`hire_gate`), 0.47.0: each
 //! door, run as the owner, makes the agent with the switches the person
 //! picked turned on (as in 0.46.19), and says nothing is left off. Bite: put
 //! the 0.46.20 all-off step back (`presence::gate` refusing inside

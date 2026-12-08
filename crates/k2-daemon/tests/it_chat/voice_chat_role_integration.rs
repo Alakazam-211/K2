@@ -298,7 +298,7 @@ async fn a_reviewer_login_reaches_voice_one_agent_and_one_garden_and_nothing_els
         assert_role_required(&get(port, "/cli/projects/list", &tok), "after the downgrade");
         assert_eq!(get(port, "/cli/auth/whoami", &tok).status, 200, "still signed in");
 
-        // ── an Admin: Member, Voice & Chat and Admin (Rosson 12-05), never
+        // ── an Admin: Member, Voice & Chat and Admin, never
         // Owner ──
         let r = post(port, "/cli/users/add", OWNER_TOKEN, json!({"username": "adm", "password": PW, "mustChangePassword": false}));
         assert_eq!(r.status, 200, "{}", r.body);

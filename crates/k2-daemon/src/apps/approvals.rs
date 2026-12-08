@@ -536,7 +536,7 @@ fn approve(who: &Who, body: &[u8]) -> R<J> {
             ),
         ));
     }
-    // 0.47.0 (Rosson 12-05): the Approve click is the decision; no confirm.
+    // 0.47.0: the Approve click is the decision; no confirm.
     // The approver's role decides (the owner token, an Owner or Admin
     // login; never an agent). A token from an older client is ignored.
     let _ = (stamp, s(&v, "confirmToken"));

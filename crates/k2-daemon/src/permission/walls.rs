@@ -260,7 +260,7 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // 0.46.6: pause / resume another workspace's heartbeat.
     "heartbeat.pause-other",
     "heartbeat.resume-other",
-    // 0.47.0 (Rosson 2026-12-04): pin, unpin or list a file in another
+    // 0.47.0: pin, unpin or list a file in another
     // workspace's resources (an agent's own are its own, no card).
     "resources.add-other",
     "resources.remove-other",
@@ -382,7 +382,7 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     "focus-groups.create",
     "focus-groups.rename",
     "focus-groups.assign",
-    // 0.47.0 (Rosson 2026-12-04): the changes to an agent's own workspace a
+    // 0.47.0: the changes to an agent's own workspace a
     // person makes: its handle, removing or turning off a context layer,
     // and starting its wiki's site.
     "workspace.set-handle",
@@ -408,7 +408,7 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // 0.46.20: take a compute node off this server's compute list
     // (`k2 compute node remove`, the owner's alone).
     "compute.node.remove",
-    // 0.47.0 (Rosson 2026-12-05): the server's Antigravity usage switches
+    // 0.47.0: the server's Antigravity usage switches
     // (`k2 usage antigravity tokens on`, `limits off`; the owner's).
     "usage.antigravity-tokens",
     "usage.antigravity-limits",
@@ -2283,7 +2283,7 @@ mod tests {
         assert_eq!((p["requestable"].as_bool(), p["where"].as_str()), (Some(false), Some(POSTAL_OTHER_WHERE)), "{p}");
     }
 
-    /// 0.47.0 (Rosson: never "It can't be requested"): another workspace's
+    /// 0.47.0 (never "It can't be requested"): another workspace's
     /// resources are a one-time Admin card, naming the workspace, the op
     /// and the file; the refusal's names win over what the request typed.
     #[test]

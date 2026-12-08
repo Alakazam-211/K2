@@ -217,7 +217,7 @@ fn vault() -> R<std::sync::Arc<k2_vault::LocalVault>> {
 /// Take a person's confirm: single use, bound to `action` + `secret_id`.
 /// Returns the confirm method.
 pub(crate) fn take_confirm(stamp: &str, token: Option<&str>, action: &str, secret_id: &str) -> R<String> {
-    // 0.47.0 (Rosson 12-05): approving queued agent posts (one or a batch),
+    // 0.47.0: approving queued agent posts (one or a batch),
     // an on-behalf post, and ending the owner's chat sessions take no
     // confirm; the person's role decides (every caller is a person here). A
     // token from an older client is ignored.

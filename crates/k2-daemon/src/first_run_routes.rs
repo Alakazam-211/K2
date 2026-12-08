@@ -1021,7 +1021,7 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
         Some(Value::Bool(true)) => true,
         Some(_) => return error("400 Bad Request", "usage", "adminAgent is true or false"),
     };
-    // Rosson 12-05: the line is the Owner's (the role), checked before
+    // The line is the Owner's (the role), checked before
     // anything is made: an Admin making Kessel never sends it.
     let admin_person = if actor.owner_token {
         crate::sidecar_routes::Caller::Owner
@@ -1031,7 +1031,7 @@ fn handle_kessel(body: &[u8], actor: &Actor, text: bool) -> CliResponse {
     if admin_agent && !crate::admin_agent::routes::is_owner(&admin_person) {
         return error("403 Forbidden", "owner_only", format!("letting {AGENT} manage your other agents' permissions is the Owner's: make {AGENT} without it, or sign in as an Owner"));
     }
-    // Turning it on asks for the Owner's own password (Rosson 12-05), here,
+    // Turning it on asks for the Owner's own password, here,
     // before anything is made: a cancel leaves no half-made Kessel.
     if admin_agent {
         let token = v.get("adminAgentConfirmToken").and_then(Value::as_str);

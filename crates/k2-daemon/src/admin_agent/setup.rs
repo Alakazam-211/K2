@@ -1,4 +1,4 @@
-//! Kessel on at setup (prd-k5-admin-agent-v3 C-16; Rosson 12-04: Kessel
+//! Kessel on at setup (prd-k5-admin-agent-v3 C-16: Kessel
 //! has the switch on from the start).
 //!
 //! Never a default in code: the Owner's own setup step turns it on. The

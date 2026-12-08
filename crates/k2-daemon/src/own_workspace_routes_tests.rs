@@ -356,7 +356,7 @@ fn an_agents_display_name_is_never_another_workspaces() {
     assert!(r.body.contains("name_taken"), "{}", r.body);
 }
 
-/// 2b-10 (Rosson: the agent's own, no card): turning K2's files for its
+/// 2b-10 (the agent's own, no card): turning K2's files for its
 /// workspace off (`onboarding/skip`, harness fan-out, AGENTS.md
 /// generation) changes only its own workspace, and turning them back on is
 /// always the agent's own too.

@@ -38,7 +38,7 @@ fn hire(conn: &Connection, hirer: &str, ws: &str) {
 /// T-L1a's turn-on stops answering 409 `admin_agents_not_available`).
 #[test]
 fn it_can_be_turned_on_and_hire_waits_for_c03() {
-    assert!(prereqs::met(), "Rosson 12-05: nothing gates turning it on");
+    assert!(prereqs::met(), "Nothing gates turning it on");
     assert!(!prereqs::fenced_hirer_rule(), "C-0.3 is not in this build: hire stays off");
 }
 
@@ -125,7 +125,7 @@ fn an_unlisted_writer_is_person_only_both_ways() {
     }
 }
 
-/// The default policy (Rosson 2026-12-04, with the Steward's owner cards):
+/// The default policy (with the Steward's owner cards):
 /// other agents' switches are direct both ways, except the owner-card
 /// rows, whose on is a card; every tightening is direct.
 #[test]
@@ -213,7 +213,7 @@ fn the_default_policy_is_direct_with_the_stewards_owner_cards() {
     }
 }
 
-/// Rosson 2026-12-04: the hard limits live outside the table. A policy
+/// The hard limits live outside the table. A policy
 /// that makes every row (and a row for every hard-limit writer) direct
 /// both ways still refuses each of them. Bite: move a `never` writer into
 /// the table as direct and drop it from `never`, and this goes red.

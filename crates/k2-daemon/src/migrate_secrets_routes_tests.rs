@@ -180,7 +180,7 @@ fn a_box_move_end_to_end_through_the_routes_with_held_steps_and_confirms() {
     // Nor can the K2 Web shell without a terminal.
     let (_, a) = old.call(APPROVE, app(), NO_TTY, json!({ "request": mv }));
     assert_eq!(code(&a), "person_required");
-    // 0.47.0 (Rosson 12-05): the owner at a terminal approves with no
+    // 0.47.0: the owner at a terminal approves with no
     // confirm and no check of this computer's own (none is offered here);
     // a token from an older client is ignored. Bite: put the confirm or the
     // presence check back in `gate`/`step` → this approve answers 403.
@@ -247,7 +247,7 @@ fn a_box_move_end_to_end_through_the_routes_with_held_steps_and_confirms() {
     assert_eq!(code(&u), "not_frozen");
 }
 
-/// 0.47.0 (Rosson 12-05): the owner exports and the app (the owner token)
+/// 0.47.0: the owner exports and the app (the owner token)
 /// replaces a vault that holds secrets with no confirm; an agent's apply is
 /// still held for the owner. Bite: put the confirm back in `gate` → the
 /// export or the app's import answers 403 `vault_confirm_required`.
@@ -327,7 +327,7 @@ fn the_routes_are_post_only_classified_and_never_take_keys_in_a_url() {
     assert!(r.body.contains("value_on_argv"), "{}", r.body);
 }
 
-/// 0.47.0 (Rosson 12-05): an export before a recovery key is confirmed no
+/// 0.47.0: an export before a recovery key is confirmed no
 /// longer takes this computer's own check; the Owner's role decides. Who
 /// isn't the owner is still kept out: an Admin login is refused, an agent
 /// and K2 Web without a terminal are held. Bite: put the presence check

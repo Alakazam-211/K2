@@ -3854,26 +3854,26 @@ fn brand_rule_peer_match_reads_a_label_in_the_brand_zone_only() {
 }
 
 /// A K5 box that took over a K2 install keeps its k2.dev names, and the
-/// peers K2 saved by bare label (`rosson`, no base URL): an outbound
-/// `agent::rosson.k2.dev` (every stored connection, every reply to a K2
-/// peer) finds that peer; `agent::rosson.k5.dev` is another server and
+/// peers K2 saved by bare label (`rosita`, no base URL): an outbound
+/// `agent::rosita.k2.dev` (every stored connection, every reply to a K2
+/// peer) finds that peer; `agent::rosita.k5.dev` is another server and
 /// finds only a peer saved by that full name. No list held: the build's
 /// zone, as before.
 #[test]
 fn brand_rule_an_agent_address_in_k2_dev_finds_a_bare_label_peer_on_a_box_that_kept_k2_dev() {
     let key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).unwrap();
-    let by_label = FederationPeer::pin("rosson", "rosson", key.public_key_pem()).unwrap();
+    let by_label = FederationPeer::pin("rosita", "rosita", key.public_key_pem()).unwrap();
     let zone = k2_core::hosts::ZONE;
-    assert!(peer_matches_user_host(&by_label, &format!("rosson.{zone}")), "no list: the build's zone");
-    assert!(peer_matches_user_host(&by_label, "rosson"));
+    assert!(peer_matches_user_host(&by_label, &format!("rosita.{zone}")), "no list: the build's zone");
+    assert!(peer_matches_user_host(&by_label, "rosita"));
     if !k2_core::brand::IS_OURS {
         return; // a brand that isn't ours never takes a k2.dev list as its own
     }
     let _k2 = k2_core::federation::dial::hold_k2_dev_names_for_test();
-    for host in ["rosson.k2.dev", "ROSSON.k2.dev", "rosson", "rosson.k2.dev.k2.dev"] {
+    for host in ["rosita.k2.dev", "ROSITA.k2.dev", "rosita", "rosita.k2.dev.k2.dev"] {
         assert!(peer_matches_user_host(&by_label, host), "{host}");
     }
-    for host in ["rosson.k5.dev", "rossonx.k2.dev", "rosson.example.com"] {
+    for host in ["rosita.k5.dev", "rositax.k2.dev", "rosita.example.com"] {
         assert!(!peer_matches_user_host(&by_label, host), "{host}: not that peer");
     }
     // Labelled apart from its host: a peer's own label also matches as a

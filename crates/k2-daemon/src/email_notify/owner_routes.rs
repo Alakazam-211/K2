@@ -116,7 +116,7 @@ fn actor(who: &Who) -> String {
 /// in person. Without one: `403 vault_confirm_required` naming what the
 /// CLI must confirm.
 fn confirm(who: &Who, v: &J, action: &str, secret_id: &str) -> R<()> {
-    // 0.47.0 (Rosson 12-05): email senders, the system sender, relay
+    // 0.47.0: email senders, the system sender, relay
     // logins, test emails, resuming a sender and an agent's email notices
     // take no confirm; the owner's role decides (`owner`). A token from an
     // older client is ignored.

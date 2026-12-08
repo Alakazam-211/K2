@@ -909,7 +909,7 @@ fn compliance_setting_is_owner_only_and_audited() {
     assert_eq!((s.enabled, s.retention_days, s.os_patch_days), (true, 400, 7));
 }
 
-/// 0.47.0 (Rosson 12-05): the owner token changes the compliance settings
+/// 0.47.0: the owner token changes the compliance settings
 /// by role, with no check on this computer (none here, or a declined
 /// prompt, changes nothing; a stray confirm token is ignored); each change
 /// is audited as `owner-token+presence`.

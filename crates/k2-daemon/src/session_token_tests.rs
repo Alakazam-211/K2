@@ -446,7 +446,7 @@ fn is_agent_verb_allows_agent_routes() {
     assert!(!is_agent_verb("/cli/heartbeat/list-all"));
     assert!(!is_agent_verb("/cli/heartbeat/fires-list-all"));
     assert!(!is_agent_verb("/cli/heartbeat/active-projects"));
-    // 2026-12-04 (Rosson): its own workspace's (`own_workspace_routes`
+    // 2026-12-04: its own workspace's (`own_workspace_routes`
     // pins the body), and remove trashes.
     assert!(is_agent_verb("/cli/heartbeat/set-show-sessions"));
     assert!(is_agent_verb("/cli/heartbeat/remove"));

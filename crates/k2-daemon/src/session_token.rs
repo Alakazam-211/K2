@@ -688,7 +688,7 @@ fn is_agent_verb_when(path: &str, permission_cards_on: bool) -> bool {
         "/cli/heartbeat/list-all",
         "/cli/heartbeat/fires-list-all",
         "/cli/heartbeat/active-projects",
-        // 2026-12-04 (Rosson): `set-show-sessions` and `remove` are the
+        // 2026-12-04: `set-show-sessions` and `remove` are the
         // agent's own workspace's now (`remove` trashes the WAKEUP.md
         // folder, never deletes it).
         // K2 vault: people only (KV14 DENY, VS2).
@@ -746,7 +746,7 @@ fn is_agent_verb_when(path: &str, permission_cards_on: bool) -> bool {
 /// that no owner-only route is named here either, so the denylist is never
 /// the only thing keeping one out.
 pub(crate) fn on_agent_allow_list(path: &str) -> bool {
-    // An agent's own workspace (Rosson 2026-12-04): every route
+    // An agent's own workspace: every route
     // `own_workspace_routes` pins to the passport's workspace. Listed here
     // by name, so the allowlist reads whole (a test pins the two together).
     if OWN_WORKSPACE_VERBS.contains(&path) {
@@ -910,7 +910,7 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // and refuses a name. `/cli/agent/handle` is NOT here (people and
         // App passes with agent:handle only).
         "/cli/agent/identity",
-        // 0.47.0 `k2 workspace resources` (Rosson 2026-12-04: part of an
+        // 0.47.0 `k2 workspace resources` (part of an
         // agent's basics): list, add and remove its OWN workspace's pinned
         // files. The handler pins the workspace to the passport (another
         // is 403 own_workspace_only) and fences the path as for a person.

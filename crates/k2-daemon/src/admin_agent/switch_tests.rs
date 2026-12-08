@@ -20,7 +20,7 @@ use crate::vault_routes::presence;
 
 /// T-L1a: a build read as missing what the feature needs answers 409
 /// `admin_agents_not_available` ("Not available on this server yet.") and
-/// writes nothing. (Rosson 12-05: nothing gates it in 0.47.0; the gate
+/// writes nothing. (nothing gates it in 0.47.0; the gate
 /// stays for a build that needs one.)
 #[test]
 fn turn_on_is_refused_while_the_build_reads_as_missing_its_rules() {
@@ -110,7 +110,7 @@ fn only_an_owner_turns_the_server_switch_on_or_off() {
     assert!(!stored_server(), "nothing written");
 }
 
-/// Rosson 12-05: turning ON asks for the person's own password (the one
+/// Turning ON asks for the person's own password (the one
 /// agent switch that does); OFF never does. Without it nothing turns on;
 /// an Owner login has no inline prompt (its own password, by token).
 /// Bite: drop the on check and the refusals go green.
@@ -147,7 +147,7 @@ fn turning_on_asks_for_the_password_and_off_never_does() {
     check::reset_for_tests();
 }
 
-/// Rosson 12-05: the Owner's own sign-in password passes (an Owner login,
+/// The Owner's own sign-in password passes (an Owner login,
 /// through the shared confirm sheet); a wrong one and the vault password
 /// never do; a token is bound to its direction and target.
 #[test]

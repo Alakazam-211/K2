@@ -12,7 +12,7 @@
 //! | `/cli/git/notes/send` | POST | yes | own workspace, as itself |
 //!
 //! Agents own the whole git process and leave review notes for each other
-//! on the team (Rosson 2026-12-04): an agent adds notes on its own
+//! on the team: an agent adds notes on its own
 //! workspace and sends them, always stamped with the agent as the author
 //! (`agent:<handle>`), never as a person. It edits or deletes only the
 //! notes it wrote; a person's note stays its author's or an Admin's. It

@@ -159,7 +159,7 @@ fn auto_next_is_off_by_default_and_nothing_switches() {
     assert_eq!(c["autoNext"]["on"], false, "{c}");
 }
 
-/// 0.47.0 (Rosson 12-05): turning auto-rotate on is the person's click (a
+/// 0.47.0: turning auto-rotate on is the person's click (a
 /// plain confirm in the app), no password: the owner token or an Admin
 /// login turns it on with no token; an agent never, a Member never. Bite:
 /// put the confirm-token check back in `set_auto_next` → the first owner

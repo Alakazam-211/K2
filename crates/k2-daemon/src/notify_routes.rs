@@ -1167,7 +1167,7 @@ mod tests {
         assert_eq!(r.status, "400 Bad Request", "{}", r.body);
     }
 
-    /// 0.47.0 (Rosson 12-05): linking a login to the owner goes by role (the
+    /// 0.47.0: linking a login to the owner goes by role (the
     /// owner token), with no check on this computer (none here, or a prompt
     /// that would be declined: never asked); unlinking takes none either. A
     /// Member on the list is never the owner person.

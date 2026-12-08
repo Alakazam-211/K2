@@ -564,7 +564,7 @@ pub fn confirm_token_with(
     label: &str,
     extra: Option<&Value>,
 ) -> Option<String> {
-    // 0.47.0 (Rosson 12-05): these steps take no confirm (the role
+    // 0.47.0: these steps take no confirm (the role
     // decides): no prompt, an empty token (the daemon ignores it).
     if removed(action, secret_id) {
         return Some(String::new());
@@ -962,7 +962,7 @@ pub fn confirm_token_plan(
     plan: &str,
     key: &str,
 ) -> Option<String> {
-    // 0.47.0 (Rosson 12-05): a step that takes no confirm (rollback): no
+    // 0.47.0: a step that takes no confirm (rollback): no
     // prompt, an empty token (the daemon ignores it), as
     // `_vault_confirm_token_plan`.
     if removed(action, "") {
@@ -1028,7 +1028,7 @@ mod removed_tests {
 
     /// The steps with no confirm since 0.47.0 are the shell's
     /// `_vault_confirm_removed` list, word for word, and the shared actions
-    /// keep their confirm only for what Rosson kept.
+    /// keep their confirm only for what was kept.
     #[test]
     fn the_removed_steps_are_the_shell_s() {
         let src = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../cli/src/vault.sh")).unwrap();

@@ -153,7 +153,7 @@ fn uniq() -> String {
 fn the_held_actions_are_registered_with_the_code_floors_and_proofs() {
     let _db = k2_core::db::scoped_for_test();
     let rows = [
-        // 0.47.0: the Approve click is the decision (Rosson 12-05).
+        // 0.47.0: the Approve click is the decision.
         ("apps.approve", Floor::Admin, Proof::Click, "/cli/app/approve"),
         ("mail.approve", Floor::Admin, Proof::Click, "/cli/mail/approvals/approve"),
         ("sources.approve", Floor::Admin, Proof::Click, "/cli/sources/approve"),
@@ -318,7 +318,7 @@ fn apps_approve_runs_the_held_request_through_app_approvals_as_the_owner() {
     assert_eq!(s, "409 Conflict");
 }
 
-/// 0.47.0 (Rosson 12-05): an Admin login answers K2's App card with a
+/// 0.47.0: an Admin login answers K2's App card with a
 /// click, no password: the role decides (an Owner or Admin approves).
 #[test]
 fn an_admin_answers_the_app_card_with_a_click() {

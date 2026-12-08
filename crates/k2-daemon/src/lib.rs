@@ -242,7 +242,7 @@ pub mod ops_stream_ws;
 pub mod pending_live;
 // D1: the routes an agent's passport may use over TCP, kept to its own workspace.
 pub mod passport_routes;
-// An agent's own workspace basics (Rosson 2026-12-04).
+// An agent's own workspace basics.
 pub mod own_workspace_routes;
 // Who chose how a workspace's agent runs (Steward M1, 2026-12-04).
 pub mod agent_runtime_choice;

@@ -223,7 +223,7 @@ pub fn check_write(partial: &mut serde_json::Value, currently_on: bool, by: &str
     let Some(want) = v.as_bool() else {
         return Err(crate::cli_response::CliResponse::bad_request(format!("{SETTING_KEY} is true or false")));
     };
-    // 0.47.0 (Rosson 12-05): turning it on takes no confirm; the settings
+    // 0.47.0: turning it on takes no confirm; the settings
     // route's own floor decides who writes it (a token from an older client
     // is dropped above, never stored). A writer must still be a person.
     let _ = token;

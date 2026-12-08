@@ -1,5 +1,5 @@
-//! Whether this computer is a server, for K5's home rule (Rosson's go,
-//! 12-06: upgrading a server from K2 to K5 changes nothing).
+//! Whether this computer is a server, for K5's home rule
+//! (upgrading a server from K2 to K5 changes nothing).
 //!
 //! Beside K2's home with nothing chosen, K5's daemon starts nothing and
 //! waits for the desktop app's first screen ("Switch from K2" or "Start

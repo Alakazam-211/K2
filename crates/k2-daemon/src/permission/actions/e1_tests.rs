@@ -99,7 +99,7 @@ fn ask_card(ws: &Ws, action: &str, params: Value) -> String {
 }
 
 /// No confirm token anywhere here: since 0.47.0 a person's Allow turns a
-/// switch on by their role (Rosson 12-05). Bite: put 0.46.20's presence
+/// switch on by their role. Bite: put 0.46.20's presence
 /// confirm back and every Allow below is refused.
 fn answer(author: &str, ws: &Ws, card: &str, label: &str) -> (String, Value) {
     let (card, item) = card.split_once('#').unwrap_or_else(|| panic!("a card from ask_card: {card}"));

@@ -137,7 +137,7 @@ pub fn handle_make(maker: &Maker, body: &[u8], origin: Option<&str>, ingress: &s
         audit("refused:not_allowed", serde_json::json!({ "makerRole": maker.role.as_wire(), "targetRole": target_role.as_wire() }));
         return refusal("403 Forbidden", "not_allowed", links::refusal(maker.role, target_role));
     }
-    // 0.47.0 (Rosson 12-05): no confirm and no password typed again. The
+    // 0.47.0: no confirm and no password typed again. The
     // role decides (`links::may_make`: an Owner for an Admin, Member or
     // Voice & Chat only login; an Admin for a Member or Voice & Chat only
     // login; nobody for an Owner). A confirm sent by an older client is

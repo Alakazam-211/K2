@@ -582,7 +582,7 @@ fn the_agent_cancels_its_own_queued_post_only() {
     assert!(e.fake.writes().is_empty());
 }
 
-/// 0.47.0 (Rosson 12-05): a person's Approve is the decision, no confirm;
+/// 0.47.0: a person's Approve is the decision, no confirm;
 /// an Admin login approves too, a Member never.
 #[test]
 fn a_person_approves_with_a_click() {

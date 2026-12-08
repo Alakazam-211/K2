@@ -188,7 +188,7 @@ fn agent_proposes_owner_approves_and_a_signed_command_goes_out() {
 
     assert!(test_seams::take_sent(&f.node).is_empty(), "nothing is sent by a refusal");
 
-    // The owner's Approve, no confirm (0.47.0, Rosson 12-05; bite: put the
+    // The owner's Approve, no confirm (0.47.0; bite: put the
     // token check back in `approve` and this is refused).
     let r = call(APPROVE, &Who::Owner, json!({"request": id})).unwrap();
     assert_eq!(r["sent"], true, "{r}");

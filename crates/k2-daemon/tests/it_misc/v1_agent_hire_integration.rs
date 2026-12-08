@@ -487,7 +487,7 @@ async fn owner_changes_a_hire_keys_app_access_limit() {
     assert_eq!(r.status, 403, "{}", r.body);
     assert_eq!(r.body["error"]["code"], "exceeds_key");
 
-    // A raise (job B + foremen): 0.47.0 (Rosson 12-05) the owner's role
+    // A raise (job B + foremen): 0.47.0 the owner's role
     // decides, with no confirm. Bite: put the confirm back and this is 403.
     let wide = json!([{ "app": jobs, "rooms": ["self", job_a, job_b], "roles": [foremen] }]);
     let r = set(json!({ "id": kid, "apps": wide }));

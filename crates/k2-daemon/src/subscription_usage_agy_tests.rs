@@ -199,7 +199,7 @@ fn an_old_agy_says_update_and_never_runs_usage() {
 #[test]
 fn sign_in_failure_and_api_key_states() {
     let (_g, _e, dir) = guard();
-    // agy 1.5.25's own words when signed out (seen on k2n1-m4).
+    // agy 1.5.25's own words when signed out (seen on a test node).
     let io = Fake::new(dir.path(), "1.5.25", exit(1, "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in."));
     let Probed::Wrote(row) = probe_if_due(io.as_ref(), &dir.path().join("a.json"), true, t(NOW)) else { panic!() };
     assert_eq!(row.status, STATUS_NOT_SIGNED_IN);

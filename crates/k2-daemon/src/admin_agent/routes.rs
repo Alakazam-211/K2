@@ -140,7 +140,7 @@ fn owner(who: &Who) -> Result<(), Refusal> {
 }
 
 /// Is `caller` the Owner (the owner token or an Owner login)? Never an
-/// Admin, an agent or an admin agent (Rosson 12-05: the role).
+/// Admin, an agent or an admin agent (the role).
 pub(crate) fn is_owner(caller: &Caller) -> bool {
     who_of(caller).is_ok_and(|w| owner(&w).is_ok())
 }
@@ -177,7 +177,7 @@ fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
-/// Rosson 12-05: turning an admin agent ON is the one agent switch that
+/// Turning an admin agent ON is the one agent switch that
 /// asks for a password: the person's own sign-in password (an Owner
 /// login's own password; for the owner token this computer's own check,
 /// Touch ID or Windows Hello as its shortcut), through the shared confirm
@@ -275,10 +275,10 @@ pub fn method_ok(path: &str, is_post: bool) -> bool {
 
 /// `POST /cli/admin-agent/setup`: the Owner's step that makes the
 /// server's Kessel its admin agent (C-16), both switches (the Owner role
-/// and the Owner's password, Rosson 12-05). The Kessel sheet takes the same step inside
+/// and the Owner's password). The Kessel sheet takes the same step inside
 /// `POST /cli/first-run/kessel` ([`kessel_step`]).
 fn setup(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
-    // Rosson 12-05: the Owner role, then the Owner's password (on).
+    // The Owner role, then the Owner's password (on).
     let m = body_of(req.body, &["confirmToken"]).map_err(|r| r.response())?;
     owner(who).map_err(|r| r.response())?;
     on_check(who, presence::ADMIN_AGENTS, super::setup::SETUP_BINDING, str_of(&m, "confirmToken"), req.ingress)?;
@@ -294,8 +294,8 @@ fn setup(who: &Who, req: &Request<'_>) -> Result<CliResponse, CliResponse> {
 
 /// The Kessel sheet's line (C-16): after `POST /cli/first-run/kessel` made
 /// Kessel, the same request's `adminAgent: true` runs the setup step for
-/// `caller` (the owner token or an Owner login; an Admin never: the role,
-/// Rosson 12-05), after [`kessel_confirm`] took the Owner's password before
+/// `caller` (the owner token or an Owner login; an Admin never: the
+/// role), after [`kessel_confirm`] took the Owner's password before
 /// Kessel was made. The answer's `adminAgent` field says what happened.
 pub(crate) fn kessel_step(caller: &Caller) -> Value {
     let fail = |code: &str, hint: String| json!({ "on": false, "error": { "code": code, "hint": hint } });

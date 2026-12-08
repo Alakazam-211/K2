@@ -286,7 +286,7 @@ fn gate(
     // The K2 app: the owner token on TCP (never the vault socket's
     // refused peer) counts as the owner.
     let app = not_person.is_none() && matches!(c.actor, Actor::Owner) && c.channel == Channel::Plain;
-    // 0.47.0 (Rosson 12-05): no confirm; the Owner's role decides. Anyone
+    // 0.47.0: no confirm; the Owner's role decides. Anyone
     // else who isn't a person here (an agent, a script) is still held for
     // the owner. A token from an older client is ignored.
     let _ = (binding, label, token, needs_confirm, vault);
@@ -600,7 +600,7 @@ fn step(
     // the destination key, whoever approves it and however it was asked.
     // Someone who isn't a person here (an agent, a script with no
     // terminal) is still held for the owner, or refused as before.
-    // 0.47.0 (Rosson 12-05): no longer; the Owner's role decides.
+    // 0.47.0: no longer; the Owner's role decides.
     let presence_binding: Option<String> = None;
     let (binding, label) = match approved {
         Some(h) => (h.id.clone(), format!("{} ({})", label, h.id)),

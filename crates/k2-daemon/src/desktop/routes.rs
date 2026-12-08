@@ -740,7 +740,7 @@ fn grant(p: &Principal, body: &Value, req: &Req<'_>, desktop: &str) -> CliRespon
     let Some(user) = str_field(body, "user") else {
         return refuse(400, "bad_request", "send {\"user\": \"<login>\", \"mode\": \"view\"}");
     };
-    // 0.47.0 (Rosson 12-05): letting a login watch or control this
+    // 0.47.0: letting a login watch or control this
     // computer's screen is a person's act in the app: the owner token (the
     // app) or an Owner login, by role, with no check. Never a passport: a K2
     // shell tab's passport (an agent CLI started in the person's shell tab

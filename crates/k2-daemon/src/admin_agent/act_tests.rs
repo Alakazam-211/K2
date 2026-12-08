@@ -299,7 +299,7 @@ fn turning_the_switch_on_adds_the_oversight_layer_once() {
     assert_eq!(layer_count(&path), 1, "never twice");
 }
 
-/// C-16 (Rosson 12-04: Kessel on from the start): the Owner's setup step
+/// C-16 (Kessel on from the start): the Owner's setup step
 /// turns the server switch and Kessel's on with one check and adds the
 /// layer once; a server with no Kessel turns nothing on; an Admin login
 /// can't take the step; nothing without the step turns it on.
@@ -342,10 +342,10 @@ fn the_owner_setup_step_turns_kessel_on_once() {
     let (s, _) = call(routes::SETUP, Caller::Owner, true, json!({}));
     assert_eq!(s, 200);
     assert_eq!(layer_count(&path), 1, "still once");
-    assert!(presence::fake::last_prompt().is_some(), "Rosson 12-05: turning on asks for the Owner's password");
+    assert!(presence::fake::last_prompt().is_some(), "Turning on asks for the Owner's password");
 }
 
-/// Rosson 12-05: Kessel's setup line asks for the Owner's own password up
+/// Kessel's setup line asks for the Owner's own password up
 /// front (before Kessel is made): refused without it (a cancel), refused
 /// for an Admin before any check, and passed with it. Bite: skip the check
 /// in `kessel_confirm` and the cancel goes green.

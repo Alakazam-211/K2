@@ -131,13 +131,13 @@ fn the_login_gate_only_looks_at_edge_logins() {
     assert_eq!(login_gate(Some(k2_core::brand::BRAND_ID), true, false), LoginGate::Own);
 }
 
-/// 0.47.0 (Rosson 12-05): turning it on takes no confirm; a person's write
+/// 0.47.0: turning it on takes no confirm; a person's write
 /// (the owner token, the owner, a login) goes through, a token from an older
 /// client is taken out and never kept, and a writer that is no person (an
 /// agent) is still answered with the usage answer.
 #[test]
 fn turning_it_on_needs_no_confirm_and_a_stray_confirm_is_never_kept() {
-    for by in ["owner-token", "owner", "user:rosson"] {
+    for by in ["owner-token", "owner", "user:rosita"] {
         ok(check_write(&mut serde_json::json!({ SETTING_KEY: true }), false, by), by);
     }
     let mut p = serde_json::json!({ SETTING_KEY: true, CONFIRM_KEY: confirm_for("owner") });
@@ -204,7 +204,7 @@ fn it_is_off_by_default() {
     assert!(!s.cross_brand_clients, "an old settings file reads as off");
 }
 
-/// 0.47.0 (Rosson 12-05): the switch is the Owner's by role, with no
+/// 0.47.0: the switch is the Owner's by role, with no
 /// confirm; each flip is audited.
 #[test]
 fn the_switch_is_owner_only_and_audited() {

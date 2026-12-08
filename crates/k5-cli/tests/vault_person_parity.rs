@@ -195,7 +195,7 @@ fn recovery_show_once_and_rotate() {
 
 #[test]
 fn rollback() {
-    // 0.47.0 (Rosson 12-05): a rollback takes no confirm, the owner's role
+    // 0.47.0: a rollback takes no confirm, the owner's role
     // decides, placed or not (the plan's confirm went too): the vault
     // socket gets the secret, then the rollback, nothing typed. Bite: put
     // the rollback confirm back and the rollback's answer is read as the
@@ -288,7 +288,7 @@ fn backup_and_its_key() {
             b"",
             0,
         ),
-        // 0.47.0 (Rosson 12-05): the first backup takes no check either,
+        // 0.47.0: the first backup takes no check either,
         // the owner's role decides. Bite: put the backup-export-initial
         // confirm back and the write's answer is read as the confirm's.
         person(

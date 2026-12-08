@@ -1456,7 +1456,7 @@ fn doctor_and_boot_flag_a_backup_key_added_without_a_confirm() {
     assert!(v.to_string().contains("vault_holder_unconfirmed"), "still reported until removed: {v}");
 }
 
-/// VU-B1 item 5, 0.47.0 (Rosson 12-05): a vault snapshot is the owner's
+/// VU-B1 item 5, 0.47.0: a vault snapshot is the owner's
 /// (the owner token, an owner login, the owner at a terminal) with no
 /// confirm: it is ciphertext, useless without the recovery or backup key.
 /// Agents, an Admin login and a vault-socket peer that failed the person
@@ -1874,7 +1874,7 @@ fn admin_login(name: &str, pw: &str) -> VaultCaller {
     VaultCaller { actor: Actor::Login { username: name.into(), role: Role::Admin }, channel: Channel::Login, session_id: None }
 }
 
-/// 0.47.0 (Rosson 12-05): only an Owner sets up the vault, in one form:
+/// 0.47.0: only an Owner sets up the vault, in one form:
 /// the new vault password and the Owner's own sign-in password together,
 /// one call, no confirm sheet. An Owner login uses its own password; the
 /// owner token (the app, `k2 vault` on the server) an Owner login's; a
@@ -2120,7 +2120,7 @@ fn recovery_words_before_a_confirmed_key_need_presence() {
     assert_eq!(t.v.status().recovery, "confirmed");
 }
 
-/// 0.47.0 (Rosson 12-05): a backup before a recovery key is confirmed no
+/// 0.47.0: a backup before a recovery key is confirmed no
 /// longer takes this computer's own check (it is ciphertext). Bite: put
 /// the `BACKUP_EXPORT_INITIAL` check back in `vault_use_routes::backup` →
 /// the first backup here answers `vault_presence_required`.
@@ -2398,7 +2398,7 @@ fn an_admin_login_is_refused_at_every_presence_step() {
     assert_eq!(t.v.status().recovery, "unconfirmed");
     assert!(!out.path().join("vault.db").exists());
     assert!(!t.v.status().holders.iter().any(|h| h.kind == "backup"));
-    // 0.47.0 (Rosson 12-05): only an Owner sets up the vault.
+    // 0.47.0: only an Owner sets up the vault.
     assert!(!t.v.has_confirm_password());
     let (s, v) = call(&t, CONFIRM_PASSWORD_SET, &admin, json!({ "password": "correct horse battery", "ownerPassword": "lees sign-in pw" }));
     assert_eq!((s, code(&v)), (403, "owner_only"), "an Admin login: {v}");
@@ -2492,7 +2492,7 @@ fn backup_key_before_recovery_needs_presence() {
     assert!(has_backup(&t));
 }
 
-/// 0.47.0 (Rosson 12-05): making an Admin or an Owner and setting an owner
+/// 0.47.0: making an Admin or an Owner and setting an owner
 /// login's password with the owner token take no check, even where this
 /// computer's check would decline; the role decides (each route's own
 /// rules), and no agent or K2 terminal passport reaches the users routes.
@@ -2534,7 +2534,7 @@ fn the_owner_token_makes_owner_logins_by_role_with_no_check() {
     assert!(v["token"].is_string(), "{v}");
 }
 
-/// 0.47.0 (Rosson 12-05): pairing a phone for the owner's own login and
+/// 0.47.0: pairing a phone for the owner's own login and
 /// turning Remote desktop on take no confirm: the role decides (each
 /// route's own owner check), every time, with or without a token from an
 /// older client. A token still mints only for a known step, and only with

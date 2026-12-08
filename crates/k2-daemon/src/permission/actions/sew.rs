@@ -337,7 +337,7 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
     let Some(url) = app_url() else {
         return Applied::Refused { code: "no_app_url".into(), message: concat!("Sew has no web app URL to open (", cli_name!(), " hostchat app-url set https://HOST)").into() };
     };
-    // 0.47.0 (Rosson 12-05): the owner's Allow click is the decision; no
+    // 0.47.0: the owner's Allow click is the decision; no
     // confirm (a token from an older client is ignored).
     let token = token.unwrap_or("");
     let Some(secret) = super::super::answer::current_request() else {
@@ -461,7 +461,7 @@ fn apply_recording(_ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
     if let Err(refused) = super::held::route_floor(RECORDING_ROUTE, who) {
         return refused;
     }
-    // 0.47.0 (Rosson 12-05): the Allow click is the decision; the route's
+    // 0.47.0: the Allow click is the decision; the route's
     // role floor decides (a token from an older client is ignored).
     let _ = token;
     let body = json!({});

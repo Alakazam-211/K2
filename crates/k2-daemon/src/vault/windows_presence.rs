@@ -3,7 +3,7 @@
 //!
 //! Windows Hello (`UserConsentVerifier`, its prompt over the window in
 //! front). When Hello isn't set up on this PC, or the person closes its
-//! prompt (Rosson 12-05: Hello OR the password), Windows' own credential
+//! prompt (Hello OR the password), Windows' own credential
 //! prompt for the signed-in user (`CredUIPromptForWindowsCredentialsW`):
 //! the answer is checked with `LogonUserW` and must be this process's own
 //! user. Blocks the calling worker thread until the person answers (or 120 s
@@ -45,7 +45,7 @@ pub enum Answer {
 
 /// Ask the person at this PC to approve `reason`: Windows Hello, else the
 /// signed-in user's own Windows credentials (the password). Closing
-/// Hello's prompt also offers the password (Rosson 12-05), so the person
+/// Hello's prompt also offers the password, so the person
 /// always has a password option.
 pub fn confirm(reason: &str) -> Answer {
     // Session 0 has no one's desktop (services, an ssh login): Hello and the
@@ -93,7 +93,7 @@ fn hello(reason: &str) -> Answer {
         let _ = tx.send(waiting.join());
     });
     match rx.recv_timeout(WAIT) {
-        // Rosson 12-05: Windows Hello OR the Windows password. Hello not
+        // Windows Hello OR the Windows password. Hello not
         // set up, or its prompt closed, goes to the password prompt
         // (`person::windows_step`, tested on every system).
         Ok(Ok(r)) => {

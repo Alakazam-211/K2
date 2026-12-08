@@ -93,12 +93,12 @@ fn claude_home(session_id: &SessionId, map_key: Option<&str>) -> PathBuf {
 /// workspace ([`own_session`]): a session of another workspace stays
 /// refused, a shell harness's too (0.46.13 rollback test: an agent whose
 /// harness is a plain shell must not switch another agent's model). An
-/// admin agent is an agent here (Rosson 12-05). App guests no.
+/// admin agent is an agent here. App guests no.
 pub(crate) fn gate(caller: &Caller) -> Result<(), SidecarError> {
     match caller {
         // An admin agent is an agent here: its own workspace's sessions only
         // (own_session); its extra reach is permission switches, never
-        // another agent's model (Rosson 12-05).
+        // another agent's model.
         Caller::Owner | Caller::Login { .. } | Caller::Agent(_) | Caller::AdminAgent(_) | Caller::Shell { .. } => Ok(()),
         Caller::WrongCredential => Err(err(
             "wrong_credential",
@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(menu.expect_err("nor reads its menu").code, "own_workspace_only");
     }
 
-    /// Rosson 12-05: an agent, the admin agent too, switches the model of
+    /// An agent, the admin agent too, switches the model of
     /// its OWN workspace's sessions; another workspace's session is one 403
     /// for both (the admin agent's extra reach is permission switches).
     #[cfg(unix)]

@@ -53,10 +53,10 @@ fn new_makes_an_agent_only_key_and_answers_its_public_half() {
         let _db = k2_core::db::scoped_for_test();
         let v = crate::vault::ensure_test_vault();
         let ws = uuid::Uuid::new_v4().to_string();
-        let (st, j, raw) = call(&v, NEW, &agent(&ws), json!({ "name": "FLEET_KEY", "comment": "fleet@akzm" }), HashMap::new());
+        let (st, j, raw) = call(&v, NEW, &agent(&ws), json!({ "name": "FLEET_KEY", "comment": "fleet@akri" }), HashMap::new());
         assert_eq!(st, 200, "{raw}");
         let line = j["publicKey"].as_str().expect("public key");
-        assert!(line.starts_with("ssh-ed25519 AAAA") && line.ends_with(" fleet@akzm"), "{line}");
+        assert!(line.starts_with("ssh-ed25519 AAAA") && line.ends_with(" fleet@akri"), "{line}");
         assert!(j["fingerprint"].as_str().expect("fp").starts_with("SHA256:"));
         assert!(!raw.contains("PRIVATE KEY"), "never the private key: {raw}");
         let m = v.meta(&Selector::Id(j["secret"]["id"].as_str().expect("id").into()), &Actor::Owner).expect("meta");

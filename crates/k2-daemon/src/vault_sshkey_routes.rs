@@ -1,5 +1,5 @@
 //! `/cli/vault/ssh-key/*`: one noun for an agent's ssh keys
-//! (vault-ssh-passport, Rosson 12-06). The key is made in, or brought
+//! (vault-ssh-passport). The key is made in, or brought
 //! into, the vault and never comes out: every answer carries the public
 //! half and its fingerprint only. Using it needs nothing more: plain ssh
 //! in any of the agent's sessions and job runs signs through the passport

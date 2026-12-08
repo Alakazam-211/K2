@@ -333,7 +333,7 @@ async fn member_routes_pass_and_admin_owner_routes_refuse_members() {
             assert_role_required(&r, "owner", &format!("{who} POST users/set-can-clone"));
         }
         // set-role is Admin-floor since 0.46.10 (Voice & Chat only, Q1/V8):
-        // a Member is refused at the floor. Since 0.47.0 (Rosson 12-05) an
+        // a Member is refused at the floor. Since 0.47.0 an
         // Admin makes Members, Voice & Chat only logins and Admins, but the
         // handler refuses an Admin making an Owner or changing an Admin.
         let r = http(d.port, "POST", &format!("/cli/users/set-role?token={member}"), Some(r#"{"username":"rv_member","role":"admin"}"#));

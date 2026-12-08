@@ -87,7 +87,7 @@ fn every_new_card_is_admin_tier() {
     for id in NEW_CARDS {
         let r = super::super::find(id).unwrap_or_else(|| panic!("{id} is not registered"));
         assert!(matches!(r.spec.floor, Floor::Admin | Floor::Owner), "{id}: an admin-tier card is answered by an Owner or Admin");
-        // Rosson 2026-12-05: the role decides; no person-present confirm.
+        // The role decides; no person-present confirm.
         // The one-time cards are clicks; remote.instruct is a switch card
         // and takes exactly every switch card's proof (made a click for all
         // of them by the vault-password lane, k5-0470-vault-password-setup).

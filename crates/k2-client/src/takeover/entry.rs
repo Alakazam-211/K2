@@ -311,7 +311,7 @@ pub const NOT_CONFIRMED: &str = "Not confirmed, so nothing was changed.";
 /// What the screen says when the Linux confirm has no password yet.
 pub const ASK_LOGIN_PASSWORD: &str = "Confirm the switch with your login password.";
 
-/// Rosson 12-05: "Confirm the switch" is the one prompt in a normal
+/// "Confirm the switch" is the one prompt in a normal
 /// switch. On a Linux desktop K5 takes over from its own app (K2 has no
 /// arm there), so K5 asks it: the person's login password, checked once by
 /// `check` (the system's `unix_chkpwd`, `k5_bridge::person`) before `run`
@@ -433,7 +433,7 @@ pub fn recover_on_linux_at_launch(ctx: &FirstLaunch<'_>, unit: &str) -> Option<R
 mod tests {
     use super::*;
 
-    /// Rosson 12-05, Linux: the switch is confirmed with the login
+    /// Linux: the switch is confirmed with the login
     /// password, checked exactly once; with none or a wrong one, nothing
     /// runs.
     #[test]

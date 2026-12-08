@@ -290,7 +290,7 @@ mod tests {
             }
             let f = lock(&Who::Login { username: "ada".into(), role: Role::Admin }, &body).expect_err("an Admin");
             assert_eq!((f.code, f.status), ("owner_only", 403));
-            // 0.47.0 (Rosson 12-05): the owner, by role, with no confirm.
+            // 0.47.0: the owner, by role, with no confirm.
             let v = lock(&Who::Owner, &body).unwrap_or_else(|f| panic!("the owner, no confirm: {} {}", f.code, f.hint));
             assert_eq!(v["locked"], json!(on), "{v}");
             let locked = !k2_core::tool_hook::recording_locks().unwrap().is_empty();

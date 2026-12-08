@@ -1167,7 +1167,7 @@ fn verb(ctx: &mut Ctx, sub: &str, rest: &[&str]) -> Result<Exit, Exit> {
                 format!("usage: {CLI} vault confirm-password set"),
             )?;
             ctx.person_guard()?;
-            // 0.47.0 (Rosson 12-05): one form. Your own sign-in password
+            // 0.47.0: one form. Your own sign-in password
             // (your Owner login's) and the new vault password together, one
             // request; never the vault password as the check. Status says
             // what to ask (setupForm); a server with no Owner login yet makes

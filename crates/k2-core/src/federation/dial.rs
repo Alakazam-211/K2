@@ -225,8 +225,8 @@ const K2_ZONE: &str = crate::hosts::FIRST_ZONE;
 /// always, as before. Another of our brands: the zone this box's own
 /// names are under (`tunnel::names::box_platform_zone`), so a K5 box that
 /// took over a K2 install and kept its k2.dev names reads the bare labels
-/// K2 saved as k2.dev boxes (`rosson` is `rosson.k2.dev`, never
-/// `rosson.k5.dev`); with no list held, or a list in k5.dev, the build's
+/// K2 saved as k2.dev boxes (`rosita` is `rosita.k2.dev`, never
+/// `rosita.k5.dev`); with no list held, or a list in k5.dev, the build's
 /// zone. A brand that isn't ours: its box zone, as before. A peer saved
 /// by a full name or a base URL never reads this. Memory only: the list
 /// held now.
@@ -312,7 +312,7 @@ impl Drop for SharedNamesForTest {
 pub fn share_k2_dev_names_for_test() -> SharedNamesForTest {
     let lock = crate::test_env::lock();
     *SHARED_NAMES_FOR_TEST.lock().unwrap_or_else(|p| p.into_inner()) =
-        Some(names_for_test("z3thon", K2_ZONE, &crate::hosts::ZONES[..2]));
+        Some(names_for_test("zephyr", K2_ZONE, &crate::hosts::ZONES[..2]));
     SharedNamesForTest { _lock: lock }
 }
 
@@ -336,11 +336,11 @@ impl Drop for HeldNamesForTest {
     }
 }
 
-/// Hold [`names_for_test`]`("z3thon", primary, zones)` on this thread
+/// Hold [`names_for_test`]`("zephyr", primary, zones)` on this thread
 /// until the guard drops (tests).
 #[cfg(any(test, feature = "test-util"))]
 pub fn hold_list_for_test(primary: &str, zones: &[&str]) -> HeldNamesForTest {
-    hold_names_for_test(Some(names_for_test("z3thon", primary, zones)));
+    hold_names_for_test(Some(names_for_test("zephyr", primary, zones)));
     HeldNamesForTest(())
 }
 
@@ -948,9 +948,9 @@ mod tests {
     /// isn't ours its box zone.
     #[test]
     fn brand_rule_the_peer_label_zone_follows_the_box_s_own_names() {
-        let list = |p: &str| names_for_test("z3thon", p, &[p]);
+        let list = |p: &str| names_for_test("zephyr", p, &[p]);
         assert_eq!(peer_label_zone_in(None), crate::hosts::ZONE, "no list: the build's zone");
-        assert_eq!(peer_label_zone_in(Some(&names_for_test("z3thon", "k2.dev", &["k2.dev", "k5.dev"]))), kept_zone());
+        assert_eq!(peer_label_zone_in(Some(&names_for_test("zephyr", "k2.dev", &["k2.dev", "k5.dev"]))), kept_zone());
         assert_eq!(peer_label_zone_in(Some(&list("partner.example"))), crate::hosts::ZONE, "a provider's list never moves it");
         match crate::brand::BRAND_ID {
             "k2" => {
@@ -973,9 +973,9 @@ mod tests {
     }
 
     /// A K5 box that took over a K2 install keeps its k2.dev names: a peer
-    /// K2 saved by bare label (`rosson`, empty base URL, as in every real
-    /// federation-peers.json) is dialed and addressed at `rosson.k2.dev`,
-    /// never `rosson.k5.dev`. A peer saved by a full name or a base URL is
+    /// K2 saved by bare label (`rosita`, empty base URL, as in every real
+    /// federation-peers.json) is dialed and addressed at `rosita.k2.dev`,
+    /// never `rosita.k5.dev`. A peer saved by a full name or a base URL is
     /// dialed exactly as before.
     #[cfg(not(feature = "airgap"))]
     #[test]
@@ -984,42 +984,42 @@ mod tests {
         let _env = AirgapEnv::set(Some("0"));
         let zone = crate::hosts::ZONE;
         // No list held: the build's zone, as before.
-        assert_eq!(resolve_peer_base_url("rosson", ""), format!("https://rosson.{zone}"));
+        assert_eq!(resolve_peer_base_url("rosita", ""), format!("https://rosita.{zone}"));
         {
             let _held = hold_list_for_test("k2.dev", &["k2.dev", "k5.dev"]);
             let kept = kept_zone();
-            assert_eq!(resolve_peer_base_url("rosson", ""), format!("https://rosson.{kept}"));
-            assert_eq!(resolve_peer_base_url(" Rosson ", ""), format!("https://rosson.{kept}"));
-            assert_eq!(peer_address_host("rosson", ""), format!("rosson.{kept}"), "agent::rosson.{kept}");
-            for full in ["rosson.k2.dev", "rosson.k5.dev", "peer.example.com", "peer.example.com:8443"] {
+            assert_eq!(resolve_peer_base_url("rosita", ""), format!("https://rosita.{kept}"));
+            assert_eq!(resolve_peer_base_url(" Rosita ", ""), format!("https://rosita.{kept}"));
+            assert_eq!(peer_address_host("rosita", ""), format!("rosita.{kept}"), "agent::rosita.{kept}");
+            for full in ["rosita.k2.dev", "rosita.k5.dev", "peer.example.com", "peer.example.com:8443"] {
                 assert_eq!(resolve_peer_base_url(full, ""), format!("https://{full}"), "{full}: as given");
                 assert_eq!(peer_address_host(full, ""), full, "{full}");
             }
-            assert_eq!(resolve_peer_base_url("rosson", "http://192.168.1.5:38471"), "http://192.168.1.5:38471");
-            assert_eq!(resolve_peer_base_url("rosson", "https://rosson.k5.dev/"), "https://rosson.k5.dev", "a saved base URL wins");
+            assert_eq!(resolve_peer_base_url("rosita", "http://192.168.1.5:38471"), "http://192.168.1.5:38471");
+            assert_eq!(resolve_peer_base_url("rosita", "https://rosita.k5.dev/"), "https://rosita.k5.dev", "a saved base URL wins");
             if crate::brand::IS_OURS {
-                assert_eq!(resolve_peer_base_url("rosson", ""), "https://rosson.k2.dev");
+                assert_eq!(resolve_peer_base_url("rosita", ""), "https://rosita.k2.dev");
             }
         }
         {
             // A list in k5.dev (a fresh K5 box).
             let _held = hold_list_for_test("k5.dev", &["k5.dev"]);
             let want = if crate::brand::BRAND_ID == "k5" { "k5.dev" } else { zone };
-            assert_eq!(resolve_peer_base_url("rosson", ""), format!("https://rosson.{want}"));
+            assert_eq!(resolve_peer_base_url("rosita", ""), format!("https://rosita.{want}"));
         }
         {
             let _held = hold_list_for_test("partner.example", &["partner.example"]);
-            assert_eq!(resolve_peer_base_url("rosson", ""), format!("https://rosson.{zone}"), "a provider's list");
+            assert_eq!(resolve_peer_base_url("rosita", ""), format!("https://rosita.{zone}"), "a provider's list");
         }
         if crate::brand::BRAND_ID == "k2" {
             let _held = hold_list_for_test("k5.dev", &["k5.dev", "k2.dev"]);
-            assert_eq!(resolve_peer_base_url("rosson", ""), "https://rosson.k2.dev", "brand k2: byte for byte");
+            assert_eq!(resolve_peer_base_url("rosita", ""), "https://rosita.k2.dev", "brand k2: byte for byte");
         }
     }
 
-    /// The connection gate on the same box: `agent::rosson.k2.dev` (what
+    /// The connection gate on the same box: `agent::rosita.k2.dev` (what
     /// every stored remote connection and every peer of a K2 box says)
-    /// routes to the peer saved as `rosson`; `agent::rosson.k5.dev` is
+    /// routes to the peer saved as `rosita`; `agent::rosita.k5.dev` is
     /// another server (no alias across zones) and routes only to a peer
     /// saved by that full name.
     #[test]
@@ -1028,20 +1028,20 @@ mod tests {
             return; // a brand that isn't ours never takes a k2.dev list as its own
         }
         let _held = hold_list_for_test("k2.dev", &["k2.dev", "k5.dev"]);
-        let by_label = pin("rosson", "rosson");
-        for h in ["rosson.k2.dev", "ROSSON.K2.DEV", "rosson", "rosson.k2.dev.k2.dev", " rosson.k2.dev "] {
+        let by_label = pin("rosita", "rosita");
+        for h in ["rosita.k2.dev", "ROSITA.K2.DEV", "rosita", "rosita.k2.dev.k2.dev", " rosita.k2.dev "] {
             assert!(crate::connections::host_routes_to_peer(h, &by_label), "{h}");
         }
-        for h in ["rosson.k5.dev", "other.k2.dev", "rosson.example.com", "rossonx.k2.dev"] {
+        for h in ["rosita.k5.dev", "other.k2.dev", "rosita.example.com", "rositax.k2.dev"] {
             assert!(!crate::connections::host_routes_to_peer(h, &by_label), "{h}: not that peer");
         }
         let by_k5_name = pin("zoe", "zoe.k5.dev");
         assert!(crate::connections::host_routes_to_peer("zoe.k5.dev", &by_k5_name));
         assert!(!crate::connections::host_routes_to_peer("zoe.k2.dev", &by_k5_name), "no alias");
         assert!(!crate::connections::host_routes_to_peer("zoe", &by_k5_name), "a bare label means k2.dev here");
-        let by_k2_name = pin("teammate", "rosson.k2.dev");
-        assert!(crate::connections::host_routes_to_peer("rosson.k2.dev", &by_k2_name), "a full k2.dev name, as before");
-        assert!(crate::connections::host_routes_to_peer("rosson", &by_k2_name));
+        let by_k2_name = pin("teammate", "rosita.k2.dev");
+        assert!(crate::connections::host_routes_to_peer("rosita.k2.dev", &by_k2_name), "a full k2.dev name, as before");
+        assert!(crate::connections::host_routes_to_peer("rosita", &by_k2_name));
         let mut by_url = pin("teammate", "teammate");
         by_url.base_url = "https://box9.k5.dev".to_string();
         assert!(crate::connections::host_routes_to_peer("box9.k5.dev", &by_url), "a saved base URL's host");
@@ -1063,9 +1063,9 @@ mod tests {
         let _held = hold_list_for_test("k2.dev", &["k2.dev", "k5.dev"]);
         use crate::federation::pairing::normalize_pair_routing;
         for (typed, saved, dial) in [
-            ("rosson", "rosson", "https://rosson.k2.dev"),
-            ("rosson.k2.dev", "rosson", "https://rosson.k2.dev"),
-            ("ROSSON.k2.dev.k2.dev", "rosson", "https://rosson.k2.dev"),
+            ("rosita", "rosita", "https://rosita.k2.dev"),
+            ("rosita.k2.dev", "rosita", "https://rosita.k2.dev"),
+            ("ROSITA.k2.dev.k2.dev", "rosita", "https://rosita.k2.dev"),
             ("acme.k5.dev", "acme.k5.dev", "https://acme.k5.dev"),
             ("acme.k5.dev.k5.dev", "acme.k5.dev", "https://acme.k5.dev"),
         ] {
@@ -1087,13 +1087,13 @@ mod tests {
             let offer = crate::federation::pairing_v2::init(&a.public_key_pem(), "peer", typed, "", chrono::Utc::now())
                 .unwrap_or_else(|e| panic!("init {typed}: {e}"));
             let mut store = crate::federation::PeerStore::default();
-            crate::federation::pairing_v2::respond(&mut store, &offer, &pem(), "me", "z3thon", "", chrono::Utc::now())
+            crate::federation::pairing_v2::respond(&mut store, &offer, &pem(), "me", "zephyr", "", chrono::Utc::now())
                 .unwrap_or_else(|e| panic!("respond {typed}: {e}"));
             let pinned = store.get(&offer.fingerprint).expect("v2 pinned");
             assert_eq!(pinned.subdomain, saved, "v2 {typed}");
             assert_eq!(resolve_peer_base_url(&pinned.subdomain, &pinned.base_url), dial, "v2 {typed}");
         }
-        let (sub, url) = normalize_pair_routing("rosson.k2.dev", "http://192.168.1.5:38471").expect("with a LAN URL");
-        assert_eq!((sub.as_str(), url.as_str()), ("rosson", "http://192.168.1.5:38471"));
+        let (sub, url) = normalize_pair_routing("rosita.k2.dev", "http://192.168.1.5:38471").expect("with a LAN URL");
+        assert_eq!((sub.as_str(), url.as_str()), ("rosita", "http://192.168.1.5:38471"));
     }
 }

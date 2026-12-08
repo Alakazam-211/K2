@@ -246,7 +246,7 @@ fn share_accept_assign_enrol() {
     assert_eq!(e.0, 403, "an agent never approves");
     let oid = r["offer"]["id"].as_str().unwrap().to_string();
     assert!(t.owner(|| offer_row(&oid)).statement.is_none(), "nothing signed by the agent's refusal");
-    // The owner's Approve, no confirm (0.47.0, Rosson 12-05).
+    // The owner's Approve, no confirm (0.47.0).
     let out = t.owner(|| admin_call(crate::compute_admin::APPROVE, &Who::Owner, json!({"request": req}))).unwrap();
     assert_eq!(out["share"]["sent"], true, "{out}");
     let o = t.owner(|| offer_row(&oid));
@@ -940,7 +940,7 @@ fn turning_offers_on_is_the_owners() {
     });
 }
 
-/// 0.47.0 (Rosson 12-05): no desktop-only set any more. The owner turns a
+/// 0.47.0: no desktop-only set any more. The owner turns a
 /// sharing switch on from a paired phone by role (a phone-given token is
 /// ignored, never refused), and off with a plain tap; an Admin on a phone
 /// is still refused turning it on.

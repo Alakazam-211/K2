@@ -164,7 +164,7 @@ fn the_reason_starts_with_a_verb_and_names_what_moves() {
     }
 }
 
-/// Rosson 12-05: "Confirm the switch" is the ONE prompt in a normal
+/// "Confirm the switch" is the ONE prompt in a normal
 /// switch. An arm the person approves asked exactly once (whether this
 /// system serves or not). The real check offers a password on every
 /// system: macOS's sheet is `deviceOwnerAuthentication` (Touch ID or the

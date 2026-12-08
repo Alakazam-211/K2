@@ -180,7 +180,7 @@ pub fn can_act_on(actor: Role, target: Role) -> bool {
 pub fn can_set_role(actor: Role, from: Role, to: Role) -> bool {
     match actor {
         Role::Owner => true,
-        // 0.47.0 (Rosson 12-05): an Admin adds or makes Admins too, from a
+        // 0.47.0: an Admin adds or makes Admins too, from a
         // Member or Voice & Chat only login; never an Owner, and never a
         // change to an existing Admin or Owner.
         Role::Admin => {
@@ -3103,8 +3103,8 @@ pub fn validate_device_session(token: &str) -> Option<(String, String)> {
 
 /// Whether a phone must pair again before Home chat, calls and remote
 /// desktop serve it. 0.46.20 said yes for a phone paired from the owner
-/// token without a person's own check; 0.47.0 goes back to 0.46.19
-/// (Rosson 12-05): every paired phone works, so this is always `false`.
+/// token without a person's own check; 0.47.0 goes back to 0.46.19:
+/// every paired phone works, so this is always `false`.
 /// The pairing's own record still says how it was made
 /// (`paired_with_presence`, for the review list).
 pub fn device_session_needs_own_pairing(_token: &str) -> bool {

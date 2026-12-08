@@ -616,7 +616,7 @@ async fn async_main() {
     // its own yet. Out of its supervisor, exit 77; the app's first screen
     // asks, and starts the daemon again after the choice.
     //
-    // A server (Rosson's go, 12-06: upgrading a server changes nothing) has
+    // A server (upgrading a server changes nothing) has
     // no app to ask: there K5 keeps K2's ~/.k2 as its home, in place, and
     // records it once, under the boot's move lock (`server_keeps_home`).
     #[cfg(all(unix, k2_bridge_receive))]

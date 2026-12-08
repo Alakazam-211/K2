@@ -625,7 +625,7 @@ fn confirming(name: &'static str, args: &[&'static str], daemon: Vec<Reply>, cod
     c
 }
 
-/// 0.47.0 (Rosson 12-05): a step the role decides (the process exception,
+/// 0.47.0: a step the role decides (the process exception,
 /// a handover): the vault socket is there and never asked. Bite: put the
 /// confirm back and the vault socket gets a request.
 fn by_role(name: &'static str, args: &[&'static str], daemon: Vec<Reply>, code: i32) -> VCase {

@@ -311,7 +311,7 @@ fn a_phone_and_a_desktop_login_are_told_apart() {
     assert_eq!(Door::from_token("", "own"), Door::Invalid);
 }
 
-/// 0.47.0 (Rosson 12-05): ON from a paired phone through `/set` goes by
+/// 0.47.0: ON from a paired phone through `/set` goes by
 /// the person's role, like the desktop, the former desktop-only set and the
 /// fence included; OFF is a tap.
 #[test]

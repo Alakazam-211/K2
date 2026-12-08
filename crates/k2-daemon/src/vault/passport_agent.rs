@@ -1,4 +1,4 @@
-//! The passport agent (vault-ssh-passport, Rosson 12-06): one ssh-agent
+//! The passport agent (vault-ssh-passport): one ssh-agent
 //! socket for every agent on this daemon, so an agent uses its own ssh
 //! keys from the vault the way it would use a key file: plain `ssh`,
 //! `scp`, `rsync`, `git` and ProxyJump, in any of its sessions and any of
@@ -14,7 +14,7 @@
 //!     workspace's own keys at their default delivery, and keys granted to
 //!     its workspace or to it ([`k2_vault::LocalVault::agent_identities_at_least`]);
 //!   - a job run lists its own `job:` grants and, too, its workspace's own
-//!     keys and keys granted to its workspace (Rosson 12-06: "no per-job
+//!     keys and keys granted to its workspace ("no per-job
 //!     grant for its own keys"; the per-run socket still has only grants).
 //!   A process that isn't inside any agent's session or run (a person's own
 //!   terminal, a daemonized process that left its session) lists nothing

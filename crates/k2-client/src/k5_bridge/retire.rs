@@ -25,7 +25,7 @@
 //! Anything missing or wrong deletes nothing. The state-5 cleanup (no
 //! secret; K2's app runs it by itself when it finds K2's copies left on a
 //! computer K5 owns) runs checks 2–5, which prove K5 has everything, and
-//! asks nobody (Rosson 12-05: the cleanup is automatic once K5 confirmed
+//! asks nobody (the cleanup is automatic once K5 confirmed
 //! everything arrived, never a second prompt). Each mode prints one JSON
 //! line: names and counts, never values; [`plain_words`] says a refusal
 //! plainly.
@@ -45,7 +45,7 @@ pub const VAULT_MODE_ARG: &str = "--retire-k2-vault-keys";
 /// The app binary's mode.
 pub const APP_MODE_ARG: &str = "--retire-k2-app-items";
 /// The state-5 cleanup: the mode without a secret; checks 2–5 decide, and
-/// nobody is asked (Rosson 12-05). The flag keeps its 0.46.20 spelling.
+/// nobody is asked. The flag keeps its 0.46.20 spelling.
 pub const CONFIRM_HERE_ARG: &str = "--confirm-here";
 
 /// The retire secret's length.
@@ -193,7 +193,7 @@ pub enum Proof<'a> {
     /// The retire secret from stdin (`None` when stdin gave none).
     Secret(Option<&'a [u8; SECRET_LEN]>),
     /// The state-5 cleanup: no secret; the arrival checks (2–5) alone
-    /// decide, with no person step (Rosson 12-05).
+    /// decide, with no person step.
     ArrivalChecked,
 }
 

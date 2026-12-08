@@ -584,7 +584,7 @@ fn sources_approve_and_secret() {
             2,
             1,
         ),
-        // 0.47.0 (Rosson 12-05): a secret-bound approve takes no confirm,
+        // 0.47.0: a secret-bound approve takes no confirm,
         // the role decides: no vault socket needed. Bite: put the
         // source-secret confirm back and this exits 3 after one request.
         case(

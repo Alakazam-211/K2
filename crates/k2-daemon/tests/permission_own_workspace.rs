@@ -1,5 +1,5 @@
-//! An agent's own workspace, the steps a person makes (0.47.0, Rosson
-//! 2026-12-04): with "Permission cards (Beta)" on for the server and the
+//! An agent's own workspace, the steps a person makes
+//! (0.47.0): with "Permission cards (Beta)" on for the server and the
 //! agent, each refusal an agent's passport meets on the TCP port (as the
 //! CLI sends it, `?token=`) ends with the standard Ask line for its card,
 //! for its own workspace only; the printed request raises the card, and

@@ -692,7 +692,7 @@ fn secrets_from_stdin() {
     );
     cancel_refused.stdin = Vec::new();
     // covers: llm tokens auto-next
-    // 0.47.0 (Rosson 12-05): turning auto-next on takes no password, a
+    // 0.47.0: turning auto-next on takes no password, a
     // person's role decides: the vault socket is there and never asked.
     // Bite: put the llm-auto-next confirm back and the vault gets a request.
     let mut on = daemon(

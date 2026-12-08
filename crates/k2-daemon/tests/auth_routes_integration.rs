@@ -479,7 +479,7 @@ async fn users_set_role_is_owner_only() {
         assert_eq!(r.status, 403, "member must NOT set-role; body={}", r.body);
 
         // Admin → 403 for an Owner: making an Owner is the Owner's alone
-        // (can_set_role; since 0.47.0, Rosson 12-05, an Admin makes Members,
+        // (can_set_role; since 0.47.0 an Admin makes Members,
         // Voice & Chat only logins and Admins, never an Owner).
         let r = http(
             d.port,

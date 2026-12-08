@@ -2373,7 +2373,7 @@ pub(crate) fn vault_password_refused() -> VaultError {
     )
 }
 
-/// Confirm methods this caller can use now (0.47.0, Rosson 12-05): the
+/// Confirm methods this caller can use now (0.47.0): the
 /// person's own sign-in password (a login's own; for the owner token, an
 /// owner login's), or this computer's own check where it has one (Touch ID
 /// or the Mac's password, Windows Hello). Never the vault password.
@@ -3337,10 +3337,10 @@ struct ConfirmPasswordBody {
     confirm_token: Option<String>,
 }
 
-/// The one refusal for anyone but an Owner (Rosson 12-05).
+/// The one refusal for anyone but an Owner.
 pub(crate) const ONLY_AN_OWNER: &str = "Only an Owner can set up the vault.";
 
-/// Setting up the vault, or changing its password (0.47.0, Rosson 12-05):
+/// Setting up the vault, or changing its password (0.47.0):
 /// an Owner only, in one form: the new vault password and the Owner's own
 /// sign-in password together, one submit. Never the vault password as the
 /// check.
@@ -3552,7 +3552,7 @@ fn rollback(vault: &LocalVault, c: &VaultCaller, body: &[u8], ingress: &str) -> 
         version: Some(v),
         accept_agent_value: b.accept_agent_value,
     };
-    // 0.47.0 (Rosson 12-05): no confirm; a person (the owner or an Admin,
+    // 0.47.0: no confirm; a person (the owner or an Admin,
     // never a passport) rolls back. The plan is still checked.
     crate::vault_systemd_routes::rollback_binding(vault, c, &plan)?;
     let _ = &b.confirm_token;

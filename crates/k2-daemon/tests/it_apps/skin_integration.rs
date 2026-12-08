@@ -995,7 +995,7 @@ async fn skin_front_door_persists_connect_url_from_tunnel() {
             Some(r#"{"mode":"connect","apply":false}"#),
         );
         // A fresh box: its name under the build's box zone.
-        let skin_url = format!("https://skin.rosson{}", k2_core::hosts::ZONE_SUFFIX);
+        let skin_url = format!("https://skin.rosita{}", k2_core::hosts::ZONE_SUFFIX);
         assert_eq!(set.status, 200, "{}", set.body);
         let v = json(&set.body);
         assert_eq!(v["mode"], "connect");
@@ -1923,8 +1923,8 @@ async fn skin_login_session_cookie_logout_and_host_fold() {
             "POST",
             "/cli/skin/logout",
             Some("{}"),
-            "skin.rosson.k2.dev",
-            &format!("Cookie: k2_skin_session={token}\r\nOrigin: https://skin.rosson.k2.dev"),
+            "skin.rosita.k2.dev",
+            &format!("Cookie: k2_skin_session={token}\r\nOrigin: https://skin.rosita.k2.dev"),
         );
         assert_eq!(logout.status, 200, "{}", logout.body);
         let clear = header_value(&logout.headers, "set-cookie").expect("clear cookie");

@@ -105,7 +105,7 @@ fn s<'a>(v: &'a J, k: &str) -> Option<&'a str> {
 }
 
 fn take_confirm(who: &Who, token: Option<&str>, action: &str, binding: &str) -> R<()> {
-    // 0.47.0 (Rosson 12-05): an App's email on (and the any-address scope)
+    // 0.47.0: an App's email on (and the any-address scope)
     // takes no confirm; the owner in person decides (`owner_in_person`,
     // checked first). A token from an older client is ignored.
     let _ = (who, token, action, binding);

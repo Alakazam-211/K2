@@ -122,13 +122,13 @@ fn the_edge_and_a_box_zone_host_are_https_whatever_the_headers_say() {
         assert!(Facts::new(TUNNEL, lo(), none).secure(&custom), "unsigned tunnel {extra:?}");
         let att = signed("203.0.113.9");
         assert!(Facts::new(TUNNEL, lo(), none).attested(Some(&att)).secure(&custom), "signed tunnel {extra:?}");
-        for host in [format!("rosson.{zone}"), format!("ROSSON.{}:8443", zone.to_ascii_uppercase()), format!("a.b.{zone}."), zone.to_string()] {
+        for host in [format!("rosita.{zone}"), format!("ROSITA.{}:8443", zone.to_ascii_uppercase()), format!("a.b.{zone}."), zone.to_string()] {
             let r = req(&format!("Host: {host}\r\n{extra}"));
             assert!(Facts::new(Ingress::Loopback, lo(), none).secure(&r), "{host} {extra:?}");
             assert!(Facts::new(Ingress::Lan, Some(ip("10.0.0.7")), none).secure(&r), "{host} {extra:?}");
         }
     }
-    for host in [format!("rosson.{zone}.example.com"), format!("x{zone}"), "127.0.0.1:45123".to_string()] {
+    for host in [format!("rosita.{zone}.example.com"), format!("x{zone}"), "127.0.0.1:45123".to_string()] {
         let r = req(&format!("Host: {host}\r\n"));
         assert!(!Facts::new(Ingress::Loopback, lo(), none).secure(&r), "{host}");
     }

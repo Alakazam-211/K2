@@ -250,7 +250,7 @@ pub mod copies {
     pub const LEFT: &str = "left";
 }
 
-/// Rosson 12-05: the cleanup of K2's old copies runs by itself once K5
+/// The cleanup of K2's old copies runs by itself once K5
 /// confirmed everything arrived; when it couldn't, K5 says so plainly.
 /// `None` while nothing needs saying (not tried yet, removed, or kept for
 /// another account).

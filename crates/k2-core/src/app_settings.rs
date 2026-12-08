@@ -313,7 +313,7 @@ where
     })
 }
 
-/// "Show Antigravity limits" starts on (Rosson 2026-12-05, as T3 Code),
+/// "Show Antigravity limits" starts on (as T3 Code),
 /// except on macOS: off there until a signed-in run on a real Mac shows that
 /// agy never asks for the Keychain when K2 starts it.
 pub fn default_antigravity_limits() -> bool {
@@ -543,8 +543,8 @@ pub struct AppSettings {
     /// the daemon runs the person's own `agy usage --json` (agy 1.5.22+) at
     /// most every 15 minutes, as the person, with their own sign-in, and
     /// shows the 5-hour and weekly limits in the usage bar. Never Google's
-    /// endpoints, never agy's token. On by default, as T3 Code does
-    /// (Rosson 2026-12-05), except on macOS ([`default_antigravity_limits`]);
+    /// endpoints, never agy's token. On by default, as T3 Code does,
+    /// except on macOS ([`default_antigravity_limits`]);
     /// the Owner turns it on or off. Air-gap still wins.
     #[serde(default = "default_antigravity_limits")]
     pub usage_antigravity_limits: bool,
@@ -614,7 +614,7 @@ pub struct AppSettings {
     /// instead of the shell script, when this release has the binary and
     /// it is this release's (`k2_client::cli_install`, `crate::cli_stage`).
     /// Owner only. Off by default in brand k2; on by default in brand k5
-    /// (0.47.0, Rosson 12-02: [`K5_CLI_BETA_DEFAULT`], and a file K2 wrote
+    /// (0.47.0: [`K5_CLI_BETA_DEFAULT`], and a file K2 wrote
     /// is moved over once by [`apply_k5_cli_default`]). It changes only
     /// through `/cli/k5-cli`, which re-points the commands at once; a
     /// settings write refuses it. Wire name `k5CliBeta`.
@@ -2010,7 +2010,7 @@ pub enum K5CliDefault {
     Deferred,
 }
 
-/// The 0.47.0 one-time move to "the k5 program by default" (Rosson 12-02)
+/// The 0.47.0 one-time move to "the k5 program by default"
 /// for a settings file that already exists: the one K2 wrote, which the
 /// home move brings along, says `k5CliBeta: false` whether or not anyone
 /// chose it. Called at daemon boot, before the commands are linked.

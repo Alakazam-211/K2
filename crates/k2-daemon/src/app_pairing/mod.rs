@@ -384,11 +384,11 @@ mod tests {
             for h in [format!("shop.app.{z}"), format!("SHOP.APP.{}", z.to_ascii_uppercase()), format!("a.b.app.{z}."), format!("x.app.{z}")] {
                 assert!(under_an_app_edge(&h), "{h}");
             }
-            for h in [format!("app.rosson.{z}"), format!("shop.rosson.{z}"), format!("apps.{z}"), format!("myapp.{z}"), format!("shop.rosson-app.{z}")] {
+            for h in [format!("app.rosita.{z}"), format!("shop.rosita.{z}"), format!("apps.{z}"), format!("myapp.{z}"), format!("shop.rosita-app.{z}")] {
                 assert!(!under_an_app_edge(&h), "{h}");
             }
         }
-        assert!(under_an_app_edge(&format!("rosson.{app}")));
+        assert!(under_an_app_edge(&format!("rosita.{app}")));
         // The bare edge zone itself is an edge name too.
         assert!(under_an_app_edge(app), "{app}");
         for z in k2_core::hosts::BOX_NAME_ZONES {

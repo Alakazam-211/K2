@@ -203,7 +203,7 @@ fn check_dm(ctx: &Ctx) -> Check {
 
 /// The card's confirm, taken for this request and this person.
 fn take_confirm(action: &str, who: &Answerer, token: Option<&str>) -> Result<(std::sync::Arc<k2_vault::LocalVault>, String), Applied> {
-    // 0.47.0 (Rosson 12-05): the Allow click is the decision; the card's
+    // 0.47.0: the Allow click is the decision; the card's
     // role rules decide (a token from an older client is ignored).
     let _ = (action, who, token);
     let vault = crate::vault::get().map_err(|e| Applied::Refused { code: e.code.into(), message: e.hint })?;

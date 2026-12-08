@@ -705,7 +705,7 @@ fn k2_agent_hire_records_the_hirer_and_its_port_grants_rely_on_it() {
     }
 }
 
-/// 0.47.0 (Rosson 12-05), as in 0.46.19: a person's hire turns on the
+/// 0.47.0, as in 0.46.19: a person's hire turns on the
 /// switches the template suggests, each through its own role rule, and
 /// leaves nothing off (no notice, no turn-on request). Bite: put back the
 /// 0.46.20 all-off step → the switches here are off.

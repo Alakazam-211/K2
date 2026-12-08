@@ -39,7 +39,7 @@ pub(crate) static ADMIN_APPROVE: ActionSpec = ActionSpec {
     floor: Floor::Owner,
     direction: Direction::Loosen,
     grant: Grant::OneTime,
-    // 0.47.0: the Owner's Approve click is the decision (Rosson 12-05).
+    // 0.47.0: the Owner's Approve click is the decision.
     proof: Proof::Click,
     // The node admin request itself lives 24 h.
     expiry: Expiry { default_secs: cadmin::REQUEST_TTL_SECS, max_secs: MAX_EXPIRY_SECS },

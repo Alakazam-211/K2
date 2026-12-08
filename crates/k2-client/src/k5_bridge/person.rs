@@ -1,7 +1,7 @@
 //! The person's step for confirming the switch, Restore and Move back, on
 //! every system (the Steward's V3 mark: a way back from every screen where
-//! K2 refuses to start, gated by the person at this computer). Rosson
-//! 12-05: one confirm, and every system offers a password, never only
+//! K2 refuses to start, gated by the person at this computer). One
+//! confirm, and every system offers a password, never only
 //! biometrics, and never the vault password:
 //! - macOS: Touch ID or the login password (LocalAuthentication's
 //!   `deviceOwnerAuthentication`, whose sheet always offers the password);
@@ -14,7 +14,7 @@
 //!   `unix_chkpwd` (PAM's helper for a user checking their own password),
 //!   never stored.
 //!
-//! The cleanup of K2's old copies has no person step (Rosson 12-05): it
+//! The cleanup of K2's old copies has no person step: it
 //! runs by itself once K5's arrival checks pass (`retire`).
 
 /// The daemon binary's person-check mode (Windows).
@@ -52,7 +52,7 @@ pub enum HelloAnswer {
 
 /// The next step on Windows after Hello's answer: approved, the Windows
 /// password prompt, or declined. Hello not set up, or its prompt closed,
-/// goes to the password prompt (Rosson 12-05: Windows Hello OR the
+/// goes to the password prompt (Windows Hello OR the
 /// Windows password), so a person who confirms with Hello sees one prompt
 /// and a person who would rather type the password closes Hello's prompt
 /// and gets the password prompt.

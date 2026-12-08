@@ -283,7 +283,7 @@ fn t36_t43_the_app_mode_refusals() {
     }
 }
 
-/// T43b and Rosson 12-05: the state-5 cleanup has no secret and asks
+/// T43b: the state-5 cleanup has no secret and asks
 /// nobody; the arrival checks alone decide. When K5's arrival isn't
 /// confirmed (a switch still pending, K2's key still opening the vault, no
 /// `stored` import record, no K5 marker) it deletes nothing and says so in
@@ -330,7 +330,7 @@ fn t43b_the_automatic_cleanup_deletes_nothing_until_arrival_is_confirmed() {
     assert_eq!(kc.len(), before, "nothing deleted");
 }
 
-/// Rosson 12-05: the cleanup is automatic, with no person step anywhere
+/// The cleanup is automatic, with no person step anywhere
 /// on its path: not in the retire code, not in K2's daemon's retire mode,
 /// not in K2's app's cleanup or its headless app mode.
 #[test]

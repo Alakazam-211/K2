@@ -231,7 +231,7 @@ fn run(b: &CallBody) -> Result<J, CliResponse> {
     if !plan.view.changed {
         return serde_json::to_value(plan.view).map_err(|e| no(500, "failed", e.to_string(), None));
     }
-    // 0.47.0 (Rosson 12-05): no confirm sheet; the change runs for the
+    // 0.47.0: no confirm sheet; the change runs for the
     // person whose Garden it is (each write counts against the App's rate
     // above). A token from an older client is ignored.
     let _ = (secret_id(&w.garden, &w.placement, &t.service_id, &plan.view.username, &ids), token);

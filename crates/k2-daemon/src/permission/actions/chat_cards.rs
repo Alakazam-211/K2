@@ -267,7 +267,7 @@ fn route_who(who: &Answerer) -> Who {
 /// The card's confirm for this request, as the person who answered: the
 /// method they confirmed with.
 fn take_confirm(action: &str, who: &Answerer, token: Option<&str>) -> Result<(std::sync::Arc<k2_vault::LocalVault>, String), Applied> {
-    // 0.47.0 (Rosson 12-05): the Allow click is the decision (the chat key
+    // 0.47.0: the Allow click is the decision (the chat key
     // and Space governance cards); the route floor and the card's own role
     // rules decide. A token from an older client is ignored.
     let _ = (action, who, token);

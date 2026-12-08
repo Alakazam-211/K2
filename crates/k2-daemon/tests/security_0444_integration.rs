@@ -433,7 +433,7 @@ async fn get_to_every_formerly_get_write_is_405_and_changes_nothing() {
 async fn cookie_only_requests_must_come_from_the_servers_own_origin() {
     let _g = lock();
     with_temp_home(|_| {
-        own_tunnel_label("rosson");
+        own_tunnel_label("rosita");
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let member = provision(d.port, &format!("cm{}", &uuid::Uuid::new_v4().to_string()[..6]), "member");
         let cookie = format!("Cookie: k2_session={member}");
@@ -549,7 +549,7 @@ async fn cookie_only_requests_must_come_from_the_servers_own_origin() {
 async fn cookie_websocket_upgrades_must_come_from_the_servers_own_origin() {
     let _g = lock();
     with_temp_home(|_| {
-        own_tunnel_label("rosson");
+        own_tunnel_label("rosita");
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let member = provision(d.port, &format!("ws{}", &uuid::Uuid::new_v4().to_string()[..6]), "member");
         let cookie = format!("Cookie: k2_session={member}");
@@ -751,7 +751,7 @@ async fn activity_hook_routes_refuse_foreign_origin_cookies() {
 async fn activity_snapshot_get_refuses_foreign_origin_cookies() {
     let _g = lock();
     with_temp_home(|_| {
-        own_tunnel_label("rosson");
+        own_tunnel_label("rosita");
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let member = provision(d.port, &format!("sn{}", &uuid::Uuid::new_v4().to_string()[..6]), "member");
         let cookie = format!("Cookie: k2_session={member}");
@@ -802,7 +802,7 @@ async fn activity_snapshot_get_refuses_foreign_origin_cookies() {
 async fn thread_activity_get_refuses_foreign_origin_cookies() {
     let _g = lock();
     with_temp_home(|home| {
-        own_tunnel_label("rosson");
+        own_tunnel_label("rosita");
         let d = futures_block(test_harness::start(OWNER_TOKEN));
         let member = provision(d.port, &format!("ta{}", &uuid::Uuid::new_v4().to_string()[..6]), "member");
         let cookie = format!("Cookie: k2_session={member}");

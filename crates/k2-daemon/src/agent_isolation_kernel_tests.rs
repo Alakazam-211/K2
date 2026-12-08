@@ -138,7 +138,7 @@ fn login(name: &str, role: k2_core::connect_users::Role) -> Caller {
     Caller::Login { username: name.to_string() }
 }
 
-/// T-S5, 0.47.0 (Rosson 12-05): the owner turns the checks on by role, with
+/// T-S5, 0.47.0: the owner turns the checks on by role, with
 /// no check on this computer (none offered here): enable, then load (scopes
 /// placed); the setting kept; the cost said; audited.
 #[test]

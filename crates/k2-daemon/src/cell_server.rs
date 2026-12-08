@@ -837,7 +837,7 @@ mod unix_impl {
             );
         }
         match path {
-            // An agent's own workspace (Rosson 2026-12-04): pinned to the
+            // An agent's own workspace: pinned to the
             // passport's workspace, another workspace refused with 403
             // (`own_workspace_routes`). Ahead of every other arm.
             p if crate::own_workspace_routes::is_route(p) => {

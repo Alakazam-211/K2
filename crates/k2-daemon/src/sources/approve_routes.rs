@@ -354,7 +354,7 @@ fn vault() -> Result<std::sync::Arc<k2_vault::LocalVault>, SourceErr> {
 
 /// Take a confirm token for `action` bound to `secret_id`.
 fn take_confirm(who: &Who, action: &str, secret_id: &str, token: Option<&str>) -> Result<k2_vault::HumanProof, SourceErr> {
-    // 0.47.0 (Rosson 12-05): binding a secret to a source, one or a batch,
+    // 0.47.0: binding a secret to a source, one or a batch,
     // takes no confirm; a person's role decides (the owner or an Admin;
     // never an agent, which binds only a secret it may already use).
     let _ = (action, secret_id, token);
@@ -1203,7 +1203,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_secret_binds_on_a_persons_approve_with_no_confirm() {
-        // 0.47.0 (Rosson 12-05): a person's role decides (bite: put the
+        // 0.47.0: a person's role decides (bite: put the
         // token check back in `take_confirm` and this answers 403).
         let _e = env();
         let id = insert_source("deploys", "proposed", Some("VERCEL_RO"), false, "admin");

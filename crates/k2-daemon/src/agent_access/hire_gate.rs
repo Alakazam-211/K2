@@ -2,7 +2,7 @@
 //!
 //! 0.46.20 made a person's hire (a template hire, `/cli/agents/hire`, a
 //! `/v1/w` hire, the first-run Kessel setup) leave every switch off and
-//! answer how to turn each on. 0.47.0 goes back to 0.46.19 (Rosson 12-05):
+//! answer how to turn each on. 0.47.0 goes back to 0.46.19:
 //! the hire turns on what the person picked, each switch behind its own
 //! role floor, so a step leaves nothing off and [`with_switches_off`]
 //! answers an empty list (no `notice`, `turnOn` or `turnOnRequest`). The

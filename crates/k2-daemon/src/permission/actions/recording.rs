@@ -205,7 +205,7 @@ fn apply(ctx: &Ctx, who: &Answerer, token: Option<&str>) -> Applied {
             message: "only the server's owner can allow an App to require recording or read transcripts; it stays open for them".into(),
         };
     }
-    // 0.47.0 (Rosson 12-05): the owner's Allow click is the decision; no
+    // 0.47.0: the owner's Allow click is the decision; no
     // confirm (a token from an older client is ignored).
     let _ = token;
     let vault = match crate::vault::get() {

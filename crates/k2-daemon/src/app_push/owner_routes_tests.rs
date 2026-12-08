@@ -133,7 +133,7 @@ fn apns_body(app: &str) -> J {
 
 #[test]
 fn only_the_owner_sets_keys_and_never_an_agent() {
-    // 0.47.0 (Rosson 12-05): the owner's role decides; no confirm. Bite: put
+    // 0.47.0: the owner's role decides; no confirm. Bite: put
     // the token check back in `fresh_confirm` and the owner's set is 403.
     let f = fx("keys");
     let vault = crate::vault::ensure_test_vault();

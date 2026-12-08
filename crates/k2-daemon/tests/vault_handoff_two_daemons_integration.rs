@@ -192,7 +192,7 @@ fn try_http(port: u16, method: &str, path: &str, body: Option<&[u8]>) -> Option<
 }
 
 /// The owner's "Let agents on other servers message agents here" switch on
-/// for `d`. 0.47.0 (Rosson 12-05): the owner turns this server-wide master
+/// for `d`. 0.47.0: the owner turns this server-wide master
 /// on through settings/update by role, with no confirm.
 fn remote_instruct_on(d: &Daemon) {
     let (st, v) = http(d, "POST", "/cli/settings/update", Some(serde_json::json!({ "allowRemoteInstruct": true })));

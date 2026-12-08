@@ -1,4 +1,4 @@
-//! The loosening gate (`presence`) since 0.47.0 (Rosson 12-05): a person's
+//! The loosening gate (`presence`) since 0.47.0: a person's
 //! role decides, not whether they are present. The owner token, an Owner
 //! or Admin login and that login's paired phone turn an agent's switches
 //! on with a click (each door's own floor still applies); an agent's or a

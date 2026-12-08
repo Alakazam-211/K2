@@ -219,7 +219,7 @@ fn an_agent_gets_person_only_and_the_card_line_never_an_install() {
     assert!(t.recording_calls().is_empty() && t.policy_posts().is_empty());
 }
 
-/// 0.47.0 (Rosson 12-05): an Owner or Admin turns the recorder on by role,
+/// 0.47.0: an Owner or Admin turns the recorder on by role,
 /// no confirm; a Member and an agent never.
 #[test]
 fn enable_goes_by_role_with_no_confirm() {

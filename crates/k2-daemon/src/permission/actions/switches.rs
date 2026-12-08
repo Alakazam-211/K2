@@ -654,7 +654,7 @@ pub(crate) static SWITCHES: [Switch; 22] = [
         ),
         writer: Writer::Dns,
     },
-    // 0.47.0 (Rosson 2026-12-04, audit 2c-3): "Let agents on other servers
+    // 0.47.0 (audit 2c-3): "Let agents on other servers
     // message this agent", the one Agent-tab switch that had no card.
     Switch {
         on: on_spec(

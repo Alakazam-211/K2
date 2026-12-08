@@ -132,7 +132,7 @@ async fn the_share_routes_over_http() {
     let r = call(d.port, "POST", "/cli/compute/nodes/share", Some(OWNER), Some(json!({"node": "x", "with": "y"}).to_string().into_bytes())).await;
     assert_eq!(code(&r), "share_off", "{}", r.body);
 
-    // Turning it on is the owner's: 0.47.0 (Rosson 12-05) by role, with no
+    // Turning it on is the owner's: 0.47.0 by role, with no
     // confirm. Bite: put the confirm back and this answers
     // vault_confirm_required.
     let r = call(d.port, "POST", "/cli/compute/share/settings/set", Some(OWNER), Some(json!({"byAssign": true}).to_string().into_bytes())).await;

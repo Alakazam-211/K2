@@ -750,7 +750,7 @@ fn layout_on(name: &'static str, daemon: Vec<Reply>, vault: Vec<Reply>, code: i3
 
 #[test]
 fn layout_on_asks_the_owner_check_over_the_vault_socket() {
-    // 0.47.0 (Rosson 12-05): turning agent scopes on takes no check, the
+    // 0.47.0: turning agent scopes on takes no check, the
     // owner's role decides. An older server that still answers
     // vault_presence_required gets the same request again with no token,
     // and nothing is asked on the vault socket. Bite: put the

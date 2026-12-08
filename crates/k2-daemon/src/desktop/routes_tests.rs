@@ -1251,7 +1251,7 @@ fn call_tok(who: &Who, path: &str, body: Value, token: &str) -> (u16, Value) {
     (code, serde_json::from_str(&r.body).unwrap_or_else(|e| panic!("{path}: body is not JSON ({e}): {}", r.body)))
 }
 
-/// 0.47.0 (Rosson 12-05): the owner token turns Remote desktop on by role,
+/// 0.47.0: the owner token turns Remote desktop on by role,
 /// with no check on this computer (none is asked even where there is none);
 /// the step is in the access log. Off and an Owner login need none either.
 #[test]
@@ -1307,7 +1307,7 @@ fn after_the_update_every_phone_keeps_its_desktop_ticket() {
     assert_eq!(s, 200, "an Admin's phone, no Keep: {v}");
 }
 
-/// 0.47.0 (Rosson 12-05): letting a login watch this computer's screen is a
+/// 0.47.0: letting a login watch this computer's screen is a
 /// person's act by role (the owner token, i.e. the app, or an Owner login),
 /// with no check on this computer; each grant is in the access log. A K2
 /// shell tab's passport and an agent's are refused, and nothing is stored.

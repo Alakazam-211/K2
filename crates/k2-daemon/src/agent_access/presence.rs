@@ -11,7 +11,7 @@
 //!
 //! 0.46.20 asked a person to be present (a confirm, a phone's signed
 //! approval, a desktop-only set, every switch off at hire). 0.47.0 takes
-//! that out (Rosson 12-05: "their role defines their ability to do that,
+//! that out ("their role defines their ability to do that,
 //! not whether or not they are physically present"). A hire or setup step
 //! turns on what the person picked; one request may turn several of one
 //! agent's switches on together (`super::batch`). A confirm token sent by
@@ -244,7 +244,7 @@ pub(crate) fn writer_check(body: &Json) -> Result<(), CliResponse> {
 }
 
 fn gate(cred: &Credential, _act: &Loosening, _proof: Proof<'_>) -> Result<String, CliResponse> {
-    // 0.47.0 (Rosson 12-05): a person's role decides, not whether they are
+    // 0.47.0: a person's role decides, not whether they are
     // present, as in 0.46.19. A signed-in person (the owner token, a login,
     // that login's paired phone) turns an agent's switch on with a click
     // from any client: each door keeps its own role floor (Admin and above,

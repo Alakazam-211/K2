@@ -1115,7 +1115,7 @@ fn person(name: &'static str, args: &[&'static str], daemon: Vec<Reply>, code: i
     c
 }
 
-/// 0.47.0 (Rosson 12-05): a person's step the role decides: the vault
+/// 0.47.0: a person's step the role decides: the vault
 /// socket is there and never asked, nothing typed. Bite: put its confirm
 /// back and the vault socket gets a request.
 fn by_role(name: &'static str, args: &[&'static str], daemon: Vec<Reply>, code: i32) -> VCase {
@@ -2635,7 +2635,7 @@ fn hostchat_owner_sessions_large() {
 
 const HELD_OWNER_SESSION: &str = r#"{"error":{"code":"confirm_required","hint":"in person","details":{"action":"chat-owner-sessions-end","secretId":"own_a"}}}"#;
 
-/// `owner-sessions end` as a person. 0.47.0 (Rosson 12-05): ending takes
+/// `owner-sessions end` as a person. 0.47.0: ending takes
 /// no confirm, the role decides. An older server that still holds it gets
 /// the same body again with no token, and the vault socket is never asked.
 /// Bite: put the chat-owner-sessions-end confirm back and each row asks the

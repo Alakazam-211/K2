@@ -1,7 +1,7 @@
     {
       "name": "firewall",
       "usage": "k2 firewall [status] [--json] | ports | rules | ssh any|allow|port | open | close | guard | upstream",
-      "description": "The ports this server serves publicly, who applies the list, and the App guard. K2 never changes this box's own firewall (nft, ufw): the list takes effect where it is applied (at your provider when K2 applies it, else once you load k2 firewall rules). SSH is always public (narrow it, never close it); a port K2 opened for a feature is read-only here. Reads: owner, Admin, any agent. Changes: the owner, an Admin login or a K2 shell tab; an agent gets owner_only (exit 3) and can't request it, except tightening its own App's guard.",
+      "description": "The ports this server serves publicly, who applies the list, and the App guard. K2 never changes this box's own firewall (nft, ufw): the list takes effect where it is applied (at your provider when K2 applies it, else once you load k2 firewall rules). SSH is always public (narrow it, never close it); a port K2 opened for a feature is read-only here. Reads: owner, Admin, any agent. Changes: the owner or an Admin login; an agent (a K2 shell tab is its workspace's agent here) gets owner_only (exit 3) and can't request it, except tightening its own App's guard.",
       "args": [{"name": "verb", "required": false, "description": "status (default) | ports | rules | ssh | open | close | guard | upstream"}],
       "flags": [
         {"name": "--json", "arg": null, "description": "The daemon's JSON (every verb but rules)."}
@@ -88,7 +88,7 @@
     {
       "name": "front",
       "usage": "k2 front [status|enable|disable|http|passthrough] ...",
-      "description": "K2's front on this box's port 443 (Linux, systemd, k2-root-helper protocol 8; the :80 front needs protocol 12). It reads the name each visitor asked for and passes the connection, still encrypted, to the server for that name: custom App names, K2's own Caddy, hosted mail's web pages, chat and voice calls, and names you pass through to your own web server. Every verb is the owner's (a terminal outside K2), an Admin login's or a K2 shell tab's; an agent may only list the passthrough names, anything else is owner_only (exit 3).",
+      "description": "K2's front on this box's port 443 (Linux, systemd, k2-root-helper protocol 8; the :80 front needs protocol 12). It reads the name each visitor asked for and passes the connection, still encrypted, to the server for that name: custom App names, K2's own Caddy, hosted mail's web pages, chat and voice calls, and names you pass through to your own web server. Every verb is the owner's (a terminal outside K2) or an Admin login's; an agent (a K2 shell tab is its workspace's agent here) may only list the passthrough names, anything else is owner_only (exit 3).",
       "args": [{"name": "verb", "required": false, "description": "status (default) | enable | disable | http | passthrough"}],
       "flags": []
     },

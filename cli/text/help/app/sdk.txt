@@ -32,11 +32,12 @@ Seed carries it, so the App installs offline and a rollback keeps its SDK.
 K2 never runs npm and never uses the network here; it writes only
 vendor/ and package.json inside <app-folder>.
 
-Who: the owner, an Admin, a K2 terminal, the App's agent with "Build and
-run Apps" (folders inside its own workspace).
+Who: the owner, an Admin, the App's agent with "Build and run Apps"
+(folders inside its own workspace); a K2 terminal is that workspace's
+agent.
 
 An agent's <app-folder> must be inside its own workspace folder (the
-owner, an Admin and a K2 terminal may name any folder), on purpose: it is
+owner and an Admin may name any folder), on purpose: it is
 the same rule as k2 app deploy (an agent builds and writes
 only in its own workspace, never in another agent's or the owner's
 folders). A folder elsewhere is refused (folder_outside_workspace), however

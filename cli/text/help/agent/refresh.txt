@@ -25,8 +25,8 @@ FLAGS
   --json                  The daemon's JSON
 
 WHO
-  A person: the owner (the desktop app, or a terminal outside K2), an Admin login,
-  or a person typing in a K2 shell tab, for any workspace.
+  A person: the owner (the desktop app, or a terminal outside K2) or an Admin login,
+  for any workspace. A K2 shell tab is refused: refresh from your own login.
   An agent: its main session, for its own chat, with "Let this agent refresh its
   pinned chat" on. Off, it gets exit 3, and with permission cards on the error ends with
   the line to ask with: k2 permission request chat.refresh … --why "…". Save your

@@ -20,9 +20,9 @@ USAGE
 
 WHO
   Anyone may list. Creating, renaming and filling groups is a person's: the
-  owner (the desktop app, or a terminal outside K2), a person signed in to
-  this server, or a person typing in a K2 shell tab. An agent is refused
-  (exit 3, focus_group_needs_person); with permission cards on, the refusal
+  owner (the desktop app, or a terminal outside K2) or a person signed in to
+  this server. An agent, and a K2 shell tab (its workspace's agent here), is
+  refused (exit 3, focus_group_needs_person); with permission cards on, the refusal
   ends with the card to ask with, for example:
     k2 permission request focus-groups.assign group=<group> target=<workspace> --why "…"
   (focus-groups.create name=<name>, focus-groups.rename group=<group> to=<new-name>).

@@ -38,6 +38,7 @@ your change is in), else only once you apply k2 firewall rules. A
 firewall already on this box (ufw, nft) needs the port opened there too.
 SSH is always public (narrow it, never close it). A port K2 opened for a
 feature (the :443 front, hosted mail, chat and voice) is read-only here: turn
-the feature off to close it. Changes are the owner's, an Admin login's
-or a K2 shell tab's; an agent gets owner_only (exit 3) and can't request
-it. Also: Settings → Network → Custom Domains → Firewall.
+the feature off to close it. Changes are the owner's or an Admin login's;
+an agent gets owner_only (exit 3) and can't request it. A K2 shell tab is
+its workspace's agent here: make changes from your own login. Also:
+Settings → Network → Custom Domains → Firewall.

@@ -116,8 +116,8 @@ Copies on another machine (a folder on ANOTHER disk you mounted: NFS, SMB, sshfs
          backup bundles: each new one is copied there (the newest 7 kept).
          box-backup = this box's own nightly backup (k2-backup) already takes
            /var/lib/sew/backups off the box, so K2 copies nothing. The owner
-           only (owner token, Owner login or a K2 shell tab; never an admin
-           or an agent). The alarm k2_backup_offbox_none clears only while
+           only (owner token or Owner login; never an admin, an agent or a
+           K2 shell tab). The alarm k2_backup_offbox_none clears only while
            K2 sees all three: /etc/k2-backup/paths lists that folder or one
            above it (/, /var, /var/lib, /var/lib/sew; simple globs count),
            /etc/k2-backup/excludes doesn't drop it, and k2-backup.timer is

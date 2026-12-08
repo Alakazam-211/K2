@@ -19,7 +19,11 @@ WHO MAY DO WHAT
   Member login           watch only, and only with the owner's grant
   Voice & Chat only      never
   the owner at this      manage only (every k2 desktop verb), from a plain
-  computer               terminal or a K2 shell tab; never watch it from here
+  computer               terminal or a K2 shell tab the owner opened; never
+                         watch it from here
+  a K2 shell tab         acts with its opener's role: an Admin's or a
+                         Member's tab is that login; a tab open before K2
+                         restarted: open a new one
   agents, App passes,    refused: desktop_people_only (an agent's one
   API keys               verb is k2 desktop env, its own desktop)
   Nobody watches from this same computer, a login included ("You're on

@@ -38,10 +38,11 @@ closed.
   k2 front passthrough rm <host>|'*' [--json]
 
 Who (every verb above): the owner (a terminal outside K2, e.g. over
-SSH), an Admin login, or a person typing in a K2 shell tab. An agent may
-only list the passthrough names (k2 front passthrough); anything else is
-refused (exit 3, owner_only; the error names the command, e.g. "The
-owner runs: k2 front enable [--mail]"): ask the owner to run it.
+SSH) or an Admin login. An agent, and a K2 shell tab (its workspace's
+agent here), may only list the passthrough names (k2 front passthrough);
+anything else is refused (exit 3, owner_only; the error names the
+command, e.g. "The owner runs: k2 front enable [--mail]"): ask the owner
+to run it.
 
 KEEP A WEB SERVER THAT ISN'T K2'S (a system nginx or Caddy on :443)
 status names it, and enable refuses while it holds :443: K2 never takes

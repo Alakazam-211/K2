@@ -303,7 +303,7 @@ fn run(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8], ctx: &RunCtx) -> R
     for w in wants {
         // Another scope's name the caller can't see: one answer whether or
         // not it exists, as fetch, env-file and file give it.
-        refuse_unreachable(vault, c, &w.sel, &w.name, Delivery::Env, Use::Env, &who, Some(consumer.as_str()))?;
+        refuse_unreachable(vault, c, &w.sel, &w.name, Delivery::Env, Use::Env.action(), &who, Some(consumer.as_str()))?;
         if is_sign_in(vault, c, &w.sel) {
             let minted = sign_in_placeholder(vault, c, &w.sel, ctx).map_err(|e| not_found_elsewhere(vault, c, &w.asked, e))?;
             let field = |k: &str| minted[k].as_str().map(str::to_string).ok_or_else(|| VaultError::internal(format!("proxy answer has no {k}")));

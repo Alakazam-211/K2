@@ -143,7 +143,7 @@ fn out_of_reach_error(name: &str, from: String, want: k2_vault::Delivery) -> Vau
     VaultError::forbidden(OUT_OF_REACH, hint)
 }
 
-/// Before any use (fetch, env-file, file, run): a name in another scope
+/// Before any use (fetch, env-file, file, run, proxy-url, get): a name in another scope
 /// the caller can't see is refused with [`out_of_reach_error`] before the
 /// vault is asked for its value, so nothing about the secret (disabled,
 /// expired, the wrong delivery, a one-time code, a host it isn't for) shapes
@@ -158,12 +158,12 @@ pub(crate) fn refuse_unreachable(
     sel: &Selector,
     name: &str,
     want: k2_vault::Delivery,
-    use_: Use<'_>,
+    action: &str,
     who: &k2_vault::Requester,
     consumer: Option<&str>,
 ) -> Result<(), VaultError> {
     let Some(from) = other_scope(c, sel) else { return Ok(()) };
-    if vault.can_reach(sel, &c.actor, use_, who, consumer)? {
+    if vault.can_reach(sel, &c.actor, action, who, consumer)? {
         return Ok(());
     }
     Err(out_of_reach_error(name, from, want))
@@ -311,6 +311,11 @@ fn proxy_url(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result<Va
     }
     let ttl = k2_vault::duration::body_ttl(b.ttl.as_ref(), b.ttl_secs)?;
     let selector = use_selector(vault, c, &sel)?;
+    // A placeholder is a fetch-level use: the card teaches as=fetch.
+    if c.actor.agent().is_some() {
+        let who = c.requester()?;
+        refuse_unreachable(vault, c, &selector, sel.name.as_deref().unwrap_or_default(), k2_vault::Delivery::Fetch, "proxy", &who, None)?;
+    }
     crate::vault::proxy::mint_for_caller(vault, c, &selector, ttl, &crate::vault::proxy::session_counts_as_live)
 }
 
@@ -345,7 +350,7 @@ pub(crate) fn fetch_with(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8], 
     for w in &wanted {
         let sel = use_selector(vault, c, &w.sel)?;
         let wanted_name = w.sel.name.as_deref().unwrap_or_default();
-        refuse_unreachable(vault, c, &sel, wanted_name, k2_vault::Delivery::Fetch, Use::Fetch(&origin), &who, None)?;
+        refuse_unreachable(vault, c, &sel, wanted_name, k2_vault::Delivery::Fetch, Use::Fetch(&origin).action(), &who, None)?;
         let r = vault.resolve(&sel, Use::Fetch(&origin), &who).map_err(|e| out_of_reach(vault, c, &sel, wanted_name, k2_vault::Delivery::Fetch, e))?;
         let (dst, fmt) = r.inject.choose(w.dst.as_deref(), w.fmt.as_deref())?;
         let allowed: Vec<OriginPattern> = k2_vault::hosts::parse_stored(&r.meta.hosts);
@@ -532,7 +537,7 @@ fn env_file(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result<Val
         let mut lines = String::new();
         for n in &b.secrets {
             let sel = use_selector(vault, c, &Sel { name: Some(n.clone()), scope: b.scope.clone(), workspace: b.workspace.clone(), ..Default::default() })?;
-            refuse_unreachable(vault, c, &sel, n, k2_vault::Delivery::Env, Use::Env, &who, None)?;
+            refuse_unreachable(vault, c, &sel, n, k2_vault::Delivery::Env, Use::Env.action(), &who, None)?;
             let r = vault
                 .resolve(&sel, Use::Env, &who)
                 .map_err(|e| out_of_reach(vault, c, &sel, n, k2_vault::Delivery::Env, use_refusal(vault, c, &sel, &who, n, e, k2_vault::Delivery::Env)))?;
@@ -1025,7 +1030,7 @@ fn use_file(vault: &Arc<LocalVault>, c: &VaultCaller, body: &[u8]) -> Result<Val
     };
     with_wait(vault, c, b.wait.as_ref(), b.wait_card.as_deref(), &names, || {
         let sel = use_selector(vault, c, &Sel { name: Some(n.to_string()), scope: b.scope.clone(), workspace: b.workspace.clone(), ..Default::default() })?;
-        refuse_unreachable(vault, c, &sel, n, k2_vault::Delivery::File, Use::File, &who, None)?;
+        refuse_unreachable(vault, c, &sel, n, k2_vault::Delivery::File, Use::File.action(), &who, None)?;
         if vault.meta(&sel, &c.actor).is_ok_and(|m| vault.is_once(&m.id)) {
             return vault.take_once(&sel, &who, &write).map_err(|e| use_refusal(vault, c, &sel, &who, n, e, k2_vault::Delivery::File));
         }

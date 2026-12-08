@@ -783,8 +783,9 @@ fn refused_rows(v: &k2_vault::LocalVault, ws: &Ws, session: &str) -> Vec<(Option
 
 /// A name in another workspace the agent wasn't given answers the same,
 /// byte for byte, whether that secret exists or not, on fetch, env-file,
-/// file and run: the same code, status and words, and the same work (one
-/// refused-use row each time). Its own workspace keeps its own answers.
+/// file, run, proxy-url and get: the same code, status and words, and the
+/// same work (one refused-use row each time). Its own workspace keeps its
+/// own answers.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn another_workspaces_missing_and_hidden_secret_answer_alike_on_every_use() {
     let _db = k2_core::db::scoped_for_test();
@@ -798,6 +799,8 @@ async fn another_workspaces_missing_and_hidden_secret_answer_alike_on_every_use(
     let call = |path: &str, body: &Value| {
         let r = if path == crate::vault_run_routes::RUN {
             crate::vault_run_routes::handle(&v, path, &caller, body.to_string().as_bytes())
+        } else if path == crate::vault_routes::GET {
+            crate::vault_routes::handle_on(&v, path, Ok(caller.clone()), body.to_string().as_bytes(), &HashMap::new(), "test", None)
         } else {
             crate::vault_use_routes::handle(&v, path, &caller, body.to_string().as_bytes(), &HashMap::new(), "test", None)
         };
@@ -808,6 +811,8 @@ async fn another_workspaces_missing_and_hidden_secret_answer_alike_on_every_use(
         (crate::vault_use_routes::ENV_FILE, json!({ "secrets": [name], "scope": "workspace", "workspace": other.handle }), "env"),
         (crate::vault_use_routes::FILE, json!({ "secret": name, "scope": "workspace", "workspace": other.handle }), "file"),
         (crate::vault_run_routes::RUN, json!({ "secrets": [{ "name": name }], "scope": format!("ws:{}", other.handle), "cmd": "x" }), "env"),
+        (crate::vault_use_routes::PROXY_URL, json!({ "secret": name, "scope": "workspace", "workspace": other.handle }), "fetch"),
+        (crate::vault_routes::GET, json!({ "name": name, "scope": "workspace", "workspace": other.handle }), "env"),
     ];
     let missing: Vec<(String, String)> = uses.iter().map(|(p, b, _)| call(p, b)).collect();
     let rows_missing = refused_rows(&v, &ws, &session);

@@ -2701,10 +2701,11 @@ impl LocalVault {
     /// naming another scope). The same work runs either way, with no early
     /// return when there is no row: the row lookup, the grants lookup (on an
     /// id no secret has when there is no row), the policy check, and, when
-    /// the answer is no, one refused-use audit row under `use_`, `who` and
-    /// `consumer` (the secret's id on it when there is one: the owner's
-    /// audit; an agent's audit only shows its own workspace's secrets).
-    pub fn can_reach(&self, sel: &Selector, actor: &Actor, use_: Use<'_>, who: &Requester, consumer: Option<&str>) -> Result<bool> {
+    /// the answer is no, one refused-use audit row under `action` (a
+    /// [`Use::action`] word), `who` and `consumer` (the secret's id on it
+    /// when there is one: the owner's audit; an agent's audit only shows its
+    /// own workspace's secrets).
+    pub fn can_reach(&self, sel: &Selector, actor: &Actor, action: &str, who: &Requester, consumer: Option<&str>) -> Result<bool> {
         let keys = self.keys.read();
         let conn = self.conn.lock();
         let row = match self.find_row(&conn, &keys, sel) {
@@ -2741,7 +2742,7 @@ impl LocalVault {
         drop(keys);
         if !seen {
             let label = who.label();
-            let mut entry = Entry::new(use_.action(), &label, "deny").consumer(consumer.map_or_else(|| label.clone(), str::to_string));
+            let mut entry = Entry::new(action, &label, "deny").consumer(consumer.map_or_else(|| label.clone(), str::to_string));
             if !id.is_empty() {
                 entry = entry.secret(&id, None);
             }

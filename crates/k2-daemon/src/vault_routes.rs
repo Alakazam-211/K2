@@ -744,6 +744,7 @@ pub fn handle_on(
     };
     match r {
         Ok(v) => ok(v),
+        Err(e) if e.code == crate::vault_use_routes::OUT_OF_REACH => crate::vault_use_routes::refuse_out_of_reach(&e),
         Err(e) if NAMED_ROUTES.contains(&path) => refuse(&not_found_elsewhere(vault, &c, &requested_sel(body, params), e)),
         // The vault setup form's lock: how long to wait, in the refusal
         // itself (the same number `setupForm.lockoutSeconds` shows).
@@ -2337,6 +2338,10 @@ fn get_value(vault: &LocalVault, c: &VaultCaller, body: &[u8]) -> Result<Value, 
     let who = c.requester()?;
     // D (2026-10-30): a refusal names the delivery that does work.
     let name = b.name.clone().unwrap_or_default();
+    // Another scope's name it can't reach: the one answer the use routes
+    // give. The card it teaches is for env (none grants api): the way to
+    // use such a secret is run or env-file, never into a transcript.
+    crate::vault_use_routes::refuse_unreachable(vault, c, &sel, &name, Delivery::Env, Use::Api.action(), &who, None)?;
     let r = vault
         .resolve(&sel, Use::Api, &who)
         .map_err(|e| crate::vault_use_routes::use_refusal(vault, c, &sel, &who, &name, e, Delivery::Api))?;

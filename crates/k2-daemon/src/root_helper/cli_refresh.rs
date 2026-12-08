@@ -105,11 +105,16 @@ fn other_owner(version_json: &Value, own: &(String, String, String)) -> Option<S
     let (user, unit, scope) = own;
     let daemons = version_json["daemons"].as_array().filter(|d| !d.is_empty())?;
     if scope != "system" {
-        return Some("a user-scope daemon does not own /usr/local/bin/k2".into());
+        return Some(format!("a user-scope daemon does not own {CLI_PATH}"));
     }
     let first = daemons.iter().find(|d| d["scope"] == "system");
     let mine = first.is_some_and(|d| d["user"] == user.as_str() && d["unit"] == unit.as_str());
-    (!mine).then(|| concat!("another ", product_name!(), " daemon owns /usr/local/bin/k2 (the first system entry in daemon.toml)").into())
+    (!mine).then(|| {
+        format!(
+            "another {} daemon owns {CLI_PATH} (the first system entry in daemon.toml)",
+            product_name!()
+        )
+    })
 }
 
 /// One decision + (at most) one root call.
@@ -577,7 +582,12 @@ mod tests {
             let mut f = fake(stale_root_file("0.40.148"), helper_with(9, true, "0.46.3", two.clone()), Err("must not run".into()));
             f.own = who;
             match refresh_with(&f, &want()) {
-                CliOutcome::NotManaged { reason } => assert!(reason.starts_with(want_reason), "{reason}"),
+                CliOutcome::NotManaged { reason } => {
+                    assert!(reason.starts_with(want_reason), "{reason}");
+                    // The brand's own CLI path (/usr/local/bin/k5 in brand k5).
+                    assert!(reason.contains(&format!(" {CLI_PATH}")), "{reason}");
+                    assert!(CLI_PATH.ends_with(&format!("/{CLI_NAME}")), "{CLI_PATH}");
+                }
                 other => panic!("{want_reason}: {other:?}"),
             }
             assert_eq!(f.calls.get(), 0);

@@ -465,7 +465,7 @@ pub fn cli_refresh(ctx: &Ctx, who: &crate::caller::Caller) -> HResult<serde_json
     cli_refresh_with(ctx, who, &CliNames::compiled())
 }
 
-/// `helper cli-refresh`: a root-owned K2 CLI at `/usr/local/bin/k2` older
+/// `helper cli-refresh`: a root-owned CLI at `/usr/local/bin/<name>` (the brand's command) older
 /// than this helper's copy is replaced (stage + fsync + rename, root:root
 /// 0755). Idempotent: the same or a newer version is left alone (never a
 /// downgrade). Everything that is not plainly ours to replace is `skipped`
@@ -548,7 +548,7 @@ pub(crate) fn cli_refresh_carrying(
             return Ok(cli_skipped("not a regular file", &to))
         }
         Err(e) if e.raw_os_error() == Some(libc::ELOOP) => return Ok(cli_skipped("symlink", &to)),
-        Err(e) => return Err(Fail::io_err("open /usr/local/bin/k2", e)),
+        Err(e) => return Err(Fail::io_err(&format!("open {CLI_DIR}/{}", names.name), e)),
     };
     if ctx.real_owners && st.st_uid != 0 {
         return Ok(cli_skipped("not root-owned", &to));
@@ -564,7 +564,7 @@ pub(crate) fn cli_refresh_carrying(
         use std::io::Read;
         file.take(CLI_HEAD_BYTES as u64)
             .read_to_end(&mut head)
-            .map_err(|e| Fail::io_err("read /usr/local/bin/k2", e))?;
+            .map_err(|e| Fail::io_err(&format!("read {CLI_DIR}/{}", names.name), e))?;
     }
     let Some(from) = cli_version_of(&head).and_then(|v| Semver::parse(&v)) else {
         return Ok(cli_skipped("not the CLI this helper installs", &to));
@@ -575,7 +575,7 @@ pub(crate) fn cli_refresh_carrying(
         // A new inode renamed over the name: a hard link elsewhere to the
         // old file keeps the old bytes (never written through).
         base.write_atomic(name, cli.as_bytes(), 0o755, ctx.root_owner())
-            .map_err(|e| Fail::io_err("write /usr/local/bin/k2", e))?;
+            .map_err(|e| Fail::io_err(&format!("write {CLI_DIR}/{}", names.name), e))?;
         serde_json::json!({"result": "updated", "from": from.to_string(), "to": to.to_string()})
     };
     let aliases = tend_aliases(&base, names);

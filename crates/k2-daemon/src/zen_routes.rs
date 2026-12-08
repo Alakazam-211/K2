@@ -146,7 +146,7 @@ pub const GET_ROUTES: &[&str] = &[
 
 
 /// D1 (0.46.17): the reads a local passport may make, the ones the zen
-/// skill and RULES send agents to. 0.47.1 (C-301, C-302, C-305, C-307):
+/// skill and RULES send agents to. 0.47.2 (C-301, C-302, C-305, C-307):
 /// also `get` and `history` (a named Garden or widget takes its list with
 /// Garden access on), `inspect` (inside its own workspace's folder only),
 /// `sync`, `news`, `templates` and a widget's bundle
@@ -169,7 +169,7 @@ pub const PASSPORT_READS: &[&str] = &[
     "/cli/zen/widgets",
 ];
 
-/// 0.47.1 (C-47, C-306, C-307): writes a local passport makes with no
+/// 0.47.2 (C-47, C-306, C-307): writes a local passport makes with no
 /// Garden named: reloading the files (changes nothing), pausing a runaway
 /// widget (only tightens) and a new theme (with Garden access on, an agent
 /// on at least one Garden's list, as for the computer-wide look).
@@ -1562,7 +1562,7 @@ pub fn handle(
             return r;
         }
     } else if !owner && !garden_owner_login && access_on && is_local_passport(caller) && PASSPORT_PLAIN_WRITES.contains(&path) {
-        // 0.47.1: no Garden named; a new theme is the computer-wide look.
+        // 0.47.2: no Garden named; a new theme is the computer-wide look.
         if let Some(r) = crate::zen_access_routes::plain_write_gate(path, caller, ingress) {
             return r;
         }

@@ -1,4 +1,4 @@
-//! `agent_allow` (0.47.1): every "Let agent" route answers an agent's
+//! `agent_allow` (0.47.2): every "Let agent" route answers an agent's
 //! passport on its own workspace, refuses one naming another (query or
 //! body), and the table stays what the dispatcher and the cell socket read.
 

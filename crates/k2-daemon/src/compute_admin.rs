@@ -140,7 +140,7 @@ pub const POST_ROUTES: &[&str] = &[
 /// Passport-reachable (also in `session_token::is_agent_verb`). approve,
 /// deny, alerts and approval-key are NOT here.
 pub const AGENT_VERBS: &[&str] = &[
-    // 0.47.1 (C-194): the approval key's public half, a read.
+    // 0.47.2 (C-194): the approval key's public half, a read.
     APPROVAL_KEY,
     PROPOSE,
     REQUESTS,
@@ -865,7 +865,7 @@ fn withdraw(who: &Who, body: &[u8]) -> R<Value> {
 }
 
 fn approval_key(who: &Who) -> R<Value> {
-    // 0.47.1 (C-194): the approval key's public half and fingerprint; an
+    // 0.47.2 (C-194): the approval key's public half and fingerprint; an
     // agent reads it too (approving stays the owner's and Admins').
     if who.passport().is_none() {
         crate::compute_routes::need_admin(who)?;

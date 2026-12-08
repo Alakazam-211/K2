@@ -267,7 +267,7 @@ impl Fetcher for Fake {
 #[test]
 fn check_maps_what_the_internet_answers() {
     let f = fx("ochk");
-    // 0.47.1 (C-200): the App's own agent is past the caller check.
+    // 0.47.2 (C-200): the App's own agent is past the caller check.
     set_fetcher_for_tests(Some(Box::new(Fake)));
     let (_, v) = post(CHECK, &agent(&f.ws), json!({"app": f.app}));
     set_fetcher_for_tests(None);
@@ -351,7 +351,7 @@ fn shell_tab_pairing_log_is_refused() {
     assert_eq!(st, 200, "an Admin's login: {v}");
 }
 
-/// The link check is a read-only diagnostic (0.47.1, C-200): the App's own
+/// The link check is a read-only diagnostic (0.47.2, C-200): the App's own
 /// shell tab (its agent) runs it; another workspace never finds the App.
 #[test]
 fn shell_tab_pairing_check_is_the_apps_own() {

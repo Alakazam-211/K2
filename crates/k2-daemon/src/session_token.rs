@@ -854,7 +854,7 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // Mobile dev (prd-mobile-dev-v1 §4, 0.46.6): `k2 sim` on the
         // agent's OWN workspace's device, gated in `sim_routes` by
         // "Allow mobile devices" (0233, default off). Not here (people
-        // only): /cli/sim/hold, /setup, /stream. 0.47.1 (C-132): /licence
+        // only): /cli/sim/hold, /setup, /stream. 0.47.2 (C-132): /licence
         // and /settings for their reads (the settings' POST stays people's).
         "/cli/sim/licence",
         "/cli/sim/settings",
@@ -876,13 +876,13 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // always bypasses; agents need the effective toggle ON). List is
         // free for any authenticated agent principal.
         "/cli/connections",
-        // 0.47.1 (C-31): `k2 workspace list` asks the socket first; the
+        // 0.47.2 (C-31): `k2 workspace list` asks the socket first; the
         // cell serves its own and its connected workspaces (`agent_allow`).
         "/cli/projects/list",
-        // 0.47.1 (C-353): `k2 agent whois` asks the socket first; its own
+        // 0.47.2 (C-353): `k2 agent whois` asks the socket first; its own
         // workspace's processes only (`agent_allow`).
         "/cli/agent-whois",
-        // 0.47.1 (C-155): its own workspace's card answers and switches
+        // 0.47.2 (C-155): its own workspace's card answers and switches
         // (`cards_routes` keeps it there); `pending` stays people's.
         "/cli/cards/answers",
         "/cli/cards/answers/verify",
@@ -893,7 +893,7 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // sender of a delivery to or from its own workspace. Team hire,
         // link, unlink and retire are NOT here (people only).
         "/cli/agents/hire",
-        // 0.47.1: where it hires into (C-26) and its own workspace's hires
+        // 0.47.2: where it hires into (C-26) and its own workspace's hires
         // (C-145, the handler keeps it to them). Their writes stay people's.
         "/cli/agents/hire-root",
         "/cli/agent-instances",
@@ -954,13 +954,13 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // The token one chat runs on and its chip number (read-only; its
         // refresh POST is people-only, refused in the handler).
         "/cli/llm/accounts/for",
-        // 0.47.1 (C-127): where logins live, and the sign-in warnings (an
+        // 0.47.2 (C-127): where logins live, and the sign-in warnings (an
         // agent gets none: they are an owner's). Dismissing stays people's.
         "/cli/llm/accounts/storage",
         "/cli/llm/accounts/warnings",
         // Usage v2 (prd-usage-v2 §1): an agent reads its OWN workspace's
         // tokens and turns, and the limits; the handler forces the
-        // workspace. 0.47.1 (C-25): it starts the limits' re-check too.
+        // workspace. 0.47.2 (C-25): it starts the limits' re-check too.
         "/cli/usage/tokens",
         "/cli/usage/turns",
         "/cli/usage/limits",
@@ -1170,7 +1170,7 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // withdraw own, policy show/set (widening becomes a held request),
         // health, update/rollback. The handler needs the Agent switch
         // "Allow this agent to operate compute nodes". approve, deny and
-        // alerts are NOT here: owner/admin humans only. 0.47.1 (C-194,
+        // alerts are NOT here: owner/admin humans only. 0.47.2 (C-194,
         // C-177): the approval key's public half, the nodes' relay bytes,
         // its own workspace's events and the trusted signers are reads
         // (`k2 compute` asks the socket first).
@@ -1341,7 +1341,7 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         "/cli/compliance/card",
         "/cli/compliance/check",
         "/cli/compliance/evidence",
-        // 0.47.1 (C-257): the views not built yet, `{available: false}`.
+        // 0.47.2 (C-257): the views not built yet, `{available: false}`.
         "/cli/compliance/ledger",
         "/cli/compliance/auditors",
         "/cli/compliance/devices",

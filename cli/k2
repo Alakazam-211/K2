@@ -119146,7 +119146,7 @@ print("Only the person changes these, in Zen. Agents can read them, never set th
 # `k2 zen links [<garden>] [--json]` and `k2 zen links forget <garden>
 # <site>` (0.46.4): the sites a Garden's widgets open in the person's
 # browser without asking (k2.open). Agents read and may forget a site (it
-# only narrows, 0.47.1); adding one is the person's, on K2's own card.
+# only narrows, 0.47.2); adding one is the person's, on K2's own card.
 cmd_zen_links() {
     local as_json=false raw
     local -a pos=()

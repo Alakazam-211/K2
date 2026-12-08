@@ -97,7 +97,7 @@ pub const ROUTES: &[&str] = &[
 /// The POST-only routes (each handler starts `if !is_post { 405 }`).
 pub const POST_ROUTES: &[&str] = &[ROUTE_RUN, ROUTE_SETTINGS, ROUTE_PURGE];
 
-/// The agent verbs: exactly these reads (`ALLOW_EXACT`, cell arms). 0.47.1
+/// The agent verbs: exactly these reads (`ALLOW_EXACT`, cell arms). 0.47.2
 /// (C-257): the three views not built yet answer an agent `{available:
 /// false}` as they answer people. The run log, a run, the settings and a
 /// purge never are.
@@ -1559,7 +1559,7 @@ fn purge_confirm(ctx: &Ctx, viewer: &Viewer, obj: &Map<String, Value>, vault: &k
 // ── not in this version ─────────────────────────────────────────────────
 
 /// `GET /cli/compliance/{ledger,auditors,devices}`: not built yet, so the
-/// same `{available: false}` for every viewer (0.47.1, C-257: an agent too).
+/// same `{available: false}` for every viewer (0.47.2, C-257: an agent too).
 fn not_available(viewer: &Viewer) -> CliResponse {
     match scope_for(viewer) {
         Ok(_) => answer(200, json!({ "available": false })),

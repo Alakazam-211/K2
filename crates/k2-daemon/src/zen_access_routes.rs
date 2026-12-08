@@ -655,7 +655,7 @@ pub(crate) fn widget_read_gate(f: &ZenFiles, widget: &str, caller: &Caller, path
     widget_write(f, widget, caller, path, ingress)
 }
 
-/// 0.47.1 (C-302, C-307): a passport's read that names a Garden (`garden`,
+/// 0.47.2 (C-302, C-307): a passport's read that names a Garden (`garden`,
 /// or a `file` that is a Garden's page) or a widget takes that Garden's or
 /// widget's list, as its writes do (with Garden access on). `inspect` is
 /// kept to the passport's own workspace folder either way.
@@ -681,7 +681,7 @@ pub(crate) fn read_gate(path: &str, params: &HashMap<String, String>, caller: &C
     }
 }
 
-/// 0.47.1: `zen_routes::PASSPORT_PLAIN_WRITES` with Garden access on: a
+/// 0.47.2: `zen_routes::PASSPORT_PLAIN_WRITES` with Garden access on: a
 /// live session; a new theme also needs a place on at least one Garden's
 /// list (the computer-wide look, as `theme set` with no Garden).
 pub(crate) fn plain_write_gate(path: &str, caller: &Caller, ingress: &str) -> Option<CliResponse> {
@@ -717,7 +717,7 @@ fn inspect_jail(params: &HashMap<String, String>, caller: &Caller) -> Option<Cli
     }
 }
 
-/// 0.47.1 (C-216): may workspace `project_id`'s agent read widget
+/// 0.47.2 (C-216): may workspace `project_id`'s agent read widget
 /// `widget`'s records? With Garden access on, when it is on the list of
 /// every Garden that places it (a draft placed nowhere is open); off, any
 /// local agent edits widgets, so yes.
@@ -729,7 +729,7 @@ pub(crate) fn agent_reads_widget(widget: &str, project_id: &str) -> bool {
     placing_gardens(&f, widget.trim()).iter().all(|(id, _)| is_listed(id, project_id))
 }
 
-/// 0.47.1 (C-297): the History a listed passport reads: a Garden's
+/// 0.47.2 (C-297): the History a listed passport reads: a Garden's
 /// (`garden=`) when it is on that Garden's list, a widget's (`widget=`)
 /// when it is on the list of every Garden that places it.
 fn passport_history_ok(path: &str, params: &HashMap<String, String>, caller: &Caller) -> bool {

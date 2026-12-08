@@ -9,7 +9,7 @@
 //! | `/cli/cards/agents[?workspace=]` | GET | same: each agent's two card switches |
 //! | `/cli/cards/pending` | GET | an App user's own pass (`thread:read`), the owner token, Owner/Admin login: the general cards waiting on this caller (`cards.pending`, §10.2) |
 //!
-//! 0.47.1 (C-155): an agent or a shell tab reads its own workspace's
+//! 0.47.2 (C-155): an agent or a shell tab reads its own workspace's
 //! answers and switches (the workspace is its own; naming another is
 //! `own_workspace_only`) and checks the record; its pending list stays
 //! people's.
@@ -35,7 +35,7 @@ pub(crate) const AGENTS: &str = "/cli/cards/agents";
 pub(crate) const PENDING: &str = "/cli/cards/pending";
 
 pub(crate) const ROUTES: &[&str] = &[ANSWERS, VERIFY, AGENTS, PENDING];
-/// 0.47.1 (C-155): the reads an agent makes for its own workspace, on the
+/// 0.47.2 (C-155): the reads an agent makes for its own workspace, on the
 /// cell socket too (`k2 permission answers` asks the socket first).
 pub(crate) const AGENT_ROUTES: &[&str] = &[ANSWERS, VERIFY, AGENTS];
 
@@ -126,7 +126,7 @@ pub(crate) fn handle(path: &str, who: &Who, is_post: bool, params: &HashMap<Stri
     if path == PENDING {
         return pending(who, None);
     }
-    // 0.47.1 (C-155): an agent (or its shell tab) reads its own workspace's
+    // 0.47.2 (C-155): an agent (or its shell tab) reads its own workspace's
     // rows and switches: the workspace is its own, and naming another is
     // refused, never retargeted.
     let own = who.passport().map(|(ws, _)| ws.to_string());

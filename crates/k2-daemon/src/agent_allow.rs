@@ -1,4 +1,4 @@
-//! Routes an agent may use itself (0.47.1): the "Let agent" rows of the
+//! Routes an agent may use itself (0.47.2): the "Let agent" rows of the
 //! "It can't be requested" audit (2026-12-04) whose route answers only the
 //! owner token or a login today, with no rule of its own for an agent.
 //!

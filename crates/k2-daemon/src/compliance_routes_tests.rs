@@ -763,7 +763,7 @@ fn compliance_card_filters_and_not_available_views() {
             let r = get(&ctx, path, viewer, &[]);
             assert_eq!(json_of(&r), json!({ "available": false }), "{path}");
         }
-        // 0.47.1 (C-257): an agent gets the same stub (an agent verb now).
+        // 0.47.2 (C-257): an agent gets the same stub (an agent verb now).
         let r = get(&ctx, path, agent(WS_SALES), &[]);
         assert_eq!((status_of(&r), json_of(&r)), (200, json!({ "available": false })), "{path}");
         assert!(crate::session_token::is_agent_verb(path), "{path}");

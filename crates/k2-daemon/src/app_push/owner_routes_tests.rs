@@ -339,7 +339,7 @@ fn shell_tab_push_send_is_refused() {
     }
 }
 
-/// The key check is a read-only diagnostic (0.47.1, C-200): the owner, and
+/// The key check is a read-only diagnostic (0.47.2, C-200): the owner, and
 /// the App's own agent or its shell tab; another workspace never finds it.
 #[test]
 fn shell_tab_push_check_is_the_apps_own() {

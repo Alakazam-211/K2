@@ -817,7 +817,7 @@ fn people_only_routes_refuse_passports_and_members() {
     assert_eq!(r.status, "403 Forbidden", "only the owner sets the root: {}", r.body);
 }
 
-/// 0.47.1 (C-26, C-145): an agent reads where it hires into and the hires
+/// 0.47.2 (C-26, C-145): an agent reads where it hires into and the hires
 /// its own workspace made; another's is an unknown id; setting the root,
 /// hiring a team and retiring stay people's.
 #[test]

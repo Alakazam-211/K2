@@ -452,7 +452,7 @@ fn notifications_routes_are_the_owners_and_admins() {
     let shell = Who::Shell { project_id: f.ws.clone(), session_id: "s".into() };
     let r = owner_routes::handle(owner_routes::STATUS, Who::Login { username: "m".into(), role: Role::Member }, false, b"", &HashMap::new());
     assert_eq!(status_of(&r), 403, "{}", r.body);
-    // 0.47.1 (C-24): an agent (or its shell tab) reads the setup, without
+    // 0.47.2 (C-24): an agent (or its shell tab) reads the setup, without
     // the owner's own address, and its own Apps' log; the suppressions and
     // every change stay people's.
     {

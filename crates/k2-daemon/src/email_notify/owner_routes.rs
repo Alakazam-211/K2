@@ -353,7 +353,7 @@ fn log(who: &Who, params: &HashMap<String, String>) -> R<J> {
     log_items(params, None)
 }
 
-/// The reads an agent may make (0.47.1, C-24): the setup (without the
+/// The reads an agent may make (0.47.2, C-24): the setup (without the
 /// owner's own address), the senders, the system sender, the relays (never
 /// a password), the agents' notice switches, and the log of its own
 /// workspace's Apps only. The suppressions (people's addresses, box-wide)

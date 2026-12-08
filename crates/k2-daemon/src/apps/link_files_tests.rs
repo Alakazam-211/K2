@@ -156,7 +156,7 @@ fn shipped_paths_are_frozen_and_only_the_apps_agent_with_the_switch_changes_them
     let (st, code) = refused(call(SET, &Who::Owner, set_body(&f.other_app, json!(["/a/*"]), json!([]))));
     assert_eq!((st, code), (409, NEEDS_K2_FRONT));
     assert_eq!(refused(status_of(&Who::Owner, "host")), (400, "not_for_host"));
-    // 0.47.1 (C-200): the App's own agent runs the read-only check too;
+    // 0.47.2 (C-200): the App's own agent runs the read-only check too;
     // another workspace's agent never finds the App.
     set_fetcher_for_tests(Some(Box::new(ServedFetcher(f.app_id.clone()))));
     let r = call(CHECK, &agent(&f.ws), json!({"app": f.app}));
@@ -190,7 +190,7 @@ fn shell_tab_links_set_is_refused() {
     call(SET, &admin, set_body(&f.app, json!(["/a/*"]), json!([]))).expect("an Admin's login sets");
 }
 
-/// The internet check is a read-only diagnostic (0.47.1, C-200): the App's
+/// The internet check is a read-only diagnostic (0.47.2, C-200): the App's
 /// own shell tab (its agent) runs it too (the owner's own run is
 /// `the_owners_check_compares_both_files_on_each_host`).
 #[test]

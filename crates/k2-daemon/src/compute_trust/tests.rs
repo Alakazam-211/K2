@@ -703,7 +703,7 @@ fn signer_pairing_is_a_persons_and_the_sas_stays_here() {
     assert_eq!(fin["signer"], signer.fingerprint());
     let list = get(SIGNERS, &Who::Owner);
     assert_eq!(list["signers"][0]["signerFp"], signer.fingerprint());
-    // 0.47.1 (C-177): an agent reads the same fingerprints; never pairs.
+    // 0.47.2 (C-177): an agent reads the same fingerprints; never pairs.
     assert_eq!(get(SIGNERS, &agent(&ws)), list, "an agent reads the signers");
     assert!(crate::session_token::is_agent_verb(SIGNERS), "the cell socket admits it too");
     assert!(call(SIGNER_FINISH, &Who::Owner, json!({"pairing": pairing, "done": done})).is_err(), "once");

@@ -74,7 +74,7 @@ fn the_record_is_read_by_people_at_admin_only_and_never_written_here() {
     let (st, v) = call(VERIFY, &owner, false, &[]);
     assert_eq!((st, v["kind"].as_str(), v["total"].as_u64()), (200, Some("ok"), Some(4)), "{v}");
 
-    // 0.47.1 (C-155): an agent reads its own workspace's answers only;
+    // 0.47.2 (C-155): an agent reads its own workspace's answers only;
     // naming another workspace is refused. Its pending list stays people's.
     for who in [Who::Agent { project_id: "ws-a".into(), session_id: "s".into() }, Who::Shell { project_id: "ws-a".into(), session_id: "s".into() }] {
         let (st, v) = call(ANSWERS, &who, false, &[]);

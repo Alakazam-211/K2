@@ -195,7 +195,7 @@ fn sim_routes_end_to_end_on_a_fake_lane() {
     assert_eq!(body(&r)["effective"]["maxDevices"], json!(2), "{}", r.body);
     let r = post(SETTINGS, Caller::Owner, json!({ "maxDevices": 0 }));
     assert_eq!(r.status, "400 Bad Request", "{}", r.body);
-    // 0.47.1 (C-132): an agent reads the limits too; it never sets them.
+    // 0.47.2 (C-132): an agent reads the limits too; it never sets them.
     let r = get(SETTINGS, agent(&mine), &[]);
     assert_eq!((r.status, body(&r)["effective"]["maxDevices"].clone()), ("200 OK", json!(2)), "{}", r.body);
     let r = post(SETTINGS, agent(&mine), json!({ "maxDevices": 1 }));

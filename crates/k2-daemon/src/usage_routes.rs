@@ -15,7 +15,7 @@
 //! logins see everything; Members are refused (route floor `admin` plus
 //! this handler). An agent passport (harness session or K2 shell tab, TCP
 //! or the cell socket) reads its **own workspace's** tokens and turns and
-//! the limits, and (0.47.1, C-25) starts their single-flight re-check, which
+//! the limits, and (0.47.2, C-25) starts their single-flight re-check, which
 //! changes nothing a person decides. App passes and API keys are
 //! refused. The TCP dispatcher and the cell socket both build a
 //! [`Who`] and call [`handle`].
@@ -90,7 +90,7 @@ pub fn access(who: &Who, path: &str) -> Result<Scope, CliResponse> {
                     "only the server's owner turns Antigravity usage on or off; an agent asks with a permission card",
                 ));
             }
-            // 0.47.1 (C-25): the limits' re-check is single-flight and
+            // 0.47.2 (C-25): the limits' re-check is single-flight and
             // changes nothing a person decides, so an agent starts it too.
             match project_path(project_id) {
                 Some(p) => Ok(Scope::Workspace(p)),
@@ -460,7 +460,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&own);
     }
 
-    /// 0.47.1 (C-25): an agent starts the limits' re-check for itself; a
+    /// 0.47.2 (C-25): an agent starts the limits' re-check for itself; a
     /// passport whose workspace isn't known is still refused.
     #[test]
     fn an_agent_starts_the_limits_refresh() {

@@ -178,7 +178,7 @@ async fn workspace_routes_refuse_an_agent_passport_for_every_workspace() {
                 }
                 continue;
             }
-            // 0.47.1 (`agent_allow`, C-31): the workspace list answers a
+            // 0.47.2 (`agent_allow`, C-31): the workspace list answers a
             // passport its own and connected workspaces; a `project=`
             // naming another is 403 `own_workspace_only`.
             if route == "/cli/projects/list" {

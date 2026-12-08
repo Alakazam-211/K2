@@ -1167,7 +1167,7 @@ pub fn handle_cli(
                 None => links_for(&HireCaller::Owner, None, params),
             }
         }
-        // 0.47.1 (C-145): an agent reads the hires its own workspace made
+        // 0.47.2 (C-145): an agent reads the hires its own workspace made
         // (`agent:<its workspace id>`), never another's (as `CLI_LINKS`).
         CLI_INSTANCES if who.passport().is_some() => {
             if is_post {
@@ -1605,7 +1605,7 @@ fn queue_hello(path: &str, handle: &str, hello: String, onboard: Option<String>,
 
 fn hire_root(who: &Who, is_post: bool, body: &[u8]) -> CliResponse {
     if !is_post {
-        // 0.47.1 (C-26): an agent may hire (`agents.hire`), so it reads
+        // 0.47.2 (C-26): an agent may hire (`agents.hire`), so it reads
         // where to; a plain path, and no doctor lines about other
         // workspaces (those are an owner's or admin's).
         let stored = {

@@ -320,7 +320,7 @@ fn passports_need_the_operate_switch_and_see_only_their_own() {
         call(PROPOSE, &agent(&f), json!({"node": f.node_name, "verb": "unit.restart", "args": {"unit": "sshd"}})).unwrap_err().1,
         cadmin::codes::BAD_ARGS
     );
-    // Alerts are humans only. 0.47.1 (C-194): the approval key's public
+    // Alerts are humans only. 0.47.2 (C-194): the approval key's public
     // half is a read an agent makes too, the same answer as the owner's.
     assert_eq!(call(NODE_ALERTS, &agent(&f), json!({"to": f.ws})).unwrap_err().0, 403);
     let k = get(APPROVAL_KEY, &Who::Owner, &[]).unwrap();

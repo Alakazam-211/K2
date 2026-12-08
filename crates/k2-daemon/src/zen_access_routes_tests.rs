@@ -606,7 +606,7 @@ fn history_pages_filters_and_answers_only_the_person() {
     assert_eq!(merged, vec![("snapshot", "widget_changed")], "{w}");
     assert!(witems.iter().all(|i| i["widget"] == "board"), "{w}");
     assert_eq!(w["unsigned"], json!([]), "signed by the person: {w}");
-    // 0.47.1 (C-297): an agent on the Garden's list reads its History and
+    // 0.47.2 (C-297): an agent on the Garden's list reads its History and
     // its placed widget's; one off the list still can't. A bad kind is 400.
     for p in [GARDEN_HISTORY_ROUTE, WIDGET_HISTORY_ROUTE] {
         let (s, v) = access(p, false, false, &agent("w-ed"), &[("garden", &e.g1), ("widget", "board")], json!({}));
@@ -990,7 +990,7 @@ fn a_passport_reads_only_the_widgets_its_lists_let_it_write() {
     assert!(names(&v).contains(&"board".to_string()), "the owner's list is whole: {v}");
 }
 
-/// 0.47.1 (C-47, C-301, C-302, C-305, C-306, C-307): an agent's Zen reads
+/// 0.47.2 (C-47, C-301, C-302, C-305, C-306, C-307): an agent's Zen reads
 /// and plain writes. A read that names a Garden takes its list; the sync
 /// state, news, templates and reload are open to any live agent; pausing a
 /// runaway widget only tightens; a new theme needs a place on a list;

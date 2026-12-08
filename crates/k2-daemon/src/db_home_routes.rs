@@ -60,7 +60,7 @@ pub(crate) fn handle_at(
 ) -> CliResponse {
     match path {
         "/cli/db-home" => {
-            // 0.47.1 (C-112): which database file this boot used is a
+            // 0.47.2 (C-112): which database file this boot used is a
             // diagnostic an agent reads too; choosing one stays the owner's.
             if !who.is_admin() && who.passport().is_none() {
                 return err_json(
@@ -258,7 +258,7 @@ mod tests {
         assert_eq!(c["by"], "owner");
     }
 
-    /// 0.47.1 (C-112): an agent (or its shell tab) reads which file this
+    /// 0.47.2 (C-112): an agent (or its shell tab) reads which file this
     /// boot used; a Member still doesn't.
     #[test]
     fn an_agent_reads_the_db_home() {
@@ -282,7 +282,7 @@ mod tests {
         assert_eq!(r.status, "409 Conflict", "{}", r.body);
     }
 
-    /// The status read: Admin and up, and (0.47.1, C-112) an agent; a
+    /// The status read: Admin and up, and (0.47.2, C-112) an agent; a
     /// Member is refused.
     #[test]
     fn status_route_is_admin_and_up() {

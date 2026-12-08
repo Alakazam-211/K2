@@ -254,7 +254,7 @@ fn set_fetcher_for_tests(f: Option<Box<dyn links::Fetcher + Send>>) {
 fn check(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let t = links_target(who, s(&v, "app"))?;
-    // 0.47.1 (C-200): a read-only check; the App's own agent runs it too
+    // 0.47.2 (C-200): a read-only check; the App's own agent runs it too
     // (`links_target` keeps a passport to its own workspace's Apps).
     if !owner_in_person(who) && who.passport().is_none() {
         return Err(no(

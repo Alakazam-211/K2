@@ -1151,7 +1151,7 @@ pub fn handle(
             }
         }
         FOR => crate::llm_account_for::handle_get(params),
-        // 0.47.1 (C-127): where saved logins live is a read for agents too,
+        // 0.47.2 (C-127): where saved logins live is a read for agents too,
         // without the per-login rows (as the list keeps their emails to
         // people); changing it stays a person's.
         STORAGE => {
@@ -1984,7 +1984,7 @@ mod tests {
         let admin = login("llmsto_admin", Role::Admin);
 
         // Who may: Admin and Owner flip it; a Member and a passport can't.
-        // 0.47.1 (C-127): a passport reads it, without the per-login rows.
+        // 0.47.2 (C-127): a passport reads it, without the per-login rows.
         let (st, v) = call(STORAGE_SET, member.clone(), r#"{"storage":"vault"}"#);
         assert_eq!((st.as_str(), &v["error"]["code"]), ("403 Forbidden", &json!("admin_required")), "{v}");
         assert_eq!(v["error"]["hint"], STORAGE_ADMIN_REASON);

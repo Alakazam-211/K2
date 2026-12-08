@@ -348,7 +348,7 @@ async fn shared_and_zen_reads_are_admitted() {
         let r = http(e.port, "GET", route, Some(e.passport.as_str()));
         assert_eq!(r.status, 200, "passport {route}: {}", r.raw);
     }
-    // 0.47.1 (C-301, C-302): the person's sync state, news and pages are
+    // 0.47.2 (C-301, C-302): the person's sync state, news and pages are
     // reads a live passport makes too; History asks for a target.
     for route in ["/cli/zen/sync", "/cli/zen/news", "/cli/zen/get", "/cli/zen/templates"] {
         let r = http(e.port, "GET", route, Some(e.passport.as_str()));
@@ -405,7 +405,7 @@ async fn owner_only_routes_still_refuse_a_passport() {
     let t = k2_core::test_env::TempHome::new();
     let (e, _d) = env(&t).await;
     let own = enc(&e.own);
-    // 0.47.1: `/cli/tunnel/subdomains`, `/cli/companion/projects` and
+    // 0.47.2: `/cli/tunnel/subdomains`, `/cli/companion/projects` and
     // `/cli/projects/list` answer a passport now (`agent_allow`; see
     // `agent_allow_answers_a_passport_on_its_own_workspace_only`).
     for (method, path) in [
@@ -419,12 +419,12 @@ async fn owner_only_routes_still_refuse_a_passport() {
         let r = http(e.port, method, &path, Some(e.passport.as_str()));
         assert_eq!(r.status, 403, "passport {method} {path}: {}", r.raw);
     }
-    // 0.47.1: Zen's History is a passport read now; setup stays the person's.
+    // 0.47.2: Zen's History is a passport read now; setup stays the person's.
     let r = http_body(e.port, "POST", "/cli/zen/setup", Some(e.passport.as_str()), "{}");
     assert_eq!(r.status, 403, "{}", r.raw);
 }
 
-/// 0.47.1 (`agent_allow`): through the real dispatcher, a passport reads
+/// 0.47.2 (`agent_allow`): through the real dispatcher, a passport reads
 /// the "Let agent" routes for its own workspace (the workspace list narrowed
 /// to its own and its connected one), and naming another workspace in the
 /// query or the body is 403 `own_workspace_only`. The owner's writes next

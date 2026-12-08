@@ -266,7 +266,7 @@ pub(crate) fn set_fetcher_for_tests(f: Option<Box<dyn super::links::Fetcher + Se
 fn check(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let t = pairing_target(who, s(&v, "app"))?;
-    // 0.47.1 (C-200): a read-only check; the App's own agent runs it too.
+    // 0.47.2 (C-200): a read-only check; the App's own agent runs it too.
     if !owner_in_person(who) && who.passport().is_none() {
         return Err(no("owner_only", 403, for_caller(who, concat!("checking an App's phone link files fetches them over the internet: the owner runs ", cli_name!(), " app pairing check"))));
     }

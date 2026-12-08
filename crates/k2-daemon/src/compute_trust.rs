@@ -2580,7 +2580,7 @@ fn signer_finish(who: &Who, body: &[u8]) -> R<Value> {
 
 fn signers_show(who: &Who) -> R<Value> {
     need_credential(who)?;
-    // 0.47.1 (C-177): the trusted signers' public fingerprints are a read
+    // 0.47.2 (C-177): the trusted signers' public fingerprints are a read
     // an agent makes too; pairing and removing stay a person's.
     if who.passport().is_none() {
         crate::compute_routes::need_admin(who)?;

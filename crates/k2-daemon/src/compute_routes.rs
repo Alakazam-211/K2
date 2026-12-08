@@ -4332,7 +4332,7 @@ fn retry_one(who: &Who, j: &store::JobRow) -> R<store::JobRow> {
 }
 
 fn usage(who: &Who, params: &HashMap<String, String>) -> R<serde_json::Value> {
-    // 0.47.1 (C-194): the nodes' relay bytes per day name no workspace and
+    // 0.47.2 (C-194): the nodes' relay bytes per day name no workspace and
     // hold no secret, so an agent reads them too.
     if who.passport().is_none() {
         need_admin(who)?;
@@ -4353,7 +4353,7 @@ fn usage(who: &Who, params: &HashMap<String, String>) -> R<serde_json::Value> {
 }
 
 fn events(who: &Who, params: &HashMap<String, String>) -> R<serde_json::Value> {
-    // 0.47.1 (C-194): an agent reads its own workspace's events only.
+    // 0.47.2 (C-194): an agent reads its own workspace's events only.
     let own = who.passport().map(|(ws, _)| ws.to_string());
     if own.is_none() {
         need_admin(who)?;
@@ -4472,7 +4472,7 @@ mod env_retry_tests;
 mod tests {
     use super::*;
 
-    /// 0.47.1 (C-194): an agent reads the nodes' relay bytes, and only its
+    /// 0.47.2 (C-194): an agent reads the nodes' relay bytes, and only its
     /// own workspace's events; a Member still reads neither.
     #[test]
     fn an_agent_reads_usage_and_only_its_own_events() {

@@ -52,7 +52,7 @@
 # lib/editor/ or components/Editor/.
 1578 src/renderer/components/TabBar/TabBar.tsx keep
 1061 src/renderer/components/LiveEditor/mount.ts keep
-1189 src/renderer/components/FileViewerPane/FileViewerPane.tsx keep
+1103 src/renderer/components/FileViewerPane/FileViewerPane.tsx keep
 1078 src/renderer/components/FileViewerPane/CodeEditor.tsx keep
 
 # Held: a lane is still adding to these. Both rules skip them.

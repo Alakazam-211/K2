@@ -3,6 +3,12 @@
 User-facing highlights of recent updates. Developer-facing per-version notes
 live under [`docs/changelog/`](docs/changelog/) (`release-notes-X.Y.Z.md`).
 
+## 0.47.1
+
+### Switching from K2
+- **Switching an existing K2 to K5 works.** In 0.47.0, pressing "Switch from K2" in K5 stopped with "this app's command isn't beside it", and nothing was changed. K5 now finds its own parts, and if something is ever missing it says to get the latest K5 from k5.dev. The release now checks every app it builds for this, so it can't ship again.
+- The same fix lets K5 put its `k5` command on your PATH by itself, recover after an interrupted switch, and tidy K2 away afterwards.
+
 ## 0.47.0 — K5
 
 ### Home

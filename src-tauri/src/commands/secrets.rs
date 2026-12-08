@@ -121,7 +121,11 @@ pub fn k2_account_session_set(refresh_token: String, email: String) -> Result<()
         if !stored {
             return Err(format!("couldn't save the {} sign-in to the Keychain", k2_client::brand::LOGIN_NAME));
         }
-        log_debug!("[secrets] stored K2 Connect account session (K2-only access list)");
+        log_debug!(
+            "[secrets] stored {} account session ({}-only access list)",
+            k2_client::brand::LOGIN_NAME,
+            k2_client::brand::PRODUCT_NAME
+        );
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]
@@ -189,7 +193,7 @@ pub fn k2_account_session_clear() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         k2_client::account_session::clear_account_session();
-        log_debug!("[secrets] cleared K2 Connect account session");
+        log_debug!("[secrets] cleared {} account session", k2_client::brand::LOGIN_NAME);
         Ok(())
     }
     #[cfg(not(target_os = "macos"))]

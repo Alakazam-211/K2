@@ -45,9 +45,9 @@ pub struct LinuxInstall {
 }
 
 /// Why the app can't name its installed programs: an AppImage.
-pub fn appimage_refusal(product: &str) -> String {
+pub fn appimage_refusal(app_name: &str) -> String {
     format!(
-        "{product} is running from its AppImage, which has no fixed place for {product}'s daemon and command. Install {product}'s package (deb, rpm or Arch), then open {product} from there to switch."
+        "{app_name} is running from its AppImage, which has no fixed place for {app_name}'s daemon and command. Install {app_name}'s package (deb, rpm or Arch), then open {app_name} from there to switch."
     )
 }
 
@@ -69,9 +69,9 @@ pub fn is_appimage(exe: &Path, appimage_env: bool) -> bool {
 /// Each must be there: the script must be a K2 shell CLI
 /// ([`crate::cli_install::is_k2_cli_script`]), the daemon a file. An
 /// AppImage ([`is_appimage`]) is refused first.
-pub fn linux_install_for_exe(exe: &Path, product: &str, appimage_env: bool) -> Result<LinuxInstall, String> {
+pub fn linux_install_for_exe(exe: &Path, app_name: &str, appimage_env: bool) -> Result<LinuxInstall, String> {
     if is_appimage(exe, appimage_env) {
-        return Err(appimage_refusal(product));
+        return Err(appimage_refusal(app_name));
     }
     let dir = exe.parent().ok_or_else(|| format!("{} has no folder", exe.display()))?;
     let named = |p: &Path, n: &str| p.file_name().is_some_and(|x| x == n);
@@ -81,19 +81,19 @@ pub fn linux_install_for_exe(exe: &Path, product: &str, appimage_env: bool) -> R
     let mut daemons = vec![dir.join(daemon_name)];
     let mut scripts = Vec::new();
     if let Some(prefix) = dir.parent() {
-        scripts.push(prefix.join("lib").join(product).join(BUNDLE_SCRIPT_PLACE));
+        scripts.push(prefix.join("lib").join(app_name).join(BUNDLE_SCRIPT_PLACE));
     }
     if let Some(prefix) = arch_prefix {
         daemons.push(prefix.join("bin").join(daemon_name));
         scripts.push(prefix.join("bin").join(SCRIPT_FILE));
     }
     let daemon = daemons.into_iter().find(|p| p.is_file()).ok_or_else(|| {
-        format!("{product}'s daemon isn't installed beside {} (install {product}'s daemon package)", exe.display())
+        format!("{app_name}'s daemon isn't installed beside {} (install {app_name}'s daemon package)", exe.display())
     })?;
     let script = scripts
         .into_iter()
         .find(|p| p.as_path() != exe && crate::cli_install::is_k2_cli_script(p))
-        .ok_or_else(|| format!("{product}'s command isn't installed with {} (reinstall {product}'s package)", exe.display()))?;
+        .ok_or_else(|| format!("{app_name}'s command isn't installed with {} (reinstall {app_name}'s package)", exe.display()))?;
     Ok(LinuxInstall { daemon, script })
 }
 

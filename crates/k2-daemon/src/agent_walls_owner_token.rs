@@ -434,18 +434,26 @@ fn peer_agent(fd: std::os::fd::RawFd) -> Found {
 
 // ── sock_diag (Linux) ───────────────────────────────────────────────────
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 /// `SOCK_DIAG_BY_FAMILY`.
 pub(crate) const SOCK_DIAG_BY_FAMILY: u16 = 20;
 /// `INET_DIAG_CGROUP_ID` (Linux 5.7+).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) const INET_DIAG_CGROUP_ID: u16 = 21;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const NLMSG_ERROR: u16 = 2;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const NLM_F_REQUEST: u16 = 1;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const NLMSG_HDR: usize = 16;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const REQ_V2: usize = 56;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 const MSG: usize = 72;
 
 /// Pure: the request for one TCP socket by its exact 4-tuple (`src` is the
 /// socket's own end). IPv4 addresses (and v4-mapped v6) ask `AF_INET`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn diag_request(src: SocketAddr, dst: SocketAddr, seq: u32) -> Vec<u8> {
     let v4 = |a: SocketAddr| match a.ip() {
         std::net::IpAddr::V4(v) => Some(v),
@@ -490,6 +498,7 @@ pub(crate) fn diag_request(src: SocketAddr, dst: SocketAddr, seq: u32) -> Vec<u8
 
 /// Pure: the cgroup id in a reply to [`diag_request`], checking it is the
 /// socket asked for (its ports).
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) fn diag_cgroup_id(reply: &[u8], src_port: u16, dst_port: u16) -> Result<u64, String> {
     let u16_at = |o: usize| reply.get(o..o + 2).map(|b| u16::from_ne_bytes([b[0], b[1]]));
     let u32_at = |o: usize| reply.get(o..o + 4).map(|b| u32::from_ne_bytes([b[0], b[1], b[2], b[3]]));

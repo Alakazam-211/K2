@@ -2758,7 +2758,8 @@ async fn bring_up_tunnel_listeners(state: &DaemonState, port: u16) {
     crate::tunnel_zone_renewer::start();
     if k2_core::airgap::enabled() {
         log_debug!(
-            "[daemon/e2e] air-gap is on (K2_AIRGAP=1) — skipping E2E TLS listener (no cert.k2.dev)"
+            "[daemon/e2e] air-gap is on (K2_AIRGAP=1) — skipping E2E TLS listener (no {})",
+            k2_core::hosts::cert_broker_host()
         );
     } else {
         let bring_up = async move {

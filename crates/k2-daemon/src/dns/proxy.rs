@@ -357,8 +357,9 @@ pub fn map_proxy_response(resp: &DnsHttpResponse) -> (&'static str, String) {
 pub const ZONE_PENDING_NS: &str = "zone_pending_ns";
 
 /// Default teaching text when k2.dev sends `zone_pending_ns` without a hint.
-pub const ZONE_PENDING_NS_HINT: &str = concat!("Pending: this zone's nameservers do not point at \
-k2.dev yet — set them at the registrar. This server re-checks with k2.dev by itself and DNS \
+pub const ZONE_PENDING_NS_HINT: &str = concat!("Pending: this zone's nameservers do not point at ",
+k2_core::box_zone!(), " yet — set them at the registrar. This server re-checks with ",
+k2_core::box_zone!(), " by itself and DNS \
 record writes open once the zone is active (to check now: `", cli_name!(), " domain refresh <apex>`).");
 
 fn parse_error_code(body: &str) -> Option<String> {

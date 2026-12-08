@@ -1061,7 +1061,7 @@ mod tests {
         let resp = handle_record_add(&ws.params);
         assert_eq!(resp.status, "403 Forbidden", "{}", resp.body);
         assert_eq!(code_of(&resp), "zone_pending_ns");
-        assert!(resp.body.contains("re-checks with k2.dev by itself"), "{}", resp.body);
+        assert!(resp.body.contains(concat!("re-checks with ", k2_core::box_zone!(), " by itself")), "{}", resp.body);
         assert!(binding_of(apex).is_pending_ns());
         assert_eq!(
             fake_dns_api_calls(),

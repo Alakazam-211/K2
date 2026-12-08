@@ -679,3 +679,6 @@ fn agent_scopes_sit_at_level_3() {
         assert_eq!(depth + 1, LEVEL, "{k:?}");
     }
 }
+
+#[path = "record_tests.rs"]
+mod record;

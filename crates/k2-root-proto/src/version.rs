@@ -313,6 +313,24 @@
 //!   there and says how to make the folder instead.
 //!   Each gated on its own flag, never the number alone. Never 25 before
 //!   24 ships; never 26 before 25 ships.
+//! - 26 = 0.47.2, the agent walls' record mode (walls plan W-B2).
+//!   Protocol numbers are given in landing order at integration, not
+//!   reserved by lane: the next lane to land (the K5 Compliance ledger
+//!   signer, say) takes the next free number. Two flags, each gated on
+//!   its own and on
+//!   [`AGENT_RECORD_MIN_PROTOCOL`], never the number alone:
+//!   `namespaces.agentscope-record` ([`AGENTSCOPE_RECORD_NAMESPACE`]):
+//!   `agents setup record` (the slices and anchors only: no bus policy, no
+//!   drop-in, no restart) and `recordReady` in `agents layout`.
+//!   `namespaces.agentbadge-record` ([`crate::agent_badge::RECORD_NAMESPACE`]):
+//!   `record` and `sid=<session>` on `agents scope` (an open scope enrolled
+//!   in the kernel checks' record mode: counted, never refused; a fenced
+//!   scope is never record), `agents badge record-on`, the record counters
+//!   and the owner's record off in `agents badge status`, the re-pinned
+//!   `k2b_dev`, `k2b_unix_conn` and `k2b_unix_send` objects, and the
+//!   root-only `k2-root-helper agents-record-off` (real uid 0 only, never a
+//!   catalog verb). A 25 helper refuses every new argv, so the daemon sends
+//!   none of it there.
 //!
 //! The first `k2-root-helper` build ships 3 and 4 together and answers 4.
 //! Protocols are additive: a newer helper serves an older daemon.
@@ -321,7 +339,7 @@ use std::cmp::Ordering;
 use std::fmt;
 
 /// What this build of the helper speaks.
-pub const PROTOCOL: u32 = 25;
+pub const PROTOCOL: u32 = 26;
 
 /// `k2 hostmail upgrade` through the root helper. 4, not 2: the daemon's
 /// table moves from 0.16.20 OR 0.16.10 (pin 0.16.25), so `install-bin`
@@ -431,6 +449,13 @@ pub const LOGIN_MIN_PROTOCOL: u32 = 25;
 /// Gated on this AND `namespaces.x11dir == true`: below it the daemon
 /// says how to make the folder by hand and sends nothing.
 pub const X11_DIR_MIN_PROTOCOL: u32 = 25;
+/// The agent walls' record mode (protocol 26): `agents setup record`,
+/// `recordReady`, and the kernel checks' record mode. Gated on this AND the
+/// flag of the part used ([`AGENTSCOPE_RECORD_NAMESPACE`],
+/// [`crate::agent_badge::RECORD_NAMESPACE`]).
+pub const AGENT_RECORD_MIN_PROTOCOL: u32 = 26;
+/// The flag for `agents setup record` and `recordReady` (protocol 26).
+pub const AGENTSCOPE_RECORD_NAMESPACE: &str = "agentscope-record";
 /// Sew's recorder install (`engine sew recording …`, 0.46.11 K-a). Gated on
 /// this AND `namespaces.sewrecording == true`: a 14 helper refuses the argv.
 pub const SEW_RECORDING_MIN_PROTOCOL: u32 = 15;
@@ -620,7 +645,15 @@ mod tests {
         assert_eq!(HANDOFF_MIN_PROTOCOL, 5);
         assert_eq!(APPS_MIN_PROTOCOL, 6);
         assert_eq!(SEW_MIN_PROTOCOL, 7);
-        assert_eq!(PROTOCOL, 25, "protocol 25 = the first bump after 0.46.20, shared by its lanes, one namespace flag each (exec, login: sudo for agents; x11dir: desktop x11-dir); 24 = 0.46.20's root owner reset (on top of 22 and 23); 23 = the kernel checks (experimental, off by default) in 0.46.20; 22 = fenced sessions' terminal devices in 0.46.20 (the device program on every fenced scope, and agents empty); 21 = the report card's compliance nft-input-policy, on top of 20 in 0.46.19; 20 = the first bump after 0.46.18 (the hosted-claim marker's removal, and the log-only agents nft table); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
+        assert_eq!(PROTOCOL, 26, "protocol 26 = 0.47.2's agent walls record mode (agentscope-record, agentbadge-record); 25 = the first bump after 0.46.20, shared by its lanes, one namespace flag each (exec, login: sudo for agents; x11dir: desktop x11-dir); 24 = 0.46.20's root owner reset (on top of 22 and 23); 23 = the kernel checks (experimental, off by default) in 0.46.20; 22 = fenced sessions' terminal devices in 0.46.20 (the device program on every fenced scope, and agents empty); 21 = the report card's compliance nft-input-policy, on top of 20 in 0.46.19; 20 = the first bump after 0.46.18 (the hosted-claim marker's removal, and the log-only agents nft table); 19 = 0.46.18's (point-in-time restore of a named cluster, and Agent Isolation M2 B4's scopes); 18 = 0.46.17's (archiving on an existing named cluster)");
+        assert_eq!(AGENT_RECORD_MIN_PROTOCOL, 26, "the walls' record mode is protocol 26 (W-B2), never below");
+        assert_eq!(crate::agent_badge::RECORD_MIN_PROTOCOL, AGENT_RECORD_MIN_PROTOCOL);
+        assert!(AGENT_RECORD_MIN_PROTOCOL > OWNER_RESET_MIN_PROTOCOL && AGENT_RECORD_MIN_PROTOCOL <= PROTOCOL);
+        assert_eq!((AGENTSCOPE_RECORD_NAMESPACE, crate::agent_badge::RECORD_NAMESPACE), ("agentscope-record", "agentbadge-record"));
+        assert!(crate::verbs::catalog().iter().any(|v| v.argv() == ["agents", "setup", "record"]), "protocol 26 carries agents setup record");
+        assert!(crate::verbs::catalog().iter().any(|v| v.argv() == ["agents", "badge", "record-on"]), "protocol 26 carries agents badge record-on");
+        assert!(crate::verbs::catalog().iter().any(|v| v.argv().last().is_some_and(|a| a == "record")), "protocol 26 carries record on agents scope");
+        assert!(crate::verbs::catalog().iter().any(|v| v.argv().last().is_some_and(|a| a.starts_with("sid="))), "protocol 26 carries sid= on agents scope");
         assert_eq!(HOSTED_CLAIM_MIN_PROTOCOL, 20, "helper hosted-claim-remove joins the bump after 0.46.18");
         assert!(
             crate::verbs::catalog().iter().any(|v| v.argv() == ["helper", "hosted-claim-remove"]),

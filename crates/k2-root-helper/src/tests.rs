@@ -316,6 +316,20 @@ struct BadgeLog {
     /// `Some(n)`: `ALLOW_SOCK` holds at most n entries (as the kernel's
     /// map: an add past it fails with "full").
     allow_cap: Option<usize>,
+    /// Protocol 26: each entry's flags (the record flag), beside `scope_agent`.
+    scope_flags: std::collections::BTreeMap<u64, u32>,
+    /// Protocol 26: what health reads for the record counters.
+    recorded: [u64; 4],
+    /// Protocol 26: the state file can't be written from the fd 0 stat on
+    /// (a record enrolment reads no own-terminal check).
+    state_breaks_at_fd0: bool,
+    /// Protocol 26: `Some`: `detach_dev` fails with it.
+    detach_fail: Option<String>,
+    /// Protocol 26: the scopes `detach_dev` took k2b_dev off.
+    detached: Vec<u64>,
+    /// Protocol 26: an entry dropped while k2b_dev was still on its scope
+    /// (an entry-less k2b_dev refuses: must never happen).
+    entry_dropped_under_dev: Vec<u64>,
 }
 
 #[derive(Clone)]
@@ -351,6 +365,7 @@ impl crate::agents_badge::Badge for FakeBadge {
         let detached = l.scope_agent.len() as u64;
         l.pinned = false;
         l.scope_agent.clear();
+        l.scope_flags.clear();
         l.allow.clear();
         l.dev_on.clear();
         crate::agents_badge::Unloaded { detached, ..Default::default() }
@@ -371,11 +386,17 @@ impl crate::agents_badge::Badge for FakeBadge {
             misses: l.health_misses.clone().unwrap_or_else(|| l.rec.misses.clone()),
             counters: l.counters,
             scopes: l.scope_agent.keys().copied().collect(),
+            recorded: l.recorded,
         })
     }
-    fn fd0(&self, _: &Ctx, pid: u32) -> Option<crate::agents_badge::Fd0> {
+    fn fd0(&self, ctx: &Ctx, pid: u32) -> Option<crate::agents_badge::Fd0> {
         let mut l = self.0.borrow_mut();
         l.calls.push(format!("stat fd0 {pid}"));
+        if l.state_breaks_at_fd0 {
+            let state = ctx.p(k2_root_proto::agent_badge::STATE_FILE);
+            let _ = std::fs::remove_file(&state);
+            std::fs::create_dir_all(&state).expect("a directory where the state file goes");
+        }
         l.fd0.get(&pid).copied()
     }
     fn host_pts_dev(&self, _: &Ctx) -> Option<u64> {
@@ -387,21 +408,44 @@ impl crate::agents_badge::Badge for FakeBadge {
         let st = l.fstat.or_else(|| l.fd0.get(&pid).copied()).ok_or("no fd 0")?;
         Ok(Box::new(FakeTty(st)))
     }
-    fn enrol(&self, _: &Ctx, _: &crate::fsx::Dir, scope: u64, agent: u32, pty: u32) -> Result<(), String> {
+    fn enrol(&self, _: &Ctx, _: &crate::fsx::Dir, scope: u64, agent: u32, flags: u32, pty: Option<u32>) -> Result<(), String> {
         let mut l = self.0.borrow_mut();
-        l.calls.push(format!("enrol {agent} {pty}"));
+        match (flags, pty) {
+            (0, Some(n)) => l.calls.push(format!("enrol {agent} {n}")),
+            _ => l.calls.push(format!("enrol {agent} flags {flags} pty {pty:?}")),
+        }
         if let Some(e) = l.enrol_fail.clone() {
+            // As the kernel's order: the entry first, the tag, then the attach that failed.
+            l.scope_agent.insert(scope, agent);
+            l.scope_flags.insert(scope, flags);
             return Err(e);
         }
         l.scope_agent.insert(scope, agent);
-        l.tags.insert(pty, agent);
+        l.scope_flags.insert(scope, flags);
+        if let Some(n) = pty {
+            l.tags.insert(n, agent);
+        }
         l.dev_on.insert(scope);
         Ok(())
+    }
+    fn detach_dev(&self, _: &Ctx, cgroup: &crate::fsx::Dir) -> Result<u64, String> {
+        let scope = cgroup.stat_self().map_err(|e| e.to_string())?.st_ino as u64;
+        let mut l = self.0.borrow_mut();
+        l.calls.push("detach dev".into());
+        if let Some(e) = l.detach_fail.clone() {
+            return Err(e);
+        }
+        l.detached.push(scope);
+        Ok(u64::from(l.dev_on.remove(&scope)))
     }
     fn unenrol(&self, _: &Ctx, scope: u64, pty: Option<u32>) {
         let mut l = self.0.borrow_mut();
         l.calls.push(format!("unenrol {pty:?}"));
+        if l.dev_on.contains(&scope) && l.scope_flags.get(&scope).is_some_and(|f| *f != 0) {
+            l.entry_dropped_under_dev.push(scope);
+        }
         l.scope_agent.remove(&scope);
+        l.scope_flags.remove(&scope);
         if let Some(n) = pty {
             l.tags.insert(n, 0);
         }

@@ -22,6 +22,17 @@
 //! while the programs are loaded and healthy. Turning the checks off
 //! (`agents badge disable`) detaches and unpins everything; any failure
 //! does the same. The `badge` flag never refuses a scope.
+//!
+//! Record mode (protocol 26, [`RECORD_NAMESPACE`]): an **open** scope placed
+//! with the `record` flag is enrolled with [`progs::FLAG_RECORD`] in its
+//! `SCOPE_AGENT` entry. For a caller in such a scope the socket programs
+//! and `k2b_dev` never refuse: where an enforcing scope would be refused,
+//! they add one to a per-reason counter ([`Recorded`]) and allow. Fenced
+//! scopes are never enrolled in record mode (root refuses the argv), and
+//! enforcing scopes behave exactly as before. A record enrolment that fails
+//! answers `off: <reason>` for that scope only: it never unloads the checks.
+//! The owner's off for the record default from a root shell is
+//! [`ROOT_RECORD_OFF_ARG`].
 
 pub mod asm;
 pub mod btf;
@@ -35,6 +46,14 @@ pub mod verify;
 pub const MIN_PROTOCOL: u32 = 23;
 /// The `namespaces` flag a protocol-23 helper answers for them.
 pub const NAMESPACE: &str = "agentbadge";
+/// The first protocol with record mode (`record` and `sid=` on `agents
+/// scope`, `agents badge record-on`, [`ROOT_RECORD_OFF_ARG`], the record
+/// counters in status). A 23-25 helper refuses the argv, so the daemon
+/// sends none of it there.
+pub const RECORD_MIN_PROTOCOL: u32 = 26;
+/// The `namespaces` flag a protocol-26 helper answers for record mode
+/// (gated on it AND [`RECORD_MIN_PROTOCOL`], never the number alone).
+pub const RECORD_NAMESPACE: &str = "agentbadge-record";
 /// Placed by our provisioning only (root, 0644, a regular file, in a
 /// root-only directory). No helper verb or installer flag writes it.
 pub const MARKER: &str = "/etc/k2-root-helper/kernel-checks-available";
@@ -55,6 +74,8 @@ pub const SELFTEST_PREFIX: &str = "k2b-selftest-";
 /// The load-time test's two agents (below [`progs::FIRST_AGENT_ID`]).
 pub const SELFTEST_X: u32 = 1;
 pub const SELFTEST_Y: u32 = 2;
+/// The load-time test's record-mode agent (protocol 26).
+pub const SELFTEST_Z: u32 = 3;
 /// How often the daemon asks for `agents badge check`.
 pub const TICK: std::time::Duration = std::time::Duration::from_secs(60);
 /// The largest tag array (pty numbers) the helper makes.
@@ -107,6 +128,15 @@ pub fn sock_key(agent: u32, dev: u32, ino: u64) -> [u8; 16] {
     k
 }
 
+/// A `SCOPE_AGENT` value: agent id (u32), then flags (u32,
+/// [`progs::FLAG_RECORD`]); 8 bytes, as the programs read it.
+pub fn scope_value(agent: u32, flags: u32) -> [u8; 8] {
+    let mut v = [0u8; 8];
+    v[..4].copy_from_slice(&agent.to_le_bytes());
+    v[4..].copy_from_slice(&flags.to_le_bytes());
+    v
+}
+
 /// A session id as the hook socket's file name uses it (`<sid>.sock`).
 pub fn session_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
@@ -139,6 +169,10 @@ pub enum BadgeVerb {
     /// The session ended: drop what `allow` listed for it. Never refused
     /// for the checks' state (nothing listed: nothing to do).
     Release { ws: crate::agent_cgroup::AgentWs, sid: String },
+    /// Protocol 26: clear the owner's off for the record default (written
+    /// by [`ROOT_RECORD_OFF_ARG`] from a root shell). The daemon sends it
+    /// only on the owner's own action; it loads and enrols nothing.
+    RecordOn,
 }
 
 impl BadgeVerb {
@@ -152,6 +186,7 @@ impl BadgeVerb {
             ["check"] => BadgeVerb::Check,
             ["allow", ws, sid] if session_ok(sid) => BadgeVerb::Allow { ws: crate::agent_cgroup::AgentWs::parse(ws)?, sid: sid.to_string() },
             ["release", ws, sid] if session_ok(sid) => BadgeVerb::Release { ws: crate::agent_cgroup::AgentWs::parse(ws)?, sid: sid.to_string() },
+            ["record-on"] => BadgeVerb::RecordOn,
             _ => return None,
         })
     }
@@ -166,6 +201,7 @@ impl BadgeVerb {
             BadgeVerb::Check => vec!["check".into()],
             BadgeVerb::Allow { ws, sid } => vec!["allow".to_string(), ws.as_str().to_string(), sid.clone()],
             BadgeVerb::Release { ws, sid } => vec!["release".to_string(), ws.as_str().to_string(), sid.clone()],
+            BadgeVerb::RecordOn => vec!["record-on".into()],
         }
     }
 
@@ -191,6 +227,7 @@ impl BadgeVerb {
             BadgeVerb::Allow { ws: ws.clone(), sid: "0f0e0d0c-0b0a-4900-8000-000000000001".into() },
             BadgeVerb::Allow { ws: ws.clone(), sid: "s1".into() },
             BadgeVerb::Release { ws, sid: "s1".into() },
+            BadgeVerb::RecordOn,
         ]
     }
 }
@@ -212,6 +249,14 @@ pub fn allow_paths(stdin: &[u8]) -> Result<Vec<String>, String> {
 /// The root-only unload entry (`k2-root-helper badge-unload`): accepted
 /// only from real uid 0, never the daemon's sudo rule. It only unloads.
 pub const ROOT_UNLOAD_ARG: &str = "badge-unload";
+
+/// The root-only off for the record default (`k2-root-helper
+/// agents-record-off`, protocol 26): accepted only from real uid 0, never
+/// the daemon's sudo rule. It records the owner's off ([`Status::owner_record_off`]),
+/// takes every record scope out of the checks (its entry and its `k2b_dev`)
+/// and refuses record enrolments until the owner's `agents badge record-on`.
+/// Enforcing scopes and the checks themselves are left as they are.
+pub const ROOT_RECORD_OFF_ARG: &str = "agents-record-off";
 
 /// Why the checks are not in use, as the helper answers it (`reason`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -391,6 +436,47 @@ pub struct Status {
     /// daemon's default enables only when an answer says false.
     #[serde(default)]
     pub owner_off: bool,
+    /// Protocol 26: would-refusals counted in record scopes since the load
+    /// (numbers only; the load-time test's agents are never counted).
+    #[serde(default)]
+    pub recorded: Recorded,
+    /// Protocol 26: record scopes enrolled now (`enrolled` counts the
+    /// enforcing ones only, as before).
+    #[serde(default)]
+    pub record_enrolled: u64,
+    /// Protocol 26: the owner's off for the record default
+    /// ([`ROOT_RECORD_OFF_ARG`]); cleared only by `record-on`. Always
+    /// written by a helper that records it; an answer without it reads false.
+    #[serde(default)]
+    pub owner_record_off: bool,
+    /// Protocol 26: enrolments given a session id (`sid=`) whose hook socket
+    /// was listed for the scope's agent at its current inode (its own
+    /// connect would go ahead), and those where it wasn't (in an enforcing
+    /// scope the session's first hook call would be refused and counted).
+    /// Reset at an unload.
+    #[serde(default)]
+    pub hook_checks_passed: u64,
+    #[serde(default)]
+    pub hook_checks_missing: u64,
+}
+
+/// Record mode's counters by reason (the walls plan's interface: the
+/// inner keys are snake_case; the camelCase spellings read too).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Recorded {
+    /// `k2b_unix_conn`: a stream connect an enforcing scope would refuse.
+    #[serde(default, alias = "unixConn")]
+    pub unix_conn: u64,
+    /// `k2b_unix_send`: a datagram send an enforcing scope would refuse.
+    #[serde(default, alias = "unixSend")]
+    pub unix_send: u64,
+    /// `k2b_dev`: a pty slave opened by name that its agent didn't make.
+    #[serde(default, alias = "ptyOpen")]
+    pub pty_open: u64,
+    /// `k2b_dev`: another refused terminal device (the terminal majors,
+    /// `/dev/console`, majors 137-143).
+    #[serde(default)]
+    pub dev: u64,
 }
 
 fn is_zero(n: &u64) -> bool {

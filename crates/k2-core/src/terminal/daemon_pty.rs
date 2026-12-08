@@ -1156,7 +1156,7 @@ impl DaemonPtySession {
             let badge = child_env.get(crate::agent_fence::ENV_SPEC).is_some_and(|s| crate::agent_kernel_checks::wants_badge_now(s));
             if let Some(p) = cfg.isolation.as_mut().and_then(|i| i.scope.as_mut()) {
                 p.devices = true;
-                p.badge = badge;
+                p.badge = if badge { crate::agent_scope::BadgeMode::Enforce } else { crate::agent_scope::BadgeMode::Off };
             }
         }
         // Capture spawn-failure diagnostics before `req` takes ownership

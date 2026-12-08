@@ -1053,10 +1053,10 @@ fn populated_reads_only_the_populated_line() {
 fn version_announces_agentttys_at_protocol_22() {
     let t = box_root();
     let v = json_of(&t.call(&["helper", "version"]));
-    assert_eq!(v["protocol"], 25, "25 is the first bump after 0.46.20 (sudo for agents, desktop x11-dir); 24 is 0.46.20's root owner reset; {v}");
+    assert_eq!(v["protocol"], 26, "26 is 0.47.2's agent walls record mode (W-B2); 25 is the first bump after 0.46.20 (sudo for agents, desktop x11-dir); 24 is 0.46.20's root owner reset; {v}");
     assert_eq!(v["namespaces"][k2_root_proto::agent_devices::NAMESPACE], true, "{v}");
     assert_eq!(v["namespaces"]["agentscope"], true, "additive");
-    assert!(crate::BUILD_MARKER.contains(" proto=25 "), "{}", crate::BUILD_MARKER);
+    assert!(crate::BUILD_MARKER.contains(" proto=26 "), "{}", crate::BUILD_MARKER);
 }
 
 #[path = "agents_scope_policy_tests.rs"]

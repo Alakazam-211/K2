@@ -352,6 +352,17 @@ impl Maps {
         Ok((at(progs::COUNT_PAST_END), at(progs::COUNT_DISAGREE), at(progs::COUNT_INBOUND)))
     }
 
+    /// Protocol 26: the record counters (unix connect, unix send, pty open,
+    /// device).
+    pub fn recorded(&self) -> Result<[u64; 4], std::io::Error> {
+        let mut v = [0u8; progs::HEALTH_VALUE_SIZE as usize];
+        if !map_lookup(&self.health, &0u32.to_le_bytes(), &mut v)? {
+            return Err(std::io::Error::other("no counters"));
+        }
+        let at = |o: i16| u64::from_le_bytes(v[o as usize..o as usize + 8].try_into().expect("8"));
+        Ok([at(progs::COUNT_REC_UNIX_CONN), at(progs::COUNT_REC_UNIX_SEND), at(progs::COUNT_REC_PTY_OPEN), at(progs::COUNT_REC_DEV)])
+    }
+
     pub fn set_tag(&self, n: u32, agent: u32) -> Result<(), std::io::Error> {
         map_update(&self.num_tags, &n.to_le_bytes(), &agent.to_le_bytes())
     }
@@ -362,8 +373,14 @@ impl Maps {
         Ok(u32::from_le_bytes(v))
     }
 
+    /// An enforcing scope (flags 0).
     pub fn enrol(&self, scope: u64, agent: u32) -> Result<(), std::io::Error> {
-        map_update(&self.scope_agent, &scope.to_le_bytes(), &agent.to_le_bytes())
+        self.enrol_with(scope, agent, 0)
+    }
+
+    /// `SCOPE_AGENT[scope] = (agent, flags)` (protocol 26: the record flag).
+    pub fn enrol_with(&self, scope: u64, agent: u32, flags: u32) -> Result<(), std::io::Error> {
+        map_update(&self.scope_agent, &scope.to_le_bytes(), &badge::scope_value(agent, flags))
     }
 
     pub fn unenrol(&self, scope: u64) -> Result<(), std::io::Error> {
@@ -496,7 +513,7 @@ struct Building {
 fn create_maps(num_tags: u32) -> Result<Vec<(MapRef, OwnedFd)>, Off> {
     let f = |r: Result<OwnedFd, String>| r.map_err(|e| Off::new(Reason::VerifierRefused, e));
     Ok(vec![
-        (MapRef::ScopeAgent, f(map_create(MAP_TYPE_HASH, 8, 4, badge::SCOPE_AGENT_MAX, F_RDONLY_PROG, "k2b_scope"))?),
+        (MapRef::ScopeAgent, f(map_create(MAP_TYPE_HASH, 8, progs::SCOPE_AGENT_VALUE_SIZE, badge::SCOPE_AGENT_MAX, F_RDONLY_PROG, "k2b_scope"))?),
         (MapRef::NumTags, f(map_create(MAP_TYPE_ARRAY, 4, 4, num_tags, 0, "k2b_tags"))?),
         (MapRef::AllowSock, f(map_create(MAP_TYPE_HASH, 16, 4, badge::ALLOW_SOCK_MAX, F_RDONLY_PROG, "k2b_allow"))?),
         (MapRef::Health, f(map_create(MAP_TYPE_ARRAY, 4, progs::HEALTH_VALUE_SIZE, 1, 0, "k2b_health"))?),
@@ -675,7 +692,11 @@ impl Badge for RealBadge {
 
     fn health(&self, ctx: &Ctx) -> Result<Health, Off> {
         let maps = Maps::open(ctx).map_err(|e| Off::new(Reason::TaggerFault, e))?;
-        let mut h = Health { counters: maps.counters().map_err(|e| Off::new(Reason::TaggerFault, e.to_string()))?, ..Health::default() };
+        let mut h = Health {
+            counters: maps.counters().map_err(|e| Off::new(Reason::TaggerFault, e.to_string()))?,
+            recorded: maps.recorded().map_err(|e| Off::new(Reason::TaggerFault, e.to_string()))?,
+            ..Health::default()
+        };
         for (obj, pin_name) in PIN_LINKS {
             let Ok(link) = obj_get(&pin(ctx, pin_name)) else { continue };
             let (lid, pid) = link_info(&link).map_err(|e| Off::new(Reason::TaggerFault, format!("{obj}: {e}")))?;
@@ -711,13 +732,31 @@ impl Badge for RealBadge {
         Ok(Box::new(Tty(unsafe { OwnedFd::from_raw_fd(fd) })))
     }
 
-    fn enrol(&self, ctx: &Ctx, cgroup: &Dir, scope: u64, agent: u32, pty: u32) -> Result<(), String> {
+    fn enrol(&self, ctx: &Ctx, cgroup: &Dir, scope: u64, agent: u32, flags: u32, pty: Option<u32>) -> Result<(), String> {
         let maps = Maps::open(ctx)?;
         let full = |e: std::io::Error| if matches!(e.raw_os_error(), Some(libc::E2BIG) | Some(libc::ENOMEM)) { format!("scope_agent full: {e}") } else { e.to_string() };
-        maps.enrol(scope, agent).map_err(full)?;
-        maps.set_tag(pty, agent).map_err(|e| format!("the pty's tag: {e}"))?;
+        maps.enrol_with(scope, agent, flags).map_err(full)?;
+        if let Some(n) = pty {
+            maps.set_tag(n, agent).map_err(|e| format!("the pty's tag: {e}"))?;
+        }
         let dev = dev_prog(ctx)?;
         prog_attach(cgroup.raw(), &dev).map_err(|e| format!("attaching k2b_dev: {e}"))
+    }
+
+    fn detach_dev(&self, _ctx: &Ctx, cgroup: &Dir) -> Result<u64, String> {
+        // Unlike the unload's walk, a listing that fails is an error: the
+        // caller drops the scope's entry only once its program is off.
+        let ids = prog_query(cgroup.raw()).map_err(|e| format!("listing the scope's device programs: {e}"))?;
+        let mut n = 0;
+        for id in ids {
+            let Ok(fd) = prog_by_id(id) else { continue };
+            let info = prog_info(&fd, false).map_err(|e| format!("device program {id}: {e}"))?;
+            if info.name == "k2b_dev" {
+                prog_detach(cgroup.raw(), &fd).map_err(|e| format!("detach k2b_dev {id}: {e}"))?;
+                n += 1;
+            }
+        }
+        Ok(n)
     }
 
     fn unenrol(&self, ctx: &Ctx, scope: u64, pty: Option<u32>) {

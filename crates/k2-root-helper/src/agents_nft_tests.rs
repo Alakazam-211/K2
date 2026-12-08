@@ -335,11 +335,11 @@ fn agents_nft_rides_protocol_20_and_its_own_namespace_flag() {
     let o = t.call(&["helper", "version"]);
     ok(&o);
     let v = js(&o);
-    assert_eq!(v["protocol"], 25, "25 is the first bump after 0.46.20 (sudo for agents, desktop x11-dir); 24 is 0.46.20's root owner reset; the agents nft table rides 20, 0.46.19's first bump; 21 (the report card's compliance read) is on top; 22 is 0.46.20's (fenced sessions' terminal devices)");
+    assert_eq!(v["protocol"], 26, "26 is 0.47.2's agent walls record mode (W-B2); 25 is the first bump after 0.46.20 (sudo for agents, desktop x11-dir); 24 is 0.46.20's root owner reset; the agents nft table rides 20, 0.46.19's first bump; 21 (the report card's compliance read) is on top; 22 is 0.46.20's (fenced sessions' terminal devices)");
     assert_eq!(v["namespaces"]["agentnft"], true, "{v}");
     assert_eq!(v["namespaces"]["agentscope"], true, "additive");
     assert_eq!(v["namespaces"]["hostedclaim"], true, "protocol 20 carries the claim marker's removal too: one bump, two flags");
-    assert!(crate::BUILD_MARKER.contains(" proto=25 "), "{}", crate::BUILD_MARKER);
+    assert!(crate::BUILD_MARKER.contains(" proto=26 "), "{}", crate::BUILD_MARKER);
     assert_eq!(rec(), format!("{STATE_DIR}/agents-nft-1001.json"), "the record sits in the helper's state dir, one per daemon user");
 }
 

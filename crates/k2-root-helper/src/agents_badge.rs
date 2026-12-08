@@ -32,6 +32,38 @@
 //!   root shell, not the daemon's sudo rule); only unloads, and records the
 //!   owner's off as `disable` does.
 //!
+//! Record mode (protocol 26, `namespaces.agentbadge-record`):
+//!
+//! - `agents scope … open record [sid=<sid>]` ([`enrol_record`]): the open
+//!   scope is enrolled with the record flag: its id → the agent (flag
+//!   set), its own pty tagged when it has one (a job or service has none),
+//!   `k2b_dev` attached. The programs count, never refuse, for it. A
+//!   failure answers `off: <reason>` for that scope only and never unloads
+//!   the checks; `k2b_dev` is never left on a scope without its entry (it
+//!   is attached after the entry and detached before the entry goes).
+//! - `sid=` on either mode: once enrolled, the session's hook socket
+//!   (`<cells>/<sid>.sock`) must be listed for the agent at its current
+//!   inode; counted in status (`hookChecksPassed`, `hookChecksMissing`)
+//!   and said in the answer (`hook`). Never refuses or unloads.
+//! - `agents badge record-on` (daemon, on the owner's action only): clears
+//!   the owner's record off.
+//! - `k2-root-helper agents-record-off` ([`root_record_off`]): real uid 0
+//!   only. Records the owner's off for the record default, detaches
+//!   `k2b_dev` from every scope in the open slice and drops every record
+//!   entry; record enrolments answer off until `record-on`. Enforcing
+//!   scopes and the checks are untouched.
+//!
+//! The K2 Web fleet procedure for a box where record mode must stop (no
+//! daemon needed, sessions keep running): from a root shell on the box,
+//! `sudo /usr/local/libexec/k2-root-helper agents-record-off`. Its answer
+//! must say `"ok": true`, `"ownerRecordOff": true` and `"recordEnrolled":
+//! 0` (the audit log has the `agents_record_off` line); exit 3 with
+//! `errors` names a scope whose program couldn't be detached (it keeps its
+//! entry; run it again, or `badge-unload` to take the kernel checks off as
+//! a whole). It stays off across restarts and updates until the owner's
+//! own on (`agents badge record-on`, sent by the daemon only on the
+//! owner's action).
+//!
 //! Every badge verb first reconciles: the state off with pins present means
 //! clean up.
 
@@ -93,6 +125,9 @@ pub struct Health {
     pub counters: (u64, u64, u64),
     /// Scope ids in `SCOPE_AGENT`.
     pub scopes: Vec<u64>,
+    /// Protocol 26: the record counters (unix connect, unix send, pty open,
+    /// device), since the load.
+    pub recorded: [u64; 4],
 }
 
 /// One program named `k2b_dev` an unload found attached to a cgroup.
@@ -167,9 +202,13 @@ pub trait Badge {
     fn host_pts_dev(&self, ctx: &Ctx) -> Option<u64>;
     /// Open `/proc/<pid>/fd/0` (`O_RDWR|O_NOCTTY|O_NONBLOCK`).
     fn open_fd0(&self, ctx: &Ctx, pid: u32) -> Result<Box<dyn HeldTty>, String>;
-    /// `SCOPE_AGENT[scope] = agent`, `NUM_TAGS[pty] = agent`, `k2b_dev`
-    /// attached to the scope's cgroup.
-    fn enrol(&self, ctx: &Ctx, cgroup: &Dir, scope: u64, agent: u32, pty: u32) -> Result<(), String>;
+    /// `SCOPE_AGENT[scope] = (agent, flags)`, then `NUM_TAGS[pty] = agent`
+    /// when a pty is given, then `k2b_dev` attached to the scope's cgroup
+    /// (in that order: the program is never on a scope without its entry).
+    fn enrol(&self, ctx: &Ctx, cgroup: &Dir, scope: u64, agent: u32, flags: u32, pty: Option<u32>) -> Result<(), String>;
+    /// Detach every program named `k2b_dev` from this one cgroup (protocol
+    /// 26: before a record scope's entry goes). The number detached.
+    fn detach_dev(&self, ctx: &Ctx, cgroup: &Dir) -> Result<u64, String>;
     /// Remove a scope's entry (and its pty's tag if given). Best effort.
     fn unenrol(&self, ctx: &Ctx, scope: u64, pty: Option<u32>);
     /// Remove then add `ALLOW_SOCK` keys.
@@ -239,6 +278,20 @@ pub struct State {
     /// marker is and the folder fence is on) never enables while it is set.
     #[serde(default)]
     pub owner_off: bool,
+    /// Protocol 26: `<ws>:<scope id>` → cgroup id, for record scopes (their
+    /// entries carry the record flag; `scopes` keeps the enforcing ones).
+    #[serde(default)]
+    pub record_scopes: BTreeMap<String, u64>,
+    /// Protocol 26: the owner's off for the record default
+    /// (`agents-record-off` from a root shell); `record-on` clears it.
+    #[serde(default)]
+    pub owner_record_off: bool,
+    /// Protocol 26: enrolments with a session id whose hook socket was
+    /// listed for the agent at its current inode, and those where it wasn't.
+    #[serde(default)]
+    pub hook_checks_passed: u64,
+    #[serde(default)]
+    pub hook_checks_missing: u64,
 }
 
 fn now() -> u64 {
@@ -356,6 +409,10 @@ pub fn status_of(ctx: &Ctx, s: &State) -> Status {
         outside_copies: s.outside_copies,
         session_checks_passed: s.session_checks_passed,
         owner_off: s.owner_off,
+        record_enrolled: s.record_scopes.len() as u64,
+        owner_record_off: s.owner_record_off,
+        hook_checks_passed: s.hook_checks_passed,
+        hook_checks_missing: s.hook_checks_missing,
         ..Status::default()
     };
     if let (Some(l), true, Ok(h)) = (&s.loaded, loaded, ctx.badge.health(ctx)) {
@@ -363,6 +420,8 @@ pub fn status_of(ctx: &Ctx, s: &State) -> Status {
         st.disagreements = h.counters.1.saturating_sub(l.baseline.1);
         st.inbound = h.counters.2.saturating_sub(l.baseline.2);
         st.recursion_misses = h.misses.values().sum::<u64>().saturating_sub(l.misses.values().sum::<u64>());
+        let [unix_conn, unix_send, pty_open, dev] = h.recorded;
+        st.recorded = k2_root_proto::agent_badge::Recorded { unix_conn, unix_send, pty_open, dev };
     }
     st
 }
@@ -391,6 +450,9 @@ fn unload_as_off(ctx: &Ctx, s: &mut State, why: Option<&Off>) -> Unloaded {
     s.sessions.clear();
     s.session_hooks.clear();
     s.scopes.clear();
+    s.record_scopes.clear();
+    s.hook_checks_passed = 0;
+    s.hook_checks_missing = 0;
     s.unknown_copies = u.unknown;
     s.outside_copies = u.outside;
     s.session_checks_passed = 0;
@@ -443,7 +505,20 @@ pub fn run(ctx: &Ctx, v: &BadgeVerb, stdin: &[u8], who: &Caller) -> HResult<J> {
             allow(ctx, who, s, ws, sid, &paths)
         }
         BadgeVerb::Release { ws, sid } => release(ctx, s, ws, sid),
+        BadgeVerb::RecordOn => record_on(ctx, s),
     }
+}
+
+/// `agents badge record-on` (protocol 26): the owner's own action clears
+/// the owner's record off. Loads and enrols nothing.
+fn record_on(ctx: &Ctx, mut s: State) -> HResult<J> {
+    let was = s.owner_record_off;
+    s.owner_record_off = false;
+    write_state(ctx, &s)?;
+    if was {
+        ctx.audit.line(&json!({ "ns": "agents", "verb": "agents badge record-on", "event": "agents_record_on" }).to_string());
+    }
+    Ok(answer(ctx, &s, json!({ "recordOn": true, "was": if was { "off" } else { "on" } })))
 }
 
 /// A session ended: drop what `allow` listed for it. Never refused for the
@@ -521,6 +596,7 @@ fn load(ctx: &Ctx, mut s: State) -> HResult<J> {
             s.next_agent = badge::progs::FIRST_AGENT_ID;
             s.sessions.clear();
             s.scopes.clear();
+            s.record_scopes.clear();
             s.reason = None;
             s.at = Some(now());
             ctx.audit.line(&json!({ "ns": "agents", "verb": "agents badge load", "event": "kernel_checks_loaded" }).to_string());
@@ -597,6 +673,7 @@ fn check(ctx: &Ctx, mut s: State) -> HResult<J> {
                 }
             }
             s.scopes.retain(|_, (id, _)| live.contains(id));
+            s.record_scopes.retain(|_, id| live.contains(id));
             true
         }
         None => false,
@@ -608,29 +685,32 @@ fn check(ctx: &Ctx, mut s: State) -> HResult<J> {
     Ok(answer(ctx, &s, json!({ "dropped": dropped, "scopesListed": listed, "sessionsDropped": ended })))
 }
 
-/// The cgroup ids (inode numbers) of the scopes under the fenced slice
-/// now; `None` when the listing isn't whole (anything but a missing slice,
-/// an entry that is a file, or a scope that went away meanwhile).
+/// The cgroup ids (inode numbers) of the scopes under the fenced and open
+/// slices now (record scopes live in the open one); `None` when the listing
+/// isn't whole (anything but a missing slice, an entry that is a file, or a
+/// scope that went away meanwhile).
 fn live_scope_ids(ctx: &Ctx) -> Option<std::collections::BTreeSet<u64>> {
     let mut out = std::collections::BTreeSet::new();
-    let slice = format!("{}{}", crate::agents::CGROUP_FS, k2_root_proto::agent_scope::slice_cgroup(Kind::Fenced));
     let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound || e.raw_os_error() == Some(libc::ENOTDIR);
-    let d = match ctx.dir(&slice) {
-        Ok(d) => d,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Some(out),
-        Err(_) => return None,
-    };
-    for name in d.entries().ok()? {
-        match d.sub(&name) {
-            Ok(sub) => match sub.stat_self() {
-                Ok(st) => {
-                    out.insert(st.st_ino as u64);
-                }
+    for kind in [Kind::Fenced, Kind::Open] {
+        let slice = format!("{}{}", crate::agents::CGROUP_FS, k2_root_proto::agent_scope::slice_cgroup(kind));
+        let d = match ctx.dir(&slice) {
+            Ok(d) => d,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
+        };
+        for name in d.entries().ok()? {
+            match d.sub(&name) {
+                Ok(sub) => match sub.stat_self() {
+                    Ok(st) => {
+                        out.insert(st.st_ino as u64);
+                    }
+                    Err(e) if gone(&e) => {}
+                    Err(_) => return None,
+                },
                 Err(e) if gone(&e) => {}
                 Err(_) => return None,
-            },
-            Err(e) if gone(&e) => {}
-            Err(_) => return None,
+            }
         }
     }
     Some(out)
@@ -752,14 +832,74 @@ fn allow(ctx: &Ctx, who: &Caller, mut s: State, ws: &AgentWs, sid: &str, paths: 
     Ok(answer(ctx, &s, json!({ "allow": "listed", "replaced": remove.len() })))
 }
 
-/// `agents scope … fenced devices badge`: enrol the scope, after the
-/// device rule is attached. Never an error for the scope: the answer is
-/// `"added"` or `"off: <reason>"`.
+/// What an enrolment answered: `"added"` or `"off: <reason>"`, and with a
+/// session id, whether its hook socket was listed for the agent (`None`
+/// when not asked or not enrolled).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Enrolled {
+    pub badge: String,
+    pub hook: Option<bool>,
+}
+
+impl Enrolled {
+    fn off(why: impl Into<String>) -> Self {
+        Enrolled { badge: why.into(), hook: None }
+    }
+    /// Into the scope verb's answer: `badge`, and `hook` (`listed` or
+    /// `missing`) when checked.
+    pub fn put(&self, out: &mut J) {
+        out["badge"] = self.badge.clone().into();
+        if let Some(h) = self.hook {
+            out["hook"] = (if h { "listed" } else { "missing" }).into();
+        }
+    }
+}
+
+/// Whose hook socket a session id names: the daemon's user and uid.
+pub struct HookOwner<'a> {
+    pub user: &'a str,
+    pub uid: u32,
+}
+
+/// Protocol 26: the session's hook socket (`<cells>/<sid>.sock`) is listed
+/// for `agent` at its current inode (the session's own connect would go
+/// ahead). Counted in the state either way; never refuses.
+fn hook_check(ctx: &Ctx, s: &mut State, ws: &AgentWs, sid: &str, owner: &HookOwner, agent: u32) -> bool {
+    let listed = (|| {
+        let home = ctx.badge.home_of(owner.user)?;
+        let cells = format!("{}/.k2/run/cells", home.trim_end_matches('/'));
+        let key = socket_key(ctx, &cells, &format!("{sid}.sock"), agent, Some(owner.uid)).ok()?;
+        let keys = s.sessions.get(&format!("{}:{sid}", ws.as_str()))?;
+        Some(keys.iter().any(|h| unhex16(h) == Some(key)))
+    })()
+    .unwrap_or(false);
+    if listed {
+        s.hook_checks_passed += 1;
+    } else {
+        s.hook_checks_missing += 1;
+    }
+    listed
+}
+
+/// `agents scope … fenced devices badge [sid=]`: enrol the scope, after
+/// the device rule is attached. Never an error for the scope: the answer
+/// is `"added"` or `"off: <reason>"`.
 #[allow(clippy::too_many_arguments)]
-pub fn enrol(ctx: &Ctx, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, held: &dyn ProcHandle, start_now: &dyn Fn() -> Option<u64>, cgroup: &Dir) -> String {
+pub fn enrol(
+    ctx: &Ctx,
+    ws: &AgentWs,
+    id: &ScopeId,
+    pid: u32,
+    start: u64,
+    held: &dyn ProcHandle,
+    start_now: &dyn Fn() -> Option<u64>,
+    cgroup: &Dir,
+    sid: Option<&str>,
+    owner: &HookOwner,
+) -> Enrolled {
     let mut s = read_state(ctx);
     reconcile(ctx, &mut s);
-    let off = |why: &str| format!("off: {why}");
+    let off = |why: &str| Enrolled::off(format!("off: {why}"));
     if !s.on {
         return off("the kernel checks are off");
     }
@@ -769,11 +909,11 @@ pub fn enrol(ctx: &Ctx, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, held: 
     let Some(l) = s.loaded.clone() else {
         return off(s.reason.as_deref().and_then(Reason::from_key).map_or("not loaded", |r| r.text()));
     };
-    let fail = |s: &mut State, o: Off| -> String {
+    let fail = |s: &mut State, o: Off| -> Enrolled {
         let text = o.reason.text();
         unload_as_off(ctx, s, Some(&o));
         let _ = write_state(ctx, s);
-        format!("off: {text}")
+        Enrolled::off(format!("off: {text}"))
     };
     match ctx.badge.health(ctx) {
         Ok(h) => {
@@ -809,7 +949,7 @@ pub fn enrol(ctx: &Ctx, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, held: 
     let Ok(scope_st) = cgroup.stat_self() else { return off("the scope's cgroup can't be read") };
     let scope = scope_st.st_ino as u64;
     let agent = agent_of(&mut s, ws.as_str());
-    if let Err(why) = ctx.badge.enrol(ctx, cgroup, scope, agent, minor) {
+    if let Err(why) = ctx.badge.enrol(ctx, cgroup, scope, agent, 0, Some(minor)) {
         ctx.badge.unenrol(ctx, scope, Some(minor));
         let r = if why.contains("full") { Reason::MapFull } else { Reason::AttachFailed };
         return fail(&mut s, Off::new(r, why));
@@ -823,18 +963,107 @@ pub fn enrol(ctx: &Ctx, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, held: 
     }
     s.session_checks_passed += 1;
     s.scopes.insert(format!("{}:{}", ws.as_str(), id.as_str()), (scope, minor));
+    let hook = sid.map(|sid| hook_check(ctx, &mut s, ws, sid, owner, agent));
     if write_state(ctx, &s).is_err() {
         // The program is on the scope now; without a record of it nothing
         // would take it off. Unload everything (the device rule decides).
         return fail(&mut s, Off::new(Reason::Unloaded, "the helper's state can't be written"));
     }
-    "added".into()
+    Enrolled { badge: "added".into(), hook }
+}
+
+/// `agents scope … open record [sid=]` (protocol 26): enrol the open scope
+/// in record mode. Never an error for the scope, and never an unload for a
+/// failure of this scope's own (a health fault found here unloads, as the
+/// next `check` would). Answers `"added"` or `"off: <reason>"`.
+#[allow(clippy::too_many_arguments)]
+pub fn enrol_record(
+    ctx: &Ctx,
+    ws: &AgentWs,
+    id: &ScopeId,
+    pid: u32,
+    start: u64,
+    held: &dyn ProcHandle,
+    start_now: &dyn Fn() -> Option<u64>,
+    cgroup: &Dir,
+    sid: Option<&str>,
+    owner: &HookOwner,
+) -> Enrolled {
+    let mut s = read_state(ctx);
+    reconcile(ctx, &mut s);
+    let off = |why: &str| Enrolled::off(format!("off: {why}"));
+    if s.owner_record_off {
+        return off("the owner turned record mode off");
+    }
+    if !s.on {
+        return off("the kernel checks are off");
+    }
+    if let Err(r) = marker(ctx) {
+        return off(r.text());
+    }
+    let Some(l) = s.loaded.clone() else {
+        return off(s.reason.as_deref().and_then(Reason::from_key).map_or("not loaded", |r| r.text()));
+    };
+    let fault_found = match ctx.badge.health(ctx) {
+        Ok(h) => fault(&l, &h),
+        Err(o) => Some(o),
+    };
+    if let Some(o) = fault_found {
+        let text = o.reason.text();
+        unload_as_off(ctx, &mut s, Some(&o));
+        let _ = write_state(ctx, &s);
+        return off(text);
+    }
+    // The session's own terminal when it has one on the host's devpts
+    // (stat first, then open, then compare; never an open of anything
+    // else). A job or a service has none: enrolled without a tag.
+    let mut pty = None;
+    if let Some(st) = ctx.badge.fd0(ctx, pid) {
+        let (major, minor) = crate::agents_scope::dev_numbers(st.rdev);
+        if st.is_char && major == 136 && ctx.badge.host_pts_dev(ctx) == Some(st.dev) {
+            if let Ok(tty) = ctx.badge.open_fd0(ctx, pid) {
+                let now_st = tty.fstat();
+                if now_st.rdev == st.rdev && now_st.ino == st.ino && now_st.dev == st.dev && now_st.is_char {
+                    pty = Some(minor);
+                }
+            }
+        }
+    }
+    if !held.alive() || start_now() != Some(start) {
+        return off("the process changed");
+    }
+    let Ok(scope_st) = cgroup.stat_self() else { return off("the scope's cgroup can't be read") };
+    let scope = scope_st.st_ino as u64;
+    let agent = agent_of(&mut s, ws.as_str());
+    let flags = badge::progs::FLAG_RECORD as u32;
+    if let Err(why) = ctx.badge.enrol(ctx, cgroup, scope, agent, flags, pty) {
+        // Detach before the entry goes (an entry-less k2b_dev refuses).
+        let detached = ctx.badge.detach_dev(ctx, cgroup);
+        if detached.is_ok() {
+            ctx.badge.unenrol(ctx, scope, pty);
+        }
+        ctx.audit.line(&json!({ "ns": "agents", "verb": "agents scope", "event": "record_enrol_failed", "detail": why, "detached": detached.is_ok() }).to_string());
+        return off(if why.contains("full") { Reason::MapFull.text() } else { Reason::AttachFailed.text() });
+    }
+    s.record_scopes.insert(format!("{}:{}", ws.as_str(), id.as_str()), scope);
+    let hook = sid.map(|sid| hook_check(ctx, &mut s, ws, sid, owner, agent));
+    if write_state(ctx, &s).is_err() {
+        // No record of it, so nothing would take it off later: take it off
+        // now, the program before the entry.
+        if ctx.badge.detach_dev(ctx, cgroup).is_ok() {
+            ctx.badge.unenrol(ctx, scope, pty);
+        }
+        return off("the helper's state can't be written");
+    }
+    Enrolled { badge: "added".into(), hook }
 }
 
 /// `agents stop` / `agents empty`: drop the scope's entry. Best effort.
 pub fn forget_scope(ctx: &Ctx, ws: &AgentWs, id: &ScopeId) {
     let mut s = read_state(ctx);
-    if let Some((scope, _)) = s.scopes.remove(&format!("{}:{}", ws.as_str(), id.as_str())) {
+    let key = format!("{}:{}", ws.as_str(), id.as_str());
+    let scope = s.scopes.remove(&key).map(|(scope, _)| scope).or_else(|| s.record_scopes.remove(&key));
+    if let Some(scope) = scope {
         if s.loaded.is_some() {
             ctx.badge.unenrol(ctx, scope, None);
         }
@@ -868,6 +1097,84 @@ pub fn root_unload(ctx: &Ctx) -> crate::Outcome {
     let written = write_state(ctx, &s);
     let j = json!({ "ok": written.is_ok(), "lock": if lock.is_ok() { "held" } else { "busy" }, "detached": u.detached, "unknownCopies": u.unknown, "outsideCopies": u.outside, "copies": u.copies, "left": u.left, "errors": u.errors });
     crate::Outcome { code: if written.is_ok() { 0 } else { k2_root_proto::verbs::exit::IO }, stdout: format!("{j}\n").into_bytes(), stderr: String::new() }
+}
+
+/// `k2-root-helper agents-record-off` (protocol 26): from real uid 0 only
+/// (as [`root_unload`]). Records the owner's off for the record default,
+/// then takes every scope in the open slice out of the checks: `k2b_dev`
+/// detached from each (whatever the record says), then every record entry
+/// dropped. Enforcing scopes, the programs and the owner's on for the
+/// checks are left as they are. It has no load or enrol path.
+pub fn root_record_off(ctx: &Ctx) -> crate::Outcome {
+    let who = crate::caller::identify(ctx, false);
+    if ctx.euid != 0 || who.uid != Some(ctx.root_uid) {
+        return crate::Outcome { code: k2_root_proto::verbs::exit::STATE, stdout: Vec::new(), stderr: "agents-record-off: run it from a root shell".into() };
+    }
+    let lock = crate::take_lock(ctx, "agents");
+    let (written, mut j) = record_off_now(ctx);
+    j["lock"] = (if lock.is_ok() { "held" } else { "busy" }).into();
+    let clean = j["errors"].as_array().is_some_and(Vec::is_empty);
+    let code = if !written { k2_root_proto::verbs::exit::IO } else if clean { 0 } else { k2_root_proto::verbs::exit::STATE };
+    crate::Outcome { code, stdout: format!("{j}\n").into_bytes(), stderr: String::new() }
+}
+
+/// [`root_record_off`]'s work, after its root check and under its lock (the
+/// root rows call it directly): `(state written, the answer)`.
+pub fn record_off_now(ctx: &Ctx) -> (bool, J) {
+    let mut s = read_state(ctx);
+    s.owner_record_off = true;
+    let mut detached = 0u64;
+    let mut errors: Vec<String> = Vec::new();
+    let pinned = ctx.badge.pinned(ctx);
+    let slice = format!("{}{}", crate::agents::CGROUP_FS, k2_root_proto::agent_scope::slice_cgroup(Kind::Open));
+    let mut all_detached = true;
+    if pinned {
+        match ctx.dir(&slice) {
+            Ok(d) => {
+                for name in d.entries().unwrap_or_default() {
+                    // Folders only (opened without following a link); the
+                    // slice's own files fail to open as one and are skipped.
+                    let Ok(sub) = d.sub(&name) else { continue };
+                    match ctx.badge.detach_dev(ctx, &sub) {
+                        Ok(n) => detached += n,
+                        Err(e) => {
+                            all_detached = false;
+                            errors.push(format!("{}: {e}", name.to_string_lossy()));
+                        }
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => {
+                all_detached = false;
+                errors.push(format!("the open slice: {e}"));
+            }
+        }
+    }
+    // The entries go only once their programs are off (an entry-less
+    // k2b_dev refuses); one that couldn't be detached keeps its entry.
+    let mut dropped = 0u64;
+    if all_detached {
+        for (_, scope) in std::mem::take(&mut s.record_scopes) {
+            if pinned {
+                ctx.badge.unenrol(ctx, scope, None);
+            }
+            dropped += 1;
+        }
+    }
+    let written = write_state(ctx, &s);
+    let line = json!({ "ns": "agents", "verb": "agents-record-off", "event": "agents_record_off", "detached": detached, "dropped": dropped, "errors": errors.len() });
+    ctx.audit.line(&line.to_string());
+    let st = status_of(ctx, &s);
+    let j = json!({
+        "ok": written.is_ok() && errors.is_empty(),
+        "ownerRecordOff": st.owner_record_off,
+        "recordEnrolled": st.record_enrolled,
+        "detached": detached,
+        "dropped": dropped,
+        "errors": errors,
+    });
+    (written.is_ok(), j)
 }
 
 /// `helper self-rollback`: unload before the previous helper takes over
@@ -920,8 +1227,11 @@ impl Badge for NoBadge {
     fn open_fd0(&self, _: &Ctx, _: u32) -> Result<Box<dyn HeldTty>, String> {
         Err("Linux only".into())
     }
-    fn enrol(&self, _: &Ctx, _: &Dir, _: u64, _: u32, _: u32) -> Result<(), String> {
+    fn enrol(&self, _: &Ctx, _: &Dir, _: u64, _: u32, _: u32, _: Option<u32>) -> Result<(), String> {
         Err("Linux only".into())
+    }
+    fn detach_dev(&self, _: &Ctx, _: &Dir) -> Result<u64, String> {
+        Ok(0)
     }
     fn unenrol(&self, _: &Ctx, _: u64, _: Option<u32>) {}
     fn set_allow(&self, _: &Ctx, _: &[[u8; 16]], _: &[[u8; 16]]) -> Result<(), String> {

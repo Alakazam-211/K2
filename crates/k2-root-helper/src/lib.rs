@@ -74,14 +74,14 @@ use ctx::{Ctx, Fail, HResult};
 pub static BUILD_MARKER: &str = concat!(
     "K2_ROOT_HELPER_BUILD v=",
     env!("K2_PRODUCT_VERSION"),
-    " proto=25 arch=x86_64;"
+    " proto=26 arch=x86_64;"
 );
 #[cfg(target_arch = "aarch64")]
 #[used]
 pub static BUILD_MARKER: &str = concat!(
     "K2_ROOT_HELPER_BUILD v=",
     env!("K2_PRODUCT_VERSION"),
-    " proto=25 arch=aarch64;"
+    " proto=26 arch=aarch64;"
 );
 
 /// Present only in a `test-keys` build; release signing refuses it.
@@ -517,6 +517,15 @@ pub fn run(ctx: &Ctx, args: &[&str], stdin: impl Read) -> Outcome {
     if args == [k2_root_proto::agent_badge::ROOT_UNLOAD_ARG] {
         let out = agents_badge::root_unload(ctx);
         let line = serde_json::json!({ "ns": "agents", "verb": "badge-unload", "class": "root", "code": out.code });
+        ctx.audit.line(&line.to_string());
+        return out;
+    }
+    // The owner's off for the agent walls' record default (protocol 26):
+    // never a catalog verb, so the daemon's sudo rule has no class that
+    // reaches it.
+    if args == [k2_root_proto::agent_badge::ROOT_RECORD_OFF_ARG] {
+        let out = agents_badge::root_record_off(ctx);
+        let line = serde_json::json!({ "ns": "agents", "verb": "agents-record-off", "class": "root", "code": out.code });
         ctx.audit.line(&line.to_string());
         return out;
     }

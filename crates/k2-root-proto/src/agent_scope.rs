@@ -433,17 +433,47 @@ pub fn unit_files(sleep: &str) -> Option<Vec<(&'static str, String)>> {
 
 // ── verbs (`agents …`, protocol 19) ─────────────────────────────────────
 
+/// What `agents scope` asks of the kernel checks for the scope (the walls
+/// plan's 3-way `badge`): nothing, enforcing (`devices badge`, fenced,
+/// protocol 23) or record (`record`, open only, protocol 26).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum BadgeMode {
+    #[default]
+    Off,
+    Enforce,
+    Record,
+}
+
+impl BadgeMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BadgeMode::Off => "off",
+            BadgeMode::Enforce => "enforce",
+            BadgeMode::Record => "record",
+        }
+    }
+}
+
+/// `sid=<session id>` on `agents scope` (protocol 26): the session whose
+/// hook socket the enrolment checks ([`crate::agent_badge::session_ok`]).
+pub const SID_PREFIX: &str = "sid=";
+
 /// The `agents` verbs protocol 19 adds (`agents place` and `agents check`
 /// are M1b's (protocol 19 too), in `crate::verbs::Verb`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScopeVerb {
-    /// `agents scope <ws> <id> <pid> <start> <open|fenced> [mem=N] [cpu=N] [devices [badge]]`.
+    /// `agents scope <ws> <id> <pid> <start> <open|fenced> [mem=N] [cpu=N]
+    /// [devices [badge]] [record] [sid=<sid>]`.
     /// `devices` (protocol 22, fenced only): the daemon asks for the
     /// terminal device program on the scope (a terminal session in the
     /// device mode); without it root attaches none. `badge` (protocol 23,
     /// after `devices` only): enrol the scope in the kernel checks
-    /// ([`crate::agent_badge`]); it never refuses the scope.
-    Scope { ws: AgentWs, id: ScopeId, pid: u32, start: u64, kind: Kind, caps: Caps, devices: bool, badge: bool },
+    /// ([`crate::agent_badge`]); it never refuses the scope. `record`
+    /// (protocol 26, open only, never with `devices`): enrol the open scope
+    /// in record mode (counted, never refused); a fenced scope is never
+    /// record. `sid=` (protocol 26, last): the session id, so the
+    /// enrolment checks the session's own hook socket is listed.
+    Scope { ws: AgentWs, id: ScopeId, pid: u32, start: u64, kind: Kind, caps: Caps, devices: bool, badge: BadgeMode, sid: Option<String> },
     /// `agents adopt <ws> <id> <open|fenced>`: every process left in the
     /// old layout's `<unit>/agents/a-<ws>` into one new scope.
     Adopt { ws: AgentWs, id: ScopeId, kind: Kind },
@@ -461,6 +491,12 @@ pub enum ScopeVerb {
     Layout,
     /// `agents setup`: the slices and anchors.
     Setup,
+    /// `agents setup record` (protocol 26, `namespaces.agentscope-record`):
+    /// the slices and anchors only (the same unit files and reload), no bus
+    /// policy, no drop-in, no restart: what record mode needs to place
+    /// scopes at an upgrade. The owner's `layout on` later runs the full
+    /// `setup` on top; `teardown` removes both.
+    SetupRecord,
     /// `agents teardown`: every scope stopped, anchors and files removed.
     Teardown,
 }
@@ -471,9 +507,24 @@ impl ScopeVerb {
         Some(match rest {
             ["scope", ws, id, pid, start, kind, rest @ ..] => {
                 let kind = Kind::parse(kind)?;
-                let (badge, rest) = match rest.split_last() {
-                    Some((&"badge", before)) if kind == Kind::Fenced && before.last() == Some(&"devices") => (true, before),
+                let (sid, rest) = match rest.split_last() {
+                    Some((last, before)) if last.starts_with(SID_PREFIX) => {
+                        let sid = &last[SID_PREFIX.len()..];
+                        if !crate::agent_badge::session_ok(sid) {
+                            return None;
+                        }
+                        (Some(sid.to_string()), before)
+                    }
+                    _ => (None, rest),
+                };
+                let (record, rest) = match rest.split_last() {
+                    Some((&"record", before)) if kind == Kind::Open => (true, before),
                     _ => (false, rest),
+                };
+                let (badge, rest) = match rest.split_last() {
+                    Some((&"badge", before)) if !record && kind == Kind::Fenced && before.last() == Some(&"devices") => (BadgeMode::Enforce, before),
+                    _ if record => (BadgeMode::Record, rest),
+                    _ => (BadgeMode::Off, rest),
                 };
                 let (devices, caps) = match rest.split_last() {
                     Some((&"devices", caps)) if kind == Kind::Fenced => (true, caps),
@@ -488,6 +539,7 @@ impl ScopeVerb {
                     caps: Caps::parse(caps)?,
                     devices,
                     badge,
+                    sid,
                 }
             }
             ["adopt", ws, id, kind] => ScopeVerb::Adopt { ws: AgentWs::parse(ws)?, id: ScopeId::parse(id)?, kind: Kind::parse(kind)? },
@@ -496,6 +548,7 @@ impl ScopeVerb {
             ["stop-all"] => ScopeVerb::StopAll,
             ["layout"] => ScopeVerb::Layout,
             ["setup"] => ScopeVerb::Setup,
+            ["setup", "record"] => ScopeVerb::SetupRecord,
             ["teardown"] => ScopeVerb::Teardown,
             _ => return None,
         })
@@ -505,14 +558,20 @@ impl ScopeVerb {
     pub fn tail(&self) -> Vec<String> {
         let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
         match self {
-            ScopeVerb::Scope { ws, id, pid, start, kind, caps, devices, badge } => {
+            ScopeVerb::Scope { ws, id, pid, start, kind, caps, devices, badge, sid } => {
                 let mut v = s(&["scope", ws.as_str(), id.as_str(), &pid.to_string(), &start.to_string(), kind.as_str()]);
                 v.extend(caps.tokens());
                 if *devices {
                     v.push("devices".into());
-                    if *badge {
+                    if *badge == BadgeMode::Enforce {
                         v.push("badge".into());
                     }
+                }
+                if *badge == BadgeMode::Record {
+                    v.push("record".into());
+                }
+                if let Some(sid) = sid {
+                    v.push(format!("{SID_PREFIX}{sid}"));
                 }
                 v
             }
@@ -522,6 +581,7 @@ impl ScopeVerb {
             ScopeVerb::StopAll => s(&["stop-all"]),
             ScopeVerb::Layout => s(&["layout"]),
             ScopeVerb::Setup => s(&["setup"]),
+            ScopeVerb::SetupRecord => s(&["setup", "record"]),
             ScopeVerb::Teardown => s(&["teardown"]),
         }
     }
@@ -544,27 +604,35 @@ impl ScopeVerb {
     pub fn catalog() -> Vec<Self> {
         let ws = AgentWs::parse("ws-1").expect("ws");
         let id = ScopeId::parse("0123456789abcdef").expect("id");
+        let scope = |start: u64, kind: Kind, caps: Caps, devices: bool, badge: BadgeMode, sid: Option<&str>| ScopeVerb::Scope {
+            ws: ws.clone(),
+            id: id.clone(),
+            pid: 4242,
+            start,
+            kind,
+            caps,
+            devices,
+            badge,
+            sid: sid.map(str::to_string),
+        };
         vec![
-            ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 123456, kind: Kind::Open, caps: Caps::default(), devices: false, badge: false },
-            ScopeVerb::Scope {
-                ws: ws.clone(),
-                id: id.clone(),
-                pid: 4242,
-                start: 123456,
-                kind: Kind::Fenced,
-                caps: Caps { mem_mb: Some(512), cpu_pct: Some(150) },
-                devices: false,
-                badge: false,
-            },
-            ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 1, kind: Kind::Open, caps: Caps { mem_mb: None, cpu_pct: Some(50) }, devices: false, badge: false },
-            ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 1, kind: Kind::Fenced, caps: Caps::default(), devices: true, badge: false },
-            ScopeVerb::Scope { ws: ws.clone(), id: id.clone(), pid: 4242, start: 1, kind: Kind::Fenced, caps: Caps::default(), devices: true, badge: true },
+            scope(123456, Kind::Open, Caps::default(), false, BadgeMode::Off, None),
+            scope(123456, Kind::Fenced, Caps { mem_mb: Some(512), cpu_pct: Some(150) }, false, BadgeMode::Off, None),
+            scope(1, Kind::Open, Caps { mem_mb: None, cpu_pct: Some(50) }, false, BadgeMode::Off, None),
+            scope(1, Kind::Fenced, Caps::default(), true, BadgeMode::Off, None),
+            scope(1, Kind::Fenced, Caps::default(), true, BadgeMode::Enforce, None),
+            // Protocol 26: record (open only) and the session id.
+            scope(1, Kind::Open, Caps::default(), false, BadgeMode::Record, None),
+            scope(1, Kind::Open, Caps { mem_mb: Some(512), cpu_pct: None }, false, BadgeMode::Record, Some("0f0e0d0c-0b0a-4900-8000-000000000001")),
+            scope(1, Kind::Fenced, Caps::default(), true, BadgeMode::Enforce, Some("s1")),
+            scope(1, Kind::Open, Caps::default(), false, BadgeMode::Off, Some("s1")),
             ScopeVerb::Adopt { ws: ws.clone(), id: id.clone(), kind: Kind::Fenced },
             ScopeVerb::Stop { ws: ws.clone(), id: id.clone() },
-            ScopeVerb::Empty { ws, id },
+            ScopeVerb::Empty { ws: ws.clone(), id: id.clone() },
             ScopeVerb::StopAll,
             ScopeVerb::Layout,
             ScopeVerb::Setup,
+            ScopeVerb::SetupRecord,
             ScopeVerb::Teardown,
         ]
     }

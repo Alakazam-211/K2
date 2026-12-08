@@ -849,3 +849,7 @@ fn the_owners_off_is_recorded_and_the_owners_on_clears_it() {
     // (The caller is a root shell now, not the daemon: status from the record.)
     assert!(crate::agents_badge::status_of(&t.ctx, &s).owner_off, "status says the owner's off");
 }
+
+// Record mode (protocol 26), same doubles and boxes.
+#[path = "agents_badge_record_tests.rs"]
+mod record;

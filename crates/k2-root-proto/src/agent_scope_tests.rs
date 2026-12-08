@@ -374,6 +374,12 @@ fn agent_scope_verbs_round_trip_and_are_classed() {
         &["agents", "layout"],
         &["agents", "setup"],
         &["agents", "teardown"],
+        // Protocol 26: record (open only), the session id last, setup record.
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "record"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "mem=512", "record", "sid=0f0e0d0c-0b0a-4900-8000-000000000001"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "fenced", "devices", "badge", "sid=s1"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "sid=s_1"],
+        &["agents", "setup", "record"],
     ] {
         assert_eq!(class(a), Class::Daemon, "{a:?}");
     }
@@ -415,7 +421,47 @@ fn agent_scope_verbs_refuse_other_argv() {
         &["agents", "setup", "/etc/systemd/system"],
         &["agents", "teardown", "--keep"],
         &["agents", "unknown"],
+        // Protocol 26: a fenced scope is never record; record never with
+        // devices or badge; the session id is last and a session id.
+        &["agents", "scope", "ws-1", id, "4242", "1", "fenced", "record"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "fenced", "devices", "record"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "fenced", "devices", "badge", "record"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "devices", "record"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "record", "badge"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "record", "record"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "record", "mem=512"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "sid=s1", "record"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "sid="],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "sid=../x"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "sid=a/b"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "sid=s1", "sid=s2"],
+        &["agents", "scope", "ws-1", id, "4242", "1", "open", "record", "sid=s1", "x"],
+        &["agents", "setup", "record", "now"],
+        &["agents", "setup", "enforce"],
     ] {
         assert!(Verb::parse(a).is_err(), "{a:?}");
     }
+}
+
+/// The walls plan's 3-way badge on the argv: off, enforce (`devices
+/// badge`, fenced) and record (`record`, open), each with or without the
+/// session id, and the parse gives back exactly what was asked.
+#[test]
+fn agent_scope_badge_modes_and_session_ids_parse_exactly() {
+    let id = "0123456789abcdef";
+    let parse = |a: &[&str]| match ScopeVerb::parse(a) {
+        Some(ScopeVerb::Scope { kind, devices, badge, sid, .. }) => (kind, devices, badge, sid),
+        other => panic!("{a:?}: {other:?}"),
+    };
+    assert_eq!(parse(&["scope", "ws-1", id, "4242", "1", "open"]), (Kind::Open, false, BadgeMode::Off, None));
+    assert_eq!(parse(&["scope", "ws-1", id, "4242", "1", "open", "record"]), (Kind::Open, false, BadgeMode::Record, None));
+    assert_eq!(parse(&["scope", "ws-1", id, "4242", "1", "open", "record", "sid=abc-1"]), (Kind::Open, false, BadgeMode::Record, Some("abc-1".to_string())));
+    assert_eq!(parse(&["scope", "ws-1", id, "4242", "1", "fenced", "devices", "badge"]), (Kind::Fenced, true, BadgeMode::Enforce, None));
+    assert_eq!(parse(&["scope", "ws-1", id, "4242", "1", "fenced", "devices", "badge", "sid=s9"]), (Kind::Fenced, true, BadgeMode::Enforce, Some("s9".to_string())));
+    assert_eq!(parse(&["scope", "ws-1", id, "4242", "1", "fenced", "devices", "sid=s9"]), (Kind::Fenced, true, BadgeMode::Off, Some("s9".to_string())));
+    let long = format!("sid={}", "a".repeat(65));
+    assert!(ScopeVerb::parse(&["scope", "ws-1", id, "4242", "1", "open", &long]).is_none(), "a session id past 64");
+    assert_eq!(BadgeMode::default(), BadgeMode::Off);
+    assert_eq!([BadgeMode::Off.as_str(), BadgeMode::Enforce.as_str(), BadgeMode::Record.as_str()], ["off", "enforce", "record"]);
+    assert!(ScopeVerb::SetupRecord.class() == crate::verbs::Class::Daemon && !ScopeVerb::SetupRecord.reads_only());
 }

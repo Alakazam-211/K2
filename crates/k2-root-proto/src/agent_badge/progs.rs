@@ -20,6 +20,15 @@
 //!   grows. Every other caller gets 0; it counts connects into a fenced
 //!   session from outside its agent.
 //!
+//! Record mode (protocol 26): a scope whose `SCOPE_AGENT` entry carries
+//! [`FLAG_RECORD`] is never refused by `k2b_dev`, `k2b_unix_conn` or
+//! `k2b_unix_send`. Where an enforcing scope's caller would be refused,
+//! the program adds one to that reason's record counter (`HEALTH`, from
+//! [`COUNT_REC_UNIX_CONN`]) and allows. The taggers read only the agent id
+//! (the entry's first four bytes), so they tag for record scopes too. A
+//! connect from outside into a record scope is not an inbound count (that
+//! number stays about fenced sessions).
+//!
 //! Every "same agent" compare needs a map hit and a non-zero id: 0 is
 //! "not an agent" and matches nothing. Callers and peers are taken at the
 //! scope level of the cgroup tree, so a process in a child cgroup of a
@@ -37,8 +46,23 @@ pub const FIRST_AGENT_ID: u32 = 16;
 pub const COUNT_PAST_END: i16 = 0;
 pub const COUNT_DISAGREE: i16 = 8;
 pub const COUNT_INBOUND: i16 = 16;
+/// Record mode's counters (protocol 26): would-refusals in record scopes,
+/// by reason ([`super::Recorded`]).
+pub const COUNT_REC_UNIX_CONN: i16 = 24;
+pub const COUNT_REC_UNIX_SEND: i16 = 32;
+pub const COUNT_REC_PTY_OPEN: i16 = 40;
+pub const COUNT_REC_DEV: i16 = 48;
 /// `HEALTH`'s value size.
-pub const HEALTH_VALUE_SIZE: u32 = 24;
+pub const HEALTH_VALUE_SIZE: u32 = 56;
+/// `SCOPE_AGENT`'s value: agent id (u32) at 0, flags (u32) at 4.
+pub const SCOPE_AGENT_VALUE_SIZE: u32 = 8;
+const SCOPE_FLAGS: i16 = 4;
+/// The flag of a record scope ([`super::scope_value`]).
+pub const FLAG_RECORD: i32 = 1;
+/// The comment on each program's record split: the branch an enforcing
+/// scope takes; a record scope falls through to the record path, from
+/// which every exit allows (a test follows r0 from there).
+pub const RECORD_SPLIT_COMMENT: &str = "an enforcing scope: refuse";
 
 /// `bpf_cgroup_dev_ctx`: `access_type` (device type in the low 16 bits), `major`, `minor`.
 const DEV_ACCESS: i16 = 0;
@@ -155,11 +179,33 @@ pub fn pty_kill() -> Program {
     a.finish()
 }
 
+/// Where `k2b_dev` would refuse: the opener's scope a record scope → count
+/// `counter` and allow; otherwise refuse. The opener's scope is looked up
+/// again (a dev path may refuse before it was read). Uses r0-r3; `key` and
+/// `count_key` are free stack slots.
+fn dev_refuse_or_record(a: &mut Asm, counter: i16, what: &str, allow: Label, deny: Label) {
+    let recorded = a.label();
+    caller_scope(a);
+    a.stx_dw(R10, -32, R0, "key = the opener's scope id");
+    lookup(a, MapRef::ScopeAgent, -32, "the opener's scope entry");
+    a.jmp_k(JEQ_K, R0, 0, deny, "the opener's scope is not enrolled: refuse");
+    a.ldx_w(R1, R0, SCOPE_FLAGS, "r1 = the opener's scope flags");
+    a.and32_k(R1, FLAG_RECORD, "r1 = the record flag");
+    a.jmp_k(JEQ_K, R1, 0, deny, RECORD_SPLIT_COMMENT);
+    a.ldx_w(R1, R0, 0, "r1 = the opener's agent id (a record scope)");
+    a.jmp_k(JLT_K, R1, FIRST_AGENT_ID as i32, recorded, "a load-time test agent: not counted");
+    count(a, -20, counter, recorded, what);
+    a.mark(recorded);
+    a.ja(allow, "record mode: allow, never refuse");
+}
+
 /// `k2b_dev`: the cgroup device program on each enrolled scope.
 pub fn dev() -> Program {
     let mut a = Asm::new("k2b_dev");
     let allow = a.label();
     let deny = a.label();
+    let deny_dev = a.label();
+    let deny_pty = a.label();
     let major5 = a.label();
     a.ldx_w(R2, R1, DEV_ACCESS, "r2 = access_type");
     a.and32_k(R2, 0xffff, "r2 = the device type");
@@ -168,26 +214,31 @@ pub fn dev() -> Program {
     a.ldx_w(R7, R1, DEV_MINOR, "r7 = minor (all 32 bits: a pty's whole number)");
     a.jmp_k(JEQ_K, R6, CONSOLE.0, major5, "major 5: /dev/console?");
     for m in REFUSED_MAJORS {
-        a.jmp_k(JEQ_K, R6, m, deny, &format!("char major {m}: refuse"));
+        a.jmp_k(JEQ_K, R6, m, deny_dev, &format!("char major {m}: refuse"));
     }
     a.jmp_k(JLT_K, R6, PTS_MAJOR, allow, "below 136: allow");
     a.jmp_k(JGT_K, R6, PTS_MAJOR_LAST, allow, "above 143: allow");
-    a.jmp_k(JNE_K, R6, PTS_MAJOR, deny, "137-143: refuse");
+    a.jmp_k(JNE_K, R6, PTS_MAJOR, deny_dev, "137-143: refuse");
     a.stx_w(R10, -4, R7, "key = the pty's number");
     lookup(&mut a, MapRef::NumTags, -4, "the number's tag");
-    a.jmp_k(JEQ_K, R0, 0, deny, "past the end of the tags: refuse");
+    a.jmp_k(JEQ_K, R0, 0, deny_pty, "past the end of the tags: refuse");
     a.ldx_w(R8, R0, 0, "r8 = the number's tag");
-    a.jmp_k(JEQ_K, R8, 0, deny, "tag 0 (nobody's): refuse");
+    a.jmp_k(JEQ_K, R8, 0, deny_pty, "tag 0 (nobody's): refuse");
     caller_scope(&mut a);
     a.stx_dw(R10, -16, R0, "key = the opener's scope id");
     lookup(&mut a, MapRef::ScopeAgent, -16, "the opener's agent");
-    a.jmp_k(JEQ_K, R0, 0, deny, "the opener's scope is not enrolled: refuse");
+    a.jmp_k(JEQ_K, R0, 0, deny_pty, "the opener's scope is not enrolled: refuse");
     a.ldx_w(R1, R0, 0, "r1 = the opener's agent id");
-    a.jmp_k(JEQ_K, R1, 0, deny, "agent id 0: refuse");
-    a.jmp_x(JNE_X, R1, R8, deny, "another agent's pty: refuse");
+    a.jmp_k(JEQ_K, R1, 0, deny_pty, "agent id 0: refuse");
+    a.jmp_x(JNE_X, R1, R8, deny_pty, "another agent's pty: refuse");
     a.ja(allow, "the opener's agent made it: allow");
     a.mark(major5);
-    a.jmp_k(JEQ_K, R7, CONSOLE.1, deny, "5:1, /dev/console: refuse");
+    a.jmp_k(JEQ_K, R7, CONSOLE.1, deny_dev, "5:1, /dev/console: refuse");
+    a.ja(allow, "5:n, not the console: allow");
+    a.mark(deny_pty);
+    dev_refuse_or_record(&mut a, COUNT_REC_PTY_OPEN, "a pty open a record scope would be refused", allow, deny);
+    a.mark(deny_dev);
+    dev_refuse_or_record(&mut a, COUNT_REC_DEV, "a device open a record scope would be refused", allow, deny);
     a.mark(allow);
     a.mov_k(R0, 1, "r0 = 1");
     a.exit("allow");
@@ -252,6 +303,10 @@ pub fn unix(hook: UnixHook) -> Program {
         UnixHook::StreamConnect => "k2b_unix_conn",
         UnixHook::MaySend => "k2b_unix_send",
     };
+    let rec_counter = match hook {
+        UnixHook::StreamConnect => COUNT_REC_UNIX_CONN,
+        UnixHook::MaySend => COUNT_REC_UNIX_SEND,
+    };
     let mut a = Asm::new(name);
     let have_peer = a.label();
     let peer_done = a.label();
@@ -261,6 +316,8 @@ pub fn unix(hook: UnixHook) -> Program {
     let refused = a.label();
     let allow = a.label();
     let outside_done = a.label();
+    let enforce = a.label();
+    let recorded = a.label();
 
     // The peer's struct sock in r6 (0 when unknown).
     match hook {
@@ -289,6 +346,8 @@ pub fn unix(hook: UnixHook) -> Program {
     lookup(&mut a, MapRef::ScopeAgent, -8, "the caller's agent");
     a.jmp_k(JEQ_K, R0, 0, outside, OUTSIDE_COMMENT);
     a.ldx_w(R7, R0, 0, "r7 = the caller's agent id");
+    a.ldx_w(R1, R0, SCOPE_FLAGS, "r1 = the caller's scope flags");
+    a.stx_w(R10, -40, R1, "kept on the stack until a refusal reads them");
     a.jmp_k(JEQ_K, R7, 0, outside, "agent id 0: count only");
 
     // The caller's agent (r7, non-zero) and scope (r9, non-zero).
@@ -329,6 +388,14 @@ pub fn unix(hook: UnixHook) -> Program {
     a.jmp_k(JNE_K, R0, 0, allow, "listed for the caller's agent: allow");
 
     a.mark(refuse);
+    a.ldx_w(R1, R10, -40, "r1 = the caller's scope flags");
+    a.and32_k(R1, FLAG_RECORD, "r1 = the record flag");
+    a.jmp_k(JEQ_K, R1, 0, enforce, RECORD_SPLIT_COMMENT);
+    a.jmp_k(JLT_K, R7, FIRST_AGENT_ID as i32, recorded, "a load-time test agent: not counted");
+    count(&mut a, -36, rec_counter, recorded, "a would-refuse in a record scope");
+    a.mark(recorded);
+    a.ja(allow, "record mode: allow, never refuse");
+    a.mark(enforce);
     a.jmp_k(JLT_K, R7, FIRST_AGENT_ID as i32, refused, "a load-time test agent: not counted");
     count(&mut a, -36, COUNT_DISAGREE, refused, "a disagreement");
     a.mark(refused);
@@ -346,6 +413,9 @@ pub fn unix(hook: UnixHook) -> Program {
     a.jmp_k(JEQ_K, R0, 0, outside_done, "the peer's scope is not enrolled");
     a.ldx_w(R1, R0, 0, "r1 = the peer's agent id");
     a.jmp_k(JEQ_K, R1, 0, outside_done, "agent id 0 matches nothing");
+    a.ldx_w(R1, R0, SCOPE_FLAGS, "r1 = the peer's scope flags");
+    a.and32_k(R1, FLAG_RECORD, "r1 = the record flag");
+    a.jmp_k(JNE_K, R1, 0, outside_done, "into a record scope: not an inbound count");
     count(&mut a, -36, COUNT_INBOUND, outside_done, "a connect into a fenced session from outside its agent");
     a.mark(outside_done);
     a.mov_k(R0, 0, "r0 = 0");
@@ -358,6 +428,13 @@ pub fn unix(hook: UnixHook) -> Program {
 pub fn unix_outside_entry(p: &Program) -> usize {
     let at = p.comments.iter().position(|c| c == OUTSIDE_COMMENT).expect("the split");
     at + 1 + p.insns[at].off as usize
+}
+
+/// The first instruction of a program's record path: the instruction after
+/// the branch commented [`RECORD_SPLIT_COMMENT`] (a record scope falls
+/// through). One for each place the program would refuse.
+pub fn record_entries(p: &Program) -> Vec<usize> {
+    p.comments.iter().enumerate().filter(|(_, c)| c.as_str() == RECORD_SPLIT_COMMENT).map(|(n, _)| n + 1).collect()
 }
 
 /// Every program, in load order.

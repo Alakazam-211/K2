@@ -40,7 +40,7 @@ impl World {
         w.maps.insert(MapRef::NumTags, Map::Array { entries: tags });
         let h = w.region(super::progs::HEALTH_VALUE_SIZE as usize);
         w.maps.insert(MapRef::Health, Map::Array { entries: vec![h] });
-        w.maps.insert(MapRef::ScopeAgent, Map::Hash { key: 8, value: 4, entries: HashMap::new() });
+        w.maps.insert(MapRef::ScopeAgent, Map::Hash { key: 8, value: super::progs::SCOPE_AGENT_VALUE_SIZE as usize, entries: HashMap::new() });
         w.maps.insert(MapRef::AllowSock, Map::Hash { key: 16, value: 4, entries: HashMap::new() });
         w
     }
@@ -62,8 +62,14 @@ impl World {
         }
     }
 
+    /// An enforcing scope (flags 0).
     pub fn enrol(&mut self, scope: u64, agent: u32) {
-        self.put_hash(MapRef::ScopeAgent, &scope.to_le_bytes(), &agent.to_le_bytes());
+        self.put_hash(MapRef::ScopeAgent, &scope.to_le_bytes(), &super::scope_value(agent, 0));
+    }
+
+    /// A record scope ([`super::progs::FLAG_RECORD`]).
+    pub fn enrol_record(&mut self, scope: u64, agent: u32) {
+        self.put_hash(MapRef::ScopeAgent, &scope.to_le_bytes(), &super::scope_value(agent, super::progs::FLAG_RECORD as u32));
     }
 
     pub fn allow_sock(&mut self, agent: u32, dev: u32, ino: u64) {

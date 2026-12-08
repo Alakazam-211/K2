@@ -337,8 +337,8 @@ fn version_announces_ownerreset_at_protocol_24() {
     let o = t.call(&["helper", "version"]);
     ok(&o);
     let v: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
-    assert_eq!(v["protocol"], 25, "{v}");
+    assert_eq!(v["protocol"], 26, "{v}");
     assert_eq!(v["namespaces"]["ownerreset"], true, "{v}");
     assert_eq!(k2_root_proto::version::OWNER_RESET_MIN_PROTOCOL, 24);
-    assert!(crate::BUILD_MARKER.contains(" proto=25 "), "{}", crate::BUILD_MARKER);
+    assert!(crate::BUILD_MARKER.contains(" proto=26 "), "{}", crate::BUILD_MARKER);
 }

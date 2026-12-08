@@ -867,3 +867,7 @@ fn badge_root_held_selftest_names_never_stop_a_load() {
     drop(l);
     drop(held);
 }
+
+// Record mode (protocol 26) on the kernel, same guards.
+#[path = "badge_root_record_tests.rs"]
+mod record;

@@ -224,7 +224,7 @@ fn helper_version_says_it_speaks_the_desktop_namespace() {
     let o = t.call(&["helper", "version"]);
     ok(&o);
     let v = json(&o);
-    assert_eq!(v["protocol"], 25, "25 is the first bump after 0.46.20 (sudo for agents, desktop x11-dir); 24 is 0.46.20's root owner reset; 22 is 0.46.20's (fenced sessions' terminal devices); 21 is the report card's compliance read, on top of 20; 20 is the first bump after 0.46.18; 19 was the first after 0.46.17; desktop came in 16 (additive); 18 is 0.46.17's one bump");
+    assert_eq!(v["protocol"], 26, "26 is 0.47.2's agent walls record mode (W-B2); 25 is the first bump after 0.46.20 (sudo for agents, desktop x11-dir); 24 is 0.46.20's root owner reset; 22 is 0.46.20's (fenced sessions' terminal devices); 21 is the report card's compliance read, on top of 20; 20 is the first bump after 0.46.18; 19 was the first after 0.46.17; desktop came in 16 (additive); 18 is 0.46.17's one bump");
     assert_eq!(v["namespaces"]["desktop"], true);
     assert_eq!(k2_root_proto::version::DESKTOP_MIN_PROTOCOL, 16);
 }
@@ -420,7 +420,7 @@ mod x11_dir {
         assert_eq!(json(&o)["result"], "created");
         let v = json(&t.call(&["helper", "version"]));
         assert_eq!(v["namespaces"]["x11dir"], true, "{v}");
-        assert_eq!(v["protocol"], 25, "{v}");
+        assert_eq!(v["protocol"], 26, "{v}");
         assert_eq!(k2_root_proto::version::X11_DIR_MIN_PROTOCOL, 25);
     }
 }

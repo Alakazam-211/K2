@@ -301,3 +301,112 @@ fn a_k2_form_policy_and_dropin_read_present_and_setup_leaves_them() {
     assert_eq!(reloads(&t), bus, "no bus reload");
     assert_eq!(systemctl_calls(&t).iter().filter(|c| c[0] == "daemon-reload").count(), sysd, "no daemon-reload");
 }
+
+// ── `agents setup record` and `recordReady` (protocol 26) ───────────────
+
+fn unit_files_present(t: &T) -> Vec<bool> {
+    Level::ALL.iter().flat_map(|l| [l.slice(), l.anchor()]).map(|n| t.p(&format!("/etc/systemd/system/{n}")).exists()).collect()
+}
+
+/// The record box: anchors active, P1 refused, the unit's live Delegate
+/// off, and `agents setup record` run (not the full setup).
+fn record_layout_box() -> T {
+    let t = scope_box(true);
+    with_sleep(&t);
+    systemd_bus(&t, Some(false), 0);
+    mkdirs(&t.root, &["/proc/sys/kernel"]);
+    std::fs::write(t.p("/proc/sys/kernel/pid_max"), "4194304\n").unwrap();
+    {
+        let mut e = t.exec.0.borrow_mut();
+        e.answers.insert(RUNUSER.into(), ExecOut { status: 1, stdout: vec![], stderr: b"Failed to start transient scope unit: Access denied".to_vec() });
+        e.rules.push((SYSTEMCTL.into(), "is-active".into(), ExecOut { status: 0, stdout: b"active\n".to_vec(), stderr: vec![] }));
+    }
+    ok(&t.call(&["agents", "setup", "record"]));
+    t
+}
+
+/// Setup record writes and starts the slices and anchors only: no bus
+/// policy, no drop-in, no bus reload, no probe as the daemon's user.
+#[test]
+fn agents_setup_record_writes_only_the_slices_and_anchors() {
+    let t = scope_box(true);
+    with_sleep(&t);
+    systemd_bus(&t, Some(true), 0);
+    let o = t.call(&["agents", "setup", "record"]);
+    ok(&o);
+    let v = json_of(&o);
+    assert_eq!((v["record"].clone(), v["changed"].clone()), (serde_json::json!(true), serde_json::json!(true)), "{v}");
+    assert!(v.get("busPolicyChanged").is_none() && v.get("delegateDropinChanged").is_none(), "{v}");
+    assert!(unit_files_present(&t).iter().all(|p| *p), "the six unit files");
+    for l in Level::ALL {
+        assert_eq!(std::fs::read_to_string(t.p(&format!("/etc/systemd/system/{}", l.slice()))).unwrap(), slice_unit(l), "the same file setup writes");
+    }
+    assert!(!t.p(POLICY).exists(), "no bus policy");
+    assert!(!t.p(DROPIN).exists(), "no drop-in (so no restart of the daemon's unit)");
+    assert_eq!(reloads(&t), 0, "no bus reload");
+    assert!(probes(&t).is_empty(), "no probe of a policy it didn't write");
+    let sc = systemctl_calls(&t);
+    assert_eq!(sc.iter().filter(|c| c[0] == "daemon-reload").count(), 1, "{sc:?}");
+    let enable: Vec<String> = sc.iter().find(|c| c[0] == "enable").expect("the anchors started").clone();
+    assert_eq!(enable, sv(&["enable", "--now", "k2agents-anchor.service", "k2agents-open-anchor.service", "k2agents-fenced-anchor.service"]));
+    assert!(!sc.iter().any(|c| c.iter().any(|a| a == "k2-daemon.service")), "the daemon's unit is never touched: {sc:?}");
+    // Again: nothing changed, no daemon-reload.
+    let o = t.call(&["agents", "setup", "record"]);
+    ok(&o);
+    assert_eq!(json_of(&o)["changed"], false);
+    assert_eq!(systemctl_calls(&t).iter().filter(|c| c[0] == "daemon-reload").count(), 1);
+}
+
+/// After setup record, layout says recordReady (slices root's, anchors
+/// active) and not ready (no policy, no drop-in); the owner's full setup
+/// on top makes it ready, and teardown removes both.
+#[test]
+fn record_ready_after_setup_record_then_the_full_setup_on_top_and_teardown_removes_both() {
+    let t = record_layout_box();
+    let v = layout_of(&t);
+    assert_eq!((v["recordReady"].clone(), v["ready"].clone()), (serde_json::json!(true), serde_json::json!(false)), "{v}");
+    assert_eq!(v["busPolicy"], "missing", "{v}");
+    // A slice gone: not record ready.
+    let aside = t.p(&format!("{OPEN_DIR}.aside"));
+    std::fs::rename(t.p(OPEN_DIR), &aside).unwrap();
+    assert_eq!(layout_of(&t)["recordReady"], false);
+    std::fs::rename(&aside, t.p(OPEN_DIR)).unwrap();
+    // The owner's layout on: the full setup on top.
+    let o = t.call(&["agents", "setup"]);
+    ok(&o);
+    let v = json_of(&o);
+    assert_eq!((v["busPolicyChanged"].clone(), v["delegateDropinChanged"].clone()), (serde_json::json!(true), serde_json::json!(true)), "{v}");
+    assert!(t.p(POLICY).exists() && t.p(DROPIN).exists());
+    let v = layout_of(&t);
+    assert_eq!((v["recordReady"].clone(), v["ready"].clone()), (serde_json::json!(true), serde_json::json!(true)), "{v}");
+    // Setup record after the full setup leaves the policy and drop-in alone.
+    ok(&t.call(&["agents", "setup", "record"]));
+    assert!(t.p(POLICY).exists() && t.p(DROPIN).exists());
+    // Teardown removes both.
+    let o = t.call(&["agents", "teardown"]);
+    ok(&o);
+    let v = json_of(&o);
+    assert_eq!((v["busPolicyRemoved"].clone(), v["delegateDropinRemoved"].clone()), (serde_json::json!(true), serde_json::json!(true)), "{v}");
+    assert!(unit_files_present(&t).iter().all(|p| !*p), "the six unit files gone");
+    assert!(!t.p(POLICY).exists() && !t.p(DROPIN).exists());
+}
+
+/// An anchor that isn't active: not record ready.
+#[test]
+fn record_ready_needs_the_anchors_active() {
+    let t = record_layout_box();
+    t.exec.0.borrow_mut().rules.retain(|(p, w, _)| !(p == SYSTEMCTL && w == "is-active"));
+    t.exec.0.borrow_mut().rules.push((SYSTEMCTL.into(), "is-active".into(), ExecOut { status: 3, stdout: b"inactive\n".to_vec(), stderr: vec![] }));
+    assert_eq!(layout_of(&t)["recordReady"], false);
+}
+
+/// Teardown after setup record alone: the units go; there was no policy.
+#[test]
+fn teardown_after_setup_record_alone_removes_the_units() {
+    let t = record_layout_box();
+    let o = t.call(&["agents", "teardown"]);
+    ok(&o);
+    let v = json_of(&o);
+    assert_eq!((v["busPolicyRemoved"].clone(), v["removed"].clone(), v["ok"].clone()), (serde_json::json!(false), serde_json::json!(6), serde_json::json!(true)), "{v}");
+    assert!(unit_files_present(&t).iter().all(|p| !*p));
+}

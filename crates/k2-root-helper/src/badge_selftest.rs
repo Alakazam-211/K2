@@ -11,12 +11,18 @@
 //! socket or pty, which must succeed (a refusal alone could also be a dead
 //! listener). A row that can't run is a failure. Everything made is
 //! removed on every path.
+//!
+//! Protocol 26: a fourth throwaway cgroup, `…z.scope`, plays agent Z (id 3)
+//! enrolled in record mode, with `k2b_dev`. Every row that X is refused
+//! (an outside socket, Y's socket, a socket listed for X, a pty made
+//! outside or by X) Z must reach: record mode never refuses, on this kernel, as
+//! loaded.
 
 use std::ffi::{CString, OsStr, OsString};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::ffi::OsStrExt;
 
-use k2_root_proto::agent_badge::{SELFTEST_PREFIX, SELFTEST_X, SELFTEST_Y};
+use k2_root_proto::agent_badge::{SELFTEST_PREFIX, SELFTEST_X, SELFTEST_Y, SELFTEST_Z};
 use k2_root_proto::agent_scope::Kind;
 
 use crate::badge_sys::{prog_attach, Maps};
@@ -456,24 +462,27 @@ pub fn run(ctx: &Ctx, maps: &Maps, dev: &OwnedFd) -> Result<(), String> {
     let slice = ctx.dir(&slice_abs).map_err(|e| format!("the fenced slice: {e}"))?;
     let run_dir = ctx.dir("/run").map_err(|e| format!("/run: {e}"))?;
     let work_name = OsString::from(format!("{SELFTEST_PREFIX}{id}"));
-    // X and Y (enrolled, k2b_dev only) and one scope not enrolled.
+    // X and Y (enrolled, k2b_dev only), one scope not enrolled, and Z
+    // (record mode, k2b_dev only; protocol 26).
     let names = [
         OsString::from(format!("{SELFTEST_PREFIX}{id}x.scope")),
         OsString::from(format!("{SELFTEST_PREFIX}{id}y.scope")),
         OsString::from(format!("{SELFTEST_PREFIX}{id}o.scope")),
+        OsString::from(format!("{SELFTEST_PREFIX}{id}z.scope")),
     ];
     let mut scope_ids: Vec<u64> = Vec::new();
     let res = (|| -> Result<(), String> {
         run_dir.mkdir(&work_name, 0o700).map_err(|e| format!("the test folder: {e}"))?;
         let work = ctx.p(&format!("/run/{}", work_name.to_string_lossy())).to_string_lossy().into_owned();
         let mut procs = Vec::new();
-        for (n, agent) in names.iter().zip([Some(SELFTEST_X), Some(SELFTEST_Y), None]) {
+        let record = k2_root_proto::agent_badge::progs::FLAG_RECORD as u32;
+        for (n, agent) in names.iter().zip([Some((SELFTEST_X, 0)), Some((SELFTEST_Y, 0)), None, Some((SELFTEST_Z, record))]) {
             slice.mkdir(n, 0o755).map_err(|e| format!("a test scope: {e}"))?;
             let d = slice.sub(n).map_err(|e| format!("a test scope: {e}"))?;
-            if let Some(agent) = agent {
+            if let Some((agent, flags)) = agent {
                 let sid = d.stat_self().map_err(|e| format!("a test scope: {e}"))?.st_ino as u64;
                 scope_ids.push(sid);
-                maps.enrol(sid, agent).map_err(|e| format!("enrolling a test scope: {e}"))?;
+                maps.enrol_with(sid, agent, flags).map_err(|e| format!("enrolling a test scope: {e}"))?;
                 prog_attach(d.raw(), dev).map_err(|e| format!("attaching k2b_dev to a test scope: {e}"))?;
             }
             let c = CString::new("cgroup.procs").expect("fixed");
@@ -833,6 +842,14 @@ fn rows(maps: &Maps, work: &str, procs: &[OwnedFd], id: &str) -> Result<(), Stri
             return Err(e);
         }
     };
+    let z = match Actor::spawn(&procs[3]) {
+        Ok(z) => z,
+        Err(e) => {
+            x.end();
+            y.end();
+            return Err(e);
+        }
+    };
     let res = (|| -> Result<(), String> {
         // Listeners: X's, Y's and the outside's, for each kind.
         for k in ['s', 'q', 'd'] {
@@ -849,6 +866,10 @@ fn rows(maps: &Maps, work: &str, procs: &[OwnedFd], id: &str) -> Result<(), Stri
             r.check(&format!("unix {k}: control: the outside to its own socket"), Want::Works, exec(&mut out, &Step::Reach(k, os.clone())));
             r.check(&format!("unix {k}: X to Y's socket"), refused, x.step(&Step::Reach(k, ys.clone())));
             r.check(&format!("unix {k}: control: Y to its own socket"), Want::Works, y.step(&Step::Reach(k, ys.clone())));
+            // Record mode: where X is refused, Z goes ahead.
+            r.check(&format!("record: unix {k}: Z to a socket made outside"), Want::Works, z.step(&Step::Reach(k, os.clone())));
+            r.check(&format!("record: unix {k}: Z to Y's socket"), Want::Works, z.step(&Step::Reach(k, ys.clone())));
+            r.check(&format!("record: unix {k}: Z to X's socket"), Want::Works, z.step(&Step::Reach(k, xs.clone())));
         }
         // Made outside, used inside.
         let (os, od) = (p("os.sock"), p("od.sock"));
@@ -867,6 +888,7 @@ fn rows(maps: &Maps, work: &str, procs: &[OwnedFd], id: &str) -> Result<(), Stri
         let n = exec(&mut out, &Step::MakePty).map_err(|e| format!("the outside can't make a pty: errno {e}"))?;
         let pts = |n: u32| format!("/dev/pts/{n}");
         r.check("pty made outside, opened by name from X", eperm, x.step(&Step::Open(pts(n))));
+        r.check("record: pty made outside, opened by name from Z", Want::Works, z.step(&Step::Open(pts(n))));
         r.check("control: the outside opens it", Want::Works, exec(&mut out, &Step::Open(pts(n))));
         maps.set_tag(n, SELFTEST_X).map_err(|e| format!("tagging a pty: {e}"))?;
         r.check("that pty after root tags it for X: X opens", Want::Works, x.step(&Step::Open(pts(n))));
@@ -874,6 +896,7 @@ fn rows(maps: &Maps, work: &str, procs: &[OwnedFd], id: &str) -> Result<(), Stri
         if let Some(m) = r.check("X makes a pty", Want::Works, x.step(&Step::MakePty)) {
             r.check("X reopens its own pty by name", Want::Works, x.step(&Step::Open(pts(m))));
             r.check("Y opens X's pty", eperm, y.step(&Step::Open(pts(m))));
+            r.check("record: Z opens X's pty", Want::Works, z.step(&Step::Open(pts(m))));
         }
         // A number past 255: the outside holds ptys until it gets one past
         // 255, then X makes one (the lowest free number is above).
@@ -905,6 +928,7 @@ fn rows(maps: &Maps, work: &str, procs: &[OwnedFd], id: &str) -> Result<(), Stri
         maps.allow(&key).map_err(|e| format!("listing a socket: {e}"))?;
         r.check("X to that socket, listed for X by inode", Want::Works, x.step(&Step::Reach('s', listed.clone())));
         r.check("Y to that socket (listed for X only)", refused, y.step(&Step::Reach('s', listed.clone())));
+        r.check("record: Z to that socket (listed for X only)", Want::Works, z.step(&Step::Reach('s', listed.clone())));
         let _ = maps.unallow(&key);
         // Outside the test scopes: untouched.
         r.check("outside: a stream connect", Want::Works, exec(&mut out, &Step::Reach('s', os.clone())));
@@ -914,6 +938,7 @@ fn rows(maps: &Maps, work: &str, procs: &[OwnedFd], id: &str) -> Result<(), Stri
     })();
     x.end();
     y.end();
+    z.end();
     drop(out);
     res?;
     if r.failures.is_empty() {

@@ -52,6 +52,18 @@
 //! - `agents setup` / `agents teardown` (daemon): the slice and anchor
 //!   units, the bus policy and the daemon unit's `Delegate=no` drop-in
 //!   (`agents_scope_policy`).
+//! - Protocol 26 (`namespaces.agentscope-record`): `agents setup record`
+//!   writes and starts the slice and anchor units only (no bus policy, no
+//!   drop-in, so no restart that would end sessions), what the agent walls'
+//!   record mode needs to place scopes at an upgrade; `agents layout` says
+//!   `recordReady` when the slices are present and root's and the anchors
+//!   active, whatever the policy and delegation. The owner's `layout on`
+//!   runs the full `setup` on top; `teardown` removes both.
+//! - Protocol 26 (`namespaces.agentbadge-record`): `agents scope … open
+//!   record [sid=<sid>]` enrols the open scope in the kernel checks'
+//!   record mode (`agents_badge::enrol_record`); never refuses the scope.
+//!   `sid=` on an enrolment (either mode) checks the session's hook socket
+//!   is listed.
 
 use std::ffi::OsStr;
 use std::io::Read;
@@ -62,7 +74,7 @@ use k2_root_proto::agent_cgroup::{argv1, pid_ok, start_of_stat, AgentWs, AGENTS_
 use k2_root_proto::agent_devices::{own_pty, EMPTY_WAIT};
 use k2_root_proto::agent_scope::{
     anchor_unit_in, classify_probe, is_adopted_description, may_scope_from, parse_scope_name, probe_scope_name, scope_cgroup, scope_name, slice_cgroup,
-    slice_unit_in, start_transient_argv, unit_files, Caps, Kind, Level, Probe, ScopeId, ScopeVerb, ADOPT_MAX_PIDS, OPEN_SLICE, SLEEP_PATHS, TOP_SLICE,
+    slice_unit_in, start_transient_argv, unit_files, BadgeMode, Caps, Kind, Level, Probe, ScopeId, ScopeVerb, ADOPT_MAX_PIDS, OPEN_SLICE, SLEEP_PATHS, TOP_SLICE,
 };
 use k2_root_proto::apps::ENV;
 use k2_root_proto::creds::{parse_unit_path, BUSCTL};
@@ -97,13 +109,14 @@ const EVENTS_CAP: usize = 4096;
 
 pub fn run(ctx: &Ctx, v: &ScopeVerb, who: &Caller) -> HResult<J> {
     match v {
-        ScopeVerb::Scope { ws, id, pid, start, kind, caps, devices, badge } => scope(ctx, who, ws, id, *pid, *start, *kind, caps, *devices, *badge),
+        ScopeVerb::Scope { ws, id, pid, start, kind, caps, devices, badge, sid } => scope(ctx, who, ws, id, *pid, *start, *kind, caps, *devices, *badge, sid.as_deref()),
         ScopeVerb::Adopt { ws, id, kind } => adopt(ctx, who, ws, id, *kind),
         ScopeVerb::Stop { ws, id } => stop(ctx, ws, id),
         ScopeVerb::Empty { ws, id } => empty(ctx, ws, id),
         ScopeVerb::StopAll => stop_all(ctx),
         ScopeVerb::Layout => layout(ctx, who),
         ScopeVerb::Setup => setup(ctx, who),
+        ScopeVerb::SetupRecord => setup_record(ctx, who),
         ScopeVerb::Teardown => teardown(ctx, who),
     }
 }
@@ -229,8 +242,9 @@ fn scope_members(ctx: &Ctx, kind: Kind, ws: &AgentWs, id: &ScopeId) -> Option<Ve
 }
 
 #[allow(clippy::too_many_arguments)]
-fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, kind: Kind, caps: &Caps, devices: bool, badge: bool) -> HResult<J> {
-    let (_, unit, uid) = daemon_unit(ctx, who)?;
+fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u64, kind: Kind, caps: &Caps, devices: bool, badge: BadgeMode, sid: Option<&str>) -> HResult<J> {
+    let (entry, unit, uid) = daemon_unit(ctx, who)?;
+    let owner = crate::agents_badge::HookOwner { user: &entry.user, uid };
     let held = held_exec(ctx, &unit, ws, pid, start, uid)?;
     require_slice(ctx, kind)?;
     let name = scope_name(ws, id);
@@ -276,7 +290,18 @@ fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u
     // (a fenced terminal session in the device mode). Without the ask (an
     // older daemon, the shared mode, a job or a service) none is attached.
     if kind == Kind::Open || !devices {
-        return Ok(json!({ "ok": true, "cgroup": want, "pid": pid, "scope": name, "kind": kind.as_str() }));
+        let mut out = json!({ "ok": true, "cgroup": want, "pid": pid, "scope": name, "kind": kind.as_str() });
+        // Protocol 26: an open scope in the kernel checks' record mode
+        // (counted, never refused). The parse lets `record` through for an
+        // open scope only; this never refuses the scope.
+        if kind == Kind::Open && badge == BadgeMode::Record {
+            let answer = match root_cgroup_dir(ctx, &want) {
+                Ok(Some(d)) => crate::agents_badge::enrol_record(ctx, ws, id, pid, start, held.as_ref(), &|| start_now(ctx, pid), &d, sid, &owner),
+                _ => crate::agents_badge::Enrolled { badge: "off: the scope's cgroup can't be read".into(), hook: None },
+            };
+            answer.put(&mut out);
+        }
+        return Ok(out);
     }
     // Protocol 22: the fenced scope's terminal device program, for the
     // session's own pty as root reads it. The session's exec helper waits
@@ -300,12 +325,12 @@ fn scope(ctx: &Ctx, who: &Caller, ws: &AgentWs, id: &ScopeId, pid: u32, start: u
     // Protocol 23: the kernel checks, only where the daemon asked. This
     // never refuses the scope: it answers "added" or "off: <reason>", and
     // the scope runs with the device rule either way.
-    if badge {
+    if badge == BadgeMode::Enforce {
         let answer = match root_cgroup_dir(ctx, &want) {
-            Ok(Some(d)) => crate::agents_badge::enrol(ctx, ws, id, pid, start, held.as_ref(), &|| start_now(ctx, pid), &d),
-            _ => "off: the scope's cgroup can't be read".to_string(),
+            Ok(Some(d)) => crate::agents_badge::enrol(ctx, ws, id, pid, start, held.as_ref(), &|| start_now(ctx, pid), &d, sid, &owner),
+            _ => crate::agents_badge::Enrolled { badge: "off: the scope's cgroup can't be read".into(), hook: None },
         };
-        out["badge"] = answer.into();
+        answer.put(&mut out);
     }
     Ok(out)
 }
@@ -765,6 +790,9 @@ fn probe(ctx: &Ctx, user: &str) -> (Probe, String) {
 fn layout(ctx: &Ctx, who: &Caller) -> HResult<J> {
     let (entry, unit, _) = daemon_unit(ctx, who)?;
     let mut ready = true;
+    // Protocol 26: the slices present and root's, the anchors active,
+    // whatever the bus policy and delegation (record mode's placement).
+    let mut record_ready = true;
     let mut slices = serde_json::Map::new();
     let mut anchors = serde_json::Map::new();
     for l in Level::ALL {
@@ -773,6 +801,7 @@ fn layout(ctx: &Ctx, who: &Caller) -> HResult<J> {
         let owner = if present { owner_of(&d).ok() } else { None };
         let root_owned = owner == Some(ctx.root_uid) && (!ctx.real_owners || is_cgroup2(&d));
         ready &= present && root_owned;
+        record_ready &= present && root_owned;
         slices.insert(l.slice().into(), json!({ "present": present, "rootOwned": root_owned, "owner": owner }));
         let state = ctx
             .exec
@@ -782,6 +811,7 @@ fn layout(ctx: &Ctx, who: &Caller) -> HResult<J> {
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| "unknown".into());
         ready &= state == "active";
+        record_ready &= state == "active";
         anchors.insert(l.anchor().into(), json!({ "active": state == "active", "state": state }));
     }
     let unit_dir = ctx.p(&cg(&unit));
@@ -841,6 +871,7 @@ fn layout(ctx: &Ctx, who: &Caller) -> HResult<J> {
     let mut v = json!({
         "ok": p1 != Probe::Allowed,
         "ready": ready,
+        "recordReady": record_ready,
         "slices": slices,
         "anchors": anchors,
         "unit": {
@@ -866,8 +897,9 @@ fn layout(ctx: &Ctx, who: &Caller) -> HResult<J> {
     Ok(v)
 }
 
-fn setup(ctx: &Ctx, who: &Caller) -> HResult<J> {
-    let entry = crate::daemon_unit::caller_entry(ctx, who)?;
+/// The slice and anchor unit files, written where they aren't ours
+/// already: `(sleep, changed)`. Shared by `setup` and `setup record`.
+fn put_units(ctx: &Ctx) -> HResult<(&'static str, bool)> {
     let sleep = SLEEP_PATHS
         .iter()
         .copied()
@@ -888,6 +920,38 @@ fn setup(ctx: &Ctx, who: &Caller) -> HResult<J> {
         // `sleep` passed the list above, so every render is `Some`.
         changed |= crate::apps::put_ours(ctx, &sysd, l.anchor(), |w| anchor_unit_in(w, l, sleep).unwrap_or_default())?;
     }
+    Ok((sleep, changed))
+}
+
+/// `agents setup record` (protocol 26): the slices and anchors only, as
+/// `setup` writes them, reloaded and started. No bus policy and no drop-in
+/// (so no restart of the daemon's unit, which would end every session):
+/// placement needs only the slice. Never touches a policy or drop-in a
+/// full `setup` already put in place.
+fn setup_record(ctx: &Ctx, who: &Caller) -> HResult<J> {
+    // The caller passed the daemon check; its entry is not needed further.
+    crate::daemon_unit::caller_entry(ctx, who)?;
+    let (sleep, changed) = put_units(ctx)?;
+    if changed {
+        ctx.run_ok(SYSTEMCTL, &["daemon-reload"], None)?;
+    }
+    let anchors: Vec<&str> = Level::ALL.iter().map(|l| l.anchor()).collect();
+    let mut a = vec!["enable", "--now"];
+    a.extend(&anchors);
+    ctx.run_ok(SYSTEMCTL, &a, None)?;
+    Ok(json!({
+        "ok": true,
+        "record": true,
+        "changed": changed,
+        "sleep": sleep,
+        "slices": Level::ALL.iter().map(|l| l.slice()).collect::<Vec<_>>(),
+        "anchors": anchors,
+    }))
+}
+
+fn setup(ctx: &Ctx, who: &Caller) -> HResult<J> {
+    let entry = crate::daemon_unit::caller_entry(ctx, who)?;
+    let (sleep, changed) = put_units(ctx)?;
     // Rows 1c, 2 and P4: the bus policy and the daemon unit's drop-in.
     let policy = crate::agents_scope_policy::install(ctx, &entry)?;
     if changed || policy.delegate_dropin {

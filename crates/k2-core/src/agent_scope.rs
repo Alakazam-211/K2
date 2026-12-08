@@ -80,17 +80,27 @@ pub struct ScopePlan {
     /// terminal device program on its scope (protocol 22, `devices`).
     /// Never for jobs, services or the shared mode.
     pub devices: bool,
-    /// The kernel checks (protocol 23, `badge`, after `devices` only): root
-    /// enrols the scope where the checks are loaded. Never refuses the
-    /// scope ([`crate::agent_kernel_checks`]).
-    pub badge: bool,
+    /// The kernel checks (the walls plan's 3-way badge): `Enforce`
+    /// (protocol 23, `devices badge`, a fenced terminal session only) or
+    /// `Record` (protocol 26, `record`, an open scope only: counted, never
+    /// refused). Root enrols the scope where the checks are loaded; never
+    /// refuses the scope ([`crate::agent_kernel_checks`]). A mode the
+    /// scope's kind can't take is never sent.
+    pub badge: BadgeMode,
+    /// The session id (protocol 26, `sid=`): root checks the session's hook
+    /// socket is listed when it enrols the scope. Sent only with a badge
+    /// mode and only when it is a session id the helper takes.
+    pub sid: Option<String>,
 }
+
+/// The walls plan's 3-way badge, the helper's own type.
+pub use k2_root_proto::agent_scope::BadgeMode;
 
 impl ScopePlan {
     pub fn new(fenced: bool) -> Result<Self, String> {
         let mut b = [0u8; 8];
         getrandom::getrandom(&mut b).map_err(|e| format!("no random scope id: {e}"))?;
-        Ok(ScopePlan { id: b.iter().map(|x| format!("{x:02x}")).collect(), fenced, mem_mb: None, cpu_pct: None, devices: false, badge: false })
+        Ok(ScopePlan { id: b.iter().map(|x| format!("{x:02x}")).collect(), fenced, mem_mb: None, cpu_pct: None, devices: false, badge: BadgeMode::Off, sid: None })
     }
     pub fn kind(&self) -> Kind {
         if self.fenced {
@@ -131,9 +141,17 @@ impl ScopePlan {
         }
         if self.devices && self.fenced {
             v.push("devices".into());
-            if self.badge {
+            if self.badge == BadgeMode::Enforce {
                 v.push("badge".into());
             }
+        }
+        let record = self.badge == BadgeMode::Record && !self.fenced;
+        if record {
+            v.push("record".into());
+        }
+        let enrolling = record || (self.badge == BadgeMode::Enforce && self.devices && self.fenced);
+        if let Some(sid) = self.sid.as_deref().filter(|s| enrolling && k2_root_proto::agent_badge::session_ok(s)) {
+            v.push(format!("{}{sid}", k2_root_proto::agent_scope::SID_PREFIX));
         }
         v
     }
@@ -395,7 +413,7 @@ fn place_with(call: Option<Shared>, ws: &str, plan: &ScopePlan, pid: u32, start:
         crate::agent_pty_hold::note_own_pty(&crate::agent_pty_hold::HoldKey { ws: ws.to_string(), id: plan.id.clone() }, major, n);
     }
     // Protocol 23: what the kernel checks' enrolment answered (status counts).
-    if plan.badge {
+    if plan.badge == BadgeMode::Enforce {
         crate::agent_kernel_checks::note_placement(ws, &plan.id, &v);
     }
     match v["cgroup"].as_str() {
@@ -490,20 +508,49 @@ mod tests {
         let ws = rp::AgentWs::parse(WS).unwrap();
         let id = rp::ScopeId::parse("0123456789abcdef").unwrap();
         assert_eq!(scope_name(WS, "0123456789abcdef"), Some(rp::scope_name(&ws, &id)));
-        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: Some(512), cpu_pct: Some(150), devices: false, badge: false };
+        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: Some(512), cpu_pct: Some(150), devices: false, badge: BadgeMode::Off, sid: None };
         assert_eq!(p.cgroup(WS), Some(rp::scope_cgroup(rp::Kind::Fenced, &ws, &id)));
         let argv = p.argv(WS, 4242, 99);
         let tail: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
         assert!(rp::ScopeVerb::parse(&tail).is_some(), "the helper parses the daemon's argv: {argv:?}");
         // The kernel checks' flag rides after `devices` only, and the helper
         // reads it as asked (protocol 23).
-        let b = ScopePlan { devices: true, badge: true, mem_mb: None, cpu_pct: None, ..p.clone() };
+        let b = ScopePlan { devices: true, badge: BadgeMode::Enforce, mem_mb: None, cpu_pct: None, ..p.clone() };
         let argv = b.argv(WS, 4242, 99);
         assert!(argv.ends_with(&["devices".to_string(), "badge".to_string()]), "{argv:?}");
         let tail: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
-        assert!(matches!(rp::ScopeVerb::parse(&tail), Some(rp::ScopeVerb::Scope { devices: true, badge: true, .. })), "{argv:?}");
-        let no_devices = ScopePlan { devices: false, badge: true, ..b.clone() };
+        assert!(matches!(rp::ScopeVerb::parse(&tail), Some(rp::ScopeVerb::Scope { devices: true, badge: BadgeMode::Enforce, .. })), "{argv:?}");
+        let no_devices = ScopePlan { devices: false, badge: BadgeMode::Enforce, ..b.clone() };
         assert!(!no_devices.argv(WS, 1, 1).iter().any(|a| a == "badge"), "no badge without devices");
+        // Protocol 26: record on an open scope, the session id last; the
+        // helper reads exactly what was asked.
+        let r = ScopePlan { fenced: false, devices: false, badge: BadgeMode::Record, sid: Some("0f0e0d0c-0b0a-4900-8000-000000000001".into()), ..p.clone() };
+        let argv = r.argv(WS, 4242, 99);
+        assert!(argv.ends_with(&["record".to_string(), "sid=0f0e0d0c-0b0a-4900-8000-000000000001".to_string()]), "{argv:?}");
+        let tail: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+        match rp::ScopeVerb::parse(&tail) {
+            Some(rp::ScopeVerb::Scope { kind: rp::Kind::Open, badge: BadgeMode::Record, sid: Some(sid), .. }) => assert_eq!(sid, "0f0e0d0c-0b0a-4900-8000-000000000001"),
+            other => panic!("{argv:?}: {other:?}"),
+        }
+        let e = ScopePlan { sid: Some("s1".into()), ..b.clone() };
+        let argv = e.argv(WS, 4242, 99);
+        assert!(argv.ends_with(&["devices".to_string(), "badge".to_string(), "sid=s1".to_string()]), "{argv:?}");
+        let tail: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+        assert!(matches!(rp::ScopeVerb::parse(&tail), Some(rp::ScopeVerb::Scope { badge: BadgeMode::Enforce, sid: Some(_), .. })), "{argv:?}");
+        // Never a mode the kind can't take, never a sid without an
+        // enrolment or one the helper wouldn't take.
+        let fenced_record = ScopePlan { fenced: true, devices: true, badge: BadgeMode::Record, sid: Some("s1".into()), ..p.clone() };
+        let argv = fenced_record.argv(WS, 1, 1);
+        assert!(!argv.iter().any(|a| a == "record" || a == "badge" || a.starts_with("sid=")), "a fenced scope is never record: {argv:?}");
+        let off_sid = ScopePlan { fenced: false, badge: BadgeMode::Off, sid: Some("s1".into()), ..p.clone() };
+        assert!(!off_sid.argv(WS, 1, 1).iter().any(|a| a.starts_with("sid=")), "no sid without an enrolment");
+        let bad_sid = ScopePlan { sid: Some("../x".into()), ..r.clone() };
+        assert!(!bad_sid.argv(WS, 1, 1).iter().any(|a| a.starts_with("sid=")), "no sid the helper refuses");
+        for plan in [&r, &e, &fenced_record, &off_sid, &bad_sid] {
+            let argv = plan.argv(WS, 4242, 99);
+            let tail: Vec<&str> = argv[1..].iter().map(String::as_str).collect();
+            assert!(rp::ScopeVerb::parse(&tail).is_some(), "the helper parses every argv the daemon sends: {argv:?}");
+        }
         for name in [format!("k2-agent-{WS}:0123456789abcdef.scope"), "k2-agent-a:b.scope".into(), format!("k2-agent-{WS}-0123456789abcdef.scope")] {
             assert_eq!(parse_scope_name(&name).is_some(), rp::parse_scope_name(&name).is_some(), "{name}");
         }
@@ -608,7 +655,7 @@ mod tests {
     #[test]
     fn place_records_the_sessions_own_pty_number() {
         let _home = crate::test_env::TempHome::new();
-        let plan = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: true, badge: false };
+        let plan = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: true, badge: BadgeMode::Off, sid: None };
         let key = crate::agent_pty_hold::HoldKey { ws: WS.into(), id: plan.id.clone() };
         let want = plan.cgroup(WS).expect("a cgroup");
         let answer = |major: u32, minor: u32| -> Shared {
@@ -625,7 +672,7 @@ mod tests {
 
     #[test]
     fn a_plan_names_its_scope_and_slice() {
-        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: false, badge: false };
+        let p = ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: false, badge: BadgeMode::Off, sid: None };
         assert_eq!(p.unit(WS).as_deref(), Some(format!("k2-agent-{WS}:0123456789abcdef.scope").as_str()));
         assert_eq!(p.cgroup(WS).as_deref(), Some(format!("/k2agents.slice/k2agents-fenced.slice/k2-agent-{WS}:0123456789abcdef.scope").as_str()));
         assert_eq!(p.argv(WS, 4242, 99), ["agents", "scope", WS, "0123456789abcdef", "4242", "99", "fenced"]);

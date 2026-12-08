@@ -363,6 +363,16 @@ const GENERATED_PREFIXES: &[(&str, &str, bool)] = &[
     ("api-", "api-key-1-5e0c1a9b-2f3d-4e5f-8a7b-6c5d4e3f2a1b", false),
 ];
 
+/// `format!` heads in spawning files that are NOT session names, so the
+/// scan below passes over them (each must still be found, or it's stale).
+/// They are never classified as an agent's or not: no session is ever
+/// named this way.
+const NOT_SESSION_NAMES: &[(&str, &str)] = &[
+    // terminal_spawn_once.rs: the layout item id of a run-once spawn's tab,
+    // `item-<pane_group_id>` (a pane group's id in the workspace layout).
+    ("item-", "terminal_spawn_once.rs"),
+];
+
 /// The daemon's and k2-core's source (no test files or in-file test
 /// modules: they name made-up sessions), and whether the file spawns
 /// sessions (builds a spawn request or registers one).
@@ -435,8 +445,14 @@ fn every_session_name_prefix_k2_generates_is_classified() {
     let sources = spawn_sources();
     assert!(sources.iter().filter(|s| s.2).count() > 5, "the scan found the spawn code");
     let mut seen = std::collections::BTreeSet::new();
+    let mut not_names_seen = std::collections::BTreeSet::new();
     for (path, src, spawns) in &sources {
         for p in generated_prefixes(src, *spawns) {
+            if let Some((k, file)) = NOT_SESSION_NAMES.iter().find(|(k, _)| p.starts_with(k)) {
+                assert!(path.ends_with(file), "{path} generates {p:?}, listed as not a session name only for {file}");
+                not_names_seen.insert(*k);
+                continue;
+            }
             assert!(
                 GENERATED_PREFIXES.iter().any(|(k, _, _)| p.starts_with(k)),
                 "{path} generates session names starting {p:?}: classify it in GENERATED_PREFIXES (an agent's or not) and in names_an_agent"
@@ -446,6 +462,9 @@ fn every_session_name_prefix_k2_generates_is_classified() {
     }
     // The scan still finds the kinds we know (it would go quiet if the
     // spawn code moved).
+    for (k, file) in NOT_SESSION_NAMES {
+        assert!(not_names_seen.contains(k), "{k:?} is listed as not a session name for {file} but the scan no longer finds it: drop the row");
+    }
     for want in ["tab-", "terminal-", "remote-shell-", "api-"] {
         assert!(seen.iter().any(|p| p.starts_with(want)), "{want} not found by the scan: {seen:?}");
     }

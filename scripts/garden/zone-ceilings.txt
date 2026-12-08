@@ -22,7 +22,6 @@
 2 crates/k2-core/src/skin_door.rs
 2 crates/k2-daemon/src/apps/domains.rs
 2 crates/k2-daemon/src/apps/relay_claims.rs
-1 crates/k2-core/src/app_templates/mod.rs
 1 crates/k2-core/src/push/legacy_golden.rs
 1 crates/k2-core/src/refusals/rows.rs
 1 crates/k2-core/src/skills/content.rs

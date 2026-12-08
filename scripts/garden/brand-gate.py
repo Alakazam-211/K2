@@ -144,11 +144,12 @@ runs both.
 
 What is counted: a code line, the zone gate's way. Rust under crates/ and
 src-tauri/src/: not a `//` line, not after a `//` (for the command's kinds,
-the flip's own reading of strings and comments), not from the file's first
-`#[cfg(test)]` (or `#[cfg(all(test, …))]`) inline `mod name {` to its
-closing `}` (the module only: rustfmt puts that brace alone at the `mod`
-line's indent, and the code after it counts again; a `mod name;` only
-declares a test file, and the code after it counts too), and test
+the flip's own reading of strings and comments), not in an
+`#[cfg(test)]` (or `#[cfg(all(test, …))]`) inline `mod name {` to the
+brace that closes it (the module only, by the flip's test_mod_lines, which
+counts braces in code and not in strings or comments; the code after it
+counts again; a `mod name;` only declares a test file, and the code after
+it counts too), and test
 files (tests.rs, *_test.rs, *_tests.rs, test_*.rs, tests_*.rs). Renderer under src/: .ts and
 .tsx, not a comment line.
 Test files are not counted (they pin what the names are), nor the brand and
@@ -169,9 +170,6 @@ import re
 import sys
 
 SKIP_DIRS = {"target", "node_modules", ".git", "binaries", "tests", "benches", "fuzz", "fixtures", "__tests__", "dist"}
-TEST_MOD = re.compile(r"\s*(pub(\([a-z]+\))? )?mod \w+")
-# `#[cfg(test)]` or `#[cfg(all(test, …))]`, not `#[cfg(not(test))]`.
-TEST_CFG = re.compile(r"#\[cfg\((all\()?test[,)]")
 RUST_TAIL = re.compile(r"\s//.*$")
 MODULES = {
     "crates/k2-client/src/brand.rs",
@@ -824,44 +822,27 @@ def ts_cli_kinds(lines, code, known, out):
         out[kind] = [(i + 1, lines[i].strip()) for i in rows]
 
 
-def inline_test_mod(line):
-    """`mod name {` with its body here. A `mod name;` only declares a test
-    file (left out by its name or folder); the code after it still counts."""
-    return bool(TEST_MOD.match(line)) and not line.rstrip().endswith(";")
-
-
-def test_mod_lines(path, lines):
-    """The line indexes of every inline test module: each `#[cfg(test)]`
-    (or `#[cfg(all(test, …))]`) line, its `mod name {` and everything to
-    the module's own closing `}`, which rustfmt writes alone at the `mod`
-    line's indent. A module whose closing brace isn't found that way stops
-    the gate: reading on would count test code, and stopping there would
-    leave the rest of the file unread."""
-    skip = set()
-    i = 0
-    while i < len(lines):
-        if TEST_CFG.match(lines[i].strip()) and i + 1 < len(lines) and inline_test_mod(lines[i + 1]):
-            head = lines[i + 1]
-            close = head[: len(head) - len(head.lstrip())] + "}"
-            j = i + 2
-            while j < len(lines) and lines[j].rstrip() != close:
-                j += 1
-            if j == len(lines):
-                sys.exit(f"brand-gate: {path}:{i + 2}: no closing '}}' at the indent of this test module's `mod` line")
-            skip.update(range(i, j + 1))
-            i = j + 1
-        else:
-            i += 1
+def test_mod_lines(path, text):
+    """The line indexes of every inline test module, by the CLI-name flip's
+    test_mod_lines: each `#[cfg(test)]` (or `#[cfg(all(test, …))]`) line,
+    its `mod name {` and everything to the brace that closes it, counted in
+    code only. A module with no closing brace stops the gate: reading on
+    would count test code, and stopping there would leave the rest of the
+    file unread."""
+    skip, open_at = flip.test_mod_lines(text)
+    if skip is None:
+        sys.exit(f"brand-gate: {path}:{open_at}: no closing '}}' for this test module")
     return skip
 
 
 def counted_lines(path, area, known):
     """{kind: [(line number, text)]} for one file, read once."""
     with open(path, encoding="utf-8", errors="replace") as f:
-        lines = f.read().split("\n")
+        text = f.read()
+    lines = text.split("\n")
     out = {}
     code = []
-    skip = test_mod_lines(path, lines) if area["rust"] else set()
+    skip = test_mod_lines(path, text) if area["rust"] else set()
     for i, line in enumerate(lines):
         s = line.strip()
         if i in skip:

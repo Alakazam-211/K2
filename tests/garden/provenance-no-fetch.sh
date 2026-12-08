@@ -82,6 +82,45 @@ cp "$T/saved" "$S/crates/k2-node/src/lib.rs"
 cmp "$S/crates/k2-node/src/lib.rs" "$HERE/crates/k2-node/src/lib.rs" || die "the comment plant: lib.rs is not back"
 [ "$rc" = 0 ] || die "an id in a comment or a compare failed the scan: $got"; ok
 
+# An inline test module is left out only to the brace that closes it: a
+# fetch after an early one is read. Nested braces, a raw string with a lone
+# `}`, a char '}' and comments inside it do not end it early, and a
+# `#[cfg(test)] mod` inside a string is not a test module.
+P="$S/crates/k2-node/src/planted_early.rs"
+cat > "$P" <<'RS'
+#[cfg(test)]
+mod early_tests {
+    fn t() {
+        let s = r#"
+}
+fn fake() { let _ = reqwest::blocking::get("https://k2.dev/compute/builder/v1/owner/"); }
+"#;
+        let c = '}';
+        // }
+        /* } */
+        if true { let _ = reqwest::blocking::get("https://k2.dev/compute/builder/v1/owner/"); }
+    }
+    fn u() { let _ = reqwest::blocking::get("https://k2.dev/compute/builder/v1/owner/"); }
+}
+fn late() { let _ = reqwest::blocking::get("https://k2.dev/compute/builder/v1/owner/"); }
+const SRC: &str = r#"
+#[cfg(test)]
+mod tests {
+"#;
+fn later() { let _ = url::Url::parse("https://k2.dev/compute/buildtypes/job/v1"); }
+RS
+rc=0; got="$(python3 "$SCAN" --root "$S" 2>&1)" || rc=$?
+[ "$rc" = 1 ] || die "a fetch after an early test module: the scan passed: $got"
+printf '%s\n' "$got" | grep -q "^  crates/k2-node/src/planted_early.rs:15: " || die "an early test module: line 15 not named: $got"
+printf '%s\n' "$got" | grep -q "^  crates/k2-node/src/planted_early.rs:20: " || die "an early test module: line 20 not named: $got"
+printf '%s\n' "$got" | grep -q "^provenance-no-fetch: FAILED: 2 calls fetch a provenance id" || die "an early test module: $got"; ok
+# A test module with no closing brace stops the scan with its line.
+printf 'fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() {}\n' > "$P"
+rc=0; got="$(python3 "$SCAN" --root "$S" 2>&1)" || rc=$?
+[ "$rc" = 1 ] || die "an open test module: the scan passed: $got"
+case "$got" in *"FAILED: crates/k2-node/src/planted_early.rs:3: no closing '}' for this test module"*) ok ;; *) die "an open test module: $got" ;; esac
+rm "$P"
+
 # A tree whose ids are gone fails: the scan can't pass by finding nothing.
 for f in crates/k2-node-proto/src/provenance.rs crates/kessel-attest/src/statement.rs; do
     cp "$S/$f" "$T/saved"

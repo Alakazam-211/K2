@@ -82,6 +82,44 @@ printf '%s\n' "$out" | grep -q "^K2 names at $(git -C "$T" rev-parse --short HEA
 set +e; out="$(cd "$T" && python3 "$INV" --lines nope 2>&1)"; code=$?; set -e
 [ "$code" = 1 ] && case "$out" in *"usage: brand-inventory.py"*) ok ;; *) die "bad argument: exit $code: $out" ;; esac
 
+# An inline test module is left out only to the brace that closes it: a
+# line after an early one counts. Nested braces, a raw string with a lone
+# `}`, a char '}' and comments inside it do not end it early, and a
+# `#[cfg(test)] mod` inside a string is not a test module.
+cat > "$T/crates/a/src/early.rs" <<'RS'
+#[cfg(test)]
+mod early_tests {
+    fn t() {
+        let s = r#"
+}
+fn fake() -> &'static str { "fake.k2.dev" }
+"#;
+        let c = '}';
+        // }
+        /* } */
+        if true { let h = "nested.k2.dev"; }
+    }
+    fn u() -> &'static str { "after.nested.k2.dev" }
+}
+fn late() -> &'static str { "cert.k2.dev" }
+const SRC: &str = r#"
+#[cfg(test)]
+mod tests {
+"#;
+fn later() -> &'static str { "relay.k2.dev" }
+RS
+git -C "$T" add -A
+out="$(cd "$T" && python3 "$INV" --lines zone rust)"
+want_out="$(printf '%s\n' 'crates/a/src/early.rs:15: fn late() -> &'"'"'static str { "cert.k2.dev" }' \
+    'crates/a/src/early.rs:20: fn later() -> &'"'"'static str { "relay.k2.dev" }' \
+    'crates/a/src/lib.rs:4: fn c() -> String { format!("{l}.k2.dev") }')"
+[ "$out" = "$want_out" ] || die "an early test module: --lines zone rust printed: $out"; ok
+# A test module with no closing brace stops the count with its line.
+printf 'fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let h = "a.k2.dev"; }\n' > "$T/crates/a/src/early.rs"
+set +e; out="$(cd "$T" && python3 "$INV" --json 2>&1)"; code=$?; set -e
+[ "$code" = 1 ] && case "$out" in *"crates/a/src/early.rs:3: no closing '}' for this test module"*) ok ;; *) die "an open test module: exit $code: $out" ;; esac
+git -C "$T" rm -q -f crates/a/src/early.rs
+
 # The real tree runs and finds the product name in the renderer.
 n="$(cd "$HERE" && python3 "$INV" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["lines"]["product-name"]["renderer"])')"
 [ "$n" -gt 0 ] || die "the real tree: no product name in the renderer"; ok

@@ -17,8 +17,9 @@ pass by looking for nothing.
 
 Then it reads the shipped code (crates/, src-tauri/, src/renderer/, cli/;
 test folders and test files left out, as are other teams' libraries
-(vendor/, zen-lib/, *.min.js), and a Rust file from its first inline
-`#[cfg(test)] mod name {` on) for every call that fetches, dials or
+(vendor/, zen-lib/, *.min.js), and a Rust file's inline
+`#[cfg(test)] mod name {` to the brace that closes it, by the CLI-name
+flip's test_mod_lines) for every call that fetches, dials or
 builds a URL: HTTP clients (reqwest, ureq, .get/.post and the like,
 post_json, fetch, axios), URL and URI builders (Url::parse, new URL,
 .uri), sockets (connect_async, TcpStream::connect, WebSocket), links
@@ -29,9 +30,18 @@ literal prefix k2.dev/compute/, a constant's name, a provenance field
 same file set from one of those (`let url = format!("{BUILDER_ID_OWNER}..")`).
 Comment lines are not read.
 """
+import importlib.util
 import os
 import re
 import sys
+
+# Test modules, by the CLI-name flip's own reader of strings and comments
+# (loaded by path: its file name has hyphens). No bytecode is written.
+sys.dont_write_bytecode = True
+_spec = importlib.util.spec_from_file_location(
+    "cli_name_flip", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cli-name-flip.py"))
+flip = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(flip)
 
 SOURCES = ("crates/k2-node-proto/src/provenance.rs", "crates/kessel-attest/src/statement.rs")
 PREFIX = "https://k2.dev/compute/"
@@ -40,8 +50,6 @@ EXTS = (".rs", ".ts", ".tsx", ".js", ".mjs", ".cjs", ".sh", ".py")
 SKIP_DIRS = {"target", "node_modules", ".git", "tests", "benches", "fuzz", "fixtures", "__tests__", "dist", "testdata", "vendor", "zen-lib"}
 TEST_FILE = re.compile(r"(^tests\.rs$|_tests?\.rs$|^test_.*\.rs$|\.test\.[cm]?[jt]sx?$|\.spec\.[jt]sx?$|\.wktest\.ts$|-fixture\.ts$|\.d\.ts$|\.min\.js$)")
 CONST = re.compile(r'^\s*pub const ([A-Z][A-Z0-9_]*): &str = "([^"]*)";', re.M)
-CFG_TEST = re.compile(r"\s*#\[cfg\(test\)\]\s*$")
-TEST_MOD = re.compile(r"\s*(pub(\([a-z]+\))? )?mod \w+\s*\{")
 COMMENT = re.compile(r"^\s*(//|/\*|\*|#(?![\[!]))")
 
 # A call that fetches, dials, builds a URL or opens a link, each up to the
@@ -112,18 +120,17 @@ def shipped_files(root):
 
 
 def code_lines(path, rel):
-    """The file's lines, comment lines blanked, a Rust file cut at its
-    first inline test module."""
+    """The file's lines, comment lines and a Rust file's inline test
+    modules blanked (so line numbers stay the file's own)."""
     with open(path, encoding="utf-8", errors="replace") as f:
-        lines = f.read().split("\n")
+        text = f.read()
+    lines = text.split("\n")
+    skip = set()
     if rel.endswith(".rs"):
-        for i, line in enumerate(lines):
-            if CFG_TEST.match(line):
-                nxt = next((x for x in lines[i + 1:] if x.strip()), "")
-                if TEST_MOD.match(nxt):
-                    lines = lines[:i]
-                    break
-    return ["" if COMMENT.match(x) else x for x in lines]
+        skip, open_at = flip.test_mod_lines(text)
+        if skip is None:
+            sys.exit(f"provenance-no-fetch: FAILED: {rel}:{open_at}: no closing '}}' for this test module")
+    return ["" if i in skip or COMMENT.match(x) else x for i, x in enumerate(lines)]
 
 
 def argument(text, start):

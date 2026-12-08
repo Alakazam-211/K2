@@ -73,8 +73,10 @@ rm "$T/crates/a/src/decl.rs"
 
 # An inline test module is left out only to its own closing brace: the code
 # after it counts again (an early test module used to end the count for the
-# rest of the file). Nested modules too; a module whose closing brace isn't
-# at its `mod` line's indent stops the gate.
+# rest of the file). Nested modules too. Braces count in code only: nested
+# braces, a raw string with a lone `}`, a char '}' and comments inside the
+# module do not end it early, and a `#[cfg(test)] mod` inside a string is
+# not a test module. A module with no closing brace stops the gate.
 printf 'fn a() {}\n#[cfg(test)]\nmod tests {\n    fn t() { let h = "Restart K2"; }\n}\nfn late() -> &str { "Restart K2" }\n' > "$T/crates/a/src/early.rs"
 run 1 "crates/a/src/early.rs:6 spells out K2 and has no K2 row"
 lacks "early.rs:4" --list
@@ -83,8 +85,34 @@ printf 'mod outer {\n    fn a() {}\n    #[cfg(test)]\n    mod tests {\n        f
 run 1 "crates/a/src/nested.rs:7 spells out K2 and has no K2 row"
 lacks "nested.rs:5" --list
 rm "$T/crates/a/src/nested.rs"
-printf '#[cfg(test)]\nmod tests {\n    fn t() {}\n  }\nfn x() {}\n' > "$T/crates/a/src/broken.rs"
-run 1 "no closing '}' at the indent of this test module's"
+cat > "$T/crates/a/src/braces.rs" <<'RS'
+#[cfg(test)]
+mod early_tests {
+    fn t() {
+        let s = r#"
+}
+fn fake() -> &'static str { "Restart K2" }
+"#;
+        let c = '}';
+        // }
+        /* } */
+        if true { let _ = "Restart K2"; }
+    }
+    fn u() -> &'static str { "Update K2" }
+}
+fn late() -> &'static str { "Restart K2" }
+const SRC: &str = r#"
+#[cfg(test)]
+mod tests {
+"#;
+fn later() -> &'static str { "Update K2" }
+RS
+run 1 "crates/a/src/braces.rs:15 spells out K2 and has no K2 row"
+run 0 "K2 crates/a/src/braces.rs:20: fn later()" --list
+for n in 6 11 13; do lacks "braces.rs:$n:" --list; done
+rm "$T/crates/a/src/braces.rs"
+printf '#[cfg(test)]\nmod tests {\n    fn t() {}\nfn x() {}\n' > "$T/crates/a/src/broken.rs"
+run 1 "crates/a/src/broken.rs:2: no closing '}' for this test module"
 rm "$T/crates/a/src/broken.rs"
 
 # One more K2 line in a listed file fails and names the file and both counts.

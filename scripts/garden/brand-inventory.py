@@ -13,8 +13,9 @@ against a saved number: every lane adds and removes such lines, so a saved
 count would fail all of them. Run it when the numbers are wanted.
 
 A line is counted once per kind. "code" means the line is not a comment
-(`//`, `///`, `#`, `*`, `<!--`) and, in Rust, is above the file's first
-`#[cfg(test)] mod`. Test files are their own area, whatever their folder.
+(`//`, `///`, `#`, `*`, `<!--`) and, in Rust, is not in an inline
+`#[cfg(test)] mod name {` (to the brace that closes it, by the CLI-name
+flip's test_mod_lines). Test files are their own area, whatever their folder.
 
 Kinds:
   product-name   the word K2 on its own (K2, "K2 Connect", K2.app; not K2_X,
@@ -32,10 +33,20 @@ Kinds:
 Not counted anywhere: vendor/, third_party/, lock files, the built cli/k2
 (cli/src is counted), generated files, tests/golden, WHATS_NEW.md (history).
 """
+import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
+
+# Test modules, by the CLI-name flip's own reader of strings and comments
+# (loaded by path: its file name has hyphens). No bytecode is written.
+sys.dont_write_bytecode = True
+_spec = importlib.util.spec_from_file_location(
+    "cli_name_flip", os.path.join(os.path.dirname(os.path.abspath(__file__)), "cli-name-flip.py"))
+flip = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(flip)
 
 SKIP_PREFIX = ("vendor/", "third_party/", "tests/golden/", "sdk/generated/", "sdk/server/dist/", "sdk/server/src/generated/")
 SKIP_EXACT = {"cli/k2", "WHATS_NEW.md", "src/shared/cli-catalog.generated.json"}
@@ -58,7 +69,6 @@ RE = {
     "rdns-id": re.compile(r"\bdev\.k2\.[a-z0-9]+(?:[.-][a-z0-9]+)*"),
 }
 TEST_NAME = re.compile(r"(^tests\.rs$|_tests?\.rs$|^test_.*\.rs$|\.test\.(ts|tsx|js|mjs)$|\.spec\.(ts|tsx)$)")
-TEST_MOD = re.compile(r"\s*(pub(\([a-z]+\))? )?mod \w+")
 COMMENT = ("//", "#", "*", "/*", "<!--", "{/*")
 
 
@@ -93,10 +103,15 @@ def code_lines(path, text):
     lines = text.split("\n")
     is_rust = path.endswith(".rs")
     is_prose = path.endswith(".md") or path.endswith(".json") or path.endswith(".txt")
+    skip = set()
+    if is_rust:
+        skip, open_at = flip.test_mod_lines(text)
+        if skip is None:
+            sys.exit(f"brand-inventory: {path}:{open_at}: no closing '}}' for this test module")
     for i, line in enumerate(lines):
         s = line.strip()
-        if is_rust and s.startswith("#[cfg(test)]") and i + 1 < len(lines) and TEST_MOD.match(lines[i + 1]):
-            return
+        if i in skip:
+            continue
         if not is_prose and s.startswith(COMMENT) and not s.startswith("#["):
             continue
         yield i + 1, line

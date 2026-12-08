@@ -85,7 +85,7 @@ async fn a_sim_open_is_judged_against_the_nodes_own_state() {
     // Admitted: memory is reserved and jobs see less. Read off what the
     // node counts as used, not the admission's free memory: that is also
     // capped by the host's live MemAvailable, so on a host with less
-    // available than the cap a 1G reservation doesn't move it (k2-arch:
+    // available than the cap a 1G reservation doesn't move it (one node:
     // 20/20 red at 13-15 GB available).
     let cap = n.local.lock().unwrap().policy.mem_cap_bytes;
     let used_mem = || {

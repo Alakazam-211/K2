@@ -179,7 +179,7 @@ pub fn as_this_brand(text: &str) -> String {
 /// the binary says: the same error and exit, worded by the version that
 /// ran. Python 3.14 says a failed `in` on a value with no `in` (`'k' in 5`)
 /// "argument of type 'int' is not a container or iterable" where 3.13 and
-/// before say "… is not iterable" (seen on k2-arch, 12-03). Only that
+/// before say "… is not iterable" (seen on a compute node, 12-03). Only that
 /// exact phrase changes; anything else the shell says stays as it is.
 pub fn python_words(text: &str) -> String {
     text.replace("' is not a container or iterable", "' is not iterable")

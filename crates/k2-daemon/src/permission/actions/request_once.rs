@@ -306,7 +306,17 @@ fn check(ctx: &Ctx) -> Check {
 /// login may use is the owner token's: the card stays open for the owner
 /// at the desktop (nothing is decided).
 fn may_run(k: &Kept, who: &Answerer) -> Result<(), Applied> {
-    let Answerer::Login { user, .. } = who else { return Ok(()) };
+    let user = match who {
+        Answerer::OwnerToken => return Ok(()),
+        Answerer::Login { user, .. } => user,
+        // An agent never runs another agent's refused request as a person.
+        Answerer::AdminAgent(_) => {
+            return Err(Applied::Refused {
+                code: "action_card_person_only".into(),
+                message: "An admin agent never answers this card: a person runs the request.".into(),
+            })
+        }
+    };
     let Some(role) = k2_core::connect_users::role_for_user(user) else {
         return Err(Applied::Refused { code: "role_required".into(), message: "that login no longer exists on this server".into() });
     };
@@ -424,6 +434,7 @@ fn run_loopback(r: &Replay) -> Result<(u16, String), String> {
     let (token, session) = match &r.who {
         Answerer::OwnerToken => (k2_core::hook_config::get_token().to_string(), false),
         Answerer::Login { user, .. } => (k2_core::connect_users::create_session(user), true),
+        Answerer::AdminAgent(_) => return Err("an admin agent never runs this card's request".to_string()),
     };
     if token.is_empty() {
         return Err(format!("{} has no owner token yet", product_name!()));
@@ -483,6 +494,7 @@ fn who_words(who: &Answerer) -> String {
     match who {
         Answerer::OwnerToken => "the owner".to_string(),
         Answerer::Login { user, .. } => user.clone(),
+        Answerer::AdminAgent(a) => a.stamp(),
     }
 }
 

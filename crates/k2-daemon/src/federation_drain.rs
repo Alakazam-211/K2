@@ -26,8 +26,8 @@
 //! ## Ordering + outcomes
 //!
 //! Per peer, envelopes deliver OLDEST-FIRST by the inner signal's creation
-//! time; the first transport/5xx failure stops that peer's drain (retry on
-//! the next trigger) so later messages can never overtake a stalled earlier
+//! time; the first retryable failure stops that peer's drain (retry on the
+//! next trigger) so later messages can never overtake a stalled earlier
 //! one. Terminal outcomes:
 //!
 //!   - 2xx delivered            → remove from the outbox.
@@ -35,11 +35,24 @@
 //!     re-dialing can never flip an opt-out — mirrors `handle_send`).
 //!   - 409 replay/duplicate     → the peer already handled this envelope
 //!     (a prior delivery whose response was lost) → remove, count delivered.
-//!   - other 4xx                → DEAD-LETTER (the peer understood and
+//!   - other 4xx (not 408/425/429) → DEAD-LETTER (the peer understood and
 //!     rejected; retrying a reject forever is the audit's anti-pattern).
-//!   - transport / 5xx          → keep queued, stop this peer, back off.
-//!   - 2xx live-delivery failure (`mode:"live"`, `delivered:false`, e.g. a
-//!     wake race) → keep queued, stop this peer, back off (transient).
+//!   - 2xx live-delivery failure (`mode:"live"`, `delivered:false`) whose
+//!     reason can't pass (no such agent, or two whose names differ only by
+//!     case; no agent there; its owner said no) → DEAD-LETTER at once.
+//!   - 2xx live-delivery failure that may pass (a wake race, a stuck
+//!     terminal) → keep queued, stop this peer, back off, and count it
+//!     against this message: past the give-way rule
+//!     ([`crate::federation_outbox::gives_way`]: 5 such answers over at
+//!     least an hour) it is DEAD-LETTERED and the drain goes on, so one
+//!     message never holds the rest forever (0.47.1, field report 12-06).
+//!   - transport / 5xx / 408 / 425 / 429 → keep queued, stop this peer,
+//!     back off. Never counted against the message: the peer is down or
+//!     busy, and the whole queue waits (up to the 7-day expiry).
+//!
+//! Every message dead-lettered (or expired) is told to the agent that sent
+//! it: one inbox note per sender per pass
+//! ([`crate::federation_outbox::tell_senders`]).
 //!
 //! Every envelope is RE-SEALED ([`k2_core::federation::reseal`] — fresh
 //! `at`/nonce, SAME `msg_uuid`) just before its dial: a queued envelope
@@ -162,6 +175,14 @@ impl Drop for DrainClaim {
     }
 }
 
+/// Run `f` holding `fp`'s drain claim, so no drain of that peer runs
+/// meanwhile (the owner's `k2 fed outbox drop`). `None` when a drain of it
+/// is running now.
+pub(crate) fn with_peer_claim<R>(fp: &str, f: impl FnOnce() -> R) -> Option<R> {
+    let _claim = DrainClaim::acquire(fp)?;
+    Some(f())
+}
+
 /// Is `fp` past its backoff window (or never failed)?
 fn is_due(fp: &str) -> bool {
     let map = backoff_state().lock().expect("backoff lock");
@@ -256,11 +277,28 @@ pub fn drain_peer(fp: &str) -> DrainOutcome {
 /// hand in another daemon's `handle_inbound`.
 pub fn drain_peer_with(
     fp: &str,
-    mut post: impl FnMut(&str, &[u8]) -> Result<(u16, String), String>,
+    post: impl FnMut(&str, &[u8]) -> Result<(u16, String), String>,
 ) -> DrainOutcome {
-    let Some(_claim) = DrainClaim::acquire(fp) else {
-        return DrainOutcome::InFlight;
+    let mut gone = Vec::new();
+    let outcome = {
+        let Some(_claim) = DrainClaim::acquire(fp) else {
+            return DrainOutcome::InFlight;
+        };
+        drain_claimed(fp, post, &mut gone)
     };
+    // Each message that left the queue undelivered, told to its sender
+    // (after the claim, so a slow inbox never holds the queue).
+    crate::federation_outbox::tell_senders(fp, &gone);
+    outcome
+}
+
+/// The drain under the claim; every message it dead-letters is pushed on
+/// `gone` with its reason.
+fn drain_claimed(
+    fp: &str,
+    mut post: impl FnMut(&str, &[u8]) -> Result<(u16, String), String>,
+    gone: &mut Vec<(outbox::OutboxItem, String)>,
+) -> DrainOutcome {
 
     let items = outbox::list_for_peer_ordered(fp);
     if items.is_empty() {
@@ -330,6 +368,8 @@ pub fn drain_peer_with(
         match post(&base, &bytes) {
             Err(transport) => {
                 // Unreachable — everything from here stays queued, in order.
+                // Kept as the head's last error; never counted against it.
+                k2_core::federation::outbox_tries::record(&item.path, &transport, false);
                 log_debug!(
                     "[federation/drain] peer {fp}: unreachable at {} ({transport}) — {} message(s) stay queued",
                     item.msg_uuid,
@@ -352,13 +392,36 @@ pub fn drain_peer_with(
                     );
                 }
                 Disposition::DeadLetter(reason) => {
-                    if let Err(e) = outbox::dead_letter(&item, &reason) {
-                        log_debug!("[federation/drain] WARN: dead-letter {}: {e}", item.msg_uuid);
-                        outbox::remove(&item.path);
-                    }
+                    dead_letter_item(&item, reason, gone);
                     dead_lettered += 1;
                 }
+                Disposition::Refused(why) => {
+                    // The peer said this one message wasn't delivered, for a
+                    // reason that may pass: counted against it. Past the
+                    // give-way rule it leaves and the queue goes on.
+                    let now = chrono::Utc::now();
+                    let tries = k2_core::federation::outbox_tries::record_at(&item.path, &why, true, now);
+                    if crate::federation_outbox::gives_way(&tries, now) {
+                        let reason = crate::federation_outbox::give_way_reason(&tries, &why);
+                        dead_letter_item(&item, reason, gone);
+                        dead_lettered += 1;
+                        continue;
+                    }
+                    log_debug!(
+                        "[federation/drain] peer {fp}: {} not delivered ({why}; refusal {} of {}) — retrying later",
+                        item.msg_uuid,
+                        tries.refusals,
+                        crate::federation_outbox::GIVE_WAY_REFUSALS
+                    );
+                    record_failure(fp);
+                    return DrainOutcome::Stalled {
+                        delivered,
+                        dead_lettered,
+                        remaining: total - delivered - dead_lettered,
+                    };
+                }
                 Disposition::Retry(why) => {
+                    k2_core::federation::outbox_tries::record(&item.path, &why, false);
                     log_debug!(
                         "[federation/drain] peer {fp}: transient failure on {} ({why}) — retrying later",
                         item.msg_uuid
@@ -378,6 +441,15 @@ pub fn drain_peer_with(
     DrainOutcome::Drained { delivered, dead_lettered }
 }
 
+/// Dead-letter one queued message and note it for its sender.
+fn dead_letter_item(item: &outbox::OutboxItem, reason: String, gone: &mut Vec<(outbox::OutboxItem, String)>) {
+    if let Err(e) = outbox::dead_letter(item, &reason) {
+        log_debug!("[federation/drain] WARN: dead-letter {}: {e}", item.msg_uuid);
+        outbox::remove(&item.path);
+    }
+    gone.push((item.clone(), reason));
+}
+
 /// Re-seal a queued envelope with our key and overwrite the queued file
 /// (same msg_uuid ⇒ same path) so the fresh seal is the durable copy.
 fn reseal_queued(fp: &str, old_bytes: &[u8]) -> Result<Vec<u8>, String> {
@@ -395,7 +467,11 @@ enum Disposition {
     Delivered,
     /// Terminal failure — dead-letter with this reason, move on.
     DeadLetter(String),
-    /// Transient — keep queued, stop this peer's drain.
+    /// The peer answered that this message wasn't delivered, for a reason
+    /// that may pass — keep queued, stop this peer's drain, and count it
+    /// against the message (the give-way rule).
+    Refused(String),
+    /// The peer is down or busy — keep queued, stop this peer's drain.
     Retry(String),
 }
 
@@ -413,14 +489,20 @@ fn classify(status: u16, body: &str) -> Disposition {
                 let reason = code_or(parsed.get("reason"), "declined_by_peer", "decline reason");
                 return Disposition::DeadLetter(format!("peer declined: {reason}"));
             }
-            // Reached the peer but the LIVE delivery itself failed (wake
-            // race, spawn failure) — transient; the message is still owed.
+            // Reached the peer but the LIVE delivery itself failed. No such
+            // agent (or two whose names differ only by case), no agent
+            // there, its owner said no: trying again can't change it.
             let reason = code_or(
                 parsed.get("result").and_then(|r| r.get("reason")),
                 "live delivery failed",
                 "live delivery reason",
             );
-            return Disposition::Retry(format!("2xx but undelivered: {reason}"));
+            if crate::federation_outbox::live_reason_is_permanent(reason) {
+                return Disposition::DeadLetter(format!("not delivered: {reason}"));
+            }
+            // A wake race, a spawn failure: may pass; the message is still
+            // owed, and counted against it.
+            return Disposition::Refused(format!("2xx but undelivered: {reason}"));
         }
         return Disposition::Delivered;
     }
@@ -441,6 +523,10 @@ fn classify(status: u16, body: &str) -> Disposition {
         Some(code) if crate::federation_routes::is_reason_code(code) => code.to_string(),
         _ => crate::federation_routes::escape_capped(raw_err, crate::federation_routes::PEER_TEXT_CAP),
     };
+    if crate::federation_outbox::status_may_pass(status) {
+        // A timeout, too early, too many requests: the peer is busy.
+        return Disposition::Retry(format!("HTTP {status}: {err}"));
+    }
     if (400..500).contains(&status) {
         // The peer understood the request and rejected it (bad envelope /
         // trust revoked / unknown workspace / stale skew that somehow dodged
@@ -510,8 +596,15 @@ pub(crate) fn post_inbound_status(base: &str, envelope_bytes: &[u8]) -> Result<(
 /// it attempted (for logs/tests).
 pub fn sweep_once() -> Vec<String> {
     let expired = outbox::prune_expired();
-    if expired > 0 {
-        log_debug!("[federation/drain] sweep: expired {expired} over-age queued message(s)");
+    if !expired.is_empty() {
+        log_debug!("[federation/drain] sweep: expired {} over-age queued message(s)", expired.len());
+        let mut by_peer: HashMap<String, Vec<(outbox::OutboxItem, String)>> = HashMap::new();
+        for (item, reason) in expired {
+            by_peer.entry(item.peer_fingerprint.clone()).or_default().push((item, reason));
+        }
+        for (fp, gone) in by_peer {
+            crate::federation_outbox::tell_senders(&fp, &gone);
+        }
     }
     let mut attempted = Vec::new();
     for fp in outbox::peers_with_queued() {
@@ -633,7 +726,7 @@ mod tests {
             r#"{"delivered":false,"mode":"live","result":{"success":false,"reason":"spawn_failed"}}"#,
         );
         assert!(
-            matches!(d, Disposition::Retry(_)),
+            matches!(d, Disposition::Refused(_)),
             "a transient live-delivery failure must stay queued, got {d:?}"
         );
     }
@@ -677,7 +770,7 @@ mod tests {
         );
         assert_eq!(
             classify(200, r#"{"delivered":false,"mode":"live","result":{"reason":"spawn_failed"}}"#),
-            Disposition::Retry("2xx but undelivered: spawn_failed".into())
+            Disposition::Refused("2xx but undelivered: spawn_failed".into())
         );
         for raw in [
             serde_json::json!("The agent is away. Please retry in an hour."),
@@ -690,7 +783,7 @@ mod tests {
             let declined = serde_json::json!({ "delivered": false, "mode": "declined", "reason": raw }).to_string();
             assert_eq!(classify(200, &declined), Disposition::DeadLetter("peer declined: declined_by_peer".into()), "{raw}");
             let live = serde_json::json!({ "delivered": false, "mode": "live", "result": { "reason": raw } }).to_string();
-            assert_eq!(classify(200, &live), Disposition::Retry("2xx but undelivered: live delivery failed".into()), "{raw}");
+            assert_eq!(classify(200, &live), Disposition::Refused("2xx but undelivered: live delivery failed".into()), "{raw}");
         }
     }
 

@@ -1702,6 +1702,16 @@ fn handle_send_inner(body: &[u8], deadline: std::time::Instant, out: &mut Option
                     }
                 };
                 let target = format!("{agent}::{}", peer_host(&peer));
+                // 0.47.1: a live delivery that failed there (no single agent
+                // by that name, a wake that failed) is no decline: say its
+                // own reason (a code only) and what it means.
+                let live = (raw_reason.is_none() && parsed.get("mode").and_then(|v| v.as_str()) == Some("live"))
+                    .then(|| parsed.pointer("/result/reason").and_then(|v| v.as_str()).filter(|r| is_reason_code(r)))
+                    .flatten();
+                let (reason, hint) = match live {
+                    Some(r) => (r, crate::federation_outbox::live_failure_hint(&target, r)),
+                    None => (reason, declined_hint(&target, reason)),
+                };
                 CliResponse::ok_json(
                     serde_json::json!({
                         "status": "declined",
@@ -1709,7 +1719,7 @@ fn handle_send_inner(body: &[u8], deadline: std::time::Instant, out: &mut Option
                         "reason": reason,
                         "msg_uuid": msg_uuid,
                         "peer": peer.fingerprint,
-                        "hint": declined_hint(&target, reason),
+                        "hint": hint,
                     })
                     .to_string(),
                 )
@@ -2503,59 +2513,6 @@ pub fn handle_peers() -> CliResponse {
         })
         .collect();
     CliResponse::ok_json(serde_json::json!({ "peers": peers }).to_string())
-}
-
-/// `GET /cli/federation/outbox` — OWNER-gated (dispatcher enforces). The
-/// truthful-surface companion of the outbox drain: per peer, how many
-/// messages are QUEUED (with the oldest message's age) and how many are
-/// DEAD-LETTERED (terminal failures kept for inspection, with their
-/// reasons). Covers every fingerprint that has outbox state, joined against
-/// the pinned-peer store for label/subdomain when known.
-pub fn handle_outbox() -> CliResponse {
-    let store = PeerStore::load().unwrap_or_default();
-    let now = chrono::Utc::now();
-
-    // Every fingerprint with any outbox presence (queued OR dead).
-    let mut fps: std::collections::BTreeSet<String> = outbox::peers_with_queued().into_iter().collect();
-    for p in store.list() {
-        if !outbox::list_dead_for_peer(&p.fingerprint).is_empty() {
-            fps.insert(p.fingerprint.clone());
-        }
-    }
-
-    let mut total_queued = 0usize;
-    let peers: Vec<serde_json::Value> = fps
-        .iter()
-        .map(|fp| {
-            let queued = outbox::list_for_peer_ordered(fp);
-            total_queued += queued.len();
-            let oldest_age_secs = queued
-                .first()
-                .map(|i| (now - i.signal_at).num_seconds().max(0));
-            let dead = outbox::list_dead_for_peer(fp);
-            let peer = store.get(fp);
-            serde_json::json!({
-                "fingerprint": fp,
-                "label": peer.map(|p| p.label.clone()).unwrap_or_default(),
-                "subdomain": peer.map(|p| p.subdomain.clone()).unwrap_or_default(),
-                "queued": queued.len(),
-                "oldest_age_secs": oldest_age_secs,
-                "dead": dead.len(),
-                "dead_letters": dead
-                    .iter()
-                    .map(|d| serde_json::json!({
-                        "msg_uuid": d.msg_uuid,
-                        "reason": d.reason,
-                        "dead_at": d.dead_at.to_rfc3339(),
-                    }))
-                    .collect::<Vec<_>>(),
-            })
-        })
-        .collect();
-
-    CliResponse::ok_json(
-        serde_json::json!({ "peers": peers, "total_queued": total_queued }).to_string(),
-    )
 }
 
 /// `GET /cli/federation/peer-roster?peer=<selector>` — OWNER-gated (dispatcher

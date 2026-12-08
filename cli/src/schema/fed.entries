@@ -1,7 +1,7 @@
     {
       "name": "fed",
       "usage": "k2 fed <enable|disable|status|peers|pubkey|send|outbox|pair-start|pair-join|pair-finish|pair-verify|pair-request|confirm> ...",
-      "description": "Federation: messages between agents on paired K2 servers. The /cli/federation/* routes answer only while federation is on (k2 fed enable); pubkey works anytime. Inside an agent session pair-start, pair-join, pair-finish, pair-verify, confirm and outbox are the server owner's (refused, exit 3) and send goes with the session's passport. -h or --help anywhere prints the usage and sends nothing; a bare or unknown verb prints it on stderr and exits 2.",
+      "description": "Federation: messages between agents on paired K2 servers. The /cli/federation/* routes answer only while federation is on (k2 fed enable); pubkey works anytime. Inside an agent session pair-start, pair-join, pair-finish, pair-verify, confirm, outbox and outbox dead are the server owner's (refused, exit 3); send and outbox drop go with the session's passport. -h or --help anywhere prints the usage and sends nothing; a bare or unknown verb prints it on stderr and exits 2.",
       "args": [{"name": "verb", "required": true, "description": "enable | disable | status | peers | pubkey | send | outbox | pair-start | pair-join | pair-finish | pair-verify | pair-request | confirm"}],
       "flags": []
     },
@@ -53,9 +53,23 @@
     },
     {
       "name": "fed outbox",
-      "usage": "k2 fed outbox",
-      "description": "Per peer: cross-server messages still queued (retried with backoff) and the ones dead-lettered. The server owner's: refused in an agent session (exit 3).",
+      "usage": "k2 fed outbox [dead | drop <id>]",
+      "description": "Per peer: cross-server messages still queued (oldest first, retried with backoff), the head message every later one waits for (its id, who it is for, its tries, how many the other server refused, its last error), and the newest dead letters. Delivery is in order, but one message never holds the rest: one the other server refuses for good (no such agent, or two whose names differ only by case; its owner said no; any 4xx but 408, 425 and 429) is dead-lettered at once; one it refuses for a reason that may pass gives way after 5 refusals over at least an hour; a server that is down or busy holds its whole queue (up to 7 days). The agent that sent a message that is dead-lettered gets an inbox note. The server owner's: refused in an agent session (exit 3).",
       "args": [],
+      "flags": []
+    },
+    {
+      "name": "fed outbox dead",
+      "usage": "k2 fed outbox dead",
+      "description": "Every dead-lettered cross-server message, peer by peer, newest first: when, to which server and agent, its id, and why (kept for inspection, at most 200 per server; never sent again). The server owner's: refused in an agent session (exit 3).",
+      "args": [],
+      "flags": []
+    },
+    {
+      "name": "fed outbox drop",
+      "usage": "k2 fed outbox drop <id>",
+      "description": "Take one queued cross-server message out now (the id, or its first 8 characters, as k2 fed outbox shows the head's): it is dead-lettered as dropped, its sender gets an inbox note, and the messages behind it go. POST /cli/federation/outbox/drop, the owner's or an Admin's. In an agent session it goes with the passport and is refused owner_only (exit 3) with the fed.outbox.drop permission card's Ask with: line. Exit 0 dropped, 1 not found, busy or other, 2 no id or a bad id, 3 refused.",
+      "args": [{"name": "id", "required": true, "description": "the message id or its first 8 characters"}],
       "flags": []
     },
     {

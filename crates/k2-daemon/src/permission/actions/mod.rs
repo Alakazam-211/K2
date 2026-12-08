@@ -48,6 +48,7 @@
 //! | `isolation_layout.rs` | Agent Isolation M2 B4 | `agent.isolation-layout` (a root-owned scope for every agent session; the owner's, with this computer's owner check) |
 //! | `antigravity_usage.rs` | 0.47.0 | `usage.antigravity-tokens` (+ `-off`), `usage.antigravity-limits` (+ `-on`): the server's two Antigravity usage switches (the owner's) |
 //! | `owner_cards.rs` | 0.47.1 (N6) | `agent.isolation-kernel` (kernel checks on, the owner's), `agent.principal` (the person the agent acts for; an Admin names only themselves), `workspace.api-key` (its own Anthropic key, through K2's own form on the card) |
+//! | `fed_outbox_drop.rs` | 0.47.1 | `fed.outbox.drop` (a person takes one queued message out of the federation outbox for the agent that asked) |
 //! | `workspace_resources.rs` | 0.47.0 | `resources.add-other`, `resources.remove-other`, `resources.list-other` (a person pins, unpins or lists a file in another workspace's resources for the agent, once) |
 //! | `sudo_run.rs` | 0.47.1 | `sudo.run` (the owner runs one exact root command for an unfenced agent, once) |
 //! | `request_once.rs` | 0.47.1 | `request.once` (the generic card: a person runs one exact refused request once, as themselves; `permission::generic`) |
@@ -75,6 +76,7 @@ pub(crate) mod compute_node_remove;
 pub(crate) mod db_read;
 pub(crate) mod connections;
 pub(crate) mod docs;
+pub(crate) mod fed_outbox_drop;
 pub(crate) mod focus_groups;
 pub(crate) mod home_groups;
 pub(crate) mod gardens;
@@ -225,6 +227,7 @@ pub(crate) fn all() -> Vec<Registered> {
     out.extend(held::actions());
     out.extend(compute::actions());
     out.extend(compute_node_remove::actions());
+    out.extend(fed_outbox_drop::actions());
     out.extend(sew::actions());
     out.extend(harness::actions());
     out.extend(vault::actions());
@@ -277,6 +280,7 @@ pub(crate) fn not_cardable() -> Vec<&'static NotCardableSpec> {
     out.extend(held::not_cardable());
     out.extend(compute::not_cardable());
     out.extend(compute_node_remove::not_cardable());
+    out.extend(fed_outbox_drop::not_cardable());
     out.extend(sew::not_cardable());
     out.extend(harness::not_cardable());
     out.extend(vault::not_cardable());

@@ -14890,10 +14890,20 @@ async fn handle_one_request(
                     if !super::http::token_is_owner_or_admin(&query, state.token.as_str()) {
                         crate::cli_response::CliResponse::forbidden()
                     } else {
-                        crate::rt::spawn_blocking(crate::federation_routes::handle_outbox)
+                        crate::rt::spawn_blocking(crate::federation_outbox::handle_outbox)
                             .await
                             .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                     }
+                }
+                "/cli/federation/outbox/drop" => {
+                    // POST, the owner's or an Admin login's (0.47.1): take one
+                    // queued message out; an agent's passport gets owner_only
+                    // (the fed.outbox.drop card). federation_outbox::drop_route.
+                    let body = super::http::read_post_body(&mut *stream, &mut buf).await;
+                    let (q, owner) = (query.to_string(), state.token.to_string());
+                    crate::rt::spawn_blocking(move || crate::federation_outbox::drop_route(&q, &owner, is_post, &body))
+                        .await
+                        .unwrap_or_else(|e| crate::cli_response::CliResponse::internal_error(e))
                 }
                 "/cli/federation/peer-roster" => {
                     // GET, dual-auth (PR1): owner-or-admin OR scoped passport

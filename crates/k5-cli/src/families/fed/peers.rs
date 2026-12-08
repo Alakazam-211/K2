@@ -444,12 +444,34 @@ pub fn outbox_reader(raw: &[u8]) -> Shown {
             line.push_str(&format!(", {} dead-lettered", py::str_of(&dead)));
             out.push_str(&line);
             out.push('\n');
-            let letters = get_or(&p, "dead_letters", Value::Array(vec![]), 20)?;
-            let letters = head(&letters, 5, &|e| Raise::at(20, e))?;
-            for dl in py_iter(&letters, 20)? {
-                let id = get_or(&dl, "msg_uuid", s(""), 21)?;
-                let id = head(&id, 8, &|e| Raise::at(21, e))?;
-                let reason = get_or(&dl, "reason", s(""), 21)?;
+            // 0.47.1: the head message's tries and last error.
+            let h = get_or(&p, "head", Value::Null, 20)?;
+            if py::truthy(&h) && py::truthy(&get_or(&h, "tries", Value::Null, 21)?) {
+                let id = get_or(&h, "msg_uuid", s(""), 22)?;
+                let id = head(&id, 8, &|e| Raise::at(22, e))?;
+                let to = get_or(&h, "to", s(""), 22)?;
+                let tries = get_or(&h, "tries", Value::Int("0".into()), 22)?;
+                let refusals = get_or(&h, "refusals", Value::Int("0".into()), 22)?;
+                let mut text = format!(
+                    "  head {}\u{2026} to {}: {} tries, {} refused",
+                    py::str_of(&id),
+                    py::str_of(&to),
+                    py::str_of(&tries),
+                    py::str_of(&refusals)
+                );
+                let last = get_or(&h, "last_error", Value::Null, 22)?;
+                if py::truthy(&last) {
+                    text.push_str(&format!(", last error: {}", py::str_of(&last)));
+                }
+                out.push_str(&text);
+                out.push('\n');
+            }
+            let letters = get_or(&p, "dead_letters", Value::Array(vec![]), 23)?;
+            let letters = head(&letters, 5, &|e| Raise::at(23, e))?;
+            for dl in py_iter(&letters, 23)? {
+                let id = get_or(&dl, "msg_uuid", s(""), 24)?;
+                let id = head(&id, 8, &|e| Raise::at(24, e))?;
+                let reason = get_or(&dl, "reason", s(""), 24)?;
                 out.push_str(&format!(
                     "  dead {}\u{2026} \u{2014} {}\n",
                     py::str_of(&id),
@@ -457,7 +479,7 @@ pub fn outbox_reader(raw: &[u8]) -> Shown {
                 ));
             }
         }
-        let total = get_or(&d, "total_queued", Value::Int("0".into()), 22)?;
+        let total = get_or(&d, "total_queued", Value::Int("0".into()), 25)?;
         out.push_str(&format!("total queued: {}\n", py::str_of(&total)));
         Ok(Exit::Ok)
     })();

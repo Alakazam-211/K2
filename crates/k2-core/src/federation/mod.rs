@@ -44,6 +44,7 @@ pub mod envelope;
 pub mod identity;
 pub mod ingress;
 pub mod outbox;
+pub mod outbox_tries;
 pub mod pairing;
 pub mod pairing_v2;
 pub mod peers;

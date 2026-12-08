@@ -566,6 +566,8 @@ pub(super) const ROWS: &[Route] = &[
     post("/cli/federation/compute-share", Public),
     post("/cli/federation/inbound", Public),
     get("/cli/federation/outbox", Admin),
+    // 0.47.1: take one queued message out (`k2 fed outbox drop`).
+    post("/cli/federation/outbox/drop", Admin),
     post("/cli/federation/pair/confirm", Admin),
     post("/cli/federation/pair/request", Public),
     post("/cli/federation/pair/v2/init", Admin),

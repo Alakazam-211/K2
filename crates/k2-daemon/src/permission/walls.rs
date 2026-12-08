@@ -420,6 +420,9 @@ pub(crate) const V1_ACTIONS: &[&str] = &[
     // 0.46.20: take a compute node off this server's compute list
     // (`k2 compute node remove`, the owner's alone).
     "compute.node.remove",
+    // 0.47.1: take one queued message out of the federation outbox (`k2
+    // fed outbox drop`, the owner's or an Admin's).
+    "fed.outbox.drop",
     // 0.47.0: the server's Antigravity usage switches
     // (`k2 usage antigravity tokens on`, `limits off`; the owner's).
     "usage.antigravity-tokens",
@@ -526,6 +529,13 @@ const NODE_REMOVE_ROW: Row = Row {
     ..row(ask("compute.node.remove", Floor::Owner), code(403, "owner_only"), super::actions::compute_node_remove::REMOVE_ROUTE, POST)
 };
 
+/// The `fed.outbox.drop` wall (0.47.1): the message id the refused body
+/// named.
+const OUTBOX_DROP_ROW: Row = Row {
+    params: &[("id", &[ParamFrom::Body("/id")])],
+    ..row(ask("fed.outbox.drop", Floor::Admin), code(403, "owner_only"), crate::federation_outbox::DROP_ROUTE, POST)
+};
+
 /// `k2 settings set ciPreview true`'s body (0.46.17), and its route.
 const CI_PREVIEW_ON: &[(&str, &str)] = &[("/ciPreview", "true")];
 const CI_SETTINGS_ROUTE: &str = super::actions::ci_preview::SETTINGS_ROUTE;
@@ -619,6 +629,9 @@ pub(crate) const ROWS: &[Row] = &[
     // own card with the node it named (it said "It can't be requested."
     // before).
     NODE_REMOVE_ROW,
+    // 0.47.1: `k2 fed outbox drop <id>` refuses every agent passport; it
+    // asks for its own card with the id it sent.
+    OUTBOX_DROP_ROW,
     // 0.46.18: `k2 compute node pinned-only <node> on|off` refuses every
     // agent, a compute manager too, so compute.manage (the row above) was
     // no answer ("already on", and still refused). It asks for its own
@@ -2116,6 +2129,8 @@ mod tests {
             (403, "POST", "/cli/compute/nodes/pinned-only", vec![], Some(json!({"node":"rig4","on":false})), json!({"error":{"code":"owner_only","hint":"x"}}), "compute.node.pinned-only"),
             // 0.46.20: an agent's `k2 compute node remove <node>`.
             (403, "POST", "/cli/compute/nodes/remove", vec![], Some(json!({"node":"rig4"})), json!({"error":{"code":"owner_only","hint":"x"}}), "compute.node.remove"),
+            // 0.47.1: an agent's `k2 fed outbox drop <id>`.
+            (403, "POST", "/cli/federation/outbox/drop", vec![], Some(json!({"id":"0123abcd"})), json!({"ok":false,"error":{"code":"owner_only","hint":"x"}}), "fed.outbox.drop"),
             (403, "POST", "/cli/sidecar/new", vec![], None, json!({"error":{"code":"gated"}}), "agents.manage"),
             (403, "POST", "/cli/sessions/open", vec![], None, json!({"error":{"code":"gated"}}), "agents.manage"),
             // 0.46.12: hiring is its own switch.
@@ -3032,7 +3047,7 @@ mod tests {
                 "{code} is machine-only and can't also be a wall"
             );
         }
-        assert_eq!(V1_ACTIONS.len(), 117);
+        assert_eq!(V1_ACTIONS.len(), 118);
         let mut seen = std::collections::HashSet::new();
         for a in V1_ACTIONS {
             assert!(seen.insert(*a), "{a} is listed twice in V1_ACTIONS");

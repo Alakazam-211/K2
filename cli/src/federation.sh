@@ -4,13 +4,17 @@
 #
 #   k2 fed pubkey [--pem|--fingerprint|--json]   export THIS box's SPKI pubkey
 #   k2 fed send <peer>::<workspace>::<agent> "message"
-#   k2 fed outbox                                queued + dead-lettered per peer
+#   k2 fed outbox                                queued + dead-lettered per peer, the head's tries
+#   k2 fed outbox dead                           every dead-lettered message
+#   k2 fed outbox drop <id>                      take one queued message out (dead-lettered)
 #   k2 fed pair-start [--subdomain S] [--url URL] [--label L]   pairing v2, step 1 (then
 #   k2 fed pair-join / pair-finish / pair-verify <token> | --token-stdin)
 #   k2 fed pair-request --pubkey <spki.pem> ...   pre-0.45.2 pairing (known peers only)
 #   k2 fed confirm <fingerprint> <sas-code>
 #
 # Pairing, confirm and outbox are the OWNER's (they need ~/.k2/daemon.token).
+# `outbox drop` is the owner's or an Admin's too; in a session it goes with
+# the passport, and the daemon refuses it with its permission card.
 # pubkey is pure-CLI (reads the on-box tunnel key) so it works even when
 # federation is dark — you need your key to bootstrap the very first pairing.
 #
@@ -32,7 +36,9 @@ _fed_usage() {
     echo "  pair-join / pair-finish / pair-verify --token-stdin | <token>: the next steps; both owners then compare codes and confirm (a token on the command line is visible to other users on this machine)"
     echo "  pair-request: the pre-0.45.2 pairing; refused for a server not paired yet"
     echo "  send/outbox/pair-*/confirm need federation ON; pubkey works anytime"
-    echo "  outbox: queued + dead-lettered cross-server messages per peer"
+    echo "  outbox: queued + dead-lettered cross-server messages per peer, the head's tries and last error"
+    echo "  outbox dead: every dead-lettered message; outbox drop <id>: take one queued message out (the owner's or an Admin's)"
+    echo "  a message the other server refuses for good is dead-lettered at once; one it refuses for a reason that may pass gives way after 5 refusals over an hour, so the rest go"
 }
 cmd_fed() {
     # -h/--help anywhere prints the usage and sends nothing (0.46.17:
@@ -44,7 +50,7 @@ cmd_fed() {
         case "$sub" in
             pair-start|pair-join|pair-finish|pair-verify) _fed_owner_only "$sub" "it pairs this server with another one" ;;
             confirm) _fed_owner_only "$sub" "it trusts another server" ;;
-            outbox) _fed_owner_only "$sub" "it lists every workspace's queued messages" ;;
+            outbox) [ "${1:-}" = drop ] || _fed_owner_only "$sub" "it lists every workspace's queued messages" ;;
         esac
     fi
     local owner_token=""
@@ -372,6 +378,14 @@ for p in peers:
             # cross-server messages are still QUEUED (waiting for the peer to
             # become reachable — the drain retries with backoff) and what got
             # DEAD-LETTERED (terminal failures kept for inspection).
+            # 0.47.1: the head's tries and last error; `dead` lists every
+            # dead letter; `drop <id>` takes one queued message out.
+            local _ob="${1:-}"
+            case "$_ob" in
+                ""|dead) ;;
+                drop) _fed_outbox_drop "${2:-}" "${passport:-$owner_token}" "$_tok_file"; return ;;
+                *) echo "usage: k2 fed outbox [dead | drop <id>]" >&2; exit 2 ;;
+            esac
             if [ -z "$owner_token" ]; then
                 echo "k2 fed outbox: no owner token (need $_tok_file)" >&2
                 exit 1
@@ -379,6 +393,12 @@ for p in peers:
             local _K2_CFG=""
             _k2_cfg_add url "${BASE_URL}/cli/federation/outbox"
             _k2_cfg_auth "$owner_token"
+            if [ "$_ob" = dead ]; then
+                _k2_curl "$_K2_CFG" -s \
+                    --connect-timeout 5 --max-time 30 2>/dev/null \
+                    | _fed_outbox_dead_reader
+                return
+            fi
             _k2_curl "$_K2_CFG" -s \
                 --connect-timeout 5 --max-time 30 2>/dev/null \
                 | python3 -c "import json,sys
@@ -400,6 +420,9 @@ for p in peers:
         line += f' (oldest {age}s)'
     line += f\", {p.get('dead',0)} dead-lettered\"
     print(line)
+    h = p.get('head')
+    if h and h.get('tries'):
+        print(f\"  head {h.get('msg_uuid','')[:8]}… to {h.get('to','')}: {h.get('tries',0)} tries, {h.get('refusals',0)} refused\" + (f\", last error: {h.get('last_error')}\" if h.get('last_error') else ''))
     for dl in p.get('dead_letters', [])[:5]:
         print(f\"  dead {dl.get('msg_uuid','')[:8]}… — {dl.get('reason','')}\")
 print(f\"total queued: {d.get('total_queued',0)}\")"
@@ -409,5 +432,75 @@ print(f\"total queued: {d.get('total_queued',0)}\")"
             exit 2
             ;;
     esac
+}
+
+# `k2 fed outbox dead`'s reader: every dead letter, peer by peer (newest
+# first, as the daemon lists them). Never a traceback: anything not in
+# shape is skipped, or one line and exit 1.
+_FED_OUTBOX_DEAD_PY='import json,sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.stderr.write("k2 fed outbox dead: unexpected response (is \"Connect agents across servers\" on?)\n"); sys.exit(1)
+if not isinstance(d, dict):
+    sys.stderr.write("k2 fed outbox dead: unexpected response\n"); sys.exit(1)
+if "error" in d:
+    sys.stderr.write("k2 fed outbox dead: " + str(d["error"]) + "\n"); sys.exit(1)
+peers = d.get("peers")
+n = 0
+for p in (peers if isinstance(peers, list) else []):
+    if not isinstance(p, dict):
+        continue
+    who = p.get("label") or p.get("subdomain") or str(p.get("fingerprint") or "")[:12]
+    dls = p.get("dead_letters")
+    for dl in (dls if isinstance(dls, list) else []):
+        if not isinstance(dl, dict):
+            continue
+        n += 1
+        print("%s  %s  to %s  %s" % (dl.get("dead_at") or "?", who, dl.get("to") or "?", dl.get("msg_uuid") or "?"))
+        print("    %s" % (dl.get("reason") or ""))
+if n == 0:
+    print("no dead-lettered cross-server messages")'
+_fed_outbox_dead_reader() { python3 -c "$_FED_OUTBOX_DEAD_PY"; }
+
+# `k2 fed outbox drop <id>`: one POST with the passport (a session) or the
+# owner token; the answer's reader. Exit 0 dropped; 2 a usage mistake (no
+# id, bad_id, id_required); 3 refused (owner_only: in a session with cards
+# on, the closing line is the card's Ask with:); 1 anything else.
+_fed_outbox_drop() {
+    local id="${1:-}" tok="${2:-}" tok_file="${3:-}"
+    if [ -z "$id" ]; then
+        echo "usage: k2 fed outbox drop <id>   (the message id, or its first 8 characters: k2 fed outbox shows the head's)" >&2
+        exit 2
+    fi
+    if [ -z "$tok" ]; then
+        echo "k2 fed outbox drop: no owner token (need $tok_file)" >&2
+        exit 1
+    fi
+    local body out
+    body=$(python3 -c 'import json,sys; print(json.dumps({"id":sys.argv[1]}))' "$id")
+    local _K2_CFG=""
+    _k2_cfg_add url "${BASE_URL}/cli/federation/outbox/drop"
+    _k2_cfg_auth "$tok"
+    _k2_cfg_add data-raw "$body"
+    out="$(_k2_curl "$_K2_CFG" -s -X POST \
+        --connect-timeout 5 --max-time 30 \
+        -H "Content-Type: application/json" 2>/dev/null)" || true
+    _permission_note "$out"
+    printf '%s' "$out" | python3 -c 'import json,sys
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.stderr.write("k2 fed outbox drop: unexpected response (is \"Connect agents across servers\" on?)\n"); sys.exit(1)
+if not isinstance(d, dict):
+    sys.stderr.write("k2 fed outbox drop: unexpected response\n"); sys.exit(1)
+if d.get("ok") is True:
+    print("dropped %s (to %s): %s" % (d.get("dropped") or "?", d.get("to") or "?", d.get("hint") or ""))
+    sys.exit(0)
+e = d.get("error")
+code = e.get("code") if isinstance(e, dict) else None
+hint = (e.get("hint") if isinstance(e, dict) else e) or "refused"
+sys.stderr.write("k2 fed outbox drop: %s\n" % (hint,))
+sys.exit(3 if code == "owner_only" else 2 if code in ("bad_id", "id_required") else 1)'
 }
 

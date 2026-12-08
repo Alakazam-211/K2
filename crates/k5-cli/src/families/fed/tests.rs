@@ -1,4 +1,5 @@
 use super::pair::{a2b_base64, b64url, token_body};
+use super::outbox::{dead_reader, drop_reader};
 use super::peers::{casefold, outbox_reader, peers_reader};
 use super::pubkey::sha256;
 use super::*;
@@ -60,6 +61,12 @@ fn the_words() {
     assert!(!parse(&["pair-join", "k2pair1:x"]).reads_stdin());
     assert_eq!(parse(&["enable"]), Form::Switch(true));
     assert_eq!(parse(&["disable", "x"]), Form::Switch(false));
+    assert_eq!(parse(&["outbox"]), Form::Outbox(OutboxVerb::List));
+    assert_eq!(parse(&["outbox", ""]), Form::Outbox(OutboxVerb::List));
+    assert_eq!(parse(&["outbox", "dead", "x"]), Form::Outbox(OutboxVerb::Dead));
+    assert_eq!(parse(&["outbox", "drop", "ab12cd34", "x"]), Form::Outbox(OutboxVerb::Drop("ab12cd34".into())));
+    assert_eq!(parse(&["outbox", "drop"]), Form::Outbox(OutboxVerb::Drop(String::new())));
+    assert_eq!(parse(&["outbox", "nope"]), Form::Outbox(OutboxVerb::Other));
 }
 
 #[test]
@@ -85,6 +92,45 @@ fn the_owner_s_verbs() {
     ] {
         assert!(parse(&[w]).owner_only().is_none(), "{w}");
     }
+    // 0.47.1: the list and the dead letters are the owner's; a drop goes
+    // with the passport (the daemon answers with its card).
+    assert!(parse(&["outbox", "dead"]).owner_only().is_some());
+    assert!(parse(&["outbox", "nope"]).owner_only().is_some());
+    assert!(parse(&["outbox", "drop", "ab12cd34"]).owner_only().is_none());
+}
+
+#[test]
+fn the_outbox_s_head_dead_letters_and_drop() {
+    let raw = br#"{"peers":[{"label":"far","queued":63,"oldest_age_secs":7200,"head":{"msg_uuid":"5678efgh-1","to":"sam","tries":7,"refusals":7,"last_error":"2xx but undelivered: spawn_failed"},"dead":1,"dead_letters":[{"msg_uuid":"1234abcd-1","reason":"not delivered: workspace_not_found","dead_at":"2026-12-07T09:00:00+00:00","to":"Sam"}]},{"fingerprint":"abcdefabcdefabcdef","head":{"msg_uuid":"x","tries":0}}],"total_queued":63}"#;
+    assert_eq!(
+        outbox_reader(raw).stdout,
+        "far: 63 queued (oldest 7200s), 1 dead-lettered\n  head 5678efgh\u{2026} to sam: 7 tries, 7 refused, last error: 2xx but undelivered: spawn_failed\n  dead 1234abcd\u{2026} \u{2014} not delivered: workspace_not_found\nabcdefabcdef: 0 queued, 0 dead-lettered\ntotal queued: 63\n"
+    );
+    assert_eq!(
+        dead_reader(raw).stdout,
+        "2026-12-07T09:00:00+00:00  far  to Sam  1234abcd-1\n    not delivered: workspace_not_found\n"
+    );
+    assert_eq!(dead_reader(br#"{"peers":[]}"#).stdout, "no dead-lettered cross-server messages\n");
+    let r = dead_reader(br#"{"error":"off"}"#);
+    assert_eq!((r.stderr.as_str(), r.exit), (format!("{} fed outbox dead: off\n", cli_name!()).as_str(), Exit::Error));
+    assert_eq!(dead_reader(b"[1]").exit, Exit::Error);
+
+    let r = drop_reader(br#"{"ok":true,"dropped":"5678efgh-1","to":"sam","hint":"dropped"}"#);
+    assert_eq!((r.stdout.as_str(), r.exit), ("dropped 5678efgh-1 (to sam): dropped\n", Exit::Ok));
+    for (body, exit) in [
+        (r#"{"ok":false,"error":{"code":"owner_only","hint":"the owner's"}}"#, Exit::Refused),
+        (r#"{"ok":false,"error":{"code":"bad_id","hint":"no"}}"#, Exit::Usage),
+        (r#"{"ok":false,"error":{"code":"id_required","hint":"no"}}"#, Exit::Usage),
+        (r#"{"ok":false,"error":{"code":"not_found","hint":"no"}}"#, Exit::Error),
+        (r#"{"error":"invalid or missing token"}"#, Exit::Error),
+        ("", Exit::Error),
+    ] {
+        assert_eq!(drop_reader(body.as_bytes()).exit, exit, "{body}");
+    }
+    assert_eq!(
+        drop_reader(br#"{"error":"invalid or missing token"}"#).stderr,
+        format!("{} fed outbox drop: invalid or missing token\n", cli_name!())
+    );
 }
 
 #[test]
@@ -325,9 +371,12 @@ fn the_traceback_lines_are_the_shell_s() {
         (14, "p.get('queued',0)"),
         (15, "p.get('oldest_age_secs')"),
         (18, "p.get('dead',0)"),
-        (20, "p.get('dead_letters', [])[:5]"),
-        (21, "dl.get('msg_uuid','')[:8]"),
-        (22, "d.get('total_queued',0)"),
+        (20, "h = p.get('head')"),
+        (21, "if h and h.get('tries'):"),
+        (22, "h.get('msg_uuid','')[:8]"),
+        (23, "p.get('dead_letters', [])[:5]"),
+        (24, "dl.get('msg_uuid','')[:8]"),
+        (25, "d.get('total_queued',0)"),
     ] {
         assert!(
             outbox[line - 1].contains(has),

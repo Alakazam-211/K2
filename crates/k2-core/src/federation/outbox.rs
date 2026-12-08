@@ -130,6 +130,7 @@ pub fn enqueue(peer_fingerprint: &str, envelope_bytes: &[u8]) -> Result<PathBuf,
                 MAX_QUEUED_PER_PEER
             );
             let _ = fs::remove_file(&item.path);
+            super::outbox_tries::clear(&item.path);
         }
     }
     Ok(path)
@@ -244,6 +245,7 @@ fn read_peer_dir(dir: &Path, peer_fp: &str) -> Vec<OutboxItem> {
 /// Remove a delivered envelope from the queue. Returns true if a file was
 /// removed.
 pub fn remove(path: &Path) -> bool {
+    super::outbox_tries::clear(path);
     fs::remove_file(path).is_ok()
 }
 
@@ -277,6 +279,7 @@ pub fn dead_letter(item: &OutboxItem, reason: &str) -> Result<PathBuf, String> {
     let path = dead_dir(&item.peer_fingerprint).join(format!("{}.json", safe_component(&item.msg_uuid)));
     atomic_write(&path, &bytes).map_err(|e| format!("write dead letter {}: {e}", path.display()))?;
     let _ = fs::remove_file(&item.path);
+    super::outbox_tries::clear(&item.path);
     log_debug!(
         "[federation/outbox] DEAD-LETTERED message {} for peer {} — {}",
         item.msg_uuid,
@@ -324,21 +327,77 @@ pub fn list_dead_for_peer(peer_fingerprint: &str) -> Vec<DeadLetter> {
 
 /// Dead-letter every queued envelope older than [`MAX_QUEUED_AGE_DAYS`]
 /// (by the inner signal's creation time). Called by the drain sweep each
-/// tick; returns how many entries were expired.
-pub fn prune_expired() -> usize {
+/// tick; returns each entry it expired with its reason (the drain tells
+/// the senders).
+pub fn prune_expired() -> Vec<(OutboxItem, String)> {
     let cutoff = Utc::now() - chrono::Duration::days(MAX_QUEUED_AGE_DAYS);
-    let mut expired = 0usize;
+    let mut expired = Vec::new();
     for item in list_all() {
         if item.signal_at < cutoff {
             let reason = format!(
                 "expired: queued longer than {MAX_QUEUED_AGE_DAYS} days without a successful delivery"
             );
             if dead_letter(&item, &reason).is_ok() {
-                expired += 1;
+                expired.push((item, reason));
             }
         }
     }
     expired
+}
+
+/// The shortest id prefix [`find_queued`] takes (the listing prints 8).
+pub const MIN_ID_PREFIX: usize = 8;
+
+/// Why [`find_queued`] found no single message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FindError {
+    /// Shorter than [`MIN_ID_PREFIX`], or not an id's characters.
+    BadId,
+    /// No queued message has that id.
+    NotFound,
+    /// That prefix names more than one queued message (how many).
+    Ambiguous(usize),
+}
+
+/// The one queued message (any peer) whose msg_uuid is `id`, or starts
+/// with it (at least [`MIN_ID_PREFIX`] characters).
+pub fn find_queued(id: &str) -> Result<OutboxItem, FindError> {
+    let id = id.trim();
+    if id.len() < MIN_ID_PREFIX || safe_component(id) != id {
+        return Err(FindError::BadId);
+    }
+    let mut hits: Vec<OutboxItem> = list_all().into_iter().filter(|i| i.msg_uuid.starts_with(id)).collect();
+    if let Some(exact) = hits.iter().position(|i| i.msg_uuid == id) {
+        return Ok(hits.swap_remove(exact));
+    }
+    match hits.len() {
+        0 => Err(FindError::NotFound),
+        1 => Ok(hits.remove(0)),
+        n => Err(FindError::Ambiguous(n)),
+    }
+}
+
+/// Every peer directory's fingerprint that holds any dead letter.
+pub fn peers_with_dead() -> Vec<String> {
+    let mut out = Vec::new();
+    let Ok(peers) = fs::read_dir(outbox_dir()) else {
+        return out;
+    };
+    for peer in peers.flatten() {
+        let fp = peer.file_name().to_string_lossy().into_owned();
+        if peer.path().join("dead").is_dir() && !list_dead_for_peer(&fp).is_empty() {
+            out.push(fp);
+        }
+    }
+    out.sort();
+    out
+}
+
+/// A peer's dead letters, newest first.
+pub fn list_dead_for_peer_newest_first(peer_fingerprint: &str) -> Vec<DeadLetter> {
+    let mut dead = list_dead_for_peer(peer_fingerprint);
+    dead.sort_by(|a, b| b.dead_at.cmp(&a.dead_at).then_with(|| a.msg_uuid.cmp(&b.msg_uuid)));
+    dead
 }
 
 #[cfg(test)]
@@ -501,7 +560,8 @@ mod tests {
             enqueue(fp, &fresh).expect("fresh");
 
             let expired = prune_expired();
-            assert_eq!(expired, 1, "exactly the stale entry must expire");
+            assert_eq!(expired.len(), 1, "exactly the stale entry must expire");
+            assert!(expired[0].1.starts_with("expired:"), "{}", expired[0].1);
             assert_eq!(list_for_peer(fp).len(), 1, "the fresh entry must stay queued");
             let dead = list_dead_for_peer(fp);
             assert_eq!(dead.len(), 1);
@@ -519,6 +579,41 @@ mod tests {
             dead_letter(&item, "declined").expect("dead-letter");
 
             assert_eq!(peers_with_queued(), vec!["busy".to_string()]);
+        });
+    }
+
+    #[test]
+    fn a_message_s_tries_leave_with_it() {
+        with_temp_home(|| {
+            let fp = "triesfp";
+            enqueue(fp, &sealed_bytes()).expect("enqueue");
+            enqueue(fp, &sealed_bytes()).expect("enqueue");
+            let items = list_for_peer(fp);
+            for i in &items {
+                crate::federation::outbox_tries::record(&i.path, "boom", true);
+                assert!(crate::federation::outbox_tries::read(&i.path).is_some());
+            }
+            assert_eq!(list_for_peer(fp).len(), 2, "a tries record is never listed as a message");
+            assert!(remove(&items[0].path));
+            assert_eq!(crate::federation::outbox_tries::read(&items[0].path), None, "removed with the message");
+            dead_letter(&items[1], "peer rejected").expect("dead-letter");
+            assert_eq!(crate::federation::outbox_tries::read(&items[1].path), None, "removed when dead-lettered");
+            assert_eq!(peers_with_dead(), vec![fp.to_string()]);
+        });
+    }
+
+    #[test]
+    fn find_queued_takes_the_id_or_a_unique_prefix() {
+        with_temp_home(|| {
+            enqueue("p1", &sealed_bytes()).expect("enqueue");
+            enqueue("p2", &sealed_bytes()).expect("enqueue");
+            let a = list_for_peer("p1").pop().unwrap();
+            let b = list_for_peer("p2").pop().unwrap();
+            assert_eq!(find_queued(&a.msg_uuid).map(|i| i.path), Ok(a.path.clone()), "the full id, any peer");
+            assert_eq!(find_queued(&b.msg_uuid[..8]).map(|i| i.peer_fingerprint), Ok("p2".to_string()), "8 characters");
+            assert_eq!(find_queued(&a.msg_uuid[..7]), Err(FindError::BadId), "too short");
+            assert_eq!(find_queued("../../etc/passwd"), Err(FindError::BadId));
+            assert_eq!(find_queued("00000000-0000"), Err(FindError::NotFound));
         });
     }
 }

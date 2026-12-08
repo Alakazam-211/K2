@@ -29,7 +29,9 @@ const VERB: &str = "fed";
 
 const PEERS: &str = r#"{"peers":[{"label":"zeta","subdomain":"z","fingerprint":"0123456789abcdefXYZ","trust":"pinned"},{"subdomain":"Alpha","base_url":"https://a.example/x","repair_recommended":true,"address_notice":{"status":"pending","target":{"subdomain":"new"},"attempts":2,"last_error":"down é"}},{"fingerprint":"ffff","address_notice":{"status":"failed","target":{"base_url":"http://b"}}},{"label":"  ","subdomain":"host.ts.net","trust":"seen"},{"label":"Straße","subdomain":"10.0.0.1:4100"}]}"#;
 
-const OUTBOX: &str = r#"{"peers":[{"label":"acme","queued":2,"oldest_age_secs":30,"dead":1,"dead_letters":[{"msg_uuid":"0123456789","reason":"gone"},{"msg_uuid":"x"},{},{},{},{"msg_uuid":"sixth"}]},{"fingerprint":"abcdefabcdefabcdef","oldest_age_secs":null}],"total_queued":2}"#;
+const OUTBOX: &str = r#"{"peers":[{"label":"acme","queued":2,"oldest_age_secs":30,"head":{"msg_uuid":"5678efgh-0001","to":"sam","tries":7,"refusals":7,"last_error":"2xx but undelivered: spawn_failed é"},"dead":1,"dead_letters":[{"msg_uuid":"0123456789","reason":"gone"},{"msg_uuid":"x"},{},{},{},{"msg_uuid":"sixth"}]},{"fingerprint":"abcdefabcdefabcdef","oldest_age_secs":null,"head":{"msg_uuid":"z","tries":0},"dead_letters":[{"msg_uuid":"dead-two","to":"Sam","dead_at":"2026-12-07T09:00:00+00:00","reason":"not delivered: workspace_not_found"}]}],"total_queued":2}"#;
+/// `outbox drop`'s answer.
+const DROPPED: &str = r#"{"ok":true,"dropped":"5678efgh-0001","peer":"ab","to":"sam","queued":1,"hint":"dropped; the 1 message(s) behind it to that server go now é"}"#;
 
 fn reply(body: &str) -> Reply {
     ok(body)
@@ -319,6 +321,116 @@ fn fed_answers_as_the_shell_does() {
             fed_owner,
             1,
             1,
+        ),
+        // covers: fed outbox dead
+        case(
+            "outbox dead",
+            &["outbox", "dead"],
+            &[],
+            vec![reply(OUTBOX)],
+            fed_owner,
+            0,
+            1,
+        ),
+        case(
+            "outbox dead: none",
+            &["outbox", "dead"],
+            &[],
+            vec![reply(r#"{"peers":[{"label":"x","dead_letters":[]}, 7, {"dead_letters":"no"}],"total_queued":0}"#)],
+            fed_owner,
+            0,
+            1,
+        ),
+        case(
+            "outbox dead: the daemon's error",
+            &["outbox", "dead"],
+            &[],
+            vec![Reply::Answer(404, r#"{"error":{"code":"off"}}"#.into())],
+            fed_owner,
+            1,
+            1,
+        ),
+        case(
+            "outbox dead: not JSON, or not an object",
+            &["outbox", "dead"],
+            &[],
+            vec![reply("[1]")],
+            fed_owner,
+            1,
+            1,
+        ),
+        // covers: fed outbox drop
+        case(
+            "outbox drop",
+            &["outbox", "drop", "5678efgh"],
+            &[],
+            vec![reply(DROPPED)],
+            fed_owner,
+            0,
+            1,
+        ),
+        case(
+            "outbox drop: refused with a permission card",
+            &["outbox", "drop", "5678efgh"],
+            &[],
+            vec![Reply::Answer(403, PERMISSION_ASK.into())],
+            fed_owner,
+            3,
+            1,
+        ),
+        case(
+            "outbox drop: not found",
+            &["outbox", "drop", "nope1234"],
+            &[],
+            vec![Reply::Answer(404, r#"{"ok":false,"error":{"code":"not_found","hint":"no queued message nope1234"}}"#.into())],
+            fed_owner,
+            1,
+            1,
+        ),
+        case(
+            "outbox drop: a bad id",
+            &["outbox", "drop", "abc"],
+            &[],
+            vec![Reply::Answer(400, r#"{"ok":false,"error":{"code":"bad_id","hint":"'abc' is not a message id"}}"#.into())],
+            fed_owner,
+            2,
+            1,
+        ),
+        case(
+            "outbox drop: not JSON",
+            &["outbox", "drop", "abc12345"],
+            &[],
+            vec![reply("")],
+            fed_owner,
+            1,
+            1,
+        ),
+        case(
+            "outbox drop: no id",
+            &["outbox", "drop"],
+            &[],
+            vec![],
+            fed_owner,
+            2,
+            0,
+        ),
+        case(
+            "outbox drop: no owner token",
+            &["outbox", "drop", "abc12345"],
+            &[],
+            vec![],
+            owner_and_port,
+            1,
+            0,
+        ),
+        case(
+            "outbox: a word it doesn't take",
+            &["outbox", "nonsense"],
+            &[],
+            vec![],
+            fed_owner,
+            2,
+            0,
         ),
         case(
             "outbox: no owner token",
@@ -832,6 +944,30 @@ fn fed_with_a_passport_and_the_gates() {
                 port_only,
                 3,
                 0,
+            ),
+        ),
+        with(
+            with_passport(&[]),
+            case(
+                "outbox dead with a passport: the owner's",
+                &["outbox", "dead"],
+                &[],
+                vec![],
+                port_only,
+                3,
+                0,
+            ),
+        ),
+        with(
+            with_passport(&[]),
+            case(
+                "outbox drop with a passport: the passport; the daemon's card",
+                &["outbox", "drop", "5678efgh"],
+                &[],
+                vec![Reply::Answer(403, PERMISSION_ASK.into())],
+                port_only,
+                3,
+                1,
             ),
         ),
         with(

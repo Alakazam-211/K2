@@ -5,8 +5,9 @@
 //!
 //! 1. The settings ([`crate::daemon`]), a re-minted passport taken at
 //!    once, and the two gates ([`crate::prelude`]). `fed` is an open tool.
-//! 2. In a session (a passport): `pair-*`, `confirm` and `outbox` are the
-//!    owner's, three lines and exit 3 ([`OWNER_ONLY`]).
+//! 2. In a session (a passport): `pair-*`, `confirm` and `outbox` (but
+//!    `outbox drop`) are the owner's, three lines and exit 3
+//!    ([`OWNER_ONLY`]).
 //! 3. Outside one, the owner token is `daemon.token` in the K2 home, every
 //!    space taken out (`tr -d '[:space:]'`); `heartbeat.token` is not read.
 //! 4. The verb (its first word):
@@ -28,6 +29,10 @@
 //!      its reader; `status`: a `cli_request` of the settings, likewise;
 //!    - `peers`: `cli_send cli_request`, piped into its reader ([`peers`]);
 //!    - `outbox`: the owner token on one GET, piped into its reader;
+//!      `outbox dead` the same GET into the dead letters' reader; `outbox
+//!      drop <id>` the passport, else the owner token, on one POST of
+//!      `{id}`, its answer into the drop reader ([`outbox`], 0.47.1); any
+//!      other word after `outbox`: its usage line, exit 2;
 //!    - anything else (no verb too): the usage lines, exit 2.
 //! 5. The EXIT trap's lines ([`crate::prelude::Closing`]).
 //!
@@ -46,6 +51,7 @@
 //! it prints the usage on stdout, exit 0, and sends nothing), a port that is
 //! set but is no port curl takes, and a `python3` the binary can't tell.
 
+pub mod outbox;
 pub mod pair;
 pub mod peers;
 pub mod pubkey;
@@ -79,6 +85,7 @@ pub const PAIR_REQUEST: &str = "/cli/federation/pair/request";
 pub const CONFIRM: &str = "/cli/federation/pair/confirm";
 pub const PEERS: &str = "/cli/federation/peers";
 pub const OUTBOX: &str = "/cli/federation/outbox";
+pub const OUTBOX_DROP: &str = "/cli/federation/outbox/drop";
 pub const SETTINGS_UPDATE: &str = "/cli/settings/update";
 pub const SETTINGS_GET: &str = "/cli/settings/get";
 
@@ -97,7 +104,7 @@ pub const OWNER_ONLY: [&str; 2] = [
 ];
 
 /// The `*)` arm's lines, on stderr, then exit 2.
-pub const USAGE: [&str; 8] = [
+pub const USAGE: [&str; 10] = [
     concat!(
         "usage: ",
         cli_name!(),
@@ -113,8 +120,23 @@ pub const USAGE: [&str; 8] = [
     "  pair-join / pair-finish / pair-verify --token-stdin | <token>: the next steps; both owners then compare codes and confirm (a token on the command line is visible to other users on this machine)",
     "  pair-request: the pre-0.45.2 pairing; refused for a server not paired yet",
     "  send/outbox/pair-*/confirm need federation ON; pubkey works anytime",
-    "  outbox: queued + dead-lettered cross-server messages per peer",
+    "  outbox: queued + dead-lettered cross-server messages per peer, the head's tries and last error",
+    "  outbox dead: every dead-lettered message; outbox drop <id>: take one queued message out (the owner's or an Admin's)",
+    "  a message the other server refuses for good is dead-lettered at once; one it refuses for a reason that may pass gives way after 5 refusals over an hour, so the rest go",
 ];
+
+/// What follows `outbox`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OutboxVerb {
+    /// Nothing (or an empty word): the summary.
+    List,
+    /// `dead`: every dead letter.
+    Dead,
+    /// `drop <id>` (the id may be empty: its usage line).
+    Drop(String),
+    /// Any other word: the outbox usage line, exit 2.
+    Other,
+}
 
 /// What the words ask for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,7 +165,7 @@ pub enum Form {
     Switch(bool),
     Status,
     Peers,
-    Outbox,
+    Outbox(OutboxVerb),
     Usage,
 }
 
@@ -154,7 +176,8 @@ impl Form {
                 Some("it pairs this server with another one")
             }
             Form::Confirm { .. } => Some("it trusts another server"),
-            Form::Outbox => Some("it lists every workspace's queued messages"),
+            Form::Outbox(OutboxVerb::Drop(_)) => None,
+            Form::Outbox(_) => Some("it lists every workspace's queued messages"),
             _ => None,
         }
     }
@@ -240,7 +263,12 @@ pub fn parse(words: &[&str]) -> Form {
         "disable" => Form::Switch(false),
         "status" => Form::Status,
         "peers" => Form::Peers,
-        "outbox" => Form::Outbox,
+        "outbox" => Form::Outbox(match rest.first().copied().unwrap_or("") {
+            "" => OutboxVerb::List,
+            "dead" => OutboxVerb::Dead,
+            "drop" => OutboxVerb::Drop(arg(1)),
+            _ => OutboxVerb::Other,
+        }),
         _ => Form::Usage,
     }
 }
@@ -375,7 +403,7 @@ fn answer(
         Form::PairStart(_) => "pair-start",
         Form::PairToken { step, .. } => step.as_str(),
         Form::Confirm { .. } => "confirm",
-        Form::Outbox => "outbox",
+        Form::Outbox(_) => "outbox",
         _ => "",
     }
     .to_string();
@@ -530,7 +558,33 @@ fn answer(
             let left = super::request_piped(client, closing, PEERS, &[]);
             super::pipefail(left.exit, peers::peers_reader(&left.body).print())
         }
-        Form::Outbox => {
+        Form::Outbox(OutboxVerb::Other) => {
+            out::stderr_line(&format!("usage: {cli} fed outbox [dead | drop <id>]"));
+            Exit::Usage
+        }
+        Form::Outbox(OutboxVerb::Drop(id)) => {
+            if id.is_empty() {
+                out::stderr_line(&format!(
+                    "usage: {cli} fed outbox drop <id>   (the message id, or its first 8 characters: {cli} fed outbox shows the head's)"
+                ));
+                return Exit::Usage;
+            }
+            let token = passport.clone().unwrap_or_else(|| owner.clone());
+            if token.is_empty() {
+                return no_owner("outbox drop");
+            }
+            let body = dumps(&[("id", s(&id))]);
+            let how = own(true, Some(&token), MAX_TIME, true);
+            let shown = match client.own_curl(OUTBOX_DROP, how, body.as_bytes()) {
+                Ok(r) => {
+                    closing.answer(&r, passport.is_some());
+                    held(&r)
+                }
+                Err(_) => Vec::new(),
+            };
+            outbox::drop_reader(&shown).print()
+        }
+        Form::Outbox(verb) => {
             if owner.is_empty() {
                 return no_owner("outbox");
             }
@@ -539,7 +593,8 @@ fn answer(
                 Ok(r) => (r.body, Exit::Ok),
                 Err(e) => (Vec::new(), Exit::from_curl(e.curl_code())),
             };
-            super::pipefail(call, peers::outbox_reader(&raw).print())
+            let shown = if verb == OutboxVerb::Dead { outbox::dead_reader(&raw) } else { peers::outbox_reader(&raw) };
+            super::pipefail(call, shown.print())
         }
     }
 }

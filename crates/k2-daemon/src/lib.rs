@@ -97,6 +97,8 @@ pub mod db_routes;
 pub mod events;
 pub mod federation_address;
 pub mod federation_drain;
+// 0.47.1: the outbox's give-way rule, sender notes and owner surface.
+pub mod federation_outbox;
 // 0.46.19: a workspace's new handle / display name, told to paired peers.
 pub mod federation_rename;
 // 0.46.18: brief retries for a federated send's roster and POST dials.

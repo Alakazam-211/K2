@@ -462,7 +462,11 @@ pub const SKILL_VERSION_WORKSPACE: u32 = 71;
 /// v35 = 0.47.1: "Root commands (sudo)": only installs by package name from
 /// the server's own repositories run with no card (everything else is
 /// `sudo.run`), and piped text is never shown on the card.
-pub const SKILL_VERSION_PERMISSIONS: u32 = 35;
+/// v36 = 0.47.1: "Join links for compute machines" (`compute.join-link.create`,
+/// `compute.join.approve`) and "Unpairing or blocking a paired server"
+/// (`federation.peer-unpair`, `federation.peer-block`): both lanes wrote the
+/// study page only; the skill is the same text.
+pub const SKILL_VERSION_PERMISSIONS: u32 = 36;
 
 /// The `k2-admin-agent` skill (the K5 Admin Agent): its own constant, so no
 /// other skill moves when it changes. Written only for an admin agent while

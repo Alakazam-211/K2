@@ -1637,6 +1637,28 @@ Three owner steps that used to end "It can't be requested." are cards now:
 - Setting the person you act for (`POST /cli/agent-principal/set`, refused) ends with `"#, cli_name!(), r#" permission request agent.principal principal=<username> --why "..."`. It is for your own workspace only. An admin's Allow can only name that admin; only an owner names someone else.
 - `"#, cli_name!(), r#" workspace api-key` (refused) ends with `"#, cli_name!(), r#" permission request workspace.api-key --why "..."`. It takes no value: never put a key on a card or in chat. The owner types the key into "#, product_name!(), r#"'s own form on the card and it goes straight into the vault. You only ever learn whether one is set: the `[permission:]` turn says "already on" once it is.
 
+## Join links for compute machines
+
+A join link lets many machines ask to become this server's compute nodes with one pasted line each. Making one is the owner's alone, even with "Let this agent manage compute nodes" on: `"#, cli_name!(), r#" compute join-link create` is refused with `owner_only` (exit 3) and ends with:
+
+    "#, cli_name!(), r#" permission request compute.join-link.create uses=<n> expires=<7d> --why "<what you need it for>"
+
+Run it as printed. The owner sees the uses, the expiry and your reason, and taps Allow on a screen that can show the line (the desktop app or the web; not the phone or a terminal answer). The line and the join code are shown to them once, never to you: ask them to paste the line on the machines and type the code at its hidden prompt (the line holds no code). A card never makes a pre-approved link.
+
+Each machine that joins waits for approval. Approving is the owner's alone too: `"#, cli_name!(), r#" compute node approve <node>…` is refused with `owner_only` and ends with:
+
+    "#, cli_name!(), r#" permission request compute.join.approve nodes=<n1,n2> --why "<what you need it for>"
+
+The card shows what each machine says about itself (system, CPUs, memory, disk, missing tools), marked unverified, beside what the server saw (when it joined, with which link, over which route). A machine approved or removed since you asked is skipped.
+
+## Unpairing or blocking a paired server
+
+Unpairing or blocking a server paired with this one is the owner's or an admin's: `"#, cli_name!(), r#" connections unpair <server>` and `"#, cli_name!(), r#" connections block <server>` are refused with `owner_only` (exit 3) and end with:
+
+    "#, cli_name!(), r#" permission request federation.peer-block peer=<server> --why "<what you need it for>"
+
+(`federation.peer-unpair` for unpair.) Run it as printed. The owner or an admin sees the server, its fingerprint, whether it is paired or blocked now, and your reason, and taps Allow: "#, product_name!(), r#" does it as them, for every workspace on this server, and the Access Audit names you as the one who asked. Messages still queued to that server are refused at once, and secret handoffs with it still waiting are cancelled. Compute shares with that server keep running until a person removes them. If the name matches another server's key by the time they answer, the card is stale: ask again. Unblocking has no card (it trusts a server again without a pairing): a person runs `"#, cli_name!(), r#" connections unblock <server>`.
+
 ## GitHub access for compute jobs
 
 A job reads a private GitHub repo only with a grant, and every grant needs this server's GitHub credential. With none set yet, `"#, cli_name!(), r#" compute git-access grant --github <owner>/<repo>` is refused with `git_access_needs_setup` (exit 3) and ends with:

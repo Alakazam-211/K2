@@ -42,6 +42,17 @@ echo "NAMES required=${K2_PRIVATE_NAMES_REQUIRED:-}" >> "$STUB_CALLS"
 [ "${STUB_NAMES_FAIL:-0}" = 1 ] && { echo "private-docs-gate: a private name is in the CLI's text (stub)" >&2; exit 1; }
 exit 0
 NAMES
+# Then the generic card's verb-list gate (scripts/permission-cards/verb-list-gate.sh,
+# 0.47.2, the private list required): a stub records the call and its
+# switch, and fails when STUB_VERBS_FAIL=1; the real gate has its own test
+# (tests/packaging/verb-list-gate.sh).
+mkdir -p "$co/scripts/permission-cards"
+cat > "$co/scripts/permission-cards/verb-list-gate.sh" <<'VERBS'
+#!/usr/bin/env bash
+echo "VERBS required=${K2_VERB_LIST_REQUIRED:-}" >> "$STUB_CALLS"
+[ "${STUB_VERBS_FAIL:-0}" = 1 ] && { echo "verb-list-gate: FAILED: the private verb list is required (stub)" >&2; exit 1; }
+exit 0
+VERBS
 # Then the trust dialog wording gate (scripts/ci/trust-dialog-wording.sh,
 # 0.46.20; it needs the CLIs installed): a stub records the call and fails
 # when STUB_WORDING_FAIL=1.
@@ -338,6 +349,11 @@ rc="$(step_run s-ok)"
     && pass "compute: 5 jobs, the mac check here, Step 0.6 told the Linux gate ran" || fail "s-ok rc=$rc locals=$(locals s-ok)" "$(cat "$tmp/out-s-ok")"
 [ "$(grep -c '^NAMES required=1$' "$tmp/calls-s-ok")" = 1 ] && [ "$(grep -c '^NAMES' "$tmp/calls-s-ok")" = 1 ] \
     && pass "the private-names gate runs once, with its list required" || fail "s-ok names" "$(grep '^NAMES' "$tmp/calls-s-ok" || echo 'no private-names gate call')"
+[ "$(grep -c '^VERBS required=1$' "$tmp/calls-s-ok")" = 1 ] && [ "$(grep -c '^VERBS' "$tmp/calls-s-ok")" = 1 ] \
+    && pass "the verb-list gate runs once, with its list required" || fail "s-ok verbs" "$(grep '^VERBS' "$tmp/calls-s-ok" || echo 'no verb-list gate call')"
+rc="$(step_run s-verbs STUB_VERBS_FAIL=1)"
+[ "$rc" = 1 ] && grep -q "FATAL: the verb-list gate failed" "$tmp/out-s-verbs" && ! grep -q '^RUN' "$tmp/calls-s-verbs" && [ -z "$(locals s-verbs)" ] \
+    && pass "a missing verb list stops the release before any gate job" || fail "s-verbs rc=$rc locals=$(locals s-verbs)" "$(cat "$tmp/out-s-verbs")"
 [ "$(grep -c '^WORDING$' "$tmp/calls-s-ok")" = 1 ] \
     && pass "the trust dialog wording gate runs once, here" || fail "s-ok wording" "$(cat "$tmp/calls-s-ok")"
 rc="$(step_run s-wording STUB_WORDING_FAIL=1)"
@@ -349,6 +365,8 @@ rc="$(step_run s-names STUB_NAMES_FAIL=1)"
 rc="$(step_run s-dry K2_RELEASE_DRY=1 STUB_NAMES_FAIL=1)"
 grep -q "\[dry\] would: K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh" "$tmp/out-s-dry" && ! grep -q '^NAMES' "$tmp/calls-s-dry" \
     && pass "a dry run prints the private-names command instead of running it" || fail "s-dry rc=$rc" "$(cat "$tmp/out-s-dry")"
+grep -q "\[dry\] would: K2_VERB_LIST_REQUIRED=1 bash scripts/permission-cards/verb-list-gate.sh" "$tmp/out-s-dry" && ! grep -q '^VERBS' "$tmp/calls-s-dry" \
+    && pass "a dry run prints the verb-list command instead of running it" || fail "s-dry verbs rc=$rc" "$(cat "$tmp/out-s-dry")"
 grep -q "\[dry\] would: bash scripts/ci/trust-dialog-wording.sh" "$tmp/out-s-dry" && ! grep -q '^WORDING' "$tmp/calls-s-dry" \
     && pass "a dry run prints the wording command instead of running it" || fail "s-dry wording rc=$rc" "$(cat "$tmp/out-s-dry")"
 rc="$(step_run s-down STUB_DOWN=1)"

@@ -82,6 +82,7 @@ part_web() {
     step "release.sh compute mode (stubbed)";      bash tests/packaging/release-compute-mode.sh
     step "Linux build gate on K2 Compute (stubbed)"; bash tests/packaging/linux-gate.sh
     step "Release gates on K2 Compute (stubbed)";  bash tests/packaging/release-gates.sh
+    step "verb-list gate: a release fails without the private list"; bash tests/packaging/verb-list-gate.sh
     step "release.sh refuses K5_REHEARSAL";         bash tests/packaging/release-refuses-rehearsal.sh
     step "brand k5's root-helper installer: dl.k5.dev first, GitHub fallback"; bash tests/packaging/root-helper-k5-fallback.sh
     step "brand k5's install-mail-helper.sh: dl.k5.dev first, GitHub fallback"; bash tests/packaging/mail-helper-k5-fallback.sh

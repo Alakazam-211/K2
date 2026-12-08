@@ -2040,6 +2040,11 @@ k2_intel_compute_preflight || exit 1
 # (K2_PRIVATE_NAMES_FILE, default ~/.k2-release/private-names.salted).
 if k2dry_on; then echo "  [dry] would: K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh"
 else K2_PRIVATE_NAMES_REQUIRED=1 bash scripts/private-docs-gate.sh || { echo "FATAL: the private-names gate failed (above)." >&2; exit 1; }; fi
+# The generic card's K and N rows against the Steward's private verb list
+# (K2_VERB_LIST, default .k2/prds/owner-card-verbs-0471.md): a release
+# needs the list, so a missing one fails here, never skips.
+if k2dry_on; then echo "  [dry] would: K2_VERB_LIST_REQUIRED=1 bash scripts/permission-cards/verb-list-gate.sh"
+else K2_VERB_LIST_REQUIRED=1 bash scripts/permission-cards/verb-list-gate.sh || { echo "FATAL: the verb-list gate failed (above)." >&2; exit 1; }; fi
 # The CLIs' own folder trust dialogs still read the way K2's detector knows
 # (0.46.20, crates/k2-daemon/src/trust_dialog_wording.txt): every pinned
 # string must be in the Claude, Codex, Gemini and cursor-agent installed on

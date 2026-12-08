@@ -454,7 +454,8 @@ async fn agent_allow_answers_a_passport_on_its_own_workspace_only() {
         assert_eq!(r.status, 403, "POST {path} stays the owner's: {}", r.raw);
     }
     let r = http(e.port, "GET", "/cli/federation/outbox", Some(e.passport.as_str()));
-    assert_eq!(r.status, 403, "every workspace's federated traffic stays the owner's: {}", r.raw);
+    // Refused (403), or not here at all while federation is off (404).
+    assert!(matches!(r.status, 403 | 404) && !r.raw.contains("total_queued"), "every workspace's federated traffic stays the owner's: {} {}", r.status, r.raw);
     let r = http(e.tunnel_port, "GET", "/cli/users/policy", Some(e.passport.as_str()));
     assert_ne!(r.status, 200, "never through the tunnel: {}", r.raw);
 }

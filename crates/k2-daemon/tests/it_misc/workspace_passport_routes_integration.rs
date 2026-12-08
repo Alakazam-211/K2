@@ -178,6 +178,20 @@ async fn workspace_routes_refuse_an_agent_passport_for_every_workspace() {
                 }
                 continue;
             }
+            // 0.47.1 (`agent_allow`, C-31): the workspace list answers a
+            // passport its own and connected workspaces; a `project=`
+            // naming another is 403 `own_workspace_only`.
+            if route == "/cli/projects/list" {
+                assert!(session_token::is_agent_verb(route), "{route}");
+                let r = http(port, method, &path, Some(passport.as_str()));
+                if label == "other" {
+                    assert_eq!(r.status, 403, "passport, other workspace, {path}: {}", r.raw);
+                    assert!(r.raw.contains("own_workspace_only"), "{path}: {}", r.raw);
+                } else {
+                    assert_eq!(r.status, 200, "passport, own workspace, {path}: {}", r.raw);
+                }
+                continue;
+            }
             assert!(!session_token::is_agent_verb(path.split('?').next().expect("path")), "{path} is an agent verb");
             let r = http(port, method, &path, Some(passport.as_str()));
             assert_eq!(r.status, 403, "passport, {label} workspace, {method} {path}: {}", r.raw);

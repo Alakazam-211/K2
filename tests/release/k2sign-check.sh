@@ -19,28 +19,33 @@ K5LIST=(K5.app.tar.gz k2-daemon-macos-aarch64 "${LINUX[@]}")
 K2LIST=(K2.app.tar.gz k2-daemon-macos-aarch64 "${LINUX[@]}")
 
 # The standalone macOS daemon, shaped as k2sign-k5-apps.sh makes it: a thin
-# arm64 program, one embedded k2-ptyd with its sha256, one build marker.
+# arm64 program, an embedded k2-ptyd and k2-export (each with its sha256,
+# told apart by identifier: 7fe2abe81f), one build marker.
 printf 'int main(void){return 0;}\n' > "$tmp/p.c"
 cc -arch arm64 -o "$tmp/outer" "$tmp/p.c"
 mkptyd() { cc -arch arm64 -o "$1" "$tmp/p.c"; codesign -f -s - -i "$2" "$1" 2>/dev/null; }
-mkmac() { # <out> <ptyd> <marker version>
+mkmac() { # <out> <ptyd> <marker version> <export>
     python3 -I - "$tmp/outer" "$@" <<'PY'
 import hashlib, sys
-outer, out, ptyd, mv = sys.argv[1:5]
+outer, out, ptyd, mv, export = sys.argv[1:6]
 b = open(outer, "rb").read()
-p = open(ptyd, "rb").read()
-b += b"\0" * (16 - len(b) % 16) + p + hashlib.sha256(p).hexdigest().encode()
+for path in (ptyd, export):
+    p = open(path, "rb").read()
+    b += b"\0" * (16 - len(b) % 16) + p + hashlib.sha256(p).hexdigest().encode()
 b += b"\0K2_DAEMON_BUILD v=%s os=macos arch=aarch64;" % mv.encode()
 open(out, "wb").write(b)
 PY
 }
 mkptyd "$tmp/ptyd-k2" dev.k2.app.ptyd
 mkptyd "$tmp/ptyd-k5" dev.k5.app.ptyd
+mkptyd "$tmp/export-k2" dev.k2.app.export
+mkptyd "$tmp/export-k5" dev.k5.app.export
 
 V=0.46.50
-mkmac "$tmp/md-k5" "$tmp/ptyd-k5" "$V"
-mkmac "$tmp/md-k2" "$tmp/ptyd-k2" "$V"
-mkmac "$tmp/md-old" "$tmp/ptyd-k5" 0.46.49
+mkmac "$tmp/md-k5" "$tmp/ptyd-k5" "$V" "$tmp/export-k5"
+mkmac "$tmp/md-k2" "$tmp/ptyd-k2" "$V" "$tmp/export-k2"
+mkmac "$tmp/md-k5x" "$tmp/ptyd-k5" "$V" "$tmp/export-k2"
+mkmac "$tmp/md-old" "$tmp/ptyd-k5" 0.46.49 "$tmp/export-k5"
 
 snap() { # what a check must leave alone: sessions, the asset registry, the version's audit, the keys
     (cd "$TROOT/var/k2sign" && find state audit keys -type f ! -path 'audit/rehearsal/*' ! -name .lock 2>/dev/null | sort | while read -r f; do
@@ -63,6 +68,8 @@ check_in "a K5 release's daemon with K2's k2-ptyd is refused, as sign would" "$t
 check_in "the stand-in session is the list given: a K2 list wants K2's k2-ptyd" "$tmp/md-k5" 3 \
     "the k2-ptyd inside k2-daemon-macos-aarch64 is not signed by team" "$K" check u2 k2-daemon-macos-aarch64 "$V" "${K2LIST[@]}"
 check_in "…and passes it" "$tmp/md-k2" 0 "check passed" "$K" check u2 k2-daemon-macos-aarch64 "$V" "${K2LIST[@]}"
+check_in "a K5 daemon whose k2-export is K2's is refused (the 0.47.0 rule, 7fe2abe81f)" "$tmp/md-k5x" 3 \
+    "the k2-export inside k2-daemon-macos-aarch64 is not signed by team" "$K" check u2 k2-daemon-macos-aarch64 "$V" "${K5LIST[@]}"
 check_in "a daemon built for another version is refused" "$tmp/md-old" 3 \
     "must carry exactly one build marker v=$V os=macos arch=aarch64" "$K" check u2 k2-daemon-macos-aarch64 "$V" "${K5LIST[@]}"
 after="$(snap)"
@@ -71,8 +78,8 @@ if [ "$before" = "$after" ]; then pass "nothing under state/, the version's audi
     && pass "no session, registry entry or audit folder for $V" || fail "a check left something for $V" "$(ls -R "$STATE" "$AUDIT" 2>&1 | head -20)"
 R="$AUDIT/rehearsal/signatures.tsv"
 [ "$(grep -c $'\tEVIDENCE-CHECK\tu[12]\tk2-daemon-macos-aarch64\t' "$R")" = 3 ] \
-    && [ "$(grep -c $'\tREFUSED-EVIDENCE-CHECK\tu2\tk2-daemon-macos-aarch64\t' "$R")" = 3 ] \
-    && pass "one audit line per check, under audit/rehearsal (3 passed, 3 refused)" || fail "the rehearsal audit lines" "$(cat "$R" 2>&1)"
+    && [ "$(grep -c $'\tREFUSED-EVIDENCE-CHECK\tu2\tk2-daemon-macos-aarch64\t' "$R")" = 4 ] \
+    && pass "one audit line per check, under audit/rehearsal (3 passed, 4 refused)" || fail "the rehearsal audit lines" "$(cat "$R" 2>&1)"
 grep -q $'\tSIGNED\t' "$R" && fail "a check wrote a SIGNED line" || pass "never a SIGNED line"
 
 echo "== no key is read =="

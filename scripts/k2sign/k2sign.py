@@ -4808,7 +4808,9 @@ def verb_check(ctx, args):
     stdin goes through exactly what `sign` runs before it signs (the asset
     rules, the one-sha-per-asset registry, check_setup_is_ours,
     check_evidence) under a stand-in session made of the asset list the real
-    approval would carry, and stops there.
+    approval would carry, and stops there. The checks are the real ones,
+    tools and all (codesign, stapler, spctl, hdiutil on a disk image under
+    its own name), on the file the rehearsal built.
 
     Read-only: no key is read, no approval or session is needed, made or
     counted, nothing is registered (no asset registry entry, no web serial),

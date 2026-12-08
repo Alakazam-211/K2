@@ -574,6 +574,15 @@ V=0.46.72; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
 mkdmg "$tmp/k5.dmg" "$V" K5 dev.k5.app || fail "hdiutil create" ""
 signs "K5_${V}_aarch64.dmg: mounted, K5.app inside passes the K5 checks (U2)" "$tmp/k5.dmg" u2 "K5_${V}_aarch64.dmg" "$V"
 refuses "…never U1" "$tmp/k5.dmg" u1 "K5_${V}_aarch64.dmg" "$V" "asset K5_${V}_aarch64.dmg is not signable"
+# The rehearsal's check (k2sign check, release.sh --dry-run Step 9) runs the
+# same disk image checks, unsigned: mounted, the app inside checked...
+check_in "check: the disk image passes the checks sign runs (nothing signed)" "$tmp/k5.dmg" 0 "check passed: K5_${V}_aarch64.dmg (U2" \
+    "$K" check u2 "K5_${V}_aarch64.dmg" "$V" K5.app.tar.gz "K5_${V}_aarch64.dmg"
+# ...and outside the test stand-in for the notary ticket it runs the real
+# stapler and spctl, as the real run does (an ad hoc image is no notarized one;
+# Steward 12-07: the stand-in hid 0.47.0's '.dmg name' miss).
+check_in "check without the notary stand-in: the real stapler and spctl run (and refuse an ad hoc image)" "$tmp/k5.dmg" 3 \
+    "K5_${V}_aarch64.dmg is not notarized and stapled" env -u K2SIGN_TEST_NOTARIZED "$K" check u2 "K5_${V}_aarch64.dmg" "$V" K5.app.tar.gz "K5_${V}_aarch64.dmg"
 V=0.46.73; open_session "$V" "$B1" K5.app.tar.gz "K5_${V}_aarch64.dmg"
 mkdmg "$tmp/k5-k2.dmg" "$V" K2 dev.k2.app no-cli
 refuses "a disk image holding K2.app" "$tmp/k5-k2.dmg" u2 "K5_${V}_aarch64.dmg" "$V" "holds K2.app besides K5.app"

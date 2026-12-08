@@ -477,7 +477,11 @@ k2dry_install_overrides() {
 # (`k2sign check`, read-only: no key, no session, nothing registered), under
 # the asset list Step 1.55 would have the approver sign (sign-assets.txt).
 # Kessel Steward ask, 12-07: 0.47.0's standalone macOS daemon was refused
-# at Step 8.5 only in the real run, since a rehearsal signed nothing.
+# at Step 8.5 only in the real run, since a rehearsal signed nothing; and
+# its disk image at Step 9a (stapler refuses a file not named .dmg). The
+# signer runs its real tools here (codesign, stapler, spctl, hdiutil), as
+# signing does, on the very files this rehearsal built, notarized and
+# stapled: no test stand-ins reach the production signer.
 # A refusal fails the rehearsal (the real run would stop there); the
 # rehearsal goes on.
 k2dry_evidence_check() {

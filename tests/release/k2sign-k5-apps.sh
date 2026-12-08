@@ -252,34 +252,41 @@ mkapp "$tmp/k2-hoid.tgz" "$V" K2 dev.k2.app no-cli handover "handover-as=K2 Rela
 refuses "K2.app carrying a .handover bundle under another name" "$tmp/k2-hoid.tgz" u2 K2.app.tar.gz "$V" "K2.app carries a bundle with a .handover id, Contents/Helpers/K2 Relay.app (dev.k2.app.handover)"
 refuses "K5.app.tar.gz is not in a K2 approval" "$tmp/k5.tgz" u2 K5.app.tar.gz "$V" "K5.app.tar.gz is not in $V's approved asset list"
 
-echo "== the standalone macOS daemon: its k2-ptyd is the approved app's =="
-mkptyd() { # <out> <identifier>
+echo "== the standalone macOS daemon: its k2-ptyd and k2-export are the approved app's =="
+mkptyd() { # <out> <identifier> (k2-ptyd or k2-export: only the identifier differs)
     cc -arch arm64 -o "$1" "$tmp/p.c"
     codesign -f -s - -i "$2" "$1" 2>/dev/null
 }
-mkmac() { # <out> <ptyd> <marker version>
+mkmac() { # <out> <ptyd> <marker version> <export>: build.rs embeds both, each with its sha256
     python3 -I - "$tmp/outer" "$@" <<'PY'
 import hashlib, sys
-outer, out, ptyd, mv = sys.argv[1:5]
+outer, out, ptyd, mv, export = sys.argv[1:6]
 b = open(outer, "rb").read()
-p = open(ptyd, "rb").read()
-b += b"\0" * (16 - len(b) % 16) + p + hashlib.sha256(p).hexdigest().encode()
+for path in (ptyd, export):
+    p = open(path, "rb").read()
+    b += b"\0" * (16 - len(b) % 16) + p + hashlib.sha256(p).hexdigest().encode()
 b += b"\0K2_DAEMON_BUILD v=%s os=macos arch=aarch64;" % mv.encode()
 open(out, "wb").write(b)
 PY
 }
 mkptyd "$tmp/ptyd-k2" dev.k2.app.ptyd
 mkptyd "$tmp/ptyd-k5" dev.k5.app.ptyd
+mkptyd "$tmp/export-k2" dev.k2.app.export
+mkptyd "$tmp/export-k5" dev.k5.app.export
 V=0.46.36; open_session "$V" "$B1" K5.app.tar.gz "${DAEMONS[@]}"
-mkmac "$tmp/md-k5" "$tmp/ptyd-k5" "$V"; mkmac "$tmp/md-k2" "$tmp/ptyd-k2" "$V"
+mkmac "$tmp/md-k5" "$tmp/ptyd-k5" "$V" "$tmp/export-k5"; mkmac "$tmp/md-k2" "$tmp/ptyd-k2" "$V" "$tmp/export-k2"
 refuses "a K5 release: a daemon whose k2-ptyd is dev.k2.app.ptyd" "$tmp/md-k2" u2 k2-daemon-macos-aarch64 "$V" "the k2-ptyd inside k2-daemon-macos-aarch64 is not signed by team"
-signs "a K5 release: the daemon with dev.k5.app.ptyd" "$tmp/md-k5" u2 k2-daemon-macos-aarch64 "$V"
+mkmac "$tmp/md-k5x2" "$tmp/ptyd-k5" "$V" "$tmp/export-k2"
+refuses "a K5 release: a daemon whose k2-export is dev.k2.app.export" "$tmp/md-k5x2" u2 k2-daemon-macos-aarch64 "$V" "the k2-export inside k2-daemon-macos-aarch64 is not signed by team 36B8R93HXV as dev.k5.app.export"
+signs "a K5 release: the daemon with dev.k5.app.ptyd and dev.k5.app.export" "$tmp/md-k5" u2 k2-daemon-macos-aarch64 "$V"
 V=0.46.37; open_session "$V" "$B1" K2.app.tar.gz "${DAEMONS[@]}"
-mkmac "$tmp/md2-k5" "$tmp/ptyd-k5" "$V"; mkmac "$tmp/md2-k2" "$tmp/ptyd-k2" "$V"
+mkmac "$tmp/md2-k5" "$tmp/ptyd-k5" "$V" "$tmp/export-k5"; mkmac "$tmp/md2-k2" "$tmp/ptyd-k2" "$V" "$tmp/export-k2"
 refuses "a K2 release: a daemon whose k2-ptyd is dev.k5.app.ptyd" "$tmp/md2-k5" u2 k2-daemon-macos-aarch64 "$V" "the k2-ptyd inside k2-daemon-macos-aarch64 is not signed by team"
-signs "a K2 release: the daemon with dev.k2.app.ptyd (as before)" "$tmp/md2-k2" u2 k2-daemon-macos-aarch64 "$V"
+mkmac "$tmp/md2-k2x5" "$tmp/ptyd-k2" "$V" "$tmp/export-k5"
+refuses "a K2 release: a daemon whose k2-export is dev.k5.app.export" "$tmp/md2-k2x5" u2 k2-daemon-macos-aarch64 "$V" "the k2-export inside k2-daemon-macos-aarch64 is not signed by team 36B8R93HXV as dev.k2.app.export"
+signs "a K2 release: the daemon with dev.k2.app.ptyd and dev.k2.app.export" "$tmp/md2-k2" u2 k2-daemon-macos-aarch64 "$V"
 V=0.46.38; open_session "$V" "$B1" "${DAEMONS[@]}"
-mkmac "$tmp/md3-k5" "$tmp/ptyd-k5" "$V"
+mkmac "$tmp/md3-k5" "$tmp/ptyd-k5" "$V" "$tmp/export-k5"
 refuses "no app in the approval: K2's ptyd id (the policy's first app)" "$tmp/md3-k5" u2 k2-daemon-macos-aarch64 "$V" "the k2-ptyd inside k2-daemon-macos-aarch64 is not signed by team"
 
 echo "== the policy file: an older one knows K2 only; bad lines are refused =="
@@ -336,13 +343,14 @@ install_signer || fail "re-install the reviewed policy" "$(tail -5 "$tmp/install
 check "the reviewed policy is back: K5 is signable again" 0 "" "$K" challenge 0.46.40 "$B1" K5.app.tar.gz "${DAEMONS[@]}"
 check "…and its Intel bundle" 0 "" "$K" challenge 0.46.43 "$B1" K5.app.tar.gz K5_x64.app.tar.gz k2-daemon-macos-x86_64 "${DAEMONS[@]}"
 echo "== the Intel Mac's app (0.47.0): K5_x64.app.tar.gz, every program x86_64 =="
-mkmac64() { # <out> <ptyd> <marker version> <marker arch> <outer>
-    python3 -I - "$5" "$1" "$2" "$3" "$4" <<'PY'
+mkmac64() { # <out> <ptyd> <marker version> <marker arch> <outer> <export>
+    python3 -I - "$5" "$1" "$2" "$3" "$4" "$6" <<'PY'
 import hashlib, sys
-outer, out, ptyd, mv, arch = sys.argv[1:6]
+outer, out, ptyd, mv, arch, export = sys.argv[1:7]
 b = open(outer, "rb").read()
-p = open(ptyd, "rb").read()
-b += b"\0" * (16 - len(b) % 16) + p + hashlib.sha256(p).hexdigest().encode()
+for path in (ptyd, export):
+    p = open(path, "rb").read()
+    b += b"\0" * (16 - len(b) % 16) + p + hashlib.sha256(p).hexdigest().encode()
 b += b"\0K2_DAEMON_BUILD v=%s os=macos arch=%s;" % (mv.encode(), arch.encode())
 open(out, "wb").write(b)
 PY
@@ -466,15 +474,17 @@ signs "…and U1" "$tmp/x64.tgz" u1 K5_x64.app.tar.gz "$V"
 mkapp "$tmp/arm-fatcli.tgz" "$V" K5 dev.k5.app fat=Contents/MacOS/k5-cli
 signs "the Apple silicon bundle keeps its one universal k5-cli (as since 0.46.15), in the same approval" "$tmp/arm-fatcli.tgz" u2 K5.app.tar.gz "$V"
 cc -arch x86_64 -mmacosx-version-min=11.0 -o "$tmp/ptyd64-k5" "$tmp/p.c"; codesign -f -s - -i dev.k5.app.ptyd "$tmp/ptyd64-k5" 2>/dev/null
-mkmac64 "$tmp/md64" "$tmp/ptyd64-k5" "$V" x86_64 "$tmp/outer-x86_64"
-mkmac64 "$tmp/md64-armmark" "$tmp/ptyd64-k5" "$V" aarch64 "$tmp/outer-x86_64"
+cc -arch x86_64 -mmacosx-version-min=11.0 -o "$tmp/export64-k5" "$tmp/p.c"; codesign -f -s - -i dev.k5.app.export "$tmp/export64-k5" 2>/dev/null
+mkmac64 "$tmp/md64" "$tmp/ptyd64-k5" "$V" x86_64 "$tmp/outer-x86_64" "$tmp/export64-k5"
+mkmac64 "$tmp/md64-armmark" "$tmp/ptyd64-k5" "$V" aarch64 "$tmp/outer-x86_64" "$tmp/export64-k5"
 refuses "the Intel daemon with the arm64 marker" "$tmp/md64-armmark" u2 k2-daemon-macos-x86_64 "$V" "must carry exactly one build marker v=$V os=macos arch=x86_64"
-mkmac64 "$tmp/md64-arm" "$tmp/ptyd-k5" "$V" aarch64 "$tmp/outer"
+mkmac64 "$tmp/md64-arm" "$tmp/ptyd-k5" "$V" aarch64 "$tmp/outer" "$tmp/export-k5"
 refuses "the Apple silicon daemon offered as the Intel one" "$tmp/md64-arm" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 is not an x86_64 Mach-O"
-mkmac64 "$tmp/md64-armptyd" "$tmp/ptyd-k5" "$V" x86_64 "$tmp/outer-x86_64"
+mkmac64 "$tmp/md64-armptyd" "$tmp/ptyd-k5" "$V" x86_64 "$tmp/outer-x86_64" "$tmp/export64-k5"
 refuses "the Intel daemon embedding an arm64 k2-ptyd" "$tmp/md64-armptyd" u2 k2-daemon-macos-x86_64 "$V" "the k2-ptyd inside k2-daemon-macos-x86_64 is a arm64 Mach-O, not x86_64"
 # Steward 12-03, round 3: every signed executable with its sha256 counts,
-# whatever its CPU or subtype; exactly one, of the daemon's own.
+# whatever its CPU or subtype; 0.47.0 Step 8.5: exactly one k2-ptyd and one
+# k2-export (told apart by identifier), both of the daemon's own.
 mkmulti() { # <out> <outer> <marker arch> <ptyd>...
     python3 -I - "$V" "$@" <<'PY'
 import hashlib, sys
@@ -490,25 +500,38 @@ PY
 cc -arch x86_64h -mmacosx-version-min=11.0 -o "$tmp/ptyd64h-k5" "$tmp/p.c"; codesign -f -s - -i dev.k5.app.ptyd "$tmp/ptyd64h-k5" 2>/dev/null
 cc -arch arm64e -o "$tmp/ptyde-k5" "$tmp/p.c"; codesign -f -s - -i dev.k5.app.ptyd "$tmp/ptyde-k5" 2>/dev/null
 mkmulti "$tmp/md64-xa" "$tmp/outer-x86_64" x86_64 "$tmp/ptyd64-k5" "$tmp/ptyd-k5"
-refuses "the Intel daemon embedding an x86_64 and an arm64 k2-ptyd" "$tmp/md64-xa" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 embeds 2 signed executables with their sha256 (x86_64, arm64)"
+refuses "the Intel daemon embedding an x86_64 and an arm64 k2-ptyd" "$tmp/md64-xa" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 embeds 2 k2-ptyd (x86_64, arm64); a daemon embeds exactly one k2-ptyd"
 mkmulti "$tmp/md64-xh" "$tmp/outer-x86_64" x86_64 "$tmp/ptyd64-k5" "$tmp/ptyd64h-k5"
-refuses "the Intel daemon embedding an x86_64 and an x86_64h k2-ptyd" "$tmp/md64-xh" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 embeds 2 signed executables with their sha256 (x86_64, x86_64 subtype 8)"
-mkmulti "$tmp/md64-h1" "$tmp/outer-x86_64" x86_64 "$tmp/ptyd64h-k5"
+refuses "the Intel daemon embedding an x86_64 and an x86_64h k2-ptyd" "$tmp/md64-xh" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 embeds 2 k2-ptyd (x86_64, x86_64 subtype 8); a daemon embeds exactly one k2-ptyd"
+mkmulti "$tmp/md64-h1" "$tmp/outer-x86_64" x86_64 "$tmp/ptyd64h-k5" "$tmp/export64-k5"
 refuses "the Intel daemon embedding only an x86_64h k2-ptyd" "$tmp/md64-h1" u2 k2-daemon-macos-x86_64 "$V" "the k2-ptyd inside k2-daemon-macos-x86_64 is a x86_64 subtype 8 Mach-O, not x86_64"
 mkmulti "$tmp/md-ae" "$tmp/outer" aarch64 "$tmp/ptyd-k5" "$tmp/ptyde-k5"
-refuses "the Apple silicon daemon embedding an arm64 and an arm64e k2-ptyd" "$tmp/md-ae" u2 k2-daemon-macos-aarch64 "$V" "k2-daemon-macos-aarch64 embeds 2 signed executables with their sha256 (arm64, arm64 subtype 2)"
+refuses "the Apple silicon daemon embedding an arm64 and an arm64e k2-ptyd" "$tmp/md-ae" u2 k2-daemon-macos-aarch64 "$V" "k2-daemon-macos-aarch64 embeds 2 k2-ptyd (arm64, arm64 subtype 2); a daemon embeds exactly one k2-ptyd"
+# The Intel daemon's k2-export: x86_64 (not arm64, not x86_64h), K5's id, present.
+mkmulti "$tmp/md64-exarm" "$tmp/outer-x86_64" x86_64 "$tmp/ptyd64-k5" "$tmp/export-k5"
+refuses "the Intel daemon embedding an arm64 k2-export" "$tmp/md64-exarm" u2 k2-daemon-macos-x86_64 "$V" "the k2-export inside k2-daemon-macos-x86_64 is a arm64 Mach-O, not x86_64"
+cc -arch x86_64h -mmacosx-version-min=11.0 -o "$tmp/export64h-k5" "$tmp/p.c"; codesign -f -s - -i dev.k5.app.export "$tmp/export64h-k5" 2>/dev/null
+mkmulti "$tmp/md64-exh" "$tmp/outer-x86_64" x86_64 "$tmp/ptyd64-k5" "$tmp/export64h-k5"
+refuses "the Intel daemon embedding an x86_64h k2-export" "$tmp/md64-exh" u2 k2-daemon-macos-x86_64 "$V" "the k2-export inside k2-daemon-macos-x86_64 is a x86_64 subtype 8 Mach-O, not x86_64"
+cc -arch x86_64 -mmacosx-version-min=11.0 -o "$tmp/export64-k2" "$tmp/p.c"; codesign -f -s - -i dev.k2.app.export "$tmp/export64-k2" 2>/dev/null
+mkmulti "$tmp/md64-exk2" "$tmp/outer-x86_64" x86_64 "$tmp/ptyd64-k5" "$tmp/export64-k2"
+refuses "a K5 session: the Intel daemon whose k2-export is dev.k2.app.export" "$tmp/md64-exk2" u2 k2-daemon-macos-x86_64 "$V" "the k2-export inside k2-daemon-macos-x86_64 is not signed by team 36B8R93HXV as dev.k5.app.export"
+mkmulti "$tmp/md64-noex" "$tmp/outer-x86_64" x86_64 "$tmp/ptyd64-k5"
+refuses "the Intel daemon without k2-export" "$tmp/md64-noex" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 embeds no k2-export (with its sha256)"
+mkmulti "$tmp/md64-3" "$tmp/outer-x86_64" x86_64 "$tmp/ptyd64-k5" "$tmp/export64-k5" "$tmp/export64-k2"
+refuses "the Intel daemon with k2-ptyd, k2-export and a third signed executable" "$tmp/md64-3" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 embeds 3 signed executables with their sha256 (x86_64, x86_64, x86_64); a daemon embeds exactly one k2-ptyd and one k2-export"
 cc -arch x86_64 -mmacosx-version-min=11.0 -o "$tmp/ptyd64-k2" "$tmp/p.c"; codesign -f -s - -i dev.k2.app.ptyd "$tmp/ptyd64-k2" 2>/dev/null
-mkmac64 "$tmp/md64-k2ptyd" "$tmp/ptyd64-k2" "$V" x86_64 "$tmp/outer-x86_64"
+mkmac64 "$tmp/md64-k2ptyd" "$tmp/ptyd64-k2" "$V" x86_64 "$tmp/outer-x86_64" "$tmp/export64-k2"
 refuses "a K5 session: the Intel daemon whose x86_64 k2-ptyd is dev.k2.app.ptyd" "$tmp/md64-k2ptyd" u2 k2-daemon-macos-x86_64 "$V" "the k2-ptyd inside k2-daemon-macos-x86_64 is not signed by team"
-mkmac64 "$tmp/md64-h" "$tmp/ptyd64-k5" "$V" x86_64 "$tmp/outer-x86_64h"
+mkmac64 "$tmp/md64-h" "$tmp/ptyd64-k5" "$V" x86_64 "$tmp/outer-x86_64h" "$tmp/export64-k5"
 refuses "an x86_64h Intel daemon (older Intel Macs can't run it)" "$tmp/md64-h" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 is not an x86_64 Mach-O"
 cc -arch x86_64 -mmacosx-version-min=11.0 -o "$tmp/ptyd64-k5b" "$tmp/p.c"; codesign -f -s - -i dev.k5.app.ptyd "$tmp/ptyd64-k5b" 2>/dev/null
 cat "$tmp/ptyd64-k5b" > "$tmp/ptyd64-two"; printf '\0\0\0\0\0\0\0\0' >> "$tmp/ptyd64-two"
 python3 -I -c 'import hashlib,sys; p=open(sys.argv[1],"rb").read(); open(sys.argv[2],"ab").write(hashlib.sha256(p).hexdigest().encode() + b"\0" * 8 + p)' "$tmp/ptyd64-k5b" "$tmp/ptyd64-two"
-mkmac64 "$tmp/md64-two" "$tmp/ptyd64-two" "$V" x86_64 "$tmp/outer-x86_64"
-refuses "an Intel daemon embedding two signed executables: refused" "$tmp/md64-two" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 embeds 2 signed executables with their sha256"
+mkmac64 "$tmp/md64-two" "$tmp/ptyd64-two" "$V" x86_64 "$tmp/outer-x86_64" "$tmp/export64-k5"
+refuses "an Intel daemon embedding three signed executables (two k2-ptyd, one k2-export): refused" "$tmp/md64-two" u2 k2-daemon-macos-x86_64 "$V" "k2-daemon-macos-x86_64 embeds 3 signed executables with their sha256"
 refuses "the Intel daemon offered as the Apple silicon one" "$tmp/md64" u2 k2-daemon-macos-aarch64 "$V" "k2-daemon-macos-aarch64 is not an arm64 Mach-O"
-signs "k2-daemon-macos-x86_64: x86_64, marker arch=x86_64, an x86_64 dev.k5.app.ptyd inside (U2)" "$tmp/md64" u2 k2-daemon-macos-x86_64 "$V"
+signs "k2-daemon-macos-x86_64: x86_64, marker arch=x86_64, an x86_64 dev.k5.app.ptyd and dev.k5.app.export inside (U2)" "$tmp/md64" u2 k2-daemon-macos-x86_64 "$V"
 signs "…and U1" "$tmp/md64" u1 k2-daemon-macos-x86_64 "$V"
 
 echo "== K5's disk image (the successor note's macOS download): U2 only, the app inside checked =="
@@ -592,9 +615,11 @@ echo "== the standalone daemon beside K5's disk image alone: its k2-ptyd is K5's
 # The one-app rule counts the disk image as K5, so the daemon's k2-ptyd must
 # be K5's too: a K5-only approval never signs K2's daemon.
 V=0.46.77; open_session "$V" "$B1" "K5_${V}_aarch64.dmg" "${DAEMONS[@]}"
-mkmac "$tmp/md5-k2" "$tmp/ptyd-k2" "$V"; mkmac "$tmp/md5-k5" "$tmp/ptyd-k5" "$V"
+mkmac "$tmp/md5-k2" "$tmp/ptyd-k2" "$V" "$tmp/export-k2"; mkmac "$tmp/md5-k5" "$tmp/ptyd-k5" "$V" "$tmp/export-k5"
 refuses "K5's disk image + a daemon whose k2-ptyd is dev.k2.app.ptyd" "$tmp/md5-k2" u2 k2-daemon-macos-aarch64 "$V" "the k2-ptyd inside k2-daemon-macos-aarch64 is not signed by team"
-signs "K5's disk image + the daemon with dev.k5.app.ptyd" "$tmp/md5-k5" u2 k2-daemon-macos-aarch64 "$V"
+mkmac "$tmp/md5-k5x2" "$tmp/ptyd-k5" "$V" "$tmp/export-k2"
+refuses "K5's disk image + a daemon whose k2-export is dev.k2.app.export" "$tmp/md5-k5x2" u2 k2-daemon-macos-aarch64 "$V" "the k2-export inside k2-daemon-macos-aarch64 is not signed by team 36B8R93HXV as dev.k5.app.export"
+signs "K5's disk image + the daemon with dev.k5.app.ptyd and dev.k5.app.export" "$tmp/md5-k5" u2 k2-daemon-macos-aarch64 "$V"
 
 unset K2SIGN_TEST_ANCHOR K2SIGN_TEST_NOTARIZED
 

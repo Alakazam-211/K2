@@ -1730,8 +1730,9 @@ def embedded_signed_machos(b):
     """Every executable (MH_EXECUTE, of any CPU, subtype, width or byte
     order) inside b (after offset 0) whose length, read from its
     LC_CODE_SIGNATURE, gives bytes whose sha256 hex b carries (build.rs
-    stores it next to the embedded k2-ptyd), as (cputype, cpusubtype,
-    bytes). A daemon embeds exactly one, of its own CPU and subtype."""
+    stores it next to the embedded k2-ptyd and k2-export), as (cputype,
+    cpusubtype, bytes). A daemon embeds exactly two, both of its own CPU and
+    subtype: one k2-ptyd and one k2-export (mac_daemon_evidence)."""
     found = []
     for magic, (e, hsize) in MACHO_HEADER_FORMS.items():
         i = 1
@@ -1789,9 +1790,14 @@ def mac_daemon_ptyd_id(pol, session, arch="aarch64", version=None):
 def mac_daemon_evidence(ctx, pol, version, path, d, session=None, asset=MAC_DAEMON):
     """A standalone macOS daemon (MAC_DAEMONS: the Apple silicon one, and the
     Intel Mac's, 0.47.0): a thin Mach-O of its arch, exactly one build marker
-    for this version and arch, and exactly one embedded k2-ptyd (of the same
-    arch) signed by our team, as the session's app's <id>.ptyd
-    (mac_daemon_ptyd_id). It has no Developer ID signature of its own (A5):
+    for this version and arch, and exactly two embedded signed executables
+    (build.rs embeds both, with their sha256, and release builds require
+    both): one k2-ptyd signed by our team as the session's app's <id>.ptyd
+    (mac_daemon_ptyd_id) and one k2-export signed by our team as that app's
+    <id>.export (scripts/lib/release-names.sh K2RN_ID_EXPORT), each a thin
+    64-bit Mach-O of the daemon's own CPU and subtype. Each is told apart by
+    its code identifier, never by its place in the file; any other signed
+    executable is refused. It has no Developer ID signature of its own (A5):
     weak evidence, written down."""
     MAC_DAEMON = asset
     arch = MAC_DAEMONS[asset]
@@ -1799,6 +1805,9 @@ def mac_daemon_evidence(ctx, pol, version, path, d, session=None, asset=MAC_DAEM
     # The app it belongs to first: an Intel daemon outside a session with an
     # Intel app is refused before its bytes are read.
     ptyd_id = mac_daemon_ptyd_id(pol, session, arch, version)
+    if not ptyd_id.endswith(".ptyd"):
+        raise Refused("%s: the k2-ptyd identifier %s does not end in .ptyd" % (MAC_DAEMON, ptyd_id))
+    export_id = ptyd_id[:-len(".ptyd")] + ".export"
     b = open(path, "rb").read()
     if not macho_cpu(b, 0, cpu):
         raise Refused("%s is not an %s Mach-O (thin)" % (MAC_DAEMON, "arm64" if arch == "aarch64" else arch))
@@ -1813,21 +1822,45 @@ def mac_daemon_evidence(ctx, pol, version, path, d, session=None, asset=MAC_DAEM
     if rc != 0:
         msg = "; ".join((out + err).decode(errors="replace").strip().splitlines()).replace(path + ": ", "").replace(path, "the file")
         raise Refused("%s: %s" % (MAC_DAEMON, msg[:300]))
-    ptyds = embedded_signed_machos(b)
+    embedded = embedded_signed_machos(b)
+    if not embedded:
+        raise Refused("%s embeds no k2-ptyd (with its sha256)" % MAC_DAEMON)
+    if len(embedded) > 2:
+        raise Refused("%s embeds %d signed executables with their sha256 (%s); a daemon embeds exactly one k2-ptyd "
+                      "and one k2-export" % (MAC_DAEMON, len(embedded), ", ".join(macho_slice_name(c, s) for c, s, _ in embedded)))
+    # Which is which: by the code identifier each is signed with (our team's
+    # anchor and that identifier), each written out on its own; never by
+    # its place in the file.
+    ptyds, exports, others = [], [], []
+    for n, (ecpu, esub, ebytes) in enumerate(embedded):
+        p = os.path.join(d, "embedded-%d" % n)
+        write_file(ctx, p, ebytes, 0o700)
+        if codesign_ok(ctx, pol, p, ptyd_id):
+            ptyds.append((ecpu, esub, ebytes))
+        elif codesign_ok(ctx, pol, p, export_id):
+            exports.append((ecpu, esub, ebytes))
+        else:
+            others.append((ecpu, esub, ebytes))
+    if others:
+        if not ptyds:
+            raise Refused("the k2-ptyd inside %s is not signed by team %s as %s"
+                          % (MAC_DAEMON, pol["apple_team"], ptyd_id))
+        raise Refused("the k2-export inside %s is not signed by team %s as %s"
+                      % (MAC_DAEMON, pol["apple_team"], export_id))
+    for what, found in (("k2-ptyd", ptyds), ("k2-export", exports)):
+        if len(found) > 1:
+            raise Refused("%s embeds %d %s (%s); a daemon embeds exactly one %s" % (
+                MAC_DAEMON, len(found), what, ", ".join(macho_slice_name(c, s) for c, s, _ in found), what))
+    for what, found in (("k2-ptyd", ptyds), ("k2-export", exports)):
+        for pcpu, psub, pbytes in found:
+            if pbytes[:4] != MH_MAGIC_64 or pcpu != cpu or psub & MACHO_SUBTYPE_MASK != MACHO_SUBTYPE[cpu]:
+                raise Refused("the %s inside %s is a %s%s Mach-O, not %s" % (
+                    what, MAC_DAEMON, macho_slice_name(pcpu, psub),
+                    "" if pbytes[:4] == MH_MAGIC_64 else " (not a 64-bit little-endian)", MACHO_CPU_NAME[cpu]))
     if not ptyds:
         raise Refused("%s embeds no k2-ptyd (with its sha256)" % MAC_DAEMON)
-    if len(ptyds) > 1:
-        raise Refused("%s embeds %d signed executables with their sha256 (%s); a daemon embeds exactly one k2-ptyd"
-                      % (MAC_DAEMON, len(ptyds), ", ".join(macho_slice_name(c, s) for c, s, _ in ptyds)))
-    pcpu, psub, pbytes = ptyds[0]
-    if pbytes[:4] != MH_MAGIC_64 or pcpu != cpu or psub & MACHO_SUBTYPE_MASK != MACHO_SUBTYPE[cpu]:
-        raise Refused("the k2-ptyd inside %s is a %s%s Mach-O, not %s" % (
-            MAC_DAEMON, macho_slice_name(pcpu, psub), "" if pbytes[:4] == MH_MAGIC_64 else " (not a 64-bit little-endian)",
-            MACHO_CPU_NAME[cpu]))
-    p = os.path.join(d, "k2-ptyd")
-    write_file(ctx, p, pbytes, 0o700)
-    if not codesign_ok(ctx, pol, p, ptyd_id):
-        raise Refused("the k2-ptyd inside %s is not signed by team %s" % (MAC_DAEMON, pol["apple_team"]))
+    if not exports:
+        raise Refused("%s embeds no k2-export (with its sha256)" % MAC_DAEMON)
 
 
 # NSIS's first header: flags (4 bytes), then this signature; it sits on a

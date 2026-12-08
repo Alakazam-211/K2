@@ -173,22 +173,32 @@ mkdaemon "$tmp/g4" aarch64 "$V3"; attest "$tmp/g4" "https://github.com/Alakazam-
 refuses "GitHub refusing the signer's token stops the signature" "$tmp/g4" u2 k2-daemon-linux-aarch64 "$V3" "returned error: 401"
 mv "$FIX/token.bak" "$FIX/token"
 
-echo "== the macOS daemon: arm64, one marker for this version, k2-ptyd signed by the team =="
+echo "== the macOS daemon: arm64, one marker for this version, one k2-ptyd and one k2-export signed by the team =="
 printf 'int main(void){return 0;}\n' > "$tmp/p.c"
+printf 'int main(void){return 1;}\n' > "$tmp/p2.c"
 cc -arch arm64 -o "$tmp/ptyd" "$tmp/p.c"
 codesign -f -s - -i dev.k2.app.ptyd "$tmp/ptyd" 2>/dev/null
+# build.rs embeds k2-export beside k2-ptyd (K2_REQUIRE_EXPORT_EMBED=1 in the
+# release's Step 8.5 build), each with its sha256.
+cc -arch arm64 -o "$tmp/export" "$tmp/p.c"
+codesign -f -s - -i dev.k2.app.export "$tmp/export" 2>/dev/null
 cc -arch arm64 -o "$tmp/outer" "$tmp/p.c"
-mkmac() { # <out> <marker version|none> [no-ptyd] [testbuild]
-    python3 -I - "$tmp/outer" "$tmp/ptyd" "$@" <<'PY'
+mkmac() { # <out> <marker version|none> [testbuild] [-- <embedded file>...] (default: k2-ptyd, then k2-export)
+    local a=("$@")
+    case " $* " in *" -- "*) ;; *) a+=(-- "$tmp/ptyd" "$tmp/export") ;; esac
+    python3 -I - "$tmp/outer" "${a[@]}" <<'PY'
 import hashlib, sys
-outer, ptyd, out, mv = sys.argv[1:5]
+args = sys.argv[1:]
+cut = args.index("--")
+outer, out, mv = args[:3]
+flags, embeds = args[3:cut], args[cut + 1:]
 b = open(outer, "rb").read()
-if "no-ptyd" not in sys.argv[5:]:
-    p = open(ptyd, "rb").read()
+for path in embeds:
+    p = open(path, "rb").read()
     b += b"\0" * (16 - len(b) % 16) + p + hashlib.sha256(p).hexdigest().encode()
 if mv != "none":
     b += b"\0K2_DAEMON_BUILD v=%s os=macos arch=aarch64;" % mv.encode()
-if "testbuild" in sys.argv[5:]:
+if "testbuild" in flags:
     b += b"\0K2_DAEMON_TEST_BUILD_ENABLED\0"
 open(out, "wb").write(b)
 PY
@@ -196,12 +206,43 @@ PY
 mkmac "$tmp/md" "$V"
 refuses "an ad hoc k2-ptyd inside: not our team (the real anchor)" "$tmp/md" u2 k2-daemon-macos-aarch64 "$V" "is not signed by team 36B8R93HXV"
 export K2SIGN_TEST_ANCHOR='always'
-signs "the macOS daemon with its evidence (test anchor for the ad hoc ptyd)" "$tmp/md" u2 k2-daemon-macos-aarch64 "$V"
+signs "the macOS daemon with its evidence: k2-ptyd + k2-export (test anchor for the ad hoc ones)" "$tmp/md" u2 k2-daemon-macos-aarch64 "$V"
 mkmac "$tmp/md-none" none; refuses "no build marker" "$tmp/md-none" u2 k2-daemon-macos-aarch64 "$V3" "must carry exactly one build marker"
 mkmac "$tmp/md-old" 0.46.19; refuses "a marker for another version" "$tmp/md-old" u2 k2-daemon-macos-aarch64 "$V3" "found 0.46.19/macos/aarch64"
-mkmac "$tmp/md-np" "$V3" no-ptyd; refuses "no embedded k2-ptyd" "$tmp/md-np" u2 k2-daemon-macos-aarch64 "$V3" "embeds no k2-ptyd"
+mkmac "$tmp/md-np" "$V3" --; refuses "nothing embedded" "$tmp/md-np" u2 k2-daemon-macos-aarch64 "$V3" "embeds no k2-ptyd"
 mkmac "$tmp/md-tb" "$V3" testbuild; refuses "a test build (k2-core test-util)" "$tmp/md-tb" u2 k2-daemon-macos-aarch64 "$V3" "carries K2_DAEMON_TEST_BUILD_ENABLED (a test build)"
 cp "$tmp/lx" "$tmp/elf-as-mac"; refuses "an ELF offered as the macOS daemon" "$tmp/elf-as-mac" u2 k2-daemon-macos-aarch64 "$V3" "is not an arm64 Mach-O"
+# 0.47.0 Step 8.5: the real daemon embeds k2-ptyd AND k2-export (each signed,
+# each with its sha256); the two are told apart by identifier, not by order.
+mkmac "$tmp/md-noexp" "$V3" -- "$tmp/ptyd"
+refuses "k2-ptyd without k2-export" "$tmp/md-noexp" u2 k2-daemon-macos-aarch64 "$V3" "k2-daemon-macos-aarch64 embeds no k2-export (with its sha256)"
+mkmac "$tmp/md-onlyexp" "$V3" -- "$tmp/export"
+refuses "k2-export without k2-ptyd" "$tmp/md-onlyexp" u2 k2-daemon-macos-aarch64 "$V3" "k2-daemon-macos-aarch64 embeds no k2-ptyd (with its sha256)"
+cc -arch arm64 -o "$tmp/ptyd2" "$tmp/p2.c"; codesign -f -s - -i dev.k2.app.ptyd "$tmp/ptyd2" 2>/dev/null
+mkmac "$tmp/md-2p" "$V3" -- "$tmp/ptyd" "$tmp/ptyd2"
+refuses "two k2-ptyd (no k2-export)" "$tmp/md-2p" u2 k2-daemon-macos-aarch64 "$V3" "k2-daemon-macos-aarch64 embeds 2 k2-ptyd (arm64, arm64); a daemon embeds exactly one k2-ptyd"
+cc -arch arm64 -o "$tmp/export2" "$tmp/p2.c"; codesign -f -s - -i dev.k2.app.export "$tmp/export2" 2>/dev/null
+mkmac "$tmp/md-2e" "$V3" -- "$tmp/export" "$tmp/export2"
+refuses "two k2-export (no k2-ptyd)" "$tmp/md-2e" u2 k2-daemon-macos-aarch64 "$V3" "k2-daemon-macos-aarch64 embeds 2 k2-export (arm64, arm64); a daemon embeds exactly one k2-export"
+cc -arch arm64 -o "$tmp/extra" "$tmp/p.c"; codesign -f -s - -i dev.k2.app.deckrender "$tmp/extra" 2>/dev/null
+mkmac "$tmp/md-3" "$V3" -- "$tmp/ptyd" "$tmp/export" "$tmp/extra"
+refuses "k2-ptyd + k2-export + a third signed executable" "$tmp/md-3" u2 k2-daemon-macos-aarch64 "$V3" "k2-daemon-macos-aarch64 embeds 3 signed executables with their sha256 (arm64, arm64, arm64); a daemon embeds exactly one k2-ptyd and one k2-export"
+mkmac "$tmp/md-2p1e" "$V3" -- "$tmp/ptyd" "$tmp/ptyd2" "$tmp/export"
+refuses "two k2-ptyd + a k2-export" "$tmp/md-2p1e" u2 k2-daemon-macos-aarch64 "$V3" "k2-daemon-macos-aarch64 embeds 3 signed executables with their sha256"
+mkmac "$tmp/md-px" "$V3" -- "$tmp/ptyd" "$tmp/extra"
+refuses "k2-ptyd + an executable of neither identifier (in k2-export's place)" "$tmp/md-px" u2 k2-daemon-macos-aarch64 "$V3" "the k2-export inside k2-daemon-macos-aarch64 is not signed by team 36B8R93HXV as dev.k2.app.export"
+cc -arch arm64 -o "$tmp/export-k5" "$tmp/p.c"; codesign -f -s - -i dev.k5.app.export "$tmp/export-k5" 2>/dev/null
+mkmac "$tmp/md-exid" "$V3" -- "$tmp/ptyd" "$tmp/export-k5"
+refuses "a K2 daemon whose k2-export is dev.k5.app.export (the wrong app's id)" "$tmp/md-exid" u2 k2-daemon-macos-aarch64 "$V3" "the k2-export inside k2-daemon-macos-aarch64 is not signed by team 36B8R93HXV as dev.k2.app.export"
+cc -arch x86_64 -mmacosx-version-min=11.0 -o "$tmp/export-x64" "$tmp/p.c"; codesign -f -s - -i dev.k2.app.export "$tmp/export-x64" 2>/dev/null
+mkmac "$tmp/md-exarch" "$V3" -- "$tmp/ptyd" "$tmp/export-x64"
+refuses "an x86_64 k2-export in the Apple silicon daemon" "$tmp/md-exarch" u2 k2-daemon-macos-aarch64 "$V3" "the k2-export inside k2-daemon-macos-aarch64 is a x86_64 Mach-O, not arm64"
+cc -arch arm64e -o "$tmp/export-e" "$tmp/p.c"; codesign -f -s - -i dev.k2.app.export "$tmp/export-e" 2>/dev/null
+mkmac "$tmp/md-exsub" "$V3" -- "$tmp/ptyd" "$tmp/export-e"
+refuses "an arm64e k2-export in the Apple silicon daemon" "$tmp/md-exsub" u2 k2-daemon-macos-aarch64 "$V3" "the k2-export inside k2-daemon-macos-aarch64 is a arm64 subtype 2 Mach-O, not arm64"
+# Last in this session: once signed, the asset's bytes are fixed (REFUSED-SWAP).
+mkmac "$tmp/md-rev" "$V3" -- "$tmp/export" "$tmp/ptyd"
+signs "k2-export before k2-ptyd in the file: told apart by identifier" "$tmp/md-rev" u2 k2-daemon-macos-aarch64 "$V3"
 
 echo "== K2.app.tar.gz: team, notarized, version, nested helpers (k2-ptyd, K2 Screen) =="
 # A get-task-allow entitlement K2 Screen must never carry.

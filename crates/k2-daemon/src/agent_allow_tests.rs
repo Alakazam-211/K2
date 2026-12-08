@@ -255,7 +255,7 @@ fn reachable_keeps_own_and_connected_rows_only() {
 /// Key names that hold a secret: a string under one is a leak. A
 /// fingerprint of one (`tokenFingerprint`) is public; a flag (`tokenSet`)
 /// isn't a string.
-const SECRET_KEYS: &[&str] = &["token", "secret", "password", "hash", "key_b64", "keyb64", "private_key", "privatekey"];
+const SECRET_KEYS: &[&str] = &["token", "secret", "password", "hash", "key_b64", "keyb64", "private_key", "privatekey", "psk"];
 
 /// Every secret-shaped spot in an answer: a non-empty string under a
 /// secret-named key, or a value holding a K2 token prefix
@@ -269,6 +269,10 @@ fn secret_shapes(v: &Value, at: &str, out: &mut Vec<String>) {
                 let named = SECRET_KEYS.iter().any(|s| lk.contains(s)) && !lk.contains("fingerprint");
                 if named && x.as_str().is_some_and(|s| !s.is_empty()) {
                     out.push(format!("{at}.{k}: a string under a secret-named key"));
+                }
+                // Key bytes serialised as a number array (`"psk": [160, …]`).
+                if named && x.as_array().is_some_and(|a| !a.is_empty() && a.iter().all(Value::is_number)) {
+                    out.push(format!("{at}.{k}: bytes under a secret-named key"));
                 }
                 secret_shapes(x, &format!("{at}.{k}"), out);
             }
@@ -298,35 +302,163 @@ fn the_secret_scanner_catches_names_and_shapes() {
         "nested": [{ "pushToken": "abc" }, { "note": k2_core::token_prefixes::sample_43("k2rs_") }],
         "keyHash": "deadbeef",
         "vendor": "ghp_0123456789abcdefABCDEF0123",
+        "psk": [160, 161, 162],
+        "pem": "-----BEGIN PRIVATE KEY-----\nMIGH\n-----END PRIVATE KEY-----",
     });
     secret_shapes(&sample, "$", &mut out);
-    assert_eq!(out.len(), 4, "pushToken, the k2rs_ value, keyHash and the GitHub token: {out:?}");
+    assert_eq!(out.len(), 6, "pushToken, the k2rs_ value, keyHash, the GitHub token, psk bytes, the PEM: {out:?}");
     let mut clean = Vec::new();
     secret_shapes(&serde_json::json!({ "ok": true, "tokenSet": false, "fingerprint": "ab:cd", "rows": [] }), "$", &mut clean);
     assert!(clean.is_empty(), "{clean:?}");
 }
 
+/// The real secret material the Shared routes sit next to, seeded so a
+/// handler that starts serialising its whole row fails the walk. Each
+/// entry is (what, the secret as stored or handed out). Fake values,
+/// shaped like the real ones (`k2_core::token_prefixes`, secret-named
+/// columns).
+struct Seeded {
+    secrets: Vec<(&'static str, String)>,
+    /// A public mark of each seeded row, which some Shared answer must show
+    /// (so the walk read the rows, not empty lists).
+    shown: Vec<String>,
+    session: k2_core::session::SessionId,
+}
+
+impl Drop for Seeded {
+    fn drop(&mut self) {
+        crate::session_token::revoke_session(&self.session);
+    }
+}
+
+fn seed_secrets(f: &Fixture) -> Seeded {
+    use base64::Engine as _;
+    use k2_core::push::seal;
+    let mut secrets = Vec::new();
+    let mut shown = Vec::new();
+    let col = |sql: &str, id: &str| -> String {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let v: String = conn.query_row(sql, rusqlite::params![id], |r| r.get(0)).expect("the stored secret");
+        v
+    };
+
+    // A login (its password hash lives in the people store).
+    k2_core::connect_users::add_user("allow-scan", "a password 12345").expect("a login");
+    secrets.push(("a login's password", "a password 12345".to_string()));
+    shown.push("allow-scan".to_string());
+
+    // A push phone: its vendor token and its E2E key (public key + psk).
+    let vendor = "k2fake-apns-vendor-token-5f3a9c0e7b1d24688e0f1a2b3c4d5e6f".to_string();
+    let (_, public_key) = seal::derive_keypair(&[0x37; 32]);
+    let psk: Vec<u8> = (0..seal::PSK_LEN as u8).map(|i| 0xa0 ^ i).collect();
+    let key = k2_core::push_device_keys::NewKey { key_id: seal::key_id(&public_key), public_key, psk: psk.clone(), v: 1 };
+    k2_core::push_devices::upsert_device_e2e(
+        "dev-allow-scan",
+        "apns",
+        &vendor,
+        "owner",
+        None,
+        None,
+        k2_core::push_device_keys::E2eChange::Set(key),
+    )
+    .expect("a push phone with a key");
+    secrets.push(("the phone's vendor token", vendor));
+    secrets.push(("the phone's E2E psk", seal::B64.encode(&psk)));
+    shown.push("dev-allow-scan".to_string());
+
+    // A remote-session grant: the k2rs_ token it handed out and its hash.
+    let (grant, raw) = k2_core::remote_sessions::create_grant("shell", 3600, Some("allow-scan"), None).expect("a grant");
+    let hash = col("SELECT credential_hash FROM remote_session_grants WHERE id = ?1", &grant.id);
+    secrets.push(("the grant's token", raw));
+    secrets.push(("the grant's hash", hash));
+    shown.push(grant.id);
+
+    // An API key: the k2 key it handed out and its hash.
+    let (key_id, raw) = k2_core::api_keys::create_api_key("allow-scan", None, None, None, None, None).expect("an API key");
+    let hash = col("SELECT key_hash FROM api_keys WHERE id = ?1", &key_id);
+    secrets.push(("the API key", raw));
+    secrets.push(("the API key's hash", hash));
+    shown.push(key_id);
+
+    // A hook: the passport its events are signed with, and an event in the
+    // ring `k2 hooks status` reads.
+    let session = k2_core::session::SessionId::new();
+    let passport = crate::session_token::mint_session_token(
+        &session,
+        "pane-allow-scan",
+        f.principal(),
+        crate::session_token::CredMode::ApiKey,
+        crate::session_token::Provider::Anthropic,
+    );
+    k2_core::agent_hooks::record_recent_hook_event(
+        "PreToolUse",
+        Some("working"),
+        "pane-allow-scan",
+        "pane-allow-scan",
+        Some("Bash"),
+        Some("accepted"),
+    );
+    secrets.push(("the hook passport", passport));
+    shown.push("pane-allow-scan".to_string());
+
+    // This server's federation identity: its private half (every line of
+    // the PEM body that isn't also in the public half, which is meant to
+    // be read).
+    let identity = k2_core::federation::identity::load_or_create().expect("a federation identity");
+    let public = identity.public_key_pem();
+    let pem = identity.serialize_pem();
+    for line in pem.lines().filter(|l| !l.starts_with("-----") && l.len() > 16 && !public.contains(l)) {
+        secrets.push(("the federation private key", line.to_string()));
+    }
+    assert!(secrets.iter().any(|(w, _)| *w == "the federation private key"), "the private PEM has a line of its own");
+    shown.push(public.lines().nth(1).expect("a public key line").to_string());
+
+    for (what, s) in &secrets {
+        assert!(s.len() >= 16, "{what}: a seeded secret too short to search for");
+    }
+    Seeded { secrets, shown, session }
+}
+
 /// Steward ask (0.47.2): every `View::Shared` route, answered for an agent
-/// on its own workspace, holds no secret-shaped field or value. Seeded
-/// with a login and the owner's notice address so the people reads aren't
-/// empty.
+/// on its own workspace, holds no secret-shaped field or value, and none
+/// of the real secrets seeded beside those routes (a push phone's vendor
+/// token and E2E key, a remote-session grant, an API key, a hook passport,
+/// the federation private key, a login's password) appears anywhere in
+/// any answer.
 #[test]
 fn every_shared_answer_holds_no_secret_shaped_field() {
     let _home = crate::test_support::TempHome::new();
     let _db = k2_core::db::scoped_for_test();
     let f = Fixture::new();
     let p = f.principal();
-    k2_core::connect_users::add_user("allow-scan", "a password 12345").expect("a login");
+    let seeded = seed_secrets(&f);
     let mut walked = 0;
     let mut leaks = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
     for r in ROUTES.iter().filter(|r| r.view == View::Shared) {
         let resp = serve_request(r.path, r.post, map(&[("project", f.own.1.as_str())]), HashMap::new(), &p);
         assert!(!resp.body.contains("own_workspace_only"), "{}: the gate refused its own workspace: {}", r.path, resp.body);
         let v: Value = serde_json::from_str(&resp.body).unwrap_or_else(|_| Value::String(resp.body.clone()));
         secret_shapes(&v, r.path, &mut leaks);
+        for (what, s) in &seeded.secrets {
+            if resp.body.contains(s.as_str()) {
+                leaks.push(format!("{}: holds {what}", r.path));
+            }
+        }
+        for mark in &seeded.shown {
+            if resp.body.contains(mark.as_str()) {
+                seen.insert(mark.clone());
+            }
+        }
         walked += 1;
     }
     assert!(walked >= 30, "every Shared route walked: {walked}");
+    // The seeds reached the answers next to them (so the walk read rows,
+    // not empty lists).
+    for mark in &seeded.shown {
+        assert!(seen.contains(mark), "no Shared answer showed the seeded row {mark}: the seed missed its route");
+    }
     assert!(leaks.is_empty(), "secret-shaped answers to an agent:\n{}", leaks.join("\n"));
 }
 

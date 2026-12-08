@@ -1570,6 +1570,16 @@ def dmg_evidence(ctx, pol, asset, version, path, d, app):
     link and the window's hidden files, nothing else), and that app passes
     every update-bundle check (app_dir_evidence)."""
     team = pol["apple_team"]
+    # The tools read the image by its name: stapler refuses a file without the
+    # .dmg ending ("Stapler is incapable of working with Document files"), and the
+    # signer's own copy of stdin is named "in". So every check below reads a hard
+    # link named after the asset (dmg_asset_app matched it: <name>_<v>_<arch>.dmg,
+    # no slash), in the signer's private directory, same bytes as the hashed file.
+    if app is None or "/" in asset or not asset.endswith(".dmg"):
+        raise Refused("%s is not a disk image name the policy knows" % asset)
+    named = os.path.join(d, asset)
+    os.link(path, named)
+    path = named
     rc, out, err = run(["/usr/bin/codesign", "--verify", "--strict", "-R=" + ctx.anchor(pol), path])
     if rc != 0:
         raise Refused("%s is not signed by team %s (%s)" % (asset, team, first_line(err)))

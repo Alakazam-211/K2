@@ -991,7 +991,7 @@ mod host_binding_tests {
         let (blob, fp) = host_key();
         let (other_blob, other_fp) = host_key();
         let kh = format!(
-            "# comment\nbuild-03,203.0.113.36 ssh-ed25519 {blob}\n[pool-25]:2222 ssh-ed25519 {other_blob}\n{} ssh-ed25519 {other_blob}\n",
+            "# comment\nbuild-03,203.0.113.36 ssh-ed25519 {blob}\n[box-04]:2222 ssh-ed25519 {other_blob}\n{} ssh-ed25519 {other_blob}\n",
             hashed("hashed-box")
         );
         assert!(host_allowed(&pats(&["build-*"]), &fp, &kh), "a name glob");
@@ -999,7 +999,7 @@ mod host_binding_tests {
         assert!(host_allowed(&pats(&["203.0.113.36"]), &fp, &kh), "an IP");
         assert!(!host_allowed(&pats(&["build-*"]), &other_fp, &kh), "another host's key");
         assert!(!host_allowed(&pats(&["linux-*"]), &fp, &kh), "a glob that matches no name of that key");
-        assert!(host_allowed(&pats(&["pool-25"]), &other_fp, &kh), "[host]:port");
+        assert!(host_allowed(&pats(&["box-04"]), &other_fp, &kh), "[host]:port");
         assert!(host_allowed(&pats(&["hashed-box"]), &other_fp, &kh), "a hashed name, by a literal");
         assert!(!host_allowed(&pats(&["hashed-*"]), &other_fp, &kh), "a hash can't be globbed");
         assert!(host_allowed(std::slice::from_ref(&fp), &fp, ""), "a host key fingerprint needs no known_hosts");

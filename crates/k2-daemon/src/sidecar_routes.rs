@@ -41,8 +41,11 @@ pub enum Caller {
     /// A Connect login. Its role already cleared the route floor
     /// (`route_policy::role_gate`): Admin+ for new/stop/access.
     Login { username: String },
-    /// A passport from a plain shell tab (a human typing in K2): treated
-    /// as the owner (noun tiers NT5).
+    /// A passport from a plain shell tab (a human typing in K2). Its
+    /// workspace's agent on most routes (0.46.20). Remote desktop places
+    /// it as the person who opened it, at that person's role now, and a
+    /// pinned-chat move from it is stamped with that person
+    /// ([`crate::session_origin::tab_acts_as`]).
     Shell { project_id: String },
     /// A passport from a harness session (an agent).
     Agent(AgentCaller),

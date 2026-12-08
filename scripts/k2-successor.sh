@@ -18,7 +18,7 @@
 #   bash scripts/k2-successor.sh verify <successor.json>
 #   bash scripts/k2-successor.sh approve <successor.json>
 #   bash scripts/k2-successor.sh sign <successor.json> <out dir>
-#   bash scripts/k2-successor.sh publish <successor.json> <k2-successor.json.sig2> [--repo R] [--dry-run]
+#   bash scripts/k2-successor.sh publish <successor.json> <k2-successor.json.sig2> [--only M] [--repo R] [--dry-run]
 #   bash scripts/k2-successor.sh withdraw [--repo R] [--dry-run]
 #   bash scripts/k2-successor.sh status [--repo R]
 #   bash scripts/k2-successor.sh live [--k5-version V]
@@ -60,15 +60,26 @@
 #          version:<the manifests' version>), puts the block into both
 #          manifests, uploads them (--clobber) and reads them back byte for
 #          byte. --dry-run: everything but the upload.
-# withdraw Puts v<bridge>'s own manifests back onto k2-feed (no block) and
+#          --only daemon-latest.json: the note goes onto daemon-latest.json
+#          alone (latest.json is left as it is, and must not carry another
+#          note): K2 daemons read it and raise their handover floor, while no
+#          app shows "K5 is ready" (the app reads latest.json). Then, after
+#          the window, --only latest.json: refused unless daemon-latest.json
+#          already carries this same note (the daemons' floor goes first).
+#          Only the named manifest is uploaded and read back.
+# withdraw Puts v<bridge>'s own manifest back onto k2-feed (no block) for
+#          each manifest that carries a note (only those are uploaded) and
 #          reads them back. Desktops that already switched stay on K5; the
 #          others drop the note at their next feed read (the daemon's daily
 #          refresh, or the app's check). The signed bytes stay valid, so the
 #          same block can be published again (re-run publish with the same
 #          two files).
-# status   What the feed carries now: no block (exit 0), a block that
-#          verifies (exit 0, printed), or one that doesn't, or a feed that
-#          isn't the bridge release's (exit 1).
+# status   What each manifest carries now, one line each: no note, or a
+#          note that verifies (printed). Exit 0 for no note, the same note on
+#          both, or the staged step (daemon-latest.json only); exit 1 for a
+#          note that doesn't verify, two different notes, latest.json alone
+#          (apps would offer K5 before the daemons raised their floor), or a
+#          feed that isn't the bridge release's.
 # live     The release-order guard: exit 0 only when "K5 is ready" shows on
 #          every 0.46.20 now. Both manifests are read from the public feed
 #          URL 0.46.20 reads (brand/k2's update feed, not through gh), are
@@ -108,7 +119,7 @@ JSONTOOL="$HERE/lib/successor-feed.py"
 BLOCKTOOL="$HERE/successor-block.py"
 
 die() { echo "k2-successor: $*" >&2; exit 1; }
-usage() { sed -n '15,23p' "$0" | sed 's/^# //' >&2; exit 2; }
+usage() { sed -n '15,24p' "$0" | sed 's/^# //' >&2; exit 2; }
 py() { python3 -I "$@"; }
 
 bridge_version() {
@@ -330,7 +341,7 @@ PY
 esac
 
 # ── publish, withdraw, status: the k2-feed tag ──
-BLK=""; SIG=""
+BLK=""; SIG=""; ONLY=""
 if [ "$cmd" = publish ]; then
     [ $# -ge 2 ] || usage
     BLK="$1"; SIG="$2"; shift 2
@@ -339,9 +350,14 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --repo) [ $# -ge 2 ] || usage; REPO="$2"; shift 2 ;;
         --dry-run) [ "$cmd" != status ] || usage; DRY=1; shift ;;
+        --only) [ "$cmd" = publish ] && [ $# -ge 2 ] || usage; ONLY="$2"; shift 2 ;;
         *) usage ;;
     esac
 done
+case "$ONLY" in
+    ""|latest.json|daemon-latest.json) ;;
+    *) die "--only $ONLY: name latest.json or daemon-latest.json" ;;
+esac
 feed_tag_ok
 k2_is_release_repo "$REPO" || die "$REPO is not the release repo ($K2_RELEASE_REPO_NAMES)"
 REL="$WORK/release"; FEED="$WORK/feed"; NEW="$WORK/new"; BACK="$WORK/back"
@@ -373,10 +389,16 @@ if [ "$cmd" = status ]; then
     if [ -n "$first" ]; then
         py "$JSONTOOL" summary "$FEED/$first" | sed 's/^/    /'
         a="$WORK/s-latest.json/$SUCCESSOR_ASSET"; b="$WORK/s-daemon-latest.json/$SUCCESSOR_ASSET"
-        if [ -f "$a" ] && [ -f "$b" ] && ! cmp -s "$a" "$b"; then
-            echo "  ✗ the two manifests carry different notes" >&2; rc=1
-        elif [ ! -f "$a" ] || [ ! -f "$b" ]; then
-            echo "  ✗ only one manifest carries the note" >&2; rc=1
+        if [ -f "$a" ] && [ -f "$b" ]; then
+            if cmp -s "$a" "$b"; then
+                echo "  both manifests carry the same note"
+            else
+                echo "  ✗ the two manifests carry different notes" >&2; rc=1
+            fi
+        elif [ -f "$b" ]; then
+            echo "  staged: only daemon-latest.json carries the note: daemons raise their handover floor, no app shows \"K5 is ready\" yet (next: publish --only latest.json)"
+        else
+            echo "  ✗ only latest.json carries the note: apps would offer K5 before the daemons raised their handover floor (publish it to daemon-latest.json too)" >&2; rc=1
         fi
     fi
     exit "$rc"
@@ -394,20 +416,35 @@ if not b.startswith(b"untrusted comment:"):
     b = base64.b64decode(b"".join(b.split()))
 open(sys.argv[2], "wb").write(b + b"\n")' "$SIG" "$WORK/sig.raw" || die "$SIG is not a minisign signature"
     KID="$(k2u_key_id "$(sed -n 2p "$WORK/sig.raw")")"
-    for f in $MANIFESTS; do
+    TARGETS="${ONLY:-$MANIFESTS}"
+    for f in $TARGETS; do
         cp "$REL/$f" "$NEW/$f"
         py "$BLOCKTOOL" embed "$NEW/$f" "$BLK" "$KID" "$WORK/sig.raw" || die "could not put the note into $f"
         mkdir -p "$WORK/p-$f"
         block_ok "$NEW/$f" "$WORK/p-$f" >/dev/null || die "$f with the note does not verify"
     done
+    if [ -n "$ONLY" ]; then
+        # The manifest left as it is: what note it carries now, if any.
+        other=latest.json; [ "$ONLY" = latest.json ] && other=daemon-latest.json
+        mkdir -p "$WORK/o-$other"
+        set +e; block_ok "$FEED/$other" "$WORK/o-$other" >/dev/null; orc=$?; set -e
+        [ "$orc" -eq 0 ] || [ "$orc" -eq 3 ] || die "$FEED_TAG/$other carries a note that does not verify (above): withdraw first"
+        same=0
+        [ "$orc" -eq 0 ] && cmp -s "$WORK/o-$other/$SUCCESSOR_ASSET" "$WORK/p-$ONLY/$SUCCESSOR_ASSET" && same=1
+        if [ "$ONLY" = latest.json ]; then
+            [ "$same" -eq 1 ] || die "--only latest.json: $FEED_TAG/daemon-latest.json doesn't carry this note yet: publish it with --only daemon-latest.json first, so the daemons raise their handover floor before any app shows \"K5 is ready\""
+        else
+            [ "$orc" -eq 3 ] || [ "$same" -eq 1 ] || die "--only daemon-latest.json: $FEED_TAG/latest.json carries a different note: withdraw it first"
+        fi
+    fi
     what="the note (K5 $(py -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$BLK"), U2 $KID)"
 else
-    any=0
+    TARGETS=""
     for f in $MANIFESTS; do
         cp "$REL/$f" "$NEW/$f"
-        cmp -s "$REL/$f" "$FEED/$f" || any=1
+        cmp -s "$REL/$f" "$FEED/$f" || TARGETS="${TARGETS:+$TARGETS }$f"
     done
-    if [ "$any" -eq 0 ]; then
+    if [ -z "$TARGETS" ]; then
         echo "k2-successor: $FEED_TAG carries no note (it is v$BRIDGE's, byte for byte); nothing changed"
         exit 0
     fi
@@ -415,15 +452,15 @@ else
 fi
 
 if [ "$DRY" -eq 1 ]; then
-    echo "k2-successor: [dry] would upload $what to $FEED_TAG on $REPO: $MANIFESTS"
+    echo "k2-successor: [dry] would upload $what to $FEED_TAG on $REPO: $TARGETS"
     exit 0
 fi
-up=()
-for f in $MANIFESTS; do up+=("$NEW/$f"); done
+up=(); pats=()
+for f in $TARGETS; do up+=("$NEW/$f"); pats+=(-p "$f"); done
 gh release upload "$FEED_TAG" -R "$REPO" --clobber "${up[@]}" || die "couldn't upload to $FEED_TAG"
-gh release download "$FEED_TAG" -R "$REPO" -p latest.json -p daemon-latest.json -D "$BACK" --clobber \
+gh release download "$FEED_TAG" -R "$REPO" "${pats[@]}" -D "$BACK" --clobber \
     || die "couldn't read $FEED_TAG back"
-for f in $MANIFESTS; do
+for f in $TARGETS; do
     cmp -s "$NEW/$f" "$BACK/$f" || die "$FEED_TAG/$f is not what was uploaded"
 done
-echo "k2-successor: $FEED_TAG on $REPO now carries $what, read back byte for byte"
+echo "k2-successor: $FEED_TAG on $REPO now carries $what in $TARGETS, read back byte for byte"

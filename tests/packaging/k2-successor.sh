@@ -344,6 +344,69 @@ run live --k5-version "$K5V"
 refused "live: an unreadable feed is refused" "can't be read"
 ln -sfn "$FAKE/k2-feed" "$WEB/$FEEDDIR"
 
+echo "== publish --only: daemon-latest.json first, latest.json after the window =="
+# upload_names: the manifest names in the log's upload line(s).
+upload_names() { grep "^gh release upload" "$LOG" | tr ' ' '\n' | sed -nE 's#.*/(daemon-latest\.json|latest\.json)$#\1#p' | sort | tr '\n' ' '; }
+release_files
+run publish "$B" "$S/k2-successor.json.sig2" --only daemon-latest.json --repo "$REPO" --dry-run
+[ "$RC" -eq 0 ] && ! grep -q "release upload" "$LOG" && printf '%s' "$OUT" | grep -q "would upload .*: daemon-latest.json$" \
+    && ok "--only daemon-latest.json --dry-run: checks, would upload daemon-latest.json alone" || { bad "--only --dry-run"; show "$OUT"; }
+run publish "$B" "$S/k2-successor.json.sig2" --only daemon-latest.json --repo "$REPO"
+[ "$RC" -eq 0 ] && [ "$(upload_names)" = "daemon-latest.json " ] \
+    && ok "--only daemon-latest.json: only daemon-latest.json is uploaded" || { bad "--only daemon-latest.json: exit $RC, uploaded '$(upload_names)'"; show "$OUT"; show "$(cat "$LOG")"; }
+grep -q "^gh release download k2-feed -R $REPO -p daemon-latest.json -D " "$LOG" && printf '%s' "$OUT" | grep -q "in daemon-latest.json, read back byte for byte" \
+    && ok "  (and read back byte for byte, that one)" || { bad "the read-back"; show "$(cat "$LOG")"; }
+cmp -s "$FAKE/v$BRIDGE/latest.json" "$FAKE/k2-feed/latest.json" && ok "  latest.json is still the release's own (no app shows \"K5 is ready\")" || bad "latest.json changed"
+python3 -I -c 'import json,sys; sys.exit(0 if "successor" in json.load(open(sys.argv[1])) else 1)' "$FAKE/k2-feed/daemon-latest.json" \
+    && ok "  daemon-latest.json carries the note (daemons raise their floor)" || bad "daemon-latest.json has no note"
+run status --repo "$REPO"
+[ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "k2-feed/latest.json: no note" && printf '%s' "$OUT" | grep -q "✓ k2-feed/daemon-latest.json: a note signed by $KID" \
+    && printf '%s' "$OUT" | grep -q "staged: only daemon-latest.json carries the note" \
+    && ok "status: each manifest's state, the staged step says so (exit 0)" || { bad "status in the staged step: exit $RC"; show "$OUT"; }
+run live --k5-version "$K5V"
+refused "live in the staged step: refused, so k5-feed.sh holds K5's pointers" "latest.json carries no successor note"
+run publish "$B" "$S/k2-successor.json.sig2" --only daemon-latest.json --repo "$REPO"
+[ "$RC" -eq 0 ] && ok "--only daemon-latest.json again: fine (the same note)" || { bad "re-publish daemon-latest.json: exit $RC"; show "$OUT"; }
+run publish "$B" "$S/k2-successor.json.sig2" --only latest.json --repo "$REPO"
+[ "$RC" -eq 0 ] && [ "$(upload_names)" = "latest.json " ] \
+    && ok "--only latest.json after it: only latest.json is uploaded" || { bad "--only latest.json: exit $RC, uploaded '$(upload_names)'"; show "$OUT"; }
+run status --repo "$REPO"
+[ "$RC" -eq 0 ] && printf '%s' "$OUT" | grep -q "both manifests carry the same note" && ok "status: both carry the same note" || { bad "status after both steps"; show "$OUT"; }
+run live --k5-version "$K5V"
+[ "$RC" -eq 0 ] && ok "live after the second step: the note shows (k5-feed.sh may go)" || { bad "live after both steps: exit $RC"; show "$OUT"; }
+
+echo "== publish --only refuses =="
+release_files
+run publish "$B" "$S/k2-successor.json.sig2" --only latest.json --repo "$REPO"
+refused "--only latest.json before daemon-latest.json carries the note" "publish it with --only daemon-latest.json first"
+! grep -q "release upload" "$LOG" && ok "  (nothing uploaded)" || bad "an upload after the refusal"
+run publish "$B" "$S/k2-successor.json.sig2" --only daemon-latest.json --repo "$REPO"
+run publish "$B2" "$S2/k2-successor.json.sig2" --only latest.json --repo "$REPO"
+refused "--only latest.json with another note than daemon-latest.json's" "doesn't carry this note yet"
+release_files
+run publish "$B2" "$S2/k2-successor.json.sig2" --repo "$REPO"
+run publish "$B" "$S/k2-successor.json.sig2" --only daemon-latest.json --repo "$REPO"
+refused "--only daemon-latest.json while latest.json carries another note" "latest.json carries a different note"
+run publish "$B" "$S/k2-successor.json.sig2" --only k2-successor.json --repo "$REPO"
+refused "--only names one of the two manifests" "name latest.json or daemon-latest.json"
+run status --only latest.json --repo "$REPO"
+[ "$RC" -eq 2 ] && ok "--only is publish's alone" || { bad "status --only: exit $RC"; show "$OUT"; }
+release_files
+run publish "$B" "$S/k2-successor.json.sig2" --repo "$REPO"
+cp "$FAKE/v$BRIDGE/daemon-latest.json" "$FAKE/k2-feed/daemon-latest.json"
+run status --repo "$REPO"
+refused "status: latest.json alone carries the note (the wrong order) is exit 1" "only latest.json carries the note"
+
+echo "== withdraw from the staged step: only the manifest that carries the note =="
+release_files
+run publish "$B" "$S/k2-successor.json.sig2" --only daemon-latest.json --repo "$REPO"
+run withdraw --repo "$REPO"
+[ "$RC" -eq 0 ] && [ "$(upload_names)" = "daemon-latest.json " ] \
+    && ok "withdraw uploads daemon-latest.json alone" || { bad "staged withdraw: exit $RC, uploaded '$(upload_names)'"; show "$OUT"; }
+for f in latest.json daemon-latest.json; do
+    cmp -s "$FAKE/v$BRIDGE/$f" "$FAKE/k2-feed/$f" && ok "  k2-feed/$f is v$BRIDGE's" || bad "k2-feed/$f after the staged withdraw"
+done
+
 echo "== withdraw =="
 release_files
 run publish "$B" "$S/k2-successor.json.sig2" --repo "$REPO"

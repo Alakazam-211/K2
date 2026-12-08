@@ -1869,6 +1869,8 @@ mod tests {
         assert_eq!(handle_whois(&p, true, true).status, "405 Method Not Allowed");
         p.insert("pid".to_string(), "x".to_string());
         assert_eq!(handle_whois(&p, true, false).status, "400 Bad Request");
-        assert!(!crate::session_token::is_agent_verb(WHOIS_ROUTE), "an agent never asks whois");
+        // allow-56 (C-353): an agent asks whois for its own workspace's processes
+        // only (`agent_allow`'s OwnProcess view; its tests hold that line).
+        assert!(crate::session_token::is_agent_verb(WHOIS_ROUTE), "an agent asks whois (own processes only)");
     }
 }

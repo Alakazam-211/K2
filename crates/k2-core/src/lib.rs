@@ -53,6 +53,8 @@ pub mod agents_leaf;
 pub mod agent_cgroup;
 pub mod agent_kernel_checks;
 pub mod agent_scope;
+// 0.47.1 agent walls: record mode (what the walls would refuse).
+pub mod agent_walls;
 pub mod agent_fence;
 // Agent Isolation M2: the Unix-socket block for fenced sessions.
 pub mod agent_sockblock;

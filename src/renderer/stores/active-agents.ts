@@ -38,6 +38,7 @@ import {
   type ActivityRow,
 } from './activity'
 import { CLI_NAME, PRODUCT_NAME } from '@/lib/brand'
+import type { listen as TauriListen } from '@tauri-apps/api/event'
 import { trackListeners, type TrackedListeners } from './tracked-listeners'
 import { isTerminalSpawnKey } from './terminal-spawn-key'
 
@@ -398,7 +399,7 @@ let activityRelease: (() => void) | null = null
 let activityNotifyRelease: (() => void) | null = null
 // 0.47.1: this start's Tauri listeners (and its projects subscription),
 // released by stopAgentPolling so an App remount never stacks a second set.
-let tauriListeners: TrackedListeners<typeof import('@tauri-apps/api/event').listen> | null = null
+let tauriListeners: TrackedListeners<typeof TauriListen> | null = null
 
 // #688 — map a session's canonical key (`agent_name`, the v2_session_map
 // key, stable across its add/remove pair) → the cwd it reported. Lets a

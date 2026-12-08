@@ -165,12 +165,21 @@ fn run() {
                 Outcome::Dropped
             }
         };
+        // The record too: a send's last outcome writes its audit row, which
+        // reads the database (the App's id). In a test that must be the
+        // test's own database: outside it, the four workers opened the
+        // process's default one instead, migrations and all (3.8 s alone,
+        // over 20 s on the 0.47.0 final run's loaded node).
+        let run_and_record = |job: &Job| {
+            let outcome = run(job);
+            sendlog::record(&job.target.app, &job.stamps.send_id, &outcome);
+            outcome
+        };
         #[cfg(test)]
-        let outcome = k2_core::db::with_scoped_handle(job.db.clone(), || run(&job.job));
+        let outcome = k2_core::db::with_scoped_handle(job.db.clone(), || run_and_record(&job.job));
         #[cfg(not(test))]
-        let outcome = run(&job.job);
+        let outcome = run_and_record(&job.job);
         let job = job.job;
-        sendlog::record(&job.target.app, &job.stamps.send_id, &outcome);
         if let Outcome::Failed(code) = &outcome {
             sender::log(&format!("{} send {} device {}: failed ({code})", job.target.app, job.stamps.send_id, job.target.id));
         }

@@ -416,6 +416,11 @@ fn place_with(call: Option<Shared>, ws: &str, plan: &ScopePlan, pid: u32, start:
     if plan.badge == BadgeMode::Enforce {
         crate::agent_kernel_checks::note_placement(ws, &plan.id, &v);
     }
+    // Protocol 27: a record enrolment's answer (incl. "off: loaded by an
+    // earlier helper") is noted for the owner's status line, never an error.
+    if plan.badge == BadgeMode::Record && !plan.fenced {
+        crate::agent_walls::note_record_answer(v["badge"].as_str());
+    }
     match v["cgroup"].as_str() {
         Some(cg) if cg == want => Ok(want),
         other => Err(format!("agents scope: the helper answered {other:?}, not {want}")),
@@ -668,6 +673,21 @@ mod tests {
         assert_eq!(place_with(Some(answer(136, 300)), WS, &plan, 4242, 99), Ok(want.clone()));
         assert_eq!(crate::agent_pty_hold::recorded_pty(&key), Some(300));
         assert!(place_with(None, WS, &plan, 4242, 99).is_err());
+    }
+
+    /// Protocol 27 (walls W-B1): a record enrolment the helper answers off
+    /// (programs an earlier helper loaded) is no error: the scope is placed
+    /// and the owner's status line says so.
+    #[test]
+    fn a_record_enrolment_answered_off_by_an_earlier_helper_still_places() {
+        let plan = ScopePlan { id: "0123456789abcdef".into(), fenced: false, mem_mb: None, cpu_pct: None, devices: false, badge: BadgeMode::Record, sid: None };
+        let want = plan.cgroup(WS).expect("a cgroup");
+        let cg = want.clone();
+        let call: Shared = Arc::new(move |_: &[String]| {
+            Ok(serde_json::json!({ "ok": true, "cgroup": cg, "badge": "off: loaded by an earlier helper (record mode needs this helper's programs; they load at the next load)" }))
+        });
+        assert_eq!(place_with(Some(call), WS, &plan, 4242, 99), Ok(want));
+        assert_eq!(crate::agent_walls::record_line().as_deref(), Some(crate::agent_walls::RECORD_OFF_UPDATED));
     }
 
     #[test]

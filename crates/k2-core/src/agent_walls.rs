@@ -181,6 +181,62 @@ pub fn recording() -> bool {
     mode() == Mode::Record
 }
 
+// ── the kernel checks' record enrolment (protocol 27) ──────────────────
+
+/// The owner's status line when the root helper answers that its record
+/// programs were loaded by an earlier helper (they load at the next load).
+pub const RECORD_OFF_UPDATED: &str = "Recording is off: the root helper was updated";
+
+/// The helper's answer (prefix) for programs an earlier helper loaded.
+pub const EARLIER_HELPER_ANSWER: &str = "off: loaded by an earlier helper";
+
+/// What one record enrolment (`agents scope … open record`) answered in its
+/// `badge` field. Never an error: the scope is placed either way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecordEnrol {
+    /// Enrolled (counted, never refused).
+    Added,
+    /// The helper's programs came from an earlier helper: recording waits
+    /// for the next load ([`RECORD_OFF_UPDATED`]).
+    HelperUpdated,
+    /// Off for another reason (the helper's words after `off: `).
+    Off(String),
+}
+
+/// Pure: a record enrolment's `badge` answer. `None` (no field) reads as
+/// off: the helper didn't enrol it.
+pub fn classify_record_answer(badge: Option<&str>) -> RecordEnrol {
+    match badge.map(str::trim) {
+        Some(b) if b.starts_with(EARLIER_HELPER_ANSWER) => RecordEnrol::HelperUpdated,
+        Some(b) if b.starts_with("off:") => RecordEnrol::Off(b.trim_start_matches("off:").trim().to_string()),
+        Some("") | None => RecordEnrol::Off("the root helper didn't say".into()),
+        Some(_) => RecordEnrol::Added,
+    }
+}
+
+static LAST_ENROL: Mutex<Option<RecordEnrol>> = Mutex::new(None);
+
+/// The placement path: what the latest record enrolment answered.
+pub fn note_record_answer(badge: Option<&str>) {
+    *LAST_ENROL.lock().unwrap_or_else(|e| e.into_inner()) = Some(classify_record_answer(badge));
+}
+
+/// Pure: the owner's status line for a record enrolment's answer (`None`
+/// once enrolled).
+pub fn record_line_for(e: &RecordEnrol) -> Option<String> {
+    match e {
+        RecordEnrol::Added => None,
+        RecordEnrol::HelperUpdated => Some(RECORD_OFF_UPDATED.to_string()),
+        RecordEnrol::Off(why) => Some(format!("Recording is off: {why}")),
+    }
+}
+
+/// The status line now, from the latest record enrolment (`None` before
+/// any, or once enrolled).
+pub fn record_line() -> Option<String> {
+    LAST_ENROL.lock().unwrap_or_else(|e| e.into_inner()).as_ref().and_then(record_line_for)
+}
+
 /// One would-refusal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Seen<'a> {
@@ -496,6 +552,7 @@ pub fn status_json() -> serde_json::Value {
     serde_json::json!({
         "mode": mode().as_str(),
         "whyOff": why_off(),
+        "recordingLine": record_line(),
         "wouldRefuse": s,
         "refusesNothing": mode() != Mode::Enforce,
     })

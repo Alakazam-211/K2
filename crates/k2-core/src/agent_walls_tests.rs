@@ -190,6 +190,20 @@ fn the_mode_starts_off_and_the_daemon_sets_it() {
 }
 
 #[test]
+fn a_record_enrolments_answer_reads_as_the_owners_line() {
+    let earlier = "off: loaded by an earlier helper (record mode needs this helper's programs; they load at the next load)";
+    assert_eq!(classify_record_answer(Some(earlier)), RecordEnrol::HelperUpdated);
+    assert_eq!(record_line_for(&RecordEnrol::HelperUpdated).as_deref(), Some("Recording is off: the root helper was updated"));
+    assert_eq!(classify_record_answer(Some("off: the checks aren't loaded")), RecordEnrol::Off("the checks aren't loaded".into()));
+    assert_eq!(record_line_for(&RecordEnrol::Off("x".into())).as_deref(), Some("Recording is off: x"));
+    assert_eq!(classify_record_answer(Some("added")), RecordEnrol::Added);
+    assert_eq!(record_line_for(&RecordEnrol::Added), None);
+    for none in [None, Some(""), Some("  ")] {
+        assert!(matches!(classify_record_answer(none), RecordEnrol::Off(_)), "{none:?} isn't an enrolment");
+    }
+}
+
+#[test]
 fn record_mode_scopes_never_bring_the_enforcing_rules_on() {
     assert!(enforcing_scopes_from(true, Mode::Enforce));
     assert!(enforcing_scopes_from(true, Mode::Off), "placing before the mode is set: as before");

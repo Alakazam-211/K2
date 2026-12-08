@@ -50,7 +50,9 @@ LABELLED BY AGENT (on wherever the server can have it)
   The owner still has to run `layout on` themselves for the owner check.
 
   Record mode (before the owner decides; only on servers our provisioning
-  set up, with root helper protocol 27): every agent session, job run and
+  set up, with root helper protocol 27; not on in this release, where
+  K2_AGENT_WALLS_RECORD=1 in the daemon's environment turns it on for a
+  test server): every agent session, job run and
   service gets its own scope, and nothing is refused. Where a wall would
   say no (a session's passport used from another process or over TCP, the
   owner token used from inside an agent's session, a session the root

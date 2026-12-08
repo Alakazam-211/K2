@@ -19,7 +19,7 @@ fn status(available: bool, record_off: Option<bool>) -> Value {
 }
 
 fn facts() -> Facts {
-    Facts { linux: true, owner: OwnerChoice::NotSet, helper: Ok(()), badge_status: Ok(status(true, Some(false))) }
+    Facts { linux: true, switch: true, owner: OwnerChoice::NotSet, helper: Ok(()), badge_status: Ok(status(true, Some(false))) }
 }
 
 #[test]
@@ -28,6 +28,7 @@ fn record_mode_by_default_only_with_the_marker_and_nothing_else_deciding() {
 
     let cases: Vec<(&str, Facts, &str)> = vec![
         ("macOS", Facts { linux: false, ..facts() }, "Linux only"),
+        ("held back in this release", Facts { switch: false, ..facts() }, "not in this release"),
         ("the owner's on", Facts { owner: OwnerChoice::On, ..facts() }, "turned agent scopes on"),
         ("the owner's off", Facts { owner: OwnerChoice::Off, ..facts() }, "turned agent scopes off"),
         ("old helper", Facts { helper: helper_why(true, None), ..facts() }, "below protocol 27"),
@@ -40,6 +41,23 @@ fn record_mode_by_default_only_with_the_marker_and_nothing_else_deciding() {
         let e = default_verdict(&f).expect_err(name);
         assert!(e.contains(words), "{name}: {e}");
     }
+}
+
+/// Record mode is held back: only the daemon's switch turns it on, and
+/// with it off nothing is asked of root.
+#[test]
+fn record_mode_waits_for_the_switch_and_asks_root_nothing_without_it() {
+    assert!(!record_switch_on(None));
+    for off in ["", "0", "off", "no", "false", "maybe"] {
+        assert!(!record_switch_on(Some(off)), "{off}");
+    }
+    for on in ["1", "on", "TRUE", " yes "] {
+        assert!(record_switch_on(Some(on)), "{on}");
+    }
+    let s = stub(Facts { switch: false, ..facts() }, json!({ "recordReady": true }));
+    let e = start_with(&s).expect_err("held back");
+    assert!(e.contains(ENV_RECORD), "{e}");
+    assert!(s.calls.borrow().is_empty(), "no root call: {:?}", s.calls.borrow());
 }
 
 #[test]

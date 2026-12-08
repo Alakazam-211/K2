@@ -35,6 +35,16 @@ use serde_json::Value;
 
 /// The first root-helper protocol with record scopes.
 pub const MIN_PROTOCOL: u32 = 27;
+/// Record mode is held back in this release (K2 12-08: nothing is sent to
+/// the root helper for record mode until its root rows run again at W-B2's
+/// cleared tip). This daemon-environment switch turns it on for a test box
+/// only (`=1`); unset, the walls are off or enforce as the owner set them.
+pub const ENV_RECORD: &str = "K2_AGENT_WALLS_RECORD";
+
+/// Pure: the switch's value turns record mode on (`1`, `on`, `true`, `yes`).
+pub fn record_switch_on(v: Option<&str>) -> bool {
+    matches!(v.map(|s| s.trim().to_ascii_lowercase()).as_deref(), Some("1" | "on" | "true" | "yes"))
+}
 /// The helper's `namespaces` flag for them.
 pub const NAMESPACE: &str = "agentscope-record";
 
@@ -76,6 +86,8 @@ pub fn helper_why(protocol_ok: bool, flag: Option<bool>) -> Result<(), String> {
 #[derive(Debug, Clone)]
 pub struct Facts {
     pub linux: bool,
+    /// [`ENV_RECORD`] is on (held back in this release otherwise).
+    pub switch: bool,
     pub owner: OwnerChoice,
     /// [`helper_why`]'s answer.
     pub helper: Result<(), String>,
@@ -87,6 +99,9 @@ pub struct Facts {
 pub fn default_verdict(f: &Facts) -> Result<(), String> {
     if !f.linux {
         return Err("Linux only (macOS has no cgroups)".into());
+    }
+    if !f.switch {
+        return Err(format!("not in this release ({ENV_RECORD}=1 turns it on for a test box)"));
     }
     match f.owner {
         OwnerChoice::NotSet => {}
@@ -140,13 +155,15 @@ impl Host for Live {
         let st = crate::root_helper::state();
         let flag = st.version_json.as_ref().and_then(|v| v.pointer(&format!("/namespaces/{NAMESPACE}"))).and_then(Value::as_bool);
         let helper = helper_why(st.usable(MIN_PROTOCOL), flag);
-        let badge_status = if helper.is_ok() {
+        let switch = record_switch_on(std::env::var(ENV_RECORD).ok().as_deref());
+        // No root call at all while record mode is held back.
+        let badge_status = if switch && helper.is_ok() {
             crate::root_helper::call(&["agents".into(), "badge".into(), "status".into()], None)
                 .and_then(|out| serde_json::from_slice(&out).map_err(|e| format!("agents badge status: not JSON: {e}")))
         } else {
             Err("not asked".into())
         };
-        Facts { linux: cfg!(target_os = "linux"), owner: k2_core::agent_scope::owner_choice(), helper, badge_status }
+        Facts { linux: cfg!(target_os = "linux"), switch, owner: k2_core::agent_scope::owner_choice(), helper, badge_status }
     }
 
     fn agents(&self, argv: &[&str]) -> Result<Value, String> {
@@ -256,6 +273,11 @@ pub fn status_json() -> Value {
         agent_walls::Mode::Enforce => Value::from("enforce: the owner turned agent scopes on; a session's passport works only from its own scope"),
         agent_walls::Mode::Off => Value::from("off: agent sessions don't get scopes of their own here"),
     };
+    // W-B2's record enrolment answer, said plainly ("Recording is off: the
+    // root helper was updated" for programs an earlier helper loaded).
+    if let Some(line) = agent_walls::record_line() {
+        v["means"] = Value::from(format!("{}. {line}", v["means"].as_str().unwrap_or_default().trim_end_matches('.')));
+    }
     v["kinds"] = Kind::ALL.iter().map(|k| (k.as_str().to_string(), Value::from(k.words()))).collect::<serde_json::Map<_, _>>().into();
     v
 }

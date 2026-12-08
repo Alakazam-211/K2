@@ -134,6 +134,18 @@ bite "notice: a sentinel project" "$R" \
     ".find(|s| !s.is_empty())" \
     k2-daemon --lib -- agent_walls_record::tests::the_notice_goes_to_kessel_or_the_oldest_workspace_never_a_sentinel
 
+# Record mode on without the switch (held back in this release).
+bite "switch: record mode without K2_AGENT_WALLS_RECORD" "$R" \
+    "    if !f.switch {" \
+    "    if false {" \
+    k2-daemon --lib -- agent_walls_record::tests::record_mode_waits_for_the_switch_and_asks_root_nothing_without_it
+
+# The earlier-helper answer read as enrolled (no owner line).
+bite "earlier helper: read as enrolled" "$W" \
+    "        Some(b) if b.starts_with(EARLIER_HELPER_ANSWER) => RecordEnrol::HelperUpdated," \
+    "        Some(b) if b.starts_with(EARLIER_HELPER_ANSWER) => RecordEnrol::Added," \
+    k2-core --lib -- agent_walls::tests::a_record_enrolments_answer_reads_as_the_owners_line
+
 echo "walls-record bites: $pass caught, $fail not"
 rm -f "$bak" "$log"
 [ "$fail" = 0 ]

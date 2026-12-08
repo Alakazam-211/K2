@@ -381,9 +381,16 @@ mod tests {
         a.plan.gpu_mem = Some(512 << 20);
         a.fence.plan_digest = a.plan.digest().unwrap();
         assert_eq!(n.assign_refusal(&owner, &a), None, "a smaller --gpu-mem fits");
-        // A running GPU job holds its GPU memory: the offer's free memory
-        // shows it.
-        let free_before = n.offer(&owner).free.mem_bytes;
+        // A running GPU job holds its GPU memory: the memory the offer
+        // counts as used shows it. (Not the offer's free memory itself: that
+        // is also capped by the host's live MemAvailable, which moves under
+        // a loaded node's other jobs between two reads.)
+        let used_mem = |n: &Node| {
+            let l = n.local.lock().unwrap().clone();
+            let (cap_cpu, cap_mem, par) = n.caps(&owner, &l);
+            n.used(cap_cpu, cap_mem, par).1
+        };
+        let used_before = used_mem(n.as_ref());
         a.plan.limits.mem_bytes = Some(1 << 30);
         a.plan.gpu_mem = None;
         n.jobs.lock().unwrap().insert(
@@ -406,7 +413,7 @@ mod tests {
                 ends_by: None,
             },
         );
-        assert_eq!(free_before - n.offer(&owner).free.mem_bytes, 3 << 30, "1G --mem + 2G GPU memory held");
+        assert_eq!(used_mem(n.as_ref()) - used_before, 3 << 30, "1G --mem + 2G GPU memory held");
         // A plan without --gpu never counts GPU memory, whatever it says.
         let mut plain = crate::ledger::tests::assign("p", 1);
         plain.plan.gpu_mem = Some(8 << 30);

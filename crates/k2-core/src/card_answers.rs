@@ -521,14 +521,40 @@ impl Drop for AnchorSinkGuard {
     }
 }
 
-/// The newest seq anchored in this process (0 = none yet).
-static LAST_ANCHORED: AtomicI64 = AtomicI64::new(0);
+/// How far this process has anchored the record.
+struct Progress {
+    /// The newest seq anchored (0 = none yet).
+    anchored: AtomicI64,
+    /// The newest seq an anchor was tried for (its jsonl line is written once).
+    tried: AtomicI64,
+    /// Whether the last anchor write reached the vault (logged once per change).
+    vault_took_last: std::sync::atomic::AtomicBool,
+}
 
-/// The newest seq an anchor was tried for (its jsonl line is written once).
-static LAST_TRIED: AtomicI64 = AtomicI64::new(0);
+impl Progress {
+    const fn new() -> Self {
+        Progress { anchored: AtomicI64::new(0), tried: AtomicI64::new(0), vault_took_last: std::sync::atomic::AtomicBool::new(true) }
+    }
+}
 
-/// Whether the last anchor write reached the vault (logged once per change).
-static VAULT_TOOK_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// The daemon's progress: one record, one process.
+#[cfg(not(test))]
+fn progress() -> &'static Progress {
+    static P: Progress = Progress::new();
+    &P
+}
+
+/// Tests: each test thread's own. Every test starts its own table at seq
+/// 1, as it does in its own process under nextest; under plain `cargo
+/// test` one shared progress would make an earlier test's higher seq look
+/// anchored already (the 0.47.0 final run's two reds).
+#[cfg(test)]
+fn progress() -> &'static Progress {
+    thread_local! {
+        static P: &'static Progress = Box::leak(Box::new(Progress::new()));
+    }
+    P.with(|p| *p)
+}
 
 /// Anchor the head `(seq, hash)`: one vault note, and one `auth-audit.jsonl`
 /// line the first time this seq is tried. With no sink, or the vault
@@ -536,7 +562,7 @@ static VAULT_TOOK_LAST: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// [`anchor_head`]) anchors the newer head. A vault that stops or starts
 /// taking anchors is logged once per change, never once a minute.
 pub fn anchor(seq: i64, hash: &str) {
-    if LAST_TRIED.fetch_max(seq, Ordering::SeqCst) < seq {
+    if progress().tried.fetch_max(seq, Ordering::SeqCst) < seq {
         crate::auth_audit::record(&crate::auth_audit::AuditEvent::new(
             AUDIT_ANCHOR,
             SELF,
@@ -550,13 +576,13 @@ pub fn anchor(seq: i64, hash: &str) {
     let Some(sink) = sink else { return };
     match sink.write(seq, hash) {
         Ok(()) => {
-            LAST_ANCHORED.fetch_max(seq, Ordering::SeqCst);
-            if !VAULT_TOOK_LAST.swap(true, Ordering::SeqCst) {
+            progress().anchored.fetch_max(seq, Ordering::SeqCst);
+            if !progress().vault_took_last.swap(true, Ordering::SeqCst) {
                 crate::log_debug!("[card-answers] the vault takes anchors again (head {seq})");
             }
         }
         Err(e) => {
-            if VAULT_TOOK_LAST.swap(false, Ordering::SeqCst) {
+            if progress().vault_took_last.swap(false, Ordering::SeqCst) {
                 crate::log_debug!("[card-answers] anchors wait for the vault: {e}");
             }
         }
@@ -570,11 +596,11 @@ pub fn anchor_head(conn: &Connection) -> Option<i64> {
     let head: Option<(i64, String)> =
         conn.query_row("SELECT seq, hash FROM card_answers ORDER BY seq DESC LIMIT 1", [], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok()?;
     let (seq, hash) = head?;
-    if LAST_ANCHORED.load(Ordering::SeqCst) >= seq {
+    if progress().anchored.load(Ordering::SeqCst) >= seq {
         return None;
     }
     anchor(seq, &hash);
-    (LAST_ANCHORED.load(Ordering::SeqCst) >= seq).then_some(seq)
+    (progress().anchored.load(Ordering::SeqCst) >= seq).then_some(seq)
 }
 
 // ── Verify ───────────────────────────────────────────────────────────

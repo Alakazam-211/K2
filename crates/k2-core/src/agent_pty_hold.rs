@@ -175,8 +175,15 @@ fn kick() {
     let _ = tx.send(());
 }
 
+/// Tests: held for a whole sweep, so a test can wait until no sweep has
+/// the holds out of [`HELD`] (a reset, or a count of the list).
+#[cfg(test)]
+static SWEEP_ONE: Mutex<()> = Mutex::new(());
+
 /// One sweep of the global list; how long until the next one is due.
 fn sweep_now() -> Duration {
+    #[cfg(test)]
+    let _one = lock(&SWEEP_ONE);
     let Some(empty) = *lock(&EMPTY) else {
         retry_burns();
         return Duration::from_secs(5);
@@ -751,12 +758,56 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
-    /// The holds, the unsettled scopes and the burned numbers are this
-    /// process's own tables: one test at a time, so a count one test reads
-    /// (`status()`) never includes another test's hold.
-    fn serial() -> std::sync::MutexGuard<'static, ()> {
+    /// The holds, the unsettled scopes, the burned numbers, the ptyd
+    /// tables and `agents empty` are this process's own: one test at a
+    /// time, each starting and ending (passed or not) with them empty and
+    /// no `agents empty` set, so the real sweeper an earlier test started
+    /// has nothing to ask and a count one test reads (`status()`) never
+    /// includes another test's hold. Under plain `cargo test` the tests
+    /// share one process (nextest runs each alone): both must agree.
+    struct Fresh {
+        _serial: std::sync::MutexGuard<'static, ()>,
+    }
+
+    impl Drop for Fresh {
+        fn drop(&mut self) {
+            // The serial lock is still held here (the field drops after).
+            reset();
+        }
+    }
+
+    fn fresh() -> Fresh {
         static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        SERIAL.lock().unwrap_or_else(|e| e.into_inner())
+        let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        reset();
+        Fresh { _serial: serial }
+    }
+
+    /// Every table empty, with no sweep in flight (one could put the holds
+    /// it has out back after the clear).
+    fn reset() {
+        let _no_sweep = lock(&SWEEP_ONE);
+        *lock(&EMPTY) = None;
+        lock(&HELD).clear();
+        lock(&SWEEPING).clear();
+        lock(&UNSETTLED).clear();
+        #[cfg(target_os = "linux")]
+        lock(&BURNED).clear();
+        *lock(&PTYD) = None;
+        lock(&PTYD_PENDING).clear();
+        #[cfg(unix)]
+        {
+            *lock(&IN_PROCESS) = None;
+        }
+        ANSWER.store(0, Ordering::SeqCst);
+        ASKED.store(0, Ordering::SeqCst);
+    }
+
+    /// `f` with no sweep in flight: the sweeper takes the holds out of
+    /// [`HELD`] while it asks, so a count read mid-sweep would miss them.
+    fn between_sweeps<T>(f: impl FnOnce() -> T) -> T {
+        let _no_sweep = lock(&SWEEP_ONE);
+        f()
     }
 
     fn key() -> HoldKey {
@@ -773,7 +824,7 @@ mod tests {
 
     #[test]
     fn a_held_pty_is_released_only_on_a_confirmed_empty() {
-        let _serial = serial();
+        let _fresh = fresh();
         let released = Arc::new(AtomicUsize::new(0));
         let t0 = Instant::now();
         let mut held = vec![Held::new(key(), "s".into(), counted(&released), t0)];
@@ -795,7 +846,7 @@ mod tests {
 
     #[test]
     fn past_the_retry_window_it_stays_held_and_is_no_longer_asked() {
-        let _serial = serial();
+        let _fresh = fresh();
         let released = Arc::new(AtomicUsize::new(0));
         let t0 = Instant::now();
         let mut held = vec![Held::new(key(), "s".into(), counted(&released), t0)];
@@ -808,7 +859,7 @@ mod tests {
 
     #[test]
     fn the_hold_rides_the_ptyd_meta() {
-        let _serial = serial();
+        let _fresh = fresh();
         let mut meta = serde_json::json!({ "session_id": "x" });
         assert_eq!(from_meta(&meta), None);
         meta[META_KEY] = to_meta(&key());
@@ -819,7 +870,7 @@ mod tests {
 
     #[test]
     fn a_ptyd_session_without_a_hold_is_acked_at_once() {
-        let _serial = serial();
+        let _fresh = fresh();
         let acked = Arc::new(AtomicUsize::new(0));
         let released = Arc::new(AtomicUsize::new(0));
         ptyd_finished("no-hold-sid", None, counted(&released), counted(&acked));
@@ -845,6 +896,7 @@ mod tests {
     /// hold table is the process's, so another test of the crate (outside
     /// this module's lock) may hold a terminal of its own meanwhile.
     fn held_of_key() -> (usize, usize) {
+        let _no_sweep = lock(&SWEEP_ONE);
         let g = lock(&HELD);
         let mine: Vec<&Held> = g.iter().filter(|h| h.key == key()).collect();
         let stuck = mine.iter().filter(|h| h.gave_up).count();
@@ -868,7 +920,7 @@ mod tests {
     /// then `ack_exit`, in that order, once.
     #[test]
     fn exited_then_empty_then_release_and_not_empty_keeps_it_held() {
-        let _serial = serial();
+        let _fresh = fresh();
         let order = Arc::new(Mutex::new(Vec::<&'static str>::new()));
         let (o1, o2) = (Arc::clone(&order), Arc::clone(&order));
         set_empty(test_empty);
@@ -920,7 +972,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn an_in_process_master_is_closed_only_after_a_confirmed_empty() {
-        let _serial = serial();
+        let _fresh = fresh();
         use std::io::Read;
         use std::os::fd::OwnedFd;
         let (mut r, w) = std::io::pipe().expect("pipe");
@@ -955,7 +1007,7 @@ mod tests {
     /// that isn't refuses the shutdown and drops nothing.
     #[test]
     fn a_ptyd_shutdown_needs_every_held_scope_empty_first() {
-        let _serial = serial();
+        let _fresh = fresh();
         let other = HoldKey { ws: "ws-2".into(), id: "fedcba9876543210".into() };
         let released = Arc::new(AtomicUsize::new(0));
         lock(&HELD).push(Held::new(key(), "s".into(), counted(&released), Instant::now()));
@@ -979,7 +1031,7 @@ mod tests {
     /// asked (its session runs, its terminal still held by ptyd).
     #[test]
     fn the_boot_sweep_empties_every_unclaimed_recorded_scope() {
-        let _serial = serial();
+        let _fresh = fresh();
         let a = key();
         let b = HoldKey { ws: "ws-2".into(), id: "fedcba9876543210".into() };
         let c = HoldKey { ws: "ws-3".into(), id: "00112233445566778899".into() };
@@ -1001,7 +1053,7 @@ mod tests {
     /// the spawn gate empties it before a new terminal starts.
     #[test]
     fn a_lost_ptyd_unsettles_the_scope_until_the_spawn_gate_empties_it() {
-        let _serial = serial();
+        let _fresh = fresh();
         let _home = crate::test_env::TempHome::new();
         ANSWER.store(1, Ordering::SeqCst);
         set_empty(test_empty);
@@ -1018,20 +1070,23 @@ mod tests {
     /// is asking `agents empty`): those scopes are unsettled all the same.
     #[test]
     fn a_ptyd_lost_during_a_sweep_unsettles_the_scopes_the_sweep_has_out() {
+        let _fresh = fresh();
         let _home = crate::test_env::TempHome::new();
         fn lost_while_asked(k: &HoldKey) -> Result<bool, String> {
             assert_eq!(k, &key());
             ptyd_gone();
             Ok(false)
         }
-        // No sweeper thread here: this test runs the one sweep.
+        // This test runs a sweep itself. Under plain `cargo test` the real
+        // sweeper an earlier test started may run one too: either way the
+        // one ask goes the same, and the hold's next ask is seconds away.
+        assert_eq!(unsettled(), 0);
         *lock(&EMPTY) = Some(lost_while_asked);
         lock(&HELD).push(Held::new(key(), "s".into(), Box::new(|| Ok(())), Instant::now()));
-        assert_eq!(unsettled(), 0);
         sweep_now();
         assert_eq!(unsettled(), 1, "the scope the sweep had out is unsettled");
-        assert_eq!(status(), (1, 0), "and its hold is back with the sweeper");
-        assert!(lock(&SWEEPING).is_empty(), "cleared after the sweep");
+        assert_eq!(between_sweeps(status), (1, 0), "and its hold is back with the sweeper");
+        assert!(between_sweeps(|| lock(&SWEEPING).is_empty()), "cleared after the sweep");
     }
 
     /// N2: when `agents empty` can't confirm an unsettled scope and its
@@ -1039,7 +1094,7 @@ mod tests {
     /// fails closed), pointing at layout status.
     #[test]
     fn the_spawn_gate_refuses_while_a_scope_with_no_known_number_is_unsettled() {
-        let _serial = serial();
+        let _fresh = fresh();
         let _home = crate::test_env::TempHome::new();
         ANSWER.store(2, Ordering::SeqCst);
         set_empty(test_empty);
@@ -1073,7 +1128,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn an_unsettled_scopes_number_is_kept_out_of_use_until_its_scope_is_empty() {
-        let _serial = serial();
+        let _fresh = fresh();
         let _home = crate::test_env::TempHome::new();
         let n = pty_master().1;
         record(&key());
@@ -1119,6 +1174,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_spawn_gate_keeps_a_number_out_of_use_once_it_is_free() {
+        let _fresh = fresh();
         let _home = crate::test_env::TempHome::new();
         let (other, n) = unsettled_with_its_number_taken("sid-g");
         drop(other);
@@ -1137,6 +1193,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn the_sweeper_keeps_a_number_out_of_use_once_it_is_free() {
+        let _fresh = fresh();
         let _home = crate::test_env::TempHome::new();
         let (other, n) = unsettled_with_its_number_taken("sid-s");
         assert!(sweep_now() <= BURN_RETRY, "asked again soon while the number isn't kept");
@@ -1159,6 +1216,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_number_taken_as_its_scope_settles_goes_back() {
+        let _fresh = fresh();
         let _home = crate::test_env::TempHome::new();
         let n = pty_master().1;
         record(&key());
@@ -1175,7 +1233,7 @@ mod tests {
     /// lost ptyd (per session and as a whole) unsettles its scopes.
     #[test]
     fn the_spawn_path_and_ptyd_loss_are_wired() {
-        let _serial = serial();
+        let _fresh = fresh();
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let read = |f: &str| std::fs::read_to_string(src.join(f)).unwrap_or_else(|e| panic!("{f}: {e}"));
         let pty = read("terminal/daemon_pty.rs");
@@ -1193,7 +1251,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_number_in_use_is_never_burned() {
-        let _serial = serial();
+        let _fresh = fresh();
         let (fd, n) = pty_master();
         let e = burn(n).expect_err("in use");
         assert!(e.contains("already another terminal's"), "{e}");
@@ -1204,7 +1262,7 @@ mod tests {
     /// never in the daemon, never on an older ptyd.
     #[test]
     fn the_device_mode_needs_a_ptyd_that_holds_the_terminal() {
-        let _serial = serial();
+        let _fresh = fresh();
         assert!(terminal_device_mode(Some(k2_ptyd::proto::HOLD_PTY_SINCE)));
         assert!(terminal_device_mode(Some(k2_ptyd::proto::PTYD_VERSION)));
         for v in [None, Some("0.2.0"), Some("0.1.0"), Some(""), Some("x")] {
@@ -1214,7 +1272,7 @@ mod tests {
 
     #[test]
     fn hold_key_needs_the_device_mode_and_a_fenced_scope() {
-        let _serial = serial();
+        let _fresh = fresh();
         let plan = crate::agent_scope::ScopePlan { id: "0123456789abcdef".into(), fenced: true, mem_mb: None, cpu_pct: None, devices: false, badge: crate::agent_scope::BadgeMode::Off, sid: None };
         let iso = crate::agent_cgroup::SessionIsolation {
             ws: "ws-1".into(),

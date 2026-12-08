@@ -264,8 +264,11 @@ fn steps(ctx: &Ctx, made: &Mutex<Made>, rid: &str) {
 
     // ── the real visudo path ────────────────────────────────────────────
     eprintln!("== sudoers: a good rule, a bad rule, visudo -c");
-    let owner = format!("{}/k2e2e-{rid}-owner", lg::SUDOERS_D);
-    let nopw = format!("{}/k2e2e-{rid}-nopasswd", lg::SUDOERS_D);
+    // The names sort as K5's own do (the password rule before the
+    // no-password one, `login::ORDER_OK`), so the no-password rule wins
+    // below while both are in place, as on a real server.
+    let owner = format!("{}/k2e2e-{rid}-0-owner", lg::SUDOERS_D);
+    let nopw = format!("{}/k2e2e-{rid}-1-nopasswd", lg::SUDOERS_D);
     let bad = format!("{}/k2e2e-{rid}-bad", lg::SUDOERS_D);
     made.lock().unwrap().files.extend([owner.clone(), nopw.clone(), bad.clone()]);
     assert!(k2_root_helper::login::set_file(ctx, &owner, OnOff::On, &lg::owner_rule(&user)).expect("owner rule"));

@@ -222,3 +222,120 @@ fn badge_root_record_the_root_off_takes_record_scopes_out_and_leaves_the_rest() 
     unsafe { libc::unlinkat(open.raw(), c.as_ptr(), libc::AT_REMOVEDIR) };
     drop(e);
 }
+
+/// NIGHTLY, before the daemon half sends `record` (the scientist's round 2,
+/// Q3): two sessions of one workspace through the helper's own enrolment
+/// paths, one fenced (`agents_badge::enrol`, with its session-start rows and
+/// own-terminal check) and one record (`agents_badge::enrol_record`), each a
+/// real process on its own host pty in its own scope. Then the real maps:
+/// two ids, the record entry flagged; the fenced session is refused a
+/// socket made in the open session and a pty the open session made; the
+/// open session reaches the fenced one's socket and it is counted.
+/// Not run by the branch's checks; the nightly runs it with the record rows.
+#[test]
+#[ignore]
+fn badge_root_record_nightly_one_workspace_fenced_and_record_get_two_ids_and_the_fenced_one_is_refused() {
+    use std::os::unix::process::CommandExt;
+    let ctx = root_ctx();
+    let _kept = RecordKept::new();
+    assert!(!RealBadge.pinned(&ctx), "{PIN_DIR} is already there: unload first");
+    let open_abs = format!("{}{}", crate::agents::CGROUP_FS, k2_root_proto::agent_scope::slice_cgroup(Kind::Open));
+    assert!(std::path::Path::new(&open_abs).is_dir(), "the open slice is set up on this box");
+    assert_eq!(badge_verb(&ctx, &["enable"])["on"], true);
+    assert_eq!(badge_verb(&ctx, &["load"])["loaded"], true);
+    let ws = k2_root_proto::agent_cgroup::AgentWs::parse("ws-night").unwrap();
+    let mut out = Held::default();
+    // A session: `sleep` on its own host pty (stdin), moved into `dir`.
+    let session = |dir: &Dir, out: &mut Held| -> (std::process::Child, u32, u64) {
+        let n = exec(out, &Step::MakePty).expect("a host pty");
+        let tty = std::fs::OpenOptions::new().read(true).write(true).open(pts(n)).expect("its slave");
+        // SAFETY: setsid in the child only; no allocation.
+        let child = unsafe {
+            std::process::Command::new("sleep")
+                .arg("300")
+                .stdin(tty)
+                .pre_exec(|| {
+                    libc::setsid();
+                    Ok(())
+                })
+                .spawn()
+                .expect("a session process")
+        };
+        let pid = child.id();
+        let c = CString::new("cgroup.procs").unwrap();
+        // SAFETY: opening a file beneath an open directory.
+        let fd = unsafe { libc::openat(dir.raw(), c.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
+        assert!(fd >= 0, "cgroup.procs: {}", std::io::Error::last_os_error());
+        // SAFETY: a fresh descriptor.
+        let procs = unsafe { OwnedFd::from_raw_fd(fd) };
+        let s = pid.to_string();
+        // SAFETY: writing a pid into the scope's cgroup.procs.
+        assert_eq!(unsafe { libc::write(procs.as_raw_fd(), s.as_ptr().cast(), s.len()) }, s.len() as isize, "moved into its scope");
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        (child, pid, k2_root_proto::agent_cgroup::start_of_stat(&stat).expect("a start time"))
+    };
+    let owner = crate::agents_badge::HookOwner { user: "root", uid: 0 };
+    let start_now = |pid: u32| std::fs::read_to_string(format!("/proc/{pid}/stat")).ok().and_then(|s| k2_root_proto::agent_cgroup::start_of_stat(&s));
+    // The fenced session.
+    let f = Scope::new(&ctx, "night-fenced");
+    let fid = k2_root_proto::agent_scope::ScopeId::parse("00000000000000f1").unwrap();
+    let (mut fchild, fpid, fstart) = session(&f.dir, &mut out);
+    let fheld = ctx.procs.hold(fpid as i32).expect("held");
+    let e = crate::agents_badge::enrol(&ctx, &ws, &fid, fpid, fstart, fheld.as_ref(), &|| start_now(fpid), &f.dir, None, &owner);
+    assert_eq!(e.badge, "added", "the fenced enrolment");
+    // The record session, in a scope of the open slice.
+    let open = ctx.dir(&open_abs).unwrap();
+    let rname = OsString::from(format!("k2b-roottest-night-open-{}.scope", std::process::id()));
+    open.mkdir(&rname, 0o755).unwrap();
+    let rdir = open.sub(&rname).unwrap();
+    let rid = k2_root_proto::agent_scope::ScopeId::parse("00000000000000e1").unwrap();
+    let (mut rchild, rpid, rstart) = session(&rdir, &mut out);
+    let rheld = ctx.procs.hold(rpid as i32).expect("held");
+    let r = crate::agents_badge::enrol_record(&ctx, &ws, &rid, rpid, rstart, rheld.as_ref(), &|| start_now(rpid), &rdir, None, &owner);
+    assert_eq!(r.badge, "added", "the record enrolment");
+    // The real maps: two ids, the record one flagged.
+    let maps = Maps::open(&ctx).unwrap();
+    let entry = |dir: &Dir| {
+        let id = dir.stat_self().unwrap().st_ino as u64;
+        let mut v = [0u8; 8];
+        assert!(badge_sys::map_lookup(&maps.scope_agent, &id.to_le_bytes(), &mut v).unwrap(), "enrolled");
+        (u32::from_le_bytes(v[..4].try_into().unwrap()), u32::from_le_bytes(v[4..].try_into().unwrap()))
+    };
+    let (fa, fflags) = entry(&f.dir);
+    let (ra, rflags) = entry(&rdir);
+    assert_ne!(fa, ra, "one workspace, two ids");
+    assert_eq!((fflags, rflags), (0, REC));
+    // The fenced session to the open session's socket and pty: refused.
+    let fact = f.actor();
+    let ract = {
+        let c = CString::new("cgroup.procs").unwrap();
+        // SAFETY: opening a file beneath an open directory.
+        let fd = unsafe { libc::openat(rdir.raw(), c.as_ptr(), libc::O_WRONLY | libc::O_CLOEXEC) };
+        assert!(fd >= 0);
+        // SAFETY: a fresh descriptor.
+        Actor::spawn(&unsafe { OwnedFd::from_raw_fd(fd) }).expect("an actor in the open scope")
+    };
+    let rs = tmp_sock("night-open");
+    ract.step(&Step::Listen('s', rs.clone())).unwrap();
+    assert_eq!(fact.step(&Step::Reach('s', rs.clone())), Err(ECONNREFUSED), "the fenced session to its own agent's open session's socket");
+    let m = ract.step(&Step::MakePty).expect("the open session makes a pty");
+    assert_eq!(fact.step(&Step::Open(pts(m))), Err(EPERM), "the fenced session to the open session's pty");
+    // The other way: the open session reaches the fenced one's socket, counted.
+    let fs = tmp_sock("night-fenced");
+    fact.step(&Step::Listen('s', fs.clone())).unwrap();
+    let before = recorded(&maps)[0];
+    assert_eq!(ract.step(&Step::Reach('s', fs.clone())), Ok(0), "record: reaches it");
+    assert_eq!(recorded(&maps)[0], before + 1, "and it is counted");
+    fact.end();
+    ract.end();
+    let _ = fchild.kill();
+    let _ = rchild.kill();
+    let _ = fchild.wait();
+    let _ = rchild.wait();
+    drop((maps, fheld, rheld, out));
+    for p in [rs, fs] {
+        let _ = std::fs::remove_file(p);
+    }
+    let _ = crate::badge_selftest::remove_scope(&ctx, &open, &rname);
+    drop(f);
+}

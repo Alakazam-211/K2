@@ -323,6 +323,8 @@ struct BadgeLog {
     /// Protocol 26: the state file can't be written from the fd 0 stat on
     /// (a record enrolment reads no own-terminal check).
     state_breaks_at_fd0: bool,
+    /// Protocol 26: `Some`: `set_allow` fails with it (nothing changed).
+    allow_fail: Option<String>,
     /// Protocol 26: `Some`: `detach_dev` fails with it.
     detach_fail: Option<String>,
     /// Protocol 26: the scopes `detach_dev` took k2b_dev off.
@@ -453,6 +455,9 @@ impl crate::agents_badge::Badge for FakeBadge {
     fn set_allow(&self, _: &Ctx, remove: &[[u8; 16]], add: &[[u8; 16]]) -> Result<(), String> {
         let mut l = self.0.borrow_mut();
         l.calls.push(format!("allow -{} +{}", remove.len(), add.len()));
+        if let Some(e) = l.allow_fail.clone() {
+            return Err(e);
+        }
         for k in remove {
             l.allow.remove(k);
         }

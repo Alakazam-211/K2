@@ -751,7 +751,12 @@ impl Badge for RealBadge {
         for id in ids {
             // One that can't be opened can't be told apart or detached: an
             // error, so the caller keeps the scope's entry.
-            let fd = prog_by_id(id).map_err(|e| format!("device program {id}: {e}"))?;
+            let fd = match prog_by_id(id) {
+                Ok(fd) => fd,
+                // Freed between the listing and the open: already off.
+                Err(e) if e.raw_os_error() == Some(libc::ENOENT) => continue,
+                Err(e) => return Err(format!("device program {id}: {e}")),
+            };
             let info = prog_info(&fd, false).map_err(|e| format!("device program {id}: {e}"))?;
             if info.name == "k2b_dev" {
                 prog_detach(cgroup.raw(), &fd).map_err(|e| format!("detach k2b_dev {id}: {e}"))?;
@@ -772,11 +777,13 @@ impl Badge for RealBadge {
 
     fn set_allow(&self, ctx: &Ctx, remove: &[[u8; 16]], add: &[[u8; 16]]) -> Result<(), String> {
         let m = open_map(ctx, MapRef::AllowSock)?;
-        for k in remove {
-            map_delete(&m, k).map_err(|e| e.to_string())?;
-        }
+        // Add first, then remove: a failed add leaves the old keys listed.
+        // A key already gone counts as removed (map_delete).
         for k in add {
             map_update(&m, k, &1u32.to_le_bytes()).map_err(|e| if matches!(e.raw_os_error(), Some(libc::E2BIG) | Some(libc::ENOMEM)) { format!("allow_sock full: {e}") } else { e.to_string() })?;
+        }
+        for k in remove {
+            map_delete(&m, k).map_err(|e| e.to_string())?;
         }
         Ok(())
     }

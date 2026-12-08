@@ -129,6 +129,10 @@ pub fn this_build_objects() -> BTreeMap<String, String> {
 }
 
 /// The words when a record enrolment finds programs an earlier helper loaded.
+/// Status has no field for it: after a helper update over a load, record
+/// mode stays off (each record enrolment answers these words) until the
+/// next load; the checks are not reloaded at the update, so running fenced
+/// sessions keep theirs.
 pub const LOADED_BY_EARLIER_HELPER: &str = "loaded by an earlier helper (record mode needs this helper's programs; they load at the next load)";
 
 /// What the health read found now.
@@ -549,6 +553,11 @@ fn record_on(ctx: &Ctx, mut s: State) -> HResult<J> {
 fn release(ctx: &Ctx, mut s: State, ws: &AgentWs, sid: &str) -> HResult<J> {
     let session = format!("{}:{sid}", ws.as_str());
     let Some(hex_keys) = s.sessions.get(&session).cloned() else {
+        // A record session enrolled with its id but never listed: its mark
+        // goes too (nothing else would drop it).
+        if s.record_sessions.remove(&session) {
+            write_state(ctx, &s)?;
+        }
         return Ok(answer(ctx, &s, json!({ "release": "none" })));
     };
     let keys: Vec<[u8; 16]> = hex_keys.iter().filter_map(|h| unhex16(h)).collect();
@@ -803,6 +812,24 @@ fn rekey(mut k: [u8; 16], agent: u32) -> [u8; 16] {
     k
 }
 
+/// Move a session's listed sockets to `agent`'s id (the map, then the
+/// state). `false` when the map refused: the state keeps the old list, and
+/// the next `allow` for the session lists under the id its mark says and
+/// removes the old keys (a key already gone counts as removed).
+fn move_session_keys(ctx: &Ctx, s: &mut State, session: &str, agent: u32) -> bool {
+    let old: Vec<[u8; 16]> = s.sessions.get(session).map(|v| v.iter().filter_map(|h| unhex16(h)).collect()).unwrap_or_default();
+    if old.is_empty() {
+        return true;
+    }
+    let new: Vec<[u8; 16]> = old.iter().map(|k| rekey(*k, agent)).collect();
+    let remove: Vec<[u8; 16]> = old.iter().filter(|k| !new.contains(k)).copied().collect();
+    if ctx.badge.set_allow(ctx, &remove, &new).is_err() {
+        return false;
+    }
+    s.sessions.insert(session.to_string(), new.iter().map(|k| hex(k)).collect());
+    true
+}
+
 /// A socket at `dir/name`: opened without following a link, a socket,
 /// owned by `uid` when given, one link only when not, on ext4, xfs or
 /// tmpfs. Its key for `agent`.
@@ -1011,6 +1038,16 @@ pub fn enrol(
     }
     s.session_checks_passed += 1;
     s.scopes.insert(format!("{}:{}", ws.as_str(), id.as_str()), (scope, minor));
+    // The same session id come back fenced (a missed release): its mark
+    // goes and its listed sockets move back to the enforcing id, or its
+    // own hook calls would be refused. The mark goes even if the move
+    // fails: the next `allow` then lists it under the enforcing id.
+    if let Some(sid) = sid {
+        let session = format!("{}:{sid}", ws.as_str());
+        if s.record_sessions.remove(&session) {
+            move_session_keys(ctx, &mut s, &session, agent);
+        }
+    }
     let hook = sid.map(|sid| hook_check(ctx, &mut s, ws, sid, owner, agent));
     if write_state(ctx, &s).is_err() {
         // The program is on the scope now; without a record of it nothing
@@ -1104,19 +1141,14 @@ pub fn enrol_record(
     s.record_scopes.insert(format!("{}:{}", ws.as_str(), id.as_str()), scope);
     // The session's listed sockets move to the record id (listed under the
     // enforcing one before the mode was known); later `allow`s for it list
-    // under the record id. A failed move leaves them as they were: the hook
-    // check then says missing, and the session's own calls only count.
+    // under the record id. The mark is set whatever the move did: after a
+    // failed move the hook check says missing (the session's own calls only
+    // count) and the next `allow` lists it under the record id, never the
+    // enforcing one.
     if let Some(sid) = sid {
         let session = format!("{}:{sid}", ws.as_str());
-        let old: Vec<[u8; 16]> = s.sessions.get(&session).map(|v| v.iter().filter_map(|h| unhex16(h)).collect()).unwrap_or_default();
-        let new: Vec<[u8; 16]> = old.iter().map(|k| rekey(*k, agent)).collect();
-        let remove: Vec<[u8; 16]> = old.iter().filter(|k| !new.contains(k)).copied().collect();
-        if old.is_empty() || ctx.badge.set_allow(ctx, &remove, &new).is_ok() {
-            if !old.is_empty() {
-                s.sessions.insert(session.clone(), new.iter().map(|k| hex(k)).collect());
-            }
-            s.record_sessions.insert(session);
-        }
+        s.record_sessions.insert(session.clone());
+        move_session_keys(ctx, &mut s, &session, agent);
     }
     let hook = sid.map(|sid| hook_check(ctx, &mut s, ws, sid, owner, agent));
     if write_state(ctx, &s).is_err() {

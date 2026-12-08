@@ -484,3 +484,74 @@ fn agents_empty_on_a_record_scopes_name_detaches_before_the_entry_goes() {
     drop(b);
     assert!(read_state(&t.ctx).record_scopes.is_empty());
 }
+
+// ── review round 2 (scientist, 69c0d0226a) ─────────────────────────────
+
+/// 2a: a record session enrolled with its id but never listed loses its
+/// mark at its release (the release answers "none", as before).
+#[test]
+fn release_drops_a_record_sessions_mark_even_with_nothing_listed() {
+    let t = loaded_box();
+    assert_eq!(place_record(&t, &["sid=s9"])["badge"], "added");
+    assert!(read_state(&t.ctx).record_sessions.contains(&format!("{WS}:s9")));
+    let v = json_of(&call_v(&t, &badge_argv(&["release", WS, "s9"])));
+    assert_eq!(v["release"], "none", "{v}");
+    assert!(read_state(&t.ctx).record_sessions.is_empty(), "the mark went with the release");
+}
+
+/// 2b: a session id that comes back fenced while its record mark is still
+/// set (a missed release): the enforcing enrolment drops the mark and moves
+/// its listed sockets back to the enforcing id, so its own hook stays
+/// listed for it; later `allow`s list under the enforcing id.
+#[test]
+fn a_session_that_comes_back_fenced_loses_its_record_mark_and_its_keys_move_back() {
+    let t = hook_box();
+    let hook = "/home/k2/.k2/run/cells/s1.sock";
+    let _l1 = bind(&t, hook);
+    ok(&call_v(&t, &badge_argv(&["allow", WS, "s1"])));
+    tty(&t, 136, 8, HOST_PTS);
+    assert_eq!(place_record(&t, &["sid=s1"])["hook"], "listed");
+    let record_id = badge(&t).scope_agent[&scope_ino(&t)];
+    assert!(badge(&t).allow.contains(&key_of(&t, hook, record_id)));
+    // The same session id, now in a fenced scope (no release in between).
+    tty(&t, 136, 7, HOST_PTS);
+    back_in_unit(&t);
+    let o = call_v(&t, &scope_argv("fenced", &["devices", "badge", "sid=s1"]));
+    ok(&o);
+    let v = json_of(&o);
+    assert_eq!((v["badge"].clone(), v["hook"].clone()), ("added".into(), "listed".into()), "its own hook is listed for its fenced id: {v}");
+    let fenced_id = badge(&t).tags[&7];
+    assert_ne!(fenced_id, record_id);
+    let allow = badge(&t).allow.clone();
+    assert!(allow.contains(&key_of(&t, hook, fenced_id)) && !allow.contains(&key_of(&t, hook, record_id)), "moved back to the enforcing id");
+    assert!(!read_state(&t.ctx).record_sessions.contains(&format!("{WS}:s1")), "the mark went");
+    // A later allow (a rebind) lists under the enforcing id.
+    std::fs::rename(t.p(hook), t.p("/home/k2/keep1")).unwrap();
+    let _l2 = bind(&t, hook);
+    ok(&call_v(&t, &badge_argv(&["allow", WS, "s1"])));
+    let allow = badge(&t).allow.clone();
+    assert!(allow.contains(&key_of(&t, hook, fenced_id)) && !allow.contains(&key_of(&t, hook, record_id)));
+}
+
+/// 2c: the move to the record id fails in the map: the mark is set anyway,
+/// so the next `allow` lists the session under the record id (and removes
+/// the old keys), never the enforcing one.
+#[test]
+fn a_failed_move_still_marks_the_record_session_and_the_next_allow_lists_it_under_the_record_id() {
+    let t = hook_box();
+    let hook = "/home/k2/.k2/run/cells/s1.sock";
+    let _l1 = bind(&t, hook);
+    ok(&call_v(&t, &badge_argv(&["allow", WS, "s1"])));
+    let fenced_key = key_of(&t, hook, 16);
+    badge(&t).allow_fail = Some("allow_sock: EIO".into());
+    let v = place_record(&t, &["sid=s1"]);
+    assert_eq!((v["badge"].clone(), v["hook"].clone()), ("added".into(), "missing".into()), "{v}");
+    assert!(read_state(&t.ctx).record_sessions.contains(&format!("{WS}:s1")), "marked whatever the move did");
+    let record_id = badge(&t).scope_agent[&scope_ino(&t)];
+    badge(&t).allow_fail = None;
+    ok(&call_v(&t, &badge_argv(&["allow", WS, "s1"])));
+    let allow = badge(&t).allow.clone();
+    assert!(allow.contains(&key_of(&t, hook, record_id)), "listed under the record id");
+    assert!(!allow.contains(&fenced_key), "the enforcing key is gone");
+    assert!(read_state(&t.ctx).loaded.is_some(), "never an unload for it");
+}

@@ -468,7 +468,10 @@ pub struct Status {
 }
 
 /// Record mode's counters by reason (the walls plan's interface: the
-/// inner keys are snake_case; the camelCase spellings read too).
+/// inner keys are snake_case; the camelCase spellings read too). A record
+/// scope has its own id, so its calls into a fenced session of the same
+/// agent count here too (two fenced sessions of one agent would be
+/// allowed): the numbers read slightly high for that.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Recorded {
     /// `k2b_unix_conn`: a stream connect an enforcing scope would refuse.

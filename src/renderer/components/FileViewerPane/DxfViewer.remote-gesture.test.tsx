@@ -4,7 +4,7 @@
 // With several agents writing one drawing, a new version lands every
 // fraction of a second, and each one is read again into a new drawing. That
 // used to re-bind the sheet's listeners with a fresh, empty press, so a pan
-// stopped at each new version (Rosson, live, five agents on one .dxf); a
+// stopped at each new version (seen live, five agents on one .dxf); a
 // move lost its ghost and its drop, and Space-to-pan forgot Space.
 // Here, versions arrive mid-gesture through the real paths:
 //   - the model path: another writer's version announced on the bus, read

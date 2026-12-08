@@ -1,5 +1,5 @@
 /**
- * The words of K5's first screen beside an idle K2 home (Rosson 12-05: one
+ * The words of K5's first screen beside an idle K2 home (one
  * confirm, a password on every system, never the vault password). Built
  * only for the brand that takes over (`entry.ts`), so the app replaced is
  * named as such and this app by its own name.

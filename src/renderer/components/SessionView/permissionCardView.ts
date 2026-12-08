@@ -88,7 +88,7 @@ export function alwaysOptionOf(labels: readonly string[]): string | undefined {
 
 /** Whether a "from now on" answer takes an extra confirm. 0.46.20 asked
  *  one when it turned a switch on; since 0.47.0 the click is the person's
- *  decision (Rosson 12-05), so never. */
+ *  decision, so never. */
 export function alwaysTurnsOnSwitch(label: string | undefined): boolean {
   void label
   return false

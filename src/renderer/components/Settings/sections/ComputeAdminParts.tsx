@@ -150,7 +150,7 @@ function RequestCard({
   const approve = async (): Promise<void> => {
     setError(null)
     setConfirm({ step: 'starting' })
-    // 0.47.0 (Rosson 12-05): the owner's Approve is the decision, no
+    // 0.47.0: the owner's Approve is the decision, no
     // confirm. An older server that still asks gets the old path below.
     try {
       await approveAdminRequest(r.id)

@@ -4,7 +4,7 @@
 // (headless: the loop lives in the daemon, not here). Off by default, and a
 // person's own decision (it may go against the provider's terms), so turning
 // it on asks first: one line and Cancel / Turn on. The click is the
-// person's decision: no password (0.47.0, Rosson 12-05). Turning it off is
+// person's decision: no password (0.47.0). Turning it off is
 // one click.
 
 import React from 'react'

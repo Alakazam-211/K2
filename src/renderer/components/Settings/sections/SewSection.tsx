@@ -799,7 +799,7 @@ function WebAppGroup({ status, sample, canMutate, reload }: PanelProps): React.J
   const openAsOwner = async (appUrl: string): Promise<void> => {
     let code: string | null = null
     try {
-      // 0.47.0 (Rosson 12-05): no confirm; an older server that still asks
+      // 0.47.0: no confirm; an older server that still asks
       // gets it.
       try {
         code = (await mintOwnerHandoff()).code

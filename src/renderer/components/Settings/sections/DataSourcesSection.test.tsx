@@ -450,7 +450,7 @@ describe('batch review', () => {
     expect(screen.queryByTestId('sources-confirm-password')).toBeNull()
     expect(posts.some((p) => p.route.startsWith('vault/confirm'))).toBe(false)
     expect(posts.find((p) => p.route === 'sources/batch-approve')!.body).toEqual({ items: ITEMS, triggers: ['t-9'] })
-    expect(await screen.findByText('Approved 3 on akzm.k2.dev.')).toBeTruthy()
+    expect(await screen.findByText('Approved 3 on akri.k2.dev.')).toBeTruthy()
   })
 
   it('an older server that still asks gets one batch confirm with the person’s own password, then the token', async () => {
@@ -466,7 +466,7 @@ describe('batch review', () => {
       return {}
     }
     const { primaryScope } = await import('@/kessel/server-scope')
-    render(<DataSourcesBatchDialog args={{ gardenName: 'Fleet', byServer: { 'akzm.k2.dev': ['fleet', 'money', 'nas'] } }} onClose={() => {}} scopeOf={() => primaryScope()} />)
+    render(<DataSourcesBatchDialog args={{ gardenName: 'Fleet', byServer: { 'akri.k2.dev': ['fleet', 'money', 'nas'] } }} onClose={() => {}} scopeOf={() => primaryScope()} />)
     await screen.findAllByTestId('sources-batch-item')
     fireEvent.click(screen.getByTestId('sources-batch-approve'))
     const pw = await screen.findByTestId('sources-confirm-password')

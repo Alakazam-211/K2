@@ -11,7 +11,7 @@ import { settingsGet, settingsUpdate } from '@/lib/daemon-settings'
 // server's /boot-status tells another brand's app where its own sign-in
 // address is, and logins through it from another brand's app are let in.
 // Turning it on or off asks first (one line, Cancel / Turn on); the role
-// decides, with no password (0.47.0, Rosson 12-05). Turning it OFF signs
+// decides, with no password (0.47.0). Turning it OFF signs
 // those apps (and phones paired from them) out.
 // Thin client: it reads and writes the daemon setting only (host-aware, so
 // on a remote server it changes that server).

@@ -366,7 +366,7 @@ export interface CreateKesselRequest {
   adminAgent?: boolean
 }
 
-/** Rosson 12-05: the one agent switch that asks for a password. The line
+/** The one agent switch that asks for a password. The line
  *  the confirm sheet shows at Create Kessel when the line is ticked (the
  *  Owner's own sign-in password, never the vault one). */
 export const KESSEL_ADMIN_AGENT_PASSWORD_REASON = `Confirm with your password to let ${LEAD_AGENT_NAME} manage your other agents' permissions.`

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Settings → Cores → Email Notifications (prd-email-notifications-part2-v1
 // §4 N8): the page only reads `/cli/notifications/email/*` and sends the
-// owner's gestures. 0.47.0 (Rosson 12-05): no confirm; a paused sender shows
+// owner's gestures. 0.47.0: no confirm; a paused sender shows
 // why and resumes in one click; the sender for K2's
 // own email is never "paused"; stopped addresses are found by address and
 // never shown as addresses; an answer without senders or a refusal shows

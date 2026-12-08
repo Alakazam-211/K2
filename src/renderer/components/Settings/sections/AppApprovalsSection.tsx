@@ -231,7 +231,7 @@ function ServerBlock({
   const ownerConfirm = g.list?.ownerConfirm ?? null
   // A Member login reads and denies; only an owner or admin approves.
   const canApprove = g.list?.canApprove !== false
-  // 0.47.0 (Rosson 12-05): approving takes no confirm, so the role alone
+  // 0.47.0: approving takes no confirm, so the role alone
   // decides; an older server's `ownerConfirm.available: false` no longer
   // blocks the button (its own refusal shows on the card).
   const canConfirm = canApprove
@@ -450,7 +450,7 @@ function RequestCard({
   const approve = async (): Promise<void> => {
     setError(null)
     setConfirm({ step: 'starting' })
-    // 0.47.0 (Rosson 12-05): the Approve click is the decision, no confirm.
+    // 0.47.0: the Approve click is the decision, no confirm.
     try {
       const out = await approveAppRequest(r.id, undefined, scope)
       close()

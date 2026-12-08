@@ -6,8 +6,8 @@
  * command; nothing asks a server.
  *
  * - 5: [Open K5]; when K2's old copies are still on this Mac, the screen
- *   removes them by itself, once per window (`k5_bridge_cleanup`; Rosson
- *   12-05: no person step, K5's arrival checks decide). When a check fails
+ *   removes them by itself, once per window (`k5_bridge_cleanup`:
+ *   no person step, K5's arrival checks decide). When a check fails
  *   nothing is removed and the screen says so plainly, with [Try again].
  * - 5′ "K5 is finishing the switch" (K5 holds `daemon.lock`): [Open K5]
  *   only, never Restore.
@@ -145,7 +145,7 @@ export const useK5BridgeScreenStore = create<ScreenState>((set, get) => ({
         set({ inTrash: false })
       }
       // K2's old copies: removed by themselves once K5's arrival checks
-      // pass, with no person step (Rosson 12-05).
+      // pass, with no person step.
       if (status.cleanup?.itemsLeft && !autoCleanupRan) {
         autoCleanupRan = true
         await get().cleanup()

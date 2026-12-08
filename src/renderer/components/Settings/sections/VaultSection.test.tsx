@@ -656,7 +656,7 @@ describe('VaultSection', () => {
   })
 })
 
-// 0.47.0 (Rosson 12-05): only an Owner sets up the vault, in one form: the
+// 0.47.0: only an Owner sets up the vault, in one form: the
 // new vault password and the Owner's own sign-in password, one submit.
 describe('vault password set-up: one form, an Owner only', () => {
   const NOT_SET: VaultStatus = { ...STATUS, confirmPassword: false }

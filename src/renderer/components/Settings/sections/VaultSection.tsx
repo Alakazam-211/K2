@@ -480,7 +480,7 @@ export function VaultSection({ scope }: { scope: ServerScope }): React.JSX.Eleme
   // A Member keeps workspace secrets and changes their own; showing values
   // and server-wide secrets are an Owner's or Admin's. The server decides.
   const member = role.kind === 'known' && role.role === 'member'
-  // Setting up the vault is an Owner's alone (0.47.0, Rosson 12-05): an
+  // Setting up the vault is an Owner's alone (0.47.0): an
   // Admin or a Member sees the one Owner-only line instead of the button.
   // The server's `setupForm` says so; an older daemon without it: the
   // role (one not read yet keeps the button, and the server decides).

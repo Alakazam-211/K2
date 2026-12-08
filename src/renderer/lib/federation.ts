@@ -39,7 +39,7 @@ export interface FederationPeer {
   /** Per-peer dial URL (`http://192.168.1.50:38471`). Empty on Connect-only pins. */
   base_url?: string
   baseUrl?: string
-  /** The host the daemon dials for this peer (`rosson.k2.dev`), the right
+  /** The host the daemon dials for this peer (`rosita.k2.dev`), the right
    *  side of its `agent::host` addresses. Absent on older servers. */
   host?: string
   trust: PeerTrust

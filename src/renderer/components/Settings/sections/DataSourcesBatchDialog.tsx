@@ -103,7 +103,7 @@ function ServerBlock({
     const sources = state.sources.filter((s) => picked[`s:${s.name}`])
     const triggers = state.triggers.filter((t) => picked[`t:${t.id}`])
     if (sources.length + triggers.length === 0) return
-    // 0.47.0 (Rosson 12-05): no confirm, even when sources use secrets;
+    // 0.47.0: no confirm, even when sources use secrets;
     // the role decides.
     await send(sources, triggers)
   }

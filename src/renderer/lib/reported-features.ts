@@ -305,7 +305,7 @@ export const REPORTED_FEATURES = {
    *  Agents switch reads on (fail closed). The Agent tab's admin-agent row
    *  is drawn only then. */
   'admin-agents-v1': 'admin-agents-v1',
-  /** prd-k5-admin-agent-v3 C-16 (Rosson 12-05): `first-run/kessel` takes
+  /** prd-k5-admin-agent-v3 C-16: `first-run/kessel` takes
    *  `adminAgent` with the Owner's password up front
    *  (`adminAgentConfirmToken`). The Kessel sheet's "Your other agents"
    *  line shows only then. */

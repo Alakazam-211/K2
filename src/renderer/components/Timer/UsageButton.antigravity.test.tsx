@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-// Antigravity in the top bar (Rosson 2026-12-05): one chip per limit group
+// Antigravity in the top bar: one chip per limit group
 // (Gemini, Claude/GPT), from the daemon's `chipGroups`, beside Claude's and
 // Codex's; nothing when the daemon serves no `agy` row (the limits setting
 // off, or agy not installed).

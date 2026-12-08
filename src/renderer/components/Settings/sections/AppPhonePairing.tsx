@@ -79,7 +79,7 @@ export function AppPhonePairing({ app }: { app: string }): React.JSX.Element {
   }
 
   const finish = async (method?: string, password?: string): Promise<void> => {
-    // 0.47.0 (Rosson 12-05): no confirm (`method` undefined): the owner's
+    // 0.47.0: no confirm (`method` undefined): the owner's
     // role decides; an older server's confirm still goes through here.
     const token = method
       ? (

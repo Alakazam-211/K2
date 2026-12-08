@@ -798,8 +798,8 @@ export async function watchUpdateComeback(
  *  app row in Settings → General (and the update toast), and the
  *  connected-server row (standalone and bundled-app hosts). A normal update
  *  says Update; "Upgrade" is only for moving from K2 to K5, whose offer has
- *  its own words (lib/k5-bridge/words.ts) and never reads these (Rosson
- *  2026-12-04; was "Upgrade" from 11-23, "Download" before). One place, so
+ *  its own words (lib/k5-bridge/words.ts) and never reads these (was
+ *  "Upgrade" from 11-23, "Download" before). One place, so
  *  a change of word is a one-line change. */
 export const UPDATE_LABELS = {
   app: 'Update',

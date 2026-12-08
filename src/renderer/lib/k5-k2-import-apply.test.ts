@@ -84,7 +84,7 @@ describe('K5 adds the servers that came over from K2', () => {
     }
   })
 
-  it('says plainly when K2\'s old copies could not be removed (Rosson 12-05), once per start', async () => {
+  it('says plainly when K2\'s old copies could not be removed, once per start', async () => {
     const notes: string[] = []
     const notify = (m: string) => notes.push(m)
     const notice = 'K2’s old copies of your sign-ins and vault key are still on this Mac. K5 couldn’t confirm that everything arrived, so nothing was removed.'

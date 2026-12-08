@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 // Settings → Cores → App Approvals (0.46.1 door): held App requests show in
-// plain words. 0.47.0 (Rosson 12-05): Approve is the decision, one click,
+// plain words. 0.47.0: Approve is the decision, one click,
 // POST /cli/app/approve with no confirm token; an older server that still
 // answers vault_confirm_required gets its confirm (bound to THAT request id,
 // the person's own password or Touch ID). Deny posts the note; daemon
@@ -172,7 +172,7 @@ describe('AppApprovalsSection', () => {
   it('an older server with no Touch ID asks for the person’s own sign-in password, never the vault password', async () => {
     serve([req()])
     posts({
-      'vault/confirm/start': () => ({ methods: ['connect-password'], expiresIn: 60, server: 'rosson.k2.dev', login: 'ada' }),
+      'vault/confirm/start': () => ({ methods: ['connect-password'], expiresIn: 60, server: 'rosita.k2.dev', login: 'ada' }),
       'vault/confirm/finish': () => ({ token: 'k2vc_pw', expiresIn: 60 }),
       'app/approve': (body) => {
         if (!(body as { confirmToken?: string }).confirmToken) {
@@ -185,7 +185,7 @@ describe('AppApprovalsSection', () => {
     fireEvent.click(await screen.findByTestId('app-approve-w_dep1'))
     fireEvent.click(await screen.findByTestId('app-approve-confirm-w_dep1'))
     const pw = (await screen.findByTestId('app-approve-password')) as HTMLInputElement
-    expect(screen.getByText('Your sign-in password for rosson.k2.dev (login ada)')).toBeTruthy()
+    expect(screen.getByText('Your sign-in password for rosita.k2.dev (login ada)')).toBeTruthy()
     expect(screen.queryByText('Your vault password')).toBeNull()
     fireEvent.change(pw, { target: { value: 'my own password' } })
     fireEvent.submit(pw.closest('form') as HTMLFormElement)

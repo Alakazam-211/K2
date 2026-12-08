@@ -144,7 +144,7 @@ export function agentOnBinding(workspace: string, sender: string): string {
 /** Let a workspace's agent email people from `sender` (0.47.0: no
  *  confirm; the owner's role decides). */
 export async function agentNoticesOn(scope: ServerScope, workspace: string, sender: string, password?: string): Promise<void> {
-  // 0.47.0 (Rosson 12-05): no confirm; the owner's role decides.
+  // 0.47.0: no confirm; the owner's role decides.
   if (password === undefined) {
     try {
       await daemonCliPost<unknown>(scope, 'notifications/email/agent/on', { workspace, sender })

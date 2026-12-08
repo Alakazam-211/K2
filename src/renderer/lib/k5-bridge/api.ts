@@ -177,7 +177,7 @@ export interface CleanupDone {
   plain: string | null
 }
 
-/** The state-5 cleanup (Rosson 12-05): no person step; K5's arrival
+/** The state-5 cleanup: no person step; K5's arrival
  *  checks decide, and a check that fails removes nothing. */
 export function cleanupK2Items(): Promise<CleanupDone> {
   return invoke<CleanupDone>('k5_bridge_cleanup')

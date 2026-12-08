@@ -103,7 +103,7 @@ export function emailNotifyApiOn(scope: ServerScope) {
     },
     /** Resume a paused sender (0.47.0: no confirm). */
     resume: async (sender: NotifySender, password?: string): Promise<void> => {
-      // 0.47.0 (Rosson 12-05): resuming takes no confirm; the role decides.
+      // 0.47.0: resuming takes no confirm; the role decides.
       void password
       await daemonCliPost(scope, 'notifications/email/sender/resume', { sender: sender.address })
     },

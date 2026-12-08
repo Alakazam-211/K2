@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// K5's first screen beside an idle K2 home (Rosson 12-05): Switch from K2
+// K5's first screen beside an idle K2 home: Switch from K2
 // with its one confirm (Linux: the login password here; a Mac: K2's own,
 // then the takeover once K2 armed it), or Start fresh.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

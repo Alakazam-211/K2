@@ -202,7 +202,7 @@ describe('PermissionCard: a confirm action (§17.11.3, §17.4)', () => {
     cleanup()
     draw(permissionDoc({ view: CONFIRM_VIEW, options: ['Allow', 'Deny', always] }), actions)
     // The card's own action takes its confirm; turning the switch on takes
-    // no second one (Rosson 12-05: the click is the decision).
+    // no second one (the click is the decision).
     expect(text('permission-always')).toBe(`${always} (needs your confirm)`)
     fireEvent.click(screen.getByTestId('permission-always'))
     expect(actions.answer).not.toHaveBeenCalled()

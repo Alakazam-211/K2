@@ -315,7 +315,7 @@ export const vaultApi = {
   /** Type back the check words; on success the key is the vault's recovery key. */
   recoveryConfirm: (id: string, words: string[]) =>
     daemonCliPost<{ ok: boolean; recovery: string; recipient: string }>(scope(), 'vault/recovery/confirm', { id, words }),
-  /** Set up (or change) the vault password (0.47.0, Rosson 12-05): an Owner
+  /** Set up (or change) the vault password (0.47.0): an Owner
    *  only, in one form: the new vault password and the Owner's own sign-in
    *  password together, one request. `ownerLogin` names the Owner login
    *  when the server has several, or, on a brand-new server with none,

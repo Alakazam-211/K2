@@ -319,13 +319,13 @@ describe('federatedHostFromSubdomain / federatedPeerHost', () => {
     // The daemon says which zone a bare label is in (k2.dev on a K5 box that
     // kept its k2.dev names, while a K5 build's own zone is k5.dev); the
     // client never builds it. Here the other way round: the daemon's wins.
-    expect(federatedPeerHost({ subdomain: 'rosson', base_url: '', host: 'rosson.k5.dev' })).toBe('rosson.k5.dev')
+    expect(federatedPeerHost({ subdomain: 'rosita', base_url: '', host: 'rosita.k5.dev' })).toBe('rosita.k5.dev')
     // An older daemon sends no host: as before.
-    expect(federatedPeerHost({ subdomain: 'rosson', base_url: '' })).toBe('rosson.k2.dev')
+    expect(federatedPeerHost({ subdomain: 'rosita', base_url: '' })).toBe('rosita.k2.dev')
     // A full name or a base URL is the client's own, as before.
     expect(federatedPeerHost({ subdomain: 'zoe.k5.dev', base_url: '', host: 'other.k2.dev' })).toBe('zoe.k5.dev')
     expect(
-      federatedPeerHost({ subdomain: 'rosson', base_url: 'http://192.168.1.50:38471', host: 'rosson.k2.dev' }),
+      federatedPeerHost({ subdomain: 'rosita', base_url: 'http://192.168.1.50:38471', host: 'rosita.k2.dev' }),
     ).toBe('192.168.1.50:38471')
   })
 })

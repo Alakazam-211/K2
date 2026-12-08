@@ -1,5 +1,5 @@
 // Settings → Language Models → Usage: the server's two Antigravity switches
-// (research-antigravity-usage-v1; Rosson 2026-12-05).
+// (research-antigravity-usage-v1).
 //   - "Show Antigravity limits" (on by default; off on a Mac server until a
 //     signed-in run shows agy never asks for the Keychain): the daemon runs the
 //     person's own `agy usage --json` at most every 15 minutes and the usage

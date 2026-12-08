@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { displayGroups, hostsFromImport, parseOrigin, unwrapBound, type ImportedServer } from './k5-k2-import'
 
-const lab: ImportedServer = { hostId: 'a', label: 'lab', origin: 'https://lab.k2.dev:443', serverId: '00ff', signedIn: true, hasPassword: true, username: 'rosson' }
+const lab: ImportedServer = { hostId: 'a', label: 'lab', origin: 'https://lab.k2.dev:443', serverId: '00ff', signedIn: true, hasPassword: true, username: 'rosita' }
 const labLan: ImportedServer = { hostId: 'b', label: 'lab (LAN)', origin: 'http://10.0.0.5:7300', serverId: '00ff', signedIn: true, hasPassword: false }
 const studio: ImportedServer = { hostId: 'c', label: '', origin: 'http://[::1]:7300', signedIn: false, hasPassword: false }
 
@@ -23,7 +23,7 @@ describe('K5 imports the server list K2 handed over', () => {
       ['c', '::1', '::1', 7300, false],
     ])
     expect(hosts.every((h) => h.token === '')).toBe(true)
-    expect(hosts[0].username).toBe('rosson')
+    expect(hosts[0].username).toBe('rosita')
     expect(hosts[0].remember).toBe(true)
     expect('username' in hosts[1]).toBe(false)
   })

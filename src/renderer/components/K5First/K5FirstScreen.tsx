@@ -1,4 +1,4 @@
-// K5's first screen beside an idle K2 home (ruling (a); Rosson 12-05): the
+// K5's first screen beside an idle K2 home (ruling (a)): the
 // app wrote nothing and started no daemon, so everything here is a Tauri
 // command. Exactly two actions:
 // - Start fresh: K5 starts on its own home; K2's stays K2's (the app

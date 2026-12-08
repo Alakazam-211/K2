@@ -55,7 +55,7 @@ export const KESSEL_SHEET_COPY = {
 } as const
 
 /** Step 2's "Your other agents" line (prd-k5-admin-agent-v3 C-16): K5
- *  Onboarding's final copy, approved by Rosson 12-05. Owner only, ticked;
+ *  Onboarding's final copy, approved. Owner only, ticked;
  *  only on a server that takes it (`admin-agent-setup-v1`). */
 export const KESSEL_ADMIN_AGENT_COPY = {
   heading: 'Your other agents',

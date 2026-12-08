@@ -179,7 +179,7 @@ export function DataSourceReview({
         setPhase({ step: 'root', hint: info.rootKey as RootKeyHint, token })
         return
       }
-      // 0.47.0 (Rosson 12-05): no confirm; an older server that still asks
+      // 0.47.0: no confirm; an older server that still asks
       // for one gets it (bound to the source id), then the same approve.
       if ((info?.code === 'vault_confirm_required' || info?.code === 'confirm_required') && !token && secret && pending.id) {
         setPhase({ step: 'confirm' })

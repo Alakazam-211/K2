@@ -2,7 +2,7 @@
 
 // Settings → Compute, node admin (prd-k2-node-admin-v1 S10): Approvals show
 // the request in plain words (and any root script in full); Approve is one
-// click (0.47.0, Rosson 12-05: no confirm; an older server still asks);
+// click (0.47.0: no confirm; an older server still asks);
 // Deny carries a reason; non-owners never get an Approve button; a node's
 // health, pending approvals, update state and offline alert render from
 // daemon truth (mocked compute-admin-api).

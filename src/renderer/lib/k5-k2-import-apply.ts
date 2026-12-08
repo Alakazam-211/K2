@@ -28,8 +28,8 @@ export interface ImportRecordReply {
   none?: unknown
   result?: string
   servers?: { list?: ImportedServer[] }
-  /** K2's old copies couldn't be removed: why, in plain words (Rosson
-   *  12-05: the cleanup runs by itself, and says so when it couldn't). */
+  /** K2's old copies couldn't be removed: why, in plain words (the
+   *  cleanup runs by itself, and says so when it couldn't). */
   copiesNotice?: string
 }
 
@@ -91,7 +91,7 @@ export interface TakeoverAnswer {
  * servers that came over join at the next start ({@link applyK2Import} in
  * App, once ConnectionGate loaded the address book).
  *
- * Rosson 12-05, "Confirm the switch" is the one prompt: on Linux it is
+ * "Confirm the switch" is the one prompt: on Linux it is
  * the person's login password, which the screen asks for and passes here
  * (checked once by the system, never stored, never the vault password);
  * a Mac's prompt was K2's (Touch ID or the login password), so a Mac

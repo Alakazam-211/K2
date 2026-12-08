@@ -905,7 +905,7 @@ export async function setShareSettings(body: Partial<ShareSettings>): Promise<Sh
 }
 
 /** Turn a sharing switch ON: the owner's role decides, no confirm
- *  (0.47.0, Rosson 12-05). OFF is the same call with false. */
+ *  (0.47.0). OFF is the same call with false. */
 export async function turnOnShareSwitch(key: 'byAssign' | 'offersIn'): Promise<ShareSettings> {
   return daemonCliPost(primaryScope(), 'compute/share/settings/set', { [key]: true })
 }

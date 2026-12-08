@@ -178,7 +178,7 @@ describe('5: moved', () => {
     expect(useK5BridgeScreenStore.getState().inTrash).toBe(true)
   })
 
-  it('Rosson 12-05: K2\'s old copies are removed by themselves, once, with no person step', async () => {
+  it('K2\'s old copies are removed by themselves, once, with no person step', async () => {
     onInvoke = (cmd) => {
       if (cmd === 'k5_bridge_k2_in_trash') return false
       if (cmd === 'k5_bridge_cleanup') return { appItems: '{}', vaultKeys: '', plain: null }

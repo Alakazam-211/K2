@@ -107,7 +107,7 @@ describe('Settings → General', () => {
     expect(within(row('general.app-version')).queryByRole('button', { name: 'Check for updates' })).toBeNull()
   })
 
-  // Rosson 12-04: a normal update says Update; Upgrade is only for moving
+  // A normal update says Update; Upgrade is only for moving
   // to K5 (its own offer, lib/k5-bridge/words.ts). Spelled out here, not
   // read from UPDATE_LABELS, so putting Upgrade back fails.
   it('a normal update says Update and Update server, never Upgrade', () => {

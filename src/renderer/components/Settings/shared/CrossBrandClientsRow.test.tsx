@@ -2,7 +2,7 @@
 // 0.46.20: Settings → K2 Connect → Policies → "Let other brands' apps sign
 // in here" (beside the server connections): off by default, reads and
 // writes the daemon's `crossBrandClients`, and asks first both ways.
-// 0.47.0 (Rosson 12-05): turning it on is the one-line ask and Turn on, with
+// 0.47.0: turning it on is the one-line ask and Turn on, with
 // no password and no confirm token; the role decides.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'

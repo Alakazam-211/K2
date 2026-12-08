@@ -1,7 +1,7 @@
 // Which typed password a person confirm asks for, when the server offers no
 // check of this computer's own (Touch ID, Windows Hello).
 //
-// 0.47.0 (Rosson 12-05): a confirm takes the person's own sign-in
+// 0.47.0: a confirm takes the person's own sign-in
 // password: a login's own (`connect-password`), or for the owner token an
 // owner login's (`owner-login-password`). The vault password is for the
 // vault itself; a confirm asks for it only on a server that offers nothing

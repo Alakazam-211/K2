@@ -52,6 +52,19 @@ LABELLED BY AGENT (on wherever the server can have it)
       k2 permission request agent.isolation-layout --why "<what you need it for>"
   The owner still has to run `layout on` themselves for the owner check.
 
+  Record mode (before the owner decides; only on servers our provisioning
+  set up, with root helper protocol 27): every agent session, job run and
+  service gets its own scope, and nothing is refused. Where a wall would
+  say no (a session's passport used from another process or over TCP, the
+  owner token used from inside an agent's session, a session the root
+  helper didn't place), it's counted instead, by agent, kind and route
+  (never a token or a query). k2 agent isolation layout status shows the
+  mode and the largest counts. Record mode labels; it doesn't hold: without
+  the bus policy that `layout on` installs, systemd can still move an
+  agent's processes for this user. `layout on` makes it enforce; `layout
+  off` (or `sudo /usr/local/libexec/k2-root-helper agents-record-off` from
+  a root shell) turns it off.
+
   The agents table (with agent scopes on; root helper protocol 20): one
   nftables table, inet k2agents_<uid>, for the server user's TCP and UDP
   (each K2 server user on a box has its own). It turns on connection

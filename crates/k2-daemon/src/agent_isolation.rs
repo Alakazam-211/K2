@@ -344,6 +344,10 @@ pub fn bind_from_live_cgroup(sid: &SessionId, pid: u32, ws: Option<&str>) {
 /// no binding, the process gone). A heartbeat's session is started again
 /// rather than woken into a session whose every call is refused.
 pub fn identity_lost(session: &k2_core::terminal::DaemonPtySession) -> Option<String> {
+    // Record mode refuses none of its calls: nothing is lost.
+    if k2_core::agent_walls::recording() {
+        return None;
+    }
     let (ws, root_placed, scoped) = crate::session_token::agent_binding_of_session(&session.session_id.to_string())?;
     let a = agent_cgroup::availability().ok()?;
     let pid = u32::try_from(session.child_pid()?).ok()?;
@@ -469,6 +473,7 @@ fn register_scope_placement() -> Result<(), String> {
     let r = scope_placement_inner(&mut state);
     if let Err(why) = &r {
         state.why_off = Some(why.clone());
+        k2_core::agent_walls::set_mode(k2_core::agent_walls::Mode::Off, Some(why.clone()));
     }
     // R4: the reason, the P1 answer and the old-layout sessions go to
     // `/boot-status` and the doctor, not only the debug log.
@@ -485,7 +490,19 @@ fn scope_placement_inner(state: &mut k2_core::agent_scope::BoxState) -> Result<(
             teardown_at_boot();
             return Err(WHY_OFF_BY_OWNER.to_string());
         }
-        k2_core::agent_scope::OwnerChoice::NotSet => return Err(why_off_not_turned_on()),
+        // 0.47.1 walls: record mode where our provisioning's marker is and
+        // the root helper serves record scopes; otherwise off as before.
+        k2_core::agent_scope::OwnerChoice::NotSet => {
+            let v = crate::agent_walls_record::start_with(&crate::agent_walls_record::Live)
+                .map_err(|why| format!("{} (record mode: {why})", why_off_not_turned_on()))?;
+            note_layout(state, &v);
+            k2_core::agent_walls::set_mode(k2_core::agent_walls::Mode::Record, None);
+            install_scope_caller();
+            log_debug!("[agents] walls record mode: every agent session gets its own scope; what the walls would refuse is recorded, nothing is refused");
+            state.old_layout = running_in_old_layout(&v);
+            *PENDING_ADOPT.lock().unwrap_or_else(|e| e.into_inner()) = Some(v);
+            return Ok(());
+        }
     }
     let st = crate::root_helper::state();
     if !agentscope_ok(&st) {
@@ -494,6 +511,7 @@ fn scope_placement_inner(state: &mut k2_core::agent_scope::BoxState) -> Result<(
     let v = layout_now()?;
     note_layout(state, &v);
     layout_ready(&v)?;
+    k2_core::agent_walls::set_mode(k2_core::agent_walls::Mode::Enforce, None);
     install_scope_caller();
     log_debug!("[agents] identity on: the root helper places each agent session, job run and service in its own scope");
     // The box-run adopt rows (2026-11-24): this runs before the main
@@ -734,7 +752,7 @@ pub fn probe_error(layout: &serde_json::Value) -> Option<String> {
 /// the scope placement: at boot, on every fresh helper probe, and when the
 /// owner turns scopes on or off.
 pub fn refresh_terminal_devices(st: &crate::root_helper::RootHelperState) {
-    let (served, device) = terminal_devices(st, k2_core::agent_scope::scope_placement(), device_probe_err().is_none());
+    let (served, device) = terminal_devices(st, k2_core::agent_walls::enforcing_scopes(), device_probe_err().is_none());
     k2_core::agent_scope::set_empty_served(served);
     let was = k2_core::agent_terminals::device_rule_available();
     k2_core::agent_terminals::set_device_rule_available(device);
@@ -1017,6 +1035,8 @@ pub fn check_socket_peer(fd: std::os::fd::RawFd, v: &crate::session_token::Valid
                 Some(p) => format!("{detail}, pid {p}"),
                 None => detail,
             };
+            // Record mode: counted (never the detail: it names a pid), let through.
+            crate::agent_walls_record::would_refuse(bound, k2_core::agent_walls::Kind::PassportPeer, "the session socket", ())?;
             audit_refusal("agent.passport_wrong_cgroup", bound, &v.session_id, &detail, "cell-socket");
             Some(wrong_cgroup_body(&detail))
         }
@@ -1329,6 +1349,9 @@ pub fn tcp_refusal(query: &str, head: &str, peer: Option<std::net::SocketAddr>, 
         if is_forward_from(peer, &sid) {
             continue;
         }
+        // Record mode: counted by route (never the query), let through.
+        let route = head.split_whitespace().nth(1).unwrap_or("-");
+        crate::agent_walls_record::would_refuse(&ws, k2_core::agent_walls::Kind::PassportTcp, route, ())?;
         audit_refusal("agent.passport_needs_socket", &ws, &sid, "a bound passport was presented over TCP", ingress);
         return Some(needs_socket_body());
     }
@@ -1354,6 +1377,10 @@ pub fn audit_body_passport(t: &str, place: &str) -> bool {
         return false;
     }
     let Some((sid, ws)) = crate::session_token::bound_agent_of_bearer(t) else { return false };
+    // Record mode: counted, and the body keeps its passport.
+    if crate::agent_walls_record::would_refuse(&ws, k2_core::agent_walls::Kind::PassportTcp, place, ()).is_none() {
+        return false;
+    }
     audit_refusal("agent.passport_needs_socket", &ws, &sid, &format!("a bound passport was presented in {place}"), "tcp");
     true
 }

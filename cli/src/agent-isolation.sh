@@ -155,6 +155,16 @@ if mode == "status":
             print("    fix: %s" % w["fix"])
     for r in (sb.get("refused") if isinstance(sb, dict) else None) or []:
         print("  refused socket: %s (agent %s, %s time(s), last %s)" % (r.get("path"), r.get("workspace"), r.get("count"), r.get("last")))
+    wl = v.get("walls")
+    if isinstance(wl, dict) and wl.get("mode"):
+        print("  walls: %s" % wl.get("means"))
+        wr = wl.get("wouldRefuse")
+        if isinstance(wr, dict) and wr.get("total"):
+            print("    would refuse, in all: %s" % wr.get("total"))
+            top = wr.get("top")
+            for r in (top if isinstance(top, list) else [])[:10]:
+                if isinstance(r, dict):
+                    print("    %s x%s: agent %s, %s" % (r.get("kind"), r.get("n"), r.get("ws"), r.get("what")))
 elif mode == "on":
     if v.get("changed"):
         print("Agent scopes are on: %s." % v.get("appliesTo"))

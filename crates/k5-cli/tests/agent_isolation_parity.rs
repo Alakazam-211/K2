@@ -55,6 +55,12 @@ const STATUS_OFF: &str = r#"{"ok":true,"placing":false,"setting":"off","whyOff":
 
 const STATUS_SURVIVORS: &str = r#"{"placing":1,"setting":null,"layout":{"ready":0,"p1":2.5,"scopes":[],"survivors":["a","b"]},"busPolicy":"","sockblock":{"state":""},"oldLayout":[]}"#;
 
+/// 0.47.1 walls in record mode, with counts (the daemon's `walls`).
+const STATUS_WALLS: &str = r#"{"ok":true,"placing":true,"setting":"not set","walls":{"mode":"record","whyOff":null,"means":"record: nothing is refused","refusesNothing":true,"wouldRefuse":{"total":12,"byKind":{"owner_token":9,"passport_tcp":3},"top":[{"ws":"ws-a","kind":"owner_token","what":"/cli/whoami","n":9,"lastHour":1796000400},{"ws":"ws-b","kind":"passport_tcp","what":"/cli/done","n":3,"lastHour":1796000400},"odd",{"n":null}],"unreadableLines":0}}}"#;
+
+/// Walls off, and record mode with nothing counted.
+const STATUS_WALLS_QUIET: &str = r#"{"ok":true,"placing":false,"setting":"not set","walls":{"mode":"off","means":"off: no scopes","wouldRefuse":{"total":0,"top":[]}}}"#;
+
 /// The agents table stale, with why (the daemon's `nft`).
 const STATUS_NFT: &str = r#"{"ok":true,"placing":true,"setting":"on","nft":{"state":"stale","mode":"log","why":["k2agents.slice/k2agents-open.slice was re-made since the table loaded (inode 7 then, 9 now)","a second line"],"table":"k2_agents","ports":["7777"],"dropsNothing":true},"oldLayout":[{"agent":"qa","why":"started before"}]}"#;
 
@@ -297,6 +303,24 @@ fn the_layout() {
             &["isolation", "layout", "status"],
             &[],
             vec![ok(STATUS_SURVIVORS)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "status: walls in record mode, with counts and odd rows",
+            &["isolation", "layout", "status"],
+            &[],
+            vec![ok(STATUS_WALLS)],
+            owner_and_port,
+            0,
+            1,
+        ),
+        case(
+            "status: walls off, nothing counted",
+            &["isolation", "layout", "status"],
+            &[],
+            vec![ok(STATUS_WALLS_QUIET)],
             owner_and_port,
             0,
             1,

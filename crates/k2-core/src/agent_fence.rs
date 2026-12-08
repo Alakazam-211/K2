@@ -56,6 +56,13 @@ pub struct ExecSpec {
     /// waits for it (bounded), and runs nothing until then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wait_cgroup: Option<String>,
+    /// 0.47.1 walls, record mode only: a file the daemon writes when the
+    /// root helper didn't place this process. Seen while waiting for
+    /// [`ExecSpec::wait_cgroup`], the helper removes it and runs the program
+    /// unplaced (record mode degrades; the daemon records it). Refused
+    /// beside the terminal device rule ([`degrade_allowed`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub degrade: Option<String>,
     /// The folder fence, when the agent's owner turned it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fence: Option<FenceView>,
@@ -1677,9 +1684,35 @@ pub const WAIT_PLACED_SECS: u64 = 30;
 /// M1b: wait until the kernel says this process is in `dir` (the root
 /// helper moved it there), and that the cgroup is root's.
 pub fn wait_placed(dir: &str, within: std::time::Duration) -> Result<(), String> {
+    match wait_placed_or(dir, within, None)? {
+        Waited::Placed => Ok(()),
+        Waited::Degraded => Err("degraded without a degrade file".into()),
+    }
+}
+
+/// How [`wait_placed_or`] ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waited {
+    /// In `dir`, a root-owned cgroup holding this process.
+    Placed,
+    /// Record mode: the daemon wrote the degrade file (the root helper
+    /// didn't place it); the file is gone and the program runs unplaced.
+    Degraded,
+}
+
+/// [`wait_placed`], or, with `degrade` (record mode only), until the daemon
+/// writes that file. The file is removed once seen; a file that can't be
+/// removed is refused (it would degrade the next spawn of the same id).
+pub fn wait_placed_or(dir: &str, within: std::time::Duration, degrade: Option<&std::path::Path>) -> Result<Waited, String> {
     let want = dir.strip_prefix(crate::agent_cgroup::CGROUP_FS).unwrap_or(dir).trim_end_matches('/').to_string();
     let t = std::time::Instant::now();
     loop {
+        if let Some(f) = degrade {
+            if std::fs::symlink_metadata(f).is_ok() {
+                std::fs::remove_file(f).map_err(|e| format!("the degrade file {}: {e}", f.display()))?;
+                return Ok(Waited::Degraded);
+            }
+        }
         let me = std::fs::read_to_string("/proc/self/cgroup").map_err(|e| format!("/proc/self/cgroup: {e}"))?;
         let now = crate::agents_leaf::parse_self_cgroup(&me).ok_or("no cgroup v2 path in /proc/self/cgroup")?;
         if now.trim_end_matches('/') == want {
@@ -1688,13 +1721,33 @@ pub fn wait_placed(dir: &str, within: std::time::Duration) -> Result<(), String>
             if !crate::agent_cgroup::held_by(std::path::Path::new(dir), std::process::id(), 0) {
                 return Err(format!("{dir} is not a root-owned cgroup holding this process"));
             }
-            return Ok(());
+            return Ok(Waited::Placed);
         }
         if t.elapsed() >= within {
             return Err(format!("the root helper didn't place it in {dir} within {}s (still in {now})", within.as_secs()));
         }
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
+}
+
+/// Pure: a degrade file only for a record-mode session that waits to be
+/// placed, never beside the terminal device rule (that rule lives on the
+/// scope, so such a session never runs unplaced), and only as an absolute
+/// path. A fenced session in record mode keeps the shared terminal mode,
+/// its fence and its socket block, as it has without a scope, so it may
+/// degrade.
+pub fn degrade_allowed(spec: &ExecSpec) -> Result<(), String> {
+    let Some(d) = spec.degrade.as_deref() else { return Ok(()) };
+    if spec.terminals.is_some_and(|t| t.mode == crate::agent_terminals::Mode::Device) {
+        return Err("a degrade file beside the terminal device rule (it needs the scope)".into());
+    }
+    if spec.wait_cgroup.is_none() {
+        return Err("a degrade file without a placement to wait for".into());
+    }
+    if !std::path::Path::new(d).is_absolute() {
+        return Err(format!("the degrade file {d:?} isn't an absolute path"));
+    }
+    Ok(())
 }
 
 /// The helper: `k2-daemon --agent-exec -- <program> [args…]` (argv as the
@@ -1736,9 +1789,16 @@ pub fn run_from_args(args: &[std::ffi::OsString]) -> i32 {
             return refuse(format!("its agent cgroup: {e}"));
         }
     }
+    if let Err(e) = degrade_allowed(&spec) {
+        return refuse(e);
+    }
     if let Some(dir) = spec.wait_cgroup.as_deref() {
-        if let Err(e) = wait_placed(dir, std::time::Duration::from_secs(WAIT_PLACED_SECS)) {
-            return refuse(format!("its agent cgroup: {e}"));
+        let degrade = spec.degrade.as_deref().map(std::path::Path::new);
+        match wait_placed_or(dir, std::time::Duration::from_secs(WAIT_PLACED_SECS), degrade) {
+            Ok(Waited::Placed) => {}
+            // Record mode: the daemon recorded it; nothing is refused.
+            Ok(Waited::Degraded) => eprintln!("{} agent walls (record mode): this session runs without its own scope.", crate::brand::PRODUCT_NAME),
+            Err(e) => return refuse(format!("its agent cgroup: {e}")),
         }
     }
     // M2: the Unix-socket block's log and temp folder handle are opened
@@ -2039,10 +2099,10 @@ mod tests {
     #[test]
     fn a_view_too_large_to_hand_over_is_refused() {
         let view = FenceView { rw: vec![], ro: (0..5000).map(|n| format!("/tmp/an-entry-with-a-fairly-long-name-{n:05}")).collect(), required: vec![] };
-        let spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: Some(view), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+        let spec = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: Some(view), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         let e = spec_json(&spec).expect_err("refused");
         assert!(e.contains("5000 rules") && e.contains("doesn't start"), "{e}");
-        let small = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: Some(FenceView::default()), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+        let small = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: Some(FenceView::default()), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         assert!(spec_json(&small).is_ok());
     }
 
@@ -2302,7 +2362,7 @@ mod tests {
 
     #[test]
     fn the_fence_env_drops_the_owners_agents_and_sets_tmpdir() {
-        let mut spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+        let mut spec = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         fence_env(&mut spec, Path::new("/home/k2/.k2/agents/a/tmp"));
         assert!(spec.unset.iter().any(|k| k == "SSH_AUTH_SOCK"));
         assert_eq!(spec.set["TMPDIR"], "/home/k2/.k2/agents/a/tmp");
@@ -2311,7 +2371,7 @@ mod tests {
 
     #[test]
     fn the_spec_round_trips() {
-        let spec = ExecSpec { v: 1, cgroup: Some("/sys/fs/cgroup/x/agents/a-1".into()), wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
+        let spec = ExecSpec { v: 1, degrade: None, cgroup: Some("/sys/fs/cgroup/x/agents/a-1".into()), wait_cgroup: None, fence: None, unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: None };
         let j = serde_json::to_string(&spec).unwrap();
         assert_eq!(serde_json::from_str::<ExecSpec>(&j).unwrap(), spec);
         assert!(!j.contains("fence") && !j.contains("unset"), "no fence keys when off: {j}");

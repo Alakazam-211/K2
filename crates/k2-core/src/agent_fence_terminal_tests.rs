@@ -286,7 +286,7 @@ impl Box_ {
     }
 
     fn spec(&self, terminals: Option<crate::agent_terminals::Mode>, block: bool) -> ExecSpec {
-        let mut spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: Some(self.view.clone()), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: terminals.map(crate::agent_terminals::TerminalsSpec::new) };
+        let mut spec = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: Some(self.view.clone()), unset: vec![], set: BTreeMap::new(), sockblock: None, terminals: terminals.map(crate::agent_terminals::TerminalsSpec::new) };
         if block {
             spec.sockblock = crate::agent_sockblock::spec_for(self.tmp.parent().unwrap(), &self.tmp, None);
             assert!(spec.sockblock.is_some(), "the socket block is on by default");

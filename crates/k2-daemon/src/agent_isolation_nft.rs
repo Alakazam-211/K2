@@ -202,7 +202,7 @@ pub fn refresh_now(why: &str) {
         k2_core::log_debug!("[agents] agents table was not current ({why}): applied again: {v}");
         k2_core::agent_scope::set_nft_state(v);
         // The owner turned scopes off while this check ran: the table goes.
-        if !k2_core::agent_scope::scope_placement() {
+        if !k2_core::agent_walls::enforcing_scopes() {
             remove_now("agent scopes were turned off during a check");
         }
     }
@@ -212,7 +212,7 @@ pub fn refresh_now(why: &str) {
 /// A check on its own thread after `delay` (an App started or stopped).
 /// Nothing while scopes aren't placed.
 pub fn poke(why: &'static str, delay: std::time::Duration) {
-    if !k2_core::agent_scope::scope_placement() {
+    if !k2_core::agent_walls::enforcing_scopes() {
         return;
     }
     let _ = std::thread::Builder::new().name("agents-nft-check".into()).spawn(move || {
@@ -223,7 +223,7 @@ pub fn poke(why: &'static str, delay: std::time::Duration) {
 
 /// A session started: a check at most once a minute.
 pub fn poke_limited(why: &'static str) {
-    if !k2_core::agent_scope::scope_placement() {
+    if !k2_core::agent_walls::enforcing_scopes() {
         return;
     }
     let now = std::time::Instant::now();
@@ -242,7 +242,7 @@ pub(crate) struct Live;
 
 impl NftHost for Live {
     fn placing(&self) -> bool {
-        k2_core::agent_scope::scope_placement()
+        k2_core::agent_walls::enforcing_scopes()
     }
     fn helper(&self) -> Result<(), String> {
         match agentnft_why(&crate::root_helper::state()) {

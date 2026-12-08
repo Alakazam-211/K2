@@ -26007,7 +26007,16 @@ WHAT IT DOES
   Off by default for every agent. Running terminals keep what they started
   with; restart the agent (k2 agent restart <name>) to apply a change.
 
-LAYOUT (the whole server; off until the owner turns it on)
+LAYOUT (the whole server; off, or record mode, until the owner decides)
+  Record mode: on a server our provisioning set up (it has the marker) with
+  root helper protocol 27, and before the owner turns the layout on or off,
+  every agent session, job run and service gets its own scope and nothing
+  is refused: what the walls would refuse (a session's passport used from
+  elsewhere, the owner token used from inside an agent's session, a session
+  the root helper didn't place) is counted, and layout status lists it.
+  Self-hosted servers stay off until the owner turns the layout on. To turn
+  record mode off: layout off, or from a root shell
+  sudo /usr/local/libexec/k2-root-helper agents-record-off
   layout on      Every new agent session, job run and service gets its own
                  root-owned systemd scope, outside the server's own service,
                  placed by the root helper (protocol 19). Asks for this
@@ -26025,6 +26034,8 @@ LAYOUT (the whole server; off until the owner turns it on)
                  is missing while the fence or agent identity is on, with the
                  one command that installs it (k2 agent isolation layout on);
                  the Unix-socket block's mode; and each socket it refused.
+                 Last, walls: off, record or enforce, and in record mode
+                 what the walls would refuse (the largest ten).
 
 UNIX SOCKETS (fenced sessions)
   A fenced session reaches only its own hook socket, sockets in its own
@@ -26173,6 +26184,19 @@ LABELLED BY AGENT (on wherever the server can have it)
   own `layout on` is refused (exit 3); with permission cards on it ends with:
       k2 permission request agent.isolation-layout --why "<what you need it for>"
   The owner still has to run `layout on` themselves for the owner check.
+
+  Record mode (before the owner decides; only on servers our provisioning
+  set up, with root helper protocol 27): every agent session, job run and
+  service gets its own scope, and nothing is refused. Where a wall would
+  say no (a session's passport used from another process or over TCP, the
+  owner token used from inside an agent's session, a session the root
+  helper didn't place), it's counted instead, by agent, kind and route
+  (never a token or a query). k2 agent isolation layout status shows the
+  mode and the largest counts. Record mode labels; it doesn't hold: without
+  the bus policy that `layout on` installs, systemd can still move an
+  agent's processes for this user. `layout on` makes it enforce; `layout
+  off` (or `sudo /usr/local/libexec/k2-root-helper agents-record-off` from
+  a root shell) turns it off.
 
   The agents table (with agent scopes on; root helper protocol 20): one
   nftables table, inet k2agents_<uid>, for the server user's TCP and UDP
@@ -26452,6 +26476,16 @@ if mode == "status":
             print("    fix: %s" % w["fix"])
     for r in (sb.get("refused") if isinstance(sb, dict) else None) or []:
         print("  refused socket: %s (agent %s, %s time(s), last %s)" % (r.get("path"), r.get("workspace"), r.get("count"), r.get("last")))
+    wl = v.get("walls")
+    if isinstance(wl, dict) and wl.get("mode"):
+        print("  walls: %s" % wl.get("means"))
+        wr = wl.get("wouldRefuse")
+        if isinstance(wr, dict) and wr.get("total"):
+            print("    would refuse, in all: %s" % wr.get("total"))
+            top = wr.get("top")
+            for r in (top if isinstance(top, list) else [])[:10]:
+                if isinstance(r, dict):
+                    print("    %s x%s: agent %s, %s" % (r.get("kind"), r.get("n"), r.get("ws"), r.get("what")))
 elif mode == "on":
     if v.get("changed"):
         print("Agent scopes are on: %s." % v.get("appliesTo"))

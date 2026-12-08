@@ -497,3 +497,7 @@ pub fn status_json() -> serde_json::Value {
 #[cfg(test)]
 #[path = "agent_walls_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_walls_degrade_tests.rs"]
+mod degrade_tests;

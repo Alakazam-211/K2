@@ -52,6 +52,7 @@ fn blocked_entry() -> ! {
     let uid = unsafe { libc::geteuid() };
     let spec = ExecSpec {
         v: 1,
+        degrade: None,
         cgroup: None,
         wait_cgroup: None,
         fence: Some(fenced_view()),

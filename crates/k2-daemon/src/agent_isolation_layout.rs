@@ -132,6 +132,9 @@ impl Host for Live {
         crate::agent_isolation::note_layout(&mut st, layout);
         st.old_layout = crate::agent_isolation::running_in_old_layout(layout);
         agent_scope::set_box_state(st);
+        // 0.47.1 walls: the owner's scopes enforce (record mode, if it was
+        // on, ends here), before the device mode and the kernel default read it.
+        k2_core::agent_walls::set_mode(k2_core::agent_walls::Mode::Enforce, None);
         crate::agent_isolation::install_scope_caller();
         crate::agent_isolation::refresh_terminal_devices(&crate::root_helper::state());
         k2_core::log_debug!("[agents] the owner turned scopes on: the root helper places each new agent session, job run and service in its own scope");
@@ -142,6 +145,7 @@ impl Host for Live {
 
     fn stop_placing(&self) {
         let was = agent_scope::clear_caller();
+        k2_core::agent_walls::set_mode(k2_core::agent_walls::Mode::Off, Some(crate::agent_isolation::WHY_OFF_BY_OWNER.to_string()));
         crate::agent_isolation::refresh_terminal_devices(&crate::root_helper::state());
         let mut st = agent_scope::box_state().unwrap_or_default();
         st.why_off = Some(crate::agent_isolation::WHY_OFF_BY_OWNER.to_string());
@@ -559,9 +563,12 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
     sockblock["allow"] = json!(allow_lists(&agents_dir));
     let fenced = crate::agent_isolation::any_fenced();
     let identity = k2_core::agent_cgroup::availability().is_ok() && !k2_core::agent_cgroup::switch_off();
+    // 0.47.1 walls, record mode: the bus policy comes with the owner's
+    // `layout on`, so its absence is what record mode is, said as a note.
+    let recording = k2_core::agent_walls::recording();
     let w = Facts {
         linux: cfg!(target_os = "linux"),
-        bus_policy: bus_policy.as_deref(),
+        bus_policy: if recording { None } else { bus_policy.as_deref() },
         fenced,
         identity,
         sockblock: &sockblock,
@@ -569,6 +576,9 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
         ssh_agents: allowed_ssh_agents(&sockblock["allow"]),
     };
     let mut warnings = layout_warnings(&w);
+    if recording {
+        warnings.push(line("note", crate::agent_walls_record::RECORD_NOTE));
+    }
     warnings.extend(home_overlap_warnings());
     let choice = agent_scope::owner_choice();
     let b = agent_scope::box_state().unwrap_or_default();
@@ -615,6 +625,9 @@ fn status(host: &dyn Host, who: &Who) -> CliResponse {
             "terminals": host.terminals(layout.as_ref()),
             // The kernel checks: computed from the state.
             "kernelChecks": crate::agent_isolation_kernel::row_now(layout.as_ref()),
+            // 0.47.1 walls: off, record or enforce, and what record mode
+            // counted (what the walls would refuse).
+            "walls": crate::agent_walls_record::status_json(),
             "layout": layout,
             "layoutError": layout_error,
         }),

@@ -1224,6 +1224,7 @@ mod tests {
             workspace: None,
             scope: Some(plan.clone()),
             secrets_dir: None,
+            record: false,
         };
         let spec = |mode: Option<crate::agent_terminals::Mode>| {
             serde_json::json!({ "v": 1, "terminals": mode.map(crate::agent_terminals::TerminalsSpec::new) }).to_string()

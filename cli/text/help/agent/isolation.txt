@@ -18,7 +18,16 @@ WHAT IT DOES
   Off by default for every agent. Running terminals keep what they started
   with; restart the agent (k2 agent restart <name>) to apply a change.
 
-LAYOUT (the whole server; off until the owner turns it on)
+LAYOUT (the whole server; off, or record mode, until the owner decides)
+  Record mode: on a server our provisioning set up (it has the marker) with
+  root helper protocol 27, and before the owner turns the layout on or off,
+  every agent session, job run and service gets its own scope and nothing
+  is refused: what the walls would refuse (a session's passport used from
+  elsewhere, the owner token used from inside an agent's session, a session
+  the root helper didn't place) is counted, and layout status lists it.
+  Self-hosted servers stay off until the owner turns the layout on. To turn
+  record mode off: layout off, or from a root shell
+  sudo /usr/local/libexec/k2-root-helper agents-record-off
   layout on      Every new agent session, job run and service gets its own
                  root-owned systemd scope, outside the server's own service,
                  placed by the root helper (protocol 19). Asks for this
@@ -36,6 +45,8 @@ LAYOUT (the whole server; off until the owner turns it on)
                  is missing while the fence or agent identity is on, with the
                  one command that installs it (k2 agent isolation layout on);
                  the Unix-socket block's mode; and each socket it refused.
+                 Last, walls: off, record or enforce, and in record mode
+                 what the walls would refuse (the largest ten).
 
 UNIX SOCKETS (fenced sessions)
   A fenced session reaches only its own hook socket, sockets in its own

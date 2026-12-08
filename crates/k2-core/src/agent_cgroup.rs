@@ -94,9 +94,21 @@ pub const CLAIM_SCOPE: &str = "labelled by agent: each agent's terminals, job ru
      row 2), which drops that label. A fenced agent can't do these directly, but \
      unless the Unix-socket block enforces (the default where the kernel supports it), a fenced agent can still reach programs of the same user over Unix sockets (systemd's buses, the owner's tmux), which can run commands outside its fence or move its processes. Fencing an agent does not protect it from an unfenced one";
 
+/// The claim in record mode (0.47.1 walls, [`crate::agent_walls`]): scopes
+/// without the bus policy, and nothing refused.
+pub const CLAIM_RECORD: &str = "labelled by agent, record mode: each agent's terminals, job runs and published services run in their \
+     own root-owned scope, placed by the root helper, and what the walls would refuse (a session's passport used from elsewhere, \
+     the owner token used from inside an agent's session) is counted, never refused. A session the root helper doesn't place runs \
+     without its scope and is counted. Without the bus policy (it comes with agent isolation layout on) the server user can still \
+     ask systemd to move an agent's processes, which drops that label. An agent is still the same user as every other agent and \
+     the owner, and can read the owner token on disk. Record mode shows what the walls would do; it doesn't hold";
+
 /// The claim that holds on this box now.
 pub fn claim() -> &'static str {
     if crate::agent_scope::scope_placement() {
+        if crate::agent_walls::recording() {
+            return CLAIM_RECORD;
+        }
         return CLAIM_SCOPE;
     }
     if root_placement() {
@@ -369,17 +381,92 @@ pub fn place_spawned(iso: &SessionIsolation, pid: u32, start: Option<u64>) -> st
             crate::log_debug!("[agents] pid {pid} placed in {cg} by the root helper (agent {})", iso.ws);
             Ok(())
         }
-        Err(e) => {
-            #[cfg(unix)]
-            // SAFETY: the process this spawn just started, still waiting in
-            // the exec helper.
-            unsafe {
-                libc::kill(pid as i32, libc::SIGKILL);
+        Err(e) if iso.record => match degrade(iso, &e) {
+            // Record mode: the session runs unplaced (its exec helper sees
+            // the file), recorded; nothing is refused.
+            Ok(()) => {
+                crate::log_debug!("[agents] pid {pid} runs without its scope (record mode; agent {}): {e}", iso.ws);
+                Ok(())
             }
+            Err(why) => {
+                kill_waiting(pid);
+                crate::log_debug!("[agents] pid {pid} not started: the root helper didn't place it and the degrade file failed ({why}; agent {}): {e}", iso.ws);
+                Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("{} agent isolation: the root helper didn't place the session: {e}", crate::brand::PRODUCT_NAME)))
+            }
+        },
+        Err(e) => {
+            kill_waiting(pid);
             crate::log_debug!("[agents] pid {pid} not started: the root helper didn't place it (agent {}): {e}", iso.ws);
             Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, format!("{} agent isolation: the root helper didn't place the session: {e}", crate::brand::PRODUCT_NAME)))
         }
     }
+}
+
+/// The process this spawn just started, still waiting in the exec helper.
+fn kill_waiting(pid: u32) {
+    #[cfg(unix)]
+    // SAFETY: a pid this spawn started and hasn't reaped (the helper waits
+    // to be placed), so it can't have been reused.
+    unsafe {
+        libc::kill(pid as i32, libc::SIGKILL);
+    }
+    #[cfg(not(unix))]
+    let _ = pid;
+}
+
+/// Record mode: the file a session's exec helper watches while it waits to
+/// be placed ([`crate::agent_fence::ExecSpec::degrade`]):
+/// `~/.k2/agents/<ws>/unplaced-<scope id>` (the scope id is fresh per spawn).
+pub fn degrade_file(ws: &str, scope_id: &str) -> Result<PathBuf, String> {
+    if !valid_ws(ws) {
+        return Err(format!("workspace id {ws:?} can't name a folder"));
+    }
+    if scope_id.is_empty() || !scope_id.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return Err(format!("scope id {scope_id:?} can't name a file"));
+    }
+    Ok(crate::paths::k2_home().join("agents").join(ws).join(format!("unplaced-{scope_id}")))
+}
+
+/// Record mode, after a refused placement: write the degrade file (the
+/// session then runs unplaced) and record it. `Err`: the file couldn't be
+/// written, so the caller ends the session as before.
+fn degrade(iso: &SessionIsolation, why: &str) -> Result<(), String> {
+    let plan = iso.scope.as_ref().ok_or("record mode without a scope plan")?;
+    let f = degrade_file(&iso.ws, &plan.id)?;
+    if let Some(dir) = f.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
+    }
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    opts.open(&f).map_err(|e| format!("create {}: {e}", f.display()))?;
+    let _ = crate::agent_walls::record(crate::agent_walls::Seen { ws: &iso.ws, kind: crate::agent_walls::Kind::Degraded, what: &degrade_reason(why) });
+    Ok(())
+}
+
+/// Pure: a refused placement's reason in a few words for the record: the
+/// last clause before any parenthesis, numbers as `N` (no pid), at most 120
+/// characters ([`crate::agent_walls::sanitize_what`] runs on it too).
+pub fn degrade_reason(why: &str) -> String {
+    let head = why.split('(').next().unwrap_or("");
+    let clause = head.rsplit(':').map(str::trim).find(|c| !c.is_empty()).unwrap_or("");
+    let mut out = String::new();
+    for c in clause.chars() {
+        if c.is_ascii_digit() {
+            if !out.ends_with('N') {
+                out.push('N');
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    let out: String = out.chars().take(120).collect();
+    let out = out.trim().to_string();
+    if out.is_empty() { "placement refused".to_string() } else { out }
 }
 
 // ── the box: is identity available here? ─────────────────────────────
@@ -503,6 +590,12 @@ pub struct SessionIsolation {
     /// The secrets folder the vault made for this session (set by the spawn
     /// path after the vault; the fence opens it read-only, review V2).
     pub secrets_dir: Option<PathBuf>,
+    /// 0.47.1 walls, record mode ([`crate::agent_walls::Mode::Record`]): the
+    /// session gets its own scope, but nothing about it is enforced that
+    /// wasn't without one: a refused placement degrades (the session runs
+    /// unplaced, recorded), and a fenced session keeps the shared terminal
+    /// mode (no device rule on the scope).
+    pub record: bool,
 }
 
 /// The isolation for a session of agent `ws`: identity when the box has
@@ -518,6 +611,8 @@ pub fn intent(ws: &str, passthrough: bool, fence_on: bool, workspace: Option<&Pa
     // A fresh scope id per spawn; with no randomness the spawn fails at
     // `wrap` rather than run unplaced.
     let scope = if scoped { crate::agent_scope::ScopePlan::new(fence_on).ok() } else { None };
+    // Record mode applies only to scopes it placed (never the M1/M1b layouts).
+    let record = scoped && crate::agent_walls::mode() == crate::agent_walls::Mode::Record;
     (identity || fence_on).then(|| SessionIsolation {
         ws: ws.trim().to_string(),
         identity,
@@ -526,6 +621,7 @@ pub fn intent(ws: &str, passthrough: bool, fence_on: bool, workspace: Option<&Pa
         workspace: workspace.map(Path::to_path_buf),
         scope,
         secrets_dir: None,
+        record,
     })
 }
 
@@ -560,12 +656,15 @@ pub fn wrap_with(
 ) -> Result<(String, Vec<String>, String), String> {
     use crate::agent_fence::{default_view, fence_env, landlock_abi, ExecSpec, ViewInputs, ARG};
     let helper = exec_helper().ok_or("the daemon has no exec helper for isolated sessions")?;
-    let mut spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: None, unset: Vec::new(), set: Default::default(), sockblock: None, terminals: None };
+    let mut spec = ExecSpec { v: 1, degrade: None, cgroup: None, wait_cgroup: None, fence: None, unset: Vec::new(), set: Default::default(), sockblock: None, terminals: None };
     if iso.identity && crate::agent_scope::scope_placement() {
         // B4: the helper makes the scope around the waiting exec helper.
         let plan = iso.scope.as_ref().ok_or("agent isolation: no scope id for this session")?;
         let cg = plan.cgroup(&iso.ws).ok_or_else(|| format!("workspace id {:?} can't name a scope", iso.ws))?;
         spec.wait_cgroup = Some(format!("{CGROUP_FS}{cg}"));
+        if iso.record {
+            spec.degrade = Some(degrade_file(&iso.ws, &plan.id)?.to_string_lossy().into_owned());
+        }
         spec.set.insert(ENV_SESSION_MARK.into(), plan.unit(&iso.ws).unwrap_or_default());
     } else if iso.identity {
         let a = availability()?;
@@ -602,7 +701,9 @@ pub fn wrap_with(
             .collect();
         // The terminal devices: the device rule on the session's scope where
         // root puts it there, else the shared mode.
-        let scoped = device_ok && iso.identity && crate::agent_scope::scope_placement() && iso.scope.is_some();
+        // Record mode keeps the shared mode (what a fenced session has
+        // without a scope): no device rule appears with record mode.
+        let scoped = device_ok && !iso.record && iso.identity && crate::agent_scope::scope_placement() && iso.scope.is_some();
         spec.terminals = Some(crate::agent_terminals::TerminalsSpec::new(crate::agent_terminals::box_mode(scoped)));
         let workspaces = crate::agent_fence::registered_workspaces();
         let inputs = ViewInputs {
@@ -795,6 +896,12 @@ pub fn box_kind_of(cgroup: Option<&str>) -> &'static str {
 pub fn status_json() -> serde_json::Value {
     let landlock = crate::agent_fence::landlock_abi();
     let mut v = match availability() {
+        Ok(a) if crate::agent_scope::scope_placement() && crate::agent_walls::recording() => serde_json::json!({
+            "identity": "on",
+            "placement": "root helper, record mode (a root-owned scope per session, job run and service; nothing refused)",
+            "agentsCgroup": a.agents_rel,
+            "claim": claim(),
+        }),
         Ok(a) if crate::agent_scope::scope_placement() => serde_json::json!({
             "identity": "on",
             "placement": "root helper (a root-owned scope per session, job run and service)",
@@ -848,6 +955,9 @@ pub fn status_json() -> serde_json::Value {
             "oldLayout": b.old_layout.iter().map(|(ws, why)| serde_json::json!({ "agent": ws, "state": "old layout, not adopted", "why": why })).collect::<Vec<_>>(),
         });
     }
+    // 0.47.1 walls: off, record or enforce (the counts are in `agent
+    // isolation layout status`).
+    v["walls"] = serde_json::json!({ "mode": crate::agent_walls::mode().as_str(), "whyOff": crate::agent_walls::why_off() });
     v["sockblock"] = crate::agent_sockblock::status_json();
     // M2, the agents table (stage 1, log-only): its state, or why it's off.
     v["nft"] = crate::agent_scope::nft_status_json(crate::agent_scope::nft_state());

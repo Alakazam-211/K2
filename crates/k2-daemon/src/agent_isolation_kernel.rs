@@ -155,7 +155,7 @@ impl Host for Live {
     }
 
     fn scopes_on(&self) -> bool {
-        k2_core::agent_scope::scope_placement()
+        k2_core::agent_walls::enforcing_scopes()
     }
 
     fn layout(&self) -> Option<Value> {
@@ -490,6 +490,9 @@ pub(crate) fn default_with(host: &dyn Host) -> bool {
 /// follows its answer (a `badge_off` refusal: off). A grown disagreement
 /// count is one log line; nothing is turned off for it.
 pub fn spawn_tick() {
+    // 0.47.1 walls: the record's own minute tick starts with this one
+    // (daemon_main is at its ratchet ceiling).
+    crate::agent_walls_record::spawn_tick();
     let _ = std::thread::Builder::new().name("kernel-checks-tick".into()).spawn(|| loop {
         std::thread::sleep(k2_root_proto::agent_badge::TICK);
         tick_with(&Live);

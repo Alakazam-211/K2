@@ -458,6 +458,33 @@ fn status_lines(o: &mut Out, v: &Value) -> Result<(), Raise> {
         let last = get_s(&r, "last", 43)?;
         o.line(&format!("  refused socket: {path} (agent {ws}, {count} time(s), last {last})"));
     }
+    walls_lines(o, v)
+}
+
+/// 0.47.1 walls (`v["walls"]`): the mode in words, then what record mode
+/// counted (the ten largest rows). Every read is a `.get` on a dict the
+/// line checked, so nothing here raises.
+fn walls_lines(o: &mut Out, v: &Value) -> Result<(), Raise> {
+    let wl = p::dget(v, "walls", 44)?;
+    let Value::Object(_) = &wl else { return Ok(()) };
+    if !p::truthy(&p::dget(&wl, "mode", 45)?) {
+        return Ok(());
+    }
+    o.line(&format!("  walls: {}", p::s(&p::dget(&wl, "means", 46)?)));
+    let wr = p::dget(&wl, "wouldRefuse", 47)?;
+    let Value::Object(_) = &wr else { return Ok(()) };
+    let total = p::dget(&wr, "total", 48)?;
+    if !p::truthy(&total) {
+        return Ok(());
+    }
+    o.line(&format!("    would refuse, in all: {}", p::s(&total)));
+    let Value::Array(top) = p::dget(&wr, "top", 50)? else { return Ok(()) };
+    for r in top.iter().take(10) {
+        if let Value::Object(_) = r {
+            let f = |k: &str| p::dget(r, k, 53).map(|x| p::s(&x));
+            o.line(&format!("    {} x{}: agent {}, {}", f("kind")?, f("n")?, f("ws")?, f("what")?));
+        }
+    }
     Ok(())
 }
 

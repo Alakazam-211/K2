@@ -1901,10 +1901,13 @@ def successor_url_ok(url):
     return False
 
 
-# A note must start this long after it is signed: every K2 that reads a
-# verified note raises its handover floor from it at once (never lowered),
-# so the window is the time to see a wrong note and withdraw it.
-SUCCESSOR_MIN_LEAD = 24 * 3600
+# A note must start this long after it is signed. The note is signed once per
+# bridge version and can be published, withdrawn and published again with the
+# same bytes, so the real window to catch a wrong note is BEFORE publishing it
+# (rehearse it on one machine for minutes, withdraw, dogfood, then publish for
+# everyone: Rosson 12-07). minReceiver stays absent or the note's own version,
+# so a K2 that reads it keeps no floor a K5 can't meet. Was 24 h until 0.47.0.
+SUCCESSOR_MIN_LEAD = 10 * 60
 
 
 def successor_evidence(ctx, pol, slot, path):
@@ -1922,7 +1925,7 @@ def successor_note_problems(b, now, u2_key_id, apps, successor_id):
     """What a note may say, beyond its shape (a list of problems, empty when
     none). A K2 that verifies a note keeps its minReceiver as the handover
     floor for good, before notBefore, so nothing here may be left to trust:
-      - notBefore present, at least SUCCESSOR_MIN_LEAD after now;
+      - notBefore present, at least SUCCESSOR_MIN_LEAD (10 min) after now;
       - minReceiver absent, or exactly the note's version;
       - bundleId exactly the policy's successor_app, and name that app's
         (named by id: the order of mac_apps doesn't matter);
@@ -1933,9 +1936,9 @@ def successor_note_problems(b, now, u2_key_id, apps, successor_id):
     v = b.get("version")
     nb = b.get("notBefore")
     if isinstance(nb, bool) or not isinstance(nb, int):
-        out.append("no notBefore (a note starts at least %d h after it is signed)" % (SUCCESSOR_MIN_LEAD // 3600))
+        out.append("no notBefore (a note starts at least %d min after it is signed)" % (SUCCESSOR_MIN_LEAD // 60))
     elif nb < now + SUCCESSOR_MIN_LEAD:
-        out.append("notBefore %d is less than %d h from now (%d)" % (nb, SUCCESSOR_MIN_LEAD // 3600, now))
+        out.append("notBefore %d is less than %d min from now (%d)" % (nb, SUCCESSOR_MIN_LEAD // 60, now))
     if "minReceiver" in b and b["minReceiver"] != v:
         out.append("minReceiver %r is not the note's version %r (it becomes every K2's handover floor for good)"
                    % (b["minReceiver"], v))

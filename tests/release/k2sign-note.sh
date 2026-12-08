@@ -3,7 +3,7 @@
 # under a note approval: the asset alone, its sha256 (first 40 hex) in the
 # base field, a released version, a session of its own with one signature
 # of exactly those bytes. And what a note may say (successor_note_problems):
-# notBefore at least 24 h out, minReceiver absent or the note's version, the
+# notBefore at least 10 min out, minReceiver absent or the note's version, the
 # policy's K5 app, platform signatures by this signer's U2 key naming the
 # URL's file and the note's version. A K2 that verifies a note keeps its
 # minReceiver as the handover floor for good, so none of this is trusted.
@@ -76,8 +76,8 @@ note "$tmp/n1.json" minReceiver='"999999999.0.0"'
 refuses_note "minReceiver above the note's version (a floor no K5 meets, kept for good)" "$tmp/n1.json" "minReceiver '999999999.0.0' is not the note's version"
 note "$tmp/n2.json" -notBefore
 refuses_note "no notBefore" "$tmp/n2.json" "no notBefore"
-note "$tmp/n3.json" notBefore="$((NOW + 3600))"
-refuses_note "notBefore under 24 h out" "$tmp/n3.json" "is less than 24 h from now"
+note "$tmp/n3.json" notBefore="$((NOW + 300))"
+refuses_note "notBefore under 10 min out" "$tmp/n3.json" "is less than 10 min from now"
 note "$tmp/n4.json" bundleId='"dev.k2.app"'
 refuses_note "a bundleId that isn't K5's" "$tmp/n4.json" "bundleId 'dev.k2.app' is not the policy's successor_app dev.k5.app"
 note "$tmp/n5.json" name='"K2"' bundleId='"dev.k2.app"'

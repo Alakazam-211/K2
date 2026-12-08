@@ -13,7 +13,7 @@
 # tag's two manifests in place (same version, same bytes otherwise).
 #
 #   bash scripts/k2-successor.sh make <out.json> --k5-version V --base k5|github|<https prefix>
-#           (--platform TARGET=FILE=SIG)... [--min-receiver V] [--not-before UNIX|+<n>h|+<n>d]
+#           (--platform TARGET=FILE=SIG)... [--min-receiver V] [--not-before UNIX|+<n>m|+<n>h|+<n>d]
 #           [--why-url URL]
 #   bash scripts/k2-successor.sh verify <successor.json>
 #   bash scripts/k2-successor.sh approve <successor.json>
@@ -45,7 +45,7 @@
 #          k2-successor.json` and one Touch ID / phone approval, which shows
 #          that hash as its base (compare it with the one printed here). It
 #          opens a session of its own for one signature of those bytes; the
-#          signer also checks what the note says (notBefore at least 24 h out,
+#          signer also checks what the note says (notBefore at least 10 min out,
 #          minReceiver absent or K5's version, K5's bundle id, downloads on
 #          the allow-list signed by its own U2 key for that file and version).
 #          The signer signs k2-successor.json for a version ONCE (its swap
@@ -147,9 +147,10 @@ fetch() {
 not_before() {
     case "$1" in
         +[0-9]*h) echo $(( $(date -u +%s) + ${1:1:${#1}-2} * 3600 )) ;;
+        +[0-9]*m) echo $(( $(date -u +%s) + ${1:1:${#1}-2} * 60 )) ;;
         +[0-9]*d) echo $(( $(date -u +%s) + ${1:1:${#1}-2} * 86400 )) ;;
-        [0-9]*) printf '%s\n' "$1" | grep -Eq '^[0-9]+$' || die "--not-before $1 is not unix seconds, +<n>h or +<n>d"; echo "$1" ;;
-        *) die "--not-before $1 is not unix seconds, +<n>h or +<n>d" ;;
+        [0-9]*) printf '%s\n' "$1" | grep -Eq '^[0-9]+$' || die "--not-before $1 is not unix seconds, +<n>m, +<n>h or +<n>d"; echo "$1" ;;
+        *) die "--not-before $1 is not unix seconds, +<n>m, +<n>h or +<n>d" ;;
     esac
 }
 

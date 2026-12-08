@@ -289,9 +289,23 @@ fn allow_box() -> T {
     t
 }
 
+/// A listening socket at `abs` under the temp root. A socket's path must fit
+/// `sun_path` (104 bytes on macOS, 108 on Linux), and the temp root under
+/// macOS's per-user temp folder is longer than that: the socket is bound in
+/// a short folder of its own under /tmp, then renamed into place (the same
+/// inode, still a socket, still listening; the code under test only reads
+/// its type, owner, inode and device). The short folder goes at once. It is
+/// made in the temp folder itself when that is short (the temp root's own
+/// filesystem, so the rename never crosses one), else under /tmp.
 fn bind(t: &T, abs: &str) -> std::os::unix::net::UnixListener {
     let _ = std::fs::remove_file(t.p(abs));
-    std::os::unix::net::UnixListener::bind(t.p(abs)).expect("bind a test socket")
+    let tmp = std::env::temp_dir();
+    let base = if tmp.as_os_str().len() <= 40 { tmp } else { std::path::PathBuf::from("/tmp") };
+    let short = tempfile::Builder::new().prefix("k2b").tempdir_in(&base).expect("a short folder for a test socket");
+    let at = short.path().join("s");
+    let l = std::os::unix::net::UnixListener::bind(&at).unwrap_or_else(|e| panic!("bind a test socket at {}: {e}", at.display()));
+    std::fs::rename(&at, t.p(abs)).unwrap_or_else(|e| panic!("move the test socket to {abs}: {e}"));
+    l
 }
 
 fn key_of(t: &T, abs: &str, agent: u32) -> [u8; 16] {

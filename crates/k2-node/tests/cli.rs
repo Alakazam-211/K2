@@ -25,9 +25,28 @@ fn scripts() -> Vec<PathBuf> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "sh"))
+        // join.sh is no installer: it is piped to `sudo sh` from a join
+        // link (never run as a file, never given --binary). Its own test is
+        // the_join_script_parses_and_refuses_an_unknown_option.
+        .filter(|p| p.file_name().is_none_or(|n| n != "join.sh"))
         .collect();
     v.sort();
     v
+}
+
+/// scripts/node/join.sh (compute join links): it parses as sh and bash, and
+/// as a normal user an unknown option is refused before anything else.
+#[test]
+fn the_join_script_parses_and_refuses_an_unknown_option() {
+    let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/node/join.sh");
+    for shell in ["sh", "bash"] {
+        let o = Command::new(shell).arg("-n").arg(&p).output().unwrap();
+        assert!(o.status.success(), "{shell} -n {}: {}", p.display(), String::from_utf8_lossy(&o.stderr));
+    }
+    let o = Command::new("sh").arg(&p).arg("--binary").env_clear().env("PATH", "/usr/bin:/bin:/usr/sbin:/sbin").output().unwrap();
+    assert!(!o.status.success(), "join.sh accepted an unknown option");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(err.contains("Unknown option: --binary"), "{err}");
 }
 
 #[test]

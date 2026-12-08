@@ -2396,8 +2396,12 @@ fn history(who: &Who, params: &HashMap<String, String>) -> R<J> {
     need_credential(who)?;
     let limit = params.get("limit").and_then(|l| l.parse::<usize>().ok()).unwrap_or(20).clamp(1, 200);
     if let Some(w) = params.get("widget").map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        if agent_ws(who).is_some() {
-            return Err(no(codes::OWNER_ONLY, 403, concat!("Garden widget history is the desktop owner's (", cli_name!(), " zen history --widget)")));
+        // 0.47.1 (C-216): an agent reads a widget's deploy history when it
+        // may edit that widget (on the list of every Garden that places it).
+        if let Some((ws, _)) = who.passport() {
+            if !crate::zen_access_routes::agent_reads_widget(w, ws) {
+                return Err(no(codes::OWNER_ONLY, 403, concat!("a Garden widget's history is read by the person and by an agent on the list of every Garden that places it (", cli_name!(), " zen history --widget)")));
+            }
         }
         let db = k2_core::db::shared();
         let conn = db.lock();

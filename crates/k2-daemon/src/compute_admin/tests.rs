@@ -320,11 +320,13 @@ fn passports_need_the_operate_switch_and_see_only_their_own() {
         call(PROPOSE, &agent(&f), json!({"node": f.node_name, "verb": "unit.restart", "args": {"unit": "sshd"}})).unwrap_err().1,
         cadmin::codes::BAD_ARGS
     );
-    // Approval-key and alerts are humans only.
-    assert_eq!(get(APPROVAL_KEY, &agent(&f), &[]).unwrap_err().0, 403);
+    // Alerts are humans only. 0.47.1 (C-194): the approval key's public
+    // half is a read an agent makes too, the same answer as the owner's.
     assert_eq!(call(NODE_ALERTS, &agent(&f), json!({"to": f.ws})).unwrap_err().0, 403);
     let k = get(APPROVAL_KEY, &Who::Owner, &[]).unwrap();
     assert!(k["keyId"].as_str().unwrap().starts_with("ed25519:"));
+    assert_eq!(get(APPROVAL_KEY, &agent(&f), &[]).expect("an agent reads the public key"), k);
+    assert!(crate::session_token::is_agent_verb(APPROVAL_KEY), "the cell socket admits it too");
 }
 
 #[test]

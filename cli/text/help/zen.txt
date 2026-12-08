@@ -55,7 +55,7 @@ USAGE
   k2 zen news [--json]
   k2 zen news seen [<id>... | --all] [--json]
   k2 zen links [<garden>] [--json]          sites a Garden opens without asking (k2.open)
-  k2 zen links forget <garden> <site>       the person only: ask again next time
+  k2 zen links forget <garden> <site>       drop a site: the person is asked again
   k2 zen agents-order [<garden>] [--json]
   k2 zen guide [<topic>] [--json]
   k2 zen data <list|show|grant|revoke|admin|unadmin|delete|move|export|import> …

@@ -146,19 +146,34 @@ pub const GET_ROUTES: &[&str] = &[
 
 
 /// D1 (0.46.17): the reads a local passport may make, the ones the zen
-/// skill and RULES send agents to. Not here: `history` and `get` (the
-/// person's file history), `inspect` (any folder on the computer), `sync`
-/// and `news` (the person's, SD5), and every write.
+/// skill and RULES send agents to. 0.47.1 (C-301, C-302, C-305, C-307):
+/// also `get` and `history` (a named Garden or widget takes its list with
+/// Garden access on), `inspect` (inside its own workspace's folder only),
+/// `sync`, `news`, `templates` and a widget's bundle
+/// (`zen_access_routes::read_gate`). Writes are not here.
 pub const PASSPORT_READS: &[&str] = &[
     "/cli/zen/doctor",
     "/cli/zen/gardens",
+    "/cli/zen/get",
+    "/cli/zen/history",
+    "/cli/zen/inspect",
+    "/cli/zen/news",
     "/cli/zen/status",
+    "/cli/zen/sync",
+    "/cli/zen/templates",
     "/cli/zen/theme/list",
     "/cli/zen/validate",
+    "/cli/zen/widget/bundle",
     "/cli/zen/widget/errors",
     "/cli/zen/widget/show",
     "/cli/zen/widgets",
 ];
+
+/// 0.47.1 (C-47, C-306, C-307): writes a local passport makes with no
+/// Garden named: reloading the files (changes nothing), pausing a runaway
+/// widget (only tightens) and a new theme (with Garden access on, an agent
+/// on at least one Garden's list, as for the computer-wide look).
+pub const PASSPORT_PLAIN_WRITES: &[&str] = &["/cli/zen/reload", "/cli/zen/theme/new", "/cli/zen/widget/pause"];
 
 /// Fingerprint of the last state announced with `zen_changed`.
 static LAST_FINGERPRINT: Mutex<Option<String>> = Mutex::new(None);
@@ -1543,6 +1558,14 @@ pub fn handle(
                 }
             }
         }
+        if let Some(r) = crate::zen_access_routes::read_gate(path, params, caller, ingress) {
+            return r;
+        }
+    } else if !owner && !garden_owner_login && access_on && is_local_passport(caller) && PASSPORT_PLAIN_WRITES.contains(&path) {
+        // 0.47.1: no Garden named; a new theme is the computer-wide look.
+        if let Some(r) = crate::zen_access_routes::plain_write_gate(path, caller, ingress) {
+            return r;
+        }
     } else if !owner && !garden_owner_login && access_on {
         // G11/G12: the lock, then the Garden's list (zen_access_routes).
         if let Some(r) = crate::zen_access_routes::passport_gate(path, caller, body, ingress) {
@@ -1559,10 +1582,11 @@ pub fn handle(
         let widget_write = local && AGENT_WIDGET_WRITES.contains(&path);
         let agent_route = local && crate::zen_agent_routes::is_route(path);
         let managed_new = local && path == "/cli/zen/garden/new" && crate::gardens_manage::caller_may(caller);
-        if !widget_write && !agent_route && !managed_new && !(local && AGENT_GARDEN_WRITES.contains(&path)) {
+        let plain = local && PASSPORT_PLAIN_WRITES.contains(&path);
+        if !widget_write && !agent_route && !managed_new && !plain && !(local && AGENT_GARDEN_WRITES.contains(&path)) {
             return local_only();
         }
-        if widget_write || managed_new || (agent_route && path != "/cli/zen/garden/put") {
+        if widget_write || managed_new || plain || (agent_route && path != "/cli/zen/garden/put") {
             // Not a Garden: no lock check.
         } else if let Some(sel) = garden_named(body) {
             let f = files();

@@ -348,11 +348,17 @@ async fn shared_and_zen_reads_are_admitted() {
         let r = http(e.port, "GET", route, Some(e.passport.as_str()));
         assert_eq!(r.status, 200, "passport {route}: {}", r.raw);
     }
-    for route in ["/cli/zen/history", "/cli/zen/sync", "/cli/zen/get"] {
+    // 0.47.1 (C-301, C-302): the person's sync state, news and pages are
+    // reads a live passport makes too; History asks for a target.
+    for route in ["/cli/zen/sync", "/cli/zen/news", "/cli/zen/get", "/cli/zen/templates"] {
         let r = http(e.port, "GET", route, Some(e.passport.as_str()));
-        assert_eq!(r.status, 403, "passport {route}: {}", r.raw);
-        assert_eq!(r.json(route)["error"], "zen_local_only", "{}", r.raw);
+        assert_eq!(r.status, 200, "passport {route}: {}", r.raw);
     }
+    let r = http(e.port, "GET", "/cli/zen/history", Some(e.passport.as_str()));
+    assert_ne!(r.json("history")["error"], "zen_local_only", "{}", r.raw);
+    // Setup seeds the zen skill into every workspace: it stays the person's.
+    let r = http_body(e.port, "POST", "/cli/zen/setup", Some(e.passport.as_str()), "{}");
+    assert_eq!((r.status, r.json("setup")["error"].as_str()), (403, Some("zen_local_only")), "{}", r.raw);
 }
 
 /// Writes (`k2 done`, `k2 review approve`): its own workspace, recorded as
@@ -413,7 +419,8 @@ async fn owner_only_routes_still_refuse_a_passport() {
         let r = http(e.port, method, &path, Some(e.passport.as_str()));
         assert_eq!(r.status, 403, "passport {method} {path}: {}", r.raw);
     }
-    let r = http(e.port, "GET", "/cli/zen/history", Some(e.passport.as_str()));
+    // 0.47.1: Zen's History is a passport read now; setup stays the person's.
+    let r = http_body(e.port, "POST", "/cli/zen/setup", Some(e.passport.as_str()), "{}");
     assert_eq!(r.status, 403, "{}", r.raw);
 }
 

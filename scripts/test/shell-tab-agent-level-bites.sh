@@ -96,12 +96,6 @@ bite "A: push send takes a shell tab" "$P" \
     'if admin_human(who) || app_agent_at(who, t, crate::apps::access::Level::Full) {' \
     "if admin_human(who) || $SH || app_agent_at(who, t, crate::apps::access::Level::Full) {" \
     "shell_tab_push_send_is_refused"
-bite "A: push check takes a shell tab" "$P" \
-    'if !owner_in_person(who) {
-        return Err(no("owner_only", 403, for_caller(who, concat!("checking an App'"'"'s push keys' \
-    "if !owner_in_person(who) && !$SH {
-        return Err(no(\"owner_only\", 403, for_caller(who, concat!(\"checking an App's push keys" \
-    "shell_tab_push_check_is_refused"
 Q=$S/app_pairing/owner_routes.rs
 bite "A: pairing status takes a shell tab" "$Q" \
     'if !admin_human(who) && !app_agent_at(who, &t, crate::apps::access::Level::Build) {
@@ -119,12 +113,6 @@ bite "A: pairing log takes a shell tab" "$Q" \
     'if !admin_human(who) && !agent_reads_log(who, &t) {' \
     "if !admin_human(who) && !$SH && !agent_reads_log(who, &t) {" \
     "shell_tab_pairing_log_is_refused"
-bite "A: pairing check takes a shell tab" "$Q" \
-    'if !owner_in_person(who) {
-        return Err(no("owner_only", 403, for_caller(who, concat!("checking an App'"'"'s phone link files' \
-    "if !owner_in_person(who) && !$SH {
-        return Err(no(\"owner_only\", 403, for_caller(who, concat!(\"checking an App's phone link files" \
-    "shell_tab_pairing_check_is_refused"
 
 # ── B: App routes ────────────────────────────────────────────────────
 A=$S/apps
@@ -140,18 +128,6 @@ bite "B: link files take a shell tab" "$A/link_files.rs" \
     'if admin_human(who) || app_agent_at(who, t, super::access::Level::Build) {' \
     "if admin_human(who) || $SH || app_agent_at(who, t, super::access::Level::Build) {" \
     "shell_tab_links_set_is_refused"
-bite "B: link check takes a shell tab" "$A/link_files.rs" \
-    'if !owner_in_person(who) {
-        return Err(no(
-            "owner_only",
-            403,
-            super::routes::for_caller(who, concat!("checking an App'"'"'s link files' \
-    "if !owner_in_person(who) && !$SH {
-        return Err(no(
-            \"owner_only\",
-            403,
-            super::routes::for_caller(who, concat!(\"checking an App's link files" \
-    "shell_tab_links_check_is_refused"
 bite "B: chat key narrowing takes a shell tab" "$A/chat_key_routes.rs" \
     'if !admin_human(who) && !app_agent_at(who, &t, super::access::Level::Build) {
         let r = owner_only(concat!("gives' \

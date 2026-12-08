@@ -843,14 +843,21 @@ mod unix_impl {
             p if crate::own_workspace_routes::is_route(p) => {
                 from_cli(crate::own_workspace_routes::serve_cell(p, is_post, params, body, principal, this_session_id))
             }
-            // 0.47.1 (`agent_allow`): `k2 workspace list` asks this socket
-            // first; a live local session's passport gets its own and its
-            // connected workspaces (a sandboxed or API cell: the plain 403).
+            // 0.47.1 (`agent_allow`): `k2 workspace list` and `k2 agent
+            // whois` ask this socket first; a live local session's passport
+            // gets its own and its connected workspaces, or its own
+            // processes (a sandboxed or API cell: the plain 403).
             p if crate::agent_allow::on_cell(p) => {
                 if !crate::passport_routes::local_session(this_session_id, principal) {
                     return from_cli(crate::cli_response::CliResponse::forbidden());
                 }
                 from_cli(crate::agent_allow::serve_cell(p, is_post, params, principal))
+            }
+            // 0.47.1 (C-155): `k2 permission answers` asks this socket first;
+            // the passport's own workspace's rows (the handler keeps it there).
+            p if crate::cards_routes::AGENT_ROUTES.contains(&p) => {
+                let who = crate::compute_routes::who_from_cell(this_session_id, principal);
+                from_cli(crate::cards_routes::handle(p, &who, is_post, params))
             }
             // 0.44.4: formerly GET-shaped agent verbs (heartbeat CRUD/fire,
             // connections add/remove, mail attachment write) arrive as POST

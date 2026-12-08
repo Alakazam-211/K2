@@ -339,14 +339,17 @@ fn shell_tab_push_send_is_refused() {
     }
 }
 
-/// The key check calls Apple and Google: the owner in person only.
+/// The key check is a read-only diagnostic (0.47.1, C-200): the owner, and
+/// the App's own agent or its shell tab; another workspace never finds it.
 #[test]
-fn shell_tab_push_check_is_refused() {
+fn shell_tab_push_check_is_the_apps_own() {
     let f = fx("shchk");
     switches(&f.ws, true, true);
     let (st, v, _) = post(CHECK, &shell(&f.ws), json!({"app": f.app}));
-    assert_eq!((st, code(&v)), (403, "owner_only"), "{v}");
-    says_ask_a_person(&v);
+    assert_ne!(v["error"]["code"].as_str(), Some("owner_only"), "the App's own shell tab is past the caller check: {st} {v}");
+    let other = Who::Agent { project_id: "ws-someone-else".into(), session_id: "s".into() };
+    let (st, v, _) = post(CHECK, &other, json!({"app": f.app}));
+    assert_eq!(st, 404, "another workspace's agent: {v}");
     let (st, v, _) = post(CHECK, &Who::Owner, json!({"app": f.app}));
     assert_ne!(st, 403, "the owner is past the caller check: {v}");
 }

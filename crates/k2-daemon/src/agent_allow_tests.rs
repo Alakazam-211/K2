@@ -193,6 +193,8 @@ fn own_workspace_reads_answer_200() {
         "/cli/k5-handover/status",
         "/cli/mail/oauth-config",
         "/cli/presence/roster",
+        "/cli/push/e2e",
+        "/cli/push/log",
         "/cli/remote-session/grants",
         "/cli/remote-session/status",
         "/cli/tunnel/account-db",
@@ -205,7 +207,7 @@ fn own_workspace_reads_answer_200() {
     }
     // These read the box as they are (a temp home has no tunnel, no
     // subscriptions, no Claude login): the handler answers, never the gate.
-    for path in ["/cli/claude-auth/status", "/cli/power/status", "/cli/presence/summary", "/cli/tunnel/config", "/cli/usage/subscriptions"] {
+    for path in ["/cli/claude-auth/status", "/cli/power/status", "/cli/presence/summary", "/cli/push/devices", "/cli/tunnel/config", "/cli/usage/subscriptions"] {
         let r = serve_request(path, false, own_q(), HashMap::new(), &p);
         assert!(!r.body.contains("own_workspace_only") && r.body != CliResponse::forbidden().body, "{path}: the gate refused: {} {}", r.status, r.body);
     }

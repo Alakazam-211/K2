@@ -60,11 +60,13 @@ pub(crate) fn handle_at(
 ) -> CliResponse {
     match path {
         "/cli/db-home" => {
-            if !who.is_admin() {
+            // 0.47.1 (C-112): which database file this boot used is a
+            // diagnostic an agent reads too; choosing one stays the owner's.
+            if !who.is_admin() && who.passport().is_none() {
                 return err_json(
                     "403 Forbidden",
                     "forbidden",
-                    concat!("Only the owner or an Admin can read where ", product_name!(), " keeps its database. Ask your human.").into(),
+                    concat!("The owner, an Admin or an agent on this server reads where ", product_name!(), " keeps its database. Ask the server's owner.").into(),
                 );
             }
             CliResponse::ok_json(json!({ "ok": true, "homeDb": home_switch::home_json(dir) }).to_string())
@@ -254,6 +256,20 @@ mod tests {
         let c: J = serde_json::from_slice(&std::fs::read(dir.join(home_switch::CHOICE_FILE)).expect("choice")).expect("json");
         assert_eq!(c["keep"], "k2so.db");
         assert_eq!(c["by"], "owner");
+    }
+
+    /// 0.47.1 (C-112): an agent (or its shell tab) reads which file this
+    /// boot used; a Member still doesn't.
+    #[test]
+    fn an_agent_reads_the_db_home() {
+        let dir = scratch();
+        two_live(&dir);
+        for who in [Who::Agent { project_id: "p".into(), session_id: "s".into() }, Who::Shell { project_id: "p".into(), session_id: "s".into() }] {
+            let r = handle_at(&dir, "/cli/db-home", false, &who, &params(""));
+            assert_eq!(r.status, "200 OK", "{who:?}: {}", r.body);
+        }
+        let member = Who::Login { username: "m".into(), role: k2_core::connect_users::Role::Member };
+        assert_eq!(handle_at(&dir, "/cli/db-home", false, &member, &params("")).status, "403 Forbidden");
     }
 
     /// With only one file there is nothing to choose: 409.

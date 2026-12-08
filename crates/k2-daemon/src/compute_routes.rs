@@ -4332,7 +4332,11 @@ fn retry_one(who: &Who, j: &store::JobRow) -> R<store::JobRow> {
 }
 
 fn usage(who: &Who, params: &HashMap<String, String>) -> R<serde_json::Value> {
-    need_admin(who)?;
+    // 0.47.1 (C-194): the nodes' relay bytes per day name no workspace and
+    // hold no secret, so an agent reads them too.
+    if who.passport().is_none() {
+        need_admin(who)?;
+    }
     let days = params.get("days").and_then(|d| d.parse::<i64>().ok()).unwrap_or(7).clamp(1, 90);
     let since = (chrono::Utc::now() - chrono::Duration::days(days - 1)).format("%Y-%m-%d").to_string();
     let db = k2_core::db::shared();
@@ -4349,11 +4353,23 @@ fn usage(who: &Who, params: &HashMap<String, String>) -> R<serde_json::Value> {
 }
 
 fn events(who: &Who, params: &HashMap<String, String>) -> R<serde_json::Value> {
-    need_admin(who)?;
-    let limit = params.get("limit").and_then(|l| l.parse().ok()).unwrap_or(100);
+    // 0.47.1 (C-194): an agent reads its own workspace's events only.
+    let own = who.passport().map(|(ws, _)| ws.to_string());
+    if own.is_none() {
+        need_admin(who)?;
+    }
+    let limit: i64 = params.get("limit").and_then(|l| l.parse().ok()).unwrap_or(100);
     let db = k2_core::db::shared();
     let conn = db.lock();
-    Ok(serde_json::json!({ "events": store::events(&conn, limit) }))
+    let rows = match own.as_deref() {
+        None => store::events(&conn, limit),
+        Some(ws) => store::events(&conn, 5000)
+            .into_iter()
+            .filter(|e| !ws.is_empty() && e.workspace_id.as_deref() == Some(ws))
+            .take(limit.max(0) as usize)
+            .collect(),
+    };
+    Ok(serde_json::json!({ "events": rows }))
 }
 
 // ── this computer ────────────────────────────────────────────────────
@@ -4455,6 +4471,32 @@ mod env_retry_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0.47.1 (C-194): an agent reads the nodes' relay bytes, and only its
+    /// own workspace's events; a Member still reads neither.
+    #[test]
+    fn an_agent_reads_usage_and_only_its_own_events() {
+        let _db = k2_core::db::scoped_for_test();
+        {
+            let db = k2_core::db::shared();
+            let conn = db.lock();
+            store::record_event(&conn, "agent:a", "job_submitted", None, Some("ws-own"), Some("j1"), serde_json::json!({}));
+            store::record_event(&conn, "agent:b", "job_submitted", None, Some("ws-other"), Some("j2"), serde_json::json!({}));
+        }
+        let agent = Who::Agent { project_id: "ws-own".into(), session_id: "s".into() };
+        let v = events(&agent, &HashMap::new()).expect("an agent reads events");
+        let rows = v["events"].as_array().expect("events");
+        assert!(!rows.is_empty() && rows.iter().all(|e| e["workspace_id"] == "ws-own" || e["workspaceId"] == "ws-own"), "its own only: {v}");
+        let all = events(&Who::Owner, &HashMap::new()).expect("owner");
+        assert!(all["events"].as_array().expect("events").len() > rows.len(), "the owner reads every workspace's: {all}");
+        assert!(usage(&agent, &HashMap::new()).is_ok(), "the relay bytes name no workspace");
+        let member = Who::Login { username: "m".into(), role: Role::Member };
+        assert_eq!(events(&member, &HashMap::new()).unwrap_err().status, 403);
+        assert_eq!(usage(&member, &HashMap::new()).unwrap_err().status, 403);
+        for p in ["/cli/compute/usage", "/cli/compute/events", "/cli/compute/admin/approval-key", "/cli/ci/signers"] {
+            assert!(crate::session_token::is_agent_verb(p), "{p}: the cell socket admits it");
+        }
+    }
 
     #[test]
     fn needs_are_refused_with_a_code_never_dropped() {

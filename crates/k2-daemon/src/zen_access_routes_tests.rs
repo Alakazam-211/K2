@@ -149,7 +149,7 @@ fn with_the_switch_off_the_new_routes_are_unknown_and_the_old_paths_run() {
         assert!(!crate::zen_access_routes::route_live(p), "{p} has no live row while off");
         assert!(crate::routes::route_policy::live_row(p).is_none(), "{p}: no row while off");
     }
-    let (s, v) = access(crate::zen_access_routes::ACCESS_ROUTE, false, true, &Caller::Owner, &[("garden", &e.g1)], json!({}));
+    let (s, v) = access(crate::zen_access_routes::ACCESS_ROUTE, false, true, &Caller::Owner, &[("garden", e.g1.as_str())], json!({}));
     assert_eq!((s.as_str(), v["error"].as_str()), ("404 Not Found", Some("unknown zen route")), "{v}");
     // garden/new takes today's body only.
     let (s, v) = zen("/cli/zen/garden/new", true, &Caller::Owner, json!({"name": "X", "page": "schema = 1\n"}));
@@ -527,7 +527,7 @@ fn the_list_routes_answer_the_person_and_tell_an_agent_only_about_itself() {
     let e = env();
     let (s, v) = access(ACCESS_ROUTE, true, true, &Caller::Owner, &[], json!({"garden": e.g1, "agent": "w-ed", "allow": true}));
     assert_eq!((s.as_str(), v["listed"].as_bool(), v["changed"].as_bool()), ("200 OK", Some(true), Some(true)), "{v}");
-    let (s, v) = access(ACCESS_ROUTE, false, true, &Caller::Owner, &[("garden", &e.g1)], json!({}));
+    let (s, v) = access(ACCESS_ROUTE, false, true, &Caller::Owner, &[("garden", e.g1.as_str())], json!({}));
     assert_eq!(s, "200 OK", "{v}");
     assert_eq!(v["garden"], e.g1.as_str());
     assert_eq!(v["editors"][0]["agent"], "w-ed", "{v}");
@@ -535,9 +535,9 @@ fn the_list_routes_answer_the_person_and_tell_an_agent_only_about_itself() {
     assert_eq!(v["editors"][0]["addedBy"], "owner", "{v}");
     assert_eq!(v["sees"], "everything");
     // An agent learns only whether it is listed.
-    let (_, v) = access(ACCESS_ROUTE, false, false, &agent("w-other"), &[("garden", &e.g1)], json!({}));
+    let (_, v) = access(ACCESS_ROUTE, false, false, &agent("w-other"), &[("garden", e.g1.as_str())], json!({}));
     assert_eq!((v["listed"].as_bool(), v.get("editors").is_none()), (Some(false), true), "{v}");
-    let (_, v) = access(ACCESS_ROUTE, false, false, &agent("w-ed"), &[("garden", &e.g1)], json!({}));
+    let (_, v) = access(ACCESS_ROUTE, false, false, &agent("w-ed"), &[("garden", e.g1.as_str())], json!({}));
     assert_eq!(v["listed"], true, "{v}");
     // An agent can't change the list.
     let (s, v) = access(ACCESS_ROUTE, true, false, &agent("w-ed"), &[], json!({"garden": e.g1, "agent": "w-other", "allow": true}));
@@ -606,9 +606,12 @@ fn history_pages_filters_and_answers_only_the_person() {
     assert_eq!(merged, vec![("snapshot", "widget_changed")], "{w}");
     assert!(witems.iter().all(|i| i["widget"] == "board"), "{w}");
     assert_eq!(w["unsigned"], json!([]), "signed by the person: {w}");
-    // Agents can't read History; a bad kind is 400.
+    // 0.47.1 (C-297): an agent on the Garden's list reads its History and
+    // its placed widget's; one off the list still can't. A bad kind is 400.
     for p in [GARDEN_HISTORY_ROUTE, WIDGET_HISTORY_ROUTE] {
         let (s, v) = access(p, false, false, &agent("w-ed"), &[("garden", &e.g1), ("widget", "board")], json!({}));
+        assert_eq!(s, "200 OK", "a listed agent reads {p}: {v}");
+        let (s, v) = access(p, false, false, &agent("w-other"), &[("garden", &e.g1), ("widget", "board")], json!({}));
         assert_eq!((s.as_str(), v["error"].as_str()), ("403 Forbidden", Some("owner_only")), "{p}: {v}");
     }
     let (s, _) = access(GARDEN_HISTORY_ROUTE, false, true, &Caller::Owner, &[("garden", &e.g1), ("kind", "nope")], json!({}));
@@ -619,10 +622,10 @@ fn history_pages_filters_and_answers_only_the_person() {
 fn history_lists_unsigned_versions_for_the_modals() {
     use crate::zen_access_routes::GARDEN_HISTORY_ROUTE;
     let e = env();
-    let (_, v) = access(GARDEN_HISTORY_ROUTE, false, true, &Caller::Owner, &[("garden", &e.g1)], json!({}));
+    let (_, v) = access(GARDEN_HISTORY_ROUTE, false, true, &Caller::Owner, &[("garden", e.g1.as_str())], json!({}));
     assert_eq!(v["unsigned"][0]["widget"], "board", "the hello starter is unsigned: {v}");
     zen("/cli/zen/widget/sign", true, &Caller::Owner, json!({"widget": "board"}));
-    let (_, v) = access(GARDEN_HISTORY_ROUTE, false, true, &Caller::Owner, &[("garden", &e.g1)], json!({}));
+    let (_, v) = access(GARDEN_HISTORY_ROUTE, false, true, &Caller::Owner, &[("garden", e.g1.as_str())], json!({}));
     assert_eq!(v["unsigned"], json!([]), "{v}");
 }
 
@@ -985,4 +988,60 @@ fn a_passport_reads_only_the_widgets_its_lists_let_it_write() {
     assert!(names(&v).contains(&"board".to_string()), "a listed agent sees board: {v}");
     let (_, v) = read("/cli/zen/widgets", &Caller::Owner, &[]);
     assert!(names(&v).contains(&"board".to_string()), "the owner's list is whole: {v}");
+}
+
+/// 0.47.1 (C-47, C-301, C-302, C-305, C-306, C-307): an agent's Zen reads
+/// and plain writes. A read that names a Garden takes its list; the sync
+/// state, news, templates and reload are open to any live agent; pausing a
+/// runaway widget only tightens; a new theme needs a place on a list;
+/// inspect stays in the agent's own folder; setup stays the person's.
+#[test]
+fn agent_zen_reads_and_plain_writes_take_the_lists() {
+    let e = env();
+    list(&e.g1, "w-ed");
+    let call = |path: &str, caller: &Caller, q: &[(&str, &str)], body: J| {
+        let p: HashMap<String, String> = q.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
+        let raw = if body.is_null() { Vec::new() } else { body.to_string().into_bytes() };
+        let r = crate::zen_routes::handle(path, false, caller, "test", &p, &raw);
+        let v: J = serde_json::from_str(&r.body).unwrap_or_else(|err| panic!("{path}: not JSON ({err}): {}", r.body));
+        (r.status.to_string(), v)
+    };
+    let (ed, other, third) = (agent("w-ed"), agent("w-other"), agent("w-third"));
+    for path in ["/cli/zen/get", "/cli/zen/history"] {
+        let (s, v) = call(path, &ed, &[("garden", e.g1.as_str())], J::Null);
+        assert_eq!(s, "200 OK", "a listed agent reads {path}: {v}");
+        let (s, v) = call(path, &other, &[("garden", e.g1.as_str())], J::Null);
+        assert_eq!((s.as_str(), v["error"].as_str()), ("403 Forbidden", Some("garden_access_needed")), "{path}: {v}");
+    }
+    let (s, v) = call("/cli/zen/widget/bundle", &other, &[("widget", "board")], J::Null);
+    assert_eq!((s.as_str(), v["error"].as_str()), ("403 Forbidden", Some("garden_access_needed")), "an unlisted agent's bundle: {v}");
+    for path in ["/cli/zen/sync", "/cli/zen/news", "/cli/zen/templates"] {
+        let (s, v) = call(path, &third, &[], J::Null);
+        assert_eq!(s, "200 OK", "{path}: {v}");
+    }
+    let (s, v) = call("/cli/zen/reload", &third, &[], json!({}));
+    assert_eq!(s, "200 OK", "reload: {v}");
+    let (s, v) = call("/cli/zen/widget/pause", &third, &[], json!({"garden": e.g1, "placement": "b1", "reason": "runaway"}));
+    assert_eq!(s, "200 OK", "a pause only tightens: {v}");
+    let (s, v) = call("/cli/zen/widget/resume", &third, &[], json!({"garden": e.g1, "placement": "b1"}));
+    assert_eq!(s, "403 Forbidden", "resume stays the person's: {v}");
+    let (s, v) = call("/cli/zen/theme/new", &ed, &[], json!({"name": "agentmade"}));
+    assert_eq!(s, "200 OK", "a listed agent makes a theme: {v}");
+    let (s, v) = call("/cli/zen/theme/new", &third, &[], json!({"name": "nolist"}));
+    assert_eq!((s.as_str(), v["error"].as_str()), ("403 Forbidden", Some("garden_access_needed")), "{v}");
+    let own_dir = e._home.path().join("ga-third");
+    let (_, v) = call("/cli/zen/inspect", &third, &[("path", &*own_dir.to_string_lossy())], J::Null);
+    assert_ne!(v["error"].as_str(), Some("owner_only"), "its own folder passes the gate: {v}");
+    let (s, v) = call("/cli/zen/inspect", &third, &[("path", &*e.f.root().to_string_lossy())], J::Null);
+    assert_eq!((s.as_str(), v["error"].as_str()), ("403 Forbidden", Some("owner_only")), "another folder: {v}");
+    let (s, v) = call("/cli/zen/setup", &third, &[], json!({}));
+    assert_eq!((s.as_str(), v["error"].as_str()), ("403 Forbidden", Some("zen_local_only")), "setup seeds every workspace: {v}");
+    // C-216: a widget's deploy history follows the same lists.
+    assert!(crate::zen_access_routes::agent_reads_widget("board", "w-ed"), "listed on the Garden that places it");
+    assert!(!crate::zen_access_routes::agent_reads_widget("board", "w-other"), "not listed");
+    assert!(crate::zen_access_routes::agent_reads_widget("placed-nowhere", "w-other"), "a draft placed nowhere is open");
+    // A passport whose session is gone reads nothing new.
+    let gone = Caller::Agent(AgentCaller { project_id: "w-ed".into(), map_key: None, args: vec![], sandboxed: false });
+    let (s, _) = call("/cli/zen/sync", &gone, &[], J::Null);
+    assert_eq!(s, "403 Forbidden");
 }

@@ -267,8 +267,11 @@ impl Fetcher for Fake {
 #[test]
 fn check_maps_what_the_internet_answers() {
     let f = fx("ochk");
-    let (st, v) = post(CHECK, &agent(&f.ws), json!({"app": f.app}));
-    assert_eq!((st, code(&v)), (403, "owner_only"), "{v}");
+    // 0.47.1 (C-200): the App's own agent is past the caller check.
+    set_fetcher_for_tests(Some(Box::new(Fake)));
+    let (_, v) = post(CHECK, &agent(&f.ws), json!({"app": f.app}));
+    set_fetcher_for_tests(None);
+    assert_ne!(v["error"]["code"].as_str(), Some("owner_only"), "{v}");
     let vault = crate::vault::ensure_test_vault();
     let mut b = set_body(&f);
     b["confirmToken"] = json!(vault.confirm.mint(super::super::CONFIRM_ACTION, Some(&f.app), "owner", "local-auth"));
@@ -348,13 +351,16 @@ fn shell_tab_pairing_log_is_refused() {
     assert_eq!(st, 200, "an Admin's login: {v}");
 }
 
-/// The link check fetches over the internet: the owner in person only (the
-/// owner's own run is `check_maps_what_the_internet_answers`).
+/// The link check is a read-only diagnostic (0.47.1, C-200): the App's own
+/// shell tab (its agent) runs it; another workspace never finds the App.
 #[test]
-fn shell_tab_pairing_check_is_refused() {
+fn shell_tab_pairing_check_is_the_apps_own() {
     let f = fx("shpc");
     switches(&f.ws, true, true);
-    let (st, v) = post(CHECK, &shell(&f.ws), json!({"app": f.app}));
-    assert_eq!((st, code(&v)), (403, "owner_only"), "{v}");
-    says_ask_a_person(&v);
+    set_fetcher_for_tests(Some(Box::new(Fake)));
+    let (_, v) = post(CHECK, &shell(&f.ws), json!({"app": f.app}));
+    let (st, other) = post(CHECK, &Who::Agent { project_id: "ws-someone-else".into(), session_id: "s".into() }, json!({"app": f.app}));
+    set_fetcher_for_tests(None);
+    assert_ne!(v["error"]["code"].as_str(), Some("owner_only"), "{v}");
+    assert_eq!(st, 404, "another workspace's agent: {other}");
 }

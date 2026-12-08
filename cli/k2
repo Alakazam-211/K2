@@ -22015,8 +22015,8 @@ connections reach it raw) can't have them: refused with needs_k2_front.
 
 Who: every form needs the owner, an Admin, or the App's own agent with the
 workspace's "Build and run Apps" switch (Settings → Workspaces / Agents → <agent> →
-Permissions → Apps); check is the
-owner's. Every change is recorded in the App's deploy audit. Exit codes: 0
+Permissions → Apps); check, a read, is the
+owner's or the App's own agent's. Every change is recorded in the App's deploy audit. Exit codes: 0
 ok, 2 bad usage, 3 refused (JSON with a code on stderr); check exits 1 when a
 host serves a different file.
 EOF
@@ -22305,8 +22305,9 @@ front it to the label yourself. In your app, list each host exactly
 those hosts: list the App's other universal-link paths with --link-path.
 
 Who: status and off: an Admin or the App's own agent ("Build and run Apps");
-log: the App's agent only when it may manage the App's users; setup and
-check: the owner in person (an agent asks with a permission card).
+log: the App's agent only when it may manage the App's users; check (a
+read): the owner or the App's own agent; setup: the owner in person (an
+agent asks with a permission card).
 
 The web App calls pairing.start / pairing.status; the phone (or desktop) app
 calls pairing.check, then pairing.redeem: k2 study app-pairing for the whole
@@ -22614,7 +22615,8 @@ agent and other Apps can use the keys, never read them.
                                        environment, last seen. Never a token.
   k2 app push devices rm <app> <apd_…> Remove one.
 
-Who: status and log: an Admin or the App's own agent. send, test and
+Who: status and log: an Admin or the App's own agent; check: the owner or
+the App's own agent (a read). send, test and
 agent replies: an Admin or the App's agent with "…and manage them end to end".
 Keys: the owner in person only; an agent asks with a permission card.
 
@@ -115780,7 +115782,7 @@ USAGE
   k2 zen news [--json]
   k2 zen news seen [<id>... | --all] [--json]
   k2 zen links [<garden>] [--json]          sites a Garden opens without asking (k2.open)
-  k2 zen links forget <garden> <site>       the person only: ask again next time
+  k2 zen links forget <garden> <site>       drop a site: the person is asked again
   k2 zen agents-order [<garden>] [--json]
   k2 zen guide [<topic>] [--json]
   k2 zen data <list|show|grant|revoke|admin|unadmin|delete|move|export|import> …

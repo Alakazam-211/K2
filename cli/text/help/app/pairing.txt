@@ -44,8 +44,9 @@ front it to the label yourself. In your app, list each host exactly
 those hosts: list the App's other universal-link paths with --link-path.
 
 Who: status and off: an Admin or the App's own agent ("Build and run Apps");
-log: the App's agent only when it may manage the App's users; setup and
-check: the owner in person (an agent asks with a permission card).
+log: the App's agent only when it may manage the App's users; check (a
+read): the owner or the App's own agent; setup: the owner in person (an
+agent asks with a permission card).
 
 The web App calls pairing.start / pairing.status; the phone (or desktop) app
 calls pairing.check, then pairing.redeem: k2 study app-pairing for the whole

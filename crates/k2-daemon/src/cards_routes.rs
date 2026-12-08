@@ -9,7 +9,12 @@
 //! | `/cli/cards/agents[?workspace=]` | GET | same: each agent's two card switches |
 //! | `/cli/cards/pending` | GET | an App user's own pass (`thread:read`), the owner token, Owner/Admin login: the general cards waiting on this caller (`cards.pending`, §10.2) |
 //!
-//! Agents, shell tabs, Members, App passes are refused `cards_people_only`
+//! 0.47.1 (C-155): an agent or a shell tab reads its own workspace's
+//! answers and switches (the workspace is its own; naming another is
+//! `own_workspace_only`) and checks the record; its pending list stays
+//! people's.
+//!
+//! Members and App passes are refused `cards_people_only`
 //! (K5's in-daemon collectors call `k2_core::card_answers` directly).
 
 use std::collections::HashMap;
@@ -30,6 +35,9 @@ pub(crate) const AGENTS: &str = "/cli/cards/agents";
 pub(crate) const PENDING: &str = "/cli/cards/pending";
 
 pub(crate) const ROUTES: &[&str] = &[ANSWERS, VERIFY, AGENTS, PENDING];
+/// 0.47.1 (C-155): the reads an agent makes for its own workspace, on the
+/// cell socket too (`k2 permission answers` asks the socket first).
+pub(crate) const AGENT_ROUTES: &[&str] = &[ANSWERS, VERIFY, AGENTS];
 
 /// `cards.pending` (§10.2): the general cards waiting on this caller,
 /// across the rooms it may read, as `{cards:[{addr, id, cardKind,
@@ -118,7 +126,11 @@ pub(crate) fn handle(path: &str, who: &Who, is_post: bool, params: &HashMap<Stri
     if path == PENDING {
         return pending(who, None);
     }
-    if !may_read(who) {
+    // 0.47.1 (C-155): an agent (or its shell tab) reads its own workspace's
+    // rows and switches: the workspace is its own, and naming another is
+    // refused, never retargeted.
+    let own = who.passport().map(|(ws, _)| ws.to_string());
+    if own.is_none() && !may_read(who) {
         return err(
             403,
             CODE_PEOPLE_ONLY,
@@ -126,7 +138,16 @@ pub(crate) fn handle(path: &str, who: &Who, is_post: bool, params: &HashMap<Stri
         );
     }
     let num = |k: &str| params.get(k).and_then(|v| v.parse::<i64>().ok());
-    let text = |k: &str| params.get(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let asked = |k: &str| params.get(k).map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    if let (Some(ws), Some(w)) = (own.as_deref(), asked("workspace")) {
+        if crate::permission::routes::workspace_id_of(&w).unwrap_or(w) != ws {
+            return err(403, "own_workspace_only", "an agent reads its own workspace's card answers; a person reads any");
+        }
+    }
+    let text = |k: &str| match (k, own.as_ref()) {
+        ("workspace", Some(ws)) => Some(ws.clone()),
+        _ => asked(k),
+    };
     let Some(db) = k2_core::db::try_shared() else {
         return CliResponse::internal_error("the database isn't open");
     };

@@ -758,10 +758,12 @@ async fn s9_widget_history_through_the_app_history_route() {
     assert_eq!(events, vec!["last_good", "created"]);
     assert_eq!(rows[0]["subjectKind"], "garden_widget");
     assert_eq!(rows[0]["payload"]["hash"], "h-s9");
-    // Gardens are the desktop owner's: an agent can't read widget history.
+    // 0.47.1 (C-216): an agent that may edit the widget reads its history;
+    // this one is placed in no Garden, so any local agent may.
     let ws = seed_ws(&env, "s9ws");
     let r = get(d.port, "/cli/app/history", &passport(&ws), "widget=s9-arcade").await;
-    assert_eq!(r.code(), "owner_only");
+    assert_eq!(r.status, 200, "{}", r.body);
+    assert_eq!(r.json()["audit"].as_array().map(Vec::len), Some(2), "{}", r.body);
     // The shared chain still verifies with widget rows in it.
     let db = k2_core::db::shared();
     let conn = db.lock();

@@ -335,7 +335,9 @@ fn credentials_remove(who: &Who, body: &[u8]) -> R<J> {
 fn check(who: &Who, body: &[u8]) -> R<J> {
     let v = json_body(body)?;
     let t = push_target(who, s(&v, "app"))?;
-    if !owner_in_person(who) {
+    // 0.47.1 (C-200): a read-only check; the App's own agent runs it too
+    // (`push_target` keeps a passport to its own workspace's Apps).
+    if !owner_in_person(who) && who.passport().is_none() {
         return Err(no("owner_only", 403, for_caller(who, concat!("checking an App's push keys calls Apple and Google: the owner runs ", cli_name!(), " app push check"))));
     }
     if crate::push_routes::airgap_blocks() {

@@ -655,6 +655,93 @@ pub(crate) fn widget_read_gate(f: &ZenFiles, widget: &str, caller: &Caller, path
     widget_write(f, widget, caller, path, ingress)
 }
 
+/// 0.47.1 (C-302, C-307): a passport's read that names a Garden (`garden`,
+/// or a `file` that is a Garden's page) or a widget takes that Garden's or
+/// widget's list, as its writes do (with Garden access on). `inspect` is
+/// kept to the passport's own workspace folder either way.
+pub(crate) fn read_gate(path: &str, params: &HashMap<String, String>, caller: &Caller, ingress: &str) -> Option<CliResponse> {
+    if path == "/cli/zen/inspect" {
+        return inspect_jail(params, caller);
+    }
+    if !ga::enabled() || !matches!(path, "/cli/zen/get" | "/cli/zen/history" | "/cli/zen/widget/bundle") {
+        return None;
+    }
+    let f = files();
+    if let Some(w) = param(params, "widget") {
+        if let Some(r) = widget_read_gate(&f, w, caller, path, ingress) {
+            return Some(r);
+        }
+    }
+    let sel = param(params, "garden").map(str::to_string).or_else(|| garden_of_file(param(params, "file")));
+    let (id, name) = garden_of(&f, sel.as_deref()?)?;
+    match garden_access_may(caller, &id) {
+        May::Edit => None,
+        May::Ask => Some(access_needed(caller, &id, &name, path, ingress)),
+        May::Refused(code) => Some(passport_refusal(code)),
+    }
+}
+
+/// 0.47.1: `zen_routes::PASSPORT_PLAIN_WRITES` with Garden access on: a
+/// live session; a new theme also needs a place on at least one Garden's
+/// list (the computer-wide look, as `theme set` with no Garden).
+pub(crate) fn plain_write_gate(path: &str, caller: &Caller, ingress: &str) -> Option<CliResponse> {
+    if let Err(code) = passport_workspace(caller) {
+        return Some(passport_refusal(code));
+    }
+    if path == "/cli/zen/theme/new" {
+        return look_write(caller, path, ingress);
+    }
+    None
+}
+
+/// `inspect` for a passport: the bundle or folder must be inside its own
+/// workspace's folder (a person inspects any path on the computer).
+fn inspect_jail(params: &HashMap<String, String>, caller: &Caller) -> Option<CliResponse> {
+    let refused = || {
+        Some(crate::zen_routes::error_response(ZenError::OwnerOnly(
+            "An agent inspects a bundle inside its own workspace's folder; a person inspects any.".into(),
+        )))
+    };
+    let Ok((ws, _)) = passport_workspace(caller) else { return refused() };
+    let Some(root) = crate::workspace_msg::resolve_workspace(&ws) else { return refused() };
+    // No path: the handler's own 400.
+    let target = param(params, "path")?;
+    match (std::fs::canonicalize(target), std::fs::canonicalize(&root)) {
+        (Ok(t), Ok(r)) if t.starts_with(&r) => None,
+        _ => refused(),
+    }
+}
+
+/// 0.47.1 (C-216): may workspace `project_id`'s agent read widget
+/// `widget`'s records? With Garden access on, when it is on the list of
+/// every Garden that places it (a draft placed nowhere is open); off, any
+/// local agent edits widgets, so yes.
+pub(crate) fn agent_reads_widget(widget: &str, project_id: &str) -> bool {
+    if !ga::enabled() {
+        return true;
+    }
+    let f = files();
+    placing_gardens(&f, widget.trim()).iter().all(|(id, _)| is_listed(id, project_id))
+}
+
+/// 0.47.1 (C-297): the History a listed passport reads: a Garden's
+/// (`garden=`) when it is on that Garden's list, a widget's (`widget=`)
+/// when it is on the list of every Garden that places it.
+fn passport_history_ok(path: &str, params: &HashMap<String, String>, caller: &Caller) -> bool {
+    if !crate::zen_routes::is_local_passport(caller) {
+        return false;
+    }
+    let f = files();
+    match path {
+        GARDEN_HISTORY_ROUTE => param(params, "garden")
+            .and_then(|sel| garden_of(&f, sel))
+            .is_some_and(|(id, _)| garden_access_may(caller, &id) == May::Edit),
+        WIDGET_HISTORY_ROUTE => param(params, "widget")
+            .is_some_and(|w| placing_gardens(&f, w).iter().all(|(id, _)| garden_access_may(caller, id) == May::Edit)),
+        _ => false,
+    }
+}
+
 /// D1: the widget list a passport reads keeps only the widgets it may
 /// read ([`widget_read_gate`]'s rule).
 pub(crate) fn narrow_widgets(f: &ZenFiles, v: &mut J, caller: &Caller) {
@@ -1962,8 +2049,8 @@ pub fn handle(
         }
         (ASK_ROUTE, true) => ask_post(caller, body),
         (ASK_ROUTE, false) => refuse("405 Method Not Allowed", "method_not_allowed", "garden/access/ask is a POST"),
-        (GARDEN_HISTORY_ROUTE | WIDGET_HISTORY_ROUTE, _) if !person(owner, caller) => crate::zen_routes::error_response(
-            ZenError::OwnerOnly("Only the person reads a Garden's History (Settings → Gardens → History).".into()),
+        (GARDEN_HISTORY_ROUTE | WIDGET_HISTORY_ROUTE, _) if !person(owner, caller) && !passport_history_ok(path, params, caller) => crate::zen_routes::error_response(
+            ZenError::OwnerOnly("A Garden's History is read by the person (Settings → Gardens → History) and by an agent on that Garden's list.".into()),
         ),
         (GARDEN_HISTORY_ROUTE, _) => garden_history(params),
         (WIDGET_HISTORY_ROUTE, _) => widget_history(params),

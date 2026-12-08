@@ -879,6 +879,14 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // 0.47.1 (C-31): `k2 workspace list` asks the socket first; the
         // cell serves its own and its connected workspaces (`agent_allow`).
         "/cli/projects/list",
+        // 0.47.1 (C-353): `k2 agent whois` asks the socket first; its own
+        // workspace's processes only (`agent_allow`).
+        "/cli/agent-whois",
+        // 0.47.1 (C-155): its own workspace's card answers and switches
+        // (`cards_routes` keeps it there); `pending` stays people's.
+        "/cli/cards/answers",
+        "/cli/cards/answers/verify",
+        "/cli/cards/agents",
         // Agent hire (0.45.6): `k2 agent hire <dir>` in a cell sends the
         // passport (the handler refuses a DB-access raise, HT14); `k2 agent
         // team` reads its own workspace's links; `k2 msg who` checks the
@@ -1161,8 +1169,15 @@ pub(crate) fn on_agent_allow_list(path: &str) -> bool {
         // Node admin (prd-k2-node-admin-v1 §13.1): propose / list own /
         // withdraw own, policy show/set (widening becomes a held request),
         // health, update/rollback. The handler needs the Agent switch
-        // "Allow this agent to operate compute nodes". approve, deny,
-        // alerts and approval-key are NOT here: owner/admin humans only.
+        // "Allow this agent to operate compute nodes". approve, deny and
+        // alerts are NOT here: owner/admin humans only. 0.47.1 (C-194,
+        // C-177): the approval key's public half, the nodes' relay bytes,
+        // its own workspace's events and the trusted signers are reads
+        // (`k2 compute` asks the socket first).
+        "/cli/compute/admin/approval-key",
+        "/cli/compute/usage",
+        "/cli/compute/events",
+        "/cli/ci/signers",
         "/cli/compute/admin/propose",
         "/cli/compute/admin/requests",
         "/cli/compute/admin/withdraw",

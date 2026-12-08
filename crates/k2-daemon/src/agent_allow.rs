@@ -20,7 +20,8 @@
 //!   route's method; never through the tunnel. Every other credential meets
 //!   the route's own arm, unchanged.
 //! - The cell socket: only the routes marked `cell` (`k2 workspace list`
-//!   asks the socket first), which are agent verbs for that reason.
+//!   and `k2 agent whois` ask the socket first), which are agent verbs for
+//!   that reason.
 //!
 //! The workspace is the passport's, never the request's: a `project`,
 //! `project_path`, `project_id`, `workspace`, `workspace_id` or
@@ -78,8 +79,9 @@ const fn post(path: &'static str, row: &'static str) -> Route {
 
 /// Every route this module admits a passport on, sorted by path.
 pub(crate) const ROUTES: &[Route] = &[
-    // `k2 agent whois <pid>`: its own workspace's processes only.
-    get("/cli/agent-whois", View::OwnProcess, "C-353"),
+    // `k2 agent whois <pid>`: its own workspace's processes only (the CLI
+    // asks the cell socket first).
+    Route { path: "/cli/agent-whois", post: false, view: View::OwnProcess, cell: true, row: "C-353" },
     // `k2 api-key list`: names, scopes and ceilings, never a secret.
     get("/cli/api-keys/hire-ceiling-options", View::Shared, "C-98"),
     get("/cli/api-keys/list", View::Shared, "C-98"),
@@ -93,6 +95,11 @@ pub(crate) const ROUTES: &[Route] = &[
     get("/cli/daemon/handoff/status", View::Shared, "C-107"),
     get("/cli/daemon/update/latest", View::Shared, "C-107"),
     get("/cli/daemon/update/status", View::Shared, "C-107"),
+    // `k2 db doctor`: the database server's checks, read only.
+    post("/cli/db/doctor", "C-112"),
+    // `k2 domain refresh`: re-check an attached domain's DNS and
+    // certificate (attaching and removing stay the owner's and Admins').
+    post("/cli/domains/refresh", "C-114"),
     // This server's public key (the outbox is every workspace's traffic: not here).
     get("/cli/federation/pubkey", View::Shared, "C-106"),
     get("/cli/hooks/status", View::Shared, "C-135"),
@@ -105,6 +112,12 @@ pub(crate) const ROUTES: &[Route] = &[
     get("/cli/presence/summary", View::Shared, "C-122"),
     // `k2 workspace list`: its own and its connected workspaces.
     Route { path: "/cli/projects/list", post: false, view: View::Reachable, cell: true, row: "C-31" },
+    // The phones that get push, the E2E switch and the attempt log: no
+    // vendor token, key, title or content in any of them (setting the
+    // switch and removing a phone stay the owner's and Admins').
+    get("/cli/push/devices", View::Shared, "C-119"),
+    get("/cli/push/e2e", View::Shared, "C-119"),
+    get("/cli/push/log", View::Shared, "C-119"),
     // Whether remote sessions are on, and the grants (never a token or hash).
     get("/cli/remote-session/grants", View::Shared, "C-104"),
     get("/cli/remote-session/status", View::Shared, "C-104"),
@@ -279,11 +292,15 @@ fn answer(route: &Route, params: &HashMap<String, String>, principal: &HookPrinc
         "/cli/daemon/handoff/status" => CliResponse::ok_json(crate::handoff_setup::status_json().to_string()),
         "/cli/daemon/update/latest" => crate::update_routes::handle_latest_known(),
         "/cli/daemon/update/status" => crate::update_routes::handle_status(params.get("job_id").map(String::as_str).unwrap_or("")),
+        "/cli/db/doctor" => crate::sql::routes::handle_doctor_run(b""),
+        "/cli/domains/refresh" => crate::domains::routes::handle_refresh(params),
         "/cli/federation/pubkey" => crate::federation_routes::handle_pubkey(),
         "/cli/k5-handover/status" => crate::k5_handover::arm::route(crate::k5_handover::arm::STATUS_ROUTE, false, b""),
         "/cli/power/status" => crate::power::keep_awake::handle_status(crate::power::HelperCaller { local: false, admin: false }),
         "/cli/presence/roster" => crate::presence::handle_roster(),
         "/cli/presence/summary" => crate::presence::handle_summary(false, None),
+        "/cli/push/devices" | "/cli/push/e2e" => crate::push_routes::handle_owner_get(route.path, true),
+        "/cli/push/log" => crate::push_routes::handle_log_get(params, true),
         "/cli/remote-session/grants" => crate::remote_session_routes::handle_grants_list(),
         "/cli/remote-session/status" => crate::remote_session_routes::handle_status(),
         "/cli/tunnel/account-db" => CliResponse::ok_json(k2_core::connect_db::view(flag("check")).to_string()),

@@ -863,9 +863,10 @@ fn withdraw(who: &Who, body: &[u8]) -> R<Value> {
 }
 
 fn approval_key(who: &Who) -> R<Value> {
-    crate::compute_routes::need_admin(who)?;
-    if who.passport().is_some() {
-        return Err(owner_only());
+    // 0.47.1 (C-194): the approval key's public half and fingerprint; an
+    // agent reads it too (approving stays the owner's and Admins').
+    if who.passport().is_none() {
+        crate::compute_routes::need_admin(who)?;
     }
     let pk = approval_public_key()?;
     let k = wire::ApprovalKey(pk);

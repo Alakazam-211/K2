@@ -74,9 +74,24 @@ fn the_record_is_read_by_people_at_admin_only_and_never_written_here() {
     let (st, v) = call(VERIFY, &owner, false, &[]);
     assert_eq!((st, v["kind"].as_str(), v["total"].as_u64()), (200, Some("ok"), Some(4)), "{v}");
 
+    // 0.47.1 (C-155): an agent reads its own workspace's answers only;
+    // naming another workspace is refused. Its pending list stays people's.
+    for who in [Who::Agent { project_id: "ws-a".into(), session_id: "s".into() }, Who::Shell { project_id: "ws-a".into(), session_id: "s".into() }] {
+        let (st, v) = call(ANSWERS, &who, false, &[]);
+        assert_eq!(st, 200, "{who:?}: {v}");
+        let rows = v["rows"].as_array().expect("rows");
+        assert_eq!(rows.len(), 3, "its own three, never ws-b's: {v}");
+        assert!(rows.iter().all(|r| r["asked_by_workspace_id"] == "ws-a"), "{v}");
+        let (st, v) = call(ANSWERS, &who, false, &[("workspace", "ws-b")]);
+        assert_eq!((st, v["error"]["code"].as_str()), (403, Some("own_workspace_only")), "{v}");
+        let (st, v) = call(AGENTS, &who, false, &[("workspace", "ws-b")]);
+        assert_eq!(st, 403, "{v}");
+        let (st, v) = call(VERIFY, &who, false, &[]);
+        assert_eq!(st, 200, "{v}");
+        let (st, v) = call(PENDING, &who, false, &[]);
+        assert_eq!((st, v["error"]["code"].as_str()), (403, Some(CODE_PEOPLE_ONLY)), "{v}");
+    }
     for who in [
-        Who::Agent { project_id: "ws-a".into(), session_id: "s".into() },
-        Who::Shell { project_id: "ws-a".into(), session_id: "s".into() },
         Who::Login { username: "m".into(), role: Role::Member },
         Who::Wrong,
         Who::Invalid,

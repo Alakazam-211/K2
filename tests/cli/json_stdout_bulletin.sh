@@ -41,11 +41,11 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlsplit
 KEY_FILE = os.environ["KEY_FILE"]
 BULLETIN = lambda: {"day": "2026-12-07", "unread": True, "key": open(KEY_FILE).read().strip()}
-NODE = {"name": "k2n7-vin", "os": "linux", "arch": "x86_64", "online": True, "state": "active",
+NODE = {"name": "node-a", "os": "linux", "arch": "x86_64", "online": True, "state": "active",
         "offer": {}, "grant": {}, "host": {"distro": "ubuntu"}}
 ANSWERS = {
     "/cli/compute/nodes": lambda: {"nodes": [NODE], "allowNodes": [], "ticketSupported": False, "waitingCodes": []},
-    "/cli/compute/nodes/info": lambda: dict(NODE, node="k2n7-vin"),
+    "/cli/compute/nodes/info": lambda: dict(NODE, node="node-a"),
     "/cli/compute/status": lambda: {"nodes": [NODE], "controller": {}, "jobs": []},
 }
 class H(BaseHTTPRequestHandler):
@@ -119,7 +119,7 @@ json_verb() {
 
 echo "== --json with an unread bulletin pending =="
 json_verb "compute nodes --json" compute nodes --json
-json_verb "compute info <node> --json" compute info k2n7-vin --json
+json_verb "compute info <node> --json" compute info node-a --json
 
 echo "== without --json the bulletin line is still stderr's (stdout is the table) =="
 printf 'cafe%04x\n' 999 >"$KEY_FILE"
@@ -127,7 +127,7 @@ set +e
 out="$(cd "$WORK" && env -i PATH="$PYDIR:/usr/bin:/bin" HOME="$WORK/home" TMPDIR="$WORK/tmp" "$K2_CLI" compute nodes 2>"$WORK/err" </dev/null)"
 rc=$?
 set -e
-[ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q "k2n7-vin" && ! printf '%s\n' "$out" | grep -q "bulletin" \
+[ "$rc" = 0 ] && printf '%s\n' "$out" | grep -q "node-a" && ! printf '%s\n' "$out" | grep -q "bulletin" \
     && ok "compute nodes: the table on stdout, no bulletin line in it" || bad "compute nodes (rc=$rc)" "$(printf %q "$out")"
 is_bulletin "$(cat "$WORK/err")" && ok "compute nodes: the bulletin line on stderr" || bad "compute nodes: stderr" "$(cat "$WORK/err")"
 

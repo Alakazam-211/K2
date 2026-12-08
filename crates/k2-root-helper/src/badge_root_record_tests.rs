@@ -12,7 +12,7 @@
 //! unload walk takes it off) and the never-refuse row goes red.
 
 use super::*;
-use k2_root_proto::agent_badge::asm::{Const, MapRef, JA, JEQ_K};
+use k2_root_proto::agent_badge::asm::{Const, MapRef, JEQ_K, JNE_K};
 use k2_root_proto::agent_badge::progs::{self, FLAG_RECORD, RECORD_SPLIT_COMMENT};
 
 const REC: u32 = FLAG_RECORD as u32;
@@ -113,8 +113,11 @@ fn badge_root_record_bite_a_record_split_that_falls_through_refuses() {
     let mut bitten = 0;
     for (i, c) in p.comments.iter().enumerate() {
         if c == RECORD_SPLIT_COMMENT {
+            // Inverted, not made a plain jump: the verifier refuses a
+            // program with unreachable instructions, and this way both
+            // paths stay reachable (a record scope now takes the refusal).
             assert_eq!(p.insns[i].code, JEQ_K);
-            p.insns[i].code = JA;
+            p.insns[i].code = JNE_K;
             bitten += 1;
         }
     }

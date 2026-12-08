@@ -177,6 +177,8 @@ fn badge_root_load_passes_and_unload_leaves_nothing() {
         let mut v = l.plan.values.clone();
         v.maps.insert(k2_root_proto::agent_badge::asm::MapRef::ScopeAgent, maps.scope_agent.as_raw_fd());
         v.maps.insert(k2_root_proto::agent_badge::asm::MapRef::NumTags, maps.num_tags.as_raw_fd());
+        // Protocol 26: k2b_dev counts its record rows in HEALTH too.
+        v.maps.insert(k2_root_proto::agent_badge::asm::MapRef::Health, maps.health.as_raw_fd());
         // Another scope level: other bytes, another tag, the same name.
         v.consts.insert(k2_root_proto::agent_badge::asm::Const::ScopeLevel, l.plan.scope_level + 1);
         let bytes = badge_sys::patched("k2b_dev", &v).unwrap();
@@ -707,10 +709,10 @@ fn badge_root_artifacts_verifier_logs() {
     let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
     std::fs::write(dir.join("kernel.txt"), &kernel).unwrap();
     let maps: Vec<OwnedFd> = vec![
-        badge_sys::map_create(1, 8, 4, 16, 1 << 7, "k2b_t_scope").unwrap(),
+        badge_sys::map_create(1, 8, k2_root_proto::agent_badge::progs::SCOPE_AGENT_VALUE_SIZE, 16, 1 << 7, "k2b_t_scope").unwrap(),
         badge_sys::map_create(2, 4, 4, plan.num_tags, 0, "k2b_t_tags").unwrap(),
         badge_sys::map_create(1, 16, 4, 16, 1 << 7, "k2b_t_allow").unwrap(),
-        badge_sys::map_create(2, 4, 24, 1, 0, "k2b_t_health").unwrap(),
+        badge_sys::map_create(2, 4, k2_root_proto::agent_badge::progs::HEALTH_VALUE_SIZE, 1, 0, "k2b_t_health").unwrap(),
     ];
     let mut values = plan.values.clone();
     for (m, fd) in k2_root_proto::agent_badge::asm::MapRef::ALL.iter().zip(&maps) {

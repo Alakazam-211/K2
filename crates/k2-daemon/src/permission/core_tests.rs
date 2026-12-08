@@ -1019,7 +1019,7 @@ fn every_form_first_refusal_has_its_form_on_the_card() {
     assert_eq!(declared, in_source, "a *_form_first refusal needs a `form` on its ActionSpec (and a form, its refusal)");
 
     let forms: Vec<(&str, &str)> = super::actions::all().iter().filter_map(|r| r.spec.form.map(|f| (r.spec.id, f.id))).collect();
-    assert_eq!(forms, vec![("compute.git-access-setup", "git-access-setup"), ("publish.pin", "publish-pin")]);
+    assert_eq!(forms, vec![("compute.git-access-setup", "git-access-setup"), ("publish.pin", "publish-pin"), ("workspace.api-key", "workspace-api-key")]);
 }
 
 // ── the card answer record (prd-permission-card-tiers-v1 §7, T-AUD-1) ──

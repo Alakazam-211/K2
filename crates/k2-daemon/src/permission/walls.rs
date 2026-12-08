@@ -2218,6 +2218,8 @@ mod tests {
             (403, "POST", "/cli/usage/antigravity/set", vec![], Some(json!({"limits":false})), json!({"error":"x","code":"owner_only"}), "usage.antigravity-limits"),
             // Agent Isolation M2 B4: an agent's own `k2 agent isolation layout on`.
             (403, "POST", "/cli/agent-isolation/layout", vec![], Some(json!({"mode":"on"})), json!({"error":{"code":"owner_only","hint":"x"}}), "agent.isolation-layout"),
+            // 0.47.1 N6: an agent's own `k5 agent isolation kernel on`.
+            (403, "POST", "/cli/agent-isolation/kernel", vec![], Some(json!({"mode":"on"})), json!({"error":{"code":"owner_only","hint":"x"}}), "agent.isolation-kernel"),
             // 0.46.16 Postal: off refuses an agent on every route; each
             // agent step answers with the card K2 put up (`asked: true`).
             (403, "GET", "/cli/postal/status", vec![], None, json!({"ok":false,"state":"off","error":{"code":"postal_off","hint":"x"}}), "postal.enable"),
@@ -2246,7 +2248,9 @@ mod tests {
         for &a in V1_ACTIONS {
             // team.link names its own workspace in the body (own_ws): its
             // own test, `own_workspace_tests::team_link_teaches_only_for_its_own_workspace`.
-            if matches!(a, "apps.manage-full" | "apps.core" | "garden.keep-mine" | "garden.access-off" | "zen.sign-off" | "publish.pin" | "apps.user-grant-box" | "team.link") {
+            // agent.principal and workspace.api-key too (own_ws): their own
+            // tests, `owner_cards_tests`.
+            if matches!(a, "apps.manage-full" | "apps.core" | "garden.keep-mine" | "garden.access-off" | "zen.sign-off" | "publish.pin" | "apps.user-grant-box" | "team.link" | "agent.principal" | "workspace.api-key") {
                 continue;
             }
             assert!(asked.contains(&a), "{a}: no captured wall teaches it");

@@ -105,7 +105,7 @@ elif view == "log":
         at = datetime.datetime.fromtimestamp(at_ms / 1000).strftime("%Y-%m-%d %H:%M:%S")
         if src == 1:
             bits = ["reason=" + str(a.get("reason")), "device=" + str(a.get("device")), "platform=" + str(a.get("platform")),
-                    "login=" + str(a.get("login")), "session=" + str(a.get("session") or "-"), "token=" + str(a.get("token"))]
+                    "login=" + str(a.get("login")), "session=" + str(a.get("session") or "-"), "token=" + str(a.get("tokenFingerprint"))]
             if a.get("app"):
                 bits.append("app=" + str(a.get("app")))
             if a.get("detail"):

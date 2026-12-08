@@ -134,8 +134,10 @@ pub struct DeviceEvent {
     /// Companion login; the device sign-in or pass id for an App guest).
     /// `None` for the owner token and rows registered before 0.46.3.
     pub session: Option<String>,
-    /// [`crate::push_devices::token_fingerprint`] of the vendor token.
-    pub token: String,
+    /// [`crate::push_devices::token_fingerprint`] of the vendor token
+    /// (0.47.2: `tokenFingerprint` on the wire, as in the phone list; was
+    /// `token`, which read like the token itself).
+    pub token_fingerprint: String,
     /// The App id for an App's own phone app; `None` for K2 Companion.
     pub app: Option<String>,
     /// For `moved`: where it came from (`login=… session=…`). For
@@ -154,7 +156,7 @@ impl DeviceEvent {
             self.platform,
             self.login,
             self.session.as_deref().unwrap_or("-"),
-            self.token
+            self.token_fingerprint
         );
         if let Some(a) = &self.app {
             s.push_str(&format!(" app={a}"));
@@ -200,7 +202,7 @@ pub fn event(action: Action, reason: Reason, row: Row<'_>, detail: Option<String
         platform: row.platform.to_string(),
         login: row.login.to_string(),
         session: row.session.map(str::trim).filter(|s| !s.is_empty()).map(short_session),
-        token: crate::push_devices::token_fingerprint(row.token),
+        token_fingerprint: crate::push_devices::token_fingerprint(row.token),
         app: row.app.map(str::to_string),
         detail,
     }
@@ -271,13 +273,13 @@ mod tests {
         );
         assert_eq!(e.device, "abcdef01");
         assert_eq!(e.session.as_deref(), Some("cu_012345678"));
-        assert_eq!(e.token, crate::push_devices::token_fingerprint(token));
+        assert_eq!(e.token_fingerprint, crate::push_devices::token_fingerprint(token));
         let line = e.line();
         assert_eq!(
             line,
             format!(
                 "[push] device remove reason=vendor_dead device=abcdef01 platform=apns login=gina session=cu_012345678 token={}",
-                e.token
+                e.token_fingerprint
             )
         );
         assert!(!line.contains(&token[..12]), "no token slice in the line: {line}");

@@ -550,7 +550,7 @@ fn log(p: &mut Py, d: &Value) -> R<()> {
                 format!("platform={}", f("platform")?),
                 format!("login={}", f("login")?),
                 format!("session={}", st(&session)),
-                format!("token={}", f("token")?),
+                format!("token={}", f("tokenFingerprint")?),
             ];
             if py::truthy(&dget_v(&a, "app")?) {
                 bits.push(format!("app={}", f("app")?));

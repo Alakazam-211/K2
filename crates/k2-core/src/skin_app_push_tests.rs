@@ -470,7 +470,7 @@ fn every_app_device_change_logs_a_push_record_with_its_reason() {
     );
     assert!(mine.iter().all(|e| e.login == f.dana), "the guest's principal id");
     assert_eq!(mine[0].session.as_deref(), Some(device_log::short_session(&p1).as_str()));
-    assert_eq!(mine[0].token, crate::push_devices::token_fingerprint(APNS_A));
+    assert_eq!(mine[0].token_fingerprint, crate::push_devices::token_fingerprint(APNS_A));
     assert_eq!(mine[3].detail.as_deref(), Some(format!("from login={} session={}", f.dana, device_log::short_session(&p1)).as_str()));
     assert_eq!(mine[4].detail.as_deref(), Some("replaced_by=lg-2"));
     for e in &mine {

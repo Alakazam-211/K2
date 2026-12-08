@@ -1052,7 +1052,7 @@ mod tests {
         upsert_device_for_session(&id, "apns", &t2, "gina", None, Some(&sid)).expect("moved");
         assert_eq!(logged(&id), ["add register", "update refresh", "update token_rotated", "update moved"]);
         let recs = crate::push::device_log::recent(Some(&id));
-        assert_eq!(recs[0].token, token_fingerprint(&t1), "the fingerprint, never the token");
+        assert_eq!(recs[0].token_fingerprint, token_fingerprint(&t1), "the fingerprint, never the token");
         assert_eq!(recs[0].login, "owner");
         assert_eq!(recs[0].session, None);
         assert_eq!(recs[3].login, "gina");

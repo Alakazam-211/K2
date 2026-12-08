@@ -21,7 +21,7 @@ const VERB: &str = "push";
 
 const DEVICES: &str = r#"{"ok":true,"mode":"sealed-when-supported","relaySealed":true,"devices":[{"deviceId":"d1","platform":"ios","username":"ann","previews":true,"status":"ok","tokenFingerprint":"ab12","e2e":{"keyId":"k1","active":true,"enforce":true,"override":"sealed"}},{"deviceId":"d2","platform":"android","previews":false,"status":"","e2e":{}}]}"#;
 
-const LOG: &str = r#"{"ok":true,"attempts":[{"atMs":1763625600123,"device":"d1","kind":"msg","lane":"apns","bytes":120,"key":"k1","status":200,"path":"sealed","relay":"s1","vendor":"apple","ms":42},{"atMs":1763625500000,"device":"d2","kind":"msg","lane":"fcm","bytes":80,"status":null,"error":"timeout","path":"plain","relay":"s0","ms":30000}],"events":[{"atMs":1763625600123,"action":"add","reason":"login","device":"d1","platform":"ios","login":"ann","session":null,"token":"ab12","app":"crm","detail":"first"}]}"#;
+const LOG: &str = r#"{"ok":true,"attempts":[{"atMs":1763625600123,"device":"d1","kind":"msg","lane":"apns","bytes":120,"key":"k1","status":200,"path":"sealed","relay":"s1","vendor":"apple","ms":42},{"atMs":1763625500000,"device":"d2","kind":"msg","lane":"fcm","bytes":80,"status":null,"error":"timeout","path":"plain","relay":"s0","ms":30000}],"events":[{"atMs":1763625600123,"action":"add","reason":"login","device":"d1","platform":"ios","login":"ann","session":null,"tokenFingerprint":"ab12","app":"crm","detail":"first"}]}"#;
 
 fn with(env: Vec<(&'static str, String)>, c: Case) -> Case {
     Case { env, ..c }

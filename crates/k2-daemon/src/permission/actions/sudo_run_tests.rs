@@ -192,7 +192,10 @@ fn a_value_outside_printable_ascii_is_refused_at_the_ask_and_at_the_click() {
     let (s, v) = ask(&ws, ACTION, json!({ "argv": "ls", "cwd": "/srv/caf\u{e9}" }));
     assert_eq!(s, "400 Bad Request", "{v}");
     // A stored request from before the rule: refused at the click too.
-    for (argv, cwd) in [("tee /etc/\u{202e}fdsa", "/"), ("ls", "/srv/caf\u{e9}")] {
+    // (Quoted as argv_line writes it, so only the ASCII rule refuses it.)
+    let rlo = rootexec::argv_line(&["tee".to_string(), "/etc/\u{202e}fdsa".to_string()]);
+    assert!(rootexec::parse_argv_line(&rlo).is_some(), "{rlo}");
+    for (argv, cwd) in [(rlo.as_str(), "/"), ("ls", "/srv/caf\u{e9}")] {
         let mut params = serde_json::Map::new();
         params.insert("argv".into(), json!(argv));
         params.insert("cwd".into(), json!(cwd));

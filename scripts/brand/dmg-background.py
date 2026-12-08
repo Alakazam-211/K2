@@ -8,7 +8,9 @@ install". A brand with [look] icons gets its own made from it: the same
 dark canvas and arrow, the mark and both lines of text painted out (each
 row filled with a straight blend between the pixels either side, so the
 canvas's glow carries through), and the brand's own app icon
-(<icons>/icon.png) where K2's mark was. No words at all, so nothing names
+(<icons>/icon.png) where K2's mark was, with K2's own "by Alakazam Labs"
+wordmark put back under it, at the top (the owner, 12-07: the maker's logo; it
+names Alakazam Labs, never a product). No other words, so nothing names
 the wrong product. release.sh and scripts/lib/release-mac.sh take it
 through `brand-values.mjs dmg-background`; brand k2 keeps its own file,
 byte for byte.
@@ -40,6 +42,9 @@ TEXT = (176, 352, 484, 382)
 # Where the brand's icon goes: K2's mark's own square.
 ICON_AT = (295, 18)
 ICON_PX = 70
+# K2's "by Alakazam Labs" wordmark under its mark (inside MARK, below the
+# icon square's bottom edge), copied back from K2's file to the same place.
+WORDMARK = (296, 89, 364, 101)
 
 
 def fail(msg):
@@ -98,6 +103,7 @@ def make(brand):
         fail(f"{icon_file}: {e}")
     icon = icon.resize((ICON_PX, ICON_PX), Image.LANCZOS)
     img.paste(icon, ICON_AT, icon)
+    img.paste(base.convert("RGB").crop(WORDMARK), WORDMARK[:2])
     out = io.BytesIO()
     img.save(out, format="PNG", optimize=True)
     return out.getvalue()

@@ -127,8 +127,10 @@ describe('the renderer module', () => {
     const overlay = JSON.parse(run(['tauri', '--brand', 'brand/xy']))
     // brand/xy is a no-bash brand (cli.no_bash), so its bundle also restates the app's resources
     // without the shell CLI; the no-bash tests below pin that list. Its
-    // stand-in icons (look.icons) are pinned by the app icon tests below.
-    const { resources, icon, ...named } = overlay.bundle
+    // stand-in icons (look.icons) and its disk image background are pinned
+    // by the app icon and disk image tests below.
+    const { resources, icon, macOS, ...named } = overlay.bundle
+    expect(macOS.dmg.background).toBe('../brand/xy/assets/icons/dmg-background.png')
     expect(icon).toContain('../brand/xy/assets/icons/icon.icns')
     expect(named).toEqual({
       shortDescription: 'AI workspace orchestration by Globex Corporation',
@@ -386,6 +388,13 @@ describe('the packaging values', () => {
       expect([data.readUInt32BE(16), data.readUInt32BE(20)]).toEqual([660, 400])
       expect(data.equals(readFileSync(k2File)), `${file} is K2's background`).toBe(false)
     }
+    // tauri build's own DMG (its dmg target leaves bundle_dmg.sh for
+    // release.sh Step 6) takes the brand's background from the overlay;
+    // the window's size and positions stay tauri.conf.json's (a merge patch).
+    expect(JSON.parse(run(['tauri', '--brand', 'brand/k5'])).bundle.macOS).toEqual({ dmg: { background: '../brand/k5/icons/dmg-background.png' } })
+    expect(JSON.parse(run(['tauri', '--brand', 'brand/xy'])).bundle.macOS).toEqual({ dmg: { background: '../brand/xy/assets/icons/dmg-background.png' } })
+    expect(JSON.parse(run(['tauri'])).bundle).not.toHaveProperty('macOS')
+    expect(JSON.parse(run(['tauri', '--brand', 'brand/k5-preview'])).bundle).not.toHaveProperty('macOS')
     const dir = brandFolder('dmg-none', GOOD.replace('[package]', '[look]\nicons = "icons"\n[package]'))
     mkdirSync(join(dir, 'icons'))
     expect(refused(['dmg-background', '--brand', dir])).toContain('look.icons icons/dmg-background.png is not a file')

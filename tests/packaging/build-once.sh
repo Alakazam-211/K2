@@ -458,10 +458,13 @@ assert len(bw) == len(ow)
 for b, w in zip(bw, ow):
     assert w["title"] == "K5" + b["title"][b["title"].index(" | "):], w["title"]
     assert {k: v for k, v in b.items() if k != "title"} == {k: v for k, v in w.items() if k != "title"}, (b, w)
-# Nothing under bundle.macOS is replaced. bundle.icon is K5's own set
+# Under bundle.macOS only the disk image's background is the brand's (a
+# merge patch: the entitlements, the minimum system and the DMG window's
+# size and positions stay K2's). bundle.icon is K5's own set
 # (brand/k5 [look] icons): the base list's files, from brand/k5/icons
 # (paths from src-tauri, as the base's), plus icon.ico for Windows.
-assert "macOS" not in o["bundle"], sorted(o["bundle"])
+assert o["bundle"].get("macOS") == {"dmg": {"background": "../brand/k5/icons/dmg-background.png"}}, o["bundle"].get("macOS")
+assert base["bundle"]["macOS"]["dmg"]["background"] == "icons/dmg-background.png", base["bundle"]["macOS"]
 want = ["../brand/k5/icons/" + p.split("/", 1)[1] for p in base["bundle"]["icon"]] + ["../brand/k5/icons/icon.ico"]
 assert o["bundle"]["icon"] == want, (o["bundle"].get("icon"), want)
 PY

@@ -45,7 +45,9 @@
 //       print the disk image's background (release.sh, release-mac.sh): a
 //       brand with [look] icons has its own <icons>/dmg-background.png (a
 //       660x400 PNG, made by scripts/brand/dmg-background.py: no words on
-//       it), else src-tauri/icons/dmg-background.png; an absolute path.
+//       it but the maker's wordmark), else src-tauri/icons/dmg-background.png;
+//       an absolute path. `tauri` puts the same file in the overlay's
+//       bundle.macOS.dmg.background.
 //   node scripts/brand-values.mjs web-loader --out DIR
 //       write the web loader (web/loader/index.html and loader.js) to DIR
 //       with the brand's product name in its title and messages
@@ -1117,7 +1119,16 @@ export function tauriOverlay(brand, conf = null) {
   // The brand's app icons (a merge patch replaces the list whole). A brand
   // without [look] icons, brand/k2 among them, has no bundle.icon key.
   const icon = brandAppIcons(brand, base)
-  if (icon) overlay.bundle.icon = icon
+  if (icon) {
+    overlay.bundle.icon = icon
+    // ...and its disk image background (dmgBackground), for tauri build's
+    // own DMG too: it set none, so that DMG showed K2's ("Drag K2 onto the
+    // Applications folder"). release.sh Step 6 makes the shipped DMG with
+    // the same file (k2_dmg_background) through the bundle_dmg.sh tauri's
+    // dmg target leaves behind, so the target stays. A merge patch: the
+    // window size and positions stay tauri.conf.json's.
+    overlay.bundle.macOS = { dmg: { background: relative(SRC_TAURI, dmgBackground(brand)).split('\\').join('/') } }
+  }
   if (brand.noBash) {
     overlay.bundle.resources = resourcesWithoutShell(base)
   } else if (brand.id !== BRIDGE_SERVE_BRAND) {

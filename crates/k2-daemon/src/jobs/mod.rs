@@ -19,6 +19,9 @@ pub mod events;
 pub mod routes;
 pub mod confirm_again;
 pub mod note_group;
+pub mod chatter;
+#[cfg(test)]
+mod chatter_tests;
 #[cfg(test)]
 mod confirm_again_tests;
 mod runner;

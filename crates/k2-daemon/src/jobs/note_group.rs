@@ -1,5 +1,6 @@
-//! A job's add and edit lines on the Thread, grouped: the same actor's
-//! changes to the same job within 30 minutes post one line, not one each.
+//! A job's add and edit lines in Chatter (the Thread before 12-07),
+//! grouped: the same actor's changes to the same job within 30 minutes
+//! post one line, not one each.
 //!
 //! - The first change of a window posts its full line at once and opens a
 //!   group for (job, actor).
@@ -127,19 +128,12 @@ pub fn summary(g: &Group) -> bool {
     summary_for(g, &job)
 }
 
-/// [`summary`] for a job already in hand (a removal's, gone from the store).
+/// [`summary`] for a job already in hand (a removal's, gone from the
+/// store): a Chatter line, its command without secret names.
 pub fn summary_for(g: &Group, job: &k2_core::jobs::Job) -> bool {
-    let Some(path) = crate::vault::workspace_path(&g.workspace_id) else { return false };
-    let body = summary_text(g, &job.name, &job.schedule.describe(), &super::routes::argv_line(&job.argv));
-    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", summary_notice(g, &job.name)).is_ok()
-}
-
-/// The summary line's code.
-pub const SUMMARY_CODE: &str = "job.changes_summary";
-
-/// The summary's notice: [`SUMMARY_CODE`], the job's name, the group's actor.
-pub fn summary_notice(g: &Group, job_name: &str) -> k2_core::overlay::SystemNotice {
-    super::routes::job_notice(SUMMARY_CODE, job_name, &g.actor)
+    let command = super::chatter::hide_secret_names(&super::routes::argv_line(&job.argv));
+    let body = summary_text(g, &job.name, &job.schedule.describe(), &command);
+    super::chatter::post(&g.workspace_id, &body, &format!("job {} changed", job.name))
 }
 
 /// The summary's words.
@@ -193,32 +187,18 @@ mod tests {
         assert!(g.due(t(60)).iter().all(|x| x.job_id != "j"));
     }
 
-    /// Every job line's notice names the job and who did it (additive
-    /// fields for clients that group notices): add, edit, removal, and the
-    /// grouped summary.
+    /// A job's Thread notice (the lines still on the Thread) names the job
+    /// and who did it (additive fields for clients that group notices).
     #[test]
     fn job_notices_carry_the_subject_and_the_actor() {
         use k2_core::overlay::PostAuthor;
-        for code in ["job.added", "job.changed", "job.removed"] {
-            let n = super::super::routes::job_notice(code, "collect", "owner");
-            assert_eq!((n.code.as_str(), n.subject.as_deref(), n.actor.clone()), (code, Some("collect"), Some(PostAuthor::owner())));
-            let n = super::super::routes::job_notice(code, "collect", "connect:ann");
-            assert_eq!(n.actor, Some(PostAuthor::user("ann")), "{code}");
-        }
-        let mut g = Groups::default();
-        g.decide("ws-x", "j", "connect:ann", "ann", false, t(0));
-        g.decide("ws-x", "j", "connect:ann", "ann", false, t(1));
-        let closed = g.due(t(30));
-        let n = summary_notice(&closed[0], "collect");
-        assert_eq!((n.code.as_str(), n.subject.as_deref(), n.actor.clone()), ("job.changes_summary", Some("collect"), Some(PostAuthor::user("ann"))));
+        let n = super::super::routes::job_notice("job.x", "collect", "owner");
+        assert_eq!((n.code.as_str(), n.subject.as_deref(), n.actor.clone()), ("job.x", Some("collect"), Some(PostAuthor::owner())));
+        let n = super::super::routes::job_notice("job.x", "collect", "connect:ann");
+        assert_eq!(n.actor, Some(PostAuthor::user("ann")));
         let v = serde_json::to_value(&n).expect("json");
         assert_eq!(v["subject"], "collect", "{v}");
         assert_eq!(v["actor"], serde_json::json!({ "kind": "user", "login": "ann" }), "shaped like doneBy: {v}");
-        // The lines that are never grouped carry their own codes.
-        let n = super::super::routes::grant_added_notice("collect", "connect:ann");
-        assert_eq!((n.code.as_str(), n.subject.as_deref(), n.actor.clone()), ("job.grant_added", Some("collect"), Some(PostAuthor::user("ann"))));
-        let n = super::super::routes::grant_added_notice("collect", "owner");
-        assert_eq!((n.code.as_str(), n.actor.clone()), ("job.grant_added", Some(PostAuthor::owner())));
         let n = super::super::routes::secrets_paused_notice("collect");
         assert_eq!((n.code.as_str(), n.subject.as_deref(), n.actor.clone()), ("job.secrets_paused", Some("collect"), Some(PostAuthor::system())));
         assert_eq!(n.kind, k2_core::overlay::SystemNotice::info("x").kind, "the kind stays info");

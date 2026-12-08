@@ -46,9 +46,12 @@ RULES
   A daemon restart marks a running run interrupted.
 
 WHO MAY
-  You may add, edit and remove jobs in your own workspace. Each add, edit
-  and removal posts a line on your workspace's Thread, so your person
-  sees it. Stopping: k2 job kill NAME (the run now), k2 job disable NAME,
+  You may add, edit and remove jobs in your own workspace. Each add, edit,
+  removal and secret share posts a line in your workspace's Chatter (beside
+  heartbeat fires), so your person can see it without it filling their
+  Thread. A scheduled run that fails posts one Thread line, once until it
+  works again. What a run sends itself (k2 thread, k2 msg) goes where it
+  always does. Stopping: k2 job kill NAME (the run now), k2 job disable NAME,
   k2 job rm NAME (also removes its grants). k2 job pause --all is for
   the owner or an admin.
 

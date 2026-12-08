@@ -449,9 +449,9 @@ fn powers(w: &Who, v: &mut Value) {
     v["canPauseAll"] = Value::Bool(w.can_pause_all());
 }
 
-/// The Thread line for an add / edit / removal (Q14), plus an Access
-/// Audit row (Settings → Logs) that is written even when the workspace has
-/// no pinned Thread yet.
+/// The Chatter line for an add / edit / removal (Q14; Chatter since
+/// 12-07), plus an Access Audit row (Settings → Logs) that is written even
+/// when the workspace has no pinned Thread yet.
 /// A notice's `actor` (`systemNotice.actor`, shaped like `doneBy`) from an
 /// audit stamp: the owner token (`owner`, `owner-token`), a login
 /// (`connect:<u>`, `user:<u>`), an agent or its K2 shell (`agent:<ws>[/s]`,
@@ -477,13 +477,6 @@ pub(crate) fn notice_actor(stamp: &str) -> k2_core::overlay::PostAuthor {
 /// A job's notice: its code, the job's name and who did it.
 pub(crate) fn job_notice(code: &str, job_name: &str, stamp: &str) -> k2_core::overlay::SystemNotice {
     k2_core::overlay::SystemNotice::info(code).about(job_name, notice_actor(stamp))
-}
-
-/// A secret shared with a job (a person's share, or an agent's share of its
-/// own secret): its own code, so a client never groups it with the job's
-/// add and edit lines.
-pub(crate) fn grant_added_notice(job_name: &str, stamp: &str) -> k2_core::overlay::SystemNotice {
-    job_notice("job.grant_added", job_name, stamp)
 }
 
 /// An edit that asks for the job's secrets again: its own line and code
@@ -530,7 +523,6 @@ fn note(job: &Job, w: &Who, verb: &str, at_once: bool) -> Line {
     } else if super::note_group::decide(&job.workspace_id, &job.id, w.stamp(), &w.label(), at_once) == super::note_group::Decision::Folded {
         return Line::Grouped;
     }
-    let Some(path) = crate::vault::workspace_path(&job.workspace_id) else { return Line::Posted(false) };
     // The sentence about secrets only when the job has any.
     let secrets = if job_grants(job).is_empty() {
         String::new()
@@ -544,22 +536,18 @@ fn note(job: &Job, w: &Who, verb: &str, at_once: bool) -> Line {
             job.name,
             w.label(),
             job.schedule.describe(),
-            argv_line(&job.argv),
+            super::chatter::hide_secret_names(&argv_line(&job.argv)),
             store::human_secs(job.timeout_secs),
             job.name
         ),
     };
-    match crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", job_notice(&format!("job.{verb}"), &job.name, w.stamp())) {
-        Ok(()) => Line::Posted(true),
-        Err(e) => {
-            k2_core::log_debug!("[jobs] Thread note for {}: {e}", job.name);
-            Line::Posted(false)
-        }
-    }
+    // Chatter, not the person's Chat (the owner, 12-07; `chatter`).
+    Line::Posted(super::chatter::post(&job.workspace_id, &body, &format!("job {} {verb}", job.name)))
 }
 
-/// A secret shared with a job: one line at once (never grouped), and its
-/// Access Audit row.
+/// A secret shared with a job: one Chatter line at once (never grouped,
+/// never the secret's name: Chatter is read more widely), and its Access
+/// Audit row (which names it).
 pub(crate) fn grant_note(consumer: &Consumer, secret: &str, delivery: &str, actor: &Actor) -> bool {
     let Some((ws, job_id)) = consumer.id.split_once('/') else { return false };
     let job = {
@@ -574,13 +562,12 @@ pub(crate) fn grant_note(consumer: &Consumer, secret: &str, delivery: &str, acto
         Actor::Owner => "the owner".to_string(),
         other => other.stamp(),
     };
-    let Some(path) = crate::vault::workspace_path(ws) else { return false };
-    let body = format!("{PRODUCT_NAME}: secret {secret} shared with job **{}** ({delivery}) by {who}.", job.name);
-    crate::overlay_routes::post_workspace_note(&path, &body, "k2-job", grant_added_notice(&job.name, &actor.stamp())).is_ok()
+    let body = format!("{PRODUCT_NAME}: a secret was shared with job **{}** ({delivery}) by {who}.", job.name);
+    super::chatter::post(ws, &body, &format!("a secret shared with job {}", job.name))
 }
 
 /// The person's line when an edit's secrets wait for their confirm (it is
-/// in the Access Audit too).
+/// in the Access Audit too). It stays on the Thread: it waits on them.
 pub(crate) fn held_note(job: &Job, held: &[super::confirm_again::Held]) -> bool {
     let names: Vec<&str> = held.iter().map(|h| h.secret.as_str()).collect();
     crate::vault::auth_audit("job-grants-held", "jobs", &format!("ok {}/{} {}", crate::vault::workspace_label(&job.workspace_id), job.name, names.join(",")), "-");
@@ -728,7 +715,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
             };
             let line = note(&job, &w, "added", false);
             super::events::changed(&job.workspace_id);
-            Ok(json!({ "ok": true, "job": job_json(&job, 1), "threadNote": line.posted(), "threadLine": line.word() }))
+            Ok(json!({ "ok": true, "job": job_json(&job, 1), "threadNote": line.posted(), "threadLine": line.word(), "lineIn": "chatter" }))
         }
         EDIT => {
             let b = parse_body(body)?;
@@ -755,7 +742,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
                 held_note(&job, &held);
             }
             super::events::changed(&job.workspace_id);
-            let mut v = json!({ "ok": true, "job": job_json(&job, 1), "threadNote": line.posted(), "threadLine": line.word() });
+            let mut v = json!({ "ok": true, "job": job_json(&job, 1), "threadNote": line.posted(), "threadLine": line.word(), "lineIn": "chatter" });
             if !held.is_empty() {
                 v["grantsSuspended"] = super::confirm_again::json(&job.name, &held);
             }
@@ -811,7 +798,7 @@ fn dispatch(path: &str, c: &VaultCaller, body: &[u8], params: &HashMap<String, S
             super::confirm_again::forget(&job.id);
             let line = note(&job, &w, "removed", true);
             super::events::changed(&job.workspace_id);
-            Ok(json!({ "ok": true, "removed": job.name, "killedRun": killed, "grantsRevoked": revoked, "threadNote": line.posted(), "threadLine": line.word() }))
+            Ok(json!({ "ok": true, "removed": job.name, "killedRun": killed, "grantsRevoked": revoked, "threadNote": line.posted(), "threadLine": line.word(), "lineIn": "chatter" }))
         }
         PAUSE | RESUME => {
             let b = parse_body(body)?;

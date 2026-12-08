@@ -578,6 +578,9 @@ fn finish(live: &Live, code: Option<i64>, outcome: &str, _note: Option<&str>, by
     for p in drop_logs {
         let _ = std::fs::remove_file(p);
     }
+    // The first failure of a streak on the person's Thread; working again
+    // in Chatter (`chatter`).
+    super::chatter::run_finished(&live.job_id, &live.run_id);
     super::events::changed(&live.workspace_id);
     if let Some(c) = check {
         crate::heartbeat_when::run::on_result(c);

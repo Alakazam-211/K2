@@ -135,6 +135,16 @@ fn about(bytes: &[u8]) -> Option<(Option<String>, String, String)> {
     Some((sender, to, preview))
 }
 
+/// The workspace id of the agent that sent a queued envelope; `None` for
+/// the owner's own sends (or bytes that aren't an envelope).
+pub(crate) fn sender_of(bytes: &[u8]) -> Option<String> {
+    about(bytes).and_then(|(sender, _, _)| sender)
+}
+
+/// Who the owners' Tickets notice about their own undelivered sends is
+/// from (no brand, like the other daemon notices).
+pub(crate) const OWNER_NOTICE_FROM: &str = "Federation outbox";
+
 /// A plain-words line for a reason we know, after the reason itself.
 fn explain(reason: &str) -> Option<&'static str> {
     if reason.contains("workspace_not_found") {
@@ -176,8 +186,9 @@ pub(crate) fn live_failure_hint(target: &str, reason: &str) -> String {
 
 /// Tell each sending agent about its messages that left `fp`'s queue
 /// undelivered: one inbox note per sender. The owner's own sends (no
-/// sending workspace) are only in `k2 fed outbox`. A note that can't be
-/// written is logged; the dead letter stays either way.
+/// sending workspace) get one Tickets notice for the server's Owners and
+/// Admins per pass, through the daemon's owner-notice path. A note that
+/// can't be written is logged; the dead letter stays either way.
 pub(crate) fn tell_senders(fp: &str, gone: &[(outbox::OutboxItem, String)]) {
     if gone.is_empty() {
         return;
@@ -188,8 +199,9 @@ pub(crate) fn tell_senders(fp: &str, gone: &[(outbox::OutboxItem, String)]) {
         .filter(|h| !h.is_empty())
         .unwrap_or_else(|| fp.chars().take(12).collect());
     let mut by_sender: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut owners: Vec<String> = Vec::new();
     for (item, reason) in gone {
-        let Some((Some(sender), to, preview)) = about(&item.bytes) else { continue };
+        let Some((sender, to, preview)) = about(&item.bytes) else { continue };
         let mut entry = format!(
             "- To {to}::{host}, written {}: {preview}\n  Why: {reason}\n",
             item.signal_at.format("%Y-%m-%d %H:%M UTC")
@@ -198,7 +210,27 @@ pub(crate) fn tell_senders(fp: &str, gone: &[(outbox::OutboxItem, String)]) {
             entry.push_str(&format!("  {words}\n"));
         }
         entry.push_str(&format!("  Id: {}\n", item.msg_uuid));
-        by_sender.entry(sender).or_default().push(entry);
+        match sender {
+            Some(sender) => by_sender.entry(sender).or_default().push(entry),
+            None => owners.push(entry),
+        }
+    }
+    if !owners.is_empty() {
+        let title = if owners.len() == 1 {
+            format!("Not delivered: a message from this server's owner to {host}")
+        } else {
+            format!("Not delivered: {} messages from this server's owner to {host}", owners.len())
+        };
+        let body = format!(
+            "This server stopped trying to deliver {}:\n\n{}\nNothing more is tried for {}. Every dead letter: {} fed outbox dead.",
+            if owners.len() == 1 { "a message sent as the server's owner" } else { "messages sent as the server's owner" },
+            owners.join("\n"),
+            if owners.len() == 1 { "it" } else { "them" },
+            cli_name!(),
+        );
+        if let Err(e) = crate::feedback_routes::file_owner_notice(k2_core::db::AUDIT_SENTINEL_IDS[0], OWNER_NOTICE_FROM, &title, &body) {
+            log_debug!("[federation/outbox] WARN: not-delivered notice for the owner: {e}");
+        }
     }
     for (sender, entries) in by_sender {
         let Some(ws) = crate::compute_routes::ws_by_id(&sender) else {

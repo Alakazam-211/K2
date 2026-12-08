@@ -393,3 +393,37 @@ fn a_live_failure_on_a_direct_send_says_its_own_reason() {
         "'bob::far' did not take the message: spawn_failed. It may pass: send it again in a while."
     );
 }
+
+/// The owner's own undelivered sends (no sending workspace) get one Tickets
+/// notice for the Owners and Admins per drain pass, through the daemon's
+/// owner-notice path; an agent's send gets its inbox note, never a notice.
+#[test]
+fn the_owner_s_own_undelivered_sends_get_one_notice_per_pass() {
+    let _db = k2_core::db::scoped_for_test();
+    let _home = crate::test_support::TempHome::new();
+    let _base = k2_core::test_env::EnvVar::set("K2_FEDERATION_INBOUND_BASE", "http://127.0.0.1:9");
+    let (ws, ws_path) = sender_ws("own");
+    let fp = pin_trusted();
+    let a = queue(&fp, "peer:local", "ghost", "owner one", 300);
+    let b = queue(&fp, "peer:local", "ghost", "owner two", 200);
+    queue(&fp, &ws, "ghost", "from the agent", 100);
+    let outcome = drain_peer_with(&fp, |_, _| Ok((200, live_failure("workspace_not_found"))));
+    assert_eq!(outcome, DrainOutcome::Drained { delivered: 0, dead_lettered: 3 });
+
+    let notices: Vec<(String, String, String)> = {
+        let db = k2_core::db::shared();
+        let conn = db.lock();
+        let mut st = conn.prepare("SELECT project_id, title, body FROM feedback WHERE agent_name = ?1").expect("prepare");
+        st.query_map([OWNER_NOTICE_FROM], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))
+            .expect("query")
+            .map(|x| x.expect("row"))
+            .collect()
+    };
+    assert_eq!(notices.len(), 1, "one notice for the pass: {notices:?}");
+    let (project, title, body) = &notices[0];
+    assert_eq!(project, k2_core::db::AUDIT_SENTINEL_IDS[0]);
+    assert!(title.starts_with("Not delivered: 2 messages from this server's owner to"), "{title}");
+    assert!(body.contains(&format!("Id: {a}")) && body.contains(&format!("Id: {b}")), "{body}");
+    assert!(!body.contains("from the agent"), "the agent's send is not in the owner's notice: {body}");
+    assert_eq!(notes(&ws_path).len(), 1, "the agent's own send is its inbox note");
+}

@@ -9,7 +9,7 @@ use k2_core::federation::{self, outbox, FederationPeer, PeerStore, PeerTrust};
 use k2_core::permission::request::RequestState;
 use serde_json::{json, Value};
 
-use super::super::held::tests::{answer_as, ask_ok, ask_refused, below_floor, card_of, id_of, last_turn, login, row, seed, view};
+use super::super::held::tests::{answer_as, ask, ask_ok, ask_refused, below_floor, card_of, id_of, last_turn, login, row, seed, view};
 
 const ACTION: &str = "fed.outbox.drop";
 
@@ -22,11 +22,13 @@ fn pin_trusted() -> String {
     fp
 }
 
-/// One queued message to `bob` on `fp`; its msg_uuid.
-fn queue(fp: &str) -> String {
+/// One queued message to `bob` on `fp`, sent by workspace `from` (a
+/// `peer:` id is the owner's own send, as `handle_send` writes it); its
+/// msg_uuid.
+fn queue(fp: &str, from: &str) -> String {
     let key = federation::identity::load_or_create().unwrap();
     let signal = AgentSignal::new(
-        AgentAddress::Agent { workspace: WorkspaceId("peer:local".into()), name: "owner".into() },
+        AgentAddress::Agent { workspace: WorkspaceId(from.into()), name: "alice".into() },
         AgentAddress::Agent { workspace: WorkspaceId("ws-far".into()), name: "bob".into() },
         SignalKind::Msg { text: "queued".into() },
     );
@@ -61,7 +63,7 @@ fn the_card_names_the_message_and_where_it_goes() {
     let _fed = k2_core::test_env::EnvVar::set("K2_FEDERATION", "1");
     let ws = seed("fod");
     let fp = pin_trusted();
-    let id = queue(&fp);
+    let id = queue(&fp, &ws.id);
 
     let hint = ask_refused(&ws, ACTION, json!({ "id": "00000000-none" }));
     assert_eq!(hint, "no queued message 00000000-none: it was delivered or already left the queue");
@@ -101,7 +103,7 @@ fn allow_drops_it_deny_changes_nothing_and_a_gone_message_is_stale() {
     let _fed = k2_core::test_env::EnvVar::set("K2_FEDERATION", "1");
     let ws = seed("foa");
     let fp = pin_trusted();
-    let id = queue(&fp);
+    let id = queue(&fp, &ws.id);
 
     let v = ask_ok(&ws, ACTION, json!({ "id": id }));
     let (s, a) = answer_as("owner", &ws, &card_of(&v), json!({ "answer": "Deny", "reason": "keep it" }));
@@ -112,7 +114,11 @@ fn allow_drops_it_deny_changes_nothing_and_a_gone_message_is_stale() {
 
     // Allow, asked by another agent (the first is blocked from asking again
     // right after its deny).
+    // Its own message (the first one leaves the queue, so nothing is behind
+    // it and no drain is kicked).
     let ws2 = seed("fob");
+    outbox::remove(&outbox::find_queued(&id).expect("queued").path);
+    let id = queue(&fp, &ws2.id);
     let v = ask_ok(&ws2, ACTION, json!({ "id": id }));
     let (s, a) = answer_as("owner", &ws2, &card_of(&v), json!({ "answer": "Allow" }));
     assert_eq!(s, "200 OK", "{a}");
@@ -128,7 +134,7 @@ fn allow_drops_it_deny_changes_nothing_and_a_gone_message_is_stale() {
     assert!(turn.contains(&format!("Message {id} is out of the outbox (kept as dead-lettered); nothing else is queued for that server.")), "{turn}");
 
     // Gone before the click: stale.
-    let id2 = queue(&fp);
+    let id2 = queue(&fp, &ws.id);
     let v = ask_ok(&ws, ACTION, json!({ "id": id2 }));
     let item = outbox::find_queued(&id2).expect("queued");
     outbox::remove(&item.path);
@@ -137,4 +143,32 @@ fn allow_drops_it_deny_changes_nothing_and_a_gone_message_is_stale() {
     let r = row(&id_of(&v));
     assert_eq!(r.state, RequestState::Stale, "{a}");
     assert!(audit(&id2).is_empty(), "a stale card drops nothing");
+}
+
+/// The Kessel Steward's scope (0.47.2): on the card an agent drops only a
+/// message its own workspace sent. Another workspace's message and the
+/// owner's own send are refused `not_your_message` at the ask, and nothing
+/// is dropped; its own message asks.
+#[test]
+fn an_agent_s_card_drops_only_its_own_message() {
+    let _db = k2_core::db::scoped_for_test();
+    let _home = crate::test_support::TempHome::new();
+    let _fed = k2_core::test_env::EnvVar::set("K2_FEDERATION", "1");
+    let ws = seed("foo");
+    let other = seed("fot");
+    let fp = pin_trusted();
+    let theirs = queue(&fp, &other.id);
+    let owners = queue(&fp, "peer:local");
+    let mine = queue(&fp, &ws.id);
+
+    for id in [&theirs, &owners] {
+        let (s, v) = ask(&ws, ACTION, json!({ "id": id }));
+        assert_eq!((s.as_str(), &v["error"]["code"]), ("409 Conflict", &json!(super::NOT_YOURS)), "{v}");
+        let hint = v["error"]["hint"].as_str().expect("hint");
+        assert!(hint.contains("an agent's card drops only its own messages"), "{hint}");
+    }
+    assert_eq!(outbox::list_for_peer(&fp).len(), 3, "nothing dropped");
+    assert!(audit(&theirs).is_empty() && audit(&owners).is_empty());
+    let v = ask_ok(&ws, ACTION, json!({ "id": mine }));
+    assert_eq!(row(&id_of(&v)).state, RequestState::Pending);
 }

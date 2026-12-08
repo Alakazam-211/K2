@@ -17,6 +17,13 @@
 //! it has waited are the card's values, read fresh whenever it is drawn.
 //! A message that left the queue between the ask and the click (delivered,
 //! dead-lettered, or dropped already) is stale: nothing is dropped.
+//!
+//! **Scope (the Kessel Steward, 0.47.2):** on the card an agent drops only
+//! a message its OWN workspace sent. Another workspace's message, or a
+//! person's (the owner's own send), is refused `not_your_message` at the
+//! ask and again at the click: one agent must not silently stop another's
+//! mail. Owners and Admins still drop any message directly (`k2 fed outbox
+//! drop`).
 
 use k2_core::cli_name;
 use k2_core::federation::outbox;
@@ -81,12 +88,31 @@ fn asked(ctx: &Ctx) -> Result<outbox::OutboxItem, String> {
     })
 }
 
+/// The refusal's code when the message isn't the asking agent's own.
+pub(crate) const NOT_YOURS: &str = "not_your_message";
+
+/// True when the asking workspace sent `item`.
+fn is_own(ctx: &Ctx, item: &outbox::OutboxItem) -> bool {
+    crate::federation_outbox::sender_of(&item.bytes).as_deref() == Some(ctx.workspace_id.as_str())
+}
+
+fn not_yours(id: &str) -> String {
+    format!(
+        concat!(
+            "message {} wasn't sent by this agent: an agent's card drops only its own messages. ",
+            "The server's owner or an Admin can drop it (", cli_name!(), " fed outbox drop <id>)"
+        ),
+        id
+    )
+}
+
 fn check(ctx: &Ctx) -> Check {
     if !k2_core::federation::enabled() {
         return Check::Moved("Connect agents across servers is off on this server".into());
     }
     match asked(ctx) {
-        Ok(_) => Check::Needed,
+        Ok(item) if is_own(ctx, &item) => Check::Needed,
+        Ok(item) => Check::Unavailable { code: NOT_YOURS, why: not_yours(&item.msg_uuid) },
         Err(why) => Check::Moved(why),
     }
 }
@@ -101,6 +127,10 @@ fn apply(ctx: &Ctx, who: &Answerer, _confirm: Option<&str>) -> Applied {
         Ok(i) => i,
         Err(m) => return Applied::Refused { code: "stale".into(), message: m },
     };
+    // Checked again at the click: only the asking agent's own message.
+    if !is_own(ctx, &item) {
+        return Applied::Refused { code: NOT_YOURS.into(), message: not_yours(&item.msg_uuid) };
+    }
     let actor = match route_floor(who, DROP_ROUTE) {
         Ok(Caller::Owner) => "owner-token".to_string(),
         Ok(Caller::Login { username }) => format!("user:{username}"),

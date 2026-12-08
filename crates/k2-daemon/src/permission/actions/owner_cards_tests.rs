@@ -95,14 +95,14 @@ impl Drop for OnHelper {
 fn the_three_cards_are_registered_with_their_floors_and_proofs() {
     let _db = k2_core::db::scoped_for_test();
     let rows = [
-        (KERNEL, Floor::Owner, Direction::Tighten),
-        (PRINCIPAL, Floor::Admin, Direction::Loosen),
-        (API_KEY, Floor::Owner, Direction::Loosen),
+        (KERNEL, Floor::Owner, Direction::Tighten, Grant::Standing),
+        (PRINCIPAL, Floor::Admin, Direction::Loosen, Grant::OneTime),
+        (API_KEY, Floor::Owner, Direction::Loosen, Grant::Standing),
     ];
-    for (id, floor, direction) in rows {
+    for (id, floor, direction, grant) in rows {
         let r = super::super::find(id).unwrap_or_else(|| panic!("{id} is registered"));
         k2_core::permission::catalog::validate(r.spec).unwrap_or_else(|e| panic!("{e}"));
-        assert_eq!((r.spec.floor, r.spec.direction, r.spec.proof, r.spec.grant), (floor, direction, Proof::Click, Grant::Standing), "{id}");
+        assert_eq!((r.spec.floor, r.spec.direction, r.spec.proof, r.spec.grant), (floor, direction, Proof::Click, grant), "{id}");
         assert!(crate::permission::walls::V1_ACTIONS.contains(&id), "{id} is a v1 action");
         assert!(super::super::not_cardable().iter().all(|n| n.id != id), "{id}: a card, not a not-cardable row");
     }
@@ -157,7 +157,8 @@ fn kernel_allow_turns_them_on_once_and_deny_changes_nothing() {
     let (s, a) = answer_as("owner", &ws2, &card, json!({ "answer": "Allow" }));
     assert_eq!((s.as_str(), &a["action"]["result"]["outcome"]), ("200 OK", &json!("approved")), "{a}");
     assert!(k2_core::agent_kernel_checks::owner_on(), "allow turned them on");
-    assert!(last_turn(&ws2).contains("The kernel checks are on for this server"), "{}", last_turn(&ws2));
+    let turn = last_turn(&ws2);
+    assert!(turn.contains("approved by owner: Fenced agents reaching other agents' terminals and sockets is now off for this server"), "{turn}");
     // A second answer applies nothing.
     let (s, a) = answer_as("owner", &ws2, &card, json!({ "answer": "Allow" }));
     assert!(s.starts_with('4'), "the card is spent: {a}");

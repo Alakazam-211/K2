@@ -53,7 +53,9 @@ pub(crate) static ISOLATION_KERNEL: ActionSpec = ActionSpec {
     proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {
-        setting: "Kernel checks for fenced agents",
+        // The card system reads a tightening as "off" ("is now off",
+        // "already off"): the setting names what goes off.
+        setting: "Fenced agents reaching other agents' terminals and sockets",
         what_changes: "Turn on the kernel checks for every fenced agent on this server",
         consequences: concat!(
             "For the whole server, not only {ws}: agents with the folder fence on can then open only their own terminals and Unix sockets. ",
@@ -63,7 +65,7 @@ pub(crate) static ISOLATION_KERNEL: ActionSpec = ActionSpec {
             " agent isolation kernel off."
         ),
         scope: "this server",
-        duration: "until the owner turns them off",
+        duration: "until the owner turns the kernel checks off",
         retry: "",
     },
     undo: Undo::None,
@@ -109,7 +111,7 @@ pub(crate) static AGENT_PRINCIPAL: ActionSpec = ActionSpec {
     params: &[ParamSpec { key: "principal", kind: ParamKind::Principal, required: true, list: false, choices: &[] }],
     floor: Floor::Admin,
     direction: Direction::Loosen,
-    grant: Grant::Standing,
+    grant: Grant::OneTime,
     proof: Proof::Click,
     expiry: Expiry::STANDARD,
     words: Words {

@@ -873,8 +873,8 @@ pub(crate) fn card_entry(who: &crate::permission::actions::Answerer, confirm: Op
     with_card_host(|h| change(h, &w, Mode::On, confirm, "permission-card"))
 }
 
-/// Tests: the host the card's Allow and its availability check use on this
-/// thread (a stub; never a root call). `None`: this daemon's root helper.
+// Tests: the host the card's Allow and its availability check use on this
+// thread (a stub; never a root call). `None`: this daemon's root helper.
 #[cfg(test)]
 thread_local! {
     pub(crate) static CARD_HOST: std::cell::RefCell<Option<Box<dyn Host>>> = std::cell::RefCell::new(None);

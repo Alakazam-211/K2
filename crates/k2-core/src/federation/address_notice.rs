@@ -1703,7 +1703,7 @@ mod tests {
                 let p = store.get(&f).expect("peer");
                 assert_eq!(p.subdomain, saved);
                 let host = crate::federation::dial::peer_address_host(&p.subdomain, &p.base_url);
-                assert_eq!(host, "rosson2.k2.dev", "agent::rosson2.k2.dev after the move");
+                assert_eq!(host, "rosita2.k2.dev", "agent::rosita2.k2.dev after the move");
             }
         }
         let (mut store, f, b) = moved_to("afs2.k5.dev", "");

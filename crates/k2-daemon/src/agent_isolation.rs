@@ -1422,6 +1422,164 @@ pub fn describe(p: &PeerAgent) -> String {
     p.describe()
 }
 
+// ── the fence going on (Steward MUST 2) ─────────────────────────────
+//
+// The fence sets `no_new_privs` before Landlock, so a fenced process can't
+// raise itself with a set-uid `sudo`. Both apply only to a process the
+// exec helper starts: what was running before the switch went on keeps
+// working as it did (a NOPASSWD rule still gives it root). So the switch
+// ends those before it reports on: the workspace's terminals and its
+// published `--cmd` services that run without `no_new_privs` (a service
+// is started again, now fenced), and its `k2 job` runs in flight.
+
+/// What the fence going on ended.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct FenceEnded {
+    /// The v2 session keys ended.
+    pub sessions: Vec<String>,
+    /// The job runs asked to stop (SIGTERM, then SIGKILL after 10 s).
+    pub job_runs: Vec<String>,
+    /// The published services started again (now fenced).
+    pub services: Vec<String>,
+    /// What couldn't be ended (`<what>: <why>`); never empty on failure.
+    pub failed: Vec<String>,
+}
+
+/// Is the process `pid` under `no_new_privs`? `None`: it can't be told (no
+/// pid, not Linux, its `/proc` status unreadable).
+pub fn no_new_privs(pid: Option<i32>) -> Option<bool> {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string(format!("/proc/{}/status", pid?)).ok()?;
+        match status.lines().find_map(|l| l.strip_prefix("NoNewPrivs:"))?.trim() {
+            "1" => Some(true),
+            "0" => Some(false),
+            _ => None,
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = pid;
+        None
+    }
+}
+
+/// One live session, as [`sessions_to_end`] reads it.
+#[derive(Debug, Clone)]
+pub(crate) struct LiveEntry {
+    pub key: String,
+    pub cwd: Option<String>,
+    /// The workspace its passport names.
+    pub passport_ws: Option<String>,
+    /// [`no_new_privs`] of its process.
+    pub nnp: Option<bool>,
+}
+
+/// The sessions the fence going on ends (pure): every session of the
+/// workspace (its canonical key, a cwd in its folder no nested workspace
+/// owns, or a passport of the workspace) that isn't provably under
+/// `no_new_privs`. Can't be told: ended (fail closed).
+pub(crate) fn sessions_to_end(entries: &[LiveEntry], ws_id: &str, path: &str, project_paths: &[String]) -> Vec<String> {
+    let by_cwd: Vec<(String, Option<String>)> = entries.iter().map(|e| (e.key.clone(), e.cwd.clone())).collect();
+    let in_ws = crate::v2_session_map::select_workspace_session_keys(&by_cwd, ws_id, path, project_paths);
+    entries
+        .iter()
+        .filter(|e| in_ws.contains(&e.key) || (!ws_id.is_empty() && e.passport_ws.as_deref() == Some(ws_id)))
+        .filter(|e| e.nnp != Some(true))
+        .map(|e| e.key.clone())
+        .collect()
+}
+
+/// End what workspace `ws_id` (folder `path`) runs without the fence:
+/// [`sessions_to_end`] of the live sessions, its `--cmd` services whose
+/// process isn't under `no_new_privs` (stopped and started again), and,
+/// with `jobs`, its job runs in flight. `nnp` reads a pid ([`no_new_privs`]
+/// in the daemon; tests give their own).
+pub fn end_unfenced(ws_id: &str, path: &str, by: &str, jobs: bool, nnp: &dyn Fn(Option<i32>) -> Option<bool>) -> FenceEnded {
+    let mut out = FenceEnded::default();
+    // An unreadable project list: every session in the folder, nested
+    // workspaces' too (more, never fewer).
+    let project_paths: Vec<String> = k2_core::projects_ops::projects_list()
+        .map(|ps| ps.into_iter().map(|p| p.path).collect())
+        .unwrap_or_else(|_| vec![path.to_string()]);
+    let entries: Vec<LiveEntry> = crate::v2_session_map::snapshot()
+        .into_iter()
+        .map(|(key, s)| LiveEntry {
+            cwd: s.cwd.as_ref().map(|p| p.to_string_lossy().into_owned()),
+            passport_ws: crate::session_token::workspace_for_session(&s.session_id.to_string()),
+            nnp: nnp(s.child_pid()),
+            key,
+        })
+        .collect();
+    for key in sessions_to_end(&entries, ws_id, path, &project_paths) {
+        if crate::v2_session_map::unregister(&key).is_some() {
+            log_debug!("[agents] fence on for {ws_id}: ended session {key} (started without the fence)");
+        }
+        out.sessions.push(key);
+    }
+    if jobs {
+        for job in crate::jobs::live_jobs_of(ws_id) {
+            match crate::jobs::kill(&job, by) {
+                Some(run) => out.job_runs.push(run),
+                None => log_debug!("[agents] fence on for {ws_id}: job {job} had finished"),
+            }
+        }
+    }
+    // The workspace's own `--cmd` services (the agent's code; a skin helper
+    // or an App runs K5's own program, started elsewhere).
+    let cmd_services: Vec<String> = match crate::publish_runtime::list(ws_id) {
+        Ok(list) => list
+            .into_iter()
+            .filter(|s| s.kind == k2_core::published_services::KIND_CMD && s.cmd != k2_core::published_services::CMD_SKIN_SENTINEL && s.cmd != k2_core::published_services::CMD_APP_SENTINEL)
+            .map(|s| s.name)
+            .collect(),
+        Err(e) => {
+            out.failed.push(format!("its published services: they couldn't be listed ({})", e.message));
+            Vec::new()
+        }
+    };
+    for (ws, name, pid) in crate::publish_runtime::live_children() {
+        if ws != ws_id || !cmd_services.contains(&name) || nnp(Some(pid)) == Some(true) {
+            continue;
+        }
+        match crate::publish_runtime::stop(ws_id, &name) {
+            Err(e) => out.failed.push(format!("service {name}: it didn't stop ({})", e.message)),
+            Ok(_) => match crate::publish_runtime::start(ws_id, &name) {
+                Ok(_) => out.services.push(name),
+                // Stopped is safe; the owner starts it again.
+                Err(e) => out.failed.push(format!("service {name}: stopped, but it didn't start again ({})", e.message)),
+            },
+        }
+    }
+    out
+}
+
+/// The switch's follow-up passes: a spawn that read the fence as off just
+/// before the switch, and registered after the first pass, is ended at the
+/// next one. Each pass ends only what runs without `no_new_privs`, so the
+/// workspace's new (fenced) sessions stay. Stops when the fence is off.
+pub fn end_unfenced_later(ws_id: String, path: String, by: String) {
+    let spawned = std::thread::Builder::new().name("fence-on-sweep".into()).spawn(move || {
+        for secs in [5u64, 30] {
+            std::thread::sleep(std::time::Duration::from_secs(secs));
+            if !is_fenced(&ws_id) {
+                return;
+            }
+            let ended = end_unfenced(&ws_id, &path, &by, false, &no_new_privs);
+            if !ended.sessions.is_empty() || !ended.services.is_empty() || !ended.failed.is_empty() {
+                log_debug!("[agents] fence on for {ws_id}, later pass: {ended:?}");
+            }
+        }
+    });
+    if let Err(e) = spawned {
+        log_debug!("[agents] fence on for the agent: no later pass ({e})");
+    }
+}
+
+#[cfg(test)]
+#[path = "agent_isolation_fence_on_tests.rs"]
+mod fence_on_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;

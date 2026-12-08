@@ -1,9 +1,103 @@
 //! Agent sudo (0.47.1): a fenced process has no root. The fence sets
 //! `no_new_privs` before Landlock (`ll::restrict`), so a set-uid `sudo`
-//! can't raise it, even where this user has a NOPASSWD rule.
+//! can't raise it, even where this user has a NOPASSWD rule. Where the
+//! kernel has no Landlock, a fenced session never starts (Steward MUST 2):
+//! the daemon refuses to wrap it, and the exec helper refuses to run it,
+//! never running it without `no_new_privs`.
 
-#[cfg(target_os = "linux")]
 use super::*;
+
+/// A view for the no-Landlock tests (it is never applied).
+fn some_view() -> FenceView {
+    FenceView { rw: vec![std::env::temp_dir().to_string_lossy().into_owned()], ro: Vec::new(), required: Vec::new() }
+}
+
+/// Steward MUST 2, the exec helper: with no Landlock a fenced session's
+/// program never runs (exit [`EXIT_REFUSED`], the refusal on stderr, the
+/// program's marker file never made).
+#[test]
+fn a_fenced_session_never_starts_without_landlock() {
+    const ARGV: &str = "K2_TEST_NOLL_ARGV";
+    if let Ok(argv) = std::env::var(ARGV) {
+        let mut args: Vec<std::ffi::OsString> = vec!["k2-test-helper".into(), ARG.into(), "--".into()];
+        args.extend(argv.split('\u{1f}').map(std::ffi::OsString::from));
+        std::process::exit(run_from_args(&args));
+    }
+    let marker = std::env::temp_dir().join(format!("k2-noll-{}", uuid::Uuid::new_v4().simple()));
+    let spec = ExecSpec { v: 1, cgroup: None, wait_cgroup: None, fence: Some(some_view()), unset: Vec::new(), set: BTreeMap::new(), sockblock: None, terminals: None };
+    let argv = ["/bin/sh".to_string(), "-c".to_string(), format!("echo ran > '{}'", marker.display())].join("\u{1f}");
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "agent_fence::sudo_tests::a_fenced_session_never_starts_without_landlock", "--nocapture", "--test-threads=1"])
+        .env(ARGV, argv)
+        .env(ENV_SPEC, serde_json::to_string(&spec).unwrap())
+        .env(TEST_NO_LANDLOCK_ENV, "1")
+        .output()
+        .expect("the helper runs");
+    let said = String::from_utf8_lossy(&out.stderr).into_owned();
+    assert_eq!(out.status.code(), Some(EXIT_REFUSED), "refused, not run: {said}");
+    assert!(said.contains("refused to start this terminal") && (said.contains("Landlock") || said.contains("Linux only")), "{said}");
+    assert!(!marker.exists(), "the program never ran");
+    // The same spec with no fence runs the program (the refusal is the fence's).
+    let mut open = spec.clone();
+    open.fence = None;
+    let argv = ["/bin/sh".to_string(), "-c".to_string(), format!("echo ran > '{}'", marker.display())].join("\u{1f}");
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "agent_fence::sudo_tests::a_fenced_session_never_starts_without_landlock", "--nocapture", "--test-threads=1"])
+        .env(ARGV, argv)
+        .env(ENV_SPEC, serde_json::to_string(&open).unwrap())
+        .env(TEST_NO_LANDLOCK_ENV, "1")
+        .output()
+        .expect("the helper runs");
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(marker.exists(), "unfenced, the program ran");
+    let _ = std::fs::remove_file(&marker);
+}
+
+/// Steward MUST 2, the fence itself: with no Landlock `apply_fence` fails
+/// before it changes anything (this thread's `no_new_privs` as it was).
+#[test]
+fn apply_fence_without_landlock_changes_nothing() {
+    #[cfg(target_os = "linux")]
+    // SAFETY: a plain prctl query on this thread.
+    let before = unsafe { libc::prctl(libc::PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) };
+    TEST_NO_LANDLOCK.with(|c| c.set(true));
+    let r = apply_fence(&some_view());
+    TEST_NO_LANDLOCK.with(|c| c.set(false));
+    let e = r.expect_err("no Landlock, no fence");
+    assert!(e.contains("Landlock") || e.contains("Linux only"), "{e}");
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: as above.
+        let after = unsafe { libc::prctl(libc::PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0) };
+        assert_eq!(after, before, "no_new_privs untouched by a fence that failed");
+    }
+}
+
+/// Steward MUST 2, the daemon's side: a fenced session is never wrapped
+/// without Landlock (the spawn fails: `daemon_pty` maps the error to a
+/// refused spawn); the same session unfenced is.
+#[test]
+fn the_daemon_never_wraps_a_fenced_session_without_landlock() {
+    crate::agent_cgroup::set_exec_helper(std::env::current_exe().unwrap());
+    let iso = |fence: bool| crate::agent_cgroup::SessionIsolation {
+        ws: "w-noll".into(),
+        identity: false,
+        root_placed: false,
+        fence,
+        workspace: Some(std::env::temp_dir()),
+        scope: None,
+        secrets_dir: None,
+    };
+    let env = std::collections::HashMap::new();
+    TEST_NO_LANDLOCK.with(|c| c.set(true));
+    let fenced = crate::agent_cgroup::wrap(&iso(true), "/bin/sh".into(), Vec::new(), &env);
+    let open = crate::agent_cgroup::wrap(&iso(false), "/bin/sh".into(), Vec::new(), &env);
+    TEST_NO_LANDLOCK.with(|c| c.set(false));
+    let e = fenced.expect_err("a fenced session without Landlock is refused");
+    assert!(e.contains("needs Landlock"), "{e}");
+    let (_, _, spec) = open.expect("unfenced, it is wrapped");
+    assert!(!spec.contains("\"fence\""), "{spec}");
+}
 
 /// On a real kernel, as a user whose `sudo -n true` works unfenced (a
 /// NOPASSWD rule): fenced with an agent's view, the child has

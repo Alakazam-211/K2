@@ -1498,8 +1498,21 @@ mod ll {
     }
 }
 
+/// Tests only: this thread (or, by [`TEST_NO_LANDLOCK_ENV`], this test
+/// process) acts as a kernel without Landlock.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static TEST_NO_LANDLOCK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+#[cfg(test)]
+pub(crate) const TEST_NO_LANDLOCK_ENV: &str = "K2_TEST_NO_LANDLOCK";
+
 /// The kernel's Landlock ABI, or why there is none.
 pub fn landlock_abi() -> Result<i64, String> {
+    #[cfg(test)]
+    if TEST_NO_LANDLOCK.with(|c| c.get()) || std::env::var_os(TEST_NO_LANDLOCK_ENV).is_some() {
+        return Err("this kernel has no Landlock (test)".into());
+    }
     #[cfg(target_os = "linux")]
     {
         match ll::abi() {

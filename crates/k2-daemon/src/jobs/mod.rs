@@ -112,6 +112,12 @@ pub fn live_run_for_session(sid: &str) -> Option<LiveRef> {
     })
 }
 
+/// The jobs of workspace `workspace_id` with a run in flight (the fence
+/// going on stops them, `agent_isolation::end_unfenced`).
+pub fn live_jobs_of(workspace_id: &str) -> Vec<String> {
+    with_live(|m| m.values().filter(|l| l.workspace_id == workspace_id).map(|l| l.job_id.clone()).collect())
+}
+
 /// The running run's id for a job.
 pub fn running_run(job_id: &str) -> Option<String> {
     with_live(|m| m.get(job_id).map(|l| l.run_id.clone()))

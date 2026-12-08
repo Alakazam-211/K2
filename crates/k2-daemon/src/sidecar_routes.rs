@@ -1811,8 +1811,11 @@ fn handle_app_core(
 /// default, `projects.isolation_mode`). The owner turns it on or off; an
 /// Admin login may only turn it on (tightening); a passport never reaches
 /// here (`/cli/agent-access/set` is not an agent verb), so an agent can't
-/// loosen its own. It applies to the agent's next terminals: running ones
-/// keep what they started with (Landlock only ever narrows).
+/// loosen its own. On: what the agent runs without the fence (its
+/// terminals, job runs and `--cmd` services started before it, where a
+/// set-uid `sudo` still works) is ended before the answer says on
+/// (`agent_isolation::end_unfenced`); new ones start fenced. Off: running
+/// fenced ones keep their fence (Landlock only ever narrows).
 fn set_fence(caller: &Caller, ws: &Workspace, on: bool) -> Result<(serde_json::Value, String), SidecarError> {
     if !on && !caller_is_owner(caller) {
         return Err(err(
@@ -1874,20 +1877,66 @@ fn set_fence(caller: &Caller, ws: &Workspace, on: bool) -> Result<(serde_json::V
         "cli",
     ));
     k2_core::agent_hooks::emit(k2_core::agent_hooks::HookEvent::SyncProjects, serde_json::Value::Null);
-    if on {
-        // The kernel checks' default (on where the server supports them and
-        // agent scopes are placed), now that this agent's fence is on.
-        crate::agent_isolation_kernel::default_on_change();
+    if !on {
+        return Ok((
+            serde_json::json!({
+                "ok": true,
+                "workspace": ws.handle,
+                "toggle": "fence",
+                "fence": false,
+                "appliesTo": "the agent's next terminals (running ones keep what they started with)",
+            }),
+            format!("ok {} fence=false", ws.handle),
+        ));
+    }
+    // The kernel checks' default (on where the server supports them and
+    // agent scopes are placed), now that this agent's fence is on.
+    crate::agent_isolation_kernel::default_on_change();
+    // Steward MUST 2: what runs without the fence (started before it, so a
+    // set-uid sudo still works there) is ended before the switch says on;
+    // later passes catch a spawn that raced the switch.
+    let ended = crate::agent_isolation::end_unfenced(&ws.id, &ws.path, &caller.audit_user(), true, &crate::agent_isolation::no_new_privs);
+    crate::agent_isolation::end_unfenced_later(ws.id.clone(), ws.path.clone(), caller.audit_user());
+    k2_core::auth_audit::record(&k2_core::auth_audit::AuditEvent::new(
+        "agent.fence_on_ended",
+        &caller.audit_user(),
+        format!(
+            "agent {} fence on: ended {} session(s), {} job run(s), restarted {} service(s){}",
+            ws.handle,
+            ended.sessions.len(),
+            ended.job_runs.len(),
+            ended.services.len(),
+            if ended.failed.is_empty() { String::new() } else { format!("; not ended: {}", ended.failed.join("; ")) }
+        ),
+        "-",
+        "-",
+        "cli",
+    ));
+    if !ended.failed.is_empty() {
+        return Err(err(
+            "fence_not_applied",
+            500,
+            format!(
+                "{}'s fence is on for its new terminals, but this still runs without it: {}. Stop it yourself; until then it isn't fenced",
+                ws.handle,
+                ended.failed.join("; ")
+            ),
+        ));
     }
     Ok((
         serde_json::json!({
             "ok": true,
             "workspace": ws.handle,
             "toggle": "fence",
-            "fence": on,
-            "appliesTo": "the agent's next terminals (running ones keep what they started with)",
+            "fence": true,
+            "appliesTo": "the agent's terminals, job runs and services: the ones running without the fence were ended (services started again); new ones start fenced",
+            "ended": {
+                "sessions": ended.sessions.len(),
+                "jobRuns": ended.job_runs,
+                "services": ended.services,
+            },
         }),
-        format!("ok {} fence={on}", ws.handle),
+        format!("ok {} fence=true ended={}", ws.handle, ended.sessions.len()),
     ))
 }
 

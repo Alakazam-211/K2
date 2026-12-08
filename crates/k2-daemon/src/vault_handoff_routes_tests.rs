@@ -667,11 +667,22 @@ fn a_cross_server_key_without_sites_lands_as_a_file_the_agent_reads() {
             ttl_secs: Some(3600),
         };
         let id = k2_vault::handoff::new_delivery_id();
+        // A cross-server copy only ever arrives from a server paired here
+        // (the ingress gate); 0.47.2 refuses one from a server that isn't
+        // paired any more, so the sender is paired, as in life.
+        let peer_key = rcgen::KeyPair::generate_for(&rcgen::PKCS_ECDSA_P256_SHA256).expect("peer key");
+        let peer_fp = k2_core::federation::PeerStore::transact(|s| {
+            let fp = s.upsert(k2_core::federation::FederationPeer::pin("zoe", "zoe", peer_key.public_key_pem())?);
+            s.set_trust(&fp, k2_core::federation::PeerTrust::Trusted);
+            Ok::<_, String>((fp, true))
+        })
+        .expect("io")
+        .expect("pin");
         let inc = Incoming {
             delivery_id: id.clone(),
             workspace_id: ops.id.clone(),
             peer_addr: "k2-dev-web::zoe.k2.dev".into(),
-            peer_fp: Some("fp-peer".into()),
+            peer_fp: Some(peer_fp),
             sender_actor: "agent:x@zoe.k2.dev".into(),
             source_vault_id: Some("vault-peer".into()),
             item,

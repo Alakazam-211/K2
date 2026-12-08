@@ -363,7 +363,7 @@ fn key_copies_are_equal_and_u1_is_in_no_verifier() {
     for (name, text) in [("cli/k2", &cli), ("scripts/install-daemon.sh", &inst)] {
         assert!(!text.contains(LEGACY_UPDATER_KEY_B64) && !text.contains(&u1_wrapped), "{name} still carries U1");
     }
-    for f in ["crates/k2-daemon/src/update_routes.rs", "src-tauri/src/commands/updater.rs"] {
+    for f in ["crates/k2-daemon/src/update_routes.rs", "crates/k2-daemon/src/update_routes_tests.rs", "src-tauri/src/commands/updater.rs"] {
         let t = repo_file(f);
         assert!(!t.contains(LEGACY_UPDATER_KEY_B64) && !t.contains(&u1_wrapped), "{f} still carries U1");
     }
